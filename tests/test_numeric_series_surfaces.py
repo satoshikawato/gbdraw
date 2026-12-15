@@ -761,9 +761,9 @@ def _axis_labels(svg: Path) -> list[str]:
     return re.findall(r">(\[[^<]*\])<", svg.read_text(encoding="utf-8"))
 
 
-# Names that do not end in .bed whose stored name does: the Session's safe name drops a trailing "~" or "." and
-# keeps '.bed' of a stem with no safe character ('_.bed').
-_NAMES_STORED_AS_BED = ["peaks.bed~", "sites.bed.", "サイト.bedファイル"]
+# Names that do not end in .bed whose stored name does: the Session's safe name drops a trailing "~", "." or control
+# character and keeps '.bed' of a stem with no safe character ('_.bed').
+_NAMES_STORED_AS_BED = ["peaks.bed~", "sites.bed.", "サイト.bedファイル", "peaks.bed\x07"]
 
 
 @pytest.mark.parametrize("name", _NAMES_STORED_AS_BED)
@@ -812,13 +812,130 @@ def test_a_file_not_named_as_bed_reads_by_its_columns_after_a_python_session_rou
     assert payload["webFiles"]["resourceOriginalNames"] == {resource_id: name}
 
 
+def _web_load_read_names(tmp_path: Path, views: list[dict[str, object]]) -> list[dict[str, str]]:
+    """``committedResourceReadNameMap`` of services/loaded-resource-names.js (the name Web Load gives each resource of
+    a drawing's view), run by node on ``views``."""
+
+    import json
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not available")
+    module = tmp_path / "loaded-resource-names.mjs"
+    shutil.copyfile(Path(__file__).resolve().parents[1] / "gbdraw/web/js/services/loaded-resource-names.js", module)
+    script = (
+        "import { readFileSync } from 'node:fs'; import { pathToFileURL } from 'node:url';"
+        "const { committedResourceReadNameMap } = await import(pathToFileURL(process.argv[1]).href);"
+        "const views = JSON.parse(readFileSync(0, 'utf8'));"
+        "process.stdout.write(JSON.stringify(views.map((view) => committedResourceReadNameMap(view))));"
+    )
+    completed = subprocess.run(
+        [node, "--input-type=module", "-e", script, str(module)],
+        input=json.dumps(views), capture_output=True, text=True, check=True, timeout=120,
+    )
+    return json.loads(completed.stdout)
+
+
+def test_web_load_reads_each_resource_name_as_stored_as_the_python_replay_does(tmp_path: Path) -> None:
+    """OV-4145, OV-4164 (D-72): Web Load and the Python replay read a Session resource's name as the Session stores it
+    (binding name, else original name, else stored name without the "<ID>-" prefix); the Web took the base name and
+    dropped control characters, so a CLI-written 'peaks.bed\x07' of three columns drew [0–9x] on the CLI replay and
+    read as BED ([0–2x]) after Web Load."""
+
+    from gbdraw.session_drawings import drawing_names_view
+    from gbdraw.session_migration import drawing_loaded_resource_names
+    from tests.utils.session_files import read_session_payload
+
+    data = _bed3(tmp_path / "peaks.bed\x07")
+    circular_cli.circular_main([
+        "--gbk", str(_HMMT), "-o", str(tmp_path / "cli"), "-f", "svg", "--depth_track", str(data), "--save_session",
+    ])
+    payload = read_session_payload(tmp_path / "cli.gbdraw")
+    (drawing,) = payload["drawings"]
+    cli_view = dict(drawing_names_view(payload, drawing["id"]))
+    depth_id = drawing["renderRequest"]["diagramOptions"]["depthTracks"][0]["source"]["resourceId"]
+
+    def descriptor(name: str) -> dict[str, object]:
+        return {"kind": "depth-track-file", "name": name, "type": "text/plain", "size": 1, "lastModified": 0}
+
+    hand_made = {
+        "resources": {
+            "a": descriptor("peaks.bed\x07"), "b": descriptor("b-peaks.bed"), "c": descriptor("c-c.tsv"),
+            "d": descriptor("d- y.bed "), "e": descriptor("e-e.tsv"), "f": descriptor("f-f.tsv"),
+            "g": descriptor("g-g.tsv"), "h": descriptor("h-h.tsv"),
+        },
+        "webFiles": {
+            "resourceOriginalNames": {"b": "dir/peaks.bed~", "e": "", "f": ".", "g": 5, "h": "h.bed"},
+            "bindings": {"schema": 2, "c_depth": [{"resourceId": "c", "name": "a\\b.bed\x07"}, {"resourceId": "h", "name": ""}]},
+        },
+    }
+    views = [cli_view, hand_made]
+    web = _web_load_read_names(tmp_path, views)
+    assert web == [drawing_loaded_resource_names(view) for view in views]
+    assert web[0][depth_id] == "peaks.bed\x07"
+    assert web[1] == {
+        "a": "peaks.bed\x07", "b": "dir/peaks.bed~", "c": "a\\b.bed\x07", "d": " y.bed ", "e": "e.tsv", "f": ".",
+        "g": "g.tsv", "h": "h.bed",
+    }
+
+
+@pytest.mark.parametrize("bindings", [True, False], ids=["bound", "stored-name-only"])
+def test_a_session_with_web_stored_names_passes_the_resource_check_and_replays_by_them(
+    tmp_path: Path, bindings: bool,
+) -> None:
+    """OV-4145, OV-4124 (D-72): the Web writer stores '<ID>-' + the given name, a space and a control character kept
+    ('<ID>-a b.gb', '<ID>-x_y.bed', '<ID>-peaks.bed\x07'). Such a Session passes Python's resource check and replays
+    under the given names, from its file bindings or, without them, from its stored names (the 'peaks.bed\x07' file
+    read by its columns, 'x_y.bed' as BED); saved again, it keeps every resource."""
+
+    import shutil
+
+    from gbdraw.api import load_session_document
+    from gbdraw.session import materialize_session, replace_drawing_request, session_to_request
+    from tests.utils.session_files import read_session_payload, write_session_file
+
+    record = tmp_path / "a b.gb"
+    shutil.copyfile(_HMMT, record)
+    columns, bed = _bed3(tmp_path / "peaks.bed\x07"), _bed3(tmp_path / "x_y.bed")
+    circular_cli.circular_main([
+        "--gbk", str(record), "-o", str(tmp_path / "cli"), "-f", "svg",
+        "--depth_track", str(columns), "--depth_track", str(bed), "--save_session",
+    ])
+    payload = read_session_payload(tmp_path / "cli.gbdraw")
+    (drawing,) = payload["drawings"]
+    bound = drawing["webFiles"]["bindings"]
+    given = {
+        entry["resourceId"]: entry["name"] for entry in (*bound["c_depth"], bound["circularSources"][0]["gb"])
+    }
+    assert sorted(given.values()) == ["a b.gb", "peaks.bed\x07", "x_y.bed"]
+    # The Web writer's stored names.
+    payload["resources"] = {rid: {**entry, "name": f"{rid}-{given[rid]}"} for rid, entry in payload["resources"].items()}
+    if not bindings:
+        del drawing["webFiles"]
+    write_session_file(tmp_path / "web.gbdraw", payload)
+
+    circular_cli.circular_main(["--session", str(tmp_path / "web.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+
+    assert _axis_labels(tmp_path / "replay.svg") == _axis_labels(tmp_path / "cli.svg") == ["[0–9x]", "[0–2x]"]
+    document = load_session_document(tmp_path / "web.gbdraw")
+    with materialize_session(document, output_directory=tmp_path / "copies") as materialized:
+        request = session_to_request(materialized, drawing=drawing["id"])
+        assert sorted((request.file_names or {}).values()) == sorted(given.values())
+        saved = replace_drawing_request(document, drawing["id"], request, keep_result=True).document
+    assert dict(saved.resources.descriptors) == dict(document.resources.descriptors)
+
+
 def test_a_session_saved_again_names_no_file_it_already_held_by_the_name_of_its_copy(tmp_path: Path) -> None:
     """Review r3 M-1: the Python writer stores the name a new file was given as. A file the Session already holds is
     read from a copy under its safe name ('peaks bed.txt' -> 'peaks_bed.txt'); that is no name the user gave it, so
-    saving the Session again stores none for it."""
+    saving the Session again stores none for it. OV-4124: the replay's request names the copy by the name it was read
+    by, so the copy is that resource; a new file named like the copy is another file
+    (tests/test_session_resources.py)."""
 
     from gbdraw.api import build_session_document, load_session_document
-    from gbdraw.session import replace_drawing_request
+    from gbdraw.session import materialize_session, replace_drawing_request, session_to_request
     from gbdraw.session_io import SessionResources
 
     data = _bed3(tmp_path / "peaks.txt")
@@ -827,11 +944,10 @@ def test_a_session_saved_again_names_no_file_it_already_held_by_the_name_of_its_
     (resource_id,) = [rid for rid in fields["resources"] if rid.startswith("depth")]
     fields["resources"][resource_id] = {**fields["resources"][resource_id], "name": "peaks bed.txt"}
     held = load_session_document(fields, resources=SessionResources(fields["resources"], document.resources.sources))
-    copy = tmp_path / "copy" / "peaks_bed.txt"
-    copy.parent.mkdir()
-    copy.write_bytes(data.read_bytes())
 
-    saved = replace_drawing_request(held, "circular", _request(DepthTrackInput(source=copy))).document.to_dict()
+    with materialize_session(held, output_directory=tmp_path / "copy") as materialized:
+        assert materialized.resource_paths[resource_id].name == "peaks_bed.txt"
+        saved = replace_drawing_request(held, "circular", session_to_request(materialized)).document.to_dict()
 
     assert saved["resources"][resource_id]["name"] == "peaks bed.txt"
     assert "webFiles" not in saved

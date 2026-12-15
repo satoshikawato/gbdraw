@@ -41,16 +41,23 @@ _FIELD = "comparison_sequence"
 class ComparisonSequenceFile:
     """The records of one comparison genome and its default ring label.
 
-    ``record_label`` is the label the file names itself (GenBank / DDBJ: the
-    first record's DEFINITION, else its organism), or ``None``; ``label`` falls
-    back to :func:`comparison_file_stem` when it is ``None``.
+    ``name`` is the name the file was given (a replay's or the Web's copy of a
+    file named otherwise reads under its own path): every message and the
+    default label name the file by it. ``record_label`` is the label the file
+    names itself (GenBank / DDBJ: the first record's DEFINITION, else its
+    organism), or ``None``; ``label`` falls back to :func:`comparison_file_stem`
+    of ``name`` when it is ``None``.
     """
 
     path: str
+    name: str
     format: ComparisonSequenceFormat
     records: tuple[SeqRecord, ...]
-    label: str
     record_label: str | None = None
+
+    @property
+    def label(self) -> str:
+        return self.record_label or comparison_default_label(self.name)
 
 
 def comparison_file_stem(path: str | os.PathLike[str]) -> str:
@@ -64,7 +71,9 @@ def comparison_file_stem(path: str | os.PathLike[str]) -> str:
     return re.sub(r"\.[^.]+$", "", os.path.basename(os.fspath(path)))
 
 
-def _default_label(name: str) -> str:
+def comparison_default_label(name: str) -> str:
+    """The label of a ring whose file names none (D-03): :func:`comparison_file_stem` of ``name``, else ``name``."""
+
     return comparison_file_stem(name).strip() or name
 
 
@@ -75,7 +84,7 @@ def _unreadable(message: str, *, reason: str | None = None) -> ValidationError:
     return ValidationError(message, diagnostic=diagnostic)
 
 
-def _detect_format(text: str, path: str) -> ComparisonSequenceFormat:
+def _detect_format(text: str, name: str) -> ComparisonSequenceFormat:
     for line in text.splitlines():
         stripped = line.strip()
         if not stripped:
@@ -86,7 +95,7 @@ def _detect_format(text: str, path: str) -> ComparisonSequenceFormat:
             return "genbank"
         break
     raise _unreadable(
-        f"Comparison sequence file {os.path.basename(path)} is not FASTA (first line "
+        f"Comparison sequence file {name} is not FASTA (first line "
         "starting with '>') or a GenBank / DDBJ flat file (first line starting with "
         "'LOCUS')."
     )
@@ -116,8 +125,11 @@ def _record_label(
     return None
 
 
-def read_comparison_sequence_file(path: str | os.PathLike[str]) -> ComparisonSequenceFile:
-    """Read one comparison genome (FASTA, GenBank or DDBJ) from ``path``.
+def read_comparison_sequence_file(
+    path: str | os.PathLike[str], *, name: str | None = None
+) -> ComparisonSequenceFile:
+    """Read one comparison genome (FASTA, GenBank or DDBJ) from ``path``, named ``name`` (default: the path's own
+    name; a request's :func:`given_file_name` when it reads a copy).
 
     An empty file has no records. Raises ``INPUT_UNREADABLE`` when the file
     cannot be read or parsed, and ``INPUT_UNREADABLE`` / ``SEQUENCE_MISSING``
@@ -126,7 +138,7 @@ def read_comparison_sequence_file(path: str | os.PathLike[str]) -> ComparisonSeq
     """
 
     text_path = os.fspath(path)
-    name = os.path.basename(text_path)
+    name = os.path.basename(text_path) if name is None else name
     try:
         text = read_sequence_text(text_path, "".join)
     except (OSError, UnicodeDecodeError, *GZIP_ERRORS) as exc:
@@ -134,8 +146,8 @@ def read_comparison_sequence_file(path: str | os.PathLike[str]) -> ComparisonSeq
     if not text.strip():
         # An empty file names no genome; a LOSAT ring rejects it, a precomputed
         # ring's span export has no sequence to offer.
-        return ComparisonSequenceFile(text_path, "fasta", (), _default_label(name))
-    file_format = _detect_format(text, text_path)
+        return ComparisonSequenceFile(text_path, name, "fasta", ())
+    file_format = _detect_format(text, name)
     try:
         parsed = list(SeqIO.parse(io.StringIO(text), file_format))
     except ValueError as exc:
@@ -161,14 +173,12 @@ def read_comparison_sequence_file(path: str | os.PathLike[str]) -> ComparisonSeq
                 description=str(record.description or ""),
             )
         )
-    normalized = tuple(records)
-    record_label = _record_label(file_format, tuple(parsed))
     return ComparisonSequenceFile(
         path=text_path,
+        name=name,
         format=file_format,
-        records=normalized,
-        label=record_label or _default_label(name),
-        record_label=record_label,
+        records=tuple(records),
+        record_label=_record_label(file_format, tuple(parsed)),
     )
 
 
@@ -204,15 +214,15 @@ class ComparisonGenome:
     """The comparison genome of one ring: its files, in the listed order.
 
     ``records`` are the records of every file, file after file, as if the
-    files were one file; ``label`` and ``record_label`` are those of the first
-    file (the ring label rule applied to the first file).
+    files were one file; ``name``, ``label`` and ``record_label`` are those of
+    the first file (the ring label rule applied to the first file).
     """
 
     files: tuple[ComparisonSequenceFile, ...]
 
     @property
-    def path(self) -> str:
-        return self.files[0].path
+    def name(self) -> str:
+        return self.files[0].name
 
     @property
     def records(self) -> tuple[SeqRecord, ...]:
@@ -226,9 +236,9 @@ class ComparisonGenome:
     def record_label(self) -> str | None:
         return self.files[0].record_label
 
-    @property
     def repeated_record_ids(self) -> tuple[RepeatedRecordIds, ...]:
-        """Each file with a record ID that names more than one of its records, in file order."""
+        """Each file with a record ID that names more than one of its records, in file order, named by its
+        ``name``."""
 
         repeated = []
         for file in self.files:
@@ -237,7 +247,7 @@ class ComparisonGenome:
                 counts[str(record.id)] = counts.get(str(record.id), 0) + 1
             ids = tuple(record_id for record_id, count in counts.items() if count > 1)
             if ids:
-                repeated.append(RepeatedRecordIds(os.path.basename(file.path), ids, file.path))
+                repeated.append(RepeatedRecordIds(file.name, ids, file.path))
         return tuple(repeated)
 
 
@@ -249,7 +259,7 @@ def comparison_genome(files: Sequence[ComparisonSequenceFile]) -> ComparisonGeno
     (``INPUT_INVALID`` / ``UNIQUE_IDS``), and an empty file among others is
     refused (``INPUT_UNREADABLE`` / ``SEQUENCE_MISSING``). One file is read as before; an ID
     that names two records of one file is drawn and warned about
-    (:attr:`ComparisonGenome.repeated_record_ids`, Owner 2026-11-09 「Q2=C」).
+    (:meth:`ComparisonGenome.repeated_record_ids`, Owner 2026-11-09 「Q2=C」).
     """
 
     if not files:
@@ -260,7 +270,7 @@ def comparison_genome(files: Sequence[ComparisonSequenceFile]) -> ComparisonGeno
         for file in files:
             if not file.records:
                 raise _unreadable(
-                    f"Comparison sequence file {os.path.basename(file.path)} has no sequence record.",
+                    f"Comparison sequence file {file.name} has no sequence record.",
                     reason="SEQUENCE_MISSING",
                 )
     owner: dict[str, int] = {}
@@ -286,6 +296,7 @@ __all__ = [
     "ComparisonGenome",
     "ComparisonSequenceFile",
     "RepeatedRecordIds",
+    "comparison_default_label",
     "comparison_file_stem",
     "comparison_genome",
     "read_comparison_sequence_file",

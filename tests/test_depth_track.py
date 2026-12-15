@@ -2124,8 +2124,8 @@ def test_circular_cli_depth_options_forward_to_api(
 
     def fake_assemble(*args, **kwargs):
         captured["options"] = kwargs["options"]
-        captured["depth_specs"] = kwargs["_precomputed_depth_track_specs"]
-        captured["depth_count"] = kwargs["_precomputed_depth_track_count"]
+        captured["depth_specs"] = kwargs["_record_context"].precomputed_depth_track_specs
+        captured["depth_count"] = kwargs["_record_context"].precomputed_depth_track_count
         return Drawing(filename=str(tmp_path / "dummy.svg"))
 
     monkeypatch.setattr(request_render_module, "build_circular_diagram", fake_assemble)

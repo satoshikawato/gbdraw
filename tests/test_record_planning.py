@@ -13,6 +13,7 @@ from Bio.SeqRecord import SeqRecord
 
 from gbdraw.api.options import LinearDiagramOptions
 from gbdraw.api.record_planning import (
+    RecordLoaders,
     resolve_circular_batch_outputs,
     resolve_linear_options,
     resolve_record_inputs,
@@ -65,7 +66,7 @@ def _resolve(
         inputs,
         gff_candidate_features=None,
         gff_keep_all_features=False,
-        genbank_loader=loader,
+        loaders=RecordLoaders(genbank=loader),
     )
 
 

@@ -1328,7 +1328,7 @@ def replay_legacy_session(
             session_drawing_artifacts(document) if document.drawings else None
         )
         with noting_session_png_dpi(png):
-            run_result = run_linear_from_namespace(args)
+            run_result = run_linear_from_namespace(args, file_names=run_spec.file_names)
         save_session_sidecar_if_requested(
             save_session=session_request.save_session,
             session_output=session_request.session_output,
@@ -1794,8 +1794,9 @@ class _LinearInputs(NamedTuple):
     depth_tracks: tuple[DepthTrackInput, ...] | None
 
 
-def _read_linear_inputs(args: argparse.Namespace) -> _LinearInputs:
-    """The LOSAT search, collinearity, feature shapes, formats, config, records and depth tracks, in this order."""
+def _read_linear_inputs(args: argparse.Namespace, file_names: Mapping[str, str] | None) -> _LinearInputs:
+    """The LOSAT search, collinearity, feature shapes, formats, config, records and depth tracks, in this order;
+    ``file_names`` as :func:`_linear_request`."""
 
     losat_search = _cli_losat_search(args)
     collinearity = _linear_collinearity_fields(args)
@@ -1805,7 +1806,7 @@ def _read_linear_inputs(args: argparse.Namespace) -> _LinearInputs:
         raise ValidationError("alignment_length must be >= 0")
     config = _linear_config(args)
     records = _linear_records(args, losat_search)
-    depth_tracks = depth_track_inputs_from_args(args, heights=args.depth_track_height)
+    depth_tracks = depth_track_inputs_from_args(args, heights=args.depth_track_height, file_names=file_names)
     return _LinearInputs(collinearity, feature_shapes, out_formats, config, records, depth_tracks)
 
 
@@ -1813,8 +1814,10 @@ def _linear_request(
     args: argparse.Namespace,
     inputs: _LinearInputs,
     source_session: SessionDrawingArtifacts | None,
+    file_names: Mapping[str, str] | None = None,
 ) -> LinearDiagramRequest:
-    """The typed Linear request; the typed layer validates it."""
+    """The typed Linear request; the typed layer validates it. ``file_names`` names, by path, the files a Session
+    replay reads from copies (:attr:`gbdraw.session_io.SessionRunSpec.file_names`)."""
 
     similarity_alignment_feature = str(args.similarity_alignment_feature or "").strip()
     wrap_default_overrides = inputs.config.wrap_default_overrides
@@ -1866,6 +1869,7 @@ def _linear_request(
             embed_fonts=args.embed_fonts,
             dpi=png_dpi(args.dpi, inputs.out_formats),
         ),
+        file_names=file_names,
     )
 
 
@@ -1971,14 +1975,16 @@ def _linear_run_result(
     )
 
 
-def run_linear_from_namespace(args: argparse.Namespace) -> DiagramRunResult:
-    """Run linear rendering from an already parsed argparse namespace."""
+def run_linear_from_namespace(
+    args: argparse.Namespace, *, file_names: Mapping[str, str] | None = None
+) -> DiagramRunResult:
+    """Run linear rendering from an already parsed argparse namespace; ``file_names`` as :func:`_linear_request`."""
 
     source_session = getattr(args, "_gbdraw_source_session", None)
     if not isinstance(source_session, SessionDrawingArtifacts):
         source_session = None
-    inputs = _read_linear_inputs(args)
-    request = _linear_request(args, inputs, source_session)
+    inputs = _read_linear_inputs(args, file_names)
+    request = _linear_request(args, inputs, source_session, file_names)
     writes_session = bool(args.save_session or args.session_output)
     render_result = _render_linear(args, request, source_session, writes_session=writes_session)
     return _linear_run_result(

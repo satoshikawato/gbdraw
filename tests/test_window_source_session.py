@@ -1076,7 +1076,32 @@ def test_a_file_qualified_region_selects_an_in_memory_record_read_from_that_file
     resolved = resolve_request(request)
     drawn = resolved.records[0].source.record  # type: ignore[union-attr]
     assert len(drawn.seq) == 4001
-    assert drawn.annotations.get("gbdraw_source_basename") == "HmmtDNA.gbk"
+    assert Path(drawn.annotations["gbdraw_source_file"]).name == "HmmtDNA.gbk"
+
+
+def test_a_file_qualified_region_selects_a_copy_by_the_name_its_file_was_given_as(tmp_path: Path) -> None:
+    """A request read from a copy of a file named otherwise (a Session replay's 'arg1-HmmtDNA.gbk') selects the
+    record by the name the request's ``file_names`` give it (OV-4162); the prepared collection is keyed by that name,
+    so a collection resolved under another name never answers."""
+
+    from gbdraw.api.request_render import _record_collection_preparation_key
+
+    copy_path = tmp_path / "arg1-HmmtDNA.gbk"
+    copy_path.write_bytes((Path(__file__).parent / "test_inputs" / "HmmtDNA.gbk").read_bytes())
+
+    def request(name: str, region: str = "HmmtDNA.gbk:NC_012920.1:1000-5000") -> LinearDiagramRequest:
+        return LinearDiagramRequest(
+            records=(RecordInput(GenBankInputSource(copy_path)),),
+            options=LinearDiagramOptions(), layout=LinearMultiRecordOptions(), output=_output(tmp_path),
+            record_options=RecordCollectionOptions(regions=tuple(parse_region_specs([region]))),
+            file_names={str(copy_path): name},
+        )
+
+    drawn = resolve_request(request("HmmtDNA.gbk")).records[0].source.record  # type: ignore[union-attr]
+    assert len(drawn.seq) == 4001
+    # The copy's own name still selects it, as any path's name does.
+    assert len(resolve_request(request("other.gbk", "arg1-HmmtDNA.gbk:NC_012920.1:1000-5000")).records[0].source.record.seq) == 4001  # type: ignore[union-attr]
+    assert _record_collection_preparation_key(request("HmmtDNA.gbk")) != _record_collection_preparation_key(request("other.gbk"))
 
 
 @pytest.mark.parametrize("spec", ["src:20001-40000", "src:20001-40000:rc"], ids=["forward", "reversed"])

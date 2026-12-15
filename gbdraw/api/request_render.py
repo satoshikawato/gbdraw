@@ -132,7 +132,8 @@ from gbdraw.io.comparison_sequences import (
     comparison_genome,
     read_comparison_sequence_file,
 )
-from gbdraw.io.comparisons import COMPARISON_COLUMNS, read_comparison_resource
+from gbdraw.io.comparisons import COMPARISON_COLUMNS, ComparisonFileError, read_comparison_resource
+from gbdraw.io.filenames import given_file_name
 from gbdraw.io.genome import load_fasta, parse_gff_fasta, source_genome_length
 from gbdraw.io.record_select import select_record_units
 from gbdraw.labels.filtering import (
@@ -178,6 +179,7 @@ from gbdraw.tracks import (
 )
 from gbdraw.tracks.parsing import slots_draw_features
 
+from .assembly_inputs import CircularRecordContext
 from .diagram import (
     DEFAULT_SELECTED_FEATURES,
     LinearDiagramBuildResult,
@@ -224,9 +226,7 @@ from .prepared import (
     register_prepared_value_identity,
 )
 from .record_planning import (
-    FastaLoader,
-    GenBankLoader,
-    GffFastaLoader,
+    RecordLoaders,
     ResolvedRecordCollection,
     ResolvedRecordDisplay,
     ResolvedRecordProvenance,
@@ -344,6 +344,20 @@ def _request_render_diagnostic_phase(name: str) -> Iterator[None]:
         timings[name] = float(timings.get(name, 0.0)) + (
             perf_counter() - started_at
         ) * 1000.0
+
+
+@contextmanager
+def _comparison_tables_given_names(file_names: Mapping[str, str] | None) -> Iterator[None]:
+    """A comparison table refused while the block reads it is named by the name the request gave the copy it read
+    (:meth:`ComparisonFileError.given_name`): a replay or a Web render reads copies of the files."""
+
+    try:
+        yield
+    except ComparisonFileError as exc:
+        named = exc.given_name(file_names or {})
+        if named is exc:
+            raise
+        raise named from exc.__cause__
 
 
 def _record_request_render_diagnostic_metric(name: str, value: int = 1) -> None:
@@ -497,11 +511,14 @@ def _resolve_request_option_tables(
 class _ComparisonSequenceSources:
     """Memoized Circular comparison-genome records shared by a request batch.
 
-    ``genomes`` are the files of each ring (``conservation_genome_files``);
-    each file is parsed once, through the prepared parsed-source cache.
+    ``genomes`` are the files of each ring (``conservation_genome_files``),
+    each named by :func:`given_file_name` of the request's ``file_names``; each
+    file is parsed once, through the prepared parsed-source cache, keyed by its
+    identity and that name (the name gives the file's default ring label).
     """
 
     genomes: tuple[tuple[str, ...], ...]
+    file_names: Mapping[str, str]
     _genomes: tuple[ComparisonGenome | None, ...] | None = None
     _records: tuple[tuple[SeqRecord, ...], ...] | None = None
 
@@ -512,15 +529,15 @@ class _ComparisonSequenceSources:
             )
         return self._records
 
-    @staticmethod
-    def _read(path: str) -> ComparisonSequenceFile:
+    def _read(self, path: str) -> ComparisonSequenceFile:
+        name = given_file_name(self.file_names, path)
         identity = prepared_resource_identity(path)
         if identity is None:
-            return read_comparison_sequence_file(path)
+            return read_comparison_sequence_file(path, name=name)
         return get_or_build_parsed_source(
-            ("parsed-source-v1", "comparison-sequence", identity),
+            ("parsed-source-v1", "comparison-sequence", identity, name),
             frozenset({identity}),
-            lambda: read_comparison_sequence_file(path),
+            lambda: read_comparison_sequence_file(path, name=name),
             publish=lambda value: bool(value.records),
         )
 
@@ -535,7 +552,8 @@ class _ComparisonSequenceSources:
         return self._genomes
 
     def repeated_record_ids(self) -> tuple[RepeatedRecordIds, ...]:
-        """The repeated record IDs of the genomes this render read (OV-2954), each file once.
+        """The repeated record IDs of the genomes this render read (OV-2954), each file once, each file named by
+        the name it was given.
 
         Only a genome the render read (for the LOSAT query or the interactive
         span export) is reported: a ring that reads no file names no record.
@@ -544,7 +562,7 @@ class _ComparisonSequenceSources:
         found: dict[RepeatedRecordIds, None] = {}
         for genome in self._genomes or ():
             if genome is not None:
-                found.update(dict.fromkeys(genome.repeated_record_ids))
+                found.update(dict.fromkeys(genome.repeated_record_ids()))
         return tuple(found)
 
 
@@ -954,20 +972,19 @@ class CircularRequestPlan:
         if self.inputs is not None and self.inputs.record_features:
             shared_kwargs["_resolved_record_features"] = self.inputs.record_features
         shared_kwargs["_resolved_annotations"] = self.resolved_annotations
+        shared_kwargs["_file_names"] = self.request.file_names
         shared_kwargs["_label_fit_warn_search_seconds"] = label_fit_warn_search_seconds
         if self.layout is None:
-            depth_kwargs: dict[str, Any] = dict(shared_kwargs)
-            if self.precomputed_depth_track_specs is not None:
-                depth_kwargs.update({
-                    "_precomputed_depth_track_specs": self.precomputed_depth_track_specs,
-                    "_precomputed_depth_track_count": self.precomputed_depth_track_count,
-                })
             return build_circular_diagram(
                 self.records[0],
                 options=self.request.options,
-                _record_transform=self.transforms[0],
-                _record_presentation=self.provenance[0].presentation,
-                **depth_kwargs,
+                _record_context=CircularRecordContext(
+                    precomputed_depth_track_specs=self.precomputed_depth_track_specs,
+                    precomputed_depth_track_count=self.precomputed_depth_track_count,
+                    record_transform=self.transforms[0],
+                    record_presentation=self.provenance[0].presentation,
+                ),
+                **shared_kwargs,
             )
         return build_circular_multi_diagram(
             self.records,
@@ -1053,6 +1070,7 @@ class CircularBatchRequestPlan:
                 else item_options,
                 output=output,
                 grouping="single",
+                file_names=self.request.file_names,
             )
             plans.append(
                 CircularRequestPlan(
@@ -1228,7 +1246,8 @@ class LinearRequestPlan:
         kwargs["similarity_alignment"] = self.request.similarity_alignment
         kwargs["_alignment_anchor_centers"] = self.alignment_anchor_centers
         kwargs["_feature_anchor"] = self.feature_anchor
-        built = build_linear_diagram_result(self.records, **kwargs)
+        with _comparison_tables_given_names(self.request.file_names):
+            built = build_linear_diagram_result(self.records, **kwargs)
         if not isinstance(built, LinearDiagramBuildResult):
             if not isinstance(built, Drawing):
                 raise ValidationError(
@@ -1251,7 +1270,15 @@ class LinearRequestPlan:
                     ),
                 ),
             )
-        metadata = built.metadata
+        # A -b table's tally is named by the name its file was given as (given_file_name), once, here: a replay or a
+        # Web render reads a copy, whose name the build gave it. The input summary reads this metadata.
+        file_names = self.request.file_names or {}
+        metadata = replace(built.metadata, comparison_tallies=tuple(
+            replace(tally, source_name=given_file_name(file_names, tally.source_path))
+            if tally.source_path is not None else tally
+            for tally in built.metadata.comparison_tallies
+        ))
+        built = replace(built, metadata=metadata)
         if not self._reverses or not has_source_bound_results(
             metadata.linear_comparisons, metadata.protein_comparisons,
             metadata.orthogroups, metadata.collinearity_result,
@@ -1331,7 +1358,7 @@ def _prepare_diagram_inputs(request: DiagramRequest) -> PreparedDiagramInputs:
         else (set(options.selected_features_set or DEFAULT_SELECTED_FEATURES), False)
     )
     comparison_sequences = (
-        _ComparisonSequenceSources(options.conservation_genome_files)
+        _ComparisonSequenceSources(options.conservation_genome_files, request.file_names or {})
         if isinstance(options, CircularDiagramOptions)
         and options.conservation_sequence_files
         # One circle draws no conservation ring: its comparison sequences are not read.
@@ -1521,7 +1548,7 @@ def _with_records_left_out(
     return replace(inputs, records_left_out=tuple(left_out))
 
 
-def _render_source_loaders() -> tuple[GenBankLoader, GffFastaLoader, FastaLoader]:
+def _render_source_loaders() -> RecordLoaders:
     """The loaders a request render reads its record sources with (read when called).
 
     The prepared parsed-source key names no loader, so every build under it
@@ -1529,16 +1556,13 @@ def _render_source_loaders() -> tuple[GenBankLoader, GffFastaLoader, FastaLoader
     lookup (:func:`load_render_source_records`).
     """
 
-    return load_gbks, parse_gff_fasta, load_fasta
+    return RecordLoaders(load_gbks, parse_gff_fasta, load_fasta)
 
 
 def load_render_source_records(source: RecordInputSource) -> ParsedRecordInputs:
     """Parse one record source as a request render does, under its prepared key when staged."""
 
-    genbank_loader, gff_loader, fasta_loader = _render_source_loaders()
-    return _load_source_records(
-        source, genbank_loader=genbank_loader, gff_loader=gff_loader, fasta_loader=fasta_loader
-    )
+    return _load_source_records(source, loaders=_render_source_loaders())
 
 
 def _normalize_request_records(
@@ -1546,17 +1570,15 @@ def _normalize_request_records(
     inputs: PreparedDiagramInputs,
 ) -> ResolvedRecordCollection:
     def resolve() -> ResolvedRecordCollection:
-        genbank_loader, gff_loader, fasta_loader = _render_source_loaders()
         return resolve_record_inputs(
             request.records,
             record_options=request.record_options,
             gff_candidate_features=inputs.gff_candidate_features,
             gff_keep_all_features=inputs.gff_keep_all_features,
-            genbank_loader=genbank_loader,
-            gff_loader=gff_loader,
-            fasta_loader=fasta_loader,
+            loaders=_render_source_loaders(),
             parsed_sources=inputs.parsed_sources,
             circle_diagram=circle_diagram,
+            file_names=request.file_names,
         )
 
     circle_diagram = not isinstance(request, LinearDiagramRequest)
@@ -1594,7 +1616,7 @@ def _normalize_request_records(
     )
     gff_type_key = None if gff_types is None else tuple(sorted(gff_types))
     input_keys = tuple(_record_input_preparation_key(item) for item in request.records)
-    collection_key = _record_collection_preparation_key(request.record_options)
+    collection_key = _record_collection_preparation_key(request)
     # Whether each record reads a feature part past its end over its origin decides whether that part fits, by the
     # rule record planning fits by (``reads_over_origin``); a record read alike in both modes keeps its hit across a
     # mode switch.
@@ -1694,10 +1716,18 @@ def _record_input_preparation_key(value: RecordInput) -> Hashable:
     )
 
 
-def _record_collection_preparation_key(
-    value: RecordCollectionOptions,
-) -> Hashable:
-    return tuple(_region_preparation_key(region) for region in value.regions)
+def _record_collection_preparation_key(request: DiagramRequest) -> Hashable:
+    """The collection regions, and while there are any, the name each input's files were given as: a region's file
+    selector matches a file by that name (OV-4162), so a collection cached under other names never answers."""
+
+    regions = request.record_options.regions
+    if not regions:
+        return ()
+    names = tuple(
+        tuple(given_file_name(request.file_names or {}, path) for path in _source_details(item.source)[1])
+        for item in request.records
+    )
+    return tuple(_region_preparation_key(region) for region in regions), names
 
 
 def _relabelled(presentation: RecordPresentation, labelled: RecordPresentation) -> RecordPresentation:
@@ -2053,12 +2083,11 @@ def _resolve_ring_losat(
         # here: the prepared parsed source holds it.
         return (parsed if parsed is not None else load_render_source_records(source)).records
 
-    sources = inputs.comparison_sequences or _ComparisonSequenceSources(
-        options.conservation_genome_files
-    )
+    sources = inputs.comparison_sequences
 
     def load_sequences() -> tuple[ComparisonGenome, ...]:
-        return tuple(genome for genome in sources.files() if genome is not None)
+        # No sources: the request names no comparison sequence (``_prepare_diagram_inputs``).
+        return () if sources is None else tuple(genome for genome in sources.files() if genome is not None)
 
     return resolve_circular_conservation_losat(
         options,
@@ -2302,11 +2331,13 @@ def plan_linear_request(
             ),
             records=collection.records,
             layout=resolved_layout,
+            file_names=projected_request.file_names,
         )
         resolved_options, losat_cache_entries = _resolve_nucleotide_losat(
             resolved_options, collection, resolved_layout
         )
-        oriented = _auto_oriented_collection(resolved_options, collection, resolved_layout)
+        with _comparison_tables_given_names(projected_request.file_names):
+            oriented = _auto_oriented_collection(resolved_options, collection, resolved_layout)
         reoriented = oriented is not collection
         if resolved_options.auto_orient:
             # The request carries the decided reverse flags in its records, not
@@ -3695,12 +3726,15 @@ def _plan_input_summary(
     one_circle = _draws_one_circle(plan.request)
     # One circle names each input it does not draw (``one_circle_omissions``): a set it leaves out is not for a slot.
     left_out = () if one_circle else annotation_sets_left_out(bundle, slots)
-    omitted = one_circle_omissions(cast(CircularDiagramOptions, plan.request.options), bundle) if one_circle else ()
+    file_names = plan.request.file_names
+    omitted = (
+        one_circle_omissions(cast(CircularDiagramOptions, plan.request.options), bundle, file_names) if one_circle else ()
+    )
     comparisons = linear_metadata.comparison_tallies if linear_metadata is not None else ()
     captions_left_out = linear_metadata.record_captions_left_out if linear_metadata is not None else ()
     if not plan.provenance:  # A plan built without record planning has no sources to name.
         return InputSummary(
-            (), tuple(comparisons), left_out, record_captions_left_out=captions_left_out, one_circle_omitted=omitted
+            (), comparisons, left_out, record_captions_left_out=captions_left_out, one_circle_omitted=omitted
         )
     inputs = plan.inputs
     summary = summarize_inputs(
@@ -3710,16 +3744,17 @@ def _plan_input_summary(
         feature_visibility_rules=inputs.features.feature_visibility_rules if inputs is not None else None,
         specific_color_rules=inputs.features.specific_color_rules if inputs is not None else None,
         record_features=inputs.record_features if inputs is not None else (),
-        comparisons=comparisons,
         draws_features=slots_draw_features(slots),
         annotation_sets_left_out=left_out,
         left_off_circle=_plan_records_left_off_circle(plan),
+        file_names=file_names,
     )
     # The record keys the drawing's groups carry, of the drawn records in order: whose scale marks each fact is.
     keys = [str(record_key_at(record, index)) for index, record in enumerate(plan.records)]
     thinned = drawn_scale_marks_thinned(drawing, keys)
     return replace(
         with_scale_marks_thinned(summary, plan.records, plan.provenance, thinned),
+        comparisons=comparisons,
         record_captions_left_out=captions_left_out,
         one_circle_omitted=omitted,
     )
@@ -4002,7 +4037,7 @@ def load_comparison_sequence_records(
         return ()
     if inputs is not None and inputs.comparison_sequences is not None:
         return inputs.comparison_sequences.load()
-    return _ComparisonSequenceSources(options.conservation_genome_files).load()
+    return _ComparisonSequenceSources(options.conservation_genome_files, request.file_names or {}).load()
 
 
 def _render_output_paths(output: RenderOutputRequest) -> tuple[Path, ...]:

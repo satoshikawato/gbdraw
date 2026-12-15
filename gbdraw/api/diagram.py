@@ -4535,16 +4535,18 @@ def build_circular_diagram(
     gb_record: SeqRecord,
     *,
     options: CircularDiagramOptions | None = None,
-    _precomputed_depth_track_specs: Sequence[DepthTrackSpec] | None = None,
-    _precomputed_depth_track_count: int | None = None,
     _resolved_feature_inputs: ResolvedFeatureInputs | None = None,
     _resolved_record_features: tuple[ResolvedRecordFeatureInputs, ...] = (),
-    _record_transform: RecordDisplayTransform | None = None,
-    _record_presentation: RecordPresentation | None = None,
+    _record_context: CircularRecordContext | None = None,
     _resolved_annotations: ResolvedAnnotationBundle | None = None,
+    _file_names: Mapping[str, str] | None = None,
     _label_fit_warn_search_seconds: float = WARN_SEARCH_SECONDS,
 ) -> Drawing:
-    """Build a circular diagram using mode-specific typed options."""
+    """Build a circular diagram using mode-specific typed options.
+
+    ``_record_context`` carries what the request planned for the record (its display transform and presentation,
+    precomputed depth tracks); ``_file_names`` are the request's names of the files it reads copies of.
+    """
 
     options = _circular_builder_options(options)
     _check_single_circular_depth_options(options)
@@ -4552,10 +4554,11 @@ def build_circular_diagram(
     tracks = options.tracks
 
     cfg = _resolve_diagram_options_config(options)
+    record_context = CircularRecordContext() if _record_context is None else _record_context
     # Read every file once: the label fit rows reassemble the figure, on the
     # Web after its staged files are deleted (OV-720, OV-732).
     conservation_inputs = read_conservation_inputs(
-        options.conservation_search_results or options.conservation_blast_files
+        options.conservation_search_results or options.conservation_blast_files, _file_names
     )
     feature_inputs = _feature_inputs_read_once(
         options, load_comparison_colors=False, resolved_inputs=_resolved_feature_inputs
@@ -4563,7 +4566,7 @@ def build_circular_diagram(
     annotations = read_annotation_options(options.annotations, mode="circular")
     depth_tracks = (
         None
-        if _precomputed_depth_track_specs is not None
+        if record_context.precomputed_depth_track_specs is not None
         else freeze_depth_tracks(
             normalize_depth_tracks([gb_record], options)
         )
@@ -4624,12 +4627,7 @@ def build_circular_diagram(
             _resolved_record_features=_resolved_record_features,
             _label_pass=label_pass,
             ),
-            _record_context=CircularRecordContext(
-                precomputed_depth_track_specs=_precomputed_depth_track_specs,
-                precomputed_depth_track_count=_precomputed_depth_track_count,
-                record_transform=_record_transform,
-                record_presentation=_record_presentation,
-            ),
+            _record_context=record_context,
         )
 
     return _checked_circular_drawing(
@@ -4955,10 +4953,11 @@ def build_circular_multi_diagram(
     _record_transforms: Sequence[RecordDisplayTransform] | None = None,
     _record_presentations: Sequence[RecordPresentation] | None = None,
     _resolved_annotations: ResolvedAnnotationBundle | None = None,
+    _file_names: Mapping[str, str] | None = None,
     _label_fit_warn_search_seconds: float = WARN_SEARCH_SECONDS,
 ) -> Drawing:
     """Build a circular grid, or records on one circle (``layout.record_layout``), using mode-specific typed
-    options."""
+    options; ``_file_names`` are the request's names of the files it reads copies of."""
 
     layout = _multi_record_layout(layout)
     one_circle = layout.record_layout == "one_circle"
@@ -4976,7 +4975,7 @@ def build_circular_multi_diagram(
     # Read every file once: the label fit rows reassemble the figure, on the
     # Web after its staged files are deleted (OV-720, OV-732).
     conservation_inputs = read_conservation_inputs(
-        options.conservation_search_results or options.conservation_blast_files
+        options.conservation_search_results or options.conservation_blast_files, _file_names
     )
     feature_inputs = _feature_inputs_read_once(
         options, load_comparison_colors=False, resolved_inputs=_resolved_feature_inputs

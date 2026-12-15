@@ -63,6 +63,7 @@ from gbdraw.config.models.objects import (
 from gbdraw.config.modify import checked_config_overrides
 from gbdraw.exceptions import ValidationError, stated_diagnostic
 from gbdraw.io.colors import current_palette_name
+from gbdraw.io.filenames import given_file_name, source_path_key
 from gbdraw.features.shapes import (
     normalize_feature_shape_overrides,
 )
@@ -324,18 +325,12 @@ class DepthTrackInput:
                 ),
             )
         self._check_series_settings()
-        given = self.file_names
-        if given is not None and (
-            not isinstance(given, Mapping)
-            or not all(isinstance(path, str) and isinstance(name, str) for path, name in given.items())
-        ):
-            raise ValidationError("DepthTrackInput.file_names must map source paths to file names.")
-        given_by_key = {} if given is None else {_source_path_key(path): name for path, name in given.items()}
+        given_by_key = checked_file_names(self.file_names, where="DepthTrackInput.file_names")
         sources = self.source if isinstance(self.source, tuple) else (self.source,)
         names = {
             key: given_by_key.get(key, Path(item).name)
             for item in sources if isinstance(item, (str, Path))
-            for key in (_source_path_key(item),)
+            for key in (source_path_key(item),)
         }
         # Every surface makes the track with the names it has (D-36), and every copy of the track (dataclasses.replace)
         # carries them by path, so read_format reads a kept file by the same name again (D-48) and a new file by its
@@ -356,7 +351,7 @@ class DepthTrackInput:
         the file under it, so the saved request reads as this track does."""
 
         assert self.file_names is not None
-        return self.file_names[_source_path_key(path)]
+        return self.file_names[source_path_key(path)]
 
     def _check_series_settings(self) -> None:
         """Refuse a format, aggregate or style that is not one of its kind, a baseline or range bound that is not
@@ -378,11 +373,32 @@ class DepthTrackInput:
             raise ValidationError("DepthTrackInput.unit must be a string (empty for no unit).")
 
 
-def _source_path_key(path: str | Path) -> str:
-    """The key of a source path in :attr:`DepthTrackInput.file_names`: the same file given as text or as a ``Path``
-    is one key."""
+def checked_file_names(given: object, *, where: str) -> dict[str, str]:
+    """``given``, a ``file_names`` map (None: empty) of source path to the name that file was given as, by
+    :func:`source_path_key`; anything else is refused with a message naming ``where``.
 
-    return str(Path(path))
+    A name is kept as given (a folder, a control character, spaces: D-72); an empty name, which names no file, and
+    two names for one file are refused here, where the map enters. A path the request does not read
+    names nothing."""
+
+    if given is None:
+        return {}
+    if not isinstance(given, Mapping) or not all(
+        isinstance(path, str) and isinstance(name, str) for path, name in given.items()
+    ):
+        raise ValidationError(f"{where} must map source paths to file names.", diagnostic=_invalid_input(where, "FIELDS"))
+    keyed: dict[str, str] = {}
+    for path, name in given.items():
+        if not name:
+            raise ValidationError(
+                f"{where}: the name of {path} must not be empty.", diagnostic=_invalid_input(where, "REQUIRED")
+            )
+        key = source_path_key(path)
+        if keyed.setdefault(key, name) != name:
+            raise ValidationError(
+                f"{where} gives {key} two names, {keyed[key]!r} and {name!r}.", diagnostic=_invalid_input(where, "FIELDS")
+            )
+    return keyed
 
 
 class DepthSeriesSettings(TypedDict, total=False):
@@ -2125,8 +2141,9 @@ def _given_sources(given: object) -> list[object]:
     return [given]
 
 
-def _named_sources(sources: Sequence[object], table_noun: str) -> list[str]:
-    """The name of each source: a file's name, or ``"<table_noun> N"`` for the Nth table given in memory."""
+def _named_sources(sources: Sequence[object], table_noun: str, file_names: Mapping[str, str]) -> list[str]:
+    """The name of each source: the name a file was given as (:func:`given_file_name` of ``file_names``), or
+    ``"<table_noun> N"`` for the Nth table given in memory."""
 
     names: list[str] = []
     tables = 0
@@ -2135,16 +2152,18 @@ def _named_sources(sources: Sequence[object], table_noun: str) -> list[str]:
             tables += 1
             names.append(f"{table_noun} {tables}")
         elif source is not None:
-            names.append(Path(str(source)).name)
+            names.append(given_file_name(file_names, str(source)))
     return names
 
 
 def one_circle_omissions(
-    options: CircularDiagramOptions, annotations: ResolvedAnnotationBundle | None
+    options: CircularDiagramOptions,
+    annotations: ResolvedAnnotationBundle | None,
+    file_names: Mapping[str, str] | None = None,
 ) -> tuple[OneCircleOmission, ...]:
     """The inputs of ``options`` that several records on one circle do not draw (:func:`drawn_on_one_circle`): each
     region annotation set of ``annotations`` that holds annotations, and each depth and conservation source, once,
-    in the order of ``_ONE_CIRCLE_INPUT_FIELDS``."""
+    in the order of ``_ONE_CIRCLE_INPUT_FIELDS``; a file is named by the name the request's ``file_names`` give it."""
 
     # The Nth sequence list belongs to the Nth ring: a ring with a table is named by it alone.
     rings_with_a_table = len(options.conservation_blast_files or ()) + len(options.conservation_dataframes or ())
@@ -2159,7 +2178,7 @@ def one_circle_omissions(
     for set_id in annotation_sets_with_annotations(annotations) if annotations is not None else ():
         named[("regions", set_id)] = None
     for kind, table_noun in (("depth", "depth table"), ("conservation", "conservation table")):
-        for source_name in _named_sources(sources[kind], table_noun):
+        for source_name in _named_sources(sources[kind], table_noun, file_names or {}):
             named[(kind, source_name)] = None
     return tuple(OneCircleOmission(kind, name) for kind, name in named)
 

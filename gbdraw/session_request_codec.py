@@ -57,7 +57,7 @@ from gbdraw.analysis.collinearity import (
     LosslessCollinearityParameters,
 )
 from gbdraw.analysis.collinearity_units import _COLLINEARITY_UNIT_MODES, COLLINEARITY_UNIT_MODE_SPELLINGS
-from gbdraw.analysis.conservation import _default_label as _default_conservation_label
+from gbdraw.analysis.conservation import default_conservation_label
 from gbdraw.analysis.depth_tracks import depth_track_inputs
 from gbdraw.analysis.feature_density import (
     FEATURE_DENSITY_TRACK_FIELD_ATTRIBUTES,
@@ -187,6 +187,7 @@ from .api.options import (
     _invalid_input,
     losatp_analysis_mode,
 )
+from .io.filenames import given_file_name, source_path_key
 from .comparisons.losat_runtime import AUTOMATIC_LOSAT_BIN
 from .api.requests import (
     CircularBatchRequest,
@@ -846,7 +847,7 @@ def _encode_canonical_request(
 
     from gbdraw.session_resources import SessionResourceTable
 
-    resources = (table if table is not None else SessionResourceTable()).request()
+    resources = (table if table is not None else SessionResourceTable()).request(file_names=request.file_names)
     mode: Literal["circular", "linear"] = (
         "circular"
         if isinstance(request, (CircularDiagramRequest, CircularBatchRequest))
@@ -873,6 +874,7 @@ def _encode_canonical_request(
             request.options,
             record_count=len(request.records),
             resources=resources,
+            file_names=request.file_names or {},
         ),
         "layout": _encode_layout(request),
         "comparisons": _encode_comparisons(
@@ -990,6 +992,8 @@ def _decode_canonical_request(
         )
 
     names = _resource_file_names(resource_paths, resource_names or {})
+    # Every path input of the request keeps the name its file was given as (the request's file_names, OV-4124).
+    file_names = {source_path_key(path): names[resource_id] for resource_id, path in resource_paths.items()}
     raw_records = top["records"]
     if not isinstance(raw_records, list) or not raw_records:
         raise CanonicalRequestDecodingError(
@@ -1007,6 +1011,7 @@ def _decode_canonical_request(
         schema=schema,
         resource_paths=resource_paths,
         resource_names=names,
+        file_names=file_names,
     )
     comparison_kwargs = _decode_comparisons(
         top["comparisons"], mode=mode, schema=schema, resource_paths=resource_paths,
@@ -1069,6 +1074,7 @@ def _decode_canonical_request(
             layout=linear_layout,
             similarity_alignment=similarity_alignment,
             output=output,
+            file_names=file_names,
         )
         if legacy_similarity_alignment is not None:
             _with_legacy_similarity_alignment(
@@ -1094,6 +1100,7 @@ def _decode_canonical_request(
                 output_directory=output_directory,
                 record_count=len(records),
             ),
+            file_names=file_names,
         )
     output = _decode_output(top["output"], output_directory=output_directory)
     return CircularDiagramRequest(
@@ -1102,6 +1109,7 @@ def _decode_canonical_request(
         layout=layout,
         output=output,
         grouping=grouping,
+        file_names=file_names,
     )
 
 
@@ -1455,11 +1463,11 @@ def _encode_records(
                 source_payload[field] = resources.add_bytes(
                     f"record-{first}-{kind}",
                     kind=kind,
-                    name=Path(path).name,
+                    name=resources.given_name(path),
                     # As the file holds them: a gzip input stays gzip in the Session file.
                     content=Path(path).read_bytes(),
                     # The file's own bytes, read by its name (D-47).
-                    file_name=Path(path).name,
+                    file_name=resources.given_name(path),
                 )
             ids = [origins[position].source_record_id for position in members]
             record_indexes = [origins[position].source_record_index for position in members]
@@ -1537,7 +1545,7 @@ def _genbank_resource(
 ) -> dict[str, Any]:
     """A GenBank resource of in-memory records, named after their one source file when they have one."""
 
-    name = Path(paths[0]).name if len(paths) == 1 and Path(paths[0]).name else f"record-{index}.gbk"
+    name = resources.given_name(paths[0]) if len(paths) == 1 and Path(paths[0]).name else f"record-{index}.gbk"
     return {"kind": "genbank", "resourceId": resources.add_bytes(
         f"record-{index}-genbank", kind="genbank", name=name, content=_genbank_bytes(records, index=index),
     )}
@@ -2270,7 +2278,10 @@ def _encode_diagram_options(
     *,
     record_count: int,
     resources: RequestResources,
+    file_names: Mapping[str, str],
 ) -> dict[str, Any]:
+    """``file_names`` are the request's names of the files it reads copies of (an unlabeled ring's label)."""
+
     default_options: CircularDiagramOptions | LinearDiagramOptions
     if isinstance(options, CircularDiagramOptions):
         default_options = _DEFAULT_CIRCULAR_OPTIONS
@@ -2348,7 +2359,7 @@ def _encode_diagram_options(
                 else config.get("objects", {}).get(section, {}).get("axis_labels", LEGACY_SCALAR_AXIS_LABELS)
             ))
         result["configOverrides"] = stated
-    labels = _precomputed_ring_labels(options)
+    labels = _precomputed_ring_labels(options, file_names)
     if labels is not None:
         result["conservationLabels"] = _encode_option_value(
             "conservation_labels", labels, resources=resources
@@ -2362,9 +2373,10 @@ def _encode_diagram_options(
 
 
 def _precomputed_ring_labels(
-    options: CircularDiagramOptions | LinearDiagramOptions,
+    options: CircularDiagramOptions | LinearDiagramOptions, file_names: Mapping[str, str]
 ) -> tuple[str, ...] | None:
-    """The drawn label of every precomputed ring, stored so a replay never derives one.
+    """The drawn label of every precomputed ring, stored so a replay never derives one; a ring with no label takes
+    the name its file was given as (``file_names``, :func:`given_file_name`).
 
     A Session without them predates D-03 and drew the full file name
     (``_decode_diagram_options``); a renamed resource would also change it.
@@ -2378,8 +2390,8 @@ def _precomputed_ring_labels(
     labels = []
     for index in range(count):
         label = str(given[index]) if given is not None and index < len(given) else ""
-        path = files[index] if index < len(files) else None
-        labels.append(label if label.strip() else _default_conservation_label(index, path))
+        given_name = given_file_name(file_names, files[index]) if index < len(files) else None
+        labels.append(label if label.strip() else default_conservation_label(index, given_name))
     return tuple(labels)
 
 
@@ -2400,7 +2412,10 @@ def _decode_diagram_options(
     schema: int,
     resource_paths: Mapping[str, str | Path],
     resource_names: Mapping[str, str],
+    file_names: Mapping[str, str],
 ) -> dict[str, Any]:
+    """``file_names`` are the request's names of the files it reads copies of, by path (an unlabeled ring's label)."""
+
     payload = _object(value, path="renderRequest.diagramOptions")
     if schema in {1, 2}:
         payload = _migrate_legacy_feature_visibility_fields(payload)
@@ -2456,11 +2471,11 @@ def _decode_diagram_options(
     decoded["feature_placements"] = placements
     decoded["feature_overrides"] = overrides
     if "conservationBlastFiles" in payload and "conservationLabels" not in payload:
-        # Writers before D-03 stored no label for a precomputed ring and drew its file name.
+        # Writers before D-03 stored no label for a precomputed ring and drew the name its file was given as.
         files = decoded.get("conservation_blast_files") or ()
         count = max(len(files), len(decoded.get("conservation_dataframes") or ()))
         decoded["conservation_labels"] = tuple(
-            Path(files[index]).name if index < len(files) else f"Conservation {index + 1}"
+            given_file_name(file_names, files[index]) if index < len(files) else f"Conservation {index + 1}"
             for index in range(count)
         )
     if decoded.get("config_overrides") is not None:
@@ -4513,8 +4528,8 @@ def _encode_comparisons(
                 "resourceId": resource_id,
                 "queryRecordIndex": index - 1,
                 "subjectRecordIndex": index,
-                # The name the fresh render shows (``Path(path).name``, linear_comparison_rows).
-                "sourceName": Path(str(path)).name,
+                # The name the file was given as (a replay reads a copy, OV-4161), as its resource is named.
+                "sourceName": resources.given_name(str(path)),
             }
         )
     for index, table in enumerate(options.protein_comparisons or (), start=1):
@@ -4630,7 +4645,7 @@ def _nucleotide_blast_resource(
         ) from exc
     content = reverse_endpoint_table_text(text, frames[0], frames[1])
     return resources.add_bytes(
-        resource_id, kind="nucleotide-blast", name=source.name, content=content.encode("utf-8")
+        resource_id, kind="nucleotide-blast", name=resources.given_name(source), content=content.encode("utf-8")
     )
 
 
@@ -6776,7 +6791,7 @@ def describe_canonical_request() -> dict[str, Any]:
         options_class = modes[mode][0]
         requests.append(named(f"{mode.capitalize()}RenderRequest", obj(top, defaults={
             "diagramOptions": _encode_diagram_options(
-                options_class(), record_count=1, resources=SessionResourceTable().request()
+                options_class(), record_count=1, resources=SessionResourceTable().request(), file_names={}
             ),
             "output": _encode_output(RenderOutputRequest()),
         })))

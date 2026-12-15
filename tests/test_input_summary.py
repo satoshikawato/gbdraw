@@ -2143,3 +2143,104 @@ def test_the_losatp_database_counts_only_the_proteins_of_the_drawn_features(tmp_
 
     # Each record is its own genome; ``proteins`` is what a search of a cropped or windowed genome passes LOSAT.
     assert list(sizes.proteins) == letters == [10, 6, 16]
+
+
+def _copied(folder: Path, source: Path, name: str, copies: dict[str, str], given: str) -> Path:
+    """``source`` copied to ``folder/name``, given as ``given`` in ``copies`` (a request's ``file_names``)."""
+
+    path = folder / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(source.read_bytes())
+    copies[str(path)] = given
+    return path
+
+
+@pytest.mark.parametrize("comparison", ["blast", "comparisons_table"])
+def test_a_replay_names_each_file_by_the_name_it_was_given_as_not_by_its_copy(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, comparison: str
+) -> None:
+    """A Session 27-30 replays its CLI arguments from copies named '<role>-<file>' (OV-202); the request's
+    ``file_names`` give, by path, the name each file was given as, and the log and the input summary name every file
+    by it (S2d): each record by its own path, so two copies of one base name keep their two names, and the comparison
+    read from a ``-b`` file or a comparisons table row."""
+
+    from gbdraw.linear import _get_args, run_linear_from_namespace
+
+    copies: dict[str, str] = {}
+    query = _copied(tmp_path / "a", QUERY, "record.gb", copies, "query.gb")
+    subject = _copied(tmp_path / "b", SUBJECT, "record.gb", copies, "subject.gb")
+    blast = _copied(tmp_path, ROWS_BELOW_IDENTITY, "arg4-hits.tsv", copies, "my hits.tsv")
+    if comparison == "blast":
+        words = ["-b", str(blast)]
+    else:
+        table = tmp_path / "arg5-table.tsv"
+        table.write_text(f"blast\tquery\tsubject\n{blast.name}\t#1\t#2\n", encoding="utf-8")
+        words = ["--comparisons_table", str(table)]
+    args = _get_args(["--gbk", str(query), str(subject), *words, "-o", str(tmp_path / "out"), "-f", "svg"])
+    with caplog.at_level("INFO"):
+        run_linear_from_namespace(args, file_names=copies)
+    lines = [record.getMessage() for record in caplog.records]
+    assert _record_names([line for line in lines if line.startswith("Record ") and " record 1 of 1" in line]) == [
+        "query.gb", "subject.gb",
+    ]
+    assert _comparison_names(lines) == ["my hits.tsv"]
+
+
+@pytest.mark.parametrize("kind", ["depth", "repeated record IDs"])
+def test_a_replay_names_a_circular_input_by_the_name_it_was_given_as_not_by_its_copy(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, kind: str
+) -> None:
+    """S2d: a depth file one circle leaves out and a comparison sequence file whose record IDs repeat are named, in
+    the log, by the name the request's ``file_names`` give their copies."""
+
+    from gbdraw.circular import _get_args, run_circular_from_namespace
+    from tests.test_circular_one_circle import _one_circle_input_files
+    from tests.test_ring_genome_files import DANIO_FASTA, DANIO_TSV, HUMAN
+
+    copies: dict[str, str] = {}
+    if kind == "depth":
+        source, words = _one_circle_input_files(tmp_path)
+        depth = _copied(tmp_path, Path(words["depth"][1]), "arg3-cover.depth.tsv", copies, "cover.depth.tsv")
+        argv = ["--gbk", source, "--one_circle", "--depth_track", str(depth), "-f", "svg"]
+        expected = "cover.depth.tsv: Depth tracks are not drawn when several records share one circle."
+    else:
+        repeated = tmp_path / "repeated.fna"
+        repeated.write_bytes(DANIO_FASTA.read_bytes() * 2)
+        copy = _copied(tmp_path, repeated, "arg6-repeated.fna", copies, "repeated.fna")
+        argv = [
+            "--gbk", str(HUMAN), "--conservation_blast", str(DANIO_TSV), "--conservation_reference", "subject",
+            "--conservation_sequence", str(copy), "-f", "interactive_svg",
+        ]
+        expected = (
+            "Comparison sequence file repeated.fna: record ID NC_002333.2 names more than one record. The ring draws "
+            "every record, but the hover popup and the span export show the first record with that ID."
+        )
+    with caplog.at_level("WARNING"):
+        run_circular_from_namespace(_get_args([*argv, "-o", str(tmp_path / "out" / "ring")]), file_names=copies)
+    assert [record.getMessage() for record in caplog.records if record.levelname == "WARNING"].count(expected) == 1
+
+
+def test_a_linear_result_names_a_comparison_table_read_from_a_copy_as_its_input_summary_does(tmp_path: Path) -> None:
+    # Review r2b L-1: the public Linear metadata and the input summary name a -b table read from a copy (a replay, a
+    # Web render) by one value, the name the request gave the file, not by its copy's name and the given name.
+    from gbdraw.api.request_render import render_request
+    from gbdraw.linear import _get_args, _linear_request, _read_linear_inputs
+
+    variants = Path(__file__).parent / "fixtures" / "input_variants"
+    names: dict[str, str] = {}
+
+    def copied(name: str, source: str, given: str) -> Path:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((variants / source).read_bytes())
+        names[str(path)] = given
+        return path
+
+    query = copied("a/record.gb", "prokka_locus_tag_only.gb", "query.gb")
+    subject = copied("b/record.gb", "rast_seed_dbxref.gb", "subject.gb")
+    hits = copied("arg4-hits.tsv", "blast_rows_below_identity.tsv", "my hits.tsv")
+    args = _get_args(["--gbk", str(query), str(subject), "-b", str(hits), "-o", str(tmp_path / "out"), "-f", "svg"])
+    result = render_request(_linear_request(args, _read_linear_inputs(args, names), None, names))
+    assert result.linear_metadata is not None
+    assert [tally.source_name for tally in result.linear_metadata.comparison_tallies] == ["my hits.tsv"]
+    assert [tally.source_name for tally in result.input_summary.comparisons] == ["my hits.tsv"]

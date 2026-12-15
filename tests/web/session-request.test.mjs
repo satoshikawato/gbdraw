@@ -534,6 +534,30 @@ state.form.multi_record_canvas = true;
 const canonical = buildCanonicalRenderRequest({ state, filesData });
 state.form.multi_record_canvas = false;
 
+// OV-4164 (N-2, D-72): the Web writer keeps a picked file's name as given. Its original name is that name, and its
+// stored name is "<ID>-" and that name, a path separator turned to '_' (the Session's check of stored names reads
+// their base name, which then keeps the ID). Load reads the name a Generate before Save read the file by.
+{
+  const { committedResourceReadNameMap } = await import(
+    pathToFileURL(join(tempRoot, 'js', 'services', 'loaded-resource-names.js'))
+  );
+  for (const [given, stored] of [
+    ['in put.gb\x07', 'record-1-genbank-in put.gb\x07'], ['a\\b.gb', 'record-1-genbank-a_b.gb'],
+    ['record-1-genbank-x.gb', 'record-1-genbank-x.gb'], ['', 'record-1-genbank-resource.dat']
+  ]) {
+    const named = buildCanonicalRenderRequestRaw({
+      state, filesData: { circularSources: [circularCard({ gb: { ...genbank, name: given } })], linearSeqs: [] }
+    });
+    assert.equal(named.resources['record-1-genbank'].name, stored);
+    assert.equal(named.webFiles.resourceOriginalNames?.['record-1-genbank'], given || undefined);
+    assert.equal(named.webFiles.circularInputOriginalName, given || undefined);
+    if (given) {
+      assert.equal(committedResourceReadNameMap(named)['record-1-genbank'], given);
+      assert.equal(projectCanonicalSessionRequest(named).files.circularSources[0].gb.name, given);
+    }
+  }
+}
+
 // D-24: a request states the depth and GC axis label styles of its draft. A request without them (every writer
 // before the setting) drew numbered ticks, and Load reads its draft so, as Python reads the request.
 {

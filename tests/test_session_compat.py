@@ -2863,3 +2863,279 @@ def test_binding_names_read_the_web_bindings_as_the_web_walker_does() -> None:
     empty: dict[str, str] = {}
     session_migration._binding_names(None, empty)
     assert empty == {}
+
+
+def _released_linear_blast_session(
+    tmp_path: Path, *, cli: bool, format_first: bool = False, nameless_table: bool = False
+) -> dict[str, object]:
+    """A Session 30 of two records and the BLAST table between them, as its CLI (``cliInvocation``; ``format_first``:
+    the command gave ``--format`` before its files) or Web (``files.linearSeqs[0].blast``) wrote it;
+    ``nameless_table``: the table's entry has no name."""
+
+    def embedded(path: Path, *, named: bool = True) -> dict[str, object]:
+        content = path.read_bytes()
+        entry: dict[str, object] = {"type": "text/plain", "size": len(content), "lastModified": 0,
+                                    "data": base64.b64encode(content).decode("ascii")}
+        return {"name": path.name, **entry} if named else entry
+
+    rows = []
+    for index, record_id in enumerate(("query-a", "subject-b")):
+        sequence = "".join("ACGT"[(position * (index + 3)) % 4] for position in range(600))
+        SeqIO.write(SeqRecord(Seq(sequence), id=record_id, annotations={"molecule_type": "DNA"}),
+                    tmp_path / f"{record_id}.gb", "genbank")
+    rows.append("query-a\tsubject-b\t95.0\t200\t10\t0\t101\t300\t151\t350\t1e-50\t300\n")
+    (tmp_path / "pair hits.tsv").write_text("".join(rows), encoding="utf-8")
+    seqs = [
+        {"uid": "cli-seq-1", "gb": embedded(tmp_path / "query-a.gb"),
+         "blast": embedded(tmp_path / "pair hits.tsv", named=not nameless_table)},
+        {"uid": "cli-seq-2", "gb": embedded(tmp_path / "subject-b.gb"), "blast": None},
+    ]
+    session: dict[str, object] = {
+        "format": "gbdraw-session",
+        "version": 30,
+        "createdAt": "2026-07-30T00:00:00Z",
+        "config": {"form": {"prefix": "released-blast"}, "adv": {}},
+        "ui": {"mode": "linear", "lInputType": "gb"},
+        "files": {"linearSeqs": seqs},
+    }
+    if cli:
+        files = ["--gbk", "query-a.gb", "subject-b.gb", "-b", "pair hits.tsv"]
+        shift = 2 if format_first else 0
+        session["cliInvocation"] = {
+            "schema": 1,
+            "mode": "linear",
+            "args": ["--format", "svg", *files] if format_first else [*files, "--format", "svg"],
+            "renderFormats": ["svg"],
+            "fileBindings": [
+                {"argIndex": 1 + shift, "slot": "files.linearSeqs[0].gb", "name": "query-a.gb"},
+                {"argIndex": 2 + shift, "slot": "files.linearSeqs[1].gb", "name": "subject-b.gb"},
+                {"argIndex": 4 + shift, "slot": "files.linearSeqs[0].blast", "name": "pair hits.tsv"},
+            ],
+            "generatedBy": "gbdraw",
+        }
+    return session
+
+
+@pytest.mark.parametrize(
+    ("cli", "format_first"), ((True, False), (True, True), (False, False)),
+    ids=("cli-invocation", "cli-invocation-format-first", "web-form"),
+)
+def test_a_replayed_session_30_names_its_comparison_and_files_by_their_names_not_their_copies(
+    tmp_path: Path, cli: bool, format_first: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    # OV-4161: a Session 27-30 replays from copies named '<role>-<file>' ('arg4-pair hits.tsv'); the Session the
+    # replay writes names the comparison and every file by the name the Session gave it, and keeps it on.
+    # OV-4425: so also when the command gave --format before its files, where the replay adds the old repeat shape.
+    session_path = tmp_path / "released-blast.json"
+    session_path.write_text(
+        json.dumps(_released_linear_blast_session(tmp_path, cli=cli, format_first=format_first)), encoding="utf-8"
+    )
+    first, second = tmp_path / "first.gbdraw", tmp_path / "second.gbdraw"
+    for source, sidecar in ((session_path, first), (first, second)):
+        caplog.clear()
+        with caplog.at_level("INFO"):
+            linear_main(["--session", str(source), "--output", str(tmp_path / sidecar.stem), "--format", "svg",
+                         "--session_output", str(sidecar)])
+        # The log and the input summary name each file so too (S2d), not 'arg1-query-a.gb' / 'arg4-pair_hits.tsv'.
+        logged = [record.getMessage() for record in caplog.records]
+        assert [line.partition(" (")[2].partition(")")[0] for line in logged if line.startswith("Record ")
+                and ", record 1 of 1" in line] == ["query-a.gb", "subject-b.gb"]
+        assert [line.partition(" (record #")[0] for line in logged if line.startswith("Comparison table ")] == [
+            "Comparison table pair hits.tsv"
+        ]
+        saved = load_session_document(sidecar)
+        request = drawing_view(saved.to_dict(), mode="linear")["renderRequest"]
+        assert [item.get("sourceName") for item in request["comparisons"] if item["kind"] == "nucleotideBlast"] == [
+            "pair hits.tsv"
+        ]
+        # Each file is one resource, stored under its name as a fresh run of the same files stores it (the writer
+        # keeps a file-safe name, 'pair_hits.tsv'), not under its copy's name.
+        assert sorted(descriptor["name"] for descriptor in saved.resources.descriptors.values()) == [
+            "pair_hits.tsv", "query-a.gb", "subject-b.gb"
+        ]
+        # Each file binding of the command the Session keeps points at its file's argument (OV-4425).
+        (drawing,) = saved.to_dict()["drawings"]
+        invocation = drawing["cliInvocation"]
+        bindings = invocation["fileBindings"]
+        assert [invocation["args"][binding["argIndex"]] for binding in bindings] == (
+            ["query-a.gb", "subject-b.gb", "pair hits.tsv"] if cli else [binding["name"] for binding in bindings]
+        )
+    assert (tmp_path / "first.svg").read_bytes() == (tmp_path / "second.svg").read_bytes()
+
+
+def test_a_replayed_session_30_crops_a_region_named_by_its_file_as_a_fresh_run_does(tmp_path: Path) -> None:
+    # OV-4162: a Session 27-30 replays from copies named '<role>-<file>' ('arg1-query-a.gb'); a saved
+    # '--region query-a.gb:...' selects the record by the name the Session gave its file, as the fresh run did.
+    region = "query-a.gb:query-a:100-400"
+    legacy = _released_linear_blast_session(tmp_path, cli=True)
+    invocation = legacy["cliInvocation"]
+    assert isinstance(invocation, dict)
+    invocation["args"] = [*invocation["args"], "--region", region]
+    session_path = tmp_path / "released-blast.json"
+    session_path.write_text(json.dumps(legacy), encoding="utf-8")
+    fresh, first, second = tmp_path / "fresh.gbdraw", tmp_path / "first.gbdraw", tmp_path / "second.gbdraw"
+    linear_main(["--gbk", str(tmp_path / "query-a.gb"), str(tmp_path / "subject-b.gb"), "-b", str(tmp_path / "pair hits.tsv"),
+                 "--region", region, "--output", str(tmp_path / "fresh"), "--format", "svg", "--session_output", str(fresh)])
+    # The legacy replay, then the canonical replay of the Session it writes.
+    for source, sidecar in ((session_path, first), (first, second)):
+        linear_main(["--session", str(source), "--output", str(tmp_path / sidecar.stem), "--format", "svg",
+                     "--session_output", str(sidecar)])
+    windows = [
+        [record["windows"] for record in drawing_view(load_session_document(path).to_dict(), mode="linear")[
+            "renderRequest"]["records"]]
+        for path in (fresh, first, second)
+    ]
+    assert windows[0] == [[{"start": 100, "end": 400, "reverseComplement": False, "column": None}], []]
+    assert windows[1] == windows[0] and windows[2] == windows[0]
+    assert (tmp_path / "first.svg").read_bytes() == (tmp_path / "fresh.svg").read_bytes()
+    assert (tmp_path / "second.svg").read_bytes() == (tmp_path / "fresh.svg").read_bytes()
+
+
+def test_a_replayed_session_30_names_a_file_entry_without_a_name_as_web_load_does(tmp_path: Path) -> None:
+    # Review r1 L-1: a stored file entry without a name is the File Web Load names 'file'; the replay's Session
+    # stores it so, once (not as 'embedded-file' beside a second copy of its bytes).
+    session_path = tmp_path / "released-blast.json"
+    session_path.write_text(
+        json.dumps(_released_linear_blast_session(tmp_path, cli=False, nameless_table=True)), encoding="utf-8"
+    )
+    sidecar = tmp_path / "first.gbdraw"
+    linear_main(["--session", str(session_path), "--output", str(tmp_path / "first"), "--format", "svg",
+                 "--session_output", str(sidecar)])
+    saved = load_session_document(sidecar)
+    request = drawing_view(saved.to_dict(), mode="linear")["renderRequest"]
+    assert [item.get("sourceName") for item in request["comparisons"] if item["kind"] == "nucleotideBlast"] == ["file"]
+    assert sorted(descriptor["name"] for descriptor in saved.resources.descriptors.values()) == [
+        "file", "query-a.gb", "subject-b.gb"
+    ]
+
+
+def test_a_replayed_session_30_names_the_files_of_its_cli_tables_as_a_fresh_run_does(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # OV-4438: a Session 30 that main wrote for '--records_table ... --conservation_table ...' (#282 up to #293) holds
+    # each file a table names under files.cliTables; the replay reads them from copies ('files_cliInputs_1-query-a.gb')
+    # and names them, in the ring label, the log and the Session it writes, as a fresh run of the same files does.
+    sequence = "".join("ACGT"[(position * 3) % 4] for position in range(600))
+    SeqIO.write(SeqRecord(Seq(sequence), id="query-a", annotations={"molecule_type": "DNA"}),
+                tmp_path / "query-a.gb", "genbank")
+    hits = "".join(f"query-a\tsubject-b\t9{index}.0\t100\t5\t0\t{start}\t{start + 99}\t1\t100\t1e-30\t180\n"
+                   for index, start in enumerate((1, 201, 401)))
+    files = {
+        "records.tsv": b"gbk\nquery-a.gb\n",
+        "query-a.gb": (tmp_path / "query-a.gb").read_bytes(),
+        "conservation.tsv": b"blast\nringB.tsv\n",
+        "ringB.tsv": hits.encode(),
+    }
+    for name, content in files.items():
+        (tmp_path / name).write_bytes(content)
+    session = {
+        "format": "gbdraw-session", "version": 30, "createdAt": "2026-07-12T00:00:00Z",
+        "config": {"form": {"prefix": "old"}, "adv": {}},
+        "ui": {"mode": "circular"},
+        "files": {
+            "cliInputs": [
+                {"name": name, "type": "text/plain", "size": len(content), "lastModified": 0,
+                 "data": base64.b64encode(content).decode("ascii")}
+                for name, content in files.items()
+            ],
+            "cliTables": [
+                {"argIndex": 1, "kind": "records", "slot": "files.cliInputs[0]", "dependencies": [
+                    {"rowIndex": 0, "rowNumber": 2, "column": "gbk", "slot": "files.cliInputs[1]"}]},
+                {"argIndex": 3, "kind": "conservation", "slot": "files.cliInputs[2]", "dependencies": [
+                    {"rowIndex": 0, "rowNumber": 2, "column": "blast", "slot": "files.cliInputs[3]"}]},
+            ],
+        },
+        "cliInvocation": {
+            "schema": 1, "mode": "circular",
+            "args": ["--records_table", "records.tsv", "--conservation_table", "conservation.tsv", "-f", "svg"],
+            "renderFormats": ["svg"],
+            "fileBindings": [{"argIndex": 1, "slot": "files.cliInputs[0]", "name": "records.tsv"},
+                             {"argIndex": 3, "slot": "files.cliInputs[2]", "name": "conservation.tsv"}],
+            "generatedBy": "gbdraw",
+        },
+    }
+    session_path = tmp_path / "old.json"
+    session_path.write_text(json.dumps(session), encoding="utf-8")
+
+    def drawn(arguments: list[str], name: str) -> tuple[list[str], list[str], list[str], object]:
+        caplog.clear()
+        with caplog.at_level("INFO"):
+            circular_main([*arguments, "--output", str(tmp_path / name), "--format", "svg",
+                           "--session_output", str(tmp_path / f"{name}.gbdraw")])
+        svg = (tmp_path / f"{name}.svg").read_text(encoding="utf-8")
+        records = [message.partition(" (")[2].partition(")")[0] for message in caplog.messages
+                   if message.startswith("Record ")]
+        saved = load_session_document(tmp_path / f"{name}.gbdraw")
+        request = drawing_view(saved.to_dict(), mode="circular")["renderRequest"]
+        return (
+            sorted(set(re.findall(r'data-track-label="([^"]*)"', svg))),
+            records,
+            sorted(descriptor["name"] for descriptor in saved.resources.descriptors.values()),
+            request["diagramOptions"].get("conservationLabels"),
+        )
+
+    fresh = drawn(["--records_table", str(tmp_path / "records.tsv"),
+                   "--conservation_table", str(tmp_path / "conservation.tsv")], "fresh")
+    assert fresh[:3] == (["ringB"], ["query-a.gb", "query-a.gb"], ["query-a.gb", "ringB.tsv"])
+    assert drawn(["--session", str(session_path)], "replay") == fresh
+
+
+def _released_circular_depth_session(tmp_path: Path, depth_name: str, depth_text: str) -> dict[str, object]:
+    """A Session 30 whose CLI drew one record with one depth file, which it stored as ``depth_name``."""
+
+    def entry(name: str, content: bytes) -> dict[str, object]:
+        return {"name": name, "type": "text/plain", "size": len(content), "lastModified": 0,
+                "data": base64.b64encode(content).decode("ascii")}
+
+    sequence = "".join("ACGT"[(position * 3) % 4] for position in range(600))
+    SeqIO.write(SeqRecord(Seq(sequence), id="query-a", annotations={"molecule_type": "DNA"}),
+                tmp_path / "query-a.gb", "genbank")
+    return {
+        "format": "gbdraw-session", "version": 30, "createdAt": "2026-07-30T00:00:00Z",
+        "config": {"form": {"prefix": "released-depth"}, "adv": {}},
+        "ui": {"mode": "circular"},
+        "files": {"c_gb": entry("query-a.gb", (tmp_path / "query-a.gb").read_bytes()),
+                  "c_depth": [entry(depth_name, depth_text.encode())]},
+        "cliInvocation": {
+            "schema": 1, "mode": "circular",
+            "args": ["--gbk", "query-a.gb", "--depth_track", depth_name, "--format", "svg"],
+            "renderFormats": ["svg"],
+            "fileBindings": [{"argIndex": 1, "slot": "files.c_gb", "name": "query-a.gb"},
+                             {"argIndex": 3, "slot": "files.c_depth[0]", "name": depth_name}],
+            "generatedBy": "gbdraw",
+        },
+    }
+
+
+def test_a_replayed_session_30_names_its_depth_file_by_its_name_not_its_copy(tmp_path: Path) -> None:
+    # OV-4426: the replay's Session stores the depth file once, as 'cov.tsv' as a fresh run of the same files does,
+    # not as its copy 'arg3-cov.tsv' beside a second copy of its bytes.
+    session_path = tmp_path / "released-depth.json"
+    depth_text = "".join(f"query-a\t{position}\t{position % 7}\n" for position in range(1, 601))
+    session_path.write_text(json.dumps(_released_circular_depth_session(tmp_path, "cov.tsv", depth_text)))
+    first, second = tmp_path / "first.gbdraw", tmp_path / "second.gbdraw"
+    for source, sidecar in ((session_path, first), (first, second)):
+        circular_main(["--session", str(source), "--output", str(tmp_path / sidecar.stem), "--format", "svg",
+                       "--session_output", str(sidecar)])
+        saved = load_session_document(sidecar)
+        assert sorted(descriptor["name"] for descriptor in saved.resources.descriptors.values()) == [
+            "cov.tsv", "query-a.gb"
+        ]
+
+
+def test_a_replayed_session_30_reads_its_depth_file_by_its_name_as_a_fresh_run_does(tmp_path: Path) -> None:
+    # OV-4426: a depth file stored as 'peaks.bed\x07' is no BED file by its name (a fresh run, and Web Load, read its
+    # columns); its replay copy 'arg3-peaks.bed' must not make the replay read it as BED and draw another axis.
+    name = "peaks.bed\x07"
+    depth_text = "query-a\t100\t400\nquery-a\t300\t600\nquery-a\t500\t590\n"
+    session_path = tmp_path / "released-depth.json"
+    session_path.write_text(json.dumps(_released_circular_depth_session(tmp_path, name, depth_text)))
+    circular_main(["--session", str(session_path), "-o", str(tmp_path / "replay"), "-f", "svg"])
+    (tmp_path / name).write_text(depth_text)
+    circular_main(["--gbk", str(tmp_path / "query-a.gb"), "--depth_track", str(tmp_path / name),
+                   "-o", str(tmp_path / "fresh"), "-f", "svg"])
+
+    def axis(path: Path) -> list[str]:
+        return re.findall(r">(\[[^<]*\])<", path.read_text(encoding="utf-8"))
+
+    assert axis(tmp_path / "replay.svg") == axis(tmp_path / "fresh.svg") != []

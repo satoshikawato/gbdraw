@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 import logging
 import re
 from pathlib import PurePath, PureWindowsPath
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from Bio.SeqFeature import CompoundLocation, Location, SeqFeature, SimpleLocation
 from Bio.SeqRecord import SeqRecord
@@ -28,6 +28,7 @@ from ..exceptions import ValidationError
 from ..core.sequence import FivePrimeCut
 from ..crop_genbank import check_start_end_coords, crop_and_shift_features, five_prime_cut
 from ..layout.record_transform import detected_topology, drawn_circular
+from .filenames import given_file_name
 from .record_select import RecordSelector, record_index_number, reverse_records
 from .record_sequences import sequence_view, two_turns
 
@@ -508,10 +509,13 @@ def _crop_record_to_region(
 def assign_region_specs(
     records: Sequence[SeqRecord],
     specs: Sequence[RegionSpec],
+    file_names: Mapping[str, str] | None = None,
 ) -> dict[int, tuple[RegionSpec, ...]]:
     """Return the region specs that apply to each record index, in the order given.
 
-    Several specs that select one record are its windows (D-01).
+    Several specs that select one record are its windows (D-01). A file selector names a record's file
+    (``gbdraw_source_file``) by its path, by the path's own name, or by the name the file was given as
+    (:func:`given_file_name` of ``file_names``, a request's: a Session replay reads its files from copies, OV-4162).
     """
 
     total = len(records)
@@ -548,9 +552,7 @@ def assign_region_specs(
                 raw = rec.annotations.get("gbdraw_source_file")
                 if raw:
                     aliases.add(str(raw))
-                raw_base = rec.annotations.get("gbdraw_source_basename")
-                if raw_base:
-                    aliases.add(str(raw_base))
+                    aliases.add(given_file_name(file_names or {}, str(raw)))
             expanded: set[str] = set()
             for alias in aliases:
                 expanded.add(alias)

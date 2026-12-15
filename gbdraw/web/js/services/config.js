@@ -323,11 +323,13 @@ import {
   CANONICAL_SESSION_MIN_VERSION,
   CURRENT_ARTIFACT_SESSION_MIN_VERSION,
   CURRENT_AUTHORITY_SESSION_MIN_VERSION,
+  DEPTH_FILE_DEFAULT_NAME,
   LEGACY_LOSAT_DERIVED_CACHE_SCHEMA,
   LEGACY_PROTEIN_CANDIDATE_SCHEMA,
   LOSAT_DERIVED_CACHE_SCHEMA,
   SESSION_DRAWINGS_LAYOUT,
   SESSION_VERSION,
+  STORED_FILE_DEFAULT_NAME,
   TYPED_DRAFT_SESSION_VERSION,
   WINDOW_LOSAT_FILENAMES_SESSION_VERSION
 } from '../contracts/schema.generated.js';
@@ -4020,10 +4022,10 @@ export const serializeFile = async (file) => {
   const shared = fileDescriptorOf(owner);
   if (shared) return shared;
   recordStructuralMetric('resourceReencodeCount', 1, {
-    resourceName: String(view?.name || 'file')
+    resourceName: String(view?.name || STORED_FILE_DEFAULT_NAME)
   });
   const descriptor = fileBackedDescriptor({
-    name: String(view?.name || 'file'),
+    name: String(view?.name || STORED_FILE_DEFAULT_NAME),
     type: String(view?.type || ''),
     size: byteLength,
     lastModified: Number(view?.lastModified ?? Date.now())
@@ -4089,7 +4091,7 @@ const deserializeFile = (value) => {
     // The test above read `data.schema`; `decodeDepthText` checks every field it reads.
     const text = decodeDepthText(/** @type {DepthFilePayload} */ (entry.data));
     recordStructuralMetric('fileConstructionCount');
-    return new File([text], String(entry.name || 'depth.tsv'), {
+    return new File([text], String(entry.name || DEPTH_FILE_DEFAULT_NAME), {
       type: String(entry.type || 'text/tab-separated-values'),
       lastModified: Number(entry.lastModified ?? Date.now())
     });
@@ -4099,7 +4101,7 @@ const deserializeFile = (value) => {
   recordStructuralMetric('base64DecodeCount');
   recordStructuralMetric('decodedByteCount', bytes.byteLength);
   recordStructuralMetric('fileConstructionCount');
-  const file = new File([bytes], String(entry.name || 'file'), {
+  const file = new File([bytes], String(entry.name || STORED_FILE_DEFAULT_NAME), {
     type: String(entry.type || 'application/octet-stream'),
     lastModified: Number(entry.lastModified ?? Date.now())
   });

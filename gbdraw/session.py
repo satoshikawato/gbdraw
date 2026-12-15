@@ -1044,37 +1044,6 @@ def _loaded_file_names(drawing: SessionDrawingParts) -> dict[str, str]:
     return drawing_loaded_resource_names(drawing.artifacts.fields)
 
 
-def _with_stored_file_names(
-    result: RequestRenderResult | CircularBatchRenderResult,
-    drawing: SessionDrawingParts,
-    resource_paths: Mapping[str, Path],
-) -> RequestRenderResult | CircularBatchRenderResult:
-    """``result`` with its input summary naming each file by the name Web Load shows for it (OV-3591, OV-3660).
-
-    A Web Save names a resource "<resource ID>-<file>" and stores the file the
-    user chose in ``webFiles.resourceOriginalNames``; a Load shows that name,
-    and the Web's input summary names the file by it. The replay reads the copy
-    named by the resource, so it names the file by the same name
-    (:func:`gbdraw.session_migration.loaded_resource_names`).
-    """
-
-    from gbdraw.api.input_summary import source_names_by_file, with_source_names
-    from gbdraw.api.request_render import CircularBatchRenderResult
-
-    shown = _loaded_file_names(drawing)
-    names = source_names_by_file(
-        {resource_id: name for resource_id, name in shown.items() if resource_id in resource_paths},
-        resource_paths,
-    )
-    if not names:
-        return result
-    if isinstance(result, CircularBatchRenderResult):
-        return replace(result, items=tuple(
-            replace(item, input_summary=with_source_names(item.input_summary, names)) for item in result.items
-        ))
-    return replace(result, input_summary=with_source_names(result.input_summary, names))
-
-
 def _render_session_drawing_plans(
     materialized: MaterializedSession,
     plans: Sequence[_SessionDrawingRender],
@@ -1098,16 +1067,13 @@ def _render_session_drawing_plans(
     try:
         for plan in plans:
             with noting_session_png_dpi(plan.png_dpi):
-                result = _with_stored_file_names(
-                    render_session_compatible_request(
-                        plan.request,
-                        plan.drawing.artifacts,
-                        include_feature_catalog=include_feature_catalog,
-                    ),
-                    plan.drawing,
-                    materialized.resource_paths,
+                result = render_session_compatible_request(
+                    plan.request,
+                    plan.drawing.artifacts,
+                    include_feature_catalog=include_feature_catalog,
                 )
-            # Named by the files the Session stored, as the build of a request names its own.
+            # The decoded request names each file as Web Load does (its file_names), as the build of a request
+            # names its own.
             for item in result.items if isinstance(result, CircularBatchRenderResult) else (result,):
                 log_one_circle_omissions(item.input_summary)
             results[plan.drawing.id] = result
@@ -1737,9 +1703,10 @@ def replace_drawing_request(
     dropped, unless ``keep_result`` (the request draws the same figure).
     A file the request reads, under the name Web Load gives this drawing's
     reference to a held resource of equal bytes (its own Web file binding
-    name, else its original or stored name, or the name of the copy a replay
-    reads), keeps that resource's ID; a file under another name takes a
-    resource of its own (D-53).
+    name, else its original or stored name; a replayed request names each
+    copy so, by its ``file_names``), keeps that resource's ID; a file under
+    another name, the name of a replay's copy included, takes a resource of
+    its own (D-53, OV-4124).
     """
 
     if document.version < DRAWINGS_SESSION_MIN_VERSION:

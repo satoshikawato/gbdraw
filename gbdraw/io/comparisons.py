@@ -14,7 +14,7 @@ import re
 import sys
 from pathlib import Path
 from dataclasses import dataclass
-from typing import Literal, Protocol, Sequence
+from typing import Literal, Mapping, Protocol, Sequence
 
 import numpy as np
 import pandas as pd
@@ -22,6 +22,7 @@ from pandas import DataFrame
 from pandas.api.types import is_bool_dtype, is_numeric_dtype
 
 from ..exceptions import ParseError, ValidationError
+from .filenames import copied_file_name
 from .input_text import GZIP_ERRORS, read_input_bytes
 from .table_text import EXACT_FLOAT_READ_OPTIONS
 
@@ -114,6 +115,39 @@ class _InvalidCell(Exception):
             "row": row,
             "column": self.column_number,
         }
+
+
+class ComparisonFileError(ValidationError):
+    """A comparison table refused: ``detail`` about the table named ``name``, read from ``source_path`` (``None``
+    for a buffer). The message is ``"<name>: <detail>"``."""
+
+    def __init__(
+        self, name: str, detail: str, *, diagnostic: Mapping[str, object], source_path: str | None
+    ) -> None:
+        super().__init__(f"{name}: {detail}", diagnostic=diagnostic)
+        self.name = name
+        self.detail = detail
+        self.source_path = source_path
+
+    def given_name(self, file_names: Mapping[str, str]) -> ComparisonFileError:
+        """This error naming the table by the name a request's ``file_names`` give the copy it read
+        (:func:`copied_file_name`); itself when the table was read under its own name."""
+
+        given = None if self.source_path is None else copied_file_name(file_names, self.source_path)
+        if given is None:
+            return self
+        return ComparisonFileError(given, self.detail, diagnostic=self.diagnostic or {}, source_path=self.source_path)
+
+
+@dataclass(frozen=True)
+class _Table:
+    """The table a read names in its messages, and the file it reads (``None`` for a buffer)."""
+
+    name: str
+    source_path: str | None
+
+    def error(self, detail: str, diagnostic: Mapping[str, object]) -> ComparisonFileError:
+        return ComparisonFileError(self.name, detail, diagnostic=diagnostic, source_path=self.source_path)
 
 
 def _empty_comparison_frame() -> DataFrame:
@@ -219,11 +253,11 @@ def _is_data_line(line: bytes) -> bool:
     return bool(text) and not text.startswith(b"#")
 
 
-def _short_row_error(name: str, line_number: int, field_count: int, required: int) -> ValidationError:
-    return ValidationError(
-        f"{name}: line {line_number}: expected at least {required} "
+def _short_row_error(table: _Table, line_number: int, field_count: int, required: int) -> ComparisonFileError:
+    return table.error(
+        f"line {line_number}: expected at least {required} "
         f"tab-separated BLAST outfmt 6 columns; found {field_count}.",
-        diagnostic={
+        {
             "code": "COMPARISON_INPUT",
             "reason": "FIELDS",
             "row": line_number,
@@ -232,7 +266,7 @@ def _short_row_error(name: str, line_number: int, field_count: int, required: in
     )
 
 
-def _field_positions(line: bytes, line_number: int, name: str) -> tuple[int, ...]:
+def _field_positions(line: bytes, line_number: int, table: _Table) -> tuple[int, ...]:
     """The 0-based file position of each standard column named by a "# Fields:" line.
 
     A line that names every standard field gives their order (CI-07d). A line
@@ -251,14 +285,14 @@ def _field_positions(line: bytes, line_number: int, name: str) -> tuple[int, ...
     if all(position == COMPARISON_COLUMNS.index(column) for column, position in positions.items()):
         return _STANDARD_POSITIONS
     missing = [label for column, label in zip(COMPARISON_COLUMNS, _STANDARD_FIELD_NAMES) if column not in positions]
-    raise ValidationError(
-        f"{name}: line {line_number}: the outfmt 7 '# Fields:' line lists the standard BLAST "
+    raise table.error(
+        f"line {line_number}: the outfmt 7 '# Fields:' line lists the standard BLAST "
         f"outfmt 6 fields in another order but lacks {', '.join(missing)}.",
-        diagnostic={"code": "COMPARISON_INPUT", "reason": "OUTFMT7_FIELDS", "row": line_number},
+        {"code": "COMPARISON_INPUT", "reason": "OUTFMT7_FIELDS", "row": line_number},
     )
 
 
-def _scan_lines(lines: list[bytes], name: str) -> tuple[list[int], int, tuple[int, ...]]:
+def _scan_lines(lines: list[bytes], table: _Table) -> tuple[list[int], int, tuple[int, ...]]:
     """Return non-data line indexes, the widest data row (0 if none), and column positions.
 
     Indexes are 0-based; the positions come from the first outfmt 7 "# Fields:" line.
@@ -279,16 +313,16 @@ def _scan_lines(lines: list[bytes], name: str) -> tuple[list[int], int, tuple[in
         if not _is_data_line(line):
             skipped.append(index)
             if positions is None and line.strip().startswith(b"# Fields:"):
-                positions = _field_positions(line, index + 1, name)
+                positions = _field_positions(line, index + 1, table)
             continue
         if width < len(COMPARISON_COLUMNS):
-            raise _short_row_error(name, index + 1, width, len(COMPARISON_COLUMNS))
+            raise _short_row_error(table, index + 1, width, len(COMPARISON_COLUMNS))
         widest = max(widest, width)
         if width < narrow_width:
             narrow_width, narrow_index = width, index
     positions = positions or _STANDARD_POSITIONS
     if widest and narrow_width <= max(positions):
-        raise _short_row_error(name, narrow_index + 1, narrow_width, max(positions) + 1)
+        raise _short_row_error(table, narrow_index + 1, narrow_width, max(positions) + 1)
     return skipped, widest, positions
 
 
@@ -353,38 +387,35 @@ def read_comparison_table(
     first non-blank character is ``#`` are outfmt 7 comments; blank and
     comment-only tables have no rows. Columns after the first 12 are ignored
     with an INFO log. A missing or unreadable file, a row with fewer than 12
-    columns, or a value of the wrong type raises ValidationError with the line;
+    columns, or a value of the wrong type raises :class:`ComparisonFileError` with the line;
     its ``diagnostic`` carries the line as ``row`` and, for a value, the column.
     """
 
+    if isinstance(source, io.StringIO):
+        table = _Table(label or "comparison table", None)
+    else:
+        table = _Table(label or str(source), os.fspath(source))
     try:
         if isinstance(source, io.StringIO):
-            name = label or "comparison table"
             data = source.getvalue().encode("utf-8")
         else:
-            name = label or str(source)
             path = Path(source)
             if not path.is_file():
-                raise ValidationError(
-                    f"{name}: the comparison file does not exist or is not a file.",
-                    diagnostic=_UNREADABLE,
-                )
+                raise table.error("the comparison file does not exist or is not a file.", _UNREADABLE)
             data = read_input_bytes(path)
     except (OSError, UnicodeError, *GZIP_ERRORS) as exc:
-        raise ValidationError(
-            f"{name}: the comparison file could not be read: {exc}", diagnostic=_UNREADABLE
-        ) from exc
+        raise table.error(f"the comparison file could not be read: {exc}", _UNREADABLE) from exc
     # bytes.splitlines() breaks at \n, \r\n and \r, as the pandas C parser does.
     lines = data.splitlines()
     if lines and lines[0].startswith(codecs.BOM_UTF8):
         lines[0] = lines[0][len(codecs.BOM_UTF8) :]
-    skipped, widest, positions = _scan_lines(lines, name)
+    skipped, widest, positions = _scan_lines(lines, table)
     if not widest:
         return _empty_comparison_frame()
     if widest > len(COMPARISON_COLUMNS):
         logger.info(
             "%s: using the 12 standard BLAST outfmt 6 columns and ignoring %d extra column(s).",
-            name,
+            table.name,
             widest - len(COMPARISON_COLUMNS),
         )
     file_columns = [f"column_{position}" for position in range(max(positions) + 1)]
@@ -405,13 +436,10 @@ def read_comparison_table(
         raw = raw.loc[:, [file_columns[position] for position in positions]]
         raw.columns = list(COMPARISON_COLUMNS)
     except UnicodeError as exc:
-        raise ValidationError(
-            f"{name}: the comparison file could not be read: {exc}", diagnostic=_UNREADABLE
-        ) from exc
+        raise table.error(f"the comparison file could not be read: {exc}", _UNREADABLE) from exc
     except pd.errors.ParserError as exc:
-        raise ValidationError(
-            f"{name}: the comparison table could not be parsed: {exc}",
-            diagnostic={"code": "COMPARISON_INPUT"},
+        raise table.error(
+            f"the comparison table could not be parsed: {exc}", {"code": "COMPARISON_INPUT"}
         ) from exc
     try:
         return _normalize(raw)
@@ -424,9 +452,8 @@ def read_comparison_table(
             cell.row + 1,
         )
         cell.column_number = positions[COMPARISON_COLUMNS.index(cell.column)] + 1
-        raise ValidationError(
-            f"{name}: line {line_number}, {cell.location()}: {cell.detail}.",
-            diagnostic=cell.diagnostic(line_number),
+        raise table.error(
+            f"line {line_number}, {cell.location()}: {cell.detail}.", cell.diagnostic(line_number)
         ) from None
 
 
@@ -546,6 +573,7 @@ def comparison_row_tally(df: DataFrame, blast_config: ComparisonFilter) -> Compa
 
 __all__ = [
     "COMPARISON_COLUMNS",
+    "ComparisonFileError",
     "ComparisonFilter",
     "ComparisonRowTally",
     "ComparisonThresholdName",

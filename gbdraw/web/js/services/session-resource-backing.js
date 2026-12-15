@@ -12,11 +12,12 @@ import {
   decodeDepthText,
   isEncodedDepthFileEntry
 } from './depth-file-codec.js';
-import { CIRCULAR_SOURCE_FILE_SLOTS, SESSION_DRAWINGS_LAYOUT } from '../contracts/schema.generated.js';
+import {
+  CIRCULAR_SOURCE_FILE_SLOTS, MAX_EXPANDED_INPUT_BYTES, SESSION_DRAWINGS_LAYOUT, STORED_FILE_DEFAULT_NAME
+} from '../contracts/schema.generated.js';
 import { recordStructuralMetric, testByteCap } from './runtime-test-hooks.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { isPlainObject } from '../utils/contract-shape.js';
-import { MAX_EXPANDED_INPUT_BYTES } from '../contracts/schema.generated.js';
 
 /** @import { DepthFilePayload } from './depth-file-codec.js' */
 /** @import { ResourceContentToken } from './file-content-cache.js' */
@@ -263,7 +264,7 @@ const validateDescriptor = (resourceId, descriptor) => {
     descriptor: checked,
     resourceId,
     kind: String(checked.kind || 'web-file'),
-    name: String(checked.name || 'file'),
+    name: String(checked.name || STORED_FILE_DEFAULT_NAME),
     type: String(checked.type || 'application/octet-stream'),
     encoding: String(checked.encoding || ''),
     size: checked.size,

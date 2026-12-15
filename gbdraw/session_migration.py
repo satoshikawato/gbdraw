@@ -327,9 +327,9 @@ def loaded_resource_names(session: Mapping[str, object], *, cli_file_bindings: b
     (:func:`loaded_resource_file_name`) by its ``webFiles.resourceOriginalNames`` entry, else (``cli_file_bindings``:
     a Session 31-45, which Python moves to the current writer for Web Load) by the CLI file binding of its record
     slot, else by its stored name without the "<resource ID>-" prefix its writer gave it (Sessions 31-33 stored no
-    name: 06e131414 added them for Session 34). A resource that gets no name is left out. The Web also takes the base
-    name of each name and drops control characters (``normalizeOriginalResourceName``); its writer stores names so,
-    and this function returns them as stored.
+    name: 06e131414 added them for Session 34). A resource that gets no name is left out. Both sides read each name as
+    stored (``nameAsStored`` in ``services/loaded-resource-names.js``), so a name keeps its folder, spaces and control
+    characters; no read name becomes a path (a copy is named apart from it).
     """
 
     web_files, resources = session.get("webFiles"), session.get("resources")

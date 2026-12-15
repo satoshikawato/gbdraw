@@ -204,15 +204,18 @@ _BINDING = {"schema": 2, "d_color": {"resourceId": "ring-1", "name": "ring.tsv",
         ("ring-1-ring.tsv", _named_by(bindings={**_BINDING, "d_color": {**_BINDING["d_color"], "name": "x.tsv"}}), False),
         # Review r4b M-1: not where the Session stores another original name, which Web Load gives it instead.
         ("ring-1-ring.tsv", _named_by(resourceOriginalNames={"ring-1": "リング.tsv"}), False),
-        # The name of the copy a replay reads (its safe stored name).
-        ("ring .tsv", _named_by(resourceOriginalNames={"ring-1": "ring~.tsv"}), True),
+        # OV-4124: not the name of the copy a replay reads (its safe stored name), which Load does not give it.
+        ("ring .tsv", _named_by(resourceOriginalNames={"ring-1": "ring~.tsv"}), False),
+        # OV-4124 (D-45's form): stored '<ID>-' + a safe name, read as another name; a new file named like the
+        # stored name (and its copy) is another file.
+        ("ring-1-ring_.tsv", _named_by(resourceOriginalNames={"ring-1": "ring~.tsv"}), False),
     ],
 )
 def test_equal_bytes_share_a_held_resource_only_under_a_name_load_gives_it(
     tmp_path: Path, stored: str, named_by: tuple[dict[str, object], ...], shared: bool,
 ) -> None:
-    # A replay reads the copy 'ring_.tsv' of 'ring .tsv'.
-    ring = _ring(tmp_path, "ring_.tsv" if stored == "ring .tsv" else "ring.tsv")
+    # A new file named like the copy a replay reads: 'ring_.tsv' of 'ring .tsv', 'ring-1-ring_.tsv' of itself.
+    ring = _ring(tmp_path, {"ring .tsv": "ring_.tsv", "ring-1-ring_.tsv": "ring-1-ring_.tsv"}.get(stored, "ring.tsv"))
     # The request is the drawing 'd''s.
     table = SessionResourceTable(_held({"ring-1": _descriptor(stored, ring.read_bytes())}), named_by).for_drawing("d")
 
@@ -234,6 +237,95 @@ def test_equal_bytes_under_a_name_two_resources_answer_to_take_the_one_load_name
 
     assert table.bind(_descriptor("peaks.bed", content)) == "ring-2"
     assert table.bind(_descriptor("peaks.bed~", content)) == "ring-1"
+
+
+def test_a_new_file_named_like_a_python_stored_name_is_another_file(tmp_path: Path) -> None:
+    """OV-4124 (N-1): the Python writer stores 'peaks.bed~' as 'peaks.bed' with its original name; Load reads the
+    resource as 'peaks.bed~', so a new file 'peaks.bed' of equal bytes is another file and takes its own resource."""
+
+    built = build_session_document(_request(_ring(tmp_path / "old", "peaks.bed~")))
+    session = built.to_dict()
+    (ring_id,) = _rings(session["drawings"][0]["renderRequest"])
+    assert session["resources"][ring_id]["name"] == "peaks.bed"
+    assert session["webFiles"]["resourceOriginalNames"][ring_id] == "peaks.bed~"
+    table = SessionResourceTable(built.resources, (session,))
+
+    encoded = encode_canonical_request(_request(_ring(tmp_path / "new", "peaks.bed")), table=table)
+
+    assert _rings(encoded.payload) != [ring_id]
+
+
+@pytest.mark.parametrize("read_name", ["dir/ring.tsv", "ring\x07.tsv", "ring.tsv~"])
+def test_a_replay_keeps_its_resources_under_any_read_name_and_its_copy_name_is_no_name_of_them(
+    tmp_path: Path, read_name: str,
+) -> None:
+    """OV-4124 (N-C, D-72): the decoder keeps the name each file was read by on the request, so a replay saved again
+    keeps every resource (ID and name), also under a foreign read name with a folder or a control character; a new
+    file named like the replay's copy, with equal bytes, is another file."""
+
+    from gbdraw.session import replace_drawing_request
+
+    built = build_session_document(_request(_ring(tmp_path / "old")))
+    session = built.to_dict()
+    (ring_id,) = _rings(session["drawings"][0]["renderRequest"])
+    session.setdefault("webFiles", {}).setdefault("resourceOriginalNames", {})[ring_id] = read_name
+    document = load_session_document(session, resources=built.resources)
+    drawing_id = session["drawings"][0]["id"]
+
+    with materialize_session(document, output_directory=tmp_path / "out") as materialized:
+        replayed = replace_drawing_request(document, drawing_id, session_to_request(materialized)).document.to_dict()
+        copy = materialized.resource_paths[ring_id]
+        twin = tmp_path / "new" / copy.name
+        twin.parent.mkdir()
+        shutil.copyfile(copy, twin)
+
+    assert replayed["resources"] == session["resources"]
+    assert _rings(replayed["drawings"][0]["renderRequest"]) == [ring_id]
+    added = replace_drawing_request(document, drawing_id, _request(twin)).document.to_dict()
+    assert _rings(added["drawings"][0]["renderRequest"]) != [ring_id]
+
+
+def test_a_decoded_request_written_anew_names_every_file_by_its_read_name(tmp_path: Path) -> None:
+    """OV-4124 (N-C, one rule for every input kind): a decoded request written as a new Session gives each file the
+    name it was read by, the record file (stored from its bytes) as the BLAST and FASTA files (stored from their
+    paths), never the name of the copy a replay reads."""
+
+    from gbdraw.session_migration import held_resource_names
+
+    with materialize_session(FIXTURES / "synthetic_conservation.gbdraw-session.json.gz", output_directory=tmp_path) as m:
+        request = session_to_request(m)
+        written = build_session_document(request).to_dict()
+    read_names = set((request.file_names or {}).values())
+
+    drawing_id = written["drawings"][0]["id"]
+    loaded = held_resource_names(written["resources"], written, drawing_id=drawing_id)
+    assert {name for names in loaded.values() for name in names} == read_names
+    assert "reference-a.gb" in read_names
+
+
+@pytest.mark.parametrize(
+    "fixture",
+    [
+        # Records read from their stored files (the record file's own bytes, read by its name).
+        "q-frame-main-web-upload.v42.gbdraw-session.json.gz",
+        # Records gbdraw encodes itself, one per file.
+        "composite-circular-three-files.v44-schema8.gbdraw-session.json.gz",
+    ],
+)
+def test_a_replay_saved_again_keeps_its_record_resources(fixture: str, tmp_path: Path) -> None:
+    """OV-4124 (one rule for every input kind): a record file a replay reads from its copy is named, as every other
+    file, by the name it was read by, so the replay saved again keeps the record's resource."""
+
+    from gbdraw.session import replace_drawing_request, upgrade_session_document
+
+    document = upgrade_session_document(FIXTURES / fixture).document
+    before = {resource_id: dict(descriptor) for resource_id, descriptor in document.resources.descriptors.items()}
+    for index, drawing in enumerate(document.drawings):
+        with materialize_session(document, output_directory=tmp_path / str(index)) as materialized:
+            request = session_to_request(materialized, drawing=drawing.id)
+            document = replace_drawing_request(document, drawing.id, request, keep_result=True).document
+
+    assert {resource_id: dict(descriptor) for resource_id, descriptor in document.resources.descriptors.items()} == before
 
 
 def test_inputs_of_one_request_keep_resources_of_their_own(tmp_path: Path) -> None:
@@ -461,18 +553,20 @@ def test_a_request_reference_must_resolve() -> None:
 # style leaves, which a stored full config or configOverrides without them reads as
 # numbered; request schema 10 writing record windows and each similarity ring's comparison
 # genome as a list of files, so that fixture's three rings are lists of one file each; the file
-# metadata gbdraw writes, a media type by resource kind and lastModified 0, OV-2964).
+# metadata gbdraw writes, a media type by resource kind and lastModified 0, OV-2964; each file
+# of the decoded request stored under the name it was read by, not its replay copy's, so only
+# the resources' names moved and the replayed figure is the same, OV-4124).
 _SINGLE_REQUEST_DIGESTS = {
     "synthetic_conservation.gbdraw-session.json.gz":
-        "300759bb064f75d913f97bef3ee67f4ffcd5e43e2ed9d553bb9e2edd6fa98472",
+        "b8609d6bcba295c82161753377ec8f0b6391222acc0bbe2e0008cf7f25f72842",
     "q-frame-main-web-upload.v42.gbdraw-session.json.gz":
-        "aa032bc46c184baf2d7040a1d411a0fa2e590071050127588d19eb3dca13038e",
+        "bcf15e2bdd3e791445d9f7ba4fad14852ace3faac83b636c02709e1595c27ea5",
     "composite-circular-three-files.v44-schema8.gbdraw-session.json.gz":
-        "49f804c719e50914ca66c84f41ee76e2b332495564a3bb12f3f3ed003da6fab8",
+        "7ccc4e245e4f958c04625d72fc7171adf1779b59abffe00c8809159a7b3f7a0f",
     "feature-edits-crop-rc.v44.gbdraw-session.json.gz":
-        "31a911105b1c256269a62125407195658853db749ece05f1149b3fd93222e5e2",
+        "ac0127729710577978885b07302b32aa33f0c8f7adb314349f98d003ec4c2346",
     "selected-feature-annotations.v44.gbdraw-session.json.gz":
-        "e6eaf5cfcec72f56b446ed904d207fd70467ebe5c5d8fcef22da9fc1305b5e2f",
+        "8bfc59f7dcb8c5dad4539cfbd630300023fa8d13913c62cf0af1d515d50a03ca",
 }
 
 

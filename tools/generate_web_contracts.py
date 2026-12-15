@@ -105,6 +105,9 @@ _CONSTANTS: tuple[tuple[str, str, str], ...] = (
     ("LEGACY_PROTEIN_CANDIDATE_SCHEMA", "gbdraw.session_io", "LEGACY_PROTEIN_CANDIDATE_SCHEMA"),
     ("DEPTH_FILE_SCHEMA", "gbdraw.session_io", "DEPTH_FILE_SCHEMA"),
     ("DEPTH_FILE_ENCODING", "gbdraw.session_io", "DEPTH_FILE_ENCODING"),
+    # The names Load gives a stored file that holds none (`stored_file_name`).
+    ("DEPTH_FILE_DEFAULT_NAME", "gbdraw.session_io", "DEPTH_FILE_DEFAULT_NAME"),
+    ("STORED_FILE_DEFAULT_NAME", "gbdraw.session_io", "STORED_FILE_DEFAULT_NAME"),
     ("GALLERY_SESSION_DRAWN_DRAWINGS", "gbdraw.session_contract", "GALLERY_SESSION_DRAWN_DRAWINGS"),
     # The Session file's entries and its refusals (the twin's vectors pin the rest).
     ("SESSION_DOCUMENT_ENTRY", "gbdraw.session_container", "SESSION_DOCUMENT_ENTRY"),
