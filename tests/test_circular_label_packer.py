@@ -721,7 +721,7 @@ def _plasmid37_f14() -> tuple[list[CircularLabel], int, tuple[Aabb, ...]]:
 def test_the_repair_takes_the_callers_defect_count() -> None:
     labels, total_length, definition = _plasmid37_f14()
     defects = record_defects(labels, total_length, definition)
-    assert defects == (1, 0)
+    assert defects == (1, 0, 0)
     assert repair_circular_labels(labels, total_length, definition_text=definition, defects=defects) == (
         repair_circular_labels(labels, total_length, definition_text=definition)
     )
@@ -744,11 +744,11 @@ def test_the_packer_runs_for_movable_defects_next_to_an_overlap_among_embedded_l
 
     labels, total_length, definition = _embedded_pair_and_one_crossing()
     defects = record_defects(labels, total_length, definition)
-    assert defects == (2, 1)
+    assert defects == (2, 1, 1)
     repaired = repair_circular_labels(labels[2:], total_length, definition_text=definition)
     assert repaired is not None
     cleared = [*labels[:2], *repaired]
-    assert record_defects(cleared, total_length, definition) == (1, 1)
+    assert record_defects(cleared, total_length, definition) == (1, 1, 1)
     packed: list[PackerLook] = []
 
     def pack(look: PackerLook, _max_crossings: int) -> circular_module.PackedSides:
@@ -764,6 +764,60 @@ def test_the_packer_runs_for_movable_defects_next_to_an_overlap_among_embedded_l
     assert packed == [PACKER_LOOKS[0]] and drawn is cleared
     packed.clear()
     assert placement(cleared).labels is cleared and packed == []
+
+
+@pytest.mark.parametrize(
+    ("todays", "looks", "drawn"),
+    [
+        # A placement with overlapping labels stops the figure: one without overlaps comes first, whatever its total.
+        ((0, 5), {"half": (1, 2), "pole": (0, 4)}, "pole"),
+        ((1, 2), {"half": (0, 9), "pole": (1, 1)}, "half"),
+        # Among placements alike in overlaps, the fewest defects; a tie keeps today's placement, then the earlier look.
+        ((0, 5), {"half": (0, 4), "pole": (0, 4)}, "half"),
+        ((0, 3), {"half": (0, 3), "pole": (0, 3)}, "todays"),
+        ((1, 3), {"half": (1, 4), "pole": (1, 3)}, "todays"),
+        # A look without a packing is no candidate.
+        ((0, 5), {"half": None, "pole": (0, 6)}, "todays"),
+    ],
+)
+def test_no_clean_look_draws_the_placement_with_the_fewest_defects(
+    monkeypatch: pytest.MonkeyPatch,
+    todays: tuple[int, int],
+    looks: dict[PackerLook, tuple[int, int] | None],
+    drawn: str,
+) -> None:
+    """CP-D48 (the Owner's choice D): when neither today's placement, a packer look nor the repair of either is clean,
+    the drawn placement is the one with the fewest fit-check defects, one without overlapping labels before one with
+    them (overlaps stop the figure, crossings and covers only warn), then by total; a tie keeps today's placement or
+    the earlier look. Each placement is (overlapping pairs, total defects)."""
+
+    import gbdraw.labels.circular_repair as repair_module
+
+    placements: dict[str, list[CircularLabel]] = {
+        name: [cast(CircularLabel, {"text": name}) for _ in range(12)] for name in ("todays", *PACKER_LOOKS)
+    }
+    counts = {"todays": todays, **looks}
+
+    def defects(labels: list[CircularLabel], _total_length: int, _definition: object) -> set[tuple[str, int, int]]:
+        overlaps, total = cast(tuple[int, int], counts[str(labels[0]["text"])])
+        return {("overlap" if at < overlaps else "crossing", at, at + 1) for at in range(total)}
+
+    monkeypatch.setattr(repair_module, "_record_defects", defects)
+    monkeypatch.setattr(repair_module, "repair_circular_labels", lambda *_args, **_kwargs: None)
+
+    def pack(look: PackerLook, _max_crossings: int) -> circular_module.PackedSides | None:
+        return None if counts[look] is None else ([cast(CircularLabel, {"text": look})], [])
+
+    placed = circular_module._drawn_placement(
+        placements["todays"],
+        1000,
+        (),
+        (),
+        pack=pack,
+        place=lambda sides: placements[str(sides[0][0]["text"])],
+        packer=True,
+    )
+    assert placed.labels is placements[drawn] and not placed.packer_skipped
 
 
 def test_the_defects_name_their_labels_past_labels_too_small_to_draw() -> None:
@@ -782,7 +836,7 @@ def test_the_defects_name_their_labels_past_labels_too_small_to_draw() -> None:
         defect._replace(first=defect.first + shift, second=defect.second + shift)
         for defect in circular_label_defects(labels, total_length, definition_text=definition)
     )
-    assert record_defects(padded, total_length, definition) == (1, 0)
+    assert record_defects(padded, total_length, definition) == (1, 0, 0)
     repaired = repair_circular_labels(padded, total_length, definition_text=definition)
     assert repaired is not None
     assert repaired[shift:] == repair_circular_labels(labels, total_length, definition_text=definition)
