@@ -8324,7 +8324,7 @@ const importSessionDocument = async (e, options = {}) => {
           mode: legacyMode, configOverrides: legacyOverrides, source: 'draft'
         }, 'unmanagedConfigOverrides', legacyRepairs);
       }
-      const legacyDialog = describeLoadRepairs(legacyRepairs);
+      const legacyDialog = describeLoadRepairs(legacyRepairs, 'configuration');
       if (legacyDialog) {
         const confirmLoadRepairs = /** @type {ConfirmLoadRepairs} */ (options.confirmLoadRepairs);
         if (!await confirmLoadRepairs(legacyDialog) || !options.isCurrent()) return { status: 'canceled' };
