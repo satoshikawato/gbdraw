@@ -3923,6 +3923,65 @@ def test_label_legend_collision_keeps_feature_order_by_moving_neighbor_block() -
     assert abs(labels[1]["start_y"] - initial_high_y) > 0.1
 
 
+@pytest.mark.circular
+@pytest.mark.parametrize(("track_type", "separate_strands"), (("tuckin", False), ("middle", True)))
+def test_corner_legend_shift_adds_no_crossing_leaders(
+    track_type: str, separate_strands: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OV-4451: moving labels off a corner Legend never makes leaders cross.
+
+    HmmtDNA packs its outer labels without a crossing; the label shift away from a lower-left Legend moved the
+    text of a block of labels along its circle, kept their elbows, and so made three leaders cross. The shift runs
+    here and refuses at least one candidate for the defects it would add.
+    """
+
+    defect_counts: list[int] = []
+    count_defects = circular_assemble_module._drawn_defect_count
+
+    def counting_defects(labels, total_length, moved=None):
+        count = count_defects(labels, total_length, moved)
+        if moved is not None:
+            defect_counts.append(count)
+        return count
+
+    refused_for_defects: list[bool] = []
+    keeps_order_and_fit = circular_assemble_module._shift_keeps_order_and_fit
+
+    def recording_shift(labels, total_length, side_indices, moved, allowed_defects):
+        counted = len(defect_counts)
+        kept = keeps_order_and_fit(labels, total_length, side_indices, moved, allowed_defects)
+        refused_for_defects.append(len(defect_counts) > counted and defect_counts[-1] > allowed_defects)
+        return kept
+
+    monkeypatch.setattr(circular_assemble_module, "_drawn_defect_count", counting_defects)
+    monkeypatch.setattr(circular_assemble_module, "_shift_keeps_order_and_fit", recording_shift)
+
+    from gbdraw.api.diagram import _circular_label_layouts, build_circular_diagram
+    from gbdraw.api.options import CircularDiagramOptions, CircularOutputOptions
+
+    record = SeqIO.read(str(Path(__file__).parent / "test_inputs" / "HmmtDNA.gbk"), "genbank")
+    cfg = GbdrawConfig.from_dict(
+        modify_config_dict(
+            load_config_toml("gbdraw.data", "config.toml"),
+            {
+                "labels.filtering.blacklist_keywords": [],
+                "labels.circular.scope": "outer",
+                "canvas.strandedness": separate_strands,
+                "canvas.circular.track_type": track_type,
+            },
+        )
+    )
+
+    diagram = build_circular_diagram(
+        record, options=CircularDiagramOptions(config=cfg, output=CircularOutputOptions(legend="lower_left"))
+    )
+
+    (layout,) = _circular_label_layouts(diagram)
+    assert layout.fit.overlap_pairs == 0
+    assert layout.fit.crossing_pairs == 0
+    assert any(refused_for_defects)
+
+
 @pytest.mark.parametrize(
     "style",
     [FeatureLabelStyle(line="none", protection="none", italic_gene_labels=False), FeatureLabelStyle(line="under", protection="box", italic_gene_labels=False)],
