@@ -63,7 +63,15 @@ for (const parityCase of cases) {
 
 assert.deepEqual(
   cases.map((parityCase) => parityCase.name),
-  ['dock', 'overlay', 'title_stack', 'no_legend', 'canvas_growth', 'canvas_growth_title', 'requested_canvas']
+  [
+    'dock', 'overlay', 'title_stack', 'no_legend', 'canvas_growth', 'canvas_growth_title', 'requested_canvas',
+    // Corner Legends among obstacles with non-integer edges (OV-4186).
+    'shifted_obstacle_edge',
+    ...Array.from({ length: 40 }, (_, index) => `obstacle_edges_${index}`),
+    // Legends and titles whose own boxes start at non-integer edges (OV-4291).
+    'shifted_legend_edge',
+    ...Array.from({ length: 40 }, (_, index) => `local_edges_${index}`)
+  ]
 );
 
 console.log('Python and JavaScript composition runtime parity tests passed');
