@@ -72,7 +72,7 @@ def test_diagnostic_keeps_only_allowlisted_identifiers_and_locators():
 
 def test_unknown_diagnostic_code_falls_back_to_native_classification():
     error = ValidationError(
-        "A request requires at least one RecordInput.",
+        "Specify either GenBank paths, or FASTA paths with or without GFF3 paths.",
         diagnostic={"code": "PRIVATE_CODE", "reason": "NONNEGATIVE"},
     )
     assert _web(error)["code"] == "INPUT_REQUIRED"

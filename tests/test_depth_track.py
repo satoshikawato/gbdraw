@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -189,6 +190,21 @@ def test_depth_normalization_rejects_globally_empty_logical_column() -> None:
 def _write_depth_file(path: Path, text: str) -> Path:
     path.write_text(text, encoding="utf-8")
     return path
+
+
+def _one_record_per_file(records: Sequence[SeqRecord]) -> Callable[..., list[SeqRecord]]:
+    """A GenBank loader for ``load_gbks``: the file ``<id>.gb`` holds the one record ``<id>``, as a real file would."""
+
+    by_id = {record.id: record for record in records}
+    return lambda paths, *_args, **_kwargs: [by_id[Path(paths[0]).stem]]
+
+
+def _write_record_rows(paths: Sequence[str]) -> None:
+    """Write each depth file ``r<N>_<x>.tsv`` with one row of record ``rec<N>``: the run reads every file it is given."""
+
+    for path in paths:
+        record_number = Path(path).name.split("_")[0].removeprefix("r")
+        _write_depth_file(Path(path), f"rec{record_number}\t1\t5\n")
 
 
 def test_canonical_depth_track_normalizes_one_shared_source() -> None:
@@ -2299,7 +2315,7 @@ def test_linear_cli_repeated_depth_track_forwards_record_major_files(
     records = [_make_record("rec1"), _make_record("rec2")]
     captured: dict[str, object] = {}
 
-    monkeypatch.setattr(request_render_module, "load_gbks", lambda *args, **kwargs: records)
+    monkeypatch.setattr(request_render_module, "load_gbks", _one_record_per_file(records))
     monkeypatch.setattr(request_render_module, "read_color_table", lambda _path: None)
     monkeypatch.setattr(request_render_module, "read_feature_visibility_file", lambda _path: None)
 
@@ -2314,6 +2330,7 @@ def test_linear_cli_repeated_depth_track_forwards_record_major_files(
     )
 
     paths = [str(tmp_path / name) for name in ("r1_a.tsv", "r2_a.tsv", "r1_b.tsv", "r2_b.tsv")]
+    _write_record_rows(paths)
     linear_cli_module.linear_main(
         [
             "--gbk",
@@ -2381,7 +2398,7 @@ def test_linear_cli_depth_track_placeholders_keep_record_slots(
     records = [_make_record("rec1"), _make_record("rec2")]
     captured: dict[str, object] = {}
 
-    monkeypatch.setattr(request_render_module, "load_gbks", lambda *args, **kwargs: records)
+    monkeypatch.setattr(request_render_module, "load_gbks", _one_record_per_file(records))
     monkeypatch.setattr(request_render_module, "read_color_table", lambda _path: None)
     monkeypatch.setattr(request_render_module, "read_feature_visibility_file", lambda _path: None)
 
@@ -2396,6 +2413,7 @@ def test_linear_cli_depth_track_placeholders_keep_record_slots(
     )
 
     paths = [str(tmp_path / name) for name in ("r1_a.tsv", "r2_b.tsv")]
+    _write_record_rows(paths)
     linear_cli_module.linear_main(
         [
             "--gbk",
@@ -2507,7 +2525,7 @@ def test_circular_cli_repeated_depth_track_forwards_record_major_files(
     records = [_make_record("rec1"), _make_record("rec2")]
     captured: dict[str, object] = {}
 
-    monkeypatch.setattr(request_render_module, "load_gbks", lambda paths, **_kwargs: records)
+    monkeypatch.setattr(request_render_module, "load_gbks", _one_record_per_file(records))
     monkeypatch.setattr(request_render_module, "read_color_table", lambda _path: None)
 
     def fake_assemble(*args, **kwargs):
@@ -2517,6 +2535,7 @@ def test_circular_cli_repeated_depth_track_forwards_record_major_files(
     monkeypatch.setattr(request_render_module, "build_circular_multi_diagram", fake_assemble)
 
     paths = [str(tmp_path / name) for name in ("r1_a.tsv", "r2_a.tsv", "r1_b.tsv", "r2_b.tsv")]
+    _write_record_rows(paths)
     circular_cli_module.circular_main(
         [
             "--gbk",

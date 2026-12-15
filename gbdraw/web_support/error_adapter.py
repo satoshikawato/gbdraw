@@ -134,7 +134,6 @@ _CONSTRAINTS = {
 
 _EXACT = {
     "A record input source resolved to no records.": ("NO_RECORDS", {}),
-    "A request requires at least one RecordInput.": ("INPUT_REQUIRED", {}),
     "DepthTrackInput.source must include at least one source.": ("DEPTH_INVALID", {"field": "depth", "reason": "REQUIRED"}),
     "DepthTrackInput.source must include at least one non-None source.": ("DEPTH_INVALID", {"field": "depth", "reason": "REQUIRED"}),
     "DepthTrackInput.source path must not be empty.": ("DEPTH_INVALID", {"field": "depth", "reason": "REQUIRED"}),

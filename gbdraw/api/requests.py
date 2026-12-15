@@ -739,15 +739,23 @@ class CircularBatchOutputPolicy:
         )
 
 
+def require_records(records: tuple[object, ...]) -> None:
+    """Refuse a diagram of no records (``NO_RECORDS``): the one owner of the rule. A request checks it first, and
+    ``gbdraw.draw_circular``/``draw_linear`` before they read an option or a record display, which may need one value
+    per record."""
+
+    if not records:
+        raise ValidationError(
+            "A diagram request requires at least one record input.", diagnostic={"code": "NO_RECORDS"}
+        )
+
+
 def _request_records(records: Sequence[RecordInput]) -> tuple[RecordInput, ...]:
     try:
         normalized = tuple(records)
     except TypeError as exc:
         raise ValidationError("A diagram request requires a record input sequence.") from exc
-    if not normalized:
-        raise ValidationError(
-            "A diagram request requires at least one record input.", diagnostic={"code": "NO_RECORDS"}
-        )
+    require_records(normalized)
     if not all(isinstance(record, RecordInput) for record in normalized):
         raise ValidationError("Diagram request records must be RecordInput values.")
     keys = [record.record_key for record in normalized if record.record_key is not None]
