@@ -318,7 +318,10 @@ same resource IDs, and its Web-owned fields are migrated. The rendered-ID
 feature edits of a Session 31–39 move onto their features through its GenBank
 sources read again, as a Web Load moves them. Results with a
 feature catalog (Sessions 40–44) are kept; Sessions 31–39 saved none, so their
-Results are dropped until the next render. A drawing whose Results are dropped
+Results are dropped until the next render. The Results of a Session 50 or older
+are also dropped when the drawing's Legend edits of color rule rows move to the
+rules' keys, since those Results name the rows as the old Session drew them. A
+drawing whose Results are dropped
 gets one line in `warnings` that names each dropped Result, and the line is
 logged as a warning. Render the drawing and save the Session to write new
 Results. Sessions 27–30 have no canonical request and raise

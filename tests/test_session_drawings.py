@@ -552,6 +552,13 @@ _SLOW_UPGRADE_FIXTURES = tuple(
         "test_linear_cli_sidecar_reuses0.v40-schema6.json.gz",
     )
 )
+# Sessions with a catalog whose color rules draw Legend rows: their Legend edits of those rows move to the rules'
+# ids, and the Results, which name the rows by caption, wait for the next render.
+_RULE_ROW_FIXTURES = frozenset({
+    "BGC0000708-BGC0000713.v40-schema5.json",
+    "feature-edits-circular-copies.v44.gbdraw-session.json.gz",
+    "feature-edits-crop-rc.v44.gbdraw-session.json.gz",
+})
 
 
 @pytest.mark.parametrize("fixture", (*_UPGRADE_FIXTURES, *_SLOW_UPGRADE_FIXTURES))
@@ -566,13 +573,14 @@ def test_an_upgraded_session_renders_its_drawing_as_before(fixture: str, tmp_pat
     assert set(source.drawings) <= set(upgraded.drawings)
     assert not any(drawing.has_canonical_request for drawing in set(upgraded.drawings) - set(source.drawings))
     catalog = source.to_dict().get("editorState", {}).get("featureCatalog")
-    # Sessions 31-39 saved no catalog: their Results wait for the next render,
-    # and the upgrade names each one it drops.
+    # Sessions 31-39 saved no catalog, and the rule rows of others moved: their
+    # Results wait for the next render, and the upgrade names each one it drops.
     source_results = source.to_dict()["results"]
-    expected_results = source_results if catalog else []
+    kept = catalog and fixture not in _RULE_ROW_FIXTURES
+    expected_results = source_results if kept else []
     [source_drawing] = source.drawings
     assert drawing_view(upgraded.to_dict(), source_drawing.id)["results"] == expected_results
-    if catalog or not source_results:
+    if kept or not source_results:
         assert upgrade.warnings == ()
     else:
         (warning,) = upgrade.warnings
