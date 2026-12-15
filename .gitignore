@@ -26,6 +26,7 @@ MANIFEST
 
 # --- Pyodide / Web Artifacts ---
 gbdraw/web/*.whl
+gbdraw/web/*.whl.inputs.json
 *.whl
 *.html
 !gbdraw/web/index.html

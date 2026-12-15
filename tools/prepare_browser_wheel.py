@@ -51,7 +51,8 @@ def prepare_browser_wheel(*, build_isolation: bool = True) -> int:
         env[build_support.BROWSER_WHEEL_BUILD_ENV] = "1"
         stashed_wheels: list[tuple[Path, Path]] = []
         try:
-            for existing_wheel in sorted(WEB_ROOT.glob("gbdraw-*.whl")):
+            # Earlier wheels and their sidecars (`<wheel>.inputs.json`).
+            for existing_wheel in sorted(WEB_ROOT.glob("gbdraw-*.whl*")):
                 stashed_path = stash_dir / existing_wheel.name
                 shutil.move(existing_wheel, stashed_path)
                 stashed_wheels.append((stashed_path, existing_wheel))
@@ -97,6 +98,7 @@ def prepare_browser_wheel(*, build_isolation: bool = True) -> int:
             raise
 
     build_support.update_browser_wheel_config(wheel_name=expected_name)
+    build_support.write_runtime_inputs_digest(target_path)
     build_support.validate_browser_wheel_prepared()
 
     print(f"Prepared browser wheel: {target_path.relative_to(REPO_ROOT)}")
