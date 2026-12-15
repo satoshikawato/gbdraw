@@ -16296,7 +16296,7 @@ Decision Owner `satoshikawato`'s reply:
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
 
-### PD-OI-<PR>: Draw LOSATP Pairwise matches over both whole CDSs or over their aligned regions (HSP)
+### PD-OI-2285: Draw LOSATP Pairwise matches over both whole CDSs or over their aligned regions (HSP)
 
 - Concern key: `diagram-generation.losatp-pairwise-match-extent`
 - Scenario revision: `1`
@@ -16307,7 +16307,7 @@ Decision Owner `satoshikawato`'s reply:
 - Selected outcome: `B / HSP-EXTENT-OPTION`
 - Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
   and its nine-field JSON representation below.
-- Decision source: its Revision #<PR> entry below. The receipt and JSON below
+- Decision source: its Revision #2285 entry below. The receipt and JSON below
   reproduce all nine fields of the approved receipt without translation or
   additional terms. The runtime that implements it merges with it (static
   Product Contract co-change); this record supplies no runtime acceptance
@@ -16353,9 +16353,9 @@ Decision date: 2026-12-13
 }
 ```
 
-#### Revision #<PR>
+#### Revision #2285
 
-`PD-OI-<PR>` is added (`B / HSP-EXTENT-OPTION`, concern
+`PD-OI-2285` is added (`B / HSP-EXTENT-OPTION`, concern
 `diagram-generation.losatp-pairwise-match-extent`). It comes from the Product
 Decision Owner `satoshikawato`'s replies in the Claude Code session `dbe8133a`
 (campaign `losatp-hsp-2166-20261213`, issue #2166):
