@@ -4,6 +4,7 @@
 /** @import { DrawingId } from '../services/drawing-view.js' */
 /** @import { SpecificColorRule } from '../services/specific-color-rules.js' */
 /** @import { RulePreparation, RulePreparationTargets } from './rule-matching.js' */
+/** @import { RuleRowsRequest } from '../services/rule-matchers.js' */
 /** @import { PreviousResultRestoreOptions, ReadinessExpectation, ReadinessExpectationOptions, ReadyReceipt } from './preview-runtime.js' */
 /** @import { AskChoice, NoticeRequest, ShowNotice } from './app-messages.js' */
 /** @import { ParsedSequenceRecord } from '../services/record-discovery.js' */
@@ -242,6 +243,7 @@ import {
 } from './candidate-render.js';
 import { editorPaintState, requestPaintOf, withKeptFills } from './result-paint-record.js';
 import { ruleTargets } from './rule-matching.js';
+import { admitRuleRows } from '../services/rule-matchers.js';
 import { appliedFeatureColors } from '../utils/color-utils.js';
 import {
   recordSessionLifecycleEvent,
@@ -1755,8 +1757,9 @@ const withoutArtifactCandidate = (outcome) => {
 };
 
 /**
- * Prepares the rule matches of the features a render admits; false when the run went stale meanwhile.
- * @typedef {(catalogState: { featureState: Parameters<typeof ruleTargets>[0] }) => Promise<boolean>} AdmittedMatchesPort
+ * Prepares the rule matches of the features a render admits, rows of the request it rendered (`canonical`); false
+ * when the run went stale meanwhile.
+ * @typedef {(catalogState: { featureState: Parameters<typeof ruleTargets>[0] }, canonical: RulePreparationTargets['request']) => Promise<boolean>} AdmittedMatchesPort
  */
 
 /**
@@ -1767,7 +1770,7 @@ const withoutArtifactCandidate = (outcome) => {
  */
 
 // A Legend row stroke reaches the features in the row (candidate-render.js),
-// and a feature's row is read from its rule match, by object identity: a
+// and a feature's row is read from its rule match, by row identity, over the rows of the request it was drawn from: a
 // render whose drawing holds a Legend row stroke prepares the matches of the
 // rules it draws on the features of the catalog it admits, before the commit
 // reads them; after the commit they are the page's features
@@ -1782,8 +1785,8 @@ const withoutArtifactCandidate = (outcome) => {
  * @returns {AdmittedMatchesPort | null}
  */
 export const legendRowMatchesPort = (prepare, drawing, { legendStrokeOverrides = {}, manualSpecificRules = [] }) => (
-  Object.keys(legendStrokeOverrides).length === 0 ? null : async (catalogState) => Boolean(await prepare(drawing, () => true, {}, {
-    rules: manualSpecificRules, asGiven: true, targets: ruleTargets(catalogState.featureState)
+  Object.keys(legendStrokeOverrides).length === 0 ? null : async (catalogState, request) => Boolean(await prepare(drawing, () => true, {}, {
+    rules: manualSpecificRules, asGiven: true, targets: ruleTargets(catalogState.featureState), request
   }))
 );
 
@@ -1871,7 +1874,12 @@ export const executeCanonicalRenderCandidate = async ({
     mode
   });
   recordSessionLifecycleEvent('candidate-result-validation-end');
-  if (prepareAdmittedMatches && (!await prepareAdmittedMatches(catalogState) || !await admits())) {
+  // The rows of the admitted catalog are rows of this request, the object the commit installs as the committed one:
+  // they read its rule results from now on, also before the commit, kept by the revision Python names the rows by
+  // (`admitRuleRows`). The guard above checked its request and resources.
+  const rowsRequest = /** @type {RuleRowsRequest} */ (canonical);
+  admitRuleRows(rowsRequest, ruleTargets(catalogState.featureState), generationResponse.ruleRowsRevision);
+  if (prepareAdmittedMatches && (!await prepareAdmittedMatches(catalogState, rowsRequest) || !await admits())) {
     return { status: /** @type {const} */ ('superseded'), generationResponse, elapsedMs: getNow() - startedAt };
   }
   recordSessionLifecycleEvent('result-admission-start');
@@ -3075,9 +3083,9 @@ export const createRunAnalysis = ({
    *   The rules to prepare (the drawing's unless given), as given or as `normalizeSpecificRule` writes them, and the
    *   features to match (the page's unless given).
    */
-  const prepareAndAdmitCandidate = async (drawing, isCurrent, options, { rules = drawing.manualSpecificRules, asGiven = false, targets } = {}) => {
+  const prepareAndAdmitCandidate = async (drawing, isCurrent, options, { rules = drawing.manualSpecificRules, asGiven = false, targets, request } = {}) => {
     if (!rulePreparation) return { rules, shouldAdmit: isCurrent };
-    const candidate = await rulePreparation.prepareCandidate(rules, { ...options, asGiven, targets });
+    const candidate = await rulePreparation.prepareCandidate(rules, { ...options, asGiven, targets, request });
     if (!candidate || !isCurrent()) return null;
     // Without `asGiven`, the preparation wrote each rule as `normalizeSpecificRule` does.
     return { rules: /** @type {readonly SpecificColorRule[]} */ (candidate.rules), shouldAdmit: () => rulePreparation.isCurrent(candidate.snapshot) && isCurrent() };

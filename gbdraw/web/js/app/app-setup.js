@@ -527,8 +527,17 @@ const readShownRecordSpans = (spans) => requestRecordSpanSequences(
   (payload) => runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.READ_RECORD_SPAN_SEQUENCES, { ...payload,
     resources: /** @type {GenerationPayload['resources']} */ (payload.resources) })
 );
-/** A rule synthesis helper of the diagram Worker: the `result` it answers for one `request`. @param {string} operation */
-const ruleSynthesisHelper = (operation) => async (/** @type {object} */ request) => (await runDiagramHelperOperation(operation, { request })).result;
+// Python's rule evaluation (R7) over the rows of the committed request: the rule preparation's and the Label TSV
+// import's. The committed Session's resource table holds the descriptors its writer wrote. Without a request nothing
+// is staged: the rows are the Result's stored rows, sent as they are, or none.
+/** @type {RulePreparationOptions['evaluate']} */
+const evaluateCatalogRules = async (payload, options) => (
+  await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES, payload.canonicalRequest === null
+    ? payload : { ...payload, resources: /** @type {GenerationPayload['resources']} */ (payload.resources) }, options)).result;
+/** @type {RulePreparationOptions['synthesize']} The rules of a color edit, written by Python over the same rows. */
+const synthesizeColorRules = async (payload) => (
+  await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.SYNTHESIZE_COLOR_RULES, payload.canonicalRequest === null
+    ? payload : { ...payload, resources: /** @type {GenerationPayload['resources']} */ (payload.resources) })).result;
 // The sequences the catalog does not store, read by Python from the committed request the shown Result was made from
 // (D5): the Sequence tab, member Copy and Download, the sequence fields of Feature search, the match popup's Copy and
 // FASTA, and Interactive SVG export. The one door keeps each reply while the same Result is shown.
@@ -1202,16 +1211,13 @@ export const createAppSetup = () => {
   const { ruleMatchingPending } = state;
   // An edit's rule preparation: Save and Load wait for it, not for a popup's (OV-377).
   const ruleMatchingBlocking = ref(false);
-  // Python's rule evaluation (R7): the rule preparation's, and the Label TSV
-  // import's own stateless one (`evaluateLabelRules`).
-  /** @type {RulePreparationOptions['evaluate']} */
-  const evaluateRules = async (payload, options) => (await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES, payload, options)).result;
   const rulePreparation = createRulePreparation({
     state,
     pending: ruleMatchingPending,
     blocking: ruleMatchingBlocking,
-    evaluate: evaluateRules,
-    synthesize: ruleSynthesisHelper(DIAGRAM_HELPER_OPERATIONS.SYNTHESIZE_COLOR_RULES), synthesisQualifiers: ruleSynthesisHelper(DIAGRAM_HELPER_OPERATIONS.SYNTHESIS_QUALIFIERS),
+    evaluate: evaluateCatalogRules,
+    committedRequest: getCommittedCanonicalSession,
+    synthesize: synthesizeColorRules,
     visibilityRules: () => requestFeatureVisibilityRules(state.activeDrawing().featureVisibilityManualRules)
   });
   specificRuleRestorePorts.retainRulesForRestore = rulePreparation.retain;
@@ -1369,7 +1375,6 @@ export const createAppSetup = () => {
     state,
     previewPopupsHeld, shownAxisRecords,
     rulePreparation,
-    evaluateLabelRules: evaluateRules,
     runUndoable: history.runUndoable,
     runUndoableCheckpoint: history.runUndoableCheckpoint,
     closeAfterDialogChoice: dialogChoice.closeAfterChoice,

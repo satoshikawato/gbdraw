@@ -1,5 +1,5 @@
 import { createRulePreparation } from '../../../gbdraw/web/js/app/rule-matching.js';
-import { evaluatePythonRules } from './python-evaluator.mjs';
+import { catalogRulesOver, ownCommittedRequest } from './python-evaluator.mjs';
 import { createSvgStyles } from '../../../gbdraw/web/js/app/svg-styles.js';
 import { createPreviewRuntime } from '../../../gbdraw/web/js/app/preview-runtime.js';
 import { serializeCleanSvg } from '../../../gbdraw/web/js/services/svg-serialization.js';
@@ -13,7 +13,7 @@ globalThis.XMLSerializer = class { serializeToString(svg) { return svg.snapshot(
 export const fixture = (colors, rules, { slots = null } = {}) => {
   const tracks = drawnTracks({ mode: 'circular', diagramOptions: { dinucleotide: 'GC', tracks: { circularTrackSlots: slots } } });
   const attrs = { id: 'f1', 'data-gbdraw-feature-id': 'f1', 'data-gbdraw-feature-part': 'block', fill: '#000000' };
-  const feature = { svg_id: 'f1', type: 'unlisted_type', start: 1, end: 10, qualifiers: { gene: ['sample'] } };
+  const feature = { svg_id: 'f1', record_key: 'record-1', biological_feature_id: 'f1', type: 'unlisted_type', start: 1, end: 10, qualifiers: { gene: ['sample'] } };
   const path = { getAttribute: key => attrs[key] ?? null, setAttribute: (key, value) => { attrs[key] = value; } };
   const depthAttrs = {};
   const depth = { getAttribute: key => depthAttrs[key] ?? null,
@@ -39,7 +39,8 @@ export const fixture = (colors, rules, { slots = null } = {}) => {
     biologicalFeatures: ref([]), svgResultIdentity: ref(null),
     skipCaptureBaseConfig: ref(false), svgContainer: ref({ querySelector: () => svg }), adv: {}, mode: ref('circular'), form: { show_depth: true } };
   withDrawings(state);
-  const rulePreparation = createRulePreparation({ state, evaluate: evaluatePythonRules });
+  const rulePreparation = createRulePreparation({ state, committedRequest: ownCommittedRequest(),
+    evaluate: catalogRulesOver(() => state.extractedFeatures.value) });
   const ready = rulePreparation.prepare();
   // Style edits commit through the app's preview runtime (R1).
   const previewRuntime = createPreviewRuntime({ state, serializeSvg: serializeCleanSvg });

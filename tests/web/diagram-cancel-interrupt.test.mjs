@@ -169,7 +169,7 @@ test('a Cancel during boot terminates the Worker as before', async () => {
 test('a Cancel rejects auxiliary requests too, and a second Cancel during the drain writes and drains nothing new', async () => {
   const worker = await warmWorker();
   const [{ interruptBuffer }] = worker.sent('init');
-  const helper = runDiagramHelperOperation('evaluateRules', { rules: [] });
+  const helper = runDiagramHelperOperation('checkExportLimit', {});
   const render = runDiagramGeneration(payload('AAAA'));
   await runsSent(worker, 2);
   const rejected = Promise.all([assert.rejects(helper, /canceled/), assert.rejects(render, /canceled/)]);
@@ -200,7 +200,7 @@ test('a Generate that waits for the drain and is disposed boots no Worker', asyn
   const waiting = runDiagramGeneration(payload('AAAA'));
   const waitingRejected = assert.rejects(waiting, /disposed/);
   await flush();
-  const helper = runDiagramHelperOperation('evaluateRules', { rules: [] });
+  const helper = runDiagramHelperOperation('checkExportLimit', {});
   const helperRejected = assert.rejects(helper, /disposed/);
   await flush();
   const constructed = ControlledWorker.instances.length;
@@ -220,7 +220,7 @@ test('a second Cancel during the drain, then the timeout, boots no Worker for th
   cancelDiagramGeneration();
   await rejected;
   const waiting = runDiagramGeneration(payload('AAAA'));
-  const helper = runDiagramHelperOperation('evaluateRules', { rules: [] });
+  const helper = runDiagramHelperOperation('checkExportLimit', {});
   const waitingRejected = Promise.all([assert.rejects(waiting, /canceled/), assert.rejects(helper, /canceled/)]);
   await flush();
   assert.equal(cancelDiagramGeneration(), true);

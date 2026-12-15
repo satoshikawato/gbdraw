@@ -87,7 +87,7 @@ test('late Python evaluation cannot replace a newer rule or a loaded Session', a
   await page.addInitScript(() => {
     const send = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message, ...args) {
-      if (window.__HOLD_RULES__ && message.operation === 'evaluateRules') {
+      if (window.__HOLD_RULES__ && message.operation === 'evaluateCatalogRules') {
         window.__HOLD_RULES__ = false;
         window.__RELEASE_RULES__ = () => send.call(this, message, ...args);
         return;
@@ -281,23 +281,50 @@ test('invalid color TSV preserves the selected file, preview, rules and History'
   expect(await fills(page)).toHaveLength(7);
 });
 
+// A synthetic circular record of 25,000 CDS, every other one a β-lactamase.
+const bigRecord = () => {
+  const count = 25000;
+  const length = count * 30 + 30;
+  const lines = [`LOCUS       BIG25K               ${length} bp    DNA     circular BCT 01-JAN-2000`,
+    'DEFINITION  synthetic.', 'ACCESSION   BIG25K', 'VERSION     BIG25K.1', 'FEATURES             Location/Qualifiers',
+    `     source          1..${length}`];
+  for (let i = 0; i < count; i += 1) {
+    const start = i * 30 + 1;
+    lines.push(`     CDS             ${start}..${start + 26}`, `                     /locus_tag="T${i}"`,
+      `                     /product="${i % 2 ? 'other' : 'β-lactamase'}"`);
+  }
+  lines.push('ORIGIN');
+  const sequence = 'atgc'.repeat(length / 4 + 1).slice(0, length);
+  for (let at = 0; at < length; at += 60) {
+    const chunk = sequence.slice(at, at + 60);
+    const words = chunk.match(/.{1,10}/g) || [];
+    lines.push(`${String(at + 1).padStart(9)} ${words.join(' ')}`);
+  }
+  lines.push('//');
+  return Buffer.from(`${lines.join('\n')}\n`, 'utf8');
+};
+
+// Python matches a rule over the 25,000 rows of the request the shown Result was made from, by identity, in the
+// Worker Generate made: the page keeps handling events meanwhile, and the next preparation of the same rule asks
+// nothing.
 test('25,000-feature Python preparation keeps the event loop responsive and reuses one worker', async ({ page }) => {
-  test.setTimeout(180000);
+  test.setTimeout(300000);
   await openApp(page);
-  expect((await getDiagramWorkerActivity(page)).constructions).toBe(0);
+  await circularFileInput(page, 'gb').setInputFiles({ name: 'big25k.gb', mimeType: 'text/plain', buffer: bigRecord() });
+  await generateAndWaitForResult(page);
+  expect((await getDiagramWorkerActivity(page)).constructions).toBe(1);
   const result = await page.evaluate(async () => {
     const { createRulePreparation } = await import('/gbdraw/web/js/app/rule-matching.js');
     const { ruleMatchesFeature } = await import('/gbdraw/web/js/services/rule-matchers.js');
     const { runDiagramHelperOperation, DIAGRAM_HELPER_OPERATIONS } = await import('/gbdraw/web/js/services/diagram-generation.js');
-    const features = Array.from({ length: 25000 }, (_, i) => ({ type: 'CDS', svg_id: `f${i}`, qualifiers: { product: [i % 2 ? 'other' : 'β-lactamase'] } }));
-    // The app's drawing store and card files, with the 25,000-feature catalog.
-    const { state: appState } = await import('/gbdraw/web/js/state.js');
-    const state = Object.create(appState, { extractedFeatures: { value: { value: features } } });
+    const { getCommittedCanonicalSession } = await import('/gbdraw/web/js/services/config.js');
+    const { state } = await import('/gbdraw/web/js/state.js');
     let calls = 0;
-    const preparation = createRulePreparation({ state, evaluate: async payload => {
-      calls++;
-      return (await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES, payload)).result;
-    } });
+    const preparation = createRulePreparation({ state, committedRequest: getCommittedCanonicalSession,
+      evaluate: async (payload, options) => {
+        calls++;
+        return (await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES, payload, options)).result;
+      } });
     const rules = [{ feat: 'CDS', qual: 'product', val: '\\bβ' }];
     let ticks = 0;
     const timer = setInterval(() => ticks++, 16);
@@ -307,7 +334,7 @@ test('25,000-feature Python preparation keeps the event loop responsive and reus
     clearInterval(timer);
     const cachedStart = performance.now();
     const synchronous = preparation.prepare(rules) === true;
-    const count = features.filter(f => ruleMatchesFeature(f, rules[0])).length;
+    const count = state.extractedFeatures.value.filter(f => ruleMatchesFeature(f, rules[0])).length;
     return { count, calls, synchronous, ticks, preparedMs, reuseMs: performance.now() - cachedStart };
   });
   console.log(JSON.stringify({ pythonRulePerformance: result }));

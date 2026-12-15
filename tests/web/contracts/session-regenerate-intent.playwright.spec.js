@@ -280,9 +280,12 @@ const expectRulePreparationWorker = (activity, runs = 0, helpers = null) => {
   expect(activity).toMatchObject({ constructions: 1, initializations: 1, runs });
   if (helpers === null) expect(activity.helpers).toBeGreaterThan(0);
   else expect(activity.helpers).toBe(helpers);
-  for (const helper of activity.instances.flatMap(instance => instance.helpers || [])) {
-    expect(helper).toMatchObject({ operation: 'evaluateRules', stagedBytes: 0 });
-  }
+  // Rules are matched over the rows of the committed request (E6): the first request stages its resources, and
+  // the Worker holds them for every later one.
+  activity.instances.flatMap(instance => instance.helpers || []).forEach((helper, index) => {
+    expect(helper.operation).toBe('evaluateCatalogRules');
+    if (index > 0) expect(helper.stagedBytes || 0).toBe(0);
+  });
 };
 
 const capturePreviewWorkerStage = async (page, label, evidence, preparedRules = false) => {
@@ -297,7 +300,9 @@ const capturePreviewWorkerStage = async (page, label, evidence, preparedRules = 
   };
   if (preparedRules) {
     expectRulePreparationWorker(activity);
-    expect(stage.transferredResourceBytes).toBe(0);
+    // The resources staged once stay the only transfer: no later stage sends a file again.
+    const first = evidence.find(entry => entry.helpers > 0);
+    if (first) expect(stage.transferredResourceBytes).toBe(first.transferredResourceBytes);
   } else {
     expect(stage, `${label}: preview alone must leave the Worker idle`).toEqual({
       label, constructions: 0, initializations: 0, helpers: 0, runs: 0,

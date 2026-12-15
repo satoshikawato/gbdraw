@@ -9,7 +9,8 @@
 // A reply that arrives after the shown Result changed (Generate, Undo, Redo, a drawing switch, a Load) is discarded:
 // the read resolves to `null` and its caller shows nothing of it.
 /** @import { UserFacingError } from '../utils/error-normalization.js' */
-/** @import { FeatureSequenceInput, FeatureSequencesOf, FeatureSequencesPayload, MatchSpanInput, MatchSpanSequence, MatchSequencesPayload, EmbedSequencesPayload, EmbedPartText, EmbedItemPart, EmbedItemFile, EmbedPartInput } from './diagram-worker-protocol.js' */
+/** @import { FeatureSequenceInput } from '../contracts/rule-synthesis.generated.js' */
+/** @import { FeatureSequencesOf, FeatureSequencesPayload, MatchSpanInput, MatchSpanSequence, MatchSequencesPayload, EmbedSequencesPayload, EmbedPartText, EmbedItemPart, EmbedItemFile, EmbedPartInput } from './diagram-worker-protocol.js' */
 /** @import { CommittedCanonicalSession } from './session-request.js' */
 /** @import { FeatureLike } from './feature-utils.js' */
 /** @import { FeatureCatalogItem } from './feature-catalog.js' */

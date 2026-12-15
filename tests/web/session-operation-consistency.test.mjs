@@ -297,9 +297,11 @@ test('late source discovery cannot expand the live source set during Session', a
 
 test('late rule helper replies cannot publish cache entries while Session is pending', async () => {
   const reply = gate();
-  const feature = { type: 'CDS', record: 'record', id: 'gene', qualifiers: {} };
+  const feature = { type: 'CDS', record: 'record', id: 'gene', record_key: 'record', biological_feature_id: 'gene', qualifiers: {} };
   const rule = { feat: '*', qual: 'product', val: 'gene' };
+  const request = { renderRequest: {}, resources: {} };
   const owner = createRulePreparation({
+    committedRequest: () => request,
     state: withDrawings({ extractedFeatures: { value: [feature] }, manualSpecificRules: [rule], sessionOperationAvailability,
       biologicalFeatures: { value: [] }, svgResultIdentity: { value: null }, mode: { value: 'circular' }, results: { value: [] },
       selectedResultIndex: { value: 0 } }),
@@ -307,7 +309,7 @@ test('late rule helper replies cannot publish cache entries while Session is pen
   });
   const pending = owner.prepare([rule]);
   state.sessionSavePending.value = true;
-  reply.release({ matches: [[0]], priorities: [[0]] });
+  reply.release({ records: [{ recordKey: 'record', matches: [['gene']], priorities: [[0]], winners: [['gene']] }] });
   assert.equal(await pending, false);
   assert.equal(ruleMatchesFeature(feature, rule), null);
   state.sessionSavePending.value = false;

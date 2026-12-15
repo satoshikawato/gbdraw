@@ -158,16 +158,20 @@ const assertDownloadedFilesMatchCommands = (runInfo, entries) => {
 // (step 3a); the fixtures below keep the catalog in `metadata` for the
 // generationExecutor seam. A fixture without a catalog stands for one the page
 // cannot admit, as a missing catalog was before. A payload that names its own
-// `featureCatalogRevision` is sent as written (the "unchanged" cases).
+// `featureCatalogRevision` is sent as written (the "unchanged" cases). Each drawn reply names its rows by a revision
+// of its own (Python's `ruleRowsRevision`), so no two fixtures share rule results.
 let fakeCatalogBuilds = 0;
+let fakeRowsRevisions = 0;
 const fakeCatalogRevision = (revision) => ({ revision, sha256: '0'.repeat(64), bytes: 1 });
 const asWorkerReply = (payload) => {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || payload.error
-    || Object.hasOwn(payload, 'featureCatalogRevision')) return payload;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || payload.error) return payload;
+  fakeRowsRevisions += 1;
+  const named = { ruleRowsRevision: String(fakeRowsRevisions).padStart(64, '0'), ...payload };
+  if (Object.hasOwn(payload, 'featureCatalogRevision')) return named;
   const { featureCatalog = {}, ...metadata } = payload.metadata || {};
   fakeCatalogBuilds += 1;
   return {
-    ...payload,
+    ...named,
     metadata,
     featureCatalog,
     featureCatalogRevision: fakeCatalogRevision(`fake:${fakeCatalogBuilds}`)
@@ -709,6 +713,8 @@ test('superseded canonical execution stops before catalog and SVG admission', as
 // matches decide: a render whose drawing holds one prepares the matches on the
 // catalog it admits before its commit reads them, and is superseded when the
 // run went stale meanwhile.
+// The feature state of a stubbed admission without features (`admitFeatureCatalog` always returns one).
+const NO_FEATURES = { extractedFeatures: [], biologicalFeatures: [] };
 test('a render prepares the admitted catalog\'s matches before its commit, and is superseded when stale after it', async () => {
   const order = [];
   const run = (prepareAdmittedMatches, shouldAdmit = () => true) => executeCanonicalRenderCandidate({
@@ -716,7 +722,7 @@ test('a render prepares the admitted catalog\'s matches before its commit, and i
     mode: 'linear',
     generationExecutor: async () => ({ results: [{ name: 'out.svg', content: '<svg/>' }], metadata: {} }),
     shouldAdmit,
-    catalogAdmission: () => { order.push('admit'); return { catalog: null, featureState: {} }; },
+    catalogAdmission: () => { order.push('admit'); return { catalog: null, featureState: NO_FEATURES }; },
     prepareAdmittedMatches,
     prepareCommit: () => { order.push('commit'); return {}; }
   });
@@ -765,7 +771,7 @@ test('canonical execution carries the Worker comparison table ID warnings to the
     canonical: { renderRequest: { schema: CANONICAL_REQUEST_SCHEMA }, resources: {} },
     mode: 'linear',
     generationExecutor: async () => ({ results: [{ name: 'out.svg', content: '<svg/>' }], metadata }),
-    catalogAdmission: () => ({ catalog: null }),
+    catalogAdmission: () => ({ catalog: null, featureState: NO_FEATURES }),
     prepareCommit: () => ({})
   });
   const carried = await run({ comparisonWarnings: [warning] });
@@ -827,7 +833,7 @@ test('a rerender admits the Results it draws again under their kept names (OV-13
     }),
     catalogAdmission: (catalog, results) => {
       admitted.push({ items: catalog.items, names: results.map((result) => result.name) });
-      return { catalog };
+      return { catalog, featureState: NO_FEATURES };
     },
     prepareCommit: ({ generationResponse }) => ({ results: generationResponse.results })
   });
@@ -858,7 +864,7 @@ test('a rerender continues the lines of the Results it replaces only when it dra
         results: Array.from({ length: count }, (_, index) => ({ name: `out_${index + 1}.svg`, content: '<svg/>' })),
         metadata: {}
       }),
-      catalogAdmission: (catalog) => ({ catalog }),
+      catalogAdmission: (catalog) => ({ catalog, featureState: NO_FEATURES }),
       prepareCommit: (input) => { replaced = input.replacedResults; return { results: [] }; }
     });
     return replaced;
@@ -4671,13 +4677,24 @@ test('a Generate with a Legend row stroke prepares the rule matches of the catal
     region_record_id: '', region_start: null, region_end: null, region_reverse: false, windows: []
   });
   Object.assign(drawing.adv, { linear_track_slots_enabled: false, linear_track_slots: [] });
-  /** @type {number[]} */
+  /** @type {string[]} */
   const evaluated = [];
+  // The committed request: the commit installs the request a Generate rendered (`adoptCanonicalRenderArtifacts`).
+  // Python matches the rules over the rows of a request: here the row matches only while its request is the
+  // committed one, so a row read with the results of another request than its own reads another answer.
+  let committed = { renderRequest: {}, resources: {} };
+  /** @type {unknown[]} What the page reads of the admitted rows between their activation and the commit. */
+  const windowReads = [];
+  let windowRule = null;
   const rulePreparation = createRulePreparation({
+    committedRequest: () => committed,
     state,
-    evaluate: async ({ features }) => {
-      evaluated.push(features.length);
-      return { matches: features.map(() => [0]), priorities: features.map(() => [0]) };
+    evaluate: async ({ canonicalRequest }) => {
+      const page = canonicalRequest === committed.renderRequest;
+      evaluated.push(page ? 'page' : 'render');
+      return { records: [{
+        recordKey: 'record-1', matches: [page ? ['biological-feature-1'] : []], priorities: [page ? [0] : []]
+      }] };
     }
   });
   const admitted = [];
@@ -4691,7 +4708,10 @@ test('a Generate with a Legend row stroke prepares the rule matches of the catal
       serializeActiveRenderFiles(state, activeDrawing, snapshot)
     ),
     prepareLinearRecordCatalog: async () => ({ catalog: { mode: 'linear', status: 'ready', records: [] }, error: '' }),
-    adoptCanonicalRenderArtifacts: () => {},
+    adoptCanonicalRenderArtifacts: (canonical) => {
+      if (windowRule) windowReads.push(ruleMatcher([windowRule]).firstIfKnown(state.extractedFeatures.value[0]));
+      committed = canonical;
+    },
     validateAnnotationTargets: () => '',
     prepareCandidateCommit: ({ generationResponse, catalogAdmission, featureColorOverrides }) => {
       admitted.push(catalogAdmission.featureState);
@@ -4716,18 +4736,25 @@ test('a Generate with a Legend row stroke prepares the rule matches of the catal
     drawing.manualSpecificRules.splice(0, drawing.manualSpecificRules.length, rule);
     drawing.legendStrokeOverrides['Audit row'] = { strokeColor: '#e63946', strokeWidth: 2 };
     evaluated.splice(0);
+    windowRule = rule;
     await generate('row-stroke-2');
     const rendered = [...admitted.at(-1).renderedFeaturesByResult[0].values()];
     assert.equal(rendered.length, 1);
     assert.ok(rendered.every((feature) => !previous.includes(feature)), 'the admitted catalog holds new objects');
+    assert.ok(rendered.includes(state.extractedFeatures.value[0]), 'the page shows the admitted rows');
     const matcher = ruleMatcher([rule]);
     assert.ok(
       rendered.every((feature) => matcher.firstIfKnown(feature) !== undefined),
       'the commit reads the matches of the admitted features'
     );
-    // The page's features first (the request's rules), then the admitted ones (the commit's row strokes):
-    // each time the rendered feature and its biological feature.
-    assert.deepEqual(evaluated, [2, 2]);
+    // Before the commit, the admitted rows read the results of the request they were rendered from, never those of
+    // the request the page still commits.
+    assert.deepEqual(windowReads, [null]);
+    // The shown request's rules first, then the admitted catalog's request (the commit's row strokes); the commit
+    // installs that request, so the page finds its rows prepared and evaluates nothing more.
+    assert.equal(rulePreparation.isPrepared([rule]), true);
+    assert.equal(rulePreparation.prepare([rule]), true);
+    assert.deepEqual(evaluated, ['page', 'render']);
   } finally {
     drawing.manualSpecificRules.splice(0);
     delete drawing.legendStrokeOverrides['Audit row'];

@@ -6,10 +6,11 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { TYPE_COLOR_VALUE } from '../../gbdraw/web/js/contracts/schema.generated.js';
 import { sameLegendLine } from '../../gbdraw/web/js/services/legend-row-names.js';
-import { recordRuleMatches, ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
+import { ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
 import {
   featureLegendRows, isTrackLegendKey, legendRowType, ruleCommitLegendRows
 } from '../../gbdraw/web/js/services/specific-color-rules.js';
+import { recordColorMatches, requestWithoutResources } from './helpers/rule-matches.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/legend_generated_rows.json', import.meta.url), 'utf8'));
 
@@ -76,14 +77,15 @@ test('rows of one name and one swatch are one row, as Python joins them', () => 
     const candidate = rules.map(([feat, cap, color], index) => ({ feat, qual: 'locus_tag', val: `^rule${index}$`, color, cap }));
     const tracers = drawn.map(([type], index) => ({ feat: type, qual: 'locus_tag', val: `^f${index}$`, color: '#123456', cap: `f${index}` }));
     const features = drawn.map(([type, winner], index) => ({
-      type, svg_id: `f${index}`, fill_color: winner === null ? palette[type] ?? palette.default : candidate[winner].color, qualifiers: {}
+      type, svg_id: `f${index}`, record_key: 'record-1', biological_feature_id: `f${index}`,
+      fill_color: winner === null ? palette[type] ?? palette.default : candidate[winner].color, qualifiers: {}
     }));
     const keys = [...tracers, ...candidate].map(ruleKey);
-    recordRuleMatches(features, keys, (index) => {
+    recordColorMatches(requestWithoutResources(), features, keys, (index) => {
       const winner = drawn[index][1];
       return winner === null
-        ? { matched: [index], priorities: [0], declined: [] }
-        : { matched: [index, tracers.length + winner], priorities: [0, 0], declined: [] };
+        ? { matched: [index], priorities: [0] }
+        : { matched: [index, tracers.length + winner], priorities: [0, 0] };
     });
     // The GC content row Python draws, with the line its paint has (a track row's line can differ from a rule row's).
     const pythonRows = new Map(gc === null ? [] : [['GC content', {

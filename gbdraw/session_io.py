@@ -66,6 +66,7 @@ from .config.models.root import read_stored_font_size
 from .io.input_text import GZIP_ERRORS, open_input_text
 from .definition_line_styles import DEFINITION_LINE_KINDS
 from .exceptions import GbdrawError, ValidationError
+from .features.ids import indexed_feature_id
 from .io.cli_tables import COMPARISON_SEQUENCE_SEPARATOR, resolve_table_path
 from .io.comparison_sequences import comparison_default_label
 from .io.colors import current_palette_name, is_user_color, named_color_hex, packaged_color_palettes
@@ -2650,7 +2651,7 @@ def _legacy_feature_index(legacy: object, mode: object) -> list[_IndexedFeature]
         if duplicated and source_index is None:
             continue
         key = _feature_identity_key(
-            mode, record_key, f"{source_hash}~{source_index}" if duplicated else source_hash
+            mode, record_key, indexed_feature_id(source_hash, source_index) if duplicated else source_hash
         )
         record_ordinal = (
             offsets.get(input_index, 0) + record_index + 1 if linear else record_index + 1

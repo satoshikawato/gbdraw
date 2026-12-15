@@ -5,26 +5,14 @@ import { DiagramGenerationCanceledError } from '../../gbdraw/web/js/services/dia
 import { createRulePreparation } from '../../gbdraw/web/js/app/rule-matching.js';
 import { ruleMatchesFeature } from '../../gbdraw/web/js/services/rule-matchers.js';
 import { withDrawings } from './helpers/drawing-state.mjs';
-import { evaluatePython } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, ownCommittedRequest } from './helpers/python-evaluator.mjs';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
 
-const nativeEvaluate = async payload => {
-  const response = await evaluatePython(`
-import json
-from gbdraw.web_support.rule_matching import evaluate_rules_json
-from gbdraw.web_support.error_adapter import serialize_web_error,private_web_execution
-p=payload
-try:
-    with private_web_execution():
-        result={'result':json.loads(evaluate_rules_json(json.dumps(p['features']),json.dumps(p['rules']),p['kind']))}
-except Exception as e:
-    result={'error':serialize_web_error(e,operation='evaluateRules',stage='rule-validation')}
-`, payload);
-  if (response.error) throw response.error;
-  return response.result;
-};
 const rule = (val = 'NADH') => ({ feat: 'CDS', qual: 'product', val, color: '#f01234', cap: '' });
-const setup = ({ features = [{ type: 'CDS', svg_id: 'one', qualifiers: { product: ['NADH'] } }], evaluate = nativeEvaluate, val = 'NADH' } = {}) => {
+// Every catalog row has its identity: a record key and a biological feature ID.
+const rows = features => features.map(feature => Object.assign(feature, { record_key: 'r', biological_feature_id: feature.svg_id }));
+const setup = ({ features = [{ type: 'CDS', svg_id: 'one', qualifiers: { product: ['NADH'] } }], evaluate = null, val = 'NADH' } = {}) => {
+  rows(features);
   const state = {
     manualSpecificRules: [rule(val)], extractedFeatures: { value: features },
     featureColorOverrides: {}, errorLog: { value: null },
@@ -39,7 +27,13 @@ const setup = ({ features = [{ type: 'CDS', svg_id: 'one', qualifiers: { product
   const calls = [], sent = [], history = [];
   let available = true;
   let finalize = async () => {};
-  const preparation = createRulePreparation({ state: withDrawings(state), evaluate: payload => { calls.push(payload.kind); sent.push(payload.rules.map((r) => r.val)); return evaluate(payload); } });
+  const native = catalogRulesOver(() => state.extractedFeatures.value, { webErrors: true });
+  const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(state),
+    evaluate: payload => {
+      calls.push(payload.kind);
+      sent.push(payload.rules.map((r) => r.val));
+      return evaluate ? evaluate(payload, native) : native(payload);
+    } });
   const transact = async (label, commit) => {
     const before = JSON.stringify(state.manualSpecificRules);
     await commit();
@@ -91,7 +85,7 @@ for (const failure of [
 ]) {
   test(`${failure.stage} failure remains a correctable draft and Retry commits exactly once`, async () => {
     let fail = true;
-    const s = setup({ evaluate: payload => fail ? Promise.reject({ ...failure, message: 'PRIVATE_EXCEPTION_SENTINEL', pattern: 'PRIVATE_PATTERN_SENTINEL' }) : nativeEvaluate(payload) });
+    const s = setup({ evaluate: (payload, native) => fail ? Promise.reject({ ...failure, message: 'PRIVATE_EXCEPTION_SENTINEL', pattern: 'PRIVATE_PATTERN_SENTINEL' }) : native(payload) });
     const before = s.stable();
     assert.equal(await s.actions.setSpecificRuleField(0, 'val', '(?P<enzyme>NADH)'), false);
     assert.deepEqual(s.stable(), before);
@@ -130,12 +124,12 @@ const hold = () => {
   let release, entered;
   const ready = new Promise(resolve => { entered = resolve; });
   let held = true;
-  const evaluate = async payload => {
+  const evaluate = async (payload, native) => {
     if (held) {
       held = false;
       await new Promise(resolve => { release = resolve; entered(); });
     }
-    return nativeEvaluate(payload);
+    return native(payload);
   };
   return { evaluate, ready, release: () => release() };
 };
@@ -179,7 +173,7 @@ for (const change of ['catalog', 'Result']) {
     const gate = hold(); const s = setup({ evaluate: gate.evaluate });
     const pending = s.actions.setSpecificRuleField(0, 'val', '(?i)NADH');
     await gate.ready;
-    if (change === 'catalog') s.state.extractedFeatures.value = [{ type: 'CDS', svg_id: 'two', qualifiers: { product: ['nadh'] } }];
+    if (change === 'catalog') s.state.extractedFeatures.value = rows([{ type: 'CDS', svg_id: 'two', qualifiers: { product: ['nadh'] } }]);
     if (change === 'Result') s.state.svgResultIdentity.value = 'replaced';
     gate.release();
     assert.equal(await pending, true);
