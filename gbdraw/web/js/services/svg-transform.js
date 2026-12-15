@@ -106,8 +106,11 @@ const referencedCharacter = (codePoint) => {
 /**
  * An SVG attribute value as written in a Result's text, read as the DOM Load
  * builds holds it: each literal tab, line feed or carriage return (a CRLF as
- * one) a space, as the XML parse reads it, then its character and entity
- * references replaced by the characters the sanitizer's HTML parser reads.
+ * one) a space, as the XML parse reads it, then its numeric references closed
+ * by `;` and the five XML entities replaced by the characters the sanitizer's
+ * HTML parser reads for them. Other reference forms (a numeric reference
+ * without `;`, an entity name in another case) are kept as written: no gbdraw
+ * writer writes them.
  * @param {string} text
  */
 export const decodeAttributeText = (text) => text.replace(/\r\n?|[\t\n]/g, ' ').replace(
