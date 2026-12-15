@@ -82,6 +82,20 @@ def test_specific_color_table_rejects_colors_outside_the_shared_domain(
     assert repr(entry["value"]) in str(error.value)
 
 
+@pytest.mark.parametrize("entry", COLOR_DOMAIN["table"], ids=lambda entry: repr(entry["text"]))
+def test_specific_color_table_lines_read_as_the_web_import_reads_them(tmp_path: Path, entry: dict) -> None:
+    # tests/web/file-imports.test.mjs reads the same texts with the Web import.
+    path = tmp_path / "specific.tsv"
+    path.write_bytes(entry["text"].encode("utf-8"))
+    if entry["colors"] is None:
+        with pytest.raises(ValidationError):
+            read_color_table(str(path))
+        return
+    table = read_color_table(str(path))
+    assert table is not None
+    assert list(table["color"]) == entry["colors"]
+
+
 def _replayed_color_tables(tmp_path: Path, *, colors: dict, rules: list) -> dict[str, Path]:
     # The tables the CLI replay of a Session 27-30 writes for its draft colors, by option.
     run_args: list[str] = []
@@ -95,7 +109,11 @@ def test_session_rule_color_replays_as_the_web_load_reads_it(tmp_path: Path, ent
     # A Session paint is read with JavaScript's trim and then the table check, as the Web Load and Generate read it
     # (tests/web/color-utils.test.mjs reads the same vectors).
     rule = {"feat": "CDS", "qual": "product", "val": "x", "color": entry["value"], "cap": ""}
-    table = _replayed_color_tables(tmp_path, colors={}, rules=[rule])["-t"]
+    tables = _replayed_color_tables(tmp_path, colors={}, rules=[rule])
+    if entry["reads"] == "":
+        assert "-t" not in tables
+        return
+    table = tables["-t"]
     if entry["reads"] is None:
         with pytest.raises(ValidationError, match="Invalid color"):
             read_color_table(str(table))
@@ -107,7 +125,11 @@ def test_session_rule_color_replays_as_the_web_load_reads_it(tmp_path: Path, ent
 
 @pytest.mark.parametrize("entry", DEFAULT_COLOR_DOMAIN["session"], ids=lambda entry: repr(entry["value"]))
 def test_session_draft_color_replays_as_the_web_load_reads_it(tmp_path: Path, entry: dict) -> None:
-    table = _replayed_color_tables(tmp_path, colors={"CDS": entry["value"]}, rules=[])["-d"]
+    tables = _replayed_color_tables(tmp_path, colors={"CDS": entry["value"]}, rules=[])
+    if entry["reads"] == "":
+        assert "-d" not in tables
+        return
+    table = tables["-d"]
     if entry["reads"] is None:
         with pytest.raises(ValidationError, match="Invalid color"):
             resolve_feature_inputs(color_table=None, default_colors=load_default_colors(str(table)), feature_visibility_table=None)

@@ -130,12 +130,16 @@ export const parseSpecificRules = (text) => {
   const rulesWithCaptions = [];
   /** @type {Set<string>} */
   const identities = new Set();
-  const lines = String(text ?? '').split(/\r?\n/);
+  // The lines Python reads (gbdraw/io/table_text.py::read_table_lines): universal
+  // newlines end a line at \r\n, \r or \n, and a line is blank or a comment
+  // once the spaces str.strip takes are gone.
+  const lines = String(text ?? '').split(/\r\n|\r|\n/);
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
     const lineNo = index + 1;
-    if (!line.trim() || line.trim().startsWith('#')) continue;
+    const content = pythonStrip(line);
+    if (!content || content.startsWith('#')) continue;
     const parts = line.split('\t');
     if (
       parts.length >= 2 &&
@@ -185,7 +189,9 @@ export const serializeSpecificRules = (rules) => {
       normalizeTsvCell(rule?.feat),
       normalizeTsvCell(rule?.qual),
       normalizeTsvCell(rule?.val),
-      normalizeTsvCell(rule?.color),
+      // As Python reads the color cell (`parseSpecificRules`): a rule whose color
+      // only holds spaces gets no row, as in the CLI replay of a Session.
+      pythonStrip(normalizeTsvCell(rule?.color)),
       normalizeTsvCell(rule?.cap)
     ])
     .filter((fields) => fields.slice(0, 4).every(Boolean))

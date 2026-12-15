@@ -7455,8 +7455,10 @@ def _append_gui_color_args(
     if palette and palette != "default" and palette in packaged_color_palettes():
         _append_pair(run_args, invocation_args, "-p", palette)
     colors = config.get("colors")
+    # Web Load reads a color JavaScript calls false (0, false) as no color (normalizeColorMap), so its type keeps the
+    # palette color.
     color_rows = [
-        [_gui_color_table_cell(key), _gui_paint_cell(color)]
+        [_gui_color_table_cell(key), _gui_paint_cell(color if _js_truthy(color) else "")]
         for key, color in (colors.items() if isinstance(colors, Mapping) else ())
     ]
     rules = config.get("rules")

@@ -20,7 +20,7 @@ import {
 } from '../../gbdraw/web/js/utils/color-utils.js';
 import { DECIMAL_DIGIT_ZEROS } from '../../gbdraw/web/js/contracts/schema.generated.js';
 import { readColorRules } from '../../gbdraw/web/js/services/config-field-readers.js';
-import { normalizeTsvCell } from '../../gbdraw/web/js/utils/tsv-cell.js';
+import { serializeSpecificRules } from '../../gbdraw/web/js/services/file-imports.js';
 
 assert.equal(colorValueMode(null), 'auto');
 assert.equal(colorValueMode(''), 'auto');
@@ -282,23 +282,34 @@ validColors.forEach(({ value, normalized, drawn }) => {
   if (drawn) assert.equal(browserColorSpelling(value), drawn, JSON.stringify(value));
 });
 // A color stored in a Session is read with JavaScript's trim and then the
-// check, as every Session paint is (`readCommittedPaint`); the CLI replay of a
-// Session 27-30 reads the same vectors (tests/test_selector_color_shared_vectors.py).
-/** @type {{ value: string, reads: string | null }[]} */
+// check, as every Session paint is (`readCommittedPaint`); Load reads a value
+// JavaScript calls false as no color (config.js `normalizeColorMap`), and ''
+// keeps the palette color. The CLI replay of a Session 27-30 reads the same
+// vectors (tests/test_selector_color_shared_vectors.py).
+/** @type {{ value: unknown, reads: string | null }[]} */
 const sessionColors = defaultColorDomain.session;
 sessionColors.forEach(({ value, reads }) => {
-  assert.equal(readCommittedPaint(value), reads === null ? null : normalizeDefaultColor(reads), JSON.stringify(value));
+  assert.equal(
+    readCommittedPaint(String(value || '')),
+    reads === null || reads === '' ? reads : normalizeDefaultColor(reads),
+    JSON.stringify(value)
+  );
 });
 // A rule color of a Session: Load reads it (`readColorRules`), Generate writes
-// it into the Specific colors table (`normalizeTsvCell`), and Python's table
-// check reads that cell, as `normalizeSpecificRuleColor` does.
+// it into the Specific colors table (`serializeSpecificRules`), and Python's
+// table check reads that cell, as `normalizeSpecificRuleColor` does; a rule
+// whose color cell Python reads as empty gets no row.
 const specificColorDomain = JSON.parse(readFileSync(new URL('../fixtures/specific_color_domain.json', import.meta.url), 'utf8'));
 /** @type {{ value: string, reads: string | null }[]} */
 const sessionRuleColors = specificColorDomain.session;
 sessionRuleColors.forEach(({ value, reads }) => {
-  const [rule] = readColorRules([{ feat: 'CDS', qual: 'product', val: 'x', color: value, cap: '' }]).value;
+  const table = serializeSpecificRules(readColorRules([{ feat: 'CDS', qual: 'product', val: 'x', color: value, cap: '' }]).value);
+  if (reads === '') {
+    assert.equal(table, '', JSON.stringify(value));
+    return;
+  }
   assert.equal(
-    normalizeSpecificRuleColor(normalizeTsvCell(rule.color)),
+    normalizeSpecificRuleColor(table.split('\t')[3]),
     reads === null ? null : normalizeSpecificRuleColor(reads),
     JSON.stringify(value)
   );
