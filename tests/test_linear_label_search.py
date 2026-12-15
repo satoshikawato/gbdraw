@@ -30,12 +30,14 @@ from gbdraw.labels.linear import (
     _label_covers_keep_clear,
     _leaders_over_earlier_labels,
     _row_label_margin_px,
+    linear_label_shapes,
     linear_record_labels,
     linear_row_y,
     place_linear_label_row,
     place_wrapped_record_labels,
 )
 import gbdraw.labels.fit as fit
+import gbdraw.labels.linear as linear
 from gbdraw.labels.fit import LabelShape, crossing_pairs, iter_crossing_pairs, polylines_cross
 from gbdraw.layout.spatial import Aabb
 from gbdraw.layout.text_geometry import annular_sector_parts, segment_intersects_polygon
@@ -434,6 +436,69 @@ def test_first_crossing_pair_costs_no_search_of_the_others() -> None:
         work[count] = _python_lines(lambda: next(iter_crossing_pairs(fan), None))
 
     assert math.log(work[2000] / work[500], 4) < 1.5, work
+
+
+def _row_leader_search_work(
+    monkeypatch: pytest.MonkeyPatch, row: list[tuple[LinearRecordLabels, float]]
+) -> dict[str, int]:
+    """The Python lines that the fit count's two leader searches run on the placed ``row`` (the crossing search and
+    the leaders-over-earlier-labels search), and the leader and label pairs whose boxes the second one meets."""
+
+    starts = [x for _record, x in row]
+    drawn = list(zip(place_linear_label_row(row, profile=_profile(), track_layout="middle"), starts))
+    shapes = [shape for labels, x in drawn for shape in linear_label_shapes(labels, x)]
+    owners = [position for position, (labels, _x) in enumerate(drawn) for _label in labels]
+    work = {"leader-label pairs": 0}
+    meeting = getattr(linear, "meeting_box_owners", None)
+
+    def counted(*args: object, **kwargs: object) -> object:
+        for pair in meeting(*args, **kwargs):  # type: ignore[misc]
+            work["leader-label pairs"] += 1
+            yield pair
+
+    with monkeypatch.context() as patch:
+        # A search without the box sweep does its work in lines alone.
+        patch.setattr(linear, "meeting_box_owners", counted, raising=False)
+        work["crossing lines"] = _python_lines(lambda: crossing_pairs([shape.leader for shape in shapes]))
+        work["leader-label lines"] = _python_lines(lambda: _leaders_over_earlier_labels(shapes, owners))
+    return work
+
+
+@pytest.mark.linear
+def test_row_leader_searches_grow_less_than_quadratically(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Two records in one row, 1,000 px wide. Linear leaders stand on the feature track and reach their label's row,
+    # so they grow longer as the label rows grow with the labels, and the leaders of one column of the row stand
+    # side by side. A search over fixed-size cells a leader passes through makes every two leaders of one column
+    # candidates and works in proportion to their length: both grow with the square of the labels (OV-4300). At
+    # four times the labels, the lines each leader search runs must stay under labels^1.5.
+    profile = _profile()
+    work: dict[int, dict[str, int]] = {}
+    for total in (1250, 5000):
+        rng = random.Random(7)
+        row = [(_record(rng, profile, total // 2, 1000.0), 0.0), (_record(rng, profile, total // 2, 1000.0), 500.0)]
+        work[total] = _row_leader_search_work(monkeypatch, row)
+
+    for kind in ("crossing lines", "leader-label lines"):
+        assert math.log(work[5000][kind] / work[1250][kind], 4) < 1.5, work
+
+
+@pytest.mark.linear
+def test_leaders_beside_earlier_labels_are_not_paired_with_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Two records at one x: the later record's labels stand on features at one place, a column of leaders, and the
+    # earlier record's long labels on features 2,300 bp to the right, beside that column. Both stack into rows that
+    # grow with the labels. No leader meets a label's box, so the search pairs none of them, and its work stays
+    # under labels^1.5 at four times the labels.
+    profile = _profile()
+    work: dict[int, dict[str, int]] = {}
+    for total in (200, 800):
+        earlier = _record_of(profile, [(8300 + i % 7, 8310 + i % 7, "positive", "x" * 15) for i in range(total // 2)], 1000.0)
+        later = _record_of(profile, [(6000 + i % 3, 6005 + i % 3, "positive", "ab") for i in range(total // 2)], 1000.0)
+        for label in (*earlier.labels, *later.labels):
+            label["secondary_below"] = False
+        work[total] = _row_leader_search_work(monkeypatch, [(earlier, 0.0), (later, 0.0)])
+
+    assert work[800]["leader-label pairs"] == 0, work
+    assert math.log(work[800]["leader-label lines"] / work[200]["leader-label lines"], 4) < 1.5, work
 
 
 def test_open_overlap_count_measures_each_label_part_once(monkeypatch: pytest.MonkeyPatch) -> None:

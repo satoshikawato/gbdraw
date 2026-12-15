@@ -114,7 +114,7 @@ def _external_repair_labels(name: str) -> list[CircularLabel]:
 
 
 @pytest.mark.parametrize("name", REPAIR_FIXTURES)
-def test_iter_crossing_pairs_yields_every_crossing_pair_in_index_order(name: str) -> None:
+def test_iter_crossing_pairs_yields_every_crossing_pair_once(name: str) -> None:
     polylines = [leader_polyline(label) for label in _external_repair_labels(name)]
     every_pair = [
         (left, right)
@@ -123,7 +123,9 @@ def test_iter_crossing_pairs_yields_every_crossing_pair_in_index_order(name: str
         if polylines_cross(polylines[left], polylines[right])
     ]
     assert every_pair
-    assert list(iter_crossing_pairs(polylines)) == every_pair == crossing_pairs(polylines)
+    # One at a time in the order the search meets them (leader_crossing_count reads only how many); crossing_pairs
+    # gives them in index order.
+    assert sorted(iter_crossing_pairs(polylines)) == every_pair == crossing_pairs(polylines)
 
 
 @pytest.mark.parametrize("name", REPAIR_FIXTURES)

@@ -41,7 +41,7 @@ from ..layout.linear import (
     LinearFeatureLaneGeometry,
     calculate_feature_position_factors_linear,
 )
-from ..layout.spatial import Aabb, Interval, IntervalIndex
+from ..layout.spatial import Aabb, Interval, IntervalIndex, meeting_box_owners
 from ..layout.text_geometry import (
     GEOMETRY_EPSILON,
     Point,
@@ -65,6 +65,7 @@ from .fit import (
     LabelShape,
     crossing_pairs,
     label_fit_outcome,
+    leader_boxes,
     overlapping_pairs,
     raise_or_warn,
     switch_row,
@@ -1425,24 +1426,18 @@ def _leaders_over_earlier_labels(shapes: Sequence[LabelShape], owners: Sequence[
 
     if len(set(owners)) < 2:
         return []
-    boxes = [aabb_from_points(shape.parts[0]) for shape in shapes]
-    row_width = max(box[2] for box in boxes) - min(box[0] for box in boxes)
-    index = IntervalIndex(bucket_size=_external_label_bucket_size(row_width))
-    for label, box in enumerate(boxes):
-        index.insert(label, Interval(box[0], box[2]))
-    found: list[int] = []
-    for leader, shape in enumerate(shapes):
-        if len(shape.leader) < 2:
-            continue
-        xs = [point[0] for point in shape.leader]
-        for label_id in index.query(Interval(min(xs), max(xs))):
-            label = cast(int, label_id)  # only int ids are inserted
-            if owners[label] < owners[leader] and any(
-                segment_intersects_polygon(segment, shapes[label].parts[0], touching=False)
-                for segment in zip(shape.leader, shape.leader[1:])
-            ):
-                found.append(owners[leader])
-    return found
+    last = max(owners)
+    labels = [(*aabb_from_points(shape.parts[0]), label) for label, shape in enumerate(shapes) if owners[label] < last]
+    leaders = [box for leader, shape in enumerate(shapes) if owners[leader] > 0 for box in leader_boxes(shape.leader, leader)]
+    return [
+        owners[leader]
+        for leader, label in meeting_box_owners(leaders, labels, clearance=GEOMETRY_EPSILON)
+        if owners[label] < owners[leader]
+        and any(
+            segment_intersects_polygon(segment, shapes[label].parts[0], touching=False)
+            for segment in zip(shapes[leader].leader, shapes[leader].leader[1:])
+        )
+    ]
 
 
 def _linear_row_label_fits(
