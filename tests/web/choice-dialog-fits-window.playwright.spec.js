@@ -33,6 +33,39 @@ const reachable = (locator) => locator.evaluate((element) => {
   return box.top >= 0 && box.bottom <= window.innerHeight && Boolean(hit) && (hit === element || element.contains(hit));
 });
 
+// Where the choice prompt's sticky title ends and its sticky answer row (when it has one) starts, against the
+// panel's scroll padding, which must cover them so that focus and PageDown stop clear of them.
+const stickyRows = (dialog) => dialog.evaluate((panel) => {
+  const view = panel.getBoundingClientRect();
+  const style = getComputedStyle(panel);
+  const [title, row] = ['h2', ':scope > fieldset > div:last-of-type']
+    .map((selector) => panel.querySelector(selector)).map((element) => (element && getComputedStyle(element).position === 'sticky' ? element.getBoundingClientRect() : null));
+  return {
+    titleBottom: title.bottom, rowTop: row ? row.top : view.bottom,
+    titleCovers: title.bottom - view.top, rowCovers: row ? view.bottom - row.top : 0,
+    paddingTop: parseFloat(style.scrollPaddingTop), paddingBottom: parseFloat(style.scrollPaddingBottom)
+  };
+});
+
+// Whether the element is drawn whole between the sticky title and the sticky answer row, where nothing covers it.
+const clearOfStickyRows = async (dialog, locator) => {
+  const rows = await stickyRows(dialog);
+  const box = await locator.boundingBox();
+  return box.y >= rows.titleBottom - 0.5 && box.y + box.height <= rows.rowTop + 0.5 && await reachable(locator);
+};
+
+// The panel's scroll top once the browser's scrolling has stopped: three animation frames in a row without a change.
+const settledScrollTop = (dialog) => dialog.evaluate((panel) => new Promise((resolve) => {
+  let last = panel.scrollTop;
+  let still = 0;
+  const frame = () => requestAnimationFrame(() => {
+    still = panel.scrollTop === last ? still + 1 : 0;
+    last = panel.scrollTop;
+    if (still >= 3) resolve(last); else frame();
+  });
+  frame();
+}));
+
 test('a Load dialog with many long lines stays inside the window and scrolls, with its title and buttons in reach', async ({ page }) => {
   test.setTimeout(300_000);
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -60,10 +93,17 @@ test('a Load dialog with many long lines stays inside the window and scrolls, wi
     for (const [name, locator] of [['title', title], ['Cancel', cancel], ['Load', load]]) {
       expect(await reachable(locator), `${name} in reach at ${height}`).toBe(true);
     }
+    // The panel's scroll padding covers the sticky title and answer row.
+    const rows = await stickyRows(dialog);
+    expect(rows.paddingTop, `scroll padding under the title at ${height}`).toBeGreaterThanOrEqual(rows.titleCovers);
+    expect(rows.paddingBottom, `scroll padding over the answers at ${height}`).toBeGreaterThanOrEqual(rows.rowCovers);
     // The keyboard scrolls it from the focused button, and its last line comes out from under the buttons.
     await expect(cancel).toBeFocused();
+    // PageDown skips no text: it scrolls at most the height shown between the title and the answers.
     await page.keyboard.press('PageDown');
     await expect.poll(scrollTop, `PageDown scrolls at ${height}`).toBeGreaterThan(0);
+    expect(await settledScrollTop(dialog), `PageDown stays within the text shown at ${height}`)
+      .toBeLessThanOrEqual(rows.rowTop - rows.titleBottom);
     await page.keyboard.press('End');
     await expect.poll(() => reachable(lastLine), `last line in reach at ${height}`).toBe(true);
     for (const [name, locator] of [['title', title], ['Cancel', cancel], ['Load', load]]) {
@@ -76,4 +116,62 @@ test('a Load dialog with many long lines stays inside the window and scrolls, wi
   await expect(prompt).toHaveCount(0);
   await page.waitForFunction(() => !window.__GBDRAW_APP__.sessionImportPending, null, { timeout: 180_000 });
   await expect(page.locator('[data-app-notice]')).toContainText('Session loaded');
+});
+
+
+// A choice whose answers say what they do lists them above Cancel, which takes
+// the first focus and is the last line of the panel: in a short window it opens
+// scrolled to it. Tab moves to the first answer and Shift+Tab back to Cancel,
+// each clear of the sticky title.
+test('a choice with described answers in a short window opens with Cancel focused in view', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openApp(page);
+  await page.setViewportSize({ width: 1280, height: 300 });
+  await page.evaluate(() => {
+    const sentence = 'Each answer below changes the drawing in its own way, and this question explains how at length. ';
+    Object.assign(window.__GBDRAW_APP__.choicePrompt, {
+      title: 'Choose how to go on', description: sentence.repeat(6), lines: [], items: [], breakPaths: [], note: '',
+      actions: [1, 2, 3].map((n) => ({ id: `answer-${n}`, label: `Answer ${n}`, detail: `What answer ${n} does, in one line.`, tone: 'secondary' })),
+      cancelLabel: 'Cancel', field: null, show: true
+    });
+  });
+  const dialog = page.getByRole('dialog', { name: 'Choose how to go on' });
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate((panel) => panel.scrollHeight > panel.clientHeight), 'scrolls').toBe(true);
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(cancel).toBeFocused();
+  expect(await clearOfStickyRows(dialog, cancel), 'Cancel in view when the dialog opens').toBe(true);
+  const rows = await stickyRows(dialog);
+  expect(rows.paddingTop, 'scroll padding under the title').toBeGreaterThanOrEqual(rows.titleCovers);
+  const first = dialog.locator('[data-choice-prompt-action="answer-1"]');
+  await page.keyboard.press('Tab');
+  await expect(first).toBeFocused();
+  await settledScrollTop(dialog);
+  expect(await clearOfStickyRows(dialog, first), 'Tab: the first answer clear of the title').toBe(true);
+  await page.keyboard.press('Shift+Tab');
+  await expect(cancel).toBeFocused();
+  await settledScrollTop(dialog);
+  expect(await clearOfStickyRows(dialog, cancel), 'Shift+Tab: Cancel in view').toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
+// A question with a text field (Rename Session) in a window about 200 px tall
+// (400 % zoom of an 800 px window): the field takes the first focus between the
+// sticky title and the sticky OK and Cancel row, not under them.
+test('a text question in a 200 px tall window shows its focused field clear of the title and the buttons', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openApp(page);
+  await page.setViewportSize({ width: 1280, height: 200 });
+  await page.evaluate(() => { void window.__GBDRAW_APP__.editSessionTitle(); });
+  const dialog = page.getByRole('dialog', { name: 'Rename Session' });
+  await expect(dialog).toBeVisible();
+  const field = dialog.getByRole('textbox', { name: 'Session title' });
+  await expect(field).toBeFocused();
+  const rows = await stickyRows(dialog);
+  expect(rows.paddingTop, 'scroll padding under the title').toBeGreaterThanOrEqual(rows.titleCovers);
+  expect(rows.paddingBottom, 'scroll padding over the buttons').toBeGreaterThanOrEqual(rows.rowCovers);
+  expect(await clearOfStickyRows(dialog, field), 'the field clear of the title and the buttons').toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
 });

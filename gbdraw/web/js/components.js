@@ -48,8 +48,9 @@ const focusScopes = [];
 
 // A dialog taller than the window scrolls inside it (OV-4500). Focus a control
 // of the dialog `root` without moving the page, then scroll the dialog's own
-// scrolling boxes, inside their padding, until the control is in view, so Enter
-// never acts on a control the user cannot see.
+// scrolling boxes, inside their scroll padding (which keeps clear of the rows
+// that stick to their edges), until the control is in view, so Enter never acts
+// on a control the user cannot see.
 /** @param {HTMLElement} root @param {HTMLElement} target */
 const focusInDialog = (root, target) => {
   target.focus({ preventScroll: true });
@@ -58,8 +59,8 @@ const focusInDialog = (root, target) => {
     if (box.scrollHeight <= box.clientHeight || !/auto|scroll/.test(style.overflowY)) continue;
     const view = box.getBoundingClientRect();
     const shown = target.getBoundingClientRect();
-    const below = shown.bottom - (view.bottom - parseFloat(style.paddingBottom));
-    const above = (view.top + parseFloat(style.paddingTop)) - shown.top;
+    const below = shown.bottom - (view.bottom - (parseFloat(style.scrollPaddingBottom) || 0));
+    const above = (view.top + (parseFloat(style.scrollPaddingTop) || 0)) - shown.top;
     if (below > 0) box.scrollTop += below;
     else if (above > 0) box.scrollTop -= above;
   }
