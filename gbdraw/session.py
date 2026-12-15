@@ -1723,10 +1723,7 @@ def replace_drawing_request(
     )
     dropped = not keep_result and bool(parts.results)
     if not keep_result:
-        _set_aside_results({}, parts.id, state)
-        # The catalog names the features of the dropped Result.
-        editor_state = state.get("editorState")
-        state["editorState"] = {**(editor_state if isinstance(editor_state, Mapping) else {}), "featureCatalog": None}
+        _drop_results(state)
     spec = SessionDrawingSpec(request=request, mode=parts.mode, id=parts.id, name=parts.name, state=state)
     title = parts.artifacts.fields.get("title")
     replaced = _build_session_document_from_drawings(
@@ -1818,10 +1815,18 @@ class SessionUpgrade:
     warnings: tuple[str, ...] = ()
 
 
+# Why an upgrade drops a drawing's stored Results (:func:`_dropped_results_warning`).
+_NO_FEATURE_CATALOG = "Session {version} saved no feature catalog for them"
+_RULE_ROWS_MOVED = (
+    "their Legend keys the rows of color rules by caption, and those rows' Legend edits moved to the rules"
+)
+
+
 def _dropped_results_warning(
     source_version: int,
     drawing_id: str,
     results: Any,
+    reason: str,
 ) -> str | None:
     if not isinstance(results, list) or not results:
         return None
@@ -1833,8 +1838,8 @@ def _dropped_results_warning(
     )
     return (
         f"Upgrading Session {source_version} to {CURRENT_SESSION_VERSION} dropped "
-        f"the {drawing_id} drawing's {len(results)} Result(s) {names}: Session "
-        f"{source_version} saved no feature catalog for them. Render the drawing "
+        f"the {drawing_id} drawing's {len(results)} Result(s) {names}: "
+        f"{reason.format(version=source_version)}. Render the drawing "
         "and save the Session to write new Results."
     )
 
@@ -1881,6 +1886,15 @@ def _set_aside_results(stored_results: StoredResults, drawing_id: str, state: di
         stored_results[drawing_id] = cast(list[SessionResult], results)
     state["results"] = []
     state.pop("runMetadata", None)
+
+
+def _drop_results(state: dict[str, Any]) -> None:
+    """Drop the Results of a drawing's ``state`` that keeps its request, with their catalog, which names their
+    features; the drawing waits for its next render."""
+
+    _set_aside_results({}, "", state)
+    editor_state = state.get("editorState")
+    state["editorState"] = {**(editor_state if isinstance(editor_state, Mapping) else {}), "featureCatalog": None}
 
 
 def _upgrade_mode_scoped_session(
@@ -2000,7 +2014,9 @@ def upgrade_session_document(
     and orientations, as Web Load names them, or else through its saved
     feature metadata. Results with a feature catalog (Sessions
     40-44) are kept. Sessions 31-39 saved no catalog, so their Results are
-    dropped and the drawing waits for its next render; each drawing with
+    dropped and the drawing waits for its next render, as do the Results of a
+    drawing whose Legend edits of color rules' rows move to the rules' ids
+    (a Session before 51): the Results key those rows by caption. Each drawing with
     dropped Results gets a warning in :attr:`SessionUpgrade.warnings` that
     names them, and the warning is logged. The resources are materialized
     under ``temporary_directory`` while the request is adapted. Sessions
@@ -2025,13 +2041,24 @@ def _upgraded_session(
     # The move reads the document's own data, whose manifest stays sealed
     # (``to_dict`` thaws it), and builds a new document that SessionDocument
     # copies: the manifest is not checked again.
-    # The CLI redraws the Results it keeps, so the rule rows' moves are not needed here.
-    current_drawings, _rule_row_rekeys = _drawings_of_current(upgrade.document._data)
+    current_drawings, rule_row_rekeys = _drawings_of_current(upgrade.document._data)
+    # A stored Result keys its rule rows by caption, while their Legend edits moved to the rules' ids; nothing here
+    # redraws it, so the Results of each drawing whose mode slice moved rows are dropped.
+    warnings = list(upgrade.warnings)
+    moved_slices = {rekey["slice"] for rekey in rule_row_rekeys}
+    for drawing in current_drawings["drawings"]:
+        if drawing["mode"] not in moved_slices:
+            continue
+        dropped = _dropped_results_warning(document.version, drawing["id"], drawing["results"], _RULE_ROWS_MOVED)
+        if dropped is not None:
+            logger.warning("%s", dropped)
+            warnings.append(dropped)
+        _drop_results(cast(dict[str, Any], drawing))
     drawings = cast(Mapping[str, Any], current_drawings)
     sources = upgrade.document._resource_sources
     moved = (SessionDocument._built(drawings, sources) if checked
              else SessionDocument._from_checked_move(drawings, sources))
-    return SessionUpgrade(moved, upgrade.warnings)
+    return SessionUpgrade(moved, tuple(warnings))
 
 
 def _drawings_of_current(
@@ -2527,7 +2554,7 @@ def _upgrade_to_current(
             _set_aside_results(stored_results, drawing.id, state)
         if catalog is None:
             dropped = _dropped_results_warning(
-                loaded.version, drawing.id, state.get("results")
+                loaded.version, drawing.id, state.get("results"), _NO_FEATURE_CATALOG
             )
             if dropped is not None:
                 warnings.append(dropped)

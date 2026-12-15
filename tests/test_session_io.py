@@ -782,6 +782,72 @@ def test_session_50_upgrade_and_cli_resave_read_a_reset_fill_rule_in_the_applied
     assert resaved["editorState"]["legend"]["strokeOverrides"][_rule_id("COX1")] == hits_2
 
 
+def _rule_rows_dropped_warning(results: str) -> str:
+    return (
+        f"Upgrading Session 50 to {CURRENT_SESSION_VERSION} dropped the circular drawing's 1 Result(s) {results}: "
+        "their Legend keys the rows of color rules by caption, and those rows' Legend edits moved to the rules. "
+        "Render the drawing and save the Session to write new Results."
+    )
+
+
+def test_session_50_upgrade_drops_a_kept_result_whose_rule_rows_moved(caplog: pytest.LogCaptureFixture) -> None:
+    """D-63: the upgrade keeps the drawing's request and moves its rule rows' Legend edits to the rules' ids; the
+    stored Result still keys those rows by caption, so it is dropped with a warning that names it."""
+
+    from gbdraw.session import upgrade_session_document
+
+    source = load_session(LEGEND_RULE_ROWS_V50)
+    assert [result["name"] for result in source["results"]] == ["HmmtDNA_basic_circular.svg"]
+
+    with caplog.at_level("WARNING", logger="gbdraw.session"):
+        upgrade = upgrade_session_document(LEGEND_RULE_ROWS_V50)
+    (drawing,) = upgrade.document.to_dict()["drawings"]
+    assert drawing["renderRequest"] is not None
+    assert drawing["results"] == []
+    assert "runMetadata" not in drawing
+    assert drawing["editorState"]["featureCatalog"] is None
+    assert _rule_id("COX1") in drawing["editorState"]["legend"]["strokeOverrides"]
+    warning = _rule_rows_dropped_warning("'HmmtDNA_basic_circular.svg'")
+    assert upgrade.warnings == (warning,)
+    assert caplog.messages == [warning]
+
+
+def test_session_50_render_of_another_drawing_drops_the_kept_result_whose_rule_rows_moved(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """D-63 on `gbdraw render --drawing <other> --session_output`: the re-save replaces only the rendered drawing,
+    and the Circular drawing whose rule rows moved loses its stored Result with the upgrade's warning."""
+
+    from gbdraw.cli_utils.session import render_main
+    from tests.utils.two_mode_session import two_mode_session
+
+    source = json.loads(gzip.decompress(LEGEND_RULE_ROWS_V50.read_bytes()))
+    linear = two_mode_session()
+    # The Linear Gallery set as this Session's other set, its request written in the Session's request schema 9.
+    source["otherModeResult"] = linear["otherModeResult"]
+    request = source["otherModeResult"]["renderRequest"]
+    request["schema"] = source["renderRequest"]["schema"]
+    for record in request["records"]:
+        record.pop("windows")
+        record["region"] = None
+    source["resources"].update(
+        {resource_id: descriptor for resource_id, descriptor in linear["resources"].items()
+         if resource_id.startswith("linear-")}
+    )
+    path = tmp_path / "two-mode.v50.gbdraw"
+    write_session_file(path, source)
+
+    sidecar = tmp_path / "linear-only.gbdraw"
+    with caplog.at_level("WARNING", logger="gbdraw.session"):
+        render_main(["--session", str(path), "--drawing", "linear", "-o", str(tmp_path / "lin"), "-f", "svg",
+                     "--session_output", str(sidecar)])
+    drawings = {drawing["id"]: drawing for drawing in load_session(sidecar)["drawings"]}
+    assert drawings["circular"]["results"] == []
+    assert _rule_id("COX1") in drawings["circular"]["editorState"]["legend"]["strokeOverrides"]
+    assert [result["name"] for result in drawings["linear"]["results"]] == ["lin"]
+    assert _rule_rows_dropped_warning("'HmmtDNA_basic_circular.svg'") in caplog.messages
+
+
 # The reading of a Session 46-50 Legend's rule rows by rule id, shared with the
 # Web (tests/web/legend-rule-row-id-vectors.test.mjs).
 LEGEND_RULE_ROW_ID_VECTORS = json.loads(
