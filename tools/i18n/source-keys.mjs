@@ -483,7 +483,10 @@ export const sourceKeys = async () => {
       add(call.key, call.english, context, site, call.plural);
     }
   }
-  for (const key of await errorTextKeys()) add(key, key, null, { ...derivedSite('js/utils/error-normalization.js', key), role: 'notice' }, null);
+  for (const key of await errorTextKeys()) {
+    const [context, english] = key.includes(CONTEXT_SEPARATOR) ? key.split(CONTEXT_SEPARATOR) : [null, key];
+    add(key, english, context, { ...derivedSite('js/utils/error-normalization.js', english), role: 'notice' }, null);
+  }
   for (const { context, english } of memberValueLabelKeys()) {
     add(context + CONTEXT_SEPARATOR + english, english, context, { ...derivedSite('js/services/pairwise-match-popup.js', english), role: 'label' }, null);
   }

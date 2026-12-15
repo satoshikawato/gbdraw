@@ -2068,6 +2068,7 @@ export default Object.freeze({
   "Series": "系列",
   "Series names": "系列名",
   "Session": "セッション",
+  "Session file: a field that holds input files ({label}) could not be read and was left out with those files.": "セッションファイル：入力ファイル（{label}）を持つ欄を読み取れなかったため、それらのファイルとともに除外されました。",
   "Session file: a part of the file could not be read and is left out.": "セッションファイル：ファイルの一部を読み取れなかったため、除外されました。",
   "Session file: the feature list and the Legend and stroke edits of the saved diagram could not be read and are left out.": "セッションファイル：保存された図のフィーチャー一覧と、凡例および線の編集を読み取れなかったため、除外されました。",
   "Session file: the saved Results could not be read and are left out.": "セッションファイル：保存された結果を読み取れなかったため、除外されました。",

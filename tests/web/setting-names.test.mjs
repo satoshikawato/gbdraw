@@ -9,6 +9,8 @@ import test from 'node:test';
 
 import * as wording from '../../gbdraw/web/js/utils/error-normalization.js';
 import { MODE_SCOPED_SETTINGS } from '../../gbdraw/web/js/mode-scoped-settings.generated.js';
+import { CONTEXT_SEPARATOR, SOURCE_LOCALE, setUiLocale } from '../../gbdraw/web/js/utils/i18n.js';
+import { errorText } from '../../gbdraw/web/js/utils/error-text.js';
 import { sourceKeys } from '../../tools/i18n/source-keys.mjs';
 import { errorVocabulary } from './helpers/error-text-keys.mjs';
 
@@ -16,6 +18,11 @@ const OWNER = 'js/utils/error-normalization.js';
 const settingKeys = MODE_SCOPED_SETTINGS.rows.filter((row) => row.domain.startsWith('config.'))
   .map((row) => `${row.domain}.${row.path}`);
 const { settingName, normalizeUserFacingError } = wording;
+/**
+ * The catalog key of a name: its text, or its context and text when its control reads it in a context of its own.
+ * @param {{ text: string, context?: string } | null} name
+ */
+const nameKey = (name) => (name && name.context !== undefined ? name.context + CONTEXT_SEPARATOR + name.text : name?.text);
 
 /** @param {string} field */
 const fieldPart = (field) => normalizeUserFacingError({ code: 'INPUT_INVALID', context: { field } }).summaryParts
@@ -24,14 +31,14 @@ const fieldPart = (field) => normalizeUserFacingError({ code: 'INPUT_INVALID', c
 test('every config setting of the registry has a name', () => {
   assert.equal(typeof settingName, 'function', 'error-normalization.js exports settingName');
   assert.ok(settingKeys.length > 100, `${settingKeys.length} settings`);
-  const unnamed = settingKeys.filter((key) => typeof settingName(key) !== 'string' || settingName(key) === '');
+  const unnamed = settingKeys.filter((key) => typeof settingName(key)?.text !== 'string' || settingName(key)?.text === '');
   assert.deepEqual(unnamed, []);
 });
 
 test('a setting name is a word the page already shows, never one coined for the notice', async () => {
   const { keys } = await sourceKeys();
-  const coined = settingKeys.map((key) => settingName(key))
-    .filter((name) => !keys.get(name)?.sites.some((site) => site.file !== OWNER));
+  const coined = settingKeys.map((key) => nameKey(settingName(key)))
+    .filter((name) => !keys.get(String(name))?.sites.some((site) => site.file !== OWNER));
   assert.deepEqual([...new Set(coined)], []);
 });
 
@@ -43,8 +50,8 @@ test('a setting stored outside config is named by a word the page already shows'
   const outside = namedSettings.filter((key) => !settingKeys.includes(key));
   assert.ok(outside.length >= 10, `${outside.length} settings outside config`);
   assert.deepEqual(outside.filter((key) => !/^(?:ui|linearSeqs)\.\w+(?:\.\w+)?$/.test(key)), []);
-  assert.deepEqual(outside.filter((key) => !keys.get(String(settingName(key)))?.sites.some((site) => site.file !== OWNER)), []);
-  assert.equal(settingName('ui.losatExecution.threadsPerJob'), 'LOSAT threads per run');
+  assert.deepEqual(outside.filter((key) => !keys.get(String(nameKey(settingName(key))))?.sites.some((site) => site.file !== OWNER)), []);
+  assert.deepEqual(settingName('ui.losatExecution.threadsPerJob'), { text: 'LOSAT threads per run' });
   // One the page names by no word of its own has no name: its line reads "Settings".
   for (const key of ['ui.downloadDpi', 'ui.inputType', 'ui.losatExecution', 'ui.layoutPreferences']) assert.equal(settingName(key), null, key);
 });
@@ -53,7 +60,23 @@ test('only a setting\'s identity reads a setting name', () => {
   for (const key of ['identity', 'font_family', 'config.adv', 'config.adv.no_such_setting', 'adv.font_family', 'config.adv.toString', 'ui.toString']) {
     assert.equal(settingName(key), null, key);
   }
-  assert.equal(settingName('config.adv.font_family'), 'Font');
+  assert.deepEqual(settingName('config.adv.font_family'), { text: 'Font' });
+});
+
+// A control whose words mean something else elsewhere on the page reads them in a context of its own (`tx`); the name
+// says so, and every reader (the Load line, the error text) shows it in that context.
+test('a setting named by words its control reads in a context of its own is shown in that context', async () => {
+  const selector = settingName('config.form.circular_record_selector');
+  assert.deepEqual(selector, { text: 'Circular record', context: 'record selector' });
+  assert.deepEqual(settingName('config.adv.circular_grouping_intent'), selector);
+  assert.equal(errorText([{ text: 'Field: {field}.', params: { field: selector } }]), 'Field: Circular record.');
+  try {
+    await setUiLocale('ja');
+    assert.equal(errorText([selector]), '環状図のレコード');
+    assert.equal(errorText([{ text: 'Circular record' }]), '環状レコード');
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
 });
 
 test('an error field that names a setting shows that setting\'s name', async () => {
@@ -62,7 +85,7 @@ test('an error field that names a setting shows that setting\'s name', async () 
   for (const [field, key] of fieldSettings) {
     assert.ok(settingKeys.includes(key), `${field} names ${key}, a registry setting`);
     assert.ok(labelledFields.includes(field), field);
-    assert.deepEqual(fieldPart(field)?.params, { field: { text: settingName(key) } }, field);
+    assert.deepEqual(fieldPart(field)?.params, { field: settingName(key) }, field);
   }
   // The comparison thresholds: the Settings panel and Find in other files name them so.
   assert.deepEqual(fieldPart('identity')?.params, { field: { text: 'Minimum Identity' } });
@@ -95,7 +118,7 @@ test('every field an error can carry is shown by a name the page shows, never by
     if (unnamed.has(field)) assert.equal(part, undefined, `${field} is shown by no name`);
     else if (kept.has(field)) assert.deepEqual(part?.params, { field }, `${field} is shown as written`);
     else if (typeof part?.params?.field?.text !== 'string') rawKey.push(field);
-    else if (!keys.get(part.params.field.text)?.sites.some((site) => site.file !== OWNER)) coined.push(`${field}: ${part.params.field.text}`);
+    else if (!keys.get(String(nameKey(part.params.field)))?.sites.some((site) => site.file !== OWNER)) coined.push(`${field}: ${part.params.field.text}`);
   }
   assert.deepEqual(rawKey, []);
   assert.deepEqual(coined, []);

@@ -128,7 +128,6 @@ test('a lossy Load asks once before it changes anything, and Cancel leaves every
     description: 'Some parts of this file cannot be fully restored:',
     items: ['1 feature edit from an older Session could not be matched to a feature of its saved diagram and was dropped.'],
     details: ['features'],
-    detailsLabel: 'Details (places in the file, for a bug report)',
     breakPaths: ['features'],
     note: 'Save Session afterwards writes the current format. The file itself is not changed.'
   }]);
@@ -495,7 +494,6 @@ test('the dialog words each code once, in area order, at most 12 lines (12.3)', 
   assert.equal(many.items.length, 12);
   assert.equal(many.items[11], 'and 7 more');
   // OV-4501: the places are under a closed Details, one line per record, at most 12 lines with the same more-line.
-  assert.equal(many.detailsLabel, 'Details (places in the file, for a bug report)');
   assert.deepEqual(many.details.slice(0, 4), ['default-colors:1', 'default-colors:1', 'default-colors:1', 'specific-colors:1']);
   assert.equal(many.details.length, 12);
   assert.equal(many.details[11], 'and 7 more');

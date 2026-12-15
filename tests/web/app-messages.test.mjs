@@ -80,16 +80,18 @@ test('the choice prompt breaks a listed item only inside the paths the question 
 test('the choice prompt shows the Details lines a question gives, and none for the next question', async () => {
   const { prompt, ask, itemParts } = createChoicePrompt({ reactive });
   const path = 'modes.linear.ui.canvasPadding';
-  ask({ title: 'Load this file?', items: ['Canvas padding: one line.'], details: [`${path} = "wide"`], detailsLabel: 'Details',
+  ask({ title: 'Load this file?', items: ['Canvas padding: one line.'], details: [`${path} = "wide"`],
     breakPaths: [path], actions: [{ id: 'load', label: 'Load' }] });
-  assert.deepEqual([prompt.details, prompt.detailsLabel], [[`${path} = "wide"`], 'Details']);
+  assert.deepEqual(prompt.details, [`${path} = "wide"`]);
+  assert.equal(Object.hasOwn(prompt, 'detailsLabel'), false);
   assert.deepEqual(itemParts(prompt.details[0]), ['modes.', 'linear.', 'ui.', 'canvasPadding = "wide"']);
   ask({ title: 'Other', actions: [{ id: 'ok', label: 'OK' }] });
-  assert.deepEqual([prompt.details, prompt.detailsLabel], [[], '']);
+  assert.deepEqual(prompt.details, []);
   const html = await readFile(join(repoRoot, 'gbdraw', 'web', 'index.html'), 'utf8');
   const body = html.slice(html.indexOf('<choice-dialog v-if="choicePrompt.show"'));
   const dialog = body.slice(0, body.indexOf('</choice-dialog>'));
-  assert.match(dialog, /<details v-if="choicePrompt\.details\.length"[^>]*>\s*<summary[^>]*>\{\{ choicePrompt\.detailsLabel \}\}<\/summary>/);
+  // The Details lines are a Load repair's places: the summary says so in one text, written here.
+  assert.match(dialog, /<details v-if="choicePrompt\.details\.length"[^>]*>\s*<summary[^>]*>\{\{ t\('Details \(places in the file, for a bug report\)'\) \}\}<\/summary>/);
   assert.match(dialog, /<li v-for="\(item, index\) in choicePrompt\.details" :key="index"><template v-for="\(part, at\) in choicePromptItemParts\(item\)" :key="at"><wbr v-if="at">\{\{ part \}\}<\/template><\/li>/);
 });
 

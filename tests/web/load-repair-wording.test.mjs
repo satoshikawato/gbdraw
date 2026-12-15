@@ -93,6 +93,28 @@ test('the sentences that named only a place say what it was, in English and Japa
   ]));
 });
 
+// The legacy `files` of a Session 40+ holds input files that load from no other place: its line names them, one line per
+// field, so each field's names stay together (the approved page: 「入力ファイルの名前を持つ欄は、その名前を続けて示す」).
+// The other fields are counted.
+test('a field that holds input files names them in its line; other fields are counted', async () => {
+  const repairs = [
+    { code: 'session-field-dropped', path: 'field1', effect: 'dropped' },
+    { code: 'session-field-dropped', path: 'files', effect: 'dropped', label: 'phage.gb, phage.gff' },
+    { code: 'session-field-dropped', path: 'field2', effect: 'dropped' }
+  ];
+  assert.deepEqual(items(repairs), [
+    'Session file: a field that holds input files (phage.gb, phage.gff) could not be read and was left out with those files.',
+    'Session file: 2 fields could not be read and were left out.'
+  ]);
+  assert.deepEqual(items([repairs[1]]), [
+    'Session file: a field that holds input files (phage.gb, phage.gff) could not be read and was left out with those files.'
+  ]);
+  await inJapanese(() => assert.deepEqual(items(repairs), [
+    'セッションファイル：入力ファイル（phage.gb, phage.gff）を持つ欄を読み取れなかったため、それらのファイルとともに除外されました。',
+    'セッションファイル：2個の欄を読み取れなかったため、除外されました。'
+  ]));
+});
+
 test('lines that read the same are listed once; Details keeps each place', () => {
   const dialog = dialogOf([
     { code: 'session-part-dropped', path: 'partA', effect: 'dropped' },
@@ -121,7 +143,7 @@ test('the names in a repair sentence are a list: "a and b" in English, the local
 // Every code, with a place of its own: no list line shows it (OV-4501, design A).
 const EVERY_CODE = /** @type {LoadRepair[]} */ ([
   ['request-dropped', {}], ['request-dropped', { drawingStays: true }], ['session-part-dropped', {}], ['session-part-dropped', {}, 'results'],
-  ['session-field-dropped', {}], ['other-result-set-dropped', { mode: 'circular' }], ['request-part-dropped', {}],
+  ['session-field-dropped', {}], ['session-field-dropped', { label: 'a.gb' }], ['other-result-set-dropped', { mode: 'circular' }], ['request-part-dropped', {}],
   ['request-reference-dropped', {}], ['circular-linear-comparisons-dropped', {}], ['setting-replaced', { stored: 'x' }],
   ['setting-replaced', {}], ['setting-entries-dropped', {}], ['file-entry-dropped', {}], ['comparison-series-dropped', {}],
   ['comparison-series-dropped', { label: 'L' }], ['depth-row-disabled', { label: 'D' }],
@@ -142,7 +164,8 @@ test('no line of the list names a place in the file; Details lists each place on
     assert.doesNotMatch(line, /zz\.place|\(\)|\{path\}/, `${repair.code}: ${line}`);
   }
   const dialog = dialogOf(placed);
-  assert.equal(dialog.detailsLabel, 'Details (places in the file, for a bug report)');
+  // The disclosure's summary is one text, written where the dialog shows it (index.html), not a field of the dialog.
+  assert.equal(Object.hasOwn(dialog, 'detailsLabel'), false);
   assert.equal(dialog.details.length, 12);
   assert.equal(dialog.details[11], `and ${placed.length - 11} more`);
   assert.ok(dialog.items.every((line) => !line.includes('zz.place')), dialog.items.join('\n'));
@@ -207,6 +230,28 @@ test('a config setting is named by the words the Settings panel shows, in a Sess
     'Settings: the saved value "5" cannot be used; the current value stays.',
     'Settings: 2 saved entries could not be read; they are left out.'
   ]);
+});
+
+// A control that names its setting with a word that means something else elsewhere on the page reads it in a context of
+// its own (`tx`): the record selector is 「環状図のレコード」, not the region crop's 「環状レコード」 (a circular record).
+test('a setting whose control names it in a context of its own is named in that context', async () => {
+  const selector = { code: 'setting-replaced', path: 'modes.circular.config.form.circular_record_selector', effect: 'dropped', stored: '#9' };
+  const intent = { code: 'setting-replaced', path: 'modes.circular.config.adv.circular_grouping_intent', effect: 'dropped', stored: 'x' };
+  assert.deepEqual(items([selector]), ['Circular record: the saved value "#9" cannot be used; the default is used instead.']);
+  await inJapanese(() => {
+    assert.deepEqual(items([selector]), ['環状図のレコード：保存された値「#9」は使えないため、代わりに既定値を使います。']);
+    // Both settings have the one name, so their values share one line (D-09).
+    assert.deepEqual(items([selector, intent]), ['環状図のレコード：保存された2件の値は使えないため、代わりに既定値を使います。']);
+  });
+});
+
+// The Linear drawing's saved comparisons are not a setting: they are named by the Comparison section that shows them.
+test('a saved Linear comparison that cannot be read is named as a comparison', async () => {
+  const comparison = { code: 'setting-entries-dropped', path: 'modes.linear.files.linearCanonicalComparisons', effect: 'dropped', count: 1 };
+  const session2744 = { code: 'setting-entries-dropped', path: 'files.linearCanonicalComparisons', effect: 'dropped', count: 2 };
+  assert.deepEqual(items([comparison]), ['Comparison: 1 saved entry could not be read; it is left out.']);
+  assert.deepEqual(items([session2744]), ['Comparison: 2 saved entries could not be read; they are left out.']);
+  await inJapanese(() => assert.deepEqual(items([comparison]), ['比較：保存された1件の項目を読み取れないため、読み込みません。']));
 });
 
 test('a saved diagram\'s settings are settings: named when the producer names the setting, else Settings', async () => {

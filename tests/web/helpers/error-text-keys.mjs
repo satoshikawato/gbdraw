@@ -14,7 +14,8 @@ export const errorTextKeyTables = {
   OPERATION_DEFINITIONS: Object.values(OPERATION_DEFINITIONS).flatMap((codes) => Object.values(codes))
     .flatMap(([message, , guidance]) => (guidance ? [message, guidance] : [message])),
   REASONS: Object.values(REASONS),
-  FIELD_LABELS: Object.values(FIELD_LABELS),
+  // A name its control reads in a context of its own is the key of tx(context, text).
+  FIELD_LABELS: Object.values(FIELD_LABELS).map((name) => (typeof name === 'string' ? name : name.context + '\u0004' + name.text)),
   ORDINAL_LABELS: Object.values(ORDINAL_LABELS),
   SESSION_TABLE_LABELS: Object.values(SESSION_TABLE_LABELS),
   SWITCHED_TRACKS: Object.values(SWITCHED_TRACKS).map(({ remedy }) => remedy),
@@ -60,7 +61,7 @@ export const errorTextKeyTables = async () => (await probe()).errorTextKeyTables
 export const errorVocabulary = async () => (await probe()).errorVocabulary;
 
 /**
- * Every catalog key of the error text, once.
+ * Every catalog key of the error text, once: a text, or a context and text joined as `tx()` joins them.
  * @returns {Promise<Set<string>>}
  */
 export const errorTextKeys = async () => new Set(Object.values(await errorTextKeyTables()).flat());

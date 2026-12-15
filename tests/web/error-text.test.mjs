@@ -13,7 +13,7 @@ import test from 'node:test';
 import { diagnosticError, generationRecoveryGuidance, liveEditFailure, normalizeUserFacingError, operationErrorTitle, renderErrorText }
   from '../../gbdraw/web/js/utils/error-normalization.js';
 import { errorText } from '../../gbdraw/web/js/utils/error-text.js';
-import { SOURCE_LOCALE, setUiLocale, t, tm } from '../../gbdraw/web/js/utils/i18n.js';
+import { CONTEXT_SEPARATOR, SOURCE_LOCALE, setUiLocale, t, tm } from '../../gbdraw/web/js/utils/i18n.js';
 import { errorTextKeys, errorVocabulary } from './helpers/error-text-keys.mjs';
 
 const vocabulary = await errorVocabulary();
@@ -50,9 +50,9 @@ const corpus = () => {
   return models;
 };
 
-/** Every text of a part and of the parts in its values. */
+/** Every catalog key of a part and of the parts in its values: a text, or a context and text (`tx`). */
 const partTexts = (part) => [
-  ...(part.verbatim ? [] : [part.text]),
+  ...(part.verbatim ? [] : [part.context === undefined ? part.text : part.context + CONTEXT_SEPARATOR + part.text]),
   ...Object.values(part.params || {}).flatMap((value) => (typeof value === 'object' ? partTexts(value) : []))
 ];
 
