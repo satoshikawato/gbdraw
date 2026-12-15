@@ -308,19 +308,23 @@ class DepthRuns:
         last = first + int(out.size)
         low = int(np.searchsorted(self.ends, first, side="right"))
         high = int(np.searchsorted(self.starts, last, side="left"))
-        out[...] = 0
         runs = zip(
             self.starts[low:high].tolist(),
             self.ends[low:high].tolist(),
             self.offsets[low:high].tolist(),
             self.offsets[low + 1 : high + 1].tolist(),
         )
+        # Each position is written once: the positions before a run (since the last) are zeroed, then the run's.
+        written = first
         for start, end, offset, stop in runs:
             begin, finish = max(start, first), min(end, last)
+            out[written - first : begin - first] = 0
             if stop - offset == end - start:
                 out[begin - first : finish - first] = self.values[offset + begin - start : offset + finish - start]
             else:
                 out[begin - first : finish - first] = self.values[offset]
+            written = finish
+        out[written - first :] = 0
 
 
 @dataclass(frozen=True, eq=False)
