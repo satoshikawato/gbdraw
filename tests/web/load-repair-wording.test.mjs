@@ -378,3 +378,20 @@ test('the inputs a dropped field held are listed whole, as the UI language lists
     await setUiLocale(SOURCE_LOCALE);
   }
 });
+
+// A Session is untrusted input, so each name is bounded at the path limit (200
+// characters, as `path`) like every text field of a record. A name is not a
+// place the dialog breaks (`breakPaths` holds only the paths, OV-3761): a name
+// that fits a line moves to the next line whole, never split at its dot; a name
+// wider than its line breaks as any long token does (`long-word-wrap`).
+test('each input name is bounded at the path limit, and the dialog breaks only the path, never a file name at its dot', () => {
+  const long = `${'n'.repeat(246)}.gb`;
+  const names = [long, 'plasmid.gb', 'b.gb', 'c.gb', 'd.gb', 'hidden.gb'];
+  const [repair] = [{ code: 'session-field-dropped', path: 'files', effect: 'dropped', names }].map(loadRepair);
+  assert.equal(long.length, 249);
+  assert.equal(repair.names[0], `${'n'.repeat(199)}…`);
+  assert.deepEqual(repair.names.slice(1), names.slice(1));
+  const dialog = describeLoadRepairs([repair]);
+  assert.deepEqual(dialog.breakPaths, ['files']);
+  assert.ok(dialog.items[0].includes('plasmid.gb'), dialog.items[0]);
+});
