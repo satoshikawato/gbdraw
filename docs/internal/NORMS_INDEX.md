@@ -118,6 +118,7 @@ Source: `tools/web-design-rule-guards.json`. A rule links to its heading.
 | [SCENARIO-DECLARATION](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#scenario-declarations) | `tests/test_scenario_declarations.py` | `core-pr` | `core` | never |
 | [AXE-VIOLATIONS](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#axe-violations) | `tests/web/axe-accessibility.playwright.spec.js` | `playwright-functional` | `playwright-functional` | never |
 | [SEQUENCE-COPIES](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#whole-record-sequence-copies) | `tests/test_record_sequence_copies.py` | `core-pr` | `core` | never |
+| [FEATURE-OBJECTS](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#feature-objects-outside-the-feature-table) | `tests/test_feature_objects.py` | `core-pr` | `core` | never |
 
 ### Allowlists
 
@@ -159,6 +160,7 @@ Source: `tools/web-design-rule-guards.json`. A rule links to its heading.
 | [SCENARIO-DECLARATION](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#scenario-declarations) | `tests/test_scenario_declarations.py` | `UNDECLARED_CLI_OPTIONS` | py-set |
 | [AXE-VIOLATIONS](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#axe-violations) | `tests/web/axe-accessibility.playwright.spec.js` | `AXE_VIOLATIONS` | count-map |
 | [SEQUENCE-COPIES](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#whole-record-sequence-copies) | `tests/test_record_sequence_copies.py` | `SITES` | py-count-map |
+| [FEATURE-OBJECTS](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#feature-objects-outside-the-feature-table) | `tests/test_feature_objects.py` | `SITES` | py-count-map |
 
 ## Product Contract records and the tests that cite them
 

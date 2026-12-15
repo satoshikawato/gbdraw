@@ -927,6 +927,26 @@
           "kind": "py-count-map"
         }
       ]
+    },
+    {
+      "id": "FEATURE-OBJECTS",
+      "heading": "Feature objects outside the feature table",
+      "rulesPath": "docs/internal/ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md",
+      "guards": [
+        {
+          "path": "tests/test_feature_objects.py",
+          "rootCause": "new",
+          "job": "core-pr",
+          "retireWhen": "never"
+        }
+      ],
+      "allowlists": [
+        {
+          "path": "tests/test_feature_objects.py",
+          "symbol": "SITES",
+          "kind": "py-count-map"
+        }
+      ]
     }
   ]
 }
