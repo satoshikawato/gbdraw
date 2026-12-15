@@ -13,12 +13,15 @@ const FONT_PATH = 'objects.definition.circular.font_size';
 
 const definitionState = (page) => page.evaluate(() => {
   document.querySelector('[data-setting="titles"] details').open = true;
+  const field = /** @type {HTMLInputElement} */ (
+    document.querySelector('[data-setting="definition-text"] input.auto-value-input'));
   const content = window.__GBDRAW_APP__.currentResults()[0]?.content || '';
   const svg = new DOMParser().parseFromString(content, 'image/svg+xml').documentElement;
   const sizes = [...svg.querySelectorAll('g[data-gbdraw-role="record-definition"] text')]
     .map((text) => Number.parseFloat(text.getAttribute('font-size') || ''));
   return {
-    note: document.querySelector('[data-setting="definition-text"] .auto-value-placeholder')?.textContent?.trim() ?? null,
+    // The Auto text is the empty field's placeholder (app/field-hint.js sizes the field to it); a set size hides it.
+    note: field.matches(':placeholder-shown') ? field.placeholder : null,
     drawn: [...new Set(sizes)]
   };
 });
