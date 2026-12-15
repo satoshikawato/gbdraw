@@ -269,6 +269,39 @@ def test_a_moved_canvas_record_saves_its_session_under_its_own_record(tmp_path: 
     assert saved and {(row["record_id"], row["record_index"]) for row in saved} == {("moved", 0)}
 
 
+@pytest.mark.parametrize("layout", [["--one_circle"], ["--multi_record_canvas"], []], ids=["one-circle", "grid", "batch"])
+def test_a_circular_session_stores_a_reversed_record_as_its_file_with_reverse_on(tmp_path: Path, layout: list[str]) -> None:
+    """OV-4394: a record that a records table reverses in a Circular drawing of several records is saved as its file
+    with Reverse on (PD-OI-2242), so the replay numbers its ticks and names its features as the first render did."""
+
+    from Bio.SeqFeature import FeatureLocation, SeqFeature
+
+    records = []
+    for record_id in ("contig1", "contig2"):
+        record = SeqRecord(Seq("ATGCGGCTAA" * 400), id=record_id, name=record_id, annotations={"molecule_type": "DNA"})
+        record.features = [SeqFeature(FeatureLocation(100, 700, strand=1), type="CDS",
+                                      qualifiers={"product": [f"{record_id} protein"]})]
+        records.append(record)
+    source = tmp_path / "contigs.gb"
+    SeqIO.write(records, source, "genbank")
+    table = tmp_path / "records.tsv"
+    table.write_text(
+        f"gbk\trecord_id\treverse_complement\n{source}\tcontig1\t1\n{source}\tcontig2\t0\n", encoding="utf-8"
+    )
+    circular_main(["--records_table", str(table), *layout, "-o", str(tmp_path / "first"), "-f", "svg",
+                   "--session_output", str(tmp_path / "first.gbdraw")])
+    request = read_session_payload(tmp_path / "first.gbdraw")["drawings"][0]["renderRequest"]
+    assert [record["presentation"]["reverseComplement"] for record in request["records"]] == [True, False]
+    assert [record["selector"] for record in request["records"]] == [
+        {"kind": "recordId", "value": "contig1"}, {"kind": "recordId", "value": "contig2"},
+    ]
+    circular_main(["--session", str(tmp_path / "first.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+    first = sorted(tmp_path.glob("first*.svg"))
+    assert first and [path.read_bytes() for path in sorted(tmp_path.glob("replay*.svg"))] == [
+        path.read_bytes() for path in first
+    ]
+
+
 @pytest.mark.parametrize("mode", ["circular", "linear"])
 def test_a_saved_session_keeps_to_slot_and_draws_the_same_span(tmp_path: Path, mode: str) -> None:
     source = tmp_path / "record.gb"

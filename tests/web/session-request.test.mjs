@@ -2892,6 +2892,55 @@ assert.equal(
   );
 }
 
+// OV-4394: a CLI or Python Session saves a record that a Circular grid or batch reverses as its file with the record's
+// Reverse (PD-OI-2242). Load holds that Reverse as the record's draft, so Generate draws the record reversed again.
+// OV-4407: the draft of a record names the File card the record reads, also for a later record of a multi-record
+// file, so a display start the Session gives that record is drawn again too.
+{
+  const record = (id) => [
+    `LOCUS       ${id}                  60 bp    DNA     circular UNK 01-JAN-1980`,
+    'DEFINITION  fixture.', `ACCESSION   ${id}`, `VERSION     ${id}.1`, 'FEATURES             Location/Qualifiers',
+    'ORIGIN', `        1 ${'atgcatgcat '.repeat(6).trim()}`, '//', ''
+  ].join('\n');
+  const text = record('AAA') + record('BBB');
+  const shared = {
+    kind: 'genbank', name: 'two.gb', type: 'text/plain', size: text.length, lastModified: 0,
+    encoding: 'base64', data: Buffer.from(text).toString('base64')
+  };
+  const selected = (recordKey, id, reverseComplement, startCoordinate) => ({
+    recordKey, cardinality: 'exactly_one', source: { kind: 'genbank', resourceId: 'shared' },
+    selector: { kind: 'recordId', value: id }, windows: [],
+    presentation: { label: null, subtitle: null, reverseComplement, gridRow: null, gridColumn: null },
+    display: { isCircular: null, startCoordinate }
+  });
+  for (const grouping of ['grid', 'batch']) {
+    const projected = projectCanonicalSessionRequest({
+      renderRequest: {
+        schema: CANONICAL_REQUEST_SCHEMA, mode: 'circular', grouping,
+        records: [selected('record-1', 'AAA.1', false, null), selected('record-2', 'BBB.1', true, 7)],
+        diagramOptions: { featurePlacements: [], featureOverrides: [] },
+        output: grouping === 'batch' ? [{ prefix: 'ov4394_1' }, { prefix: 'ov4394_2' }] : { prefix: 'ov4394' }
+      },
+      resources: { shared },
+      initializeCliInputs: true
+    });
+    const filesData = { circularSources: projected.files.circularSources, linearSeqs: [] };
+    assert.equal(filesData.circularSources.length, 1, 'the two records read one File card');
+    const [card] = filesData.circularSources;
+    const rows = ['AAA.1', 'BBB.1'].map((recordId, index) => ({
+      key: JSON.stringify([card.uid, `#${index + 1}`]), scope: 'circular', sourceUid: card.uid,
+      selector: `#${index + 1}`, recordId, recordLength: 60, detectedTopology: 'circular', reverse: false, cropped: false
+    }));
+    const loaded = { ...stateForCanonicalProjection(projected), recordDisplayDrafts: structuredClone(projected.config.recordDisplayDrafts) };
+    const generated = buildDrawingRenderRequest({ state: loaded, drawing: loaded, filesData, recordDisplayRows: rows });
+    assert.deepEqual(
+      generated.renderRequest.records.map((entry) => [entry.presentation.reverseComplement, entry.display.startCoordinate]),
+      [[false, null], [true, 7]],
+      `OV-4394, OV-4407: Load then Generate of a Circular ${grouping} keeps the Reverse and start of the second record`
+    );
+  }
+}
+
 // A comparison search's extraction reads the display topology the request writes for the card's record
 // (`linearCardRequestedCircular`), so Python crops a window across the origin as the drawing does: the card's
 // topology draft when its File card lists the record, else the draft saved for its source and selector, else none.

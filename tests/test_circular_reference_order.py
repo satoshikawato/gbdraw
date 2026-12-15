@@ -246,14 +246,8 @@ def test_the_cli_orders_and_orients_against_a_reference_and_its_session_stores_t
     assert "orderReference" not in str(request)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "OV-4394: a Circular grid or one-circle Session writes a reversed record as its drawn GenBank, not as its "
-        "file with Reverse on, so the replay numbers its ticks and names its features in the reversed frame"
-    ),
-)
 def test_the_session_of_a_reference_order_replays_the_same_svg(tmp_path) -> None:
+    # OV-4394: the Session stores the turned record as its file with Reverse on, so the replay keeps its frame.
     from gbdraw.circular import circular_main
 
     _ordered_with_session(tmp_path)
