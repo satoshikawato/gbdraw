@@ -4,6 +4,7 @@ names the stable hash keeps coloring every feature with that hash."""
 from __future__ import annotations
 
 import copy
+import html
 import re
 import sys
 from pathlib import Path
@@ -27,6 +28,7 @@ from gbdraw.features.colors import get_color, preprocess_color_tables
 from gbdraw.features.ids import compute_source_feature_hash, feature_instance, feature_instances
 from gbdraw.features.overrides import FeatureOverride
 from gbdraw.exceptions import ValidationError
+from gbdraw.legend.table import rule_row_id
 from gbdraw.session import SessionDocument, build_session_document
 from tests.utils.session_files import embedded_session
 from tests.utils.session_drawing_view import drawing_view
@@ -131,8 +133,10 @@ def _filled_features(tmp_path: Path, value: str) -> tuple[list[str], int]:
              "-o", str(tmp_path / "out"), "-f", "svg")
     svg = (tmp_path / "out.svg").read_text(encoding="utf-8")
     filled = re.findall(r'<path [^>]*data-gbdraw-feature-id="([^"]+)"[^>]*fill="' + FILL, svg)
-    # Each legend layout (horizontal, vertical) lists a row once.
-    return filled, svg.count('data-legend-key="mine"') // len(re.findall(r'id="legend_', svg))
+    # The rule's Legend row, found by its id; each legend layout (horizontal, vertical) lists a row once.
+    row_id = rule_row_id(("CDS", "mine", FILL, "hash", value), "CDS")
+    rows = [html.unescape(key) for key in re.findall(r'data-legend-key="([^"]*)"', svg)].count(row_id)
+    return filled, rows // len(re.findall(r'id="legend_', svg))
 
 
 def test_the_cli_colors_the_feature_of_the_nth_record_input_by_its_record_key(tmp_path: Path):
