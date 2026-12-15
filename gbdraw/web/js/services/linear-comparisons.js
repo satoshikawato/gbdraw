@@ -1,5 +1,6 @@
 // @ts-check
-import { drawnLinearSequences, omittedLinearUids } from './record-draw-selection.js';
+import { drawnLinearSequences, linearCardPlaces, omittedLinearUids } from './record-draw-selection.js';
+/** @import { LinearCardPlaces } from './record-draw-selection.js' */
 import { msg, thenText } from '../utils/i18n.js';
 import { edgeRetainsUserData, windowLosatFilenamesOf } from './linear-comparison-retained.js';
 /** @import { FieldLeaf } from '../utils/field-reading.js' */
@@ -70,8 +71,12 @@ import { edgeRetainsUserData, windowLosatFilenamesOf } from './linear-comparison
  * @property {string} id
  * @property {string} queryUid
  * @property {string} subjectUid
- * @property {number | undefined} queryIndex `undefined` when no record card has the uid (an issue).
- * @property {number | undefined} subjectIndex `undefined` when no record card has the uid (an issue).
+ * @property {number | undefined} queryIndex The place in the drawn list (the request's and the LOSAT jobs' index);
+ *   `undefined` when no record card has the uid (an issue).
+ * @property {number | undefined} subjectIndex As `queryIndex`, for the subject.
+ * @property {number | undefined} queryCard The card's place among all cards, OFF cards counted (`linearCardPlaces`):
+ *   the number a pair names, less one; `undefined` when no record card has the uid (an issue).
+ * @property {number | undefined} subjectCard As `queryCard`, for the subject.
  * @property {string} edgeKey
  * @property {number} ordinal
  * @property {LinearComparisonSource} source
@@ -598,15 +603,18 @@ export const validateLinearComparisonEdges = ({
  * @param {{
  *   edge: (Omit<LinearComparisonEdgeInit, 'file'> & { file?: InputFileRef | null }) | null | undefined,
  *   queryUid: string, subjectUid: string,
- *   queryIndex: number | undefined, subjectIndex: number | undefined, source: LinearComparisonSource, ordinal: number
+ *   queryIndex: number | undefined, subjectIndex: number | undefined,
+ *   queryCard: number | undefined, subjectCard: number | undefined, source: LinearComparisonSource, ordinal: number
  * }} input
  */
-const resolvedEdge = ({ edge, queryUid, subjectUid, queryIndex, subjectIndex, source, ordinal }) => Object.freeze({
+const resolvedEdge = ({ edge, queryUid, subjectUid, queryIndex, subjectIndex, queryCard, subjectCard, source, ordinal }) => Object.freeze({
   id: cleanUid(edge?.id) || `linear-derived-${linearComparisonEdgeKey(queryUid, subjectUid)}`,
   queryUid,
   subjectUid,
   queryIndex,
   subjectIndex,
+  queryCard,
+  subjectCard,
   edgeKey: linearComparisonEdgeKey(queryUid, subjectUid),
   ordinal,
   source,
@@ -621,11 +629,15 @@ const resolvedEdge = ({ edge, queryUid, subjectUid, queryIndex, subjectIndex, so
 
 // A selected pair that names an OFF record is left out with its record and
 // comes back with it; a pair that names a record without a card stays an issue.
+// `drawnPlaces` gives a uid's place in the drawn list (`queryIndex`), `cardPlaces`
+// its card's place among all cards (`queryCard`, the number a pair names).
 /**
  * @template {{ uid?: unknown }} T
  * @param {unknown} plan
  * @param {readonly T[]} sequences Every record card.
  * @param {Iterable<unknown> | null | undefined} recordsOff
+ * @returns {{ normalized: LinearComparisonPlan, sequenceList: T[], drawnPlaces: ReadonlyMap<string, number>,
+ *   cardPlaces: LinearCardPlaces }}
  */
 const drawnComparisonInputs = (plan, sequences, recordsOff) => {
   const normalized = normalizeLinearComparisonPlan(plan);
@@ -635,7 +647,13 @@ const drawnComparisonInputs = (plan, sequences, recordsOff) => {
       !omitted.has(cleanUid(edge.queryUid)) && !omitted.has(cleanUid(edge.subjectUid))
     ));
   }
-  return { normalized, sequenceList: drawnLinearSequences(sequences, recordsOff) };
+  const sequenceList = drawnLinearSequences(sequences, recordsOff);
+  return {
+    normalized,
+    sequenceList,
+    drawnPlaces: new Map(sequenceList.map((sequence, index) => [cleanUid(sequence?.uid), index])),
+    cardPlaces: linearCardPlaces(sequences)
+  };
 };
 
 /**
@@ -659,10 +677,9 @@ export const resolveLinearComparisonPlan = ({
   losatProgram = 'blastn',
   blastpMode = 'orthogroup'
 } = {}) => {
-  const { normalized, sequenceList } = drawnComparisonInputs(
+  const { normalized, sequenceList, drawnPlaces, cardPlaces } = drawnComparisonInputs(
     plan, Array.isArray(sequences) ? sequences : [], recordsOff
   );
-  const indexByUid = new Map(sequenceList.map((sequence, index) => [cleanUid(sequence?.uid), index]));
   /** @type {Map<string, LinearComparisonEdge>} */
   const draftByEdgeKey = new Map();
   normalized.edges.forEach((edge) => {
@@ -723,8 +740,10 @@ export const resolveLinearComparisonPlan = ({
     queryUid: cleanUid(edge.queryUid),
     subjectUid: cleanUid(edge.subjectUid),
     // `undefined` for a uid without a card (an issue); consumers of an invalid resolution guard it.
-    queryIndex: indexByUid.get(cleanUid(edge.queryUid)),
-    subjectIndex: indexByUid.get(cleanUid(edge.subjectUid)),
+    queryIndex: drawnPlaces.get(cleanUid(edge.queryUid)),
+    subjectIndex: drawnPlaces.get(cleanUid(edge.subjectUid)),
+    queryCard: cardPlaces.get(cleanUid(edge.queryUid)),
+    subjectCard: cardPlaces.get(cleanUid(edge.subjectUid)),
     source: normalizeSource(edge.source),
     ordinal
   }));
@@ -775,19 +794,19 @@ export const comparisonPairLabel = (query, subject) => thenText(`#${query}`, `#$
  * comparison (D-54). Any other issue keeps its typed error, since setting the
  * pairs to No comparison would not let the run succeed.
  * @param {LinearComparisonResolution | null | undefined} resolution
- * @returns {{ edgeKey: string, queryIndex: number, subjectIndex: number, label: string }[]}
+ * Each row names its records by their cards' places among all cards (`queryCard`, `subjectCard`), as the pair rows do.
+ * @returns {{ edgeKey: string, queryCard: number, subjectCard: number, label: string }[]}
  */
 export const missingUploadPairsToResolve = (resolution) => {
   const issues = resolution?.errors || [];
   if (issues.some((issue) => issue.code !== 'missing-upload')) return [];
   const missing = new Set(issues.map((issue) => issue.edgeKey));
-  return (resolution?.edges || []).filter((edge) => missing.has(edge.edgeKey)).map((edge) => ({
-    edgeKey: edge.edgeKey,
-    // Every issue is `missing-upload` here, so both uids have a card and both indexes are numbers.
-    queryIndex: /** @type {number} */ (edge.queryIndex),
-    subjectIndex: /** @type {number} */ (edge.subjectIndex),
-    label: comparisonPairLabel(/** @type {number} */ (edge.queryIndex) + 1, /** @type {number} */ (edge.subjectIndex) + 1)
-  }));
+  return (resolution?.edges || []).filter((edge) => missing.has(edge.edgeKey)).map((edge) => {
+    // Every issue is `missing-upload` here, so both uids have a card and both card places are numbers.
+    const queryCard = /** @type {number} */ (edge.queryCard);
+    const subjectCard = /** @type {number} */ (edge.subjectCard);
+    return { edgeKey: edge.edgeKey, queryCard, subjectCard, label: comparisonPairLabel(queryCard + 1, subjectCard + 1) };
+  });
 };
 
 /** @param {LinearComparisonResolution | null | undefined} resolution */
@@ -904,15 +923,16 @@ const presentationSource = ({ normalizedPlan, candidateKind, draft, resolved }) 
 
 /** @typedef {'zipped' | 'resolved' | 'draft'} LinearComparisonCandidateKind Where a pair came from. */
 /**
- * One pair of the timeline between two adjacent rows; `queryIndex` and `subjectIndex`
- * are positions in the drawn list.
+ * One pair of the timeline between two adjacent rows; `queryCard` and `subjectCard`
+ * are the cards' places among all cards, OFF cards counted (`linearCardPlaces`),
+ * which the pair row shows.
  * @typedef {object} LinearComparisonPair
  * @property {string} edgeKey
  * @property {string} edgeId
  * @property {string} queryUid
  * @property {string} subjectUid
- * @property {number | undefined} queryIndex
- * @property {number | undefined} subjectIndex
+ * @property {number | undefined} queryCard
+ * @property {number | undefined} subjectCard
  * @property {LinearComparisonSource | 'none'} source
  * @property {boolean} active
  * @property {LinearComparisonCandidateKind} candidateKind
@@ -938,10 +958,9 @@ export const buildLinearComparisonTimeline = ({
   plan = createDefaultLinearComparisonPlan(),
   resolution = null
 } = {}) => {
-  const { normalized: normalizedPlan, sequenceList } = drawnComparisonInputs(
+  const { normalized: normalizedPlan, sequenceList, cardPlaces } = drawnComparisonInputs(
     plan, Array.isArray(sequences) ? sequences : [], recordsOff
   );
-  const indexByUid = new Map(sequenceList.map((sequence, index) => [cleanUid(sequence?.uid), index]));
   const {
     rowByUid,
     recordsByRow,
@@ -1080,8 +1099,8 @@ export const buildLinearComparisonTimeline = ({
       edgeId: draft?.id || resolved?.id || `linear-derived-${edgeKey}`,
       queryUid,
       subjectUid,
-      queryIndex: indexByUid.get(queryUid),
-      subjectIndex: indexByUid.get(subjectUid),
+      queryCard: cardPlaces.get(queryUid),
+      subjectCard: cardPlaces.get(subjectUid),
       source: presentationSource({ normalizedPlan, candidateKind, draft, resolved }),
       active: Boolean(resolved),
       candidateKind,

@@ -130,7 +130,9 @@ import {
   resolveLinearComparisonPlan
 } from '../services/linear-comparisons.js';
 import { windowLosatFilenamesOf } from '../services/linear-comparison-retained.js';
-import { catalogUnitPlaces, generateUnitSearch, perFileWarningNotice, readGenomeScales, searchUnitPlaces } from '../services/linear-units.js';
+import {
+  catalogUnitPlaces, generateUnitSearch, linearUnitSides, perFileWarningNotice, readGenomeScales, searchUnitPlaces
+} from '../services/linear-units.js';
 import {
   editsNameFeatures,
   movedIdentityValues,
@@ -277,7 +279,7 @@ import {
 /** @import { RecipeGeneratedFile, RecipeHelperFile, RecordPlacePlanner } from './run-info.js' */
 /** @import { WorkerInputFile } from '../services/diagram-worker-protocol.js' */
 /** @import { DepthSlotRow } from '../services/depth-track-state.js' */
-/** @import { UserFacingError } from '../utils/error-normalization.js' */
+/** @import { ComparisonUnitSides, UserFacingError } from '../utils/error-normalization.js' */
 /** @import { HistoryArtifactHandle, HistoryStepOptions } from '../services/history.js' */
 /** @import { FeaturePlacementDraft } from '../services/feature-placement.js' */
 /** @import { AnnotationSetsData } from '../services/drawing/annotation-sets.js' */
@@ -2473,10 +2475,12 @@ export const createRunAnalysis = ({
    * @param {unknown} cause A caught value or a diagnostic.
    * @param {string} [operation]
    * @param {string} [stage]
+   * @param {ComparisonUnitSides | null} [unitSides] The run's units, which name the records of a pair that the
+   *   failure gives by request indexes (none: no pair is named, D-57).
    */
-  const formatError = (cause, operation = 'generate', stage = 'request-validation') =>
+  const formatError = (cause, operation = 'generate', stage = 'request-validation', unitSides = null) =>
     // The argument is truthy (`cause || {...}`), so the model is not null.
-    /** @type {UserFacingError} */ (normalizeUserFacingError(cause || { code: 'UNKNOWN' }, { operation, stage }));
+    /** @type {UserFacingError} */ (normalizeUserFacingError(cause || { code: 'UNKNOWN' }, { operation, stage, unitSides }));
   // UJ-08: the shown Generate failure about the source inputs, and its mode.
   /** @type {{ error: any, mode: string } | null} */
   let sourceInputFailure = null;
@@ -2503,12 +2507,13 @@ export const createRunAnalysis = ({
   /**
    * @param {any} cause
    * @param {{ handle?: Record<string, any> | null, restore?: (() => any) | null, operation?: string, stage?: string,
-   *   isCurrent?: () => boolean, isCurrentOperation?: () => boolean, recovery?: string | null }} [options]
+   *   isCurrent?: () => boolean, isCurrentOperation?: () => boolean, recovery?: string | null,
+   *   unitSides?: ComparisonUnitSides | null }} [options]
    */
   const failOperation = async (cause, { handle, restore = null, operation = 'generate',
-    stage = 'render', isCurrent = () => true, isCurrentOperation = () => true, recovery = null } = {}) => {
+    stage = 'render', isCurrent = () => true, isCurrentOperation = () => true, recovery = null, unitSides = null } = {}) => {
     if (!isCurrentOperation()) return { status: 'stale' };
-    const error = formatError(cause, operation, stage);
+    const error = formatError(cause, operation, stage, unitSides);
     const previousResults = handle?.ownerSet?.results || [];
     if (!recovery) {
       try {
@@ -3395,6 +3400,10 @@ export const createRunAnalysis = ({
     window._origPairwiseMin = activeRunColors.pairwise_match_min || '#FFE7E7';
     window._origPairwiseMax = activeRunColors.pairwise_match_max || '#FF7272';
     clearLabelBuildNotices();
+    // The units this Linear Generate's request draws, which its comparison indexes count, and their cards, which a
+    // failure's pair names (OV-4225, OV-4172).
+    let requestDrawnUnits = /** @type {LinearUnitSearch | null} */ (null),
+      requestUnitSides = /** @type {ComparisonUnitSides | null} */ (null);
 
     try {
       colorCandidate = await prepareAndAdmitCandidate(
@@ -3478,7 +3487,6 @@ export const createRunAnalysis = ({
       const resolvedComparisons = [];
       // The comparison plan the request writes: over drawn units in Linear mode (OV-2738).
       let requestComparisonPlan = activeComparisonPlanSnapshot;
-      let requestDrawnUnits = /** @type {LinearUnitSearch | null} */ (null); // The units its comparison indexes count.
       /** @type {InheritedPipelineSearch | null} */
       let searchedSavedPipeline = null; // The saved pipeline Inherit runs, when it searched it (OV-3003).
       // The rings the ring searches read and their tables, in ring order (`losatRequestRings`); none without a search.
@@ -3975,6 +3983,7 @@ export const createRunAnalysis = ({
         const hasLosatIntent = unitResolution.hasLosatIntent === true;
         requestComparisonPlan = unitResolution;
         requestDrawnUnits = unitSearch;
+        requestUnitSides = linearUnitSides(unitSearch, drawing.linearSeqs);
         const useProteinBlastp = hasLosatIntent && searchDrawing.losatProgram.value === 'blastp';
         const blastpMode = useProteinBlastp
           ? requireCurrentProteinBlastpMode(searchDrawing.losat.blastp?.mode)
@@ -5574,7 +5583,7 @@ export const createRunAnalysis = ({
         // R6: Python names the failed placement row; the Result still shows its feature.
         const failure = await failOperation(nameFeaturePlacementFailure(canonicalExecution.engineError,
           canonical.renderRequest, extractedFeatures.value), { handle: committedArtifactHandle,
-          restore: restoreCommittedArtifact, isCurrent: isCurrentAlert, isCurrentOperation });
+          restore: restoreCommittedArtifact, isCurrent: isCurrentAlert, isCurrentOperation, unitSides: requestUnitSides });
         // The composition root asks how to make the labels fit (LP-D43).
         return failure.status === 'error' && canonicalExecution.labelFit
           ? { ...failure, labelFit: canonicalExecution.labelFit } : failure;
@@ -5860,7 +5869,7 @@ export const createRunAnalysis = ({
         return { status: 'stale' };
       }
       return await failOperation(e, { handle: committedArtifactHandle, stage: failureStage,
-        restore: restoreCommittedArtifact, isCurrent: isCurrentAlert, isCurrentOperation });
+        restore: restoreCommittedArtifact, isCurrent: isCurrentAlert, isCurrentOperation, unitSides: requestUnitSides });
     } finally {
       if (activeLosatAbortController === generationAbortController) {
         activeLosatAbortController = null;

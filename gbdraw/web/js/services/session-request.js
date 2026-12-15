@@ -163,6 +163,7 @@ import {
 /** @import { SearchRecordSelector } from './sequence-search.js' */
 import { classifyOptionalPositiveNumber, integerSettingOr, projectOptionalNumber } from '../utils/optional-positive-number.js';
 import { diagnosticError, normalizeCaughtError } from '../utils/error-normalization.js';
+/** @import { ComparisonPairDisplay } from '../utils/error-normalization.js' */
 import { loadRepair } from '../utils/load-repairs.js';
 import { repairByDescription } from '../utils/contract-repair.js';
 import { isPlainObject, shapeViolations } from '../utils/contract-shape.js';
@@ -4189,6 +4190,16 @@ const PLAN_ISSUE_REASONS = Object.freeze({
 });
 
 /**
+ * The pair a refusal of a resolved edge names: its cards' places among all cards, which every edge carries
+ * (OV-4225; a unit edge carries its card's). An Upload pair never joins windows (WINDOWED_FILE_COMPARISON), so it
+ * names no window. Empty without an edge.
+ * @param {LinearComparisonResolvedEdge | undefined} edge
+ * @returns {ComparisonPairDisplay | {}}
+ */
+const edgePairDisplay = (edge) => (edge?.queryCard !== undefined && edge.subjectCard !== undefined
+  ? { queryCard: edge.queryCard, subjectCard: edge.subjectCard } : {});
+
+/**
  * @template {{ edges?: unknown, errors?: unknown, error?: unknown }} S
  * @param {S | null | undefined} snapshot The Generate run's plan (`resolveLinearComparisonPlan`, or the
  *   snapshot its caller passed), checked here.
@@ -4205,8 +4216,7 @@ export const requireLinearComparisonPlanSnapshot = (snapshot) => {
       || (issue?.code === 'selected-losat-requires-pairwise'
         ? snapshot.edges.find((/** @type {LinearComparisonResolvedEdge} */ item) => item?.source === 'upload') : undefined);
     throw diagnosticError('COMPARISON_INPUT', {
-      reason: PLAN_ISSUE_REASONS[issue?.code] || 'PAIR_TOPOLOGY',
-      queryRecordIndex: edge?.queryIndex, subjectRecordIndex: edge?.subjectIndex
+      reason: PLAN_ISSUE_REASONS[issue?.code] || 'PAIR_TOPOLOGY', ...edgePairDisplay(edge)
     });
   }
   return snapshot;
@@ -4530,7 +4540,8 @@ const buildComparisons = ({
       const upload = uploadsByEdgeId.get(String(edge.id || ''));
       if (!upload?.file) {
         throw diagnosticError('COMPARISON_INPUT', {
-          reason: 'BLAST_TSV_REQUIRED', queryRecordIndex: edge.queryIndex, subjectRecordIndex: edge.subjectIndex
+          reason: 'BLAST_TSV_REQUIRED', queryRecordIndex: edge.queryIndex, subjectRecordIndex: edge.subjectIndex,
+          ...edgePairDisplay(edge)
         });
       }
       const resourceId = `comparison-nucleotide-${edge.ordinal + 1}`;

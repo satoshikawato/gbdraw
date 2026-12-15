@@ -227,3 +227,35 @@ test('a window pair\'s row is kept while the shown Result names its units and th
   assert.deepEqual(cacheInfo.map((entry) => isDrawnWindowPairRow(entry, places, drawn(['a', 'c']))), [false, false, false]);
   assert.deepEqual(cacheInfo.map((entry) => isDrawnWindowPairRow(entry, new Map(), drawn(['a', 'b', 'c']))), [false, false, false]);
 });
+
+// OV-4225, OV-4172, D-63: a warning of the shown Linear Result names its record (a request index, Python's) as the
+// card's pair rows do, read through the Result's catalog: card a is OFF and card b is drawn as two windows, so the
+// drawn units b window 1, b window 2 and c are "2 window 1", "2 window 2" and "3", not their places in the request.
+// A unit whose card is gone, or a Result without a catalog, has no number (the warning names the record by its ID).
+test('a warning of the shown Linear Result numbers its record by the card, with an OFF card and windows', async () => {
+  const cards = [
+    createLinearSeq({ uid: 'a' }),
+    createLinearSeq({ uid: 'b', windows: [span(1, 150), span(151, 300)] }),
+    createLinearSeq({ uid: 'c' })
+  ];
+  const { catalog } = await generated(cards.slice(1), [['b', 'c']]);
+  const drawing = { linearSeqs: cards };
+  const state = { featureCatalog: { value: catalog } };
+  /** @type {'linear' | 'circular'} */
+  let shownMode = 'linear';
+  const { resultRecordNumber } = createLinearLayoutReaders({
+    state, shownDrawingOfMode: (mode) => (mode === shownMode ? drawing : null), losatCacheInfo: { value: [] }
+  });
+  assert.deepEqual([0, 1, 2].map(resultRecordNumber), ['2 window 1', '2 window 2', '3']);
+  // Card c removed since the Result: no number, never card b's "2".
+  drawing.linearSeqs = cards.slice(0, 2);
+  assert.equal(resultRecordNumber(2), null);
+  drawing.linearSeqs = cards;
+  state.featureCatalog.value = null;
+  assert.deepEqual([0, 1, 2].map(resultRecordNumber), [null, null, null]);
+  // Outside Linear mode no number: a Circular record is named by its Record Order row (OV-4371,
+  // tests/web/circular-record-names.test.mjs), never by its place among the drawn records.
+  state.featureCatalog.value = catalog;
+  shownMode = 'circular';
+  assert.deepEqual([0, 1, 2].map(resultRecordNumber), [null, null, null]);
+});

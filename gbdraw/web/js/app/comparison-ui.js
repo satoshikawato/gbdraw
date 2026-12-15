@@ -454,11 +454,12 @@ const issueActions = (code, pairLabel) => Object.freeze((code === 'missing-uploa
     : [{ key: 'show', label: t('Show pair'), ariaLabel: pairLabel ? t('Show pair {pair}', { pair: pairLabel }) : t('Show pair') }]
 ).map((action) => Object.freeze({ ariaLabel: action.label, ...action })));
 
-// Number.isInteger is true only for a number, so a defined edge with both
-// indexes is what the casts in the template read.
+// A pair names its records by their cards' places among all cards (`queryCard`,
+// `subjectCard`), as the card badges do. Number.isInteger is true only for a
+// number, so a defined edge with both card places is what the casts read.
 /** @param {LinearComparisonResolvedEdge | undefined} edge */
-const pairLabelOf = (edge) => (Number.isInteger(edge?.queryIndex) && Number.isInteger(edge?.subjectIndex)
-  ? comparisonPairLabel(/** @type {{ queryIndex: number }} */ (edge).queryIndex + 1, /** @type {{ subjectIndex: number }} */ (edge).subjectIndex + 1) : '');
+const pairLabelOf = (edge) => (Number.isInteger(edge?.queryCard) && Number.isInteger(edge?.subjectCard)
+  ? comparisonPairLabel(/** @type {{ queryCard: number }} */ (edge).queryCard + 1, /** @type {{ subjectCard: number }} */ (edge).subjectCard + 1) : '');
 
 // A Selected plan breaks the LOSATP mode: the text names the pairs set to
 // Upload BLAST TSV, or says that the pairs are set one by one when every one
