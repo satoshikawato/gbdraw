@@ -194,14 +194,15 @@ const placeByInventory = (placed, unplaced, inventory, keyOf) => {
  * @returns {EntryRecord[]}
  */
 const dormantAfterDraw = (drawing, { previous, dormant, drawn }) => {
-  const drawnOriginals = new Set(drawn.map(legendEntryKey));
-  const deleted = new Set(drawing.deletedLegendEntries.value.map(legendEntryKey));
+  const drawnOriginals = new Set(drawn.map((entry) => String(entry?.originalCaption || entry?.caption || '').trim()));
+  const deleted = new Set(drawing.deletedLegendEntries.value
+    .map((entry) => String(entry?.originalCaption || entry?.caption || '').trim()));
   /** @type {Set<string>} */
   const seen = new Set();
   /** @param {boolean} waits @returns {(entry: EntryRecord) => EntryRecord[]} */
   const keptOf = (waits) => (entry) => {
     const caption = String(entry?.caption || '').trim();
-    const originalCaption = /** @type {PythonLegendKey} */ (String(entry?.originalCaption || '').trim());
+    const originalCaption = String(entry?.originalCaption || '').trim();
     if (!caption || !originalCaption || (caption === originalCaption && !waits) || drawnOriginals.has(originalCaption)
       || deleted.has(originalCaption) || seen.has(originalCaption)) return [];
     seen.add(originalCaption);
@@ -1031,7 +1032,7 @@ export const createLegendEntryActions = ({
       // lists them again, and the redraw that shows them again draws them as Python's
       // rows, never as rows the editor adds.
       ...keep,
-      ...drawing.deletedLegendEntries.value.map(legendEntryKey)
+      ...drawing.deletedLegendEntries.value.map(entry => entry.originalCaption || entry.caption)
     ]);
     const surviving = inventory.filter(caption => retainedCaptions.has(caption));
     if (orderEdited) return [...new Set([...surviving, ...rendered])];

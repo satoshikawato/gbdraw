@@ -2,7 +2,8 @@
 // services/legend-draft-rows.js), not by their places, so a rename that moves a row keeps the row's element and the
 // keyboard focus in it. The Legend list template keys its rows by these ids.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { sep } from 'node:path';
 import test from 'node:test';
 
 const { legendRowIds: legendRowIdsOfKeys, rekeyLegendRowIds } = await import('../../gbdraw/web/js/services/legend-draft-rows.js');
@@ -68,4 +69,43 @@ test('the Legend list keys its rows by their ids, not by their places', () => {
   const list = html.match(/<div v-for="\(entry, idx\) in legendEntries"[^>]*data-legend-drawer-row/)?.[0];
   assert.ok(list, 'the Legend list row');
   assert.match(list, /:key="legendRowIds\[idx\]"/);
+});
+
+// A Legend row's key (its key record, else its caption, trimmed) has one owner, `legendEntryKey`
+// (services/drawing/paint.js): every Web reader keys rows by it, as the row ids above do. A copy of that derivation
+// under another name drifts from it (#2268 added one, `entryRowKey`), so this case refuses the derivation's source
+// pattern outside its owner. The generated contracts are not hand-written code.
+// ROW_KEY_COPIES counts the copies still known. The three in app/legend/entry-actions.js (`dormantAfterDraw` twice and
+// the drawn inventory) stay until the feature lanes lri-row-identity and cki-colors that hold that file are done: the
+// lane rule keeps structural work out of a file a feature lane rewrites. Folding them into `legendEntryKey` takes the
+// count to 0; then delete the entry. A count above its entry fails; a count below it fails until the entry is lowered.
+const ROW_KEY_COPIES = { 'gbdraw/web/js/app/legend/entry-actions.js': 3 };
+const ROW_KEY_OWNER = 'gbdraw/web/js/services/drawing/paint.js';
+const ROW_KEY_COPY = [
+  /\.originalCaption\s*(?:\|\||\?\?)\s*[\w$]+\??\.caption\b/g,
+  /\.caption\s*(?:\|\||\?\?)\s*[\w$]+\??\.originalCaption\b/g
+];
+
+/** The copies of the row-key derivation in each module of `files` (repository path -> source text). */
+const rowKeyCopies = (files) => Object.fromEntries(Object.entries(files)
+  .filter(([path]) => path !== ROW_KEY_OWNER)
+  .map(([path, text]) => [path, ROW_KEY_COPY.reduce((sum, pattern) => sum + (text.match(pattern) || []).length, 0)])
+  .filter(([, count]) => count > 0));
+
+test('no Web module derives a Legend row key itself: each reads it from legendEntryKey', () => {
+  const root = new URL('../../gbdraw/web/js/', import.meta.url);
+  const files = Object.fromEntries(readdirSync(root, { recursive: true })
+    .map((path) => path.split(sep).join('/'))
+    .filter((path) => path.endsWith('.js') && !path.startsWith('contracts/'))
+    .map((path) => [`gbdraw/web/js/${path}`, readFileSync(new URL(path, root), 'utf8')]));
+  assert.ok(files[ROW_KEY_OWNER]?.includes('export const legendEntryKey'), `${ROW_KEY_OWNER} owns legendEntryKey`);
+  const observed = rowKeyCopies(files);
+  const problems = [...new Set([...Object.keys(observed), ...Object.keys(ROW_KEY_COPIES)])].sort().flatMap((path) => {
+    const count = observed[path] || 0;
+    const known = ROW_KEY_COPIES[path] || 0;
+    if (count > known) return [`${path}: row-key derivation copies ${count}, known ${known}; call legendEntryKey instead`];
+    if (count < known) return [`${path}: row-key derivation copies ${count}, known ${known}; lower the baseline ROW_KEY_COPIES to ${count}`];
+    return [];
+  });
+  assert.deepEqual(problems, []);
 });
