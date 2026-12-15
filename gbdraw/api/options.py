@@ -1269,6 +1269,20 @@ def losatp_analysis_mode(search: LosatSearchOptions | None) -> str:
     return LOSATP_MODE_WIRE[str(search.losatp_mode)]
 
 
+def stored_protein_result_mode(options: LinearDiagramOptions) -> LosatpMode:
+    """Return the mode of the protein results a Linear request stores.
+
+    Collinear blocks make them collinear, else similarity groups make them similarity groups; tables alone are
+    Pairwise. The Web reads a Session's stored results the same way (``storedProteinResultMode``).
+    """
+
+    if options.collinearity_blocks is not None:
+        return "collinear"
+    if options.orthogroups is not None:
+        return "similarity_groups"
+    return "pairwise"
+
+
 @dataclass(frozen=True)
 class _ModeDiagramOptions:
     """Fields shared by the mode-specific typed request options."""
@@ -1973,13 +1987,7 @@ class LinearDiagramOptions(_ModeDiagramOptions):
             )
         search = self.losat_search
         if search is not None and search.program == "losatp" and search.losatp_mode == "none":
-            # The stored results' mode, as the Web reads it (storedProteinResultMode); tables alone are Pairwise.
-            _require_pairwise_match_extent(
-                search.losatp_match_extent,
-                "collinear" if self.collinearity_blocks is not None
-                else "similarity_groups" if self.orthogroups is not None
-                else "pairwise",
-            )
+            _require_pairwise_match_extent(search.losatp_match_extent, stored_protein_result_mode(self))
         object.__setattr__(
             self,
             "collinearity_unit_mode",
