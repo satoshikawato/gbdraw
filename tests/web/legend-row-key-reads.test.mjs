@@ -11,6 +11,8 @@ import {
 } from '../../gbdraw/web/js/services/svg-result-ingestion.js';
 import { getLegendEntrySwatch as legendSwatch, pythonLegendKey } from '../../gbdraw/web/js/services/legend-svg.js';
 import { sessionSourceFactsOf } from '../../gbdraw/web/js/services/session-drawings-upgrade.js';
+import { pythonRowsOfResults } from '../../gbdraw/web/js/services/legend-draft-rows.js';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 
 // A Legend row's key is read in one place, `pythonLegendKey`: the key record a
 // rename keeps, else the row's `data-legend-key`. The Result executor
@@ -27,9 +29,11 @@ globalThis.window = { Vue: {
   computed: (getter) => ({ get value() { return getter(); } }), nextTick: async () => {}
 } };
 const { savedResultEdits } = await import('../../gbdraw/web/js/services/config.js');
+// Load reads Python's rows of a saved Result from its SVG text (`pythonRowsOfResults`).
+installSvgDom();
 // A saved Result that draws no feature, in no type color: its rule rows are keyed as written.
-// One Result that draws no feature (`SavedDrawnResults`).
-const NONE_DRAWN = Object.freeze({ renderedFeaturesByResult: [[]], palette: {} });
+// One Result that draws no feature and holds no row of Python's (`SavedDrawnResults`).
+const NONE_DRAWN = Object.freeze({ renderedFeaturesByResult: [[]], palette: {}, pythonRowsByResult: [new Map()] });
 
 class FakeElement {
   constructor(tagName, attributes = {}, children = []) {
@@ -313,4 +317,32 @@ test('the executor reads an editor row\'s key through the one owner accessor', (
   reconcileMountedResult(removed, legendOperations({ legendAdds: [add('New')] }), { domains: LEGEND_STRUCTURE });
   assert.deepEqual(rowsOf(removed).map(pythonLegendKey), ['CDS', 'tRNA', 'rRNA', 'New']);
   assert.deepEqual(editorRecords(removed), [null]);
+});
+
+// Load (F2) reads a rule caption an older build saved with its own color ID ("GC content [#a1a1a1]") without it.
+// Here the rule is named like a track row in that row's fill: Python drew the rule's row as
+// "GC content [#a1a1a1]", in the block stroke, and the GC content row without a line (D-13). Load keys the rule rows
+// over Python's rows of the Result read from its SVG, with the line each swatch has, so the read caption keys the
+// same rule row and the Legend edit saved under its key stays on it. Rows read from the stored inventory and colors
+// alone have no line: the GC content row then looked like the rule's own row, and the edit moved to it (OV-4560).
+test('Load keeps a saved rule row named like a track row on the row Python drew for the rule', () => {
+  const swatch = (fill, line, y) => `<path d="M 0,-10 L 20,-10 L 20,10 L 0,10 z" fill="${fill}" ${line} transform="translate(0.0,${y})" />`;
+  const content = '<svg xmlns="http://www.w3.org/2000/svg">'
+    + '<path id="f1__part1" data-gbdraw-feature-id="f1" data-gbdraw-feature-part="block" d="M 0,0 L 1,1 z" fill="#dab78c" stroke="black" stroke-width="1.0" />'
+    + '<g id="legend">'
+    + `<g data-legend-key="GC content [#a1a1a1]" data-legend-name="GC content">${swatch('#a1a1a1', 'stroke="black" stroke-width="1.0"', 0)}<text>GC content</text></g>`
+    + `<g data-legend-key="GC content">${swatch('#a1a1a1', 'stroke="none" stroke-width="0.0"', 20)}<text>GC content</text></g>`
+    + '</g></svg>';
+  const ruleRow = 'GC content [#a1a1a1]';
+  const session = sessionFixture('rule-captions-with-color-id.v46.gbdraw-session.json.gz');
+  const kept = { legend: { originalOrder: [ruleRow, 'GC content'], originalColors: { [ruleRow]: '#a1a1a1', 'GC content': '#a1a1a1' } } };
+  session.modes.circular.editorState = { legend: {
+    entries: [{ caption: 'trnH', originalCaption: ruleRow, featureIds: [] }, { caption: 'GC content', originalCaption: 'GC content', featureIds: [] }],
+    orderEdited: false, deletedEntries: [], colorOverrides: {}, strokeOverrides: {}, addedCaptions: []
+  } };
+  const rules = [{ feat: 'tRNA', qual: 'gene', val: '^trnH', color: '#a1a1a1', cap: ruleRow }];
+  const drawn = { renderedFeaturesByResult: [[]], palette: {}, pythonRowsByResult: pythonRowsOfResults([{ content }]) };
+  const edits = savedResultEdits(session, 'circular', kept, session.version, sessionSourceFactsOf(session.version, false), drawn, rules);
+  assert.deepEqual([...edits.legendRekeys], []);
+  assert.deepEqual(edits.legendEntries.map((entry) => [entry.originalCaption, entry.caption]), [[ruleRow, 'trnH'], ['GC content', 'GC content']]);
 });

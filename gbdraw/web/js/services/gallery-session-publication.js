@@ -403,7 +403,8 @@ const rebuildIntent = async (session, owners) => {
   if (projection.mode === 'linear') filesData.linearSeqs.forEach((sequence, index) => {
     sequence.cardinality = renderRequest.records[index]?.cardinality;
   });
-  const { state, drawing, features } = owners.buildRequestState({ session: { ...session, features: draftFeatures(session) }, projection, config });
+  const { state, drawing, features } = owners.buildRequestState({ session: { ...session, features: draftFeatures(session) }, projection, config,
+    paletteDefinitions: owners.paletteDefinitions });
   // The rebuild reads the records of each Circular card, as Generate does before it builds its request (D-13).
   if (projection.mode === 'circular') {
     if (!filesData.circularSources) throw new Error('Gallery publication requires the File cards of a Circular projection.');
@@ -551,6 +552,9 @@ const mergeReplayResources = (prepared, replayed) => {
  * @property {(input: Record<string, any>) => any} resolveComparisonPlan
  * @property {LinearUnitPlanner} planLinearUnits
  * @property {PublicationDraftSplit} splitDraft
+ * @property {Readonly<Record<string, Record<string, string>>>} paletteDefinitions The app's palettes
+ *   (`normalizePaletteDefinitions` of gbdraw/web/gallery/palettes/palettes.json), which `buildRequestState` keys the
+ *   rule rows of a Legend edit in, as Generate does.
  */
 
 /**
