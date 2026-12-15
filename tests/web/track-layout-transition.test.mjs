@@ -242,11 +242,21 @@ const laneSidesOf = (state) => MODES.map((mode) => draftPlacementTargets({ mode,
 // field list that writes no input. A new writer fails here.
 const WRITERS = {
   'app/feature-editor/placement-actions.js': { changeLayoutSetting: 'transition', restoreTrackLayout: 'transition' },
+  // The Overview button: it writes the drawing only as the transition's apply (else a plain copy, to plan the press),
+  // and when the transition's question is cancelled it puts back the settings it read before the press.
+  'app/overview-preset.js': { writeOverview: 'transition', applyOverview: 'restore' },
   'app/run-analysis.js': { runAnalysisInternal: 'reconcile' },
   'services/config.js': { applyConfigData: 'restore',
     reconcileDepthTrackStateAfterSessionFiles: 'restore', restoreStoredNonCanonicalConfig: 'payload' },
   'services/reset.js': { resetSettings: 'restore' }
 };
+// Writers listed above before their code exists, as `file#function`: the pull
+// request that lists a new writer carries no runtime code, so it marks the
+// writer pending, and the pull request that adds the writer removes it here.
+// A pending writer must be listed in WRITERS and absent from the code.
+const PENDING_WRITERS = new Set([
+  'app/overview-preset.js#writeOverview', 'app/overview-preset.js#applyOverview'
+]);
 const FIELD = '(?:track_type|linear_track_layout|separate_strands|(?:circular|linear)_track_slots(?:_enabled|_axis_index)?)';
 const WRITES = [
   new RegExp(`\\b(?:form|adv)\\.${FIELD}\\s*(?:=(?![=>])|\\+\\+|--)`, 'g'),
@@ -297,7 +307,16 @@ test('every writer of a feature-slot input outside the stack editors is listed (
       }
     }
   }
-  assert.deepEqual(found, WRITERS);
+  const pending = [...PENDING_WRITERS].map((key) => key.split('#'));
+  assert.deepEqual(pending.filter(([file, name]) => !Object.hasOwn(WRITERS[file] || {}, name)), [],
+    'a pending writer is listed in WRITERS');
+  assert.deepEqual(pending.filter(([file, name]) => Object.hasOwn(found[file] || {}, name)), [],
+    'the code has these writers now: remove them from PENDING_WRITERS');
+  const listed = Object.fromEntries(Object.entries(WRITERS)
+    .map(([file, names]) => [file, Object.fromEntries(Object.entries(names)
+      .filter(([name]) => !PENDING_WRITERS.has(`${file}#${name}`)))])
+    .filter(([, names]) => Object.keys(names).length));
+  assert.deepEqual(found, listed);
 });
 
 // A handler is an `@event` attribute, which passes its DOM event as `$event`,

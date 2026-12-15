@@ -135,6 +135,7 @@ Source: `tools/web-design-rule-guards.json`. A rule links to its heading.
 | [R9](../../gbdraw/web/CLAUDE.md#r9-one-reader-per-input-format) | `tools/twins.json` | `twins` | json-ids |
 | [R10](../../gbdraw/web/CLAUDE.md#r10-a-watcher-does-not-repair-state) | `tests/web/track-layout-transition.test.mjs` | `RECONCILE` | set |
 | [R10](../../gbdraw/web/CLAUDE.md#r10-a-watcher-does-not-repair-state) | `tests/web/track-layout-transition.test.mjs` | `WRITERS` | writer-map |
+| [R10](../../gbdraw/web/CLAUDE.md#r10-a-watcher-does-not-repair-state) | `tests/web/track-layout-transition.test.mjs` | `PENDING_WRITERS` | set |
 | [R10](../../gbdraw/web/CLAUDE.md#r10-a-watcher-does-not-repair-state) | `tests/web/feature-visibility-rule-writers.test.mjs` | `RULE_WRITERS` | set-map |
 | [R13](../../gbdraw/web/CLAUDE.md#r13-owner-layering-and-ports) | `tests/web/owner-graph-baseline.test.mjs` | `OWNER_GRAPH_BASELINE` | count-map |
 | [R13](../../gbdraw/web/CLAUDE.md#r13-owner-layering-and-ports) | `tests/web/owner-graph-baseline.test.mjs` | `PROJECTION_SHAPE_BASELINE` | count-map |
