@@ -779,7 +779,7 @@ export const mergeProteinIdentityManifests = (manifests, { invalidInputMessage =
  * @param {{ outfmt?: unknown }} entry
  * @returns {string}
  */
-const storedLosatEntryOutfmt = (entry) => String(entry.outfmt || '6');
+export const storedLosatEntryOutfmt = (entry) => String(entry.outfmt || '6');
 
 /**
  * @param {any} entry The cache entry to check.
