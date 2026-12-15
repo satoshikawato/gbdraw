@@ -651,11 +651,14 @@ def test_a_figure_whose_size_search_fits_today_is_drawn_as_today(tmp_path: Path,
 
 @pytest.mark.slow
 @pytest.mark.circular
+@pytest.mark.timeout(900)
 def test_the_packed_search_draws_the_same_figure_with_and_without_reusing_todays_passes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """P1 11 px at 1400 px wide: the packed search keeps two of today's passes, whose placement did not skip the packer.
-    With ``_packer_skipped`` always true every base is measured again with the packer, and the SVG bytes are the same."""
+    With ``_packer_skipped`` always true every base is measured again with the packer, and the SVG bytes are the same.
+    No smaller case both draws and keeps one of today's passes (P1 at 10-14 px and 1200-1800 px, tobacco, lambda, mito,
+    epifagus were tried), and two P1 draws take about six minutes on a loaded machine, hence the longer timeout."""
 
     args = [*P1, "--label_font_size", "11", "--figure_width", "1400px"]
     reused = _draw(tmp_path / "reused", args).read_bytes()
