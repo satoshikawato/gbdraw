@@ -2870,7 +2870,8 @@ def resolve_linear_options(
     if multi_record_rows and options.blast_files:
         raise ValidationError(
             "-b/--blast is ambiguous when a Linear row contains multiple records; "
-            "use a comparison table with explicit query and subject selectors."
+            "use a comparison table with explicit query and subject selectors.",
+            diagnostic={"code": "COMPARISON_INPUT"},
         )
     adjacent_pairs = max(len(records) - 1, 0)
     if options.blast_files and len(options.blast_files) > adjacent_pairs:
@@ -2913,10 +2914,13 @@ def resolve_linear_options(
         query_index, subject_index = query_units[0], subject_units[0]
         query_row = int(rows_by_record[query_index])
         subject_row = int(rows_by_record[subject_index])
+        # The row's records cannot be joined: refused as the selectors that name them are.
+        unjoinable = {"code": "COMPARISON_INPUT", "row": row.row_number}
         if query_units == subject_units:
             raise ValidationError(
                 f"{table.table_path}: row {row.row_number}, column 'subject': "
-                "query and subject resolved to the same record."
+                "query and subject resolved to the same record.",
+                diagnostic=unjoinable,
             )
         if query_row == subject_row or abs(query_row - subject_row) != 1:
             topology = (
@@ -2927,7 +2931,8 @@ def resolve_linear_options(
             raise ValidationError(
                 f"{table.table_path}: row {row.row_number}, column 'subject': "
                 f"query row {query_row + 1} and subject row "
-                f"{subject_row + 1} must be in {topology}."
+                f"{subject_row + 1} must be in {topology}.",
+                diagnostic=unjoinable,
             )
         if row.source == "losat":
             # A record drawn in windows is searched window by window against each window of the other (D-01).
