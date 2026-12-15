@@ -759,12 +759,11 @@
         "gbdraw/render/interactive_svg.py:_normalize_string_array"
       ],
       "jsOwner": [
-        "gbdraw/web/js/services/feature-utils.js:normalizeStringArray",
-        "gbdraw/web/js/services/config.js:normalizeStringArray"
+        "gbdraw/web/js/services/feature-utils.js:normalizeStringArray"
       ],
       "vector": null,
-      "reason": "Partly the same: feature-utils.js matches Python; config.js trims and drops blanks (a name clash).",
-      "retireWhen": "one side is renamed: the two functions do different work",
+      "reason": "The same conversion: feature-utils.js matches Python (Load's trimming reader of stored Legend texts is readStoredLegendTexts).",
+      "retireWhen": "one side is removed",
       "source": "twin.unregistered.v1 on origin/dev 927b658b"
     },
     {

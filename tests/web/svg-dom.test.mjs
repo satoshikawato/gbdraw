@@ -23,6 +23,32 @@ for (const { name, text, svgDomThrows, chromium } of SVG_DOM_CASES) {
   });
 }
 
+const { admitLegacyImportedResults, createLegacyImportResultSource } = await import(
+  '../../gbdraw/web/js/services/svg-result-ingestion.js'
+);
+const { htmlWrittenAsXml } = await import('../../gbdraw/web/js/services/svg-sanitization.js');
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+// Admission and the Legend reader take the same texts as a Result: an `svg` root in the SVG namespace with no
+// `parsererror` (OV-4562). Admission took an `svg` root outside the namespace and an `SVG` root, which the Legend
+// helpers then read as a plain element (no getElementById in Chromium). Admission parses the sanitizer's text, which
+// writes what DOMPurify writes as HTML in XML's spelling, and stores what it parsed; the Legend reader reads that
+// stored text. So each case is judged by what Chromium reads from the text admission parses: a case whose text the
+// sanitizer rewrites is judged by the case whose text is the rewritten one, and fails when the table has none. The
+// texts tools/svg-dom.mjs throws on are left out: the Node parser cannot stand in for Chromium there.
+for (const { name, text } of SVG_DOM_CASES.filter((item) => !item.svgDomThrows)) {
+  test(`Result admission takes the svg roots the Legend reader takes: ${name}`, () => {
+    const parsed = SVG_DOM_CASES.find((item) => item.text === htmlWrittenAsXml(text));
+    assert.ok(parsed, `no case holds the text admission parses for ${name}`);
+    const { chromium } = parsed;
+    const isResult = chromium.root === 'svg' && chromium.namespace === SVG_NAMESPACE && !chromium.parsererror;
+    const admit = () => admitLegacyImportedResults(createLegacyImportResultSource([{ name: 'r.svg', content: text }]), {
+      sanitizer: { sanitize: (value) => value }, parser: DOMParser
+    });
+    if (isResult) admit();
+    else assert.throws(admit, /malformed SVG/);
+  });
+}
+
 // A malformed text fails at its first error in one pass: about 1 MB of openers that never close (comments, CDATA,
 // processing instructions, quoted attribute values) is refused at once, not rescanned from every opener, and so is a
 // DOCTYPE that runs 1 MB of white space without its `>` or after its internal subset opens. A namespace declaration

@@ -68,6 +68,7 @@ class FakeElement {
   constructor(tagName, attributes = {}, children = []) {
     this.tagName = tagName;
     this.localName = tagName;
+    this.namespaceURI = 'http://www.w3.org/2000/svg';
     this.attributes = new Map(Object.entries(attributes));
     this.children = [];
     this.parentElement = null;
@@ -1781,7 +1782,9 @@ const FORCED_STROKES = 'forced-label-underlay-strokes.v44.gbdraw-session.json.gz
 // reads them from there. The real sanitizer and selection on a legacy Result
 // are covered by "Pairwise pointer feedback" in linear-multi-record.playwright.spec.js.
 test('a Session 29 or 30 Result is admitted with one match attribute', () => {
-  const textParser = class { parseFromString(content) { return { documentElement: parseSvgText(content) }; } };
+  const textParser = class {
+    parseFromString(content) { return { documentElement: parseSvgText(content), querySelector: () => null }; }
+  };
   [
     ['BGC0000708-BGC0000713.v29.gbdraw-session.json.gz', 77],
     ['BGC0000708-BGC0000713.v30.gbdraw-session.json.gz', 77],
@@ -2015,7 +2018,7 @@ test('Load writes a paint only CairoSVG reads in the spelling a browser draws an
   }
 
   // A Session older than 40 saved no catalog: its Results are admitted without one, and read the same way.
-  const textParser = class { parseFromString(text) { return { documentElement: parseSvgText(text) }; } };
+  const textParser = class { parseFromString(text) { return { documentElement: parseSvgText(text), querySelector: () => null }; } };
   const [legacy] = admitLegacyImportedResults(createLegacyImportResultSource(results), {
     sanitizer: { sanitize: (value) => value }, parser: textParser
   });

@@ -33,6 +33,7 @@ import {
   pythonLegendKey,
   pythonLegendRows,
   pythonOrderedLegendRows,
+  resultSvgRoot,
   savedRowStroke,
   styledLegendCaptions,
   recordedGroupOrder,
@@ -79,7 +80,7 @@ const text = (value) => String(value ?? '').trim();
 
 /**
  * The root of a parsed Result SVG: `parseSanitizedSvg` admits only a document
- * whose root element is an `<svg>`.
+ * whose root element is an `<svg>` in the SVG namespace (`resultSvgRoot`).
  * @typedef {SVGSVGElement} SvgResultRoot
  */
 
@@ -421,15 +422,9 @@ const parseSanitizedSvg = (
   if (typeof parser !== 'function') {
     throw new Error('SVG parsing is unavailable.');
   }
-  const document = new parser().parseFromString(content, 'image/svg+xml');
-  if (
-    document?.querySelector?.('parsererror')
-    || String(document?.documentElement?.localName || '').toLowerCase() !== 'svg'
-  ) {
-    throw new Error('The diagram engine returned malformed SVG content.');
-  }
-  // `localName` is `svg` above; the parser types the root of any document as an HTMLElement.
-  return /** @type {SvgResultRoot} */ (/** @type {unknown} */ (document.documentElement));
+  const svg = resultSvgRoot(content, parser);
+  if (!svg) throw new Error('The diagram engine returned malformed SVG content.');
+  return svg;
 };
 
 /**

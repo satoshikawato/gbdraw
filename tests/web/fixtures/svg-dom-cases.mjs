@@ -56,6 +56,9 @@ export const SVG_DOM_TEXTS = Object.freeze([
   { name: 'circular', text: BASE_SVG },
   { name: 'linear', text: LINEAR_SVG },
   { name: 'entities', text: withKey('ORFs &amp; R&#x26;D &#38; &lt;i&gt; &quot;q&quot; &apos;a&apos; &#x1F600;') },
+  // The sanitizer writes a no-break space as `&#160;` (`htmlWrittenAsXml` in gbdraw/web/js/services/svg-sanitization.js),
+  // not as `&nbsp;`, which XML does not declare (case 'undeclared entity').
+  { name: 'no-break space as a character reference', text: withKey('A&#160;B') },
   {
     name: 'comment and processing instruction',
     text: replaceOnce(BASE_SVG, '<g data-legend-key="ORFs">', '<!-- <g data-legend-key="ghost-comment"><path fill="#000000"/></g> -->'
@@ -79,6 +82,8 @@ export const SVG_DOM_TEXTS = Object.freeze([
   { name: 'upper-case style property', text: horizontalStyle('opacity: 1; DISPLAY: NONE') },
   { name: 'upper-case style value', text: horizontalStyle('display: NONE') },
   { name: 'html root', text: `${XML_DECLARATION}<html>${BASE_SVG.slice(XML_DECLARATION.length)}</html>` },
+  // An `svg` root outside the SVG namespace is a plain element (no `getElementById` in Chromium): no Result, no rows.
+  { name: 'svg root without a namespace', text: replaceOnce(BASE_SVG, ' xmlns="http://www.w3.org/2000/svg"', '') },
   // Malformed: Chromium refuses each.
   { name: 'raw ampersand in an attribute', text: withKey('other & genes') },
   { name: 'raw U+000B in an attribute', text: withKey('other\u000bgenes') },
@@ -238,6 +243,12 @@ const CHROMIUM = {
     attributeKeys: ['photosystem I', 'ORFs & R&D & <i> "q" \'a\' 😀', 'tRNA'],
     horizontalDisplay: null
   },
+  'no-break space as a character reference': {
+    root: 'svg', namespace: 'http://www.w3.org/2000/svg', parsererror: false,
+    keys: ['photosystem I', 'A\u00a0B', 'tRNA'],
+    attributeKeys: ['photosystem I', 'A\u00a0B', 'tRNA'],
+    horizontalDisplay: null
+  },
   'comment and processing instruction': {
     root: 'svg', namespace: 'http://www.w3.org/2000/svg', parsererror: false,
     keys: ['photosystem I', 'ORFs', 'tRNA'],
@@ -308,6 +319,12 @@ const CHROMIUM = {
     root: 'html', namespace: null, parsererror: false,
     keys: [],
     attributeKeys: [],
+    horizontalDisplay: null
+  },
+  'svg root without a namespace': {
+    root: 'svg', namespace: null, parsererror: false,
+    keys: [],
+    attributeKeys: ['photosystem I', 'ORFs', 'tRNA'],
     horizontalDisplay: null
   },
   'raw ampersand in an attribute': REFUSED,

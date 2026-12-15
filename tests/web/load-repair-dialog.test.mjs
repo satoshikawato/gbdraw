@@ -589,6 +589,33 @@ test('a Legend edit the rule row re-key cannot move is listed (B39)', async () =
   assert.deepEqual(modeDrawing(state, 'circular').legendStrokeOverrides['Complex IV'], { strokeColor: '#123456', strokeWidth: 1 });
 });
 
+// OV-4560: a rule saved as "GC content [#a1a1a1]", named like a track row in that row's fill. Python drew the rule's
+// row in the block stroke and the GC content row without a line (D-13). Load keys the rule rows over Python's rows of
+// each saved Result, read from its SVG with the line each swatch has, so the read caption keys the same rule row and
+// the rename saved under its key stays on it. Rows read from the stored inventory and colors alone have no line: the
+// GC content row then looked like the rule's own row, and the rename moved to it.
+test('a Load keeps a saved rule row named like a track row on the row Python drew for the rule (OV-4560)', async () => {
+  const ruleRow = 'GC content [#a1a1a1]';
+  // The fixture's rule "Complex I" (#2ca02c), renamed and recolored as such a rule, in the request and the Result.
+  const session = JSON.parse(JSON.stringify(fixture('rule-captions-with-color-id.v46.gbdraw-session.json.gz'))
+    .split('"Complex I"').join(JSON.stringify(ruleRow)).split('#2ca02c').join('#a1a1a1'));
+  const [result] = session.results;
+  const drawn = result.content.replace('data-legend-key="Complex I"', `data-legend-key="${ruleRow}"`)
+    .replace('>Complex I</text>', `>${ruleRow}</text>`);
+  assert.notEqual(drawn, result.content, 'the Result draws the rule row');
+  result.content = drawn;
+  assert.match(drawn, /data-legend-key="GC content"><path [^>]*stroke="none"/, 'the GC content row has no line');
+  session.editorState.legend.originalColors[ruleRow] = '#a1a1a1';
+  const entry = session.modes.circular.editorState.legend.entries.find(({ originalCaption }) => originalCaption === ruleRow);
+  entry.caption = 'Respiratory chain I';
+  const { loaded, items } = await loadAnswering(session);
+  assert.deepEqual([items, codes(loaded)], [[], []]);
+  assert.deepEqual(modeDrawing(state, 'circular').legendEntries.value
+    .filter(({ originalCaption }) => originalCaption.startsWith('GC content'))
+    .map(({ originalCaption, caption }) => [originalCaption, caption]),
+  [[ruleRow, 'Respiratory chain I'], ['GC content', 'GC content']]);
+});
+
 // OV-719 (inventory B48): a Session 46 keeps the first Legend entry of a
 // caption, a Session 47 the first of a row key; the entry dropped is listed.
 test('a Legend entry that repeats an earlier one is dropped and listed, by caption up to Session 46 and by row key since 47 (OV-719)', async () => {
