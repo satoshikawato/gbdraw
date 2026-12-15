@@ -9,15 +9,21 @@ export const GBDRAW_VERSION = GBDRAW_WHEEL_NAME.split('-')[1];
 // the wheel by its plain name.
 /** @type {string | null} */
 export const GBDRAW_WHEEL_CACHE_BUST = null;
-// The folder of a Pyodide snapshot the diagram Worker restores instead of
-// installing its packages (workers/pyodide-snapshot.js). Null here: only a test
-// server sets it (docs/internal/SELECTIVE_CI.md, "Pyodide snapshot").
+// The folder of a Pyodide snapshot a test server serves, which the diagram
+// Worker restores instead of the snapshot this browser keeps
+// (workers/pyodide-snapshot.js; docs/internal/SELECTIVE_CI.md, "Pyodide
+// snapshot"). Null here: the Worker restores the snapshot its first cold boot
+// on this address made, and only a test server sets a folder.
 /** @type {string | null} */
 export const PYODIDE_SNAPSHOT_URL = null;
-// tools/prepare_browser_wheel.py writes the four PYODIDE_ values below from
+// tools/prepare_browser_wheel.py writes the values below from
+// gbdraw/_build_support.py (RUNTIME_INPUTS_SIDECAR_SUFFIX) and
 // gbdraw/_web_assets.py (PYODIDE_RUNTIME_DIR, PYODIDE_LOADER_FILES,
 // PYODIDE_LOCAL_WHEELS, PYODIDE_RUNTIME_WHEELS); tests/test_web_packaging.py
 // fails when they differ.
+// The gbdraw wheel's sidecar is its file name plus this suffix: the runtime
+// inputs digest the Pyodide snapshot key is made from.
+export const RUNTIME_INPUTS_SIDECAR_SUFFIX = ".inputs.json";
 export const PYODIDE_INDEX_URL = "./vendor/pyodide/v0.29.0-gbdraw.1/full/";
 // The files in PYODIDE_INDEX_URL that Pyodide's loader downloads at start.
 export const PYODIDE_RUNTIME_FILES = [

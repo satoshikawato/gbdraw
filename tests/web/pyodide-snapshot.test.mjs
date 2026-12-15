@@ -5,12 +5,14 @@
 // Worker on a cold boot without an error. The test server's served snapshot
 // still fails loudly, so a stale one is caught.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 const {
-  PYTHON_HELPER_FILE, installRuntimePackages, keepPyodideSnapshot, openPyodideSnapshot, pyodideSnapshotKey,
-  runtimeWheelDownloads, snapshotEngine
+  PYTHON_HELPER_FILE, expectedPyodideSnapshotKey, installRuntimePackages, keepPyodideSnapshot, openPyodideSnapshot,
+  pyodideSnapshotKey, runtimeWheelDownloads, snapshotEngine
 } = await import('../../gbdraw/web/js/workers/pyodide-snapshot.js');
 
 const bytes = (text) => new TextEncoder().encode(text);
@@ -81,6 +83,27 @@ test('the key changes with the engine, the runtime inputs digest and the helper 
   ];
   for (const other of others) assert.notEqual(other, base);
   assert.equal(new Set(others).size, others.length);
+});
+
+// tools/build_pyodide_snapshot.mjs keys the test server's snapshot from the
+// sidecar file and the helper file on disk; the Worker fetches the same two.
+// Either side reading another input, or keying it another way, fails here.
+test('the snapshot builder keys a snapshot as the Worker does, from the same sidecar', async () => {
+  const { buildPyodideSnapshotKey } = await import('../../tools/build_pyodide_snapshot.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'gbdraw-snapshot-key-'));
+  try {
+    const sidecarPath = join(dir, 'gbdraw-0.0.0-py3-none-any.whl.inputs.json');
+    for (const runtimeInputs of [RUNTIME_INPUTS, 'c'.repeat(64)]) {
+      writeFileSync(sidecarPath, sidecar(runtimeInputs));
+      const { value: workerKey } = await withServedFiles(
+        { ...KEY_INPUTS, [SIDECAR]: sidecar(runtimeInputs) }, () => expectedPyodideSnapshotKey(SIDECAR)
+      );
+      assert.equal(await buildPyodideSnapshotKey(sidecarPath), workerKey);
+      assert.equal(workerKey, await keyFor({ runtimeInputs }));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('the served snapshot restores with the key from the sidecar, and no wheel downloads', async () => {

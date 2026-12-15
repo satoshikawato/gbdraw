@@ -6,8 +6,10 @@ import {
   PYODIDE_LOCAL_WHEELS,
   PYODIDE_RUNTIME_FILES,
   PYODIDE_RUNTIME_WHEELS,
-  PYODIDE_SNAPSHOT_URL
+  PYODIDE_SNAPSHOT_URL,
+  RUNTIME_INPUTS_SIDECAR_SUFFIX
 } from '../config.js';
+/** @import { PyodideAssetManifest, PyodideSnapshotSource } from './diagram-worker-protocol.js' */
 
 const getDefaultBaseUrl = () => globalThis.window?.location?.href || globalThis.location?.href || './';
 
@@ -27,13 +29,37 @@ export const resolvePyodideModuleUrl = (baseUrl = getDefaultBaseUrl()) =>
 export const resolveLocalDependencyWheelUrls = (baseUrl = getDefaultBaseUrl()) =>
   PYODIDE_LOCAL_WHEELS.map((path) => resolveAssetUrl(path, baseUrl));
 
-export const resolveGbdrawWheelUrl = (baseUrl = getDefaultBaseUrl()) => {
-  const wheelUrl = new URL(GBDRAW_WHEEL_NAME, baseUrl);
+/**
+ * The URL of `name` next to the page, with the gbdraw wheel's `?v=` token.
+ * @param {string} name
+ * @param {string} baseUrl
+ */
+const wheelVersionedUrl = (name, baseUrl) => {
+  const url = new URL(name, baseUrl);
   if (GBDRAW_WHEEL_CACHE_BUST) {
-    wheelUrl.searchParams.set('v', GBDRAW_WHEEL_CACHE_BUST);
+    url.searchParams.set('v', GBDRAW_WHEEL_CACHE_BUST);
   }
-  return wheelUrl.toString();
+  return url.toString();
 };
+
+export const resolveGbdrawWheelUrl = (baseUrl = getDefaultBaseUrl()) =>
+  wheelVersionedUrl(GBDRAW_WHEEL_NAME, baseUrl);
+
+// The gbdraw wheel's sidecar (its runtime inputs digest), which changes with the wheel.
+export const resolveRuntimeInputsUrl = (baseUrl = getDefaultBaseUrl()) =>
+  wheelVersionedUrl(`${GBDRAW_WHEEL_NAME}${RUNTIME_INPUTS_SIDECAR_SUFFIX}`, baseUrl);
+
+/**
+ * The snapshot source of a page whose test server serves a snapshot at
+ * `snapshotUrl` (config.js PYODIDE_SNAPSHOT_URL), or the snapshot this browser
+ * keeps when it serves none.
+ * @param {string | null} snapshotUrl
+ * @param {string} baseUrl
+ * @returns {PyodideSnapshotSource}
+ */
+export const pyodideSnapshotSourceFor = (snapshotUrl, baseUrl) => (
+  snapshotUrl ? { kind: 'served', folderUrl: resolveAssetUrl(snapshotUrl, baseUrl) } : { kind: 'kept' }
+);
 
 // Whether this page has asked for the diagram Worker's boot files: by the
 // prefetch, or by a Worker boot (its manifest).
@@ -43,6 +69,7 @@ let bootAssetsRequested = false;
  * The diagram Worker's boot manifest (its `init` message). The Worker then
  * downloads the boot files itself, so a later prefetch on this page is skipped.
  * @param {string} [baseUrl]
+ * @returns {PyodideAssetManifest}
  */
 export const buildPyodideAssetManifest = (baseUrl = getDefaultBaseUrl()) => {
   bootAssetsRequested = true;
@@ -51,7 +78,8 @@ export const buildPyodideAssetManifest = (baseUrl = getDefaultBaseUrl()) => {
     pyodideModuleUrl: resolvePyodideModuleUrl(baseUrl),
     gbdrawWheelUrl: resolveGbdrawWheelUrl(baseUrl),
     localWheelUrls: resolveLocalDependencyWheelUrls(baseUrl),
-    pyodideSnapshotUrl: PYODIDE_SNAPSHOT_URL ? resolveAssetUrl(PYODIDE_SNAPSHOT_URL, baseUrl) : null
+    runtimeInputsUrl: resolveRuntimeInputsUrl(baseUrl),
+    pyodideSnapshotSource: pyodideSnapshotSourceFor(PYODIDE_SNAPSHOT_URL, baseUrl)
   };
 };
 

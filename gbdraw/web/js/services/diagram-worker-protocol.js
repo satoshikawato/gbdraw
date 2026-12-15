@@ -1,5 +1,4 @@
 // @ts-check
-/** @import { buildPyodideAssetManifest } from './pyodide-assets.js' */
 /** @import { FontIdentity } from './font-store.js' */
 /** @import { CommittedCanonicalSession } from './session-request.js' */
 /** @import { CanonicalRecord, CanonicalRenderRequest } from '../contracts/request.generated.js' */
@@ -29,11 +28,33 @@
  */
 
 /**
+ * Where a diagram Worker restores its Pyodide snapshot from
+ * (workers/pyodide-snapshot.js): the one this browser keeps (`kept`), the
+ * folder a test server serves (`served`), or none (`none`: the Workers a page
+ * starts after a restore failed, which boot cold).
+ * @typedef {{ kind: 'kept' } | { kind: 'served', folderUrl: string } | { kind: 'none' }} PyodideSnapshotSource
+ */
+
+/**
+ * The diagram Worker's boot manifest (services/pyodide-assets.js
+ * buildPyodideAssetManifest): the URLs of the files its cold boot loads, the
+ * gbdraw wheel's sidecar (`<wheel>.inputs.json`, with the wheel's `?v=` token),
+ * from which the Worker keys its snapshot, and the snapshot source.
+ * @typedef {object} PyodideAssetManifest
+ * @property {string} pyodideIndexUrl
+ * @property {string} pyodideModuleUrl
+ * @property {string} gbdrawWheelUrl
+ * @property {string[]} localWheelUrls
+ * @property {string} runtimeInputsUrl
+ * @property {PyodideSnapshotSource} pyodideSnapshotSource
+ */
+
+/**
  * The page's first message to a new diagram Worker: its boot manifest, the
  * page's fonts, and, on a cross-origin-isolated page, the interrupt buffer
  * through which a Cancel stops Python (D7); `null` elsewhere, where a Cancel
  * terminates the Worker.
- * @typedef {ReturnType<typeof buildPyodideAssetManifest> & {
+ * @typedef {PyodideAssetManifest & {
  *   type: 'init', id: string, fonts: WorkerFontFile[], interruptBuffer: Uint8Array | null
  * }} DiagramWorkerInitMessage
  */
