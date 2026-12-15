@@ -12,7 +12,8 @@
 //   of the feature editor: one caption, then the color and the width);
 // - for such a control with none of these: its placeholder, the only text a speech-input
 //   user sees on it (W3C, Understanding 2.5.3: placeholder text may be a candidate for
-//   label in name), unless it shows the value a blank field takes ('Auto').
+//   label in name), unless the page offers that text as a value of a field, as the text of
+//   an <option> ('Auto', 'None'): then it shows the value a blank field takes, not a name.
 // Its text is the static text of that element and of its descendants (not a control, a
 // help tip, a setting note or a conditional part): each {{ t('...') }} key and each word
 // written outside an interpolation (an untranslated caption such as 'DPI', a <label for>
@@ -180,9 +181,9 @@ const rowCaptionOf = (control) => {
   }
   return null;
 };
-// Placeholders that show the value a blank field takes, as the conditional 'Auto' chip of a caption does: a value,
-// not a name of the field.
-const BLANK_VALUES = new Set(['Auto', 'Default', 'Any', 'None', 'Unbounded', 'px optional']);
+// The texts the page offers as values of a field (the text of each <option>): a placeholder that is one of them
+// ('Auto', 'None') shows the value a blank field takes, not a name of the field.
+const OPTION_TEXTS = new Set(all.filter((node) => node.tag === 'option').map(labelCaption).filter((text) => text !== null));
 /**
  * The placeholder that names a control: the catalog key of its placeholder, without a closing ellipsis or a closing
  * parenthesis (W3C: parenthetical text may be left out of the name as a description), or null. A literal placeholder
@@ -191,7 +192,7 @@ const BLANK_VALUES = new Set(['Auto', 'Default', 'Any', 'None', 'Unbounded', 'px
  */
 const placeholderOf = (control) => {
   const key = /^\s*t\('((?:[^'\\]|\\.)*)'\)\s*$/.exec(control.attrs[':placeholder'] ?? '');
-  if (!key || BLANK_VALUES.has(key[1])) return null;
+  if (!key || OPTION_TEXTS.has(key[1])) return null;
   return key[1].replace(/(?:\.\.\.|\u2026)$/u, '').replace(/\s*\([^()]*\)$/u, '');
 };
 /** The static texts an element shows, by the order of the rule above. @param {HtmlNode} node @returns {string[]} */
