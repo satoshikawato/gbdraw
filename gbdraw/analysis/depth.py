@@ -84,9 +84,12 @@ _SUM_CHUNK_BASES = 1 << 20
 # four times the transient bytes of a read row (its row, index and value arrays and the store's copies), so a
 # quarter of a read chunk.
 _SPREAD_BASES = 1 << 18
-# The longest row stored with a value per position: a value per position costs no more than a run of its own
-# (two positions and an offset, 24 bytes) for a row this long or shorter, in any dtype. A longer row is one run.
-_RUN_BASES = 32
+# The positions a run of its own must save: a row this long or shorter stores a value per position, and a row at
+# most this far after a run of such values continues it, the positions between holding 0. A run costs 24 bytes (two
+# positions and an offset) and a Python step each time windows are read (``DepthRuns.read``), so it is opened only
+# where it saves more than this many values: the runs stay fewer than two per this many positions, and the values
+# never more than one per position from the first row to the last.
+_RUN_BASES = 4096
 # The largest position (or end) a row can name: the reader holds positions as int64.
 _LARGEST_POSITION = int(np.iinfo(np.int64).max)
 _COORDINATES = ("position", "start", "end")
@@ -280,8 +283,9 @@ class DepthRuns:
     (1-based ``starts[r] + 1`` to ``ends[r]``) and holds
     ``values[offsets[r]:offsets[r + 1]]``: one value per position, or one value
     for all of them (a bedGraph or BED row longer than ``_RUN_BASES``). A
-    position no run covers reads 0. The arrays follow the rows, not the largest
-    position: a row at position 2^31 holds one value.
+    position no run covers reads 0, as does a position between two rows that a
+    run of values per position stores as 0. The arrays follow the rows, not
+    the largest position: a row at position 2^31 holds one value.
     """
 
     starts: NDArray[np.int64]
@@ -390,26 +394,27 @@ def _spread(lengths: NDArray[np.int64]) -> Iterator[tuple[NDArray[np.intp], NDAr
 class _StoredRuns:
     """One reference's rows while each comes after the last without overlapping: their values are stored, not
     summed, as runs (``DepthRuns``). A row of at most ``_RUN_BASES`` positions stores a value per position and
-    joins the run of the row before it when it starts where that one ends; a longer row is a run of one value."""
+    continues the run of values per position before it when it starts at most ``_RUN_BASES`` positions after that
+    run's end, the positions between holding 0; a longer row is a run of one value."""
 
     def __init__(self) -> None:
         self.values: DepthArray = np.zeros(0, dtype=np.uint8)
         self.size = 0
         self.end = 0
         self.first = 0
-        # Whether the last run stores a value per position, so a row right after it continues it.
+        # Whether the last run stores a value per position, so a row after it may continue it, and the index of
+        # a position's value in that run less the (0-based) position.
         self.open = False
+        self.shift = 0
         self.starts: list[NDArray[np.int64]] = []
         self.ends: list[NDArray[np.int64]] = []
         self.offsets: list[NDArray[np.int64]] = []
         # The least and the largest value stored (0 holds where no row is).
         self.held = (0.0, 0.0)
 
-    def add(
-        self, starts: NDArray[np.int64], ends: NDArray[np.int64], depths: NDArray[np.float64], *, single: bool = False
-    ) -> bool:
+    def add(self, starts: NDArray[np.int64], ends: NDArray[np.int64], depths: NDArray[np.float64]) -> bool:
         """Store rows (0-based starts, exclusive ends) that follow every earlier one; False (nothing stored) when
-        they do not. ``single``: each row covers one position (a per-base file), so no row length is computed."""
+        they do not."""
 
         if starts[0] < self.end or bool((starts[1:] < ends[:-1]).any()):
             return False
@@ -419,47 +424,49 @@ class _StoredRuns:
         if dtype != self.values.dtype:
             self.values = self.values.astype(dtype)
         self.held = (min(self.held[0], float(depths.min())), max(self.held[1], float(depths.max())))
-        # A row continues the run before it when both store a value per position and it starts where that ends.
-        continues_last = self.open and int(starts[0]) == self.end
-        if single:
-            counts = None
-            new = np.flatnonzero(starts[1:] != ends[:-1])
-            new += 1
-            if not continues_last:
-                new = np.append(0, new)
-            self.open = True
-        else:
-            lengths = ends - starts
-            per_base = lengths <= _RUN_BASES
-            # The values each row stores, kept only when a row is longer than one position.
-            counts = None if int(lengths.max()) == 1 else lengths if per_base.all() else np.where(per_base, lengths, 1)
-            del lengths
-            continues = np.empty(starts.size, dtype=bool)
-            continues[0] = continues_last
-            np.equal(starts[1:], ends[:-1], out=continues[1:])
-            continues[1:] &= per_base[:-1]
-            continues &= per_base
-            new = np.flatnonzero(~continues)
-            self.open = bool(per_base[-1])
-        if not new.size or new[0]:
-            # The first rows continue the last run.
-            self.ends[-1][-1] = ends[int(new[0]) - 1 if new.size else -1]
+        long = ends - starts > _RUN_BASES
+        # A row opens a run when it is long, follows a long row, or starts more than _RUN_BASES after the row before.
+        opens = np.empty(starts.size, dtype=bool)
+        opens[0] = not self.open or int(starts[0]) - self.end > _RUN_BASES
+        np.greater(starts[1:] - ends[:-1], _RUN_BASES, out=opens[1:])
+        opens[1:] |= long[:-1]
+        opens |= long
+        new = np.flatnonzero(opens)
+        del opens
+        run_starts, run_ends = starts[new], ends[np.append(new[1:] - 1, starts.size - 1)]
+        counts = np.where(long[new], 1, run_ends - run_starts)
+        # The rows before the first new run continue the last run: its values reach the last one's end.
+        continued = int(ends[new[0] - 1 if new.size else -1]) - self.end if not new.size or new[0] else 0
+        if continued:
+            self.ends[-1][-1] = self.end + continued
+        offsets = self.size + continued + np.cumsum(counts) - counts
+        total = self.size + continued + int(counts.sum())
         if new.size:
-            self.starts.append(starts[new])
-            self.ends.append(ends[np.append(new[1:] - 1, ends.size - 1)])
-            self.offsets.append(self.size + (new if counts is None else (np.cumsum(counts) - counts)[new]))
-        total = self.size + (starts.size if counts is None else int(counts.sum()))
+            self.starts.append(run_starts)
+            self.ends.append(run_ends)
+            self.offsets.append(offsets)
         if total > self.values.size:
-            # Grow in place where the allocator can.
+            # Grow in place where the allocator can; the new tail is 0, which the positions between rows keep.
             self.values.resize(max(total, self.values.size * 3 // 2), refcheck=False)
-        # ``0.0 + depth`` as the row table summed it: -0.0 is stored as 0.0. Written in place: whole values cast
-        # exactly to the whole dtype chosen above.
-        if counts is None:
+        # ``0.0 + depth`` as the row table summed it: -0.0 is stored as 0.0. Whole values cast exactly to the
+        # whole dtype chosen above.
+        if total - self.size == starts.size:
+            # Each row is one value, after the last with nothing between: the values are the depths in row order.
             np.add(depths, 0.0, out=self.values[self.size : total], casting="unsafe")
         else:
-            for rows, _within in _spread(counts):
-                np.add(depths[rows], 0.0, out=self.values[self.size : self.size + rows.size], casting="unsafe")
-                self.size += int(rows.size)
+            # Run ``r`` of these (0: the last run) holds the value of a position at the position plus ``shifts[r]``.
+            shifts = np.append(self.shift, offsets - run_starts)
+            for low in range(0, starts.size, _SPREAD_BASES):
+                high = min(low + _SPREAD_BASES, starts.size)
+                first_values = shifts[np.searchsorted(new, np.arange(low, high), side="right")]
+                first_values += starts[low:high]
+                widths = np.where(long[low:high], 1, ends[low:high] - starts[low:high])
+                for rows, within in _spread(widths):
+                    within += first_values[rows]
+                    self.values[within] = depths[low + rows] + 0.0
+        if new.size:
+            self.shift = int(offsets[-1] - run_starts[-1])
+        self.open = not bool(long[-1])
         self.size = total
         self.end = int(ends[-1])
         return True
@@ -624,9 +631,8 @@ def _store_rows(stored: dict[str, _StoredRuns], chunk: DataFrame) -> bool:
     """Store a chunk's rows; False once a reference's rows go back or overlap. A function of its own: no array
     made from a chunk outlives it while the next chunk is read."""
 
-    single = "position" in chunk
     return all(
-        stored.setdefault(reference, _StoredRuns()).add(starts, ends, depths, single=single)
+        stored.setdefault(reference, _StoredRuns()).add(starts, ends, depths)
         for reference, starts, ends, depths in _reference_rows(chunk)
     )
 
