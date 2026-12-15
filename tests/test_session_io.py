@@ -4318,7 +4318,7 @@ def test_circular_cli_grid_and_batch_sessions_save_crops_as_source_and_range(
 
     The replay crops the source again, so the GC windows at a crop's ends read the bases beside it as the command
     did. A crop reverse-complemented after it is cut is a crop too; a whole record reverse-complemented without a
-    crop keeps its drawn copy, which the Web draws as is.
+    crop is saved as its file with Reverse on (OV-4394, PD-OI-2242).
     """
 
     single, multi = _varied_cli_session_inputs(tmp_path)
@@ -4339,20 +4339,18 @@ def test_circular_cli_grid_and_batch_sessions_save_crops_as_source_and_range(
     assert session["renderRequest"]["grouping"] == ("grid" if canvas else "batch")
     assert [(record["windows"], record["presentation"]["reverseComplement"]) for record in records] == [
         ([{"start": 201, "end": 1500, "reverseComplement": True, "column": None}], False),
-        ([], False),
+        ([], True),
         ([{"start": 301, "end": 1800, "reverseComplement": True, "column": None}], False),
     ]
-    # The crop of the single-record file reads the file itself; the multi-record file's whole reversed record is
-    # its drawn copy, so its cropped record reads the record it was cut from.
+    # The crop of the single-record file and the multi-record file's whole reversed record read the files themselves;
+    # the cropped record reads the record it was cut from.
     assert _resource_bytes(session, records[0]["source"]["resourceId"]) == single.read_bytes()
-    assert _resource_bytes(session, records[1]["source"]["resourceId"]) != multi.read_bytes()
+    assert _resource_bytes(session, records[1]["source"]["resourceId"]) == multi.read_bytes()
     assert b"cli_multi_b" in _resource_bytes(session, records[2]["source"]["resourceId"])
     replayed = _replayed_cli_svgs(session_path, tmp_path, "circular")
     assert len(replayed) == (1 if canvas else 3)
-    feature_hash = re.compile(rb"\bf[0-9a-f]{8}\b")
     for live, replay in replayed:
-        # The whole reversed record's copy is the replay's source, so its features take the copy's hashes (OV-415).
-        assert feature_hash.sub(b"f", replay) == feature_hash.sub(b"f", live)
+        assert replay == live
 
 
 @pytest.mark.parametrize(
