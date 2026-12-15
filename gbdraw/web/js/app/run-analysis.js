@@ -2062,6 +2062,19 @@ const materializeCliHelperFiles = (files) => Promise.all(files.map(async (file) 
 /** @type {NoticeRequest} */
 const NO_REPRODUCIBILITY_FILES_NOTICE = Object.freeze({ text: () => t('The latest run has no reproducibility files to download.') });
 
+/**
+ * The Pairwise settings a Generate reads from its search drawing: `maxHits`, the max hits per query of a Pairwise
+ * search (5 for another mode, which no converter reads), and `search`, its LOSAT search (`losatSearchOf`: the match
+ * extent of a Pairwise search, issue #2166, which decides the HSPs LOSATP keeps per subject, and the `-outfmt` of this
+ * Generate's LOSAT searches, which their raw entries, cache keys and split read).
+ * @param {DrawingState['losat']} losat The search drawing's LOSAT settings.
+ * @param {boolean} pairwise Whether the drawing searches LOSATP Pairwise.
+ */
+const generatePairwiseSearchOf = (losat, pairwise) => ({
+  maxHits: pairwise ? requireCurrentProteinBlastpMaxHits(losat.blastp?.maxHits) : 5,
+  search: losatSearchOf({ pairwise, matchExtent: losat.blastp?.matchExtent, outfmt: losat.outfmt })
+});
+
 /** @param {RunAnalysisOptions} options */
 export const createRunAnalysis = ({
   state,
@@ -4016,15 +4029,9 @@ export const createRunAnalysis = ({
         const comparisonThresholds = !hasComparisonIntent ? null
           : inherited ? savedComparisonThresholds(inherited.thresholds, 'linear') : resolveComparisonThresholds(drawing.adv, 'linear');
 
-        const blastpMaxHits = usePairwiseBlastp
-          ? requireCurrentProteinBlastpMaxHits(searchDrawing.losat.blastp?.maxHits)
-          : 5;
-        // The match extent of a Pairwise search (issue #2166), which decides the HSPs LOSATP keeps per subject, and the
-        // `-outfmt` of this Generate's LOSAT searches, which their raw entries, cache keys and split read.
-        const searchRun = losatSearchOf({
-          pairwise: usePairwiseBlastp, matchExtent: searchDrawing.losat.blastp?.matchExtent,
-          outfmt: searchDrawing.losat.outfmt
-        });
+        const { maxHits: blastpMaxHits, search: searchRun } = generatePairwiseSearchOf(
+          searchDrawing.losat, usePairwiseBlastp
+        );
         const blastpCandidateLimit = useProteinBlastp
           ? resolveProteinBlastpCandidateLimit(searchDrawing.losat.blastp?.candidateLimit)
           : null;
