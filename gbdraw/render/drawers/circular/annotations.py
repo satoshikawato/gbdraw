@@ -676,9 +676,9 @@ class _ObstacleIndex:
         )
 
     def covered(self, label: CircularAnnotationLabel, skip: int | None = None) -> float:
-        """How much of ``label``'s letters the region labels among the obstacles cover (``label_ink_covered``); the
-        obstacle at index ``skip`` is not counted. Feature labels make way for a region label over their letters
-        (CIR-RGN-YIELD), so their letters do not rank its places."""
+        """How much of ``label``'s letters the letters that stay drawn over them cover (``label_ink_covered``): those
+        of labels whose letters stay (``_stays``), not a feature label's where the feature labels make way for a
+        region label over their letters (CIR-RGN-YIELD). The obstacle at index ``skip`` is not counted."""
 
         box = label.ink_bounds
         return label_ink_covered(
@@ -686,7 +686,7 @@ class _ObstacleIndex:
             (
                 part
                 for at, obstacle in enumerate(self._labels)
-                if at != skip and not obstacle.feature and obstacle.box is not None and obstacle.box.intersects(box)
+                if at != skip and self._stays(obstacle) and obstacle.box is not None and obstacle.box.intersects(box)
                 for part_box, part in obstacle.parts
                 if part_box.intersects(box)
             ),
