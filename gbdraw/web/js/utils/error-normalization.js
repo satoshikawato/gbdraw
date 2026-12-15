@@ -390,35 +390,162 @@ const OPERATION_DEFINITIONS = Object.freeze({
   }))
 });
 
+// The name of each setting and error field, as an English catalog key. A config setting of the
+// mode-scoped settings registry (mode-scoped-settings.generated.js) is keyed by its registry identity,
+// `<domain>.<path>` ('config.adv.font_family'), and named with the words the Settings panel shows: its
+// label, or its control's aria-label where the label is a generic word under a group heading ('Legend font
+// size'), or the nearest panel heading for a setting without a control of its own ('Record Labels'). An
+// error field that names no setting is keyed bare (no '.', so the two never meet).
 /** @type {Readonly<Record<string, string>>} */
-const FIELD_LABELS = Object.freeze({ protein_blastp_max_hits: 'Pairwise display max hits',
-  losatp_max_hits: 'Pairwise display max hits', losatp_max_target_seqs: 'LOSATP Max target seqs',
-  losatp_member_max_hits: 'Max hits per protein for groups',
-  output_prefix: 'Output Prefix',
-  losat_gencode: 'LOSAT Gencode', conservation_losat_gencodes: 'Comparison gencode', reference_gencode: 'Reference gencode',
-  arrow_head_length_ratio: 'Arrow head length ratio', arrow_shaft_width_ratio: 'Arrow shaft width ratio',
-  keep_definition_left_aligned: 'Lock Definition Column', window: 'Window', step: 'Step',
-  depth_window: 'Depth Window', depth_step: 'Depth Step', dinucleotide: 'Dinucleotide',
-  evalue: 'E-value', bitscore: 'Bitscore', identity: 'Identity', alignment_length: 'Alignment length', wrap_length: 'Wrap Rows', anchor_feature: 'Feature selector',
-  plot_title_font_size: 'Plot Title Font Size', font_family: 'Font', feature_width_circular: 'Feature Track Width',
-  depth_width_circular: 'Depth Width', gc_content_width_circular: 'GC Content Width',
-  gc_content_radius_circular: 'GC Content Radius', gc_skew_width_circular: 'GC Skew Width',
-  gc_skew_radius_circular: 'GC Skew Radius', match_height: 'Match height',
-  conservation_ring_width: 'Ring Width', conservation_ring_gap: 'Ring Gap',
-  center_reserved_radius: 'Center Reserved Radius', multi_record_min_radius_ratio: 'Min Radius Ratio',
-  multi_record_column_gap_ratio: 'Column Gap Ratio', multi_record_row_gap_ratio: 'Row Gap Ratio',
-  orthogroup_member_max_hits: 'Max hits per protein for groups', protein_blastp_candidate_limit: 'LOSATP Max target seqs',
-  protein_blastp_mode: 'LOSATP mode', collinear_min_anchors: 'Min block genes', collinear_max_unit_gap: 'Max unit gap',
+const FIELD_LABELS = Object.freeze({
+  'config.form.prefix': 'Output Prefix', 'config.form.species': 'Species', 'config.form.strain': 'Strain',
+  'config.form.plot_title': 'Plot Title', 'config.form.track_type': 'Track Preset',
+  'config.form.linear_track_layout': 'Track Layout', 'config.form.show_scale': 'Show Coordinate Scale',
+  'config.form.scale_style': 'Scale Style', 'config.form.linear_ruler_on_axis': 'Ruler on Axis',
+  'config.form.labels_mode': 'Label Mode', 'config.form.show_labels_linear': 'Show Labels',
+  'config.form.circular_record_selector': 'Circular record',
+  'config.form.circular_region_start': 'Circular region start',
+  'config.form.circular_region_end': 'Circular region end', 'config.form.circular_reverse': 'Reverse complement',
+  'config.form.circular_record_label': 'Circular record label',
+  'config.form.circular_record_subtitle': 'Circular record subtitle', 'config.form.circular_windows': 'Windows',
+  'config.form.separate_strands': 'Separate Strands', 'config.form.suppress_gc': 'Hide GC Content',
+  'config.form.suppress_skew': 'Hide GC Skew', 'config.form.align_center': 'Align to Center',
+  'config.form.keep_definition_left_aligned': 'Lock Definition Column', 'config.form.show_gc': 'Show GC Content',
+  'config.form.show_skew': 'Show GC Skew', 'config.form.show_depth': 'Show Depth',
+  'config.form.normalize_length': 'Normalize Record Lengths', 'config.form.figure_width': 'Figure width',
+  'config.form.figure_height': 'Figure height', 'config.form.linear_wrap_length': 'Wrap Rows',
+  'config.form.circular_record_ranges': 'Region', 'config.form.circular_range_fields_record': 'Region',
+  'config.form.multi_record_canvas': 'Multi-Record Canvas',
+  'config.adv.arrow_head_length_ratio': 'Arrow head length ratio',
+  'config.adv.arrow_shaft_width_ratio': 'Arrow shaft width ratio', 'config.adv.features': 'Feature Types',
+  'config.adv.feature_shapes': 'Feature rendering', 'config.adv.font_family': 'Font',
+  'config.adv.window_size': 'Window', 'config.adv.step_size': 'Step', 'config.adv.nt': 'Dinucleotide',
+  'config.adv.def_font_size': 'Default font size', 'config.adv.circular_definition_interval': 'Record Labels',
+  'config.adv.show_definition': 'Show Definition', 'config.adv.linear_show_replicon': 'Replicon',
+  'config.adv.linear_accession_visibility': 'Accession',
+  'config.adv.linear_length_visibility': 'Length / Coordinates',
+  'config.adv.linear_definition_line_styles': 'Record Labels', 'config.adv.label_font_size': 'Label Font Size',
+  'config.adv.circular_label_spacing': 'Circular Label Spacing',
+  'config.adv.linear_label_spacing': 'Linear Label Spacing', 'config.adv.label_rendering': 'Label Rendering',
+  'config.adv.label_line': 'Label Line', 'config.adv.label_protection': 'Label Protection',
+  'config.adv.italic_gene_labels': 'Italic gene names',
+  'config.adv.circular_label_placement': 'Circular Label Placement', 'config.adv.label_placement': 'Label Placement',
+  'config.adv.label_rotation': 'Label Rotation', 'config.adv.block_stroke_width': 'Block Stroke Width',
+  'config.adv.block_stroke_color': 'Block Stroke Color', 'config.adv.line_stroke_width': 'Line Stroke Width',
+  'config.adv.line_stroke_color': 'Line Stroke Color', 'config.adv.axis_stroke_width': 'Axis Stroke Width',
+  'config.adv.axis_stroke_color': 'Axis Stroke Color', 'config.adv.legend_box_size': 'Legend swatch size',
+  'config.adv.legend_font_size': 'Legend font size', 'config.adv.resolve_overlaps': 'Resolve Overlaps',
+  'config.adv.feature_overlap_tolerance_bp': 'Feature overlap tolerance (bp)',
+  'config.adv.feature_height': 'Feature Height', 'config.adv.track_axis_gap': 'Axis Gap',
+  'config.adv.gc_height': 'GC Height', 'config.adv.depth_height': 'Default Depth Height',
+  'config.adv.depth_color': 'Depth color', 'config.adv.depth_window_size': 'Depth Window',
+  'config.adv.depth_step_size': 'Depth Step', 'config.adv.depth_share_axis': 'Shared Y-axis',
+  'config.adv.depth_min': 'Depth Min', 'config.adv.depth_max': 'Depth Max',
+  'config.adv.depth_normalize': 'Log Scale', 'config.adv.depth_show_axis': 'Depth Axis',
+  'config.adv.depth_show_ticks': 'Depth Ticks', 'config.adv.depth_axis_labels': 'Numbered Ticks',
+  'config.adv.depth_large_tick_interval': 'Depth large tick',
+  'config.adv.depth_small_tick_interval': 'Depth small tick',
+  'config.adv.depth_tick_font_size': 'Depth tick font size', 'config.adv.depth_tracks': 'Depth track settings',
+  'config.adv.feature_density_tracks': 'Feature density tracks',
+  'config.adv.linear_track_slots_enabled': 'Use custom stack',
+  'config.adv.linear_track_slots_schema_version': 'Custom Track Slots',
+  'config.adv.linear_track_slots_axis_index': 'Custom Track Slots',
+  'config.adv.linear_track_slots': 'Custom Track Slots',
+  'config.adv.circular_track_slots_enabled': 'Use custom stack',
+  'config.adv.circular_track_slots_schema_version': 'Custom Track Slots',
+  'config.adv.circular_track_slots_axis_index': 'Custom Track Slots',
+  'config.adv.circular_track_slots': 'Custom Track Slots', 'config.adv.gc_content_mode': 'GC Content Mode',
+  'config.adv.gc_content_min_percent': 'GC Min %', 'config.adv.gc_content_max_percent': 'GC Max %',
+  'config.adv.gc_content_show_axis': 'Percent Axis', 'config.adv.gc_content_show_ticks': 'Percent Ticks',
+  'config.adv.gc_content_axis_labels': 'Numbered Ticks', 'config.adv.gc_content_tick_interval': 'Large Tick',
+  'config.adv.gc_content_small_tick_interval': 'Small Tick',
+  'config.adv.gc_content_tick_font_size': 'Tick Font Size', 'config.adv.comparison_height': 'Match height',
+  'config.adv.pairwise_match_style': 'Match style', 'config.adv.scale_interval': 'Scale Interval',
+  'config.adv.scale_font_size': 'Scale Font Size', 'config.adv.ruler_label_font_size': 'Ruler Label Font Size',
+  'config.adv.scale_stroke_width': 'Linear scale line width', 'config.adv.scale_stroke_color': 'Scale Line Color',
+  'config.adv.ruler_label_color': 'Ruler Label Color', 'config.adv.multi_record_size_mode': 'Record Size Mode',
+  'config.adv.multi_record_min_radius_ratio': 'Min Radius Ratio',
+  'config.adv.multi_record_column_gap_ratio': 'Column Gap Ratio',
+  'config.adv.multi_record_row_gap_ratio': 'Row Gap Ratio', 'config.adv.multi_record_positions': 'Record Order',
+  'config.adv.circular_record_layout': 'Multi-Record Canvas',
+  'config.adv.circular_grouping_intent': 'Circular record', 'config.adv.one_circle_left': 'One circle',
+  'config.adv.one_circle_gap_degrees': 'Gap between records (degrees)',
+  'config.adv.one_circle_min_length': 'Minimum record length drawn (bp)',
+  'config.adv.one_circle_record_band': 'Record band', 'config.adv.tick_label_font_size': 'Tick Label Font Size',
+  'config.adv.plot_title_font_size': 'Plot Title Font Size',
+  'config.adv.keep_full_definition_with_plot_title': 'Keep Full Definition with Plot Title',
+  'config.adv.center_reserved_radius': 'Center Reserved Radius',
+  'config.adv.feature_width_circular': 'Feature Track Width', 'config.adv.depth_width_circular': 'Depth Width',
+  'config.adv.gc_content_width_circular': 'GC Content Width',
+  'config.adv.gc_content_radius_circular': 'GC Content Radius', 'config.adv.gc_skew_width_circular': 'GC Skew Width',
+  'config.adv.gc_skew_radius_circular': 'GC Skew Radius', 'config.adv.outer_label_x_offset': 'Outer X Offset',
+  'config.adv.outer_label_y_offset': 'Outer Y Offset', 'config.adv.inner_label_x_offset': 'Inner X Offset',
+  'config.adv.inner_label_y_offset': 'Inner Y Offset', 'config.adv.min_bitscore': 'Bitscore',
+  'config.adv.evalue': 'E-value', 'config.adv.identity': 'Minimum Identity',
+  'config.adv.identity_scale': 'Comparison Settings', 'config.adv.alignment_length': 'Minimum Length',
+  'config.losat.outfmt': 'Comparison Settings', 'config.losat.blastn': 'LOSATN task',
+  'config.losat.blastp': 'Comparison Settings',
+  protein_blastp_max_hits: 'Pairwise display max hits', losatp_max_hits: 'Pairwise display max hits',
+  losatp_max_target_seqs: 'LOSATP Max target seqs', losatp_member_max_hits: 'Max hits per protein for groups',
+  losat_gencode: 'LOSAT Gencode', conservation_losat_gencodes: 'Comparison gencode',
+  reference_gencode: 'Reference gencode', anchor_feature: 'Feature selector', conservation_ring_width: 'Ring Width',
+  conservation_ring_gap: 'Ring Gap', orthogroup_member_max_hits: 'Max hits per protein for groups',
+  protein_blastp_candidate_limit: 'LOSATP Max target seqs', protein_blastp_mode: 'LOSATP mode',
+  collinear_min_anchors: 'Min block genes', collinear_max_unit_gap: 'Max unit gap',
   collinear_max_diagonal_drift: 'Diagonal drift', collinear_max_conflicts: 'Merge conflicts',
   collinear_max_paralog_links_per_orthogroup: 'Paralog links per group',
-  collinear_infer_orthogroups: 'Build similarity groups with within-record searches', collinear_search_scope: 'Search between',
-  collinear_unit_mode: 'Unit mode', collinear_anchor_mode: 'Anchor mode', collinear_merge_orientation: 'Merge orientation',
-  collinear_color_mode: 'Color mode', circular_multi_record_size_mode: 'Record Size Mode', linear_track_layout: 'Track Layout',
-  linear_label_placement: 'Label Placement', overflow: 'Overflow behavior', layer: 'Annotation layer', set_id: 'Annotation set',
-  anchor_slot: 'Enabled drawable anchor', to_slot: 'Extend to', renderer: 'Renderer', side: 'Track placement', spacing: 'Spacing',
-  depth_min: 'Depth Min', depth_max: 'Depth Max', min_depth: 'Depth Min', max_depth: 'Depth Max',
-  min_value: 'Min', max_value: 'Max', negativeColor: 'Negative color', baseline: 'Baseline', format: 'Format', agg: 'Window value',
-  style: 'Style', unit: 'Unit' });
+  collinear_infer_orthogroups: 'Build similarity groups with within-record searches',
+  collinear_search_scope: 'Search between', collinear_unit_mode: 'Unit mode', collinear_anchor_mode: 'Anchor mode',
+  collinear_merge_orientation: 'Merge orientation', collinear_color_mode: 'Color mode',
+  overflow: 'Overflow behavior', layer: 'Annotation layer', set_id: 'Annotation set',
+  anchor_slot: 'Enabled drawable anchor', to_slot: 'Extend to', renderer: 'Renderer', side: 'Track placement',
+  spacing: 'Spacing', min_value: 'Min', max_value: 'Max', negativeColor: 'Negative color', baseline: 'Baseline',
+  format: 'Format', agg: 'Window value', style: 'Style', unit: 'Unit'
+});
+// Error fields that name a registry setting, and that setting: the field is shown by the setting's name.
+/** @type {Readonly<Record<string, string>>} */
+const FIELD_SETTINGS = Object.freeze({
+  output_prefix: 'config.form.prefix', wrap_length: 'config.form.linear_wrap_length',
+  keep_definition_left_aligned: 'config.form.keep_definition_left_aligned',
+  linear_track_layout: 'config.form.linear_track_layout',
+  arrow_head_length_ratio: 'config.adv.arrow_head_length_ratio',
+  arrow_shaft_width_ratio: 'config.adv.arrow_shaft_width_ratio', font_family: 'config.adv.font_family',
+  window: 'config.adv.window_size', step: 'config.adv.step_size', dinucleotide: 'config.adv.nt',
+  linear_label_placement: 'config.adv.label_placement', depth_window: 'config.adv.depth_window_size',
+  depth_step: 'config.adv.depth_step_size', depth_min: 'config.adv.depth_min', depth_max: 'config.adv.depth_max',
+  min_depth: 'config.adv.depth_min', max_depth: 'config.adv.depth_max', match_height: 'config.adv.comparison_height',
+  circular_multi_record_size_mode: 'config.adv.multi_record_size_mode',
+  multi_record_min_radius_ratio: 'config.adv.multi_record_min_radius_ratio',
+  multi_record_column_gap_ratio: 'config.adv.multi_record_column_gap_ratio',
+  multi_record_row_gap_ratio: 'config.adv.multi_record_row_gap_ratio',
+  plot_title_font_size: 'config.adv.plot_title_font_size',
+  center_reserved_radius: 'config.adv.center_reserved_radius',
+  feature_width_circular: 'config.adv.feature_width_circular',
+  depth_width_circular: 'config.adv.depth_width_circular',
+  gc_content_width_circular: 'config.adv.gc_content_width_circular',
+  gc_content_radius_circular: 'config.adv.gc_content_radius_circular',
+  gc_skew_width_circular: 'config.adv.gc_skew_width_circular',
+  gc_skew_radius_circular: 'config.adv.gc_skew_radius_circular', bitscore: 'config.adv.min_bitscore',
+  evalue: 'config.adv.evalue', identity: 'config.adv.identity', alignment_length: 'config.adv.alignment_length',
+  losatn_task: 'config.losat.blastn'
+});
+/**
+ * A field of the error text by its name: its setting's when it names one, else its own; a field without a
+ * name stays as written.
+ * @param {string} field
+ * @returns {ErrorTextPart | string}
+ */
+const fieldName = (field) => {
+  const key = Object.hasOwn(FIELD_SETTINGS, field) ? FIELD_SETTINGS[field] : field;
+  return Object.hasOwn(FIELD_LABELS, key) ? { text: FIELD_LABELS[key] } : field;
+};
+/**
+ * The name of a saved setting as the Settings panel shows it (an English catalog key), by its registry
+ * identity `config.<section>.<field>` ('config.adv.font_family' gives 'Font'); null for any other key.
+ * @param {string} key
+ * @returns {string | null}
+ */
+export const settingName = (key) => (key.includes('.') && Object.hasOwn(FIELD_LABELS, key) ? FIELD_LABELS[key] : null);
 const CODES = new Set(Object.keys(DEFINITIONS));
 // Python exception classes the adapter may name for RENDER_FAILED (class names, never messages).
 const EXCEPTION_TYPES = new Set(`ValidationError ParseError ConfigError ExportError GbdrawError ZeroDivisionError
@@ -1321,7 +1448,7 @@ export const normalizeUserFacingError = (value, {
     featureName && { text: PHRASES.feature, params: { feature: featureName } },
     // `undefined > 1` is false: with no count there is no line.
     /** @type {number} */ (featureCount) > 1 && { text: PHRASES.featuresAffected, params: { count: /** @type {number} */ (featureCount) } },
-    field && field !== 'schema' && { text: PHRASES.field, params: { field: FIELD_LABELS[field] ? { text: FIELD_LABELS[field] } : field } },
+    field && field !== 'schema' && { text: PHRASES.field, params: { field: fieldName(field) } },
     exportSize,
     exportSize && rowLength !== undefined && { text: PHRASES.exportRowLength, params: { length: numberText(rowLength) } },
     exportSize && dpi !== undefined && { text: PHRASES.exportDpi, params: { dpi } },

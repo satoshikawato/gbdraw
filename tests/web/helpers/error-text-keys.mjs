@@ -24,7 +24,11 @@ export const errorTextKeyTables = {
   RECOVERY_GUIDANCE: Object.values(RECOVERY_GUIDANCE)
 };
 export const errorVocabulary = {
-  codes: Object.keys(DEFINITIONS), reasons: Object.keys(REASONS), labelledFields: Object.keys(FIELD_LABELS),
+  codes: Object.keys(DEFINITIONS), reasons: Object.keys(REASONS),
+  // The error fields with a name: their own (a bare key) or the setting's they name (FIELD_SETTINGS).
+  labelledFields: [...Object.keys(FIELD_LABELS).filter((key) => !key.includes('.')), ...Object.keys(FIELD_SETTINGS)],
+  ownLabelledFields: Object.keys(FIELD_LABELS).filter((key) => !key.includes('.')),
+  fieldSettings: Object.entries(FIELD_SETTINGS),
   sessionTables: Object.keys(SESSION_TABLE_LABELS), switchedTracks: Object.keys(SWITCHED_TRACKS),
   operations: Object.keys(OPERATION_TITLES), recoveries: Object.keys(RECOVERY_GUIDANCE),
   definedOperations: Object.keys(OPERATION_DEFINITIONS)
@@ -39,7 +43,9 @@ const probe = () => probeModule(SOURCE, PROBE);
 export const errorTextKeyTables = async () => (await probe()).errorTextKeyTables;
 
 /**
- * The codes, reasons, labelled fields, Session tables, switched tracks,
+ * The codes, reasons, labelled fields (`ownLabelledFields` with a name of
+ * their own, `fieldSettings` the [field, setting key] pairs of those named by
+ * the setting they name), Session tables, switched tracks,
  * operations, recoveries and operations with their own code sentences
  * (`definedOperations`) the wording owner words.
  * @returns {Promise<Record<string, string[]>>}
