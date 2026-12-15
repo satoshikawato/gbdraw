@@ -101,7 +101,9 @@ def test_a_bedgraph_reads_as_its_per_base_rows(seed: int, tmp_path: Path, monkey
 
     rng = np.random.default_rng(seed)
     monkeypatch.setattr(depth_module, "_CHUNK_ROWS", int(rng.choice([2, 7, 1 << 20])))
-    monkeypatch.setattr(depth_module, "_SPREAD_BASES", int(rng.choice([1, 3, 64, 1 << 18])))
+    spread = int(rng.choice([1, 3, 64, 1 << 18]))
+    monkeypatch.setattr(depth_module, "_SPREAD_BASES", spread)
+    monkeypatch.setattr(depth_module, "_WRITE_ROWS", spread)
     rows = _bedgraph_rows(rng)
     lead = "track type=bedGraph name=x\n" if rng.random() < 0.5 else ""
     suffix = ".bedgraph.gz" if rng.random() < 0.3 else ".bedgraph"
@@ -111,6 +113,8 @@ def test_a_bedgraph_reads_as_its_per_base_rows(seed: int, tmp_path: Path, monkey
         "".join(f"{n}\t{position}\t{v}\n" for n, s, e, v in rows for position in range(s + 1, e + 1)),
     )
 
+    # Runs of their own after short gaps and for short rows, and runs split across write batches.
+    monkeypatch.setattr(depth_module, "_RUN_BASES", int(rng.choice([1, 3, 4096])))
     parsed = parse_depth_tsv(str(bedgraph))
 
     _assert_same_coverage(parsed, parse_depth_tsv(str(per_base)))
@@ -126,7 +130,9 @@ def test_bed_rows_stack_however_they_are_read(seed: int, tmp_path: Path, monkeyp
 
     rng = np.random.default_rng(seed)
     monkeypatch.setattr(depth_module, "_CHUNK_ROWS", int(rng.choice([2, 7, 1 << 20])))
-    monkeypatch.setattr(depth_module, "_SPREAD_BASES", int(rng.choice([1, 3, 64, 1 << 18])))
+    spread = int(rng.choice([1, 3, 64, 1 << 18]))
+    monkeypatch.setattr(depth_module, "_SPREAD_BASES", spread)
+    monkeypatch.setattr(depth_module, "_WRITE_ROWS", spread)
     rows: list[tuple[int, int, int]] = []
     start = int(rng.integers(0, 30))
     for _ in range(int(rng.integers(1, 30))):
@@ -141,6 +147,7 @@ def test_bed_rows_stack_however_they_are_read(seed: int, tmp_path: Path, monkeyp
     for first, end, value in rows:
         expected[first:end] += value
 
+    monkeypatch.setattr(depth_module, "_RUN_BASES", int(rng.choice([1, 3, 4096])))
     parsed = parse_depth_tsv(str(path), "bed")
 
     assert dense(parsed.depths["chr"]).tolist() == expected.tolist()
