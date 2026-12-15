@@ -9021,8 +9021,7 @@ const importSessionDocument = async (e, options = {}) => {
       }
       // The saved rows Load installs, each under its drawn record (OV-4434): the rows of a Load that does not read the
       // sources again. Rows the plan read again replace them (`applySessionFeatureRecoveryPlan`).
-      features = withSavedDrawnRecordIndexes(features,
-        { mode: generatedMode, fileCount: projectedFiles.linearSeqs.length });
+      features = withSavedDrawnRecordIndexes(features, generatedMode);
     }
     // Each drawing's draft (PD-OI-090, plan 4.1) is its part of the 50
     // document (a Session 27-44's part is Python's conversion of it).
