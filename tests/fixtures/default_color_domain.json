@@ -1,5 +1,5 @@
 {
-  "description": "Default colors (-d) color domain shared by the Web Override File (-d) import and Python's user-color check (OV-272, OV-302, D-38). The Web stores a color name as the hex of the table Python uses, with or without a browser, `none` and `transparent` in lower case, and every other valid value as written; both surfaces reject the rest: the Web at its line, Python by feature type or setting. svgwrite paint references, icc-color(), and the empty value are outside the domain (a blank Web cell keeps the palette color). A value that some output draws is in the domain, one that none draws is not: a browser draws what CSS reads (CSS numbers and whitespace; with commas, rgb() channels of one kind and hsl() saturation and lightness in percent), CairoSVG (the PNG and PDF export) reads rgb() with three and rgba() with four comma-separated channels through Python's float(); a character no XML document holds breaks every output. Both surfaces keep a value without the spaces Python's str.strip() takes around it. `drawn`: the spelling Python writes into the SVG for a value only CairoSVG reads as written, one a browser and CairoSVG both draw; the Web compares the value as that paint and writes that spelling in the live preview. Python writes every other rgb() or hsl() value as `normalized`.",
+  "description": "Default colors (-d) color domain shared by the Web Override File (-d) import and Python's user-color check (OV-272, OV-302, D-38). The Web stores a color name as the hex of the table Python uses, with or without a browser, `none` and `transparent` in lower case, and every other valid value as written; both surfaces reject the rest: the Web at its line, Python by feature type or setting. svgwrite paint references, icc-color(), and the empty value are outside the domain (a blank Web cell keeps the palette color). A value that some output draws is in the domain, one that none draws is not: a browser draws what CSS reads (CSS numbers and whitespace; with commas, rgb() channels of one kind and hsl() saturation and lightness in percent), CairoSVG (the PNG and PDF export) reads rgb() with three and rgba() with four comma-separated channels through Python's float(); a character no XML document holds breaks every output. Both surfaces keep a value without the spaces Python's str.strip() takes around it. `drawn`: the spelling Python writes into the SVG for a value only CairoSVG reads as written, one a browser and CairoSVG both draw; the Web compares the value as that paint and writes that spelling in the live preview. Python writes every other rgb() or hsl() value as `normalized`. `session`: a color stored in a Session's configuration (`config.colors`), which the Web Load and the CLI replay of a Session 27-30 read as every Session paint is read (`readCommittedPaint`), with JavaScript's trim and then this check; `reads` is the value the check reads, or null when the check refuses it.",
   "valid": [
     {
       "value": "none",
@@ -315,6 +315,40 @@
     },
     {
       "value": ""
+    }
+  ],
+  "session": [
+    {
+      "value": "\ufeffred",
+      "reads": "red"
+    },
+    {
+      "value": "\ufeff#123456",
+      "reads": "#123456"
+    },
+    {
+      "value": "\ufeffnone",
+      "reads": "none"
+    },
+    {
+      "value": "\ufeffrgb(1, 2, 3)",
+      "reads": "rgb(1, 2, 3)"
+    },
+    {
+      "value": "\ufeff\u0085red",
+      "reads": "red"
+    },
+    {
+      "value": "\u0085red\u001c",
+      "reads": "red"
+    },
+    {
+      "value": "\u0085\ufeffred",
+      "reads": null
+    },
+    {
+      "value": "palette",
+      "reads": null
     }
   ]
 }

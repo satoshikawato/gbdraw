@@ -1,5 +1,5 @@
 {
-  "description": "Specific-color table color domain shared by the Web parser and the Python table reader. `palette` (any letter case) draws a feature in its type's color (gbdraw/features/colors.py::TYPE_COLOR_VALUE); Default colors never take it (tests/fixtures/default_color_domain.json). The Web resolves a color name to hex with the table Python uses, with or without a browser, and rejects the names that table lacks, including names only a browser knows (currentColor, system colors).",
+  "description": "Specific-color table color domain shared by the Web parser and the Python table reader. `palette` (any letter case) draws a feature in its type's color (gbdraw/features/colors.py::TYPE_COLOR_VALUE); Default colors never take it (tests/fixtures/default_color_domain.json). The Web resolves a color name to hex with the table Python uses, with or without a browser, and rejects the names that table lacks, including names only a browser knows (currentColor, system colors). Both read a value without the spaces Python's str.strip() takes around it: U+0085 and U+001C to U+001F go, U+FEFF stays. `session`: a rule color stored in a Session (`config.rules`), which the Web Load and the CLI replay of a Session 27-30 read as every Session paint is read, with JavaScript's trim and then this check; `reads` is the value the check reads, or null when the check refuses it.",
   "valid": [
     { "value": "none", "normalized": "none" },
     { "value": "NONE", "normalized": "none" },
@@ -11,7 +11,13 @@
     { "value": "#A1B2C3", "normalized": "#a1b2c3" },
     { "value": "red", "normalized": "#ff0000" },
     { "value": "Grey", "normalized": "#808080" },
-    { "value": "DarkGrey", "normalized": "#a9a9a9" }
+    { "value": "DarkGrey", "normalized": "#a9a9a9" },
+    { "value": "\u0085red", "normalized": "#ff0000" },
+    { "value": "red\u001c", "normalized": "#ff0000" },
+    { "value": "\u0085none", "normalized": "none" },
+    { "value": "\u001f#123456", "normalized": "#123456" },
+    { "value": "\u0085Palette", "normalized": "palette" },
+    { "value": "\u00a0red\u3000", "normalized": "#ff0000" }
   ],
   "invalid": [
     { "value": "notacolor" },
@@ -24,6 +30,21 @@
     { "value": "#abcd" },
     { "value": "#12" },
     { "value": "rgb(1,2,3)" },
-    { "value": "light green" }
+    { "value": "light green" },
+    { "value": "\ufeffred" },
+    { "value": "red\ufeff" },
+    { "value": "\ufeffnone" },
+    { "value": "\ufeff#123456" },
+    { "value": "\ufeffpalette" }
+  ],
+  "session": [
+    { "value": "\ufeffred", "reads": "red" },
+    { "value": "red\ufeff", "reads": "red" },
+    { "value": "\ufeffpalette", "reads": "palette" },
+    { "value": "\u0085none", "reads": "none" },
+    { "value": "\ufeff\u0085#123456", "reads": "#123456" },
+    { "value": "\u00a0red\u3000", "reads": "red" },
+    { "value": "\u0085\ufeffred", "reads": null },
+    { "value": "rgb(1, 2, 3)", "reads": null }
   ]
 }

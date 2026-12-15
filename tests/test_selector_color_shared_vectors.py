@@ -14,6 +14,7 @@ from gbdraw.api.diagram import resolve_feature_inputs
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.colors import DECIMAL_DIGIT_ZEROS, is_user_color, load_default_colors, read_color_table
 from gbdraw.labels.filtering import get_label_text, preprocess_label_filtering
+from gbdraw.session_io import _append_gui_color_args
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SELECTOR_CASES = json.loads(
@@ -78,7 +79,42 @@ def test_specific_color_table_rejects_colors_outside_the_shared_domain(
 ) -> None:
     with pytest.raises(ValidationError, match=r"line 2") as error:
         read_color_table(_write_table(tmp_path, entry["value"]))
-    assert entry["value"] in str(error.value)
+    assert repr(entry["value"]) in str(error.value)
+
+
+def _replayed_color_tables(tmp_path: Path, *, colors: dict, rules: list) -> dict[str, Path]:
+    # The tables the CLI replay of a Session 27-30 writes for its draft colors, by option.
+    run_args: list[str] = []
+    session = {"format": "gbdraw-session", "version": 30, "config": {"palette": "default", "colors": colors, "rules": rules}}
+    _append_gui_color_args(run_args, [], session=session, temp_dir=tmp_path)
+    return {option: Path(run_args[run_args.index(option) + 1]) for option in ("-d", "-t") if option in run_args}
+
+
+@pytest.mark.parametrize("entry", COLOR_DOMAIN["session"], ids=lambda entry: repr(entry["value"]))
+def test_session_rule_color_replays_as_the_web_load_reads_it(tmp_path: Path, entry: dict) -> None:
+    # A Session paint is read with JavaScript's trim and then the table check, as the Web Load and Generate read it
+    # (tests/web/color-utils.test.mjs reads the same vectors).
+    rule = {"feat": "CDS", "qual": "product", "val": "x", "color": entry["value"], "cap": ""}
+    table = _replayed_color_tables(tmp_path, colors={}, rules=[rule])["-t"]
+    if entry["reads"] is None:
+        with pytest.raises(ValidationError, match="Invalid color"):
+            read_color_table(str(table))
+        return
+    colors = read_color_table(str(table))
+    assert colors is not None
+    assert [color.strip() for color in colors["color"]] == [entry["reads"]]
+
+
+@pytest.mark.parametrize("entry", DEFAULT_COLOR_DOMAIN["session"], ids=lambda entry: repr(entry["value"]))
+def test_session_draft_color_replays_as_the_web_load_reads_it(tmp_path: Path, entry: dict) -> None:
+    table = _replayed_color_tables(tmp_path, colors={"CDS": entry["value"]}, rules=[])["-d"]
+    if entry["reads"] is None:
+        with pytest.raises(ValidationError, match="Invalid color"):
+            resolve_feature_inputs(color_table=None, default_colors=load_default_colors(str(table)), feature_visibility_table=None)
+        return
+    assert table.read_text(encoding="utf-8").split("\t")[1].strip() == entry["reads"]
+    defaults = load_default_colors(str(table))
+    resolve_feature_inputs(color_table=None, default_colors=defaults, feature_visibility_table=None)
 
 
 @pytest.mark.parametrize("entry", DEFAULT_COLOR_DOMAIN["valid"], ids=lambda entry: entry["value"])
