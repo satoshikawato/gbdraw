@@ -17,6 +17,7 @@ from typing import Any, Iterator, Literal, Mapping, NamedTuple, Sequence, TypedD
 from gbdraw.api.record_planning import cli_input_record_key
 from gbdraw.api.requests import EXPANDED_RECORD_KEY_SEPARATOR
 from gbdraw.exceptions import ValidationError
+from gbdraw.io.filenames import safe_embedded_filename
 from gbdraw.session_drawings import (
     DraftConfig, drawing_names_view, session_with_stored_settings_replaced,
 )
@@ -250,15 +251,26 @@ def cli_table_file_names(session: Mapping[str, object]) -> dict[str, str]:
     """The file each table option of the Session's command (``-d``, ``-t``, ``--label_whitelist``,
     ``--qualifier_priority``) read, by the resource of the table the request reads from it. The CLI writer stores
     these names in ``webFiles.resourceOriginalNames``, as Web Generate stores the name of a table's card file: a
-    later Web Save keeps them, while the slot's Web binding follows the File card."""
+    later Web Save keeps them, while the slot's Web binding follows the File card.
 
-    request = session.get("renderRequest")
+    A file is named as it was given ("my priority.tsv"): by the Web file binding of its slot, the File card the CLI
+    writer binds to that file, when the card holds it (the CLI file binding stores that name sanitized for a file
+    path, "my_priority.tsv"); else (a Session 31-45, which binds no card, or a card holding a file picked after the
+    command) by the CLI file binding, the one name stored for it."""
+
+    request, web_files = session.get("renderRequest"), session.get("webFiles")
+    cards = web_files.get("bindings") if isinstance(web_files, Mapping) else None
     names: dict[str, str] = {}
     for slot, name in _cli_file_bindings(session):
         if (table := _CLI_TABLE_BINDING_SLOT.fullmatch(slot)) and (
             table_id := _request_table_resource_id(request, table.group(1))
         ):
-            names.setdefault(table_id, name)
+            card = cards.get(table.group(1)) if isinstance(cards, Mapping) else None
+            given = card.get("name") if isinstance(card, Mapping) else None
+            names.setdefault(
+                table_id,
+                given if isinstance(given, str) and safe_embedded_filename(given, fallback="file") == name else name,
+            )
     return names
 
 
