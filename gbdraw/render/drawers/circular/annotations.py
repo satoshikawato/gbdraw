@@ -523,12 +523,17 @@ def _meets_parts(near: Sequence[BoxedPart], reach: Aabb, obstacle: _IndexedLabel
     return obstacle.box is not None and reach.intersects(obstacle.box) and boxed_parts_meet(near, obstacle.parts)
 
 
+# More than any count of labels and leader segments a place meets (``_ObstacleIndex.conflicts``): a place where the
+# drawer refuses the label's backing ranks after every place where it does not, and among those by its count.
+_BACKING_REFUSED = sys.maxsize // 2
+
+
 class _ObstacleIndex:
     """What a label's letters meet: an obstacle label's parts within ``clearance``, or one of its leader segments
     within its own; parts met by several parts of a curved label count once. ``conflicts`` is the placer's cost:
     the labels whose parts the letters meet plus the leader segments they meet, so a place over a label's letters
-    and its leader costs more than one over a leader alone, and the labels that keep its backing off
-    (``backing_kept_off``) and its letters do not meet. ``overlaps`` counts the labels the letters overlap, with
+    and its leader costs more than one over a leader alone, and a place where the drawer refuses the label's backing
+    (``backing_kept_off``) more than any place where it does not. ``overlaps`` counts the labels the letters overlap, with
     no clearance kept, each once, whether its parts, its leader or both are met (OV-3015, OV-3016; one per label,
     as in Linear), and says whether a feature label's letters are among them (OV-3017). ``add`` takes a label placed
     since, so a track's labels are boxed once each, not once per later label (OV-2664). The labels it measures stand
@@ -567,24 +572,22 @@ class _ObstacleIndex:
 
     def conflicts(self, label: CircularAnnotationLabel, skip: int | None = None, *, most: int | None = None) -> int:
         """The placer's cost of ``label`` (see the class): the labels whose parts its letters, grown by the clearance,
-        meet and the leader segments they meet within it; and, where the drawer would back the label but its backing
-        meets another label (``backing_kept_off``), the labels its backing meets that its letters do not (OV-4317).
-        The obstacle at index ``skip`` is not counted. With
+        meet and the leader segments they meet within it; ``_BACKING_REFUSED`` more where the drawer would back the
+        label but its backing meets another label (``backing_kept_off``, OV-4317), so the label is drawn unbacked over
+        the leader lines behind its letters and warned: a place where it is backed, or needs no backing, ranks before
+        it, however many leader lines it hides (OV-4448). The obstacle at index ``skip`` is not counted. With
         ``most``, counting stops once the cost is above it: a result above ``most`` is only known to be at least
         that."""
 
-        letters: set[int] = set()
         leaders = False
         total = 0
-        for at, (parts, segments) in enumerate(self._hits(label, self._obstacles.clearance, skip)):
-            if parts:
-                letters.add(at)
+        for parts, segments in self._hits(label, self._obstacles.clearance, skip):
             leaders = leaders or segments > 0
             total += int(parts) + segments
             if most is not None and total > most:
                 return total
         # A leader the letters meet (``overlaps`` keeps no clearance) is met within the clearance too.
-        return total + len(self.backing_kept_off(label, skip=skip) - letters) if leaders else total
+        return total + _BACKING_REFUSED if leaders and self.backing_kept_off(label, skip=skip) else total
 
     def backing_kept_off(
         self, label: CircularAnnotationLabel, met: _Overlaps | None = None, skip: int | None = None
