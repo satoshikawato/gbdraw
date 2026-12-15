@@ -228,6 +228,41 @@ def fold_qualifier_key(key: object) -> str:
     return str(key).strip().lower()
 
 
+# The folded keys of each layout of qualifier keys (string keys in order) met so far, and whether no two of them
+# fold alike; None for a layout of distinct keys that are folded already. A file holds a few layouts, each read on
+# many features.
+_FOLDED_LAYOUTS: dict[tuple[object, ...], tuple[tuple[str, ...], bool] | None] = {}
+_FOLDED_LAYOUTS_LIMIT = 4096
+_UNSEEN_LAYOUT = ((), False)
+
+
+def fold_qualifiers(qualifiers: Mapping) -> Mapping[str, object]:
+    """A feature's qualifiers by folded key (``fold_qualifier_key``), each with its raw values (read them with
+    ``normalize_qualifier_values``); read-only, it may be ``qualifiers`` itself. The values of keys that fold alike
+    join in key order, at the place of the first of them. The one producer of this map: Generate's color matcher
+    (``iter_specific_color_rules``) and the Web's rule payload (``build_feature_selector_values``) read it, so a rule
+    matches a feature in the editor exactly when Generate colors it."""
+    keys = tuple(qualifiers)
+    layout = _FOLDED_LAYOUTS.get(keys, _UNSEEN_LAYOUT)
+    if layout is _UNSEEN_LAYOUT:
+        folded_keys = tuple(fold_qualifier_key(key or "") for key in keys)
+        distinct = len(set(folded_keys)) == len(folded_keys)
+        layout = None if distinct and folded_keys == keys else (folded_keys, distinct)
+        if len(_FOLDED_LAYOUTS) < _FOLDED_LAYOUTS_LIMIT and all(type(key) is str for key in keys):
+            _FOLDED_LAYOUTS[keys] = layout
+    if layout is None:
+        return qualifiers
+    names, distinct = layout
+    if distinct:
+        return dict(zip(names, qualifiers.values()))
+    folded: dict[str, object] = {}
+    for name, raw_values in zip(names, qualifiers.values()):
+        if name in folded:
+            raw_values = [*normalize_qualifier_values(folded[name]), *normalize_qualifier_values(raw_values)]
+        folded[name] = raw_values
+    return folded
+
+
 def get_qualifier_values(qualifiers: dict, qualifier_key: str) -> list[str]:
     """The values of the first qualifier whose key folds as ``qualifier_key`` does (``fold_qualifier_key``)."""
     wanted = fold_qualifier_key(qualifier_key)
@@ -282,12 +317,6 @@ def _iter_color_rule_sets(color_map: dict, feature_type: str):
     wildcard_rules = color_map.get("*")
     if wildcard_rules:
         yield wildcard_rules
-
-
-def _unpack_color_rule(rule) -> tuple[Any, str, Optional[str]]:
-    if len(rule) >= 3:
-        return rule[0], rule[1], rule[2]
-    return rule[0], rule[1], None
 
 
 # A rule list of one feature type and key with at least this many rules is
@@ -401,6 +430,10 @@ class ColorRuleList(list):
         return [self[position] for position in sorted(positions)]
 
 
+# The keys of a color rule that read the feature's selector, not a qualifier.
+_SELECTOR_RULE_KEYS = frozenset({"hash", "record_location", "location"})
+
+
 def iter_specific_color_rules(feature, color_map, record_id=None, *, selector=None, instance):
     """Yield matching rules and their stable renderer precedence rank.
 
@@ -410,17 +443,20 @@ def iter_specific_color_rules(feature, color_map, record_id=None, *, selector=No
     feature without one): a rule naming the instance colors that feature only,
     and `<id>@record-1` does not name `<id>@record-10`.
 
-    Keys compare folded (``fold_qualifier_key``; the color map is keyed so). Two qualifiers of the feature whose
-    keys fold alike are one key, read as the first of them, its values and its rank, as ``get_qualifier_values``
-    reads it.
+    The rank counts the keys hash, record_location, each of the feature's folded qualifiers (``fold_qualifiers``),
+    and location, in this order, and a `*` rule comes after them all, whichever keys the rules name. Keys compare
+    folded (``fold_qualifier_key``; the color map is keyed so). The feature's qualifiers are folded only when a rule
+    set names a qualifier, or to rank a match that counts them.
     """
     feature_type = get_feature_type(feature)
-    qualifiers: dict[str, object] = {}
-    for qualifier, raw_values in get_feature_qualifiers(feature).items():
-        qualifiers.setdefault(fold_qualifier_key(qualifier), raw_values)
-    keys = ["hash", "record_location", *qualifiers, "location"]
+    qualifiers: Mapping[str, object] | None = None
     for rules in _iter_color_rule_sets(color_map, feature_type):
-        offset = 0 if rules is color_map.get(feature_type) else len(keys)
+        if qualifiers is None and not _SELECTOR_RULE_KEYS.issuperset(rules):
+            qualifiers = fold_qualifiers(get_feature_qualifiers(feature))
+        specific = rules is color_map.get(feature_type)
+        read: Mapping[str, object] = qualifiers if qualifiers is not None else {}
+        keys = ("hash", "record_location", *read, "location")
+        last = len(keys) - 1
         for index, key in enumerate(keys):
             if key not in rules:
                 continue
@@ -432,17 +468,24 @@ def iter_specific_color_rules(feature, color_map, record_id=None, *, selector=No
             elif index == 1:
                 value = selector.get("record_location") if selector is not None else get_feature_record_location_str(feature, record_id)
                 values = [value] if value else []
-            elif index == len(keys) - 1:
+            elif index == last:
                 value = selector.get("location") if selector is not None else get_feature_location_str(feature)
                 values = [value] if value else []
             else:
-                values = normalize_qualifier_values(qualifiers[key])
+                values = normalize_qualifier_values(read[key])
             rule_list = rules[key]
             candidates = rule_list.candidates([*values, *whole]) if isinstance(rule_list, ColorRuleList) else rule_list
             for rule in candidates:
-                pattern, color, caption = _unpack_color_rule(rule)
-                if any(pattern.search(value) for value in values) or any(pattern.fullmatch(value) for value in whole):
-                    yield color, caption, offset + index
+                pattern = rule[0]
+                if any(map(pattern.search, values)) or (whole and any(map(pattern.fullmatch, whole))):
+                    color, caption = rule[1], rule[2] if len(rule) >= 3 else None
+                    if specific and index < last:
+                        yield color, caption, index
+                        continue
+                    if qualifiers is None:
+                        qualifiers = fold_qualifiers(get_feature_qualifiers(feature))
+                    width = len(qualifiers) + 3
+                    yield color, caption, (0 if specific else width) + (width - 1 if index == last else index)
 
 
 def find_specific_color_rule(feature, color_map, record_id=None, *, selector=None, instance):
@@ -468,14 +511,10 @@ def build_feature_selector_values(
     record_id: Optional[str] = None,
 ) -> dict[str, object]:
     qualifiers: dict[str, list[str]] = {}
-    for key, values in get_feature_qualifiers(feature).items():
-        normalized_key = fold_qualifier_key(key or "")
-        if not normalized_key:
-            continue
-        normalized_values = normalize_qualifier_values(values)
-        if not normalized_values:
-            continue
-        qualifiers.setdefault(normalized_key, []).extend(normalized_values)
+    for key, raw_values in fold_qualifiers(get_feature_qualifiers(feature)).items():
+        values = normalize_qualifier_values(raw_values)
+        if key and values:
+            qualifiers[key] = values
 
     selector: dict[str, object] = {"qualifiers": qualifiers}
     feature_hash = get_feature_hash(feature, record_id)

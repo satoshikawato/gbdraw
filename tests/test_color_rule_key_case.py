@@ -9,11 +9,16 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from Bio.Seq import Seq
+from Bio.SeqFeature import FeatureLocation, SeqFeature
+from Bio.SeqRecord import SeqRecord
 from pandas import DataFrame
 
 from gbdraw import cli
 from gbdraw.features.colors import build_specific_color_rules
-from gbdraw.features.selector_values import iter_specific_color_rules
+from gbdraw.features.selector_values import find_specific_color_rule, iter_specific_color_rules
+from gbdraw.io.colors import read_color_table
+from gbdraw.web_support.feature_metadata import extract_features_from_records_payload
 from gbdraw.web_support.rule_matching import evaluate_rules_json
 
 REPO = Path(__file__).resolve().parents[1]
@@ -48,6 +53,9 @@ def test_a_color_table_key_in_another_letter_case_colors_the_feature_and_adds_it
     # COX1 and its Legend swatch, and the Legend row with the caption as written.
     assert len(re.findall(f'fill="{FILL}"', svg)) == 2
     assert f'data-legend-key="{caption}"' in svg
+    # The table keeps the key as written; only the match folds it.
+    color_table = read_color_table(str(table))
+    assert color_table is not None and list(color_table["qualifier_key"]) == [key]
 
 
 def _cox1(qualifiers: dict[str, list[str]] | None = None) -> dict[str, object]:
@@ -71,12 +79,19 @@ def test_the_web_rule_evaluation_matches_a_key_in_any_letter_case(key: str) -> N
     assert result["matches"] == [[0, 1]]
 
 
-def _ranks(qualifiers: dict[str, list[str]], keys: list[str]) -> list[tuple[str, int]]:
-    rules = build_specific_color_rules(DataFrame([
-        dict(feature_type="CDS", qualifier_key=key, value=".", color=key, caption="") for key in keys
-    ]))
+def _ranks(qualifiers: dict[str, list[str]], keys: list[str], value: str = ".") -> list[tuple[str, int]]:
+    table = DataFrame([dict(feature_type="CDS", qualifier_key=key, value=value, color=key, caption="") for key in keys])
+    rules = build_specific_color_rules(table)
+    # The table keeps the key as written (the Legend and the editor show it); only the compiled rules fold it.
+    assert list(table["qualifier_key"]) == keys
+    return _matched(qualifiers, rules)
+
+
+def _matched(qualifiers: dict[str, list[str]], rules: dict) -> list[tuple[str, int]]:
     feature = SimpleNamespace(type="CDS", qualifiers=qualifiers)
-    return [(color, rank) for color, _, rank in iter_specific_color_rules(feature, rules, "r", instance=None)]
+    selector = {"hash": "h", "record_location": "r:1..9:+", "location": "1..9"}
+    return [(color, rank) for color, _, rank in iter_specific_color_rules(feature, rules, "r", selector=selector,
+                                                                          instance=None)]
 
 
 def test_a_feature_qualifier_key_in_another_letter_case_meets_the_rule_and_keeps_its_rank() -> None:
@@ -84,6 +99,40 @@ def test_a_feature_qualifier_key_in_another_letter_case_meets_the_rule_and_keeps
     # feature's qualifier order: hash, record_location, then each qualifier, then location.
     assert _ranks({"gene": ["COX1"], "Product": ["x"]}, ["PRODUCT", "gene"]) == [("gene", 2), ("PRODUCT", 3)]
     assert _ranks({"gene": ["COX1"], "product": ["x"]}, ["product", "gene"]) == [("gene", 2), ("product", 3)]
-    # Two keys of a feature that fold alike are one key, read as the first of them (its values and its rank),
-    # as every other reader takes the first key that folds alike.
-    assert _ranks({"Note": ["a"], "gene": ["g"], "note": ["b"]}, ["note"]) == [("note", 2)]
+    # Two keys of a feature that fold alike are one key at the first one's place, holding the values of both in
+    # key order, as the Web's rule payload (`selector.qualifiers`) holds them.
+    assert _ranks({"Note": ["a"], "gene": ["g"], "note": ["b"]}, ["note"], "^b$") == [("note", 2)]
+    assert _ranks({"Note": ["a"], "gene": ["g"], "note": ["b"]}, ["Note"], "^a$") == [("Note", 2)]
+
+
+@pytest.mark.parametrize("key", ["Note", "note"])
+@pytest.mark.parametrize("value", ["alpha", "beta"])
+def test_generate_colors_a_feature_with_keys_that_fold_alike_exactly_when_the_web_rule_evaluation_matches_it(
+    key: str, value: str
+) -> None:
+    # A GFF3 line `Note=alpha;note=beta`: Generate reads the feature, the Web editor its payload.
+    feature = SeqFeature(FeatureLocation(0, 9, strand=1), type="CDS",
+                         qualifiers={"Note": ["alpha"], "note": ["beta"], "locus_tag": ["T1"]})
+    record = SeqRecord(Seq("ATGAAATAA"), id="NC_1", features=[feature])
+    [payload] = extract_features_from_records_payload([record], selected_features=["CDS"])["features"]
+    item = {"type": "CDS", "record": "NC_1", "qualifiers": payload["qualifiers"], "selector": payload["selector"],
+            "label": ""}
+    rules = build_specific_color_rules(DataFrame([
+        dict(feature_type="CDS", qualifier_key=key, value=f"^{value}$", color="#ff0000", caption="c")]))
+    generate = list(iter_specific_color_rules(feature, rules, "NC_1", instance=None))
+    result = json.loads(evaluate_rules_json(
+        json.dumps([item]), json.dumps([{"feat": "CDS", "qual": key, "val": f"^{value}$"}]), "color"))
+    assert find_specific_color_rule(feature, rules, "NC_1", instance=None) == ("#ff0000", "c")
+    assert result["matches"] == [[0]]
+    assert result["priorities"] == [[rank for _, _, rank in generate[:1]]]
+
+
+def test_a_rank_does_not_depend_on_which_keys_the_table_names() -> None:
+    # The Web keeps each rule's rank per feature across evaluations of different rule lists, so a key's rank is the
+    # same whether or not the table also names a qualifier: here location after the two keys, a `*` rule after all.
+    qualifiers = {"gene": ["COX1"], "Product": ["x"]}
+    assert _ranks(qualifiers, ["location"]) == [("location", 4)]
+    assert _ranks(qualifiers, ["location", "gene"]) == [("gene", 2), ("location", 4)]
+    rules = build_specific_color_rules(DataFrame([dict(feature_type="*", qualifier_key=key, value=".", color=key,
+                                                       caption="") for key in ("hash", "location")]))
+    assert _matched(qualifiers, rules) == [("hash", 5), ("location", 9)]
