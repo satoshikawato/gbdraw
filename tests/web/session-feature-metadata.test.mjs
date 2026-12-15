@@ -74,6 +74,8 @@ await copyModule(
 );
 await copyModule('gbdraw/web/js/services/diagram-worker-protocol.js', 'services/diagram-worker-protocol.js');
 await copyModule('gbdraw/web/js/utils/error-normalization.js', 'utils/error-normalization.js');
+// error-normalization.js lists the items of a list that leaves some out with this leaf.
+await copyModule('gbdraw/web/js/utils/limited-list.js', 'utils/limited-list.js');
 // error-normalization.js reads Python's figure length units from the generated mode profiles.
 await copyModule('gbdraw/web/js/mode-profiles.generated.js', 'mode-profiles.generated.js');
 await copyModule('gbdraw/web/js/mode-slice-defaults.generated.js', 'mode-slice-defaults.generated.js');
@@ -106,7 +108,8 @@ await copyModule('gbdraw/web/js/services/preview-affordances.js', 'services/prev
 await copyModule('gbdraw/web/js/config.js', 'config.js');
 // The Legend naming rule and the key mirror of the color rules, which the Legend reader and the admission import.
 for (const name of ['services/legend-row-names.js', 'services/specific-color-rules.js', 'services/file-imports.js', 'services/card-row-marks.js',
-  'services/rule-matchers.js', 'services/feature-selector.js', 'utils/color-utils.js', 'utils/i18n.js', 'utils/named-colors.js', 'utils/tsv-cell.js']) {
+  'services/rule-matchers.js', 'services/feature-selector.js', 'utils/color-utils.js', 'utils/i18n.js', 'utils/named-colors.js', 'utils/tsv-cell.js',
+  'utils/typed-list.js']) {
   await copyModule(`gbdraw/web/js/${name}`, name);
 }
 

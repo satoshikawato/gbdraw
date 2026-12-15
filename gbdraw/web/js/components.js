@@ -17,13 +17,13 @@ import { normalizeUserFacingError, operationErrorTitle, generationRecoveryGuidan
 import { italicSegments } from './utils/markup-preview.js';
 import { parseMarkupInertly } from './utils/inert-markup.js';
 import { msg, t, textParts, tm, uiLocale } from './utils/i18n.js';
-import { limitedList, moreLine } from './utils/limited-list.js';
+import { limitedList, listWithMoreText, moreLine } from './utils/limited-list.js';
 import { placeTooltip } from './utils/tooltip-placement.js';
 import { detectedTopologyNote } from './services/record-display-model.js';
 import { specificRuleHasQualifier } from './services/specific-color-rules.js';
 
 import { getLinearSourceDefaultDefinition, getLinearSourceDefaultSubtitle, resolveLinearRecordEffectiveDefinition } from './services/linear-sources.js';
-import { SETTINGS_SECTIONS, settingsEntriesOf, settingsEntryOf, settingsSectionElement, settingsScrollOwner, settingsShortText, settingsView } from './services/settings-sections.js';
+import { SETTINGS_SECTIONS, settingsEntriesOf, settingsEntryName, settingsEntryOf, settingsSectionElement, settingsScrollOwner, settingsShortText, settingsView } from './services/settings-sections.js';
 import { SETTING_NOTE_APPLIES, SETTING_NOTE_ONE_CIRCLE_CHANGE, settingApplicationNote, settingClassNote, settingClockLabel } from './services/setting-application.js';
 import { prefetchPyodideBootAssets } from './services/pyodide-assets.js';
 import { isInputFileRef } from './services/history-files.js';
@@ -382,8 +382,9 @@ export const settingsSection = (element, { value }) => {
 // section through `reveal`, the pane's one way to open a section by its key.
 // The text shown for a hovered or keyboard-focused button (the section title,
 // or the words of a switch or of the close button) is the index's own: each
-// button is named by its aria-label ("Go to <title>" for an entry; the
-// section's own disclosure keeps the bare title), so the text is hidden from
+// button is named by its aria-label (`settingsEntryName`: "Go to" and the
+// short name in the rail, the title in the stacked row; the section's own
+// disclosure keeps the bare title), so the text is hidden from
 // assistive technology and no `title` attribute repeats it. When the rail
 // column scrolls, the text of a hovered entry goes and the text of the focused
 // entry follows it.
@@ -573,7 +574,7 @@ export const SettingsSectionIndex = {
       nextTick(mark);
     });
 
-    return { rail, entries, marked, tip, tipElement, root, inset, activate, showRail, showStacked, closeDocked, onEscape, tipOn, settingsShortText };
+    return { rail, entries, marked, tip, tipElement, root, inset, activate, showRail, showStacked, closeDocked, onEscape, tipOn, settingsShortText, settingsEntryName };
   }
 };
 
@@ -927,9 +928,9 @@ export const FileUploader = {
       const items = selectedFiles.value;
       if (items.length === 0) return '';
       if (items.length === 1) return items[0]?.name || t('Selected file');
-      const firstNames = items.slice(0, 2).map((/** @type {{ name?: string }} */ file) => file?.name || t('file')).join(', ');
-      const suffix = items.length > 2 ? ` +${items.length - 2}` : '';
-      return t('{count} files: {names}', { count: items.length, names: `${firstNames}${suffix}` });
+      // The first two names, then how many more (`listWithMoreText`).
+      const names = listWithMoreText(items.slice(0, 2).map((/** @type {{ name?: string }} */ file) => file?.name || t('file')), items.length - 2);
+      return t('{count} files: {names}', { count: items.length, names });
     });
     // The label row appears above the zone once a file is chosen, and the settings above it keep changing
     // while the file is inspected. When the user picks a file with focus in the component, hold the zone

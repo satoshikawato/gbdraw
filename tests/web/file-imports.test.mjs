@@ -15,6 +15,12 @@ await writeFile(
   await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', 'tsv-cell.js'), 'utf8'),
   'utf8'
 );
+// file-imports.js cuts the Blacklist text and file at the typed list separators.
+await writeFile(
+  join(tempRoot, 'utils', 'typed-list.js'),
+  await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', 'typed-list.js'), 'utf8'),
+  'utf8'
+);
 await writeFile(join(tempRoot, 'package.json'), '{"type":"module"}\n', 'utf8');
 // specific-color-rules.js reads rule rows with the shared shape checker.
 await writeFile(
@@ -31,6 +37,12 @@ await writeFile(
 await writeFile(
   join(tempRoot, 'mode-slice-defaults.generated.js'),
   await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-slice-defaults.generated.js'), 'utf8'),
+  'utf8'
+);
+// error-normalization.js lists the items of a list that leaves some out with this leaf.
+await writeFile(
+  join(tempRoot, 'utils', 'limited-list.js'),
+  await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', 'limited-list.js'), 'utf8'),
   'utf8'
 );
 // error-normalization.js reads Python's figure length units from the generated mode profiles.

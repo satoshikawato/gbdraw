@@ -2,6 +2,9 @@
 import { normalizeDefaultColor, normalizeSpecificRuleColor } from '../utils/color-utils.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { normalizeTsvCell } from '../utils/tsv-cell.js';
+import {
+  endsWithTypedListSeparator, splitTypedList, splitTypedListKeepingSeparators, trimTypedListItem, trimTypedListStart
+} from '../utils/typed-list.js';
 import { CARD_ROW_MARKS } from './card-row-marks.js';
 /** @import { CardRowMarks } from './card-row-marks.js' */
 
@@ -255,13 +258,12 @@ export const parseWhitelistRules = (text, { legacyRows = false } = {}) => {
   return { rules, count: rules.length, repairs: repairs || [] };
 };
 
-/** @param {string} text */
+/**
+ * The words of a Blacklist file, read as the Blacklist text is (a typed list, `splitTypedList`).
+ * @param {string} text
+ */
 export const parseBlacklistWords = (text) => {
-  const words = text
-    .split(/[\r\n,]+/)
-    .map((word) => word.trim())
-    .filter((word) => word);
-
+  const words = splitTypedList(text);
   return { words, count: words.length };
 };
 
@@ -348,8 +350,8 @@ export const withoutImportedDefaultColors = (current, imported, paletteColors) =
  * @param {readonly string[]} words
  */
 const blacklistWithWords = (before, words) => {
-  const existing = before ? before.trim() : '';
-  const separator = existing && !existing.endsWith(',') ? ', ' : '';
+  const existing = before ? trimTypedListItem(before) : '';
+  const separator = existing && !endsWithTypedListSeparator(existing) ? ', ' : '';
   return existing + separator + words.join(', ');
 };
 
@@ -365,22 +367,24 @@ export const withImportedBlacklistWords = (text, words) => (words.length > 0
 /**
  * The Blacklist text without a file's words: the text before when it is
  * unchanged since, else the text with each of the words (its last occurrence
- * and the separator before it) taken out.
+ * and the separator before it) taken out. The words are read as the text is
+ * (`splitTypedList`), so a word an older Session stored under an earlier rule
+ * (OV-2792: 'a،b' was one word) is taken out item by item.
  * @param {string} text
  * @param {Readonly<ImportedBlacklist>} imported
  */
 export const withoutImportedBlacklistWords = (text, { words, before }) => {
   if (text === blacklistWithWords(before, words)) return before;
-  const parts = text.split(/([,\n])/);
-  [...words].reverse().forEach((word) => {
+  const parts = splitTypedListKeepingSeparators(text);
+  words.flatMap(splitTypedList).reverse().forEach((word) => {
     let at = -1;
     for (let index = parts.length - 1; index >= 0 && at < 0; index -= 2) {
-      if (parts[index].trim() === word) at = index;
+      if (trimTypedListItem(parts[index]) === word) at = index;
     }
     if (at > 0) parts.splice(at - 1, 2);
     else if (at === 0 && parts.length > 1) {
       parts.splice(0, 2);
-      parts[0] = parts[0].replace(/^\s+/, '');
+      parts[0] = trimTypedListStart(parts[0]);
     } else if (at === 0) parts[0] = '';
   });
   return parts.join('');

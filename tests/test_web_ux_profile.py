@@ -92,7 +92,7 @@ def test_first_linear_tutorial_controls_have_stable_accessible_selectors() -> No
     for name in (
         "Set no comparison",
         "Run LOSAT for all adjacent pairs",
-        "Use uploaded BLAST TSV for all adjacent pairs",
+        "Upload BLAST TSV for all adjacent pairs",
     ):
         assert f'aria-label="{name}"' in index
     command_group = index[
@@ -340,15 +340,15 @@ def test_losatn_tutorial_controls_and_match_popup_are_accessible() -> None:
 
     assert (
         ':aria-label="t(\'Raw LOSAT filename for #{from} to #{to}\', '
-        '{ from: pair.queryCard + 1, to: pair.subjectCard + 1 })"' in index
+        '{ from: linearRecordNumber(pair.queryCard), to: linearRecordNumber(pair.subjectCard) })"' in index
     )
     assert (
         ':aria-label="t(\'Save Raw LOSAT TSV for #{from} to #{to}\', '
-        '{ from: pair.queryCard + 1, to: pair.subjectCard + 1 })"' in index
+        '{ from: linearRecordNumber(pair.queryCard), to: linearRecordNumber(pair.subjectCard) })"' in index
     )
     assert (
         ':data-input-aria-label="t(\'BLAST TSV for #{from} to #{to}\', '
-        '{ from: pair.queryCard + 1, to: pair.subjectCard + 1 })"' in index
+        '{ from: linearRecordNumber(pair.queryCard), to: linearRecordNumber(pair.subjectCard) })"' in index
     )
     assert 'label="BLAST TSV"' in index
     assert ':data-linear-comparison-pair-upload="pair.edgeKey"' in index

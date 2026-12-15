@@ -67,7 +67,14 @@
     .group-heading { font-size: max(11px, var(--ui-text-floor, 0px)); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ui-muted); }
     .input-label { @apply flex items-center gap-1; margin-bottom: 3px; font-size: max(12px, var(--ui-text-floor, 0px)); font-weight: 500; line-height: 1.3; color: var(--ui-text-2); }
     .ui-hint { font-size: max(11px, var(--ui-text-floor, 0px)); line-height: 1.45; color: var(--ui-muted); }
-    .markup-preview { @apply mt-0.5 text-slate-600; font-size: max(11px, var(--ui-text-floor, 0px)); overflow-wrap: anywhere; }
+    /* Text that names the user's own things (a file, a record, a feature, a title they typed) or holds a long link:
+       a word breaks inside only when it is wider than its line, so a name that fits a line moves to the next line
+       whole (OV-4417). The one owner of that rule: every such element takes this class. break-all stays only on code
+       and sequences, which are shown in monospace (tests/web/text-wrap-owner.test.mjs). In Japanese the page breaks
+       between phrases (:lang(ja) in index.html); the class replaces its inherited overflow-wrap, so a name too wide
+       for its line still breaks there. */
+    .long-word-wrap { overflow-wrap: anywhere; }
+    .markup-preview { @apply mt-0.5 text-slate-600 long-word-wrap; font-size: max(11px, var(--ui-text-floor, 0px)); }
     /* A File-level names block its card does not show stays while the focus is in it, so
        clearing its last value does not remove the field being edited; the record's names
        take its place when the focus leaves. A card shows one names block. */
@@ -168,8 +175,10 @@
     .app-notice > i { @apply mt-0.5 shrink-0 text-sm; }
     .app-notice.is-info { @apply border-blue-200 bg-blue-50 text-blue-900; }
     .app-notice.is-warning { @apply border-amber-200 bg-amber-50 text-amber-900; }
-    /* A choice dialog shows one primary option; the others share one secondary style. */
-    .choice-option { @apply flex w-full items-start gap-2 rounded-lg border px-4 py-2 text-start text-sm font-bold transition-colors; color: var(--ui-text-2); background-color: var(--ui-surface); border-color: var(--ui-line-strong); }
+    /* A choice dialog shows one primary option; the others share one secondary style. An option's label and detail
+       may carry a user's name (a file, an annotation set): a word longer than the button breaks instead of
+       overflowing it, and a word that fits its line stays whole (long-word-wrap). */
+    .choice-option { @apply flex w-full items-start gap-2 rounded-lg border px-4 py-2 text-start text-sm font-bold transition-colors long-word-wrap; color: var(--ui-text-2); background-color: var(--ui-surface); border-color: var(--ui-line-strong); }
     .choice-option:hover { @apply bg-slate-50; }
     .choice-option > i { @apply mt-0.5 shrink-0 text-lg; }
     .choice-option.is-primary { @apply border-transparent text-white hover:bg-blue-700; background-color: var(--ui-accent); }

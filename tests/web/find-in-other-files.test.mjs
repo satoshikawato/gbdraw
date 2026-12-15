@@ -9,6 +9,7 @@ import test from 'node:test';
 const { createFindInOtherFiles } = await import('../../gbdraw/web/js/app/find-in-other-files.js');
 const { referenceWindowOf, locateLosatJobs } = await import('../../gbdraw/web/js/services/find-in-other-files.js');
 const { proposalView, windowDrafts } = await import('../../gbdraw/web/js/app/find-in-other-files/proposal.js');
+const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
 
 const record = (recordKey, recordId, length, circular = false) => ({ recordKey, recordId, length, circular });
 const FILES = [
@@ -262,20 +263,20 @@ test('the search runs one job per File and proposes the windows Python planned, 
   const [a, b] = dialog.proposal;
   assert.deepEqual([a.name, a.summary, b.name, b.summary], ['a.gb', '1 window · 2 of 3 genes', 'b.gff', '2 windows · 3 of 3 genes']);
   assert.deepEqual(a.windows.map(({ number, recordId, span, genes, ends }) => [number, recordId, span, genes, ends]), [
-    ['①', 'A', '1,234–7,654 (−)', '2 · g1 to g3', ['contig start']]
+    ['①', 'A', '1,234–7,654 (−)', '2 · g1 to g3', 'contig start']
   ]);
   assert.deepEqual([a.found, a.absent, a.partial], ['2 found in full, 0 in part, 1 not at all.', 'g2', '']);
   assert.deepEqual(b.windows.map((window) => window.number), ['①', '②']);
   assert.deepEqual(b.notSelected.map(({ ticked, number, reason }) => [ticked, number, reason]), [
     [false, '', 'Not selected: adds no gene that the selected windows do not cover.']
   ]);
-  assert.equal(dialog.count, '3 windows in 2 files');
+  assert.equal(dialog.countText, '3 windows in 2 files');
   assert.deepEqual(dialog.notCarried, ['Linear comparisons']);
 
   // Ticking the window that was not selected adds it in the order of the reference; unticking all disables Create.
   await owner.toggleWindow(b.notSelected[0].key, true);
   assert.deepEqual(owner.dialog.proposal[1].notSelected.map((window) => [window.ticked, window.number]), [[true, '③']]);
-  assert.equal(owner.dialog.count, '4 windows in 2 files');
+  assert.equal(owner.dialog.countText, '4 windows in 2 files');
   for (const file of owner.dialog.proposal) {
     for (const window of [...file.windows, ...file.notSelected]) await owner.toggleWindow(window.key, false);
   }
@@ -477,4 +478,19 @@ test('typing in Start or End counts the genes once typing pauses', async () => {
   owner.close();
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(calls.steps.filter((step) => step.step === 'reference').length, counted + 1);
+});
+
+// The ends a window reaches and the genes of a File are shown items, joined by their one owner (itemListText in utils/i18n.js).
+test('the contig ends and the gene lists of a File are joined as the UI language joins shown items', async () => {
+  const plan = { ...searchPlan(), files: [
+    filePlan('a', [planned('a', 'A', 1, 1, 9000, { genes: [1], ends: [true, true] })], [], coverage(['p1'], [], ['p2', 'p3']))
+  ] };
+  const view = () => proposalView({ plan, pairs: [], geneNames: NAMES }, { plan, counts: countsOf(plan) }, windowDrafts(plan), { a: 'a.gb' })[0];
+  assert.deepEqual([view().windows[0].ends, view().absent], ['contig start, contig end', 'g2, g3']);
+  try {
+    await setUiLocale('de', async () => ({ default: { 'contig start': 'Contig-Anfang', 'contig end': 'Contig-Ende' } }));
+    assert.deepEqual([view().windows[0].ends, view().absent], ['Contig-Anfang, Contig-Ende', 'g2, g3']);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
 });

@@ -34,7 +34,13 @@ const RAIL = {
 };
 
 const index = (page) => page.getByRole('navigation', { name: 'Settings sections' });
-const entry = (page, title) => index(page).getByRole('button', { name: `Go to ${title}`, exact: true });
+// An entry is named "Go to" and what it shows: its short name in the rail, its title in the stacked row (only its icon
+// shows there). A test names it by its title in either display.
+const shortOf = (title) => [...RAIL.circular, ...RAIL.linear].find(([, sectionTitle]) => sectionTitle === title)?.[0] ?? title;
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const entry = (page, title) => index(page).getByRole('button', {
+  name: new RegExp(`^Go to (?:${escapeRegExp(title)}|${escapeRegExp(shortOf(title))})$`)
+});
 const toRail = (page) => page.getByRole('button', { name: 'Collapse settings to icons', exact: true });
 const toStacked = (page) => page.getByRole('button', { name: 'Expand settings', exact: true });
 const closeSection = (page) => page.getByRole('button', { name: 'Close section', exact: true });
@@ -196,7 +202,7 @@ for (const mode of ['circular', 'linear']) {
     expect(await index(page).getByRole('button').evaluateAll((buttons) => buttons.map((button) => [
       button.textContent.trim(), button.getAttribute('aria-label'), button.getAttribute('title'),
       button.querySelector('i')?.getAttribute('aria-hidden')
-    ]))).toEqual(rail.map(([short, title]) => [short, `Go to ${title}`, null, 'true']));
+    ]))).toEqual(rail.map(([short]) => [short, `Go to ${short}`, null, 'true']));
     const column = await page.evaluate(() => {
       const wrap = document.querySelector('.settings-index').getBoundingClientRect();
       const buttons = Array.from(document.querySelectorAll('.settings-index button'), (button) => button.getBoundingClientRect());
@@ -295,7 +301,7 @@ test('Linear: Input docks without Comparison, Compare docks alone, and a mode ch
   await setMode(page, 'linear');
   await toRail(page).click();
   // The top of the stacked settings is Input: its card, Basic, and no Comparison.
-  expect(await paneState(page)).toMatchObject({ docked: 'input-genomes', shown: ['input-genomes', 'basic'], marked: ['Go to Input Genomes'] });
+  expect(await paneState(page)).toMatchObject({ docked: 'input-genomes', shown: ['input-genomes', 'basic'], marked: ['Go to Input'] });
   await expect(page.locator('#output-prefix')).toBeVisible();
 
   // Compare: the Comparison section alone, without the card around it.
@@ -320,13 +326,13 @@ test('Linear: Input docks without Comparison, Compare docks alone, and a mode ch
   });
   expect(compare).toEqual({ section: true, headingFocused: true, cardHeader: false,
     frame: ['0px', '0px', '0px', 'none', 'rgba(0, 0, 0, 0)'], otherContent: 0, offset: 0, width: 312, roomBeside: 0 });
-  expect(await paneState(page)).toMatchObject({ docked: 'comparison', shown: ['input-genomes', 'comparison'], marked: ['Go to Comparison'] });
+  expect(await paneState(page)).toMatchObject({ docked: 'comparison', shown: ['input-genomes', 'comparison'], marked: ['Go to Compare'] });
   await expect(page.locator('#output-prefix')).toBeHidden();
 
   // Circular has no Comparison entry: Input is docked in its place, with content on screen.
   await setMode(page, 'circular');
   await expect(page.locator('.settings-pane')).toHaveAttribute('data-settings-docked', 'input-genomes');
-  expect(await paneState(page)).toMatchObject({ display: 'rail', shown: ['input-genomes', 'basic'], marked: ['Go to Input Genomes'] });
+  expect(await paneState(page)).toMatchObject({ display: 'rail', shown: ['input-genomes', 'basic'], marked: ['Go to Input'] });
   await expect(page.locator('#output-prefix')).toBeVisible();
   // The same through a mode written by Undo or a loaded Session.
   await setMode(page, 'linear');
@@ -344,18 +350,18 @@ test('Linear: Input docks without Comparison, Compare docks alone, and a mode ch
 
   // About & Citation is the last entry and docks its card.
   await entry(page, 'About & Citation').click();
-  expect(await paneState(page)).toMatchObject({ docked: 'about', shown: ['about'], marked: ['Go to About & Citation'] });
+  expect(await paneState(page)).toMatchObject({ docked: 'about', shown: ['about'], marked: ['Go to About'] });
   expect(await sectionState(page, 'about')).toMatchObject({ open: true, headingFocused: true, offset: 0 });
 
   // Axis & Scale is one card per mode under one title: the docked entry follows the mode, in both directions.
   await entry(page, 'Axis & Scale').click();
-  expect(await paneState(page)).toMatchObject({ docked: 'circular-axis', shown: ['circular-axis'], marked: ['Go to Axis & Scale'] });
+  expect(await paneState(page)).toMatchObject({ docked: 'circular-axis', shown: ['circular-axis'], marked: ['Go to Axis'] });
   await setMode(page, 'linear');
   await expect(page.locator('.settings-pane')).toHaveAttribute('data-settings-docked', 'linear-axis');
-  expect(await paneState(page)).toMatchObject({ shown: ['linear-axis'], marked: ['Go to Axis & Scale'] });
+  expect(await paneState(page)).toMatchObject({ shown: ['linear-axis'], marked: ['Go to Axis'] });
   await page.evaluate(() => { window.__GBDRAW_APP__.selectDrawing('circular'); });
   await expect(page.locator('.settings-pane')).toHaveAttribute('data-settings-docked', 'circular-axis');
-  expect(await paneState(page)).toMatchObject({ shown: ['circular-axis'], marked: ['Go to Axis & Scale'] });
+  expect(await paneState(page)).toMatchObject({ shown: ['circular-axis'], marked: ['Go to Axis'] });
 
   // The row has no entry for About & Citation: after Expand settings from it, the row marks the section at the
   // top of the settings at once, by the rule it follows while the settings scroll.
@@ -399,7 +405,7 @@ test('the browser remembers the display and nothing else; storage that fails giv
     requestAnimationFrame(read);
   });
   await openApp(page);
-  expect(await paneState(page)).toMatchObject({ display: 'rail', docked: 'input-genomes', paneWidth: 388, marked: ['Go to Input Genomes'], stored: 'rail' });
+  expect(await paneState(page)).toMatchObject({ display: 'rail', docked: 'input-genomes', paneWidth: 388, marked: ['Go to Input'], stored: 'rail' });
   expect(await page.evaluate(() => window.__firstDisplays)).toEqual(['rail', 'rail', 'rail']);
   await toStacked(page).click();
   expect(await paneState(page)).toMatchObject({ display: 'stacked', paneWidth: 320, stored: 'stacked' });
@@ -475,9 +481,9 @@ test('a path that leads to a setting docks its section when the rail is alone', 
   const box = await definition.boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await page.getByRole('button', { name: 'Show in settings', exact: true }).click();
-  const field = page.getByLabel('Definition for sequence 1', { exact: true });
+  const field = page.getByLabel('Organism / strain for sequence 1', { exact: true });
   await expect(field).toBeFocused();
-  expect(await paneState(page)).toMatchObject({ docked: 'input-genomes', marked: ['Go to Input Genomes'] });
+  expect(await paneState(page)).toMatchObject({ docked: 'input-genomes', marked: ['Go to Input'] });
   expect(await inView(field), 'the field is inside the panel').toBe(true);
 
   // The cause of a comparison error: the Execution setting, in Compare. Its disclosure is closed first.
@@ -489,13 +495,13 @@ test('a path that leads to a setting docks its section when the rail is alone', 
   await page.getByRole('button', { name: 'Show in Comparison', exact: true }).click();
   const execution = page.getByRole('combobox', { name: 'LOSAT execution' });
   await expect(execution).toBeFocused();
-  expect(await paneState(page)).toMatchObject({ docked: 'comparison', marked: ['Go to Comparison'] });
+  expect(await paneState(page)).toMatchObject({ docked: 'comparison', marked: ['Go to Compare'] });
   expect(await inView(execution), 'the Execution setting is inside the panel').toBe(true);
   // A comparison error whose cause has no control: the Comparison section at the top, its first button focused.
   await alone();
   await page.evaluate(() => { window.__GBDRAW_APP__.errorLog = { code: 'COMPARISON_IDENTITY', stage: 'comparison' }; });
   await page.getByRole('button', { name: 'Show in Comparison', exact: true }).click();
-  expect(await paneState(page)).toMatchObject({ docked: 'comparison', marked: ['Go to Comparison'] });
+  expect(await paneState(page)).toMatchObject({ docked: 'comparison', marked: ['Go to Compare'] });
   expect(await comparisonAtTop()).toEqual({ offset: 0, focusInside: true });
   await page.evaluate(() => { window.__GBDRAW_APP__.errorLog = null; });
 
@@ -505,7 +511,7 @@ test('a path that leads to a setting docks its section when the rail is alone', 
   const key = (await visibility.getAttribute('id')).replace('linear-label-visibility-', '');
   await page.evaluate((key) => window.__GBDRAW_APP__.focusLinearLabelVisibility(key), key);
   await expect(visibility).toBeFocused();
-  expect(await paneState(page)).toMatchObject({ docked: 'titles', marked: ['Go to Titles & Record Labels'] });
+  expect(await paneState(page)).toMatchObject({ docked: 'titles', marked: ['Go to Titles'] });
   expect(await inView(visibility), 'the visibility setting is inside the panel').toBe(true);
 
   // The Circular Multi-Record Canvas setting, reached from Input: in Layout.
@@ -791,7 +797,7 @@ test('Edit pattern of a failed color rule leads to the pattern field in every di
   await loadSession(page, 'HmmtDNA_basic_circular.gbdraw');
   await entry(page, 'Colors').click();
   await page.getByLabel('Qualifier name', { exact: true }).fill('product');
-  const pattern = page.getByLabel('New color rule pattern', { exact: true });
+  const pattern = page.getByLabel('Regular expression of the new color rule', { exact: true });
   await pattern.fill('(?<enzyme>NADH)');
   await page.getByRole('button', { name: 'Add color rule', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.errorLog?.code ?? null), { timeout: 180_000 }).toBe('REGEX_SYNTAX');

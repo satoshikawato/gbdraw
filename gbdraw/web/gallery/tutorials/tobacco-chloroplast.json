@@ -735,22 +735,22 @@
                 "value": "plastome_regions"
               },
               {
-                "selector": "input[aria-label='Annotation id']",
+                "selector": "input[aria-label='Name (annotation id)']",
                 "nth": 0,
                 "value": "lsc"
               },
               {
-                "selector": "input[aria-label='Annotation id']",
+                "selector": "input[aria-label='Name (annotation id)']",
                 "nth": 1,
                 "value": "irb"
               },
               {
-                "selector": "input[aria-label='Annotation id']",
+                "selector": "input[aria-label='Name (annotation id)']",
                 "nth": 2,
                 "value": "ssc"
               },
               {
-                "selector": "input[aria-label='Annotation id']",
+                "selector": "input[aria-label='Name (annotation id)']",
                 "nth": 3,
                 "value": "ira"
               }

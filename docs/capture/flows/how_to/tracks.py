@@ -535,7 +535,7 @@ def _fit_circular_preview(
 
 def _configure_title(page: Page, title: str) -> None:
     toggle_disclosure(page.get_by_label("Titles and Record Labels", exact=True))
-    plot_title = page.get_by_role("textbox", name="Plot Title", exact=True)
+    plot_title = page.get_by_role("textbox", name="Plot Title text", exact=True)
     plot_title.fill(title)
     expect(plot_title).to_have_value(title)
     title_position = page.get_by_label("Plot Title Position", exact=True)

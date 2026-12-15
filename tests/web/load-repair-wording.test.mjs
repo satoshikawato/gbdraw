@@ -74,3 +74,41 @@ test('the names in a repair sentence are a list: "a and b" in English, the local
     await setUiLocale(SOURCE_LOCALE);
   }
 });
+
+// OV-4226: the inputs a dropped field held are one list of the UI language after the field, each name whole: the
+// first five, then how many more (`listWithMoreText`), never an English ', ' join cut at 60 characters.
+test('the inputs a dropped field held are listed whole, as the UI language lists items', async () => {
+  const long = `${'n'.repeat(70)}.gb`;
+  const names = ['phage.gb', long, 'c.gb', 'd.gb', 'e.gb', 'f.gb', 'g.gb'];
+  const held = (list) => [{ code: 'session-field-dropped', path: 'files', effect: 'dropped', names: list }];
+  assert.deepEqual(items(held(['phage.gb', 'phage.gff'])),
+    ['Session file: the field files (phage.gb and phage.gff) could not be read and was left out.']);
+  assert.deepEqual(items(held(names)),
+    [`Session file: the field files (phage.gb, ${long}, c.gb, d.gb, e.gb, and 2 more) could not be read and was left out.`]);
+  try {
+    await setUiLocale('ja', async () => ({ default: {
+      '{path} ({names})': '{path}（{names}）', '{count} more': 'ほか{count}件',
+      'Session file: the field {items} could not be read and was left out.': 'Session ファイル: フィールド {items} は読めませんでした。'
+    } }));
+    const [line] = items(held(names));
+    assert.ok(line.includes(`files（phage.gb、${long}、c.gb、d.gb、e.gb、ほか2件）`), line);
+    assert.doesNotMatch(line, /, |…/);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
+// A Session is untrusted input, so each name is bounded at the path limit (200
+// characters, as `path`) like every text field of a record, and the dialog may break a shown name after `.` and `[`
+// as it does a path (`breakPaths`, OV-3761), so a long file name fits a phone screen.
+test('each input name is bounded at the path limit, and a shown name is a place the dialog may break', () => {
+  const long = `${'n'.repeat(246)}.gb`;
+  const names = [long, 'a.gb', 'b.gb', 'c.gb', 'd.gb', 'hidden.gb'];
+  const [repair] = [{ code: 'session-field-dropped', path: 'files', effect: 'dropped', names }].map(loadRepair);
+  assert.equal(long.length, 249);
+  assert.equal(repair.names[0], `${'n'.repeat(199)}…`);
+  assert.deepEqual(repair.names.slice(1), names.slice(1));
+  const dialog = describeLoadRepairs([repair]);
+  assert.deepEqual(dialog.breakPaths, ['files', `${'n'.repeat(199)}…`, 'a.gb', 'b.gb', 'c.gb', 'd.gb'],
+    'the shown names, not the one counted as "1 more"');
+});

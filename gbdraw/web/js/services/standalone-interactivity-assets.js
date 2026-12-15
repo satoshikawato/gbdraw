@@ -4656,8 +4656,8 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     var rows = [
       ['Similarity group ID', feature && feature.orthogroup_id || ''],
       ['Similarity group name', group && (group.display_name || group.name) || ''],
-      ['Members', Number.isFinite(memberCount) && memberCount > 0 ? String(memberCount) : (group && group.member_count ? String(group.member_count) : '')],
-      ['Record coverage', Number.isFinite(recordCoverage) && recordCoverage > 0 ? String(recordCoverage) : (group && group.record_coverage_count ? String(group.record_coverage_count) : '')],
+      ['Members', matchNumberText(Number.isFinite(memberCount) && memberCount > 0 ? memberCount : (group && group.member_count) || '')],
+      ['Record coverage', matchNumberText(Number.isFinite(recordCoverage) && recordCoverage > 0 ? recordCoverage : (group && group.record_coverage_count) || '')],
       ['Protein ID', proteinId]
     ];
     return rows.filter(function (row) {
@@ -4874,7 +4874,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
       var text = groupFasta(rows, sequenceKind);
       if (!text) return;
       var count = groupFastaCount(rows, sequenceKind);
-      var suffix = count > 1 ? ' (' + count + ')' : '';
+      var suffix = count > 1 ? ' (' + numberText(count) + ')' : '';
       var feedbackKey = sequenceCopyFeedbackKey(
         options && options.feedbackContext,
         orthogroupId,
@@ -4983,7 +4983,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
         '</tr>';
     }).join('');
     return '<div class="gfi-block">' +
-      '<div class="gfi-block-title"><span>Similarity-group members</span><span>' + members.length + '</span>' + copyButton(text) + '</div>' +
+      '<div class="gfi-block-title"><span>Similarity-group members</span><span>' + numberText(members.length) + '</span>' + copyButton(text) + '</div>' +
       '<div class="gfi-table-wrap"><table class="gfi-table gfi-og-members-table">' +
       '<thead><tr><th>Record</th><th>Coordinates (+/-)</th><th>Protein ID</th><th>Product / note</th><th>Seq</th></tr></thead>' +
       '<tbody>' + body + '</tbody></table></div>' +
@@ -5380,47 +5380,51 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     var summaryRows = [];
     addMaterializedMatchRow(summaryRows, 'Query record', match.query_record_id);
     addMaterializedMatchRow(summaryRows, 'Subject record', match.subject_record_id);
-    addMaterializedMatchRow(summaryRows, 'Query interval', qInterval);
-    addMaterializedMatchRow(summaryRows, 'Query table interval', match.qtable_interval);
-    addMaterializedMatchRow(summaryRows, 'Subject interval', sInterval);
-    addMaterializedMatchRow(summaryRows, 'Subject table interval', match.stable_interval);
+    addMaterializedMatchRow(summaryRows, 'Query interval', matchIntervalText(qInterval));
+    addMaterializedMatchRow(summaryRows, 'Query table interval', matchIntervalText(match.qtable_interval));
+    addMaterializedMatchRow(summaryRows, 'Subject interval', matchIntervalText(sInterval));
+    addMaterializedMatchRow(summaryRows, 'Subject table interval', matchIntervalText(match.stable_interval));
     addMaterializedMatchRow(summaryRows, 'Orientation', match.orientation);
     if (kind === 'homology') {
       addMaterializedMatchRow(summaryRows, 'Ring label', match.track_label);
-      addMaterializedMatchRow(summaryRows, 'Source index', Number.isFinite(Number(match.source_index)) ? String(Number(match.source_index) + 1) : '');
+      addMaterializedMatchRow(summaryRows, 'Source index', Number.isFinite(Number(match.source_index)) ? matchNumberText(Number(match.source_index) + 1) : '');
       addMaterializedMatchRow(summaryRows, 'Reference side', match.reference_side);
       addMaterializedMatchRow(summaryRows, 'Reference record', match.reference_record_id);
     }
     var alignmentRows = [];
     addMaterializedMatchRow(alignmentRows, 'Identity', match.identity);
-    addMaterializedMatchRow(alignmentRows, 'Alignment length', match.alignment_length);
+    addMaterializedMatchRow(alignmentRows, 'Alignment length', matchNumberText(match.alignment_length));
     addMaterializedMatchRow(alignmentRows, 'E-value', match.evalue);
-    addMaterializedMatchRow(alignmentRows, 'Bit score', match.bitscore);
-    addMaterializedMatchRow(alignmentRows, 'Mismatches', match.mismatches);
-    addMaterializedMatchRow(alignmentRows, 'Gap opens', match.gap_opens);
+    addMaterializedMatchRow(alignmentRows, 'Bit score', matchNumberText(match.bitscore));
+    addMaterializedMatchRow(alignmentRows, 'Mismatches', matchNumberText(match.mismatches));
+    addMaterializedMatchRow(alignmentRows, 'Gap opens', matchNumberText(match.gap_opens));
     var memberRows = group ? orthogroupMemberTableRows(Array.isArray(group.members) ? group.members : [], group) : [];
     var orthogroupRows = [];
     addMaterializedMatchRow(orthogroupRows, 'Similarity group ID', orthogroupId);
     addMaterializedMatchRow(orthogroupRows, 'Display name', displayName);
     addMaterializedMatchRow(orthogroupRows, 'Description', group && group.description);
-    addMaterializedMatchRow(orthogroupRows, 'Members', group && (group.member_count || group.memberCount));
-    addMaterializedMatchRow(orthogroupRows, 'Record coverage', group && (group.record_coverage_count || group.recordCoverage));
+    var memberCount = group && (group.member_count || group.memberCount);
+    var recordCoverage = group && (group.record_coverage_count || group.recordCoverage);
+    addMaterializedMatchRow(orthogroupRows, 'Members', matchNumberText(memberCount));
+    addMaterializedMatchRow(orthogroupRows, 'Record coverage', matchNumberText(recordCoverage));
+    // The group's counts as Python wrote them, for the count line of its head (the rows show them grouped).
+    var groupCounts = { member_count: memberCount || '', record_coverage: recordCoverage || '' };
     var sections = [];
     if (kind === 'orthogroup') {
       // The popup of a similarity-group ribbon is titled with the group already.
-      sections.push({ title: 'Summary', rows: orthogroupRows, member_rows: memberRows, group_titled: true });
+      sections.push(Object.assign({ title: 'Summary', rows: orthogroupRows, member_rows: memberRows, group_titled: true }, groupCounts));
     } else {
       sections.push({ title: 'Summary', rows: summaryRows });
       if (kind !== 'collinear') sections.push({ title: 'Alignment', rows: alignmentRows });
       if (kind !== 'collinear' && orthogroupRows.length) {
-        sections.push({ title: 'Similarity group', rows: orthogroupRows, member_rows: memberRows });
+        sections.push(Object.assign({ title: 'Similarity group', rows: orthogroupRows, member_rows: memberRows }, groupCounts));
       }
       if (kind === 'collinear') {
         sections.push({
           title: localCollinearGroups ? 'Local collinear groups' : 'Similarity groups covered',
           rows: [[
             localCollinearGroups ? 'Number of local collinear groups' : 'Number of similarity groups covered',
-            String(orthogroupIds.length)
+            numberText(orthogroupIds.length)
           ]],
           block_orthogroups: orthogroupIds.map(function (id) {
             var blockGroup = orthogroupsById.get(id) || {};
@@ -5436,8 +5440,8 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
                 [localCollinearGroups ? 'Collinear group ID' : 'Similarity group ID', id],
                 ['Display name', blockDisplayName],
                 ['Description', firstDisplayText(blockGroup.description)],
-                ['Members', firstDisplayText(blockGroup.member_count, blockGroup.memberCount)],
-                ['Record coverage', firstDisplayText(blockGroup.record_coverage_count, blockGroup.recordCoverage)]
+                ['Members', matchNumberText(firstDisplayText(blockGroup.member_count, blockGroup.memberCount))],
+                ['Record coverage', matchNumberText(firstDisplayText(blockGroup.record_coverage_count, blockGroup.recordCoverage))]
               ].filter(function (row) { return row[1]; }),
               memberRows: orthogroupMemberTableRows(Array.isArray(blockGroup.members) ? blockGroup.members : [], blockGroup)
             };
@@ -5451,10 +5455,10 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
       addMaterializedMatchRow(blockRows, 'Color mode', match.block_color_mode);
       if (kind === 'collinear') {
         addMaterializedMatchRow(blockRows, 'Average identity', match.identity);
-        addMaterializedMatchRow(blockRows, 'Aligned length', match.alignment_length);
+        addMaterializedMatchRow(blockRows, 'Aligned length', matchNumberText(match.alignment_length));
       }
-      addMaterializedMatchRow(blockRows, 'Block score', match.block_score);
-      addMaterializedMatchRow(blockRows, 'Anchors', match.anchor_count);
+      addMaterializedMatchRow(blockRows, 'Block score', matchNumberText(match.block_score));
+      addMaterializedMatchRow(blockRows, 'Anchors', matchNumberText(match.anchor_count));
       if (blockRows.length) sections.push({ title: 'Collinearity', rows: blockRows });
       if (kind !== 'homology') {
         sections.push({
@@ -5484,12 +5488,12 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     var hoverRows = [];
     addMaterializedMatchRow(hoverRows, 'Kind', kind);
     addMaterializedMatchRow(hoverRows, 'Identity', match.identity);
-    addMaterializedMatchRow(hoverRows, 'Query', qInterval);
-    addMaterializedMatchRow(hoverRows, 'Subject', sInterval);
+    addMaterializedMatchRow(hoverRows, 'Query', matchIntervalText(qInterval));
+    addMaterializedMatchRow(hoverRows, 'Subject', matchIntervalText(sInterval));
     addMaterializedMatchRow(
       hoverRows,
       kind === 'collinear' ? (localCollinearGroups ? 'Collinear groups' : 'Similarity groups') : 'Similarity group',
-      kind === 'collinear' ? orthogroupIds.length : orthogroupId
+      kind === 'collinear' ? numberText(orthogroupIds.length) : orthogroupId
     );
     addMaterializedMatchRow(hoverRows, 'Block', match.collinearity_block_id);
     var title = kind === 'orthogroup'
@@ -5641,8 +5645,8 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
       return '<tr class="gfi-block-og-row' + (isSelected ? ' is-active' : '') + '" data-block-og-id="' + escapeHtml(group.id) + '">' +
         '<td class="gfi-mono">' + escapeHtml(group.id) + '</td>' +
         '<td>' + escapeHtml(group.displayName) + '</td>' +
-        '<td class="gfi-mono">' + escapeHtml(group.memberCount) + '</td>' +
-        '<td class="gfi-mono">' + escapeHtml(group.recordCoverage) + '</td>' +
+        '<td class="gfi-mono">' + escapeHtml(matchNumberText(group.memberCount)) + '</td>' +
+        '<td class="gfi-mono">' + escapeHtml(matchNumberText(group.recordCoverage)) + '</td>' +
         '<td class="gfi-mono">' + escapeHtml(group.queryMember) + '</td>' +
         '<td class="gfi-mono">' + escapeHtml(group.subjectMember) + '</td>' +
         '</tr>';
@@ -5712,10 +5716,11 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
 
   // A similarity group as the app popup shows it: the name and member count,
   // the member table, then the identifiers in a Technical details disclosure.
+  // The count line as the app writes it (groupCountText in pairwise-match-popup.js): "1,234 genes in 12 records".
   function groupCountText(memberCount, recordCoverage) {
     function plural(value, noun) {
       var count = Number(String(value == null ? '' : value).trim());
-      return Math.floor(count) === count && count > 0 ? count + ' ' + noun + (count === 1 ? '' : 's') : '';
+      return Math.floor(count) === count && count > 0 ? numberText(count) + ' ' + noun + (count === 1 ? '' : 's') : '';
     }
     var genes = plural(memberCount, 'gene');
     var records = plural(recordCoverage, 'record');
@@ -5739,7 +5744,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
         (id && name !== id ? '<span class="gfi-badge">' + escapeHtml(id) + '</span>' : '') + '</div>') +
       (description ? '<div class="gfi-group-description">' + escapeHtml(description) + '</div>' : '') +
       '<div class="gfi-group-count" data-gfi-group-count="true">' +
-      escapeHtml(groupCountText(value('Members') || memberRows.length, value('Record coverage'))) + '</div>' +
+      escapeHtml(groupCountText((section && section.member_count) || memberRows.length, section && section.record_coverage)) + '</div>' +
       '</div>' +
       renderMatchMemberTable(section, memberRows, feedbackContext) +
       (technicalRows.length
@@ -5752,7 +5757,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     var bundle = match && (match.sequence_bundle || match.sequenceBundle);
     if (!bundle || !Array.isArray(bundle.entries)) return '';
     var entries = bundle.entries.map(function (entry) {
-      var coordinates = String(entry.recordId || '') + ' · ' + entry.start + '..' + entry.end + ' · ' + entry.orientation +
+      var coordinates = String(entry.recordId || '') + ' · ' + matchIntervalText(entry.start + '..' + entry.end) + ' · ' + entry.orientation +
         (entry.available ? ' · ' + numberText(Number(entry.length || 0)) + ' bp' : '');
       var actions = entry.available
         ? copyButton(entry.fasta, 'Copy') + downloadButton(entry.filename, entry.fasta, 'FASTA')
@@ -5922,7 +5927,19 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
   // A number in every language as the Web app writes it (numberText in utils/i18n.js, which this script cannot
   // import): English digits, decimal point and grouping by thousands, every fraction digit kept.
   function numberText(value) {
-    return value.toLocaleString('en-US', { maximumFractionDigits: 20 });
+    return new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 }).format(value);
+  }
+
+  // A number Python wrote into a match, as the Web popup writes it (shownNumberText in pairwise-match-popup.js):
+  // numberText of a finite number's own text (every digit, also past 2**53), any other text as written; an interval
+  // ("586,163..595,833") end by end.
+  function matchNumberText(value) {
+    var text = String(value == null ? '' : value).trim();
+    return text && Number.isFinite(Number(text)) ? numberText(text) : text;
+  }
+
+  function matchIntervalText(interval) {
+    return String(interval || '').split('..').map(matchNumberText).join('..');
   }
 
   function getFeatureDisplayColor(feature, svgId) {
