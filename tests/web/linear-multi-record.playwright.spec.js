@@ -126,7 +126,7 @@ test('Linear automatic replicon names follow Generate and preserve saved subtitl
   expect(await page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.map((s) => s.record_subtitle)))
     .toEqual(['', '', '', '']);
   await page.locator('summary[aria-label="Titles and Record Labels"]').press('Enter');
-  const show = page.getByRole('checkbox', { name: 'Replicon visibility', exact: true });
+  const show = page.getByRole('checkbox', { name: 'Show Replicon', exact: true });
   for (const enabled of [false, true, false]) {
     await show.setChecked(enabled);
     expect(await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.runAnalysis())).toEqual({ status: 'ok' });
