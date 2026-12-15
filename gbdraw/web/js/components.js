@@ -66,6 +66,40 @@ const focusInDialog = (root, target) => {
   }
 };
 
+// A choice dialog's use marks the rows that stick to the panel's edges over its
+// padding, `data-dialog-sticky="top"` (its title) and `="bottom"` (its answer
+// row); they cover the text scrolling under them (OV-4500). The panel's scroll
+// padding on that side is the row's height, so a control that takes focus
+// (focusInDialog, Tab) and the lines Page Down brings in stop clear of it; a
+// side without a marked row keeps the panel's class value. A row's height
+// changes when its text wraps (the window's width, the UI language), and a
+// later question in the same dialog can swap its rows, so the panel is
+// measured again on both. Vue runs the panel's `mounted` before the one of
+// v-dialog-focus on its overlay, so the first focus sees the measured padding.
+/** @type {WeakMap<HTMLElement, ResizeObserver>} */
+const stickyRowObservers = new WeakMap();
+/** @param {HTMLElement} panel */
+const fitScrollPaddingToStickyRows = (panel) => {
+  for (const side of ['top', 'bottom']) {
+    const row = panel.querySelector(`[data-dialog-sticky="${side}"]`);
+    panel.style.setProperty(`scroll-padding-${side}`, row ? `${row.getBoundingClientRect().height}px` : '');
+  }
+};
+/** @param {HTMLElement} panel */
+const observeStickyRows = (panel) => {
+  const observer = stickyRowObservers.get(panel) || new ResizeObserver(() => fitScrollPaddingToStickyRows(panel));
+  stickyRowObservers.set(panel, observer);
+  observer.disconnect();
+  panel.querySelectorAll('[data-dialog-sticky]').forEach((row) => observer.observe(row));
+  fitScrollPaddingToStickyRows(panel);
+};
+const stickyScrollPadding = {
+  mounted: observeStickyRows,
+  updated: observeStickyRows,
+  /** @param {HTMLElement} panel */
+  unmounted: (panel) => stickyRowObservers.get(panel)?.disconnect()
+};
+
 // UI-02, UI-03: a dialog takes focus when it mounts (its element marked
 // data-dialog-initial-focus, else its first enabled button, else the dialog)
 // and, when it unmounts with focus inside it or lost, returns focus to the
@@ -1247,6 +1281,7 @@ export const ChoiceDialog = {
   },
   emits: ['cancel'],
   components: { OperationError },
+  directives: { stickyScrollPadding },
   /** @param {{ busy: boolean, error: unknown }} props */
   setup(props) {
     const openedOver = props.error;

@@ -10454,13 +10454,11 @@
         <choice-dialog v-if="choicePrompt.show" labelledby="choice-prompt-title" describedby="choice-prompt-description"
              data-choice-prompt
              @cancel="resolveChoicePrompt('cancel')" @keydown.tab="trapDialogFocus"
-             class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4 [&>div]:scroll-pt-12"
-             :class="{ '[&>div]:scroll-pb-[4.125rem]': !choicePrompt.actions.some((action) => action.detail) }">
+             class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4">
             <!-- While a long question scrolls the dialog, its title and its answers stay in view (OV-4500):
                  they stick to the panel's edges, over its padding (-top-6, -bottom-6), and cover the text scrolling under them.
-                 The panel's scroll padding is their extent (3rem, and 4.125rem when the answers form the row), so a control
-                 that takes focus and the lines PageDown brings in stop clear of them -->
-            <h2 id="choice-prompt-title" class="sticky -top-6 -mt-6 bg-white pt-6 text-base font-bold text-slate-800">{{ choicePrompt.title }}</h2>
+                 data-dialog-sticky marks them, and the panel keeps its scroll padding at their height (ChoiceDialog) -->
+            <h2 id="choice-prompt-title" data-dialog-sticky="top" class="sticky -top-6 -mt-6 bg-white pt-6 text-base font-bold text-slate-800">{{ choicePrompt.title }}</h2>
             <div id="choice-prompt-description" class="mt-2 text-sm leading-relaxed text-slate-600">
                 <p v-if="choicePrompt.description">{{ choicePrompt.description }}</p>
                 <ul v-if="choicePrompt.lines.length" class="space-y-1" data-choice-prompt-lines>
@@ -10488,7 +10486,7 @@
                 <!-- Focus starts on Cancel, so that Enter never adds what the options describe -->
                 <button type="button" data-history-ignore data-dialog-initial-focus @click="resolveChoicePrompt('cancel')" class="choice-cancel">{{ choicePrompt.cancelLabel }}</button>
             </div>
-            <div v-else class="sticky -bottom-6 -mb-6 flex flex-wrap justify-end gap-2 bg-white pb-6 pt-4">
+            <div v-else data-dialog-sticky="bottom" class="sticky -bottom-6 -mb-6 flex flex-wrap justify-end gap-2 bg-white pb-6 pt-4">
                 <button type="button" data-history-ignore @click="resolveChoicePrompt('cancel')" class="btn btn-secondary btn-sm">{{ choicePrompt.cancelLabel }}</button>
                 <button v-for="action in choicePrompt.actions" :key="action.id" type="button" data-history-managed
                         :data-choice-prompt-action="action.id" @click="resolveChoicePrompt(action.id)"
@@ -10521,7 +10519,7 @@
 
 <script type="text/x-template" id="choice-dialog-template">
     <div v-dialog-focus data-modal-overlay @click.self="$emit('cancel')" @keydown.esc.prevent.stop="$emit('cancel')">
-        <div ref="panel" role="dialog" aria-modal="true" :aria-labelledby="labelledby" :aria-describedby="describedby" tabindex="-1"
+        <div ref="panel" v-sticky-scroll-padding role="dialog" aria-modal="true" :aria-labelledby="labelledby" :aria-describedby="describedby" tabindex="-1"
              :aria-busy="busy ? 'true' : null" class="bg-white rounded-xl shadow-2xl p-6 scroll-p-6 mx-4 max-h-[calc(100dvh-2rem)] overflow-y-auto" :class="wide ? 'w-full max-w-4xl' : 'max-w-md'">
             <fieldset :disabled="busy" class="contents [&:disabled_button]:opacity-60 [&:disabled_button]:cursor-wait"><slot></slot></fieldset>
             <operation-error v-if="choiceError" compact :error="choiceError" class="mt-3"></operation-error>
