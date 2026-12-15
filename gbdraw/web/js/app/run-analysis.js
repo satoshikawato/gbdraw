@@ -224,6 +224,7 @@ import {
   writtenLegacyProteinArtifacts,
   losatRowsOnePerKey,
   projectLosatSearches,
+  storedLosatEntryOutfmt,
   CIRCULAR_CONSERVATION_FLOW
 } from '../services/losat-cache.js';
 import {
@@ -686,7 +687,7 @@ const getRawLosatCacheEntry = (cacheMap, cacheKey, metadata, manifest = null) =>
     if (String(entry.subjectCanonicalHash || '') !== expectedSubject) continue;
     const entryProgram = String(entry.program || expectedProgram);
     if (entryProgram && expectedProgram && entryProgram !== expectedProgram) continue;
-    if (entry.outfmt && String(entry.outfmt) !== expectedOutfmt) continue;
+    if (storedLosatEntryOutfmt(entry) !== expectedOutfmt) continue;
     if (entry.flow && String(entry.flow) !== expectedFlow) continue;
     if (Array.isArray(entry.args) && !sameLosatArgs(entry.args, metadata?.args)) continue;
     return { key, entry };
@@ -711,7 +712,7 @@ const promoteRawLosatCacheEntry = (cacheMap, cacheKey, found, metadata) => {
   const promoted = {
     ...found.entry,
     program: metadata.program || found.entry.program || '',
-    outfmt: String(metadata.outfmt || found.entry.outfmt || '6'),
+    outfmt: String(metadata.outfmt || storedLosatEntryOutfmt(found.entry)),
     args: normalizeLosatArgs(metadata.args || found.entry.args),
     queryCanonicalHash: metadata.queryCanonicalHash || found.entry.queryCanonicalHash || '',
     subjectCanonicalHash: metadata.subjectCanonicalHash || found.entry.subjectCanonicalHash || ''
