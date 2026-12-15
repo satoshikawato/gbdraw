@@ -338,7 +338,6 @@ FUNCTION_PARAMETERS: dict[str, int] = {
     "gbdraw/legend/table.py::_generated_legend_rows": 9,
     "gbdraw/legend/table.py::prepare_legend_table": 12,
     "gbdraw/render/composition.py::apply_composition_plan": 13,
-    "gbdraw/render/drawers/circular/annotations.py::_label_at": 12,
     "gbdraw/render/drawers/circular/annotations.py::circular_annotation_labels": 11,
     "gbdraw/render/drawers/circular/definition.py::DefinitionDrawer.draw": 16,
     "gbdraw/render/drawers/circular/features.py::FeatureDrawer.draw": 12,
