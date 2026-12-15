@@ -904,7 +904,7 @@ test('no shown catalog text is cut, and a cut user text shows whole on pointer a
   await menu(page).selectOption('en');
   await expect.poll(() => pageLanguage(page)).toBe('en');
   await page.getByLabel('Qualifier name', { exact: true }).fill('product');
-  await page.getByLabel('New color rule pattern', { exact: true }).fill('xyz');
+  await page.getByLabel('Regular expression of the new color rule', { exact: true }).fill('xyz');
   await page.getByRole('button', { name: 'Add color rule', exact: true }).click();
   // The rule colors no drawn feature of the one Result shown: Color Rule Not Shown asks first (OV-4245).
   await answerChoicePrompt(page, 'Color Rule Not Shown', 'anyway');

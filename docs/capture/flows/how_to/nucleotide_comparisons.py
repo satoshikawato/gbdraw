@@ -353,7 +353,7 @@ def capture_gui_uploaded_comparison(
         )
         use_upload = commands.get_by_role(
             "button",
-            name="Use uploaded BLAST TSV for all adjacent pairs",
+            name="Upload BLAST TSV for all adjacent pairs",
             exact=True,
         )
         use_upload.click()

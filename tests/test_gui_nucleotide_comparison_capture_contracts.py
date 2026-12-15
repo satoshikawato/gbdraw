@@ -178,7 +178,7 @@ def test_h_gui_03_to_06_flows_use_visible_controls_without_state_injection() -> 
         assert fragment in layout
     for fragment in (
         'name="Set all adjacent comparisons", exact=True',
-        'name="Use uploaded BLAST TSV for all adjacent pairs"',
+        'name="Upload BLAST TSV for all adjacent pairs"',
         '"Comparison Settings"',
         '"Selected pairs"',
         "raw_result = linear_raw_result(page, 1, 2)",
@@ -246,7 +246,7 @@ def test_nucleotide_capture_accessibility_labels_are_in_the_public_ui() -> None:
         'aria-label="Set all adjacent comparisons"',
         'aria-label="Set no comparison"',
         'aria-label="Run LOSAT for all adjacent pairs"',
-        'aria-label="Use uploaded BLAST TSV for all adjacent pairs"',
+        'aria-label="Upload BLAST TSV for all adjacent pairs"',
         'aria-label="Comparison Settings"',
         'aria-label="LOSAT Mode"',
         'data-linear-comparison-losat-mode',

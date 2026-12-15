@@ -1246,7 +1246,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"New color rule pattern\"]",
+          "selector": "input[data-new-specific-rule-pattern]",
           "value": "biosynthetic$"
         },
         {
@@ -1279,7 +1279,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"New color rule pattern\"]",
+          "selector": "input[data-new-specific-rule-pattern]",
           "value": "biosynthetic-additional"
         },
         {
@@ -1312,7 +1312,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"New color rule pattern\"]",
+          "selector": "input[data-new-specific-rule-pattern]",
           "value": "transport"
         },
         {
@@ -1345,7 +1345,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"New color rule pattern\"]",
+          "selector": "input[data-new-specific-rule-pattern]",
           "value": "regulatory"
         },
         {
@@ -1456,7 +1456,7 @@
             ],
             "visibleControls": [
               {
-                "selector": "input[aria-label='Color rule 1 pattern']",
+                "selector": "input[aria-label='Regular expression of color rule 1']",
                 "value": "biosynthetic$"
               },
               {
@@ -1857,7 +1857,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Accession definition line fill value\"]",
+          "selector": "input[aria-label=\"Color value of the Accession definition line\"]",
           "value": "#7b7c7d"
         },
         {
@@ -1867,7 +1867,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Length / Coordinates definition line fill value\"]",
+          "selector": "input[aria-label=\"Color value of the Length / Coordinates definition line\"]",
           "value": "#7b7c7d"
         },
         {

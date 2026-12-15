@@ -212,7 +212,7 @@ test('fresh Linear keeps primary input visible and uses command/status semantics
   const expectedNames = [
     'Run LOSAT for all adjacent pairs',
     'Set no comparison',
-    'Use uploaded BLAST TSV for all adjacent pairs'
+    'Upload BLAST TSV for all adjacent pairs'
   ];
   await expect(commands.getByRole('button')).toHaveCount(3);
   for (const name of expectedNames) {
@@ -341,7 +341,7 @@ test('uploader, comparison commands, and native summaries work from the keyboard
   await expect(runLosat).toHaveAttribute('aria-pressed', 'true');
 
   const useUpload = commands.getByRole('button', {
-    name: 'Use uploaded BLAST TSV for all adjacent pairs'
+    name: 'Upload BLAST TSV for all adjacent pairs'
   });
   await useUpload.focus();
   await expectKeyboardFocusIndicator(useUpload);
@@ -864,7 +864,7 @@ test('LOSAT and LOSATP modes own their controls and mixed plans require explicit
   expect(mixed.edges).toEqual(['upload', 'losat']);
   await expect(comparisonCard(page).getByRole('status')).toContainText('Custom');
   for (const name of ['Run LOSAT for all adjacent pairs', 'Set no comparison',
-    'Use uploaded BLAST TSV for all adjacent pairs']) {
+    'Upload BLAST TSV for all adjacent pairs']) {
     await expect(comparisonCommands(page).getByRole('button', { name, exact: true }))
       .toHaveAttribute('aria-pressed', 'false');
   }
@@ -1601,7 +1601,7 @@ test('with the icon rail, comparison issues and pair actions show their control 
     app.setLinearComparisonGapAction(key, 'upload');
     return key;
   });
-  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Go to Comparison', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Go to Compare', exact: true }).click();
   await expect(pane).toHaveAttribute('data-settings-docked', 'comparison');
   await selectedPairs(page).evaluate((details) => { details.open = false; });
   const chooserOpened = page.waitForEvent('filechooser');
