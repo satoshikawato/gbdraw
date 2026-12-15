@@ -552,18 +552,34 @@ test('a Legend edit a later edit of its row overwrites is listed for a Session 2
   assert.deepEqual(codes(quiet), ['legend-edit-overwritten-session46']);
 });
 
-// Inventory B39: the re-key of a rule row whose saved caption is read without
-// its color ID (F2) keeps an edit the new key already has; the moved one is listed.
+// Inventory B39 (D-47): a Session 46-50 Legend edit the move of the rule rows
+// to the rules' ids cannot place, since the id already holds an edit (here a
+// second caption of one selector, one row now), is dropped and listed.
 test('a Legend edit the rule row re-key cannot move is listed (B39)', async () => {
-  const session = JSON.parse(JSON.stringify(fixture('rule-captions-with-color-id.v46.gbdraw-session.json.gz'))
-    .split('Complex IV [#1f77b4]').join('Complex III'));
-  session.modes.circular.editorState.legend.strokeOverrides['Complex IV'] = { strokeColor: '#123456', strokeWidth: 1 };
+  const session = fixture('rule-captions-with-color-id.v46.gbdraw-session.json.gz');
+  const slice = session.modes.circular;
+  slice.config.rules.push({ feat: 'CDS', qual: 'gene', val: '^COX1$', color: '#123456', cap: 'Dup' });
+  const kept = slice.editorState.legend.strokeOverrides['Complex IV [#ffe700]'];
+  slice.editorState.legend.strokeOverrides.Dup = { strokeColor: '#123456', strokeWidth: 1 };
   const { loaded, items } = await loadAnswering(session);
-  assert.deepEqual(items, ['Legend: the stroke edit stored under "Complex IV [#ffe700]"'
+  assert.deepEqual(items, ['Legend: the stroke edit stored under "Dup"'
     + ' (modes.circular.editorState.legend.strokeOverrides) moves to the row "Complex IV", which has an edit of its own;'
     + ' that edit is used and this one was dropped.']);
   assert.deepEqual(codes(loaded), ['legend-edit-rekey-dropped']);
-  assert.deepEqual(modeDrawing(state, 'circular').legendStrokeOverrides['Complex IV'], { strokeColor: '#123456', strokeWidth: 1 });
+  // Load writes the drawn stroke color `gray` as its hex.
+  assert.deepEqual(modeDrawing(state, 'circular').legendStrokeOverrides['rule:["CDS","gene","^COX1$"]'],
+    { ...kept, originalStrokeColor: '#808080' });
+});
+
+// OV-4381: a Session 46 caption of two fills (`Complex IV [#ffe700]` and
+// `Complex IV [#1f77b4]`) is two rows; the move to the rules' ids names both
+// `Complex IV`, and the Session 46 entry check, which keeps one entry per
+// caption, keeps an entry the move placed by its row id: both stay, no row.
+test('a Session 46 caption of two fills keeps both Legend entries after the rule row move, with no row (OV-4381)', async () => {
+  const { loaded } = await loadAnswering(fixture('rule-captions-with-color-id.v46.gbdraw-session.json.gz'));
+  assert.deepEqual(codes(loaded).filter((code) => code === 'legend-entry-duplicate'), []);
+  assert.deepEqual(modeDrawing(state, 'circular').legendEntries.value.filter(({ caption }) => caption === 'Complex IV')
+    .map(({ originalCaption }) => originalCaption), ['rule:["CDS","gene","^COX1$"]', 'rule:["CDS","gene","^COX2$"]']);
 });
 
 // OV-719 (inventory B48): a Session 46 keeps the first Legend entry of a

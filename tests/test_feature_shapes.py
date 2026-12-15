@@ -175,7 +175,7 @@ def test_create_feature_dict_applies_directional_feature_types() -> None:
     directional_types.discard("CDS")
     directional_types.add("repeat_region")
 
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         ["CDS", "repeat_region"],

@@ -22,7 +22,7 @@ globalThis.window = {
 };
 globalThis.document = { body: { appendChild: () => {} }, createElement: () => ({ addEventListener: () => {}, click: () => {}, parentNode: null }) };
 globalThis.alert = () => {};
-const { installFakeSvgDom } = await import('./fake-svg-dom.mjs');
+const { installFakeSvgDom, serializeFakeSvgTree } = await import('./fake-svg-dom.mjs');
 installFakeSvgDom();
 installSessionImportWorker();
 
@@ -84,6 +84,36 @@ test('a Session 39 Load shows the stored Results Python returns beside its docum
   assert.deepEqual(Object.keys(expected.storedResults), [expected.document.ui.activeDrawingId]);
   assert.equal(state.results.value.length, expected.storedResults[expected.document.ui.activeDrawingId].length);
 });
+
+// OV-4380: a Session 27-44 saved its rule rows keyed by their caption, in its Legend edits and in the rows of its
+// stored Results. Python's conversion moves the edits to the ids of the rules and names the re-keys in its reply;
+// Load moves the stored Results' rows with them (`rekeySavedRuleRows`), so the shown row is the edited one. A Session
+// 39's Results come beside the document (no catalog), a Session 40's in it; the 40 saved the caption's color
+// (`originalColors`), so its caption row stays too (`kept`).
+const RULE_ROW = 'rule:["CDS","gene_kind","biosynthetic$"]';
+const legendKeysOf = (content) => [...String(content).matchAll(/<g\b[^>]*\bdata-legend-key="([^"]*)"/g)]
+  .map(([, key]) => key.replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
+for (const [name, read, keys, options] of [
+  ['BGC0000708-BGC0000709-rc.v39', () => fixture('BGC0000708-BGC0000709-rc.v39'), [RULE_ROW], {}],
+  ['BGC0000708-BGC0000713.v40-schema5', () => JSON.parse(readFileSync(new URL('../fixtures/sessions/BGC0000708-BGC0000713.v40-schema5.json', import.meta.url))),
+    ['Core biosynthetic genes', RULE_ROW], {}]
+]) {
+  test(`a ${name} Load moves the stored Result's rule row to the rule's id with the Legend edit Python moved`, options, async () => {
+    const session = read();
+    session.editorState = { ...session.editorState, legend: { ...session.editorState?.legend, colorOverrides: { 'Core biosynthetic genes': '#000000' } } };
+    // The admitted Result is written from its changed tree, so its moved rows show in its text.
+    const textSerializer = globalThis.XMLSerializer;
+    globalThis.XMLSerializer = class { serializeToString(node) { return serializeFakeSvgTree(node); } };
+    const loaded = await load(session).finally(() => { globalThis.XMLSerializer = textSerializer; });
+    assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+    const shown = state.activeDrawing();
+    assert.equal(shown.mode, 'linear');
+    assert.equal(shown.legendColorOverrides[RULE_ROW], '#000000');
+    // The keys of the Result's Legend rows, each once (this figure lists its Legend rows twice).
+    const rowKeys = new Set(legendKeysOf(state.results.value[0].content));
+    assert.deepEqual([...rowKeys].filter((key) => key === RULE_ROW || key === 'Core biosynthetic genes'), keys);
+  });
+}
 
 // D5 review r1 (HIGH-2): a Session 27-39 stored its features' rows with their sequences and no catalog identity.
 // Saved with its drawn rows (`extractedFeatures`, the form before the compact catalog), they match the stored figure,
@@ -195,7 +225,7 @@ test('a Linear Session 30 Load keeps its fills and Legend entries on the drawing
     active: drawing.id === state.activeDrawingId.value,
     fills: drawing.featureColorOverrides,
     rules: drawing.manualSpecificRules.map(({ cap, color, qual, val }) => [cap, color, qual, val]),
-    legend: drawing.legendEntries.value.map(({ caption, color }) => [caption, color])
+    legend: drawing.legendEntries.value.map(({ originalCaption, caption, color }) => [originalCaption, caption, color])
   }]));
   const rules = [
     ['Core biosynthetic genes', '#d03535', 'gene_kind', 'biosynthetic$'],
@@ -204,17 +234,26 @@ test('a Linear Session 30 Load keeps its fills and Legend entries on the drawing
     ['Regulatory genes', '#57b767', 'gene_kind', 'regulatory']
   ];
   // Its rows hold no color: the swatches the Session recorded are Python's (OV-282), which the rows show.
+  // Each rule row's caption had its fill, so the move cannot tell whether a
+  // renderer row joined it: it keeps a record under the caption and adds one
+  // under the rule id (D-53). The Legend tab lists only the rows the shown
+  // Result draws, so neither record is listed twice (checked in a browser at
+  // Load and after a Generate, D-56).
+  const ruleId = (qual, val) => `rule:${JSON.stringify(['CDS', qual, val])}`;
   assert.deepEqual(shown, {
     linear: {
       active: true, fills: {}, rules,
-      legend: [...rules.map(([caption]) => [caption, undefined]), ['other proteins', undefined]]
+      legend: [
+        ...rules.flatMap(([caption, , qual, val]) => [[caption, caption, undefined], [ruleId(qual, val), caption, undefined]]),
+        ['other proteins', 'other proteins', undefined]
+      ]
     },
     circular: { active: false, fills: {}, rules, legend: [] }
   });
   const { displayedLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
   const colors = displayedLegendRowColors(state, state.activeDrawing(), []);
-  assert.deepEqual(state.activeDrawing().legendEntries.value.map((entry) => [entry.caption, colors.listed(entry)]),
-    [...rules.map(([caption, color]) => [caption, color]), ['other proteins', '#dddddd']]);
+  assert.deepEqual(state.activeDrawing().legendEntries.value.map((entry) => [entry.originalCaption, colors.listed(entry)]),
+    [...rules.flatMap(([caption, color, qual, val]) => [[caption, color], [ruleId(qual, val), color]]), ['other proteins', '#dddddd']]);
 });
 
 test('a request-less Session 30 shows its alignment target and saves a file Python reads (OV-2006, OV-2047)', async () => {
@@ -274,7 +313,7 @@ for (const [name, cardNames] of [
 test('the conversion reply is refused when a repair names a code Load does not word', async () => {
   const { upgradeLegacySession } = await import('../../gbdraw/web/js/services/legacy-session-upgrade.js');
   const reply = (warnings) => async () => ({
-    result: { document: {}, storedResults: {}, resultSetSources: {}, warnings, movedAnnotationTargets: 0 }
+    result: { document: {}, storedResults: {}, resultSetSources: {}, warnings, movedAnnotationTargets: 0, ruleRowRekeys: [] }
   });
   const sent = { code: 'hash-selector-unmapped', path: 'config.rules', effect: 'changed', count: 2 };
   assert.deepEqual((await upgradeLegacySession({}, { upgrade: reply([sent]) })).warnings, [sent]);

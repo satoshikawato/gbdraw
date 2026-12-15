@@ -9,6 +9,7 @@ import { gunzipSync } from 'node:zlib';
 import { gallerySessionDocument, readSavedSession, sessionLoadEvent } from './helpers/session-documents.mjs';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { withBootPalettes } from './helpers/boot-palettes.mjs';
+import { installFakeSvgDom } from './fake-svg-dom.mjs';
 import { buildPaletteColorOverrideRows } from '../../gbdraw/web/js/utils/color-utils.js';
 import { modeDrawing, withModeDrawings } from './helpers/drawing-state.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
@@ -687,7 +688,7 @@ test('Load reads each drawing\'s draft from its own part of the file by drawing 
     assert.equal(new RegExp(`\\b${name}\\b`).test(body), false, name);
   }
   assert.equal(/draftConfigOf\((?:'linear'|'circular'|mode|generatedMode)\)/.test(body), false, 'draftConfigOf by mode');
-  assert.equal(/legendRekeysOf\((?:mode|generatedMode)\)/.test(body), false, 'legendRekeysOf by mode');
+  assert.equal(/ruleRowRekeysOf\((?:mode|generatedMode)\)/.test(body), false, 'ruleRowRekeysOf by mode');
   assert.equal(/committed\.find\(\(drawing\) => drawing\.mode === 'linear'\)/.test(body), false, 'the Linear drawing by mode');
 });
 
@@ -1309,6 +1310,8 @@ test('Session 51 keeps the record of a user Legend order; a Session without it r
   assert.equal(read.rows.length, 1, JSON.stringify(read.rows));
 
   // A Session 50 slice holding it drops it with a row, and the rows decide: here they stand in the user's order.
+  // Its slice keys the Genes row by caption; Load moves that row of the saved Result to the ids of its rules
+  // (`rekeySavedRuleRows`), which parses the Result: this part gives it an SVG DOM.
   resetDrawings();
   const current = await save('session 50 legend order');
   const older = olderView(savedDrawingView(current, 'circular'), 50);
@@ -1316,9 +1319,15 @@ test('Session 51 keeps the record of a user Legend order; a Session without it r
   assert.ok(legend, 'a Session 50 slice holds the Legend');
   assert.equal(Object.hasOwn(legend, 'orderEdited'), false, 'no Session 50 writer wrote it');
   legend.orderEdited = false;
-  const dropped = await outcomeOf(older);
-  assert.deepEqual([dropped.captions, dropped.edited, dropped.rows],
-    [moved, true, ['session-field-dropped@modes.circular.editorState.legend.orderEdited']]);
+  const { DOMParser: parser, XMLSerializer: serializer } = globalThis;
+  installFakeSvgDom();
+  try {
+    const dropped = await outcomeOf(older);
+    assert.deepEqual([dropped.captions, dropped.edited, dropped.rows],
+      [moved, true, ['session-field-dropped@modes.circular.editorState.legend.orderEdited']]);
+  } finally {
+    Object.assign(globalThis, { DOMParser: parser, XMLSerializer: serializer });
+  }
 });
 
 // Issue #1427: a Web Save of a Circular drawing sized 180 x 180 mm
@@ -1815,8 +1824,11 @@ test('a Linear draft re-projected from a loaded request keeps its stored results
 // file's; Load validates the list with it and marks each adopted entry with it, so the first Save checks none again.
 // A manifest Load did not check (a new object, as a Generate installs) is never trusted: Save checks every entry.
 // The stub converter returns no resource: these Sessions' reversed protein Results need Python's frame conversion,
-// which the LOSAT cache entries do not pass through.
+// which the LOSAT cache entries do not pass through. Load moves the rule rows of their Results to the rules' ids
+// (`rekeySavedRuleRows`), which parses them: the test gives them an SVG DOM.
 test('a Session 47 Load then Save reuses Load\'s check of each protein LOSAT entry, and only with the manifest Load checked (OV-3277)', async () => {
+  const { DOMParser: parser, XMLSerializer: serializer } = globalThis;
+  installFakeSvgDom();
   const { setStoredProteinResultFrameConverter } = await import('../../gbdraw/web/js/services/main-session-comparison-frame.js');
   setStoredProteinResultFrameConverter(async () => ({ result: { resources: {} } }));
   try {
@@ -1850,6 +1862,7 @@ test('a Session 47 Load then Save reuses Load\'s check of each protein LOSAT ent
     }
   } finally {
     setStoredProteinResultFrameConverter(null);
+    Object.assign(globalThis, { DOMParser: parser, XMLSerializer: serializer });
   }
 });
 

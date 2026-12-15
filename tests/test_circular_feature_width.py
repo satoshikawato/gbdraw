@@ -305,7 +305,7 @@ def test_short_tuckin_separate_strands_default_tracks_do_not_overlap() -> None:
 
     color_table, default_colors = preprocess_color_tables(None, load_default_colors("", "default"))
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         SELECTED_FEATURES,
@@ -942,7 +942,7 @@ def test_feature_width_75_keeps_outer_labels_outside_local_feature_tracks() -> N
 
     color_table, default_colors = preprocess_color_tables(None, load_default_colors("", "default"))
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         SELECTED_FEATURES,
@@ -1020,7 +1020,7 @@ def test_feature_width_75_auto_repositions_ticks_outside_feature_band_when_overl
 
     color_table, default_colors = preprocess_color_tables(None, load_default_colors("", "default"))
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         SELECTED_FEATURES,
@@ -1129,7 +1129,7 @@ def test_resolve_overlaps_repositions_core_tracks_away_from_all_feature_tracks(
 
     color_table, default_colors = preprocess_color_tables(None, load_default_colors("", "default"))
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         SELECTED_FEATURES,
@@ -1376,7 +1376,7 @@ def test_tuckin_resolve_overlaps_repositions_core_tracks_away_from_feature_band_
 
     color_table, default_colors = preprocess_color_tables(None, load_default_colors("", "default"))
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         SELECTED_FEATURES,

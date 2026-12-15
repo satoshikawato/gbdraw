@@ -9,6 +9,7 @@ import { compileDirectEditorMutationPlan } from '../../gbdraw/web/js/app/candida
 import { displayedFeatureAddressing } from '../../gbdraw/web/js/services/feature-override-identity.js';
 import { createFeatureColorActions } from '../../gbdraw/web/js/app/feature-editor/color-actions.js';
 import { createFeatureRuleActions } from '../../gbdraw/web/js/app/feature-editor/rule-actions.js';
+import { ruleRowId } from '../../gbdraw/web/js/services/specific-color-rules.js';
 import { withDrawings } from './helpers/drawing-state.mjs';
 import { groupColorRulesOver, synthesisPythonQualifiers, synthesizePythonColorRules } from './helpers/python-evaluator.mjs';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
@@ -153,9 +154,14 @@ test('the Legend item of K features, whose K hash rules name a row of another co
       prepareFileLegendEntries: async () => false, projectPaletteAndRules: () => true,
       ports: { requestAutomaticRerender: () => true }, getCommittedRequest: () => null, isPatternEditAvailable: () => true
     });
+    // Each rule draws its own row, keyed by its selector; the K rows share their name and their swatch, so the
+    // Legend draws them as one row, which stands for all K keys (receipt legend.row-identity 2026-12-13: a rule
+    // row is told apart by its selector, rows of one name and one swatch merge after the edits; `legendRowKeys`).
+    const legendItem = rules.map((rule) => ruleRowId(rule));
+    assert.equal(new Set(legendItem).size, count);
     /** @type {Record<string, any>[]} */
     let siblings = [];
-    measured.push(await count_.measure(() => { siblings = actions.findFeaturesWithSameLegendItem(features[0]); }));
+    measured.push(await count_.measure(() => { siblings = actions.findFeaturesWithSameLegendItem(features[0], legendItem); }));
     assert.equal(siblings.length, count - 1);
   }
   linear(...measured);

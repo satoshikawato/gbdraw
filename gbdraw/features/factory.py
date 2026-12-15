@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Dict, List, NamedTuple, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, NamedTuple, Optional, Set
 
 from Bio.SeqRecord import SeqRecord
 from Bio.SeqFeature import SeqFeature, SimpleLocation
@@ -19,7 +19,7 @@ from .objects import GeneObject, RepeatObject, FeatureObject
 from .overrides import feature_override_lookup
 from .visibility import should_render_feature
 from ..labels.filtering import get_label_text
-from .colors import get_color, get_color_with_info
+from .colors import get_color
 from .coordinates import get_exon_and_intron_coordinates, origin_join_order, part_contacts, project_feature_parts
 from ..layout.record_coordinates import RecordDisplayTransform
 from ..layout.record_transform import spans_may_cross_origin, unset_record_transform
@@ -293,7 +293,6 @@ class FeatureBuildResult:
 
     foreground_features: dict[str, FeatureObject]
     underlay_features: tuple[FeatureObject, ...]
-    used_color_rules: frozenset[tuple[str, str]]
     # The stable feature IDs (``FeatureObject.feature_hash``) of the features this result holds (foreground and
     # underlay) that their record's build draws as one block over the origin (``_feature_geometry``). A result made
     # from builds (several records on one circle, or one record's foreground of them) keeps the IDs of the features
@@ -320,7 +319,6 @@ def _build_feature_layers(
 ) -> FeatureBuildResult:
     foreground_features: Dict[str, FeatureObject] = {}
     underlay_features: list[FeatureObject] = []
-    used_color_rules: Set[Tuple[str, str]] = set()
     origin_joins: set[SourceFeatureHash] = set()
     locus_count: int = 0
     repeat_count: int = 0
@@ -351,12 +349,6 @@ def _build_feature_layers(
         ):
             continue
 
-        # Track which color rules are actually used
-        color, caption = get_color_with_info(
-            feature, color_table, default_colors, record_id=gb_record.id, instance=instance
-        )
-        if caption:
-            used_color_rules.add((caption, color))
         rendering = rendering_resolver(str(feature.type))
         glyph_kind: FeatureGlyph = (
             "rectangle" if rendering == "underlay" else rendering
@@ -445,7 +437,6 @@ def _build_feature_layers(
     return FeatureBuildResult(
         foreground_features=foreground_features,
         underlay_features=tuple(underlay_features),
-        used_color_rules=frozenset(used_color_rules),
         origin_joins=frozenset(origin_joins),
     )
 
@@ -505,7 +496,7 @@ def create_feature_dict(
     directional_feature_types: Optional[Set[str]] = None,
     feature_visibility_rules: Optional[list[dict[str, Any]]] = None,
     compute_label_text: bool = True,
-) -> Tuple[Dict[str, FeatureObject], Set[Tuple[str, str]]]:
+) -> Dict[str, FeatureObject]:
     """Build the legacy foreground-only feature dictionary.
 
     This compatibility entry point deliberately has no underlay input. All visible
@@ -533,7 +524,7 @@ def create_feature_dict(
         feature_visibility_rules=feature_visibility_rules,
         compute_label_text=compute_label_text,
     )
-    return result.foreground_features, set(result.used_color_rules)
+    return result.foreground_features
 
 
 __all__ = [

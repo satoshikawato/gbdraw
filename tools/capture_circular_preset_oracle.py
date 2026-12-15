@@ -76,7 +76,7 @@ def _slot_data(slot: Any) -> dict[str, Any]:
 def _feature_dict(record: Any, cfg: GbdrawConfig) -> dict[str, Any]:
     color_table, default_colors = preprocess_color_tables(None, load_default_colors("", "default"))
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
-    feature_dict, _used = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         SELECTED_FEATURES,

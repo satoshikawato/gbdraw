@@ -1,7 +1,14 @@
+const decodeEntities = (value) => String(value || '')
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+  .replace(/&#(\d+);/g, (_match, code) => String.fromCodePoint(Number(code)))
+  .replace(/&amp;/g, '&');
+
+// An attribute's value with its entities decoded, as DOMParser gives it: a
+// Legend row id such as rule:["CDS","product","p0"] is written with &quot;.
 const parseAttributes = (source) => {
   const attributes = new Map();
   for (const match of String(source || '').matchAll(/([\w:-]+)\s*=\s*(["'])(.*?)\2/g)) {
-    attributes.set(match[1], match[3]);
+    attributes.set(match[1], decodeEntities(match[3]));
   }
   return attributes;
 };
@@ -78,11 +85,6 @@ const matchesChain = (element, chain, index = chain.length - 1) => {
 
 const matchesSelector = (element, selector) => matchesChain(element, selectorChain(selector));
 
-const decodeEntities = (value) => String(value || '')
-  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-  .replace(/&#(\d+);/g, (_match, code) => String.fromCodePoint(Number(code)))
-  .replace(/&amp;/g, '&');
-
 class FakeSvgElement {
   constructor(source) {
     const tagName = String(source || '').match(/^<\s*([\w:-]+)/)?.[1] || '';
@@ -156,6 +158,35 @@ class FakeSvgElement {
     return child;
   }
 
+  // `child` placed before `reference` (at the end when it is null), as the DOM does.
+  insertBefore(child, reference) {
+    if (reference === null) return this.appendChild(child);
+    this.appendChild(child);
+    for (const list of [this.children, this.childNodes]) {
+      list.pop();
+      list.splice(list.indexOf(reference), 0, child);
+    }
+    return child;
+  }
+
+  // A copy of the element, with copies of its children and text runs when `deep`, as the DOM's.
+  cloneNode(deep = false) {
+    const copy = new FakeSvgElement(`<${this.tagName}>`);
+    copy.attributes = new Map(this.attributes);
+    if (deep) {
+      this.childNodes.forEach((node) => (typeof node === 'string' ? copy.childNodes.push(node) : copy.appendChild(node.cloneNode(true))));
+    }
+    return copy;
+  }
+
+  remove() {
+    const parent = this.parentElement;
+    if (!parent) return;
+    parent.children = parent.children.filter((item) => item !== this);
+    parent.childNodes = parent.childNodes.filter((item) => item !== this);
+    this.parentElement = null;
+  }
+
   querySelectorAll(selector) {
     const selectors = selectorParts(selector);
     const matches = [];
@@ -213,8 +244,10 @@ class FakeSvgRoot extends FakeSvgElement {
     if (this.localName === 'svg') this.#parseChildren();
   }
 
-  cloneNode() {
-    return this;
+  // A deep copy is the root itself (its serialization is the parsed content);
+  // a shallow one is an element of its tag and attributes.
+  cloneNode(deep = false) {
+    return deep ? this : super.cloneNode(false);
   }
 
   #parseChildren() {
@@ -243,6 +276,17 @@ class FakeSvgRoot extends FakeSvgElement {
     }
   }
 }
+
+// The element and its descendants as markup written from the tree, with the changes made to it since it was
+// parsed. The serializer `installFakeSvgDom` installs returns the parsed text unchanged; a test that reads what
+// an admission changed in a Result serializes with this one. Attribute values are held decoded (as DOMParser
+// gives them), so they are encoded again here; text runs are held as parsed.
+const quoteAttribute = (value) => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+export const serializeFakeSvgTree = (node) => {
+  if (typeof node === 'string') return node;
+  const attributes = [...node.attributes].map(([name, value]) => ` ${name}="${quoteAttribute(value)}"`).join('');
+  return `<${node.tagName}${attributes}>${node.childNodes.map(serializeFakeSvgTree).join('')}</${node.tagName}>`;
+};
 
 export const installFakeSvgDom = () => {
   globalThis.DOMParser = class {

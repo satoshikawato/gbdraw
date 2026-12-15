@@ -56,6 +56,14 @@ export const legendSwatch = (paint) => {
   return /** @type {LegendSwatchIdentity} */ (JSON.stringify(['solid', legendColorIdentity(paint.fill), drawn ? stroke : 'none', drawn ? width : 0]));
 };
 
+// What makes rows one row (D-28): rows of one name and one swatch are one
+// row, drawn once. The naming pass merges the shown rows by it
+// (svg-result-ingestion.js `nameLegendRows`), and Restore lists deleted rows
+// by it (D-43), as Python merges them (gbdraw/legend/table.py
+// `apply_legend_row_edits`).
+/** @param {NamedLegendRow} row @returns {string} */
+export const legendRowIdentity = ({ name, swatch }) => JSON.stringify([name, swatch]);
+
 // Whether two swatches have the same line, whatever their fills.
 /**
  * @param {{ stroke?: unknown, width?: unknown } | null | undefined} left

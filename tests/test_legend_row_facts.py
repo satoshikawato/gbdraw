@@ -6,6 +6,7 @@ name that the draft did not draw. A key in neither is stale.
 
 from __future__ import annotations
 
+import html
 import inspect
 import json
 import re
@@ -47,11 +48,14 @@ from gbdraw.diagrams.linear.assemble import _sync_legend_table_for_linear_slots
 from gbdraw.legend.table import (
     FeatureLegendRows,
     LegendRuleRow,
+    LegendRowEdits,
     LegendTable,
     _generated_legend_rows,
     _solid_legend_entry,
+    apply_legend_row_edits,
     legend_swatch,
     prepare_legend_table,
+    rule_row_id,
 )
 from gbdraw.session_request_codec import CANONICAL_REQUEST_SCHEMA, _decode_track_slots
 from gbdraw.tracks.circular import normalize_circular_track_slots, parse_circular_track_slots
@@ -82,6 +86,13 @@ def _color_table(*rows: tuple[str, str, str, str, str]) -> ColorOptions:
     return ColorOptions(color_table=pd.DataFrame(list(rows), columns=_COLOR_COLUMNS))
 
 
+def _rule_key(feature_type: str, qualifier: str, pattern: str) -> str:
+    """The Legend row id of a color rule for ``feature_type`` (``rule_row_id``): its selector, never its caption."""
+    return str(
+        rule_row_id((feature_type, "", "#000000", qualifier, pattern), feature_type)
+    )
+
+
 def _hide(record_id: str, feature_type: str) -> pd.DataFrame:
     return pd.DataFrame([[record_id, feature_type, "location", ".", "off"]], columns=_VISIBILITY_COLUMNS)
 
@@ -93,7 +104,7 @@ def _render(request, tmp_path: Path):
     for index, item in enumerate(items):
         svg = Path(item.output_paths[0]).read_text(encoding="utf-8")
         facts = collect_legend_row_facts(item.drawing, result_index=index, result_name=Path(item.output_paths[0]).name)
-        out.append((facts, list(dict.fromkeys(re.findall(r'data-legend-key="([^"]*)"', svg)))))
+        out.append((facts, list(dict.fromkeys(html.unescape(key) for key in re.findall(r'data-legend-key="([^"]*)"', svg)))))
     return out
 
 
@@ -165,7 +176,7 @@ def test_a_rule_that_recaptions_every_feature_suppresses_the_type_row(tmp_path):
         _circular(tmp_path, colors=_color_table(("CDS", "locus_tag", ".", "#c83366", "Zeta"))), tmp_path
     )
     assert facts["drawn"] == svg_keys
-    assert "Zeta" in facts["drawn"]
+    assert _rule_key("CDS", "locus_tag", ".") in facts["drawn"]
     assert {"CDS", "other proteins"} <= set(facts["suppressed"])
     assert "other proteins" not in facts["drawn"]
 
@@ -180,8 +191,8 @@ def test_a_rule_row_whose_features_are_all_hidden_is_suppressed(tmp_path):
         tmp_path,
     )
     assert facts["drawn"] == svg_keys
-    assert "Zeta" not in facts["drawn"]
-    assert {"Zeta", "CDS"} <= set(facts["suppressed"])
+    assert _rule_key("CDS", "locus_tag", ".") not in facts["drawn"]
+    assert {_rule_key("CDS", "locus_tag", "."), "CDS"} <= set(facts["suppressed"])
 
 
 def test_a_rule_that_matches_no_feature_names_no_row(tmp_path):
@@ -281,8 +292,9 @@ def test_a_row_only_a_record_left_out_names_is_suppressed_not_stale(tmp_path, mo
     [(facts, svg_keys)] = _render(request, tmp_path)
     assert facts["drawn"] == svg_keys
     assert "CDS" in facts["drawn"]
-    assert not {"tRNA", "Special"} & set(facts["drawn"])
-    assert {"tRNA", "Special"} <= set(facts["suppressed"])
+    special = _rule_key("CDS", "product", "^special$")
+    assert not {"tRNA", special} & set(facts["drawn"])
+    assert {"tRNA", special} <= set(facts["suppressed"])
     assert "Ghost" not in facts["drawn"] + facts["suppressed"]
 
 
@@ -364,9 +376,10 @@ def test_a_track_stack_without_a_features_slot_draws_no_feature_row(tmp_path, re
     )
     assert facts["drawn"] == svg_keys
     assert {"GC content", "GC skew (+)", "GC skew (-)"} <= set(facts["drawn"])
-    assert not {"CDS", "Zeta", "other proteins", "repeat_region"} & set(facts["drawn"])
+    zeta = _rule_key("CDS", "locus_tag", "_1$")
+    assert not {"CDS", zeta, "other proteins", "repeat_region"} & set(facts["drawn"])
     # The rows are producible, as the rows of a switched-off GC track are.
-    assert {"CDS", "Zeta", "repeat_region"} <= set(facts["suppressed"])
+    assert {"CDS", zeta, "repeat_region"} <= set(facts["suppressed"])
 
 
 def test_a_drawing_without_facts_reports_empty_lists():
@@ -452,8 +465,8 @@ def test_generated_legend_rows_are_the_rows_the_web_reads_from_their_keys(case):
     )
     fills = _generated_legend_rows(
         FeatureLegendRows(
-            tuple((feature_type, caption, color) for feature_type, rows in case["feature_specific_colors"].items()
-                  for caption, color in rows),
+            tuple((feature_type, *rule) for feature_type, rows in case["feature_specific_colors"].items()
+                  for rule in rows),
             tuple(case["features_present"]),
             frozenset(tuple(row) for row in case["used_color_rules"]),
             frozenset(case["default_used_features"]),
@@ -488,7 +501,7 @@ def test_each_drawn_feature_is_in_a_row_generate_draws(case):
     """The one owner of the feature rows answers the vector the Web's twin answers (featureLegendRows), and
     Generate's rows are the rows of the drawn features: each feature's row is drawn, and each drawn row has one."""
     rules = [tuple(rule) for rule in case["rules"]]
-    drawn = [(feature_type, None if winner is None else rules[winner][1:]) for feature_type, winner in case["drawn"]]
+    drawn = [(feature_type, None if winner is None else rules[winner]) for feature_type, winner in case["drawn"]]
     rows = FeatureLegendRows.of(rules, drawn, case["palette"])
 
     def answer(row):
@@ -497,8 +510,12 @@ def test_each_drawn_feature_is_in_a_row_generate_draws(case):
     assert [answer(rows.row_of(*feature)) for feature in drawn] == case["feature_rows"]
     assert {feature_type: rows.type_row(feature_type) for feature_type in rows.present} == case["type_rows"]
     drawn_rows = list(rows.rows())
-    # A rule row by the first rule written as its rule is (rules of one caption and color are one row).
-    assert [rules.index(rules[row.rule]) if isinstance(row, LegendRuleRow) else row for row in drawn_rows] == case["rows"]
+    # A rule row by the index of its own rule and its id (rules of one caption and color are each a row here; the
+    # Legend table merges rows of one drawn name and one swatch).
+    assert [
+        row.rule if isinstance(row, LegendRuleRow) else row for row in drawn_rows
+    ] == case["rows"]
+    assert [row.key if isinstance(row, LegendRuleRow) else row for row in drawn_rows] == case["ids"]
     grouped = {row for row in (rows.row_of(*feature) for feature in drawn) if row is not None}
     assert grouped == {(row.caption, row.fill) if isinstance(row, LegendRuleRow) else row for row in drawn_rows}
 
@@ -513,24 +530,27 @@ def python_joined_rows(case: dict) -> dict[str, list]:
     feature is in (rows of one name and one swatch are one row, ``LegendTable``), else None; and ``rows``, each
     row's [key, name, kind of the first source joined into it ("rule", "type"; "track" when none)] in Legend order.
 
-    The table is ``prepare_legend_table``'s; a source's row is the one of its name and swatch (``legend_swatch``)."""
+    The table is the one Python draws: ``prepare_legend_table``'s, with no edit applied (``apply_legend_row_edits``,
+    whose last step joins the shown rows of one name and one swatch; rule rows are never joined before it). A
+    source's row is the shown row of its name and swatch (``legend_swatch``); a rule row's key is its rule's id
+    (``rule_row_id``)."""
     palette = case["palette"]
     block_stroke = tuple(case["block_stroke"])
     rules = [tuple(rule) for rule in case["rules"]]
-    drawn = [(feature_type, None if winner is None else rules[winner][1:]) for feature_type, winner in case["drawn"]]
+    drawn = [(feature_type, None if winner is None else rules[winner]) for feature_type, winner in case["drawn"]]
     feature_rows = FeatureLegendRows.of(rules, drawn, palette)
     default_colors = pd.DataFrame(list(palette.items()), columns=["feature_type", "color"])
     gc = GcContentLegendSource("GC", SeriesPaint(*(case["gc"] or ("#000000", "none", 0)), 1.0, None, None))
     skew = GcSkewLegendSource("GC", SeriesPaint("#000000", "none", 0, 1.0, None, None))
     source = FeatureLegendSource(
-        color_table=pd.DataFrame(rules, columns=["feature_type", "caption", "color"]) if rules else None,
+        color_table=pd.DataFrame(rules, columns=["feature_type", "caption", "color", "qualifier_key", "value"]) if rules else None,
         default_colors=default_colors, block_stroke_color=block_stroke[0], block_stroke_width=block_stroke[1],
         selected_features=feature_rows.present, feature_visibility_rules=None, specific_color_rules={},
         default_color_map=palette, record_features=())
-    table = prepare_legend_table(
+    table = apply_legend_row_edits(prepare_legend_table(
         gc, skew, source, list(feature_rows.present), used_color_rules=set(feature_rows.used or ()),
         default_used_features=set(feature_rows.default_types), show_gc=case["gc"] is not None, show_skew=False,
-        show_depth=False)
+        show_depth=False), LegendRowEdits())
     names = table.names()
     generated = _generated_legend_rows(
         feature_rows, default_colors, gc=gc, skew=skew, depth=None, show_gc=False, show_skew=False,
@@ -562,6 +582,22 @@ def python_joined_rows(case: dict) -> dict[str, list]:
 def test_rows_of_one_name_and_swatch_are_one_row(case):
     """Python's join of Legend rows (PD-OI-095) answers the vector the Web's twin answers (tableLegendRows)."""
     assert python_joined_rows(case) == {"feature_rows": case["feature_rows"], "rows": case["rows"]}
+
+
+RULE_ROW_IDS = json.loads(
+    (Path(__file__).parent / "fixtures" / "legend_generated_rows.json").read_text(
+        encoding="utf-8"
+    )
+)["rule_row_ids"]
+
+
+@pytest.mark.parametrize(
+    "case", RULE_ROW_IDS, ids=[case["name"] for case in RULE_ROW_IDS]
+)
+def test_a_color_rules_legend_row_id_is_the_id_the_web_gives_it(case):
+    """The one owner of a color rule's row id (``rule_row_id``) answers the vector the Web's twin answers
+    (``ruleRowId``, tests/web/legend-feature-rows.test.mjs): its trimmed selector, never its caption or color."""
+    assert rule_row_id(tuple(case["rule"]), case["type"]) == case["id"]
 
 
 # No feature drawn: the rows of the tracks alone.

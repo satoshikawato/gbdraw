@@ -20,7 +20,7 @@ import { featureEditsOf, setFeatureOverrideRow, setFeaturePlacementRow } from '.
 import { paintOf, setFeatureStroke } from './drawing/paint.js';
 import { replaceAnnotationTarget } from './drawing/annotation-sets.js';
 import { featureOverrideKey } from './feature-override-identity.js';
-import { createRuleLegendCaptions, featureLegendRows, ruleFillsOf, ruleRowFills } from './specific-color-rules.js';
+import { featureLegendRows, ruleFillsOf, ruleRowFills, ruleRowId } from './specific-color-rules.js';
 /** @import { PaintSlice } from './drawing/paint.js' */
 /** @import { ExtractedFeature } from './feature-metadata-extraction.js' */
 /** @import { CatalogFeatureProjection } from './feature-catalog.js' */
@@ -1192,55 +1192,47 @@ export const sameLegendSources = (left, right) => left.length === right.length
 
 // U3a 1d (R14-8): the Legend row of each feature a Result draws, as Python
 // keys it (prepare_legend_table): its row (`featureLegendRows`), a captioned
-// rule's row by the key the whole rule table allocates to it (`<caption>
-// [<fill>]` for a caption written in several colors, OV-1235). This tells
+// rule's row by its rule's selector (`ruleRowId`). This tells
 // which rows a rule change regroups; Python still derives the rows and their
 // order. Null while a match is unknown, when a wildcard rule has a caption
 // (its row is shown by the automatic rerender), or when a used caption names
-// a type's row it draws (it suffixes the caption by color, PD-OI-042).
-// Without `byColor`, a rule row is keyed by its caption (a History restore,
-// D-15-38: a restored table whose caption is written in several colors shows
-// its rows live, accepted residual OV-357).
+// a type's row it draws. A History restore reads the same keys: a rule row's id
+// depends on no other rule, caption or color, so the restored Result's keys are these.
 /**
  * @param {LegendCatalogFeatures} catalogFeatures @param {LegendRowKeysContext} context
- * @param {{ byColor: boolean }} options
  */
-const legendRowKeysOf = (catalogFeatures, context, { byColor }) => {
+const legendRowKeysOf = (catalogFeatures, context) => {
   const drawn = drawnLegendFeatures(catalogFeatures, context, { asRendered: false });
   if (!drawn || context.colorRules.some((rule) => rule?.feat === '*' && legendRuleCaption(rule))) return null;
   // A feature whose match was not read is of a type no captioned rule is for: its row is its type's.
   const rows = featureLegendRows(context.colorRules, drawn.map(({ type, winner }) => ({ type, winner: winner ?? null })),
     context.palette);
-  // A row of `rows.rowOf` comes in the fill its rule draws the type in, as the key function reads it.
-  const fills = { palette: context.palette, types: [...new Set(drawn.map(({ type }) => type))] };
-  const ruleRowKey = byColor ? createRuleLegendCaptions(context.colorRules, fills) : legendRuleCaption;
+  // A row of `rows.rowOf` comes in the fill its rule draws the type in, with its id (`rowId`).
   /** @type {Map<string, string | null>} */
   const keys = new Map();
   const generated = new Set();
   for (const { feature, type, winner } of drawn) {
     const row = rows.rowOf(type, winner ?? null);
     if (typeof row === 'string') generated.add(row);
-    keys.set(stableKeyOf(feature), row === null || typeof row === 'string' ? row : ruleRowKey(row));
+    keys.set(stableKeyOf(feature), row === null || typeof row === 'string' ? row : ruleRowId(row));
   }
   return drawn.some(({ winner }) => generated.has(legendRuleCaption(winner))) ? null : keys;
 };
 
 // The row keys of every committed Result, in Result order (an empty map for
-// a Result without a catalog); `byColor`: as `legendRowKeysOf`; `mode`: as
-// `resultLegendSources`.
+// a Result without a catalog); `mode`: as `resultLegendSources`.
 /**
  * What the row keys of a Result read: whether each feature is drawn, and the type colors of the drawing.
  * @typedef {FeatureDrawnContext & Pick<LegendRowContext, 'palette'>} LegendRowKeysContext
  */
 /**
  * @param {{ results?: { value?: unknown } }} state @param {string} mode @param {LegendRowKeysContext} context
- * @param {{ byColor?: boolean }} [options]
  */
-export const resultLegendRowKeys = (state, mode, context, { byColor = true } = {}) => {
+export const resultLegendRowKeys = (state, mode, context) => {
   const results = Array.isArray(state?.results?.value) ? state.results.value : [];
   return results.map((_, index) => {
     const catalogFeatures = resultCatalogFeatures(state, mode, index);
-    return catalogFeatures ? legendRowKeysOf(catalogFeatures, context, { byColor }) : new Map();
+    return catalogFeatures ? legendRowKeysOf(catalogFeatures, context) : new Map();
   });
 };
 
@@ -1249,17 +1241,15 @@ export const resultLegendRowKeys = (state, mode, context, { byColor = true } = {
 // rule rows (`legendRowKeysOf`; prepare_legend_table walks the rules in table
 // order and skips a row it has drawn); -1 for a row no rule names. A rule
 // names each row it can draw in the type colors and drawn types `fills` give
-// (`ruleRowFills`). `byColor`: as `legendRowKeysOf`.
+// (`ruleRowFills`).
 /**
  * @param {readonly Partial<SpecificColorRule>[]} rules
  * @param {import('./specific-color-rules.js').RuleFills} fills
- * @param {{ byColor?: boolean }} [options]
  * @returns {(key: string) => number}
  */
-export const legendRuleOrder = (rules, fills, { byColor = true } = {}) => {
-  const ruleRowKey = createRuleLegendCaptions(rules, fills);
+export const legendRuleOrder = (rules, fills) => {
   /** @param {Partial<SpecificColorRule>} rule @param {string} key */
-  const names = (rule, key) => (byColor ? ruleRowFills(rule, fills).some((row) => ruleRowKey(row) === key) : legendRuleCaption(rule) === key);
+  const names = (rule, key) => ruleRowFills(rule, fills).some((row) => ruleRowId(row) === key);
   return (key) => rules.findIndex((rule) => Boolean(legendRuleCaption(rule)) && names(rule, key));
 };
 

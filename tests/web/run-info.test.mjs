@@ -8,6 +8,7 @@ import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { CANONICAL_REQUEST_SCHEMA } from '../../gbdraw/web/js/contracts/schema.generated.js';
+import { ruleRowId } from '../../gbdraw/web/js/services/specific-color-rules.js';
 import { evaluatePython } from './helpers/python-evaluator.mjs';
 import { readSavedSession } from './helpers/session-documents.mjs';
 import { makeTempDir } from './helpers/temp-dir.cjs';
@@ -2088,15 +2089,42 @@ const edit = (biologicalFeatureId, values) => ({
   ...values
 });
 
+// A color rule's Legend row is keyed by its selector (receipt legend.row-identity, 2026-12-13: a rule row is told
+// apart by its rule's feature type, qualifier and pattern). A rule naming a feature instance names the Web's record
+// key in its pattern, which the Source recipe writes as the CLI's (`record-<n>`), so the CLI keys that row by the
+// renamed selector. `[Web rule, CLI rule]` rows give the pairs of row keys the comparison reads as one.
+/** @param {[string[], string[]][]} rows */
+const ruleRowKeyPairs = (rows) => rows.map((pair) => pair.map(([feat, qual, val, color, cap]) => ruleRowId({ feat, qual, val, color, cap })));
+
+// The Web Result with each Legend row key of `pairs` written as the CLI's (every pair must be drawn).
+const CLI_LEGEND_KEYS_PY = [
+  'import html, re',
+  'from xml.sax.saxutils import escape',
+  'def cli_legend_keys(text, pairs):',
+  '    moves = dict(pairs)',
+  '    seen = set()',
+  '    def move(match):',
+  '        key = html.unescape(match.group(2))',
+  '        if key not in moves:',
+  '            return match.group(0)',
+  '        seen.add(key)',
+  '        return match.group(1) + \'="\' + escape(moves[key], {\'"\': "&quot;"}) + \'"\'',
+  '    text = re.sub(r\'(data-legend-key|data-gbdraw-base-data-legend-key|data-legend-merged)="([^"]*)"\', move, text)',
+  '    assert seen == set(moves), sorted(set(moves) - seen)',
+  '    return text'
+];
+
 // Asserts that the Web renderer on the session's request draws `cliSvg`, and
 // that with `diagramOptions[field]` set to `plainValue` it draws something else.
-// The CLI keys its records `record-<n>`, so the record key attribute differs.
-const webRenderMatches = async (session, cliSvg, field, plainValue) => {
+// The CLI keys its records `record-<n>`, so the record key attribute differs, and
+// the Legend row keys of `legendKeys` (`ruleRowKeyPairs`).
+const webRenderMatches = async (session, cliSvg, field, plainValue, legendKeys = []) => {
   const path = join(tempDir, `web-oracle-${session.renderRequest.mode}-${field}.json`);
-  await writeFile(path, JSON.stringify({ session, field, plainValue }), 'utf8');
+  await writeFile(path, JSON.stringify({ session, field, plainValue, legendKeys }), 'utf8');
   const compared = spawnSync(process.env.PYTHON || 'python', ['-c', [
     'import copy, json, sys, tempfile',
     'from pathlib import Path',
+    ...CLI_LEGEND_KEYS_PY,
     'from gbdraw.web_support.request_render import render_embedded_canonical_web_request',
     'from tests.utils.svg_compare import compare_svgs',
     'from tests.utils.web_render_result import web_result_svg',
@@ -2110,7 +2138,8 @@ const webRenderMatches = async (session, cliSvg, field, plainValue) => {
     '        result = render_embedded_canonical_web_request(',
     '            request, resources=session["resources"], workspace=Path(directory) / name)',
     '        web = Path(directory) / f"{name}.svg"',
-    '        web.write_text(web_result_svg(result["results"][0]), encoding="utf-8")',
+    '        pairs = data["legendKeys"] if name == "edited" else []',
+    '        web.write_text(cli_legend_keys(web_result_svg(result["results"][0]), pairs), encoding="utf-8")',
     '        compared = compare_svgs(web, Path(sys.argv[2]), ignored_attributes={"data-record-key"})',
     '        outcome[name] = bool(compared.equal)',
     '        if name == "edited": differences = compared.differences',
@@ -2234,11 +2263,19 @@ const twoCardColorSession = (rows) => {
 
 test('a feature instance color row names its record by the CLI record key and the CLI draws the Web Result', async () => {
   const [, , third] = await sourceFeatureIds(IDENTITY_GENBANK);
-  const session = twoCardColorSession([
-    ['CDS', 'hash', `^${third}@linear-seq-b$`, '#ff0000', 'Third of B'],
-    ['CDS', 'product', 'kept', '#00ff00', 'Kept']
-  ]);
+  const webRow = ['CDS', 'hash', `^${third}@linear-seq-b$`, '#ff0000', 'Third of B'];
+  const legendKeys = ruleRowKeyPairs([[webRow, ['CDS', 'hash', `^${third}@record-2$`, '#ff0000', 'Third of B']]]);
+  const session = twoCardColorSession([webRow, ['CDS', 'product', 'kept', '#00ff00', 'Kept']]);
+  // A Legend edit of the instance row keeps its row: the recipe names that row by the CLI's key (the receipt: a
+  // selector change moves the row's edits to the new selector's row).
+  session.renderRequest.diagramOptions.configOverrides = {
+    ...(session.renderRequest.diagramOptions.configOverrides || {}),
+    'objects.legends.row_names': [[legendKeys[0][0], 'Third of B, renamed']]
+  };
   const recipe = await buildSourceRecipe(session);
+  assert.equal(recipe.available, true, recipe.unavailableReason);
+  assert.equal(recipe.generatedFiles.find(({ slot }) => slot === 'generatedFiles.source_recipe.legend_rows')?.data,
+    `key\tname\thidden\tposition\n${legendKeys[0][1]}\tThird of B, renamed\t\t\n`);
   assert.equal(recipe.available, true, recipe.unavailableReason);
   const table = recipe.generatedFiles.find(({ slot }) => slot === 'generatedFiles.source_recipe.specific_colors');
   assert.ok(table, JSON.stringify(recipe.generatedFiles.map(({ slot }) => slot)));
@@ -2257,8 +2294,9 @@ test('a feature instance color row names its record by the CLI record key and th
   const filled = new Set([...svg.matchAll(/<path [^>]*data-gbdraw-feature-id="([^"]+)"[^>]*fill="#ff0000"/gi)]
     .map((match) => match[1]));
   assert.deepEqual([...filled], [`${third}_record_2`], 'the CLI draws the instance color on one copy');
+  assert.match(svg, />Third of B, renamed</, 'the CLI draws the renamed row');
   const colors = session.renderRequest.diagramOptions.colors;
-  await webRenderMatches(session, cliSvg, 'colors', { ...colors, colorTableFile: null });
+  await webRenderMatches(session, cliSvg, 'colors', { ...colors, colorTableFile: null }, legendKeys);
 });
 
 // A card that draws every record of its file keys them `<card key>:<k>`, as the
@@ -2266,7 +2304,8 @@ test('a feature instance color row names its record by the CLI record key and th
 // The CLI run pins the composed key against Python's matcher.
 test('a feature instance color row of an expanded record names it by the CLI record key and its record number', async () => {
   const [, , third] = await sourceFeatureIds(IDENTITY_GENBANK);
-  const session = twoCardColorSession([['CDS', 'hash', `^${third}@linear-seq-a:2$`, '#ff0000', 'Third of 2']]);
+  const webRow = ['CDS', 'hash', `^${third}@linear-seq-a:2$`, '#ff0000', 'Third of 2'];
+  const session = twoCardColorSession([webRow]);
   session.renderRequest.records = [{ ...session.renderRequest.records[0], cardinality: 'all' }];
   Object.assign(session.resources.source, resource('genbank', 'source-dup.gbk', `${IDENTITY_GENBANK}${IDENTITY_GENBANK}`));
   const recipe = await buildSourceRecipe(session);
@@ -2280,7 +2319,8 @@ test('a feature instance color row of an expanded record names it by the CLI rec
   const filled = [...svg.matchAll(/<path [^>]*data-gbdraw-feature-id="([^"]+)"[^>]*fill="#ff0000"/gi)].map((match) => match[1]);
   assert.equal(filled.length, 1, `the CLI draws the instance color on one copy: ${filled}`);
   const colors = session.renderRequest.diagramOptions.colors;
-  await webRenderMatches(session, cliSvg, 'colors', { ...colors, colorTableFile: null });
+  await webRenderMatches(session, cliSvg, 'colors', { ...colors, colorTableFile: null },
+    ruleRowKeyPairs([[webRow, ['CDS', 'hash', `^${third}@record-1:2$`, '#ff0000', 'Third of 2']]]));
 });
 
 test('a feature instance color row of a table whose bytes a File holds is read through readResourceText', async () => {
@@ -2775,16 +2815,18 @@ const placedFileCardSession = async ({ colorRows = null, comparisons = [] } = {}
 };
 
 /**
- * The Web's render of `session` and its comparison with the CLI's `cliSvg` (record keys aside).
+ * The Web's render of `session` and its comparison with the CLI's `cliSvg` (record keys aside, and the Legend row keys
+ * of `legendKeys` read as the CLI's, `ruleRowKeyPairs`).
  * @returns {{ equal: boolean, differences: string[], webSvg: string }}
  */
-const compareWithWebRender = async (session, cliSvg, tag) => {
+const compareWithWebRender = async (session, cliSvg, tag, legendKeys = []) => {
   const path = join(tempDir, `web-oracle-${tag}.json`);
   const webPath = join(tempDir, `web-oracle-${tag}.svg`);
   await writeFile(path, JSON.stringify(session), 'utf8');
   const compared = spawnSync(process.env.PYTHON || 'python', ['-c', [
     'import json, sys, tempfile',
     'from pathlib import Path',
+    ...CLI_LEGEND_KEYS_PY,
     'from gbdraw.web_support.request_render import render_embedded_canonical_web_request',
     'from tests.utils.svg_compare import compare_svgs',
     'from tests.utils.web_render_result import web_result_svg',
@@ -2793,10 +2835,10 @@ const compareWithWebRender = async (session, cliSvg, tag) => {
     '    result = render_embedded_canonical_web_request(',
     '        session["renderRequest"], resources=session["resources"], workspace=Path(directory) / "web")',
     '    web = Path(sys.argv[3])',
-    '    web.write_text(web_result_svg(result["results"][0]), encoding="utf-8")',
+    '    web.write_text(cli_legend_keys(web_result_svg(result["results"][0]), json.loads(sys.argv[4])), encoding="utf-8")',
     '    compared = compare_svgs(web, Path(sys.argv[2]), ignored_attributes={"data-record-key"})',
     'print(json.dumps({"equal": bool(compared.equal), "differences": compared.differences}))'
-  ].join('\n'), path, cliSvg, webPath], {
+  ].join('\n'), path, cliSvg, webPath, JSON.stringify(legendKeys)], {
     cwd: repoRoot,
     encoding: 'utf8',
     env: { ...process.env, PYTHONPATH: [repoRoot, process.env.PYTHONPATH].filter(Boolean).join(delimiter) }
@@ -2838,10 +2880,11 @@ test('a colour rule naming one record of a placed File card names that record\'s
   const text = await readFile(join(repoRoot, 'tests', 'fixtures', 'web_batch_two_records.gb'), 'utf8');
   const [, testb] = text.split(/^\/\/\s*$/m).slice(0, 2).map((part) => `${part.trim()}\n//\n`);
   const [, second] = await sourceFeatureIds(testb);
-  const { session, options } = await placedFileCardSession({ colorRows: [
+  const webRows = [
     ['CDS', 'hash', `^${second}@m:2$`, '#ff0000', 'Second of m2'],
     ['CDS', 'hash', `^${second}@c$`, '#0000ff', 'Second of c']
-  ] });
+  ];
+  const { session, options } = await placedFileCardSession({ colorRows: webRows });
   const recipe = await buildSourceRecipe(options);
   assert.equal(recipe.available, true, recipe.unavailableReason);
   const table = recipe.generatedFiles.find(({ slot }) => slot === 'generatedFiles.source_recipe.specific_colors');
@@ -2855,7 +2898,11 @@ test('a colour rule naming one record of a placed File card names that record\'s
   const cliSvg = await materializeAndRunRecipe(
     session, recipe, buildRunInfo({ mode: 'linear', sourceRecipe: recipe }), 'colour rule of a placed file card'
   );
-  const { equal, differences, webSvg } = await compareWithWebRender(session, cliSvg, 'placed-file-card-colours');
+  const { equal, differences, webSvg } = await compareWithWebRender(session, cliSvg, 'placed-file-card-colours',
+    ruleRowKeyPairs([
+      [webRows[0], ['CDS', 'hash', `^${second}@record-2$`, '#ff0000', 'Second of m2']],
+      [webRows[1], ['CDS', 'hash', `^${second}@record-4$`, '#0000ff', 'Second of c']]
+    ]));
   assert.equal(equal, true, differences.join('\n'));
   const filled = (svg, color) => [...svg.matchAll(new RegExp(`<path [^>]*data-gbdraw-feature-id="([^"]+)"[^>]*fill="${color}"`, 'gi'))]
     .map((match) => match[1]);

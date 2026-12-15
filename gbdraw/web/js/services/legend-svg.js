@@ -147,15 +147,23 @@ export { LEGEND_MERGED_ROW };
 /** @param {Element | null | undefined} row */
 export const legendRowShown = (row) => Boolean(row) && row?.getAttribute('display') !== 'none';
 
+/** @param {SVGSVGElement | null | undefined} svg @returns {Element[]} */
+const featureLegendRows = (svg) => getAllFeatureLegendGroups(svg).flatMap((group) => Array.from(group.querySelectorAll('g[data-legend-key]')));
+
+// The key of the Legend row that draws the row of `key`: the row the naming
+// pass merged it into (D-28), else its own. A feature of a merged row names
+// its own row's key (its popup), which stands for the drawn row.
+/** @param {SVGSVGElement | null | undefined} svg @param {PythonLegendKey} key @returns {PythonLegendKey} */
+export const drawnLegendRowKey = (svg, key) => /** @type {PythonLegendKey} */ (featureLegendRows(svg)
+  .map((row) => (pythonLegendKey(row) === key ? row.getAttribute(LEGEND_MERGED_ROW) : null)).find(Boolean) || key);
+
 // D-35: the keys of the rows a Legend row of a Result stands for: its own key,
-// then the keys of the rows the naming pass merged into it. A Legend color or
-// stroke edit of the row edits each of them, so it stays one row.
+// then the keys of the rows the naming pass merged into it. A Legend color,
+// stroke, delete or rename of the row edits each of them, so it stays one row
+// (D-43).
 /** @param {SVGSVGElement | null | undefined} svg @param {PythonLegendKey} key @returns {PythonLegendKey[]} */
-export const legendRowKeys = (svg, key) => [...new Set([key, ...getAllFeatureLegendGroups(svg).flatMap((group) => (
-  Array.from(group.querySelectorAll('g[data-legend-key]'))
-    .filter((row) => row.getAttribute(LEGEND_MERGED_ROW) === key)
-    .map((row) => pythonLegendKey(row))
-))])];
+export const legendRowKeys = (svg, key) => [...new Set([key, ...featureLegendRows(svg)
+  .filter((row) => row.getAttribute(LEGEND_MERGED_ROW) === key).map(pythonLegendKey)])];
 
 // The keys of the feature Legend rows a Result shows (a renamed row's key,
 // not the name it shows).
@@ -417,42 +425,32 @@ export const setsFeatureStroke = (override) => {
 
 // The one move of a Legend row's records from its old key to its new key (F2,
 // OV-660), for the rows a re-key map names: a rule row whose key the
-// allocation changes (a rule commit) or the reading of a saved caption
-// changes (Load). Every collection is moved at once, so a swap of two keys
-// moves both; a record the new key already has stays, and the old one is
-// dropped. Returns new collections: none is written in place (History and the
-// artifact slot hold them). `dropped` collects each dropped entry and edit
-// (Load lists them).
-/**
- * A Legend entry or edit the re-key dropped: the collection, its old key and the key it moved to.
- * @typedef {{ collection: 'entries' | 'deletedEntries' | 'dormantEntries' | 'colorOverrides' | 'strokeOverrides',
- *   from: string, to: string }} DroppedLegendRecord
- */
+// allocation changes (a rule commit). Every collection is moved at once, so a
+// swap of two keys moves both; a record the new key already has stays, and
+// the old one is dropped. Returns new collections: none is written in place
+// (History and the artifact slot hold them). A Session 46-50's rule rows move
+// at Load by `legendEditsByRuleRowId` (session-drawings-upgrade.js).
 /**
  * @template {LegendKeyedRecords} Records
  * @param {Records} records
  * @param {ReadonlyMap<PythonLegendKey, PythonLegendKey>} rekeyed
- * @param {DroppedLegendRecord[] | null} [dropped]
  * @returns {Records}
  */
-export const rekeyLegendRecords = (records, rekeyed, dropped = null) => {
+export const rekeyLegendRecords = (records, rekeyed) => {
   if (rekeyed.size === 0) return records;
   const lookup = /** @type {ReadonlyMap<string, string>} */ (rekeyed);
   /** @param {unknown} key */
   const moved = (key) => lookup.get(String(key ?? '').trim());
   /**
    * @template {{ caption?: unknown, originalCaption?: unknown }} Entry
-   * @param {readonly Entry[]} list @param {DroppedLegendRecord['collection']} collection @returns {Entry[]}
+   * @param {readonly Entry[]} list @returns {Entry[]}
    */
-  const entries = (list, collection) => {
+  const entries = (list) => {
     /** @type {Set<string>} */
     const held = new Set(list.map((entry) => legendEntryKey(entry)).filter((key) => !lookup.has(key)));
     return list.flatMap((entry) => {
       const key = moved(legendEntryKey(entry));
-      if (key && held.has(key)) {
-        dropped?.push({ collection, from: legendEntryKey(entry), to: key });
-        return [];
-      }
+      if (key && held.has(key)) return [];
       const caption = moved(entry.caption);
       const originalCaption = moved(entry.originalCaption);
       return [caption || originalCaption ? { ...entry, ...(caption ? { caption } : {}), ...(originalCaption ? { originalCaption } : {}) } : entry];
@@ -460,17 +458,15 @@ export const rekeyLegendRecords = (records, rekeyed, dropped = null) => {
   };
   /**
    * @param {Readonly<Record<string, unknown>>} record
-   * @param {DroppedLegendRecord['collection'] | null} [collection] Set for an edit: a dropped one is collected.
    * @returns {Record<string, unknown>}
    */
-  const keyed = (record, collection = null) => {
+  const keyed = (record) => {
     const kept = Object.entries(record).filter(([key]) => !lookup.has(key));
     const result = Object.fromEntries(kept);
     Object.entries(record).forEach(([key, value]) => {
       const to = lookup.get(key);
       if (to === undefined) return;
       if (!Object.hasOwn(result, to)) result[to] = value;
-      else if (collection) dropped?.push({ collection, from: key, to });
     });
     return result;
   };
@@ -478,13 +474,13 @@ export const rekeyLegendRecords = (records, rekeyed, dropped = null) => {
   const keys = (list) => [...new Set(list.map((key) => lookup.get(key) ?? key))];
   /** @type {LegendKeyedRecords} */
   const next = { ...records };
-  if (records.entries) next.entries = entries(records.entries, 'entries');
-  if (records.deletedEntries) next.deletedEntries = entries(records.deletedEntries, 'deletedEntries');
-  if (records.dormantEntries) next.dormantEntries = entries(records.dormantEntries, 'dormantEntries');
+  if (records.entries) next.entries = entries(records.entries);
+  if (records.deletedEntries) next.deletedEntries = entries(records.deletedEntries);
+  if (records.dormantEntries) next.dormantEntries = entries(records.dormantEntries);
   if (records.originalOrder) next.originalOrder = keys(records.originalOrder);
   if (records.originalColors) next.originalColors = keyed(records.originalColors);
-  if (records.colorOverrides) next.colorOverrides = keyed(records.colorOverrides, 'colorOverrides');
-  if (records.strokeOverrides) next.strokeOverrides = keyed(records.strokeOverrides, 'strokeOverrides');
+  if (records.colorOverrides) next.colorOverrides = keyed(records.colorOverrides);
+  if (records.strokeOverrides) next.strokeOverrides = keyed(records.strokeOverrides);
   if (records.addedCaptions) next.addedCaptions = keys(records.addedCaptions);
   if (records.strokeOptionsOpen) next.strokeOptionsOpen = keys(records.strokeOptionsOpen);
   return /** @type {Records} */ (next);

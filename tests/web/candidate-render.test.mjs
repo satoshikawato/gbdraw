@@ -316,81 +316,116 @@ test('an identity row projects onto every Result that draws its feature', () => 
   ]);
 });
 
-// OV-45: a batch Result that draws none of a styled Legend row's features draws
-// no row for it, so its Legend style may find the row absent; the Result that
-// draws them still requires it.
-test('a Legend style may miss its row only in a Result that draws none of its features', () => {
+// OV-45, D-38: a batch Result that draws none of a styled Legend row's
+// features draws no row for it, so its Legend style may find the row absent;
+// the Result that draws them still requires it, and so does a Result whose
+// features' matches are not known yet. A rule row's features are those each
+// Result draws in it, by the rule's id.
+test('a Legend style may miss its row only in a Result that draws none of its features', async () => {
+  const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const rule = { feat: 'CDS', qual: 'hash', val: 'fef810304', color: '#123456', cap: 'codon start two' };
+  const row = 'rule:["CDS","hash","fef810304"]';
+  // Result a draws the rule's feature, b a CDS the rule does not take, c a CDS whose match is not known.
+  const [taken, untaken, pending] = ['f0001', 'f0002', 'f0003'].map((svg_id) => ({ svg_id, type: 'CDS', fill_color: '#94a3b8' }));
+  recordRuleMatches([taken, untaken], [ruleKey(rule)], (index) => {
+    const matched = index === 0 ? [0] : [];
+    return { matched, priorities: matched.map(() => 0), declined: [] };
+  });
   const options = {
-    catalogAdmission: { ...admission(), resultNames: ['record-a.svg', 'record-b.svg'] },
+    catalogAdmission: {
+      ...admission(), resultNames: ['record-a.svg', 'record-b.svg', 'record-c.svg'],
+      renderedFeaturesByResult: [taken, untaken, pending].map((feature) => new Map([[feature.svg_id, feature]]))
+    },
     featureColorOverrides: { [stableKey]: { color: '#123456', caption: 'codon start two' } },
-    manualSpecificRules: [{ feat: 'CDS', qual: 'hash', val: 'fef810304', color: '#123456', cap: 'codon start two' }],
+    manualSpecificRules: [rule],
+    legendEntries: [{ caption: row, originalCaption: row, color: '#123456' }],
+    originalLegendOrder: [row, 'CDS'],
+    legendColorOverrides: { [row]: '#123456' },
+    legendStrokeOverrides: { [row]: { strokeColor: '#445566', strokeWidth: 2 } }
+  };
+  const plan = compileDirectEditorMutationPlan(options);
+  assert.deepEqual(plan.operationsByResult.map(({ legendFills }) => legendFills), [
+    [{ caption: row, color: '#123456', allowMissing: false }],
+    [{ caption: row, color: '#123456', allowMissing: true }],
+    [{ caption: row, color: '#123456', allowMissing: false }]
+  ]);
+  // A rule draws the feature's color edit, so the edit names no row: the
+  // stroke reaches the feature in the rule's row by the rule's id (OV-3811).
+  assert.deepEqual(plan.operationsByResult.map(({ legendStrokes }) => legendStrokes.map(
+    ({ allowMissing, reach }) => ({ allowMissing, namedIds: reach.namedIds, featureRows: [...reach.featureRows()] })
+  )), [
+    [{ allowMissing: false, namedIds: [], featureRows: [['f0001', row]] }],
+    [{ allowMissing: true, namedIds: [], featureRows: [['f0002', 'CDS']] }],
+    [{ allowMissing: false, namedIds: [], featureRows: [['f0003', undefined]] }]
+  ]);
+  // A color edit no rule draws names its feature into the row by its caption.
+  const direct = compileDirectEditorMutationPlan({
+    ...options,
+    manualSpecificRules: [],
     legendEntries: [{ caption: 'codon start two', originalCaption: 'codon start two', color: '#123456' }],
     originalLegendOrder: ['codon start two', 'CDS'],
     legendColorOverrides: { 'codon start two': '#123456' },
     legendStrokeOverrides: { 'codon start two': { strokeColor: '#445566', strokeWidth: 2 } }
-  };
-  const plan = compileDirectEditorMutationPlan(options);
-  assert.deepEqual(plan.operationsByResult.map(({ legendFills }) => legendFills), [
-    [{ caption: 'codon start two', color: '#123456', allowMissing: false }],
-    [{ caption: 'codon start two', color: '#123456', allowMissing: true }]
-  ]);
-  // A rule draws the feature's color edit, so the stroke reaches the feature
-  // by the color of the row Python draws for the rule, not by its caption
-  // (OV-292); the caption still excuses a Result that draws none of them.
-  assert.deepEqual(plan.operationsByResult.map(({ legendStrokes }) => legendStrokes.map(
-    ({ allowMissing, reach }) => ({ allowMissing, namedIds: reach.namedIds })
-  )), [
-    [{ allowMissing: false, namedIds: [] }],
-    [{ allowMissing: true, namedIds: [] }]
-  ]);
-  // A color edit no rule draws names its feature into the row by its caption.
-  const direct = compileDirectEditorMutationPlan({ ...options, manualSpecificRules: [] });
-  assert.deepEqual(direct.operationsByResult.map(({ legendStrokes }) => legendStrokes.map(({ reach }) => reach.namedIds)), [
-    [['f0001']], [['f0001']]
+  });
+  assert.deepEqual(direct.operationsByResult.map(({ legendStrokes }) => legendStrokes.map(({ allowMissing, reach }) => [allowMissing, reach.namedIds])), [
+    [[false, ['f0001']]], [[true, ['f0001']]], [[true, ['f0001']]]
   ]);
 });
 
-// A caption written in two colors draws one row per color, each under its own
-// key; the rules keep the caption as written, and so does the color edit a
-// rule's feature carries. The edit reaches its row through the key the rules
-// allocate, live and at Generate.
-test('a Legend style on a row of a caption written in two colors knows the row\'s features by its key', () => {
+// A caption written in two colors draws one row per rule, each under its
+// rule's id (`rule:` + its selector); the rules keep the caption as written,
+// and so does the color edit a rule's feature carries. The edit reaches its row
+// through the rule's id, live and at Generate. The rule's feature is in the
+// row by its recorded match (the rule takes it by its hash). At Generate each
+// Result reads its own features, so the Result that draws none of them may lack
+// the row; live, every Result reads the displayed Result's features, so the row
+// is required in each.
+test('a Legend style on a row of a caption written in two colors knows the row\'s features by its key', async () => {
+  const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const feature = { svg_id: 'f0001', type: 'CDS', fill_color: '#94a3b8' };
   const options = {
-    catalogAdmission: { ...admission(), resultNames: ['record-a.svg', 'record-b.svg'] },
+    catalogAdmission: {
+      ...admission(), resultNames: ['record-a.svg', 'record-b.svg'],
+      renderedFeaturesByResult: [new Map([['f0001', feature]]), new Map()]
+    },
     featureColorOverrides: { [stableKey]: { color: '#112233', caption: 'Shared' } },
     manualSpecificRules: [
       { feat: 'CDS', qual: 'hash', val: 'fef810304', color: '#112233', cap: 'Shared' },
       { feat: 'CDS', qual: 'gene', val: '^b$', color: '#445566', cap: 'Shared' }
     ],
     legendEntries: [
-      { caption: 'Shared [#112233]', originalCaption: 'Shared [#112233]', color: '#112233' },
-      { caption: 'Shared [#445566]', originalCaption: 'Shared [#445566]', color: '#445566' }
+      { caption: 'rule:["CDS","hash","fef810304"]', originalCaption: 'rule:["CDS","hash","fef810304"]', color: '#112233' },
+      { caption: 'rule:["CDS","gene","^b$"]', originalCaption: 'rule:["CDS","gene","^b$"]', color: '#445566' }
     ],
-    originalLegendOrder: ['Shared [#112233]', 'Shared [#445566]', 'CDS'],
-    legendColorOverrides: { 'Shared [#112233]': '#123456' },
-    legendStrokeOverrides: { 'Shared [#112233]': { strokeColor: '#445566', strokeWidth: 2 } }
+    originalLegendOrder: ['rule:["CDS","hash","fef810304"]', 'rule:["CDS","gene","^b$"]', 'CDS'],
+    legendColorOverrides: { 'rule:["CDS","hash","fef810304"]': '#123456' },
+    legendStrokeOverrides: { 'rule:["CDS","hash","fef810304"]': { strokeColor: '#445566', strokeWidth: 2 } }
   };
-  const live = { drawnTracks: [], domains: ['legendFills', 'legendStrokes'], paletteColors: {}, drawnContext: null };
+  // The hash rule takes the feature; the other rule does not.
+  recordRuleMatches([feature], options.manualSpecificRules.map(ruleKey), () => ({ matched: [0], priorities: [0], declined: [] }));
+  const live = { drawnTracks: [], domains: ['legendFills', 'legendStrokes'], paletteColors: {}, drawnContext: null, features: [feature] };
   for (const livePreview of [null, live]) {
     const plan = compileDirectEditorMutationPlan({ ...options, livePreview });
     const state = livePreview ? 'live' : 'at Generate';
+    // Whether the second Result, which draws none of the row's features, may lack the row.
+    const excused = livePreview === null;
     // (Live, the other row also shows its rule's color.)
     assert.deepEqual(plan.operationsByResult.map(({ legendFills }) => legendFills
-      .filter(({ caption }) => caption === 'Shared [#112233]').map(({ color, allowMissing }) => [color, allowMissing])), [
-      [['#123456', false]], [['#123456', true]]
+      .filter(({ caption }) => caption === 'rule:["CDS","hash","fef810304"]').map(({ color, allowMissing }) => [color, allowMissing])), [
+      [['#123456', false]], [['#123456', excused]]
     ], `${state}: the Result that draws none of the row's features may lack the row`);
     assert.deepEqual(plan.operationsByResult.map(({ legendStrokes }) => legendStrokes.map(
       ({ caption, allowMissing, reach }) => ({ caption, allowMissing, namedIds: reach.namedIds })
     )), [
-      [{ caption: 'Shared [#112233]', allowMissing: false, namedIds: [] }],
-      [{ caption: 'Shared [#112233]', allowMissing: true, namedIds: [] }]
+      [{ caption: 'rule:["CDS","hash","fef810304"]', allowMissing: false, namedIds: [] }],
+      [{ caption: 'rule:["CDS","hash","fef810304"]', allowMissing: excused, namedIds: [] }]
     ], `${state}: the rule draws the edit, so the stroke reaches the feature by the row's color`);
   }
 });
 
 // OV-643: a listed row is a rule's row by its key, never by the rule's name.
-// The rows of a caption written in two colors are keyed "<caption> [<color>]"
-// and Python draws them, so the compile adds neither, also when neither the
+// The rows of a caption written in two colors are keyed by their rules' ids
+// (`rule:` + the selector) and Python draws them, so the compile adds neither, also when neither the
 // generated order nor the renderer-drawn set holds them. Added, a row would be
 // drawn by its key.
 test('a listed row of a caption written in two colors is its rule\'s row by its key', () => {
@@ -402,8 +437,8 @@ test('a listed row of a caption written in two colors is its rule\'s row by its 
     ],
     legendEntries: [
       { caption: 'CDS', originalCaption: 'CDS', color: '#aaaaaa' },
-      { caption: 'Shared [#112233]', originalCaption: 'Shared [#112233]', color: '#112233' },
-      { caption: 'Shared [#445566]', originalCaption: 'Shared [#445566]', color: '#445566' },
+      { caption: 'rule:["CDS","gene","^a$"]', originalCaption: 'rule:["CDS","gene","^a$"]', color: '#112233' },
+      { caption: 'rule:["CDS","gene","^b$"]', originalCaption: 'rule:["CDS","gene","^b$"]', color: '#445566' },
       { caption: 'Mine', originalCaption: 'Mine', color: '#778899' }
     ],
     originalLegendOrder: ['CDS']
@@ -416,22 +451,22 @@ test('a listed row of a caption written in two colors is its rule\'s row by its 
   }
 });
 
-// OV-3803: the rows of a rule of the type color value are keyed in the type
-// colors and the drawn types, live and at Generate (where the features each
-// Result renders and the type colors it was drawn in give them), as Python
-// keys them (tests/fixtures/legend_rule_keys.json): a rule for every type
-// draws a row per drawn type, and a caption also written in a literal color
-// takes the type's color in its key. The compile adds none of them.
+// OV-3803: the rows of a rule of the type color value are keyed by the rule's
+// selector, live and at Generate, as Python keys them
+// (gbdraw/legend/table.py::rule_row_id, tests/fixtures/legend_generated_rows.json):
+// a rule for every type draws a row per drawn type (`@<type>`), and a caption
+// also written in a literal color is another rule's row, under that rule's
+// own selector. The compile adds none of them.
 test('the rows of a rule of the type color value are its rule\'s rows by their keys, live and at Generate', () => {
   const palette = { rRNA: '#71ee7d', CDS: '#54bcf8', default: '#d3d3d3' };
   const rendered = new Map([['f0001', { type: 'rRNA', fill_color: '#71ee7d' }], ['f0002', { type: 'CDS', fill_color: '#54bcf8' }]]);
   for (const [shape, rules, keys] of [
     ['a rule for every type', [{ feat: '*', qual: 'product', val: 'x', color: 'palette', cap: 'Ribosomal' }],
-      ['Ribosomal [#71ee7d]', 'Ribosomal [#54bcf8]']],
+      ['rule:["*","product","x"]@rRNA', 'rule:["*","product","x"]@CDS']],
     ['a caption also written in a literal color', [
       { feat: 'rRNA', qual: 'product', val: 'x', color: 'palette', cap: 'small rRNA' },
-      { feat: 'rRNA', qual: 'product', val: 'x', color: '#ff00ff', cap: 'small rRNA' }
-    ], ['small rRNA [#71ee7d]', 'small rRNA [#ff00ff]']]
+      { feat: 'rRNA', qual: 'product', val: 'y', color: '#ff00ff', cap: 'small rRNA' }
+    ], ['rule:["rRNA","product","x"]', 'rule:["rRNA","product","y"]']]
   ]) {
     const options = {
       catalogAdmission: { ...admission(), renderedFeaturesByResult: [rendered] },
@@ -457,16 +492,14 @@ test('the rows of a rule of the type color value are its rule\'s rows by their k
 
 // A batch is keyed per Result at Generate, as Python keys each Result of
 // `gbdraw circular` with several records: a rule for every type of the type
-// color value draws `Ribosomal [#54bcf8]` and `Ribosomal [#71ee7d]` in the
-// Result that draws CDS and rRNA, and `Ribosomal` in the Result that draws
-// only CDS (tests/fixtures/legend_rule_keys.json, which Python checks). Every
+// color value draws a row per drawn type, keyed by its selector and the type
+// (gbdraw/legend/table.py::rule_row_id), in each Result. Every
 // one of them is a rule row, whichever Result is shown; the compile adds none
 // of them.
 test('a batch keys the rows of a rule for every type of the type color value in each Result alone at Generate', () => {
-  const { cases } = JSON.parse(readFileSync(new URL('../fixtures/legend_rule_keys.json', import.meta.url), 'utf8'));
-  const [twoTypes, oneType] = ['a palette rule for every type over two drawn types, a key per type',
-    'a palette rule for every type over one drawn type, keyed by its caption'].map((name) => cases.find((each) => each.name === name));
-  const { palette } = twoTypes;
+  const palette = { rRNA: '#71ee7d', CDS: '#54bcf8', default: '#d3d3d3' };
+  const id = 'rule:["*","translation","."]';
+  const [twoTypes, oneType] = [{ types: ['rRNA', 'CDS'], keys: [[`${id}@rRNA`, `${id}@CDS`]] }, { types: ['CDS'], keys: [[`${id}@CDS`]] }];
   /** @param {string} result @param {string[]} types */
   const renderedOf = (result, types) => new Map(types.map((type, index) => [`${result}${index}`, { type, fill_color: palette[type] }]));
   const options = {

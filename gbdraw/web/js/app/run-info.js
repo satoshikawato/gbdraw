@@ -29,6 +29,7 @@ import {
 import { recordOrderPlaces } from '../services/record-options.js';
 import { SVG_SIZE_UNIT } from '../services/figure-size-form.js';
 import { parseSpecificRules, serializeSpecificRules } from '../services/file-imports.js';
+import { ruleSelectorRowId } from '../services/specific-color-rules.js';
 import {
   CIRCULAR_SLOT_UNREAD_PARAM_KEYS,
   DEPTH_SERIES_FLAGS,
@@ -415,15 +416,24 @@ const identityTableCells = (renderRequest, row, kind, cliPositions = null) => {
 // table. The order of the parts copies Python's (a twin: feature_instance,
 // resolve_record_inputs); the CLI runs in tests/web/run-info.test.mjs pin it. Another `hash` pattern
 // with the separator matches instances by the Web's record keys, which the CLI
-// does not have (R12).
+// does not have (R12). A rule's Legend row is keyed by its selector
+// (`ruleRowId`), so a renamed row's key moves with it (`rowMoves`), and its
+// Legend edits follow it to the row the CLI draws.
+/**
+ * The selector row id (`ruleSelectorRowId`) of each rule the recipe's table renames, with its id in that table.
+ * @typedef {ReadonlyMap<string, string>} CliLegendRowMoves
+ */
 /**
  * @param {CanonicalRenderRequest} renderRequest
  * @param {string} text The Web's specific color table (`serializeSpecificRules`).
  * @param {CliPositions} cliPositions See `requestRecordsOf`.
- * @returns {string | null} The table to write ('' for no row), or null when no row changes.
+ * @returns {{ table: string | null, rowMoves: CliLegendRowMoves }} The table to write ('' for no row), or null when
+ *   no row changes, and the moved row ids.
  */
 const cliSpecificColorTable = (renderRequest, text, cliPositions) => {
   let changed = false;
+  /** @type {Map<string, string>} */
+  const rowMoves = new Map();
   const rules = parseSpecificRules(text).rules.flatMap((rule) => {
     const named = namedFeatureInstance(rule);
     if (!named) {
@@ -437,12 +447,26 @@ const cliSpecificColorTable = (renderRequest, text, cliPositions) => {
       throw recipeUnavailable(msg('a feature color rule names feature instances by a pattern that the CLI record keys cannot carry.'));
     }
     changed = true;
-    return records.map(({ position, expansion }) => ({
-      ...rule,
-      val: named.renamed(expandedRecordKey(cliRecordKey(position), expansion), 'exact')
-    }));
+    return records.map(({ position, expansion }) => {
+      const renamed = { ...rule, val: named.renamed(expandedRecordKey(cliRecordKey(position), expansion), 'exact') };
+      rowMoves.set(ruleSelectorRowId(rule), ruleSelectorRowId(renamed));
+      return renamed;
+    });
   });
-  return changed ? serializeSpecificRules(rules) : null;
+  return { table: changed ? serializeSpecificRules(rules) : null, rowMoves };
+};
+
+// The key the CLI's Legend gives the row of Legend row key `key`: a rule row the recipe's table renames
+// (`cliSpecificColorTable`) takes its renamed selector, with the `@<type>` of a row of a rule for every type in the
+// type color value; any other key stays.
+/** @param {CliLegendRowMoves} moves @returns {(key: unknown) => unknown} */
+const cliLegendRowKey = (moves) => (key) => {
+  if (typeof key !== 'string' || moves.size === 0) return key;
+  const whole = moves.get(key);
+  if (whole !== undefined) return whole;
+  const typed = key.lastIndexOf(']@');
+  const moved = typed < 0 ? undefined : moves.get(key.slice(0, typed + 1));
+  return moved === undefined ? key : `${moved}${key.slice(typed + 1)}`;
 };
 
 // gbdraw/features/overrides.py::FEATURE_OVERRIDE_TABLE_COLUMNS
@@ -1551,8 +1575,9 @@ const canvasPaddingArg = (value) => {
  * @param {string[]} args
  * @param {CanonicalRenderRequest} request
  * @param {RecipeFiles} files
+ * @param {CliLegendRowMoves} legendRowMoves The rule rows the recipe's color table renames (`cliSpecificColorTable`).
  */
-const appendConfigOverrides = (args, request, files) => {
+const appendConfigOverrides = (args, request, files, legendRowMoves) => {
   const options = request.diagramOptions || {};
   const overrides = isPlainObject(options.configOverrides) ? options.configOverrides : {};
   const consumed = new Set();
@@ -1598,10 +1623,14 @@ const appendConfigOverrides = (args, request, files) => {
   appendBooleanOption(args, take('objects.depth.share_axis'), '--share_depth_axis');
   appendBooleanOption(args, take('objects.scale.show'), '', '--hide_scale');
   appendOption(args, '--canvas_padding', canvasPaddingArg(take(LEGEND_EDIT_CONFIG_PATHS.canvasPadding)));
+  const cliKey = cliLegendRowKey(legendRowMoves);
+  /** @param {unknown} keys */
+  const cliKeys = (keys) => (Array.isArray(keys) ? keys.map(cliKey) : keys);
+  const names = take(LEGEND_EDIT_CONFIG_PATHS.rowNames);
   const legendRows = legendRowsTable({
-    names: take(LEGEND_EDIT_CONFIG_PATHS.rowNames),
-    hidden: take(LEGEND_EDIT_CONFIG_PATHS.hiddenRows),
-    order: take(LEGEND_EDIT_CONFIG_PATHS.rowOrder)
+    names: Array.isArray(names) ? names.map((pair) => (Array.isArray(pair) ? [cliKey(pair[0]), ...pair.slice(1)] : pair)) : names,
+    hidden: cliKeys(take(LEGEND_EDIT_CONFIG_PATHS.hiddenRows)),
+    order: cliKeys(take(LEGEND_EDIT_CONFIG_PATHS.rowOrder))
   });
   if (legendRows) {
     args.push('--legend_rows', files.generatedTextPath('legend-rows.tsv', legendRows, 'generatedFiles.source_recipe.legend_rows'));
@@ -2552,12 +2581,12 @@ export const buildSourceRecipe = async ({
     }
     const colors = renderRequest.diagramOptions?.colors;
     const colorTableId = referencedResourceId(colors?.colorTable || colors?.colorTableFile);
-    const cliColorTable = colorTableId ? cliSpecificColorTable(renderRequest, typeof readResourceText === 'function'
+    const { table: cliColorTable, rowMoves } = colorTableId ? cliSpecificColorTable(renderRequest, typeof readResourceText === 'function'
       ? await readResourceText(colorTableId)
-      : descriptorText(resources, colorTableId), cliPositions) : null;
+      : descriptorText(resources, colorTableId), cliPositions) : { table: null, rowMoves: new Map() };
     appendDiagramOptions(args, renderRequest, files, cliColorTable === null ? undefined : cliColorTable && files.generatedTextPath(
       'specific-colors.tsv', cliColorTable, 'generatedFiles.source_recipe.specific_colors') || null, drawnUnits);
-    appendConfigOverrides(args, renderRequest, files);
+    appendConfigOverrides(args, renderRequest, files, rowMoves);
     appendLayoutOptions(args, renderRequest, recordsTableUsed);
     const generatedFiles = await readGeneratedFileBytes(files.generatedFiles, readResourceFileBytes);
     return {

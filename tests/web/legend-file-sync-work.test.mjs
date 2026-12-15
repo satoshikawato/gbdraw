@@ -84,25 +84,29 @@ class Node {
   getElementById(id) { return this.querySelector(`#${id}`); }
 }
 
-const row = (caption, color, owner = null, y = 0) => new Node('g', {
-  'data-legend-key': caption, transform: `translate(0,${y})`, ...(owner ? { 'data-legend-owner': owner } : {})
-}, [new Node('path', { fill: color }), new Node('text', {}, [], caption)]);
+// A rule row is keyed by its rule's selector (`rule:` + [type, qualifier, pattern]); the caption it shows is its name.
+const ruleKeyOf = (name) => `rule:${JSON.stringify(['CDS', 'gene', name])}`;
+const RULE_A = ruleKeyOf('Rule A');
+const RULE_B = ruleKeyOf('Rule B');
+const row = (key, color, owner = null, y = 0, text = key) => new Node('g', {
+  'data-legend-key': key, transform: `translate(0,${y})`, ...(owner ? { 'data-legend-owner': owner } : {})
+}, [new Node('path', { fill: color }), new Node('text', {}, [], text)]);
 
 const FEATURES = 200;
 const setup = () => {
   const legend = new Node('g', { id: 'legend' }, [new Node('g', { id: 'feature_legend' }, [
-    row('CDS', '#111111', null, 0), row('Rule A', '#222222', SPECIFIC_COLOR_FILE_OWNER, 20)
+    row('CDS', '#111111', null, 0), row(RULE_A, '#222222', SPECIFIC_COLOR_FILE_OWNER, 20, 'Rule A')
   ])]);
   const features = Array.from({ length: FEATURES }, (_, index) => new Node('path', { id: `f${index}`, fill: '#111111' }));
   const svg = new Node('svg', { 'data-gbdraw-composition-schema': '1' }, [new Node('g', { id: 'features' }, features), legend]);
   const state = withDrawings({
     results: ref([{ content: '<svg/>' }]), svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? svg : null) }),
     // Python's rows hold no color: their swatches are the Result's (OV-282).
-    originalLegendOrder: ref(['CDS', 'Rule A']), originalLegendColors: ref({ CDS: '#111111', 'Rule A': '#222222' }),
+    originalLegendOrder: ref(['CDS', RULE_A]), originalLegendColors: ref({ CDS: '#111111', [RULE_A]: '#222222' }),
     originalSvgStroke: ref({ color: null, width: null }),
     legendEntries: ref([
       { caption: 'CDS', originalCaption: 'CDS', featureIds: [] },
-      { caption: 'Rule A', originalCaption: 'Rule A', featureIds: [] }
+      { caption: 'Rule A', originalCaption: RULE_A, featureIds: [] }
     ]), dormantLegendEntries: ref([]), deletedLegendEntries: ref([]),
     legendColorOverrides: {}, legendStrokeOverrides: {}, svgContent: ref(null)
   });
@@ -119,15 +123,17 @@ const setup = () => {
   });
   return { svg, state, actions, work };
 };
-const intent = (caption, color) => ({ caption, color });
+const nameOf = (key) => (key.startsWith('rule:') ? JSON.parse(key.slice(5))[2] : key);
+// An intent of a rule row carries its key (`caption`) and its name, as a rule commit builds it.
+const intent = (caption, color) => ({ caption, color, ...(caption === nameOf(caption) ? {} : { name: nameOf(caption) }) });
 
 const listed = (state) => state.activeDrawing().legendEntries.value.map(({ caption, color }) => [caption, color]);
 // The color each listed row shows once the commit's caller writes the rules of `intents` (`displayedLegendRowColors`),
 // as the one compile and Generate draw it: a rule's row the rule's color, CDS Python's swatch.
 const shown = (state, intents) => {
   Object.assign(state, {
-    manualSpecificRules: intents.map(({ caption, color }) => ({ feat: 'CDS', qual: 'gene', val: caption, color, cap: caption })),
-    extractedFeatures: ref(intents.map(({ caption }) => ({ type: 'CDS', svg_id: caption, qualifiers: { gene: [caption] } })))
+    manualSpecificRules: intents.map(({ caption, color }) => ({ feat: 'CDS', qual: 'gene', val: nameOf(caption), color, cap: nameOf(caption) })),
+    extractedFeatures: ref(intents.map(({ caption }) => ({ type: 'CDS', svg_id: caption, qualifiers: { gene: [nameOf(caption)] } })))
   });
   const colors = displayedLegendRowColors({ ...state, svgContent: ref('<svg/>'), displayedResultMetadata: () => null }, state.activeDrawing(), []);
   return state.activeDrawing().legendEntries.value.map((entry) => [entry.caption, colors.listed(entry)]);
@@ -138,8 +144,8 @@ const fills = (svg) => svg.getElementById('legend').querySelectorAll('g[data-leg
 test('a rule commit that leaves the Legend as it is copies no node and serializes nothing', async () => {
   const { svg, state, actions, work } = setup();
   cloned = 0;
-  const legend = await actions.prepareFileLegendEntries([intent('Rule A', '#222222')], {
-    ownedKeys: new Set(['Rule A'])
+  const legend = await actions.prepareFileLegendEntries([intent(RULE_A, '#222222')], {
+    ownedKeys: new Set([RULE_A])
   });
   assert.deepEqual([legend.diff.add, legend.diff.update, legend.diff.remove], [[], [], []]);
   assert.equal(cloned, 0, `${cloned} nodes copied`);
@@ -148,14 +154,14 @@ test('a rule commit that leaves the Legend as it is copies no node and serialize
   assert.deepEqual(work, { commits: 0, layouts: 0 });
   assert.equal(svg.getElementById('legend'), before);
   assert.deepEqual(listed(state), [['CDS', undefined], ['Rule A', undefined]]);
-  assert.deepEqual(shown(state, [intent('Rule A', '#222222')]), [['CDS', '#111111'], ['Rule A', '#222222']]);
+  assert.deepEqual(shown(state, [intent(RULE_A, '#222222')]), [['CDS', '#111111'], ['Rule A', '#222222']]);
 });
 
 test('a rule commit that changes a Legend row writes its intent and leaves the show to the one compile', async () => {
   const { svg, state, actions, work } = setup();
   cloned = 0;
-  const legend = await actions.prepareFileLegendEntries([intent('Rule A', '#333333')], {
-    ownedKeys: new Set(['Rule A'])
+  const legend = await actions.prepareFileLegendEntries([intent(RULE_A, '#333333')], {
+    ownedKeys: new Set([RULE_A])
   });
   assert.equal(legend.diff.update.length, 1);
   assert.equal(cloned, 0, `${cloned} nodes copied`);
@@ -164,25 +170,25 @@ test('a rule commit that changes a Legend row writes its intent and leaves the s
   assert.deepEqual(work, { commits: 0, layouts: 0 });
   // The row of Python's holds no color; it shows its rule's new color (OV-282).
   assert.deepEqual(listed(state), [['CDS', undefined], ['Rule A', undefined]]);
-  assert.deepEqual(shown(state, [intent('Rule A', '#333333')]), [['CDS', '#111111'], ['Rule A', '#333333']]);
-  assert.deepEqual(fills(svg), [['CDS', '#111111'], ['Rule A', '#222222']], 'apply writes no node');
+  assert.deepEqual(shown(state, [intent(RULE_A, '#333333')]), [['CDS', '#111111'], ['Rule A', '#333333']]);
+  assert.deepEqual(fills(svg), [['CDS', '#111111'], [RULE_A, '#222222']], 'apply writes no node');
   assert.equal(svg.querySelectorAll('path').length, FEATURES + 2);
 });
 
 test('a rule commit that adds a Legend row returns it for the one show and serializes nothing itself', async () => {
   const { svg, state, actions, work } = setup();
   cloned = 0;
-  const legend = await actions.prepareFileLegendEntries([intent('Rule A', '#222222'), intent('Rule B', '#444444')], {
-    ownedKeys: new Set(['Rule A'])
+  const legend = await actions.prepareFileLegendEntries([intent(RULE_A, '#222222'), intent(RULE_B, '#444444')], {
+    ownedKeys: new Set([RULE_A])
   });
   assert.equal(cloned, 0, `${cloned} nodes copied`);
-  assert.deepEqual(legend.apply(), { add: [{ caption: 'Rule B', color: '#444444' }], retire: [] });
+  assert.deepEqual(legend.apply(), { add: [{ caption: RULE_B, name: 'Rule B', color: '#444444' }], retire: [] });
   assert.deepEqual(work, { commits: 0, layouts: 0 });
   // The added row is the editor's until a Generate draws it: it holds its rules' color.
-  assert.deepEqual(listed(state), [['CDS', undefined], ['Rule A', undefined], ['Rule B', '#444444']]);
-  assert.deepEqual(shown(state, [intent('Rule A', '#222222'), intent('Rule B', '#444444')]),
-    [['CDS', '#111111'], ['Rule A', '#222222'], ['Rule B', '#444444']]);
-  assert.deepEqual(fills(svg), [['CDS', '#111111'], ['Rule A', '#222222']], 'apply writes no node');
+  assert.deepEqual(listed(state), [['CDS', undefined], ['Rule A', undefined], [RULE_B, '#444444']]);
+  assert.deepEqual(shown(state, [intent(RULE_A, '#222222'), intent(RULE_B, '#444444')]),
+    [['CDS', '#111111'], ['Rule A', '#222222'], [RULE_B, '#444444']]);
+  assert.deepEqual(fills(svg), [['CDS', '#111111'], [RULE_A, '#222222']], 'apply writes no node');
 });
 
 // The rule owner names the listed rows the current rules own by key (`ownedKeys`); the Legend owner reads no
@@ -190,30 +196,30 @@ test('a rule commit that adds a Legend row returns it for the one show and seria
 // the wanted key and color, which compare the color the row shows.
 test('a listed rule row the rules own is theirs by key while it shows a Legend color of its own', async () => {
   const { state, actions } = setup();
-  state.activeDrawing().legendColorOverrides['Rule A'] = '#999999';
-  const legend = await actions.prepareFileLegendEntries([intent('Rule A', '#333333')], { ownedKeys: new Set(['Rule A']) });
-  assert.deepEqual(legend.diff.update.map(({ caption, color }) => [caption, color]), [['Rule A', '#333333']]);
+  state.activeDrawing().legendColorOverrides[RULE_A] = '#999999';
+  const legend = await actions.prepareFileLegendEntries([intent(RULE_A, '#333333')], { ownedKeys: new Set([RULE_A]) });
+  assert.deepEqual(legend.diff.update.map(({ caption, color }) => [caption, color]), [[RULE_A, '#333333']]);
   assert.deepEqual([legend.diff.add, legend.diff.remove], [[], []]);
 });
 
 test('a row the rules own and no longer draw leaves the Legend, and a row they do not own stays', async () => {
   const { actions } = setup();
-  const legend = await actions.prepareFileLegendEntries([], { ownedKeys: new Set(['Rule A']) });
-  assert.deepEqual(legend.diff.remove.map(({ caption }) => caption), ['Rule A']);
-  assert.deepEqual(legend.apply(), { add: [], retire: ['Rule A'] });
+  const legend = await actions.prepareFileLegendEntries([], { ownedKeys: new Set([RULE_A]) });
+  assert.deepEqual(legend.diff.remove.map(({ caption }) => caption), [RULE_A]);
+  assert.deepEqual(legend.apply(), { add: [], retire: [RULE_A] });
 });
 
 test('a listed row the rules do not own, with a wanted key in another color, stops the commit (OV-644)', async () => {
   const { actions } = setup();
   await assert.rejects(
-    actions.prepareFileLegendEntries([intent('Rule A', '#333333')], { ownedKeys: new Set(['Rule B']) }),
+    actions.prepareFileLegendEntries([intent(RULE_A, '#333333')], { ownedKeys: new Set([RULE_B]) }),
     (error) => error.code === 'LEGEND_ROW_CONFLICT'
   );
 });
 
 test('a listed row the rules do not own, with a wanted key in the color it shows, is reused', async () => {
   const { actions } = setup();
-  const legend = await actions.prepareFileLegendEntries([intent('Rule A', '#222222')]);
+  const legend = await actions.prepareFileLegendEntries([intent(RULE_A, '#222222')]);
   assert.deepEqual([legend.diff.add, legend.diff.update, legend.diff.remove], [[], [], []]);
-  assert.deepEqual(legend.diff.unchanged.map(({ caption }) => caption), ['Rule A']);
+  assert.deepEqual(legend.diff.unchanged.map(({ caption }) => caption), [RULE_A]);
 });

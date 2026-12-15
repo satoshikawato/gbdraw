@@ -1,73 +1,15 @@
 import assert from 'node:assert/strict';
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { makeTempDir } from './helpers/temp-dir.cjs';
 import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
 
 const repoRoot = process.cwd();
-const sourcePath = join(repoRoot, 'gbdraw', 'web', 'js', 'app', 'preview-runtime.js');
-const featureDomSourcePath = join(repoRoot, 'gbdraw', 'web', 'js', 'services', 'feature-dom.js');
-const serviceNames = [
-  'current-worker-result-source.js',
-  'drawn-groups.js',
-  'drawn-attributes.generated.js',
-  'card-row-marks.js',
-  'file-imports.js',
-  'legend-row-names.js',
-  'drawing/paint.js',
-  'drawing/slice-handle.js',
-  'json-clone.js',
-  'font-families.js',
-  // legend-svg.js reads a caption's italic runs with the Legend layout's rule.
-  'legend-layout.js',
-  'legend-svg.js',
-  // legend-svg.js reads a stroke width with the style overrides' rule.
-  'style-overrides.js',
-  'result-paint-bases.js',
-  'result-records.generated.js',
-  'rule-matchers.js',
-  // rule-matchers reads a feature's instance key with the selector owner.
-  'feature-selector.js',
-  'runtime-test-hooks.js',
-  'session-feature-metadata.js',
-  'specific-color-rules.js',
-  'svg-result-normalization.js',
-  'svg-result-ingestion.js',
-  // svg-result-ingestion.js finds an override key's rendered features with feature-identity.js.
-  'feature-identity.js',
-  'input-types.js',
-  'svg-sanitization.js',
-  'svg-serialization.js',
-  'preview-affordances.js',
-  'svg-transform.js'
-];
 const tempDir = await makeTempDir('gbdraw-preview-runtime-');
-// The slice editors and svg-serialization resolve a drawing's ID by its mode.
-await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'services', 'drawing-view.js'), join(tempDir, 'services', 'drawing-view.js'));
-// svg-result-ingestion reads the mode-scoped Session version from the generated schema.
-await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'contracts', 'schema.generated.js'), join(tempDir, 'contracts', 'schema.generated.js'));
+// The whole module tree, so an import a module adds (a generated file among them) is there.
+await cp(join(repoRoot, 'gbdraw', 'web', 'js'), tempDir, { recursive: true });
 await writeFile(join(tempDir, 'package.json'), '{"type":"module"}\n', 'utf8');
-await mkdir(join(tempDir, 'app'), { recursive: true });
-await mkdir(join(tempDir, 'services', 'drawing'), { recursive: true });
-await writeFile(join(tempDir, 'app', 'preview-runtime.js'), await readFile(sourcePath, 'utf8'), 'utf8');
-await writeFile(join(tempDir, 'services', 'feature-dom.js'), await readFile(featureDomSourcePath, 'utf8'), 'utf8');
-await Promise.all(serviceNames.map(async (name) => {
-  const servicePath = join(repoRoot, 'gbdraw', 'web', 'js', 'services', name);
-  await writeFile(join(tempDir, 'services', name), await readFile(servicePath, 'utf8'), 'utf8');
-}));
-
-await mkdir(join(tempDir, 'contracts'), { recursive: true });
-// svg-sanitization.js and svg-result-normalization.js read the legacy attribute table.
-await writeFile(join(tempDir, 'contracts', 'schema.generated.js'), await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'contracts', 'schema.generated.js'), 'utf8'), 'utf8');
-await mkdir(join(tempDir, 'utils'), { recursive: true });
-await Promise.all(['color-utils.js', 'contract-shape.js', 'error-normalization.js', 'field-reading.js', 'font-family-rules.generated.js', 'i18n.js', 'named-colors.js', 'own-entry.js', 'reactivity.js', 'tsv-cell.js', 'vue-raw.js'].map(async (name) => {
-  await writeFile(join(tempDir, 'utils', name), await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', name), 'utf8'), 'utf8');
-}));
-// error-normalization.js reads Python's figure length units from the generated mode profiles.
-await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-profiles.generated.js'), join(tempDir, 'mode-profiles.generated.js'));
-// specific-color-rules.js reads the earlier palette rows a saved reset rule may be written in.
-await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-slice-defaults.generated.js'), join(tempDir, 'mode-slice-defaults.generated.js'));
 
 const { createPreviewRuntime } = await import(pathToFileURL(join(tempDir, 'app', 'preview-runtime.js')));
 

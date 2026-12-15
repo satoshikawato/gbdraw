@@ -1036,7 +1036,7 @@ def _load_mjenmv_external_labels_with_config(
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
 
     selected_features = ["CDS", "rRNA", "tRNA", "tmRNA", "ncRNA", "misc_RNA", "repeat_region"]
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         selected_features,
@@ -1301,7 +1301,7 @@ def _load_hmmtdna_external_labels_with_config(
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
 
     selected_features = ["CDS", "rRNA", "tRNA", "tmRNA", "ncRNA", "misc_RNA", "repeat_region"]
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         selected_features,
@@ -1355,7 +1355,7 @@ def _load_hmmtdna_external_labels_with_feature_width(
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
 
     selected_features = ["CDS", "rRNA", "tRNA", "tmRNA", "ncRNA", "misc_RNA", "repeat_region"]
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         selected_features,
@@ -1440,7 +1440,7 @@ def _load_nc001879_external_labels_with_priority_and_color_table(
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
 
     selected_features = ["CDS", "rRNA", "tRNA", "tmRNA", "ncRNA", "misc_RNA", "repeat_region"]
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         selected_features,
@@ -1510,7 +1510,7 @@ def _load_nc001454_labels_with_inner_resolve(
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
 
     selected_features = ["CDS", "rRNA", "tRNA", "tmRNA", "ncRNA", "misc_RNA", "repeat_region"]
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         selected_features,
@@ -1579,7 +1579,7 @@ def _load_nc001454_outer_labels_without_inner_resolve(
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
 
     selected_features = ["CDS", "rRNA", "tRNA", "tmRNA", "ncRNA", "misc_RNA", "repeat_region"]
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         selected_features,
@@ -2992,7 +2992,7 @@ def test_hmmtdna_resolve_overlaps_middle_keeps_trna_lys_text_outside_feature_tra
     color_table, default_colors = preprocess_color_tables(color_table, default_colors)
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
     selected_features = ["CDS", "rRNA", "tRNA", "tmRNA", "ncRNA", "misc_RNA", "repeat_region"]
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         selected_features,
@@ -3171,7 +3171,7 @@ def test_hmmtdna_resolve_overlaps_feature_width_keeps_middle_anchor_outside_loca
     color_table, default_colors = preprocess_color_tables(color_table, default_colors)
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
     selected_features = ["CDS", "rRNA", "tRNA", "tmRNA", "ncRNA", "misc_RNA", "repeat_region"]
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         selected_features,
@@ -3221,7 +3221,7 @@ def test_hmmtdna_resolve_overlaps_feature_width_font22_keeps_current_bbox_margin
     color_table, default_colors = preprocess_color_tables(color_table, default_colors)
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
     selected_features = ["CDS", "rRNA", "tRNA", "tmRNA", "ncRNA", "misc_RNA", "repeat_region"]
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         selected_features,
@@ -3272,7 +3272,7 @@ def test_hmmtdna_resolve_overlaps_short_directional_features_anchor_on_their_out
     color_table, default_colors = preprocess_color_tables(color_table, default_colors)
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
     selected_features = ["CDS", "rRNA", "tRNA", "tmRNA", "ncRNA", "misc_RNA", "repeat_region"]
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         selected_features,
@@ -3397,7 +3397,7 @@ def test_hmmtdna_resolve_overlaps_default_font_keeps_label_bboxes_outside_local_
     color_table, default_colors = preprocess_color_tables(color_table, default_colors)
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
     selected_features = ["CDS", "rRNA", "tRNA", "tmRNA", "ncRNA", "misc_RNA", "repeat_region"]
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         selected_features,
@@ -4010,7 +4010,7 @@ def test_hmmtdna_label_override_keeps_current_embedded_flags() -> None:
 
     baseline_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
     selected_features = ["CDS", "rRNA", "tRNA", "tmRNA", "ncRNA", "misc_RNA", "repeat_region"]
-    baseline_feature_dict, _ = create_feature_dict(
+    baseline_feature_dict = create_feature_dict(
         record,
         color_table,
         selected_features,
@@ -4045,7 +4045,7 @@ def test_hmmtdna_label_override_keeps_current_embedded_flags() -> None:
     override_config_dict["labels"]["filtering"]["label_override_df"] = override_df
     override_cfg = GbdrawConfig.from_dict(override_config_dict)
     override_filtering = preprocess_label_filtering(override_cfg.labels.filtering.as_dict())
-    override_feature_dict, _ = create_feature_dict(
+    override_feature_dict = create_feature_dict(
         record,
         color_table,
         selected_features,

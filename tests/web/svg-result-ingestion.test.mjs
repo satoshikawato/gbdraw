@@ -39,13 +39,16 @@ import {
 } from '../../gbdraw/web/js/services/svg-result-ingestion.js';
 import { PAINT_SLICE } from '../../gbdraw/web/js/services/drawing/paint.js';
 import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
-import { sessionSourceFactsOf } from '../../gbdraw/web/js/services/session-drawings-upgrade.js';
+import {
+  NO_SAVED_TYPE_COLORS, sessionLegendEditsByRowKey, sessionLegendEditsByRuleRowId, sessionSourceFactsOf
+} from '../../gbdraw/web/js/services/session-drawings-upgrade.js';
 import { LEGEND_ORDER_RECORD, stripResultBaseAttributes } from '../../gbdraw/web/js/services/result-paint-bases.js';
 import {
   getLegendEntrySwatch as legendSwatch, legendEntryAnchor, legendRowKeys, legendRowTakesPlace, legendStrokeRowKey, pythonLegendRows,
   shownPythonLegendRow
 } from '../../gbdraw/web/js/services/legend-svg.js';
 import { recordRuleMatches, ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
+import { ruleRowId } from '../../gbdraw/web/js/services/specific-color-rules.js';
 import { displayedFeatureAddressing, featureOverrideKey } from '../../gbdraw/web/js/services/feature-override-identity.js';
 // The root's reader without a displayed Result or its inventory: a row shows the color it holds.
 const NO_DISPLAYED_RESULT = { svgContent: { value: null }, originalLegendOrder: { value: [] }, originalLegendColors: { value: {} } };
@@ -134,7 +137,8 @@ class FakeElement {
 
 const serializeNode = (node) => {
   const attributes = Array.from(node.attributes.entries())
-    .map(([name, value]) => ` ${name}="${value}"`).join('');
+    // As XMLSerializer does, an attribute value escapes its quotes (a rule row's key holds JSON).
+    .map(([name, value]) => ` ${name}="${String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')}"`).join('');
   const content = `${node.textContent || ''}${node.children.map(serializeNode).join('')}`;
   return `<${node.tagName}${attributes}>${content}</${node.tagName}>`;
 };
@@ -1038,7 +1042,10 @@ test('the executor draws Legend names by the naming rule and never a row key', (
 test('the Legend owner shows a row by its drawn name and reads which typed names are the row itself', async () => {
   const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
   const mounted = buildSvgRoot();
-  const rule = (color) => ({ caption: `Shared [${color}]`, name: 'Shared', color, xPos: null, yPos: null, ifAbsent: true });
+  // Each rule row is keyed by its selector (form 2 option B), never by its caption or color.
+  const rules = ['#112233', '#445566'].map((color) => ({ feat: 'CDS', qual: 'gene', val: color, color, cap: 'Shared' }));
+  const [first, second] = rules.map((rule) => ruleRowId(rule));
+  const rule = (color) => ({ caption: ruleRowId(rules.find((r) => r.color === color)), name: 'Shared', color, xPos: null, yPos: null, ifAbsent: true });
   const two = { ...createEmptySvgMutationPlan(1).operationsByResult[0], legendAdds: [rule('#112233'), rule('#445566')] };
   const legendRowNames = { value: new Map() };
   const owner = createLegendEntryActions({
@@ -1046,7 +1053,7 @@ test('the Legend owner shows a row by its drawn name and reads which typed names
       results: { value: [] }, svgContainer: { value: { querySelector: () => mounted } },
       displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] }, ruleMatchingPending: { value: false },
       originalLegendOrder: { value: [] }, originalLegendColors: { value: {} },
-      activeDrawing: () => ({ manualSpecificRules: ['#112233', '#445566'].map((color) => ({ feat: 'CDS', qual: 'gene', val: color, color, cap: 'Shared' })) })
+      activeDrawing: () => ({ manualSpecificRules: rules })
     },
     readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []),
     legendRowNames
@@ -1054,19 +1061,19 @@ test('the Legend owner shows a row by its drawn name and reads which typed names
   reconcileMountedResult(mounted, two);
   // A row the displayed Result does not hold (not read yet, deleted, or dormant)
   // is named as the color rules that draw it are captioned, never by its key (D-15).
-  assert.deepEqual(['Shared [#112233]', 'Shared [#445566]', 'No such row'].map(owner.shownLegendName), ['Shared', 'Shared', 'No such row']);
-  assert.deepEqual(['Shared [#112233]', 'Typed name'].map(owner.legendRowName), ['Shared', 'Typed name']);
+  assert.deepEqual([first, second, 'No such row'].map(owner.shownLegendName), ['Shared', 'Shared', 'No such row']);
+  assert.deepEqual([first, 'Typed name'].map(owner.legendRowName), ['Shared', 'Typed name']);
   owner.readLegendRowNames();
-  assert.deepEqual(['CDS', 'Shared [#112233]', 'Shared [#445566]', 'No such row'].map(owner.shownLegendName),
+  assert.deepEqual(['CDS', first, second, 'No such row'].map(owner.shownLegendName),
     ['CDS', 'Shared (1)', 'Shared (2)', 'No such row']);
-  assert.deepEqual(['Shared [#112233]', 'Shared', 'Shared (1)', 'Shared (2)', 'Other'].map((typed) => owner.legendRowIsNamed('Shared [#112233]', typed)),
+  assert.deepEqual([first, 'Shared', 'Shared (1)', 'Shared (2)', 'Other'].map((typed) => owner.legendRowIsNamed(first, typed)),
     [true, true, true, false, false]);
   assert.equal(owner.legendRowIsNamed('No such row', 'No such row'), true);
   // A row the Legend no longer draws is shown by its name, without a number.
-  reconcileMountedResult(mounted, { ...two, legendDeletes: [{ caption: 'Shared [#445566]', allowMissing: true, retire: true }] });
+  reconcileMountedResult(mounted, { ...two, legendDeletes: [{ caption: second, allowMissing: true, retire: true }] });
   owner.readLegendRowNames();
-  assert.deepEqual(['Shared [#112233]', 'Shared [#445566]'].map(owner.shownLegendName), ['Shared', 'Shared']);
-  assert.deepEqual(['Shared [#112233]', 'Shared [#445566]'].map(owner.legendRowName), ['Shared', 'Shared']);
+  assert.deepEqual([first, second].map(owner.shownLegendName), ['Shared', 'Shared']);
+  assert.deepEqual([first, second].map(owner.legendRowName), ['Shared', 'Shared']);
 });
 
 // PD-OI-061 scenario revision 5: the Legend owner names each row by its key,
@@ -1959,66 +1966,70 @@ test('Load records the saved rows\' label source texts on their labels', () => {
   assert.deepEqual(createSavedResultPlan(results, null, null), createEmptySvgMutationPlan(1));
 });
 
-// D-19: a build of first-parent main drew a color rule's row under its key
-// (`Complex IV [#ffe700]`) and wrote no `data-legend-name`
-// (tests/fixtures/sessions/rule-captions-with-color-id.provenance.json). Load
-// names such a row once, by the caption of the loaded rule whose row has that
-// key, and draws the names; the keys, and the edits stored under them, stay.
+// A Session 46-50 Result drew a color rule's row under the key its Legend
+// edits name: `Complex IV [#ffe700]` for a caption written in two colors, the
+// caption for one (tests/fixtures/sessions/rule-captions-with-color-id.provenance.json;
+// a build of first-parent main also wrote no `data-legend-name`, D-19). Load
+// moves the edits to the ids of the rules (`sessionLegendEditsByRuleRowId`,
+// after the row-key reading of a Session 46, as Load chains them); the re-keys
+// move the saved rows: each row is keyed by its rule's id and named by the
+// rule's caption, and the edits stored under the old key stay on the row.
 const RULE_CAPTIONS = 'rule-captions-with-color-id.v46.gbdraw-session.json.gz';
+const ruleId = (gene) => `rule:${JSON.stringify(['CDS', 'gene', `^${gene}$`])}`;
+const COX1 = ruleId('COX1');
+const COX2 = ruleId('COX2');
+const ND1 = ruleId('ND1');
+const loadedLegendEdits = (session) => sessionLegendEditsByRuleRowId(
+  sessionLegendEditsByRowKey(session, session.version).session, session.version, NO_SAVED_TYPE_COLORS
+);
+const loadedCircularEdits = (stored) => {
+  const { session, rekeys } = loadedLegendEdits(stored);
+  return savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false),
+    NONE_DRAWN, session.modes.circular.config.rules, undefined, rekeys.filter((rekey) => rekey.slice === 'circular'));
+};
 const savedLegendRows = (svg) => svg.querySelectorAll('g[data-legend-key]').map((row) => [
   row.getAttribute('data-legend-key'), row.getAttribute('data-legend-name'), row.querySelector('text').textContent
 ]);
-test('Load names the color-rule rows of a Result an older build saved, by the loaded rules (D-19)', () => {
+test('Load moves the color-rule rows of a saved Result to the ids of their rules and names them by their captions', () => {
   const session = sessionFixture(RULE_CAPTIONS);
   const results = normalizeLogicalResults(session.results);
   const admission = admitFeatureCatalog(session.editorState.featureCatalog, results, { adopt: true, mode: 'circular' });
-  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN, session.modes.circular.config.rules);
+  const edits = loadedCircularEdits(session);
+  assert.deepEqual(Object.keys(edits.legendStrokeOverrides), [COX1], 'the stroke edit is under its rule\'s id');
   const svg = parseSvgText(results[0].content);
-  const ruleRows = () => savedLegendRows(svg).filter(([key]) => key.startsWith('Complex'));
-  const stroke = () => svg.querySelectorAll('g[data-legend-key]')
-    .find((row) => row.getAttribute('data-legend-key') === 'Complex IV [#ffe700]').querySelector('path').getAttribute('stroke');
+  const ruleKeys = new Set(['Complex IV [#ffe700]', 'Complex IV [#1f77b4]', 'Complex I', COX1, COX2, ND1]);
+  const ruleRows = () => savedLegendRows(svg).filter(([key]) => ruleKeys.has(key));
+  const stroke = (key) => svg.querySelectorAll('g[data-legend-key]')
+    .find((row) => row.getAttribute('data-legend-key') === key).querySelector('path').getAttribute('stroke');
   // `parseSvgText` reads no text node: the saved texts are the keys (the Playwright case reads them).
   const keysAndNames = (rows) => rows.map(([key, name]) => [key, name]);
   assert.deepEqual(keysAndNames(ruleRows()), [['Complex IV [#ffe700]', null], ['Complex IV [#1f77b4]', null], ['Complex I', null]], 'as saved');
+  const savedStroke = stroke('Complex IV [#ffe700]');
   const saved = keysAndNames(savedLegendRows(svg));
   const { callerTransforms } = createSavedResultPlan(results, admission, edits).operationsByResult[0];
-  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [true]);
+  // The move of the rows, then the key records of the renames, which find no row shown under a rule's caption.
+  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [true, false]);
   assert.deepEqual(ruleRows(), [
-    ['Complex IV [#ffe700]', 'Complex IV', 'Complex IV (1)'], ['Complex IV [#1f77b4]', 'Complex IV', 'Complex IV (2)'],
-    ['Complex I', null, 'Complex I']
+    [COX1, 'Complex IV', 'Complex IV (1)'], [COX2, 'Complex IV', 'Complex IV (2)'], [ND1, 'Complex I', 'Complex I']
   ]);
-  assert.deepEqual(keysAndNames(savedLegendRows(svg)).filter(([key]) => !key.startsWith('Complex IV')), saved.filter(([key]) => !key.startsWith('Complex IV')));
-  assert.deepEqual(savedLegendRows(svg).filter(([key, , drawn]) => !key.startsWith('Complex IV') && drawn !== key), [], 'every other row is drawn by its key');
-  assert.equal(stroke(), '#d62728', 'the stroke saved under the key stays on its row');
-  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [false], 'a named Result is named once');
+  assert.deepEqual(keysAndNames(savedLegendRows(svg)).filter(([key]) => !ruleKeys.has(key)), saved.filter(([key]) => !ruleKeys.has(key)));
+  assert.deepEqual(savedLegendRows(svg).filter(([key, , drawn]) => !ruleKeys.has(key) && drawn !== key), [], 'every other row is drawn by its key');
+  assert.equal(stroke(COX1), savedStroke, 'the stroke saved under the key stays on its row');
+  assert.equal(savedStroke, '#d62728');
+  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [false, false], 'a moved Result is moved once');
   assert.equal(reconcileMountedResult(svg, createEmptySvgMutationPlan(1).operationsByResult[0]).legendChanged, false, 'the naming pass keeps the names');
-  // Without rules, and for a Result that shows no color ID, Load reads no Result.
-  assert.deepEqual(createSavedResultPlan(results, admission, { ...edits, rules: [] }), createEmptySvgMutationPlan(1));
-  assert.deepEqual(createSavedResultPlan([{ ...results[0], content: '<svg/>' }], admission, edits), createEmptySvgMutationPlan(1));
-});
-
-// OV-3803: Load keys the loaded rules in the type colors of the drawing and
-// the types the Result draws, as Python keyed the saved rows: a rule of the
-// type color value of a caption also written in a literal color is the row
-// of its type's color.
-test('Load names a saved row of a rule of the type color value by its type\'s color (OV-3803)', () => {
-  const session = sessionFixture(RULE_CAPTIONS);
-  const results = normalizeLogicalResults(session.results);
-  const admission = admitFeatureCatalog(session.editorState.featureCatalog, results, { adopt: true, mode: 'circular' });
-  const saved = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN, session.modes.circular.config.rules);
-  const [cox1, cox2] = saved.rules;
-  const edits = { ...saved, rules: [{ ...cox1, color: 'palette' }, cox2], palette: { CDS: '#ffe700', default: '#d3d3d3' } };
-  const svg = parseSvgText(results[0].content);
-  const { callerTransforms } = createSavedResultPlan(results, admission, edits).operationsByResult[0];
-  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [true]);
-  assert.deepEqual(savedLegendRows(svg).filter(([key]) => key.startsWith('Complex IV')).map(([key, name]) => [key, name]),
-    [['Complex IV [#ffe700]', 'Complex IV'], ['Complex IV [#1f77b4]', 'Complex IV']]);
+  // A Result whose text holds none of the moved keys is not re-keyed (nor parsed for it).
+  const empty = parseSvgText('<svg/>');
+  assert.deepEqual(createSavedResultPlan([{ ...results[0], content: '<svg/>' }], admission, edits).operationsByResult[0].callerTransforms
+    .map((transform) => transform(empty)), [false]);
 });
 
 // The other allocated key: a rule named like a renderer row of another swatch
-// (`tRNA` in red beside the tRNA type row). A row this build named, a row a
-// rename shows under another key, and a row no loaded rule draws stay as saved.
-test('Load names a saved rule row keyed for a renderer row of another swatch, and no other row (D-19)', () => {
+// (`tRNA` in red beside the tRNA type row) was drawn as `tRNA [#ff0000]`. Load
+// moves that row to the rule's id and names it; a row with a name keeps it,
+// and a row a rename shows under another key, and a row no rule draws, stay
+// as saved.
+test('Load moves a saved rule row keyed for a renderer row of another swatch to its rule\'s id, and no other row', () => {
   const ruleRow = (key, y, attributes = {}) => {
     const row = legendRow(key, y, attributes);
     row.querySelector('path').setAttribute('fill', '#ff0000');
@@ -2030,86 +2041,104 @@ test('Load names a saved rule row keyed for a renderer row of another swatch, an
     svg.appendChild(new FakeElement('path', { id: 'f1', stroke: '#000000', 'stroke-width': '0.5' }));
     return svg;
   };
+  const rule = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'tRNA' };
+  const legend = { originalOrder: ['tRNA', 'tRNA [#ff0000]', 'rRNA [#ff0000]'], originalColors: { tRNA: '#e8b441', 'rRNA [#ff0000]': '#ff0000' } };
+  const { session, rekeys } = loadedLegendEdits({
+    version: 50, renderRequest: { mode: 'circular' }, editorState: { legend },
+    modes: { circular: { config: { rules: [rule] }, editorState: { legend: {} } } }
+  });
+  const id = `rule:${JSON.stringify(['CDS', 'gene', '^a$'])}`;
+  assert.deepEqual(rekeys.map(({ fromKey, toKeys, name, kept }) => [fromKey, toKeys, name, kept]), [['tRNA [#ff0000]', [id], 'tRNA', false]]);
+  assert.deepEqual(session.editorState.legend.originalOrder, ['tRNA', id, 'rRNA [#ff0000]']);
   const edits = {
     featureColorOverrides: {}, featureStrokeOverrides: {}, legendEntries: [], legendColorOverrides: {}, legendStrokeOverrides: {},
-    originalLegendColors: {}, originalLegendOrder: ['tRNA', 'tRNA [#ff0000]', 'rRNA [#ff0000]'], mode: 'circular', resultsRecordPythonPaint: true,
-    rules: [{ feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'tRNA' }], palette: {}
+    originalLegendColors: session.editorState.legend.originalColors, originalLegendOrder: session.editorState.legend.originalOrder,
+    mode: 'circular', resultsRecordPythonPaint: true, rules: [rule], palette: {}, ruleRowRekeys: rekeys
   };
   // A Result whose catalog renders no feature (the rows read no type color).
   const admission = { renderedFeaturesByResult: [new Map()] };
-  const name = (svg) => {
+  const move = (svg) => {
     const results = [{ name: 'figure.svg', content: serializeNode(svg) }];
     const { callerTransforms } = createSavedResultPlan(results, admission, edits).operationsByResult[0];
     return callerTransforms.map((transform) => transform(svg));
   };
   const older = savedFigure(legendRow('tRNA', 7), ruleRow('tRNA [#ff0000]', 31), ruleRow('rRNA [#ff0000]', 55));
-  assert.deepEqual(name(older), [true]);
+  assert.deepEqual(move(older), [true]);
   assert.deepEqual(savedLegendRows(older), [
-    ['tRNA', null, 'tRNA (1)'], ['tRNA [#ff0000]', 'tRNA', 'tRNA (2)'], ['rRNA [#ff0000]', null, 'rRNA [#ff0000]']
-  ], 'a key no loaded rule is allocated stays a name');
+    ['tRNA', null, 'tRNA (1)'], [id, 'tRNA', 'tRNA (2)'], ['rRNA [#ff0000]', null, 'rRNA [#ff0000]']
+  ], 'a key no rule draws stays as saved');
   const named = savedFigure(legendRow('tRNA', 7), ruleRow('tRNA [#ff0000]', 31, { 'data-legend-name': 'Mine' }));
+  assert.deepEqual(move(named), [true]);
+  assert.deepEqual(savedLegendRows(named).map(([key, name]) => [key, name]), [['tRNA', null], [id, 'Mine']], 'a row\'s own name stays');
   const renamed = savedFigure(legendRow('tRNA', 7), ruleRow('tRNA [#ff0000]', 31, { 'data-gbdraw-base-data-legend-key': 'CDS' }));
-  for (const svg of [named, renamed]) {
-    const before = serializeNode(svg);
-    assert.deepEqual(name(svg), [false]);
-    assert.equal(serializeNode(svg), before);
-  }
+  const before = serializeNode(renamed);
+  assert.deepEqual(move(renamed), [false]);
+  assert.equal(serializeNode(renamed), before);
 });
 
-// F2: a caption saved with its own color ID whose rule is the only rule of
-// that caption (the older build kept `Complex IV [#ffe700]` once the other
-// color's rule was gone; here that rule is `Complex III`) is read as
-// `Complex IV`, so its row's key changes from the saved text to the caption.
-// Load moves the row of the saved figure and every Legend record saved under
-// the old key to the new key, so the row shows its name and keeps its edits;
-// a per-feature color edit saved with the old caption is read the same way.
-// A caption that keeps several colors keeps its key.
+// A caption saved with its own color ID whose rule is the only rule of that
+// caption (the older build kept `Complex IV [#ffe700]` once the other color's
+// rule was gone; here that rule is `Complex III`) is read as `Complex IV`; its
+// row and every Legend record saved under the old key move to the rule's id,
+// so the row shows its name and keeps its edits. A per-feature color edit
+// saved with the old caption is read the same way.
 const ONE_COLOR_CAPTION = (session) => JSON.parse(JSON.stringify(session).split('Complex IV [#1f77b4]').join('Complex III'));
-test('Load moves a one-color rule row saved under its color ID, with its stored Legend edits, to the key of the read caption (F2)', () => {
-  const full = sessionFixture(RULE_CAPTIONS);
-  assert.equal(savedResultEdits(full, 'circular', full.editorState, full.version, sessionSourceFactsOf(full.version, false), NONE_DRAWN, full.modes.circular.config.rules).legendRekeys.size, 0,
-    'a caption in two colors keeps its keys');
-  const session = ONE_COLOR_CAPTION(full);
+test('Load moves a one-color rule row saved under its color ID, with its stored Legend edits, to its rule\'s id', () => {
+  const session = ONE_COLOR_CAPTION(sessionFixture(RULE_CAPTIONS));
   const results = normalizeLogicalResults(session.results);
   const admission = admitFeatureCatalog(session.editorState.featureCatalog, results, { adopt: true, mode: 'circular' });
-  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN, session.modes.circular.config.rules);
-  assert.deepEqual([...edits.legendRekeys], [['Complex IV [#ffe700]', 'Complex IV']]);
+  const edits = loadedCircularEdits(session);
+  assert.deepEqual(edits.ruleRowRekeys.map(({ fromKey, toKeys, name }) => [fromKey, toKeys, name]), [
+    ['Complex I', [ND1], 'Complex I'], ['Complex III', [COX2], 'Complex III'], ['Complex IV [#ffe700]', [COX1], 'Complex IV']
+  ]);
   assert.deepEqual(edits.rules.map((rule) => rule.cap), ['Complex IV', 'Complex III', 'Complex I']);
-  assert.deepEqual(Object.keys(edits.legendStrokeOverrides), ['Complex IV'], 'the stroke moves to the new key');
-  assert.deepEqual(edits.originalLegendOrder.slice(1, 4), ['rRNA', 'Complex IV', 'Complex III'], 'in its place');
-  assert.deepEqual(edits.legendEntries.slice(2, 3).map(({ caption, originalCaption }) => [caption, originalCaption]), [['Complex IV', 'Complex IV']]);
+  assert.deepEqual(Object.keys(edits.legendStrokeOverrides), [COX1], 'the stroke moves to the rule\'s id');
+  assert.deepEqual(edits.originalLegendOrder.slice(1, 4), ['rRNA', COX1, COX2], 'in its place');
+  assert.deepEqual(edits.legendEntries.slice(2, 3).map(({ caption, originalCaption }) => [caption, originalCaption]), [['Complex IV', COX1]]);
   assert.equal(edits.featureColorOverrides['record-1\u0000f48b7bf2f'].caption, 'Complex IV', 'item 3: the feature edit is read like its rule');
   const svg = parseSvgText(results[0].content);
   const { callerTransforms } = createSavedResultPlan(results, admission, edits).operationsByResult[0];
   callerTransforms.forEach((transform) => transform(svg));
-  assert.deepEqual(savedLegendRows(svg).filter(([key]) => key.startsWith('Complex')), [
-    ['Complex IV', null, 'Complex IV'], ['Complex III', null, 'Complex III'], ['Complex I', null, 'Complex I']
+  assert.deepEqual(savedLegendRows(svg).filter(([key]) => [COX1, COX2, ND1].includes(key)), [
+    [COX1, 'Complex IV', 'Complex IV'], [COX2, 'Complex III', 'Complex III'], [ND1, 'Complex I', 'Complex I']
   ]);
-  const row = svg.querySelectorAll('g[data-legend-key]').find((each) => each.getAttribute('data-legend-key') === 'Complex IV');
+  const row = svg.querySelectorAll('g[data-legend-key]').find((each) => each.getAttribute('data-legend-key') === COX1);
   assert.equal(row.querySelector('path').getAttribute('stroke'), '#d62728', 'the saved stroke stays on its row');
   assert.equal(reconcileMountedResult(svg, createEmptySvgMutationPlan(1).operationsByResult[0]).legendChanged, false);
 });
 
-// Load re-keys the rule rows of a batch's saved Results in each Result alone, in what it renders
-// (`SavedDrawnResults`), as Python keys each Result: a rule for every type of the type color value draws
-// `Ribosomal [#54bcf8]` in a Result that draws rRNA and CDS, and `Ribosomal` in one that draws only CDS, so a caption
-// saved as `Ribosomal [#54bcf8]` re-keys a row of each Result, and the re-keys of every Result reach the Legend records.
-test('Load re-keys the saved rule rows of each Result of a batch in what that Result renders', async () => {
-  const { savedRuleRowRekeys } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
-  const session = sessionFixture(RULE_CAPTIONS);
-  const palette = { rRNA: '#71ee7d', CDS: '#54bcf8', default: '#d3d3d3' };
+// A row several rules joined (a caption and fill of two rules) moves to the
+// first rule's id and gets a copy for each further rule right after it,
+// which the naming pass merges into the row (D-28), so every rule's row is a
+// row the Result holds; Python's recorded order lists the ids in its place.
+test('Load moves a saved row of two rules to both ids: a copy under the second, merged into the row, and the order record', () => {
   const rules = [
-    { feat: '*', qual: 'product', val: 'x', color: 'palette', cap: 'Ribosomal' },
-    { feat: 'CDS', qual: 'product', val: 'y', color: '#54bcf8', cap: 'Ribosomal [#54bcf8]' }
+    { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'Pair' },
+    { feat: 'CDS', qual: 'gene', val: '^b$', color: '#ff0000', cap: 'Pair' }
   ];
-  const typesByResult = [['rRNA', 'CDS'], ['CDS']];
-  const rekeysOf = (types) => [...savedRuleRowRekeys({ rules, pythonRows: new Map(), originalLegendOrder: [], palette, features: types.map((type) => ({ type })) })];
-  const [twoTypes, oneType] = typesByResult.map(rekeysOf);
-  assert.deepEqual(twoTypes, [['Ribosomal [#54bcf8] (2)', 'Ribosomal [#54bcf8]']]);
-  assert.deepEqual(oneType, [['Ribosomal [#54bcf8]', 'Ribosomal']]);
-  const drawn = { renderedFeaturesByResult: typesByResult.map((types) => new Map(types.map((type, index) => [`f${index}`, { type }]))), palette };
-  const edits = savedResultEdits(session, 'circular', {}, session.version, sessionSourceFactsOf(session.version, false), drawn, rules);
-  assert.deepEqual([...edits.legendRekeys], [...twoTypes, ...oneType], 'the re-keys of each Result, the first Result first');
+  const [first, second] = ['^a$', '^b$'].map((val) => `rule:${JSON.stringify(['CDS', 'gene', val])}`);
+  const { rekeys } = loadedLegendEdits({
+    version: 50, renderRequest: { mode: 'circular' }, editorState: { legend: { originalOrder: ['CDS', 'Pair'], originalColors: { CDS: '#54bcf8' } } },
+    modes: { circular: { config: { rules }, editorState: { legend: { strokeOverrides: { Pair: { strokeColor: '#123456', strokeWidth: 2 } } } } } }
+  });
+  assert.deepEqual(rekeys.map(({ fromKey, toKeys, kept }) => [fromKey, toKeys, kept]), [['Pair', [first, second], false]]);
+  const pair = legendRow('Pair', 31);
+  pair.querySelector('path').setAttribute('fill', '#ff0000');
+  const svg = legendSvg([legendRow('CDS', 7), pair]);
+  const group = svg.querySelector('g[data-legend-key]').parentElement;
+  group.setAttribute('data-gbdraw-base-legend-order', JSON.stringify(['Pair', 'CDS']));
+  const edits = {
+    featureColorOverrides: {}, featureStrokeOverrides: {}, legendEntries: [], legendColorOverrides: {}, legendStrokeOverrides: {},
+    originalLegendColors: {}, originalLegendOrder: [], mode: 'circular', resultsRecordPythonPaint: true, rules, palette: {}, ruleRowRekeys: rekeys
+  };
+  const results = [{ name: 'figure.svg', content: serializeNode(svg) }];
+  const { callerTransforms } = createSavedResultPlan(results, { renderedFeaturesByResult: [new Map()] }, edits).operationsByResult[0];
+  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [true]);
+  const rows = svg.querySelectorAll('g[data-legend-key]');
+  assert.deepEqual(rows.map((row) => [row.getAttribute('data-legend-key'), row.getAttribute('data-legend-name'), row.getAttribute('display')]),
+    [['CDS', null, null], [first, 'Pair', null], [second, 'Pair', 'none']]);
+  assert.equal(rows[2].getAttribute('data-legend-merged'), first, 'merged into the row');
+  assert.deepEqual(JSON.parse(group.getAttribute('data-gbdraw-base-legend-order')), [first, second, 'CDS']);
 });
 
 // OV-288 (R15-4): the stroked repeat_region row has a Legend color of its
@@ -2223,6 +2252,19 @@ const previewPlan = (admission, {
 );
 const swatchFill = (svg) => svg.querySelector('g[data-legend-key]').querySelector('path').getAttribute('fill');
 const featureFill = (svg) => svg.querySelector('[data-gbdraw-feature-id]').getAttribute('fill');
+// The swatch fill of the row of `key`, and a row Python draws for a color
+// rule, keyed by the rule's selector (`ruleRowId`) and named by its caption.
+const rowFill = (svg, key) => svg.querySelectorAll('g[data-legend-key]')
+  .find((row) => row.getAttribute('data-legend-key') === key)?.querySelector('path').getAttribute('fill');
+const withRuleRow = (svg, rule, fill = '#aaaaaa') => {
+  const row = new FakeElement('g', { 'data-legend-key': ruleRowId(rule) });
+  row.appendChild(new FakeElement('path', { fill }));
+  const caption = new FakeElement('text');
+  caption.textContent = rule.cap;
+  row.appendChild(caption);
+  svg.querySelector('#feature_legend').appendChild(row);
+  return svg;
+};
 
 test('live fills follow override > rule > palette > what Python drew', () => {
   const { admission } = currentFixture();
@@ -2258,19 +2300,25 @@ test('a Legend fill reconcile shows the rule or palette color of a row whose own
   const mounted = buildSvgRoot();
   reconcileMountedResult(mounted, previewPlan(admission, { legendColorOverrides: { CDS: '#334455' } }), { domains: ['legendFills'] });
   assert.equal(swatchFill(mounted), '#334455');
-  // The rule draws the CDS row (Python drew the row in its color); a rule
-  // whose caption names a row Python drew in another color draws its own row
-  // (N-06, OV-291), whatever color the row's swatch shows (review H1).
+  // A rule draws its own row, keyed by its selector, in its color; a rule
+  // captioned with a type's name never joins the type's row by that name
+  // (form 2 option B), whatever color Python drew either row in and whatever
+  // color the type row's swatch is listed in (review H1).
   const rule = { feat: 'CDS', qual: 'gene', val: 'x', cap: 'CDS', color: '#ff0000' };
-  const ruleRow = [{ caption: 'CDS', originalCaption: 'CDS', color: '#ff0000' }];
+  const ruleKeyOf = ruleRowId(rule);
+  withRuleRow(mounted, rule);
   reconcileMountedResult(mounted, previewPlan(admission, {
-    manualSpecificRules: [rule], legendEntries: ruleRow, pythonRows: pythonRowsOf('#ff0000')
+    manualSpecificRules: [rule],
+    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color: '#aaaaaa' }, { caption: ruleKeyOf, originalCaption: ruleKeyOf, color: '#ff0000' }],
+    pythonRows: new Map([['CDS', { key: 'CDS', color: '#aaaaaa' }], [ruleKeyOf, { key: ruleKeyOf, color: '#ff0000' }]])
   }), { domains: ['legendFills'] });
-  assert.equal(swatchFill(mounted), '#ff0000');
+  assert.deepEqual([swatchFill(mounted), rowFill(mounted, ruleKeyOf)], ['#aaaaaa', '#ff0000']);
   reconcileMountedResult(mounted, previewPlan(admission, { manualSpecificRules: [rule] }), { domains: ['legendFills'] });
-  assert.equal(swatchFill(mounted), '#aaaaaa', 'the row the caption names keeps its palette color');
-  reconcileMountedResult(mounted, previewPlan(admission, { manualSpecificRules: [rule], legendEntries: ruleRow }), { domains: ['legendFills'] });
-  assert.equal(swatchFill(mounted), '#aaaaaa', 'a swatch in the rule\'s color leaves the rule in its own row (review H1)');
+  assert.deepEqual([swatchFill(mounted), rowFill(mounted, ruleKeyOf)], ['#aaaaaa', '#ff0000'], 'the row the caption names keeps its palette color');
+  const typeRowInRuleColor = [{ caption: 'CDS', originalCaption: 'CDS', color: '#ff0000' }];
+  reconcileMountedResult(mounted, previewPlan(admission, { manualSpecificRules: [rule], legendEntries: typeRowInRuleColor }), { domains: ['legendFills'] });
+  assert.deepEqual([swatchFill(mounted), rowFill(mounted, ruleKeyOf)], ['#aaaaaa', '#ff0000'],
+    'a swatch in the rule\'s color leaves the rule in its own row (review H1)');
   reconcileMountedResult(mounted, previewPlan(admission, { paletteColors: { CDS: '#00ff00' } }), { domains: ['legendFills'] });
   assert.equal(swatchFill(mounted), '#00ff00');
   reconcileMountedResult(mounted, previewPlan(admission), { domains: ['featureFills', 'legendFills'] });
@@ -2280,17 +2328,22 @@ test('a Legend fill reconcile shows the rule or palette color of a row whose own
 
 // OV-306: Python draws no row under a feature type's name once a captioned
 // rule of that type colors a feature (`_generated_legend_rows`), so a rule
-// captioned with its type's name that colors a feature draws that row in its
-// color, whatever color Python drew the row in before the rule.
+// captioned with its type's name that colors a feature draws the row of that
+// name, the rule's row (keyed by its selector), in its color, whatever color
+// the row was shown in before.
 test('a rule captioned with its type that colors a feature draws the type row', () => {
   const { admission } = currentFixture();
-  const mounted = buildSvgRoot();
   const rule = { feat: 'CDS', qual: 'gene', val: 'y', cap: 'CDS', color: '#ff0000' };
+  // The Result Python drew for the rule: no CDS type row, the rule's row
+  // (shown in the palette color before the rule's matches were known).
+  const mounted = buildSvgRoot();
+  mounted.querySelector('g[data-legend-key]').remove();
+  withRuleRow(mounted, rule);
   recordRuleMatches([previewFeature(admission)], [ruleKey(rule)], () => ({ matched: [0], priorities: [0], declined: [] }));
   reconcileMountedResult(mounted, previewPlan(admission, { manualSpecificRules: [rule] }), { domains: ['legendFills'] });
-  assert.equal(swatchFill(mounted), '#ff0000');
+  assert.equal(rowFill(mounted, ruleRowId(rule)), '#ff0000');
   reconcileMountedResult(mounted, previewPlan(admission, { manualSpecificRules: [rule], domains: ['legendFills'] }), { domains: ['legendFills'] });
-  assert.equal(swatchFill(mounted), '#ff0000', 'also when the compile shows only the Legend fills');
+  assert.equal(rowFill(mounted, ruleRowId(rule)), '#ff0000', 'also when the compile shows only the Legend fills');
 });
 
 // Review U2b #1, U3a A2a: a live rename is the executor's, which keeps
@@ -2610,6 +2663,61 @@ test('rows of one name and one swatch are one row: the later row is hidden until
   assert.deepEqual(legendRows(svg), [['CDS', 'CDS', null], ['tRNA', 'tRNA', null], ['rRNA', 'rRNA', null]], 'without the rename, Python\'s rows');
 });
 
+// D-43: a delete of a merged row is written for every row it stands for
+// (app/legend/entry-actions.js `deleteLegendEntry`); the executor hides each
+// deleted row, so no row of the name is drawn, also after a recolor splits
+// them. D-45, D-49: a delete of one key of the merged row (a CLI table's)
+// hides every row it stands for too.
+test('a merged row is drawn by none of its rows once each is deleted, before and after a split (D-43)', () => {
+  const nd1 = 'rule:["CDS","gene","^ND1$"]';
+  const cox1 = 'rule:["CDS","gene","^COX1$"]';
+  const svg = legendSvg([legendRow(nd1, 7, { 'data-legend-name': 'Hits' }), legendRow(cox1, 31, { 'data-legend-name': 'Hits' }),
+    legendRow('CDS', 55)]);
+  const shown = () => legendRows(svg).filter(([, , display]) => display !== 'none').map(([key]) => key);
+  reconcileMountedResult(svg, legendOperations());
+  assert.deepEqual(shown(), [nd1, 'CDS'], 'one "Hits" row');
+  reconcileMountedResult(svg, legendOperations({ legendDeletes: [{ caption: nd1, allowMissing: false }] }));
+  assert.deepEqual(shown(), ['CDS'], 'a delete of one key hides every row of the name (D-49)');
+  const both = [{ caption: nd1, allowMissing: false }, { caption: cox1, allowMissing: false }];
+  reconcileMountedResult(svg, legendOperations({ legendDeletes: both }));
+  assert.deepEqual(shown(), ['CDS'], 'no "Hits" row');
+  reconcileMountedResult(svg, legendOperations({ legendDeletes: both, legendFills: [{ caption: cox1, color: '#2a9d8f' }] }));
+  assert.deepEqual(shown(), ['CDS'], 'split by a recolor, both rows stay deleted');
+  reconcileMountedResult(svg, legendOperations());
+  assert.deepEqual(shown(), [nd1, 'CDS'], 'without the deletes, one row again');
+});
+
+// D-45, D-49: a rename or a delete of one key reaches every row the drawn row
+// stands for as the rows merge before the row edits, whatever the Result
+// shows now: Python's edited drawing hides a deleted merged row's members
+// with no merge mark. A recolor of this pass that splits the rows leaves the
+// other row alone, as Python draws a split pair; a retirement hides its row only.
+test('one key of a merged row is renamed or deleted for each row it stands for, read before the row edits (D-49)', () => {
+  const nd1 = 'rule:["CDS","gene","^ND1$"]';
+  const cox1 = 'rule:["CDS","gene","^COX1$"]';
+  const svg = legendSvg([legendRow(nd1, 7, { 'data-legend-name': 'Hits' }), legendRow(cox1, 31, { 'data-legend-name': 'Hits' }),
+    legendRow('CDS', 55)]);
+  const shown = () => legendRows(svg).filter(([, , display]) => display !== 'none').map(([key, text]) => `${key}=${text}`);
+  const deleteOf = (caption, extra = {}) => ({ caption, allowMissing: false, ...extra });
+  reconcileMountedResult(svg, legendOperations({ legendDeletes: [deleteOf(cox1)] }));
+  assert.deepEqual(shown(), ['CDS=CDS'], 'the later row\'s key hides the drawn row');
+  reconcileMountedResult(svg, legendOperations({ legendDeletes: [deleteOf(cox1)] }));
+  assert.deepEqual(shown(), ['CDS=CDS'], 'again over the hidden rows, which carry no merge mark');
+  reconcileMountedResult(svg, legendOperations({ legendRenames: [{ from: nd1, to: 'Matches', allowMissing: false }] }));
+  assert.deepEqual(shown(), ['Matches=Matches', 'CDS=CDS'], 'one renamed row');
+  assert.deepEqual(legendRows(svg).map(([key]) => key), ['Matches', 'Matches', 'CDS']);
+  reconcileMountedResult(svg, legendOperations({
+    legendRenames: [{ from: nd1, to: 'Matches', allowMissing: false }, { from: cox1, to: 'COX1', allowMissing: false }]
+  }));
+  assert.deepEqual(shown(), ['Matches=Matches', 'COX1=COX1', 'CDS=CDS'], 'a member\'s own rename keeps it');
+  reconcileMountedResult(svg, legendOperations({ legendFills: [{ caption: cox1, color: '#2a9d8f' }], legendDeletes: [deleteOf(cox1)] }));
+  assert.deepEqual(shown(), [`${nd1}=Hits`, 'CDS=CDS'], 'split by this pass\'s recolor, the other row stays');
+  reconcileMountedResult(svg, legendOperations({ legendDeletes: [deleteOf(cox1, { retire: true })] }));
+  assert.deepEqual(shown(), [`${nd1}=Hits`, 'CDS=CDS'], 'a retirement hides its row only');
+  reconcileMountedResult(svg, legendOperations());
+  assert.deepEqual(shown(), [`${nd1}=Hits`, 'CDS=CDS'], 'without the edits, one row again');
+});
+
 // U3a H1: main's writer renamed a generated row (GC content to "GC %") by
 // rewriting its key without a record; Load records Python's key on that row
 // once, so a live fill addressed by Python's key reaches it and a reconcile
@@ -2908,7 +3016,9 @@ const OWN_ROW_STROKE = { strokeColor: '#e63946', strokeWidth: 2 };
 const ownRowFigure = (color, rows, features) => {
   const paths = features.map(([id, , , fill = color]) => `<path id="${id}" data-gbdraw-feature-id="${id}" data-gbdraw-feature-part="block" `
     + `data-gbdraw-record-index="0" fill="${fill}" stroke="gray" stroke-width="0.5"></path>`);
-  const legend = rows.map((key) => `<g data-legend-key="${key}"><path fill="${color}" stroke="gray" stroke-width="0.5"></path><text>${key}</text></g>`);
+  // A row is its key, drawn under that name, or [key, drawn name] (a rule's row, keyed by its selector).
+  const legend = rows.map((row) => [row].flat()).map(([key, name = key]) => (
+    `<g data-legend-key="${key.replace(/"/g, '&quot;')}"><path fill="${color}" stroke="gray" stroke-width="0.5"></path><text>${name}</text></g>`));
   const content = `<svg>${paths.join('')}<g id="legend"><g id="feature_legend">${legend.join('')}</g></g></svg>`;
   const catalog = {
     schema: FEATURE_CATALOG_SCHEMA,
@@ -2980,9 +3090,17 @@ const complexFigure = () => ownRowFigure('#2266aa', ['Complex I', 'Complex IV'],
 ]);
 const COMPLEX_RULES = [geneRule('^ND', 'Complex I', '#2266aa'), geneRule('^COX', 'Complex IV', '#2266aa')];
 const ND_IDS = ['f01', 'f02', 'f03', 'f04', 'f05', 'f06', 'f07'];
+// The figure Python draws for COMPLEX_RULES: each rule's row keyed by its
+// selector (`ruleRowId`) and drawn under its caption.
+const COMPLEX_ROWS = COMPLEX_RULES.map((rule) => ruleRowId(rule));
+const [COMPLEX_I] = COMPLEX_ROWS;
+const complexRuleFigure = () => ownRowFigure('#2266aa', COMPLEX_RULES.map((rule) => [ruleRowId(rule), rule.cap]), [
+  ...[...ND, ...COX].map((gene, index) => [`f${String(index + 1).padStart(2, '0')}`, 'CDS', gene]),
+  ['f11', 'rRNA', 'rrnL', '#7cecd5']
+]);
 
 test('a stroke on one of two rule rows of one color reaches only that row\'s features, live and at Generate', () => {
-  const stroked = strokeOwnRow({ figure: complexFigure(), rows: ['Complex I', 'Complex IV'], rules: COMPLEX_RULES, strokedRow: 'Complex I' });
+  const stroked = strokeOwnRow({ figure: complexRuleFigure(), rows: COMPLEX_ROWS, rules: COMPLEX_RULES, strokedRow: COMPLEX_I });
   assert.deepEqual(stroked, { live: ND_IDS, generate: ND_IDS });
 });
 
@@ -3025,15 +3143,15 @@ test('a Legend row stroke keeps what a feature shows while its rule match is not
 // later stroke edit) strokes only the row's own features and returns the
 // others to Python's stroke.
 test('after Load, a shown Legend row stroke leaves the other row\'s features once the matches are known', () => {
-  const figure = complexFigure();
+  const figure = complexRuleFigure();
   const saved = figure.content.replace(/(data-gbdraw-feature-part="block" data-gbdraw-record-index="0" fill="#2266aa") stroke="gray" stroke-width="0.5"/g,
     `$1 stroke="${OWN_ROW_STROKE.strokeColor}" stroke-width="${OWN_ROW_STROKE.strokeWidth}"`);
   const results = [{ name: 'diagram.svg', content: saved }];
   const admission = admitFeatureCatalog(figure.catalog, results, { adopt: true, mode: 'linear' });
-  const rows = ['Complex I', 'Complex IV'];
+  const rows = COMPLEX_ROWS;
   const plan = createSavedResultPlan(results, admission, {
     featureColorOverrides: {}, featureStrokeOverrides: {}, legendEntries: [], legendColorOverrides: {},
-    legendStrokeOverrides: { 'Complex I': OWN_ROW_STROKE }, originalLegendColors: {}, originalLegendOrder: rows,
+    legendStrokeOverrides: { [COMPLEX_I]: OWN_ROW_STROKE }, originalLegendColors: {}, originalLegendOrder: rows,
     rules: COMPLEX_RULES, mode: 'linear', resultsRecordPythonPaint: false
   });
   const svg = parseSvgText(saved);
@@ -3043,8 +3161,8 @@ test('after Load, a shown Legend row stroke leaves the other row\'s features onc
   assert.deepEqual(strokes(), savedStrokes, 'as saved');
   const domains = ['legendStrokes'];
   const show = (strokeColor, features) => reconcileMountedResult(svg, compileDirectEditorMutationPlan({
-    catalogAdmission: admission, ...ownRowEdits(rows, COMPLEX_RULES, 'Complex I'),
-    legendStrokeOverrides: { 'Complex I': { ...OWN_ROW_STROKE, strokeColor } },
+    catalogAdmission: admission, ...ownRowEdits(rows, COMPLEX_RULES, COMPLEX_I),
+    legendStrokeOverrides: { [COMPLEX_I]: { ...OWN_ROW_STROKE, strokeColor } },
     livePreview: { domains, paletteColors: {}, drawnTracks: [], drawnContext: null, features }
   }).operationsByResult[0], { domains });
   const features = [...admission.renderedFeaturesByResult[0].values()];
@@ -3066,6 +3184,7 @@ test('after Load, a shown Legend row stroke leaves the other row\'s features onc
 test('a stroke on a rule row committed live reaches its features, and the popup reads the same row key', () => {
   const figure = ownRowFigure('#54bcf8', ['CDS'], [['n1', 'CDS', 'ND1'], ['n2', 'CDS', 'ND2'], ['c1', 'CDS', 'COX1']]);
   const rules = [geneRule('^ND', 'Complex I', '#2266aa')];
+  const complexI = ruleRowId(rules[0]);
   const admission = figure.admit();
   const features = recordGeneMatches(admission, rules);
   const live = parseSvgText(figure.content);
@@ -3073,21 +3192,21 @@ test('a stroke on a rule row committed live reaches its features, and the popup 
   const n1 = features.find((feature) => feature.svg_id === 'n1');
   const show = (featureStrokeOverrides) => reconcileMountedResult(live, compileDirectEditorMutationPlan({
     catalogAdmission: admission,
-    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color: '#54bcf8' }, { caption: 'Complex I', originalCaption: 'Complex I', color: '#2266aa' }],
+    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color: '#54bcf8' }, { caption: complexI, originalCaption: complexI, color: '#2266aa' }],
     originalLegendOrder: ['CDS'],
-    legendStrokeOverrides: { 'Complex I': OWN_ROW_STROKE },
+    legendStrokeOverrides: { [complexI]: OWN_ROW_STROKE },
     featureStrokeOverrides,
     manualSpecificRules: rules,
     livePreview: {
       domains, paletteColors: {}, drawnTracks: [], drawnContext: null, features,
-      ruleRows: { add: [{ caption: 'Complex I', color: '#2266aa', before: '' }] }
+      ruleRows: { add: [{ caption: complexI, name: 'Complex I', color: '#2266aa', before: '' }] }
     }
   }).operationsByResult[0], { domains });
   show({ [featureOverrideKey(n1)]: { strokeColor: '#111111' } });
   assert.deepEqual(strokedIds(live), ['n2'], 'n1 keeps its own stroke');
   show({});
   assert.deepEqual(strokedIds(live), ['n1', 'n2'], 'without its own stroke, n1 shows the row\'s');
-  assert.equal(legendStrokeRowKey(pythonLegendRows(live), 'Complex I'), 'Complex I', 'the popup reads the row the executor strokes by');
+  assert.equal(legendStrokeRowKey(pythonLegendRows(live), complexI), complexI, 'the popup reads the row the executor strokes by');
 });
 
 // D-62 (OV-4370): a feature's own stroke edit wins over its Legend row's

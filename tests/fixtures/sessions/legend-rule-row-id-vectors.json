@@ -1,0 +1,2194 @@
+{
+  "schemaVersion": 1,
+  "readsSessionVersion": 50,
+  "cases": [
+    {
+      "name": "a caption of two fills: each row is caption [fill]; a stroke reaches every member of a merged row; an unrenamed row is named by the rules' caption, a renamed one keeps its name",
+      "legend": {
+        "entries": [
+          {
+            "caption": "Hits [#e63946]",
+            "originalCaption": "Hits [#e63946]",
+            "color": "#e63946"
+          },
+          {
+            "caption": "Mine",
+            "originalCaption": "Hits [#2a9d8f]",
+            "color": "#2a9d8f"
+          }
+        ],
+        "strokeOverrides": {
+          "Hits [#e63946]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          },
+          "Hits [#2a9d8f]": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          }
+        },
+        "colorOverrides": {},
+        "originalOrder": [
+          "Hits [#e63946]",
+          "Hits [#2a9d8f]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8"
+        },
+        "addedCaptions": [
+          "Hits [#e63946]",
+          "Hits [#2a9d8f]"
+        ]
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#e63946",
+          "cap": "Hits"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^COX1$",
+          "color": "#2a9d8f",
+          "cap": "Hits"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^COX3$",
+          "color": "#e63946",
+          "cap": "Hits"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Hits [#2a9d8f]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^COX1$\"]"
+          ],
+          "name": "Hits",
+          "kept": false
+        },
+        {
+          "fromKey": "Hits [#e63946]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "rule:[\"CDS\",\"gene\",\"^COX3$\"]"
+          ],
+          "name": "Hits",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Hits",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#e63946"
+          },
+          {
+            "caption": "Hits",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^COX3$\"]",
+            "color": "#e63946"
+          },
+          {
+            "caption": "Mine",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^COX1$\"]",
+            "color": "#2a9d8f"
+          }
+        ],
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          },
+          "rule:[\"CDS\",\"gene\",\"^COX3$\"]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          },
+          "rule:[\"CDS\",\"gene\",\"^COX1$\"]": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          }
+        },
+        "colorOverrides": {},
+        "originalOrder": [
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+          "rule:[\"CDS\",\"gene\",\"^COX3$\"]",
+          "rule:[\"CDS\",\"gene\",\"^COX1$\"]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8"
+        },
+        "addedCaptions": [
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+          "rule:[\"CDS\",\"gene\",\"^COX3$\"]",
+          "rule:[\"CDS\",\"gene\",\"^COX1$\"]"
+        ]
+      }
+    },
+    {
+      "name": "a caption naming a type row of another fill: caption [fill]; the type row keeps its key",
+      "legend": {
+        "entries": [
+          {
+            "caption": "rRNA",
+            "originalCaption": "rRNA",
+            "color": "#71ee7d"
+          },
+          {
+            "caption": "rRNA",
+            "originalCaption": "rRNA [#123456]",
+            "color": "#123456"
+          }
+        ],
+        "strokeOverrides": {
+          "rRNA": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          }
+        },
+        "colorOverrides": {
+          "rRNA [#123456]": "#654321"
+        },
+        "originalOrder": [
+          "rRNA",
+          "rRNA [#123456]"
+        ],
+        "originalColors": {
+          "rRNA": "#71ee7d"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND3$",
+          "color": "#123456",
+          "cap": "rRNA"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "rRNA [#123456]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND3$\"]"
+          ],
+          "name": "rRNA",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "rRNA",
+            "originalCaption": "rRNA",
+            "color": "#71ee7d"
+          },
+          {
+            "caption": "rRNA",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND3$\"]",
+            "color": "#123456"
+          }
+        ],
+        "strokeOverrides": {
+          "rRNA": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          }
+        },
+        "colorOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^ND3$\"]": "#654321"
+        },
+        "originalOrder": [
+          "rRNA",
+          "rule:[\"CDS\",\"gene\",\"^ND3$\"]"
+        ],
+        "originalColors": {
+          "rRNA": "#71ee7d"
+        }
+      }
+    },
+    {
+      "name": "joined: a rule captioned like a type row in its fill keeps the type row's key first and adds the rule's id; a deleted row is a record per id",
+      "legend": {
+        "entries": [],
+        "deletedEntries": [
+          {
+            "caption": "tRNA",
+            "originalCaption": "tRNA",
+            "color": "#e8b441"
+          }
+        ],
+        "strokeOverrides": {
+          "tRNA": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "tRNA",
+          "rRNA"
+        ],
+        "originalColors": {
+          "tRNA": "#e8b441",
+          "rRNA": "#71ee7d"
+        },
+        "addedCaptions": [
+          "tRNA"
+        ]
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND2$",
+          "color": "#e8b441",
+          "cap": "tRNA"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "tRNA",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND2$\"]"
+          ],
+          "name": "tRNA",
+          "kept": true
+        }
+      ],
+      "expected": {
+        "entries": [],
+        "deletedEntries": [
+          {
+            "caption": "tRNA",
+            "originalCaption": "tRNA",
+            "color": "#e8b441"
+          },
+          {
+            "caption": "tRNA",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND2$\"]",
+            "color": "#e8b441"
+          }
+        ],
+        "strokeOverrides": {
+          "tRNA": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          },
+          "rule:[\"CDS\",\"gene\",\"^ND2$\"]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "tRNA",
+          "rule:[\"CDS\",\"gene\",\"^ND2$\"]",
+          "rRNA"
+        ],
+        "originalColors": {
+          "tRNA": "#e8b441",
+          "rule:[\"CDS\",\"gene\",\"^ND2$\"]": "#e8b441",
+          "rRNA": "#71ee7d"
+        },
+        "addedCaptions": [
+          "tRNA",
+          "rule:[\"CDS\",\"gene\",\"^ND2$\"]"
+        ]
+      }
+    },
+    {
+      "name": "a rule of every feature type draws no row but counts as a fill of its caption",
+      "legend": {
+        "entries": [
+          {
+            "caption": "Mark [#00ff00]",
+            "originalCaption": "Mark [#00ff00]",
+            "color": "#00ff00"
+          }
+        ],
+        "strokeOverrides": {
+          "Mark [#00ff00]": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          }
+        },
+        "originalOrder": [
+          "Mark [#00ff00]"
+        ],
+        "originalColors": {}
+      },
+      "rules": [
+        {
+          "feat": "*",
+          "qual": "gene",
+          "val": "^X$",
+          "color": "#ff0000",
+          "cap": "Mark"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^A$",
+          "color": "#00ff00",
+          "cap": "Mark"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Mark [#00ff00]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^A$\"]"
+          ],
+          "name": "Mark",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Mark",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^A$\"]",
+            "color": "#00ff00"
+          }
+        ],
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^A$\"]": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          }
+        },
+        "originalOrder": [
+          "rule:[\"CDS\",\"gene\",\"^A$\"]"
+        ],
+        "originalColors": {}
+      }
+    },
+    {
+      "name": "a stored caption [fill] key of a one-fill caption is its row's (a type row of the same fill drawn with another stroke)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "rRNA",
+            "originalCaption": "rRNA",
+            "color": "#71ee7d"
+          },
+          {
+            "caption": "rRNA",
+            "originalCaption": "rRNA [#71ee7d]",
+            "color": "#71ee7d"
+          }
+        ],
+        "strokeOverrides": {
+          "rRNA [#71ee7d]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "rRNA",
+          "rRNA [#71ee7d]"
+        ],
+        "originalColors": {
+          "rRNA": "#71ee7d"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND3$",
+          "color": "#71ee7d",
+          "cap": "rRNA"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "rRNA [#71ee7d]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND3$\"]"
+          ],
+          "name": "rRNA",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "rRNA",
+            "originalCaption": "rRNA",
+            "color": "#71ee7d"
+          },
+          {
+            "caption": "rRNA",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND3$\"]",
+            "color": "#71ee7d"
+          }
+        ],
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^ND3$\"]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "rRNA",
+          "rule:[\"CDS\",\"gene\",\"^ND3$\"]"
+        ],
+        "originalColors": {
+          "rRNA": "#71ee7d"
+        }
+      }
+    },
+    {
+      "name": "a caption an older build saved as caption [fill] is read without the fill",
+      "legend": {
+        "entries": [
+          {
+            "caption": "Hits",
+            "originalCaption": "Hits",
+            "color": "#e63946"
+          }
+        ],
+        "strokeOverrides": {
+          "Hits": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "Hits"
+        ],
+        "originalColors": {}
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#e63946",
+          "cap": "Hits [#e63946]"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Hits",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "Hits",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Hits",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#e63946"
+          }
+        ],
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+        ],
+        "originalColors": {}
+      }
+    },
+    {
+      "name": "a record or value already under a rule id wins; a key no rule drew is left as it is; two rules of one selector are one member; a color name is its hex",
+      "legend": {
+        "entries": [
+          {
+            "caption": "Q",
+            "originalCaption": "Q",
+            "color": "#ff0000"
+          },
+          {
+            "caption": "Q",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^Q$\"]",
+            "color": "#ff0000"
+          },
+          {
+            "caption": "Stale",
+            "originalCaption": "Stale",
+            "color": "#000000"
+          }
+        ],
+        "strokeOverrides": {
+          "Q": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          },
+          "rule:[\"CDS\",\"gene\",\"^Q$\"]": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          },
+          "Stale": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          }
+        },
+        "originalOrder": [
+          "Q",
+          "rule:[\"CDS\",\"gene\",\"^Q$\"]",
+          "Stale"
+        ],
+        "originalColors": {}
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^Q$",
+          "color": "red",
+          "cap": "Q"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^Q$",
+          "color": "#FF0000",
+          "cap": "Q"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": " ^R$ ",
+          "color": "#ff0000",
+          "cap": "Q"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Q",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^Q$\"]",
+            "rule:[\"CDS\",\"gene\",\"^R$\"]"
+          ],
+          "name": "Q",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Q",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^R$\"]",
+            "color": "#ff0000"
+          },
+          {
+            "caption": "Q",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^Q$\"]",
+            "color": "#ff0000"
+          },
+          {
+            "caption": "Stale",
+            "originalCaption": "Stale",
+            "color": "#000000"
+          }
+        ],
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^R$\"]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          },
+          "rule:[\"CDS\",\"gene\",\"^Q$\"]": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          },
+          "Stale": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          }
+        },
+        "originalOrder": [
+          "rule:[\"CDS\",\"gene\",\"^R$\"]",
+          "rule:[\"CDS\",\"gene\",\"^Q$\"]",
+          "Stale"
+        ],
+        "originalColors": {}
+      },
+      "dropped": [
+        {
+          "store": "strokeOverrides",
+          "fromKey": "Q",
+          "toKey": "rule:[\"CDS\",\"gene\",\"^Q$\"]",
+          "name": "rule:[\"CDS\",\"gene\",\"^Q$\"]"
+        },
+        {
+          "store": "entries",
+          "fromKey": "Q",
+          "toKey": "rule:[\"CDS\",\"gene\",\"^Q$\"]",
+          "name": "Q"
+        }
+      ]
+    },
+    {
+      "name": "D-47: two captions of one selector are one row: the edit moved there first is used, the later one is dropped and listed",
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^A$",
+          "color": "#ff0000",
+          "cap": "Alpha"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^A$",
+          "color": "#0000ff",
+          "cap": "Beta"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^B$",
+          "color": "#0000ff",
+          "cap": "Beta"
+        }
+      ],
+      "legend": {
+        "strokeOverrides": {
+          "Alpha": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          },
+          "Beta": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "colorOverrides": {
+          "Beta": "#00ff00"
+        },
+        "originalOrder": [
+          "Alpha",
+          "Beta"
+        ],
+        "originalColors": {}
+      },
+      "rekeys": [
+        {
+          "fromKey": "Alpha",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^A$\"]"
+          ],
+          "name": "Alpha",
+          "kept": false
+        },
+        {
+          "fromKey": "Beta",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^A$\"]",
+            "rule:[\"CDS\",\"gene\",\"^B$\"]"
+          ],
+          "name": "Beta",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^A$\"]": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          },
+          "rule:[\"CDS\",\"gene\",\"^B$\"]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "colorOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^A$\"]": "#00ff00",
+          "rule:[\"CDS\",\"gene\",\"^B$\"]": "#00ff00"
+        },
+        "originalOrder": [
+          "rule:[\"CDS\",\"gene\",\"^A$\"]",
+          "rule:[\"CDS\",\"gene\",\"^B$\"]"
+        ],
+        "originalColors": {}
+      },
+      "dropped": [
+        {
+          "store": "strokeOverrides",
+          "fromKey": "Beta",
+          "toKey": "rule:[\"CDS\",\"gene\",\"^A$\"]",
+          "name": "Alpha"
+        }
+      ]
+    },
+    {
+      "name": "a caption [fill] key another caption holds takes (2)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "A",
+            "originalCaption": "A [#111111] (2)",
+            "color": "#111111"
+          },
+          {
+            "caption": "A",
+            "originalCaption": "A [#222222]",
+            "color": "#222222"
+          },
+          {
+            "caption": "A [#111111]",
+            "originalCaption": "A [#111111]",
+            "color": "#333333"
+          }
+        ],
+        "originalOrder": [
+          "A [#111111] (2)",
+          "A [#222222]",
+          "A [#111111]"
+        ],
+        "originalColors": {}
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^A1$",
+          "color": "#111111",
+          "cap": "A"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^A2$",
+          "color": "#222222",
+          "cap": "A"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^A3$",
+          "color": "#333333",
+          "cap": "A [#111111]"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "A [#111111] (2)",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^A1$\"]"
+          ],
+          "name": "A",
+          "kept": false
+        },
+        {
+          "fromKey": "A [#222222]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^A2$\"]"
+          ],
+          "name": "A",
+          "kept": false
+        },
+        {
+          "fromKey": "A [#111111]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^A3$\"]"
+          ],
+          "name": "A [#111111]",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "A",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^A1$\"]",
+            "color": "#111111"
+          },
+          {
+            "caption": "A",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^A2$\"]",
+            "color": "#222222"
+          },
+          {
+            "caption": "A [#111111]",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^A3$\"]",
+            "color": "#333333"
+          }
+        ],
+        "originalOrder": [
+          "rule:[\"CDS\",\"gene\",\"^A1$\"]",
+          "rule:[\"CDS\",\"gene\",\"^A2$\"]",
+          "rule:[\"CDS\",\"gene\",\"^A3$\"]"
+        ],
+        "originalColors": {}
+      }
+    },
+    {
+      "name": "captions are ordered by code point (a character beyond the BMP after U+FF21)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "Ａ",
+            "originalCaption": "Ａ [#111111]",
+            "color": "#111111"
+          },
+          {
+            "caption": "Ａ",
+            "originalCaption": "Ａ [#222222]",
+            "color": "#222222"
+          },
+          {
+            "caption": "😀",
+            "originalCaption": "😀",
+            "color": "#333333"
+          }
+        ],
+        "originalOrder": [
+          "Ａ [#111111]",
+          "Ａ [#222222]",
+          "😀"
+        ],
+        "originalColors": {}
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^E$",
+          "color": "#333333",
+          "cap": "😀"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^F1$",
+          "color": "#111111",
+          "cap": "Ａ"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^F2$",
+          "color": "#222222",
+          "cap": "Ａ"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Ａ [#111111]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^F1$\"]"
+          ],
+          "name": "Ａ",
+          "kept": false
+        },
+        {
+          "fromKey": "Ａ [#222222]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^F2$\"]"
+          ],
+          "name": "Ａ",
+          "kept": false
+        },
+        {
+          "fromKey": "😀",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^E$\"]"
+          ],
+          "name": "😀",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Ａ",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^F1$\"]",
+            "color": "#111111"
+          },
+          {
+            "caption": "Ａ",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^F2$\"]",
+            "color": "#222222"
+          },
+          {
+            "caption": "😀",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^E$\"]",
+            "color": "#333333"
+          }
+        ],
+        "originalOrder": [
+          "rule:[\"CDS\",\"gene\",\"^F1$\"]",
+          "rule:[\"CDS\",\"gene\",\"^F2$\"]",
+          "rule:[\"CDS\",\"gene\",\"^E$\"]"
+        ],
+        "originalColors": {}
+      }
+    },
+    {
+      "name": "a blank caption draws no row",
+      "legend": {
+        "entries": [
+          {
+            "caption": "other proteins",
+            "originalCaption": "other proteins",
+            "color": "#54bcf8"
+          }
+        ],
+        "originalOrder": [
+          "other proteins"
+        ],
+        "originalColors": {}
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^A$",
+          "color": "#ff0000",
+          "cap": "  "
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^B$",
+          "color": "#ff0000",
+          "cap": ""
+        }
+      ],
+      "rekeys": [],
+      "expected": {
+        "entries": [
+          {
+            "caption": "other proteins",
+            "originalCaption": "other proteins",
+            "color": "#54bcf8"
+          }
+        ],
+        "originalOrder": [
+          "other proteins"
+        ],
+        "originalColors": {}
+      }
+    },
+    {
+      "name": "OV-3818: a v0.14.5 Reset fill color rule draws no rule row, but its fill still made the caption one of two fills",
+      "rules": [
+        {
+          "feat": "rRNA",
+          "qual": "hash",
+          "val": "^f24a47546@record-1$",
+          "color": "#71ee7d",
+          "cap": "other rRNAs"
+        },
+        {
+          "feat": "rRNA",
+          "qual": "product",
+          "val": "^s-rRNA$",
+          "color": "#ff00ff",
+          "cap": "other rRNAs"
+        }
+      ],
+      "typeColors": [
+        {
+          "rRNA": "#71ee7d",
+          "default": "#d3d3d3"
+        }
+      ],
+      "legend": {
+        "strokeOverrides": {
+          "other rRNAs [#71ee7d]": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          },
+          "other rRNAs [#ff00ff]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "other rRNAs [#71ee7d]",
+          "other rRNAs [#ff00ff]"
+        ],
+        "originalColors": {
+          "rRNA": "#71ee7d"
+        }
+      },
+      "rekeys": [
+        {
+          "fromKey": "other rRNAs [#ff00ff]",
+          "toKeys": [
+            "rule:[\"rRNA\",\"product\",\"^s-rRNA$\"]"
+          ],
+          "name": "other rRNAs",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "strokeOverrides": {
+          "other rRNAs [#71ee7d]": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          },
+          "rule:[\"rRNA\",\"product\",\"^s-rRNA$\"]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "other rRNAs [#71ee7d]",
+          "rule:[\"rRNA\",\"product\",\"^s-rRNA$\"]"
+        ],
+        "originalColors": {
+          "rRNA": "#71ee7d"
+        }
+      }
+    },
+    {
+      "name": "OV-4382: an entry without a color (Load sends a Session 40-44's entries so) takes its row fill from originalColors, so the rule row keeps its caption key and, kept, has its entry under the caption and the rule id (D-53)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "Core biosynthetic genes",
+            "originalCaption": "Core biosynthetic genes"
+          },
+          {
+            "caption": "other proteins",
+            "originalCaption": "other proteins"
+          }
+        ],
+        "originalOrder": [
+          "Core biosynthetic genes",
+          "other proteins"
+        ],
+        "originalColors": {
+          "Core biosynthetic genes": "#d03535",
+          "other proteins": "#dddddd"
+        },
+        "colorOverrides": {
+          "Core biosynthetic genes": "#000000"
+        },
+        "strokeOverrides": {}
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "product",
+          "val": "synthase",
+          "color": "#d03535",
+          "cap": "Core biosynthetic genes"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Core biosynthetic genes",
+          "toKeys": [
+            "rule:[\"CDS\",\"product\",\"synthase\"]"
+          ],
+          "name": "Core biosynthetic genes",
+          "kept": true
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Core biosynthetic genes",
+            "originalCaption": "Core biosynthetic genes"
+          },
+          {
+            "caption": "Core biosynthetic genes",
+            "originalCaption": "rule:[\"CDS\",\"product\",\"synthase\"]"
+          },
+          {
+            "caption": "other proteins",
+            "originalCaption": "other proteins"
+          }
+        ],
+        "originalOrder": [
+          "Core biosynthetic genes",
+          "rule:[\"CDS\",\"product\",\"synthase\"]",
+          "other proteins"
+        ],
+        "originalColors": {
+          "Core biosynthetic genes": "#d03535",
+          "rule:[\"CDS\",\"product\",\"synthase\"]": "#d03535",
+          "other proteins": "#dddddd"
+        },
+        "colorOverrides": {
+          "Core biosynthetic genes": "#000000",
+          "rule:[\"CDS\",\"product\",\"synthase\"]": "#000000"
+        },
+        "strokeOverrides": {}
+      }
+    },
+    {
+      "name": "D-53: a v0.14.5 rule row that joined no other row (its caption in originalColors with its fill) renamed in the Legend: the rename and the entry reach the rule id the row is drawn by",
+      "legend": {
+        "entries": [
+          {
+            "caption": "Core genes",
+            "originalCaption": "Core biosynthetic genes",
+            "color": "#d03535"
+          },
+          {
+            "caption": "other proteins",
+            "originalCaption": "other proteins",
+            "color": "#dddddd"
+          }
+        ],
+        "originalOrder": [
+          "Core biosynthetic genes",
+          "other proteins"
+        ],
+        "originalColors": {
+          "Core biosynthetic genes": "#d03535",
+          "other proteins": "#dddddd"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene_kind",
+          "val": "biosynthetic$",
+          "color": "#d03535",
+          "cap": "Core biosynthetic genes"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Core biosynthetic genes",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene_kind\",\"biosynthetic$\"]"
+          ],
+          "name": "Core biosynthetic genes",
+          "kept": true
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Core genes",
+            "originalCaption": "Core biosynthetic genes",
+            "color": "#d03535"
+          },
+          {
+            "caption": "Core genes",
+            "originalCaption": "rule:[\"CDS\",\"gene_kind\",\"biosynthetic$\"]",
+            "color": "#d03535"
+          },
+          {
+            "caption": "other proteins",
+            "originalCaption": "other proteins",
+            "color": "#dddddd"
+          }
+        ],
+        "originalOrder": [
+          "Core biosynthetic genes",
+          "rule:[\"CDS\",\"gene_kind\",\"biosynthetic$\"]",
+          "other proteins"
+        ],
+        "originalColors": {
+          "Core biosynthetic genes": "#d03535",
+          "rule:[\"CDS\",\"gene_kind\",\"biosynthetic$\"]": "#d03535",
+          "other proteins": "#dddddd"
+        }
+      }
+    },
+    {
+      "name": "D-53: a joined row (a type row and a rule row of one caption and fill) keeps its rename and its dormant record under the type key and the rule id, so both rows keep them after a recolor of the rule splits them",
+      "legend": {
+        "entries": [
+          {
+            "caption": "Coding",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          }
+        ],
+        "dormantEntries": [
+          {
+            "caption": "Coding",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          }
+        ],
+        "strokeOverrides": {
+          "CDS": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "product",
+          "val": "kinase",
+          "color": "#54bcf8",
+          "cap": "CDS"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "CDS",
+          "toKeys": [
+            "rule:[\"CDS\",\"product\",\"kinase\"]"
+          ],
+          "name": "CDS",
+          "kept": true
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Coding",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "Coding",
+            "originalCaption": "rule:[\"CDS\",\"product\",\"kinase\"]",
+            "color": "#54bcf8"
+          }
+        ],
+        "dormantEntries": [
+          {
+            "caption": "Coding",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "Coding",
+            "originalCaption": "rule:[\"CDS\",\"product\",\"kinase\"]",
+            "color": "#54bcf8"
+          }
+        ],
+        "strokeOverrides": {
+          "CDS": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          },
+          "rule:[\"CDS\",\"product\",\"kinase\"]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "rule:[\"CDS\",\"product\",\"kinase\"]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "rule:[\"CDS\",\"product\",\"kinase\"]": "#54bcf8"
+        }
+      }
+    },
+    {
+      "name": "D-56: a row of two rule ids that joined no other row, renamed and dormant in the Legend: each id has the rename and the dormant record, so both rows keep them when a recolor splits the row",
+      "legend": {
+        "entries": [
+          {
+            "caption": "Mine",
+            "originalCaption": "Hits",
+            "color": "#e63946"
+          }
+        ],
+        "dormantEntries": [
+          {
+            "caption": "Hits",
+            "originalCaption": "Hits",
+            "color": "#e63946"
+          }
+        ],
+        "originalOrder": [
+          "Hits"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#e63946",
+          "cap": "Hits"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^COX3$",
+          "color": "#e63946",
+          "cap": "Hits"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Hits",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "rule:[\"CDS\",\"gene\",\"^COX3$\"]"
+          ],
+          "name": "Hits",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Mine",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#e63946"
+          },
+          {
+            "caption": "Mine",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^COX3$\"]",
+            "color": "#e63946"
+          }
+        ],
+        "dormantEntries": [
+          {
+            "caption": "Hits",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#e63946"
+          },
+          {
+            "caption": "Hits",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^COX3$\"]",
+            "color": "#e63946"
+          }
+        ],
+        "originalOrder": [
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+          "rule:[\"CDS\",\"gene\",\"^COX3$\"]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8"
+        }
+      }
+    }
+  ],
+  "sessionCases": [
+    {
+      "name": "each slice reads its own rules against its mode's committed set; the set's Legend moves with it",
+      "session": {
+        "version": 50,
+        "renderRequest": {
+          "mode": "circular"
+        },
+        "editorState": {
+          "legend": {
+            "originalOrder": [
+              "Hits [#e63946]"
+            ],
+            "originalColors": {
+              "CDS": "#54bcf8"
+            }
+          }
+        },
+        "otherModeResult": {
+          "renderRequest": {
+            "mode": "linear"
+          },
+          "editorState": {
+            "legend": {
+              "originalOrder": [
+                "tRNA"
+              ],
+              "originalColors": {
+                "tRNA": "#e8b441"
+              }
+            }
+          }
+        },
+        "modes": {
+          "circular": {
+            "config": {
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^ND1$",
+                  "color": "#e63946",
+                  "cap": "Hits"
+                },
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^COX1$",
+                  "color": "#2a9d8f",
+                  "cap": "Hits"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "entries": [
+                  {
+                    "caption": "Hits",
+                    "originalCaption": "Hits [#e63946]",
+                    "color": "#e63946"
+                  }
+                ],
+                "strokeOverrides": {
+                  "Hits [#e63946]": {
+                    "strokeColor": "#8b0000",
+                    "strokeWidth": 3
+                  }
+                }
+              },
+              "featureStrokes": {
+                "overrides": {}
+              }
+            }
+          },
+          "linear": {
+            "config": {
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^ND2$",
+                  "color": "#e8b441",
+                  "cap": "tRNA"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "deletedEntries": [
+                  {
+                    "caption": "tRNA",
+                    "originalCaption": "tRNA",
+                    "color": "#e8b441"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "version": 50,
+        "renderRequest": {
+          "mode": "circular"
+        },
+        "editorState": {
+          "legend": {
+            "originalOrder": [
+              "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+            ],
+            "originalColors": {
+              "CDS": "#54bcf8"
+            }
+          }
+        },
+        "otherModeResult": {
+          "renderRequest": {
+            "mode": "linear"
+          },
+          "editorState": {
+            "legend": {
+              "originalOrder": [
+                "tRNA",
+                "rule:[\"CDS\",\"gene\",\"^ND2$\"]"
+              ],
+              "originalColors": {
+                "tRNA": "#e8b441",
+                "rule:[\"CDS\",\"gene\",\"^ND2$\"]": "#e8b441"
+              }
+            }
+          }
+        },
+        "modes": {
+          "circular": {
+            "config": {
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^ND1$",
+                  "color": "#e63946",
+                  "cap": "Hits"
+                },
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^COX1$",
+                  "color": "#2a9d8f",
+                  "cap": "Hits"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "entries": [
+                  {
+                    "caption": "Hits",
+                    "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+                    "color": "#e63946"
+                  }
+                ],
+                "strokeOverrides": {
+                  "rule:[\"CDS\",\"gene\",\"^ND1$\"]": {
+                    "strokeColor": "#8b0000",
+                    "strokeWidth": 3
+                  }
+                }
+              },
+              "featureStrokes": {
+                "overrides": {}
+              }
+            }
+          },
+          "linear": {
+            "config": {
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^ND2$",
+                  "color": "#e8b441",
+                  "cap": "tRNA"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "deletedEntries": [
+                  {
+                    "caption": "tRNA",
+                    "originalCaption": "tRNA",
+                    "color": "#e8b441"
+                  },
+                  {
+                    "caption": "tRNA",
+                    "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND2$\"]",
+                    "color": "#e8b441"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "rekeys": [
+        {
+          "fromKey": "Hits [#2a9d8f]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^COX1$\"]"
+          ],
+          "name": "Hits",
+          "kept": false,
+          "slice": "circular"
+        },
+        {
+          "fromKey": "Hits [#e63946]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "Hits",
+          "kept": false,
+          "slice": "circular"
+        },
+        {
+          "fromKey": "tRNA",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND2$\"]"
+          ],
+          "name": "tRNA",
+          "kept": true,
+          "slice": "linear"
+        }
+      ]
+    },
+    {
+      "name": "D-47: an edit the move cannot place is listed with the path of its Legend",
+      "session": {
+        "version": 50,
+        "renderRequest": {
+          "mode": "circular"
+        },
+        "editorState": {
+          "legend": {
+            "originalOrder": [
+              "Alpha",
+              "Beta"
+            ],
+            "originalColors": {},
+            "strokeOverrides": {
+              "Beta": {
+                "strokeColor": "#8b0000",
+                "strokeWidth": 3
+              },
+              "rule:[\"CDS\",\"gene\",\"^A$\"]": {
+                "strokeColor": "#000000",
+                "strokeWidth": 2
+              }
+            }
+          }
+        },
+        "modes": {
+          "circular": {
+            "config": {
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^A$",
+                  "color": "#ff0000",
+                  "cap": "Alpha"
+                },
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^A$",
+                  "color": "#0000ff",
+                  "cap": "Beta"
+                },
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^B$",
+                  "color": "#0000ff",
+                  "cap": "Beta"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "Alpha": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  },
+                  "Beta": {
+                    "strokeColor": "#8b0000",
+                    "strokeWidth": 3
+                  }
+                },
+                "colorOverrides": {}
+              }
+            }
+          }
+        }
+      },
+      "rekeys": [
+        {
+          "fromKey": "Alpha",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^A$\"]"
+          ],
+          "name": "Alpha",
+          "kept": false,
+          "slice": "circular"
+        },
+        {
+          "fromKey": "Beta",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^A$\"]",
+            "rule:[\"CDS\",\"gene\",\"^B$\"]"
+          ],
+          "name": "Beta",
+          "kept": false,
+          "slice": "circular"
+        }
+      ],
+      "expected": {
+        "version": 50,
+        "renderRequest": {
+          "mode": "circular"
+        },
+        "editorState": {
+          "legend": {
+            "originalOrder": [
+              "rule:[\"CDS\",\"gene\",\"^A$\"]",
+              "rule:[\"CDS\",\"gene\",\"^B$\"]"
+            ],
+            "originalColors": {},
+            "strokeOverrides": {
+              "rule:[\"CDS\",\"gene\",\"^B$\"]": {
+                "strokeColor": "#8b0000",
+                "strokeWidth": 3
+              },
+              "rule:[\"CDS\",\"gene\",\"^A$\"]": {
+                "strokeColor": "#000000",
+                "strokeWidth": 2
+              }
+            }
+          }
+        },
+        "modes": {
+          "circular": {
+            "config": {
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^A$",
+                  "color": "#ff0000",
+                  "cap": "Alpha"
+                },
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^A$",
+                  "color": "#0000ff",
+                  "cap": "Beta"
+                },
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^B$",
+                  "color": "#0000ff",
+                  "cap": "Beta"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "rule:[\"CDS\",\"gene\",\"^A$\"]": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  },
+                  "rule:[\"CDS\",\"gene\",\"^B$\"]": {
+                    "strokeColor": "#8b0000",
+                    "strokeWidth": 3
+                  }
+                },
+                "colorOverrides": {}
+              }
+            }
+          }
+        }
+      },
+      "dropped": [
+        {
+          "store": "strokeOverrides",
+          "fromKey": "Beta",
+          "toKey": "rule:[\"CDS\",\"gene\",\"^A$\"]",
+          "name": "Alpha",
+          "at": "modes.circular.editorState.legend"
+        },
+        {
+          "store": "strokeOverrides",
+          "fromKey": "Beta",
+          "toKey": "rule:[\"CDS\",\"gene\",\"^A$\"]",
+          "name": "rule:[\"CDS\",\"gene\",\"^A$\"]",
+          "at": "editorState.legend"
+        }
+      ]
+    },
+    {
+      "name": "a Session without a request (a Session 27-39 that Python moves) reads its slice against the top-level set of its ui mode, as read_session_drawings finds that set; the set's Legend moves with it",
+      "session": {
+        "version": 50,
+        "ui": {
+          "mode": "linear"
+        },
+        "editorState": {
+          "legend": {
+            "originalOrder": [
+              "Core biosynthetic genes",
+              "other proteins"
+            ],
+            "originalColors": {
+              "Core biosynthetic genes": "#d03535",
+              "other proteins": "#dddddd"
+            }
+          }
+        },
+        "modes": {
+          "linear": {
+            "config": {
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "gene_kind",
+                  "val": "biosynthetic$",
+                  "color": "#d03535",
+                  "cap": "Core biosynthetic genes"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "entries": [
+                  {
+                    "caption": "Core biosynthetic genes",
+                    "originalCaption": "Core biosynthetic genes"
+                  },
+                  {
+                    "caption": "other proteins",
+                    "originalCaption": "other proteins"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "rekeys": [
+        {
+          "fromKey": "Core biosynthetic genes",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene_kind\",\"biosynthetic$\"]"
+          ],
+          "name": "Core biosynthetic genes",
+          "kept": true,
+          "slice": "linear"
+        }
+      ],
+      "expected": {
+        "version": 50,
+        "ui": {
+          "mode": "linear"
+        },
+        "editorState": {
+          "legend": {
+            "originalOrder": [
+              "Core biosynthetic genes",
+              "rule:[\"CDS\",\"gene_kind\",\"biosynthetic$\"]",
+              "other proteins"
+            ],
+            "originalColors": {
+              "Core biosynthetic genes": "#d03535",
+              "rule:[\"CDS\",\"gene_kind\",\"biosynthetic$\"]": "#d03535",
+              "other proteins": "#dddddd"
+            }
+          }
+        },
+        "modes": {
+          "linear": {
+            "config": {
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "gene_kind",
+                  "val": "biosynthetic$",
+                  "color": "#d03535",
+                  "cap": "Core biosynthetic genes"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "entries": [
+                  {
+                    "caption": "Core biosynthetic genes",
+                    "originalCaption": "Core biosynthetic genes"
+                  },
+                  {
+                    "caption": "Core biosynthetic genes",
+                    "originalCaption": "rule:[\"CDS\",\"gene_kind\",\"biosynthetic$\"]"
+                  },
+                  {
+                    "caption": "other proteins",
+                    "originalCaption": "other proteins"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "D-55: a set with a request and no Results reads a v0.14.x Reset fill rule in its applied palette, not its slice's queued palette; a slice whose mode has no set reads its own palette",
+      "typeColorsOfSlice": true,
+      "session": {
+        "version": 50,
+        "renderRequest": {
+          "mode": "circular"
+        },
+        "ui": {
+          "appliedPaletteName": "default",
+          "appliedPaletteColors": {}
+        },
+        "modes": {
+          "circular": {
+            "config": {
+              "palette": "autumn",
+              "colors": {},
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "hash",
+                  "val": "^f1@record-1$",
+                  "color": "#54bcf8",
+                  "cap": "other proteins"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "other proteins": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  }
+                }
+              }
+            }
+          },
+          "linear": {
+            "config": {
+              "palette": "mint",
+              "colors": {
+                "CDS": "#445566"
+              },
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "hash",
+                  "val": "^f1@record-1$",
+                  "color": "#445566",
+                  "cap": "other proteins"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "other proteins": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "version": 50,
+        "renderRequest": {
+          "mode": "circular"
+        },
+        "ui": {
+          "appliedPaletteName": "default",
+          "appliedPaletteColors": {}
+        },
+        "modes": {
+          "circular": {
+            "config": {
+              "palette": "autumn",
+              "colors": {},
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "hash",
+                  "val": "^f1@record-1$",
+                  "color": "#54bcf8",
+                  "cap": "other proteins"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "other proteins": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  }
+                }
+              }
+            }
+          },
+          "linear": {
+            "config": {
+              "palette": "mint",
+              "colors": {
+                "CDS": "#445566"
+              },
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "hash",
+                  "val": "^f1@record-1$",
+                  "color": "#445566",
+                  "cap": "other proteins"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "other proteins": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "rekeys": []
+    },
+    {
+      "name": "D-55: a rule in the queued palette's type color, or in another slice's, is no Reset fill rule",
+      "typeColorsOfSlice": true,
+      "session": {
+        "version": 50,
+        "renderRequest": {
+          "mode": "circular"
+        },
+        "ui": {
+          "appliedPaletteName": "default",
+          "appliedPaletteColors": {}
+        },
+        "modes": {
+          "circular": {
+            "config": {
+              "palette": "autumn",
+              "colors": {},
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "hash",
+                  "val": "^f1@record-1$",
+                  "color": "#f2994a",
+                  "cap": "other proteins"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "other proteins": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  }
+                }
+              }
+            }
+          },
+          "linear": {
+            "config": {
+              "palette": "mint",
+              "colors": {
+                "CDS": "#445566"
+              },
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "hash",
+                  "val": "^f1@record-1$",
+                  "color": "#54bcf8",
+                  "cap": "other proteins"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "other proteins": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "version": 50,
+        "renderRequest": {
+          "mode": "circular"
+        },
+        "ui": {
+          "appliedPaletteName": "default",
+          "appliedPaletteColors": {}
+        },
+        "modes": {
+          "circular": {
+            "config": {
+              "palette": "autumn",
+              "colors": {},
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "hash",
+                  "val": "^f1@record-1$",
+                  "color": "#f2994a",
+                  "cap": "other proteins"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "rule:[\"CDS\",\"hash\",\"^f1@record-1$\"]": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  }
+                }
+              }
+            }
+          },
+          "linear": {
+            "config": {
+              "palette": "mint",
+              "colors": {
+                "CDS": "#445566"
+              },
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "hash",
+                  "val": "^f1@record-1$",
+                  "color": "#54bcf8",
+                  "cap": "other proteins"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "rule:[\"CDS\",\"hash\",\"^f1@record-1$\"]": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "rekeys": [
+        {
+          "fromKey": "other proteins",
+          "toKeys": [
+            "rule:[\"CDS\",\"hash\",\"^f1@record-1$\"]"
+          ],
+          "name": "other proteins",
+          "kept": false,
+          "slice": "circular"
+        },
+        {
+          "fromKey": "other proteins",
+          "toKeys": [
+            "rule:[\"CDS\",\"hash\",\"^f1@record-1$\"]"
+          ],
+          "name": "other proteins",
+          "kept": false,
+          "slice": "linear"
+        }
+      ]
+    }
+  ]
+}

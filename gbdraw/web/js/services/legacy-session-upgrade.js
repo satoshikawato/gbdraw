@@ -12,6 +12,7 @@ import { readSentLoadRepair } from '../utils/load-repairs.js';
 
 /** @import { LoadRepair } from '../utils/load-repairs.js' */
 /** @import { SessionEnvelope } from '../contracts/session.generated.js' */
+/** @import { LegendRuleRowRekey } from './session-drawings-upgrade.js' */
 
 /**
  * Python's reply: the Session 51, the stored Results a Session 51 cannot
@@ -19,7 +20,10 @@ import { readSentLoadRepair } from '../utils/load-repairs.js';
  * each drawing took (`resultSetSources`, by drawing ID: the file's one set is
  * at its top level, `''`), the Load repairs of the draft migrations, and how
  * many `hash=` annotation targets moved to their source feature, which the
- * notice after Load names (`LegacySessionDrawings`,
+ * notice after Load names, and the moves of the rule rows' Legend edits to
+ * the ids of their rules, each naming its mode slice (`ruleRowRekeys`,
+ * OV-4380): the stored Results still key those rows by caption, and Load
+ * moves them with these (`LegacySessionDrawings`,
  * gbdraw/web_support/legacy_session.py). The document is read by Load's
  * band-51 reader, as a file's would be.
  * @typedef {object} LegacySessionUpgrade
@@ -28,6 +32,7 @@ import { readSentLoadRepair } from '../utils/load-repairs.js';
  * @property {ReadonlyMap<string, ''>} resultSetSources
  * @property {readonly LoadRepair[]} warnings
  * @property {number} movedAnnotationTargets
+ * @property {readonly (LegendRuleRowRekey & { slice: string })[]} ruleRowRekeys
  */
 
 /**
@@ -57,6 +62,10 @@ const LEGACY_SESSION_UPGRADE = /** @type {const} */ ({ stage: 'helper', operatio
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isRecord = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+/** @param {unknown} value @returns {value is LegendRuleRowRekey & { slice: string }} */
+const isRuleRowRekey = (value) => isRecord(value) && typeof value.fromKey === 'string' && typeof value.name === 'string'
+  && typeof value.kept === 'boolean' && typeof value.slice === 'string'
+  && Array.isArray(value.toKeys) && value.toKeys.every((key) => typeof key === 'string');
 
 /**
  * The Session 51 of a Session 27-44, from Python, once. A Worker failure
@@ -77,7 +86,8 @@ export const upgradeLegacySession = async (document, { storedRequestSchema = nul
   const invalid = () => diagnosticError('RESULT_INVALID', {}, LEGACY_SESSION_UPGRADE);
   if (!isRecord(reply) || !isRecord(reply.document) || !isRecord(reply.storedResults)
     || !isRecord(reply.resultSetSources) || !Array.isArray(reply.warnings)
-    || !Number.isSafeInteger(reply.movedAnnotationTargets) || Number(reply.movedAnnotationTargets) < 0) {
+    || !Number.isSafeInteger(reply.movedAnnotationTargets) || Number(reply.movedAnnotationTargets) < 0
+    || !Array.isArray(reply.ruleRowRekeys) || !reply.ruleRowRekeys.every(isRuleRowRekey)) {
     throw invalid();
   }
   /** @type {Map<string, readonly unknown[]>} */
@@ -99,7 +109,8 @@ export const upgradeLegacySession = async (document, { storedRequestSchema = nul
     storedResults,
     resultSetSources,
     warnings: /** @type {LoadRepair[]} */ (warnings),
-    movedAnnotationTargets: Number(reply.movedAnnotationTargets)
+    movedAnnotationTargets: Number(reply.movedAnnotationTargets),
+    ruleRowRekeys: reply.ruleRowRekeys
   };
 };
 

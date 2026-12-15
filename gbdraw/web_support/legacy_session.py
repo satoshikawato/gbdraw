@@ -10,7 +10,9 @@ saves none of them until one Generate (PD-OI-079). The reply also names the
 file Result set each drawing took (``resultSetSources``), so Load keeps a
 set's repair paths the file's own (D-15-130), and how many ``hash=``
 annotation targets moved to their source feature, which Load's notice names
-(``movedAnnotationTargets``, OV-2072).
+(``movedAnnotationTargets``, OV-2072), and the moves of the rule rows' Legend
+edits to the rules' ids, by mode slice (``ruleRowRekeys``, OV-4380): the stored
+Results still key those rows by caption, and Load moves them with these.
 
 A Session 46-50, which the Web reads itself: a Linear drawing whose
 committed LOSATP search its saved LOSAT rows answer takes the results of
@@ -31,7 +33,7 @@ from gbdraw.session import (
     mode_scoped_saved_protein_results,
 )
 from gbdraw.session_contract import CanonicalRequestJson, GbdrawSession51
-from gbdraw.session_io import SessionResources
+from gbdraw.session_io import LegendRuleRowRekey, SessionResources
 from gbdraw.session_migration import DraftMigrationRepair
 from gbdraw.web_support.error_adapter import serialize_web_error
 
@@ -44,20 +46,22 @@ STORE_SAVED_PROTEIN_RESULTS_OPERATION = "storeSavedProteinResults"
 
 class LegacySessionDrawings(TypedDict):
     """The Session 51 of a Session 27-44, the stored Results it cannot hold,
-    the file Result set each drawing took, the Load repairs, and the count of
-    moved annotation targets."""
+    the file Result set each drawing took, the Load repairs, the count of
+    moved annotation targets, and the moves of the rule rows' Legend edits."""
 
     document: GbdrawSession51
     storedResults: StoredResults
     resultSetSources: LegacyResultSetSources
     warnings: list[DraftMigrationRepair]
     movedAnnotationTargets: int
+    ruleRowRekeys: list[LegendRuleRowRekey]
 
 
 def legacy_session_to_drawings_json(document_json: str, stored_request_schema_json: str = "null") -> str:
     """``{"document": <Session 51>, "storedResults": {<drawing ID>: [...]},
     "resultSetSources": {<drawing ID>: ""}, "warnings": [...],
-    "movedAnnotationTargets": <count>}`` for a Session 27-44 as JSON.
+    "movedAnnotationTargets": <count>, "ruleRowRekeys": [...]}`` for a Session
+    27-44 as JSON.
 
     ``stored_request_schema_json`` is the schema of the request the file
     stored (an integer, or ``null`` to read it from the document's request):
@@ -85,6 +89,7 @@ def legacy_session_to_drawings_json(document_json: str, stored_request_schema_js
         "resultSetSources": legacy.result_set_sources,
         "warnings": list(legacy.repairs),
         "movedAnnotationTargets": legacy.moved_annotation_targets,
+        "ruleRowRekeys": list(legacy.rule_row_rekeys),
     }
     return json.dumps(payload)
 

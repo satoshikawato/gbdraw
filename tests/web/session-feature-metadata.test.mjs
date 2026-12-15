@@ -1,114 +1,15 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { makeTempDir } from './helpers/temp-dir.cjs';
 
 const repoRoot = process.cwd();
 const tempDir = await makeTempDir('gbdraw-session-feature-metadata-');
-// The slice editors and svg-serialization resolve a drawing's ID by its mode.
-await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'services', 'drawing-view.js'), join(tempDir, 'services', 'drawing-view.js'));
+// The whole module tree, so an import a module adds (a generated file among them) is there.
+await cp(join(repoRoot, 'gbdraw', 'web', 'js'), tempDir, { recursive: true });
 await writeFile(join(tempDir, 'package.json'), '{"type":"module"}\n', 'utf8');
-await mkdir(join(tempDir, 'services', 'drawing'), { recursive: true });
-await mkdir(join(tempDir, 'contracts'), { recursive: true });
-await mkdir(join(tempDir, 'utils'), { recursive: true });
-
-const copyModule = async (sourceRelative, targetRelative) => {
-  await writeFile(
-    join(tempDir, targetRelative),
-    await readFile(join(repoRoot, sourceRelative), 'utf8'),
-    'utf8'
-  );
-};
-
-await copyModule('gbdraw/web/js/services/session-feature-recovery.js', 'services/session-feature-recovery.js');
-await copyModule('gbdraw/web/js/services/feature-metadata-extraction.js', 'services/feature-metadata-extraction.js');
-// feature-metadata-extraction.js reads the Linear Region fields through record-options.js, which reads one circle's
-// lengths through one-circle-layout.js.
-for (const name of ['services/record-options.js', 'services/genbank-header.js', 'services/record-draw-selection.js', 'utils/download-names.js',
-  'services/drawing/feature-edits.js', 'services/drawing/paint.js', 'services/drawing/slice-handle.js', 'utils/reactivity.js',
-  'services/one-circle-layout.js', 'mode-profiles.js', 'web-ux-profile.js', 'utils/optional-positive-number.js']) {
-  await copyModule(`gbdraw/web/js/${name}`, name);
-}
-await copyModule('gbdraw/web/js/services/input-types.js', 'services/input-types.js');
-await copyModule('gbdraw/web/js/services/losat-normalization.js', 'services/losat-normalization.js');
-// losat-normalization.js reads the comparison settings from the generated request description.
-await copyModule('gbdraw/web/js/contracts/request-shape.generated.js', 'contracts/request-shape.generated.js');
-await copyModule('gbdraw/web/js/utils/contract-shape.js', 'utils/contract-shape.js');
-await copyModule('gbdraw/web/js/utils/field-reading.js', 'utils/field-reading.js');
-await copyModule('gbdraw/web/js/services/feature-dom.js', 'services/feature-dom.js');
-await copyModule('gbdraw/web/js/services/legend-svg.js', 'services/legend-svg.js');
-// legend-svg.js reads a caption's italic runs with the Legend layout's rule.
-await copyModule('gbdraw/web/js/services/legend-layout.js', 'services/legend-layout.js');
-// legend-svg.js reads a stroke width with the style overrides' rule.
-await copyModule('gbdraw/web/js/services/style-overrides.js', 'services/style-overrides.js');
-await copyModule('gbdraw/web/js/services/result-paint-bases.js', 'services/result-paint-bases.js');
-await copyModule('gbdraw/web/js/services/result-records.generated.js', 'services/result-records.generated.js');
-await copyModule('gbdraw/web/js/services/svg-transform.js', 'services/svg-transform.js');
-await copyModule('gbdraw/web/js/services/diagram-generation.js', 'services/diagram-generation.js');
-await copyModule('gbdraw/web/js/services/label-fit.js', 'services/label-fit.js');
-// label-fit.js reads the unit word of a size from the figure size form's unit table.
-await copyModule('gbdraw/web/js/services/figure-size-form.js', 'services/figure-size-form.js');
-await copyModule('gbdraw/web/js/services/stored-leaf-readings.js', 'services/stored-leaf-readings.js');
-await copyModule('gbdraw/web/js/services/font-store.js', 'services/font-store.js');
-await copyModule('gbdraw/web/js/services/font-families.js', 'services/font-families.js');
-await copyModule('gbdraw/web/js/utils/font-family-rules.generated.js', 'utils/font-family-rules.generated.js');
-await copyModule('gbdraw/web/js/contracts/schema.generated.js', 'contracts/schema.generated.js');
-await copyModule('gbdraw/web/js/services/bounded-json-transport.js', 'services/bounded-json-transport.js');
-await copyModule(
-  'gbdraw/web/js/services/current-worker-result-source.js',
-  'services/current-worker-result-source.js'
-);
-await copyModule(
-  'gbdraw/web/js/services/diagram-resource-staging.js',
-  'services/diagram-resource-staging.js'
-);
-await copyModule(
-  'gbdraw/web/js/services/canonical-resource-references.js',
-  'services/canonical-resource-references.js'
-);
-await copyModule(
-  'gbdraw/web/js/services/resource-payload-owner.js',
-  'services/resource-payload-owner.js'
-);
-await copyModule('gbdraw/web/js/services/diagram-worker-protocol.js', 'services/diagram-worker-protocol.js');
-await copyModule('gbdraw/web/js/utils/error-normalization.js', 'utils/error-normalization.js');
-// error-normalization.js reads Python's figure length units from the generated mode profiles.
-await copyModule('gbdraw/web/js/mode-profiles.generated.js', 'mode-profiles.generated.js');
-await copyModule('gbdraw/web/js/mode-slice-defaults.generated.js', 'mode-slice-defaults.generated.js');
-await copyModule('gbdraw/web/js/services/byte-utils.js', 'services/byte-utils.js');
-await copyModule('gbdraw/web/js/services/file-content-cache.js', 'services/file-content-cache.js');
-await copyModule('gbdraw/web/js/services/depth-file-codec.js', 'services/depth-file-codec.js');
-await copyModule('gbdraw/web/js/services/json-clone.js', 'services/json-clone.js');
-await copyModule('gbdraw/web/js/services/feature-identity.js', 'services/feature-identity.js');
-await copyModule(
-  'gbdraw/web/js/services/orthogroup-feature-metadata.js',
-  'services/orthogroup-feature-metadata.js'
-);
-await copyModule('gbdraw/web/js/services/pyodide-assets.js', 'services/pyodide-assets.js');
-await copyModule('gbdraw/web/js/services/runtime-capabilities.js', 'services/runtime-capabilities.js');
-await copyModule('gbdraw/web/js/services/runtime-test-hooks.js', 'services/runtime-test-hooks.js');
-await copyModule(
-  'gbdraw/web/js/services/session-resource-backing.js',
-  'services/session-resource-backing.js'
-);
-await copyModule('gbdraw/web/js/services/session-feature-metadata.js', 'services/session-feature-metadata.js');
-await copyModule('gbdraw/web/js/services/svg-result-ingestion.js', 'services/svg-result-ingestion.js');
-await copyModule('gbdraw/web/js/utils/own-entry.js', 'utils/own-entry.js');
-await copyModule('gbdraw/web/js/utils/vue-raw.js', 'utils/vue-raw.js');
-await copyModule('gbdraw/web/js/services/drawn-groups.js', 'services/drawn-groups.js');
-await copyModule('gbdraw/web/js/services/drawn-attributes.generated.js', 'services/drawn-attributes.generated.js');
-await copyModule('gbdraw/web/js/services/svg-result-normalization.js', 'services/svg-result-normalization.js');
-await copyModule('gbdraw/web/js/services/svg-sanitization.js', 'services/svg-sanitization.js');
-await copyModule('gbdraw/web/js/services/svg-serialization.js', 'services/svg-serialization.js');
-await copyModule('gbdraw/web/js/services/preview-affordances.js', 'services/preview-affordances.js');
-await copyModule('gbdraw/web/js/config.js', 'config.js');
-// The Legend naming rule and the key mirror of the color rules, which the Legend reader and the admission import.
-for (const name of ['services/legend-row-names.js', 'services/specific-color-rules.js', 'services/file-imports.js', 'services/card-row-marks.js',
-  'services/rule-matchers.js', 'services/feature-selector.js', 'utils/color-utils.js', 'utils/i18n.js', 'utils/named-colors.js', 'utils/tsv-cell.js']) {
-  await copyModule(`gbdraw/web/js/${name}`, name);
-}
 
 const {
   alignRecoveredFeatureIdsToRenderedSvg,

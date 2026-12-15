@@ -16,6 +16,7 @@ import { getFeatureColorRuleHash, getFeatureHashCandidates } from '../../service
 import { exactRegexValue, literalPatternText, namedFeatureInstance } from '../../services/feature-selector.js';
 import {
   drawnLegendRowStroke,
+  drawnLegendRowKey,
   legendRowKeys,
   legendRowsFeatureStrokes,
   legendStrokeRowKey,
@@ -48,13 +49,14 @@ import { normalizeCaughtError, retryCanSucceed } from '../../utils/error-normali
 // R13: the rule owner's lookups and commit of specific-color rules, each a
 // function port this owner declares.
 /**
- * A Legend row a rule commit draws, named by its name and color (the commit
- * allocates its key), and where it goes: with `replaces`, in the place of the
+ * A Legend row a rule commit draws, named by the name its write gives the rules
+ * it writes (the row is the first of them the commit draws, by its rule's row
+ * id), and where it goes: with `replaces`, in the place of the
  * row of key `at`, which it replaces with every record stored under that key
  * (a whole row renamed, OV-158); else right after the row of key `at` (a row
  * split off by Keep both, D-29). Without one, a row goes where Python's
  * answer puts it (`legendRowsInOrder`), else where the commit adds it.
- * @typedef {{ name: string, color: string, at: PythonLegendKey, replaces?: boolean }} LegendPlacement
+ * @typedef {{ name: string, at: PythonLegendKey, replaces?: boolean }} LegendPlacement
  */
 /**
  * What a rule write of this owner passes: the drawing of the action, the Legend
@@ -62,7 +64,7 @@ import { normalizeCaughtError, retryCanSucceed } from '../../utils/error-normali
  * it joins its caller's open History step.
  * @typedef {object} CommitRuleOptions
  * @property {DrawingState} [drawing]
- * @property {{ caption: PythonLegendKey, color: string | undefined }[]} [previousLegendIntents]
+ * @property {{ caption: PythonLegendKey }[]} [previousLegendIntents]
  * @property {LegendPlacement | null} [legendPlacement]
  * @property {(intents: RuleLegendIntent[]) => void} [afterCommit]
  * @property {boolean} [joinsOpenStep]
@@ -88,8 +90,9 @@ import { normalizeCaughtError, retryCanSucceed } from '../../utils/error-normali
  * @typedef {(feature: ColorFeature, label?: string | null) => ColorFeature[]} FindFeaturesWithSameIndividualLabelPort
  */
 /**
- * The other features drawn in the Legend row of key `caption` (default: the feature's row).
- * @typedef {(feature: ColorFeature, caption?: string | null) => ColorFeature[]} FindFeaturesWithSameLegendItemPort
+ * The other features drawn in the Legend rows of `rows`: a key, or the keys a merged Legend row stands for
+ * (`legendRowKeys`), read in one pass; default (or an empty key): the feature's row.
+ * @typedef {(feature: ColorFeature, rows?: string | readonly string[] | null) => ColorFeature[]} FindFeaturesWithSameLegendItemPort
  */
 /**
  * The first rule other than a `hash` rule that matches the feature, or null.
@@ -359,6 +362,15 @@ const legendRenameColors = (request, { drawing, features, sourceRules, palette, 
   return { color, keepsColor, written: followsType ? TYPE_COLOR_VALUE : keepsColor ? color
     : joinedGroupColor(drawing.manualSpecificRules, { name: request.finalCaption ?? '', color }, types.size === 1 ? [...types][0] : undefined, palette) };
 };
+
+// What the Legend row the row of `key` is drawn in holds: `read` of each row it stands for (D-35, `legendRowKeys`),
+// so an edit of a merged row (its features, its rules) reaches every row it merges (D-43).
+/**
+ * @template T
+ * @param {SVGSVGElement | null | undefined} svg @param {PythonLegendKey} key @param {(key: PythonLegendKey) => readonly T[]} read
+ * @returns {T[]}
+ */
+const ofLegendRow = (svg, key, read) => [...new Set(legendRowKeys(svg, key).flatMap((each) => read(each)))];
 
 // Without History (a test of this owner, a rename in its caller's step), a step's function runs alone.
 /** @param {string} _label @param {() => unknown} fn */
@@ -722,12 +734,15 @@ export const createFeatureColorActions = ({
    */
   const getFeatureStyleScope = (feat, requestedLegendName = null) => {
     const requestedCaption = normalizeCaption(requestedLegendName);
-    // D-26: a feature that no Legend row draws has no Legend name (''), so no Legend item to share.
-    const legendName = requestedCaption || normalizeCaption(getEffectiveLegendCaption(feat));
+    // D-26: a feature that no Legend row draws has no Legend name (''), so no Legend item to share. The Legend item is
+    // the drawn row (OV-3817): a feature of a row merged into another (D-28) shares the row it is drawn in, with the
+    // features of every row that row stands for (D-35, D-43).
+    const legendName = drawnLegendRowKey(getCurrentSvg(),
+      /** @type {PythonLegendKey} */ (requestedCaption || normalizeCaption(getEffectiveLegendCaption(feat))));
 
     const matchingRule = findMatchingRegexRule(feat);
     const ruleMatchCount = matchingRule ? countFeaturesMatchingRule(matchingRule) : 0;
-    const siblings = findFeaturesWithSameLegendItem(feat, legendName);
+    const siblings = findFeaturesWithSameLegendItem(feat, legendRowKeys(getCurrentSvg(), legendName));
     const siblingCount = siblings.length;
     const displayLabel = normalizeCaption(getDisplayedFeatureLabel(feat));
     const displayLabelSiblings = displayLabel ? findFeaturesWithSameDisplayedLabel(feat, displayLabel) : [];
@@ -939,12 +954,23 @@ export const createFeatureColorActions = ({
     return resolveColorToHex(fallbackColor) || fallbackColor;
   };
 
-  /** @param {unknown} caption */
-  const getFeaturesForLegendCaption = (caption) => {
-    const normalizedCaption = normalizeCaption(caption);
-    if (!normalizedCaption) return [];
+  // The features drawn in the Legend rows of `rows` (a key, or the keys a merged Legend row stands for,
+  // `legendRowKeys`, D-35), in the order of `rows`, in one pass over the features (OV-193).
+  /** @param {string | readonly string[]} rows */
+  const getFeaturesForLegendCaption = (rows) => {
+    /** @type {Map<string, ColorFeature[]>} */
+    const byRow = new Map();
+    for (const key of typeof rows === 'string' ? [rows] : rows) {
+      const target = normalizeCaptionKey(key);
+      if (target && !byRow.has(target)) byRow.set(target, []);
+    }
+    if (byRow.size === 0) return [];
     const captionOf = effectiveLegendCaptions();
-    return /** @type {ColorFeature[]} */ (extractedFeatures.value).filter((feat) => captionsMatch(captionOf(feat), normalizedCaption));
+    for (const feat of /** @type {ColorFeature[]} */ (extractedFeatures.value)) {
+      const row = byRow.get(normalizeCaptionKey(captionOf(feat)));
+      if (row) row.push(feat);
+    }
+    return [...byRow.values()].flat();
   };
 
   // Whether a rename takes every feature of the row of `sourceKey` (also a
@@ -954,7 +980,7 @@ export const createFeatureColorActions = ({
   const takesWholeRow = (sourceKey, features) => {
     const selected = new Set(features.map(feature => feature.svg_id));
     // A feature of no row (D-26, key '') takes no row: it splits off into a row of its own.
-    return Boolean(sourceKey) && getFeaturesForLegendCaption(sourceKey).every(feature => selected.has(feature.svg_id));
+    return Boolean(sourceKey) && getFeaturesForLegendCaption(legendRowKeys(getCurrentSvg(), sourceKey)).every(feature => selected.has(feature.svg_id));
   };
 
   // The rename of a Legend row without rules, or of a type's palette row
@@ -991,7 +1017,7 @@ export const createFeatureColorActions = ({
     const caption = normalizeCaption(request.finalCaption || request.newCaption);
     if (!caption) return false;
     const features = (request.features || []).filter(Boolean);
-    const sourceRules = getLegendRowRules(drawing, request.sourceKey);
+    const sourceRules = ofLegendRow(getCurrentSvg(), request.sourceKey, getLegendRowRules.bind(null, drawing));
     const { color, keepsColor, written } = legendRenameColors(request, { drawing, features, sourceRules, palette: appliedFeatureColors(state), typeColorOf: (type) => appliedFeatureColorOf(state, type) });
     // OV-244 (c): a type's palette row renamed whole keeps its features and
     // its color and takes the new name, which Python's row names draw. The
@@ -1017,17 +1043,17 @@ export const createFeatureColorActions = ({
       const retireOld = Boolean(oldEntry) && features.length > 0 && takesWholeRow(request.sourceKey, features);
       const joins = request.joins ?? null;
       const rules = request.sourceScope === 'group' && sourceRules.length
-        ? reviseColorRules(sourceRules, { cap: caption, color: written }, joins, keepsColor, [request.sourceKey])
+        ? reviseColorRules(sourceRules, { cap: caption, color: written }, joins, keepsColor, legendRowKeys(getCurrentSvg(), request.sourceKey))
         : groupColorRules(features, written, caption, retireOld && !joins ? 'row' : 'group', joins);
       return commitRuleWrite(rules, msg('Rename legend item'), {
         drawing,
-        previousLegendIntents: retireOld && oldEntry ? [{ caption: request.sourceKey, color: listedRowColor(drawing, oldEntry) }] : [],
+        previousLegendIntents: retireOld && oldEntry ? [{ caption: request.sourceKey }] : [],
         // Features that Keep both split off go right after the target row
         // (D-29); other rows go where Python's answer puts them: a row split
         // off its row, a joined row, and an old row that moves (OV-2194,
         // OV-2247, OV-2248, Owner 2026-10-29).
-        legendPlacement: retireOld && oldEntry ? { name: caption, color, at: request.sourceKey, replaces: true }
-          : request.keepBothAfter ? { name: caption, color, at: request.keepBothAfter } : null,
+        legendPlacement: retireOld && oldEntry ? { name: caption, at: request.sourceKey, replaces: true }
+          : request.keepBothAfter ? { name: caption, at: request.keepBothAfter } : null,
         afterCommit: () => updateClickedFeatureLegendState(features, color)
       });
     }
@@ -1102,7 +1128,7 @@ export const createFeatureColorActions = ({
 
     let features = Array.isArray(request.features) ? request.features.filter(Boolean) : [];
     if (!request.sourceScope) {
-      const availableFeatures = request.source === 'popup' ? getFeaturesForLegendCaption(request.sourceKey) : features;
+      const availableFeatures = request.source === 'popup' ? getFeaturesForLegendCaption(legendRowKeys(getCurrentSvg(), request.sourceKey)) : features;
       const siblingCount = Math.max(0, availableFeatures.length - 1);
       if (request.source === 'popup' && siblingCount > 0) {
         openLegendRenameScopeDialog(
@@ -1123,7 +1149,7 @@ export const createFeatureColorActions = ({
     if (request.sourceScope === 'single') {
       features = request.feat ? [request.feat] : [];
     } else if (request.sourceScope === 'group') {
-      features = features.length > 0 ? features : getFeaturesForLegendCaption(request.sourceKey);
+      features = features.length > 0 ? features : getFeaturesForLegendCaption(legendRowKeys(getCurrentSvg(), request.sourceKey));
     } else {
       features = [];
     }
@@ -1170,7 +1196,7 @@ export const createFeatureColorActions = ({
       types: otherLegendRowType(legendEntryKey(targetRow)) === null ? featureTypes(getFeaturesForLegendCaption(legendEntryKey(targetRow))) : new Set(),
       ruleOnly: false
     } : targetGroup && { key: null, caption: targetGroup.name, color: targetGroup.color, types: new Set(targetGroup.types), ruleOnly: true };
-    const featureOrRuleRename = features.length > 0 || getLegendRowRules(drawing, request.sourceKey).length > 0;
+    const featureOrRuleRename = features.length > 0 || ofLegendRow(getCurrentSvg(), request.sourceKey, getLegendRowRules.bind(null, drawing)).length > 0;
     // OV-62 (PD-OI-061 amended): two rows merge only when each draws features of
     // one type and the type is the same. A row without features (GC content,
     // GC skew), rows of different types, and a row that spans several types
@@ -1277,7 +1303,7 @@ export const createFeatureColorActions = ({
     return commitRuleWrite(groupColorRules(features, color, normalizeCaption(caption), scope), msg('Change feature color'), {
       drawing,
       previousLegendIntents: replacesExistingGroup
-        ? [{ caption: legendEntryKey(existingEntry), color: listedRowColor(drawing, existingEntry) }] : [],
+        ? [{ caption: legendEntryKey(existingEntry) }] : [],
       afterCommit: (/** @type {RuleLegendIntent[]} */ intents) => {
         if (replacesExistingGroup) {
           // An intent's `caption` is its row's key; its `name` the rule's caption.
@@ -1471,7 +1497,8 @@ export const createFeatureColorActions = ({
       source: 'popup',
       feat,
       oldCaption: currentName,
-      sourceKey: /** @type {PythonLegendKey} */ (currentCaption),
+      // The Legend row the feature is drawn in, also when its own row is merged into another (D-28).
+      sourceKey: drawnLegendRowKey(getCurrentSvg(), /** @type {PythonLegendKey} */ (currentCaption)),
       newCaption: requestedCaption,
       joinGroup,
       currentColor: getCurrentFeatureFillColor(drawing, feat),
@@ -1579,7 +1606,7 @@ export const createFeatureColorActions = ({
       sourceKey: key,
       newCaption: requestedCaption,
       currentColor: resolveColorToHex(shownColor) || shownColor || '#cccccc',
-      features: otherLegendRowType(key) === null ? getFeaturesForLegendCaption(key) : []
+      features: otherLegendRowType(key) === null ? getFeaturesForLegendCaption(legendRowKeys(getCurrentSvg(), key)) : []
     });
   };
 
@@ -1611,8 +1638,8 @@ export const createFeatureColorActions = ({
         showClickedFeatureColor(feat, color);
       } else {
         // The rows the Legend row stands for (D-35), so it stays one row.
-        const siblings = legendRowKeys(getCurrentSvg(), /** @type {PythonLegendKey} */ (targetLegendName))
-          .flatMap((key) => findFeaturesWithSameLegendItem(feat, key));
+        const siblings = findFeaturesWithSameLegendItem(feat,
+          legendRowKeys(getCurrentSvg(), /** @type {PythonLegendKey} */ (targetLegendName)));
         await applyColorToFeatureGroup(drawing, [feat, ...siblings], legendRowName(targetLegendName), color);
       }
     } else if (choice === 'displayLabel') {
@@ -1988,8 +2015,8 @@ export const createFeatureColorActions = ({
     } else if (choice === 'caption') {
       // An open dialog holds the feature's row (a key) or a typed name (`openFeatureStyleScopeDialog`),
       // read as a key as the fill choice reads it.
-      targetFeatures = [feat, ...legendRowKeys(getCurrentSvg(), /** @type {PythonLegendKey} */ (legendName))
-        .flatMap((key) => findFeaturesWithSameLegendItem(feat, key))];
+      targetFeatures = [feat, ...findFeaturesWithSameLegendItem(feat,
+        legendRowKeys(getCurrentSvg(), /** @type {PythonLegendKey} */ (legendName)))];
       legendCaption = normalizeCaption(legendName);
     } else if (choice === 'displayLabel') {
       targetFeatures = [feat, ...findFeaturesWithSameDisplayedLabel(feat, displayLabel)];
