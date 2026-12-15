@@ -62,10 +62,11 @@ const LEGACY_SESSION_UPGRADE = /** @type {const} */ ({ stage: 'helper', operatio
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isRecord = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+// A rule row moves to the rules that draw it now, at least one (`legend_rule_row_rekeys`).
 /** @param {unknown} value @returns {value is LegendRuleRowRekey & { slice: string }} */
 const isRuleRowRekey = (value) => isRecord(value) && typeof value.fromKey === 'string' && typeof value.name === 'string'
   && typeof value.kept === 'boolean' && typeof value.slice === 'string'
-  && Array.isArray(value.toKeys) && value.toKeys.every((key) => typeof key === 'string');
+  && Array.isArray(value.toKeys) && value.toKeys.length > 0 && value.toKeys.every((key) => typeof key === 'string');
 
 /**
  * The Session 51 of a Session 27-44, from Python, once. A Worker failure

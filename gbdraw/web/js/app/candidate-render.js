@@ -19,7 +19,7 @@ import { featureRowTargets } from '../services/feature-catalog.js';
 import { overrideKeyTargets } from '../services/feature-identity.js';
 import { labelSourceTextsByResult, recordLabelSourceTexts } from '../services/preview-affordances.js';
 import { ruleMatcher } from '../services/rule-matchers.js';
-import { drawnFeatureRowKeys, drawnRuleMatches, featureColorEditColor, inRuleGroup, legendRowType, resultLegendRowContexts, resultsRuleRows, ruleLegendCaptions, ruleRowFills } from '../services/specific-color-rules.js';
+import { drawnFeatureRowKeys, drawnRuleMatches, featureColorEditColor, inRuleGroup, isTrackLegendKey, legendRowType, resultLegendRowContexts, resultsRuleRows, ruleLegendCaptions, ruleRowFills } from '../services/specific-color-rules.js';
 import { trackLegendRows, trackRowColor } from '../services/track-legend-rows.js';
 import { recordStructuralMetric } from '../services/runtime-test-hooks.js';
 import { displayedLegendRowContext, resolveFeatureDrawn } from '../services/feature-visibility.js';
@@ -640,23 +640,38 @@ const compiledRuleRowContexts = (rules, originalCaptions, livePreview, catalogAd
 // its row under its id. Load keeps a Session 46-50 rule row's records under
 // the caption as well as under each rule's id (D-53): a row the Result keyed
 // by a drawn rule's caption is that rule's old row, excused where the Result
-// draws no feature in it, unless the plan draws a row of that key (D-60).
-// `legacyRuleRowKeys` gives, for each such caption, the keys of the rule rows
-// the plan draws under it: a rename of the caption names them (D-61).
+// draws no feature in it, unless the caption is a row identity of the plan: a
+// rule row's id, a track row's key, or the key of a row some Result draws
+// features in (a type's own or "other" row, a row a color edit names; D-60).
+// `legacyRuleRowKeys` gives, for such a caption, the keys of the rule rows the
+// plan draws under it (undefined for any other key): a rename of the caption
+// names them (D-61). It reads the Results' rows only when asked for a drawn
+// rule's caption, so a compile reads no rule match it does not need.
 /**
  * @param {readonly LegendRowContext[]} contexts One per Result.
- * @returns {{ ruleRowKeys: Set<string>, legacyRuleRowKeys: Map<string, string[]> }}
+ * @param {(resultIndex: number) => ResultFeatureRows} featureRowsIn The rows each Result draws features in, by index.
+ * @returns {{ ruleRowKeys: Set<string>, legacyRuleRowKeys: (key: string) => string[] | undefined }}
  */
-const ruleRowKeysOf = (contexts) => {
+const ruleRowKeysOf = (contexts, featureRowsIn) => {
   const rows = resultsRuleRows([...new Set(contexts)]);
   const ruleRowKeys = new Set(rows.map(({ key }) => /** @type {string} */ (key)));
-  /** @type {Map<string, string[]>} */
-  const legacyRuleRowKeys = new Map();
+  /** @type {Map<string, string[]>} The keys of the rule rows drawn under each caption that is no rule row's key. */
+  const byCaption = new Map();
   rows.filter(({ name }) => !ruleRowKeys.has(name)).forEach(({ key, name }) => {
-    const keys = legacyRuleRowKeys.get(name) || [];
-    if (!keys.includes(key)) legacyRuleRowKeys.set(name, [...keys, key]);
+    const keys = byCaption.get(name) || [];
+    if (!keys.includes(key)) byCaption.set(name, [...keys, key]);
   });
-  return { ruleRowKeys, legacyRuleRowKeys };
+  /** @type {Map<string, boolean>} */
+  const planRows = new Map();
+  /** @param {string} key */
+  const planRow = (key) => {
+    if (!planRows.has(key)) {
+      planRows.set(key, isTrackLegendKey(key)
+        || contexts.some((_, resultIndex) => featureRowsIn(resultIndex).draws(/** @type {PythonLegendKey} */ (key)) === true));
+    }
+    return /** @type {boolean} */ (planRows.get(key));
+  };
+  return { ruleRowKeys, legacyRuleRowKeys: (key) => (byCaption.has(key) && !planRow(key) ? byCaption.get(key) : undefined) };
 };
 
 // The Legend row each feature color edit no rule draws puts its rendered
@@ -873,10 +888,6 @@ const compilePlanBundle = ({
   const draftRowColor = (key) => (draftRowColors ? draftRowColors.colorOf(key) : null);
   // The Legend state of each Result its rule rows are keyed in; a Legend row stroke reads it too.
   const ruleRowContexts = compiledRuleRowContexts(rules, originalCaptions, livePreview, catalogAdmission, paletteColors);
-  // A listed row is a rule's row by its key, never by the rule's name: a
-  // caption written in several colors is the key of none of its rows
-  // (OV-643). A rule draws a row in each fill it draws (OV-3803).
-  const { ruleRowKeys, legacyRuleRowKeys } = ruleRowKeysOf(ruleRowContexts);
 
   // Category style preferences outlive the current generated entry projection.
   // Apply a returning category's preference without synthesizing a manual row.
@@ -887,6 +898,10 @@ const compilePlanBundle = ({
   // (`resultFeatureRowsOf`, D-38).
   const { renderedIdsByEditRow, editRows } = colorEditRowsOf(Object.entries(featureColorOverrides || {}), rules, catalogAdmission);
   const featureRowsIn = resultFeatureRowsOf({ contexts: ruleRowContexts, editRows });
+  // A listed row is a rule's row by its key, never by the rule's name: a
+  // caption written in several colors is the key of none of its rows
+  // (OV-643). A rule draws a row in each fill it draws (OV-3803).
+  const { ruleRowKeys, legacyRuleRowKeys } = ruleRowKeysOf(ruleRowContexts, featureRowsIn);
 
   runStage('legend', () => {
     /** @param {NormalizedLegendEntry} entry */
@@ -923,7 +938,7 @@ const compilePlanBundle = ({
           from: entry.originalCaption,
           to: entry.caption,
           allowMissing: sourceReplaced || unrequestedDepth.has(entry.originalCaption)
-        }, legacyRuleRowKeys.get(entry.originalCaption), listedKey, featureRowsIn);
+        }, legacyRuleRowKeys(entry.originalCaption), listedKey, featureRowsIn);
         operationsByResult.forEach((operations, resultIndex) => operations.legendRenames.push(...renamesIn(resultIndex)));
       }
       if (
@@ -996,7 +1011,7 @@ const compilePlanBundle = ({
     /** @param {number} resultIndex */
     // A Generated row under a drawn rule's caption is the rule's row of v0.14.5 (`ruleRowKeysOf`).
     const allowMissingIn = (resultIndex) => allowMissing
-      || ((ruleRowKeys.has(caption) || (isOriginal && legacyRuleRowKeys.has(caption)))
+      || ((ruleRowKeys.has(caption) || (isOriginal && legacyRuleRowKeys(caption) !== undefined))
       ? featureRowsIn(resultIndex).draws(/** @type {PythonLegendKey} */ (caption)) === false
       : (legendRenderedIds.length > 0
         && legendRenderedIds.every((id) => !renderedResultIndexes(catalogAdmission, id).has(resultIndex))));

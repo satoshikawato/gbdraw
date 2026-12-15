@@ -456,6 +456,42 @@ test('a rename under a rule\'s written name renames each rule row drawn under it
     [['tRNA_RENAMED', 'Z', true], [rows[0], 'Z', false], [rows[1], 'Y', false]]);
 });
 
+// D-60, D-61: the caption relation joins a rule row to a key only where the key is no row identity of the plan.
+// A type row the plan draws (here in Result A) and a track row keep their keys: their rename names their own row
+// alone, never a rule row captioned like them, whichever Result of a batch draws that rule row (receipt: a rule row
+// is not joined with another row of its written name before edits).
+test('a rename of a type or track row does not reach a rule row captioned like it', async () => {
+  const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const rule = { feat: 'CDS', qual: 'product', val: 'kinase', color: '#e8b441', cap: 'CDS' };
+  const plain = { svg_id: 'f0001', type: 'CDS', fill_color: '#94a3b8' };
+  const kinase = { svg_id: 'f0002', type: 'CDS', fill_color: '#e8b441' };
+  recordRuleMatches([plain, kinase], [ruleKey(rule)], (index) => (
+    index === 1 ? { matched: [0], priorities: [0], declined: [] } : { matched: [], priorities: [], declined: [] }
+  ));
+  const plan = compileDirectEditorMutationPlan({
+    catalogAdmission: {
+      ...admission(), resultNames: ['record-a.svg', 'record-b.svg'],
+      renderedFeaturesByResult: [new Map([[plain.svg_id, plain]]), new Map([[kinase.svg_id, kinase]])]
+    },
+    manualSpecificRules: [rule],
+    legendEntries: [{ caption: 'Coding', originalCaption: 'CDS' }],
+    originalLegendOrder: ['CDS']
+  });
+  assert.deepEqual(plan.operationsByResult.map(({ legendRenames }) => legendRenames.map(({ from, to }) => [from, to])),
+    [[['CDS', 'Coding']], [['CDS', 'Coding']]]);
+  const track = { ...rule, cap: 'GC content' };
+  recordRuleMatches([plain, kinase], [ruleKey(track)], (index) => (
+    index === 1 ? { matched: [0], priorities: [0], declined: [] } : { matched: [], priorities: [], declined: [] }
+  ));
+  const tracked = compileDirectEditorMutationPlan({
+    catalogAdmission: { ...admission(), renderedFeaturesByResult: [new Map([[kinase.svg_id, kinase]])] },
+    manualSpecificRules: [track],
+    legendEntries: [{ caption: 'GC', originalCaption: 'GC content' }],
+    originalLegendOrder: ['GC content']
+  });
+  assert.deepEqual(tracked.operationsByResult[0].legendRenames.map(({ from, to }) => [from, to]), [['GC content', 'GC']]);
+});
+
 // A caption written in two colors draws one row per rule, each under its
 // rule's id (`rule:` + its selector); the rules keep the caption as written,
 // and so does the color edit a rule's feature carries. The edit reaches its row

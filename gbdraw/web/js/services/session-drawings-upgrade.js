@@ -209,7 +209,7 @@ export const sessionLegendEditsByRowKey = (session, version, unread = null) => {
 /**
  * One row key of a Session 46-50 Legend that a group of color rules drew
  * (`legendRuleRowRekeys`): `fromKey`, the ids of the rules that draw the row
- * now (`toKeys`, in rule order), the rules' caption (`name`), and whether
+ * now (`toKeys`, in rule order, at least one), the rules' caption (`name`), and whether
  * `fromKey` is also a renderer row of the same fill that the rules joined
  * (`kept`); `slice`: the mode slice (`sessionLegendEditsByRuleRowId`).
  * @typedef {{ fromKey: string, toKeys: string[], name: string, kept: boolean, slice?: string }} LegendRuleRowRekey

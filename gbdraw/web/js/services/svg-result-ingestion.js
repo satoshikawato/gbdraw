@@ -1902,7 +1902,7 @@ const rekeySavedRuleRows = (svg, rekeys) => {
   getAllFeatureLegendGroups(svg).forEach((group) => {
     Array.from(group.querySelectorAll('g[data-legend-key]')).forEach((row) => {
       const rekey = byKey.get(pythonLegendKey(row));
-      if (!rekey || rekey.toKeys.length === 0) return;
+      if (!rekey) return;
       const keyAttribute = row.hasAttribute(keyRecord) ? keyRecord : 'data-legend-key';
       // A row of the move with no name of its own is named by the rules' caption where that is not its key, as
       // Python's writer names a rule's row (`write_legend_row_names`); a renamed row shows its name.
@@ -1929,7 +1929,7 @@ const rekeySavedRuleRows = (svg, rekeys) => {
     if (order && order.some((key) => byKey.has(key))) {
       group.setAttribute(LEGEND_ORDER_RECORD, JSON.stringify(order.flatMap((key) => {
         const rekey = byKey.get(key);
-        return rekey && rekey.toKeys.length > 0 ? ruleRowTargets(rekey) : [key];
+        return rekey ? ruleRowTargets(rekey) : [key];
       })));
     }
   });

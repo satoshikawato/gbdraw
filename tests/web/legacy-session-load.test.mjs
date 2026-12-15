@@ -321,6 +321,21 @@ test('the conversion reply is refused when a repair names a code Load does not w
     { code: 'RESULT_INVALID' });
 });
 
+// Python moves a v0.14.5 rule row only to the rules that draw it now (`legend_rule_row_rekeys`): a move to no rule
+// is no reply Load reads.
+test('the conversion reply is refused when a rule row moves to no rule', async () => {
+  const { upgradeLegacySession } = await import('../../gbdraw/web/js/services/legacy-session-upgrade.js');
+  const reply = (toKeys) => async () => ({
+    result: {
+      document: {}, storedResults: {}, resultSetSources: {}, warnings: [], movedAnnotationTargets: 0,
+      ruleRowRekeys: [{ fromKey: 'tRNA', toKeys, name: 'tRNA', kept: false, slice: 'circular' }]
+    }
+  });
+  const moved = ['rule:["tRNA","product","x"]'];
+  assert.deepEqual((await upgradeLegacySession({}, { upgrade: reply(moved) })).ruleRowRekeys.map(({ toKeys }) => toKeys), [moved]);
+  await assert.rejects(upgradeLegacySession({}, { upgrade: reply([]) }), { code: 'RESULT_INVALID' });
+});
+
 test('a Worker failure of a Session 27-44 Load installs nothing, withdraws the stored figure and reports one diagnostic', async () => {
   const before = await load(fixture('HmmtDNA_basic_circular.v44-schema8'));
   assert.equal(before.status, 'ok');
