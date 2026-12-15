@@ -138,6 +138,11 @@ def test_full_walk_comes_when_the_newly_frozen_objects_reach_a_quarter(
     heap: WorkerHeap, walks: _CountingGc
 ) -> None:
     kept: list[object] = []
+    # A tracer (coverage.py's sys.monitoring core on Python 3.14) records each code
+    # object the first time it runs. Running the helpers before the first settle
+    # freezes those records with the rest, so the test counts only the objects it adds.
+    _tracked(2)
+    _cycles(1)
     heap.settle()  # the first settle walks everything; it is not counted as a growth
     base = gc.get_freeze_count()
     # CPython's rule (Python/gc.c): no full walk while the objects added since the
