@@ -1405,6 +1405,27 @@ test('a mark is named by its UI word in the Marks row and inside its checkbox se
   }
 });
 
+// An annotation's style row names its mark in its summary by its UI word (annotationMarkName, OV-4513), never by its
+// identifier; its Mark menu offers each mark by a whole catalog text (annotationMarkChoice), never a translated word
+// glued into a pattern.
+test('the annotation style summary names its mark by its UI word, and the Mark menu by whole catalog texts', async () => {
+  const { ANNOTATION_MARKS, annotationMarkChoice } = await import('../../gbdraw/web/js/services/track-slot-display.js');
+  const html = compiledHtml(readFileSync(join(webRoot, 'index.html'), 'utf8'));
+  const summary = html.slice(html.indexOf('<i class="ph ph-paint-brush"'), html.indexOf('</summary>', html.indexOf('<i class="ph ph-paint-brush"')));
+  assert.match(summary, /<span>\{\{ annotationMarkName\(item\.mark\) \}\}<\/span>/);
+  assert.doesNotMatch(summary, /item\.mark \}\}/);
+  const french = {
+    Line: 'Ligne', Bracket: 'Crochet',
+    'Band (annotation lane)': 'Bande (sous-piste d’annotation)', 'Highlight (behind features)': 'Surbrillance (derrière les éléments)'
+  };
+  try {
+    await setUiLocale('fr', async () => ({ default: french }));
+    assert.deepEqual(ANNOTATION_MARKS.map(annotationMarkChoice), ['Ligne', 'Crochet', french['Band (annotation lane)'], french['Highlight (behind features)']]);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
 // The marks are Python's Literal, carried by the generated request description: the Marks row, the Mark menu, the
 // table import and the slot validator read that one list, so a mark Python adds reaches each of them with no hand edit.
 test('the annotation marks are the generated request values, and no Web source keeps a copy of them', async () => {
