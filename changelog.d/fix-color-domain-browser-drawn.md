@@ -31,8 +31,10 @@
   such as Garay or Kawi, is now read alike by the Web app and by the CLI on every
   supported Python version; before, the Web app could take such a value and Generate
   reject it, and whether the CLI took it depended on the Unicode version of its Python.
-- Fixed: A feature type listed on more than one row of a Default colors file now
-  takes its last row with a comparison too, as it does without one and in the Web
-  app; before, a figure with a comparison (`-b`, a comparisons table, or a search)
-  drew the first row's color, and a later row with an invalid color was not
-  rejected.
+- Fixed: A feature type listed on more than one row of a Default colors file or of a
+  Python API Default colors table now takes its last row that has a color in every
+  mode, as in the Web app. Before, a file used with a comparison (`-b`, a
+  comparisons table, or a search) drew every repeated type in its first row's color,
+  and a later row with an invalid color was not rejected; without a comparison, the
+  GC content and GC skew tracks drew the first `gc_content`, `skew_high`, or
+  `skew_low` row, so such figures change too.
