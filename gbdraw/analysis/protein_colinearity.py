@@ -2440,8 +2440,10 @@ def is_legacy_protein_losat_cache_entry(
 
 
 def protein_losat_entry_outfmt(entry: Mapping[str, object]) -> LosatOutfmt:
-    """The outfmt of a stored protein raw entry's text (an entry written before the field reads as ``"6"``);
-    ValidationError for one gbdraw does not read."""
+    """The outfmt of a stored protein raw entry's text; ValidationError for one gbdraw does not read.
+
+    Every writer of a schema-4 entry writes the field (since 16762f3d1); an entry without it, or with ``""``, is
+    hand-edited and reads as ``"6"``."""
 
     return losat_outfmt(str(entry.get("outfmt") or "6"))
 
@@ -3253,7 +3255,11 @@ class LosatpCacheManager(LosatRawCache):
                 return None
         if str(cached.get("program") or "") != program:
             return None
-        if str(cached.get("outfmt") or "") != outfmt:
+        try:
+            stored_outfmt = protein_losat_entry_outfmt(cached)
+        except ValidationError:
+            return None
+        if stored_outfmt != outfmt:
             return None
         if tuple(str(arg) for arg in cast("Sequence[object]", cached.get("args") or ())) != tuple(str(arg) for arg in args):
             return None
