@@ -189,11 +189,34 @@ test('a saved Linear row is listed under its drawn record when its File draws tw
   const extractedFeatures = [savedRow(0, 0, 'a'), savedRow(0, 1, 'b'), savedRow(1, 0, 'c'), savedRow(0, 1, 'd')];
   const featureState = { extractedFeatures, featureRecordIds: ['File 1: R0', 'File 1: R1', 'File 2: R0'] };
   assert.deepEqual(listedBySavedRecord(featureState, 2), [['file0_a'], ['file0_b', 'file0_d'], ['file1_c']]);
-  // Placed once: a second placement changes nothing (a Load of a Session saved after this Load).
+  // A row whose File and record already read as its drawn record is placed at that record: it is kept as saved.
   const placed = withSavedDrawnRecordIndexes(featureState, { mode: 'linear', fileCount: 2 });
-  assert.equal(withSavedDrawnRecordIndexes(placed, { mode: 'linear', fileCount: 2 }), placed);
+  assert.equal(placed.extractedFeatures[0], extractedFeatures[0]);
   // A Circular drawing's rows name drawn records already.
   assert.equal(withSavedDrawnRecordIndexes(featureState, { mode: 'circular', fileCount: 2 }), featureState);
+});
+
+test('saved Linear rows are placed by the record list when every row reads its File as its record', () => {
+  // File 1 drew R0, File 2 drew R0 (no rows: an unannotated contig) and R1. The rows of File 2's R1 were saved as File 1
+  // (fileIdx 1) and record 1 within it (record_idx 1): their indexes agree, and only the record list places them.
+  const featureState = { extractedFeatures: [savedRow(0, 0, 'a'), savedRow(1, 1, 'b')],
+    featureRecordIds: ['File 1: R0', 'File 2: R0', 'File 2: R1'] };
+  assert.deepEqual(listedBySavedRecord(featureState, 2), [['file0_a'], [], ['file1_b']]);
+  // Rows of one record only: the picker stays hidden, and the rows name their drawn record (2) for every other reader.
+  const onlyLast = withSavedDrawnRecordIndexes({ ...featureState, extractedFeatures: [savedRow(1, 1, 'b')] }, { mode: 'linear', fileCount: 2 });
+  assert.deepEqual(onlyLast.extractedFeatures.map((row) => [row.fileIdx, row.record_idx]), [[2, 2]]);
+  // Rows that already name their drawn records come back as saved.
+  const drawn = { extractedFeatures: [savedRow(0, 0, 'a'), savedRow(0, 0, 'c')], featureRecordIds: featureState.featureRecordIds };
+  assert.equal(withSavedDrawnRecordIndexes(drawn, { mode: 'linear', fileCount: 2 }), drawn);
+});
+
+test('a damaged saved feature list is read as absent', () => {
+  // OV-4512: a hand-edited Session whose biological rows are not a list.
+  const featureState = { extractedFeatures: [savedRow(0, 0, 'a'), savedRow(1, 0, 'b')], biologicalFeatures: {},
+    featureRecordIds: ['File 1: R0', 'File 2: R0'] };
+  const placed = withSavedDrawnRecordIndexes(featureState, { mode: 'linear', fileCount: 2 });
+  assert.deepEqual(placed.extractedFeatures.map((row) => row.record_idx), [0, 1]);
+  assert.deepEqual(placed.biologicalFeatures, []);
 });
 
 test('saved Linear rows are placed by the record list when a File drew a record that no row names', () => {
