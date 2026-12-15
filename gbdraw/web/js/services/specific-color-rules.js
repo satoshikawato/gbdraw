@@ -482,32 +482,35 @@ export const drawnRuleMatches = ({ rules = [], features = [], palette }, { unkno
 
 // THE one owner of the Legend row each drawn feature is in, by the row's key,
 // as Generate draws it: a feature with a color edit that names a row is in
-// that row (`editRowOf`), any other in the row of the rule it takes
-// (`featureLegendRows().rowOf`), a rule's row by the rule's id
+// that row (`editRowOf`); a feature a captioned rule takes, in that rule's
+// row; a feature of no captioned rule whose color edit a rule draws, in that
+// rule's row (`editRowOf`); any other in the row of the rule it takes
+// (`featureLegendRows().rowOf`); a rule's row by the rule's id
 // (`ruleLegendCaptions`), which does not read Python's rows. It reads no paint:
 // two rows of one color keep their own features (a Legend row stroke reaches
 // only its row's, Owner 2026-11-14). One pass of the matches.
 /**
  * @param {LegendRowContext} context
  * @param {{ editRowOf?: (feature: LegendRowFeature) => FeatureLegendRow | undefined }} [options]
- *   `editRowOf`: the row a feature's color edit puts it in, undefined for none.
+ *   `editRowOf`: the row a feature's color edit puts it in, undefined for none (`editLegendRow`).
  * @returns {DrawnFeatureRowKeys}
  */
 export const drawnFeatureRowKeys = (context, { editRowOf = () => undefined } = {}) => {
   const matches = drawnRuleMatches(context);
   const ruleRowKey = ruleLegendCaptions(context);
   const targeted = new Set((context.rules || []).map((rule) => normalizeSpecificRule(rule).feat));
-  /** @param {FeatureLegendRow} row */
-  const keyOfRow = (row) => (row === null || typeof row === 'string' ? row : ruleRowKey(row));
+  /** @param {FeatureLegendRow} row @param {string} type */
+  const keyOfRow = (row, type) => (row === null || typeof row === 'string' ? row : ruleRowKey(row, type));
   return {
     known: matches.known,
     keyOf: (feature) => {
       const edited = editRowOf(feature);
-      if (edited !== undefined) return keyOfRow(edited);
+      if (edited === null || typeof edited === 'string') return edited;
       const type = normalizeText(feature.type);
       const winner = matches.winnerOf(feature);
       if (winner === undefined || (!matches.known && (targeted.has('*') || targeted.has(type)))) return undefined;
-      return keyOfRow(matches.rows.rowOf(type, winner));
+      const ruleRow = edited && !(winner && normalizeText(winner.cap)) ? edited : matches.rows.rowOf(type, winner);
+      return keyOfRow(ruleRow, type);
     }
   };
 };
