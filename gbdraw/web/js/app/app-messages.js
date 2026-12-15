@@ -34,9 +34,9 @@ import { t, tm, tx } from '../utils/i18n.js';
  * @property {string} [description] One or two sentences: what the choice is about.
  * @property {ChoiceLine[]} [lines] Short icon-led lines in place of a description.
  * @property {string[]} [items] Short lines listed under the description.
- * @property {string[]} [breakPaths] Dotted paths inside the items (a Load repair's place in the file): the dialog may
- *   break a line after each `.` and `[` of one (`itemParts`), so a long path fits a phone screen (OV-3761). The rest of
- *   an item breaks only between words.
+ * @property {string[]} [breakPaths] Dotted paths inside the items (a Load repair's place in the file, a file name it
+ *   lists): the dialog may break a line after each `.` and `[` of one (`itemParts`), so a long path fits a phone screen
+ *   (OV-3761). The rest of an item breaks only between words.
  * @property {string} [note] A closing sentence under the list.
  * @property {ChoiceAction[]} actions
  * @property {string} [cancelLabel] The text of the button that changes nothing.
