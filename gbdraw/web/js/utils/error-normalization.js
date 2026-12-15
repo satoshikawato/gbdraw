@@ -1537,8 +1537,9 @@ export const normalizeUserFacingError = (value, {
   const letter = codepoint === undefined ? '' : codepoint > 0x20 && codepoint < 0x7f
     ? `"${String.fromCodePoint(codepoint)}"` : `U+${codepoint.toString(16).toUpperCase().padStart(4, '0')}`;
   const featureSpan = featureStart !== undefined && featureEnd !== undefined ? `${featureStart}..${featureEnd}` : '';
-  const featureName = [[featureType, featureSpan].filter(Boolean).join(' '), featureId !== undefined ? `ID ${featureId}` : '']
-    .filter(Boolean).join(', ');
+  // The feature's type and span, then its ID: shown items, listed as the UI language lists items (`ErrorTextList`).
+  const featureNames = [[featureType, featureSpan].filter(Boolean).join(' '), featureId !== undefined ? `ID ${featureId}` : '']
+    .filter(Boolean);
   const { labelFitCounts, labelCapacityOuter, labelCapacityInner, exceptionType } = result.context;
   const { inputName, losatMessage } = result.context;
   const { limit, width, height, rowLength, dpi, geneticCodes } = result.context;
@@ -1571,7 +1572,7 @@ export const normalizeUserFacingError = (value, {
     slotWidthPx !== undefined && { text: PHRASES.trackWidth, params: { px: slotWidthPx } },
     seriesIndex !== undefined && { text: PHRASES.depthSeries, params: { series: seriesIndex + 1 } },
     configPath !== undefined && !figureSize && { text: PHRASES.setting, params: { path: configPath } },
-    featureName && { text: PHRASES.feature, params: { feature: featureName } },
+    featureNames.length > 0 && { text: PHRASES.feature, params: { feature: { items: featureNames } } },
     // `undefined > 1` is false: with no count there is no line.
     /** @type {number} */ (featureCount) > 1 && { text: PHRASES.featuresAffected, params: { count: /** @type {number} */ (featureCount) } },
     shownField !== null && { text: PHRASES.field, params: { field: shownField } },

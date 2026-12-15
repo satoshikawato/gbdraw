@@ -183,13 +183,14 @@ export const stackRowEdits = (changeTrackLayout, shownDrawing, { key, readsAs, p
 /** @param {number} index A row's index in its stack. */
 const trackRowName = (index) => t('Track row {row}', { row: index + 1 });
 /**
- * The numbers of the rows a sentence acts on, as one list ("3 and 5"). Each
+ * The numbers of the rows a sentence acts on, as one list ("3 and 5"), each
+ * written by `numberText` as `{row}` is. Each
  * sentence is one key that names the rows itself ("Turn off Track rows {rows}"),
  * with a form per count, so that a language writes "Track row" in the case and
  * number (the Polish few form, say) that sentence needs.
  * @param {readonly number[]} numbers
  */
-export const trackRowNumbers = (numbers) => listText(numbers.map(String));
+export const trackRowNumbers = (numbers) => listText(numbers.map((number) => numberText(number)));
 /**
  * Whether a stack still holds what a question was asked about, the same rows
  * (or set ids) in the same order: an answer to a stack that changed meanwhile

@@ -2734,9 +2734,9 @@ const UNMAPPED_PATHS_NOTE = msg('Some browser virtual paths could not be mapped 
  */
 export const shownRunInfoNotes = (noteParts) => noteParts.flatMap((part) => {
   if (part.text === SOURCE_HELPER_FILE_NOTE || part.text === SOURCE_HELPER_FILES_NOTE) {
-    const { files, count } = part.params ?? {};
-    // `buildRunInfo` writes both; Run info lives only in this page's memory, so no other note reaches here.
-    if (typeof count !== 'number' || typeof files !== 'object') return [errorText([part])];
+    // `buildRunInfo` is the one writer of these two notes, and it gives each the `HelperFileList` of its files; Run info
+    // lives only in this page's memory, so no other note carries these keys.
+    const { files, count } = /** @type {HelperFileList} */ (part.params);
     return [tn(count, 'Needs the file {files} from "Download reproducibility files"', 'Needs the files {files} from "Download reproducibility files"',
       { files: errorValueText(files) })];
   }
@@ -2756,10 +2756,11 @@ const LOSAT_RUNTIME_NAMES = Object.freeze({ losat: 'LOSAT', 'ncbi-blast': 'NCBI 
 const losatRuntimeParts = ({ program, kind, version, source, path }) => {
   if (!kind) return [{ text: msg('{program}: runtime not recorded'), params: { program } }];
   const name = LOSAT_RUNTIME_NAMES[kind] || kind;
-  const origin = [source, path].filter(Boolean).join(', ');
+  const origins = [source, path ?? ''].filter(Boolean);
+  const origin = origins.join(', ');
   if (version) return [{ text: `${program}: ${name} ${version}${origin ? ` (${origin})` : ''}`, verbatim: true }];
   return [origin
-    ? { text: msg('{program}: {name}, version not recorded ({origin})'), params: { program, name, origin } }
+    ? { text: msg('{program}: {name}, version not recorded ({origin})'), params: { program, name, origin: { items: origins } } }
     : { text: msg('{program}: {name}, version not recorded'), params: { program, name } }];
 };
 

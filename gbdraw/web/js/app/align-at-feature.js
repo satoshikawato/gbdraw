@@ -150,7 +150,7 @@ export const validateFeatureAnchorReply = (value, requestRecords) => {
  * @param {number} index
  */
 const previewLine = (record, index) => {
-  const name = `#${index + 1} ${record.recordId}`;
+  const name = `#${numberText(index + 1)} ${record.recordId}`;
   if (record.status === 'rotated') return t('{record} starts at base {start} (rotated)', { record: name, start: Number(record.startCoordinate) });
   if (record.status === 'reference') return t('{record} keeps its place (first record with the feature)', { record: name });
   if (record.status === 'unmatched') return t('{record} keeps its place (no matching feature)', { record: name });

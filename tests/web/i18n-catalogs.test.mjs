@@ -1378,6 +1378,14 @@ test('a list of items without a conjunction keeps the bytes of a comma join in e
   }
 });
 
+// The Track row numbers a question lists ("Turn off Track rows {rows}") read like its `{row}` and every other number:
+// grouped by numberText.
+test('the Track row numbers of a question are grouped like every other number', async () => {
+  const { trackRowNumbers } = await import('../../gbdraw/web/js/app/track-slot-edits.js');
+  assert.equal(trackRowNumbers([3, 5]), '3 and 5');
+  assert.equal(trackRowNumbers([999, 1000, 12345]), '999, 1,000, and 12,345');
+});
+
 // A track slot's Marks row and the accessible name of each checkbox name a mark by its UI word (annotationMarkName in
 // services/track-slot-display.js), never by its identifier (line, bracket, band, highlight) inside a translated sentence.
 test('a mark is named by its UI word in the Marks row and inside its checkbox sentence', async () => {

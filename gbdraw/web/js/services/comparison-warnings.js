@@ -2,7 +2,7 @@
 // Comparison table rows whose sequence IDs match no displayed record are drawn by
 // position (PD-OI-074). The Worker carries the warning the CLI logs.
 import { COMPARISON_WARNING_CODES, COMPARISON_WARNING_FIELDS } from '../contracts/schema.generated.js';
-import { tn } from '../utils/i18n.js';
+import { itemListText, tn } from '../utils/i18n.js';
 /** @import { SessionComparisonWarning } from '../contracts/session.generated.js' */
 
 /** @type {ReadonlySet<unknown>} */
@@ -61,7 +61,7 @@ export const comparisonWarningText = (warning, recordNumber) => {
   const subject = recordNumber(warning.subjectRecordIndex);
   const ids = {
     queryId: pythonQuoted(warning.queryRecordId), subjectId: pythonQuoted(warning.subjectRecordId),
-    ids: warning.exampleIds.map(pythonQuoted).join(', ')
+    ids: itemListText(warning.exampleIds.map(pythonQuoted))
   };
   return query === null || subject === null ? tn(
     warning.rowCount,

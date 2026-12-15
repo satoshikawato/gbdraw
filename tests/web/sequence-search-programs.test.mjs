@@ -182,6 +182,34 @@ test('the hit table writes "aa" after the length of a protein query\'s hit; a nu
   assert.deepEqual(table.hitRows.value.map((row) => table.hitLengthText(row)), ['1,234', '237 aa', '1,500 aa'], 'a length reads like every other number: numberText writes it');
 });
 
+// A search without hits says so per query and how many alignments the thresholds removed, sentences joined as the UI
+// language joins them (`joinSentences`): a space in English, none in Japanese.
+test('the no-hit text joins its sentences as the UI language does', async () => {
+  globalThis.window ??= {
+    Vue: {
+      ref: (value) => ({ value }), reactive: (value) => value,
+      computed: (getter) => ({ get value() { return getter(); } }), nextTick: async () => {}
+    }
+  };
+  const { createSearchHitTable } = await import('../../gbdraw/web/js/app/sequence-search/hit-table.js');
+  const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
+  const panel = {
+    chip: '', selectedHit: '',
+    outcome: { drawingId: 'linear', setId: null, rowsLeftOut: 2, recordIds: {}, rawText: '', hits: [], queries: [{ ...nucleotide, color: '#000' }] }
+  };
+  const table = createSearchHitTable(panel, { activeDrawing: () => ({ id: 'linear', annotationSets: [] }), shownRoot: () => null });
+  assert.equal(table.noHitText.value, 'No hits for n1 (40 bp) The thresholds removed 2 alignments.');
+  try {
+    await setUiLocale('ja', async () => ({ default: {
+      'No hits for {query} ({length} bp)': '{query}（{length} bp）にヒットなし。',
+      'The thresholds removed {count} alignments.': 'しきい値で {count} 件のアラインメントを除外しました。'
+    } }));
+    assert.equal(table.noHitText.value, 'n1（40 bp）にヒットなし。しきい値で 2 件のアラインメントを除外しました。');
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
 // OV-2947, PD-OI-116: a query FASTA file chosen in the panel is read through the page's one reader of input files
 // (`readFileText`): a gzip query FASTA reads as its plain text, and one that expands past the cap is refused right
 // after it is chosen, with its name and the cap, and nothing is read.
