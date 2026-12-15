@@ -4,18 +4,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { TYPE_COLOR_VALUE } from '../../gbdraw/web/js/contracts/schema.generated.js';
-import { sameLegendLine } from '../../gbdraw/web/js/services/legend-row-names.js';
+import { legendRowIdentity, legendSwatch, sameLegendLine } from '../../gbdraw/web/js/services/legend-row-names.js';
 import { recordRuleMatches, ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
 import {
-  featureLegendRows, isTrackLegendKey, legendRowType, ruleCommitLegendRows
+  featureLegendRows, isTrackLegendKey, legendRowType, ruleCommitLegendRows, ruleRowId
 } from '../../gbdraw/web/js/services/specific-color-rules.js';
 
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/legend_generated_rows.json', import.meta.url), 'utf8'));
 
 test('each drawn feature is in the row Python draws for it', () => {
-  for (const { name, palette, rules, drawn, feature_rows: featureRows, type_rows: typeRows, rows: order } of fixture.feature_rows) {
-    const table = rules.map(([feat, cap, color]) => ({ feat, qual: 'product', val: '.*', color, cap }));
+  for (const { name, palette, rules, drawn, feature_rows: featureRows, type_rows: typeRows, rows: order, ids } of fixture.feature_rows) {
+    const table = rules.map(([feat, cap, color, qual, val]) => ({ feat, qual, val, color, cap }));
     const uses = drawn.map(([type, winner]) => ({ type, winner: winner === null ? null : table[winner] }));
     const rows = featureLegendRows(table, uses, palette);
     const answer = (/** @type {ReturnType<typeof rows.rowOf>} */ row) => (row && typeof row === 'object' ? [row.cap, row.color] : row);
@@ -27,24 +26,19 @@ test('each drawn feature is in the row Python draws for it', () => {
       assert.equal(rows.otherRowType(other), typeRows[type] === other ? type : null, `${name}: ${other}`);
       assert.equal(rows.otherRowType(type), null, `${name}: ${type} is no "other" row`);
     }
-    // The Legend adds the rows in Python's order (`FeatureLegendRows.rows`): a rule row as the index of its
-    // rule (the first of the table with its type, caption and color, as Python's tuple; a rule of the type color
-    // value in the fill it draws a drawn type in), a renderer row as its key.
-    /** @param {string} feat @param {string} color The fills a rule of `feat` and `color` draws a drawn type in. */
-    const fillsOf = (feat, color) => (String(color).toLowerCase() === TYPE_COLOR_VALUE
-      ? rows.present.filter((type) => feat === '*' || feat === type).map((type) => String(palette[type] ?? palette.default).toLowerCase())
-      : [String(color).toLowerCase()]);
-    const ruleIndex = (/** @type {{ feat: string, cap: string, color: string }} */ rule) => rules.findIndex(
-      ([feat, cap, color]) => feat === rule.feat && cap === rule.cap && fillsOf(feat, color).includes(rule.color));
+    // The Legend adds the rows in Python's order (`FeatureLegendRows.rows`): a rule row as the index of its own
+    // rule (by its selector), a renderer row as its key; and each row's key, a rule row's id (`ruleRowId`).
+    const ruleIndex = (/** @type {{ qual: string, val: string }} */ rule) => rules.findIndex(
+      ([, , , qual, val]) => qual === rule.qual && val === rule.val);
     assert.deepEqual(rows.rows().map((row) => (typeof row === 'string' ? row : ruleIndex(row))), order, `${name}: row order`);
-    // A captioned rule draws a row exactly when a drawn feature is in it, in a fill the rule draws a drawn type in
-    // (the type color value: each type's own color).
-    const drawnRows = new Set(uses.map(({ type, winner }) => JSON.stringify(answer(rows.rowOf(type, winner)))));
+    assert.deepEqual(rows.rows().map((row) => (typeof row === 'string' ? row : row.rowId)), ids, `${name}: row ids`);
+    // A captioned rule draws a row exactly when a drawn feature is in its row, by the row's id for a drawn type
+    // (D-44: not when only another rule of its caption and color is taken).
+    const drawnRowIds = new Set(uses.map(({ type, winner }) => rows.rowOf(type, winner))
+      .flatMap((row) => (row && typeof row === 'object' && typeof row.rowId === 'string' ? [row.rowId] : [])));
     for (const rule of table.filter((each) => each.cap)) {
-      const fills = rule.color.toLowerCase() === TYPE_COLOR_VALUE
-        ? rows.present.filter((type) => rule.feat === '*' || rule.feat === type).map((type) => palette[type] ?? palette.default)
-        : [rule.color];
-      assert.equal(rows.drawsRow(rule), fills.some((fill) => drawnRows.has(JSON.stringify([rule.cap, fill]))), `${name}: ${rule.cap}`);
+      const types = rows.present.filter((type) => rule.feat === '*' || rule.feat === type);
+      assert.equal(rows.drawsRow(rule), types.some((type) => drawnRowIds.has(ruleRowId(rule, type))), `${name}: ${rule.val}`);
     }
   }
 });
@@ -65,38 +59,62 @@ test('the generated Legend rows read from their keys are Python\'s', () => {
 });
 
 // The joined feature rows Generate draws for a rule table (`fixture.joined_rows`, Python's answer from
-// `prepare_legend_table` in tests/test_legend_row_facts.py): rows of one name and one swatch are one row, under the
-// first one's key (PD-OI-095). The Web's copy of the join is `tableLegendRows`, read through `ruleCommitLegendRows`:
-// its `intents` are the rows whose first row joined is a rule's, its `typeRowKeys` those whose first is a type's,
-// each kind in Legend order. The order of the two kinds together is `FeatureLegendRows.rows`, which the test above
-// pins. The row of each drawn feature is read from `rowSources`: the current table holds one "tracer" rule per
-// feature (a row of its own, `f<i>`), so the candidate row whose sources hold `f<i>` is the row feature i is in.
+// `prepare_legend_table` and `apply_legend_row_edits` in tests/test_legend_row_facts.py): no row is joined to a rule
+// row before the edits, so the Web's rows of a rule table (`featureLegendRows`; the rule rows a rule commit lists,
+// `ruleCommitLegendRows`) hold each rule's row under its id (`ruleRowId`); the naming pass then draws rows of one
+// name and one swatch as one row, under the first one's key (D-28, `legendRowIdentity`, which `nameLegendRows`
+// merges the shown rows by; PD-OI-095). The GC content row follows the feature rows, as Python adds it.
 test('rows of one name and one swatch are one row, as Python joins them', () => {
   for (const { name, palette, block_stroke: [blockStroke, blockWidth], gc, rules, drawn, feature_rows: featureRows, rows } of fixture.joined_rows) {
-    const candidate = rules.map(([feat, cap, color], index) => ({ feat, qual: 'locus_tag', val: `^rule${index}$`, color, cap }));
-    const tracers = drawn.map(([type], index) => ({ feat: type, qual: 'locus_tag', val: `^f${index}$`, color: '#123456', cap: `f${index}` }));
+    const table = rules.map(([feat, cap, color, qual, val]) => ({ feat, qual, val, color, cap }));
+    const uses = drawn.map(([type, winner]) => ({ type, winner: winner === null ? null : table[winner] }));
+    const legend = featureLegendRows(table, uses, palette);
+    const line = { stroke: blockStroke, width: blockWidth };
+    const typeFill = (/** @type {string} */ key) => palette[legend.otherRowType(key) ?? key] ?? palette.default;
+    // A rule row per type that has one id (a rule for every type in one fill) is one row, as Python adds it once.
+    const drawnRows = [
+      ...legend.rows().filter((row, index, all) => typeof row === 'string'
+        || all.findIndex((each) => typeof each !== 'string' && each.rowId === row.rowId) === index).map((row) => (typeof row === 'string'
+        ? { key: row, name: row, kind: 'type', swatch: legendSwatch({ type: 'solid', fill: typeFill(row), ...line }) }
+        : { key: row.rowId, name: row.cap, kind: 'rule', swatch: legendSwatch({ type: 'solid', fill: row.color, ...line }) })),
+      ...(gc === null ? [] : [{
+        key: 'GC content', name: 'GC content', kind: 'track', swatch: legendSwatch({ type: 'solid', fill: gc[0], stroke: gc[1], width: gc[2] })
+      }])
+    ];
+    // The rule rows a commit of this table lists are the rule rows above, each its own, none joined yet.
     const features = drawn.map(([type, winner], index) => ({
-      type, svg_id: `f${index}`, fill_color: winner === null ? palette[type] ?? palette.default : candidate[winner].color, qualifiers: {}
+      type, svg_id: `f${index}`, fill_color: winner === null ? palette[type] ?? palette.default : table[winner].color, qualifiers: {}
     }));
-    const keys = [...tracers, ...candidate].map(ruleKey);
-    recordRuleMatches(features, keys, (index) => {
+    recordRuleMatches(features, table.map(ruleKey), (index) => {
       const winner = drawn[index][1];
-      return winner === null
-        ? { matched: [index], priorities: [0], declined: [] }
-        : { matched: [index, tracers.length + winner], priorities: [0, 0], declined: [] };
+      return winner === null ? { matched: [], priorities: [], declined: [] } : { matched: [winner], priorities: [0], declined: [] };
     });
-    // The GC content row Python draws, with the line its paint has (a track row's line can differ from a rule row's).
     const pythonRows = new Map(gc === null ? [] : [['GC content', {
-      key: 'GC content', color: gc[0], ruleLine: sameLegendLine({ stroke: gc[1], width: gc[2] }, { stroke: blockStroke, width: blockWidth })
+      key: 'GC content', color: gc[0], ruleLine: sameLegendLine({ stroke: gc[1], width: gc[2] }, line)
     }]]);
-    const context = { rules: [...tracers, ...candidate], features, palette, pythonRows, originalLegendOrder: [...pythonRows.keys()] };
-    const result = ruleCommitLegendRows(context, tracers, candidate);
-    const ofKind = (/** @type {string} */ kind) => rows.filter((row) => row[2] === kind);
-    assert.deepEqual(result.intents.map(({ caption, name: written }) => [caption, written ?? caption]),
-      ofKind('rule').map(([key, written]) => [key, written]), `${name}: the rule-first rows`);
-    assert.deepEqual([...result.typeRowKeys], ofKind('type').map(([key]) => key), `${name}: the type-first rows`);
-    ofKind('type').forEach(([key, written]) => assert.equal(written, key, `${name}: a type row is named by its key`));
-    const rowOf = (/** @type {number} */ index) => [...result.rowSources].find(([, sources]) => sources.has(`f${index}`))?.[0] ?? null;
-    assert.deepEqual(drawn.map((_, index) => rowOf(index)), featureRows, `${name}: the row of each drawn feature`);
+    const context = { rules: table, features, palette, pythonRows, originalLegendOrder: [...pythonRows.keys()] };
+    assert.deepEqual(ruleCommitLegendRows(context, [], table).intents.map(({ caption, name: written }) => [caption, written ?? caption]),
+      drawnRows.filter((row) => row.kind === 'rule').map(({ key, name: written }) => [key, written]), `${name}: the rule rows a commit lists`);
+    /** @type {Map<string, typeof drawnRows[number]>} */
+    const first = new Map();
+    drawnRows.forEach((row) => { if (!first.has(legendRowIdentity(row))) first.set(legendRowIdentity(row), row); });
+    const shown = drawnRows.filter((row) => first.get(legendRowIdentity(row)) === row);
+    assert.deepEqual(shown.map(({ key, name: written, kind }) => [key, written, kind]), rows, `${name}: the rows`);
+    const joinedKey = new Map(drawnRows.map((row) => [row.key, first.get(legendRowIdentity(row))?.key]));
+    const rowOf = (/** @type {typeof uses[number]} */ { type, winner }) => {
+      const row = legend.rowOf(type, winner);
+      return row === null ? null : joinedKey.get(typeof row === 'string' ? row : row.rowId) ?? null;
+    };
+    assert.deepEqual(uses.map(rowOf), featureRows, `${name}: the row of each drawn feature`);
+  }
+});
+
+// A color rule's row id (`ruleRowId`) is Python's (gbdraw/legend/table.py::rule_row_id,
+// tests/test_legend_row_facts.py): its trimmed selector as JSON, and the drawn type for a rule
+// for every type in the type color value; never its caption or color.
+test('a color rule\'s Legend row id is the id Python gives it', () => {
+  assert.ok(fixture.rule_row_ids.length > 0);
+  for (const { name, rule: [feat, cap, color, qual, val], type, id } of fixture.rule_row_ids) {
+    assert.equal(ruleRowId({ feat, cap, color, qual, val }, type), id, name);
   }
 });

@@ -26,16 +26,12 @@ const leavesOf = (draft) => legendEditConfigLeaves({
   orderEdited: false, pythonRowKeys: draft.originalLegendOrder ?? [], ...draft
 });
 
-// The keys Python gives the rows of a rule for every type of the type color value over each drawn type set
-// (tests/fixtures/legend_rule_keys.json, which tests/test_specific_color_captions.py checks against Python).
-const RULE_KEY_CASES = JSON.parse(readFileSync(new URL('../fixtures/legend_rule_keys.json', import.meta.url), 'utf8')).cases;
-const ruleKeyCase = (name) => {
-  const found = RULE_KEY_CASES.find((each) => each.name === name);
-  assert.ok(found, name);
-  return found;
-};
-const TWO_TYPES = ruleKeyCase('a palette rule for every type over two drawn types, a key per type');
-const ONE_TYPE = ruleKeyCase('a palette rule for every type over one drawn type, keyed by its caption');
+// The ids Python gives the rows of a rule for every type of the type color value over each drawn type set
+// (gbdraw/legend/table.py::rule_row_id: one row per drawn type).
+const PALETTE = { rRNA: '#71ee7d', CDS: '#54bcf8', default: '#d3d3d3' };
+const EVERY_TYPE_ID = 'rule:["*","translation","."]';
+const TWO_TYPES = { types: ['rRNA', 'CDS'], palette: PALETTE, keys: [[`${EVERY_TYPE_ID}@rRNA`, `${EVERY_TYPE_ID}@CDS`]] };
+const ONE_TYPE = { types: ['CDS'], palette: PALETTE, keys: [[`${EVERY_TYPE_ID}@CDS`]] };
 
 test('a drawing without Legend edits or padding writes no leaf', () => {
   assert.deepEqual(leavesOf({ legendEntries: [row('CDS'), row('tRNA')], originalLegendOrder: ['CDS', 'tRNA'] }), {});
@@ -52,27 +48,28 @@ test('a rename of a row Python draws is a row_names leaf by its key; an editor r
 
 test('a rule row is not renamed through the leaves (its rule caption carries the name)', () => {
   const leaves = leavesOf({
-    legendEntries: [row('Kinase', 'Kinases'), row('CDS', 'Genes')],
-    originalLegendOrder: ['Kinase', 'CDS'],
+    legendEntries: [row('rule:["CDS","product","kinase"]', 'Kinases'), row('CDS', 'Genes')],
+    originalLegendOrder: ['rule:["CDS","product","kinase"]', 'CDS'],
     rules: [{ feat: 'CDS', qual: 'product', val: 'kinase', color: '#ff0000', cap: 'Kinase' }]
   });
   assert.deepEqual(leaves, { 'objects.legends.row_names': [['CDS', 'Genes']] });
 });
 
-// OV-3803: the rows of a rule of the type color value are keyed in the type
-// colors and drawn types of the shown Result, as Python keys them
-// (tests/fixtures/legend_rule_keys.json), so their renames are carried by the
-// rules too: a rule for every type draws a row per drawn type, and a caption
-// also written in a literal color is keyed in the type's color.
+// OV-3803: the rows of a rule of the type color value are keyed by the rule's
+// selector and, for a rule for every type, the drawn types of the shown Result,
+// as Python keys them (gbdraw/legend/table.py::rule_row_id), so their renames
+// are carried by the rules too: a rule for every type draws a row per drawn
+// type (`@<type>`), and a caption also written in a literal color is another
+// rule's row, under that rule's own selector.
 test('the rows of a rule of the type color value are rule rows by Python\'s keys (OV-3803)', () => {
   const drawn = { renderedFeaturesByResult: [[{ type: 'rRNA' }, { type: 'CDS' }]], palette: { rRNA: '#71ee7d', CDS: '#54bcf8', default: '#d3d3d3' } };
   for (const [shape, rules, keys] of [
     ['a rule for every type', [{ feat: '*', qual: 'product', val: 'x', color: 'palette', cap: 'Ribosomal' }],
-      ['Ribosomal [#71ee7d]', 'Ribosomal [#54bcf8]']],
+      ['rule:["*","product","x"]@rRNA', 'rule:["*","product","x"]@CDS']],
     ['a caption also written in a literal color', [
       { feat: 'rRNA', qual: 'product', val: 'x', color: 'palette', cap: 'small rRNA' },
       { feat: 'rRNA', qual: 'product', val: 'y', color: '#ff00ff', cap: 'small rRNA' }
-    ], ['small rRNA [#71ee7d]', 'small rRNA [#ff00ff]']]
+    ], ['rule:["rRNA","product","x"]', 'rule:["rRNA","product","y"]']]
   ]) {
     const leaves = leavesOf({
       legendEntries: [...keys.map((key) => row(key, 'Renamed')), row('CDS', 'Genes')],
@@ -86,11 +83,11 @@ test('the rows of a rule of the type color value are rule rows by Python\'s keys
 
 // A batch's rule rows are keyed in each Result alone, as Python keys them
 // (`gbdraw circular` of HmmtDNA, NC_001416 and MjeNMV with
-// `* translation . palette Ribosomal`: `Ribosomal [#54bcf8]` in the Result that
-// draws CDS, rRNA and tRNA; `Ribosomal` in the Results that draw CDS only;
-// tests/fixtures/legend_rule_keys.json, a rule for every type over two drawn
-// types and over one), and the leaves name the rule rows of any Result,
-// whichever Result is shown.
+// `* translation . palette Ribosomal`: a row per drawn type,
+// `rule:["*","translation","."]@<type>`, in the Result that draws CDS and rRNA,
+// and `...@CDS` alone in the Results that draw CDS only;
+// gbdraw/legend/table.py::rule_row_id), and the leaves name the rule rows of
+// any Result, whichever Result is shown.
 test('the rule rows of a batch are the rows of each Result keyed alone, whichever Result is shown', () => {
   const results = {
     renderedFeaturesByResult: [TWO_TYPES.types.map((type) => ({ type })), ONE_TYPE.types.map((type) => ({ type }))],
@@ -111,17 +108,17 @@ test('the rule rows of a batch are the rows of each Result keyed alone, whicheve
 });
 
 // OV-3805: a rule captioned like a renderer row of another swatch draws its
-// own row, `<caption> [<fill>]` (tests/fixtures/legend_rule_keys.json), which
-// the leaves read from Python's rows of the Result: the renderer row keeps its
-// rename. HmmtDNA, rule `CDS product . #ff0000 "tRNA"`, the tRNA type row
+// own row, keyed by the rule's selector (gbdraw/legend/table.py::rule_row_id),
+// which the leaves read from Python's rows of the Result: the renderer row
+// keeps its rename. HmmtDNA, rule `CDS product . #ff0000 "tRNA"`, the tRNA type row
 // renamed "Transfer RNA".
 test('a rename of a renderer row a rule caption names in another color is sent (OV-3805)', () => {
   const pythonRows = new Map([
-    ['tRNA', { key: 'tRNA', color: '#e8b441' }], ['tRNA [#ff0000]', { key: 'tRNA [#ff0000]', color: '#ff0000' }]
+    ['tRNA', { key: 'tRNA', color: '#e8b441' }], ['rule:["CDS","product","."]', { key: 'rule:["CDS","product","."]', color: '#ff0000' }]
   ]);
   const leaves = leavesOf({
-    legendEntries: [row('tRNA [#ff0000]', 'tRNA'), row('tRNA', 'Transfer RNA')],
-    originalLegendOrder: ['tRNA [#ff0000]', 'tRNA'],
+    legendEntries: [row('rule:["CDS","product","."]', 'tRNA'), row('tRNA', 'Transfer RNA')],
+    originalLegendOrder: ['rule:["CDS","product","."]', 'tRNA'],
     rules: [{ feat: 'CDS', qual: 'product', val: '.', color: '#ff0000', cap: 'tRNA' }],
     results: { renderedFeaturesByResult: [[{ type: 'CDS' }, { type: 'tRNA' }]], palette: { CDS: '#54bcf8', tRNA: '#e8b441' }, pythonRowsByResult: [pythonRows] }
   });
@@ -363,8 +360,9 @@ test('the request\'s leaves key the rule rows of each Result of a batch catalog 
 
 // Without a catalog (a Session 27-39 batch before its first Generate), the leaves key the rule rows in the shown
 // Result alone: its drawn features and Python's rows of that Result. HmmtDNA batch, rule `CDS product . #ff0000
-// "tRNA"`: Result 1 (shown) draws tRNA, so the rule's row there is `tRNA [#ff0000]`; Result 0 draws no tRNA, and
-// Python keys the rule's row `tRNA`. The tRNA type row renamed on Result 1 is sent.
+// "tRNA"`: the rule's row is keyed by its selector in both Results (`rule:["CDS","product","."]`); Result 1
+// (shown) also draws the tRNA type row, Result 0 draws no tRNA. The tRNA type row renamed on Result 1 is sent;
+// the rule row's name is carried by its rule.
 test('without a catalog the leaves read the shown Result\'s features with that Result\'s rows', () => {
   // The Result's text with its Legend row of `key` keyed `as`, its swatch drawn in `fill` (as Python writes it).
   const base = galleryResultText('HmmtDNA_basic_circular');
@@ -373,14 +371,16 @@ test('without a catalog the leaves read the shown Result\'s features with that R
     assert.match(base, row, key);
     return base.replace(row, `<g data-legend-key="${as}"><path $1fill="${fill}"`);
   };
-  const contents = [redrawn('tRNA', '#ff0000'), redrawn('rRNA', '#ff0000', 'tRNA [#ff0000]')];
-  const inventory = ['tRNA [#ff0000]', 'tRNA', 'CDS'];
+  // Python writes the key escaped in the attribute.
+  const ruleRow = 'rule:[&quot;CDS&quot;,&quot;product&quot;,&quot;.&quot;]';
+  const contents = [redrawn('tRNA', '#ff0000', ruleRow), redrawn('rRNA', '#ff0000', ruleRow)];
+  const inventory = ['rule:["CDS","product","."]', 'tRNA', 'CDS'];
   const state = batchState(null, 1, {
     originalLegendOrder: ref(inventory), results: ref(contents.map((content, index) => ({ name: `result-${index}.svg`, content }))),
     extractedFeatures: ref([{ svg_id: 'c1', type: 'CDS' }, { svg_id: 't1', type: 'tRNA' }])
   });
   const drawing = ruleDrawing([{ feat: 'CDS', qual: 'product', val: '.', color: '#ff0000', cap: 'tRNA' }],
-    [row('tRNA [#ff0000]', 'tRNA'), row('tRNA', 'Transfer RNA'), row('CDS')]);
+    [row('rule:["CDS","product","."]', 'tRNA'), row('tRNA', 'Transfer RNA'), row('CDS')]);
   assert.deepEqual(requestLegendEditLeaves(state, drawing), { 'objects.legends.row_names': [['tRNA', 'Transfer RNA']] });
 });
 

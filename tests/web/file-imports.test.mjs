@@ -105,7 +105,8 @@ const {
   applySpecificRuleProvenance,
   buildLegendIntents,
   diffLegendIntents,
-  prepareSpecificColorImport
+  prepareSpecificColorImport,
+  ruleRowId
 } = await import(pathToFileURL(join(tempDir, 'specific-color-rules.js')));
 
 const rules = [
@@ -222,9 +223,12 @@ assert.equal(applySpecificRuleProvenance(canonicalRules, [
 assert.equal(applySpecificRuleProvenance(canonicalRules, [
   { ...canonicalRules[0], color: '#ffffff', fromFile: true }
 ])[0].fromFile, undefined);
+// A rule's Legend row is keyed by its selector (the row id), never by its caption; the caption is the
+// row's drawn name (receipt legend.row-identity, 2026-12-13: a rule row is told apart by its selector).
 assert.deepEqual(buildLegendIntents(canonicalRules, { palette: {}, types: [] }).intents, [
-  { caption: 'Alpha', color: '#112233' }
+  { caption: ruleRowId(canonicalRules[0]), color: '#112233', name: 'Alpha' }
 ]);
+assert.equal(ruleRowId(canonicalRules[0]), 'rule:["CDS","gene","alpha"]');
 
 {
   // G-D: the Specific-color domain is shared with Python's table reader (FE-12, D-39).

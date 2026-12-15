@@ -154,7 +154,7 @@ export const createFeatureEditor = ({
     state, prepareFileLegendEntries, moveLegendRecords, runUndoable, runUndoableCheckpoint, projectPaletteAndRules,
     isRuleInputCurrent: rulePreparation.isCurrent, snapshotRuleInputs: rulePreparation.snapshot, isRulePrepared: rulePreparation.isPrepared, prepareRuleCandidate: rulePreparation.prepareCandidate, synthesizeGroupRules: rulePreparation.synthesizeGroup, ports: editorPorts, editDefaultColors, getCommittedRequest, ref, computed, watch, isPatternEditAvailable, askChoice, showNotice, revealSetting
   });
-  const { commitSpecificRules, countFeaturesMatchingRule, findExistingColorForCaption, findFeaturesWithSameDisplayedLabel, findFeaturesWithSameIndividualLabel, findFeaturesWithSameLegendItem,
+  const { commitSpecificRules, countFeaturesMatchingRule, findExistingColorForCaption, findFeaturesWithSameDisplayedLabel, findFeaturesWithSameIndividualLabel,
     findMatchingRegexRule, getDisplayedFeatureLabel, effectiveLegendCaptions, getIndividualFeatureLabel, getFeatureQualifier, getLegendRowRules, otherLegendRowType, groupColorRules, reviseColorRules, runWithRuleMatches } = ruleActions;
   const featureSvgActions = createFeatureSvgActions({
     state,
@@ -174,7 +174,7 @@ export const createFeatureEditor = ({
   });
   const colorActions = createFeatureColorActions({
     state, showEditorIntent,
-    commitSpecificRules, countFeaturesMatchingRule, findExistingColorForCaption, findFeaturesWithSameDisplayedLabel, findFeaturesWithSameIndividualLabel, findFeaturesWithSameLegendItem,
+    commitSpecificRules, countFeaturesMatchingRule, findExistingColorForCaption, findFeaturesWithSameDisplayedLabel, findFeaturesWithSameIndividualLabel,
     findMatchingRegexRule, getDisplayedFeatureLabel, effectiveLegendCaptions, getIndividualFeatureLabel, getFeatureQualifier, getLegendRowRules, otherLegendRowType, groupColorRules, reviseColorRules, runWithRuleMatches,
     getFeatureElements: featureSvgActions.getFeatureElements,
     getFeatureFillElements: featureSvgActions.getFeatureFillElements,
@@ -327,8 +327,7 @@ export const createFeatureEditor = ({
     preparePreviewItemAffordances: featureSvgActions.preparePreviewItemAffordances,
     openPreviewItemPopup: featureSvgActions.openPreviewItemPopup,
     // The legend-entry popup's feature count: the features a Legend row colors.
-    /** @param {string} caption */
-    countLegendCaptionFeatures: (caption) => findFeaturesWithSameLegendItem({ svg_id: null }, caption).length,
+    countLegendCaptionFeatures: colorActions.countLegendRowFeatures,
     previewAlignmentCandidate: featureSvgActions.previewAlignmentCandidate,
     clearAlignmentCandidatePreview: featureSvgActions.clearAlignmentCandidatePreview,
     showAlignmentOverlay: featureSvgActions.showAlignmentOverlay,

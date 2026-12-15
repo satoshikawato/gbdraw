@@ -63,12 +63,12 @@
   "requestSchema": 9,
   "replay": {
     "svg": "majanivirus_collinear-rc.v47.replay.svg",
-    "code": "fix/feature-block-first-base (OV-3527, blocks and connector lines from a part's own bounds; on #2027 610fa9cc5; connector lines under their blocks, 7eba78a52)",
+    "code": "feat/legend-row-identity (a color rule's Legend row keyed by its rule, PD-OI-061 form 2)",
     "command": "python -c 'from gbdraw.cli import main; main()' linear --session majanivirus_collinear-rc.v47.gbdraw-session.json.gz -o majanivirus_collinear-rc.v47.replay -f svg",
-    "sha256": "c6bb3f132ac11f327af50e777d83e0cf4380bd972280a95fd986e9e3b36d846e",
+    "sha256": "ed5dded238fb2abbb189e682df099d94c2f29425fb9ccfddf0589d1989f3da62",
     "mainReplaySha256": "b306e5b637a4e920ccd2eab4665c8879220130b10a0d114f3a62ea15f9e886c9",
     "mainReplayEqualsBaseReplay": false,
-    "differenceFromMainReplay": "the composition metadata gains the Linear scale bounds (lengthBar), which paint nothing, then the Legend laid out at the drawn text width (Owner V-D03, 2026-10-24): the Legend and the canvas 11.58 px narrower, then the labels, definition lines and canvas of OV-165 (the Linear label, definition and length-bar rows move) Then the 85 connector lines between feature parts span the whole gap between them, one base longer at each end (0.007 px; OV-3527), and each of those features lists its connector lines before its blocks (the same paths in another order)."
+    "differenceFromMainReplay": "the composition metadata gains the Linear scale bounds (lengthBar), which paint nothing, then the Legend laid out at the drawn text width (Owner V-D03, 2026-10-24): the Legend and the canvas 11.58 px narrower, then the labels, definition lines and canvas of OV-165 (the Linear label, definition and length-bar rows move) Then the 85 connector lines between feature parts span the whole gap between them, one base longer at each end (0.007 px; OV-3527), and each of those features lists its connector lines before its blocks (the same paths in another order). Then each color rule's Legend row is keyed by its rule (`data-legend-key` `rule:[type, qualifier, pattern]`) and names its caption in `data-legend-name` (Legend row identity, form 2); nothing drawn moves."
   },
   "reversedRecordItemsInV": {
     "counts": {

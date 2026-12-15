@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installFakeSvgDom, serializeFakeSvgTree } from './fake-svg-dom.mjs';
 import { modeDrawing } from './helpers/drawing-state.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
 import { sessionRollbackPort } from './helpers/session-rollback-port.mjs';
@@ -253,8 +253,26 @@ test('Load keeps each renamed row\'s Session 44 Legend color on its row', async 
   legend.entries[0] = { ...legend.entries[0], caption: 'tRNA_RENAMED', originalCaption: 'CDS' };
   legend.entries[2] = { ...legend.entries[2], caption: 'Z', originalCaption: 'tRNA_RENAMED' };
   legend.colorOverrides = { tRNA_RENAMED: '#ff0000', Z: '#0000ff' };
-  await loadedOf({ input: session });
-  assert.deepEqual({ ...modeDrawing(state, 'linear').legendColorOverrides }, { CDS: '#ff0000', tRNA_RENAMED: '#0000ff' });
+  // The admitted Result is written from its changed tree, so the rows Load moved show in its text.
+  const textSerializer = globalThis.XMLSerializer;
+  globalThis.XMLSerializer = class { serializeToString(node) { return serializeFakeSvgTree(node); } };
+  await loadedOf({ input: session }).finally(() => { globalThis.XMLSerializer = textSerializer; });
+  // The tRNA_RENAMED row is the row of two tRNA hash rules whose caption also had their fill: its color stays
+  // under the caption and goes to each rule's id (D-53), as an edit of a merged row reaches every member.
+  const ruleRows = ['rule:["tRNA","hash","f571eb983"]', 'rule:["tRNA","hash","f88047061"]'];
+  assert.deepEqual({ ...modeDrawing(state, 'linear').legendColorOverrides }, {
+    CDS: '#ff0000', tRNA_RENAMED: '#0000ff', [ruleRows[0]]: '#0000ff', [ruleRows[1]]: '#0000ff'
+  });
+  // Load moves the stored Result's row as a Generate draws it (D-58): the caption's row shows, and each rule's row
+  // is named by the caption and merged into it, so the Legend tab lists the row once (OV-4384).
+  const rows = [...String(state.results.value[0].content).matchAll(/<g\b[^>]*\bdata-legend-key="([^"]*)"[^>]*>/g)]
+    .map(([tag, key]) => [key.replaceAll('&quot;', '"'), tag.match(/\sdata-legend-name="([^"]*)"/)?.[1] ?? null,
+      tag.match(/\sdata-legend-merged="([^"]*)"/)?.[1] ?? null]);
+  // (The figure draws its Legend twice, one row of each key in each layout.)
+  const moved = new Set(rows.filter(([key]) => key === 'tRNA_RENAMED' || ruleRows.includes(key)).map((row) => JSON.stringify(row)));
+  assert.deepEqual([...moved].map((row) => JSON.parse(row)), [
+    ['tRNA_RENAMED', null, null], [ruleRows[0], 'tRNA_RENAMED', 'tRNA_RENAMED'], [ruleRows[1], 'tRNA_RENAMED', 'tRNA_RENAMED']
+  ]);
 });
 
 for (const vector of VECTORS.cases) {

@@ -9,6 +9,7 @@ import { gunzipSync } from 'node:zlib';
 import { gallerySessionDocument, readSavedSession, sessionLoadEvent } from './helpers/session-documents.mjs';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { withBootPalettes } from './helpers/boot-palettes.mjs';
+import { installFakeSvgDom, serializeFakeSvgTree } from './fake-svg-dom.mjs';
 import { buildPaletteColorOverrideRows } from '../../gbdraw/web/js/utils/color-utils.js';
 import { modeDrawing, withModeDrawings } from './helpers/drawing-state.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
@@ -50,6 +51,7 @@ sessionConfig.setUnmanagedConfigOverrideValidator(async (payload) => ({ result: 
 const { MODE_SLICE_CONTAINERS } = await import('../../gbdraw/web/js/services/mode-scoped-migration.js');
 const { createDefaultAdv, createDefaultForm } = await import('../../gbdraw/web/js/services/session-active-config-contract.js');
 const { state } = await import('../../gbdraw/web/js/state.js');
+const { legendEntryKey } = await import('../../gbdraw/web/js/services/drawing/paint.js');
 const { getSvgDimensions } = await import('../../gbdraw/web/js/services/svg-dimensions.js');
 const { requestFigureSizeLeaves, shownFigureSize } = await import('../../gbdraw/web/js/services/figure-size-form.js');
 await (await import('./helpers/drawing-state.mjs')).addStartLinearDrawing();
@@ -687,7 +689,7 @@ test('Load reads each drawing\'s draft from its own part of the file by drawing 
     assert.equal(new RegExp(`\\b${name}\\b`).test(body), false, name);
   }
   assert.equal(/draftConfigOf\((?:'linear'|'circular'|mode|generatedMode)\)/.test(body), false, 'draftConfigOf by mode');
-  assert.equal(/legendRekeysOf\((?:mode|generatedMode)\)/.test(body), false, 'legendRekeysOf by mode');
+  assert.equal(/ruleRowRekeysOf\((?:mode|generatedMode)\)/.test(body), false, 'ruleRowRekeysOf by mode');
   assert.equal(/committed\.find\(\(drawing\) => drawing\.mode === 'linear'\)/.test(body), false, 'the Linear drawing by mode');
 });
 
@@ -1309,6 +1311,12 @@ test('Session 51 keeps the record of a user Legend order; a Session without it r
   assert.equal(read.rows.length, 1, JSON.stringify(read.rows));
 
   // A Session 50 slice holding it drops it with a row, and the rows decide: here they stand in the user's order.
+  // Its slice keys the Genes row (13 product rules whose caption also had their fill, `kept`) by caption; Load
+  // writes the row's records under the caption and each rule's id (D-53) and moves that row of the saved Result
+  // to the form a Generate writes (`rekeySavedRuleRows`, D-58): the caption's row, and a row of each rule's id
+  // named by the caption, which the naming pass merges into it. The Legend tab lists an entry whose row the
+  // Result merged under the row it merged into (`legendEntryMerged`), so it lists Genes once (OV-4384). This
+  // part gives the Load an SVG DOM whose admitted Result is written from its changed tree.
   resetDrawings();
   const current = await save('session 50 legend order');
   const older = olderView(savedDrawingView(current, 'circular'), 50);
@@ -1316,10 +1324,40 @@ test('Session 51 keeps the record of a user Legend order; a Session without it r
   assert.ok(legend, 'a Session 50 slice holds the Legend');
   assert.equal(Object.hasOwn(legend, 'orderEdited'), false, 'no Session 50 writer wrote it');
   legend.orderEdited = false;
-  const dropped = await outcomeOf(older);
-  assert.deepEqual([dropped.captions, dropped.edited, dropped.rows],
-    [moved, true, ['session-field-dropped@modes.circular.editorState.legend.orderEdited']]);
+  const { DOMParser: parser, XMLSerializer: serializer } = globalThis;
+  installFakeSvgDom();
+  globalThis.XMLSerializer = class { serializeToString(node) { return serializeFakeSvgTree(node); } };
+  try {
+    const dropped = await outcomeOf(older);
+    const geneRules = ['ATP synthase F0 subunit 6', 'ATP synthase F0 subunit 8', 'cytochrome b',
+      ...['I', 'II', 'III'].map((n) => `cytochrome c oxidase subunit ${n}`),
+      ...['1', '2', '3', '4', '4L', '5', '6'].map((n) => `NADH dehydrogenase subunit ${n}`)]
+      .map((product) => `rule:${JSON.stringify(['CDS', 'product', `^${product}$`])}`);
+    const entries = state.drawingOf('circular').legendEntries.value;
+    const genes = entries.filter((entry) => entry.caption === 'Genes').map(legendEntryKey);
+    assert.deepEqual([genes[0], [...genes.slice(1)].sort()], ['Genes', [...geneRules].sort()], 'the stored keys');
+    const rows = savedLegendRowsOf(state.results.value[0].content);
+    assert.deepEqual(geneRules.map((key) => rows.get(key)), geneRules.map(() => ({ name: 'Genes', merged: 'Genes' })),
+      'each rule\'s row is named by the caption and merged into its row');
+    assert.deepEqual(rows.get('Genes'), { name: null, merged: null }, 'the caption\'s row shows');
+    const listed = entries.filter((entry) => !rows.get(legendEntryKey(entry))?.merged).map((entry) => entry.caption);
+    assert.deepEqual([listed, dropped.edited, dropped.rows],
+      [moved, true, ['session-field-dropped@modes.circular.editorState.legend.orderEdited']]);
+  } finally {
+    Object.assign(globalThis, { DOMParser: parser, XMLSerializer: serializer });
+  }
 });
+// A saved Result's Legend rows by key: the name each row carries (`data-legend-name`) and the key of the row the
+// naming pass merged it into (`data-legend-merged`), read from the Result's text.
+const savedLegendRowsOf = (content) => {
+  const attribute = (tag, name) => {
+    const value = tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1];
+    return value === undefined ? null : value.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&amp;', '&');
+  };
+  return new Map([...String(content).matchAll(/<g\b[^>]*\bdata-legend-key="[^"]*"[^>]*>/g)].map(([tag]) => [
+    attribute(tag, 'data-legend-key'), { name: attribute(tag, 'data-legend-name'), merged: attribute(tag, 'data-legend-merged') }
+  ]));
+};
 
 // Issue #1427: a Web Save of a Circular drawing sized 180 x 180 mm
 // (tests/fixtures/sessions/HmmtDNA-figure-size-180mm.v51-web.provenance.json) keeps both sides as typed in the
@@ -1815,8 +1853,11 @@ test('a Linear draft re-projected from a loaded request keeps its stored results
 // file's; Load validates the list with it and marks each adopted entry with it, so the first Save checks none again.
 // A manifest Load did not check (a new object, as a Generate installs) is never trusted: Save checks every entry.
 // The stub converter returns no resource: these Sessions' reversed protein Results need Python's frame conversion,
-// which the LOSAT cache entries do not pass through.
+// which the LOSAT cache entries do not pass through. Load moves the rule rows of their Results to the rules' ids
+// (`rekeySavedRuleRows`), which parses them: the test gives them an SVG DOM.
 test('a Session 47 Load then Save reuses Load\'s check of each protein LOSAT entry, and only with the manifest Load checked (OV-3277)', async () => {
+  const { DOMParser: parser, XMLSerializer: serializer } = globalThis;
+  installFakeSvgDom();
   const { setStoredProteinResultFrameConverter } = await import('../../gbdraw/web/js/services/main-session-comparison-frame.js');
   setStoredProteinResultFrameConverter(async () => ({ result: { resources: {} } }));
   try {
@@ -1850,6 +1891,7 @@ test('a Session 47 Load then Save reuses Load\'s check of each protein LOSAT ent
     }
   } finally {
     setStoredProteinResultFrameConverter(null);
+    Object.assign(globalThis, { DOMParser: parser, XMLSerializer: serializer });
   }
 });
 

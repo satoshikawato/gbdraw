@@ -4,7 +4,9 @@
 // of every row from one reading of the displayed Legend state
 // (`legendRowRulesByKey`, services/specific-color-rules.js), not one reading
 // per row per render; the reading follows each input of that state, so every
-// name stays the one a fresh reading gives (`legendRowRules`).
+// name stays the one a fresh reading gives (`legendRowRules`). A rule's row is
+// keyed by its selector (`ruleRowId`), never by its caption and color, so its
+// name is the name the displayed Result draws for it, else its rule's caption.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { File } from 'node:buffer';
@@ -22,7 +24,7 @@ globalThis.CSS = { escape: (value) => String(value) };
 installSessionImportWorker();
 
 const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
-const { legendRowRules } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
+const { legendRowRules, ruleRowId } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
 const { displayedLegendRowContext } = await import('../../gbdraw/web/js/services/feature-visibility.js');
 const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
 
@@ -60,11 +62,12 @@ const legendOwner = ({ rules, svg, features = [], order = [] }) => {
 };
 
 const sharedRules = () => ['#112233', '#445566', '#778899'].map((color) => ({ feat: 'CDS', qual: 'gene', val: color, color, cap: 'Shared' }));
+const SHARED = sharedRules().map((rule) => ruleRowId(rule));
 const cds = (id) => ({ type: 'CDS', svg_id: id, fill_color: '#84b9ec', qualifiers: {} });
 
 test('the Legend tab names every row of one Legend state from one reading of it, render after render', () => {
   const owner = legendOwner({ rules: sharedRules(), svg: svgOf([row('CDS', '#84b9ec', 0)]), features: [cds('f1'), cds('f2')] });
-  const keys = ['Shared [#112233]', 'Shared [#445566]', 'Shared [#778899]', 'Deleted', 'CDS'];
+  const keys = [...SHARED, 'Deleted', 'CDS'];
   const before = owner.scans();
   for (let render = 0; render < 4; render += 1) {
     assert.deepEqual(keys.map(owner.actions.legendRowName), ['Shared', 'Shared', 'Shared', 'Deleted', 'CDS']);
@@ -73,31 +76,40 @@ test('the Legend tab names every row of one Legend state from one reading of it,
   assert.equal(owner.scans() - before, 1, 'four renders of five rows read the features once');
 });
 
+// A renamed rule keeps its row; a removed rule's row names no rule; a rule
+// added with that selector draws that row again (the receipt).
 test('a rule edit renames the rows it draws at the next render', () => {
   const owner = legendOwner({ rules: sharedRules(), svg: svgOf([]), features: [cds('f1')] });
-  const keys = ['Shared [#112233]', 'Shared [#445566]', 'Solo', 'Solo [#778899]'];
-  assert.deepEqual(keys.map(owner.actions.legendRowName), ['Shared', 'Shared', 'Solo', 'Solo [#778899]']);
+  const keys = [...SHARED, 'Solo'];
+  assert.deepEqual(keys.map(owner.actions.legendRowName), ['Shared', 'Shared', 'Shared', 'Solo']);
   owner.drawing.manualSpecificRules[0].cap = 'Solo';
   owner.drawing.manualSpecificRules.splice(1, 1);
   assert.deepEqual(keys.map(owner.actions.legendRowName), keys.map(owner.freshName));
-  assert.deepEqual(keys.map(owner.actions.legendRowName), ['Shared [#112233]', 'Shared [#445566]', 'Solo', 'Solo [#778899]']);
-  owner.drawing.manualSpecificRules.push({ feat: 'CDS', qual: 'gene', val: 'x', color: '#778899', cap: 'Solo' });
+  assert.deepEqual(keys.map(owner.actions.legendRowName), ['Solo', SHARED[1], 'Shared', 'Solo']);
+  owner.drawing.manualSpecificRules.push({ feat: 'CDS', qual: 'gene', val: '#445566', color: '#778899', cap: 'Back' });
   assert.deepEqual(keys.map(owner.actions.legendRowName), keys.map(owner.freshName));
-  assert.equal(owner.actions.legendRowName('Solo [#778899]'), 'Solo');
+  assert.deepEqual(keys.map(owner.actions.legendRowName), ['Solo', 'Back', 'Shared', 'Solo']);
 });
 
-// A rule of another color captioned as a row of Python's is compared with
-// that row: the rule's row is named as the rule while the Result draws a CDS
-// row, and is its key once a Result draws none.
+// A rule of another color captioned as a row of Python's draws a row of its
+// own, keyed by its selector: never compared with Python's CDS row, it is
+// named as the rule is captioned whatever rows the Result draws, and as the
+// Result names it where the Result draws it (`data-legend-name`; here a Result
+// drawn before the rule was renamed).
 const typedRule = () => ({ feat: 'gene', cap: 'CDS', color: '#ff0000' });
+const TYPED = ruleRowId(typedRule());
+const typedRow = (y) => row(TYPED, '#ff0000', y, { 'data-legend-name': 'Marker' });
 
 test('a new Result renames the rows it changes once its Legend is read', () => {
   const owner = legendOwner({ rules: [typedRule()], svg: svgOf([row('CDS', '#84b9ec', 0)]), order: ['CDS'] });
-  assert.equal(owner.actions.legendRowName('CDS [#ff0000]'), 'CDS');
+  assert.equal(owner.actions.legendRowName(TYPED), 'CDS');
+  owner.mounted.root = svgOf([row('CDS', '#84b9ec', 0), typedRow(20)]);
+  owner.actions.readLegendRowNames();
+  assert.equal(owner.actions.legendRowName(TYPED), 'Marker');
   owner.mounted.root = svgOf([row('tRNA', '#ddce76', 0)]);
   owner.actions.readLegendRowNames();
-  assert.equal(owner.actions.legendRowName('CDS [#ff0000]'), 'CDS [#ff0000]');
-  assert.equal(owner.freshName('CDS [#ff0000]'), 'CDS [#ff0000]');
+  assert.equal(owner.actions.legendRowName(TYPED), 'CDS');
+  assert.equal(owner.freshName(TYPED), 'CDS');
 });
 
 // The mounted root's rows change in place (no new root): the names follow
@@ -105,24 +117,30 @@ test('a new Result renames the rows it changes once its Legend is read', () => {
 test('rows changed in place on the same root rename the rows they change once its Legend is read', () => {
   const svg = svgOf([row('CDS', '#84b9ec', 0)]);
   const owner = legendOwner({ rules: [typedRule()], svg, order: ['CDS'] });
-  assert.equal(owner.actions.legendRowName('CDS [#ff0000]'), 'CDS');
-  svg.querySelector('g[data-legend-key]').setAttribute('data-legend-key', 'tRNA');
+  assert.equal(owner.actions.legendRowName(TYPED), 'CDS');
+  const drawn = svg.querySelector('g[data-legend-key]');
+  drawn.setAttribute('data-legend-key', TYPED);
+  drawn.setAttribute('data-legend-name', 'Marker');
+  assert.equal(owner.actions.legendRowName(TYPED), 'CDS', 'the names follow the root once its Legend is read');
   owner.actions.readLegendRowNames();
   assert.equal(owner.mounted.root, svg, 'the root stays');
-  assert.equal(owner.freshName('CDS [#ff0000]'), 'CDS [#ff0000]');
-  assert.equal(owner.actions.legendRowName('CDS [#ff0000]'), owner.freshName('CDS [#ff0000]'));
+  assert.equal(owner.actions.legendRowName(TYPED), 'Marker');
+  drawn.setAttribute('data-legend-key', 'tRNA');
+  owner.actions.readLegendRowNames();
+  assert.equal(owner.actions.legendRowName(TYPED), owner.freshName(TYPED));
+  assert.equal(owner.actions.legendRowName(TYPED), 'CDS');
 });
 
 // Before the binder reads a newly mounted root's Legend, the renders read the
 // state once for that root, not once per row.
 test('a root mounted before its Legend is read is read once, and its names are a fresh reading\'s', () => {
   const owner = legendOwner({ rules: [typedRule()], svg: svgOf([row('CDS', '#84b9ec', 0)]), order: ['CDS'], features: [cds('f1')] });
-  const keys = ['CDS [#ff0000]', 'Deleted'];
+  const keys = [TYPED, 'Deleted'];
   assert.deepEqual(keys.map(owner.actions.legendRowName), ['CDS', 'Deleted']);
   const before = owner.scans();
   owner.mounted.root = svgOf([row('tRNA', '#ddce76', 0)]);
   for (let render = 0; render < 3; render += 1) {
-    assert.deepEqual(keys.map(owner.actions.legendRowName), ['CDS [#ff0000]', 'Deleted']);
+    assert.deepEqual(keys.map(owner.actions.legendRowName), ['CDS', 'Deleted']);
   }
   assert.equal(owner.scans() - before, 1, 'three renders of the new root read the features once');
   owner.mounted.root = null;
@@ -132,18 +150,21 @@ test('a root mounted before its Legend is read is read once, and its names are a
 });
 
 // OV-307: a feature Python drew in the color of a row it drew for a rule
-// takes the rule of the row's caption, once the rule matches are recorded;
-// the matches recorded while the rule preparation runs show when it ends.
+// takes the rule of that row once the rule matches are recorded. The rule's
+// row is keyed by its selector, so the matches recorded while the rule
+// preparation runs, and those it ends with, leave the row's name the rule's.
 test('the rule matches recorded while the preparation runs name the rows once it ends', () => {
   const feature = { type: 'CDS', svg_id: 'fl2', fill_color: '#2266aa', qualifiers: {} };
   const rule = { feat: 'CDS', qual: 'locus_tag', val: '^FL2$', color: '#11aa55', cap: 'Group' };
   const owner = legendOwner({
     rules: [rule], svg: svgOf([row('CDS', '#54bcf8', 0), row('Group', '#2266aa', 20)]), features: [feature], order: ['CDS', 'Group']
   });
-  assert.equal(owner.actions.legendRowName('Group [#11aa55]'), 'Group');
+  const key = ruleRowId(rule);
+  assert.equal(owner.actions.legendRowName(key), 'Group');
   owner.state.ruleMatchingPending.value = true;
   recordRuleMatches([feature], [ruleKey(owner.drawing.manualSpecificRules[0])], () => ({ matched: [0], priorities: [0], declined: [] }));
+  assert.equal(owner.actions.legendRowName(key), 'Group');
   owner.state.ruleMatchingPending.value = false;
-  assert.equal(owner.actions.legendRowName('Group [#11aa55]'), 'Group [#11aa55]');
-  assert.equal(owner.freshName('Group [#11aa55]'), 'Group [#11aa55]');
+  assert.equal(owner.actions.legendRowName(key), 'Group');
+  assert.equal(owner.freshName(key), 'Group');
 });

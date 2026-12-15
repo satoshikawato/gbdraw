@@ -334,15 +334,17 @@ test('the palette dialog closes after the History step of its choice', async () 
 // color is derived: nothing writes it into the Legend rows, which are an input
 // of the rule preparation (a write during a Generate made it stale).
 // Edit-unify: the rows a rule draws are Python's (`draftLegendRowColors`).
-const legendPanelSetup = async ({ rules = [], cdsDrawn = '#AABBCC', features = [] } = {}) => {
+// `cdsRow`: the row Python drew first, keyed `CDS` (the type row) or by a rule's id (`rule:` + its selector, the
+// row of a rule whose features Python drew), in `cdsDrawn`.
+const legendPanelSetup = async ({ rules = [], cdsDrawn = '#AABBCC', features = [], cdsRow = 'CDS' } = {}) => {
   const { draftLegendPanelColors, draftLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
   const entries = [
-    { caption: 'CDS', color: '#AABBCC' }, { caption: 'other tRNAs', color: '#111111' },
+    { caption: cdsRow, color: '#AABBCC' }, { caption: 'other tRNAs', color: '#111111' },
     { caption: 'Manual', color: '#010101' }, { caption: 'rRNA', color: '#121212' }
   ];
-  const originalLegendOrder = ['CDS', 'other tRNAs', 'rRNA'];
+  const originalLegendOrder = [cdsRow, 'other tRNAs', 'rRNA'];
   const pythonRows = new Map([
-    ['CDS', { key: 'CDS', color: cdsDrawn }], ['other tRNAs', { key: 'other tRNAs', color: '#111111' }],
+    [cdsRow, { key: cdsRow, color: cdsDrawn }], ['other tRNAs', { key: 'other tRNAs', color: '#111111' }],
     ['rRNA', { key: 'rRNA', color: '#121212' }]
   ]);
   const paletteColors = { ...paletteOf('default'), CDS: '#123456', tRNA: '#333333', rRNA: '#444444' };
@@ -399,8 +401,8 @@ test('the compile gives every track row Python draws its palette color', async (
   }
 });
 
-// Rules of one caption in two colors draw a row per color, each under its own
-// key (tests/fixtures/legend_rule_keys.json), so a rule's row has one color
+// Rules of one caption in two colors draw a row per rule, each under its own
+// rule's id (gbdraw/legend/table.py::rule_row_id), so a rule's row has one color
 // whichever rule a drawn feature takes (OV-347 was one live row for both).
 test('rules of one caption in two colors color a row each', async () => {
   const { draftLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
@@ -408,20 +410,20 @@ test('rules of one caption in two colors color a row each', async () => {
   const psaB = { feat: 'CDS', qual: 'gene', val: 'psaB', color: '#00662c', cap: 'photosystem I' };
   const draft = draftLegendRowColors({
     rules: [psaA, psaB],
-    pythonRows: new Map([['photosystem I [#00662c]', { key: 'photosystem I [#00662c]', color: '#00662c' }]]),
+    pythonRows: new Map([['rule:["CDS","gene","psaB"]', { key: 'rule:["CDS","gene","psaB"]', color: '#00662c' }]]),
     features: [{ type: 'CDS', gene: 'psaA', fill_color: '#54bcf8' }, { type: 'CDS', gene: 'psaB', fill_color: '#00662c' }],
-    originalLegendOrder: ['photosystem I [#00662c]', 'other proteins'],
+    originalLegendOrder: ['rule:["CDS","gene","psaB"]', 'other proteins'],
     paletteColors: { CDS: '#54bcf8' }, drawnTracks: []
   });
-  assert.deepEqual(draft.ruleCaptions, ['photosystem I [#ff0000]', 'photosystem I [#00662c]']);
+  assert.deepEqual(draft.ruleCaptions, ['rule:["CDS","gene","psaA"]', 'rule:["CDS","gene","psaB"]']);
   assert.deepEqual(draft.ruleCaptions.map(draft.colorOf), ['#ff0000', '#00662c']);
   assert.equal(draft.colorOf('photosystem I'), null);
 });
 
 // Review 2: a Legend row that a Specific color rule draws keeps the rule's
-// color, also when its caption names a palette key (a rule captioned CDS
-// whose color Python drew in the CDS row): the compile gives it the rule's
-// color, and the panel does not report it.
+// color, also when its caption names a palette key (a rule captioned CDS that
+// takes every CDS feature, whose row Python drew under the rule's id): the
+// compile gives it the rule's color, and the panel does not report it.
 // The drawn CDS features with the rule's match known, as the rule preparation records them.
 const drawnCdsFeatures = async (rule, matched) => {
   const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
@@ -431,10 +433,11 @@ const drawnCdsFeatures = async (rule, matched) => {
 };
 test('a palette change leaves a Legend row that a rule draws', async () => {
   const rule = { feat: 'CDS', qual: 'product', val: '.', color: '#00aa00', cap: 'CDS' };
-  const { panel, compiled } = await legendPanelSetup({ rules: [rule], cdsDrawn: '#00aa00', features: await drawnCdsFeatures(rule, true) });
+  const ruleRow = 'rule:["CDS","product","."]';
+  const { panel, compiled } = await legendPanelSetup({ rules: [rule], cdsDrawn: '#00aa00', features: await drawnCdsFeatures(rule, true), cdsRow: ruleRow });
   // The panel shows the rule's color, as the compile does (OV-282: no row holds a copy of it).
-  assert.deepEqual([...panel.listed], [['CDS', '#00aa00'], ['other tRNAs', '#333333']]);
-  assert.equal(compiled.colorOf('CDS'), '#00aa00');
+  assert.deepEqual([...panel.listed], [[ruleRow, '#00aa00'], ['other tRNAs', '#333333']]);
+  assert.equal(compiled.colorOf(ruleRow), '#00aa00');
 });
 
 // OV-1988: a rule captioned CDS in the CDS row's color that colors no drawn
@@ -445,9 +448,11 @@ test('a palette change recolors the CDS row a rule names when the rule colors no
   const { panel, compiled } = await legendPanelSetup({ rules: [rule], cdsDrawn: '#00aa00', features: await drawnCdsFeatures(rule, false) });
   assert.equal(compiled.colorOf('CDS'), '#123456');
   assert.deepEqual([...panel.listed], [['CDS', '#123456'], ['other tRNAs', '#333333']]);
-  // The unknown-match fallback: while a drawn feature's match is unknown, live keeps the rule's color.
-  const pending = await legendPanelSetup({ rules: [rule], cdsDrawn: '#00aa00', features: [{ type: 'CDS', fill_color: '#00aa00' }] });
-  assert.equal(pending.compiled.colorOf('CDS'), '#00aa00');
+  // The unknown-match fallback: while a drawn feature's match is unknown, live keeps the rule's color on the
+  // rule's row Python drew.
+  const ruleRow = 'rule:["CDS","locus_tag","^HIDDEN$"]';
+  const pending = await legendPanelSetup({ rules: [rule], cdsDrawn: '#00aa00', features: [{ type: 'CDS', fill_color: '#00aa00' }], cdsRow: ruleRow });
+  assert.equal(pending.compiled.colorOf(ruleRow), '#00aa00');
 });
 
 // OV-527: a hand-edited Session may name a palette `constructor` or `__proto__`;

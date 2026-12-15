@@ -35,9 +35,9 @@ const evaluateRules = async ({ features: payloads, rules, kind }) => {
 };
 
 const setup = ({
-  siblings, features = featuresOf(['p', 'p', 'p', 'p']), savedRules = [savedRule], commit = async () => true,
+  features = featuresOf(['p', 'p', 'p', 'p']), savedRules = [savedRule], commit = async () => true,
   userColors = {}, queued = false, appliedColors = { CDS: '#cccccc' }, existing = null
-}) => {
+} = {}) => {
   /** @type {string[]} */
   const stages = [];
   /** @type {string[] | null} */
@@ -124,7 +124,6 @@ const setup = ({
     },
     countFeaturesMatchingRule: () => 0, findExistingColorForCaption: () => existing,
     findFeaturesWithSameDisplayedLabel: () => [], findFeaturesWithSameIndividualLabel: () => [],
-    findFeaturesWithSameLegendItem: (feature) => (siblings ? features.filter((other) => other !== feature) : []),
     findMatchingRegexRule: () => null, getDisplayedFeatureLabel: () => '',
     getIndividualFeatureLabel: (feature) => feature.qualifiers.product[0],
     effectiveLegendCaptions: () => () => 'CDS',
@@ -157,7 +156,7 @@ const setup = ({
 };
 
 test('a popup color pick opens the scope dialog after the History capture alone', async () => {
-  const { stages, preparation, pick, dialogStages, featureStyleScopeDialog } = setup({ siblings: true });
+  const { stages, preparation, pick, dialogStages, featureStyleScopeDialog } = setup();
   assert.equal(await preparation.prepare([savedRule]), true);
   stages.length = 0;
   await pick('#123456');
@@ -169,7 +168,7 @@ test('a popup color pick opens the scope dialog after the History capture alone'
 // scope dialog's "Use existing color" offers the color the CDS row shows (the
 // new palette's, `displayedLegendRowColors`), not the swatch it recorded.
 test('Use existing color offers the palette color a palette row shows after a palette switch', async () => {
-  const setup_ = setup({ siblings: true, savedRules: [], appliedColors: {} });
+  const setup_ = setup({ savedRules: [], appliedColors: {} });
   const legendRow = { getAttribute: (name) => ({ 'data-legend-key': 'CDS' })[name] ?? null, hasAttribute: (name) => name === 'data-legend-key',
     localName: 'g', querySelector: () => null, querySelectorAll: () => [swatch], children: [] };
   const swatch = { getAttribute: (name) => (name === 'fill' ? '#cccccc' : null), hasAttribute: (name) => name === 'fill',
@@ -199,7 +198,7 @@ for (const [name, ruleType, shown, written] of [
 ]) {
   test(`Use existing into a palette rule's row: a feature ${name}`, async () => {
     const rule = { feat: ruleType, qual: 'product', val: '^p9$', color: TYPE_COLOR_VALUE, cap: 'Ribosomal' };
-    const setup_ = setup({ siblings: true, savedRules: [rule], appliedColors: { CDS: '#cccccc', rRNA: '#71ee7d' }, existing: { rule, color: rule.color } });
+    const setup_ = setup({ savedRules: [rule], appliedColors: { CDS: '#cccccc', rRNA: '#71ee7d' }, existing: { rule, color: rule.color } });
     assert.equal(await setup_.preparation.prepare([rule]), true);
     await setup_.pick('#123456');
     assert.equal(setup_.featureStyleScopeDialog.existingCaptionColor, shown, 'the swatch is the row\'s color, never the value');
@@ -209,7 +208,7 @@ for (const [name, ruleType, shown, written] of [
 }
 
 test('a popup color pick without a dialog prepares the rules it commits', async () => {
-  const { stages, preparation, pick, dialogStages } = setup({ siblings: false });
+  const { stages, preparation, pick, dialogStages } = setup({ features: featuresOf(['p']) });
   assert.equal(await preparation.prepare([savedRule]), true);
   stages.length = 0;
   await pick('#123456');
@@ -227,7 +226,7 @@ for (const [name, run, dialogOf] of [
   ['a popup fill reset', (setup_) => setup_.reset(), (setup_) => setup_.resetColorDialog]
 ]) {
   test(`${name} opens its dialog after the History capture alone`, async () => {
-    const setup_ = setup({ siblings: true });
+    const setup_ = setup();
     assert.equal(await setup_.preparation.prepare([savedRule]), true);
     setup_.stages.length = 0;
     await run(setup_);
@@ -251,7 +250,7 @@ for (const [name, open, dialogOf, choice, savedRules] of [
     let release = () => {};
     let gated = false;
     const setup_ = setup({
-      siblings: true, savedRules,
+      savedRules,
       commit: () => (gated ? new Promise((resolve) => { release = resolve; }) : Promise.resolve(true))
     });
     assert.equal(await setup_.preparation.prepare(savedRules), true);
@@ -295,7 +294,7 @@ for (const [name, open, dialogOf, choice, savedRules] of [
   test(`a popup ${name} dialog stays open and ready when its choice fails`, async () => {
     let fail = false;
     const setup_ = setup({
-      siblings: true, savedRules,
+      savedRules,
       commit: () => (fail ? Promise.reject(new Error('commit failed')) : Promise.resolve(true))
     });
     setup_.state.errorLog = { value: null };
@@ -316,7 +315,7 @@ for (const [name, open, dialogOf, choice, savedRules] of [
 // the feature type's default color as one History step; it writes no rule.
 // Q1 B (Owner 2026-10-09): also while a palette is queued.
 for (const queued of [false, true]) test(`Apply to all on a palette row sets the default color as one History step and commits no rule${queued ? ' (palette queued)' : ''}`, async () => {
-  const setup_ = setup({ siblings: true, savedRules: [], queued });
+  const setup_ = setup({ savedRules: [], queued });
   setup_.state.legendColorOverrides.CDS = '#999999';
   assert.equal(await setup_.preparation.prepare([]), true);
   await setup_.pick('#123456');
@@ -347,7 +346,7 @@ for (const queued of [false, true]) test(`Apply to all on a palette row sets the
 });
 
 test('the scope dialog of a palette row names the user default color it replaces', async () => {
-  const setup_ = setup({ siblings: true, savedRules: [], userColors: { CDS: '#aaaaaa' } });
+  const setup_ = setup({ savedRules: [], userColors: { CDS: '#aaaaaa' } });
   assert.equal(await setup_.preparation.prepare([]), true);
   await setup_.pick('#123456');
   assert.deepEqual(setup_.featureStyleScopeDialog.defaultColorChanges, [{ type: 'CDS', replacedColor: '#aaaaaa' }]);
@@ -356,7 +355,7 @@ test('the scope dialog of a palette row names the user default color it replaces
 // A rule draws one of the row's features (p3): "Apply to all" writes
 // per-feature rules, as before D-15.
 test('Apply to all on a row a rule draws a feature of keeps writing rules', async () => {
-  const setup_ = setup({ siblings: true, savedRules: [savedRule] });
+  const setup_ = setup({ savedRules: [savedRule] });
   assert.equal(await setup_.preparation.prepare([savedRule]), true);
   await setup_.pick('#123456');
   assert.deepEqual(setup_.featureStyleScopeDialog.defaultColorChanges, []);
@@ -371,7 +370,7 @@ test('Apply to all on a row a rule draws a feature of keeps writing rules', asyn
 // when the saved rules change before the choice (here the rule goes away),
 // "Apply to all" still writes rules instead of a default color.
 test('Apply to all follows the dialog: no default-color line at open keeps the rule path', async () => {
-  const setup_ = setup({ siblings: true, savedRules: [savedRule] });
+  const setup_ = setup({ savedRules: [savedRule] });
   await setup_.pick('#123456');
   assert.equal(setup_.featureStyleScopeDialog.show, true);
   assert.deepEqual(setup_.featureStyleScopeDialog.defaultColorChanges, []);
@@ -387,7 +386,7 @@ test('Apply to all follows the dialog: no default-color line at open keeps the r
 // popup's current color for a feature is the applied palette's color, as
 // Generate draws it (a Legend rename carries it into its dialog).
 test('with the default color Auto, the popup reads the applied palette color', async () => {
-  const setup_ = setup({ siblings: true, savedRules: [], appliedColors: { CDS: null } });
+  const setup_ = setup({ savedRules: [], appliedColors: { CDS: null } });
   setup_.state.paletteDefinitions.value.default.CDS = '#5b8fd1';
   setup_.state.currentColors.value = { CDS: null };
   await setup_.rename('Renamed');
@@ -400,7 +399,7 @@ test('with the default color Auto, the popup reads the applied palette color', a
 // draws it.
 test('the popup Reset fill color after Auto resets to the applied palette color', async () => {
   const clickedRule = { feat: 'CDS', qual: 'hash', val: 'f0', color: '#222222', cap: 'p0' };
-  const setup_ = setup({ siblings: true, savedRules: [clickedRule], appliedColors: { CDS: null } });
+  const setup_ = setup({ savedRules: [clickedRule], appliedColors: { CDS: null } });
   setup_.state.currentColors.value = { CDS: null };
   setup_.state.svgContainer.value = { querySelector: () => null };
   assert.equal(await setup_.preparation.prepare([clickedRule]), true);

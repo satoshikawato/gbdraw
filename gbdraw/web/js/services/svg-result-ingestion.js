@@ -2,8 +2,10 @@
 /** @import { FeatureCatalogAdmission } from './feature-catalog.js' */
 /** @import { FeatureRowKeys, LegendRowReach, PythonLegendKey, PythonLegendRow, RenderedFeatureId } from './legend-svg.js' */
 /** @import { RenderedIdentityCollection } from './session-feature-metadata.js' */
-/** @import { FeatureTypeColors, LegendRowFeature, ResultRenderedFeatures, SpecificColorRule } from './specific-color-rules.js' */
+/** @import { FeatureTypeColors, LegendRowFeature, SpecificColorRule } from './specific-color-rules.js' */
 /** @import { SvgSanitizer } from './svg-sanitization.js' */
+/** @import { LegendRuleRowRekey } from './session-drawings-upgrade.js' */
+import { ruleRowTargets } from './session-drawings-upgrade.js';
 /** @import { LabelSourceRow } from './preview-affordances.js' */
 /** @import { DecodedSvgDocument, HeldSegment } from './current-worker-result-source.js' */
 import {
@@ -17,9 +19,11 @@ import {
   isAutoFeatureUnderlay
 } from './feature-dom.js';
 import {
+  drawnLegendRowKey,
   drawnLegendRowName,
   getAllFeatureLegendGroups,
   getLegendEntrySwatch as legendSwatch,
+  legendRowKeys,
   legendRowsFeatureStrokes,
   legendRowName,
   legendRowShown,
@@ -43,8 +47,8 @@ import {
 import { legendEntryKey } from './drawing/paint.js';
 import { isCurrentWorkerGenerationResponse, SEGMENTS } from './current-worker-result-source.js';
 import { diagnosticError } from '../utils/error-normalization.js';
-import { drawnLegendNames } from './legend-row-names.js';
-import { captionedRuleRows, drawnFeatureRowKeys, otherFeatureRowKey, resultLegendRowContexts } from './specific-color-rules.js';
+import { drawnLegendNames, legendRowIdentity } from './legend-row-names.js';
+import { drawnFeatureRowKeys, otherFeatureRowKey, resultLegendRowContexts } from './specific-color-rules.js';
 import { sanitizeSvgContent, unwrapSvgFragment, wrapSvgFragment } from './svg-sanitization.js';
 import { LEGEND_ORDER_RECORD, RESULT_BASE_SELECTOR, resultBaseAttribute } from './result-paint-bases.js';
 import { serializeCleanSvg } from './svg-serialization.js';
@@ -152,9 +156,10 @@ const text = (value) => String(value ?? '').trim();
 
 /**
  * What a Legend row stroke reaches in one Result: the editor intent's lists,
- * and the row each feature the Result draws is in, keyed against Python's rows
- * of the Result the executor styles (`pythonLegendRows`, read once per pass).
- * @typedef {LegendRowReach & { featureRows: (pythonRows: ReadonlyMap<PythonLegendKey, PythonLegendRow>) => FeatureRowKeys }} LegendStrokeReach
+ * and the row each feature the Result draws is in, by the row's key, read
+ * when a stroke reaches features (a rule row's key is the rule's id, which
+ * does not depend on Python's rows).
+ * @typedef {LegendRowReach & { featureRows: () => FeatureRowKeys }} LegendStrokeReach
  */
 
 /**
@@ -240,8 +245,13 @@ const text = (value) => String(value ?? '').trim();
 /** @typedef {SvgAdmissionRuntime & { mutationPlan: SvgMutationPlan }} CurrentSessionAdmissionOptions */
 
 /**
+ * `ruleRowRekeys`: the rows of the Legend whose edits Python's conversion of a
+ * Session 27-39 moved to the ids of their rules; each Result's rows move with
+ * them after `transformSvg` (`rekeySavedRuleRows`, as a current Session's
+ * Results do in `createSavedResultPlan`).
  * @typedef {SvgAdmissionRuntime & {
- *   transformSvg?: SvgResultTransform | null
+ *   transformSvg?: SvgResultTransform | null,
+ *   ruleRowRekeys?: readonly LegendRuleRowRekey[]
  * }} LegacyImportAdmissionOptions
  */
 
@@ -1032,7 +1042,7 @@ const nameLegendRows = (svg) => {
     /** @type {Map<string, string>} A name and swatch, and the key of the row that draws them. */
     const seen = new Map();
     const rows = all.filter(legendRowShown).filter((row) => {
-      const identity = JSON.stringify([legendRowName(row), legendRowSwatch(row)]);
+      const identity = legendRowIdentity({ name: legendRowName(row), swatch: legendRowSwatch(row) });
       const into = seen.get(identity);
       if (into === undefined) return Boolean(seen.set(identity, pythonLegendKey(row)));
       row.setAttribute('display', 'none');
@@ -1060,6 +1070,40 @@ const unmergeLegendRow = (row) => {
   if (!row.hasAttribute(LEGEND_MERGED_ROW)) return;
   row.removeAttribute(LEGEND_MERGED_ROW);
   row.removeAttribute('display');
+};
+
+// The keys a rename or a delete of one key edits (D-45, D-49): every row of the
+// drawn row the key names, merged as the naming pass merges the Result's rows
+// before the row edits (`nameLegendRows`, read by `legendRowKeys`), as Python
+// reads a key in its drawing before them. Python's edited drawing hides the
+// members of a merged row without the merge mark, so they are read on a copy
+// of the Legend without the editor's rows, with Python's values back except
+// the swatch colors and strokes this pass painted, built once per pass that
+// renames or deletes, before its row edits.
+/** @param {LazyMutationIndex} index @returns {(key: PythonLegendKey) => PythonLegendKey[]} */
+const uneditedLegendRowKeys = (index) => {
+  const copy = uneditedLegendCopy(index);
+  return (key) => (copy ? legendRowKeys(copy, drawnLegendRowKey(copy, key)) : [key]);
+};
+
+/** @param {LazyMutationIndex} index @returns {SVGSVGElement | null} */
+const uneditedLegendCopy = ({ svg, painted }) => {
+  const legend = svg.querySelector('#legend');
+  if (!legend) return null;
+  const copy = /** @type {SVGSVGElement} */ (svg.cloneNode(false));
+  copy.appendChild(legend.cloneNode(true));
+  const rows = copy.querySelectorAll('g[data-legend-key]');
+  /** @type {Map<Element, Set<string>>} */
+  const swatches = new Map();
+  legend.querySelectorAll('g[data-legend-key]').forEach((row, at) => {
+    const [swatch, copied] = [legendSwatch(row), legendSwatch(rows[at])];
+    const names = swatch && painted.get(swatch);
+    if (names && copied) swatches.set(copied, names);
+  });
+  copy.querySelectorAll('g[data-legend-owner]').forEach((row) => row.remove());
+  restorePaintBases(copy, RESULT_PAINT_DOMAINS, swatches);
+  nameLegendRows(copy);
+  return copy;
 };
 
 // An added row's key and name: `data-legend-name` only where the name is not
@@ -1275,6 +1319,43 @@ const renamedLegendRows = (index, { from, allowMissing }, renames, mayBeAbsent) 
   return otherRows.length > 0 ? otherRows : requireLegendEntries(index, from, { allowMissing }, mayBeAbsent);
 };
 
+// The renames and the deletes of one pass. Returns whether a row's key or
+// display changed.
+/**
+ * @param {LazyMutationIndex} index
+ * @param {Pick<SvgMutationOperations, 'legendRenames' | 'legendDeletes'>} operations
+ * @param {((caption: string) => boolean) | undefined} mayBeAbsent
+ */
+const applyLegendRowEdits = (index, operations, mayBeAbsent) => {
+  let changed = false;
+  // A rename keeps the row in place and Python's key as a record; the Legend
+  // layout then places every row in the Legend's order, as Python does (OV-156).
+  // A rename or a delete of a merged row's key edits each of its rows; a row a
+  // rename of its own names keeps that rename.
+  const expands = operations.legendRenames.length > 0 || operations.legendDeletes.some(({ retire = false }) => !retire);
+  const members = expands ? uneditedLegendRowKeys(index) : (/** @type {PythonLegendKey} */ key) => [key];
+  const renamed = new Set(operations.legendRenames.map((rename) => rename.from));
+  operations.legendRenames.forEach(({ from, to, allowMissing }) => {
+    members(/** @type {PythonLegendKey} */ (from)).filter((key) => key === from || !renamed.has(key)).forEach((key) => {
+      renamedLegendRows(index, { from: key, allowMissing }, operations.legendRenames, mayBeAbsent).forEach((entry) => {
+        changed = setPaintAttribute(index, entry, 'data-legend-key', to) || changed;
+      });
+    });
+  });
+  // A delete hides the row and keeps it with Python's key, so a reconcile
+  // without the delete shows it in its place.
+  // A rule commit's retired row (`retire`) stays hidden, with no record, until
+  // Python draws the Legend again; it alone leaves the row it was merged into.
+  operations.legendDeletes.forEach(({ caption, allowMissing, retire = false }) => {
+    (retire ? [caption] : members(caption)).flatMap((key) => requireLegendEntries(index, key, { allowMissing })).forEach((entry) => {
+      unmergeLegendRow(entry);
+      changed = (retire ? setAttributeIfDifferent(entry, 'display', 'none') : setPaintAttribute(index, entry, 'display', 'none'))
+        || changed;
+    });
+  });
+  return changed;
+};
+
 // `mayBeAbsent(caption)` says whether Python's Legend row facts let a required row
 // be missing from this Result (OV-63). Fills, strokes, renames, and deletes
 // address a row of Python's by Python's key; an addition and its styles address
@@ -1364,24 +1445,7 @@ const applyLegendOperations = (index, operations, {
   });
   // Read after this pass added its rows, as the feature popup reads the displayed Result.
   applyLegendStrokes(index, operations.legendStrokes, requireRow);
-  // A rename keeps the row in place and Python's key as a record; the Legend
-  // layout then places every row in the Legend's order, as Python does (OV-156).
-  operations.legendRenames.forEach(({ from, to, allowMissing }) => {
-    renamedLegendRows(index, { from, allowMissing }, operations.legendRenames, mayBeAbsent).forEach((entry) => {
-      changed = setPaintAttribute(index, entry, 'data-legend-key', to) || changed;
-    });
-  });
-  // A delete hides the row and keeps it with Python's key, so a reconcile
-  // without the delete shows it in its place.
-  // A rule commit's retired row (`retire`) stays hidden, with no record, until
-  // Python draws the Legend again.
-  operations.legendDeletes.forEach(({ caption, allowMissing, retire = false }) => {
-    requireLegendEntries(index, caption, { allowMissing }).forEach((entry) => {
-      unmergeLegendRow(entry);
-      changed = (retire ? setAttributeIfDifferent(entry, 'display', 'none') : setPaintAttribute(index, entry, 'display', 'none'))
-        || changed;
-    });
-  });
+  changed = applyLegendRowEdits(index, operations, mayBeAbsent) || changed;
   // The edited Legend order is replayed last, over the renderer's slots (D-08).
   // A displayed batch Result that already follows it keeps its order, so the
   // entries only that Result draws keep their places (B18).
@@ -1439,7 +1503,7 @@ const legendStrokeRowsOf = (index, strokes) => {
     featureRows: ({ featureRows }) => {
       const known = keyed.get(featureRows);
       if (known) return known;
-      const keys = new Map(featureRows(pythonRows));
+      const keys = new Map(featureRows());
       const rows = [...index.features().keys()].map((id) => /** @type {const} */ ([/** @type {RenderedFeatureId} */ (id), keys.get(/** @type {RenderedFeatureId} */ (id))]));
       keyed.set(featureRows, rows);
       return rows;
@@ -1576,8 +1640,8 @@ export const reconcileMountedResult = (svg, operations, { resultIndex = 0, domai
  * @property {string[]} originalLegendOrder The captions of the rows Python drew (the Legend inventory).
  * @property {readonly Partial<SpecificColorRule>[]} rules The color rules the mode's drawing loads, read as saved rules.
  * @property {FeatureTypeColors} palette The drawing's type colors, in which its Results' rule rows are keyed.
- * @property {ReadonlyMap<PythonLegendKey, PythonLegendKey>} [legendRekeys] The rule rows whose key that reading
- *   changes (`savedRuleRowRekeys`, F2), old key to new; the other fields are already under the new keys.
+ * @property {readonly LegendRuleRowRekey[]} [ruleRowRekeys] The rows of the mode's Legend that Load moved to the ids
+ *   of their rules (`sessionLegendEditsByRuleRowId`); the other fields are already under the ids.
  * @property {'circular' | 'linear'} mode
  * @property {boolean} resultsRecordPythonPaint The Session's Results carry records of Python's paint
  *   (`SourceFacts`, read from the file's own version: a Session 27-44 Python converted saved none).
@@ -1820,58 +1884,56 @@ const recordSavedLegendKeys = (svg, renames) => {
   return recorded;
 };
 
-// F2: a rule row whose key the reading of the saved captions changes (a
-// caption saved with its own color ID whose rule is the only rule of that
-// caption) shows its old key in the saved figure. Load moves the row to its
-// new key, as it moves the edits stored under it (`rekeyLegendRecords`), and
-// draws the names. A rename's record of the old key moves with it. Returns
-// whether it moved a row.
-/** @param {SvgResultRoot} svg @param {ReadonlyMap<PythonLegendKey, PythonLegendKey>} rekeyed @returns {boolean} */
-const rekeySavedRuleRows = (svg, rekeyed) => {
-  const lookup = /** @type {ReadonlyMap<string, string>} */ (rekeyed);
+// A Session 46-50 Result drew a color rule's row under the key the Session's
+// Legend edits name (`caption` or `caption [fill]`); Load moved those edits to
+// the ids of the rules that draw the row now (`sessionLegendEditsByRuleRowId`).
+// The saved row moves with them: its key (and a rename's record of it) is the
+// first rule's id (the caption when the row also stays a renderer row, `kept`),
+// and each further rule gets a copy of the row right after it under its own
+// id; each row whose key is not the caption is named by it, so the naming pass
+// merges the copies into the row (D-28) as a Generate draws the rules' rows
+// (OV-4384), and every rule's row is a row the Result holds. Python's recorded order lists the ids in the key's place.
+// Returns whether it moved a row.
+/** @param {SvgResultRoot} svg @param {readonly LegendRuleRowRekey[]} rekeys @returns {boolean} */
+const rekeySavedRuleRows = (svg, rekeys) => {
+  const byKey = new Map(rekeys.map((rekey) => [rekey.fromKey, rekey]));
+  const keyRecord = resultBaseAttribute('data-legend-key');
   let moved = false;
-  getAllFeatureLegendGroups(svg).flatMap((group) => Array.from(group.querySelectorAll('g[data-legend-key]'))).forEach((row) => {
-    ['data-legend-key', resultBaseAttribute('data-legend-key')].forEach((attribute) => {
-      const to = lookup.get(text(row.getAttribute(attribute)));
-      if (to === undefined) return;
-      row.setAttribute(attribute, to);
+  getAllFeatureLegendGroups(svg).forEach((group) => {
+    Array.from(group.querySelectorAll('g[data-legend-key]')).forEach((row) => {
+      const rekey = byKey.get(pythonLegendKey(row));
+      if (!rekey || rekey.toKeys.length === 0) return;
+      const keyAttribute = row.hasAttribute(keyRecord) ? keyRecord : 'data-legend-key';
+      // A row of the move with no name of its own is named by the rules' caption where that is not its key, as
+      // Python's writer names a rule's row (`write_legend_row_names`); a renamed row shows its name.
+      /** @param {Element} target @param {string} key */
+      const keyRow = (target, key) => {
+        if (!target.hasAttribute('data-legend-name') && !target.hasAttribute(keyRecord) && rekey.name !== key) {
+          target.setAttribute('data-legend-name', rekey.name);
+        }
+        target.setAttribute(keyAttribute, key);
+      };
+      const [first, ...further] = ruleRowTargets(rekey);
+      keyRow(row, first);
+      let after = row;
+      further.forEach((key) => {
+        const copy = /** @type {Element} */ (row.cloneNode(true));
+        keyRow(copy, key);
+        const siblings = Array.from(/** @type {Element} */ (after.parentElement).children);
+        /** @type {Element} */ (after.parentElement).insertBefore(copy, siblings[siblings.indexOf(after) + 1] ?? null);
+        after = copy;
+      });
       moved = true;
     });
+    const order = recordedGroupOrder(group);
+    if (order && order.some((key) => byKey.has(key))) {
+      group.setAttribute(LEGEND_ORDER_RECORD, JSON.stringify(order.flatMap((key) => {
+        const rekey = byKey.get(key);
+        return rekey && rekey.toKeys.length > 0 ? ruleRowTargets(rekey) : [key];
+      })));
+    }
   });
   return moved && (nameLegendRows(svg), true);
-};
-
-// D-19: a build of first-parent main (fe6861f0 to this naming rule) drew a
-// color rule's row under its key, `Complex IV [#ffe700]` or `tRNA [#ff0000]`,
-// as the row's text and wrote no `data-legend-name`. Load names such a row
-// once, as Python names it now: the row whose key the key mirror allocates to
-// a loaded rule takes that rule's caption as its name, and the naming pass
-// draws the names. The key stays, so the edits saved under it stay on the row.
-// A row that has a name, or shows a rename, keeps it. The rows are keyed in
-// what the Result draws: its Legend state (`resultLegendRowContexts`) of its
-// rendered features, the saved type colors, and its own rows. Returns whether
-// it named a row.
-const SAVED_COLOR_ID = / \[(?:#[0-9a-f]{6}|none)\]/;
-/**
- * @param {SvgResultRoot} svg @param {SavedResultEdits} edits
- * @param {ResultRenderedFeatures | undefined} rendered The Result's rendered features (none without a catalog).
- * @returns {boolean}
- */
-const nameSavedRuleRows = (svg, edits, rendered) => {
-  const [context] = resultLegendRowContexts({ rules: edits.rules, originalLegendOrder: edits.originalLegendOrder },
-    { renderedFeaturesByResult: [rendered], palette: edits.palette, pythonRowsByResult: [pythonLegendRows(svg)] });
-  /** @type {Map<string, string>} */
-  const names = new Map(captionedRuleRows(context).map((row) => [row.key, row.name]));
-  const keyRecord = resultBaseAttribute('data-legend-key');
-  let named = false;
-  namedLegends(svg).flatMap((legend) => Array.from(legend.querySelectorAll('g[data-legend-key]'))).forEach((row) => {
-    const key = pythonLegendKey(row);
-    const name = names.get(key);
-    if (!name || name === key || row.hasAttribute('data-legend-name') || row.hasAttribute(keyRecord)) return;
-    row.setAttribute('data-legend-name', name);
-    named = true;
-  });
-  return named && (nameLegendRows(svg), true);
 };
 
 /**
@@ -1888,9 +1950,9 @@ const nameSavedRuleRows = (svg, edits, rendered) => {
  * Session 27-44, `SourceFacts`), the records of the edits it shows
  * (`recordSavedEditBases`);
  * for each Result the records of Python's key on the rows a Session
- * renamed without one (`recordSavedLegendKeys`); and for each Result whose
- * text shows a color ID while the Session has captioned color rules, the names
- * of its rule rows (`nameSavedRuleRows`).
+ * renamed without one (`recordSavedLegendKeys`); and for each Result of a
+ * Session 46-50 whose Legend's rule rows Load moved to their rules' ids, the
+ * move of its rows (`rekeySavedRuleRows`).
  * @param {readonly { content?: unknown }[]} results
  * @param {FeatureCatalogAdmission} catalogAdmission
  * @param {SavedResultEdits | null} edits
@@ -1907,15 +1969,19 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
   const normalizes = (/** @type {{ content?: unknown }} */ result) => Boolean(legacy?.applies(result?.content));
   const legacyNormalizationCount = results.filter(normalizes).length;
   const renames = edits ? savedLegendRenames(edits) : new Map();
-  const captioned = Boolean(edits?.rules.some((rule) => text(rule.cap)));
-  const namesRuleRows = (/** @type {{ content?: unknown }} */ result) => captioned && SAVED_COLOR_ID.test(String(result?.content ?? ''));
-  const rekeyed = edits?.legendRekeys ?? new Map();
+  const rekeys = edits?.ruleRowRekeys ?? [];
+  // A Result holds a row of a re-key only when its text holds the key, as its
+  // rows and order record write it; a key with a character those may escape
+  // (or not printable ASCII) may be written otherwise, so its Result is parsed.
+  const holdsRekeyedRow = (/** @type {{ content?: unknown }} */ result) => rekeys.some(({ fromKey }) => (
+    /[^ !#-%(-;=?-[\]-~]/.test(fromKey) || String(result?.content ?? '').includes(fromKey)
+  ));
   // The rows' label source texts (`labelSources`), and a Result an older build
   // saved with the label binder's marks (OV-3848).
   const recordsLabels = (/** @type {{ content?: unknown }} */ result, /** @type {number} */ resultIndex) => (
     labelSources.has(resultIndex) || String(result?.content ?? '').includes(LABEL_EDITABLE_ATTRIBUTE)
   );
-  if (legacyNormalizationCount === 0 && renames.size === 0 && !needsRecords && rekeyed.size === 0 && !results.some(namesRuleRows)
+  if (legacyNormalizationCount === 0 && renames.size === 0 && !needsRecords && !results.some(holdsRekeyedRow)
     && !results.some(recordsLabels)) {
     return createEmptySvgMutationPlan(results.length);
   }
@@ -1927,18 +1993,14 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
       // The records find a row by the key the normalized Legend shows, so the
       // normalization comes first, then the re-key of the rows whose stored
       // edits Load moved; the paint records find a renamed row by the key it
-      // shows, so they come before the key records. The names read Python's
-      // fills and the renamed rows, so they come last.
+      // shows, so they come before the key records.
       const transforms = [
         ...(legacy && normalizes(result) ? [legacy.transform] : []),
-        ...(rekeyed.size > 0 ? [(/** @type {SvgResultRoot} */ svg) => rekeySavedRuleRows(svg, rekeyed)] : []),
+        ...(holdsRekeyedRow(result) ? [(/** @type {SvgResultRoot} */ svg) => rekeySavedRuleRows(svg, rekeys)] : []),
         ...(needsRecords
           ? [(/** @type {SvgResultRoot} */ svg) => recordSavedEditBases(svg, { resultIndex, catalogAdmission, edits: savedEdits })]
           : []),
         ...(renames.size > 0 ? [(/** @type {SvgResultRoot} */ svg) => recordSavedLegendKeys(svg, renames)] : []),
-        ...(namesRuleRows(result)
-          ? [(/** @type {SvgResultRoot} */ svg) => nameSavedRuleRows(svg, savedEdits, catalogAdmission.renderedFeaturesByResult[resultIndex])]
-          : []),
         ...(recordsLabels(result, resultIndex)
           ? [(/** @type {SvgResultRoot} */ svg) => recordLabelSourceTexts(svg, labelSources.get(resultIndex) ?? new Map())]
           : [])
@@ -2152,13 +2214,20 @@ export const admitLegacyImportedResults = (
     sanitizer = globalThis.DOMPurify || globalThis.window?.DOMPurify,
     parser = globalThis.DOMParser || globalThis.window?.DOMParser,
     transformSvg = null,
-    selectedFeatureTypes = null
+    selectedFeatureTypes = null,
+    ruleRowRekeys = []
   } = {}
 ) => {
   const { results, sourceClass } = requireSource(
     source,
     SVG_RESULT_SOURCE_CLASSES.LEGACY_IMPORT
   );
+  // The normalization first, then the move of the rows, as `createSavedResultPlan` orders them.
+  /** @type {SvgResultTransform | null} */
+  const transform = ruleRowRekeys.length === 0 ? transformSvg : (svg, context) => {
+    if (typeof transformSvg === 'function') transformSvg(svg, context);
+    rekeySavedRuleRows(svg, ruleRowRekeys);
+  };
   const featureTypes = resultFeatureTypes(selectedFeatureTypes);
   recordSessionLifecycleEvent('svg.admission-started', {
     phase: sourceClass,
@@ -2167,7 +2236,7 @@ export const admitLegacyImportedResults = (
   const admitted = results.map((result, resultIndex) => ingestSvgResult(result, {
     sanitizer,
     parser,
-    transformSvg,
+    transformSvg: transform,
     sourceClass,
     resultIndex,
     selectedFeatureTypes: featureTypes

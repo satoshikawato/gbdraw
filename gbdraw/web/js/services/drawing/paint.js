@@ -241,17 +241,19 @@ export const orderLegendRows = (slice, rows, edited) => {
 };
 
 /**
- * Deletes the listed row at `index`: the deleted list keeps it.
+ * Deletes the listed rows at `indexes` (a drawn row and the rows merged into
+ * it): the deleted list keeps them, in that order.
  * @param {PaintSlice} slice
- * @param {number} index
+ * @param {readonly number[]} indexes
  * @returns {boolean} Whether a row was deleted.
  */
-export const deleteLegendRow = (slice, index) => {
+export const deleteLegendRows = (slice, indexes) => {
   const { legendEntries, deletedLegendEntries } = membersOf(slice);
-  const entry = legendEntries.value[index];
-  if (!entry) return false;
-  deletedLegendEntries.value = [...deletedLegendEntries.value, { ...entry }];
-  legendEntries.value = legendEntries.value.filter((_, at) => at !== index);
+  const rows = legendEntries.value;
+  const deleted = indexes.filter((index) => rows[index]);
+  if (deleted.length === 0) return false;
+  deletedLegendEntries.value = [...deletedLegendEntries.value, ...deleted.map((index) => ({ ...rows[index] }))];
+  legendEntries.value = rows.filter((_, at) => !deleted.includes(at));
   return true;
 };
 
@@ -364,6 +366,23 @@ export const retireLegendPaint = (slice, keys) => {
   if (dormant.length !== dormantLegendEntries.value.length) dormantLegendEntries.value = dormant;
   if (renameRetired) legendEntries.value = entries;
   return renameRetired;
+};
+
+/**
+ * THE retirement of the records of rule rows a rule commit or a take-back of Delete settings removes
+ * (`retiredRuleRows`): their color and stroke edits, their renames and dormant renames (`retireLegendPaint`), and
+ * their deletions. A rule added again starts its row without them (V7); History keeps the slice for Undo.
+ * @param {PaintSlice} slice
+ * @param {ReadonlySet<string>} keys
+ */
+export const retireRuleRowRecords = (slice, keys) => {
+  if (keys.size === 0) return;
+  retireLegendPaint(slice, keys);
+  const { deletedLegendEntries } = membersOf(slice);
+  /** @param {unknown} value */
+  const text = (value) => String(value ?? '').trim();
+  const deleted = deletedLegendEntries.value.filter((entry) => !keys.has(text(entry.originalCaption || entry.caption)));
+  if (deleted.length !== deletedLegendEntries.value.length) deletedLegendEntries.value = deleted;
 };
 
 /**
