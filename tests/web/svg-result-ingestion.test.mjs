@@ -2522,7 +2522,7 @@ test('the executor writes a color in the spelling a browser draws, as Python wri
     legendFills: [{ caption: 'CDS', color: legendFill }],
     legendStrokes: [{
       caption: 'CDS', strokeColor, strokeWidth: null,
-      reach: { listedIds: [], namedIds: [], ownStrokeIds: [], featureRows: () => [] }
+      reach: { listedIds: [], namedIds: [], ownStrokes: new Map(), featureRows: () => [] }
     }]
   });
   reconcileMountedResult(mounted, operations('rgba(50%, 128, 128, 50%)', 'rgb(50%, 128, 128)', 'rgb(128., 0, 0)'), { domains });
