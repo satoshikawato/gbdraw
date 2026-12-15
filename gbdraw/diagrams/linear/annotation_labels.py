@@ -88,12 +88,28 @@ ObstacleOwner: TypeAlias = tuple[int, str, int]
 
 
 class LabelObstacle(NamedTuple):
+    # What the obstacle covers: a region label's footprint (its backing when it is backed, else its letters).
     box: Aabb
     owner: ObstacleOwner
     # A piece of a feature label's leader line, which a backed region label may cover (LP-D82).
     leader: bool = False
     # A feature label's source feature, which names it in every assembly of the figure (``FeatureLabelRow``).
     feature: int | None = None
+    # A region label's painted letters (``_region_obstacle``); every other obstacle is letters or lines all over.
+    letters: Aabb | None = None
+
+    def meets(self, footprint: Aabb, letters: Aabb) -> bool:
+        """Whether a region label that covers ``footprint`` with its painted ``letters`` meets this obstacle: its
+        letters meet what this covers, or what it covers meets this one's letters. The one measure of a region
+        label against what is placed before it: two region labels meet where one's backing or letters meet the
+        other's letters, and backing on backing alone is no meeting (white over white hides no letters)."""
+
+        return self.box.intersects(letters) or (self.box if self.letters is None else self.letters).intersects(footprint)
+
+    def translated(self, dx: float, dy: float) -> LabelObstacle:
+        return self._replace(
+            box=self.box.translated(dx, dy), letters=None if self.letters is None else self.letters.translated(dx, dy)
+        )
 
 
 class PlacedAnnotationLabels(NamedTuple):
@@ -106,6 +122,12 @@ class PlacedAnnotationLabels(NamedTuple):
     region_labels: RecordRegionLabels
     rows: tuple[FeatureLabelRow, ...] = ()
     requests: tuple[LabelRoomRequest, ...] = ()
+
+
+def _region_obstacle(label: LinearAnnotationLabel, origin_y: float, owner: ObstacleOwner) -> LabelObstacle:
+    """A placed region label as an obstacle, from its slot's origin: what it covers and its letters."""
+
+    return LabelObstacle(label.footprint.translated(0.0, origin_y), owner, letters=label.ink.translated(0.0, origin_y))
 
 
 def _feature_label_box(label: LinearLabel) -> Aabb:
@@ -244,20 +266,35 @@ def linear_annotation_slot_frame(plan: LinearRecordVerticalPlan, slot_id: str) -
 def _place_along_span(label: LinearAnnotationLabel, origin_y: float, obstacles: Sequence[LabelObstacle], gap: float) -> float:
     """The anchor x for ``label`` (in a slot at ``origin_y``).
 
-    Its own x when what it covers (its letters, or its backing) is clear;
+    Its own x when what it covers (its letters, or its backing) is clear,
+    ``gap`` apart, as ``LabelObstacle.meets`` measures it;
     else, with the label's centre over one of its marks, the x
     ``nearest_fewest_conflicts`` picks. A sorted sweep keeps the conflict
     count O(log B) in the B obstacles in the label's row.
     """
 
     ink = label.footprint.translated(0.0, origin_y)
-    left, right = ink.min_x - label.x, ink.max_x - label.x
-    centre = 0.5 * (left + right)
-    # Open intervals of anchor x that put the letters within ``gap`` of an obstacle in their row.
+    letters = label.ink.translated(0.0, origin_y)
+    centre = 0.5 * (ink.min_x + ink.max_x) - label.x
+
+    def near(box: Aabb, cover: Aabb) -> tuple[float, float] | None:
+        # The open interval of anchor x that puts ``cover`` within ``gap`` of ``box``, when it is in their rows.
+        if box.min_y < cover.max_y + gap and box.max_y > cover.min_y - gap:
+            return box.min_x - gap - (cover.max_x - label.x), box.max_x + gap - (cover.min_x - label.x)
+        return None
+
+    # Per obstacle, the anchor x where the letters come near what it covers or what the label covers comes near its
+    # letters: two intervals that overlap where they both apply (the letters over its letters), so one interval.
     blocked = [
-        (box.min_x - gap - right, box.max_x + gap - left)
-        for box, *_rest in obstacles
-        if box.min_y < ink.max_y + gap and box.max_y > ink.min_y - gap
+        (min(low for low, _high in spans), max(high for _low, high in spans))
+        for obstacle in obstacles
+        if (
+            spans := [
+                span
+                for span in (near(obstacle.box, letters), near(obstacle.box if obstacle.letters is None else obstacle.letters, ink))
+                if span is not None
+            ]
+        )
     ]
     starts = sorted(start for start, _end in blocked)
     ends = sorted(end for _start, end in blocked)
@@ -328,12 +365,13 @@ def _place_inside(
     return None if best is None else label.translated(best[1], best[2])
 
 
-def _hits(box: Aabb, obstacles: Sequence[LabelObstacle]) -> dict[ObstacleOwner, bool]:
-    """The owners of the obstacles ``box`` overlaps, each with whether more than its leader line is hit."""
+def _hits(footprint: Aabb, letters: Aabb, obstacles: Sequence[LabelObstacle]) -> dict[ObstacleOwner, bool]:
+    """The owners of the obstacles a region label covering ``footprint`` with its ``letters`` meets
+    (``LabelObstacle.meets``), each with whether more than its leader line is hit."""
 
     hits: dict[ObstacleOwner, bool] = {}
     for obstacle in obstacles:
-        if obstacle.box.intersects(box):
+        if obstacle.meets(footprint, letters):
             hits[obstacle.owner] = hits.get(obstacle.owner, False) or not obstacle.leader
     return hits
 
@@ -341,7 +379,8 @@ def _hits(box: Aabb, obstacles: Sequence[LabelObstacle]) -> dict[ObstacleOwner, 
 def _conflicts(label: LinearAnnotationLabel, origin_y: float, obstacles: Sequence[LabelObstacle]) -> int:
     """The pairs ``label`` makes: one per obstacle owner its letters overlap."""
 
-    return len(_hits(label.ink.translated(0.0, origin_y), obstacles))
+    letters = label.ink.translated(0.0, origin_y)
+    return len(_hits(letters, letters, obstacles))
 
 
 def _conflict(
@@ -359,7 +398,7 @@ def _conflict(
         frozenset(
             (obstacle.owner[0], obstacle.owner[2])
             for obstacle in obstacles
-            if obstacle.owner[1] == "region" and obstacle.box.intersects(covered)
+            if obstacle.owner[1] == "region" and obstacle.meets(covered, ink)
         ),
         frozenset(
             (obstacle.owner[0], obstacle.feature)
@@ -457,25 +496,31 @@ def _past_region_labels(
     where it meets none. Each move passes every label it met, and a label passed is not met again, so the moves
     end whatever the gap."""
 
-    regions = [obstacle.box for obstacle in obstacles if obstacle.owner[1] == "region"]
+    regions = [obstacle for obstacle in obstacles if obstacle.owner[1] == "region"]
     moved = label
-    while met := [box for box in regions if box.intersects(_next_footprint(moved, origin_y, obstacles, record_index, may_back=may_back))]:
+    while met := [
+        region
+        for region in regions
+        if region.meets(_next_footprint(moved, origin_y, obstacles, record_index, may_back=may_back), moved.ink.translated(0.0, origin_y))
+    ]:
         ink, foot = moved.ink.translated(0.0, origin_y), replace(moved, backed=may_back).footprint.translated(0.0, origin_y)
+        # Its letters ``gap`` past what each label met covers, and what it covers past that label's letters.
+        passed = [(region.box, region.box if region.letters is None else region.letters) for region in met]
         dy = (
-            min(box.min_y for box in met) - max(ink.max_y + gap, foot.max_y)
+            min(min(box.min_y - ink.max_y - gap, letters.min_y - foot.max_y) for box, letters in passed)
             if above
-            else max(box.max_y for box in met) - min(ink.min_y - gap, foot.min_y)
+            else max(max(box.max_y - ink.min_y + gap, letters.max_y - foot.min_y) for box, letters in passed)
         )
         moved = moved.translated(0.0, dy)
         moved = moved.moved_to(_place_along_span(moved, origin_y, obstacles, gap))
-        regions = [box for box in regions if box not in met]
+        regions = [region for region in regions if region not in met]
     return None if moved is label else moved
 
 
-def _at_places(obstacles: Sequence[LabelObstacle], places: Mapping[ObstacleOwner, Aabb]) -> list[LabelObstacle]:
-    """``obstacles``, each whose owner ``places`` names at the box it gives."""
+def _at_places(obstacles: Sequence[LabelObstacle], places: Mapping[ObstacleOwner, LabelObstacle]) -> list[LabelObstacle]:
+    """``obstacles``, each whose owner ``places`` names as the obstacle it gives."""
 
-    return [obstacle._replace(box=places.get(obstacle.owner, obstacle.box)) for obstacle in obstacles]
+    return [places.get(obstacle.owner, obstacle) for obstacle in obstacles]
 
 
 def _at_requested(obstacles: Sequence[LabelObstacle], record: _Record) -> list[LabelObstacle]:
@@ -513,12 +558,10 @@ def _next_view(
 
     requested = _at_requested(obstacles, record)
     fixed = [obstacle for obstacle in requested if obstacle.owner not in labels]
-    places: dict[ObstacleOwner, Aabb] = {}
+    places: dict[ObstacleOwner, LabelObstacle] = {}
     for owner, item in labels.items():
-        earlier = [LabelObstacle(box, other) for other, box in places.items()]
-        places[owner] = _next_footprint(
-            item.label, item.origin_y, [*fixed, *earlier], record.record_index, may_back=item.may_back
-        )
+        covered = _next_footprint(item.label, item.origin_y, [*fixed, *places.values()], record.record_index, may_back=item.may_back)
+        places[owner] = _region_obstacle(item.label, item.origin_y, owner)._replace(box=covered)
     return _at_places(requested, places)
 
 
@@ -705,15 +748,16 @@ def _make_way(
     """
 
     ink = label.footprint.translated(0.0, origin_y)
+    label_letters = label.ink.translated(0.0, origin_y)
     labels = list(record.labels)
     proposed = record.proposed()
     obstacles = list(obstacles)
     rows: list[FeatureLabelRow] = []
     new_row = False
-    covered = ink
+    covered, painted = ink, label_letters
     made_way: set[ObstacleOwner] = set()
     backing_measured = False
-    while (met := sorted(owner for owner, letters in _hits(covered, obstacles).items() if letters)) or not backing_measured:
+    while (met := sorted(owner for owner, letters in _hits(covered, painted, obstacles).items() if letters)) or not backing_measured:
         for owner in met:
             if owner[:2] != (record.record_index, "feature") or owner in made_way:
                 return None
@@ -739,9 +783,10 @@ def _make_way(
         candidate = _choose_candidate(replace(label, backed=False), origin_y=origin_y, obstacles=obstacles, hard=hard, gap=gap)
         if not past_requests or not may_back or not _conflicts(candidate, origin_y, obstacles):
             break
-        covered, front = _backed_place(candidate, origin_y, obstacles, record.record_index, gap)[1:]
+        backed, covered, front = _backed_place(candidate, origin_y, obstacles, record.record_index, gap)
+        painted = backed.ink.translated(0.0, origin_y)
         if any(box.intersects(covered) for box in hard) or any(
-            item.box.intersects(covered) and item.owner[:2] != (record.record_index, "feature") for item in front
+            item.meets(covered, painted) and item.owner[:2] != (record.record_index, "feature") for item in front
         ):
             return None
         backing_measured = True
@@ -752,13 +797,15 @@ def _make_way(
         )
     # From here a way with a new row is one of the second search (``past_requests``), a request: the next
     # assembly's plan makes that row's room and places the label there again.
-    if new_row or not _hits(ink, obstacles):
+    if new_row or not _hits(ink, label_letters, obstacles):
         return _Way(label, proposed if past_requests else labels, obstacles, tuple(rows), past_requests)
     if not (may_back and _on_leaders(label, origin_y, obstacles, record.record_index)):
         return None
     # The backing is wider than the letters: it keeps clear of what is not behind it, as the letters do.
     backed, backing, front = _backed_place(label, origin_y, obstacles, record.record_index, gap)
-    if any(obstacle.box.intersects(backing) for obstacle in front) or any(box.intersects(backing) for box in hard):
+    if any(obstacle.meets(backing, backed.ink.translated(0.0, origin_y)) for obstacle in front) or any(
+        box.intersects(backing) for box in hard
+    ):
         return None
     return _Way(backed, proposed if past_requests else labels, obstacles, tuple(rows), past_requests)
 
@@ -936,7 +983,7 @@ def place_linear_annotation_labels(
             if conflicts:
                 conflicts_left.append(_conflict(moved, key, origin_y, obstacles, may_back=may_back))
             next_labels[owner] = _NextLabel(way.label if way is not None else moved, origin_y, may_back)
-            obstacles.append(LabelObstacle(moved.footprint.translated(0.0, origin_y), owner))
+            obstacles.append(_region_obstacle(moved, origin_y, owner))
             slot_labels.append(moved)
             font_sizes.append(moved.font_size)
         placed[slot.id] = tuple(slot_labels)
@@ -958,10 +1005,7 @@ def linear_annotation_label_inks(
         for slot_id, slot_labels in labels.items()
         for label in slot_labels
     ]
-    return [
-        LabelObstacle(label.footprint.translated(0.0, origin_y), (record_index, "region", index))
-        for index, (label, origin_y) in enumerate(placed)
-    ]
+    return [_region_obstacle(label, origin_y, (record_index, "region", index)) for index, (label, origin_y) in enumerate(placed)]
 
 
 __all__ = [

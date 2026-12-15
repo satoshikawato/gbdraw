@@ -2233,6 +2233,13 @@ _REGION_CASES = {
                               (2370, 2390, "Ra label2", {"label_offset": 45}),
                               (2490, 2510, "Region B with a very long label3", {"label_offset": 12}),
                               (2180, 2200, "Ra label4", {"label_offset": 0})), 10.0),
+    # Two region labels around 1790-2070 on the "cytochrome b 2" leader whose backings overlap about 1 px while
+    # neither backing reaches the other's letters.
+    "backing_on_backing": (((1400, 1415, "cytochrome b 0", 1), (1575, 1590, "tRNA-Pro with a long product name 1", 1),
+                            (1925, 1940, "cytochrome b 2", 1), (2575, 2590, "tRNA-Pro with a long product name 3", 1),
+                            (3000, 3300, "photosystem II protein D1", 1)),
+                           ((2050, 2070, "A long region label here0", {"label_offset": 0}),
+                            (1790, 1810, "A long region label here1", {"label_offset": 12})), 10.0),
     # Five region labels around 1290-1710; at no label spacing a move past others is requested where its backing fails.
     "past_unbacked_at_no_spacing": (((1450, 1465, "cytochrome b 0", 1), (1600, 1615, "NADH dehydrogenase subunit 4L 1", 1),
                                      (1725, 1740, "tRNA-Leu with a long product name 2", 1),
@@ -2984,6 +2991,34 @@ def test_a_move_past_region_labels_is_requested_of_the_label_only_where_its_back
     view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
     assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(298.507, abs=0.01)
     assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_region_label_on_leader_lines_is_backed_where_its_backing_meets_only_another_backing() -> None:
+    """Two region labels meet where one's backing or letters meet the other's letters; backing on backing alone is
+    no meeting (white over white hides no letters). Here both labels rest on the "cytochrome b 2" leader line and
+    their backings overlap about 1 px while each set of letters stays clear of the other's backing: both are drawn
+    in front on their backings and no region label overlap is counted. Before, the second label's backing test
+    counted the first label's backing as ink, the label was drawn unbacked over the leader, and the figure warned
+    of one region label overlap."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("backing_on_backing", style=RegionAnnotationStyle())
+    root = ElementTree.fromstring(drawing.tostring())
+    parents = {child: parent for parent in root.iter() for child in parent}
+
+    def backing_ys(rect) -> tuple[float, float]:
+        top = _translation(rect, parents)[1] + float(rect.attrib["y"])
+        return top, top + float(rect.attrib["height"])
+
+    assert messages == [] and label_fit_report(drawing) is None
+    (upper, upper_text), (lower, lower_text) = sorted(
+        ((backing_ys(rect), text) for _target, rect, text in _front_labels(drawing.tostring())), key=lambda item: item[0]
+    )
+    # The backings overlap; neither reaches the other's letters.
+    assert upper[1] > lower[0]
+    assert upper[1] <= _text_ink_box(lower_text, parents)[1]
+    assert _text_ink_box(upper_text, parents)[3] <= lower[0]
 
 
 def test_a_refused_figure_leaves_out_the_request_of_a_region_label_met_that_moved_only_feature_labels() -> None:
