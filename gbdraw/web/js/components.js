@@ -436,8 +436,9 @@ export const settingsSection = (element, { value }) => {
 // section through `reveal`, the pane's one way to open a section by its key.
 // The text shown for a hovered or keyboard-focused button (the section title,
 // or the words of a switch or of the close button) is the index's own: each
-// button is named by its aria-label ("Go to <title>" for an entry; the
-// section's own disclosure keeps the bare title), so the text is hidden from
+// button is named by its aria-label (`settingsEntryName`: "Go to" and the
+// short name in the rail, the title in the stacked row; the section's own
+// disclosure keeps the bare title), so the text is hidden from
 // assistive technology and no `title` attribute repeats it. When the rail
 // column scrolls, the text of a hovered entry goes and the text of the focused
 // entry follows it.
