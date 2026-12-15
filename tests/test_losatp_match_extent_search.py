@@ -125,6 +125,10 @@ def test_a_cds_entry_is_found_by_the_outfmt_its_validation_reads(stored: str | N
     restored._restore_raw_state([(key, edited)], [])
     cached = restored.cached_text("query-row", "subject-row", args=_CDS_ARGS, search_context=_CONTEXT, outfmt="6")
     assert cached == (text if found else None)
+    # A cache built from stored entries reads the field through the same owner; it leaves out an entry whose outfmt
+    # it cannot read, or whose 12-column text is not that outfmt's.
+    loaded = LosatpCacheManager([{**edited, "key": key}], identity_manifest=extraction.identity_manifest)
+    assert [entry["outfmt"] for _, entry in loaded.state().entries] == (["6"] if found else [])
 
 
 def test_reader_reads_btop_only_for_its_outfmt() -> None:
