@@ -523,19 +523,27 @@ def _meets_parts(near: Sequence[BoxedPart], reach: Aabb, obstacle: _IndexedLabel
     return obstacle.box is not None and reach.intersects(obstacle.box) and boxed_parts_meet(near, obstacle.parts)
 
 
-# More than any count of labels and leader segments a place meets (``_ObstacleIndex.conflicts``): a place where the
-# drawer refuses the label's backing ranks after every place where it does not, and among those by its count.
-_BACKING_REFUSED = sys.maxsize // 2
+# More than any count of labels and leader segments a place meets (a figure has fewer than 2**32): the placer's cost
+# (``_ObstacleIndex.conflicts``) ranks what stays drawn over a label's letters before the count, exactly, and stays
+# far below ``sys.maxsize``, the cost of a place that does not fit.
+_STAYS = 1 << 32
+
+
+def _cost(stays: int, count: int) -> int:
+    """A place's cost (``_ObstacleIndex.conflicts``) from how many labels and leader segments stay drawn over a
+    label's letters there and how many it meets in all: by what stays, then by the count. One number, which the
+    placer compares and bounds as a count."""
+
+    return stays * _STAYS + count
 
 
 class _ObstacleIndex:
     """What a label's letters meet: an obstacle label's parts within ``clearance``, or one of its leader segments
     within its own; parts met by several parts of a curved label count once. ``conflicts`` is the placer's cost:
-    the labels whose parts the letters meet plus the leader segments they meet, so a place over a label's letters
-    and its leader costs more than one over a leader alone, and a place where the drawer refuses the label's backing
-    (``backing_kept_off``) more than any place where it does not. ``overlaps`` counts the labels the letters overlap, with
-    no clearance kept, each once, whether its parts, its leader or both are met (OV-3015, OV-3016; one per label,
-    as in Linear), and says whether a feature label's letters are among them (OV-3017). ``add`` takes a label placed
+    first what stays drawn over the letters, then the labels whose parts the letters meet plus the leader segments
+    they meet, so a place over a label's letters and its leader costs more than one over a leader alone.
+    ``overlaps`` counts the labels the letters overlap, with no clearance kept, each once, whether its parts, its
+    leader or both are met (OV-3015, OV-3016; one per label, as in Linear), and says whether a feature label's letters are among them (OV-3017). ``add`` takes a label placed
     since, so a track's labels are boxed once each, not once per later label (OV-2664). The labels it measures stand
     ``outward`` of their marks or inward (``_backed``)."""
 
@@ -571,23 +579,28 @@ class _ObstacleIndex:
         self._labels[at] = self._labels.pop()
 
     def conflicts(self, label: CircularAnnotationLabel, skip: int | None = None, *, most: int | None = None) -> int:
-        """The placer's cost of ``label`` (see the class): the labels whose parts its letters, grown by the clearance,
-        meet and the leader segments they meet within it; ``_BACKING_REFUSED`` more where the drawer would back the
-        label but its backing meets another label (``backing_kept_off``, OV-4317), so the label is drawn unbacked over
-        the leader lines behind its letters and warned: a place where it is backed, or needs no backing, ranks before
-        it, however many leader lines it hides (OV-4448). The obstacle at index ``skip`` is not counted. With
-        ``most``, counting stops once the cost is above it: a result above ``most`` is only known to be at least
-        that."""
+        """The placer's cost of ``label`` (see the class), ``_cost`` of what stays and of the count. The count is the
+        labels whose parts its letters, grown by the clearance, meet and the leader segments they meet within it.
+        What stays drawn over the letters is what no later step clears: the parts of labels other than feature
+        labels (feature labels make way for a region label over their letters, CIR-RGN-YIELD), and the leader
+        segments where the drawer would back the label but its backing meets another label (``backing_kept_off``,
+        OV-4317), so the label is drawn unbacked over them and warned. A place where the backing is refused ranks
+        after one where it hides any number of leader lines, and before one over more labels' letters (OV-4448). The
+        obstacle at index ``skip`` is not counted. With ``most``, counting stops once the cost is above it: a result
+        above ``most`` is only known to be at least that."""
 
-        leaders = False
-        total = 0
-        for parts, segments in self._hits(label, self._obstacles.clearance, skip):
-            leaders = leaders or segments > 0
-            total += int(parts) + segments
-            if most is not None and total > most:
-                return total
+        stays = count = segments = 0
+        for obstacle, (parts, met) in zip(self._labels, self._hits(label, self._obstacles.clearance, skip)):
+            if not (parts or met):
+                continue
+            stays += int(parts and not obstacle.feature)
+            count += int(parts) + met
+            segments += met
+            if most is not None and _cost(stays, count) > most:
+                return _cost(stays, count)
         # A leader the letters meet (``overlaps`` keeps no clearance) is met within the clearance too.
-        return total + _BACKING_REFUSED if leaders and self.backing_kept_off(label, skip=skip) else total
+        refused = segments if segments and self.backing_kept_off(label, skip=skip) else 0
+        return _cost(stays + refused, count)
 
     def backing_kept_off(
         self, label: CircularAnnotationLabel, met: _Overlaps | None = None, skip: int | None = None
@@ -863,9 +876,10 @@ _Counts: TypeAlias = tuple[int, int, float, int]
 
 
 class _Ranks(NamedTuple):
-    """What ranks a label's places, in order (``_fewest``): its ``conflicts`` (other labels and their leaders), then
-    the other marks met, then how much of its letters other labels cover (``label_ink_covered``), then how many region
-    labels it stands ``close`` beside on its ring (``region_labels_close_on_one_ring``)."""
+    """What ranks a label's places, in order (``_fewest``): its ``conflicts`` (what stays drawn over its letters,
+    then the other labels and leader segments they meet), then the other marks met, then how much of its letters
+    other labels cover (``label_ink_covered``), then how many region labels it stands ``close`` beside on its ring
+    (``region_labels_close_on_one_ring``)."""
 
     conflicts: _Conflicts
     covered: Callable[[CircularAnnotationLabel], float]
@@ -875,12 +889,12 @@ class _Ranks(NamedTuple):
 def _fewest(
     steps: Sequence[_Cleared], ranks: _Ranks, below: _Counts | None = None
 ) -> tuple[_Counts, _Cleared]:
-    """The step of a label's clearing (``_clear_of_marks``) whose letters meet the fewest ``ranks.conflicts`` (other
-    labels and their leaders), then meet the fewest other marks, then have the least ink covered by other labels,
-    then stand close beside the fewest region labels on their ring, the most cleared on a tie: clearing a mark is
-    never bought with a label overlap, nor a label hidden less or standing apart with either; of places as clear, the
-    one less hidden under labels it overlaps is taken before one beside fewer labels. With its counts, in that
-    order.
+    """The step of a label's clearing (``_clear_of_marks``) whose letters meet the fewest ``ranks.conflicts`` (what
+    stays drawn over them, then other labels and their leaders), then meet the fewest other marks, then have the
+    least ink covered by other labels, then stand close beside the fewest region labels on their ring, the most
+    cleared on a tie: clearing a mark is never bought with a label overlap, nor a label hidden less or standing apart
+    with either; of places as clear, the one less hidden under labels it overlaps is taken before one beside fewer
+    labels. With its counts, in that order.
 
     With ``below``, the counts are exact only when they are below it; else they are any counts not below it (the
     search keeps a place only with fewer than every place before, ``nearest_fewest_conflicts``): a step is counted
