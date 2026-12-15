@@ -15,7 +15,7 @@
   edit to such a color draws at once, and a feature in such a color keeps it when
   another color is edited. A Session saved with a figure drawn in such a color by an
   older gbdraw now shows that color when loaded in the Web app, without Generate,
-  also when the Default colors file had spaces around the color.
+  also when the stored color has spaces or a line break around or inside it.
 - Fixed: PNG, PDF, EPS, and PS export draw `hsl()` and `hsla()` colors, the
   `rgb(1 2 3 / 50%)` syntax, and the alpha of `#RGBA` and `#RRGGBBAA` colors as the
   SVG does; before, `hsl()` drew black, the alpha was dropped, and the
@@ -27,10 +27,10 @@
 - Fixed: A Default colors table given to the Python API now takes a color name for a
   comparison gradient color, such as `pairwise_match_min` `red`, as a `-d` file does;
   before, the render stopped with "Invalid color 'red'".
-- Fixed: A Default colors `rgb()` value written with the digits of a recent script,
-  such as Garay or Kawi, is now read alike by the Web app and by the CLI on every
-  supported Python version; before, the Web app could take such a value and Generate
-  reject it, and whether the CLI took it depended on the Unicode version of its Python.
+- Fixed: A Default colors `rgb()` value written with the digits of a script other
+  than ASCII, such as Arabic-Indic, Garay or Kawi, is now read alike by the Web app
+  and by the CLI on every supported Python version; before, the Web app refused such
+  a value, while whether the CLI took it depended on the Unicode version of its Python.
 - Fixed: A feature type listed on more than one row of a Default colors file or of a
   Python API Default colors table now takes its last row that has a color in every
   mode, as in the Web app. Before, a file used with a comparison (`-b`, a
@@ -38,3 +38,7 @@
   and a later row with an invalid color was not rejected; without a comparison, the
   GC content and GC skew tracks drew the first `gc_content`, `skew_high`, or
   `skew_low` row, so such figures change too.
+- Fixed: The Web app loads a Session whose figure has a no-break space in a text,
+  such as a label, also when Load updates the figure or the Session is of an older
+  format; before, Load stopped with "The diagram engine returned malformed SVG
+  content."

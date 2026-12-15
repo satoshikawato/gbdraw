@@ -5,8 +5,9 @@
 // the real admissions (no page boot: the modules and the vendored DOMPurify only).
 const { test, expect } = require('@playwright/test');
 
-const NBSP = ' ';
+const NBSP = '\u00a0';
 const NEL = '\u0085';
+const IDEOGRAPHIC_SPACE = '\u3000';
 
 test('Load draws a stored paint a browser drops as Python writes it now, on the sanitized DOM', async ({ page }) => {
   await page.goto('/');
@@ -18,7 +19,7 @@ test('Load draws a stored paint a browser drops as Python writes it now, on the 
     undrawn: svg(`<path id="f0001" d="M0 0H5V5Z" fill=" rgb(50%, 128, 128) " stroke="&#10;rgba(50%, 128, 128, 50%)&#9;"/>`
       + '<path id="p2" d="M0 0H5V5Z" fill="rgb(50%,&#10;128,&#09;128)"/>'
       + `<path id="p3" d="M0 0H5V5Z" fill="${NEL}rgb(50%, 128, 128)${NEL}"/>`
-      + `<path id="p4" d="M0 0H5V5Z" fill="${NBSP}#ff0000${NBSP}" stroke="　red"/>`),
+      + `<path id="p4" d="M0 0H5V5Z" fill="${NBSP}#ff0000${NBSP}" stroke="${IDEOGRAPHIC_SPACE}red"/>`),
     // A no-break space in a label, which the HTML writer writes as `&nbsp;`,
     // with a paint that has Load parse the Result.
     labelNbsp: svg(`<path id="f0001" d="M0 0H5V5Z" fill="rgb(50%, 128, 128)"/><text id="t1">a${NBSP}b</text>`),
