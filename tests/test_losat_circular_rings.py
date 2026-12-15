@@ -749,18 +749,11 @@ def test_ring_database_reads_the_reference_file_once(
 ) -> None:
     """The planner's parse of the GenBank source is the database: no second parse in one request."""
 
-    import gbdraw.io.genome as genome_module
     from gbdraw.api.request_render import plan_circular_request
     from gbdraw.io.record_select import parse_record_selector
+    from tests.test_web_helper_prepared_lookup import _count_parses
 
-    parses: list[str] = []
-    real_parse = genome_module.SeqIO.parse
-
-    def counting_parse(handle, fmt, *args, **kwargs):
-        parses.append(fmt)
-        return real_parse(handle, fmt, *args, **kwargs)
-
-    monkeypatch.setattr(genome_module.SeqIO, "parse", counting_parse)
+    parses = _count_parses(monkeypatch)
     source = GenBankInputSource(path=str(_subject_file(tmp_path)))
     plan_circular_request(_ring_request(tmp_path, RecordInput(source=source, selector=parse_record_selector("#2"))))
     # The comparison FASTA is parsed too; the reference GenBank file once.
