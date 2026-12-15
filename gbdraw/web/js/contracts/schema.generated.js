@@ -414,6 +414,9 @@ export const SERIES_BASELINE_WORDS = Object.freeze(['auto', 'mean']);
 // gbdraw/config/models/objects.py: DEFAULT_SERIES_BASELINE
 export const DEFAULT_SERIES_BASELINE = 'auto';
 
+// gbdraw/layout/record_units.py: REVERSE_MARK
+export const REVERSE_MARK = ' (−)';
+
 // gbdraw/web_support/capabilities.py: get_web_runtime_capabilities()
 export const EXPECTED_WEB_RUNTIME_CAPABILITIES = Object.freeze({
   schema: 1,
