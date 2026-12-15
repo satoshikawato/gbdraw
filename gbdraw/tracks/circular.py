@@ -7,6 +7,7 @@ from typing import Any, Literal, Mapping, Sequence
 from .parsing import (
     SHARED_SLOT_PARAM_KEYS,
     CircularTrackSlotParseError,
+    feature_density_slot_id,
     feature_density_slot_track_id,
     normalize_dinucleotide_params,
     normalize_dinucleotide_skew_color_params as _normalize_dinucleotide_skew_color_params,
@@ -120,7 +121,6 @@ _GENERIC_LAYOUT_KEYS = {
     "show",
     "visible",
 }
-_TICK_SIDE_VALUES = {"inside", "outside", "both", "none"}
 _TICK_LABEL_LAYOUT_VALUES = {
     "label_out_tick_in",
     "label_in_tick_out",
@@ -260,13 +260,6 @@ def _normalize_side_value(raw: object, *, field_name: str = "side") -> str:
     return side
 
 
-def _normalize_tick_side(raw: object, *, field_name: str) -> str:
-    side = str(raw).strip().lower()
-    if side not in _TICK_SIDE_VALUES:
-        raise ValueError(f"{field_name} must be one of inside, outside, both, none")
-    return side
-
-
 def normalize_tick_label_layout(raw: object | None) -> str:
     layout = str(raw or DEFAULT_TICK_LABEL_LAYOUT).strip().lower()
     if layout not in _TICK_LABEL_LAYOUT_VALUES:
@@ -288,20 +281,6 @@ def tick_sides_for_tick_label_layout(layout: object | None, side: object | None 
     if normalized_layout == "tick_only":
         return "none", single_side
     return single_side, "none"
-
-
-def tick_label_layout_from_sides(label_side: object, tick_side: object) -> str:
-    label = _normalize_tick_side(label_side, field_name="label_side")
-    tick = _normalize_tick_side(tick_side, field_name="tick_side")
-    if label == "outside" and tick == "inside":
-        return "label_out_tick_in"
-    if label == "inside" and tick == "outside":
-        return "label_in_tick_out"
-    if label == "none" and tick != "none":
-        return "tick_only"
-    if label != "none" and tick == "none":
-        return "label_only"
-    return DEFAULT_TICK_LABEL_LAYOUT
 
 
 def _normalize_feature_lane(raw: object) -> str:
@@ -858,6 +837,12 @@ def normalize_circular_track_slots_with_axis(
     return normalize_circular_track_slots(circular_track_slots_with_axis_side(slots, axis_index))
 
 
+def circular_feature_density_slot(track_id: str) -> CircularTrackSlot:
+    """The slot that draws feature density track ``track_id`` in a Circular stack the reader did not write."""
+
+    return CircularTrackSlot(id=feature_density_slot_id(track_id), renderer="feature_density", params={"track": track_id})
+
+
 def default_circular_track_slots(
     *,
     show_features: bool = True,
@@ -867,8 +852,9 @@ def default_circular_track_slots(
     show_gc: bool = True,
     show_skew: bool = True,
     dinucleotide: str = "GC",
+    gc_width: ScalarSpec | None = None,
 ) -> list[CircularTrackSlot]:
-    """Return the default circular slot input list."""
+    """Return the default circular slot input list, the GC content slot ``gc_width`` wide when it is given."""
 
     slots: list[CircularTrackSlot] = []
     nt = str(dinucleotide or "GC").upper()
@@ -900,7 +886,9 @@ def default_circular_track_slots(
                     )
                 )
     if show_gc:
-        slots.append(CircularTrackSlot(id="gc_content", renderer="dinucleotide_content", params={"nt": nt}))
+        slots.append(
+            CircularTrackSlot(id="gc_content", renderer="dinucleotide_content", width=gc_width, params={"nt": nt})
+        )
     if show_skew:
         slots.append(CircularTrackSlot(id="gc_skew", renderer="dinucleotide_skew", params={"nt": nt}))
     return slots
@@ -977,6 +965,7 @@ __all__ = [
     "SUPPORTED_CIRCULAR_TRACK_RENDERERS",
     "circular_track_slots_with_axis_side",
     "circular_track_slots_from_order",
+    "circular_feature_density_slot",
     "default_circular_track_slots",
     "normalize_circular_track_slots",
     "normalize_circular_track_slots_with_axis",

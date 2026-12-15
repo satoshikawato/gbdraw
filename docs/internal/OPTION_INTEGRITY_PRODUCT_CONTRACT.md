@@ -6933,6 +6933,17 @@ force.
   documentation, and changelog that implement it are in the same pull
   request, and the Review is `REQUIRED`.
 
+#### Revision #2272
+
+`PD-OI-2272` (concern `diagram-generation.overview-preset`) narrows one
+sentence of this record's scenario revision `2` Choice: 「One circle を外すと、
+選ぶ前の配置（Multi-Record Canvas か record ごとの別の図）と、そのときの Hide GC
+Skew と GC content の描き方に戻る。」 When the Overview button was pressed while
+One circle was chosen, leaving One circle returns Hide GC Skew and the GC
+content mode to Overview's values (GC skew hidden, percent); the layout still
+returns as this record says. Every other term of this record stays. The
+approval is quoted in the Revision #2272 entry of `PD-OI-2272`.
+
 ### PD-OI-020: LOSAT total-thread allocation and control agreement
 
 - Concern key: `diagram-generation.losat-total-thread-allocation`
@@ -16163,6 +16174,109 @@ Decision Owner `satoshikawato`'s reply:
 - The shown text's SHA-256 (of the file as shown, with its final newline) is `7a7e342f0e1e44ec766b5fbfbd330d264ded721f4170feac409854e01e6c2252`; the recorded text, with the approval
   date `2026-12-13` filled in, has `70fdfaebb4b22525d74dfeb8a9c451b791d250b93ef40d466c2348f89a26ac4b`. It extends the One circle record
   of `PD-OI-019` without amending it. No other record is amended.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2272: The Overview preset for chromosome-scale figures
+
+- Concern key: `diagram-generation.overview-preset`
+- Scenario revision: `1`
+- Supersedes: none. It narrows one sentence of the scenario revision `2`
+  Choice of `PD-OI-019` (what leaving One circle returns to) as its receipt's
+  May retire says; the Revision #2272 entry of `PD-OI-019` records this. It
+  uses the `empty` field that `PD-OI-2194` decides and changes no term of
+  that record.
+- Status: `ACCEPTED`
+- Selected outcome: `A / OVERVIEW-EXPANDED-PRESET`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2272 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `fb0ce19cef4a0bb0df1373570c0b512c8d9081e3dce29e2ad8b488bd667b3d35`.
+
+```text
+PRODUCT_DECISION
+Concern: diagram-generation.overview-preset（染色体規模の概観の図を 1 回の指定で描くプリセット "Overview"）
+Scenario revision: 1
+Choice: A / OVERVIEW-EXPANDED-PRESET
+  - 名前付きのプリセット Overview を、コマンドライン（gbdraw circular と gbdraw linear の --preset overview）、Python（gbdraw.api.overview_options(options) と、入門用の CircularOptions(preset="overview") と LinearOptions(preset="overview")）、Web（Tracks の節のボタン "Overview"）に加える。選んだときだけ使い、入力の大きさで自動に切り替わることはない。--preset を書かない図は今と同じ。
+  - Circular の図は、外から順に、座標の目盛り、遺伝子（feature の種類 gene）のフィーチャー密度トラック（id genes、Heatmap、Count、Window と Step と色は Auto）、repeat_region の被覆率のフィーチャー密度トラック（id repeats、Heatmap、Coverage (%)、色 #d8903f、empty=omit）、GC content（percent、幅は Auto の半分。既定の設定では軸の半径の 9.5%）を描く。feature、ラベル、GC skew は描かない。
+  - Linear の図は、各 record の軸の下に、遺伝子と repeat_region のフィーチャー密度トラック（Circular と同じ 2 つ）と GC content（percent、高さは既定の半分の 10 px）を描き、目盛りは各 record の軸に定規として描く（scale は ruler、ruler on axis、track layout は below）。feature、ラベル、GC skew は描かない。
+  - repeat_region のトラックは empty=omit なので、描く record に repeat_region が 1 つもない図には描かず、1 つでもあれば描く（diagram-generation.feature-density-empty-track の規則）。遺伝子のトラックはいつも描き、gene の feature がない図では空になる。Legend は GC content と、描いたトラックのグラデーションを示す。
+  - Overview は、ほかの設定と同じ欄（track stack、フィーチャー密度トラック、ラベル、GC content の描き方、GC skew、Linear の目盛りの 3 つの設定）に値を書くだけで、Overview という名前はどこにも保存しない。Save Session と Run info はその値を書き、Session は --preset なしで同じ図を描き直す。Run info のコマンドは --preset overview ではなく、その値を並べる。
+  - コマンドラインでは、利用者が書いたオプションの値が Overview の値より優先する（--labels、--show_labels、--gc_content_mode、--scale_style、--ruler_on_axis、--track_layout など）。--feature_density_track と --feature_density_table で id が genes か repeats のトラックは Overview のトラックと置き換わり、ほかの id のトラックは Overview の 2 つの行の後に行が加わる。Depth の入力は GC content の前に行が加わる。--no-gc は GC content を、--hide_scale は目盛り（Linear では定規）を描かず、--skew は GC content の後に GC skew を加える。--config を書けば、GC content の幅はその設定から決める。--track_type と --one_circle とは組み合わせられ、One circle でも GC content の幅は同じ半分になる。
+  - track stack を書くオプション（--circular_track_slot、--circular_track_table、--circular_track_order、--linear_track_slot、--linear_track_table、--linear_track_order、--linear_track_axis_index）と、Circular の幅と半径のオプション（--feature_width、--depth_width、--gc_content_width、--gc_content_radius、--gc_skew_width、--gc_skew_radius）は、--preset overview と一緒には断る："--preset overview writes the track stack; leave out <そのオプション>, or write the whole stack without --preset." --session も断る："--preset applies to a new drawing; a Session already holds its tracks." --preset のほかの値は、コマンドラインも Python も、選べる値（overview）を示して断る。
+  - Python の overview_options(options) は、コマンドラインと同じ規則で track stack、フィーチャー密度トラック、設定を書いた options を返し、呼び出し側が書いた config_overrides が優先する。track stack か順序をすでに持つ options はコマンドラインと同じ文で断る。入門用の preset="overview" は同じものを使う。
+  - Web のボタン "Overview" は、Circular では Track Preset の横に置き、Use custom stack が On でも見える。Linear では Track Layout の横に置く。押すと、表示している drawing だけに、Overview の track stack（Use custom stack を On にする。Reset to preset と同じく、Region Annotation の行、Depth の行、ほかのフィーチャー密度トラックの行、類似度の輪は残す）、genes と repeats のトラック（同じ id のトラックは置き換え、ほかのトラックは残す）、ラベル、GC content の描き方、GC skew（Linear では目盛りの 3 つの設定も）を書く。これは 1 回の Undo で戻る 1 つの操作で、何を変えたかを通知に示し、変えた値は Generate で図に描かれる（ボタンの横にそう示す）。どの値も、押した後はそれぞれの欄で変えられる。ボタンは切り替えではなく、Overview の状態は残さない。すべての値がすでに Overview の値なら何も変えず、Undo の操作も増やさない。
+  - Web で、track stack に利用者が変えた行があるとき（Session か利用者が track stack を保存したとき）は、先に確認の画面を出す："Overview replaces the track stack. Rows you changed are replaced; Region Annotation rows, Depth, similarity rings and other feature density tracks stay." と "Apply Overview"、"Cancel"。lane に置いた Feature placement が描けなくなるときは、track stack を変えるときと同じ確認を出す。どちらの Cancel でも何も変えない。
+  - One circle の間に Overview を押すと、One circle を外したときに戻す GC skew と GC content の描き方も Overview の値（GC skew を描かない、percent）にする。Overview を押した後に One circle を選んで外したときも、その値に戻る。
+  - features の行のない track stack の図では、"The annotation indicates that record ... is linear. Are you sure you want to visualize it as circular?" の警告を出さない（Overview に限らず、Session の描き直しでも同じ）。features の行がないときの "drew no features (no enabled features track slot)" の INFO は、record ごとではなく 1 回の実行で 1 行にする。
+  - 後で Generate の確認の画面（D-36）が Overview を選べるようにするときも、このボタンと同じ操作をする。
+  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。
+Rationale: #199、#200（真核生物のゲノムと、すべての染色体を 1 つの円に描く図）に向けて、D-33（2026-11-09、Q7=A）は、目盛り、GC content を percent で半分の幅、遺伝子のフィーチャー密度の heatmap、あるときの repeat_region の被覆率、feature とラベルなし、の名前付きのプリセット "Overview" をコマンドラインと Web に置き、入力の大きさでは切り替えないと決めた（D-08、D-12）。今の既定の図は染色体規模の入力では feature が重なって読めず、描くのも遅い（ヒト 21 番染色体の Linear で、既定は 14.4 秒、SVG 14 MB、Overview は 4.7 秒、70 KB）。値を既存の欄に展開すれば、Session は名前を知らずに同じ図を描き直し、コマンドライン、Python、Web が同じ規則で同じ図を描き、押した後もすべての値を変えられる。
+Must preserve: --preset を書かない図が今と同じであること（reference outputs、examples、Gallery の図）。利用者が書いた値の優先。Track Preset、Reset to preset、Use custom stack の今の動き。lane に置いた Feature placement が描けなくなる前の確認。One circle を選んだときの値と、One circle で Depth、conservation ring、region のトラックを断ること（PD-OI-019）。Feature density の節（PD-OI-126）と、当てはまる feature のないトラックを描かない規則（diagram-generation.feature-density-empty-track）。Hide GC Skew などの欄を手で変えたときの反映（PD-OI-104）。drawing ごとの設定（PD-OI-090）。Generate が断られても直前の Result、request、draft、History が残ること（PD-OI-016）。
+May retire: PD-OI-019 scenario revision 2 の Choice の「One circle を外すと、選ぶ前の配置（Multi-Record Canvas か record ごとの別の図）と、そのときの Hide GC Skew と GC content の描き方に戻る。」は、One circle の間に Overview を押したときは、Hide GC Skew と GC content の描き方について Overview の値に戻ると読み、この範囲でこの決定に従う。features の行のない track stack の図で、linear の record を Circular に描くときの警告。features の行がないときの record ごとの INFO の行。
+Accepted residual risk: GC content は 0〜100% の決まった軸を半分の幅で描くので、GC 含量が 35〜45% ほどの真核生物の染色体ではほぼ平らな帯に見える（D-08、D-12）。feature とラベルを描かないので、遺伝子の名前は図に出ない。Run info のコマンドは展開した値を並べるので長くなる。Web の Overview は押したときの値を書くだけなので、後で変えた値は、もう一度押すまで Overview の値に戻らない。repeat_region を 1 つだけ持つ図（例：RefSeq のヒト 21 番染色体）は、1 区間だけ色の付いた repeat_region の行を描く。Linear で定規を各 record の軸に置くので図は高くなり（酵母の 17 本で約 3 割）、定規の間隔より短い record（例：酵母のミトコンドリア 85 kbp と 0.2 Mbp の間隔）には目盛りの数字がない。
+Owner: satoshikawato
+Decision date: 2026-12-11
+```
+
+```json
+{
+  "concern": "diagram-generation.overview-preset（染色体規模の概観の図を 1 回の指定で描くプリセット \"Overview\"）",
+  "scenarioRevision": 1,
+  "choice": "A / OVERVIEW-EXPANDED-PRESET\n  - 名前付きのプリセット Overview を、コマンドライン（gbdraw circular と gbdraw linear の --preset overview）、Python（gbdraw.api.overview_options(options) と、入門用の CircularOptions(preset=\"overview\") と LinearOptions(preset=\"overview\")）、Web（Tracks の節のボタン \"Overview\"）に加える。選んだときだけ使い、入力の大きさで自動に切り替わることはない。--preset を書かない図は今と同じ。\n  - Circular の図は、外から順に、座標の目盛り、遺伝子（feature の種類 gene）のフィーチャー密度トラック（id genes、Heatmap、Count、Window と Step と色は Auto）、repeat_region の被覆率のフィーチャー密度トラック（id repeats、Heatmap、Coverage (%)、色 #d8903f、empty=omit）、GC content（percent、幅は Auto の半分。既定の設定では軸の半径の 9.5%）を描く。feature、ラベル、GC skew は描かない。\n  - Linear の図は、各 record の軸の下に、遺伝子と repeat_region のフィーチャー密度トラック（Circular と同じ 2 つ）と GC content（percent、高さは既定の半分の 10 px）を描き、目盛りは各 record の軸に定規として描く（scale は ruler、ruler on axis、track layout は below）。feature、ラベル、GC skew は描かない。\n  - repeat_region のトラックは empty=omit なので、描く record に repeat_region が 1 つもない図には描かず、1 つでもあれば描く（diagram-generation.feature-density-empty-track の規則）。遺伝子のトラックはいつも描き、gene の feature がない図では空になる。Legend は GC content と、描いたトラックのグラデーションを示す。\n  - Overview は、ほかの設定と同じ欄（track stack、フィーチャー密度トラック、ラベル、GC content の描き方、GC skew、Linear の目盛りの 3 つの設定）に値を書くだけで、Overview という名前はどこにも保存しない。Save Session と Run info はその値を書き、Session は --preset なしで同じ図を描き直す。Run info のコマンドは --preset overview ではなく、その値を並べる。\n  - コマンドラインでは、利用者が書いたオプションの値が Overview の値より優先する（--labels、--show_labels、--gc_content_mode、--scale_style、--ruler_on_axis、--track_layout など）。--feature_density_track と --feature_density_table で id が genes か repeats のトラックは Overview のトラックと置き換わり、ほかの id のトラックは Overview の 2 つの行の後に行が加わる。Depth の入力は GC content の前に行が加わる。--no-gc は GC content を、--hide_scale は目盛り（Linear では定規）を描かず、--skew は GC content の後に GC skew を加える。--config を書けば、GC content の幅はその設定から決める。--track_type と --one_circle とは組み合わせられ、One circle でも GC content の幅は同じ半分になる。\n  - track stack を書くオプション（--circular_track_slot、--circular_track_table、--circular_track_order、--linear_track_slot、--linear_track_table、--linear_track_order、--linear_track_axis_index）と、Circular の幅と半径のオプション（--feature_width、--depth_width、--gc_content_width、--gc_content_radius、--gc_skew_width、--gc_skew_radius）は、--preset overview と一緒には断る：\"--preset overview writes the track stack; leave out <そのオプション>, or write the whole stack without --preset.\" --session も断る：\"--preset applies to a new drawing; a Session already holds its tracks.\" --preset のほかの値は、コマンドラインも Python も、選べる値（overview）を示して断る。\n  - Python の overview_options(options) は、コマンドラインと同じ規則で track stack、フィーチャー密度トラック、設定を書いた options を返し、呼び出し側が書いた config_overrides が優先する。track stack か順序をすでに持つ options はコマンドラインと同じ文で断る。入門用の preset=\"overview\" は同じものを使う。\n  - Web のボタン \"Overview\" は、Circular では Track Preset の横に置き、Use custom stack が On でも見える。Linear では Track Layout の横に置く。押すと、表示している drawing だけに、Overview の track stack（Use custom stack を On にする。Reset to preset と同じく、Region Annotation の行、Depth の行、ほかのフィーチャー密度トラックの行、類似度の輪は残す）、genes と repeats のトラック（同じ id のトラックは置き換え、ほかのトラックは残す）、ラベル、GC content の描き方、GC skew（Linear では目盛りの 3 つの設定も）を書く。これは 1 回の Undo で戻る 1 つの操作で、何を変えたかを通知に示し、変えた値は Generate で図に描かれる（ボタンの横にそう示す）。どの値も、押した後はそれぞれの欄で変えられる。ボタンは切り替えではなく、Overview の状態は残さない。すべての値がすでに Overview の値なら何も変えず、Undo の操作も増やさない。\n  - Web で、track stack に利用者が変えた行があるとき（Session か利用者が track stack を保存したとき）は、先に確認の画面を出す：\"Overview replaces the track stack. Rows you changed are replaced; Region Annotation rows, Depth, similarity rings and other feature density tracks stay.\" と \"Apply Overview\"、\"Cancel\"。lane に置いた Feature placement が描けなくなるときは、track stack を変えるときと同じ確認を出す。どちらの Cancel でも何も変えない。\n  - One circle の間に Overview を押すと、One circle を外したときに戻す GC skew と GC content の描き方も Overview の値（GC skew を描かない、percent）にする。Overview を押した後に One circle を選んで外したときも、その値に戻る。\n  - features の行のない track stack の図では、\"The annotation indicates that record ... is linear. Are you sure you want to visualize it as circular?\" の警告を出さない（Overview に限らず、Session の描き直しでも同じ）。features の行がないときの \"drew no features (no enabled features track slot)\" の INFO は、record ごとではなく 1 回の実行で 1 行にする。\n  - 後で Generate の確認の画面（D-36）が Overview を選べるようにするときも、このボタンと同じ操作をする。\n  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。",
+  "rationale": "#199、#200（真核生物のゲノムと、すべての染色体を 1 つの円に描く図）に向けて、D-33（2026-11-09、Q7=A）は、目盛り、GC content を percent で半分の幅、遺伝子のフィーチャー密度の heatmap、あるときの repeat_region の被覆率、feature とラベルなし、の名前付きのプリセット \"Overview\" をコマンドラインと Web に置き、入力の大きさでは切り替えないと決めた（D-08、D-12）。今の既定の図は染色体規模の入力では feature が重なって読めず、描くのも遅い（ヒト 21 番染色体の Linear で、既定は 14.4 秒、SVG 14 MB、Overview は 4.7 秒、70 KB）。値を既存の欄に展開すれば、Session は名前を知らずに同じ図を描き直し、コマンドライン、Python、Web が同じ規則で同じ図を描き、押した後もすべての値を変えられる。",
+  "mustPreserve": "--preset を書かない図が今と同じであること（reference outputs、examples、Gallery の図）。利用者が書いた値の優先。Track Preset、Reset to preset、Use custom stack の今の動き。lane に置いた Feature placement が描けなくなる前の確認。One circle を選んだときの値と、One circle で Depth、conservation ring、region のトラックを断ること（PD-OI-019）。Feature density の節（PD-OI-126）と、当てはまる feature のないトラックを描かない規則（diagram-generation.feature-density-empty-track）。Hide GC Skew などの欄を手で変えたときの反映（PD-OI-104）。drawing ごとの設定（PD-OI-090）。Generate が断られても直前の Result、request、draft、History が残ること（PD-OI-016）。",
+  "mayRetire": "PD-OI-019 scenario revision 2 の Choice の「One circle を外すと、選ぶ前の配置（Multi-Record Canvas か record ごとの別の図）と、そのときの Hide GC Skew と GC content の描き方に戻る。」は、One circle の間に Overview を押したときは、Hide GC Skew と GC content の描き方について Overview の値に戻ると読み、この範囲でこの決定に従う。features の行のない track stack の図で、linear の record を Circular に描くときの警告。features の行がないときの record ごとの INFO の行。",
+  "acceptedResidualRisk": "GC content は 0〜100% の決まった軸を半分の幅で描くので、GC 含量が 35〜45% ほどの真核生物の染色体ではほぼ平らな帯に見える（D-08、D-12）。feature とラベルを描かないので、遺伝子の名前は図に出ない。Run info のコマンドは展開した値を並べるので長くなる。Web の Overview は押したときの値を書くだけなので、後で変えた値は、もう一度押すまで Overview の値に戻らない。repeat_region を 1 つだけ持つ図（例：RefSeq のヒト 21 番染色体）は、1 区間だけ色の付いた repeat_region の行を描く。Linear で定規を各 record の軸に置くので図は高くなり（酵母の 17 本で約 3 割）、定規の間隔より短い record（例：酵母のミトコンドリア 85 kbp と 0.2 Mbp の間隔）には目盛りの数字がない。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-11"
+}
+```
+
+#### Revision #2272
+
+`PD-OI-2272` is added (`A / OVERVIEW-EXPANDED-PRESET`, concern
+`diagram-generation.overview-preset`). It comes from the Product Decision
+Owner `satoshikawato`'s replies to the campaign `euk-feasibility-20261108`
+(`DECISIONS.md` `D-08`, `D-12`, `D-33` and `D-89`).
+
+- Chromosome-scale GC content (`2026-11-08`). The Owner wrote
+  「GC skewも基本ないほうがいいかな？GC percentはdiffじゃなくてPercentageがいいかもね」 (about 20:55 JST) and answered
+  「Q1 #200 の既定の形: A. GCはトラックの幅を半分に。」 (about 21:20 JST), which set GC content in
+  percent at half width and no GC skew for figures of many chromosomes.
+- Q7 (`2026-11-09`). The Claude Code session `eb452fb5` asked, on a page of
+  questions, 「Q7 染色体規模の図の頼み方」 and recommended A: a named preset
+  with ticks, GC content in percent at half width, a density heatmap that
+  counts genes, the coverage of repeat_region when there is one, and no
+  features or labels, chosen on the command line and in the Web and never
+  switched by the size of the input. The Owner answered 「すべて推奨通り」
+  (15:55 JST on 2026-11-09), which chose A, and corrected
+  「遺伝子密度っていうかフィーチャー密度じゃない？」 (21:17 JST), so the gene track is a feature
+  density track whose query is genes.
+- Q-a and Q-b (`2026-12-11`). The Claude Code session `13196519` asked, on a
+  page of questions, 「Q2 新しいプリセット「Overview」の Linear 図で、位置の目盛りをどう描くか（E5）」 and recommended
+  「A: 各染色体の行の軸に定規を描く。行ごとに 0.2 Mbp などの位置の数字が付きます。図が高くなります（酵母 17 本、幅 1,400 px で 706 → 931 px、32 % 増）。目盛りの間隔より短い染色体（酵母のミトコンドリア 85 kbp）には数字が付かず、軸だけになります。描く時間が少し延びます（21 番染色体で 4.7 → 7.0 秒、共有機で 1 回の計測）。」,
+  and asked 「Q3 Overview の「repeat_region があるときだけ描く」を、どの仕組みで決めるか（E5）」 with the recommended B quoted in the Revision
+  #2194 entry of `PD-OI-2194`. The Owner answered 「すべて推奨通り」 in that
+  session (by 22:37 JST), to the page's answer template
+  「Q1=B2 Q2=A Q3=B 受領文1=承認 受領文2=承認 Q4=A Q5=A Q6=A 受領文3=承認」,
+  which chose a ruler on each record's axis (Q-a A) and the `empty=omit`
+  field (Q-b B).
+- Receipt (`2026-12-11`). The same session showed, on the same page, the
+  complete text of the receipt above, with `Decision date: <approval date>`,
+  as 「受領文 2：Overview プリセットの中身（Q2=A、Q3=B が前提）」 with the recommended answer 「承認」
+  (「承認していただくと 1 文字も変えずに Contract に載せます（Decision date だけ承認の日付に置き換え）。」). The same answer, 「すべて推奨通り」, approved it; its
+  Decision date is the date of that answer.
+- The receipt's SHA-256 is `fb0ce19cef4a0bb0df1373570c0b512c8d9081e3dce29e2ad8b488bd667b3d35`. It narrows one sentence of the scenario
+  revision `2` Choice of `PD-OI-019`, as the Revision #2272 entry of that
+  record says. No other record is amended or retired.
 - This change is a static Product Contract co-change: the runtime and tests
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.

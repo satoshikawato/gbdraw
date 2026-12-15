@@ -20,6 +20,7 @@ from .io.cli_tables import (
 )
 from .config.models.objects import CONSERVATION_COLOR_SCHEME_NAMES
 from .config.toml import load_config_toml
+from .api.overview import overview_tracks
 from .api.options import (
     CircularDiagramOptions,
     LosatRuntimeOptions,
@@ -59,7 +60,7 @@ from .config.modify import modify_config_dict
 from .layout.record_placement import parse_record_row_position
 from .features.shapes import FeatureShape, parse_feature_shape_overrides
 from .exceptions import ValidationError
-from .mode_profiles import CIRCULAR_MODE_PROFILE, resolve_mode_profile_overrides
+from .mode_profiles import CIRCULAR_MODE_PROFILE, resolve_mode_profile_overrides, with_overview_overrides
 from .tracks import (
     CircularTrackSlot,
     ScalarSpec,
@@ -82,6 +83,8 @@ from .core.numeric import argparse_float, argparse_integer, argparse_scale_inter
 from .render.output_paths import preflight_output_paths
 from .cli_utils.common import (
     add_feature_density_args,
+    add_preset_arg,
+    refuse_preset_stack_options,
     depth_track_inputs_from_args,
     _add_depth_track_source_args,
     _add_arrow_geometry_args,
@@ -339,16 +342,19 @@ def _one_circle_layout_fields(args: argparse.Namespace) -> _OneCircleLayoutField
 
 
 def _profile_values(args: argparse.Namespace) -> dict[str, object]:
-    """The CLI's values of the mode profile's config paths: as typed, else the profile's, one circle's on one
-    circle (``resolve_mode_profile_overrides``, the API's rule). The CLI writes its whole config, so the API's
-    profile step never reaches it."""
+    """The CLI's values of the mode profile's config paths: as typed, else the Overview preset's with ``--preset``,
+    else the profile's, one circle's on one circle (``resolve_mode_profile_overrides``, the API's rule). The CLI
+    writes its whole config, so the API's profile step never reaches it."""
 
     typed: dict[str, object] = {}
     if args.show_skew_typed:
         typed["canvas.show_skew"] = args.show_skew
     if args.gc_content_mode is not None:
         typed["objects.gc_content.mode"] = args.gc_content_mode
-    return resolve_mode_profile_overrides("circular", typed, one_circle=args.one_circle)
+    return resolve_mode_profile_overrides(
+        "circular", with_overview_overrides("circular", typed, overview=args.preset == "overview"),
+        one_circle=args.one_circle,
+    )
 
 
 def _shown_skew(args: argparse.Namespace) -> bool:
@@ -776,6 +782,7 @@ def _circular_parser() -> argparse.ArgumentParser:
     _add_depth_track_source_args(parser, mode="circular")
     _add_depth_track_tick_args(parser)
     add_feature_density_args(parser)
+    add_preset_arg(parser)
     _add_conservation_input_args(parser)
     _add_retired_option_args(parser, mode="circular")
     _add_conservation_ring_args(parser)
@@ -1001,10 +1008,8 @@ def replay_legacy_session(
             session_output=session_request.session_output,
             output_prefix=args.output,
             run_result=run_result,
-            source_session=session,
+            replayed=run_spec,
             source_resources=document.resources.sources,
-            cli_invocation_args=run_spec.cli_invocation_args,
-            file_bindings=run_spec.file_bindings,
             overwrite=session_request.overwrite,
         )
 
@@ -1074,6 +1079,7 @@ def circular_main(cmd_args) -> None:
         run_result=run_result,
         cmd_args=cmd_args,
         overwrite=bool(args.overwrite),
+        records_cli_invocation=args.preset is None,
     )
 
 
@@ -1372,12 +1378,27 @@ def _with_shortcut_geometry(slot: CircularTrackSlot, args: argparse.Namespace) -
     return slot
 
 
+# The options that write or size the track stack, which --preset writes.
+_CIRCULAR_STACK_OPTIONS = (
+    "--circular_track_slot",
+    "--circular_track_order",
+    "--circular_track_table",
+    "--feature_width",
+    "--depth_width",
+    "--gc_content_width",
+    "--gc_content_radius",
+    "--gc_skew_width",
+    "--gc_skew_radius",
+)
+
+
 def _circular_track_slots(
     args: argparse.Namespace, tracks: _CircularTrackInput, *, show_skew: bool, depth_track_count: int
 ) -> Sequence[str | CircularTrackSlot] | None:
     """The slots the request draws: the listed ones; else those of ``--circular_track_order``, or of the default
     order when a geometry shortcut is given, with the shortcut sizes; else None (the mode's default slots)."""
 
+    refuse_preset_stack_options(args, _CIRCULAR_STACK_OPTIONS)
     hide_scale = bool(args.hide_scale)
     shortcut_geometry = (
         args.feature_width,
@@ -1639,6 +1660,8 @@ def run_circular_from_namespace(args: argparse.Namespace) -> DiagramRunResult:
         depth_track_count=len(inputs.depth_tracks or ()),
     )
     options = _circular_request_options(args, inputs, config, track_slots)
+    if args.preset == "overview":
+        options = overview_tracks(options)
     request = _circular_request(args, inputs, options, out_formats, dpi)
     return _circular_run_result(_render_circular(args, request), out_formats)
 
