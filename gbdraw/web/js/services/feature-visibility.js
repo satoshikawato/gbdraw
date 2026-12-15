@@ -17,6 +17,7 @@ import { pythonTableLines, stripTableCell } from '../utils/python-spaces.js';
 import { appliedFeatureColors } from '../utils/color-utils.js';
 import { cloneJsonData } from './json-clone.js';
 import { pythonLegendRows } from './legend-svg.js';
+import { computed } from '../utils/reactivity.js';
 import { featureEditsOf, setFeatureOverrideRow, setFeaturePlacementRow } from './drawing/feature-edits.js';
 import { paintOf, setFeatureStroke } from './drawing/paint.js';
 import { replaceAnnotationTarget } from './drawing/annotation-sets.js';
@@ -983,7 +984,7 @@ export const drawingDrawnResults = (state, drawing, mode, pythonRowsByResult) =>
 /**
  * What `displayedLegendRowContext` reads of the app state.
  * @typedef {Parameters<typeof displayedDrawnFeatures>[0] & Parameters<typeof appliedFeatureColors>[0]
- *   & Pick<WebState, 'svgContainer' | 'originalLegendOrder'>} DisplayedLegendState
+ *   & Pick<WebState, 'displayedPythonLegendRows' | 'originalLegendOrder'>} DisplayedLegendState
  */
 
 /** @type {ReadonlySet<PythonLegendKey>} */
@@ -1005,17 +1006,33 @@ const NO_LEGEND_KEYS = new Set();
  */
 export const displayedLegendRowContext = (state, drawing) => ({
   rules: drawing.manualSpecificRules,
-  pythonRows: displayedPythonLegendRows(state),
+  pythonRows: state.displayedPythonLegendRows.value,
   ...displayedDrawnState(state, drawing),
   originalLegendOrder: state.originalLegendOrder.value,
   sharedLegendKeys: displayedSharedLegendKeys(state)
 });
-// Python's rows of the displayed Result's Legend, read from its mounted surface (none without one), and
-// Python's keys of it that no row draws (`DisplayedLegendRowContext`): the one read of each for
-// `displayedLegendRowContext` and the Legend panel's cached reader (app/candidate-render.js
-// `createShownLegendRowColors`).
-/** @param {Pick<WebState, 'svgContainer'>} state @returns {ReadonlyMap<PythonLegendKey, PythonLegendRow>} */
-export const displayedPythonLegendRows = (state) => pythonLegendRows(state.svgContainer.value?.querySelector('svg'));
+// OV-3738: Python's rows of the displayed Result's Legend, read from its mounted surface (none without
+// one): the one read for `displayedLegendRowContext` and the Legend panel's cached reader
+// (app/candidate-render.js `createShownLegendRowColors`), which state.js builds as
+// `state.displayedPythonLegendRows`. Read again when the surface or the mounted root changes: a new
+// surface, an edit of the mounted root in place (the executor adds, converts, recolors and removes Legend
+// rows: `editRevision`, which every commit of such an edit bumps) or a root the binder made ready
+// (`mountedRevision`); the rows read before are kept when equal, so their readers derive nothing again.
+/**
+ * @param {{ surface: { readonly value: HTMLElement | null }, editRevision: { readonly value: number },
+ *   mountedRevision: { readonly value: number } }} sources
+ * @returns {{ readonly value: ReadonlyMap<PythonLegendKey, PythonLegendRow> }}
+ */
+export const createDisplayedPythonLegendRows = ({ surface, editRevision, mountedRevision }) => computed((
+  /** @type {ReadonlyMap<PythonLegendKey, PythonLegendRow> | undefined} */ previous
+) => {
+  void editRevision.value;
+  void mountedRevision.value;
+  const next = pythonLegendRows(surface.value?.querySelector('svg'));
+  return previous && JSON.stringify([...previous]) === JSON.stringify([...next]) ? previous : next;
+});
+// Python's keys of the displayed Result's Legend that no row draws (`DisplayedLegendRowContext`), for
+// `displayedLegendRowContext` and the Legend panel's cached reader.
 /** @param {Pick<WebState, 'displayedResultMetadata'>} state @returns {ReadonlySet<PythonLegendKey>} */
 export const displayedSharedLegendKeys = (state) => (
   /** @type {ReadonlySet<PythonLegendKey> | undefined} */ (state.displayedResultMetadata()?.legendRowFacts?.suppressed) ?? NO_LEGEND_KEYS

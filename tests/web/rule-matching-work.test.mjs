@@ -52,7 +52,9 @@ const setup = (count, count_) => {
     extractedFeatures: ref(features), biologicalFeatures: ref(features), manualSpecificRules: rules,
     svgResultIdentity: ref('one'), legendEntries: ref([{ caption: 'CDS', color: '#111111' }]), deletedLegendEntries: ref([]),
     featureColorOverrides: {}, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {},
-    addedLegendCaptions: ref(new Set()), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0)
+    addedLegendCaptions: ref(new Set()), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0),
+    // No preview surface: `withDrawings` reads Python's Legend rows (none) over it, as state.js does.
+    svgContainer: ref(null)
   });
   return { features, rules, state };
 };
@@ -126,7 +128,7 @@ test('"All features with legend item" over K features with K hash rules does O(K
       show: true, feat: features[0], color: '#abcdef', legendName: 'CDS', defaultColorChanges: []
     };
     Object.assign(state, {
-      results: ref([]), selectedResultIndex: ref(0), svgContainer: ref(null), svgContent: ref(null), clickedFeature: ref(null),
+      results: ref([]), selectedResultIndex: ref(0), svgContent: ref(null), clickedFeature: ref(null),
       displayedResultMetadata: () => null,
       featureStyleScopeDialog, resetColorDialog: {}, legendRenameDialog: {}, originalLegendOrder: ref([]),
       originalLegendColors: ref({}), originalSvgStroke: ref({ color: null, width: null }), appliedPaletteColors: ref({}),
@@ -163,7 +165,7 @@ test('the Legend item of K features, whose K hash rules name a row of another co
     const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state, evaluate: catalogRulesOver(() => features) });
     assert.equal(await preparation.prepare(rules), true);
     Object.assign(state, {
-      results: ref([]), files: { t_color: null }, originalLegendOrder: ref(['CDS']), svgContainer: ref(null),
+      results: ref([]), files: { t_color: null }, originalLegendOrder: ref(['CDS']),
       displayedResultMetadata: () => null
     });
     const actions = createFeatureRuleActions({

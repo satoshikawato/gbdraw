@@ -129,7 +129,10 @@ const shown = (state, intents) => {
     manualSpecificRules: intents.map(({ caption, color }) => ({ feat: 'CDS', qual: 'gene', val: caption, color, cap: caption })),
     extractedFeatures: ref(intents.map(({ caption }) => ({ type: 'CDS', svg_id: caption, qualifiers: { gene: [caption] } })))
   });
-  const colors = displayedLegendRowColors({ ...state, svgContent: ref('<svg/>'), displayedResultMetadata: () => null }, state.activeDrawing(), []);
+  // The spread drops the state's non-enumerable members: the Legend rows `withDrawings` built over its surface.
+  const colors = displayedLegendRowColors({
+    ...state, displayedPythonLegendRows: state.displayedPythonLegendRows, svgContent: ref('<svg/>'), displayedResultMetadata: () => null
+  }, state.activeDrawing(), []);
   return state.activeDrawing().legendEntries.value.map((entry) => [entry.caption, colors.listed(entry)]);
 };
 const fills = (svg) => svg.getElementById('legend').querySelectorAll('g[data-legend-key]')

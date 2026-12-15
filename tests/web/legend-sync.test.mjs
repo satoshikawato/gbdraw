@@ -1030,7 +1030,9 @@ const mockLegendEntry = (caption, color, x) => {
   const rules = state.manualSpecificRules;
   state.manualSpecificRules = [{ feat: 'CDS', qual: 'gene', val: 'new', color: '#00aa00', cap: 'New' }];
   const shownOnResult = displayedLegendRowColors({
-    ...state, svgContent: { value: '<svg/>' }, extractedFeatures: ref([{ type: 'CDS', svg_id: 'cds', qualifiers: { gene: ['new'] } }])
+    // The spread drops the state's non-enumerable members: the Legend rows `withDrawings` built over its surface.
+    ...state, displayedPythonLegendRows: state.displayedPythonLegendRows,
+    svgContent: { value: '<svg/>' }, extractedFeatures: ref([{ type: 'CDS', svg_id: 'cds', qualifiers: { gene: ['new'] } }])
   }, withDrawings(state).activeDrawing(), []);
   assert.deepEqual(shownOnResult.listed(state.legendEntries.value[1]), '#00aa00');
   state.manualSpecificRules = rules;

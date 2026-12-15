@@ -23,7 +23,7 @@ installSessionImportWorker();
 
 const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
 const { legendRowRules } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
-const { displayedLegendRowContext } = await import('../../gbdraw/web/js/services/feature-visibility.js');
+const { createDisplayedPythonLegendRows, displayedLegendRowContext } = await import('../../gbdraw/web/js/services/feature-visibility.js');
 const { ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
 const { recordColorMatches, requestWithoutResources } = await import('./helpers/rule-matches.mjs');
 
@@ -41,9 +41,21 @@ const countedFeatures = (features) => {
 // The Legend owner of one drawing, its mounted root, and the Vue state the Legend tab reads.
 const legendOwner = ({ rules, svg, features = [], order = [] }) => {
   const drawing = Vue.reactive({ manualSpecificRules: rules });
-  const mounted = { root: svg };
+  // The preview surface: each Result root is mounted on a new surface element, as Vue mounts it.
+  const surfaceOf = (root) => ({ querySelector: () => root });
+  const svgContainer = Vue.shallowRef(surfaceOf(svg));
+  const mounted = {
+    get root() { return svgContainer.value.querySelector('svg'); },
+    set root(root) { svgContainer.value = surfaceOf(root); }
+  };
+  // The revisions of the mounted root and Python's rows read from it, as state.js builds them.
+  const resultEditRevision = Vue.shallowRef(0);
+  const mountedResultRevision = Vue.shallowRef(0);
   const state = {
-    results: Vue.ref([]), svgContainer: Vue.shallowRef({ querySelector: () => mounted.root }),
+    results: Vue.ref([]), svgContainer, resultEditRevision, mountedResultRevision,
+    displayedPythonLegendRows: createDisplayedPythonLegendRows({
+      surface: svgContainer, editRevision: resultEditRevision, mountedRevision: mountedResultRevision
+    }),
     displayedResultMetadata: () => null, legendKeyIsStale: () => false,
     extractedFeatures: Vue.shallowRef(countedFeatures(features)),
     originalLegendOrder: Vue.ref(order), originalLegendColors: Vue.ref({}),
@@ -108,6 +120,8 @@ test('rows changed in place on the same root rename the rows they change once it
   const owner = legendOwner({ rules: [typedRule()], svg, order: ['CDS'] });
   assert.equal(owner.actions.legendRowName('CDS [#ff0000]'), 'CDS');
   svg.querySelector('g[data-legend-key]').setAttribute('data-legend-key', 'tRNA');
+  // The executor's commit of an edit of the mounted root (`commitActiveResultEdit`).
+  owner.state.resultEditRevision.value += 1;
   owner.actions.readLegendRowNames();
   assert.equal(owner.mounted.root, svg, 'the root stays');
   assert.equal(owner.freshName('CDS [#ff0000]'), 'CDS [#ff0000]');
