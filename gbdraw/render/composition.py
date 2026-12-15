@@ -289,10 +289,9 @@ def _metadata_payload(
         ),
         "titleSide": title_side.value,
     }
-    # PD-OI-052 scenario revision 2 admits the Linear scale's size. The Owner
-    # accepted on 2026-12-13 the recorded Legend, title and overlay-obstacle
-    # boxes below, as the record this change adds to the Product Contract
-    # states. Nothing else is admitted.
+    # PD-OI-052 scenario revision 2 admits the Linear scale's size; PD-OI-2292
+    # admits the recorded Legend, title and overlay-obstacle boxes below.
+    # Nothing else is admitted.
     if legend_placement is not None:
         payload["legendLocalBounds"] = _corner_bounds_payload(legend_placement.local_bounds)
     if title_placement is not None:
