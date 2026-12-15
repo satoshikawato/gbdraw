@@ -40,17 +40,15 @@ export const annotationMarkName = (mark) => {
 /**
  * A mark as an annotation's Mark menu offers it: the one owner of that caption.
  * The two marks drawn apart from the lane rows say where they are drawn, each
- * as one whole catalog text (never a word glued into a pattern).
+ * as one whole catalog text (never a word glued into a pattern); the others
+ * by their name (`annotationMarkName`).
  * @param {AnnotationMark} mark
  * @returns {string}
  */
 export const annotationMarkChoice = (mark) => {
-  switch (mark) {
-    case 'line': return t('Line');
-    case 'bracket': return t('Bracket');
-    case 'band': return t('Band (annotation lane)');
-    case 'highlight': return t('Highlight (behind features)');
-  }
+  if (mark === 'band') return t('Band (annotation lane)');
+  if (mark === 'highlight') return t('Highlight (behind features)');
+  return annotationMarkName(mark);
 };
 
 /**
