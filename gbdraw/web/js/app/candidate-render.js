@@ -24,7 +24,7 @@ import { trackLegendRows, trackRowColor } from '../services/track-legend-rows.js
 import { recordStructuralMetric } from '../services/runtime-test-hooks.js';
 import { computed } from '../utils/reactivity.js';
 import {
-  displayedLegendRowContext, displayedPythonLegendRows, displayedRenderedIds, displayedSharedLegendKeys, drawnFeaturesOf, resolveFeatureDrawn
+  displayedLegendRowContext, displayedRenderedIds, displayedSharedLegendKeys, drawnFeaturesOf, resolveFeatureDrawn
 } from '../services/feature-visibility.js';
 import {
   admitCurrentGeneratedResults
@@ -483,8 +483,8 @@ export const draftLegendPanelColors = ({ legendColorOverrides, rules, pythonRows
 /**
  * What the displayed Result gives the Legend row colors, each read by its owner in
  * services/feature-visibility.js: the features it draws (`drawnFeaturesOf`), Python's rows of its mounted
- * Legend (`displayedPythonLegendRows`) and the keys no row draws (`displayedSharedLegendKeys`); null: no
- * Result is shown.
+ * Legend (`state.displayedPythonLegendRows`, `createDisplayedPythonLegendRows`) and the keys no row draws
+ * (`displayedSharedLegendKeys`); null: no Result is shown.
  * @typedef {{ features: readonly LegendRowFeature[], pythonRows: ReadonlyMap<PythonLegendKey, PythonLegendRow>,
  *   sharedLegendKeys: ReadonlySet<PythonLegendKey> } | null} DisplayedLegendRowParts
  */
@@ -519,7 +519,7 @@ const legendRowInputsOf = (state, drawing, drawnTracks, shown) => {
  */
 const displayedLegendRowInputs = (state, drawing, drawnTracks) => legendRowInputsOf(state, drawing, drawnTracks, state.svgContent.value ? {
   features: [...drawnFeaturesOf(state.extractedFeatures.value, displayedRenderedIds(state), drawing)],
-  pythonRows: displayedPythonLegendRows(state), sharedLegendKeys: displayedSharedLegendKeys(state)
+  pythonRows: state.displayedPythonLegendRows.value, sharedLegendKeys: displayedSharedLegendKeys(state)
 } : null);
 /** @param {LegendRowColorInputs} previous @param {LegendRowColorInputs} next */
 const sameLegendRowInputs = (previous, next) => previous.drawing === next.drawing && previous.rules === next.rules
@@ -558,23 +558,17 @@ export const createShownLegendRowColors = ({ state, readDrawnTracks }) => {
     const next = shown.value ? [...drawnFeaturesOf(state.extractedFeatures.value, renderedIds.value, state.activeDrawing())] : [];
     return previous && sameItems(previous, next) ? previous : next;
   });
-  const pythonRows = computed((/** @type {ReadonlyMap<PythonLegendKey, PythonLegendRow> | undefined} */ previous) => {
-    const next = shown.value ? displayedPythonLegendRows(state) : NO_PYTHON_ROWS;
-    return previous && JSON.stringify([...previous]) === JSON.stringify([...next]) ? previous : next;
-  });
   const sharedLegendKeys = computed((/** @type {ReadonlySet<PythonLegendKey> | undefined} */ previous) => {
     const next = displayedSharedLegendKeys(state);
     return previous && sameItems([...previous], [...next]) ? previous : next;
   });
   const inputs = computed((/** @type {LegendRowColorInputs | undefined} */ previous) => {
     const next = legendRowInputsOf(state, state.activeDrawing(), readDrawnTracks(), shown.value
-      ? { features: features.value, pythonRows: pythonRows.value, sharedLegendKeys: sharedLegendKeys.value } : null);
+      ? { features: features.value, pythonRows: state.displayedPythonLegendRows.value, sharedLegendKeys: sharedLegendKeys.value } : null);
     return previous && sameLegendRowInputs(previous, next) ? previous : next;
   });
   return computed(() => legendRowColorsOf(inputs.value));
 };
-/** @type {ReadonlyMap<PythonLegendKey, PythonLegendRow>} */
-const NO_PYTHON_ROWS = new Map();
 /** @template T @param {readonly T[]} previous @param {readonly T[]} next */
 const sameItems = (previous, next) => previous.length === next.length && previous.every((item, index) => item === next[index]);
 /**

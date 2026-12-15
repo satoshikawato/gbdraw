@@ -20,6 +20,7 @@ import { FEATURE_EDITS_SLICE } from '../../../gbdraw/web/js/services/drawing/fea
 import { PAINT_SLICE } from '../../../gbdraw/web/js/services/drawing/paint.js';
 import { SETTINGS_SLICE } from '../../../gbdraw/web/js/services/drawing/settings.js';
 import { INPUTS_SLICE } from '../../../gbdraw/web/js/services/drawing/inputs.js';
+import { createDisplayedPythonLegendRows } from '../../../gbdraw/web/js/services/feature-visibility.js';
 
 // The slices of a drawing (gbdraw/web/js/services/drawing/), by the name of
 // their handle in `drawing.slices`: the editor slices, which alone write their
@@ -145,6 +146,7 @@ export const TRANSIENT_KEYS = Object.freeze([
   'featureRecordNames', 'featureRecordLabels', 'featureWholeRecordLabels', 'featureRecordKeyNames',
   'featureListTopSpacerPx', 'featureListBottomSpacerPx', 'labelSearch', 'labelReflowProcessing',
   'labelReflowRequestSeq', 'labelReflowForceRequestSeq', 'labelReflowLastError', 'undoneTrackHides', 'svgContainer',
+  'resultEditRevision', 'mountedResultRevision', 'displayedPythonLegendRows',
   'clickedFeature', 'clickedFeaturePos', 'clickedPairwiseMatch', 'clickedPairwiseMatchPos',
   'pairwiseMatchPopupRef', 'pairwiseMatchPopupDrag', 'pairwiseMatchPopupSize', 'pairwiseMatchPopupResize',
   'featurePopupRef', 'featurePopupDrag', 'featurePopupSize', 'featurePopupResize',
@@ -278,6 +280,24 @@ const sessionAvailabilityProperty = (fixture) => ('sessionOperationAvailability'
   sessionOperationAvailability: { value: () => null, configurable: true, writable: true }
 });
 
+// A fixture with a preview surface (`svgContainer`) reads Python's Legend rows of it as state.js builds them
+// (`displayedPythonLegendRows`): over the surface the fixture holds when read (a test may replace the ref) and
+// the fixture's revisions of the mounted root, when it has them (a test that edits the root in place bumps one).
+const NO_REVISION = Object.freeze({ value: 0 });
+const pythonLegendRowsProperty = (fixture) => (!('svgContainer' in fixture) || 'displayedPythonLegendRows' in fixture ? {} : {
+  displayedPythonLegendRows: {
+    value: createDisplayedPythonLegendRows({
+      surface: { get value() { return fixture.svgContainer.value; } },
+      editRevision: fixture.resultEditRevision ?? NO_REVISION,
+      mountedRevision: fixture.mountedResultRevision ?? NO_REVISION
+    }),
+    configurable: true, writable: true
+  }
+});
+// A state fixture that is no drawing store (its own `activeDrawing`) with Python's Legend rows of its surface,
+// built as `withDrawings` builds them.
+export const withPythonLegendRows = (fixture) => Object.defineProperties(fixture, pythonLegendRowsProperty(fixture));
+
 // The fixture with the drawing store that services and owners read
 // (`state.drawingOf`, `state.drawingList()`, `state.activeDrawing()`): the
 // fixture is the drawing of both modes, so a member the test replaces later is
@@ -289,6 +309,7 @@ export const withDrawings = (fixture) => Object.defineProperties(withSliceHandle
   ...(Object.hasOwn(fixture, 'id') ? {} : { id: { value: firstDrawingId('circular'), configurable: true } }),
   ...generatedDrawingProperty(fixture),
   ...sessionAvailabilityProperty(fixture),
+  ...pythonLegendRowsProperty(fixture),
   activeDrawing: { value: () => fixture, configurable: true }
 });
 
@@ -298,5 +319,6 @@ export const withModeDrawings = (fixture, { circular, linear }) => Object.define
   ...storeProperties(withSliceHandles(circular), withSliceHandles(linear)),
   ...generatedDrawingProperty(fixture),
   ...sessionAvailabilityProperty(fixture),
+  ...pythonLegendRowsProperty(fixture),
   activeDrawing: { value: () => (fixture.mode?.value === 'linear' ? linear : circular), configurable: true }
 });

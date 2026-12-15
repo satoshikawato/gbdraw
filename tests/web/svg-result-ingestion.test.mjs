@@ -1043,17 +1043,18 @@ test('the executor draws Legend names by the naming rule and never a row key', (
 // typing a row's own name or drawn name into its name field is no rename.
 test('the Legend owner shows a row by its drawn name and reads which typed names are the row itself', async () => {
   const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
+  const { withPythonLegendRows } = await import('./helpers/drawing-state.mjs');
   const mounted = buildSvgRoot();
   const rule = (color) => ({ caption: `Shared [${color}]`, name: 'Shared', color, xPos: null, yPos: null, ifAbsent: true });
   const two = { ...createEmptySvgMutationPlan(1).operationsByResult[0], legendAdds: [rule('#112233'), rule('#445566')] };
   const legendRowNames = { value: new Map() };
   const owner = createLegendEntryActions({
-    state: {
+    state: withPythonLegendRows({
       results: { value: [] }, svgContainer: { value: { querySelector: () => mounted } },
       displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] }, ruleMatchingPending: { value: false },
       originalLegendOrder: { value: [] }, originalLegendColors: { value: {} },
       activeDrawing: () => ({ manualSpecificRules: ['#112233', '#445566'].map((color) => ({ feat: 'CDS', qual: 'gene', val: color, color, cap: 'Shared' })) })
-    },
+    }),
     readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []),
     legendRowNames
   });
@@ -1081,17 +1082,18 @@ test('the Legend owner shows a row by its drawn name and reads which typed names
 // color first, else the first in legend order.
 test('the Legend owner finds the row a typed name names, by its key', async () => {
   const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
+  const { withPythonLegendRows } = await import('./helpers/drawing-state.mjs');
   const mounted = buildSvgRoot();
   const rule = (color) => ({ caption: `Shared [${color}]`, name: 'Shared', color, xPos: null, yPos: null, ifAbsent: true });
   const two = { ...createEmptySvgMutationPlan(1).operationsByResult[0], legendAdds: [rule('#112233'), rule('#445566')] };
   const legendEntries = { value: ['CDS', 'Shared [#112233]', 'Shared [#445566]'].map((caption) => ({ caption, originalCaption: caption, color: caption === 'CDS' ? '#54bcf8' : caption.slice(8, 15) })) };
   const owner = createLegendEntryActions({
-    state: {
+    state: withPythonLegendRows({
       results: { value: [] }, svgContainer: { value: { querySelector: () => mounted } },
       displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] }, ruleMatchingPending: { value: false },
       originalLegendOrder: { value: [] }, originalLegendColors: { value: {} },
       activeDrawing: () => ({ manualSpecificRules: [], legendEntries, deletedLegendEntries: { value: [] }, legendColorOverrides: {} })
-    },
+    }),
     readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []),
     legendRowNames: { value: new Map() }
   });
@@ -1115,6 +1117,7 @@ test('the Legend owner finds the row a typed name names, by its key', async () =
 // a deleted row returns in the color stored under its key.
 test('the Legend owner keeps the edits of two rows of one name under their keys', async () => {
   const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
+  const { withPythonLegendRows } = await import('./helpers/drawing-state.mjs');
   const { createLegendStrokeActions } = await import('../../gbdraw/web/js/app/legend/stroke-actions.js');
   const mounted = buildSvgRoot();
   const added = { caption: 'GC content', color: '#aaaaaa', xPos: null, yPos: null };
@@ -1126,14 +1129,14 @@ test('the Legend owner keeps the edits of two rows of one name under their keys'
   ] });
   const drawing = { manualSpecificRules: [], ...paint.view, slices: { paint: paint.handle } };
   const strokeOptionsOpen = new Set();
-  const state = {
+  const state = withPythonLegendRows({
     results: { value: [] }, svgContainer: { value: { querySelector: () => mounted } },
     displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] },
     originalLegendOrder: { value: ['CDS', 'GC content'] }, originalLegendColors: { value: {} },
     legendStrokeOptionsOpen: strokeOptionsOpen,
     activeDrawing: () => drawing,
     sessionOperationAvailability: () => null
-  };
+  });
   const owner = createLegendEntryActions({ state, readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
   const strokes = createLegendStrokeActions({ state });
   assert.equal(owner.updateLegendEntryColor(1, '#ff0000'), true);
