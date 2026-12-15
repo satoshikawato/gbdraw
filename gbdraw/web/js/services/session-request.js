@@ -7168,7 +7168,7 @@ const placedProjectionRecords = (renderRequest, readings, sessionResourceTable) 
  * start or a Reverse. A record selected by ID takes '#1' until its source's rows bind it to its own row by that ID
  * (OV-278); its ID keeps it apart from the other records of its file (OV-4394). A Circular record's draft names the
  * File card it reads (`circularCardOfRecord`); a record without a card has no row to bind a draft to.
- * @param {{ records: readonly RequestDraftRecord[], mode: string, grouping: string,
+ * @param {{ records: readonly CanonicalRecord[], mode: string, grouping: string,
  *   linearCards: readonly Partial<RequestLinearSeq>[], circularCardOfRecord: ReadonlyMap<unknown, string> }} input
  * @returns {RecordDisplayDraft[]}
  */
@@ -7181,12 +7181,12 @@ const projectedRecordDisplayDrafts = ({ records, mode, grouping, linearCards, ci
     const sourceUid = mode === 'linear' ? String(linearCards[index]?.uid || record.recordKey)
       : circularCardOfRecord.get(record);
     return sourceUid !== undefined
-      && (record.display?.isCircular != null || record.display?.startCoordinate != null || reversed) ? [{
+      && (record.display.isCircular != null || record.display.startCoordinate != null || reversed) ? [{
       sourceUid,
       selector: record.selector?.kind === 'recordIndex' ? `#${record.selector.index + 1}` : '#1',
       recordId: record.selector?.kind === 'recordId' ? record.selector.value : '',
-      topologyOverride: record.display?.isCircular ?? null,
-      startCoordinate: record.display?.startCoordinate ?? null,
+      topologyOverride: record.display.isCircular,
+      startCoordinate: record.display.startCoordinate,
       reverseComplementOverride: reversed ? true : null,
       anchorIntent: null
     }] : [];
