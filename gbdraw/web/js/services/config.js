@@ -221,7 +221,8 @@ import {
   applySpecificRuleProvenance, resultLegendRowContexts, savedFeatureColorEdits, savedResetTypeColors, savedRuleRowRekeys, savedSpecificRules
 } from './specific-color-rules.js';
 import { isLegendOrderEdited, rekeyLegendRecords } from './legend-svg.js';
-import { editorStateOfLegendEditLeaves, pythonRowsOfResults, readLegendEditLeaves } from './legend-draft-rows.js';
+import { editorStateOfLegendEditLeaves, readLegendEditLeaves, resultSvgReader } from './legend-draft-rows.js';
+/** @import { ResultSvgReader } from './legend-draft-rows.js' */
 import { readStoredLegendRows, readStoredLegendTexts } from './stored-legend-rows.js';
 import { PAINT_SLICE, captureFeatureFills, captureLegendPaint } from './drawing/paint.js';
 import { SETTINGS_SLICE } from './drawing/settings.js';
@@ -2021,12 +2022,12 @@ const withoutLegacyNullCircularSlotSpacing = (configData) => {
  * A drawing with that state keeps it; one without the leaves is left as it is.
  * @template {object} T
  * @param {T} data
- * @param {typeof DOMParser | undefined} [parser]
+ * @param {ResultSvgReader} svgs The Load's reader of its Results' SVG, which parses the shown Result.
  * @returns {T}
  */
-const adoptRequestLegendEdits = (data, parser = globalThis.DOMParser) => {
+const adoptRequestLegendEdits = (data, svgs) => {
   const document = /** @type {{ drawings?: unknown }} */ (data);
-  if (!Array.isArray(document.drawings) || typeof parser !== 'function') return data;
+  if (!Array.isArray(document.drawings)) return data;
   const entries = document.drawings.map((entry) => {
     if (!isPlainObject(entry)) return entry;
     const editorState = isPlainObject(entry.editorState) ? entry.editorState : {};
@@ -2037,9 +2038,7 @@ const adoptRequestLegendEdits = (data, parser = globalThis.DOMParser) => {
     if (Object.keys(leaves).length === 0) return entry;
     const results = Array.isArray(entry.results) ? entry.results : [];
     const shown = /** @type {{ content?: unknown } | undefined} */ (results[Number.isInteger(ui.selectedResultIndex) ? Number(ui.selectedResultIndex) : 0]);
-    const root = typeof shown?.content === 'string'
-      ? new parser().parseFromString(shown.content, 'image/svg+xml').documentElement : null;
-    const svg = root?.localName === 'svg' ? /** @type {SVGSVGElement} */ (/** @type {Element} */ (root)) : null;
+    const svg = typeof shown?.content === 'string' ? svgs.svgOf(shown.content) : null;
     const { legend, canvasPadding } = editorStateOfLegendEditLeaves(leaves, svg);
     const adoptedLegend = takesLegend && legend ? legend : null;
     const adoptedPadding = takesPadding && canvasPadding ? canvasPadding : null;
@@ -2936,10 +2935,11 @@ const openedDrawingPathOf = (sessionData) => {
  * @param {SessionChecked} sessionData The document `readSessionDocument` read.
  * @param {LoadRepair[]} repairs Collects what Load cannot restore.
  * @param {readonly ResultSetPath[]} uncomposedSets The sets whose Results the composition transform could not compose.
+ * @param {ResultSvgReader} svgs The Load's reader of its Results' SVG (`resultSvgReader`).
  * @param {SourceFacts} [drawingsSourceFacts] A Session 51 document's source facts when it came from another
  *   file (Python's conversion of a Session 27-44: that file's); by default a Session 51 file's own.
  */
-const readSessionImportParts = async (stored, sessionData, repairs, uncomposedSets,
+const readSessionImportParts = async (stored, sessionData, repairs, uncomposedSets, svgs,
   drawingsSourceFacts = sessionSourceFactsOf(sessionData.version, false)) => {
   const sourceSessionVersion = sessionData.version;
   // A Session before 47 stored the Legend edits under the shown caption; every
@@ -3022,7 +3022,7 @@ const readSessionImportParts = async (stored, sessionData, repairs, uncomposedSe
     // A Session 51's drafts take their promoted preserved settings once, so
     // the projected view and every drawing's entry read the same draft.
     const readSets = drawingsBand
-      ? adoptRequestLegendEdits(adoptPromotedPreservedSettings(catalogSets, repairs, leafReadings)) : catalogSets;
+      ? adoptRequestLegendEdits(adoptPromotedPreservedSettings(catalogSets, repairs, leafReadings), svgs) : catalogSets;
     const projectedAt = storedResultSets(rawData).find((entry) => entry.projected)?.at;
     validatedFeatureCatalog = projectedAt === undefined ? null : setCatalogs.get(projectedAt) ?? null;
     recordSessionLifecycleEvent('feature-catalog-validation-end');
@@ -3226,10 +3226,11 @@ const readDraftOverCommittedRequest = (projection, storedConfig, keepsOtherMode)
  * @param {SessionChecked} sessionData The document `readSessionDocument` read.
  * @param {LoadRepair[]} repairs Collects what Load cannot restore.
  * @param {readonly ResultSetPath[]} uncomposedSets The sets whose Results the composition transform could not compose.
+ * @param {ResultSvgReader} svgs As `readSessionImportParts`.
  * @param {SourceFacts} [drawingsSourceFacts] As `readSessionImportParts`.
  */
-const preflightSessionImport = async (stored, sessionData, repairs, uncomposedSets, drawingsSourceFacts) => {
-  const read = await readSessionImportParts(stored, sessionData, repairs, uncomposedSets, drawingsSourceFacts);
+const preflightSessionImport = async (stored, sessionData, repairs, uncomposedSets, svgs, drawingsSourceFacts) => {
+  const read = await readSessionImportParts(stored, sessionData, repairs, uncomposedSets, svgs, drawingsSourceFacts);
   const {
     sourceSessionVersion, drawingsBand, openedDrawingAt, currentSession, adoptedSession,
     currentResourceTable, validatedFeatureCatalog, setCatalogs, normalizedEditorState
@@ -3412,20 +3413,28 @@ export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sou
  */
 
 /**
- * What a drawing's saved Results draw, read where Load holds them as stored: each Result's rendered features by index
- * (`rendered`, the catalog's feature state; none without a catalog), Python's rows of each Result read from its SVG
- * (`pythonRowsOfResults`, as Generate reads a drawing's Results), and the type colors. A drawing without Results draws
- * one Result of no feature and no row.
- * @param {readonly { content?: unknown }[]} results
- * @param {SavedDrawnResults['renderedFeaturesByResult'] | null} rendered
+ * What a drawing without Results draws, in the type colors `palette`: one Result of no feature and no row.
  * @param {SavedDrawnResults['palette']} palette
  * @returns {SavedDrawnResults}
  */
-const savedDrawnResults = (results, rendered, palette) => (results.length === 0
-  ? { renderedFeaturesByResult: NO_RESULT_FEATURES, pythonRowsByResult: NO_RESULT_ROWS, palette }
+const withoutSavedResults = (palette) => ({ renderedFeaturesByResult: NO_RESULT_FEATURES, pythonRowsByResult: NO_RESULT_ROWS, palette });
+
+/**
+ * What a drawing's saved Results draw, read where Load holds them as stored: each Result's rendered features by index
+ * (`rendered`, the catalog's feature state; none without a catalog), Python's rows of each Result read from its SVG
+ * by the Load's reader (`svgs.rowsOf`, as Generate reads a drawing's Results; parsed only when a key reads them), and
+ * the type colors.
+ * @param {readonly { content?: unknown }[]} results
+ * @param {SavedDrawnResults['renderedFeaturesByResult'] | null} rendered
+ * @param {SavedDrawnResults['palette']} palette
+ * @param {ResultSvgReader} svgs
+ * @returns {SavedDrawnResults}
+ */
+const savedDrawnResults = (results, rendered, palette, svgs) => (results.length === 0
+  ? withoutSavedResults(palette)
   : {
       renderedFeaturesByResult: results.map((_, index) => (rendered ? rendered[index] : undefined)),
-      pythonRowsByResult: pythonRowsOfResults(results),
+      pythonRowsByResult: svgs.rowsOf(results),
       palette
     });
 
@@ -7487,7 +7496,7 @@ export const prepareStoredDrawing = async ({ mode, renderRequest, resources, sou
   const { draft } = await readStoredDrawingDraft({
     id, mode, part, config,
     // A drawing that holds a request and no Result draws no feature.
-    legendRekeys: savedLegendRekeys(config.rules, { originalOrder: [] }, savedDrawnResults([], null, storedFeatureColors(config, null))),
+    legendRekeys: savedLegendRekeys(config.rules, { originalOrder: [] }, withoutSavedResults(storedFeatureColors(config, null))),
     listedOrderEdited: false, resultUi: null, files, storedConservationBlasts: null, resolveTrackPlacements: true, validatedConfig: null,
     sourceSessionVersion: SESSION_VERSION, sliceVersion: SESSION_VERSION
   }, repairs);
@@ -8160,6 +8169,8 @@ const withSavedProteinResults = async (document) => {
 const importSessionDocument = async (e, options = {}) => {
   /** @type {readonly ResultSetPath[]} */
   const uncomposedSets = options.uncomposedSets ?? [];
+  // Every reader of this Load's Results' SVG shares one parse of each Result (`resultSvgReader`).
+  const svgs = resultSvgReader();
   // A Result Load cannot admit or compose drops its set's Results (A20,
   // OV-789): the first reading names the set, and Load reads the file again.
   /** @template R @param {ResultSetPath} at @param {() => R} admit @returns {R} */
@@ -8243,7 +8254,7 @@ const importSessionDocument = async (e, options = {}) => {
       const fileRead = readSessionDocument(fileDocument);
       /** @type {LoadRepair[]} */
       const fileRepairs = [...fileRead.repairs];
-      const fileParts = await readSessionImportParts(fileDocument, fileRead.value, fileRepairs, uncomposedSets);
+      const fileParts = await readSessionImportParts(fileDocument, fileRead.value, fileRepairs, uncomposedSets, svgs);
       // The stored figure is the Results the readers kept, admitted by the
       // owner Load admits the file's set with (OV-1932): a Session 40-44's
       // with its catalog, a 27-39's by legacy repair (`applyResultsData`).
@@ -8425,7 +8436,7 @@ const importSessionDocument = async (e, options = {}) => {
     // The one read of the document (D1c 2.2): its band's description, repaired, and as its band reads it.
     const document = readSessionDocument(storedDocument);
     repairs.push(...document.repairs);
-    const preflight = await preflightSessionImport(storedDocument, document.value, repairs, uncomposedSets,
+    const preflight = await preflightSessionImport(storedDocument, document.value, repairs, uncomposedSets, svgs,
       legacyRead?.sourceFacts);
     // Preflight read the receipts against the requests Load read (RK-2).
     const { data } = preflight;
@@ -8791,7 +8802,7 @@ const importSessionDocument = async (e, options = {}) => {
       data, generatedMode, data.editorState, sourceSessionVersion, upgrade.sourceFacts, savedDrawnResults(
         logicalImportedResults,
         currentCatalogFeatureState ? currentCatalogFeatureState.renderedFeaturesByResult : null,
-        storedFeatureColors(draftConfigOf(committedSetDrawingId), committedResultUi)
+        storedFeatureColors(draftConfigOf(committedSetDrawingId), committedResultUi), svgs
       ), draftConfigOf(committedSetDrawingId)?.rules, storedTypeColors(draftConfigOf(committedSetDrawingId), committedResultUi)
     );
     const committedImportedResults = currentSchemaSession && validatedSessionCatalog
@@ -8850,7 +8861,7 @@ const importSessionDocument = async (e, options = {}) => {
         sourceSessionVersion, upgrade.sourceFacts, savedDrawnResults(
           set.results,
           featureStateFromCatalog(catalog, { mode }).renderedFeaturesByResult,
-          storedFeatureColors(draftConfigOf(drawing.id), setResultUi(set))
+          storedFeatureColors(draftConfigOf(drawing.id), setResultUi(set)), svgs
         ), draftConfigOf(drawing.id)?.rules, storedTypeColors(draftConfigOf(drawing.id), setResultUi(set)));
       savedEditsOf.set(drawing.id, savedEdits);
       storedSetSlots.push(buildLoadedArtifactSlot(set, {
@@ -8872,7 +8883,7 @@ const importSessionDocument = async (e, options = {}) => {
     /** @param {DrawingId} drawingId @returns {ReadonlyMap<PythonLegendKey, PythonLegendKey>} */
     const legendRekeysOf = (drawingId) => savedEditsOf.get(drawingId)?.legendRekeys
       ?? savedLegendRekeys(draftConfigOf(drawingId)?.rules, { originalOrder: [] },
-        savedDrawnResults([], null, storedFeatureColors(draftConfigOf(drawingId), null)));
+        withoutSavedResults(storedFeatureColors(draftConfigOf(drawingId), null)));
     // The `ui` saved with a drawing's Results (`storedPalette`): the committed set's, a stored set's; none without.
     /** @param {DrawingId} drawingId @returns {SavedPaletteFields | null} */
     const resultUiOf = (drawingId) => (drawingId === committedSetDrawingId ? committedResultUi

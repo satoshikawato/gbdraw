@@ -203,6 +203,15 @@ const CONTEXT_BINDS = {
   records: { circular: ['circularSources'], linear: ['linearSeqs'] }, rings: { circular: ['files'] }, rows: { linear: ['linearSeqs'] }
 };
 
+// The rerender the last step started has ended, as the user waits for "Updating diagram" before the next action
+// (an action during it is refused as busy): a Node test has no Worker, so the rerender ends when it fails to start one.
+const untilRerenderEnds = async () => {
+  for (let round = 0; state.labelReflowProcessing.value; round += 1) {
+    assert.ok(round < 100, 'the rerender ends');
+    await settle();
+  }
+};
+
 // The actions a `byContext` member's edit is, each one History step.
 const CONTEXT_EDITS = {
   records: bindRecords,
@@ -448,6 +457,7 @@ const memberPathLosses = async (paths, mode, members = MEMBERS) => {
     }
     for (const [path, run] of Object.entries(paths)) {
       let checks;
+      await untilRerenderEnds();
       try {
         // Save never writes a member it writes into others (`drawn`): its Load gives a new drawing's value.
         const loaded = (foreign && MEMBER_SAMPLES[member].otherModeLoad === 'default') ? base : (MEMBER_SAMPLES[member].drawn ? fresh : sample);
