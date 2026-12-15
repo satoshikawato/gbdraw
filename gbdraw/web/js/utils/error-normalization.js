@@ -8,6 +8,12 @@ import {
 } from '../contracts/schema.generated.js';
 import { fillText, itemListText, msg, numberText } from './i18n.js';
 import { listWithMoreText } from './limited-list.js';
+
+/**
+ * How many of its largest inputs a refused Save names (`largestInputs`): the one count, which the producer
+ * (services/session-file.js) picks by and the context reads back by. Each name is cut at INPUT_NAME_CHARACTERS.
+ */
+export const LARGEST_INPUT_COUNT = 3;
 const OPERATIONS = new Set(['unknown', 'generate', 'align', 'feature-extraction', 'export-svg', 'export-png', 'export-pdf', 'evaluateCatalogRules', 'evaluateRules', 'embedFonts', 'pdfFonts', 'buildProteinLosatCacheKeys', 'checkExportLimit', 'computeLabelFitRow', 'continuedFeatureIds', 'convertRingTablesToSearchFrame', 'convertStoredProteinResultFrames',
   'addRegionAnnotation', 'convertLosatpPairsToGenomicPayload', 'decideAutoOrientation', 'deriveRegionDrawing', 'extractCdsProteinFasta', 'extractFirstFasta', 'findInOtherFiles',
   'hydrateProteinLosatTsv', 'listGffFastaRecords', 'listSequenceRecords', 'planCardWindows', 'planGenomeScales', 'planLinearUnits',
@@ -1209,8 +1215,8 @@ const contextFor = (value) => {
     context.storageNeedBytes = value.storageNeedBytes;
     if (Number.isSafeInteger(value.storageFreeBytes) && value.storageFreeBytes >= 0) context.storageFreeBytes = value.storageFreeBytes;
   }
-  // At most three names, each on one line and cut at the bound of an input name (INPUT_NAME_CHARACTERS).
-  const inputs = (Array.isArray(value.largestInputs) ? value.largestInputs : []).slice(0, 3)
+  // At most LARGEST_INPUT_COUNT names, each on one line and cut at the bound of an input name (INPUT_NAME_CHARACTERS).
+  const inputs = (Array.isArray(value.largestInputs) ? value.largestInputs : []).slice(0, LARGEST_INPUT_COUNT)
     .map((name) => oneLine(name, INPUT_NAME_CHARACTERS)).filter(Boolean);
   if (inputs.length) context.largestInputs = inputs;
   // Python's Generate refusal cuts the name at the same bound (gbdraw/web_support/error_adapter.py).

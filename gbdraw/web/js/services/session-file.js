@@ -1,6 +1,6 @@
 // @ts-check
-import { diagnosticError } from '../utils/error-normalization.js';
-import { STORED_FILE_DEFAULT_NAME } from '../contracts/schema.generated.js';
+import { LARGEST_INPUT_COUNT, diagnosticError } from '../utils/error-normalization.js';
+import { INPUT_NAME_CHARACTERS, STORED_FILE_DEFAULT_NAME } from '../contracts/schema.generated.js';
 import { GZIP_SIGNATURE, isGzipBytes, readCappedStream } from './byte-utils.js';
 import { testByteCap } from './runtime-test-hooks.js';
 import { writeSessionContainer } from './session-container.js';
@@ -16,8 +16,6 @@ const MAX_SESSION_FILE_BYTES = 200 * 1024 * 1024;
 // `gbdraw-session.json` is larger, and Save refuses to write more (OV-2240,
 // receipt session.file-container). The inputs of a container have no cap.
 export const MAX_EXPANDED_SESSION_BYTES = 512 * 1024 * 1024;
-const LARGEST_INPUT_COUNT = 3;
-const LARGEST_INPUT_NAME_CHARS = 80;
 const JSON_CHUNK_TARGET_BYTES = 256 * 1024;
 const JSON_TASK_BUDGET_MS = 16;
 export const SESSION_DOWNLOAD_CONFIRM_THRESHOLD_BYTES = 50 * 1024 * 1024;
@@ -295,7 +293,7 @@ const largestInputNames = (data) => {
     const name = uploadedNames[id] ?? entry.name;
     if (typeof name !== 'string' || !name) continue;
     inputs.push({
-      name: name.slice(0, LARGEST_INPUT_NAME_CHARS),
+      name: name.slice(0, INPUT_NAME_CHARACTERS),
       size: Number.isSafeInteger(entry.size) ? /** @type {number} */ (entry.size) : 0
     });
   }
