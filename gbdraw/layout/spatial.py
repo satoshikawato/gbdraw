@@ -202,7 +202,8 @@ BoxedPart: TypeAlias = tuple["Aabb", Sequence[Point]]
 
 class BoxedLetters(NamedTuple):
     """A label's letters as convex parts, each with its box (``boxed_parts_meet``), and how tall they stand across
-    their baseline, both grown by the same clearance."""
+    their baseline; for a region label the feature labels make way for, the room they keep clear (its letters grown
+    by the spacing, and its backing) and how tall that room stands."""
 
     parts: tuple[BoxedPart, ...]
     height: float

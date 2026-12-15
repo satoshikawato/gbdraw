@@ -68,7 +68,6 @@ from gbdraw.render.drawers.annotation_marks import (
     past_span_edge,
 )
 from gbdraw.render.drawers.label_backing import (
-    BACKING_PADDING_EM,
     BackedRegionLabel,
     SectorBacking,
     TurnedBacking,
@@ -243,7 +242,7 @@ class CircularAnnotationLabels:
     (``overlapped``): the labels or leader lines of the obstacles, then the labels of the track placed before it, by
     their index, that its letters meet with no clearance kept (REGION-WARN, OV-3015); and the room the feature labels
     keep clear when they make way (``letters``, ``_kept_letters``, CIR-RGN-YIELD): its letters grown by the obstacles'
-    clearance and its backing, with their height. Both are keyed by annotation id. ``over_feature_letters`` are the places of the drawn labels whose
+    clearance and its backing, with how tall that room stands. Both are keyed by annotation id. ``over_feature_letters`` are the places of the drawn labels whose
     letters meet a feature label's letters (OV-3017), and ``other_places`` the other places of each of those labels
     with as few conflicts, nearest its default first, one for each set of labels met, by annotation id (OV-2041)."""
 
@@ -457,27 +456,33 @@ def _box(points: Sequence[Point]) -> Aabb:
 def _grown_label_parts(parts: Sequence[Sequence[Point]], by: float) -> list[BoxedPart]:
     """A label's convex parts grown by ``by``, each with its box (``boxed_parts_meet``)."""
 
-    return [(_box(part), part) for part in (grown_convex_polygon(part, by) for part in parts)]
+    return _boxed_parts([grown_convex_polygon(part, by) for part in parts])
 
 
 def _kept_letters(label: CircularAnnotationLabel, clearance: float, *, outward: bool) -> BoxedLetters:
-    """A region label's letters grown by the obstacles' clearance, with its backing (``_backing_parts``), and their
-    height grown by the clearance or the backing's padding, whichever reaches further: what the feature labels keep
-    clear when they make way for it (CIR-RGN-YIELD), so that the label, once only leader lines run behind its
-    letters, is backed in front of them (CIR-RGN-FRONT). The backing reaches 0.18 em beyond the letters, so the room
-    grows where the backing reaches past the clearance; a curved label's sector corners do so at a smaller size than a
-    straight label's box."""
+    """The room the feature labels keep clear when they make way for a region label (CIR-RGN-YIELD): its letters
+    grown by the obstacles' clearance, and its backing as the drawer draws it (``_backing``), so that the label, once
+    only leader lines run behind its letters, is backed in front of them (CIR-RGN-FRONT); with how tall that room
+    stands across the letters' baseline (radially for curved text). The backing reaches past the clearance where its
+    padding (0.18 em) does, and toward the mark no further than the letters' ``label_offset``: the room's height
+    reads each side of the backing as drawn."""
 
-    kept = max(clearance, BACKING_PADDING_EM * label.font_size)
+    backing = _backing(label, outward=outward)
+    if isinstance(backing, SectorBacking):
+        letters, backed = label.ink_radii, (backing.inner, backing.outer)
+    else:
+        ink = _upright_ink(label)
+        letters, backed = (ink.min_y, ink.max_y), (backing.box.min_y, backing.box.max_y)
     return BoxedLetters(
-        (*_grown_label_parts(label.parts, clearance), *_backing_parts(label, outward=outward)), label.height + 2.0 * kept
+        (*_grown_label_parts(label.parts, clearance), *_boxed_parts(backing.parts)),
+        max(letters[1] + clearance, backed[1]) - min(letters[0] - clearance, backed[0]),
     )
 
 
-def _backing_parts(label: CircularAnnotationLabel, *, outward: bool) -> list[BoxedPart]:
-    """A region label's backing as the drawer would draw it (``_backed``), each part with its box."""
+def _boxed_parts(parts: Sequence[Sequence[Point]]) -> list[BoxedPart]:
+    """Convex parts, each with its box (``boxed_parts_meet``)."""
 
-    return [(_box(part), part) for part in _backed(label, outward=outward).backing]
+    return [(_box(part), part) for part in parts]
 
 
 class _IndexedLabel(NamedTuple):
@@ -506,29 +511,24 @@ class _Overlaps(NamedTuple):
     @property
     def only_leaders(self) -> bool:
         """Whether only feature labels' leader lines run behind the letters: the label may be backed in front of
-        them (CIR-RGN-FRONT). The drawer backs the label by this rule (``_TrackLabelPlacing._settled``), and the
-        placer keeps the backing's room where it holds (``_ObstacleIndex.conflicts``)."""
+        them (CIR-RGN-FRONT), unless its backing meets another label (``_ObstacleIndex.backing_kept_off``)."""
 
         return self.feature_leaders and not (self.feature_letters or self.region_letters)
 
 
-def _meets_parts(near: Sequence[BoxedPart], reach: Aabb | None, obstacle: _IndexedLabel) -> bool:
+def _meets_parts(near: Sequence[BoxedPart], reach: Aabb, obstacle: _IndexedLabel) -> bool:
     """Whether ``near`` (parts with their boxes, ``reach`` the box around them all) meets ``obstacle``'s parts: an
     obstacle whose box misses ``reach`` misses each part's box, and is skipped before the parts are paired with it."""
 
-    return (
-        reach is not None
-        and obstacle.box is not None
-        and reach.intersects(obstacle.box)
-        and boxed_parts_meet(near, obstacle.parts)
-    )
+    return obstacle.box is not None and reach.intersects(obstacle.box) and boxed_parts_meet(near, obstacle.parts)
 
 
 class _ObstacleIndex:
     """What a label's letters meet: an obstacle label's parts within ``clearance``, or one of its leader segments
     within its own; parts met by several parts of a curved label count once. ``conflicts`` is the placer's cost:
-    the labels whose parts the label's room meets plus the leader segments its letters meet, so a place over a
-    label's letters and its leader costs more than one over a leader alone. ``overlaps`` counts the labels the letters overlap, with
+    the labels whose parts the letters meet plus the leader segments they meet, so a place over a label's letters
+    and its leader costs more than one over a leader alone, and the labels that keep its backing off
+    (``backing_kept_off``) and its letters do not meet. ``overlaps`` counts the labels the letters overlap, with
     no clearance kept, each once, whether its parts, its leader or both are met (OV-3015, OV-3016; one per label,
     as in Linear), and says whether a feature label's letters are among them (OV-3017). ``add`` takes a label placed
     since, so a track's labels are boxed once each, not once per later label (OV-2664). The labels it measures stand
@@ -566,33 +566,47 @@ class _ObstacleIndex:
         self._labels[at] = self._labels.pop()
 
     def conflicts(self, label: CircularAnnotationLabel, skip: int | None = None, *, most: int | None = None) -> int:
-        """The placer's cost of ``label`` (see the class); the obstacle at index ``skip`` is not counted. With
-        ``most``, counting stops once the cost is above it: a result above ``most`` is only known to be at least that.
+        """The placer's cost of ``label`` (see the class): the labels whose parts its letters, grown by the clearance,
+        meet and the leader segments they meet within it; and, where the drawer would back the label but its backing
+        meets another label (``backing_kept_off``), the labels its backing meets that its letters do not (OV-4317).
+        The obstacle at index ``skip`` is not counted. With
+        ``most``, counting stops once the cost is above it: a result above ``most`` is only known to be at least
+        that."""
 
-        The label's room is its letters grown by the clearance, and its backing's room (``_kept_letters``: those
-        letters and its backing) where the drawer would back it, only leader lines running behind its letters
-        (``_Overlaps.only_leaders``, CIR-RGN-FRONT): the labels its backing meets count too, so it never stands where
-        its backing is refused (OV-4317). A label with no leader line behind its letters keeps the room of its letters
-        alone.
-
-        The backing's room costs more than the letters' only by the labels the backing meets and the letters' room
-        does not: the drawer's rule is asked only where there are some."""
-
-        letters: list[bool] = []
+        letters: set[int] = set()
         leaders = False
         total = 0
-        for parts, segments in self._hits(label, self._obstacles.clearance, skip):
-            letters.append(parts)
+        for at, (parts, segments) in enumerate(self._hits(label, self._obstacles.clearance, skip)):
+            if parts:
+                letters.add(at)
             leaders = leaders or segments > 0
             total += int(parts) + segments
             if most is not None and total > most:
                 return total
         # A leader the letters meet (``overlaps`` keeps no clearance) is met within the clearance too.
-        if not leaders:
-            return total
-        backing = self._parts_met(_backing_parts(label, outward=self._outward), skip)
-        added = sum(met and not kept for met, kept in zip(backing, letters))
-        return total + added if added and self.overlaps(label, skip).only_leaders else total
+        return total + len(self.backing_kept_off(label, skip=skip) - letters) if leaders else total
+
+    def backing_kept_off(
+        self, label: CircularAnnotationLabel, met: _Overlaps | None = None, skip: int | None = None
+    ) -> frozenset[int]:
+        """The labels of the index, by index, that keep ``label``'s backing off where the drawer would back it, only
+        leader lines running behind its letters (``met``, what they overlap, ``overlaps`` when not given;
+        ``_Overlaps.only_leaders``, CIR-RGN-FRONT): those whose letters or backing its backing, as drawn
+        (``_backing``), meets. None where it is backed or would not be. The one rule the drawer backs a label by
+        (``_TrackLabelPlacing._settled``) and the placer ranks its places by (``conflicts``). The obstacle at index
+        ``skip`` is not counted. Without ``met``, the backing is measured first and the letters only where it meets
+        a label."""
+
+        if met is not None and not met.only_leaders:
+            return frozenset()
+        backing = _boxed_parts(_backing(label, outward=self._outward).parts)
+        reach = union_aabbs(box for box, _ in backing)
+        if reach is None:
+            return frozenset()
+        met_by = frozenset(
+            at for at, obstacle in enumerate(self._labels) if at != skip and _meets_parts(backing, reach, obstacle)
+        )
+        return met_by if met is not None or not met_by or self.overlaps(label, skip).only_leaders else frozenset()
 
     def covered(self, label: CircularAnnotationLabel, skip: int | None = None) -> float:
         """How much of ``label``'s letters the region labels among the obstacles cover (``label_ink_covered``); the
@@ -621,13 +635,6 @@ class _ObstacleIndex:
             any(not obstacle.feature and parts for obstacle, (parts, _segments) in hits),
             any(obstacle.feature and segments > 0 for obstacle, (_parts, segments) in hits),
         )
-
-    def _parts_met(self, near: Sequence[BoxedPart], skip: int | None) -> list[bool]:
-        """For each obstacle label, whether ``near`` (parts with their boxes) meets its parts; none for the one at
-        index ``skip``."""
-
-        reach = union_aabbs(box for box, _ in near)
-        return [at != skip and _meets_parts(near, reach, obstacle) for at, obstacle in enumerate(self._labels)]
 
     def _hits(self, label: CircularAnnotationLabel, kept: float, skip: int | None) -> Iterator[tuple[bool, int]]:
         """For each obstacle label, whether the letters grown by ``kept`` meet its parts, and how many of its leader
@@ -760,8 +767,25 @@ def _close_labels(
 
 
 def _backed(label: CircularAnnotationLabel, *, outward: bool) -> CircularAnnotationLabel:
-    """``label`` on its backing (CIR-RGN-FRONT, ``label_backing``): its letters padded as Linear's, but toward its
-    mark no further than ``label_offset`` (the gap the letters keep from the mark), so it never covers its mark."""
+    """``label`` on its backing (``_backing``)."""
+
+    return replace(label, backing_shape=_backing(label, outward=outward))
+
+
+def _upright_ink(label: CircularAnnotationLabel) -> Aabb:
+    """A straight label's ink box in its own frame: turned back about its centre, so its height runs along y."""
+
+    turn = math.radians(label.rotation)
+    cos, sin = math.cos(turn), math.sin(turn)
+    return _box([
+        (label.x + (x - label.x) * cos + (y - label.y) * sin, label.y - (x - label.x) * sin + (y - label.y) * cos)
+        for x, y in label.parts[0]
+    ])
+
+
+def _backing(label: CircularAnnotationLabel, *, outward: bool) -> TurnedBacking | SectorBacking:
+    """The backing ``label`` is drawn on (CIR-RGN-FRONT, ``label_backing``): its letters padded as Linear's, but toward
+    its mark no further than ``label_offset`` (the gap the letters keep from the mark), so it never covers its mark."""
 
     near, far = label.ink_radii
     if label.arc is not None:
@@ -770,15 +794,12 @@ def _backed(label: CircularAnnotationLabel, *, outward: bool) -> CircularAnnotat
             anchor + (math.atan2(y, x) - anchor + math.pi) % (2.0 * math.pi) - math.pi for part in label.parts for x, y in part
         ]
         edge = near - label.label_offset if outward else far + label.label_offset
-        return replace(label, backing_shape=sector_backing(near, far, min(turns), max(turns), label.font_size, edge=edge))
-    # Straight text: its ink box in its own frame (turned back about its centre), and the direction of the centre
-    # in that frame (toward the mark when outward).
+        return sector_backing(near, far, min(turns), max(turns), label.font_size, edge=edge)
+    # Straight text: its ink box in its own frame, and the direction of the centre in that frame (toward the mark
+    # when outward).
     turn = math.radians(label.rotation)
     cos, sin = math.cos(turn), math.sin(turn)
-    ink = _box([
-        (label.x + (x - label.x) * cos + (y - label.y) * sin, label.y - (x - label.x) * sin + (y - label.y) * cos)
-        for x, y in label.parts[0]
-    ])
+    ink = _upright_ink(label)
     toward = (-label.x * cos - label.y * sin, label.x * sin - label.y * cos)
     if not outward:
         toward = (-toward[0], -toward[1])
@@ -788,10 +809,9 @@ def _backed(label: CircularAnnotationLabel, *, outward: bool) -> CircularAnnotat
             return _origin_distance(polygon) >= near - label.label_offset - 1e-6
         return max(math.hypot(x, y) for x, y in polygon) <= far + label.label_offset + 1e-6
 
-    shape = turned_backing(
+    return turned_backing(
         ink, label.font_size, rotation=label.rotation, center=(label.x, label.y), toward=toward, clear=clear_of_mark
     )
-    return replace(label, backing_shape=shape)
 
 
 def _reach(label: CircularAnnotationLabel, inner_radius_px: float, outer_radius_px: float, outward: bool) -> float:
@@ -1316,15 +1336,12 @@ class _TrackLabelPlacing:
         """``label`` as drawn where its letters overlap ``met`` of ``index`` (but the obstacle at ``skip``): where only
         leader lines run behind them, in front of them on a backing that covers no other label's letters or backing
         (CIR-RGN-FRONT), a leader behind it no conflict; and the labels of ``index`` whose letters or backing keep
-        that backing off (by index; none when it is backed or needs none)."""
+        that backing off (``_ObstacleIndex.backing_kept_off``; none when it is backed or needs none)."""
 
-        if met.only_leaders:
-            backed = _backed(label, outward=self.outward)
-            behind = index.overlaps(replace(label, parts=backed.backing), skip)
-            if not (behind.feature_letters or behind.region_letters):
-                return backed, met._replace(met=frozenset()), frozenset()
-            return label, met, behind.met
-        return label, met, frozenset()
+        blockers = index.backing_kept_off(label, met, skip)
+        if met.only_leaders and not blockers:
+            return _backed(label, outward=self.outward), met._replace(met=frozenset()), blockers
+        return label, met, blockers
 
     def _resettled(
         self, at: int, drawn: CircularAnnotationLabel, index: _ObstacleIndex
