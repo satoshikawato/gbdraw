@@ -727,6 +727,127 @@
       ]
     },
     {
+      "name": "D-47: two captions of one selector are one row: the record moved there first is kept, a later one of the same list is dropped and listed, not written a second time",
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^A$",
+          "color": "#ff0000",
+          "cap": "Alpha"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^A$",
+          "color": "#0000ff",
+          "cap": "Beta"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^B$",
+          "color": "#0000ff",
+          "cap": "Beta"
+        }
+      ],
+      "legend": {
+        "entries": [
+          {
+            "caption": "Alpha",
+            "originalCaption": "Alpha",
+            "color": "#ff0000"
+          },
+          {
+            "caption": "Beta",
+            "originalCaption": "Beta",
+            "color": "#0000ff"
+          }
+        ],
+        "dormantEntries": [
+          {
+            "caption": "Old alpha",
+            "originalCaption": "Alpha",
+            "color": "#ff0000"
+          },
+          {
+            "caption": "Beta",
+            "originalCaption": "Beta",
+            "color": "#0000ff"
+          }
+        ],
+        "originalOrder": [
+          "Alpha",
+          "Beta"
+        ],
+        "originalColors": {}
+      },
+      "rekeys": [
+        {
+          "fromKey": "Alpha",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^A$\"]"
+          ],
+          "name": "Alpha",
+          "kept": false
+        },
+        {
+          "fromKey": "Beta",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^A$\"]",
+            "rule:[\"CDS\",\"gene\",\"^B$\"]"
+          ],
+          "name": "Beta",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Alpha",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^A$\"]",
+            "color": "#ff0000"
+          },
+          {
+            "caption": "Beta",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^B$\"]",
+            "color": "#0000ff"
+          }
+        ],
+        "dormantEntries": [
+          {
+            "caption": "Old alpha",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^A$\"]",
+            "color": "#ff0000"
+          },
+          {
+            "caption": "Beta",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^B$\"]",
+            "color": "#0000ff"
+          }
+        ],
+        "originalOrder": [
+          "rule:[\"CDS\",\"gene\",\"^A$\"]",
+          "rule:[\"CDS\",\"gene\",\"^B$\"]"
+        ],
+        "originalColors": {}
+      },
+      "dropped": [
+        {
+          "store": "entries",
+          "fromKey": "Beta",
+          "toKey": "rule:[\"CDS\",\"gene\",\"^A$\"]",
+          "name": "Alpha"
+        },
+        {
+          "store": "dormantEntries",
+          "fromKey": "Beta",
+          "toKey": "rule:[\"CDS\",\"gene\",\"^A$\"]",
+          "name": "Old alpha"
+        }
+      ]
+    },
+    {
       "name": "a caption [fill] key another caption holds takes (2)",
       "legend": {
         "entries": [

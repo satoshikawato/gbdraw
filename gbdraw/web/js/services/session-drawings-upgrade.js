@@ -449,7 +449,12 @@ export const legendEditsByRuleRowId = (legend, rekeys, dropped = null) => {
       targets.filter((target) => !placed.includes(target)).forEach((target) => dropped?.push({
         store, fromKey: key, toKey: target, name: /** @type {string} */ (held.get(target))
       }));
-      return placed.map((target) => named(row, rekey, target));
+      return placed.map((target) => {
+        const record = named(row, rekey, target);
+        // The record moved here first holds the id (D-47): a later one of another key is dropped.
+        if (!held.has(target)) held.set(target, String(record.caption || target).trim());
+        return record;
+      });
     });
   }
   for (const store of LEGEND_KEY_LISTS) {

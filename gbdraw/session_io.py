@@ -4205,7 +4205,10 @@ def legend_edits_by_rule_row_id(
                 continue
             for target in _rule_row_targets(rekey):
                 if target == key or target not in held:
-                    listed.append(named(row, rekey, target))
+                    record = named(row, rekey, target)
+                    listed.append(record)
+                    # The record moved here first holds the id (D-47): a later one of another key is dropped.
+                    held.setdefault(target, _js_text(record["caption"] or target))
                 elif dropped is not None:
                     dropped.append(DroppedRuleRowRecord(store=row_store, fromKey=key, toKey=target, name=held[target]))
         changed[row_store] = listed
