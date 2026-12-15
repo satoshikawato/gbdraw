@@ -506,22 +506,37 @@ class _Overlaps(NamedTuple):
     @property
     def only_leaders(self) -> bool:
         """Whether only feature labels' leader lines run behind the letters: the label may be backed in front of
-        them (CIR-RGN-FRONT)."""
+        them (CIR-RGN-FRONT). The drawer backs the label by this rule (``_TrackLabelPlacing._settled``), and the
+        placer keeps the backing's room where it holds (``_ObstacleIndex.conflicts``)."""
 
         return self.feature_leaders and not (self.feature_letters or self.region_letters)
+
+
+def _meets_parts(near: Sequence[BoxedPart], reach: Aabb | None, obstacle: _IndexedLabel) -> bool:
+    """Whether ``near`` (parts with their boxes, ``reach`` the box around them all) meets ``obstacle``'s parts: an
+    obstacle whose box misses ``reach`` misses each part's box, and is skipped before the parts are paired with it."""
+
+    return (
+        reach is not None
+        and obstacle.box is not None
+        and reach.intersects(obstacle.box)
+        and boxed_parts_meet(near, obstacle.parts)
+    )
 
 
 class _ObstacleIndex:
     """What a label's letters meet: an obstacle label's parts within ``clearance``, or one of its leader segments
     within its own; parts met by several parts of a curved label count once. ``conflicts`` is the placer's cost:
-    the labels whose parts the letters meet plus the leader segments they meet, so a place over a label's letters
-    and its leader costs more than one over a leader alone. ``overlaps`` counts the labels the letters overlap, with
+    the labels whose parts the label's room meets plus the leader segments its letters meet, so a place over a
+    label's letters and its leader costs more than one over a leader alone. ``overlaps`` counts the labels the letters overlap, with
     no clearance kept, each once, whether its parts, its leader or both are met (OV-3015, OV-3016; one per label,
     as in Linear), and says whether a feature label's letters are among them (OV-3017). ``add`` takes a label placed
-    since, so a track's labels are boxed once each, not once per later label (OV-2664)."""
+    since, so a track's labels are boxed once each, not once per later label (OV-2664). The labels it measures stand
+    ``outward`` of their marks or inward (``_backed``)."""
 
-    def __init__(self, obstacles: CircularLabelObstacles) -> None:
+    def __init__(self, obstacles: CircularLabelObstacles, *, outward: bool) -> None:
         self._obstacles = obstacles
+        self._outward = outward
         self._labels: list[_IndexedLabel] = []
         for label in obstacles.labels:
             self._add(label)
@@ -552,14 +567,28 @@ class _ObstacleIndex:
 
     def conflicts(self, label: CircularAnnotationLabel, skip: int | None = None, *, most: int | None = None) -> int:
         """The placer's cost of ``label`` (see the class); the obstacle at index ``skip`` is not counted. With
-        ``most``, counting stops once the cost is above it: a result above ``most`` is only known to be at least that."""
+        ``most``, counting stops once the cost is above it: a result above ``most`` is only known to be at least that.
 
+        The label's room is its letters grown by the clearance, and its backing's room (``_kept_letters``: those
+        letters and its backing) where the drawer would back it, only leader lines running behind its letters
+        (``_Overlaps.only_leaders``, CIR-RGN-FRONT): the labels its backing meets count too, so it never stands where
+        its backing is refused (OV-4317). A label with no leader line behind its letters keeps the room of its letters
+        alone."""
+
+        letters: list[bool] = []
+        leaders = False
         total = 0
         for parts, segments in self._hits(label, self._obstacles.clearance, skip):
+            letters.append(parts)
+            leaders = leaders or segments > 0
             total += int(parts) + segments
             if most is not None and total > most:
-                break
-        return total
+                return total
+        # A leader the letters meet (``overlaps`` keeps no clearance) is met within the clearance too.
+        if not leaders or not self.overlaps(label, skip).only_leaders:
+            return total
+        backing = self._parts_met(_backing_parts(label, outward=self._outward), skip)
+        return total + sum(met and not kept for met, kept in zip(backing, letters))
 
     def covered(self, label: CircularAnnotationLabel, skip: int | None = None) -> float:
         """How much of ``label``'s letters the region labels among the obstacles cover (``label_ink_covered``); the
@@ -589,12 +618,17 @@ class _ObstacleIndex:
             any(obstacle.feature and segments > 0 for obstacle, (_parts, segments) in hits),
         )
 
+    def _parts_met(self, near: Sequence[BoxedPart], skip: int | None) -> list[bool]:
+        """For each obstacle label, whether ``near`` (parts with their boxes) meets its parts; none for the one at
+        index ``skip``."""
+
+        reach = union_aabbs(box for box, _ in near)
+        return [at != skip and _meets_parts(near, reach, obstacle) for at, obstacle in enumerate(self._labels)]
+
     def _hits(self, label: CircularAnnotationLabel, kept: float, skip: int | None) -> Iterator[tuple[bool, int]]:
         """For each obstacle label, whether the letters grown by ``kept`` meet its parts, and how many of its leader
         segments they meet within ``kept`` plus the segment's half width; none for the one at index ``skip``."""
 
-        # An obstacle whose box misses the box around all the grown letters misses each part's box: it is skipped
-        # before the parts are paired with it.
         near = _grown_label_parts(label.parts, kept)
         reach = union_aabbs(box for box, _ in near)
         if reach is None:
@@ -609,9 +643,6 @@ class _ObstacleIndex:
         # skipped before either is paired with the letters.
         anywhere = union_aabbs([reach, *(box for box in line_reach.values() if box is not None)])
         assert anywhere is not None
-
-        def meets_parts(obstacle: _IndexedLabel) -> bool:
-            return obstacle.box is not None and reach.intersects(obstacle.box) and boxed_parts_meet(near, obstacle.parts)
 
         def segments_met(obstacle: _IndexedLabel) -> int:
             return sum(
@@ -628,7 +659,7 @@ class _ObstacleIndex:
         return (
             (False, 0)
             if at == skip or obstacle.extent is None or not anywhere.intersects(obstacle.extent)
-            else (meets_parts(obstacle), segments_met(obstacle))
+            else (_meets_parts(near, reach, obstacle), segments_met(obstacle))
             for at, obstacle in enumerate(self._labels)
         )
 
@@ -1363,7 +1394,7 @@ class _TrackLabelPlacing:
         are measured once (``_once_each``), and the obstacles and labels are boxed once, the moved label boxed again
         in its place."""
 
-        index = _ObstacleIndex(self.obstacles)
+        index = _ObstacleIndex(self.obstacles, outward=self.outward)
         drawn: list[CircularAnnotationLabel] = []
         places: list[float] = []
         # What each label's letters overlap, without the clearance the places keep (OV-3015): the obstacles and the
