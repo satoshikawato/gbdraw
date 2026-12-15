@@ -991,12 +991,12 @@ test('OV-4048: index.html writes no "#" ordinal itself, and a Linear record\'s "
     assert.ok(query.startsWith('linearRecordNumber(') && subject.startsWith('linearRecordNumber('), call);
   }
   // A text whose key holds "#{…}" takes that value from the owner ("Save Raw LOSAT TSV for #{from} to #{to}", "From
-  // #{n}"), except an annotation warning's record: the index Python reports in either mode, which names no card.
+  // #{n}"); an annotation warning names its record through the Result's own reader, never by a "#{…}" of its own.
   const keyed = [...html.matchAll(/\bt\('([^']*#\{[^']*)', \{ ([^}]*) \}/g)].flatMap(([, key, params]) => [...key.matchAll(/#\{(\w+)\}/g)]
     .map(([, name]) => [key, params.match(new RegExp(`(?:^|, )${name}: (.*?)(?:, \\w+: |$)`))?.[1] ?? '']));
   assert.ok(keyed.length >= 20, 'the keyed record ordinals');
   assert.deepEqual(keyed.filter(([, value]) => !value.startsWith('linearRecordNumber(')),
-    [['{set}/{annotation} · record #{n} ({record}): {message}', 'warning.recordIndex + 1']], 'the annotation warning');
+    [], 'every keyed record ordinal');
 });
 
 // OV-1506: a rail name too wide for its entry has a rail key of its own.
