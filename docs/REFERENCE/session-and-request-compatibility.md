@@ -109,6 +109,10 @@ lists the new row right after the row whose name a feature takes) in `editorStat
 clears it. A Session without the key reads its Legend rows as before:
 their order is the user's when it differs from the default order of the saved Legend. The key is Session 51's, like
 the five form fields above.
+A Session 51 drawing names the Legend rows of its color rules by the rule's selector, so a recolored or renamed rule
+keeps its Legend edits, and rows that draw the same name and swatch are one row. A Session 50 or older holds those edits
+under the names and colors it drew; Load moves them to the new keys once, without a message, and the next Save writes
+the new keys.
 A Session 51 Linear drawing keeps the raw LOSAT file names typed on the window pairs of a pair of records (a record
 drawn in several windows) in that pair's `config.linearComparisonPlan` edge, as `windowLosatFilenames`, keyed by the
 window pair. A Session without the key reads as no typed names: each window pair takes its default name, the pair's

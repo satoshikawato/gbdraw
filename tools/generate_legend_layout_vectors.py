@@ -32,7 +32,7 @@ import sys
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TARGET = REPO_ROOT / "tests" / "fixtures" / "legend_layout_vectors.json"
@@ -62,7 +62,9 @@ from gbdraw.layout.spatial import Aabb  # noqa: E402
 from gbdraw.legend.circular_layout import build_circular_legend_layout  # noqa: E402
 from gbdraw.legend.linear_layout import build_linear_legend_layout  # noqa: E402
 from gbdraw.legend.metrics import GRADIENT_SCALE_NAME_ATTRIBUTES, legend_caption_box  # noqa: E402
+from gbdraw.legend.table import LegendTable  # noqa: E402
 from gbdraw.session_container import SESSION_DOCUMENT_ENTRY  # noqa: E402
+from gbdraw.svg.result_records import result_base_attribute  # noqa: E402
 
 SVG = "{http://www.w3.org/2000/svg}"
 NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
@@ -127,23 +129,63 @@ def _by_id(root: ET.Element, ident: str) -> ET.Element | None:
     return next((element for element in root.iter() if element.get("id") == ident), None)
 
 
-def _solid_rows(group: ET.Element) -> list[dict[str, Any]]:
-    rows = []
+class _LegendVectorRowFacts(TypedDict):
+    key: str
+    name: str
+    type: Literal["solid", "gradient", "ring"]
+    stroke: str
+    strokeWidth: float
+
+
+class LegendVectorRow(_LegendVectorRowFacts, total=False):
+    """One Legend row of a vector, as the Web's Legend layout reads it (``LegendLayoutRow`` in
+    ``gbdraw/web/js/services/legend-layout.js``): its key, which places it, apart from its name, which it draws.
+    Python's table holds the row under its key with that name (``_table``)."""
+
+    minValue: float
+    color: str | None
+    minLabel: str
+    maxLabel: str
+
+
+def _row_identity(entry: ET.Element) -> tuple[str, str] | None:
+    """A drawn row's key and name, read as the Web reads them (``pythonLegendKey`` and ``legendRowName`` in
+    ``gbdraw/web/js/services/legend-svg.js``): the key is ``data-legend-key``; the name is ``data-legend-name``,
+    which Python writes where the name is not the key (a color rule's row, keyed by the rule), else the key. A
+    Gallery Result is Python's drawing with no Legend row edits, so no row carries a rename's record."""
+
+    key = entry.get("data-legend-key")
+    if key is None:
+        return None
+    if entry.get(result_base_attribute("data-legend-key")) is not None:
+        raise SystemExit(f"Legend row {key!r} carries a rename: the vectors read Python's unedited Legends")
+    return key, entry.get("data-legend-name") or key
+
+
+def _named(name: str, kind: Literal["solid", "gradient", "ring"], stroke: str, stroke_width: float) -> LegendVectorRow:
+    """A synthetic row named by its key."""
+
+    return {"key": name, "name": name, "type": kind, "stroke": stroke, "strokeWidth": stroke_width}
+
+
+def _solid_rows(group: ET.Element) -> list[LegendVectorRow]:
+    rows: list[LegendVectorRow] = []
     for entry in _children(group, "g"):
-        key = entry.get("data-legend-key")
-        if key is None:
+        identity = _row_identity(entry)
+        if identity is None:
             continue
+        key, name = identity
         swatch = _children(entry, "path")[0]
         label = _children(entry, "text")[0]
         rows.append({
-            "key": key, "type": "solid", "stroke": swatch.get("stroke") or "none",
+            "key": key, "name": name, "type": "solid", "stroke": swatch.get("stroke") or "none",
             "strokeWidth": float(swatch.get("stroke-width") or 0),
             "_font": (label.get("font-family"), float(label.get("font-size"))),
         })
     return rows
 
 
-def _gradient_rows(group: ET.Element | None) -> list[dict[str, Any]]:
+def _gradient_rows(group: ET.Element | None) -> list[LegendVectorRow]:
     """The rows of a comparison or conservation block as the Web's Legend layout owner reads them
     (``readGradientRows`` in ``gbdraw/web/js/app/legend/layout-actions.js``): a row with ``data-track-index`` is a
     similarity ring (the color its own ramp ends at, none without a ramp); any other is a gradient row (its bar's
@@ -153,21 +195,22 @@ def _gradient_rows(group: ET.Element | None) -> list[dict[str, Any]]:
     labels = [(label.text or "").strip() for label in group.iter(SVG + "text")]
     minimum = next((label for label in labels if re.fullmatch(r"-?\d+(?:\.\d+)?%", label) and label != "100%"), None)
     min_value = float(minimum[:-1]) if minimum else 0.0
-    rows = []
+    rows: list[LegendVectorRow] = []
     for entry in _children(group, "g"):
-        key = entry.get("data-legend-key")
-        if key is None:
+        identity = _row_identity(entry)
+        if identity is None:
             continue
+        key, name = identity
         bar = next((path for path in _children(entry, "path") if (path.get("fill") or "").startswith("url(")), None)
         if entry.get("data-track-index") is not None:
             stops = list(entry.iter(SVG + "stop"))
             color = stops[-1].get("stop-color") if bar is not None and stops else None
             rows.append({
-                "key": key, "type": "ring", "stroke": "none", "strokeWidth": 0.0, "minValue": min_value, "color": color,
+                "key": key, "name": name, "type": "ring", "stroke": "none", "strokeWidth": 0.0, "minValue": min_value, "color": color,
             })
             continue
-        row = {
-            "key": key, "type": "gradient", "stroke": (bar.get("stroke") if bar is not None else None) or "none",
+        row: LegendVectorRow = {
+            "key": key, "name": name, "type": "gradient", "stroke": (bar.get("stroke") if bar is not None else None) or "none",
             "strokeWidth": float((bar.get("stroke-width") if bar is not None else None) or 0), "minValue": min_value,
         }
         min_name, max_name = (entry.get(attribute) for attribute in GRADIENT_SCALE_NAME_ATTRIBUTES)
@@ -256,8 +299,9 @@ def _edited(case: dict[str, Any]) -> list[dict[str, Any]]:
     variants: list[tuple[str, list[dict[str, Any]], str]] = []
     side = case["options"]["side"]
 
-    def renamed(old: str, new: str) -> list[dict[str, Any]]:
-        return [{**row, "key": new} if row["key"] == old else row for row in rows]
+    def renamed(key: str, name: str) -> list[dict[str, Any]]:
+        # A rename keeps the row's key and draws its new name.
+        return [{**row, "name": name} if row["key"] == key else row for row in rows]
 
     if solids:
         variants.append(("rename the first row to a long caption", renamed(solids[0]["key"], LONG_CAPTION), side))
@@ -268,9 +312,9 @@ def _edited(case: dict[str, Any]) -> list[dict[str, Any]]:
         variants.append(("reverse the row order", list(reversed(solids)) + [row for row in rows if row["type"] != "solid"], side))
     if solids:
         first = solids[0]
-        added = {"key": "Manual row", "type": "solid", "stroke": first["stroke"], "strokeWidth": first["strokeWidth"]}
+        added = _named("Manual row", "solid", first["stroke"], first["strokeWidth"])
         variants.append(("add a row", rows + [added], side))
-        another = {**added, "key": "Another manually added row with a long name"}
+        another = _named("Another manually added row with a long name", "solid", first["stroke"], first["strokeWidth"])
         variants.append(("add two rows", rows + [added, another], side))
     if case["mode"] == "linear" and len(gradients) == 1:
         variants.append(("rename the gradient title", renamed(gradients[0]["key"], LONG_GRADIENT_TITLE), side))
@@ -285,14 +329,19 @@ def _edited(case: dict[str, Any]) -> list[dict[str, Any]]:
 def _synthetic(template: dict[str, Any]) -> list[dict[str, Any]]:
     options = template["options"]
     composition = template["composition"]
-    solid = [{"key": caption, "type": "solid", "stroke": "gray", "strokeWidth": 2.0} for caption in (
+    solid = [_named(caption, "solid", "gray", 2.0) for caption in (
         "CDS", "tRNA", "rRNA", "repeat_region", "GC content", "GC skew (+)", "GC skew (-)",
         "hypothetical chloroplast reading frames (ycf)", "Café", "日本語",
     )]
-    conservation = [{"key": "Conservation identity", "type": "gradient", "stroke": "none", "strokeWidth": 0.0, "minValue": 70}]
-    compact = [
-        {"key": "Sequence A identity", "type": "gradient", "stroke": "none", "strokeWidth": 0.0, "minValue": 52.5},
-        {"key": "B", "type": "gradient", "stroke": "black", "strokeWidth": 1.0, "minValue": 52.5},
+    conservation: list[LegendVectorRow] = [{**_named("Conservation identity", "gradient", "none", 0.0), "minValue": 70}]
+    compact: list[LegendVectorRow] = [
+        {**_named("Sequence A identity", "gradient", "none", 0.0), "minValue": 52.5},
+        {**_named("B", "gradient", "black", 1.0), "minValue": 52.5},
+    ]
+    # Color rule rows: each keyed by its rule (``rule_row_id``), drawn with its caption.
+    rules = [
+        {**_named(caption, "solid", "gray", 2.0), "key": f'rule:["CDS","product","{pattern}"]'}
+        for caption, pattern in (("Core biosynthetic genes", "synthase"), ("Transport-related genes", "transport"))
     ]
     cases = []
     for mode in ("circular", "linear"):
@@ -303,8 +352,10 @@ def _synthetic(template: dict[str, Any]) -> list[dict[str, Any]]:
                 ("solid rows and two gradients", solid + compact),
                 ("one gradient only", conservation),
                 # OV-1261: a title wider than the bar centers the bar under it.
-                ("one gradient with a title wider than its bar", [{**conservation[0], "key": "Conservation identity of NC_000913 against NC_002695"}]),
-                ("one very wide row", [{"key": "W" * 160, "type": "solid", "stroke": "none", "strokeWidth": 0.0}] + solid[:2]),
+                ("one gradient with a title wider than its bar",
+                 [{**conservation[0], **_named("Conservation identity of NC_000913 against NC_002695", "gradient", "none", 0.0)}]),
+                ("one very wide row", [_named("W" * 160, "solid", "none", 0.0)] + solid[:2]),
+                ("color rule rows keyed apart from their captions", rules + solid[:2]),
             ):
                 cases.append({
                     "name": f"synthetic {mode}", "mode": mode, "edit": f"{label}, {side}", "rows": rows,
@@ -359,10 +410,8 @@ def _annotation_gradient_cases(
     beside identity rows (one scale line per group of rows that share scale texts, in order of first appearance),
     and, in Circular, below the similarity-ring block."""
 
-    query = {"key": "Query position", "type": "gradient", "stroke": "none", "strokeWidth": 0.0,
-             "minLabel": "start", "maxLabel": "end"}
-    ring = {"key": "AF332093 (China)", "type": "ring", "stroke": "none", "strokeWidth": 0.0, "minValue": 90,
-            "color": None}
+    query: LegendVectorRow = {**_named("Query position", "gradient", "none", 0.0), "minLabel": "start", "maxLabel": "end"}
+    ring: LegendVectorRow = {**_named("AF332093 (China)", "ring", "none", 0.0), "minValue": 90, "color": None}
     cases = []
     for mode in ("circular", "linear"):
         for side in ("left", "top"):
@@ -392,8 +441,8 @@ def _caption_markup_cases(
     """Captions written with ``<i>`` (OV-2760): solid rows, a gradient title, compact gradient captions and, in
     Circular, ring rows draw and measure their italic runs; a caption outside the italic subset stays literal."""
 
-    def row(key: str, kind: str = "solid", **extra: Any) -> dict[str, Any]:
-        return {"key": key, "type": kind, "stroke": "none", "strokeWidth": 0.0, **extra}
+    def row(name: str, kind: Literal["solid", "gradient", "ring"] = "solid", **extra: Any) -> dict[str, Any]:
+        return {**_named(name, kind, "none", 0.0), **extra}
 
     names = ("<i>Danio rerio</i> (zebrafish)", "<i>E. coli</i> and <i>V. cholerae</i>", "<b>x</b>", "a & <i>b</i>")
     solids = [row(name) for name in names] + solid[:2]
@@ -430,8 +479,8 @@ def _ring_cases(
     def rings(colors: list[str | None]) -> list[dict[str, Any]]:
         names = ["AF332093 (China)", "AF369029 (Thailand)", "A much longer similarity ring name (KT995472)", "B"]
         return [
-            {"key": names[index % len(names)] + (f" {index}" if index >= len(names) else ""), "type": "ring",
-             "stroke": "none", "strokeWidth": 0.0, "minValue": 90, "color": color}
+            {**_named(names[index % len(names)] + (f" {index}" if index >= len(names) else ""), "ring", "none", 0.0),
+             "minValue": 90, "color": color}
             for index, color in enumerate(colors)
         ]
 
@@ -477,8 +526,11 @@ def build_inputs() -> dict[str, Any]:
 
 # ---- expected values (Python's own functions) ----
 
-def _table(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    table: dict[str, dict[str, Any]] = {}
+def _table(rows: list[LegendVectorRow]) -> LegendTable:
+    """Python's legend table of a vector's rows: each row under its key with its name, so the layouts measure the
+    name the row draws and place it by its key."""
+
+    table = LegendTable()
     for index, row in enumerate(rows):
         properties: dict[str, Any] = {
             "type": row["type"], "fill": "#000000", "stroke": row["stroke"], "width": row["strokeWidth"],
@@ -493,7 +545,7 @@ def _table(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
             properties.update({"min_label": row["minLabel"], "max_label": row["maxLabel"]})
         if row["type"] == "ring":
             properties.update({"track_index": index + 1, "fill": row["color"]})
-        table[row["key"]] = properties
+        table.add(row["name"], properties, key=row["key"])
     return table
 
 

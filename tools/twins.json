@@ -173,9 +173,9 @@
         "gbdraw/legend/table.py:prepare_legend_table",
         "gbdraw/legend/table.py:LegendTable",
         "gbdraw/legend/table.py:apply_legend_row_edits",
-        "gbdraw/legend/table.py",
-        "gbdraw/features/colors.py",
-        "gbdraw/features/colors.py"
+        "gbdraw/legend/table.py:rule_row_id",
+        "gbdraw/features/colors.py:rule_selector_id",
+        "gbdraw/features/colors.py:color_rule_row_id"
       ],
       "jsOwner": [
         "gbdraw/web/js/services/track-legend-rows.js:trackLegendRows",
@@ -183,8 +183,8 @@
         "gbdraw/web/js/services/specific-color-rules.js:isTrackLegendKey",
         "gbdraw/web/js/services/specific-color-rules.js:featureLegendRows",
         "gbdraw/web/js/services/specific-color-rules.js:tableLegendRows",
-        "gbdraw/web/js/services/legend-row-names.js",
-        "gbdraw/web/js/services/specific-color-rules.js"
+        "gbdraw/web/js/services/legend-row-names.js:legendRowIdentity",
+        "gbdraw/web/js/services/specific-color-rules.js:ruleRowId"
       ],
       "vector": "tests/fixtures/legend_generated_rows.json",
       "reason": "A live edit, the feature popup and the Legend editor read the Legend rows before Generate, on edits that send no Worker request (a rule color, a palette change); the vector pins their keys, the joined rows a rule commit reads (PD-OI-095) and each feature's row to Python's.",
@@ -237,21 +237,6 @@
       "reason": "The Web shows a Legend rename, deletion, or order at once; Python draws the same edits for Generate, the CLI, and the figure-size fit. The vector pins Python's drawn rows to the executor's.",
       "retireWhen": "a Legend edit is drawn only by Python through the Worker",
       "source": "figure-size-1427 PR-D (issue #1427, Owner D-26 A; DESIGN-PR-D.md)"
-    },
-    {
-      "id": "vector:tests/fixtures/legend_rule_keys.json",
-      "concern": "Legend row keys of a Specific color rule (PD-OI-042 rev 2)",
-      "pythonOwner": [
-        "gbdraw/legend/table.py:rule_legend_keys"
-      ],
-      "jsOwner": [
-        "gbdraw/web/js/services/specific-color-rules.js:ruleLegendCaptions",
-        "gbdraw/web/js/services/legend-row-names.js:legendColorIdentity"
-      ],
-      "vector": "tests/fixtures/legend_rule_keys.json",
-      "reason": "A live rule edit adds the rows Python will draw; the vector pins the keys.",
-      "retireWhen": "the Web calls the Python owner (Worker) instead of its own copy",
-      "source": "inventory C section B (Legend row identity; OV-288, OV-291..OV-294)"
     },
     {
       "id": "vector:tests/fixtures/legend_track_slot_rows.json",
@@ -1090,8 +1075,7 @@
       "whyNotAskPython": "Web Load moves a Session 46-50 to a Session 51 without Python, and a saved preview loads without starting the Worker (gbdraw/web/CLAUDE.md, R15 and the runtime data flow). The rule-row move runs in Load's first read of the file (`readSessionImportParts` in services/config.js), before Load reads the requests and before any Worker exists; asking Python would start the Worker and wait for Pyodide on every Session 46-50 Load.",
       "whyNotGenerate": "The move is logic over one Session's data (its color rules, the drawn type colors, the stored Legend rows and edits), not a value or a schema. tools/generate_web_contracts.py writes constants and typedefs: it carries the Session version of the move (`RULE_ROW_ID_LEGEND_SESSION_VERSION`), and the id of a rule's row comes from `ruleRowId`, the twin the legend_generated_rows vector pins; the move itself cannot be generated.",
       "retireBy": "2027-06-30",
-      "waiver": "No row could be retired first. The change this row goes before retires vector:tests/fixtures/legend_rule_keys.json (the Web's copy of a rule's caption row keys, which rule row ids replace), so the line adds one row and retires one; but that row can only leave with the runtime change that deletes its twin, and this authority-only pull request must merge before it. The row retires when Session 46-50 is no longer read or Python alone moves it at Load.",
-      "pending": true
+      "waiver": "No row could be retired first. The change this row goes before retires vector:tests/fixtures/legend_rule_keys.json (the Web's copy of a rule's caption row keys, which rule row ids replace), so the line adds one row and retires one; but that row can only leave with the runtime change that deletes its twin, and this authority-only pull request must merge before it. The row retires when Session 46-50 is no longer read or Python alone moves it at Load."
     },
     {
       "id": "vector:tests/fixtures/sessions/mode-split-vectors.json",
