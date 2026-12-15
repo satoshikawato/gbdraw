@@ -81,6 +81,19 @@ const loadSessionAndGenerate = async (page, open = openApp) => {
   });
 };
 
+// The message with which the Worker refuses a snapshot of another key
+// (workers/pyodide-snapshot.js), read from the module the app serves.
+const readKeyMismatchMessage = async (browser) => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto('/gbdraw/web/js/config.js');
+    return await page.evaluate(async () => (await import('./workers/pyodide-snapshot.js')).PYODIDE_SNAPSHOT_KEY_MISMATCH);
+  } finally {
+    await context.close();
+  }
+};
+
 // `loadSessionAndGenerate` in a fresh context. `prepare` runs before the app
 // opens.
 const bootAndGenerate = async (browser, prepare = async () => {}) => {
@@ -102,6 +115,7 @@ test('the diagram Worker restores the served Pyodide snapshot and boots cold whe
   const restored = await bootAndGenerate(browser);
   expect(restored.boots).toEqual(['snapshot']);
   expect(restored.svg).toContain('<svg');
+  const keyMismatch = await readKeyMismatchMessage(browser);
 
   // The wheels of the cold boot after a snapshot that fails to download.
   const coldWheels = [];
@@ -113,7 +127,7 @@ test('the diagram Worker restores the served Pyodide snapshot and boots cold whe
     [
       'a snapshot built from other inputs',
       (page) => changeSnapshotState(page, (state) => { state.key = '0'.repeat(64); }),
-      /^cold after snapshot error: Pyodide snapshot was built from another recipe/
+      new RegExp(`^cold after snapshot error: ${RegExp.escape(keyMismatch)}$`)
     ],
     ['a side module not linked after the restore', (page) => changeSnapshotState(page, unlinkNumpy), /^cold after snapshot error: /]
   ]) {

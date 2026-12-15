@@ -66,6 +66,22 @@ export const pyodideSnapshotSourceFor = (snapshotUrl, baseUrl) => (
 let bootAssetsRequested = false;
 
 /**
+ * The diagram Worker's boot manifest for a page at `baseUrl`: the one place
+ * that names the URLs the Worker gets and, with them, the files the page
+ * prefetches (resolvePyodideBootAssetUrls).
+ * @param {string} baseUrl
+ * @returns {PyodideAssetManifest}
+ */
+const pyodideAssetManifestAt = (baseUrl) => ({
+  pyodideIndexUrl: resolvePyodideIndexUrl(baseUrl),
+  pyodideModuleUrl: resolvePyodideModuleUrl(baseUrl),
+  gbdrawWheelUrl: resolveGbdrawWheelUrl(baseUrl),
+  localWheelUrls: resolveLocalDependencyWheelUrls(baseUrl),
+  runtimeInputsUrl: resolveRuntimeInputsUrl(baseUrl),
+  pyodideSnapshotSource: pyodideSnapshotSourceFor(PYODIDE_SNAPSHOT_URL, baseUrl)
+});
+
+/**
  * The diagram Worker's boot manifest (its `init` message). The Worker then
  * downloads the boot files itself, so a later prefetch on this page is skipped.
  * @param {string} [baseUrl]
@@ -73,31 +89,26 @@ let bootAssetsRequested = false;
  */
 export const buildPyodideAssetManifest = (baseUrl = getDefaultBaseUrl()) => {
   bootAssetsRequested = true;
-  return {
-    pyodideIndexUrl: resolvePyodideIndexUrl(baseUrl),
-    pyodideModuleUrl: resolvePyodideModuleUrl(baseUrl),
-    gbdrawWheelUrl: resolveGbdrawWheelUrl(baseUrl),
-    localWheelUrls: resolveLocalDependencyWheelUrls(baseUrl),
-    runtimeInputsUrl: resolveRuntimeInputsUrl(baseUrl),
-    pyodideSnapshotSource: pyodideSnapshotSourceFor(PYODIDE_SNAPSHOT_URL, baseUrl)
-  };
+  return pyodideAssetManifestAt(baseUrl);
 };
 
 /**
- * Every file the diagram Worker's cold boot downloads: the Pyodide module and
- * runtime files, the distribution wheels it loads by name, the dependency
- * wheels and the gbdraw wheel.
+ * Every file the diagram Worker's boot downloads: the manifest's Pyodide
+ * module, dependency wheels, gbdraw wheel and its sidecar (from which every
+ * boot keys the snapshot), and the Pyodide runtime files and distribution
+ * wheels that the module and its package loader request.
  * @param {string} [baseUrl]
  * @returns {string[]}
  */
 export const resolvePyodideBootAssetUrls = (baseUrl = getDefaultBaseUrl()) => {
-  const indexUrl = resolvePyodideIndexUrl(baseUrl);
+  const manifest = pyodideAssetManifestAt(baseUrl);
   return [
-    resolvePyodideModuleUrl(baseUrl),
-    ...PYODIDE_RUNTIME_FILES.map((file) => new URL(file, indexUrl).toString()),
+    manifest.pyodideModuleUrl,
+    ...PYODIDE_RUNTIME_FILES.map((file) => new URL(file, manifest.pyodideIndexUrl).toString()),
     ...PYODIDE_RUNTIME_WHEELS.map((path) => resolveAssetUrl(path, baseUrl)),
-    ...resolveLocalDependencyWheelUrls(baseUrl),
-    resolveGbdrawWheelUrl(baseUrl)
+    ...manifest.localWheelUrls,
+    manifest.gbdrawWheelUrl,
+    manifest.runtimeInputsUrl
   ];
 };
 
