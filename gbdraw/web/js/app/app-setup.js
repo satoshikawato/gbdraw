@@ -71,7 +71,7 @@ import {
   createFeatureRecordRotationAction,
   createFeatureRecordRotationWorkflow
 } from './record-display/feature-record-rotation.js';
-import { createDrawingState, drawingHasEdits, state, sessionOperationAvailability } from '../state.js';
+import { createDrawingState, drawingHasEdits, previewSurfaceWriter, state, sessionOperationAvailability } from '../state.js';
 import { createDrawingBar, createDrawingList, createInputReplacement, moveTabFocus } from './drawing-list.js';
 import { createDrawingSwitch } from './drawing-switch.js';
 import { createInputReplacementPorts } from './input-replacement-ports.js';
@@ -783,6 +783,8 @@ export const createAppSetup = () => {
     filteredFeatures,
     featureListState
   } = state;
+  // The preview surface's function ref (index.html): it never shows no surface while a Result is shown.
+  const bindPreviewSurface = previewSurfaceWriter(svgContent, svgContainer);
   /** @type {ReturnType<typeof createSimilarityAlignmentActions> | null} */
   let similarityAlignmentActions = null;
   // R13 port: the drawer, the preview binder, the result watchers, and the
@@ -4330,6 +4332,7 @@ export const createAppSetup = () => {
     setFeatureColor: setFeatureColorWithHistory,
     getEditableLabelByFeatureId,
     svgContainer,
+    bindPreviewSurface,
     clickedFeature,
     clickedFeaturePos,
     clickedPairwiseMatch,

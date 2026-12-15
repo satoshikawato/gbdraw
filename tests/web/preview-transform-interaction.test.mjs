@@ -1087,7 +1087,7 @@ completeCase('preview replacement cancels the canonical lifecycle before rebindi
 
 // OV-912: the surface's `v-preview-transform` (components.js) binds the projection of the view, which writes the transition.
 const componentsSource = await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'components.js'), 'utf8');
-assert.match(indexHtml, /ref="svgContainer"[^>]*\sv-preview-transform[\s>]/);
+assert.match(indexHtml, /ref="bindPreviewSurface"[^>]*\sv-preview-transform[\s>]/);
 assert.match(componentsSource, /projectPreviewSurface\(element, state\)/);
 assert.match(indexHtml, /@pointercancel="endPan"/);
 assert.match(indexHtml, /@lostpointercapture="endPan"/);
