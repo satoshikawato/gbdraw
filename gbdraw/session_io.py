@@ -7417,6 +7417,13 @@ def _gui_color_table_cell(value: object) -> str:
     return re.sub(r"[\t\r\n]+", " ", _js_string(value)).strip()
 
 
+def _gui_paint_cell(value: object) -> str:
+    """The color cell of a replay color table, read as Web Load reads a Session paint (``readCommittedPaint``):
+    without the spaces JavaScript's trim takes around it, then without those the table's check takes."""
+
+    return _gui_color_table_cell(_js_text(value))
+
+
 def _append_gui_color_args(
     run_args: list[str],
     invocation_args: list[str],
@@ -7449,12 +7456,13 @@ def _append_gui_color_args(
         _append_pair(run_args, invocation_args, "-p", palette)
     colors = config.get("colors")
     color_rows = [
-        [_gui_color_table_cell(key), _gui_color_table_cell(color)]
+        [_gui_color_table_cell(key), _gui_paint_cell(color)]
         for key, color in (colors.items() if isinstance(colors, Mapping) else ())
     ]
     rules = config.get("rules")
     rule_rows = [
-        [_gui_color_table_cell(rule.get(field)) for field in ("feat", "qual", "val", "color", "cap")]
+        [_gui_color_table_cell(rule.get(field)) for field in ("feat", "qual", "val")]
+        + [_gui_paint_cell(rule.get("color")), _gui_color_table_cell(rule.get("cap"))]
         for rule in (rules if isinstance(rules, list) else ())
         if isinstance(rule, Mapping)
     ]

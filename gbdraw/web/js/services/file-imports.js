@@ -147,7 +147,9 @@ export const parseSpecificRules = (text) => {
       throw diagnosticError('TABLE_INVALID', { row: lineNo, reason: 'SPECIFIC_COLUMNS' });
     }
 
-    const [feat, qual, val, colorRaw, captionRaw = ''] = parts.map((part) => part.trim());
+    // The color cell is read as Python's table check reads it (normalizeSpecificRuleColor).
+    const [feat, qual, val, , captionRaw = ''] = parts.map((part) => part.trim());
+    const colorRaw = pythonStrip(parts[3]);
     const required = [feat, qual, val, colorRaw];
     const missingIndex = required.findIndex((value) => !value);
     if (missingIndex >= 0) {

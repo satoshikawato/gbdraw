@@ -182,13 +182,14 @@ export const normalizeOptionalHexColor = (value) => {
 // Specific-color table domain, shared with Python's read_color_table
 // (`is_color_table_color`): `none`, `TYPE_COLOR_VALUE` (the feature's type
 // color), #RGB, #RRGGBB, or a color name of the table Python uses, resolved
-// to hex. Names only a browser knows are rejected as in Python (OV-271).
+// to hex. Names only a browser knows are rejected as in Python (OV-271). Both
+// read the value without the spaces Python's str.strip() takes around it (R4).
 /**
  * @param {unknown} colorValue
  * @returns {string | null}
  */
 export const normalizeSpecificRuleColor = (colorValue) => {
-  const color = String(colorValue ?? '').trim().toLowerCase();
+  const color = pythonStrip(String(colorValue ?? '')).toLowerCase();
   if (color === 'none' || color === TYPE_COLOR_VALUE || /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(color)) return color;
   return namedColorHex(color)?.toLowerCase() || null;
 };
