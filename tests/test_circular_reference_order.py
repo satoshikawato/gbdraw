@@ -279,3 +279,115 @@ def test_the_cli_refuses_a_hits_table_naming_records_not_drawn_nor_in_the_refere
             "--order_reference_hits", str(hits), "-o", str(tmp_path / "refused"), "-f", "svg",
         ])
     assert not (tmp_path / "refused.svg").exists()
+
+
+def _band_names(svg: str) -> dict[str, str]:
+    """The name each record's arc on the record band shows, by record ID."""
+
+    band = svg[svg.index('id="record_band_arcs"'):]
+    return dict(re.findall(r'<g data-gbdraw-record-id="([^"]+)"[^>]*id="record_band_\d+">.*?>([^<>]+)</text>', band))
+
+
+@pytest.mark.parametrize("turned_by", ["reference", "records table"])
+def test_the_record_band_names_a_reversed_record_with_the_reverse_mark(turned_by: str, tmp_path) -> None:
+    """A record drawn reverse-complemented on one circle shows ``(−)`` after its name on the band, whether the
+    reference order turned it or a records table did (PD-OI-2242); a forward record shows its name alone."""
+
+    from gbdraw.circular import circular_main
+
+    if turned_by == "reference":
+        _ordered_with_session(tmp_path)
+        svg = (tmp_path / "ordered.svg").read_text(encoding="utf-8")
+    else:
+        contigs, _reference, _hits = _inputs(tmp_path)
+        table = tmp_path / "records.tsv"
+        table.write_text(
+            f"gbk\trecord_id\treverse_complement\n{contigs}\tcontig1\t1\n{contigs}\tcontig2\t0\n", encoding="utf-8"
+        )
+        circular_main(["--records_table", str(table), "--one_circle", "-o", str(tmp_path / "table"), "-f", "svg"])
+        svg = (tmp_path / "table.svg").read_text(encoding="utf-8")
+    assert _band_names(svg) == {"contig1": "1 (−)", "contig2": "2"}
+
+
+def _tick_numbers(mode: str, *, reverse: bool) -> list[tuple[float, int]]:
+    """contig1's tick numbers (kbp) with their places, in drawing order: clockwise angle on one circle, x on a Linear
+    row. contig1 (20 kb) is drawn first, reversed when ``reverse``; the ticks are every 2 kb."""
+
+    import math
+    import xml.etree.ElementTree as ET
+
+    from gbdraw.api.config import apply_config_overrides
+    from gbdraw.api.options import LinearDiagramOptions
+    from gbdraw.api.request_render import plan_request
+    from gbdraw.api.requests import LinearDiagramRequest
+
+    config = apply_config_overrides(None, {
+        "objects.scale.interval": 2000, "objects.scale.style": "ruler",
+        "canvas.linear.ruler_on_axis": True, "canvas.linear.track_layout": "above",
+    })
+    records = [
+        RecordInput(InMemoryRecordSource(_contig("contig1", 20_000)),
+                    presentation=RecordPresentation(reverse_complement=reverse)),
+        RecordInput(InMemoryRecordSource(_contig("contig2", 15_000))),
+    ]
+    request = (
+        CircularDiagramRequest(records=records, options=CircularDiagramOptions(config=config),
+                               layout=CircularMultiRecordOptions(record_layout="one_circle"))
+        if mode == "circular"
+        else LinearDiagramRequest(records=records, options=LinearDiagramOptions(config=config))
+    )
+    built = plan_request(request).build()
+    root = ET.fromstring((built.drawing if mode == "linear" else built).tostring())
+
+    def kbp(node: ET.Element) -> int | None:
+        found = re.fullmatch(r"(\d+) kbp", "".join(node.itertext()))
+        return None if found is None else int(found.group(1))
+
+    if mode == "linear":
+        row = next(node for node in root.iter()
+                   if node.get("data-gbdraw-record-id") == "contig1" and node.get("data-gbdraw-role") is None)
+        return sorted((float(text.get("x", "")), number) for text in row.iter()
+                      if text.tag.endswith("}text") and (number := kbp(text)) is not None)
+    paths = {node.get("id"): node.get("d", "") for node in root.iter() if node.tag.endswith("}path")}
+    ticks = next(node for node in root.iter()
+                 if node.get("data-gbdraw-slot-renderer") == "ticks" and "__record_" not in node.get("id", ""))
+    numbers = []
+    for label in ticks.iter():
+        if not label.tag.endswith("}textPath") or (number := kbp(label)) is None:
+            continue
+        values = [float(value) for value in re.findall(r"[-+\d.eE]+", paths[label.get("{http://www.w3.org/1999/xlink}href", "")[1:]])]
+        x, y = (values[0] + values[-2]) / 2, (values[1] + values[-1]) / 2
+        numbers.append((round(math.degrees(math.atan2(x, -y)) % 360, 3), number))
+    return sorted(numbers)
+
+
+@pytest.mark.parametrize("mode", ["circular", "linear"])
+def test_a_reversed_record_numbers_its_ticks_from_its_end_down(mode: str) -> None:
+    """A reversed record's ticks read its own source positions, decreasing clockwise on one circle as along a Linear
+    row: at each place where the forward record reads n, the reversed one reads the record's end minus n, so its
+    first tick reads nearest the end (PD-OI-2242). The places agree within one base: a Linear ruler marks a base,
+    which on a reversed axis lies one base along from the forward boundary it mirrors."""
+
+    forward = _tick_numbers(mode, reverse=False)
+    reversed_ = _tick_numbers(mode, reverse=True)
+    assert [number for _place, number in forward] == list(range(2, 20, 2))
+    one_base = (forward[1][0] - forward[0][0]) / 2000
+    assert [place for place, _number in reversed_] == pytest.approx(
+        [place for place, _number in forward], abs=1.01 * one_base
+    )
+    assert [number for _place, number in reversed_] == [20 - number for _place, number in forward]
+
+
+def test_the_reverse_mark_is_spelled_once_in_the_package() -> None:
+    """The mark after a reversed record's or window's name (the band, a Linear window list, ``gbdraw locate``) has one
+    owner, ``gbdraw.layout.record_units.REVERSE_MARK``."""
+
+    from pathlib import Path
+
+    import gbdraw
+    from gbdraw.layout.record_units import REVERSE_MARK
+
+    package = Path(gbdraw.__file__).parent
+    spelled = [path.relative_to(package).as_posix() for path in sorted(package.rglob("*.py"))
+               for _ in range(path.read_text(encoding="utf-8").count(f'"{REVERSE_MARK}"'))]
+    assert spelled == ["layout/record_units.py"]
