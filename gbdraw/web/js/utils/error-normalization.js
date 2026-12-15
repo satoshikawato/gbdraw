@@ -34,7 +34,7 @@ gc_content_radius_circular gc_skew_width_circular gc_skew_radius_circular conser
 conservation_ring_gap center_reserved_radius multi_record_min_radius_ratio multi_record_column_gap_ratio
 multi_record_row_gap_ratio protein_blastp_mode protein_blastp_candidate_limit collinear_search_scope collinear_unit_mode collinear_anchor_mode collinear_merge_orientation collinear_color_mode orthogroup_membership_mode collinear_max_unit_gap collinear_max_conflicts collinear_max_paralog_links_per_orthogroup circular_multi_record_size_mode linear_track_layout linear_label_placement set_id anchor_slot to_slot side renderer lane_gap_px padding_px cover_anchor overflow layer z axis match_height source fasta gff annotations featurePlacements output_prefix
 placement strict compress reserve gapAfter gap_after innerRadius inner_radius outerRadius outer_radius
-min_value max_value negativeColor baseline format agg style unit`.split(/\s+/));
+min_value max_value negativeColor baseline format agg style unit normalize_length query_fasta`.split(/\s+/));
 /** @type {Readonly<Record<string, string>>} */
 const REASONS = Object.freeze({
   CROSS_ORIGIN_ISOLATION: 'This page is not cross-origin isolated.', SHARED_MEMORY: 'This browser does not provide SharedArrayBuffer.',
@@ -488,7 +488,7 @@ const FIELD_LABELS = Object.freeze({
   protein_blastp_max_hits: 'Pairwise display max hits', losatp_max_hits: 'Pairwise display max hits',
   losatp_max_target_seqs: 'LOSATP Max target seqs', losatp_member_max_hits: 'Max hits per protein for groups',
   losat_gencode: 'LOSAT Gencode', conservation_losat_gencodes: 'Comparison gencode',
-  reference_gencode: 'Reference gencode', anchor_feature: 'Feature selector', conservation_ring_width: 'Ring Width',
+  reference_gencode: 'Reference gencode', anchor_feature: 'Align at feature', conservation_ring_width: 'Ring Width',
   conservation_ring_gap: 'Ring Gap', orthogroup_member_max_hits: 'Max hits per protein for groups',
   protein_blastp_candidate_limit: 'LOSATP Max target seqs', protein_blastp_mode: 'LOSATP mode',
   collinear_min_anchors: 'Min block genes', collinear_max_unit_gap: 'Max unit gap',
@@ -497,10 +497,23 @@ const FIELD_LABELS = Object.freeze({
   collinear_infer_orthogroups: 'Build similarity groups with within-record searches',
   collinear_search_scope: 'Search between', collinear_unit_mode: 'Unit mode', collinear_anchor_mode: 'Anchor mode',
   collinear_merge_orientation: 'Merge orientation', collinear_color_mode: 'Color mode',
-  overflow: 'Overflow behavior', layer: 'Annotation layer', set_id: 'Annotation set',
+  overflow: 'Overflow behavior', layer: 'Annotations', set_id: 'Annotation set',
   anchor_slot: 'Enabled drawable anchor', to_slot: 'Extend to', renderer: 'Renderer', side: 'Track placement',
   spacing: 'Spacing', min_value: 'Min', max_value: 'Max', negativeColor: 'Negative color', baseline: 'Baseline',
-  format: 'Format', agg: 'Window value', style: 'Style', unit: 'Unit'
+  format: 'Format', agg: 'Window value', style: 'Style', unit: 'Unit',
+  legend: 'Legend', pattern: 'Value regex', value: 'Value regex', record_selector: 'Record', records: 'Record',
+  region: 'Region', start: 'Start', end: 'End', height: 'Height', large_tick_interval: 'Large Tick',
+  small_tick_interval: 'Small Tick', tick_font_size: 'Tick Font Size', inner_gap_px: 'inner gap',
+  outer_gap_px: 'outer gap', radius: 'Radius', width: 'Width', color: 'Color', action: 'Action',
+  feature_type: 'Feature Type', qualifier: 'Qualifier', record_id: 'Record ID', depth: 'Numeric series',
+  anchors: 'Review alignment', direction: 'Review alignment', comparison: 'Comparison', losatp_mode: 'LOSATP mode',
+  record_gencodes: 'LOSAT Gencode', program: 'LOSAT Mode', comparison_sequence: 'Comparison sequence',
+  conservation_blast_files: 'BLAST outfmt 6/7 files', conservation_reference: 'Reference side',
+  conservation_sequence_files: 'Comparison sequence files', conservation_labels: 'Series names',
+  conservation_colors: 'Ring colors', collinear_max_gene_gap: 'Max unit gap', record_gap_px: 'Linear record gap',
+  lane_gap_px: 'lane gap', padding_px: 'padding', cover_anchor: 'Cover anchor', axis: 'Axis',
+  annotations: 'Region Annotations', featurePlacements: 'Feature placement', fasta: 'FASTA File',
+  query_fasta: 'Query FASTA'
 });
 // Error fields that name a registry setting, and that setting: the field is shown by the setting's name.
 /** @type {Readonly<Record<string, string>>} */
@@ -527,17 +540,32 @@ const FIELD_SETTINGS = Object.freeze({
   gc_skew_width_circular: 'config.adv.gc_skew_width_circular',
   gc_skew_radius_circular: 'config.adv.gc_skew_radius_circular', bitscore: 'config.adv.min_bitscore',
   evalue: 'config.adv.evalue', identity: 'config.adv.identity', alignment_length: 'config.adv.alignment_length',
-  losatn_task: 'config.losat.blastn'
+  losatn_task: 'config.losat.blastn', title: 'config.form.plot_title', scale: 'config.form.show_scale',
+  min_gc: 'config.adv.gc_content_min_percent', max_gc: 'config.adv.gc_content_max_percent',
+  normalize_length: 'config.form.normalize_length'
 });
+// Error fields the error text names by no name: nothing on the page names them (a Session document's or a
+// Worker message's own field), or no Web producer sets them (CLI and Python API fields).
+const UNNAMED_FIELDS = new Set(`schema decorations recordLength config configOverrides recordKey groupId input
+losat_search pairs source comparison_sequence_source conservation_dataframes conservation_search_results
+collinear_block_merge_gap collinear_singleton_merge_gap collinear_gap_penalty collinear_nearby_duplicate_window
+collinear_constant_anchor_score orthogroup_membership_mode z sourceStart sourceEnd recordIndex queryIndex
+subjectIndex tick font_size label_text sourceStrand role blast files losat comparison_fasta collinear_min_score
+collinear_min_block_span record_axis_height gc_tick_interval gc_axis_font_size depth_tick_interval
+depth_axis_font_size gff`.split(/\s+/));
+// Obsolete Custom Track Slot keys of the user's own file, shown as written: the key is all that identifies them.
+const KEPT_FIELDS = new Set(['placement', 'strict', 'compress', 'reserve', 'gapAfter', 'gap_after', 'innerRadius',
+  'inner_radius', 'outerRadius', 'outer_radius']);
 /**
- * A field of the error text by its name: its setting's when it names one, else its own; a field without a
- * name stays as written.
+ * A field of the error text by its name: its setting's when it names one, else its own; a kept field
+ * (KEPT_FIELDS) as written; null for a field shown by no name (UNNAMED_FIELDS, or one without a name).
  * @param {string} field
- * @returns {ErrorTextPart | string}
+ * @returns {ErrorTextPart | string | null}
  */
 const fieldName = (field) => {
+  if (KEPT_FIELDS.has(field)) return field;
   const key = Object.hasOwn(FIELD_SETTINGS, field) ? FIELD_SETTINGS[field] : field;
-  return Object.hasOwn(FIELD_LABELS, key) ? { text: FIELD_LABELS[key] } : field;
+  return !UNNAMED_FIELDS.has(field) && Object.hasOwn(FIELD_LABELS, key) ? { text: FIELD_LABELS[key] } : null;
 };
 /**
  * The name of a saved setting as the Settings panel shows it (an English catalog key), by its registry
@@ -945,7 +973,7 @@ NATIVE_VALIDATIONS.set('Arrow head length ratio must be Auto or a positive finit
 NATIVE_VALIDATIONS.set('Arrow shaft width ratio must be a finite number greater than 0 and at most 1.',
   { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'arrow_shaft_width_ratio', reason: 'POSITIVE_UNIT_INTERVAL' } });
 NATIVE_VALIDATIONS.set('Normalize Record Lengths cannot be used when multiple records share the same Linear row. Turn Normalize off or assign each record to a separate row.',
-  { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'config', reason: 'SEPARATE_LINEAR_ROWS' } });
+  { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'normalize_length', reason: 'SEPARATE_LINEAR_ROWS' } });
 NATIVE_VALIDATIONS.set('Current session active configuration config.form.keep_definition_left_aligned must be a boolean.',
   { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'keep_definition_left_aligned', reason: 'BOOLEAN' } });
 NATIVE_VALIDATIONS.set('Canonical renderRequest records are required.',
@@ -1407,6 +1435,7 @@ export const normalizeUserFacingError = (value, {
   const { inputOrdinal, row, column, slotIndex, slotWidthPx, seriesIndex, innerPx, outerPx, configPath, featureCaption, sessionTable, diagramMode } = result.context;
   const { featureId, featureType, featureStart, featureEnd, featureCount, field, reason, position, columnCount, recordCount } = result.context;
   const { recordName, recordPosition, codepoint } = result.context;
+  const shownField = field ? fieldName(field) : null;
   // A letter Python names by its code point: itself when printable, else its U+ form.
   const letter = codepoint === undefined ? '' : codepoint > 0x20 && codepoint < 0x7f
     ? `"${String.fromCodePoint(codepoint)}"` : `U+${codepoint.toString(16).toUpperCase().padStart(4, '0')}`;
@@ -1448,7 +1477,7 @@ export const normalizeUserFacingError = (value, {
     featureName && { text: PHRASES.feature, params: { feature: featureName } },
     // `undefined > 1` is false: with no count there is no line.
     /** @type {number} */ (featureCount) > 1 && { text: PHRASES.featuresAffected, params: { count: /** @type {number} */ (featureCount) } },
-    field && field !== 'schema' && { text: PHRASES.field, params: { field: fieldName(field) } },
+    shownField !== null && { text: PHRASES.field, params: { field: shownField } },
     exportSize,
     exportSize && rowLength !== undefined && { text: PHRASES.exportRowLength, params: { length: numberText(rowLength) } },
     exportSize && dpi !== undefined && { text: PHRASES.exportDpi, params: { dpi } },

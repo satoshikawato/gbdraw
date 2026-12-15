@@ -401,6 +401,17 @@ def test_a_query_that_cannot_be_searched_is_refused_with_its_reason(
     assert (error.value.diagnostic["code"], error.value.diagnostic.get("reason")) == (code, reason)
 
 
+def test_duplicate_query_ids_name_the_query_fasta(tmp_path: Path) -> None:
+    # The Web error text names this field 'Query FASTA', the Sequence search file input (OV-4535).
+    from gbdraw.web_support.sequence_search import read_search_queries
+
+    path = tmp_path / "queries.fasta"
+    path.write_text(">q\nACGT\n>q\nACGT\n", encoding="utf-8")
+    with pytest.raises(ValidationError) as error:
+        read_search_queries(str(path))
+    assert error.value.diagnostic == {"code": "INPUT_INVALID", "field": "query_fasta", "reason": "UNIQUE_IDS"}
+
+
 def test_a_character_that_is_no_sequence_code_is_named(tmp_path: Path) -> None:
     from gbdraw.web_support.sequence_search import read_search_queries
 

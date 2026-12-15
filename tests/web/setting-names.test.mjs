@@ -62,3 +62,41 @@ test('an error field has one name: no own label beside its setting\'s', async ()
   assert.deepEqual(ownLabelledFields.filter((field) => aliased.has(field)), []);
   assert.deepEqual(ownLabelledFields.filter((field) => field.includes('.')), []);
 });
+
+// OV-4535: every field an error context keeps is shown by a name the page already shows, or on purpose by no
+// name (a field nothing on the page names, or one no Web producer sets) or as written (an obsolete key of the
+// user's own file, which only its key identifies). The raw key of a field never stands in for a missing name.
+test('every field an error can carry is shown by a name the page shows, never by its raw key', async () => {
+  const { fields, unnamedFields, keptFields } = await errorVocabulary();
+  const { keys } = await sourceKeys();
+  assert.ok(fields.length > 150, `${fields.length} fields`);
+  const unnamed = new Set(unnamedFields);
+  const kept = new Set(keptFields);
+  assert.deepEqual(unnamedFields.filter((field) => kept.has(field) || !fields.includes(field)), []);
+  assert.deepEqual(keptFields.filter((field) => !fields.includes(field)), []);
+  const rawKey = [];
+  const coined = [];
+  for (const field of fields) {
+    const part = fieldPart(field);
+    if (unnamed.has(field)) assert.equal(part, undefined, `${field} is shown by no name`);
+    else if (kept.has(field)) assert.deepEqual(part?.params, { field }, `${field} is shown as written`);
+    else if (typeof part?.params?.field?.text !== 'string') rawKey.push(field);
+    else if (!keys.get(part.params.field.text)?.sites.some((site) => site.file !== OWNER)) coined.push(`${field}: ${part.params.field.text}`);
+  }
+  assert.deepEqual(rawKey, []);
+  assert.deepEqual(coined, []);
+});
+
+test('a field a producer gives a meaning of its own is named for that meaning', () => {
+  /** @param {string} message */
+  const named = (message) => normalizeUserFacingError(new Error(message)).summaryParts
+    .find((part) => part.text === 'Field: {field}.')?.params;
+  assert.deepEqual(named('Normalize Record Lengths cannot be used when multiple records share the same Linear row. Turn Normalize off or assign each record to a separate row.'),
+    { field: { text: 'Normalize Record Lengths' } });
+  assert.deepEqual(fieldPart('losatp_mode')?.params, { field: { text: 'LOSATP mode' } });
+  assert.deepEqual(fieldPart('query_fasta')?.params, { field: { text: 'Query FASTA' } });
+  assert.deepEqual(fieldPart('reference_gencode')?.params, { field: { text: 'Reference gencode' } });
+  assert.deepEqual(fieldPart('depth')?.params, { field: { text: 'Numeric series' } });
+  assert.equal(fieldPart('schema'), undefined);
+  assert.equal(fieldPart('configOverrides'), undefined);
+});

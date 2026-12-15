@@ -76,7 +76,7 @@ def test_actual_helper_retains_explicit_regex_cause(helpers, kind, catalog, caps
     (lambda: parse_record_selector('#0'), 'RECORD_SELECTION', {'reason': 'POSITIVE_INTEGER'}),
     (lambda: select_record([], parse_record_selector('#2')), 'RECORD_SELECTION', {'reason': 'OUT_OF_RANGE', 'recordCount': 0}),
     (lambda: select_record([SimpleNamespace(id='private'), SimpleNamespace(id='private')], parse_record_selector('private')), 'RECORD_SELECTION', {'reason': 'AMBIGUOUS'}),
-    (lambda: DepthTrackInput(source=[]), 'DEPTH_INVALID', {'field': 'source', 'reason': 'REQUIRED'}),
+    (lambda: DepthTrackInput(source=[]), 'DEPTH_INVALID', {'field': 'depth', 'reason': 'REQUIRED'}),
     (lambda: DepthTrackInput(source='file', height=-1), 'INPUT_INVALID', {'field': 'height', 'reason': 'POSITIVE_OR_AUTO'}),
     (lambda: _build_label_override_rules(DataFrame([dict(record_id='*', feature_type='CDS', qualifier='', value='valid', label_text='private')])), 'TABLE_INVALID', {'field': 'qualifier', 'row': 1, 'reason': 'REQUIRED'}),
 ])

@@ -1705,7 +1705,7 @@ class CircularDiagramOptions(_ModeDiagramOptions):
             raise ValidationError(
                 "A Circular ring search takes one reference translation table "
                 f"(losat_search.record_gencodes); got {len(tuple(search.record_gencodes))}.",
-                diagnostic={"code": "COMPARISON_INPUT", "field": "record_gencodes"},
+                diagnostic={"code": "COMPARISON_INPUT", "field": "reference_gencode"},
             )
         if gencodes is not None and search.program != "tlosatx":
             raise ValidationError(
