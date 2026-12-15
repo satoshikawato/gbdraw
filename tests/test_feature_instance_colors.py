@@ -4,6 +4,7 @@ names the stable hash keeps coloring every feature with that hash."""
 from __future__ import annotations
 
 import copy
+import html
 import re
 import sys
 from pathlib import Path
@@ -23,7 +24,7 @@ from gbdraw.api import RenderOutputRequest
 from gbdraw.api.options import ColorOptions, LinearDiagramOptions
 from gbdraw.api.request_render import build_request_diagram, plan_request
 from gbdraw.api.requests import InMemoryRecordSource, LinearDiagramRequest, RecordInput
-from gbdraw.features.colors import get_color, preprocess_color_tables
+from gbdraw.features.colors import get_color, preprocess_color_tables, rule_selector_id
 from gbdraw.features.ids import compute_source_feature_hash, feature_instance, feature_instances
 from gbdraw.features.overrides import FeatureOverride
 from gbdraw.exceptions import ValidationError
@@ -131,8 +132,9 @@ def _filled_features(tmp_path: Path, value: str) -> tuple[list[str], int]:
              "-o", str(tmp_path / "out"), "-f", "svg")
     svg = (tmp_path / "out.svg").read_text(encoding="utf-8")
     filled = re.findall(r'<path [^>]*data-gbdraw-feature-id="([^"]+)"[^>]*fill="' + FILL, svg)
-    # Each legend layout (horizontal, vertical) lists a row once.
-    return filled, svg.count('data-legend-key="mine"') // len(re.findall(r'id="legend_', svg))
+    # Each legend layout (horizontal, vertical) lists a row once, keyed by the rule's selector, not its caption.
+    row_key = html.escape(rule_selector_id("CDS", "hash", value), quote=True)
+    return filled, svg.count(f'data-legend-key="{row_key}"') // len(re.findall(r'id="legend_', svg))
 
 
 def test_the_cli_colors_the_feature_of_the_nth_record_input_by_its_record_key(tmp_path: Path):
