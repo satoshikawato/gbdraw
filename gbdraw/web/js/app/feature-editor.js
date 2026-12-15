@@ -5,12 +5,13 @@
 /** @import { EditDefaultColorsPort, PrepareFileLegendEntriesPort, RevealSetting, RuleActionsPorts } from './feature-editor/rule-actions.js' */
 /** @import { VisibilityActionsPorts } from './feature-editor/visibility-actions.js' */
 /** @import { CancelMarqueePointerPort, ClearFeatureSelectionPort, CommitMarqueePointerPort, ConsumeSuppressNextClickPort, IsPreviewTransformActivePort, MarkPlainFeatureClickPort, MoveMarqueePointerPort, PrepareDrawnFeatureMatchesPort, SelectFeatureByClickPort, ShowElementSettings, ShownAxisRecordsPort, ShownLegendNamePort, StartMarqueePointerPort, SubscribePreviewTransformChangesPort } from './feature-editor/svg-actions.js' */
-/** @import { FindLegendRowNamedPort, KeepBothNamesPort, LegendEntryNamePort, LegendRowIsNamedPort, LegendRowNamePort, ReadDrawnTracksPort, ReadUserDefaultColorPort, SetDefaultColorPort, WriteLegendRowColorPort } from './feature-editor/color-actions.js' */
+/** @import { FindLegendRowNamedPort, KeepBothNamesPort, LegendEntryNamePort, LegendRowIsNamedPort, LegendRowNamePort, ReadUserDefaultColorPort, SetDefaultColorPort, WriteLegendRowColorPort } from './feature-editor/color-actions.js' */
 /** @import { AskChoice, ShowNotice } from './app-messages.js' */
 /** @import { CurrentResultsPort } from '../services/svg-result-ingestion.js' */
 /** @import { DisplayedDrawnLabelVisibilityPort, ResultIdentityPort } from './feature-editor/label-actions.js' */
 /** @import { RecordKeyedFeature } from '../services/feature-identity.js' */
 /** @import { WebState } from '../state.js' */
+/** @import { ReadLegendRowColorsPort } from './candidate-render.js' */
 import { createFeatureColorActions } from './feature-editor/color-actions.js';
 import { createFeatureLabelActions } from './feature-editor/label-actions.js';
 import { createLabelTableActions } from './feature-editor/label-table.js';
@@ -41,7 +42,7 @@ import { createFeatureEditTableActions } from './feature-editor/feature-edit-tab
  *   Closes a choice dialog once the History step of its choice ends (D-12).
  * @property {() => ({ mode?: string, diagramOptions?: Record<string, any> } | null)} getCommittedRequest
  *   The committed canonical request (Python owns the option fields, R7).
- * @property {ReadDrawnTracksPort} readDrawnTracks
+ * @property {ReadLegendRowColorsPort} readLegendRowColors
  * @property {() => CommittedCanonicalSession | null} [getCommittedSession] The committed canonical Session.
  * @property {((resourceId: string, kind: 'genbank' | 'fasta') => number | Promise<number>) | null} [readResourceRecordCount]
  *   Counts the records of a committed resource.
@@ -109,7 +110,7 @@ export const createFeatureEditor = ({
   runUndoableCheckpoint,
   closeAfterDialogChoice,
   getCommittedRequest,
-  readDrawnTracks,
+  readLegendRowColors,
   getCommittedSession = () => null,
   readResourceRecordCount = null,
   readFeatureOverrideTable = null,
@@ -181,7 +182,7 @@ export const createFeatureEditor = ({
     closeAfterDialogChoice,
     readUserDefaultColor,
     setDefaultColor,
-    readDrawnTracks,
+    readLegendRowColors,
     legendRowIsNamed,
     legendRowName,
     findLegendRowNamed,

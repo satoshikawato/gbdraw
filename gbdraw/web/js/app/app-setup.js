@@ -1369,7 +1369,7 @@ export const createAppSetup = () => {
     runUndoableCheckpoint: history.runUndoableCheckpoint,
     closeAfterDialogChoice: dialogChoice.closeAfterChoice,
     getCommittedRequest: getCommittedCanonicalRenderRequest,
-    readDrawnTracks,
+    readLegendRowColors,
     getCommittedSession: getCommittedCanonicalSession,
     readResourceRecordCount: readCommittedResourceRecordCount,
     readFeatureOverrideTable: (payload) => runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.READ_FEATURE_OVERRIDE_TABLE,

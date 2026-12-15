@@ -8,10 +8,13 @@ import { createRulePreparation } from '../../gbdraw/web/js/app/rule-matching.js'
 import { compileDirectEditorMutationPlan } from '../../gbdraw/web/js/app/candidate-render.js';
 import { displayedFeatureAddressing } from '../../gbdraw/web/js/services/feature-override-identity.js';
 import { createFeatureColorActions } from '../../gbdraw/web/js/app/feature-editor/color-actions.js';
+import { displayedLegendRowColors } from '../../gbdraw/web/js/app/candidate-render.js';
 import { createFeatureRuleActions } from '../../gbdraw/web/js/app/feature-editor/rule-actions.js';
 import { withDrawings } from './helpers/drawing-state.mjs';
 import { groupColorRulesOver, synthesisPythonQualifiers, synthesizePythonColorRules } from './helpers/python-evaluator.mjs';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
+// The color actions with the Legend panel's reader of the shown Legend row colors (app-setup.js), uncached here.
+const colorActionsOn = (ports) => createFeatureColorActions({ readLegendRowColors: (drawing) => displayedLegendRowColors(ports.state, drawing, []), ...ports });
 
 // The Legend owner's writer of a row's own color (app/feature-editor.js wires it); these tests record its calls.
 const legendRowColorWrites = [];
@@ -114,7 +117,7 @@ test('"All features with legend item" over K features with K hash rules does O(K
       skipCaptureBaseConfig: ref(false), skipExtractOnSvgChange: ref(false), hasPendingPaletteDraft: ref(false)
     });
     const caption = () => 'CDS';
-    const actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: () => null,
+    const actions = colorActionsOn({ writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: () => null,
       state, nextTick: async () => {}, onLegendGeometryChanged: () => {}, extractLegendEntries: () => {},
       getFeatureElements: () => [], getFeatureFillElements: () => [],
       readUserDefaultColor: () => null, setDefaultColor: () => assert.fail('the row is drawn by rules'),
