@@ -14,13 +14,20 @@
 //   user sees on it (W3C, Understanding 2.5.3: placeholder text may be a candidate for
 //   label in name), unless the page offers that text as a value of a field, as the text of
 //   an <option> ('Auto', 'None'): then it shows the value a blank field takes, not a name.
-// Its text is the static text of that element and of its descendants (not a control, a
-// help tip, a setting note or a conditional part): each {{ t('...') }} key and each word
-// written outside an interpolation (an untranslated caption such as 'DPI', a <label for>
-// beside its select); every t('...') key of the name, or a static name, holds it (case
-// aside). Text that shows a value (a record name) is not static and not read here. A name
-// built in a module, for an element whose shown text the template binds (the settings
-// rail), is checked by that module's own test. The rule has no exception list.
+// Its texts are the static texts of that element and of its descendants (not a control, a
+// help tip, a setting note or an element shown only under a lone v-if or a v-show), every
+// text it may show: each {{ t('...') }} key, with its params or not; both keys of
+// {{ condition ? t('...') : t('...') }}; one text per branch of a v-if / v-else-if / v-else
+// chain; either of a short and a long caption of one place (`X-short`, `X-long`); and each
+// word written outside an interpolation (an untranslated caption such as 'DPI', a <label for>
+// beside its select). The rule reads both ways: each text it may show is in a t('...') key of
+// the name, or in a static name, and each key of the name holds one of those texts (case and
+// the names of placeholders aside; a closing ellipsis or a closing parenthesis of the shown
+// text need not be said). Text that shows a value (a record name, a <select>'s chosen
+// option, a summary's current setting) is not static and not read here; nor are symbols
+// without a word ('<' and '>' of the match buttons). A name built in a module, for an element
+// whose shown text the template binds (the settings rail), is checked by that module's own
+// test. The rule has no exception list.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -96,33 +103,84 @@ const hasText = (node) => node.children.some((child) => 'text' in child && child
 const NOT_CAPTION = new Set(['input', 'select', 'textarea', 'option', 'button', 'help-tip', 'setting-note']);
 /** @param {HtmlNode} node */
 const conditional = (node) => ['v-if', 'v-else-if', 'v-else', 'v-show'].some((name) => name in node.attrs);
-// The parts of a text node in their order: each {{ t('...') }} key, and each run of static text outside an
-// interpolation that holds a letter or a digit (an untranslated caption such as 'DPI').
+// The parts of a text node in their order, each a list of the texts it may show: each {{ t('...') }} key (with its
+// params or not), both keys of {{ condition ? t('...') : t('...') }}, and each run of static text outside an
+// interpolation that holds a letter or a digit (an untranslated caption such as 'DPI'). An interpolation of a value
+// (a record name) is not static and adds nothing.
 const INTERPOLATION = /\{\{[\s\S]*?\}\}/g;
+const QUOTED_KEY = String.raw`t\('((?:[^'\\]|\\.)*)'(?:\s*,\s*\{[^{}]*\})?\)`;
+const KEY_INTERPOLATION = /^\{\{\s*t\('((?:[^'\\]|\\.)*)'(?:\s*,[\s\S]*)?\)\s*\}\}$/;
+const TERNARY_INTERPOLATION = new RegExp(String.raw`^\{\{\s*[^?{}]+\?\s*${QUOTED_KEY}\s*:\s*${QUOTED_KEY}\s*\}\}$`);
 // A character reference (&lt;, &#10;) is a sign, not a word.
 const ENTITY = /&(?:[a-zA-Z]+|#\d+|#x[\da-fA-F]+);/g;
-/** @param {string} text @returns {string[]} */
+/** @param {string} text @returns {string[][]} */
 const captionParts = (text) => {
+  /** @type {(string | string[])[]} */
   const parts = [];
   let last = 0;
   for (const match of text.matchAll(INTERPOLATION)) {
     parts.push(text.slice(last, match.index));
-    const key = /^\{\{\s*t\('((?:[^'\\]|\\.)*)'\)\s*\}\}$/.exec(match[0]);
-    if (key) parts.push({ key: key[1] });
+    const key = KEY_INTERPOLATION.exec(match[0]);
+    const branches = TERNARY_INTERPOLATION.exec(match[0]);
+    if (key) parts.push([key[1]]);
+    else if (branches) parts.push([branches[1], branches[2]]);
     last = match.index + match[0].length;
   }
   parts.push(text.slice(last));
-  return parts.flatMap((part) => (typeof part === 'string' ? (/[\p{L}\p{N}]/u.test(part.replace(ENTITY, '')) ? [part.trim()] : []) : [part.key]));
+  return parts.flatMap((part) => (typeof part === 'string' ? (/[\p{L}\p{N}]/u.test(part.replace(ENTITY, '')) ? [[part.trim()]] : []) : [part]));
 };
-/** The static captions a caption element shows in its text and in that of its descendants, joined; null when it shows none. @param {HtmlNode} label */
-const labelCaption = (label) => {
-  /** @param {HtmlNode} node @returns {string[]} */
-  const keysOf = (node) => node.children.flatMap((child) => {
-    if ('text' in child) return captionParts(child.text);
-    return NOT_CAPTION.has(child.tag) || conditional(child) ? [] : keysOf(child);
-  });
-  const keys = keysOf(label);
-  return keys.length ? keys.join(' ') : null;
+// At most this many texts of one caption are checked (each combination of its branches).
+const MAX_CAPTIONS = 16;
+/** Every text a list of parts may show: one text of each part, joined. @param {string[][]} parts @returns {string[]} */
+const combinations = (parts) => parts.reduce(
+  (texts, part) => texts.flatMap((text) => part.map((option) => (text ? `${text} ${option}` : option))).slice(0, MAX_CAPTIONS),
+  ['']
+);
+/**
+ * The static captions a caption element may show, from its text and that of its descendants: one text per branch of a
+ * v-if / v-else-if / v-else chain and of a ternary key. An element shown only under a condition with no v-else (a chip
+ * such as 'Auto') is no part of the caption. Empty when it shows none.
+ * @param {HtmlNode} label
+ * @returns {string[]}
+ */
+const labelCaptions = (label) => {
+  /** @param {HtmlNode} node @returns {string[][]} */
+  const partsOf = (node) => {
+    /** @type {string[][]} */
+    const parts = [];
+    const children = node.children;
+    for (let index = 0; index < children.length; index += 1) {
+      const child = children[index];
+      if ('text' in child) { parts.push(...captionParts(child.text)); continue; }
+      if (NOT_CAPTION.has(child.tag)) continue;
+      // A short and a long caption of one place (`generate-bar-short`, `generate-bar-long`): a width shows one of them.
+      const short = /(?:^|\s)(\S+)-short(?:\s|$)/.exec(child.attrs.class ?? '');
+      const long = short && elements(node).find((sibling) => (sibling.attrs.class ?? '').split(/\s+/).includes(`${short[1]}-long`));
+      if (short && long) {
+        parts.push([...combinations(partsOf(child)), ...combinations(partsOf(long))].filter(Boolean));
+        index = children.indexOf(long);
+        continue;
+      }
+      if (!('v-if' in child.attrs)) {
+        if (!conditional(child)) parts.push(...partsOf(child));
+        continue;
+      }
+      // A v-if chain: the elements that follow it with v-else-if or v-else, text between them aside.
+      const chain = [child];
+      for (let next = index + 1; next < children.length; next += 1) {
+        const sibling = children[next];
+        if ('text' in sibling) { if (sibling.text.trim()) break; continue; }
+        if (!('v-else-if' in sibling.attrs) && !('v-else' in sibling.attrs)) break;
+        chain.push(sibling);
+        index = next;
+      }
+      if (chain.length === 1) continue;
+      const branches = chain.flatMap((branch) => combinations(partsOf(branch)).filter(Boolean));
+      if (branches.length) parts.push(branches);
+    }
+    return parts;
+  };
+  return combinations(partsOf(label)).filter(Boolean);
 };
 /** @param {HtmlNode} node @returns {HtmlNode[]} */
 const descendants = (node) => elements(node).flatMap((child) => [child, ...descendants(child)]);
@@ -183,7 +241,7 @@ const rowCaptionOf = (control) => {
 };
 // The texts the page offers as values of a field (the text of each <option>): a placeholder that is one of them
 // ('Auto', 'None') shows the value a blank field takes, not a name of the field.
-const OPTION_TEXTS = new Set(all.filter((node) => node.tag === 'option').map(labelCaption).filter((text) => text !== null));
+const OPTION_TEXTS = new Set(all.filter((node) => node.tag === 'option').flatMap(labelCaptions));
 /**
  * The placeholder that names a control: the catalog key of its placeholder, without a closing ellipsis or a closing
  * parenthesis (W3C: parenthetical text may be left out of the name as a description), or null. A literal placeholder
@@ -197,31 +255,41 @@ const placeholderOf = (control) => {
 };
 /** The static texts an element shows, by the order of the rule above. @param {HtmlNode} node @returns {string[]} */
 const shownTexts = (node) => {
-  if (isPressable(node)) {
-    const own = labelCaption(node);
-    return own === null ? [] : [own];
-  }
+  if (isPressable(node)) return labelCaptions(node);
   if (!isControl(node)) return [];
   const captions = labelsOf(node);
-  if (captions.length) return captions.map(labelCaption).filter((text) => text !== null);
+  if (captions.length) return captions.flatMap(labelCaptions);
   const row = rowCaptionOf(node);
-  if (row) return [labelCaption(row)].filter((text) => text !== null);
+  if (row) return labelCaptions(row);
   const placeholder = placeholderOf(node);
   return placeholder === null ? [] : [placeholder];
 };
 
-test('every element named with aria-label or :aria-label keeps the text it shows in its name (label in name)', () => {
+// A text as the check compares it: case aside, and each placeholder the same ({count} and {n} are both a value).
+/** @param {string} text */
+const comparable = (text) => text.toLowerCase().replace(/\{[^{}]*\}/g, '{}');
+// A shown text as a name must hold it: without a closing ellipsis ("Choose file…" is said "Choose file") or a closing
+// parenthesis ("Record gap ({unit})"; W3C: parenthetical text may be left out of the name), as `placeholderOf` reads one.
+/** @param {string} caption */
+const spoken = (caption) => comparable(caption).replace(/(?:\.\.\.|\u2026)$/u, '').replace(/\s*\([^()]*\)$/u, '');
+
+test('every element named with aria-label or :aria-label keeps each static text it may show in its name (label in name)', () => {
   const controls = all.filter((node) => node.attrs[':aria-label'] || node.attrs['aria-label']);
   const misses = [];
   let pairs = 0;
   for (const control of controls) {
     const keys = control.attrs[':aria-label'] ? [...control.attrs[':aria-label'].matchAll(KEY)].map((match) => match[1]) : [control.attrs['aria-label']];
     if (!keys.length) continue;
-    for (const caption of shownTexts(control)) {
-      pairs += 1;
-      for (const key of keys) {
-        if (!key.toLowerCase().includes(caption.toLowerCase())) misses.push(`line ${lineOf(control.at)}: "${key}" lacks its shown text "${caption}"`);
-      }
+    const captions = shownTexts(control);
+    if (!captions.length) continue;
+    pairs += captions.length;
+    // Each text it may show is in a key of its name, and each key of its name holds a text it may show: a name that
+    // is a condition's two keys pairs with a caption that is the same condition's two texts.
+    for (const caption of captions) {
+      if (!keys.some((key) => comparable(key).includes(spoken(caption)))) misses.push(`line ${lineOf(control.at)}: no key of its name holds its shown text "${caption}"`);
+    }
+    for (const key of keys) {
+      if (!captions.some((caption) => comparable(key).includes(spoken(caption)))) misses.push(`line ${lineOf(control.at)}: "${key}" holds none of its shown texts (${captions.join(' | ')})`);
     }
   }
   assert.ok(pairs > 160, `the scan pairs the captioned controls of index.html (${pairs})`);

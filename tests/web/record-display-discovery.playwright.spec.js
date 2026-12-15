@@ -31,7 +31,7 @@ for (const mode of ['circular', 'linear']) {
     const upload = mode === 'linear' ? page.getByTestId('linear-genbank-1') : circularFileInput(page, 'gb');
     await upload.setInputFiles({ name: 'same.gbk', mimeType: 'text/plain', buffer: Buffer.from(genbank('circular') + genbank('linear')) });
     if (mode === 'linear') {
-      await page.getByRole('button', { name: 'Records for file 1', exact: true }).click();
+      await page.getByRole('button', { name: /^Number of records: 2 · \d+ drawn \(file 1\)$/ }).click();
       // A File of two records: the button shows the record's name, and its name starts with that name (OV-4403).
       const options = page.getByRole('button', { name: /: record options for sequence 1$/ });
       const shown = (await options.locator('.record-name').innerText()).trim();

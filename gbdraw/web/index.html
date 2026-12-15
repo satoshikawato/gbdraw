@@ -3334,7 +3334,7 @@
                                 >{{ t('Choose records…') }}</button>
                             </div>
                             <details :data-linear-source-records="source.uid" :open="source.records.length === 1" class="min-w-0">
-                                <summary v-show="source.records.length > 1" role="button" :aria-label="t('Records for file {n}', { n: sourceIndex + 1 })" class="mt-1 text-xs font-normal text-slate-500">
+                                <summary v-show="source.records.length > 1" role="button" :aria-label="t('Number of records: {count} · {drawn} drawn (file {n})', { count: source.records.length, drawn: recordSelection.drawnCount('linear', source.records.map(({ sequence }) => sequence.uid)), n: sourceIndex + 1 })" class="mt-1 text-xs font-normal text-slate-500">
                                     {{ t('Number of records: {count} · {drawn} drawn', { count: source.records.length, drawn: recordSelection.drawnCount('linear', source.records.map(({ sequence }) => sequence.uid)) }) }}
                                     <span v-if="linearSourceGencodeProblem(source)" class="ms-1 text-red-700">{{ linearGencodeMark(linearSourceGencodeProblem(source)) }}</span>
                                 </summary>
@@ -7041,7 +7041,7 @@
             <!-- UI-12 (Owner decision 2026-10-07): last in Tab order; CSS keeps the bar fixed at the bottom. Beside the
                  rail alone the bar is the button's width: the second word folds away. -->
             <div class="generate-bar shrink-0 py-4 px-1 bg-white/95 backdrop-blur-sm border-y border-slate-100 z-30">
-            <button data-history-managed type="button" :aria-label="t('Generate Diagram')" @click="runAnalysis" :disabled="!semanticMutationAvailable || (processing) || similarityAlignmentBusy"
+            <button data-history-managed type="button" :aria-label="!processing ? t('Generate Diagram') : generationCancelRequested ? t('Canceling...') : t('Processing...')" @click="runAnalysis" :disabled="!semanticMutationAvailable || (processing) || similarityAlignmentBusy"
                 :title="similarityAlignmentBusy ? similarityAlignmentWorkReason : null"
                 class="btn w-full py-4 text-lg relative overflow-hidden group text-white bg-blue-600 hover:bg-blue-700 shadow-lg shadow-blue-200 border-b-4 border-blue-800 active:border-b-0 active:translate-y-1 active:shadow-none transition-all">
                 <span v-if="!processing" class="flex items-center justify-center gap-2"><i class="ph ph-rocket-launch text-2xl" aria-hidden="true"></i> <span class="generate-bar-short">{{ t('Generate') }}</span><span class="generate-bar-long">{{ t('Generate Diagram') }}</span></span>
@@ -9978,7 +9978,7 @@
                         <span v-if="row.subjectUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`${thenArrow()} #${linearRecordNumber(row.subjectCard)}`" v-bind="linearComparisonRecordName(row.subjectUid)" :cut-id="`cut-missing-blast-tsv-subject-${encodeURIComponent(row.edgeKey)}`"></record-name></span>
                         <span :id="`cut-missing-blast-tsv-file-${encodeURIComponent(row.edgeKey)}`" dir="auto" class="block truncate text-xs" :class="row.missing ? 'text-red-700' : 'text-green-700'" data-cut-text>{{ row.missing ? t('No file') : row.fileName }}</span>
                     </span>
-                    <button type="button" data-history-ignore :disabled="!semanticMutationAvailable" @click="chooseLinearComparisonPairFile(row.edgeKey)" :aria-describedby="[row.queryUid && `cut-missing-blast-tsv-query-${encodeURIComponent(row.edgeKey)}`, row.subjectUid && `cut-missing-blast-tsv-subject-${encodeURIComponent(row.edgeKey)}`, `cut-missing-blast-tsv-file-${encodeURIComponent(row.edgeKey)}`].filter(Boolean).join(' ')" :aria-label="t('Choose BLAST TSV for {name}', { name: row.label })" class="btn btn-secondary btn-sm shrink-0">{{ row.missing ? t('Choose file…') : t('Change…') }}</button>
+                    <button type="button" data-history-ignore :disabled="!semanticMutationAvailable" @click="chooseLinearComparisonPairFile(row.edgeKey)" :aria-describedby="[row.queryUid && `cut-missing-blast-tsv-query-${encodeURIComponent(row.edgeKey)}`, row.subjectUid && `cut-missing-blast-tsv-subject-${encodeURIComponent(row.edgeKey)}`, `cut-missing-blast-tsv-file-${encodeURIComponent(row.edgeKey)}`].filter(Boolean).join(' ')" :aria-label="row.missing ? t('Choose file for the BLAST TSV of {name}', { name: row.label }) : t('Change the BLAST TSV of {name}', { name: row.label })" class="btn btn-secondary btn-sm shrink-0">{{ row.missing ? t('Choose file…') : t('Change…') }}</button>
                 </li>
             </ul>
             <div class="mt-4 flex flex-wrap justify-end gap-2">

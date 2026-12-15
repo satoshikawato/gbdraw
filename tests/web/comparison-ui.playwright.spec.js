@@ -1396,7 +1396,7 @@ test('structured comparison errors open and focus their owning disclosure', asyn
   await expect(missingIssue).toContainText('#1 → #2: No BLAST file.');
   const missingTsvDialog = page.getByRole('dialog', { name: 'BLAST TSV missing' });
   const rowChooserOpened = page.waitForEvent('filechooser');
-  await missingTsvDialog.getByRole('button', { name: 'Choose BLAST TSV for #1 → #2' }).click();
+  await missingTsvDialog.getByRole('button', { name: 'Choose file for the BLAST TSV of #1 → #2' }).click();
   // The dialog opens the pair's own uploader (one file path with its History step).
   expect(await (await rowChooserOpened).element().getAttribute('aria-label')).toBe('BLAST TSV for #1 to #2');
   await missingTsvDialog.getByRole('button', { name: 'Cancel' }).click();
@@ -1903,7 +1903,7 @@ test('Generate asks how to resolve Upload pairs without a BLAST TSV', async ({ p
   await generate.click();
   await expect(dialog).toBeVisible();
   const chooserOpened = page.waitForEvent('filechooser');
-  await dialog.getByRole('button', { name: 'Choose BLAST TSV for #1 → #2' }).click();
+  await dialog.getByRole('button', { name: 'Choose file for the BLAST TSV of #1 → #2' }).click();
   const chooser = await chooserOpened;
   expect(await chooser.element().getAttribute('aria-label')).toBe('BLAST TSV for #1 to #2');
   expect(await resultCount()).toBe(0);

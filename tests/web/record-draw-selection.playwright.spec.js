@@ -193,7 +193,7 @@ test('OV-4225: a pair names its records by their card numbers when a card before
   const dialog = page.getByRole('dialog', { name: 'BLAST TSV missing' });
   const row = dialog.locator('[data-missing-blast-tsv-row]');
   await expect(row).toHaveText([/^#2 → #3\s*#2.*→ #3/]);
-  await expect(dialog.getByRole('button', { name: 'Choose BLAST TSV for #2 → #3' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Choose file for the BLAST TSV of #2 → #3' })).toBeVisible();
 });
 
 test('OV-4225: a Generate error names its pair by the card numbers when a card before it is OFF', async ({ page }) => {

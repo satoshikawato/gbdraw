@@ -857,7 +857,8 @@ test('beside the rail alone Generate is compact, also while it is disabled or ru
   await expect(generate(page)).toBeDisabled();
   expect((await paneState(page)).generateButton).toEqual({ size: '60x60', bottomGap: stackedGap });
   await page.evaluate(() => { Object.assign(window.__GBDRAW_APP__, { sessionSavePending: false, processing: true }); });
-  await expect(generate(page)).toBeDisabled();
+  // While it runs, the button is named by the state it shows (label in name).
+  await expect(page.getByRole('button', { name: 'Processing...', exact: true })).toBeDisabled();
   await expect(page.locator('.generate-bar > button .gbdraw-loader')).toBeVisible();
   await expect(page.locator('.generate-bar > button .generate-bar-long')).toBeHidden();
   expect((await paneState(page)).generateButton).toEqual({ size: '60x60', bottomGap: stackedGap });

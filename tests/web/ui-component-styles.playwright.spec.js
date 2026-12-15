@@ -688,7 +688,8 @@ test('every Vue loading place shows the loader: black, white on the Generate but
     await expect.poll(loaders).toEqual([
       expect.objectContaining({ place: 'Generating Diagram...', color: black }),
       expect.objectContaining({ place: 'Canceling...', color: black }),
-      expect.objectContaining({ place: 'Generate Diagram', color: 'rgb(255, 255, 255)' })
+      // The Generate button is named by the state it shows (label in name).
+      expect.objectContaining({ place: 'Canceling...', color: 'rgb(255, 255, 255)' })
     ]);
     // Each instance masks with its own ids.
     const masks = (await loaders()).flatMap((loader) => loader.masks);
