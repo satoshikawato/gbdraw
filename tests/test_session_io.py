@@ -1777,9 +1777,11 @@ def test_current_writer_resolves_noncanonical_request_before_encoding() -> None:
     assert [record["recordKey"] for record in payload["renderRequest"]["records"]] == [
         "record-1"
     ]
+    # The planner reverses the record once; the Session holds the record it was turned from with Reverse on
+    # (OV-4505, D-123), so a replay reverses it once again, not twice.
     assert payload["renderRequest"]["records"][0]["presentation"][
         "reverseComplement"
-    ] is False
+    ] is True
 
 
 def test_version_39_writer_promotes_once_and_preserves_web_inventory() -> None:
