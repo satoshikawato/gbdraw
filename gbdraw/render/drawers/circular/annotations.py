@@ -573,7 +573,10 @@ class _ObstacleIndex:
         letters and its backing) where the drawer would back it, only leader lines running behind its letters
         (``_Overlaps.only_leaders``, CIR-RGN-FRONT): the labels its backing meets count too, so it never stands where
         its backing is refused (OV-4317). A label with no leader line behind its letters keeps the room of its letters
-        alone."""
+        alone.
+
+        The backing's room costs more than the letters' only by the labels the backing meets and the letters' room
+        does not: the drawer's rule is asked only where there are some."""
 
         letters: list[bool] = []
         leaders = False
@@ -585,10 +588,11 @@ class _ObstacleIndex:
             if most is not None and total > most:
                 return total
         # A leader the letters meet (``overlaps`` keeps no clearance) is met within the clearance too.
-        if not leaders or not self.overlaps(label, skip).only_leaders:
+        if not leaders:
             return total
         backing = self._parts_met(_backing_parts(label, outward=self._outward), skip)
-        return total + sum(met and not kept for met, kept in zip(backing, letters))
+        added = sum(met and not kept for met, kept in zip(backing, letters))
+        return total + added if added and self.overlaps(label, skip).only_leaders else total
 
     def covered(self, label: CircularAnnotationLabel, skip: int | None = None) -> float:
         """How much of ``label``'s letters the region labels among the obstacles cover (``label_ink_covered``); the
