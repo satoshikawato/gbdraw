@@ -500,20 +500,26 @@ def test_a_record_the_packer_cannot_fit_keeps_todays_placement_and_stop(
 
 
 @pytest.mark.circular
-def test_a_record_with_an_overlap_among_embedded_labels_tries_no_look(
+def test_a_record_stopped_by_embedded_labels_names_only_them_once_the_packer_clears_its_crossings(
     tmp_path: Path, looks: list[tuple[PackerLook, bool]]
 ) -> None:
-    """SARS-CoV-2 with its outer labels: two embedded labels overlap, and its outer leaders cross. The packer and the
-    repair move only the horizontal labels, so no look can clear the embedded pair: the record stops with today's
-    counts, and its "smaller font" fix (14 px down to 6 px, the pair overlaps at each size) tries no look (OV-2038).
-    Its "separate overlapping features" fix has no embedded overlap, and look 2 packs its crossing leaders."""
+    """SARS-CoV-2 with its outer labels: two embedded labels overlap, and today its outer leaders cross. The packer and
+    the repair move only the horizontal labels, so no look clears the embedded pair; but it still runs for the
+    crossings, and "half" packs the outer labels with none (OV-4449). The record stops for its embedded labels only,
+    with no outer-label line and no outer-label fix (they cannot help); before, the one embedded pair kept today's
+    placement for the whole record, and the message named 15 crossing pairs the packer removes."""
 
     args = ["--gbk", str(TEST_INPUTS / "SARS-CoV-2.gbk"), "--separate_strands", "--labels", "out", "--label_blacklist", ""]
     with pytest.raises(LabelsDoNotFitError) as stopped:
         _draw(tmp_path, args)
-    assert "3 embedded labels at 14 px (1 label pair overlaps, 0 leader pairs cross)" in str(stopped.value)
-    assert "9 outer labels at 14 px (0 label pairs overlap, 15 leader pairs cross)" in str(stopped.value)
-    assert looks == [("half", True)]
+    assert str(stopped.value) == (
+        "NC_045512.2: 3 embedded labels do not fit at 14 px (1 label pair overlaps, 0 leader pairs cross). "
+        "Nothing was drawn.\n"
+        "Run again with one of:\n"
+        "  --resolve_overlaps   (separate overlapping features)\n"
+        "A smaller font and radial labels do not fit this map."
+    )
+    assert looks and all(look == ("half", True) for look in looks)
 
 
 @pytest.mark.circular
@@ -715,10 +721,49 @@ def _plasmid37_f14() -> tuple[list[CircularLabel], int, tuple[Aabb, ...]]:
 def test_the_repair_takes_the_callers_defect_count() -> None:
     labels, total_length, definition = _plasmid37_f14()
     defects = record_defects(labels, total_length, definition)
-    assert defects == (1, False)
+    assert defects == (1, 0)
     assert repair_circular_labels(labels, total_length, definition_text=definition, defects=defects) == (
         repair_circular_labels(labels, total_length, definition_text=definition)
     )
+
+
+def _embedded_pair_and_one_crossing() -> tuple[list[CircularLabel], int, tuple[Aabb, ...]]:
+    """The repair fixture (one crossing between two horizontal labels) after two embedded labels drawn over each other
+    on a feature inside the outer labels' ring."""
+
+    labels, total_length, definition = _plasmid37_f14()
+    embedded = {key: value for key, value in labels[0].items() if not key.startswith("leader")}
+    embedded.update(is_embedded=True, feature_center_radius_px=200.0, middle=total_length / 2)
+    return [cast(CircularLabel, dict(embedded)), cast(CircularLabel, dict(embedded)), *labels], total_length, definition
+
+
+def test_the_packer_runs_for_movable_defects_next_to_an_overlap_among_embedded_labels() -> None:
+    """OV-4449: one overlap among embedded labels no look clears (``unmovable``) does not keep the packer from the
+    record's other defects; a look whose only defects left are unmovable is drawn. A record whose only defects are
+    unmovable still tries no look (OV-2038: no look could clear them, and each costs a full placement)."""
+
+    labels, total_length, definition = _embedded_pair_and_one_crossing()
+    defects = record_defects(labels, total_length, definition)
+    assert defects == (2, 1)
+    repaired = repair_circular_labels(labels[2:], total_length, definition_text=definition)
+    assert repaired is not None
+    cleared = [*labels[:2], *repaired]
+    assert record_defects(cleared, total_length, definition) == (1, 1)
+    packed: list[PackerLook] = []
+
+    def pack(look: PackerLook, _max_crossings: int) -> circular_module.PackedSides:
+        packed.append(look)
+        return ([], [])
+
+    def placement(labels: list[CircularLabel]) -> PlacedCircularLabels:
+        return circular_module._drawn_placement(
+            labels, total_length, definition, (), pack=pack, place=lambda _sides: cleared, packer=True
+        )
+
+    drawn = placement(labels).labels
+    assert packed == [PACKER_LOOKS[0]] and drawn is cleared
+    packed.clear()
+    assert placement(cleared).labels is cleared and packed == []
 
 
 def test_the_defects_name_their_labels_past_labels_too_small_to_draw() -> None:
@@ -737,7 +782,7 @@ def test_the_defects_name_their_labels_past_labels_too_small_to_draw() -> None:
         defect._replace(first=defect.first + shift, second=defect.second + shift)
         for defect in circular_label_defects(labels, total_length, definition_text=definition)
     )
-    assert record_defects(padded, total_length, definition) == (1, False)
+    assert record_defects(padded, total_length, definition) == (1, 0)
     repaired = repair_circular_labels(padded, total_length, definition_text=definition)
     assert repaired is not None
     assert repaired[shift:] == repair_circular_labels(labels, total_length, definition_text=definition)
