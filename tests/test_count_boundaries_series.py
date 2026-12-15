@@ -10,9 +10,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 import gbdraw
+from gbdraw.analysis.depth import depth_df
 from gbdraw.exceptions import GbdrawError, stated_diagnostic
 from tests.utils.count_boundaries import record, run_cli, write_genbank
 from tests.utils.svg_figure import DrawnTrack, read_figure
@@ -78,6 +80,65 @@ def test_a_record_the_depth_file_does_not_name_never_draws_another_records_rows(
     rec1, rec2 = _tracks(inputs / "fig.svg", "depth")
     assert _filled_height(rec1) > 0
     assert _filled_height(rec2) == pytest.approx(0.0, abs=0.01)
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize(
+    ("args", "figures"),
+    [((), ["fig_1.svg", "fig_2.svg"]), (("--multi_record_canvas",), ["fig.svg"])],
+    ids=["one-figure-per-record", "canvas"],
+)
+def test_a_circular_record_the_depth_file_does_not_name_never_draws_another_records_rows(
+    inputs: Path, args: tuple[str, ...], figures: list[str]
+) -> None:
+    """OV-4323 in Circular: each record's own figure (one per record) and one canvas of both. rec1 draws its rows;
+    rec2, which the file does not name, draws no depth area."""
+
+    result = run_cli(inputs, "circular", "--gbk", "two.gb", "--depth_track", "rec1.tsv", *args, "-o", "fig", "-f", "svg")
+    assert result.returncode == 0, result.stderr
+    heights = [_filled_height(track) for figure in figures for track in _tracks(inputs / figure, "depth")]
+    assert len(heights) == 2, heights
+    assert heights[0] > 0
+    assert heights[1] == pytest.approx(0.0, abs=0.01)
+
+
+def _rows(*references: str) -> pd.DataFrame:
+    """Depth rows of ``references``: depth 5 over positions 1-300 of each."""
+
+    return pd.DataFrame(
+        [(reference, position, 5) for reference in references for position in range(1, 301)],
+        columns=["reference_name", "position", "depth"],
+    )
+
+
+@pytest.mark.parametrize(
+    ("references", "drawn", "outcome"),
+    [
+        (("rec1", "rec2"), ("rec1", "rec2"), "draws"),
+        (("chr",), ("rec2",), "draws"),
+        (("rec1",), ("rec1", "rec2"), "empty"),
+        (("rec1", "chr"), ("rec1", "rec2"), "empty"),
+        (("chrA", "chrB"), ("rec1", "rec2"), "REFERENCE_MISMATCH"),
+        ((), ("rec2",), "NO_ROWS"),
+    ],
+    ids=["named", "renamed-single-reference", "other-drawn-record", "several-one-drawn", "several-none-drawn", "no-rows"],
+)
+def test_the_rows_a_record_draws(references: tuple[str, ...], drawn: tuple[str, ...], outcome: str) -> None:
+    """The reference rule at its owner (``depth_df``), for record rec2 drawn among ``drawn``: its own rows; else the
+    only reference when the file names no drawn record; else nothing when the file names another drawn record; else
+    a coded refusal (several references, none drawn; no rows)."""
+
+    def frame() -> pd.DataFrame:
+        return depth_df(record(2, length=300), _rows(*references), 50, 25, circular=False, drawn_record_ids=drawn)
+
+    if outcome in {"draws", "empty"}:
+        windows = frame()
+        assert windows.empty == (outcome == "empty")
+        assert outcome == "empty" or set(windows["depth"]) == {5.0}
+        return
+    with pytest.raises(GbdrawError) as refused:
+        frame()
+    assert stated_diagnostic(refused.value) == {"code": "DEPTH_INVALID", "reason": outcome}
 
 
 @pytest.mark.parametrize("name", ["empty.tsv", "header.tsv"], ids=["empty", "header-only"])

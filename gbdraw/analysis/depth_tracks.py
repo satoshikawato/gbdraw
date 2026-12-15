@@ -89,7 +89,8 @@ class DepthTrackSpec:
     ``table`` is a parsed file (its reader takes the file format), or an API table that ``depth_df`` converts. ``agg`` is the
     value of a window; ``style``, ``negative_color``, ``baseline``, the value range ``min_value``/``max_value``
     (``SeriesBound``) and ``unit`` (the text after each axis number, empty for none) say how the series draws.
-    Every default draws as before these fields existed.
+    ``drawn_record_ids`` are the IDs of the records the track is given for (``depth_df``: a record never draws the
+    rows of another). Every default draws as before these fields existed.
     """
 
     id: str
@@ -108,6 +109,7 @@ class DepthTrackSpec:
     min_value: SeriesBound = None
     max_value: SeriesBound = None
     unit: str = DEPTH_UNIT
+    drawn_record_ids: tuple[str, ...] = ()
 
     @property
     def drawing_style(self) -> DepthTrackStyle:
@@ -290,6 +292,7 @@ def _tracks_from_logical_inputs(
     record_count = len(records)
     track_count = len(inputs)
     record_tracks: list[list[DepthTrackSpec]] = [[] for _ in range(record_count)]
+    drawn_record_ids = tuple(str(record.id) for record in records)
     # A file read in two formats is two series.
     loaded_files: dict[tuple[str, DepthFileFormat], DepthCoverage] = {}
     track_ids = _default_depth_track_ids(track_count)
@@ -351,6 +354,7 @@ def _tracks_from_logical_inputs(
                     min_value=track.min_value,
                     max_value=track.max_value,
                     unit=track.unit,
+                    drawn_record_ids=drawn_record_ids,
                 )
             )
 
@@ -771,6 +775,7 @@ def _series_frame(
             max_depth=max_depth,
             agg=spec.agg,
             log_scale=base_config.normalize,
+            drawn_record_ids=spec.drawn_record_ids,
         )
     except GbdrawError as exc:
         _name_series(exc, spec.track_index)

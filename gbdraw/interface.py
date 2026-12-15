@@ -808,8 +808,6 @@ def _records(value: RecordCollection) -> tuple[SeqRecord, ...]:
         records = tuple(value)
     except TypeError as exc:
         raise ValidationError("records must be a SeqRecord or a sequence of SeqRecord values.") from exc
-    if not records:
-        raise ValidationError("At least one record is required.")
     if not all(isinstance(record, SeqRecord) for record in records):
         raise ValidationError("Every record must be a Bio.SeqRecord.SeqRecord.")
     return records

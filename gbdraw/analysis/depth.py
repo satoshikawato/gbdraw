@@ -711,13 +711,23 @@ def _raise_first_failed_check(failed: set[str], *, bed: bool = False) -> None:
             raise ValidationError(message, diagnostic=_invalid_depth(reason))
 
 
-def _select_record_reference(record: SeqRecord, coverage: DepthCoverage) -> str:
-    """The reference of the depth rows a record draws: its own ID, else the file's only reference."""
+def _select_record_reference(record: SeqRecord, coverage: DepthCoverage, drawn_record_ids: tuple[str, ...]) -> str | None:
+    """The reference of the depth rows a record draws, or None when it draws none.
 
+    A record draws the rows of its own ID. A record the rows do not name draws none when they name another drawn
+    record (``drawn_record_ids``): a file given for every record covers only some of them, and a record never draws
+    another's rows. Otherwise it draws the file's only reference (a reference named otherwise than the record), and a
+    file of several references, none of them drawn, is refused. A file without rows is refused for that.
+    """
+
+    references = list(coverage.depths)
+    if not references:
+        raise ValidationError("The depth file has no depth rows.", diagnostic=_invalid_depth("NO_ROWS"))
     record_id = str(record.id)
     if record_id in coverage.depths:
         return record_id
-    references = list(coverage.depths)
+    if any(reference in drawn_record_ids for reference in references):
+        return None
     if len(references) == 1:
         return references[0]
     raise ValidationError(
@@ -945,6 +955,7 @@ def depth_df(
     max_depth: float | None = None,
     agg: DepthAggregation = DEFAULT_DEPTH_AGGREGATION,
     log_scale: bool = False,
+    drawn_record_ids: tuple[str, ...] = (),
 ) -> DataFrame:
     """The value of each sliding window of a record (``agg``: the mean depth, the largest or the sum): one row per
     sample.
@@ -962,6 +973,8 @@ def depth_df(
     ``min_depth``..``max_depth``. A ``log_scale`` track refuses a negative
     value of the record's reference. Where a value is drawn on the track,
     linear or log scaled, is the drawers' (``_prepare_depth_plot_dataframe``).
+    ``drawn_record_ids`` are the IDs of the records the depth input is given for: a record the rows do not name
+    draws no window (an empty frame) when they name one of those (``_select_record_reference``).
     """
 
     if window <= 0:
@@ -974,11 +987,12 @@ def depth_df(
 
     coverage_source = depth_table if isinstance(depth_table, DepthCoverage) else _table_coverage(depth_table)
     record_len = len(record.seq)
-    if record_len <= 0:
+    # A record of no bases, or one the rows leave out, has no window.
+    reference = _select_record_reference(record, coverage_source, drawn_record_ids) if record_len > 0 else None
+    if reference is None:
         return pd.DataFrame(columns=["position", "depth"])
 
     windows = sliding_windows(record, int(window), int(step), circular=circular)
-    reference = _select_record_reference(record, coverage_source)
     depths = coverage_source.depths[reference]
     if log_scale:
         _refuse_negative_values(depths)
