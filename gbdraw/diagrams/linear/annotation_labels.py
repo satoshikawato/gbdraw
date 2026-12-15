@@ -636,6 +636,20 @@ def _fit_grows(record: _Record, labels: Sequence[LinearLabel], fit: LabelFit, in
     )
 
 
+def _backed_place(
+    label: LinearAnnotationLabel, origin_y: float, obstacles: Sequence[LabelObstacle], record_index: int, gap: float
+) -> tuple[LinearAnnotationLabel, Aabb, list[LabelObstacle]]:
+    """``label`` backed where an assembly draws it in front of the record's leader lines (``RGN-FRONT``): placed
+    again along its span clear of what is not behind it (``_behind``), as the letters keep clear of it; with its
+    backing and those obstacles, ``front``, which the backing must not meet. The one place of a backed label,
+    read where the figure backs it and where a request measures what the next assembly backs (``_make_way``)."""
+
+    front = [item for item in obstacles if not _behind(item, record_index)]
+    backed = replace(label, backed=True)
+    backed = backed.moved_to(_place_along_span(backed, origin_y, front, gap))
+    return backed, backed.backing.translated(0.0, origin_y), front
+
+
 def _make_way(
     label: LinearAnnotationLabel,
     *,
@@ -664,10 +678,11 @@ def _make_way(
     label on from there, so a feature label has one row in a proposal. A
     request measures ``label`` by what the next assembly draws once those
     feature labels moved: where that assembly cannot place it clear along its
-    span (``_choose_candidate``), what it covers at its place
-    (``_next_footprint``: its backing where it rests on leader lines), and
-    the feature labels whose letters that meets make way for it too, each
-    once (one met again, or anything else met, leaves no way). A
+    span (``_choose_candidate``), its backing where it backs it
+    (``_backed_place``), and the feature labels whose letters that backing
+    meets make way for it too, each once, only where the backing then meets
+    nothing but leader lines; else the request keeps the moves made for its
+    letters. A
     way found here that moves no feature label to a new row and leaves ``label``
     on leader lines there is a request only where the next assembly's backing
     test passes in ``next_view`` (its backing covers nothing there but those
@@ -690,7 +705,16 @@ def _make_way(
     new_row = False
     covered = ink
     made_way: set[ObstacleOwner] = set()
+    for_letters: tuple[list[LinearLabel], list[LinearLabel], list[LabelObstacle], int, bool] | None = None
     while met := sorted(owner for owner, letters in _hits(covered, obstacles).items() if letters):
+        if for_letters is not None and (
+            any(owner[:2] != (record.record_index, "feature") or owner in made_way for owner in met)
+            or any(box.intersects(covered) for box in hard)
+        ):
+            # The next assembly refuses this backing whatever moves: the request keeps the moves for the letters.
+            labels, proposed, obstacles, kept, new_row = for_letters
+            del rows[kept:]
+            break
         for owner in met:
             if owner[0] != record.record_index or owner[1] != "feature" or owner in made_way:
                 return None
@@ -710,13 +734,14 @@ def _make_way(
             rows.append(FeatureLabelRow(record.record_index, source_feature_index, row))
             new_row = new_row or room
         # A request is measured by what the next assembly draws once these labels moved: nothing more where that
-        # assembly places the label clear along its span, else its backing where it rests on leader lines there,
-        # which the feature labels whose letters it meets make way for too.
-        if not past_requests or not _conflicts(
-            _choose_candidate(label, origin_y=origin_y, obstacles=obstacles, hard=hard, gap=gap), origin_y, obstacles
-        ):
+        # assembly places the label clear along its span, else its backing where it backs it, which the feature
+        # labels whose letters it meets make way for too.
+        candidate = _choose_candidate(label, origin_y=origin_y, obstacles=obstacles, hard=hard, gap=gap)
+        if not past_requests or not may_back or not _conflicts(candidate, origin_y, obstacles):
             break
-        covered = _next_footprint(label, origin_y, obstacles, record.record_index, may_back=may_back)
+        if for_letters is None:
+            for_letters = (list(labels), list(proposed), list(obstacles), len(rows), new_row)
+        covered = _backed_place(candidate, origin_y, obstacles, record.record_index, gap)[1]
     if new_row and next_view is not None and not past_requests:
         return _make_way(
             label, origin_y=origin_y, obstacles=next_view, hard=hard, record=record, gap=gap,
@@ -729,10 +754,7 @@ def _make_way(
     if not (may_back and _on_leaders(label, origin_y, obstacles, record.record_index)):
         return None
     # The backing is wider than the letters: it keeps clear of what is not behind it, as the letters do.
-    front = [item for item in obstacles if not _behind(item, record.record_index)]
-    backed = replace(label, backed=True)
-    backed = backed.moved_to(_place_along_span(backed, origin_y, front, gap))
-    backing = backed.backing.translated(0.0, origin_y)
+    backed, backing, front = _backed_place(label, origin_y, obstacles, record.record_index, gap)
     if any(obstacle.box.intersects(backing) for obstacle in front) or any(box.intersects(backing) for box in hard):
         return None
     return _Way(backed, proposed if past_requests else labels, obstacles, tuple(rows), past_requests)
