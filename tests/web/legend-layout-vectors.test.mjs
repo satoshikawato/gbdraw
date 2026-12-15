@@ -116,9 +116,11 @@ const circularResult = (layout) => ({
 
 const layoutCase = (vector) => {
   const options = { ...vector.options };
-  // Python's vector tables draw each row under its key (no rename), so the
-  // name the layout measures is the key.
-  const rows = vector.rows.map((row) => ({ ...row, name: row.key }));
+  // Each row carries its key, which places it, and the name it draws, which
+  // the layout measures (a color rule's row is keyed by its rule and drawn
+  // with its caption), as the Legend layout reads a drawn row.
+  /** @type {import('../../gbdraw/web/js/services/legend-layout.js').LegendLayoutRow[]} */
+  const rows = vector.rows;
   const result = vector.mode === 'linear'
     ? linearResult(buildLinearLegendLayout(rows, options, metrics))
     : circularResult(buildCircularLegendLayout(rows, options, metrics));
