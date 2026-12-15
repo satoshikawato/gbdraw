@@ -459,8 +459,8 @@ export const validateCurrentWriterActiveConfig = ({ mode, storedConfig, scopedDr
       requireCurrentProteinBlastpCandidateLimit(blastp.candidateLimit);
     }
     requireCurrentProteinBlastpMaxHits(blastp.maxHits);
-    // Written only when it is not the default (`buildConfigData`).
-    if (has(blastp, 'matchExtent')) requireProteinBlastpMatchExtent(blastp.matchExtent);
+    // Written only when it is not the default (`buildConfigData`); absent reads as the default.
+    requireProteinBlastpMatchExtent(blastp.matchExtent);
     requireCurrentOrthogroupMembershipMode(blastp.orthogroupMembershipMode);
     requireCurrentOrthogroupMemberMaxHits(blastp.orthogroupMemberMaxHits);
     requireCurrentCollinearMinAnchors(blastp.collinearMinAnchors);
