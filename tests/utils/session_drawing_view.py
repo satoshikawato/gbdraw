@@ -74,8 +74,8 @@ def build_mode_scoped_session_json(*args: Any, **kwargs: Any) -> dict[str, Any]:
     from gbdraw import session_drawings
     from tests.utils.session_files import build_session_payload
 
-    def keep_mode_scoped(data: Mapping[str, Any], *_args: Any, **_kwargs: Any) -> tuple[Mapping[str, Any], None]:
-        return catalogs_at(data, data["version"]), None
+    def keep_mode_scoped(data: Mapping[str, Any], *_args: Any, **_kwargs: Any) -> tuple[Mapping[str, Any], None, list[Any]]:
+        return catalogs_at(data, data["version"]), None, []
 
     with mock.patch.object(session_drawings, "drawings_document_from_mode_scoped", keep_mode_scoped):
         return build_session_payload(*args, **kwargs)

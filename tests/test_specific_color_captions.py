@@ -34,9 +34,9 @@ from gbdraw.api.requests import (
 from gbdraw.features.colors import get_color_with_info
 from gbdraw.io.colors import read_color_table
 from gbdraw.legend.table import (
-    _legend_fill_identity,
-    legend_swatch,
-    rule_legend_keys,
+    LegendRowEdits,
+    apply_legend_row_edits,
+    rule_row_id,
     saved_rule_caption,
     saved_rule_captions,
 )
@@ -56,17 +56,18 @@ def table(rows):
     )
 
 
-RULE_KEYS = json.loads(
-    (Path(__file__).parent / "fixtures" / "legend_rule_keys.json").read_text(encoding="utf-8")
-)["cases"]
+def rule_key(feature_type, qualifier, pattern):
+    """The Legend row id of the color rule with this selector (``rule_row_id``); caption and color are no part of it."""
+    return str(rule_row_id((feature_type, "", "#000000", qualifier, pattern), feature_type))
 
 
-def legend_rows(svg_path):
-    """Each legend row of an SVG by key: its name, the text it draws, and its swatch fill."""
+def legend_rows(svg_path, shown_only=False):
+    """Each legend row of an SVG by key: its name, the text it draws, and its swatch fill. A row the legend draws
+    hidden (one merged into the row of its drawn name and swatch) is left out when ``shown_only``."""
     rows = {}
     for node in ET.fromstring(svg_path.read_text()).iter():
         key = node.get("data-legend-key")
-        if key is None:
+        if key is None or (shown_only and node.get("display") == "none"):
             continue
         text = "".join(
             child.text or "" for child in node.iter() if child.tag.endswith("text")
@@ -78,38 +79,6 @@ def legend_rows(svg_path):
         # A row without a name attribute is named by its key.
         rows[key] = (node.get("data-legend-name", key), text, fill)
     return rows
-
-
-@pytest.mark.parametrize("case", RULE_KEYS, ids=[case["name"] for case in RULE_KEYS])
-def test_rule_row_keys_answer_the_shared_fixture(case):
-    """The Web app allocates the same keys (tests/web/specific-color-actions.test.mjs)."""
-    def swatch(fill, stroke="none", width=0):
-        return legend_swatch({"type": "solid", "fill": fill, "stroke": stroke, "width": width})
-
-    from gbdraw.features.colors import is_type_color_value, rule_color
-    from gbdraw.legend.table import FeatureLegendRows
-
-    renderer = {row[0]: swatch(*row[1:]) for row in case["renderer_rows"]}
-    rule_stroke = case.get("rule_stroke", [])
-    palette = case.get("palette", {})
-    types = case.get("types", [])
-
-    def allocate(rules):
-        # The rows the table can draw, as prepare_legend_table reads them: a rule of the type color value in its
-        # type's color, one for every type in the color of each drawn type.
-        rows = FeatureLegendRows.of([(rule["feat"], rule["cap"], rule["color"]) for rule in rules],
-                                    [(feature_type, None) for feature_type in types], palette)
-        return rule_legend_keys(rows.rule_fills(), renderer, lambda fill: swatch(fill, *rule_stroke))
-
-    def key_of(keys, rule):
-        each = types if rule["feat"] == "*" and is_type_color_value(rule["color"]) else [rule["feat"]]
-        found = [keys.get((rule["cap"], _legend_fill_identity(rule_color(feature_type, rule["color"], palette))), "")
-                 for feature_type in each]
-        return found if len(each) > 1 or rule["feat"] == "*" and is_type_color_value(rule["color"]) else found[0]
-
-    keys = allocate(case["rules"])
-    assert [key_of(keys, rule) for rule in case["rules"]] == case["keys"]
-    assert allocate(case["rules"][::-1]) == keys
 
 
 @pytest.mark.parametrize("mode", ["circular", "grid", "batch", "linear"])
@@ -165,10 +134,11 @@ def test_a_caption_in_two_colors_is_kept_and_its_rows_are_numbered(mode, tmp_pat
     assert canonical.caption.tolist() == ["Shared", "Shared", "", "Shared"]
     assert path.read_bytes() == original
     rows = legend_rows(result.output_paths[0])
-    # The key keeps the color ID as an identity; the name and the text never carry it.
-    assert rows["Shared [#112233]"] == ("Shared", "Shared (1)", "#112233")
-    assert rows["Shared [#445566]"] == ("Shared", "Shared (2)", "#445566")
-    assert "Shared [#778899]" not in rows
+    # The key is the rule's selector; the name and the text never carry a color ID.
+    assert rows[rule_key("CDS", "gene", "^a$")] == ("Shared", "Shared (1)", "#112233")
+    assert rows[rule_key("CDS", "gene", "^b$")] == ("Shared", "Shared (2)", "#445566")
+    assert rule_key("CDS", "gene", "^absent$") not in rows
+    assert not any("Shared [#" in key for key in rows)
     assert "" not in rows
     assert not any("[#" in text or "[#" in name for name, text, _ in rows.values())
     prepared = resolve_feature_inputs(
@@ -233,8 +203,8 @@ def test_a_caption_in_two_colors_naming_a_renderer_row_numbers_all_three_rows(
     rows = legend_rows(result.output_paths[0])
     for name in ["CDS", "GC content", "GC skew (+)"]:
         assert rows[name][0] == name
-    for color in ["#112233", "#445566"]:
-        assert rows[f"{caption} [{color}]"][::2] == (caption, color)
+    for gene, color in [("a", "#112233"), ("b", "#445566")]:
+        assert rows[rule_key("tRNA", "gene", gene)][::2] == (caption, color)
     assert sorted(text for name, text, _ in rows.values() if name == caption) == [
         f"{caption} (1)",
         f"{caption} (2)",
@@ -284,7 +254,7 @@ def test_rule_caption_equal_to_a_default_type_keeps_the_rule_color(rule_color, t
     )
 
     # The rule's row comes first in the legend; both rows of the name are numbered.
-    assert rows["rRNA [#ff0000]"] == ("rRNA", "rRNA (1)", rule_color)
+    assert rows[rule_key("tRNA", "product", ".*")] == ("rRNA", "rRNA (1)", rule_color)
     assert rows["rRNA"] == ("rRNA", "rRNA (2)", default_rrna)
 
 
@@ -309,24 +279,29 @@ def test_rule_caption_equal_to_a_default_type_with_the_same_color_shares_one_row
         numeric,
         feature_config,
         ["tRNA", "rRNA"],
-        used_color_rules={("tRNA", "rRNA", "#71ee7d")},
+        used_color_rules={("tRNA", rule_key("tRNA", "product", ".*"))},
         default_used_features={"rRNA"},
         show_gc=False,
         show_skew=False,
         show_depth=False,
     )
 
-    assert list(legend) == ["rRNA"]
-    assert legend.names()["rRNA"] == ("rRNA", "rRNA")
+    # A rule row joins no row by its written name; after the edits (none here) the rows of one drawn name and one
+    # swatch are one row, the rule's, which comes first.
+    rule = rule_key("tRNA", "product", ".*")
+    assert list(legend) == [rule, "rRNA"]
+    merged = apply_legend_row_edits(legend, LegendRowEdits())
+    assert list(merged) == [rule]
+    assert merged.names() == {rule: ("rRNA", "rRNA")}
 
 
 @pytest.mark.parametrize(
     ("block_stroke_width", "expected"),
     [
         # D-13: a swatch is its fill and its line, so the track's fill with the block line is another row.
-        (1.0, {"GC content [#a1a1a1]": ("GC content", "GC content (1)"), "GC content": ("GC content", "GC content (2)")}),
+        (1.0, {rule_key("CDS", "gene", "^a$"): ("GC content", "GC content (1)"), "GC content": ("GC content", "GC content (2)")}),
         # With no visible line on either swatch the rule and the track share the track's row.
-        (0.0, {"GC content": ("GC content", "GC content")}),
+        (0.0, {rule_key("CDS", "gene", "^a$"): ("GC content", "GC content")}),
     ],
 )
 def test_a_rule_named_like_a_track_row_with_its_fill_is_another_row_only_with_another_line(
@@ -358,7 +333,7 @@ def test_a_rule_named_like_a_track_row_with_its_fill_is_another_row_only_with_an
             ),
         )
     )
-    rows = legend_rows(result.output_paths[0])
+    rows = legend_rows(result.output_paths[0], shown_only=True)
     assert {
         key: names[:2] for key, names in rows.items() if names[0] == "GC content"
     } == expected
@@ -399,8 +374,9 @@ def test_a_rule_row_that_shares_a_default_track_row_survives_explicit_track_slot
             ),
         )
     )
-    rows = legend_rows(result.output_paths[0])
-    assert rows["GC content"][:2] == ("GC content", "GC content")
+    rows = legend_rows(result.output_paths[0], shown_only=True)
+    assert rows[rule_key("CDS", "gene", "^a$")][:2] == ("GC content", "GC content")
+    assert "GC content" not in rows
 
 
 # The compatibility reading of PD-OI-042 scenario revision 2 (accepted residual
@@ -496,10 +472,18 @@ def test_the_downloaded_color_table_of_an_older_build_draws_numbered_names(tmp_p
         "Complex I",
     ]
     rows = legend_rows(result.output_paths[0])
-    # The keys are the texts the older build drew, so Legend edits saved under them stay on their rows.
-    assert rows["Complex IV [#ffe700]"] == ("Complex IV", "Complex IV (1)", "#ffe700")
-    assert rows["Complex IV [#1f77b4]"] == ("Complex IV", "Complex IV (2)", "#1f77b4")
-    assert rows["Complex I"] == ("Complex I", "Complex I", "#2ca02c")
+    # The keys are the rules' selectors; the names and the numbering are what the older build drew.
+    assert rows[rule_key("CDS", "gene", "^COX1$")] == (
+        "Complex IV",
+        "Complex IV (1)",
+        "#ffe700",
+    )
+    assert rows[rule_key("CDS", "gene", "^COX2$")] == (
+        "Complex IV",
+        "Complex IV (2)",
+        "#1f77b4",
+    )
+    assert rows[rule_key("CDS", "gene", "^ND1$")] == ("Complex I", "Complex I", "#2ca02c")
 
 
 def test_the_session_of_an_older_build_replays_with_numbered_names(tmp_path):
@@ -519,8 +503,12 @@ def test_the_session_of_an_older_build_replays_with_numbered_names(tmp_path):
         "Complex IV",
         "Complex I",
     ]
-    assert rows["Complex IV [#ffe700]"] == ("Complex IV", "Complex IV (1)", "#ffe700")
-    assert rows["Complex IV [#1f77b4]"] == ("Complex IV", "Complex IV (2)", "#1f77b4")
+    assert rows[rule_key("CDS", "gene", "^COX1$")] == (
+        "Complex IV",
+        "Complex IV (1)",
+        "#ffe700",
+    )
+    assert rows[rule_key("CDS", "gene", "^COX2$")] == ("Complex IV", "Complex IV (2)", "#1f77b4")
     assert not any("[#" in text or "[#" in name for name, text, _ in rows.values())
 
 
@@ -543,7 +531,7 @@ def test_the_web_request_draws_its_rule_captions_as_written(tmp_path):
         )
     svg = tmp_path / "web.svg"
     svg.write_text(web_result_svg(response["results"][0]), encoding="utf-8")
-    assert legend_rows(svg)["Complex IV [#ffe700]"] == (
+    assert legend_rows(svg)[rule_key("CDS", "gene", "^COX1$")] == (
         "Complex IV [#ffe700]",
         "Complex IV [#ffe700]",
         "#ffe700",
@@ -571,9 +559,15 @@ def test_a_saved_session_is_read_without_the_color_ids_of_its_own_rules(form, tm
             "Complex I [#ffe700]",
         ]
         rows_drawn = legend_rows(result.output_paths[0])
-    assert rows_drawn["Complex IV [#ffe700]"][:2] == ("Complex IV", "Complex IV (1)")
-    assert rows_drawn["Complex IV [#1f77b4]"][:2] == ("Complex IV", "Complex IV (2)")
-    assert rows_drawn["Complex I [#ffe700]"][:2] == ("Complex I [#ffe700]", "Complex I [#ffe700]")
+    assert rows_drawn[rule_key("CDS", "gene", "^COX1$")][:2] == (
+        "Complex IV",
+        "Complex IV (1)",
+    )
+    assert rows_drawn[rule_key("CDS", "gene", "^COX2$")][:2] == (
+        "Complex IV",
+        "Complex IV (2)",
+    )
+    assert rows_drawn[rule_key("CDS", "gene", "^ND1$")][:2] == ("Complex I [#ffe700]", "Complex I [#ffe700]")
 
 
 @pytest.mark.parametrize(
@@ -588,9 +582,8 @@ def test_a_saved_session_is_read_without_the_color_ids_of_its_own_rules(form, tm
 def test_rule_captioned_like_a_comparison_legend_row_keeps_its_own_row(caption: str, pairwise: str | None) -> None:
     """OV-646 (D-03 option A): the comparison gradient replaced the rule row of its label.
 
-    The gradient takes a source key (``<label> (2)``) when a rule already holds
-    its label, as Circular's conservation rows do; both rows are drawn and
-    numbered by the naming rule.
+    A rule row is keyed by its selector, so it never holds the key of the
+    gradient's label; both rows are drawn and numbered by the naming rule.
     """
 
     from gbdraw.legend.table import PairwiseIdentityGradient, PairwiseIdentityLegend, legend_row_names, prepare_legend_table
@@ -603,7 +596,7 @@ def test_rule_captioned_like_a_comparison_legend_row_keeps_its_own_row(caption: 
     features = SimpleNamespace(
         color_table=pd.DataFrame(
             [("CDS", "locus_tag", "FL1", "#ff0000", caption)],
-            columns=["feature_type", "qualifier", "value", "color", "caption"],
+            columns=["feature_type", "qualifier_key", "value", "color", "caption"],
         ),
         default_colors=pd.DataFrame([("CDS", "#54bcf8"), ("default", "#d3d3d3")], columns=["feature_type", "color"]),
         default_color_map={"CDS": "#54bcf8", "default": "#d3d3d3"},
@@ -621,17 +614,18 @@ def test_rule_captioned_like_a_comparison_legend_row_keeps_its_own_row(caption: 
     table = prepare_legend_table(
         numeric, numeric, features, ["CDS"],
         comparison=ComparisonLegendSource.of(SimpleNamespace(min_color="#ffffff", max_color="#000000", identity_domain=identity_color_domain(0, None))),
-        used_color_rules={("CDS", caption, "#ff0000")},
+        used_color_rules={("CDS", rule_key("CDS", "locus_tag", "FL1"))},
         show_gc=False, show_skew=False, show_depth=False,
         pairwise_identity_legend=legend,
     )
 
-    assert table[caption]["type"] == "solid" and table[caption]["fill"] == "#ff0000"
-    gradient_key = f"{caption} (2)"
+    rule = rule_key("CDS", "locus_tag", "FL1")
+    assert table[rule]["type"] == "solid" and table[rule]["fill"] == "#ff0000"
+    gradient_key = caption
     assert table[gradient_key]["type"] == "gradient"
     names = legend_row_names(table)
-    assert (names[caption].name, names[gradient_key].name) == (caption, caption)
-    assert (names[caption].drawn, names[gradient_key].drawn) == (f"{caption} (1)", f"{caption} (2)")
+    assert (names[rule].name, names[gradient_key].name) == (caption, caption)
+    assert (names[rule].drawn, names[gradient_key].drawn) == (f"{caption} (1)", f"{caption} (2)")
 
 
 def test_a_feature_hash_rule_draws_its_feature_in_its_row_over_a_matching_captioned_rule(tmp_path):
@@ -661,8 +655,13 @@ def test_a_feature_hash_rule_draws_its_feature_in_its_row_over_a_matching_captio
     )
     drawn = legend_rows(result.output_paths[0])
 
-    assert drawn["Edited"] == ("Edited", "Edited", "#00bb00")
-    assert "Ribosomal" not in drawn
+    assert drawn[rule_key("CDS", "hash", get_feature_hash(edited, record.id))] == (
+        "Edited",
+        "Edited",
+        "#00bb00",
+    )
+    assert rule_key("CDS", "product", "ribosomal") not in drawn
+    assert "Ribosomal" not in {name for name, _, _ in drawn.values()}
 
 
 def _palette_rule_feature():
@@ -710,12 +709,18 @@ def test_the_color_table_domain_holds_palette_and_default_colors_do_not(tmp_path
 def test_a_palette_rule_for_every_type_draws_a_row_in_each_type_color():
     from gbdraw.legend.table import FeatureLegendRows
 
-    rows = FeatureLegendRows.of([("*", "Ribosomal", "palette")], [("rRNA", ("Ribosomal", "palette")),
-                                                                 ("CDS", ("Ribosomal", "palette"))],
+    rule = ("*", "Ribosomal", "palette")
+    rows = FeatureLegendRows.of([rule], [("rRNA", rule), ("CDS", rule)],
                                 {"rRNA": "#71ee7d", "CDS": "#54bcf8", "default": "#d3d3d3"})
-    assert list(rows.rule_fills()) == [("Ribosomal", "#71ee7d"), ("Ribosomal", "#54bcf8")]
-    assert rule_legend_keys(rows.rule_fills(), {}, lambda fill: (fill,)) == {
-        ("Ribosomal", "#71ee7d"): "Ribosomal [#71ee7d]", ("Ribosomal", "#54bcf8"): "Ribosomal [#54bcf8]"}
+    # One row per drawn type, each keyed by the rule's selector and its type (rule_row_id).
+    assert [
+        (row.caption, row.fill, row.key)
+        for row in rows.rows()
+        if not isinstance(row, str)
+    ] == [
+        ("Ribosomal", "#71ee7d", 'rule:["*","",""]@rRNA'),
+        ("Ribosomal", "#54bcf8", 'rule:["*","",""]@CDS'),
+    ]
 
 
 RESET_SESSION = SAVED_SESSION.with_name("HmmtDNA-reset-fill-color.v50-web0145.gbdraw-session.json.gz")

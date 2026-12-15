@@ -25,6 +25,7 @@ from gbdraw.api.config import apply_config_overrides
 from gbdraw.config.models.canvas import CANVAS_PADDING_PATH
 from gbdraw.config.models.objects import LEGEND_HIDDEN_ROWS_PATH, LEGEND_ROW_NAMES_PATH, LEGEND_ROW_ORDER_PATH
 from gbdraw.exceptions import ValidationError
+from gbdraw.legend.table import rule_row_id
 from gbdraw.render.composition import applied_composition_plan
 from gbdraw.api.assembly_inputs import CircularAssemblyInputs
 
@@ -387,6 +388,8 @@ def test_a_type_row_named_from_the_cli_keeps_its_palette_color_and_replays(tmp_p
 
 
 MARKER_TABLE = "CDS\tproduct\tcytochrome c oxidase subunit I\t#ff0000\tMarker\n"
+# The Legend row of the captioned rule, found by its selector, never by its caption ``Marker`` (``rule_row_id``).
+MARKER_ROW = rule_row_id(("CDS", "Marker", "#ff0000", "product", "cytochrome c oxidase subunit I"), "CDS")
 
 
 @pytest.mark.parametrize("mode", ["circular", "linear"])
@@ -394,19 +397,20 @@ MARKER_TABLE = "CDS\tproduct\tcytochrome c oxidase subunit I\t#ff0000\tMarker\n"
     ("rows", "expected"),
     [
         # The type's name names its default row, the "other" row while a captioned rule draws some of its features.
-        ("CDS\tCoding\n", {"Marker": "Marker", "other proteins": "Coding"}),
+        ("CDS\tCoding\n", {MARKER_ROW: "Marker", "other proteins": "Coding"}),
         # The other row's own name wins (D-23).
-        ("CDS\tCoding\nother proteins\tOther coding\n", {"Marker": "Marker", "other proteins": "Other coding"}),
-        # A rule caption's key is no type's row: it names no other row.
-        ("Marker\tKey genes\n", {"Marker": "Key genes", "other proteins": "other proteins"}),
-        ("Unknown\tCoding\n", {"Marker": "Marker", "other proteins": "other proteins"}),
+        ("CDS\tCoding\nother proteins\tOther coding\n", {MARKER_ROW: "Marker", "other proteins": "Other coding"}),
+        # A rule's caption names its row (the written name a key may give) and no type's row: it names no other row.
+        ("Marker\tKey genes\n", {MARKER_ROW: "Key genes", "other proteins": "other proteins"}),
+        ("Unknown\tCoding\n", {MARKER_ROW: "Marker", "other proteins": "other proteins"}),
     ],
 )
 def test_a_type_name_names_its_other_row_while_a_captioned_rule_draws_some_of_its_features(
     mode: str, rows: str, expected: dict[str, str], tmp_path: Path, monkeypatch, capsys
 ) -> None:
     """``--legend_rows CDS<TAB>Coding`` with a captioned rule for one CDS (OV-244 (c), V-OD26): Python draws no CDS row
-    then, and the name names the type's "other" row, drawn ``Coding``; the row keeps Python's key as a record."""
+    then, and the name names the type's "other" row, drawn ``Coding``; the row keeps Python's key as a record. Rows
+    are found by their keys; the rule's row by its selector (``MARKER_ROW``), as the Legend keys it."""
 
     table = tmp_path / "rules.tsv"
     table.write_text(MARKER_TABLE, encoding="utf-8")

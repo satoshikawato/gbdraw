@@ -58,18 +58,23 @@ from gbdraw.session_io import (
     CURRENT_SESSION_VERSION,
     DRAWINGS_SESSION_MIN_VERSION,
     FILE_IMPORT_ORIGIN_SESSION_MIN_VERSION,
+    LegendRuleRowRekey,
     MODE_SCOPED_CIRCULAR_INPUT_SLOTS,
     MODE_SCOPED_SESSION_MAX_VERSION,
     MODE_SCOPED_SESSION_MIN_VERSION,
+    NO_SAVED_TYPE_COLORS,
     OTHER_MODE_RESULT_EDITOR_FIELDS,
     OTHER_MODE_RESULT_FIELDS,
     OTHER_MODE_RESULT_LEGEND_FIELDS,
     OTHER_MODE_RESULT_UI_FIELDS,
     WEB_BINDING_CARD_SLOTS,
     ROW_KEYED_LEGEND_SESSION_MIN_VERSION,
+    RULE_ROW_ID_LEGEND_SESSION_MIN_VERSION,
+    SliceTypeColors,
     WEB_BINDING_INPUT_SLOT,
     WEB_BINDING_MODE_SLOTS,
     session_legend_edits_by_row_key,
+    session_legend_edits_by_rule_row_id,
     session_mode,
 )
 from gbdraw.web_support.mode_scoped_settings import (
@@ -850,6 +855,53 @@ def saved_reset_type_colors(type_colors: Mapping[str, str], palette: str) -> tup
     return (type_colors,) if not earlier else (type_colors, {**type_colors, **earlier})
 
 
+def _saved_palette_colors(value: object) -> dict[str, str] | None:
+    """A saved palette's colors as Load reads them (the Web's ``readPaletteColors``): a color that names no color
+    is dropped, a color name is read as its hex code; None when ``value`` is no object."""
+
+    from gbdraw.io.colors import is_user_color, named_color_hex
+
+    if not isinstance(value, Mapping):
+        return None
+    colors: dict[str, str] = {}
+    for key, color in value.items():
+        text = str(color or "").strip()
+        if text and not is_user_color(text):
+            continue
+        colors[str(key)] = text if not text or text.startswith("#") else named_color_hex(text) or text
+    return colors
+
+
+def stored_slice_type_colors(
+    _mode: str, config: Mapping[str, object], set_fields: Mapping[str, object] | None
+) -> Callable[[], Sequence[Mapping[str, str]]]:
+    """The type colors a mode slice's v0.14.x Reset fill color rules are read in (``SliceTypeColors``, D-55):
+    ``saved_reset_type_colors`` of the applied palette of the slice's set (``ui.appliedPaletteName``,
+    ``ui.appliedPaletteColors``, over the packaged palette) when the set has a request, with or without Results,
+    else of the slice's own palette (``config.palette``, ``config.colors``). A queued palette (Instant Preview
+    off) is the draft and drew nothing; the request was drawn in the applied one. The Web's twin is
+    ``storedSliceTypeColors`` (gbdraw/web/js/services/config.js); both answer
+    tests/fixtures/sessions/legend-rule-row-id-vectors.json (``typeColorsOfSlice``)."""
+
+    ui = set_fields.get("ui") if set_fields is not None and isinstance(set_fields.get("renderRequest"), Mapping) else None
+    applied: Mapping[str, object] = ui if isinstance(ui, Mapping) else {}
+
+    def type_colors() -> tuple[Mapping[str, str], ...]:
+        from gbdraw.io.colors import packaged_color_palettes
+
+        name = str(applied.get("appliedPaletteName") or config.get("palette") or "default")
+        colors = _saved_palette_colors(applied.get("appliedPaletteColors"))
+        if colors is None:
+            draft = config.get("colors")
+            colors = {str(key): str(color) for key, color in draft.items() if color} if isinstance(draft, Mapping) else {}
+        palette = packaged_color_palettes().get(name) or {}
+        return saved_reset_type_colors(
+            {**palette, **{key: color for key, color in colors.items() if color.strip()}}, name
+        )
+
+    return type_colors
+
+
 def _normalized(row: ModeScopedSetting, value: object) -> object:
     """``value`` without the run-time identities the packaged rules name for ``row``."""
 
@@ -1165,8 +1217,9 @@ def drawings_document_from_mode_scoped(
     data: Mapping[str, object],
     *,
     stored_result_modes: frozenset[str] = frozenset(),
-) -> tuple[GbdrawSession51, ModeScopedSourceFacts]:
-    """The Session 51 of a validated Session 46-50, and what only the source says.
+    type_colors_of: SliceTypeColors = NO_SAVED_TYPE_COLORS,
+) -> tuple[GbdrawSession51, ModeScopedSourceFacts, list[LegendRuleRowRekey]]:
+    """The Session 51 of a validated Session 46-50, what only the source says, and the moves of its rule rows.
 
     The rules of the Product Contract (PD-OI-090, the move of an earlier
     Session) as the design lists them: each mode's committed set goes to its
@@ -1182,7 +1235,15 @@ def drawings_document_from_mode_scoped(
     bindings, request metadata and the file cards' bindings, and a copy of
     the LOSAT artifacts (:func:`_drawing_of_view`); the IDs and names are the
     modes'. A Session 46 gets its Legend edits keyed by row key first
-    (:func:`gbdraw.session_io.session_legend_edits_by_row_key`). Resources no
+    (:func:`gbdraw.session_io.session_legend_edits_by_row_key`), then every
+    Session 46-50 its rule rows' edits keyed by rule id
+    (:func:`gbdraw.session_io.session_legend_edits_by_rule_row_id`), read in
+    the type colors ``type_colors_of`` gives (the caller's: the CLI's are
+    ``stored_slice_type_colors``; none by default, as in the Web twin, whose
+    Load passes its own before this move). The third item lists those
+    moves, each naming its mode slice (``LegendRuleRowRekey``): the stored
+    Results still key the rows by caption, and Web Load of a Session 27-44,
+    which this move converts, moves their rows with them. Resources no
     drawing names are left out. The Web's ``upgradeModeScopedSession`` is the
     twin; ``tests/fixtures/sessions/drawings-vectors.json`` pins both.
     """
@@ -1197,6 +1258,9 @@ def drawings_document_from_mode_scoped(
     source: Mapping[str, Any] = data
     if version < ROW_KEYED_LEGEND_SESSION_MIN_VERSION:
         source, _outcomes = session_legend_edits_by_row_key(data)
+    rule_row_rekeys: list[LegendRuleRowRekey] = []
+    if version < RULE_ROW_ID_LEGEND_SESSION_MIN_VERSION:
+        source, rule_row_rekeys = session_legend_edits_by_rule_row_id(source, type_colors_of)
     source = circular_sources_of_mode_scoped(source)
     committed = {drawing.mode: dict(drawing.artifacts.fields) for drawing in read_session_drawings(source)}
     if not committed:
@@ -1231,7 +1295,7 @@ def drawings_document_from_mode_scoped(
         "cardRowsAreFileRows": version >= FILE_IMPORT_ORIGIN_SESSION_MIN_VERSION and not has_draft,
         "proteinResultsInDrawnFrame": version < FILE_IMPORT_ORIGIN_SESSION_MIN_VERSION,
     }
-    return cast(GbdrawSession51, document), facts
+    return cast(GbdrawSession51, document), facts, rule_row_rekeys
 
 
 class SessionDrawingsLayout(TypedDict):

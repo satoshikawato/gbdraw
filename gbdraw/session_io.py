@@ -10,6 +10,7 @@ import binascii
 import copy
 import csv
 import dataclasses
+import functools
 import hashlib
 import json
 import math
@@ -67,6 +68,8 @@ from .io.cli_tables import COMPARISON_SEQUENCE_SEPARATOR, resolve_table_path
 from .io.colors import current_palette_name, is_user_color, named_color_hex, packaged_color_palettes
 from .io.filenames import _SAFE_FILENAME_RE, safe_embedded_filename, source_path_key, unique_filenames
 from .io.regions import region_text
+from .features.colors import color_identity
+from .legend.table import SavedTypeColors, is_saved_reset_rule, rule_row_id, saved_rule_caption, unique_legend_key
 from .render.formats import normalize_format_token
 from .session_container import (
     SESSION_FILE_UNREADABLE,
@@ -142,6 +145,10 @@ SESSION_FORMAT = "gbdraw-session"
 TYPED_DRAFT_SESSION_MIN_VERSION = 44
 MODE_SCOPED_SESSION_MIN_VERSION = MODE_SCOPED_FIRST_SESSION_VERSION
 ROW_KEYED_LEGEND_SESSION_MIN_VERSION = 47
+# From version 51 a Legend keys the row a color rule draws by the rule's id
+# (``rule_row_id``), not by its caption or ``caption [fill]``
+# (:func:`session_legend_edits_by_rule_row_id`).
+RULE_ROW_ID_LEGEND_SESSION_MIN_VERSION = 51
 # From version 48 a Session without a Web draft (CLI, Python API) holds each
 # table only as its file card's file: the Web reads every row as that file's.
 FILE_IMPORT_ORIGIN_SESSION_MIN_VERSION = 48
@@ -3947,6 +3954,376 @@ def session_legend_edits_by_row_key(
     return changed, outcomes
 
 
+class _LegendRuleRowRekeyRequired(TypedDict):
+    fromKey: str
+    toKeys: list[str]
+    name: str
+    kept: bool
+
+
+class LegendRuleRowRekey(_LegendRuleRowRekeyRequired, total=False):
+    """One row key of a Session 46-50 Legend that a group of color rules drew
+    (:func:`legend_rule_row_rekeys`): ``fromKey``, the ids of the rules that
+    draw the row now (``toKeys``, in rule order), the rules' caption
+    (``name``), and whether ``fromKey`` is also a renderer row of the same fill
+    that the rules joined (``kept``); ``slice``: the mode slice
+    (:func:`session_legend_edits_by_rule_row_id`)."""
+
+    slice: str
+
+
+DroppedRuleRowStore = Literal["colorOverrides", "strokeOverrides", "entries", "dormantEntries", "deletedEntries"]
+
+
+class _DroppedRuleRowRecordRequired(TypedDict):
+    store: DroppedRuleRowStore
+    fromKey: str
+    toKey: str
+    name: str
+
+
+class DroppedRuleRowRecord(_DroppedRuleRowRecordRequired, total=False):
+    """A Legend edit or entry of a Session 46-50 that the move to the rule ids
+    could not place (:func:`legend_edits_by_rule_row_id`): the ``store`` and
+    key it was under (``fromKey``), the id it moved to (``toKey``), which
+    already held a record of its own (stored there, or moved there first), and
+    the name of that row (``name``: the caption of the record that holds it);
+    ``at``: the path of its Legend in the Session
+    (:func:`session_legend_edits_by_rule_row_id`). The Web's Load lists each;
+    the twin of ``DroppedRuleRowRecord`` in
+    gbdraw/web/js/services/session-drawings-upgrade.js."""
+
+    at: str
+
+
+# The Legend lists of drawn rows, the lists of row keys, and the stores keyed by row key.
+_LEGEND_ROW_LISTS: tuple[Literal["entries", "dormantEntries", "deletedEntries"], ...] = (
+    "entries", "dormantEntries", "deletedEntries"
+)
+_LEGEND_KEY_LISTS = ("originalOrder", "addedCaptions")
+_LEGEND_KEYED_STORES: tuple[Literal["colorOverrides", "strokeOverrides", "originalColors"], ...] = (
+    "colorOverrides", "strokeOverrides", "originalColors"
+)
+
+
+def _legend_record_key(entry: Mapping[str, Any]) -> str:
+    return _js_text(entry.get("originalCaption") or entry.get("caption") or "")
+
+
+def _legend_rows_of(legend: Mapping[str, Any], store: str) -> list[Mapping[str, Any]]:
+    rows = legend.get(store)
+    return [row for row in rows if isinstance(row, Mapping)] if isinstance(rows, list) else []
+
+
+def _legend_stored_keys(legend: Mapping[str, Any]) -> set[str]:
+    """Every row key a Legend's stores hold."""
+
+    keys = {_legend_record_key(row) for store in _LEGEND_ROW_LISTS for row in _legend_rows_of(legend, store)}
+    for store in (*_LEGEND_KEY_LISTS, *_LEGEND_KEYED_STORES):
+        values = legend.get(store)
+        if isinstance(values, (list, Mapping)):
+            keys.update(key for key in values if isinstance(key, str))
+    return keys
+
+
+def _legend_row_fills(legend: Mapping[str, Any]) -> dict[str, str]:
+    """The fill identity of each row a Legend stores, by row key: the color of
+    its first record that has one (entries, then dormant, then deleted), else
+    its original color when ``originalOrder`` lists it. A record without a
+    color (the Web's Load sends a Session 40-44's entries so) gives none."""
+
+    fills: dict[str, str] = {}
+    for store in _LEGEND_ROW_LISTS:
+        for row in _legend_rows_of(legend, store):
+            if row.get("color") is not None:
+                fills.setdefault(_legend_record_key(row), color_identity(row.get("color")))
+    colors = legend.get("originalColors")
+    order = legend.get("originalOrder")
+    if not isinstance(order, list) or not isinstance(colors, Mapping):
+        return fills
+    for key in order:
+        if isinstance(key, str) and key in colors:
+            fills.setdefault(key, color_identity(colors[key]))
+    return fills
+
+
+# The type colors of each mode slice, given its mode, its ``config`` and its mode's committed set (the Session's top
+# level or ``otherModeResult``; None when no set is of its mode). The caller owns them: the Web's Load passes the
+# colors it reads the saved Results in; a caller without drawn colors passes ``NO_SAVED_TYPE_COLORS``.
+SliceTypeColors = Callable[[str, Mapping[str, Any], Mapping[str, Any] | None], SavedTypeColors]
+
+
+def _no_saved_type_colors(_mode: str, _config: Mapping[str, Any], _set: Mapping[str, Any] | None) -> SavedTypeColors:
+    return tuple
+
+
+# No type colors: no rule reads as a reset rule.
+NO_SAVED_TYPE_COLORS: SliceTypeColors = _no_saved_type_colors
+
+
+def _rule_row_groups(rules: object, type_colors: SavedTypeColors) -> dict[str, dict[str, list[str]]]:
+    """The color rules of a slice (``config.rules``) by caption as read
+    (``saved_rule_caption``) and fill identity, each with the ids of the rows
+    its rules draw (``rule_row_id``; none for a rule of every feature type,
+    which drew no row). A rule an older Reset fill color wrote
+    (``is_saved_reset_rule``) still took its part in v0.14.5's keys, but Load
+    reads it as a rule of the type color value without a caption, which draws
+    no rule row: like a rule of every type, it draws no row here."""
+
+    groups: dict[str, dict[str, list[str]]] = {}
+    for rule in rules if isinstance(rules, list) else ():
+        if not isinstance(rule, Mapping):
+            continue
+        color = _js_text(rule.get("color") or "")
+        caption = saved_rule_caption(_js_string(rule.get("cap") or ""), color)
+        if not _js_text(caption):
+            continue
+        feature_type = _js_text(rule.get("feat") or "")
+        fill = color_identity(color)
+        members = groups.setdefault(caption, {}).setdefault(fill, [])
+        qualifier = _js_text(rule.get("qual") or "")
+        if feature_type == "*" or is_saved_reset_rule(feature_type, qualifier, caption, color, type_colors):
+            continue
+        selector = (_js_text(rule.get("qual") or ""), _js_text(rule.get("val") or ""))
+        row_id = str(rule_row_id((feature_type, caption, color, *selector), feature_type))
+        if row_id not in members:
+            members.append(row_id)
+    return groups
+
+
+def legend_rule_row_rekeys(
+    legend: Mapping[str, Any], rules: object, type_colors: SavedTypeColors
+) -> list[LegendRuleRowRekey]:
+    """The row keys a Session 46-50 Legend gave the rows of its color rules,
+    each with the ids of the rules that draw that row now.
+
+    Up to Session 50 the row of a caption and fill took the caption as its key;
+    a caption written with several fills, or naming a renderer row of another
+    fill, took ``caption [fill]`` (``(2)``, ``(3)`` against every caption and
+    original color), as the release ``v0.14.5`` allocated them over the whole
+    table (``rule_legend_keys`` there). Here ``legend`` is a slice's Legend with
+    its set's ``originalOrder`` and ``originalColors``: a row of that name is
+    its stored record's fill, else its original color; a ``caption [fill]`` key
+    it stores is also that row's (a renderer row of the same fill drawn with
+    another stroke). Rules of every feature type drew no row. ``type_colors``
+    are the drawing's type colors, which tell a rule an older Reset fill color
+    wrote (``is_saved_reset_rule``).
+
+    The twin of ``legendRuleRowRekeys`` in the Web
+    ``services/session-drawings-upgrade.js``;
+    ``tests/fixtures/sessions/legend-rule-row-id-vectors.json`` pins both.
+    """
+
+    stored = _legend_stored_keys(legend)
+    row_fills = _legend_row_fills(legend)
+    groups = _rule_row_groups(rules, functools.cache(type_colors))
+    original = legend.get("originalColors")
+    original_colors = original if isinstance(original, Mapping) else {}
+    reserved = {*groups, *(str(key) for key in original_colors)}
+    rekeys: list[LegendRuleRowRekey] = []
+    for caption in sorted(groups):
+        fills = groups[caption]
+        for fill in sorted(fills):
+            bracket = unique_legend_key(reserved, f"{caption} [{fill}]")
+            key = caption
+            if len(fills) > 1 or row_fills.get(caption, fill) != fill or bracket in stored:
+                key = bracket
+                reserved.add(key)
+            if fills[fill]:
+                kept = key == caption and caption in original_colors and color_identity(original_colors[caption]) == fill
+                rekeys.append({"fromKey": key, "toKeys": list(fills[fill]), "name": caption, "kept": kept})
+    return rekeys
+
+
+def _rule_row_targets(rekey: LegendRuleRowRekey) -> list[str]:
+    return [rekey["fromKey"], *rekey["toKeys"]] if rekey["kept"] else list(rekey["toKeys"])
+
+
+def legend_edits_by_rule_row_id(
+    legend: Mapping[str, Any],
+    rekeys: Sequence[LegendRuleRowRekey],
+    dropped: list[DroppedRuleRowRecord] | None = None,
+) -> dict[str, Any]:
+    """A Legend (a slice's, or its set's) with each row key of ``rekeys`` read
+    as the ids of the rules that draw that row now (:func:`legend_rule_row_rekeys`).
+
+    Every store writes the row's edits to each id, as an edit of a merged
+    row reaches every member, so the edits stay on each row when a recolor
+    splits it: a value keyed by the row (``colorOverrides``,
+    ``strokeOverrides``, ``originalColors``) goes to every id; a listed,
+    dormant or deleted row is a record per id, named by the rules' caption
+    where it showed its key (the Legend tab lists only the rows the shown
+    Result draws, so the copies are not listed twice); the key lists
+    (``originalOrder``, ``addedCaptions``) list every id in its place. A row
+    whose caption also had its fill (``kept``) keeps its key first (D-53):
+    the migration cannot tell whether a renderer row joined it. A record or
+    value already under an id wins: each edit or entry that could not be
+    placed so is dropped and added to ``dropped``; other keys are left as
+    they are.
+    """
+
+    by_key = {rekey["fromKey"]: rekey for rekey in rekeys}
+    changed = dict(legend)
+
+    def named(row: Mapping[str, Any], rekey: LegendRuleRowRekey, target: str) -> dict[str, Any]:
+        caption = rekey["name"] if _js_text(row.get("caption") or "") == rekey["fromKey"] else row.get("caption")
+        return {**row, "caption": caption, "originalCaption": target}
+
+    for store in _LEGEND_KEYED_STORES:
+        values = legend.get(store)
+        listed_store: DroppedRuleRowStore | None = None
+        if store != "originalColors":
+            listed_store = store
+        if isinstance(values, Mapping):
+            keyed: dict[str, Any] = {}
+            holder: dict[str, str] = {}  # the caption of the record each key holds
+            for key, value in values.items():
+                rekey = by_key.get(key)
+                for target in _rule_row_targets(rekey) if rekey else [key]:
+                    if (target == key or target not in values) and target not in keyed:
+                        keyed[target] = value
+                        holder[target] = rekey["name"] if rekey else target
+                    elif rekey and listed_store and dropped is not None:
+                        dropped.append(DroppedRuleRowRecord(
+                            store=listed_store, fromKey=key, toKey=target, name=holder.get(target, target)
+                        ))
+            changed[store] = keyed
+    for row_store in _LEGEND_ROW_LISTS:
+        rows = legend.get(row_store)
+        if not isinstance(rows, list):
+            continue
+        held: dict[str, str] = {}  # the caption of each record held under a key
+        for row in rows:
+            if isinstance(row, Mapping):
+                held.setdefault(_legend_record_key(row), _js_text(row.get("caption") or _legend_record_key(row)))
+        listed: list[Any] = []
+        for row in rows:
+            key = _legend_record_key(row) if isinstance(row, Mapping) else ""
+            rekey = by_key.get(key)
+            if not rekey:
+                listed.append(row)
+                continue
+            for target in _rule_row_targets(rekey):
+                if target == key or target not in held:
+                    listed.append(named(row, rekey, target))
+                elif dropped is not None:
+                    dropped.append(DroppedRuleRowRecord(store=row_store, fromKey=key, toKey=target, name=held[target]))
+        changed[row_store] = listed
+    for key_store in _LEGEND_KEY_LISTS:
+        keys = legend.get(key_store)
+        if not isinstance(keys, list):
+            continue
+        ordered: list[Any] = []
+        for key in keys:
+            rekey = by_key.get(key) if isinstance(key, str) else None
+            for target in _rule_row_targets(rekey) if rekey else [key]:
+                if target not in ordered and (target == key or target not in keys):
+                    ordered.append(target)
+        changed[key_store] = ordered
+    return changed
+
+
+def _editor_legend(holder: object) -> Mapping[str, Any] | None:
+    editor = holder.get("editorState") if isinstance(holder, Mapping) else None
+    legend = editor.get("legend") if isinstance(editor, Mapping) else None
+    return legend if isinstance(legend, Mapping) else None
+
+
+def _request_mode_of(holder: object) -> str | None:
+    request = holder.get("renderRequest") if isinstance(holder, Mapping) else None
+    mode = request.get("mode") if isinstance(request, Mapping) else None
+    return mode if mode in {"circular", "linear"} else None
+
+
+def _with_editor_legend(holder: Mapping[str, Any], legend: Mapping[str, Any]) -> dict[str, Any]:
+    return {**holder, "editorState": {**holder["editorState"], "legend": legend}}
+
+
+def _committed_set_names(session: Mapping[str, Any]) -> dict[str, Literal["top", "otherModeResult"]]:
+    """Where a Session 46-50 holds each mode's committed Result set, by mode,
+    as :func:`gbdraw.session_drawings.read_session_drawings` finds them: a
+    Session without a request holds one, at the top level, of its ``ui`` mode;
+    else the top level holds the set of its request's mode and
+    ``otherModeResult`` that of its own (the later one of a mode wins, as the
+    Web's ``committedViews`` reads them)."""
+
+    if session.get("renderRequest") is None:
+        ui = session.get("ui")
+        shown = ui.get("mode") if isinstance(ui, Mapping) else None
+        return {shown: "top"} if shown in {"circular", "linear"} else {}
+    top_mode = _request_mode_of(session)
+    if top_mode is None:
+        return {}
+    names: dict[str, Literal["top", "otherModeResult"]] = {top_mode: "top"}
+    other_mode = _request_mode_of(session.get("otherModeResult"))
+    if other_mode is not None:
+        names[other_mode] = "otherModeResult"
+    return names
+
+
+def session_legend_edits_by_rule_row_id(
+    session: Mapping[str, Any],
+    type_colors_of: SliceTypeColors,
+    dropped: list[DroppedRuleRowRecord] | None = None,
+) -> tuple[dict[str, Any], list[LegendRuleRowRekey]]:
+    """The fields of a Session 46-50 with each Legend's rule rows keyed by the
+    ids of their rules (:func:`legend_edits_by_rule_row_id`), and the rekeys,
+    each naming its ``slice``.
+
+    Each mode slice is read against its own rules (``config.rules``) and the
+    ``originalOrder`` and ``originalColors`` of its mode's committed set
+    (:func:`_committed_set_names`): the ``editorState.legend`` of the top
+    level or of ``otherModeResult``; those set Legends move with their slice. ``type_colors_of`` gives each slice's type colors (``SliceTypeColors``).
+    Each Legend record the move could not place is added to ``dropped``, with
+    the path of its Legend (``at``). The Web's ``sessionLegendEditsByRuleRowId``
+    is the twin.
+    """
+
+    changed = dict(session)
+    modes = session.get("modes")
+    if not isinstance(modes, Mapping):
+        return changed, []
+    other = session.get("otherModeResult")
+    set_of = _committed_set_names(session)
+    outcomes: list[LegendRuleRowRekey] = []
+    changed_modes = dict(modes)
+    for mode, mode_slice in modes.items():
+        config = mode_slice.get("config") if isinstance(mode_slice, Mapping) else None
+        slice_legend = _editor_legend(mode_slice)
+        set_name = set_of.get(mode)
+        set_holder = session if set_name == "top" else other if set_name else None
+        set_legend = _editor_legend(set_holder)
+        read = {**(slice_legend or {}), **{
+            store: set_legend[store] for store in ("originalOrder", "originalColors") if set_legend and store in set_legend
+        }}
+        slice_config = config if isinstance(config, Mapping) else {}
+        set_fields = set_holder if isinstance(set_holder, Mapping) else None
+        rekeys = legend_rule_row_rekeys(
+            read, slice_config.get("rules"), type_colors_of(str(mode), slice_config, set_fields)
+        )
+        if not rekeys:
+            continue
+        outcomes.extend({**rekey, "slice": str(mode)} for rekey in rekeys)
+
+        def move_at(legend: Mapping[str, Any], at: str, rekeys: list[LegendRuleRowRekey] = rekeys) -> dict[str, Any]:
+            lost: list[DroppedRuleRowRecord] = []
+            moved = legend_edits_by_rule_row_id(legend, rekeys, lost)
+            if dropped is not None:
+                dropped.extend({**record, "at": f"{at}editorState.legend"} for record in lost)
+            return moved
+
+        if slice_legend is not None and isinstance(mode_slice, Mapping):
+            changed_modes[mode] = _with_editor_legend(mode_slice, move_at(slice_legend, f"modes.{mode}."))
+        if set_legend is not None and isinstance(set_holder, Mapping):
+            moved = move_at(set_legend, "" if set_name == "top" else "otherModeResult.")
+            if set_name == "top":
+                changed["editorState"] = {**session["editorState"], "legend": moved}
+            else:
+                changed["otherModeResult"] = _with_editor_legend(set_holder, moved)
+    changed["modes"] = changed_modes
+    return changed, outcomes
+
+
 def split_draft_into_modes(
     draft: Mapping[str, Any],
     *,
@@ -6585,7 +6962,7 @@ def build_session_json(
     )
     # One check, of the Session 51 returned (OV-1815): the mode-scoped payload
     # is this builder's own and moves unchecked.
-    drawings, _source_facts = drawings_document_of_mode_scoped(payload)
+    drawings, _source_facts, _rule_row_rekeys = drawings_document_of_mode_scoped(payload)
     sources = {resource_id: sources[resource_id] for resource_id in drawings["resources"]}
     validate_session(drawings, resource_sources=sources)
     return dict(drawings), sources
@@ -6595,16 +6972,20 @@ def drawings_document_of_mode_scoped(
     data: Mapping[str, object],
     *,
     stored_result_modes: frozenset[str] = frozenset(),
-) -> tuple[GbdrawSession51, ModeScopedSourceFacts]:
+    type_colors_of: SliceTypeColors = NO_SAVED_TYPE_COLORS,
+) -> tuple[GbdrawSession51, ModeScopedSourceFacts, list[LegendRuleRowRekey]]:
     """A Session 46-50 as the current Session: its move to drawings
     (:func:`gbdraw.session_drawings.drawings_document_from_mode_scoped`, which only restructures the document, as its
     Web twin does), then each catalog promoted from schema 5, which stored the sequences, to the current schema, which
-    holds none (D5)."""
+    holds none (D5). ``type_colors_of`` gives each slice's drawn type colors to the move's rule-row reading, whose
+    moves come back as the third item."""
 
     from .session_drawings import drawings_document_from_mode_scoped
     from .web_support.feature_catalog import promote_legacy_feature_catalog
 
-    document, facts = drawings_document_from_mode_scoped(data, stored_result_modes=stored_result_modes)
+    document, facts, rule_row_rekeys = drawings_document_from_mode_scoped(
+        data, stored_result_modes=stored_result_modes, type_colors_of=type_colors_of
+    )
     drawings = document.get("drawings")
     for drawing in drawings if isinstance(drawings, list) else ():
         editor = drawing.get("editorState") if isinstance(drawing, dict) else None
@@ -6613,7 +6994,7 @@ def drawings_document_of_mode_scoped(
         catalog = editor.get("featureCatalog")
         if isinstance(catalog, Mapping) and catalog.get("schema") == SEQUENCE_FEATURE_CATALOG_SCHEMA:
             editor["featureCatalog"] = promote_legacy_feature_catalog(catalog)
-    return document, facts
+    return document, facts, rule_row_rekeys
 
 
 JSON_SESSION_OUTPUT_SUFFIXES = (".json", ".json.gz")
@@ -8390,6 +8771,7 @@ __all__ = [
     "MODE_SCOPED_SESSION_MAX_VERSION",
     "MODE_SCOPED_SESSION_MIN_VERSION",
     "ROW_KEYED_LEGEND_SESSION_MIN_VERSION",
+    "RULE_ROW_ID_LEGEND_SESSION_MIN_VERSION",
     "SESSION_FORMAT",
     "SUPPORTED_SESSION_VERSIONS",
     "SessionBuildContext",

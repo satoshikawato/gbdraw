@@ -3944,10 +3944,9 @@ def _merged_feature_layers(layers: Sequence[FeatureBuildResult]) -> tuple[Featur
         unit_keys = tuple(f"{position}:{key}" for key in layer.foreground_features)
         merged.update(zip(unit_keys, layer.foreground_features.values()))
         keys.append(unit_keys)
-    rules = frozenset(rule for layer in layers for rule in layer.used_color_rules)
     underlays = tuple(feature for layer in layers for feature in layer.underlay_features)
     joins = frozenset(join for layer in layers for join in layer.origin_joins)
-    return FeatureBuildResult(merged, underlays, rules, joins), tuple(keys)
+    return FeatureBuildResult(merged, underlays, joins), tuple(keys)
 
 
 def _unit_feature_layers(
@@ -3959,7 +3958,7 @@ def _unit_feature_layers(
         return layers
     features = {key: layers.foreground_features[key] for key in unit_keys[position] if key in layers.foreground_features}
     joins = layers.origin_joins & {feature.feature_hash for feature in features.values()}
-    return FeatureBuildResult(features, (), layers.used_color_rules, joins)
+    return FeatureBuildResult(features, (), joins)
 
 
 def _walk_ids(element: object) -> Iterator[dict[str, object]]:

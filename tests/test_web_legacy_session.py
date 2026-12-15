@@ -29,7 +29,7 @@ from gbdraw.web_support.feature_catalog import promote_legacy_feature_catalog
 from gbdraw.web_support.legacy_session import legacy_session_to_drawings_json
 
 SESSIONS = Path(__file__).parent / "fixtures" / "sessions"
-REPLY_FIELDS = {"document", "storedResults", "resultSetSources", "warnings", "movedAnnotationTargets"}
+REPLY_FIELDS = {"document", "storedResults", "resultSetSources", "warnings", "movedAnnotationTargets", "ruleRowRekeys"}
 
 
 def _text(name: str) -> str:
@@ -47,6 +47,26 @@ def test_a_legacy_draft_read_with_the_current_form_moves_through_session_50_with
     assert "error" not in reply, reply.get("error")
     form = reply["document"]["drawings"][0]["config"]["form"]
     assert [key for key in ("figure_width", "figure_height", "circular_windows") if key in form] == []
+
+
+def test_a_session_39_reply_names_the_rule_rows_its_legend_edits_moved_to_rule_ids() -> None:
+    """OV-4380: a Session 27-44 keyed its rule rows by caption, in its Legend edits and in its stored Results' rows.
+    The conversion moves the edits to the rules' ids and names each move in the reply (``ruleRowRekeys``, by mode
+    slice), so Web Load moves the stored Results' rows with the same moves; the reply leaves those rows as saved."""
+
+    source = json.loads(_text("BGC0000708-BGC0000709-rc.v39.gbdraw-session.json.gz"))
+    source["editorState"] = {**source.get("editorState", {}), "legend": {"colorOverrides": {"Core biosynthetic genes": "#000000"}}}
+    payload = json.loads(legacy_session_to_drawings_json(json.dumps(source)))
+    assert "error" not in payload, payload.get("error")
+    rule_row = 'rule:["CDS","gene_kind","biosynthetic$"]'
+    assert {
+        "fromKey": "Core biosynthetic genes", "toKeys": [rule_row], "name": "Core biosynthetic genes", "kept": False,
+        "slice": "linear",
+    } in payload["ruleRowRekeys"]
+    assert {rekey["slice"] for rekey in payload["ruleRowRekeys"]} <= {drawing["mode"] for drawing in payload["document"]["drawings"]}
+    linear = next(drawing for drawing in payload["document"]["drawings"] if drawing["id"] == "linear")
+    assert linear["editorState"]["legend"]["colorOverrides"] == {rule_row: "#000000"}
+    assert 'data-legend-key="Core biosynthetic genes"' in payload["storedResults"]["linear"][0]["content"]
 
 
 @pytest.mark.parametrize(
