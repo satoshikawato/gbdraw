@@ -640,6 +640,14 @@ test('Linear with several records: a GC content or GC skew track shows Dinucleot
     // A track is as wide as the Result and flat: no room beside it, and room below or above it.
     expect(left >= track.right || left + width <= track.left || top >= track.bottom || top + height <= track.top,
       `${id}: the popup stands clear of the track`).toBe(true);
+    // Cut to the room below or above the track (OV-4454), the section scrolls to its last field.
+    expect(await popup(page).locator('[data-settings-section]').evaluate((section) => {
+      section.scrollTop = section.scrollHeight;
+      const fields = [...section.querySelectorAll('select, input')].filter((field) => field.checkVisibility());
+      const reached = fields.at(-1).getBoundingClientRect().bottom <= section.getBoundingClientRect().bottom;
+      section.scrollTop = 0;
+      return reached;
+    }), `${id}: the last field of the popup can be reached`).toBe(true);
   }
 
   // Review alignment, opened from the drawer while the popup shows, closes it. The popup of the
