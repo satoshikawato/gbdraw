@@ -133,6 +133,7 @@
     ],
     [
       "tests/web/accessibility.playwright.spec.js",
+      "tests/web/choice-dialog-fits-window.playwright.spec.js",
       "tests/web/contracts/session-custom-skew-colors.playwright.spec.js",
       "tests/web/failed-generate-bindings.playwright.spec.js",
       "tests/web/gui-audit-regressions.playwright.spec.js",

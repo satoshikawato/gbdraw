@@ -9033,7 +9033,10 @@
              data-choice-prompt
              @cancel="resolveChoicePrompt('cancel')" @keydown.tab="trapDialogFocus"
              class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4">
-            <h2 id="choice-prompt-title" class="text-base font-bold text-slate-800">{{ choicePrompt.title }}</h2>
+            <!-- While a long question scrolls the dialog, its title and its answers stay in view (OV-4500):
+                 they stick to the panel's edges, over its padding (-top-6, -bottom-6), and cover the text scrolling under them.
+                 data-dialog-sticky marks them, and the panel keeps its scroll padding at their height (ChoiceDialog) -->
+            <h2 id="choice-prompt-title" data-dialog-sticky="top" class="sticky -top-6 -mt-6 bg-white pt-6 text-base font-bold text-slate-800">{{ choicePrompt.title }}</h2>
             <div id="choice-prompt-description" class="mt-2 text-sm leading-relaxed text-slate-600">
                 <p v-if="choicePrompt.description">{{ choicePrompt.description }}</p>
                 <ul v-if="choicePrompt.lines.length" class="space-y-1" data-choice-prompt-lines>
@@ -9050,7 +9053,7 @@
                        @keydown.enter="submitChoicePromptField"
                        class="form-input mt-1 w-full text-sm" autocomplete="off" spellcheck="false">
             </div>
-            <div class="mt-4 flex flex-wrap justify-end gap-2">
+            <div data-dialog-sticky="bottom" class="sticky -bottom-6 -mb-6 flex flex-wrap justify-end gap-2 bg-white pb-6 pt-4">
                 <button type="button" data-history-ignore @click="resolveChoicePrompt('cancel')" class="btn btn-secondary btn-sm">{{ choicePrompt.cancelLabel }}</button>
                 <button v-for="action in choicePrompt.actions" :key="action.id" type="button" data-history-managed
                         :data-choice-prompt-action="action.id" @click="resolveChoicePrompt(action.id)"
@@ -9083,9 +9086,9 @@
 
 <script type="text/x-template" id="choice-dialog-template">
     <div v-dialog-focus data-modal-overlay @click.self="$emit('cancel')" @keydown.esc.prevent.stop="$emit('cancel')">
-        <div ref="panel" role="dialog" aria-modal="true" :aria-labelledby="labelledby" :aria-describedby="describedby" tabindex="-1"
-             :aria-busy="busy ? 'true' : null" class="bg-white rounded-xl shadow-2xl p-6 max-w-md mx-4">
-            <fieldset :disabled="busy" class="contents [&_button:disabled]:opacity-60 [&_button:disabled]:cursor-wait"><slot></slot></fieldset>
+        <div ref="panel" v-sticky-scroll-padding role="dialog" aria-modal="true" :aria-labelledby="labelledby" :aria-describedby="describedby" tabindex="-1"
+             :aria-busy="busy ? 'true' : null" class="bg-white rounded-xl shadow-2xl p-6 scroll-p-6 max-w-md mx-4 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+            <fieldset :disabled="busy" class="contents [&:disabled_button]:opacity-60 [&:disabled_button]:cursor-wait"><slot></slot></fieldset>
             <p v-if="busy" role="status" class="mt-3 text-xs text-slate-500">{{ busyStatus || t('Applying an edit…') }}</p>
         </div>
     </div>
