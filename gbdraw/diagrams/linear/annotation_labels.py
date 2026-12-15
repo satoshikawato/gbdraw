@@ -387,9 +387,10 @@ def _conflict(
     label: LinearAnnotationLabel, key: tuple[int, int], origin_y: float, obstacles: Sequence[LabelObstacle], *, may_back: bool
 ) -> RegionLabelConflict:
     """The region label ``label`` (``key``: record index, placement order) in conflict, with the region labels it
-    meets and the feature labels its letters overlap. It meets a region label that what it covers as an assembly
-    draws it overlaps (``_next_footprint``): its backing where its letters are on leader lines in a track that may
-    back it (a label there is drawn in front on that backing once the backing is clear), else its letters."""
+    meets and the feature labels its letters overlap. It meets a region label as ``LabelObstacle.meets`` measures
+    it, with what it covers as an assembly draws it (``_next_footprint``): its backing where its letters are on
+    leader lines in a track that may back it (a label there is drawn in front on that backing once the backing is
+    clear), else its letters."""
 
     ink = label.ink.translated(0.0, origin_y)
     covered = _next_footprint(label, origin_y, obstacles, key[0], may_back=may_back)
@@ -491,7 +492,7 @@ def _past_region_labels(
 ) -> LinearAnnotationLabel | None:
     """``label`` moved on away from its mark (up when its track's labels stand ``above`` their marks) past the
     region labels that what it covers in the next assembly (``_next_footprint``) meets, its letters ``gap`` past
-    them and, in a track that may back it, its backing clear of them, so the next assembly accepts it there backed
+    them and, in a track that may back it, its backing clear of their letters, so the next assembly accepts it there backed
     or not, and placed again along its span (``_place_along_span``), while it meets one it has not passed; ``None``
     where it meets none. Each move passes every label it met, and a label passed is not met again, so the moves
     end whatever the gap."""
@@ -699,7 +700,8 @@ def _make_way(
     Each feature label of the record whose letters ``label`` meets (its
     backing, for a ``backed`` label) moves to another row (``RGN-YIELD-ROW``); then ``label`` may meet only the record's
     leader lines, and is backed (``RGN-FRONT``) where its backing covers
-    nothing but those leaders and no other ink. A move to a new row, which only
+    nothing but those leaders and no other ink (another region label's backing
+    is no ink: ``LabelObstacle.meets``). A move to a new row, which only
     a label that may request room makes (``next_view`` given), stops the
     search there: the next assembly decides. Such a way is a request, found
     again in ``next_view``, the other labels where the next assembly draws them
