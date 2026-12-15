@@ -1778,7 +1778,7 @@ test('uploaded BLAST IDs bind to endpoint records and malformed or contradictory
   expect(shortRow.errorCode).toBe('COMPARISON_INPUT');
   expect(shortRow.content).toBe(unrelated.content);
   expect(await page.evaluate(() => window.__GBDRAW_APP__.errorLog.context))
-    .toEqual({ reason: 'FIELDS', row: 2, columnCount: 12, queryRecordIndex: 0, subjectRecordIndex: 1 });
+    .toEqual({ reason: 'FIELDS', row: 2, columnCount: 12, queryRecordIndex: 0, subjectRecordIndex: 1, queryCard: 0, subjectCard: 1 });
   await expect(page.getByRole('alert', { name: 'Generation Error' }))
     .toContainText('Required columns: 12.');
 
@@ -1788,7 +1788,7 @@ test('uploaded BLAST IDs bind to endpoint records and malformed or contradictory
   expect(swapped.errorCode).toBe('COMPARISON_INPUT');
   expect(swapped.content).toBe(unrelated.content);
   expect(await page.evaluate(() => window.__GBDRAW_APP__.errorLog.context))
-    .toEqual({ reason: 'RECORD_ID', column: 1, queryRecordIndex: 0, subjectRecordIndex: 1 });
+    .toEqual({ reason: 'RECORD_ID', column: 1, queryRecordIndex: 0, subjectRecordIndex: 1, queryCard: 0, subjectCard: 1 });
   await expect(page.getByRole('alert', { name: 'Generation Error' }))
     .toContainText('Pair: #1 to #2. Column 1. A table row names another displayed record in this column. Swap the query and subject columns');
 });
