@@ -55,10 +55,12 @@ from gbdraw.session_io import (
 
 from .migration_report import SessionMigrationReport
 from .options import (
+    LOSATP_MODE_WIRE,
     LOSATP_NO_SEARCH_MODE,
     LinearMultiRecordOptions,
     LinearRecordTranslation,
     losatp_analysis_mode,
+    stored_protein_result_mode,
 )
 from .record_planning import (
     _SOURCE_BINDING_COLUMNS,
@@ -393,12 +395,7 @@ def _legacy_candidate_attempt_pairs(
         return ()
     mode = losatp_analysis_mode(search)
     if mode == LOSATP_NO_SEARCH_MODE:
-        options = request.options
-        mode = stored_result_mode or (
-            "collinear"
-            if options.collinearity_blocks is not None
-            else "orthogroup" if options.orthogroups is not None else "pairwise"
-        )
+        mode = stored_result_mode or LOSATP_MODE_WIRE[stored_protein_result_mode(request.options)]
     rows = resolve_record_row_positions(
         plan.records, plan.layout.multi_record_positions if plan.layout is not None else None
     )[1]
