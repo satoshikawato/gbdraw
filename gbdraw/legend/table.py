@@ -713,9 +713,8 @@ def series_legend_rows(name: str, paint: SeriesPaint) -> tuple[tuple[str, dict[s
 
 
 # A color table row as the Legend reads it: the feature type it is for (``*``:
-# every type), its caption, its color, and the qualifier and pattern of its selector (a reader that keys no rule row,
-# such as the Legend order of a rule synthesis, may give the first three only).
-LegendRule = tuple[str, str, str] | tuple[str, str, str, str, str]
+# every type), its caption, its color, and the qualifier and pattern of its selector.
+LegendRule = tuple[str, str, str, str, str]
 
 
 def rule_row_id(rule: LegendRule, drawn_type: str) -> LegendRowKey:
@@ -724,8 +723,7 @@ def rule_row_id(rule: LegendRule, drawn_type: str) -> LegendRowKey:
     ``@<type>`` for a rule for every type in the type color value, which draws a row per type. It never depends on the
     caption, the color or the other rules (the Web's twin: ``ruleRowId``)."""
 
-    feature_type, _caption, color, *selector = rule
-    qualifier, pattern = (selector + ["", ""])[:2]
+    feature_type, _caption, color, qualifier, pattern = rule
     return LegendRowKey(color_rule_row_id(rule_selector_id(feature_type, qualifier, pattern), feature_type, color,
                                           drawn_type))
 
@@ -919,7 +917,7 @@ def prepare_legend_table(
     rules: list[LegendRule] = []
     if color_table is not None and not color_table.empty:
         rules = [
-            (row["feature_type"], row["caption"], row["color"], row.get("qualifier_key", ""), row.get("value", ""))
+            (row["feature_type"], row["caption"], row["color"], row["qualifier_key"], row["value"])
             for _, row in color_table.iterrows()
         ]
     feature_rows = FeatureLegendRows(

@@ -709,7 +709,7 @@ def test_the_color_table_domain_holds_palette_and_default_colors_do_not(tmp_path
 def test_a_palette_rule_for_every_type_draws_a_row_in_each_type_color():
     from gbdraw.legend.table import FeatureLegendRows
 
-    rule = ("*", "Ribosomal", "palette")
+    rule = ("*", "Ribosomal", "palette", "", "")
     rows = FeatureLegendRows.of([rule], [("rRNA", rule), ("CDS", rule)],
                                 {"rRNA": "#71ee7d", "CDS": "#54bcf8", "default": "#d3d3d3"})
     # One row per drawn type, each keyed by the rule's selector and its type (rule_row_id).

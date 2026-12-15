@@ -78,8 +78,8 @@ def test_hash_rules_test_only_the_rules_a_feature_can_match():
         searches = [0]
         hashes = [f"{index:016x}" for index in range(count)]
         color_map = {"CDS": {"hash": ColorRuleList(
-            [(_CountingPattern(value, searches), str(index), "") for index, value in enumerate(hashes)]
-            + [(_CountingPattern(f"^{value}$", searches), str(count + index), "")
+            [(_CountingPattern(value, searches), str(index), "", "") for index, value in enumerate(hashes)]
+            + [(_CountingPattern(f"^{value}$", searches), str(count + index), "", "")
                for index, value in enumerate(hashes)]
         )}}
         for value in hashes:
@@ -91,9 +91,9 @@ def test_hash_rules_test_only_the_rules_a_feature_can_match():
 
 
 def test_a_short_list_and_a_non_ascii_value_test_every_rule():
-    assert ColorRuleList([(re.compile("a"), "1", "")] * 31).literal_index is None
+    assert ColorRuleList([(re.compile("a"), "1", "", "")] * 31).literal_index is None
     searches = [0]
-    rules = ColorRuleList([(_CountingPattern(f"^{letter}$", searches), letter, "")
+    rules = ColorRuleList([(_CountingPattern(f"^{letter}$", searches), letter, "", "")
                            for letter in string.ascii_letters[:40]])
     feature = SimpleNamespace(type="CDS", qualifiers={})
     assert [color for color, *_ in iter_specific_color_rules(

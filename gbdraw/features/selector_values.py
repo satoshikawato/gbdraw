@@ -275,16 +275,6 @@ def _iter_color_rule_sets(color_map: dict, feature_type: str):
         yield wildcard_rules
 
 
-def _unpack_color_rule(rule) -> tuple[Any, str, Optional[str], str]:
-    """A compiled rule (``build_specific_color_rules``) as (pattern, color, caption, selector id); a rule compiled
-    without a caption or a selector id has none ("" for the id)."""
-    if len(rule) >= 4:
-        return rule[0], rule[1], rule[2], rule[3]
-    if len(rule) >= 3:
-        return rule[0], rule[1], rule[2], ""
-    return rule[0], rule[1], None, ""
-
-
 # A rule list of one feature type and key with at least this many rules is
 # looked up through an index of its literal patterns (`ColorRuleList`).
 INDEXED_COLOR_RULE_THRESHOLD = 32
@@ -433,7 +423,7 @@ def iter_specific_color_rules(feature, color_map, record_id=None, *, selector=No
             rule_list = rules[key]
             candidates = rule_list.candidates([*values, *whole]) if isinstance(rule_list, ColorRuleList) else rule_list
             for rule in candidates:
-                pattern, color, caption, selector_id = _unpack_color_rule(rule)
+                pattern, color, caption, selector_id = rule
                 if any(pattern.search(value) for value in values) or any(pattern.fullmatch(value) for value in whole):
                     yield color, caption, offset + index, selector_id, written_type
 
