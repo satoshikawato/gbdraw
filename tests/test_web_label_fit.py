@@ -1204,7 +1204,8 @@ def test_a_linear_figure_whose_region_label_moves_past_another_opens_no_notice(t
 
 def test_a_linear_figure_with_region_labels_over_others_opens_the_notice_with_no_rows(tmp_path) -> None:
     """LP-D68, LP-D77: a region label whose overlap no move clears is drawn and warned; the Linear Result carries a
-    report for the notice bar, with no fix rows."""
+    report for the notice bar, with no fix rows. (With "Ra label1" at offset 0, the requests clear every overlap:
+    tRNA-Pro and tRNA-Leu 2 move up two rows and the first label is drawn backed on a leader.)"""
 
     response = _regions_response(
         tmp_path,
@@ -1214,7 +1215,7 @@ def test_a_linear_figure_with_region_labels_over_others_opens_the_notice_with_no
             (1750, 1765, "tRNA-Leu with a long product name 2"),
             (3000, 3300, "photosystem II protein D1"),
         ),
-        ((1790, 1810, "A long region label here0", 36.0), (1430, 1450, "Ra label1", 0.0)),
+        ((1790, 1810, "A long region label here0", 36.0), (1430, 1450, "Ra label1", 12.0)),
     )
 
     (entry,) = response["metadata"]["labelFitReports"]
