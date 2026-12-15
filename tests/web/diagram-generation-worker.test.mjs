@@ -311,7 +311,8 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
   const init = {
     pyodideIndexUrl: `${offline}/pyodide/`,
     gbdrawWheelUrl: `${offline}/gbdraw.whl`,
-    pyodideSnapshotUrl: `${offline}/snapshot/`
+    runtimeInputsUrl: `${offline}/gbdraw.whl.inputs.json`,
+    pyodideSnapshotSource: { kind: 'served', folderUrl: `${offline}/snapshot/` }
   };
   const originalFetch = globalThis.fetch;
   try {
@@ -654,4 +655,85 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
   const generate = serializeError({ code: 'INPUT_UNREADABLE', stage: 'render',
     context: { reason: 'GZIP_EXPANDED_SIZE', limit: 512, inputName: 'chosen.gb.gz' } });
   assert.equal(nameStagedHelperInput(generate, []), generate);
+}
+
+// OV-3739: a cold boot on an origin makes the snapshot this browser keeps. It
+// captures the runtime at the end of the boot, before the page's fonts replay
+// and before any request reaches Python, so the snapshot holds no input, file
+// name, Session or font; the entry is written after the init reply. A Worker
+// that has handled a request before its boot makes none.
+{
+  const { createHash } = await import('node:crypto');
+  const { PYTHON_HELPER_FILE } = await import('../../gbdraw/web/js/workers/pyodide-snapshot.js');
+  const offline = 'http://127.0.0.1:9';
+  const runtimeInputsUrl = `${offline}/gbdraw-0.0.0-py3-none-any.whl.inputs.json?v=1`;
+  const fontBytes = new TextEncoder().encode('a font');
+  const font = { identity: createHash('sha256').update(fontBytes).digest('hex'), label: 'A font', bytes: fontBytes };
+  const settle = async () => { for (let i = 0; i < 50; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+  const original = { fetch: globalThis.fetch, onmessage: self.onmessage, postMessage: self.postMessage };
+  /** Boots a fresh Worker instance, after `before` messages, and returns its events. */
+  const bootFreshWorker = async (instance, before = []) => {
+    const events = [];
+    globalThis.fetch = async (url) => {
+      if (String(url) === runtimeInputsUrl) return new Response(JSON.stringify({ wheelSha256: 'b'.repeat(64), runtimeInputs: 'a'.repeat(64) }));
+      if (String(url) === PYTHON_HELPER_FILE.href) return new Response('helpers');
+      return new Response('wheel');
+    };
+    Object.defineProperty(globalThis, 'caches', { configurable: true, writable: true, value: {
+      match: async () => undefined,
+      delete: async () => true,
+      open: async () => ({ put: async () => { events.push('cache write'); } })
+    } });
+    const FS = new Proxy({ analyzePath: () => ({ exists: true }), readdir: () => [] }, {
+      get: (target, name) => target[name] ?? ((path) => { if (String(path).includes('fonts')) events.push('font file'); })
+    });
+    const pyodide = {
+      loadPackage: async () => {},
+      pyimport: () => ({ install: async () => {} }),
+      FS,
+      runPythonAsync: async () => {},
+      runPython: (code) => (code.includes('get_web_runtime_capabilities') ? '{}' : undefined),
+      setInterruptBuffer: () => {},
+      globals: { get: () => (name) => {
+        if (name === 'register_web_fonts_json') events.push('font registered in Python');
+        return name === 'register_web_fonts_json' ? JSON.stringify({ fonts: [] }) : 'null';
+      } },
+      loadedPackages: {},
+      _api: { sitePackages: '/site-packages' },
+      _module: {
+        LDSO: { loadedLibsByName: {}, loadedLibsByHandle: {} }, HEAP8: new Int8Array(8), HEAPU32: new Uint32Array(2),
+        wasmTable: { length: 0, get: () => null }, GOT: {}, FS
+      },
+      makeMemorySnapshot: () => { events.push('capture'); return new Uint8Array(16); }
+    };
+    globalThis.__FAKE_LOAD_PYODIDE__ = async (options) => { events.push(`loadPyodide makeSnapshot=${options._makeSnapshot === true}`); return pyodide; };
+    self.postMessage = (message) => { if (message.type !== 'init-progress') events.push(`${message.type} reply ${message.ok}`); };
+    await import(`../../gbdraw/web/js/workers/diagram-generation-worker.js?kept=${instance}`);
+    before.forEach((data) => self.onmessage({ data }));
+    self.onmessage({ data: {
+      type: 'init', id: `kept-${instance}`, pyodideIndexUrl: `${offline}/pyodide/`, localWheelUrls: [],
+      gbdrawWheelUrl: `${offline}/gbdraw-0.0.0-py3-none-any.whl?v=1`, runtimeInputsUrl,
+      pyodideSnapshotSource: { kind: 'kept' }, fonts: [font],
+      pyodideModuleUrl: 'data:text/javascript,export const loadPyodide = (options) => globalThis.__FAKE_LOAD_PYODIDE__(options);'
+    } });
+    for (let i = 0; i < 2000 && !events.some((event) => event.startsWith('init reply')); i += 1) {
+      await new Promise((resolve) => (i < 50 ? setImmediate(resolve) : setTimeout(resolve, 1)));
+    }
+    await settle();
+    return events;
+  };
+  try {
+    assert.deepEqual(await bootFreshWorker(1), [
+      'loadPyodide makeSnapshot=true', 'capture', 'font file', 'font registered in Python', 'init reply true', 'cache write'
+    ]);
+    const afterRequest = await bootFreshWorker(2, [{ type: 'ping', id: 'early' }]);
+    assert.deepEqual(afterRequest.filter((event) => ['capture', 'cache write'].includes(event)), []);
+    assert.ok(afterRequest.includes('init reply true'));
+  } finally {
+    globalThis.fetch = original.fetch;
+    self.onmessage = original.onmessage;
+    self.postMessage = original.postMessage;
+    delete globalThis.caches;
+    delete globalThis.__FAKE_LOAD_PYODIDE__;
+  }
 }
