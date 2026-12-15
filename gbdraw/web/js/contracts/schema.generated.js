@@ -200,6 +200,10 @@ export const TYPE_COLOR_VALUE = 'palette';
 // gbdraw/features/colors.py: FALLBACK_TYPE_COLOR
 export const FALLBACK_TYPE_COLOR = '#d3d3d3';
 
+// gbdraw/core/typed_list.py: TYPED_LIST_SEPARATORS
+/** @type {readonly ['\r\n', '\r', '\n', ',', '،']} */
+export const TYPED_LIST_SEPARATORS = Object.freeze(['\r\n', '\r', '\n', ',', '،']);
+
 // gbdraw/api/record_planning.py: CLI_RECORD_KEY_PREFIX
 export const CLI_RECORD_KEY_PREFIX = 'record-';
 

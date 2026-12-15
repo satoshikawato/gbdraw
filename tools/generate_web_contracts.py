@@ -128,6 +128,8 @@ _CONSTANTS: tuple[tuple[str, str, str], ...] = (
     ("TYPE_COLOR_VALUE", "gbdraw.features.colors", "TYPE_COLOR_VALUE"),
     # The color such a rule draws a type in when the palette has neither the type nor a `default`.
     ("FALLBACK_TYPE_COLOR", "gbdraw.features.colors", "FALLBACK_TYPE_COLOR"),
+    # The separators of a list typed as one text (ring names, the Label filtering Blacklist).
+    ("TYPED_LIST_SEPARATORS", "gbdraw.core.typed_list", "TYPED_LIST_SEPARATORS"),
     ("CLI_RECORD_KEY_PREFIX", "gbdraw.api.record_planning", "CLI_RECORD_KEY_PREFIX"),
     ("EXPANDED_RECORD_KEY_SEPARATOR", "gbdraw.api.requests", "EXPANDED_RECORD_KEY_SEPARATOR"),
     ("CONFIG_UNSET_NUMBER_SPELLINGS", "gbdraw.core.numeric", "UNSET_NUMBER_SPELLINGS"),
@@ -284,7 +286,9 @@ def _scalar(value: object) -> str:
         raise TypeError(f"Unsupported Web contract value: {value!r}")
     if isinstance(value, int):
         return str(value)
-    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+    # A line break is written as its escape: a JavaScript string literal holds none.
+    escaped = value.replace("\\", "\\\\").replace("'", "\\'").replace("\r", "\\r").replace("\n", "\\n")
+    return "'" + escaped + "'"
 
 
 def _frozen(value: object, indent: str = "") -> str:
