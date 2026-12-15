@@ -2331,7 +2331,7 @@ test('a Legend fill reconcile shows the rule or palette color of a row whose own
 // captioned with its type's name that colors a feature draws the row of that
 // name, the rule's row (keyed by its selector), in its color, whatever color
 // the row was shown in before.
-test('a rule captioned with its type that colors a feature draws the type row', () => {
+test('a rule captioned with its type that colors a feature draws its own row, named by its type', () => {
   const { admission } = currentFixture();
   const rule = { feat: 'CDS', qual: 'gene', val: 'y', cap: 'CDS', color: '#ff0000' };
   // The Result Python drew for the rule: no CDS type row, the rule's row

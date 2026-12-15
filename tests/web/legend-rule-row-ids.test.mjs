@@ -1,5 +1,5 @@
-// Prototype of form ② option B (stable Legend row identity): a rule row is keyed by its rule's selector
-// (`ruleRowId`), never by its caption or color. Pins the prototype readings of the OPEN outcomes: V7 (a removed
+// Stable Legend row identity (form ② option B): a rule row is keyed by its rule's selector
+// (`ruleRowId`), never by its caption or color. Pins the readings of the outcomes: V7 (a removed
 // rule's row records retire, so a rule added again starts without them), V8 (a recolor that splits a row of two
 // rules keeps each rule's records), and the OV-3807 batch leaf (a type row's rename reaches Python whichever
 // Result of a batch draws a rule row captioned like the type).
