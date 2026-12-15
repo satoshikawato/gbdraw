@@ -4975,8 +4975,8 @@ const GENERATED_COMPARISON_SHAPE = /** @type {const} */ ({ kind: 'ref', name: 'C
 /**
  * The saved comparison entries Load keeps: an entry that is neither
  * resource-backed nor a generated comparison as the request describes it is
- * dropped and listed at `path` (OV-750). Load's first reading of a Session
- * 27-44 reads them at the file's own path (`readStoredFiles`).
+ * dropped and listed at `path` (OV-750). Load reads a stored list once, at
+ * the file's own path (`readStoredFiles`, OV-4501).
  * @param {unknown} comparisons The stored list (none when it is not one).
  * @param {string} path
  * @param {LoadRepair[] | null} repairs
@@ -4991,18 +4991,15 @@ const readCanonicalComparisonEntries = (comparisons, path, repairs) => {
   return read;
 };
 /**
- * The saved comparisons of a draft. With `repairs` (Load), the entries Load
- * keeps (`readCanonicalComparisonEntries`); Generate passes none.
+ * The saved comparisons of a draft, from entries already read: Load passes
+ * those `readCanonicalComparisonEntries` kept, which listed each one it
+ * dropped once, at its place in the file (OV-4501); Generate passes its own.
  * @param {unknown} comparisons
- * @param {{ adoptCanonicalPayloads?: boolean, repairs?: LoadRepair[] | null }} [options]
+ * @param {{ adoptCanonicalPayloads?: boolean }} [options]
  */
-const deserializeCanonicalComparisons = (
-  comparisons,
-  { adoptCanonicalPayloads = false, repairs = null } = {}
-) => {
+const deserializeCanonicalComparisons = (comparisons, { adoptCanonicalPayloads = false } = {}) => {
   if (!Array.isArray(comparisons)) return [];
-  const read = repairs ? readCanonicalComparisonEntries(comparisons, 'files.linearCanonicalComparisons', repairs) : comparisons;
-  return read.map((comparison) => (
+  return comparisons.map((comparison) => (
     isResourceBackedCanonicalComparison(comparison)
       // A resource-backed entry maps to an entry, never null.
       ? /** @type {NonNullable<ReturnType<typeof mapResourceBackedCanonicalComparison>>} */ (
@@ -5346,9 +5343,9 @@ const convertDetachedProteinResultFrames = async (source, committed, projectionI
   const mode = /** @type {UnvalidatedFields<'mode'> | undefined} */ (committed.renderRequest)?.mode;
   if (projectionInput && mode === 'linear') {
     bindDrawingCanonicalComparisons(state.inputFiles, committedDrawing.slices.inputs, deserializeCanonicalComparisons(
-      projectCanonicalSessionRequest({ ...projectionInput, resources }).files.linearCanonicalComparisons,
-      // Load listed the repairs of these entries when it first read them.
-      { repairs: [] }
+      // Load listed the entries it dropped when it first read them.
+      readCanonicalComparisonEntries(projectCanonicalSessionRequest({ ...projectionInput, resources }).files.linearCanonicalComparisons,
+        'files.linearCanonicalComparisons', null)
     ));
   }
   return { ...committed, resources };
@@ -5697,9 +5694,10 @@ const applyFiles = (filesData, {
     : null;
   targetState.files.c_conservation_fastas = fileList('c_conservation_fastas');
   targetState.files.c_conservation_sequence_sources = fileList('c_conservation_sequence_sources');
+  // The entries `readStoredFiles` kept: the one reading of the stored list, which listed what it dropped.
   targetState.files.linearCanonicalComparisons = deserializeCanonicalComparisons(
-    filesData.linearCanonicalComparisons,
-    { adoptCanonicalPayloads, repairs }
+    read.linearCanonicalComparisons,
+    { adoptCanonicalPayloads }
   );
   targetState.files.d_color = slotFile(read.d_color);
   targetState.files.t_color = slotFile(read.t_color);
@@ -8751,7 +8749,7 @@ const importSessionDocument = async (e, options = {}) => {
       field === requestInputField ? /** @type {string} */ (canonicalProjection?.inputType) : null);
     const inputTypes = { cInputType: inputTypeOf('cInputType'), lInputType: inputTypeOf('lInputType') };
     // Where the input files are in the file.
-    const filesAt = canonicalSession ? 'webFiles.bindings' : 'files';
+    const filesAt = canonicalSession ? `${openedDrawingAt}webFiles.bindings` : 'files';
     // A Session 27-44's files were read with their rows before Python
     // converted them (D-15-139); its Session 51's are read with none.
     /** @type {LoadRepair[]} */
