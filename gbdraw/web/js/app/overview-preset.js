@@ -6,7 +6,7 @@
 // placement transition (R10). The composition root passes each port (R13).
 /** @import { DrawingState, SessionBusy } from '../state.js' */
 /** @import { AskChoice, ChoiceRequest, ShowNotice } from './app-messages.js' */
-/** @import { ChangeTrackLayout, LayoutControl } from './track-slot-edits.js' */
+/** @import { ChangeTrackLayout, ChangeTrackVisibility, LayoutControl } from './track-slot-edits.js' */
 /** @import { RebuildCircularStack } from './circular-track-slots.js' */
 /** @import { CanonicalFeatureDensityTrack } from '../contracts/request.generated.js' */
 /** @import { ModeProfileName } from '../mode-profiles.js' */
@@ -16,6 +16,7 @@ import { buildsTrackStackFromSimpleControls } from '../services/track-slot-valid
 import { circularStacksNoSessionSaved } from '../services/circular-track-slot-model.js';
 import { linearStacksNoSessionSaved } from '../services/linear-track-slot-model.js';
 import { resetLinearStack } from './linear-track-slots.js';
+import { trackLayoutWithVisibility } from './track-slot-edits.js';
 import { msg, t, tm } from '../utils/i18n.js';
 
 /**
@@ -26,7 +27,8 @@ import { msg, t, tm } from '../utils/i18n.js';
  * @property {AskChoice} askChoice
  * @property {(label: string, fn: () => unknown) => unknown} runUndoable History's one undoable step.
  * @property {ShowNotice} showNotice
- * @property {ChangeTrackLayout} changeTrackLayout The feature placement transition, composed with the Legend port.
+ * @property {ChangeTrackLayout} changeTrackLayout The feature placement transition.
+ * @property {ChangeTrackVisibility} changeTrackVisibility The Legend port the press runs in (`trackLayoutWithVisibility`).
  * @property {RebuildCircularStack} rebuildCircularStack The Circular stack editor's Reset to preset.
  * @property {DraftSettings} draftSettings The request mapping's reverse (`draftSettingsForConfigValues`).
  */
@@ -125,9 +127,10 @@ const placedStackQuestion = () => ({
 });
 
 /**
- * Writes Overview into `drawing` as one History step through the feature placement transition, and shows what
- * changed. When the transition asks about lane Feature placements, it restores the stack and this the other fields,
- * so the press changes nothing; the Reset of that question writes all of Overview and shows the notice.
+ * Writes Overview into `drawing` as one History step through the feature placement transition in the Legend port,
+ * and shows what changed. When the transition asks about lane Feature placements, it restores the stack and this the
+ * other fields, inside the Legend port, so the press changes nothing, the Legend list included, and records no step;
+ * the Reset of that question writes all of Overview in its own one step and shows the notice.
  * @param {OverviewPresetPorts} ports @param {DrawingState} drawing @param {OverviewSettings} settings
  * @param {readonly string[]} words @param {LayoutControl | null} control
  */
@@ -148,16 +151,20 @@ const applyOverview = (ports, drawing, settings, words, control) => {
     if (!pressing) notify();
     return true;
   };
-  return ports.runUndoable(msg('Apply Overview'), () => {
-    const result = ports.changeTrackLayout(apply, control);
+  /** @param {unknown} result What the transition returned. */
+  const pressed = (result) => {
     pressing = false;
     if (result === true) notify();
-    if (result !== false) return result;
-    Object.assign(form, own.form);
-    Object.assign(adv, own.adv);
-    drawing.adv.feature_density_tracks.splice(0, drawing.adv.feature_density_tracks.length, ...own.tracks);
     return result;
-  });
+  };
+  // When the transition asks, the settings and tracks it does not restore go back inside the Legend port.
+  return ports.runUndoable(msg('Apply Overview'), () => pressed(trackLayoutWithVisibility(
+    ports.changeTrackLayout, ports.changeTrackVisibility, () => {
+      Object.assign(form, own.form);
+      Object.assign(adv, own.adv);
+      drawing.adv.feature_density_tracks.splice(0, drawing.adv.feature_density_tracks.length, ...own.tracks);
+    }
+  )(apply, control)));
 };
 
 /**
@@ -177,8 +184,9 @@ export const createOverviewPresetAction = (ports) => ({
     writeOverview(planned, ports.rebuildCircularStack, settings);
     const changed = changedFields(drawing, planned);
     if (!changed.length) return void ports.showNotice({ text: () => t('The settings are already Overview\'s; nothing changed.'), items: [] });
-    if (replacesPlacedStack(drawing, changed) && await ports.askChoice(placedStackQuestion()) !== 'apply') return 'cancel';
+    // Read before the receipt's question: once the click's dispatch has ended, the event names no control.
     const control = /** @type {LayoutControl | null} */ (event?.currentTarget ?? null);
+    if (replacesPlacedStack(drawing, changed) && await ports.askChoice(placedStackQuestion()) !== 'apply') return 'cancel';
     return applyOverview(ports, drawing, settings, changed.map((key) => PART_WORDS[key]).filter(Boolean), control);
   }
 });

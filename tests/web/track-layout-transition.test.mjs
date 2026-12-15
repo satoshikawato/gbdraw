@@ -421,4 +421,14 @@ test('a stack edit runs in the Legend port once, and a deferred Reset apply runs
   log.length = 0;
   pending();
   assert.deepEqual(log, ['enter', 'apply', 'leave']);
+  // An edit that writes more than the transition restores (Overview) puts the rest back inside the Legend port too,
+  // and only when the transition asks.
+  log.length = 0;
+  const restoringRest = trackLayoutWithVisibility((apply) => { apply(); log.push('restore'); return false; }, visibility,
+    () => log.push('restore rest'));
+  assert.equal(restoringRest(() => { log.push('apply'); }), false);
+  assert.deepEqual(log, ['enter', 'apply', 'restore', 'restore rest', 'leave']);
+  log.length = 0;
+  trackLayoutWithVisibility((apply) => apply(), visibility, () => log.push('restore rest'))(() => { log.push('apply'); });
+  assert.deepEqual(log, ['enter', 'apply', 'leave']);
 });

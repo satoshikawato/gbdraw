@@ -924,29 +924,42 @@ const DRAFT_FIELD_OF_TRACK_OPTION = Object.freeze({
   centerReservedRadius: Object.freeze({ circular: 'center_reserved_radius' })
 });
 
-// The form field (and how it reads the value) of a flat config key that a form control
-// holds in each mode; every other projected flat key goes to the drawing's `adv`. The
-// Session load projection (`projectCanonicalSessionRequest`) still reads the same keys into the same fields.
-/** @typedef {(value: number | string | boolean) => number | string | boolean} ReadFlatConfigValue */
+// The form field of a flat config key that a form control holds in each mode, and how the field reads the key's
+// value (`undefined` when the request states none); every other projected flat key goes to the drawing's `adv`. The
+// one mapping of these keys: the request mapping's reverse (`draftSettingsForConfigValues`) and the Session load
+// projection (`formFieldsOfFlatConfig` in `projectCanonicalSessionRequest`) read them through it.
+/** @typedef {(value: unknown) => number | string | boolean} ReadFlatConfigValue */
 /** @typedef {readonly [string, ReadFlatConfigValue]} FormFieldOfFlatConfigKey */
 /** @param {string} field @param {ReadFlatConfigValue} read @returns {FormFieldOfFlatConfigKey} */
 const formFieldOf = (field, read) => Object.freeze(/** @type {const} */ ([field, read]));
 /** @type {Readonly<Record<ModeProfileName, Readonly<Record<string, FormFieldOfFlatConfigKey>>>>} */
 const FORM_FIELD_OF_FLAT_CONFIG_KEY = Object.freeze({
   circular: Object.freeze({
-    label_scope: formFieldOf('labels_mode', (value) => (typeof value === 'string' ? circularLabelsMode(value) : value)),
+    label_scope: formFieldOf('labels_mode', circularLabelsMode),
     show_gc: formFieldOf('suppress_gc', (value) => value === false),
     show_skew: formFieldOf('suppress_skew', (value) => value === false)
   }),
   linear: Object.freeze({
-    label_scope: formFieldOf('show_labels_linear', (value) => value),
+    label_scope: formFieldOf('show_labels_linear', (value) => (value ? String(value) : 'none')),
     show_gc: formFieldOf('show_gc', Boolean),
     show_skew: formFieldOf('show_skew', Boolean),
-    scale_style: formFieldOf('scale_style', String),
+    scale_style: formFieldOf('scale_style', (value) => (value ? String(value) : 'bar')),
     linear_ruler_on_axis: formFieldOf('linear_ruler_on_axis', Boolean),
-    linear_track_layout: formFieldOf('linear_track_layout', String)
+    linear_track_layout: formFieldOf('linear_track_layout', requireCurrentLinearTrackLayout)
   })
 });
+
+/**
+ * The form fields of every mode that a request's flat config values project to: a field of `mode` reads its key's
+ * value, a field of the other mode reads as unstated (`FORM_FIELD_OF_FLAT_CONFIG_KEY`).
+ * @param {Readonly<Record<string, unknown>>} values The request's flat config values.
+ * @param {ModeProfileName} mode The request's mode.
+ * @returns {Record<string, number | string | boolean>}
+ */
+const formFieldsOfFlatConfig = (values, mode) => Object.fromEntries(
+  /** @type {[ModeProfileName, Readonly<Record<string, FormFieldOfFlatConfigKey>>][]} */ (Object.entries(FORM_FIELD_OF_FLAT_CONFIG_KEY))
+    .flatMap(([fieldMode, keys]) => Object.entries(keys).map(([key, [field, read]]) => [field, read(fieldMode === mode ? values[key] : undefined)]))
+);
 
 /**
  * The draft fields that the request mapping projects to `values` (config
@@ -7935,9 +7948,6 @@ export const projectCanonicalSessionRequest = ({
   const projectedLinearLabelPlacement = renderRequest.mode === 'linear'
     ? requireCurrentLinearLabelPlacement(overrides.label_placement)
     : 'auto';
-  const projectedLinearTrackLayout = renderRequest.mode === 'linear'
-    ? requireCurrentLinearTrackLayout(overrides.linear_track_layout)
-    : 'middle';
   // A length Python reads otherwise than stored (`"50kb"`, a Python API Session) takes Python's reading; one
   // Python refuses is off, with a row.
   const projectedWrapLength = wrapFormValue(renderRequest.mode === 'linear' ? overrides.linear_wrap_length : null, leafReadings);
@@ -8072,6 +8082,7 @@ export const projectCanonicalSessionRequest = ({
   const {
     only: circularPresentationRegion, listed: circularWindows, reverse: circularReverse
   } = cropFieldsOfWindows(circularPresentationRecord);
+  const flatFormFields = formFieldsOfFlatConfig(overrides, renderRequest.mode);
   const form = {
     prefix: projectedOutputPrefix(
       renderRequest,
@@ -8095,23 +8106,13 @@ export const projectCanonicalSessionRequest = ({
     circular_reverse: circularReverse,
     circular_record_label: circularPresentationRecord?.presentation?.label || '',
     circular_record_subtitle: circularPresentationRecord?.presentation?.subtitle || '',
-    suppress_gc: renderRequest.mode === 'circular' ? overrides.show_gc === false : false,
-    suppress_skew: renderRequest.mode === 'circular' ? overrides.show_skew === false : false,
-    show_gc: renderRequest.mode === 'linear' ? Boolean(overrides.show_gc) : false,
-    show_skew: renderRequest.mode === 'linear' ? Boolean(overrides.show_skew) : false,
+    ...flatFormFields,
     show_depth: Boolean(overrides.show_depth),
     separate_strands: Boolean(overrides.strandedness),
-    labels_mode: renderRequest.mode === 'circular' ? circularLabelsMode(overrides.label_scope) : 'none',
-    show_labels_linear: renderRequest.mode === 'linear'
-      ? (overrides.label_scope || 'none')
-      : 'none',
     track_type: overrides.track_type || 'tuckin',
-    linear_track_layout: projectedLinearTrackLayout,
     show_scale: overrides.show_scale !== false,
-    scale_style: overrides.scale_style || 'bar',
     align_center: Boolean(overrides.align_center),
     keep_definition_left_aligned: Boolean(overrides.keep_definition_left_aligned),
-    linear_ruler_on_axis: Boolean(overrides.linear_ruler_on_axis),
     normalize_length: Boolean(overrides.normalize_length),
     linear_wrap_length: projectedWrapLength.value,
     figure_width: projectedFigureSize.width,
@@ -8186,7 +8187,7 @@ export const projectCanonicalSessionRequest = ({
     multi_record_min_radius_ratio: renderRequest.layout?.multiRecordMinRadiusRatio ?? 0.55,
     multi_record_column_gap_ratio: renderRequest.layout?.multiRecordColumnGapRatio ?? 0.10,
     multi_record_row_gap_ratio: renderRequest.layout?.multiRecordRowGapRatio ?? 0.05,
-    ...projectOneCircleDraft(renderRequest.mode === 'circular' ? renderRequest.layout : null, overrides, form.suppress_skew),
+    ...projectOneCircleDraft(renderRequest.mode === 'circular' ? renderRequest.layout : null, overrides, flatFormFields.suppress_skew === true),
     center_reserved_radius: tracks.centerReservedRadius ?? null,
     resolve_overlaps: Boolean(overrides.resolve_overlaps),
     feature_overlap_tolerance_bp: overrides.feature_overlap_tolerance_bp ?? 0,
