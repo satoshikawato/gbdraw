@@ -247,7 +247,7 @@ export const normalizeDefaultColor = (colorValue) => {
 const CSS_SPACE = '[ \\t\\n\\r\\f]';
 const CSS_TRIM = new RegExp(`^${CSS_SPACE}+|${CSS_SPACE}+$`, 'g');
 /** A value without the CSS whitespace around it. @param {unknown} value */
-const cssTrim = (value) => String(value ?? '').replace(CSS_TRIM, '');
+export const cssTrim = (value) => String(value ?? '').replace(CSS_TRIM, '');
 // Of the spaces Python's str.strip() and str.split() take (R4, utils/python-spaces.js),
 // those that are not CSS whitespace, and those that no XML document holds: a
 // value with one breaks the whole SVG, so no output draws it.

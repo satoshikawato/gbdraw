@@ -92,10 +92,12 @@ export const releasePressedTransform = (element, pressedTransform) => {
 const XML_ENTITIES = { quot: '"', apos: "'", amp: '&', lt: '<', gt: '>' };
 /**
  * An SVG attribute value as written in the Result's text, read as the DOM
- * reads it: its character and entity references replaced by their characters.
+ * reads it (XML attribute-value normalization): each literal tab, line feed
+ * or carriage return (a CRLF as one) a space, then its character and entity
+ * references replaced by their characters.
  * @param {string} text
  */
-export const decodeAttributeText = (text) => text.replace(
+export const decodeAttributeText = (text) => text.replace(/\r\n?|[\t\n]/g, ' ').replace(
   /&(?:#x([0-9a-f]+)|#([0-9]+)|(quot|apos|amp|lt|gt));/gi,
   (_entity, hex, decimal, name) => (hex !== undefined
     ? String.fromCodePoint(parseInt(hex, 16))

@@ -50,7 +50,7 @@ import { LEGEND_ORDER_RECORD, RESULT_BASE_SELECTOR, resultBaseAttribute } from '
 import { serializeCleanSvg } from './svg-serialization.js';
 import { LABEL_EDITABLE_ATTRIBUTE, recordLabelSourceTexts } from './preview-affordances.js';
 import { ownEntry } from '../utils/own-entry.js';
-import { browserColorSpelling, samePaint } from '../utils/color-utils.js';
+import { browserColorSpelling, cssTrim, samePaint } from '../utils/color-utils.js';
 import { decodeAttributeText } from './svg-transform.js';
 import { toRaw } from '../utils/vue-raw.js';
 import { collectRenderedFeatureIdentitiesFromSvgRoot } from './session-feature-metadata.js';
@@ -1889,19 +1889,27 @@ const nameSavedRuleRows = (svg, edits, rendered) => {
  * @typedef {{ transform: SvgResultTransform, applies: (content: unknown) => boolean }} LegacyResultNormalization
  */
 
-// A Result an older gbdraw drew may hold a fill or stroke in an
-// rgb() or rgba() spelling only CairoSVG reads, which a browser drops. Load
-// finds those values in the stored text with one scan, read as the DOM reads
-// them (`decodeAttributeText`; a record of Python's
-// paint, `data-gbdraw-base-fill`, is not a paint) and writes each such paint
-// as the executor writes it (`writtenValue`); the records stay as saved, so a
-// color set back returns in that spelling. No Result this gbdraw writes holds one.
-// An older gbdraw wrote the spaces a Default colors file gave around the color.
-// A Result admitted without a catalog (`ingestSvgResult`) is read the same way.
-const STORED_RGB_PAINT = /(?<![\w:-])(?:fill|stroke)="([^"]*rgba?\([^"]*)"/gi;
+// A Result an older gbdraw drew may hold a fill or stroke a browser drops: an
+// rgb() or rgba() spelling only CairoSVG reads, or a color with spaces around
+// it that are not CSS whitespace (U+00A0, U+3000), as a Default colors file
+// gave them. Load reads each distinct stored fill and stroke value once, as
+// the DOM reads it (`decodeAttributeText`; a record of Python's paint,
+// `data-gbdraw-base-fill`, is not a paint), and writes each value whose browser
+// spelling differs from it without its CSS whitespace as the executor writes
+// it (`writtenValue`); a paint a browser draws, or one outside the colors
+// Python writes (`url(#g)`), keeps the Result's bytes. The
+// records stay as saved, so a color set back returns in that spelling. No
+// Result this gbdraw writes holds one. A Result admitted without a catalog
+// (`ingestSvgResult`) is read the same way.
+const STORED_PAINT = /(?<![\w:-])(?:fill|stroke)="([^"]*)"/gi;
 /** @param {unknown} content @returns {ReadonlySet<string>} */
-const savedCairoOnlyPaints = (content) => new Set([...String(content ?? '').matchAll(STORED_RGB_PAINT)]
-  .map(([, value]) => decodeAttributeText(value)).filter((value) => browserColorSpelling(value) !== value));
+const savedUndrawnPaints = (content) => {
+  const written = new Set(Array.from(String(content ?? '').matchAll(STORED_PAINT), ([, value]) => value));
+  return new Set([...written].map(decodeAttributeText).filter((value) => {
+    const read = cssTrim(value);
+    return browserColorSpelling(read) !== read;
+  }));
+};
 /** @param {SvgResultRoot} svg @param {ReadonlySet<string>} paints @returns {boolean} */
 const respellSavedPaints = (svg, paints) => {
   if (paints.size === 0) return false;
@@ -1927,7 +1935,7 @@ const respellSavedPaints = (svg, paints) => {
  * renamed without one (`recordSavedLegendKeys`); and for each Result whose
  * text shows a color ID while the Session has captioned color rules, the names
  * of its rule rows (`nameSavedRuleRows`); and for each Result that holds a
- * paint only CairoSVG reads, that paint in a browser's spelling (`respellSavedPaints`).
+ * paint a browser drops, that paint in a browser's spelling (`respellSavedPaints`).
  * @param {readonly { content?: unknown }[]} results
  * @param {FeatureCatalogAdmission} catalogAdmission
  * @param {SavedResultEdits | null} edits
@@ -1952,9 +1960,9 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
   const recordsLabels = (/** @type {{ content?: unknown }} */ result, /** @type {number} */ resultIndex) => (
     labelSources.has(resultIndex) || String(result?.content ?? '').includes(LABEL_EDITABLE_ATTRIBUTE)
   );
-  const cairoOnlyPaints = results.map((result) => savedCairoOnlyPaints(result?.content));
+  const undrawnPaints = results.map((result) => savedUndrawnPaints(result?.content));
   if (legacyNormalizationCount === 0 && renames.size === 0 && !needsRecords && rekeyed.size === 0 && !results.some(namesRuleRows)
-    && !results.some(recordsLabels) && cairoOnlyPaints.every((paints) => paints.size === 0)) {
+    && !results.some(recordsLabels) && undrawnPaints.every((paints) => paints.size === 0)) {
     return createEmptySvgMutationPlan(results.length);
   }
   const savedEdits = /** @type {SavedResultEdits} */ (edits);
@@ -1982,8 +1990,8 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
         ...(recordsLabels(result, resultIndex)
           ? [(/** @type {SvgResultRoot} */ svg) => recordLabelSourceTexts(svg, labelSources.get(resultIndex) ?? new Map())]
           : []),
-        ...(cairoOnlyPaints[resultIndex].size > 0
-          ? [(/** @type {SvgResultRoot} */ svg) => respellSavedPaints(svg, cairoOnlyPaints[resultIndex])]
+        ...(undrawnPaints[resultIndex].size > 0
+          ? [(/** @type {SvgResultRoot} */ svg) => respellSavedPaints(svg, undrawnPaints[resultIndex])]
           : [])
       ];
       return transforms.length > 0
@@ -2171,7 +2179,7 @@ const ingestSvgResult = (
     resultIndex
   });
   if (typeof transformSvg === 'function') transformSvg(svg, { result, resultIndex });
-  respellSavedPaints(svg, savedCairoOnlyPaints(content));
+  respellSavedPaints(svg, savedUndrawnPaints(content));
   normalizeSvgResultIds(svg);
   const renderedFeatureIdentities = collectRenderedFeatureIdentitiesFromSvgRoot(svg);
   recordStructuralMetric('svgIdentityScanCount', 1, { phase: sourceClass, resultIndex });
