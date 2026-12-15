@@ -105,7 +105,6 @@ def read_stored_font_size(value: object, *, path: str) -> object:
     if not math.isfinite(number) or number > 0:
         return value
     stored = str(int(number)) if isinstance(value, (int, float)) and number.is_integer() else str(value)
-    # The wording of the Web's Load notice (utils/load-repairs.js `setting-replaced`).
     logger.warning(
         'Settings: the value "%s" (%s) cannot be used; its default is used.',
         stored,

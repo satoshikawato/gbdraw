@@ -32,8 +32,8 @@ const prepare = async page => {
   });
   await openApp(page);
 };
-// `canceledRows`: the Load lists these rows, and its Cancel keeps the work (E-OD25).
-const load = async (page, file = fixture, canceledRows = null) => {
+// `canceledRows`: the Load lists these rows, and its Cancel keeps the work (E-OD25); `canceledDetails`: its Details lines.
+const load = async (page, file = fixture, canceledRows = null, canceledDetails = undefined) => {
   const accepted = canceledRows === null;
   const readyBefore = await page.evaluate(() => window.__C619_EVENTS__.filter(event => event.name === 'interactiveReady').length);
   const input = page.locator(sessionInput);
@@ -41,7 +41,7 @@ const load = async (page, file = fixture, canceledRows = null) => {
   if (accepted) {
     await expectSessionLoadedWithoutWarnings(page, { timeout: 180_000 });
   } else {
-    await answerLoadRepairs(page, canceledRows, 'cancel');
+    await answerLoadRepairs(page, canceledRows, 'cancel', { details: canceledDetails });
     // The import owner clears the input at its finally boundary before the
     // preserved state is compared.
     await expect.poll(() => input.inputValue()).toBe('');
@@ -397,10 +397,10 @@ test('DOM edits Save and fresh Load retain draft apart from committed Result; fa
     const circularIndex = rejected.drawings.findIndex(drawing => drawing.id === 'circular');
     // A Width Load cannot use is listed before Load changes anything (OV-758);
     // after Cancel the notice of the earlier Load stays and the state is unchanged.
+    // The list names the setting and the stored value; Details names the place in the file.
     await load(fresh, { name: 'invalid.gbdraw', mimeType: 'application/octet-stream', buffer: Buffer.from(await (await (await sessionDocuments()).sessionFileOf(rejected)).arrayBuffer()) }, [
-      `Settings: the value "{"value":"1e","unit":"px"}" (drawings[${circularIndex}].config.adv.circular_track_slots[${gcIndex}].width) cannot be used;`
-        + ' it is left unset.'
-    ]);
+      'Custom Track Slots: the saved value "{"value":"1e","unit":"px"}" cannot be used; the default is used instead.'
+    ], [`drawings[${circularIndex}].config.adv.circular_track_slots[${gcIndex}].width = "{"value":"1e","unit":"px"}"`]);
     expect(await snapshot(fresh)).toEqual(restored);
     await expect(valueControl(fresh, 'gc_content', 'Width')).toHaveValue('1.');
   } finally {

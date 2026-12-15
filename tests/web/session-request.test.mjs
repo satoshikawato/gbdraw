@@ -6771,7 +6771,7 @@ for (const invalid of ['10', '10px', true, [], {}, Infinity, NaN, -1, -0.5]) {
   const specificFailure = sessionTableFailure(specificColors, true);
   assert.equal(specificFailure?.code, 'TABLE_INVALID');
   assert.deepEqual(specificFailure.context, { sessionTable: 'specific-colors', field: 'color', reason: 'COLOR', row: 1 });
-  assert.equal(specificFailure.summary, 'The table is invalid. Session table: Specific colors. Line 1. Field: color. '
+  assert.equal(specificFailure.summary, 'The table is invalid. Session table: Specific colors. Line 1. Field: Color. '
     + COLOR_GUIDANCE);
   // OV-272: so does a Default colors row whose color only a document or a
   // browser decides; the guidance names the forms that table also takes.
@@ -6787,7 +6787,7 @@ for (const invalid of ['10', '10px', true, [], {}, Infinity, NaN, -1, -0.5]) {
   };
   const defaultFailure = sessionTableFailure(defaultColors, false);
   assert.deepEqual(defaultFailure?.context, { sessionTable: 'default-colors', field: 'color', reason: 'COLOR', row: 2 });
-  assert.equal(defaultFailure.summary, 'The table is invalid. Session table: Default colors. Line 2. Field: color. '
+  assert.equal(defaultFailure.summary, 'The table is invalid. Session table: Default colors. Line 2. Field: Color. '
     + COLOR_GUIDANCE);
 }
 

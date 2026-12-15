@@ -291,23 +291,27 @@ test('settings-only Load replaces existing work, and canceled or refused candida
   const at = id => full.document.drawings.findIndex(drawing => drawing.id === id);
   expect(full.document.drawings.map(drawing => drawing.id)).toEqual(['circular']);
   expect(savedDrawing(full.document, 'circular').webFiles.bindings.d_color).toBeNull();
-  const unbound =(slot, id = 'circular') => `Input files: 1 entry of drawings[${at(id)}].webFiles.bindings.${slot} could not be read and was dropped.`;
+  // Each expected row is `{ items, details }`: the list names no place; Details names it (OV-4501).
+  const unbound =(slot, id = 'circular') => ({ items: ['Input files: 1 saved entry could not be read and was dropped.'],
+    details: [`drawings[${at(id)}].webFiles.bindings.${slot}`] });
   // The drawing stays without its saved diagram, with its settings and the input files they name (OV-3472).
-  const requestDropped = `Saved diagram: the settings of the saved diagram (drawings[${at('circular')}].renderRequest) could not be read.`
-    + ' The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.';
+  const requestDropped = { items: ['Saved diagram: the settings of the saved diagram could not be read.'
+    + ' The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.'],
+    details: [`drawings[${at('circular')}].renderRequest`] };
   const cases = [
-    ['config', d => { savedDrawing(d, 'circular').config.form = []; }, [`Settings: the value "[]" (drawings[${at('circular')}].config.form) cannot be used; its default is used.`]],
-    ['binding', d => { savedDrawing(d, 'circular').webFiles.bindings.circularSources[0].gb.resourceId = 'absent'; }, [unbound('circularSources[0].gb')]],
+    ['config', d => { savedDrawing(d, 'circular').config.form = []; }, { items: ['Settings: the saved value "[]" cannot be used; the default is used instead.'], details: [`drawings[${at('circular')}].config.form = "[]"`] }],
+    ['binding', d => { savedDrawing(d, 'circular').webFiles.bindings.circularSources[0].gb.resourceId = 'absent'; }, unbound('circularSources[0].gb')],
     ['version', d => { d.version = 999; }, { field: 'schema', reason: 'SESSION_TOO_NEW', sessionVersion: 999, latestSessionVersion: NEWEST_READ_SESSION_VERSION }],
     // A top-level `config` is the pre-49 shape: the file takes the migrated path and opens the Circular drawing, not the one shown at Save.
     // A Session 49 holds each drawing's settings in its drawing only (Session format).
     ['retired-config', d => { d.config = structuredClone(savedDrawing(d, 'circular').config); }, 'Session loaded'],
     // A null request of a file that holds Results reads as a missing one (E-OD29).
-    ['null-request-with-result', d => { savedDrawing(d, 'circular').renderRequest = null; }, [requestDropped]],
+    ['null-request-with-result', d => { savedDrawing(d, 'circular').renderRequest = null; }, requestDropped],
     // The Gallery drawing changed none of its palette's colors, so Save binds no
     // Default colors table and only its GenBank input is lost (OV-3257); the
     // unused Linear drawing is not saved (R16-8).
-    ['resource', d => { d.resources = {}; }, [requestDropped, unbound('circularSources[0].gb')]]
+    ['resource', d => { d.resources = {}; }, { items: [...requestDropped.items, ...unbound('circularSources[0].gb').items],
+      details: [...unbound('circularSources[0].gb').details, ...requestDropped.details] }]
   ];
   for (const [name, mutate, expected] of cases) {
     // The saved file with its document changed: a Session 51 is a .gbdraw file (receipt session.file-container).
@@ -316,9 +320,9 @@ test('settings-only Load replaces existing work, and canceled or refused candida
     const file = testInfo.outputPath(`${name}.gbdraw`);
     await fs.writeFile(file, await sessionFileBytesOf(candidate));
     let error = null;
-    if (Array.isArray(expected)) {
+    if (expected.items) {
       await page.locator('input[accept*=".gbdraw"]').setInputFiles(file);
-      await answerLoadRepairs(page, expected, 'cancel');
+      await answerLoadRepairs(page, expected.items, 'cancel', { details: expected.details });
       // The Cancel click leaves the pointer over the diagram; its hover is not Session state.
       await page.mouse.move(0, 0);
       await page.waitForFunction(() => !window.__GBDRAW_APP__.sessionImportPending);

@@ -38,6 +38,9 @@ import { t, tm, tx } from '../utils/i18n.js';
  *   break a line after each `.` and `[` of one (`itemParts`), so a long path fits a phone screen (OV-3761). The rest of
  *   an item breaks only between words.
  * @property {string} [note] A closing sentence under the list.
+ * @property {string[]} [details] Lines under a closed Details disclosure below the list (a Load repair's places in the
+ *   file, for a bug report; OV-4501, the disclosure's summary says so); they break as the items do. A question without
+ *   them shows no disclosure.
  * @property {ChoiceAction[]} actions
  * @property {string} [cancelLabel] The text of the button that changes nothing.
  *
@@ -105,6 +108,7 @@ export const createChoicePrompt = ({ reactive }) => {
     items: /** @type {string[]} */ ([]),
     breakPaths: /** @type {string[]} */ ([]),
     note: '',
+    details: /** @type {string[]} */ ([]),
     actions: /** @type {ChoiceAction[]} */ ([]),
     cancelLabel: '',
     field: /** @type {TextField | null} */ (null)
@@ -128,6 +132,7 @@ export const createChoicePrompt = ({ reactive }) => {
       items: [...(request.items || [])],
       breakPaths: [...(request.breakPaths || [])],
       note: request.note || '',
+      details: [...(request.details || [])],
       actions: request.actions.map((action) => ({ tone: 'secondary', ...action })),
       cancelLabel: request.cancelLabel || t('Cancel'),
       field: null,
