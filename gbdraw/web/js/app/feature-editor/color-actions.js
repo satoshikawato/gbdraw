@@ -1825,8 +1825,7 @@ export const createFeatureColorActions = ({
   const resetClickedFeatureFillColor = (drawing) => {
     const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
-    if (!clickedFeature.value) return;
-    if (!svgContainer.value) return;
+    if (!clickedFeature.value || !svgContainer.value) return;
 
     /** @type {ColorFeature} */
     const feat = clickedFeature.value.feat;
