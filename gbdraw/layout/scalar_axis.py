@@ -108,14 +108,17 @@ class SeriesSamples(NamedTuple):
     style: SeriesStyle
 
 
-def deviation_samples(series: Series, *, closes_at_record_end: bool) -> SeriesSamples | None:
-    """The samples of ``series`` (indexed by window start) drawn as deviation from their mean; none when it has no
-    value at all (``deviation_scale``)."""
+def deviation_samples(
+    series: Series, *, closes_at_record_end: bool, scale: DeviationScale | None = None
+) -> SeriesSamples | None:
+    """The samples of ``series`` (indexed by window start) drawn as deviation from the baseline of ``scale``, the one
+    the records drawn on one circle share (``shared_deviation_scales``), else from their own mean
+    (``deviation_scale``); none when the series has no value at all."""
 
-    scale = deviation_scale(series)
-    if series.empty or scale is None:
+    own = deviation_scale(series)
+    if series.empty or own is None:
         return None
-    return SeriesSamples(series.index, series, scale, closes_at_record_end, 0.0, "area")
+    return SeriesSamples(series.index, series, own if scale is None else scale, closes_at_record_end, 0.0, "area")
 
 
 def band_samples(
