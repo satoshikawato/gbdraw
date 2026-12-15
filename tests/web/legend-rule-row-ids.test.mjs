@@ -135,3 +135,68 @@ test('OV-3811: a stroke on a rule row reaches that rule\'s features; a fill reco
     assert.equal(rows.keyOf(features[2]), 'other proteins', 'a feature of no rule stays in its type\'s other row');
   }
 });
+
+// RB2 finding 2: a feature color edit that carries the caption and color of a rule puts a feature no captioned rule
+// takes in the row of the first rule of that caption and color, by the rule's id; the Legend editor (its count, the
+// scope dialog) and the compile (a Legend row stroke's reach at Generate) read the one owner `editLegendRow`, as both
+// did on dev (there by the caption and color's allocation). A feature a captioned rule takes stays in its rule's row.
+test('a color edit in a rule\'s caption and color puts a feature of no rule in that rule\'s row for the editor and the compile', async () => {
+  const { drawnFeatureRowKeys } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
+  const { legendRowFeatureIds } = await import('../../gbdraw/web/js/services/legend-svg.js');
+  const { editLegendRow } = await import('../../gbdraw/web/js/app/candidate-render.js');
+  const { createRulePreparation } = await import('../../gbdraw/web/js/app/rule-matching.js');
+  const { createFeatureRuleActions } = await import('../../gbdraw/web/js/app/feature-editor/rule-actions.js');
+  const { withDrawings } = await import('./helpers/drawing-state.mjs');
+  const { ruleOwnerPorts } = await import('./helpers/rule-preparation-ports.mjs');
+  const ref = (value) => ({ value });
+  const ENZ = { feat: 'CDS', qual: 'product', val: '^kinase$', color: '#e63946', cap: 'Enz' };
+  const ENZ2 = { ...ENZ, val: '^ligase$' };
+  const features = [
+    { id: 'f_kin', svg_id: 'f_kin', type: 'CDS', qualifiers: { product: ['kinase'] } },
+    { id: 'f_lig', svg_id: 'f_lig', type: 'CDS', qualifiers: { product: ['ligase'] } },
+    { id: 'f_trna', svg_id: 'f_trna', type: 'tRNA', qualifiers: { product: ['tRNA-Leu'] } }
+  ];
+  const rules = [ENZ, ENZ2];
+  // An older Session's edit of the tRNA in Enz's caption and color; each rule-colored feature's fill record.
+  const featureColorOverrides = {
+    f_trna: { color: '#e63946', caption: 'Enz' }, f_kin: { color: '#e63946', caption: 'Enz' }, f_lig: { color: '#e63946', caption: 'Enz' }
+  };
+  const state = withDrawings({
+    extractedFeatures: ref(features), biologicalFeatures: ref(features), manualSpecificRules: rules,
+    svgResultIdentity: ref('one'), legendEntries: ref([]), deletedLegendEntries: ref([]),
+    featureColorOverrides, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {},
+    addedLegendCaptions: ref(new Set()), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0)
+  });
+  const evaluate = async ({ features: asked, rules: read }) => {
+    const matches = asked.map((feature) => read.flatMap((rule, at) => (
+      rule.feat === feature.type && new RegExp(rule.val).test(String(feature.qualifiers?.[rule.qual]?.[0] ?? '')) ? [at] : [])));
+    return { matches, priorities: matches.map(() => read.map(() => 0)), winners: [] };
+  };
+  const preparation = createRulePreparation({ state, evaluate });
+  assert.equal(await preparation.prepare(rules), true);
+  Object.assign(state, {
+    files: { t_color: null }, originalLegendOrder: ref([]), svgContainer: ref(null), displayedResultMetadata: () => null
+  });
+  const actions = createFeatureRuleActions({
+    ref, computed: (get) => ({ get value() { return get(); } }), watch() {}, state, ...ruleOwnerPorts(preparation),
+    runUndoable: async (_, commit) => commit(), runUndoableCheckpoint: async (_, commit) => commit(),
+    prepareFileLegendEntries: async () => false, projectPaletteAndRules: () => true,
+    ports: { requestAutomaticRerender: () => true }, getCommittedRequest: () => null, isPatternEditAvailable: () => true
+  });
+  const editorRowOf = actions.effectiveLegendCaptions();
+  const compiled = drawnFeatureRowKeys({ rules, features, palette: FILLS.palette },
+    { editRowOf: (feature) => editLegendRow(featureColorOverrides[feature.svg_id], rules) });
+  const expected = { f_kin: idOf(ENZ), f_lig: idOf(ENZ2), f_trna: idOf(ENZ) };
+  for (const feature of features) {
+    assert.equal(editorRowOf(feature), expected[feature.svg_id], `the editor puts ${feature.svg_id} in ${expected[feature.svg_id]}`);
+    assert.equal(compiled.keyOf(feature), expected[feature.svg_id], `the compile puts ${feature.svg_id} in ${expected[feature.svg_id]}`);
+  }
+  // A stroke on Enz's row reaches the kinase and the edited tRNA at Generate; the ligase rule's row keeps its own.
+  const featureRows = features.map((feature) => [feature.svg_id, compiled.keyOf(feature)]);
+  assert.deepEqual(legendRowFeatureIds({ listedIds: [], namedIds: [], ownStrokes: new Map() }, idOf(ENZ), featureRows),
+    { reached: ['f_kin', 'f_trna'], pending: [] });
+  // An edit in a caption and color no rule draws names its own row (the caption), as before.
+  const named = { color: '#00ff00', caption: 'Mine' };
+  assert.equal(editLegendRow(named, rules), 'Mine');
+  assert.equal(editLegendRow('#00ff00', rules), undefined, 'a bare color names no row');
+});

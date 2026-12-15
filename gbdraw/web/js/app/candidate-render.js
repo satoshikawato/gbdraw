@@ -229,17 +229,21 @@ const addToResults = (operationsByResult, resultIndexes, domain, operation) => {
   });
 };
 
+// The rule that draws a feature color edit: the first rule of the edit's
+// caption and color (`inRuleGroup`), undefined for an edit no rule draws.
 /**
  * @param {unknown} override
  * @param {readonly Partial<SpecificColorRule>[]} manualSpecificRules
+ * @returns {Partial<SpecificColorRule> & Pick<SpecificColorRule, 'cap' | 'color'> | undefined}
  */
-const matchingRuleDerivedFill = (override, manualSpecificRules) => {
-  if (!override || typeof override !== 'object') return false;
+const fillEditRule = (override, manualSpecificRules) => {
+  if (!override || typeof override !== 'object') return undefined;
   // A non-null object: a field it lacks reads as undefined.
   const { caption, color } = /** @type {{ caption?: unknown, color?: unknown }} */ (override);
-  if (!text(caption) || !text(color)) return false;
+  if (!text(caption) || !text(color)) return undefined;
   const group = { cap: text(caption), color: text(color) };
-  return (Array.isArray(manualSpecificRules) ? manualSpecificRules : []).some((rule) => inRuleGroup(group, rule));
+  const rule = (Array.isArray(manualSpecificRules) ? manualSpecificRules : []).find((each) => inRuleGroup(group, each));
+  return rule && { ...rule, cap: text(rule.cap), color: text(rule.color) };
 };
 
 // The Legend row caption a feature color edit names its feature into
@@ -252,25 +256,27 @@ const matchingRuleDerivedFill = (override, manualSpecificRules) => {
  * @returns {LegendCaption | ''}
  */
 export const namedLegendCaption = (override, rules) => (
-  override && typeof override === 'object' && !matchingRuleDerivedFill(override, rules)
+  override && typeof override === 'object' && !fillEditRule(override, rules)
     ? /** @type {LegendCaption} */ (text(/** @type {{ caption?: unknown }} */ (override).caption))
     : ''
 );
 
-// The Legend row a feature color edit puts its feature in, as Generate draws
+// THE Legend row a feature color edit puts its feature in, as Generate draws
 // it: the row the edit names (`namedLegendCaption`, an edit no rule draws);
-// undefined for an edit without a caption or one a rule draws, which leaves
-// the feature in the row of the rule it takes, keyed by that rule's id
-// (`ruleRowId`): a caption and color name no row, as two rules of one caption
-// and color draw two rows (OV-3811). The compile and the feature popup read it.
+// for an edit a rule draws, that rule (`fillEditRule`), whose row, by the
+// rule's id, takes a feature no captioned rule takes (`drawnFeatureRowKeys`):
+// a feature a captioned rule takes stays in that rule's row, as two rules of
+// one caption and color draw two rows (OV-3811); undefined for an edit
+// without a caption. The compile, the Legend editor and the feature popup
+// read it.
 /**
  * @param {unknown} override A `featureColorOverrides` value.
  * @param {readonly Partial<SpecificColorRule>[]} rules
- * @returns {PythonLegendKey | undefined}
+ * @returns {Exclude<FeatureLegendRow, null> | undefined}
  */
 export const editLegendRow = (override, rules) => {
   const caption = namedLegendCaption(override, rules);
-  return caption ? /** @type {PythonLegendKey} */ (String(caption)) : undefined;
+  return caption ? /** @type {PythonLegendKey} */ (String(caption)) : fillEditRule(override, rules);
 };
 
 // THE row each feature a Result draws is in, by the row's key
@@ -674,9 +680,10 @@ const ruleRowKeysOf = (contexts, featureRowsIn) => {
   return { ruleRowKeys, legacyRuleRowKeys: (key) => (byCaption.has(key) && !planRow(key) ? byCaption.get(key) : undefined) };
 };
 
-// The Legend row each feature color edit no rule draws puts its rendered
-// features in (`editLegendRow`), by rendered id, and the rendered features of
-// each such row; each Result files the features it draws under the edit's row.
+// The Legend row each feature color edit puts its rendered features in
+// (`editLegendRow`), by rendered id, and the rendered features of each row an
+// edit no rule draws names (its caption); each Result files the features it
+// draws under the edit's row.
 /**
  * @param {[string, SavedFeatureColorEdit][]} colorEdits The feature color edits, as `[key, edit]` entries.
  * @param {readonly Partial<SpecificColorRule>[]} rules
@@ -685,16 +692,17 @@ const ruleRowKeysOf = (contexts, featureRowsIn) => {
 const colorEditRowsOf = (colorEdits, rules, catalogAdmission) => {
   /** @type {Map<string, Set<RenderedFeatureId>>} */
   const renderedIdsByEditRow = new Map();
-  /** @type {Map<RenderedFeatureId, PythonLegendKey>} The row each edit puts its rendered features in. */
+  /** @type {Map<RenderedFeatureId, Exclude<FeatureLegendRow, null>>} The row each edit puts its rendered features in. */
   const editRows = new Map();
   colorEdits.forEach(([key, override]) => {
     const row = editLegendRow(override, rules);
     if (row === undefined) return;
     overrideKeyTargets(catalogAdmission, key).forEach(({ renderedId }) => {
       if (!renderedId) return;
+      editRows.set(/** @type {RenderedFeatureId} */ (renderedId), row);
+      if (typeof row !== 'string') return;
       const renderedIds = renderedIdsByEditRow.get(row) || new Set();
       renderedIds.add(/** @type {RenderedFeatureId} */ (renderedId));
-      editRows.set(/** @type {RenderedFeatureId} */ (renderedId), row);
       renderedIdsByEditRow.set(row, renderedIds);
     });
   });
@@ -788,7 +796,7 @@ const compilePlanBundle = ({
       normalizedFeatureColorOverrides[key] = rawOverride && typeof rawOverride === 'object'
         ? { ...cloneJsonValue(rawOverride, {}), color }
         : color;
-      if (matchingRuleDerivedFill(rawOverride, manualSpecificRules)) return;
+      if (fillEditRule(rawOverride, manualSpecificRules)) return;
       targets.forEach(({ resultIndex, renderedId }) => {
         operationsByResult[resultIndex].featureFills.push({ renderedId, color });
       });

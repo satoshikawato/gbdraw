@@ -13,13 +13,14 @@ import { joinSentences, msg, t, tm, tn } from '../../utils/i18n.js';
 import { normalizeUserFacingError } from '../../utils/error-normalization.js';
 import { joinedLegendRow, runWhenPrepared, synthesizedRuleTable } from '../rule-matching.js';
 import { settleCommittedField } from '../committed-value.js';
+import { editLegendRow } from '../candidate-render.js';
 import { isHashSpecificRule, ruleMatcher, ruleMatchesFeature, unseenRule } from '../../services/rule-matchers.js';
 import { appliedFeatureColorOf, appliedFeatureColors, isTypeColorValue, resolveColorToHex } from '../../utils/color-utils.js';
 import { isCardRow, serializeSpecificRules, withoutImportedRows } from '../../services/file-imports.js';
 import { formatFeatureRange, getFeatureColorRuleHash } from '../../services/feature-utils.js';
 import {
   drawnRuleMatches, legendColorCopies, legendRowRules,
-  inRuleGroup, retiredRuleRows, prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleLegendCaptions, ruleRowColors,
+  retiredRuleRows, prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleLegendCaptions, ruleRowColors,
   ruleRowFills, ruleRowId, specificRuleHasQualifier
 } from '../../services/specific-color-rules.js';
 import { downloadTextFile } from '../../services/text-download.js';
@@ -1152,17 +1153,13 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       const rule = ruleMatches.first(feat);
       if (rule && normalizeCaption(rule.cap)) return featureRow(feat, rule) ?? legendCaption(rule, feat.type);
 
-      // A color edit carries a name (its rule's caption): its row is the one
-      // the first rule of that caption and color draws (`inRuleGroup`; the
-      // row is the rule's, by its id), else the row it names. A bare color
-      // (an older Session's edit) carries no name.
-      const override = getFeatureOverride(drawing.featureColorOverrides, feat);
-      const overrideCaption = typeof override === 'object' && normalizeCaption(override.caption);
-      if (overrideCaption) {
-        const group = { cap: overrideCaption, color: override.color };
-        const drawer = drawing.manualSpecificRules.find((each) => inRuleGroup(group, each));
-        return drawer ? legendCaption(drawer, feat.type) : captionKey(overrideCaption);
-      }
+      // A color edit puts the feature in the row the compile reads for it
+      // (`editLegendRow`): the row of the rule that draws the edit, by the
+      // rule's id, else the row the edit names. A bare color (an older
+      // Session's edit) carries no name.
+      const editRow = editLegendRow(getFeatureOverride(drawing.featureColorOverrides, feat), drawing.manualSpecificRules);
+      if (typeof editRow === 'string') return captionKey(editRow);
+      if (editRow) return legendCaption(editRow, feat.type);
 
       return featureRow(feat, rule) ?? captionKey('');
     };
