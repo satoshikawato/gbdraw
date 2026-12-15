@@ -11,3 +11,6 @@
   and was then drawn unbacked across the leader lines and warned of overlaps; or
   it took a place over another region label's letters before one in front of two
   leader lines.
+- Fixed: the backing of a Circular region label in radial straight text keeps
+  its full padding on both long sides. At some angles, where the label stood
+  close to its mark, one long side was padded only as far as the gap to the mark.

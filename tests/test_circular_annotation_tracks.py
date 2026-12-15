@@ -2487,6 +2487,38 @@ def test_circular_region_label_backing_pads_the_letters_and_stops_before_the_mar
     assert all(min(turns) - 1e-9 <= math.atan2(y, x) <= max(turns) + 1e-9 for part in parts for x, y in part)
 
 
+def test_circular_region_label_backing_of_radial_text_keeps_its_long_sides_padded_at_every_angle() -> None:
+    """OV-4450, CIR-RGN-FRONT: a radial straight label's long sides run along the radius, facing neither its mark
+    nor away from it, so only the short side toward the mark gives way when the full box would reach the mark. The
+    direction of the mark in the letters' own frame has a component across the baseline that is 0 but for rounding
+    error, and its sign chose a long side to give way as if it faced the mark: at 125 of 360 angles one long side of
+    a 20 px label 1 px off its mark was padded 1.0 px instead of 3.6 px."""
+
+    from gbdraw.render.drawers.circular.annotations import CircularAnnotationLabel, _backed, _upright_ink
+
+    font_size, middle, half_length, half_height = 20.0, 308.0, 40.0, 8.0
+    pads: dict[tuple[float, float], int] = {}
+    for degrees in range(360):
+        rotation = degrees + 0.37
+        turn = math.radians(rotation)
+        c, s_ = math.cos(turn), math.sin(turn)
+        x0, y0 = middle * c, middle * s_
+        corners = (
+            (-half_length, -half_height), (half_length, -half_height), (half_length, half_height), (-half_length, half_height)
+        )
+        part = tuple((x0 + dx * c - dy * s_, y0 + dx * s_ + dy * c) for dx, dy in corners)
+        label = CircularAnnotationLabel(
+            "r", (), x0, y0, rotation, font_size, "#000000", (part,),
+            (middle - half_length, max(math.hypot(x, y) for x, y in part)), 1.0, 2.0 * half_height,
+        )
+        box = _backed(label, outward=True).backing_shape.box
+        ink = _upright_ink(label)
+        key = (round(ink.min_y - box.min_y, 2), round(box.max_y - ink.max_y, 2))
+        pads[key] = pads.get(key, 0) + 1
+    pad = round(0.18 * font_size, 2)
+    assert pads == {(pad, pad): 360}
+
+
 @pytest.mark.parametrize("outward", [True, False])
 @pytest.mark.parametrize("text", ["curved", "tangent", "radial"])
 def test_circular_region_label_room_stands_as_tall_as_its_letters_and_backing_reach(outward: bool, text: str) -> None:
