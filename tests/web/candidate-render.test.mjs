@@ -3,7 +3,8 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 
 import { compileDirectEditorMutationPlan, namedLegendCaption } from '../../gbdraw/web/js/app/candidate-render.js';
-import { legendRowFeatureIds, legendRowsFeatureStrokes, ownStrokeFieldsOf } from '../../gbdraw/web/js/services/legend-svg.js';
+import { legendRowFeatureIds, legendRowsFeatureStrokes, orderLegendEntries, ownStrokeFieldsOf } from '../../gbdraw/web/js/services/legend-svg.js';
+import { editedLegendRowOrder } from '../../gbdraw/web/js/services/legend-draft-rows.js';
 import { biologicalFeatureKey } from '../../gbdraw/web/js/services/feature-catalog.js';
 
 const stableKey = biologicalFeatureKey('record-a', 'feature-a');
@@ -816,6 +817,40 @@ test('the live compile deletes no Legend row of a drawn track: the live redraw l
   const generated = compileDirectEditorMutationPlan(intent).operationsByResult[0];
   assert.deepEqual(live.legendDeletes, [{ caption: 'Gone', allowMissing: true }]);
   assert.deepEqual(live.legendDeletes, generated.legendDeletes);
+});
+
+// OV-4482: a Generate while Result 1 of a batch is shown replays the edited order on every Result. A row only
+// Result 0 draws, which the user moved to the top there, keeps that place: the replay is the order the request sends
+// Python (`editedLegendRowOrder`), not Result 1's list with Result 0's own rows last.
+test('OV-4482: the replayed order keeps the place of a row only another Result of a batch draws', async () => {
+  const listed = ['CDS', 'tRNA', 'GC content'];
+  const intent = {
+    catalogAdmission: { ...admission(), resultNames: ['a.svg', 'b.svg'], renderedFeaturesByResult: [new Map(), new Map()] },
+    legendEntries: listed.map((key) => ({ caption: key, originalCaption: key, color: '#aaaaaa' })),
+    originalLegendOrder: listed,
+    legendOrderEdited: true
+  };
+  const pythonRowKeys = ['other proteins', 'codon start two', ...listed];
+  const plan = compileDirectEditorMutationPlan({ ...intent, pythonRowKeys });
+  const replayed = ['other proteins', 'codon start two', ...listed];
+  assert.deepEqual(plan.operationsByResult.map(({ legendOrder }) => legendOrder.map(({ captions }) => [...captions])),
+    [[replayed], [replayed]], 'each Result replays the order the request sends');
+  assert.deepEqual(replayed, editedLegendRowOrder(listed, { pythonRowKeys, originalLegendOrder: listed }));
+
+  const { installFakeSvgDom } = await import('./fake-svg-dom.mjs');
+  installFakeSvgDom();
+  const entry = (key, y) => `<g data-legend-key="${key}" transform="translate(0, ${y})"><path/><text/></g>`;
+  // Result 0 as Python drew it from the request's order: the moved row first.
+  const drawn = ['other proteins', 'codon start two', 'tRNA', 'GC content'];
+  const svg = new DOMParser().parseFromString(
+    `<svg viewBox="0 0 100 100"><g id="legend"><g id="feature_legend">${drawn.map((key, row) => entry(key, row * 20)).join('')}</g></g></svg>`
+  ).documentElement;
+  orderLegendEntries(svg.querySelector('#feature_legend'), plan.operationsByResult[0].legendOrder[0].captions);
+  assert.deepEqual(svg.querySelectorAll('g[data-legend-key]').map((row) => [row.getAttribute('data-legend-key'), row.getAttribute('transform')]),
+    drawn.map((key, row) => [key, `translate(0, ${row * 20})`]), 'Result 0 keeps the order Python drew');
+
+  // A single Result, or a drawing without the keys of other Results, replays its list as before.
+  assert.deepEqual(compileDirectEditorMutationPlan(intent).operationsByResult[0].legendOrder.map(({ captions }) => [...captions]), [listed]);
 });
 
 // PR 3 (D-25): the Legend stores, an editor row's addition, and the order

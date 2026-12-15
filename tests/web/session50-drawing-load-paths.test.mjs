@@ -3,13 +3,16 @@
 // caches as every other drawing's (OV-1791, OV-1797).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
 import { sessionRollbackPort } from './helpers/session-rollback-port.mjs';
 import { validateWebConfigOverrides } from './helpers/python-evaluator.mjs';
 import { createHistoryRouter } from '../../gbdraw/web/js/services/history.js';
 import { sessionLoadEvent, readSavedSession } from './helpers/session-documents.mjs';
+import { makeTempDir } from './helpers/temp-dir.cjs';
 
 // A case's look at the store at each Vue tick (OV-2132).
 let onNextTick = () => {};
@@ -355,4 +358,50 @@ test('a Load that fails after its commit leaves the open review of a drawing it 
   });
   assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
   assert.equal(review.open, false, 'a Load that succeeds without the review\'s drawing ends the review');
+});
+
+// Issue #1427: a Python Session of two Circular drawings whose requests each carry their own Legend row edits (the
+// config leaves of a CLI or Python Session) and no Web editor state for them opens each drawing's Legend editor with
+// its own edits, read from its own Result: the drawing Load opens and the one it does not.
+test('a Session 51 Load gives each drawing the Legend edits its own request carries', async () => {
+  const directory = await makeTempDir('gbdraw-drawings-legend-edits-');
+  const built = path.join(directory, 'built.gbdraw');
+  const drawn = path.join(directory, 'drawn.gbdraw');
+  const options = { cwd: process.cwd(), env: { ...process.env, PYTHONPATH: process.cwd() }, stdio: 'pipe', timeout: 600_000 };
+  execFileSync('python', ['-c', [
+    'import sys',
+    'from pathlib import Path',
+    'from gbdraw.api import CircularDiagramOptions, CircularDiagramRequest, GenBankInputSource, RecordCardinality, RecordInput',
+    'from gbdraw.session import SessionDrawingSpec, save_session_document',
+    'def drawing(overrides):',
+    '    return SessionDrawingSpec(CircularDiagramRequest(',
+    '        records=(RecordInput(source=GenBankInputSource(Path(sys.argv[1])), cardinality=RecordCardinality.FIRST),),',
+    '        options=CircularDiagramOptions(config_overrides=overrides)))',
+    'save_session_document(sys.argv[2], drawings=[',
+    '    drawing({"objects.legends.row_names": [["CDS", "Genes"]], "objects.legends.row_order": ["rRNA", "CDS"]}),',
+    '    drawing({"objects.legends.row_names": [["tRNA", "Transfer RNA"]], "objects.legends.hidden_rows": ["rRNA"]})])'
+  ].join('\n'), 'tests/test_inputs/HmmtDNA.gbk', built], options);
+  // The CLI draws each drawing and saves its Result with it.
+  execFileSync('python', ['-m', 'gbdraw.cli', 'render', '--session', built, '-o', path.join(directory, 'drawn'), '-f', 'svg',
+    '--session_output', drawn], options);
+  const session = await readSavedSession(new Blob([readFileSync(drawn)]));
+  assert.deepEqual(session.drawings.map((entry) => [entry.id, entry.results.length, Object.hasOwn(entry.editorState ?? {}, 'legend')]),
+    [['circular', 1, false], ['circular-2', 1, false]], 'each drawing has its Result and no Legend editor state');
+  await load(session);
+  assert.equal(state.activeDrawing().id, 'circular');
+  /** @param {string} id */
+  const legendOf = (id) => {
+    const drawing = state.drawingOf(id);
+    return {
+      entries: drawing.legendEntries.value.map((entry) => [entry.originalCaption, entry.caption]),
+      deleted: drawing.deletedLegendEntries.value.map((entry) => entry.originalCaption)
+    };
+  };
+  const drawnRows = [['GC content', 'GC content'], ['GC skew (+)', 'GC skew (+)'], ['GC skew (-)', 'GC skew (-)']];
+  assert.deepEqual(legendOf('circular'), {
+    entries: [['rRNA', 'rRNA'], ['CDS', 'Genes'], ['tRNA', 'tRNA'], ...drawnRows], deleted: []
+  }, 'the opened drawing: its rename and order');
+  assert.deepEqual(legendOf('circular-2'), {
+    entries: [['tRNA', 'Transfer RNA'], ['CDS', 'CDS'], ...drawnRows], deleted: ['rRNA']
+  }, 'the drawing Load does not open: its rename and hidden row');
 });

@@ -908,6 +908,11 @@ export const createHistoryManager = ({
   // action's later write is recorded from the last recorded intent only
   // within the generation of its step.
   let intentGeneration = 0;
+  // OV-4484: the generation the last recorded intent was captured in. Once
+  // the generation advances, the intent may have changed with no step (a
+  // Generate adds the Legend rows of its Result, reorders the records), so a
+  // checkpoint step reads its own before instead of the recorded intent.
+  let currentIntentGeneration = 0;
   // D-40: the number of the last intent step begun; a redraw requested at
   // serial n is drawn for the steps up to n (`adoptDrawnWrite`). A step
   // reserves its number when `openStep` starts (some numbers stay unused).
@@ -1115,6 +1120,7 @@ export const createHistoryManager = ({
   const setCurrentIntent = ({ intent, signature, fileIds }) => {
     currentIntent = intent;
     currentIntentSignature = signature;
+    currentIntentGeneration = intentGeneration;
     currentFileIds = fileIds instanceof Set ? fileIds : new Set(fileIds || []);
   };
 
@@ -1568,36 +1574,34 @@ export const createHistoryManager = ({
    */
   const beginCheckpoint = (label = 'Artifact change', options = {}) => {
     if (restoring.value || capturing.value) return null;
-    /**
-     * @param {CheckpointRecord} before
-     * @returns {HistoryTransaction}
-     */
-    const createTransaction = (before) => {
-      if (currentCheckpoint !== null) setCurrentCheckpoint(before);
-      emitHistoryDiagnostic({ type: 'begin', scope: 'artifact-checkpoint', label });
-      return {
-        label,
-        before,
-        // The settings a committed checkpoint changed name the live values it asks to apply.
-        beforeIntent: currentIntent,
-        closed: false,
-        source: options.source || '',
-        takeEntry: options.takeEntry,
-        sessionMark: stepOpened()
-      };
-    };
     const captureBefore = () => {
       notifyCheckpointCapture(options, 'before-start');
       // Read as the capture starts; the snapshot service takes the figure at once.
       const drawn = figureDrawn();
       const before = captureCheckpoint();
       // A project step's part keeps the intent values it changes (D-15-51),
-      // so it reads the intent as it begins.
-      const intent = options.takeEntry ? captureIntent() : null;
-      /** @param {CheckpointRecord} record @param {IntentRecord | null} intentRecord */
+      // so it reads the intent as it begins, as does a step after a Generate.
+      const intent = options.takeEntry || currentIntentGeneration !== intentGeneration ? captureIntent() : null;
+      /**
+       * @param {CheckpointRecord} record
+       * @param {IntentRecord | null} intentRecord
+       * @returns {HistoryTransaction}
+       */
       const open = (record, intentRecord) => {
         if (intentRecord) setCurrentIntent(intentRecord);
-        const transaction = createTransaction(withDrawn(record, drawn));
+        /** @type {HistoryTransaction} */
+        const transaction = {
+          label,
+          before: withDrawn(record, drawn),
+          // The settings a committed checkpoint changed name the live values it asks to apply.
+          beforeIntent: currentIntent,
+          closed: false,
+          source: options.source || '',
+          takeEntry: options.takeEntry,
+          sessionMark: stepOpened()
+        };
+        if (currentCheckpoint !== null) setCurrentCheckpoint(transaction.before);
+        emitHistoryDiagnostic({ type: 'begin', scope: 'artifact-checkpoint', label });
         notifyCheckpointCapture(options, 'before-end');
         return transaction;
       };

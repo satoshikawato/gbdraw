@@ -194,6 +194,39 @@ test('a Legend color on a row only one Result draws survives the next Generate',
   expect(after[1]).toEqual(before[1]);
 });
 
+// OV-4482: a Move of a Legend row that only one Result of a batch draws, then a
+// Generate while another Result is shown: each Result's Legend is drawn as the
+// editor left it, the moved row where it was put in the Result that draws it,
+// and the other Result unchanged and without that row.
+test('a Move of a row only one Result draws keeps its place when Generate runs on another Result', async ({ page }) => {
+  test.setTimeout(150_000);
+  await open(page, { mode: 'circular', results: 'batch', reflow: 'off' });
+  await popupEdit(page, 'TESTA_0005', { fill: '#c83366' });
+  await generate(page);
+  const captionsOf = async (index) => {
+    await showResult(page, index);
+    return (await semanticSnapshot(page)).legend.map(({ caption }) => caption);
+  };
+  const before = [await captionsOf(0), await captionsOf(1)];
+  expect(before[0]).toContain('other proteins');
+  expect(before[1]).not.toContain('other proteins');
+  expect(before[0].indexOf('other proteins'), 'the row is not drawn first yet').toBeGreaterThan(0);
+  await showResult(page, 0);
+  const moved = ['other proteins', ...before[0].filter((caption) => caption !== 'other proteins')];
+  await evaluateWithRetainedPromise(page, async () => {
+    const app = window.__GBDRAW_APP__;
+    await app.moveLegendEntry(app.legendEntries.findIndex((entry) => entry.caption === 'other proteins'), 0);
+  });
+  await settleLive(page);
+  expect((await semanticSnapshot(page)).legend.map(({ caption }) => caption), 'the live Result 0 draws the Move').toEqual(moved);
+  await showResult(page, 1);
+  expect(await captionsOf(0), 'shown again, the live Result 0 keeps the Move').toEqual(moved);
+  await showResult(page, 1);
+  await generate(page);
+  expect(await captionsOf(0), 'Result 0 draws the moved row where it was put').toEqual(moved);
+  expect(await captionsOf(1), 'Result 1 is unchanged').toEqual(before[1]);
+});
+
 // OV-152 (GUI audit FL-02): a popup color for a whole Legend row writes rules
 // and keeps a copy of their color as the row's Legend color. Removing those
 // rules (Clear All, or deleting the last of them) retires the copy in the same

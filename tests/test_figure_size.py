@@ -394,7 +394,8 @@ def _stop_walk(stop: int, without_labels, with_labels, *, first_base: int):
 
 def test_a_pass_without_labels_over_the_box_is_not_measured_again() -> None:
     """Without labels the map reaches the box at radius 190, below the stop at 200, so passes without labels can be
-    over the box too. The walk keeps the widest of them under the box and measures no radius twice."""
+    over the box too. The walk keeps the widest of them under the box (190, not 189 2 px under: a pass without labels
+    is not kept at once) and measures no radius twice."""
 
     fit, bases = _stop_walk(
         200,
@@ -402,7 +403,7 @@ def test_a_pass_without_labels_over_the_box_is_not_measured_again() -> None:
         lambda base: 20 + 0.8 * (base - 200) if base <= 260 else 68 + 2.0 * (base - 260),
         first_base=300,
     )
-    assert fit.fits and fit.base == 189
+    assert fit.fits and fit.base == 190
     assert len(set(bases)) == len(bases)
 
 
@@ -431,6 +432,24 @@ def test_a_size_that_shrinks_faster_near_the_stop_still_fits_with_labels() -> No
         first_base=390,
     )
     assert fit.fits and fit.base >= 150 and -3.0 <= fit.excess_px <= 0.0
+
+
+def test_a_pass_without_labels_close_under_the_box_is_not_kept_at_once() -> None:
+    """Without labels radius 149 lands 2 px under the box, but radius 150 places them 1 px under: the walk does not
+    keep the pass without labels at once (OV-4480) and goes on to the radius with labels."""
+
+    fit, bases = _stop_walk(150, lambda base: 2.0 * (base - 150), lambda base: -1.0 + 2.0 * (base - 150), first_base=300)
+    assert fit.fits and (fit.base, fit.excess_px) == (150, -1.0)
+    assert bases == [300, 149, 150]
+
+
+def test_a_pass_without_labels_close_under_the_box_is_kept_when_no_radius_with_labels_fits() -> None:
+    """When radius 150 with labels is over the box, the walk keeps the pass without labels 2 px under, as it did
+    before it went on to measure the radius above."""
+
+    fit, bases = _stop_walk(150, lambda base: 2.0 * (base - 150), lambda base: 4.0 + 2.0 * (base - 150), first_base=300)
+    assert fit.fits and (fit.base, fit.excess_px) == (149, -2.0)
+    assert len(set(bases)) == len(bases) and bases[-1] == 150
 
 
 def test_only_the_kept_pass_warns_once() -> None:

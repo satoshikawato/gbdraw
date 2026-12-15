@@ -28,7 +28,7 @@ import {
 } from '../services/svg-result-ingestion.js';
 /** @import { CanonicalFeatureOverride } from '../contracts/request.generated.js' */
 
-import { draftLegendRows, normalizedLegendEntries } from '../services/legend-draft-rows.js';
+import { draftLegendRows, editedLegendRowOrder, normalizedLegendEntries } from '../services/legend-draft-rows.js';
 /** @import { LegendEntryInput, NormalizedLegendEntry } from '../services/legend-draft-rows.js' */
 
 /**
@@ -46,6 +46,9 @@ import { draftLegendRows, normalizedLegendEntries } from '../services/legend-dra
  * @property {string[]} [originalLegendOrder]
  * @property {boolean} [legendOrderEdited] Whether the listed order is the user's own, as the order acts recorded it
  *   (`legendOrderEdited` of the paint slice); an edited order is replayed over the renderer's slots (D-08).
+ * @property {readonly string[]} [pythonRowKeys] The keys of the rows Python drew in every Result of the drawing
+ *   (`pythonLegendRowKeys`), which the request read: an edited order is replayed as the request sends it
+ *   (`editedLegendRowOrder`), so a row only another Result of a batch draws keeps its place there (OV-4482).
  * @property {boolean} [sourceReplaced]
  * @property {Iterable<string>} [addedLegendCaptions] Captions the renderer drew without a manual rule.
  * @property {Iterable<string>} [unrequestedDepthCaptions] Captions of Depth series the request left out (Show Depth off); Python cannot name their rows (OV-81).
@@ -645,6 +648,7 @@ const compilePlanBundle = ({
   deletedLegendEntries = [],
   originalLegendOrder = [],
   legendOrderEdited = false,
+  pythonRowKeys = [],
   sourceReplaced = false,
   addedLegendCaptions = [],
   unrequestedDepthCaptions = [],
@@ -822,7 +826,7 @@ const compilePlanBundle = ({
     const defaultOrder = Array.isArray(replayDefaultLegendOrder) ? replayDefaultLegendOrder.map(text).filter(Boolean) : [];
     // The order names each row by its key: two rows may show one name.
     const replayedLegendKeys = legendOrderEdited
-      ? currentEntries.map((entry) => entry.originalCaption)
+      ? editedLegendRowOrder(currentEntries.map((entry) => entry.originalCaption), { pythonRowKeys, originalLegendOrder, deletedLegendEntries })
       : (defaultOrder.length > 0 ? defaultLegendKeyOrder(currentEntries, defaultOrder) : null);
     if (replayedLegendKeys) {
       addToResults(operationsByResult, allResultIndexes, 'legendOrder', {
