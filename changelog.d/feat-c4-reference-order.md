@@ -22,5 +22,7 @@
   read, from its file where the figure can read it there, with Reverse on, and
   the replay draws the same figure.
 - Fixed: after loading a Session saved by the command or the Python API, the
-  web app lost the display start of a later record of a multi-record file on
-  the Circular multi-record canvas at the next Generate.
+  web app lost the display start of every record after the first of a
+  multi-record file, on one circle, on the Circular multi-record canvas and in
+  separate figures, at the next Generate; it now draws each record's start as
+  the command did.
