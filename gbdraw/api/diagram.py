@@ -190,7 +190,8 @@ from gbdraw.io.colors import (
     read_default_color_overrides,
     read_color_table,
 )
-from gbdraw.labels.circular import DrawnLabelPass
+from gbdraw.labels.circular import PACKED_SKIPS, DrawnLabelPass
+from gbdraw.labels.circular_types import PackerSkip
 from gbdraw.labels.circular_capacity import label_capacity_unchecked
 from gbdraw.labels.circular_fit import (
     CircularLabelFitSearch,
@@ -4339,10 +4340,10 @@ def _circular_pass(assemble: _CircularAssemble, cfg: GbdrawConfig, label_pass: D
     return _CircularPass(cfg, assemble(cfg, {}, label_pass))
 
 
-def _packer_skipped(measured: MeasuredBase[_CircularPass] | None) -> bool:
-    """Whether a pass drawn with today's placement left labels it did not try the packer on (CP-D11)."""
+def _packer_skipped(built: _CircularPass, skipped: Sequence[PackerSkip]) -> bool:
+    """Whether a pass left labels the packer was not tried on for one of ``skipped`` (CP-D11, OV-4449)."""
 
-    return measured is not None and any(layout.packer_skipped for layout in _circular_label_layouts(measured.built.drawing))
+    return any(layout.packer_skipped in skipped for layout in _circular_label_layouts(built.drawing))
 
 
 def _fitted_circular_pass(
@@ -4358,10 +4359,15 @@ def _fitted_circular_pass(
 
     The search draws its passes with today's label placement first (``"todays"``), as the probes place them, so a
     figure whose search ends in labels that fit today is drawn as today (CP-D11). Only when its kept pass does not
-    fit (the box or the labels) and a pass skipped the packer (its label layout says so), the search runs again with
-    the packer (``"packed"``); at a radius whose today's pass did not skip the packer it keeps that pass, the same
-    drawing, with its warnings. That figure is kept when it fits the box and its labels fit; otherwise today's figure
-    (or refusal) stands. Only the kept search's warnings reach the caller.
+    fit (the box or the labels) and a pass skipped the packer where it may make labels fit (its label layout says
+    "fit"), the search runs again with the packer there (``"packed_to_fit"``); at a radius whose today's pass did not
+    skip it that way it keeps that pass, the same drawing, with its warnings. That figure is kept when it fits the box
+    and its labels fit; otherwise today's figure (or refusal) stands. Only the kept search's warnings reach the caller.
+
+    A kept pass that skipped the packer beside an overlap among embedded labels ("refusal") stops at the label fit
+    check whatever the packer does, so no search packs such labels; its radius is drawn again with the packer
+    (``"packed"``), with that pass's warnings only, so the refusal names the labels the packer leaves, as a figure
+    without a requested size does (OV-4449).
     """
 
     radius = float(cfg.canvas.circular.radius)
@@ -4394,12 +4400,12 @@ def _fitted_circular_pass(
         return measured
 
     def packed(base: int) -> MeasuredBase[_CircularPass] | None:
-        # A pass today's placement drew without skipping the packer is the packed pass (``PlacedCircularLabels``).
+        # A pass today's placement drew without a skip "packed_to_fit" packs is that pass (``PlacedCircularLabels``).
         measured, caught = todays.get(base, (None, ()))
-        if measured is not None and not _packer_skipped(measured):
+        if measured is not None and not _packer_skipped(measured.built, PACKED_SKIPS["packed_to_fit"]):
             emit_caught_warnings(caught)
             return measured
-        return measure(base, "packed")
+        return measure(base, "packed_to_fit")
 
     def search(
         measured: Callable[[int], MeasuredBase[_CircularPass] | None],
@@ -4412,10 +4418,16 @@ def _fitted_circular_pass(
         return fit.fits and circular_label_outcome(_circular_label_layouts(fit.built.drawing)) == "fits"
 
     fit, caught = search(today)
-    if not fits_with_labels(fit) and any(_packer_skipped(measured) for measured, _caught in todays.values()):
+    if not fits_with_labels(fit) and any(
+        measured is not None and _packer_skipped(measured.built, PACKED_SKIPS["packed_to_fit"])
+        for measured, _caught in todays.values()
+    ):
         packed_fit, packed_caught = search(packed)
         if fits_with_labels(packed_fit):
             fit, caught = packed_fit, packed_caught
+    # Only a "refusal" skip is drawn again: packing a kept pass's "fit" skip would change the figure the search chose.
+    if fit.fits and _packer_skipped(fit.built, ("refusal",)):
+        return _circular_pass(assemble, fit.built.cfg, "packed")
     emit_caught_warnings(caught)
     if not fit.fits:
         raise figure_size_refusal(applied_composition_plan(fit.built.drawing), size, primary=map_item)

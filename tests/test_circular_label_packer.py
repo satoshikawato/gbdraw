@@ -7,7 +7,9 @@ import functools
 import json
 import math
 import warnings
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from types import MappingProxyType
 from typing import cast
 
 import pytest
@@ -28,7 +30,7 @@ from gbdraw.circular import circular_main
 from gbdraw.exceptions import LabelLeadersCrossWarning, LabelsDoNotFitError
 from gbdraw.config.models import GbdrawConfig
 from gbdraw.config.toml import load_config_toml
-from gbdraw.layout.figure_size import BaseLengthFit, MeasuredBase
+from gbdraw.layout.figure_size import BaseLengthFit
 from gbdraw.layout.spatial import Aabb
 from gbdraw.session import build_session_document
 from gbdraw.session_io import materialize_embedded_file
@@ -37,6 +39,7 @@ from tests.utils.render_stage_equivalence import EquivalenceHarness
 from tests.utils.session_files import embedded_session
 from gbdraw.web_support.request_render import render_canonical_web_request
 import gbdraw.labels.circular as circular_module
+import gbdraw.labels.circular_repair as repair_module
 from gbdraw.labels.circular import (
     DrawnLabelPass,
     _count_label_overlaps,
@@ -56,7 +59,7 @@ from gbdraw.labels.circular_repair import (
     too_close_on_one_line,
 )
 from gbdraw.labels.circular_leaders import leader_crossing_count, leader_polyline
-from gbdraw.labels.circular_types import CircularLabel
+from gbdraw.labels.circular_types import CircularLabel, PackerSkip
 from gbdraw.labels.fit import Polyline, crossing_pairs, iter_crossing_pairs, polylines_cross
 
 TEST_INPUTS = Path(__file__).parent / "test_inputs"
@@ -500,20 +503,85 @@ def test_a_record_the_packer_cannot_fit_keeps_todays_placement_and_stop(
 
 
 @pytest.mark.circular
-def test_a_record_with_an_overlap_among_embedded_labels_tries_no_look(
+def test_a_record_stopped_by_embedded_labels_names_only_them_once_the_packer_clears_its_crossings(
     tmp_path: Path, looks: list[tuple[PackerLook, bool]]
 ) -> None:
-    """SARS-CoV-2 with its outer labels: two embedded labels overlap, and its outer leaders cross. The packer and the
-    repair move only the horizontal labels, so no look can clear the embedded pair: the record stops with today's
-    counts, and its "smaller font" fix (14 px down to 6 px, the pair overlaps at each size) tries no look (OV-2038).
-    Its "separate overlapping features" fix has no embedded overlap, and look 2 packs its crossing leaders."""
+    """SARS-CoV-2 with its outer labels: two embedded labels overlap, and today its outer leaders cross. The packer and
+    the repair move only the horizontal labels, so no look clears the embedded pair; but it still runs for the
+    crossings, and "half" packs the outer labels with none (OV-4449). The record stops for its embedded labels only,
+    with no outer-label line and no outer-label fix (they cannot help); before, the one embedded pair kept today's
+    placement for the whole record, and the message named 15 crossing pairs the packer removes."""
 
     args = ["--gbk", str(TEST_INPUTS / "SARS-CoV-2.gbk"), "--separate_strands", "--labels", "out", "--label_blacklist", ""]
     with pytest.raises(LabelsDoNotFitError) as stopped:
         _draw(tmp_path, args)
-    assert "3 embedded labels at 14 px (1 label pair overlaps, 0 leader pairs cross)" in str(stopped.value)
-    assert "9 outer labels at 14 px (0 label pairs overlap, 15 leader pairs cross)" in str(stopped.value)
-    assert looks == [("half", True)]
+    assert str(stopped.value) == (
+        "NC_045512.2: 3 embedded labels do not fit at 14 px (1 label pair overlaps, 0 leader pairs cross). "
+        "Nothing was drawn.\n"
+        "Run again with one of:\n"
+        "  --resolve_overlaps   (separate overlapping features)\n"
+        "A smaller font and radial labels do not fit this map."
+    )
+    assert looks and all(look == ("half", True) for look in looks)
+
+
+_SARS_REFUSED_FOR_EMBEDDED_LABELS = (
+    "NC_045512.2: {count} embedded labels do not fit at 14 px (1 label pair overlaps, 0 leader pairs cross). "
+    "Nothing was drawn.\n"
+    "Run again with one of:\n"
+    "  --resolve_overlaps   (separate overlapping features)\n"
+    "A smaller font and radial labels do not fit this map."
+)
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize(
+    ("width", "searched", "message"),
+    [
+        pytest.param(
+            "1000px",
+            8,
+            "Labels do not fit: NC_045512.2: 3 embedded labels at 14 px (1 label pair overlaps, 0 leader pairs cross); "
+            "NC_045512.2: 1 definition line at 18 px (1 line overlaps a track). Nothing was drawn.\n"
+            "Run again with one of:\n"
+            "  --resolve_overlaps   (separate overlapping features)\n"
+            "A smaller font and radial labels do not fit this map.\n"
+            "Or shorten the definition text with --species or --strain (for example, an abbreviation).",
+            id="1000px_outer_labels_fit",
+            marks=pytest.mark.slow,
+        ),
+        pytest.param("1200px", 3, _SARS_REFUSED_FOR_EMBEDDED_LABELS.format(count=3), id="1200px_outer_leaders_cross"),
+        pytest.param("2000px", 4, _SARS_REFUSED_FOR_EMBEDDED_LABELS.format(count=5), id="2000px_outer_labels_fit"),
+    ],
+)
+def test_a_size_search_stopped_by_embedded_labels_searches_as_today_and_names_the_packed_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, width: str, searched: int, message: str
+) -> None:
+    """OV-4449 with a requested size: SARS-CoV-2 with its outer labels stops for two overlapping embedded labels at
+    every radius its search draws. The search draws today's passes only, the radii it drew before (the outer labels
+    that skip the packer there sit beside the embedded overlap, so packing them cannot let the figure draw), and
+    the refusal is that of the kept radius. At 1200 px the kept radius's outer leaders cross today, so that radius
+    is drawn once more with the packer, and the refusal names only the embedded labels, as without a size; before,
+    it named 15 crossing pairs the packer removes and seven outer-label settings that cannot help. At 1000 and 2000 px the
+    outer labels fit today: no pass is added and the refusal is today's."""
+
+    passes: list[tuple[float, DrawnLabelPass]] = []
+    real_pass = diagram_module._circular_pass
+
+    def recorded_pass(
+        assemble: diagram_module._CircularAssemble, cfg: GbdrawConfig, label_pass: DrawnLabelPass
+    ) -> diagram_module._CircularPass:
+        passes.append((float(cfg.canvas.circular.radius), label_pass))
+        return real_pass(assemble, cfg, label_pass)
+
+    monkeypatch.setattr(diagram_module, "_circular_pass", recorded_pass)
+    args = ["--gbk", str(TEST_INPUTS / "SARS-CoV-2.gbk"), "--separate_strands", "--labels", "out", "--label_blacklist", ""]
+    with pytest.raises(LabelsDoNotFitError) as stopped:
+        _draw(tmp_path, [*args, "--figure_width", width])
+    assert str(stopped.value) == message
+    today = passes[:searched]
+    assert [label_pass for _radius, label_pass in today] == ["todays"] * searched
+    assert passes[searched:] == ([(today[-1][0], "packed")] if width == "1200px" else [])
 
 
 @pytest.mark.circular
@@ -521,7 +589,7 @@ def test_a_record_with_an_overlap_among_embedded_labels_tries_no_look(
 def test_the_stage_report_of_a_placement_that_skipped_the_packer_reaches_the_label_layout(
     tmp_path: Path, looks: list[tuple[PackerLook, bool]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Under the ``todays_label_placement_only`` fixture (it forces ``packer=False`` in the placement) P1 13 px is drawn
+    """Under the ``todays_label_placement_only`` fixture (it forces the "todays" pass in the placement) P1 13 px is drawn
     as today, with its one crossing, and the placement's stage report reaches ``CircularLabelLayout.packer_skipped``
     (what a figure-size search reads, CP-D11). The production "todays" label pass is covered by the cached tests below."""
 
@@ -535,30 +603,33 @@ def test_the_stage_report_of_a_placement_that_skipped_the_packer_reaches_the_lab
     monkeypatch.setattr(diagram_module, "_attach_circular_label_layouts", recording)
     with pytest.warns(LabelLeadersCrossWarning, match=r"1 leader pairs? cross"):
         circular_main([*P1, "--label_font_size", "13", "-o", str(tmp_path / "out"), "-f", "svg"])
-    assert looks == [] and layouts[0].packer_skipped
+    assert looks == [] and layouts[0].packer_skipped == "fit"
 
 
 # ---- a requested figure size searches with today's placement first (CP-D11) --------------------------------
 
 
 class _SearchedFigure:
-    """What one fake size search drew at a base: the search, the base, its labels' outcome and whether its labels
-    skipped the packer. The size search reads it as the drawing, its composition plan and its one label layout."""
+    """What one fake size search drew at a base: the search, the base, the label pass, its labels' outcome and what
+    its labels skipped the packer for. The size search reads it as the drawing, its composition plan and its one
+    label layout."""
 
-    def __init__(self, search: int, base: int, outcome: str, packer_skipped: bool) -> None:
+    def __init__(self, search: int, base: int, label_pass: str, outcome: str, packer_skipped: str | None) -> None:
         self.search = search
         self.base = base
+        self.label_pass = label_pass
         self.outcome = outcome
         self.packer_skipped = packer_skipped
 
 
 class _FakeSizeSearch:
     """``fit_base_length`` and ``_circular_pass`` of the size search, faked: each search draws ``bases`` (offsets from
-    the first base) and keeps the last, with ``kept[search]`` (fits the box, labels' outcome); today's passes skip
-    the packer at the offsets in ``skipping``. ``drawn`` lists every pass assembled, with its label pass."""
+    the first base) and keeps the last, with ``kept[search]`` (fits the box, labels' outcome; a pass after the
+    searches has the last search's outcome); a pass skips the packer at the offsets in ``skipping``, for the skip
+    given there, unless its label pass packs that skip. ``drawn`` lists every pass assembled, with its label pass."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, kept: list[tuple[bool, str]], *, bases: tuple[int, ...] = (0,),
-                 skipping: frozenset[int] = frozenset({0})) -> None:
+                 skipping: Mapping[int, PackerSkip] = MappingProxyType({0: "fit"})) -> None:
         self.kept, self.bases, self.skipping = kept, bases, skipping
         self.searches = 0
         self.first_base = 0
@@ -586,8 +657,10 @@ class _FakeSizeSearch:
         offset = round(float(cfg.canvas.circular.radius)) - self.first_base
         self.drawn.append((offset, label_pass))
         warnings.warn(f"pass {offset} {label_pass}", UserWarning)
-        figure = _SearchedFigure(self.searches, offset, self.kept[self.searches][1],
-                                 label_pass == "todays" and offset in self.skipping)
+        skipped = self.skipping.get(offset)
+        packs = circular_module.PACKED_SKIPS[label_pass]  # type: ignore[index]
+        outcome = self.kept[min(self.searches, len(self.kept) - 1)][1]
+        figure = _SearchedFigure(self.searches, offset, label_pass, outcome, None if skipped in packs else skipped)
         return diagram_module._CircularPass(cfg, figure)  # type: ignore[arg-type]
 
     def run(self) -> tuple[_SearchedFigure, list[str]]:
@@ -600,41 +673,78 @@ class _FakeSizeSearch:
 
 
 @pytest.mark.parametrize(
-    ("searches", "skips_packer", "passes", "kept"),
+    ("searches", "skipping", "passes", "kept"),
     [
-        pytest.param([(True, "fits")], True, ["todays"], 0, id="labels_fit_today"),
-        pytest.param([(True, "warn"), (True, "fits")], True, ["todays", "packed"], 1, id="packed_search_fits"),
-        pytest.param([(True, "stop"), (True, "warn")], True, ["todays", "packed"], 0, id="packed_search_does_not_fit"),
-        pytest.param([(True, "stop"), (False, "fits")], True, ["todays", "packed"], 0, id="packed_search_over_the_box"),
-        pytest.param([(False, "fits"), (True, "fits")], True, ["todays", "packed"], 1, id="today_over_the_box"),
-        pytest.param([(True, "warn")], False, ["todays"], 0, id="no_pass_skipped_the_packer"),
+        pytest.param([(True, "fits")], {0: "fit"}, ["todays"], 0, id="labels_fit_today"),
+        pytest.param([(True, "warn"), (True, "fits")], {0: "fit"}, ["todays", "packed_to_fit"], 1, id="packed_search_fits"),
+        pytest.param([(True, "stop"), (True, "warn")], {0: "fit"}, ["todays", "packed_to_fit"], 0, id="packed_search_does_not_fit"),
+        pytest.param([(True, "stop"), (False, "fits")], {0: "fit"}, ["todays", "packed_to_fit"], 0, id="packed_search_over_the_box"),
+        pytest.param([(False, "fits"), (True, "fits")], {0: "fit"}, ["todays", "packed_to_fit"], 1, id="today_over_the_box"),
+        pytest.param([(True, "warn")], {}, ["todays"], 0, id="no_pass_skipped_the_packer"),
     ],
 )
 def test_the_size_search_keeps_todays_figure_unless_the_packed_search_fits(
     monkeypatch: pytest.MonkeyPatch,
     searches: list[tuple[bool, str]],
-    skips_packer: bool,
+    skipping: dict[int, PackerSkip],
     passes: list[str],
     kept: int,
 ) -> None:
-    """The search draws with today's label pass first; a second search, with the packer, runs only when today's
-    figure does not fit (the box or the labels) and a pass skipped the packer (its label layout says so), and is
-    kept only when it fits both. Only the kept search's warnings reach the caller."""
+    """The search draws with today's label pass first; a second search, with the packer where it may make labels fit,
+    runs only when today's figure does not fit (the box or the labels) and a pass skipped the packer that way (its
+    label layout says "fit"), and is kept only when it fits both. Only the kept search's warnings reach the caller."""
 
-    fake = _FakeSizeSearch(monkeypatch, searches, skipping=frozenset({0}) if skips_packer else frozenset())
+    fake = _FakeSizeSearch(monkeypatch, searches, skipping=skipping)
     drawn, caught = fake.run()
     assert [label_pass for _offset, label_pass in fake.drawn] == passes
     assert drawn.search == kept and caught == [f"pass 0 {passes[kept]}", f"search {kept}"]
+
+
+def test_a_size_search_over_the_box_beside_an_overlap_among_embedded_labels_is_refused_for_its_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A skip beside an overlap among embedded labels ("refusal") starts no second search, and a kept pass over the
+    box is refused for the requested size without a packed pass: the packer cannot change that refusal."""
+
+    fake = _FakeSizeSearch(monkeypatch, [(False, "stop")], skipping={0: "refusal"})
+    with pytest.raises(AssertionError, match="refused"):
+        fake.run()
+    assert fake.drawn == [(0, "todays")]
 
 
 def test_the_packed_search_keeps_todays_passes_that_did_not_skip_the_packer(monkeypatch: pytest.MonkeyPatch) -> None:
     """A today's pass that did not skip the packer is the packed pass at its radius: the packed search keeps it,
     with its warnings, and draws only the radii where today's placement skipped the packer."""
 
-    fake = _FakeSizeSearch(monkeypatch, [(True, "warn"), (True, "fits")], bases=(1, 0), skipping=frozenset({0}))
+    fake = _FakeSizeSearch(monkeypatch, [(True, "warn"), (True, "fits")], bases=(1, 0), skipping={0: "fit"})
     drawn, caught = fake.run()
-    assert fake.drawn == [(1, "todays"), (0, "todays"), (0, "packed")]
-    assert drawn.search == 1 and caught == ["pass 1 todays", "pass 0 packed", "search 1"]
+    assert fake.drawn == [(1, "todays"), (0, "todays"), (0, "packed_to_fit")]
+    assert drawn.search == 1 and caught == ["pass 1 todays", "pass 0 packed_to_fit", "search 1"]
+
+
+@pytest.mark.parametrize(
+    ("skipping", "passes"),
+    [
+        pytest.param({0: "refusal"}, [(1, "todays"), (0, "todays"), (0, "packed")], id="refusal_only"),
+        pytest.param(
+            {1: "fit", 0: "refusal"},
+            [(1, "todays"), (0, "todays"), (1, "packed_to_fit"), (0, "packed")],
+            id="fit_at_another_radius",
+        ),
+    ],
+)
+def test_a_size_search_refused_beside_an_overlap_among_embedded_labels_names_the_packed_labels(
+    monkeypatch: pytest.MonkeyPatch, skipping: dict[int, PackerSkip], passes: list[tuple[int, str]]
+) -> None:
+    """OV-4449 with a requested size: a kept pass whose labels skipped the packer beside an overlap among embedded
+    labels stops whatever the packer does, so neither search packs them (each draws its radii as before); only the
+    kept radius is drawn again with "packed", as a figure without a size is, and only that pass's warnings reach the
+    caller, so the refusal names the labels the packer leaves."""
+
+    fake = _FakeSizeSearch(monkeypatch, [(True, "stop"), (True, "stop")], bases=(1, 0), skipping=skipping)
+    drawn, caught = fake.run()
+    assert fake.drawn == passes
+    assert (drawn.base, drawn.label_pass, drawn.packer_skipped) == (0, "packed", None) and caught == ["pass 0 packed"]
 
 
 @pytest.mark.slow
@@ -657,7 +767,7 @@ def test_the_packed_search_draws_the_same_figure_with_and_without_reusing_todays
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """P1 11 px at 1400 px wide: the packed search reuses today's pass at the configured radius, whose placement did not
-    skip the packer. With ``_packer_skipped`` always true that radius is drawn again with the packer: the pass drawn
+    skip the packer. With ``_packer_skipped`` always true for "fit" that radius is drawn again with the packer: the pass drawn
     again is the same drawing as the one reused, and the figure's SVG bytes are the same.
     No smaller case both draws and reuses one of today's passes (P1 at 10-14 px and 1200-1800 px, tobacco, lambda, mito,
     epifagus were tried), and two P1 draws take about six minutes on a loaded machine, hence the longer timeout."""
@@ -679,9 +789,11 @@ def test_the_packed_search_draws_the_same_figure_with_and_without_reusing_todays
     real_skipped = diagram_module._packer_skipped
     kept: set[float] = set()
 
-    def always_skipped(measured: MeasuredBase[diagram_module._CircularPass] | None) -> bool:
-        if measured is not None and not real_skipped(measured):
-            kept.add(float(measured.built.cfg.canvas.circular.radius))
+    def always_skipped(built: diagram_module._CircularPass, skipped: Sequence[PackerSkip]) -> bool:
+        if "fit" not in skipped:
+            return real_skipped(built, skipped)
+        if not real_skipped(built, skipped):
+            kept.add(float(built.cfg.canvas.circular.radius))
         return True
 
     monkeypatch.setattr(diagram_module, "_packer_skipped", always_skipped)
@@ -689,8 +801,8 @@ def test_the_packed_search_draws_the_same_figure_with_and_without_reusing_todays
     measured_again = _draw(tmp_path / "measured_again", args).read_bytes()
     assert kept  # a radius whose pass the reuse keeps was drawn again with the packer
     for radius in kept:
-        assert ("reused", radius, "packed") not in drawn
-        assert drawn[("reused", radius, "todays")] == drawn[("measured_again", radius, "packed")]
+        assert ("reused", radius, "packed_to_fit") not in drawn
+        assert drawn[("reused", radius, "todays")] == drawn[("measured_again", radius, "packed_to_fit")]
     assert reused == measured_again
 
 
@@ -715,10 +827,61 @@ def _plasmid37_f14() -> tuple[list[CircularLabel], int, tuple[Aabb, ...]]:
 def test_the_repair_takes_the_callers_defect_count() -> None:
     labels, total_length, definition = _plasmid37_f14()
     defects = record_defects(labels, total_length, definition)
-    assert defects == (1, False)
+    assert defects == (1, 0)
     assert repair_circular_labels(labels, total_length, definition_text=definition, defects=defects) == (
         repair_circular_labels(labels, total_length, definition_text=definition)
     )
+
+
+def _embedded_pair_and_one_crossing() -> tuple[list[CircularLabel], int, tuple[Aabb, ...]]:
+    """The repair fixture (one crossing between two horizontal labels) after two embedded labels drawn over each other
+    on a feature inside the outer labels' ring."""
+
+    labels, total_length, definition = _plasmid37_f14()
+    embedded = {key: value for key, value in labels[0].items() if not key.startswith("leader")}
+    embedded.update(is_embedded=True, feature_center_radius_px=200.0, middle=total_length / 2)
+    return [cast(CircularLabel, dict(embedded)), cast(CircularLabel, dict(embedded)), *labels], total_length, definition
+
+
+def test_the_packer_runs_for_movable_defects_next_to_an_overlap_among_embedded_labels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OV-4449: one overlap among embedded labels no look clears (``unmovable``) does not keep the packer from the
+    record's other defects; a look whose only defects left are unmovable is drawn. A record whose only defects are
+    unmovable still tries no look (OV-2038: no look could clear them, and each costs a full placement).
+    Such a record stops whatever the packer does, so only "packed" (a drawn figure, or the refusal of a size search)
+    packs it; "packed_to_fit" (a size search) and "todays" place it as today and say why ("refusal"). A record
+    without the embedded pair, whose crossing the repair is made to leave, is packed by "packed_to_fit" too, and
+    "todays" says it skipped it ("fit")."""
+
+    labels, total_length, definition = _embedded_pair_and_one_crossing()
+    defects = record_defects(labels, total_length, definition)
+    assert defects == (2, 1)
+    repaired = repair_circular_labels(labels[2:], total_length, definition_text=definition)
+    assert repaired is not None
+    cleared = [*labels[:2], *repaired]
+    assert record_defects(cleared, total_length, definition) == (1, 1)
+    packed: list[PackerLook] = []
+
+    def pack(look: PackerLook, _max_crossings: int) -> circular_module.PackedSides:
+        packed.append(look)
+        return ([], [])
+
+    def placement(labels: list[CircularLabel], label_pass: DrawnLabelPass = "packed") -> PlacedCircularLabels:
+        return circular_module._drawn_placement(
+            labels, total_length, definition, (), pack=pack, place=lambda _sides: cleared, label_pass=label_pass
+        )
+
+    drawn = placement(labels).labels
+    assert packed == [PACKER_LOOKS[0]] and drawn is cleared
+    packed.clear()
+    assert placement(cleared).labels is cleared and packed == []
+    for label_pass in ("packed_to_fit", "todays"):
+        assert placement(labels, label_pass) == PlacedCircularLabels(labels, "refusal") and packed == []
+    one_crossing = labels[2:]
+    monkeypatch.setattr(repair_module, "repair_circular_labels", lambda *args, **kwargs: None)
+    assert placement(one_crossing, "todays") == PlacedCircularLabels(one_crossing, "fit") and packed == []
+    assert placement(one_crossing, "packed_to_fit").labels is cleared and packed == [PACKER_LOOKS[0]]
 
 
 def test_the_defects_name_their_labels_past_labels_too_small_to_draw() -> None:
@@ -737,7 +900,7 @@ def test_the_defects_name_their_labels_past_labels_too_small_to_draw() -> None:
         defect._replace(first=defect.first + shift, second=defect.second + shift)
         for defect in circular_label_defects(labels, total_length, definition_text=definition)
     )
-    assert record_defects(padded, total_length, definition) == (1, False)
+    assert record_defects(padded, total_length, definition) == (1, 0)
     repaired = repair_circular_labels(padded, total_length, definition_text=definition)
     assert repaired is not None
     assert repaired[shift:] == repair_circular_labels(labels, total_length, definition_text=definition)

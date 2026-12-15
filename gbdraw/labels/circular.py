@@ -30,6 +30,7 @@ from .circular_types import (
     LABEL_FIT_Y_MARGIN_PX,
     CircularLabel,
     CircularLabelCandidateCache,
+    PackerSkip,
 )
 from .fit import FITS, LabelDefect, LabelFit, LabelKind, LabelShape, Polygon, label_defects, label_fits_by_kind
 from .label_style import CIRCULAR_LABEL_GAP_EM, LabelFontStyle
@@ -88,18 +89,27 @@ PackedSides: TypeAlias = tuple[list[CircularLabel], list[CircularLabel]]
 
 
 # How far a record's horizontal placement goes. A fit probe ("probe") may stop at the first overlap and is never
-# repaired; a drawn placement repairs slight defects (LP-D57) and, with "packed", then tries the packer (CP-D04). A
-# figure-size search draws its passes with "todays" first (CP-D11).
-CircularLabelPass: TypeAlias = Literal["probe", "todays", "packed"]
-DrawnLabelPass: TypeAlias = Literal["todays", "packed"]
+# repaired; a drawn placement repairs slight defects (LP-D57) and then may try the packer (CP-D04): "packed" on every
+# record with a movable defect, "packed_to_fit" only where packing may make the labels fit (`PackerSkip`), "todays"
+# on none. A figure-size search draws its passes with "todays" first, then "packed_to_fit" (CP-D11), and draws a
+# refusal for its labels with "packed", as a figure without a requested size is drawn (OV-4449).
+CircularLabelPass: TypeAlias = Literal["probe", "todays", "packed_to_fit", "packed"]
+DrawnLabelPass: TypeAlias = Literal["todays", "packed_to_fit", "packed"]
+# The skips each drawn label pass tries the packer on: read by the placement (`_drawn_placement`) and by the
+# figure-size search, which reuses a "todays" pass as the "packed_to_fit" pass when it skipped none of these.
+PACKED_SKIPS: Mapping[DrawnLabelPass, tuple[PackerSkip, ...]] = {
+    "todays": (),
+    "packed_to_fit": ("fit",),
+    "packed": ("fit", "refusal"),
+}
 
 
 class PlacedCircularLabels(NamedTuple):
-    """A record's placed labels, and whether a "todays" placement left defects that "packed" would try the packer on:
+    """A record's placed labels, and what its label pass left that "packed" would try the packer on (`PackerSkip`):
     with "packed" the same placement might have packed them. Otherwise "packed" places the same labels."""
 
     labels: list[CircularLabel]
-    packer_skipped: bool = False
+    packer_skipped: PackerSkip | None = None
 
 
 class CircularLabelProbeStopped(Exception):
@@ -5743,8 +5753,8 @@ def prepare_label_list(
     With ``label_pass`` "probe" (a fit search), horizontal placement raises
     :class:`CircularLabelProbeStopped` as soon as the dense outer candidate
     overlaps, because such a layout does not fit. Otherwise slight defects of
-    the final horizontal layout are repaired locally (LP-D57), and with "packed" the packer may place them
-    (``_drawn_placement``); ``definition_text``
+    the final horizontal layout are repaired locally (LP-D57), and the packer may place them as far as
+    ``label_pass`` allows (``_drawn_placement``); ``definition_text``
     is the centre definition's lines, in the labels' coordinates.
     ``room`` (``circular_label_radii``): radial labels keep past its outer
     content radius and outside its inner reserve; horizontal outer labels and
@@ -6235,7 +6245,7 @@ def prepare_label_list(
                 break
             if dense_outer_rows == "legacy":
                 final_labels = embedded_labels + attempt_labels
-    if probe:
+    if label_pass == "probe":
         return PlacedCircularLabels(final_labels)
     # LP-D57 repair (Q7: not in probes; Q2: not the spaced attempt), then the packer (CP-D04).
     return _drawn_placement(
@@ -6250,7 +6260,7 @@ def prepare_label_list(
             spacing_px=label_spacing_px,
         ),
         place=lambda packed: embedded_labels + place_external_labels("legacy", packed),
-        packer=label_pass == "packed",
+        label_pass=label_pass,
     )
 
 
@@ -6279,33 +6289,36 @@ def _drawn_placement(
     *,
     pack: Callable[[PackerLook, int], PackedSides | None],
     place: Callable[[PackedSides], list[CircularLabel]],
-    packer: bool,
+    label_pass: DrawnLabelPass,
 ) -> PlacedCircularLabels:
     """A record's drawn labels: ``labels`` with their slight defects repaired (LP-D57), or packed (CP-D04).
 
-    The defects are counted once. When the repair cannot clear them, none of them lies among embedded labels only
-    (`RecordDefects.unmovable`: the packer and the repair move only the horizontal labels, so no look could clear
-    it, OV-2038), and every side may fit on its ellipse (`sides_packable`), each packer look in turn (CP-D05:
-    "half" first) packs the sides (``pack``) and the placement places them (``place``); a look's placement is drawn
-    only when the fit check then finds no defect, or the repair clears them; both count a packed pair on one text
-    line closer than its line gap as a defect (`defect_count`, OV-2037). Otherwise ``labels`` are drawn as placed, with their warning. Without
-    ``packer`` (today's placement, CP-D11) no look is tried, and the result says that the packer was skipped.
+    The defects are counted once. When the repair cannot clear them, one of them is movable (`RecordDefects.movable`:
+    not among embedded labels only; the packer and the repair move only the horizontal labels, so no look could clear
+    a defect among embedded labels, OV-2038, OV-4449), and every side may fit on its ellipse (`sides_packable`), each
+    packer look in turn (CP-D05: "half" first) packs the sides (``pack``) and the placement places them (``place``); a
+    look's placement is drawn only when the fit check then finds no movable defect, or the repair clears them; both
+    count a packed pair on one text line closer than its line gap as a defect (`defect_count`, OV-2037). Otherwise
+    ``labels`` are drawn as placed, with their warning. A record whose defects include one among embedded labels
+    stops whatever the packer does, so only "packed" packs it, for what its refusal names; "packed_to_fit" packs only
+    the others, "todays" none (CP-D11). A record the label pass does not pack says which skip it was (`PackerSkip`).
     """
     from .circular_repair import MAX_DEFECTS, record_defects, repair_circular_labels
 
     defects = record_defects(labels, total_length, definition_text)
     repaired = repair_circular_labels(labels, total_length, definition_text=definition_text, defects=defects)
-    if not defects.total or defects.unmovable or repaired is not None or not sides_packable(capacities):
+    if not defects.movable or repaired is not None or not sides_packable(capacities):
         return PlacedCircularLabels(labels if repaired is None else repaired)
-    if not packer:
-        return PlacedCircularLabels(labels, packer_skipped=True)
+    skipped: PackerSkip = "refusal" if defects.unmovable else "fit"
+    if skipped not in PACKED_SKIPS[label_pass]:
+        return PlacedCircularLabels(labels, packer_skipped=skipped)
     for look in PACKER_LOOKS:
         packed_sides = pack(look, MAX_DEFECTS)
         if packed_sides is None:
             continue
         packed = place(packed_sides)
         packed_defects = record_defects(packed, total_length, definition_text)
-        if not packed_defects.total:
+        if not packed_defects.movable:
             return PlacedCircularLabels(packed)
         packed_repaired = repair_circular_labels(
             packed, total_length, definition_text=definition_text, defects=packed_defects
@@ -6337,6 +6350,7 @@ __all__ = [
     "improved_label_placement_fc",
     "CircularLabelPass",
     "DrawnLabelPass",
+    "PACKED_SKIPS",
     "PlacedCircularLabels",
     "label_arc",
     "place_labels_on_arc_fc",

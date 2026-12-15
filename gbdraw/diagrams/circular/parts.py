@@ -125,8 +125,8 @@ class CircularPresentationInputs:
     draws (``None``: none given). ``layout_definition_profile`` is the
     definition the tracks are placed around when it differs from the drawn
     one; ``definition_record_count`` and ``definition_position`` keep the
-    values a single-record figure draws unless a caller sets them. ``label_pass`` says whether the horizontal labels
-    may be packed ("packed") or are placed as today ("todays", a figure-size search's first search, CP-D11).
+    values a single-record figure draws unless a caller sets them. ``label_pass`` says which horizontal labels
+    may be packed (``DrawnLabelPass``: "packed", "packed_to_fit", or none with "todays", CP-D11).
     """
 
     species: str | None
