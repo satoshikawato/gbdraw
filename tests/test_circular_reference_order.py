@@ -379,8 +379,9 @@ def test_a_reversed_record_numbers_its_ticks_from_its_end_down(mode: str) -> Non
 
 
 def test_the_reverse_mark_is_spelled_once_in_the_package() -> None:
-    """The mark after a reversed record's or window's name (the band, a Linear window list, ``gbdraw locate``) has one
-    owner, ``gbdraw.layout.record_units.REVERSE_MARK``."""
+    """The mark after a reversed record's or window's name (the band, a Linear window list, ``gbdraw locate``, the
+    windows of the Web's Find in other files) has one owner, ``gbdraw.layout.record_units.REVERSE_MARK``; the Web
+    reads it from the module ``tools/generate_web_contracts.py`` writes."""
 
     from pathlib import Path
 
@@ -388,6 +389,7 @@ def test_the_reverse_mark_is_spelled_once_in_the_package() -> None:
     from gbdraw.layout.record_units import REVERSE_MARK
 
     package = Path(gbdraw.__file__).parent
-    spelled = [path.relative_to(package).as_posix() for path in sorted(package.rglob("*.py"))
-               for _ in range(path.read_text(encoding="utf-8").count(f'"{REVERSE_MARK}"'))]
-    assert spelled == ["layout/record_units.py"]
+    sources = [*sorted(package.rglob("*.py")), *sorted((package / "web" / "js").rglob("*.js"))]
+    spelled = [path.relative_to(package).as_posix() for path in sources
+               for quote in "\"'`" for _ in range(path.read_text(encoding="utf-8").count(f"{quote}{REVERSE_MARK}{quote}"))]
+    assert spelled == ["layout/record_units.py", "web/js/contracts/schema.generated.js"]

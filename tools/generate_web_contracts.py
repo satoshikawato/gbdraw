@@ -195,6 +195,9 @@ _CONSTANTS: tuple[tuple[str, str, str], ...] = (
     # The genetic codes LOSAT reads, and how a refusal names them: Generate refuses any other before a search (OV-3326).
     ("LOSAT_GENETIC_CODES", "gbdraw.comparisons.losat_runtime", "LOSAT_GENETIC_CODES"),
     ("LOSAT_GENETIC_CODE_TEXT", "gbdraw.comparisons.losat_runtime", "LOSAT_GENETIC_CODE_TEXT"),
+    # The mark after a reversed record's or window's name: Find in other files writes it after a window's span, as
+    # `gbdraw locate`, the one-circle record band and a Linear window list do.
+    ("REVERSE_MARK", "gbdraw.layout.record_units", "REVERSE_MARK"),
 )
 # (Web name, Python module, function): values a Python function derives from
 # its owner, written in this order after the constants.
