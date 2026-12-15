@@ -1065,19 +1065,27 @@ def _clusters(defects: set[Defect]) -> list[set[int]]:
 
 
 class RecordDefects(NamedTuple):
-    """One record's defects: how many (:func:`defect_count`), and whether one of them lies among embedded labels only
-    (a pair of them, or one over the definition text). The repair and the packer move only the horizontal labels, so no
-    placement they try clears such a defect (OV-2038)."""
+    """One record's defects: how many (:func:`defect_count`), and how many of them lie among embedded labels only (an
+    overlapping pair of them; an embedded label has no leader, so it neither crosses nor covers the definition text).
+    The repair and the packer move only the horizontal labels, so no placement they try clears such a defect (OV-2038):
+    the packer is tried only while a defect it may clear remains (``movable``), and a placement whose only defects are
+    unmovable is as good as a placement can be (OV-4449)."""
 
     total: int
-    unmovable: bool
+    unmovable: int
+
+    @property
+    def movable(self) -> int:
+        """The defects a move of the horizontal labels may clear: those not among embedded labels only."""
+
+        return self.total - self.unmovable
 
 
 def record_defects(labels: Sequence[CircularLabel], total_length: int, definition_text: Sequence[Aabb] = ()) -> RecordDefects:
-    """The defects of one record that :func:`defect_count` counts, and whether one of them no move clears."""
+    """The defects of one record that :func:`defect_count` counts, and how many of them no move clears."""
 
     defects = _record_defects(labels, total_length, definition_text)
-    unmovable = any(labels[first].get("is_embedded") and labels[second].get("is_embedded") for _kind, first, second in defects)
+    unmovable = sum(1 for _kind, first, second in defects if labels[first].get("is_embedded") and labels[second].get("is_embedded"))
     return RecordDefects(len(defects), unmovable)
 
 
