@@ -73,6 +73,7 @@ from gbdraw.analysis.protein_colinearity import (
     validate_protein_identity_manifest,
     validate_protein_raw_entry_references,
 )
+from gbdraw.analysis.record_order import OrderReferenceRecord, decide_reference_order
 from gbdraw.analysis.windows import window_source
 from gbdraw.annotations import (
     FeatureIdentitySpan,
@@ -86,6 +87,7 @@ from gbdraw.annotations.planning import annotation_sets_left_out
 from gbdraw.comparisons.circular_losat import (
     resolve_circular_conservation_losat,
     ring_subject_sources,
+    search_record_id,
 )
 from gbdraw.comparisons.linear_losat import (
     NucleotideLosatRecord,
@@ -208,6 +210,7 @@ from .migration_report import SessionMigrationReport
 from .options import (
     CircularDiagramOptions,
     CircularMultiRecordOptions,
+    CircularRecordOrderOptions,
     ColorOptions,
     LinearDiagramOptions,
     LinearMultiRecordOptions,
@@ -2156,19 +2159,75 @@ def _with_origin_feature(
     )
 
 
-def _with_record_order(request: _CircularRequestT, collection: ResolvedRecordCollection) -> _CircularRequestT:
+def _resolved_thresholds(options: CircularDiagramOptions | LinearDiagramOptions) -> ComparisonThresholds:
+    """The comparison thresholds of options the mode profile resolved (every threshold set)."""
+
+    return ComparisonThresholds(
+        evalue=float(cast(float, options.evalue)),
+        bitscore=float(cast(float, options.bitscore)),
+        identity=float(cast(float, options.identity)),
+        alignment_length=int(cast(int, options.alignment_length)),
+    )
+
+
+def _reference_order(
+    options: CircularDiagramOptions, order: CircularRecordOrderOptions, collection: ResolvedRecordCollection
+) -> tuple[tuple[int, ...], ResolvedRecordCollection]:
+    """The drawn order and the collection with the records ``record_order`` "reference" turns reverse-complemented.
+
+    The reference genome is read by the comparison-genome reader; a record is circular unless its file says
+    linear (a FASTA record names no topology). Its hits table is read as a ring table is.
+    """
+
+    if order.reference_hits is None:
+        raise ValidationError(
+            "record_order reference needs a hits table of the drawn records against the order reference "
+            "(order_reference_hits, BLAST outfmt 6/7).",
+            diagnostic={"code": "INPUT_INVALID", "reason": "REQUIRED"},
+        )
+    genome = comparison_genome(tuple(read_comparison_sequence_file(path) for path in order.reference))
+    records = collection.records
+    decision = decide_reference_order(
+        read_comparison_resource(order.reference_hits),
+        drawn_ids=tuple(map(search_record_id, records)),
+        references=tuple(
+            OrderReferenceRecord(
+                search_record_id(record), len(record.seq), record.annotations.get("topology") != "linear"
+            )
+            for record in genome.records
+        ),
+        keep_orientation=tuple(map(record_is_reverse_complemented, records)),
+        thresholds=_resolved_thresholds(options),
+        table_name=Path(order.reference_hits).name,
+    )
+    logger.info(
+        "Records ordered against %s: %d placed, %d reversed, %d without hits (drawn last in file order).",
+        Path(order.reference[0]).name,
+        len(records) - len(decision.unplaced),
+        len(decision.reversed),
+        len(decision.unplaced),
+    )
+    if not decision.reversed:
+        return decision.order, collection
+    return decision.order, reverse_resolved_records(collection, decision.reversed)
+
+
+def _with_record_order(
+    request: _CircularRequestT, collection: ResolvedRecordCollection
+) -> tuple[_CircularRequestT, ResolvedRecordCollection]:
     """Resolve ``record_order`` once into the layout's record positions, which both Circular layouts read
-    (``_circular_drawn_order``), so a Session stores the order the figure drew. Longest first by drawn length,
-    records of the same length in file order; each row holds as many records as the default grid's. An order the
-    request already gives is refused first; then one drawn record, already in length order, is drawn as without the
-    option."""
+    (``_circular_drawn_order``), and into the records it turns, so a Session stores the order and orientation the
+    figure drew. By length: longest first by drawn length, records of the same length in file order; by a
+    reference: :func:`gbdraw.analysis.record_order.decide_reference_order`. Each row holds as many records as the
+    default grid's. An order the request already gives is refused first; one drawn record is drawn in its place
+    (by a reference, still turned by the rule)."""
 
     order = request.options.record_order
     if order is None:
-        return request
+        return request, collection
     request = replace(request, options=replace(request.options, record_order=None))
     if order.by == "file":
-        return request
+        return request, collection
     layout = request.layout if isinstance(request, CircularDiagramRequest) else None
     # A records table's row and column values arrive as grid rows; its order values only as ``input_ordered``.
     if (
@@ -2182,19 +2241,26 @@ def _with_record_order(request: _CircularRequestT, collection: ResolvedRecordCol
             diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
         )
     records = collection.records
-    if len(records) < 2:
-        return request
-    if layout is None:
+    if len(records) > 1 and layout is None:
         raise ValidationError(
             f"record_order {order.by} orders several records drawn in one figure: draw them on one circle or on a "
             "Multi-Record Canvas.",
             diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
         )
-    drawn = [unit.record_index for unit in units_longest_first(record_units(records, collection.transforms or None))]
+    if order.by == "length":
+        if len(records) < 2:
+            return request, collection
+        drawn = tuple(
+            unit.record_index for unit in units_longest_first(record_units(records, collection.transforms or None))
+        )
+        logger.info("Records ordered by length.")
+    else:
+        drawn, collection = _reference_order(request.options, order, collection)
+    if layout is None or len(records) < 2:
+        return request, collection
     rows = circular_record_rows(records, None)
-    logger.info("Records ordered by length.")
     positions = tuple(f"#{index + 1}@{rows[place] + 1}" for place, index in enumerate(drawn))
-    return replace(request, layout=replace(layout, multi_record_positions=positions))
+    return replace(request, layout=replace(layout, multi_record_positions=positions)), collection
 
 
 @_names_given_inputs
@@ -2223,7 +2289,10 @@ def plan_circular_request(
         inputs = _with_records_left_out(unresolved_request, collection, inputs, parsed_sources)
     with _request_render_diagnostic_phase("preparation"):
         unresolved_request, collection, rotated = _with_origin_feature(unresolved_request, collection)
-        unresolved_request = _with_record_order(unresolved_request, collection)
+        unordered = collection
+        unresolved_request, collection = _with_record_order(unresolved_request, collection)
+        # A record ``record_order`` turned is stored as the planned record, as a rotated one is.
+        rotated = rotated or collection is not unordered
         inputs = _materialize_feature_inputs(unresolved_request, collection, inputs)
         records = collection.records
         projected_request = replace(
@@ -2293,7 +2362,10 @@ def plan_circular_batch_request(
         inputs = _with_records_left_out(unresolved_request, collection, inputs, parsed_sources)
     with _request_render_diagnostic_phase("preparation"):
         unresolved_request, collection, rotated = _with_origin_feature(unresolved_request, collection)
-        unresolved_request = _with_record_order(unresolved_request, collection)
+        unordered = collection
+        unresolved_request, collection = _with_record_order(unresolved_request, collection)
+        # A record ``record_order`` turned is stored as the planned record, as a rotated one is.
+        rotated = rotated or collection is not unordered
         inputs = _materialize_feature_inputs(unresolved_request, collection, inputs)
         records = collection.records
         outputs = (
@@ -2551,12 +2623,7 @@ def _auto_oriented_collection(
         tuple(read_comparison_resource(path) for path in options.blast_files or ()),
         None,
         tuple(options.linear_comparisons or ()),
-        ComparisonThresholds(
-            evalue=float(cast(float, options.evalue)),
-            bitscore=float(cast(float, options.bitscore)),
-            identity=float(cast(float, options.identity)),
-            alignment_length=int(cast(int, options.alignment_length)),
-        ),
+        _resolved_thresholds(options),
         rows_by_record,
         len(set(rows_by_record)) < len(records),
     )
