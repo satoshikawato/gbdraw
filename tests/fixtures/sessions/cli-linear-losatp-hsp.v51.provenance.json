@@ -1,7 +1,7 @@
 {
   "purpose": "Positive fixture of Session 51 (request schema 10) that the CLI wrote for a LOSATP Pairwise search with match extent hsp (#2166). The request's generatedProteinComparison marker of mode none holds settings.proteinBlastpMatchExtent hsp beside the stored Pairwise table of the two records; the CLI --session replay and the Web helper draw the same four HSP bands from it, each with the values of its HSP.",
   "writer": "gbdraw/linear.py --save_session (CLI sidecar, the Session file container), run in-process by tests/test_losatp_match_extent_session.py _save_hsp_session with its fake LOSATP runner _fake_losatp (two identical HSPs per protein pair, outfmt 6 std btop), driven by a scratch script that imports that test module",
-  "writerCommit": "PR #2285 (branch feat/losatp-hsp-extent), the commit 'Drop the HSP and band ordinals from LOSATP hsp bands, the catalog and the band frame' that rewrites this fixture (first written by 'Read LOSATP outfmt column counts from Python and keep the match extent in Sessions')",
+  "writerCommit": "PR #2285 (branch feat/losatp-hsp-extent), the commit 'Drop the HSP and band ordinals from LOSATP hsp bands, the catalog and the band frame' that rewrites this fixture (first written by 'Save and replay LOSATP hsp Sessions and name each HSP band', and moved here by 'Read LOSATP outfmt column counts from Python and keep the match extent in Sessions')",
   "command": "gbdraw linear --gbk rec0.gbk rec1.gbk --losat losatp --losatp_mode pairwise --losatp_match_extent hsp -o hsp -f svg --save_session",
   "workingDirectory": "a scratch folder holding rec0.gbk and rec1.gbk, which _save_hsp_session writes from _record(0) and _record(1) (120 bp each, two CDSs of MKFGPKFGPKFGPKF)",
   "inputs": {
