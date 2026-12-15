@@ -414,11 +414,11 @@ test('a Legend style under a rule\'s written name may find no row; the rule\'s r
   assert.deepEqual(addedOperations.legendStrokes.map(({ caption, allowMissing }) => [caption, allowMissing]), [['tRNA_RENAMED', false]]);
 });
 
-// OV-4385, D-61: Load keeps a Session 46-50 rule row's rename under the rule's caption, the key v0.14.5 gave
-// the row; the Load lists no entry of the rule rows the rules now draw by id. The rename reaches each rule row
-// the plan draws under that caption, excused only in a Result that draws no feature in it; the caption's own row
-// is the renderer's if any (D-60). A row renamed to the rules' caption keeps its own rename and row.
-test('a rename under a rule\'s written name renames each rule row drawn under it, per Result', async () => {
+// OV-4385, D-53, D-61: Load writes a Session 46-50 rule row's rename under the rule's caption, the key v0.14.5 gave
+// the row, and under each rule's id, the rows the rules now draw (`legendEditsByRuleRowId`). The caption's own
+// rename is dormant where the Result draws no feature in a row of that key; each rule row is renamed by its own
+// copy. A row renamed to the rules' caption keeps its own rename and row.
+test('a rename under a rule\'s written name is dormant; each rule row is renamed by its own record, per Result', async () => {
   const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
   const rules = ['f571eb983', 'f88047061'].map((val, at) => ({
     feat: 'tRNA', qual: 'hash', val, color: at === 0 ? '#e8b441' : '#41b4e8', cap: 'tRNA_RENAMED'
@@ -436,24 +436,56 @@ test('a rename under a rule\'s written name renames each rule row drawn under it
     },
     manualSpecificRules: rules,
     legendEntries: [
-      { caption: 'tRNA_RENAMED', originalCaption: 'CDS' }, { caption: 'Z', originalCaption: 'tRNA_RENAMED' }
+      { caption: 'tRNA_RENAMED', originalCaption: 'CDS' }, { caption: 'Z', originalCaption: 'tRNA_RENAMED' },
+      ...rows.map((row) => ({ caption: 'Z', originalCaption: row }))
     ],
-    originalLegendOrder: ['CDS', 'tRNA_RENAMED']
+    originalLegendOrder: ['CDS', 'tRNA_RENAMED', ...rows]
   });
   const renames = plan.operationsByResult.map(({ legendRenames }) => legendRenames.map(({ from, to, allowMissing }) => [from, to, allowMissing]));
   assert.deepEqual(renames, [
     [['CDS', 'tRNA_RENAMED', false], ['tRNA_RENAMED', 'Z', true], [rows[0], 'Z', false], [rows[1], 'Z', false]],
-    [['CDS', 'tRNA_RENAMED', false], ['tRNA_RENAMED', 'Z', true], [rows[0], 'Z', false], [rows[1], 'Z', true]]
+    [['CDS', 'tRNA_RENAMED', false], ['tRNA_RENAMED', 'Z', true], [rows[0], 'Z', false], [rows[1], 'Z', false]]
   ]);
-  // A rule row with an entry of its own keeps that entry's rename alone.
-  const listed = compileDirectEditorMutationPlan({
-    catalogAdmission: { ...admission(), renderedFeaturesByResult: [new Map(taken.map((f) => [f.svg_id, f]))] },
-    manualSpecificRules: rules,
-    legendEntries: [{ caption: 'Z', originalCaption: 'tRNA_RENAMED' }, { caption: 'Y', originalCaption: rows[1] }],
-    originalLegendOrder: ['tRNA_RENAMED', rows[1]]
+});
+
+// OV-4385, D-60, D-61: at Generate, the rule matches of the admitted catalog are known only where a render prepared
+// them (app/run-analysis.js `legendRowMatchesPort`, a Legend row stroke). Without them, a record under a drawn rule's
+// caption that is no row of the plan stays dormant: Generate after Load of a Session 46-50 whose rule row was renamed
+// or recolored does not require a row Python never draws (RESULT_INVALID); the rule's row stays required.
+test('a Legend record under a rule\'s written name is dormant while the rule matches are not known', () => {
+  const rule = { feat: 'tRNA', qual: 'hash', val: 'f571eb983', color: '#e8b441', cap: 'tRNA_RENAMED' };
+  const row = 'rule:["tRNA","hash","f571eb983"]';
+  const pending = { svg_id: 'f0001', type: 'tRNA', fill_color: '#e8b441' };
+  const plan = compileDirectEditorMutationPlan({
+    catalogAdmission: { ...admission(), renderedFeaturesByResult: [new Map([[pending.svg_id, pending]])] },
+    manualSpecificRules: [rule],
+    legendEntries: [{ caption: 'Z', originalCaption: 'tRNA_RENAMED' }, { caption: 'Z', originalCaption: row }],
+    originalLegendOrder: ['tRNA_RENAMED', row],
+    legendColorOverrides: { tRNA_RENAMED: '#0000ff', [row]: '#0000ff' }
   });
-  assert.deepEqual(listed.operationsByResult[0].legendRenames.map(({ from, to, allowMissing }) => [from, to, allowMissing]),
-    [['tRNA_RENAMED', 'Z', true], [rows[0], 'Z', false], [rows[1], 'Y', false]]);
+  const [operations] = plan.operationsByResult;
+  assert.deepEqual(operations.legendFills.map(({ caption, allowMissing }) => [caption, allowMissing]),
+    [['tRNA_RENAMED', true], [row, false]]);
+  assert.deepEqual(operations.legendRenames.map(({ from, to, allowMissing }) => [from, to, allowMissing]),
+    [['tRNA_RENAMED', 'Z', true], [row, 'Z', false]]);
+});
+
+// Receipt (a Legend edit belongs to the row itself, not to its name or color): a type row renamed while it was
+// drawn keeps its rename when a rule captioned like the type later takes all of its features; the rule's row is
+// another row and keeps its own name.
+test('a type row\'s rename does not reach a rule row captioned like it that takes all of the type\'s features', async () => {
+  const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const rule = { feat: 'tRNA', qual: 'type', val: '.*', color: '#e8b441', cap: 'tRNA' };
+  const taken = { svg_id: 'f0001', type: 'tRNA', fill_color: '#e8b441' };
+  recordRuleMatches([taken], [ruleKey(rule)], () => ({ matched: [0], priorities: [0], declined: [] }));
+  const plan = compileDirectEditorMutationPlan({
+    catalogAdmission: { ...admission(), renderedFeaturesByResult: [new Map([[taken.svg_id, taken]])] },
+    manualSpecificRules: [rule],
+    legendEntries: [{ caption: 'transfer RNA', originalCaption: 'tRNA' }],
+    originalLegendOrder: ['tRNA']
+  });
+  assert.deepEqual(plan.operationsByResult[0].legendRenames.map(({ from, to, allowMissing }) => [from, to, allowMissing]),
+    [['tRNA', 'transfer RNA', true]]);
 });
 
 // D-60, D-61: the caption relation joins a rule row to a key only where the key is no row identity of the plan.
