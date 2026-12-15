@@ -8,9 +8,9 @@ import {
 } from './layout-preferences.js';
 import { validateModeSliceFields } from './mode-scoped-migration.js';
 import {
-  circularSourcesOfModeScoped, drawingViewOf, NO_SAVED_TYPE_COLORS, sessionDocumentOfViews, sessionLegendEditsByRowKey,
-  sessionLegendEditsByRuleRowId
+  circularSourcesOfModeScoped, drawingViewOf, sessionDocumentOfViews, sessionLegendEditsByRowKey, sessionLegendEditsByRuleRowId
 } from './session-drawings-upgrade.js';
+import { storedSliceTypeColorsIn } from './config-field-readers.js';
 import {
   CANONICAL_REQUEST_SCHEMA as CURRENT_REQUEST_SCHEMA,
   FLAT_DRAFT_TOP_LEVEL_FIELDS,
@@ -552,6 +552,8 @@ const mergeReplayResources = (prepared, replayed) => {
  * @property {(input: Record<string, any>) => any} resolveComparisonPlan
  * @property {LinearUnitPlanner} planLinearUnits
  * @property {PublicationDraftSplit} splitDraft
+ * @property {Record<string, Record<string, string>>} paletteDefinitions The packaged palette tables
+ *   (gbdraw/web/gallery/palettes/palettes.json as `normalizePaletteDefinitions` reads it), the app's at Load.
  */
 
 /**
@@ -572,9 +574,11 @@ export const createGallerySessionPublication = (owners) => {
       // binds its Circular input in `c_gb`, `c_gff` and `c_fasta`, which become File cards as at Load. A request of an
       // earlier schema (saved before windows) is read as Load reads it, promoted by the one request reader
       // (`readRequest`); the publication writes the current schema only. Its Legend's rule rows move to the rules'
-      // ids, as at Load (`sessionLegendEditsByRuleRowId`); the replay draws its Results, so no saved row moves.
+      // ids, as at Load (`sessionLegendEditsByRuleRowId`, which reads a v0.14.x Reset fill color rule in the type
+      // colors Load reads: `storedSliceTypeColorsIn` of the palette tables); the replay draws its Results, so no
+      // saved row moves.
       const legacy = sessionLegendEditsByRuleRowId(
-        sessionLegendEditsByRowKey(session, version).session, version, NO_SAVED_TYPE_COLORS
+        sessionLegendEditsByRowKey(session, version).session, version, storedSliceTypeColorsIn({ value: owners.paletteDefinitions })
       ).session;
       // The migration changes only the bindings and the Circular slice; `validateCurrentFields` checks the result.
       const stored = version === CURRENT_VERSION ? session : /** @type {PublicationSession} */ (

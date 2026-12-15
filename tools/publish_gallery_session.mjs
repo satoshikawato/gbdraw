@@ -18,6 +18,7 @@ import {
   readPublishedRenderRequest,
   projectCanonicalSessionRequest
 } from '../gbdraw/web/js/services/session-request.js';
+import { normalizePaletteDefinitions } from '../gbdraw/web/js/utils/color-utils.js';
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
@@ -110,7 +111,11 @@ const {
   projectRequest: projectCanonicalSessionRequest,
   resolveComparisonPlan: resolveLinearComparisonPlan,
   planLinearUnits: pythonLinearUnitPlan,
-  splitDraft: pythonDraftSplit
+  splitDraft: pythonDraftSplit,
+  // The palette tables the app loads (`loadPaletteAsset`), which Load reads a Session's type colors in.
+  paletteDefinitions: normalizePaletteDefinitions(
+    JSON.parse(await readFile(new URL('../gbdraw/web/gallery/palettes/palettes.json', import.meta.url), 'utf8')).palettes
+  )
 });
 
 // A Session file as the publication reads it: the one-drawing view of the

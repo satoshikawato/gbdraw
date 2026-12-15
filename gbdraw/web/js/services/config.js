@@ -7,7 +7,7 @@ import { isPlainObject, shapeViolations } from '../utils/contract-shape.js';
 import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.generated.js';
 import { createDrawingState, state, sessionOperationAvailability } from '../state.js';
 import {
-  appliedFeatureColors, buildPaletteColorOverrideRows,
+  buildPaletteColorOverrideRows,
   normalizeDefaultColor, normalizeOptionalHexColor, normalizePaletteColors, resolveColorToHex, savedColorsOverPalette
 } from '../utils/color-utils.js';
 import { MODE_SLICE_DEFAULTS } from '../mode-slice-defaults.generated.js';
@@ -52,7 +52,8 @@ import {
   readColorRules, readFileImports, readFilterMode, readQualifierPriorityRules, readRichFeaturePopup, readSessionUiMode, readStringMap, readWhitelistRules,
   featurePlacementsReader, notedLossRepairs, readFeatureOverrides, readPalette, recordsOffReader, resolvedTrackStacks, sessionUiFieldRepairs, sliceFieldRepairs,
   unreadFieldRepairs, valueRepairs, LOSAT_EXECUTION_ROWS, readDownloadDpi, readFeatureColorEdits, readLabelOverrideRows, readLinearSeqFields,
-  readRecordTranslations, readSessionInputType, readSimilarityAlignment, readSingleDraftValues, withFieldsFrom, withoutFieldsAt
+  readRecordTranslations, readSessionInputType, readSimilarityAlignment, readSingleDraftValues, withFieldsFrom, withoutFieldsAt,
+  savedAppliedPalette, setResultUi, storedFeatureColorsIn, storedSliceTypeColorsIn
 } from './config-field-readers.js';
 import {
   cardsTakeLegacyRecordPositions, isFlatRecordSelector, drawnLinearSequences, isRecordDrawKey, pastedNamedCardRecords, placeNamedRecordsInDraft,
@@ -218,7 +219,7 @@ import { storedLeafKey } from './stored-leaf-readings.js';
 import { askBeforeLargeDownload, downloadBlob } from './text-download.js';
 import { normalizeAnnotationSets } from './annotation-state.js';
 import {
-  applySpecificRuleProvenance, savedFeatureColorEdits, savedResetTypeColors, savedSpecificRules
+  applySpecificRuleProvenance, savedFeatureColorEdits, savedSpecificRules
 } from './specific-color-rules.js';
 import { isLegendOrderEdited, recordedLegendColor } from './legend-svg.js';
 import { editorStateOfLegendEditLeaves, readLegendEditLeaves } from './legend-draft-rows.js';
@@ -431,15 +432,11 @@ export const buildLosatExecutionData = () => cloneJsonData(Object.fromEntries(
 /** @import { DepthFileSlots, DepthSlotFile } from './depth-track-state.js' */
 
 /** @import { EditorStateData, FallbackUiData, FeatureEditsData, OffsetData } from './history-snapshot.js' */
+/** @import { SavedPaletteFields } from './config-field-readers.js' */
 
 // A saved `ui` or `features` object (a Session's, a mode slice's, a History
 // snapshot's) has one unvalidated view, declared with History's fallback
 // readers (services/history-snapshot.js); these name the parts read here.
-/**
- * The saved palette values of a `ui` object as they are read: unvalidated.
- * @typedef {Pick<FallbackUiData, 'appliedPaletteName' | 'appliedPaletteColors' | 'pendingPaletteName'
- *   | 'pendingPaletteColors'>} SavedPaletteFields
- */
 /**
  * A saved `ui` object as `applyUiStateData` reads it: every leaf is
  * unvalidated until the line that reads it converts or matches it.
@@ -538,85 +535,13 @@ const paletteColorsFromDefinitions = (paletteName) => {
   return hasColorEntries(colors) ? normalizePaletteColors(cloneColors(colors)) : null;
 };
 
-// THE applied palette a Session saved with a drawing's Results
-// (`ui.appliedPaletteName`, `ui.appliedPaletteColors`), else the draft palette
-// the reader holds (`draft`: a drawing without Results, or a `ui` without it).
-// A queued palette (Instant Preview off) is the draft and drew no Result; the
-// committed request holds the applied one, which `gbdraw render --session`
-// reads (tests/fixtures/saved_rule_captions.json, `draft`). Load reads it for
-// the shown drawing (`restoreAppliedPaletteFromSession`, over the drawing's
-// palette) and for the drawn state of each drawing's saved Results
-// (`storedPalette`, over the config's).
-/**
- * @template {Record<string, string | null> | null} Colors
- * @param {SavedPaletteFields | null | undefined} ui
- * @param {{ name: string, colors: Colors }} draft
- * @returns {{ name: string, colors: Record<string, string | null> | Colors }}
- */
-const savedAppliedPalette = (ui, draft) => ({
-  name: String(ui?.appliedPaletteName || draft.name || 'default'),
-  colors: readPaletteColors(ui?.appliedPaletteColors).value ?? draft.colors
-});
-// The palette a stored drawing's saved Results were drawn with
-// (`savedAppliedPalette` over its config's palette).
-/**
- * @param {Readonly<Record<string, unknown>> | null | undefined} config
- * @param {SavedPaletteFields | null} resultUi The `ui` of the drawing's set (`storedSliceTypeColors`); null without one.
- */
-const storedPalette = (config, resultUi) => savedAppliedPalette(resultUi, {
-  name: String(config?.palette || ''),
-  colors: isPlainObject(config?.colors) ? /** @type {Record<string, string | null>} */ (config?.colors) : null
-});
-// The type colors of that palette (`appliedFeatureColors`: its colors with the
-// drawing's own Default colors over them). Load keys the rule rows of its
-// saved Results in them (`savedResultEdits`).
-/**
- * @param {Readonly<Record<string, unknown>> | null | undefined} config
- * @param {SavedPaletteFields | null} resultUi As for `storedPalette`.
- * @returns {Readonly<Record<string, string>>}
- */
-const storedFeatureColors = (config, resultUi) => {
-  const { name, colors } = storedPalette(config, resultUi);
-  return appliedFeatureColors({ paletteDefinitions: state.paletteDefinitions, appliedPaletteName: { value: name }, appliedPaletteColors: { value: colors } });
-};
-// The type colors a stored drawing may have written a reset rule in
-// (`savedResetTypeColors`): the colors its Results were drawn with
-// (`storedFeatureColors`), and those with the rows its palette held in the
-// release that wrote such rules. Load reads a rule an older Reset fill color
-// wrote by them (`savedSpecificRules`).
-/**
- * @param {Readonly<Record<string, unknown>> | null | undefined} config
- * @param {SavedPaletteFields | null} resultUi As for `storedPalette`.
- * @returns {() => readonly Readonly<Record<string, string>>[]}
- */
-const storedTypeColors = (config, resultUi) => () => savedResetTypeColors(
-  storedFeatureColors(config, resultUi), storedPalette(config, resultUi).name
-);
-
-// The `ui` a stored Result set saved with its request and Results (`storedPalette`).
-/** @param {{ ui?: unknown } | undefined} set @returns {SavedPaletteFields | null} */
-const setResultUi = (set) => (set && isPlainObject(set.ui) ? /** @type {SavedPaletteFields} */ (set.ui) : null);
-/**
- * A stored drawing's set as `storedSliceTypeColors` reads it: its request and
- * its `ui` (unvalidated); null when the drawing has no set.
- * @typedef {{ renderRequest?: unknown, ui?: unknown } | null} StoredSetPaletteSource
- */
-// The type colors a stored slice's v0.14.x Reset fill color rules are read in
-// (`savedResetTypeColors`, D-55), for the rule-row migration and the slice's
-// saved rules (`savedSpecificRules`): the applied palette of its set
-// (`ui.appliedPaletteName`, `ui.appliedPaletteColors`) when the set has a
-// request, with or without Results, else the slice's own palette (`config`).
-// A queued palette (Instant Preview off) is the draft and drew nothing; the
-// request was drawn in the applied one. Python's twin is
-// gbdraw/session_drawings.py::stored_slice_type_colors; both answer
-// tests/fixtures/sessions/legend-rule-row-id-vectors.json (`typeColorsOfSlice`).
-/**
- * @param {{ config: Readonly<Record<string, unknown>> | null | undefined, set: StoredSetPaletteSource }} slice
- * @returns {() => readonly Readonly<Record<string, string>>[]}
- */
-export const storedSliceTypeColors = ({ config, set }) => storedTypeColors(
-  config, set && isPlainObject(set.renderRequest) ? setResultUi(set) : null
-);
+// Load's readings of a stored drawing's palette (`storedFeatureColorsIn`,
+// `storedSliceTypeColorsIn` in services/config-field-readers.js) in the app's
+// palettes (`state.paletteDefinitions`).
+/** @type {ReturnType<typeof storedFeatureColorsIn>} */
+const storedFeatureColors = (config, resultUi) => storedFeatureColorsIn(state.paletteDefinitions)(config, resultUi);
+/** @type {ReturnType<typeof storedSliceTypeColorsIn>} */
+export const storedSliceTypeColors = (slice) => storedSliceTypeColorsIn(state.paletteDefinitions)(slice);
 // One Result that draws no feature: a drawing without Results or a catalog (`SavedDrawnResults`).
 /** @type {SavedDrawnResults['renderedFeaturesByResult']} */
 const NO_RESULT_FEATURES = Object.freeze([new Map()]);
