@@ -11,8 +11,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 const {
-  PYTHON_HELPER_FILE, expectedPyodideSnapshotKey, installRuntimePackages, keepPyodideSnapshot, openPyodideSnapshot,
-  pyodideSnapshotKey, runtimeWheelDownloads, snapshotEngine
+  PYODIDE_SNAPSHOT_KEY_MISMATCH, PYTHON_HELPER_FILE, expectedPyodideSnapshotKey, installRuntimePackages,
+  keepPyodideSnapshot, openPyodideSnapshot, pyodideSnapshotKey, runtimeWheelDownloads, snapshotEngine
 } = await import('../../gbdraw/web/js/workers/pyodide-snapshot.js');
 
 const bytes = (text) => new TextEncoder().encode(text);
@@ -106,18 +106,21 @@ test('the snapshot builder keys a snapshot as the Worker does, from the same sid
   }
 });
 
+// The sidecar is requested with the HTTP caching of the gbdraw wheel's
+// download (runtimeWheelDownloads), so a page that prefetched the boot files
+// serves it from its HTTP cache, and the key follows the wheel the Worker gets.
 test('the served snapshot restores with the key from the sidecar, and no wheel downloads', async () => {
   const { value, requests } = await openServed(await stateFor());
   assert.equal(value.restore.memory.length, 16);
   assert.equal(value.keepKey, null);
-  assert.ok(requests.some(([, url, cache]) => url === SIDECAR && cache === 'no-cache'));
+  assert.deepEqual(requests.filter(([, url]) => url === SIDECAR), [['GET', SIDECAR, 'default']]);
   assert.equal(requests.some(([, url]) => url.includes('.whl') && !url.includes('.inputs.json')), false);
 });
 
 test('a served snapshot of other runtime inputs is refused before its large files download', async () => {
   const requests = [];
   await assert.rejects(openServed(await stateFor(), { [SIDECAR]: sidecar('c'.repeat(64)) }, requests),
-    refusedWith(/another recipe, runtime, engine or helper source/));
+    refusedWith(new RegExp(`^${RegExp.escape(PYODIDE_SNAPSHOT_KEY_MISMATCH)}$`)));
   assert.deepEqual(requests.map(([, url]) => url).filter((url) => url.startsWith(FOLDER)), [`${FOLDER}state.json`]);
 });
 
