@@ -873,6 +873,61 @@
         "deletedEntries": []
       },
       "outcomes": []
+    },
+    {
+      "name": "a stroke color none (any case, with spaces) is read as none, the None choice of the stroke controls, which draws no stroke (OV-4495)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "X",
+            "originalCaption": "K",
+            "color": "#aaaaaa"
+          },
+          {
+            "caption": "tRNA",
+            "color": "#0000ff"
+          }
+        ],
+        "strokeOverrides": {
+          "X": {
+            "strokeColor": "none"
+          },
+          "tRNA": {
+            "strokeColor": " None ",
+            "strokeWidth": 2
+          }
+        }
+      },
+      "expected": {
+        "entries": [
+          {
+            "caption": "X",
+            "originalCaption": "K",
+            "color": "#aaaaaa"
+          },
+          {
+            "caption": "tRNA",
+            "color": "#0000ff"
+          }
+        ],
+        "strokeOverrides": {
+          "K": {
+            "strokeColor": "none"
+          },
+          "tRNA": {
+            "strokeColor": "none",
+            "strokeWidth": 2
+          }
+        }
+      },
+      "outcomes": [
+        {
+          "store": "strokeOverrides",
+          "fromKey": "X",
+          "toKey": "K",
+          "outcome": "moved"
+        }
+      ]
     }
   ],
   "outcomes": {

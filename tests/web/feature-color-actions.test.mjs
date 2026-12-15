@@ -23,6 +23,7 @@ const { createFeatureColorActions } = await import(
   pathToFileURL(join(tempDir, 'app', 'feature-editor', 'color-actions.js'))
 );
 const { getFeatureColorRuleHash } = await import(pathToFileURL(join(tempDir, 'services', 'feature-utils.js')));
+const { normalizeStrokeOverrideMap } = await import(pathToFileURL(join(tempDir, 'services', 'style-overrides.js')));
 const { buildLegendIntents, colorRuleLegendGroups, legendRowRules } = await import(pathToFileURL(join(tempDir, 'services', 'specific-color-rules.js')));
 
 assert.doesNotMatch(colorActionsSource, /serializeCleanSvg|results\.value\[[^\]]+\]\s*=/);
@@ -724,6 +725,11 @@ assert.deepEqual(featureStrokeOverrides[strokeKey], {
   originalStrokeColor: '#111111', originalStrokeWidth: 1, strokeColor: '#222222', strokeWidth: 2
 });
 assert.equal(strokeMutationCount, 0);
+// OV-4495: the None choice stores the color `none`, which Load reads as None.
+assert.equal(await actions.updateClickedFeatureStroke('none', null), true);
+assert.equal(featureStrokeOverrides[strokeKey].strokeColor, 'none');
+assert.deepEqual(normalizeStrokeOverrideMap({ [strokeKey]: featureStrokeOverrides[strokeKey] })[strokeKey],
+  featureStrokeOverrides[strokeKey], 'the None choice stores the override Load reads back');
 assert.equal(await actions.resetClickedFeatureStroke(), true);
 assert.equal(featureStrokeOverrides[strokeKey], undefined);
 assert.deepEqual([clickedFeature.value.strokeColor, clickedFeature.value.strokeWidth], ['#111111', 1],

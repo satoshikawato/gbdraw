@@ -41,6 +41,7 @@ const { displayedLegendRowColors, draftLegendRows } = await import(pathToFileURL
 const { createLegendStrokeActions } = await import(
   pathToFileURL(join(tempRoot, 'app', 'legend', 'stroke-actions.js'))
 );
+const { normalizeStrokeOverrideMap } = await import(pathToFileURL(join(tempRoot, 'services', 'style-overrides.js')));
 const { createLegendSortActions } = await import(
   pathToFileURL(join(tempRoot, 'app', 'legend', 'sort-actions.js'))
 );
@@ -352,6 +353,12 @@ const mockLegendEntry = (caption, color, x) => {
   assert.equal(dirtyMarks, strokeDirtyMarks);
   assert.equal(strokeActions.resetLegendEntryStroke(0), true);
   assert.deepEqual(state.legendStrokeOverrides, {});
+  // OV-4495: the None choice stores the color `none`, which Load reads as None.
+  assert.equal(strokeActions.setLegendEntryStrokeColorValue(0, 'none'), true);
+  assert.equal(state.legendStrokeOverrides.Beta.strokeColor, 'none');
+  assert.equal(normalizeStrokeOverrideMap(state.legendStrokeOverrides, { requireOverride: true }).Beta?.strokeColor, 'none',
+    'the None choice stores the stroke color Load reads back');
+  assert.equal(strokeActions.resetLegendEntryStroke(0), true);
   assert.equal(strokeActions.resetLegendEntryStroke(0), false);
   assert.equal(strokeActions.resetAllStrokes(), false);
   state.featureStrokeOverrides['record:0:feature:1'] = { strokeColor: '#222222' };
