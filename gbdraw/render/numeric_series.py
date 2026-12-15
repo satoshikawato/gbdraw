@@ -6,7 +6,9 @@ axis (``ScalarAxis``, whose style is the configurator's ``axis_style``). The thr
 configurator and data frame into that value, and ``numeric_series_plot`` picks the builder of a configurator's kind.
 The Circular and Linear drawers (``render/drawers/{circular,linear}/numeric_series.py``) read the value and nothing
 else, so what a track paints, what the Circular label placement reserves for it (its ink), the room both modes keep
-for its axis and its Legend rows come from one owner.
+for its axis and its Legend rows come from one owner. A GC content or skew track drawn as deviation reads its
+baseline and scale from its own windows, or, on records that share one circle, from the scales they share
+(``DeviationScales``).
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from typing import Literal
 from pandas import DataFrame
 
 from ..analysis.gc import gc_content_percent_df
+from ..analysis.skew import DeviationScales
 from ..configurators import DepthConfigurator, GcContentConfigurator, GcSkewConfigurator
 from ..layout.circular_ink import paint_shows
 from ..layout.scalar_axis import (
@@ -157,16 +160,29 @@ def depth_axis(config: DepthConfigurator, depth_df: DataFrame) -> ScalarAxis | N
     )
 
 
-def gc_content_series(config: GcContentConfigurator, gc_df: DataFrame) -> NumericSeriesPlot:
-    """A GC content track: the deviation of each window's content from the mean, or, in percent mode, the content
-    on its axis with the band frame."""
+def _deviation_track(
+    config: GcContentConfigurator | GcSkewConfigurator, gc_df: DataFrame, scales: DeviationScales | None
+) -> SeriesSamples | None:
+    """The samples of a GC content or skew track drawn as deviation: its column of ``gc_df`` about the baseline and
+    scale ``scales`` hold for that column, else about the column's own (``deviation_samples``)."""
+
+    if gc_df.empty:
+        return None
+    content = isinstance(config, GcContentConfigurator)
+    column = f"{config.dinucleotide} {'content' if content else 'skew'}"
+    scale = None if scales is None else scales.get(column)
+    return deviation_samples(gc_df[column], closes_at_record_end=content, scale=scale)
+
+
+def gc_content_series(
+    config: GcContentConfigurator, gc_df: DataFrame, scales: DeviationScales | None = None
+) -> NumericSeriesPlot:
+    """A GC content track: the deviation of each window's content from the mean (``scales``: the circle's), or, in
+    percent mode, the content on its axis with the band frame."""
 
     paint = config.series_paint
     if config.mode != "percent":
-        samples = None if gc_df.empty else deviation_samples(
-            gc_df[f"{config.dinucleotide} content"], closes_at_record_end=True
-        )
-        return NumericSeriesPlot(samples, paint, None, None, "")
+        return NumericSeriesPlot(_deviation_track(config, gc_df, scales), paint, None, None, "")
     axis_min, axis_max = _percent_bounds(config)
     plot_df = gc_content_percent_df(gc_df, dinucleotide=config.dinucleotide, min_percent=axis_min, max_percent=axis_max)
     return NumericSeriesPlot(
@@ -178,14 +194,13 @@ def gc_content_series(config: GcContentConfigurator, gc_df: DataFrame) -> Numeri
     )
 
 
-def gc_skew_series(config: GcSkewConfigurator, gc_df: DataFrame) -> NumericSeriesPlot:
-    """A GC skew track: the deviation of each window's skew from the mean, in the high colour above the baseline
-    and the low colour below it."""
+def gc_skew_series(config: GcSkewConfigurator, gc_df: DataFrame, scales: DeviationScales | None = None) -> NumericSeriesPlot:
+    """A GC skew track: the deviation of each window's skew from the mean (``scales``: the circle's), in the high
+    colour above the baseline and the low colour below it."""
 
-    samples = None if gc_df.empty else deviation_samples(
-        gc_df[f"{config.dinucleotide} skew"], closes_at_record_end=False
+    return NumericSeriesPlot(
+        _deviation_track(config, gc_df, scales), config.series_paint, None, None, config.dinucleotide
     )
-    return NumericSeriesPlot(samples, config.series_paint, None, None, config.dinucleotide)
 
 
 def depth_series(config: DepthConfigurator, depth_df: DataFrame) -> NumericSeriesPlot:
@@ -207,13 +222,16 @@ def depth_series(config: DepthConfigurator, depth_df: DataFrame) -> NumericSerie
     )
 
 
-def numeric_series_plot(config: NumericSeriesConfig, frame: DataFrame) -> NumericSeriesPlot:
-    """The series a track's configurator draws from ``frame``: the one place that maps a kind to its builder."""
+def numeric_series_plot(
+    config: NumericSeriesConfig, frame: DataFrame, scales: DeviationScales | None = None
+) -> NumericSeriesPlot:
+    """The series a track's configurator draws from ``frame``: the one place that maps a kind to its builder.
+    ``scales``: the deviation baselines and scales of the records drawn on one circle (``DeviationScales``)."""
 
     if isinstance(config, GcContentConfigurator):
-        return gc_content_series(config, frame)
+        return gc_content_series(config, frame, scales)
     if isinstance(config, GcSkewConfigurator):
-        return gc_skew_series(config, frame)
+        return gc_skew_series(config, frame, scales)
     return depth_series(config, frame)
 
 

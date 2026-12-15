@@ -37,6 +37,7 @@ from ...analysis.conservation import (
     conservation_track_gradient_colors,
 )
 from ...analysis.feature_density import FeatureDensityLayer
+from ...analysis.skew import DeviationScales
 from ..feature_density import (
     feature_density_color,
     feature_density_histogram_source,
@@ -1474,6 +1475,8 @@ class CircularTrackInkSources:
     # Each drawn GC content, GC skew and depth slot's data and settings, by slot id (``_slot_paint_data``): only
     # what a drawn slot paints with, not a depth track's label.
     slot_data: Mapping[str, SlotPaintData]
+    # The deviation scales of the records drawn on one circle; None: the record's own (``CircularRecordData``).
+    deviation_scales: DeviationScales | None
     # The record's feature density layers by track id: a heatmap slot paints its runs.
     feature_density: Mapping[str, FeatureDensityLayer] | None
     conservation_rings: Sequence[DrawnConservationRing] | None
@@ -1545,7 +1548,7 @@ def _slot_track_ink(
                 canvas_radius, record_length, float(slot.draw_width_px), _slot_norm_factor(slot, canvas_radius),
                 record_transform,
             )
-            plot = numeric_series_plot(data_config, data_df)
+            plot = numeric_series_plot(data_config, data_df, sources.deviation_scales)
             return CircularSlotInk(
                 tuple(circular_series_ink(plot, place)), fills_band=plot.frame is not None and plot.frame.paints_edges
             )
@@ -2783,8 +2786,10 @@ def _circular_series_slot(
     record_key: str,
     norm_factor_override: float,
     record_transform: RecordDisplayTransform | None,
+    deviation_scales: DeviationScales | None = None,
 ) -> CircularSeriesSlot:
-    """Where one record's numeric series track of a slot goes, and the ids that tag it."""
+    """Where one record's numeric series track of a slot goes, the ids that tag it, and the deviation scales of a GC
+    content or skew track whose records share one circle."""
 
     slot_id = str(resolved_slot.id)
     return CircularSeriesSlot(
@@ -2796,6 +2801,7 @@ def _circular_series_slot(
         slot_id=slot_id,
         slot_renderer=renderer,
         record_transform=record_transform,
+        deviation_scales=deviation_scales,
     )
 
 
@@ -2960,19 +2966,13 @@ def _draw_resolved_circular_slot(
     canvas: Drawing,
     resolved_slot: CircularResolvedSlot,
     *,
-    gb_record: SeqRecord,
+    record: CircularRecordData,
     canvas_config: CircularCanvasConfigurator,
     feature_config: FeatureDrawingConfigurator,
-    gc_df: DataFrame,
     gc_config: GcContentConfigurator,
     skew_config: GcSkewConfigurator,
-    depth_df: DataFrame | None,
     depth_config: DepthConfigurator | None,
     depth_tracks_by_index: Mapping[int, DepthTrackData] | None,
-    feature_density: Mapping[str, FeatureDensityLayer] | None,
-    conservation_rings: Sequence[DrawnConservationRing] | None,
-    conservation_min_identity: float,
-    dinucleotide_dataframes: dict[str, DataFrame] | None,
     gc_content_tick_font_size_override: float | None = None,
     feature_layers: FeatureBuildResult,
     render_context: CircularRecordRenderContext,
@@ -2986,7 +2986,8 @@ def _draw_resolved_circular_slot(
     record_transform: RecordDisplayTransform | None = None,
     record_key: str,
 ) -> Drawing:
-    """Draw one resolved circular slot of one record of the circle (the record alone, or one of several)."""
+    """Draw one resolved circular slot of ``record``, one record of the circle (the record alone, or one of several,
+    whose GC content and skew deviation then reads the scales they share)."""
     cfg = render_context.profile.config
     renderer = str(resolved_slot.renderer)
     # Radial layout always resolves a radius; float(None) already failed here before.
@@ -3000,8 +3001,8 @@ def _draw_resolved_circular_slot(
         return _draw_circular_annotation_slot(
             canvas,
             resolved_slot,
-            gb_record=gb_record,
-            record_length=circular_display_length(gb_record, record_transform),
+            gb_record=record.gb_record,
+            record_length=circular_display_length(record.gb_record, record_transform),
             canvas_config=canvas_config,
             annotation_layout=(annotation_track_layouts or {}).get(resolved_slot.id),
             annotation_labels=annotation_labels.get(resolved_slot.id, ()),
@@ -3034,7 +3035,7 @@ def _draw_resolved_circular_slot(
         )
         return add_record_group_on_canvas(
             canvas,
-            gb_record,
+            record.gb_record,
             canvas_config,
             feature_config,
             group_key=GroupKey(record_key, GroupKind.FEATURES, str(resolved_slot.id)),
@@ -3057,7 +3058,7 @@ def _draw_resolved_circular_slot(
         return _draw_circular_tick_slot(
             canvas,
             resolved_slot,
-            gb_record=gb_record,
+            gb_record=record.gb_record,
             canvas_config=canvas_config,
             precalculated_labels=precalculated_labels,
             use_slot_tick_options=use_slot_tick_options,
@@ -3066,7 +3067,7 @@ def _draw_resolved_circular_slot(
         )
 
     if renderer == "depth":
-        depth_source = _slot_depth_source(resolved_slot, depth_df, depth_config, depth_tracks_by_index)
+        depth_source = _slot_depth_source(resolved_slot, record.depth_df, depth_config, depth_tracks_by_index)
         if depth_source is None:
             return canvas
         selected_depth_df, selected_depth_config, _depth_track = depth_source
@@ -3074,7 +3075,7 @@ def _draw_resolved_circular_slot(
             logger.warning("Skipping circular depth slot '%s' because depth data are unavailable.", resolved_slot.id)
             return canvas
         return add_numeric_series_group_on_canvas(
-            canvas, "depth_content", gb_record, selected_depth_df, canvas_config, selected_depth_config,
+            canvas, "depth_content", record.gb_record, selected_depth_df, canvas_config, selected_depth_config,
             _circular_series_slot(
                 resolved_slot, renderer, GroupKind.DEPTH, record_key=record_key,
                 norm_factor_override=norm_factor_override, record_transform=record_transform,
@@ -3083,13 +3084,13 @@ def _draw_resolved_circular_slot(
 
     if renderer == "feature_density":
         return _draw_circular_feature_density_slot(
-            canvas, resolved_slot, feature_density, gb_record=gb_record, canvas_config=canvas_config,
+            canvas, resolved_slot, record.feature_density, gb_record=record.gb_record, canvas_config=canvas_config,
             render_context=render_context, norm_factor_override=norm_factor_override,
             record_key=record_key, record_transform=record_transform,
         )
 
     if renderer == "sequence_conservation":
-        ring = conservation_slot_ring(resolved_slot.params, conservation_rings)
+        ring = conservation_slot_ring(resolved_slot.params, record.conservation_rings)
         if ring is None:
             logger.warning(
                 "Skipping circular conservation slot '%s' because conservation data are unavailable.",
@@ -3098,12 +3099,12 @@ def _draw_resolved_circular_slot(
             return canvas
         return add_conservation_group_on_canvas(
             canvas,
-            gb_record,
+            record.gb_record,
             ring,
             canvas_config,
             inner_radius_px=float(resolved_slot.draw_inner_radius_px),
             outer_radius_px=float(resolved_slot.draw_outer_radius_px),
-            min_identity=float(conservation_min_identity),
+            min_identity=float(record.conservation_min_identity),
             record_index=annotation_record_index,
             record_transform=record_transform,
             group_key=GroupKey(record_key, GroupKind.CONSERVATION, str(resolved_slot.id)),
@@ -3114,9 +3115,9 @@ def _draw_resolved_circular_slot(
     if renderer == "dinucleotide_content":
         nt, slot_df, slot_gc_config = _slot_content_source(
             resolved_slot,
-            gc_df=gc_df,
+            gc_df=record.gc_df,
             gc_config=gc_config,
-            dataframes=dinucleotide_dataframes,
+            dataframes=record.dinucleotide_dataframes,
             tick_font_size_override=gc_content_tick_font_size_override,
         )
         if slot_df is None:
@@ -3127,20 +3128,21 @@ def _draw_resolved_circular_slot(
             )
             return canvas
         return add_numeric_series_group_on_canvas(
-            canvas, "gc_content_content", gb_record, slot_df, canvas_config, slot_gc_config,
+            canvas, "gc_content_content", record.gb_record, slot_df, canvas_config, slot_gc_config,
             _circular_series_slot(
                 resolved_slot, renderer, GroupKind.GC_CONTENT, record_key=record_key,
                 norm_factor_override=norm_factor_override, record_transform=record_transform,
+                deviation_scales=record.deviation_scales,
             ),
         )
 
     if renderer == "dinucleotide_skew":
         nt, slot_df, slot_skew_config = _slot_skew_source(
             resolved_slot,
-            gc_df=gc_df,
+            gc_df=record.gc_df,
             gc_config=gc_config,
             skew_config=skew_config,
-            dataframes=dinucleotide_dataframes,
+            dataframes=record.dinucleotide_dataframes,
         )
         if slot_df is None:
             logger.warning(
@@ -3150,10 +3152,11 @@ def _draw_resolved_circular_slot(
             )
             return canvas
         return add_numeric_series_group_on_canvas(
-            canvas, "gc_skew_content", gb_record, slot_df, canvas_config, slot_skew_config,
+            canvas, "gc_skew_content", record.gb_record, slot_df, canvas_config, slot_skew_config,
             _circular_series_slot(
                 resolved_slot, renderer, GroupKind.GC_SKEW, record_key=record_key,
                 norm_factor_override=norm_factor_override, record_transform=record_transform,
+                deviation_scales=record.deviation_scales,
             ),
         )
 
@@ -3857,6 +3860,7 @@ def _unit_track_ink_sources(
             feature_density=record.feature_density,
             profile=profile,
         ),
+        deviation_scales=record.deviation_scales,
         feature_density=record.feature_density,
         conservation_rings=record.conservation_rings,
         conservation_min_identity=record.conservation_min_identity,
@@ -4608,19 +4612,13 @@ def add_record_on_circular_canvas(
                 canvas = _draw_resolved_circular_slot(
                     canvas,
                     resolved_slot,
-                    gb_record=unit.record.gb_record,
+                    record=unit.record,
                     canvas_config=canvas_config,
                     feature_config=configurators.feature,
-                    gc_df=unit.record.gc_df,
                     gc_config=configurators.gc,
                     skew_config=configurators.skew,
-                    depth_df=unit.record.depth_df,
                     depth_config=configurators.depth,
                     depth_tracks_by_index=depth_tracks_by_index,
-                    feature_density=unit.record.feature_density,
-                    conservation_rings=unit.record.conservation_rings,
-                    conservation_min_identity=unit.record.conservation_min_identity,
-                    dinucleotide_dataframes=unit.record.dinucleotide_dataframes,
                     gc_content_tick_font_size_override=gc_content_tick_font_size_override,
                     feature_layers=_unit_feature_layers(feature_layers, unit_feature_keys, position),
                     render_context=render_context.on_circle(None if unit.transform is None else unit.transform.circle),

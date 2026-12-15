@@ -3,8 +3,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import NamedTuple
+from collections.abc import Iterable, Mapping, Sequence
+from typing import NamedTuple, TypeAlias
 
 import numpy as np
 import pandas as pd
@@ -110,9 +110,29 @@ def deviation_scale(series: Series) -> DeviationScale | None:
     return DeviationScale(mean, float((series - mean).abs().max()))
 
 
+# The deviation baseline and scale of each ``skew_df`` column, by column name, that the records drawn on one circle
+# share (``shared_deviation_scales``).
+DeviationScales: TypeAlias = Mapping[str, DeviationScale]
+
+
+def shared_deviation_scales(frames: Iterable[DataFrame]) -> dict[str, DeviationScale]:
+    """The deviation baseline and scale of each column of the ``skew_df`` frames of the records drawn on one circle,
+    read from the windows of them all (``deviation_scale``): each record's track then shows its own sign and size
+    against the others' (OV-4408). A column no window gives a value is left out."""
+
+    columns: dict[str, list[Series]] = {}
+    for frame in frames:
+        for column in frame.columns:
+            columns.setdefault(str(column), []).append(frame[column])
+    shared = {column: deviation_scale(pd.concat(parts, ignore_index=True)) for column, parts in columns.items()}
+    return {column: scale for column, scale in shared.items() if scale is not None}
+
+
 __all__ = [
     "DeviationScale",
+    "DeviationScales",
     "deviation_scale",
+    "shared_deviation_scales",
     "skew_df",
 ]
 

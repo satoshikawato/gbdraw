@@ -86,7 +86,7 @@ from gbdraw.analysis.protein_colinearity import (
     build_rbh_orthogroup_protein_blastp_comparisons,
     normalize_orthogroup_membership_mode,
 )
-from gbdraw.analysis.skew import skew_df
+from gbdraw.analysis.skew import shared_deviation_scales, skew_df
 from gbdraw.annotations import (
     ResolvedAnnotationBundle,
     read_annotation_options,
@@ -3562,8 +3562,9 @@ def _one_circle_drawing(
     feature_density_tracks: Sequence[FeatureDensityTrack] | None,
 ) -> CircularOneCircle | None:
     """The records of one circle as the drawing reads them: each drawn record's GC frames at the circle's window
-    and step, its feature density layers on the scale the drawn records share, and its transform placed on the
-    circle. None when the record has its circle to itself (no ``one_circle_inputs``)."""
+    and step, its GC content and skew deviation and its feature density layers on the scales the drawn records
+    share, and its transform placed on the circle. None when the record has its circle to itself (no
+    ``one_circle_inputs``)."""
 
     if one_circle_inputs is None:
         return None
@@ -3574,19 +3575,26 @@ def _one_circle_drawing(
         windows=[(window, step)] * len(drawn),
         transforms=[one_circle_inputs.transforms[index] for index in drawn],
     ), strict=True))
+    gc_frames = {
+        index: _circular_gc_frames(
+            one_circle_inputs.records[index], dinucleotide=dinucleotide, window=window, step=step, nts=nts,
+            circular=one_circle_inputs.transforms[index].is_circular,
+        )
+        for index in drawn
+    }
+    deviation_scales = shared_deviation_scales(
+        frame for _gc_df, frames in gc_frames.values() for frame in frames.values()
+    )
 
     def unit_data(record_index: int) -> CircularRecordData:
-        unit_record = one_circle_inputs.records[record_index]
-        gc_df, frames = _circular_gc_frames(
-            unit_record, dinucleotide=dinucleotide, window=window, step=step, nts=nts,
-            circular=one_circle_inputs.transforms[record_index].is_circular,
-        )
+        gc_df, frames = gc_frames[record_index]
         return CircularRecordData(
-            gb_record=unit_record,
+            gb_record=one_circle_inputs.records[record_index],
             gc_df=gc_df,
             dinucleotide_dataframes=frames,
             conservation_min_identity=conservation_min_identity,
             feature_density=density[record_index],
+            deviation_scales=deviation_scales,
         )
 
     circle_layout = one_circle_inputs.layout

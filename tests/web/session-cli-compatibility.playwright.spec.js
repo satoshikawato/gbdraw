@@ -545,10 +545,22 @@ test('Session CLI feature density tracks survive Web Generate', async ({ browser
   }
 });
 
+// OV-4408: the records of one circle draw their GC skew about one baseline and one scale, computed over every
+// record's windows. The Web's Generate draws the skew paths the CLI stored: a scale of each record's own windows on
+// either side moves the paths of both records (mito and lambda skew about different means).
+const skewPaths = content => {
+  const svg = new DOMParser().parseFromString(content, 'image/svg+xml').documentElement;
+  const path = d => d && d.trim().replace(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi, number => String(Math.round(Number(number) * 1e4) / 1e4));
+  return [...svg.querySelectorAll('[data-gbdraw-slot-renderer="dinucleotide_skew"]')].map(group => [
+    group.getAttribute('id').replace(/^track_slot_[0-9a-f]+_/, ''),
+    [...group.querySelectorAll('path')].map(item => `${item.getAttribute('fill')}|${path(item.getAttribute('d'))}`)
+  ]);
+};
+
 test('Session CLI one circle loads its layout, Generates the CLI figure, saves it, and Reset returns to the grid', async ({ browser }, testInfo) => {
   test.setTimeout(900_000);
   const file = await cli('circular', ['--gbk', mito, lambda, '--one_circle', '--one_circle_gap_degrees', '2.5',
-    '--one_circle_no_record_band'], testInfo, 'one-circle');
+    '--one_circle_no_record_band', '--skew'], testInfo, 'one-circle');
   const session = await readSessionFile(file);
   expect(shownSavedDrawing(session).renderRequest.layout).toMatchObject({
     recordLayout: 'one_circle', oneCircleGapDegrees: 2.5, oneCircleRecordBand: false
@@ -574,6 +586,9 @@ test('Session CLI one circle loads its layout, Generates the CLI figure, saves i
     await generateAndWaitForResult(run.page);
     const generated = (await snapshot(run.page)).selected;
     expect(await run.page.evaluate(svgSemantics, generated)).toEqual(await run.page.evaluate(svgSemantics, stored));
+    const storedSkew = await run.page.evaluate(skewPaths, stored);
+    expect(storedSkew.map(([id, paths]) => [id, paths.length])).toEqual([['gc_skew', 3], ['gc_skew__record_2', 3]]);
+    expect(await run.page.evaluate(skewPaths, generated)).toEqual(storedSkew);
 
     const saved = run.page.waitForEvent('download');
     const outcome = await evaluateWithRetainedPromise(run.page, async () => {
