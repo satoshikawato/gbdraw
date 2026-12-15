@@ -39,9 +39,10 @@
 // - a notice shown before a choice (Session loaded; the Region Annotations panel notice) shows in the chosen
 //   language (OV-2796, OV-3674); so do an open feature popup's Details rows and its record rotation section (OV-3676);
 // - in all 17 languages, in Circular and Linear (with a feature selected, a color rule, and then a File card's names
-//   block): every shown empty field shows its whole hint, judged by app/field-hint.js hintFit (OV-3901), and every
-//   shown button keeps its label inside its box (OV-4013; a label that the truncate rule ends with an ellipsis counts
-//   by that element's box);
+//   block): no shown text from the shown language's catalog is cut (a field's hint, judged by app/field-hint.js
+//   textFit, OV-3901; a select's shown option; a text ended with an ellipsis; a text leaving its box or its button,
+//   OV-4013, OV-4014), and a cut user text shows whole on pointer and focus through app/field-hint.js (OV-4016);
+//   the same with a Depth series shown in Circular and in Linear (OV-4284);
 // - storage that throws, or a catalog that fails to load, leaves English.
 // - in every language, the "Suggest a translation fix" link beside the menu is
 //   named in that language (English where the catalog has no entry), opens a
@@ -57,7 +58,7 @@ const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { answerChoicePrompt, evaluateWithRetainedPromise, generateAndWaitForResult, openApp } = require('./helpers/app-lifecycle.cjs');
 const { circularFileInput } = require('./helpers/circular-inputs.cjs');
-const { offerTab } = require('./helpers/drawing-bar.cjs');
+const { drawingIds, drawingTab, offerTab, takeLinearOffer } = require('./helpers/drawing-bar.cjs');
 
 test.use({ actionTimeout: 20_000, locale: 'ja-JP', viewport: { width: 1280, height: 800 } });
 
@@ -560,16 +561,9 @@ test('Thai shows its catalog in the header and the rail, in a Thai font and at 1
 // finished at once, not awaited: with a trace recording, as on a CI retry, they never end and the test timed out.
 const definitionStyleFit = (page) => evaluateWithRetainedPromise(page, async () => {
   document.getAnimations().filter((animation) => animation instanceof CSSTransition).forEach((animation) => animation.finish());
-  // A field's hint is judged by hintFit of app/field-hint.js, the rule that shows a cut hint's tooltip.
-  const { hintFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
-  // A word of a box: its text's width against the box's width inside its padding and border.
-  const overflows = (box) => {
-    const style = getComputedStyle(box);
-    const range = document.createRange();
-    range.selectNodeContents(box);
-    const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    return range.getBoundingClientRect().width > room + 0.5 || box.scrollWidth > box.clientWidth;
-  };
+  // A field's hint and a box's word are judged by textFit of app/field-hint.js, the rule that shows a cut text's
+  // tooltip: the text's width against the box's width inside its padding and border.
+  const { textFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
   const misfits = [];
   const blocks = [...document.querySelectorAll('details[data-definition-line-style]')].filter((block) => block.getClientRects().length > 0);
   for (const block of blocks) {
@@ -580,7 +574,7 @@ const definitionStyleFit = (page) => evaluateWithRetainedPromise(page, async () 
       const box = field.getBoundingClientRect();
       if (box.left < edge.left - 0.5 || box.right > edge.right + 0.5) misfits.push(`${part} outside`);
       const text = field.matches('input') ? field.placeholder : field.textContent.trim();
-      if (text && (field.matches('input') ? hintFit(field)?.cut === true : overflows(field))) misfits.push(`${part} cut ${text}`);
+      if (text && textFit(field)?.cut === true) misfits.push(`${part} cut ${text}`);
     }
   }
   return { rows: blocks.length, misfits: [...new Set(misfits)] };
@@ -657,73 +651,182 @@ test('a Linear definition line Style row holds its hints and Color state in ever
   expect(errors).toEqual([]);
 });
 
-// The shown empty fields whose hint is cut, each as "<field>: "<hint>" needs <n> px, room <n> px", after every section
-// and File card is opened. The judge is hintFit of app/field-hint.js, imported from the page (the module instance the
-// app runs): the rule that shows a cut hint's tooltip, with the measured spin and clear-button room.
-const cutHints = (page) => evaluateWithRetainedPromise(page, async () => {
+// Every shown text that is cut, after every section and File card is opened, each as
+// "<kind> <source> "<text>" over <n> px :: <element>". One rule: a text from the shown language's catalog (a value of
+// its catalog or an English key) is never cut, and user content is cut only where app/field-hint.js shows it whole on
+// pointer and keyboard focus. A text that fills a catalog template's `{name}` places is catalog text when some template
+// it matches holds only numbers or whole catalog strings in them ("12 (auto)"), and user content when each holds a
+// user text, which gives it its length (a file name, a record ID). Kinds: `hint` (a field's hint) and `option` (a select's
+// shown option), judged by textFit of app/field-hint.js, imported from the page (the module instance the app runs);
+// `ellipsis` (a text that a clipping box ends with an ellipsis); `covered` (a field sized by its hint that leaves its row
+// or meets another cell of it); `spill` (a text leaving its box: the content box of its
+// nearest block, and of its button, where a text that a box ends with an ellipsis counts by that box, OV-4013). A box's
+// content box is its unrounded border box (`getBoundingClientRect`) less its borders and padding: `clientWidth` is
+// rounded to whole pixels while a text's edges are not.
+const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
   document.querySelectorAll('details:not(.action-menu), [data-linear-source-fold]').forEach((details) => { details.open = true; });
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   document.getAnimations().filter((animation) => animation instanceof CSSTransition).forEach((animation) => animation.finish());
-  const { hintFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
-  return [...document.querySelectorAll('input[placeholder]')].flatMap((field) => {
-    const fit = field.closest('svg') ? null : hintFit(field);
-    return fit?.cut ? [`${field.getAttribute('aria-label') || field.placeholder}: "${field.placeholder}" needs ${fit.hint.toFixed(1)} px, room ${fit.room.toFixed(1)} px`] : [];
-  });
-});
-
-// The shown buttons whose label is wider than the button's content box (its width less borders and padding), each as
-// "<label> (<name>) spills <n> px". The label is the text and icons the button holds; a text cut by the shared
-// `truncate` rule (overflow hidden, ending with an ellipsis) is drawn inside its own box, so that box counts (OV-4013).
-const spilledLabels = (page) => page.evaluate(() => {
-  const clipsWithEllipsis = (style) => style.textOverflow === 'ellipsis' && style.overflowX !== 'visible';
-  const extent = (node) => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      if (!node.data.trim()) return [];
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      return [range.getBoundingClientRect()];
-    }
-    if (!(node instanceof Element)) return [];
-    const style = getComputedStyle(node);
-    if (style.display === 'none') return [];
-    const box = node.getBoundingClientRect();
-    return clipsWithEllipsis(style) ? [box] : [box, ...[...node.childNodes].flatMap(extent)];
+  const { textFit, cutTextHolder } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
+  const normal = (text) => String(text || '').replace(/\s+/g, ' ').trim();
+  const texts = new Set();
+  const templates = [];
+  const add = (value) => {
+    const text = normal(value);
+    if (!text) return;
+    if (/\{\w+\}/.test(text)) {
+      templates.push(new RegExp(`^${text.split(/\{\w+\}/).map((part) => part.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&')).join('(.+)')}$`));
+    } else texts.add(text);
   };
-  return [...document.querySelectorAll('button, [role="button"]')].flatMap((button) => {
-    if (button.closest('svg') || !button.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return [];
-    const style = getComputedStyle(button);
-    const rects = clipsWithEllipsis(style) ? [] : [...button.childNodes].flatMap(extent).filter((rect) => rect.width > 0);
-    if (!rects.length) return [];
-    const left = button.getBoundingClientRect().left + button.clientLeft + parseFloat(style.paddingLeft);
-    const right = left + button.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const spill = Math.max(0, left - Math.min(...rects.map((rect) => rect.left)))
-      + Math.max(0, Math.max(...rects.map((rect) => rect.right)) - right);
-    return spill > 0.5 ? [`"${button.textContent.trim()}" (${button.getAttribute('aria-label') || button.title}) spills ${spill.toFixed(1)} px`] : [];
-  });
+  const catalog = async (tag) => (await import(new URL(`js/utils/i18n-catalogs/${tag}.js`, document.baseURI).href)).default;
+  // English keys, without their context.
+  for (const key of Object.keys(await catalog('de'))) add(key.split('\u0004').pop());
+  const language = document.documentElement.lang;
+  if (language !== 'en') {
+    for (const value of Object.values(await catalog(language))) (typeof value === 'string' ? [value] : Object.values(value)).forEach(add);
+  }
+  // A number as the catalog's parameters show it: a sign, digits and separators, then a unit of up to three letters
+  // ("12.5 px", "120 bp", "−3 %").
+  const number = /^[+\-\u2212]?\p{Nd}[\p{Nd}\s.,:%\u00d7]*\p{L}{0,3}$/u;
+  const catalogFill = (value) => number.test(value) || texts.has(normal(value));
+  const source = (text) => (texts.has(text)
+    || templates.some((pattern) => pattern.exec(text)?.slice(1).every(catalogFill)) ? 'catalog' : 'user');
+  // Screen-reader-only text is not shown; a box squeezed to nothing still is, so a text it cuts to nothing is judged.
+  const shown = (element) => element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    && !element.closest('.sr-only');
+  const contentBox = (element) => {
+    const style = getComputedStyle(element);
+    const box = element.getBoundingClientRect();
+    const left = box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+    return { left, right: box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight) };
+  };
+  const clipsWithEllipsis = (element) => {
+    const style = getComputedStyle(element);
+    return style.textOverflow === 'ellipsis' && style.overflowX !== 'visible';
+  };
+  const describe = (element) => [element, element.parentElement].filter(Boolean).map((part) => part.tagName.toLowerCase()
+    + (part.getAttribute('aria-label') ? `[${part.getAttribute('aria-label').slice(0, 40)}]` : '')
+    + (typeof part.className === 'string' && part.className ? `.${part.className.trim().split(/\s+/).slice(0, 3).join('.')}` : '')).join(' < ');
+  // A user text that app/field-hint.js shows whole: its element's holder is cut with this very text.
+  const shownWhole = (element, text) => {
+    const holder = cutTextHolder(element);
+    const fit = holder ? textFit(holder) : null;
+    return fit?.cut === true && fit.text === text;
+  };
+  const cut = [];
+  const judge = (kind, element, text, over) => {
+    const from = source(text);
+    if (from === 'user' && kind !== 'spill' && shownWhole(element, text)) return;
+    cut.push(`${kind} ${from} "${text}" over ${over.toFixed(1)} px :: ${describe(element)}`);
+  };
+  for (const element of document.querySelectorAll('body *')) {
+    if (element.closest('svg') || !shown(element)) continue;
+    if (element.matches('input, select')) {
+      const fit = textFit(element);
+      if (fit?.cut) judge(element.matches('input') ? 'hint' : 'option', element, normal(fit.text), fit.width - fit.room);
+    } else if (clipsWithEllipsis(element)) {
+      const text = normal(element.textContent);
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const extent = range.getBoundingClientRect();
+      const box = contentBox(element);
+      const over = Math.max(box.left - extent.left, extent.right - box.right);
+      if (text && over > 0.5) judge('ellipsis', element, text, over);
+    }
+  }
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    if (!node.data.trim() || !parent || parent.closest('svg, option, select, script, style, template') || !shown(parent)) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    let extent = range.getBoundingClientRect();
+    if (extent.width < 1) continue;
+    // A text that a box ends with an ellipsis is drawn inside that box: it counts by the outermost such box.
+    let clipped = null;
+    for (let element = parent; element && element !== document.body; element = element.parentElement) {
+      if (clipsWithEllipsis(element)) clipped = element;
+    }
+    if (clipped) extent = clipped.getBoundingClientRect();
+    let block = parent;
+    while (block.parentElement && getComputedStyle(block).display === 'inline') block = block.parentElement;
+    const button = parent.closest('button, [role="button"]');
+    for (const box of new Set([...(clipped ? [] : [block]), ...(button ? [button] : [])])) {
+      const room = contentBox(box);
+      const over = Math.max(room.left - extent.left, extent.right - room.right);
+      if (over > 0.5) judge('spill', box, normal(clipped ? clipped.textContent : node.data), over);
+    }
+  }
+  // A field that takes its hint's width (`.hint-width-field`) stays inside its row (the grid or flex box its cell is in)
+  // and off the row's other cells; else a neighbour covers its hint (OV-4265). A field with no row inside its scroll
+  // area stays inside that area, which has no other cells: the pane around the area is not its row, nor the pane's bars
+  // its cells (OV-4281), and a field wider than the area hides its hint's end under the area's edge.
+  const scrolls = (element) => /auto|scroll/.test(getComputedStyle(element).overflowY);
+  for (const field of document.querySelectorAll('.hint-width-field > :is(input, select)')) {
+    if (!shown(field)) continue;
+    let cell = field.parentElement;
+    while (cell.parentElement && !scrolls(cell) && !/grid|flex/.test(getComputedStyle(cell.parentElement).display)) cell = cell.parentElement;
+    const row = scrolls(cell) ? cell : cell.parentElement;
+    if (!row) continue;
+    const box = field.getBoundingClientRect();
+    const room = contentBox(row);
+    const overlaps = [...(row === cell ? [] : row.children)].filter((other) => other !== cell && shown(other)).map((other) => {
+      const near = other.getBoundingClientRect();
+      return near.top < box.bottom - 0.5 && box.top < near.bottom - 0.5 ? Math.min(box.right, near.right) - Math.max(box.left, near.left) : 0;
+    });
+    const over = Math.max(room.left - box.left, box.right - room.right, ...overlaps);
+    const text = normal(field instanceof HTMLSelectElement ? field.selectedOptions[0]?.textContent : field.placeholder);
+    if (over > 0.5) cut.push(`covered ${source(text)} "${text}" over ${over.toFixed(1)} px :: ${describe(field)}`);
+  }
+  return [...new Set(cut)];
 });
 
-// In every UI language, every shown empty field shows its whole hint and every shown button keeps its label inside its
-// box (a label that the truncate rule ends with an ellipsis counts by that element's box), in
+// In every UI language, no shown text from the catalog is cut (a field's hint, a select's shown option, a text ended with
+// an ellipsis, a text leaving its box or its button, a field sized by its hint that its neighbour covers), and a cut user
+// text (the fr Add key select's "gene", a Session title) shows whole on pointer and keyboard focus through
+// app/field-hint.js (`cutTexts`), in
 // Circular (a new drawing) and in Linear (a Gallery Session, its Preview feature search toolbar shown, with one feature
 // selected and the selection's Legend name cleared, and one color rule, whose row adds a Legend name field; the app's
 // Python checks a new rule's pattern, so the rule is added once the Session has loaded), then with the File card's
-// names block shown (a File-level Organism set). A miss names the language, mode, field or button, and the hint's need
-// and room or the label's spill (OV-3901, OV-4010, OV-4013).
-test('every shown empty field shows its whole hint, and every shown button keeps its label inside its box, in every language, in Circular and Linear', async ({ page }) => {
+// names block shown (a File-level Organism set) and the drawer's Legend tab with the first entry's stroke options open.
+// Both modes show one feature density track and the custom track stack,
+// so each track slot's geometry fields show their automatic values (a Linear features slot's height and spacing, a
+// Circular slot's inner and outer gap). A miss names the language, mode, kind, source, text, how far it is cut and its
+// element (OV-3901, OV-4010, OV-4013, OV-4014, OV-4016, OV-4272, OV-4273, OV-4274).
+test('no shown catalog text is cut, and a cut user text shows whole on pointer and focus, in every language, in Circular and Linear', async ({ page }) => {
   test.setTimeout(240_000);
   await openApp(page);
   const tags = await menu(page).locator('option').evaluateAll((options) => options.map((option) => option.value));
   expect(tags).toHaveLength(17);
   const cut = [];
+  /** @param {'circular' | 'linear'} mode */
+  const showTrackSlots = async (mode) => {
+    await page.evaluate(() => document.querySelectorAll('details:not(.action-menu)').forEach((details) => { details.open = true; }));
+    const toggle = page.locator(`button[aria-controls="${mode}-custom-track-slots-panel"]`);
+    if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+    await page.locator(`#${mode}-custom-track-slots-panel`).locator('..').getByLabel('Use custom stack', { exact: true }).check();
+    // Circular gaps sit under each row's Gaps disclosure, which `cutTexts` opens.
+    await expect(page.locator('.track-slot-pixel-field > input')).not.toHaveCount(0);
+  };
   const count = async (mode) => {
     for (const tag of tags) {
       await menu(page).selectOption(tag);
       await expect.poll(() => pageLanguage(page)).toBe(tag);
-      cut.push(...[...await cutHints(page), ...await spilledLabels(page)].map((miss) => `${tag} ${mode} ${miss}`));
+      cut.push(...(await cutTexts(page)).map((miss) => `${tag} ${mode} ${miss}`));
     }
     await menu(page).selectOption('en');
     await expect.poll(() => pageLanguage(page)).toBe('en');
   };
+  // One feature density track, so its card and its track slot row are judged too (OV-4272, OV-4274).
+  const addDensityTrack = async () => {
+    await page.getByRole('button', { name: 'Add feature density track', exact: true }).click();
+    await expect(page.locator('div[data-feature-density-track]')).toHaveCount(1);
+  };
+  await showTrackSlots('circular');
+  await addDensityTrack();
+  // One feature visibility rule, so its card's captions and fields are judged too (OV-4280).
+  await page.getByRole('button', { name: 'Add feature visibility rule', exact: true }).click();
+  await expect(page.getByLabel('Visibility rule 1 qualifier', { exact: true })).toHaveCount(1);
   await count('Circular');
   await page.locator('input[accept*=".gbdraw"]').setInputFiles(join(process.cwd(), 'gbdraw/web/gallery/sessions/lambda_basic_linear.gbdraw'));
   await page.waitForFunction(() => !window.__GBDRAW_APP__.sessionImportPending && window.__GBDRAW_APP__.results.length > 0
@@ -735,21 +838,357 @@ test('every shown empty field shows its whole hint, and every shown button keeps
     app.selectedFeatureAnchorId = id;
   });
   await page.getByLabel('Selected feature legend name', { exact: true }).fill('');
-  await cutHints(page);
+  await cutTexts(page);
   await page.getByLabel('Qualifier name', { exact: true }).fill('product');
   await page.getByLabel('New color rule pattern', { exact: true }).fill('xyz');
   await page.getByRole('button', { name: 'Add color rule', exact: true }).click();
   // The rule colors no drawn feature of the one Result shown: Color Rule Not Shown asks first (OV-4245).
   await answerChoicePrompt(page, 'Color Rule Not Shown', 'anyway');
   await expect(page.getByLabel(/^Color rule \d+ legend name$/).last()).toHaveValue('', { timeout: 60_000 });
+  await showTrackSlots('linear');
+  await addDensityTrack();
   await count('Linear');
   await page.evaluate(() => {
     const app = window.__GBDRAW_APP__;
     app.setLinearSourceDefaultDefinition(app.linearSourceGroups[0], 'x');
   });
   await expect(page.getByLabel('Default subtitle for file 1', { exact: true })).toBeVisible();
+  const drawer = page.locator('.right-drawer');
+  await page.locator('.drawer-toggle').click();
+  await drawer.locator('[aria-controls="right-drawer-panel-legend"]').click();
+  await drawer.locator('[data-legend-drawer-row]').first().getByRole('button', { name: /^Stroke options for / }).click();
+  await expect(drawer.getByRole('spinbutton', { name: /^Legend stroke width for / })).toHaveCount(1);
   await count('Linear File names');
   expect(cut).toEqual([]);
+});
+
+// The same rule (`cutTexts`) with a Depth series shown, in every UI language: a GenBank record and a signed bedGraph in
+// a Circular drawing, then in a Linear one, whose sequence card shows its record selector, its definition line's
+// visibility selects, the series' title and its Negative color (OV-4284).
+test('no shown catalog text is cut, and a cut user text shows whole, in every language with a Depth series shown', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { showDrawing } = require('./helpers/drawing-bar.cjs');
+  const files = {
+    genbankText: readFileSync(join(process.cwd(), 'tests/test_inputs/BGC0000708.gbk'), 'utf8'),
+    signalText: 'BGC0000708\t0\t20000\t-1.5\nBGC0000708\t20000\t40579\t2\n'
+  };
+  await openApp(page);
+  const tags = await menu(page).locator('option').evaluateAll((options) => options.map((option) => option.value));
+  expect(tags).toHaveLength(17);
+  const cut = [];
+  for (const mode of ['Circular', 'Linear']) {
+    await menu(page).selectOption('en');
+    await expect.poll(() => pageLanguage(page)).toBe('en');
+    if (mode === 'Circular') {
+      await evaluateWithRetainedPromise(page, async ({ genbankText, signalText }) => {
+        const app = window.__GBDRAW_APP__;
+        app.setCircularInputType('gb');
+        const inputs = await import('./js/services/drawing/inputs.js');
+        const { state } = await import('./js/state.js');
+        const slice = state.activeDrawing().slices.inputs;
+        const card = inputs.createCircularSource();
+        inputs.addCircularSource(slice, card);
+        inputs.bindCircularSourceFile(state.inputFiles, slice, card.uid, 'gb', new File([genbankText], 'BGC0000708.gbk', { type: 'text/plain', lastModified: 1 }));
+        app.setCircularDepthFile(0, new File([signalText], 'signal.bedgraph', { type: 'text/plain', lastModified: 2 }));
+        await window.Vue.nextTick();
+      }, files);
+    } else {
+      await showDrawing(page, { kind: 'linear' });
+      await evaluateWithRetainedPromise(page, async ({ genbankText, signalText }) => {
+        const app = window.__GBDRAW_APP__;
+        app.setLinearSeqPrimaryFile(0, 'gb', new File([genbankText], 'BGC0000708.gbk', { type: 'text/plain', lastModified: 1 }));
+        app.setLinearDepthFile(app.linearSeqs[0], 0, new File([signalText], 'signal.bedgraph', { type: 'text/plain', lastModified: 2 }));
+        await window.Vue.nextTick();
+      }, files);
+    }
+    await expect(page.getByRole('checkbox', { name: 'Shared Y-axis', exact: true, includeHidden: true })).toHaveCount(1);
+    for (const tag of tags) {
+      await menu(page).selectOption(tag);
+      await expect.poll(() => pageLanguage(page)).toBe(tag);
+      cut.push(...(await cutTexts(page)).map((miss) => `${tag} ${mode} ${miss}`));
+    }
+  }
+  expect(cut).toEqual([]);
+  // A visibility row's name wraps at its words before its list leaves the name's line: in English at the narrowest
+  // sidebar (240 px) each list stays beside its name, as before the lists took their option's width.
+  await menu(page).selectOption('en');
+  await expect.poll(() => pageLanguage(page)).toBe('en');
+  await evaluateWithRetainedPromise(page, async () => {
+    window.__GBDRAW_APP__.sidebarWidth = 240;
+    await window.Vue.nextTick();
+    await document.fonts.ready;
+  });
+  const rows = await page.locator('select[id^="linear-label-visibility-"]').evaluateAll((selects) => selects.map((select) => {
+    // The row is the select's nearest div; its first child is the name.
+    const name = /** @type {Element} */ (/** @type {Element} */ (select.closest('div')).firstElementChild).getBoundingClientRect();
+    return `${select.id} ${select.getBoundingClientRect().top < name.bottom ? 'beside' : 'under'} its name`;
+  }));
+  expect(rows.length).toBeGreaterThan(0);
+  expect(rows.filter((row) => row.endsWith('under its name'))).toEqual([]);
+});
+
+// OV-4016: a user text cut with an ellipsis (a Session title too long for the header's button, a select's shown value)
+// shows whole in the house tooltip on pointer and on keyboard focus, through app/field-hint.js; Escape hides it. The
+// default title is catalog text: its button takes its width, so it is never cut and shows no tooltip.
+test('a cut Session title or select value shows whole in the house tooltip on pointer and on keyboard focus', async ({ page }) => {
+  await openApp(page);
+  const tip = page.locator('.ui-tooltip');
+  const title = page.locator('.app-session-button');
+  await title.focus();
+  await expect.soft(tip, 'the default title is whole: no tooltip').toHaveCount(0);
+  const long = 'A Session title much longer than the header button holds';
+  await page.evaluate((text) => { window.__GBDRAW_APP__.sessionTitle = text; }, long);
+  await expect(title).toContainText(long);
+  await title.evaluate((button) => button.blur());
+  await title.focus();
+  await expect.soft(tip, 'keyboard focus on the cut title shows it whole').toHaveText(long);
+  await page.keyboard.press('Escape');
+  await expect.soft(tip, 'Escape hides the tooltip').toHaveCount(0);
+  await title.evaluate((button) => button.blur());
+  await page.mouse.move(0, 0);
+  await title.locator('i').hover();
+  await expect.soft(tip, 'the pointer on the title\'s pencil shows it whole').toHaveText(long);
+  await title.locator('span').hover();
+  await expect.soft(tip, 'and so does the pointer on its text').toHaveText(long);
+  await page.mouse.move(0, 0);
+  await expect.soft(tip, 'the pointer gone: no tooltip').toHaveCount(0);
+  await page.evaluate(() => document.querySelectorAll('details:not(.action-menu)').forEach((details) => { details.open = true; }));
+  const key = page.getByLabel('Add key', { exact: true }).first();
+  await key.selectOption('gene');
+  await key.evaluate((select) => { select.style.width = '3rem'; });
+  await key.hover();
+  await expect.soft(tip, 'the pointer on a select cut to its value shows the value whole').toHaveText('gene');
+  await key.evaluate((select) => { select.style.width = ''; });
+  await page.mouse.move(0, 0);
+  await key.hover();
+  await expect.soft(tip, 'a select that shows its whole value shows no tooltip').toHaveCount(0);
+});
+
+// A file name or a record ID cut with an ellipsis (user content, `data-cut-text`) shows whole in the same house
+// tooltip, with no title: on pointer on the text, and on keyboard focus of the row that holds it (the File card's
+// header line; a record row's checkbox, whose label holds the ID; a record card's topology checkbox, which names the
+// ID through aria-describedby). Soft checks, so a run on a base where these texts
+// have only a title lists every miss (OV-4016).
+test('a cut file name or record ID shows whole in the house tooltip on pointer and on keyboard focus of its row', async ({ page }) => {
+  await openApp(page);
+  const tip = page.locator('.ui-tooltip');
+  const name = `${'a-genbank-file-name-much-longer-than-its-row-'.repeat(3)}.gb`;
+  const ids = [1, 2].map((n) => `A_RECORD_ID_MUCH_LONGER_THAN_THE_RECORD_LIST_ROW_HOLDS_${'X'.repeat(40)}_${n}`);
+  // An ID with no break point stays inside the tooltip's box, and the box inside the window (OV-4018).
+  const tipFits = () => tip.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return { textInsideBox: element.scrollWidth <= element.clientWidth,
+      boxInsideWindow: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight };
+  });
+  const fits = { textInsideBox: true, boxInsideWindow: true };
+  const record = (id) => [`LOCUS       ${id} 120 bp    DNA     linear   SYN 30-SEP-2026`, 'DEFINITION  cut text fixture.',
+    `ACCESSION   ${id}`, `VERSION     ${id}`, 'FEATURES             Location/Qualifiers', '     source          1..120',
+    'ORIGIN', `        1 ${'acgtacgtac '.repeat(6).trim()}`, `       61 ${'acgtacgtac '.repeat(6).trim()}`, '//', ''].join('\n');
+  await circularFileInput(page, 'gb').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(ids.map(record).join('')) });
+  const header = page.locator('summary:has(.file-card-chip)').first();
+  const file = header.locator('.file-card-chip .truncate');
+  await expect(file).toHaveText(name);
+  expect(await file.evaluate((element) => element.scrollWidth > element.clientWidth), 'the file name is cut').toBe(true);
+  await expect.soft(header.locator('[title]'), 'the cut file name has no title').toHaveCount(0);
+  await file.hover();
+  await expect.soft(tip, 'the pointer on a cut file name shows it whole').toHaveText(name);
+  await page.mouse.move(0, 0);
+  await header.focus();
+  await expect.soft(tip, 'keyboard focus on the File card\'s header line shows its cut file name whole').toHaveText(name);
+  await header.evaluate((summary) => summary.blur());
+  // A record's Topology and display start card: no focusable element holds its ID, so its topology checkbox names
+  // the ID (`aria-describedby`), and keyboard focus on the checkbox shows the cut ID whole. A mouse click also
+  // focuses the checkbox, but shows no tooltip: a described text shows on keyboard focus only.
+  await page.evaluate(() => document.querySelectorAll('details:not(.action-menu)').forEach((details) => { details.open = true; }));
+  const display = page.locator('[data-record-rotation]').first();
+  const displayId = display.locator('[data-cut-text]').first();
+  await expect(displayId).toHaveText(ids[0]);
+  expect(await displayId.evaluate((element) => element.scrollWidth > element.clientWidth), 'the card\'s record ID is cut').toBe(true);
+  const topology = display.getByRole('checkbox');
+  const checked = await topology.isChecked();
+  await topology.click();
+  await topology.click();
+  await expect(topology).toBeChecked({ checked });
+  await page.mouse.move(0, 0);
+  await expect(topology).toBeFocused();
+  await expect.soft(tip, 'a mouse click on the topology checkbox shows no tooltip').toHaveCount(0);
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(topology).toBeFocused();
+  await expect.soft(tip, 'keyboard focus on the topology checkbox shows the cut record ID it describes whole')
+    .toContainText(ids[0]);
+  expect.soft(await tipFits(), 'the record ID shown on focus stays inside the tooltip').toEqual(fits);
+  await topology.evaluate((checkbox) => checkbox.blur());
+  await expect.soft(tip, 'the focus gone: no tooltip').toHaveCount(0);
+  await page.locator('[data-record-list-open=circular]').click();
+  const row = page.locator('[data-record-list-rows] label').first();
+  await expect(row).toHaveText(ids[0]);
+  expect(await row.locator('span').evaluate((element) => element.scrollWidth > element.clientWidth), 'the record ID is cut').toBe(true);
+  await expect.soft(row.locator('span'), 'the cut record ID has no title').not.toHaveAttribute('title');
+  await row.locator('span').hover();
+  await expect.soft(tip, 'the pointer on a cut record ID shows it whole').toHaveText(ids[0]);
+  expect.soft(await tipFits(), 'the record ID shown on pointer stays inside the tooltip').toEqual(fits);
+  await page.mouse.move(0, 0);
+  await expect.soft(tip, 'the pointer gone: no tooltip').toHaveCount(0);
+  await row.locator('input').focus();
+  await expect.soft(tip, 'keyboard focus on the row\'s checkbox shows its cut record ID whole').toHaveText(ids[0]);
+  await page.keyboard.press('Tab');
+  await expect.soft(tip, 'focus on the next row shows its record ID').toHaveText(ids[1]);
+  expect.soft(await tipFits(), 'the next record ID stays inside the tooltip').toEqual(fits);
+  // At a phone width the tooltip is narrower than the window and stays inside it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await row.locator('input').focus();
+  await expect.soft(tip, 'at a phone width, focus on the row shows its record ID').toHaveText(ids[0]);
+  expect.soft(await tipFits(), 'at a phone width, the record ID stays inside the tooltip and the window').toEqual(fits);
+});
+
+// Other user texts that end with an ellipsis show whole in the same tooltip (OV-4410): a record's label in the
+// Multi-Record Canvas order on pointer, with no title, and on keyboard focus of the row's select, which names it
+// through aria-describedby; a long Session title in the History list on keyboard focus of its row; and a long drawing
+// name on a tab that is not selected, which the arrow keys focus (a roving tabindex: the tab is out of the Tab order).
+// Soft checks, so a run on a base where these texts have no `data-cut-text` lists every miss.
+test('a cut record order label, History value and drawing name show whole on pointer and on keyboard focus', async ({ page }) => {
+  await openApp(page);
+  const tip = page.locator('.ui-tooltip');
+  const ids = [1, 2].map((n) => `A_RECORD_ID_MUCH_LONGER_THAN_THE_RECORD_ORDER_ROW_HOLDS_${'X'.repeat(40)}_${n}`);
+  const record = (id) => [`LOCUS       ${id} 120 bp    DNA     linear   SYN 30-SEP-2026`, 'DEFINITION  cut text fixture.',
+    `ACCESSION   ${id}`, `VERSION     ${id}`, 'FEATURES             Location/Qualifiers', '     source          1..120',
+    'ORIGIN', `        1 ${'acgtacgtac '.repeat(6).trim()}`, `       61 ${'acgtacgtac '.repeat(6).trim()}`, '//', ''].join('\n');
+  await circularFileInput(page, 'gb').setInputFiles({ name: 'two.gb', mimeType: 'text/plain', buffer: Buffer.from(ids.map(record).join('')) });
+  await page.evaluate(() => { window.__GBDRAW_APP__.form.multi_record_canvas = true; });
+  await page.getByRole('button', { name: 'Show Multi-Record Canvas setting', exact: true }).click();
+  const order = page.locator('[data-capture="multi-record-order"]');
+  await expect(order.locator('select')).toHaveCount(2);
+  const label = order.locator('select').first().locator('xpath=preceding-sibling::span[1]');
+  await expect(label).toContainText(ids[0]);
+  expect(await label.evaluate((element) => element.scrollWidth > element.clientWidth), 'the record label is cut').toBe(true);
+  await expect.soft(label, 'the cut record label has no title').not.toHaveAttribute('title');
+  await label.hover();
+  await expect.soft(tip, 'the pointer on a cut record label shows it whole').toContainText(ids[0]);
+  await page.mouse.move(0, 0);
+  await expect(tip).toHaveCount(0);
+  await order.locator('select').first().focus();
+  await expect.soft(tip, 'keyboard focus on the row\'s select shows its cut record label whole').toContainText(ids[0]);
+  await order.locator('select').first().evaluate((select) => select.blur());
+  const title = `A Session title much longer than the History list row holds ${'Y'.repeat(60)}`;
+  await page.locator('.app-session-button').click();
+  const rename = page.locator('[data-choice-prompt]').getByRole('dialog', { name: 'Rename Session', exact: true });
+  await rename.getByRole('textbox', { name: 'Session title', exact: true }).fill(title);
+  await rename.getByRole('textbox', { name: 'Session title', exact: true }).press('Enter');
+  await page.mouse.move(0, 0);
+  await page.getByRole('button', { name: 'History', exact: true }).focus();
+  await expect(tip, 'the History toggle shows no tooltip').toHaveCount(0);
+  await page.keyboard.press('Enter');
+  const current = page.locator('#history-step-list [aria-current="step"]');
+  await expect(current).toBeFocused();
+  const value = current.locator('.history-list-value');
+  await expect(value).toHaveText(title);
+  expect(await value.evaluate((element) => element.scrollWidth > element.clientWidth), 'the History value is cut').toBe(true);
+  await expect.soft(tip, 'keyboard focus on the History row shows its cut value whole').toHaveText(title);
+  const [first] = await drawingIds(page);
+  const second = await takeLinearOffer(page);
+  const drawingName = `A drawing name much longer than its tab holds ${'Z'.repeat(40)}`;
+  const menu = page.locator('.drawing-bar-menu');
+  await menu.locator('summary').click();
+  await menu.getByRole('button', { name: 'Rename…', exact: true }).click();
+  const renameDrawing = page.getByRole('dialog', { name: 'Rename drawing' });
+  await renameDrawing.getByRole('textbox', { name: 'Drawing name' }).fill(drawingName);
+  await renameDrawing.getByRole('button', { name: 'Rename', exact: true }).click();
+  const secondName = drawingTab(page, second).locator('[data-cut-text]');
+  await expect(secondName).toHaveText(drawingName);
+  await drawingTab(page, first).click();
+  await page.mouse.move(0, 0);
+  await expect(drawingTab(page, second)).toHaveAttribute('tabindex', '-1');
+  expect(await secondName.evaluate((element) => element.scrollWidth > element.clientWidth), 'the drawing name is cut').toBe(true);
+  await drawingTab(page, first).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(drawingTab(page, second)).toBeFocused();
+  await expect.soft(tip, 'the arrow keys focus a tab that is not selected: its cut drawing name shows whole').toHaveText(drawingName);
+  // A record's place ("two.gb #1 · 120 bp") and order label ("#1 (<record ID>)") match catalog templates only through
+  // the file name and record ID that fill them: user texts, cut here and shown whole, so nothing is listed.
+  expect(await cutTexts(page)).toEqual([]);
+});
+
+// The Features list record picker of a Linear drawing hides its select's own text (its option) and draws the chosen
+// record's name over it, cut with an ellipsis (OV-4432). That name, not the hidden option, is the picker's text
+// (OV-4411): it shows whole in the house tooltip on pointer and on keyboard focus of the select, once, also where the
+// hidden option, which has the select's room less only its arrow, would fit; once the name fits, no tooltip shows.
+// Escape pressed in the select hides the tooltip and goes no further, as for a field's own text.
+test('the Features list record picker shows its cut record name whole once on pointer and on keyboard focus', async ({ page }) => {
+  await openApp(page);
+  await page.locator('input[accept*=".gbdraw"]').setInputFiles(join(process.cwd(), 'gbdraw/web/gallery/sessions/BGC0000708-BGC0000713.gbdraw'));
+  await page.waitForFunction(() => !window.__GBDRAW_APP__.sessionImportPending
+    && window.__GBDRAW_APP__.results.length > 0, null, { timeout: 180_000 });
+  await page.locator('.drawer-toggle').click();
+  await page.locator('.right-drawer [aria-controls="right-drawer-panel-features"]').click();
+  const picker = page.locator('.feature-record-picker');
+  const select = picker.getByRole('combobox', { name: 'Feature list record', exact: true });
+  await expect(select).toBeVisible();
+  // The record with the longest name: "Streptomyces rimosus subsp. paromomycinus NRRL 2455", cut at the drawer's width.
+  await select.selectOption({ index: await select.evaluate((element) => [...element.options]
+    .reduce((longest, option, index, options) => (option.text.length > options[longest].text.length ? index : longest), 0)) });
+  const name = picker.locator('.record-name-main');
+  const whole = (await name.textContent()) ?? '';
+  const cut = () => name.evaluate((element) => element.scrollWidth > element.clientWidth);
+  expect(await cut(), 'the record name is cut').toBe(true);
+  const tip = page.locator('.ui-tooltip');
+  await page.mouse.move(0, 0);
+  await select.hover();
+  await expect.soft(tip, 'the pointer on the picker shows the cut record name whole, once').toHaveText(whole);
+  await page.mouse.move(0, 0);
+  await expect.soft(tip, 'the pointer gone: no tooltip').toHaveCount(0);
+  await select.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(select).toBeFocused();
+  await expect.soft(tip, 'keyboard focus on the picker shows the cut record name whole, once').toHaveText(whole);
+  await page.keyboard.press('Escape');
+  await expect.soft(tip, 'Escape hides the tooltip').toHaveCount(0);
+  await expect.soft(select, 'Escape goes no further than the picker').toBeFocused();
+  await expect.soft(page.locator('#right-drawer-panel-features'), 'the Features list stays open').toBeVisible();
+  await select.evaluate((element) => element.blur());
+  // The picker sized to give the name `slack` px more room over the select than its whole width.
+  const nameRoom = (slack) => name.evaluate((element, slack) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const shown = element.closest('.feature-record-picker-shown');
+    const parts = element.closest('.record-name').getBoundingClientRect().width - element.getBoundingClientRect().width;
+    const box = element.closest('.feature-record-picker');
+    box.style.width = `${box.getBoundingClientRect().width + range.getBoundingClientRect().width + parts + slack - shown.getBoundingClientRect().width}px`;
+  }, slack);
+  await nameRoom(-2);
+  expect(await cut(), 'the record name is cut by 2 px').toBe(true);
+  await page.mouse.move(0, 0);
+  await select.hover();
+  await expect.soft(tip, 'the pointer on the picker whose record name is just cut shows it whole').toHaveText(whole);
+  await nameRoom(1);
+  expect(await cut(), 'the record name fits').toBe(false);
+  await page.mouse.move(0, 0);
+  await select.hover();
+  await expect.soft(tip, 'the pointer on the picker whose record name fits shows no tooltip').toHaveCount(0);
+});
+
+// The Circular plot title's automatic value carries the species and strain, a user text of any length: the field
+// keeps its row's width and ends it with an ellipsis, inside its card, and the pointer shows it whole.
+test('a long species and strain in the Circular plot title\'s automatic value stay inside its card and show whole on pointer', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => document.querySelectorAll('details:not(.action-menu)').forEach((details) => { details.open = true; }));
+  const species = 'Salmonella enterica subsp. enterica serovar Typhimurium';
+  await page.locator('#circular-species').fill(species);
+  await page.getByRole('textbox', { name: 'Strain', exact: true }).fill('str. LT2');
+  await page.getByRole('combobox', { name: 'Plot Title Position', exact: true }).selectOption('top');
+  const field = page.getByRole('textbox', { name: 'Plot Title', exact: true });
+  const whole = `${species} str. LT2 (auto)`;
+  await expect(field).toHaveAttribute('placeholder', whole);
+  await field.scrollIntoViewIfNeeded();
+  expect.soft(await field.evaluate((input) => {
+    const box = input.getBoundingClientRect();
+    const card = /** @type {Element} */ (input.closest('.card')).getBoundingClientRect();
+    const pane = /** @type {Element} */ (input.closest('.settings-scroll'));
+    return { insideCard: box.left >= card.left && box.right <= card.right, paneScrollsSideways: pane.scrollWidth > pane.clientWidth };
+  }), 'the field stays inside its card, and the settings do not scroll sideways').toEqual({ insideCard: true, paneScrollsSideways: false });
+  await field.hover();
+  await expect.soft(page.locator('.ui-tooltip'), 'the pointer on the cut automatic title shows it whole').toHaveText(whole);
 });
 
 // Each locale row names its text style (UI_LOCALES textStyle), and the page
@@ -896,7 +1335,8 @@ const controlFit = (page) => page.evaluate(() => {
     element.remove();
     return read;
   };
-  const placeholders = [...document.querySelectorAll('.auto-value-placeholder')].filter((span) => span.getClientRects().length > 0);
+  // An empty field's automatic value is its hint (OV-4015), ended with an ellipsis by `input:placeholder-shown`.
+  const placeholders = [...document.querySelectorAll('.auto-value-input:placeholder-shown')].filter((field) => field.getClientRects().length > 0);
   // The classes a track slot's Auto hint has in the markup: its ellipsis comes from the shared `truncate` rule.
   const slot = probe('span', 'track-slot-auto-placeholder truncate');
   const select = getComputedStyle(document.querySelector('header select[data-ui-language]'));
@@ -904,7 +1344,7 @@ const controlFit = (page) => page.evaluate(() => {
     buttons: buttons.length,
     wrappedButtons: buttons.filter((button) => lines(button) > 1).map((button) => button.textContent.trim()),
     placeholders: placeholders.length > 0,
-    placeholderBoxes: [...new Set([...placeholders.map((span) => getComputedStyle(span)), slot].map((style) => `${style.display}/${style.textOverflow}`))],
+    placeholderBoxes: [...new Set([...placeholders.map((field) => getComputedStyle(field)), slot].map((style) => `${style.display}/${style.textOverflow}`))],
     selectOverflow: select.textOverflow,
     buttonBreak: probe('button', '').wordBreak,
     breakAll: probe('h2', 'break-all').wordBreak,

@@ -1972,11 +1972,13 @@ export const createCircularTrackSlotEditor = ({
 
   // Only a rendered row has resolved geometry. Any other row, and every row
   // before the first Generate, shows the Auto width and gaps it asks for as an
-  // estimate (TK-15) and no radius: the layout places it (OV-1712).
+  // estimate (TK-15) and no radius: the layout places it (OV-1712). The text is
+  // given also while the field holds a value: a gap field's hidden width copy
+  // measures it (`v-hint-width`), so typing a value does not move the row.
   /** @param {CircularTrackSlot | null | undefined} slot @param {number} _slotIndex @param {string} field */
-  const circularTrackSlotGeometryAutoText = (slot, _slotIndex, field) => {
+  const circularTrackSlotGeometryValueText = (slot, _slotIndex, field) => {
     const drawing = shownCircularDrawing();
-    if (drawing === null || isManualSlotValue(circularSlotManualValue(slot, field))) return '';
+    if (drawing === null) return '';
     const lookup = circularSlotGeometryLookup(slot?.id);
     const resolved = circularTrackSlotEffectiveEnabled(slot) ? findTrackSlotGeometry(lookup) : null;
     if (!resolved) {
@@ -1998,10 +2000,19 @@ export const createCircularTrackSlotEditor = ({
         ? formatCircularMeasureAuto('radius', resolved.radiusFactor)
         : formatCircularMeasureAuto('radius', tickAnchor, { awayFromAxis: true });
     }
-    if (field === 'inner_gap_px') return formatPxAuto(resolved.innerGapPx);
-    if (field === 'outer_gap_px') return formatPxAuto(resolved.outerGapPx);
+    if (field === 'inner_gap_px' || field === 'outer_gap_px') {
+      return formatPxAuto(field === 'inner_gap_px' ? resolved.innerGapPx : resolved.outerGapPx);
+    }
     return '';
   };
+
+  // The automatic value an empty field shows; none while it holds a value.
+  /** @param {CircularTrackSlot | null | undefined} slot @param {number} slotIndex @param {string} field */
+  const circularTrackSlotGeometryAutoText = (slot, slotIndex, field) => (
+    shownCircularDrawing() === null || isManualSlotValue(circularSlotManualValue(slot, field))
+      ? ''
+      : circularTrackSlotGeometryValueText(slot, slotIndex, field)
+  );
 
   /** @param {CircularTrackSlot | null | undefined} slot @param {string} field */
   const circularTrackSlotGeometryUnitSuffix = (slot, field) => {
@@ -2139,6 +2150,7 @@ export const createCircularTrackSlotEditor = ({
     circularTrackSlotHasSkewColorOverride,
     circularTrackSlotSkewColorValue,
     circularTrackSlotGeometryAutoText,
+    circularTrackSlotGeometryValueText,
     circularTrackSlotGeometryHasManual,
     circularTrackSlotGeometryUnitSuffix,
     circularTrackPresetSummary,

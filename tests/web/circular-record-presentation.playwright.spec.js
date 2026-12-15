@@ -418,9 +418,12 @@ test('one record replacing one record with another ID keeps the crop and still g
 // OV-3021: a Record Order row names its record after its File card's file name. Every word of
 // the row stays whole and in view, the record ID and the OFF badge too; the label wraps between
 // words, and only a word longer than the row (a long file name) may end in an ellipsis.
-const recordOrderRows = (page) => page.locator('[data-capture="multi-record-order"]').evaluate((root) => (
-  [...root.querySelectorAll('select[aria-label^="Row for "]')].map((select) => {
-    const label = select.parentElement.firstElementChild;
+// Each row's label is the text its Row select describes (`aria-describedby`, the
+// house tooltip's reach in app/field-hint.js), cut or not by that module's `textFit`.
+const recordOrderRows = (page) => page.locator('[data-capture="multi-record-order"]').evaluate(async (root) => {
+  const { textFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
+  return [...root.querySelectorAll('select[aria-label^="Row for "]')].map((select) => {
+    const label = document.getElementById(select.getAttribute('aria-describedby') ?? '');
     const box = label.getBoundingClientRect();
     const words = [];
     const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
@@ -438,14 +441,16 @@ const recordOrderRows = (page) => page.locator('[data-capture="multi-record-orde
       }
     }
     return {
+      id: label.id,
       text: label.textContent.replace(/\s+/g, ' ').trim(),
-      title: label.getAttribute('title'),
+      cutText: label.matches('[data-cut-text]'),
+      cut: textFit(label)?.cut ?? null,
       name: select.getAttribute('aria-label'),
       clipped: label.scrollWidth > label.clientWidth,
       words
     };
-  })
-));
+  });
+});
 
 for (const width of [1280, 390]) {
   test(`Record Order rows of several File cards show each record ID and OFF badge whole at ${width}px`, async ({ page }) => {
@@ -477,11 +482,19 @@ for (const width of [1280, 390]) {
       // Every word but a file name longer than the row is in view: the record ID and the badge.
       expect(row.words.filter((word) => !word.inside && word.word !== `${longName}:`)).toEqual([]);
       if (!row.text.startsWith(longName)) expect(row.clipped).toBe(false);
-      // The whole label stays in the row's accessible name and in its title.
+      // The whole label stays in the row's accessible name, and the label is the user text its select
+      // describes: while it is cut, the pointer on it shows it whole in the house tooltip.
       const label = row.text.replace(/ OFF$/, '');
       expect(row.name).toBe(`Row for ${label}`);
-      expect(row.title).toBe(label);
+      expect(row.cutText).toBe(true);
+      if (row.clipped) expect(row.cut).toBe(true);
+      if (row.cut) {
+        await page.locator(`[id="${row.id}"]`).hover();
+        await expect(page.locator('.ui-tooltip')).toHaveText(row.text);
+      }
     }
+    // A long file name is cut at 390px, so the tooltip case above ran.
+    if (width === 390) expect(rows.filter((row) => row.cut).length).toBeGreaterThan(0);
     // The badge is a word of its own, also for a screen reader.
     expect(rows.map((row) => row.text)).toEqual([
       'dup.gbk: BGC0000708 [#1]', 'dup.gbk: BGC0000708 [#2] OFF', 'b.gbk: BGC0000709',

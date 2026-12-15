@@ -27,6 +27,12 @@ test('a tooltip moves only as far as it takes to stay 15 px inside the viewport'
   assert.equal(placeTooltip(anchorAt(0, 10), null, 1000).left, '15px');
 });
 
+test('a tooltip wider than the room between the 15 px gaps is centred in the viewport', () => {
+  // The whole of a cut record ID at a 390 px phone width: its box is 390 - 16 = 374 px, so 8 px stay on each side.
+  assert.equal(placeTooltip(anchorAt(10, 100), box(374), 390).left, '195px');
+  assert.equal(placeTooltip(anchorAt(300, 80), box(374), 390).left, '195px');
+});
+
 test('a tooltip sits above its anchor, or below it near the top or where it does not fit above', () => {
   assert.deepEqual(placeTooltip(anchorAt(500, 20), box(100), 1280), { top: '388px', left: '510px', transform: 'translate(-50%, -100%)' });
   assert.equal(placeTooltip({ top: 40, bottom: 60, left: 500, width: 20 }, box(100), 1280).top, '72px');

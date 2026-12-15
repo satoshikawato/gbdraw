@@ -12,6 +12,10 @@
 // instead of the longest one; where the title would still be narrower than
 // `SESSION_TITLE_MIN_PX` (the header overflows the window only past that),
 // the header takes its two-row layout, the one it has at 768 px and below.
+// The default title ("Untitled session", catalog text) does not narrow below
+// its label (session-status.js); where its block is narrower than it, the
+// title counts as having no room, so the header takes two rows instead of
+// cutting it or letting it run into the Language menu.
 // The room is the tagline room (`.app-tagline-room`), which takes the width
 // the rest of the header leaves. The stylesheet applies the one-row states
 // only above 768 px; at 768 px and below (its `--app-header-two-row` marker)
@@ -30,7 +34,8 @@ import { uiLocale } from '../utils/i18n.js';
 
 /**
  * What a state leaves: the tagline room's width, and the Session title
- * button's width (it narrows once the room is gone).
+ * button's width (it narrows once the room is gone), 0 when the title runs
+ * past its block (a default title, which does not narrow).
  * @typedef {{ room: number, title: number }} HeaderRoom
  */
 
@@ -105,6 +110,14 @@ export const headerFit = {
     const room = header.querySelector('.app-tagline-room');
     const title = header.querySelector('.app-session-button');
     if (!(room instanceof HTMLElement) || !(title instanceof HTMLElement) || typeof ResizeObserver !== 'function') return;
+    const block = title.parentElement;
+    if (!block) return;
+    /** The title button's width, or 0 when it runs past its block. */
+    const titleRoom = () => {
+      const shown = title.getBoundingClientRect();
+      const holder = block.getBoundingClientRect();
+      return shown.left >= holder.left - 0.5 && shown.right <= holder.right + 0.5 ? shown.width : 0;
+    };
     let frame = 0;
     const fit = () => {
       frame = 0;
@@ -115,7 +128,7 @@ export const headerFit = {
       if (!header.getClientRects().length) return;
       showHeaderFit(header, chooseHeaderFit((state) => {
         showHeaderFit(header, state);
-        return { room: room.getBoundingClientRect().width, title: title.getBoundingClientRect().width };
+        return { room: room.getBoundingClientRect().width, title: titleRoom() };
       }));
     };
     const schedule = () => { frame ||= requestAnimationFrame(fit); };

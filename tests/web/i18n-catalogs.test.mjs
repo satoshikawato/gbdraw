@@ -603,7 +603,8 @@ test('OV-1465: the Circular record selector has its own key; the topology checkb
 
 test('OV-1447: a stroke-width placeholder has its own key; the Circular track slot Width label keeps Width', () => {
   const html = readFileSync(join(webRoot, 'index.html'), 'utf8');
-  const placeholders = [...html.matchAll(/:placeholder="([^"]*Width[^"]*)"/g)].map((match) => match[1]);
+  // A translated placeholder (an automatic value's hint, `autoValueText('...Width')`, is not a catalog key).
+  const placeholders = [...html.matchAll(/:placeholder="((?:t|tx)\([^"]*Width[^"]*)"/g)].map((match) => match[1]);
   assert.deepEqual(placeholders, ["tx('stroke width', 'Width')", "tx('stroke width', 'Width')"]);
   assert.match(readFileSync(join(jsRoot, 'app', 'circular-track-slots', 'measure-input.js'), 'utf8'), /label: msg\('Width'\)/);
 });

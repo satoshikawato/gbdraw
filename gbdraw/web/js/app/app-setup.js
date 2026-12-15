@@ -3127,7 +3127,7 @@ export const createAppSetup = () => {
   });
 
   const {
-    normalizeSessionTitle, errorDisplay, sessionSaveNeedsGenerate, reloadAfterOperationError, sessionTitleLabel
+    normalizeSessionTitle, errorDisplay, sessionSaveNeedsGenerate, reloadAfterOperationError, sessionTitleShown
   } = createSessionStatus({ state });
   const { canUseLinearRulerOnAxis, canUseCircularScaleStyling } = createScaleStyleAvailability({
     state, circularTrackSlotEffectiveEnabled: circularTrackSlotEditor.circularTrackSlotEffectiveEnabled
@@ -3667,7 +3667,7 @@ export const createAppSetup = () => {
     retrySpecificRuleFailure: featureActions.retrySpecificRuleFailure,
     editSpecificRuleFailure: featureActions.editSpecificRuleFailure,
     sessionTitle,
-    sessionTitleLabel,
+    sessionTitleShown,
     results,
     // The Results with the displayed Result's edits written (R1); the test hooks read them.
     currentResults: previewRuntime.currentResults,
@@ -3906,7 +3906,6 @@ export const createAppSetup = () => {
     optionalNumberInputValue,
     setOptionalNumberInputValue,
     autoValueText: autoValueDisplay.autoValueText,
-    autoValueVisible: autoValueDisplay.autoValueVisible,
     canUseLinearRulerOnAxis,
     ...linearWrapField,
     ...figureSizeField,
@@ -3981,6 +3980,7 @@ export const createAppSetup = () => {
     circularTrackSlotHasSkewColorOverride: circularTrackSlotEditor.circularTrackSlotHasSkewColorOverride,
     circularTrackSlotSkewColorValue: circularTrackSlotEditor.circularTrackSlotSkewColorValue,
     circularTrackSlotGeometryAutoText: circularTrackSlotEditor.circularTrackSlotGeometryAutoText,
+    circularTrackSlotGeometryValueText: circularTrackSlotEditor.circularTrackSlotGeometryValueText,
     circularTrackSlotGeometryHasManual: circularTrackSlotEditor.circularTrackSlotGeometryHasManual,
     circularTrackSlotGeometryUnitSuffix: circularTrackSlotEditor.circularTrackSlotGeometryUnitSuffix,
     setCircularTrackSlotSkewColor: circularTrackSlotEditor.setCircularTrackSlotSkewColor,
@@ -4025,6 +4025,7 @@ export const createAppSetup = () => {
     setLinearOverlayAnnotationParam: linearTrackSlotEditor.setLinearOverlayAnnotationParam,
     linearTrackSlotHeightValue: linearTrackSlotEditor.linearTrackSlotHeightValue,
     linearTrackSlotGeometryAutoText: linearTrackSlotEditor.linearTrackSlotGeometryAutoText,
+    linearTrackSlotGeometryValueText: linearTrackSlotEditor.linearTrackSlotGeometryValueText,
     linearTrackSlotGeometryHasManual: linearTrackSlotEditor.linearTrackSlotGeometryHasManual,
     linearTrackSlotGeometryUnitSuffix: linearTrackSlotEditor.linearTrackSlotGeometryUnitSuffix,
     setLinearTrackSlotHeight: linearTrackSlotEditor.setLinearTrackSlotHeight,

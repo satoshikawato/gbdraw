@@ -226,7 +226,6 @@ export default Object.freeze({
   "Auto will show these fields throughout the diagram on the next successful Generate": "「自動」では、次に生成が成功したときに、これらのフィールドが図全体に表示されます",
   "Auto · Hidden": "自動 · 非表示",
   "Auto · Shown": "自動 · 表示",
-  "Automatic (no explicit selector)": "自動（レコードセレクター未指定）",
   "Automatic (single record)": "自動（単一レコード）",
   "Automatic diagram fitting and zoom may move records on screen.": "図の自動調整とズームにより、画面上でレコードが移動することがあります。",
   "Available ({count})": "利用可能({count})",

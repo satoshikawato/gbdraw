@@ -220,7 +220,6 @@ export default Object.freeze({
   "Auto will show these fields throughout the diagram on the next successful Generate": "‘자동’은 다음 생성이 성공하면 다이어그램 전체에서 이 필드를 표시합니다",
   "Auto · Hidden": "자동 · 숨김",
   "Auto · Shown": "자동 · 표시",
-  "Automatic (no explicit selector)": "자동(레코드 선택자 지정 안 됨)",
   "Automatic (single record)": "자동(단일 레코드)",
   "Automatic diagram fitting and zoom may move records on screen.": "다이어그램을 화면에 자동으로 맞추거나 확대/축소하면 화면에서 레코드가 이동할 수 있습니다.",
   "Available ({count})": "사용 가능({count})",

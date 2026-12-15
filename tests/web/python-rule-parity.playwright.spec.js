@@ -245,7 +245,7 @@ test('the plastid preset replaces the tobacco Gallery rules through the Preset s
   for (const id of ['mitochondrion', 'plastid']) {
     const rows = await page.evaluate((presetId) => window.__GBDRAW_APP__.specificRulePresets.find((entry) => entry.id === presetId).rules, id);
     await select.selectOption(id);
-    await select.locator('xpath=..').getByRole('button', { name: 'Apply' }).click();
+    await page.getByRole('button', { name: 'Apply preset', exact: true }).click();
     await page.waitForFunction((first) => window.__GBDRAW_APP__.manualSpecificRules[0]?.cap === first, rows[0].cap);
     await rerendered(page);
   }

@@ -220,7 +220,6 @@ export default Object.freeze({
   "Auto will show these fields throughout the diagram on the next successful Generate": "если выбрано Авто, эти поля будут показаны на всей диаграмме при следующем успешном построении",
   "Auto · Hidden": "Авто · Скрыто",
   "Auto · Shown": "Авто · Показано",
-  "Automatic (no explicit selector)": "Автоматически (без явного селектора)",
   "Automatic (single record)": "Автоматически (одна запись)",
   "Automatic diagram fitting and zoom may move records on screen.": "Автоматическое вписывание диаграммы и изменение масштаба могут сдвигать записи на экране.",
   "Available ({count})": "Доступно ({count})",

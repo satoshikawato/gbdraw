@@ -577,16 +577,6 @@ export const SettingsSectionIndex = {
   }
 };
 
-export const AutoValueField = {
-  props: ['visible', 'text'],
-  template: `
-    <div class="auto-value-field">
-      <span v-if="visible" class="auto-value-placeholder truncate">{{ text }}</span>
-      <slot></slot>
-    </div>
-  `
-};
-
 /**
  * One item of an action menu. `live` announces a label that changes after the
  * action (Copied!, Copy failed); `tone: 'danger'` marks an item that removes work.
@@ -619,8 +609,9 @@ export const ActionMenu = {
     icon: { type: String, default: '' },
     title: { type: String, default: '' },
     ariaLabel: { type: String, default: '' },
-    // A class for the label, such as `truncate` where the label shrinks with an ellipsis.
-    labelClass: { type: String, default: '' },
+    // The label shrinks with an ellipsis (`truncate`), and the house tooltip (app/field-hint.js) shows it whole on
+    // pointer and on the summary's keyboard focus, so no title repeats it.
+    cutLabel: { type: Boolean, default: false },
     closeOnRun: { type: Boolean, default: false },
     /** @type {{ type: ArrayConstructor, default: () => (ActionMenuItem | ActionMenuSection)[] }} */
     items: { type: Array, default: () => [] }
@@ -678,8 +669,8 @@ export const ActionMenu = {
   },
   template: `
     <details ref="root" class="action-menu" data-nodrag="true" :aria-label="ariaLabel || null" @keydown="onKeydown">
-      <summary class="action-menu-toggle" :title="title || label" :aria-label="ariaLabel || null">
-        <i v-if="icon" :class="['ph', icon]" aria-hidden="true"></i><span :class="labelClass || null">{{ label }}</span>
+      <summary class="action-menu-toggle" :title="title || (cutLabel ? null : label)" :aria-label="ariaLabel || null">
+        <i v-if="icon" :class="['ph', icon]" aria-hidden="true"></i><span :class="cutLabel ? 'truncate' : null" :data-cut-text="cutLabel ? '' : null">{{ label }}</span>
         <i class="ph ph-caret-down action-menu-caret" aria-hidden="true"></i>
       </summary>
       <div class="action-menu-items">
@@ -778,25 +769,26 @@ export const ColorValueControl = {
     return { mode, pickerValue, updateMode, updateColor, controlAvailable };
   },
   template: `
-    <div class="grid grid-cols-[minmax(0,1fr)_2.25rem] gap-1 items-center">
-      <select
+    <div class="flex flex-wrap gap-1 items-center">
+      <span class="hint-width-field flex-grow"><span data-hint-width aria-hidden="true"></span><select
         :value="mode"
+        v-hint-width
         :disabled="!controlAvailable"
         @change="updateMode"
-        class="form-input form-input-compact min-w-0"
+        class="form-input form-input-compact"
         :aria-label="t('{name} mode', { name: ariaLabel || t('Color value') })"
         :aria-describedby="ariaDescribedby"
       >
         <option value="auto">{{ t('Auto') }}</option>
         <option v-if="allowNone" value="none">{{ t('None') }}</option>
         <option value="color">{{ t('Color') }}</option>
-      </select>
+      </select></span>
       <input
         type="color"
         v-committed-value="pickerValue"
         @input="updateColor"
         :disabled="!controlAvailable || mode !== 'color'"
-        class="h-8 w-full p-0 border rounded disabled:opacity-40"
+        class="h-8 w-9 shrink-0 p-0 border rounded disabled:opacity-40"
         :aria-label="ariaLabel || t('Color value')"
         :aria-describedby="ariaDescribedby"
       >
@@ -1108,15 +1100,15 @@ export const NoticeLines = {
 
 // A record's name in a narrow row: the name shrinks with an ellipsis and its
 // detail (the accession) never does, so records of one File stay distinct
-// (OV-436). The tooltip and the text hold the whole name.
+// (OV-436). The name is user content (`data-cut-text`): while it is cut, the
+// house tooltip shows it whole on pointer, and on keyboard focus of the row's
+// control that names `cutId` in its aria-describedby (app/field-hint.js).
 export const RecordName = {
-  props: { prefix: { type: String, default: '' }, name: { type: String, default: '' }, detail: { type: String, default: '' } },
-  /** @param {{ prefix: string, name: string, detail: string }} props */
-  setup(props) {
-    const title = computed(() => [props.prefix, [props.name, props.detail].filter(Boolean).join(' · ')].filter(Boolean).join(' '));
-    return { title };
+  props: {
+    prefix: { type: String, default: '' }, name: { type: String, default: '' }, detail: { type: String, default: '' },
+    cutId: { type: String, default: '' }
   },
-  template: `<span class="record-name" :title="title"><span v-if="prefix" class="record-name-part">{{ prefix + ' ' }}</span><span class="record-name-main truncate">{{ name }}</span><span v-if="detail" class="record-name-part" data-record-name-detail>{{ ' · ' + detail }}</span></span>`
+  template: `<span class="record-name"><span v-if="prefix" class="record-name-part">{{ prefix + ' ' }}</span><span :id="cutId || null" class="record-name-main truncate" data-cut-text>{{ name }}</span><span v-if="detail" class="record-name-part" data-record-name-detail>{{ ' · ' + detail }}</span></span>`
 };
 
 /**
@@ -1151,7 +1143,10 @@ export const RecordDisplayControl = {
     // The field shows the model's start once the change has settled (`v-committed-value`): a
     // rejected value goes back, and a cleared field shows the current start (OV-421).
     const setStart = (/** @type {Event & { target: HTMLInputElement }} */ event) => settleCommittedField(event.target, commitStart(event.target));
-    return { error, setStart, detectedTopologyNote, controlAvailable: computed(() => !state.sessionOperationAvailability()), draft: computed(() => props.controller.draftFor(props.row)),
+    // The ids of the record's name and place, which the topology checkbox names
+    // (`aria-describedby`), so its focus shows them whole when they are cut (app/field-hint.js).
+    const cutTextId = `record-display-${useId()}`;
+    return { error, setStart, detectedTopologyNote, cutTextId, controlAvailable: computed(() => !state.sessionOperationAvailability()), draft: computed(() => props.controller.draftFor(props.row)),
       surface: computed(() => props.controller.surfaceFor(props.row)) };
   }
 };

@@ -230,7 +230,8 @@ test('an upload with 25 records opens its list; search, sort, bulk OFF, and the 
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('[data-record-list-count]')).toHaveText('25 of 25 records drawn');
   const rowIds = () => dialog.locator('[data-record-list-row]').evaluateAll((inputs) => inputs.map(
-    (input) => input.closest('li').querySelector('span[title]').getAttribute('title')
+    // The record ID the row's checkbox labels (whole in its text; the house tooltip shows it while it is cut).
+    (input) => input.labels[0].querySelector('[data-cut-text]').textContent.trim()
   ));
 
   await dialog.getByRole('combobox', { name: 'Sort', exact: true }).selectOption('id-asc');
@@ -508,11 +509,9 @@ test('a Legend rename waits while its record is OFF, also across a source replac
   expect(rows.map(({ caption }) => caption)).not.toContain('tRNA');
 });
 
-// The Auto note of Label Font Size in the sidebar, and the label font sizes
-// each Result draws.
-const labelFontNote = (page) => page.locator(
-  '.auto-value-field:has(> input[aria-label="Label Font Size"]) > .auto-value-placeholder'
-);
+// The Auto note of Label Font Size in the sidebar (the field's hint), and the
+// label font sizes each Result draws.
+const labelFontField = (page) => page.locator('input[aria-label="Label Font Size"]');
 const drawnLabelFontSizes = (page) => page.evaluate(() => window.__GBDRAW_APP__.currentResults().map((result) => {
   const svg = new DOMParser().parseFromString(String(result.content || ''), 'image/svg+xml');
   return [...new Set([...svg.querySelectorAll('text[data-label-feature-id]')]
@@ -543,12 +542,12 @@ test('the Circular Auto notes and slot estimates show the sizes Generate draws f
   };
 
   // One canvas of both records: every record takes the long sizes.
-  await expect(labelFontNote(page)).toHaveText('8 px (auto)');
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', '8 px (auto)');
   expect(await featureWidthNote()).toBe('≈ 18.5 px (estimate)');
 
   // The long record OFF: the canvas draws the short record alone.
   await setLongRecordDrawn(false);
-  await expect(labelFontNote(page)).toHaveText('14 px (auto)');
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', '14 px (auto)');
   expect(await featureWidthNote()).toBe('≈ 37 px (estimate)');
   await generateAndWaitForResult(page);
   expect(await drawnLabelFontSizes(page)).toEqual([[14]]);
@@ -557,12 +556,12 @@ test('the Circular Auto notes and slot estimates show the sizes Generate draws f
   // Separate diagrams of both records: each takes the sizes of its own length.
   await setLongRecordDrawn(true);
   await page.evaluate(() => { window.__GBDRAW_APP__.form.multi_record_canvas = false; });
-  await expect(labelFontNote(page)).toHaveText('by length (auto)');
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', 'by length (auto)');
   await generateAndWaitForResult(page);
   expect(await drawnLabelFontSizes(page)).toEqual([[14], [8]]);
 
   await page.evaluate(() => { window.__GBDRAW_APP__.form.multi_record_canvas = true; });
-  await expect(labelFontNote(page)).toHaveText('8 px (auto)');
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', '8 px (auto)');
   await generateAndWaitForResult(page);
   expect(await drawnLabelFontSizes(page)).toEqual([[8]]);
 });
@@ -585,7 +584,7 @@ test('a Circular record cropped to a region shows the sizes Generate draws for t
     const index = app.adv.circular_track_slots.findIndex((slot) => slot.renderer === 'features');
     return app.circularTrackSlotGeometryAutoText(app.adv.circular_track_slots[index], index, 'width');
   });
-  await expect(labelFontNote(page)).toHaveText('14 px (auto)');
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', '14 px (auto)');
   expect(await featureWidthNote()).toBe('≈ 37 px (estimate)');
   await generateAndWaitForResult(page);
   expect(await drawnLabelFontSizes(page)).toEqual([[14]]);
@@ -602,12 +601,12 @@ test('the Linear Label Font Size note shows the size Generate draws for the labe
   await expect.poll(() => linearState(page)).toHaveLength(2);
 
   await page.evaluate(() => { window.__GBDRAW_APP__.form.show_labels_linear = 'first'; });
-  await expect(labelFontNote(page)).toHaveText('24 px (auto)');
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', '24 px (auto)');
   await generateAndWaitForResult(page);
   expect(await drawnLabelFontSizes(page)).toEqual([[24]]);
 
   await page.evaluate(() => { window.__GBDRAW_APP__.form.show_labels_linear = 'all'; });
-  await expect(labelFontNote(page)).toHaveText('5 px (auto)');
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', '5 px (auto)');
   await generateAndWaitForResult(page);
   expect(await drawnLabelFontSizes(page)).toEqual([[5]]);
 });

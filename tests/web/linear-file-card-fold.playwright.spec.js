@@ -87,7 +87,7 @@ test('a loaded Session shows its File cards folded to one line each, and the hea
   await expect(header(first)).toHaveAttribute('aria-label', 'File 1: BGC0000708.gbk');
   await expect(header(first).locator(':scope > span').first()).toHaveText('File 1');
   await expect(chips(first)).toHaveText(['BGC0000708.gbk']);
-  await expect(chips(first)).toHaveAttribute('title', 'BGC0000708.gbk');
+  await expect(chips(first).locator('[data-cut-text]')).toHaveText('BGC0000708.gbk');
   await expect(chips(first)).not.toHaveClass(/failed/);
   await expect(chips(first).locator('i')).toHaveClass(/ph-check-circle/);
   expect(await chips(first).evaluate((chip) => {
@@ -456,14 +456,17 @@ test('the folded line names both files of a GFF3 + FASTA card, cuts a long name,
   await expect(chips(card)).toHaveCount(0);
   await header(card).click();
 
-  // A long name is cut with an ellipsis, stays in the title, and never widens the pane.
+  // A long name is cut with an ellipsis, shows whole in the house tooltip on keyboard focus of the header line
+  // (app/field-hint.js, OV-4016), and never widens the pane.
   const longName = `${'a-very-long-genbank-file-name-'.repeat(6)}.gbk`;
   await chooseGenBank(card, longName);
   await expect(card.locator('.upload-zone.ready')).toBeVisible({ timeout: 120_000 });
   await expectFolded(page, [false]);
   await header(card).click();
   await expectFolded(page, [true]);
-  await expect(chips(card)).toHaveAttribute('title', longName);
+  await expect(chips(card)).not.toHaveAttribute('title');
+  await header(card).focus();
+  await expect(page.locator('.ui-tooltip')).toHaveText(longName);
   await expect(header(card)).toHaveAttribute('aria-label', `File 1: ${longName}`);
   expect(await chips(card).locator('span').evaluate((text) => text.scrollWidth > text.clientWidth), 'the name is cut').toBe(true);
   await page.locator('[data-linear-file-add]').click();
@@ -507,7 +510,7 @@ test('the folded line names both files of a GFF3 + FASTA card, cuts a long name,
   expect(await header(pair).evaluate((summary) => summary.getAttribute('aria-describedby').split(' ')
     .map((id) => document.getElementById(id)?.textContent))).toEqual(['This file could not be read.']);
   await expect(header(cards(page).nth(1))).not.toHaveAttribute('aria-describedby', /.+/);
-  await expect(chips(pair)).toHaveAttribute('title', 'genome.gff3 + genome.fasta');
+  await expect(chips(pair).locator('[data-cut-text]')).toHaveText('genome.gff3 + genome.fasta');
   await expect(header(pair)).toHaveAttribute('aria-label', 'File 1: genome.gff3 + genome.fasta');
   for (const chip of await chips(pair).all()) {
     await expect(chip).toHaveClass(/failed/);
