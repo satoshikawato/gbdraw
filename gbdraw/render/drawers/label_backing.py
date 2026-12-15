@@ -55,6 +55,9 @@ from gbdraw.svg.path_data import path_number, path_point
 BACKING_PADDING_EM = 0.18
 BACKING_FILL = "#ffffff"
 BACKING_OPACITY = 0.7
+# A side of a backing faces a direction when the cosine between its outward normal and that direction is above
+# this: a direction along the side but for rounding error faces neither of the sides across it (OV-4450).
+_FACING = 1e-9
 
 
 def label_halo(text: Text, text_id: str) -> Use:
@@ -236,6 +239,8 @@ def turned_backing(
     ``toward`` give way first, then the others, to the largest box ``clear`` accepts (found by halving)."""
 
     pad = BACKING_PADDING_EM * font_size
+    length = math.hypot(*toward)
+    across, down = (toward[0] / length, toward[1] / length) if length > 0.0 else (0.0, 0.0)
 
     def box(facing: float, beside: float) -> TurnedBacking:
         def side(faces: bool) -> float:
@@ -243,10 +248,10 @@ def turned_backing(
 
         return TurnedBacking(
             Aabb(
-                ink.min_x - side(toward[0] < 0.0),
-                ink.min_y - side(toward[1] < 0.0),
-                ink.max_x + side(toward[0] > 0.0),
-                ink.max_y + side(toward[1] > 0.0),
+                ink.min_x - side(-across > _FACING),
+                ink.min_y - side(-down > _FACING),
+                ink.max_x + side(across > _FACING),
+                ink.max_y + side(down > _FACING),
             ),
             font_size,
             rotation,
@@ -348,10 +353,10 @@ def _box_off_feature(label: FeatureLabelInk) -> Aabb:
     angle = math.radians(label.rotation_deg)
     # A side faces the feature when its outward normal, turned with the letters, points toward it.
     faces = {
-        "left": -math.sin(angle) * toward > 1e-9,
-        "right": math.sin(angle) * toward > 1e-9,
-        "top": -math.cos(angle) * toward > 1e-9,
-        "bottom": math.cos(angle) * toward > 1e-9,
+        "left": -math.sin(angle) * toward > _FACING,
+        "right": math.sin(angle) * toward > _FACING,
+        "top": -math.cos(angle) * toward > _FACING,
+        "bottom": math.cos(angle) * toward > _FACING,
     }
     side = {name: 0.0 if facing else pad for name, facing in faces.items()}
     ink = label.ink
