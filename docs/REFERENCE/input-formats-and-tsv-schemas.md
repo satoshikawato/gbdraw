@@ -398,7 +398,8 @@ A Default colors `color` of a feature type, a Specific-colors `color` without
 captions, and a color in a configuration override also accept `transparent`,
 `#RGBA`, `#RRGGBBAA`, and `rgb()`, `rgba()`, `hsl()`, and `hsla()`, which
 browsers read; the comparison gradient colors of the Default colors table take
-`#RGB` or `#RRGGBB`, and the conservation colors a color name or `#RRGGBB`.
+a color name, `#RGB`, or `#RRGGBB`, and the conservation colors a color name or
+`#RRGGBB`.
 Any other value, including `currentColor`, `inherit`, a paint reference such as
 `url(#id)`, and names that only a browser knows, such as system colors, is
 rejected on every surface: the Web app names the line of the Default colors
@@ -420,8 +421,11 @@ does.
 
 The comparison colors that gbdraw blends into a gradient (`pairwise_match_min`,
 `pairwise_match_max`, and the `collinear_block_*` colors) must be a color name,
-`#RGB`, or `#RRGGBB` when a comparison is drawn; other forms stop the render
-with an error that names the feature type.
+`#RGB`, or `#RRGGBB` when a comparison is drawn, whether they come from a file
+or from a table of the Python API; other forms stop the render with an error
+that names the feature type and the color as gbdraw writes it, for example
+`rgb(127.5, 128, 128)` for `rgb(50%, 128, 128)`. Every other Default colors
+value draws the same with or without a comparison.
 
 `priorities` is a comma-separated qualifier list. Pattern `value` and `keyword`
 fields use case-insensitive Python regular expressions. Specific-color and

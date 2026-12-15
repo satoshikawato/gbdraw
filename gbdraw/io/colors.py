@@ -539,9 +539,8 @@ def merge_default_colors(
 ) -> DataFrame:
     """The packaged ``palette`` with the ``overrides`` rows applied.
 
-    With ``load_comparison`` an override color name becomes its hex code, which a comparison gradient reads; every
-    other override color stays as written (the gradient check, ``interpolate_default_colors``, names a gradient
-    color that is no hex code by its feature type).
+    With ``load_comparison`` a repeated feature type takes its first row's color on every row. Colors stay as
+    written; ``resolve_default_colors`` gives every default colors table the colors gbdraw draws.
     """
 
     # ── 1) The packaged palette
@@ -565,7 +564,7 @@ def merge_default_colors(
             first: dict[object, object] = {}
             for feature_type, color in zip(user_df.index, user_df["color"]):
                 if feature_type not in first:
-                    first[feature_type] = (named_color_hex(color) if isinstance(color, str) else None) or color
+                    first[feature_type] = color
             user_df = user_df.assign(color=[first[feature_type] for feature_type in user_df.index])
         default_colors = user_df.combine_first(default_colors)
 

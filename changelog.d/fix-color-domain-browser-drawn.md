@@ -19,3 +19,10 @@
   `rgb(1 2 3 / 50%)` syntax, and the alpha of `#RGBA` and `#RRGGBBAA` colors as the
   SVG does; before, `hsl()` drew black, the alpha was dropped, and the
   `rgb(1 2 3 / 50%)` syntax stopped the export.
+- Fixed: With a comparison (`-b`, a comparisons table, or a search), a Default colors
+  value other than a color name or a hex code, such as `rgb(128, 128, 128)` or
+  `transparent` for `CDS`, now draws; before, the CLI stopped with "Unknown color
+  name".
+- Fixed: A Default colors table given to the Python API now takes a color name for a
+  comparison gradient color, such as `pairwise_match_min` `red`, as a `-d` file does;
+  before, the render stopped with "Invalid color 'red'".

@@ -188,6 +188,7 @@ from gbdraw.io.colors import (
     is_color_table_color,
     browser_color_spelling,
     merge_default_colors,
+    named_color_hex,
     read_default_color_overrides,
     read_color_table,
 )
@@ -1853,12 +1854,23 @@ def resolve_default_colors(
             palette=palette or "default",
             load_comparison=load_comparison,
         )
-    # The one place every default colors table (a file, overrides, or a table of the Python API) gets the spelling a
-    # browser draws (``browser_color_spelling``). The check refuses a value that is no string.
     default_colors = default_colors.assign(
-        color=default_colors["color"].map(lambda color: browser_color_spelling(color) if isinstance(color, str) else color)
+        color=default_colors["color"].map(lambda color: _drawn_default_color(color, load_comparison=load_comparison))
     )
     return default_colors, build_default_color_map(default_colors)
+
+
+def _drawn_default_color(color: object, *, load_comparison: bool) -> object:
+    """A default color as gbdraw draws it, for every default colors table (a file, overrides, or a table of the
+    Python API): the spelling a browser draws (``browser_color_spelling``) and, with a comparison, a color name's hex
+    code, which a comparison gradient reads (``interpolate_default_colors`` names any other gradient color that is no
+    hex code by its feature type). The check refuses a value that is no string.
+    """
+
+    if not isinstance(color, str):
+        return color
+    spelled = browser_color_spelling(color)
+    return (named_color_hex(spelled) if load_comparison else None) or spelled
 
 
 def resolve_feature_inputs(
