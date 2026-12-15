@@ -751,8 +751,8 @@ test('a feature fill override is read with the Default colors domain (D-41, OV-3
   }
 });
 
-// D-68: Python draws a palette color only CairoSVG reads as written in the
-// spelling a browser draws (D-66); the live compile reads both as one paint,
+// Python draws a palette color only CairoSVG reads as written in the
+// spelling a browser draws; the live compile reads both as one paint,
 // so it writes nothing over the fill Python drew, and an edit to another
 // paint is written (the executor spells it as Python does).
 test('a live palette color only CairoSVG reads as written is the fill Python drew in a browser spelling', () => {

@@ -51,6 +51,7 @@ import { serializeCleanSvg } from './svg-serialization.js';
 import { LABEL_EDITABLE_ATTRIBUTE, recordLabelSourceTexts } from './preview-affordances.js';
 import { ownEntry } from '../utils/own-entry.js';
 import { browserColorSpelling, samePaint } from '../utils/color-utils.js';
+import { decodeAttributeText } from './svg-transform.js';
 import { toRaw } from '../utils/vue-raw.js';
 import { collectRenderedFeatureIdentitiesFromSvgRoot } from './session-feature-metadata.js';
 import { overrideKeyTargets } from './feature-identity.js';
@@ -936,7 +937,7 @@ const keepPaintAttribute = (index, element, name) => {
 /** @param {string} name @param {string} left @param {string} right */
 const sameWrittenValue = (name, left, right) => (name === 'fill' || name === 'stroke' ? samePaint(left, right) : left === right);
 // A value as the executor writes it: a color in the spelling Python writes for
-// it, one a browser draws (`browserColorSpelling`, D-68), so a live edit draws
+// it, one a browser draws (`browserColorSpelling`), so a live edit draws
 // at once what Generate draws; any other value as written.
 /** @param {string} name @param {string} value */
 const writtenValue = (name, value) => (name === 'fill' || name === 'stroke' ? browserColorSpelling(value) : value);
@@ -956,9 +957,9 @@ const sameAttributeValue = (name, left, right) => {
 // A paint attribute the executor changes keeps Python's value beside it
 // (`resultBaseAttribute`), recorded on the first change. A value back at the
 // recorded one (`sameWrittenValue`) writes Python's spelling (`writtenValue`:
-// a Result Python drew before D-66 may hold a color only CairoSVG reads as
+// a Result an older gbdraw drew may hold a color only CairoSVG reads as
 // written) and drops the record, so an element at Python's value is as Python
-// drew it (OV-3951); any
+// drew it; any
 // other value the executor writes as the element's changes nothing. The index notes
 // each attribute an operation sets, so a reconcile leaves it alone, and
 // whether the pass changed the Result.
@@ -1888,17 +1889,18 @@ const nameSavedRuleRows = (svg, edits, rendered) => {
  * @typedef {{ transform: SvgResultTransform, applies: (content: unknown) => boolean }} LegacyResultNormalization
  */
 
-// D-71 (a): a Result Python drew before D-66 may hold a fill or stroke in an
+// A Result an older gbdraw drew may hold a fill or stroke in an
 // rgb() or rgba() spelling only CairoSVG reads, which a browser drops. Load
-// finds those values in the stored text with one scan (a record of Python's
+// finds those values in the stored text with one scan, read as the DOM reads
+// them (`decodeAttributeText`; a record of Python's
 // paint, `data-gbdraw-base-fill`, is not a paint) and writes each such paint
 // as the executor writes it (`writtenValue`); the records stay as saved, so a
-// color set back returns in that spelling. No Result written since D-66 holds one.
+// color set back returns in that spelling. No Result this gbdraw writes holds one.
 // A Result admitted without a catalog (`ingestSvgResult`) is read the same way.
 const STORED_RGB_PAINT = /(?<![\w:-])(?:fill|stroke)="(rgba?\([^"]*\))"/gi;
 /** @param {unknown} content @returns {ReadonlySet<string>} */
 const savedCairoOnlyPaints = (content) => new Set([...String(content ?? '').matchAll(STORED_RGB_PAINT)]
-  .map(([, value]) => value).filter((value) => browserColorSpelling(value) !== value));
+  .map(([, value]) => decodeAttributeText(value)).filter((value) => browserColorSpelling(value) !== value));
 /** @param {SvgResultRoot} svg @param {ReadonlySet<string>} paints @returns {boolean} */
 const respellSavedPaints = (svg, paints) => {
   if (paints.size === 0) return false;

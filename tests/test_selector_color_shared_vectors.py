@@ -110,7 +110,7 @@ def test_default_colors_file_reads_a_shared_valid_row(tmp_path: Path) -> None:
     "entry", [item for item in DEFAULT_COLOR_DOMAIN["valid"] if item["value"] != item["value"].strip()], ids=lambda entry: repr(entry["value"])
 )
 def test_default_colors_file_writes_a_color_without_the_spaces_around_it(tmp_path: Path, entry: dict) -> None:
-    # OV-4173: the check reads the color without them, as the Web import keeps it; a browser draws no color with them.
+    # The check reads the color without them, as the Web import keeps it; a browser draws no color with them.
     assert _resolve_default_colors(tmp_path, entry["value"]) == entry.get("drawn", entry["normalized"])
 
 
@@ -118,7 +118,7 @@ def test_default_colors_file_writes_a_color_without_the_spaces_around_it(tmp_pat
     "entry", [item for item in DEFAULT_COLOR_DOMAIN["valid"] if "(" in item["value"]], ids=lambda entry: repr(entry["value"])
 )
 def test_default_colors_file_writes_a_function_a_browser_draws(tmp_path: Path, entry: dict) -> None:
-    # D-66 (b): a value only CairoSVG reads as written gets a spelling a browser draws too (`drawn`); one a browser
+    # A value only CairoSVG reads as written gets a spelling a browser draws too (`drawn`); one a browser
     # draws keeps its spelling, so a figure it does not concern keeps its bytes.
     assert _resolve_default_colors(tmp_path, entry["value"]) == entry.get("drawn", entry["normalized"])
 
@@ -138,7 +138,7 @@ def test_default_colors_file_rejects_a_shared_invalid_row(tmp_path: Path) -> Non
 
 
 
-# D-68 (b): the inputs that do not pass the Default colors file reader write a value only CairoSVG reads as written
+# The inputs that do not pass the Default colors file reader write a value only CairoSVG reads as written
 # in the spelling that reader writes (`drawn`), one a browser draws too.
 _DRAWN_ROWS = pytest.mark.parametrize(
     "entry", [item for item in DEFAULT_COLOR_DOMAIN["valid"] if "drawn" in item], ids=lambda entry: repr(entry["value"])
@@ -183,7 +183,7 @@ def test_depth_track_color_writes_a_function_a_browser_draws(entry: dict) -> Non
     assert clone_depth_config(SimpleNamespace(fill_color="#000000"), fill_color=entry["value"]).fill_color == entry["drawn"]
 
 
-# D-69 (b): the config colors (a config file's color leaves and a color config override) are read the same way: the
+# The config colors (a config file's color leaves and a color config override) are read the same way: the
 # typed configuration holds the spelling a browser draws, and the override as given stays what a request stores.
 _CONFIG_COLOR_PATH = "objects.scale.stroke_color"
 

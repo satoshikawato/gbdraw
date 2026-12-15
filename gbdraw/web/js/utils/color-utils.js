@@ -319,7 +319,7 @@ const pythonNumber = (value, highest) => {
 };
 
 /**
- * `color` as Python writes a Default color into the SVG (D-66, D-68, Python's
+ * `color` as Python writes a Default color into the SVG (Python's
  * `browser_color_spelling`): as written when a browser draws it; else, for an
  * rgb() or rgba() only CairoSVG reads as written, the comma-separated rgb() or
  * rgba() of its paint, which both draw. A channel keeps its kind (number or
@@ -353,8 +353,7 @@ const HUE_DEGREES = Object.freeze({ deg: 1, grad: 0.9, rad: 180 / Math.PI, turn:
  * reads commas only between rgb() channels of one kind, all numbers or all
  * percentages, and between hsl() channels whose saturation and lightness are
  * percentages; an rgb() or rgba() of such a spelling that CairoSVG reads is
- * written in one CSS reads (D-66, D-68), and an hsl() of one draws nowhere
- * (OV-4173).
+ * written in one CSS reads, and an hsl() of one draws nowhere.
  * Read where colors are compared or shown in a color input; a value
  * that is saved or sent keeps its spelling (`resolveColorToHex`,
  * `normalizeOptionalHexColor`).

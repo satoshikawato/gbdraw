@@ -22,7 +22,7 @@ const GENBANK_LOCUS_PATTERN = /^LOCUS {7} *(\S+)(?:\s+(\d+)\s+(?:bp|aa)\b)?/;
 // The ORGANISM lines, the names the loader reports and a Record Order token's
 // selector are stripped as Python strips them (`pythonStrip`, utils/python-spaces.js).
 // The U+FEFF stays in the organism and lineage, as Biopython reads them, so the
-// name fast path declines on it (BROWSER_EQUAL_TEXT in record-discovery.js; OV-1833).
+// name fast path declines on it (BROWSER_EQUAL_TEXT in record-discovery.js).
 
 // One scan of a GenBank record header with the record ID and organism rules of
 // Biopython's _FeatureConsumer, which gbdraw.io.genome uses. Returns null for a

@@ -74,18 +74,18 @@ assert.equal(toNativeColorInputValue('rgba(0, 0, 255, 2)'), '#0000ff');
 // CSS reads a comma-separated rgb() only with channels all numbers or all
 // percentages, and a comma-separated hsl() only with saturation and lightness
 // in percent. CairoSVG draws the first, so Python writes it in a spelling a
-// browser draws too (D-66): it is the color its numbers name. No output draws
-// the second (OV-4173): it names no color, and a picker falls back.
+// browser draws too: it is the color its numbers name. No output draws
+// the second: it names no color, and a picker falls back.
 assert.equal(samePaint('rgb(50%, 128, 128)', '#808080'), true);
 assert.equal(samePaint('hsl(0, 0, 50)', 'gray'), false);
 assert.equal(toNativeColorInputValue('rgb(50%, 128, 128)', '#aabbcc'), '#808080');
 assert.equal(toNativeColorInputValue('hsl(0, 0, 50)', '#aabbcc'), '#aabbcc');
 // Default colors keep the first, which CairoSVG (the PNG and PDF export)
-// draws, and refuse the second, which no output draws (OV-4173; the shared
+// draws, and refuse the second, which no output draws (the shared
 // vectors of tests/fixtures/default_color_domain.json hold the rest).
 assert.equal(normalizeDefaultColor('rgb(50%, 128, 128)'), 'rgb(50%, 128, 128)');
 assert.equal(normalizeDefaultColor('hsl(0, 0, 50)'), null);
-// Python's str.strip() takes no U+FEFF around a value (OV-4174); the Web's table
+// Python's str.strip() takes no U+FEFF around a value; the Web's table
 // reader trims a cell before, so the shared table vectors cannot hold this.
 assert.equal(normalizeDefaultColor('\ufeff#808080'), null);
 assert.equal(normalizeDefaultColor('\u0085#808080\u001f'), '#808080');
@@ -105,7 +105,7 @@ for (const [spelling, painted] of Object.entries({
   'rgb(128\n128\t128)': '#808080', 'rgb(128\r128\f128)': '#808080', 'rgb(\n128,128,128\t)': '#808080',
   '\t#808080\n': '#808080', ' gray\r': '#808080', '\frgb(128 128 128) ': '#808080', 'rgb(128.0, 128, 128)': '#808080',
   // Spellings only CairoSVG reads as written: Python writes them in one Chromium
-  // paints (D-66), so the reader answers the color of that one (D-68).
+  // paints, so the reader answers the color of that one.
   'rgb(50%, 128, 128)': '#808080', 'rgb(128, 50%, 128)': '#808080', 'rgb(128, 128, 50%)': '#808080',
   'rgb(50%, 50%, 128)': '#808080', 'rgb(128., 128, 128)': '#808080', 'rgb(128.e0, 128, 128)': '#808080',
   'rgb(128,\u00a0128,\u00a0128)': '#808080', 'rgb(128,\u3000128,\u3000128)': '#808080', 'rgb(1e400, 0, 50%)': '#ff0080'
@@ -259,7 +259,7 @@ assert.equal(ruleFill('palette', 'gap', { CDS: '#54bcf8' }), '#d3d3d3');
 assert.equal(ruleFill('palette', 'constructor', {}), '#d3d3d3');
 assert.equal(ruleFill('#123456', 'gap', {}), '#123456');
 
-// D-66 (b), D-68: Python writes a Default color only CairoSVG reads as written
+// Python writes a Default color only CairoSVG reads as written
 // in a spelling a browser draws too (`drawn` of the shared vectors), and every
 // other value as written. The Web writes the same spelling in the live preview
 // and compares the value as that paint, so the live preview keeps the fill

@@ -929,7 +929,7 @@ process.stdout.write(JSON.stringify(read));
 
 @pytest.mark.browser
 def test_the_web_python_strip_removes_every_bmp_space_python_removes() -> None:
-    # OV-3760: `pythonStrip` (utils/python-spaces.js), run by Node over the BMP, strips what `str.strip` strips.
+    # `pythonStrip` (utils/python-spaces.js), run by Node over the BMP, strips what `str.strip` strips.
     completed = subprocess.run(
         ["node", "--input-type=module", "-e", _PYTHON_STRIP_SCRIPT],
         cwd=REPO_ROOT, check=True, capture_output=True, text=True,

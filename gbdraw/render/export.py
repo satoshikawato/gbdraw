@@ -279,8 +279,8 @@ def prepare_svg_for_cairosvg(svg_bytes: bytes) -> bytes:
 
     CairoSVG stops on or misreads some colors a browser draws (space-separated rgb(), hsl(), an alpha in hex or in
     percent): each rgb()/hsl() or hex-with-alpha ``fill``, ``stroke``, ``stop-color`` and ``flood-color`` value is
-    spelled as the comma rgb() or rgba() of its paint (:func:`gbdraw.io.colors.cairosvg_color_spelling`,
-    OV-4373). The SVG gbdraw writes keeps its colors.
+    spelled as the comma rgb() or rgba() of its paint (:func:`gbdraw.io.colors.cairosvg_color_spelling`).
+    The SVG gbdraw writes keeps its colors.
 
     CairoSVG ignores ``dominant-baseline`` on ``textPath`` (circular tick
     labels) and uses other metrics than browsers for some values on plain

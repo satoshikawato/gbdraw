@@ -58,7 +58,7 @@ const requireColumnCount = (parts, columnCount, row) => {
 // A cell loses the spaces around it that Python's str.strip takes, as Python
 // reads the Default colors cell and a repaired row's cells
 // (gbdraw/io/table_text.py::repair_legacy_table_text): String.trim would also
-// take a U+FEFF that Python keeps, and pass a color Python refuses (OV-4174).
+// take a U+FEFF that Python keeps, and pass a color Python refuses.
 /**
  * @param {string} line
  * @param {number} columnCount

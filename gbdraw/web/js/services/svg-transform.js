@@ -87,3 +87,17 @@ export const releasePressedTransform = (element, pressedTransform) => {
   }
   return false;
 };
+
+/** @type {Record<string, string>} */
+const XML_ENTITIES = { quot: '"', apos: "'", amp: '&', lt: '<', gt: '>' };
+/**
+ * An SVG attribute value as written in the Result's text, read as the DOM
+ * reads it: its character and entity references replaced by their characters.
+ * @param {string} text
+ */
+export const decodeAttributeText = (text) => text.replace(
+  /&(?:#x([0-9a-f]+)|#([0-9]+)|(quot|apos|amp|lt|gt));/gi,
+  (_entity, hex, decimal, name) => (hex !== undefined
+    ? String.fromCodePoint(parseInt(hex, 16))
+    : decimal !== undefined ? String.fromCodePoint(Number(decimal)) : XML_ENTITIES[name.toLowerCase()])
+);

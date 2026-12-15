@@ -1,4 +1,4 @@
-"""The colors the PNG, PDF, EPS and PS export hands CairoSVG (OV-4373)."""
+"""The colors the PNG, PDF, EPS and PS export hands CairoSVG."""
 
 from __future__ import annotations
 

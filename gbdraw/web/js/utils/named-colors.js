@@ -43,7 +43,7 @@ export const CSS_NAMED_COLORS = Object.freeze({
 /**
  * The hex value of a CSS color name (any case), or null. The name is read as
  * given: each caller strips it as its reader does (Default colors as Python's
- * str.strip, which keeps a U+FEFF that String.trim would take; OV-4174).
+ * str.strip, which keeps a U+FEFF that String.trim would take).
  * @param {unknown} value
  * @returns {string | null}
  */

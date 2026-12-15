@@ -1263,7 +1263,7 @@ test('a Legend color Python drew as rgb(), hsl() or #RRGGBBAA, changed and set b
   }
 });
 
-// OV-4038, D-68: a paint Python drew before D-66 in a spelling CSS does not
+// A paint an older gbdraw drew in a spelling CSS does not
 // read, which only CairoSVG draws, is the color its numbers name: #808080 set
 // through the picker returns the swatch to it, in the spelling Python writes
 // for it now, which a browser draws, and drops the record.
@@ -1742,7 +1742,8 @@ test('current-session and legacy-import remain explicit, incompatible boundaries
 // Result of a fixture Session).
 const parseSvgText = (content) => {
   const decode = (value) => value.replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#([0-9]+);/g, (_reference, code) => String.fromCodePoint(Number(code)))
+    .replace(/&amp;/g, '&');
   const root = new FakeElement('#document');
   let parent = root;
   const tokens = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<[?!][^>]*>|<\/([\w:-]+)\s*>|<([\w:-]+)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>/g;
@@ -1960,13 +1961,13 @@ test('Load records the saved rows\' label source texts on their labels', () => {
   assert.deepEqual(createSavedResultPlan(results, null, null), createEmptySvgMutationPlan(1));
 });
 
-// D-71 (a): a Result Python drew before D-66 may hold a Default color in a
+// A Result an older gbdraw drew may hold a Default color in a
 // spelling only CairoSVG reads, which a browser drops (the part draws in the
 // inherited paint, black). Load writes such a paint in the spelling a browser
 // draws (`browserColorSpelling`) and leaves the records of Python's paint as
 // saved, so a color set back returns in that spelling. A Result without such a
 // paint, a record's value included, is admitted as saved.
-test('Load writes a paint only CairoSVG reads in the spelling a browser draws and keeps the records as saved (D-71)', () => {
+test('Load writes a paint only CairoSVG reads in the spelling a browser draws and keeps the records as saved', () => {
   const content = '<svg><path id="f0001" data-gbdraw-feature-id="f0001" data-gbdraw-feature-part="block"'
     + ' data-gbdraw-record-index="0" fill="rgb(50%, 128, 128)" stroke="rgba(50%, 128, 128, 50%)" stroke-width="2.0"></path>'
     + '<path id="f0002" fill="rgb(128, 128, 128)" stroke="RGB(50%,50%,50%)"></path>'
@@ -2014,6 +2015,18 @@ test('Load writes a paint only CairoSVG reads in the spelling a browser draws an
   assert.deepEqual(['fill', 'stroke'].map((name) => admitted.querySelector('#f0001').getAttribute(name)),
     ['rgb(127.5, 128, 128)', 'rgba(127.5, 128, 128, 0.5)']);
   assert.equal(admitted.querySelector('g[data-legend-key]').children[0].getAttribute('data-gbdraw-base-fill'), 'rgb(50%, 128, 128)');
+});
+
+// Python's XML writer writes a tab, line feed or carriage return inside an
+// attribute as a character reference (`&#10;`), which the DOM reads as the
+// character: Load reads a stored paint the way the DOM reads it.
+test('Load writes a stored paint written with character references in the spelling a browser draws', () => {
+  const content = '<svg><path id="f0001" fill="rgb(50%,&#10;128,&#09;128)"></path></svg>';
+  const plan = createSavedResultPlan([{ name: 'diagram.svg', content }], null, null);
+  assert.equal(plan.kind, 'MUTATING');
+  const svg = parseSvgText(content);
+  assert.deepEqual(plan.operationsByResult[0].callerTransforms.map((transform) => transform(svg)), [true]);
+  assert.equal(svg.querySelector('#f0001').getAttribute('fill'), 'rgb(127.5, 128, 128)');
 });
 
 // D-19: a build of first-parent main drew a color rule's row under its key
@@ -2507,8 +2520,8 @@ test('a Result without a feature catalog takes Python\'s fills from the displaye
   assert.equal(mounted.querySelector('[data-gbdraw-feature-id]').getAttribute('stroke'), '#e63946');
 });
 
-// D-68: a color only CairoSVG reads as written draws in the browser at once:
-// the executor writes it in the spelling Python writes for it (D-66), the
+// A color only CairoSVG reads as written draws in the browser at once:
+// the executor writes it in the spelling Python writes for it, the
 // `drawn` spelling of tests/fixtures/default_color_domain.json, and a value a
 // browser draws as written.
 test('the executor writes a color in the spelling a browser draws, as Python writes it', () => {

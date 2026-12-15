@@ -107,7 +107,7 @@ test('a recolored row of Python\'s holds no color, its override does, and Load s
   assert.deepEqual(legend.deletedEntries.map((entry) => shown.deleted(entry)), ['#ddce76']);
 });
 
-// OV-4171: the Legend popup asks whether a pick is the paint a row shows; a
+// The Legend popup asks whether a pick is the paint a row shows; a
 // color with alpha below 1 is its own paint, not black and not another one.
 test('a Legend pick of black, or of another translucent color, on a translucent row is applied', () => {
   const svg = drawnResult();
