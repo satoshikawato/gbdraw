@@ -24,7 +24,8 @@ installSessionImportWorker();
 const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
 const { legendRowRules } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
 const { displayedLegendRowContext } = await import('../../gbdraw/web/js/services/feature-visibility.js');
-const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+const { ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+const { recordColorMatches, requestWithoutResources } = await import('./helpers/rule-matches.mjs');
 
 // The drawn features, counting each reading of them: one reading is one scan of the displayed Legend state.
 const countedFeatures = (features) => {
@@ -135,14 +136,16 @@ test('a root mounted before its Legend is read is read once, and its names are a
 // takes the rule of the row's caption, once the rule matches are recorded;
 // the matches recorded while the rule preparation runs show when it ends.
 test('the rule matches recorded while the preparation runs name the rows once it ends', () => {
-  const feature = { type: 'CDS', svg_id: 'fl2', fill_color: '#2266aa', qualifiers: {} };
+  const feature = {
+    type: 'CDS', svg_id: 'fl2', record_key: 'record-1', biological_feature_id: 'fl2', fill_color: '#2266aa', qualifiers: {}
+  };
   const rule = { feat: 'CDS', qual: 'locus_tag', val: '^FL2$', color: '#11aa55', cap: 'Group' };
   const owner = legendOwner({
     rules: [rule], svg: svgOf([row('CDS', '#54bcf8', 0), row('Group', '#2266aa', 20)]), features: [feature], order: ['CDS', 'Group']
   });
   assert.equal(owner.actions.legendRowName('Group [#11aa55]'), 'Group');
   owner.state.ruleMatchingPending.value = true;
-  recordRuleMatches([feature], [ruleKey(owner.drawing.manualSpecificRules[0])], () => ({ matched: [0], priorities: [0], declined: [] }));
+  recordColorMatches(requestWithoutResources(), [feature], [ruleKey(owner.drawing.manualSpecificRules[0])], () => ({ matched: [0], priorities: [0] }));
   owner.state.ruleMatchingPending.value = false;
   assert.equal(owner.actions.legendRowName('Group [#11aa55]'), 'Group [#11aa55]');
   assert.equal(owner.freshName('Group [#11aa55]'), 'Group [#11aa55]');
