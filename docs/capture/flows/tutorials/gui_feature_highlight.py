@@ -456,7 +456,7 @@ def capture_gui_feature_highlight(
 
         title = page.get_by_label("Titles and Record Labels", exact=True)
         toggle_disclosure(title)
-        page.get_by_role("textbox", name="Plot Title", exact=True).fill(TITLE)
+        page.get_by_role("textbox", name="Plot Title text", exact=True).fill(TITLE)
         page.get_by_label("Plot Title Position", exact=True).select_option("top")
         toggle_disclosure(title)
         legend = page.get_by_label("Legend settings", exact=True)

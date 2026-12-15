@@ -411,7 +411,7 @@ def test_bgc_flow_pins_gallery_presentation_and_losatp_values() -> None:
         '"Min identity (%) for Linear comparisons", exact=True',
         '"Min length for Linear comparisons", exact=True',
         'settings.get_by_label("Collinear max unit gap", exact=True).fill("1")',
-        '"Collinear minimum block genes", exact=True',
+        '"Collinear min block genes", exact=True',
         '"orientation_identity"',
         'match_style.select_option("curve")',
         'losatp_mode.select_option(mode)',

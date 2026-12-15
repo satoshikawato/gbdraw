@@ -238,7 +238,7 @@ def test_nucleotide_capture_accessibility_labels_are_in_the_public_ui() -> None:
         "t('Region end for sequence {n}', { n: idx + 1 })",
         "t('Reverse complement for sequence {n}', { n: idx + 1 })",
         'Arrange in rows',
-        "t('Linear record row for sequence {n}', { n: idx + 1 })",
+        "t('Linear record row for #{n} {record}', { n: linearRecordNumber(idx), record: linearComparisonRecordLabel(seq.uid) })",
         'aria-label="Linear record gap"',
         "t('LOSAT Gencode for sequence {n}', { n: idx + 1 })",
         'aria-label="Min length for Linear comparisons"',

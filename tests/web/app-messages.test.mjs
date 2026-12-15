@@ -75,9 +75,10 @@ test('the choice prompt breaks a listed item only inside the paths the question 
   assert.match(body.slice(0, body.indexOf('</choice-dialog>')),
     /<li v-for="\(item, index\) in choicePrompt\.items" :key="index"><template v-for="\(part, at\) in choicePromptItemParts\(item\)" :key="at"><wbr v-if="at">\{\{ part \}\}<\/template><\/li>/);
   // A name with no `.` or `[` (a file name, a drawing name) breaks anywhere only when it is wider than its line, in
-  // the title and in every text under it; tests/web/ui-language.playwright.spec.js checks this at a phone width.
-  assert.match(body, /<h2 id="choice-prompt-title" class="[^"]*\[overflow-wrap:anywhere\][^"]*">\{\{ choicePrompt\.title \}\}<\/h2>/);
-  assert.match(body, /<div id="choice-prompt-description" class="[^"]*\[overflow-wrap:anywhere\][^"]*">/);
+  // the title and in every text under it, through the class long-word-wrap (css/tailwind.input.css);
+  // tests/web/ui-language.playwright.spec.js checks this at a phone width.
+  assert.match(body, /<h2 id="choice-prompt-title" class="[^"]*\blong-word-wrap\b[^"]*">\{\{ choicePrompt\.title \}\}<\/h2>/);
+  assert.match(body, /<div id="choice-prompt-description" class="[^"]*\blong-word-wrap\b[^"]*">/);
 });
 
 // OV-3153: options that carry a detail line show as a list above Cancel, and

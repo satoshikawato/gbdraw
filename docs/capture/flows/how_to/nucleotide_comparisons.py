@@ -949,7 +949,7 @@ def capture_gui_circular_rings(
             FIRST_LINEAR_LABEL_RULE_PATH
         )
         toggle_disclosure(page.get_by_label("Titles and Record Labels", exact=True))
-        title = page.get_by_role("textbox", name="Plot Title", exact=True)
+        title = page.get_by_role("textbox", name="Plot Title text", exact=True)
         title.fill(CIRCULAR_RING_TITLE)
         expect(title).to_have_value(CIRCULAR_RING_TITLE)
         page.get_by_label("Plot Title Position", exact=True).select_option("top")

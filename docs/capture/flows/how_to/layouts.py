@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -233,7 +234,7 @@ def capture_gui_circular_layout(
 
         title_and_labels = page.get_by_label("Titles and Record Labels", exact=True)
         toggle_disclosure(title_and_labels)
-        plot_title = page.get_by_role("textbox", name="Plot Title", exact=True)
+        plot_title = page.get_by_role("textbox", name="Plot Title text", exact=True)
         plot_title.fill("Complete metazoan mitochondrial genomes")
         expect(plot_title).to_have_value("Complete metazoan mitochondrial genomes")
         title_position = page.get_by_label("Plot Title Position", exact=True)
@@ -533,7 +534,7 @@ def capture_gui_linear_layout(
         expect(arrange_rows).to_be_checked()
         for index, row in ((1, "1"), (2, "2")):
             row_control = page.get_by_label(
-                f"Linear record row for sequence {index}", exact=True
+                re.compile(rf"^Linear record row for #{index} ")
             )
             row_control.fill(row)
             row_control.press("Tab")
@@ -590,7 +591,7 @@ def capture_gui_linear_layout(
         rendered_state["rows"] = [
             int(
                 page.get_by_label(
-                    f"Linear record row for sequence {index}", exact=True
+                    re.compile(rf"^Linear record row for #{index} ")
                 ).input_value()
             )
             for index in (1, 2)

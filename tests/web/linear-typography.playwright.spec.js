@@ -128,7 +128,7 @@ test('Linear Accession and Length resolve independent Auto modes from rendered r
 
   await page.getByLabel('Advanced comparison and layout', { exact: true }).click();
   await page.getByLabel('Arrange in rows', { exact: true }).check();
-  const secondRow = page.getByLabel('Linear record row for sequence 2', { exact: true });
+  const secondRow = page.getByLabel(/^Linear record row for #2 /);
   await focusAfterHistoryCapture(page, secondRow);
   await secondRow.fill('1');
   await secondRow.press('Tab');
@@ -220,7 +220,7 @@ test('Linear Accession and Length resolve independent Auto modes from rendered r
   await page.waitForFunction(() => window.__GBDRAW_APP__);
   await importSession(page, savedPath);
   await page.getByLabel('Advanced comparison and layout', { exact: true }).click();
-  const restoredSecondRow = page.getByLabel('Linear record row for sequence 2', { exact: true });
+  const restoredSecondRow = page.getByLabel(/^Linear record row for #2 /);
   await focusAfterHistoryCapture(page, restoredSecondRow);
   await restoredSecondRow.fill('1');
   await restoredSecondRow.press('Tab');
@@ -283,7 +283,7 @@ test('Auto disclosure names draft fields and navigates without changing Result o
   await page.getByLabel('Advanced comparison and layout', { exact: true }).click();
   const enabled = page.getByLabel('Arrange in rows', { exact: true });
   await enabled.check();
-  const secondRow = page.getByLabel('Linear record row for sequence 2', { exact: true });
+  const secondRow = page.getByLabel(/^Linear record row for #2 /);
   await focusAfterHistoryCapture(page, secondRow);
   await secondRow.fill('1');
   await secondRow.press('Tab');

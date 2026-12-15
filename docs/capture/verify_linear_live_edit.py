@@ -7,6 +7,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -147,7 +148,7 @@ def main():
             page.get_by_label("Advanced comparison and layout", exact=True).click()
             rows = page.get_by_label("Arrange in rows", exact=True)
             rows.check()
-            row2 = page.get_by_label("Linear record row for sequence 2", exact=True)
+            row2 = page.get_by_label(re.compile(r"^Linear record row for #2 "))
             row2.fill("1")
             row2.press("Tab")
             # CSS finding: this existing status region has no accessible name/test ID.

@@ -1,10 +1,12 @@
-// WCAG 2.5.3 label in name (OV-4403, OV-4415): a control named with :aria-label
-// keeps the caption of its <label> in that name, so a speech-input user who says
-// the caption they see reaches the control. The label is the one that wraps the
-// control, the one whose `for` names the control's id, or the <label> just
-// before the control (a caption written above its field). The caption is the
-// label's static {{ t('...') }} text; every t('...') key of the name holds it
-// (case aside). The rule has no exception list.
+// WCAG 2.5.3 label in name (OV-4403, OV-4415, OV-4433): a control named with
+// :aria-label keeps its visible caption in that name, so a speech-input user who
+// says the caption they see reaches the control. The caption is the <label> that
+// wraps the control, the one whose `for` names the control's id, or, for a
+// control no <label> wraps, the caption just before it: a <label> or an element
+// of a caption class of the type scale (`input-label`, `linear-primary-label`)
+// written above its field. Its text is the static {{ t('...') }} text; every
+// t('...') key of the name holds it (case aside). A caption that shows a value
+// (a record name) is not static and not read here. The rule has no exception list.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -86,29 +88,32 @@ const descendants = (node) => elements(node).flatMap((child) => [child, ...desce
 
 const root = parse(html);
 const all = descendants(root);
-/** The <label> just before a control: the nearest earlier shown sibling, climbing out of wrappers that hold no text. @param {HtmlNode} control */
+/** A caption element: a <label>, or an element whose class is a caption class of the type scale. @param {HtmlNode | undefined} node */
+const isCaption = (node) => Boolean(node && (node.tag === 'label' || /(?:^|\s)(?:input-label|linear-primary-label)(?:\s|$)/.test(node.attrs.class ?? '')));
+/** The caption just before a control: the nearest earlier shown sibling, climbing out of wrappers that hold no text. @param {HtmlNode} control */
 const labelBefore = (control) => {
   for (let node = control; node.parent && node.parent !== root; node = node.parent) {
     const siblings = elements(node.parent);
     const previous = siblings.slice(0, siblings.indexOf(node)).reverse().find((sibling) => !(sibling.attrs['aria-hidden'] === 'true' && !hasText(sibling)));
-    if (previous) return [previous, elements(previous)[0]].find((candidate) => candidate?.tag === 'label') ?? null;
+    if (previous) return [previous, elements(previous)[0]].find(isCaption) ?? null;
     if (hasText(node.parent)) return null;
   }
   return null;
 };
-/** The <label>s of a control: the one around it, the one whose `for` names its id, and the one just before it. @param {HtmlNode} control */
+/** The captions of a control: the <label> around it, the one whose `for` names its id, and, when no <label> wraps it, the caption just before it. @param {HtmlNode} control */
 const labelsOf = (control) => {
   const labels = [];
   for (let node = control.parent; node; node = node.parent) if (node.tag === 'label') { labels.push(node); break; }
+  const wrapped = labels.length > 0;
   const id = control.attrs.id ?? null;
   const boundId = control.attrs[':id'] ?? null;
   labels.push(...all.filter((label) => label.tag === 'label' && ((id !== null && label.attrs.for === id) || (boundId !== null && label.attrs[':for'] === boundId))));
-  const before = labelBefore(control);
+  const before = wrapped ? null : labelBefore(control);
   if (before) labels.push(before);
   return [...new Set(labels)];
 };
 
-test('every control named with :aria-label keeps the caption of its <label> in its name (label in name)', () => {
+test('every control named with :aria-label keeps its visible caption in its name (label in name)', () => {
   const controls = all.filter((node) => ['input', 'select', 'textarea'].includes(node.tag) && node.attrs[':aria-label']);
   const misses = [];
   let pairs = 0;
@@ -122,6 +127,6 @@ test('every control named with :aria-label keeps the caption of its <label> in i
       }
     }
   }
-  assert.ok(pairs > 60, `the scan pairs the labelled controls of index.html (${pairs})`);
+  assert.ok(pairs > 160, `the scan pairs the captioned controls of index.html (${pairs})`);
   assert.deepEqual(misses, []);
 });

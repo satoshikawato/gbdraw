@@ -344,7 +344,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label='Collinear minimum block genes']",
+          "selector": "input[aria-label='Collinear min block genes']",
           "value": 3
         },
         {

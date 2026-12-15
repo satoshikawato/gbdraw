@@ -251,7 +251,7 @@ def _set_gallery_quality_presentation(
 
     title_and_labels = page.get_by_label("Titles and Record Labels", exact=True)
     toggle_disclosure(title_and_labels)
-    page.get_by_role("textbox", name="Plot Title", exact=True).fill(title)
+    page.get_by_role("textbox", name="Plot Title text", exact=True).fill(title)
     page.get_by_label("Plot Title Position", exact=True).select_option("bottom")
 
     if match_gallery_definitions:
@@ -345,7 +345,7 @@ def _configure_losatp(
     if mode == "collinear":
         settings.get_by_label("Collinear max unit gap", exact=True).fill("1")
         settings.get_by_label(
-            "Collinear minimum block genes", exact=True
+            "Collinear min block genes", exact=True
         ).fill("2")
         settings.get_by_label("Collinear color mode", exact=True).select_option(
             "orientation_identity"
