@@ -12,11 +12,10 @@ import { errorText } from '../utils/error-text.js';
 /** @import { Wording } from '../utils/i18n.js' */
 /** @import { DrawnFeatureIdsOf } from './legend-layout/composition-actions.js' */
 import { msg, numberText, t, tm, tn } from '../utils/i18n.js';
-import { plainTextLinearRecordLabel } from '../services/linear-comparisons.js';
-import { linearRecordNames } from '../services/linear-sources.js';
+import { recordNameLabel } from '../services/linear-sources.js';
 import { recordTranslationsFor } from '../services/linear-record-layout.js';
 import { canonicalRecordReverseComplement, cropFormReverseComplement, linearCardCropForm } from '../services/record-display-model.js';
-/** @import { LinearSeq, WebState } from '../state.js' */
+/** @import { LinearSeq, RecordKeyName, WebState } from '../state.js' */
 /** @import { DrawingId } from '../services/drawing-view.js' */
 /** @import { GenerationPayload } from '../services/diagram-generation.js' */
 /**
@@ -372,44 +371,21 @@ const featureView = (anchor, displayFacts, fallback = '') => {
   return { feature, ids: feature.ids.join(' · ') };
 };
 
-// Presentation label or definition plus accession; the display position is
-// appended only to tell otherwise identical records apart. The position stays a number,
-// worded by `alignmentRecordName` where the name shows (OV-3676).
+// Each record as every panel names it, without a window (state.js `featureRecordKeyNames`, OV-4490), with the ID of
+// the record it draws beside the name as this panel's short name, where the name holds none. The display position is
+// appended only to tell otherwise identical records apart. The position stays a number, worded by
+// `alignmentRecordName` where the name shows (OV-3676).
 /**
- * @param {{
- *   recordKeys: string[],
- *   request?: Record<string, any> | null,
- *   linearSeqs?: readonly LinearSeq[],
- *   catalog?: FeatureCatalog | null
- * }} options
+ * @param {readonly string[]} recordKeys
+ * @param {ReadonlyMap<string, RecordKeyName>} keyNames
  * @returns {Map<string, RecordNameEntry>}
  */
-const recordNames = ({ recordKeys, request = null, linearSeqs = [], catalog = null }) => {
-  const { rowsByRecord } = catalogNameIndex(catalog);
-  // A record's accession: the first of its catalog features that names one.
-  /** @param {string} recordKey */
-  const catalogAccession = (recordKey) => {
-    for (const feature of rowsByRecord.get(recordKey) || []) {
-      const id = displayText(feature?.record_id, feature?.recordId);
-      if (id) return id;
-    }
-    return '';
-  };
-  // A record without its own Definition takes its File's (OV-436). The accession and
-  // the label stay this panel's own: the accession is always added and is the short name.
-  const fileNames = linearRecordNames(Array.isArray(linearSeqs) ? linearSeqs : []);
+const recordNames = (recordKeys, keyNames) => {
   const parts = recordKeys.map((recordKey) => {
-    const record = request?.records?.find((/** @type {{ recordKey?: unknown, presentation?: { label?: unknown } | null } | null} */ entry) => entry?.recordKey === recordKey);
-    const sequence = (Array.isArray(linearSeqs) ? linearSeqs : [])
-      .find((entry) => String(entry?.uid || '') === recordKey);
-    const definition = displayText(record?.presentation?.label, fileNames.get(recordKey)?.definition);
-    const name = definition ? plainTextLinearRecordLabel(definition) : '';
-    // The catalog is read only for a record whose File names no accession.
-    const accession = displayText(sequence?.accession) || catalogAccession(recordKey);
-    const fileName = displayText(sequence?.gb?.name, sequence?.gff?.name);
-    const label = [...new Set([name, accession].filter(Boolean))].join(' · ')
-      || (fileName ? plainTextLinearRecordLabel(fileName) : '');
-    return { label, name: name || accession || label, accession: name && accession !== name ? accession : '' };
+    const { name, detail, recordId } = keyNames.get(recordKey) ?? { name: '', detail: '', recordId: '' };
+    const accession = detail || (recordId === name ? '' : recordId);
+    const label = recordNameLabel(name, accession);
+    return { label, name: name || label, accession: name ? accession : '' };
   });
   /** @type {Map<string, number>} */
   const counts = new Map();
@@ -541,10 +517,10 @@ const baseReverseComplement = canonicalRecordReverseComplement;
  * @param {{
  *   linearSeqs?: LinearSeq[],
  *   catalog?: FeatureCatalog | null,
- *   request?: Record<string, any> | null
+ *   keyNames?: ReadonlyMap<string, RecordKeyName>
  * }} [options]
  */
-const inspectActivePlan = (plan, { linearSeqs = [], catalog = null, request = null } = {}) => {
+const inspectActivePlan = (plan, { linearSeqs = [], catalog = null, keyNames = new Map() } = {}) => {
   if (!plan || plan.schema !== SIMILARITY_ALIGNMENT_PLAN_SCHEMA || !Array.isArray(plan.records)) return null;
   const records = new Map(
     (Array.isArray(linearSeqs) ? linearSeqs : [])
@@ -552,8 +528,7 @@ const inspectActivePlan = (plan, { linearSeqs = [], catalog = null, request = nu
   );
   const factsOf = catalogNameIndex(catalog).featureOf;
   const nameOf = (/** @type {{ recordKey?: string, biologicalFeatureId?: string }} */ anchor) => alignmentFeatureName(featureNameParts(anchor, factsOf(anchor) || {}));
-  const names = recordNames({ recordKeys: plan.records.map(({ recordKey }) => recordKey),
-    request, linearSeqs, catalog });
+  const names = recordNames(plan.records.map(({ recordKey }) => recordKey), keyNames);
   const reference = nameOf(plan.reference);
   const referenceRecord = names.get(plan.reference.recordKey);
   return deepFreeze({
@@ -1241,7 +1216,7 @@ const replacementTranslations = (state, recordKeys) => recordTranslationsFor(
  * types; the shapes of requests and helper payloads belong to their owners
  * (the committed request to Python, R7) and stay `Record<string, any>`.
  * @typedef {object} SimilarityAlignmentActionsOptions
- * @property {Pick<WebState, 'activeDrawing' | 'activeDrawingId' | 'featureCatalog' | 'linearRecordTranslations' | 'mode'
+ * @property {Pick<WebState, 'activeDrawing' | 'activeDrawingId' | 'featureCatalog' | 'featureRecordKeyNames' | 'linearRecordTranslations' | 'mode'
  *   | 'selectedOrthogroupId' | 'similarityAlignmentPlan' | 'similarityAlignmentResetReceipt'
  *   | 'sessionOperationAvailability'>} state
  *   the Web state members the alignment actions read and write: the shown drawing's alignment
@@ -1888,7 +1863,7 @@ export const createSimilarityAlignmentActions = ({
         request: activeBaseline.request,
         choices: []
       });
-      setReviewNames(request, members, activeBaseline.request);
+      setReviewNames(request, members);
       activeRequest = request;
       artifactStamp = captureArtifact(request.groupId);
       // Awaited, so a failure of the automatic Apply reaches the catch below (OV-3849).
@@ -2017,8 +1992,8 @@ export const createSimilarityAlignmentActions = ({
     const request = currentRequest();
     const catalog = state.featureCatalog.value;
     return {
-      records: recordNames({ recordKeys: (request?.records || []).map((/** @type {CommittedRecord} */ { recordKey }) => recordKey),
-        request, linearSeqs: shownLinearCards(), catalog }),
+      records: recordNames((request?.records || []).map((/** @type {CommittedRecord} */ { recordKey }) => recordKey),
+        state.featureRecordKeyNames.value),
       factsOf: catalogNameIndex(catalog).featureOf
     };
   });
@@ -2095,7 +2070,7 @@ export const createSimilarityAlignmentActions = ({
   const activePlanInspector = computed(() => {
     try {
       return inspectActivePlan(state.similarityAlignmentPlan.value, { linearSeqs: shownLinearCards(),
-        catalog: state.featureCatalog.value, request: currentRequest() });
+        catalog: state.featureCatalog.value, keyNames: state.featureRecordKeyNames.value });
     } catch (_error) {
       return null;
     }
@@ -2161,14 +2136,12 @@ export const createSimilarityAlignmentActions = ({
   /**
    * @param {AlignmentHelperRequest} request
    * @param {OrthogroupMemberFacts[]} members
-   * @param {CommittedAlignmentRequest} canonicalRequest
    */
-  const setReviewNames = (request, members, canonicalRequest) => {
+  const setReviewNames = (request, members) => {
     displayFacts = new Map(members.flatMap((member) => {
       try { return [[anchorKey(anchorFromSource(member, 'Alignment member')), member]]; } catch (_error) { return []; }
     }));
-    recordLabels = recordNames({ recordKeys: request.records.map(({ recordKey }) => recordKey),
-      request: canonicalRequest, linearSeqs: shownLinearCards(), catalog: state.featureCatalog.value });
+    recordLabels = recordNames(request.records.map(({ recordKey }) => recordKey), state.featureRecordKeyNames.value);
   };
 
   // The shown drawing's plan has a stale reference: its own review ends, another drawing's stays.
@@ -2217,7 +2190,7 @@ export const createSimilarityAlignmentActions = ({
       publishNotice(() => t('Finish or cancel the alignment review in {name}, then Generate this drawing again.', { name }));
       return { status: 'blocked', reason: 'stale-target' };
     }
-    setReviewNames(request, members, currentRequest());
+    setReviewNames(request, members);
     const repairRequest = deepFreeze({
       ...cloneJson(request),
       choices: planChoices(plan, staleRecordKeys)

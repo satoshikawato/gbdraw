@@ -10,6 +10,8 @@ globalThis.window ??= { Vue: loadPageVue(), setTimeout, clearTimeout };
 const { state } = await import('../../gbdraw/web/js/state.js');
 const { admitFeatureCatalog } = await import('../../gbdraw/web/js/services/feature-catalog.js');
 const { createOrthogroupEditor } = await import('../../gbdraw/web/js/app/orthogroups.js');
+const { createSimilarityAlignmentActions } = await import('../../gbdraw/web/js/app/similarity-alignment.js');
+const { SIMILARITY_ALIGNMENT_PLAN_SCHEMA } = await import('../../gbdraw/web/js/contracts/schema.generated.js');
 await (await import('./helpers/drawing-state.mjs')).addStartLinearDrawing();
 
 const anchorProfile = { precision: 'exact', operator: 'single', partOrder: 'biological', strand: '+' };
@@ -39,9 +41,10 @@ const catalogOf = (records) => {
 
 /**
  * Admits `catalog` as the Result of the shown Linear drawing of `cards`, whose request lists `requestRecords`, and
- * returns the record name of each record the drawer lists, with the names the Features list gives.
+ * returns the record name of each record the drawer lists, with the names the Features list gives and, when `plan`
+ * holds a Similarity alignment of those records, the names its inspector gives them.
  */
-const drawerNames = (cards, catalog, requestRecords) => {
+const drawerNames = (cards, catalog, requestRecords, plan = null) => {
   const shownBefore = state.activeDrawingId.value;
   const generatedBefore = state.generatedDrawingId.value;
   const drawing = state.drawingOf('linear');
@@ -58,8 +61,25 @@ const drawerNames = (cards, catalog, requestRecords) => {
   try {
     const editor = createOrthogroupEditor({ state, getCommittedRequest: () => ({ records: requestRecords }) });
     const drawer = editor.groupOrthogroupMembersByRecord(editor.getEnrichedOrthogroupMembers('og_1'));
-    return { drawer: drawer.map(({ recordLabel }) => recordLabel), list: [...state.featureRecordLabels.value] };
+    state.similarityAlignmentPlan.value = plan;
+    const alignment = plan === null ? null : createSimilarityAlignmentActions({
+      state,
+      writeArtifactValues: () => {},
+      drawingNameOf: (drawingId) => drawingId,
+      getOrthogroupById: () => null,
+      getEnrichedOrthogroupMembers: () => [],
+      drawnFeatureIdsOf: () => [],
+      selectedOrthogroupDetail: { value: null },
+      getCommittedRequest: () => ({ records: requestRecords }),
+      getCommittedSession: () => null,
+      projectCommittedAlignment: () => assert.fail('no alignment runs'),
+      runRecordAlignment: () => assert.fail('no alignment runs'),
+      runHelperOperation: () => assert.fail('no helper runs'),
+      resolveOperation: 'resolveSimilarityAlignment'
+    }).activePlanInspector.value.records.map(({ recordLabel }) => recordLabel);
+    return { drawer: drawer.map(({ recordLabel }) => recordLabel), list: [...state.featureRecordLabels.value], alignment };
   } finally {
+    state.similarityAlignmentPlan.value = null;
     state.orthogroups.value = [];
     state.results.value = [];
     state.featureCatalog.value = null;
@@ -92,6 +112,43 @@ test('the records of one File split into cards keep their names in the Similarit
   ]), [{ recordKey: 'c1:1' }, { recordKey: 'c1:2' }, { recordKey: 'c2' }]);
   assert.deepEqual(drawer, ['Vibrio parahaemolyticus · NC_000001', 'Vibrio parahaemolyticus · NC_000002', 'NC_000003']);
   assert.deepEqual(drawer, list);
+});
+
+// The Similarity alignment panel (Review, the active-plan inspector, the drawer's reference options and the Reset
+// preview) names a record by its request record key through the same owner, with the ID of the record it draws as
+// its short name.
+// A card as the panel reads its orientation: no windows of its own, not reversed.
+const oriented = (card) => ({ ...card, windows: [], region_reverse: false });
+/** A Similarity alignment of one member per record, aligned to the first. */
+const alignmentOf = (records) => ({
+  schema: SIMILARITY_ALIGNMENT_PLAN_SCHEMA, groupId: 'og_1',
+  reference: { recordKey: records[0].recordKey, biologicalFeatureId: records[0].feature },
+  records: records.map(({ recordKey, feature }, index) => ({
+    recordKey, anchor: { recordKey, biologicalFeatureId: feature },
+    status: index === 0 ? 'reference' : 'aligned', rationale: index === 0 ? 'reference' : 'exact'
+  }))
+});
+
+test('the records of one File split into cards keep their names in the Similarity alignment panel', () => {
+  const records = [
+    { recordKey: 'c1:1', recordId: 'NC_000001', feature: 'a' },
+    { recordKey: 'c1:2', recordId: 'NC_000002', feature: 'b' },
+    { recordKey: 'c2', recordId: 'NC_000003', feature: 'c' }
+  ];
+  const { drawer, alignment } = drawerNames([oriented({ ...vibrio, region_record_id: '' }), oriented(phage)], catalogOf(records),
+    records.map(({ recordKey }) => ({ recordKey })), alignmentOf(records));
+  assert.deepEqual(alignment, drawer);
+});
+
+test('a record drawn in two windows is named in the Similarity alignment panel as in the drawer, with its ID', () => {
+  const records = [
+    { recordKey: 'c1', recordId: 'NC_000001', feature: 'a', windows: 2 },
+    { recordKey: 'c2', recordId: 'NC_000003', feature: 'c' }
+  ];
+  const { drawer, alignment } = drawerNames([oriented(vibrio), oriented(phage)], catalogOf(records),
+    records.map(({ recordKey }) => ({ recordKey })), alignmentOf(records));
+  assert.deepEqual(drawer, ['Vibrio parahaemolyticus', 'NC_000003']);
+  assert.deepEqual(alignment, ['Vibrio parahaemolyticus · NC_000001', 'NC_000003']);
 });
 
 test('a card turned OFF before a record drawn in windows shifts no name in the Similarity group drawer', () => {

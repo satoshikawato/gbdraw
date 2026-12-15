@@ -878,10 +878,37 @@ const drawnRecordNames = ({ withWindow }) => {
 const featureRecordNames = typedComputed(() => drawnRecordNames({ withWindow: true }));
 // The same names as one line each: the picker's options and the text Search features matches.
 const featureRecordLabels = typedComputed(() => featureRecordNames.value.map(({ name, detail }) => recordNameLabel(name, detail)));
-// The record each drawn record index draws, one line each, without its window: the
-// Similarity group drawer names its members' records by these (OV-4490).
-const featureWholeRecordLabels = typedComputed(() => drawnRecordNames({ withWindow: false })
-  .map(({ name, detail }) => recordNameLabel(name, detail)));
+// The record each drawn record index draws, without its window (OV-4490).
+const wholeRecordNames = typedComputed(() => drawnRecordNames({ withWindow: false }));
+// The same names as one line each: the Similarity group drawer names its members' records by these.
+const featureWholeRecordLabels = typedComputed(() => wholeRecordNames.value.map(({ name, detail }) => recordNameLabel(name, detail)));
+/**
+ * A record of the shown Linear drawing by its request record key: its name without a window, and the ID of the record
+ * it draws ('' when no catalog places it).
+ * @typedef {import('./services/linear-sources.js').RecordNameParts & { recordId: string }} RecordKeyName
+ */
+// The same names by request record key: the Similarity alignment panel names its records by key (OV-4490). A key is
+// named by the first drawn record index that draws it; a card's own key that no catalog places (a Result without
+// one) is named through its card, as the Similarity group drawer would name it.
+const featureRecordKeyNames = typedComputed(() => {
+  /** @type {Map<string, RecordKeyName>} */
+  const byKey = new Map();
+  const drawing = activeDrawing();
+  if (drawing.mode !== 'linear') return byKey;
+  const ids = featureRecordIds.value;
+  const drawn = wholeRecordNames.value;
+  (featureList.value.recordPlaces ?? []).forEach(({ recordKey }, index) => {
+    if (!byKey.has(recordKey) && index < drawn.length) byKey.set(recordKey, { ...drawn[index], recordId: String(ids[index] ?? '') });
+  });
+  const names = linearRecordNames(drawing.linearSeqs);
+  drawing.linearSeqs.forEach((sequence, index) => {
+    const recordKey = linearSeqRecordKey(sequence, index);
+    const parts = byKey.has(recordKey) ? null
+      : linearDrawnRecordName(names, recordKey, { member: false, recordId: '', window: null });
+    if (parts) byKey.set(recordKey, { ...parts, recordId: '' });
+  });
+  return byKey;
+});
 
 const filteredFeatures = typedComputed(() => {
   /** @type {ExtractedFeature[]} */
@@ -1470,6 +1497,7 @@ export const state = Object.freeze({
   featureRecordNames,
   featureRecordLabels,
   featureWholeRecordLabels,
+  featureRecordKeyNames,
   featureListTopSpacerPx,
   featureListBottomSpacerPx,
   labelSearch,

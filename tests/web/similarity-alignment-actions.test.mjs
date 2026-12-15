@@ -19,6 +19,7 @@ const { createSimilarityAlignmentActions } = await import(
   '../../gbdraw/web/js/app/similarity-alignment.js'
 );
 const { createPasteTargets } = await import('../../gbdraw/web/js/app/region-drawing/paste-into.js');
+const { linearDrawnRecordName, linearRecordNames } = await import('../../gbdraw/web/js/services/linear-sources.js');
 
 const { buildSimilarityAlignmentResetReceipt } = await import('../../gbdraw/web/js/services/session-active-config-contract.js');
 const { createHistoryManager } = await import('../../gbdraw/web/js/services/history.js');
@@ -72,6 +73,12 @@ const state = () => {
     activeDrawingId: ref('linear-1'),
     mode: ref('linear'),
     featureCatalog: ref({ items: [{ recordKeys: ['a', 'b', 'c'] }] }),
+    // The record names state.js gives by record key: each card's own record, named through its card.
+    featureRecordKeyNames: { get value() {
+      const names = linearRecordNames(linearSeqs);
+      return new Map(linearSeqs.map(({ uid, region_record_id: recordId = '' }) => [uid,
+        { ...linearDrawnRecordName(names, uid, { member: false, recordId, window: null }), recordId }]));
+    } },
     selectedOrthogroupId: ref('og-1'),
     similarityAlignmentPlan: ref(null),
     similarityAlignmentResetReceipt:ref(null),
@@ -1460,10 +1467,10 @@ test('Align A then B resets to B before, including reference and only affected l
   // Model the ordinary Generate owner committing those manual directions.
   f.generationCalls.at(-1).canonical.renderRequest.records[0].presentation.reverseComplement=true;
   f.generationCalls.at(-1).canonical.renderRequest.records[2].presentation.reverseComplement=true;
-  f.generationCalls.at(-1).canonical.renderRequest.records[0].presentation.label='<i>Exact displayed record</i>';
-  f.state.activeDrawing().linearSeqs[0].definition='Source-only name';
-  assert.equal(f.actions.resetPreview.value.targets[0].label,'Exact displayed record');
-  assert.equal(f.actions.resetPreview.value.targets[0].name,'Exact displayed record');
+  // The preview names a record as every panel does, by its card's Definition as plain text (OV-4490).
+  f.state.activeDrawing().linearSeqs[0].definition='<i>Current record name</i>';
+  assert.equal(f.actions.resetPreview.value.targets[0].label,'Current record name');
+  assert.equal(f.actions.resetPreview.value.targets[0].name,'Current record name');
   assert.equal(f.actions.resetPreview.value.directionsLabel,'Positions and directions (2 records)');
   assert.equal(f.actions.resetPreview.value.targets[0].laterManualEdit,true);
   // The direction words go through the catalogs (the template never holds them).
@@ -1530,7 +1537,7 @@ test('missing caller diagnostic cannot borrow an unrelated global error',async()
 test('Review and the active-plan inspector use names, never internal keys or hashes', async () => {
   const unnamed = { ...targetC, gene: undefined, proteinId: undefined, sourceProteinId: undefined, type: 'CDS' };
   const fixture = create({ members: [reference, targetA, unnamed] });
-  Object.assign(fixture.state.activeDrawing().linearSeqs[0], { definition: 'Genome A', accession: 'ACC-A' });
+  Object.assign(fixture.state.activeDrawing().linearSeqs[0], { definition: 'Genome A', region_record_id: 'ACC-A' });
   fixture.state.activeDrawing().linearSeqs[1].definition = 'Genome B';
   fixture.state.activeDrawing().linearSeqs[2].definition = 'Genome B';
   assert.deepEqual(await startReview(fixture), { status: 'reviewing' });
@@ -1575,7 +1582,7 @@ test('the active-plan inspector reads a card drawn in windows as reversed by its
 test('drawer reference options and the active-plan line use record and gene names', async () => {
   const inparalog = { ...member('a', 'twin', 9, '-'), gene: 'gene-clicked' };
   const fixture = create({ members: [reference, inparalog, targetA, targetC] });
-  Object.assign(fixture.state.activeDrawing().linearSeqs[0], { definition: 'Genome A', accession: 'ACC-A' });
+  Object.assign(fixture.state.activeDrawing().linearSeqs[0], { definition: 'Genome A', region_record_id: 'ACC-A' });
   fixture.state.activeDrawing().linearSeqs[1].definition = 'Genome B';
   assert.deepEqual(fixture.actions.drawerReferenceOptions('og-1').map(({ label }) => label), [
     'ACC-A · gene-clicked · 51..70 (+)',
