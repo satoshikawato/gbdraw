@@ -176,10 +176,10 @@ def test_retained_bytes_count_the_parsed_depth_file(tmp_path: Path) -> None:
     )
     coverage = parse_depth_tsv(str(depth_path))
 
-    # Each reference has a row at every third position, and a row that does not start where the one before ends
-    # opens a run: one run per row, chr1 1667 rows, chr2 1667 and chr0 1666. A run stores its depth (0 to 6, one
-    # byte), its start, end and offset (8 bytes each); each reference closes its offsets with one more (8).
-    assert _retained_bytes(coverage, depth_path.stat().st_size) == coverage.nbytes == 1667 * 25 + 8 + 1667 * 25 + 8 + 1666 * 25 + 8
+    # Each reference has a row at every third position, so the two positions between rows hold 0 in one run of a
+    # value per position, from its first row to its last: chr1 1 to 4999 (4999 values), chr2 2 to 5000 (4999) and
+    # chr0 3 to 4998 (4996). Depths 0 to 6 store one byte each; the run's start, end and two offsets 8 each (32).
+    assert _retained_bytes(coverage, depth_path.stat().st_size) == coverage.nbytes == 4999 + 32 + 4999 + 32 + 4996 + 32
 
 
 def test_the_running_total_follows_evictions_and_commits(tmp_path: Path) -> None:

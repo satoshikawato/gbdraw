@@ -359,6 +359,43 @@ def test_a_far_position_costs_its_rows_not_the_positions_before_it(
         assert frame["depth"].tolist() == [0.0] * 10
 
 
+_EVERY_SECOND_BASES = 400_000
+
+
+def _every_second_base(tmp_path: Path) -> DepthCoverage:
+    """A per-base file without the bases of depth 0 (``samtools depth`` without ``-a``): every second base."""
+
+    rows = "".join(f"chr\t{position}\t{position % 7}\n" for position in range(2, _EVERY_SECOND_BASES + 1, 2))
+    return parse_depth_tsv(str(_write(tmp_path / "depth.tsv", rows)))
+
+
+def test_a_per_base_file_of_every_second_base_holds_a_value_per_base_of_its_span(tmp_path: Path) -> None:
+    parsed = _every_second_base(tmp_path)
+
+    # One uint8 value per base from position 2 to the last, and one run: its start, its end and two offsets.
+    assert parsed.nbytes <= (_EVERY_SECOND_BASES - 1) + 4 * 8
+    assert dense(parsed.depths["chr"]).tolist() == [
+        position % 7 if position % 2 == 0 else 0 for position in range(1, _EVERY_SECOND_BASES + 1)
+    ]
+
+
+def test_the_window_maxima_of_every_second_base_hold_the_record_twice_at_most(tmp_path: Path) -> None:
+    parsed = _every_second_base(tmp_path)
+    record = SeqRecord(Seq(None, length=_EVERY_SECOND_BASES), id="chr")
+
+    tracemalloc.start()
+    try:
+        binned = depth_df(record, parsed, 1000, 1000, circular=False, agg="max")
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert binned["depth"].tolist() == [6.0] * (_EVERY_SECOND_BASES // 1000)
+    # The depths laid out along the record and the mask of the bases no window counts take 1 byte per base each;
+    # half a byte per base more is room for the windows' own arrays, not for anything held per row.
+    assert peak < 2.5 * _EVERY_SECOND_BASES
+
+
 def test_rows_that_go_back_are_read_again_from_the_first_row(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
