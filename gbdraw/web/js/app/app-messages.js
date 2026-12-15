@@ -138,7 +138,7 @@ export const createChoicePrompt = ({ reactive }) => {
   /**
    * An item in the parts the dialog shows with a line break opportunity (`<wbr>`) between them: split after each `.`
    * and `[` inside a path the question names (`breakPaths`), and nowhere else. The dialog's texts break a token wider
-   * than its line anywhere, as a last resort (`[overflow-wrap:anywhere]` in index.html).
+   * than its line anywhere, as a last resort (the class `long-word-wrap`, css/tailwind.input.css).
    * @param {string} item
    * @returns {string[]}
    */

@@ -503,7 +503,7 @@ test('Circular, the default layout with a plot title: an edit in the popup is on
 
   // An edit in the popup writes the draft as one History step; Undo and Redo restore it and leave the popup open.
   const steps = await undoCount(page);
-  const title = popup(page).getByRole('textbox', { name: 'Plot Title', exact: true });
+  const title = popup(page).getByRole('textbox', { name: 'Plot Title text', exact: true });
   await title.fill('Edited in the popup');
   await title.press('Tab');
   const draft = () => page.evaluate(() => window.__GBDRAW_APP__.form.plot_title);
