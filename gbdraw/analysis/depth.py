@@ -16,6 +16,8 @@ parsed form, :class:`DepthCoverage`.
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
 from os import PathLike, fspath
@@ -711,10 +713,41 @@ def _raise_first_failed_check(failed: set[str], *, bed: bool = False) -> None:
             raise ValidationError(message, diagnostic=_invalid_depth(reason))
 
 
-def depth_coverage(depth_table: DepthCoverage | DataFrame) -> DepthCoverage:
-    """The coverage of a parsed depth file (as it is) or of an API table (``_table_coverage``)."""
+# The API tables a run converted, by the table object, with the table they hold (so its id names it the whole run).
+_RUN_TABLE_COVERAGES: ContextVar[dict[int, tuple[DataFrame, DepthCoverage]] | None] = ContextVar(
+    "gbdraw_run_table_coverages", default=None
+)
 
-    return depth_table if isinstance(depth_table, DepthCoverage) else _table_coverage(depth_table)
+
+@contextmanager
+def depth_tables_converted_once() -> Iterator[None]:
+    """Within it, ``depth_coverage`` converts each API table once and hands every later reader that coverage: a run
+    (its figures, label fit passes and summary) or a call that reads several cells of one table. Within an outer one,
+    the outer's conversions are shared. A table is not changed during a run; the next run converts it again."""
+
+    if _RUN_TABLE_COVERAGES.get() is not None:
+        yield
+        return
+    token = _RUN_TABLE_COVERAGES.set({})
+    try:
+        yield
+    finally:
+        _RUN_TABLE_COVERAGES.reset(token)
+
+
+def depth_coverage(depth_table: DepthCoverage | DataFrame) -> DepthCoverage:
+    """The coverage of a parsed depth file (as it is) or of an API table (``_table_coverage``; once per table within
+    ``depth_tables_converted_once``)."""
+
+    if isinstance(depth_table, DepthCoverage):
+        return depth_table
+    converted = _RUN_TABLE_COVERAGES.get()
+    if converted is None:
+        return _table_coverage(depth_table)
+    held = converted.get(id(depth_table))
+    if held is None:
+        held = converted[id(depth_table)] = (depth_table, _table_coverage(depth_table))
+    return held[1]
 
 
 def record_depth_reference(record_id: str, coverage: DepthCoverage, input_record_ids: Iterable[str]) -> str | None:
@@ -1041,6 +1074,7 @@ __all__ = [
     "depth_coverage",
     "depth_df",
     "depth_file_format_of_names",
+    "depth_tables_converted_once",
     "parse_depth_tsv",
     "read_cached_depth_coverage",
     "read_depth_tsv",

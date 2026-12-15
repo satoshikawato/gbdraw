@@ -755,7 +755,8 @@ def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
 
 
 def _depth_rows_not_found_warnings(summary: InputSummary) -> Iterator[InputWarning]:
-    """One warning per Depth source and drawn record it holds no rows of: that track draws nothing for the record."""
+    """One warning per Depth track and drawn record its source holds no rows of: that track draws nothing for the
+    record (a file given as two tracks warns for each)."""
 
     warnings: list[_LabelledWarning] = []
     for item in summary.depth_rows_absent:

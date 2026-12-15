@@ -39,11 +39,11 @@ from gbdraw.analysis.collinearity import (
     CollinearityResult,
     LosslessCollinearityParameters,
 )
+from gbdraw.analysis.depth import depth_tables_converted_once
 from gbdraw.analysis.depth_tracks import (
     DepthRowsAbsent,
     DepthTrackSpec,
     depth_track_cells,
-    depth_track_count,
 )
 from gbdraw.analysis.protein_artifacts import (
     CURRENT_DERIVED_PROTEIN_ARTIFACT_SCHEMA,
@@ -1066,7 +1066,6 @@ class CircularBatchRequestPlan:
         options = self.request.options
         depth_cells = depth_track_cells(self.records, options)
         normalized_depth = None if depth_cells is None else depth_cells.specs
-        logical_depth_count = depth_track_count(normalized_depth)
         item_options = without_depth_inputs(options) if normalized_depth is not None else options
         for index, (record, output) in enumerate(
             zip(self.records, self.request.outputs, strict=True)
@@ -1114,7 +1113,7 @@ class CircularBatchRequestPlan:
                         else None
                     ),
                     precomputed_depth_track_count=(
-                        logical_depth_count if normalized_depth is not None else None
+                        depth_cells.track_count if depth_cells is not None else None
                     ),
                     precomputed_depth_rows_absent=(
                         tuple(
@@ -3613,6 +3612,7 @@ def build_request_plan_diagram(
 
 
 @_names_given_inputs
+@depth_tables_converted_once()
 def _build_request_plan_diagram(
     plan: DiagramRequestPlan,
     *,
@@ -3620,7 +3620,8 @@ def _build_request_plan_diagram(
     protein_extraction: ProteinExtractionResult | None = None,
     label_fit_warn_search_seconds: float = WARN_SEARCH_SECONDS,
 ) -> PreparedDiagramRequest | PreparedCircularBatchRequest:
-    """Build ``plan``; ``protein_extraction`` is one its caller already ran on it."""
+    """Build ``plan``; ``protein_extraction`` is one its caller already ran on it. A Depth API table is converted
+    once in the run (its figures, label fit passes and input summary; ``depth_tables_converted_once``)."""
 
     if not isinstance(
         plan,
@@ -3763,7 +3764,8 @@ def _plan_input_summary(
     slots = _plan_track_slots(plan)
     bundle = cast(ResolvedAnnotationBundle, plan.resolved_annotations)
     one_circle = _draws_one_circle(plan.request)
-    # One circle names each input it does not draw (``one_circle_omissions``): a set it leaves out is not for a slot.
+    # One circle names each input it does not draw (``one_circle_omissions``): a set it leaves out is not for a slot,
+    # and a Depth file it leaves out draws nothing for any record, so no record is named for lacking its rows.
     left_out = () if one_circle else annotation_sets_left_out(bundle, slots)
     file_names = plan.request.file_names
     omitted = (
@@ -3796,7 +3798,7 @@ def _plan_input_summary(
         comparisons=comparisons,
         record_captions_left_out=captions_left_out,
         one_circle_omitted=omitted,
-        depth_rows_absent=_plan_depth_rows_absent(plan),
+        depth_rows_absent=() if one_circle else _plan_depth_rows_absent(plan),
     )
 
 

@@ -170,6 +170,7 @@ def validate_overlay_annotation_anchors(
     *,
     anchorless_renderers: Collection[str],
     listed_ids: Collection[str] | None = None,
+    absent_ids: Collection[str] = (),
 ) -> None:
     """Validate aggregate overlay references after every slot is normalized.
 
@@ -177,6 +178,9 @@ def validate_overlay_annotation_anchors(
     list the drawing may still add slots to (Circular comparison rings), and a
     reference to an id not in ``listed_ids`` (every listed id, enabled or not)
     is left to the check of the drawing's complete list.
+    ``absent_ids`` are slots turned off because the record has no data for
+    them: a ``to_slot`` naming one is accepted, and the span covers its anchor
+    alone.
     """
 
     by_id = {str(slot.id): slot for slot in slots}
@@ -195,6 +199,8 @@ def validate_overlay_annotation_anchors(
                 continue
             target = by_id.get(str(reference))
             if target is None and listed_ids is not None and str(reference) not in listed_ids:
+                continue
+            if target is None and name == "to_slot" and str(reference) in absent_ids:
                 continue
             if target is None:
                 raise ValueError(
