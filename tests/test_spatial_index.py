@@ -6,6 +6,8 @@ import random
 import pytest
 
 from gbdraw.layout.spatial import (
+    Box,
+    OwnedBox,
     Aabb,
     AabbIndex,
     Interval,
@@ -15,6 +17,8 @@ from gbdraw.layout.spatial import (
     candidate_aabb_partners,
     cell_partners,
     finite_aabb,
+    meeting_box_owners,
+    polyline_boxes,
     segment_cells,
     split_circular_interval,
     touching_aabb_indices,
@@ -248,6 +252,74 @@ def test_segment_cells_of_a_point_and_of_non_finite_points() -> None:
     assert segment_cells((64.0, 10.0), (64.0, 10.0), 64.0) == {(0, 0), (1, 0)}
     with pytest.raises(ValueError, match="finite"):
         segment_cells((0.0, 0.0), (float("nan"), 1.0), 64.0)
+
+
+def _meet(first: Box | OwnedBox, second: Box | OwnedBox, clearance: float) -> bool:
+    return (
+        first[0] <= second[2] + clearance
+        and second[0] <= first[2] + clearance
+        and first[1] <= second[3] + clearance
+        and second[1] <= first[3] + clearance
+    )
+
+
+def _random_owned_boxes(rng: random.Random, owners: int) -> list[OwnedBox]:
+    boxes: list[OwnedBox] = []
+    for _ in range(rng.randint(0, 40)):
+        x, y = rng.choice([rng.uniform(0.0, 300.0), float(rng.randrange(0, 300, 20))]), rng.uniform(0.0, 300.0)
+        width = rng.choice([0.0, rng.uniform(0.0, 40.0), rng.uniform(0.0, 300.0)])
+        height = rng.choice([0.0, rng.uniform(0.0, 40.0)])
+        boxes.append((x, y, x + width, y + height, rng.randrange(owners)))
+    return boxes
+
+
+def test_meeting_box_owners_yield_every_pair_whose_boxes_meet_once() -> None:
+    rng = random.Random(17)
+    for _ in range(300):
+        clearance = rng.choice([0.0, 1e-9, 5.0])
+        first = _random_owned_boxes(rng, 12)
+        second = _random_owned_boxes(rng, 6) if rng.random() < 0.5 else None
+        found = list(meeting_box_owners(first, second, clearance))
+        assert len(found) == len(set(found))
+        boxes = [*first, *(second or ())]
+        reach = max([min(box[2] - box[0], box[3] - box[1]) for box in boxes], default=0.0) + clearance
+        if second is None:
+            meeting = {(min(a[4], b[4]), max(a[4], b[4])) for a in first for b in first if a[4] != b[4] and _meet(a, b, clearance)}
+            assert all(left < right for left, right in found)
+        else:
+            meeting = {(a[4], b[4]) for a in first for b in second if _meet(a, b, clearance)}
+        assert meeting <= set(found)
+        # Every other pair yielded has boxes that overlap in x and whose bottoms lie within the reach.
+        near = {
+            (a[4], b[4])
+            for a in first
+            for b in (first if second is None else second)
+            if _meet(a, b, clearance) or (_meet(a, (b[0], a[1], b[2], a[3]), clearance) and abs(a[1] - b[1]) <= reach)
+        }
+        assert all(pair in near or pair[::-1] in near for pair in found)
+
+
+def test_polyline_boxes_are_small_one_way_and_cover_every_point_of_the_polyline() -> None:
+    rng = random.Random(19)
+    for _ in range(300):
+        scale = rng.choice([1.0, 64.0, 1000.0, 20000.0])
+        side = rng.choice([1.0, 7.0, 64.0] if scale <= 1000.0 else [64.0])
+        points = [(rng.uniform(-scale, scale), rng.uniform(-scale, scale)) for _ in range(rng.randint(2, 5))]
+        boxes = polyline_boxes(points, side)
+        tol = 1e-12 * scale
+        assert all(min(box[2] - box[0], box[3] - box[1]) <= side + 3e-6 for box in boxes)
+        for start, end in zip(points, points[1:]):
+            for step in range(0, 101):
+                t = step / 100
+                x, y = start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t
+                # Up to the rounding of the point here (the boxes take the end points as given).
+                assert any(box[0] - tol <= x <= box[2] + tol and box[1] - tol <= y <= box[3] + tol for box in boxes)
+    assert polyline_boxes([(1.0, 2.0)], 64.0) == []
+    assert polyline_boxes([(0.0, 0.0), (5.0, 10.0), (500.0, 20.0)], 64.0) == [(0.0, 0.0, 500.0, 20.0)]
+    # A straight vertical leader is one box, however long.
+    assert polyline_boxes([(3.0, 0.0), (3.0, -900.0), (3.0, -2000.0)], 64.0) == [(3.0, -2000.0, 3.0, 0.0)]
+    with pytest.raises(ValueError, match="finite"):
+        polyline_boxes([(0.0, 0.0), (float("nan"), 1.0)], 64.0)
 
 
 def test_cell_partners_are_the_later_items_that_share_a_cell() -> None:

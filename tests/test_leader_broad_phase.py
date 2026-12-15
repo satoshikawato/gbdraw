@@ -22,6 +22,10 @@ from gbdraw.layout.text_geometry import Point, segment_intersects_polygon
 BUCKET_PX = 64.0
 # Two shapes that share a 64 px bucket of the covers come within two bucket diagonals of each other.
 NEAR_PX = 2.0 * math.sqrt(2.0) * BUCKET_PX + 1e-6
+LEADER_BOX_PX = 128.0
+# Two leaders whose boxes (each at most 128 px tall) overlap in x and lie within one box height in y come
+# within two box heights of each other: at an x both boxes span, each leader has a point inside its box.
+LEADER_NEAR_PX = 2.0 * LEADER_BOX_PX + 1e-6
 
 Segment = tuple[Point, Point]
 
@@ -99,6 +103,19 @@ def test_crossing_pairs_equal_every_pair_tested() -> None:
     cases += [_radial_fan(rng, rng.randint(2, 80), rng.choice([500.0, 3000.0, 9000.0]), 15.0) for _ in range(20)]
     # Leaders that meet exactly on bucket lines and corners.
     cases.append([((0.0, -64.0), (0.0, 64.0)), ((-64.0, 0.0), (64.0, 0.0)), ((-128.0, -128.0), (128.0, 128.0))])
+    # Linear columns: leaders on one x that overlap, meet end to end, or nest, crossed by bent leaders.
+    for _ in range(20):
+        column = [((8.0, -rng.randrange(0, 200) * 1.0), (8.0, -rng.randrange(0, 200) * 1.0)) for _ in range(30)]
+        column += [((8.0, -k * 16.0), (8.0, -(k + 1) * 16.0)) for k in range(10)]
+        bends = [((rng.randrange(0, 16) * 1.0, 0.0), (8.0, -rng.randrange(1, 200) * 1.0), (16.0, -200.0)) for _ in range(10)]
+        cases.append([*column, *bends])
+    # Long diagonals, parallel and crossing, through many box heights, and flat leaders across them.
+    for degrees in (5, 30, 45, 60, 89):
+        slope = math.radians(degrees)
+        lines = [((i * 20.0, 0.0), (i * 20.0 + 2000.0 * math.cos(slope), 2000.0 * math.sin(slope))) for i in range(12)]
+        lines += [((i * 20.0 + 900.0, 0.0), (i * 20.0 + 900.0 - 2000.0 * math.cos(slope), 2000.0 * math.sin(slope))) for i in range(12)]
+        lines += [((-1500.0, y * 1.0), (2500.0, y + 3.0)) for y in range(0, 2000, 170)]
+        cases.append(lines)
     crossings = 0
     for polylines in cases:
         expected = _every_crossing_pair(polylines)
@@ -135,7 +152,7 @@ def test_crossing_pairs_test_only_leaders_that_come_near(monkeypatch: pytest.Mon
 
     assert fit.crossing_pairs(polylines) == []
     assert tested
-    assert max(_polyline_distance(first, second) for first, second in tested) <= NEAR_PX  # type: ignore[arg-type]
+    assert max(_polyline_distance(first, second) for first, second in tested) <= LEADER_NEAR_PX  # type: ignore[arg-type]
 
 
 def _text_label(index: int, leader: Sequence[Point], rotation_deg: float) -> CircularLabel:

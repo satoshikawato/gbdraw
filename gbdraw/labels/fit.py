@@ -26,14 +26,14 @@ from ..exceptions import LabelLeadersCrossWarning, LabelsDoNotFitError
 from ..layout.figure_size import LargerFigure
 from ..layout.spatial import (
     Aabb,
-    GridCell,
+    OwnedBox,
     bounding_aabb,
     candidate_aabb_partners,
-    cell_partners,
     grid_bucket_size,
-    segment_cells,
+    meeting_box_owners,
+    polyline_boxes,
 )
-from ..layout.text_geometry import Point, convex_polygons_intersect, segments_intersect
+from ..layout.text_geometry import GEOMETRY_EPSILON, Point, convex_polygons_intersect, segments_intersect
 
 if TYPE_CHECKING:
     from ..annotations.layout import ResolvedAnnotationTrack
@@ -426,34 +426,34 @@ def shapes_overlap(first: Sequence[Polygon], second: Sequence[Polygon]) -> bool:
     return any(_closed_polygons_overlap(left, right) for left in first for right in second)
 
 
-_CROSSING_BUCKET_PX = 64.0
+# The largest shorter side of the boxes a leader's searches cover it with (px): a long diagonal leader
+# is many small boxes along it, not one box that would make every leader in that part of the map a
+# candidate (OV-1946); a straight vertical or horizontal one is one box.
+_LEADER_BOX_PX = 128.0
+
+
+def leader_boxes(leader: Polyline, owner: int) -> list[OwnedBox]:
+    """The boxes that together cover ``leader`` (:func:`polyline_boxes`), each with ``owner``, for the searches of what it meets
+    (:func:`meeting_box_owners`): leaders it may cross, labels it may pass over."""
+
+    return [(*box, owner) for box in polyline_boxes(leader, _LEADER_BOX_PX)]
 
 
 def crossing_pairs(polylines: Sequence[Polyline]) -> list[tuple[int, int]]:
-    """Index pairs of polylines that cross (touching does not count); empty polylines never cross."""
+    """Index pairs of polylines that cross (touching does not count), in index order; empty polylines never cross."""
 
-    return list(iter_crossing_pairs(polylines))
+    return sorted(iter_crossing_pairs(polylines))
 
 
 def iter_crossing_pairs(polylines: Sequence[Polyline]) -> Iterator[tuple[int, int]]:
-    """:func:`crossing_pairs` one pair at a time, in the same order, so a caller can stop at the first."""
+    """The pairs of :func:`crossing_pairs` one at a time, in no set order, so a caller that counts them up to a
+    bound stops there: only leaders whose boxes meet are tested (:func:`meeting_box_owners`)."""
 
-    indexed = [index for index, polyline in enumerate(polylines) if len(polyline) >= 2]
-
-    def covers() -> Iterator[set[GridCell]]:
-        # The buckets each polyline's segments pass through, not its box: a long radial
-        # leader's box would make every leader in that part of the map a candidate (OV-1946).
-        for index in indexed:
-            polyline = polylines[index]
-            yield set().union(
-                *(segment_cells(start, end, _CROSSING_BUCKET_PX) for start, end in zip(polyline, polyline[1:]))
-            )
-
+    boxes = [box for index, polyline in enumerate(polylines) for box in leader_boxes(polyline, index)]
     return (
-        (indexed[left], indexed[right])
-        for left, partners in enumerate(cell_partners(covers(), covers()))
-        for right in sorted(partners)
-        if polylines_cross(polylines[indexed[left]], polylines[indexed[right]])
+        pair
+        for pair in meeting_box_owners(boxes, clearance=GEOMETRY_EPSILON)
+        if polylines_cross(polylines[pair[0]], polylines[pair[1]])
     )
 
 
@@ -1292,6 +1292,7 @@ __all__ = [
     "covers_definition_text",
     "crossing_pairs",
     "iter_crossing_pairs",
+    "leader_boxes",
     "fit_count_items",
     "fit_counts",
     "is_horizontal_label_kind",
