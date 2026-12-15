@@ -43,6 +43,13 @@
   format; before, Load stopped with "The diagram engine returned malformed SVG
   content."
 - Fixed: A Legend row color or a stroke color with spaces around it in a hand-edited
-  Session is read alike by the Web app and by the CLI: Load keeps such a Legend row
-  color, and a stroke color such as `none` with a `U+0085` around it draws no stroke
-  from the CLI too.
+  Session is read alike by the Web app and Python: Load keeps a Legend row color with
+  `U+0085` or `U+001C` to `U+001F` around it, and a stroke color such as `none` with a
+  `U+0085` around it draws no stroke; before, the Web app dropped both.
+- Fixed: The CLI draws a hand-edited older Session whose feature type color or
+  Specific colors color has a `U+FEFF` character around it, as the Web app draws it;
+  before, the CLI stopped with "Invalid color".
+- Fixed: The Web app reads a Specific colors file as the CLI does: a color with
+  `U+0085` or `U+001C` to `U+001F` around it is taken, and a color with a `U+FEFF`
+  character around it is refused, as the CLI always refused it; before, the Web app
+  refused the first and took the second.
