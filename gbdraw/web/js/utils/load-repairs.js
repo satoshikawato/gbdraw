@@ -1,7 +1,7 @@
 // @ts-check
 
-import { SESSION_TABLE_LABELS } from './error-normalization.js';
-import { listText, t, tm, tn } from './i18n.js';
+import { SESSION_TABLE_LABELS, settingName } from './error-normalization.js';
+import { listText, msg, t, tm, tn } from './i18n.js';
 import { limitedList, moreLine } from './limited-list.js';
 
 /**
@@ -73,9 +73,17 @@ import { limitedList, moreLine } from './limited-list.js';
  * @typedef {object} LoadRepairDialog
  * @property {string} title
  * @property {string} description
- * @property {string[]} items
+ * @property {string[]} items What Load cannot use, in plain words: no line names a place in the file (OV-4501).
+ * @property {string[]} details One line per record under a closed disclosure: its place in the file, line, label,
+ *   stored value and count (`detailLine`), for a bug report.
+ * @property {string} detailsLabel The disclosure's summary text.
  * @property {string[]} breakPaths The listed records' paths, which the dialog may break after `.` and `[` (OV-3761).
  * @property {string} note
+ */
+/**
+ * What a Load reads: a Session, whose settings are under `config.` of a drawing, or a configuration file, which is
+ * the settings themselves.
+ * @typedef {'session' | 'configuration'} LoadedFile
  */
 /**
  * The Load port of the caller that loads: it shows the dialog and resolves to
@@ -104,16 +112,16 @@ const UNLISTED_CODES = new Set(/** @type {LoadRepairCode[]} */ ([
 /**
  * The content parts of a Session the reader may drop or replace whole
  * (`readSessionDocument`), and the sentence the dialog says of each.
- * @type {Readonly<Record<string, (path: string) => string>>}
+ * @type {Readonly<Record<string, string>>}
  */
 const SESSION_PART_WORDING = Object.freeze({
-  results: (path) => t('Session file: the saved Results ({path}) could not be read and are left out.', { path }),
-  editorState: (path) => t('Session file: the feature list and the Legend and stroke edits of the saved diagram ({path}) could not be read and are left out.', { path }),
-  resources: (path) => t('Session file: the stored input files ({path}) could not be read and are left out.', { path }),
-  otherModeResult: (path) => t('Session file: the saved diagram of the other mode ({path}) could not be read and is left out.', { path }),
-  modes: (path) => t('Session file: the settings of both drawings ({path}) could not be read and are left out.', { path }),
-  'modes.circular': (path) => t('Session file: the settings of the Circular drawing ({path}) could not be read and are left out.', { path }),
-  'modes.linear': (path) => t('Session file: the settings of the Linear drawing ({path}) could not be read and are left out.', { path })
+  results: msg('Session file: the saved Results could not be read and are left out.'),
+  editorState: msg('Session file: the feature list and the Legend and stroke edits of the saved diagram could not be read and are left out.'),
+  resources: msg('Session file: the stored input files could not be read and are left out.'),
+  otherModeResult: msg('Session file: the saved diagram of the other mode could not be read and is left out.'),
+  modes: msg('Session file: the settings of both drawings could not be read and are left out.'),
+  'modes.circular': msg('Session file: the settings of the Circular drawing could not be read and are left out.'),
+  'modes.linear': msg('Session file: the settings of the Linear drawing could not be read and are left out.')
 });
 /** The paths of `SESSION_PART_WORDING`. @type {readonly string[]} */
 export const SESSION_PART_PATHS = Object.freeze(Object.keys(SESSION_PART_WORDING));
@@ -163,12 +171,104 @@ const legendRecordKind = (repair) => {
 };
 /** @param {readonly LoadRepair[]} repairs */
 const overwrittenLegendEdits = (repairs) => repairs.map((repair) => {
-  const params = { label: repair.label ?? '', path: repair.path, used: repair.used ?? '' };
+  const params = { label: repair.label ?? '', used: repair.used ?? '' };
   const kind = legendRecordKind(repair);
-  if (kind === 'colorOverrides') return t('Legend: the color edit stored under "{label}" ({path}) sets the row "{used}", which a later edit also sets; the later edit is used and this one was dropped.', params);
-  if (kind === 'strokeOverrides') return t('Legend: the stroke edit stored under "{label}" ({path}) sets the row "{used}", which a later edit also sets; the later edit is used and this one was dropped.', params);
-  return t('Legend: the entry stored under "{label}" ({path}) sets the row "{used}", which a later edit also sets; the later edit is used and this one was dropped.', params);
+  if (kind === 'colorOverrides') return t('Legend: the color edit stored under "{label}" sets the row "{used}", which a later edit also sets; the later edit is used and this one was dropped.', params);
+  if (kind === 'strokeOverrides') return t('Legend: the stroke edit stored under "{label}" sets the row "{used}", which a later edit also sets; the later edit is used and this one was dropped.', params);
+  return t('Legend: the entry stored under "{label}" sets the row "{used}", which a later edit also sets; the later edit is used and this one was dropped.', params);
 });
+
+/** The part of a path that names a drawing of a Session (`modes.<mode>.`, `drawings[i].`). */
+const DRAWING_PREFIX = /^(?:modes\.(?:circular|linear)\.|drawings\[\d+\]\.)/;
+/** A config setting of the registry, and its key (`config.<section>.<field>`), in a path under the settings. */
+const SETTING_PATH = /^(?:form|adv|losat)\.\w+/;
+/**
+ * The kind of a saved value outside the settings, by the shape of its path
+ * after the drawing prefix: the first that matches.
+ * @type {readonly (readonly [RegExp, string])[]}
+ */
+const VALUE_KINDS = Object.freeze([
+  [/^editorState\.featureStrokes\.overrides\.[^.]*\.strokeColor$/, msg('Feature stroke colors')],
+  [/^editorState\.featureStrokes\.overrides\.[^.]*\.strokeWidth$/, msg('Feature stroke widths')],
+  [/^features\.featureColorOverrides(?:\.|$)/, msg('Feature colors')],
+  [/^ui\.canvasPadding(?:\.|$)/, msg('Canvas padding')],
+  [/^editorState\.legend(?:\.|$)/, msg('Legend')]
+]);
+
+/**
+ * The kind a saved value's line names: a config setting's on-screen name (`settingName`), else `Settings` for the
+ * other settings, else a kind of edit (`VALUE_KINDS`), else other saved values. The English catalog key.
+ * @param {string} path
+ * @param {LoadedFile} file
+ * @returns {string}
+ */
+const valueKind = (path, file) => {
+  const at = path.replace(DRAWING_PREFIX, '');
+  const settings = file === 'configuration' ? at : (/^config(?:\.|$)/.test(at) ? at.slice('config.'.length) : null);
+  if (settings !== null) {
+    const setting = SETTING_PATH.exec(settings);
+    return (setting && settingName(`config.${setting[0]}`)) ?? msg('Settings');
+  }
+  return VALUE_KINDS.find(([shape]) => shape.test(at))?.[1] ?? msg('Other saved values');
+};
+
+/**
+ * What Load does with the saved values of one line: uses a value instead, leaves the entries out, keeps the
+ * drawing's value, changes the value, or uses the default (a value left unset draws as its default).
+ * @param {LoadRepair} repair
+ * @returns {'used' | 'left-out' | 'kept' | 'changed' | 'default'}
+ */
+const valueEffect = ({ code, effect, used }) => {
+  if (code === 'setting-entries-dropped') return 'left-out';
+  if (used !== undefined) return 'used';
+  if (effect === 'kept' || effect === 'changed') return effect;
+  return 'default';
+};
+
+/**
+ * The line of `count` saved values of one kind and effect; `stored` when the line stands for one value.
+ * @param {ReturnType<typeof valueEffect>} effect
+ * @param {number} count
+ * @param {{ kind: string, used: string, stored: string }} params
+ * @param {boolean} single
+ */
+const valueLine = (effect, count, params, single) => {
+  if (effect === 'left-out') {
+    return tn(count, '{kind}: {count} saved entry could not be read; it is left out.', '{kind}: {count} saved entries could not be read; they are left out.', params);
+  }
+  if (single) {
+    if (effect === 'used') return t('{kind}: the saved value "{stored}" cannot be used; {used} is used instead.', params);
+    if (effect === 'kept') return t('{kind}: the saved value "{stored}" cannot be used; the current value stays.', params);
+    if (effect === 'changed') return t('{kind}: the saved value "{stored}" cannot be used; it is changed.', params);
+    return t('{kind}: the saved value "{stored}" cannot be used; the default is used instead.', params);
+  }
+  if (effect === 'used') return tn(count, '{kind}: {count} saved value cannot be used; {used} is used instead.', '{kind}: {count} saved values cannot be used; {used} is used instead.', params);
+  if (effect === 'kept') return tn(count, '{kind}: {count} saved value cannot be used; the current value stays.', '{kind}: {count} saved values cannot be used; the current values stay.', params);
+  if (effect === 'changed') return tn(count, '{kind}: {count} saved value cannot be used; it is changed.', '{kind}: {count} saved values cannot be used; they are changed.', params);
+  return tn(count, '{kind}: {count} saved value cannot be used; the default is used instead.', '{kind}: {count} saved values cannot be used; the defaults are used instead.', params);
+};
+
+/**
+ * The lines of saved values Load cannot use (`setting-replaced`, `setting-entries-dropped`): one per kind, effect
+ * and value used instead, in the order of their first record, with the count, or with the stored value when the
+ * line stands for one value (free text has none, so a changed ID names no value).
+ * @param {readonly LoadRepair[]} repairs
+ * @param {LoadedFile} file
+ */
+const settingLines = (repairs, file) => {
+  /** @type {Map<string, LoadRepair[]>} */
+  const groups = new Map();
+  repairs.forEach((repair) => {
+    const key = JSON.stringify([valueKind(repair.path, file), valueEffect(repair), repair.used ?? null]);
+    groups.set(key, [...(groups.get(key) ?? []), repair]);
+  });
+  return [...groups.values()].map((group) => {
+    const [first] = group;
+    const count = total(group);
+    const params = { kind: tm(valueKind(first.path, file)), used: first.used ?? '', stored: first.stored ?? '' };
+    return valueLine(valueEffect(first), count, params, count === 1 && first.stored !== undefined);
+  });
+};
 
 /**
  * The lines of one table's records of one code.
@@ -177,82 +277,63 @@ const overwrittenLegendEdits = (repairs) => repairs.map((repair) => {
  */
 const tableLines = (repairs, describe) => [...new Set(repairs.map(({ path }) => path))].map((table) => {
   const lines = repairs.filter((repair) => repair.path === table).map(({ line }) => line);
-  // A table's label is a key of the error wording owner; an unknown table is shown by its name.
-  return describe(Object.hasOwn(SESSION_TABLE_LABELS, table) ? tm(SESSION_TABLE_LABELS[table]) : table, cappedList(lines), lines.length);
+  // A table's label is a key of the error wording owner; a table it does not name is not named by its place in the
+  // file either (OV-4501): its lines are the other saved values'.
+  return describe(tm(Object.hasOwn(SESSION_TABLE_LABELS, table) ? SESSION_TABLE_LABELS[table] : msg('Other saved values')),
+    cappedList(lines), lines.length);
 });
 
 /**
  * The wording of each code, in the order the dialog lists them, by area:
  * Request settings, Legend, Feature edits, Tables, Files, Results, Other.
  * Every code has an entry (the type requires it).
- * @type {Readonly<Record<LoadRepairCode, (repairs: readonly LoadRepair[]) => string[]>>}
+ * @type {Readonly<Record<LoadRepairCode, (repairs: readonly LoadRepair[], file: LoadedFile) => string[]>>}
  */
 const WORDING = {
   // A stored request (services/session-request.js `readStoredRenderRequest`).
-  'request-dropped': (repairs) => repairs.map(({ path, drawingStays }) => (drawingStays
-    ? t('Saved diagram: the settings of the saved diagram ({path}) could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.', { path })
-    : t('Saved diagram: the settings of the saved diagram ({path}) could not be read. The file loads as settings only; the saved Results, the GenBank, GFF and FASTA inputs, the feature list and the caches are left out.', { path }))),
+  'request-dropped': (repairs) => repairs.map(({ drawingStays }) => (drawingStays
+    ? t('Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.')
+    : t('Saved diagram: the settings of the saved diagram could not be read. The file loads as settings only; the saved Results, the GenBank, GFF and FASTA inputs, the feature list and the caches are left out.'))),
   // The Session document (services/session-authority.js `readSessionDocument`).
-  'session-part-dropped': (repairs) => repairs.map(({ path }) => (
-    SESSION_PART_WORDING[path]?.(path)
-    ?? t('Session file: {path} could not be read and is left out.', { path }))),
-  'session-field-dropped': (repairs) => {
-    const items = cappedList(repairs.map(({ path, label }) => (label === undefined ? path : `${path} (${label})`)));
-    return [tn(repairs.length,
-      'Session file: the field {items} could not be read and was left out.',
-      'Session file: the fields {items} could not be read and were left out.', { items })];
-  },
+  'session-part-dropped': (repairs) => repairs.map(({ path }) => (Object.hasOwn(SESSION_PART_WORDING, path)
+    ? tm(SESSION_PART_WORDING[path])
+    : t('Session file: a part of the file could not be read and is left out.'))),
+  'session-field-dropped': (repairs) => [tn(total(repairs),
+    'Session file: {count} field could not be read and was left out.',
+    'Session file: {count} fields could not be read and were left out.')],
   // One sentence per drawing; a record without a readable mode names the other one.
-  'other-result-set-dropped': (repairs) => repairs.map(({ path, mode }) => {
-    if (mode === 'circular') return t('Saved Circular diagram: its settings ({path}) could not be read; that diagram and its Results are left out.', { path });
-    if (mode === 'linear') return t('Saved Linear diagram: its settings ({path}) could not be read; that diagram and its Results are left out.', { path });
-    return t('Saved other diagram: its settings ({path}) could not be read; that diagram and its Results are left out.', { path });
+  'other-result-set-dropped': (repairs) => repairs.map(({ mode }) => {
+    if (mode === 'circular') return t('Saved Circular diagram: its settings could not be read; that diagram and its Results are left out.');
+    if (mode === 'linear') return t('Saved Linear diagram: its settings could not be read; that diagram and its Results are left out.');
+    return t('Saved other diagram: its settings could not be read; that diagram and its Results are left out.');
   }),
-  'request-part-dropped': (repairs) => repairs.map(({ path, effect }) => (
+  'request-part-dropped': (repairs) => repairs.map(({ effect }) => (
     effect === 'defaulted'
-      ? t('Settings: a part ({path}) could not be read; its default is used.', { path })
-      : t('Settings: a part ({path}) could not be read and was left out, with the settings inside it.', { path }))),
-  'request-reference-dropped': (repairs) => repairs.map(({ path }) => (
-    t('Settings: {path} names a file or record this Session does not hold; it is left out.', { path }))),
+      ? t('Settings: a part of the saved settings could not be read; its default is used.')
+      : t('Settings: a part of the saved settings could not be read and was left out, with the settings inside it.'))),
+  'request-reference-dropped': (repairs) => repairs.map(() => (
+    t('Settings: a saved setting names a file or record this Session does not hold; it is left out.'))),
   // A Session 27-50's Circular request (`readResultSetRequest` in services/config.js).
-  'circular-linear-comparisons-dropped': (repairs) => repairs.map(({ path }) => (
-    t('Comparisons: the saved Circular diagram holds Linear comparison data ({path}), which a Circular diagram does not draw; it was dropped.', { path }))),
-  // Free text is named by its place only (a changed one, such as an ID made
-  // unique, names neither value); a value replaced by a list or an object
-  // names no value used.
-  'setting-replaced': (repairs) => repairs.map(({ path, stored, used, effect }) => {
-    const params = { path, stored: stored ?? '', used: used ?? '' };
-    if (stored === undefined) {
-      if (used !== undefined) return t('Settings: the value of {path} cannot be used; {used} is used.', params);
-      if (effect === 'defaulted') return t('Settings: the value of {path} cannot be used; its default is used.', params);
-      if (effect === 'changed') return t('Settings: the value of {path} cannot be used; it is changed.', params);
-      if (effect === 'dropped') return t('Settings: the value of {path} cannot be used; it is left unset.', params);
-      return t('Settings: the value of {path} cannot be used; the drawing keeps its current value.', params);
-    }
-    if (used !== undefined) return t('Settings: the value "{stored}" ({path}) cannot be used; {used} is used.', params);
-    if (effect === 'defaulted') return t('Settings: the value "{stored}" ({path}) cannot be used; its default is used.', params);
-    if (effect === 'changed') return t('Settings: the value "{stored}" ({path}) cannot be used; it is changed.', params);
-    if (effect === 'dropped') return t('Settings: the value "{stored}" ({path}) cannot be used; it is left unset.', params);
-    return t('Settings: the value "{stored}" ({path}) cannot be used; the drawing keeps its current value.', params);
-  }),
-  'setting-entries-dropped': (repairs) => repairs.map(({ path, count = 1 }) => tn(count,
-    'Settings: {count} entry of {path} could not be read and was dropped.',
-    'Settings: {count} entries of {path} could not be read and were dropped.', { path })),
-  'file-entry-dropped': (repairs) => repairs.map(({ path, count = 1 }) => tn(count,
-    'Input files: {count} entry of {path} could not be read and was dropped.',
-    'Input files: {count} entries of {path} could not be read and were dropped.', { path })),
-  'comparison-series-dropped': (repairs) => repairs.map(({ path, label }) => (label === undefined
-    ? t('Comparison series: the series ({path}) has no BLAST table that could be read; it is left out with its sequence files.', { path })
-    : t('Comparison series: the series "{label}" ({path}) has no BLAST table that could be read; it is left out with its sequence files.', { label, path }))),
-  'pending-palette-dropped': (repairs) => repairs.map(({ path, label }) => (
-    t('Palette: the palette "{label}" ({path}) waits to be applied, but Instant Preview is on, which applies a palette at once; it was dropped.', { label: label ?? '', path }))),
-  'depth-row-disabled': (repairs) => repairs.map(({ path, label }) => (
-    t('Track stack: the Depth row "{label}" ({path}) names a Depth series its drawing does not have; the row is turned off and no longer names that series.', { label: label ?? '', path }))),
-  'legend-position-defaulted': (repairs) => repairs.map(({ path, stored, used }) => (used === undefined
-    ? t('Legend: the position "{stored}" ({path}) is not one of its mode\'s positions; it is not used.', { stored: stored ?? '', path })
-    : t('Legend: the position "{stored}" ({path}) is not one of its mode\'s positions; {used} is used.', { stored: stored ?? '', path, used }))),
-  'legend-side-defaulted': (repairs) => repairs.map(({ path, stored, used }) => (
-    t('Legend of a saved Result: the side "{stored}" ({path}) is not one of its mode\'s positions; the Result is read with {used}.', { stored: stored ?? '', path, used: used ?? '' }))),
+  'circular-linear-comparisons-dropped': (repairs) => repairs.map(() => (
+    t('Comparisons: the saved Circular diagram holds Linear comparison data, which a Circular diagram does not draw; it was dropped.'))),
+  // Saved values that cannot be used: one line per kind and effect (`settingLines`).
+  'setting-replaced': settingLines,
+  'setting-entries-dropped': settingLines,
+  'file-entry-dropped': (repairs) => [tn(total(repairs),
+    'Input files: {count} saved entry could not be read and was dropped.',
+    'Input files: {count} saved entries could not be read and were dropped.')],
+  'comparison-series-dropped': (repairs) => repairs.map(({ label }) => (label === undefined
+    ? t('Comparison series: a series has no BLAST table that could be read; it is left out with its sequence files.')
+    : t('Comparison series: the series "{label}" has no BLAST table that could be read; it is left out with its sequence files.', { label }))),
+  'pending-palette-dropped': (repairs) => repairs.map(({ label }) => (
+    t('Palette: the palette "{label}" waits to be applied, but Instant Preview is on, which applies a palette at once; it was dropped.', { label: label ?? '' }))),
+  'depth-row-disabled': (repairs) => repairs.map(({ label }) => (
+    t('Track stack: the Depth row "{label}" names a Depth series its drawing does not have; the row is turned off and no longer names that series.', { label: label ?? '' }))),
+  'legend-position-defaulted': (repairs) => repairs.map(({ stored, used }) => (used === undefined
+    ? t('Legend: the position "{stored}" is not one of its mode\'s positions; it is not used.', { stored: stored ?? '' })
+    : t('Legend: the position "{stored}" is not one of its mode\'s positions; {used} is used.', { stored: stored ?? '', used }))),
+  'legend-side-defaulted': (repairs) => repairs.map(({ stored, used }) => (
+    t('Legend of a saved Result: the side "{stored}" is not one of its mode\'s positions; the Result is read with {used}.', { stored: stored ?? '', used: used ?? '' }))),
   'legend-color-dropped': (repairs) => {
     const named = [...new Set(repairs.map(legendListEntry))];
     return [tn(named.length,
@@ -268,11 +349,11 @@ const WORDING = {
   'legend-edit-overwritten': overwrittenLegendEdits,
   'legend-edit-overwritten-session46': overwrittenLegendEdits,
   'legend-edit-rekey-dropped': (repairs) => repairs.map((repair) => {
-    const params = { label: repair.label ?? '', path: repair.path, used: repair.used ?? '' };
+    const params = { label: repair.label ?? '', used: repair.used ?? '' };
     const kind = legendRecordKind(repair);
-    if (kind === 'colorOverrides') return t('Legend: the color edit stored under "{label}" ({path}) moves to the row "{used}", which has an edit of its own; that edit is used and this one was dropped.', params);
-    if (kind === 'strokeOverrides') return t('Legend: the stroke edit stored under "{label}" ({path}) moves to the row "{used}", which has an edit of its own; that edit is used and this one was dropped.', params);
-    return t('Legend: the entry stored under "{label}" ({path}) moves to the row "{used}", which has an entry of its own; that entry is used and this one was dropped.', params);
+    if (kind === 'colorOverrides') return t('Legend: the color edit stored under "{label}" moves to the row "{used}", which has an edit of its own; that edit is used and this one was dropped.', params);
+    if (kind === 'strokeOverrides') return t('Legend: the stroke edit stored under "{label}" moves to the row "{used}", which has an edit of its own; that edit is used and this one was dropped.', params);
+    return t('Legend: the entry stored under "{label}" moves to the row "{used}", which has an entry of its own; that entry is used and this one was dropped.', params);
   }),
   'feature-edit-unmatched': (repairs) => [
     tn(total(repairs),
@@ -300,24 +381,24 @@ const WORDING = {
     '{table}: lines {lines} had a color the table does not accept and were dropped.', { table, lines })),
   'orthogroup-edit-dropped': (repairs) => repairs.map(({ path, count = 1 }) => (path.endsWith('DescriptionOverrides')
     ? tn(count,
-      'Similarity groups: {count} description edit ({path}) names a group the saved Result does not have and was dropped.',
-      'Similarity groups: {count} description edits ({path}) name a group the saved Result does not have and were dropped.', { path })
+      'Similarity groups: {count} description edit names a group the saved Result does not have and was dropped.',
+      'Similarity groups: {count} description edits name a group the saved Result does not have and were dropped.')
     : tn(count,
-      'Similarity groups: {count} name edit ({path}) names a group the saved Result does not have and was dropped.',
-      'Similarity groups: {count} name edits ({path}) name a group the saved Result does not have and were dropped.', { path }))),
-  'cache-entry-dropped': (repairs) => repairs.map(({ path, count = 1 }) => (
+      'Similarity groups: {count} name edit names a group the saved Result does not have and was dropped.',
+      'Similarity groups: {count} name edits name a group the saved Result does not have and were dropped.'))),
+  'cache-entry-dropped': (repairs) => repairs.map(({ count = 1 }) => (
     tn(count,
-      'LOSAT cache: {count} saved value ({path}) could not be read and was dropped.',
-      'LOSAT cache: {count} saved values ({path}) could not be read and were dropped.', { path }))),
+      'LOSAT cache: {count} saved value could not be read and was dropped.',
+      'LOSAT cache: {count} saved values could not be read and were dropped.'))),
   // OV-3545: Python could not read a Session 46-50's saved LOSAT rows; the drawing keeps its LOSATP search.
-  'saved-comparison-results-unread': (repairs) => repairs.map(({ path }) => (
-    t('Saved diagram: the LOSAT results saved for its protein comparison ({path}) could not be read. Click Generate to run the comparison again before you edit the diagram.', { path }))),
+  'saved-comparison-results-unread': (repairs) => repairs.map(() => (
+    t('Saved diagram: the LOSAT results saved for its protein comparison could not be read. Click Generate to run the comparison again before you edit the diagram.'))),
   'feature-recovery-failed': () => [
     t('Features: the feature information of the saved diagram could not be restored from this file; the SVG preview stays, and the next Generate restores it.')
   ],
   // OV-3311: a stored record ID that reads like a record number, whose place in its file Load could not read.
-  'record-id-unresolved': (repairs) => repairs.map(({ path, stored }) => (
-    t('Records: the record ID "{stored}" ({path}) reads like a record number, and Load could not find one record with that ID in its file; the drawing may now draw that record number instead.', { stored: stored ?? '', path })))
+  'record-id-unresolved': (repairs) => repairs.map(({ stored }) => (
+    t('Records: the record ID "{stored}" reads like a record number, and Load could not find one record with that ID in its file; the drawing may now draw that record number instead.', { stored: stored ?? '' })))
 };
 
 /**
@@ -357,24 +438,45 @@ export const readSentLoadRepair = (value) => {
 export const listedLoadRepairs = (repairs) => repairs.filter((repair) => !UNLISTED_CODES.has(repair.code));
 
 /**
- * The dialog for a Load's repairs, or null when it lists none.
+ * A record's line under Details: its place in the file, the table line, the label, the stored value and the count,
+ * each when it has one (`path:line ("label") = "stored" (count)`).
+ * @param {LoadRepair} repair
+ */
+const detailLine = ({ path, line, label, stored, count = 1 }) => [
+  path, line === undefined ? '' : `:${line}`, label === undefined ? '' : ` ("${label}")`,
+  stored === undefined ? '' : ` = "${stored}"`, count > 1 ? ` (${count})` : ''
+].join('');
+
+/**
+ * Lines cut to the dialog's line limit, the last one standing for the rest.
+ * @param {readonly string[]} lines
+ */
+const linesWithin = (lines) => {
+  const { shown, rest } = limitedList(lines, LINE_LIMIT);
+  return rest.length ? [...shown, moreLine(rest.length)] : [...shown];
+};
+
+/**
+ * The dialog for a Load's repairs, or null when it lists none. Lines that read the same are listed once (several
+ * unnamed parts say one sentence); Details keeps each record.
  * @param {readonly LoadRepair[]} repairs
+ * @param {LoadedFile} [file]
  * @returns {LoadRepairDialog | null}
  */
-export const describeLoadRepairs = (repairs) => {
+export const describeLoadRepairs = (repairs, file = 'session') => {
   const listed = listedLoadRepairs(repairs);
   if (!listed.length) return null;
-  const lines = /** @type {[LoadRepairCode, (repairs: readonly LoadRepair[]) => string[]][]} */ (Object.entries(WORDING))
+  const lines = /** @type {[LoadRepairCode, (repairs: readonly LoadRepair[], file: LoadedFile) => string[]][]} */ (Object.entries(WORDING))
     .flatMap(([code, describe]) => {
       const ofCode = listed.filter((repair) => repair.code === code);
-      return ofCode.length ? describe(ofCode) : [];
+      return ofCode.length ? describe(ofCode, file) : [];
     });
-  const { shown, rest } = limitedList(lines, LINE_LIMIT);
-  const items = rest.length ? [...shown, moreLine(rest.length)] : [...shown];
   return {
     title: t('Load this file?'),
     description: t('Some parts of this file cannot be fully restored:'),
-    items,
+    items: linesWithin([...new Set(lines)]),
+    details: linesWithin(listed.map(detailLine)),
+    detailsLabel: t('Details (places in the file, for a bug report)'),
     breakPaths: [...new Set(listed.map(({ path }) => path))],
     note: t('Save Session afterwards writes the current format. The file itself is not changed.')
   };

@@ -481,6 +481,13 @@ test('the dialog words each code once, in area order, at most 12 lines (12.3)', 
     .map((code) => loadRepair({ code, path, effect: 'dropped', line: 1 }))));
   assert.equal(many.items.length, 12);
   assert.equal(many.items[11], 'and 7 more');
+  // OV-4501: the places are under a closed Details, one line per record, at most 12 lines with the same more-line.
+  assert.equal(many.detailsLabel, 'Details (places in the file, for a bug report)');
+  assert.deepEqual(many.details.slice(0, 3), ['default-colors:1', 'specific-colors:1', 'label-whitelist:1']);
+  assert.equal(many.details.length, 12);
+  assert.equal(many.details[11], 'and 7 more');
+  assert.deepEqual(dialog.details, ['specific-colors:3', ...[1, 2, 3, 4, 5, 6, 7].map((line) => `label-whitelist:${line}`), 'features (2)',
+    'editorState.legend.entries ("X")', 'editorState.legend.deletedEntries ("W")', 'modes.linear.editorState.legend.entries ("X")']);
   const long = loadRepair({ code: 'legend-color-dropped', path: `p${'.x'.repeat(150)}`, effect: 'dropped', label: 'c'.repeat(80), stored: 's'.repeat(80) });
   assert.equal(long.path.length, 200);
   assert.equal(long.label.length, 60);

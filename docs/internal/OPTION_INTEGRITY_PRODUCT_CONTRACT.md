@@ -12872,6 +12872,33 @@ showed the frame instead. A Session 51 is unchanged. The receipt above keeps
 its text and its SHA-256; its other terms and `OIC-031` are unchanged. The
 approval is quoted in the Revision #2193 entry of `PD-OI-2193`.
 
+#### Revision #99999
+
+The dialog of the receipt above lists what Load cannot use in plain words,
+and no line of its list shows a place in the file. The saved values that
+cannot be used (codes `setting-replaced` and `setting-entries-dropped`) are
+grouped: one line for each kind of value and what Load does with it, with
+the count, or with the stored value when the line stands for one value
+("Feature stroke colors: 16 saved values cannot be used; the defaults are
+used instead."). A kind is the setting's on-screen name, or a kind of edit
+(feature stroke colors, feature colors, canvas padding, Legend). The other
+lines keep their meaning without the place. Under the list, a closed
+"Details (places in the file, for a bug report)" lists one line for each
+value: its place in the file and its stored value. The list and Details
+each show at most 12 lines and then how many more.
+
+This changes two terms of the receipt: the 〔確認〕 parenthesis
+「設定の値の行はファイルの中の場所も示す」 is met by the Details lines,
+not by the list; and the Accepted residual risk sentence that lines of the
+list show the place as is (modes.circular.config.adv.depth_tracks[0].height)
+now describes the Details lines. The line the Revision #2193 entry quotes
+now reads "Comparisons: the saved Circular diagram holds Linear comparison
+data, which a Circular diagram does not draw; it was dropped."; its place
+(renderRequest.comparisons) is under Details. The receipt above keeps its
+text and its SHA-256; its other terms and `OIC-031` are unchanged. The
+approval is quoted in this entry: 「すべて推奨通り」 (the Owner, 2026-12-15
+21:12 JST, answering the design page for this change: Q1=A, Q2=N).
+
 ### PD-OI-100: Rich Feature Popup outside Undo
 
 - Concern key: `web.history.rich-feature-popup`
@@ -15870,6 +15897,15 @@ Decision Owner `satoshikawato`'s replies:
 - This change is a static Product Contract co-change: the runtime and tests
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
+
+#### Revision #99999
+
+The dialog line this receipt adds no longer shows the place in the file
+(renderRequest.comparisons): the place is under the dialog's Details, as
+the Revision #99999 entry of `PD-OI-099` says. The Accepted residual risk
+sentence 「dialog の行は、ファイルの中の場所（renderRequest.comparisons など）をそのまま示す。」
+now describes the Details line. The receipt above keeps its text and its
+SHA-256; its other terms are unchanged.
 
 ### PD-OI-2194: Leave out a feature density track that no feature matches
 
