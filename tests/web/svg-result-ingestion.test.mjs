@@ -3128,7 +3128,7 @@ test('a feature\'s own stroke edit wins over its Legend row\'s field by field, l
   reconcileMountedResult(live, compileDirectEditorMutationPlan({ catalogAdmission: admission, ...edits, livePreview }).operationsByResult[0], { domains });
   assert.deepEqual(strokes(live), expected, 'live');
   const [admitted] = admitCurrentGeneratedResults(normalizeGenerationResponse({
-    results: figure.results, metadata: {}, featureCatalog: figure.catalog
+    results: figure.results, metadata: {}, featureCatalog: figure.catalog, ruleRowsRevision: ROWS_REVISION
   }), {
     catalogAdmission: admission,
     mutationPlan: compileDirectEditorMutationPlan({ catalogAdmission: admission, ...edits }),
@@ -3197,7 +3197,7 @@ test('two Legend rows that reach one feature stroke it in the compile\'s row ord
     reconcileMountedResult(live, compileDirectEditorMutationPlan({ catalogAdmission: admission, ...edits, livePreview }).operationsByResult[0], { domains });
     assert.deepEqual(strokeOf(live), expected, `${order}: live`);
     const [admitted] = admitCurrentGeneratedResults(normalizeGenerationResponse({
-      results: figure.results, metadata: {}, featureCatalog: figure.catalog
+      results: figure.results, metadata: {}, featureCatalog: figure.catalog, ruleRowsRevision: ROWS_REVISION
     }), {
       catalogAdmission: admission,
       mutationPlan: compileDirectEditorMutationPlan({ catalogAdmission: admission, ...edits }),

@@ -49,9 +49,12 @@ const recordLegendRowColor = (...write) => { legendRowColorWrites.push(write); }
  * @param {{ createHistory?: ((state: Record<string, any>) => Record<string, any>) | null } & Record<string, any>} [options]
  *   `createHistory`: the History manager the rule owner commits through (a recorder of its steps by default);
  *   `synthesize`: the rule preparation's synthesis helper (Python's by default);
+ *   `committedRequest`: the rule preparation's committed-request port (its own request by default; a test that Loads a
+ *   Session passes one whose request it swaps);
  *   the other options go to the rule owner (`askChoice`).
  */
-const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = null, synthesize = synthesizePythonColorRules, ...options } = {}) => {
+const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = null, synthesize = synthesizePythonColorRules,
+  committedRequest = ownCommittedRequest(), ...options } = {}) => {
   const state = {
     manualSpecificRules: [], extractedFeatures: { value: [
       // Catalog features, each with its catalog identity.
@@ -80,8 +83,7 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   // `linear`: a second drawing; `state.mode.value` picks the shown one.
   const view = linear ? withModeDrawings(Object.assign(state, { mode: { value: 'circular' } }), { circular: state, linear }) : withDrawings(state);
   catalogRows = () => [...state.extractedFeatures.value, ...state.biologicalFeatures.value];
-  const committed = ownCommittedRequest();
-  const preparation = createRulePreparation({committedRequest: committed, state: view, evaluate, synthesize});
+  const preparation = createRulePreparation({committedRequest, state: view, evaluate, synthesize});
   let prepareLegend = async () => {};
   /** @type {ReadonlySet<string>} */
   let ownedKeys = new Set();
@@ -125,7 +127,7 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   // `state` already has its drawing store, which a test may have made per mode.
   moveLegendRecords: (...args) => createLegendManager({ state, commitLegendRowRules: () => true }).moveLegendRecords(...args),
   projectPaletteAndRules:()=>true, ports:{requestAutomaticRerender:()=>{rerenders+=1;return true;}}, nextTick:async()=>{}, watch, ...options});
-  return {request:committed(),state,view,actions,history,preparation,transactions,transactionScopes,legendApplies, setLegendPreparation: fn => {prepareLegend=fn;}, ownedKeys:()=>ownedKeys, rekeyed:()=>lastRekeyed, typeRowsTakenOver:()=>lastTypeRowsTakenOver, rowSources:()=>lastRowSources, defaultRowOf:()=>lastDefaultRowOf, legendOrder:()=>lastLegendOrder, rerenders:()=>rerenders, setRerendering};
+  return {request:committedRequest(),state,view,actions,history,preparation,transactions,transactionScopes,legendApplies, setLegendPreparation: fn => {prepareLegend=fn;}, ownedKeys:()=>ownedKeys, rekeyed:()=>lastRekeyed, typeRowsTakenOver:()=>lastTypeRowsTakenOver, rowSources:()=>lastRowSources, defaultRowOf:()=>lastDefaultRowOf, legendOrder:()=>lastLegendOrder, rerenders:()=>rerenders, setRerendering};
 };
 // Waits until a held Legend preparation has started (`ready`). A commit that
 // ends or throws before its Legend step fails the test at once instead of
@@ -3265,10 +3267,11 @@ test('an import into a table whose matches are not prepared shows the notice fro
   assert.deepEqual([u.shown().map(([text]) => text), u.sent.length], [['2 new color rules color no drawn feature:'], 1]);
 }));
 // The rerender after a write replaces the feature objects, but the shown rows' matches belong to the request they are
-// rows of, so they stay known: a preset shows its notice with no request of its own (a preset's own request also
-// matches the shown rows Python has accepted, as `alsoMatch`, when they are unknown). A shown row Python never accepted (a Session-loaded pattern) is not sent:
-// the preset that replaces it is written, and with the drawn features unknown it shows nothing (OV-4249).
-test('a preset after the rerender of an import shows its notice from its own request; a row never accepted is not sent (OV-4245, OV-4249)', () => withDocument(async () => {
+// rows of, so they stay known: a preset shows its notice with no request of its own. (Where the shown rows are unknown
+// on the committed request, the preset's own request matches them too: the next test.) A shown row Python never
+// accepted (a Session-loaded pattern) is not sent: the preset that replaces it is written, and with the drawn features
+// unknown it shows nothing (OV-4249).
+test('a preset after the rerender of an import shows its notice with no request of its own; a row never accepted is not sent (OV-4245, OV-4249)', () => withDocument(async () => {
   const PRESET = 'CDS\tgene\t^z$\t#123456\tTypo\n';
   const rerendered = async () => {
     const u = unseenBulk();
@@ -3289,4 +3292,22 @@ test('a preset after the rerender of an import shows its notice from its own req
   await withPreset(loaded.s, PRESET);
   assert.deepEqual([loaded.notices.length - notices, loaded.table(), loaded.sent.slice(sentBefore).flat().includes('(')],
     [0, ['gene ^z$'], false]);
+}));
+// A Load after an import commits a new request, on which the imported rows are unknown, while Python has accepted them
+// in this page. The preset that replaces them sends them along with its own rows (`alsoMatch`), so its one request
+// also prepares the drawn features the shown rows decide, and its notice shows (OV-4249).
+test('a preset after a Load of an imported table matches the shown rows in its own request and shows its notice (OV-4245, OV-4249)', () => withDocument(async () => {
+  let request = { renderRequest: {}, resources: {} };
+  const u = unseenBulk({ committedRequest: () => request });
+  await u.ready();
+  assert.equal(await u.s.actions.importSpecificRules(BULK_TSV), 3);
+  // The Load: a new committed request and new feature objects.
+  request = { renderRequest: {}, resources: {} };
+  u.s.state.extractedFeatures.value = u.s.state.extractedFeatures.value.map((feature) => ({ ...feature }));
+  const before = u.sent.length;
+  await withPreset(u.s, 'CDS\tgene\t^z$\t#123456\tTypo\n');
+  const sent = u.sent.slice(before);
+  assert.deepEqual([u.shown().at(-1), u.table(), sent.length],
+    [['1 new color rule colors no drawn feature:', ['The rule "Typo": No drawn feature matches it.'], 'warning'], ['gene ^z$'], 1]);
+  assert.deepEqual(['^a$', '^z$', '^b$'].filter((val) => !sent[0].includes(val)), [], 'the one request matches the shown rows');
 }));

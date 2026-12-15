@@ -2539,7 +2539,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
       }),
       nextTick: async () => {},
       showEditorIntent: () => {},
-      runWithRuleMatches: runWithRuleMatchesOf(createRulePreparation({ state: withDrawings(preparationState), evaluate: evaluatePythonRules }), preparationState),
+      runWithRuleMatches: runWithRuleMatchesOf(createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(preparationState), evaluate: catalogOf(preparationState) }), preparationState),
       commitSpecificRules: async () => true,
       countFeaturesMatchingRule: () => 0,
       effectiveLegendCaptions: () => () => 'CDS',
