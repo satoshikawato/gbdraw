@@ -1991,6 +1991,82 @@ def test_circular_region_label_placed_along_its_region_keeps_the_room_of_its_bac
     assert placed.overlaps == 0
 
 
+def test_circular_feature_labels_that_make_way_for_a_region_label_keep_clear_of_its_backing() -> None:
+    """OV-4317, CIR-RGN-YIELD, CIR-RGN-FRONT: the feature labels that make way for a region label kept clear of its
+    letters grown by the 3 px spacing only, so on lambda a 20 px "Lysis" over "tail protein" left "head closure Hc1"
+    standing within its backing, 0.18 em (3.6 px) beyond its letters: the drawer refused the backing and drew the
+    label unbacked over the leader lines. They keep clear of the room the placer gives (``letters``): the letters
+    grown by the spacing and the backing, so no label's letters stand within the backing after the make-way."""
+
+    import json
+
+    from gbdraw.annotations import (
+        LabelExtent,
+        LabelSizing,
+        RegionAnnotationStyle,
+        annotation_track_params_from_mapping,
+        layout_annotation_track,
+        resolve_annotations,
+    )
+    from gbdraw.labels.circular import circular_label_shape
+    from gbdraw.labels.circular_leaders import label_ink_box
+    from gbdraw.labels.circular_repair import make_way_for_region_labels
+    from gbdraw.layout.spatial import Aabb
+    from gbdraw.layout.text_geometry import convex_polygons_intersect
+    from gbdraw.render.drawers.circular.annotations import (
+        CircularLabelObstacles,
+        _backed,
+        _grown_label_parts,
+        circular_annotation_labels,
+    )
+
+    data = json.loads((Path(__file__).parent / "test_inputs" / "label_repair" / "o_lambda_f14.json").read_text())
+    labels = [{"font_style": "normal", **label} for label in data["labels"]]
+    length, definition = int(data["total_length"]), tuple(Aabb(*box) for box in data["definition_text"])
+    box = label_ink_box(labels[12], length)
+    assert labels[12]["label_text"] == "tail protein" and box is not None
+    # A region over the feature label "tail protein", its 20 px label 10 px inside that label's letters.
+    x, y = (box.min_x + box.max_x) / 2.0, (box.min_y + box.max_y) / 2.0
+    bp = int((math.degrees(math.atan2(y, x)) + 90.0) % 360.0 / 360.0 * length)
+    record = SeqRecord(Seq("A" * length), id="r1", name="r1")
+    region = RegionAnnotation(
+        "r0", CoordinateSpan(None, bp - 100, bp + 100), label="Lysis", mark="bracket",
+        style=RegionAnnotationStyle(label_orientation="horizontal"),
+    )
+    bundle = resolve_annotations((AnnotationSet("s", (region,)),), [record], mode="circular")
+    params = annotation_track_params_from_mapping({"set_id": "s"})
+    track = layout_annotation_track(
+        "s", "s", bundle.annotations, record_lengths={0: length}, params=params,
+        labels=LabelSizing(reach=_half_stroke_reach, font_size=20.0, extent=lambda *_: LabelExtent(0.0, 0.0, 20.0, drawn=True)),
+        join_origin=True,
+    )
+    outer = math.hypot(x, y) - 10.0
+    placed = circular_annotation_labels(
+        track, record_index=0, record_length=length, inner_radius_px=outer - 20.0, outer_radius_px=outer,
+        side="outside", font_family="Liberation Sans", params=params, obstacles=CircularLabelObstacles(clearance=3.0),
+    )
+    (label,) = placed.drawn
+    backing = _backed(label, outward=True).backing
+
+    def within_backing(moved: list[dict]) -> list[str]:
+        return [
+            each["label_text"] for each in moved if not each.get("is_embedded")
+            and any(convex_polygons_intersect(a, b) for a in backing for b in circular_label_shape(each, length).parts)
+        ]
+
+    # "head closure Hc1" stands within the backing, past the letters' spacing.
+    spacing = [part for _box, part in _grown_label_parts(label.parts, 3.0)]
+    (hc1,) = (each for each in labels if each["label_text"] == "head closure Hc1")
+    assert within_backing([hc1]) and not any(
+        convex_polygons_intersect(a, b) for a in spacing for b in circular_label_shape(hc1, length).parts
+    )
+    made_way = make_way_for_region_labels(
+        labels, length, [placed.letters["r0"]], [0], overlapped=(), region_overlaps=lambda *_: (), definition_text=definition
+    )
+    assert made_way is not None and made_way.cleared == (0,)
+    assert within_backing(list(made_way.labels)) == []
+
+
 def test_circular_region_label_with_no_leaders_behind_it_keeps_the_room_of_its_letters() -> None:
     """OV-4317: a region label with no leader line behind its letters is never backed, so the placer keeps only its
     letters' spacing from feature letters: a 20 px label with feature letters 3.3 px off stays at its default place,
