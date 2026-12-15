@@ -6,9 +6,12 @@
   order and inflect them; the comparison filter summary no longer shows "Identity ≥ unset%".
 - Fixed: Web UI: the Marks row of a track slot names each mark by its word in the UI language (Line, Bracket,
   Band, Highlight) instead of its upper-case identifier.
-- Fixed: Web UI: controls whose spoken name lacked their visible caption (the comparison filters and
-  identity scale fields, record name and row fields, Min block genes, the Plot Title text, a record label's
-  Show checkbox, the PNG DPI select and others) are named by that caption, so speech input reaches them.
+- Fixed: Web UI: controls whose spoken name lacked what they show (the comparison filters and identity
+  scale fields, record name and row fields, Min block genes, the Plot Title text, a record label's Show
+  checkbox, the PNG DPI select, the Select region button, the BLAST TSV and Raw LOSAT TSV buttons of a
+  comparison pair, the annotation Name field, the color rule patterns, the short section names of the
+  settings rail and others) are named by their caption, their own text, the caption of their row or, for a
+  field with no caption, its placeholder, so speech input reaches them by what they show.
 - Fixed: Web UI: a file, record or typed name in a sentence moves to the next line whole when it fits there,
   instead of breaking after the first word; a choice dialog taller than a phone screen starts at its title and
   scrolls to its buttons, and a long name in it breaks inside its box.
