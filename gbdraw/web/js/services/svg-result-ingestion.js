@@ -20,7 +20,7 @@ import {
   drawnLegendRowName,
   getAllFeatureLegendGroups,
   getLegendEntrySwatch as legendSwatch,
-  legendRowFeatureIds,
+  legendRowsFeatureStrokes,
   legendRowName,
   legendRowShown,
   legendRowSwatch,
@@ -29,9 +29,12 @@ import {
   namedLegends,
   moveLegendEntryToAnchor,
   orderLegendEntries,
+  ownStrokeFieldsOf,
   pythonLegendKey,
   pythonLegendRows,
   pythonOrderedLegendRows,
+  savedRowStroke,
+  styledLegendCaptions,
   recordedGroupOrder,
   setsFeatureStroke,
   SPECIFIC_COLOR_FILE_OWNER,
@@ -1360,20 +1363,7 @@ const applyLegendOperations = (index, operations, {
     });
   });
   // Read after this pass added its rows, as the feature popup reads the displayed Result.
-  const strokeRows = legendStrokeRowsOf(index, operations.legendStrokes.length > 0);
-  operations.legendStrokes.forEach((/** @type {LegendStrokeOperation} */ operation) => {
-    const { strokeColor, strokeWidth, reach } = operation;
-    const rows = requireRow(operation);
-    const { reached, pending } = legendRowFeatureIds(reach, strokeRows.rowKey(operation.caption), strokeRows.featureRows(reach));
-    reached.forEach((renderedId) => strokeFeature(index, { renderedId, strokeColor, strokeWidth }));
-    pending.forEach((renderedId) => strokeFeature(index, { renderedId, strokeColor, strokeWidth }, true));
-    rows.forEach((entry) => {
-      const swatch = legendSwatch(entry);
-      if (!swatch) throw new Error('Sanitized SVG content is missing a Legend swatch.');
-      if (strokeColor) setPaintAttribute(index, swatch, 'stroke', strokeColor);
-      if (strokeWidth !== null) setPaintAttribute(index, swatch, 'stroke-width', strokeWidth);
-    });
-  });
+  applyLegendStrokes(index, operations.legendStrokes, requireRow);
   // A rename keeps the row in place and Python's key as a record; the Legend
   // layout then places every row in the Legend's order, as Python does (OV-156).
   operations.legendRenames.forEach(({ from, to, allowMissing }) => {
@@ -1399,6 +1389,30 @@ const applyLegendOperations = (index, operations, {
     index.legends().groups.forEach((group) => { changed = orderLegendGroup(group, captions, displayed) || changed; });
   });
   return changed;
+};
+
+// The Legend row strokes of one pass, in the compile's order: every row is
+// found first, then each feature takes once the stroke its rows give it
+// (`legendRowsFeatureStrokes`), then each row's swatch takes the row's stroke.
+/**
+ * @param {LazyMutationIndex} index
+ * @param {readonly LegendStrokeOperation[]} strokes
+ * @param {(operation: LegendStrokeOperation) => Element[]} requireRow
+ */
+const applyLegendStrokes = (index, strokes, requireRow) => {
+  const strokeRows = legendStrokeRowsOf(index, strokes.length > 0);
+  const strokedRows = strokes.map((operation) => /** @type {const} */ ([operation, requireRow(operation)]));
+  const { reached, pending } = legendRowsFeatureStrokes(strokedRows.map(([{ caption, strokeColor, strokeWidth, reach }]) => ({
+    reach, stroke: { strokeColor, strokeWidth }, rowKey: strokeRows.rowKey(caption), featureRows: strokeRows.featureRows(reach)
+  })));
+  reached.forEach((stroke) => strokeFeature(index, stroke));
+  pending.forEach((stroke) => strokeFeature(index, stroke, true));
+  strokedRows.forEach(([{ strokeColor, strokeWidth }, rows]) => rows.forEach((entry) => {
+    const swatch = legendSwatch(entry);
+    if (!swatch) throw new Error('Sanitized SVG content is missing a Legend swatch.');
+    if (strokeColor) setPaintAttribute(index, swatch, 'stroke', strokeColor);
+    if (strokeWidth !== null) setPaintAttribute(index, swatch, 'stroke-width', strokeWidth);
+  }));
 };
 
 // What the Legend row strokes of one pass read of the Result: its rows
@@ -1592,6 +1606,33 @@ const strokeKinds = (parts, perRecord) => {
   });
 };
 
+// Python's stroke of each kind of feature part (`strokeKinds`): the one every
+// part of that kind shows that no saved stroke edit reached; null where those
+// parts disagree. Load records a stroke edit's base by it
+// (`recordSavedEditBases`).
+/**
+ * @param {LazyMutationIndex} index
+ * @param {ReadonlySet<string>} edited The rendered features a saved stroke edit reached.
+ * @param {boolean} perRecord
+ * @returns {Map<string, { color: unknown, width: unknown } | null>}
+ */
+const pythonStrokesByKind = (index, edited, perRecord) => {
+  /** @type {Map<string, { color: unknown, width: unknown } | null>} */
+  const drawnStrokes = new Map();
+  index.features().forEach((parts, renderedId) => {
+    if (edited.has(renderedId)) return;
+    strokeKinds(parts, perRecord).filter(([element]) => !isAutoFeatureUnderlay(element)).forEach(([element, kind]) => {
+      const drawn = { color: element.getAttribute('stroke'), width: element.getAttribute('stroke-width') };
+      const known = drawnStrokes.get(kind);
+      if (known === undefined) drawnStrokes.set(kind, drawn);
+      else if (known && !(sameAttributeValue('stroke', known.color, drawn.color) && sameAttributeValue('stroke-width', known.width, drawn.width))) {
+        drawnStrokes.set(kind, null);
+      }
+    });
+  });
+  return drawnStrokes;
+};
+
 // Sessions older than 46 (main writes 44) saved a Result with its stroke and
 // color edits drawn in but without the records of Python's values. Load
 // records them once, on each element that shows its edit, so Reset and Undo
@@ -1646,12 +1687,12 @@ const recordSavedEditBases = (svg, { resultIndex, catalogAdmission, edits }) => 
       ));
     });
   });
-  /** @type {Array<[string, SavedStrokeEdit]>} The rendered features each stroke edit reaches. */
+  /** @type {Array<[RenderedFeatureId, SavedStrokeEdit]>} The rendered features each stroke edit reaches. */
   const stroked = [];
   Object.entries(edits.featureStrokeOverrides).forEach(([key, edit]) => {
     if (setsFeatureStroke(edit)) renderedIdsOf(key).forEach((renderedId) => stroked.push([renderedId, edit]));
   });
-  const ownStrokeIds = /** @type {RenderedFeatureId[]} */ (stroked.map(([renderedId]) => renderedId));
+  const ownStrokes = ownStrokeFieldsOf(stroked);
   const rows = index.legends().entries;
   // A swatch shows its Legend color; its record keeps Python's. Both stores
   // are keyed by the row's key.
@@ -1664,41 +1705,34 @@ const recordSavedEditBases = (svg, { resultIndex, catalogAdmission, edits }) => 
       if (swatch) record(swatch, 'fill', color, original);
     });
   });
-  /** @type {Array<[string, SavedStrokeEdit]>} */
-  const strokedRows = Object.entries(edits.legendStrokeOverrides).filter(([, edit]) => setsFeatureStroke(edit));
+  // The saved row strokes by row key: own entries only (OV-982).
+  const rowStrokeEdits = new Map(Object.entries(edits.legendStrokeOverrides));
+  /** @type {Array<[string, SavedStrokeEdit]>} The stroked rows, in the compile's order (`styledLegendCaptions`). */
+  const strokedRows = [...styledLegendCaptions(Object.keys(edits.legendColorOverrides), [...rowStrokeEdits.keys()])]
+    .flatMap((key) => {
+      const edit = rowStrokeEdits.get(key);
+      return setsFeatureStroke(edit) ? [/** @type {[string, SavedStrokeEdit]} */ ([key, edit])] : [];
+    });
   // A row's stroke reaches the features in the row, and those that may be in
   // it while their rule matches are not known (at a Load, none is): a record
   // is written only where an element shows the edit, so the first compile with
   // known matches returns the others to Python's stroke.
   const featureRows = strokedRows.length > 0 ? savedFeatureRows(svg, edits, renderedFeatures) : [];
-  strokedRows.forEach(([key, edit]) => {
+  const { reached: rowReached, pending: rowPending } = legendRowsFeatureStrokes(strokedRows.map(([key, edit]) => {
     const entry = edits.legendEntries.find((row) => legendEntryKey(row) === key);
     /** @type {LegendRowReach} */
     const reach = {
       listedIds: /** @type {RenderedFeatureId[]} */ ((Array.isArray(entry?.featureIds) ? entry.featureIds : []).map(text).filter(Boolean)),
       namedIds: namedIdsByCaption.get(key) || [],
-      ownStrokeIds
+      ownStrokes
     };
-    const { reached, pending } = legendRowFeatureIds(reach, (rows.get(key) || []).length > 0 ? /** @type {PythonLegendKey} */ (key) : null, featureRows);
-    [...reached, ...pending].forEach((renderedId) => stroked.push([renderedId, edit]));
-  });
+    const rowKey = (rows.get(key) || []).length > 0 ? /** @type {PythonLegendKey} */ (key) : null;
+    return { reach, stroke: savedRowStroke(edit), rowKey, featureRows };
+  }));
+  [...rowReached, ...rowPending].forEach(({ renderedId, ...shown }) => stroked.push([renderedId, shown]));
 
-  // Python's stroke of each kind: the one every unedited part of it shows.
   const perRecord = edits.mode === 'circular';
-  const reached = new Set(stroked.map(([renderedId]) => renderedId));
-  /** @type {Map<string, { color: unknown, width: unknown } | null>} null: the parts disagree. */
-  const drawnStrokes = new Map();
-  index.features().forEach((parts, renderedId) => {
-    if (reached.has(renderedId)) return;
-    strokeKinds(parts, perRecord).filter(([element]) => !isAutoFeatureUnderlay(element)).forEach(([element, kind]) => {
-      const drawn = { color: element.getAttribute('stroke'), width: element.getAttribute('stroke-width') };
-      const known = drawnStrokes.get(kind);
-      if (known === undefined) drawnStrokes.set(kind, drawn);
-      else if (known && !(sameAttributeValue('stroke', known.color, drawn.color) && sameAttributeValue('stroke-width', known.width, drawn.width))) {
-        drawnStrokes.set(kind, null);
-      }
-    });
-  });
+  const drawnStrokes = pythonStrokesByKind(index, new Set(stroked.map(([renderedId]) => renderedId)), perRecord);
   const firstPart = [...index.features().values()].flat().find((element) => !isAutoFeatureUnderlay(element));
   const firstBlocks = `${perRecord ? text(firstPart?.getAttribute('data-gbdraw-record-index')) : ''}|block`;
   /** @param {Element} element @param {{ color: unknown, width: unknown } | null | undefined} drawn @param {SavedStrokeEdit} edit */

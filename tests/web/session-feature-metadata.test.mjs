@@ -41,6 +41,8 @@ await copyModule('gbdraw/web/js/services/feature-dom.js', 'services/feature-dom.
 await copyModule('gbdraw/web/js/services/legend-svg.js', 'services/legend-svg.js');
 // legend-svg.js reads a caption's italic runs with the Legend layout's rule.
 await copyModule('gbdraw/web/js/services/legend-layout.js', 'services/legend-layout.js');
+// legend-svg.js reads a stroke width with the style overrides' rule.
+await copyModule('gbdraw/web/js/services/style-overrides.js', 'services/style-overrides.js');
 await copyModule('gbdraw/web/js/services/result-paint-bases.js', 'services/result-paint-bases.js');
 await copyModule('gbdraw/web/js/services/result-records.generated.js', 'services/result-records.generated.js');
 await copyModule('gbdraw/web/js/services/svg-transform.js', 'services/svg-transform.js');

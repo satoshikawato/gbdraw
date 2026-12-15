@@ -119,6 +119,10 @@ const popupEdit = async (page, match, edit = {}) => {
       await app.setClickedFeatureStrokeColorValue(change.stroke);
       if (app.featureStyleScopeDialog.show) await app.handleFeatureStyleScopeChoice(change.scope || 'single');
     }
+    if (change.strokeWidth !== undefined) {
+      await app.setClickedFeatureStrokeWidthValue(change.strokeWidth);
+      if (app.featureStyleScopeDialog.show) await app.handleFeatureStyleScopeChoice(change.scope || 'single');
+    }
     if (change.resetStroke) await app.resetClickedFeatureStroke();
     if (change.legendName !== undefined) {
       app.clickedFeature.legendName = change.legendName;
@@ -241,6 +245,15 @@ const legendRowStrokeColor = async (page, caption, color) => {
     const app = window.__GBDRAW_APP__;
     await app.setLegendEntryStrokeColorValue(app.legendEntries.findIndex((entry) => entry.caption === row), value);
   }, { row: caption, value: color });
+  await settleLive(page);
+};
+
+// The Legend editor's stroke width control, one History step.
+const legendRowStrokeWidth = async (page, caption, width) => {
+  await evaluateWithRetainedPromise(page, async ({ row, value }) => {
+    const app = window.__GBDRAW_APP__;
+    await app.updateLegendEntryStrokeWidth(app.legendEntries.findIndex((entry) => entry.caption === row), value);
+  }, { row: caption, value: width });
   await settleLive(page);
 };
 
@@ -385,6 +398,7 @@ module.exports = {
   openCanvas,
   renameRow,
   legendRowStrokeColor,
+  legendRowStrokeWidth,
   editorLegendRows,
   switchPalette,
   deleteLegendRow,

@@ -71,12 +71,15 @@ export const HOVER_HIGHLIGHT_DWELL_MS = 70;
 
 // The block stroke the feature popup shows: where it is drawn
 // (`drawnBlockStrokeElement`), else on the element the popup reads the fill of.
+// The width is the one drawn, 0 included (OV-4370); without the attribute,
+// which Python writes on every block, SVG's initial width 1.
 /** @param {Element[]} featureElements @param {Element | null} fillElement */
 const popupBlockStroke = (featureElements, fillElement) => {
   const strokeElement = drawnBlockStrokeElement(featureElements) || fillElement;
+  const width = parseFloat(strokeElement?.getAttribute('stroke-width') ?? '');
   return {
     strokeColor: strokeElement?.getAttribute('stroke') || '#000000',
-    strokeWidth: parseFloat(strokeElement?.getAttribute('stroke-width') ?? '') || 0.5
+    strokeWidth: Number.isFinite(width) ? width : 1
   };
 };
 

@@ -19,7 +19,7 @@ const { showDrawing } = require('./helpers/drawing-bar.cjs');
 const {
   SINGLE_FIXTURE, open, generate, popupEdit, addVisibilityRule, appAction, addColorRule, history,
   FL1_OFF, legendRowColor, FL1_ALPHA, DEPTH_TSV, colorLegendRow, openCanvas, renameRow,
-  legendRowStrokeColor, editorLegendRows, switchPalette, deleteLegendRow, holdNextRerender, insideHeldRerender,
+  legendRowStrokeColor, legendRowStrokeWidth, editorLegendRows, switchPalette, deleteLegendRow, holdNextRerender, insideHeldRerender,
   releaseRerender
 } = require('./helpers/live-generate-parity-steps.cjs');
 
@@ -1565,6 +1565,83 @@ for (const order of ['stroke then color', 'color then stroke']) {
     await loaded.context().close();
   });
 }
+
+// OV-4370, D-62: the feature popup writes only the stroke field the user
+// changes, and a feature's own stroke edit wins over its Legend row's stroke
+// field by field. Each case reads the feature's block (its stroke as written
+// and as drawn, its width as written, and the base attributes an edit
+// records) live, then the same after a Generate, which draws what the live
+// preview shows.
+const featureBlockStroke = (page, locusTag) => page.evaluate((tag) => {
+  const app = window.__GBDRAW_APP__;
+  const feature = app.filteredFeatures.find((item) => item.locus_tag === tag);
+  if (!feature) throw new Error(`no feature ${tag}`);
+  const block = [...app.svgContainer.querySelector('svg').querySelectorAll('[data-gbdraw-feature-part="block"]')]
+    .find((element) => element.getAttribute('data-gbdraw-feature-id') === feature.svg_id);
+  if (!block) throw new Error(`no block of ${tag}`);
+  return {
+    stroke: block.getAttribute('stroke'), color: getComputedStyle(block).stroke, width: block.getAttribute('stroke-width'),
+    bases: block.getAttributeNames().filter((name) => name.startsWith('data-gbdraw-base-')).sort()
+  };
+}, locusTag);
+// The stroke width the feature popup shows; the popup is closed after.
+const popupStrokeWidth = (page, locusTag) => evaluateWithRetainedPromise(page, async (tag) => {
+  const app = window.__GBDRAW_APP__;
+  await app.openFeatureEditorFromList(app.filteredFeatures.find((item) => item.locus_tag === tag), null);
+  await window.Vue.nextTick();
+  if (!app.clickedFeature) throw new Error(`no popup for ${tag}`);
+  const width = app.clickedFeature.strokeWidth;
+  app.clickedFeature = null;
+  return width;
+}, locusTag);
+const expectBlockStrokeLiveAndGenerated = async (page, locusTag, expected, label) => {
+  expect(await featureBlockStroke(page, locusTag), `${label}: live`).toEqual(expected);
+  await expectLiveEqualsGenerate(page, { label });
+  expect(await featureBlockStroke(page, locusTag), `${label}: after Generate`).toEqual(expected);
+};
+for (const [record, locusTag, width] of [['long record', 'P1_gp002', '0.0'], ['short record', 'FL1', '2.0']]) {
+  test(`OV-4370: a popup stroke color set back to the one Python drew draws Python's color and keeps its width bytes (${record}), live = Generate (circular)`, async ({ page }) => {
+    test.setTimeout(300_000);
+    if (record === 'long record') {
+      await openWithGenBank(page, 'tests/test_inputs/NC_005856.1.gb');
+      await generate(page);
+    } else {
+      await open(page, { mode: 'circular', results: 'single', reflow: 'off' });
+    }
+    const python = await featureBlockStroke(page, locusTag);
+    expect(python.width, 'the width Python writes').toBe(width);
+    // The popup shows the drawn width, 0 included, so a typed width is
+    // compared with what the Result draws.
+    expect(await popupStrokeWidth(page, locusTag), 'the popup shows the drawn width').toBe(Number(width));
+    await popupEdit(page, locusTag, { stroke: ROW_STROKE });
+    expect((await featureBlockStroke(page, locusTag)).stroke, 'the color edit shows').toBe(ROW_STROKE);
+    await popupEdit(page, locusTag, { stroke: python.stroke });
+    // A color set back to Python's, in the picker's spelling of it, leaves the
+    // block as Python drew it: Python's bytes and no record; the width was
+    // never edited.
+    const back = await featureBlockStroke(page, locusTag);
+    expect(back, 'color set back').toEqual(python);
+    await expectBlockStrokeLiveAndGenerated(page, locusTag, back, 'color set back');
+  });
+}
+test('D-62: a popup stroke width edit, then a Legend row stroke color, draws the row color at the edited width, live = Generate (circular)', async ({ page }) => {
+  test.setTimeout(240_000);
+  await open(page, { mode: 'circular', results: 'single', reflow: 'off' });
+  await popupEdit(page, 'FL1', { strokeWidth: 4 });
+  await legendRowStrokeColor(page, 'CDS', ROW_STROKE);
+  const shown = await featureBlockStroke(page, 'FL1');
+  expect([shown.stroke, Number(shown.width)], 'the row gives the color the edit leaves unset').toEqual([ROW_STROKE, 4]);
+  await expectBlockStrokeLiveAndGenerated(page, 'FL1', shown, 'width edit, then row color');
+});
+test('D-62: a Legend row stroke width, then a popup stroke color edit, keeps the row width, live = Generate (circular)', async ({ page }) => {
+  test.setTimeout(240_000);
+  await open(page, { mode: 'circular', results: 'single', reflow: 'off' });
+  await legendRowStrokeWidth(page, 'CDS', 3);
+  await popupEdit(page, 'FL1', { stroke: '#2a9d8f' });
+  const shown = await featureBlockStroke(page, 'FL1');
+  expect([shown.stroke, Number(shown.width)], 'the row gives the width the edit leaves unset').toEqual(['#2a9d8f', 3]);
+  await expectBlockStrokeLiveAndGenerated(page, 'FL1', shown, 'row width, then color edit');
+});
 
 // OV-288, OV-291: a rule whose caption names a row of another color draws its
 // own row "<caption> [<hex>]" (N-06). The draft's color of a row is the color

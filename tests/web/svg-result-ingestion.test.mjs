@@ -2466,7 +2466,7 @@ test('a Legend row stroke reaches the features in the row, whatever color the ro
     legendFills: [{ caption: 'CDS', color: '#7b2cbf' }],
     legendStrokes: [{
       caption: 'CDS', strokeColor: '#e63946', strokeWidth: null,
-      reach: { listedIds: [], namedIds: [], ownStrokeIds: [], featureRows: () => [['f0001', key]] }
+      reach: { listedIds: [], namedIds: [], ownStrokes: new Map(), featureRows: () => [['f0001', key]] }
     }]
   });
   reconcileMountedResult(mounted, operations({ key: 'CDS' }), { domains });
@@ -2737,7 +2737,7 @@ test('a Legend swatch of fill none is still the row\'s swatch, and live fills af
   reconcileMountedResult(svg, legendOperations({
     legendStrokes: [{
       caption: 'CDS', strokeColor: '#e63946', strokeWidth: 2,
-      reach: { listedIds: [], namedIds: [], ownStrokeIds: [], featureRows: () => [] }
+      reach: { listedIds: [], namedIds: [], ownStrokes: new Map(), featureRows: () => [] }
     }]
   }), { domains });
   assert.equal(legendSwatch(cds()).getAttribute('stroke'), '#e63946', 'a live stroke after none reaches the swatch');
@@ -3088,4 +3088,126 @@ test('a stroke on a rule row committed live reaches its features, and the popup 
   show({});
   assert.deepEqual(strokedIds(live), ['n1', 'n2'], 'without its own stroke, n1 shows the row\'s');
   assert.equal(legendStrokeRowKey(pythonLegendRows(live), 'Complex I'), 'Complex I', 'the popup reads the row the executor strokes by');
+});
+
+// D-62 (OV-4370): a feature's own stroke edit wins over its Legend row's
+// stroke field by field: the row gives each feature the fields its own edit
+// does not set. a1 sets only a width, a2 only a color, a3 both, a4 none; a5
+// is in no stroked row (Load reads Python's block stroke from it). The live
+// preview, Generate's admission and a Load of the saved Result agree, and Load
+// records Python's value of every field the Result shows edited.
+test('a feature\'s own stroke edit wins over its Legend row\'s field by field, live, at Generate and after Load', () => {
+  const figure = ownRowFigure('#54bcf8', ['CDS'], [
+    ['a1', 'CDS', 'g1'], ['a2', 'CDS', 'g2'], ['a3', 'CDS', 'g3'], ['a4', 'CDS', 'g4'], ['a5', 'rRNA', 'r1', '#7cecd5']
+  ]);
+  const admission = figure.admit();
+  const features = recordGeneMatches(admission, []);
+  const keyOf = (id) => featureOverrideKey(features.find((feature) => feature.svg_id === id));
+  const featureStrokeOverrides = {
+    [keyOf('a1')]: { strokeWidth: 4 },
+    [keyOf('a2')]: { strokeColor: '#2a9d8f' },
+    [keyOf('a3')]: { strokeColor: '#111111', strokeWidth: 5 }
+  };
+  const edits = {
+    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color: '#54bcf8' }], originalLegendOrder: ['CDS'],
+    legendStrokeOverrides: { CDS: { strokeColor: '#e63946', strokeWidth: 3 } }, featureStrokeOverrides
+  };
+  const domains = ['featureStrokes', 'legendStrokes'];
+  const strokes = (svg) => svg.querySelectorAll('[data-gbdraw-feature-id]')
+    .map((element) => [element.id, element.getAttribute('stroke'), Number(element.getAttribute('stroke-width'))]);
+  const expected = [['a1', '#e63946', 4], ['a2', '#2a9d8f', 3], ['a3', '#111111', 5], ['a4', '#e63946', 3], ['a5', 'gray', 0.5]];
+  const live = parseSvgText(figure.content);
+  const livePreview = { domains, paletteColors: {}, drawnTracks: [], drawnContext: null, features };
+  reconcileMountedResult(live, compileDirectEditorMutationPlan({ catalogAdmission: admission, ...edits, livePreview }).operationsByResult[0], { domains });
+  assert.deepEqual(strokes(live), expected, 'live');
+  const [admitted] = admitCurrentGeneratedResults(normalizeGenerationResponse({
+    results: figure.results, metadata: {}, featureCatalog: figure.catalog
+  }), {
+    catalogAdmission: admission,
+    mutationPlan: compileDirectEditorMutationPlan({ catalogAdmission: admission, ...edits }),
+    sanitizer: { sanitize: (value) => value },
+    parser: SVG_TEXT_PARSER
+  });
+  assert.deepEqual(strokes(parseSvgText(getCommittedSvgContent(admitted))), expected, 'Generate');
+  // A Load of the saved Result, then the edits removed: every field returns to Python's.
+  const saved = serializeNode(live).replace(/ data-gbdraw-base-[a-z-]+="[^"]*"/g, '');
+  const results = [{ name: 'diagram.svg', content: saved }];
+  const loaded = admitFeatureCatalog(figure.catalog, results, { adopt: true, mode: 'linear' });
+  const plan = createSavedResultPlan(results, loaded, {
+    featureColorOverrides: {}, featureStrokeOverrides, legendEntries: edits.legendEntries, legendColorOverrides: {},
+    legendStrokeOverrides: edits.legendStrokeOverrides, originalLegendColors: {}, originalLegendOrder: ['CDS'],
+    rules: [], mode: 'linear', resultsRecordPythonPaint: false
+  });
+  const svg = parseSvgText(saved);
+  plan.operationsByResult[0].callerTransforms.forEach((transform) => transform(svg));
+  assert.deepEqual(strokes(svg), expected, 'as saved');
+  reconcileMountedResult(svg, compileDirectEditorMutationPlan({
+    catalogAdmission: loaded, legendEntries: edits.legendEntries, originalLegendOrder: ['CDS'], livePreview
+  }).operationsByResult[0], { domains });
+  assert.deepEqual(strokes(svg), ['a1', 'a2', 'a3', 'a4', 'a5'].map((id) => [id, 'gray', 0.5]), 'Load recorded each shown field');
+});
+
+// Two Legend rows that both reach a feature (each lists it, as an older
+// Session's rows can) stroke it in the compile's order of styled rows, a row
+// with a Legend color first: each later row's field wins. The feature popup
+// shows the same (tests/web/feature-color-actions.test.mjs).
+test('two Legend rows that reach one feature stroke it in the compile\'s row order, field by field', () => {
+  const figure = ownRowFigure('#54bcf8', ['CDS', 'rRNA'], [['a1', 'CDS', 'g1'], ['r1', 'rRNA', 'r1', '#7cecd5']]);
+  const admission = figure.admit();
+  const features = recordGeneMatches(admission, []);
+  const domains = ['legendFills', 'featureStrokes', 'legendStrokes'];
+  const strokeOf = (svg) => {
+    const element = svg.querySelectorAll('[data-gbdraw-feature-id]').find((each) => each.id === 'a1');
+    return [element.getAttribute('stroke'), Number(element.getAttribute('stroke-width'))];
+  };
+  const legendEntries = ['CDS', 'rRNA'].map((key) => ({ caption: key, originalCaption: key, color: '#54bcf8', featureIds: ['a1'] }));
+  const legendStrokeOverrides = { rRNA: { strokeWidth: 5 }, CDS: { strokeColor: '#e63946', strokeWidth: 3 } };
+  for (const [legendColorOverrides, expected, order] of [
+    [{}, ['#e63946', 3], 'rRNA, then CDS'],
+    [{ CDS: '#54bcf8' }, ['#e63946', 5], 'CDS (its Legend color first), then rRNA']
+  ]) {
+    const live = parseSvgText(figure.content);
+    reconcileMountedResult(live, compileDirectEditorMutationPlan({
+      catalogAdmission: admission, legendEntries, originalLegendOrder: ['CDS', 'rRNA'], legendStrokeOverrides, legendColorOverrides,
+      livePreview: { domains, paletteColors: {}, drawnTracks: [], drawnContext: null, features }
+    }).operationsByResult[0], { domains });
+    assert.deepEqual(strokeOf(live), expected, order);
+  }
+  // An own stroke width on a1 together with two rows that both set a color
+  // (D-67): a1 keeps its width and takes the color of the later row, live, at
+  // Generate and after a Load, which records the color it shows in the same
+  // row order. The feature popup shows the same
+  // (feature-color-actions.test.mjs, 'an own width and two rows').
+  const featureStrokeOverrides = { [featureOverrideKey(features.find((feature) => feature.svg_id === 'a1'))]: { strokeWidth: 4 } };
+  const coloredRows = { rRNA: { strokeColor: '#7b2cbf', strokeWidth: 5 }, CDS: { strokeColor: '#e63946', strokeWidth: 3 } };
+  for (const [legendColorOverrides, expected, order] of [
+    [{}, ['#e63946', 4], 'own width, rRNA, then CDS'],
+    [{ CDS: '#54bcf8' }, ['#7b2cbf', 4], 'own width, CDS, then rRNA']
+  ]) {
+    const edits = { legendEntries, originalLegendOrder: ['CDS', 'rRNA'], legendStrokeOverrides: coloredRows, legendColorOverrides, featureStrokeOverrides };
+    const live = parseSvgText(figure.content);
+    const livePreview = { domains, paletteColors: {}, drawnTracks: [], drawnContext: null, features };
+    reconcileMountedResult(live, compileDirectEditorMutationPlan({ catalogAdmission: admission, ...edits, livePreview }).operationsByResult[0], { domains });
+    assert.deepEqual(strokeOf(live), expected, `${order}: live`);
+    const [admitted] = admitCurrentGeneratedResults(normalizeGenerationResponse({
+      results: figure.results, metadata: {}, featureCatalog: figure.catalog
+    }), {
+      catalogAdmission: admission,
+      mutationPlan: compileDirectEditorMutationPlan({ catalogAdmission: admission, ...edits }),
+      sanitizer: { sanitize: (value) => value },
+      parser: SVG_TEXT_PARSER
+    });
+    assert.deepEqual(strokeOf(parseSvgText(getCommittedSvgContent(admitted))), expected, `${order}: Generate`);
+    const results = [{ name: 'diagram.svg', content: serializeNode(live).replace(/ data-gbdraw-base-[a-z-]+="[^"]*"/g, '') }];
+    const loaded = admitFeatureCatalog(figure.catalog, results, { adopt: true, mode: 'linear' });
+    const svg = parseSvgText(results[0].content);
+    createSavedResultPlan(results, loaded, {
+      featureColorOverrides: {}, featureStrokeOverrides, legendEntries, legendColorOverrides, legendStrokeOverrides: coloredRows,
+      originalLegendColors: {}, originalLegendOrder: ['CDS', 'rRNA'], rules: [], mode: 'linear', resultsRecordPythonPaint: false
+    }).operationsByResult[0].callerTransforms.forEach((transform) => transform(svg));
+    reconcileMountedResult(svg, compileDirectEditorMutationPlan({
+      catalogAdmission: loaded, legendEntries, originalLegendOrder: ['CDS', 'rRNA'], livePreview
+    }).operationsByResult[0], { domains });
+    assert.deepEqual(strokeOf(svg), ['gray', 0.5], `${order}: Load recorded each shown field`);
+  }
 });

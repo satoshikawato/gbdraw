@@ -746,3 +746,18 @@ test('OV-3725: the feature popup shows a partial feature\'s drawn block stroke, 
   const shown = partialPreview.state.clickedFeature.value;
   assert.deepEqual([shown?.color, shown?.strokeColor, shown?.strokeWidth], ['#123456', 'gray', 2]);
 });
+
+// OV-4370: the popup shows the block stroke width the Result draws, 0
+// included (Python writes "0.0" on a long record's blocks), so typing a width
+// is compared with the drawn one; a block without the attribute draws SVG's
+// initial width 1.
+test('OV-4370: the feature popup shows a drawn stroke width of 0 as 0, and 1 where no width is drawn', async () => {
+  for (const [width, shown] of [['0.0', 0], ['0', 0], [null, 1]]) {
+    const feature = featureRow(0);
+    const preview = createPreview({ features: [feature], bands: [] });
+    Object.assign(preview.featureElements[0].attributes, { stroke: 'gray', ...(width === null ? {} : { 'stroke-width': width }) });
+    preview.state.richFeaturePopup = ref(true); // The popup's width, which placing it reads.
+    await preview.actions.openFeatureEditorForFeature(feature);
+    assert.equal(preview.state.clickedFeature.value?.strokeWidth, shown, `drawn width ${width}`);
+  }
+});
