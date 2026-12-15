@@ -1109,6 +1109,65 @@ test('a cut record order label, History value and drawing name show whole on poi
   expect(await cutTexts(page)).toEqual([]);
 });
 
+// The Features list record picker of a Linear drawing hides its select's own text (its option) and draws the chosen
+// record's name over it, cut with an ellipsis (OV-4432). That name, not the hidden option, is the picker's text
+// (OV-4411): it shows whole in the house tooltip on pointer and on keyboard focus of the select, once, also where the
+// hidden option, which has the select's room less only its arrow, would fit; once the name fits, no tooltip shows.
+// Escape pressed in the select hides the tooltip and goes no further, as for a field's own text.
+test('the Features list record picker shows its cut record name whole once on pointer and on keyboard focus', async ({ page }) => {
+  await openApp(page);
+  await page.locator('input[accept*=".gbdraw"]').setInputFiles(join(process.cwd(), 'gbdraw/web/gallery/sessions/BGC0000708-BGC0000713.gbdraw'));
+  await page.waitForFunction(() => !window.__GBDRAW_APP__.sessionImportPending
+    && window.__GBDRAW_APP__.results.length > 0, null, { timeout: 180_000 });
+  await page.locator('.drawer-toggle').click();
+  await page.locator('.right-drawer [aria-controls="right-drawer-panel-features"]').click();
+  const picker = page.locator('.feature-record-picker');
+  const select = picker.getByRole('combobox', { name: 'Feature list record', exact: true });
+  await expect(select).toBeVisible();
+  // The record with the longest name: "Streptomyces rimosus subsp. paromomycinus NRRL 2455", cut at the drawer's width.
+  await select.selectOption({ index: await select.evaluate((element) => [...element.options]
+    .reduce((longest, option, index, options) => (option.text.length > options[longest].text.length ? index : longest), 0)) });
+  const name = picker.locator('.record-name-main');
+  const whole = (await name.textContent()) ?? '';
+  const cut = () => name.evaluate((element) => element.scrollWidth > element.clientWidth);
+  expect(await cut(), 'the record name is cut').toBe(true);
+  const tip = page.locator('.ui-tooltip');
+  await page.mouse.move(0, 0);
+  await select.hover();
+  await expect.soft(tip, 'the pointer on the picker shows the cut record name whole, once').toHaveText(whole);
+  await page.mouse.move(0, 0);
+  await expect.soft(tip, 'the pointer gone: no tooltip').toHaveCount(0);
+  await select.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(select).toBeFocused();
+  await expect.soft(tip, 'keyboard focus on the picker shows the cut record name whole, once').toHaveText(whole);
+  await page.keyboard.press('Escape');
+  await expect.soft(tip, 'Escape hides the tooltip').toHaveCount(0);
+  await expect.soft(select, 'Escape goes no further than the picker').toBeFocused();
+  await expect.soft(page.locator('#right-drawer-panel-features'), 'the Features list stays open').toBeVisible();
+  await select.evaluate((element) => element.blur());
+  // The picker sized to give the name `slack` px more room over the select than its whole width.
+  const nameRoom = (slack) => name.evaluate((element, slack) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const shown = element.closest('.feature-record-picker-shown');
+    const parts = element.closest('.record-name').getBoundingClientRect().width - element.getBoundingClientRect().width;
+    const box = element.closest('.feature-record-picker');
+    box.style.width = `${box.getBoundingClientRect().width + range.getBoundingClientRect().width + parts + slack - shown.getBoundingClientRect().width}px`;
+  }, slack);
+  await nameRoom(-2);
+  expect(await cut(), 'the record name is cut by 2 px').toBe(true);
+  await page.mouse.move(0, 0);
+  await select.hover();
+  await expect.soft(tip, 'the pointer on the picker whose record name is just cut shows it whole').toHaveText(whole);
+  await nameRoom(1);
+  expect(await cut(), 'the record name fits').toBe(false);
+  await page.mouse.move(0, 0);
+  await select.hover();
+  await expect.soft(tip, 'the pointer on the picker whose record name fits shows no tooltip').toHaveCount(0);
+});
+
 // The Circular plot title's automatic value carries the species and strain, a user text of any length: the field
 // keeps its row's width and ends it with an ellipsis, inside its card, and the pointer shows it whole.
 test('a long species and strain in the Circular plot title\'s automatic value stay inside its card and show whole on pointer', async ({ page }) => {

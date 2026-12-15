@@ -67,20 +67,24 @@ class FakeInput {
   getBoundingClientRect() { return { left: 0, right: this.offsetWidth, top: 0, bottom: 20, width: this.offsetWidth, height: 20 }; }
 }
 
-// A text drawn over a field in the field's own cell (a track slot's automatic
-// value, marked `data-cut-text`), shown or hidden (its cell hides it while the
-// field holds the focus); borders 1 px each and padding 4 px each, as a field's.
+// A user text marked `data-cut-text`, shown or hidden (a track slot's cell hides
+// its automatic value while the field holds the focus), placed by its `position`:
+// 'absolute' draws it over the field of its cell (a track slot's automatic value),
+// 'static' lays it out beside the field (a record order row's label); borders 1 px
+// each and padding 4 px each, as a field's.
 class FakeText {
-  /** @param {string} id @param {string} text @param {number} width */
-  constructor(id, text, width) {
+  /** @param {string} id @param {string} text @param {number} width @param {string} [position] */
+  constructor(id, text, width, position = 'absolute') {
     this.id = id;
     this.textContent = text;
     this.width = width;
+    this.position = position;
     this.shown = true;
     /** @type {unknown} */
     this.parentElement = null;
   }
   matches(selector) { return selector.split(',').map((part) => part.trim()).includes('[data-cut-text]'); }
+  contains(node) { return node === this; }
   get isConnected() { return true; }
   getClientRects() { return this.shown ? [{}] : []; }
   getBoundingClientRect() { return { left: 0, right: this.width, top: 0, bottom: 20, width: this.width, height: 20 }; }
@@ -110,12 +114,47 @@ class FakeSelect {
   }
 }
 
-globalThis.Element = FakeInput;
+/**
+ * A select on the page (not a probe): its border box `width` px, borders 1 px each and
+ * padding 4 px each, showing `option`.
+ */
+class FakeSelectField extends FakeSelect {
+  /** @param {number} width @param {string} option */
+  constructor(width, option) {
+    super();
+    this.width = width;
+    this.selectedOptions = [{ textContent: option }];
+    /** @type {Map<string, string>} */
+    this.attributes = new Map();
+  }
+  getBoundingClientRect() { return { left: 0, right: this.width, top: 0, bottom: 20, width: this.width, height: 20 }; }
+  getAttribute(name) { return this.attributes.get(name) ?? null; }
+  setAttribute(name, value) { this.attributes.set(name, value); }
+  // `focusVisible`: it holds the focus from the keyboard (`:focus-visible`).
+  matches(selector) { return selector === ':focus-visible' ? this.focusVisible === true : selector.split(',').map((part) => part.trim()).includes('select'); }
+  closest(selector) { return this.matches(selector) ? this : null; }
+  get isConnected() { return true; }
+  getClientRects() { return [{}]; }
+}
+
+/**
+ * The cell a field sits in, with the elements it lays out or places over the field.
+ * @param {...object} children
+ */
+const cellOf = (...children) => {
+  const cell = { children };
+  for (const child of children) child.parentElement = cell;
+  return cell;
+};
+
+// The page's elements: fields, selects (not their probes) and the texts they describe.
+globalThis.Element = class { static [Symbol.hasInstance](object) { return object instanceof FakeInput || object instanceof FakeSelectField; } };
 globalThis.HTMLInputElement = FakeInput;
 globalThis.HTMLSelectElement = FakeSelect;
 // The hidden hint copies below are plain objects.
 globalThis.HTMLElement = Object;
-globalThis.getComputedStyle = () => ({
+globalThis.getComputedStyle = (element) => ({
+  position: element?.position ?? 'static',
   font: '500 10px sans-serif', fontStyle: 'normal', fontWeight: '500', fontSize: '10px', fontFamily: 'sans-serif',
   borderLeftWidth: '1px', borderRightWidth: '1px', paddingLeft: '4px', paddingRight: '4px',
 });
@@ -282,12 +321,10 @@ const pointerTooltip = (field) => {
 };
 
 test("the automatic value a field's cell shows over it is judged in place of the field's hidden hint, under the pointer too", () => {
-  const cell = {};
   const field = new FakeInput({ type: 'text', offsetWidth: 100, paddingInClientWidth: false });
-  field.parentElement = cell;
   // 29 characters, 145 px, in a 100 px box (room 90 px): cut, so the pointer shows it whole.
   const auto = new FakeText('slot-auto-1', '0 px (auto; varies by record)', 100);
-  auto.parentElement = cell;
+  cellOf(auto, field);
   texts.set(auto.id, auto);
   field.setAttribute('aria-describedby', `help-slot ${auto.id}`);
   assert.equal(pointerTooltip(field), auto.textContent);
@@ -302,11 +339,13 @@ test("the automatic value a field's cell shows over it is judged in place of the
   // A described text outside the field's cell is not the field's own: the pointer leaves it alone.
   auto.shown = true;
   auto.textContent = '0 px (auto; varies by record)';
-  auto.parentElement = {};
+  cellOf(field);
+  cellOf(auto);
   field.placeholder = 'Standard';
   assert.equal(pointerTooltip(field), null);
   texts.delete(auto.id);
 });
+
 
 /** A keydown of Escape sent to `target`; `stopped` says whether a listener stopped it. */
 const escapeTo = (target) => {
@@ -336,6 +375,41 @@ test('Escape hides the tooltip, and goes no further only when it was pressed in 
   assert.equal(tooltip.removed, true);
   listener('focusout')(/** @type {Event} */ (/** @type {unknown} */ ({ target: field })));
   leave();
+});
+
+test("a select's chosen record name drawn over it shows whole once in place of the select's hidden option, and keeps Escape", () => {
+  // The Features list record picker hides its select's own text (its option: name · accession)
+  // and draws the chosen record's name, cut with an ellipsis, and its accession, whole, over it
+  // (`.feature-record-picker-shown`, a layer its cell places over the select). The select's
+  // 64-character option is cut in its 200 px box (room 200 - 10 - 20 = 170 px).
+  const select = new FakeSelectField(200, `${'n'.repeat(52)} · NC_000913`);
+  // The name's 52 characters, 260 px, in a 150 px box (room 140 px): cut.
+  const name = new FakeText('cut-feature-record-name', 'n'.repeat(52), 150, 'static');
+  const layer = { position: 'absolute', contains: (node) => node === name };
+  cellOf(select, layer);
+  texts.set(name.id, name);
+  select.setAttribute('aria-describedby', name.id);
+  // Under the pointer and on keyboard focus, the name shows whole, once: not beside the option.
+  assert.equal(pointerTooltip(select), name.textContent);
+  select.focusVisible = true;
+  assert.equal(focusTooltip(select), name.textContent);
+  // Escape pressed in the select hides the tooltip and goes no further: the name is its own text.
+  listener('focusin')(/** @type {Event} */ (/** @type {unknown} */ ({ target: select })));
+  const tooltip = appended[appended.length - 1];
+  assert.equal(tooltip.textContent, name.textContent);
+  assert.equal(escapeTo(select), true);
+  assert.equal(tooltip.removed, true);
+  listener('focusout')(/** @type {Event} */ (/** @type {unknown} */ ({ target: select })));
+  select.focusVisible = false;
+  // A name that fits (52 characters in a 300 px box) shows no tooltip, though the hidden option is cut.
+  name.width = 300;
+  assert.equal(pointerTooltip(select), null);
+  // A described text laid out beside the select in its cell (a record order row's label) is
+  // not its own: the pointer shows the select's cut option.
+  name.width = 150;
+  cellOf(select, name);
+  assert.equal(pointerTooltip(select), select.selectedOptions[0].textContent);
+  texts.delete(name.id);
 });
 
 // A radio: no own text, focusable, focused from the keyboard.

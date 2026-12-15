@@ -308,6 +308,21 @@ const describedCutTexts = (element) => (element.getAttribute('aria-describedby')
   });
 
 /**
+ * Whether a field's cell draws the text over the field: the text is shown, in a
+ * layer of the cell placed over the field (`position: absolute`), as a track
+ * slot's automatic value, or the Features list record picker's chosen record
+ * name over its select, whose own text is hidden. A text laid out beside the
+ * field in its cell (a record order row's label) is not drawn over it.
+ * @param {HTMLInputElement | HTMLSelectElement} field
+ * @param {Element} text
+ * @returns {boolean}
+ */
+const drawnOver = (field, text) => {
+  const layer = [...(field.parentElement?.children ?? [])].find((child) => child !== field && child.contains(text));
+  return layer !== undefined && getComputedStyle(layer).position === 'absolute' && text.getClientRects().length > 0;
+};
+
+/**
  * A text a holder can show whole (`heldCutTexts`), and whether it is the
  * holder's own text (`own`) rather than one it holds or describes.
  * @typedef {{ element: Element, own: boolean }} HeldCutText
@@ -318,18 +333,18 @@ const describedCutTexts = (element) => (element.getAttribute('aria-describedby')
  * select, a `data-cut-text` element) or the `data-cut-text` elements it holds;
  * and, while it holds the keyboard focus, those it describes (`describedCutTexts`). A
  * control under the pointer shows only its own text: its title, if any, names
- * the control. A field's own text is, while one is shown, the `data-cut-text`
- * it describes in its own cell (a track slot's automatic value, drawn over the
- * field while its hint is hidden), under the pointer too.
+ * the control. A field's (an input's or a select's) own text is, while one is
+ * shown, the `data-cut-text` it describes that its cell draws over it
+ * (`drawnOver`: a track slot's automatic value over the field's hidden hint, a
+ * chosen record's name over the picker's hidden option), under the pointer too.
  * @param {Element} holder
  * @param {boolean} focus
  * @returns {HeldCutText[]}
  */
 const heldCutTexts = (holder, focus) => {
-  const described = holder instanceof HTMLInputElement || focus ? describedCutTexts(holder) : [];
-  const over = holder instanceof HTMLInputElement
-    ? described.filter((text) => text.parentElement === holder.parentElement && text.getClientRects().length > 0)
-    : [];
+  const field = holder instanceof HTMLInputElement || holder instanceof HTMLSelectElement ? holder : null;
+  const described = field || focus ? describedCutTexts(holder) : [];
+  const over = field ? described.filter((text) => drawnOver(field, text)) : [];
   const own = over.length ? over : (holder.matches(OWN_TEXT) ? [holder] : []);
   return [
     ...own.map((element) => ({ element, own: true })),
