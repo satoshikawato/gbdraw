@@ -93,7 +93,8 @@ test('a text that ends with a separator', () => {
 });
 
 test('an item loses the characters Python trims too, and keeps the rest', () => {
-  // A byte order mark (a Notepad file), U+0085 and U+001C, which Python strips and trim() kept.
+  // U+0085 and U+001C, which Python's strip() takes and trim() kept, and a byte order mark (a Notepad file), which
+  // trim() takes and Python's strip() kept: each reader now takes what either took (gbdraw/core/typed_list.py).
   assert.deepEqual(splitTypedList('\uFEFFa,\u0085b\u001C'), ['a', 'b']);
   assert.equal(trimTypedListItem(' \u3000a b\u00A0\t'), 'a b');
   assert.equal(trimTypedListItem('a\u200Bb'), 'a\u200Bb');

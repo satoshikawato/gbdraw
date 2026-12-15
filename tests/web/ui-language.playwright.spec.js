@@ -1270,7 +1270,7 @@ test('a long species and strain in the Circular plot title\'s automatic value st
   await page.locator('#circular-species').fill(species);
   await page.getByRole('textbox', { name: 'Strain', exact: true }).fill('str. LT2');
   await page.getByRole('combobox', { name: 'Plot Title Position', exact: true }).selectOption('top');
-  const field = page.getByRole('textbox', { name: 'Plot Title', exact: true });
+  const field = page.getByRole('textbox', { name: 'Plot Title text', exact: true });
   const whole = `${species} str. LT2 (auto)`;
   await expect(field).toHaveAttribute('placeholder', whole);
   await field.scrollIntoViewIfNeeded();
