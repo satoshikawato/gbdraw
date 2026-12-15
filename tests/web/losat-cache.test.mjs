@@ -296,6 +296,16 @@ assert.equal(
   false,
   'an outfmt gbdraw does not read resolves nothing'
 );
+// One reader of a stored entry's outfmt, as Python's protein_losat_entry_outfmt: absent or "" reads as outfmt 6,
+// for the text's columns and for the lookup alike.
+const { outfmt: _outfmt, ...withoutOutfmt } = proteinEntry;
+for (const [entry, reading] of [[withoutOutfmt, 'absent'], [{ ...proteinEntry, outfmt: '' }, 'empty']]) {
+  assert.equal(cache.validateProteinRawEntryReferences(entry, manifest), true, `an ${reading} outfmt resolves as outfmt 6`);
+  assert.ok(
+    cache.getCurrentRawLosatCacheEntry(new Map([['protein-key', entry]]), 'protein-key', proteinEntry, manifest),
+    `an ${reading} outfmt answers an outfmt 6 lookup`
+  );
+}
 
 const manifestWithQueryRuntimeIds = (runtimeIds) => ({
   ...manifest,
