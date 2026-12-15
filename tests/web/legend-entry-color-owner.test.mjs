@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { File } from 'node:buffer';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { withDrawings } from './helpers/drawing-state.mjs';
 import { Node, row, svgOf } from './helpers/legend-result-svg.mjs';
@@ -23,7 +23,7 @@ globalThis.window = {
   DOMPurify: { sanitize: (value) => value }
 };
 globalThis.document = { createElement: () => ({ click: () => {} }) };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 globalThis.CSS = { escape: (value) => String(value) };
 installSessionImportWorker();

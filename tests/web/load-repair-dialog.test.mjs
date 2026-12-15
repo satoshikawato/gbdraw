@@ -10,7 +10,7 @@ import { gunzipSync } from 'node:zlib';
 import { File } from 'node:buffer';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { validateWebConfigOverrides, pythonLegacySessionUpgrader } from './helpers/python-evaluator.mjs';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { modeDrawing } from './helpers/drawing-state.mjs';
 import { drawingViewAt, savedDrawingView, savedModesView, withSavedDrawingView } from './helpers/saved-drawing-view.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
@@ -29,7 +29,7 @@ globalThis.window = {
 };
 // Save Session downloads through a link (G2 saves the loaded Session); setUiLocale sets the page's lang.
 globalThis.document = { createElement: () => ({ click: () => {} }), documentElement: { setAttribute: () => {} } };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 globalThis.alert = () => {};
 installSessionImportWorker();

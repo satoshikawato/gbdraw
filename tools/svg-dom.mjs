@@ -1,10 +1,46 @@
+// An SVG DOM for Node: the subset of the browser's DOMParser and Element that the Web app's readers of a Result's
+// SVG text use (Legend rows, feature paths, labels), so the same readers run in Node. The Gallery publication bridge
+// (tools/publish_gallery_session.mjs) installs it to key a Session's Legend rows from its Results' SVG, as Generate
+// keys them in the browser; the node tests install it too. It reads an SVG text as Chromium's DOMParser does for what
+// those readers ask: element names and nesting, attribute values and text with XML entities decoded, CDATA as text,
+// comments, processing instructions and the declaration skipped, and an inline `style` read for `display`. An element
+// name keeps no letter case (`localName` is lower case and a type selector matches either case), unlike an XML
+// document; no reader compares a mixed-case name.
+
+/** @param {unknown} value The text as written, with XML's predefined and numeric character references. */
+const decodeEntities = (value) => String(value ?? '').replace(
+  /&(?:#x([0-9a-f]+)|#(\d+)|(lt|gt|quot|apos|amp));/gi,
+  (match, hex, decimal, name) => {
+    if (hex || decimal) return String.fromCodePoint(Number.parseInt(hex || decimal, hex ? 16 : 10));
+    return { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }[name.toLowerCase()] ?? match;
+  }
+);
+
+/** @param {string} value Text to keep as written, so that `decodeEntities` gives it back. */
+const encodeText = (value) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+/** @param {string} source A start tag. @returns {Map<string, string>} Its attributes, values decoded. */
 const parseAttributes = (source) => {
   const attributes = new Map();
-  for (const match of String(source || '').matchAll(/([\w:-]+)\s*=\s*(["'])(.*?)\2/g)) {
-    attributes.set(match[1], match[3]);
+  for (const match of String(source || '').matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+    attributes.set(match[1], decodeEntities(match[2] ?? match[3]));
   }
   return attributes;
 };
+
+/**
+ * @param {string | null} style An inline `style` value.
+ * @returns {{ text: string, property: string, value: string }[]} Its declarations as written, in order.
+ */
+const styleDeclarations = (style) => String(style || '')
+  .split(';')
+  .map((text) => text.trim())
+  .filter(Boolean)
+  .map((text) => {
+    const colon = text.indexOf(':');
+    const property = (colon < 0 ? text : text.slice(0, colon)).trim();
+    return { text, property, value: colon < 0 ? '' : text.slice(colon + 1).trim().replace(/\s*!important$/i, '') };
+  });
 
 const selectorParts = (selector) => String(selector || '')
   .split(/\s*,\s*/)
@@ -78,12 +114,7 @@ const matchesChain = (element, chain, index = chain.length - 1) => {
 
 const matchesSelector = (element, selector) => matchesChain(element, selectorChain(selector));
 
-const decodeEntities = (value) => String(value || '')
-  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-  .replace(/&#(\d+);/g, (_match, code) => String.fromCodePoint(Number(code)))
-  .replace(/&amp;/g, '&');
-
-class FakeSvgElement {
+class SvgElement {
   constructor(source) {
     const tagName = String(source || '').match(/^<\s*([\w:-]+)/)?.[1] || '';
     this.tagName = tagName;
@@ -93,16 +124,25 @@ class FakeSvgElement {
     // Element children and text runs (strings, as written), in document order.
     this.childNodes = [];
     this.parentElement = null;
+    const element = this;
+    // The inline style: `display` reads and writes its declaration in the `style` attribute, as the browser's does.
     this.style = {
-      removeProperty: (name) => {
-        const declarations = String(this.getAttribute('style') || '')
-          .split(';')
-          .map((entry) => entry.trim())
-          .filter(Boolean)
-          .filter((entry) => entry.split(':', 1)[0].trim() !== name);
-        if (declarations.length > 0) this.setAttribute('style', declarations.join('; '));
-        else this.removeAttribute('style');
-      }
+      /** @param {string} name */
+      getPropertyValue: (name) => styleDeclarations(element.getAttribute('style'))
+        .filter((declaration) => declaration.property === name).map(({ value }) => value).pop() ?? '',
+      /** @param {string} name @param {string} value An empty value removes the declaration. */
+      setProperty: (name, value) => {
+        const declarations = [
+          ...styleDeclarations(element.getAttribute('style')).filter(({ property }) => property !== name).map(({ text }) => text),
+          ...(value ? [`${name}: ${value}`] : [])
+        ];
+        if (declarations.length > 0) element.setAttribute('style', declarations.join('; '));
+        else element.removeAttribute('style');
+      },
+      /** @param {string} name */
+      removeProperty: (name) => element.style.setProperty(name, ''),
+      get display() { return element.style.getPropertyValue('display'); },
+      set display(value) { element.style.setProperty('display', String(value ?? '')); }
     };
   }
 
@@ -112,7 +152,7 @@ class FakeSvgElement {
 
   // Creates elements of the fake (a Legend caption's tspans).
   get ownerDocument() {
-    return { createElementNS: (_namespace, tagName) => new FakeSvgElement(`<${tagName}>`) };
+    return { createElementNS: (_namespace, tagName) => new SvgElement(`<${tagName}>`) };
   }
 
   // The text the element and its descendants hold, in document order,
@@ -126,7 +166,7 @@ class FakeSvgElement {
   set textContent(value) {
     this.children.forEach((child) => { child.parentElement = null; });
     this.children = [];
-    this.childNodes = [String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')];
+    this.childNodes = [encodeText(String(value ?? ''))];
   }
 
   getAttribute(name) {
@@ -183,7 +223,11 @@ class FakeSvgElement {
 
   getElementById(id) {
     if (this.id === id) return this;
-    return this.querySelector(`#${id}`);
+    for (const child of this.children) {
+      const found = child.getElementById(id);
+      if (found) return found;
+    }
+    return null;
   }
 
   getBBox() {
@@ -205,49 +249,66 @@ class FakeSvgElement {
   }
 }
 
-class FakeSvgRoot extends FakeSvgElement {
+// The tokens of an SVG text: a comment, CDATA, a processing instruction (the XML declaration among them), a
+// document type declaration, or a tag (whose quoted attribute values may hold '>').
+const TOKEN_PATTERN = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?[\s\S]*?\?>|<!DOCTYPE[^[>]*(?:\[[\s\S]*?\])?\s*>|<\/?([\w:.-]+)(?:[^>"']|"[^"]*"|'[^']*')*>/g;
+
+class SvgRoot extends SvgElement {
   constructor(content) {
-    super(String(content || '').match(/<svg\b[^>]*>/i)?.[0] || '<svg>');
-    this.localName = /<svg\b/i.test(String(content || '')) ? 'svg' : 'html';
+    super('<svg>');
     this.content = String(content || '');
-    if (this.localName === 'svg') this.#parseChildren();
+    this.#parse();
   }
 
   cloneNode() {
     return this;
   }
 
-  #parseChildren() {
+  // The elements under the first `svg` element, in document order; without one the document is not SVG ('html',
+  // which `parseFromString` reports as a parser error).
+  #parse() {
     const stack = [];
-    const tagPattern = /<\/?([\w:-]+)\b[^>]*>/g;
+    let found = false;
     let textStart = 0;
-    for (const match of this.content.matchAll(tagPattern)) {
-      const token = match[0];
+    for (const match of this.content.matchAll(TOKEN_PATTERN)) {
+      const [token, cdata, name] = match;
       const text = this.content.slice(textStart, match.index);
       textStart = match.index + token.length;
-      if (text && stack.length > 0) stack[stack.length - 1].childNodes.push(text);
-      const tagName = match[1].toLowerCase().replace(/^.*:/, '');
-      if (token.startsWith('</')) {
-        if (stack.length > 0) stack.pop();
+      const parent = stack[stack.length - 1];
+      if (text && parent) parent.childNodes.push(text);
+      if (cdata !== undefined) {
+        if (parent && cdata) parent.childNodes.push(encodeText(cdata));
         continue;
       }
-      if (tagName === 'svg' && stack.length === 0) {
+      if (name === undefined) continue;
+      if (token.startsWith('</')) {
+        stack.pop();
+        if (stack.length === 0 && found) break;
+        continue;
+      }
+      const selfClosing = /\/\s*>$/.test(token);
+      if (!found) {
+        if (name.toLowerCase().replace(/^.*:/, '') !== 'svg') continue;
+        found = true;
+        this.tagName = name;
+        this.attributes = parseAttributes(token);
+        if (selfClosing) break;
         stack.push(this);
         continue;
       }
-      const parent = stack[stack.length - 1];
-      if (!parent) continue;
-      const element = new FakeSvgElement(token);
+      const element = new SvgElement(token);
       parent.appendChild(element);
-      if (!/\/\s*>$/.test(token)) stack.push(element);
+      if (!selfClosing) stack.push(element);
     }
+    this.localName = found ? 'svg' : 'html';
   }
 }
 
-export const installFakeSvgDom = () => {
+/** Installs this DOM as `globalThis.DOMParser` (and an `XMLSerializer` that gives a parsed text back). */
+export const installSvgDom = () => {
   globalThis.DOMParser = class {
     parseFromString(content) {
-      const root = new FakeSvgRoot(content);
+      const root = new SvgRoot(content);
       return {
         documentElement: root,
         querySelector: (selector) => (selector === 'parsererror' && root.localName !== 'svg'

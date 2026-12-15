@@ -12,9 +12,9 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gallerySessionDocument } from './helpers/session-documents.mjs';
 
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 
-installFakeSvgDom();
+installSvgDom();
 globalThis.CSS ||= { escape: (value) => String(value) };
 
 const { createLegendLayoutActions } = await import('../../gbdraw/web/js/app/legend/layout-actions.js');

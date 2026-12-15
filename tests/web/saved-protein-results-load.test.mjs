@@ -21,8 +21,8 @@ globalThis.window = {
 };
 globalThis.document = { body: { appendChild: () => {} }, createElement: () => ({ addEventListener: () => {}, click: () => {}, parentNode: null }) };
 globalThis.alert = () => {};
-const { installFakeSvgDom } = await import('./fake-svg-dom.mjs');
-installFakeSvgDom();
+const { installSvgDom } = await import('../../tools/svg-dom.mjs');
+installSvgDom();
 installSessionImportWorker();
 
 const sessionConfig = await import('../../gbdraw/web/js/services/config.js');

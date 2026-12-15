@@ -7,7 +7,7 @@ import { File } from 'node:buffer';
 import { test } from 'node:test';
 
 import { fileBackedDescriptor } from '../../gbdraw/web/js/services/session-resource-backing.js';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { modeDrawing } from './helpers/drawing-state.mjs';
 import { pythonLegacySessionUpgrader, validateWebConfigOverrides } from './helpers/python-evaluator.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
@@ -23,7 +23,7 @@ globalThis.window = {
   DOMPurify: { sanitize: value => value }
 };
 globalThis.document = { createElement: () => ({ click: () => {} }) };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 globalThis.alert = () => {};
 installSessionImportWorker();

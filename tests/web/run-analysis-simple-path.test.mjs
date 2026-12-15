@@ -6,7 +6,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { LOSAT_WASM_BUILD } from '../../gbdraw/web/js/services/losat-build.generated.js';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { savedDrawingView } from './helpers/saved-drawing-view.mjs';
 import { pythonLinearUnitPlan } from './helpers/linear-unit-plan.mjs';
 import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
@@ -39,7 +39,7 @@ URL.createObjectURL = (blob) => {
   return 'blob:audit-download';
 };
 URL.revokeObjectURL = () => {};
-installFakeSvgDom();
+installSvgDom();
 globalThis.alert = () => {};
 globalThis.confirm = () => true;
 if (!globalThis.crypto) globalThis.crypto = webcrypto;

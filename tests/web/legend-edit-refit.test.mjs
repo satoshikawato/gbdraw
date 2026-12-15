@@ -5,11 +5,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { savedDrawingView } from './helpers/saved-drawing-view.mjs';
 import { gallerySessionDocument } from './helpers/session-documents.mjs';
 
-installFakeSvgDom();
+installSvgDom();
 globalThis.CSS ||= { escape: (value) => String(value) };
 
 const { legendEditConfigLeaves, stepRefitsDrawnLegend } = await import('../../gbdraw/web/js/services/legend-draft-rows.js');

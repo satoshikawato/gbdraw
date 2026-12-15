@@ -5,7 +5,7 @@ import test from 'node:test';
 import { LABEL_ABSENCE_REASONS, createFeatureLabelActions } from '../../gbdraw/web/js/app/feature-editor/label-actions.js';
 import { createLabelTableActions } from '../../gbdraw/web/js/app/feature-editor/label-table.js';
 import { createHistoryManager } from '../../gbdraw/web/js/services/history.js';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { withDrawings, withModeDrawings } from './helpers/drawing-state.mjs';
 import { SOURCE_LOCALE, setUiLocale } from '../../gbdraw/web/js/utils/i18n.js';
 import zhHans from '../../gbdraw/web/js/utils/i18n-catalogs/zh-Hans.js';
@@ -20,7 +20,7 @@ import { biologicalFeatureKey, featureRowTargets } from '../../gbdraw/web/js/ser
 // The marks the label binder writes on a mounted label, and the source-text record.
 const LABEL_BINDER_ATTRIBUTES = [LABEL_EDITABLE_ATTRIBUTE, LABEL_KEY_ATTRIBUTE, LABEL_SOURCE_TEXT_ATTRIBUTE];
 
-installFakeSvgDom();
+installSvgDom();
 globalThis.CSS ||= { escape: (value) => String(value) };
 
 const ref = (value) => ({ value });
