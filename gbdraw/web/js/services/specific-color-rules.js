@@ -1100,7 +1100,8 @@ export const buildLegendIntents = (rules, fills) => {
 // so a reader of many rows (the Legend tab's names, OV-4201) reads the state
 // once.
 /**
- * @param {LegendRowContext} context
+ * @param {Pick<LegendRowContext, 'rules'> & DrawnLegendState} context The rules and the drawn state they are
+ *   keyed in; no row of a Result.
  * @returns {ReadonlyMap<PythonLegendKey, readonly Partial<SpecificColorRule>[]>}
  */
 export const legendRowRulesByKey = (context) => {

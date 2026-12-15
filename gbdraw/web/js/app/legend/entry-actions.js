@@ -56,7 +56,7 @@ import {
 /** @import { KeptLegendRow, LegendRow } from '../../services/drawing/paint.js' */
 import { diffLegendIntents, legendRowRules, legendRowRulesByKey, otherFeatureRowKey, rulesOfLegendRow } from '../../services/specific-color-rules.js';
 import { rekeyLegendRowIds } from '../../services/legend-draft-rows.js';
-import { displayedLegendRowContext } from '../../services/feature-visibility.js';
+import { displayedDrawnState, displayedLegendRowContext } from '../../services/feature-visibility.js';
 import { computed } from '../../utils/reactivity.js';
 
 /** @param {unknown} value */
@@ -410,43 +410,23 @@ const keepBothOutcome = (rowNames, blockSwatch, { name, renamedKey, targetKey, c
 };
 
 // The rules of each row of the displayed Legend state (`legendRowRulesByKey`), read once per state: the Legend
-// tab names its rows on every render (OV-4201). Vue tracks the drawing's rules and settings, the features and
-// the displayed Result; two inputs it does not track have a signal. The mounted root's Legend rows are read
-// again at each reading of them (`readLegendRowNames`, which sets `legendRowNames`: when the drawing's Legend
-// list is read, after an editor change the Legend reconciles, and for "Keep both"), and the rule matches are
-// recorded while `ruleMatchingPending` holds. A root mounted or removed since is not yet read (its Legend is read
-// once it is bound): the state is read again once for that root, and that
-// reading holds while the tracked inputs and the root stay.
-/**
- * The rules of each row of one reading of the displayed Legend state, and the root whose Legend rows it read.
- * @typedef {{ root: Element | null, rulesByKey: ReturnType<typeof legendRowRulesByKey> }} ShownRowRules
- */
+// tab names its rows on every render (OV-4201). A rule's row is keyed by its selector (`ruleRowId`), so the
+// reading reads the drawing's rules and its drawn state (`displayedDrawnState`: the features the displayed
+// Result draws and the type colors), never a row of the mounted root. Vue tracks the rules, the settings, the
+// features and the displayed Result. The one input it does not track has a signal: the rule preparation records
+// Python's Feature visibility matches, which decide the drawn features and so the rows of a rule for every type
+// of the type color value, while `ruleMatchingPending` holds (OV-307), so the reading follows its fall.
 /**
  * @param {LegendEntryActionsOptions['state']} state
- * @param {NonNullable<LegendEntryActionsOptions['legendRowNames']>} legendRowNames The Legend owner's names of
- *   the mounted root's rows; a new value follows each reading of them.
- * @param {() => SVGSVGElement | null} mountedRoot The root the displayed Result is mounted at.
  * @returns {(key: PythonLegendKey) => ReturnType<typeof rulesOfLegendRow>} The rules of a row of the shown state.
  */
-const shownLegendRowRules = (state, legendRowNames, mountedRoot) => {
-  /** @returns {ShownRowRules} */
-  const read = () => ({
-    root: mountedRoot(), rulesByKey: legendRowRulesByKey(displayedLegendRowContext(state, state.activeDrawing()))
-  });
-  const tracked = computed(() => {
-    void legendRowNames.value;
+const shownLegendRowRules = (state) => {
+  const rulesByKey = computed(() => {
     void state.ruleMatchingPending.value;
-    return read();
+    const drawing = state.activeDrawing();
+    return legendRowRulesByKey({ rules: drawing.manualSpecificRules, ...displayedDrawnState(state, drawing) });
   });
-  /** @type {ShownRowRules | null} The reading of a root the tracked one did not read. */
-  let remounted = null;
-  return (key) => {
-    const reading = tracked.value;
-    const root = mountedRoot();
-    if (reading.root === root) return rulesOfLegendRow(reading.rulesByKey, key);
-    if (remounted?.root !== root) remounted = read();
-    return rulesOfLegendRow(remounted.rulesByKey, key);
-  };
+  return (key) => rulesOfLegendRow(rulesByKey.value, key);
 };
 
 // The Legend entry owner (U3a, R1): its writers edit the drawing's Legend
@@ -496,7 +476,7 @@ export const createLegendEntryActions = ({
   const readLegendRowNames = () => {
     legendRowNames.value = shownLegendRowNames(mountedRoot());
   };
-  const shownRulesOf = shownLegendRowRules(state, legendRowNames, mountedRoot);
+  const shownRulesOf = shownLegendRowRules(state);
   // The name a caption stands for (D-15): the name of the row it is the key
   // of, as the displayed Result shows it, else as the color rules that draw the
   // row are captioned (a deleted or dormant row the Result does not hold),

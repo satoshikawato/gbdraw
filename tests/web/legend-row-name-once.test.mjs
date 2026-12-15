@@ -6,7 +6,9 @@
 // per row per render; the reading follows each input of that state, so every
 // name stays the one a fresh reading gives (`legendRowRules`). A rule's row is
 // keyed by its selector (`ruleRowId`), never by its caption and color, so its
-// name is the name the displayed Result draws for it, else its rule's caption.
+// name is the name the displayed Result draws for it, else its rule's caption:
+// the rules of a row read no row of the mounted root, so a new root or a new
+// reading of its Legend reads the state no further.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { File } from 'node:buffer';
@@ -26,7 +28,7 @@ installSessionImportWorker();
 const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
 const { legendRowRules, ruleRowId } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
 const { displayedLegendRowContext } = await import('../../gbdraw/web/js/services/feature-visibility.js');
-const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+const { recordVisibilityMatch } = await import('../../gbdraw/web/js/services/rule-matchers.js');
 
 // The drawn features, counting each reading of them: one reading is one scan of the displayed Legend state.
 const countedFeatures = (features) => {
@@ -40,8 +42,8 @@ const countedFeatures = (features) => {
 };
 
 // The Legend owner of one drawing, its mounted root, and the Vue state the Legend tab reads.
-const legendOwner = ({ rules, svg, features = [], order = [] }) => {
-  const drawing = Vue.reactive({ manualSpecificRules: rules });
+const legendOwner = ({ rules, svg, features = [], order = [], visibilityRules = [] }) => {
+  const drawing = Vue.reactive({ manualSpecificRules: rules, featureVisibilityManualRules: visibilityRules });
   const mounted = { root: svg };
   const state = {
     results: Vue.ref([]), svgContainer: Vue.shallowRef({ querySelector: () => mounted.root }),
@@ -100,15 +102,17 @@ const typedRule = () => ({ feat: 'gene', cap: 'CDS', color: '#ff0000' });
 const TYPED = ruleRowId(typedRule());
 const typedRow = (y) => row(TYPED, '#ff0000', y, { 'data-legend-name': 'Marker' });
 
-test('a new Result renames the rows it changes once its Legend is read', () => {
-  const owner = legendOwner({ rules: [typedRule()], svg: svgOf([row('CDS', '#84b9ec', 0)]), order: ['CDS'] });
+test('a new Result renames the rows it changes once its Legend is read, and reads the state no further', () => {
+  const owner = legendOwner({ rules: [typedRule()], svg: svgOf([row('CDS', '#84b9ec', 0)]), order: ['CDS'], features: [cds('f1')] });
   assert.equal(owner.actions.legendRowName(TYPED), 'CDS');
+  const before = owner.scans();
   owner.mounted.root = svgOf([row('CDS', '#84b9ec', 0), typedRow(20)]);
   owner.actions.readLegendRowNames();
   assert.equal(owner.actions.legendRowName(TYPED), 'Marker');
   owner.mounted.root = svgOf([row('tRNA', '#ddce76', 0)]);
   owner.actions.readLegendRowNames();
   assert.equal(owner.actions.legendRowName(TYPED), 'CDS');
+  assert.equal(owner.scans() - before, 0, 'reading a root\'s Legend rows reads no rule of a row again');
   assert.equal(owner.freshName(TYPED), 'CDS');
 });
 
@@ -131,40 +135,45 @@ test('rows changed in place on the same root rename the rows they change once it
   assert.equal(owner.actions.legendRowName(TYPED), 'CDS');
 });
 
-// Before the binder reads a newly mounted root's Legend, the renders read the
-// state once for that root, not once per row.
-test('a root mounted before its Legend is read is read once, and its names are a fresh reading\'s', () => {
+// A root mounted, removed or mounted again changes no rule of a row (a rule's
+// row is keyed by its selector, never by the root's rows): the renders read
+// the state no further, and each name is a fresh reading's.
+test('a root mounted, removed or mounted again reads the state no further, and its names are a fresh reading\'s', () => {
   const owner = legendOwner({ rules: [typedRule()], svg: svgOf([row('CDS', '#84b9ec', 0)]), order: ['CDS'], features: [cds('f1')] });
   const keys = [TYPED, 'Deleted'];
   assert.deepEqual(keys.map(owner.actions.legendRowName), ['CDS', 'Deleted']);
-  const before = owner.scans();
-  owner.mounted.root = svgOf([row('tRNA', '#ddce76', 0)]);
-  for (let render = 0; render < 3; render += 1) {
-    assert.deepEqual(keys.map(owner.actions.legendRowName), ['CDS', 'Deleted']);
+  let scans = 0;
+  for (const root of [svgOf([row('tRNA', '#ddce76', 0)]), null, svgOf([row('CDS', '#84b9ec', 0)])]) {
+    owner.mounted.root = root;
+    const fresh = keys.map(owner.freshName);
+    const before = owner.scans();
+    for (let render = 0; render < 3; render += 1) assert.deepEqual(keys.map(owner.actions.legendRowName), fresh);
+    scans += owner.scans() - before;
   }
-  assert.equal(owner.scans() - before, 1, 'three renders of the new root read the features once');
-  owner.mounted.root = null;
-  assert.deepEqual(keys.map(owner.actions.legendRowName), keys.map(owner.freshName), 'a removed root is read again');
-  owner.mounted.root = svgOf([row('CDS', '#84b9ec', 0)]);
-  assert.deepEqual(keys.map(owner.actions.legendRowName), keys.map(owner.freshName), 'a root mounted after another is read again');
+  assert.equal(scans, 0, 'nine renders under three roots read the features no further');
 });
 
-// OV-307: a feature Python drew in the color of a row it drew for a rule
-// takes the rule of that row once the rule matches are recorded. The rule's
-// row is keyed by its selector, so the matches recorded while the rule
-// preparation runs, and those it ends with, leave the row's name the rule's.
-test('the rule matches recorded while the preparation runs name the rows once it ends', () => {
-  const feature = { type: 'CDS', svg_id: 'fl2', fill_color: '#2266aa', qualifiers: {} };
-  const rule = { feat: 'CDS', qual: 'locus_tag', val: '^FL2$', color: '#11aa55', cap: 'Group' };
-  const owner = legendOwner({
-    rules: [rule], svg: svgOf([row('CDS', '#54bcf8', 0), row('Group', '#2266aa', 20)]), features: [feature], order: ['CDS', 'Group']
-  });
-  const key = ruleRowId(rule);
-  assert.equal(owner.actions.legendRowName(key), 'Group');
+// OV-307 today: the rule preparation records Python's Feature visibility
+// matches while `ruleMatchingPending` holds. Those matches decide the features
+// the displayed Result draws, and so the rows of a rule for every type of the
+// type color value (one row per drawn type). While the preparation runs the
+// Legend tab keeps the rows' names, by row id; once it ends they follow the
+// recorded matches: a type no feature is drawn of any more has no row of the
+// rule, and its row id names no rule.
+test('the Feature visibility matches recorded while the rule preparation runs rename the rows of a rule per type once it ends', () => {
+  const gene = { type: 'CDS', svg_id: 'c1', fill_color: '#84b9ec', qualifiers: {} };
+  const trna = { type: 'tRNA', svg_id: 't1', fill_color: '#ddce76', qualifiers: { product: ['tRNA-Leu'] } };
+  const hideTrna = { recordId: '*', featureType: 'tRNA', qualifier: 'product', value: '.', action: 'off' };
+  const rule = { feat: '*', qual: 'gene', val: '.', color: 'palette', cap: 'Typed' };
+  const owner = legendOwner({ rules: [rule], svg: svgOf([]), features: [gene, trna], visibilityRules: [hideTrna] });
+  const keys = ['CDS', 'tRNA'].map((type) => ruleRowId(rule, type));
+  assert.deepEqual(keys.map(owner.actions.legendRowName), ['Typed', 'Typed'], 'unknown matches keep the tRNA drawn');
   owner.state.ruleMatchingPending.value = true;
-  recordRuleMatches([feature], [ruleKey(owner.drawing.manualSpecificRules[0])], () => ({ matched: [0], priorities: [0], declined: [] }));
-  assert.equal(owner.actions.legendRowName(key), 'Group');
+  assert.deepEqual(keys.map(owner.actions.legendRowName), ['Typed', 'Typed']);
+  recordVisibilityMatch(gene, hideTrna, { matches: false });
+  recordVisibilityMatch(trna, hideTrna, { matches: true });
+  assert.deepEqual(keys.map(owner.actions.legendRowName), ['Typed', 'Typed'], 'the names hold while the preparation runs');
   owner.state.ruleMatchingPending.value = false;
-  assert.equal(owner.actions.legendRowName(key), 'Group');
-  assert.equal(owner.freshName(key), 'Group');
+  assert.deepEqual(keys.map(owner.actions.legendRowName), keys.map(owner.freshName));
+  assert.deepEqual(keys.map(owner.actions.legendRowName), ['Typed', keys[1]], 'the hidden type has no row of the rule');
 });
