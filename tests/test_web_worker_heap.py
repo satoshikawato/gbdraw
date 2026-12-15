@@ -143,17 +143,21 @@ def test_full_walk_comes_when_the_newly_frozen_objects_reach_a_quarter(
     # CPython's rule (Python/gc.c): no full walk while the objects added since the
     # last one are fewer than a quarter of the objects it left.
     kept.append(_tracked(base // 4 - 1))
+    _cycles(100)  # cyclic garbage the settle's collect frees before it counts
     heap.settle()
     assert walks.full_walks == 0
     kept.append(_tracked(1))
+    _cycles(100)  # cyclic garbage the settle's collect frees before it counts
     heap.settle()
     assert walks.full_walks == 1
     # The walk starts the count again, from the objects it left.
     base = gc.get_freeze_count()
     kept.append(_tracked(base // 4 - 1))
+    _cycles(100)  # cyclic garbage the settle's collect frees before it counts
     heap.settle()
     assert walks.full_walks == 1
     kept.append(_tracked(1))
+    _cycles(100)  # cyclic garbage the settle's collect frees before it counts
     heap.settle()
     assert walks.full_walks == 2
 
