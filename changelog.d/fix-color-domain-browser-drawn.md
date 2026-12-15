@@ -42,3 +42,7 @@
   such as a label, also when Load updates the figure or the Session is of an older
   format; before, Load stopped with "The diagram engine returned malformed SVG
   content."
+- Fixed: A Legend row color or a stroke color with spaces around it in a hand-edited
+  Session is read alike by the Web app and by the CLI: Load keeps such a Legend row
+  color, and a stroke color such as `none` with a `U+0085` around it draws no stroke
+  from the CLI too.
