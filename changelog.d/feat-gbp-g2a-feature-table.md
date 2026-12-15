@@ -9,6 +9,6 @@
   error or a non-UTF-8 byte in their feature lines no longer stops the read
   or switches the whole file to the locale encoding, and an invalid selector
   is reported before an unreadable file.
-- Changed: gbdraw reads the features of GenBank and EMBL files into an
-  internal feature table and builds each feature from it; the features and
-  every figure are the same.
+- Changed: gbdraw keeps the features of GenBank and EMBL files in an
+  internal feature table as it reads them, parsing each feature once; the
+  features and every figure are the same.
