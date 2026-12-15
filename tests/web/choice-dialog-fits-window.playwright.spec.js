@@ -9,7 +9,7 @@ const { openApp } = require('./helpers/app-lifecycle.cjs');
 
 const FIXTURE = 'tests/fixtures/sessions/HmmtDNA-wrap-5kb.v50-web0145.gbdraw-session.json.gz';
 
-// The fixture with sixteen feature stroke edits whose color is no color, each
+// The fixture with sixteen feature stroke edits with an unreadable color, each
 // under a key as long as the Web writes one: Load lists eleven, then "and 5 more".
 const sessionWithUnusableStrokes = () => {
   const session = JSON.parse(gunzipSync(readFileSync(FIXTURE)).toString('utf8'));
@@ -26,14 +26,14 @@ const sessionWithUnusableStrokes = () => {
   };
 };
 
-// Whether the element is drawn inside the window and is what a click there reaches, without scrolling.
+// Whether the element is drawn inside the window and is what a click at its center reaches.
 const reachable = (locator) => locator.evaluate((element) => {
   const box = element.getBoundingClientRect();
   const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
   return box.top >= 0 && box.bottom <= window.innerHeight && Boolean(hit) && (hit === element || element.contains(hit));
 });
 
-test('a Load dialog with many long lines stays inside the window, with its title and buttons in reach', async ({ page }) => {
+test('a Load dialog with many long lines stays inside the window and scrolls, with its title and buttons in reach', async ({ page }) => {
   test.setTimeout(300_000);
   await page.setViewportSize({ width: 1280, height: 720 });
   await openApp(page);
@@ -42,28 +42,34 @@ test('a Load dialog with many long lines stays inside the window, with its title
   const dialog = prompt.getByRole('dialog', { name: 'Load this file?' });
   await expect(dialog).toBeVisible({ timeout: 180_000 });
   await expect(prompt.locator('li')).toHaveCount(12);
-  await expect(prompt.locator('li').last()).toHaveText('and 5 more');
-
-  const box = await dialog.boundingBox();
-  expect(box.y).toBeGreaterThanOrEqual(0);
-  expect(box.y + box.height).toBeLessThanOrEqual(720);
+  const lastLine = prompt.locator('li').last();
+  await expect(lastLine).toHaveText('and 5 more');
   const title = dialog.getByRole('heading', { name: 'Load this file?' });
   const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
   const load = dialog.locator('[data-choice-prompt-action]');
-  for (const [name, locator] of [['title', title], ['Cancel', cancel], ['Load', load]]) {
-    expect(await reachable(locator), `${name} in reach`).toBe(true);
-  }
-  // The listed lines scroll on their own, below the title and above the buttons.
-  expect(await page.locator('#choice-prompt-description').evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  const scrollTop = () => dialog.evaluate((panel) => panel.scrollTop);
 
-  // A window too short for even that: the dialog still fits, and scrolls to its buttons.
-  await page.setViewportSize({ width: 1280, height: 300 });
-  const shortBox = await dialog.boundingBox();
-  expect(shortBox.y).toBeGreaterThanOrEqual(0);
-  expect(shortBox.y + shortBox.height).toBeLessThanOrEqual(300);
-  await load.scrollIntoViewIfNeeded();
-  expect(await reachable(load), 'Load in reach after scrolling the dialog').toBe(true);
-  expect(await reachable(cancel), 'Cancel in reach after scrolling the dialog').toBe(true);
+  for (const height of [720, 300]) {
+    await page.setViewportSize({ width: 1280, height });
+    await dialog.evaluate((panel) => { panel.scrollTop = 0; });
+    const box = await dialog.boundingBox();
+    expect(box.y, `top at ${height}`).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height, `bottom at ${height}`).toBeLessThanOrEqual(height);
+    // The whole panel scrolls; its title and its answers stay where a click reaches them.
+    expect(await dialog.evaluate((panel) => panel.scrollHeight > panel.clientHeight), `scrolls at ${height}`).toBe(true);
+    for (const [name, locator] of [['title', title], ['Cancel', cancel], ['Load', load]]) {
+      expect(await reachable(locator), `${name} in reach at ${height}`).toBe(true);
+    }
+    // The keyboard scrolls it from the focused button, and its last line comes out from under the buttons.
+    await expect(cancel).toBeFocused();
+    await page.keyboard.press('PageDown');
+    await expect.poll(scrollTop, `PageDown scrolls at ${height}`).toBeGreaterThan(0);
+    await page.keyboard.press('End');
+    await expect.poll(() => reachable(lastLine), `last line in reach at ${height}`).toBe(true);
+    for (const [name, locator] of [['title', title], ['Cancel', cancel], ['Load', load]]) {
+      expect(await reachable(locator), `${name} in reach after scrolling at ${height}`).toBe(true);
+    }
+  }
 
   await page.setViewportSize({ width: 1280, height: 720 });
   await load.click();
