@@ -745,7 +745,9 @@ def _request_records(records: Sequence[RecordInput]) -> tuple[RecordInput, ...]:
     except TypeError as exc:
         raise ValidationError("A diagram request requires a record input sequence.") from exc
     if not normalized:
-        raise ValidationError("A diagram request requires at least one record input.")
+        raise ValidationError(
+            "A diagram request requires at least one record input.", diagnostic={"code": "NO_RECORDS"}
+        )
     if not all(isinstance(record, RecordInput) for record in normalized):
         raise ValidationError("Diagram request records must be RecordInput values.")
     keys = [record.record_key for record in normalized if record.record_key is not None]
