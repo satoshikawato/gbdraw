@@ -4,10 +4,13 @@
 // wraps the control, the one whose `for` names the control's id, or, for a
 // control no <label> wraps, the caption just before it: a <label> or an element
 // of a caption class of the type scale (`input-label`, `linear-primary-label`)
-// written above its field. Its text is the static {{ t('...') }} text of the
-// caption and of its descendants (not a control, a help tip, a setting note or a
-// conditional chip); every t('...') key of the name, or a static name, holds it (case aside). A caption that shows a value
-// (a record name) is not static and not read here. The rule has no exception list.
+// written above its field. Its text is the static text of the caption and of its
+// descendants (not a control, a help tip, a setting note or a conditional chip):
+// each {{ t('...') }} key and each word written outside an interpolation (an
+// untranslated caption such as 'DPI', a <label for> beside its select); every
+// t('...') key of the name, or a static name, holds it (case aside). A caption that
+// shows a value (a record name) is not static and not read here. The rule has no
+// exception list.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -74,7 +77,6 @@ const parse = (src) => {
 };
 
 const KEY = /\bt\('((?:[^'\\]|\\.)*)'/g;
-const CAPTION = /\{\{\s*t\('((?:[^'\\]|\\.)*)'\)\s*\}\}/g;
 /** @param {HtmlNode} node */
 const elements = (node) => /** @type {HtmlNode[]} */ (node.children.filter((child) => !('text' in child)));
 /** @param {HtmlNode} node */
@@ -84,11 +86,27 @@ const hasText = (node) => node.children.some((child) => 'text' in child && child
 const NOT_CAPTION = new Set(['input', 'select', 'textarea', 'option', 'button', 'help-tip', 'setting-note']);
 /** @param {HtmlNode} node */
 const conditional = (node) => ['v-if', 'v-else-if', 'v-else', 'v-show'].some((name) => name in node.attrs);
+// The parts of a text node in their order: each {{ t('...') }} key, and each run of static text outside an
+// interpolation that holds a letter or a digit (an untranslated caption such as 'DPI').
+const INTERPOLATION = /\{\{[\s\S]*?\}\}/g;
+/** @param {string} text @returns {string[]} */
+const captionParts = (text) => {
+  const parts = [];
+  let last = 0;
+  for (const match of text.matchAll(INTERPOLATION)) {
+    parts.push(text.slice(last, match.index));
+    const key = /^\{\{\s*t\('((?:[^'\\]|\\.)*)'\)\s*\}\}$/.exec(match[0]);
+    if (key) parts.push({ key: key[1] });
+    last = match.index + match[0].length;
+  }
+  parts.push(text.slice(last));
+  return parts.flatMap((part) => (typeof part === 'string' ? (/[\p{L}\p{N}]/u.test(part) ? [part.trim()] : []) : [part.key]));
+};
 /** The static captions a caption element shows in its text and in that of its descendants, joined; null when it shows none. @param {HtmlNode} label */
 const labelCaption = (label) => {
   /** @param {HtmlNode} node @returns {string[]} */
   const keysOf = (node) => node.children.flatMap((child) => {
-    if ('text' in child) return [...child.text.matchAll(CAPTION)].map((match) => match[1]);
+    if ('text' in child) return captionParts(child.text);
     return NOT_CAPTION.has(child.tag) || conditional(child) ? [] : keysOf(child);
   });
   const keys = keysOf(label);
