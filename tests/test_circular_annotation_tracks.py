@@ -1702,8 +1702,9 @@ def test_circular_region_label_that_no_place_clears_is_drawn_and_warned(
 def test_circular_region_label_moves_an_earlier_label_off_a_later_labels_backing() -> None:
     """A later label whose letters meet only a feature label's leader is drawn in front of it on a backing; an
     earlier label whose letters stand within that backing's padding kept it off, so the later label counted the
-    leader as an overlap though no letters met (the drawn letters crossed by the line). The earlier label moves
-    along its own region clear of the backing, and the later one is drawn on it: nothing overlaps."""
+    leader as an overlap though no letters met (the drawn letters crossed by the line). The later label marks one
+    base, so it has no other place (a later label with a place where it is backed takes it, OV-4448): the earlier
+    label moves along its own region clear of the backing, and the later one is drawn on it: nothing overlaps."""
 
     from gbdraw.annotations import LabelExtent, LabelSizing, annotation_track_params_from_mapping, layout_annotation_track, resolve_annotations
     from gbdraw.render.drawers.circular.annotations import (
@@ -1716,7 +1717,7 @@ def test_circular_region_label_moves_an_earlier_label_off_a_later_labels_backing
     record = SeqRecord(Seq("ACGT" * 2500), id="r1", name="r1")
     regions = (
         RegionAnnotation("a", CoordinateSpan(None, 3060, 3640), label="Region A"),
-        RegionAnnotation("b", CoordinateSpan(None, 3650, 3654), label="Region B"),
+        RegionAnnotation("b", CoordinateSpan(None, 3652, 3652), label="Region B"),
     )
     bundle = resolve_annotations((AnnotationSet("s", regions),), [record], mode="circular")
     params = annotation_track_params_from_mapping({"set_id": "s"})
@@ -1921,6 +1922,51 @@ def _straight_region_label(x0: float, y0: float, x1: float, y1: float):
     )
 
 
+def test_circular_region_label_place_where_it_is_backed_ranks_before_one_where_its_backing_is_refused() -> None:
+    """OV-4448, CIR-RGN-FRONT: the placer's cost counted every leader segment a region label's letters meet, those
+    its backing would hide included, so a place over one leader line with a feature label's letters within the
+    backing (drawn unbacked over the leader and warned) ranked before a place over three leader lines only (drawn
+    backed in front of them, clean). A place where the drawer refuses the backing ranks after one where it backs the
+    label."""
+
+    from gbdraw.layout.text_geometry import convex_polygons_intersect
+    from gbdraw.render.drawers.circular.annotations import (
+        CircularLabelObstacles,
+        CircularObstacleLabel,
+        LeaderSegment,
+        _backed,
+        _ObstacleIndex,
+    )
+
+    def feature(letters, *xs: float, y0: float, y1: float) -> CircularObstacleLabel:
+        return CircularObstacleLabel(letters, tuple(LeaderSegment((x, y0), (x, y1), 0.5) for x in xs), feature=True)
+
+    # Place A: a leader through the letters and a feature label's letters 1 px beyond them, within the backing.
+    at_a = _straight_region_label(290.0, 100.0, 310.0, 107.0)
+    beside_a = ((295.0, 108.0), (305.0, 108.0), (305.0, 110.0), (295.0, 110.0))
+    # Place B: three leaders through the letters, their labels' letters far off.
+    at_b = _straight_region_label(290.0, 200.0, 310.0, 207.0)
+    far_off = ((600.0, 600.0), (610.0, 600.0), (610.0, 605.0), (600.0, 605.0))
+    index = _ObstacleIndex(
+        CircularLabelObstacles(
+            labels=(
+                feature((beside_a,), 300.0, y0=95.0, y1=108.0),
+                feature((far_off,), 295.0, y0=190.0, y1=215.0),
+                feature((far_off,), 300.0, y0=190.0, y1=215.0),
+                feature((far_off,), 305.0, y0=190.0, y1=215.0),
+            ),
+            clearance=0.0,
+        ),
+        outward=True,
+    )
+    # Only leader lines run behind both labels' letters; the drawer refuses A's backing (it covers the feature
+    # letters) and backs B.
+    assert index.overlaps(at_a).only_leaders and index.overlaps(at_b).only_leaders
+    assert any(convex_polygons_intersect(part, beside_a) for part in _backed(at_a, outward=True).backing)
+    assert not any(convex_polygons_intersect(part, far_off) for part in _backed(at_b, outward=True).backing)
+    assert index.conflicts(at_b) < index.conflicts(at_a)
+
+
 def _region_label_beside_feature_letters(*, leaders: bool):
     """A 20 px region label placed along its region with a feature label's letters 3.3 px beyond the middle of its
     letters' far side, past the 3 px spacing and within its 3.6 px backing; with ``leaders``, feature leader lines
@@ -2082,8 +2128,8 @@ def test_circular_region_label_with_no_leaders_behind_it_keeps_the_room_of_its_l
 def test_circular_region_label_cost_builds_no_backing_past_most_and_asks_the_letters_only_where_the_backing_meets_a_label(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """OV-4317: a place where the drawer would refuse a region label's backing (feature letters 3.3 px off, within
-    it, beyond the letters' room) costs one more for the label its backing meets. Where the letters' cost is already above ``most`` (the
+    """OV-4317, OV-4448: a place where the drawer would refuse a region label's backing (feature letters 3.3 px off,
+    within it) costs more than any place where it would not. Where the letters' cost is already above ``most`` (the
     place cannot be taken), the cost is returned without building the backing, at the many places along a region
     over leader lines; and where the backing meets no label, what the letters overlap (the drawer's rule,
     ``overlaps``) is not measured again."""
@@ -2097,7 +2143,7 @@ def test_circular_region_label_cost_builds_no_backing_past_most_and_asks_the_let
     index = _ObstacleIndex(
         CircularLabelObstacles(labels=(CircularObstacleLabel((near,), feature=True), leaders), clearance=3.0), outward=True
     )
-    assert index.conflicts(default) == index.conflicts(default, most=letters) == letters + 1
+    assert index.conflicts(default) == index.conflicts(default, most=letters) == letters + drawer._BACKING_REFUSED
     built: list[object] = []
     backing = drawer._backing
     monkeypatch.setattr(drawer, "_backing", lambda label, **kwargs: built.append(label) or backing(label, **kwargs))
@@ -2110,7 +2156,7 @@ def test_circular_region_label_cost_builds_no_backing_past_most_and_asks_the_let
     assert leaders_only.conflicts(default) == letters
     assert built == [default]
     assert asked == []
-    assert index.conflicts(default) == letters + 1
+    assert index.conflicts(default) == letters + drawer._BACKING_REFUSED
     assert asked == [default]
 
 
