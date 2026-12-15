@@ -282,3 +282,12 @@ test('OV-4520: a rename of a merged rule row and type row that joins another row
   assert.equal(names.get('tRNA'), 'Glycine', 'the type row\'s features join the row too');
 });
 
+// One name in two swatches (HmmtDNA's "Highlighted": the `*` rule's tRNA row and the merged CDS row): a color given to
+// every feature of the CDS row under that name replaces the CDS row, found by its features' rows, not the tRNA row
+// the name finds first.
+test('a color given to every feature of one of two rows of one name replaces that row', async () => {
+  const editor = editorOf({ realLookup: true });
+  const rowFeatures = editor.featureList.value.filter((feature) => feature.type === 'CDS');
+  assert.equal(await editor.actions.applyColorToSelectedFeatures(rowFeatures, RED, 'Highlighted'), true);
+  assert.deepEqual(editor.commitOptions.map((options) => options.previousLegendIntents), [[{ caption: STAR_CDS }]]);
+});
