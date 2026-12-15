@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { savedDrawingView } from './helpers/saved-drawing-view.mjs';
+import { PAINT_SLICE } from '../../gbdraw/web/js/services/drawing/paint.js';
+import { CANVAS_SLICE } from '../../gbdraw/web/js/services/drawing/canvas.js';
 import { makeTempDir } from './helpers/temp-dir.cjs';
 
 // The axis label style leaves every request states since D-24.
@@ -466,7 +468,12 @@ const state = {
   linearRecordGap: ref(24),
   linearRecordRows: [],
   annotationSets: [],
-  unmanagedConfigOverrides: {}
+  unmanagedConfigOverrides: {},
+  // No Result is shown.
+  displayedResultMetadata: () => null,
+  // A new drawing's paint and canvas: no Legend row edited, no padding.
+  ...PAINT_SLICE.create().view,
+  ...CANVAS_SLICE.create().view
 };
 
 const stateForCanonicalProjection = (projection) => {
