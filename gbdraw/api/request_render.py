@@ -2188,7 +2188,7 @@ def _reference_order(
     genome = comparison_genome(tuple(read_comparison_sequence_file(path) for path in order.reference))
     # As for a ring's comparison genome: an ID that names two records of one file is warned about; its hits are
     # placed on the first record with it.
-    for repeated in genome.repeated_record_ids:
+    for repeated in genome.repeated_record_ids():
         logger.warning("Order reference file %s; hits on it are placed on the first such record.", repeated.named)
     records = collection.records
     decision = decide_reference_order(
