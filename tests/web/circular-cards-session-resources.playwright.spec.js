@@ -16,11 +16,13 @@ const sessionDocuments = () => import(require('node:url').pathToFileURL(require(
 const seed = 'tests/fixtures/sessions/composite-circular-three-files.v44-schema8.gbdraw-session.json.gz';
 const recordCount = 3;
 const loadTimeout = 300_000;
+// The list names no place in the file (OV-4501); Details holds each place.
 const OLDER_PAYLOAD_ROWS = [
-  'Saved diagram: the settings of the saved diagram (renderRequest) could not be read. The file loads as settings only; '
+  'Saved diagram: the settings of the saved diagram could not be read. The file loads as settings only; '
     + 'the saved Results, the GenBank, GFF and FASTA inputs, the feature list and the caches are left out.',
-  'Input files: 1 entry of resources.record-1-genbank could not be read and was dropped.'
+  'Input files: 1 saved entry could not be read and was dropped.'
 ];
+const OLDER_PAYLOAD_DETAILS = ['resources.record-1-genbank', 'renderRequest'];
 const generateTimeout = 600_000;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const resourceIdentity = descriptor => ({
@@ -338,8 +340,9 @@ test('Session import lists malformed File card bindings and Cancel keeps existin
     const leaf = { resourceId, name: 'part.gb', type: 'text/plain', lastModified: 0 };
     const card = { uid: seedDrawing.renderRequest.records[0].recordKey, gb: leaf, gff: null, fasta: null };
 
-    const inventoryDropped = [`Session file: the field ${at}.webFiles.bindings could not be read and was left out.`];
-    const entryDropped = place => [`Input files: 1 entry of ${at}.webFiles.bindings.circularSources${place} could not be read and was dropped.`];
+    const inventoryDropped = { items: ['Session file: 1 field could not be read and was left out.'], details: [`${at}.webFiles.bindings`] };
+    const entryDropped = place => ({ items: ['Input files: 1 saved entry could not be read and was dropped.'],
+      details: [`${at}.webFiles.bindings.circularSources${place}`] });
     const cards = s => shownSavedDrawing(s).webFiles.bindings.circularSources;
     const mutations = {
       schema: s => { shownSavedDrawing(s).webFiles.bindings.schema = 99; },
@@ -364,7 +367,7 @@ test('Session import lists malformed File card bindings and Cancel keeps existin
     const rows = {
       schema: inventoryDropped, missing: inventoryDropped, list: inventoryDropped,
       field: entryDropped('[0]'), uid: entryDropped('[0]'), repeated: entryDropped('[1]'), null: entryDropped('[0]'),
-      retired: [`Session file: the field ${at}.webFiles.bindings.c_gb could not be read and was left out.`]
+      retired: { items: ['Session file: 1 field could not be read and was left out.'], details: [`${at}.webFiles.bindings.c_gb`] }
     };
     const canceled = [];
     for (const [label, mutate] of Object.entries(mutations)) {
@@ -376,8 +379,9 @@ test('Session import lists malformed File card bindings and Cancel keeps existin
       await page.locator('input[accept*=".gbdraw"]').setInputFiles({
         name: `${label}.gbdraw`, mimeType: 'application/octet-stream', buffer: Buffer.from(await (await sessionFileOf(invalid)).arrayBuffer())
       });
-      // The rows name places in the file, never the stored file names.
-      await answerLoadRepairs(page, rows[label] || entryDropped('[0].gb'), 'cancel', { timeout: loadTimeout });
+      // The list names no place; Details names the places in the file, never the stored file names.
+      const row = rows[label] || entryDropped('[0].gb');
+      await answerLoadRepairs(page, row.items, 'cancel', { timeout: loadTimeout, details: row.details });
       await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.sessionImportPending), { timeout: loadTimeout }).toBe(false);
       expect(await snapshot(page)).toEqual(before);
       expect(await page.evaluate(()=>window.__GBDRAW_HISTORY__.getUndoCount())).toBe(beforeHistory);
@@ -391,7 +395,7 @@ test('Session import lists malformed File card bindings and Cancel keeps existin
     await page.locator('input[accept*=".gbdraw"]').setInputFiles({
       name: 'payload.gbdraw-session.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(older))
     });
-    await answerLoadRepairs(page, OLDER_PAYLOAD_ROWS, 'cancel', { timeout: loadTimeout });
+    await answerLoadRepairs(page, OLDER_PAYLOAD_ROWS, 'cancel', { timeout: loadTimeout, details: OLDER_PAYLOAD_DETAILS });
     await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.sessionImportPending), { timeout: loadTimeout }).toBe(false);
     expect(await snapshot(page)).toEqual(before);
     expect(await page.evaluate(()=>window.__GBDRAW_HISTORY__.getUndoCount())).toBe(beforeHistory);

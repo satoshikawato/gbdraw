@@ -2062,7 +2062,7 @@ test('Gallery explicit directions own receipts, Reset scopes, fresh Load and rib
   // A receipt that no longer binds the request is dropped with a row before
   // anything changes (receipt 〔確認〕, BA-D25); Cancel keeps the restored receipt.
   const pendingCorrupt=evaluateWithRetainedPromise(freshPage,async raw=>window.__GBDRAW_APP__.importSession({target:{files:[new File([Uint8Array.from(atob(raw),c=>c.charCodeAt(0))],'corrupted.gbdraw')],value:'selected'}}),(await sessionBytesOf(corrupt)).toString('base64'));
-  await answerLoadRepairs(freshPage,[`Session file: the field drawings[${corrupt.drawings.indexOf(shownSavedDrawing(corrupt))}].editorState.alignmentResetReceipt could not be read and was left out.`],'cancel');
+  await answerLoadRepairs(freshPage,['Session file: 1 field could not be read and was left out.'],'cancel',{details:[`drawings[${corrupt.drawings.indexOf(shownSavedDrawing(corrupt))}].editorState.alignmentResetReceipt`]});
   expect((await pendingCorrupt).status).toBe('canceled');expect((await recordState(freshPage)).receipt).toEqual(saved.receipt);
   // Re-render the restored Session and compare the complete SVG tree.
   const regenerated = await evaluateWithRetainedPromise(freshPage, () => window.__GBDRAW_APP__.runAnalysis());
