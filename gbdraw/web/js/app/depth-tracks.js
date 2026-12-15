@@ -39,6 +39,8 @@ import {
   uploadedDepthFileCount
 } from '../services/depth-track-state.js';
 import { msg, t, tm, tn } from '../utils/i18n.js';
+import { readSeriesBaseline } from '../services/config-field-readers.js';
+/** @import { SeriesBaseline } from '../services/config-field-readers.js' */
 import { askTrackSourceRemoval } from './track-slot-edits.js';
 /** @import { DiagramMode, DrawingState, LinearSeq, SessionBusy, WebState } from '../state.js' */
 /** @import { AskingStackPorts, SwitchedTrackRow } from './track-slot-edits.js' */
@@ -161,15 +163,29 @@ export const depthSeriesMenuValue = (value) => (
   typeof value === 'number' ? DEPTH_SERIES_VALUE : value === null || value === undefined ? DEPTH_SERIES_SHARED : String(value)
 );
 /**
- * What a series setting's control gives as the value it stores: a menu's Value as the series' number, or 0 when it
- * has none yet; a menu's Shared as unset; a number field's text as its number (blank: nothing to store); any other
- * value as it is.
+ * A baseline from its menu or its number field, the one rule of a Depth series' baseline and of the GC content and
+ * GC skew baselines (Python's SeriesBaseline): the menu's Value and a blank number field keep the number the setting
+ * holds (0 when it holds none); a word or a number's text reads as the request reads it.
+ * @param {string} value
+ * @param {unknown} current The baseline the setting holds.
+ * @returns {SeriesBaseline}
+ */
+export const seriesBaselineFromControl = (value, current) => (
+  value === DEPTH_SERIES_VALUE || value.trim() === ''
+    ? (typeof current === 'number' ? current : 0)
+    : readSeriesBaseline(value).value
+);
+/**
+ * What a series setting's control gives as the value it stores: a baseline by `seriesBaselineFromControl`; a menu's
+ * Value as the series' number, or 0 when it has none yet; a menu's Shared as unset; a number field's text as its
+ * number (blank: nothing to store); any other value as it is.
  * @param {DepthSeriesKey} key
  * @param {unknown} value
  * @param {unknown} current The value the series holds.
  * @returns {{ value: unknown } | null} null: nothing to store.
  */
 const depthSeriesInputValue = (key, value, current) => {
+  if (key === 'baseline') return { value: seriesBaselineFromControl(String(value), current) };
   const number = depthSeriesValueFits(key, 0);
   if (number && value === DEPTH_SERIES_VALUE) return { value: typeof current === 'number' ? current : 0 };
   if (value === DEPTH_SERIES_SHARED && depthSeriesValueFits(key, null)) return { value: null };

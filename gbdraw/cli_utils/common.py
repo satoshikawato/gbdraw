@@ -13,7 +13,8 @@ import logging
 import re
 import sys
 from dataclasses import dataclass, replace
-from typing import Mapping, Sequence, get_args
+from types import MappingProxyType
+from typing import Callable, Mapping, Sequence, get_args
 
 from gbdraw.analysis.feature_density import (
     FeatureDensityTrack,
@@ -31,6 +32,10 @@ from gbdraw.config.models.canvas import (
 )
 from gbdraw.config.models.objects import (
     SCALAR_AXIS_LABEL_STYLES,
+    SERIES_BASELINE_BOUNDS,
+    SeriesBaseline,
+    series_baseline_from_config,
+    series_baseline_rule,
     LEGEND_HIDDEN_ROWS_PATH,
     LEGEND_ROW_NAMES_PATH,
     LEGEND_ROW_ORDER_PATH,
@@ -64,7 +69,13 @@ from gbdraw.labels.label_style import (
 from gbdraw.labels.policy import LabelRenderingPolicy
 from gbdraw.mode_profiles import CIRCULAR_MODE_PROFILE, DEFAULT_FEATURE_TYPES, ComparisonThresholds
 from gbdraw.render.export import require_cairosvg
-from gbdraw.io.colors import BUILTIN_COLOR_TABLE_PREFIX, BUILTIN_COLOR_TABLES, require_palette_name
+from gbdraw.io.colors import (
+    BUILTIN_COLOR_TABLE_PREFIX,
+    BUILTIN_COLOR_TABLES,
+    USER_COLOR_FORMS,
+    is_user_color,
+    require_palette_name,
+)
 from gbdraw.render.formats import (
     SVG_FORMAT,
     is_cairosvg_format,
@@ -878,6 +889,42 @@ def add_identity_scale_arg(parser: argparse.ArgumentParser, drawn: str) -> None:
         action=_IdentityScaleAction)
 
 
+# The config leaf each GC content and GC skew option sets, by its parser dest: ``gc_series_overrides`` reads the
+# options so, and ``describe_gc_series_flags`` gives the Source recipe their spelling. The order is the recipe's.
+# --gc_content_tick_interval, the alias of the large interval, is not one: ``gc_series_overrides`` falls back on it.
+GC_SERIES_OPTION_LEAVES: Mapping[str, str] = MappingProxyType({
+    "gc_content_mode": "objects.gc_content.mode",
+    "gc_content_axis_labels": "objects.gc_content.axis_labels",
+    "gc_content_min_percent": "objects.gc_content.min_percent",
+    "gc_content_max_percent": "objects.gc_content.max_percent",
+    "gc_content_large_tick_interval": "objects.gc_content.large_tick_interval",
+    "gc_content_small_tick_interval": "objects.gc_content.small_tick_interval",
+    "gc_content_tick_font_size": "objects.gc_content.tick_font_size",
+    "gc_content_show_axis": "objects.gc_content.show_axis",
+    "gc_content_show_ticks": "objects.gc_content.show_ticks",
+    "gc_content_style": "objects.gc_content.style",
+    "gc_content_negative_color": "objects.gc_content.negative_color",
+    "gc_content_baseline": "objects.gc_content.baseline",
+    "gc_skew_style": "objects.gc_skew.style",
+    "gc_skew_baseline": "objects.gc_skew.baseline",
+})
+
+
+def describe_gc_series_flags() -> dict[str, str]:
+    """The option of each GC content and GC skew config leaf a value option sets, as the parser spells it, by its
+    config path: the Web's Source recipe writes them (``GC_SERIES_FLAGS``, generated). The on-or-off axis switches
+    take no value and are not listed."""
+
+    parser = argparse.ArgumentParser(add_help=False)
+    _add_gc_content_axis_args(parser)
+    options = {
+        action.dest: action.option_strings[0]
+        for action in parser._actions
+        if action.option_strings and action.nargs != 0
+    }
+    return {path: options[dest] for dest, path in GC_SERIES_OPTION_LEAVES.items() if dest in options}
+
+
 def _add_gc_content_axis_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--gc_content_mode',
@@ -937,6 +984,61 @@ def _add_gc_content_axis_args(parser: argparse.ArgumentParser) -> None:
             '(a number on each large tick).'
         ),
         choices=SCALAR_AXIS_LABEL_STYLES)
+    _add_gc_series_style_args(parser)
+
+
+def argparse_series_baseline(path: str) -> Callable[[str], SeriesBaseline]:
+    """argparse ``type=`` of the option of the GC series baseline leaf ``path``: the leaf's own validator
+    (``series_baseline_from_config``), its refusal as the option's usage error."""
+
+    def series_baseline(text: str) -> SeriesBaseline:
+        try:
+            return series_baseline_from_config(text, path=path)
+        except ValidationError as error:
+            raise argparse.ArgumentTypeError(f"invalid baseline {text!r} ({series_baseline_rule(path)})") from error
+
+    return series_baseline
+
+
+def argparse_user_color(text: str) -> str:
+    """argparse ``type=`` of a colour option: a colour as every colour leaf of a config takes it."""
+
+    if not is_user_color(text):
+        raise argparse.ArgumentTypeError(f"invalid color {text!r} (use {USER_COLOR_FORMS})")
+    return text
+
+
+def _add_gc_series_style_args(parser: argparse.ArgumentParser) -> None:
+    """How the GC content and GC skew tracks draw their values, and where their baseline lies."""
+
+    parser.add_argument(
+        '--gc_content_style',
+        metavar='STYLE',
+        help='Draw the GC content track as a filled area or as a line. Default: area.',
+        choices=SERIES_STYLES)
+    parser.add_argument(
+        '--gc_content_negative_color',
+        metavar='COLOR',
+        help='Color of the GC content track below its baseline. Default: the track color.',
+        type=argparse_user_color)
+    parser.add_argument(
+        '--gc_content_baseline',
+        metavar='VALUE',
+        help='The value the GC content track is drawn from: auto (the mean GC content; in percent mode 0, or the '
+        'bottom of a range above 0), mean, or a GC percent from {:g} to {:g}, such as 50. Default: auto.'.format(
+            *SERIES_BASELINE_BOUNDS[GC_SERIES_OPTION_LEAVES['gc_content_baseline']]),
+        type=argparse_series_baseline(GC_SERIES_OPTION_LEAVES['gc_content_baseline']))
+    parser.add_argument(
+        '--gc_skew_style',
+        metavar='STYLE',
+        help='Draw the GC skew track as a filled area or as a line. Default: area.',
+        choices=SERIES_STYLES)
+    parser.add_argument(
+        '--gc_skew_baseline',
+        metavar='VALUE',
+        help='The value the GC skew track is drawn from: auto (the mean GC skew), mean, or a skew value from {:g} to '
+        '{:g}, such as 0. Default: auto.'.format(*SERIES_BASELINE_BOUNDS[GC_SERIES_OPTION_LEAVES['gc_skew_baseline']]),
+        type=argparse_series_baseline(GC_SERIES_OPTION_LEAVES['gc_skew_baseline']))
 
 
 def validate_gc_content_axis_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

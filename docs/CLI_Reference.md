@@ -218,7 +218,9 @@ usage: gbdraw circular [-h] [--feature_placement_table TSV]
               [--show_gc_content_axis] [--hide_gc_content_axis]
               [--show_gc_content_ticks] [--hide_gc_content_ticks]
               [--gc_content_axis_labels {range,numbered}]
-              [--gc_skew_width GC_SKEW_WIDTH]
+              [--gc_content_style STYLE] [--gc_content_negative_color COLOR]
+              [--gc_content_baseline VALUE] [--gc_skew_style STYLE]
+              [--gc_skew_baseline VALUE] [--gc_skew_width GC_SKEW_WIDTH]
               [--gc_skew_radius GC_SKEW_RADIUS] [--legend_rows FILE]
               [--legend_box_size LEGEND_BOX_SIZE]
               [--legend_font_size LEGEND_FONT_SIZE]
@@ -784,6 +786,24 @@ options:
                         GC content percent-mode axis labels: range (one [min-
                         max] label for the axis; default) or numbered (a
                         number on each large tick).
+  --gc_content_style STYLE
+                        Draw the GC content track as a filled area or as a
+                        line. Default: area.
+  --gc_content_negative_color COLOR
+                        Color of the GC content track below its baseline.
+                        Default: the track color.
+  --gc_content_baseline VALUE
+                        The value the GC content track is drawn from: auto
+                        (the mean GC content; in percent mode 0, or the bottom
+                        of a range above 0), mean, or a GC percent from 0 to
+                        100, such as 50. Default: auto.
+  --gc_skew_style STYLE
+                        Draw the GC skew track as a filled area or as a line.
+                        Default: area.
+  --gc_skew_baseline VALUE
+                        The value the GC skew track is drawn from: auto (the
+                        mean GC skew), mean, or a skew value from -1 to 1,
+                        such as 0. Default: auto.
   --gc_skew_width GC_SKEW_WIDTH
                         GC skew track width for circular mode (in px; must be
                         > 0).
@@ -1401,7 +1421,9 @@ usage: gbdraw linear [-h] [--feature_placement_table TSV]
               [--show_gc_content_axis] [--hide_gc_content_axis]
               [--show_gc_content_ticks] [--hide_gc_content_ticks]
               [--gc_content_axis_labels {range,numbered}]
-              [--depth_track DEPTH [DEPTH ...]]
+              [--gc_content_style STYLE] [--gc_content_negative_color COLOR]
+              [--gc_content_baseline VALUE] [--gc_skew_style STYLE]
+              [--gc_skew_baseline VALUE] [--depth_track DEPTH [DEPTH ...]]
               [--depth_track_label LABEL [LABEL ...]]
               [--depth_track_color COLOR [COLOR ...]]
               [--depth_track_format FORMAT [FORMAT ...]]
@@ -1718,6 +1740,24 @@ options:
                         GC content percent-mode axis labels: range (one [min-
                         max] label for the axis; default) or numbered (a
                         number on each large tick).
+  --gc_content_style STYLE
+                        Draw the GC content track as a filled area or as a
+                        line. Default: area.
+  --gc_content_negative_color COLOR
+                        Color of the GC content track below its baseline.
+                        Default: the track color.
+  --gc_content_baseline VALUE
+                        The value the GC content track is drawn from: auto
+                        (the mean GC content; in percent mode 0, or the bottom
+                        of a range above 0), mean, or a GC percent from 0 to
+                        100, such as 50. Default: auto.
+  --gc_skew_style STYLE
+                        Draw the GC skew track as a filled area or as a line.
+                        Default: area.
+  --gc_skew_baseline VALUE
+                        The value the GC skew track is drawn from: auto (the
+                        mean GC skew), mean, or a skew value from -1 to 1,
+                        such as 0. Default: auto.
   --depth_track DEPTH [DEPTH ...]
                         Repeatable numeric series (depth) track. Provide one
                         file for all records or one file per input record. A

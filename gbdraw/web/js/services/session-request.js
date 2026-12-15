@@ -171,7 +171,8 @@ import { DEFINITION_LINE_STYLE_KINDS, requireDefinitionLineFontSizes } from './d
 import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.generated.js';
 import { drawsOneCircle, oneCircleAdvOfLayout, oneCircleLeftOfRequest, oneCircleRequestLayout } from './one-circle-layout.js';
 import {
-  draftLinearRecordGap, readCircularRecordRanges, readLinearRecordGap, readScalarAxisLabels
+  draftLinearRecordGap, readCircularRecordRanges, readLinearRecordGap, readOptionalColor, readScalarAxisLabels,
+  readSeriesBaseline, readSeriesStyle
 } from './config-field-readers.js';
 import { ownEntry } from '../utils/own-entry.js';
 import { toRaw } from '../utils/vue-raw.js';
@@ -691,6 +692,11 @@ const CONFIG_OVERRIDE_PATHS = Object.freeze({
   gcContentLargeTickInterval: 'objects.gc_content.large_tick_interval',
   gcContentSmallTickInterval: 'objects.gc_content.small_tick_interval',
   gcContentTickFontSize: 'objects.gc_content.tick_font_size',
+  gcContentStyle: 'objects.gc_content.style',
+  gcContentNegativeColor: 'objects.gc_content.negative_color',
+  gcContentBaseline: 'objects.gc_content.baseline',
+  gcSkewStyle: 'objects.gc_skew.style',
+  gcSkewBaseline: 'objects.gc_skew.baseline',
   depthColor: 'objects.depth.fill_color',
   depthMin: 'objects.depth.min_depth',
   depthMax: 'objects.depth.max_depth',
@@ -3178,7 +3184,19 @@ const trackFlagOverrides = (form, circular, depthRequested) => ({
 });
 
 /**
- * The GC content and depth tracks' settings of a request. Each axis label
+ * A GC series setting as its reader reads it, or null (not stated) when it reads as an unset one does (Python's
+ * default), so a request at the defaults is the one an earlier writer wrote.
+ * @template T
+ * @param {(value: unknown) => { value: T }} read @param {unknown} value
+ * @returns {T | null}
+ */
+const statedSeriesSetting = (read, value) => {
+  const { value: reading } = read(value);
+  return reading === read(undefined).value ? null : reading;
+};
+
+/**
+ * The GC content, GC skew and depth tracks' settings of a request. Each axis label
  * style is always stated: a request without it is an older writer's, which
  * drew numbered ticks (D-24).
  * @param {Record<string, unknown>} adv
@@ -3196,6 +3214,11 @@ const quantitativeTrackOverrides = (adv) => ({
     configLeaf(CONFIG_OVERRIDE_PATHS.gcContentSmallTickInterval, adv.gc_content_small_tick_interval),
   [CONFIG_OVERRIDE_PATHS.gcContentTickFontSize]:
     configLeaf(CONFIG_OVERRIDE_PATHS.gcContentTickFontSize, adv.gc_content_tick_font_size),
+  [CONFIG_OVERRIDE_PATHS.gcContentStyle]: statedSeriesSetting(readSeriesStyle, adv.gc_content_style),
+  [CONFIG_OVERRIDE_PATHS.gcContentNegativeColor]: statedSeriesSetting(readOptionalColor, adv.gc_content_negative_color),
+  [CONFIG_OVERRIDE_PATHS.gcContentBaseline]: statedSeriesSetting(readSeriesBaseline, adv.gc_content_baseline),
+  [CONFIG_OVERRIDE_PATHS.gcSkewStyle]: statedSeriesSetting(readSeriesStyle, adv.gc_skew_style),
+  [CONFIG_OVERRIDE_PATHS.gcSkewBaseline]: statedSeriesSetting(readSeriesBaseline, adv.gc_skew_baseline),
   [CONFIG_OVERRIDE_PATHS.depthColor]: adv.depth_color || null,
   [CONFIG_OVERRIDE_PATHS.depthMin]: configLeaf(CONFIG_OVERRIDE_PATHS.depthMin, adv.depth_min),
   [CONFIG_OVERRIDE_PATHS.depthMax]: configLeaf(CONFIG_OVERRIDE_PATHS.depthMax, adv.depth_max),
@@ -6914,7 +6937,7 @@ const projectOneCircleDraft = (circularLayout, overrides, suppressSkew) => oneCi
 );
 
 /**
- * The GC content and depth tracks' draft settings of a stored request: the
+ * The GC content, GC skew and depth tracks' draft settings of a stored request: the
  * reader of `quantitativeTrackOverrides`.
  * @param {Record<string, unknown>} overrides @param {unknown} depthColor
  */
@@ -6928,6 +6951,11 @@ const projectQuantitativeTrackDraft = (overrides, depthColor) => ({
   gc_content_tick_interval: overrides.gc_content_large_tick_interval ?? null,
   gc_content_small_tick_interval: overrides.gc_content_small_tick_interval ?? null,
   gc_content_tick_font_size: overrides.gc_content_tick_font_size ?? null,
+  gc_content_style: readSeriesStyle(overrides.gc_content_style).value,
+  gc_content_negative_color: readOptionalColor(overrides.gc_content_negative_color).value,
+  gc_content_baseline: readSeriesBaseline(overrides.gc_content_baseline).value,
+  gc_skew_style: readSeriesStyle(overrides.gc_skew_style).value,
+  gc_skew_baseline: readSeriesBaseline(overrides.gc_skew_baseline).value,
   depth_color: depthColor,
   depth_height: overrides.depth_height ?? null,
   depth_min: overrides.depth_min ?? null,

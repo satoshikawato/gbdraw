@@ -620,6 +620,28 @@ Generate and are saved with the drawing. On the command line they are the
 `--depth_track_baseline`, `--depth_track_min`, `--depth_track_max`,
 `--depth_track_negative_color`, and `--depth_track_unit` options.
 
+### GC content and GC skew style and baseline
+
+**Dinucleotide content/skew** has, under **GC Content Mode**, the same choices
+for the GC content and GC skew tracks, so a line can show where GC content or
+GC skew lies above or below a value you choose. **GC Content Style** and **GC
+Skew Style** draw the track as an **Area** (the default) or a **Line**. **GC
+Content Baseline** is the value the GC content track is drawn from: **Auto**
+(the mean GC content; in **Percent** mode 0, or the bottom of a range above 0),
+**Mean**, or **Value**, a GC percent from 0 to 100, such as 50. **GC Skew
+Baseline** is **Auto** (the mean GC skew), **Mean**, or **Value**, a skew value
+from -1 to 1, such as 0; Generate refuses a value outside its range, which no GC
+content or GC skew value reaches. A blank **Value** field keeps the number it
+held.
+**GC Content Negative Color** is the color of the GC content track below its
+baseline; its clear button returns it to the track color. A GC skew track keeps
+its two colors above and below its baseline (from the palette, or set in its
+track slot), and **GC Skew Style** and **GC Skew Baseline** apply to every GC
+skew track. The settings apply on Generate and are saved with the drawing; at
+their defaults the figure is drawn as before, except that a GC content percent axis whose minimum is below 0 now closes its area at 0 % instead of at the axis bottom. On the command line they are the
+`--gc_content_style`, `--gc_content_baseline`, `--gc_content_negative_color`,
+`--gc_skew_style`, and `--gc_skew_baseline` options.
+
 ### Circular track Width and Radius
 
 In **Layout → Custom Track Slots**, **Width** and **Radius** each have a

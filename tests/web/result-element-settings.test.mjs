@@ -351,16 +351,23 @@ test('a clicked element\'s section is shown in the popup beside the clicked poin
 });
 
 // M-1: "over" is an overlap on both axes. A ring is as wide and as high as the Result; a title or a
-// Linear track is wide and flat, and the popup has room below or above it.
-test('the popup stands below or above a wide, flat item, and beside the point when neither side holds it', async () => {
+// Linear track is wide and flat, and the popup has room below or above it. OV-4454: the popup's least
+// height is 120 px (its heading and a row of fields), so below or above it takes the larger side and
+// is cut to it; only when neither side holds 120 px does it go beside the point.
+test('the popup stands clear of a wide, flat item on its larger side, cut to it, and beside the point when neither side holds its least height', async () => {
   const { pane, state } = await createPane('linear');
   const title = { left: 420, right: 1480, top: 120, bottom: 150 };
   pane.showSettingsBesideResult('titles', { x: 950, y: 135, avoid: title }, RESULT);
   assert.deepEqual(state.settingsPopup.value, { section: 'titles', x: 790, y: 162, maxHeight: 726 }, 'below the title, clear of it');
   pane.showSettingsBesideResult('titles', { x: 950, y: 865, avoid: { ...title, top: 850, bottom: 880 } }, RESULT);
   assert.deepEqual(state.settingsPopup.value, { section: 'titles', x: 790, y: 288, maxHeight: 550 }, 'above it, ending 12 px over it');
-  // A track in the middle of the Result: neither side holds two thirds of it.
+  // A track in the middle of the Result: the content (550 px) fits neither side, 366 px below (888 - 522) and
+  // 356 px above (468 - 112); the popup takes the larger side, below, cut to it, clear of the track.
   pane.showSettingsBesideResult('dinucleotide', { x: 950, y: 495, avoid: { ...title, top: 480, bottom: 510 } }, RESULT);
+  assert.deepEqual(state.settingsPopup.value, { section: 'dinucleotide', x: 790, y: 522, maxHeight: 366 }, 'below the track, cut to the room there');
+  // An item that leaves 116 px on each side (888 - 772, 228 - 112), less than the least height: beside the point,
+  // right of it, centred on its height (495 - 550 / 2).
+  pane.showSettingsBesideResult('dinucleotide', { x: 950, y: 495, avoid: { ...title, top: 240, bottom: 760 } }, RESULT);
   assert.deepEqual([state.settingsPopup.value.x, state.settingsPopup.value.y], [962, 220], 'beside the point');
 });
 
