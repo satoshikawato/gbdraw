@@ -1368,10 +1368,8 @@ def replay_legacy_session(
             session_output=session_request.session_output,
             output_prefix=args.output,
             run_result=run_result,
-            source_session=session,
+            replayed=run_spec,
             source_resources=document.resources.sources,
-            cli_invocation_args=run_spec.cli_invocation_args,
-            file_bindings=run_spec.file_bindings,
             overwrite=session_request.overwrite,
         )
 
