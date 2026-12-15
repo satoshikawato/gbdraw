@@ -61,6 +61,18 @@ const controlLabel = (element) => {
  */
 
 /**
+ * A dialog's handler of the chosen option; `C` names the dialog's choices.
+ * @template {string} C
+ * @typedef {(choice: C, ...rest: unknown[]) => unknown} ChoiceHandler
+ */
+/**
+ * A modal choice dialog's History wrapper (`createDialogChoice`): a choice runs `handler` as one undoable step under
+ * `label`; Cancel (`'cancel'`) runs `cancel` and records none.
+ * @typedef {<C extends string>(label: () => string, handler: ChoiceHandler<C>, cancel: () => unknown)
+ *   => ChoiceHandler<C | 'cancel'>} DialogChoiceWithHistory
+ */
+
+/**
  * The choice in flight of a modal choice dialog (UI-02), the one owner of its
  * busy state and of when it closes. A choice is one undoable step and Cancel
  * only closes the dialog (OV-161). While History's step is open, a choice or
@@ -81,14 +93,8 @@ export const createDialogChoice = ({ mutationPending, runUndoable, ref }) => {
   let closes = null;
   /** @param {() => unknown} close */
   const closeAfterChoice = (close) => { if (closes) closes.push(close); else close(); };
-  /**
-   * @param {() => string} label
-   * @param {(choice: string, ...rest: any[]) => unknown} handler
-   * @param {() => unknown} cancel
-   */
-  const withHistory = (label, handler, cancel) => (
-    /** @type {string} */ choice, /** @type {any[]} */ ...rest
-  ) => {
+  /** @type {DialogChoiceWithHistory} */
+  const withHistory = (label, handler, cancel) => (choice, ...rest) => {
     if (pending.value || mutationPending()) return undefined;
     if (choice === 'cancel') return cancel();
     /** @type {(() => unknown)[]} */

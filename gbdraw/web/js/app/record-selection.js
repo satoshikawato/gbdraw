@@ -9,6 +9,7 @@
 /**
  * @import { RecordDrawKey, RecordListEntry, RecordListRow, RecordListSort } from '../services/record-draw-selection.js'
  */
+/** @import { DialogChoiceWithHistory } from './history-inputs.js' */
 import {
   RECORD_LIST_SORTS, nextRecordsOff, offChangeLeavesSourceEmpty, recordListRows
 } from '../services/record-draw-selection.js';
@@ -34,8 +35,6 @@ import { msg } from '../utils/i18n.js';
  * @typedef {(mode: RecordSelectionMode, sourceKey: string) => RecordSource | null} RecordSourcePort
  *   One source of the mode with its records, or null when it is gone.
  * @typedef {(label: string, change: () => unknown) => Promise<unknown>} RunUndoablePort History's one step.
- * @typedef {(label: () => string, handler: (choice: string) => unknown, cancel: () => unknown)
- *   => (choice: string) => unknown} DialogChoicePort A choice dialog's one History step (`createDialogChoice`).
  * @typedef {(close: () => void) => void} CloseAfterDialogChoicePort Closes once the choice's step ends.
  * @typedef {(mode: RecordSelectionMode) => void} AfterRecordSetChangePort
  *   Invalidates what the drawn record set derives (Linear comparison results, the alignment plan).
@@ -57,7 +56,7 @@ import { msg } from '../utils/i18n.js';
  * @property {WriteRecordsOffPort} writeRecordsOff
  * @property {RecordSourcePort} source
  * @property {RunUndoablePort} runUndoable
- * @property {DialogChoicePort} withDialogChoice
+ * @property {DialogChoiceWithHistory} withDialogChoice A choice dialog's one History step.
  * @property {CloseAfterDialogChoicePort} closeAfterDialogChoice
  * @property {AfterRecordSetChangePort} afterRecordSetChange
  * @property {RemoveSourcePort} removeSource
@@ -258,7 +257,7 @@ export const createRecordSelection = ({
   /**
    * When the file holds what another track row needs, its own question comes
    * next, and that choice is the step (`askRemoveSource`).
-   * @param {string} choice
+   * @param {'remove' | 'cancel'} choice The Remove File dialog's choice.
    */
   const resolveRemoveFile = (choice) => {
     const { mode, sourceKey } = removeFileDialog;
