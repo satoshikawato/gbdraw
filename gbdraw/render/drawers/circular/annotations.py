@@ -242,9 +242,10 @@ class CircularAnnotationLabels:
     (``overlapped``): the labels or leader lines of the obstacles, then the labels of the track placed before it, by
     their index, that its letters meet with no clearance kept (REGION-WARN, OV-3015); and the room the feature labels
     keep clear when they make way (``letters``, ``_kept_letters``, CIR-RGN-YIELD): its letters grown by the obstacles'
-    clearance and its backing, with how tall that room stands. Both are keyed by annotation id. ``over_feature_letters`` are the places of the drawn labels whose
-    letters meet a feature label's letters (OV-3017), and ``other_places`` the other places of each of those labels
-    with as few conflicts, nearest its default first, one for each set of labels met, by annotation id (OV-2041)."""
+    clearance and its backing, with how tall that room stands. Both are keyed by annotation id.
+    ``over_feature_letters`` are the places of the drawn labels whose letters meet a feature label's letters
+    (OV-3017), and ``other_places`` the other places of each of those labels with as few conflicts, nearest its
+    default first, one for each set of labels met, by annotation id (OV-2041)."""
 
     drawn: tuple[CircularAnnotationLabel, ...]
     without_letters: tuple[CircularAnnotationLabel, ...]
@@ -543,9 +544,10 @@ class _ObstacleIndex:
     first what stays drawn over the letters, then the labels whose parts the letters meet plus the leader segments
     they meet, so a place over a label's letters and its leader costs more than one over a leader alone.
     ``overlaps`` counts the labels the letters overlap, with no clearance kept, each once, whether its parts, its
-    leader or both are met (OV-3015, OV-3016; one per label, as in Linear), and says whether a feature label's letters are among them (OV-3017). ``add`` takes a label placed
-    since, so a track's labels are boxed once each, not once per later label (OV-2664). The labels it measures stand
-    ``outward`` of their marks or inward (``_backed``)."""
+    leader or both are met (OV-3015, OV-3016; one per label, as in Linear), and says whether a feature label's
+    letters are among them (OV-3017). ``add`` takes a label placed since, so a track's labels are boxed once each,
+    not once per later label (OV-2664). The labels it measures stand ``outward`` of their marks or inward
+    (``_backed``)."""
 
     def __init__(self, obstacles: CircularLabelObstacles, *, outward: bool) -> None:
         self._obstacles = obstacles

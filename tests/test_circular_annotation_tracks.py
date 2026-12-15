@@ -1865,7 +1865,7 @@ def test_circular_region_label_moves_an_earlier_label_off_a_later_labels_backing
     """A later label whose letters meet only a feature label's leader is drawn in front of it on a backing; an
     earlier label whose letters stand within that backing's padding kept it off, so the later label counted the
     leader as an overlap though no letters met (the drawn letters crossed by the line). The later label marks one
-    base, so it has no other place (a later label with a place where it is backed takes it, OV-4448): the earlier
+    base, so it has no place where it is backed (a later label with one takes it, OV-4448): the earlier
     label moves along its own region clear of the backing, and the later one is drawn on it: nothing overlaps."""
 
     from gbdraw.annotations import LabelExtent, LabelSizing, annotation_track_params_from_mapping, layout_annotation_track, resolve_annotations
@@ -2692,7 +2692,12 @@ def test_circular_region_label_room_stands_as_tall_as_its_letters_and_backing_re
     or radial straight text, on either side."""
 
     from gbdraw.layout.text_geometry import annular_sector_parts
-    from gbdraw.render.drawers.circular.annotations import CircularAnnotationLabel, CircularLabelArc, _kept_letters
+    from gbdraw.render.drawers.circular.annotations import (
+        CircularAnnotationLabel,
+        CircularLabelArc,
+        _kept_letters,
+        _origin_distance,
+    )
 
     clearance, turn, font_size, half = 3.0, 1.1, 20.0, 8.0
     middle = 308.0 if outward else 192.0
@@ -2706,8 +2711,8 @@ def test_circular_region_label_room_stands_as_tall_as_its_letters_and_backing_re
         x0, y0 = middle * math.cos(turn), middle * math.sin(turn)
         corners = ((-40.0, -half), (40.0, -half), (40.0, half), (-40.0, half))
         parts = (tuple((x0 + dx * c - dy * s_, y0 + dx * s_ + dy * c) for dx, dy in corners),)
-        radii = [math.hypot(x, y) for x, y in parts[0]]
-        near, far = min(radii), max(radii)
+        # The letters' nearest point to the centre (a side's middle for tangent text), as the drawer measures it.
+        near, far = _origin_distance(parts[0]), max(math.hypot(x, y) for x, y in parts[0])
         arc = None
     label = CircularAnnotationLabel(
         "r", (), middle * math.cos(turn), middle * math.sin(turn), rotation, font_size, "#000000", parts, (near, far),
