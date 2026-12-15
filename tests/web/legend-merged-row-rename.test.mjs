@@ -34,7 +34,7 @@ const features = () => [
 
 // The Legend owner's edits of the displayed Result: its rows (the literal rule's row hidden, merged into the `*`
 // rule's CDS row), the listed rows (the merged row is listed once), and the rules each commit writes.
-const editorOf = ({ clicked = null } = {}) => {
+const editorOf = ({ clicked = null, rowNamed = () => null } = {}) => {
   const rules = [star, literal];
   const svg = svgOf([
     row(STAR_TRNA, '#e8b441', 0, { 'data-legend-name': 'Highlighted' }),
@@ -58,12 +58,13 @@ const editorOf = ({ clicked = null } = {}) => {
     ...ruleOwnerPorts(preparation)
   });
   const committed = [];
+  const commitOptions = [];
   const legendRenameDialog = {};
   const featureStyleScopeDialog = {};
   const errorLog = ref(null);
   const legendStrokeOverrides = {};
   const actions = createFeatureColorActions({ readDrawnTracks: () => [], runUndoableCheckpoint: (_label, fn) => fn(),
-    writeLegendRowColor: () => {}, findLegendRowNamed: () => null,
+    writeLegendRowColor: () => {}, findLegendRowNamed: rowNamed,
     state: Object.assign(withDrawings({
       results: ref([]), selectedResultIndex: ref(0), appliedPaletteColors: ref({ tRNA: '#e8b441', CDS: BLUE }),
       manualSpecificRules: rules, extractedFeatures: featureList, biologicalFeatures: featureList, featureColorOverrides: {},
@@ -77,7 +78,8 @@ const editorOf = ({ clicked = null } = {}) => {
     }), { sessionOperationAvailability: () => null }),
     nextTick: async () => {},
     runWithRuleMatches: (next, commit) => runWhenPrepared(prepState, () => [preparation.prepare(next)], commit),
-    commitSpecificRules: async (next) => {
+    commitSpecificRules: async (next, _label, options) => {
+      commitOptions.push(options);
       const built = await next(rules, (rule, patch) => ({ ...rule, ...patch }), () => featureList.value, legendRows);
       committed.push((Array.isArray(built) ? built : built.rules).map(({ feat, val, color, cap }) => [feat, val, color, cap]));
       return true;
@@ -93,7 +95,7 @@ const editorOf = ({ clicked = null } = {}) => {
     findExistingColorForCaption: ruleOwner.findExistingColorForCaption, readUserDefaultColor: () => null, setDefaultColor: () => {},
     getFeatureElements: () => [], getFeatureFillElements: () => []
   });
-  return { actions, committed, legendRenameDialog, featureStyleScopeDialog, legendStrokeOverrides, featureList, errorLog };
+  return { actions, committed, commitOptions, legendRenameDialog, featureStyleScopeDialog, legendStrokeOverrides, featureList, errorLog };
 };
 
 // Every member takes the name: the `*` rule's copy for CDS (Q5 (i)) and the literal rule; the tRNA row keeps the `*` rule.
@@ -166,3 +168,14 @@ for (const svgId of ['c1', 'n1']) {
     assert.deepEqual(Object.values(editor.legendStrokeOverrides).map((override) => override.strokeColor), [RED, RED]);
   });
 }
+
+// A color given to every feature of a rule row under the row's name (Selected features, or the Legend item scope of a
+// row its rules do not draw alone) replaces that row: the commit names the row it replaces by its key, so the row's
+// edits go to the row the new rules draw (a selector change moves a row's edits). The row is found by its key and the
+// keys it stands for (D-35), never by its written name, which is not a rule row's key.
+test('a color given to every feature of a merged rule row under its name replaces that row', async () => {
+  const editor = editorOf({ rowNamed: (name) => (name === 'Highlighted' ? STAR_CDS : null) });
+  const rowFeatures = editor.featureList.value.filter((feature) => feature.type === 'CDS');
+  assert.equal(await editor.actions.applyColorToSelectedFeatures(rowFeatures, RED, 'Highlighted'), true);
+  assert.deepEqual(editor.commitOptions.map((options) => options.previousLegendIntents), [[{ caption: STAR_CDS }]]);
+});

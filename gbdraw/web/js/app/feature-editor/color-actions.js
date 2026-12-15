@@ -1280,11 +1280,12 @@ export const createFeatureColorActions = ({
     // The rules take `color`; the Legend and the popup show the fill it draws (`appliedRuleFill`).
     const fill = appliedRuleFill(state, color, features[0].type);
     const existingEntry = findLegendRowOfName(drawing, caption, fill);
-    const contributors = legendRowFeatures(caption);
-    const captionOf = effectiveLegendCaptions();
-    const selectedIds = new Set(features.map(feature => feature.svg_id));
+    // The features of that row, by its key and the keys it stands for (D-35), never by the name (OV-4389): the
+    // commit replaces the row when they are the features colored.
+    const contributors = existingEntry ? legendRowFeatures(legendRowKeys(getCurrentSvg(), legendEntryKey(existingEntry))) : [];
+    const [selectedIds, contributorIds] = [features, contributors].map((each) => new Set(each.map(feature => feature.svg_id)));
     const replacesExistingGroup = existingEntry && contributors.length > 0
-      && features.every(feature => captionsMatch(captionOf(feature), caption))
+      && features.every(feature => contributorIds.has(feature.svg_id))
       && contributors.every(feature => selectedIds.has(feature.svg_id));
     return commitRuleWrite(groupColorRules(features, color, normalizeCaption(caption), scope), msg('Change feature color'), {
       drawing,
