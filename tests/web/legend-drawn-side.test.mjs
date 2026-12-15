@@ -67,13 +67,15 @@ const load = async (session) => {
   }, { appliesToContent: (...args) => transformLegacyResultSvg.appliesToContent(...args) });
   /** @type {string[][]} */
   const dialogs = [];
+  /** @type {string[]} */
+  const details = [];
   const outcome = await importSession({
     target: { files: [new Blob([JSON.stringify(session)], { type: 'application/json' })], value: 'selected' }
-  }, { transformLegacyResultSvg: port, confirmLoadRepairs: async ({ items }) => { dialogs.push(items); return true; } });
+  }, { transformLegacyResultSvg: port, confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); details.push(...dialog.details); return true; } });
   // The Legend rows: a Session 30 also lists its feature recovery, which
   // needs the diagram Worker that this node test does not run (B50).
   const legendRows = dialogs.map((items) => items.filter((line) => line.startsWith('Legend'))).filter((items) => items.length > 0);
-  return { outcome, transformed, dialogs: legendRows };
+  return { outcome, transformed, dialogs: legendRows, details };
 };
 
 // A valid, a cased and spaced, an empty, and an outside value in each mode.
@@ -89,9 +91,14 @@ const CASES = {
 // before the Load; case, outer spaces and an unset side are no row.
 const sideRows = (stored, expected, path) => (
   stored && !(typeof stored === 'string' && stored.trim() === '') && expected !== String(stored).trim().toLowerCase()
-    ? [[`Legend of a saved Result: the side "${stored}" (${path}) is not one of its mode's positions; the Result is read with ${expected}.`]]
+    ? [[`Legend of a saved Result: the side "${stored}" is not one of its mode's positions; the Result is read with ${expected}.`]]
     : []
 );
+// OV-4501: the place of the stored side is a Details line.
+const sideDetails = (stored, expected, path, details) => {
+  const listed = sideRows(stored, expected, path).length > 0;
+  assert.deepEqual(details.filter((line) => line === `${path} = "${stored}"`), listed ? [`${path} = "${stored}"`] : []);
+};
 
 // Sessions 27 to 30: no stored request, a Result without composition metadata.
 const LEGACY = {
@@ -106,11 +113,12 @@ for (const [mode, cases] of Object.entries(CASES)) {
       assert.equal(session.version, 30);
       assert.equal(session.ui.mode, mode);
       session.config.form.legend = stored;
-      const { outcome, transformed, dialogs } = await load(session);
+      const { outcome, transformed, dialogs, details } = await load(session);
       assert.equal(outcome?.status, 'ok', JSON.stringify(outcome?.error));
       assert.equal(transformed.length, 1);
       assert.equal(transformed[0].side, expected);
       assert.deepEqual(dialogs, sideRows(stored, expected, 'config.form.legend'));
+      sideDetails(stored, expected, 'config.form.legend', details);
     });
   }
 }
@@ -143,9 +151,10 @@ for (const [mode, cases] of Object.entries(METADATA_CASES)) {
       const session = fixture(CURRENT[mode]);
       assert.equal(session.renderRequest.mode, mode);
       session.results[0].content = withStoredSide(session.results[0].content, stored);
-      const { outcome, transformed, dialogs } = await load(session);
+      const { outcome, transformed, dialogs, details } = await load(session);
       assert.equal(outcome?.status, 'ok', JSON.stringify(outcome?.error));
       assert.deepEqual(dialogs, sideRows(stored, expected, 'results'));
+      sideDetails(stored, expected, 'results', details);
       if (stored === expected) {
         // A side of the mode's positions is admitted as written, unparsed.
         assert.equal(transformed.length, 0);
@@ -181,10 +190,11 @@ test('OV-672: the other mode\'s Result set reads a stored side outside its mode 
   const session = await evaluatePython('from tests.utils.two_mode_session import two_mode_session\nresult = two_mode_session()');
   assert.equal(session.otherModeResult.renderRequest.mode, 'linear');
   session.otherModeResult.results[0].content = withStoredSide(session.otherModeResult.results[0].content, 'upper_left');
-  const { outcome, transformed, dialogs } = await load(session);
+  const { outcome, transformed, dialogs, details } = await load(session);
   assert.equal(outcome?.status, 'ok', JSON.stringify(outcome?.error));
   assert.deepEqual(transformed.map(({ side, data }) => [data.mode, data.composition, side]), [['linear', null, 'bottom']]);
   assert.deepEqual(dialogs, sideRows('upper_left', 'bottom', 'otherModeResult.results'));
+  sideDetails('upper_left', 'bottom', 'otherModeResult.results', details);
 });
 
 // OV-677 (BA-D31, BA-OD118): release 0.13.0 kept its Result across a mode
@@ -201,7 +211,7 @@ for (const [name, resultMode, shownMode, drawnSide, shownLegend] of MODE_SWITCH)
   test(`OV-677: a 0.13.0 Session saved with ${shownMode} shown opens its ${resultMode} Result as ${resultMode}, laid out with ${drawnSide}`, async () => {
     const session = fixture(name);
     assert.deepEqual([session.version, session.ui.mode, session.cliInvocation.mode], [30, shownMode, resultMode]);
-    const { outcome, transformed, dialogs } = await load(session);
+    const { outcome, transformed, dialogs, details } = await load(session);
     assert.equal(outcome?.status, 'ok', JSON.stringify(outcome?.error));
     assert.deepEqual(dialogs, []);
     assert.deepEqual(transformed.map(({ side, data }) => [data.mode, side]), [[resultMode, drawnSide]]);
@@ -233,7 +243,7 @@ test('OV-677: a 0.13.0 Session saved after a mode switch without the last Genera
 test('OV-677: a blank drawn side of a Result saved after a mode switch reads as none', async () => {
   const session = fixture(MODE_SWITCH[0][0]);
   session.ui.generatedLegendPosition = '  ';
-  const { outcome, transformed, dialogs } = await load(session);
+  const { outcome, transformed, dialogs, details } = await load(session);
   assert.equal(outcome?.status, 'ok', JSON.stringify(outcome?.error));
   assert.deepEqual(dialogs, []);
   assert.deepEqual(transformed.map(({ side, data }) => [data.mode, side]), [['circular', 'none']]);
@@ -244,9 +254,10 @@ test('OV-677: a blank drawn side of a Result saved after a mode switch reads as 
 test('OV-964: an out-of-set drawn side of a Result saved after a mode switch is listed as a saved Result side', async () => {
   const session = fixture(MODE_SWITCH[1][0]);
   session.ui.generatedLegendPosition = 'upper_left';
-  const { outcome, transformed, dialogs } = await load(session);
+  const { outcome, transformed, dialogs, details } = await load(session);
   assert.equal(outcome?.status, 'ok', JSON.stringify(outcome?.error));
   assert.deepEqual(dialogs, sideRows('upper_left', 'bottom', 'ui.generatedLegendPosition'));
+  sideDetails('upper_left', 'bottom', 'ui.generatedLegendPosition', details);
   assert.deepEqual(transformed.map(({ side, data }) => [data.mode, side]), [['linear', 'bottom']]);
 });
 

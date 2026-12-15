@@ -1197,9 +1197,13 @@ test('a preserved wrap length takes Python\'s reading, and one Python refuses is
     assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
     assert.equal(state.drawingOf('linear-2').form.linear_wrap_length, read, stored);
     assert.deepEqual({ ...state.drawingOf('linear-2').unmanagedConfigOverrides }, {}, stored);
-    const items = loadDialogs.flatMap((dialog) => dialog.items).filter((item) => item.includes(WRAP));
-    assert.equal(items.length, stored === 'abc' ? 1 : 0, `${stored}: ${JSON.stringify(items)}`);
-    if (stored === 'abc') assert.ok(items[0].includes('abc'), JSON.stringify(items));
+    // OV-4501: the place is a Details line; the list line names the setting and the stored value.
+    const places = loadDialogs.flatMap((dialog) => dialog.details).filter((line) => line.includes(WRAP));
+    assert.equal(places.length, stored === 'abc' ? 1 : 0, `${stored}: ${JSON.stringify(places)}`);
+    if (stored === 'abc') {
+      assert.ok(places[0].endsWith('= "abc"'), JSON.stringify(places));
+      assert.deepEqual(loadDialogs.flatMap((dialog) => dialog.items), ['Settings: the saved value "abc" cannot be used; the default is used instead.']);
+    }
   }
 });
 
@@ -1220,8 +1224,8 @@ test('a v0.14.5 Session that stores "5kb" in its draft and request loads wrapped
     const drawing = state.activeDrawing();
     assert.equal(drawing.form.linear_wrap_length, 5000);
     assert.deepEqual({ ...drawing.unmanagedConfigOverrides }, {});
-    const items = loadDialogs.flatMap((dialog) => dialog.items).filter((item) => item.includes(WRAP));
-    assert.deepEqual(items, [], session ? 'the v0.14.5 Session' : 'its Save');
+    const places = loadDialogs.flatMap((dialog) => dialog.details).filter((line) => line.includes(WRAP));
+    assert.deepEqual(places, [], session ? 'the v0.14.5 Session' : 'its Save');
   }
 });
 

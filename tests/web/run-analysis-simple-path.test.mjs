@@ -1320,7 +1320,7 @@ test('audit-5 owner: direct simple createRunAnalysis path is worker-only and cat
   failDecorationCorrespondence = false;
   assert.equal(unmatched.status, 'error');
   assert.equal(unmatched.error.code, 'DECORATION_CONTINUITY');
-  assert.match(unmatched.error.summary, /Reset Layout.*Result 1.*title.*missing/);
+  assert.match(unmatched.error.summary, /Reset Layout.*Result 1.*Field: Plot Title.*missing/);
   assert.deepEqual(committedFeatureState(), decorationFailureState);
   assert.equal(lastAdoptedCanonical, decorationRequest);
   assert.equal(generationHistory.getUndoCount(), decorationHistoryCount);
