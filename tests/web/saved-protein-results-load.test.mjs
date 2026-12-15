@@ -92,8 +92,9 @@ test('a saved-rows step Python refuses keeps the search and lists a Load row; a 
   assert.deepEqual(workerCalls, ['storeSavedProteinResults']);
   assert.deepEqual(comparisonKinds(sessionConfig.getCommittedCanonicalSession().renderRequest), [['generatedProteinComparison', 'orthogroup']]);
   assert.deepEqual(dialogs.flatMap(({ items }) => items), [
-    'Saved diagram: the LOSAT results saved for its protein comparison (losatCache) could not be read. Click Generate to run the comparison again before you edit the diagram.'
+    'Saved diagram: the LOSAT results saved for its protein comparison could not be read. Click Generate to run the comparison again before you edit the diagram.'
   ]);
+  assert.deepEqual(dialogs.flatMap(({ details }) => details), ['losatCache']);
   setLegacySessionUpgrader(async () => { throw { code: 'HELPER_PROTOCOL', stage: 'helper', operation: 'storeSavedProteinResults' }; });
   try {
     const failed = await load(fixture('BGC0000711-BGC0000713-losatp-cli.v47'));
@@ -116,7 +117,8 @@ test('the Load dialog lists what Load could not restore of the stored request th
     assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
     assert.deepEqual(comparisonKinds(sessionConfig.getCommittedCanonicalSession().renderRequest)[0], ['precomputedProteinComparison', null]);
     const items = dialogs.flatMap((dialog) => dialog.items);
-    assert.deepEqual(items, ['Settings: 1 entry of renderRequest.layout could not be read and was dropped.']);
+    assert.deepEqual(items, ['Other saved values: 1 saved entry could not be read; it is left out.']);
+    assert.deepEqual(dialogs.flatMap((dialog) => dialog.details), ['renderRequest.layout']);
   } finally {
     setLegacySessionUpgrader(pythonLegacySessionUpgrader([], workerCalls));
   }
