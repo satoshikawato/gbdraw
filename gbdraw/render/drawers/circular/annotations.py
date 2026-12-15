@@ -585,7 +585,7 @@ class _ObstacleIndex:
         labels whose parts its letters, grown by the clearance, meet and the leader segments they meet within it.
         What stays drawn over the letters is what no later step clears: the parts of labels other than feature
         labels (feature labels make way for a region label over their letters, CIR-RGN-YIELD), and, where the drawer
-        does not back the label and no feature label makes way (``leaders_stay``), each leader line whose segments
+        does not back the label once they made way (``leaders_stay``), each leader line whose segments
         they meet, once. So a place ranks after every place where fewer labels' letters and leader lines stay,
         however many leader lines its backing hides there (OV-4448). The obstacle at index ``skip`` is not counted. With ``most``, counting stops once the cost is above it: a result
         above ``most`` is only known to be at least that."""
@@ -604,16 +604,25 @@ class _ObstacleIndex:
 
     def leaders_stay(self, label: CircularAnnotationLabel, skip: int | None = None) -> bool:
         """Whether the leader lines behind ``label``'s letters stay drawn over them: the drawer does not back the
-        label and no feature label makes way. Its letters meet another region label's letters (nothing makes way for
-        those, and a label over letters is never backed), or only leader lines run behind them and its backing is
-        refused (``backing_kept_off``). The backing holds the letters, so where it meets no label neither do they and
-        nothing is measured further. The obstacle at index ``skip`` is not counted."""
+        label. Its letters meet another region label's letters (nothing makes way for those, and a label over letters
+        is never backed), or its backing is refused (``backing_kept_off``) once only leader lines run behind them.
+        Where its letters meet a feature label's letters, the feature labels make way off the letters and the backing
+        (``_kept_letters``, CIR-RGN-YIELD) and the drawer backs the label by what is left: the other labels whose
+        letters or backing its backing meets. Where the backing meets no label, nothing refuses it: straight letters
+        lie within it, so they meet no label either and nothing is measured further; curved letters and their backing
+        are cut into chords that need not hold them, so only whether the letters meet another region label's letters
+        is measured. The obstacle at index ``skip`` is not counted."""
 
         meets = self._backing_meets(label, skip)
         if not meets:
-            return False
+            return label.arc is not None and self._meets_region_letters(label, skip)
         met = self.overlaps(label, skip)
-        return met.region_letters or bool(self.backing_kept_off(label, met, skip, meets=meets))
+        if met.region_letters:
+            return True
+        if met.feature_letters:
+            met = met._replace(feature_letters=False)
+            meets = frozenset(at for at in meets if not self._labels[at].feature)
+        return bool(self.backing_kept_off(label, met, skip, meets=meets))
 
     def backing_kept_off(
         self, label: CircularAnnotationLabel, met: _Overlaps, skip: int | None = None, *, meets: frozenset[int] | None = None
@@ -628,6 +637,17 @@ class _ObstacleIndex:
         if not met.only_leaders:
             return frozenset()
         return self._backing_meets(label, skip) if meets is None else meets
+
+    def _meets_region_letters(self, label: CircularAnnotationLabel, skip: int | None) -> bool:
+        """``overlaps(label, skip).region_letters`` alone: whether ``label``'s letters meet the letters of a label of
+        the index other than a feature label, no clearance kept; feature labels and leader lines are not measured."""
+
+        near = _grown_label_parts(label.parts, 0.0)
+        reach = union_aabbs(box for box, _ in near)
+        return reach is not None and any(
+            at != skip and not obstacle.feature and _meets_parts(near, reach, obstacle)
+            for at, obstacle in enumerate(self._labels)
+        )
 
     def _backing_meets(self, label: CircularAnnotationLabel, skip: int | None) -> frozenset[int]:
         """The labels of the index, by index, whose letters or backing ``label``'s backing, as drawn (``_backing``),
