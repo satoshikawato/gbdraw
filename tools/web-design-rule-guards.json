@@ -389,6 +389,11 @@
           "kind": "writer-map"
         },
         {
+          "path": "tests/web/track-layout-transition.test.mjs",
+          "symbol": "PENDING_WRITERS",
+          "kind": "set"
+        },
+        {
           "path": "tests/web/feature-visibility-rule-writers.test.mjs",
           "symbol": "RULE_WRITERS",
           "kind": "set-map"

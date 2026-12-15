@@ -491,6 +491,13 @@ The Gate applies these rules:
   grants the waiver by approving the authority-only pull request that adds the
   row. Rows that the base already has
   need none of these fields.
+- A guard that compares its writer list with the code exactly
+  (`tests/web/track-layout-transition.test.mjs#WRITERS`) cannot list a writer
+  before its code exists either. The authority-only pull request lists the
+  writer and also names it in the same test's `PENDING_WRITERS`, a registered
+  allowlist; the runtime pull request that adds the writer removes it from
+  `PENDING_WRITERS`, a contraction. A pending writer that the code has, or that
+  the list does not name, fails the guard.
 - A malformed registry fails closed and is Review REQUIRED.
 
 Adding a test case to a guard test is neither an expansion nor a contraction
