@@ -42,7 +42,7 @@ def _reads_its_file(record) -> bool:
 
 
 def _sequence(path: Path) -> str:
-    return str(next(SeqIO.parse(path, "genbank")).seq)
+    return str(SeqIO.read(path, "genbank").seq)
 
 
 def _fasta(tmp_path: Path) -> Path:
