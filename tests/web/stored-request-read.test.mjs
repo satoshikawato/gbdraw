@@ -707,7 +707,7 @@ test('the other diagram\'s request is read at Load: its repairs are listed, and 
   Object.assign(listed.otherModeResult.renderRequest.records[0], { bogus: true, extra: 1 });
   const first = await load(listed);
   assert.equal(first.result.status, 'ok', JSON.stringify(first.result.error));
-  assert.deepEqual(first.dialogs.flat(), ['Other saved values: 2 saved entries could not be read; they are left out.']);
+  assert.deepEqual(first.dialogs.flat(), ['Settings: 2 saved entries could not be read; they are left out.']);
   assert.deepEqual(first.details.flat(), ['otherModeResult.renderRequest.records[0] (2)']);
   const dropped = await twoMode();
   dropped.otherModeResult.renderRequest.records = [];
@@ -929,7 +929,7 @@ test('a Circular track gap below zero or not finite takes its default with a row
     assert.equal(result.status, 'ok', JSON.stringify(result.error));
     return { items: dialogs.flat(), details: details.flat() };
   };
-  const REPLACED = ['Other saved values: 1 saved value cannot be used; the default is used instead.'];
+  const REPLACED = ['Settings: 1 saved value cannot be used; the default is used instead.'];
   const replacedAt = (place, field) => [`${place}${at}[1].${field}`];
   for (const [field, stored] of [['innerGapPx', '-1'], ['outerGapPx', '-1'], ['innerGapPx', '1e400'], ['outerGapPx', '-1e400']]) {
     const shown = clone(session);

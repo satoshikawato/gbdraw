@@ -1202,7 +1202,7 @@ test('a preserved wrap length takes Python\'s reading, and one Python refuses is
     assert.equal(places.length, stored === 'abc' ? 1 : 0, `${stored}: ${JSON.stringify(places)}`);
     if (stored === 'abc') {
       assert.ok(places[0].endsWith('= "abc"'), JSON.stringify(places));
-      assert.deepEqual(loadDialogs.flatMap((dialog) => dialog.items), ['Settings: the saved value "abc" cannot be used; the default is used instead.']);
+      assert.deepEqual(loadDialogs.flatMap((dialog) => dialog.items), ['Wrap Rows: the saved value "abc" cannot be used; the default is used instead.']);
     }
   }
 });

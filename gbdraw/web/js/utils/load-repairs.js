@@ -62,6 +62,12 @@ import { limitedList, moreLine } from './limited-list.js';
  *   its settings and the input files its settings name (`withStoredResultSet`); absent: the file loads as settings
  *   only (a Session 27-50).
  * @property {number} [line] The line of a table.
+ * @property {SettingKey} [setting] The setting of the Settings panel the value is stored for, when the producer knows
+ *   it (a saved diagram's request stores settings under Python's names): the line names it (`settingName`).
+ */
+/**
+ * A setting's registry identity, `config.<section>.<field>` (`settingName`).
+ * @typedef {`config.${'form' | 'adv' | 'losat'}.${string}`} SettingKey
  */
 /**
  * A value read from a file, with what its reader could not restore.
@@ -178,10 +184,12 @@ const overwrittenLegendEdits = (repairs) => repairs.map((repair) => {
   return t('Legend: the entry stored under "{label}" sets the row "{used}", which a later edit also sets; the later edit is used and this one was dropped.', params);
 });
 
-/** The part of a path that names a drawing of a Session (`modes.<mode>.`, `drawings[i].`). */
+/** The part of a path that names a drawing of a Session (`modes.<mode>.`, or a `drawings` list entry of a Session 51). */
 const DRAWING_PREFIX = /^(?:modes\.(?:circular|linear)\.|drawings\[\d+\]\.)/;
 /** A config setting of the registry, and its key (`config.<section>.<field>`), in a path under the settings. */
 const SETTING_PATH = /^(?:form|adv|losat)\.\w+/;
+/** A saved diagram's request, or the other mode's, after the drawing prefix: its values are settings. */
+const REQUEST_PATH = /^(?:otherModeResult\.)?renderRequest(?:\.|\[|$)/;
 /**
  * The kind of a saved value outside the settings, by the shape of its path
  * after the drawing prefix: the first that matches.
@@ -196,19 +204,24 @@ const VALUE_KINDS = Object.freeze([
 ]);
 
 /**
- * The kind a saved value's line names: a config setting's on-screen name (`settingName`), else `Settings` for the
- * other settings, else a kind of edit (`VALUE_KINDS`), else other saved values. The English catalog key.
- * @param {string} path
+ * The kind a saved value's line names: a config setting's on-screen name (`settingName`; the setting the producer
+ * names, else the one the path names), else `Settings` for the other settings (a drawing's config, a configuration
+ * file, a saved diagram's request), else a kind of edit (`VALUE_KINDS`), else other saved values. The English
+ * catalog key.
+ * @param {LoadRepair} repair
  * @param {LoadedFile} file
  * @returns {string}
  */
-const valueKind = (path, file) => {
+const valueKind = ({ path, setting }, file) => {
+  const named = setting === undefined ? null : settingName(setting);
+  if (named !== null) return named;
   const at = path.replace(DRAWING_PREFIX, '');
   const settings = file === 'configuration' ? at : (/^config(?:\.|$)/.test(at) ? at.slice('config.'.length) : null);
   if (settings !== null) {
-    const setting = SETTING_PATH.exec(settings);
-    return (setting && settingName(`config.${setting[0]}`)) ?? msg('Settings');
+    const field = SETTING_PATH.exec(settings);
+    return (field && settingName(`config.${field[0]}`)) ?? msg('Settings');
   }
+  if (setting !== undefined || REQUEST_PATH.test(at)) return msg('Settings');
   return VALUE_KINDS.find(([shape]) => shape.test(at))?.[1] ?? msg('Other saved values');
 };
 
@@ -259,13 +272,13 @@ const settingLines = (repairs, file) => {
   /** @type {Map<string, LoadRepair[]>} */
   const groups = new Map();
   repairs.forEach((repair) => {
-    const key = JSON.stringify([valueKind(repair.path, file), valueEffect(repair), repair.used ?? null]);
+    const key = JSON.stringify([valueKind(repair, file), valueEffect(repair), repair.used ?? null]);
     groups.set(key, [...(groups.get(key) ?? []), repair]);
   });
   return [...groups.values()].map((group) => {
     const [first] = group;
     const count = total(group);
-    const params = { kind: tm(valueKind(first.path, file)), used: first.used ?? '', stored: first.stored ?? '' };
+    const params = { kind: tm(valueKind(first, file)), used: first.used ?? '', stored: first.stored ?? '' };
     return valueLine(valueEffect(first), count, params, count === 1 && first.stored !== undefined);
   });
 };
