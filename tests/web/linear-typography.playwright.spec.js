@@ -443,7 +443,7 @@ test('independent Linear typography follows linked, imported, and History journe
     has: page.locator('summary').filter({ hasText: 'Axis & Scale' })
   }).first();
   await axisCard.locator('summary').press('Enter');
-  const link = page.getByLabel('Link Linear scale and ruler label font sizes');
+  const link = page.getByLabel('Link Scale and Ruler Label Font Sizes', { exact: true });
   const scaleSize = page.getByLabel('Linear scale font size');
   const rulerSize = page.getByLabel('Linear ruler label font size');
 
@@ -520,7 +520,7 @@ test('independent Linear typography follows linked, imported, and History journe
   await page.locator('.card').filter({
     has: page.locator('summary').filter({ hasText: 'Axis & Scale' })
   }).first().locator('summary').press('Enter');
-  const importedLink = page.getByLabel('Link Linear scale and ruler label font sizes');
+  const importedLink = page.getByLabel('Link Scale and Ruler Label Font Sizes', { exact: true });
   await focusAfterHistoryCapture(page, importedLink);
   await importedLink.check();
   await expect(page.getByText(

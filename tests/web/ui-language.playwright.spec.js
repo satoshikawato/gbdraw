@@ -674,6 +674,47 @@ const cutHints = (page) => evaluateWithRetainedPromise(page, async () => {
   });
 });
 
+// The shown fields whose hidden hint copy (the [data-hint-width] cell beside it in its .hint-width-field, which sets the
+// field's least width) has another font size than the field: such a field is sized for a hint it does not show, too
+// wide or too narrow (OV-4419: the Preview selection toolbar's 11 px field took a 12 px copy, and Apply left its line).
+const hintCopyFonts = (page) => page.evaluate(() => [...document.querySelectorAll('.hint-width-field > [data-hint-width]')]
+  .flatMap((copy) => {
+    const field = copy.parentElement.querySelector(':scope > input');
+    if (!field || field.getClientRects().length === 0) return [];
+    const [copySize, fieldSize] = [copy, field].map((element) => getComputedStyle(element).fontSize);
+    return copySize === fieldSize ? [] : [`${field.getAttribute('aria-label') || field.placeholder}: hint copy ${copySize}, field ${fieldSize}`];
+  }));
+
+// The misses of the Preview selection toolbar's Legend name row (swatch, name field, Apply), each as "<what>: <widths>".
+// The field shows its whole hint (hintFit). Apply stays on the field's line whenever swatch, the field at its hint's
+// width (hintFit's hint plus the field's borders, padding and buttons) and Apply fit the row with its gaps; where they
+// do not, Apply goes to the line's end below (the Owner's rule for this field, 2026-12-11: the field takes its hint's
+// width, the row wraps where needed). Scrolled into the toolbar's view (the toolbar scrolls inside itself, OV-1098),
+// Apply is the element at its centre (OV-4419).
+const legendNameRow = (page) => evaluateWithRetainedPromise(page, async () => {
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const { hintFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
+  const field = document.querySelector('.feature-selection-toolbar .hint-width-field > input');
+  if (!(field instanceof HTMLInputElement)) return ['no Legend name field in the selection toolbar'];
+  const row = field.parentElement.parentElement;
+  const [swatch, apply] = [row.querySelector(':scope > input[type="color"]'), row.querySelector(':scope > button')];
+  const fit = hintFit(field);
+  if (!fit) return ['the Legend name field shows no hint'];
+  const misses = fit.cut ? [`hint "${field.placeholder}" needs ${fit.hint.toFixed(1)} px, room ${fit.room.toFixed(1)} px`] : [];
+  const width = (element) => element.getBoundingClientRect().width;
+  const gap = parseFloat(getComputedStyle(row).columnGap);
+  const need = width(swatch) + gap + (field.offsetWidth - fit.room + fit.hint) + gap + width(apply);
+  const [line, at] = [field.getBoundingClientRect(), apply.getBoundingClientRect()];
+  if (need <= width(row) && (at.top >= line.bottom || at.bottom <= line.top)) {
+    misses.push(`Apply left the field's line: the line needs ${need.toFixed(1)} px, the row has ${width(row).toFixed(1)} px`);
+  }
+  apply.scrollIntoView({ block: 'nearest' });
+  const box = apply.getBoundingClientRect();
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  if (!hit || !apply.contains(hit)) misses.push(`Apply is not hit at its centre once scrolled into view (${hit ? hit.tagName : 'nothing'} is)`);
+  return misses;
+});
+
 // The shown buttons whose label is wider than the button's content box (its width less borders and padding), each as
 // "<label> (<name>) spills <n> px". The label is the text and icons the button holds; a text cut by the shared
 // `truncate` rule (overflow hidden, ending with an ellipsis) is drawn inside its own box, so that box counts (OV-4013).
@@ -711,7 +752,8 @@ const spilledLabels = (page) => page.evaluate(() => {
 // selected and the selection's Legend name cleared, and one color rule, whose row adds a Legend name field; the app's
 // Python checks a new rule's pattern, so the rule is added once the Session has loaded), then with the File card's
 // names block shown (a File-level Organism set). A miss names the language, mode, field or button, and the hint's need
-// and room or the label's spill (OV-3901, OV-4010, OV-4013).
+// and room or the label's spill (OV-3901, OV-4010, OV-4013); every shown field's hint copy takes the field's font size
+// (OV-4419).
 test('every shown empty field shows its whole hint, and every shown button keeps its label inside its box, in every language, in Circular and Linear', async ({ page }) => {
   test.setTimeout(240_000);
   await openApp(page);
@@ -722,7 +764,7 @@ test('every shown empty field shows its whole hint, and every shown button keeps
     for (const tag of tags) {
       await menu(page).selectOption(tag);
       await expect.poll(() => pageLanguage(page)).toBe(tag);
-      cut.push(...[...await cutHints(page), ...await spilledLabels(page)].map((miss) => `${tag} ${mode} ${miss}`));
+      cut.push(...[...await cutHints(page), ...await hintCopyFonts(page), ...await spilledLabels(page)].map((miss) => `${tag} ${mode} ${miss}`));
     }
     await menu(page).selectOption('en');
     await expect.poll(() => pageLanguage(page)).toBe('en');
@@ -739,6 +781,21 @@ test('every shown empty field shows its whole hint, and every shown button keeps
   });
   await page.getByLabel('Selected feature legend name', { exact: true }).fill('');
   await cutHints(page);
+  // The Legend name row of the selection toolbar at a phone's width and at a desktop's, in every language; the menu is
+  // set at the desktop width (OV-4419).
+  const viewport = page.viewportSize();
+  for (const [width, height] of [[360, 640], [1280, 800]]) {
+    for (const tag of tags) {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await menu(page).selectOption(tag);
+      await expect.poll(() => pageLanguage(page)).toBe(tag);
+      await page.setViewportSize({ width, height });
+      cut.push(...(await legendNameRow(page)).map((miss) => `${tag} Linear ${width}x${height} Legend name row: ${miss}`));
+    }
+  }
+  await page.setViewportSize(viewport);
+  await menu(page).selectOption('en');
+  await expect.poll(() => pageLanguage(page)).toBe('en');
   await page.getByLabel('Qualifier name', { exact: true }).fill('product');
   await page.getByLabel('New color rule pattern', { exact: true }).fill('xyz');
   await page.getByRole('button', { name: 'Add color rule', exact: true }).click();
