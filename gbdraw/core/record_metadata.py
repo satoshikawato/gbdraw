@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import re
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from xml.sax.saxutils import escape
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple, TypedDict, TypeVar
@@ -52,6 +52,8 @@ class RecordOrigin:
     window_of: str | None = None
     # The length of every record of the source, each uncropped: the genome a source file is (OV-3143).
     source_file_length: int | None = None
+    # The ID of every record of the source, in source order: the records a depth file given for it may name.
+    source_record_ids: tuple[str, ...] = ()
 
 
 def held_record_origin(record: SeqRecord) -> RecordOrigin | None:
@@ -61,6 +63,20 @@ def held_record_origin(record: SeqRecord) -> RecordOrigin | None:
     if isinstance(origin, RecordOrigin) and origin.content.same_as(RecordContent(record)):
         return origin
     return None
+
+
+def input_record_ids(records: Sequence[SeqRecord]) -> tuple[str, ...]:
+    """The ID of every record of the input files of ``records``, drawn or not, in input order and once each: the
+    records of each record's source (its held origin), and the record itself (a record without one is its own
+    input)."""
+
+    ids: list[str] = []
+    for record in records:
+        origin = held_record_origin(record)
+        if origin is not None:
+            ids.extend(origin.source_record_ids)
+        ids.append(str(record.id))
+    return tuple(dict.fromkeys(ids))
 
 
 class RecordContent:

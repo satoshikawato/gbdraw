@@ -105,17 +105,30 @@ def test_a_python_input_without_a_record_is_a_coded_refusal(inputs: Path, reader
     [
         lambda: gbdraw.draw_circular([]),
         lambda: gbdraw.draw_linear([]),
+        lambda: gbdraw.draw_linear(
+            [], options=gbdraw.LinearOptions(depth_tracks=(gbdraw.DepthTrackOptions(source=()),))
+        ),
+        lambda: gbdraw.draw_linear(
+            [], options=gbdraw.LinearOptions(depth_tracks=(gbdraw.DepthTrackOptions(source="depth.tsv"),))
+        ),
+        lambda: gbdraw.draw_circular([], record_displays=[gbdraw.RecordDisplayOptions()]),
         lambda: plan_request(CircularDiagramRequest(records=())),
         lambda: plan_request(CircularBatchRequest(records=())),
         lambda: plan_request(LinearDiagramRequest(records=())),
     ],
-    ids=["draw_circular", "draw_linear", "circular-request", "circular-batch-request", "linear-request"],
+    ids=[
+        "draw_circular", "draw_linear", "draw_linear-depth-no-source", "draw_linear-depth-one-file",
+        "draw_circular-record-display", "circular-request", "circular-batch-request", "linear-request",
+    ],
 )
 def test_an_empty_record_list_is_a_coded_refusal(call) -> None:
-    """OV-4324: the Python API's empty record list is refused as an empty GenBank file is: under a code (``NO_RECORDS``
-    or another), not as an unclassified error."""
+    """OV-4324: the Python API's empty record list is refused as an empty GenBank file is, under ``NO_RECORDS``, before
+    any option or record display is read (an option that needs one value per record would otherwise fail first)."""
 
-    coded_refusal(call)
+    error, code = coded_refusal(call)
+    assert code == "NO_RECORDS"
+    # One owner of the rule (``gbdraw.api.requests.require_records``): every entry gives its message.
+    assert str(error) == "A diagram request requires at least one record input."
 
 
 # ------------------------------------------------------------------------------------------------ 1 and many

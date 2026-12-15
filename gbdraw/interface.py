@@ -77,6 +77,7 @@ from gbdraw.api.requests import (
     LinearDiagramRequest as _LinearDiagramRequest,
     RecordDisplayOptions,
     RecordInput as _RecordInput,
+    require_records as _require_records,
 )
 from gbdraw.api.render import render_to_bytes
 from gbdraw.exceptions import ExportError, ValidationError
@@ -808,6 +809,7 @@ def _records(value: RecordCollection) -> tuple[SeqRecord, ...]:
         records = tuple(value)
     except TypeError as exc:
         raise ValidationError("records must be a SeqRecord or a sequence of SeqRecord values.") from exc
+    _require_records(records)
     if not all(isinstance(record, SeqRecord) for record in records):
         raise ValidationError("Every record must be a Bio.SeqRecord.SeqRecord.")
     return records
