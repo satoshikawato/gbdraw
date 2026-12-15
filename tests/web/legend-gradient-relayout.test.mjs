@@ -80,7 +80,8 @@ for (const base of ['hepatoplasmataceae_collinear', 'majanivirus_orthogroup']) {
 
 test('OV-1741: a renamed single Linear gradient title moves its title, bar, and scale labels as Python lays them out', async () => {
   const source = vector('majanivirus_orthogroup#0', 'rename the gradient title');
-  const renamed = source.rows.find((row) => row.type === 'gradient').key;
+  // A rename keeps the row's key and draws its new name (tools/generate_legend_layout_vectors.py).
+  const renamed = source.rows.find((row) => row.type === 'gradient').name;
   const svg = parseSvg(galleryContent('majanivirus_orthogroup'));
   const titles = Array.from(svg.querySelectorAll('[data-gbdraw-role="comparison-legend"] g[data-legend-key]'))
     .map((entry) => entry.querySelector('text'));
@@ -131,7 +132,7 @@ const circularGradientSvg = (options, rows, minLabel) => {
 
 test('OV-1741: a Circular single gradient laid out again takes Python\'s title, bar, and scale-label positions', async () => {
   const source = vector('synthetic circular', 'one gradient with a title wider than its bar, left');
-  const rows = source.rows.map((row) => ({ ...row, name: row.key }));
+  const { rows } = source;
   const svg = circularGradientSvg(source.options, rows, source.expected.gradient.minLabelText);
   const actions = layOut();
   await actions.prepareLegendLayout();
@@ -148,7 +149,7 @@ test('OV-1741: a Circular single gradient laid out again takes Python\'s title, 
 
 test('OV-1741: a Circular compact gradient block laid out again takes Python\'s label, bar, and scale positions', async () => {
   const source = vector('synthetic circular', 'solid rows and two gradients, left');
-  const rows = source.rows.map((row) => ({ ...row, name: row.key }));
+  const { rows } = source;
   const gradient = source.expected.gradient;
   const svg = circularGradientSvg(source.options, rows, gradient.minLabelText);
   const actions = layOut();
@@ -210,7 +211,7 @@ for (const edit of [
     const source = vector('synthetic circular', edit);
     const rings = source.expected.rings;
     const svg = ringBlockSvg(
-      source.options, source.rows.map((row) => ({ ...row, name: row.key })), rings.minLabelText, '', rings.showCaptions
+      source.options, source.rows, rings.minLabelText, '', rings.showCaptions
     );
     const actions = layOut();
     await actions.prepareLegendLayout();
@@ -249,7 +250,7 @@ for (const edit of [
 // in color; Python's layout no longer gives that form, so the Web leaves the Legend where Python drew it.
 test('PD-OI-110: a ring block drawn with swatches (scenario revision 1) is left where Python drew it', async () => {
   const source = vector('synthetic circular', 'solid rows and rings of several colors, left');
-  const rows = source.rows.map((row) => ({ ...row, name: row.key, color: null, swatch: row.color }));
+  const rows = source.rows.map((row) => ({ ...row, color: null, swatch: row.color }));
   const svg = ringBlockSvg(source.options, rows, '90%');
   const ring = svg.querySelector('#conservation_identity_legend g[data-track-index]');
   const actions = layOut();
@@ -262,7 +263,7 @@ test('PD-OI-110: a ring block drawn with swatches (scenario revision 1) is left 
 // layout no longer gives that form, so the Web leaves the Legend where Python drew it.
 test('PD-OI-110: a one-color ring block with identity beside its band is left where Python drew it', async () => {
   const source = vector('synthetic circular', 'solid rows and one-color rings, left');
-  const svg = ringBlockSvg(source.options, source.rows.map((row) => ({ ...row, name: row.key })), '70%', '', true, 'start');
+  const svg = ringBlockSvg(source.options, source.rows, '70%', '', true, 'start');
   const ring = svg.querySelector('#conservation_identity_legend g[data-track-index]');
   const actions = layOut();
   await actions.prepareLegendLayout();
@@ -274,7 +275,7 @@ test('PD-OI-110: a one-color ring block with identity beside its band is left wh
 // gradient names its scale's ends on its entry), then one scale line per group of rows that share scale texts.
 test('the gradient rows below a ring block, of two scales, take Python\'s positions', async () => {
   const source = vector('synthetic circular', 'rings and two gradients of two scales, left');
-  const rows = source.rows.map((row) => ({ ...row, name: row.key }));
+  const { rows } = source;
   const { rings, gradient } = source.expected;
   assert.ok(rings && gradient && gradient.moreScales.length === 1);
   const text = (content, anchor = 'start') => `<text font-family="${source.options.fontFamily}" `
