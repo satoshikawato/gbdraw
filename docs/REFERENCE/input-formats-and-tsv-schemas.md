@@ -381,6 +381,10 @@ with a `product` keeps its label. A row without the third cell, or with an
 empty `feature_type` or `qualifier`, is reported as a missing value. In this
 table, cells such as `NA` and `null` are values, not blanks.
 
+A Specific-colors `qualifier_key` works in any letter case and with spaces
+around it: `Hash`, `HASH`, and `hash` between spaces name a feature as `hash`
+does, and `Product` reads the `/product` qualifier.
+
 A Specific-colors `color` is `none` (no fill), `palette` (the feature's type
 color: its palette color or Default colors entry when the figure is drawn), an
 SVG color name, all in any letter case, `#RGB`, or `#RRGGBB`. A Default colors

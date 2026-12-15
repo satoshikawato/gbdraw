@@ -221,9 +221,18 @@ def get_feature_record_location_str(
     return f"{resolved_record_id}:{position}"
 
 
+def fold_qualifier_key(key: object) -> str:
+    """The form two qualifier keys compare by: without the spaces around it, in lowercase. A key a user writes
+    (``Hash``, `` product ``) names the qualifier or pseudo-qualifier (``hash``, ``location``) whose key folds alike.
+    Fold for comparing only; the key is shown as written."""
+    return str(key).strip().lower()
+
+
 def get_qualifier_values(qualifiers: dict, qualifier_key: str) -> list[str]:
+    """The values of the first qualifier whose key folds as ``qualifier_key`` does (``fold_qualifier_key``)."""
+    wanted = fold_qualifier_key(qualifier_key)
     for key, values in qualifiers.items():
-        if str(key).lower() != str(qualifier_key).lower():
+        if fold_qualifier_key(key) != wanted:
             continue
         return normalize_qualifier_values(values)
     return []
@@ -235,7 +244,7 @@ def matches_feature_selector(
     record_location: str | None, qualifiers: dict,
 ) -> bool:
     """Exact FeatureSelector matching; callers own match cardinality."""
-    key = key.lower() if key else None
+    key = fold_qualifier_key(key) if key else None
     if key == "hash":
         return feature_hash == value
     if key in {"location", "position"}:
@@ -248,7 +257,7 @@ def matches_feature_selector(
         return any(
             value == item
             for qualifier_key, raw_values in qualifiers.items()
-            if str(qualifier_key).lower() == key
+            if fold_qualifier_key(qualifier_key) == key
             for item in normalize_qualifier_values(raw_values)
         )
     return feature_hash == value or any(
@@ -400,9 +409,15 @@ def iter_specific_color_rules(feature, color_map, record_id=None, *, selector=No
     whole of its feature ``instance`` (``ids.feature_instance``; None for a
     feature without one): a rule naming the instance colors that feature only,
     and `<id>@record-1` does not name `<id>@record-10`.
+
+    Keys compare folded (``fold_qualifier_key``; the color map is keyed so). Two qualifiers of the feature whose
+    keys fold alike are one key, read as the first of them, its values and its rank, as ``get_qualifier_values``
+    reads it.
     """
     feature_type = get_feature_type(feature)
-    qualifiers = get_feature_qualifiers(feature)
+    qualifiers: dict[str, object] = {}
+    for qualifier, raw_values in get_feature_qualifiers(feature).items():
+        qualifiers.setdefault(fold_qualifier_key(qualifier), raw_values)
     keys = ["hash", "record_location", *qualifiers, "location"]
     for rules in _iter_color_rule_sets(color_map, feature_type):
         offset = 0 if rules is color_map.get(feature_type) else len(keys)
@@ -421,7 +436,7 @@ def iter_specific_color_rules(feature, color_map, record_id=None, *, selector=No
                 value = selector.get("location") if selector is not None else get_feature_location_str(feature)
                 values = [value] if value else []
             else:
-                values = get_qualifier_values(qualifiers, key)
+                values = normalize_qualifier_values(qualifiers[key])
             rule_list = rules[key]
             candidates = rule_list.candidates([*values, *whole]) if isinstance(rule_list, ColorRuleList) else rule_list
             for rule in candidates:
@@ -454,7 +469,7 @@ def build_feature_selector_values(
 ) -> dict[str, object]:
     qualifiers: dict[str, list[str]] = {}
     for key, values in get_feature_qualifiers(feature).items():
-        normalized_key = str(key or "").strip().lower()
+        normalized_key = fold_qualifier_key(key or "")
         if not normalized_key:
             continue
         normalized_values = normalize_qualifier_values(values)
