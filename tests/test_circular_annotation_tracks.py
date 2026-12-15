@@ -2149,6 +2149,121 @@ def test_circular_region_label_cost_counts_a_leader_line_staying_over_its_letter
     assert index.conflicts(refused) == _cost(1, len(leader))
 
 
+def test_circular_region_label_place_whose_backing_a_region_label_refuses_once_feature_labels_make_way_ranks_after_a_backed_place() -> None:
+    """OV-4448, CIR-RGN-YIELD, CIR-RGN-FRONT: where a region label's letters meet a feature label's letters, the
+    feature labels make way off its letters and its backing, and the drawer then backs it by what is left: a region
+    label's letters within the backing (beyond the clearance) stay and refuse it, so the leader line behind the
+    letters stays drawn over them. The placer decided before the make-way, where the feature letters keep the label
+    unbacked anyway, and counted the leader as made way for: a place over a feature label's letters and one leader
+    line (drawn unbacked over the leader, warned) ranked before a place backed over three leader lines (clean)."""
+
+    from gbdraw.render.drawers.circular.annotations import (
+        CircularLabelObstacles,
+        CircularObstacleLabel,
+        LeaderSegment,
+        _cost,
+        _ObstacleIndex,
+    )
+
+    def box(x0: float, y0: float, x1: float, y1: float):
+        return ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+
+    far_off = box(600.0, 600.0, 610.0, 605.0)
+
+    def index(*, feature_letters: bool) -> _ObstacleIndex:
+        return _ObstacleIndex(
+            CircularLabelObstacles(
+                labels=(
+                    # Over place A's letters: the feature labels make way off them.
+                    *((CircularObstacleLabel((box(305.0, 202.0, 315.0, 205.0),), feature=True),) if feature_letters else ()),
+                    CircularObstacleLabel((far_off,), (LeaderSegment((295.0, 190.0), (295.0, 215.0), 0.5),), feature=True),
+                    # A region label's letters 0.6 px beyond place A's letters: within its 1.8 px backing only.
+                    CircularObstacleLabel((box(298.0, 207.6, 302.0, 208.2),)),
+                    # Three leader lines behind place D's letters, nothing within its backing.
+                    *(
+                        CircularObstacleLabel((far_off,), (LeaderSegment((x, 390.0), (x, 415.0), 0.5),), feature=True)
+                        for x in (293.0, 300.0, 307.0)
+                    ),
+                ),
+                clearance=0.0,
+            ),
+            outward=True,
+        )
+
+    at_a = _straight_region_label(290.0, 200.0, 310.0, 207.0)
+    at_d = _straight_region_label(290.0, 400.0, 310.0, 407.0)
+    before, after = index(feature_letters=True), index(feature_letters=False)
+    # Once the feature labels made way, the region label refuses A's backing: drawn unbacked over the leader.
+    assert before.overlaps(at_a).feature_letters and not before.overlaps(at_a).region_letters
+    assert after.backing_kept_off(at_a, after.overlaps(at_a)) == frozenset({1})
+    assert before.leaders_stay(at_a) and after.leaders_stay(at_a)
+    assert (before.conflicts(at_a), before.conflicts(at_d)) == (_cost(1, 2), _cost(0, 3))
+    assert before.conflicts(at_d) < before.conflicts(at_a)
+
+
+def test_circular_region_label_curved_letters_outside_their_backing_keep_the_leader_lines_behind_them() -> None:
+    """OV-4448, CIR-RGN-FRONT: curved letters and their backing are cut into chords of up to 5 degrees, so with no
+    gap to the mark (``label_offset`` 0) a letter part can reach a fraction of a pixel past the backing. A region
+    label's letters there keep the label unbacked, and the leader line behind its letters stays drawn over them; the
+    placer took a backing that meets nothing for letters that meet nothing and counted the leader as hidden."""
+
+    from gbdraw.layout.text_geometry import annular_sector_parts
+    from gbdraw.render.drawers.circular.annotations import (
+        CircularAnnotationLabel,
+        CircularLabelArc,
+        CircularLabelObstacles,
+        CircularObstacleLabel,
+        LeaderSegment,
+        _backing,
+        _cost,
+        _ObstacleIndex,
+    )
+
+    near, far, centre, half = 300.0, 308.0, 37.0, 11.0
+    parts = annular_sector_parts(near, far, centre, half)
+    label = CircularAnnotationLabel(
+        "r0", (), near * math.cos(math.radians(centre)), near * math.sin(math.radians(centre)), 0.0, 10.0, "#000000",
+        parts, (near, far), 0.0, far - near,
+        arc=CircularLabelArc(radius=near + 2.0, angle=centre, half_span=half + 2.0, flipped=False),
+    )
+    backing = _backing(label, outward=True).parts
+
+    def inside(point, polygon) -> bool:
+        crosses = [
+            (x2 - x1) * (point[1] - y1) - (y2 - y1) * (point[0] - x1)
+            for (x1, y1), (x2, y2) in zip(polygon, (*polygon[1:], polygon[0]))
+        ]
+        return all(cross >= 0.0 for cross in crosses) or all(cross <= 0.0 for cross in crosses)
+
+    # The point of the letters' inner chords nearest the centre that no backing part holds.
+    outside = [
+        point
+        for part in parts
+        for point in (
+            (part[0][0] + step / 200.0 * (part[3][0] - part[0][0]), part[0][1] + step / 200.0 * (part[3][1] - part[0][1]))
+            for step in range(201)
+        )
+        if not any(inside(point, polygon) for polygon in backing)
+    ]
+    px, py = min(outside, key=lambda point: math.hypot(*point))
+    sliver = ((px - 1e-4, py - 1e-4), (px + 1e-4, py - 1e-4), (px + 1e-4, py + 1e-4), (px - 1e-4, py + 1e-4))
+    turn = math.radians(centre)
+    leader = LeaderSegment((290.0 * math.cos(turn), 290.0 * math.sin(turn)), (320.0 * math.cos(turn), 320.0 * math.sin(turn)), 0.5)
+    index = _ObstacleIndex(
+        CircularLabelObstacles(
+            labels=(
+                CircularObstacleLabel((sliver,)),
+                CircularObstacleLabel((((900.0, 900.0), (910.0, 900.0), (910.0, 905.0), (900.0, 905.0)),), (leader,), feature=True),
+            ),
+            clearance=0.0,
+        ),
+        outward=True,
+    )
+    assert index.overlaps(label).region_letters and not index._backing_meets(label, None)
+    assert index.leaders_stay(label)
+    assert index.conflicts(label) == _cost(2, 2)
+
+
 def _region_label_beside_feature_letters(*, leaders: bool):
     """A 20 px region label placed along its region with a feature label's letters 3.3 px beyond the middle of its
     letters' far side, past the 3 px spacing and within its 3.6 px backing; with ``leaders``, feature leader lines
