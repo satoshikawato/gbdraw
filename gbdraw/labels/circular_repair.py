@@ -1102,6 +1102,15 @@ def _record_defects(
     return {*circular_label_defects(labels, total_length, definition_text=definition_text), *_line_defects(labels, total_length)}
 
 
+def feature_labels_can_move(labels: Sequence[CircularLabel]) -> bool:
+    """Whether the repair can move a record's feature labels ``labels``: to repair their defects
+    (``repair_circular_labels``) or to make way for region labels over their letters (``make_way_for_region_labels``,
+    CIR-RGN-YIELD). Radial and turned labels do not move, so a record with one keeps every label where it is placed;
+    the region labels over their letters read this through ``CircularLabelObstacles.feature_labels_make_way``."""
+
+    return not any(label.get("placement") == "radial" or label.get("oriented_corners") for label in labels)
+
+
 def repair_circular_labels(
     labels: Sequence[CircularLabel],
     total_length: int,
@@ -1121,7 +1130,7 @@ def repair_circular_labels(
     (``line`` defects, OV-2037).
     """
 
-    if any(label.get("placement") == "radial" or label.get("oriented_corners") for label in labels):
+    if not feature_labels_can_move(labels):
         return None
     found = record_defects(labels, total_length, definition_text) if defects is None else defects
     if found.unmovable or not 0 < found.total <= MAX_DEFECTS:
@@ -1188,7 +1197,7 @@ def make_way_for_region_labels(
     repair pushed move. Radial and turned labels do not make way.
     """
 
-    if any(label.get("placement") == "radial" or label.get("oriented_corners") for label in labels):
+    if not feature_labels_can_move(labels):
         return None
     cleared: list[int] = []
     current = [label.copy() for label in labels]

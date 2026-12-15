@@ -2264,6 +2264,51 @@ def test_circular_region_label_curved_letters_outside_their_backing_keep_the_lea
     assert index.conflicts(label) == _cost(2, 2)
 
 
+def test_circular_region_label_place_over_feature_letters_that_cannot_make_way_ranks_after_one_over_one_label() -> None:
+    """OV-4448, CIR-RGN-YIELD: radial and turned feature labels do not make way for a region label
+    (``feature_labels_make_way``), so their letters stay drawn over it, it is drawn unbacked, and the leader lines
+    behind its letters stay too. The placer took every feature label to make way: a place over two feature labels'
+    letters and a leader line ranked before a place over one region label's letters, where dev ranks it after."""
+
+    from gbdraw.labels.circular_repair import feature_labels_can_move
+    from gbdraw.render.drawers.circular.annotations import (
+        CircularLabelObstacles,
+        CircularObstacleLabel,
+        LeaderSegment,
+        _cost,
+        _ObstacleIndex,
+    )
+
+    def box(x0: float, y0: float, x1: float, y1: float):
+        return ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+
+    labels = (
+        # Two feature labels' letters over place P's letters, and a leader line behind them.
+        CircularObstacleLabel((box(292.0, 202.0, 296.0, 205.0),), feature=True),
+        CircularObstacleLabel((box(304.0, 202.0, 308.0, 205.0),), feature=True),
+        CircularObstacleLabel((box(600.0, 600.0, 610.0, 605.0),), (LeaderSegment((300.0, 190.0), (300.0, 215.0), 0.5),), feature=True),
+        # A region label's letters over place R's letters.
+        CircularObstacleLabel((box(298.0, 402.0, 302.0, 405.0),)),
+    )
+
+    def index(make_way: bool) -> _ObstacleIndex:
+        return _ObstacleIndex(
+            CircularLabelObstacles(labels=labels, clearance=0.0, feature_labels_make_way=make_way), outward=True
+        )
+
+    at_p = _straight_region_label(290.0, 200.0, 310.0, 207.0)
+    at_r = _straight_region_label(290.0, 400.0, 310.0, 407.0)
+    radial, horizontal = index(False), index(True)
+    assert radial.leaders_stay(at_p) and not horizontal.leaders_stay(at_p)
+    assert (radial.conflicts(at_p), radial.conflicts(at_r)) == (_cost(3, 3), _cost(1, 1))
+    assert (horizontal.conflicts(at_p), horizontal.conflicts(at_r)) == (_cost(0, 3), _cost(1, 1))
+    # The one rule the repair and the obstacles read.
+    assert feature_labels_can_move([{"placement": "horizontal"}]) and not feature_labels_can_move(
+        [{"placement": "horizontal"}, {"placement": "radial"}]
+    )
+    assert not feature_labels_can_move([{"placement": "horizontal", "oriented_corners": ((0.0, 0.0),)}])
+
+
 def _region_label_beside_feature_letters(*, leaders: bool):
     """A 20 px region label placed along its region with a feature label's letters 3.3 px beyond the middle of its
     letters' far side, past the 3 px spacing and within its 3.6 px backing; with ``leaders``, feature leader lines

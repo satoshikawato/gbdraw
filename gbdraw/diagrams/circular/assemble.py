@@ -87,7 +87,7 @@ from ...labels.circular import (
     x_overlap,
     y_overlap,
 )
-from ...labels.circular_repair import make_way_for_region_labels, too_close_on_one_line
+from ...labels.circular_repair import feature_labels_can_move, make_way_for_region_labels, too_close_on_one_line
 from ...labels.circular_capacity import CircularLabelCapacity, CircularLabelCapacityExceeded
 from ...labels.circular_fit import CircularDefinitionFitProbe, CircularLabelFitProbe, CircularLabelLayout
 from ...labels.circular_radial import RADIAL_GROWTH_TOLERANCE_PX
@@ -1666,7 +1666,8 @@ def _feature_label_obstacles(
 ) -> CircularLabelObstacles:
     """The record's drawn feature labels and their leaders, as the fit count sees them, for annotation labels to
     keep the label spacing from (OV-1173). A label with a leader also covers what its style draws with its letters,
-    its underline and its white box (OV-1358, the Linear rule of OV-1357)."""
+    its underline and its white box (OV-1358, the Linear rule of OV-1357). Whether they make way for a region label
+    over their letters is the repair's rule (``feature_labels_can_move``, CIR-RGN-YIELD)."""
 
     style = canvas_config.profile.label_style
     shapes = [
@@ -1684,6 +1685,7 @@ def _feature_label_obstacles(
             for label, shape, drawn in shapes
         ),
         clearance=float(canvas_config.profile.config.labels.spacing.circular),
+        feature_labels_make_way=feature_labels_can_move(labels),
     )
 
 
