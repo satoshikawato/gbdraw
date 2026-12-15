@@ -96,6 +96,21 @@
       "drawn": "rgb(128, 128, 128)"
     },
     {
+      "value": "rgb(\ud803\udd41\ud803\udd42\ud803\udd48, 128, 128)",
+      "normalized": "rgb(\ud803\udd41\ud803\udd42\ud803\udd48, 128, 128)",
+      "drawn": "rgb(128, 128, 128)"
+    },
+    {
+      "value": "rgb(128, \ud807\udf51\ud807\udf52\ud807\udf58, 128)",
+      "normalized": "rgb(128, \ud807\udf51\ud807\udf52\ud807\udf58, 128)",
+      "drawn": "rgb(128, 128, 128)"
+    },
+    {
+      "value": "rgb(128, 128, \ud807\udde1\ud807\udde2\ud807\udde8)",
+      "normalized": "rgb(128, 128, \ud807\udde1\ud807\udde2\ud807\udde8)",
+      "drawn": "rgb(128, 128, 128)"
+    },
+    {
       "value": "rgba(50%, 128, 128, 50%)",
       "normalized": "rgba(50%, 128, 128, 50%)",
       "drawn": "rgba(127.5, 128, 128, 0.5)"

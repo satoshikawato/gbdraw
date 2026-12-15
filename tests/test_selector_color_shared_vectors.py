@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 import pandas as pd
@@ -11,7 +12,7 @@ from Bio.SeqFeature import FeatureLocation, SeqFeature
 
 from gbdraw.api.diagram import resolve_feature_inputs
 from gbdraw.exceptions import ValidationError
-from gbdraw.io.colors import is_user_color, load_default_colors, read_color_table
+from gbdraw.io.colors import DECIMAL_DIGIT_ZEROS, is_user_color, load_default_colors, read_color_table
 from gbdraw.labels.filtering import get_label_text, preprocess_label_filtering
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -90,6 +91,18 @@ def test_default_colors_reject_colors_outside_the_shared_domain(entry: dict) -> 
     # OV-272: currentColor and inherit leave the domain as system colors did;
     # D-38: so do svgwrite's paint references, icc-color(), and the empty value.
     assert not is_user_color(entry["value"])
+
+
+def test_default_colors_read_every_decimal_digit_the_running_python_reads() -> None:
+    # The check and the Web read one set of digits (DECIMAL_DIGIT_ZEROS; the Web from the generated contracts), not
+    # their own Unicode version's: it holds each digit the running Python reads, with its value, in runs of ten
+    # digits 0 to 9 in a row. tests/web/color-utils.test.mjs checks the digits the JavaScript engine reads.
+    digits = {zero + value: value for zero in DECIMAL_DIGIT_ZEROS for value in range(10)}
+    assert len(digits) == 10 * len(DECIMAL_DIGIT_ZEROS)
+    for code in range(0x110000):
+        value = unicodedata.decimal(chr(code), None)
+        if value is not None or re.fullmatch(r"\d", chr(code)):
+            assert digits.get(code) == value, hex(code)
 
 
 def _resolve_default_colors(tmp_path: Path, color: str) -> object:

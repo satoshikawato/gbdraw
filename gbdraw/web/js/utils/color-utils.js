@@ -1,7 +1,9 @@
 // @ts-check
 import { namedColorHex } from './named-colors.js';
 import { t } from './i18n.js';
-import { FALLBACK_TYPE_COLOR, PALETTE_NAME_ALIASES, PYTHON_SPACE_PATTERN, TYPE_COLOR_VALUE } from '../contracts/schema.generated.js';
+import {
+  DECIMAL_DIGIT_ZEROS, FALLBACK_TYPE_COLOR, PALETTE_NAME_ALIASES, PYTHON_SPACE_PATTERN, TYPE_COLOR_VALUE,
+} from '../contracts/schema.generated.js';
 import { PYTHON_SPACES, pythonStrip } from './python-spaces.js';
 /**
  * @param {string} hex
@@ -202,10 +204,14 @@ export const isTypeColorValue = (color) => typeof color === 'string' && color.tr
 // #RRGGBBAA, or rgb()/rgba()/hsl()/hsla() that `_is_css_color_function`
 // reads, both as written without the spaces Python's str.strip() takes around
 // them (R4). Anything else is null.
-// A number as Python's float() reads it, which the domain takes (the digits of
-// any script, a "." with no digit after it), and a CSS number token (CSS
-// Syntax 3, 4.3.12), which a browser reads.
-const FLOAT_NUMBER = String.raw`[+-]?(?:\p{Nd}+(?:\.\p{Nd}*)?|\.\p{Nd}+)(?:[eE][+-]?\p{Nd}+)?`;
+// The decimal digits Python's check takes (DECIMAL_DIGIT_ZEROS, generated from
+// gbdraw/io/colors.py): ten in a row, 0 to 9, from each zero, whatever Unicode
+// version the engine knows.
+const DIGIT = `[${DECIMAL_DIGIT_ZEROS.map((zero) => `\\u{${zero.toString(16)}}-\\u{${(zero + 9).toString(16)}}`).join('')}]`;
+// A number as Python's float() reads it after its digits become ASCII digits,
+// which the domain takes (the digits of any script, a "." with no digit after
+// it), and a CSS number token (CSS Syntax 3, 4.3.12), which a browser reads.
+const FLOAT_NUMBER = String.raw`[+-]?(?:${DIGIT}+(?:\.${DIGIT}*)?|\.${DIGIT}+)(?:[eE][+-]?${DIGIT}+)?`;
 const CSS_NUMBER = String.raw`[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?`;
 const HUE_UNITS = '(?:deg|grad|rad|turn)?';
 const FLOAT_NUMBER_OR_PERCENT = new RegExp(`^${FLOAT_NUMBER}%?$`, 'u');
@@ -292,19 +298,13 @@ const cssColorFunction = (color) => {
   return { hsl, css, drawn, channels, alpha: alpha[0] ?? null };
 };
 
-// A digit of any script as Python's float() reads it: Unicode encodes the
-// decimal digits (\p{Nd}) in runs of ten, 0 to 9.
-const OTHER_DIGIT = /(?![0-9])\p{Nd}/gu;
-const DECIMAL_DIGIT = /^\p{Nd}$/u;
-/** @param {string} digit */
-const asciiDigit = (digit) => {
-  const point = /** @type {number} */ (digit.codePointAt(0));
-  let before = 0;
-  while (DECIMAL_DIGIT.test(String.fromCodePoint(point - before - 1))) before += 1;
-  return String(before % 10);
-};
+// Each digit (DIGIT) as its ASCII digit, as Python's check reads it.
+const ASCII_DIGITS = new Map(DECIMAL_DIGIT_ZEROS.flatMap((zero) => Array.from(
+  '0123456789',
+  (ascii, value) => /** @type {[string, string]} */ ([String.fromCodePoint(zero + value), ascii]),
+)));
 /** A number as float() reads it. @param {string} text */
-const floatOf = (text) => parseFloat(text.replace(OTHER_DIGIT, asciiDigit));
+const floatOf = (text) => parseFloat(Array.from(text, (character) => ASCII_DIGITS.get(character) ?? character).join(''));
 /** A number or percentage argument; a percentage is of `whole`. @param {string} text @param {number} whole */
 const cssAmount = (text, whole) => (text.endsWith('%') ? (floatOf(text.slice(0, -1)) * whole) / 100 : floatOf(text));
 // `value` within 0 and `highest`, as Python's repr() writes it without a

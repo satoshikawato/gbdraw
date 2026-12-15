@@ -26,3 +26,7 @@
 - Fixed: A Default colors table given to the Python API now takes a color name for a
   comparison gradient color, such as `pairwise_match_min` `red`, as a `-d` file does;
   before, the render stopped with "Invalid color 'red'".
+- Fixed: A Default colors `rgb()` value written with the digits of a recent script,
+  such as Garay or Kawi, is now read alike by the Web app and by the CLI on every
+  supported Python version; before, the Web app took it and the CLI could reject it at
+  Generate, depending on the Unicode version of the running Python.

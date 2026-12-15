@@ -16,6 +16,7 @@ import {
   samePaint,
   toNativeColorInputValue
 } from '../../gbdraw/web/js/utils/color-utils.js';
+import { DECIMAL_DIGIT_ZEROS } from '../../gbdraw/web/js/contracts/schema.generated.js';
 
 assert.equal(colorValueMode(null), 'auto');
 assert.equal(colorValueMode(''), 'auto');
@@ -274,6 +275,20 @@ validColors.forEach(({ value, normalized, drawn }) => {
   assert.equal(samePaint(normalized, drawn ?? normalized), true, JSON.stringify(value));
   if (drawn) assert.equal(browserColorSpelling(drawn), drawn, drawn);
 });
+// The Web reads the digits of Python's check (DECIMAL_DIGIT_ZEROS, runs of ten
+// from each zero), not the engine's: they hold every decimal digit the engine
+// knows, and the engine knows each run whole or not at all.
+{
+  /** @param {number} point */
+  const isDigit = (point) => /^\p{Nd}$/u.test(String.fromCodePoint(point));
+  for (let point = 0; point < 0x110000; point += 1) {
+    if (isDigit(point)) assert.ok(DECIMAL_DIGIT_ZEROS.some((zero) => zero <= point && point <= zero + 9), point.toString(16));
+  }
+  DECIMAL_DIGIT_ZEROS.forEach((zero) => {
+    const known = Array.from({ length: 10 }, (_, value) => isDigit(zero + value));
+    assert.ok(known.every((each) => each === known[0]), zero.toString(16));
+  });
+}
 // The swatch a view draws is the paint the figure draws.
 assert.equal(colorSwatchView('rgba(50%, 128, 128, 50%)').fill, 'rgba(127.5, 128, 128, 0.5)');
 assert.equal(colorSwatchView('rgba(50%, 128, 128, 50%)').label, 'rgba(50%, 128, 128, 50%)');

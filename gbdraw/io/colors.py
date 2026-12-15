@@ -194,8 +194,27 @@ def named_color_hex(color_name: str) -> str | None:
 _HEX_COLOR = re.compile(r"#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})")
 # The function name in ASCII letters of any case: no other letter a case-insensitive match takes (U+017F for "s").
 _COLOR_FUNCTION = re.compile(r"(rgba?|hsla?)\((.*)\)", re.IGNORECASE | re.DOTALL | re.ASCII)
-# A number as float() reads it, which the domain takes (the digits of any script, a "." with no digit after it) ...
-_FLOAT_NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+# The decimal digits a color function's numbers take: ten in a row, 0 to 9, from each of these zeros. They are the
+# decimal digits of Unicode 17.0, which hold those of every Python gbdraw supports (3.10: Unicode 13.0) and of the
+# pinned Node, so the check and the Web (the generated contracts) read one set whatever Unicode version runs.
+DECIMAL_DIGIT_ZEROS: frozenset[int] = frozenset(
+    {
+        0x30, 0x660, 0x6F0, 0x7C0, 0x966, 0x9E6, 0xA66, 0xAE6, 0xB66, 0xBE6,
+        0xC66, 0xCE6, 0xD66, 0xDE6, 0xE50, 0xED0, 0xF20, 0x1040, 0x1090, 0x17E0,
+        0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90, 0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620,
+        0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0xFF10, 0x104A0, 0x10D30, 0x10D40,
+        0x11066, 0x110F0, 0x11136, 0x111D0, 0x112F0, 0x11450, 0x114D0, 0x11650, 0x116C0, 0x116D0,
+        0x116DA, 0x11730, 0x118E0, 0x11950, 0x11BF0, 0x11C50, 0x11D50, 0x11DA0, 0x11DE0, 0x11F50,
+        0x16130, 0x16A60, 0x16AC0, 0x16B50, 0x16D70, 0x1CCF0, 0x1D7CE, 0x1D7D8, 0x1D7E2, 0x1D7EC,
+        0x1D7F6, 0x1E140, 0x1E2F0, 0x1E4F0, 0x1E5F1, 0x1E950, 0x1FBF0,
+    }
+)
+_DIGIT = "[" + "".join(f"{chr(zero)}-{chr(zero + 9)}" for zero in sorted(DECIMAL_DIGIT_ZEROS)) + "]"
+# Each digit as its ASCII digit: float() reads only the digits of the running Python's Unicode version.
+_ASCII_DIGITS = {zero + value: ord("0") + value for zero in DECIMAL_DIGIT_ZEROS for value in range(10)}
+# A number as float() reads it after _ASCII_DIGITS, which the domain takes (the digits of any script, a "." with no
+# digit after it) ...
+_FLOAT_NUMBER = rf"[+-]?(?:{_DIGIT}+(?:\.{_DIGIT}*)?|\.{_DIGIT}+)(?:[eE][+-]?{_DIGIT}+)?"
 # ... and a CSS number token (CSS Syntax 3, 4.3.12), which a browser reads.
 _CSS_NUMBER = r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
 _HUE_UNITS = r"(?:deg|grad|rad|turn)?"
@@ -233,7 +252,8 @@ def _color_function(text: str) -> _ColorFunction | None:
     commas, rgb() channels of one kind (all numbers or all percentages) and hsl() saturation and lightness in
     percent. CairoSVG (the PNG, PDF, EPS and PS export) reads rgb() with three and rgba() with four
     comma-separated channels (``cairosvg_reads``) through float(), which also takes the other numbers and spaces
-    of the domain. No output draws hsl() that CSS does not read.
+    of the domain (gbdraw writes their digits as ASCII digits, ``_comma_rgb``). No output draws hsl() that CSS does
+    not read.
     """
 
     match = _COLOR_FUNCTION.fullmatch(text)
@@ -278,10 +298,16 @@ def _is_css_color_function(text: str) -> bool:
 _HUE_DEGREES = {"": 1.0, "deg": 1.0, "grad": 0.9, "rad": 180 / math.pi, "turn": 360.0}
 
 
-def _amount(text: str, whole: float) -> float:
-    """A number or percentage argument as float() reads it; a percentage is of ``whole``."""
+def _number(text: str) -> float:
+    """A number of the domain (``_FLOAT_NUMBER``), its digits read as their ASCII digits."""
 
-    return float(text[:-1]) * whole / 100 if text.endswith("%") else float(text)
+    return float(text.translate(_ASCII_DIGITS))
+
+
+def _amount(text: str, whole: float) -> float:
+    """A number or percentage argument (``_number``); a percentage is of ``whole``."""
+
+    return _number(text[:-1]) * whole / 100 if text.endswith("%") else _number(text)
 
 
 def _css_number(value: float, highest: float) -> str:
@@ -302,7 +328,7 @@ def _comma_rgb(function: _ColorFunction, *, mixed_kinds: bool) -> str:
     if function.hsl:
         hue = _FLOAT_HUE_PARTS.fullmatch(function.channels[0])
         assert hue is not None  # _color_function read it
-        degrees = float(hue.group(1)) * _HUE_DEGREES[hue.group(2).lower()]
+        degrees = _number(hue.group(1)) * _HUE_DEGREES[hue.group(2).lower()]
         saturation, lightness = (min(max(_amount(part, 100) / 100, 0.0), 1.0) for part in function.channels[1:])
         rgb = colorsys.hls_to_rgb((degrees % 360) / 360, lightness, saturation)
         channels = [_css_number(channel * 255, 255) for channel in rgb]
@@ -310,7 +336,7 @@ def _comma_rgb(function: _ColorFunction, *, mixed_kinds: bool) -> str:
         percent = [channel.endswith("%") for channel in function.channels]
         keep = mixed_kinds or len(set(percent)) == 1
         channels = [
-            _css_number(float(channel[:-1]), 100) + "%" if keep and kind else _css_number(_amount(channel, 255), 255)
+            _css_number(_number(channel[:-1]), 100) + "%" if keep and kind else _css_number(_amount(channel, 255), 255)
             for channel, kind in zip(function.channels, percent)
         ]
     alpha = [_css_number(_amount(part, 1), 1) for part in function.alpha]
