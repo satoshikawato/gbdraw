@@ -23,6 +23,7 @@ from gbdraw.features.colors import (
     build_default_color_map,
     color_identity,
     color_rule_row_id,
+    drawn_rule,
     feature_type_color,
     legend_rule_use,
     other_feature_row_name,
@@ -775,8 +776,9 @@ class FeatureLegendRows:
         selector (None: no rule)."""
 
         used, default_types = legend_rule_use(
-            (feature_type, None if winner is None else rule_use(feature_type, winner[1], winner[2], palette),
-             None if winner is None else rule_row_id(winner, feature_type))
+            (feature_type,
+             None if winner is None else drawn_rule(feature_type, winner[1], winner[2], palette,
+                                                    rule_row_id(winner, feature_type)))
             for feature_type, winner in drawn
         )
         return cls(
