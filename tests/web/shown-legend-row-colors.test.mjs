@@ -22,12 +22,26 @@ globalThis.document = { createElement: () => ({ click: () => {} }) };
 globalThis.CSS = { escape: (value) => String(value) };
 installFakeSvgDom();
 
-const { createShownLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
+const { createShownLegendRowColors, displayedLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
 const { featureIdentityKeyOf } = await import('../../gbdraw/web/js/services/feature-placement.js');
 
 const { ref, shallowRef, reactive } = Vue;
 const legendSvg = () => svgOf([row('CDS', '#84b9ec', 0), row('tRNA', '#ddce76', 20)]);
-const mounted = (svg) => ({ querySelector: (selector) => (selector === 'svg' ? svg : null) });
+// What the colors read of the displayed Result, counted: each read of Python's Legend from a mounted
+// surface, and each pass over the read features (`drawnFeaturesOf` materializes the drawn ones).
+const reads = { legend: 0, features: 0 };
+const mounted = (svg) => ({ querySelector: (selector) => (selector === 'svg' ? (reads.legend += 1, svg) : null) });
+class CountedFeatures extends Array {
+  [Symbol.iterator]() { reads.features += 1; return super[Symbol.iterator](); }
+}
+const counted = (items) => CountedFeatures.from(items);
+/** The reads `change` makes until the colors are read again. */
+const readsOf = (change, read) => {
+  const before = { ...reads };
+  change();
+  read();
+  return { legend: reads.legend - before.legend, features: reads.features - before.features };
+};
 const entries = () => [
   { caption: 'CDS', originalCaption: 'CDS', featureIds: [] },
   { caption: 'tRNA', originalCaption: 'tRNA', featureIds: [] }
@@ -41,8 +55,10 @@ const drawingOf = () => ({
   legendColorOverrides: reactive({}), manualSpecificRules: reactive([]), featureOverrides: reactive({}),
   featureVisibilityManualRules: reactive([])
 });
-const metadataOf = () => ({
-  renderedFeatureIdentities: { renderedIds: new Set(['f1', 'f2']) }, legendRowFacts: { suppressed: new Set() }
+// A new Result's committed metadata keeps the rendered IDs' Set when Python drew the same features.
+const RENDERED_IDS = new Set(['f1', 'f2']);
+const metadataOf = (renderedIds = RENDERED_IDS) => ({
+  renderedFeatureIdentities: { renderedIds }, legendRowFacts: { suppressed: new Set() }
 });
 
 const fixture = () => {
@@ -52,7 +68,7 @@ const fixture = () => {
   const tracks = shallowRef([]);
   const state = {
     svgContent: ref('<svg>first</svg>'), svgContainer: shallowRef(mounted(legendSvg())),
-    displayedResultMetadata: () => metadata.value, extractedFeatures: shallowRef(features),
+    displayedResultMetadata: () => metadata.value, extractedFeatures: shallowRef(counted(features)),
     paletteDefinitions: ref({ default: { CDS: '#111111', tRNA: '#222222' } }), appliedPaletteName: ref('default'),
     appliedPaletteColors: ref({}), originalLegendOrder: ref(['CDS', 'tRNA']),
     originalLegendColors: ref({ CDS: '#84b9ec', tRNA: '#ddce76' }), activeDrawing: () => active.value
@@ -118,4 +134,55 @@ test('each value the colors are derived from derives them again', () => {
   derivesAgain('the drawing shown', () => { active.value = drawingOf(); });
   derivesAgain('no Result', () => { state.svgContent.value = ''; });
   assert.deepEqual(shown(), ['#84b9ec', '#ddce76'], 'Python\'s swatches without a displayed Result');
+});
+
+test('an edit reads the drawn features once and Python\'s Legend once per surface', () => {
+  const { drawing, metadata, state, colors } = fixture();
+  const read = () => colors.value;
+  read();
+  // A label text edit with Auto Reflow on, read as the page reads it between the steps of its Result:
+  // the feature's draft row, the new Result text, its metadata, its mounted surface, the Legend lists.
+  const edit = () => {
+    const key = featureIdentityKeyOf(features[0]);
+    const steps = [
+      () => { drawing.featureOverrides[key] = { labelText: `dnaA ${reads.features}` }; },
+      () => { state.svgContent.value = `<svg>${reads.features}</svg>`; },
+      () => { metadata.value = metadataOf(); },
+      () => { state.svgContainer.value = mounted(legendSvg()); },
+      () => {
+        drawing.legendEntries.value = entries();
+        drawing.dormantLegendEntries.value = [];
+        state.originalLegendOrder.value = ['CDS', 'tRNA'];
+      }
+    ];
+    for (const step of steps) { step(); read(); }
+  };
+  assert.deepEqual(readsOf(edit, read), { legend: 1, features: 1 }, 'one pass over the features, one read of the new surface');
+  assert.deepEqual(readsOf(() => { metadata.value = metadataOf(); }, read), { legend: 0, features: 0 }, 'equal metadata reads neither');
+});
+
+test('a change of what the features or Python\'s Legend are read from reads them again', () => {
+  const { drawing, active, metadata, state, colors } = fixture();
+  const read = () => colors.value;
+  read();
+  /** @type {Array<[string, () => void, { legend: number, features: number }]>} */
+  const cases = [
+    ['a hidden feature', () => { drawing.featureOverrides[featureIdentityKeyOf(features[1])] = { featureVisibility: 'off' }; }, { legend: 0, features: 1 }],
+    ['new read features', () => { state.extractedFeatures.value = counted(features); }, { legend: 0, features: 1 }],
+    ['other rendered IDs', () => { metadata.value = metadataOf(new Set(['f1'])); }, { legend: 0, features: 1 }],
+    ['a Legend row Python drew', () => { state.svgContainer.value = mounted(svgOf([row('CDS', '#84b9ec', 0)])); }, { legend: 1, features: 0 }],
+    ['the drawing shown', () => { active.value = drawingOf(); }, { legend: 0, features: 1 }],
+    ['no Result', () => { state.svgContent.value = ''; }, { legend: 0, features: 0 }],
+    ['a Result again', () => { state.svgContent.value = '<svg>again</svg>'; }, { legend: 1, features: 1 }],
+    ['a palette color', () => { state.appliedPaletteColors.value = { CDS: '#333333' }; }, { legend: 0, features: 0 }]
+  ];
+  for (const [what, change, expected] of cases) {
+    assert.deepEqual(readsOf(change, read), expected, what);
+    const direct = displayedLegendRowColors(state, active.value, []);
+    assert.deepEqual(
+      active.value.legendEntries.value.map((entry) => colors.value.listed(entry)),
+      active.value.legendEntries.value.map((entry) => direct.listed(entry)),
+      `${what}: the colors the one-call reader derives`
+    );
+  }
 });
