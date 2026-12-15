@@ -3144,7 +3144,9 @@ def test_a_region_label_move_ends_past_the_labels_it_meets_whatever_the_gap(gap:
         "a", "Label", 50.0, -10.0, "middle", 10.0, "#000", Aabb(10.0, -15.0, 90.0, -5.0), ((0.0, 100.0),), -0.3
     )
     obstacles = [LabelObstacle(Aabb(0.0, -14.0, 100.0, -4.0), (0, "region", 0))]
-    moved = _past_region_labels(label, 0.0, obstacles, gap, above=True, may_back=may_back, record_index=0)
+    moved = _past_region_labels(
+        label, 0.0, obstacles, gap, above=True, may_back=may_back, record_index=0, own_x=label.x
+    )
 
     # One move up past the label it met (ink boxes are slot-local; the origin is 0).
     assert moved is not None and moved.ink.max_y == pytest.approx(-14.0 - max(gap, 1.8 if may_back else 0.0))
