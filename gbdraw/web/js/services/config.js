@@ -87,7 +87,8 @@ import {
 } from './feature-visibility.js';
 import { canonicalFeatureOverrides, featureDraftMap, featureIdentityKeyOf } from './feature-placement.js';
 import { ANNOTATION_TARGET_MIGRATION_NOTICE, migrateSessionFeaturePlacements } from './feature-edit-migration.js';
-import { buildSessionFeatureRecoveryPlan } from './session-feature-recovery.js';
+import { buildSessionFeatureRecoveryPlan, withSavedDrawnRecordIndexes } from './session-feature-recovery.js';
+/** @import { RecoveryFeatureState } from './session-feature-recovery.js' */
 import {
   adoptPromotedPreservedOverrides,
   applyLiveSettingWrites,
@@ -9017,6 +9018,10 @@ const importSessionDocument = async (e, options = {}) => {
       if (legacyFeatureRecoveryPlan?.status === 'unrecoverable' || legacyFeatureRecoveryPlan?.status === 'failed') {
         repairs.push(loadRepair({ code: 'feature-recovery-failed', path: 'features', effect: 'dropped' }));
       }
+      // The saved rows Load installs, each under its drawn record (OV-4434): the rows of a Load that does not read the
+      // sources again. Rows the plan read again replace them (`applySessionFeatureRecoveryPlan`).
+      features = withSavedDrawnRecordIndexes(/** @type {RecoveryFeatureState} */ (features),
+        { mode: generatedMode, fileCount: projectedFiles.linearSeqs.length });
     }
     // Each drawing's draft (PD-OI-090, plan 4.1) is its part of the 50
     // document (a Session 27-44's part is Python's conversion of it).

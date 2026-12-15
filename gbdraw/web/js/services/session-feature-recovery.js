@@ -1038,12 +1038,64 @@ const isClickReadyValidation = (validation) =>
  * row. Such rows are not click-ready: Load reads the sources again, and the features read again name their drawn
  * record (`withDrawnRecordIndexes`, D5-35). A Circular extraction names no drawn inputs, so reading it again would
  * not resolve such a row.
- * @param {FeatureRecoverySnapshot | null | undefined} snapshot
+ * @param {Pick<FeatureRecoverySnapshot, 'mode' | 'featureState'> | null | undefined} snapshot
  */
 const savedLinearRecordIndexConflict = (snapshot) => snapshot?.mode === 'linear'
   && [snapshot.featureState?.extractedFeatures, snapshot.featureState?.biologicalFeatures].some((features) => (
     Array.isArray(features) && features.some((feature) => !nonnegativeIntegerAliasStatus(feature, RECORD_INDEX_KEYS).valid)
   ));
+
+/**
+ * The drawn records of a Linear Session 27-39 in drawing order, read from the Session's record list
+ * (`featureRecordIds`). Its writer (the Linear extraction of those versions) listed each drawn record as
+ * `File <n>: <record id>`, File by File and in each File's record order, so the list holds which File drew each
+ * record: the one per-File record count such a Session holds without its inputs. The rows are then placed by their
+ * own identity, their File (`fileIdx`) and record within it (`record_idx`); the record id is not matched. null when the
+ * Session is inconsistent: an entry not in that form or naming a File the Session does not hold, or a row naming a
+ * record the list does not hold.
+ * @param {RecoveryFeatureState} featureState
+ * @param {number} fileCount
+ * @returns {FeatureRecordInput[] | null}
+ */
+const savedLinearRecordInputs = (featureState, fileCount) => {
+  const listed = Array.isArray(featureState.featureRecordIds) ? featureState.featureRecordIds : [];
+  const filesOfRecords = listed.map((entry) => {
+    const match = /^File ([1-9][0-9]*): /.exec(typeof entry === 'string' ? entry : '');
+    return match ? Number(match[1]) - 1 : -1;
+  });
+  if (filesOfRecords.some((fileIdx) => fileIdx < 0 || fileIdx >= fileCount)) return null;
+  /** @type {number[]} */
+  const counts = Array.from({ length: fileCount }, () => 0);
+  const recordInputs = filesOfRecords.map((fileIdx) => ({ fileIdx, recordIdx: counts[fileIdx]++ }));
+  const placed = [...(featureState.extractedFeatures ?? []), ...(featureState.biologicalFeatures ?? [])].every((feature) => {
+    const input = nonnegativeIntegerAliasStatus(feature, INPUT_INDEX_KEYS);
+    const record = nonnegativeIntegerAliasStatus(feature, RECORD_WITHIN_INPUT_KEYS);
+    if (!input.supplied || !record.supplied) return true;
+    return input.value !== null && record.value !== null && input.value < fileCount && record.value < counts[input.value];
+  });
+  return placed ? recordInputs : null;
+};
+
+/**
+ * The feature rows a Linear Session 27-39 saved, as Load installs them when it does not read the sources again (it
+ * cannot, or the read failed): each row under its drawn record index, which the Features list's record picker and
+ * filter read (OV-4434). Such a row saved its File and its record within it (`savedLinearRecordIndexConflict`); the
+ * Session's record list gives each its drawn record (`savedLinearRecordInputs`), and the reader of the rows read
+ * again converts them (`withDrawnRecordIndexes`). When the Session is inconsistent and the rows cannot be placed, the
+ * record list is dropped: the Features list then lists every row under no record picker, rather than another record's
+ * rows under a record. Rows that name one record index each are returned as saved.
+ * @template {RecoveryFeatureState} S
+ * @param {S} featureState
+ * @param {{ mode: string, fileCount: number }} drawing The drawing's mode and its number of Files.
+ * @returns {S}
+ */
+export const withSavedDrawnRecordIndexes = (featureState, { mode, fileCount }) => {
+  if (!savedLinearRecordIndexConflict({ mode, featureState })) return featureState;
+  const recordInputs = savedLinearRecordInputs(featureState, fileCount);
+  return recordInputs === null
+    ? { ...featureState, featureRecordIds: [] }
+    : withDrawnRecordIndexes(featureState, extractedFeatureReader({ recordInputs }));
+};
 
 // The plan reads the feature rows a Session 27-39 stored (its Results have no
 // catalog). Such a row stored its sequences and no catalog identity: the rows

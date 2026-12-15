@@ -8,7 +8,8 @@ import {
   createOrthogroupFeatureProjection
 } from './orthogroup-feature-metadata.js';
 import { locationPartBound } from './feature-utils.js';
-import { catalogUnitRecords } from './linear-units.js';
+import { catalogUnitPlaces, catalogUnitRecords } from './linear-units.js';
+/** @import { LinearUnitPlace } from './linear-units.js' */
 import { toRaw } from '../utils/vue-raw.js';
 import {
   recordSessionLifecycleEvent,
@@ -171,8 +172,9 @@ export { FEATURE_CATALOG_SCHEMA };
  * @property {CatalogFeatureProjection[]} extractedFeatures
  * @property {CatalogFeatureProjection[]} biologicalFeatures
  * @property {string[]} featureRecordIds Each drawn record's ID, by drawn record index (`record_idx`).
- * @property {string[]} featureRecordKeys The request record key each drawn record index draws: a record drawn in
- *   windows under each of its units. The Features list names a Linear record by it (OV-4400).
+ * @property {LinearUnitPlace[]} featureRecordPlaces Where each drawn record index lies: the request record key it
+ *   draws, and its window number when the record is drawn in several windows (`catalogUnitPlaces`). The Features list
+ *   names a Linear record by it (OV-4400).
  * @property {number} selectedFeatureRecordIdx
  * @property {CatalogOrthogroupRow[]} orthogroups
  * @property {CatalogOrthogroupRow[]} collinearGroups
@@ -217,10 +219,10 @@ export { FEATURE_CATALOG_SCHEMA };
 
 /**
  * The state one admission traversal builds up while it walks the catalog items.
- * @typedef {Omit<FeatureCatalogFeatureState, 'featureRecordIds' | 'featureRecordKeys' | 'selectedFeatureRecordIdx' | 'featureOrthogroupIndex'> & {
+ * @typedef {Omit<FeatureCatalogFeatureState, 'featureRecordIds' | 'featureRecordPlaces' | 'selectedFeatureRecordIdx' | 'featureOrthogroupIndex'> & {
  *   mode: string,
  *   recordKeys: string[],
- *   recordKeyOfUnit: Map<string, string>,
+ *   recordPlaceOfUnit: Map<string, LinearUnitPlace>,
  *   recordIndexByKey: Map<string, number>,
  *   publicRecordIdByKey: Map<string, string>,
  *   orthogroupProjection: {
@@ -642,17 +644,19 @@ const catalogRecordUnits = (item, recordKeys) => {
 /**
  * The record index of each record a catalog item's rows name: the index of its first drawn unit in the item, as
  * Python writes its rows. A record drawn in windows enters the catalog's record index under that unit's index there,
- * and each of its units names it in `recordKeyOfUnit` (the record a drawn index draws, OV-4400).
+ * and each of its units names its place in `recordPlaceOfUnit` (the record a drawn index draws, OV-4400, and its
+ * window, `catalogUnitPlaces`).
  * @param {Map<string, number[]>} recordUnits `catalogRecordUnits`
  * @param {readonly string[]} recordKeys
- * @param {Pick<CatalogAdmissionContext, 'recordIndexByKey' | 'recordKeyOfUnit'>} context
+ * @param {unknown} windowOf The item's `windowOf`, which `catalogRecordUnits` validated.
+ * @param {Pick<CatalogAdmissionContext, 'recordIndexByKey' | 'recordPlaceOfUnit'>} context
  * @returns {Map<string, number>}
  */
-const itemRecordIndexes = (recordUnits, recordKeys, context) => {
+const itemRecordIndexes = (recordUnits, recordKeys, windowOf, context) => {
   const indexes = new Map([...recordUnits].map(([recordKey, units]) => [recordKey, units[0]]));
-  recordUnits.forEach((units, recordKey) => units.forEach((unit) => {
-    if (!context.recordKeyOfUnit.has(recordKeys[unit])) context.recordKeyOfUnit.set(recordKeys[unit], recordKey);
-  }));
+  catalogUnitPlaces({ items: [{ recordKeys, windowOf }] }).forEach((place, unitKey) => {
+    if (!context.recordPlaceOfUnit.has(unitKey)) context.recordPlaceOfUnit.set(unitKey, place);
+  });
   indexes.forEach((unitIndex, recordKey) => {
     if (!context.recordIndexByKey.has(recordKey)) {
       context.recordIndexByKey.set(recordKey, /** @type {number} */ (context.recordIndexByKey.get(recordKeys[unitIndex])));
@@ -706,7 +710,7 @@ function* validateAndProjectCatalogItem(item, result, resultIndex, context) {
     }
   });
   const recordUnits = catalogRecordUnits(item, recordKeys);
-  itemRecordIndexes(recordUnits, recordKeys, context);
+  itemRecordIndexes(recordUnits, recordKeys, item.windowOf, context);
   // Schema 6 stores no sequence (a promoted older catalog dropped them), nor what an export's match spans read.
   if (Object.prototype.hasOwnProperty.call(item, 'sequenceSources') || Object.prototype.hasOwnProperty.call(item, 'matchSpanReads')) {
     throw catalogError();
@@ -1054,7 +1058,7 @@ function* catalogAdmissionSteps(
   const context = {
     mode: normalizedMode,
     recordKeys: [],
-    recordKeyOfUnit: new Map(),
+    recordPlaceOfUnit: new Map(),
     recordIndexByKey: new Map(),
     publicRecordIdByKey: new Map(),
     extractedFeatures: [],
@@ -1090,15 +1094,16 @@ function* catalogAdmissionSteps(
   }
 
   context.scalarMetrics.recordCount = context.recordKeys.length;
-  const featureRecordKeys = context.recordKeys.map((unitKey) => context.recordKeyOfUnit.get(unitKey) ?? unitKey);
-  const featureRecordIds = featureRecordKeys.map((recordKey) => context.publicRecordIdByKey.get(recordKey) || recordKey);
+  const featureRecordPlaces = context.recordKeys.map((unitKey) => context.recordPlaceOfUnit.get(unitKey)
+    ?? { recordKey: unitKey, window: null });
+  const featureRecordIds = featureRecordPlaces.map(({ recordKey }) => context.publicRecordIdByKey.get(recordKey) || recordKey);
   const featureOrthogroupIndex = orthogroupProjection.index;
   const scalarMetrics = Object.freeze({ ...context.scalarMetrics });
   const featureState = {
     extractedFeatures: context.extractedFeatures,
     biologicalFeatures: context.biologicalFeatures,
     featureRecordIds,
-    featureRecordKeys,
+    featureRecordPlaces,
     selectedFeatureRecordIdx: 0,
     orthogroups: context.orthogroups,
     collinearGroups: context.collinearGroups,
@@ -1499,8 +1504,8 @@ export const catalogNameIndex = (catalog) => {
 // rendered feature of each source identity the Result draws. `results` is the
 // Result list the admission matches by name (the state's by default). `mode`
 // is the mode of the drawing that owns the Result, given by the caller that
-// holds that drawing; it scopes the catalog's rows to it. `recordKeys` is the
-// admission's `featureRecordKeys`: the record key of each drawn record index.
+// holds that drawing; it scopes the catalog's rows to it. `recordPlaces` is the
+// admission's `featureRecordPlaces`: where each drawn record index lies.
 /**
  * The state fields this module reads; the app state and a drawing satisfy it.
  * @typedef {object} CatalogStateView
@@ -1527,7 +1532,7 @@ export const resultCatalogFeatures = (state, mode, resultIndex = state?.selected
       biological: admission.biologicalFeaturesByResult[index] || [],
       rendered,
       renderedByIdentity: admission.renderedByIdentityByResult[index] || new Map(),
-      recordKeys: admission.featureRecordKeys
+      recordPlaces: admission.featureRecordPlaces
     } : null;
   } catch {
     return null;

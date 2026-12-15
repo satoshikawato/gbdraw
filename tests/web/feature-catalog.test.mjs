@@ -786,9 +786,9 @@ test('linear catalog state uses global record indexes and lists each record by i
   );
 
   // The Features list names the records (`featureRecordLabels` in state.js, OV-4400); the catalog gives their IDs
-  // and record keys by drawn record index, and no row carries a display name.
+  // and places (record key and window) by drawn record index, and no row carries a display name.
   assert.deepEqual(state.featureRecordIds, ['duplicated-accession', 'second-accession']);
-  assert.deepEqual(state.featureRecordKeys, ['record-instance-a', 'record-instance-b']);
+  assert.deepEqual(state.featureRecordPlaces, [{ recordKey: 'record-instance-a', window: null }, { recordKey: 'record-instance-b', window: null }]);
   assert.deepEqual(
     state.extractedFeatures.map((feature) => ({
       recordIdx: feature.record_idx,
@@ -845,7 +845,7 @@ test('circular batch catalog state rebases item-local record indexes globally', 
     state.extractedFeatures.map((feature) => feature.record_idx),
     [0, 1]
   );
-  assert.deepEqual(state.featureRecordKeys, ['record-instance-a', 'record-instance-b']);
+  assert.deepEqual(state.featureRecordPlaces, [{ recordKey: 'record-instance-a', window: null }, { recordKey: 'record-instance-b', window: null }]);
 });
 
 test('one catalog admission produces identities, indexes, scalar footprint, and zero secondary traversal', () => {
