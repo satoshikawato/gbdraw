@@ -662,6 +662,12 @@ def _make_way(
     rows asked for, the region labels at their next places): it meets such a
     label only where its letters meet the place asked for, and moves a feature
     label on from there, so a feature label has one row in a proposal. A
+    request measures ``label`` by what the next assembly draws once those
+    feature labels moved: where that assembly cannot place it clear along its
+    span (``_choose_candidate``), what it covers at its place
+    (``_next_footprint``: its backing where it rests on leader lines), and
+    the feature labels whose letters that meets make way for it too, each
+    once (one met again, or anything else met, leaves no way). A
     way found here that moves no feature label to a new row and leaves ``label``
     on leader lines there is a request only where the next assembly's backing
     test passes in ``next_view`` (its backing covers nothing there but those
@@ -703,10 +709,13 @@ def _make_way(
             assert source_feature_index is not None
             rows.append(FeatureLabelRow(record.record_index, source_feature_index, row))
             new_row = new_row or room
-        if not past_requests:
+        # A request is measured by what the next assembly draws once these labels moved: nothing more where that
+        # assembly places the label clear along its span, else its backing where it rests on leader lines there,
+        # which the feature labels whose letters it meets make way for too.
+        if not past_requests or not _conflicts(
+            _choose_candidate(label, origin_y=origin_y, obstacles=obstacles, hard=hard, gap=gap), origin_y, obstacles
+        ):
             break
-        # A request is measured by what the next assembly draws there once these labels moved: its backing where it
-        # rests on leader lines, which the feature labels whose letters it meets make way for too.
         covered = _next_footprint(label, origin_y, obstacles, record.record_index, may_back=may_back)
     if new_row and next_view is not None and not past_requests:
         return _make_way(
