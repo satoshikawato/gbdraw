@@ -819,7 +819,7 @@ const featureList = typedComputed(() => {
       ...listFeatureRows(catalogFeatures, featureDrawnContext(drawing, {
         diagramOptions: { selectedFeaturesSet: metadata?.selectedFeatureTypes }
       })),
-      recordKeys: catalogFeatures.recordKeys
+      recordPlaces: catalogFeatures.recordPlaces
     };
   }
   const features = extractedFeatures.value;
@@ -829,7 +829,7 @@ const featureList = typedComputed(() => {
     rows: renderedIds instanceof Set ? features.filter((feature) => renderedIds.has(feature.svg_id)) : features,
     drawn: null,
     rendered: null,
-    recordKeys: null
+    recordPlaces: null
   };
 });
 // A listed feature's drawn state and the rendered ID it is drawn with ('' when
@@ -850,22 +850,23 @@ const featureRecordPickerVisible = typedComputed(() => (
 ));
 // The name of each drawn record in the Features list's record picker and in
 // Search features, by drawn record index (OV-4400): a Linear record as every
-// panel names it (`linearRecordNames`, through the record key its index draws);
-// a Circular record, and a Linear one without a catalog, by its record ID. The
-// picker keeps a record's rows by `record_idx`, never by this name.
+// panel names it (`linearRecordNames`, through the record key its index draws,
+// with its window when the record is drawn in several); a Circular record, and a
+// Linear one without a catalog, by its record ID. The picker keeps a record's
+// rows by `record_idx`, never by this name.
 const featureRecordNames = typedComputed(() => {
   const ids = featureRecordIds.value.map((id) => String(id ?? ''));
   /** @param {string} recordId @param {number} index @returns {import('./services/linear-sources.js').RecordNameParts} */
   const byRecordId = (recordId, index) => ({ name: recordId || t('Record {n}', { n: index + 1 }), detail: '' });
-  const recordKeys = featureList.value.recordKeys;
+  const recordPlaces = featureList.value.recordPlaces;
   const drawing = activeDrawing();
-  if (drawing.mode !== 'linear' || recordKeys === null) return ids.map(byRecordId);
+  if (drawing.mode !== 'linear' || recordPlaces === null) return ids.map(byRecordId);
   const cards = new Map(drawing.linearSeqs.map((sequence, index) => [linearSeqRecordKey(sequence, index), sequence]));
   const names = linearRecordNames(drawing.linearSeqs);
   return ids.map((recordId, index) => {
-    const recordKey = recordKeys[index] ?? '';
+    const { recordKey, window } = recordPlaces[index] ?? { recordKey: '', window: null };
     const card = requestRecordCard(recordKey, cards);
-    const parts = card === undefined ? null : linearDrawnRecordName(names, card, { member: card !== recordKey, recordId });
+    const parts = card === undefined ? null : linearDrawnRecordName(names, card, { member: card !== recordKey, recordId, window });
     return parts && parts.name ? parts : byRecordId(recordId, index);
   });
 });
