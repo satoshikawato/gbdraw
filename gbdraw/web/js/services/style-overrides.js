@@ -43,15 +43,18 @@ import { isUnsetValue, noteReplacedLeaf } from '../utils/field-reading.js';
 export const isNoStrokeColor = (value) => typeof value === 'string' && value.trim().toLowerCase() === 'none';
 
 /**
- * A stroke edit's color as Load reads it: a color the live drawing accepts
- * (`readCommittedPaint`, which `none`, the None choice of the stroke
- * controls, is), a hex code or color name as lowercase 6-digit hex as before,
+ * A stroke edit's color as Load reads it: a color the live drawing accepts,
+ * as `readCommittedPaint` reads it (`none`, the None choice of the stroke
+ * controls, is one), with a hex code or color name as lowercase 6-digit hex,
  * or null when it holds none. Python twin: `_stroke_color` in
  * gbdraw/session_io.py.
  * @param {unknown} value
  * @returns {string | null}
  */
-const readStrokeColor = (value) => normalizeOptionalHexColor(value) ?? (readCommittedPaint(value) || null);
+const readStrokeColor = (value) => {
+  const paint = readCommittedPaint(value);
+  return paint ? normalizeOptionalHexColor(paint) ?? paint : null;
+};
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);

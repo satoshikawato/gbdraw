@@ -3656,21 +3656,22 @@ def _optional_hex_color(value: object) -> str | None:
 def _stroke_color(value: object) -> str | None:
     """``readStrokeColor`` of the Web ``services/style-overrides.js``.
 
-    A hex code or color name as :func:`_optional_hex_color` reads it; else a
-    color the Web live drawing accepts (``readCommittedPaint``, the domain of
-    :func:`is_user_color`) as written, with ``none`` and ``transparent`` in
-    lowercase; ``none`` is the None choice of the stroke controls. Anything
-    else is ``None``.
+    A color the Web live drawing accepts, as ``readCommittedPaint`` reads it
+    (the value without the spaces around it, in the domain of
+    :func:`is_user_color`): ``none`` and ``transparent`` in lowercase, a hex
+    code or color name as :func:`_optional_hex_color` reads it, any other
+    color as written; ``none`` is the None choice of the stroke controls.
+    Anything else is ``None``.
     """
 
-    color = _optional_hex_color(value)
-    if color is not None:
-        return color
     text = _js_text(value)
     if not is_user_color(text):
         return None
-    keyword = text.lower()
-    return keyword if keyword in ("none", "transparent") else text
+    paint = text.strip()
+    keyword = paint.lower()
+    if keyword in ("none", "transparent"):
+        return keyword
+    return _optional_hex_color(paint) or paint
 
 
 def _stroke_width(value: object) -> int | float | None:

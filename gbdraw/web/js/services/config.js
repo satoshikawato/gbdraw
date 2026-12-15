@@ -8,7 +8,7 @@ import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.genera
 import { createDrawingState, state, sessionOperationAvailability } from '../state.js';
 import {
   appliedFeatureColors, buildPaletteColorOverrideRows,
-  normalizeDefaultColor, normalizeOptionalHexColor, normalizePaletteColors, resolveColorToHex, savedColorsOverPalette
+  normalizeOptionalHexColor, normalizePaletteColors, readCommittedPaint, resolveColorToHex, savedColorsOverPalette
 } from '../utils/color-utils.js';
 import { MODE_SLICE_DEFAULTS } from '../mode-slice-defaults.generated.js';
 import {
@@ -867,7 +867,7 @@ const normalizeSessionLegendEntries = (entries, list, { repairs, path, sessionVe
     // is a row of Python's as Session 51 writes it, also where Load reads it without the inventory (a drawing's
     // paint apart from its set's), so its record gains no copy of its user color either.
     const python = from === 'dormantEntries' || inventory.has(legendEntryKey(entry)) || isUnsetValue(entry.color);
-    const storedColor = normalizeDefaultColor(entry.color);
+    const storedColor = readCommittedPaint(entry.color);
     const color = recordedLegendColor(legendEntryKey(entry), { python, overrides, color: storedColor });
     // An editor row whose color Load cannot read is not drawn.
     // A row of Python's loses no color: its stored one is a copy of its swatch or of its user color. An editor row's
