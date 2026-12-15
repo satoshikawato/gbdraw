@@ -450,7 +450,7 @@ def cache_case(root, pc, name):
     def entry(pid, record_index, record_id, feature_index=0, start=0, end=90):
         return {"protein_id": pid, "record_index": record_index, "feature_index": feature_index,
                 "record_id": record_id, "start": start, "end": end, "strand": 1, "label": pid,
-                "protein_length": 30, "feature_svg_id": f"feature_{pid}", "feature_type": "CDS",
+                "protein_length": 30, "coding_frame": 1, "feature_svg_id": f"feature_{pid}", "feature_type": "CDS",
                 "feature_hash_start": start, "feature_hash_end": end, "feature_hash_strand": 1,
                 "gene": None, "product": None, "note": None}
     maps = ({"a1": entry("a1", 0, "record_a")},
