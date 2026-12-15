@@ -28,7 +28,7 @@ from gbdraw.circular import circular_main
 from gbdraw.exceptions import LabelLeadersCrossWarning, LabelsDoNotFitError
 from gbdraw.config.models import GbdrawConfig
 from gbdraw.config.toml import load_config_toml
-from gbdraw.layout.figure_size import BaseLengthFit
+from gbdraw.layout.figure_size import BaseLengthFit, MeasuredBase
 from gbdraw.layout.spatial import Aabb
 from gbdraw.session import build_session_document
 from gbdraw.session_io import materialize_embedded_file
@@ -38,6 +38,7 @@ from tests.utils.session_files import embedded_session
 from gbdraw.web_support.request_render import render_canonical_web_request
 import gbdraw.labels.circular as circular_module
 from gbdraw.labels.circular import (
+    DrawnLabelPass,
     _count_label_overlaps,
     _packer_side_rules,
     calculate_coordinates,
@@ -626,6 +627,16 @@ def test_the_size_search_keeps_todays_figure_unless_the_packed_search_fits(
     assert drawn.search == kept and caught == [f"pass 0 {passes[kept]}", f"search {kept}"]
 
 
+def test_the_packed_search_keeps_todays_passes_that_did_not_skip_the_packer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A today's pass that did not skip the packer is the packed pass at its radius: the packed search keeps it,
+    with its warnings, and draws only the radii where today's placement skipped the packer."""
+
+    fake = _FakeSizeSearch(monkeypatch, [(True, "warn"), (True, "fits")], bases=(1, 0), skipping=frozenset({0}))
+    drawn, caught = fake.run()
+    assert fake.drawn == [(1, "todays"), (0, "todays"), (0, "packed")]
+    assert drawn.search == 1 and caught == ["pass 1 todays", "pass 0 packed", "search 1"]
+
+
 @pytest.mark.slow
 @pytest.mark.circular
 def test_a_figure_whose_size_search_fits_today_is_drawn_as_today(tmp_path: Path, request: pytest.FixtureRequest) -> None:
@@ -637,6 +648,50 @@ def test_a_figure_whose_size_search_fits_today_is_drawn_as_today(tmp_path: Path,
     request.getfixturevalue("todays_label_placement_only")
     today = _draw(tmp_path / "today", args).read_bytes()
     assert drawn == today and b'height="900.1174px"' in drawn
+
+
+@pytest.mark.slow
+@pytest.mark.circular
+@pytest.mark.timeout(900)
+def test_the_packed_search_draws_the_same_figure_with_and_without_reusing_todays_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P1 11 px at 1400 px wide: the packed search reuses today's pass at the configured radius, whose placement did not
+    skip the packer. With ``_packer_skipped`` always true that radius is drawn again with the packer: the pass drawn
+    again is the same drawing as the one reused, and the figure's SVG bytes are the same.
+    No smaller case both draws and reuses one of today's passes (P1 at 10-14 px and 1200-1800 px, tobacco, lambda, mito,
+    epifagus were tried), and two P1 draws take about six minutes on a loaded machine, hence the longer timeout."""
+
+    args = [*P1, "--label_font_size", "11", "--figure_width", "1400px"]
+    real_pass = diagram_module._circular_pass
+    drawn: dict[tuple[str, float, DrawnLabelPass], str] = {}
+    run = ["reused"]
+
+    def recorded_pass(
+        assemble: diagram_module._CircularAssemble, cfg: GbdrawConfig, label_pass: DrawnLabelPass
+    ) -> diagram_module._CircularPass:
+        built = real_pass(assemble, cfg, label_pass)
+        drawn[(run[0], float(cfg.canvas.circular.radius), label_pass)] = built.drawing.tostring()
+        return built
+
+    monkeypatch.setattr(diagram_module, "_circular_pass", recorded_pass)
+    reused = _draw(tmp_path / "reused", args).read_bytes()
+    real_skipped = diagram_module._packer_skipped
+    kept: set[float] = set()
+
+    def always_skipped(measured: MeasuredBase[diagram_module._CircularPass] | None) -> bool:
+        if measured is not None and not real_skipped(measured):
+            kept.add(float(measured.built.cfg.canvas.circular.radius))
+        return True
+
+    monkeypatch.setattr(diagram_module, "_packer_skipped", always_skipped)
+    run[0] = "measured_again"
+    measured_again = _draw(tmp_path / "measured_again", args).read_bytes()
+    assert kept  # a radius whose pass the reuse keeps was drawn again with the packer
+    for radius in kept:
+        assert ("reused", radius, "packed") not in drawn
+        assert drawn[("reused", radius, "todays")] == drawn[("measured_again", radius, "packed")]
+    assert reused == measured_again
 
 
 @pytest.mark.slow

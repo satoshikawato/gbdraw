@@ -119,10 +119,13 @@ def _ordered_aabb(min_x: float, min_y: float, max_x: float, max_y: float) -> Aab
     label repair's) would otherwise pay twice.
     """
     box = object.__new__(Aabb)
-    object.__setattr__(box, "min_x", min_x)
-    object.__setattr__(box, "min_y", min_y)
-    object.__setattr__(box, "max_x", max_x)
-    object.__setattr__(box, "max_y", max_y)
+    # The fields go straight into the instance dictionary, in the order the constructor sets them (a frozen
+    # dataclass refuses ``setattr``; four ``object.__setattr__`` calls cost twice as much).
+    fields = box.__dict__
+    fields["min_x"] = min_x
+    fields["min_y"] = min_y
+    fields["max_x"] = max_x
+    fields["max_y"] = max_y
     return box
 
 

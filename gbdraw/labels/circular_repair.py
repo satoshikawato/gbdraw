@@ -62,6 +62,7 @@ from .circular import (
     _label_bbox_max_radius,
     _label_bbox_min_radius,
     _label_bbox_rect,
+    _label_fit_bounds_at,
     _label_fit_box,
     _leader_start_point,
     _segment_intersects_rect_interior,
@@ -367,8 +368,6 @@ class _Repair:
         (``region``)."""
 
         found: list[Defect] = []
-        if geometry.drawn_box is None:
-            return found
         if (
             self.target_box is not None
             and aabbs_touch(geometry.drawn_box, self.target_box)
@@ -402,54 +401,64 @@ class _Repair:
         self._through_cache: dict[tuple[int, ...], Through] = {}
 
     # ---- counts (the fit check's predicates) ------------------------------
-    def _pair_defects(self, first: int, first_geometry: _Geometry, second: int, second_geometry: _Geometry) -> list[Defect]:
-        low, high = (first, second) if first < second else (second, first)
-        found: list[Defect] = []
-        if first_geometry.line is not None and second_geometry.line is not None and _too_close(
-            first_geometry.line, second_geometry.line
-        ):
-            found.append(("line", low, high))
+    def _pair_defects(
+        self, found: set[Defect], first: int, first_geometry: _Geometry, second: int, second_geometry: _Geometry
+    ) -> None:
+        """Add the defects of one pair to ``found``: two packed labels too close on one text line, overlapping letters,
+        crossing leaders. A pair whose reaches do not touch has only the first."""
+
+        first_line, second_line = first_geometry.line, second_geometry.line
+        if first_line is not None and second_line is not None and _too_close(first_line, second_line):
+            found.add(("line", first, second) if first < second else ("line", second, first))
         if not aabbs_touch(first_geometry.reach, second_geometry.reach):
-            return found
+            return
+        first_shape, second_shape = first_geometry.shape, second_geometry.shape
         if (
-            first_geometry.shape.parts
-            and second_geometry.shape.parts
+            first_shape.parts
+            and second_shape.parts
             and aabbs_touch(first_geometry.box, second_geometry.box)
-            and shapes_overlap(first_geometry.shape.parts, second_geometry.shape.parts)
+            and shapes_overlap(first_shape.parts, second_shape.parts)
         ):
-            found.append(("overlap", low, high))
+            found.add(("overlap", first, second) if first < second else ("overlap", second, first))
         if (
-            first_geometry.shape.leader
-            and second_geometry.shape.leader
+            first_shape.leader
+            and second_shape.leader
             and aabbs_touch(first_geometry.leader_box, second_geometry.leader_box)
-            and polylines_cross(first_geometry.shape.leader, second_geometry.shape.leader)
+            and polylines_cross(first_shape.leader, second_shape.leader)
         ):
-            found.append(("crossing", low, high))
-        return found
+            found.add(("crossing", first, second) if first < second else ("crossing", second, first))
 
     def defects(self) -> set[Defect]:
         found: set[Defect] = set()
+        geometries = self.geometry
         for index in range(self.count):
+            own = geometries[index]
             for other in self.peers[index]:
                 if other > index:
-                    found.update(self._pair_defects(index, self.geometry[index], other, self.geometry[other]))
-            if self.geometry[index].covers(self.definition_text):
+                    self._pair_defects(found, index, own, other, geometries[other])
+            if own.covers(self.definition_text):
                 found.add(("definition", index, index))
-            found.update(self._region_defects(index, self.geometry[index]))
+            if own.drawn_box is not None:
+                found.update(self._region_defects(index, own))
         return found
 
     def _local(self, geometry: dict[int, _Geometry]) -> frozenset[Defect]:
         """Defects that involve a label of ``geometry``, with those labels in their candidate places."""
 
         found: set[Defect] = set()
+        current = self.geometry
+        pair_defects = self._pair_defects
         for index, own in geometry.items():
             for other in self.peers[index]:
-                if other in geometry and other < index:
-                    continue
-                found.update(self._pair_defects(index, own, other, geometry.get(other, self.geometry[other])))
+                moved = geometry.get(other)
+                if moved is None:
+                    pair_defects(found, index, own, other, current[other])
+                elif other > index:
+                    pair_defects(found, index, own, other, moved)
             if own.covers(self.definition_text):
                 found.add(("definition", index, index))
-            found.update(self._region_defects(index, own))
+            if own.drawn_box is not None:
+                found.update(self._region_defects(index, own))
         return frozenset(found)
 
     def _current_local(self, indices: Sequence[int]) -> frozenset[Defect]:
@@ -629,29 +638,26 @@ class _Repair:
             if following in moved:
                 break
             previous_box = self._fit_box(moved[previous])
-            # The following label turns on its circle as `_arc` turns it; only its fit box is tested,
-            # on one copy (no label copy per test).
-            turned = self.labels[following].copy()
-            x, y = float(turned["start_x"]), float(turned["start_y"])
-            radius, angle = math.hypot(x, y), _angle(x, y)
-
-            def hits(
-                turn: float,
-                following: int = following,
-                previous_box: Aabb | None = previous_box,
-                turned: CircularLabel = turned,
-                radius: float = radius,
-                angle: float = angle,
-            ) -> bool:
-                if not turn:
-                    return aabbs_touch(self.geometry[following].box, previous_box)
-                turned["start_x"], turned["start_y"] = circle_point(radius, angle + turn)
-                return aabbs_touch(self._fit_box(turned), previous_box)
-
-            if not hits(0.0):
+            if not aabbs_touch(self.geometry[following].box, previous_box):
                 break
             if within is not None and following not in within:
                 return {}
+            # The following label turns on its circle as `_arc` turns it; only its fit box is tested, from the
+            # offsets looked up once (no label copy per test).
+            label = self.labels[following]
+            x, y = float(label["start_x"]), float(label["start_y"])
+            radius, angle = math.hypot(x, y), _angle(x, y)
+            fit_bounds_at = _label_fit_bounds_at(label, self.total_length)
+
+            def hits(
+                turn: float,
+                previous_box: Aabb | None = previous_box,
+                fit_bounds_at: Callable[[float, float], tuple[float, float, float, float]] = fit_bounds_at,
+                radius: float = radius,
+                angle: float = angle,
+            ) -> bool:
+                return aabbs_touch(finite_aabb(*fit_bounds_at(*circle_point(radius, angle + turn))), previous_box)
+
             low, high = 0.0, delta
             while hits(high) and abs(high) < 3.0 * abs(delta):  # neighbours on a turning arc may need more
                 low, high = high, high + delta
