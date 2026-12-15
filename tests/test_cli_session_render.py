@@ -269,31 +269,37 @@ def test_a_moved_canvas_record_saves_its_session_under_its_own_record(tmp_path: 
     assert saved and {(row["record_id"], row["record_index"]) for row in saved} == {("moved", 0)}
 
 
+@pytest.mark.parametrize("subset", [False, True], ids=["whole-file", "subset"])
 @pytest.mark.parametrize("layout", [["--one_circle"], ["--multi_record_canvas"], []], ids=["one-circle", "grid", "batch"])
-def test_a_circular_session_stores_a_reversed_record_as_its_file_with_reverse_on(tmp_path: Path, layout: list[str]) -> None:
+def test_a_circular_session_stores_a_reversed_record_as_its_file_with_reverse_on(
+    tmp_path: Path, layout: list[str], subset: bool
+) -> None:
     """OV-4394: a record that a records table reverses in a Circular drawing of several records is saved as its file
-    with Reverse on (PD-OI-2242), so the replay numbers its ticks and names its features as the first render did."""
+    with Reverse on (PD-OI-2242), so the replay numbers its ticks and names its features as the first render did.
+    The same holds when the table draws only some records of the file (review finding F2): the file is bound and
+    each drawn record selected by its ID."""
 
     from Bio.SeqFeature import FeatureLocation, SeqFeature
 
     records = []
-    for record_id in ("contig1", "contig2"):
-        record = SeqRecord(Seq("ATGCGGCTAA" * 400), id=record_id, name=record_id, annotations={"molecule_type": "DNA"})
+    for record_id in ("contig1", "contig2", "contig3") if subset else ("contig1", "contig2"):
+        record = SeqRecord(Seq("ATGCGGCTAA" * 413), id=record_id, name=record_id, annotations={"molecule_type": "DNA"})
         record.features = [SeqFeature(FeatureLocation(100, 700, strand=1), type="CDS",
                                       qualifiers={"product": [f"{record_id} protein"]})]
         records.append(record)
     source = tmp_path / "contigs.gb"
     SeqIO.write(records, source, "genbank")
+    drawn = ("contig1", "contig3") if subset else ("contig1", "contig2")
     table = tmp_path / "records.tsv"
     table.write_text(
-        f"gbk\trecord_id\treverse_complement\n{source}\tcontig1\t1\n{source}\tcontig2\t0\n", encoding="utf-8"
+        f"gbk\trecord_id\treverse_complement\n{source}\t{drawn[0]}\t1\n{source}\t{drawn[1]}\t0\n", encoding="utf-8"
     )
     circular_main(["--records_table", str(table), *layout, "-o", str(tmp_path / "first"), "-f", "svg",
                    "--session_output", str(tmp_path / "first.gbdraw")])
     request = read_session_payload(tmp_path / "first.gbdraw")["drawings"][0]["renderRequest"]
     assert [record["presentation"]["reverseComplement"] for record in request["records"]] == [True, False]
     assert [record["selector"] for record in request["records"]] == [
-        {"kind": "recordId", "value": "contig1"}, {"kind": "recordId", "value": "contig2"},
+        {"kind": "recordId", "value": record_id} for record_id in drawn
     ]
     circular_main(["--session", str(tmp_path / "first.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
     first = sorted(tmp_path.glob("first*.svg"))

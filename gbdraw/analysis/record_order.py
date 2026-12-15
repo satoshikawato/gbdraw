@@ -10,16 +10,30 @@ stores what the figure drew (Contract ``PD-OI-2242``).
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Sequence
 
 import pandas as pd
 from pandas import DataFrame
 
+from gbdraw.analysis.conservation import drawn_side_of_rows
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.comparisons import ComparisonFilter, filter_comparison_dataframe
 
+logger = logging.getLogger(__name__)
+
 _NAMED_IN_A_MESSAGE = 5
+
+
+@dataclass(frozen=True)
+class OrderDrawnRecord:
+    """One drawn record: its ID as a search reports it, its length in its search frame (the drawn record after
+    its crop), and whether an explicit reverse already turns it (it keeps that orientation)."""
+
+    record_id: str
+    length: int
+    keep_orientation: bool
 
 
 @dataclass(frozen=True)
@@ -62,46 +76,60 @@ def _first_seen(values: Sequence[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(values))
 
 
-def _bound_rows(
-    rows: DataFrame, drawn_ids: Sequence[str], references: Sequence[OrderReferenceRecord], table_name: str
-) -> DataFrame:
-    """``rows`` with the drawn record index, the reference record index and the hit's midpoint on the reference.
+def _refused(message: str) -> ValidationError:
+    return ValidationError(message, diagnostic={"code": "COMPARISON_INPUT", "field": "comparison"})
 
-    A row compares a drawn record with a reference record by their IDs, either way round; when both readings fit
-    (a reference and drawn records that share IDs), the subject is the drawn side, as gbdraw's own search writes it.
+
+def _bound_rows(
+    rows: DataFrame, drawn: Sequence[OrderDrawnRecord], references: Sequence[OrderReferenceRecord], table_name: str
+) -> DataFrame:
+    """``rows`` with the drawn record index, the reference record index, the hit's span on the drawn record and its
+    midpoint on the reference.
+
+    The drawn side is decided once for the table, by the rule the similarity ring's table reader follows
+    (:func:`gbdraw.analysis.conservation.drawn_side_of_rows`): the column that names drawn records. A table
+    that names drawn records in both columns is refused, so a reference and drawn records that share IDs never
+    have their table read one way round by guess (D-119). Each row then compares a drawn record with a record
+    of the reference by exact ID.
     """
 
     drawn_index: dict[str, int] = {}
     repeated: set[str] = set()
-    for index, record_id in enumerate(drawn_ids):
-        if drawn_index.setdefault(record_id, index) != index:
-            repeated.add(record_id)
+    for index, record in enumerate(drawn):
+        if drawn_index.setdefault(record.record_id, index) != index:
+            repeated.add(record.record_id)
     reference_index: dict[str, int] = {}
     for index, reference in enumerate(references):
         reference_index.setdefault(reference.record_id, index)
     query = rows["query"].astype(str)
     subject = rows["subject"].astype(str)
-    subject_drawn = subject.isin(drawn_index.keys()) & query.isin(reference_index.keys())
-    query_drawn = ~subject_drawn & query.isin(drawn_index.keys()) & subject.isin(reference_index.keys())
-    unbound = ~(subject_drawn | query_drawn)
+    side = drawn_side_of_rows(query, subject, drawn_index.keys())
+    if side == "both":
+        in_query = query[query.isin(drawn_index.keys())].iloc[0]
+        in_subject = subject[subject.isin(drawn_index.keys())].iloc[0]
+        raise _refused(
+            f"The reference hits table {table_name} names drawn records in both its query and its subject column "
+            f"({in_query} and {in_subject}), so its drawn side cannot be told: each row compares a drawn record "
+            "with a record of the order reference, in one search direction. Give the order reference's records "
+            "IDs that no drawn record has."
+        )
+    drawn_names, reference_names = (subject, query) if side == "subject" else (query, subject)
+    unbound = ~(drawn_names.isin(drawn_index.keys()) & reference_names.isin(reference_index.keys()))
     if bool(unbound.any()):
         named = [name for pair in zip(query[unbound], subject[unbound]) for name in pair]
         unknown = [name for name in _first_seen(named) if name not in drawn_index and name not in reference_index]
         if unknown:
             shown = ", ".join(unknown[:_NAMED_IN_A_MESSAGE]) + (", ..." if len(unknown) > _NAMED_IN_A_MESSAGE else "")
-            raise ValidationError(
+            raise _refused(
                 f"The reference hits table {table_name} names records that are neither drawn nor in the order "
                 f"reference: {shown}. A row names its records by ID, the first word of a FASTA header or a GenBank "
-                "accession.version.",
-                diagnostic={"code": "COMPARISON_INPUT", "field": "comparison"},
+                "accession.version."
             )
         first = int(unbound.to_numpy().nonzero()[0][0])
-        raise ValidationError(
+        raise _refused(
             f"The reference hits table {table_name} compares {query.iloc[first]} with {subject.iloc[first]}: each "
-            "row compares a drawn record with a record of the order reference.",
-            diagnostic={"code": "COMPARISON_INPUT", "field": "comparison"},
+            "row compares a drawn record with a record of the order reference."
         )
-    drawn_names = subject.where(subject_drawn, query)
     shared = [name for name in _first_seen(list(drawn_names)) if name in repeated]
     if shared:
         raise ValidationError(
@@ -109,14 +137,37 @@ def _bound_rows(
             "have this ID. Give the records distinct IDs.",
             diagnostic={"code": "COMPARISON_INPUT", "reason": "UNIQUE_IDS", "field": "records"},
         )
+    drawn_columns, reference_columns = (
+        (["sstart", "send"], ["qstart", "qend"]) if side == "subject" else (["qstart", "qend"], ["sstart", "send"])
+    )
     bound = rows.copy()
     bound["drawn_index"] = drawn_names.map(drawn_index).to_numpy()
-    bound["reference_index"] = query.where(subject_drawn, subject).map(reference_index).to_numpy()
-    query_sums = bound.loc[:, ["qstart", "qend"]].apply(pd.to_numeric).sum(axis=1)
-    subject_sums = bound.loc[:, ["sstart", "send"]].apply(pd.to_numeric).sum(axis=1)
-    bound["reference_mid"] = query_sums.where(subject_drawn, subject_sums) / 2
+    bound["reference_index"] = reference_names.map(reference_index).to_numpy()
+    drawn_span = bound.loc[:, drawn_columns].apply(pd.to_numeric)
+    bound["drawn_low"] = drawn_span.min(axis=1)
+    bound["drawn_high"] = drawn_span.max(axis=1)
+    bound["reference_mid"] = bound.loc[:, reference_columns].apply(pd.to_numeric).sum(axis=1) / 2
     bound["alignment_length"] = pd.to_numeric(bound["alignment_length"])
     return bound
+
+
+def _within_drawn_records(bound: DataFrame, drawn: Sequence[OrderDrawnRecord], table_name: str) -> DataFrame:
+    """The bound rows that touch their drawn record: positions are in its search frame, ``1`` to its length.
+
+    A row wholly outside (a hit on bases a crop leaves out) does not count, as the ring reader leaves such a row
+    out of a similarity ring; a row across the record's end counts.
+    """
+
+    lengths = bound["drawn_index"].map(lambda index: drawn[int(index)].length)
+    inside = (bound["drawn_high"] >= 1) & (bound["drawn_low"] <= lengths)
+    left_out = int((~inside).sum())
+    if left_out:
+        logger.warning(
+            "Left out %d row(s) of the reference hits table %s that lie outside their drawn record.",
+            left_out,
+            table_name,
+        )
+    return bound[inside]
 
 
 def _weighted_median(midpoints: Sequence[float], weights: Sequence[float], reference: OrderReferenceRecord) -> float:
@@ -148,18 +199,18 @@ def _weighted_median(midpoints: Sequence[float], weights: Sequence[float], refer
 def decide_reference_order(
     rows: DataFrame,
     *,
-    drawn_ids: Sequence[str],
+    drawn: Sequence[OrderDrawnRecord],
     references: Sequence[OrderReferenceRecord],
-    keep_orientation: Sequence[bool],
     thresholds: ComparisonFilter,
     table_name: str,
 ) -> RecordOrderDecision:
     """Order and orient the drawn records by their hits against a reference genome.
 
     ``rows`` are comparison rows (``COMPARISON_COLUMNS``) of the drawn records against the reference, in the
-    drawn records' search frame; ``drawn_ids`` are the drawn records' IDs as a search reports them, in drawn order;
-    ``keep_orientation`` marks the records an explicit reverse already turns: they keep it. A table that names a
-    record neither drawn nor in ``references`` is refused with the names. Rows below ``thresholds`` do not count.
+    drawn records' search frame; ``drawn`` are the drawn records in drawn order; a record an explicit reverse
+    already turns keeps it. A table that names a record neither drawn nor in ``references`` is refused with the
+    names, and so is one whose drawn side cannot be told. Rows that fail ``thresholds`` (``--evalue``,
+    ``--bitscore``, ``--identity`` or ``--alignment_length``) and rows outside their drawn record do not count.
 
     Each record goes to the reference record with the largest sum of aligned length (ties: the first reference
     record), at the weighted median of its hit midpoints there; records are ordered by (reference record, place,
@@ -167,13 +218,15 @@ def decide_reference_order(
     reference record weigh more than half of its aligned length there.
     """
 
-    bound = _bound_rows(rows, drawn_ids, references, table_name)
-    bound = filter_comparison_dataframe(bound, thresholds)
+    # Every row is bound first (a name the table cannot bind stops the run), then thresholds apply and, as the ring
+    # reader reads its filtered rows, rows outside their drawn record are left out.
+    bound = filter_comparison_dataframe(_bound_rows(rows, drawn, references, table_name), thresholds)
+    bound = _within_drawn_records(bound, drawn, table_name)
     bound = bound[bound["alignment_length"] > 0]
     placed: list[tuple[int, float, int]] = []
     turned: set[int] = set()
-    for drawn, hits in bound.groupby("drawn_index", sort=True):
-        record = int(drawn)
+    for drawn_index, hits in bound.groupby("drawn_index", sort=True):
+        record = int(drawn_index)
         totals = hits.groupby("reference_index", sort=True)["alignment_length"].sum()
         best = int(max(totals.index, key=lambda index: (float(totals[index]), -int(index))))
         on_best = hits[hits["reference_index"] == best]
@@ -184,10 +237,10 @@ def decide_reference_order(
         )
         placed.append((best, place, record))
         forward, reverse = strand_weights(on_best)
-        if not keep_orientation[record] and reverse_outweighs(reverse, forward + reverse):
+        if not drawn[record].keep_orientation and reverse_outweighs(reverse, forward + reverse):
             turned.add(record)
     placed_indexes = {record for _best, _place, record in placed}
-    unplaced = tuple(index for index in range(len(drawn_ids)) if index not in placed_indexes)
+    unplaced = tuple(index for index in range(len(drawn)) if index not in placed_indexes)
     return RecordOrderDecision(
         order=tuple(record for _best, _place, record in sorted(placed)) + unplaced,
         reversed=frozenset(turned),
@@ -196,6 +249,7 @@ def decide_reference_order(
 
 
 __all__ = [
+    "OrderDrawnRecord",
     "OrderReferenceRecord",
     "RecordOrderDecision",
     "decide_reference_order",

@@ -994,14 +994,19 @@ record is circular). The hits of a record that run across the origin of a
 circular reference record are read as one run, so the record is placed by the
 origin, not between its hits. The table is read as a ring table is: a row names
 a drawn record and a reference record by ID (the first word of a FASTA header,
-or a GenBank accession.version), with the drawn record in either column, and
-its positions on the drawn record are in that record's search frame (on its
-source strand). A record you reverse-complemented yourself (a records table's
-`reverse_complement`, or a `region` ending in `:rc`) keeps that orientation and
-is only placed. Rows below `--evalue`, `--bitscore`, `--identity`, or
-`--alignment_length` do not count. A table that names a record that is neither
-drawn nor in the reference, or compares two drawn records, stops the run with
-the names.
+or a GenBank accession.version), the drawn records are in the query column or
+in the subject column of every row (the column in which drawn record IDs
+appear), and positions on the drawn record are in that record's search frame
+(after its crop, on its source strand); a row wholly outside its drawn record
+does not count, with a warning. A record you reverse-complemented yourself (a
+records table's `reverse_complement`, or a `region` ending in `:rc`) keeps that
+orientation and is only placed. Rows that fail `--evalue`, `--bitscore`,
+`--identity`, or `--alignment_length` do not count. A table that names a record
+that is neither drawn nor in the reference, or that names drawn records in both
+columns, stops the run with the names. So when the reference and the drawn
+records share record IDs (`chrI` in both), give the reference records other IDs
+first. A reference record ID that names two records of one reference file is
+warned about, and its hits are placed on the first of them.
 
 Circular BLAST similarity rings use one ring per `--conservation_blast` source and a shared identity gradient legend. The rings display raw HSPs rather than an inferred measure of evolutionary conservation. Without `--conservation_labels`, a ring is labelled with its table's file name without the last extension (`danio-human.tlosatx.tsv` gives `danio-human.tlosatx`), as in the web app. BLAST tables must be outfmt 6 or 7. Coordinates on the selected reference side are in the search frame of the drawn record (after its crop, on its source strand, 1-based; a row outside it is skipped with a warning) and are normalized from BLAST 1-based inclusive coordinates to drawing spans; `start > end` marks reverse orientation and is not interpreted as a circular-origin-spanning hit.
 

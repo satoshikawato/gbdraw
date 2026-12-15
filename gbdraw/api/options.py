@@ -1532,8 +1532,11 @@ class CircularRecordOrderOptions:
             )
         if not isinstance(self.input_ordered, bool):
             raise ValidationError("record_order input_ordered must be a boolean.", diagnostic={"code": "INPUT_INVALID"})
+        if self.reference is None:
+            raise ValidationError("record_order reference must be a sequence.", diagnostic={"code": "INPUT_INVALID"})
+        _validate_sequence_elements(self.reference, field_name="record_order reference", element_type=str)
         object.__setattr__(self, "reference", tuple(self.reference))
-        if not all(isinstance(path, str) and path for path in self.reference) or not (
+        if not all(self.reference) or not (
             self.reference_hits is None or (isinstance(self.reference_hits, str) and self.reference_hits)
         ):
             raise ValidationError(

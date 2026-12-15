@@ -206,13 +206,19 @@ class RepeatedRecordIds:
     source_path: str
 
     @property
-    def message(self) -> str:
-        """The warning every surface shows (the CLI logs it, the Web shows it after Generate)."""
+    def named(self) -> str:
+        """``<file>: record ID <id> names more than one record`` (or ``record IDs <ids> each name``)."""
 
         ids = ", ".join(self.record_ids)
         named = f"record ID {ids} names" if len(self.record_ids) == 1 else f"record IDs {ids} each name"
+        return f"{self.source_name}: {named} more than one record"
+
+    @property
+    def message(self) -> str:
+        """The warning every surface shows (the CLI logs it, the Web shows it after Generate)."""
+
         return (
-            f"Comparison sequence file {self.source_name}: {named} more than one record. The ring draws "
+            f"Comparison sequence file {self.named}. The ring draws "
             "every record, but the hover popup and the span export show the first record with that ID."
         )
 
