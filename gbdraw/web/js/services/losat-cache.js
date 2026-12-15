@@ -774,6 +774,14 @@ export const mergeProteinIdentityManifests = (manifests, { invalidInputMessage =
 };
 
 /**
+ * The `-outfmt` of a stored raw entry's text, as Python's `protein_losat_entry_outfmt` reads it: an entry without
+ * the field, or with an empty one, is hand-edited (every writer stores it) and reads as outfmt 6.
+ * @param {{ outfmt?: unknown }} entry
+ * @returns {string}
+ */
+const storedLosatEntryOutfmt = (entry) => String(entry.outfmt || '6');
+
+/**
  * @param {any} entry The cache entry to check.
  * @param {any} manifest The protein identity manifest it must reference.
  * @param {{ identityIndex?: object | null }} [options] An index from `buildValidatedProteinIdentityIndex` for `manifest`.
@@ -795,8 +803,7 @@ export const validateProteinRawEntryReferences = (
     || new Set(Object.values(queryInstance.runtimeIds));
   const subjectIds = indexedIdentity?.runtimeIdsByInstance.get(entry.subjectRecordInstanceKey)
     || new Set(Object.values(subjectInstance.runtimeIds));
-  // An entry without `outfmt` was written before outfmt was stored: outfmt 6, as Python reads it.
-  const outfmt = entry.outfmt ?? '6';
+  const outfmt = storedLosatEntryOutfmt(entry);
   const verified = verifiedRawProteinTexts.get(entry);
   if (
     verified
@@ -1204,7 +1211,7 @@ export const getCurrentRawLosatCacheEntry = (
   const classification = classifyRawLosatCacheEntry(entry);
   if (classification === 'protein-current') {
     if (String(entry.program || '') !== String(metadata.program || 'blastp')) return null;
-    if (String(entry.outfmt || '6') !== String(metadata.outfmt || '6')) return null;
+    if (storedLosatEntryOutfmt(entry) !== String(metadata.outfmt || '6')) return null;
     if (!sameLosatArgs(entry.args, metadata.args)) return null;
     if (
       metadata.queryRuntimeBindingHash &&
@@ -1219,7 +1226,7 @@ export const getCurrentRawLosatCacheEntry = (
   }
   if (classification !== 'nucleotide-current') return null;
   if (String(entry.program || '') !== String(metadata.program || '')) return null;
-  if (String(entry.outfmt || '6') !== String(metadata.outfmt || '6')) return null;
+  if (storedLosatEntryOutfmt(entry) !== String(metadata.outfmt || '6')) return null;
   if (!sameLosatArgs(entry.args, metadata.args)) return null;
   if (String(entry.queryCanonicalHash || '') !== String(metadata.queryCanonicalHash || '')) return null;
   if (String(entry.subjectCanonicalHash || '') !== String(metadata.subjectCanonicalHash || '')) return null;
