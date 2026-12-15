@@ -4,13 +4,16 @@
   way for could still be drawn unbacked over leader lines and warned of overlaps.
 - Fixed: a Circular region label that moves along its region now ranks its
   places first by what would stay drawn over its letters: another region label's
-  letters, and leader lines where other letters keep its backing off. Leader lines
-  it is drawn in front of on its backing, and feature labels that make way for it,
-  count only after those. It could stop where feature letters stood within its
-  backing, or over fewer leader lines where other letters kept its backing off,
-  and was then drawn unbacked across the leader lines and warned of overlaps; or
-  it took a place over another region label's letters before one in front of two
-  leader lines.
-- Fixed: the backing of a Circular region label in radial straight text keeps
-  its full padding on both long sides. At some angles, where the label stood
-  close to its mark, one long side was padded only as far as the gap to the mark.
+  letters, and each leader line it is drawn across without its backing (where it
+  meets another region label's letters, or other letters keep its backing off).
+  Leader lines it is drawn in front of on its backing, and feature labels that
+  make way for it, count only after those. It could stop where feature letters
+  stood within its backing, or over fewer leader lines where other letters kept
+  its backing off, and was then drawn unbacked across the leader lines and warned
+  of overlaps; or it took a place over another region label's letters before one
+  in front of two leader lines.
+- Fixed: the backing of a Circular region label in radial or tangent straight
+  text keeps its full padding on every side but the one toward its mark. At many
+  angles, where the label stood close to its mark, one side along the radius (a
+  long side of radial text, an end of tangent text) was padded only as far as the
+  gap to the mark.

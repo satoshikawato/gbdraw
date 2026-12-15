@@ -60,6 +60,24 @@ BACKING_OPACITY = 0.7
 _FACING = 1e-9
 
 
+class _Facing(NamedTuple):
+    """Which sides of a box, in the frame of its letters (y down), face a direction."""
+
+    left: bool
+    top: bool
+    right: bool
+    bottom: bool
+
+
+def _facing(direction: Point) -> _Facing:
+    """The sides of a box, in the frame of its letters, that face ``direction`` (a unit vector in that frame): those
+    whose outward normal makes a cosine above ``_FACING`` with it. The one rule both a region label's backing
+    (``turned_backing``) and a feature label's box on its feature (``_box_off_feature``) give way by."""
+
+    across, down = direction
+    return _Facing(-across > _FACING, -down > _FACING, across > _FACING, down > _FACING)
+
+
 def label_halo(text: Text, text_id: str) -> Use:
     """The halo of ``text``, which gets ``text_id`` as its ``id``; the caller draws it before the text."""
 
@@ -240,18 +258,18 @@ def turned_backing(
 
     pad = BACKING_PADDING_EM * font_size
     length = math.hypot(*toward)
-    across, down = (toward[0] / length, toward[1] / length) if length > 0.0 else (0.0, 0.0)
+    faces = _facing((toward[0] / length, toward[1] / length) if length > 0.0 else (0.0, 0.0))
 
     def box(facing: float, beside: float) -> TurnedBacking:
-        def side(faces: bool) -> float:
-            return pad * (facing if faces else beside)
+        def side(faced: bool) -> float:
+            return pad * (facing if faced else beside)
 
         return TurnedBacking(
             Aabb(
-                ink.min_x - side(-across > _FACING),
-                ink.min_y - side(-down > _FACING),
-                ink.max_x + side(across > _FACING),
-                ink.max_y + side(down > _FACING),
+                ink.min_x - side(faces.left),
+                ink.min_y - side(faces.top),
+                ink.max_x + side(faces.right),
+                ink.max_y + side(faces.bottom),
             ),
             font_size,
             rotation,
@@ -351,16 +369,16 @@ def _box_off_feature(label: FeatureLabelInk) -> Aabb:
     pad = BACKING_PADDING_EM * label.font_size
     toward = 1.0 if label.feature_edge_y > label.center[1] else -1.0
     angle = math.radians(label.rotation_deg)
-    # A side faces the feature when its outward normal, turned with the letters, points toward it.
-    faces = {
-        "left": -math.sin(angle) * toward > _FACING,
-        "right": math.sin(angle) * toward > _FACING,
-        "top": -math.cos(angle) * toward > _FACING,
-        "bottom": math.cos(angle) * toward > _FACING,
-    }
-    side = {name: 0.0 if facing else pad for name, facing in faces.items()}
+    # The feature's direction (down the page, or up) in the frame of the letters.
+    faces = _facing((math.sin(angle) * toward, math.cos(angle) * toward))
+
+    def side(facing: bool) -> float:
+        return 0.0 if facing else pad
+
     ink = label.ink
-    return Aabb(ink.min_x - side["left"], ink.min_y - side["top"], ink.max_x + side["right"], ink.max_y + side["bottom"])
+    return Aabb(
+        ink.min_x - side(faces.left), ink.min_y - side(faces.top), ink.max_x + side(faces.right), ink.max_y + side(faces.bottom)
+    )
 
 
 def _corners(box: Aabb) -> tuple[Point, Point, Point, Point]:
