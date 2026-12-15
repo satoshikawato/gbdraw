@@ -677,6 +677,28 @@ test('a Legend entry, color or stroke edit, order or original stroke Load cannot
   assert.deepEqual(modeDrawing(state, 'linear').legendStrokeOverrides, { Z: { strokeColor: '#00aa00' } });
 });
 
+// OV-4495: the stroke controls offer None, which v0.14.5 and later save as the
+// stroke color `none` of a feature's or a Legend row's stroke edit (with the
+// popup's width in v0.14.5). Load reads it as that choice: it lists nothing
+// and the stroke stays off.
+test('a stroke color None saved for features and a Legend row loads as None and lists nothing (OV-4495)', async () => {
+  const session = fixture('HmmtDNA-wrap-5kb.v50-web0145.gbdraw-session.json.gz');
+  const { editorState } = session.modes.linear;
+  const saved = {
+    'linear-seq-a\u0000f1': { strokeColor: 'none', strokeWidth: 0.5, originalStrokeColor: '#808080', originalStrokeWidth: 0.5 },
+    'linear-seq-a\u0000f2': { strokeColor: 'None', originalStrokeColor: null, originalStrokeWidth: 0 }
+  };
+  editorState.featureStrokes.overrides = saved;
+  editorState.legend.strokeOverrides = { CDS: { strokeColor: 'none', originalStrokeColor: '#808080', originalStrokeWidth: 0.5 } };
+  const { items } = await loadAnswering(session);
+  assert.deepEqual(items, []);
+  const linear = modeDrawing(state, 'linear');
+  assert.deepEqual(linear.featureStrokeOverrides, {
+    ...saved, 'linear-seq-a\u0000f2': { ...saved['linear-seq-a\u0000f2'], strokeColor: 'none' }
+  });
+  assert.deepEqual(linear.legendStrokeOverrides, editorState.legend.strokeOverrides);
+});
+
 // Inventory B50: an older Session whose feature information cannot be
 // restored (here: no embedded GenBank input) lists it; the Features card
 // still says so after the Load.

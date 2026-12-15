@@ -1132,8 +1132,8 @@ belongs to the GC content row in Session 46 and would name the GC skew row in
 Session 47. Every reader of a Session older than 47 therefore gives each row
 key the value Session 46 applied to that row (the Web compile of first-parent
 `main` 9839de8e: `draftLegendRows` and `compileDirectEditorMutationPlan` in
-`app/candidate-render.js`). It reads the stores as Session 46 Load read them
-(keys trimmed, a value without a usable color or width left out) and the rows
+`app/candidate-render.js`). It reads the stores as Load reads them (keys
+trimmed, a value without a usable color or width left out) and the rows
 as Session 46 Load kept them (an entry with a caption and a usable color, the
 first of each caption in its list). An edit reaches the row whose caption it
 is stored under, a listed row before a dormant one and a deleted row as its

@@ -810,6 +810,11 @@ for (const mode of ['linear', 'circular']) {
     // OV-3702: in the form Load reads it, so Save then Load gives the override back.
     assert.deepEqual(normalizeStrokeOverrideMap({ [joinedKey]: featureStrokeOverrides[joinedKey] })[joinedKey],
       featureStrokeOverrides[joinedKey], `${mode}, ${shape}: the edit stores the override Load reads back`);
+    // OV-4495: the None choice stores the color `none`, which Load reads as None.
+    assert.equal(await actions.updateClickedFeatureStroke('none', null), true);
+    assert.equal(featureStrokeOverrides[joinedKey].strokeColor, 'none');
+    assert.deepEqual(normalizeStrokeOverrideMap({ [joinedKey]: featureStrokeOverrides[joinedKey] })[joinedKey],
+      featureStrokeOverrides[joinedKey], `${mode}, ${shape}: the None choice stores the override Load reads back`);
     assert.equal(await actions.resetClickedFeatureStroke(), true);
     assert.deepEqual([clickedFeature.value.strokeColor, clickedFeature.value.strokeWidth], ['gray', 2],
       `${mode}, ${shape}: after Reset the popup shows the block stroke Python drew`);

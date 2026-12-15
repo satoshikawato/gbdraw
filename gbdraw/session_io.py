@@ -3647,6 +3647,26 @@ def _optional_hex_color(value: object) -> str | None:
     return text.lower() if _LONG_HEX_COLOR.fullmatch(text) else None
 
 
+def _stroke_color(value: object) -> str | None:
+    """``readStrokeColor`` of the Web ``services/style-overrides.js``.
+
+    A hex code or color name as :func:`_optional_hex_color` reads it; else a
+    color the Web live drawing accepts (``readCommittedPaint``, the domain of
+    :func:`is_user_color`) as written, with ``none`` and ``transparent`` in
+    lowercase; ``none`` is the None choice of the stroke controls. Anything
+    else is ``None``.
+    """
+
+    color = _optional_hex_color(value)
+    if color is not None:
+        return color
+    text = _js_text(value)
+    if not is_user_color(text):
+        return None
+    keyword = text.lower()
+    return keyword if keyword in ("none", "transparent") else text
+
+
 def _stroke_width(value: object) -> int | float | None:
     """``normalizeStrokeWidth`` of the Web ``services/config.js``."""
 
@@ -3668,7 +3688,7 @@ def _stroke_override_map(source: object) -> dict[str, Any]:
         if not name or not isinstance(value, Mapping):
             continue
         override: dict[str, Any] = {}
-        color = _optional_hex_color(value.get("strokeColor"))
+        color = _stroke_color(value.get("strokeColor"))
         width = _stroke_width(value.get("strokeWidth"))
         if color is not None:
             override["strokeColor"] = color
@@ -3838,7 +3858,7 @@ def legend_edits_by_row_key(legend: Mapping[str, Any]) -> tuple[dict[str, Any], 
     value Session 46 applied to that row (the Web compile at 9839de8e,
     ``app/candidate-render.js``):
 
-    - the stores are read as Session 46 Load read them
+    - the stores are read as Load reads them
       (:func:`_legend_color_overrides`, :func:`_stroke_override_map`);
     - an edit reaches the row whose caption it is stored under
       (:func:`_session_46_legend_rows`; ``moved`` when the key differs), else
@@ -3953,7 +3973,8 @@ def split_draft_into_modes(
     ``cliOptions``. ``config.colorsAreOverrides`` is resolved into ``colors``
     over ``palette_colors`` (``mode_split_palette_colors``) and dropped. The
     Legend and feature stroke and color edits are read as Web Load reads them
-    (hex colors, color names through the shared table, else ``None``), and the
+    (hex colors and color names through the shared table; for a stroke also
+    the other colors the live drawing accepts, such as ``none``), and the
     Legend rows lose ``showStroke`` (OV-157).
 
     ``committed_mode`` is the saved Result's mode (``renderRequest.mode``, else
