@@ -15,6 +15,7 @@ import {
   linearRecordNames,
   linearSourceHasPrimaryInput,
   linearSourceDepthStatus,
+  losatSearchOf,
   losatSearchSequences,
   moveLinearSourceGroup,
   nucleotideLosatArgs,
@@ -259,11 +260,21 @@ for (const batch of plan.batches) {
   const text = [...batch.query.ids.keys()].flatMap((query) => [...batch.subject.ids.keys()].map(
     (subject) => [query, subject, 100, 4, 0, 0, 1, 4, 1, 4, '1e-20', 50].join('\t')
   )).join('\n');
-  const split = splitLosatSourceResult(text, batch, jobs);
+  const split = splitLosatSourceResult(text, batch, jobs, '6');
   assert.equal(split.length, jobs.length);
   split.forEach((result) => assert.match(result.text, /^duplicate\tduplicate\t100\t/));
-  assert.equal(splitLosatSourceResult(text, batch, jobs.slice(0, 1)).length, 1, 'unselected pairs stay omitted');
-  assert.throws(() => splitLosatSourceResult('unknown\tunknown', batch, jobs), /unrecognized/);
+  assert.equal(splitLosatSourceResult(text, batch, jobs.slice(0, 1), '6').length, 1, 'unselected pairs stay omitted');
+  assert.throws(() => splitLosatSourceResult('unknown\tunknown', batch, jobs, '6'), /unrecognized/);
+  // A LOSATP hsp search writes the BTOP column after the 12 standard ones (issue #2166): its column count is the
+  // outfmt's, as Python counts it (`losat_outfmt_columns`).
+  const btopText = text.split('\n').map((line) => `${line}\t4`).join('\n');
+  assert.deepEqual(
+    splitLosatSourceResult(btopText, batch, jobs, '6 std btop').map((result) => result.text),
+    split.map((result) => result.text.replace(/\n/g, '\t4\n'))
+  );
+  assert.throws(() => splitLosatSourceResult(btopText, batch, jobs, '6'), /malformed/);
+  assert.throws(() => splitLosatSourceResult(text, batch, jobs, '6 std btop'), /malformed/);
+  assert.throws(() => splitLosatSourceResult(text, batch, jobs, '7'), /outfmt/);
 }
 const adjacentSpecs = specs.filter((spec) => spec.queryIndex < 6 && spec.subjectIndex >= 6);
 assert.equal((await planFor(sequences, adjacentSpecs)).batches.length, 1);
@@ -681,12 +692,34 @@ test('the Web passes the E-value scale Python plans, as the command line does', 
   for (const vector of searchSpaceCases) {
     const { scaleOf } = readGenomeScales(vector.reply, vector.reply.recordKeys);
     const args = vector.expected.args.map(([query, subject]) => [query, subject, vector.program === 'blastp'
-      ? proteinLosatArgs({ pairwise: vector.mode === 'pairwise', candidateLimit: vector.candidateLimit, databaseSize: scaleOf(query, subject) })
+      ? proteinLosatArgs({
+        pairwiseExtent: losatSearchOf({ pairwise: vector.mode === 'pairwise', matchExtent: vector.matchExtent, outfmt: '6' })
+          .pairwiseExtent,
+        candidateLimit: vector.candidateLimit,
+        databaseSize: scaleOf(query, subject)
+      })
       : nucleotideLosatArgs({
         program: vector.program, task: vector.task, gencodes: () => [null, null], searchSpace: scaleOf(query, subject)
       })]);
     assert.deepEqual(args, vector.expected.args, vector.name);
+    if (vector.program === 'blastp') {
+      // The outfmt is part of each raw cache key, so the Web searches with the command line's.
+      assert.equal(
+        losatSearchOf({ pairwise: vector.mode === 'pairwise', matchExtent: vector.matchExtent, outfmt: '6' }).outfmt,
+        vector.expected.outfmt,
+        vector.name
+      );
+    }
   }
+});
+
+// Generate and the job estimate read a drawing's search from one helper: another mode ignores the draft match extent
+// and searches with the drawing's outfmt (6 when unset); an extent Python does not read is refused.
+test('a drawing search reads the match extent only for Pairwise', () => {
+  assert.deepEqual(losatSearchOf({ pairwise: false, matchExtent: 'hsp', outfmt: '' }), { pairwiseExtent: null, outfmt: '6' });
+  assert.deepEqual(losatSearchOf({ pairwise: false, matchExtent: 'HSP', outfmt: '7' }), { pairwiseExtent: null, outfmt: '7' });
+  assert.deepEqual(losatSearchOf({ pairwise: true, matchExtent: undefined, outfmt: '7' }), { pairwiseExtent: 'cds', outfmt: '6' });
+  assert.throws(() => losatSearchOf({ pairwise: true, matchExtent: 'HSP', outfmt: '6' }), /COMPARISON_INPUT|CHOICE|losatp_match_extent/);
 });
 
 // The reply is read against the units Generate searches: another unit list, a scale that is not a positive integer,

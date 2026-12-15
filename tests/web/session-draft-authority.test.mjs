@@ -408,7 +408,9 @@ Object.assign(divergentSlice.config.losat.blastp, {
   collinearAnchorMode: 'all',
   collinearMergeOrientation: 'strand',
   collinearSearchScope: 'adjacent',
-  collinearColorMode: 'orientation_identity'
+  collinearColorMode: 'orientation_identity',
+  // Not the default 'cds', which the Session writer leaves out.
+  matchExtent: 'hsp'
 });
 const dormantComparisonDraft = structuredClone({
   losatProgram: divergentSlice.config.losatProgram,
@@ -439,7 +441,8 @@ const dormantComparisonDraft = structuredClone({
     collinearSearchScope:
       divergentSlice.config.losat.blastp.collinearSearchScope,
     collinearColorMode:
-      divergentSlice.config.losat.blastp.collinearColorMode
+      divergentSlice.config.losat.blastp.collinearColorMode,
+    matchExtent: divergentSlice.config.losat.blastp.matchExtent
   }
 });
 divergentSession.drawings[0].renderRequest.diagramOptions.output.legend = 'right';
@@ -493,7 +496,8 @@ assert.deepEqual({
     collinearAnchorMode: state.activeDrawing().losat.blastp.collinearAnchorMode,
     collinearMergeOrientation: state.activeDrawing().losat.blastp.collinearMergeOrientation,
     collinearSearchScope: state.activeDrawing().losat.blastp.collinearSearchScope,
-    collinearColorMode: state.activeDrawing().losat.blastp.collinearColorMode
+    collinearColorMode: state.activeDrawing().losat.blastp.collinearColorMode,
+    matchExtent: state.activeDrawing().losat.blastp.matchExtent
   }
 }, dormantComparisonDraft);
 assert.deepEqual(

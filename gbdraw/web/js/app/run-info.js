@@ -41,6 +41,7 @@ import {
 } from '../contracts/schema.generated.js';
 import { isResourceBackedCanonicalComparison } from '../services/canonical-comparisons.js';
 import { storedProteinResultMode } from '../services/imported-comparison-intent.js';
+import { storedComparisonSetting } from '../services/losat-normalization.js';
 import { inputSequenceSource, inputTypeOfSourceKind, recordSourceFilesOf } from '../services/input-types.js';
 import { LINEAR_WRAP_LENGTH_PATH, wrapFormValue } from '../services/linear-wrap-form.js';
 import { unitRecordsOf } from '../services/linear-units.js';
@@ -821,7 +822,7 @@ const proteinSearchArgs = (search) => {
   /** @type {Readonly<Record<string, unknown>>} */
   const settings = search.settings;
   PROTEIN_COMPARISON_FLAGS.settings.forEach(({ setting, parameter, flag, cliDefault }) => {
-    const held = settings[setting];
+    const held = storedComparisonSetting(settings, setting);
     const value = parameter === null ? held : /** @type {Record<string, unknown>} */ (
       /** @type {{ parameters: Record<string, unknown> }} */ (held).parameters)[parameter];
     if (value === cliDefault) return;
@@ -863,7 +864,7 @@ const coverComparisons = (coverage, comparisons) => {
         const parameters = settingRows.flatMap((row) => (row.setting === setting && row.parameter !== null ? [row.parameter] : []));
         const field = `${path}.settings.${setting}`;
         if (parameters.length === 0) {
-          if (settings[setting] === undefined) throw recipeUnavailable(msg('semantic field "{field}" is malformed.'), { field });
+          if (storedComparisonSetting(settings, setting) === undefined) throw recipeUnavailable(msg('semantic field "{field}" is malformed.'), { field });
           return;
         }
         coverObject(coverage, settings[setting], field, ['kind', 'parameters']);

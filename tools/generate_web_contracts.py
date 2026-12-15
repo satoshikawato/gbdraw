@@ -221,6 +221,10 @@ _DERIVED: tuple[tuple[str, str, str], ...] = (
     ("PROTEIN_COMPARISON_FLAGS", "gbdraw.linear", "describe_protein_comparison_flags"),
     # The option of each depth track series setting: the Source recipe writes a series' settings with them.
     ("DEPTH_SERIES_FLAGS", "gbdraw.cli_utils.common", "describe_depth_series_flags"),
+    # The search of each LOSATP Pairwise match extent: the Web passes its args and reads its outfmt (issue #2166).
+    ("LOSATP_PAIRWISE_SEARCHES", "gbdraw.analysis.protein_colinearity", "describe_losatp_pairwise_searches"),
+    # The column count of each LOSAT outfmt gbdraw reads: the Web checks a stored raw entry with it (OV-4299).
+    ("LOSAT_OUTFMT_COLUMN_COUNTS", "gbdraw.io.comparisons", "describe_losat_outfmt_column_counts"),
 )
 # (Web name, Python module, dataclass, field): the values of a field typed as a
 # string Literal (typing.get_args, in the owner's order) and the field's

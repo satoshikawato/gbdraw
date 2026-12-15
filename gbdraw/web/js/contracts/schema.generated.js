@@ -902,6 +902,12 @@ export const PROTEIN_COMPARISON_FLAGS = Object.freeze({
       cliDefault: 5
     }),
     Object.freeze({
+      setting: 'proteinBlastpMatchExtent',
+      parameter: null,
+      flag: '--losatp_match_extent',
+      cliDefault: 'cds'
+    }),
+    Object.freeze({
       setting: 'proteinBlastpCandidateLimit',
       parameter: null,
       flag: '--losatp_max_target_seqs',
@@ -949,6 +955,24 @@ export const DEPTH_SERIES_FLAGS = Object.freeze({
   minValue: '--depth_track_min',
   maxValue: '--depth_track_max',
   unit: '--depth_track_unit'
+});
+
+// gbdraw/analysis/protein_colinearity.py: describe_losatp_pairwise_searches()
+export const LOSATP_PAIRWISE_SEARCHES = Object.freeze({
+  cds: Object.freeze({
+    outfmt: '6',
+    maxHspsPerSubject: 1
+  }),
+  hsp: Object.freeze({
+    outfmt: '6 std btop',
+    maxHspsPerSubject: null
+  })
+});
+
+// gbdraw/io/comparisons.py: describe_losat_outfmt_column_counts()
+export const LOSAT_OUTFMT_COLUMN_COUNTS = Object.freeze({
+  6: 12,
+  "6 std btop": 13
 });
 
 // gbdraw/analysis/protein_colinearity.py: OrthogroupMember.role

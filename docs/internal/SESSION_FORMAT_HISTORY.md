@@ -543,6 +543,29 @@ keys optional (`request-shape.generated.js`), so the Web app's Load reads a
 stored entry without them as unchanged. Fixture:
 `tests/fixtures/sessions/HmmtDNA-depth-series-settings.v51-cli.gbdraw`.
 
+## Unreleased: request schema 10 stores the LOSATP Pairwise match extent
+
+Request schema 10 and Session 51 (neither on `main` yet, so their numbers
+stay) add the optional key `proteinBlastpMatchExtent` (`cds` or `hsp`) to the
+settings of a `generatedProteinComparison` (`CanonicalProteinComparisonSettings`;
+issue #2166, receipt `diagram-generation.losatp-pairwise-match-extent`). `hsp`
+draws each HSP of a LOSATP Pairwise match over the CDS bases of its aligned
+residues; `cds` draws each match over both whole CDSs, as every earlier request
+does. The writer (`_encode_protein_settings` in `gbdraw/session_request_codec.py`,
+`_PROTEIN_SETTINGS_WRITTEN_WHEN_SET`) writes the key only for `hsp`, so every
+`cds` request, its stored results and digests, and every Gallery Session keep
+their bytes; the decoder (`stored_protein_setting`) reads an absent key as
+`cds`. The typed owner is `LosatSearchOptions.losatp_match_extent`
+(`gbdraw/api/options.py`): a value outside `cds` and `hsp` is refused, and so is
+`hsp` with a search of another LOSATP mode, or on a marker of mode `none` beside
+stored Similarity groups or Collinear results (`LinearDiagramOptions`). A
+Session that the CLI saves after a Pairwise `hsp` search stores the drawn
+tables beside a marker of mode `none` that keeps `hsp`, as it keeps the other
+search settings. `dev` before this key refuses an `hsp` request (an unknown
+key) and reads a `cds` one as before; `main`'s build (0.14.5) refuses every
+Session 51 file. Positive fixture:
+`tests/fixtures/sessions/cli-linear-losatp-hsp.v51.gbdraw` (CLI `--save_session`).
+
 ## Unreleased: depth and GC Percent axis label styles
 
 No Session or request version changes. The config leaves `objects.depth.axis_labels` and

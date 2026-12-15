@@ -3,7 +3,9 @@ import { readCollinearSearchScope } from '../services/losat-normalization.js';
 import { requireCurrentCollinearInferOrthogroups } from '../services/current-option-values.js';
 import { buildLosatJobSpecs } from '../services/linear-comparisons.js';
 import { drawsSeveralUnits, linearUnitPlanPayload, planLinearUnitSearch } from '../services/linear-units.js';
-import { losatSearchSequences, nucleotideLosatArgs, planLosatSourceJobs, proteinLosatArgs } from '../services/linear-sources.js';
+import {
+  losatSearchOf, losatSearchSequences, nucleotideLosatArgs, planLosatSourceJobs, proteinLosatArgs
+} from '../services/linear-sources.js';
 import { losatRecordGencode } from '../services/drawing/inputs.js';
 import { drawnLinearSequences } from '../services/record-draw-selection.js';
 import { getLosatHardwareThreads, requestedLosatExecutionMode, resolveLosatThreadPlan } from '../services/losat-thread-plan.js';
@@ -133,7 +135,11 @@ const watchLosatUnitPlan = (state, readResolution, { planLinearUnits, shownPlace
 const estimateLosatArgs = (drawing, sequences) => (query, subject) => {
   const program = drawing.losatProgram.value;
   if (program !== 'blastn' && program !== 'tblastx') {
-    return proteinLosatArgs({ pairwise: drawing.losat.blastp?.mode === 'pairwise', candidateLimit: null, databaseSize: null });
+    const { pairwiseExtent } = losatSearchOf({
+      pairwise: drawing.losat.blastp?.mode === 'pairwise', matchExtent: drawing.losat.blastp?.matchExtent,
+      outfmt: drawing.losat.outfmt
+    });
+    return proteinLosatArgs({ pairwiseExtent, candidateLimit: null, databaseSize: null });
   }
   // The typed tables as Generate passes them; Generate refuses one LOSAT does not read (OV-3326).
   return nucleotideLosatArgs({
