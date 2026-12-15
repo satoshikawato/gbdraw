@@ -8203,16 +8203,23 @@ export const projectCanonicalSessionRequest = ({
       fileImports: projectedFileImports,
       linearRecordLayout: linearLayout,
       annotationSets: draftAnnotationSetsOfRequest(options.annotations?.sets),
-      recordDisplayDrafts: records.flatMap((record, index) => (record.display?.isCircular != null || record.display?.startCoordinate != null) ? [{
-        // A Circular record's card is the base of its key (a committed key is its record's identity).
-        sourceUid: renderRequest.mode === 'linear' ? String(files.linearSeqs[index]?.uid || record.recordKey) : recordKeyBase(String(record.recordKey)),
-        selector: record.selector?.kind === 'recordIndex' ? `#${record.selector.index + 1}` : '#1',
-        recordId: record.selector?.kind === 'recordId' ? record.selector.value : '',
-        topologyOverride: record.display?.isCircular ?? null,
-        startCoordinate: record.display?.startCoordinate ?? null,
-        reverseComplementOverride: null,
-        anchorIntent: null
-      }] : []),
+      recordDisplayDrafts: records.flatMap((record, index) => {
+        // A whole record of a Circular grid or batch holds its Reverse in its draft (PD-OI-2242); a single Circular
+        // record holds it in the form (`circular_reverse`), a Linear record in its File card, a crop in its windows.
+        const reversed = renderRequest.mode === 'circular' && grouping !== 'single' && !record.windows?.length
+          && record.presentation?.reverseComplement === true;
+        return (record.display?.isCircular != null || record.display?.startCoordinate != null || reversed) ? [{
+          // A Circular record's draft names the File card it reads (`circularCardOfRecord`).
+          sourceUid: renderRequest.mode === 'linear' ? String(files.linearSeqs[index]?.uid || record.recordKey)
+            : circularCardOfRecord.get(record) ?? recordKeyBase(String(record.recordKey)),
+          selector: record.selector?.kind === 'recordIndex' ? `#${record.selector.index + 1}` : '#1',
+          recordId: record.selector?.kind === 'recordId' ? record.selector.value : '',
+          topologyOverride: record.display?.isCircular ?? null,
+          startCoordinate: record.display?.startCoordinate ?? null,
+          reverseComplementOverride: reversed ? true : null,
+          anchorIntent: null
+        }] : [];
+      }),
       // The records each File card names of its file, which it draws alone (never saved).
       ...namedCardRecordsConfig(circularCardOfRecord, grouping, storedConfig),
       featurePlacementOverrides: featureDraftMap(canonicalFeaturePlacements(

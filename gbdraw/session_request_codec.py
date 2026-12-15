@@ -864,8 +864,8 @@ def _encode_canonical_request(
         if isinstance(request, (CircularDiagramRequest, CircularBatchRequest))
         else "single"
     )
-    # A Circular batch or grid draft draws every record of its files and orients none; it holds each record's crop
-    # (PD-OI-044 scenario revision 5).
+    # A Circular batch or grid draft draws every record of its files; it holds each record's crop (PD-OI-044 scenario
+    # revision 5) and Reverse (PD-OI-2242).
     records, frames = _encode_records(
         request.records,
         resources=resources,
@@ -1365,10 +1365,10 @@ def _source_file_transforms(
     ``origins`` say which record of the files the planner read each record
     from. Returns ``None`` unless each record of the files is drawn once and
     each is the file's record, and each is drawn whole or cropped (its crop's
-    window holds its own orientation). Only when ``per_record`` allows it may
-    some records of the files be left undrawn or drawn by several records (each
-    with its own selector and window, OV-2716), or a whole record be
-    reverse-complemented.
+    window holds its own orientation) or whole and reverse-complemented (its
+    Reverse, PD-OI-2242). Only when ``per_record`` allows it may some records
+    of the files be left undrawn or drawn by several records (each with its own
+    selector and window, OV-2716).
     """
 
     kind = origins[0].source_kind
@@ -1391,9 +1391,7 @@ def _source_file_transforms(
     ):
         return None
     found = [transform for record in records if (transform := _source_file_transform(record)) is not None]
-    if len(found) != len(records) or not (per_record or all(span is not None or not reverse for span, reverse in found)):
-        return None
-    return found
+    return found if len(found) == len(records) else None
 
 
 def _encode_records(
@@ -1410,9 +1408,9 @@ def _encode_records(
     orientation are its window and reverse complement, as the Web writes them:
     the CLI binds the same file for the Web draft, so Session Load sees the
     request draw from its bound inputs. ``per_record`` says whether the Web
-    draft selects and orients each record (every Linear record, and a single
-    Circular record); otherwise (a Circular grid or batch) every record of the
-    file reads the file, each whole or cropped, and a crop given in memory is
+    draft selects each record (every Linear record, and a single Circular
+    record); otherwise (a Circular grid or batch) every record of the file
+    reads the file, each whole, cropped or reversed, and a crop given in memory is
     written as the record it was cut from and its window (PD-OI-044 scenario
     revision 5). Other records whose provenance names one source
     file are written as drawn to one GenBank resource named after that file.
