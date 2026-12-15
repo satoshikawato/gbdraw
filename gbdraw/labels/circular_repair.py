@@ -1075,10 +1075,12 @@ class RecordDefects(NamedTuple):
     overlapping pair of them; an embedded label has no leader, so it neither crosses nor covers the definition text).
     The repair and the packer move only the horizontal labels, so no placement they try clears such a defect (OV-2038):
     the packer is tried only while a defect it may clear remains (``movable``), and a placement whose only defects are
-    unmovable is as good as a placement can be (OV-4449)."""
+    unmovable is as good as a placement can be (OV-4449). ``overlaps``: the overlapping pairs among them, which stop the
+    figure where the other defects only warn (``label_fit_outcome``)."""
 
     total: int
     unmovable: int
+    overlaps: int
 
     @property
     def movable(self) -> int:
@@ -1088,11 +1090,11 @@ class RecordDefects(NamedTuple):
 
 
 def record_defects(labels: Sequence[CircularLabel], total_length: int, definition_text: Sequence[Aabb] = ()) -> RecordDefects:
-    """The defects of one record that :func:`defect_count` counts, and how many of them no move clears."""
+    """The defects of one record that :func:`defect_count` counts, how many of them no move clears, and how many overlap."""
 
     defects = _record_defects(labels, total_length, definition_text)
     unmovable = sum(1 for _kind, first, second in defects if labels[first].get("is_embedded") and labels[second].get("is_embedded"))
-    return RecordDefects(len(defects), unmovable)
+    return RecordDefects(len(defects), unmovable, sum(1 for kind, _first, _second in defects if kind == "overlap"))
 
 
 def defect_count(labels: Sequence[CircularLabel], total_length: int, definition_text: Sequence[Aabb] = ()) -> int:
