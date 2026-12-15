@@ -17,8 +17,10 @@
   multi-record canvas, or as separate figures stored a reverse-complemented
   record as a copy of the drawn record with Reverse off, so its replay
   numbered that record's ticks forward from its new start and changed its
-  feature IDs. It now stores the record's file with Reverse on, and the replay
-  draws the same figure.
+  feature IDs. So did a Session the Python API saved of a reverse-complemented
+  record given in memory, in either mode. It now stores the record as it was
+  read, from its file where the figure can read it there, with Reverse on, and
+  the replay draws the same figure.
 - Fixed: after loading a Session saved by the command or the Python API, the
   web app lost the display start of a later record of a multi-record file on
   the Circular multi-record canvas at the next Generate.

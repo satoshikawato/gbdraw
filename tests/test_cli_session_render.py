@@ -308,6 +308,54 @@ def test_a_circular_session_stores_a_reversed_record_as_its_file_with_reverse_on
     ]
 
 
+# One circle writes its Session through the same codec rule; the command's Save of a record drawn twice on one circle
+# stops at the feature catalog (OV-4301), so tests/test_api_session.py draws that case through the Python API.
+@pytest.mark.parametrize("layout", [["--multi_record_canvas"], []], ids=["grid", "batch"])
+def test_a_reversed_record_beside_a_record_drawn_twice_is_saved_with_reverse_on(
+    tmp_path: Path, layout: list[str]
+) -> None:
+    """OV-4394, D-123: when a records table draws one record of a file twice (two ranges), a Circular grid, one
+    circle or batch cannot read that file on one File card, so each record is saved as the record it was read as:
+    a crop as that record and its range, a whole reversed record as that record with Reverse on (not as a copy of
+    its drawn bases with Reverse off). The replay draws the same figure and feature IDs."""
+
+    from Bio.SeqFeature import FeatureLocation, SeqFeature
+
+    records = []
+    for record_id in ("AAA", "BBB", "CCC"):
+        record = SeqRecord(Seq("ATGCGGCTAA" * 413), id=record_id, name=record_id, annotations={"molecule_type": "DNA"})
+        record.features = [SeqFeature(FeatureLocation(100, 700, strand=1), type="CDS",
+                                      qualifiers={"product": [f"{record_id} protein"]}),
+                           SeqFeature(FeatureLocation(1600, 2200, strand=-1), type="CDS",
+                                      qualifiers={"product": [f"{record_id} second protein"]})]
+        records.append(record)
+    source = tmp_path / "contigs.gb"
+    SeqIO.write(records, source, "genbank")
+    table = tmp_path / "records.tsv"
+    table.write_text(
+        "gbk\trecord_id\tregion\treverse_complement\n"
+        f"{source}\tAAA\t1-1000\t0\n{source}\tAAA\t1500-2500\t0\n{source}\tCCC\t\t1\n",
+        encoding="utf-8",
+    )
+    circular_main(["--records_table", str(table), *layout, "-o", str(tmp_path / "first"), "-f", "svg",
+                   "--session_output", str(tmp_path / "first.gbdraw")])
+    request = read_session_payload(tmp_path / "first.gbdraw")["drawings"][0]["renderRequest"]
+    assert [
+        (record["presentation"]["reverseComplement"], [(window["start"], window["end"]) for window in record["windows"]])
+        for record in request["records"]
+    ] == [(False, [(1, 1000)]), (False, [(1500, 2500)]), (True, [])]
+    circular_main(["--session", str(tmp_path / "first.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+    first = sorted(tmp_path.glob("first*.svg"))
+    replay = sorted(tmp_path.glob("replay*.svg"))
+    assert first and len(replay) == len(first)
+
+    def feature_ids(svg: bytes) -> list[str]:
+        return [element.get("id", "") for element in ET.fromstring(svg).iter() if element.get("id", "").startswith("f")]
+
+    assert [feature_ids(path.read_bytes()) for path in replay] == [feature_ids(path.read_bytes()) for path in first]
+    assert [path.read_bytes() for path in replay] == [path.read_bytes() for path in first]
+
+
 @pytest.mark.parametrize("mode", ["circular", "linear"])
 def test_a_saved_session_keeps_to_slot_and_draws_the_same_span(tmp_path: Path, mode: str) -> None:
     source = tmp_path / "record.gb"

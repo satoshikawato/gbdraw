@@ -1184,6 +1184,20 @@ def _source_file_transform(record: Any) -> tuple[tuple[int, int] | None, bool] |
     return None, step < 0
 
 
+def _record_turned_from(record: SeqRecord) -> SeqRecord | None:
+    """The record as read that ``record``, a whole record drawn reverse-complemented, was turned from; else ``None``.
+
+    Such a record draws its source record whole and reversed (``_source_file_transform``, the owner a Session's
+    file records read their crop and Reverse from); turned back (``reverse_records``) it is that record, its
+    features in source order. A Session writes it as that record with Reverse on (PD-OI-2242), as it writes a crop
+    as the record it was cut from and its window.
+    """
+
+    if _source_file_transform(record) != (None, True):
+        return None
+    return reverse_records((record,), True)[0]
+
+
 def _crop_in_source(record: SeqRecord) -> tuple[SeqRecord, RecordWindow] | None:
     """The record a crop was cut from and the crop's window in it, when a Session can redraw the crop from them.
 
@@ -1200,10 +1214,11 @@ def _crop_in_source(record: SeqRecord) -> tuple[SeqRecord, RecordWindow] | None:
     source = stored.record
     if source.annotations.get("gbdraw_region_applied"):
         return None
-    if (stored.base, stored.step) == (len(source), -1):
-        # A crop of a reverse-complemented whole record: the record's forward form is the record as read, and the
-        # crop's window (in those coordinates) crops and orients it again.
-        source = reverse_records((source,), True)[0]
+    # A crop of a reverse-complemented whole record: the record it was turned from is the record as read, and the
+    # crop's window (in those coordinates) crops and orients it again.
+    turned = _record_turned_from(source)
+    if turned is not None:
+        source = turned
     elif (stored.base, stored.step) != (1, 1):
         return None
     found = _source_file_transform(record)
@@ -1404,9 +1419,10 @@ def _encode_records(
     request draw from its bound inputs. ``per_record`` says whether the Web
     draft selects each record (every Linear record, and a single Circular
     record); otherwise (a Circular grid or batch) every drawn record of the file
-    reads the file, each whole, cropped or reversed, and a crop given in memory is
+    reads the file, each whole, cropped or reversed. A crop given in memory is
     written as the record it was cut from and its window (PD-OI-044 scenario
-    revision 5). Other records whose provenance names one source
+    revision 5), and a whole record drawn reversed as the record it was turned
+    from with Reverse on (PD-OI-2242), where the file is not written. Other records whose provenance names one source
     file are written as drawn to one GenBank resource named after that file.
     Records of a multi-record file are selected by record ID (by index when an
     ID is repeated or unusable), the shape the Web writes for the records it
@@ -1450,7 +1466,8 @@ def _encode_records(
             members_records, [origins[position] for position in members], paths, per_record=per_record
         )
         if found is None:
-            # Without the file, a crop is redrawn from the record it was cut from (below).
+            # Without the file, a crop or a whole reversed record is redrawn from the record it was cut or turned
+            # from (below).
             members = [position for position in members if position not in crops]
             members_records = [
                 cast(InMemoryRecordSource, records[position].source).record for position in members
@@ -1594,10 +1611,16 @@ def _encode_crops(
 
 
 def _in_memory_crop(record: RecordInput) -> tuple[SeqRecord, RecordInput] | None:
-    """A crop given in memory as the record it was cut from and the request record that crops it again (D-64)."""
+    """A crop or a whole reversed record given in memory as the record it was cut or turned from, and the request
+    record that crops or turns it again (D-64, PD-OI-2242)."""
 
     if record.windows or not isinstance(record.source, InMemoryRecordSource):
         return None
+    turned = _record_turned_from(record.source.record)
+    if turned is not None:
+        return turned, replace(
+            record, presentation=replace(record.presentation, reverse_complement=not record.presentation.reverse_complement)
+        )
     crop = _crop_in_source(record.source.record)
     if crop is None:
         return None
