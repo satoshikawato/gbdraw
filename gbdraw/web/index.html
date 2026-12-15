@@ -1499,9 +1499,13 @@
         .feature-selection-toolbar-drag-handle:active {
             cursor: grabbing;
         }
+        /* The hidden hint copy of the Legend name field ([data-hint-width], css/tailwind.input.css .hint-width-field)
+           takes the field's font size too, so the field is as wide as its hint at the size it is shown, and Apply
+           keeps its place beside it where the row has room (OV-4419). */
         .feature-selection-toolbar input,
         .feature-selection-toolbar select,
-        .feature-selection-toolbar button {
+        .feature-selection-toolbar button,
+        .feature-selection-toolbar [data-hint-width] {
             font-size: max(11px, var(--ui-text-floor, 0px));
         }
         .feature-selection-status {
@@ -5913,7 +5917,7 @@
                                         <div class="flex flex-wrap items-center justify-between gap-2">
                                             <span class="flex-1 text-[10px] font-semibold text-slate-700">{{ row.label }}</span>
                                             <label v-if="row.visibilityType === 'boolean'" class="option-label inline-flex items-center gap-1.5 text-[10px] text-slate-600 cursor-pointer select-none">
-                                                <input type="checkbox" v-model="adv[row.visibilityKey]" class="form-checkbox" :aria-label="t('{label} visibility', { label: row.label })" :disabled="!semanticMutationAvailable">
+                                                <input type="checkbox" v-model="adv[row.visibilityKey]" class="form-checkbox" :aria-label="t('Show {label}', { label: row.label })" :disabled="!semanticMutationAvailable">
                                                 <span>{{ t('Show') }}</span>
                                             </label>
                                             <span v-else-if="row.visibilityType === 'mode'" class="hint-width-field ms-auto min-w-28"><span data-hint-width aria-hidden="true"></span><select :id="'linear-label-visibility-' + row.key" v-model="adv[row.visibilityKey]" v-hint-width class="form-input form-input-compact text-[10px]" :aria-label="t('{label} visibility', { label: row.label })" :disabled="!semanticMutationAvailable">
@@ -6676,7 +6680,7 @@
                                             :checked="linearTypographyLinked"
                                             @change="setLinearTypographyLinked($event.target.checked)"
                                             class="form-checkbox"
-                                            :aria-label="t('Link Linear scale and ruler label font sizes')" :disabled="!semanticMutationAvailable">
+                                            :disabled="!semanticMutationAvailable">
                                         <span>{{ t('Link Scale and Ruler Label Font Sizes') }}</span>
                                     </label>
                                     <p class="ui-hint">
