@@ -1,4 +1,4 @@
-"""Prototype readings of form 2 option B (stable Legend row identity): a rule row is keyed by its rule's selector
+"""Readings of form 2 option B (stable Legend row identity): a rule row is keyed by its rule's selector
 (``rule_row_id``), a request key is read once (``resolve_legend_row_key``: id, else an unedited drawn name, else a
 written name), and rows of one drawn name and one swatch are merged after the edits, always."""
 

@@ -2879,19 +2879,19 @@ test('Reset fill color of a feature whose type row is renamed lists that row onc
 // keys, deletions and intents as for the same rule written in the hex it draws, so an intent is never "palette".
 const paletteTrnaCaption = { feat: 'CDS', qual: 'gene', val: '^a$', color: TYPE_COLOR_VALUE, cap: 'tRNA' };
 const PALETTE_TRNA = ruleRowId(paletteTrnaCaption);
-const PALETTE_HANDOVERS = [
-  ['handed the type row\'s key', { rows: [[PALETTE_TRNA, '#54bcf8'], ['other proteins', '#54bcf8'], ['tRNA', '#e6194b']],
+const PALETTE_CASES = [
+  ['stands beside the type row, which keeps its own key', { rows: [[PALETTE_TRNA, '#54bcf8'], ['other proteins', '#54bcf8'], ['tRNA', '#e6194b']],
     features: [{ ...fa, fill_color: '#54bcf8' }, fb, ft], rules: [], edit: (current) => [...current, ruleH], strokeOn: PALETTE_TRNA },
   [PALETTE_TRNA, 'other proteins', RULE_H], []],
-  ['handed a deleted type row\'s key', { rows: [[PALETTE_TRNA, '#54bcf8'], ['other proteins', '#54bcf8']], deleted: [['tRNA', '#e6194b']],
+  ['stands beside a deleted type row, whose deletion stays on it', { rows: [[PALETTE_TRNA, '#54bcf8'], ['other proteins', '#54bcf8']], deleted: [['tRNA', '#e6194b']],
     features: [{ ...fa, fill_color: '#54bcf8' }, fb, ft], rules: [], edit: (current) => [...current, ruleH], strokeOn: PALETTE_TRNA },
   [PALETTE_TRNA, 'other proteins', RULE_H], ['tRNA']],
-  ['given its own key back', { rows: [[PALETTE_TRNA, '#54bcf8'], ['other proteins', '#54bcf8'], [RULE_H, '#00aa00']],
+  ['stands beside a rule of its own, with the type row gone', { rows: [[PALETTE_TRNA, '#54bcf8'], ['other proteins', '#54bcf8'], [RULE_H, '#00aa00']],
     features: [{ ...fa, fill_color: '#54bcf8' }, fb, { ...ft, fill_color: '#00aa00' }], rules: [ruleH],
     edit: (current) => current.filter((rule) => rule.cap !== 'x'), strokeOn: PALETTE_TRNA },
   [PALETTE_TRNA, 'other proteins'], []]
 ];
-for (const [name, { rules, ...fixture }, keys, deleted] of PALETTE_HANDOVERS) {
+for (const [name, { rules, ...fixture }, keys, deleted] of PALETTE_CASES) {
   test(`a rule of the type color value ${name} keeps one row, as the same rule in its hex does`, async () => {
     const read = (color) => typeRowCommit({ ...fixture, rules: [{ ...paletteTrnaCaption, color }, ...rules] });
     const byPalette = await read(TYPE_COLOR_VALUE);

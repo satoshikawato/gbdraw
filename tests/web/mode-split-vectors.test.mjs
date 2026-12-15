@@ -269,9 +269,13 @@ test('Load keeps each renamed row\'s Session 44 Legend color on its row', async 
     .map(([tag, key]) => [key.replaceAll('&quot;', '"'), tag.match(/\sdata-legend-name="([^"]*)"/)?.[1] ?? null,
       tag.match(/\sdata-legend-merged="([^"]*)"/)?.[1] ?? null]);
   // (The figure draws its Legend twice, one row of each key in each layout.)
-  const moved = new Set(rows.filter(([key]) => key === 'tRNA_RENAMED' || ruleRows.includes(key)).map((row) => JSON.stringify(row)));
-  assert.deepEqual([...moved].map((row) => JSON.parse(row)), [
-    ['tRNA_RENAMED', null, null], [ruleRows[0], 'tRNA_RENAMED', 'tRNA_RENAMED'], [ruleRows[1], 'tRNA_RENAMED', 'tRNA_RENAMED']
+  const moved = new Map();
+  for (const row of rows.filter(([key]) => key === 'tRNA_RENAMED' || ruleRows.includes(key))) {
+    const id = JSON.stringify(row);
+    moved.set(id, (moved.get(id) ?? 0) + 1);
+  }
+  assert.deepEqual([...moved].map(([row, count]) => [JSON.parse(row), count]), [
+    [['tRNA_RENAMED', null, null], 2], [[ruleRows[0], 'tRNA_RENAMED', 'tRNA_RENAMED'], 2], [[ruleRows[1], 'tRNA_RENAMED', 'tRNA_RENAMED'], 2]
   ]);
 });
 
