@@ -969,7 +969,9 @@ test('the Depth panels write a series ordinal through depthSeriesOrdinal, as the
 // labels and window pair sides, and the rows of Generate's dialog of missing BLAST files) comes from one owner,
 // linearRecordNumber (services/linear-comparisons.js). Two forms are exempt, by site: the record selector of
 // "Edit Species / Strain…" (`#<number>`, the form an annotation's record field takes, annotationRecordSelectorValue),
-// which stays as typed (I18N_STYLE.md, Identifiers); and the loading logo's SVG mask references (`url(#…)`).
+// which stays as typed (I18N_STYLE.md, Identifiers); and the loading logo's SVG mask references (`url(#…)`). An element
+// id and the aria-describedby that points at it are not shown, so a "#" in them (a visibility rule's `#${i}` fallback id)
+// is no ordinal.
 test('OV-4048: index.html writes no "#" ordinal itself, and a Linear record\'s "#n" comes from linearRecordNumber', () => {
   const html = readFileSync(join(webRoot, 'index.html'), 'utf8');
   const mustaches = [...html.matchAll(/#\{\{\s*(.*?)\s*\}\}/g)].map((match) => match[1]);
@@ -977,7 +979,8 @@ test('OV-4048: index.html writes no "#" ordinal itself, and a Linear record\'s "
     ['record.recordIndex + 1'], 'the record selector');
   assert.ok(mustaches.filter((expression) => expression.startsWith('numberText(')).length >= 2, 'the list ordinals');
   // `#${…}` inside a binding's template literal: a Linear record's prefix.
-  const literals = [...html.matchAll(/#\$\{\s*([^}]*?)\s*\}/g)].map((match) => match[1]);
+  const shown = html.replace(/:(?:id|aria-describedby)="[^"]*"/g, '');
+  const literals = [...shown.matchAll(/#\$\{\s*([^}]*?)\s*\}/g)].map((match) => match[1]);
   assert.deepEqual(literals.filter((expression) => !expression.startsWith('linearRecordNumber(')), ['ids.a', 'ids.b'],
     'the loading logo\'s mask references');
   // The pair labels and the window pair sides (passed to "… #{from} to #{to}") read the owner too.
