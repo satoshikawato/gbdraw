@@ -53,13 +53,12 @@ UNREFERENCED_FIGURE_RETENTION: dict[str, str] = {
 }
 
 
-# Figures that no page shows. The repository keeps their recipes, not their files: .gitignore
-# lists these paths, `--check` draws each figure, so it still has to render, and compares no file.
-# A figure a page shows is committed; one listed in UNREFERENCED_FIGURE_RETENTION stays committed.
+# Figures that no page shows and no test reads. The repository keeps their recipes, not their
+# files: .gitignore lists the same paths, and `--check` draws each figure, so it still has to
+# render, but compares no file. Every other figure is committed, the ones in
+# UNREFERENCED_FIGURE_RETENTION included.
 RECIPE_ONLY_FIGURES: frozenset[str] = frozenset(
     {
-        "examples/MjeNMV_feature_specifc_colors_with_labels.svg",
-        "examples/MjeNMV_feature_specifc_colors_with_labels_blacklist.svg",
         "examples/MjeNMV_modified_default_colors.svg",
         "examples/definition_font_size_comparison.png",
         "examples/ecoli_orchid.svg",
@@ -84,9 +83,7 @@ RECIPE_ONLY_FIGURES: frozenset[str] = frozenset(
         "examples/tutorial-7-linear-layout.svg",
         "examples/tutorial-7-linear-track-slots.svg",
         "examples/tutorial-7-track-layout-below.svg",
-        "examples/tutorial-9-arrow-geometry-circular.svg",
         "examples/tutorial-9-arrow-geometry-linear.svg",
-        "examples/tutorial-9-feature-visibility.svg",
         "examples/tutorial-circular-track-table.svg",
         "examples/tutorial-depth-log-axis.svg",
         "examples/tutorial-protein-pairwise.svg",

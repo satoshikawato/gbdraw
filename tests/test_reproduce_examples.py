@@ -353,17 +353,18 @@ def test_public_figures_have_reproduction_inventory_coverage() -> None:
     assert "examples/gbdraw_social_preview.png" in manual_paths
 
 
-def test_the_repository_keeps_no_file_of_a_recipe_only_figure() -> None:
+def test_the_repository_keeps_no_file_of_a_recipe_only_figure_and_ignores_no_other() -> None:
     paths = sorted(RECIPE_ONLY_FIGURES)
+    others = sorted({spec.output_path for spec in _figure_specs().values()} - RECIPE_ONLY_FIGURES)
 
-    def git(*args: str) -> list[str]:
-        return subprocess.run(
-            ["git", "-C", str(PROJECT_ROOT), *args], capture_output=True, text=True, check=True
-        ).stdout.splitlines()
+    def git(*args: str) -> tuple[int, list[str]]:
+        result = subprocess.run(["git", "-C", str(PROJECT_ROOT), *args], capture_output=True, text=True)
+        return result.returncode, sorted(result.stdout.splitlines())
 
-    assert git("ls-files", "--", *paths) == []
-    # .gitignore keeps an in-place render (--output-root .) out of commits.
-    assert sorted(git("check-ignore", "--no-index", "--", *paths)) == paths
+    assert git("ls-files", "--", *paths) == (0, [])
+    # .gitignore keeps an in-place render (--output-root .) out of commits, and only of these figures.
+    assert git("check-ignore", "--no-index", "--", *paths) == (0, paths)
+    assert git("check-ignore", "--no-index", "--", *others) == (1, [])
 
 
 def test_alias_resolution_and_support_asset_materialization(tmp_path: Path) -> None:
@@ -712,6 +713,7 @@ def test_check_draws_a_figure_without_a_committed_file_and_compares_nothing(
     figures = _figure_specs()
     figure_id = "tutorial_5_records_table"
     output_path = figures[figure_id].output_path
+    assert output_path in RECIPE_ONLY_FIGURES
     rendered = tmp_path / "out" / output_path
     rendered.parent.mkdir(parents=True)
     rendered.write_bytes(b"<svg>now</svg>")
