@@ -18,7 +18,7 @@ from Bio.SeqRecord import SeqRecord
 from gbdraw.analysis.feature_density import FeatureDensityTrack
 from gbdraw.exceptions import ValidationError
 from gbdraw.features.query import FeatureQuery
-from gbdraw.mode_profiles import ONE_CIRCLE_GC_WIDTH_SHARE, resolve_mode_profile_overrides
+from gbdraw.mode_profiles import ONE_CIRCLE_GC_WIDTH_SHARE, resolve_mode_profile_overrides, with_overview_overrides
 from gbdraw.tracks.scalars import ScalarSpec
 
 
@@ -311,7 +311,7 @@ def test_overview_options_builds_the_command_line_request(tmp_path: Path) -> Non
         assert isinstance(api, options_type)
         assert getattr(api.tracks, slots_field) == getattr(cli.tracks, slots_field)
         assert tuple(api.feature_density_tracks) == tuple(cli.feature_density_tracks)
-        for path, value in resolve_mode_profile_overrides(mode, None, overview=True).items():
+        for path, value in resolve_mode_profile_overrides(mode, with_overview_overrides(mode, None, overview=True)).items():
             head, *rest = path.split(".")
             node = getattr(cli.config, head)
             for part in rest:
@@ -346,9 +346,72 @@ def test_the_beginner_preset_draws_the_overview() -> None:
 
 
 def test_the_preset_values_live_in_the_profile() -> None:
-    circular = resolve_mode_profile_overrides("circular", None, overview=True)
+    circular = resolve_mode_profile_overrides("circular", with_overview_overrides("circular", None, overview=True))
     assert circular["canvas.show_skew"] is False and circular["objects.gc_content.mode"] == "percent"
-    linear = resolve_mode_profile_overrides("linear", {"objects.scale.style": "bar"}, overview=True)
+    linear = resolve_mode_profile_overrides("linear", with_overview_overrides("linear", {"objects.scale.style": "bar"}, overview=True))
     assert linear["objects.scale.style"] == "bar"
     assert linear["objects.axis.linear.stroke_color"] == "lightgray"
-    assert resolve_mode_profile_overrides("linear", None, overview=True)["objects.axis.linear.stroke_color"] == "dimgray"
+    assert resolve_mode_profile_overrides("linear", with_overview_overrides("linear", None, overview=True))["objects.axis.linear.stroke_color"] == "dimgray"
+
+
+# --- (10) a GC height the caller writes is the row height; the refusal sentence; what wins over `config` ----------
+
+
+def test_a_written_gc_height_is_the_row_height(tmp_path: Path) -> None:
+    """``--gc_height`` and a ``config_overrides`` GC height are written by the caller, so they win over the preset's
+    half height; a ``config`` the caller passes only sets the usual height the preset halves."""
+
+    from gbdraw.api import LinearDiagramOptions, apply_config_overrides, overview_options
+
+    gbk = _gbk(tmp_path, "lin", [_record("chr", repeats=True, topology="linear")])
+    cli = _run("linear", [
+        "--gbk", str(gbk), "-o", str(tmp_path / "ov"), "-f", "svg", "--preset", "overview", "--gc_height", "40",
+    ]).canonical_request.options
+    assert _slot_rows(cli.tracks.linear_track_slots)[-1] == ("gc_content", "dinucleotide_content", "40px")
+    api = overview_options(LinearDiagramOptions(config_overrides={"canvas.linear.default_gc_height": 40}))
+    assert _slot_rows(api.tracks.linear_track_slots)[-1] == ("gc_content", "dinucleotide_content", "40px")
+    config = apply_config_overrides(None, {"canvas.linear.default_gc_height": 30})
+    halved = overview_options(LinearDiagramOptions(config=config))
+    assert _slot_rows(halved.tracks.linear_track_slots)[-1] == ("gc_content", "dinucleotide_content", "15px")
+
+
+def test_python_refuses_a_stack_with_the_command_line_sentence() -> None:
+    from argparse import Namespace
+
+    from gbdraw import (
+        CircularOptions, CircularTrackOptions, LinearOptions, LinearTrackOptions, draw_circular, draw_linear,
+    )
+    from gbdraw.api import CircularDiagramOptions, CircularRequestTrackOptions, overview_options
+    from gbdraw.cli_utils.common import refuse_preset_stack_options
+
+    def sentence(option: str) -> str:
+        with pytest.raises(ValidationError) as cli:
+            refuse_preset_stack_options(Namespace(preset="overview", given=["x"]), ["--given"])
+        return str(cli.value).replace("--given", option)
+
+    with pytest.raises(ValidationError) as api:
+        overview_options(CircularDiagramOptions(tracks=CircularRequestTrackOptions(circular_track_slots=["features:features"])))
+    assert str(api.value) == sentence("tracks.circular_track_slots")
+    for draw, options_type, tracks_type, record in (
+        (draw_circular, CircularOptions, CircularTrackOptions, _record("chr", repeats=False)),
+        (draw_linear, LinearOptions, LinearTrackOptions, _record("chr", repeats=False, topology="linear")),
+    ):
+        with pytest.raises(ValidationError) as beginner:
+            draw([record], options=options_type(preset="overview", tracks=tracks_type(slots=["features:features"])))
+        assert str(beginner.value) == sentence("tracks.slots")
+
+
+def test_the_preset_is_written_over_a_config_the_caller_passes() -> None:
+    """Python's ``config=`` loses to the preset's values (only ``config_overrides`` and the figure size win), and the
+    API reference says so."""
+
+    from gbdraw.api import CircularDiagramOptions, apply_config_overrides, overview_options
+    from gbdraw.api.options import resolve_circular_diagram_options
+
+    config = apply_config_overrides(None, {"canvas.show_skew": True, "objects.gc_content.mode": "deviation"})
+    resolved = resolve_circular_diagram_options(overview_options(CircularDiagramOptions(config=config)))
+    drawn = apply_config_overrides(resolved.config, resolved.config_overrides)
+    assert drawn.canvas.show_skew is False and drawn.objects.gc_content.mode == "percent"
+    reference = (Path(__file__).resolve().parents[1] / "docs" / "REFERENCE" / "python-api.md").read_text(encoding="utf-8")
+    section = reference.split("## Chromosome-scale overview", 1)[1].split("\n## ", 1)[0]
+    assert "The preset's values are written over a `config` you pass" in " ".join(section.split())

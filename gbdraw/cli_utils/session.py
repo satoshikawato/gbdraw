@@ -88,10 +88,6 @@ class DiagramRunResult:
     canonical_request: DiagramRequest | None = None
     biological_feature_metadata: tuple[Mapping[str, Any], ...] = ()
     interactive_contexts: tuple[InteractiveSvgContext | None, ...] = ()
-    # False when the command line named a preset (``--preset``), whose values the command wrote into
-    # ``canonical_request``: the command line is then not the drawing's settings, and its Session records no
-    # ``cliInvocation`` (``SessionBuildContext.cli_invocation_args``).
-    records_cli_invocation: bool = True
 
 
 @dataclass(frozen=True)
@@ -489,8 +485,11 @@ def save_session_sidecar_if_requested(
     cli_invocation_args: Sequence[str] = (),
     file_bindings: Sequence[SessionFileBinding] = (),
     overwrite: bool = False,
+    records_cli_invocation: bool = True,
 ) -> Path | None:
-    """Build and write a GUI session sidecar when requested."""
+    """Build and write a GUI session sidecar when requested. ``records_cli_invocation`` is False when the command
+    line named a preset (``--preset``), whose values the command wrote into the request: the command line is then
+    not the drawing's settings, and the Session records no ``cliInvocation``."""
 
     if not save_session and not session_output:
         return None
@@ -562,7 +561,7 @@ def save_session_sidecar_if_requested(
             render_formats=run_result.render_formats,
             source_session=source_session,
             source_resources=source_resources,
-            cli_invocation_args=invocation_args if run_result.records_cli_invocation else None,
+            cli_invocation_args=invocation_args if records_cli_invocation else None,
             file_bindings=tuple(bindings),
             run_metadata=run_result.run_metadata,
         ),

@@ -1028,7 +1028,7 @@ def _with_preset(options: CircularOptions | LinearOptions, compiled: _CompiledOp
     if options.preset is None:
         return compiled
     if options.tracks.slots is not None:
-        raise _overview_stack_refusal("tracks.slots", preset='preset="overview"', without="preset")
+        raise _overview_stack_refusal("tracks.slots")
     return _overview_options(compiled)
 
 

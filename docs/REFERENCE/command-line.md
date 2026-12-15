@@ -347,9 +347,9 @@ content. Other options combine with it:
 | `--circular_track_slot`, `--circular_track_order`, `--circular_track_table`, `--feature_width`, `--depth_width`, `--gc_content_width`, `--gc_content_radius`, `--gc_skew_width`, `--gc_skew_radius`; `--linear_track_slot`, `--linear_track_order`, `--linear_track_axis_index` | Refused: the preset writes the stack. Write the whole stack without `--preset` instead. |
 | `--session` | Refused: a Session already holds its tracks. |
 | `--feature_density_track`, `--feature_density_table` | A track with the id `genes` or `repeats` replaces the preset's track in its row; a track with another id gets a row after the preset's tracks. |
-| `--gc`/`--no-gc`, `--skew`/`--no-skew`, `--hide_scale`, `--labels`, `--show_labels`, `--gc_content_mode`, `--scale_style`, `--ruler_on_axis`, `--track_layout`, other config options | The value you give wins over the preset's. `--no-gc` leaves out the GC content row, `--skew` adds a GC skew row after it, and `--hide_scale` leaves out the ticks (Circular) or the ruler (Linear). |
+| `--gc`/`--no-gc`, `--skew`/`--no-skew`, `--hide_scale`, `--labels`, `--show_labels`, `--gc_content_mode`, `--scale_style`, `--ruler_on_axis`, `--track_layout`, `--gc_height`, other config options | The value you give wins over the preset's. `--no-gc` leaves out the GC content row, `--skew` adds a GC skew row after it, `--hide_scale` leaves out the ticks (Circular) or the ruler (Linear), and `--gc_height` (Linear) is the GC content row's height. |
 | `--one_circle` | Combines: the records share one circle, with the same half-width GC content track. |
-| `--track_type`, `--config` | Apply as usual. The Circular GC content width is half of what the config sets for long records. |
+| `--track_type` | Applies as usual. The packaged config decides the Circular GC content width: half of the Auto width it gives long records. |
 
 `--save_session` stores the tracks, rows, and settings the preset wrote, not the
 preset's name, so the Session replays without `--preset`. A figure drawn

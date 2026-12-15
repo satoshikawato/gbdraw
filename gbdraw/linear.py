@@ -1423,6 +1423,7 @@ def linear_main(cmd_args) -> None:
         run_result=run_result,
         cmd_args=cmd_args,
         overwrite=bool(args.overwrite),
+        records_cli_invocation=args.preset is None,
     )
 
 
@@ -1718,10 +1719,12 @@ def _linear_override_candidates(
 
 
 class _LinearConfig(NamedTuple):
-    """The config the request draws with, and the overrides a wrap applies when it cuts a record."""
+    """The config the request draws with, the overrides a wrap applies when it cuts a record, and the config paths
+    the command line gives values (``overview_tracks``: a GC content height given is the row's height)."""
 
     config: dict
     wrap_default_overrides: dict[str, object] | None
+    written_paths: frozenset[str]
 
 
 def _linear_config(args: argparse.Namespace) -> _LinearConfig:
@@ -1739,7 +1742,9 @@ def _linear_config(args: argparse.Namespace) -> _LinearConfig:
     # derives unset ruler colors from it, as for API and Web requests.
     requested = with_overview_overrides("linear", explicit_overrides, overview=args.preset == "overview")
     config_dict = modify_config_dict(config_dict, resolve_mode_profile_overrides("linear", requested))
-    return _LinearConfig(copy.deepcopy(config_dict), linear_wrap_default_overrides(requested))
+    return _LinearConfig(
+        copy.deepcopy(config_dict), linear_wrap_default_overrides(requested), frozenset(explicit_overrides)
+    )
 
 
 class _LinearRecords(NamedTuple):
@@ -1873,7 +1878,11 @@ def _linear_request(
     )
     return LinearDiagramRequest(
         records=inputs.records.manifest.records,
-        options=overview_tracks(options) if args.preset == "overview" else options,
+        options=(
+            overview_tracks(options, written_paths=inputs.config.written_paths)
+            if args.preset == "overview"
+            else options
+        ),
         layout=inputs.records.layout,
         similarity_alignment=(
             SimilarityAlignmentReference(feature_id=similarity_alignment_feature)
@@ -1984,7 +1993,6 @@ def _linear_run_result(
             migration_report.protein_derived_evidence if migration_report is not None else None
         ),
         run_metadata=build_run_metadata("linear", [RenderedResult(render_result, rendered_svg.result_name)]),
-        records_cli_invocation=args.preset is None,
         # A Session stores the protein results this render computed (OV-1068).
         canonical_request=(
             stored_protein_result_request(render_result.request, render_result.linear_metadata)

@@ -286,17 +286,15 @@ def resolve_mode_profile_overrides(
     explicit_overrides: Mapping[str, object] | None = None,
     *,
     one_circle: bool = False,
-    overview: bool = False,
 ) -> dict[str, object]:
     """Merge fresh-request profile values with explicit canonical config overrides (``one_circle``: a Circular
-    request that draws its records on one circle, ``ONE_CIRCLE_CONFIG_OVERRIDES``; ``overview``: the Overview
-    preset's values, under the explicit ones)."""
+    request that draws its records on one circle, ``ONE_CIRCLE_CONFIG_OVERRIDES``)."""
 
     profile = get_mode_profile(mode)
     resolved = profile.config_overrides
     if one_circle:
         resolved.update(ONE_CIRCLE_CONFIG_OVERRIDES)
-    explicit = with_overview_overrides(mode, explicit_overrides, overview=overview)
+    explicit = dict(explicit_overrides or {})
     if (
         profile.mode == "linear"
         and explicit.get("canvas.linear.ruler_on_axis") is True

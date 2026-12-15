@@ -82,10 +82,6 @@ def _density_side(mode: str) -> dict[str, str]:
     return {"side": "below"} if mode == "linear" else {}
 
 
-def _make_density_slot(mode: str, track_id: str) -> Any:
-    return circular_feature_density_slot(track_id) if mode == "circular" else linear_feature_density_slot(track_id)
-
-
 def _given_slot(mode: str, row_id: str, renderer: str) -> Any:
     if renderer == "feature_density":
         return _slot_class(mode)(id=row_id, renderer=renderer, params={"track": "old"}, **_density_side(mode))
@@ -100,17 +96,17 @@ def _row(slot: Any) -> dict[str, Any]:
     return row
 
 
-def _default_stack(mode: str, options: dict[str, Any], tracks: list[str]) -> list[Any]:
+def _default_stack(mode: str, options: dict[str, Any]) -> list[Any]:
     depth = {"show_depth": options.get("showDepth", False), "depth_track_count": options.get("depthTrackCount", 1),
              "show_features": options.get("showFeatures", True)}
     if mode == "circular":
         return default_circular_track_slots(
             show_ticks=options.get("showTicks", True), show_gc=options.get("showGc", True),
-            show_skew=options.get("showSkew", True), feature_density_track_ids=tracks, **depth,
+            show_skew=options.get("showSkew", True), **depth,
         )
     return default_linear_track_slots(
         show_gc=options.get("showGc", False), show_skew=options.get("showSkew", False),
-        track_layout=options.get("trackLayout", "middle"), feature_density_track_ids=tracks, **depth,
+        track_layout=options.get("trackLayout", "middle"), **depth,
     )
 
 
@@ -121,16 +117,17 @@ def _case_name(mode: str, stack: str, tracks: list[str]) -> str:
 def cases() -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for mode, defaults in (("circular", CIRCULAR_DEFAULTS), ("linear", LINEAR_DEFAULTS)):
+        density_slot = circular_feature_density_slot if mode == "circular" else linear_feature_density_slot
         for tracks in TRACK_SETS:
             for number, options in enumerate(defaults):
-                slots = _default_stack(mode, options, tracks)
+                slots = with_feature_density_slots(_default_stack(mode, options), tracks, density_slot)
                 out.append({
                     "id": _case_name(mode, f"default{number}", tracks), "mode": mode, "kind": "default",
                     "options": options, "trackIds": tracks, "expected": {"rows": [_row(slot) for slot in slots]},
                 })
             for stack, rows in {**STACK_ROWS, **(CIRCULAR_STACK_ROWS if mode == "circular" else {})}.items():
                 given = [_given_slot(mode, row_id, renderer) for row_id, renderer in rows]
-                slots = with_feature_density_slots(given, tracks, lambda track_id, mode=mode: _make_density_slot(mode, track_id))
+                slots = with_feature_density_slots(given, tracks, density_slot)
                 out.append({
                     "id": _case_name(mode, stack, tracks), "mode": mode, "kind": "stack",
                     "rows": [_row(slot) for slot in given], "trackIds": tracks,

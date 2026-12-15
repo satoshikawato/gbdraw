@@ -19,7 +19,6 @@ from .parsing import (
     unread_slot_param_keys,
     validate_annotation_slot_side,
     validate_overlay_annotation_anchors,
-    with_feature_density_slots,
 )
 from .scalars import ScalarSpec, parse_optional_pixel
 from gbdraw.core.numeric import parse_ascii_integer
@@ -853,11 +852,9 @@ def default_circular_track_slots(
     show_gc: bool = True,
     show_skew: bool = True,
     dinucleotide: str = "GC",
-    feature_density_track_ids: Sequence[str] = (),
     gc_width: ScalarSpec | None = None,
 ) -> list[CircularTrackSlot]:
-    """Return the default circular slot input list: with a slot per feature density track
-    (``with_feature_density_slots``), and the GC content slot ``gc_width`` wide when it is given."""
+    """Return the default circular slot input list, the GC content slot ``gc_width`` wide when it is given."""
 
     slots: list[CircularTrackSlot] = []
     nt = str(dinucleotide or "GC").upper()
@@ -894,7 +891,7 @@ def default_circular_track_slots(
         )
     if show_skew:
         slots.append(CircularTrackSlot(id="gc_skew", renderer="dinucleotide_skew", params={"nt": nt}))
-    return with_feature_density_slots(slots, feature_density_track_ids, circular_feature_density_slot)
+    return slots
 
 
 def circular_track_slots_from_order(

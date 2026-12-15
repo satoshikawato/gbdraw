@@ -18,7 +18,6 @@ from .parsing import (
     unread_slot_param_keys,
     validate_annotation_slot_side,
     validate_overlay_annotation_anchors,
-    with_feature_density_slots,
 )
 from .scalars import ScalarSpec, parse_optional_pixel
 from gbdraw.core.numeric import parse_ascii_integer
@@ -493,11 +492,9 @@ def default_linear_track_slots(
     show_skew: bool = True,
     dinucleotide: str = "GC",
     track_layout: str = "middle",
-    feature_density_track_ids: Sequence[str] = (),
     gc_height: ScalarSpec | None = None,
 ) -> list[LinearTrackSlot]:
-    """Return the default linear slot input list: with a slot per feature density track
-    (``with_feature_density_slots``), and the GC content slot ``gc_height`` high when it is given."""
+    """Return the default linear slot input list, the GC content slot ``gc_height`` high when it is given."""
 
     slots: list[LinearTrackSlot] = []
     nt = str(dinucleotide or "GC").upper()
@@ -542,7 +539,7 @@ def default_linear_track_slots(
                 params={"nt": nt},
             )
         )
-    return with_feature_density_slots(slots, feature_density_track_ids, linear_feature_density_slot)
+    return slots
 
 
 def linear_track_slots_from_order(

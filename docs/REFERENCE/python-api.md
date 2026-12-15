@@ -184,9 +184,12 @@ coordinate ticks (Linear: a ruler on each record's axis), the feature density
 tracks `genes` and `repeats`, and GC content at half its usual width (Linear:
 height), with no features drawn one by one, no labels, and no GC skew. The
 `repeats` track is left out of a figure whose records have no `repeat_region`
-feature. A value the options or `config_overrides` give wins over the preset's.
-The preset writes the track stack, so options that also set `tracks.slots`
-raise `ValidationError`.
+feature. A value `config_overrides`, `figure_width` or `figure_height` gives
+wins over the preset's, and a Linear GC height that `config_overrides` gives
+(`canvas.linear.default_gc_height`) is the GC content row's height. The
+preset's values are written over a `config` you pass, whose GC content size
+sets the half-size track. The preset writes the track stack, so options that
+also set `tracks.slots` raise `ValidationError`.
 
 ```python
 import gbdraw

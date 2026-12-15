@@ -190,13 +190,13 @@ for (const mode of ['circular', 'linear']) {
   });
 }
 
-test('linear: the GC content row takes Overview\'s share of the drawing\'s own GC height', async () => {
+test('linear: a GC height the drawing\'s field holds is the GC content row\'s height', async () => {
   const drawing = drawingOf('linear');
   drawing.adv.gc_height = 30;
   const { action } = setup(drawing);
   await action.applyOverviewPreset();
   assertOverviewWritten(drawing);
-  assert.equal(overviewGcSize('linear', 30).value, 15);
+  assert.equal(overviewGcSize('linear', 30).value, 30);
 });
 
 test('circular: on one circle, the values leaving one circle puts back become Overview\'s', async () => {
