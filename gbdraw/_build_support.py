@@ -11,6 +11,7 @@ import zipfile
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import ModuleType
+from typing import NamedTuple
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +26,8 @@ _WHEEL_NAME_RE = re.compile(r'^(export const GBDRAW_WHEEL_NAME\s*=\s*")[^"]+(";\
 _WHEEL_CACHE_BUST_RE = re.compile(
     r'^(export const GBDRAW_WHEEL_CACHE_BUST\s*=\s*)(?:null|"[^"]*")(;\s*)$', re.MULTILINE
 )
+# The file name suffix of the browser wheel's sidecar (write_runtime_inputs_digest).
+RUNTIME_INPUTS_SIDECAR_SUFFIX = ".inputs.json"
 # Hex digits of the wheel's SHA-256 that the hosted bundle puts in the wheel URL.
 _WHEEL_CACHE_BUST_DIGITS = 16
 
@@ -126,14 +129,15 @@ def get_package_data_patterns(*, include_browser_wheel: bool) -> list[str]:
     if not is_browser_wheel_build():
         patterns.extend(_WEB_APP_PACKAGE_DATA)
     if include_browser_wheel and not is_browser_wheel_build():
-        patterns.insert(3, f"web/{expected_browser_wheel_name()}")
+        wheel_name = expected_browser_wheel_name()
+        patterns[3:3] = [f"web/{wheel_name}", f"web/{wheel_name}{RUNTIME_INPUTS_SIDECAR_SUFFIX}"]
     return patterns
 
 
 def get_excluded_package_data_patterns(*, include_browser_wheel: bool) -> list[str]:
     excluded = ["bin/*/*"]
     if not include_browser_wheel:
-        excluded.append("web/*.whl")
+        excluded.extend(["web/*.whl", f"web/*.whl{RUNTIME_INPUTS_SIDECAR_SUFFIX}"])
     return excluded
 
 
@@ -164,8 +168,78 @@ def browser_wheel_cache_bust_token(wheel_path: Path) -> str:
     """The `?v=` token of the served gbdraw wheel: its content hash.
 
     A new wheel always gets a new URL, so no HTTP cache serves an older one.
+    The hash is the one write_runtime_inputs_digest wrote next to the wheel.
     """
-    return hashlib.sha256(wheel_path.read_bytes()).hexdigest()[:_WHEEL_CACHE_BUST_DIGITS]
+    return read_runtime_inputs(wheel_path).wheel_sha256[:_WHEEL_CACHE_BUST_DIGITS]
+
+
+class RuntimeInputs(NamedTuple):
+    """The sidecar of the gbdraw browser wheel (`<wheel name>.inputs.json`)."""
+
+    wheel_sha256: str
+    """SHA-256 of the gbdraw wheel."""
+    runtime_inputs: str
+    """runtime_inputs_digest of runtime_input_files: what a diagram Worker's runtime is made from."""
+
+
+def runtime_inputs_sidecar_path(wheel_path: Path) -> Path:
+    """Where write_runtime_inputs_digest writes the sidecar of `wheel_path`; the Worker fetches it."""
+    return wheel_path.with_name(f"{wheel_path.name}{RUNTIME_INPUTS_SIDECAR_SUFFIX}")
+
+
+def runtime_input_files(wheel_path: Path) -> list[tuple[str, Path]]:
+    """Every file a diagram Worker's runtime is made from, by name, in a fixed order.
+
+    The vendored Pyodide folder (its loader files and the distribution wheels it
+    loads by name), the dependency wheels and the gbdraw wheel `wheel_path`.
+    """
+    web_assets = _load_web_assets_module()
+    web_root: Path = web_assets.WEB_ROOT
+    runtime_dir: Path = web_assets.PYODIDE_RUNTIME_DIR
+    local_wheels: tuple[Path, ...] = web_assets.PYODIDE_LOCAL_WHEELS
+    return [
+        *((path.relative_to(web_root).as_posix(), path) for path in sorted(runtime_dir.rglob("*")) if path.is_file()),
+        *((path.as_posix(), web_root / path) for path in local_wheels),
+        (wheel_path.name, wheel_path),
+    ]
+
+
+def runtime_inputs_digest(files: list[tuple[str, Path]]) -> str:
+    """SHA-256 over each file's name, length and bytes, in the order given."""
+    digest = hashlib.sha256()
+    for name, path in files:
+        data = path.read_bytes()
+        digest.update(f"{json.dumps([name, len(data)])}\n".encode())
+        digest.update(data)
+    return digest.hexdigest()
+
+
+def write_runtime_inputs_digest(wheel_path: Path) -> Path:
+    """Write the sidecar of the prepared gbdraw wheel `wheel_path` and return its path.
+
+    The Worker's Pyodide snapshot key (js/workers/pyodide-snapshot.js) reads
+    `runtimeInputs`, so a kept snapshot restores only into the runtime it was
+    made from; the hosted bundle's wheel token reads `wheelSha256`.
+    """
+    sidecar = runtime_inputs_sidecar_path(wheel_path)
+    payload = {
+        "wheelSha256": hashlib.sha256(wheel_path.read_bytes()).hexdigest(),
+        "runtimeInputs": runtime_inputs_digest(runtime_input_files(wheel_path)),
+    }
+    sidecar.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
+    return sidecar
+
+
+def read_runtime_inputs(wheel_path: Path) -> RuntimeInputs:
+    """The sidecar of `wheel_path`; it must name the wheel's bytes."""
+    sidecar = runtime_inputs_sidecar_path(wheel_path)
+    if not sidecar.exists():
+        raise FileNotFoundError(f"Missing {sidecar.name}. Run `python tools/prepare_browser_wheel.py`.")
+    payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    inputs = RuntimeInputs(wheel_sha256=str(payload["wheelSha256"]), runtime_inputs=str(payload["runtimeInputs"]))
+    if inputs.wheel_sha256 != hashlib.sha256(wheel_path.read_bytes()).hexdigest():
+        raise RuntimeError(f"{sidecar.name} names other wheel bytes. Run `python tools/prepare_browser_wheel.py`.")
+    return inputs
 
 
 def write_wheel_cache_bust(config_path: Path, token: str) -> None:
@@ -327,4 +401,5 @@ def validate_browser_wheel_prepared() -> Path:
         )
 
     inspect_browser_wheel_payload(expected_path)
+    read_runtime_inputs(expected_path)
     return expected_path

@@ -1363,6 +1363,7 @@ def test_prepare_browser_wheel_refreshes_open_source_notices(
         pyodide_runtime_dir=lambda: pyodide_dir,
         refresh_open_source_notices=lambda: calls.append("notices"),
         update_browser_wheel_config=lambda **kwargs: calls.append(("config", kwargs)),
+        write_runtime_inputs_digest=lambda wheel: calls.append(("inputs", wheel)),
         validate_browser_wheel_prepared=fake_validate_browser_wheel_prepared,
     )
     monkeypatch.setattr(prepare_module, "REPO_ROOT", repo_root)
@@ -1380,8 +1381,60 @@ def test_prepare_browser_wheel_refreshes_open_source_notices(
         "wheel",
         ("bytecode", expected_name, pyodide_dir),
         ("config", {"wheel_name": expected_name}),
+        ("inputs", web_root / expected_name),
         "validate",
     ]
+
+
+def test_runtime_inputs_digest_covers_every_runtime_file(tmp_path: Path) -> None:
+    # The Worker's kept Pyodide snapshot restores only when this digest is the
+    # one it was made with: it covers the Pyodide folder, every dependency
+    # wheel and the gbdraw wheel, each by name and bytes.
+    from gbdraw import _build_support as build_support
+    from gbdraw import _web_assets as web_assets
+
+    wheel = tmp_path / "gbdraw-0.0.0-py3-none-any.whl"
+    wheel.write_bytes(b"wheel bytes")
+    files = build_support.runtime_input_files(wheel)
+    covered = {path for _, path in files}
+    assert {path for path in web_assets.PYODIDE_RUNTIME_DIR.rglob("*") if path.is_file()} <= covered
+    assert {web_assets.WEB_ROOT / path for path in web_assets.PYODIDE_LOCAL_WHEELS} <= covered
+    assert files[-1] == (wheel.name, wheel)
+
+    small = []
+    for index in range(3):
+        path = tmp_path / f"input-{index}"
+        path.write_bytes(bytes([index]))
+        small.append((path.name, path))
+    base = build_support.runtime_inputs_digest(small)
+    for name, path in small:
+        path.write_bytes(path.read_bytes() + b"!")
+        assert build_support.runtime_inputs_digest(small) != base, name
+        path.write_bytes(path.read_bytes()[:-1])
+    assert build_support.runtime_inputs_digest(small) == base
+    assert build_support.runtime_inputs_digest([(f"{small[0][0]}x", small[0][1]), *small[1:]]) != base
+
+
+def test_runtime_inputs_sidecar_names_the_wheel(tmp_path: Path) -> None:
+    from gbdraw import _build_support as build_support
+
+    wheel = tmp_path / "gbdraw-0.0.0-py3-none-any.whl"
+    wheel.write_bytes(b"wheel bytes")
+    sidecar = build_support.write_runtime_inputs_digest(wheel)
+    assert sidecar.name == "gbdraw-0.0.0-py3-none-any.whl.inputs.json"
+    payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    assert payload == {
+        "wheelSha256": hashlib.sha256(b"wheel bytes").hexdigest(),
+        "runtimeInputs": build_support.runtime_inputs_digest(build_support.runtime_input_files(wheel)),
+    }
+    assert build_support.read_runtime_inputs(wheel).wheel_sha256 == payload["wheelSha256"]
+    wheel.write_bytes(b"other wheel bytes")
+    with pytest.raises(RuntimeError, match="names other wheel bytes"):
+        build_support.read_runtime_inputs(wheel)
+    patterns = build_support.get_package_data_patterns(include_browser_wheel=True)
+    name = build_support.expected_browser_wheel_name()
+    assert f"web/{name}.inputs.json" in patterns
+    assert "web/*.whl.inputs.json" in build_support.get_excluded_package_data_patterns(include_browser_wheel=False)
 
 
 @pytest.mark.browser
