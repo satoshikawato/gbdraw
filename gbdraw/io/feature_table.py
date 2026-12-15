@@ -139,6 +139,15 @@ class FeatureTable:
     def __deepcopy__(self, memo: dict[int, object]) -> FeatureTable:
         return self
 
+    def __reduce__(self) -> tuple[Callable[[], None], tuple[()]]:
+        # A pickle holds no table: its blocks are read from a file that may not exist where the pickle is loaded.
+        # The record holds its features; a loaded record has no table, as one handed to a caller (OV-4077).
+        return _no_table, ()
+
+
+def _no_table() -> None:
+    return None
+
 
 # --- Writing rows -------------------------------------------------------------------------------------------------
 
