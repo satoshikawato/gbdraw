@@ -50,7 +50,7 @@
       "id": "vector:tests/fixtures/comparison_ring_default_label_cases.json",
       "concern": "Default comparison ring label from the file name (D-03)",
       "pythonOwner": [
-        "gbdraw/io/comparison_sequences.py:comparison_file_stem"
+        "gbdraw/io/comparison_sequences.py:comparison_default_label"
       ],
       "jsOwner": [
         "gbdraw/web/js/services/conservation-series.js:defaultConservationSeriesLabel"

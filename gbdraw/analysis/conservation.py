@@ -244,9 +244,9 @@ def empty_normalized_conservation_hits() -> DataFrame:
 
 def default_conservation_label(source_index: int, given_name: str | None) -> str:
     """The label of ring ``source_index`` whose file names none: :func:`comparison_default_label` of the name its
-    file was given as (D-03, as for a FASTA ring and in the Web), or ``Conservation <n>`` without a file."""
+    file was given as (D-03, as for a FASTA ring and in the Web), or ``Conservation <n>`` without a file or a name."""
 
-    return comparison_default_label(given_name) if given_name else f"Conservation {int(source_index) + 1}"
+    return comparison_default_label(given_name or "") or f"Conservation {int(source_index) + 1}"
 
 
 def _given_name(source: ConservationInput) -> str:

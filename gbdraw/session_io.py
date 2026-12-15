@@ -68,7 +68,7 @@ from .io.input_text import GZIP_ERRORS, open_input_text
 from .definition_line_styles import DEFINITION_LINE_KINDS
 from .exceptions import GbdrawError, ValidationError
 from .io.cli_tables import COMPARISON_SEQUENCE_SEPARATOR, resolve_table_path
-from .io.comparison_sequences import comparison_file_stem
+from .io.comparison_sequences import comparison_default_label
 from .io.colors import current_palette_name, is_user_color, named_color_hex, packaged_color_palettes
 from .io.filenames import _SAFE_FILENAME_RE, safe_embedded_filename, source_path_key, unique_filenames
 from .io.regions import region_text
@@ -7608,8 +7608,8 @@ def _ring_sources(places: Sequence[object]) -> list[_RingSource]:
         numbers = (_js_number(file.get(field)) for field in ("size", "lastModified"))
         signature = "|".join([name, *(_js_string(value if math.isfinite(value) else 0.0) for value in numbers)])
         earlier = sum(_source_key_files(source.key) == signature for source in sources)
-        label_name = _js_text(file["name"]) if _js_truthy(file.get("name")) else f"Series {index + 1}"
-        default_label = comparison_file_stem(label_name).strip(JS_WHITESPACE) or f"Series {index + 1}"
+        given = _js_text(file["name"]) if _js_truthy(file.get("name")) else ""
+        default_label = comparison_default_label(given) or f"Series {index + 1}"
         sources.append(_RingSource(place, index, f"{signature}|{earlier}", name, default_label))
     return sources
 
