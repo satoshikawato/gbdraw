@@ -90,6 +90,8 @@ def _linear_label_with_leader(font_size: float, x: float, leader_end_y: float) -
 
     return {
         "label_text": "orf",
+        # Required on every ``LinearLabel``: the region-label obstacles name each label's feature by it.
+        "source_feature_index": None,
         "font_family": "'Liberation Sans', sans-serif",
         "font_style": "normal",
         "font_size": font_size,

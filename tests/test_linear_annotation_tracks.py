@@ -1800,13 +1800,205 @@ _REGION_CASES = {
     # Two close regions with long labels: they overlap each other.
     "adjacent": (((3000, 3300, "photosystem II protein D1", 1),),
                  ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label")), 10.0),
+    # The same regions with a feature label at the first one: drawn with the plain region style, the first label
+    # asks for that feature label's row, and the second label moves past the backing the next figure draws it on.
+    "adjacent_feature": (((1000, 1015, "tRNA-Leu with a long product name", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                         ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label")), 10.0),
+    # Three overlapping highlights with long labels: each label's letters meet those of the labels before it.
+    "three_overlap": (((3000, 3300, "photosystem II protein D1", 1),),
+                      ((1000, 1300, "First region with a long label"), (1100, 1400, "Second region with a long label"),
+                       (1200, 1500, "Third region with a long label")), 10.0),
+    # The "adjacent_feature" pair and a pair far from it whose labels meet each other only.
+    "pair_plus_feature_pair": (((1000, 1015, "tRNA-Leu with a long product name", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                               ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label"),
+                                (4000, 4100, "Third region with a long label"), (4120, 4220, "Fourth region with a long label")), 10.0),
     # The tRNA-Pro letters and the tRNA-Leu leader meet the 20 px label.
     "combo20": (((150, 170, "tRNA-Leu", 1), (420, 440, "tRNA-Pro", 1), (3000, 3300, "photosystem II protein D1", 1)),
                 ((1, 500, "Mitochondrial control region"),), 20.0),
+    # The "adjacent" pair with a short label between them, drawn higher (its ``label_offset``) so that it stands
+    # clear of both, where the second label's move would put it; and a pair far from them whose labels meet.
+    "pair_short_label_far_pair": (((3000, 3300, "photosystem II protein D1", 1),),
+                                  ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label"),
+                                   (1150, 1200, "Short label L", {"label_offset": 16.32}),
+                                   (4000, 4100, "Third region with a long label"), (4120, 4220, "Fourth region with a long label")), 10.0),
+    "pair_short_label": (((3000, 3300, "photosystem II protein D1", 1),),
+                         ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label"),
+                          (1150, 1200, "Short label L", {"label_offset": 16.32})), 10.0),
+    # The "adjacent_feature" pair and a third label whose letters meet the second's.
+    "adjacent_feature_third": (((1000, 1015, "tRNA-Leu with a long product name", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                               ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label"),
+                                (1200, 1300, "Third region with a long label")), 10.0),
+    # Two short labels drawn higher (their ``label_offset``), each over one of two stacked feature labels, which
+    # both need a new row; and a pair far from them whose labels meet.
+    "two_rows_far_pair": (((1000, 1015, "tRNA-Leu with a long product name", 1), (1300, 1315, "tRNA-Pro with a long product name", 1),
+                           (3000, 3300, "photosystem II protein D1", 1)),
+                          ((700, 720, "Ra label", {"label_offset": 12}), (1500, 1520, "Rb label", {"label_offset": 45}),
+                           (4000, 4100, "Third region with a long label"), (4120, 4220, "Fourth region with a long label")), 10.0),
+    # Three labels drawn higher, whose feature labels need new rows: the second label's request moves two, the
+    # second of them to a row the first label's request moves a feature label to.
+    "three_requests_one_row": (((875, 890, "tRNA-Pro with a long product name 0", 1), (925, 940, "tRNA-Leu with a long product name 1", 1),
+                                (1425, 1440, "tRNA-Leu with a long product name 2", 1), (1525, 1540, "tRNA-Ser long name 3", 1),
+                                (2025, 2040, "tRNA-Ser long name 4", 1), (2225, 2240, "tRNA-Pro with a long product name 5", 1),
+                                (3000, 3300, "photosystem II protein D1", 1)),
+                               ((2330, 2350, "A long region label here0", {"label_offset": 45}),
+                                (1460, 1480, "Region B with a very long label1", {"label_offset": 60}),
+                                (550, 570, "Rc2", {"label_offset": 24})), 10.0),
+    # The third label's request moves "cytochrome b 1" to a new row; the fourth label meets that feature label's
+    # letters only where the figure draws it now, not in the row the third label asks for.
+    "request_then_request": (((1050, 1065, "cytochrome b 0", 1), (1125, 1140, "cytochrome b 1", 1),
+                              (1550, 1565, "tRNA-Leu with a long product name 2", 1), (1650, 1665, "tRNA-Pro with a long product name 3", 1),
+                              (1675, 1690, "NADH dehydrogenase subunit 4L 4", 1), (1900, 1915, "tRNA-Pro with a long product name 5", 1),
+                              (2000, 2015, "NADH dehydrogenase subunit 4L 6", 1), (2050, 2065, "NADH dehydrogenase subunit 4L 7", 1),
+                              (3000, 3300, "photosystem II protein D1", 1)),
+                             ((1350, 1370, "A long region label here0", {"label_offset": 60}),
+                              (1390, 1410, "A long region label here1", {"label_offset": 24}),
+                              (1380, 1400, "Ra label2", {"label_offset": 6}), (1600, 1620, "Ra label3", {"label_offset": 6})), 10.0),
+    # The second label moves the first feature label to another row of the figure; the third label's request
+    # moves it on from there to a new row.
+    "move_then_request": (((700, 715, "NADH dehydrogenase subunit 4L 0", 1), (1125, 1140, "NADH dehydrogenase subunit 4L 1", 1),
+                           (1450, 1465, "tRNA-Leu with a long product name 2", 1), (1825, 1840, "cytochrome b 3", 1),
+                           (1900, 1915, "tRNA-Pro with a long product name 4", 1), (2500, 2515, "tRNA-Ser long name 5", 1),
+                           (3000, 3300, "photosystem II protein D1", 1)),
+                          ((1060, 1080, "Region B with a very long label0", {"label_offset": 12}),
+                           (920, 940, "Rc1", {"label_offset": 12}), (950, 970, "Ra label2", {"label_offset": 45})), 10.0),
+    # The two "Region B" labels meet each other and "A long region label here3"; the later ones move on past the
+    # letters of the labels before them, where "tRNA-Leu with a long product name 3" stands over their place.
+    "shift_meets_feature_label": (((525, 540, "cytochrome b 0", 1), (875, 890, "NADH dehydrogenase subunit 4L 1", 1),
+                                   (1750, 1765, "tRNA-Ser long name 2", 1), (1850, 1865, "tRNA-Leu with a long product name 3", 1),
+                                   (2300, 2315, "tRNA-Leu with a long product name 4", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                                  ((750, 770, "Rc0", {"label_offset": 36}),
+                                   (1210, 1230, "Region B with a very long label1", {"label_offset": 6}),
+                                   (1200, 1220, "Region B with a very long label2", {"label_offset": 0}),
+                                   (1030, 1050, "A long region label here3", {"label_offset": 0}),
+                                   (670, 690, "Ra label4", {"label_offset": 60})), 10.0),
+    # "Rc0" asks for a new row for "tRNA-Pro with a long product name 2" and "Region B with a very long label2"
+    # moves on past "Rc0"; "A long region label here1", which then asks for nothing, still meets both moves.
+    "two_moves_one_conflict": (((725, 740, "tRNA-Ser long name 0", 1), (1025, 1040, "tRNA-Ser long name 1", 1),
+                                (1350, 1365, "tRNA-Pro with a long product name 2", 1),
+                                (1525, 1540, "tRNA-Leu with a long product name 3", 1), (2325, 2340, "cytochrome b 4", 1),
+                                (2575, 2590, "tRNA-Leu with a long product name 5", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                               ((1180, 1200, "Rc0", {"label_offset": 24}),
+                                (1190, 1210, "A long region label here1", {"label_offset": 12}),
+                                (900, 920, "Region B with a very long label2", {"label_offset": 0}),
+                                (910, 930, "Rc3", {"label_offset": 0}), (640, 660, "Ra label4", {"label_offset": 0})), 10.0),
+    # "Ra label0" stays over feature labels the later labels ask to move; the next figure backs it in place.
+    "backed_in_place_after_requests": (((500, 515, "cytochrome b 0", 1), (1050, 1065, "tRNA-Leu with a long product name 1", 1),
+                                        (1200, 1215, "cytochrome b 2", 1), (1475, 1490, "tRNA-Ser long name 3", 1),
+                                        (3000, 3300, "photosystem II protein D1", 1)),
+                                       ((1490, 1510, "Ra label0", {"label_offset": 36}),
+                                        (1100, 1120, "Ra label1", {"label_offset": 24}),
+                                        (1350, 1370, "A long region label here2", {"label_offset": 36})), 10.0),
+    # The same with four region labels over seven feature labels.
+    "backed_in_place_four_labels": (((725, 740, "NADH dehydrogenase subunit 4L 0", 1),
+                                     (1025, 1040, "tRNA-Leu with a long product name 1", 1),
+                                     (1450, 1465, "tRNA-Pro with a long product name 2", 1), (1700, 1715, "cytochrome b 3", 1),
+                                     (1725, 1740, "cytochrome b 4", 1), (2375, 2390, "NADH dehydrogenase subunit 4L 5", 1),
+                                     (2400, 2415, "tRNA-Leu with a long product name 6", 1),
+                                     (3000, 3300, "photosystem II protein D1", 1)),
+                                    ((2030, 2050, "Rc0", {"label_offset": 60}),
+                                     (1770, 1790, "Region B with a very long label1", {"label_offset": 24}),
+                                     (1730, 1750, "Ra label2", {"label_offset": 24}),
+                                     (1510, 1530, "Region B with a very long label3", {"label_offset": 36})), 10.0),
+    # Five region labels around 2000-2480; later ones move on past earlier ones and are backed in the next figure.
+    "moved_past_backed": (((675, 690, "tRNA-Leu with a long product name 0", 1), (1000, 1015, "tRNA-Ser long name 1", 1),
+                           (1600, 1615, "cytochrome b 2", 1), (1650, 1665, "cytochrome b 3", 1),
+                           (1675, 1690, "tRNA-Leu with a long product name 4", 1), (1975, 1990, "cytochrome b 5", 1),
+                           (2125, 2140, "NADH dehydrogenase subunit 4L 6", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                          ((2230, 2250, "A long region label here0", {"label_offset": 6}),
+                           (1990, 2010, "Rc1", {"label_offset": 24}),
+                           (2460, 2480, "Region B with a very long label2", {"label_offset": 60}),
+                           (2250, 2270, "Rc3", {"label_offset": 24}),
+                           (2310, 2330, "Region B with a very long label4", {"label_offset": 6})), 10.0),
+    # Four region labels around 1610-1840; one left in conflict is drawn unbacked by the next figure, on no leader.
+    "unbacked_in_next": (((1150, 1165, "tRNA-Ser long name 0", 1), (1525, 1540, "tRNA-Ser long name 1", 1),
+                          (1800, 1815, "cytochrome b 2", 1), (2475, 2490, "tRNA-Leu with a long product name 3", 1),
+                          (2500, 2515, "tRNA-Leu with a long product name 4", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                         ((1610, 1630, "Rc0", {"label_offset": 45}),
+                          (1810, 1830, "Region B with a very long label1", {"label_offset": 36}),
+                          (1710, 1730, "Rc2", {"label_offset": 0}),
+                          (1820, 1840, "Region B with a very long label3", {"label_offset": 36})), 10.0),
+    # Five region labels around 1030-1630; an earlier one is drawn backed once a later request shifts another off it.
+    "backed_once_shifted": (((575, 590, "tRNA-Ser long name 0", 1), (850, 865, "tRNA-Leu with a long product name 1", 1),
+                             (1100, 1115, "tRNA-Ser long name 2", 1), (1400, 1415, "tRNA-Leu with a long product name 3", 1),
+                             (1475, 1490, "tRNA-Leu with a long product name 4", 1),
+                             (1975, 1990, "tRNA-Pro with a long product name 5", 1), (2550, 2565, "tRNA-Ser long name 6", 1),
+                             (3000, 3300, "photosystem II protein D1", 1)),
+                            ((1330, 1350, "A long region label here0", {"label_offset": 12}),
+                             (1470, 1490, "A long region label here1", {"label_offset": 60}),
+                             (1610, 1630, "A long region label here2", {"label_offset": 12}),
+                             (1030, 1050, "Ra label3", {"label_offset": 12}),
+                             (1190, 1210, "Region B with a very long label4", {"label_offset": 6})), 10.0),
+    # Three region labels around 1740-2110; the last is drawn backed once its own request moves the letters it meets.
+    "backed_once_made_way": (((525, 540, "tRNA-Pro with a long product name 0", 1), (850, 865, "tRNA-Leu with a long product name 1", 1),
+                              (1075, 1090, "tRNA-Pro with a long product name 2", 1), (1250, 1265, "cytochrome b 3", 1),
+                              (1375, 1390, "cytochrome b 4", 1), (2000, 2015, "tRNA-Pro with a long product name 5", 1),
+                              (2250, 2265, "tRNA-Ser long name 6", 1), (2425, 2440, "tRNA-Leu with a long product name 7", 1),
+                              (3000, 3300, "photosystem II protein D1", 1)),
+                             ((2090, 2110, "Ra label0", {"label_offset": 36}),
+                              (2040, 2060, "A long region label here1", {"label_offset": 45}),
+                              (1740, 1760, "Region B with a very long label2", {"label_offset": 12})), 10.0),
+    # Four region labels around 1690-1910; a later one's request meets an earlier one only where the next figure moves it.
+    "met_at_next_place": (((650, 665, "NADH dehydrogenase subunit 4L 0", 1), (775, 790, "cytochrome b 1", 1),
+                           (1225, 1240, "tRNA-Pro with a long product name 2", 1), (1575, 1590, "tRNA-Ser long name 3", 1),
+                           (1625, 1640, "tRNA-Leu with a long product name 4", 1), (1650, 1665, "tRNA-Ser long name 5", 1),
+                           (2000, 2015, "tRNA-Leu with a long product name 6", 1), (2075, 2090, "cytochrome b 7", 1),
+                           (3000, 3300, "photosystem II protein D1", 1)),
+                          ((1890, 1910, "Region B with a very long label0", {"label_offset": 36}),
+                           (1700, 1720, "A long region label here1", {"label_offset": 12}),
+                           (1860, 1880, "Region B with a very long label2", {"label_offset": 24}),
+                           (1690, 1710, "Region B with a very long label3", {"label_offset": 6})), 10.0),
+    # Five region labels around 1580-1910; one request leaves a label on leader lines, its backing meeting another's.
+    "backed_in_next_view": (((1150, 1165, "cytochrome b 0", 1), (1475, 1490, "tRNA-Leu with a long product name 1", 1),
+                             (1825, 1840, "tRNA-Ser long name 2", 1), (1850, 1865, "NADH dehydrogenase subunit 4L 3", 1),
+                             (1925, 1940, "tRNA-Leu with a long product name 4", 1),
+                             (2150, 2165, "tRNA-Leu with a long product name 5", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                            ((1630, 1650, "Region B with a very long label0", {"label_offset": 36}),
+                             (1750, 1770, "Rc1", {"label_offset": 24}), (1780, 1800, "Ra label2", {"label_offset": 45}),
+                             (1580, 1600, "Region B with a very long label3", {"label_offset": 6}),
+                             (1890, 1910, "A long region label here4", {"label_offset": 60})), 10.0),
+    # Five region labels around 2090-2510; one that requests nothing meets a label whose request only moves feature labels.
+    "met_by_a_row_request": (((550, 565, "cytochrome b 0", 1), (575, 590, "tRNA-Ser long name 1", 1),
+                              (1075, 1090, "cytochrome b 2", 1), (1500, 1515, "NADH dehydrogenase subunit 4L 3", 1),
+                              (1725, 1740, "cytochrome b 4", 1), (2375, 2390, "NADH dehydrogenase subunit 4L 5", 1),
+                              (2475, 2490, "cytochrome b 6", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                             ((2280, 2300, "Ra label0", {"label_offset": 36}),
+                              (2090, 2110, "A long region label here1", {"label_offset": 12}),
+                              (2370, 2390, "Ra label2", {"label_offset": 45}),
+                              (2490, 2510, "Region B with a very long label3", {"label_offset": 12}),
+                              (2180, 2200, "Ra label4", {"label_offset": 0})), 10.0),
+    # Five region labels around 1290-1710; at no label spacing a move past others is requested where its backing fails.
+    "past_unbacked_at_no_spacing": (((1450, 1465, "cytochrome b 0", 1), (1600, 1615, "NADH dehydrogenase subunit 4L 1", 1),
+                                     (1725, 1740, "tRNA-Leu with a long product name 2", 1),
+                                     (2500, 2515, "tRNA-Pro with a long product name 3", 1),
+                                     (3000, 3300, "photosystem II protein D1", 1)),
+                                    ((1290, 1310, "Rc0", {"label_offset": 36}), (1690, 1710, "Rc1", {"label_offset": 60}),
+                                     (1380, 1400, "A long region label here2", {"label_offset": 12}),
+                                     (1360, 1380, "Region B with a very long label3", {"label_offset": 0}),
+                                     (1550, 1570, "A long region label here4", {"label_offset": 12})), 10.0),
+    # Four region labels around 2370-2610; no retry is kept, and a refused one has fewer overlaps than the first.
+    "refused_with_fewer": (((825, 840, "tRNA-Ser long name 0", 1), (1350, 1365, "cytochrome b 1", 1),
+                            (1525, 1540, "NADH dehydrogenase subunit 4L 2", 1),
+                            (1825, 1840, "tRNA-Leu with a long product name 3", 1), (1850, 1865, "cytochrome b 4", 1),
+                            (2075, 2090, "tRNA-Pro with a long product name 5", 1), (2475, 2490, "cytochrome b 6", 1),
+                            (3000, 3300, "photosystem II protein D1", 1)),
+                           ((2520, 2540, "Region B with a very long label0", {"label_offset": 24}),
+                            (2400, 2420, "Rc1", {"label_offset": 45}),
+                            (2590, 2610, "Region B with a very long label2", {"label_offset": 0}),
+                            (2370, 2390, "Region B with a very long label3", {"label_offset": 12})), 10.0),
+    # Four region labels around 2120-2340; a retry two rows taller than the first figure is kept.
+    "kept_two_rows_taller": (((675, 690, "cytochrome b 0", 1), (975, 990, "tRNA-Ser long name 1", 1),
+                              (1250, 1265, "NADH dehydrogenase subunit 4L 2", 1),
+                              (2175, 2190, "NADH dehydrogenase subunit 4L 3", 1), (2400, 2415, "cytochrome b 4", 1),
+                              (2475, 2490, "cytochrome b 5", 1), (2525, 2540, "tRNA-Leu with a long product name 6", 1),
+                              (3000, 3300, "photosystem II protein D1", 1)),
+                             ((2160, 2180, "Region B with a very long label0", {"label_offset": 0}),
+                              (2140, 2160, "A long region label here1", {"label_offset": 6}),
+                              (2120, 2140, "Region B with a very long label2", {"label_offset": 0}),
+                              (2320, 2340, "Rc3", {"label_offset": 6})), 10.0),
 }
 
 
-def _region_case(name: str, overrides: dict[str, object] | None = None):
+def _region_case(name: str, overrides: dict[str, object] | None = None, style: RegionAnnotationStyle = _REGION_STYLE):
     import warnings
 
     features, regions, font = _REGION_CASES[name]
@@ -1815,10 +2007,17 @@ def _region_case(name: str, overrides: dict[str, object] | None = None):
         SeqFeature(FeatureLocation(start - 1, end, strand=strand), type="CDS", qualifiers={"product": [product]})
         for start, end, product, strand in features
     ]
-    style = RegionAnnotationStyle(**{**_REGION_STYLE.__dict__, "label_font_size": font})
+    style = RegionAnnotationStyle(**{**style.__dict__, "label_font_size": font})
+    # A region may give style fields of its own after its label.
     annotations = tuple(
-        RegionAnnotation(f"r{index}", CoordinateSpan(None, start, end), label=label, mark="highlight", style=style)
-        for index, (start, end, label) in enumerate(regions)
+        RegionAnnotation(
+            f"r{index}",
+            CoordinateSpan(None, start, end),
+            label=label,
+            mark="highlight",
+            style=RegionAnnotationStyle(**{**style.__dict__, **(own[0] if own else {})}),
+        )
+        for index, (start, end, label, *own) in enumerate(regions)
     )
     options = LinearDiagramOptions(
         config_overrides={"labels.linear.scope": "all", "canvas.linear.track_layout": "above", **(overrides or {})},
@@ -2022,18 +2221,495 @@ def test_a_backing_stops_at_its_own_marks_edge() -> None:
     assert backing(inside, 24.0, 8.3) == pytest.approx((-4.32, -21.52, 152.32, 8.3))
 
 
-def test_a_region_label_whose_overlap_no_way_clears_warns_with_no_fix() -> None:
-    """LP-D77, LP-D82: two region labels overlap each other; nothing may move, so the label stays on
-    one line where it was and the warning counts it, with no fix rows."""
+def test_a_region_label_over_another_region_labels_letters_moves_a_row_away_from_its_mark() -> None:
+    """Two adjacent highlights whose long labels meet: the second label moves on away from its mark (up, as the
+    labels stand above their marks), past the first label's letters, and the figure makes room. Both labels are
+    drawn clear of each other, each over its own mark, and the figure does not warn."""
 
     from gbdraw.api.diagram import label_fit_report
 
     drawing, messages = _region_case("adjacent")
+    labels = _region_labels_with_their_marks(drawing)
+
+    assert messages == [] and label_fit_report(drawing) is None
+    # Ink boxes (left, top, right, bottom): the second label's letters end above the first label's.
+    assert labels["r1"][0][3] <= labels["r0"][0][1]
+    for annotation_id in ("r0", "r1"):
+        (left, _top, right, _bottom), spans = labels[annotation_id]
+        assert any(left < end and right > start for start, end in spans), annotation_id
+    assert _front_labels(drawing.tostring()) == []
+
+
+def test_a_region_label_moves_past_the_backing_the_label_before_it_gets_in_the_next_figure() -> None:
+    """The first label meets "tRNA-Leu with a long product name" and asks for a row for it; the next figure draws
+    the first label in place on its backing, in front of that feature label's leader line. The second label's
+    move passes that backing, not the first label's letters, so the next figure keeps the move: both labels
+    read clear over their marks, at the same height, and the figure does not warn (before, the move passed the
+    letters only, its backing met the first label's backing, and the figure was drawn with 2 overlaps)."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("adjacent_feature", style=RegionAnnotationStyle())
+    labels = _region_labels_with_their_marks(drawing)
+
+    assert messages == [] and label_fit_report(drawing) is None
+    # Ink boxes (left, top, right, bottom): the second label stands above the first.
+    assert labels["r1"][0][3] <= labels["r0"][0][1]
+    for annotation_id in ("r0", "r1"):
+        (left, _top, right, _bottom), spans = labels[annotation_id]
+        assert any(left < end and right > start for start, end in spans), annotation_id
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(214.998, abs=0.01)
+
+
+def _ink_boxes_meet(left: tuple[float, float, float, float], right: tuple[float, float, float, float]) -> bool:
+    return left[0] < right[2] and right[0] < left[2] and left[1] < right[3] and right[1] < left[3]
+
+
+def test_three_region_labels_whose_letters_meet_each_move_past_the_labels_before_them() -> None:
+    """Three overlapping highlights: the second label moves past the first label's letters, and the third
+    moves past the first label's letters and the place the second label moves to, so each stands in a row of
+    its own, over its own mark, and the figure does not warn."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("three_overlap")
+    labels = _region_labels_with_their_marks(drawing)
+
+    assert messages == [] and label_fit_report(drawing) is None
+    # Ink boxes (left, top, right, bottom): each label stands above the one placed before it.
+    assert labels["r2"][0][3] <= labels["r1"][0][1] and labels["r1"][0][3] <= labels["r0"][0][1]
+    for annotation_id in ("r0", "r1", "r2"):
+        (left, _top, right, _bottom), spans = labels[annotation_id]
+        assert any(left < end and right > start for start, end in spans), annotation_id
+
+
+def test_region_label_moves_of_two_pairs_are_kept_together() -> None:
+    """The pair at 1000 clears as in "adjacent_feature" (the second label moves past the backing the first gets),
+    and the fourth label's move past the third label's letters clears too: the figure keeps both moves and does
+    not warn."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("pair_plus_feature_pair", style=RegionAnnotationStyle())
+    labels = _region_labels_with_their_marks(drawing)
+
+    assert labels["r3"][0][3] <= labels["r2"][0][1]
+    (left, _top, right, _bottom), spans = labels["r3"]
+    assert any(left < end and right > start for start, end in spans)
+    assert not _ink_boxes_meet(labels["r0"][0], labels["r1"][0])
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_region_label_move_that_puts_its_letters_over_another_label_is_left_out_and_the_others_are_kept() -> None:
+    """The second label of the pair at 1000 can move past the first label's letters, but there it stands over
+    the short label, which the first figure draws clear. That move is left out, and the far pair's move, which
+    clears alone, is kept: the far labels stand apart, the labels at 1000 are drawn as without the far pair (no
+    move), and the warning counts only the overlap left there."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("pair_short_label_far_pair")
+    near, near_messages = _region_case("pair_short_label")
+    labels = _region_labels_with_their_marks(drawing)
     report = label_fit_report(drawing)
 
-    assert report is not None and report.drawn and report.region_overlaps == 1 and report.rows == ()
-    assert messages == ["adjacent: 2 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."]
-    assert _front_labels(drawing.tostring()) == []
+    assert labels["r4"][0][3] <= labels["r3"][0][1]
+    (left, _top, right, _bottom), spans = labels["r4"]
+    assert any(left < end and right > start for start, end in spans)
+    near_labels = _region_labels_with_their_marks(near)
+
+    def from_mark(found, name: str) -> tuple[float, ...]:
+        # The record names differ in width, so the bars start at different x.
+        (left, top, right, bottom), spans = found[name]
+        return tuple(round(value, 6) for value in (left - spans[0][0], top, right - spans[0][0], bottom))
+
+    assert [from_mark(labels, name) for name in ("r0", "r1", "r2")] == [from_mark(near_labels, name) for name in ("r0", "r1", "r2")]
+    assert report is not None and report.drawn and report.region_overlaps == 1
+    assert near_messages == [
+        "pair_short_label: 3 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
+    ]
+    assert messages == [
+        "pair_short_label_far_pair: 5 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
+    ]
+
+
+def test_a_third_region_label_moves_past_the_places_the_next_figure_draws_the_two_before_it() -> None:
+    """The third label's letters meet the second label's. The second label moves past the backing the first
+    gets (as in "adjacent_feature"), and the third moves past the second's proposed place: each of the three
+    stands clear above the one before it, over its own mark, less than its own height above it (no empty row),
+    and the figure does not warn."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("adjacent_feature_third", style=RegionAnnotationStyle())
+    labels = _region_labels_with_their_marks(drawing)
+
+    # Ink boxes (left, top, right, bottom).
+    for upper, lower in (("r2", "r1"), ("r1", "r0")):
+        top, bottom = labels[upper][0][1], labels[upper][0][3]
+        assert 0.0 <= labels[lower][0][1] - bottom < bottom - top, upper
+        (left, _top, right, _bottom), spans = labels[upper]
+        assert any(left < end and right > start for start, end in spans), upper
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_two_region_labels_whose_feature_labels_need_new_rows_put_them_in_rows_of_their_own() -> None:
+    """The short labels each meet one of two stacked feature labels, which move to new rows. The second move is
+    measured with the first feature label in the row the first move asks for, so the two feature labels do not
+    meet there: the figure keeps both moves and the far pair's move past each other, and does not warn."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("two_rows_far_pair", style=RegionAnnotationStyle())
+    labels = _region_labels_with_their_marks(drawing)
+    root = ElementTree.fromstring(drawing.tostring())
+    parents = {child: parent for parent in root.iter() for child in parent}
+    feature_labels = [
+        _text_ink_box(text, parents)
+        for text in root.iter()
+        if text.tag.endswith("text") and text.attrib.get("data-label-feature-id") and (text.text or "").startswith("tRNA")
+    ]
+
+    assert labels["r3"][0][3] <= labels["r2"][0][1]
+    for annotation_id in ("r2", "r3"):
+        (left, _top, right, _bottom), spans = labels[annotation_id]
+        assert any(left < end and right > start for start, end in spans), annotation_id
+    assert len(feature_labels) == 2 and not _ink_boxes_meet(*feature_labels)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_every_feature_label_move_of_a_request_is_measured_with_the_moves_requested_before_it() -> None:
+    """The second label's request moves two feature labels to new rows; the second of them, measured with the
+    first move only, would go to the row where the first label's request puts another feature label, over its
+    letters. Measured with that move too, it goes one row further: the figure keeps every request and does not
+    warn."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("three_requests_one_row", style=RegionAnnotationStyle())
+
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def _proposed_rows(monkeypatch: pytest.MonkeyPatch) -> list[dict[tuple[int, int], list[int]]]:
+    """Every row each proposal of the next figures asks for, by feature label (record, source feature)."""
+
+    import gbdraw.api.diagram as diagram
+    from gbdraw.labels.linear import LinearLabelFit
+
+    proposals: list[dict[tuple[int, int], list[int]]] = []
+    keeps = diagram.keeps_feature_label_rows
+
+    def recorded(before: LinearLabelFit, after: LinearLabelFit) -> bool:
+        assert before.new_rows is not None
+        rows: dict[tuple[int, int], list[int]] = {}
+        for row in (*before.new_rows.moved, *(row for request in before.new_rows.requests for row in request.rows)):
+            rows.setdefault((row.record_index, row.source_feature_index), []).append(row.row)
+        proposals.append(rows)
+        return keeps(before, after)
+
+    monkeypatch.setattr(diagram, "keeps_feature_label_rows", recorded)
+    return proposals
+
+
+def test_a_request_meets_a_feature_label_another_request_moved_in_the_row_it_asks_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The third label's request moves "cytochrome b 1" to a new row. The fourth label's letters meet it where the
+    figure draws it now, but not in that row: its request leaves the feature label there, one row per feature
+    label, and the figure stands one row lower than with the label moved again."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    proposals = _proposed_rows(monkeypatch)
+    drawing, messages = _region_case("request_then_request", style=RegionAnnotationStyle())
+
+    assert proposals and all(len(rows) == 1 for proposal in proposals for rows in proposal.values())
+    assert proposals[-1][(0, 1)] == [7]
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(412.017, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_request_moves_a_feature_label_on_from_the_row_another_label_moved_it_to(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The second label moves the first feature label to another row of the figure, and the third label's request
+    moves it on from there: the next figure is asked for one row of that feature label, the request's."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    proposals = _proposed_rows(monkeypatch)
+    drawing, messages = _region_case("move_then_request", style=RegionAnnotationStyle())
+
+    assert proposals and all(len(rows) == 1 for proposal in proposals for rows in proposal.values())
+    assert proposals[-1][(0, 0)] == [5]
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_region_label_moved_past_other_region_labels_asks_room_for_the_feature_labels_it_meets_there(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A region label that moves on past the letters of the region labels before it meets the letters of
+    "tRNA-Leu with a long product name 3" at that place. Its request moves that feature label to the nearest row
+    the other requests leave free (rows 3 and 4 hold the feature labels they move), so the next figure keeps every
+    request and clears every region label, and does not warn."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    proposals = _proposed_rows(monkeypatch)
+    drawing, messages = _region_case("shift_meets_feature_label", style=RegionAnnotationStyle())
+
+    assert proposals and all(len(rows) == 1 for proposal in proposals for rows in proposal.values())
+    assert proposals[-1][(0, 3)] == [5]
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(313.507, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_refused_figure_leaves_out_one_of_the_requests_that_moved_labels_over_a_label_that_asked_for_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """"A long region label here1" asks for nothing once a refused figure left its request out, and still meets
+    "Region B with a very long label2", moved past "Rc0", and the feature label "Rc0" asks a new row for. The
+    next try leaves out the later of those two requests only, so the figure keeps the earlier one, one row more
+    than the first figure (6 region label overlaps), and every region label reads clear: each request is measured
+    where the next figure draws the earlier labels (it kept 4 overlaps before)."""
+
+    proposals = _proposed_rows(monkeypatch)
+    drawing, messages = _region_case("two_moves_one_conflict", style=RegionAnnotationStyle())
+
+    assert proposals[-1] == {(0, 2): [5]}
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(313.507, abs=0.01)
+    assert messages == []
+
+
+@pytest.mark.parametrize(
+    ("name", "rows", "height"),
+    [
+        ("backed_in_place_after_requests", {(0, 3): [4], (0, 2): [5]}, 313.507),
+        ("backed_in_place_four_labels", {(0, 4): [6], (0, 6): [7], (0, 1): [3]}, 379.18),
+    ],
+)
+def test_a_later_region_label_moves_clear_of_the_backing_an_earlier_label_left_in_conflict_may_get(
+    monkeypatch: pytest.MonkeyPatch, name: str, rows: dict[tuple[int, int], list[int]], height: float
+) -> None:
+    """A region label left in conflict over feature labels that later labels ask to move may be drawn in place on
+    its backing by the next figure. The later labels' moves pass that backing, not its letters, so the next figure
+    keeps the first proposal and every region label reads clear. Before, they passed its letters only, a later
+    label's backing met its backing in the next figure, the proposals were refused, and the first figure was drawn
+    with 6 region label overlaps in both cases.
+
+    "backed_in_place_after_requests" moves "cytochrome b 2" and "tRNA-Ser long name 3" to two new rows: 313.507,
+    two rows taller than the first figure (247.834). "backed_in_place_four_labels" moves three feature labels into
+    rows the first figure already has, so its height stays 379.18."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    proposals = _proposed_rows(monkeypatch)
+    drawing, messages = _region_case(name, style=RegionAnnotationStyle())
+
+    assert proposals == [rows]
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(height, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_region_label_moved_past_others_keeps_its_backing_clear_of_them() -> None:
+    """A region label moved on past other region labels is drawn by the next figure on its backing where it still
+    meets leader lines. Its move, and the feature labels that make way for it, are measured by what it covers there:
+    its letters keep the gap and its backing meets nothing but leaders, so the next figure accepts it and every
+    region label reads clear (346.3435, the first figure's height). Before, the move was measured by its
+    letters, its backing in the next figure met another label, and the figure kept 2 region label overlaps."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("moved_past_backed", style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(346.3435, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+@pytest.mark.parametrize(
+    ("case", "height"),
+    [("unbacked_in_next", 313.507), ("backed_once_shifted", 379.18), ("backed_once_made_way", 346.3435)],
+)
+def test_a_proposed_region_label_is_measured_backed_only_where_the_next_figure_backs_it(case: str, height: float) -> None:
+    """The later labels' moves pass each earlier region label where the next figure draws it, backed only where
+    the next figure backs it: on the record's leader lines once the feature labels its letters meet make way,
+    measured with the feature labels where the requests so far put them and the region labels placed before it
+    where the next figure draws them. ``unbacked_in_next``: a label left in conflict meets no leader in the next
+    figure, so a later one moves past its letters, and the figure needs no extra row (313.507; before, it was
+    entered at its backing, the later label moved 1 px higher into a feature label, and the figure took a row
+    more). ``backed_once_shifted`` and ``backed_once_made_way``: a label the next figure backs only once a later
+    request shifts another region label off it, or once its own request moves the feature letters it meets, is
+    passed at its backing, so every region label reads clear."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case(case, style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(height, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_later_region_label_request_meets_the_earlier_labels_where_the_next_figure_draws_them() -> None:
+    """Every way a later region label requests is measured where the next figure draws the earlier labels: the
+    feature labels where the requests so far put them, the region labels at the places the requests move them to.
+    Here an earlier label's request moves it past another, and a later label's request is clear of it only at its
+    first place; measured at its next place, the later label moves past it too, and every region label reads clear
+    (412.0165). Before, only a move past other region labels read the next places, the later request asked for
+    nothing, the next figure left two labels over others, and the figure kept the first one, 14 overlaps."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("met_at_next_place", style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(412.0165, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_request_that_leaves_a_region_label_in_place_on_leader_lines_is_made_only_where_its_backing_clears() -> None:
+    """A request that does not move a region label past other region labels and leaves it on leader lines of the
+    next figure (here the requests placed before it moved the feature labels it met off it, so it moves none itself)
+    is made only where that figure's backing test passes there: the next assembly backs the label only then, so a
+    request whose backing meets another label's next backing would leave it over that label. Here such a request
+    is not made, another way is taken, and every region label reads clear (379.18). Before, the request was made,
+    the next figure left the label in conflict with the other's backing, and the figure kept three region labels
+    over others. (A move past other region labels whose backing test fails is still requested, of the label only:
+    ``test_a_move_past_region_labels_is_requested_of_the_label_only_where_its_backing_would_not_clear``.)"""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("backed_in_next_view", style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(379.18, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_move_past_region_labels_is_requested_of_the_label_only_where_its_backing_would_not_clear() -> None:
+    """With no label spacing (``labels.spacing.linear`` 0, below the backing's pad), a region label moved past
+    others can rest on leader lines where its backing would meet another label; the move is still requested, of
+    the label only, and the next figure places it again: every region label reads clear (298.507), with no
+    warning. Requesting nothing there instead leaves one region label overlap at the same height."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("past_unbacked_at_no_spacing", {"labels.spacing.linear": 0}, style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(298.507, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_refused_figure_leaves_out_the_request_of_a_region_label_met_that_moved_only_feature_labels() -> None:
+    """A label that requested nothing and is left over a region label in the next figure names that label's
+    request to leave out, though the request moved only feature labels: those moves let the next figure draw the
+    label backed where the first drew it unbacked, and its backing is what the other label now meets. Here the
+    retry leaves that request out, and the figure it keeps has one region label overlap instead of three, one row
+    taller (280.6705). Before, only a request that moved its label past other letters was named, none was left
+    out, and the first figure was drawn with three overlaps."""
+
+    drawing, messages = _region_case("met_by_a_row_request", style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(280.6705, abs=0.01)
+    assert messages == [
+        "met_by_a_row_request: 5 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
+    ]
+
+
+def test_a_figure_that_keeps_no_try_draws_the_refused_try_with_fewer_region_label_overlaps() -> None:
+    """When no try is kept, the refused try with the fewest region label overlaps is drawn if it makes no count
+    the keep rule checks larger than the first figure's. Here the first retry clears both requesting labels but
+    leaves one that requested nothing over another (one overlap where the first figure has five) and is refused;
+    the second keeps two. The first retry is drawn, one row taller (2367.9975 x 346.3435), and the warning counts
+    its one overlap. Before, the first figure was drawn with five overlaps although that retry had been built."""
+
+    drawing, messages = _region_case("refused_with_fewer", style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None
+    assert [float(value) for value in view_box.group(1).split()[2:]] == pytest.approx([2367.9975, 346.3435], abs=0.01)
+    assert messages == [
+        "refused_with_fewer: 4 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("case", "height", "size", "content", "message"),
+    [
+        (
+            "refused_with_fewer",
+            "330px",
+            [2367.9975, 330.0],
+            313.507,
+            "refused_with_fewer: 4 region labels do not fit at 10 px (5 region label overlaps). The figure is drawn.",
+        ),
+        (
+            "kept_two_rows_taller",
+            "281px",
+            [2385.1635, 281.0],
+            280.6705,
+            "kept_two_rows_taller: 4 region labels do not fit at 10 px (10 region label overlaps). The figure is drawn.",
+        ),
+    ],
+)
+def test_a_try_taller_than_a_requested_figure_height_is_not_drawn(
+    case: str, height: str, size: list[float], content: float, message: str
+) -> None:
+    """A try is drawn, kept or refused, only when it fits a requested figure height; otherwise the first figure is
+    drawn at that height, as before the tries. ``refused_with_fewer`` at 330 px: its refused try with one overlap
+    is 346.3435 px tall, so the first figure (313.507 px, five overlaps) is drawn. ``kept_two_rows_taller`` at
+    281 px: the try kept without a requested height is 346.3435 px tall, so the first figure (280.6705 px, ten
+    overlaps) is drawn. Before, the taller try was chosen and the requested height was refused with an error."""
+
+    from gbdraw.render.composition import applied_composition_plan
+
+    drawing, messages = _region_case(case, {"canvas.figure_height": height}, style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None
+    assert [float(value) for value in view_box.group(1).split()[2:]] == pytest.approx(size, abs=0.01)
+    assert applied_composition_plan(drawing).content_bounds.height == pytest.approx(content, abs=0.01)
+    assert messages == [message]
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("spacing", [-2.0, 0.0])
+def test_a_linear_label_spacing_that_is_not_positive_still_draws_the_figure(spacing: float) -> None:
+    """``labels.spacing.linear`` is the gap a moved label keeps from the letters it passes. The Python API
+    accepts a gap of 0 or less as on dev (PD-OI-081 keeps the accepted range), and the region label move with
+    such a gap ends: the figure is returned (it hung before)."""
+
+    drawing, _messages = _region_case("adjacent", {"labels.spacing.linear": spacing})
+
+    assert "<svg" in drawing.tostring()
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("may_back", [False, True])
+@pytest.mark.parametrize("gap", [-2.0, 0.0, 3.0])
+def test_a_region_label_move_ends_past_the_labels_it_meets_whatever_the_gap(gap: float, may_back: bool) -> None:
+    """The move past other region labels passes each label it meets once, so it ends after as many moves as there
+    are such labels, also with a gap that gives a move no room (a caller that does not read the config). Its
+    letters end ``gap`` past the label it met, and what it covers in the next figure clear of it too: its backing
+    (padded 1.8 px at 10 px) in a track that may back it, else its letters."""
+
+    from gbdraw.diagrams.linear.annotation_labels import LabelObstacle, _past_region_labels
+    from gbdraw.layout.spatial import Aabb
+    from gbdraw.render.drawers.linear.annotations import LinearAnnotationLabel
+
+    label = LinearAnnotationLabel(
+        "a", "Label", 50.0, -10.0, "middle", 10.0, "#000", Aabb(10.0, -15.0, 90.0, -5.0), ((0.0, 100.0),), -0.3
+    )
+    obstacles = [LabelObstacle(Aabb(0.0, -14.0, 100.0, -4.0), (0, "region", 0))]
+    moved = _past_region_labels(label, 0.0, obstacles, gap, above=True, may_back=may_back, record_index=0)
+
+    # One move up past the label it met (ink boxes are slot-local; the origin is 0).
+    assert moved is not None and moved.ink.max_y == pytest.approx(-14.0 - max(gap, 1.8 if may_back else 0.0))
 
 
 def _region_label_crossings(svg: str) -> list[tuple[str, str]]:
@@ -2155,6 +2831,141 @@ def _label_candidates(svg: str) -> dict[str, str]:
         rects = [child for child in group if child.tag.endswith("rect")]
         inside = any(float(rect.attrib["y"]) <= y <= float(rect.attrib["y"]) + float(rect.attrib["height"]) for rect in rects)
         found[label] = "inside" if inside else "normal"
+    return found
+
+
+@pytest.mark.parametrize("stranded", [True, False], ids=["separated", "shared"])
+@pytest.mark.parametrize("track_layout", ["middle", "above", "below"])
+@pytest.mark.parametrize("mark", ["highlight", "band"])
+def test_a_label_box_is_the_rectangle_its_mark_draws(
+    monkeypatch: pytest.MonkeyPatch, mark: str, track_layout: str, stranded: bool
+) -> None:
+    """The box a label may sit in (LP-D75) is its band's or highlight's drawn rectangle, also where a region
+    with a strand is drawn in its strand's lane of the feature track it covers (PD-OI-117)."""
+
+    from gbdraw.diagrams.linear import annotation_labels
+
+    record = SeqRecord(Seq("ACGT" * 2500), id="rec1", name="rec1")
+    record.features = [
+        SeqFeature(FeatureLocation(300, 1500, strand=1), type="CDS"),
+        SeqFeature(FeatureLocation(5000, 6200, strand=-1), type="CDS"),
+    ]
+    style = RegionAnnotationStyle(fill="#c8607e", stroke="#c8607e", label_font_size=10.0)
+    rows = (
+        RegionAnnotation("p", CoordinateSpan(None, 401, 1400), label="plus hit", mark=mark, style=style, strand="+"),
+        RegionAnnotation("m", CoordinateSpan(None, 5101, 6100), label="minus hit", mark=mark, style=style, strand="-"),
+        RegionAnnotation("n", CoordinateSpan(None, 8000, 9000), label="no strand", mark=mark, style=style),
+    )
+    boxes: dict[str, tuple] = {}
+    labels_of = annotation_labels.linear_annotation_labels
+
+    def recorded(*args, **kwargs):
+        labels = labels_of(*args, **kwargs)
+        boxes.update({label.annotation_id: label.boxes for label in labels})
+        return labels
+
+    monkeypatch.setattr(annotation_labels, "linear_annotation_labels", recorded)
+    drawing = build_linear_diagram([record], options=LinearDiagramOptions(
+        annotations=AnnotationOptions(sets=(AnnotationSet("hits", rows),)),
+        config_overrides={"canvas.strandedness": stranded, "canvas.linear.track_layout": track_layout},
+        tracks=LinearTrackOptions(linear_track_slots=(
+            "features:features",
+            "hits:annotations@side=overlay,set_id=hits,anchor_slot=features,cover_anchor=true,z=5",
+        )),
+    ))
+    root = ElementTree.fromstring(drawing.tostring())
+    drawn = {}
+    for group in root.iter():
+        annotation_id = group.attrib.get("data-gbdraw-annotation-id")
+        if annotation_id in {"p", "m", "n"}:
+            rect = next(child for child in group if child.tag.endswith("rect"))
+            x, y, width, height = (float(rect.attrib[key]) for key in ("x", "y", "width", "height"))
+            drawn[annotation_id] = (x, y, x + width, y + height)
+
+    assert set(drawn) == {"p", "m", "n"}
+    for annotation_id, rect in drawn.items():
+        assert [(box.min_x, box.min_y, box.max_x, box.max_y) for box in boxes[annotation_id]] == [
+            pytest.approx(rect, abs=1e-3)
+        ], annotation_id
+    if stranded:  # The strands' lanes lie apart, so the boxes do too.
+        assert drawn["p"][3] <= drawn["m"][1] or drawn["m"][3] <= drawn["p"][1]
+
+
+@pytest.mark.parametrize("track_layout", ["middle", "below"])
+@pytest.mark.parametrize("slots", ["auto", "cover"])
+@pytest.mark.parametrize("strands", [(None, None), ("+", "-")], ids=["no-strand", "both-strands"])
+@pytest.mark.parametrize("mark", ["highlight", "band"])
+def test_labels_of_two_marks_at_one_span_are_drawn_apart_by_their_marks(
+    mark: str, strands: tuple[str | None, str | None], slots: str, track_layout: str
+) -> None:
+    """Two labelled highlights (or bands) over one span of one track, as Sequence search hits on both strands
+    give: their labels' normal places coincide (a highlight track packs every mark into one lane, a cover
+    overlay puts every label at the slot's edge). Both labels are drawn, their letters do not meet, each stands
+    over its own mark, and the figure does not warn."""
+
+    import warnings
+
+    record = SeqIO.read(Path(__file__).parent / "test_inputs" / "HmmtDNA.gbk", "genbank")
+    style = RegionAnnotationStyle(fill="#c8607e", stroke="#c8607e", label_font_size=12.0)
+    plus, minus = strands
+    rows = (
+        RegionAnnotation("nd2", CoordinateSpan(None, 4470, 5511), label="hit ND2", mark=mark, style=style, strand=plus),
+        RegionAnnotation(
+            "anti", CoordinateSpan(None, 4470, 5511), label="antisense hit", mark=mark, style=style, strand=minus
+        ),
+        RegionAnnotation("nd6", CoordinateSpan(None, 14149, 14673), label="hit ND6", mark=mark, style=style, strand=minus),
+    )
+    tracks = (
+        LinearTrackOptions(linear_track_slots=(
+            "features:features",
+            "hits:annotations@side=overlay,set_id=Search 1,anchor_slot=features,cover_anchor=true,z=5",
+        ))
+        if slots == "cover"
+        else None
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        drawing = build_linear_diagram([record], options=LinearDiagramOptions(
+            annotations=AnnotationOptions(sets=(AnnotationSet("Search 1", rows, keep_highlight_overlay=slots == "auto"),)),
+            config_overrides={
+                "canvas.strandedness": True, "canvas.linear.track_layout": track_layout, "labels.linear.scope": "all",
+            },
+            **({"tracks": tracks} if tracks is not None else {}),
+        ))
+    labels = _region_labels_with_their_marks(drawing)
+
+    assert {"nd2", "anti"} <= set(labels)
+    first, second = labels["nd2"][0], labels["anti"][0]
+    assert first[2] <= second[0] or second[2] <= first[0] or first[3] <= second[1] or second[3] <= first[1], (
+        first, second
+    )
+    for annotation_id in ("nd2", "anti"):
+        (left, _top, right, _bottom), spans = labels[annotation_id]
+        assert any(left < end and right > start for start, end in spans), annotation_id
+    assert [str(item.message) for item in caught if "region label" in str(item.message)] == []
+
+
+def _region_labels_with_their_marks(drawing) -> dict[str, tuple[tuple[float, float, float, float], list[tuple[float, float]]]]:
+    """Each drawn region label by its annotation id: its letters' ink box and the x ranges of its own mark's
+    rectangles, in canvas units; a label drawn in front of the record names its mark's group
+    (``data-gbdraw-region-label-for``)."""
+
+    root = ElementTree.fromstring(drawing.tostring())
+    parents = {child: parent for parent in root.iter() for child in parent}
+    marks = {group.attrib["id"]: group for group in root.iter() if group.attrib.get("data-gbdraw-annotation-id")}
+    found = {}
+    for group in root.iter():
+        mark = marks.get(group.attrib.get("data-gbdraw-region-label-for", group.attrib.get("id", "")))
+        texts = [child for child in group if child.tag.endswith("text")]
+        if mark is None or not texts:
+            continue
+        dx, _dy = _translation(mark, parents)
+        spans = [
+            (dx + float(rect.attrib["x"]), dx + float(rect.attrib["x"]) + float(rect.attrib["width"]))
+            for rect in mark
+            if rect.tag.endswith("rect")
+        ]
+        found[mark.attrib["data-gbdraw-annotation-id"]] = (_text_ink_box(texts[0], parents), spans)
     return found
 
 
