@@ -38,6 +38,7 @@ import {
   reconcileMountedResult
 } from '../../gbdraw/web/js/services/svg-result-ingestion.js';
 import { PAINT_SLICE } from '../../gbdraw/web/js/services/drawing/paint.js';
+import { decodeAttributeText } from '../../gbdraw/web/js/services/svg-transform.js';
 import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
 import { sessionSourceFactsOf } from '../../gbdraw/web/js/services/session-drawings-upgrade.js';
 import { LEGEND_ORDER_RECORD, stripResultBaseAttributes } from '../../gbdraw/web/js/services/result-paint-bases.js';
@@ -2031,16 +2032,32 @@ test('Load plans a respell only for a stored paint the sanitized DOM holds in a 
   for (const undrawn of [
     'fill="rgb(50%,&#10;128,&#09;128)"', 'fill=" rgb(50%, 128, 128) "', 'stroke="&#10;rgba(50%, 128, 128, 50%)&#9;"',
     'fill="rgb(50%,\t128,\r\n128)"', 'fill=" rgb(50%, 128, 128)　"', 'fill="﻿rgb(50%, 128, 128)"',
-    'fill="\u0085#ff0000\u0085"'
+    'fill="\u0085#ff0000\u0085"',
+    // The HTML writer of an older sanitizer wrote a no-break space as `&nbsp;`.
+    'fill="rgb(50%,&nbsp;128,&nbsp;128)"'
   ]) {
     assert.equal(plan(undrawn), 'MUTATING', undrawn);
   }
   for (const drawn of [
     'fill=" rgb(1, 2, 3) " stroke="rgb(1, 2, 3) "', 'fill="#ff0000" stroke="&#10;rgba(1, 2, 3, 0.5)"',
-    'fill=" url(#g) " stroke=" currentColor "', 'fill=" #ff0000 " stroke=" red"', 'fill="　hsl(0, 0%, 50%)"'
+    'fill=" url(#g) " stroke=" currentColor "', 'fill=" #ff0000 " stroke=" red"', 'fill="　hsl(0, 0%, 50%)"',
+    // A reference to no character reads as U+FFFD, as the HTML parser reads it, and the Session loads.
+    'fill="&#x110000;"', 'stroke="&#99999999;red"', 'fill="&#0;red"', 'fill="&#xD800;"',
+    // The HTML parser reads `&#x85;` as U+2026, which no space rule takes.
+    'fill="&#x85;#ff0000&#x85;"'
   ]) {
     assert.equal(plan(drawn), 'EMPTY', drawn);
   }
+});
+
+// A Result's text is read at Load by the sanitizer's HTML parser: a numeric
+// character reference to no character (0, a surrogate, above U+10FFFF) is
+// U+FFFD, and one of 0x80 to 0x9F the Windows-1252 character
+// (tests/web/svg-result-load-paints.playwright.spec.js compares with DOMPurify).
+test('An attribute value reads its numeric character references as the HTML parser reads them', () => {
+  assert.equal(decodeAttributeText('&#x110000;|&#99999999;|&#0;|&#xD800;|&#xdfff;'), '\ufffd|\ufffd|\ufffd|\ufffd|\ufffd');
+  assert.equal(decodeAttributeText('&#x80;&#x81;&#x85;&#x8d;&#x9F;&#160;&#x10FFFF;'), '\u20ac\x81\u2026\x8d\u0178\u00a0\u{10ffff}');
+  assert.equal(decodeAttributeText('a\tb\r\nc&#9;&amp;&lt;&quot;'), 'a b c\t&<"');
 });
 
 // The respell reads each fill and stroke of the DOM the app builds, and writes

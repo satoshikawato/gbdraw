@@ -23,15 +23,26 @@ test('Load draws a stored paint a browser drops as Python writes it now, on the 
     // A no-break space in a label, which the HTML writer writes as `&nbsp;`,
     // with a paint that has Load parse the Result.
     labelNbsp: svg(`<path id="f0001" d="M0 0H5V5Z" fill="rgb(50%, 128, 128)"/><text id="t1">a${NBSP}b</text>`),
+    // A Result Python wrote with a no-break space inside a paint (a Default
+    // color `rgb(50%, 128, 128)`), as an older sanitizer stored it: DOMPurify
+    // without the character reference, which writes `&nbsp;`.
+    devStoredNbsp: { devSanitized: svg(`<path id="f0001" d="M0 0H5V5Z" fill="rgb(50%,${NBSP}128,${NBSP}128)"/>`) },
     // Paints a browser draws as stored: the Result keeps its sanitized bytes.
     drawn: svg(`<path id="f0001" d="M0 0H5V5Z" fill=" rgb(1, 2, 3) " stroke="&#10;rgba(1, 2, 3, 0.5)"/>`
       + `<path id="p4" d="M0 0H5V5Z" fill="${NBSP}#ff0000${NBSP}" stroke=" url(#g) "/>`)
   };
-  const outcome = await page.evaluate(async (contents) => {
+  // Stored attribute values the Load plan reads as the DOM Load builds holds them.
+  const storedValues = [
+    'rgb(50%,&nbsp;128,&nbsp;128)', '&nbsp;red&nbsp;', ' a&#160;b ', '&#10;red&#9;', '&#13;red', 'a\tb\r\nc\rd',
+    '&amp;&lt;&gt;&quot;&apos;', `${IDEOGRAPHIC_SPACE}red\ufeff`, `${NEL}red${NEL}`,
+    '&#x110000;', '&#99999999;red', '&#0;red', '&#xD800;', '&#xDFFF;', '&#x80;&#x81;&#x85;&#x8d;&#x8F;&#x90;&#x9d;&#x9F;',
+    '&#x10FFFF;'
+  ];
+  const outcome = await page.evaluate(async ({ contents, storedValues }) => {
     const origin = window.location.origin;
     const ingestion = await import(`${origin}/gbdraw/web/js/services/svg-result-ingestion.js`);
     const catalogs = await import(`${origin}/gbdraw/web/js/services/feature-catalog.js`);
-    const { sanitizeSvgContent } = await import(`${origin}/gbdraw/web/js/services/svg-sanitization.js`);
+    const { SVG_SANITIZE_OPTIONS, sanitizeSvgContent } = await import(`${origin}/gbdraw/web/js/services/svg-sanitization.js`);
     const catalog = () => ({
       schema: catalogs.FEATURE_CATALOG_SCHEMA,
       items: [{
@@ -84,8 +95,16 @@ test('Load draws a stored paint a browser drops as Python writes it now, on the 
         return { error: String(error?.message ?? error) };
       }
     };
-    return Object.fromEntries(Object.entries(contents).map(([name, content]) => [name, { load: load(content), legacy: legacy(content) }]));
-  }, cases);
+    const stored = (content) => (typeof content === 'string' ? content : window.DOMPurify.sanitize(content.devSanitized, SVG_SANITIZE_OPTIONS));
+    const domValue = (value) => new DOMParser().parseFromString(
+      sanitizeSvgContent(`<svg xmlns="http://www.w3.org/2000/svg"><path id="m" fill="${value}"/></svg>`, window.DOMPurify), 'image/svg+xml'
+    ).querySelector('#m').getAttribute('fill');
+    return {
+      storedText: stored(contents.devStoredNbsp),
+      reads: storedValues.map((value) => [value, ingestion.sanitizedAttributeValue(value), domValue(value)]),
+      ...Object.fromEntries(Object.entries(contents).map(([name, content]) => [name, { load: load(stored(content)), legacy: legacy(stored(content)) }]))
+    };
+  }, { contents: cases, storedValues });
 
   const gray = 'rgb(128, 128, 128)';
   const undrawn = {
@@ -103,6 +122,15 @@ test('Load draws a stored paint a browser drops as Python writes it now, on the 
     load: { plan: 'MUTATING', keptBytes: false, drawn: labelNbsp },
     legacy: { drawn: labelNbsp }
   });
+  // The bytes an older sanitizer stored, and the plan that draws them gray.
+  expect.soft(outcome.storedText).toContain('fill="rgb(50%,&nbsp;128,&nbsp;128)"');
+  const devStoredNbsp = { f0001: [gray, 'none'] };
+  expect.soft(outcome.devStoredNbsp).toEqual({
+    load: { plan: 'MUTATING', keptBytes: false, drawn: devStoredNbsp },
+    legacy: { drawn: devStoredNbsp }
+  });
+  // The plan reads each stored value as DOMPurify and the XML parse do.
+  for (const [value, planned, dom] of outcome.reads) expect.soft(planned, value).toBe(dom);
   expect.soft(outcome.drawn.load).toMatchObject({ plan: 'EMPTY', keptBytes: true });
   expect.soft(outcome.drawn.load.drawn.f0001).toEqual(['rgb(1, 2, 3)', 'rgba(1, 2, 3, 0.5)']);
   expect.soft(outcome.drawn.load.drawn.p4[0]).toBe('rgb(255, 0, 0)');
