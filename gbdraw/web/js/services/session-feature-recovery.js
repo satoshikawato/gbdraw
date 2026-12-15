@@ -1046,55 +1046,115 @@ const savedLinearRecordIndexConflict = (snapshot) => snapshot?.mode === 'linear'
   ));
 
 /**
+ * The feature state a Session's Load hands over, as it reads it: unchecked, so each list is read only when it is an
+ * array (a damaged Session may hold another value there, OV-4512).
+ * @typedef {{ extractedFeatures?: unknown, biologicalFeatures?: unknown, featureRecordIds?: unknown, [key: string]: unknown }} LoadedFeatureState
+ */
+
+/**
+ * The saved rows of a feature state: a list that is not an array is read as absent (OV-4512).
+ * @param {unknown} rows
+ * @returns {ExtractedFeature[]}
+ */
+const savedRowsOf = (rows) => (Array.isArray(rows) ? rows : []);
+
+/**
+ * The saved feature lists of a Linear Session 27-39 as its placement reads them: each list is an array (a damaged
+ * list is read as empty, `savedRowsOf`).
+ * @typedef {{ extractedFeatures: ExtractedFeature[], biologicalFeatures: ExtractedFeature[], featureRecordIds: string[] }} SavedLinearFeatureLists
+ */
+
+/**
  * The drawn records of a Linear Session 27-39 in drawing order, read from the Session's record list
  * (`featureRecordIds`). Its writer (the Linear extraction of those versions) listed each drawn record as
  * `File <n>: <record id>`, File by File and in each File's record order, so the list holds which File drew each
- * record: the one per-File record count such a Session holds without its inputs. The rows are then placed by their
- * own identity, their File (`fileIdx`) and record within it (`record_idx`); the record id is not matched. null when the
- * Session is inconsistent: an entry not in that form or naming a File the Session does not hold, or a row naming a
- * record the list does not hold.
- * @param {RecoveryFeatureState} featureState
- * @param {number} fileCount
+ * record: the one per-File record count such a Session holds without its inputs, and the one text this reads. The
+ * list is the Result's, so it counts the Files the figure drew, also when Load keeps fewer File cards. The rows are
+ * then placed by their own identity, their File (`fileIdx`) and record within it (`record_idx`); the record id is not
+ * matched. null when the Session is inconsistent: an entry not in that form, or a row naming a File and record the
+ * list does not hold.
+ * @param {string[]} featureRecordIds The Session's record list.
+ * @param {ExtractedFeature[]} rows The rows to place: those that name their File and their record within it.
  * @returns {FeatureRecordInput[] | null}
  */
-const savedLinearRecordInputs = (featureState, fileCount) => {
-  const listed = Array.isArray(featureState.featureRecordIds) ? featureState.featureRecordIds : [];
-  const filesOfRecords = listed.map((entry) => {
+const savedLinearRecordInputs = (featureRecordIds, rows) => {
+  const filesOfRecords = featureRecordIds.map((entry) => {
     const match = /^File ([1-9][0-9]*): /.exec(typeof entry === 'string' ? entry : '');
     return match ? Number(match[1]) - 1 : -1;
   });
-  if (filesOfRecords.some((fileIdx) => fileIdx < 0 || fileIdx >= fileCount)) return null;
-  /** @type {number[]} */
-  const counts = Array.from({ length: fileCount }, () => 0);
-  const recordInputs = filesOfRecords.map((fileIdx) => ({ fileIdx, recordIdx: counts[fileIdx]++ }));
-  const placed = [...(featureState.extractedFeatures ?? []), ...(featureState.biologicalFeatures ?? [])].every((feature) => {
+  if (filesOfRecords.some((fileIdx) => fileIdx < 0)) return null;
+  // Each File's records counted so far; a File the list does not name has none.
+  /** @type {Map<number, number>} */
+  const counts = new Map();
+  const recordInputs = filesOfRecords.map((fileIdx) => {
+    const recordIdx = counts.get(fileIdx) ?? 0;
+    counts.set(fileIdx, recordIdx + 1);
+    return { fileIdx, recordIdx };
+  });
+  const placed = rows.every((feature) => {
     const input = nonnegativeIntegerAliasStatus(feature, INPUT_INDEX_KEYS);
     const record = nonnegativeIntegerAliasStatus(feature, RECORD_WITHIN_INPUT_KEYS);
-    if (!input.supplied || !record.supplied) return true;
-    return input.value !== null && record.value !== null && input.value < fileCount && record.value < counts[input.value];
+    return input.value !== null && record.value !== null && record.value < (counts.get(input.value) ?? 0);
   });
   return placed ? recordInputs : null;
 };
 
 /**
+ * Whether a saved row names its File (`fileIdx`) and its record within it (`record_idx`): only the record list
+ * places such a row. A row that names its drawn record alone needs no placing.
+ * @param {ExtractedFeature} feature
+ */
+const namesFileAndRecord = (feature) => nonnegativeIntegerAliasStatus(feature, INPUT_INDEX_KEYS).supplied
+  && nonnegativeIntegerAliasStatus(feature, RECORD_WITHIN_INPUT_KEYS).supplied;
+
+/**
+ * The saved rows of a Linear Session 27-39 placed under their drawn records, or null when every row already names
+ * its drawn record as saved. A row that saved its File and its record within it is placed: the Session's record list
+ * gives it its drawn record (`savedLinearRecordInputs`), and the reader of the rows read again converts it
+ * (`withDrawnRecordIndexes`). A row whose File and record already read as its drawn record is kept as saved. When no
+ * row needs placing, the rows and the record list stay as saved, whatever the list's form. When the Session is
+ * inconsistent and the rows cannot be placed, the record list is dropped: the Features list then lists every row
+ * under no record picker, rather than another record's rows under a record.
+ * @param {LoadedFeatureState} featureState
+ * @returns {SavedLinearFeatureLists | null}
+ */
+const placedSavedLinearRows = (featureState) => {
+  /** @type {SavedLinearFeatureLists} */
+  const saved = {
+    extractedFeatures: savedRowsOf(featureState.extractedFeatures),
+    biologicalFeatures: savedRowsOf(featureState.biologicalFeatures),
+    featureRecordIds: Array.isArray(featureState.featureRecordIds) ? featureState.featureRecordIds : []
+  };
+  const rowsToPlace = [...saved.extractedFeatures, ...saved.biologicalFeatures].filter(namesFileAndRecord);
+  if (rowsToPlace.length === 0) return null;
+  const recordInputs = savedLinearRecordInputs(saved.featureRecordIds, rowsToPlace);
+  /** @type {SavedLinearFeatureLists} */
+  const placed = recordInputs === null
+    ? { ...saved, featureRecordIds: [] }
+    : withDrawnRecordIndexes(saved, extractedFeatureReader({ recordInputs }));
+  /** @param {ExtractedFeature[]} rows @param {ExtractedFeature[]} placedRows */
+  const moved = (rows, placedRows) => rows.some((row, index) => row !== placedRows[index]);
+  return moved(saved.extractedFeatures, placed.extractedFeatures) || moved(saved.biologicalFeatures, placed.biologicalFeatures)
+    || placed.featureRecordIds.length !== saved.featureRecordIds.length
+    ? placed
+    : null;
+};
+
+/**
  * The feature rows a Linear Session 27-39 saved, as Load installs them when it does not read the sources again (it
  * cannot, or the read failed): each row under its drawn record index, which the Features list's record picker and
- * filter read (OV-4434). Such a row saved its File and its record within it (`savedLinearRecordIndexConflict`); the
- * Session's record list gives each its drawn record (`savedLinearRecordInputs`), and the reader of the rows read
- * again converts them (`withDrawnRecordIndexes`). When the Session is inconsistent and the rows cannot be placed, the
- * record list is dropped: the Features list then lists every row under no record picker, rather than another record's
- * rows under a record. Rows that name one record index each are returned as saved.
- * @template {RecoveryFeatureState} S
+ * filter read (OV-4434), whenever the Session's record list places them (`placedSavedLinearRows`). Load runs it once,
+ * on the saved rows of a Session 27-39's Results; Save refuses those Results until a Generate (PD-OI-079), so its
+ * output is never placed again. Rows that already name their drawn records, and a Circular drawing's, are returned
+ * as saved.
+ * @template {LoadedFeatureState} S
  * @param {S} featureState
- * @param {{ mode: string, fileCount: number }} drawing The drawing's mode and its number of Files.
+ * @param {string} mode The drawing's mode.
  * @returns {S}
  */
-export const withSavedDrawnRecordIndexes = (featureState, { mode, fileCount }) => {
-  if (!savedLinearRecordIndexConflict({ mode, featureState })) return featureState;
-  const recordInputs = savedLinearRecordInputs(featureState, fileCount);
-  return recordInputs === null
-    ? { ...featureState, featureRecordIds: [] }
-    : withDrawnRecordIndexes(featureState, extractedFeatureReader({ recordInputs }));
+export const withSavedDrawnRecordIndexes = (featureState, mode) => {
+  const placed = mode === 'linear' ? placedSavedLinearRows(featureState) : null;
+  return placed === null ? featureState : { ...featureState, ...placed };
 };
 
 // The plan reads the feature rows a Session 27-39 stored (its Results have no
@@ -1209,13 +1269,16 @@ export const buildSessionFeatureRecoveryPlan = async ({
     extractedFeatures: snapshot?.featureState?.extractedFeatures
   });
   const biologicalCatalogReady = hasUsableBiologicalFeatureCatalog(snapshot?.featureState);
-  const savedRowsConflict = savedLinearRecordIndexConflict(snapshot);
+  // Rows that do not name their drawn records as saved (OV-4434): rows Load places by the record list, and rows whose
+  // record indexes disagree. Load reads the sources again for them, as for rows that do not match the drawing.
+  const savedRowsUnplaced = savedLinearRecordIndexConflict(snapshot) || (snapshot?.mode === 'linear'
+    && placedSavedLinearRows(snapshot.featureState ?? {}) !== null);
   /** @param {{ state?: string } | null | undefined} checked */
-  const savedRowsClickReady = (checked) => !savedRowsConflict && isClickReadyValidation(checked);
-  // Rows that only their record-index conflict sent to the sources stay as saved when that read fails, as Load kept
-  // them before (the 'ready' return below): reading the sources again never makes such a Load worse.
+  const savedRowsClickReady = (checked) => !savedRowsUnplaced && isClickReadyValidation(checked);
+  // Rows that only their placement sent to the sources stay as saved, placed by Load, when that read fails, as Load
+  // kept them before (the 'ready' return below): reading the sources again never makes such a Load worse.
   /** @template {object} F @param {F} failed */
-  const failedRecovery = (failed) => (savedRowsConflict && biologicalCatalogReady && isClickReadyValidation(validation)
+  const failedRecovery = (failed) => (savedRowsUnplaced && biologicalCatalogReady && isClickReadyValidation(validation)
     ? { status: 'ready', reason: validation.state, validation, warning: EXTRACTION_FAILED_WARNING, errors: [] }
     : failed);
 
