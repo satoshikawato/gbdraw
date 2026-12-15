@@ -3606,11 +3606,9 @@ def _reads_one_stretch(
     before it. A crop that keeps parts on both sides of a stretch it leaves out (a middle exon, or the middle of one
     part in a window across the origin) breaks it (OV-4296)."""
 
-    if not read_parts or read_parts == source_parts:
+    if read_parts == source_parts:
         return True
-    offset = _source_offset(read_parts[0], source_parts, source_length)
-    if offset is None:
-        return False
+    offset = _five_prime_offset(read_parts, source_parts, source_length)
     for start, end, strand in read_parts:
         held = _source_base(source_parts, offset)
         if held is None:
