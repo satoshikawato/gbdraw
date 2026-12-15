@@ -863,6 +863,7 @@ def test_the_command_line_warns_once_for_a_genome_pair_searched_per_file(caplog:
             source_ids=[("/inputs/big-a.gb",), ("/inputs/big-b.gb",)],
             source_lengths=[2**31, 2**32],
             pairs=[(0, 1), (1, 0)],
+            file_names={},
         )
     assert space(0, 1) is None
     warnings = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]

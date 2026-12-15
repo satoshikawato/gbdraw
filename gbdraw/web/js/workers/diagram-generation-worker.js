@@ -666,7 +666,7 @@ const stageHelperFiles = async (pyodide, workspace, files, allowedRoles) => {
 // A helper reads each file where the Worker staged it, under its role's name
 // (`HELPER_FILE_NAMES`). A refusal that names that file (a gzip input over its
 // cap, PD-OI-116) names the file the user chose instead, the helper file's
-// `name`, as Generate's refusal names its resource's (gbdraw/web_support/request_render.py).
+// `name`, as Generate's refusal names its resource's (gbdraw/io/filenames.py, given_input_names).
 export const nameStagedHelperInput = (error, files) => {
   const staged = error?.context?.inputName;
   if (typeof staged !== 'string' || !Object.values(HELPER_FILE_NAMES).includes(staged)) return error;

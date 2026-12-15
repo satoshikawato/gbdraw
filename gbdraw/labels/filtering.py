@@ -9,7 +9,7 @@ from typing import Any, NamedTuple, Optional
 import pandas as pd
 from pandas import DataFrame
 
-from ..exceptions import InputFileError, ParseError, ValidationError
+from ..exceptions import CopiedInputError, InputFileError, ParseError, ValidationError
 from ..io.table_text import (
     LEGACY_TABLE_ROWS,
     read_literal_table,
@@ -67,7 +67,7 @@ def read_qualifier_priority_file(filepath: str) -> Optional[DataFrame]:
             label="qualifier priority file",
             legacy_rows=LEGACY_TABLE_ROWS["qualifier-priority"],
         )
-    except ParseError:
+    except (ParseError, CopiedInputError):  # a gzip refusal stays typed: given_input_names names it
         raise
     except pd.errors.ParserError as e:
         raise ParseError(
@@ -100,7 +100,7 @@ def read_filter_list_file(filepath: str) -> Optional[DataFrame]:
             keep_default_na=False,
             na_filter=False,
         )
-    except ParseError:
+    except (ParseError, CopiedInputError):  # a gzip refusal stays typed: given_input_names names it
         raise
     except pd.errors.ParserError as e:
         raise ParseError(
@@ -144,7 +144,7 @@ def read_label_override_file(filepath: str) -> Optional[DataFrame]:
             keep_default_na=False,
             na_filter=False,
         )
-    except ParseError:
+    except (ParseError, CopiedInputError):  # a gzip refusal stays typed: given_input_names names it
         raise
     except pd.errors.ParserError as e:
         raise ParseError(
