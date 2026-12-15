@@ -44,6 +44,21 @@ then stops Generate or Save Session with "An input could not be read. Replace
 or reselect it." (`INPUT_UNREADABLE`). Inputs read from a Session file are not
 copied.
 
+To start faster, the page keeps a copy of its prepared Python runtime in the
+browser's Cache Storage after the first start at an address (about 184 MB, one
+copy per address, no extra download). It holds only gbdraw and its packages,
+never your files or settings. Later starts at that address read the copy
+instead of preparing Python again; the first drawing of the first start
+appears 0.3 to 0.6 seconds later while the copy is made. A new gbdraw version
+replaces it on its first start. When the copy is missing, damaged, or cannot be
+read or stored, the page prepares Python again without a message, and a browser
+that does not allow the storage, such as some private windows, does so on every
+start. `gbdraw gui` serves the same address on every run, so the copy lasts
+from one run to the next; on a free port (see above) the page makes a new copy.
+To remove a copy, clear the site data for the address in the browser's
+settings, for example in Chrome: Settings, Privacy and security, Site
+settings, View permissions and data stored across sites.
+
 `gbdraw gui` serves the application and runtimes from the installed Python
 package. Its normal drawing workflow works without an internet connection once
 gbdraw is installed. Browser security policy still applies. Threaded LOSAT

@@ -557,17 +557,21 @@ at its limit may not reach upload; its last running case remains in the log.
 
 ## Pyodide snapshot
 
-A Pyodide memory snapshot lets the diagram Worker skip its package installs in
-functional tests. Each `playwright-functional` shard builds one after `Prepare
+A Pyodide memory snapshot lets the diagram Worker skip its package installs.
+Users restore the snapshot that their first boot at an address made and kept
+(below). In CI, each `playwright-functional` shard builds one after `Prepare
 browser wheel` into `$RUNNER_TEMP/pyodide-snapshot` and passes that directory
-to the tests; a build failure fails the job. Other jobs build none.
+to the tests; a build failure fails the job. Other jobs build none, and their
+contexts make a kept snapshot as a user's first visit does (D-45 of the
+result-drawn-state campaign: no served snapshot and no timing change for them);
+only the functional shards serve one.
 `node tools/build_pyodide_snapshot.mjs <dir>` boots Pyodide
 in Node, runs the Worker's package recipe (`installRuntimePackages`: Pyodide
 loads micropip and tzdata from its distribution, then one micropip call
 installs the dependency wheels and the gbdraw wheel),
 runs the Worker helpers, checks that every installed distribution's
 requirements are installed, and writes `snapshot.bin` (the Wasm memory),
-`state.json` (the side-module linker state and the validity key) and `fs.bin`
+`state.json` (the side-module linker state and the key) and `fs.bin`
 (the site-packages files), about 170 MB, in 5 to 10 seconds. It needs a Node
 with WebAssembly JSPI (`WebAssembly.Suspending`), as Chromium has, such as the
 version in `.node-version`: without JSPI Pyodide's function table starts one
@@ -577,20 +581,33 @@ to run. With
 test server `tools/serve_web_tests.py` with the snapshot, so it also serves
 that directory at `/__pyodide-snapshot__/`
 (`tests/web/helpers/pyodide-snapshot-test-server.cjs`) and `config.js` with
-`PYODIDE_SNAPSHOT_URL` pointing at it. The Worker then restores the snapshot
+`PYODIDE_SNAPSHOT_URL` pointing at it (`served` snapshot source). The Worker then restores the snapshot
 (about 0.5 seconds) instead of installing its packages (about 5 seconds
 locally), runs `_start_web_worker_state()` so each Worker has its own caches
 and cache epoch, and calls numpy and pandas once. Every restored Worker
 shares the string-hash secret of the build, so functional CI is less likely
 to expose a bug that depends on set or dict order of strings. On draft PR #1115, building it in each functional shard
 cut functional test time from 297.8 to 139.8 test-minutes. The repository's
-`config.js` keeps `PYODIDE_SNAPSHOT_URL = null`: users, smoke, browser and
-release acceptance jobs boot cold.
+`config.js` keeps `PYODIDE_SNAPSHOT_URL = null` outside these tests: the page
+then sends the `kept` snapshot source.
+
+The key has one owner, `pyodideSnapshotKeyOf` in
+`gbdraw/web/js/workers/pyodide-snapshot.js`, used by the Worker and by the
+builder (`buildPyodideSnapshotKey`): the recipe format, the digest of the
+runtime inputs in the wheel's sidecar (`<wheel>.inputs.json`, a boot file the
+page prefetches with the wheel), the engine (`jspi` or `no-jspi`) and the bytes
+of `python-helpers.js`. A user's Worker that finds no served snapshot reads the
+kept one: a single Cache Storage entry named `gbdraw-pyodide-snapshot` per
+address, with the key in its `x-gbdraw-snapshot-key` header. With no entry, the
+first boot is cold, captures the state after the helpers and before the first
+request, and writes the entry after it has returned the init reply, replacing an
+entry of another key. A kept entry that is missing, of another key, damaged,
+too large for the free space, or that fails to restore is discarded and the boot
+is cold, without a message.
 
 The Worker boots cold whenever a restore fails: a missing file or one that
-takes longer than 60 seconds to download, another recipe format, wheel or
-helper source (the key in `state.json` covers the format version and the bytes
-of every wheel and of the helper source), another Pyodide build (its
+takes longer than 60 seconds to download, another recipe format, runtime inputs,
+engine or helper source (the key in `state.json` covers all four), another Pyodide build (its
 `BUILD_ID`, which Pyodide checks), a table slot or JS reference the builder
 could not name, or an error while relinking, starting the Worker state or
 calling numpy and pandas. The page
@@ -599,8 +616,10 @@ later Worker cold. The page reports each boot as the `workerBoot` structural
 metric: `snapshot`, `cold`, or `cold after snapshot error: <reason>`.
 `tests/web/pyodide-snapshot-boot.playwright.spec.js` requires `snapshot` and a
 working fallback, so a snapshot that stops restoring fails CI instead of
-silently costing time. A case that asserts the cold boot (the wheel request)
-calls `forceColdPyodideBoot(page)`, which aborts the snapshot requests.
+silently costing time; its kept-snapshot case (the page's `PYODIDE_SNAPSHOT_URL`
+set to null) requires `cold` on the first load and `snapshot` after a reload. A case that asserts the cold boot (the wheel request)
+calls `forceColdPyodideBoot(page)`, which aborts only the served snapshot's
+requests; the page then replaces the Worker with one whose source is `none`.
 
 To run specs locally with a snapshot, prepare the wheel, build the snapshot
 outside the repository, and set the variable with a free port: Playwright
