@@ -553,17 +553,18 @@ def test_an_own_hash_row_after_the_joined_row_keeps_its_place():
 
 def _generate_legend(seqs: list[SeqFeature], table: list[dict]) -> list[str]:
     """The feature rows Generate draws from `table` for a record of `seqs`, by
-    name: Generate's presence check (`feature_legend_presence`) on the record,
-    then its Legend owner (`prepare_legend_table`)."""
+    name: the Circular Legend owner Generate calls (`build_circular_legend_table`:
+    the presence check on the record, the Legend table, then the request's row
+    edits, here none, whose last step joins rows of one name and one swatch)."""
     from types import SimpleNamespace
 
     import pandas as pd
     from Bio.Seq import Seq
     from Bio.SeqRecord import SeqRecord
 
+    from gbdraw.diagrams.circular.assemble import build_circular_legend_table
     from gbdraw.features.colors import build_specific_color_rules
-    from gbdraw.legend.sources import FeatureLegendSource, feature_legend_presence
-    from gbdraw.legend.table import prepare_legend_table
+    from gbdraw.legend.sources import FeatureLegendSource, LegendSources
 
     record = SeqRecord(Seq("A" * (max(int(f.location.end) for f in seqs) + 100)), id="rec", features=list(seqs))
     color_table = pd.DataFrame([[r["feat"], r["qual"], r["val"], r["color"], r["cap"]] for r in table],
@@ -575,12 +576,11 @@ def _generate_legend(seqs: list[SeqFeature], table: list[dict]) -> list[str]:
         selected_features=tuple(dict.fromkeys(f.type for f in seqs)), feature_visibility_rules=None,
         specific_color_rules=build_specific_color_rules(color_table), default_color_map={"default": "#d3d3d3"},
         record_features=())
-    # No slot list: the default stack, which draws the features.
-    present, used, default_used = feature_legend_presence([record], source, None)
     numeric = SimpleNamespace(dinucleotide="GC", high_fill_color="#000000", low_fill_color="#000000",
                               stroke_color="none", stroke_width=0)
-    legend = prepare_legend_table(numeric, numeric, source, present, used_color_rules=used,
-                                  default_used_features=default_used, show_gc=False, show_skew=False, show_depth=False)
+    # No slot list: the default stack, which draws the features.
+    legend = build_circular_legend_table([record], sources=LegendSources(source, numeric, numeric),
+                                         show_gc=False, show_skew=False, show_depth=False)
     return [str(names.name) for names in legend.names().values()]
 
 

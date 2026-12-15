@@ -206,7 +206,8 @@ const isModePointer = (pointer) => pointer.startsWith('/modes/');
  * The `expect` values of a whole-Session case as Web Load sends them to
  * Python: Load's first pass carries a field each drawing reads differently
  * from the stored draft as the read value (D-15-148 (A)), so `loadExpect`
- * holds the read value for such a carried field (e.g. "20" read as 20), and
+ * holds the read value for such a carried field (e.g. "20" read as 20) and a
+ * Legend edit Load moves from a color rule row's caption to the rule's id, and
  * `loadExpectAbsent` the pointers of a stored value the first pass does not
  * send (a copy of a value another owner holds). The pytest vector converts
  * the stored draft and keeps `expect`. Returns the values (`expect`) and the
