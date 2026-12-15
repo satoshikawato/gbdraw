@@ -394,8 +394,10 @@ const OPERATION_DEFINITIONS = Object.freeze({
 // mode-scoped settings registry (mode-scoped-settings.generated.js) is keyed by its registry identity,
 // `<domain>.<path>` ('config.adv.font_family'), and named with the words the Settings panel shows: its
 // label, or its control's aria-label where the label is a generic word under a group heading ('Legend font
-// size'), or the nearest panel heading for a setting without a control of its own ('Record Labels'). An
-// error field that names no setting is keyed bare (no '.', so the two never meet).
+// size'), or the nearest panel heading for a setting without a control of its own ('Record Labels'). A
+// setting stored outside `config` is keyed by its identity there (`AppSettingKey` in load-repairs.js: 'ui.<field>',
+// 'linearSeqs.<field>') and named by its control's words the same way; one the page names by no word of its own has
+// no key. An error field that names no setting is keyed bare (no '.', so the two never meet).
 /** @type {Readonly<Record<string, string>>} */
 const FIELD_LABELS = Object.freeze({
   'config.form.prefix': 'Output Prefix', 'config.form.species': 'Species', 'config.form.strain': 'Strain',
@@ -485,6 +487,13 @@ const FIELD_LABELS = Object.freeze({
   'config.adv.identity_scale': 'Comparison Settings', 'config.adv.alignment_length': 'Minimum Length',
   'config.losat.outfmt': 'Comparison Settings', 'config.losat.blastn': 'LOSATN task',
   'config.losat.blastp': 'Comparison Settings',
+  'ui.autoLabelReflow': 'Auto Reflow', 'ui.paletteInstantPreviewEnabled': 'Palette instant preview',
+  'ui.plotTitlePosition': 'Plot Title Position', 'ui.richFeaturePopup': 'Rich Feature Popup',
+  'ui.linearTypographyLinked': 'Link Scale and Ruler Label Font Sizes',
+  'ui.losatExecution.executionMode': 'LOSAT execution', 'ui.losatExecution.totalThreadBudget': 'LOSAT total threads',
+  'ui.losatExecution.parallelWorkers': 'LOSAT parallel runs', 'ui.losatExecution.threadsPerJob': 'LOSAT threads per run',
+  'linearSeqs.losat_gencode': 'LOSAT Gencode', 'linearSeqs.region': 'Region', 'linearSeqs.windows': 'Windows',
+  'linearSeqs.definition': 'Organism / strain', 'linearSeqs.record_subtitle': 'Subtitle / title',
   protein_blastp_max_hits: 'Pairwise display max hits', losatp_max_hits: 'Pairwise display max hits',
   losatp_max_target_seqs: 'LOSATP Max target seqs', losatp_member_max_hits: 'Max hits per protein for groups',
   losat_gencode: 'LOSAT Gencode', conservation_losat_gencodes: 'Comparison gencode',
@@ -568,8 +577,9 @@ const fieldName = (field) => {
   return !UNNAMED_FIELDS.has(field) && Object.hasOwn(FIELD_LABELS, key) ? { text: FIELD_LABELS[key] } : null;
 };
 /**
- * The name of a saved setting as the Settings panel shows it (an English catalog key), by its registry
- * identity `config.<section>.<field>` ('config.adv.font_family' gives 'Font'); null for any other key.
+ * The name of a saved setting as the page shows it (an English catalog key), by its identity: a registry setting's
+ * `config.<section>.<field>` ('config.adv.font_family' gives 'Font'), or a setting's stored outside `config`
+ * ('ui.richFeaturePopup' gives 'Rich Feature Popup'); null for any other key.
  * @param {string} key
  * @returns {string | null}
  */

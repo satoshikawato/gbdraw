@@ -890,7 +890,7 @@ test('a stored setting its reader cannot restore is listed before the Load (B37,
   assert.deepEqual(dialogs, [[
     'Label Rendering: the saved value "sideways" cannot be used; auto is used instead.',
     'Min Radius Ratio: the saved value "5" cannot be used; 0.55 is used instead.',
-    'Settings: the saved value "turbo" cannot be used; auto is used instead.',
+    'LOSAT execution: the saved value "turbo" cannot be used; auto is used instead.',
     'Record Order: 1 saved entry could not be read; it is left out.'
   ]]);
   assert.deepEqual(details, [[
@@ -1034,20 +1034,24 @@ test('a Session 46 app setting Load cannot restore is listed; a pending palette 
   const session = fixture('legend-renamed-rows.v46.gbdraw-session.json.gz');
   session.ui = {
     ...session.ui, featurePanelTab: 'banana', paletteInstantPreviewEnabled: true,
-    losatExecution: { ...session.ui?.losatExecution, threadsPerJob: '-2' }
+    losatExecution: { ...session.ui?.losatExecution, threadsPerJob: '-2' }, richFeaturePopup: 'no'
   };
-  session.modes.linear.ui = { ...session.modes.linear.ui, pendingPaletteName: 'Pastel' };
+  session.modes.linear.ui = { ...session.modes.linear.ui, pendingPaletteName: 'Pastel', linearTypographyLinked: 'yes' };
   const dialogs = [];
   const details = [];
   const loaded = await importSession(await input(session), {
     confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); details.push(dialog.details); return true; }
   });
   assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  // A setting stored outside `config` is named as the page names it; the Feature panel's tab is no setting (D-22).
   assert.deepEqual(dialogs, [[
+    'Link Scale and Ruler Label Font Sizes: the saved value "yes" cannot be used; false is used instead.',
     'Other saved values: the saved value "banana" cannot be used; colors is used instead.',
-    'Other saved values: the saved value "-2" cannot be used; auto is used instead.'
+    'LOSAT threads per run: the saved value "-2" cannot be used; auto is used instead.',
+    'Rich Feature Popup: the saved value "no" cannot be used; true is used instead.'
   ]]);
-  assert.deepEqual(details, [['ui.featurePanelTab = "banana"', 'ui.losatExecution.threadsPerJob = "-2"']]);
+  assert.deepEqual(details, [['modes.linear.ui.linearTypographyLinked = "yes"', 'ui.featurePanelTab = "banana"',
+    'ui.losatExecution.threadsPerJob = "-2"', 'ui.richFeaturePopup = "no"']]);
   assert.deepEqual(loaded.repairs.filter(({ code }) => code === 'pending-palette-dropped').map(({ path }) => path),
     ['modes.linear.ui.pendingPaletteName']);
   assert.equal(state.featurePanelTab.value, 'colors');

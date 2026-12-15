@@ -29,6 +29,8 @@ export const errorVocabulary = {
   labelledFields: [...Object.keys(FIELD_LABELS).filter((key) => !key.includes('.')), ...Object.keys(FIELD_SETTINGS)],
   ownLabelledFields: Object.keys(FIELD_LABELS).filter((key) => !key.includes('.')),
   fieldSettings: Object.entries(FIELD_SETTINGS),
+  // The settings with a name, by their identity (a registry setting's, or one stored outside config).
+  namedSettings: Object.keys(FIELD_LABELS).filter((key) => key.includes('.')),
   // Every field an error context keeps, and those it shows by no name (UNNAMED_FIELDS) or as written (KEPT_FIELDS).
   fields: [...FIELDS],
   unnamedFields: typeof UNNAMED_FIELDS === 'undefined' ? [] : [...UNNAMED_FIELDS],

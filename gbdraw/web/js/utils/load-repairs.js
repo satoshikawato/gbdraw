@@ -62,12 +62,24 @@ import { limitedList, moreLine } from './limited-list.js';
  *   its settings and the input files its settings name (`withStoredResultSet`); absent: the file loads as settings
  *   only (a Session 27-50).
  * @property {number} [line] The line of a table.
- * @property {SettingKey} [setting] The setting of the Settings panel the value is stored for, when the producer knows
- *   it (a saved diagram's request stores settings under Python's names): the line names it (`settingName`).
+ * @property {SettingKey} [setting] The setting the value is stored for, when the producer knows it (a saved diagram's
+ *   request stores settings under Python's names; an app setting, a drawing's view setting or a Linear record card's
+ *   is stored outside `config`): the line names it (`settingName`), else reads "Settings".
  */
 /**
- * A setting's registry identity, `config.<section>.<field>` (`settingName`).
- * @typedef {`config.${'form' | 'adv' | 'losat'}.${string}`} SettingKey
+ * A setting's identity (`settingName`): a registry setting's `config.<section>.<field>`, or a setting stored outside
+ * `config` (`AppSettingKey`).
+ * @typedef {`config.${'form' | 'adv' | 'losat'}.${string}` | AppSettingKey} SettingKey
+ */
+/**
+ * A setting with a control of its own that a Session stores outside `config`: in the app's `ui`, a drawing's `ui`
+ * or a Linear record card. Those without a name of their own (the input type, the PNG DPI, the layout and LOSAT
+ * execution containers) read "Settings".
+ * @typedef {'ui.autoLabelReflow' | 'ui.paletteInstantPreviewEnabled' | 'ui.inputType' | 'ui.downloadDpi'
+ *   | 'ui.plotTitlePosition' | 'ui.layoutPreferences' | 'ui.richFeaturePopup' | 'ui.linearTypographyLinked'
+ *   | 'ui.losatExecution' | 'ui.losatExecution.executionMode' | 'ui.losatExecution.totalThreadBudget'
+ *   | 'ui.losatExecution.parallelWorkers' | 'ui.losatExecution.threadsPerJob' | 'linearSeqs.losat_gencode'
+ *   | 'linearSeqs.region' | 'linearSeqs.windows' | 'linearSeqs.definition' | 'linearSeqs.record_subtitle'} AppSettingKey
  */
 /**
  * A value read from a file, with what its reader could not restore.
@@ -204,10 +216,10 @@ const VALUE_KINDS = Object.freeze([
 ]);
 
 /**
- * The kind a saved value's line names: a config setting's on-screen name (`settingName`; the setting the producer
- * names, else the one the path names), else `Settings` for the other settings (a drawing's config, a configuration
- * file, a saved diagram's request), else a kind of edit (`VALUE_KINDS`), else other saved values. The English
- * catalog key.
+ * The kind a saved value's line names: a setting's on-screen name (`settingName`; the setting the producer
+ * names, else the config setting the path names), else `Settings` for the other settings (one the producer names
+ * that has no name of its own, a drawing's config, a configuration file, a saved diagram's request), else a kind of
+ * edit (`VALUE_KINDS`), else other saved values: saved state that is not a setting. The English catalog key.
  * @param {LoadRepair} repair
  * @param {LoadedFile} file
  * @returns {string}

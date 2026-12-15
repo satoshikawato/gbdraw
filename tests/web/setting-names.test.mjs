@@ -35,8 +35,22 @@ test('a setting name is a word the page already shows, never one coined for the 
   assert.deepEqual([...new Set(coined)], []);
 });
 
-test('only a registry identity reads a setting name', () => {
-  for (const key of ['identity', 'font_family', 'config.adv', 'config.adv.no_such_setting', 'adv.font_family', 'config.adv.toString']) {
+// D-22: a setting stored outside `config` (the app's `ui`, a drawing's `ui`, a Linear record card) is named by its
+// identity there, with the words its control shows; a named one is never a coined word.
+test('a setting stored outside config is named by a word the page already shows', async () => {
+  const { namedSettings } = await errorVocabulary();
+  const { keys } = await sourceKeys();
+  const outside = namedSettings.filter((key) => !settingKeys.includes(key));
+  assert.ok(outside.length >= 10, `${outside.length} settings outside config`);
+  assert.deepEqual(outside.filter((key) => !/^(?:ui|linearSeqs)\.\w+(?:\.\w+)?$/.test(key)), []);
+  assert.deepEqual(outside.filter((key) => !keys.get(String(settingName(key)))?.sites.some((site) => site.file !== OWNER)), []);
+  assert.equal(settingName('ui.losatExecution.threadsPerJob'), 'LOSAT threads per run');
+  // One the page names by no word of its own has no name: its line reads "Settings".
+  for (const key of ['ui.downloadDpi', 'ui.inputType', 'ui.losatExecution', 'ui.layoutPreferences']) assert.equal(settingName(key), null, key);
+});
+
+test('only a setting\'s identity reads a setting name', () => {
+  for (const key of ['identity', 'font_family', 'config.adv', 'config.adv.no_such_setting', 'adv.font_family', 'config.adv.toString', 'ui.toString']) {
     assert.equal(settingName(key), null, key);
   }
   assert.equal(settingName('config.adv.font_family'), 'Font');

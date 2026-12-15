@@ -8,6 +8,10 @@ import test from 'node:test';
 
 import { SOURCE_LOCALE, setUiLocale } from '../../gbdraw/web/js/utils/i18n.js';
 import { describeLoadRepairs, loadRepair } from '../../gbdraw/web/js/utils/load-repairs.js';
+import {
+  losatExecutionRepairs, readLinearSeqFields, sessionUiFieldRepairs, sliceFieldRepairs
+} from '../../gbdraw/web/js/services/config-field-readers.js';
+import { storedLegendPositionRepairs } from '../../gbdraw/web/js/services/layout-preferences.js';
 
 /** @typedef {import('../../gbdraw/web/js/utils/load-repairs.js').LoadRepair} LoadRepair */
 /** @param {LoadRepair[]} repairs @param {'session' | 'configuration'} [file] */
@@ -159,8 +163,8 @@ test('saved values that cannot be used are one line per kind and effect, with th
     { code: 'setting-replaced', path: 'modes.circular.config.annotationSets[0].annotations[1].id', effect: 'changed' },
     { code: 'setting-replaced', path: 'drawings[1].config.annotationSets[0].annotations[2].id', effect: 'changed' },
     { code: 'setting-replaced', path: 'ui.featurePanelTab', effect: 'defaulted', stored: 'banana', used: 'colors' },
-    { code: 'setting-replaced', path: 'ui.losatExecution.threadsPerJob', effect: 'defaulted', stored: '-2', used: 'auto' },
-    { code: 'setting-replaced', path: 'ui.losatExecution.jobs', effect: 'defaulted', stored: '-3', used: 'auto' }
+    { code: 'setting-replaced', path: 'ui.losatExecution.threadsPerJob', effect: 'defaulted', stored: '-2', used: 'auto', setting: 'ui.losatExecution.threadsPerJob' },
+    { code: 'setting-replaced', path: 'drawings[0].config.losat.threadsPerJob', effect: 'defaulted', stored: '-3', used: 'auto', setting: 'ui.losatExecution.threadsPerJob' }
   ];
   assert.deepEqual(items(repairs), [
     'Feature stroke colors: 16 saved values cannot be used; the defaults are used instead.',
@@ -168,7 +172,7 @@ test('saved values that cannot be used are one line per kind and effect, with th
     'Canvas padding: the saved value "wide" cannot be used; 0 is used instead.',
     'Settings: 2 saved values cannot be used; they are changed.',
     'Other saved values: the saved value "banana" cannot be used; colors is used instead.',
-    'Other saved values: 2 saved values cannot be used; auto is used instead.',
+    'LOSAT threads per run: 2 saved values cannot be used; auto is used instead.',
     'Feature colors: 1 saved entry could not be read; it is left out.',
     'Legend: 3 saved entries could not be read; they are left out.'
   ]);
@@ -230,6 +234,64 @@ test('a saved diagram\'s settings are settings: named when the producer names th
     'Settings: 1 saved entry could not be read; it is left out.'
   ]);
   await inJapanese(() => assert.deepEqual(items(repairs.slice(4, 5)), ['設定：保存された値「4」は使えないため、代わりに4 pxを使います。']));
+});
+
+// OV-4501, D-22: a setting stored outside `config` (the app's `ui`, a drawing's `ui`, a Linear record card) is a
+// setting. Its reader names it (`setting`), and the line shows its on-screen name, or "Settings" when the page names
+// it by no word of its own; only saved state that is not a setting is "Other saved values".
+test('a setting stored outside config is named as the page names it, else Settings; other saved state is not a setting', async () => {
+  /** @param {readonly LoadRepair[]} repairs */
+  const lines = (repairs) => describeLoadRepairs(repairs)?.items ?? [];
+  assert.deepEqual(lines(storedLegendPositionRepairs({ layoutPreferences: { circular: { single: { legend: 'right', plotTitlePosition: 'sideways' } } } }, 'ui')),
+    ['Plot Title Position: the saved value "sideways" cannot be used; none is used instead.']);
+  assert.deepEqual(lines(storedLegendPositionRepairs({ layoutPreferences: 5 }, 'drawings[0].ui', { slotOf: 'linear' })),
+    ['Settings: the saved value "5" cannot be used; the default is used instead.']);
+  assert.deepEqual(lines(sliceFieldRepairs({ ui: { linearTypographyLinked: 'yes' } }, 'drawings[0]', 'linear')),
+    ['Link Scale and Ruler Label Font Sizes: the saved value "yes" cannot be used; false is used instead.']);
+  assert.deepEqual(lines(sessionUiFieldRepairs({
+    mode: 'spiral', featurePanelTab: 'x', autoLabelReflow: 'q', paletteInstantPreviewEnabled: 'q', generatedMultiRecordCanvas: 'q',
+    cInputType: 'zip', downloadDpi: 7, circularPlotTitlePosition: 'sideways', appliedPaletteColors: 3
+  }, 'ui')), [
+    // The drawing the app shows and the Feature panel's tab are views, not settings.
+    'Other saved values: the saved value "spiral" cannot be used; circular is used instead.',
+    'Other saved values: the saved value "x" cannot be used; colors is used instead.',
+    'Auto Reflow: the saved value "q" cannot be used; true is used instead.',
+    'Palette instant preview: the saved value "q" cannot be used; true is used instead.',
+    // What the Result was drawn with is not a setting.
+    'Other saved values: the saved value "q" cannot be used; true is used instead.',
+    // The input type and the PNG DPI are settings the page names by no word of their own.
+    'Settings: the saved value "zip" cannot be used; gb is used instead.',
+    'Settings: the saved value "7" cannot be used; 300 is used instead.',
+    'Plot Title Position: the saved value "sideways" cannot be used; none is used instead.',
+    'Other saved values: the saved value "3" cannot be used; the default is used instead.'
+  ]);
+  assert.deepEqual(lines(losatExecutionRepairs({ executionMode: 'fast', threadsPerJob: '-2', totalThreadBudget: 'all', parallelWorkers: 'x', jobs: 3 }, 'ui.losatExecution', { own: true })), [
+    'Settings: the saved value "3" cannot be used; the default is used instead.',
+    'LOSAT parallel runs: the saved value "x" cannot be used; the default is used instead.',
+    'LOSAT execution: the saved value "fast" cannot be used; auto is used instead.',
+    'LOSAT threads per run: the saved value "-2" cannot be used; auto is used instead.',
+    'LOSAT total threads: the saved value "all" cannot be used; safe is used instead.'
+  ]);
+  assert.deepEqual(lines(losatExecutionRepairs(5, 'ui.losatExecution', { own: true })),
+    ['Settings: the saved value "5" cannot be used; the default is used instead.']);
+  // A Session 44 or older draft keeps them in `config.losat`: the same names.
+  assert.deepEqual(lines(losatExecutionRepairs({ threadsPerJob: '-2' }, 'drawings[0].config.losat')),
+    ['LOSAT threads per run: the saved value "-2" cannot be used; auto is used instead.']);
+  assert.deepEqual(lines(readLinearSeqFields({
+    losat_gencode: 'x', region_start: 'a', region_end: -3, region_reverse: 'y', windows: 4, definition: {}, record_subtitle: [],
+    file_definition: 3, file_subtitle: {}, inferred_definition: 2, region_record_id: 4
+  }, 'webFiles.bindings.linearSeqs[0]').repairs), [
+    'LOSAT Gencode: the saved value "x" cannot be used; 1 is used instead.',
+    'Region: 3 saved values cannot be used; the defaults are used instead.',
+    'Region: the saved value "y" cannot be used; false is used instead.',
+    'Windows: the saved value "4" cannot be used; the default is used instead.',
+    'Organism / strain: the saved value "{}" cannot be used; the default is used instead.',
+    'Subtitle / title: the saved value "[]" cannot be used; the default is used instead.',
+    // The file's own texts, kept to show its default.
+    'Other saved values: 3 saved values cannot be used; the defaults are used instead.'
+  ]);
+  await inJapanese(() => assert.deepEqual(lines(sliceFieldRepairs({ ui: { linearTypographyLinked: 'yes' } }, 'drawings[0]', 'linear')),
+    ['スケールとルーラーラベルのフォントサイズを連動：保存された値「yes」は使えないため、代わりにfalseを使います。']));
 });
 
 test('Details lists one compact line per record: place, line, label, stored value, count', () => {
