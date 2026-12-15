@@ -7417,20 +7417,22 @@
                             </button>
                         </div>
                         <div v-if="hasFeatureSelection" class="mt-2 flex flex-wrap gap-2">
-                            <div class="flex grow basis-56 items-center gap-1">
+                            <!-- The name field is at least as wide as its hint; when the row has less room, Apply goes to the next line, at its end. -->
+                            <div class="flex grow basis-56 flex-wrap items-center gap-1">
                                 <input type="color"
                                        v-model="selectedFeatureBulkColor"
                                        data-history-ignore
                                        class="w-8 h-8 border border-slate-200 rounded cursor-pointer"
                                        :aria-label="t('Selected feature color')">
-                                <input type="text"
+                                <span class="hint-width-field flex-1"><span data-hint-width aria-hidden="true"></span><input type="text"
                                        v-model="selectedFeatureBulkCaption"
+                                       v-hint-width
                                        data-history-ignore
-                                       class="w-0 min-w-0 flex-1 border border-slate-200 rounded px-2 py-1 text-xs"
+                                       class="border border-slate-200 rounded px-2 py-1 text-xs"
                                        :placeholder="t('Legend name')"
-                                       :aria-label="t('Selected feature legend name')">
+                                       :aria-label="t('Selected feature legend name')"></span>
                                 <button type="button"
-                                        class="btn btn-primary btn-sm shrink-0"
+                                        class="btn btn-primary btn-sm ms-auto shrink-0"
                                         data-history-managed
                                         @click="applySelectedFeatureColor"
                                         :title="t('Apply color and legend name to selected features')"
