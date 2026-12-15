@@ -1202,7 +1202,7 @@ quote is part of the cell it is in:
 
 | Column | Meaning |
 | --- | --- |
-| `key` | The row's key, as the SVG writes it in `data-legend-key`, such as `CDS` or `GC content`. Spaces around it are ignored. Each key on one line. |
+| `key` | The row's key, as the SVG writes it in `data-legend-key`, such as `CDS`, `GC content`, or `rule:["CDS","gene","^ND1$"]` for a color rule's row. Where no row has that key, the name the row drew before the edits is read, then a rule's written name. A line that names either row of a merged row (rows with the same name and swatch) edits both. Spaces around it are ignored. Each key on one line. |
 | `name` | The row's new name; blank keeps its name. |
 | `hidden` | `true` hides the row; `false` or blank shows it. |
 | `position` | The row's place, from 1, on every shown line or on none; a hidden row may leave it blank. Rows the table does not list follow the listed ones in their order. |

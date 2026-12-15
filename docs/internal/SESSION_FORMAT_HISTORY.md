@@ -460,6 +460,12 @@ Load repair row, since it is a copy of the swatch or of the user color (`normali
 `services/config.js`); `legend-color-dropped` lists only an editor row whose color Load cannot read. Python reads
 entry colors only in the Session 46 reader, which is unchanged.
 
+Session 51 also keys the Legend rows of color rules by the rule's selector (for example `rule:["CDS","gene","^ND1$"]`)
+instead of by the rule's caption and color, so a recolored or renamed rule keeps the Legend edits of its row. Rows
+that draw one name and one swatch after the edits merge into one shown row, and the others are kept hidden with
+`data-legend-merged`. A Session 50 or older (0.14.5) holds its Legend edits under the old keys; Load moves them to the
+new keys once, and a later Save writes only the new keys.
+
 ## Unreleased: LOSATN and TLOSATX raw-cache args carry the genome pair's search space
 
 No Session or request version changes. `LOSAT_SEARCH_FLAGS` (generated from `LOSAT_OPTION_FLAGS` in
