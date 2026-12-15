@@ -78,7 +78,7 @@ const FUNCTION_STATEMENTS = {
   'app/circular-record-controls.js::createCircularSourceEdits': 86,
   'app/circular-track-slots.js::createCircularTrackSlotEditor': 807,
   'app/drawing-list.js::createDrawingList': 105,
-  'app/feature-editor/color-actions.js::createFeatureColorActions': 911,
+  'app/feature-editor/color-actions.js::createFeatureColorActions': 910,
   'app/feature-editor/label-actions.js::createFeatureLabelActions': 620,
   'app/feature-editor/placement-actions.js::createFeaturePlacementActions': 100,
   'app/feature-editor/rule-actions.js::createFeatureRuleActions': 638,

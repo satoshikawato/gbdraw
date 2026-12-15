@@ -432,7 +432,7 @@ export const buildLosatExecutionData = () => cloneJsonData(Object.fromEntries(
 /** @import { DepthFileSlots, DepthSlotFile } from './depth-track-state.js' */
 
 /** @import { EditorStateData, FallbackUiData, FeatureEditsData, OffsetData } from './history-snapshot.js' */
-/** @import { SavedPaletteFields } from './config-field-readers.js' */
+/** @import { SavedPaletteFields, StoredSetPaletteSource } from './config-field-readers.js' */
 
 // A saved `ui` or `features` object (a Session's, a mode slice's, a History
 // snapshot's) has one unvalidated view, declared with History's fallback
