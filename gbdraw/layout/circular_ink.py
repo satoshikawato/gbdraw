@@ -13,7 +13,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
-from typing import TypeAlias
+from typing import NamedTuple, TypeAlias
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -194,6 +194,15 @@ class CircularInkPolygon:
 CircularInk: TypeAlias = CircularInkRing | CircularInkProfile | CircularInkPolygon
 
 
+class CircularTextInk(NamedTuple):
+    """One text along a circle: the box the layout places it by (``box``: its line box over its advance, as its
+    margins are kept), and the ink box of each glyph it paints (``glyphs``), each between the nearest and the farthest
+    radius it reaches over the rays it covers."""
+
+    box: CircularInkRing
+    glyphs: tuple[CircularInkRing, ...]
+
+
 def _segment_distance(start: tuple[float, float], end: tuple[float, float]) -> float:
     """How near the centre the segment from ``start`` to ``end`` comes."""
 
@@ -314,8 +323,8 @@ def ink_meeting_band(ink: CircularInk, start_turn: float, end_turn: float, band:
     # it on none.
     if isinstance(ink, CircularInkPolygon) and ink.farthest_px <= float(band.inner_px) + LAYOUT_EPSILON:
         return None
-    edges = np.mod(ink.ray_turns() - start_turn, 1.0) + start_turn
     if isinstance(ink, CircularInkRing):
+        edges = np.mod(ink.ray_turns() - start_turn, 1.0) + start_turn
         # A ring paints its whole band on every ray of its arc: where it meets the band, it meets it from end to end,
         # on a ray of the window whenever the window's ends or its own ends (the rays a meeting arc starts or ends
         # on) are among them.
@@ -323,14 +332,27 @@ def ink_meeting_band(ink: CircularInk, start_turn: float, end_turn: float, band:
             return None
         inner, _outer = ink.spans(np.mod(np.concatenate([[start_turn, end_turn], ink.ray_turns()[edges <= end_turn]]), 1.0))
         return RadialBand(float(ink.band.inner_px), float(ink.band.outer_px)) if bool(np.isfinite(inner).any()) else None
-    count = max(3, int(math.ceil((end_turn - start_turn) / _RAY_STEP_TURNS)) + 1)
-    turns = np.mod(np.concatenate([np.linspace(start_turn, end_turn, count), edges[edges <= end_turn]]), 1.0)
-    inner, outer = ink.spans(turns)
+    _rays, inner, outer = ink_on_rays(ink, start_turn, end_turn)
     # Paint that only touches the band (the gap a lane room keeps, up to rounding) does not meet it.
     meets = (inner < float(band.outer_px) - LAYOUT_EPSILON) & (outer > float(band.inner_px) + LAYOUT_EPSILON)
     if not meets.any():
         return None
     return RadialBand(float(inner[meets].min()), float(outer[meets].max()))
+
+
+def ink_on_rays(
+    ink: CircularInk, start_turn: float, end_turn: float
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Where ``ink`` paints on the rays from ``start_turn`` to ``end_turn`` (display turns, clockwise, ``end_turn`` not
+    wrapped; rays at most ``_RAY_STEP_TURNS`` apart and through each place the paint starts, ends or turns): each ray
+    as its turn past ``start_turn``, and the nearest and the farthest radius the paint reaches on it (``inf`` and
+    ``-inf`` where it paints nothing)."""
+
+    edges = np.mod(ink.ray_turns() - start_turn, 1.0) + start_turn
+    count = max(3, int(math.ceil((end_turn - start_turn) / _RAY_STEP_TURNS)) + 1)
+    rays = np.concatenate([np.linspace(start_turn, end_turn, count), edges[edges <= end_turn]])
+    inner, outer = ink.spans(np.mod(rays, 1.0))
+    return rays - start_turn, inner, outer
 
 
 def _turn_arc(ink: CircularInk) -> tuple[float, float] | None:
@@ -394,9 +416,11 @@ __all__ = [
     "CircularInkPolygon",
     "CircularInkProfile",
     "CircularInkRing",
+    "CircularTextInk",
     "InkArcs",
     "box_meets_ink",
     "ink_meeting_band",
+    "ink_on_rays",
     "paint_shows",
     "stroke_meets_ink",
     "stroke_pad_px",

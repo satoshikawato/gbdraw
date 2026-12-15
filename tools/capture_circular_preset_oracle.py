@@ -19,7 +19,7 @@ from gbdraw.canvas import CircularCanvasConfigurator
 from gbdraw.config.models import CircularRenderProfile, GbdrawConfig
 from gbdraw.configurators import DepthConfigurator
 from gbdraw.diagrams.circular.presets import CircularPresetContext, circular_radial_plan_for_preset
-from gbdraw.diagrams.circular.radial_layout import RadialBand, resolve_circular_radial_layout
+from gbdraw.diagrams.circular.radial_layout import CircularScaleRooms, RadialBand, resolve_circular_radial_layout
 from gbdraw.features.colors import preprocess_color_tables
 from gbdraw.layout.circular_depth_axis import CircularScalarAxes
 from gbdraw.features.factory import create_feature_dict
@@ -148,7 +148,7 @@ def capture_case(
         slots=radial_plan.slots,
         feature_dict=_feature_dict(record, cfg),
         preferred_anchor_slot_ids=radial_plan.preferred_anchor_slot_ids,
-        scalar_axes=CircularScalarAxes.of(None if depth_config is None else depth_config.axis_style, None),
+        scales=CircularScaleRooms(CircularScalarAxes.of(None if depth_config is None else depth_config.axis_style, None)),
     )
     return {
         "input": str(input_path),

@@ -449,6 +449,17 @@ class _GlyphPairs:
 _GLYPH_PAIRS = _GlyphPairs()
 
 
+class GlyphReach(NamedTuple):
+    """How far each glyph of a text along a circle reaches (``GlyphsAlongCircle.reach``), one entry per glyph: the
+    nearest and the farthest radius of its outline from the centre, and the least and the greatest turn (radians,
+    clockwise) of its outline about the centre from the ray through its middle."""
+
+    nearest: NDArray[np.float64]
+    farthest: NDArray[np.float64]
+    least_turn: NDArray[np.float64]
+    greatest_turn: NDArray[np.float64]
+
+
 @dataclass(frozen=True, eq=False)
 class GlyphsAlongCircle:
     """One text's glyphs (``text_runs_glyph_outlines``) standing along a circle of ``radius``, its baseline, as an SVG
@@ -505,6 +516,19 @@ class GlyphsAlongCircle:
             return _PlacedGlyph(placed[start:end], ends[start:end], placed[firsts])
 
         return any(_outlines_overlap(glyph(int(earlier[pair])), glyph(int(later[pair]))) for pair in pairs)
+
+    def reach(self) -> GlyphReach:
+        """How far each glyph's ink reaches from the centre and about it (``GlyphReach``), over its outline points.
+        The text has at least one glyph."""
+
+        starts = list(self.outlines.glyph_starts[:-1])
+        radii = np.hypot(self.x, self.out)
+        return GlyphReach(
+            np.minimum.reduceat(radii, starts),
+            np.maximum.reduceat(radii, starts),
+            np.minimum.reduceat(self.own_turns, starts),
+            np.maximum.reduceat(self.own_turns, starts),
+        )
 
     def half_turn(self) -> float | None:
         """How far (radians) the ink reaches about the centre each way from the middle of its ink along the baseline,
@@ -704,6 +728,7 @@ __all__ = [
     "AabbTuple",
     "GEOMETRY_EPSILON",
     "GlyphsAcrossCircle",
+    "GlyphReach",
     "GlyphsAlongCircle",
     "OrientedTextBox",
     "Point",

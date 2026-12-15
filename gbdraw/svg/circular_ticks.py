@@ -33,11 +33,13 @@ class CircularTickLabelGeometry:
     bbox_height_px: float
     text_anchor: str = "middle"
     dominant_baseline: str = "middle"
+    # Drawn anticlockwise, its letters' tops toward the centre (the lower half of the circle).
+    reverse_path: bool = False
 
 
 def circular_tick_label_margin_px(font_size: float, tick_width: float) -> float:
-    """The room a Circular tick label keeps from its tick marks, and from a neighbouring track that paints the edge
-    facing it (OV-3116)."""
+    """The room a Circular tick label keeps from its tick marks, and from the paint of the track beside it: from its
+    letters, and from the band of a track whose paint may fill it (the radial layout's tick-label clearances)."""
 
     return max(_TICK_LABEL_MIN_MARGIN_PX, float(font_size) * _TICK_LABEL_MARGIN_FONT_FACTOR) + (
         max(0.0, float(tick_width)) / 2.0
@@ -535,6 +537,7 @@ def resolve_circular_tick_label_geometry(
         bbox_height_px=float(bbox_height_px),
         text_anchor=anchor_value,
         dominant_baseline=dominant_baseline,
+        reverse_path=reverse_path,
     )
 
 
@@ -762,14 +765,12 @@ def generate_circular_tick_labels(
             length_threshold=length_threshold,
         )
     ):
-        angle = position_turn_angle(tick, total_len)
         path_radius = geometry.path_radius_px
         label_as_feature_length = _tick_label_path_length(label_text, geometry, total_len)
-        reverse_path = 90 <= angle < 270
         label_start, label_end, start_offset = _tick_label_path_range(
             tick=tick,
             label_as_feature_length=label_as_feature_length,
-            reverse_path=reverse_path,
+            reverse_path=geometry.reverse_path,
             text_anchor=geometry.text_anchor,
         )
         # Clockwise from label_start to label_end, or anticlockwise on a reversed (lower-half) path.
