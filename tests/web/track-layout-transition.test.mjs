@@ -254,9 +254,7 @@ const WRITERS = {
 // request that lists a new writer carries no runtime code, so it marks the
 // writer pending, and the pull request that adds the writer removes it here.
 // A pending writer must be listed in WRITERS and absent from the code.
-const PENDING_WRITERS = new Set([
-  'app/overview-preset.js#writeOverview', 'app/overview-preset.js#applyOverview'
-]);
+const PENDING_WRITERS = new Set([]);
 const FIELD = '(?:track_type|linear_track_layout|separate_strands|(?:circular|linear)_track_slots(?:_enabled|_axis_index)?)';
 const WRITES = [
   new RegExp(`\\b(?:form|adv)\\.${FIELD}\\s*(?:=(?![=>])|\\+\\+|--)`, 'g'),
