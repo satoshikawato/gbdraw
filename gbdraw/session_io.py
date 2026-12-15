@@ -9,6 +9,7 @@ import base64
 import binascii
 import copy
 import csv
+import dataclasses
 import hashlib
 import json
 import math
@@ -18,7 +19,6 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -330,7 +330,7 @@ class SessionRunSpec:
     file_bindings: tuple[SessionFileBinding, ...] = ()
     # By the path a restored CLI table's cell names (:func:`resolve_table_path`), the name the Session gave the file
     # the replay copied there (:func:`_restore_cli_table_paths`).
-    table_file_names: Mapping[str, str] = MappingProxyType({})
+    table_file_names: Mapping[str, str] = dataclasses.field(default_factory=dict)
 
     @property
     def file_names(self) -> dict[str, str]:
