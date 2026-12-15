@@ -7462,9 +7462,13 @@ def _append_gui_color_args(
         for key, color in (colors.items() if isinstance(colors, Mapping) else ())
     ]
     rules = config.get("rules")
+    # Web Load reads a rule color JavaScript calls false as black (readColorRules).
     rule_rows = [
         [_gui_color_table_cell(rule.get(field)) for field in ("feat", "qual", "val")]
-        + [_gui_paint_cell(rule.get("color")), _gui_color_table_cell(rule.get("cap"))]
+        + [
+            _gui_paint_cell(rule.get("color") if _js_truthy(rule.get("color")) else "#000000"),
+            _gui_color_table_cell(rule.get("cap")),
+        ]
         for rule in (rules if isinstance(rules, list) else ())
         if isinstance(rule, Mapping)
     ]
