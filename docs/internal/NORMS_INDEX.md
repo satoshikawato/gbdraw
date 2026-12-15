@@ -562,6 +562,7 @@ under "Cited ids without a record".
   - `tests/test_dinucleotide_domain.py`
 
 - [PD-OI-081](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-081-validated-font-sizes-and-stroke-widths): Validated font sizes and stroke widths. ACCEPTED, concern `options.nonnegative-style-values`, scenario revision 1.
+  - `tests/test_linear_annotation_tracks.py`
   - `tests/test_stored_font_size.py`
   - `tests/web/definition-line-style-state.test.mjs`
   - `tests/web/linear-typography.playwright.spec.js`
@@ -866,6 +867,7 @@ under "Cited ids without a record".
   - `tests/web/sequence-search-programs.test.mjs`
 
 - [PD-OI-117](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-117-sequence-search): Sequence search. ACCEPTED, concern `web.sequence-search`, scenario revision 1.
+  - `tests/test_linear_annotation_tracks.py`
   - `tests/test_sequence_search_hits.py`
   - `tests/web/helpers/live-setting-rows.mjs`
   - `tests/web/helpers/live-work-allowlist.mjs`
