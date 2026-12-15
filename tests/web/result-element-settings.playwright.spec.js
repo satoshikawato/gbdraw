@@ -30,7 +30,12 @@ const DINUCLEOTIDE = 'Dinucleotide content/skew';
 const TITLES = 'Titles & Record Labels';
 
 const index = (page) => page.getByRole('navigation', { name: 'Settings sections' });
-const entry = (page, title) => index(page).getByRole('button', { name: `Go to ${title}`, exact: true });
+// An entry is named "Go to" and what it shows: the short name in the rail, the title in the stacked row.
+const RAIL_SHORT = { [AXIS]: 'Axis', [DINUCLEOTIDE]: 'GC / skew', [TITLES]: 'Titles' };
+const entryName = (title, display) => `Go to ${display === 'rail' ? RAIL_SHORT[title] ?? title : title}`;
+const entry = (page, title) => index(page).getByRole('button', {
+  name: new RegExp(`^(?:${[entryName(title, 'stacked'), entryName(title, 'rail')].map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})$`)
+});
 const toRail = (page) => page.getByRole('button', { name: 'Collapse settings to icons', exact: true });
 const popup = (page) => page.locator('#settings-popup');
 const closePopup = (page) => popup(page).getByRole('button', { name: 'Close section', exact: true });
@@ -154,7 +159,7 @@ const expectOpened = async (page, key, title, label = title) => {
   await expect.poll(async () => (await sectionState(page, key)).headingFocused, { message: `${label}: focus on the heading` }).toBe(true);
   await frames(page);
   const state = await sectionState(page, key);
-  expect(state, label).toMatchObject({ open: true, shown: true, marked: [`Go to ${title}`] });
+  expect(state, label).toMatchObject({ open: true, shown: true, marked: [entryName(title, state.display)] });
   expect(Math.abs(state.offset) <= 2 || state.atEnd, `${label}: at the top edge or at the end of the scroll (offset ${state.offset})`).toBe(true);
   return state;
 };

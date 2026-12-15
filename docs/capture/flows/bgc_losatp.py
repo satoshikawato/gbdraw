@@ -273,7 +273,7 @@ def _set_gallery_quality_presentation(
             ).click()
             if color is not None:
                 fill_input = page.get_by_label(
-                    f"{label} definition line fill value", exact=True
+                    f"Color value of the {label} definition line", exact=True
                 )
                 fill_input.fill(color)
                 expect(fill_input).to_have_value(color)

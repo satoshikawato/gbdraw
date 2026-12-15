@@ -92,7 +92,7 @@ def test_first_linear_tutorial_controls_have_stable_accessible_selectors() -> No
     for name in (
         "Set no comparison",
         "Run LOSAT for all adjacent pairs",
-        "Use uploaded BLAST TSV for all adjacent pairs",
+        "Upload BLAST TSV for all adjacent pairs",
     ):
         assert f'aria-label="{name}"' in index
     command_group = index[

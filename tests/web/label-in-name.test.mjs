@@ -1,16 +1,25 @@
-// WCAG 2.5.3 label in name (OV-4403, OV-4415, OV-4433): a control named with
-// aria-label or :aria-label keeps its visible caption in that name, so a speech-input user who
-// says the caption they see reaches the control. The caption is the <label> that
-// wraps the control, the one whose `for` names the control's id, or, for a
-// control no <label> wraps, the caption just before it: a <label> or an element
-// of a caption class of the type scale (`input-label`, `linear-primary-label`)
-// written above its field. Its text is the static text of the caption and of its
-// descendants (not a control, a help tip, a setting note or a conditional chip):
-// each {{ t('...') }} key and each word written outside an interpolation (an
-// untranslated caption such as 'DPI', a <label for> beside its select); every
-// t('...') key of the name, or a static name, holds it (case aside). A caption that
-// shows a value (a record name) is not static and not read here. The rule has no
-// exception list.
+// WCAG 2.5.3 label in name (OV-4403, OV-4415, OV-4433, OV-4510): an element named with
+// aria-label or :aria-label keeps the text it shows in that name, so a speech-input user who
+// says what they see reaches it. What it shows is, in this order, the first that exists:
+// - for a button, a link, a summary or an element with such a role: its own text;
+// - for a control of a form (an input, a select, a textarea or a component that passes the
+//   name to one): the <label> that wraps it, the one whose `for` names its id, or, for a
+//   control no <label> wraps, the caption just before it: a <label> or an element of a
+//   caption class (`input-label`, `linear-primary-label`, `track-slot-field-label`)
+//   written above its field;
+// - for such a control with none of these: the caption of its row, the caption that is the
+//   first child of the nearest element holding the control in a later child (the Stroke row
+//   of the feature editor: one caption, then the color and the width);
+// - for such a control with none of these: its placeholder, the only text a speech-input
+//   user sees on it (W3C, Understanding 2.5.3: placeholder text may be a candidate for
+//   label in name), unless it shows the value a blank field takes ('Auto').
+// Its text is the static text of that element and of its descendants (not a control, a
+// help tip, a setting note or a conditional part): each {{ t('...') }} key and each word
+// written outside an interpolation (an untranslated caption such as 'DPI', a <label for>
+// beside its select); every t('...') key of the name, or a static name, holds it (case
+// aside). Text that shows a value (a record name) is not static and not read here. A name
+// built in a module, for an element whose shown text the template binds (the settings
+// rail), is checked by that module's own test. The rule has no exception list.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -89,6 +98,8 @@ const conditional = (node) => ['v-if', 'v-else-if', 'v-else', 'v-show'].some((na
 // The parts of a text node in their order: each {{ t('...') }} key, and each run of static text outside an
 // interpolation that holds a letter or a digit (an untranslated caption such as 'DPI').
 const INTERPOLATION = /\{\{[\s\S]*?\}\}/g;
+// A character reference (&lt;, &#10;) is a sign, not a word.
+const ENTITY = /&(?:[a-zA-Z]+|#\d+|#x[\da-fA-F]+);/g;
 /** @param {string} text @returns {string[]} */
 const captionParts = (text) => {
   const parts = [];
@@ -100,7 +111,7 @@ const captionParts = (text) => {
     last = match.index + match[0].length;
   }
   parts.push(text.slice(last));
-  return parts.flatMap((part) => (typeof part === 'string' ? (/[\p{L}\p{N}]/u.test(part) ? [part.trim()] : []) : [part.key]));
+  return parts.flatMap((part) => (typeof part === 'string' ? (/[\p{L}\p{N}]/u.test(part.replace(ENTITY, '')) ? [part.trim()] : []) : [part.key]));
 };
 /** The static captions a caption element shows in its text and in that of its descendants, joined; null when it shows none. @param {HtmlNode} label */
 const labelCaption = (label) => {
@@ -117,8 +128,11 @@ const descendants = (node) => elements(node).flatMap((child) => [child, ...desce
 
 const root = parse(html);
 const all = descendants(root);
-/** A control of a form. @param {HtmlNode} node */
-const isControl = (node) => ['input', 'select', 'textarea'].includes(node.tag);
+/** A control of a form: a native one, or a component (a tag with a hyphen) that passes its name to one. @param {HtmlNode} node */
+const isControl = (node) => ['input', 'select', 'textarea'].includes(node.tag) || node.tag.includes('-');
+const PRESSABLE_ROLES = new Set(['button', 'link', 'tab', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'option', 'switch', 'checkbox', 'radio']);
+/** An element named by its own text: a button, a link, a summary or an element with such a role. @param {HtmlNode} node */
+const isPressable = (node) => ['button', 'a', 'summary'].includes(node.tag) || PRESSABLE_ROLES.has(node.attrs.role ?? '');
 /**
  * A caption element: a <label>, or an element whose class is a caption class of the type scale. A <label> that wraps
  * a control or names one with `for` is that control's caption, never the caption of the control after it.
@@ -126,7 +140,7 @@ const isControl = (node) => ['input', 'select', 'textarea'].includes(node.tag);
  */
 const isCaption = (node) => Boolean(node && (node.tag === 'label'
   ? !descendants(node).some(isControl) && !('for' in node.attrs) && !(':for' in node.attrs)
-  : /(?:^|\s)(?:input-label|linear-primary-label)(?:\s|$)/.test(node.attrs.class ?? '')));
+  : /(?:^|\s)(?:input-label|linear-primary-label|track-slot-field-label)(?:\s|$)/.test(node.attrs.class ?? '')));
 /** The caption just before a control: the nearest earlier shown sibling, climbing out of wrappers that hold no text. @param {HtmlNode} control */
 const labelBefore = (control) => {
   for (let node = control; node.parent && node.parent !== root; node = node.parent) {
@@ -150,17 +164,62 @@ const labelsOf = (control) => {
   return [...new Set(labels)];
 };
 
-test('every control named with aria-label or :aria-label keeps its visible caption in its name (label in name)', () => {
-  const controls = all.filter((node) => isControl(node) && (node.attrs[':aria-label'] || node.attrs['aria-label']));
+/**
+ * The caption of a control's row. A row is an element of two children: a caption, then one box of controls that
+ * holds no caption of its own (the Stroke row: its caption, then the color, the width and Reset). A heading over
+ * fields that have their own captions is a group's name, not a row caption.
+ * @param {HtmlNode} control
+ */
+const rowCaptionOf = (control) => {
+  for (let node = control; node.parent && node.parent !== root; node = node.parent) {
+    const siblings = elements(node.parent);
+    if (siblings.length === 2 && siblings[1] === node && isCaption(siblings[0])) {
+      return descendants(node).some((inner) => inner.tag === 'label' || isCaption(inner)) ? null : siblings[0];
+    }
+    if (hasText(node.parent)) return null;
+  }
+  return null;
+};
+// Placeholders that show the value a blank field takes, as the conditional 'Auto' chip of a caption does: a value,
+// not a name of the field.
+const BLANK_VALUES = new Set(['Auto', 'Default', 'Any', 'None', 'Unbounded', 'px optional']);
+/**
+ * The placeholder that names a control: the catalog key of its placeholder, without a closing ellipsis or a closing
+ * parenthesis (W3C: parenthetical text may be left out of the name as a description), or null. A literal placeholder
+ * is an example of a value (slot_id, Ring A), not a name.
+ * @param {HtmlNode} control
+ */
+const placeholderOf = (control) => {
+  const key = /^\s*t\('((?:[^'\\]|\\.)*)'\)\s*$/.exec(control.attrs[':placeholder'] ?? '');
+  if (!key || BLANK_VALUES.has(key[1])) return null;
+  return key[1].replace(/(?:\.\.\.|\u2026)$/u, '').replace(/\s*\([^()]*\)$/u, '');
+};
+/** The static texts an element shows, by the order of the rule above. @param {HtmlNode} node @returns {string[]} */
+const shownTexts = (node) => {
+  if (isPressable(node)) {
+    const own = labelCaption(node);
+    return own === null ? [] : [own];
+  }
+  if (!isControl(node)) return [];
+  const captions = labelsOf(node);
+  if (captions.length) return captions.map(labelCaption).filter((text) => text !== null);
+  const row = rowCaptionOf(node);
+  if (row) return [labelCaption(row)].filter((text) => text !== null);
+  const placeholder = placeholderOf(node);
+  return placeholder === null ? [] : [placeholder];
+};
+
+test('every element named with aria-label or :aria-label keeps the text it shows in its name (label in name)', () => {
+  const controls = all.filter((node) => node.attrs[':aria-label'] || node.attrs['aria-label']);
   const misses = [];
   let pairs = 0;
   for (const control of controls) {
     const keys = control.attrs[':aria-label'] ? [...control.attrs[':aria-label'].matchAll(KEY)].map((match) => match[1]) : [control.attrs['aria-label']];
     if (!keys.length) continue;
-    for (const caption of labelsOf(control).map(labelCaption).filter((text) => text !== null)) {
+    for (const caption of shownTexts(control)) {
       pairs += 1;
       for (const key of keys) {
-        if (!key.toLowerCase().includes(caption.toLowerCase())) misses.push(`line ${lineOf(control.at)}: "${key}" lacks its label "${caption}"`);
+        if (!key.toLowerCase().includes(caption.toLowerCase())) misses.push(`line ${lineOf(control.at)}: "${key}" lacks its shown text "${caption}"`);
       }
     }
   }

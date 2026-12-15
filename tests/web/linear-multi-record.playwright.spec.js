@@ -915,7 +915,7 @@ test('Linear record rows and N-to-M comparison batches remain keyed by sequence 
     name: 'Run LOSAT for all adjacent pairs'
   })).toBeVisible();
   await expect(globalComparisonControls.getByRole('button', {
-    name: 'Use uploaded BLAST TSV for all adjacent pairs'
+    name: 'Upload BLAST TSV for all adjacent pairs'
   })).toBeVisible();
   await globalComparisonControls.getByRole('button', {
     name: 'Set no comparison'
@@ -1417,7 +1417,7 @@ test('No comparison completes a real render without touching dormant comparison 
     'Not used · dormant-losat-name.tsv'
   );
 
-  await dormantPair.getByRole('button', { name: 'Reuse BLAST TSV for #1 to #2' }).click();
+  await dormantPair.getByRole('button', { name: 'Reuse TSV for #1 to #2' }).click();
   await expect(dormantUpload).toHaveCount(1);
   await expect(dormantPair).toContainText('dormant-comparison.tsv');
   expect(await page.evaluate(() => {
@@ -1440,7 +1440,7 @@ test('No comparison completes a real render without touching dormant comparison 
   })).toEqual([false, true, 'dormant-comparison.tsv', 'dormant-losat-name.tsv']);
 
   await dormantRawResult.getByRole('button', {
-    name: 'Reuse Raw LOSAT filename for #1 to #2'
+    name: 'Reuse name of the Raw LOSAT TSV for #1 to #2'
   }).click();
   await openRawFilename(dormantRawResult);
   await expect(dormantRawResult.getByRole('textbox', {
@@ -2909,7 +2909,7 @@ const openRegionAnnotationId = async (page) => {
     app.addCoordinateAnnotation(app.addAnnotationSet('review'));
   });
   await page.locator('summary[aria-label="Region Annotations"]').press('Enter');
-  return page.getByLabel('Annotation id', { exact: true });
+  return page.getByLabel('Name (annotation id)', { exact: true });
 };
 /** Tab out of the field; its value in the first frame after it lost focus. */
 const tabAndReadFirstFrame = async (locator) => {

@@ -154,7 +154,7 @@ test('saved preview remains deferred across disclosure and mode changes; Inspect
   expect(original.status).toBe('deferred');
   expect(original.rows).toEqual([]);
   await expect(page.locator('[data-circular-discovery-status]')).toHaveText('Records not inspected');
-  const summary = page.getByLabel('Circular record presentation', { exact: true });
+  const summary = page.locator('[data-circular-record-presentation] > summary');
   await summary.click();
   await summary.click();
   await showDrawing(page, { kind: 'linear' });

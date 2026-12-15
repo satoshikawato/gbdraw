@@ -86,7 +86,7 @@ test('Titles, Record Labels, and Legend expose one responsive control hierarchy'
   await page.keyboard.press('Space');
   await page.getByLabel('Name / Species font size', { exact: true }).fill('21');
   await page.getByRole('button', { name: 'Name / Species bold weight', exact: true }).click();
-  await page.getByLabel('Name / Species definition line fill value', { exact: true }).fill('#123456');
+  await page.getByLabel('Color value of the Name / Species definition line', { exact: true }).fill('#123456');
 
   await expect(legend).toContainText('Legend · Bottom');
   await legend.focus();

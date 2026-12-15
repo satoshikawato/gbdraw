@@ -2238,7 +2238,7 @@ in the page reading order. Each tip adds one tab stop.
 
 The Linear comparison command group is named **Set all adjacent comparisons**.
 Its buttons are named **Set no comparison**, **Run LOSAT for all adjacent
-pairs**, and **Use uploaded BLAST TSV for all adjacent pairs**. The button
+pairs**, and **Upload BLAST TSV for all adjacent pairs**. The button
 that matches the current plan has `aria-pressed="true"`. The separate current-plan
 status, native disclosure summaries, record uploaders, and pair actions stay keyboard reachable.
 

@@ -674,7 +674,7 @@ test('the Bakta preset applies its Legend sizes; Undo and Redo give the same Res
 // S4-Q5 (design 6.6): an editor edit made while a live setting apply runs
 // waits for that apply, then applies; the Result then equals a Generate from
 // the same draft.
-const COLOR_RULE_PATTERN = 'input[aria-label="Color rule 1 pattern"]';
+const COLOR_RULE_PATTERN = 'input[aria-label="Regular expression of color rule 1"]';
 const VISIBILITY_RULE = (field) => `[aria-label="Visibility rule 1 ${field}"]`;
 
 // Editor edits during an apply and a failed apply on one TOBACCO page. The
