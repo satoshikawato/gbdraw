@@ -868,8 +868,10 @@ def test_the_web_places_record_order_windows_and_counts_circular_records_as_the_
         ]
         assert cells == case["cells"], case
     for case in _RECORD_ORDER_CIRCULAR_COUNTS:
-        request = CircularDiagramRequest(records=_vector_record_inputs(case),
-                                         layout=CircularMultiRecordOptions(multi_record_positions=tuple(case["tokens"])))
+        # One circle (`recordLayout`) draws its records in the order the tokens give, as the canvas does.
+        layout = CircularMultiRecordOptions(multi_record_positions=tuple(case["tokens"]),
+                                            record_layout=case.get("recordLayout", "grid"))
+        request = CircularDiagramRequest(records=_vector_record_inputs(case), layout=layout)
         if case["refused"]:
             with pytest.raises(ValidationError, match=r"multi_record_position (selector|must include)"):
                 build_request_diagram(request)

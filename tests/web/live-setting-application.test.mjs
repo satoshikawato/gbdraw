@@ -417,6 +417,50 @@ test('History reports each step, checkpoint, Undo and Redo with its changes, and
   assert.deepEqual(steps, [null], 'a checkpoint restore names no paths: every live row is asked');
 });
 
+// OV-4484: a Generate changes intent fields of its own (the Legend rows it
+// extracts from the new Result, the records it reorders) without an intent
+// step. The checkpoint step after it names only what that step changed, so it
+// asks no live apply and no refit for what the Generate drew already.
+test('a checkpoint step after a Generate names only its own changes', async () => {
+  let value = {
+    config: { form: { species: '' }, rules: [] },
+    editorState: { legend: { entries: ['CDS'] } },
+    files: { linearSeqs: [{ id: 'a' }, { id: 'b' }] }
+  };
+  let artifact = { id: 'loaded', identity: { fingerprint: '', compactSignature: 'loaded' }, retainedBytes: 0, fileIds: new Set() };
+  const history = createHistoryManager({
+    buildIntent: () => structuredClone(value),
+    applyIntent: (intent) => { value = structuredClone(intent); },
+    buildCheckpoint: () => structuredClone(value),
+    applyCheckpoint: (checkpoint) => { value = structuredClone(checkpoint); },
+    captureGeneratedArtifactHandle: () => artifact,
+    restoreGeneratedArtifactHandle: async (handle) => { artifact = handle; }
+  });
+  const steps = [];
+  history.setSettingsStepListener((changes) => steps.push(changes));
+  await history.initializeIntentBaseline('Loaded session');
+  await history.runUndoableArtifactReplacement('Generate', async () => {
+    artifact = { id: 'generated', identity: { fingerprint: 'g'.repeat(64), compactSignature: 'generated' }, retainedBytes: 0, fileIds: new Set() };
+    value.editorState.legend.entries = ['CDS', 'tRNA'];
+    value.files.linearSeqs = [{ id: 'b' }, { id: 'a' }];
+    return { status: 'ok' };
+  }, { shouldCommit: (result) => result.status === 'ok' });
+  const generated = structuredClone(value);
+  await history.runUndoableCheckpoint('Species', () => { value.config.form.species = 'E. coli'; });
+  assert.equal(steps.length, 1);
+  const [changes] = steps;
+  assert.deepEqual(changes.map(({ path }) => path.join('.')), ['config.form.species']);
+  assert.deepEqual(owner.liveSettingRequestPaths(changes), ['diagramOptions.species'], 'no request for the reordered records');
+  const current = { legendEntries: value.editorState.legend.entries, deletedLegendEntries: [], dormantLegendEntries: [],
+    legendOrderEdited: false, rules: value.config.rules, canvasPadding: 0 };
+  assert.equal(owner.refitFieldsBeforeStep(changes, current, false), null, 'no refit for the extracted Legend rows');
+  // Undo restores what it restored before: the step, then the Generate.
+  await history.undo();
+  assert.deepEqual(value, generated);
+  await history.undo();
+  assert.equal(artifact.id, 'loaded');
+});
+
 test('a live setting row the shown Result cannot draw says Applies on Generate', () => {
   assert.equal(owner.settingApplicationNote('multi-record-layout').display, 'none');
   const generateNote = { application: 'generate', text: 'Applies on Generate', display: 'clock' };

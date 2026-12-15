@@ -72,7 +72,9 @@ MAX_LENGTH = 150_000_000
 # GC content and skew read every base of a record at once (``gbdraw.analysis.skew``); above this total the generator
 # leaves them off so a figure never holds a long record's bases in memory.
 GC_TRACK_MAX_TOTAL_BP = 20_000_000
-MAX_TICKS = 300
+# The most ticks a typed interval asks for on the longest record. gbdraw thins marks that would merge to a gap of one
+# mark (OV-4102), so a dense comb draws in about the time of a sparse one.
+MAX_TICKS = 1_000_000
 REGION_SET_ID = "regions"
 # The slot specs of ``--circular_track_slot`` for each slot id, as the CLI reads them.
 _SLOT_SPECS: dict[str, str] = {
@@ -279,9 +281,10 @@ def circular_figure_config(seed: int) -> CircularFigureConfig:
     tick_label_font_size: float | None = None
     if show_scale:
         if rng.random() < 0.4:
-            # Two to 40 ticks on the shortest record, at most MAX_TICKS on the longest: an interval that puts tens
-            # of thousands of ticks on a long record takes about a second per thousand to draw.
-            raw = max(min(lengths) / rng.uniform(2, 40), max(lengths) / MAX_TICKS)
+            # Two to 30 ticks on the shortest record, or (a quarter of these) a dense comb of 27,000 to 64,000, at
+            # most MAX_TICKS on the longest.
+            ticks = rng.uniform(2, 40)
+            raw = max(min(lengths) / (ticks if ticks <= 30 else ticks**3), max(lengths) / MAX_TICKS)
             magnitude = 10 ** math.floor(math.log10(raw))
             scale_interval = max(1, int(round(raw / magnitude) * magnitude))
         if rng.random() < 0.5:

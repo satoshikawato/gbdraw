@@ -69,10 +69,11 @@ SpanExtent = Literal["whole", "draw", "own"]
 
 
 class AnnotationLabelRoom(Protocol):
-    """How far an annotation slot's labels reach beyond its band, gap included: for the band, the axis, the slot's
-    side and params, whether the band is a span over other slots, and the lanes the labels keep off besides the axis
-    circle (``CircularResolvedSlot.label_clear_band_px``). ``drops_labels`` says whether the slot at a band leaves
-    out, for want of a letter, a label its lanes draw where they were packed (OV-2848)."""
+    """How far an annotation slot's labels reach beyond its band, gap included (negative when they end inside it,
+    ``-inf`` when none is drawn): for the band, the axis, the slot's side and params, whether the band is a span over
+    other slots, and the lanes the labels keep off besides the axis circle
+    (``CircularResolvedSlot.label_clear_band_px``). ``drops_labels`` says whether the slot at a band leaves out, for
+    want of a letter, a label its lanes draw where they were packed (OV-2848)."""
 
     def __call__(
         self,
@@ -148,8 +149,9 @@ class _KeptInsideSlot:
 class PlacementWindow:
     inner_px: float
     outer_px: float
-    # The reserved band (tick labels) may reach below inner_px to this edge of
-    # a pinned row, as it may touch the row below it in top-down packing.
+    # The reserved band (tick labels) may reach below inner_px down to this edge: inside, the edge of a pinned row,
+    # as it may touch the row below it in top-down packing; outside, the axis gap's edge, which the reserved band
+    # keeps as the inside rows' reserved bands keep it (OV-4105).
     reserved_inner_px: float | None = None
     # The room kept below inner_px for the inside rows placed after this window's rows, and those rows.
     kept_inside_px: float = 0.0
@@ -856,7 +858,8 @@ def _with_span_label_room(intent: _RadialSlotIntent, resolved: CircularResolvedS
     The room is measured on the band the span stretches over from this slot (``_span_room_band``). A ``to_slot``
     span also covers slots further in; its letters' reach past the edge does not grow with the span's width, so this
     slot's own band bounds it. A span whose labels need no room (none shown) reserves nothing, even when it draws
-    wider than this slot.
+    wider than this slot. Letters that end inside the span's own band but past this slot's are reserved all the
+    same: the span draws over other rows by design, its letters do not (OV-4109).
     """
 
     reserved = resolved.reserved_band_px
@@ -865,9 +868,9 @@ def _with_span_label_room(intent: _RadialSlotIntent, resolved: CircularResolvedS
         band = _span_room_band(resolved, span.extent, span.width_px)
         if band is None:
             continue
+        # How far the letters reach, gap included; -inf adds nothing when no label is drawn.
         room = span.room(band, _anchor_glyph_band(resolved) if span.clears_anchor else None)
-        if room > LAYOUT_EPSILON:
-            reach = max(reach, float(band.outer_px) + room)
+        reach = max(reach, float(band.outer_px) + room)
     if reserved is None or reach <= float(reserved.outer_px) + LAYOUT_EPSILON:
         return resolved
     return replace(
@@ -1006,8 +1009,9 @@ def _centred_bands(at: _SlotAt) -> _SlotBands:
     band = _band_from_center_width(at.anchor_radius_px, at.width_px)
     reserved_band = band
     if intent.label_room is not None:
-        # An annotation slot reserves its labels' room on their side, so other rings keep clear of the letters.
-        room = intent.label_room(band)
+        # An annotation slot reserves its labels' room on their side, so other rings keep clear of the letters, and
+        # at least the band it draws: letters that end inside it take no room past it (OV-4107).
+        room = max(0.0, intent.label_room(band))
         reserved_band = (
             RadialBand(band.inner_px - room, band.outer_px)
             if intent.side == "inside"
@@ -1170,6 +1174,10 @@ def _place_outside_auto(
 ) -> CircularResolvedSlot:
     for width_px, compressed in _candidate_widths(intent):
         anchor_offset = max(0.0, float(intent.anchor_offset_px or 0.0))
+        # The offset before the axis gap moved the row (OV-4105): where that gap carries it past the window (a
+        # pinned row above), the pin wins and the row is placed as without the gap.
+        before_axis_gap: float | None = None
+        reserved_inner = placement_window.reserved_inner_px
         for _ in range(256):
             resolved = _measure_radial_slot(
                 intent,
@@ -1185,7 +1193,20 @@ def _place_outside_auto(
                 resolved.packing_band_px is not None
                 and resolved.packing_band_px.outer_px > placement_window.outer_px + LAYOUT_EPSILON
             ):
-                break
+                if before_axis_gap is None:
+                    break
+                anchor_offset, before_axis_gap, reserved_inner = before_axis_gap, None, None
+                continue
+            if (
+                resolved.reserved_band_px is not None
+                and reserved_inner is not None
+                and resolved.reserved_band_px.inner_px < reserved_inner - LAYOUT_EPSILON
+            ):
+                # Labels that face the axis keep the axis gap from its line, as the row's own band does (OV-4105).
+                if before_axis_gap is None:
+                    before_axis_gap = anchor_offset
+                anchor_offset += float(reserved_inner) - float(resolved.reserved_band_px.inner_px)
+                continue
             if resolved.reserved_band_px is not None:
                 conflict = _reserved_overlap_any(resolved.reserved_band_px, occupied)
                 if conflict is not None:
@@ -1749,7 +1770,9 @@ def _place_outside_auto_stack_group(
             intent,
             measure,
             occupied=working_occupied,
-            placement_window=PlacementWindow(working_inner, float(placement_window.outer_px)),
+            placement_window=PlacementWindow(
+                working_inner, float(placement_window.outer_px), reserved_inner_px=placement_window.reserved_inner_px
+            ),
         )
         resolved_group.append(resolved)
         if _slot_reserves(intent) and resolved.reserved_band_px is not None:
@@ -2257,9 +2280,11 @@ def _outside_placement_window(
     start_pos: int,
     current_inner_intent: _RadialSlotIntent,
     outside_min_inner: float,
+    axis_edge_px: float,
     resolved_by_index: Mapping[int, CircularResolvedSlot],
 ) -> PlacementWindow:
-    """Window of an outside group; ``outside_intents`` run from the axis outward."""
+    """Window of an outside group; ``outside_intents`` run from the axis outward. The group's bands start at
+    ``outside_min_inner``; their reserved bands (labels that face the axis) at ``axis_edge_px``, the axis gap's edge."""
 
     outer_limit = float("inf")
     future_hard = _next_future_hard_slot(
@@ -2275,7 +2300,7 @@ def _outside_placement_window(
         outer_limit = float(future_hard_slot.packing_band_px.inner_px) - _gap_between_inner_outer_tracks(
             current_inner_intent, future_hard_intent
         )
-    return PlacementWindow(float(outside_min_inner), outer_limit)
+    return PlacementWindow(float(outside_min_inner), outer_limit, reserved_inner_px=float(axis_edge_px))
 
 
 class _RadialLayoutInputs(TypedDict):
@@ -2746,8 +2771,8 @@ class _RadialStack:
         self._place_pinned()
         self._bound_by_pinned_feature_rows()
         # The inside row next to the axis may carry a span's label room past the axis; then the inside rows are
-        # placed first and the outside rows keep out of that room. Otherwise the outside rows go first, as their
-        # reserved bands (outside tick labels) can reach inside.
+        # placed first and the outside rows keep out of that room. Otherwise the outside rows go first. Either way
+        # each side's reserved bands keep the axis gap (OV-4105).
         first_inside = next((intent for intent in self.ordered if intent.side == "inside"), None)
         inside_rows_first = first_inside is not None and bool(first_inside.span_label_rooms)
         if not inside_rows_first:
@@ -2839,6 +2864,7 @@ class _RadialStack:
                         outside_min_inner=_inner_limit_above_rows(
                             self.outside_min_inner, self.rows_below_outside, outside_group[0]
                         ),
+                        axis_edge_px=self.outside_min_inner,
                         resolved_by_index=self.resolved_by_index,
                     ),
                 )

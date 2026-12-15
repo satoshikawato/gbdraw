@@ -31,8 +31,9 @@ from gbdraw.api.prepared import (
     PreparedResourceIdentity,
     register_prepared_resource_value,
 )
-from gbdraw.api.request_render import CurrentRequestArtifacts, build_request_diagram
+from gbdraw.api.request_render import CurrentRequestArtifacts, build_request_diagram, plan_request
 from gbdraw.api.requests import GenBankInputSource, LinearDiagramRequest, RecordInput
+from gbdraw.features.overrides import FeatureOverride
 
 _PROTEINS = ("MKLV" * 10, "MATG" * 12, "MSRE" * 9)
 
@@ -171,6 +172,51 @@ def test_a_repeat_render_reuses_the_protein_analysis_and_its_display_marks(
     assert any(entry["display"] for entry in expected.losat_cache_entries)
     assert _reply(cold) == _reply(expected)
     assert _reply(warm) == _reply(expected)
+
+
+def test_a_label_edit_keeps_the_protein_extraction_and_the_comparison_stages(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The protein extraction reads only the Feature visibility edits (OV-3733):
+    a label text edit on a CDS rebuilds the edited record's drawing only, and
+    the drawing equals one made without a cache."""
+
+    monkeypatch.setattr(protein_colinearity_module, "run_losatp_blastp", _fake_losatp)
+    request, identities = _request("similarity_groups", tmp_path)
+    searched, _ = _render(request, None)
+    artifacts = CurrentRequestArtifacts(
+        losat_cache_entries=tuple(
+            {**entry, "display": False, "filename": ""}
+            for entry in searched.losat_cache_entries
+            if entry.get("kind") == "raw-losat"
+        ),
+        protein_identity_manifest=searched.protein_identity_manifest,
+    )
+    monkeypatch.setattr(protein_colinearity_module, "run_losatp_blastp", _no_search)
+    cds = next(
+        entry.biological_feature_id
+        for entry in plan_request(request).provenance[0].source_feature_catalog or ()
+        if entry.feature_type == "CDS"
+    )
+
+    def labelled(**label: str) -> LinearDiagramRequest:
+        edit = FeatureOverride("record-0", cds, label_visibility="on", **label)
+        return replace(request, options=replace(request.options, feature_overrides=(edit,)))
+
+    cache = PreparedBiologicalInputCache()
+    shown, shown_metrics = _render(labelled(), artifacts, cache, identities)
+    edited, edited_metrics = _render(labelled(label_text="EDITED_LABEL"), artifacts, cache, identities)
+
+    assert shown_metrics["renderStageBuild:protein_extraction"] == 1
+    built = {name.removeprefix("renderStageBuild:") for name in edited_metrics if name.startswith("renderStageBuild:")}
+    assert built == {"record_content"}, sorted(built)
+    for stage in ("protein_extraction", "protein_analysis", "comparison_rows"):
+        assert edited_metrics[f"renderStageHit:{stage}"] == 1, stage
+    drawing = edited.drawing.tostring()
+    assert "EDITED_LABEL" in drawing and drawing != shown.drawing.tostring()
+    expected, _ = _render(labelled(label_text="EDITED_LABEL"), artifacts)
+    assert drawing == expected.drawing.tostring()
 
 
 def test_a_stored_collinearity_result_reuses_its_projection_and_the_comparison_stages(

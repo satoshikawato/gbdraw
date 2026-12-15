@@ -38,6 +38,7 @@ import {
   reconcileMountedResult
 } from '../../gbdraw/web/js/services/svg-result-ingestion.js';
 import { PAINT_SLICE } from '../../gbdraw/web/js/services/drawing/paint.js';
+import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
 import { sessionSourceFactsOf } from '../../gbdraw/web/js/services/session-drawings-upgrade.js';
 import { LEGEND_ORDER_RECORD, stripResultBaseAttributes } from '../../gbdraw/web/js/services/result-paint-bases.js';
 import {
@@ -403,6 +404,166 @@ test('current-worker EMPTY admission of a document reply sanitizes each new piec
   assert.deepEqual(JSON.parse(JSON.stringify(committed)), { name: 'diagram.svg', content: committed.content });
 });
 
+// OV-3737: a committed Result holds its text once. Its segments are slices of
+// its content, not a second copy of the same characters: the heap a Result
+// keeps after admission is about its text's length, not twice it. After an R1
+// write (the mounted root's text written into the Result, as the preview
+// runtime's writeResultContent does) the mounted Result holds the written text
+// and, once more, the text it was admitted with: the preview shows that markup
+// until its next render, and the segments a later Generate reuses are slices
+// of it, so they add nothing. The app's release unmounts the entry it mounted
+// (releaseActiveResult unmounts its runtime's Result), whose text is still the
+// admitted one, so the runtime keeps that text after the unmount too, until
+// the written Result is mounted again; the checks below measure that and the
+// states after it.
+test('a committed document Result holds its text once, not again in its segments, also after an R1 write', async () => {
+  const { setFlagsFromString } = await import('node:v8');
+  const { runInNewContext } = await import('node:vm');
+  setFlagsFromString('--expose-gc');
+  const collectGarbage = runInNewContext('gc');
+  // Three groups of 4 MiB of ASCII each: one byte per character in the heap.
+  const children = ['a', 'b', 'c'].map((letter) => `<text>${letter.repeat(4 * 1024 * 1024)}</text>`);
+  const textLength = joinedDocument(children).length;
+  // The text the R1 write puts in, a flat string made before the first reading.
+  const written = [joinedDocument(children), '<!-- edited -->'].join('');
+  const settledHeap = () => {
+    // The engine keeps the subject of the last RegExp match (the admitted
+    // text, after the admission's checks); a match on a short string lets it go.
+    /reset/.exec('reset');
+    collectGarbage();
+    collectGarbage();
+    return process.memoryUsage().heapUsed;
+  };
+  const before = settledHeap();
+  let entry = admitDocument(documentReply(children), undefined, { sanitize: (value) => value }).value[0];
+  const afterAdmission = settledHeap() - before;
+  assert.equal(entry.content.length, textLength);
+  assert.equal(entry[SEGMENTS].size, 3);
+  assert.ok(afterAdmission < 1.2 * textLength, `a Result of ${textLength} characters holds ${afterAdmission} bytes`);
+
+  const mounted = entry;
+  assert.equal(markCommittedSvgResultMounted(mounted), true);
+  entry = { ...entry, content: written };
+  const afterWrite = settledHeap() - before;
+  assert.equal(getCommittedSvgContent(entry).length, textLength, 'the preview keeps the markup it shows');
+  assert.equal(entry[SEGMENTS].size, 3);
+  assert.ok(afterWrite < 1.2 * textLength, `mounted, besides the written text, the Result holds ${afterWrite} bytes`);
+
+  assert.equal(markCommittedSvgResultUnmounted(mounted), true);
+  const afterUnmount = settledHeap() - before;
+  assert.equal(getCommittedSvgContent(entry), written);
+  assert.ok(afterUnmount < 1.2 * textLength, `unmounted, besides the written text, the Result holds ${afterUnmount} bytes`);
+});
+
+// The heap a Result's admitted text keeps once nothing but its segments holds
+// it, read in a single-threaded process (helpers/single-threaded-check.mjs).
+// Two documents: three groups of 4 MiB of ASCII (one byte per character in the
+// heap), all segments; and the same with a raw <defs> piece of 4 MiB, which no
+// segment holds (the segments are 0.75 of the text). Each step runs in a
+// function of its own on one holder, so no temporary of a test frame keeps a
+// text alive. A reading is the memory held besides the inputs and the written
+// text, as a multiple of the text: the heap and the external strings (Node
+// keeps a string decoded from bytes outside the heap); dev's form, whose segments were copies of
+// their own, held the segments there. The bound is the segments plus 0.1 of
+// the text: above the engine's own share (under 0.01 here) and below the 0.25
+// that slices of the whole text add on the second document.
+const RAW_DEFS_LENGTH = 4 * 1024 * 1024;
+const HELD_TEXT_MARGIN = 0.1;
+const mutatingPlan = () => ({
+  kind: 'MUTATING',
+  operationsByResult: [{ ...createEmptySvgMutationPlan(1).operationsByResult[0], callerTransforms: [() => true] }]
+});
+// The app's order of calls (app/preview-runtime.js): the preview mounts the
+// shown entry; an R1 write replaces the entry while History keeps the one
+// before it; the release unmounts the entry it mounted.
+const HELD_TEXT_STEPS = {
+  admit: (h) => { h.shown = admitDocument(h.reply(), undefined, { sanitize: (value) => value }).value[0]; },
+  admitMutated: (h) => {
+    h.shown = admitDocument(h.reply(), undefined, { sanitize: (value) => value }, mutatingPlan()).value[0];
+  },
+  mount: (h) => { h.mounted = h.shown; markCommittedSvgResultMounted(h.mounted); },
+  write: (h) => { h.history = h.shown; h.shown = { ...h.shown, content: h.written }; },
+  unmount: (h) => { markCommittedSvgResultUnmounted(h.mounted); h.mounted = null; },
+  releaseHistory: (h) => { h.history = null; },
+  duplicate: (h) => { [h.copy] = admitResultCopies([h.shown]); },
+  releaseSource: (h) => { h.shown = null; h.history = null; },
+  mountCopy: (h) => { h.mounted = h.copy; markCommittedSvgResultMounted(h.mounted); }
+};
+const heldTextReadings = async (rawLength, steps) => {
+  const h = { shown: null, mounted: null, history: null, copy: null, segments: 0 };
+  ((holder) => {
+    const children = ['a', 'b', 'c'].map((letter) => `<text>${letter.repeat(4 * 1024 * 1024)}</text>`);
+    const rawText = rawLength ? `<defs><style>${'x'.repeat(rawLength)}</style></defs>` : '<defs><clipPath id="c"/></defs>';
+    holder.reply = () => {
+      const reply = documentReply(children);
+      reply.document.pieces[0] = { kind: 'raw', text: rawText };
+      return reply;
+    };
+    // The engine makes a joined string flat at its first read: a first reply
+    // does that to the children texts before the readings.
+    holder.reply();
+    holder.written = [joinedDocument(children), rawText, '<!-- edited -->'].join('');
+  })(h);
+  const settledHeap = () => {
+    /reset/.exec('reset');
+    globalThis.gc();
+    globalThis.gc();
+    const { heapUsed, external } = process.memoryUsage();
+    return heapUsed + external;
+  };
+  await new Promise((resolve) => { setImmediate(resolve); });
+  const before = settledHeap();
+  const readings = [];
+  for (const step of steps) {
+    HELD_TEXT_STEPS[step](h);
+    if (step.startsWith('admit')) {
+      h.segments = [...h.shown[SEGMENTS].values()].reduce((sum, segment) => sum + segment.sanitized.length, 0) / h.written.length;
+    }
+    readings.push({ step, held: (settledHeap() - before) / h.written.length });
+  }
+  return { segments: h.segments, readings };
+};
+const heldTextCheck = (name, check) => test(name, async () => {
+  if (isSingleThreadedCheck(name)) {
+    await check();
+    return;
+  }
+  const child = runSingleThreadedCheck(import.meta.url, name, [
+    '--test-reporter=tap', `--test-name-pattern=^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`
+  ]);
+  assert.equal(child.status, 0, child.output);
+  assert.match(child.output, /^# pass 1$/m, child.output);
+});
+
+// A Generate whose plan applies editor operations commits the serialized root;
+// nothing else holds the sanitized text, so its segments are texts of their own.
+heldTextCheck('a Generate that applies editor operations holds its segments, not the sanitized text besides them', async () => {
+  for (const rawLength of [0, RAW_DEFS_LENGTH]) {
+    const { segments, readings } = await heldTextReadings(rawLength, ['admitMutated', 'mount', 'unmount']);
+    for (const { step, held } of readings) {
+      assert.ok(held < segments + HELD_TEXT_MARGIN, `raw ${rawLength}, after ${step}: ${held.toFixed(3)} of the text held, segments ${segments.toFixed(3)}`);
+    }
+  }
+});
+
+// After a write, once the written Result is mounted again (a Result switch away
+// and back) or a Duplicate of it outlives its source, and History has let go
+// of the step before the write, the admitted text has no holder but the segments.
+heldTextCheck('a written Result mounted again or duplicated keeps no more of its admitted text than its segments', async () => {
+  const scenarios = [
+    ['admit', 'mount', 'write', 'unmount', 'releaseHistory', 'mount', 'unmount'],
+    ['admit', 'mount', 'write', 'unmount', 'mount', 'releaseHistory', 'unmount'],
+    ['admit', 'mount', 'write', 'unmount', 'duplicate', 'releaseSource', 'mountCopy']
+  ];
+  for (const rawLength of [0, RAW_DEFS_LENGTH]) {
+    for (const steps of scenarios) {
+      const { segments, readings } = await heldTextReadings(rawLength, steps);
+      const { held } = readings.at(-1);
+      assert.ok(held < segments + HELD_TEXT_MARGIN, `raw ${rawLength}, ${steps.join(' ')}: ${held.toFixed(3)} of the text held, segments ${segments.toFixed(3)}`);
+    }
+  }
+});
+
 test('a warm Generate sanitizes only the children texts the page does not hold', () => {
   const calls = { calls: 0 };
   const fake = sanitizer(calls);
@@ -421,8 +582,12 @@ test('a warm Generate sanitizes only the children texts the page does not hold',
   assert.equal(metricTotal(metrics, 'svgSanitizedPieceCount'), 1);
   assert.equal(metricTotal(metrics, 'svgMemoHitCount'), 1);
   assert.equal(warm.content, fake.sanitize(joinedDocument(retitled)));
-  // The unchanged segment is the same object in both Results; the old title's is gone.
-  assert.equal(warm[SEGMENTS].get(revisionOf(COLD_CHILDREN[0])), cold[SEGMENTS].get(revisionOf(COLD_CHILDREN[0])));
+  // The unchanged segment keeps its sanitized text (it was not sanitized again)
+  // and is the warm Result's own slice, so it keeps nothing of the cold Result
+  // alive (OV-3737); the old title's is gone.
+  const unchanged = warm[SEGMENTS].get(revisionOf(COLD_CHILDREN[0]));
+  assert.equal(unchanged.sanitized, cold[SEGMENTS].get(revisionOf(COLD_CHILDREN[0])).sanitized);
+  assert.notEqual(unchanged, cold[SEGMENTS].get(revisionOf(COLD_CHILDREN[0])));
   assert.deepEqual([...warm[SEGMENTS].keys()], retitled.map(revisionOf));
 
   // A start-tag-only edit (a moved group) holds every children text.
@@ -449,6 +614,23 @@ test('a mutated document Result keeps the segments of what Python wrote', () => 
   );
   assert.equal(committed.content.startsWith('<svg'), true);
   assert.equal(committed[SEGMENTS].get(revisionOf(COLD_CHILDREN[1])).sanitized, '<text>title µ</text>');
+});
+
+// The segments of a mutated Result are texts of their own, decoded from their
+// bytes: each is the sanitized text it was, a leading U+FEFF and characters
+// outside the BMP included.
+test('a mutated document Result keeps each segment text as the sanitizer gave it', () => {
+  const children = [...COLD_CHILDREN, '<text>𝔤 é 😀</text>'];
+  // Each segment text the sanitizer gives starts with U+FEFF.
+  const marked = { sanitize: (value) => sanitizer({ calls: 0 }).sanitize(value).replace(/<(path|text)\b/g, '\uFEFF<$1') };
+  const { value: [sliced] } = admitDocument(documentReply(children), undefined, marked);
+  const { value: [owned] } = admitDocument(documentReply(children), undefined, marked, mutatingPlan());
+  assert.notEqual(owned.content, sliced.content);
+  assert.deepEqual(
+    [...owned[SEGMENTS].values()].map((segment) => segment.sanitized),
+    children.map((child) => marked.sanitize(child))
+  );
+  assert.deepEqual([...owned[SEGMENTS].values()], [...sliced[SEGMENTS].values()]);
 });
 
 test('a document reply that does not match the held snapshot or its wrapper fails at result admission', () => {
@@ -862,7 +1044,7 @@ test('the Legend owner shows a row by its drawn name and reads which typed names
   const owner = createLegendEntryActions({
     state: {
       results: { value: [] }, svgContainer: { value: { querySelector: () => mounted } },
-      displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] },
+      displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] }, ruleMatchingPending: { value: false },
       originalLegendOrder: { value: [] }, originalLegendColors: { value: {} },
       activeDrawing: () => ({ manualSpecificRules: ['#112233', '#445566'].map((color) => ({ feat: 'CDS', qual: 'gene', val: color, color, cap: 'Shared' })) })
     },
@@ -900,7 +1082,7 @@ test('the Legend owner finds the row a typed name names, by its key', async () =
   const owner = createLegendEntryActions({
     state: {
       results: { value: [] }, svgContainer: { value: { querySelector: () => mounted } },
-      displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] },
+      displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] }, ruleMatchingPending: { value: false },
       originalLegendOrder: { value: [] }, originalLegendColors: { value: {} },
       activeDrawing: () => ({ manualSpecificRules: [], legendEntries, deletedLegendEntries: { value: [] }, legendColorOverrides: {} })
     },
@@ -2284,7 +2466,7 @@ test('a Legend row stroke reaches the features in the row, whatever color the ro
     legendFills: [{ caption: 'CDS', color: '#7b2cbf' }],
     legendStrokes: [{
       caption: 'CDS', strokeColor: '#e63946', strokeWidth: null,
-      reach: { listedIds: [], namedIds: [], ownStrokeIds: [], featureRows: () => [['f0001', key]] }
+      reach: { listedIds: [], namedIds: [], ownStrokes: new Map(), featureRows: () => [['f0001', key]] }
     }]
   });
   reconcileMountedResult(mounted, operations({ key: 'CDS' }), { domains });
@@ -2555,7 +2737,7 @@ test('a Legend swatch of fill none is still the row\'s swatch, and live fills af
   reconcileMountedResult(svg, legendOperations({
     legendStrokes: [{
       caption: 'CDS', strokeColor: '#e63946', strokeWidth: 2,
-      reach: { listedIds: [], namedIds: [], ownStrokeIds: [], featureRows: () => [] }
+      reach: { listedIds: [], namedIds: [], ownStrokes: new Map(), featureRows: () => [] }
     }]
   }), { domains });
   assert.equal(legendSwatch(cds()).getAttribute('stroke'), '#e63946', 'a live stroke after none reaches the swatch');
@@ -2906,4 +3088,126 @@ test('a stroke on a rule row committed live reaches its features, and the popup 
   show({});
   assert.deepEqual(strokedIds(live), ['n1', 'n2'], 'without its own stroke, n1 shows the row\'s');
   assert.equal(legendStrokeRowKey(pythonLegendRows(live), 'Complex I'), 'Complex I', 'the popup reads the row the executor strokes by');
+});
+
+// D-62 (OV-4370): a feature's own stroke edit wins over its Legend row's
+// stroke field by field: the row gives each feature the fields its own edit
+// does not set. a1 sets only a width, a2 only a color, a3 both, a4 none; a5
+// is in no stroked row (Load reads Python's block stroke from it). The live
+// preview, Generate's admission and a Load of the saved Result agree, and Load
+// records Python's value of every field the Result shows edited.
+test('a feature\'s own stroke edit wins over its Legend row\'s field by field, live, at Generate and after Load', () => {
+  const figure = ownRowFigure('#54bcf8', ['CDS'], [
+    ['a1', 'CDS', 'g1'], ['a2', 'CDS', 'g2'], ['a3', 'CDS', 'g3'], ['a4', 'CDS', 'g4'], ['a5', 'rRNA', 'r1', '#7cecd5']
+  ]);
+  const admission = figure.admit();
+  const features = recordGeneMatches(admission, []);
+  const keyOf = (id) => featureOverrideKey(features.find((feature) => feature.svg_id === id));
+  const featureStrokeOverrides = {
+    [keyOf('a1')]: { strokeWidth: 4 },
+    [keyOf('a2')]: { strokeColor: '#2a9d8f' },
+    [keyOf('a3')]: { strokeColor: '#111111', strokeWidth: 5 }
+  };
+  const edits = {
+    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color: '#54bcf8' }], originalLegendOrder: ['CDS'],
+    legendStrokeOverrides: { CDS: { strokeColor: '#e63946', strokeWidth: 3 } }, featureStrokeOverrides
+  };
+  const domains = ['featureStrokes', 'legendStrokes'];
+  const strokes = (svg) => svg.querySelectorAll('[data-gbdraw-feature-id]')
+    .map((element) => [element.id, element.getAttribute('stroke'), Number(element.getAttribute('stroke-width'))]);
+  const expected = [['a1', '#e63946', 4], ['a2', '#2a9d8f', 3], ['a3', '#111111', 5], ['a4', '#e63946', 3], ['a5', 'gray', 0.5]];
+  const live = parseSvgText(figure.content);
+  const livePreview = { domains, paletteColors: {}, drawnTracks: [], drawnContext: null, features };
+  reconcileMountedResult(live, compileDirectEditorMutationPlan({ catalogAdmission: admission, ...edits, livePreview }).operationsByResult[0], { domains });
+  assert.deepEqual(strokes(live), expected, 'live');
+  const [admitted] = admitCurrentGeneratedResults(normalizeGenerationResponse({
+    results: figure.results, metadata: {}, featureCatalog: figure.catalog
+  }), {
+    catalogAdmission: admission,
+    mutationPlan: compileDirectEditorMutationPlan({ catalogAdmission: admission, ...edits }),
+    sanitizer: { sanitize: (value) => value },
+    parser: SVG_TEXT_PARSER
+  });
+  assert.deepEqual(strokes(parseSvgText(getCommittedSvgContent(admitted))), expected, 'Generate');
+  // A Load of the saved Result, then the edits removed: every field returns to Python's.
+  const saved = serializeNode(live).replace(/ data-gbdraw-base-[a-z-]+="[^"]*"/g, '');
+  const results = [{ name: 'diagram.svg', content: saved }];
+  const loaded = admitFeatureCatalog(figure.catalog, results, { adopt: true, mode: 'linear' });
+  const plan = createSavedResultPlan(results, loaded, {
+    featureColorOverrides: {}, featureStrokeOverrides, legendEntries: edits.legendEntries, legendColorOverrides: {},
+    legendStrokeOverrides: edits.legendStrokeOverrides, originalLegendColors: {}, originalLegendOrder: ['CDS'],
+    rules: [], mode: 'linear', resultsRecordPythonPaint: false
+  });
+  const svg = parseSvgText(saved);
+  plan.operationsByResult[0].callerTransforms.forEach((transform) => transform(svg));
+  assert.deepEqual(strokes(svg), expected, 'as saved');
+  reconcileMountedResult(svg, compileDirectEditorMutationPlan({
+    catalogAdmission: loaded, legendEntries: edits.legendEntries, originalLegendOrder: ['CDS'], livePreview
+  }).operationsByResult[0], { domains });
+  assert.deepEqual(strokes(svg), ['a1', 'a2', 'a3', 'a4', 'a5'].map((id) => [id, 'gray', 0.5]), 'Load recorded each shown field');
+});
+
+// Two Legend rows that both reach a feature (each lists it, as an older
+// Session's rows can) stroke it in the compile's order of styled rows, a row
+// with a Legend color first: each later row's field wins. The feature popup
+// shows the same (tests/web/feature-color-actions.test.mjs).
+test('two Legend rows that reach one feature stroke it in the compile\'s row order, field by field', () => {
+  const figure = ownRowFigure('#54bcf8', ['CDS', 'rRNA'], [['a1', 'CDS', 'g1'], ['r1', 'rRNA', 'r1', '#7cecd5']]);
+  const admission = figure.admit();
+  const features = recordGeneMatches(admission, []);
+  const domains = ['legendFills', 'featureStrokes', 'legendStrokes'];
+  const strokeOf = (svg) => {
+    const element = svg.querySelectorAll('[data-gbdraw-feature-id]').find((each) => each.id === 'a1');
+    return [element.getAttribute('stroke'), Number(element.getAttribute('stroke-width'))];
+  };
+  const legendEntries = ['CDS', 'rRNA'].map((key) => ({ caption: key, originalCaption: key, color: '#54bcf8', featureIds: ['a1'] }));
+  const legendStrokeOverrides = { rRNA: { strokeWidth: 5 }, CDS: { strokeColor: '#e63946', strokeWidth: 3 } };
+  for (const [legendColorOverrides, expected, order] of [
+    [{}, ['#e63946', 3], 'rRNA, then CDS'],
+    [{ CDS: '#54bcf8' }, ['#e63946', 5], 'CDS (its Legend color first), then rRNA']
+  ]) {
+    const live = parseSvgText(figure.content);
+    reconcileMountedResult(live, compileDirectEditorMutationPlan({
+      catalogAdmission: admission, legendEntries, originalLegendOrder: ['CDS', 'rRNA'], legendStrokeOverrides, legendColorOverrides,
+      livePreview: { domains, paletteColors: {}, drawnTracks: [], drawnContext: null, features }
+    }).operationsByResult[0], { domains });
+    assert.deepEqual(strokeOf(live), expected, order);
+  }
+  // An own stroke width on a1 together with two rows that both set a color
+  // (D-67): a1 keeps its width and takes the color of the later row, live, at
+  // Generate and after a Load, which records the color it shows in the same
+  // row order. The feature popup shows the same
+  // (feature-color-actions.test.mjs, 'an own width and two rows').
+  const featureStrokeOverrides = { [featureOverrideKey(features.find((feature) => feature.svg_id === 'a1'))]: { strokeWidth: 4 } };
+  const coloredRows = { rRNA: { strokeColor: '#7b2cbf', strokeWidth: 5 }, CDS: { strokeColor: '#e63946', strokeWidth: 3 } };
+  for (const [legendColorOverrides, expected, order] of [
+    [{}, ['#e63946', 4], 'own width, rRNA, then CDS'],
+    [{ CDS: '#54bcf8' }, ['#7b2cbf', 4], 'own width, CDS, then rRNA']
+  ]) {
+    const edits = { legendEntries, originalLegendOrder: ['CDS', 'rRNA'], legendStrokeOverrides: coloredRows, legendColorOverrides, featureStrokeOverrides };
+    const live = parseSvgText(figure.content);
+    const livePreview = { domains, paletteColors: {}, drawnTracks: [], drawnContext: null, features };
+    reconcileMountedResult(live, compileDirectEditorMutationPlan({ catalogAdmission: admission, ...edits, livePreview }).operationsByResult[0], { domains });
+    assert.deepEqual(strokeOf(live), expected, `${order}: live`);
+    const [admitted] = admitCurrentGeneratedResults(normalizeGenerationResponse({
+      results: figure.results, metadata: {}, featureCatalog: figure.catalog
+    }), {
+      catalogAdmission: admission,
+      mutationPlan: compileDirectEditorMutationPlan({ catalogAdmission: admission, ...edits }),
+      sanitizer: { sanitize: (value) => value },
+      parser: SVG_TEXT_PARSER
+    });
+    assert.deepEqual(strokeOf(parseSvgText(getCommittedSvgContent(admitted))), expected, `${order}: Generate`);
+    const results = [{ name: 'diagram.svg', content: serializeNode(live).replace(/ data-gbdraw-base-[a-z-]+="[^"]*"/g, '') }];
+    const loaded = admitFeatureCatalog(figure.catalog, results, { adopt: true, mode: 'linear' });
+    const svg = parseSvgText(results[0].content);
+    createSavedResultPlan(results, loaded, {
+      featureColorOverrides: {}, featureStrokeOverrides, legendEntries, legendColorOverrides, legendStrokeOverrides: coloredRows,
+      originalLegendColors: {}, originalLegendOrder: ['CDS', 'rRNA'], rules: [], mode: 'linear', resultsRecordPythonPaint: false
+    }).operationsByResult[0].callerTransforms.forEach((transform) => transform(svg));
+    reconcileMountedResult(svg, compileDirectEditorMutationPlan({
+      catalogAdmission: loaded, legendEntries, originalLegendOrder: ['CDS', 'rRNA'], livePreview
+    }).operationsByResult[0], { domains });
+    assert.deepEqual(strokeOf(svg), ['gray', 0.5], `${order}: Load recorded each shown field`);
+  }
 });

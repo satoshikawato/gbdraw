@@ -83,10 +83,14 @@ export const WORK_ALLOWLIST = [
   // features in the row, and an edit of the fills can change them or the
   // row's key, so every display of the fills also shows the strokes (OV-1985,
   // OV-1986). A feature's row is read from its rule matches, and Python draws
-  // no Legend row stroke: each rerender below prepares the matches of the
-  // rules it draws on the features of the catalog it admits, before its
-  // commit strokes them (one `evaluateRules`), so the edit after a rerender
-  // finds them prepared and asks for none.
+  // no Legend row stroke: a rerender that brings a new feature catalog
+  // prepares the matches of the rules it draws on the features of the
+  // catalog it admits, before its commit strokes them (one `evaluateRules`),
+  // so the edit after it finds them prepared and asks for none. A label text
+  // or Label visibility edit leaves the catalog as it was: Python sends none
+  // and the page keeps the catalog it holds, whose features keep the matches
+  // they have (a match belongs to a feature and a rule's content), so its
+  // rerender admits no catalog and asks for no matches.
   { kind: 'Legend row color (no rule)', stages: ['legendFills'], compiles: 1, requests: [], run: (page) => legendRowColor(page, 'tRNA', '#7b2cbf') },
   // The step restores the user's Legend color of a row of Python's, which only the color overrides
   // hold (the row's record holds none): Legend fills.
@@ -160,12 +164,12 @@ export const WORK_ALLOWLIST = [
     // OV-200 (U2BFIX2 review M1): only Python decides whether the label text
     // fits, so the table asks for the rerender; its one label follow places
     // the labels too, so one reflow runs (Auto Reflow on). Requests: the
-    // table and the visibility rule's matches on the catalog Generate drew;
-    // the rerender's rules are Python's captions already (OV-238), and it
-    // prepares their matches on the catalog it admits (the held Legend row
-    // stroke).
+    // table, the visibility rule's matches on the catalog Generate drew, and
+    // the rerender. The rerender's rules are Python's captions already
+    // (OV-238), and it keeps Generate's catalog, whose features hold the
+    // color rule matches the held Legend row stroke reads.
     kind: 'Feature Edits TSV load (Embedded Only)', stages: ['visibility'], compiles: 1,
-    requests: ['readFeatureOverrideTable', 'evaluateRules', 'evaluateRules', 'render'],
+    requests: ['readFeatureOverrideTable', 'evaluateRules', 'render'],
     before: async (page) => {
       await generateEmbeddedOnly(page);
       await page.evaluate(() => { window.__GBDRAW_APP__.autoLabelReflowEnabled = true; });
@@ -175,18 +179,19 @@ export const WORK_ALLOWLIST = [
   {
     // A label a table hides needs no fit decision: no rerender (Auto Reflow
     // off). The table keeps the label text it loaded before. Requests: the
-    // table, and the visibility rule matches on the catalog the rerender
-    // drew; the rerender prepared the color rule matches there.
+    // table only. The catalog is still Generate's, whose features hold the
+    // visibility rule matches the load before found.
     kind: 'Feature Edits TSV load, label Off (Embedded Only)', stages: ['visibility'], compiles: 1,
-    requests: ['readFeatureOverrideTable', 'evaluateRules'],
+    requests: ['readFeatureOverrideTable'],
     before: (page) => page.evaluate(() => { window.__GBDRAW_APP__.autoLabelReflowEnabled = false; }),
     run: (page) => loadFeatureEdits(page, [[embeddedLabelFeatures[0], '', 'dup edited'], [embeddedLabelFeatures[1], 'off', '']])
   },
   {
     // The rerender decides the fit; its rules are Python's captions already
-    // (OV-238). It prepares their matches on the catalog it admits, which the
-    // held Legend row stroke reads to stroke the features of its row.
-    kind: 'popup label text (Embedded Only)', stages: [], compiles: 0, requests: ['evaluateRules', 'render'],
+    // (OV-238). It keeps the catalog, whose features hold the matches the held
+    // Legend row stroke reads to stroke the features of its row: no request
+    // but the rerender.
+    kind: 'popup label text (Embedded Only)', stages: [], compiles: 0, requests: ['render'],
     run: (page) => popupEdit(page, embeddedLabelFeatures[0], { labelText: 'dup' })
   },
   // U3a (R14-8): the Legend edits. A row's edits show live in one compile; a

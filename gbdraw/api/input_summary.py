@@ -18,7 +18,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal, TypedDict
@@ -41,6 +41,7 @@ from gbdraw.layout.linear import RecordCaptionsLeftOut
 from gbdraw.layout.linear_wrap import LinearWrapSummary
 from gbdraw.linear_comparison import ComparisonTableTally
 from gbdraw.mode_profiles import OneCircleOmission, OneCircleRefusedInput
+from gbdraw.render.group_content import DrawnScaleMarksThinned
 
 from .record_planning import ResolvedRecordProvenance
 
@@ -55,6 +56,7 @@ InputWarningCode = Literal[
     "feature_outside_record",
     "record_captions_overlap",
     "one_circle_input_not_drawn",
+    "scale_marks_thinned",
 ]
 NO_DRAWABLE_FEATURES: InputWarningCode = "no_drawable_features"
 COMPARISON_ROWS_FILTERED_OUT: InputWarningCode = "comparison_rows_filtered_out"
@@ -66,8 +68,11 @@ FEATURE_OUTSIDE_RECORD: InputWarningCode = "feature_outside_record"
 _FEATURES_OUTSIDE_RECORD_NAMED = 3
 RECORD_CAPTIONS_OVERLAP: InputWarningCode = "record_captions_overlap"
 ONE_CIRCLE_INPUT_NOT_DRAWN: InputWarningCode = "one_circle_input_not_drawn"
+SCALE_MARKS_THINNED: InputWarningCode = "scale_marks_thinned"
 # Warnings of inputs drawn in full: the Web does not head them "Part of the input was not drawn".
-INPUT_WARNINGS_OF_DRAWN_INPUT: frozenset[InputWarningCode] = frozenset({COMPARISON_RECORD_ID_REPEATED})
+INPUT_WARNINGS_OF_DRAWN_INPUT: frozenset[InputWarningCode] = frozenset(
+    {COMPARISON_RECORD_ID_REPEATED, SCALE_MARKS_THINNED}
+)
 
 _THRESHOLD_WORDING: dict[ComparisonThresholdName, tuple[str, str, str]] = {
     # name: (relation of a left-out row, threshold name, unit)
@@ -122,8 +127,9 @@ class RecordInputSummary:
     left_off_circle_under_bp: int | None = None
     # The features left out because they do not fit in the source record (``fit_features_to_record``).
     features_outside_record: tuple[FeatureOutsideRecord, ...] = ()
-    # For a record that leaves features out, the identity of its source record (``source_record_subject``), which
-    # the whole record and its crops share, so they warn once about those features; empty for any other record.
+    # For a record that leaves features out, or whose source record draws its scale marks wider apart than asked in
+    # one of its drawn records, the identity of its source record (``source_record_subject``), which the whole record
+    # and its crops share, so they warn once about those features and those marks; empty for any other record.
     source_subject: tuple[str, ...] = ()
 
     @property
@@ -140,12 +146,8 @@ class InputWarning:
     # The input it concerns, by identity: a record's place in its files (in the drawing when it has no file; for the
     # features left out of a record with no file, the content of its source record), a comparison table's place
     # among the Result's comparisons, a region annotation set's ID, a comparison sequence file's path. A Result and a
-    # run each give one warning of a code per input.
+    # run each give a warning once; one input gives one warning per text (``_unsaid``).
     subject: tuple[str, ...]
-
-
-# A warning of one input (``InputWarning.code``, ``InputWarning.subject``): what a batch logs once.
-InputWarningKey = tuple[InputWarningCode, tuple[str, ...]]
 
 
 @dataclass(frozen=True)
@@ -163,6 +165,9 @@ class InputSummary:
     record_captions_left_out: tuple[RecordCaptionsLeftOut, ...] = ()
     # The inputs records on one circle do not draw (``gbdraw.api.options.one_circle_omissions``), in input order.
     one_circle_omitted: tuple[OneCircleOmission, ...] = ()
+    # The drawn records, and the scale ruler, whose scale marks the drawing draws wider apart than asked
+    # (``drawn_scale_marks_thinned``).
+    scale_marks_thinned: tuple[DrawnScaleMarksThinned, ...] = ()
 
 
 class InputWarningPayload(TypedDict):
@@ -360,6 +365,36 @@ def summarize_inputs(
     )
 
 
+def with_scale_marks_thinned(
+    summary: InputSummary,
+    records: Sequence[SeqRecord],
+    provenance: Sequence[ResolvedRecordProvenance],
+    thinned: Sequence[DrawnScaleMarksThinned],
+) -> InputSummary:
+    """``summary`` (of the drawn ``records``, aligned with their ``provenance``) with the scale marks its drawing
+    draws wider apart than asked: each drawn record of a source record they concern carries the identity of that
+    source record (``source_record_subject``), so the whole record and its windows warn once, and the warning knows
+    whether the source record has more than one drawn record."""
+
+    if not thinned:
+        return summary
+    digests: dict[int, str] = {}
+    subjects = [
+        record.source_subject
+        or source_record_subject(records[record.record_index], provenance[record.record_index], digests)
+        for record in summary.records
+    ]
+    concerned = {subjects[item.record_index] for item in thinned if item.record_index is not None}
+    return replace(
+        summary,
+        records=tuple(
+            replace(record, source_subject=subject) if subject in concerned else record
+            for record, subject in zip(summary.records, subjects)
+        ),
+        scale_marks_thinned=tuple(thinned),
+    )
+
+
 def _count(value: int, noun: str, plural: str | None = None) -> str:
     return f"{value:,} {noun}" if value == 1 else f"{value:,} {plural or noun + 's'}"
 
@@ -401,8 +436,52 @@ def _file_record_subject(source_record_index: int, region: str, source_paths: Se
     return (str(source_record_index), region, *source_paths)
 
 
-def _record_label(record: RecordInputSummary) -> str:
-    return f"Record {record.record_id} ({record.source_name})"
+def _record_label(record: RecordInputSummary, *, place: bool = False) -> str:
+    """The record's ID and file; with ``place``, also its place in the drawing, as a comparison names its records."""
+    return f"Record {f'#{record.record_index + 1} ' if place else ''}{record.record_id} ({record.source_name})"
+
+
+@dataclass(frozen=True)
+class _LabelledWarning:
+    """A warning before its line is chosen: the label the reader sees, the same label naming the warned item's place
+    in the drawing (a drawn record, a comparison table), the text after the label, and the input it is about."""
+
+    code: InputWarningCode
+    label: str
+    placed_label: str
+    text: str
+    subject: tuple[str, ...]
+
+
+def _named_apart(warnings: Sequence[_LabelledWarning]) -> Iterator[InputWarning]:
+    """Each warning, its line naming its place where the warnings of its label are about more than one (input, text)
+    pair: then two lines never read the same for two inputs (two drawn records of one file or one record in memory,
+    two tables of one name), nor two lines of one label read otherwise without saying which is which. The place is
+    decided by the label the reader sees. One input whose warnings read the same (one file given twice, two windows
+    of one record) keeps its line without a place and gives it once (``_unsaid``)."""
+
+    said_of: dict[str, set[tuple[tuple[str, ...], str]]] = {}
+    for warning in warnings:
+        said_of.setdefault(warning.label, set()).add((warning.subject, warning.text))
+    for warning in warnings:
+        label = warning.placed_label if len(said_of[warning.label]) > 1 else warning.label
+        yield InputWarning(warning.code, label + warning.text, warning.subject)
+
+
+def _record_warnings(
+    code: InputWarningCode,
+    records: Sequence[RecordInputSummary],
+    subject: Callable[[RecordInputSummary], tuple[str, ...]],
+    text: Callable[[RecordInputSummary], str],
+) -> Iterator[InputWarning]:
+    """The warning of each of ``records``: its label, then its ``text``, about its input ``subject``, each naming
+    its place in the drawing where lines of its label would not say which drawn record they are for
+    (``_named_apart``)."""
+
+    return _named_apart([
+        _LabelledWarning(code, _record_label(record), _record_label(record, place=True), text(record), subject(record))
+        for record in records
+    ])
 
 
 def _record_line(record: RecordInputSummary) -> str:
@@ -434,17 +513,23 @@ def _record_line(record: RecordInputSummary) -> str:
     return line + "."
 
 
-def _comparison_label(table: ComparisonTableTally, records: Sequence[RecordInputSummary]) -> str:
+def _comparison_label(
+    table: ComparisonTableTally, records: Sequence[RecordInputSummary], *, position: int | None = None
+) -> str:
+    """The table's name and record pair; with ``position``, also its place among the drawing's comparisons, as a
+    drawn record's label names its place (``_record_label``)."""
+
     def endpoint(index: int) -> str:
         record_id = records[index].record_id if index < len(records) else ""
         return f"record #{index + 1} {record_id}".rstrip()
 
     pair = f"{endpoint(table.query_record_index)} and {endpoint(table.subject_record_index)}"
+    place = "" if position is None else f" #{position + 1}"
     if table.protein_matches:
-        return f"Protein comparison of {pair}"
+        return f"Protein comparison{place} of {pair}"
     if table.source_name:
-        return f"Comparison table {table.source_name} ({pair})"
-    return f"Comparison of {pair}"
+        return f"Comparison table{place} {table.source_name} ({pair})"
+    return f"Comparison{place} of {pair}"
 
 
 def _threshold_text(item: ComparisonThresholdTally) -> str:
@@ -522,67 +607,115 @@ def _feature_outside_record_text(feature: FeatureOutsideRecord) -> str:
     return f"{feature.feature_type} {feature.location}" + (f" ({feature.name})" if feature.name else "")
 
 
-def _features_outside_record_warning(record: RecordInputSummary) -> InputWarning:
-    """One warning per source record that names the features left out of it, the first few by name."""
+def _features_outside_record_text(record: RecordInputSummary) -> str:
+    """The warning text after the record's label that names the features left out of it, the first few by name. A
+    whole record and its windows read the same; a record drawn circular, which reads a part past its end over its
+    origin, may leave out fewer than the same record drawn linear."""
 
     features = record.features_outside_record
     named = [_feature_outside_record_text(feature) for feature in features[:_FEATURES_OUTSIDE_RECORD_NAMED]]
     if len(features) > len(named):
         named.append(f"and {len(features) - len(named):,} more")
     verb = "does" if len(features) == 1 else "do"
-    return InputWarning(
-        FEATURE_OUTSIDE_RECORD,
-        f"{_record_label(record)}: left out {_count(len(features), 'feature')} that {verb} not fit in the record's "
-        f"{record.source_length:,} bp: {', '.join(named)}.",
-        # The source record's identity, so the whole record and its windows warn once.
-        record.source_subject,
+    return (
+        f": left out {_count(len(features), 'feature')} that {verb} not fit in the record's "
+        f"{record.source_length:,} bp: {', '.join(named)}."
     )
 
 
-def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
-    """The reasons the drawing shows nothing of a record, of a comparison table, of a region annotation set, or of an
-    input records on one circle do not draw, and the comparison files whose hover and span export name some records ambiguously: one per input and code, so one
-    file given twice warns once."""
+def _scale_marks_thinned_warnings(summary: InputSummary) -> Iterator[InputWarning]:
+    """The warnings of scale marks drawn wider apart than asked: one of the ruler, and one per source record, so the
+    whole record and its windows warn once. A source record with more than one drawn record (windows, or the record
+    drawn twice) names the drawn region of each interval, so the warning is true of every drawn record of it; the
+    interval asked is the plan's one scale interval."""
 
-    warnings = [
-        InputWarning(
-            NO_DRAWABLE_FEATURES,
-            f"{_record_label(record)} has no feature to draw: {_no_feature_reason(record)}.",
-            _record_subject(record),
+    drawn_records = Counter(record.source_subject for record in summary.records if record.source_subject)
+    # subject: (label, interval asked, the drawn intervals with their regions, or with None when none is named)
+    by_subject: dict[tuple[str, ...], tuple[str, int, set[tuple[tuple[int, int] | None, int]]]] = {}
+    for item in summary.scale_marks_thinned:
+        subject: tuple[str, ...]
+        region: tuple[int, int] | None = None
+        if item.record_index is None:
+            subject, label = ("scale ruler",), "The scale ruler"
+        else:
+            record = summary.records[item.record_index]
+            subject, label = record.source_subject, f"{_record_label(record)}: the scale"
+            if drawn_records[subject] > 1:
+                region = record.region or (1, record.drawn_length)
+        by_subject.setdefault(subject, (label, item.marks.asked, set()))[2].add((region, item.marks.drawn))
+    for subject, (label, asked, drawn) in by_subject.items():
+        intervals = " and ".join(
+            f"every {interval:,} bp" + (f" in {_region_text(region)}" if region is not None else "")
+            for region, interval in sorted(drawn, key=lambda pair: (pair[0] or (0, 0), pair[1]))
         )
-        for record in summary.records
-        # A stack without a features track draws none by request, and one circle leaves a short record out (its
-        # line says so); the inputs are not the reason.
-        if record.features_track and record.left_off_circle_under_bp is None and record.drawn_features == 0
-    ]
-    warnings.extend(
-        _features_outside_record_warning(record)
-        for record in summary.records
-        # A record one circle leaves out draws nothing; its line says so.
-        if record.features_outside_record and record.left_off_circle_under_bp is None
-    )
+        yield InputWarning(
+            SCALE_MARKS_THINNED,
+            f"{label} draws its marks {intervals}, not every {asked:,} bp, so that neighbouring marks keep a gap of "
+            "one mark width.",
+            subject,
+        )
+
+
+def _comparison_warnings(summary: InputSummary) -> Iterator[_LabelledWarning]:
+    """The warning of each comparison table that draws no match, before ``_named_apart`` chooses its line."""
+
     for position, table in enumerate(summary.comparisons):
         tally = table.tally
-        label = _comparison_label(table, summary.records)
         # A Linear comparison is one input by its place among the Result's comparisons: two tables of one base name
         # and one record pair are two inputs (the summary keeps the base name only).
         table_subject = (
             "comparison", str(position), table.source_name or "", str(table.query_record_index),
             str(table.subject_record_index),
         )
+        code: InputWarningCode
         if table.protein_matches and tally.rows_kept == 0:
-            warnings.append(InputWarning(COMPARISON_TABLE_EMPTY, f"{label} has no protein match to draw.", table_subject))
+            code, text = COMPARISON_TABLE_EMPTY, " has no protein match to draw."
         elif tally.rows_read == 0:
-            warnings.append(
-                InputWarning(COMPARISON_TABLE_EMPTY, f"{label} has no rows, so no match is drawn.", table_subject)
-            )
+            code, text = COMPARISON_TABLE_EMPTY, " has no rows, so no match is drawn."
         elif tally.rows_kept == 0:
-            warnings.append(InputWarning(
-                COMPARISON_ROWS_FILTERED_OUT,
-                f"{label}: the thresholds leave out all {_count(tally.rows_read, 'row')}, so no match is drawn: "
-                + "; ".join(_threshold_text(item) for item in tally.thresholds) + ".",
-                table_subject,
-            ))
+            code, text = COMPARISON_ROWS_FILTERED_OUT, (
+                f": the thresholds leave out all {_count(tally.rows_read, 'row')}, so no match is drawn: "
+                + "; ".join(_threshold_text(item) for item in tally.thresholds) + "."
+            )
+        else:
+            continue
+        yield _LabelledWarning(
+            code,
+            _comparison_label(table, summary.records),
+            _comparison_label(table, summary.records, position=position),
+            text,
+            table_subject,
+        )
+
+
+def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
+    """The reasons the drawing shows nothing of a record, of a comparison table, of a region annotation set, or of an
+    input records on one circle do not draw, and the comparison files whose hover and span export name some records
+    ambiguously: each once (``_unsaid``), so one file given twice warns once."""
+
+    warnings = list(_record_warnings(
+        NO_DRAWABLE_FEATURES,
+        [
+            record for record in summary.records
+            # A stack without a features track draws none by request, and one circle leaves a short record out (its
+            # line says so); the inputs are not the reason.
+            if record.features_track and record.left_off_circle_under_bp is None and record.drawn_features == 0
+        ],
+        _record_subject,
+        lambda record: f" has no feature to draw: {_no_feature_reason(record)}.",
+    ))
+    warnings.extend(_record_warnings(
+        FEATURE_OUTSIDE_RECORD,
+        # A record one circle leaves out draws nothing; its line says so.
+        [
+            record for record in summary.records
+            if record.features_outside_record and record.left_off_circle_under_bp is None
+        ],
+        # The source record's identity, so the whole record and its windows warn once.
+        lambda record: record.source_subject,
+        _features_outside_record_text,
+    ))
+    warnings.extend(_named_apart(list(_comparison_warnings(summary))))
     warnings.extend(
         InputWarning(
             ANNOTATION_SET_NOT_DRAWN,
@@ -610,16 +743,20 @@ def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
         )
         for row in summary.record_captions_left_out
     )
-    return tuple(_first_per_input(warnings, set()))
+    warnings.extend(_scale_marks_thinned_warnings(summary))
+    return tuple(_unsaid(warnings, set()))
 
 
-def _first_per_input(warnings: Iterable[InputWarning], seen: set[InputWarningKey]) -> Iterator[InputWarning]:
-    """The warnings of inputs not in ``seen``, by code and input, each added to it: one warning per input."""
+def _unsaid(warnings: Iterable[InputWarning], said: set[InputWarning]) -> Iterator[InputWarning]:
+    """The warnings of ``warnings`` not in ``said``, each added to it: the one rule of a repeat, inside a Result and
+    across a run's Results. A warning is left out only when one of the same code, input and text was given: one file
+    given twice, or one comparison file every Result reads, warns once; one input whose drawn records or figures
+    read otherwise (a record drawn circular and linear, or at two scales) warns of each; two inputs whose warnings
+    read alike (two files of one base name) each warn."""
 
     for warning in warnings:
-        key: InputWarningKey = (warning.code, warning.subject)
-        if key not in seen:
-            seen.add(key)
+        if warning not in said:
+            said.add(warning)
             yield warning
 
 
@@ -635,22 +772,20 @@ def log_one_circle_omissions(summary: InputSummary) -> None:
         logger.warning("%s", item.message)
 
 
-def log_input_warnings(summary: InputSummary, *, warned: set[InputWarningKey] | None = None) -> None:
+def log_input_warnings(summary: InputSummary, *, warned: set[InputWarning] | None = None) -> None:
     """Write the summary's warnings as WARNING lines (the Python API's ``draw_circular`` and ``draw_linear``), but
     those of the inputs one circle does not draw, which :func:`log_one_circle_omissions` wrote.
 
-    ``warned`` holds the warnings the earlier Results of a batch wrote, by code and
-    input: a warning of an input they share (one comparison file every Result
-    reads) is written once, and the new ones join it. Two inputs whose warnings
-    read alike (two files of one base name) are each written.
+    ``warned`` holds the warnings the earlier Results of a batch wrote: a warning a later Result repeats is written
+    once, and the new ones join it (``_unsaid``).
     """
 
-    for warning in _first_per_input(input_warnings(summary), set() if warned is None else warned):
+    for warning in _unsaid(input_warnings(summary), set() if warned is None else warned):
         if warning.code != ONE_CIRCLE_INPUT_NOT_DRAWN:
             logger.warning("%s", warning.message)
 
 
-def log_input_summary(summary: InputSummary, *, warned: set[InputWarningKey] | None = None) -> None:
+def log_input_summary(summary: InputSummary, *, warned: set[InputWarning] | None = None) -> None:
     """Write the summary as CLI INFO lines and its warnings as WARNING lines, each of a batch once (``warned``)."""
 
     for line in input_summary_lines(summary):
@@ -747,7 +882,6 @@ __all__ = [
     "InputSummaryPayload",
     "InputWarning",
     "InputWarningCode",
-    "InputWarningKey",
     "InputWarningPayload",
     "LinearWrapPayload",
     "NO_DRAWABLE_FEATURES",
@@ -757,6 +891,7 @@ __all__ = [
     "RecordInputSummary",
     "RecordPayload",
     "RegionPayload",
+    "SCALE_MARKS_THINNED",
     "input_summary_lines",
     "input_summary_payload",
     "input_warnings",
@@ -766,5 +901,6 @@ __all__ = [
     "source_names_by_file",
     "source_record_subject",
     "summarize_inputs",
+    "with_scale_marks_thinned",
     "with_source_names",
 ]

@@ -415,7 +415,7 @@ class _Repair:
             first_geometry.shape.parts
             and second_geometry.shape.parts
             and aabbs_touch(first_geometry.box, second_geometry.box)
-            and shapes_overlap(first_geometry.shape.parts, second_geometry.shape.parts, touching=True)
+            and shapes_overlap(first_geometry.shape.parts, second_geometry.shape.parts)
         ):
             found.append(("overlap", low, high))
         if (

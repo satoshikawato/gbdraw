@@ -117,10 +117,9 @@ assert.equal(
   getFeatureSelectionScope({
     fileIdx: 2,
     record_idx: 3,
-    record_id: 'raw-record',
-    displayRecordId: 'display-record'
+    record_id: 'raw-record'
   }),
-  '2::3::display-record'
+  '2::3::raw-record'
 );
 
 const selected = new FakeElement('gbdraw-feature-selected retained');

@@ -151,6 +151,16 @@ def test_read_feature_visibility_file_not_found_raises_input_file_error() -> Non
         read_feature_visibility_file("tests/test_inputs/does_not_exist.feature_table.tsv")
 
 
+def test_read_feature_visibility_file_not_utf8_is_refused_as_unreadable(tmp_path: Path) -> None:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    table = tmp_path / "feature_visibility.tsv"
+    table.write_bytes(b"rec1\tCDS\tgene\t^gene\xff$\toff\n")
+    with pytest.raises(ParseError, match=f"^Table {re.escape(str(table))} could not be read:") as caught:
+        read_feature_visibility_file(str(table))
+    assert serialize_web_error(caught.value, operation="generate", stage="request-validation")["code"] == "INPUT_UNREADABLE"
+
+
 def test_compile_feature_visibility_rules_skips_header_and_normalizes_actions() -> None:
     df = _visibility_df(
         [

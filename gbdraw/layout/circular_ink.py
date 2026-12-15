@@ -19,7 +19,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ..svg.circular_arcs import position_angles_rad
-from .circular import RadialBand
+from .circular import LAYOUT_EPSILON, RadialBand
 from .spatial import Aabb
 
 # Rays through a box are this far apart at most, in turns of the circle (0.25 degrees).
@@ -132,29 +132,41 @@ class CircularInkPolygon:
     def box(cls, box: Aabb) -> CircularInkPolygon:
         return cls(((box.min_x, box.min_y), (box.max_x, box.min_y), (box.max_x, box.max_y), (box.min_x, box.max_y)))
 
-    def spans(self, turns: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        angles = position_angles_rad(turns)
-        dx, dy = np.cos(angles), np.sin(angles)
+    @cached_property
+    def _edges(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Each edge's outward normal (one row per edge) and that normal's dot product with the edge's start."""
+
         points = np.asarray(self.points, dtype=float)
         centroid = points.mean(axis=0)
-        entry = np.zeros(turns.shape)
-        exit_ = np.full(turns.shape, np.inf)
+        normals, limits = [], []
         for index in range(len(points)):
             p0, p1 = points[index], points[(index + 1) % len(points)]
             normal = np.array([p1[1] - p0[1], p0[0] - p1[0]])
             if float(np.dot(normal, centroid - p0)) > 0.0:
                 normal = -normal
-            # Inside: normal . (t * d - p0) <= 0, so t * (normal . d) <= normal . p0.
-            along = normal[0] * dx + normal[1] * dy
-            limit = float(np.dot(normal, p0))
-            safe = np.where(np.abs(along) < 1e-12, 1.0, along)
-            bound = limit / safe
-            exit_ = np.where(along > 1e-12, np.minimum(exit_, bound), exit_)
-            entry = np.where(along < -1e-12, np.maximum(entry, bound), entry)
-            outside = (np.abs(along) <= 1e-12) & (limit < 0.0)
-            exit_ = np.where(outside, -np.inf, exit_)
+            normals.append(normal)
+            limits.append(float(np.dot(normal, p0)))
+        return np.array(normals, dtype=float).reshape(-1, 2), np.array(limits, dtype=float)
+
+    def spans(self, turns: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        angles = position_angles_rad(turns)
+        dx, dy = np.cos(angles), np.sin(angles)
+        normals, limits = self._edges
+        # Inside: normal . (t * d - p0) <= 0, so t * (normal . d) <= normal . p0; one row per edge.
+        along = normals[:, :1] * dx + normals[:, 1:] * dy
+        limit = limits[:, None]
+        bound = limit / np.where(np.abs(along) < 1e-12, 1.0, along)
+        entry = np.maximum(0.0, np.where(along < -1e-12, bound, 0.0).max(axis=0, initial=0.0))
+        exit_ = np.where(along > 1e-12, bound, np.inf).min(axis=0, initial=np.inf)
+        exit_ = np.where(((np.abs(along) <= 1e-12) & (limit < 0.0)).any(axis=0), -np.inf, exit_)
         missed = exit_ < entry
         return np.where(missed, np.inf, entry), np.where(missed, -np.inf, exit_)
+
+    @cached_property
+    def farthest_px(self) -> float:
+        """How far from the centre the polygon reaches: at one of its corners, as it is convex."""
+
+        return max(math.hypot(x, y) for x, y in self.points)
 
     @cached_property
     def nearest_px(self) -> float:
@@ -166,8 +178,17 @@ class CircularInkPolygon:
         return 0.0 if len(sides) == 1 else min(_segment_distance(p0, p1) for p0, p1 in edges)
 
     def ray_turns(self) -> NDArray[np.float64]:
+        return self._ray_turns
+
+    @cached_property
+    def _ray_turns(self) -> NDArray[np.float64]:
+        """The turn of the ray through each corner: measured once, as a mark's paint is asked about by each place a
+        label is tried at (``ink_meeting_band``)."""
+
         points = np.asarray(self.points, dtype=float)
-        return _turns_of(np.arctan2(points[:, 1], points[:, 0]))
+        turns = _turns_of(np.arctan2(points[:, 1], points[:, 0]))
+        turns.flags.writeable = False
+        return turns
 
 
 CircularInk: TypeAlias = CircularInkRing | CircularInkProfile | CircularInkPolygon
@@ -272,6 +293,80 @@ def stroke_meets_ink(start: tuple[float, float], end: tuple[float, float], half_
     return bool(np.any(np.maximum(stroke_inner, ink_inner) <= np.minimum(stroke_outer, ink_outer)))
 
 
+def stroke_radial_reach(start: tuple[float, float], end: tuple[float, float], half_width: float) -> tuple[float, float]:
+    """The radii a straight stroke from ``start`` to ``end`` (``half_width`` to each side) stays between: every
+    point of it is within ``half_width`` of the segment. A ring of paint outside them cannot meet the stroke
+    (``stroke_meets_ink``), so a caller may skip that test."""
+
+    farthest = max(math.hypot(*start), math.hypot(*end))
+    return _segment_distance(start, end) - half_width, farthest + half_width
+
+
+def ink_meeting_band(ink: CircularInk, start_turn: float, end_turn: float, band: RadialBand) -> RadialBand | None:
+    """Where ``ink`` paints within ``band`` on the rays from ``start_turn`` to ``end_turn`` (display turns, clockwise;
+    rays at most ``_RAY_STEP_TURNS`` apart and through each place the paint starts, ends or turns): from the nearest
+    to the farthest radius it paints on the rays that meet the band, or ``None`` when none does."""
+
+    # Paint that starts at or beyond the band's far edge meets it on no ray: it is not sampled.
+    if ink.nearest_px >= float(band.outer_px) - LAYOUT_EPSILON:
+        return None
+    # Paint that ends at or within the band's near edge on every ray (a polygon reaches farthest at a corner) meets
+    # it on none.
+    if isinstance(ink, CircularInkPolygon) and ink.farthest_px <= float(band.inner_px) + LAYOUT_EPSILON:
+        return None
+    edges = np.mod(ink.ray_turns() - start_turn, 1.0) + start_turn
+    if isinstance(ink, CircularInkRing):
+        # A ring paints its whole band on every ray of its arc: where it meets the band, it meets it from end to end,
+        # on a ray of the window whenever the window's ends or its own ends (the rays a meeting arc starts or ends
+        # on) are among them.
+        if not (ink.band.outer_px > float(band.inner_px) + LAYOUT_EPSILON):
+            return None
+        inner, _outer = ink.spans(np.mod(np.concatenate([[start_turn, end_turn], ink.ray_turns()[edges <= end_turn]]), 1.0))
+        return RadialBand(float(ink.band.inner_px), float(ink.band.outer_px)) if bool(np.isfinite(inner).any()) else None
+    count = max(3, int(math.ceil((end_turn - start_turn) / _RAY_STEP_TURNS)) + 1)
+    turns = np.mod(np.concatenate([np.linspace(start_turn, end_turn, count), edges[edges <= end_turn]]), 1.0)
+    inner, outer = ink.spans(turns)
+    # Paint that only touches the band (the gap a lane room keeps, up to rounding) does not meet it.
+    meets = (inner < float(band.outer_px) - LAYOUT_EPSILON) & (outer > float(band.inner_px) + LAYOUT_EPSILON)
+    if not meets.any():
+        return None
+    return RadialBand(float(inner[meets].min()), float(outer[meets].max()))
+
+
+def _turn_arc(ink: CircularInk) -> tuple[float, float] | None:
+    """The arc of rays ``ink`` paints on, as its first display turn and its length in turns, or ``None`` when it may
+    paint on every ray (a whole ring, a profile, a polygon around the centre)."""
+
+    if isinstance(ink, CircularInkRing):
+        length = ink.end_turn - ink.start_turn
+        return None if length >= 1.0 else (ink.start_turn % 1.0, length)
+    if isinstance(ink, CircularInkPolygon) and ink.nearest_px > 0.0:
+        # A convex polygon clear of the centre spans less than half a turn, between its corners' rays.
+        turns = ink.ray_turns()
+        relative = np.mod(turns - turns[0] + 0.5, 1.0) - 0.5
+        return float((turns[0] + relative.min()) % 1.0), float(relative.max() - relative.min())
+    return None
+
+
+class InkArcs:
+    """``inks`` with the arc of rays each paints on, to pick, without sampling them, those the rays of a window of
+    turns may meet (``ink_meeting_band`` then says where)."""
+
+    def __init__(self, inks: Sequence[CircularInk]) -> None:
+        self.inks = tuple(inks)
+        arcs = [_turn_arc(ink) for ink in self.inks]
+        self._starts = np.array([0.0 if arc is None else arc[0] for arc in arcs], dtype=float)
+        self._lengths = np.array([1.0 if arc is None else arc[1] for arc in arcs], dtype=float)
+
+    def near(self, start_turn: float, end_turn: float) -> list[int]:
+        """The indices of the inks whose arc shares a ray with the turns from ``start_turn`` to ``end_turn``."""
+
+        shared = (np.mod(self._starts - start_turn, 1.0) <= end_turn - start_turn) | (
+            np.mod(start_turn - self._starts, 1.0) <= self._lengths
+        )
+        return [int(index) for index in np.flatnonzero(shared)]
+
+
 def box_meets_ink(box: Aabb, inks: Sequence[CircularInk], *, threshold_px: float) -> bool:
     """Whether ``box`` (centred on the circle) reaches more than ``threshold_px`` into any of ``inks``."""
 
@@ -299,8 +394,11 @@ __all__ = [
     "CircularInkPolygon",
     "CircularInkProfile",
     "CircularInkRing",
+    "InkArcs",
     "box_meets_ink",
+    "ink_meeting_band",
     "paint_shows",
     "stroke_meets_ink",
     "stroke_pad_px",
+    "stroke_radial_reach",
 ]

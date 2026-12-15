@@ -1975,6 +1975,16 @@ export const cancelDrainReply = (id) => {
   return error === null ? { type: 'cancel', id, ok: true } : { type: 'cancel', id, ok: true, error };
 };
 
+// The step after each message, once its reply is posted: Python collects what
+// the request left and freezes the rest, so the collections inside the next
+// request walk only that request's objects (gbdraw/web_support/worker_heap.py).
+// It never runs inside initializeRuntime, so a memory snapshot holds no frozen
+// objects. Its errors, like the step's, go nowhere: the queue drops them, as it
+// drops the step's own when a message comes before the runtime has booted.
+const settleHeap = () => {
+  callJsonHelper(runtime.pyodide, 'settle_web_worker_heap', []);
+};
+
 // The drain after a Cancel, once the operation in flight has ended: the
 // interrupt and then Python's cancel flag are cleared, so the next request
 // runs; the page sends none before this answer.
@@ -2005,4 +2015,5 @@ self.onmessage = (event) => {
     return;
   }
   enqueue(() => handleWorkerMessage(data));
+  enqueue(settleHeap);
 };

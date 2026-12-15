@@ -1070,27 +1070,31 @@ export const RunBlockedReason = {
 };
 
 /**
- * The lines a preview notice shows at most, its "and {count} more" line included (OV-3495: one LOSATP run of a
- * record against 60 contigs warned of 56 record pairs without a match, and the notice pushed the figure out of view).
+ * The lines a notice shows at most, its "and {count} more" line included (OV-3495: one LOSATP run of a record against
+ * 60 contigs warned of 56 record pairs without a match, and the notice pushed the figure out of view; OV-4420: a preset
+ * listed 78 color rules in the app notice).
  */
 export const NOTICE_LINE_LIMIT = 4;
 
-// The lines of a preview notice (OV-3495, OV-3562): the input summary's warnings, the skipped annotation rows, the
-// comparison rows placed by position. It shows the first lines through its default slot (`{ line }`) and "and
-// {count} more", which opens the rest in a box of its own height. The notice is an atomic live region: lines added
-// inside it read the whole notice again, so the box of the rest, which enters the accessibility tree when it opens,
-// is a region of its own with aria-live off. The summary stays in the notice's live region.
+// The lines of a notice (OV-3495, OV-3562, OV-4420): the preview's notices (the input summary's warnings, the skipped
+// annotation rows, the comparison rows placed by position) and the app notice's items. It shows the first lines
+// through its default slot (`{ line }`) and "and {count} more", which opens the rest in a box of its own height. With
+// `list`, the first lines and the rest are each a bulleted list, whose items the slot writes as `<li>`. The notice is
+// an atomic live region: lines added inside it read the whole notice again, so the box of the rest, which enters the
+// accessibility tree when it opens, is a region of its own with aria-live off. The summary stays in the notice's live
+// region.
 export const NoticeLines = {
-  props: { lines: { type: Array, required: true } },
-  /** @param {{ lines: readonly unknown[] }} props */
+  props: { lines: { type: Array, required: true }, list: { type: Boolean, default: false } },
+  /** @param {{ lines: readonly unknown[], list: boolean }} props */
   setup(props) {
-    const list = computed(() => limitedList(props.lines, NOTICE_LINE_LIMIT));
-    return { list, moreLine };
+    const parts = computed(() => limitedList(props.lines, NOTICE_LINE_LIMIT));
+    const group = computed(() => (props.list ? { tag: 'ul', class: 'mt-1 list-disc space-y-0.5 ps-4' } : { tag: 'div', class: '' }));
+    return { parts, group, moreLine };
   },
-  template: `<template v-for="(line, index) in list.shown" :key="index"><slot :line="line"></slot></template>
-<details v-if="list.rest.length" data-notice-lines-rest>
-  <summary class="cursor-pointer font-medium">{{ moreLine(list.rest.length) }}</summary>
-  <div class="max-h-40 overflow-y-auto" data-notice-lines-box aria-live="off"><template v-for="(line, index) in list.rest" :key="index"><slot :line="line"></slot></template></div>
+  template: `<component :is="group.tag" :class="group.class"><template v-for="(line, index) in parts.shown" :key="index"><slot :line="line"></slot></template></component>
+<details v-if="parts.rest.length" data-notice-lines-rest>
+  <summary class="cursor-pointer font-medium">{{ moreLine(parts.rest.length) }}</summary>
+  <component :is="group.tag" :class="['max-h-40 overflow-y-auto', group.class]" data-notice-lines-box aria-live="off"><template v-for="(line, index) in parts.rest" :key="index"><slot :line="line"></slot></template></component>
 </details>`
 };
 

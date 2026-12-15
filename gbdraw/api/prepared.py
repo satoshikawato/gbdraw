@@ -105,6 +105,9 @@ class _PreparedCacheEntry:
     # Render stages only: the build number in its cache (step 3a). A hit
     # keeps it; a rebuild gets a new one, never reused within a cache.
     build_id: int = 0
+    # Render stages only: whether the key takes a resolved record itself
+    # (``key_names_record``), so an equal key that hits need not walk.
+    names_record: bool = False
 
 
 # The fifth layer holds render-stage results (gbdraw.render_stages). Its stamp
@@ -986,6 +989,9 @@ class PreparedBiologicalInputCache:
         entry = self._entry(_RENDER_STAGE_LAYER, key, transaction)
         if entry is None:
             return None
+        if type(key) is RenderStageKey and key.facts is None:
+            # An equal key's walk: a later key that takes this hit's result reads it.
+            key.facts = _KeyFacts(entry.resource_identities, entry.names_record)
         used = transaction.used[_RENDER_STAGE_LAYER]
         used.add(key)
         used.update(entry.inner_keys)
@@ -1011,6 +1017,7 @@ class PreparedBiologicalInputCache:
             retained_bytes=0,
             inner_keys=inner_keys,
             build_id=next(self._build_ids),
+            names_record=key_names_record(key),
         )
         transaction.used[_RENDER_STAGE_LAYER].add(key)
 
@@ -1193,18 +1200,68 @@ def _new_cache_epoch() -> str | None:
         return None
 
 
+@dataclass(frozen=True)
+class _KeyFacts:
+    """What one walk of a render-stage key finds: the resource identities it
+    names (their removal evicts it) and whether it takes a resolved record."""
+
+    resource_identities: frozenset[PreparedResourceIdentity]
+    names_record: bool
+
+
+class RenderStageKey(tuple[Hashable, ...]):
+    """A render-stage key: equal to, and hashed like, the plain tuple; it walks
+    itself once (``_key_facts``), so a key that takes another stage's result
+    reads that stage's facts instead of walking its key again."""
+
+    facts: _KeyFacts | None
+
+    def __new__(cls, items: Iterable[Hashable]) -> RenderStageKey:
+        key = super().__new__(cls, items)
+        key.facts = None
+        return key
+
+
+def _key_facts(key: Hashable) -> _KeyFacts:
+    """Walk ``key`` once: a ``RenderStageKey`` keeps its facts, and a stage key
+    nested in it (another stage's result it takes) gives its own."""
+
+    if type(key) is RenderStageKey and key.facts is not None:
+        return key.facts
+    identities: set[PreparedResourceIdentity] = set()
+    names_record = False
+    # Each item with whether it is reached through tuples outside an identity:
+    # only there does an identity count as one the key takes itself.
+    pending: list[tuple[object, bool]] = [(key, True)]
+    while pending:
+        item, own = pending.pop()
+        if isinstance(item, PreparedResourceIdentity):
+            identities.add(item)
+        elif type(item) is RenderStageKey and item is not key:
+            nested = _key_facts(item)
+            identities.update(nested.resource_identities)
+            # Reached outside an identity, its own record names count here too.
+            names_record = names_record or (own and nested.names_record)
+        elif isinstance(item, tuple):
+            if own and len(item) == 2 and item[0] == "identity":
+                identity = item[1]
+                if isinstance(identity, tuple) and identity and identity[0] == RECORD_IDENTITY_TAG:
+                    names_record = True
+                pending.append((identity, False))
+            else:
+                pending.extend((child, own) for child in item)
+        elif isinstance(item, (list, frozenset)):
+            pending.extend((child, False) for child in item)
+    facts = _KeyFacts(frozenset(identities), names_record)
+    if type(key) is RenderStageKey:
+        key.facts = facts
+    return facts
+
+
 def _key_resource_identities(key: Hashable) -> frozenset[PreparedResourceIdentity]:
     """Collect the resource identities a key names, so their removal evicts it."""
 
-    identities: set[PreparedResourceIdentity] = set()
-    pending: list[object] = [key]
-    while pending:
-        item = pending.pop()
-        if isinstance(item, PreparedResourceIdentity):
-            identities.add(item)
-        elif isinstance(item, (tuple, list, frozenset)):
-            pending.extend(item)
-    return frozenset(identities)
+    return _key_facts(key).resource_identities
 
 
 def key_names_record(key: Hashable) -> bool:
@@ -1214,18 +1271,7 @@ def key_names_record(key: Hashable) -> bool:
     not count: that stage read the record, this one reads its result.
     """
 
-    pending: list[object] = [key]
-    while pending:
-        item = pending.pop()
-        if not isinstance(item, tuple):
-            continue
-        if len(item) == 2 and item[0] == "identity":
-            identity = item[1]
-            if isinstance(identity, tuple) and identity and identity[0] == RECORD_IDENTITY_TAG:
-                return True
-            continue
-        pending.extend(item)
-    return False
+    return _key_facts(key).names_record
 
 
 def mark_record_touched(transaction: _PreparedCacheTransaction) -> None:

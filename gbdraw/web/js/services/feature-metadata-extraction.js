@@ -7,10 +7,32 @@ import { inputContentBlob } from './file-content-cache.js';
 /** @import { FileLike } from './session-resource-backing.js' */
 
 /**
- * A feature as the Python extraction returns it: JSON keyed by field name. It is
- * also the row type of the app state's `extractedFeatures` and `biologicalFeatures`
- * (state.js), which hold these rows or the catalog admission's projections of them.
- * @typedef {Record<string, unknown>} ExtractedFeature
+ * The text fields of a feature that the Features list, its search and the color actions read
+ * (`ColorFeature`). Python's extraction (`extract_features_from_records_payload`) writes each as text, and a
+ * catalog biological row keeps them when they are not empty; every writer of either (the extraction, the catalog
+ * writer, the Interactive SVG fallback) writes them as text or leaves them out, so the type rests on its producers
+ * and no reader checks it.
+ * @typedef {object} FeatureLabelFields
+ * @property {string} [type]
+ * @property {string} [product]
+ * @property {string} [gene]
+ * @property {string} [locus_tag]
+ * @property {string} [note] At most 50 characters.
+ * @property {string} [protein_id]
+ * @property {string} [gene_id]
+ * @property {string} [old_locus_tag]
+ */
+
+/**
+ * A feature row of the app state's `extractedFeatures` and `biologicalFeatures` (state.js). The two producers
+ * differ in their other fields, read by name: a row of Python's extraction (the Worker payload, numbered by
+ * `normalizeBiologicalFeature`) and a row the catalog admission projects (`CatalogFeatureProjection` in
+ * feature-catalog.js). Both write the label fields as text and the stable identity fields as text; only a
+ * projection names its biological feature (`record_key`, `biological_feature_id`, text).
+ * @typedef {Record<string, unknown> & FeatureLabelFields & {
+ *   svg_id?: string, stable_svg_id?: string, stable_feature_id?: string,
+ *   record_key?: string, biological_feature_id?: string
+ * }} ExtractedFeature
  */
 /** @typedef {ExtractedFeature & { svg_id: string, stable_svg_id: string, stable_feature_id: string }} NormalizedFeature */
 
@@ -444,8 +466,8 @@ export const extractFeatureMetadataForPreview = async ({
     let allFeatures = [];
     /** @type {NormalizedFeature[]} */
     let allBiologicalFeatures = [];
-    /** @type {{ label: string, fileIdx: number, recordIdx: number }[]} */
-    const allRecordLabels = [];
+    /** @type {{ recordId: string, fileIdx: number, recordIdx: number }[]} */
+    const drawnRecords = [];
     for (let i = 0; i < linearSeqs.length; i += 1) {
       const seq = linearSeqs[i] || {};
       const featData = await readFeatureExtractionDataImpl({
@@ -480,7 +502,6 @@ export const extractFeatureMetadataForPreview = async ({
         const enriched = enrichFeature(feature, i) || feature;
         return normalizeBiologicalFeature(enriched, {
           fileIdx: i,
-          displayRecordId: `File ${i + 1}: ${feature.record_id}`,
           id: `file${i}_${feature.id}`
         });
       };
@@ -491,16 +512,17 @@ export const extractFeatureMetadataForPreview = async ({
       allBiologicalFeatures = allBiologicalFeatures.concat(biologicalFeatures);
 
       (featData.record_ids || []).forEach((rid, ridx) => {
-        allRecordLabels.push({ label: `File ${i + 1}: ${rid}`, fileIdx: i, recordIdx: ridx });
+        drawnRecords.push({ recordId: String(rid ?? ''), fileIdx: i, recordIdx: ridx });
       });
     }
 
     return {
       extractedFeatures: allFeatures,
       biologicalFeatures: allBiologicalFeatures,
-      featureRecordIds: allRecordLabels.map((record) => record.label),
+      // Each drawn record's ID; the Features list names the records (`featureRecordLabels` in state.js).
+      featureRecordIds: drawnRecords.map((record) => record.recordId),
       /** @type {FeatureRecordInput[]} The drawn records in order. */
-      featureRecordInputs: allRecordLabels.map(({ fileIdx, recordIdx }) => ({ fileIdx, recordIdx })),
+      featureRecordInputs: drawnRecords.map(({ fileIdx, recordIdx }) => ({ fileIdx, recordIdx })),
       selectedFeatureRecordIdx: 0,
       errors
     };

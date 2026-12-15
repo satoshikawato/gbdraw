@@ -1,7 +1,7 @@
 // @ts-check
 /** @import { DefaultColorChange, DrawingState, LegendRenameRequest, WebState } from '../../state.js' */
 /** @import { KeptLegendRow, LegendCaption, LegendRow } from '../../services/drawing/paint.js' */
-/** @import { LegendRowReach, PythonLegendKey, RenderedFeatureId } from '../../services/legend-svg.js' */
+/** @import { PythonLegendKey, RenderedFeatureId, RowStroke, StrokeFieldsSet } from '../../services/legend-svg.js' */
 /** @import { LegendRowName } from '../../services/legend-row-names.js' */
 /** @import { ColorRuleLegendGroup, FeatureTypeColors, RuleLegendIntent, SpecificColorRule, SpecificRuleBuild } from '../../services/specific-color-rules.js' */
 /** @import { DrawnTrack } from '../../services/track-legend-rows.js' */
@@ -9,17 +9,19 @@
 import { displayedLegendRowColors, editLegendRow, LIVE_EDIT_DOMAINS, namedLegendCaption } from '../candidate-render.js';
 import { draftLegendRows } from '../../services/legend-draft-rows.js';
 import { reportRuleRunFailure } from '../rule-matching.js';
-import { ruleMatcher, ruleMatchesFeature } from '../../services/rule-matchers.js';
+import { isHashSpecificRule, ruleMatcher, ruleMatchesFeature } from '../../services/rule-matchers.js';
 import { appliedFeatureColorOf, appliedFeatureColors, appliedRuleFill, isTypeColorValue, resolveColorToHex } from '../../utils/color-utils.js';
 import { TYPE_COLOR_VALUE } from '../../contracts/schema.generated.js';
 import { getFeatureColorRuleHash, getFeatureHashCandidates } from '../../services/feature-utils.js';
 import { exactRegexValue, literalPatternText, namedFeatureInstance } from '../../services/feature-selector.js';
 import {
   drawnLegendRowStroke,
-  legendRowFeatureIds,
   legendRowKeys,
+  legendRowsFeatureStrokes,
   legendStrokeRowKey,
-  setsFeatureStroke
+  savedRowStroke,
+  strokeFieldsSet,
+  styledLegendCaptions
 } from '../../services/legend-svg.js';
 import {
   fillRecordOf,
@@ -366,8 +368,6 @@ const WITHOUT_HISTORY = (_label, fn) => fn();
 const normalizeColor = (value) => String(value || '').trim().toLowerCase();
 /** @param {unknown} left @param {unknown} right */
 const colorsMatch = (left, right) => normalizeColor(left) === normalizeColor(right);
-/** @param {ColorRule | null | undefined} rule */
-const isHashSpecificRule = (rule) => String(rule?.qual || '').toLowerCase() === 'hash';
 /** @param {Readonly<Record<string, unknown>> | null | undefined} object @param {string} key */
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object || {}, key);
 
@@ -616,20 +616,22 @@ export const createFeatureColorActions = ({
     };
   };
 
-  // The stroke a Legend row edit gives a feature without a stroke edit of its
-  // own, which the feature shows once its own edit is removed, as the executor
-  // draws it: a row reaches the features in it, by the row each feature is in
-  // (`legendRowFeatureIds`, `legendStrokeRowKey`, `drawnFeatureRowKeys`; OV-123, OV-288). The
-  // stroked rows are the compile's (`draftLegendRows`): a deleted row strokes
-  // nothing. Null when no row's stroke reaches it, also while the feature's row
-  // is not known (opening the popup prepares its matches).
+  // The part of its Legend rows' stroke a feature shows beside the fields its
+  // own stroke edit `own` sets, by the executor's rule
+  // (`legendRowsFeatureStrokes`, D-62): a row reaches the features in it, by
+  // the row each feature is in (`legendStrokeRowKey`, `drawnFeatureRowKeys`;
+  // OV-123, OV-288), the rows in the compile's order (`styledLegendCaptions`).
+  // The stroked rows are the compile's (`draftLegendRows`): a deleted row
+  // strokes nothing. Null when no row's stroke reaches it, also while the
+  // feature's row is not known (opening the popup prepares its matches).
   /**
    * @param {DrawingState} drawing
    * @param {ColorFeature} feature
    * @param {string} svgId
-   * @returns {{ strokeColor?: unknown, strokeWidth?: unknown } | null}
+   * @param {StrokeFieldsSet} own
+   * @returns {RowStroke | null}
    */
-  const legendRowStrokeOf = (drawing, feature, svgId) => {
+  const legendRowStrokeOf = (drawing, feature, svgId, own) => {
     const id = /** @type {RenderedFeatureId} */ (svgId);
     const edit = getFeatureOverride(drawing.featureColorOverrides, feature);
     const namedCaption = normalizeCaption(namedLegendCaption(edit, drawing.manualSpecificRules));
@@ -642,17 +644,17 @@ export const createFeatureColorActions = ({
     const featureRows = [/** @type {const} */ ([id, drawnFeatureRowKeys(context, {
       editRowOf: () => editLegendRow(edit, drawing.manualSpecificRules)
     }).keyOf(feature)])];
-    return Object.entries(drawing.legendStrokeOverrides).find(([caption]) => {
-      const row = rows.styledRow(caption);
-      if (!row) return false;
-      /** @type {LegendRowReach} */
-      const reach = {
-        listedIds: /** @type {RenderedFeatureId[]} */ (row.entry ? row.entry.featureIds : []),
-        namedIds: caption === namedCaption ? [id] : [],
-        ownStrokeIds: []
-      };
-      return legendRowFeatureIds(reach, legendStrokeRowKey(pythonRows, row.targetCaption), featureRows).reached.length > 0;
-    })?.[1] || null;
+    const ownStrokes = new Map([[id, own]]);
+    const { reached } = legendRowsFeatureStrokes([...styledLegendCaptions(Object.keys(drawing.legendColorOverrides), Object.keys(drawing.legendStrokeOverrides))].flatMap((caption) => {
+      const row = hasOwn(drawing.legendStrokeOverrides, caption) ? rows.styledRow(caption) : null;
+      return row ? [{
+        reach: { listedIds: /** @type {RenderedFeatureId[]} */ (row.entry ? row.entry.featureIds : []), namedIds: caption === namedCaption ? [id] : [], ownStrokes },
+        stroke: savedRowStroke(drawing.legendStrokeOverrides[caption]),
+        rowKey: legendStrokeRowKey(pythonRows, row.targetCaption),
+        featureRows
+      }] : [];
+    }));
+    return reached.find(({ renderedId }) => renderedId === id) ?? null;
   };
 
   // The listed row of a key (a feature's Legend item is its row's key).
@@ -1694,7 +1696,9 @@ export const createFeatureColorActions = ({
     return true;
   };
 
-  /** @param {DrawingState} drawing @param {string | null | undefined} strokeColor @param {unknown} strokeWidth */
+  // A popup stroke edit names only the field the user changed; the other is
+  // null, so it stays Python's or its Legend row's (OV-4370).
+  /** @param {DrawingState} drawing @param {string | null} strokeColor @param {number | null} strokeWidth */
   const requestClickedFeatureStrokeChange = (drawing, strokeColor, strokeWidth) => {
     const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
@@ -1702,9 +1706,8 @@ export const createFeatureColorActions = ({
     const feat = clickedFeature.value.feat;
     if (!feat) return false;
 
-    const normalizedStrokeColor = String(strokeColor || '').trim();
-    const normalizedStrokeWidth = normalizeStrokeWidthValue(strokeWidth);
-    if (!normalizedStrokeColor && normalizedStrokeWidth === null) return false;
+    const normalizedStrokeColor = String(strokeColor ?? '').trim() || null;
+    if (normalizedStrokeColor === null && strokeWidth === null) return false;
 
     const scope = getFeatureStyleScope(feat, popupLegendCaption());
     if (!scope) return false;
@@ -1714,12 +1717,12 @@ export const createFeatureColorActions = ({
         feat,
         scope,
         strokeColor: normalizedStrokeColor,
-        strokeWidth: normalizedStrokeWidth
+        strokeWidth
       });
       return false;
     }
 
-    return updateClickedFeatureStroke(drawing, normalizedStrokeColor, normalizedStrokeWidth);
+    return updateClickedFeatureStroke(drawing, normalizedStrokeColor, strokeWidth);
   };
 
   /** @param {DrawingState} drawing */
@@ -1736,11 +1739,10 @@ export const createFeatureColorActions = ({
     if (!overrideKey || !drawing.featureStrokeOverrides[overrideKey]) return false;
     // Without its own stroke edit, the feature shows its Legend row's stroke,
     // else the stroke Python drew.
-    const rowStroke = legendRowStrokeOf(drawing, feature, svgId);
+    const rowStroke = legendRowStrokeOf(drawing, feature, svgId, strokeFieldsSet(null));
     const drawn = drawnFeatureStroke(getFeatureElements(svg, svgId));
-    clickedFeature.value.strokeColor = String(rowStroke?.strokeColor || '').trim() || drawn.originalStrokeColor || '';
-    clickedFeature.value.strokeWidth = normalizeStrokeWidthValue(rowStroke?.strokeWidth)
-      ?? normalizeStrokeWidthValue(drawn.originalStrokeWidth) ?? '';
+    clickedFeature.value.strokeColor = rowStroke?.strokeColor || drawn.originalStrokeColor || '';
+    clickedFeature.value.strokeWidth = rowStroke?.strokeWidth ?? normalizeStrokeWidthValue(drawn.originalStrokeWidth) ?? '';
     clearFeatureStrokeOverride(drawing, feature, svgId);
     return true;
   };
@@ -1776,19 +1778,16 @@ export const createFeatureColorActions = ({
         recordFeatureStrokeOverride(drawing, feature, { strokeColor: normalizedValue, ...drawnFeatureStroke(elements) });
         return true;
       }
-      return requestClickedFeatureStrokeChange(drawing, value, clickedFeature.value.strokeWidth);
+      return requestClickedFeatureStrokeChange(drawing, value, null);
     }
     const key = featureStrokeKey(feature, clickedFeature.value.svg_id);
     const override = key ? drawing.featureStrokeOverrides[key] : null;
     if (!override || !hasOwn(override, 'strokeColor')) return false;
-    // Without a stroke edit of its own left, the feature shows its Legend row's stroke.
-    const rowStroke = setsFeatureStroke({ strokeWidth: override.strokeWidth })
-      ? null
-      : legendRowStrokeOf(drawing, feature, clickedFeature.value.svg_id);
     const { strokeColor: _removed, ...kept } = override;
     setFeatureStroke(drawing.slices.paint, key, hasOwn(kept, 'strokeWidth') ? kept : null);
-    clickedFeature.value.strokeColor = String(rowStroke?.strokeColor || '').trim()
-      || drawnFeatureStroke(elements).originalStrokeColor || '';
+    // The color is the Legend row's where the row's stroke reaches the feature, whatever width it keeps (D-62).
+    const rowStroke = legendRowStrokeOf(drawing, feature, clickedFeature.value.svg_id, strokeFieldsSet(kept));
+    clickedFeature.value.strokeColor = rowStroke?.strokeColor || drawnFeatureStroke(elements).originalStrokeColor || '';
     return true;
   };
 
@@ -1800,7 +1799,7 @@ export const createFeatureColorActions = ({
     if (!clickedFeature.value) return false;
     const normalizedStrokeWidth = normalizeStrokeWidthValue(value);
     if (normalizedStrokeWidth === null || normalizedStrokeWidth === normalizeStrokeWidthValue(clickedFeature.value.strokeWidth)) return false;
-    return requestClickedFeatureStrokeChange(drawing, clickedFeature.value.strokeColor, normalizedStrokeWidth);
+    return requestClickedFeatureStrokeChange(drawing, null, normalizedStrokeWidth);
   };
 
   /** @param {DrawingState} drawing */

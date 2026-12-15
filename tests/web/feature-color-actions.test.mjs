@@ -748,6 +748,25 @@ assert.equal(featureStrokeOverrides[strokeKey], undefined);
 assert.deepEqual([clickedFeature.value.strokeColor, clickedFeature.value.strokeWidth], ['#111111', 1],
   'the popup shows the stroke Python drew');
 assert.equal(await actions.resetClickedFeatureStroke(), false);
+// OV-4370: the popup writes only the stroke field the user changed, so the
+// other field stays Python's (or its Legend row's); the Change Scope dialog
+// carries null for the field the user did not touch.
+assert.equal(await actions.setClickedFeatureStrokeColorValue('#222222'), false);
+assert.deepEqual([featureStyleScopeDialog.strokeColor, featureStyleScopeDialog.strokeWidth], ['#222222', null],
+  'OV-4370: the dialog of a color edit carries no width');
+assert.equal(await actions.handleFeatureStyleScopeChoice('single'), true);
+assert.deepEqual(featureStrokeOverrides[strokeKey], {
+  originalStrokeColor: '#111111', originalStrokeWidth: 1, strokeColor: '#222222'
+}, 'OV-4370: a stroke color edit writes no width');
+assert.equal(await actions.resetClickedFeatureStroke(), true);
+assert.equal(await actions.setClickedFeatureStrokeWidthValue(3), false);
+assert.deepEqual([featureStyleScopeDialog.strokeColor, featureStyleScopeDialog.strokeWidth], [null, 3],
+  'OV-4370: the dialog of a width edit carries no color');
+assert.equal(await actions.handleFeatureStyleScopeChoice('single'), true);
+assert.deepEqual(featureStrokeOverrides[strokeKey], {
+  originalStrokeColor: '#111111', originalStrokeWidth: 1, strokeWidth: 3
+}, 'OV-4370: a stroke width edit writes no color');
+assert.equal(await actions.resetClickedFeatureStroke(), true);
 // A multi-part feature as Python draws it in both modes: its connector line
 // (lightgray, 5) before its blocks (gray, 2). The stroke Python drew is the
 // block's, found by part, not the feature's first element.
@@ -827,7 +846,7 @@ assert.equal(featureStyleScopeDialog.show, false);
 assert.equal(await actions.setClickedFeatureStrokeWidthValue(2.5), false);
 assert.equal(featureStyleScopeDialog.show, true);
 assert.equal(featureStyleScopeDialog.kind, 'stroke');
-assert.equal(featureStyleScopeDialog.strokeColor, '#111111');
+assert.equal(featureStyleScopeDialog.strokeColor, null, 'OV-4370: the dialog of a width edit carries no color');
 assert.equal(featureStyleScopeDialog.strokeWidth, 2.5);
 assert.equal(clickedFeature.value?.svg_id, strokeFeature.svg_id, 'OV-1278: the popup stays open while the dialog asks');
 assert.equal(strokeAttributes.get('stroke'), '#111111');
@@ -851,9 +870,8 @@ assert.equal(strokeAttributes.get('stroke'), '#111111');
 assert.deepEqual(legendStrokeOverrides.Core, {
   originalStrokeColor: null,
   originalStrokeWidth: null,
-  strokeColor: '#445566',
-  strokeWidth: 1
-});
+  strokeColor: '#445566'
+}, 'OV-4370: the dialog of a color edit writes no width');
 assert.equal(strokeMutationCount, 0);
 
 // Rule scope uses Python's wildcard feature type and inline flags too.
@@ -2467,9 +2485,96 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   assert.equal(fl1Clicked.value.strokeColor, '#000000', 'Reset shows the stroke Python drew, not the deleted row\'s');
   await fl1Actions.setClickedFeatureStrokeWidthValue(4);
   assert.deepEqual(
-    [fl1StrokeOverrides[fl1Key]?.strokeColor, fl1StrokeOverrides[fl1Key]?.strokeWidth], ['#000000', 4],
-    'the width edit saves the stroke Python drew, not the deleted row\'s'
+    [fl1StrokeOverrides[fl1Key]?.strokeColor, fl1StrokeOverrides[fl1Key]?.strokeWidth], [undefined, 4],
+    'the width edit saves only the width, no deleted row\'s color (OV-4370)'
   );
+}
+
+// D-62 (OV-4370): a feature's own stroke edit wins over its Legend row's
+// field by field, so a field the popup returns to Auto shows the row's value
+// where the row's stroke reaches the feature, whatever field the feature keeps,
+// else the value Python drew. CDS is stroked and lists the feature (the
+// displayed Result here has no Legend to find its row by); `deleted` deletes
+// the row.
+{
+  const strokedFeature = (deleted, {
+    other = false, legendStrokeOverrides = { CDS: { strokeColor: '#e63946', strokeWidth: 3 } }, legendColorOverrides = {}
+  } = {}) => {
+    const feature = { id: 'fs1', svg_id: 'fs1-svg', type: 'CDS', product: 'FS1', start: 1, end: 10 };
+    const attributes = new Map([['fill', '#cccccc'], ['stroke', '#000000'], ['stroke-width', '1']]);
+    const element = { getAttribute: (name) => attributes.get(name) ?? null, setAttribute: () => {}, removeAttribute: () => {} };
+    const svg = legendSvg();
+    const strokeOverrides = {};
+    const clicked = ref(null);
+    const features = ref([feature]);
+    const rules = [];
+    const row = { caption: 'CDS', originalCaption: 'CDS', color: '#cccccc', featureIds: [feature.svg_id] };
+    const gc = { caption: 'GC content', originalCaption: 'GC content', color: '#a1a1a1', featureIds: [] };
+    const rRna = { caption: 'rRNA', originalCaption: 'rRNA', color: '#7cecd5', featureIds: [feature.svg_id] };
+    const preparationState = { ...preparationMembers(), extractedFeatures: features, biologicalFeatures: features, manualSpecificRules: rules };
+    const actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: noRowNamed,
+      state: withDrawings({
+        results: ref([]), svgContent: ref(null), selectedResultIndex: ref(0), appliedPaletteColors: ref({ CDS: '#cccccc' }),
+        manualSpecificRules: rules, extractedFeatures: features, biologicalFeatures: features,
+        featureColorOverrides: {}, svgContainer: ref({ querySelector: (selector) => selector === 'svg' ? svg : null }),
+        displayedResultMetadata: () => null,
+        clickedFeature: clicked, featureStyleScopeDialog: {}, resetColorDialog: {}, legendRenameDialog: {},
+        legendEntries: ref([...(deleted ? [] : [row]), ...(other ? [rRna] : []), gc]), deletedLegendEntries: ref(deleted ? [row] : []), dormantLegendEntries: ref([]),
+        legendStrokeOverrides, legendColorOverrides,
+        originalLegendOrder: ref(['CDS', ...(other ? ['rRNA'] : []), 'GC content']), originalLegendColors: ref({}),
+        featureStrokeOverrides: strokeOverrides, skipCaptureBaseConfig: ref(false), skipExtractOnSvgChange: ref(false),
+        addedLegendCaptions: ref(new Set())
+      }),
+      nextTick: async () => {},
+      showEditorIntent: () => {},
+      runWithRuleMatches: runWithRuleMatchesOf(createRulePreparation({ state: withDrawings(preparationState), evaluate: evaluatePythonRules }), preparationState),
+      commitSpecificRules: async () => true,
+      countFeaturesMatchingRule: () => 0,
+      effectiveLegendCaptions: () => () => 'CDS',
+      getLegendRowRules: () => [],
+      otherLegendRowType: () => null,
+      getFeatureQualifier: (each) => ({ qual: 'hash', val: each.svg_id }),
+      findMatchingRegexRule: () => null,
+      findFeaturesWithSameLegendItem: () => [], findFeaturesWithSameDisplayedLabel: () => [],
+      findFeaturesWithSameIndividualLabel: () => [], getDisplayedFeatureLabel: () => '',
+      getIndividualFeatureLabel: () => '',
+      getFeatureElements: () => [element],
+      getFeatureFillElements: () => [element]
+    });
+    clicked.value = { svg_id: feature.svg_id, feat: feature, color: '#cccccc', strokeColor: '#000000', strokeWidth: 1 };
+    return { actions, clicked, strokeOverrides, key: featureOverrideKey(feature) || feature.svg_id };
+  };
+  for (const [deleted, shown] of [[false, '#e63946'], [true, '#000000']]) {
+    const { actions, clicked, strokeOverrides, key } = strokedFeature(deleted);
+    assert.equal(await actions.updateClickedFeatureStroke('#2a9d8f', 4), true);
+    assert.equal(await actions.setClickedFeatureStrokeColorValue(null), true);
+    assert.deepEqual([strokeOverrides[key]?.strokeColor, strokeOverrides[key]?.strokeWidth], [undefined, 4], 'Auto color keeps the width edit');
+    assert.equal(clicked.value.strokeColor, shown, deleted
+      ? 'Auto color with a kept width shows the color Python drew where no row stroke reaches'
+      : 'Auto color with a kept width shows the Legend row\'s color (D-62)');
+  }
+  // Two rows that reach the feature: the popup shows what the executor draws,
+  // each row in the compile's order, a later row's field winning
+  // (tests/web/svg-result-ingestion.test.mjs, 'two Legend rows that reach one feature').
+  const twoRows = { rRNA: { strokeWidth: 5 }, CDS: { strokeColor: '#e63946', strokeWidth: 3 } };
+  for (const [legendColorOverrides, shown] of [[{}, ['#e63946', 3]], [{ CDS: '#cccccc' }, ['#e63946', 5]]]) {
+    const { actions, clicked } = strokedFeature(false, { other: true, legendStrokeOverrides: twoRows, legendColorOverrides });
+    assert.equal(await actions.updateClickedFeatureStroke('#2a9d8f', 4), true);
+    assert.equal(await actions.resetClickedFeatureStroke(), true);
+    assert.deepEqual([clicked.value.strokeColor, clicked.value.strokeWidth], shown,
+      `Reset shows both rows' stroke as drawn (${Object.keys(legendColorOverrides).length ? 'CDS first' : 'rRNA first'})`);
+  }
+  // An own width and two rows that both set a color (D-67): the popup keeps
+  // the width and shows the later row's color, as the executor draws it
+  // (tests/web/svg-result-ingestion.test.mjs, 'two Legend rows that reach one feature').
+  const coloredRows = { rRNA: { strokeColor: '#7b2cbf', strokeWidth: 5 }, CDS: { strokeColor: '#e63946', strokeWidth: 3 } };
+  for (const [legendColorOverrides, shown] of [[{}, ['#e63946', 4]], [{ CDS: '#cccccc' }, ['#7b2cbf', 4]]]) {
+    const { actions, clicked } = strokedFeature(false, { other: true, legendStrokeOverrides: coloredRows, legendColorOverrides });
+    assert.equal(await actions.updateClickedFeatureStroke('#2a9d8f', 4), true);
+    assert.equal(await actions.setClickedFeatureStrokeColorValue(null), true);
+    assert.deepEqual([clicked.value.strokeColor, clicked.value.strokeWidth], shown,
+      `an own width and two rows: the later row's color (${Object.keys(legendColorOverrides).length ? 'CDS first' : 'rRNA first'})`);
+  }
 }
 
 // A feature type is file text: a type named like an Object.prototype member

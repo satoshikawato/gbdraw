@@ -56,7 +56,7 @@ const { test, expect } = require('@playwright/test');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { evaluateWithRetainedPromise, generateAndWaitForResult, openApp } = require('./helpers/app-lifecycle.cjs');
+const { answerChoicePrompt, evaluateWithRetainedPromise, generateAndWaitForResult, openApp } = require('./helpers/app-lifecycle.cjs');
 const { circularFileInput } = require('./helpers/circular-inputs.cjs');
 const { drawingIds, drawingTab, offerTab, takeLinearOffer } = require('./helpers/drawing-bar.cjs');
 
@@ -842,6 +842,8 @@ test('no shown catalog text is cut, and a cut user text shows whole on pointer a
   await page.getByLabel('Qualifier name', { exact: true }).fill('product');
   await page.getByLabel('New color rule pattern', { exact: true }).fill('xyz');
   await page.getByRole('button', { name: 'Add color rule', exact: true }).click();
+  // The rule colors no drawn feature of the one Result shown: Color Rule Not Shown asks first (OV-4245).
+  await answerChoicePrompt(page, 'Color Rule Not Shown', 'anyway');
   await expect(page.getByLabel(/^Color rule \d+ legend name$/).last()).toHaveValue('', { timeout: 60_000 });
   await showTrackSlots('linear');
   await addDensityTrack();

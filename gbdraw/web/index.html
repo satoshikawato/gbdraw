@@ -311,6 +311,14 @@
         /* <record-name>: the name (`truncate`) shrinks with an ellipsis; the prefix and the accession stay whole (OV-436). */
         .record-name { display: inline-flex; max-width: 100%; min-width: 0; vertical-align: bottom; white-space: nowrap; }
         .record-name-part { flex: none; white-space: pre; }
+        /* The Features list record picker shows its chosen record as <record-name> over the select, whose own text is
+           hidden: records of one File share a name, and a select cuts their accessions off (OV-4400). The text fill,
+           not the color, is hidden, so the select's arrow, drawn in its color, stays (OV-4432). */
+        .feature-record-picker { position: relative; }
+        .feature-record-picker > select { -webkit-text-fill-color: transparent; }
+        .feature-record-picker > select option { -webkit-text-fill-color: #0f172a; }
+        .feature-record-picker-shown { position: absolute; inset-block: 0; inset-inline-start: 0.25rem; inset-inline-end: 1.75rem;
+            display: flex; align-items: center; min-width: 0; pointer-events: none; color: #0f172a; }
         #app-boot-splash .gbdraw-loader {
             width: calc(2.5rem * 115.2 / 109.2);
             height: 2.5rem;
@@ -4036,10 +4044,10 @@
                                         :class="linearComparisonUi.pairIssueText[pair.edgeKey] ? 'border-red-300 bg-red-50/40' : 'border-slate-200 bg-white'"
                                         class="min-w-0 rounded border px-1.5 py-1 space-y-1"
                                     >
-                                        <legend class="sr-only">{{ comparisonPairLabel(pair.queryIndex + 1, pair.subjectIndex + 1) }} {{ thenText(linearComparisonRecordLabel(pair.queryUid), linearComparisonRecordLabel(pair.subjectUid)) }}</legend>
+                                        <legend class="sr-only">{{ comparisonPairLabel(pair.queryCard + 1, pair.subjectCard + 1) }} {{ thenText(linearComparisonRecordLabel(pair.queryUid), linearComparisonRecordLabel(pair.subjectUid)) }}</legend>
                                         <div class="min-w-0 text-[10px] text-slate-700" aria-hidden="true" data-linear-comparison-pair-names>
-                                            <div class="min-w-0"><record-name :prefix="`#${pair.queryIndex + 1}`" v-bind="linearComparisonRecordName(pair.queryUid)" :cut-id="`cut-pair-query-${encodeURIComponent(pair.edgeKey)}`"></record-name></div>
-                                            <div class="min-w-0"><record-name :prefix="`${thenArrow()} #${pair.subjectIndex + 1}`" v-bind="linearComparisonRecordName(pair.subjectUid)" :cut-id="`cut-pair-subject-${encodeURIComponent(pair.edgeKey)}`"></record-name></div>
+                                            <div class="min-w-0"><record-name :prefix="`#${pair.queryCard + 1}`" v-bind="linearComparisonRecordName(pair.queryUid)" :cut-id="`cut-pair-query-${encodeURIComponent(pair.edgeKey)}`"></record-name></div>
+                                            <div class="min-w-0"><record-name :prefix="`${thenArrow()} #${pair.subjectCard + 1}`" v-bind="linearComparisonRecordName(pair.subjectUid)" :cut-id="`cut-pair-subject-${encodeURIComponent(pair.edgeKey)}`"></record-name></div>
                                         </div>
                                         <p v-if="linearComparisonUi.pairIssueText[pair.edgeKey]" data-linear-comparison-pair-issue class="text-[10px] font-semibold text-red-700">{{ linearComparisonUi.pairIssueText[pair.edgeKey] }}</p>
                                         <div class="linear-pair-source" data-comparison-focus="pair-row">
@@ -4052,7 +4060,7 @@
                                                 label="BLAST TSV"
                                                 :data-linear-comparison-pair-upload="pair.edgeKey"
                                                 data-comparison-focus="pair-upload"
-                                                :data-input-aria-label="t('BLAST TSV for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })"
+                                                :data-input-aria-label="t('BLAST TSV for #{from} to #{to}', { from: pair.queryCard + 1, to: pair.subjectCard + 1 })"
                                                 small
                                                 accept=".tsv,.tab,.txt,.out,.blast,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
                                                 :model-value="pair.draft?.fileActive ? pair.draft.file : null"
@@ -4063,25 +4071,25 @@
                                                 v-if="pair.draft?.fileActive"
                                                 type="button"
                                                 class="max-w-full text-start text-[9px] text-amber-700"
-                                                :aria-label="t('Keep BLAST TSV but do not use it for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })"
+                                                :aria-label="t('Keep BLAST TSV but do not use it for #{from} to #{to}', { from: pair.queryCard + 1, to: pair.subjectCard + 1 })"
                                                 @click="deactivateLinearComparisonFile(pair.draft.id)"
                                                 :disabled="!semanticMutationAvailable"
                                             >{{ t('Keep file but do not use') }}</button>
                                         </div>
                                         <div v-if="pair.draft?.file && !(pair.source === 'upload' && pair.draft.fileActive)" class="flex min-w-0 flex-wrap items-center justify-between gap-1 rounded bg-amber-50 px-1.5 py-1 text-[9px] text-amber-800">
                                             <span :id="`cut-pair-file-${encodeURIComponent(pair.edgeKey)}`" class="min-w-0 flex-1 truncate" data-cut-text>{{ t('Not used · {name}', { name: pair.draft.file.name }) }}</span>
-                                            <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-describedby="`cut-pair-file-${encodeURIComponent(pair.edgeKey)}`" :aria-label="t('Reuse BLAST TSV for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })" @click="reuseLinearComparisonFile(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse TSV') }}</button>
+                                            <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-describedby="`cut-pair-file-${encodeURIComponent(pair.edgeKey)}`" :aria-label="t('Reuse BLAST TSV for #{from} to #{to}', { from: pair.queryCard + 1, to: pair.subjectCard + 1 })" @click="reuseLinearComparisonFile(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse TSV') }}</button>
                                         </div>
                                         <div v-if="pair.source === 'losat'" :data-linear-raw-result="pair.edgeKey" class="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
                                             <button
                                                 v-if="linearLosatCacheInfoByEdgeKey[pair.edgeKey]"
                                                 type="button"
-                                                :aria-label="t('Save Raw LOSAT TSV for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })"
+                                                :aria-label="t('Save Raw LOSAT TSV for #{from} to #{to}', { from: pair.queryCard + 1, to: pair.subjectCard + 1 })"
                                                 @click="downloadLosatPair(pair.edgeKey, pair.draft?.losatFilenameActive ? pair.draft.losatFilename : pair.resolved?.losatFilenameActive ? pair.resolved.losatFilename : '')"
                                                 class="btn btn-secondary px-1.5 py-0.5 text-[10px]"
                                             ><i class="ph ph-download-simple" aria-hidden="true"></i> {{ t('Save Raw LOSAT TSV') }}</button>
                                             <details class="linear-pair-file-name min-w-0 flex-1" @toggle="$event.currentTarget.open && readShownRecords('linear')">
-                                                <summary class="text-[10px] font-normal text-slate-500" :aria-label="t('Raw LOSAT file name for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })">{{ t('File name') }}</summary>
+                                                <summary class="text-[10px] font-normal text-slate-500" :aria-label="t('Raw LOSAT file name for #{from} to #{to}', { from: pair.queryCard + 1, to: pair.subjectCard + 1 })">{{ t('File name') }}</summary>
                                                 <label class="linear-primary-label block" :for="`linear-raw-name-${pair.edgeKey}`">{{ t('Raw LOSAT filename') }}</label>
                                                 <input
                                                     :id="`linear-raw-name-${pair.edgeKey}`"
@@ -4090,14 +4098,14 @@
                                                     :placeholder="getLosatPairDefaultName(pair.edgeKey)"
                                                     :title="getLosatPairDefaultName(pair.edgeKey)"
                                                     @change="setResolvedLinearComparisonLosatFilename(pair.edgeKey, $event.target.value)"
-                                                    :aria-label="t('Raw LOSAT filename for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })"
+                                                    :aria-label="t('Raw LOSAT filename for #{from} to #{to}', { from: pair.queryCard + 1, to: pair.subjectCard + 1 })"
                                                     class="form-input form-input-compact min-w-0"
                                                  :disabled="!semanticMutationAvailable">
                                                 <button
                                                     v-if="pair.draft?.losatFilenameActive || pair.resolved?.losatFilenameActive"
                                                     type="button"
                                                     class="max-w-full text-start text-[10px] text-amber-700"
-                                                    :aria-label="t('Use automatic Raw LOSAT filename for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })"
+                                                    :aria-label="t('Use automatic Raw LOSAT filename for #{from} to #{to}', { from: pair.queryCard + 1, to: pair.subjectCard + 1 })"
                                                     @click="deactivateResolvedLinearComparisonLosatFilename(pair.edgeKey)"
                                                     :disabled="!semanticMutationAvailable"
                                                 >{{ t('Use automatic filename') }}</button>
@@ -4110,15 +4118,15 @@
                                                     :data-linear-window-pair="windowPair.edgeKey"
                                                     class="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1"
                                                 >
-                                                    <span class="w-full text-[10px] text-slate-700">{{ comparisonPairLabel(linearWindowPairSide(pair.queryIndex, windowPair.queryWindow), linearWindowPairSide(pair.subjectIndex, windowPair.subjectWindow)) }}</span>
+                                                    <span class="w-full text-[10px] text-slate-700">{{ comparisonPairLabel(linearWindowPairSide(pair.queryCard, windowPair.queryWindow), linearWindowPairSide(pair.subjectCard, windowPair.subjectWindow)) }}</span>
                                                     <button
                                                         type="button"
-                                                        :aria-label="t('Save Raw LOSAT TSV for #{from} to #{to}', { from: linearWindowPairSide(pair.queryIndex, windowPair.queryWindow), to: linearWindowPairSide(pair.subjectIndex, windowPair.subjectWindow) })"
+                                                        :aria-label="t('Save Raw LOSAT TSV for #{from} to #{to}', { from: linearWindowPairSide(pair.queryCard, windowPair.queryWindow), to: linearWindowPairSide(pair.subjectCard, windowPair.subjectWindow) })"
                                                         @click="downloadLosatPair(windowPair.edgeKey, pair.resolved?.windowLosatFilenames?.[windowPair.edgeKey] || '')"
                                                         class="btn btn-secondary px-1.5 py-0.5 text-[10px]"
                                                     ><i class="ph ph-download-simple" aria-hidden="true"></i> {{ t('Save Raw LOSAT TSV') }}</button>
                                                     <details class="linear-pair-file-name min-w-0 flex-1" @toggle="$event.currentTarget.open && readShownRecords('linear')">
-                                                        <summary class="text-[10px] font-normal text-slate-500" :aria-label="t('Raw LOSAT file name for #{from} to #{to}', { from: linearWindowPairSide(pair.queryIndex, windowPair.queryWindow), to: linearWindowPairSide(pair.subjectIndex, windowPair.subjectWindow) })">{{ t('File name') }}</summary>
+                                                        <summary class="text-[10px] font-normal text-slate-500" :aria-label="t('Raw LOSAT file name for #{from} to #{to}', { from: linearWindowPairSide(pair.queryCard, windowPair.queryWindow), to: linearWindowPairSide(pair.subjectCard, windowPair.subjectWindow) })">{{ t('File name') }}</summary>
                                                         <label class="linear-primary-label block" :for="`linear-raw-name-${windowPair.edgeKey}`">{{ t('Raw LOSAT filename') }}</label>
                                                         <input
                                                             :id="`linear-raw-name-${windowPair.edgeKey}`"
@@ -4127,7 +4135,7 @@
                                                             :placeholder="getLosatPairDefaultName(windowPair.edgeKey)"
                                                             :title="getLosatPairDefaultName(windowPair.edgeKey)"
                                                             @change="setWindowPairLosatFilename(pair.edgeKey, windowPair.edgeKey, $event.target.value)"
-                                                            :aria-label="t('Raw LOSAT filename for #{from} to #{to}', { from: linearWindowPairSide(pair.queryIndex, windowPair.queryWindow), to: linearWindowPairSide(pair.subjectIndex, windowPair.subjectWindow) })"
+                                                            :aria-label="t('Raw LOSAT filename for #{from} to #{to}', { from: linearWindowPairSide(pair.queryCard, windowPair.queryWindow), to: linearWindowPairSide(pair.subjectCard, windowPair.subjectWindow) })"
                                                             class="form-input form-input-compact min-w-0"
                                                             :disabled="!semanticMutationAvailable">
                                                     </details>
@@ -4136,7 +4144,7 @@
                                         </div>
                                         <div v-else-if="pair.draft?.losatFilename" :data-linear-raw-result="pair.edgeKey" class="flex min-w-0 flex-wrap items-center justify-between gap-1 rounded bg-amber-50 px-1.5 py-1 text-[9px] text-amber-800">
                                             <span :id="`cut-pair-losat-${encodeURIComponent(pair.edgeKey)}`" class="min-w-0 flex-1 truncate" data-cut-text>{{ t('Not used · {name}', { name: pair.draft.losatFilename }) }}</span>
-                                            <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-describedby="`cut-pair-losat-${encodeURIComponent(pair.edgeKey)}`" :aria-label="t('Reuse Raw LOSAT filename for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })" @click="reuseLinearComparisonLosatFilename(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse name') }}</button>
+                                            <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-describedby="`cut-pair-losat-${encodeURIComponent(pair.edgeKey)}`" :aria-label="t('Reuse Raw LOSAT filename for #{from} to #{to}', { from: pair.queryCard + 1, to: pair.subjectCard + 1 })" @click="reuseLinearComparisonLosatFilename(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse name') }}</button>
                                         </div>
                                     </fieldset>
                                 </section>
@@ -6076,7 +6084,7 @@
                             <div data-history-managed>
                                 <p v-if="ruleMatchingPending" role="status" class="text-xs text-slate-500">{{ t('Checking color rules…') }}</p>
                                 <div class="flex items-center justify-between mb-2">
-                                    <h4 class="group-heading" :aria-label="t('SPECIFIC RULES')">{{ t('SPECIFIC RULES') }} <help-tip :text="t('Color features whose qualifier value matches a regular expression, case-insensitive (for example NADH). Choose a suggested qualifier or type any qualifier name. When rules use the same qualifier, the first matching row wins; Move rule up and down changes that order. Rules on different qualifiers are tried in the order the qualifiers appear on the feature.')"></help-tip></h4>
+                                    <h4 class="group-heading" :aria-label="t('SPECIFIC RULES')">{{ t('SPECIFIC RULES') }} <help-tip :text="joinSentences(t('Color features whose qualifier value matches a regular expression, case-insensitive (for example NADH). Choose a suggested qualifier or type any qualifier name. When rules use the same qualifier, the first matching row wins; Move rule up and down changes that order. Rules on different qualifiers are tried in the order the qualifiers appear on the feature.'), t('A feature\'s own color, set with This feature only, wins over every rule.'))"></help-tip></h4>
                                     <div v-if="manualSpecificRules.length > 0" class="flex items-center gap-2">
                                         <button @click="downloadSpecificRulesTsv" class="text-[10px] text-blue-600 hover:text-blue-700 hover:underline"><i class="ph ph-download-simple" aria-hidden="true"></i> TSV</button>
                                         <button @click="clearAllSpecificRules" class="text-[10px] text-red-600 hover:text-red-700 hover:underline" :disabled="!semanticMutationAvailable"><i class="ph ph-trash" aria-hidden="true"></i> {{ t('Clear All') }}</button>
@@ -6994,15 +7002,14 @@
              :title="t('Drag to resize')"></div>
 
         <div class="result-pane flex-1 space-y-4 flex flex-col h-full overflow-y-auto min-w-0 focus:outline-none" tabindex="-1" id="result-pane">
-            <!-- The outcome of Load Session, Save Session, or a table import or export; warnings as a list -->
+            <!-- The outcome of Load Session, Save Session, or a table import or export; warnings as a list, its first lines and
+                 the rest below them in a box of its own height (notice-lines, OV-4420) -->
             <div v-if="notice.text" data-app-notice
                  :class="['app-notice', notice.tone === 'warning' ? 'is-warning' : 'is-info']">
                 <i :class="notice.tone === 'warning' ? 'ph ph-warning' : 'ph ph-check-circle'" aria-hidden="true"></i>
                 <div class="min-w-0 flex-1 break-words">
                     <p class="font-semibold">{{ notice.text }}</p>
-                    <ul v-if="notice.items.length" class="mt-1 list-disc space-y-0.5 ps-4">
-                        <li v-for="(item, index) in notice.items" :key="index">{{ item }}</li>
-                    </ul>
+                    <notice-lines v-if="notice.items.length" list :lines="notice.items" v-slot="{ line: item }"><li>{{ item }}</li></notice-lines>
                     <!-- #1383 (PD-OI-108): a loaded Gallery example offers its tutorial. -->
                     <p v-if="notice.link" data-app-notice-link class="app-notice-link">
                         <span><i class="ph ph-graduation-cap" aria-hidden="true"></i> {{ notice.link.text }}</span>
@@ -7105,7 +7112,7 @@
                      class="border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900 shrink-0 break-words">
                     <p class="font-semibold">{{ tn(annotationWarnings.filter(w => w.code !== 'out_of_bounds_clipped').length, 'Skipped {count} annotation row.', 'Skipped {count} annotation rows.') }}</p>
                     <notice-lines :lines="annotationWarnings" v-slot="{ line: warning }">
-                        <p>{{ t('{set}/{annotation} · record #{n} ({record}): {message}', { set: warning.setId, annotation: warning.annotationId, n: warning.recordIndex + 1, record: warning.recordId, message: warning.message }) }}</p>
+                        <p>{{ annotationWarningText(warning, resultRecordNumber, shownResultRecordLabel) }}</p>
                     </notice-lines>
                 </div>
                 <div v-if="featureIdentityNoticeSummary && !processing"
@@ -7122,7 +7129,7 @@
                      role="status" aria-live="polite" aria-atomic="true" data-testid="comparison-id-notice"
                      class="border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900 shrink-0 break-words">
                     <p class="font-semibold">{{ t('Comparison table rows were placed by position.') }}</p>
-                    <notice-lines :lines="comparisonWarnings" v-slot="{ line: warning }"><p>{{ warning.message }}</p></notice-lines>
+                    <notice-lines :lines="comparisonWarnings" v-slot="{ line: warning }"><p>{{ comparisonWarningText(warning, resultRecordNumber) }}</p></notice-lines>
                 </div>
                 <!-- The inputs the shown Result left out because it draws one circle (Python's `oneCircleOmitted`): kept, not drawn. -->
                 <div v-if="oneCircleOmitted() && !processing"
@@ -9338,9 +9345,12 @@
                             </div>
                         </div>
                         <div v-if="featureRecordPickerVisible" class="px-4 py-2 border-b border-slate-100 shrink-0">
-                            <select v-model="selectedFeatureRecordIdx" :aria-label="t('Feature list record')" class="form-select text-xs w-full">
-                                <option v-for="(rid, idx) in featureRecordIds" :key="idx" :value="idx">{{ rid }}</option>
-                            </select>
+                            <div class="feature-record-picker text-xs">
+                                <select v-model="selectedFeatureRecordIdx" :aria-label="t('Feature list record')" class="form-select text-xs w-full">
+                                    <option v-for="(label, idx) in featureRecordLabels" :key="idx" :value="idx">{{ label }}</option>
+                                </select>
+                                <span class="feature-record-picker-shown" aria-hidden="true"><record-name v-bind="featureRecordNames[selectedFeatureRecordIdx] ?? {}"></record-name></span>
+                            </div>
                         </div>
                         <div class="px-4 py-2 border-b border-slate-100 shrink-0">
                             <input v-model="featureSearchInput" data-history-ignore aria-describedby="cut-feature-editor-status" :placeholder="t('Search by feature or annotation...')" :aria-label="t('Search by feature or annotation')" class="form-input text-xs w-full">
@@ -9918,8 +9928,8 @@
                 <li v-for="row in missingBlastTsvRows" :key="row.edgeKey" :data-missing-blast-tsv-row="row.edgeKey" class="flex min-w-0 items-center gap-2 px-2 py-1.5 text-sm">
                     <span class="min-w-0 flex-1">
                         <span class="block font-semibold text-slate-800">{{ row.label }}</span>
-                        <span v-if="row.queryUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`#${row.queryIndex + 1}`" v-bind="linearComparisonRecordName(row.queryUid)" :cut-id="`cut-missing-blast-tsv-query-${encodeURIComponent(row.edgeKey)}`"></record-name></span>
-                        <span v-if="row.subjectUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`${thenArrow()} #${row.subjectIndex + 1}`" v-bind="linearComparisonRecordName(row.subjectUid)" :cut-id="`cut-missing-blast-tsv-subject-${encodeURIComponent(row.edgeKey)}`"></record-name></span>
+                        <span v-if="row.queryUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`#${row.queryCard + 1}`" v-bind="linearComparisonRecordName(row.queryUid)" :cut-id="`cut-missing-blast-tsv-query-${encodeURIComponent(row.edgeKey)}`"></record-name></span>
+                        <span v-if="row.subjectUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`${thenArrow()} #${row.subjectCard + 1}`" v-bind="linearComparisonRecordName(row.subjectUid)" :cut-id="`cut-missing-blast-tsv-subject-${encodeURIComponent(row.edgeKey)}`"></record-name></span>
                         <span :id="`cut-missing-blast-tsv-file-${encodeURIComponent(row.edgeKey)}`" dir="auto" class="block truncate text-xs" :class="row.missing ? 'text-red-700' : 'text-green-700'" data-cut-text>{{ row.missing ? t('No file') : row.fileName }}</span>
                     </span>
                     <button type="button" data-history-ignore :disabled="!semanticMutationAvailable" @click="chooseLinearComparisonPairFile(row.edgeKey)" :aria-describedby="[row.queryUid && `cut-missing-blast-tsv-query-${encodeURIComponent(row.edgeKey)}`, row.subjectUid && `cut-missing-blast-tsv-subject-${encodeURIComponent(row.edgeKey)}`, `cut-missing-blast-tsv-file-${encodeURIComponent(row.edgeKey)}`].filter(Boolean).join(' ')" :aria-label="t('Choose BLAST TSV for {name}', { name: row.label })" class="btn btn-secondary btn-sm shrink-0">{{ row.missing ? t('Choose file…') : t('Change…') }}</button>

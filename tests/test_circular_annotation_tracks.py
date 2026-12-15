@@ -1,8 +1,9 @@
 import math
 import random
 import re
+import sys
 import warnings
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -1568,6 +1569,299 @@ def test_circular_annotation_label_without_a_clear_place_takes_the_fewest_confli
 
 
 
+def _draw_region_overlay(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    length: int,
+    regions: tuple[tuple[int, int, str, str], ...],
+    args: tuple[str, ...],
+    slots: tuple[str, ...] = ("features:features",),
+    overlay: str = "",
+) -> Path:
+    """Draw with ``gbdraw circular`` a record of ``length`` bp without features, with the track ``slots`` (outermost
+    first), ``regions`` (start, end, mark, label) as an overlay on the features slot after them (more slot options in
+    ``overlay``), and the other options ``args``; the SVG drawn."""
+
+    import sys
+
+    from gbdraw import cli
+
+    record = SeqRecord(Seq(("ACGT" * (length // 4 + 1))[:length]), id="r1", name="r1")
+    record.annotations.update(molecule_type="DNA", topology="circular")
+    gbk = tmp_path / "r1.gb"
+    SeqIO.write(record, gbk, "genbank")
+    table = tmp_path / "regions.tsv"
+    table.write_text(
+        "set_id\tid\trecord\tstart\tend\twraps_origin\tmark\tlabel\n"
+        + "".join(
+            f"regions\tregion{number}\tr1\t{start}\t{end}\t{'true' if start > end else 'false'}\t{mark}\t{label}\n"
+            for number, (start, end, mark, label) in enumerate(regions, start=1)
+        )
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "gbdraw", "circular", "--gbk", str(gbk), "-o", str(tmp_path / "figure"), "-f", "svg",
+            "--labels", "none", "--no-gc", "--no-skew", "--hide_definition", "--annotation_table", str(table),
+            *(arg for slot in slots for arg in ("--circular_track_slot", slot)),
+            "--circular_track_slot", "regions:annotations@set_id=regions,side=overlay,anchor_slot=features,layer=foreground,z=1" + overlay,
+            *args,
+        ],
+    )
+    cli.main()
+    return tmp_path / "figure.svg"
+
+
+def _region_label_overlap_warnings(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    length: int,
+    regions: tuple[tuple[int, int, str, str], ...],
+) -> list[str]:
+    """The region label overlap warnings ``gbdraw circular`` prints for a record of ``length`` bp without features
+    drawn with ``regions`` (start, end, mark, label) as an overlay on the features slot."""
+
+    capsys.readouterr()
+    _draw_region_overlay(
+        tmp_path, monkeypatch, length, regions,
+        ("--track_type", "tuckin", "--hide_scale", "--circular_track_axis_index", "1"),
+    )
+    return [line for line in capsys.readouterr().err.splitlines() if "region label overlap" in line]
+
+
+def test_circular_region_label_moves_an_earlier_label_it_cannot_clear(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """OV-4108: "oper" (a region across the origin, placed first) stood at its midpoint and "terC", whose region is
+    too short to move along, was drawn over it. The earlier label moves along its own region, the later one an
+    obstacle: both are drawn clear and nothing warns."""
+
+    regions = ((3727, 68, "line", "oper"), (3742, 3747, "line", "terC"))
+    assert _region_label_overlap_warnings(tmp_path, monkeypatch, capsys, 3762, regions) == []
+    svg = ElementTree.parse(tmp_path / "figure.svg").getroot()
+    drawn = ["".join(text.itertext()) for text in svg.iter("{http://www.w3.org/2000/svg}text")]
+    assert drawn.count("oper") == drawn.count("terC") == 1
+
+
+def _draw_alternating_bands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, numbers: Iterable[int]) -> Path:
+    """Draw with ``gbdraw circular`` HmmtDNA with its feature labels outside and, for each of ``numbers``, a band
+    "region <i>" from bp 100 + 120 i, 600 bp long for an even i and 4 bp for an odd one, as an overlay on the
+    features; the SVG drawn."""
+
+    from gbdraw import cli
+
+    table = tmp_path / "regions.tsv"
+    table.write_text(
+        "set_id\tid\trecord\tstart\tend\twraps_origin\tmark\tlabel\n"
+        + "".join(
+            f"regions\tregion{i}\tNC_012920.1\t{100 + 120 * i}\t{100 + 120 * i + (600 if i % 2 == 0 else 4)}\tfalse\tband\tregion {i}\n"
+            for i in numbers
+        )
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "gbdraw", "circular", "--gbk", str(Path(__file__).parent / "test_inputs" / "HmmtDNA.gbk"),
+            "-o", str(tmp_path / "figure"), "-f", "svg", "--labels", "out", "--annotation_table", str(table),
+            "--circular_track_slot", "features:features",
+            "--circular_track_slot", "regions:annotations@set_id=regions,side=overlay,anchor_slot=features,layer=foreground,z=1",
+        ],
+    )
+    cli.main()
+    return tmp_path / "figure.svg"
+
+
+def test_circular_region_label_cleared_off_a_mark_never_overlaps_a_label_placed_after_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Bands of 600 bp and of 4 bp alternate on HmmtDNA with its feature labels outside. "region 12", moved along its
+    band off a feature label, was cleared off the 4 bp marks it then stood on, two rows out, onto the row where the
+    label of "region 17" (a 4 bp band, placed after it, with nowhere to move) stands: 4 overlaps were drawn where 2
+    are drawn without clearing. Clearing a mark is never bought with a label overlap: the 2 overlaps."""
+
+    capsys.readouterr()
+    _draw_alternating_bands(tmp_path, monkeypatch, (8, 9, 11, 12, 13, 14, 15, 16, 17))
+    (message,) = [line for line in capsys.readouterr().err.splitlines() if "region label overlap" in line]
+    assert "(2 region label overlaps)" in message
+
+
+def test_circular_region_label_that_no_place_clears_is_drawn_and_warned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """OV-3008: a label too long to clear "terC" anywhere along its own region stays drawn over it, and the label
+    fit warning counts the one overlap."""
+
+    regions = ((3727, 68, "line", "operon terC region"), (3742, 3747, "line", "terC"))
+    (message,) = _region_label_overlap_warnings(tmp_path, monkeypatch, capsys, 3762, regions)
+    assert "(1 region label overlap)" in message
+
+
+def test_circular_region_label_moves_an_earlier_label_off_a_later_labels_backing() -> None:
+    """A later label whose letters meet only a feature label's leader is drawn in front of it on a backing; an
+    earlier label whose letters stand within that backing's padding kept it off, so the later label counted the
+    leader as an overlap though no letters met (the drawn letters crossed by the line). The earlier label moves
+    along its own region clear of the backing, and the later one is drawn on it: nothing overlaps."""
+
+    from gbdraw.annotations import LabelExtent, LabelSizing, annotation_track_params_from_mapping, layout_annotation_track, resolve_annotations
+    from gbdraw.render.drawers.circular.annotations import (
+        CircularLabelObstacles,
+        CircularObstacleLabel,
+        LeaderSegment,
+        circular_annotation_labels,
+    )
+
+    record = SeqRecord(Seq("ACGT" * 2500), id="r1", name="r1")
+    regions = (
+        RegionAnnotation("a", CoordinateSpan(None, 3060, 3640), label="Region A"),
+        RegionAnnotation("b", CoordinateSpan(None, 3650, 3654), label="Region B"),
+    )
+    bundle = resolve_annotations((AnnotationSet("s", regions),), [record], mode="circular")
+    params = annotation_track_params_from_mapping({"set_id": "s"})
+    track = layout_annotation_track(
+        "s", "s", bundle.annotations, record_lengths={0: 10000}, params=params,
+        labels=LabelSizing(reach=_half_stroke_reach, font_size=10.0, extent=lambda *_: LabelExtent(0.0, 0.0, 10.0, drawn=True)), join_origin=True,
+    )
+
+    def placed(obstacles):
+        return circular_annotation_labels(
+            track, record_index=0, record_length=10000, inner_radius_px=200.0, outer_radius_px=210.0,
+            side="outside", font_family="Liberation Sans", params=params, obstacles=obstacles,
+        )
+
+    alone_a, alone_b = placed(CircularLabelObstacles(clearance=2.0)).drawn
+    (_a_start, a_end), (b_start, b_end) = _turns_of_label(alone_a), _turns_of_label(alone_b)
+    near = alone_b.ink_radii[0]
+    # The letters stand apart, closer than a backing's padding.
+    assert 0.0 < (b_start - a_end) * near < 2.0
+    middle = 0.5 * (b_start + b_end)
+    leader = LeaderSegment(
+        (math.cos(middle) * (near - 5.0), math.sin(middle) * (near - 5.0)),
+        (math.cos(middle) * (near + 20.0), math.sin(middle) * (near + 20.0)),
+        0.5,
+    )
+    labels = placed(CircularLabelObstacles((CircularObstacleLabel((), (leader,), feature=True),), clearance=2.0))
+
+    label_a, label_b = labels.drawn
+    assert [label.annotation_id for label in labels.drawn] == ["a", "b"]
+    assert labels.overlaps == 0
+    assert label_b.backing
+    assert _turns_of_label(label_a)[1] < a_end
+
+
+def _region_overlay_svg(svg: Path) -> tuple[ElementTree.Element, dict[str, ElementTree.Element]]:
+    """A drawn figure's root and its annotation items by annotation id."""
+
+    root = ElementTree.parse(svg).getroot()
+    return root, {group.attrib["data-gbdraw-annotation-id"]: group for group in root.iter() if "data-gbdraw-annotation-id" in group.attrib}
+
+
+def _turns_of_label(label: _DrawnLabel) -> tuple[float, float]:
+    """The angles (radians, clockwise from 3 o'clock) a drawn label's letters span, around its middle."""
+
+    middle = math.atan2(label.y, label.x)
+    turns = [
+        (math.atan2(y, x) - middle + math.pi) % (2.0 * math.pi) - math.pi for part in label.parts for x, y in part
+    ]
+    return middle + min(turns), middle + max(turns)
+
+
+def test_circular_region_label_keeps_off_the_mark_of_a_region_it_stands_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OV-4109: "o" labels a short line inside the span of a band on the next lane. The features lane and the axis
+    circle push its letters outward past them, where they stood on the band's outline. The letters keep
+    ``label_offset`` (4 px) beyond the band's paint, as they keep it beyond the rings."""
+
+    regions = ((38422, 82775, "line", ""), (85908, 87518, "line", "o"), (75503, 94103, "band", ""))
+    svg = _draw_region_overlay(
+        tmp_path, monkeypatch, 120896, regions,
+        ("--track_type", "tuckin", "--hide_scale", "--circular_track_axis_index", "0"),
+    )
+
+    root, items = _region_overlay_svg(svg)
+    (text,) = [element for element in items["region2"] if element.tag.rsplit("}", 1)[-1] == "text"]
+    label = _drawn_label(text, root)
+    inner, outer = _mark_radii(items["region3"])
+    assert max(inner - label.far, label.near - outer) >= 4.0 - 1e-3
+
+
+def test_circular_region_label_pushed_past_a_ring_stays_out_of_a_band_outline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In an overlay 60 px wide the band on the next lane is wider than "o" and its gaps. The axis circle
+    pushes "o" past it, into the band's unfilled outline, where it touched neither edge and read as the band's label.
+    A band's whole area is an obstacle, as its paint: the letters keep ``label_offset`` (4 px) beyond it."""
+
+    regions = ((38422, 82775, "line", ""), (85908, 87518, "line", "o"), (75503, 94103, "band", ""))
+    svg = _draw_region_overlay(
+        tmp_path, monkeypatch, 120896, regions,
+        ("--track_type", "tuckin", "--hide_scale", "--circular_track_axis_index", "0"),
+        slots=("features:features",),
+        overlay=",w=60px",
+    )
+
+    root, items = _region_overlay_svg(svg)
+    (text,) = [element for element in items["region2"] if element.tag.rsplit("}", 1)[-1] == "text"]
+    label = _drawn_label(text, root)
+    inner, outer = _mark_radii(items["region3"])
+    assert max(inner - label.far, label.near - outer) >= 4.0 - 1e-3
+
+
+def test_circular_region_labels_in_a_wide_overlay_keep_the_ticks_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-T: an overlay drawn wider than the features lane it is anchored to holds its labels past the axis circle
+    but inside its own band. The ticks row outside the axis stood under the letters of the label at the origin and
+    of "repeat cluster IS": the features slot reserved no room for letters that end inside the overlay's band. The
+    ticks keep ``label_offset`` (4 px) beyond every region label's letters."""
+
+    regions = (
+        (21879, 95937, "highlight", ""),
+        (16406, 63652, "line", "IS"),
+        (119892, 250, "line", "a oriC cluster operon cluster prophage"),
+        (3938, 78688, "highlight", "repeat cluster IS"),
+    )
+    svg = _draw_region_overlay(
+        tmp_path, monkeypatch, 119922, regions,
+        ("--track_type", "spreadout", "--circular_track_axis_index", "1"),
+        slots=("ticks:ticks", "features:features"),
+    )
+
+    root, items = _region_overlay_svg(svg)
+    slots = {group.attrib["data-gbdraw-slot-id"]: group for group in root.iter() if "data-gbdraw-slot-id" in group.attrib}
+    # The ticks and the regions are drawn around the same centre.
+    assert slots["ticks"].attrib["transform"] == slots["regions"].attrib["transform"]
+    ticks = [
+        [(float(x), float(y)) for x, y in _PAIR.findall(element.attrib["d"])]
+        for element in slots["ticks"]
+        if element.tag.rsplit("}", 1)[-1] == "path" and " L" in element.attrib["d"] and element.attrib.get("stroke")
+    ]
+    assert ticks
+    labels = [
+        _drawn_label(element, root)
+        for item in items.values()
+        for element in item
+        if element.tag.rsplit("}", 1)[-1] == "text"
+    ]
+    assert len(labels) == 3
+    met = 0
+    for label in labels:
+        low, high = _turns_of_label(label)
+        for points in ticks:
+            radii = [math.hypot(x, y) for x, y in points]
+            turn = math.atan2(sum(y for _x, y in points), sum(x for x, _y in points))
+            # The tick is 2 px wide: half of it reaches past its line on each side.
+            half = 1.0 / min(radii)
+            if (turn - low + half) % (2.0 * math.pi) <= high - low + 2.0 * half:
+                met += 1
+                assert max(min(radii) - label.far, label.near - max(radii)) >= 4.0 - 1e-3
+    # The label at the origin stands over the first tick.
+    assert met >= 1
+
+
 def test_circular_region_label_over_a_feature_label_and_its_leader_counts_one_overlap() -> None:
     """OV-3016: a feature label and its leader line are one obstacle, as in Linear (one owner per label): a region
     label whose letters meet both counts one overlap, and two labels met count two."""
@@ -2792,3 +3086,152 @@ def test_circular_overlay_region_labels_already_off_the_glyphs_keep_their_places
     assert root.attrib["viewBox"] == view_box
     assert slot.attrib["transform"] == slot_frame
     assert drawn == {text: pytest.approx(anchor, abs=1e-3) for text, anchor in anchors.items()}
+
+
+def _region_labels_close_on_one_ring(svg: str) -> list[tuple[str, str]]:
+    """The pairs of region labels a drawn figure sets end to end on one ring, read as one phrase
+    (``region_labels_close_on_one_ring``, one em of the larger font): each label's letters taken around its record's
+    circle centre, the middle of its axis circle."""
+
+    from gbdraw.render.drawers.circular.annotations import region_labels_close_on_one_ring
+    from tests.utils.svg_figure import read_figure
+
+    root = ElementTree.fromstring(svg)
+    # A label is drawn in its annotation's group, or in front of the tracks in a group for that annotation.
+    font_sizes = {
+        group.attrib.get("data-gbdraw-region-label-for", group.attrib.get("id")): float(text.attrib["font-size"])
+        for group in root.iter()
+        if "data-gbdraw-region-label-for" in group.attrib or "data-gbdraw-annotation-mark" in group.attrib
+        for text in group.iter("{http://www.w3.org/2000/svg}text")
+    }
+    figure = read_figure(svg)
+    centres: dict[int | None, tuple[float, float]] = {}
+    for paint in figure.paints:
+        if paint.kind == "axis" and paint.record_index not in centres:
+            xs = [x for outline in paint.outlines for x, _y in outline]
+            ys = [y for outline in paint.outlines for _x, y in outline]
+            centres[paint.record_index] = (0.5 * (min(xs) + max(xs)), 0.5 * (min(ys) + max(ys)))
+    labels = [text for text in figure.texts if text.kind == "region-label"]
+
+    def around(label, centre: tuple[float, float]):
+        return [tuple((x - centre[0], y - centre[1]) for x, y in part) for part in label.parts]
+
+    close: list[tuple[str, str]] = []
+    for at, first in enumerate(labels):
+        for second in labels[at + 1:]:
+            if first.record_index != second.record_index:
+                continue
+            centre = centres.get(first.record_index) or centres[None if len(centres) != 1 else next(iter(centres))]
+            em = max(font_sizes[first.key], font_sizes[second.key])
+            if region_labels_close_on_one_ring(around(first, centre), around(second, centre), em):
+                close.append((first.text, second.text))
+    return close
+
+
+@pytest.mark.parametrize("seed", [111, 146])
+def test_generated_figures_set_no_two_region_labels_end_to_end_on_a_ring(seed: int) -> None:
+    """Generated figures (``tests.utils.svg_figure_configs``) where two region labels stood end to end on one ring,
+    less than an em apart, and read as one phrase ("operon CRISPR repeat island island" on seed 111, where clearing
+    a mark had moved one beside the other). A place beside fewer such labels ranks before a nearer one, after the
+    label overlaps and the marks met; the labels are drawn clear of each other's marks and letters too."""
+
+    from tests.test_figure_invariants import _sub_area_violations
+    from tests.utils.svg_figure import read_figure
+    from tests.utils.svg_figure_configs import circular_figure_config, render_figure
+
+    outcome = render_figure(circular_figure_config(seed))
+    assert outcome.svg is not None, outcome.refusal_code
+    assert _region_labels_close_on_one_ring(outcome.svg) == []
+    assert _sub_area_violations("region labels", read_figure(outcome.svg)) == ()
+
+
+def test_circular_region_labels_moved_along_their_bands_keep_a_reading_gap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ten bands of 600 bp and of 4 bp alternate on HmmtDNA: "region 4", moved along its band off the feature
+    labels, stood end to end with "region 8" on its ring. It takes a place an em or more from every region label
+    on its ring when one is as clear of labels and marks."""
+
+    svg = _draw_alternating_bands(tmp_path, monkeypatch, range(10))
+    assert _region_labels_close_on_one_ring(svg.read_text(encoding="utf-8")) == []
+
+
+def test_a_filled_band_counts_the_stroke_past_its_drawn_ends_as_its_paint() -> None:
+    """A filled band's outline is stroked all round, so past each drawn end it paints half the stroke. A label moved
+    along its region stood 0.5 px on that stroke of a 4 bp band's end while the placer counted no mark met: the
+    band's paint, which the labels keep off, reaches past both ends as far as it is drawn."""
+
+    import numpy as np
+
+    from gbdraw.annotations import LabelExtent, LabelSizing, annotation_track_params_from_mapping, layout_annotation_track, resolve_annotations
+    from gbdraw.layout.circular_ink import CircularInkRing
+    from gbdraw.render.drawers.circular.annotations import AnnotationRing, circular_annotation_track_ink
+
+    record = SeqRecord(Seq("ACGT" * 2500), id="r1", name="r1")
+    regions = (
+        RegionAnnotation("a", CoordinateSpan(None, 3000, 3004), mark="band", style=RegionAnnotationStyle(fill="#cccccc")),
+    )
+    bundle = resolve_annotations((AnnotationSet("s", regions),), [record], mode="circular")
+    params = annotation_track_params_from_mapping({"set_id": "s"})
+    track = layout_annotation_track(
+        "s", "s", bundle.annotations, record_lengths={0: 10000}, params=params,
+        labels=LabelSizing(reach=_half_stroke_reach, font_size=10.0, extent=lambda *_: LabelExtent(0.0, 0.0, 10.0, drawn=True)), join_origin=True,
+    )
+    inks = circular_annotation_track_ink(
+        track, record_index=0, record_length=10000, ring=AnnotationRing(200.0, 210.0, "outside"), params=params
+    )
+
+    (band,) = [ink for ink in inks if isinstance(ink, CircularInkRing)]
+    middle = 0.5 * (band.band.inner_px + band.band.outer_px)
+    # A quarter of a pixel of arc past each drawn end, inside the half stroke.
+    past = 0.25 / (2.0 * math.pi * middle)
+    for turn in (band.start_turn - past, band.end_turn + past):
+        spans = [ink.spans(np.array([turn])) for ink in inks]
+        assert any(inner[0] <= middle <= outer[0] for inner, outer in spans), turn
+
+
+def test_a_place_less_covered_by_the_label_it_meets_ranks_before_one_beside_fewer_labels() -> None:
+    """Of two places whose letters meet as many labels and as many other marks, the one whose letters the labels
+    met cover less is taken, though it stands close beside more region labels on its ring: a label set on top of
+    another reads as one label, or with it as a false one, worse than two labels end to end. Before, the place
+    beside fewer labels was taken, and "region 20" was drawn over most of "region 16"."""
+
+    from gbdraw.render.drawers.circular.annotations import _Cleared, _fewest, _Ranks
+
+    covered = {"under": 50.0, "beside": 10.0}
+    close = {"under": 0, "beside": 2}
+    ranks = _Ranks(lambda label, *, most=None: 1, covered.__getitem__, lambda label, *, most=None: close[label])
+
+    assert _fewest([_Cleared("under", 0)], ranks) == ((1, 0, 50.0, 0), _Cleared("under", 0))
+    # A later place is kept only below the counts of the place found before it.
+    assert _fewest([_Cleared("beside", 0)], ranks, below=(1, 0, 50.0, 0)) == ((1, 0, 10.0, 2), _Cleared("beside", 0))
+    assert _fewest([_Cleared("under", 0)], ranks, below=(1, 0, 10.0, 2))[0] >= (1, 0, 10.0, 2)
+    # As covered, the place beside fewer labels is taken.
+    covered["beside"] = 50.0
+    assert _fewest([_Cleared("beside", 0)], ranks, below=(1, 0, 50.0, 0))[0] >= (1, 0, 50.0, 0)
+
+
+def test_circular_region_label_is_never_drawn_over_most_of_another(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Twenty-six bands of 600 bp and of 4 bp alternate on HmmtDNA with its feature labels outside. "region 20" had
+    two places that met one label and no mark: one beside "region 16" with some of the letters overlapping, one on
+    top of it, beside fewer labels; the second was taken, 94.5 % of the letters of "region 16" and 92.9 % of those
+    of "region 20" were covered, and the two read as one label. No region label has 90 % or more of its letters
+    under other labels."""
+
+    from gbdraw.layout.text_geometry import convex_polygons_overlap_area
+    from gbdraw.render.drawers.circular.annotations import label_ink_covered
+    from tests.utils.svg_figure import read_figure
+
+    svg = _draw_alternating_bands(tmp_path, monkeypatch, range(26))
+    texts = read_figure(svg.read_text(encoding="utf-8")).texts
+    shares = {}
+    for label in texts:
+        if label.kind != "region-label":
+            continue
+        area = sum(convex_polygons_overlap_area(part, part) for part in label.parts)
+        under = label_ink_covered(label.parts, (part for other in texts if other is not label for part in other.parts))
+        shares[label.text] = under / area
+    assert len(shares) == 26
+    assert max(shares.values()) < 0.9, max(shares.items(), key=lambda item: item[1])

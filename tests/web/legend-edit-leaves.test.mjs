@@ -281,6 +281,42 @@ test('D-58: a row deleted on one Result of a batch stays hidden in the request w
     ['CDS', 'GC content', 'GC skew (+)', 'GC skew (-)', 'rRNA', 'tRNA']);
 });
 
+// OV-4482: a Move of a row only one Result of a batch draws, then a Generate while another Result is shown. The
+// order leaf keeps that row where the Result that draws it shows it (right after the row it follows there, first when
+// none), so Python draws it in its place; the shown Result's own rows keep the editor's order.
+test('OV-4482: an edited order keeps the place of a row only another Result of the batch draws', () => {
+  const resultA = galleryRoot('HmmtDNA_basic_circular');
+  const resultB = galleryRoot('HmmtDNA_basic_circular');
+  // The user moved tRNA, which only A draws, to the top of A's Legend; A's text holds the Move (R1).
+  resultA.querySelectorAll('g[data-legend-key="tRNA"]').forEach((element) => element.setAttribute('transform', 'translate(0, -10000)'));
+  // B draws no tRNA row: an editor row stands where A's tRNA row is (as in the D-58 case).
+  resultB.querySelectorAll('g[data-legend-key="tRNA"]').forEach((element) => {
+    element.setAttribute('data-legend-key', 'Added row');
+    element.setAttribute('data-legend-owner', 'direct-editor');
+  });
+  const contents = [resultA, resultB].map((svg) => new XMLSerializer().serializeToString(svg));
+  const keysOfB = ['CDS', 'rRNA', 'GC content', 'GC skew (+)', 'GC skew (-)'];
+  // B is shown, its rows listed in the user's order.
+  const listed = ['rRNA', 'CDS', 'GC content', 'GC skew (+)', 'GC skew (-)'];
+  const state = { originalLegendOrder: { value: keysOfB }, results: { value: contents.map((content) => ({ content })) } };
+  const drawing = {
+    mode: 'circular',
+    slices: {},
+    legendEntries: { value: listed.map((key) => row(key)) },
+    deletedLegendEntries: { value: [] },
+    dormantLegendEntries: { value: [] },
+    manualSpecificRules: [],
+    canvasPadding: NO_PADDING,
+    legendOrderEdited: { value: true }
+  };
+  assert.deepEqual(requestLegendEditLeaves(state, drawing), { 'objects.legends.row_order': ['tRNA', ...listed] });
+  // A row the shown Result's inventory holds, or a deleted one, is not placed from another Result.
+  drawing.deletedLegendEntries.value = [row('tRNA')];
+  state.originalLegendOrder.value = [...keysOfB, 'tRNA'];
+  assert.deepEqual(requestLegendEditLeaves(state, drawing),
+    { 'objects.legends.hidden_rows': ['tRNA'], 'objects.legends.row_order': listed });
+});
+
 // A two-Result batch's catalog (Session 40+): Result 0 draws a feature of each of `TWO_TYPES.types`, Result 1 one of
 // `ONE_TYPE.types`.
 const catalogFeature = (recordKey, id, type, start) => ({

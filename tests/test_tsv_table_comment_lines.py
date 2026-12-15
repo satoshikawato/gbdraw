@@ -97,20 +97,23 @@ def test_whole_line_comments_are_still_skipped(
 
 
 @pytest.mark.parametrize(("reader", "columns", "row"), _READERS)
-def test_utf8_bom_before_a_first_line_comment_or_row_is_ignored(
+def test_utf8_boms_before_a_first_line_comment_or_row_are_ignored(
     tmp_path: Path, reader: Callable[[str], Any], columns: list[str], row: list[str]
 ) -> None:
     row = _without_hash(row)
-    for first_line in ("# " + "\t".join(columns), "\t".join(row)):
-        path = tmp_path / "bom.tsv"
-        path.write_bytes(
-            b"\xef\xbb\xbf" + (first_line + "\n" + "\t".join(row) + "\n").encode("utf-8")
-        )
+    path = tmp_path / "bom.tsv"
+    # A file saved again by a tool that adds a mark may start with two or more.
+    for marks in (b"\xef\xbb\xbf", b"\xef\xbb\xbf" * 2, b"\xef\xbb\xbf" * 3):
+        for first_line, expected in (("# " + "\t".join(columns), [row]), ("\t".join(row), [row, row])):
+            path.write_bytes(marks + (first_line + "\n" + "\t".join(row) + "\n").encode("utf-8"))
 
-        frame = reader(str(path))
+            assert reader(str(path)).values.tolist() == expected
 
-        assert frame.values.tolist()[-1] == row
-        assert frame.values.tolist()[0] == row
+        # Marks alone, or before a blank line, are a table without rows.
+        for rest in (b"", b"\n"):
+            path.write_bytes(marks + rest)
+
+            assert reader(str(path)).empty
 
 
 @pytest.mark.parametrize(("reader", "columns", "row"), _READERS)

@@ -964,11 +964,37 @@ test('a BLAST table error names its locator and correction, not the sequence-fil
 });
 
 test('a comparison error names its record pair as the comparison panel does (CI-04)', () => {
-  assert.equal(producerSummary('COMPARISON_INPUT', { reason: 'FINITE', row: 2, column: 11, queryRecordIndex: 0, subjectRecordIndex: 1 }),
+  assert.equal(producerSummary('COMPARISON_INPUT', { reason: 'FINITE', row: 2, column: 11, queryCard: 0, subjectCard: 1 }),
     'The comparison input is invalid. Pair: #1 to #2. Line 2. Column 11. Use a finite number.');
   // The locator is bounded like the other indexes and needs both endpoints.
-  assert.doesNotMatch(producerSummary('COMPARISON_INPUT', { reason: 'FINITE', queryRecordIndex: 0 }), /Pair/);
-  assert.doesNotMatch(producerSummary('COMPARISON_INPUT', { reason: 'FINITE', queryRecordIndex: -1, subjectRecordIndex: 1.5 }), /Pair/);
+  assert.doesNotMatch(producerSummary('COMPARISON_INPUT', { reason: 'FINITE', queryCard: 0 }), /Pair/);
+  assert.doesNotMatch(producerSummary('COMPARISON_INPUT', { reason: 'FINITE', queryCard: -1, subjectCard: 1.5 }), /Pair/);
+});
+
+test('a comparison error names each record by its card, and a window by its number (OV-4225, OV-4172)', () => {
+  // Cards a, b, c with a off: the producer's card places, as the badges number them.
+  assert.match(producerSummary('COMPARISON_INPUT', { reason: 'BLAST_TSV_REQUIRED', queryRecordIndex: 0, subjectRecordIndex: 1,
+    queryCard: 1, subjectCard: 2 }), /Pair: #2 to #3\./);
+  // Request indexes are units of the run: the run's units name their cards. Card a draws windows 1 and 2 (units 0
+  // and 1), card b is unit 2 and card c unit 3.
+  const unitSides = (unit) => [{ card: 0, window: 1 }, { card: 0, window: 2 }, { card: 1, window: null },
+    { card: 2, window: null }][unit] ?? null;
+  const mapped = (context) => normalizeUserFacingError({ code: 'COMPARISON_INPUT', stage: 'helper', context }, { unitSides });
+  const between = mapped({ reason: 'RECORD_ID', column: 1, queryRecordIndex: 2, subjectRecordIndex: 3 });
+  assert.match(between.summary, /Pair: #2 to #3\./);
+  assert.deepEqual([between.context.queryRecordIndex, between.context.queryCard, between.context.subjectCard], [2, 1, 2]);
+  assert.match(mapped({ reason: 'RECORD_ID', column: 1, queryRecordIndex: 1, subjectRecordIndex: 2 }).summary,
+    /Pair: #1 window 2 to #2\./);
+  // The producer's own card places win over the mapping.
+  assert.match(mapped({ reason: 'FINITE', queryRecordIndex: 2, subjectRecordIndex: 3, queryCard: 4, subjectCard: 5 }).summary,
+    /Pair: #5 to #6\./);
+  // A unit the run does not have, and request indexes with no units to read them (D-57): no pair, never a number
+  // from another list.
+  assert.doesNotMatch(mapped({ reason: 'FINITE', queryRecordIndex: 3, subjectRecordIndex: 4 }).summary, /Pair/);
+  assert.doesNotMatch(producerSummary('COMPARISON_INPUT', { reason: 'FINITE', queryRecordIndex: 0, subjectRecordIndex: 1 }), /Pair/);
+  const translated = normalizeUserFacingError({ code: 'COMPARISON_INPUT', context: { queryCard: 0, subjectCard: 2, queryWindow: 1 } });
+  assert.ok(translated.summaryParts.some((part) => part.text === 'Pair: #{query} to #{subject}.'
+    && typeof part.params?.query === 'object' && part.params.query.text === '{n} window {window}'));
 });
 
 test('an Upload pair without its BLAST TSV names the missing file (CI-06)', () => {

@@ -14,6 +14,7 @@ from ..io.table_text import (
     LEGACY_TABLE_ROWS,
     read_literal_table,
     read_table_lines,
+    refuse_missing_values,
     table_text_stream,
 )
 from ..render_stages import render_stage
@@ -53,19 +54,6 @@ _LABEL_OVERRIDE_HEADER = (
 )
 
 
-def _refuse_missing_values(df: DataFrame, required_cols: list[str], filepath: str) -> None:
-    """Refuse a label table row with an empty column, naming the row and its columns (OV-1241)."""
-
-    null_rows = df[df.isnull().any(axis=1)]
-    if null_rows.empty:
-        return
-    row = null_rows.iloc[0]
-    missing = [c for c in required_cols if pd.isna(row[c])]
-    raise ValidationError(
-        f"Missing values in '{filepath}' at line {int(null_rows.index[0]) + 1}. Missing columns: {missing}."
-    )
-
-
 def read_qualifier_priority_file(filepath: str) -> Optional[DataFrame]:
     if not filepath:
         return None
@@ -90,7 +78,7 @@ def read_qualifier_priority_file(filepath: str) -> Optional[DataFrame]:
     except Exception as e:
         raise ParseError(f"Failed to read '{filepath}': {e}") from e
 
-    _refuse_missing_values(df, required_cols, filepath)
+    refuse_missing_values(df, required_cols, filepath)
 
     logger.info(f"Successfully loaded qualifier priority from {filepath}")
     return df
@@ -126,7 +114,7 @@ def read_filter_list_file(filepath: str) -> Optional[DataFrame]:
     # OV-350: an empty keyword cell is the empty pattern, which matches every
     # value of its qualifier. An empty feature type or qualifier, or a row
     # without a keyword cell, is still a missing value.
-    _refuse_missing_values(
+    refuse_missing_values(
         df.assign(**{column: df[column].mask(df[column] == "") for column in ("feature_type", "qualifier")}),
         required_cols,
         filepath,
@@ -165,7 +153,7 @@ def read_label_override_file(filepath: str) -> Optional[DataFrame]:
     except Exception as e:
         raise ParseError(f"Failed to read '{filepath}': {e}") from e
 
-    _refuse_missing_values(df, required_cols, filepath)
+    refuse_missing_values(df, required_cols, filepath)
 
     logger.info(f"Successfully loaded label override table from {filepath}")
     return df

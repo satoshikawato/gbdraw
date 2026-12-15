@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from functools import cached_property
 from types import MappingProxyType
-from typing import Callable, Mapping, ParamSpec, Protocol, cast
+from typing import Callable, Mapping, ParamSpec, Protocol, Sequence, cast
 from xml.etree.ElementTree import Element
 
 from svgwrite import Drawing
@@ -237,13 +237,45 @@ class DefinitionMeasurement:
     line_count: int
 
 
+@dataclass(frozen=True)
+class ScaleMarksThinned:
+    """Scale marks drawn at a wider interval than the typed one (``asked``): ``drawn``, the first round step whose
+    neighbouring marks keep a gap of one mark width (``scale_mark_interval``). The group that draws the marks decides
+    it; the drawing names whose marks they are by the key of the group placed over them
+    (``drawn_scale_marks_thinned``)."""
+
+    asked: int
+    drawn: int
+
+    @classmethod
+    def of(cls, typed: int | None, drawn: int, length: int) -> ScaleMarksThinned | None:
+        """The fact for marks drawn every ``drawn`` bases over ``length`` where ``typed`` were typed; None when nothing
+        was typed (Auto, or a non-positive value read as Auto: no interval the user asked for to report), when it is
+        drawn, or when ``drawn`` is ``length`` or more (the length stop of ``scale_mark_interval`` gave it, not the gap
+        between marks)."""
+
+        if typed is None or int(typed) <= 0 or int(typed) == drawn or drawn >= length:
+            return None
+        return cls(int(typed), drawn)
+
+
+@dataclass(frozen=True)
+class DrawnScaleMarksThinned:
+    """Whose scale marks ``marks`` are: ``record_index``, the drawn record's place among the drawn records, or
+    ``None`` for the Linear scale ruler under the records."""
+
+    record_index: int | None
+    marks: ScaleMarksThinned
+
+
 @dataclass(frozen=True, eq=False)
 class GroupContent:
     """The attributes, children and definitions one group class built.
 
     ``local_bounds`` is the extent the group class measured around its own
     origin, when the caller places or composes by it; ``definition`` is the
-    measurement of a record definition, which the caller places by.
+    measurement of a record definition, which the caller places by;
+    ``scale_marks_thinned``, the scale marks it drew wider apart than asked.
     """
 
     attributes: Mapping[str, object]
@@ -251,6 +283,7 @@ class GroupContent:
     definitions: tuple[BaseElement, ...] = ()
     local_bounds: Aabb | None = None
     definition: DefinitionMeasurement | None = None
+    scale_marks_thinned: ScaleMarksThinned | None = None
     # svgwrite's per-element parameter (debug flag, profile) of the built group.
     parameter: Parameter | None = field(default=None, repr=False)
 
@@ -262,6 +295,7 @@ class GroupContent:
         *,
         local_bounds: Aabb | None = None,
         definition: DefinitionMeasurement | None = None,
+        scale_marks_thinned: ScaleMarksThinned | None = None,
     ) -> GroupContent:
         """The content of a group a group class has just built."""
 
@@ -273,6 +307,7 @@ class GroupContent:
             definitions=tuple(definitions),
             local_bounds=local_bounds,
             definition=definition,
+            scale_marks_thinned=scale_marks_thinned,
             parameter=getattr(group, "_parameter", None),
         )
 
@@ -425,10 +460,12 @@ def build_group_content(
     built = group_class(*args, **kwargs)
     bounds = getattr(built, "local_bounds", None)
     definition = getattr(built, "definition_measurement", None)
+    thinned = getattr(built, "scale_marks_thinned", None)
     return GroupContent.of(
         built.get_group(),
         local_bounds=bounds if isinstance(bounds, Aabb) else None,
         definition=definition if isinstance(definition, DefinitionMeasurement) else None,
+        scale_marks_thinned=thinned if isinstance(thinned, ScaleMarksThinned) else None,
     )
 
 
@@ -470,6 +507,30 @@ class RenderedGroup:
     definition_ids: tuple[str, ...]
 
 
+def drawn_scale_marks_thinned(drawing: Drawing, record_keys: Sequence[str]) -> tuple[DrawnScaleMarksThinned, ...]:
+    """The scale marks ``drawing`` draws wider apart than asked, one fact per drawn record and one for the scale
+    ruler, in drawing order: read from the content of every group placed in it, at any depth. A group is the record's
+    by its key's scope, the record key (``record_keys``, of the drawn records in order); the canvas scope is the
+    ruler's."""
+
+    index_of = {key: index for index, key in enumerate(record_keys)}
+    found: dict[int | None, DrawnScaleMarksThinned] = {}
+    pending: list[BaseElement] = list(reversed(getattr(drawing, "elements", ())))
+    while pending:
+        element = pending.pop()
+        if isinstance(element, ContentGroup) and element.content.scale_marks_thinned is not None:
+            scope = element.key.scope
+            if scope == CANVAS_SCOPE:
+                record_index = None
+            elif isinstance(scope, str) and scope in index_of:
+                record_index = index_of[scope]
+            else:
+                raise RuntimeError(f"scale marks placed in a group of no drawn record: {scope!r}")
+            found.setdefault(record_index, DrawnScaleMarksThinned(record_index, element.content.scale_marks_thinned))
+        pending.extend(reversed(getattr(element, "elements", ())))
+    return tuple(found.values())
+
+
 def group_manifest(drawing: Drawing) -> tuple[RenderedGroup, ...]:
     """The placed top-level groups of ``drawing`` in document order."""
 
@@ -494,13 +555,16 @@ __all__ = [
     "CANVAS_SCOPE",
     "ContentGroup",
     "DefinitionMeasurement",
+    "DrawnScaleMarksThinned",
     "GroupContent",
     "GroupKey",
     "GroupKind",
     "RenderedGroup",
+    "ScaleMarksThinned",
     "add_content_definitions",
     "build_group_content",
     "copy_element_tree",
+    "drawn_scale_marks_thinned",
     "element_text",
     "empty_element_markup",
     "group_manifest",

@@ -1483,6 +1483,8 @@ class RecordInputManifest:
     source_paths: tuple[str, ...]
     # Records-table ``losat_gencode`` per record input; empty without values.
     losat_gencodes: tuple[int | None, ...] = ()
+    # Whether a records table's ``order`` column gave the records their order (consumed into ``records``).
+    input_ordered: bool = False
 
 
 def _expanded_cli_track_values(
@@ -2498,6 +2500,7 @@ def record_input_manifest_from_table(path: str) -> RecordInputManifest:
             if any(row.losat_gencode is not None for row in table.rows)
             else ()
         ),
+        input_ordered=any(row.order is not None for row in table.rows),
     )
 
 

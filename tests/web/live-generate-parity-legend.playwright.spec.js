@@ -8,7 +8,7 @@ const { execFileSync } = require('node:child_process');
 const { mkdirSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const {
-  evaluateWithRetainedPromise, generateAndWaitForResult, installPageProbe, warmAppTest: test
+  answerChoicePrompt, evaluateWithRetainedPromise, generateAndWaitForResult, installPageProbe, warmAppTest: test
 } = require('./helpers/app-lifecycle.cjs');
 const {
   diffSemanticSnapshots, expectLiveEqualsGenerate, semanticSnapshot, settleLive, showResult
@@ -19,7 +19,7 @@ const { showDrawing } = require('./helpers/drawing-bar.cjs');
 const {
   SINGLE_FIXTURE, open, generate, popupEdit, addVisibilityRule, appAction, addColorRule, history,
   FL1_OFF, legendRowColor, FL1_ALPHA, DEPTH_TSV, colorLegendRow, openCanvas, renameRow,
-  legendRowStrokeColor, editorLegendRows, switchPalette, deleteLegendRow, holdNextRerender, insideHeldRerender,
+  legendRowStrokeColor, legendRowStrokeWidth, editorLegendRows, switchPalette, deleteLegendRow, holdNextRerender, insideHeldRerender,
   releaseRerender
 } = require('./helpers/live-generate-parity-steps.cjs');
 
@@ -154,7 +154,7 @@ const chooseKeepBoth = async (page) => {
 test('a Legend rename onto the name of a color rule without a drawn row asks and keeps both', async ({ page }) => {
   test.setTimeout(120_000);
   await open(page, { mode: 'circular', results: 'single', reflow: 'on' });
-  await addColorRule(page, { feat: 'CDS', qual: 'locus_tag', val: '^NOMATCH$', color: '#c83366', cap: 'Zeta' });
+  await addColorRule(page, { feat: 'CDS', qual: 'locus_tag', val: '^NOMATCH$', color: '#c83366', cap: 'Zeta' }, { unseen: true });
   await renameRow(page, 'GC content', 'Zeta');
   await expect(page.getByRole('heading', { name: 'Legend Name Conflict' })).toBeVisible();
   await expect(page.locator('#legend-rename-description p'), 'OV-586: the dialog says what the name is')
@@ -192,6 +192,39 @@ test('a Legend color on a row only one Result draws survives the next Generate',
   const after = [await legendOf(0), await legendOf(1)];
   expect(after[0].find(({ caption }) => caption === 'other proteins').fill.toLowerCase()).toBe('#00aa00');
   expect(after[1]).toEqual(before[1]);
+});
+
+// OV-4482: a Move of a Legend row that only one Result of a batch draws, then a
+// Generate while another Result is shown: each Result's Legend is drawn as the
+// editor left it, the moved row where it was put in the Result that draws it,
+// and the other Result unchanged and without that row.
+test('a Move of a row only one Result draws keeps its place when Generate runs on another Result', async ({ page }) => {
+  test.setTimeout(150_000);
+  await open(page, { mode: 'circular', results: 'batch', reflow: 'off' });
+  await popupEdit(page, 'TESTA_0005', { fill: '#c83366' });
+  await generate(page);
+  const captionsOf = async (index) => {
+    await showResult(page, index);
+    return (await semanticSnapshot(page)).legend.map(({ caption }) => caption);
+  };
+  const before = [await captionsOf(0), await captionsOf(1)];
+  expect(before[0]).toContain('other proteins');
+  expect(before[1]).not.toContain('other proteins');
+  expect(before[0].indexOf('other proteins'), 'the row is not drawn first yet').toBeGreaterThan(0);
+  await showResult(page, 0);
+  const moved = ['other proteins', ...before[0].filter((caption) => caption !== 'other proteins')];
+  await evaluateWithRetainedPromise(page, async () => {
+    const app = window.__GBDRAW_APP__;
+    await app.moveLegendEntry(app.legendEntries.findIndex((entry) => entry.caption === 'other proteins'), 0);
+  });
+  await settleLive(page);
+  expect((await semanticSnapshot(page)).legend.map(({ caption }) => caption), 'the live Result 0 draws the Move').toEqual(moved);
+  await showResult(page, 1);
+  expect(await captionsOf(0), 'shown again, the live Result 0 keeps the Move').toEqual(moved);
+  await showResult(page, 1);
+  await generate(page);
+  expect(await captionsOf(0), 'Result 0 draws the moved row where it was put').toEqual(moved);
+  expect(await captionsOf(1), 'Result 1 is unchanged').toEqual(before[1]);
 });
 
 // OV-152 (GUI audit FL-02): a popup color for a whole Legend row writes rules
@@ -922,7 +955,7 @@ const legendFills = async (page) => Object.fromEntries(
 test('a pick from the popup Legend name list joins the picked group with its color', async ({ page }) => {
   test.setTimeout(180_000);
   await open(page, { mode: 'circular', results: 'single', reflow: 'on' });
-  for (const rule of [...RULE_ROWS, UNDRAWN_RULE]) await addColorRule(page, rule);
+  for (const rule of [...RULE_ROWS, UNDRAWN_RULE]) await addColorRule(page, rule, { unseen: rule === UNDRAWN_RULE });
   const before = { rows: await legendState(page), rules: await ruleTable(page) };
   const shown = await semanticSnapshot(page);
   const list = await openPopup(page, { locus_tag: 'FL2' });
@@ -952,7 +985,7 @@ test('a pick from the popup Legend name list joins the picked group with its col
 test('a pick of a color rule that draws no row asks the scope and draws the feature in the rule color', async ({ page }) => {
   test.setTimeout(180_000);
   await open(page, { mode: 'circular', results: 'single', reflow: 'on' });
-  for (const rule of [RULE_ROWS[0], UNDRAWN_RULE]) await addColorRule(page, rule);
+  for (const rule of [RULE_ROWS[0], UNDRAWN_RULE]) await addColorRule(page, rule, { unseen: rule === UNDRAWN_RULE });
   const list = await openPopup(page, { locus_tag: 'FL2' });
   await list.selectOption({ label: 'Connector' });
   await expect(page.getByRole('heading', { name: 'Legend Name Scope' })).toBeVisible();
@@ -1019,7 +1052,7 @@ test('the popup list offers a rule for every feature type, and a pick joins a gr
     RULE_ROWS[2],
     { feat: 'CDS', qual: 'locus_tag', val: '^NOMATCH$', color: RULE_ROWS[2].color, cap: 'rep' },
     { feat: '*', qual: 'locus_tag', val: '^NOMATCH2$', color: '#123456', cap: 'Everything' }
-  ]) await addColorRule(page, rule);
+  ]) await addColorRule(page, rule, { unseen: rule !== RULE_ROWS[2] });
   const pick = async (locusTag, name) => {
     const list = await openPopup(page, { locus_tag: locusTag });
     expect(await list.locator('option').allTextContents().then((names) => names.map((text) => text.trim())),
@@ -1565,6 +1598,83 @@ for (const order of ['stroke then color', 'color then stroke']) {
     await loaded.context().close();
   });
 }
+
+// OV-4370, D-62: the feature popup writes only the stroke field the user
+// changes, and a feature's own stroke edit wins over its Legend row's stroke
+// field by field. Each case reads the feature's block (its stroke as written
+// and as drawn, its width as written, and the base attributes an edit
+// records) live, then the same after a Generate, which draws what the live
+// preview shows.
+const featureBlockStroke = (page, locusTag) => page.evaluate((tag) => {
+  const app = window.__GBDRAW_APP__;
+  const feature = app.filteredFeatures.find((item) => item.locus_tag === tag);
+  if (!feature) throw new Error(`no feature ${tag}`);
+  const block = [...app.svgContainer.querySelector('svg').querySelectorAll('[data-gbdraw-feature-part="block"]')]
+    .find((element) => element.getAttribute('data-gbdraw-feature-id') === feature.svg_id);
+  if (!block) throw new Error(`no block of ${tag}`);
+  return {
+    stroke: block.getAttribute('stroke'), color: getComputedStyle(block).stroke, width: block.getAttribute('stroke-width'),
+    bases: block.getAttributeNames().filter((name) => name.startsWith('data-gbdraw-base-')).sort()
+  };
+}, locusTag);
+// The stroke width the feature popup shows; the popup is closed after.
+const popupStrokeWidth = (page, locusTag) => evaluateWithRetainedPromise(page, async (tag) => {
+  const app = window.__GBDRAW_APP__;
+  await app.openFeatureEditorFromList(app.filteredFeatures.find((item) => item.locus_tag === tag), null);
+  await window.Vue.nextTick();
+  if (!app.clickedFeature) throw new Error(`no popup for ${tag}`);
+  const width = app.clickedFeature.strokeWidth;
+  app.clickedFeature = null;
+  return width;
+}, locusTag);
+const expectBlockStrokeLiveAndGenerated = async (page, locusTag, expected, label) => {
+  expect(await featureBlockStroke(page, locusTag), `${label}: live`).toEqual(expected);
+  await expectLiveEqualsGenerate(page, { label });
+  expect(await featureBlockStroke(page, locusTag), `${label}: after Generate`).toEqual(expected);
+};
+for (const [record, locusTag, width] of [['long record', 'P1_gp002', '0.0'], ['short record', 'FL1', '2.0']]) {
+  test(`OV-4370: a popup stroke color set back to the one Python drew draws Python's color and keeps its width bytes (${record}), live = Generate (circular)`, async ({ page }) => {
+    test.setTimeout(300_000);
+    if (record === 'long record') {
+      await openWithGenBank(page, 'tests/test_inputs/NC_005856.1.gb');
+      await generate(page);
+    } else {
+      await open(page, { mode: 'circular', results: 'single', reflow: 'off' });
+    }
+    const python = await featureBlockStroke(page, locusTag);
+    expect(python.width, 'the width Python writes').toBe(width);
+    // The popup shows the drawn width, 0 included, so a typed width is
+    // compared with what the Result draws.
+    expect(await popupStrokeWidth(page, locusTag), 'the popup shows the drawn width').toBe(Number(width));
+    await popupEdit(page, locusTag, { stroke: ROW_STROKE });
+    expect((await featureBlockStroke(page, locusTag)).stroke, 'the color edit shows').toBe(ROW_STROKE);
+    await popupEdit(page, locusTag, { stroke: python.stroke });
+    // A color set back to Python's, in the picker's spelling of it, leaves the
+    // block as Python drew it: Python's bytes and no record; the width was
+    // never edited.
+    const back = await featureBlockStroke(page, locusTag);
+    expect(back, 'color set back').toEqual(python);
+    await expectBlockStrokeLiveAndGenerated(page, locusTag, back, 'color set back');
+  });
+}
+test('D-62: a popup stroke width edit, then a Legend row stroke color, draws the row color at the edited width, live = Generate (circular)', async ({ page }) => {
+  test.setTimeout(240_000);
+  await open(page, { mode: 'circular', results: 'single', reflow: 'off' });
+  await popupEdit(page, 'FL1', { strokeWidth: 4 });
+  await legendRowStrokeColor(page, 'CDS', ROW_STROKE);
+  const shown = await featureBlockStroke(page, 'FL1');
+  expect([shown.stroke, Number(shown.width)], 'the row gives the color the edit leaves unset').toEqual([ROW_STROKE, 4]);
+  await expectBlockStrokeLiveAndGenerated(page, 'FL1', shown, 'width edit, then row color');
+});
+test('D-62: a Legend row stroke width, then a popup stroke color edit, keeps the row width, live = Generate (circular)', async ({ page }) => {
+  test.setTimeout(240_000);
+  await open(page, { mode: 'circular', results: 'single', reflow: 'off' });
+  await legendRowStrokeWidth(page, 'CDS', 3);
+  await popupEdit(page, 'FL1', { stroke: '#2a9d8f' });
+  const shown = await featureBlockStroke(page, 'FL1');
+  expect([shown.stroke, Number(shown.width)], 'the row gives the width the edit leaves unset').toEqual(['#2a9d8f', 3]);
+  await expectBlockStrokeLiveAndGenerated(page, 'FL1', shown, 'row width, then color edit');
+});
 
 // OV-288, OV-291: a rule whose caption names a row of another color draws its
 // own row "<caption> [<hex>]" (N-06). The draft's color of a row is the color
@@ -2205,13 +2315,18 @@ test('a Legend row stroke moves with its row when a rule caption edit re-keys it
   test.setTimeout(240_000);
   await open(page, { mode: 'linear', results: 'single', reflow: 'on' });
   await popupEdit(page, { type: 'CDS', start: 2000, end: 2600 }, { fill: '#e63946', scope: 'useExisting' });
-  await addColorRule(page, { feat: 'CDS', qual: 'locus_tag', val: '^FL2$', color: '#e63946', cap: 'CDS' });
+  // FL2 has its own color from the popup, which wins over the rule: the rule colors no drawn feature, so its add
+  // and each caption edit ask Color Rule Not Shown (OV-4245), which the case answers "anyway".
+  await addColorRule(page, { feat: 'CDS', qual: 'locus_tag', val: '^FL2$', color: '#e63946', cap: 'CDS' }, { unseen: true });
   await popupEdit(page, { type: 'CDS', start: 2000, end: 2600 }, { stroke: '#123456', scope: 'caption' });
   const setCaption = async (value) => {
-    await evaluateWithRetainedPromise(page, (caption) => {
-      const app = window.__GBDRAW_APP__;
-      return app.setSpecificRuleField(app.manualSpecificRules.findIndex((rule) => rule.val === '^FL2$'), 'cap', caption);
-    }, value);
+    await Promise.all([
+      evaluateWithRetainedPromise(page, (caption) => {
+        const app = window.__GBDRAW_APP__;
+        return app.setSpecificRuleField(app.manualSpecificRules.findIndex((rule) => rule.val === '^FL2$'), 'cap', caption);
+      }, value),
+      answerChoicePrompt(page, 'Color Rule Not Shown', 'anyway')
+    ]);
     await settleLive(page);
   };
   const cdsRow = (snapshot) => snapshot.legend.find((row) => row.caption === 'CDS');

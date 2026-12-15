@@ -109,6 +109,7 @@ from gbdraw.features.overrides import (
 )
 from gbdraw.features.placement import (
     ResolvedRecordFeatureInputs,
+    feature_parts,
     read_feature_placement_table,
     resolve_record_feature_inputs,
 )
@@ -141,10 +142,10 @@ from gbdraw.labels.filtering import (
 )
 from gbdraw.labels.fit import WARN_SEARCH_SECONDS, LabelFitReport
 from gbdraw.legend.row_facts import LeftOutRecord, cover_records_left_out
-from gbdraw.layout.linear_multi_record import drawn_unit_rows, grid_display_pairs
+from gbdraw.layout.linear_multi_record import drawn_unit_rows, grid_display_pairs, record_key_at
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.record_transform import detected_topology, reads_over_origin, unset_record_transform
-from gbdraw.layout.record_units import left_off_circle, record_units
+from gbdraw.layout.record_units import left_off_circle, record_units, units_longest_first
 from gbdraw.linear_comparison import auto_orient_reversed_records, search_frame_linear_comparisons
 from gbdraw.mode_profiles import ComparisonThresholds
 from gbdraw.layout.record_placement import (
@@ -161,6 +162,7 @@ from gbdraw.layout.similarity_alignment import (
     resolve_similarity_alignment,
 )
 from gbdraw.render.formats import resolve_output_paths
+from gbdraw.render.group_content import drawn_scale_marks_thinned
 from gbdraw.render.interactive_context import (
     interactive_annotation_rows,
     interactive_svg_context,
@@ -183,11 +185,18 @@ from .diagram import (
     build_circular_diagram,
     build_circular_multi_diagram,
     build_linear_diagram_result,
+    circular_record_rows,
     label_fit_report,
     resolve_default_colors,
     resolve_feature_inputs,
 )
-from .input_summary import InputSummary, log_one_circle_omissions, source_record_subject, summarize_inputs
+from .input_summary import (
+    InputSummary,
+    log_one_circle_omissions,
+    source_record_subject,
+    summarize_inputs,
+    with_scale_marks_thinned,
+)
 from .io import load_render_gbks as load_gbks  # the render's reader; tests replace it under this name
 from .migration_report import SessionMigrationReport
 from .options import (
@@ -2085,6 +2094,47 @@ def _with_origin_feature(
     )
 
 
+def _with_record_order(request: _CircularRequestT, collection: ResolvedRecordCollection) -> _CircularRequestT:
+    """Resolve ``record_order`` once into the layout's record positions, which both Circular layouts read
+    (``_circular_drawn_order``), so a Session stores the order the figure drew. Longest first by drawn length,
+    records of the same length in file order; each row holds as many records as the default grid's. An order the
+    request already gives is refused first; then one drawn record, already in length order, is drawn as without the
+    option."""
+
+    order = request.options.record_order
+    if order is None:
+        return request
+    request = replace(request, options=replace(request.options, record_order=None))
+    if order.by == "file":
+        return request
+    layout = request.layout if isinstance(request, CircularDiagramRequest) else None
+    # A records table's row and column values arrive as grid rows; its order values only as ``input_ordered``.
+    if (
+        order.input_ordered
+        or (layout is not None and layout.multi_record_positions)
+        or any(record.presentation.grid_row is not None for record in request.records)
+    ):
+        raise ValidationError(
+            f"record_order {order.by} cannot be combined with multi_record_position or a records table's order, row "
+            "or column values, which already give the order.",
+            diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
+        )
+    records = collection.records
+    if len(records) < 2:
+        return request
+    if layout is None:
+        raise ValidationError(
+            f"record_order {order.by} orders several records drawn in one figure: draw them on one circle or on a "
+            "Multi-Record Canvas.",
+            diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
+        )
+    drawn = [unit.record_index for unit in units_longest_first(record_units(records, collection.transforms or None))]
+    rows = circular_record_rows(records, None)
+    logger.info("Records ordered by length.")
+    positions = tuple(f"#{index + 1}@{rows[place] + 1}" for place, index in enumerate(drawn))
+    return replace(request, layout=replace(layout, multi_record_positions=positions))
+
+
 def plan_circular_request(
     request: CircularDiagramRequest,
 ) -> CircularRequestPlan:
@@ -2110,6 +2160,7 @@ def plan_circular_request(
         inputs = _with_records_left_out(unresolved_request, collection, inputs, parsed_sources)
     with _request_render_diagnostic_phase("preparation"):
         unresolved_request, collection, rotated = _with_origin_feature(unresolved_request, collection)
+        unresolved_request = _with_record_order(unresolved_request, collection)
         inputs = _materialize_feature_inputs(unresolved_request, collection, inputs)
         records = collection.records
         projected_request = replace(
@@ -2177,6 +2228,7 @@ def plan_circular_batch_request(
         inputs = _with_records_left_out(unresolved_request, collection, inputs, parsed_sources)
     with _request_render_diagnostic_phase("preparation"):
         unresolved_request, collection, rotated = _with_origin_feature(unresolved_request, collection)
+        unresolved_request = _with_record_order(unresolved_request, collection)
         inputs = _materialize_feature_inputs(unresolved_request, collection, inputs)
         records = collection.records
         outputs = (
@@ -3068,7 +3120,8 @@ def _extract_linear_request_proteins(
             for item, _record in zip(provenance, records, strict=True)
         ),
         feature_visibility_rules=inputs.features.feature_visibility_rules,
-        feature_overrides=tuple(item.overrides for item in inputs.record_features) or None,
+        # The extraction reads only the Feature visibility edits: a label edit keeps it and the protein analysis.
+        feature_overrides=tuple(item.overrides for item in feature_parts(inputs.record_features)) or None,
         record_transforms=tuple(transforms),
     )
     if extraction.identity_manifest is None:
@@ -3518,17 +3571,17 @@ def _build_request_plan_diagram(
                     mode="circular",
                     request=item_plan.request,
                     records=item_plan.records,
-                    drawing=cover_records_left_out(
+                    drawing=(item_drawing := cover_records_left_out(
                         item_plan.build(label_fit_warn_search_seconds=label_fit_warn_search_seconds),
                         item_plan.inputs.records_left_out if item_plan.inputs is not None else (),
-                    ),
+                    )),
                     inputs=item_plan.inputs,
                     transforms=item_plan.transforms,
                     # Filled by CircularRequestPlan.__post_init__.
                     resolved_annotations=cast(
                         ResolvedAnnotationBundle, item_plan.resolved_annotations
                     ),
-                    input_summary=_plan_input_summary(item_plan),
+                    input_summary=_plan_input_summary(item_plan, item_drawing),
                 )
                 for item_plan in plan.item_plans()
             )
@@ -3624,16 +3677,18 @@ def _build_request_plan_diagram(
         losat_cache_entries=losat_cache_entries,
         losat_derived_cache_entries=losat_derived_cache_entries,
         protein_identity_manifest=protein_identity_manifest,
-        input_summary=_plan_input_summary(plan, linear_metadata),
+        input_summary=_plan_input_summary(plan, drawing, linear_metadata),
     )
 
 
 def _plan_input_summary(
     plan: CircularRequestPlan | LinearRequestPlan,
+    drawing: Drawing,
     linear_metadata: LinearDiagramMetadata | None = None,
 ) -> InputSummary:
-    """The input summary of a built plan, from the feature inputs and the track stack its drawing read, and what a
-    Linear drawing recorded: the rows its comparison tables kept and the record captions its rows left out."""
+    """The input summary of a built plan, from the feature inputs and the track stack its drawing read, the scale
+    marks ``drawing`` draws wider apart than asked, and what a Linear drawing recorded: the rows its comparison tables
+    kept and the record captions its rows left out."""
 
     slots = _plan_track_slots(plan)
     bundle = cast(ResolvedAnnotationBundle, plan.resolved_annotations)
@@ -3660,7 +3715,14 @@ def _plan_input_summary(
         annotation_sets_left_out=left_out,
         left_off_circle=_plan_records_left_off_circle(plan),
     )
-    return replace(summary, record_captions_left_out=captions_left_out, one_circle_omitted=omitted)
+    # The record keys the drawing's groups carry, of the drawn records in order: whose scale marks each fact is.
+    keys = [str(record_key_at(record, index)) for index, record in enumerate(plan.records)]
+    thinned = drawn_scale_marks_thinned(drawing, keys)
+    return replace(
+        with_scale_marks_thinned(summary, plan.records, plan.provenance, thinned),
+        record_captions_left_out=captions_left_out,
+        one_circle_omitted=omitted,
+    )
 
 
 def _plan_records_left_off_circle(plan: CircularRequestPlan | LinearRequestPlan) -> dict[int, int]:
@@ -3750,14 +3812,16 @@ def build_prepared_interactive_context(
                 options.collinearity_search_scope
             )
         # Keyed by the annotation rows the context reads, by value: a Region
-        # Annotation style change keeps the context and the catalog.
+        # Annotation style change keeps the context and the catalog. It reads
+        # only the Feature visibility edits (``feature_part``): a label edit
+        # keeps the context, the catalog and its revision.
         return render_stage(
             "interactive_context",
             interactive_svg_context,
             tuple(prepared.records),
             selected_features_set=options.selected_features_set,
             feature_visibility_rules=inputs.features.feature_visibility_rules,
-            record_features=inputs.record_features,
+            record_features=feature_parts(inputs.record_features),
             specific_color_rules=inputs.features.specific_color_rules,
             orthogroups=computed_orthogroups,
             linear_rendered_feature_ids=prepared.mode == "linear",

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from gbdraw.features.placement import ResolvedRecordFeatureInputs
+
 from .depth import DepthConfigurator
 from .features import FeatureDrawingConfigurator
 from .gc import GcContentConfigurator, GcSkewConfigurator
@@ -19,6 +21,9 @@ class DiagramConfigurators:
     """The feature, GC content, GC skew, legend and depth configurators of one diagram.
 
     ``depth`` is ``None`` when the diagram draws no depth track.
+    ``record_features`` are the records' identity-addressed inputs in drawing
+    order, label edits included; the labels read them (``with_label_edits``),
+    while ``feature`` holds only their feature part.
     """
 
     feature: FeatureDrawingConfigurator
@@ -26,3 +31,4 @@ class DiagramConfigurators:
     skew: GcSkewConfigurator
     legend: LegendDrawingConfigurator
     depth: DepthConfigurator | None
+    record_features: tuple[ResolvedRecordFeatureInputs, ...]

@@ -86,6 +86,7 @@ const state = {
   featureCatalog: ref(null),
   editableLabels: ref([]),
   featureList: ref({ rows: [feature, hidden] }),
+  featureRecordLabels: ref([]),
   featureListState: (row) => ({ drawn: row === feature, renderedId: row === feature ? row.svg_id : '' }),
   orthogroups: ref([]),
   richFeaturePopup: ref(true),

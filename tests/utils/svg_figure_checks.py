@@ -99,7 +99,7 @@ Mode = Literal["circular", "linear"]
 # still hides, where it is opaque, the paint drawn before it.
 SURFACE_PAINT: frozenset[PaintKind] = frozenset({"region-highlight"})
 
-Invariant = Literal["text-text", "text-paint", "frame"]
+Invariant = Literal["text-text", "text-paint", "frame", "mark-gap"]
 
 
 @dataclass(frozen=True)
@@ -109,10 +109,11 @@ class Violation:
     invariant: Invariant
     # The text (or, for a paint outside the frame, the paint) checked.
     subject: DrawnText | DrawnPaint
-    # The other text or the paint it lies on; None for the frame.
+    # The other text or the paint it lies on, the neighbouring mark; None for the frame.
     other: DrawnText | DrawnPaint | None
     # How far in, px: the two texts' overlap depth; the largest distance from a covered point of the text part to
-    # the part's edge; the largest distance outside the frame.
+    # the part's edge; the largest distance outside the frame; how much the gap between two neighbouring marks falls
+    # short of one mark width.
     depth_px: float
     # A canvas point inside the violation (for a crop image).
     where: Point
@@ -1090,6 +1091,128 @@ def _beyond(a: Point, b: Point, box: Sequence[Point]) -> list[Point]:
                       (far_a[0] + nx * span, far_a[1] + ny * span)])
 
 
+
+# ---- scale marks ------------------------------------------------------------------------------------------------
+#
+# Neighbouring scale marks keep a gap of at least one mark width: closer, a comb of marks reads as one band. A mark is
+# a stroked subpath through two points (``M p L q``, or ``M p L q z``, which strokes p to q and back); its stroke is a
+# rectangle (butt caps, or the bevel a reversal gets from a miter or bevel join), the rectangle reaching half the
+# width past each end (square caps), or a capsule (round caps or joins). Two marks' gap is the exact distance between
+# those shapes. The marks of one ring (Circular: one slot of one record) are ordered round the ring by the angle of
+# their midpoints about the midpoints' centroid, which lies inside the circle the midpoints lie on, so the order is the
+# order round the circle, and the last mark is the first one's neighbour; the marks of one ruler row (Linear: one
+# slot or group of one record, marks of one span across the line) are ordered along the line.
+
+
+@dataclass(frozen=True)
+class _Mark:
+    paint: DrawnPaint
+    # Its core (a rectangle, or the segment of a capsule) and the radius the stroke adds round the core.
+    core: tuple[Point, ...]
+    radius: float
+    # The segment the stroke follows.
+    start: Point
+    end: Point
+
+
+def _mark(paint: DrawnPaint) -> _Mark | None:
+    """``paint`` as a scale mark, or None when it is not one stroked subpath through two points."""
+
+    if paint.stroke_px <= 0.0 or len(paint.outlines) != 1:
+        return None
+    points = list(dict.fromkeys(paint.outlines[0]))
+    if len(points) != 2:
+        return None
+    (p, q), half = points, 0.5 * paint.stroke_px
+    closed = paint.closed[0]
+    if (paint.linejoin if closed else paint.linecap) == "round":
+        return _Mark(paint, (p, q), half, p, q)
+    length = math.dist(p, q)
+    ux, uy = (q[0] - p[0]) / length, (q[1] - p[1]) / length
+    reach = half if not closed and paint.linecap == "square" else 0.0
+    a = (p[0] - reach * ux, p[1] - reach * uy)
+    b = (q[0] + reach * ux, q[1] + reach * uy)
+    nx, ny = -uy * half, ux * half
+    core = ((a[0] + nx, a[1] + ny), (b[0] + nx, b[1] + ny), (b[0] - nx, b[1] - ny), (a[0] - nx, a[1] - ny))
+    return _Mark(paint, tuple(_positive(core)), 0.0, p, q)
+
+
+def _segments_cross(a: Point, b: Point, c: Point, d: Point) -> bool:
+    """The closed segments ab and cd share a point."""
+
+    d1, d2, d3, d4 = _cross(c, d, a), _cross(c, d, b), _cross(a, b, c), _cross(a, b, d)
+    if d1 * d2 < 0.0 and d3 * d4 < 0.0:  # Each crosses the other's line strictly.
+        return True
+    # Else they meet only where an end lies on the other.
+    return any(_distance_to_segment(r, o, e) == 0.0 for o, e, r in ((c, d, a), (c, d, b), (a, b, c), (a, b, d)))
+
+
+def _core_distance(first: Sequence[Point], second: Sequence[Point]) -> float:
+    """The distance between two convex cores (a positive polygon, or a segment): 0 when they meet."""
+
+    def edges(core: Sequence[Point]) -> list[tuple[Point, Point]]:
+        return [(core[0], core[1])] if len(core) == 2 else list(zip(core, [*core[1:], core[0]]))
+
+    first_edges, second_edges = edges(first), edges(second)
+    if any(_segments_cross(a, b, c, d) for a, b in first_edges for c, d in second_edges):
+        return 0.0
+    for inner, outer in ((first, second), (second, first)):
+        if len(outer) > 2 and _outside(inner[0], outer) == 0.0:
+            return 0.0
+    return min(
+        min(_distance_to_segment(p, a, b) for p in first for a, b in second_edges),
+        min(_distance_to_segment(p, a, b) for p in second for a, b in first_edges),
+    )
+
+
+def _mark_rings(marks: Sequence[_Mark], mode: Mode) -> list[list[_Mark]]:
+    """The marks grouped by ring (Circular) or ruler row (Linear), each in order round the ring or along the row."""
+
+    groups: dict[tuple[object, ...], list[_Mark]] = {}
+    for mark in marks:
+        key: tuple[object, ...] = (mark.paint.key, mark.paint.record_index)
+        if mode == "linear":  # One row: the marks span the same stretch across the line.
+            key += (tuple(sorted((mark.start[1], mark.end[1]))),)
+        groups.setdefault(key, []).append(mark)
+    rings: list[list[_Mark]] = []
+    for group in groups.values():
+        middles = [((m.start[0] + m.end[0]) / 2.0, (m.start[1] + m.end[1]) / 2.0) for m in group]
+        if mode == "linear":
+            order = sorted(range(len(group)), key=lambda i: middles[i][0])
+        else:
+            cx, cy = sum(x for x, _ in middles) / len(middles), sum(y for _, y in middles) / len(middles)
+            order = sorted(range(len(group)), key=lambda i: math.atan2(middles[i][1] - cy, middles[i][0] - cx))
+        rings.append([group[i] for i in order])
+    return rings
+
+
+def mark_gap_violations(
+    figure: DrawnFigure, *, mode: Mode, paints: Callable[[DrawnPaint], bool]
+) -> tuple[Violation, ...]:
+    """Every pair of neighbouring scale marks among the paints ``paints`` selects whose gap falls short of one mark
+    width (the wider of the two), by more than ``EPSILON``: one violation per pair, its subject the mark drawn
+    first. A selected paint that is not a mark (a number's backing) is passed over."""
+
+    marks = [mark for paint in figure.paints if paints(paint) for mark in [_mark(paint)] if mark is not None]
+    violations: list[Violation] = []
+    for ring in _mark_rings(marks, mode):
+        if len(ring) < 2:
+            continue
+        pairs = list(zip(ring, ring[1:]))
+        if mode == "circular" and len(ring) > 2:
+            pairs.append((ring[-1], ring[0]))
+        for first, second in pairs:
+            width = max(first.paint.stroke_px, second.paint.stroke_px)
+            gap = _core_distance(first.core, second.core) - first.radius - second.radius
+            if width - gap > EPSILON:
+                subject, other = sorted((first, second), key=lambda mark: mark.paint.order)
+                where = (
+                    (first.start[0] + first.end[0] + second.start[0] + second.end[0]) / 4.0,
+                    (first.start[1] + first.end[1] + second.start[1] + second.end[1]) / 4.0,
+                )
+                violations.append(Violation("mark-gap", subject.paint, other.paint, width - gap, where))
+    return tuple(sorted(violations, key=lambda v: v.subject.order))
+
 def figure_violations(
     figure: DrawnFigure,
     *,
@@ -1117,5 +1240,5 @@ def figure_violations(
 
 __all__ = [
     "EPSILON", "OWN_PAINT", "SURFACE_PAINT", "Invariant", "Mode", "Violation", "figure_violations", "is_own_backing",
-    "is_own_band", "is_own_paint", "text_ink",
+    "is_own_band", "is_own_paint", "mark_gap_violations", "text_ink",
 ]

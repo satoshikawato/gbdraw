@@ -63,7 +63,6 @@ const EXPLICIT_ANY_BASELINE = {
   'services/config.js': 54,
   'services/depth-track-state.js': 1,
   'services/diagram-generation.js': 1,
-  'services/feature-catalog.js': 3,
   'services/feature-edit-migration.js': 6,
   'services/feature-metadata-extraction.js': 3,
   'services/feature-placement.js': 12,

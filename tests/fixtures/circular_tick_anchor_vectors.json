@@ -73,9 +73,9 @@
    "geometry": {
     "side": "outside",
     "widthPx": 0.0,
-    "radiusFactor": 1.0225
+    "radiusFactor": 1.0705528846153847
    },
-   "anchorFactor": 1.01
+   "anchorFactor": 1.0580528846153847
   },
   {
    "tickLabelLayout": "label_in_tick_out",
@@ -84,9 +84,9 @@
    "geometry": {
     "side": "outside",
     "widthPx": 7.8,
-    "radiusFactor": 1.0199999999999998
+    "radiusFactor": 1.0680528846153845
    },
-   "anchorFactor": 1.01
+   "anchorFactor": 1.0580528846153847
   },
   {
    "tickLabelLayout": "tick_only",
@@ -249,9 +249,9 @@
    "geometry": {
     "side": "outside",
     "widthPx": 0.0,
-    "radiusFactor": 1.025
+    "radiusFactor": 1.118703125
    },
-   "anchorFactor": 1.01
+   "anchorFactor": 1.103703125
   },
   {
    "tickLabelLayout": "label_in_tick_out",
@@ -260,9 +260,9 @@
    "geometry": {
     "side": "outside",
     "widthPx": 7.8,
-    "radiusFactor": 1.0295
+    "radiusFactor": 1.123203125
    },
-   "anchorFactor": 1.01
+   "anchorFactor": 1.103703125
   },
   {
    "tickLabelLayout": "tick_only",

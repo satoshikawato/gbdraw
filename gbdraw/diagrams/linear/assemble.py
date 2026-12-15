@@ -8,7 +8,7 @@ This module was extracted from `gbdraw.linear_diagram_components` to improve coh
 
 from __future__ import annotations
 
-from gbdraw.features.placement import FeaturePlacementSlot
+from gbdraw.features.placement import FeaturePlacementSlot, with_label_edits
 from gbdraw.render_stages import render_stage
 from ...layout.linear_wrap import drawn_axis_length, refuse_feature_track_on_the_axis, refuse_wrapped_anchor_moves
 from ...render.track_slot_metadata import (
@@ -17,7 +17,6 @@ from ...render.track_slot_metadata import (
     attach_track_slot_geometry,
     linear_axis_geometry,
 )
-from ...layout.record_labels import coordinate_map_ticks, source_ruler_ticks
 
 import copy
 import math
@@ -45,7 +44,7 @@ from ...analysis.depth_tracks import (
     representative_depth_tracks,
     sync_depth_track_legend_entries,
 )
-from ...auto_sizes import gc_axis_takes_depth_font, linear_tick_interval, scalar_axis_tick_font_size_px
+from ...auto_sizes import gc_axis_takes_depth_font, scalar_axis_tick_font_size_px
 from ...canvas import LinearCanvasConfigurator
 from ...config.models import (
     GbdrawConfig,
@@ -79,7 +78,8 @@ from ...render.groups.linear.row_windows import RowWindowHeadingGroup, RowWindow
 from ...render.groups.linear.length_bar import (
     RULER_LABEL_OFFSET,
     RULER_TICK_LENGTH,
-    format_linear_tick_label,
+    RulerNumberFont,
+    axis_ruler_marks,
 )
 from ...io.comparisons import comparison_row_tally, read_comparison_resource
 from ...legend.row_facts import LegendRowFacts, attach_legend_row_facts
@@ -1679,54 +1679,38 @@ def _linear_axis_ruler_bounds(
 ) -> Aabb | None:
     """Return exact horizontal text extents for a ruler drawn on the record axis."""
 
-    if not render_context.axis_ruler_enabled or placement.sequence_width <= 0.0:
+    if not render_context.axis_ruler_enabled:
         return None
-    interval = cfg.objects.scale.interval
-    tick_interval = (
-        int(interval)
-        if interval is not None and int(interval) > 0
-        else linear_tick_interval(max(1, int(canvas_config.longest_genome)))
+    length_param = canvas_config.length_param
+    marks = axis_ruler_marks(
+        record,
+        record_transform,
+        typed_interval=cfg.objects.scale.interval,
+        longest_genome=int(canvas_config.longest_genome),
+        bar_length=placement.sequence_width,
+        mark_width=cfg.objects.axis.linear.stroke_width.for_length_param(length_param),
+        record_local=record_local_ruler,
+        wrapped=bool(plan.wrap_rows),
+        font=RulerNumberFont(
+            cfg.objects.text.font_family,
+            cfg.objects.scale.ruler_label_font_size.for_length_param(length_param),
+            cfg.objects.scale.font_weight,
+        ),
     )
-    if tick_interval <= 0:
-        return None
-    axis_length = drawn_axis_length(record, record_transform)
-    # Each tick: the base its label names, its place along the axis (0..1), and its wrap row.
-    ticks: list[tuple[int, float, int]]
-    if record_transform is not None and record_transform.projects:
-        ticks = [
-            (tick.base, tick.offset / axis_length, tick.row)
-            for tick in source_ruler_ticks(record_transform, tick_interval)
-        ]
-    else:
-        ticks = [
-            (tick.base, tick.position, 0)
-            for tick in coordinate_map_ticks(record, len(record.seq), tick_interval, record_local=record_local_ruler)
-        ]
-    if not ticks:
-        return None
-
-    bounds: list[Aabb] = []
-    font_size = cfg.objects.scale.ruler_label_font_size.for_length_param(
-        canvas_config.length_param
-    )
-    row_offsets = plan.row_offsets
-    for coordinate, offset, row in ticks:
-        x = placement.sequence_width * offset
-        row_y = row_offsets[row] if record_transform is not None and record_transform.projects else 0.0
-        label = format_linear_tick_label(
-            coordinate,
-            context_length=max(1, int(canvas_config.longest_genome)),
-            tick_interval=tick_interval,
+    # Room only for the numbers the ruler draws (``axis_ruler_marks``).
+    bounds = [
+        Aabb(
+            placement.x + tick.x - (0.5 * tick.number_width),
+            placement.axis_y + row_y + plan.axis_band.top_y,
+            placement.x + tick.x + (0.5 * tick.number_width),
+            placement.axis_y + row_y + plan.axis_band.bottom_y,
         )
-        width, _height = drawn_text_box(label, cfg.objects.text.font_family, font_size, cfg.objects.scale.font_weight)
-        bounds.append(
-            Aabb(
-                placement.x + x - (0.5 * width),
-                placement.axis_y + row_y + plan.axis_band.top_y,
-                placement.x + x + (0.5 * width),
-                placement.axis_y + row_y + plan.axis_band.bottom_y,
-            )
-        )
+        for tick in (marks.ticks if marks is not None else ())
+        if tick.number is not None
+        for row_y in [0.0 if tick.row is None else plan.row_offsets[tick.row]]
+    ]
+    if not bounds:
+        return None
     return union_aabbs(bounds)
 
 
@@ -3084,7 +3068,15 @@ def _linear_feature_labels(
         configurators.feature,
         canvas_config,
         render_context=tracks.render_context,
-        precomputed_feature_dicts=tracks.record_feature_dicts,
+        # The feature layers hold the feature part only; the labels read each record's label edits, found by
+        # drawing position as the feature layers are (an empty tuple: no record has an edit).
+        precomputed_feature_dicts=[
+            with_label_edits(
+                features,
+                configurators.record_features[index] if index < len(configurators.record_features) else None,
+            )
+            for index, features in enumerate(tracks.record_feature_dicts)
+        ],
         orthogroup_label_eligibility=comparisons.orthogroup_label_eligibility,
         feature_lane_geometries=tracks.record_feature_lane_geometries,
         sequence_widths=frame.sequence_widths,

@@ -3,7 +3,7 @@
 /** @import { FileImports, ParsedSpecificRule } from './services/file-imports.js' */
 /** @import { NamedCardRecords } from './services/record-draw-selection.js' */
 /** @import { ResolvedTrackSlotGeometry, SessionAnnotationWarning, SessionComparisonWarning, SessionFeatureIdentityNotice, SessionSvgStroke } from './contracts/session.generated.js' */
-/** @import { FeatureCatalogRow } from './services/feature-catalog.js' */
+/** @import { CatalogOrthogroupRow } from './services/feature-catalog.js' */
 /** @import { OrthogroupFeatureIndex } from './services/orthogroup-feature-metadata.js' */
 /** @typedef {import('./services/drawing/inputs.js').LinearSeq} LinearSeq */
 import { msg, numberText, t, tn } from './utils/i18n.js';
@@ -45,7 +45,8 @@ import {
   isStaleLegendKey
 } from './services/svg-result-ingestion.js';
 import { createImportedComparisonIntentState } from './services/imported-comparison-intent.js';
-import { drawnLinearSequences } from './services/record-draw-selection.js';
+import { drawnLinearSequences, linearSeqRecordKey, requestRecordCard } from './services/record-draw-selection.js';
+import { linearDrawnRecordName, linearRecordNames, recordNameLabel } from './services/linear-sources.js';
 import { DEFAULT_SETTINGS_PANE_DISPLAY } from './services/settings-pane-state.js';
 import { toRaw } from './utils/vue-raw.js';
 import {
@@ -246,7 +247,7 @@ const legacyProteinDerivedEvidence = typedRef(/** @type {LosatEvidence['legacyPr
 const losatNamedKeys = typedRef(/** @type {ReadonlySet<string>} */ (new Set()));
 /** @import { OrthogroupGroup } from './services/orthogroup-feature-metadata.js' */
 const orthogroups = typedRef(/** @type {OrthogroupGroup[]} */ ([]));
-const collinearGroups = typedRef(/** @type {FeatureCatalogRow[]} */ ([]));
+const collinearGroups = typedRef(/** @type {CatalogOrthogroupRow[]} */ ([]));
 const featureOrthogroupIndex = typedRef(/** @type {OrthogroupFeatureIndex} */ (new Map()));
 const selectedOrthogroupAlignmentFeature = typedRef('');
 /** @import { CanonicalSimilarityAlignmentPlan } from './contracts/request.generated.js' */
@@ -814,9 +815,12 @@ const featureList = typedComputed(() => {
   const drawing = activeDrawing();
   const catalogFeatures = resultCatalogFeatures(state, drawing.mode, selectedResultIndex.value, list);
   if (catalogFeatures) {
-    return listFeatureRows(catalogFeatures, featureDrawnContext(drawing, {
-      diagramOptions: { selectedFeaturesSet: metadata?.selectedFeatureTypes }
-    }));
+    return {
+      ...listFeatureRows(catalogFeatures, featureDrawnContext(drawing, {
+        diagramOptions: { selectedFeaturesSet: metadata?.selectedFeatureTypes }
+      })),
+      recordKeys: catalogFeatures.recordKeys
+    };
   }
   const features = extractedFeatures.value;
   /** @type {ReadonlySet<unknown> | null | undefined} */
@@ -824,7 +828,8 @@ const featureList = typedComputed(() => {
   return {
     rows: renderedIds instanceof Set ? features.filter((feature) => renderedIds.has(feature.svg_id)) : features,
     drawn: null,
-    rendered: null
+    rendered: null,
+    recordKeys: null
   };
 });
 // A listed feature's drawn state and the rendered ID it is drawn with ('' when
@@ -841,10 +846,31 @@ const featureListState = (feature) => {
 };
 const featureRecordPickerVisible = typedComputed(() => (
   featureRecordIds.value.length > 1
-  && new Set(featureList.value.rows.map((/** @type {ExtractedFeature} */ feature) => (
-    mode.value === 'circular' ? feature.record_idx : feature.displayRecordId
-  ))).size > 1
+  && new Set(featureList.value.rows.map((/** @type {ExtractedFeature} */ feature) => feature.record_idx)).size > 1
 ));
+// The name of each drawn record in the Features list's record picker and in
+// Search features, by drawn record index (OV-4400): a Linear record as every
+// panel names it (`linearRecordNames`, through the record key its index draws);
+// a Circular record, and a Linear one without a catalog, by its record ID. The
+// picker keeps a record's rows by `record_idx`, never by this name.
+const featureRecordNames = typedComputed(() => {
+  const ids = featureRecordIds.value.map((id) => String(id ?? ''));
+  /** @param {string} recordId @param {number} index @returns {import('./services/linear-sources.js').RecordNameParts} */
+  const byRecordId = (recordId, index) => ({ name: recordId || t('Record {n}', { n: index + 1 }), detail: '' });
+  const recordKeys = featureList.value.recordKeys;
+  const drawing = activeDrawing();
+  if (drawing.mode !== 'linear' || recordKeys === null) return ids.map(byRecordId);
+  const cards = new Map(drawing.linearSeqs.map((sequence, index) => [linearSeqRecordKey(sequence, index), sequence]));
+  const names = linearRecordNames(drawing.linearSeqs);
+  return ids.map((recordId, index) => {
+    const recordKey = recordKeys[index] ?? '';
+    const card = requestRecordCard(recordKey, cards);
+    const parts = card === undefined ? null : linearDrawnRecordName(names, card, { member: card !== recordKey, recordId });
+    return parts && parts.name ? parts : byRecordId(recordId, index);
+  });
+});
+// The same names as one line each: the picker's options and the text Search features matches.
+const featureRecordLabels = typedComputed(() => featureRecordNames.value.map(({ name, detail }) => recordNameLabel(name, detail)));
 
 const filteredFeatures = typedComputed(() => {
   /** @type {ExtractedFeature[]} */
@@ -853,22 +879,14 @@ const filteredFeatures = typedComputed(() => {
   // Filter by the selected record when the displayed Result shows several.
   if (featureRecordPickerVisible.value) {
     const selectedIdx = selectedFeatureRecordIdx.value;
-    if (mode.value === 'circular') {
-      // For circular: filter by record_idx within the file
-      features = features.filter((f) => f.record_idx === selectedIdx);
-    } else {
-      // For linear: filter by the combined file+record label
-      const selectedLabel = featureRecordIds.value[selectedIdx];
-      features = features.filter((f) => f.displayRecordId === selectedLabel);
-    }
+    features = features.filter((f) => f.record_idx === selectedIdx);
   }
 
   // Then apply search filter
   if (featureSearch.value) {
     const q = featureSearch.value.toLowerCase();
-    // A Features list row: Python writes its type and label fields as text (web_support/feature_metadata.py).
     features = features.filter(
-      (/** @type {ColorFeature} */ f) =>
+      (f) =>
         (f.product || '').toLowerCase().includes(q) ||
         (f.gene || '').toLowerCase().includes(q) ||
         (f.locus_tag || '').toLowerCase().includes(q) ||
@@ -1438,6 +1456,8 @@ export const state = Object.freeze({
   isFeatureDrawerMounted,
   visibleFeatureRows,
   featureRecordPickerVisible,
+  featureRecordNames,
+  featureRecordLabels,
   featureListTopSpacerPx,
   featureListBottomSpacerPx,
   labelSearch,

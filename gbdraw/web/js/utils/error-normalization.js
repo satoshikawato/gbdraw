@@ -462,7 +462,7 @@ const KEPT_INSIDE_AMONG = Object.freeze({
 // (`ErrorTextPart`) and a catalog key; `{name}` takes the part's value.
 const PHRASES = Object.freeze({
   diagramLinear: 'Diagram: Linear.', diagramCircular: 'Diagram: Circular.', sessionTable: 'Session table: {table}.',
-  sequence: 'Sequence {n}.', pair: 'Pair: #{query} to #{subject}.', featureCaption: 'Feature: {caption}.',
+  sequence: 'Sequence {n}.', pair: 'Pair: #{query} to #{subject}.', pairWindow: '{n} window {window}', featureCaption: 'Feature: {caption}.',
   line: 'Line {row}.', column: 'Column {column}.', trackRow: 'Track row {row}.', trackWidth: 'Track width: {px} px.', depthSeries: 'Depth series {series}.',
   setting: 'Setting: {path}.', feature: 'Feature: {feature}.', featuresAffected: 'Features affected: {count}.',
   field: 'Field: {field}.', band: 'Available band: {inner}–{outer} px.',
@@ -653,8 +653,13 @@ const FEATURE_TYPE = /^[A-Za-z0-9_'-]{1,40}$/;
  * @property {string} [keptInsideTracks] The rows with an off control it is kept for (`SWITCHED_TRACKS` keys, comma-separated).
  * @property {string} [slotTrack] The failed row, when it has an off control (a `SWITCHED_TRACKS` key).
  * @property {number} [placementIndex]
- * @property {number} [queryRecordIndex]
+ * @property {number} [queryRecordIndex] The query's place among the request's records (Python's index: a drawn unit).
  * @property {number} [subjectRecordIndex]
+ * @property {number} [queryCard] The pair's display fields (`ComparisonPairDisplay`): the producer's, else read from
+ *   the request indexes through the run's units (`unitSides`).
+ * @property {number} [subjectCard]
+ * @property {number} [queryWindow]
+ * @property {number} [subjectWindow]
  * @property {string} [labelFitCounts] Python's sentence of the label fit counts, shown as sent.
  * @property {number} [labelCapacityOuter] The room the outer labels not placed need, as a multiple of the room around
  *   the map (CAPACITY-STOP), to one decimal place as Python rounds it.
@@ -988,9 +993,9 @@ const contextFor = (value) => {
     }
     if (value.legendRemedy === true) context.legendRemedy = true;
   }
-  for (const key of /** @type {Array<'position' | 'row' | 'column' | 'inputOrdinal' | 'recordIndex' | 'seriesIndex' | 'slotIndex' | 'slotWidthPx' | 'recordCount' | 'columnCount' | 'codepoint' | 'innerPx' | 'outerPx' | 'keptInsidePx' | 'placementIndex' | 'queryRecordIndex' | 'subjectRecordIndex' | 'limit' | 'width' | 'height' | 'rowLength' | 'dpi' | 'recordPosition'>} */ ([
+  for (const key of /** @type {Array<'position' | 'row' | 'column' | 'inputOrdinal' | 'recordIndex' | 'seriesIndex' | 'slotIndex' | 'slotWidthPx' | 'recordCount' | 'columnCount' | 'codepoint' | 'innerPx' | 'outerPx' | 'keptInsidePx' | 'placementIndex' | 'queryRecordIndex' | 'subjectRecordIndex' | 'queryCard' | 'subjectCard' | 'queryWindow' | 'subjectWindow' | 'limit' | 'width' | 'height' | 'rowLength' | 'dpi' | 'recordPosition'>} */ ([
     'position', 'row', 'column', 'inputOrdinal', 'recordIndex', 'seriesIndex', 'slotIndex', 'slotWidthPx', 'recordCount', 'columnCount', 'codepoint', 'innerPx', 'outerPx', 'keptInsidePx', 'placementIndex', 'queryRecordIndex', 'subjectRecordIndex',
-    'limit', 'width', 'height', 'rowLength', 'dpi', 'recordPosition'
+    'queryCard', 'subjectCard', 'queryWindow', 'subjectWindow', 'limit', 'width', 'height', 'rowLength', 'dpi', 'recordPosition'
   ])) {
     if (Number.isSafeInteger(value[key]) && value[key] >= 0 && value[key] <= (key === 'codepoint' ? 0x10ffff : 10000000)) {
       if (key !== 'position' || context.positionUnit === 'python-character') context[key] = value[key];
@@ -1182,7 +1187,65 @@ const leadSentence = (error) => {
   return { text: error.context.reason === 'TRAP' ? PHRASES.losatTrapped : PHRASES.losatRefused, coversReason: true };
 };
 
-/** @typedef {{ operation?: string | null, stage?: string, code?: string, summaryLimit?: number, detailLimit?: number }} UserFacingOptions A null operation is read as no known operation. */
+/**
+ * A comparison pair as the Web names it (OV-4225, OV-4172): each record's card place among all cards, OFF cards
+ * counted (0-based; its badge shows the place plus one), and its window's number (from 1) when the record is one of
+ * several windows of its card.
+ * @typedef {object} ComparisonPairDisplay
+ * @property {number} queryCard
+ * @property {number} subjectCard
+ * @property {number} [queryWindow]
+ * @property {number} [subjectWindow]
+ */
+/**
+ * One record of a request as the Web names it: its card place and its window (null for a card drawn whole).
+ * @typedef {{ card: number, window: number | null }} ComparisonPairSide
+ */
+/**
+ * The run's reading of a request index (a drawn unit, as Python counts it): the unit's card and window, or null for
+ * a unit the run does not have (`linearUnitSides` of services/linear-units.js).
+ * @typedef {(unit: number) => ComparisonPairSide | null} ComparisonUnitSides
+ */
+/**
+ * @typedef {{ operation?: string | null, stage?: string, code?: string, summaryLimit?: number, detailLimit?: number,
+ *   unitSides?: ComparisonUnitSides | null }} UserFacingOptions A null operation is read as no known operation.
+ *   `unitSides` names the records of a pair that a producer gives only by request indexes.
+ */
+
+/**
+ * The pair a failure names: the producer's card places, else its request indexes read through the run's units. Null
+ * when neither gives both records (D-57: a failure worded without the run's units names no pair, never a number of
+ * another list).
+ * @param {UserFacingContext} context
+ * @param {ComparisonUnitSides | null} unitSides
+ * @returns {ComparisonPairDisplay | null}
+ */
+const pairDisplayOf = (context, unitSides) => {
+  const { queryCard, subjectCard, queryWindow, subjectWindow, queryRecordIndex, subjectRecordIndex } = context;
+  if (queryCard !== undefined && subjectCard !== undefined) return pairDisplay({ card: queryCard, window: queryWindow ?? null },
+    { card: subjectCard, window: subjectWindow ?? null });
+  const query = unitSides && queryRecordIndex !== undefined ? unitSides(queryRecordIndex) : null;
+  const subject = unitSides && subjectRecordIndex !== undefined ? unitSides(subjectRecordIndex) : null;
+  return query && subject ? pairDisplay(query, subject) : null;
+};
+/**
+ * The display keys of a pair, a window's only for a record drawn in several windows.
+ * @param {ComparisonPairSide} query @param {ComparisonPairSide} subject
+ * @returns {ComparisonPairDisplay}
+ */
+const pairDisplay = (query, subject) => ({
+  queryCard: query.card, subjectCard: subject.card,
+  ...(query.window === null ? {} : { queryWindow: query.window }),
+  ...(subject.window === null ? {} : { subjectWindow: subject.window })
+});
+/**
+ * A record of the pair after `#`: its card's number, and its window's when it is one of several ("2 window 1"), as
+ * the window pair rows name it.
+ * @param {number} card
+ * @param {number | undefined} window
+ * @returns {number | ErrorTextPart}
+ */
+const pairSide = (card, window) => (window === undefined ? card + 1 : { text: PHRASES.pairWindow, params: { n: card + 1, window } });
 
 /**
  * The sole public diagnostic model. Raw messages, causes, logs and stacks are never copied.
@@ -1191,7 +1254,7 @@ const leadSentence = (error) => {
  * @returns {UserFacingError | null} Null only for a falsy value.
  */
 export const normalizeUserFacingError = (value, {
-  operation = 'unknown', stage = 'unknown', code = 'UNKNOWN', summaryLimit = 1000, detailLimit = 4000
+  operation = 'unknown', stage = 'unknown', code = 'UNKNOWN', summaryLimit = 1000, detailLimit = 4000, unitSides = null
 } = {}) => {
   if (!value) return null;
   const object = value && typeof value === 'object' ? value : {};
@@ -1204,6 +1267,10 @@ export const normalizeUserFacingError = (value, {
     context: contextFor(source.context),
     secondary: /** @type {{ code: string, stage: string }[]} */ ([])
   });
+  // The producer's display keys, or those its request indexes read through the run's units (no producer writes a
+  // window without its card).
+  const pair = pairDisplayOf(result.context, unitSides);
+  Object.assign(result.context, pair);
   for (const item of Array.isArray(source.secondary) ? source.secondary.slice(0, 2) : []) {
     if (item?.code !== 'CLEANUP_FAILED' || item?.stage !== 'cleanup') continue;
     result.secondary.push({ code: 'CLEANUP_FAILED', stage: 'cleanup' });
@@ -1219,7 +1286,7 @@ export const normalizeUserFacingError = (value, {
   const featureSpan = featureStart !== undefined && featureEnd !== undefined ? `${featureStart}..${featureEnd}` : '';
   const featureName = [[featureType, featureSpan].filter(Boolean).join(' '), featureId !== undefined ? `ID ${featureId}` : '']
     .filter(Boolean).join(', ');
-  const { queryRecordIndex, subjectRecordIndex, labelFitCounts, labelCapacityOuter, labelCapacityInner, exceptionType } = result.context;
+  const { labelFitCounts, labelCapacityOuter, labelCapacityInner, exceptionType } = result.context;
   const { inputName, losatMessage } = result.context;
   const { limit, width, height, rowLength, dpi, geneticCodes } = result.context;
   const exportSize = (reason === 'PNG_SIZE' || reason === 'PDF_SIZE') && limit !== undefined && width !== undefined
@@ -1238,9 +1305,8 @@ export const normalizeUserFacingError = (value, {
     diagramMode !== undefined && { text: diagramMode === 'linear' ? PHRASES.diagramLinear : PHRASES.diagramCircular },
     sessionTable !== undefined && { text: PHRASES.sessionTable, params: { table: { text: SESSION_TABLE_LABELS[sessionTable] } } },
     inputOrdinal !== undefined && { text: (!CARD_ORDINAL_FIELDS.has(field ?? '') && ORDINAL_LABELS[result.code]) || PHRASES.sequence, params: { n: inputOrdinal } },
-    // A comparison pair as the comparison panel numbers it (#1 to #2).
-    queryRecordIndex !== undefined && subjectRecordIndex !== undefined
-      && { text: PHRASES.pair, params: { query: queryRecordIndex + 1, subject: subjectRecordIndex + 1 } },
+    // A comparison pair as the pair rows name it (#1 to #2), by the cards the badges number.
+    pair && { text: PHRASES.pair, params: { query: pairSide(pair.queryCard, pair.queryWindow), subject: pairSide(pair.subjectCard, pair.subjectWindow) } },
     featureCaption !== undefined && { text: PHRASES.featureCaption, params: { caption: featureCaption } },
     inputName !== undefined && { text: PHRASES.inputFile, params: { name: inputName } },
     reason === 'GZIP_EXPANDED_SIZE' && limit !== undefined && { text: PHRASES.gzipLimit, params: { limit } },

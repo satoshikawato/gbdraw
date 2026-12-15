@@ -1778,7 +1778,7 @@ test('uploaded BLAST IDs bind to endpoint records and malformed or contradictory
   expect(shortRow.errorCode).toBe('COMPARISON_INPUT');
   expect(shortRow.content).toBe(unrelated.content);
   expect(await page.evaluate(() => window.__GBDRAW_APP__.errorLog.context))
-    .toEqual({ reason: 'FIELDS', row: 2, columnCount: 12, queryRecordIndex: 0, subjectRecordIndex: 1 });
+    .toEqual({ reason: 'FIELDS', row: 2, columnCount: 12, queryRecordIndex: 0, subjectRecordIndex: 1, queryCard: 0, subjectCard: 1 });
   await expect(page.getByRole('alert', { name: 'Generation Error' }))
     .toContainText('Required columns: 12.');
 
@@ -1788,7 +1788,7 @@ test('uploaded BLAST IDs bind to endpoint records and malformed or contradictory
   expect(swapped.errorCode).toBe('COMPARISON_INPUT');
   expect(swapped.content).toBe(unrelated.content);
   expect(await page.evaluate(() => window.__GBDRAW_APP__.errorLog.context))
-    .toEqual({ reason: 'RECORD_ID', column: 1, queryRecordIndex: 0, subjectRecordIndex: 1 });
+    .toEqual({ reason: 'RECORD_ID', column: 1, queryRecordIndex: 0, subjectRecordIndex: 1, queryCard: 0, subjectCard: 1 });
   await expect(page.getByRole('alert', { name: 'Generation Error' }))
     .toContainText('Pair: #1 to #2. Column 1. A table row names another displayed record in this column. Swap the query and subject columns');
 });
@@ -1960,6 +1960,10 @@ test('unmatched uploaded table IDs show a notice that follows the Result through
   test.setTimeout(300000);
   const { hit, generateWithTable } = await prepareUploadedTablePair(page);
   const notice = page.getByTestId('comparison-id-notice');
+  // The notice is worded by the Web from the warning's fields; the Session keeps Python's sentence.
+  const shown = "Comparison between query record #1 'Co06A' and subject record #2 'Co06B': "
+    + "1 row uses sequence IDs that match no displayed record ('contig_A', 'contig_B'); "
+    + 'this row is drawn on the records assigned by position.';
   const message = "Comparison between query record #1 'Co06A' and subject record #2 'Co06B': "
     + "1 row(s) use sequence IDs that match no displayed record ('contig_A', 'contig_B'); "
     + 'these rows are drawn on the records assigned by position.';
@@ -1972,7 +1976,7 @@ test('unmatched uploaded table IDs show a notice that follows the Result through
   expect(unrelated.status, unrelated.errorCode).toBe('ok');
   await expect(notice).toBeVisible();
   await expect(notice).toContainText('Comparison table rows were placed by position.');
-  await expect(notice).toContainText(message);
+  await expect(notice).toContainText(shown);
 
   await page.evaluate(() => { window.__GBDRAW_APP__.sessionTitle = 'unmatched-table-ids'; });
   const [saved] = await Promise.all([
@@ -1994,7 +1998,7 @@ test('unmatched uploaded table IDs show a notice that follows the Result through
   // Loading the saved Session restores the notice with its Result.
   await page.locator('input[accept*=".gbdraw"]').first().setInputFiles(await saved.path());
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText(message);
+  await expect(notice).toContainText(shown);
 });
 
 test('mobile layout has no overflow, fixed-action overlap, or semantic tab-order drift', async ({ page }) => {

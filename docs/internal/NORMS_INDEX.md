@@ -462,6 +462,7 @@ under "Cited ids without a record".
 
 - [PD-OI-066](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-066-live-edit-and-regeneration-parity): Live-edit and regeneration parity. ACCEPTED, concern `web.live-edit.regeneration-parity`, scenario revision 3, supersedes scenario revision 2.
   - `tests/web/candidate-render.test.mjs`
+  - `tests/web/color-captions.playwright.spec.js`
   - `tests/web/contracts/live-generate-parity-allowed.json`
   - `tests/web/feature-visibility-actions.test.mjs`
   - `tests/web/feature-visibility-rule-writers.test.mjs`
@@ -993,6 +994,8 @@ under "Cited ids without a record".
   - `tests/web/specific-color-actions.test.mjs`
 
 - [PD-OI-2203](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2203-use-custom-stack-rebuilds-a-track-stack-nobody-touched-a-loaded-one-included): Use custom stack rebuilds a track stack nobody touched, a loaded one included. ACCEPTED, concern `web.track-stack.rebuild-untouched-stack`, scenario revision 1.
+
+- [PD-OI-2242](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2242-order-and-orient-the-records-of-a-circular-figure-by-length-or-by-a-reference-genome-resolved-once): Order and orient the records of a Circular figure by length or by a reference genome, resolved once. ACCEPTED, concern `diagram-generation.circular-record-order`, scenario revision 1.
 
 ### Cited ids without a record
 

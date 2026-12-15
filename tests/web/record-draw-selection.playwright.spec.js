@@ -162,6 +162,65 @@ test('a Linear record turned OFF leaves the request, its pairs, and its row, and
   await expect.poll(() => unplaced.locator('option').allTextContents()).toEqual(['From #1', 'From #3']);
 });
 
+test('OV-4225: a pair names its records by their card numbers when a card before them is OFF', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openLinear(page);
+  await uploadLinear(page, 'three.gb', genbank(['R1', 'R2', 'R3']));
+  await expect.poll(() => linearState(page)).toEqual([
+    { id: 'R1', drawn: true }, { id: 'R2', drawn: true }, { id: 'R3', drawn: true }
+  ]);
+  await openRecords(page);
+  await (await drawCheckbox(page, 'R1')).uncheck();
+  await page.evaluate(async () => {
+    const app = window.__GBDRAW_APP__;
+    await app.setLinearRecordLayoutEnabled(true);
+    app.linearSeqs.forEach((seq, index) => app.setLinearRecordRow(seq.uid, index + 1));
+    const [, b, c] = app.linearSeqs.map((seq) => seq.uid);
+    Object.assign(app.linearComparisonPlan, { mode: 'selected', defaultSource: 'upload', edges: [{
+      id: 'bc', queryUid: b, subjectUid: c, included: true, fileActive: false,
+      losatFilenameActive: false, source: 'upload', file: null, losatFilename: ''
+    }] });
+  });
+  // The pair row: its group name and its record prefixes say #2 and #3, as the card badges do.
+  const pairRow = page.locator('[data-linear-comparison-pair-row]');
+  await expect(pairRow).toHaveCount(1);
+  await expect(pairRow.locator(':scope > legend')).toHaveText(/^#2 → #3 /);
+  await expect(pairRow.locator('[data-linear-comparison-pair-names]')).toHaveText(/^#2.*→ #3/);
+
+  // Generate asks about the pair without a BLAST TSV and names it the same way.
+  const result = await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.runAnalysis());
+  expect(result).toEqual({ status: 'blocked', reason: 'missing-blast-tsv' });
+  const dialog = page.getByRole('dialog', { name: 'BLAST TSV missing' });
+  const row = dialog.locator('[data-missing-blast-tsv-row]');
+  await expect(row).toHaveText([/^#2 → #3\s*#2.*→ #3/]);
+  await expect(dialog.getByRole('button', { name: 'Choose BLAST TSV for #2 → #3' })).toBeVisible();
+});
+
+test('OV-4225: a Generate error names its pair by the card numbers when a card before it is OFF', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openLinear(page);
+  await uploadLinear(page, 'four.gb', genbank(['R1', 'R2', 'R3', 'R4']));
+  await expect.poll(() => linearState(page)).toHaveLength(4);
+  await openRecords(page);
+  await (await drawCheckbox(page, 'R1')).uncheck();
+  // The plan issue of the pair R3 → R4 (Upload under Collinear blocks), raised before the unit search.
+  const reason = await evaluateWithRetainedPromise(page, async () => {
+    const app = window.__GBDRAW_APP__;
+    await app.setLinearRecordLayoutEnabled(true);
+    app.linearSeqs.forEach((seq, index) => app.setLinearRecordRow(seq.uid, index + 1));
+    await app.setLinearComparisonGlobalAction('losat');
+    app.setLinearComparisonLosatMode('blastp');
+    app.setLinearComparisonLosatpMode('collinear');
+    const [losatEdgeKey, uploadEdgeKey] = app.linearComparisonResolution.edges.map((edge) => edge.edgeKey);
+    app.setLinearComparisonGapAction(losatEdgeKey, 'losat');
+    app.setLinearComparisonGapAction(uploadEdgeKey, 'upload');
+    await app.runAnalysis();
+    return app.errorLog?.context?.reason;
+  });
+  expect(reason).toBe('SELECTED_PAIRS_NEED_PAIRWISE');
+  await expect(page.getByRole('alert', { name: 'Generation Error' })).toContainText('Pair: #3 to #4. ');
+});
+
 test('an upload with 25 records opens its list; search, sort, bulk OFF, and the D-06 question', async ({ page, browser }) => {
   test.setTimeout(300_000);
   await openLinear(page);
@@ -364,6 +423,19 @@ test('Circular draws the ON records in the canvas and as separate diagrams', asy
   const card = await page.evaluate(async () => (await import('./js/state.js')).state.activeDrawing().circularSources[0].uid);
   expect((await lastRequest(page)).records.map((entry) => entry.recordKey)).toEqual([`${card}:2`, `${card}:4`]);
   expect(await drawnRecordIds(page)).toEqual([['C2', 'C4']]);
+  // OV-4371: a warning of the shown Result names its record as the Record Order row does ("#4 (C4)"), not by its
+  // place among the drawn records (Python's request index 1).
+  const warnOn = (recordIndex, recordId) => page.evaluate(async ([index, id]) => {
+    const { state } = await import('./js/state.js');
+    const [result] = window.__GBDRAW_APP__.currentResults();
+    state.annotationWarnings.value = [{
+      code: 'feature_selector_unmatched', setId: 'regions', annotationId: 'row-1', recordIndex: index, recordId: id,
+      missingCount: 1, message: 'no feature matches gene=MISSING', resultIndex: 0, resultName: result.name
+    }];
+  }, [recordIndex, recordId]);
+  const notice = page.getByTestId('annotation-resolution-notice').locator('p').nth(1);
+  await warnOn(1, 'C4');
+  await expect(notice).toHaveText('regions/row-1 · record #4 (C4): no feature matches gene=MISSING');
 
   await page.locator('[data-record-list-open="circular"]').click();
   await list.locator('[data-record-list-row$=":2"]').uncheck();
@@ -372,6 +444,8 @@ test('Circular draws the ON records in the canvas and as separate diagrams', asy
   await generateAndWaitForResult(page);
   // All records stays separate diagrams with one ON record (PD-OI-044).
   expect(await drawnRecordIds(page)).toEqual([['C4']]);
+  await warnOn(0, 'C4');
+  await expect(notice).toHaveText('regions/row-1 · record #4 (C4): no feature matches gene=MISSING');
 });
 
 // Review F1: a record's OFF state belongs to the file it was read from.

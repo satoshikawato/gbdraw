@@ -177,7 +177,7 @@ from gbdraw.diagrams.linear.parts import (
 )
 from gbdraw.exceptions import LabelLayoutError, LabelsDoNotFitError, ValidationError
 from gbdraw.features.colors import build_default_color_map, build_specific_color_rules, is_type_color_value
-from gbdraw.features.placement import ResolvedRecordFeatureInputs
+from gbdraw.features.placement import ResolvedRecordFeatureInputs, feature_parts
 from gbdraw.features.visibility import (
     compile_feature_visibility_rules,
     read_feature_visibility_file,
@@ -1463,9 +1463,10 @@ def merge_circular_record_part(
 
     The copy drops the single-record composition roles and suffixes the fixed
     top-level ids; its ids must then be ``planned_ids``, which the record's id
-    plan named (``renames``, ``renamed``). The stored content is not changed:
-    its children are copies (``copy_element_tree``; perf-0140 D-07 keeps the
-    copy).
+    plan named (``renames``, ``renamed``). It keeps the content's scale marks
+    fact (``scale_marks_thinned``) for the input summary. The stored content is
+    not changed: its children are copies (``copy_element_tree``; perf-0140 D-07
+    keeps the copy).
     """
 
     group = Group(debug=False)
@@ -1480,7 +1481,7 @@ def merge_circular_record_part(
     _apply_record_ids(
         copied, renames, request_index=request_index, renamed=renamed, bind_record_identity=bind_record_identity
     )
-    return GroupContent.of(copied)
+    return GroupContent.of(copied, scale_marks_thinned=content.scale_marks_thinned)
 
 
 def merge_circular_record(
@@ -2332,7 +2333,11 @@ def _feature_configurator(
     canvas_config: CircularCanvasConfigurator | LinearCanvasConfigurator,
     record_features: tuple[ResolvedRecordFeatureInputs, ...],
 ) -> FeatureDrawingConfigurator:
-    """The feature configurator of an assembly, from its resolved colors and feature visibility."""
+    """The feature configurator of an assembly, from its resolved colors and feature visibility.
+
+    It holds the feature part of ``record_features`` only: a stage keyed by it
+    is not rebuilt for a label edit.
+    """
 
     return FeatureDrawingConfigurator(
         color_table=features.color_table,
@@ -2345,7 +2350,7 @@ def _feature_configurator(
         specific_color_rules=features.specific_color_rules,
         default_color_map=features.default_color_map,
         canvas_config=canvas_config,
-        record_features=record_features,
+        record_features=feature_parts(record_features),
     )
 
 
@@ -2839,6 +2844,7 @@ def _linear_drawing_config(
     configurators = DiagramConfigurators(
         feature=feature_config, gc=gc_config, skew=skew_config, depth=depth_config,
         legend=LegendDrawingConfigurator(profile=profile, canvas_config=canvas_config),
+        record_features=inputs._resolved_record_features,
     )
     return _LinearDrawingConfig(canvas_config, configurators, blast_config, protein_identity_legend)
 
@@ -3400,7 +3406,8 @@ def _compose_circular_record(
     return _assemble_circular_diagram_result(
         canvas_config,
         DiagramConfigurators(
-            feature=feature_config, gc=windows.gc, skew=windows.skew, legend=legend_config, depth=windows.depth
+            feature=feature_config, gc=windows.gc, skew=windows.skew, legend=legend_config, depth=windows.depth,
+            record_features=inputs._resolved_record_features,
         ),
         CircularRecordData(
             gb_record=gb_record,
@@ -3603,12 +3610,15 @@ def _assemble_one_circle(
     record_transforms: Sequence[RecordDisplayTransform] | None,
     record_presentations: Sequence[RecordPresentation] | None,
 ) -> Drawing:
-    """Draw ``records`` one after another on one circle: the one-record assembly of the first drawn record, with
-    the others on the same circle (``CircularRecordContext.one_circle``)."""
+    """Draw ``records`` one after another on one circle, in the drawn order the layout's positions give
+    (``_circular_drawn_order``, as the grid reads it): the one-record assembly of the first drawn record, with the
+    others on the same circle (``CircularRecordContext.one_circle``)."""
 
     transforms = tuple(bind_record_transforms(records, record_transforms))
+    units = record_units(records, transforms)
+    ordered_indices, _row_counts = _circular_drawn_order(records, layout.multi_record_positions)
     circle_layout = circle_units(
-        record_units(records, transforms),
+        [units[index] for index in ordered_indices],
         gap_degrees=layout.one_circle_gap_degrees,
         min_length_bp=layout.one_circle_min_length,
     )

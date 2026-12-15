@@ -41,6 +41,8 @@ await copyModule('gbdraw/web/js/services/feature-dom.js', 'services/feature-dom.
 await copyModule('gbdraw/web/js/services/legend-svg.js', 'services/legend-svg.js');
 // legend-svg.js reads a caption's italic runs with the Legend layout's rule.
 await copyModule('gbdraw/web/js/services/legend-layout.js', 'services/legend-layout.js');
+// legend-svg.js reads a stroke width with the style overrides' rule.
+await copyModule('gbdraw/web/js/services/style-overrides.js', 'services/style-overrides.js');
 await copyModule('gbdraw/web/js/services/result-paint-bases.js', 'services/result-paint-bases.js');
 await copyModule('gbdraw/web/js/services/result-records.generated.js', 'services/result-records.generated.js');
 await copyModule('gbdraw/web/js/services/svg-transform.js', 'services/svg-transform.js');
@@ -104,7 +106,7 @@ await copyModule('gbdraw/web/js/services/preview-affordances.js', 'services/prev
 await copyModule('gbdraw/web/js/config.js', 'config.js');
 // The Legend naming rule and the key mirror of the color rules, which the Legend reader and the admission import.
 for (const name of ['services/legend-row-names.js', 'services/specific-color-rules.js', 'services/file-imports.js', 'services/card-row-marks.js',
-  'services/rule-matchers.js', 'utils/color-utils.js', 'utils/i18n.js', 'utils/named-colors.js', 'utils/tsv-cell.js']) {
+  'services/rule-matchers.js', 'services/feature-selector.js', 'utils/color-utils.js', 'utils/i18n.js', 'utils/named-colors.js', 'utils/tsv-cell.js']) {
   await copyModule(`gbdraw/web/js/${name}`, name);
 }
 

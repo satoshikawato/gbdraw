@@ -1435,6 +1435,35 @@ class _ModeDiagramOptions:
                 )
 
 
+CircularRecordOrder: TypeAlias = Literal["file", "length"]
+_CIRCULAR_RECORD_ORDERS: tuple[CircularRecordOrder, ...] = ("file", "length")
+
+
+@dataclass(frozen=True)
+class CircularRecordOrderOptions:
+    """How the records of one Circular figure (one circle or a Multi-Record Canvas) are ordered.
+
+    ``by="file"`` keeps the file order; ``by="length"`` draws the longest record first (its drawn length, so a
+    cropped record counts its crop), records of the same length in file order. The planner resolves it once into
+    the layout's ``multi_record_positions``; the planned request and its Session carry the positions, not this.
+    ``input_ordered`` says the input already gave the records their order (a records table's ``order`` column,
+    which the table reader consumes into the record order); the planner then refuses ``by="length"`` as it refuses
+    record positions or grid rows.
+    """
+
+    by: CircularRecordOrder = "file"
+    input_ordered: bool = False
+
+    def __post_init__(self) -> None:
+        if self.by not in _CIRCULAR_RECORD_ORDERS:
+            raise ValidationError(
+                f"record_order must be one of {', '.join(_CIRCULAR_RECORD_ORDERS)}.",
+                diagnostic={"code": "INPUT_INVALID"},
+            )
+        if not isinstance(self.input_ordered, bool):
+            raise ValidationError("record_order input_ordered must be a boolean.", diagnostic={"code": "INPUT_INVALID"})
+
+
 @dataclass(frozen=True)
 class CircularDiagramOptions(_ModeDiagramOptions):
     """Options accepted by a Circular typed request.
@@ -1447,7 +1476,9 @@ class CircularDiagramOptions(_ModeDiagramOptions):
     ``RecordDisplayOptions.start_coordinate``
     (:func:`gbdraw.api.record_planning.project_origin_feature_starts`). A
     record without the feature keeps its start. The planned request carries
-    the starts, not the option.
+    the starts, not the option. ``record_order`` orders the records of one
+    figure (:class:`CircularRecordOrderOptions`); the planned request carries
+    the record positions it resolves to.
     """
 
     tracks: CircularRequestTrackOptions | None = None
@@ -1468,9 +1499,14 @@ class CircularDiagramOptions(_ModeDiagramOptions):
     conservation_losat_gencodes: Sequence[int] | None = None
     conservation_search_results: Sequence[ConservationSearchResult] | None = None
     origin_feature: FeatureSelector | str | None = None
+    record_order: CircularRecordOrderOptions | None = None
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        if self.record_order is not None and not isinstance(self.record_order, CircularRecordOrderOptions):
+            raise ValidationError(
+                "record_order must be CircularRecordOrderOptions or None.", diagnostic={"code": "INPUT_INVALID"}
+            )
         if self.origin_feature is not None:
             if not isinstance(self.origin_feature, (FeatureSelector, str)):
                 raise ValidationError(
@@ -2150,6 +2186,8 @@ __all__ = [
     "CircularDiagramOptions",
     "CircularMultiRecordOptions",
     "CircularOutputOptions",
+    "CircularRecordOrder",
+    "CircularRecordOrderOptions",
     "CircularRequestTrackOptions",
     "CircularTrackOptions",
     "LinearMultiRecordOptions",

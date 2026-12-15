@@ -86,6 +86,12 @@ await writeFile(
   await readFile(join(sourceDir, 'rule-matchers.js'), 'utf8'),
   'utf8'
 );
+// rule-matchers reads a feature's instance key with the selector owner.
+await writeFile(
+  join(tempDir, 'feature-selector.js'),
+  await readFile(join(sourceDir, 'feature-selector.js'), 'utf8'),
+  'utf8'
+);
 await writeFile(
   join(tempDir, 'legend-row-names.js'),
   await readFile(join(sourceDir, 'legend-row-names.js'), 'utf8'),

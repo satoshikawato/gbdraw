@@ -8,6 +8,7 @@ import { LEGEND_ORDER_RECORD, pythonDrawnAttribute, resultBaseAttribute } from '
 import { LEGEND_MERGED_ROW } from './result-records.generated.js';
 import { legendEntryKey } from './drawing/paint.js';
 import { legendCaptionRuns } from './legend-layout.js';
+import { normalizeStrokeWidth } from './style-overrides.js';
 
 export { parseTransform };
 
@@ -354,13 +355,28 @@ export const drawnBlockStroke = (svg) => {
 };
 
 /**
+ * The fields a stroke edit sets.
+ * @typedef {{ readonly color: boolean, readonly width: boolean }} StrokeFieldsSet
+ */
+
+/**
+ * The fields a stroke edit (the feature popup's, a Legend row's, or a compiled one) sets: a color, a width.
+ * @param {unknown} override
+ * @returns {StrokeFieldsSet}
+ */
+export const strokeFieldsSet = (override) => {
+  if (!override || typeof override !== 'object') return { color: false, width: false };
+  const { strokeColor, strokeWidth } = /** @type {Record<string, unknown>} */ (override);
+  return { color: Boolean(String(strokeColor ?? '').trim()), width: strokeWidth !== undefined && strokeWidth !== null && strokeWidth !== '' };
+};
+
+/**
  * Whether a feature stroke edit (the feature popup) sets a stroke color or width.
  * @param {unknown} override
  */
 export const setsFeatureStroke = (override) => {
-  if (!override || typeof override !== 'object') return false;
-  const { strokeColor, strokeWidth } = /** @type {Record<string, unknown>} */ (override);
-  return Boolean(String(strokeColor ?? '').trim()) || (strokeWidth !== undefined && strokeWidth !== null && strokeWidth !== '');
+  const { color, width } = strokeFieldsSet(override);
+  return color || width;
 };
 
 // The identities and display values of a Legend row and a drawn feature,
@@ -578,7 +594,20 @@ export const namedLegends = (svg) => {
  * @property {readonly RenderedFeatureId[]} listedIds The features the row lists (`featureIds`, kept by older
  *   Sessions); when there are any, the row reaches only them.
  * @property {readonly RenderedFeatureId[]} namedIds The features a feature color edit names into the row.
- * @property {readonly RenderedFeatureId[]} ownStrokeIds The features with a stroke edit of their own.
+ * @property {ReadonlyMap<RenderedFeatureId, StrokeFieldsSet>} ownStrokes The fields each feature's own stroke
+ *   edits set (`ownStrokeFieldsOf`).
+ */
+
+/**
+ * A stroke on a Legend row, or the part of it one feature shows.
+ * @typedef {object} RowStroke
+ * @property {string} strokeColor Empty: it sets no color.
+ * @property {number | null} strokeWidth Null: it sets no width.
+ */
+
+/**
+ * The part of a Legend row's stroke one feature shows.
+ * @typedef {RowStroke & { renderedId: RenderedFeatureId }} RowFeatureStroke
  */
 
 /**
@@ -593,11 +622,9 @@ export const namedLegends = (svg) => {
 // the row each feature is in (`featureRows`), never by a color: two rows of
 // one color keep their own features (Owner 2026-11-14). A row the Result does
 // not draw (`rowKey` null) reaches no feature by its row, as Generate draws it
-// (OV-1987). A feature with a stroke edit of its own keeps it: the explicit
-// per-feature edit wins over the row. A feature whose row is not known yet is
-// `pending`: the executor keeps what it shows (services/svg-result-ingestion.js).
-// The executor reads it for every Result it styles, and the feature popup for
-// the feature it shows.
+// (OV-1987). A feature whose row is not known yet is `pending`: the executor
+// keeps what it shows (services/svg-result-ingestion.js). What the rows give
+// each feature they reach is `legendRowsFeatureStrokes`'.
 // The key a stroke on the Legend row `key` reaches features by in one Result
 // (`legendRowFeatureIds`): the key where the Result shows the row, a row
 // Python drew or one the editor added (a rule committed live), as
@@ -611,26 +638,117 @@ export const namedLegends = (svg) => {
 export const legendStrokeRowKey = (rows, key) => (rows.has(key) ? key : null);
 
 /**
- * @param {LegendRowReach} reach
+ * @param {Pick<LegendRowReach, 'listedIds' | 'namedIds'>} reach
  * @param {PythonLegendKey | null} rowKey The row's key where this Result shows the row (`legendStrokeRowKey`),
  *   else null.
  * @param {FeatureRowKeys} featureRows
  * @returns {{ reached: RenderedFeatureId[], pending: RenderedFeatureId[] }}
  */
-export const legendRowFeatureIds = ({ listedIds, namedIds, ownStrokeIds }, rowKey, featureRows) => {
+export const legendRowFeatureIds = ({ listedIds, namedIds }, rowKey, featureRows) => {
   const listed = new Set(listedIds);
   const named = new Set(namedIds);
-  const own = new Set(ownStrokeIds);
   /** @type {Set<RenderedFeatureId>} */
   const reached = new Set();
   /** @type {Set<RenderedFeatureId>} */
   const pending = new Set();
   for (const [id, key] of featureRows) {
-    if (!id || own.has(id)) continue;
+    if (!id) continue;
     if (listed.size > 0 ? listed.has(id) : named.has(id) || (rowKey !== null && key === rowKey)) reached.add(id);
     else if (listed.size === 0 && rowKey !== null && key === undefined) pending.add(id);
   }
   return { reached: [...reached], pending: [...pending] };
+};
+
+// The fields each feature's own stroke edits set, from (feature, edit) pairs:
+// a field any edit of a feature sets is its own. The compile reads it from the
+// Result's feature stroke operations, Load from the saved feature stroke edits.
+/**
+ * @param {Iterable<readonly [RenderedFeatureId, unknown]>} edits
+ * @returns {Map<RenderedFeatureId, StrokeFieldsSet>}
+ */
+export const ownStrokeFieldsOf = (edits) => {
+  /** @type {Map<RenderedFeatureId, StrokeFieldsSet>} */
+  const own = new Map();
+  for (const [id, edit] of edits) own.set(id, eitherFieldsSet(own.get(id) || NO_STROKE_FIELDS, strokeFieldsSet(edit)));
+  return own;
+};
+
+/** @type {StrokeFieldsSet} */
+const NO_STROKE_FIELDS = Object.freeze({ color: false, width: false });
+
+/** @param {StrokeFieldsSet} left @param {StrokeFieldsSet} right @returns {StrokeFieldsSet} */
+const eitherFieldsSet = (left, right) => ({ color: left.color || right.color, width: left.width || right.width });
+
+// A Legend row's saved stroke edit (`legendStrokeOverrides`) as the row's
+// stroke; Load and the feature popup read a row's stroke by it.
+/**
+ * @param {unknown} edit
+ * @returns {RowStroke}
+ */
+export const savedRowStroke = (edit) => {
+  const { strokeColor, strokeWidth } = /** @type {{ strokeColor?: unknown, strokeWidth?: unknown }} */ (edit && typeof edit === 'object' ? edit : {});
+  return { strokeColor: String(strokeColor ?? '').trim(), strokeWidth: normalizeStrokeWidth(strokeWidth) };
+};
+
+// The order the compile styles Legend rows in: the rows with a Legend color,
+// then the other stroked rows. The executor strokes features in this order,
+// and Load and the feature popup read the rows in it
+// (`legendRowsFeatureStrokes`).
+/**
+ * @param {readonly string[]} colored The keys of the rows with a Legend color (`legendColorOverrides`).
+ * @param {readonly string[]} stroked The keys of the rows with a Legend stroke (`legendStrokeOverrides`).
+ * @returns {Set<string>}
+ */
+export const styledLegendCaptions = (colored, stroked) => new Set([...colored, ...stroked]);
+
+/**
+ * A stroke on a Legend row and what it reaches in one Result (`legendRowFeatureIds`).
+ * @typedef {object} RowStrokeReach
+ * @property {LegendRowReach} reach
+ * @property {RowStroke} stroke
+ * @property {PythonLegendKey | null} rowKey The row's key where this Result shows the row (`legendStrokeRowKey`).
+ * @property {FeatureRowKeys} featureRows
+ */
+
+// The one rule of the stroke a feature shows from its Legend rows (D-62,
+// OV-4370, OV-4372; the Owner's GUI rule that the explicit per-element
+// setting wins): the rows that reach the feature, in the compile's order
+// (`styledLegendCaptions`), each give the fields they set, a later row's field
+// winning; a field the feature's own stroke edit sets stays the feature's; a
+// field neither sets is Python's. A feature whose row is not known yet is
+// `pending` and gets the same from the rows it may be in: the executor keeps
+// what it shows. A feature given no field is left out. The executor strokes
+// by it, Load records by it, and the feature popup shows by it.
+/**
+ * @param {Iterable<RowStrokeReach>} rows In the compile's order.
+ * @returns {{ reached: RowFeatureStroke[], pending: RowFeatureStroke[] }}
+ */
+export const legendRowsFeatureStrokes = (rows) => {
+  /** @typedef {{ own: StrokeFieldsSet, shown: RowStroke }} Layered */
+  /** @type {Map<RenderedFeatureId, Layered>} */
+  const reached = new Map();
+  /** @type {Map<RenderedFeatureId, Layered>} */
+  const pending = new Map();
+  /** @param {Map<RenderedFeatureId, Layered>} byId @param {RenderedFeatureId} id @param {RowStroke} stroke @param {StrokeFieldsSet | undefined} own */
+  const layer = (byId, id, stroke, own) => {
+    const known = byId.get(id);
+    byId.set(id, {
+      own: eitherFieldsSet(known?.own || NO_STROKE_FIELDS, own || NO_STROKE_FIELDS),
+      shown: { strokeColor: stroke.strokeColor || known?.shown.strokeColor || '', strokeWidth: stroke.strokeWidth ?? known?.shown.strokeWidth ?? null }
+    });
+  };
+  for (const { reach, stroke, rowKey, featureRows } of rows) {
+    const ids = legendRowFeatureIds(reach, rowKey, featureRows);
+    ids.reached.forEach((id) => layer(reached, id, stroke, reach.ownStrokes.get(id)));
+    ids.pending.forEach((id) => layer(pending, id, stroke, reach.ownStrokes.get(id)));
+  }
+  /** @param {Map<RenderedFeatureId, Layered>} byId @returns {RowFeatureStroke[]} */
+  const left = (byId) => [...byId].flatMap(([renderedId, { own, shown }]) => {
+    const strokeColor = own.color ? '' : shown.strokeColor;
+    const strokeWidth = own.width ? null : shown.strokeWidth;
+    return strokeColor || strokeWidth !== null ? [{ renderedId, strokeColor, strokeWidth }] : [];
+  });
+  return { reached: left(reached), pending: left(pending) };
 };
 
 /**

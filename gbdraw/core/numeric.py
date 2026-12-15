@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import math
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from fractions import Fraction
 from typing import SupportsFloat, SupportsIndex, SupportsInt
 
@@ -72,6 +72,28 @@ def scaled_tick_text(position: int, divisor: int, interval: int | None) -> str:
     if decimals == 0:
         return f"{value:.0f}"
     return f"{value:.{decimals}f}".rstrip("0").rstrip(".")
+
+
+def first_round_multiple(fits: Callable[[int], bool]) -> int:
+    """The first of 1, 2, 5, 10, 20, 50, ... for which ``fits`` holds: the round steps a scale takes."""
+
+    scale = 1
+    while True:
+        for multiple in (scale, 2 * scale, 5 * scale):
+            if fits(multiple):
+                return multiple
+        scale *= 10
+
+
+def scale_mark_interval(interval: int, length: int, gap_px: Callable[[int], float], width_px: float) -> int:
+    """The interval scale marks are drawn at, in both modes, for the ``interval`` asked over ``length`` bases
+    (OV-4102): the first of 1, 2, 5, 10, ... times it whose neighbouring marks keep a gap of at least one mark width
+    ``width_px``, so marks never merge into a band. ``gap_px(step)`` is the gap, in px, between two drawn marks
+    ``step`` bases apart; a step of ``length`` or more leaves no neighbour to keep apart from."""
+
+    return interval * first_round_multiple(
+        lambda multiple: interval * multiple >= length or gap_px(interval * multiple) >= width_px
+    )
 
 
 def _parse_ascii(pattern: re.Pattern[str], text: str) -> int | None:
@@ -236,10 +258,12 @@ __all__ = [
     "ascii_float",
     "ascii_int",
     "compensated_sum",
+    "first_round_multiple",
     "parse_ascii_finite_float",
     "parse_ascii_float",
     "parse_ascii_integer",
     "parse_ascii_nonnegative_integer",
     "parse_length_bp",
+    "scale_mark_interval",
     "scaled_tick_text",
 ]

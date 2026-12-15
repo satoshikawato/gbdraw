@@ -33,7 +33,7 @@ FILLS = ("", "0", "1", "PRIVATE", "#1")
 
 # Sizes of the adapter's message-classification tables (R6, kind
 # `py-count-map`). A producer migrated to diagnostic= removes its row.
-NATIVE_TABLE_BASELINE = {"_EXACT": 24, "_TEMPLATES": 19, "_CONSTRAINTS": 22}
+NATIVE_TABLE_BASELINE = {"_EXACT": 24, "_TEMPLATES": 15, "_CONSTRAINTS": 21}
 
 # The ValidationError sites of the whole package that neither carry
 # diagnostic= nor classify (R6, kind `py-count`): typed API and request
@@ -41,7 +41,7 @@ NATIVE_TABLE_BASELINE = {"_EXACT": 24, "_TEMPLATES": 19, "_CONSTRAINTS": 22}
 # annotation input checks, CLI adapter and table reader messages, and internal
 # renderer state. One total, so a site that moves to another module does not
 # change it.
-UNPROVEN_BASELINE = 1166
+UNPROVEN_BASELINE = 1084
 
 
 def _package_sources() -> list[Path]:

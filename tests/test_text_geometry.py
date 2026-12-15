@@ -6,6 +6,7 @@ import pytest
 
 from gbdraw.core.text import GlyphOutline, glyph_outlines, text_runs_glyph_outlines
 from gbdraw.layout.text_geometry import (
+    convex_polygons_overlap_area,
     glyphs_across_circle,
     glyphs_along_circle,
     oriented_boxes_intersect,
@@ -176,3 +177,18 @@ def test_the_baseline_radius_reaching_a_glyph_radius_is_the_radius_it_was_measur
         assert across.radius_reaching(far, tops_in=tops_in, nearest=False) == pytest.approx(radius, abs=1e-6)
     # A corner that stands across the ray farther than the reach: no baseline radius brings it within.
     assert across.radius_reaching(1.0, tops_in=tops_in, nearest=False) == -math.inf
+
+
+def test_convex_polygons_overlap_area_is_the_shared_area_whichever_way_the_corners_turn() -> None:
+    square = ((0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0))
+    shifted = ((1.0, 1.0), (3.0, 1.0), (3.0, 3.0), (1.0, 3.0))
+    assert convex_polygons_overlap_area(square, shifted) == pytest.approx(1.0)
+    assert convex_polygons_overlap_area(square, tuple(reversed(shifted))) == pytest.approx(1.0)
+    assert convex_polygons_overlap_area(tuple(reversed(square)), shifted) == pytest.approx(1.0)
+    assert convex_polygons_overlap_area(square, square) == pytest.approx(4.0)
+    # A triangle inside the square: all of it is shared.
+    assert convex_polygons_overlap_area(((0.5, 0.5), (1.5, 0.5), (0.5, 1.5)), square) == pytest.approx(0.5)
+    # Apart, or meeting along an edge only: nothing is shared.
+    assert convex_polygons_overlap_area(square, ((3.0, 0.0), (4.0, 0.0), (4.0, 1.0))) == 0.0
+    assert convex_polygons_overlap_area(square, ((2.0, 0.0), (4.0, 0.0), (4.0, 2.0), (2.0, 2.0))) == pytest.approx(0.0)
+    assert convex_polygons_overlap_area(square, ((0.0, 0.0), (1.0, 1.0))) == 0.0

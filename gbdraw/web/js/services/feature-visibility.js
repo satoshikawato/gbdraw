@@ -1,6 +1,6 @@
 // @ts-check
 import { exactRegexValue, namedFeatureInstance } from './feature-selector.js';
-import { ruleMatcher, visibilityRuleMatchesFeature } from './rule-matchers.js';
+import { ruleMatcher, ruleMatchesFeature, visibilityRuleMatchesFeature } from './rule-matchers.js';
 import { resultCatalogFeatures, stableFeatureOverrideKey as stableKeyOf } from './feature-catalog.js';
 import {
   FEATURE_OVERRIDE_EDIT_FIELDS,
@@ -23,6 +23,7 @@ import { featureOverrideKey } from './feature-override-identity.js';
 import { createRuleLegendCaptions, featureLegendRows, ruleFillsOf, ruleRowFills } from './specific-color-rules.js';
 /** @import { PaintSlice } from './drawing/paint.js' */
 /** @import { ExtractedFeature } from './feature-metadata-extraction.js' */
+/** @import { CatalogFeatureProjection } from './feature-catalog.js' */
 /** @import { FeatureEditsSlice } from './drawing/feature-edits.js' */
 /** @import { AnnotationRow, AnnotationSetRow, AnnotationSetsSlice } from './drawing/annotation-sets.js' */
 /** @import { AnnotationTarget } from './annotation-state.js' */
@@ -867,6 +868,32 @@ export const resolveFeatureDrawn = (feature, context) => {
   return colorRuleMatcher(context).matchesAny(feature);
 };
 
+// Whether a color rule table write makes Generate draw a feature it does not
+// draw now: one that `write.rule` matches and that `resolveFeatureDrawn` answers
+// not drawn under `write.now` (the context before the write) and drawn under
+// `write.next` (after it); a feature of another type is drawn when a color rule
+// matches it (OV-4245). Null when an answer is unknown.
+/**
+ * @param {{ now: FeatureDrawnContext, next: FeatureDrawnContext, rule: Partial<SpecificColorRule> }} write
+ *   The contexts before and after the write, and the rule it names.
+ * @param {Iterable<VisibilityFeature>} features The catalog features, drawn or not.
+ * @returns {boolean | null}
+ */
+export const ruleWriteDrawsFeature = ({ now, next, rule }, features) => {
+  for (const feature of features) {
+    const matches = ruleMatchesFeature(feature, rule);
+    if (!matches) {
+      if (matches === null) return null;
+      continue;
+    }
+    const drawnNow = resolveFeatureDrawn(feature, now);
+    const drawnNext = resolveFeatureDrawn(feature, next);
+    if (drawnNow === null || drawnNext === null) return null;
+    if (drawnNext && !drawnNow) return true;
+  }
+  return false;
+};
+
 // The features the displayed Result draws, as its Legend rows are read
 // (`LegendRowContext.features`, N-06): those Python drew in it at its last
 // render (the rendered IDs of its committed metadata; every read feature for a
@@ -1008,15 +1035,14 @@ export const featureDrawnInResult = (feature, context, catalogFeatures) => (
  * @param {FeatureDrawnContext} context
  */
 export const listFeatureRows = (catalogFeatures, context) => {
-  /** @type {VisibilityFeature[]} */
+  /** @type {CatalogFeatureProjection[]} */
   const rows = [];
-  /** @type {Map<VisibilityFeature, boolean | null>} */
+  /** @type {Map<CatalogFeatureProjection, boolean | null>} */
   const drawn = new Map();
-  /** @type {Set<VisibilityFeature>} */
+  /** @type {Set<CatalogFeatureProjection>} */
   const rendered = new Set();
   const { selectedTypes, featureOverrides } = context;
-  // The catalog's rows are untyped (`any`) at their provider; this reads the fields of `VisibilityFeature`.
-  catalogFeatures.biological.forEach((/** @type {VisibilityFeature} */ feature) => {
+  catalogFeatures.biological.forEach((feature) => {
     const shown = catalogFeatures.renderedByIdentity.get(stableKeyOf(feature));
     const row = shown || feature;
     const isDrawn = featureDrawnInResult(row, context, catalogFeatures);

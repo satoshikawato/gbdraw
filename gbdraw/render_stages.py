@@ -858,7 +858,7 @@ def render_stage(
     try:
         if not _is_keyable_function(function):
             raise _Unkeyable(f"stage function {function!r} is not module-level")
-        key: Hashable = (
+        key: Hashable = prepared.RenderStageKey((
             "render-stage",
             name,
             f"{function.__module__}.{function.__qualname__}",
@@ -876,7 +876,7 @@ def render_stage(
                     for argument, value in kwargs.items()
                 )
             ),
-        )
+        ))
     except _Unkeyable as reason:
         logger.debug("render stage %s is not cached: %s", name, reason)
         _metric("Uncacheable", name)

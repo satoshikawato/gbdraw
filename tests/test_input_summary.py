@@ -696,8 +696,35 @@ def test_one_file_given_twice_warns_once_in_the_web_reply(tmp_path: Path) -> Non
     ]
 
 
+
+def test_a_run_log_writes_each_warning_once_per_input_and_text(caplog: pytest.LogCaptureFixture) -> None:
+    """A run writes each warning of an input once: a later Result that repeats it (one file every Result reads) writes
+    nothing, and one whose warning of that input reads otherwise (its record drawn at another scale) writes its own."""
+    import logging
+
+    from gbdraw.api.input_summary import InputWarning, RecordInputSummary, log_input_warnings
+    from gbdraw.render.group_content import DrawnScaleMarksThinned, ScaleMarksThinned
+
+    def figure(length: int, drawn: int) -> InputSummary:
+        record = RecordInputSummary(
+            0, "WIN1.1", "w.gb", ("w.gb",), 0, 1, length, 200_000, (1, length), (), source_subject=("0", "", "w.gb")
+        )
+        return InputSummary((record,), scale_marks_thinned=(DrawnScaleMarksThinned(0, ScaleMarksThinned(10, drawn)),))
+
+    warned: set[InputWarning] = set()
+    with caplog.at_level(logging.WARNING):
+        for summary in (figure(150_000, 500), figure(20_000, 50), figure(150_000, 500)):
+            log_input_warnings(summary, warned=warned)
+
+    assert [record.getMessage() for record in caplog.records if "the scale" in record.getMessage()] == [
+        f"Record WIN1.1 (w.gb): the scale draws its marks every {drawn} bp, not every 10 bp, so that neighbouring "
+        "marks keep a gap of one mark width."
+        for drawn in (500, 50)
+    ]
+
 def test_records_without_a_file_each_warn_in_the_python_api(caplog: pytest.LogCaptureFixture) -> None:
-    """A record held in memory has no file to name it: each one drawn is its own input and warns."""
+    """A record held in memory has no file to name it: each one drawn is its own input and warns, naming its place in
+    the drawing, so the two lines do not read the same."""
     from gbdraw import read_genbank
 
     records = read_genbank(str(ZERO_FEATURES))
@@ -705,18 +732,24 @@ def test_records_without_a_file_each_warn_in_the_python_api(caplog: pytest.LogCa
         gbdraw.draw_linear(records + records)
 
     warning = ZERO_FEATURES_WARNING.removeprefix("WARNING: ").replace("(zero_features_record.gb)", "(in-memory record)")
-    assert [record.getMessage() for record in caplog.records if record.levelname == "WARNING"] == [warning, warning]
+    assert [record.getMessage() for record in caplog.records if record.levelname == "WARNING"] == [
+        warning.replace("Record ", f"Record #{place} ", 1) for place in (1, 2)
+    ]
 
 
 def test_two_comparison_tables_of_one_name_and_record_pair_each_warn() -> None:
-    """Two empty tables of one base name (two folders) for one record pair are two inputs."""
+    """Two empty tables of one base name (two folders) for one record pair are two inputs: each warns and names its
+    place among the comparisons, so the two lines do not read the same. A table alone keeps its line without one."""
     empty = ComparisonTableTally("hits.tsv", 0, 1, ComparisonRowTally(rows_read=0, rows_kept=0, thresholds=()))
+    other = ComparisonTableTally("other.tsv", 1, 2, ComparisonRowTally(rows_read=0, rows_kept=0, thresholds=()))
 
-    warnings = input_warnings(InputSummary(records=(), comparisons=(empty, empty)))
+    warnings = input_warnings(InputSummary(records=(), comparisons=(empty, other, empty)))
 
     assert [item.message for item in warnings] == [
-        "Comparison table hits.tsv (record #1 and record #2) has no rows, so no match is drawn."
-    ] * 2
+        "Comparison table #1 hits.tsv (record #1 and record #2) has no rows, so no match is drawn.",
+        "Comparison table other.tsv (record #2 and record #3) has no rows, so no match is drawn.",
+        "Comparison table #3 hits.tsv (record #1 and record #2) has no rows, so no match is drawn.",
+    ]
 
 
 @pytest.mark.parametrize("mode", ["circular", "linear"])
@@ -1414,8 +1447,10 @@ def test_two_records_in_memory_alike_but_for_their_bases_each_warn_about_their_l
         gbdraw.draw_linear(records)
 
     assert [record.getMessage() for record in caplog.records if "left out 1 feature" in record.getMessage()] == [
-        "Record rec (in-memory record): left out 1 feature that does not fit in the record's 100 bp: CDS 81..110 (past)."
-    ] * 2
+        f"Record #{place} rec (in-memory record): left out 1 feature that does not fit in the record's 100 bp: "
+        "CDS 81..110 (past)."
+        for place in (1, 2)
+    ]
 
 
 @pytest.mark.parametrize("copies", [1, 2])
@@ -1446,7 +1481,7 @@ def test_records_in_memory_that_leave_out_other_features_each_warn(
 ) -> None:
     """Two records in memory with one ID, the same bases and the same kept feature, but other features left out,
     are two source records: each names its own left-out feature, whole or cropped (review r5 of OV-3867: the second
-    warning was lost; dev wrote both for whole records)."""
+    warning was lost; dev wrote both for whole records), and its place, as the two lines share a label."""
     import logging
 
     from Bio.SeqFeature import FeatureLocation, SeqFeature
@@ -1466,8 +1501,94 @@ def test_records_in_memory_that_leave_out_other_features_each_warn(
         gbdraw.draw_linear(records)
 
     assert [record.getMessage() for record in caplog.records if "left out" in record.getMessage()] == [
-        "Record rec (in-memory record): left out 1 feature that does not fit in the record's 100 bp: CDS 81..110 (x).",
-        "Record rec (in-memory record): left out 1 feature that does not fit in the record's 100 bp: CDS 81..120 (y).",
+        "Record #1 rec (in-memory record): left out 1 feature that does not fit in the record's 100 bp: CDS 81..110 (x).",
+        "Record #2 rec (in-memory record): left out 1 feature that does not fit in the record's 100 bp: CDS 81..120 (y).",
+    ]
+
+
+def test_one_record_in_memory_drawn_circular_and_linear_names_each_place(tmp_path: Path) -> None:
+    """One record in memory drawn on two rows of a typed request, circular and then linear, leaves out other features
+    on each. The two warnings share a label, so each names its record's place, as a file's records do: the place is
+    decided by the label the reader sees, not by the input's identity (which for a record in memory reads the
+    left-out features, so it differs whenever the texts do)."""
+    from Bio.SeqFeature import FeatureLocation, SeqFeature
+
+    from gbdraw.api.requests import InMemoryRecordSource, RecordDisplayOptions
+
+    record = _api_record("linear", None)
+    record.features.extend(
+        SeqFeature(FeatureLocation(start, end, 1), type="CDS", qualifiers={"locus_tag": [tag]})
+        for start, end, tag in ((90, 110, "wrap"), (120, 240, "past"))
+    )
+    request = LinearDiagramRequest(
+        records=tuple(
+            RecordInput(source=InMemoryRecordSource(record), display=RecordDisplayOptions(is_circular=circular))
+            for circular in (True, False)
+        ),
+        output=RenderOutputRequest(output_prefix="rec", formats=("svg",), output_directory=tmp_path),
+    )
+
+    assert [warning.message for warning in input_warnings(render_request(request).input_summary)] == [
+        f"Record #{place} rec (in-memory record): {LEFT_OUT_BY_TOPOLOGY[topology]}"
+        for place, topology in ((1, "circular"), (2, "linear"))
+    ]
+
+
+# One 100 bp linear record with a CDS that fits, one past its end that a record drawn circular reads over its origin,
+# and one that starts after its end (OV-4321).
+TOPOLOGY_DECIDES_FIT = (("21..40", 'locus_tag="in"'), ("91..110", 'locus_tag="wrap"'), ("121..240", 'locus_tag="past"'))
+LEFT_OUT_BY_TOPOLOGY = {
+    "circular": "left out 1 feature that does not fit in the record's 100 bp: CDS 121..240 (past).",
+    "linear": "left out 2 features that do not fit in the record's 100 bp: CDS 91..110 (wrap), CDS 121..240 (past).",
+}
+
+
+@pytest.mark.parametrize("topologies", [("circular", "linear"), ("linear", "circular"), ("linear", "linear")])
+def test_cli_names_each_drawn_record_of_one_file_that_leaves_out_other_features(
+    tmp_path: Path, topologies: tuple[str, str]
+) -> None:
+    """One file on two rows of a Linear records table, drawn circular on one and linear on the other, leaves out
+    other features on each: each row's warning is written and names its record by its place in the drawing, as a
+    comparison names its records (OV-4321: the second row's warning was dropped). Two rows that leave out the same
+    features warn once, without a place."""
+    (tmp_path / "rec.gb").write_text(_genbank_text("rec", "linear", TOPOLOGY_DECIDES_FIT), encoding="utf-8")
+    (tmp_path / "rec.tsv").write_text(
+        "gbk\ttopology\n" + "".join(f"rec.gb\t{topology}\n" for topology in topologies), encoding="utf-8")
+
+    run = _gbdraw("linear", "--records_table", "rec.tsv", "-o", "rec", "-f", "svg", cwd=tmp_path)
+
+    assert run.returncode == 0, run.stderr
+    warned = [line for line in _lines(run) if line.startswith("WARNING:")]
+    if topologies[0] == topologies[1]:
+        assert warned == [f"WARNING: Record rec (rec.gb): {LEFT_OUT_BY_TOPOLOGY['linear']}"]
+    else:
+        assert warned == [
+            f"WARNING: Record #{place} rec (rec.gb): {LEFT_OUT_BY_TOPOLOGY[topology]}"
+            for place, topology in enumerate(topologies, start=1)
+        ]
+
+
+def test_web_reply_names_each_drawn_record_of_one_file_that_leaves_out_other_features(tmp_path: Path) -> None:
+    """The Web reply's ``input_warnings`` carry the warning of each drawn record of one file that leaves out other
+    features, each naming its record's place (OV-4321), from the owner the CLI log reads."""
+    from gbdraw.api.requests import RecordDisplayOptions
+
+    path = tmp_path / "rec.gb"
+    path.write_text(_genbank_text("rec", "linear", TOPOLOGY_DECIDES_FIT), encoding="utf-8")
+    document = _embedded(build_session_document(LinearDiagramRequest(
+        records=tuple(
+            RecordInput(source=GenBankInputSource(path), display=RecordDisplayOptions(is_circular=circular))
+            for circular in (True, False)
+        ),
+        output=RenderOutputRequest(output_prefix="rec", formats=("svg",)),
+    )))
+    reply = render_embedded_canonical_web_request(
+        document["drawings"][0]["renderRequest"], resources=document["resources"], workspace=tmp_path / "web",
+    )
+
+    assert reply["metadata"]["inputSummaries"][0]["warnings"] == [
+        {"code": "feature_outside_record", "message": f"Record #{place} rec (rec.gb): {LEFT_OUT_BY_TOPOLOGY[topology]}"}
+        for place, topology in ((1, "circular"), (2, "linear"))
     ]
 
 
@@ -1485,7 +1606,9 @@ def test_a_window_over_the_wrapped_part_of_a_left_out_feature_says_it_does_not_f
     """Where the record is read over the origin, a left-out part past its end runs on through the record's start:
     a window there holds part of it and says that its feature does not fit (review r4 of OV-3867: the window
     1..30 said that its region holds no feature of a type drawn). A linear record in Linear has no origin to cross:
-    1..30 holds none of the feature, and the reason of the record without it is true."""
+    1..30 holds none of the feature, and the reason of the record without it is true. In Linear the two windows are
+    two drawn records under one label, so each line names its window's place, also where the lines read the same
+    (review r3 of OV-4320: they were two identical lines)."""
     (tmp_path / "rec.gb").write_text(_genbank_text("rec", topology, LONGER_THAN_RECORD), encoding="utf-8")
     (tmp_path / "rec.tsv").write_text("gbk\tregion\nrec.gb\t1-30\nrec.gb\t71-90\n", encoding="utf-8")
 
@@ -1493,12 +1616,13 @@ def test_a_window_over_the_wrapped_part_of_a_left_out_feature_says_it_does_not_f
 
     assert run.returncode == 0, run.stderr
     wraps = mode == "circular" or topology == "circular"
-    # Circular draws each window as its own figure, so its lines come in another order.
-    assert sorted(line for line in _lines(run) if line.startswith("WARNING: Record rec")) == sorted([
-        "WARNING: Record rec (rec.gb) has no feature to draw: "
+    # Circular draws each window as its own figure, with one record each, so its lines come in another order.
+    place = ("", "") if mode == "circular" else ("#1 ", "#2 ")
+    assert sorted(line for line in _lines(run) if line.startswith("WARNING: Record ")) == sorted([
+        f"WARNING: Record {place[0]}rec (rec.gb) has no feature to draw: "
         + ("its 1 feature does not fit in the record." if wraps else "its 1 source feature is of a type not drawn; "
            "add a type to the feature types to draw (-k/--features) to draw it."),
-        "WARNING: Record rec (rec.gb) has no feature to draw: its 1 feature does not fit in the record.",
+        f"WARNING: Record {place[1]}rec (rec.gb) has no feature to draw: its 1 feature does not fit in the record.",
         "WARNING: Record rec (rec.gb): left out 1 feature that does not fit in the record's 100 bp: "
         "CDS 61..170 (longer).",
     ])
@@ -1527,8 +1651,9 @@ def test_a_crop_over_the_wrapped_part_of_a_left_out_feature_says_it_does_not_fit
         getattr(gbdraw, draw)(apply_region_specs([record], parse_region_specs(["rec:1-30", "rec:71-90"])))
 
     assert [record.getMessage() for record in caplog.records if "has no feature to draw" in record.getMessage()] == [
-        "Record rec (in-memory record) has no feature to draw: its 1 feature does not fit in the record."
-    ] * 2
+        f"Record #{place} rec (in-memory record) has no feature to draw: its 1 feature does not fit in the record."
+        for place in (1, 2)
+    ]
 
 
 def test_the_reason_for_one_feature_of_a_type_not_drawn_is_in_the_singular(tmp_path: Path) -> None:
