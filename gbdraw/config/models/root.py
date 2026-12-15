@@ -156,7 +156,7 @@ def _typed_leaves(value: DataclassInstance, prefix: str = "") -> Iterator[tuple[
 
 
 def _browser_spelled(section: _Section, prefix: str) -> _Section:
-    """``section`` with each ``COLOR`` leaf in the spelling a browser draws (``browser_color_spelling``, D-69 b).
+    """``section`` with each ``COLOR`` leaf in the spelling a browser draws (``browser_color_spelling``).
 
     A color a browser draws stays as written, and a section without such a leaf stays the same object.
     """
@@ -186,7 +186,7 @@ class GbdrawConfig:
         for path, value in _typed_leaves(self):
             validate_style_leaf(path, value, prefix="Invalid configuration value at")
         # One reader for every config color, from a config file or an override: a color only CairoSVG reads as
-        # written is held in the spelling a browser draws too, as the Default colors reader writes it (D-66 b).
+        # written is held in the spelling a browser draws too, as the default colors are written.
         for section in fields(self):
             object.__setattr__(self, section.name, _browser_spelled(getattr(self, section.name), f"{section.name}."))
 

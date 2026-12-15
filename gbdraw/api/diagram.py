@@ -1853,8 +1853,8 @@ def resolve_default_colors(
             palette=palette or "default",
             load_comparison=load_comparison,
         )
-    # A color only CairoSVG reads as written gets the spelling the file reader writes, one a browser draws too
-    # (D-66, D-68): a table of the Python API does not pass that reader. The check refuses a value that is no string.
+    # The one place every default colors table (a file, overrides, or a table of the Python API) gets the spelling a
+    # browser draws (``browser_color_spelling``). The check refuses a value that is no string.
     default_colors = default_colors.assign(
         color=default_colors["color"].map(lambda color: browser_color_spelling(color) if isinstance(color, str) else color)
     )

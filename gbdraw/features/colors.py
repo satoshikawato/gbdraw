@@ -26,7 +26,7 @@ def build_specific_color_rules(color_table: Optional[DataFrame]) -> dict[str, di
     Each rule is ``(pattern, color, caption)``; patterns match case-insensitively. Rules are keyed by the
     folded qualifier key (``fold_qualifier_key``), so a key matches in any letter case and with spaces around it;
     the table keeps the key as written. A color only CairoSVG reads as written gets a spelling a browser draws too
-    (``browser_color_spelling``, D-68).
+    (``browser_color_spelling``).
     """
 
     rows: dict[str, dict[str, list[tuple[re.Pattern[str], str, str]]]] = {}

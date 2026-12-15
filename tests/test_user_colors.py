@@ -170,7 +170,8 @@ def test_accepted_colors_pass_every_entry_point(value: str) -> None:
         columns=["feature_type", "qualifier_key", "value", "color"],
     )
     resolve_feature_inputs(color_table=table, default_colors=defaults, feature_visibility_table=None)
-    expected = value if value else "#000000"  # an empty depth color keeps the configured one
+    # An empty depth color keeps the configured one; a color is written without the spaces around it.
+    expected = value.strip() if value else "#000000"
     assert clone_depth_config(SimpleNamespace(fill_color="#000000"), fill_color=value).fill_color == expected
 
 
@@ -516,6 +517,24 @@ def test_comparison_gradient_color_with_alpha_is_a_table_error_where_it_is_inter
         _linear_with_default_colors(tmp_path, "pairwise_match_min\t#11223344", blast=True)
     assert stopped.value.code == 1
     assert "ERROR: Invalid color '#11223344' for feature type 'pairwise_match_min'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("color", ["rgb(128, 128, 128)", "transparent"])
+def test_linear_comparison_draws_a_default_color_that_is_no_name_or_hex(color: str, tmp_path: Path) -> None:
+    # With a comparison only a color name becomes a hex code; every other accepted color is drawn as written,
+    # as without one (origin/dev stopped on "Unknown color name").
+    svg = _linear_with_default_colors(tmp_path, f"CDS\t{color}", blast=True).read_text(encoding="utf-8")
+    assert f'fill="{color}"' in svg
+
+
+def test_comparison_gradient_color_that_is_no_hex_is_a_table_error_where_it_is_interpolated(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The gradient check is the one check of a gradient color, and names its feature type.
+    with pytest.raises(SystemExit) as stopped:
+        _linear_with_default_colors(tmp_path, "pairwise_match_min\trgb(128, 128, 128)", blast=True)
+    assert stopped.value.code == 1
+    assert "ERROR: Invalid color 'rgb(128, 128, 128)' for feature type 'pairwise_match_min'" in capsys.readouterr().err
 
 
 def test_orientation_identity_gradient_names_the_collinear_color_key() -> None:

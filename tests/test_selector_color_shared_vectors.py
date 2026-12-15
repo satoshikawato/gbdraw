@@ -95,9 +95,9 @@ def test_default_colors_reject_colors_outside_the_shared_domain(entry: dict) -> 
 def _resolve_default_colors(tmp_path: Path, color: str) -> object:
     path = tmp_path / "default_colors.tsv"
     path.write_text(f"tRNA\t#123456\nCDS\t{color}\n", encoding="utf-8")
+    # The color the drawing writes: the reader's table goes through the one respell of the default colors.
     defaults = load_default_colors(str(path))
-    resolve_feature_inputs(color_table=None, default_colors=defaults, feature_visibility_table=None)
-    return defaults.set_index("feature_type").at["CDS", "color"]
+    return resolve_feature_inputs(color_table=None, default_colors=defaults, feature_visibility_table=None).default_color_map["CDS"]
 
 
 def test_default_colors_file_reads_a_shared_valid_row(tmp_path: Path) -> None:
@@ -214,4 +214,58 @@ def test_config_override_color_writes_a_function_a_browser_draws(entry: dict) ->
 def test_config_color_a_browser_draws_stays_as_written(entry: dict) -> None:
     from gbdraw.api.config import apply_config_overrides
 
-    assert apply_config_overrides(None, {_CONFIG_COLOR_PATH: entry["value"]}).objects.scale.stroke_color == entry["value"]
+    # Without the spaces around it, which no browser reads as CSS whitespace when they are U+3000 or U+00A0.
+    assert apply_config_overrides(None, {_CONFIG_COLOR_PATH: entry["value"]}).objects.scale.stroke_color == entry["value"].strip()
+
+
+# Python's spaces around a color (str.strip(); no browser draws a color with U+3000 or U+00A0 around it): every reader
+# writes the color without them, in the spelling a browser draws, as the Default colors file reader does.
+_SPACES_AROUND = " 　{} \t"
+
+
+def _api_default_color(color: str) -> str:
+    defaults = load_default_colors("")
+    given = defaults.assign(color=[color if kind == "CDS" else value for kind, value in zip(defaults["feature_type"], defaults["color"])])
+    return resolve_feature_inputs(color_table=None, default_colors=given, feature_visibility_table=None).default_color_map["CDS"]
+
+
+def _rule_color(color: str) -> str:
+    table = pd.DataFrame([["CDS", "product", "kinase", color]], columns=["feature_type", "qualifier_key", "value", "color"])
+    resolved = resolve_feature_inputs(color_table=table, default_colors=None, feature_visibility_table=None)
+    return next(color for _pattern, color, _caption in resolved.specific_color_rules["CDS"]["product"])
+
+
+def _depth_color(color: str) -> str:
+    from types import SimpleNamespace
+
+    from gbdraw.analysis.depth_tracks import clone_depth_config
+
+    return clone_depth_config(SimpleNamespace(fill_color="#000000"), fill_color=color).fill_color
+
+
+def _config_color(color: str) -> str:
+    from gbdraw.config.models import GbdrawConfig
+    from gbdraw.config.toml import load_config_toml
+
+    raw = load_config_toml("gbdraw.data", "config.toml")
+    raw["objects"]["scale"]["stroke_color"] = color
+    return GbdrawConfig.from_dict(raw).objects.scale.stroke_color
+
+
+_READERS = pytest.mark.parametrize(
+    "reader", [_api_default_color, _rule_color, _depth_color, _config_color], ids=lambda reader: reader.__name__
+)
+
+
+@_READERS
+@pytest.mark.parametrize(
+    "entry", [item for item in DEFAULT_COLOR_DOMAIN["valid"] if "(" in item["value"]], ids=lambda entry: repr(entry["value"])
+)
+def test_a_color_with_spaces_around_it_is_written_without_them_as_a_browser_draws_it(reader, entry: dict) -> None:
+    assert reader(_SPACES_AROUND.format(entry["value"].strip())) == entry.get("drawn", entry["normalized"])
+
+
+@_READERS
+@pytest.mark.parametrize("color", ["rgb(128 128 128)", "hsl(120 50% 50%)", "#ABC", "DarkGrey"])
+def test_a_color_a_browser_draws_keeps_its_bytes(reader, color: str) -> None:
+    assert reader(color) == color

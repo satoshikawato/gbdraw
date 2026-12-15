@@ -646,7 +646,7 @@ def representative_depth_tracks(
 
 def _checked_series_color(color: str, field: str) -> str:
     # Every depth track color (CLI, options, Session, slot) is checked here; one only CairoSVG reads as written
-    # gets a spelling a browser draws too (D-68).
+    # gets a spelling a browser draws too.
     check_user_color(
         color,
         where="for a depth track",

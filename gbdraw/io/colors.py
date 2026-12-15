@@ -192,7 +192,8 @@ def named_color_hex(color_name: str) -> str | None:
 
 
 _HEX_COLOR = re.compile(r"#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})")
-_COLOR_FUNCTION = re.compile(r"(rgba?|hsla?)\((.*)\)", re.IGNORECASE | re.DOTALL)
+# The function name in ASCII letters of any case: no other letter a case-insensitive match takes (U+017F for "s").
+_COLOR_FUNCTION = re.compile(r"(rgba?|hsla?)\((.*)\)", re.IGNORECASE | re.DOTALL | re.ASCII)
 # A number as float() reads it, which the domain takes (the digits of any script, a "." with no digit after it) ...
 _FLOAT_NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 # ... and a CSS number token (CSS Syntax 3, 4.3.12), which a browser reads.
@@ -226,7 +227,7 @@ class _ColorFunction(NamedTuple):
 
 
 def _color_function(text: str) -> _ColorFunction | None:
-    """``text`` as an rgb()/rgba()/hsl()/hsla() of the domain's shape (OV-4173), or ``None``.
+    """``text`` as an rgb()/rgba()/hsl()/hsla() of the domain's shape, or ``None``.
 
     A browser draws it as written (``css_reads``) when CSS reads it: CSS numbers, CSS whitespace, and, with
     commas, rgb() channels of one kind (all numbers or all percentages) and hsl() saturation and lightness in
@@ -317,17 +318,26 @@ def _comma_rgb(function: _ColorFunction, *, mixed_kinds: bool) -> str:
 
 
 def browser_color_spelling(color: str) -> str:
-    """``color`` as Python writes a Default color into the SVG (D-66): as written when a browser draws it, else
-    (a value only CairoSVG reads as written) as the comma rgb() or rgba() of its paint, which both draw."""
+    """``color`` as Python writes a user color into the SVG, the one owner of that spelling for every reader.
 
-    function = _color_function(color)
-    if function is None or function.css_reads or not function.cairosvg_reads:
+    A user color (``is_user_color``) loses the spaces ``str.strip()`` takes around it, as the check reads it (no
+    browser draws a color with U+3000 or U+00A0 around it); then it stays as written when a browser draws it, else
+    (a value only CairoSVG reads as written) it becomes the comma rgb() or rgba() of its paint, which both draw. A
+    value without spaces around it that a browser draws keeps its bytes; any other value stays as written, so its
+    check names it as the user wrote it.
+    """
+
+    text = color.strip()
+    if not is_user_color(text):
         return color
+    function = _color_function(text)
+    if function is None or function.css_reads or not function.cairosvg_reads:
+        return text
     return _comma_rgb(function, mixed_kinds=False)
 
 
 def cairosvg_color_spelling(color: str) -> str:
-    """``color`` as CairoSVG reads the paint a browser draws for it (OV-4373).
+    """``color`` as CairoSVG reads the paint a browser draws for it.
 
     CairoSVG reads names, #RGB, #RRGGBB, and rgb() with three or rgba() with four comma-separated channels and an
     alpha number; it stops on other rgb() forms, draws hsl() black and drops the alpha of four or eight hex digits.
@@ -438,9 +448,9 @@ def read_default_color_overrides(user_defined_default_colors: str) -> DataFrame:
                     "keeping built-in value."
                 )
             user_df = user_df[~missing]
-        # The color as the check reads it (``is_user_color``) and the Web import keeps it: without the spaces around it.
-        # A value only CairoSVG reads as written gets a spelling a browser draws too (D-66).
-        user_df["color"] = user_df["color"].astype(str).str.strip().map(browser_color_spelling)
+        # The color as the check reads it (``is_user_color``) and the Web import keeps it: without the spaces around
+        # it. Its spelling in the SVG is written once for every default colors table (``resolve_default_colors``).
+        user_df["color"] = user_df["color"].astype(str).str.strip()
     except FileNotFoundError:
         raise InputFileError(
             f"Override file '{user_defined_default_colors}' not found"
@@ -451,10 +461,7 @@ def read_default_color_overrides(user_defined_default_colors: str) -> DataFrame:
         raise ParseError(
             f"Failed to read '{user_defined_default_colors}': {exc}"
         ) from exc
-    user_df = user_df.reset_index(drop=True)
-    # Names the file in the errors of ``merge_default_colors``; not a key.
-    user_df.attrs["source"] = user_defined_default_colors
-    return user_df
+    return user_df.reset_index(drop=True)
 
 
 # A former name of a packaged palette, by the name it has now. A lookup by the
@@ -532,7 +539,9 @@ def merge_default_colors(
 ) -> DataFrame:
     """The packaged ``palette`` with the ``overrides`` rows applied.
 
-    With ``load_comparison`` the override colors become hex codes.
+    With ``load_comparison`` an override color name becomes its hex code, which a comparison gradient reads; every
+    other override color stays as written (the gradient check, ``interpolate_default_colors``, names a gradient
+    color that is no hex code by its feature type).
     """
 
     # ── 1) The packaged palette
@@ -550,18 +559,14 @@ def merge_default_colors(
     # ── 2) Apply user overrides
     if overrides is not None:
         user_df = overrides.set_index("feature_type")
-        if load_comparison:  # if load_comparison is true, replace color names with hex codes
-            source = overrides.attrs.get("source", "default colors")
+        if load_comparison:
             # A repeated feature type takes its first row's color on every row; later
             # rows of it are not read.
-            first_hex: dict[object, str] = {}
-            try:
-                for feature_type, color in zip(user_df.index, user_df["color"]):
-                    if feature_type not in first_hex:
-                        first_hex[feature_type] = resolve_color_to_hex(color)
-                user_df = user_df.assign(color=[first_hex[feature_type] for feature_type in user_df.index])
-            except Exception as exc:
-                raise ParseError(f"Failed to read '{source}': {exc}") from exc
+            first: dict[object, object] = {}
+            for feature_type, color in zip(user_df.index, user_df["color"]):
+                if feature_type not in first:
+                    first[feature_type] = (named_color_hex(color) if isinstance(color, str) else None) or color
+            user_df = user_df.assign(color=[first[feature_type] for feature_type in user_df.index])
         default_colors = user_df.combine_first(default_colors)
 
     # ── 3) Return tidy DataFrame (index reset for downstream code)
