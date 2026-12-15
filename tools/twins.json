@@ -1665,7 +1665,6 @@
         "gbdraw/session_io.py:_session_ring_series"
       ],
       "jsOwner": [
-        "gbdraw/web/js/services/conservation-series.js:reconcileConservationSeries",
         "gbdraw/web/js/services/conservation-series.js:orderedConservationSources"
       ],
       "vector": "tests/fixtures/conservation_series_order_vectors.json",
