@@ -51,6 +51,30 @@ test('on a phone the popup covers the point at full height when no side holds mo
   assert.deepEqual(placed, { x: 12, y: 147, maxHeight: 526 });
 });
 
+// OV-4454: a flat item as wide as the bounds (a Linear GC track) leaves no room beside it. A popup that states the
+// least height it is useful at takes the side with more room when that side holds it, cut to the side (it scrolls);
+// it covers the item only when neither side does. Without it, the least height stays two thirds of the bounds.
+test('a popup without room beside a flat item takes the larger side when that side holds its least height', () => {
+  const result = { top: 279, bottom: 884, left: 357, right: 1583 };
+  const avoid = { left: 637, top: 488, right: 1517, bottom: 496 };
+  const request = { point: { x: 692, y: 491, avoid }, width: 320, height: 401, bounds: result, minHeight: 120 };
+  assert.deepEqual(placePopupNearPoint(request), { x: 532, y: 508, maxHeight: 364 });
+  const higher = { ...avoid, top: 600, bottom: 608 };
+  assert.deepEqual(placePopupNearPoint({ ...request, point: { x: 692, y: 604, avoid: higher } }), { x: 532, y: 291, maxHeight: 297 });
+  // A low window (1366 x 768): 207 px below the track, 77 px above it.
+  const low = { top: 314, bottom: 652, left: 357, right: 1349 };
+  const lowTrack = { left: 623, top: 415, right: 1263, bottom: 421 };
+  assert.deepEqual(placePopupNearPoint({ ...request, point: { x: 783, y: 419, avoid: lowTrack }, bounds: low }),
+    { x: 623, y: 433, maxHeight: 207 });
+  // Neither side holds the least height: the popup covers the item, beside the point's height.
+  const flat = { top: 314, bottom: 500, left: 357, right: 1349 };
+  assert.equal(placePopupNearPoint({ ...request, point: { x: 783, y: 419, avoid: { ...lowTrack, top: 405, bottom: 411 } }, bounds: flat }).y, 326);
+  // Without a least height of its own, a popup needs two thirds of the bounds on a side (a feature popup).
+  const { minHeight, ...feature } = request;
+  assert.equal(minHeight, 120);
+  assert.deepEqual(placePopupNearPoint(feature), { x: 532, y: 291, maxHeight: 581 });
+});
+
 test('without a point the popup is centred in the bounds', () => {
   assert.deepEqual(placePopupNearPoint({ point: null, width: 460, height: 400, bounds: desktop }), { x: 570, y: 312, maxHeight: 644 });
 });
