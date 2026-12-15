@@ -4,10 +4,13 @@
 // tools/build_pyodide_snapshot.mjs both run, and the Pyodide memory
 // snapshot of that runtime: the Wasm memory of a runtime that already holds the
 // packages, the gbdraw wheel and the imported Worker helpers, so a Worker
-// restores it instead of installing them (about 0.5 s instead of 5 s). Only a
-// test server serves one (docs/internal/SELECTIVE_CI.md, "Pyodide snapshot");
-// config.js PYODIDE_SNAPSHOT_URL is null in the repository, and the Worker
-// boots cold whenever a restore fails.
+// restores it instead of installing them (about 0.5 s instead of 5 s). A
+// Worker restores one of two sources (PyodideSnapshotSource): the snapshot
+// this browser keeps, which the first cold boot on an address makes
+// (keepPyodideSnapshot), or the files a test server serves
+// (docs/internal/SELECTIVE_CI.md, "Pyodide snapshot"; config.js
+// PYODIDE_SNAPSHOT_URL). Both restore through one path (pendingSnapshot), and
+// the Worker boots cold whenever there is none or a restore fails.
 //
 // Pyodide 0.29's makeMemorySnapshot() keeps only the Wasm memory. Two things
 // live outside it and this module carries them in state.json and fs.bin:
@@ -35,13 +38,47 @@ import { PYODIDE_RUNTIME_WHEELS } from '../config.js';
  * installRuntimePackages, capturePyodideSnapshot or the restore: it is part of
  * the validity key, so an older snapshot cannot restore.
  */
-const PYODIDE_SNAPSHOT_FORMAT = 3;
+const PYODIDE_SNAPSHOT_FORMAT = 4;
 
 /** How long one snapshot input may take to download before the Worker boots cold. */
 const SNAPSHOT_FETCH_TIMEOUT_MS = 60_000;
 
 /** The Worker helper source, which runs before the snapshot is made. */
 export const PYTHON_HELPER_FILE = new URL('../app/python-helpers.js', import.meta.url);
+
+/**
+ * Where a Worker keeps the snapshot it made: one Cache Storage entry, so
+ * storage never holds two (keepPyodideSnapshot deletes the cache first) and
+ * two tabs that keep one at once leave one whole entry.
+ */
+const KEPT_SNAPSHOT = Object.freeze({
+  cache: 'gbdraw-pyodide-snapshot',
+  request: new URL('gbdraw-pyodide-snapshot.bin', import.meta.url).href,
+  keyHeader: 'x-gbdraw-snapshot-key'
+});
+
+/**
+ * The kept entry's body: KEPT_HEADER_WORDS little-endian u32 (the format and
+ * the lengths of memory, files and state.json), then those three parts. The
+ * memory starts at a multiple of 4 bytes, as Pyodide reads it as u32 words.
+ */
+const KEPT_HEADER_WORDS = 4;
+
+/**
+ * Where a Worker restores a snapshot from: the one this browser keeps
+ * (`kept`), the files a test server serves (`served`), or none (`none`: the
+ * Workers a page starts after a restore failed).
+ * @typedef {{ kind: 'kept' } | { kind: 'served', folderUrl: string } | { kind: 'none' }} PyodideSnapshotSource
+ */
+
+/**
+ * The sidecar tools/prepare_browser_wheel.py writes next to the gbdraw wheel
+ * (gbdraw/_build_support.py write_runtime_inputs_digest).
+ * @typedef {object} RuntimeInputsSidecar
+ * @property {string} wheelSha256
+ * @property {string} runtimeInputs SHA-256 of the Pyodide folder, the
+ *   dependency wheels and the gbdraw wheel, each by name and bytes.
+ */
 
 /** The files of one snapshot, by role. */
 export const PYODIDE_SNAPSHOT_FILES = Object.freeze({
@@ -278,27 +315,33 @@ export const installRuntimePackages = async (pyodide, { wheels, beforeInstall })
 };
 
 /**
+ * The WebAssembly engine a snapshot belongs to: with JSPI
+ * (WebAssembly.Suspending) Pyodide adds a function table entry at start, so a
+ * snapshot made with JSPI does not restore without it, and the other way round.
+ * @returns {'jspi' | 'no-jspi'}
+ */
+export const snapshotEngine = () => (
+  typeof (/** @type {Record<string, unknown>} */ (/** @type {unknown} */ (WebAssembly))).Suspending === 'function'
+    ? 'jspi' : 'no-jspi'
+);
+
+/**
  * What a snapshot depends on besides the Pyodide build (whose BUILD_ID
  * makeMemorySnapshot writes into snapshot.bin and Pyodide checks on restore):
- * PYODIDE_SNAPSHOT_FORMAT, the dependency wheels, the gbdraw wheel and
- * PYTHON_HELPER_FILE, each by name and bytes.
- * @param {{ localWheels: ReadonlyArray<readonly [string, Uint8Array]>, gbdrawWheel: Uint8Array, helperFile: Uint8Array }} inputs
- *   localWheels: [URL or path, bytes] of each dependency wheel, in recipe order.
+ * PYODIDE_SNAPSHOT_FORMAT, the engine (snapshotEngine), the runtime inputs
+ * digest of the gbdraw wheel's sidecar (RuntimeInputsSidecar: the Pyodide
+ * folder, the dependency wheels and the gbdraw wheel, by name and bytes) and
+ * the bytes of PYTHON_HELPER_FILE. No wheel is downloaded to compute it.
+ * @param {{ runtimeInputs: string, engine: string, helperFile: Uint8Array }} inputs
  * @returns {Promise<string>} Hex SHA-256.
  */
-export const pyodideSnapshotKey = async ({ localWheels, gbdrawWheel, helperFile }) => {
-  /** @type {Array<readonly [string, Uint8Array]>} */
-  const parts = [
-    ...localWheels.map(([path, wheel]) => /** @type {const} */ ([fileName(path), wheel])),
-    ['gbdraw', gbdrawWheel],
-    ['helpers', helperFile]
-  ];
+export const pyodideSnapshotKey = async ({ runtimeInputs, engine, helperFile }) => {
   const header = textEncoder.encode(`${JSON.stringify({
-    format: PYODIDE_SNAPSHOT_FORMAT, parts: parts.map(([name, part]) => [name, part.length])
+    format: PYODIDE_SNAPSHOT_FORMAT, engine, runtimeInputs, helpers: helperFile.length
   })}\n`);
-  const bytes = new Uint8Array(parts.reduce((sum, [, part]) => sum + part.length, header.length));
+  const bytes = new Uint8Array(header.length + helperFile.length);
   bytes.set(header);
-  parts.reduce((offset, [, part]) => { bytes.set(part, offset); return offset + part.length; }, header.length);
+  bytes.set(helperFile, header.length);
   return sha256Hex(bytes);
 };
 
@@ -398,7 +441,7 @@ const describeHeldObject = (pyodide, value, unknown) => {
  * finished its setup and collected Python garbage.
  * @param {PyodideRuntime} pyodide
  * @param {string} key See pyodideSnapshotKey.
- * @returns {{ memory: Uint8Array, state: PyodideSnapshotState, files: Uint8Array }}
+ * @returns {PyodideSnapshotParts}
  */
 export const capturePyodideSnapshot = (pyodide, key) => {
   const M = pyodide._module;
@@ -555,11 +598,12 @@ const instantiateSideModule = async (M, binary, lib) => {
 
 /**
  * @param {string} url
+ * @param {RequestInit} [init]
  * @returns {Promise<Uint8Array>}
  */
-const fetchBytes = async (url) => {
+const fetchBytes = async (url, init = {}) => {
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(SNAPSHOT_FETCH_TIMEOUT_MS) });
+    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(SNAPSHOT_FETCH_TIMEOUT_MS) });
     if (!response.ok) throw snapshotFailure(`Pyodide snapshot input missing (${response.status}) at ${url}`);
     return new Uint8Array(await response.arrayBuffer());
   } catch (error) {
@@ -571,46 +615,180 @@ const fetchBytes = async (url) => {
 };
 
 /**
- * A fetched and checked snapshot, ready for Pyodide's loader.
+ * The key of the snapshot this Worker restores or makes (pyodideSnapshotKey):
+ * from the gbdraw wheel's sidecar, revalidated since its name stays the same
+ * within a version, and the helper source. It throws when either is missing.
+ * @param {string} runtimeInputsUrl
+ * @returns {Promise<string>}
+ */
+export const expectedPyodideSnapshotKey = async (runtimeInputsUrl) => {
+  const [sidecar, helperFile] = await Promise.all([
+    fetchBytes(runtimeInputsUrl, { cache: 'no-cache' }),
+    fetchBytes(PYTHON_HELPER_FILE.href)
+  ]);
+  /** @type {Partial<RuntimeInputsSidecar>} */
+  const inputs = JSON.parse(textDecoder.decode(sidecar));
+  if (typeof inputs.runtimeInputs !== 'string' || !inputs.runtimeInputs) {
+    throw snapshotFailure(`No runtime inputs digest at ${runtimeInputsUrl}`);
+  }
+  return pyodideSnapshotKey({ runtimeInputs: inputs.runtimeInputs, engine: snapshotEngine(), helperFile });
+};
+
+/**
+ * One snapshot, from either source or from capturePyodideSnapshot.
+ * @typedef {object} PyodideSnapshotParts
+ * @property {Uint8Array} memory snapshot.bin
+ * @property {PyodideSnapshotState} state state.json
+ * @property {Uint8Array} files fs.bin
+ */
+
+/**
+ * The checks every snapshot passes before it restores: its key is the one
+ * this Worker expects, and it holds nothing it cannot restore.
+ * @param {PyodideSnapshotState} state
+ * @param {string} key
+ */
+const checkSnapshotState = (state, key) => {
+  if (state.key !== key) {
+    throw snapshotFailure('Pyodide snapshot was made from another recipe, runtime, engine or helper source');
+  }
+  assertRestorable(state);
+};
+
+/**
+ * The test server's snapshot in `folderUrl`. state.json is fetched and checked
+ * first, so a missing, blocked or stale snapshot fails before the large files
+ * download.
+ * @param {string} folderUrl
+ * @param {string} key
+ * @returns {Promise<PyodideSnapshotParts>}
+ */
+const readServedSnapshot = async (folderUrl, key) => {
+  /** @param {string} name */
+  const file = (name) => new URL(name, folderUrl.endsWith('/') ? folderUrl : `${folderUrl}/`).toString();
+  /** @type {PyodideSnapshotState} */
+  const state = JSON.parse(textDecoder.decode(await fetchBytes(file(PYODIDE_SNAPSHOT_FILES.state))));
+  checkSnapshotState(state, key);
+  const [memory, files] = await Promise.all([
+    fetchBytes(file(PYODIDE_SNAPSHOT_FILES.memory)), fetchBytes(file(PYODIDE_SNAPSHOT_FILES.files))
+  ]);
+  return { memory, state, files };
+};
+
+/** Deletes the snapshot this browser keeps, if any. */
+export const forgetKeptPyodideSnapshot = async () => {
+  try {
+    await globalThis.caches?.delete(KEPT_SNAPSHOT.cache);
+  } catch {
+    // No Cache Storage here: nothing is kept.
+  }
+};
+
+/**
+ * The parts of a kept entry's body (KEPT_HEADER_WORDS); memory and files are
+ * views of `body`.
+ * @param {Uint8Array} body
+ * @returns {PyodideSnapshotParts}
+ */
+const splitKeptSnapshot = (body) => {
+  const headerBytes = KEPT_HEADER_WORDS * 4;
+  if (body.byteLength < headerBytes) throw snapshotFailure('The kept Pyodide snapshot is truncated');
+  const header = new DataView(body.buffer, body.byteOffset, headerBytes);
+  const [format, memoryLength, filesLength] = [0, 1, 2].map((word) => header.getUint32(word * 4, true));
+  const filesEnd = headerBytes + memoryLength + filesLength;
+  if (format !== PYODIDE_SNAPSHOT_FORMAT || filesEnd + header.getUint32(12, true) !== body.byteLength) {
+    throw snapshotFailure('The kept Pyodide snapshot is truncated or of another format');
+  }
+  return {
+    memory: body.subarray(headerBytes, headerBytes + memoryLength),
+    files: body.subarray(headerBytes + memoryLength, filesEnd),
+    state: JSON.parse(textDecoder.decode(body.subarray(filesEnd)))
+  };
+};
+
+/**
+ * The snapshot this browser keeps, when its key is `key`: its parts, `null`
+ * when none is usable, or 'unavailable' when Cache Storage refuses to be read
+ * (a private window, for example), so the Worker makes none it cannot keep.
+ * An entry of another key is deleted unread; a damaged one is deleted.
+ * @param {string} key
+ * @returns {Promise<PyodideSnapshotParts | null | 'unavailable'>}
+ */
+const readKeptSnapshot = async (key) => {
+  /** @type {Response | undefined} */
+  let response;
+  try {
+    response = await globalThis.caches?.match(KEPT_SNAPSHOT.request, { cacheName: KEPT_SNAPSHOT.cache });
+  } catch {
+    return 'unavailable';
+  }
+  if (!response) return null;
+  try {
+    if (response.headers.get(KEPT_SNAPSHOT.keyHeader) !== key) throw snapshotFailure('another key');
+    const parts = splitKeptSnapshot(new Uint8Array(await response.arrayBuffer()));
+    checkSnapshotState(parts.state, key);
+    return parts;
+  } catch {
+    await forgetKeptPyodideSnapshot();
+    return null;
+  }
+};
+
+/**
+ * Keeps `snapshot` (capturePyodideSnapshot) as this browser's one kept
+ * snapshot: the cache is deleted first, and the entry is written only when
+ * the storage estimate leaves room for its bytes. A refused or failed write
+ * leaves no entry and shows nothing.
+ * @param {PyodideSnapshotParts} snapshot
+ * @returns {Promise<'kept' | 'unavailable' | 'no-room' | 'failed'>}
+ */
+export const keepPyodideSnapshot = async ({ memory, state, files }) => {
+  const storage = globalThis.caches;
+  if (!storage) return 'unavailable';
+  try {
+    await storage.delete(KEPT_SNAPSHOT.cache);
+    const stateBytes = textEncoder.encode(JSON.stringify(state));
+    const header = new DataView(new ArrayBuffer(KEPT_HEADER_WORDS * 4));
+    [PYODIDE_SNAPSHOT_FORMAT, memory.length, files.length, stateBytes.length]
+      .forEach((value, word) => header.setUint32(word * 4, value, true));
+    // Both are views of plain ArrayBuffers (makeMemorySnapshot, packFiles).
+    const body = new Blob([header, .../** @type {Uint8Array<ArrayBuffer>[]} */ ([memory, files]), stateBytes]);
+    const estimate = await globalThis.navigator?.storage?.estimate?.();
+    if (estimate?.quota !== undefined && estimate.quota - (estimate.usage || 0) < body.size) return 'no-room';
+    const cache = await storage.open(KEPT_SNAPSHOT.cache);
+    await cache.put(KEPT_SNAPSHOT.request, new Response(body, {
+      headers: { [KEPT_SNAPSHOT.keyHeader]: state.key, 'content-type': 'application/octet-stream' }
+    }));
+    return 'kept';
+  } catch {
+    await forgetKeptPyodideSnapshot();
+    return 'failed';
+  }
+};
+
+/**
+ * A checked snapshot, ready for Pyodide's loader.
  * @typedef {object} PendingPyodideSnapshot
  * @property {Uint8Array} memory the `_loadSnapshot` option of Pyodide's loader.
  * @property {(descriptor: HolderDescriptor) => unknown} deserialize the `_snapshotDeserializer` option of Pyodide's loader.
  * @property {(pyodide: PyodideRuntime) => Promise<void>} complete Restores the
  *   side modules and the files into the runtime the loader returned, then
- *   drops every download buffer.
+ *   drops every snapshot buffer.
+ * @property {() => Promise<void>} discard After a failed restore: deletes the
+ *   snapshot when this browser keeps it, so the next boot makes a new one.
  */
 
 /**
- * Fetches the snapshot in `folderUrl` and checks it against the recipe format,
- * the wheels and the helper source this Worker would install. state.json is
- * fetched first, so a missing or blocked snapshot fails before any other
- * snapshot file.
- * @param {{ folderUrl: string, wheels: RuntimeWheels }} inputs
- *   wheels: runtimeWheelDownloads of the wheels this Worker would install.
- * @returns {Promise<PendingPyodideSnapshot>}
+ * The one restore path of both sources: the loader options and the steps
+ * after the loader for a snapshot that passed checkSnapshotState.
+ * @param {PyodideSnapshotParts} parts
+ * @param {() => Promise<void>} discard
+ * @returns {PendingPyodideSnapshot}
  */
-export const fetchPyodideSnapshot = async ({ folderUrl, wheels }) => {
-  /** @param {string} name */
-  const file = (name) => new URL(name, folderUrl.endsWith('/') ? folderUrl : `${folderUrl}/`).toString();
-  /** @type {PyodideSnapshotState} */
-  const state = JSON.parse(textDecoder.decode(await fetchBytes(file(PYODIDE_SNAPSHOT_FILES.state))));
-  const memoryPromise = fetchBytes(file(PYODIDE_SNAPSHOT_FILES.memory));
-  const filesPromise = fetchBytes(file(PYODIDE_SNAPSHOT_FILES.files));
-  // A rejected download must not surface as an unhandled rejection when the
-  // key check below throws first.
-  memoryPromise.catch(() => {});
-  filesPromise.catch(() => {});
-  const [helperFile, gbdrawWheel, localWheels] = await Promise.all([
-    fetchBytes(PYTHON_HELPER_FILE.href),
-    wheels.gbdrawWheel.bytes,
-    Promise.all(wheels.localWheels.map(async ({ source, bytes }) => /** @type {const} */ ([source, await bytes])))
-  ]);
-  const key = await pyodideSnapshotKey({ localWheels, gbdrawWheel, helperFile });
-  if (state.key !== key) throw snapshotFailure('Pyodide snapshot was built from another recipe, wheel or helper source');
-  assertRestorable(state);
+const pendingSnapshot = (parts, discard) => {
   // Released by complete(): about 170 MB.
-  /** @type {{ memory: Uint8Array, files: Uint8Array, state: PyodideSnapshotState } | null} */
-  let downloads = { memory: await memoryPromise, files: await filesPromise, state };
+  /** @type {PyodideSnapshotParts | null} */
+  let snapshot = parts;
 
   // The deserializer runs inside the loader, before it returns the API whose
   // objects some descriptors name: those resolve through a late proxy.
@@ -638,8 +816,8 @@ export const fetchPyodideSnapshot = async ({ folderUrl, wheels }) => {
 
   /** @param {PyodideRuntime} pyodide */
   const complete = async (pyodide) => {
-    const { memory, files, state } = /** @type {NonNullable<typeof downloads>} */ (downloads);
-    downloads = null;
+    const { memory, files, state } = /** @type {PyodideSnapshotParts} */ (snapshot);
+    snapshot = null;
     runtime = pyodide;
     const M = pyodide._module;
     const written = unpackFiles(M.FS, files);
@@ -669,5 +847,34 @@ export const fetchPyodideSnapshot = async ({ folderUrl, wheels }) => {
     delete pyodide._api.config._snapshotDeserializer;
   };
 
-  return { memory: downloads.memory, deserialize, complete };
+  return { memory: parts.memory, deserialize, complete, discard };
+};
+
+/**
+ * What a Worker's boot does with its snapshot source: restore a checked
+ * snapshot, or boot cold, and for `kept` with no usable entry make one under
+ * `keepKey` (keepKey is null when the key or Cache Storage is unavailable).
+ * The served snapshot must restore: one that cannot be read or checked throws
+ * a snapshot failure, and the page starts a Worker that boots cold. The kept
+ * one may be missing, of another version or damaged: this Worker boots cold.
+ * @param {PyodideSnapshotSource} source
+ * @param {string} runtimeInputsUrl The gbdraw wheel's sidecar (RuntimeInputsSidecar).
+ * @returns {Promise<{ restore: PendingPyodideSnapshot | null, keepKey: string | null }>}
+ */
+export const openPyodideSnapshot = async (source, runtimeInputsUrl) => {
+  if (source.kind === 'served') {
+    const { folderUrl } = source;
+    return pyodideSnapshotStep(async () => {
+      const key = await expectedPyodideSnapshotKey(runtimeInputsUrl);
+      return { restore: pendingSnapshot(await readServedSnapshot(folderUrl, key), async () => {}), keepKey: null };
+    });
+  }
+  if (source.kind !== 'kept' || !globalThis.caches) return { restore: null, keepKey: null };
+  const key = await expectedPyodideSnapshotKey(runtimeInputsUrl).catch(() => null);
+  if (key === null) return { restore: null, keepKey: null };
+  const kept = await readKeptSnapshot(key);
+  if (kept === 'unavailable') return { restore: null, keepKey: null };
+  return kept
+    ? { restore: pendingSnapshot(kept, forgetKeptPyodideSnapshot), keepKey: null }
+    : { restore: null, keepKey: key };
 };
