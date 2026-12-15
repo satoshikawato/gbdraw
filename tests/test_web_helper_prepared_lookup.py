@@ -25,6 +25,7 @@ import gbdraw.analysis.conservation as conservation_module
 import gbdraw.api.record_planning as record_planning_module
 import gbdraw.diagrams.linear.assemble as assemble_module
 import gbdraw.io.comparisons as comparisons_module
+import gbdraw.io.genome as genome_module
 import gbdraw.session_request_codec as codec_module
 from gbdraw.api import (
     CircularDiagramOptions,
@@ -117,14 +118,23 @@ def _cache_snapshot(cache: PreparedBiologicalInputCache) -> dict[str, list[tuple
 
 
 def _count_parses(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The format of every sequence file parse from here on: the flat-file parse (GenBank, DDBJ, EMBL: the header
+    scan of ``read_flat_file_records``, which reads every record of a flat file) and ``SeqIO.parse`` (FASTA)."""
+
     calls: list[str] = []
     original = SeqIO.parse
+    original_flat = genome_module._flat_headers
 
-    def counting(handle, *args, **kwargs):  # type: ignore[no-untyped-def]
-        calls.append(str(handle))
-        return original(handle, *args, **kwargs)
+    def counting(handle, fmt, *args, **kwargs):  # type: ignore[no-untyped-def]
+        calls.append(fmt)
+        return original(handle, fmt, *args, **kwargs)
+
+    def counting_flat(lines, fmt, *, first_only):  # type: ignore[no-untyped-def]
+        calls.append(fmt)
+        return original_flat(lines, fmt, first_only=first_only)
 
     monkeypatch.setattr(SeqIO, "parse", counting)
+    monkeypatch.setattr(genome_module, "_flat_headers", counting_flat)
     return calls
 
 
