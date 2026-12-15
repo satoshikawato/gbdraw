@@ -2859,6 +2859,21 @@ test('Reset fill color of a feature whose type row is deleted reads the rows its
   assert.deepEqual(reset.deleted, removal.deleted, 'and its deletions');
   assert.deepEqual(reset.deleted, ['tRNA']);
 });
+// The Reset color dialog counts the clicked feature's Legend item as the Color Change Scope dialog does: every row
+// merged into the drawn row (here COX1's rule row, merged into ND1's). "Reset all" resets each of those rows' rules.
+test('the Reset color dialog counts and Reset all resets every row merged into the feature\'s Legend row', () => withDocument(async () => {
+  const fixture = ONE_DRAWER_ROWS[2][1];
+  const { s, popup } = await rowDrawerState({ ...fixture, listed: fixture.rows.map(([key]) => [key, key]),
+    palette: { tRNA: '#e8b441', CDS: '#54bcf8' } });
+  s.state.clickedFeature.value = { feat: nd1, svg_id: nd1.svg_id };
+  await popup.resetClickedFeatureFillColor();
+  const { show, caption, siblingCount } = s.state.resetColorDialog;
+  assert.deepEqual({ show, caption, siblingCount }, { show: true, caption: ALPHA_ND1, siblingCount: 1 },
+    'the dialog names the drawn row and counts COX1, as the scope dialog does');
+  assert.equal(popup.countLegendRowFeatures(ALPHA_ND1), siblingCount + 1, 'the scope dialog\'s count of the row');
+  await popup.handleResetColorChoice('all');
+  assert.deepEqual(s.state.manualSpecificRules.filter((rule) => rule.cap === 'alpha'), [], 'no rule of the row stays');
+}));
 // The type row renamed "transfer RNAs" keeps its key "tRNA"; the reset feature joins it, so the Legend lists it once,
 // under the user's name, as Generate does for the key "tRNA".
 test('Reset fill color of a feature whose type row is renamed lists that row once under its name', async () => {

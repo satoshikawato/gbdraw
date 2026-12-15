@@ -727,21 +727,27 @@ export const createFeatureColorActions = ({
     featureStyleScopeDialog.defaultColorChanges = [];
   });
 
+  // The Legend item of `feat` in the row of `key`: the row it is drawn in (OV-3817; a row merged into another, D-28,
+  // is drawn in that row) and the other features of every row that row stands for (D-35, D-43). The Color Change
+  // Scope dialog and the Reset color dialog count them; "Reset all" resets that row.
+  /** @param {PythonLegendKey} key @param {ColorFeature} feat */
+  const drawnLegendItem = (key, feat) => {
+    const drawn = drawnLegendRowKey(getCurrentSvg(), key);
+    return { key: drawn, siblings: legendRowFeatures(legendRowKeys(getCurrentSvg(), drawn), feat) };
+  };
+
   /**
    * @param {ColorFeature} feat
    * @param {string | null} [requestedLegendName]
    */
   const getFeatureStyleScope = (feat, requestedLegendName = null) => {
     const requestedCaption = normalizeCaption(requestedLegendName);
-    // D-26: a feature that no Legend row draws has no Legend name (''), so no Legend item to share. The Legend item is
-    // the drawn row (OV-3817): a feature of a row merged into another (D-28) shares the row it is drawn in, with the
-    // features of every row that row stands for (D-35, D-43).
-    const legendName = drawnLegendRowKey(getCurrentSvg(),
-      /** @type {PythonLegendKey} */ (requestedCaption || normalizeCaption(getEffectiveLegendCaption(feat))));
+    // D-26: a feature that no Legend row draws has no Legend name (''), so no Legend item to share.
+    const { key: legendName, siblings } = drawnLegendItem(
+      /** @type {PythonLegendKey} */ (requestedCaption || normalizeCaption(getEffectiveLegendCaption(feat))), feat);
 
     const matchingRule = findMatchingRegexRule(feat);
     const ruleMatchCount = matchingRule ? countFeaturesMatchingRule(matchingRule) : 0;
-    const siblings = legendRowFeatures(legendRowKeys(getCurrentSvg(), legendName), feat);
     const siblingCount = siblings.length;
     const displayLabel = normalizeCaption(getDisplayedFeatureLabel(feat));
     const displayLabelSiblings = displayLabel ? findFeaturesWithSameDisplayedLabel(feat, displayLabel) : [];
@@ -1832,11 +1838,11 @@ export const createFeatureColorActions = ({
       return;
     }
 
-    // The dialog asks by the feature's Legend row, the row "Reset all" resets
-    // (OV-3498): its name, and the row's other drawn features, as the Color
-    // Change Scope dialog counts them.
-    const caption = normalizeCaption(getEffectiveLegendCaption(feat));
-    const siblings = legendRowFeatures(caption, feat);
+    // The dialog asks by the feature's Legend item, the row "Reset all" resets
+    // (OV-3498): its name, and its other drawn features, as the Color Change
+    // Scope dialog counts them (`drawnLegendItem`).
+    const { key: caption, siblings } = drawnLegendItem(
+      /** @type {PythonLegendKey} */ (normalizeCaption(getEffectiveLegendCaption(feat))), feat);
 
     if (siblings.length > 0) {
       resetColorDialog.show = true;
@@ -1868,8 +1874,10 @@ export const createFeatureColorActions = ({
     // A type without a palette color has nothing to reset to.
     const color = appliedFeatureColorOf(state, feature.type) ? TYPE_COLOR_VALUE : '';
     if (choice === 'this_with_legend') return color ? setFeatureColor(drawing, feature, color, legendRowName(caption)) : false;
-    // "Reset all" resets the features of the row: the rules that draw it, by its key.
-    const rowRules = new Set(getLegendRowRules(drawing, caption));
+    // "Reset all" resets the features of the Legend item: the rules that draw
+    // each row it stands for, by their keys (`drawnLegendItem`).
+    const rowRules = new Set(ofLegendRow(getCurrentSvg(), drawnLegendRowKey(getCurrentSvg(), caption),
+      getLegendRowRules.bind(null, drawing)));
     // "This feature only" takes back the `hash` rules that name the feature, in
     // Python: a rule another copy of it shares keeps coloring that copy. A
     // feature that another rule still colors takes the type color value by
