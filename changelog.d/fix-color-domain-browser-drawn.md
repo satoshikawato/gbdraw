@@ -48,9 +48,20 @@
   `U+0085` around it draws no stroke; before, the Web app dropped both.
 - Fixed: The CLI draws a hand-edited older Session whose feature type color or
   Specific colors color has a `U+FEFF` character around it, as the Web app draws it;
-  before, the CLI stopped with "Invalid color".
+  before, the CLI stopped with "Invalid color". The CLI also reads an empty or false
+  color in such a Session as the Web app does: a feature type keeps its palette color,
+  and a Specific colors rule draws black; before, the CLI stopped or drew no rule.
 - Fixed: The Web app reads a Specific colors file, and the Specific colors table a
   Session stores, as the CLI does: a color with `U+0085` or `U+001C` to `U+001F`
   around it is taken, and a color with a `U+FEFF` character around it is refused, as
   the CLI always refused it; before, the Web app refused the first (a Session that
   stored it stopped at Load) and took the second.
+- Fixed: The Web app ends a Specific colors line at a carriage return, as the CLI
+  does, skips a line of spaces such as `U+0085`, and reads a line that starts with
+  `#` after such spaces as a comment; before, it read such a file differently from
+  the CLI or refused it.
+- Fixed: Web Generate of an older Session whose feature type color has a line break
+  inside it now refuses that color, as the CLI and the live preview do; before, it
+  drew the color before the line break and read the text after it as another row. A
+  rule color made only of spaces such as `U+0085` now draws no rule, as in the CLI;
+  before, Generate stopped.
