@@ -7,7 +7,7 @@
 // services/session-drawings-upgrade.js) read through it. Python twins:
 // `_legend_color_overrides`, `_stroke_override_map`, `_stroke_color`,
 // `_stroke_width` in gbdraw/session_io.py.
-import { normalizeOptionalHexColor } from '../utils/color-utils.js';
+import { normalizeOptionalHexColor, readCommittedPaint } from '../utils/color-utils.js';
 import { isUnsetValue, noteReplacedLeaf } from '../utils/field-reading.js';
 /** @import { UnvalidatedFields } from './session-authority.js' */
 /** @import { FieldLeaf } from '../utils/field-reading.js' */
@@ -29,29 +29,29 @@ import { isUnsetValue, noteReplacedLeaf } from '../utils/field-reading.js';
  * @typedef {{ colors: string[], strokes: StrokeOverrideLosses }} LegendEditsUnread
  */
 /**
- * A stroke override as Load reads it: its color a hex color or `none`.
+ * A stroke override as Load reads it: its color one the live drawing accepts.
  * @typedef {{ strokeColor?: string, strokeWidth?: number, originalStrokeColor?: string | null,
  *   originalStrokeWidth?: number | null }} StrokeOverride
  */
 
 /**
- * Whether a stored stroke color is `none` (any letter case, spaces around it).
- * A stroke edit's color `none` is the None choice of the stroke controls,
- * which draws no stroke (`readStrokeColor`); an original stroke color `none`
- * is the stroke Python drew on a figure without one, which Load reads as no
- * color, as before. Load lists neither.
+ * Whether a stored original stroke color is the `none` the app saves for a
+ * figure drawn without a stroke: Load reads it as no color, as before, and
+ * lists nothing.
  * @param {unknown} value
  */
 export const isNoStrokeColor = (value) => typeof value === 'string' && value.trim().toLowerCase() === 'none';
 
 /**
- * A stroke edit's color as Load reads it: `none` for the None choice, a hex
- * color for a color, or null when it holds neither. Python twin:
- * `_stroke_color` in gbdraw/session_io.py.
+ * A stroke edit's color as Load reads it: a color the live drawing accepts
+ * (`readCommittedPaint`, which `none`, the None choice of the stroke
+ * controls, is), a hex code or color name as lowercase 6-digit hex as before,
+ * or null when it holds none. Python twin: `_stroke_color` in
+ * gbdraw/session_io.py.
  * @param {unknown} value
  * @returns {string | null}
  */
-const readStrokeColor = (value) => (isNoStrokeColor(value) ? 'none' : normalizeOptionalHexColor(value));
+const readStrokeColor = (value) => normalizeOptionalHexColor(value) ?? (readCommittedPaint(value) || null);
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);

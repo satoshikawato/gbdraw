@@ -238,17 +238,21 @@ test('a linear stroke set to None for a Legend row stays None after Save and Loa
       app.clickedFeature = null;
     });
     await settle(page);
-    const drawnStrokes = (target) => target.evaluate(() => {
+    // Each stroke edit's color and the strokes the displayed Result draws for its feature.
+    const drawnStrokes = (target) => target.evaluate(async () => {
+      const { getFeatureElements } = await import('./js/services/feature-dom.js');
       const app = window.__GBDRAW_APP__;
+      const content = String(app.currentResults()[app.selectedResultIndex]?.content || '');
+      const svg = new DOMParser().parseFromString(content, 'image/svg+xml').documentElement;
       return Object.fromEntries(Object.entries(app.featureStrokeOverrides).map(([key, { strokeColor }]) => {
         const feature = app.extractedFeatures.find((item) => item.stable_override_key === key);
-        const shown = feature ? [...document.querySelectorAll(`[data-gbdraw-feature-id="${feature.svg_id}"]`)] : [];
-        return [key, { strokeColor, drawn: [...new Set(shown.map((element) => element.getAttribute('stroke')))] }];
+        const elements = feature ? getFeatureElements(svg, feature.svg_id) : [];
+        return [key, { strokeColor, drawn: [...new Set(elements.map((element) => element.getAttribute('stroke')))] }];
       }));
     });
     const before = await drawnStrokes(page);
     expect(Object.keys(before).length).toBeGreaterThan(1);
-    expect(Object.values(before).every(({ strokeColor, drawn }) => strokeColor === 'none' && drawn.includes('none'))).toBe(true);
+    expect(before).toEqual(Object.fromEntries(Object.keys(before).map((key) => [key, { strokeColor: 'none', drawn: ['none'] }])));
 
     const saved = testInfo.outputPath('stroke-none.gbdraw');
     await download(page, 'Save Session', saved, { title: '' });
@@ -256,12 +260,7 @@ test('a linear stroke set to None for a Legend row stays None after Save and Loa
     try {
       const fresh = await context.newPage();
       await openFresh(fresh);
-      await fresh.locator('input[accept*=".gbdraw"]').setInputFiles(saved);
-      await fresh.waitForFunction(() => window.__GBDRAW_APP__.choicePrompt.show
-        || (!window.__GBDRAW_APP__.sessionImportPending && window.__GBDRAW_APP__.results.length > 0), null, { timeout: 180_000 });
-      expect(await fresh.evaluate(() => (window.__GBDRAW_APP__.choicePrompt.show
-        ? [...window.__GBDRAW_APP__.choicePrompt.items] : []))).toEqual([]);
-      await settle(fresh);
+      await loadSessionFile(fresh, saved);
       expect(await drawnStrokes(fresh)).toEqual(before);
     } finally {
       await context.close();
