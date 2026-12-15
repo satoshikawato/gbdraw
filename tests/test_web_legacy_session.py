@@ -709,6 +709,26 @@ def test_a_cli_session_50_names_each_table_by_the_file_the_command_read() -> Non
     ]
 
 
+def test_a_cli_session_50_names_a_table_whose_file_name_its_writer_sanitized_away_as_the_command_gave_it() -> None:
+    """v0.14.5 stored the CLI file binding of "優先.tsv" as "tsv" (its sanitizer kept no "_" for a stem with no safe
+    character; `git archive v0.14.5 gbdraw`, `gbdraw linear --qualifier_priority 優先.tsv --session_output` writes
+    args "優先.tsv", binding "tsv" and File card "優先.tsv"). Web Load names the table "優先.tsv", as the File card and
+    v0.14.5's own Web did: the card holds the command's file, whatever sanitizer wrote the binding."""
+
+    from gbdraw.web_support.legacy_session import saved_protein_results_json
+
+    document = json.loads(_text(CLI_TABLES_SESSION_50))
+    invocation = document["cliInvocation"]
+    (binding,) = [item for item in invocation["fileBindings"] if item["slot"] == "files.qualifier_priority"]
+    invocation["args"][binding["argIndex"]] = invocation["args"][binding["argIndex"]].replace("priority.tsv", "優先.tsv")
+    binding["name"] = "tsv"
+    document["webFiles"]["bindings"]["qualifier_priority"]["name"] = "優先.tsv"
+    reply = json.loads(saved_protein_results_json(json.dumps(document)))
+    assert "error" not in reply, reply.get("error")
+    table_id = document["renderRequest"]["diagramOptions"]["qualifierPriorityTable"]["resourceId"]
+    assert reply["resourceOriginalNames"][table_id] == "優先.tsv"
+
+
 def test_a_cli_session_47_with_saved_rows_and_a_table_option_takes_both_in_one_reply(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

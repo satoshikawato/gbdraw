@@ -17,7 +17,6 @@ from typing import Any, Iterator, Literal, Mapping, NamedTuple, Sequence, TypedD
 from gbdraw.api.record_planning import cli_input_record_key
 from gbdraw.api.requests import EXPANDED_RECORD_KEY_SEPARATOR
 from gbdraw.exceptions import ValidationError
-from gbdraw.io.filenames import safe_embedded_filename
 from gbdraw.session_drawings import (
     DraftConfig, drawing_names_view, session_with_stored_settings_replaced,
 )
@@ -235,16 +234,40 @@ def _request_table_resource_id(request: object, slot: str) -> str | None:
     return None
 
 
-def _cli_file_bindings(session: Mapping[str, object]) -> list[tuple[str, str]]:
-    """The slot and the file name of each named CLI file binding of the Session (``cliInvocation.fileBindings``)."""
+class _CliFileBinding(NamedTuple):
+    """A named CLI file binding of a Session (``cliInvocation.fileBindings[i]``)."""
+
+    slot: str
+    # The file name it stores, sanitized for a file path by the writer's release.
+    name: str
+    # The command's argument it binds (``cliInvocation.args[argIndex]``), as given; "" where none is stored.
+    argument: str
+
+
+def _cli_file_bindings(session: Mapping[str, object]) -> list[_CliFileBinding]:
+    """Each named CLI file binding of the Session (``cliInvocation.fileBindings``)."""
 
     invocation = session.get("cliInvocation")
     bindings = invocation.get("fileBindings") if isinstance(invocation, Mapping) else None
+    stored_args = invocation.get("args") if isinstance(invocation, Mapping) else None
+    args: list[object] = stored_args if isinstance(stored_args, list) else []
+
+    def argument(index: object) -> str:
+        value = args[index] if isinstance(index, int) and 0 <= index < len(args) else None
+        return value if isinstance(value, str) else ""
+
     return [
-        (str(binding.get("slot") or ""), binding["name"])
+        _CliFileBinding(str(binding.get("slot") or ""), binding["name"], argument(binding.get("argIndex")))
         for binding in (bindings if isinstance(bindings, list) else ())
         if isinstance(binding, Mapping) and isinstance(binding.get("name"), str) and binding["name"]
     ]
+
+
+def _names_argument_file(argument: str, name: str) -> bool:
+    """Whether ``name`` is the name of the file the command's ``argument`` gives (the argument itself, or its last
+    part after "/" or "\\"): as the CLI writer named the File card of that file."""
+
+    return bool(name) and (argument == name or argument.endswith((f"/{name}", f"\\{name}")))
 
 
 def cli_table_file_names(session: Mapping[str, object]) -> dict[str, str]:
@@ -254,22 +277,24 @@ def cli_table_file_names(session: Mapping[str, object]) -> dict[str, str]:
     later Web Save keeps them, while the slot's Web binding follows the File card.
 
     A file is named as it was given ("my priority.tsv"): by the Web file binding of its slot, the File card the CLI
-    writer binds to that file, when the card holds it (the CLI file binding stores that name sanitized for a file
-    path, "my_priority.tsv"); else (a Session 31-45, which binds no card, or a card holding a file picked after the
-    command) by the CLI file binding, the one name stored for it."""
+    writer binds to that file, when the card holds it, that is, when its name is that of the file the command's
+    argument (``cliInvocation.args[argIndex]``) gives, from which the CLI writer named the card. The CLI file binding
+    stores the name sanitized for a file path by the writer's release ("my_priority.tsv"; "tsv" for "優先.tsv" before
+    0.15), so a sanitized name decides nothing. Else (a CLI Session 39 or older, which binds no card, or a card
+    holding a file picked after the command) the file is named by the CLI file binding, the one name stored for it."""
 
     request, web_files = session.get("renderRequest"), session.get("webFiles")
     cards = web_files.get("bindings") if isinstance(web_files, Mapping) else None
     names: dict[str, str] = {}
-    for slot, name in _cli_file_bindings(session):
-        if (table := _CLI_TABLE_BINDING_SLOT.fullmatch(slot)) and (
+    for binding in _cli_file_bindings(session):
+        if (table := _CLI_TABLE_BINDING_SLOT.fullmatch(binding.slot)) and (
             table_id := _request_table_resource_id(request, table.group(1))
         ):
             card = cards.get(table.group(1)) if isinstance(cards, Mapping) else None
             given = card.get("name") if isinstance(card, Mapping) else None
             names.setdefault(
                 table_id,
-                given if isinstance(given, str) and safe_embedded_filename(given, fallback="file") == name else name,
+                given if isinstance(given, str) and _names_argument_file(binding.argument, given) else binding.name,
             )
     return names
 
@@ -286,7 +311,7 @@ def _cli_binding_names(session: Mapping[str, object]) -> dict[str, str]:
     if not isinstance(records, list):
         return {}
     names = cli_table_file_names(session)
-    for slot, name in _cli_file_bindings(session):
+    for slot, name, _argument in _cli_file_bindings(session):
         if linear := _LINEAR_FILE_BINDING_SLOT.fullmatch(slot):
             index, field_name = int(linear.group(1)), linear.group(2)
         elif circular := _CIRCULAR_FILE_BINDING_SLOT.fullmatch(slot):
