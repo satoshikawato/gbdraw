@@ -35,7 +35,6 @@
  * @property {string} sentenceSeparator What separates two sentences shown one after the other.
  * @property {UiTextStyle} textStyle How the page sets its small UI text (the page's `data-ui-text-style`).
  * @property {TextDirection} dir The direction the page reads in this language: the page's `dir`.
- * @property {string} listSeparator What separates shown items listed without a conjunction (`itemListText`).
  */
 /**
  * How the page sets the UI text of a locale; index.html reads it from the
@@ -98,23 +97,23 @@ export const SOURCE_LOCALE = 'en';
  * @type {readonly Readonly<UiLocaleOption>[]}
  */
 export const UI_LOCALES = Object.freeze([
-  Object.freeze({ tag: SOURCE_LOCALE, name: 'English', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr', listSeparator: ', ' }),
-  Object.freeze({ tag: /** @type {UiLocale} */ ('id'), name: 'Bahasa Indonesia', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr', listSeparator: ', ' }),
-  Object.freeze({ tag: /** @type {UiLocale} */ ('de'), name: 'Deutsch', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr', listSeparator: ', ' }),
-  Object.freeze({ tag: /** @type {UiLocale} */ ('es'), name: 'Español', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr', listSeparator: ', ' }),
-  Object.freeze({ tag: /** @type {UiLocale} */ ('fr'), name: 'Français', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr', listSeparator: ', ' }),
-  Object.freeze({ tag: /** @type {UiLocale} */ ('it'), name: 'Italiano', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr', listSeparator: ', ' }),
-  Object.freeze({ tag: /** @type {UiLocale} */ ('pl'), name: 'Polski', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr', listSeparator: ', ' }),
-  Object.freeze({ tag: /** @type {UiLocale} */ ('pt'), name: 'Português', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr', listSeparator: ', ' }),
-  Object.freeze({ tag: /** @type {UiLocale} */ ('vi'), name: 'Tiếng Việt', sentenceSeparator: ' ', textStyle: 'no-caps', dir: 'ltr', listSeparator: ', ' }),
-  Object.freeze({ tag: /** @type {UiLocale} */ ('tr'), name: 'Türkçe', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr', listSeparator: ', ' }),
-  Object.freeze({ tag: /** @type {UiLocale} */ ('ru'), name: 'Русский', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr', listSeparator: ', ' }),
-  Object.freeze({ tag: /** @type {UiLocale} */ ('uk'), name: 'Українська', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr', listSeparator: ', ' }),
-  Object.freeze({ tag: /** @type {UiLocale} */ ('th'), name: 'ไทย', sentenceSeparator: ' ', textStyle: 'tall-marks', dir: 'ltr', listSeparator: ', ' }),
-  Object.freeze({ tag: /** @type {UiLocale} */ ('ja'), name: '日本語', sentenceSeparator: '', textStyle: 'no-caps', dir: 'ltr', listSeparator: ', ' }),
-  Object.freeze({ tag: /** @type {UiLocale} */ ('zh-Hans'), name: '简体中文', sentenceSeparator: '', textStyle: 'no-caps', dir: 'ltr', listSeparator: ', ' }),
-  Object.freeze({ tag: /** @type {UiLocale} */ ('zh-Hant'), name: '繁體中文', sentenceSeparator: '', textStyle: 'no-caps', dir: 'ltr', listSeparator: ', ' }),
-  Object.freeze({ tag: /** @type {UiLocale} */ ('ko'), name: '한국어', sentenceSeparator: ' ', textStyle: 'no-caps', dir: 'ltr', listSeparator: ', ' })
+  Object.freeze({ tag: SOURCE_LOCALE, name: 'English', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('id'), name: 'Bahasa Indonesia', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('de'), name: 'Deutsch', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('es'), name: 'Español', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('fr'), name: 'Français', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('it'), name: 'Italiano', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('pl'), name: 'Polski', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('pt'), name: 'Português', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('vi'), name: 'Tiếng Việt', sentenceSeparator: ' ', textStyle: 'no-caps', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('tr'), name: 'Türkçe', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('ru'), name: 'Русский', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('uk'), name: 'Українська', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('th'), name: 'ไทย', sentenceSeparator: ' ', textStyle: 'tall-marks', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('ja'), name: '日本語', sentenceSeparator: '', textStyle: 'no-caps', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('zh-Hans'), name: '简体中文', sentenceSeparator: '', textStyle: 'no-caps', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('zh-Hant'), name: '繁體中文', sentenceSeparator: '', textStyle: 'no-caps', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('ko'), name: '한국어', sentenceSeparator: ' ', textStyle: 'no-caps', dir: 'ltr' })
 ]);
 // Separates the context of `tx` from its text in a catalog key.
 export const CONTEXT_SEPARATOR = '\u0004';
@@ -475,23 +474,24 @@ export const englishListText = (items) => (items.length < 3
   ? items.join(' and ')
   : `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`);
 
+/** What separates the items of `itemListText`. */
+const ITEM_SEPARATOR = ', ';
+
 /**
  * Shown items one after the other with no conjunction (record ids, gene
- * names, file names, ranges, translated names), separated by the shown
- * language's `listSeparator`: `A, B, C` in English and every left-to-right
- * language (the bytes of `items.join(', ')`), read right to left in a
- * right-to-left language (`rightToLeftList`). No items show as the
- * empty text. A list that ends in "and" is `listText`.
+ * names, file names, ranges, translated names): `A, B, C`, the bytes of
+ * `items.join(', ')`, read right to left in a right-to-left language as
+ * `listText` reads its list (`rightToLeftList`). No items show as the empty
+ * text. A list that ends in "and" is `listText`.
  * @param {readonly string[]} items each already a shown text
  * @returns {string}
  */
 export const itemListText = (items) => {
-  const { dir, listSeparator } = shownLocale();
-  if (dir !== 'rtl') return items.join(listSeparator);
+  if (shownLocale().dir !== 'rtl') return items.join(ITEM_SEPARATOR);
   return rightToLeftList(items.flatMap((value, index) => {
     /** @type {ListPart} */
     const element = { type: 'element', value };
-    return index ? [{ type: 'literal', value: listSeparator }, element] : [element];
+    return index ? [{ type: 'literal', value: ITEM_SEPARATOR }, element] : [element];
   }));
 };
 

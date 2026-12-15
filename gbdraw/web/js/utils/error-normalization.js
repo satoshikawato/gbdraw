@@ -782,16 +782,15 @@ export const reasonText = (reason) => (Object.hasOwn(REASONS, reason) ? REASONS[
  */
 /**
  * A list value of a text, shown or (`english`) the English text of every UI language: the one place that decides its
- * form. A list that ends in "and" or leaves items out is `listWithMoreText`'s; any other lists its items one after
- * the other (`itemListText`, `A, B, C` in English).
+ * form. A list that ends in "and" or leaves items out is `listWithMoreText`'s, in English or in the UI language; any
+ * other lists its items one after the other (`itemListText`, `A, B, C`), the same text in every UI language of this
+ * app, which all read left to right.
  * @param {ErrorTextList} list
  * @param {boolean} english
  * @returns {string}
  */
-export const errorListText = ({ items, and, more }, english) => {
-  if (and || more) return listWithMoreText(items, more, english);
-  return english ? items.join(', ') : itemListText(items);
-};
+export const errorListText = ({ items, and, more }, english) => (and || more
+  ? listWithMoreText(items, more, english) : itemListText(items));
 /** @type {ListText} */
 const englishList = (list) => errorListText(list, true);
 /**
@@ -1399,19 +1398,12 @@ export const losatFailureRepeats = (error) => error.code === 'LOSAT_RUNTIME'
   && (error.context.losatMessage !== undefined || error.context.reason === 'TRAP');
 
 /**
- * The genetic codes as Python names them ("1–6, 9–16, 21–33"), one run per item, so the shown text lists them as the
- * UI language lists items.
- * @param {string} codes
- * @returns {ErrorTextList}
- */
-const geneticCodeRuns = (codes) => ({ items: codes.split(', ') });
-/**
  * The sentence that lists the genetic codes LOSAT reads, as a refused code's Generation Error says it: a Linear card
  * marks a typed code LOSAT does not read with it before Generate (OV-3326).
  * @param {string} codes The tables as Python names them (`LOSAT_GENETIC_CODE_TEXT`).
  * @returns {ErrorTextPart[]}
  */
-export const losatGeneticCodeHint = (codes) => [{ text: PHRASES.geneticCodes, params: { codes: geneticCodeRuns(codes) } }];
+export const losatGeneticCodeHint = (codes) => [{ text: PHRASES.geneticCodes, params: { codes } }];
 
 /**
  * Whether the same Generate would stop on the same comparison setting again: a LOSAT failure that repeats
@@ -1590,7 +1582,7 @@ export const normalizeUserFacingError = (value, {
     !lead.coversReason && (sessionVersionGuidance(result.context) || (figureSizeSentences.length > 0 ? null
       : (REASONS[/** @type {string} */ (reason)] || DEFINITIONS[result.code][2] ? { text: REASONS[/** @type {string} */ (reason)] || /** @type {string} */ (DEFINITIONS[result.code][2]) } : null))),
     losatMessage !== undefined && { text: PHRASES.losatReported, params: { message: shownLosatMessage(losatMessage) } },
-    reason === 'GENETIC_CODE' && geneticCodes !== undefined && { text: PHRASES.geneticCodes, params: { codes: geneticCodeRuns(geneticCodes) } },
+    reason === 'GENETIC_CODE' && geneticCodes !== undefined && { text: PHRASES.geneticCodes, params: { codes: geneticCodes } },
     reason === 'NOT_NUCLEOTIDE' && letter && { text: PHRASES.letter, params: { letter } },
     reason === 'NOT_SEQUENCE' && letter && { text: PHRASES.queryLetter, params: { letter } },
     innerPx !== undefined && outerPx !== undefined && { text: PHRASES.band, params: { inner: innerPx, outer: outerPx } },

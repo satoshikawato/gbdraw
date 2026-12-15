@@ -1189,7 +1189,7 @@ const loadWithRightToLeftFixture = async () => {
   assert.equal(source.split(opening).length, 2, 'the fixture inserts its language at the start of UI_LOCALES');
   const directory = makeTempDirSync('i18n-rtl-');
   const path = join(directory, 'i18n.js');
-  writeFileSync(path, source.replace(opening, `${opening}  Object.freeze({ tag: 'qaa', name: 'qaa', sentenceSeparator: ' ', textStyle: 'cased', dir: 'rtl', listSeparator: ', ' }),\n`));
+  writeFileSync(path, source.replace(opening, `${opening}  Object.freeze({ tag: 'qaa', name: 'qaa', sentenceSeparator: ' ', textStyle: 'cased', dir: 'rtl' }),\n`));
   try {
     return await import(pathToFileURL(path).href);
   } finally {
@@ -1362,10 +1362,9 @@ test('a list keeps today\'s English and uses the locale\'s list pattern in every
   }
 });
 
-// Shown items one after the other with no conjunction (record ids, gene names, file names): each UI language's
-// separator (`listSeparator`); every shipped language keeps the bytes of `join(', ')`.
-test('a list of items without a conjunction takes the separator of the UI language', async () => {
-  assert.deepEqual(UI_LOCALES.filter(({ listSeparator }) => listSeparator !== ', ').map(({ tag }) => tag), []);
+// Shown items one after the other with no conjunction (record ids, gene names, file names): every shipped language
+// keeps the bytes of `join(', ')`.
+test('a list of items without a conjunction keeps the bytes of a comma join in every UI language', async () => {
   for (const items of [[], ['NC_000913'], ['NC_000913', 'NC_002695'], ['contig start', 'contig end', 'x']]) {
     assert.equal(itemListText(items), items.join(', '), JSON.stringify(items));
   }

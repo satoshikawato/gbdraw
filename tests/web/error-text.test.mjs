@@ -10,9 +10,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { diagnosticError, generationRecoveryGuidance, liveEditFailure, losatGeneticCodeHint, normalizeUserFacingError, operationErrorTitle,
-  renderErrorText } from '../../gbdraw/web/js/utils/error-normalization.js';
-import { LOSAT_GENETIC_CODE_TEXT } from '../../gbdraw/web/js/contracts/schema.generated.js';
+import { diagnosticError, generationRecoveryGuidance, liveEditFailure, normalizeUserFacingError, operationErrorTitle, renderErrorText }
+  from '../../gbdraw/web/js/utils/error-normalization.js';
 import { errorText } from '../../gbdraw/web/js/utils/error-text.js';
 import { CONTEXT_SEPARATOR, SOURCE_LOCALE, setUiLocale, t, tm } from '../../gbdraw/web/js/utils/i18n.js';
 import { errorTextKeys, errorVocabulary } from './helpers/error-text-keys.mjs';
@@ -223,9 +222,6 @@ test('a list value reads as English in the English text and as the UI language l
     const shown = errorText(parts);
     assert.ok(shown.includes('27–33, 39–42 und 44'), shown);
     assert.ok(shown.includes('a.gb, b.tsv'), shown);
-    // The genetic codes Python names as one text ("1–6, 9–16, 21–33") are listed run by run too.
-    const codes = errorText(losatGeneticCodeHint(LOSAT_GENETIC_CODE_TEXT));
-    assert.ok(codes.includes(LOSAT_GENETIC_CODE_TEXT.split(', ').join(', ')), codes);
   } finally {
     await setUiLocale(SOURCE_LOCALE);
   }
