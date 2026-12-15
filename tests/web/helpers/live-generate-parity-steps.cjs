@@ -4,7 +4,7 @@
 // siblings). The comparison itself is tests/web/helpers/live-generate-parity.cjs.
 const { expect } = require('@playwright/test');
 const { readFileSync } = require('node:fs');
-const { evaluateWithRetainedPromise, generateAndWaitForResult, installPageProbe } = require('./app-lifecycle.cjs');
+const { answerChoicePrompt, evaluateWithRetainedPromise, generateAndWaitForResult, installPageProbe } = require('./app-lifecycle.cjs');
 const { BATCH_FIXTURE, openFresh, openWithGenBank } = require('./audit-browser.cjs');
 const { settleLive } = require('./live-generate-parity.cjs');
 const { loadEditorLegendRows } = require('./mode-transition.cjs');
@@ -172,12 +172,17 @@ const appAction = async (page, name, ...args) => {
   await settleLive(page);
 };
 
-const addColorRule = async (page, rule) => {
-  await evaluateWithRetainedPromise(page, (fields) => {
+// A color rule write that colors no drawn feature of the one Result shown asks "Color Rule Not Shown" first
+// (OV-4245). `unseen: true` is an add whose spec means to write such a rule: it answers the dialog "anyway", and
+// fails when the dialog does not come.
+
+const addColorRule = async (page, rule, { unseen = false } = {}) => {
+  const adding = evaluateWithRetainedPromise(page, (fields) => {
     const app = window.__GBDRAW_APP__;
     Object.assign(app.newSpecRule, fields);
     return app.addSpecificRule();
   }, rule);
+  await Promise.all([adding, ...(unseen ? [answerChoicePrompt(page, 'Color Rule Not Shown', 'anyway')] : [])]);
   await settleLive(page);
 };
 

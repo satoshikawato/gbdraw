@@ -25,6 +25,8 @@ const serviceNames = [
   'result-paint-bases.js',
   'result-records.generated.js',
   'rule-matchers.js',
+  // rule-matchers reads a feature's instance key with the selector owner.
+  'feature-selector.js',
   'runtime-test-hooks.js',
   'session-feature-metadata.js',
   'specific-color-rules.js',

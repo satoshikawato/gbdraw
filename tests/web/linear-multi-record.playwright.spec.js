@@ -3031,7 +3031,9 @@ test('A color rule legend name committed while a rerender runs never shows the o
   await loadCircularSession(page);
   await evaluateWithRetainedPromise(page, async () => {
     const app = window.__GBDRAW_APP__;
-    Object.assign(app.newSpecRule, { feat: 'CDS', qual: 'product', val: 'kinase', color: '#112233', cap: 'Kinase' });
+    // The rule colors the cytochrome genes: a rule that colors no drawn feature asks Color Rule Not Shown (OV-4245),
+    // also at each edit of it.
+    Object.assign(app.newSpecRule, { feat: 'CDS', qual: 'product', val: 'cytochrome', color: '#112233', cap: 'Kinase' });
     await app.addSpecificRule();
   });
   const name = page.getByLabel('Color rule 1 legend name', { exact: true });

@@ -1,6 +1,6 @@
 // @ts-check
 import { exactRegexValue, namedFeatureInstance } from './feature-selector.js';
-import { ruleMatcher, visibilityRuleMatchesFeature } from './rule-matchers.js';
+import { ruleMatcher, ruleMatchesFeature, visibilityRuleMatchesFeature } from './rule-matchers.js';
 import { resultCatalogFeatures, stableFeatureOverrideKey as stableKeyOf } from './feature-catalog.js';
 import {
   FEATURE_OVERRIDE_EDIT_FIELDS,
@@ -866,6 +866,32 @@ export const resolveFeatureDrawn = (feature, context) => {
   if (!selectedTypes) return null;
   if (selectedTypes.size === 0 || selectedTypes.has(String(feature?.type ?? ''))) return true;
   return colorRuleMatcher(context).matchesAny(feature);
+};
+
+// Whether a color rule table write makes Generate draw a feature it does not
+// draw now: one that `write.rule` matches and that `resolveFeatureDrawn` answers
+// not drawn under `write.now` (the context before the write) and drawn under
+// `write.next` (after it); a feature of another type is drawn when a color rule
+// matches it (OV-4245). Null when an answer is unknown.
+/**
+ * @param {{ now: FeatureDrawnContext, next: FeatureDrawnContext, rule: Partial<SpecificColorRule> }} write
+ *   The contexts before and after the write, and the rule it names.
+ * @param {Iterable<VisibilityFeature>} features The catalog features, drawn or not.
+ * @returns {boolean | null}
+ */
+export const ruleWriteDrawsFeature = ({ now, next, rule }, features) => {
+  for (const feature of features) {
+    const matches = ruleMatchesFeature(feature, rule);
+    if (!matches) {
+      if (matches === null) return null;
+      continue;
+    }
+    const drawnNow = resolveFeatureDrawn(feature, now);
+    const drawnNext = resolveFeatureDrawn(feature, next);
+    if (drawnNow === null || drawnNext === null) return null;
+    if (drawnNext && !drawnNow) return true;
+  }
+  return false;
 };
 
 // The features the displayed Result draws, as its Legend rows are read
