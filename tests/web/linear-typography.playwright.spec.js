@@ -74,11 +74,10 @@ test('Titles, Record Labels, and Legend expose one responsive control hierarchy'
   for (const row of rows) {
     await expect(page.getByLabel(`${row} style`, { exact: true })).toHaveCount(1);
   }
-  for (const row of ['Replicon', 'Accession', 'Length / Coordinates']) {
-    await expect(page.getByLabel(`${row} visibility`, { exact: true })).toHaveCount(1);
-    await expect(page.locator(`[data-definition-line-style]`).getByLabel(
-      `${row} visibility`, { exact: true }
-    )).toHaveCount(0);
+  // A shown-or-hidden row's checkbox takes its caption ("Show"); an Auto row's select is named "<row> visibility".
+  for (const name of ['Show Replicon', 'Accession visibility', 'Length / Coordinates visibility']) {
+    await expect(page.getByLabel(name, { exact: true })).toHaveCount(1);
+    await expect(page.locator(`[data-definition-line-style]`).getByLabel(name, { exact: true })).toHaveCount(0);
   }
 
   const nameStyle = page.getByLabel('Name / Species style', { exact: true });
