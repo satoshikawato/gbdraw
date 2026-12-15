@@ -130,10 +130,11 @@ export const parseSpecificRules = (text) => {
   const rulesWithCaptions = [];
   /** @type {Set<string>} */
   const identities = new Set();
-  // The lines Python reads (gbdraw/io/table_text.py::read_table_lines): universal
+  // The lines Python reads (gbdraw/io/table_text.py::read_table_lines): every
+  // U+FEFF at the start goes (a text decoder drops only one), universal
   // newlines end a line at \r\n, \r or \n, and a line is blank or a comment
   // once the spaces str.strip takes are gone.
-  const lines = String(text ?? '').split(/\r\n|\r|\n/);
+  const lines = String(text ?? '').replace(/^\uFEFF+/, '').split(/\r\n|\r|\n/);
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
