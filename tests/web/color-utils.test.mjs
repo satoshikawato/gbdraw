@@ -13,6 +13,7 @@ import {
   opaqueColorHex,
   readCommittedPaint,
   resolveCollinearMatchColor,
+  resolveColorToHex,
   resolvePairwiseLegendGradientColorKeys,
   ruleFill,
   samePaint,
@@ -284,8 +285,10 @@ validColors.forEach(({ value, normalized, drawn }) => {
 // A color stored in a Session is read with JavaScript's trim and then the
 // check, as every Session paint is (`readCommittedPaint`); Load reads a value
 // JavaScript calls false as no color (config.js `normalizeColorMap`), and ''
-// keeps the palette color. The CLI replay of a Session 27-30 reads the same
-// vectors (tests/test_selector_color_shared_vectors.py).
+// keeps the palette color. Generate writes the color Load stored into the
+// Default colors table, one line per type, and Python's check reads its cell.
+// The CLI replay of a Session 27-30 reads the same vectors
+// (tests/test_selector_color_shared_vectors.py).
 /** @type {{ value: unknown, reads: string | null }[]} */
 const sessionColors = defaultColorDomain.session;
 sessionColors.forEach(({ value, reads }) => {
@@ -294,13 +297,26 @@ sessionColors.forEach(({ value, reads }) => {
     reads === null || reads === '' ? reads : normalizeDefaultColor(reads),
     JSON.stringify(value)
   );
+  const table = buildDefaultColorOverrideTsv({ colors: { CDS: resolveColorToHex(String(value || '').trim()) } });
+  if (reads === '') {
+    assert.equal(table, '', JSON.stringify(value));
+    return;
+  }
+  const lines = table.split(/\r\n|\r|\n/);
+  assert.equal(lines.length, 1, JSON.stringify(value));
+  assert.equal(
+    normalizeDefaultColor(lines[0].split('\t')[1]),
+    reads === null ? null : normalizeDefaultColor(reads),
+    JSON.stringify(value)
+  );
 });
 // A rule color of a Session: Load reads it (`readColorRules`), Generate writes
 // it into the Specific colors table (`serializeSpecificRules`), and Python's
 // table check reads that cell, as `normalizeSpecificRuleColor` does; a rule
-// whose color cell Python reads as empty gets no row.
+// whose color cell Python reads as empty gets no row, and Load reads a color
+// JavaScript calls false as black.
 const specificColorDomain = JSON.parse(readFileSync(new URL('../fixtures/specific_color_domain.json', import.meta.url), 'utf8'));
-/** @type {{ value: string, reads: string | null }[]} */
+/** @type {{ value: unknown, reads: string | null }[]} */
 const sessionRuleColors = specificColorDomain.session;
 sessionRuleColors.forEach(({ value, reads }) => {
   const table = serializeSpecificRules(readColorRules([{ feat: 'CDS', qual: 'product', val: 'x', color: value, cap: '' }]).value);

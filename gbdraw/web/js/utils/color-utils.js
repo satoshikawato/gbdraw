@@ -5,6 +5,7 @@ import {
   DECIMAL_DIGIT_ZEROS, FALLBACK_TYPE_COLOR, PALETTE_NAME_ALIASES, PYTHON_SPACE_PATTERN, TYPE_COLOR_VALUE,
 } from '../contracts/schema.generated.js';
 import { PYTHON_SPACES, pythonStrip } from './python-spaces.js';
+import { normalizeTsvCell } from './tsv-cell.js';
 /**
  * @param {string} hex
  * @returns {{ r: number, g: number, b: number }}
@@ -594,8 +595,9 @@ export const buildPaletteColorOverrideRows = ({
   /** @type {[string, string][]} */
   const rows = [];
   Object.entries(colors || {}).forEach(([key, color]) => {
-    const normalizedKey = String(key || '').trim();
-    const normalizedColor = String(color || '').trim();
+    // One cell each, as every table the Web writes for Python.
+    const normalizedKey = normalizeTsvCell(key || '');
+    const normalizedColor = normalizeTsvCell(color || '');
     if (!normalizedKey || !normalizedColor) return;
     const paletteColor = paletteColors?.[normalizedKey];
     if (normalizeComparableColor(normalizedColor) === normalizeComparableColor(paletteColor)) return;
