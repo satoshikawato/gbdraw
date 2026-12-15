@@ -689,6 +689,44 @@ def test_a_cli_png_records_what_cairosvg_draws_not_the_written_svg(tmp_path: Pat
     assert outputs["plain"][1] != outputs["marked"][1]
 
 
+def test_check_draws_a_figure_without_a_committed_file_and_compares_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A figure no page shows keeps its recipe, not its file: the check draws it and compares
+    nothing, not even a stale copy an earlier in-place render left in the working tree."""
+    figures = _figure_specs()
+    figure_id = "tutorial_5_records_table"
+    output_path = figures[figure_id].output_path
+    rendered = tmp_path / "out" / output_path
+    rendered.parent.mkdir(parents=True)
+    rendered.write_bytes(b"<svg>now</svg>")
+    rendered_before = tmp_path / "rendered-before" / output_path
+    rendered_before.parent.mkdir(parents=True)
+    rendered_before.write_bytes(b"<svg>earlier</svg>")
+    for tracked_root in (tmp_path / "fresh-clone", tmp_path / "rendered-before"):
+        reproducer = Reproducer(project_root=PROJECT_ROOT, output_root=tmp_path / "out", figures=figures)
+        reproducer.generated.append(figure_id)
+        try:
+            assert check_outputs(
+                figures, [figure_id], tmp_path / "out", reproducer, {}, tracked_root=tracked_root
+            )
+        finally:
+            reproducer.close()
+        out = capsys.readouterr().out
+        assert "0 match, 0 differ, 0 failed; 1 drawn with no committed file to compare." in out
+        assert output_path not in out
+
+    # It still has to draw.
+    reproducer = Reproducer(project_root=PROJECT_ROOT, output_root=tmp_path / "out", figures=figures)
+    try:
+        assert not check_outputs(
+            figures, [figure_id], tmp_path / "out", reproducer, {figure_id: "boom"}, tracked_root=tmp_path
+        )
+    finally:
+        reproducer.close()
+    assert f"  {figure_id}: rendering failed: boom" in capsys.readouterr().out
+
+
 def test_check_fails_on_a_missing_input(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     figures = dict(_figure_specs())
     figures["missing_figure"] = FigureSpec(
