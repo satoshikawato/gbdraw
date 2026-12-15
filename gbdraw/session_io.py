@@ -7807,10 +7807,18 @@ def _append_circular_gui_ring_args(
 
 def _append_circular_gui_ring_labels(run_args: list[str], invocation_args: list[str], labels: Sequence[str]) -> None:
     """The rings' labels. Among several values of ``--conservation_labels`` the command line reads a label that starts
-    with "-" as an option, and no form of the option takes it there: the rings then draw with the labels the command
-    line gives them, as the replay before OV-4436 drew them, and a warning names the labels left out."""
+    with "-", is longer than one character and is not a negative number (or has a space) as an option, and no form of
+    the option takes it there: the rings then draw with the labels the command line gives them, as the replay before
+    OV-4436 drew them, and a warning names the labels left out."""
 
-    dashed = [label for label in labels if label.startswith("-")]
+    # argparse reads a "-5" or "-.5" value as a value when the parser has no option that looks like a negative number.
+    dashed = [
+        label
+        for label in labels
+        if label.startswith("-")
+        and len(label) > 1
+        and (" " in label or not re.fullmatch(r"-\d+|-\d*\.\d+", label))
+    ]
     if len(labels) > 1 and dashed:
         logger.warning(
             "The command line cannot pass the comparison ring labels %s among several rings; the replay draws the "

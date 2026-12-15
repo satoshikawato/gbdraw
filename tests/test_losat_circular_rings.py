@@ -1409,13 +1409,9 @@ def test_a_web_session_ring_replay_passes_a_stored_filter_of_zero(tmp_path: Path
     assert "--alignment_length" not in args
 
 
-@pytest.mark.circular
-def test_a_web_session_with_a_ring_label_starting_with_a_dash_among_several_still_draws_its_rings(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    # The command line reads a label that starts with "-" among several values of --conservation_labels as an option.
-    # The replay draws the rings without their stored labels and names the label in a warning, as the replay before
-    # OV-4436 drew them, rather than stop.
+def _replay_two_uploaded_rings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, labels: list[str]
+) -> list[tuple[str, str]]:
     data = (COMPARISON / "danio-human.tlosatx.tsv").read_bytes()
 
     def upload_rings(document: dict) -> None:
@@ -1424,21 +1420,43 @@ def test_a_web_session_with_a_ring_label_starting_with_a_dash_among_several_stil
         conservation["series"] = [
             {"sourceKey": f"t{place}.tsv|{len(data)}|{1767225600000 + place}|0", "fileName": f"t{place}.tsv",
              "sourceIndex": place, "label": label, "color": "#d62728", "losat_gencode": 1}
-            for place, label in enumerate(["-x", "B"])
+            for place, label in enumerate(labels)
         ]
         document["files"]["c_conservation_fastas"] = []
         document["files"]["c_conservation_blasts"] = [
             {"name": f"t{place}.tsv", "type": "", "size": len(data), "lastModified": 1767225600000 + place,
              "data": base64.b64encode(data).decode("ascii")}
-            for place in range(2)
+            for place in range(len(labels))
         ]
         document.pop("losatCache")
 
     monkeypatch.chdir(tmp_path)
-    caplog.set_level("WARNING", logger="gbdraw")
     circular_main(["--session", str(_web_ring_session(tmp_path, upload_rings)), "-o", "replay", "-f", "svg"])
-    rings = _ring_attributes((tmp_path / "replay.svg").read_bytes())
+    return _ring_attributes((tmp_path / "replay.svg").read_bytes())
+
+
+@pytest.mark.circular
+def test_a_web_session_with_a_ring_label_starting_with_a_dash_among_several_still_draws_its_rings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The command line reads a label that starts with "-" among several values of --conservation_labels as an option.
+    # The replay draws the rings without their stored labels and names the label in a warning, as the replay before
+    # OV-4436 drew them, rather than stop.
+    caplog.set_level("WARNING", logger="gbdraw")
+    rings = _replay_two_uploaded_rings(tmp_path, monkeypatch, ["-x", "B"])
     assert [color for _name, color in rings] == ["#d62728", "#d62728"]
     assert "-x" not in [name for name, _color in rings]
     warnings = [record.getMessage() for record in caplog.records if "'-x'" in record.getMessage()]
     assert len(warnings) == 1
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize("labels", [["-5", "B"], ["-", "B"]])
+def test_a_ring_label_the_command_line_reads_as_a_value_replays_among_several_rings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, labels: list[str]
+) -> None:
+    # A bare "-" or a negative number is a value of --conservation_labels, so the rings keep their stored labels.
+    caplog.set_level("WARNING", logger="gbdraw")
+    rings = _replay_two_uploaded_rings(tmp_path, monkeypatch, labels)
+    assert [name for name, _color in rings] == labels
+    assert not [record for record in caplog.records if "comparison ring labels" in record.getMessage()]
