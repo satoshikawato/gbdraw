@@ -140,9 +140,10 @@ test('the diagram Worker restores the served Pyodide snapshot and boots cold whe
   }
   // The Worker that boots cold installs the wheel the test server serves: each
   // download is the file on disk. The page downloads it when the Session is
-  // chosen, and each of the two Workers again (a routed request bypasses the
-  // HTTP cache): the one that cannot restore the snapshot and the cold one.
-  expect(coldWheels).toHaveLength(3);
+  // chosen, and the cold Worker again (a routed request bypasses the HTTP
+  // cache); the Worker that cannot restore the snapshot keys it from the
+  // wheel's sidecar and downloads no wheel.
+  expect(coldWheels).toHaveLength(2);
   for (const served of coldWheels) {
     const wheelPath = new URL(served.url).pathname.replace(/^\//, '');
     expect(served.sha256, wheelPath).toBe(createHash('sha256').update(readFileSync(join(process.cwd(), wheelPath))).digest('hex'));
