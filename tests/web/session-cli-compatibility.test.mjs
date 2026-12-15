@@ -8,7 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { modeDrawing } from './helpers/drawing-state.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
 import { sessionJsonBytes, sessionLoadEventOfBytes } from './helpers/session-documents.mjs';
@@ -28,7 +28,7 @@ globalThis.document = {
   body: { appendChild: () => {} },
   createElement: () => ({ addEventListener: () => {}, click: () => {}, remove: () => {}, parentNode: null })
 };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = class File extends Blob {
   constructor(parts, name, options = {}) {
     super(parts, options);

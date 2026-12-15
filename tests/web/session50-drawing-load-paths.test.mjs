@@ -30,8 +30,8 @@ globalThis.document = {
 };
 globalThis.alert = () => {};
 // Load parses a Result it writes a record into (OV-3848).
-const { installFakeSvgDom } = await import('./fake-svg-dom.mjs');
-installFakeSvgDom();
+const { installSvgDom } = await import('../../tools/svg-dom.mjs');
+installSvgDom();
 installSessionImportWorker();
 
 const sessionConfig = await import('../../gbdraw/web/js/services/config.js');
