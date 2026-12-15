@@ -53,8 +53,8 @@ export const isNoStrokeColor = (value) => typeof value === 'string' && value.tri
  * @returns {string | null}
  */
 const readStrokeColor = (value) => {
-  const paint = readCommittedPaint(value);
-  return paint ? normalizeOptionalHexColor(paint) ?? paint : null;
+  const committed = readCommittedPaint(value);
+  return committed ? normalizeOptionalHexColor(committed) ?? committed : null;
 };
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
