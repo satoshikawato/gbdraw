@@ -239,9 +239,10 @@ test('the stacks no Session saved include a new drawing\'s default stack in both
 
 // OV-4222 (WCAG 2.5.3 label in name): the accessible name of each labelled field of a Feature density track holds
 // the label the field shows, so a user who reads "Shortest (bp)" can say it to reach the field.
+// A field may sit in an automatic-value wrapper (an auto-value-field, or the hint-width span of Window and Step).
 test('each labelled Feature density field is named with the label it shows (OV-4222)', () => {
   const page = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
-  const field = /<label class="block"><span class="input-label[^"]*">\{\{ t\('([^']+)'\) \}\}<\/span>\s*(?:<auto-value-field[^>]*>\s*)?<(?:input|select)[^>]*?setFeatureDensityTrackField[^>]*?:aria-label="t\('([^']+)'/g;
+  const field = /<label class="block"><span class="input-label[^"]*">\{\{ t\('([^']+)'\) \}\}<\/span>\s*(?:<auto-value-field[^>]*>\s*|<span class="hint-width-field"><span data-hint-width aria-hidden="true"><\/span>\s*)?<(?:input|select)[^>]*?setFeatureDensityTrackField[^>]*?:aria-label="t\('([^']+)'/g;
   const pairs = [...page.matchAll(field)].map(([, label, name]) => [label, name]);
   assert.deepEqual(pairs.map(([label]) => label), ['Shortest (bp)', 'Longest (bp)', 'Style', 'Value', 'Window (bp)', 'Step (bp)', 'Legend name']);
   for (const [label, name] of pairs) assert.ok(name.toLowerCase().includes(label.toLowerCase()), `${name} holds ${label}`);
