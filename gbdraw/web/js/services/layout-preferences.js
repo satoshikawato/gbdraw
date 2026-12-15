@@ -446,13 +446,17 @@ export const storedLegendPositionRepairs = (ui, path, { slotOf = null, projected
         : loadRepair({
             code: 'setting-replaced', path: leafPath, effect: used === undefined ? 'dropped' : 'defaulted',
             stored: typeof value === 'string' ? value : JSON.stringify(value) ?? '',
-            ...(typeof used === 'string' ? { used } : {})
+            ...(typeof used === 'string' ? { used } : {}),
+            setting: at.endsWith('.plotTitlePosition') ? 'ui.plotTitlePosition' : 'ui.layoutPreferences'
           });
     });
   }
   if (slotOf) {
     return layout === undefined || layout === null || projected ? []
-      : [loadRepair({ code: 'setting-replaced', path: `${path}.layoutPreferences`, effect: 'defaulted', stored: JSON.stringify(layout) ?? '' })];
+      : [loadRepair({
+          code: 'setting-replaced', path: `${path}.layoutPreferences`, effect: 'defaulted', stored: JSON.stringify(layout) ?? '',
+          setting: 'ui.layoutPreferences'
+        })];
   }
   return Object.entries(LEGACY_LEGEND_FIELD_MODES)
     .filter(([field, mode]) => storedLegendValue(ui[field]) && legendPositionOfMode(ui[field], mode) === null)
