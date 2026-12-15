@@ -406,7 +406,8 @@ rejected on every surface: the Web app names the line of the Default colors
 table, and the CLI and Python API name the feature type or the setting. A blank
 Default colors cell keeps the built-in color; an empty configuration color is
 rejected. A feature type listed on more than one Default colors row takes its
-last row, with or without a comparison; every row is checked. A Default colors `rgb()`, `rgba()`, `hsl()`, or `hsla()` value is
+last row, with or without a comparison; every row is checked. A Default
+colors `rgb()`, `rgba()`, `hsl()`, or `hsla()` value is
 accepted when a browser or the PNG and PDF export draws it, and rejected when
 neither does, for example `hsl(0, 0, 50)` without `%` signs. A value that only
 the PNG and PDF export reads as written, such as `rgb(50%, 128, 128)`, is
