@@ -189,6 +189,14 @@ test('Load keeps an entry\'s color only for an editor row, and reads an entry wi
     { repairs: lost });
   assert.deepEqual(read.legend.entries, []);
   assert.deepEqual(lost.map((repair) => [repair.code, repair.label]), [['legend-color-dropped', 'Bad']]);
+  // An editor row's color is read as every Session reader reads a paint (`readCommittedPaint`): without the
+  // spaces JavaScript's trim() takes around it, then without those Python's check takes.
+  const spaced = [];
+  const around = normalizeEditorStateData({ legend: { ...storedLegend(), entries: [
+    { caption: 'Mine', originalCaption: 'Mine', color: '﻿#123456' }, { caption: 'Own', originalCaption: 'Own', color: '\u0085red\u001c' }
+  ] } }, { repairs: spaced });
+  assert.deepEqual(colors(around.legend.entries), [['Mine', '#123456'], ['Own', '#FF0000']]);
+  assert.deepEqual(spaced, []);
   // A dormant row is a renamed row of Python's (OV-120): its copy is discarded too. A stored color of a row of
   // Python's is a copy (V-OD22), whatever it holds and whether or not the user colored the row: no loss. A stored
   // color of an editor row that the user's Legend color replaces, which Save writes again, is listed (G2).

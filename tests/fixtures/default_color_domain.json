@@ -159,6 +159,22 @@
     {
       "value": "\u000b#808080\u0085",
       "normalized": "#808080"
+    },
+    {
+      "value": "\u0085none",
+      "normalized": "none"
+    },
+    {
+      "value": "none\u001c",
+      "normalized": "none"
+    },
+    {
+      "value": "\u001fTransparent\u0085",
+      "normalized": "transparent"
+    },
+    {
+      "value": "\u001crgb(128, 128, 128)\u0085",
+      "normalized": "rgb(128, 128, 128)"
     }
   ],
   "invalid": [
@@ -269,6 +285,18 @@
     },
     {
       "value": "rgb(128, 128, 128)\ufeff"
+    },
+    {
+      "value": "\ufeffnone"
+    },
+    {
+      "value": "none\ufeff"
+    },
+    {
+      "value": "rgb(\ufeff128, 128, 128)"
+    },
+    {
+      "value": "rgb(128\u0085128\u0085128)"
     },
     {
       "value": "rgb(128\u000b128\u000b128)"
