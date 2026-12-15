@@ -40,12 +40,6 @@ import { refitFieldsBeforeStep } from './setting-application.js';
 /** @param {unknown} value */
 const text = (value) => String(value ?? '').trim();
 
-/**
- * The row keys (`legendEntryKey`) of a list's entries, a missing entry left out.
- * @param {readonly (LegendEntryInput | null | undefined)[]} entries
- */
-const entryRowKeys = (entries) => entries.flatMap((entry) => (entry ? [legendEntryKey(entry)] : []));
-
 /** @typedef {string & { readonly __brand: 'LegendRowId' }} LegendRowId A Legend list row's identity on this page. */
 
 // The identity of a Legend list row on this page (OV-3070), which the Legend list keys its rows by: the id of the
@@ -137,7 +131,8 @@ export const draftLegendRows = ({
   );
   /** @type {ReadonlySet<string>} */
   const deletedCaptions = new Set(
-    entryRowKeys(Array.isArray(deletedLegendEntries) ? deletedLegendEntries : [])
+    (Array.isArray(deletedLegendEntries) ? deletedLegendEntries : [])
+      .flatMap((entry) => (entry ? [legendEntryKey(entry)] : []))
       .filter((caption) => originalCaptions.has(caption))
   );
   // OV-120: a renamed row an earlier Generate hid (GC off, Show Depth off)
@@ -281,7 +276,7 @@ const withPlacedKeys = (keys, placed, skip = new Set()) => {
  * @returns {K[]}
  */
 export const editedLegendRowOrder = (listed, { pythonRowKeys, originalLegendOrder = [], deletedLegendEntries = [] }) => {
-  const editorPlaced = new Set([...originalLegendOrder, ...entryRowKeys(deletedLegendEntries)]);
+  const editorPlaced = new Set([...originalLegendOrder, ...deletedLegendEntries.flatMap((entry) => (entry ? [legendEntryKey(entry)] : []))]);
   return withPlacedKeys(listed, /** @type {readonly K[]} */ (pythonRowKeys), editorPlaced);
 };
 
