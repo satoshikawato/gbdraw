@@ -636,42 +636,23 @@ const compiledRuleRowContexts = (rules, originalCaptions, livePreview, catalogAd
 };
 
 // The keys of the rule rows the Results draw (`resultsRuleRows`), and the
-// key v0.14.5 gave each of them, the rule's caption, where the rule now draws
-// its row under its id. Load keeps a Session 46-50 rule row's records under
-// the caption as well as under each rule's id (D-53): a row the Result keyed
-// by a drawn rule's caption is that rule's old row, excused where the Result
-// draws no feature in it, unless the caption is a row identity of the plan: a
-// rule row's id, a track row's key, or the key of a row some Result draws
-// features in (a type's own or "other" row, a row a color edit names; D-60).
-// `legacyRuleRowKeys` gives, for such a caption, the keys of the rule rows the
-// plan draws under it (undefined for any other key): a rename of the caption
-// names them (D-61). It reads the Results' rows only when asked for a drawn
-// rule's caption, so a compile reads no rule match it does not need.
+// keys v0.14.5 gave such rows, the rules' captions, where the rules now draw
+// their rows under their ids. Load keeps a Session 46-50 rule row's records
+// under the caption as well as under each rule's id (D-53), so each rule row
+// carries its own copy; a record under a drawn rule's caption that is no rule
+// row's id and no track row's key (`legacyRuleCaption`) names a row of the
+// plan only where a Result draws features in it (a type's own or "other" row,
+// a row a color edit names), and is dormant elsewhere (D-60, D-61). It never
+// reaches the rule rows: an edit belongs to its row, not to the row's name.
 /**
  * @param {readonly LegendRowContext[]} contexts One per Result.
- * @param {(resultIndex: number) => ResultFeatureRows} featureRowsIn The rows each Result draws features in, by index.
- * @returns {{ ruleRowKeys: Set<string>, legacyRuleRowKeys: (key: string) => string[] | undefined }}
+ * @returns {{ ruleRowKeys: Set<string>, legacyRuleCaption: (key: string) => boolean }}
  */
-const ruleRowKeysOf = (contexts, featureRowsIn) => {
+const ruleRowKeysOf = (contexts) => {
   const rows = resultsRuleRows([...new Set(contexts)]);
   const ruleRowKeys = new Set(rows.map(({ key }) => /** @type {string} */ (key)));
-  /** @type {Map<string, string[]>} The keys of the rule rows drawn under each caption that is no rule row's key. */
-  const byCaption = new Map();
-  rows.filter(({ name }) => !ruleRowKeys.has(name)).forEach(({ key, name }) => {
-    const keys = byCaption.get(name) || [];
-    if (!keys.includes(key)) byCaption.set(name, [...keys, key]);
-  });
-  /** @type {Map<string, boolean>} */
-  const planRows = new Map();
-  /** @param {string} key */
-  const planRow = (key) => {
-    if (!planRows.has(key)) {
-      planRows.set(key, isTrackLegendKey(key)
-        || contexts.some((_, resultIndex) => featureRowsIn(resultIndex).draws(/** @type {PythonLegendKey} */ (key)) === true));
-    }
-    return /** @type {boolean} */ (planRows.get(key));
-  };
-  return { ruleRowKeys, legacyRuleRowKeys: (key) => (byCaption.has(key) && !planRow(key) ? byCaption.get(key) : undefined) };
+  const captions = new Set(rows.map(({ name }) => name).filter((name) => !ruleRowKeys.has(name) && !isTrackLegendKey(name)));
+  return { ruleRowKeys, legacyRuleCaption: (key) => captions.has(key) };
 };
 
 // The Legend row each feature color edit no rule draws puts its rendered
@@ -700,25 +681,6 @@ const colorEditRowsOf = (colorEdits, rules, catalogAdmission) => {
   });
   return { renderedIdsByEditRow, editRows };
 };
-
-// The renames one rename of an original row gives a Result. A rename of a
-// drawn rule's caption (`ruleRowKeysOf`) also names each rule row the plan
-// draws under that caption and no Legend entry of its own keys; each row,
-// the caption's own included, may be missing only where the Result draws no
-// feature in it (D-60, D-61).
-/**
- * @param {LegendRenameOperation} rename
- * @param {readonly string[] | undefined} ruleKeys The rule row keys drawn under `rename.from`.
- * @param {(key: string) => boolean} listed Whether a Legend entry keys the row.
- * @param {(resultIndex: number) => ResultFeatureRows} featureRowsIn
- * @returns {(resultIndex: number) => LegendRenameOperation[]}
- */
-const legacyCaptionRenamesIn = (rename, ruleKeys, listed, featureRowsIn) => (resultIndex) => (!ruleKeys ? [rename]
-  : [rename.from, ...ruleKeys.filter((key) => !listed(key))].map((from) => ({
-    ...rename,
-    from,
-    allowMissing: rename.allowMissing || featureRowsIn(resultIndex).draws(/** @type {PythonLegendKey} */ (from)) === false
-  })));
 
 /** @param {EditorPlanOptions} options */
 const compilePlanBundle = ({
@@ -901,14 +863,11 @@ const compilePlanBundle = ({
   // A listed row is a rule's row by its key, never by the rule's name: a
   // caption written in several colors is the key of none of its rows
   // (OV-643). A rule draws a row in each fill it draws (OV-3803).
-  const { ruleRowKeys, legacyRuleRowKeys } = ruleRowKeysOf(ruleRowContexts, featureRowsIn);
+  const { ruleRowKeys, legacyRuleCaption } = ruleRowKeysOf(ruleRowContexts);
 
   runStage('legend', () => {
     /** @param {NormalizedLegendEntry} entry */
     const isRuleRow = (entry) => ruleRowKeys.has(entry.originalCaption);
-    /** @param {string} key */
-    const listedKey = (key) => deletedCaptions.has(key)
-      || [...currentEntries, ...dormantEntries].some((entry) => entry.originalCaption === key);
     // D-08 (PD-OI-063): an edited Legend order is replayed over the renderer's
     // slots. The renderer places generated entries in their generated order and
     // direct additions after them; only a different order emits an operation.
@@ -934,12 +893,14 @@ const compilePlanBundle = ({
         && entry.caption !== entry.originalCaption
       ) {
         // A rule that replaced the source row leaves nothing to rename.
-        const renamesIn = legacyCaptionRenamesIn({
-          from: entry.originalCaption,
+        const from = entry.originalCaption;
+        const allowMissing = sourceReplaced || unrequestedDepth.has(from);
+        const legacy = legacyRuleCaption(from);
+        operationsByResult.forEach((operations, resultIndex) => operations.legendRenames.push({
+          from,
           to: entry.caption,
-          allowMissing: sourceReplaced || unrequestedDepth.has(entry.originalCaption)
-        }, legacyRuleRowKeys(entry.originalCaption), listedKey, featureRowsIn);
-        operationsByResult.forEach((operations, resultIndex) => operations.legendRenames.push(...renamesIn(resultIndex)));
+          allowMissing: allowMissing || (legacy && featureRowsIn(resultIndex).draws(/** @type {PythonLegendKey} */ (from)) !== true)
+        }));
       }
       if (
         originalCaptions.size > 0
@@ -1009,12 +970,15 @@ const compilePlanBundle = ({
     // or whose draft removed it; admission decides that from Python's Legend row
     // facts (`metadata.legendRows`, OV-46, OV-63), not here.
     /** @param {number} resultIndex */
-    // A Generated row under a drawn rule's caption is the rule's row of v0.14.5 (`ruleRowKeysOf`).
+    // A Generated row under a drawn rule's caption is required only where the Result draws features in it
+    // (`ruleRowKeysOf`).
     const allowMissingIn = (resultIndex) => allowMissing
-      || ((ruleRowKeys.has(caption) || (isOriginal && legacyRuleRowKeys(caption) !== undefined))
-      ? featureRowsIn(resultIndex).draws(/** @type {PythonLegendKey} */ (caption)) === false
-      : (legendRenderedIds.length > 0
-        && legendRenderedIds.every((id) => !renderedResultIndexes(catalogAdmission, id).has(resultIndex))));
+      || (isOriginal && legacyRuleCaption(caption)
+        ? featureRowsIn(resultIndex).draws(/** @type {PythonLegendKey} */ (caption)) !== true
+        : ruleRowKeys.has(caption)
+          ? featureRowsIn(resultIndex).draws(/** @type {PythonLegendKey} */ (caption)) === false
+          : (legendRenderedIds.length > 0
+            && legendRenderedIds.every((id) => !renderedResultIndexes(catalogAdmission, id).has(resultIndex))));
     return { entry, targetCaption, namedIds, allowMissingIn };
   };
   const styledCaptions = styledLegendCaptions(Object.keys(legendColorOverrides), Object.keys(legendStrokeOverrides));
