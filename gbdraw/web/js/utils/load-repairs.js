@@ -211,7 +211,7 @@ const REQUEST_PATH = /^(?:otherModeResult\.)?renderRequest(?:\.|\[|$)/;
  * @type {readonly (readonly [RegExp, string])[]}
  */
 const VALUE_KINDS = Object.freeze([
-  [/^files\.linearCanonicalComparisons$/, msg('Comparison')],
+  [/^(?:files|webFiles\.bindings)\.linearCanonicalComparisons$/, msg('Comparison')],
   [/^editorState\.featureStrokes\.overrides\.[^.]*\.strokeColor$/, msg('Feature stroke colors')],
   [/^editorState\.featureStrokes\.overrides\.[^.]*\.strokeWidth$/, msg('Feature stroke widths')],
   [/^features\.featureColorOverrides(?:\.|$)/, msg('Feature colors')],

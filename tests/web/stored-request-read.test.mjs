@@ -855,8 +855,40 @@ test('a saved comparison entry that is neither resource-backed nor a generated c
     assert.deepEqual(modeDrawing(state, 'linear').files.linearCanonicalComparisons, [], JSON.stringify(value));
     assert.ok(result.repairs.some(({ code, path }) => code === 'setting-entries-dropped'
       && path === 'files.linearCanonicalComparisons'), JSON.stringify(value));
-    assert.ok(dialogs.flat().includes('Comparison: 1 saved entry could not be read; it is left out.'), JSON.stringify(dialogs));
-    assert.ok(details.flat().includes('files.linearCanonicalComparisons'), JSON.stringify(details));
+    // The one stored list is listed once, at its place in the file (OV-4501); this Session 30 also lacks the
+    // feature information of its saved diagram (a line the fixture gives without the comparison).
+    assert.deepEqual(dialogs, [[
+      'Comparison: 1 saved entry could not be read; it is left out.',
+      'Features: the feature information of the saved diagram could not be restored from this file; the SVG preview stays, and the next Generate restores it.'
+    ]], JSON.stringify(value));
+    assert.deepEqual(details, [['files.linearCanonicalComparisons', 'features']], JSON.stringify(value));
+  }
+});
+
+test('a Session 51 drawing\'s unreadable saved comparison is one Comparison line, at the drawing\'s place in the file (OV-4501)', async () => {
+  const cases = [
+    // One drawing, the opened one.
+    ['web-linear-equal-file-cards.v51.gbdraw', ['Comparison: 1 saved entry could not be read; it is left out.'],
+      ['drawings[0].webFiles.bindings.linearCanonicalComparisons']],
+    // Two drawings, each with its own list; the file opens the second.
+    ['drawings-linear-pair-losat.v51.gbdraw', ['Comparison: 2 saved entries could not be read; they are left out.'],
+      ['drawings[1].webFiles.bindings.linearCanonicalComparisons', 'drawings[0].webFiles.bindings.linearCanonicalComparisons']]
+  ];
+  for (const [name, items, places] of cases) {
+    for (const value of [[{ kind: 'x' }], [{ kind: 'generatedProteinComparison' }]]) {
+      const document = await readSavedSession(new Blob([readFileSync(new URL(`tests/fixtures/sessions/${name}`, REPO))]));
+      document.drawings.forEach((drawing) => { drawing.webFiles.bindings.linearCanonicalComparisons = value; });
+      const dialogs = [];
+      const details = [];
+      const result = await importSession(await sessionLoadEvent(document), {
+        transformLegacyResultSvg,
+        confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); details.push(dialog.details); return true; }
+      });
+      const label = `${name} ${JSON.stringify(value)}`;
+      assert.equal(result.status, 'ok', JSON.stringify(result.error));
+      assert.deepEqual(dialogs, [items], label);
+      assert.deepEqual(details, [places], label);
+    }
   }
 });
 
