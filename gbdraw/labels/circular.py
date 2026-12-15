@@ -464,17 +464,17 @@ def circular_label_font_size(cfg: GbdrawConfig, total_length: int) -> float:
 def _label_fit_box(label: CircularLabel, total_length: int) -> Polygon:
     """A horizontal label's box for the fit count, with the overlap margins."""
 
-    min_x, max_x = _label_x_bounds(label, LABEL_FIT_X_MARGIN_PX)
-    min_y, max_y = _label_y_bounds(label, total_length, LABEL_FIT_Y_MARGIN_PX)
+    min_x, min_y, max_x, max_y = _label_fit_bounds_at(label, total_length)(float(label["start_x"]), float(label["start_y"]))
     return ((min_x, min_y), (max_x, min_y), (max_x, max_y), (min_x, max_y))
 
 
 def _label_fit_bounds_at(label: CircularLabel, total_length: int) -> Callable[[float, float], tuple[float, float, float, float]]:
-    """The horizontal label's fit box (`_label_fit_box`) with its text start at ``(x, y)``, as (min_x, min_y, max_x,
-    max_y): the bounds `_label_x_bounds` and `_label_y_bounds` give a copy of ``label`` started there.
+    """The horizontal label's fit box with its text start at ``(x, y)``, as (min_x, min_y, max_x, max_y); the one owner
+    of that box (`_label_fit_box` calls it with the label's own start).
 
     The offsets depend on the label's width, height, side and feature position, not on its start, so a search that
-    turns one label on its circle looks them up once; the additions are those of the two bounds functions.
+    turns one label on its circle looks them up once; the additions are the offsets' (see `_label_x_offsets` and
+    `_label_y_offsets`).
     """
 
     is_outer = label.get("is_inner", False) is False
@@ -592,7 +592,7 @@ def _label_y_offsets(
     in that order of additions; ``-0.0`` adds nothing. A label's offsets do not depend on its
     position, so the placement loops look them up once per label and step the position (OV-870):
     the step loops of `_legacy_place_labels_on_arc_fc` and `_legacy_improved_label_placement_fc`
-    apply them inline; change them with this rule.
+    apply them inline, as does `_label_fit_bounds_at`; change them with this rule.
     """
     label_angle = position_turn_angle(label_middle, total_len) % 360.0
     margin_half = 0.5 * minimum_margin
@@ -635,8 +635,8 @@ def _label_x_offsets(
 
     Inlined copies of how the offsets are applied (the ``start_x > 0`` side choice, the
     two additions, the `_bounds_overlap` test) live in the step loops of
-    `_legacy_place_labels_on_arc_fc` and `_legacy_improved_label_placement_fc`; change
-    them with this rule. The overlap counts test boxes with `_label_bounds_overlap`, which
+    `_legacy_place_labels_on_arc_fc`, `_legacy_improved_label_placement_fc` and
+    `_label_fit_bounds_at`; change them with this rule. The overlap counts test boxes with `_label_bounds_overlap`, which
     inlines only the interval test.
     """
     margin_half = 0.5 * minimum_margin
