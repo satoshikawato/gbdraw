@@ -64,7 +64,9 @@ const pageShots = async (page, name) => {
 // the figure draws with that notice only (OV-2040, open: the row does not say
 // so yet). With today's placement its leaders still cross (LP-D57, OV-724);
 // tests/test_web_label_fit.py pins that row, and tests/web/label-fit.test.mjs
-// its note.
+// its note. The packer is tried beside the overlapping embedded labels too
+// (OV-4449), so the outer labels fit and the dialog names only the embedded
+// labels, with the rows that apply to them.
 test('overlapping labels: the dialog shows every row; Cancel writes nothing; Apply is one step that draws; Undo restores', async ({ page }) => {
   test.setTimeout(600000);
   await openWithOuterLabels(page, { name: 'SARS-CoV-2.gbk', text: SARS() });
@@ -79,7 +81,7 @@ test('overlapping labels: the dialog shows every row; Cancel writes nothing; App
   await expect(dialog.locator('[data-label-fit-status="not_computed"], [data-label-fit-status="computing"]'))
     .toHaveCount(0, { timeout: 120_000 });
   const statuses = await rowStatuses(dialog);
-  expect(statuses.map(([kind]) => kind)).toEqual([...ROW_KINDS, 'radial', 'separate_features']);
+  expect(statuses.map(([kind]) => kind)).toEqual(['smaller_font', 'radial', 'separate_features']);
   expect(statuses.filter(([, status]) => status !== 'not_found')).toEqual([['separate_features', 'found']]);
   for (const [kind, status] of statuses) {
     await expect(dialog.locator(`[data-label-fit-row="${kind}"] input[type="radio"]`))
