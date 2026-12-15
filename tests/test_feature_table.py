@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import copy
 import io
+import pickle
 import warnings
 from collections import Counter
 from collections.abc import Sequence
@@ -457,3 +458,18 @@ def test_records_handed_out_hold_no_table(tmp_path: Path) -> None:
     assert fitted is not second
     with pytest.raises(LookupError):
         record_feature_table(fitted)
+
+
+def test_a_record_the_reader_returns_pickles_with_its_features_and_without_its_table(tmp_path: Path) -> None:
+    """A pickle holds a record's features and bases, as before the table (the file its table reads may not exist
+    where the pickle is loaded); the loaded record has no table, like a record handed to a caller (OV-4077)."""
+
+    records = read_flat_file_records(str(_two_records(tmp_path, "20..50")))
+    loaded = pickle.loads(pickle.dumps(records))
+    assert [[(f.type, str(f.location), f.qualifiers) for f in record.features] for record in loaded] == [
+        [(f.type, str(f.location), f.qualifiers) for f in record.features] for record in records]
+    assert [bytes(record.seq) for record in loaded] == [bytes(record.seq) for record in records]
+    for record in loaded:
+        with pytest.raises(LookupError):
+            record_feature_table(record)
+    assert len(record_feature_table(records[1])) == 1  # the pickled records keep theirs
