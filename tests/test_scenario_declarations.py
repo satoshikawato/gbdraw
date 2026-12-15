@@ -48,6 +48,8 @@ CLI_OPTION_CAPABILITIES: dict[str, str] = {
     "--one_circle_min_length": "layout.circular-multi",
     "--one_circle_no_record_band": "layout.circular-multi",
     "--record_order": "layout.circular-multi",
+    "--order_reference": "layout.circular-multi",
+    "--order_reference_hits": "layout.circular-multi",
     "--align_center": "layout.linear-multi-row",
     "--comparison_height": "layout.linear-multi-row",
     "--linear_record_gap": "layout.linear-multi-row",

@@ -176,7 +176,9 @@ usage: gbdraw circular [-h] [--feature_placement_table TSV]
               [--multi_record_canvas] [--one_circle]
               [--one_circle_gap_degrees ONE_CIRCLE_GAP_DEGREES]
               [--one_circle_min_length BP] [--one_circle_no_record_band]
-              [--record_order {file,length}]
+              [--record_order {file,length,reference}]
+              [--order_reference FILE [FILE ...]]
+              [--order_reference_hits BLAST]
               [--multi_record_size_mode {auto,linear,equal}]
               [--multi_record_min_radius_ratio MULTI_RECORD_MIN_RADIUS_RATIO]
               [--multi_record_column_gap_ratio MULTI_RECORD_COLUMN_GAP_RATIO]
@@ -619,11 +621,22 @@ options:
   --one_circle_no_record_band
                         Leave out the band that names each record on one
                         circle.
-  --record_order {file,length}
+  --record_order {file,length,reference}
                         Order of the records on one circle or on the multi-
-                        record canvas: file (as read) or length (longest
-                        first, records of the same length as read). The
-                        Session stores the order drawn (default: file).
+                        record canvas: file (as read), length (longest first,
+                        records of the same length as read) or reference (by
+                        their place on --order_reference, read from
+                        --order_reference_hits; a record with mostly reverse
+                        hits is drawn reverse-complemented and records without
+                        hits come last, as read). The Session stores the order
+                        and orientation drawn (default: file).
+  --order_reference FILE [FILE ...]
+                        The files of the genome that --record_order reference
+                        orders by (FASTA, GenBank, or DDBJ; one genome, such
+                        as a chromosome and its plasmids).
+  --order_reference_hits BLAST
+                        BLAST outfmt 6/7 table of the drawn records against
+                        --order_reference, for --record_order reference.
   --multi_record_size_mode {auto,linear,equal}
                         Size mode for multi-record circular canvas ("auto",
                         "linear", "equal"; default: "auto").

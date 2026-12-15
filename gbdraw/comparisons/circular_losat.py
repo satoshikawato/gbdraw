@@ -295,7 +295,7 @@ def ring_subject_fasta(records: Iterable[SeqRecord]) -> str:
     return fasta
 
 
-def _fasta_id(record: SeqRecord) -> str:
+def search_record_id(record: SeqRecord) -> str:
     """The ID a search reports for a record: the first word of its FASTA header."""
 
     words = str(record.id).split()
@@ -341,9 +341,9 @@ def ring_rows_in_search_frame(
     """
 
     frames = _one_frame_per_id(
-        (_fasta_id(record), (_record_source_start(record), len(record.seq))) for record in drawn_records
+        (search_record_id(record), (_record_source_start(record), len(record.seq))) for record in drawn_records
     )
-    database_maps = _one_frame_per_id((_fasta_id(record), _read_coord_map(record)) for record in subject_records)
+    database_maps = _one_frame_per_id((search_record_id(record), _read_coord_map(record)) for record in subject_records)
     rows: list[str] = []
     for line_number, line in enumerate(re.split(r"\r?\n", str(text)), start=1):
         if not line.strip() or line.lstrip().startswith("#"):

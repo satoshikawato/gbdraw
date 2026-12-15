@@ -14,7 +14,7 @@ every file, in the listed order, is part of the LOSAT query set
 The CLI, the Python API and the Web worker helper call
 :func:`read_comparison_sequence_file`. It returns records with only the ID and
 the sequence, so a ring and its interactive span export do not depend on the
-file format.
+file format; a GenBank / DDBJ record keeps its LOCUS topology too.
 """
 
 from __future__ import annotations
@@ -170,12 +170,15 @@ def read_comparison_sequence_file(
                 "(empty ORIGIN or CONTIG only); use a file that contains the sequence.",
                 reason="SEQUENCE_MISSING",
             )
+        topology = (record.annotations or {}).get("topology")
         records.append(
             SeqRecord(
                 Seq(sequence),
                 id=str(record.id),
                 name=str(record.id),
                 description=str(record.description or ""),
+                # The flat file's LOCUS topology, read by the order reference (``record_order`` "reference").
+                annotations={"topology": topology} if topology in ("linear", "circular") else {},
             )
         )
     return ComparisonSequenceFile(

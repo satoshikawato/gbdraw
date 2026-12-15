@@ -1451,8 +1451,8 @@ class _ModeDiagramOptions:
                 )
 
 
-CircularRecordOrder: TypeAlias = Literal["file", "length"]
-_CIRCULAR_RECORD_ORDERS: tuple[CircularRecordOrder, ...] = ("file", "length")
+CircularRecordOrder: TypeAlias = Literal["file", "length", "reference"]
+_CIRCULAR_RECORD_ORDERS: tuple[CircularRecordOrder, ...] = ("file", "length", "reference")
 
 
 @dataclass(frozen=True)
@@ -1460,15 +1460,20 @@ class CircularRecordOrderOptions:
     """How the records of one Circular figure (one circle or a Multi-Record Canvas) are ordered.
 
     ``by="file"`` keeps the file order; ``by="length"`` draws the longest record first (its drawn length, so a
-    cropped record counts its crop), records of the same length in file order. The planner resolves it once into
-    the layout's ``multi_record_positions``; the planned request and its Session carry the positions, not this.
-    ``input_ordered`` says the input already gave the records their order (a records table's ``order`` column,
-    which the table reader consumes into the record order); the planner then refuses ``by="length"`` as it refuses
-    record positions or grid rows.
+    cropped record counts its crop), records of the same length in file order. ``by="reference"`` orders and
+    orients the records against the reference genome in ``reference`` (its files, FASTA, GenBank or DDBJ) by the
+    hits of ``reference_hits`` (a BLAST outfmt 6/7 table of the drawn records against it;
+    :func:`gbdraw.analysis.record_order.decide_reference_order`). The planner resolves the option once into the
+    layout's ``multi_record_positions`` and each record's reverse flag; the planned request and its Session carry
+    those, not this. ``input_ordered`` says the input already gave the records their order (a records table's
+    ``order`` column, which the table reader consumes into the record order); the planner then refuses an order
+    other than ``file`` as it refuses record positions or grid rows.
     """
 
     by: CircularRecordOrder = "file"
     input_ordered: bool = False
+    reference: tuple[str, ...] = ()
+    reference_hits: str | None = None
 
     def __post_init__(self) -> None:
         if self.by not in _CIRCULAR_RECORD_ORDERS:
@@ -1478,6 +1483,24 @@ class CircularRecordOrderOptions:
             )
         if not isinstance(self.input_ordered, bool):
             raise ValidationError("record_order input_ordered must be a boolean.", diagnostic={"code": "INPUT_INVALID"})
+        object.__setattr__(self, "reference", tuple(self.reference))
+        if not all(isinstance(path, str) and path for path in self.reference) or not (
+            self.reference_hits is None or (isinstance(self.reference_hits, str) and self.reference_hits)
+        ):
+            raise ValidationError(
+                "record_order reference and reference_hits must be file paths.", diagnostic={"code": "INPUT_INVALID"}
+            )
+        if self.by == "reference" and not self.reference:
+            raise ValidationError(
+                "record_order reference needs the files of the order reference genome.",
+                diagnostic={"code": "INPUT_INVALID"},
+            )
+        if self.by != "reference" and (self.reference or self.reference_hits is not None):
+            raise ValidationError(
+                f"An order reference and its hits table order records only with record_order reference, not "
+                f"{self.by}.",
+                diagnostic={"code": "INPUT_INVALID"},
+            )
 
 
 @dataclass(frozen=True)
