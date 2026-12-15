@@ -414,6 +414,48 @@ test('a Legend style under a rule\'s written name may find no row; the rule\'s r
   assert.deepEqual(addedOperations.legendStrokes.map(({ caption, allowMissing }) => [caption, allowMissing]), [['tRNA_RENAMED', false]]);
 });
 
+// OV-4385, D-61: Load keeps a Session 46-50 rule row's rename under the rule's caption, the key v0.14.5 gave
+// the row; the Load lists no entry of the rule rows the rules now draw by id. The rename reaches each rule row
+// the plan draws under that caption, excused only in a Result that draws no feature in it; the caption's own row
+// is the renderer's if any (D-60). A row renamed to the rules' caption keeps its own rename and row.
+test('a rename under a rule\'s written name renames each rule row drawn under it, per Result', async () => {
+  const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const rules = ['f571eb983', 'f88047061'].map((val, at) => ({
+    feat: 'tRNA', qual: 'hash', val, color: at === 0 ? '#e8b441' : '#41b4e8', cap: 'tRNA_RENAMED'
+  }));
+  const rows = rules.map(({ val }) => `rule:["tRNA","hash","${val}"]`);
+  const taken = [{ svg_id: 'f0001', type: 'tRNA', fill_color: '#e8b441' }, { svg_id: 'f0002', type: 'tRNA', fill_color: '#41b4e8' }];
+  const cds = { svg_id: 'f0003', type: 'CDS', fill_color: '#94a3b8' };
+  recordRuleMatches([...taken, cds], rules.map(ruleKey), (index) => (
+    index < taken.length ? { matched: [index], priorities: [0], declined: [] } : { matched: [], priorities: [], declined: [] }
+  ));
+  const plan = compileDirectEditorMutationPlan({
+    catalogAdmission: {
+      ...admission(), resultNames: ['record-a.svg', 'record-b.svg'],
+      renderedFeaturesByResult: [new Map([[cds.svg_id, cds], ...taken.map((f) => [f.svg_id, f])]), new Map([[taken[0].svg_id, taken[0]]])]
+    },
+    manualSpecificRules: rules,
+    legendEntries: [
+      { caption: 'tRNA_RENAMED', originalCaption: 'CDS' }, { caption: 'Z', originalCaption: 'tRNA_RENAMED' }
+    ],
+    originalLegendOrder: ['CDS', 'tRNA_RENAMED']
+  });
+  const renames = plan.operationsByResult.map(({ legendRenames }) => legendRenames.map(({ from, to, allowMissing }) => [from, to, allowMissing]));
+  assert.deepEqual(renames, [
+    [['CDS', 'tRNA_RENAMED', false], ['tRNA_RENAMED', 'Z', true], [rows[0], 'Z', false], [rows[1], 'Z', false]],
+    [['CDS', 'tRNA_RENAMED', false], ['tRNA_RENAMED', 'Z', true], [rows[0], 'Z', false], [rows[1], 'Z', true]]
+  ]);
+  // A rule row with an entry of its own keeps that entry's rename alone.
+  const listed = compileDirectEditorMutationPlan({
+    catalogAdmission: { ...admission(), renderedFeaturesByResult: [new Map(taken.map((f) => [f.svg_id, f]))] },
+    manualSpecificRules: rules,
+    legendEntries: [{ caption: 'Z', originalCaption: 'tRNA_RENAMED' }, { caption: 'Y', originalCaption: rows[1] }],
+    originalLegendOrder: ['tRNA_RENAMED', rows[1]]
+  });
+  assert.deepEqual(listed.operationsByResult[0].legendRenames.map(({ from, to, allowMissing }) => [from, to, allowMissing]),
+    [['tRNA_RENAMED', 'Z', true], [rows[0], 'Z', false], [rows[1], 'Y', false]]);
+});
+
 // A caption written in two colors draws one row per rule, each under its
 // rule's id (`rule:` + its selector); the rules keep the caption as written,
 // and so does the color edit a rule's feature carries. The edit reaches its row

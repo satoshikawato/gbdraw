@@ -641,15 +641,69 @@ const compiledRuleRowContexts = (rules, originalCaptions, livePreview, catalogAd
 // the caption as well as under each rule's id (D-53): a row the Result keyed
 // by a drawn rule's caption is that rule's old row, excused where the Result
 // draws no feature in it, unless the plan draws a row of that key (D-60).
+// `legacyRuleRowKeys` gives, for each such caption, the keys of the rule rows
+// the plan draws under it: a rename of the caption names them (D-61).
 /**
  * @param {readonly LegendRowContext[]} contexts One per Result.
- * @returns {{ ruleRowKeys: Set<string>, legacyRuleRowKeys: Set<string> }}
+ * @returns {{ ruleRowKeys: Set<string>, legacyRuleRowKeys: Map<string, string[]> }}
  */
 const ruleRowKeysOf = (contexts) => {
   const rows = resultsRuleRows([...new Set(contexts)]);
   const ruleRowKeys = new Set(rows.map(({ key }) => /** @type {string} */ (key)));
-  return { ruleRowKeys, legacyRuleRowKeys: new Set(rows.map(({ name }) => name).filter((name) => !ruleRowKeys.has(name))) };
+  /** @type {Map<string, string[]>} */
+  const legacyRuleRowKeys = new Map();
+  rows.filter(({ name }) => !ruleRowKeys.has(name)).forEach(({ key, name }) => {
+    const keys = legacyRuleRowKeys.get(name) || [];
+    if (!keys.includes(key)) legacyRuleRowKeys.set(name, [...keys, key]);
+  });
+  return { ruleRowKeys, legacyRuleRowKeys };
 };
+
+// The Legend row each feature color edit no rule draws puts its rendered
+// features in (`editLegendRow`), by rendered id, and the rendered features of
+// each such row; each Result files the features it draws under the edit's row.
+/**
+ * @param {EditorPlanOptions['featureColorOverrides']} featureColorOverrides
+ * @param {readonly Partial<SpecificColorRule>[]} rules
+ * @param {EditorAddressing} catalogAdmission
+ */
+const colorEditRowsOf = (featureColorOverrides, rules, catalogAdmission) => {
+  /** @type {Map<string, Set<RenderedFeatureId>>} */
+  const renderedIdsByEditRow = new Map();
+  /** @type {Map<RenderedFeatureId, PythonLegendKey>} The row each edit puts its rendered features in. */
+  const editRows = new Map();
+  Object.entries(featureColorOverrides || {}).forEach(([key, override]) => {
+    const row = editLegendRow(override, rules);
+    if (row === undefined) return;
+    overrideKeyTargets(catalogAdmission, key).forEach(({ renderedId }) => {
+      if (!renderedId) return;
+      const renderedIds = renderedIdsByEditRow.get(row) || new Set();
+      renderedIds.add(/** @type {RenderedFeatureId} */ (renderedId));
+      editRows.set(/** @type {RenderedFeatureId} */ (renderedId), row);
+      renderedIdsByEditRow.set(row, renderedIds);
+    });
+  });
+  return { renderedIdsByEditRow, editRows };
+};
+
+// The renames one rename of an original row gives a Result. A rename of a
+// drawn rule's caption (`ruleRowKeysOf`) also names each rule row the plan
+// draws under that caption and no Legend entry of its own keys; each row,
+// the caption's own included, may be missing only where the Result draws no
+// feature in it (D-60, D-61).
+/**
+ * @param {LegendRenameOperation} rename
+ * @param {readonly string[] | undefined} ruleKeys The rule row keys drawn under `rename.from`.
+ * @param {(key: string) => boolean} listed Whether a Legend entry keys the row.
+ * @param {(resultIndex: number) => ResultFeatureRows} featureRowsIn
+ * @returns {(resultIndex: number) => LegendRenameOperation[]}
+ */
+const legacyCaptionRenamesIn = (rename, ruleKeys, listed, featureRowsIn) => (resultIndex) => (!ruleKeys ? [rename]
+  : [rename.from, ...ruleKeys.filter((key) => !listed(key))].map((from) => ({
+    ...rename,
+    from,
+    allowMissing: rename.allowMissing || featureRowsIn(resultIndex).draws(/** @type {PythonLegendKey} */ (from)) === false
+  })));
 
 /** @param {EditorPlanOptions} options */
 const compilePlanBundle = ({
@@ -824,9 +878,22 @@ const compilePlanBundle = ({
   // (OV-643). A rule draws a row in each fill it draws (OV-3803).
   const { ruleRowKeys, legacyRuleRowKeys } = ruleRowKeysOf(ruleRowContexts);
 
+  // Category style preferences outlive the current generated entry projection.
+  // Apply a returning category's preference without synthesizing a manual row.
+  // A row's features excuse a Result that draws none of them from drawing the
+  // row: those a color edit no rule draws names into it, by the row's key
+  // (`editLegendRow`); a row's stroke reaches them too (`namedIds`). A rule
+  // row's features are those each Result draws in it, by the rule's id
+  // (`resultFeatureRowsOf`, D-38).
+  const { renderedIdsByEditRow, editRows } = colorEditRowsOf(featureColorOverrides, rules, catalogAdmission);
+  const featureRowsIn = resultFeatureRowsOf({ contexts: ruleRowContexts, editRows });
+
   runStage('legend', () => {
     /** @param {NormalizedLegendEntry} entry */
     const isRuleRow = (entry) => ruleRowKeys.has(entry.originalCaption);
+    /** @param {string} key */
+    const listedKey = (key) => deletedCaptions.has(key)
+      || [...currentEntries, ...dormantEntries].some((entry) => entry.originalCaption === key);
     // D-08 (PD-OI-063): an edited Legend order is replayed over the renderer's
     // slots. The renderer places generated entries in their generated order and
     // direct additions after them; only a different order emits an operation.
@@ -852,11 +919,12 @@ const compilePlanBundle = ({
         && entry.caption !== entry.originalCaption
       ) {
         // A rule that replaced the source row leaves nothing to rename.
-        addToResults(operationsByResult, allResultIndexes, 'legendRenames', {
+        const renamesIn = legacyCaptionRenamesIn({
           from: entry.originalCaption,
           to: entry.caption,
           allowMissing: sourceReplaced || unrequestedDepth.has(entry.originalCaption)
-        });
+        }, legacyRuleRowKeys.get(entry.originalCaption), listedKey, featureRowsIn);
+        operationsByResult.forEach((operations, resultIndex) => operations.legendRenames.push(...renamesIn(resultIndex)));
       }
       if (
         originalCaptions.size > 0
@@ -908,30 +976,6 @@ const compilePlanBundle = ({
     }
   });
 
-  // Category style preferences outlive the current generated entry projection.
-  // Apply a returning category's preference without synthesizing a manual row.
-  // A row's features excuse a Result that draws none of them from drawing the
-  // row: those a color edit no rule draws names into it, by the row's key
-  // (`editLegendRow`); a row's stroke reaches them too (`namedIds`). A rule
-  // row's features are those each Result draws in it, by the rule's id
-  // (`resultFeatureRowsOf`, D-38).
-  /** @type {Map<string, Set<RenderedFeatureId>>} */
-  const renderedIdsByEditRow = new Map();
-  /** @type {Map<RenderedFeatureId, PythonLegendKey>} The row each edit puts its rendered features in. */
-  const editRows = new Map();
-  Object.entries(featureColorOverrides || {}).forEach(([key, override]) => {
-    const row = editLegendRow(override, rules);
-    if (row === undefined) return;
-    // Each Result files the features it draws under the edit's row in that Result.
-    overrideKeyTargets(catalogAdmission, key).forEach(({ renderedId }) => {
-      if (!renderedId) return;
-      const renderedIds = renderedIdsByEditRow.get(row) || new Set();
-      renderedIds.add(/** @type {RenderedFeatureId} */ (renderedId));
-      editRows.set(/** @type {RenderedFeatureId} */ (renderedId), row);
-      renderedIdsByEditRow.set(row, renderedIds);
-    });
-  });
-  const featureRowsIn = resultFeatureRowsOf({ contexts: ruleRowContexts, editRows });
   // The row a style addresses by its key in Python's output, and where a
   // Result may lack it; null for a deleted category.
   /** @param {string} caption The style's row key. */
