@@ -197,6 +197,16 @@ export const SVG_SANITIZE_OPTIONS = Object.freeze({
  */
 
 /**
+ * Text the sanitizer's HTML writer (DOMPurify) wrote, as XML reads it: HTML
+ * writes a no-break space as `&nbsp;`, an entity XML does not define, and its
+ * character reference keeps the text an SVG the XML parser reads. The one
+ * owner of this rule: the sanitizer writes with it, and Load's plan reads a
+ * stored attribute value with it (an older sanitizer stored `&nbsp;`).
+ * @param {string} text
+ */
+export const htmlWrittenAsXml = (text) => text.replaceAll('&nbsp;', '&#160;');
+
+/**
  * @param {unknown} rawSvg The SVG text; anything else is rejected.
  * @param {SvgSanitizer} [sanitizer] A DOMPurify-compatible sanitizer.
  */
@@ -211,10 +221,7 @@ export const sanitizeSvgContent = (
     throw new Error('The diagram engine returned empty SVG content.');
   }
   const sanitized = sanitizer.sanitize(rawSvg, SVG_SANITIZE_OPTIONS);
-  // DOMPurify writes the document as HTML, which writes a no-break space as
-  // `&nbsp;`, an entity XML does not define: its character reference keeps the
-  // text an SVG the XML parser reads.
-  const content = (typeof sanitized === 'string' ? sanitized : String(sanitized ?? '')).replaceAll('&nbsp;', '&#160;');
+  const content = htmlWrittenAsXml(typeof sanitized === 'string' ? sanitized : String(sanitized ?? ''));
   if (!content.trim()) {
     throw new Error('The diagram engine returned SVG content that could not be sanitized.');
   }

@@ -90,16 +90,29 @@ export const releasePressedTransform = (element, pressedTransform) => {
 
 /** @type {Record<string, string>} */
 const XML_ENTITIES = { quot: '"', apos: "'", amp: '&', lt: '<', gt: '>' };
+// The characters the HTML parser reads for the references 0x80 to 0x9F
+// (Windows-1252; the five it leaves undefined stay).
+const C1_REFERENCES = '\u20ac\x81\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\x8d\u017d\x8f'
+  + '\x90\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\x9d\u017e\u0178';
 /**
- * An SVG attribute value as written in the Result's text, read as the DOM
- * reads it (XML attribute-value normalization): each literal tab, line feed
- * or carriage return (a CRLF as one) a space, then its character and entity
- * references replaced by their characters.
+ * The character the HTML parser reads for a numeric character reference: U+FFFD
+ * for one that names no character (0, a surrogate, above U+10FFFF).
+ * @param {number} codePoint
+ */
+const referencedCharacter = (codePoint) => {
+  if (codePoint === 0 || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) return '\ufffd';
+  return codePoint >= 0x80 && codePoint <= 0x9f ? C1_REFERENCES[codePoint - 0x80] : String.fromCodePoint(codePoint);
+};
+/**
+ * An SVG attribute value as written in a Result's text, read as the DOM Load
+ * builds holds it: each literal tab, line feed or carriage return (a CRLF as
+ * one) a space, as the XML parse reads it, then its character and entity
+ * references replaced by the characters the sanitizer's HTML parser reads.
  * @param {string} text
  */
 export const decodeAttributeText = (text) => text.replace(/\r\n?|[\t\n]/g, ' ').replace(
   /&(?:#x([0-9a-f]+)|#([0-9]+)|(quot|apos|amp|lt|gt));/gi,
   (_entity, hex, decimal, name) => (hex !== undefined
-    ? String.fromCodePoint(parseInt(hex, 16))
-    : decimal !== undefined ? String.fromCodePoint(Number(decimal)) : XML_ENTITIES[name.toLowerCase()])
+    ? referencedCharacter(parseInt(hex, 16))
+    : decimal !== undefined ? referencedCharacter(Number(decimal)) : XML_ENTITIES[name.toLowerCase()])
 );

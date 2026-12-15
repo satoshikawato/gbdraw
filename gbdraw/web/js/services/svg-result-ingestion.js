@@ -45,7 +45,7 @@ import { isCurrentWorkerGenerationResponse, SEGMENTS } from './current-worker-re
 import { diagnosticError } from '../utils/error-normalization.js';
 import { drawnLegendNames } from './legend-row-names.js';
 import { captionedRuleRows, drawnFeatureRowKeys, otherFeatureRowKey, resultLegendRowContexts } from './specific-color-rules.js';
-import { sanitizeSvgContent, unwrapSvgFragment, wrapSvgFragment } from './svg-sanitization.js';
+import { htmlWrittenAsXml, sanitizeSvgContent, unwrapSvgFragment, wrapSvgFragment } from './svg-sanitization.js';
 import { LEGEND_ORDER_RECORD, RESULT_BASE_SELECTOR, resultBaseAttribute } from './result-paint-bases.js';
 import { serializeCleanSvg } from './svg-serialization.js';
 import { LABEL_EDITABLE_ATTRIBUTE, recordLabelSourceTexts } from './preview-affordances.js';
@@ -1904,13 +1904,17 @@ const undrawnPaint = (value) => {
   const read = cssTrim(value);
   return browserColorSpelling(read) !== read;
 };
-// A stored attribute value as the DOM of its sanitized text holds it: the
-// sanitizer (DOMPurify) trims each attribute value with JavaScript's trim
-// (U+00A0, U+3000 and U+FEFF too) and writes the document as HTML, which writes
-// a tab, line feed or carriage return it decoded from a character reference
-// (`&#10;`) as the character; the XML parse reads each as a space.
+// A stored attribute value as the DOM of its sanitized text holds it, a model
+// of how the sanitizer reads an attribute: an older sanitizer stored a
+// no-break space as `&nbsp;` (`htmlWrittenAsXml`); DOMPurify's HTML parser
+// decodes the references (`decodeAttributeText`), trims each attribute value
+// with JavaScript's trim (U+00A0, U+3000 and U+FEFF too) and writes the
+// document as HTML, which writes a tab, line feed or carriage return it decoded
+// from a character reference (`&#10;`) as the character; the XML parse reads
+// each as a space (tests/web/svg-result-load-paints.playwright.spec.js compares
+// it with DOMPurify).
 /** @param {string} text */
-const sanitizedAttributeValue = (text) => decodeAttributeText(text).trim().replace(/\r\n?|[\t\n]/g, ' ');
+export const sanitizedAttributeValue = (text) => decodeAttributeText(htmlWrittenAsXml(text)).trim().replace(/\r\n?|[\t\n]/g, ' ');
 const STORED_PAINT = /(?<![\w:-])(?:fill|stroke)="([^"]*)"/gi;
 /**
  * Whether the Result's text holds a paint its admitted DOM holds in a spelling
