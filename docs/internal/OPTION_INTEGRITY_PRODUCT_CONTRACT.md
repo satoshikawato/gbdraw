@@ -12872,7 +12872,7 @@ showed the frame instead. A Session 51 is unchanged. The receipt above keeps
 its text and its SHA-256; its other terms and `OIC-031` are unchanged. The
 approval is quoted in the Revision #2193 entry of `PD-OI-2193`.
 
-#### Revision #99999
+#### Revision #2299
 
 The dialog of the receipt above lists what Load cannot use in plain words,
 and no line of its list shows a place in the file. The saved values that
@@ -15898,11 +15898,11 @@ Decision Owner `satoshikawato`'s replies:
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
 
-#### Revision #99999
+#### Revision #2299
 
 The dialog line this receipt adds no longer shows the place in the file
 (renderRequest.comparisons): the place is under the dialog's Details, as
-the Revision #99999 entry of `PD-OI-099` says. The Accepted residual risk
+the Revision #2299 entry of `PD-OI-099` says. The Accepted residual risk
 sentence 「dialog の行は、ファイルの中の場所（renderRequest.comparisons など）をそのまま示す。」
 now describes the Details line. The receipt above keeps its text and its
 SHA-256; its other terms are unchanged.
