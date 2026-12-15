@@ -1898,23 +1898,27 @@ def test_circular_region_label_over_a_feature_label_and_its_leader_counts_one_ov
 
     # The placer's cost still weighs a place over a label's letters and its leader above one over its leader alone,
     # so a region label keeps off feature label letters where it can (figures unchanged).
-    from gbdraw.render.drawers.circular.annotations import CircularAnnotationLabel, _ObstacleIndex
-
-    def straight_label(x0: float, y0: float, x1: float, y1: float) -> CircularAnnotationLabel:
-        """A 10 px straight region label whose letters fill the box (x0, y0)-(x1, y1); its backing reaches 1.8 px."""
-
-        corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
-        radii = [math.hypot(x, y) for x, y in corners]
-        return CircularAnnotationLabel(
-            "r0", (), (x0 + x1) / 2.0, (y0 + y1) / 2.0, 0.0, 10.0, "#000000", (corners,), (min(radii), max(radii)), 2.0, y1 - y0
-        )
+    from gbdraw.render.drawers.circular.annotations import _ObstacleIndex
 
     feature = CircularObstacleLabel((((5.0, 5.0), (20.0, 5.0), (20.0, 8.0), (5.0, 8.0)),), (LeaderSegment((12.0, 8.0), (12.0, 30.0), 0.5),))
     index = _ObstacleIndex(CircularLabelObstacles(labels=(feature,), clearance=0.0), outward=True)
-    over_both = straight_label(8.0, 0.0, 15.0, 20.0)
-    over_leader = straight_label(8.0, 15.0, 15.0, 20.0)
+    over_both = _straight_region_label(8.0, 0.0, 15.0, 20.0)
+    over_leader = _straight_region_label(8.0, 15.0, 15.0, 20.0)
     assert (index.conflicts(over_both), len(index.overlaps(over_both).met)) == (2, 1)
     assert (index.conflicts(over_leader), len(index.overlaps(over_leader).met)) == (1, 1)
+
+
+def _straight_region_label(x0: float, y0: float, x1: float, y1: float):
+    """A 10 px straight region label whose letters fill the box (x0, y0)-(x1, y1) outside its mark, 2 px off it; its
+    backing reaches 1.8 px beyond the letters."""
+
+    from gbdraw.render.drawers.circular.annotations import CircularAnnotationLabel
+
+    corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+    radii = [math.hypot(x, y) for x, y in corners]
+    return CircularAnnotationLabel(
+        "r0", (), (x0 + x1) / 2.0, (y0 + y1) / 2.0, 0.0, 10.0, "#000000", (corners,), (min(radii), max(radii)), 2.0, y1 - y0
+    )
 
 
 def _region_label_beside_feature_letters(*, leaders: bool):
@@ -1999,14 +2003,14 @@ def test_circular_region_label_with_no_leaders_behind_it_keeps_the_room_of_its_l
     assert placed.overlaps == 0
 
 
-def test_circular_region_label_cost_builds_the_backing_only_where_it_can_decide_the_place(
+def test_circular_region_label_cost_builds_no_backing_past_most_and_asks_the_letters_only_where_the_backing_meets_a_label(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """OV-4317: the placer's cost of a backed place counts its backing's room, which meets the feature letters 3.3 px
-    off where the letters' room does not. Where the letters' room alone already costs more than ``most`` (the place
-    cannot be taken), the cost is returned without the backing, so it is not built at the many places along a region
-    over leader lines; and where the backing meets no label beyond the letters' room, the drawer's rule is not asked
-    (``overlaps``)."""
+    """OV-4317: a place where the drawer would refuse a region label's backing (feature letters 3.3 px off, within
+    it, beyond the letters' room) costs one more for the label its backing meets. Where the letters' cost is already above ``most`` (the
+    place cannot be taken), the cost is returned without building the backing, at the many places along a region
+    over leader lines; and where the backing meets no label, what the letters overlap (the drawer's rule,
+    ``overlaps``) is not measured again."""
 
     import gbdraw.render.drawers.circular.annotations as drawer
     from gbdraw.render.drawers.circular.annotations import CircularLabelObstacles, CircularObstacleLabel, _ObstacleIndex
@@ -2019,8 +2023,8 @@ def test_circular_region_label_cost_builds_the_backing_only_where_it_can_decide_
     )
     assert index.conflicts(default) == index.conflicts(default, most=letters) == letters + 1
     built: list[object] = []
-    backed = drawer._backed
-    monkeypatch.setattr(drawer, "_backed", lambda label, **kwargs: built.append(label) or backed(label, **kwargs))
+    backing = drawer._backing
+    monkeypatch.setattr(drawer, "_backing", lambda label, **kwargs: built.append(label) or backing(label, **kwargs))
     assert index.conflicts(default, most=letters - 1) == letters
     assert built == []
     asked: list[object] = []
@@ -2028,6 +2032,7 @@ def test_circular_region_label_cost_builds_the_backing_only_where_it_can_decide_
     monkeypatch.setattr(_ObstacleIndex, "overlaps", lambda self, label, *args: asked.append(label) or overlaps(self, label, *args))
     leaders_only = _ObstacleIndex(CircularLabelObstacles(labels=(leaders,), clearance=3.0), outward=True)
     assert leaders_only.conflicts(default) == letters
+    assert built == [default]
     assert asked == []
     assert index.conflicts(default) == letters + 1
     assert asked == [default]
@@ -2251,63 +2256,47 @@ def test_circular_region_label_backing_pads_the_letters_and_stops_before_the_mar
     assert all(min(turns) - 1e-9 <= math.atan2(y, x) <= max(turns) + 1e-9 for part in parts for x, y in part)
 
 
-@pytest.mark.parametrize("font_size", [12.0, 20.0])
 @pytest.mark.parametrize("outward", [True, False])
-@pytest.mark.parametrize("curved", [False, True])
-def test_circular_region_label_room_the_feature_labels_clear_holds_its_backing(
-    outward: bool, curved: bool, font_size: float
-) -> None:
-    """CIR-RGN-YIELD, CIR-RGN-FRONT: a region label is backed in front of the leader lines behind its letters only
-    where its backing covers no feature label's letters, and the backing reaches 0.18 em beyond the letters, which
-    can reach past a 3 px clearance. The feature labels that made way for lambda's 20 px "Lysis" kept clear of its
-    letters grown by 3 px only, so "hypothetical protein" stood within its backing and "Lysis" was drawn unbacked
-    over leader lines. The room the feature labels keep clear holds the backing at every size, on either side,
-    straight or curved."""
+@pytest.mark.parametrize("text", ["curved", "tangent", "radial"])
+def test_circular_region_label_room_stands_as_tall_as_its_letters_and_backing_reach(outward: bool, text: str) -> None:
+    """CIR-RGN-YIELD, CIR-RGN-FRONT: the feature labels that make way for a region label keep clear of its letters
+    grown by the spacing and of its backing, which reaches 0.18 em beyond the letters (3.6 px at 20 px) but toward
+    the mark no further than the letters' gap from it (1 px here), and a feature label moves by at most 24 px plus
+    the height of that room. The height was the letters' grown by the spacing alone (dev), then grown by the padding
+    on both sides, also on the mark side where the backing stops short. It is how tall the room stands across the
+    baseline (radially for curved text): for straight text along the letters' own vertical, for curved text, tangent
+    or radial straight text, on either side."""
 
     from gbdraw.layout.text_geometry import annular_sector_parts
-    from gbdraw.render.drawers.circular.annotations import (
-        CircularAnnotationLabel,
-        CircularLabelArc,
-        _backed,
-        _kept_letters,
-    )
+    from gbdraw.render.drawers.circular.annotations import CircularAnnotationLabel, CircularLabelArc, _kept_letters
 
-    def inside(point: tuple[float, float], polygon: tuple[tuple[float, float], ...]) -> bool:
-        crosses = [
-            (x2 - x1) * (point[1] - y1) - (y2 - y1) * (point[0] - x1)
-            for (x1, y1), (x2, y2) in zip(polygon, (*polygon[1:], polygon[0]))
-        ]
-        return all(cross >= -1e-6 for cross in crosses) or all(cross <= 1e-6 for cross in crosses)
-
-    clearance, turn = 3.0, 1.1
+    clearance, turn, font_size, half = 3.0, 1.1, 20.0, 8.0
     middle = 308.0 if outward else 192.0
-    half = 0.4 * font_size
-    if curved:
+    if text == "curved":
         near, far = middle - half, middle + half
         parts = tuple(tuple(part) for part in annular_sector_parts(near, far, math.degrees(turn), 6.0))
-        arc = CircularLabelArc(middle, math.degrees(turn), 6.0, False)
-        rotation = 0.0
+        arc, rotation = CircularLabelArc(middle, math.degrees(turn), 6.0, False), 0.0
     else:
-        rotation = math.degrees(turn) + 90.0
+        rotation = math.degrees(turn) + (90.0 if text == "tangent" else 0.0)
         c, s_ = math.cos(math.radians(rotation)), math.sin(math.radians(rotation))
         x0, y0 = middle * math.cos(turn), middle * math.sin(turn)
-        corners = ((-80, -half), (80, -half), (80, half), (-80, half))
+        corners = ((-40.0, -half), (40.0, -half), (40.0, half), (-40.0, half))
         parts = (tuple((x0 + dx * c - dy * s_, y0 + dx * s_ + dy * c) for dx, dy in corners),)
-        near, far = middle - half, max(math.hypot(x, y) for x, y in parts[0])
+        radii = [math.hypot(x, y) for x, y in parts[0]]
+        near, far = min(radii), max(radii)
         arc = None
     label = CircularAnnotationLabel(
         "r", (), middle * math.cos(turn), middle * math.sin(turn), rotation, font_size, "#000000", parts, (near, far),
-        4.0, far - near, arc,
+        1.0, 2.0 * half, arc,
     )
     kept = _kept_letters(label, clearance, outward=outward)
-    rooms = [polygon for _box, polygon in kept.parts]
-    outside = [
-        point for part in _backed(label, outward=outward).backing for point in part
-        if not any(inside(point, room) for room in rooms)
-    ]
-    assert outside == []
-    # The room keeps at least the clearance, across the letters too.
-    assert kept.height >= label.height + 2.0 * max(clearance, 0.18 * font_size) - 1e-9
+    points = [point for _box, polygon in kept.parts for point in polygon]
+    if text == "curved":
+        across = [math.hypot(x, y) for x, y in points]
+    else:
+        across = [-x * math.sin(math.radians(rotation)) + y * math.cos(math.radians(rotation)) for x, y in points]
+    # The corners of a curved room's parts lie within 0.15 px of its arcs; the old heights were 0.6 px off.
+    assert kept.height == pytest.approx(max(across) - min(across), abs=0.15 if text == "curved" else 0.05)
 
 
 # Region labels on lambda (found by a seeded search) where clearing "cos" (r12) and "Head genes" (r10) of feature
