@@ -5,7 +5,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  GBDRAW_WHEEL_NAME, PYODIDE_INDEX_URL, PYODIDE_LOCAL_WHEELS, PYODIDE_RUNTIME_FILES, PYODIDE_RUNTIME_WHEELS
+  GBDRAW_WHEEL_NAME, PYODIDE_INDEX_URL, PYODIDE_LOCAL_WHEELS, PYODIDE_RUNTIME_FILES, PYODIDE_RUNTIME_WHEELS,
+  RUNTIME_INPUTS_SIDECAR_SUFFIX
 } from '../../gbdraw/web/js/config.js';
 
 const BASE = 'http://test.invalid/app/';
@@ -52,6 +53,26 @@ test('the boot files are the Worker manifest URLs plus the Pyodide runtime files
   ]);
   assert.equal(manifest.localWheelUrls.length, PYODIDE_LOCAL_WHEELS.length);
   assert.match(manifest.gbdrawWheelUrl, new RegExp(`/${GBDRAW_WHEEL_NAME.replaceAll('.', '\\.')}(\\?|$)`));
+});
+
+// The Worker's snapshot inputs (workers/pyodide-snapshot.js): the gbdraw wheel's
+// sidecar, at the wheel's URL with the same `?v=` token, and the snapshot
+// source: the one this browser keeps, or the folder a test server serves.
+test('the manifest names the wheel sidecar and the kept snapshot as the source', async () => {
+  const { buildPyodideAssetManifest } = await freshAssets();
+  const manifest = buildPyodideAssetManifest(BASE);
+  const wheel = new URL(manifest.gbdrawWheelUrl);
+  const sidecar = new URL(manifest.runtimeInputsUrl);
+  assert.equal(sidecar.pathname, `${wheel.pathname}${RUNTIME_INPUTS_SIDECAR_SUFFIX}`);
+  assert.equal(sidecar.search, wheel.search);
+  assert.deepEqual(manifest.pyodideSnapshotSource, { kind: 'kept' });
+  assert.equal('pyodideSnapshotUrl' in manifest, false);
+});
+
+test('a test server snapshot folder is the served source, resolved against the page', async () => {
+  const { pyodideSnapshotSourceFor } = await freshAssets();
+  assert.deepEqual(pyodideSnapshotSourceFor('./snapshot/', BASE), { kind: 'served', folderUrl: `${BASE}snapshot/` });
+  assert.deepEqual(pyodideSnapshotSourceFor(null, BASE), { kind: 'kept' });
 });
 
 test('a page prefetches every boot file once, in order, at low priority', async () => {

@@ -628,7 +628,7 @@ const buildInitPayload = (id) => {
     id,
     fonts: workerFontFiles(workerFontSource.readFonts()),
     ...buildPyodideAssetManifest(),
-    ...(pyodideSnapshotError === null ? {} : { pyodideSnapshotUrl: null }),
+    ...(pyodideSnapshotError === null ? {} : { pyodideSnapshotSource: { kind: 'none' } }),
     interruptBuffer: workerInterruptBuffer
   };
 };
