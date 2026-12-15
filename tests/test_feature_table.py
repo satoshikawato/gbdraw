@@ -69,6 +69,7 @@ from tests.test_feature_table_oracle import (
     generated_input,  # noqa: F401 - the fixture of the generated inputs
     embl_text,
     genbank_text,
+    recorded_warnings,
 )
 from tests.utils.flat_file_oracle import FlatFileFormat, oracle_flat_lines, oracle_flat_records
 
@@ -168,21 +169,18 @@ def built_tables(path: Path) -> tuple[list[FeatureTable | None], WarningCount, W
 
     lines, fmt = oracle_flat_lines(path)
     text, regions = _cut(lines, fmt)
-    with warnings.catch_warnings(record=True) as header_caught:
-        warnings.simplefilter("always")
+    with recorded_warnings() as header_caught:
         contexts = _header_contexts(text, fmt)
     assert len(contexts) == len(regions), f"{path.name}: records of the header-only read"
     tables: list[FeatureTable | None] = []
-    with warnings.catch_warnings(record=True) as built_caught:
-        warnings.simplefilter("always")
+    with recorded_warnings() as built_caught:
         for region, context in zip(regions, contexts):
             tables.append(None if region is None else from_flat_region(region, fmt, context, _MemoryBlocks(region)))
     return tables, _count(header_caught), _count(built_caught)
 
 
 def _oracle(path: Path) -> tuple[list[SeqRecord] | Exception, WarningCount]:
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
+    with recorded_warnings() as caught:
         try:
             records: list[SeqRecord] | Exception = oracle_flat_records(path)
         except Exception as error:  # noqa: BLE001 - the oracle's refusal is compared with the builder's
@@ -203,8 +201,7 @@ def check_tables(path: Path) -> None:
     tables, header_warnings, built_warnings = built_tables(path)
     assert len(tables) == len(expected), f"{path.name}: records"
     assert header_warnings + built_warnings == expected_warnings, f"{path.name}: warnings"
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
+    with recorded_warnings() as caught:
         for number, (record, table) in enumerate(zip(expected, tables)):
             want = [feature_signature(feature, len(record)) for feature in record.features]
             where = f"{path.name} record {number} ({record.id})"

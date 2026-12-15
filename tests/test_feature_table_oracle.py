@@ -23,6 +23,8 @@ fuzzed with fixed seeds and feature tables with odd indentation and layout.
 
 from __future__ import annotations
 
+import contextlib
+import gc
 import gzip
 import hashlib
 import json
@@ -131,6 +133,20 @@ def record_signature(record: SeqRecord, features: list[SeqFeature], record_lengt
 Warned = tuple[tuple[str, str], ...]
 
 
+@contextlib.contextmanager
+def recorded_warnings() -> Iterator[list[warnings.WarningMessage]]:
+    """Every warning raised inside the block, recorded.
+
+    Garbage that earlier tests left is collected first: a file one of them left open (``next(SeqIO.parse(path))``)
+    would otherwise warn ``ResourceWarning`` inside the block whenever the cycle collector runs there.
+    """
+
+    gc.collect()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        yield caught
+
+
 def _warned(caught: list[warnings.WarningMessage]) -> Warned:
     return tuple(sorted((item.category.__name__, str(item.message)) for item in caught))
 
@@ -138,8 +154,7 @@ def _warned(caught: list[warnings.WarningMessage]) -> Warned:
 def oracle_read(path: Path, *, first_only: bool = False) -> tuple[list[SeqRecord] | str, Warned]:
     """The oracle's records of ``path``, or the outcome that stood in their place, and the warnings it gave."""
 
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
+    with recorded_warnings() as caught:
         try:
             records = oracle_flat_records(path, first_only=first_only)
         except (ValueError, EOFError, zlib.error, gzip.BadGzipFile):
@@ -156,8 +171,7 @@ def oracle_read(path: Path, *, first_only: bool = False) -> tuple[list[SeqRecord
 def gbdraw_read(path: Path, *, first_only: bool = False) -> tuple[list[SeqRecord] | str, Warned]:
     """gbdraw's records of ``path`` (the internal reader), or the outcome that stood in their place, and its warnings."""
 
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
+    with recorded_warnings() as caught:
         try:
             records = read_flat_file_records(str(path), first_only=first_only)
         except ParseError:
