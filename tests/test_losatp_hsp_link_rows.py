@@ -22,7 +22,6 @@ from Bio.SeqRecord import SeqRecord
 
 from gbdraw.analysis.protein_colinearity import (
     LOSATP_COMPARISON_COLUMNS,
-    LOSATP_HSP_IDENTITY_COLUMNS,
     CdsProtein,
     build_pairwise_protein_blastp_comparisons,
     convert_pair_protein_hits_to_genomic_links,
@@ -120,7 +119,7 @@ def test_cds_rows_keep_their_columns(pair) -> None:
     assert tuple(_convert(cds.iloc[0:0], pair).columns) == LOSATP_COMPARISON_COLUMNS
 
 
-def test_each_hsp_and_band_is_its_own_row_with_the_hsps_values(pair) -> None:
+def test_each_hsp_is_its_own_row_with_its_values_and_the_cds_columns(pair) -> None:
     q1, s1 = pair["q1"], pair["s1"]
     rows = _convert(
         _table(
@@ -130,8 +129,8 @@ def test_each_hsp_and_band_is_its_own_row_with_the_hsps_values(pair) -> None:
         pair,
     )
 
-    assert tuple(rows.columns) == LOSATP_COMPARISON_COLUMNS + LOSATP_HSP_IDENTITY_COLUMNS
-    assert rows[["hsp_ordinal", "band_ordinal"]].values.tolist() == [[1, 1], [2, 1]]
+    assert tuple(rows.columns) == LOSATP_COMPARISON_COLUMNS
+    assert _spans(rows) == [(4, 12, 84, 76), (16, 24, 75, 67)]
     assert rows[["identity", "bitscore", "evalue"]].values.tolist() == [[66.7, 30.0, 0.001], [100.0, 50.0, 1e-9]]
     assert set(rows["query_feature_svg_id"]) == {q1.feature_svg_id}
     assert set(rows["subject_view_feature_svg_id"]) == {s1.view_feature_svg_id}
@@ -182,7 +181,6 @@ def test_a_cds_without_its_protein_codon_for_codon_is_drawn_whole_with_one_info_
     )
 
     assert _spans(rows) == [(31, 45, 90, 61), (31, 45, 90, 61)]
-    assert rows[["hsp_ordinal", "band_ordinal"]].values.tolist() == [[1, 1], [2, 1]]
     assert [record.getMessage() for record in caplog.records if record.name == _LOGGER] == [
         "LOSATP match extent hsp: CDS 'q3' is drawn whole: its location holds 5 codons for a 9-residue protein."
     ]
@@ -222,7 +220,6 @@ def test_a_cds_written_past_the_origin_is_cut_there_by_the_alignment() -> None:
 
     # The origin is 15 bases into o1: at residue 6's first base, matched by s1's base 16.
     assert _spans(rows) == [(86, 100, 1, 15), (1, 15, 16, 30)]
-    assert rows["band_ordinal"].tolist() == [1, 2]
 
 
 def test_a_real_hsp_across_parts_draws_bands_inside_both_cds_from_the_mapper() -> None:
@@ -257,7 +254,7 @@ def test_a_real_hsp_across_parts_draws_bands_inside_both_cds_from_the_mapper() -
         HspAlignment(1, 300, 7, 337, btop),
     )
     assert _spans(rows) == [tuple(band) for band in expected]
-    assert len(rows) > 1 and rows["band_ordinal"].tolist() == list(range(1, len(rows) + 1))
+    assert len(rows) > 1
     assert set(rows["identity"]) == {27.195} and set(rows["bitscore"]) == {108.0}
     # The HSP reaches query residue 1, so the first band starts at the query CDS's 5' end; it stops before both 3'
     # ends and starts after the subject's 5' end (residue 7 of 474).
