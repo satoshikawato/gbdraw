@@ -2259,6 +2259,20 @@ _REGION_CASES = {
                          (2300, 2315, "tRNA-Leu with a long product name 4", 1), (3000, 3300, "photosystem II protein D1", 1)),
                         ((940, 960, "Region B with a very long label0", {"label_offset": 36}),
                          (1160, 1180, "Rc1", {"label_offset": 6})), 10.0),
+    # Six region labels around 1680-2170; the new-row request of the first one leaves its backing over another region
+    # label, which the next figure refuses.
+    "new_row_backing_on_region": (((700, 715, "tRNA-Pro with a long product name 0", 1), (1400, 1415, "tRNA-Leu with a long product name 1", -1),
+                                   (1550, 1565, "tRNA-Ser long name 2", -1), (1625, 1640, "NADH dehydrogenase subunit 4L 3", -1),
+                                   (1650, 1665, "tRNA-Pro with a long product name 4", -1), (1675, 1690, "cytochrome b 5", -1),
+                                   (1975, 1990, "cytochrome b 6", -1), (2225, 2240, "cytochrome b 7", -1),
+                                   (2475, 2490, "cytochrome b 8", 1), (2575, 2590, "cytochrome b 9", 1),
+                                   (3000, 3300, "photosystem II protein D1", 1)),
+                                  ((1780, 1800, "Region B with a very long label0", {"label_offset": 24}),
+                                   (1680, 1700, "A long region label here1", {"label_offset": 45}),
+                                   (2140, 2160, "Region B with a very long label2", {"label_offset": 36}),
+                                   (1930, 1950, "A long region label here3", {"label_offset": 60}),
+                                   (2020, 2040, "Region B with a very long label4", {"label_offset": 0}),
+                                   (2150, 2170, "Ra label5", {"label_offset": 24})), 10.0),
     # Four region labels around 2120-2340; a retry two rows taller than the first figure is kept.
     "kept_two_rows_taller": (((675, 690, "cytochrome b 0", 1), (975, 990, "tRNA-Ser long name 1", 1),
                               (1250, 1265, "NADH dehydrogenase subunit 4L 2", 1),
@@ -2866,8 +2880,8 @@ def test_a_request_that_leaves_a_region_label_in_place_on_leader_lines_is_made_o
 def test_a_request_with_a_new_row_is_measured_with_the_backing_the_next_figure_draws() -> None:
     """The first region label's letters meet one feature label; its request moves that label to a new row and leaves
     the region label on its leader, where the next figure draws it in front on its backing. The backing reaches
-    1.3 px further up than the letters, into the feature label in the row above: the request measures the label
-    with that backing and moves that feature label too, and the next figure draws the region label backed on the
+    1.8 px further up than the letters, 1.3 px into the feature label in the row above: the request measures the
+    label with that backing and moves that feature label too, and the next figure draws the region label backed on the
     leader, with every region label clear (346.3435). Measured with the letters only, the request left that feature
     label in place, the next figure refused the backing and left the label over the leader (one overlap, drawn as
     the refused figure at 313.507)."""
@@ -2880,6 +2894,23 @@ def test_a_request_with_a_new_row_is_measured_with_the_backing_the_next_figure_d
     assert [text.text for _target, _rect, text in _front_labels(svg)] == ["Region B with a very long label0"]
     view_box = re.search(r'viewBox="([^"]+)"', svg)
     assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(346.3435, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_new_row_request_whose_backing_meets_a_region_label_gives_way_to_a_move_past_it() -> None:
+    """The request of "Region B with a very long label0" moves a feature label to a new row and leaves the region
+    label on a leader, where its backing would meet "Region B with a very long label2". The next figure refuses that
+    backing, so this is no request and the label asks to move past the other region label instead: every region label
+    is clear (444.853). A request that kept its moves for the letters there left the label over that region label
+    and the leaders of four feature labels (four overlaps, drawn at 412.0165); measured with the letters only, the
+    requests left two overlaps (444.853)."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("new_row_backing_on_region", style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(444.853, abs=0.01)
     assert messages == [] and label_fit_report(drawing) is None
 
 
