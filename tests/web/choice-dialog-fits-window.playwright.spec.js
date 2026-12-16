@@ -184,8 +184,9 @@ const paddingFollowsStickyRows = async (dialog) => {
 };
 
 // A question whose title and answer row both wrap at the panel's full width (a long title, three long answers
-// without details): the scroll padding follows the rows' heights at open, after the window narrows, and after a
-// later question replaces the row with a list, so PageDown skips no line and the focused Cancel stays in reach.
+// without details): the scroll padding follows the rows' heights at open and after the window narrows, so PageDown
+// skips no line and the focused Cancel stays in reach. It follows them too when a later question in the same
+// dialog replaces the answer row with a list, and when another one brings the row back under the same title.
 test('a question whose title and answer row wrap keeps the focus and PageDown clear of them', async ({ page }) => {
   test.setTimeout(180_000);
   await openApp(page);
@@ -227,6 +228,15 @@ test('a question whose title and answer row wrap keeps the focus and PageDown cl
   });
   await expect(dialog.locator('[data-choice-prompt-options]')).toBeVisible();
   await expect.poll(() => paddingFollowsStickyRows(dialog), 'scroll padding follows the new question').toBe(true);
+  // Another one with the same title and plain answers: the sticky row is back, and no row that was there changes size.
+  await page.evaluate(() => {
+    Object.assign(window.__GBDRAW_APP__.choicePrompt, {
+      actions: [1, 2].map((n) => ({ id: `answer-${n}`, label: `Answer ${n}`, tone: 'secondary' }))
+    });
+  });
+  await expect(dialog.locator('[data-choice-prompt-options]')).toHaveCount(0);
+  expect((await stickyRows(dialog)).rowCovers, 'the sticky answer row is back').toBeGreaterThan(0);
+  await expect.poll(() => paddingFollowsStickyRows(dialog), 'scroll padding follows the answer row that came back').toBe(true);
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dialog).toHaveCount(0);
 });
