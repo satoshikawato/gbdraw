@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal, Mapping, Sequence, TypeAlias
 
 from ._immutable import freeze_layout_mapping
 from .record_coordinates import CirclePlace
+from ..features.objects import circular_drawn_parts
 
 if TYPE_CHECKING:
     from ..config.models import CircularRenderProfile
@@ -283,11 +284,15 @@ class CircularLabelLanes:
     label never reaches its feature across another copy of it (OV-3626); with one features slot both are its lanes.
     ``outer_past_axis``: the outer labels' lanes lie wholly outside the axis circle, in the room the outer labels
     would take, so the labels keep clear of each feature's own lane there (OV-3627).
+    ``outer_slot_id`` / ``inner_slot_id``: the slots those lanes belong to; an embedded label is drawn by the slot it
+    was placed on, so two slots drawing the same features do not both draw it (OV-4181).
     """
 
     outer: CircularFeatureLayout | None
     inner: CircularFeatureLayout | None
     outer_past_axis: bool = False
+    outer_slot_id: str | None = None
+    inner_slot_id: str | None = None
 
 
 # The lanes of a record without a features slot: the labels read the configured preset's lane radii.
@@ -297,13 +302,17 @@ NO_LABEL_LANES = CircularLabelLanes(None, None)
 def slots_label_lanes(slots: Sequence[CircularResolvedSlot], axis_radius_px: float) -> CircularLabelLanes:
     """The lanes the labels of ``slots`` read (``CircularLabelLanes``), around an axis of ``axis_radius_px``."""
 
-    lanes = [slot.feature_layout for slot in slots if slot.renderer == "features" and slot.feature_layout is not None]
+    lanes = [
+        (slot.id, slot.feature_layout)
+        for slot in slots
+        if slot.renderer == "features" and slot.feature_layout is not None
+    ]
     if not lanes:
         return NO_LABEL_LANES
-    outer = max(lanes, key=lambda layout: float(layout.all_band_px.outer_px))
-    inner = min(lanes, key=lambda layout: float(layout.all_band_px.inner_px))
+    outer_id, outer = max(lanes, key=lambda lane: float(lane[1].all_band_px.outer_px))
+    inner_id, inner = min(lanes, key=lambda lane: float(lane[1].all_band_px.inner_px))
     past_axis = float(outer.all_band_px.inner_px) >= float(axis_radius_px) - LAYOUT_EPSILON
-    return CircularLabelLanes(outer, inner, past_axis)
+    return CircularLabelLanes(outer, inner, past_axis, outer_id, inner_id)
 
 
 @dataclass(frozen=True)
@@ -428,11 +437,13 @@ def feature_radii_for_coordinate(
 def feature_block_intervals(
     feature_object: FeatureObject, total_length: int
 ) -> list[tuple[FeatureLocationPart, float, float]]:
-    """The record intervals each drawn block of a feature covers, with the block: ``(block, start, end)``, a block
-    over the origin in two pieces. Label placement avoids these intervals."""
+    """The intervals each drawn block of a feature covers, with the block: ``(block, start, end)``, a block over the
+    origin in two pieces. Label placement avoids these intervals, so they are the blocks the feature is drawn with
+    (``circular_drawn_parts``): read from the record's location, they missed every block of a record drawn from a
+    display start (OV-3861); read from its unjoined parts, they split a join over the origin where it has no edge."""
 
     intervals: list[tuple[FeatureLocationPart, float, float]] = []
-    for block in feature_object.location:
+    for block in circular_drawn_parts(feature_object, total_length):
         start_raw, end_raw = int(block.start), int(block.end)
         if block.kind != "block" or start_raw == end_raw:
             continue

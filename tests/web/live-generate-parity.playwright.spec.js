@@ -1852,7 +1852,8 @@ test.describe('Undo and Redo', () => {
 // back with an Undo of the Generate while Auto Reflow is on, which the allowed
 // difference does not cover.
 const LEADER_FEATURE = { biological_feature_id: 'f5aa08bf5', record_idx: 1 };
-const LEADER_TEXT = 'alpha protein, edited live';
+// Too long to fit inside the origin-spanning feature's drawn outline, whose own label fits inside it.
+const LEADER_TEXT = 'alpha protein, edited live with a longer text';
 const openLeaderCase = async (page, reflow) => {
   await open(page, { mode: 'circular', results: 'batch', reflow });
   await showResult(page, LEADER_FEATURE.record_idx);
