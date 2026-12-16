@@ -1,4 +1,7 @@
-- Fixed: In Linear diagrams, a highlight or band label that moves feature
-  labels to a new row and stays over their leader lines is now measured with
-  the white backing it is drawn on there, so the feature labels its backing
-  meets move too, instead of the label being left over a leader line.
+- Fixed: In Linear diagrams, a region annotation label that moves feature
+  labels to a new row and stays over one of their leader lines now also makes
+  room for the white backing drawn behind it there: the feature labels that
+  backing meets move too, so the label is drawn clear instead of over the
+  leader line with a warning. Where that backing would meet another region
+  label, the label can move past that label instead. The figure can grow by
+  the rows those moves add.
