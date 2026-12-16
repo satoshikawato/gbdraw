@@ -2868,7 +2868,7 @@ ORIGIN
   }, genbank);
 
   await page.locator('summary[aria-label="Region Annotations"]').press('Enter');
-  const selector = page.getByLabel('Annotation target record');
+  const selector = page.locator('[data-setting="region-annotations"]').getByRole('combobox', { name: /^Target record/ });
   await expect(selector).toHaveCount(1);
   await expect(selector).toHaveValue('');
   await expect(selector.locator('option')).toHaveText([
@@ -2909,7 +2909,7 @@ const openRegionAnnotationId = async (page) => {
     app.addCoordinateAnnotation(app.addAnnotationSet('review'));
   });
   await page.locator('summary[aria-label="Region Annotations"]').press('Enter');
-  return page.getByLabel('Name (annotation id)', { exact: true });
+  return page.locator('[data-annotation-row]').getByLabel('Name', { exact: true });
 };
 /** Tab out of the field; its value in the first frame after it lost focus. */
 const tabAndReadFirstFrame = async (locator) => {
@@ -3317,7 +3317,7 @@ AAAAAAAAAA
   await expect(page.locator('[data-linear-source-card]')).toHaveCount(1);
   await expect(page.locator('[data-linear-source-card]').getByRole('button', { name: /^Choose (GenBank \/ DDBJ File|GFF3|FASTA)$/ })).toHaveCount(2);
   await page.locator('summary[aria-label="Region Annotations"]').press('Enter');
-  await expect(page.getByLabel('Annotation target record').locator('option')).toHaveText([
+  await expect(page.locator('[data-setting="region-annotations"]').getByRole('combobox', { name: /^Target record/ }).locator('option')).toHaveText([
     'Select target record',
     '#1 · RecB · 12 bp',
     '#2 · RecA · 10 bp'

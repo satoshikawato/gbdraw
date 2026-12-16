@@ -446,9 +446,9 @@
       "sha256": "d154efe03c593b0b4715579843502e31da78d8839efb45623dfd1de5fcf305f0"
     },
     "gallery/media/ecoli_o157_sakai_rings/manual-05-01-region-sets.webp": {
-      "asset": "eefd153fadfb-manual-05-01-region-sets.webp",
-      "bytes": 161800,
-      "sha256": "eefd153fadfbf3b0fa6258374322e2a5412cd2b2e69a3c5420703f65ff849c67"
+      "asset": "ce2e05a71e42-manual-05-01-region-sets.webp",
+      "bytes": 203030,
+      "sha256": "ce2e05a71e42d3861393fedea7991b900605d658e21915e398a7a44452e7952d"
     },
     "gallery/media/ecoli_o157_sakai_rings/manual-05-02-regions-preview.webp": {
       "asset": "e7048ab2adbd-manual-05-02-regions-preview.webp",
@@ -806,9 +806,9 @@
       "sha256": "f18b67d592680e183980cad5b8a76316647a57eeb26ad947cdc9f9b7d902d6db"
     },
     "gallery/media/tobacco-chloroplast/manual-06-01-region-annotations.webp": {
-      "asset": "a2a8b8935f24-manual-06-01-region-annotations.webp",
-      "bytes": 115620,
-      "sha256": "a2a8b8935f24746b0d523ba7ad7c67bb0ed00a145e1c9393ba9d7e9139058f5c"
+      "asset": "dac6e7f1548b-manual-06-01-region-annotations.webp",
+      "bytes": 144554,
+      "sha256": "dac6e7f1548bf4f35e13e62054cf6f30b2a2f7894d1405b1ef3ec039c6f77cb2"
     },
     "gallery/media/tobacco-chloroplast/manual-06-02-region-ring-slots.webp": {
       "asset": "2845a55eb204-manual-06-02-region-ring-slots.webp",

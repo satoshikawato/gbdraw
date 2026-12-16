@@ -530,7 +530,7 @@ def capture_gui_annotated_chloroplast(
         with page.expect_file_chooser() as chooser:
             page.get_by_role("button", name="Import TSV", exact=True).click()
         chooser.value.set_files(SPAN_TABLE_PATH)
-        set_ids = page.get_by_label("Annotation set id", exact=True)
+        set_ids = page.get_by_role("textbox", name="Annotation set id", exact=True)
         expect(set_ids).to_have_count(2)
         expect(set_ids.first).to_have_value("plastome_regions")
         expect(set_ids.last).to_have_value("plastome_tint")
