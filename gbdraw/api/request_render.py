@@ -8,18 +8,21 @@ import logging
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from functools import wraps
 from pathlib import Path
 from time import perf_counter
 from typing import (
     TYPE_CHECKING,
     Any,
     Callable,
+    Concatenate,
     Hashable,
     Iterator,
     Literal,
     Mapping,
     MutableMapping,
     NamedTuple,
+    ParamSpec,
     Sequence,
     TypeAlias,
     TypedDict,
@@ -132,8 +135,8 @@ from gbdraw.io.comparison_sequences import (
     comparison_genome,
     read_comparison_sequence_file,
 )
-from gbdraw.io.comparisons import COMPARISON_COLUMNS, ComparisonFileError, read_comparison_resource
-from gbdraw.io.filenames import given_file_name
+from gbdraw.io.comparisons import COMPARISON_COLUMNS, read_comparison_resource
+from gbdraw.io.filenames import given_file_name, given_input_names
 from gbdraw.io.genome import load_fasta, parse_gff_fasta, source_genome_length
 from gbdraw.io.record_select import select_record_units
 from gbdraw.labels.filtering import (
@@ -346,18 +349,34 @@ def _request_render_diagnostic_phase(name: str) -> Iterator[None]:
         ) * 1000.0
 
 
-@contextmanager
-def _comparison_tables_given_names(file_names: Mapping[str, str] | None) -> Iterator[None]:
-    """A comparison table refused while the block reads it is named by the name the request gave the copy it read
-    (:meth:`ComparisonFileError.given_name`): a replay or a Web render reads copies of the files."""
+_SubjectT = TypeVar("_SubjectT")
+_EntryResultT = TypeVar("_EntryResultT")
+_EntryArgs = ParamSpec("_EntryArgs")
 
-    try:
-        yield
-    except ComparisonFileError as exc:
-        named = exc.given_name(file_names or {})
-        if named is exc:
-            raise
-        raise named from exc.__cause__
+
+def _names_given_inputs(
+    entry: Callable[Concatenate[_SubjectT, _EntryArgs], _EntryResultT],
+) -> Callable[Concatenate[_SubjectT, _EntryArgs], _EntryResultT]:
+    """``entry`` of a request or of its plan, a refusal of one input file it reads named by the name the request's
+    ``file_names`` give the file (:func:`given_input_names`). The CLI, a Session replay, the Web render and its
+    helpers plan and build through these entries, so a refusal is named once, as the input summary names the file."""
+
+    @wraps(entry)
+    def named(subject: _SubjectT, /, *args: _EntryArgs.args, **kwargs: _EntryArgs.kwargs) -> _EntryResultT:
+        request = (
+            subject.request
+            if isinstance(subject, (CircularRequestPlan, CircularBatchRequestPlan, LinearRequestPlan))
+            else subject
+        )
+        file_names = (
+            request.file_names
+            if isinstance(request, (CircularDiagramRequest, CircularBatchRequest, LinearDiagramRequest))
+            else None
+        )
+        with given_input_names(file_names):
+            return entry(subject, *args, **kwargs)
+
+    return named
 
 
 def _record_request_render_diagnostic_metric(name: str, value: int = 1) -> None:
@@ -1222,6 +1241,7 @@ class LinearRequestPlan:
 
         _preflight_render_output(self.request.output)
 
+    @_names_given_inputs
     def build(
         self,
         *,
@@ -1246,8 +1266,7 @@ class LinearRequestPlan:
         kwargs["similarity_alignment"] = self.request.similarity_alignment
         kwargs["_alignment_anchor_centers"] = self.alignment_anchor_centers
         kwargs["_feature_anchor"] = self.feature_anchor
-        with _comparison_tables_given_names(self.request.file_names):
-            built = build_linear_diagram_result(self.records, **kwargs)
+        built = build_linear_diagram_result(self.records, **kwargs)
         if not isinstance(built, LinearDiagramBuildResult):
             if not isinstance(built, Drawing):
                 raise ValidationError(
@@ -2065,13 +2084,15 @@ def _resolve_ring_losat(
     parsed_sources: Mapping[tuple[object, ...], ParsedRecordInputs],
     inputs: PreparedDiagramInputs,
     drawn_records: Sequence[SeqRecord],
+    file_names: Mapping[str, str],
 ) -> tuple[CircularDiagramOptions, tuple[Mapping[str, Any], ...]]:
     """Replace ring LOSATN / TLOSATX intent with ring rows (design 3.3).
 
     The subject database is every subject-side source file of the request,
     whole (Owner D-25), from the parses the record load made; the ring rows are
     in the search frame of ``drawn_records`` (PD-OI-073). Each comparison
-    genome is read once through the request's memoized reader.
+    genome is read once through the request's memoized reader. ``file_names``
+    are the request's: a warning names each reference file by its given name.
     """
 
     if options.losat_search is None:
@@ -2092,7 +2113,7 @@ def _resolve_ring_losat(
     return resolve_circular_conservation_losat(
         options,
         subject_sources=ring_subject_sources(
-            (item.source for item in record_inputs), file_records=file_records
+            (item.source for item in record_inputs), file_records=file_records, file_names=file_names
         ),
         drawn_records=drawn_records,
         load_sequences=load_sequences,
@@ -2164,6 +2185,7 @@ def _with_record_order(request: _CircularRequestT, collection: ResolvedRecordCol
     return replace(request, layout=replace(layout, multi_record_positions=positions))
 
 
+@_names_given_inputs
 def plan_circular_request(
     request: CircularDiagramRequest,
 ) -> CircularRequestPlan:
@@ -2213,7 +2235,8 @@ def plan_circular_request(
         # One circle draws no conservation ring, so it runs no ring search; the request keeps the search as set.
         one_circle = _draws_one_circle(materialized_request)
         ring_options, losat_cache_entries = (materialized_request.options, ()) if one_circle else _resolve_ring_losat(
-            materialized_request.options, unresolved_request.records, parsed_sources, inputs, records
+            materialized_request.options, unresolved_request.records, parsed_sources, inputs, records,
+            unresolved_request.file_names or {},
         )
         if ring_options is not materialized_request.options:
             materialized_request = replace(materialized_request, options=ring_options)
@@ -2232,6 +2255,7 @@ def plan_circular_request(
     )
 
 
+@_names_given_inputs
 def plan_circular_batch_request(
     request: CircularBatchRequest,
 ) -> CircularBatchRequestPlan:
@@ -2283,7 +2307,8 @@ def plan_circular_batch_request(
             )
         )
         ring_options, losat_cache_entries = _resolve_ring_losat(
-            materialized_request.options, unresolved_request.records, parsed_sources, inputs, records
+            materialized_request.options, unresolved_request.records, parsed_sources, inputs, records,
+            unresolved_request.file_names or {},
         )
         if ring_options is not materialized_request.options:
             materialized_request = replace(materialized_request, options=ring_options)
@@ -2299,6 +2324,7 @@ def plan_circular_batch_request(
     )
 
 
+@_names_given_inputs
 def plan_linear_request(
     request: LinearDiagramRequest,
 ) -> LinearRequestPlan:
@@ -2334,10 +2360,9 @@ def plan_linear_request(
             file_names=projected_request.file_names,
         )
         resolved_options, losat_cache_entries = _resolve_nucleotide_losat(
-            resolved_options, collection, resolved_layout
+            resolved_options, collection, resolved_layout, projected_request.file_names or {}
         )
-        with _comparison_tables_given_names(projected_request.file_names):
-            oriented = _auto_oriented_collection(resolved_options, collection, resolved_layout)
+        oriented = _auto_oriented_collection(resolved_options, collection, resolved_layout)
         reoriented = oriented is not collection
         if resolved_options.auto_orient:
             # The request carries the decided reverse flags in its records, not
@@ -2460,8 +2485,9 @@ GenomeScaleProgram: TypeAlias = Literal["losatn", "tlosatx", "losatp"]
 GENOME_SCALE_PROGRAMS: tuple[GenomeScaleProgram, ...] = ("losatn", "tlosatx", "losatp")
 
 
+@_names_given_inputs
 def linear_genome_scales(
-    request: LinearDiagramRequest, program: GenomeScaleProgram, source_names: Mapping[str, str] | None = None
+    request: LinearDiagramRequest, program: GenomeScaleProgram
 ) -> tuple[tuple[str, ...], Callable[[int, int], int | None], Callable[[int, int], PerFileWarning | None]]:
     """The E-value scale each record-pair search of a Linear request's ``program`` search passes LOSAT, by drawn
     record indexes (a record drawn in windows is a record per window), with the key of the record each draws and
@@ -2470,7 +2496,7 @@ def linear_genome_scales(
     LOSATN and TLOSATX pass the search space of the genome pair (``-searchsp``), LOSATP the proteins of the subject
     genome (``-dbsize``); ``None`` keeps LOSAT's own (PD-OI-018 revision 6). A genome pair whose search space is past
     what LOSAT reads is searched per file, with the warning the command line logs (Owner decision 2026-11-10);
-    ``source_names`` names the files the warning names, by the name the request reads them under. They are the
+    the warning names each file by the name the request's ``file_names`` give it (``source_file_name``). They are the
     values the plan's own searches pass, from the same owners: the Web's Generate asks for them before it searches
     (``gbdraw.web_support.linear_units.plan_genome_scales``), so the CLI and the Web pass one value.
     """
@@ -2484,9 +2510,7 @@ def linear_genome_scales(
         program, records=loaded.collection.records, rows_by_record=rows, source_ids=source_ids,
         source_lengths=source_lengths,
     )
-    names = genome_file_names(
-        rows, source_ids, lambda source: (source_names or {}).get(source_file_name(source), source_file_name(source))
-    )
+    names = genome_file_names(rows, source_ids, lambda source: source_file_name(source, request.file_names or {}))
     return keys, spaces, lambda query, subject: spaces.per_file_warning(query, subject, names)
 
 
@@ -2542,6 +2566,7 @@ def _resolve_nucleotide_losat(
     options: LinearDiagramOptions,
     collection: ResolvedRecordCollection,
     layout: LinearMultiRecordOptions | None,
+    file_names: Mapping[str, str],
 ) -> tuple[LinearDiagramOptions, tuple[Mapping[str, Any], ...]]:
     """Replace LOSATN / TLOSATX intent with comparisons (design 3.4).
 
@@ -2573,7 +2598,7 @@ def _resolve_nucleotide_losat(
             strict=True,
         )
     ]
-    return resolve_linear_nucleotide_losat(options, records=records, rows_by_record=rows_by_record)
+    return resolve_linear_nucleotide_losat(options, records=records, rows_by_record=rows_by_record, file_names=file_names)
 
 
 def _source_genome_lengths(collection: ResolvedRecordCollection) -> list[int]:
@@ -3574,6 +3599,7 @@ def build_request_plan_diagram(
     return prepared
 
 
+@_names_given_inputs
 def _build_request_plan_diagram(
     plan: DiagramRequestPlan,
     *,

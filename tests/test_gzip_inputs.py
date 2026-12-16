@@ -269,6 +269,76 @@ def test_the_web_generate_refusal_names_the_file_the_page_read(small_cap: int, t
     }
 
 
+# Each option table a request carries as a file resource: a row its reader takes, repeated past ``SMALL_CAP`` bytes.
+_OPTION_TABLES = {
+    "color_table_file": "CDS\tproduct\tkinase\t#ff0000\tkinases\n",
+    "default_colors_file": "CDS\t#ff0000\n",
+    "label_whitelist_file": "CDS\tproduct\tkinase\n",
+    "qualifier_priority_file": "CDS\tproduct,gene\n",
+    "label_override_file": "*\tCDS\tproduct\tkinase\tK\n",
+    "feature_visibility_table_file": "*\tCDS\tproduct\tkinase\thide\n",
+}
+
+
+@pytest.mark.parametrize("option", sorted(_OPTION_TABLES))
+def test_a_gzip_option_table_past_the_cap_is_refused_by_the_name_the_user_gave_it(
+    small_cap: int, tmp_path: Path, option: str
+) -> None:
+    """PD-OI-116 for each option table: a gzip table past the cap is refused by the name the user chose for it, on the
+    Web (``inputName``, not the Worker's token file) and in a Session replay (the message, not its copy). A reader
+    that wraps its other failures lets this refusal through typed, so the request's file names name it."""
+
+    from dataclasses import replace
+
+    from gbdraw.api import CircularDiagramOptions, CircularDiagramRequest, GenBankInputSource, RecordInput
+    from gbdraw.api.options import ColorOptions
+    from gbdraw.api.request_render import render_request
+    from gbdraw.session_request_codec import decode_canonical_request, encode_canonical_request
+    from gbdraw.web_support.request_render import _render_staged_canonical_web_request_with_prepared_inputs
+
+    table = tmp_path / "table.tsv"
+    table.write_text(_OPTION_TABLES[option] * (SMALL_CAP // len(_OPTION_TABLES[option]) + 1), encoding="utf-8")
+    options = CircularDiagramOptions()
+    if option in ("color_table_file", "default_colors_file"):
+        options = replace(options, colors=ColorOptions(**{option: str(table)}))
+    else:
+        options = replace(options, **{option: str(table)})
+    encoded = encode_canonical_request(
+        CircularDiagramRequest(records=(RecordInput(source=GenBankInputSource(GENBANK)),), options=options)
+    )
+    (table_id,) = (item.resource_id for item in encoded.resources if Path(str(item.source_path)) == table)
+    given = "PRIVATE chosen table.tsv.gz"
+    names = {item.resource_id: given if item.resource_id == table_id else item.name for item in encoded.resources}
+
+    def staged(directory: Path) -> dict[str, Path]:
+        paths = {}
+        for index, item in enumerate(encoded.resources, start=1):
+            paths[item.resource_id] = directory / f"{index:064x}.bin"
+            data = Path(str(item.source_path)).read_bytes()
+            paths[item.resource_id].write_bytes(gzip.compress(data) if item.resource_id == table_id else data)
+        return paths
+
+    workspace = tmp_path / "gbdraw-web-render-1"
+    (workspace / "resources").mkdir(parents=True)
+    (workspace / ".gbdraw-worker-render-workspace").touch()
+    with pytest.raises(InputFileError) as web:
+        _render_staged_canonical_web_request_with_prepared_inputs(
+            encoded.payload, resource_paths=staged(workspace / "resources"), workspace=workspace, _resource_names=names,
+        )
+    assert serialize_web_error(web.value, operation="generate", stage="render")["context"] == {
+        "reason": "GZIP_EXPANDED_SIZE", "limit": 0, "inputName": given,
+    }
+
+    copies = tmp_path / "copies"
+    copies.mkdir()
+    replayed = decode_canonical_request(
+        encoded.payload, resource_paths=staged(copies), output_directory=tmp_path / "out", resource_names=names,
+    )
+    with pytest.raises(InputFileError) as replay:
+        render_request(replayed)
+    assert str(replay.value).startswith(f"{given}: this gzip file expands to more than")
+
+
 def test_a_cli_re_save_stores_a_gzip_blast_table_as_chosen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A re-saved Session keeps a gzip BLAST table's gzip bytes, as the Web Save does (PD-OI-127)."""
 

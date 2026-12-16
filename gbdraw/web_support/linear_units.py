@@ -55,7 +55,7 @@ from gbdraw.session_request_codec import (
     _decode_windows,
     decode_canonical_request,
 )
-from gbdraw.web_support.request_render import staged_source_names
+from gbdraw.web_support.request_render import staged_resource_names
 
 
 class LinearUnitRecordInput(TypedDict):
@@ -286,19 +286,16 @@ def plan_genome_scales(
 ) -> LinearGenomeScales:
     """The E-value scales of the ``program`` searches (``losatn``, ``tlosatx`` or ``losatp``) of a Linear request
     (``linear_genome_scales``). A request holds a LOSATP search but no nucleotide one, which the page resolves before
-    it renders, so the page names the program. ``resource_names`` (``resourceManifest[].name``) names the files a
-    warning names, as the input summary does."""
+    it renders, so the page names the program. ``resource_names`` (``resourceManifest[].name``) are the request's names
+    of its files (its ``file_names``), by which a warning names them, as the input summary does."""
 
     request = decode_canonical_request(
         request_payload, resource_paths=resource_paths, output_directory=output_directory,
+        resource_names=staged_resource_names(resource_names, {key: Path(path) for key, path in resource_paths.items()}),
     )
     if not isinstance(request, LinearDiagramRequest) or program not in GENOME_SCALE_PROGRAMS:
         raise _protocol_error("Genome scales need a Linear request and a LOSAT program.")
-    keys, scale, warning = linear_genome_scales(
-        request,
-        cast(GenomeScaleProgram, program),
-        staged_source_names(resource_names, {key: Path(path) for key, path in resource_paths.items()}),
-    )
+    keys, scale, warning = linear_genome_scales(request, cast(GenomeScaleProgram, program))
     units = range(len(keys))
 
     def decimal(query: int, subject: int) -> str | None:

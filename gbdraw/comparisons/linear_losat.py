@@ -153,6 +153,7 @@ def _pair_search_args(
     source_lengths: Sequence[int],
     input_indexes: Sequence[int],
     pairs: Sequence[tuple[int, int]],
+    file_names: Mapping[str, str],
 ) -> Callable[[int, int], LosatSearchArgs]:
     """The search options of each record pair, by record indexes.
 
@@ -166,7 +167,7 @@ def _pair_search_args(
     gencodes = _record_gencodes(search, input_indexes)
     space = _genome_search_space(
         search, records=records, rows_by_record=rows_by_record, source_ids=source_ids,
-        source_lengths=source_lengths, pairs=pairs,
+        source_lengths=source_lengths, pairs=pairs, file_names=file_names,
     )
 
     def search_args(query: int, subject: int) -> LosatSearchArgs:
@@ -207,6 +208,7 @@ def _genome_search_space(
     source_ids: Sequence[object],
     source_lengths: Sequence[int],
     pairs: Sequence[tuple[int, int]],
+    file_names: Mapping[str, str],
 ) -> Callable[[int, int], int | None]:
 
     spec = LOSAT_PROGRAMS[search.program]
@@ -214,7 +216,7 @@ def _genome_search_space(
         search.program, records=records, rows_by_record=rows_by_record, source_ids=source_ids,
         source_lengths=source_lengths,
     )
-    names = genome_file_names(rows_by_record, source_ids, source_file_name)
+    names = genome_file_names(rows_by_record, source_ids, lambda source: source_file_name(source, file_names))
     for warning in dict.fromkeys(space.per_file_warning(query, subject, names) for query, subject in pairs):
         if warning is not None:
             logger.warning("%s", warning.message())
@@ -230,8 +232,10 @@ def resolve_linear_nucleotide_losat(
     *,
     records: Sequence[NucleotideLosatRecord],
     rows_by_record: Sequence[int],
+    file_names: Mapping[str, str],
 ) -> tuple[LinearDiagramOptions, tuple[Mapping[str, Any], ...]]:
-    """Run the requested nucleotide searches over the drawn ``records`` and return resolved options."""
+    """Run the requested nucleotide searches over the drawn ``records`` and return resolved options; ``file_names``
+    are the request's, by which a per-file warning names the files (:func:`source_file_name`)."""
 
     search = options.losat_search
     if search is None or search.program not in NUCLEOTIDE_LOSAT_PROGRAMS:
@@ -268,6 +272,7 @@ def resolve_linear_nucleotide_losat(
         source_lengths=[item.source_length for item in records],
         input_indexes=[item.input_index for item in records],
         pairs=pairs,
+        file_names=file_names,
     )
     runtime = search.runtime
     if search.program == "losatn" and search.losatn_task != "megablast":

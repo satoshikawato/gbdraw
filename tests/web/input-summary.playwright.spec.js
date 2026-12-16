@@ -1,7 +1,9 @@
 // The input summary (gbdraw/api/input_summary.py): a record with no feature to draw still draws, and the status
 // area shows the warning the command line prints; Run Info lists the summary lines. Python owns every word.
+const { execFile } = require('node:child_process');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
+const { promisify } = require('node:util');
 const { test, expect } = require('@playwright/test');
 const { evaluateWithRetainedPromise, generateAndWaitForResult, openApp } = require('./helpers/app-lifecycle.cjs');
 const { circularFileInput } = require('./helpers/circular-inputs.cjs');
@@ -267,4 +269,39 @@ test('a batch Result switch shows each Result\'s own summary', async ({ page }) 
   expect(second.notice).toBeNull();
   expect(second.runInfo).toEqual([expect.stringMatching(/^Record VIS1\.1 \(batch\.gb\), record 2 of 2, 600 bp: drew 2 features/)]);
   expect(await select(0)).toEqual(first);
+});
+
+// The page names each file by the name the user chose, read from the request's own file names, the same rule the
+// command line's replay of a saved Session uses. A second Generate of the same bytes under another name reads its
+// records from the Worker's content-keyed caches, filled by the first Generate; its summary still names the file
+// of this Generate, and the replay of the Session saved after it prints the same lines.
+test('a second Generate of the same bytes under another name: the summary names the chosen file, as the CLI replay does', async ({ page }, testInfo) => {
+  test.setTimeout(600_000);
+  const records = [genbankRecord('VIS1', ['VA', 'VB'])];
+  await openRecords(page, genbankFile('first.gb', records));
+  await generateAndWaitForResult(page);
+  expect((await summaryShown(page)).runInfo).toEqual([expect.stringMatching(/^Record VIS1\.1 \(first\.gb\), record 1 of 1/)]);
+
+  // Replace the file with one of the same records: no question, the card takes the new name.
+  await circularFileInput(page, 'gb').setInputFiles(genbankFile('second.gb', records));
+  await expect.poll(() => page.locator('[data-circular-source-card] .file-card-chip').allTextContents()).toEqual(['second.gb']);
+  await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.circularRecordDiscoveryState.status),
+    { timeout: 60_000 }).toBe('ready');
+  await generateAndWaitForResult(page);
+  const second = await summaryShown(page);
+  expect(second.runInfo).toEqual([expect.stringMatching(/^Record VIS1\.1 \(second\.gb\), record 1 of 1/)]);
+
+  const download = page.waitForEvent('download', { timeout: 120_000 });
+  await evaluateWithRetainedPromise(page, async () => {
+    const app = window.__GBDRAW_APP__;
+    app.sessionTitle = 'chosen-names';
+    await app.saveSessionWithTitle();
+  });
+  const saved = testInfo.outputPath('chosen-names.gbdraw');
+  await (await download).saveAs(saved);
+  const { stderr } = await promisify(execFile)('python', [
+    '-m', 'gbdraw.cli', 'circular', '--session', saved, '-o', testInfo.outputPath('replayed'), '-f', 'svg'
+  ], { cwd: testInfo.outputDir, env: { ...process.env, PYTHONPATH: process.cwd() }, timeout: 300_000 });
+  const replayed = stderr.split('\n').filter((line) => line.startsWith('INFO: Record ')).map((line) => line.slice('INFO: '.length));
+  expect(replayed).toEqual(second.runInfo);
 });

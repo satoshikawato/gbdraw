@@ -187,7 +187,7 @@ from .api.options import (
     _invalid_input,
     losatp_analysis_mode,
 )
-from .io.filenames import given_file_name, source_path_key
+from .io.filenames import given_file_name, given_input_names, source_path_key
 from .comparisons.losat_runtime import AUTOMATIC_LOSAT_BIN
 from .api.requests import (
     CircularBatchRequest,
@@ -912,12 +912,14 @@ def decode_canonical_request(
 
     try:
         problems = _undescribed_parts(payload)
-        request = _decode_canonical_request(
-            payload,
-            resource_paths=resource_paths,
-            output_directory=output_directory,
-            resource_names=resource_names,
-        )
+        # A table the decoder reads (a -b table) is refused by the name its file was given.
+        with given_input_names(request_file_names(resource_paths, resource_names)):
+            request = _decode_canonical_request(
+                payload,
+                resource_paths=resource_paths,
+                output_directory=output_directory,
+                resource_names=resource_names,
+            )
     except CanonicalRequestCodecError:
         raise
     except (TypeError, ValueError, ValidationError) as exc:
@@ -993,7 +995,7 @@ def _decode_canonical_request(
 
     names = _resource_file_names(resource_paths, resource_names or {})
     # Every path input of the request keeps the name its file was given as (the request's file_names, OV-4124).
-    file_names = {source_path_key(path): names[resource_id] for resource_id, path in resource_paths.items()}
+    file_names = request_file_names(resource_paths, resource_names)
     raw_records = top["records"]
     if not isinstance(raw_records, list) or not raw_records:
         raise CanonicalRequestDecodingError(
@@ -2393,6 +2395,18 @@ def _precomputed_ring_labels(
         given_name = given_file_name(file_names, files[index]) if index < len(files) else None
         labels.append(label if label.strip() else default_conservation_label(index, given_name))
     return tuple(labels)
+
+
+def request_file_names(
+    resource_paths: Mapping[str, str | Path], resource_names: Mapping[str, str] | None
+) -> dict[str, str]:
+    """The ``file_names`` of a request read from ``resource_paths``: by source path (:func:`source_path_key`), the
+    name each resource's file was given as (``_resource_file_names``). The one builder of them: the decoder, a Web
+    helper that reads staged resources without decoding a request (``resource_names``, the page's names), and the CLI
+    replay of a Session's arguments (:attr:`gbdraw.session_io.SessionRunSpec.file_names`)."""
+
+    names = _resource_file_names(resource_paths, resource_names or {})
+    return {source_path_key(path): names[resource_id] for resource_id, path in resource_paths.items()}
 
 
 def _resource_file_names(
@@ -6865,6 +6879,7 @@ __all__ = [
     "encode_record_translations",
     "migrate_flat_config_overrides",
     "migrate_legacy_full_config",
+    "request_file_names",
     "with_automatic_scale_interval",
     "with_stored_font_sizes_as_auto",
 ]

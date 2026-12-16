@@ -21,8 +21,7 @@ import pandas as pd
 from pandas import DataFrame
 from pandas.api.types import is_bool_dtype, is_numeric_dtype
 
-from ..exceptions import ParseError, ValidationError
-from .filenames import copied_file_name
+from ..exceptions import CopiedInputError, ParseError, ValidationError
 from .input_text import GZIP_ERRORS, read_input_bytes
 from .table_text import EXACT_FLOAT_READ_OPTIONS
 
@@ -117,7 +116,7 @@ class _InvalidCell(Exception):
         }
 
 
-class ComparisonFileError(ValidationError):
+class ComparisonFileError(ValidationError, CopiedInputError):
     """A comparison table refused: ``detail`` about the table named ``name``, read from ``source_path`` (``None``
     for a buffer). The message is ``"<name>: <detail>"``."""
 
@@ -129,14 +128,8 @@ class ComparisonFileError(ValidationError):
         self.detail = detail
         self.source_path = source_path
 
-    def given_name(self, file_names: Mapping[str, str]) -> ComparisonFileError:
-        """This error naming the table by the name a request's ``file_names`` give the copy it read
-        (:func:`copied_file_name`); itself when the table was read under its own name."""
-
-        given = None if self.source_path is None else copied_file_name(file_names, self.source_path)
-        if given is None:
-            return self
-        return ComparisonFileError(given, self.detail, diagnostic=self.diagnostic or {}, source_path=self.source_path)
+    def with_name(self, name: str) -> ComparisonFileError:
+        return ComparisonFileError(name, self.detail, diagnostic=self.diagnostic or {}, source_path=self.source_path)
 
 
 @dataclass(frozen=True)

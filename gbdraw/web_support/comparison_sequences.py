@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import replace
 from pathlib import Path
 
 from Bio.SeqRecord import SeqRecord
@@ -37,9 +36,10 @@ from gbdraw.comparisons.circular_losat import (
 from gbdraw.comparisons.losat_jobs import PER_FILE_WARNING_TEXT
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.comparison_sequences import comparison_genome, read_comparison_sequence_file
-from gbdraw.session_request_codec import decode_record_source
+from gbdraw.io.filenames import given_input_names
+from gbdraw.session_request_codec import decode_record_source, request_file_names
 from gbdraw.web_support.linear_units import RingGenomeFileLengths, RingGenomeInput, RingGenomeScales
-from gbdraw.web_support.request_render import staged_source_names
+from gbdraw.web_support.request_render import staged_resource_names
 
 
 def read_comparison_sequence_json(path: str, *more_paths: str) -> str:
@@ -112,11 +112,11 @@ def plan_ring_scales(
         parsed = prepared_parsed_source(source, load_render_source_records)
         return (parsed if parsed is not None else load_render_source_records(source)).records
 
-    names = staged_source_names(resource_names, {key: Path(path) for key, path in resource_paths.items()}) or {}
-    reference = [
-        replace(found.genome, name=names.get(found.genome.name, found.genome.name))
-        for found in ring_subject_sources(sources, file_records=file_records)
-    ]
+    file_names = request_file_names(
+        resource_paths, staged_resource_names(resource_names, {key: Path(path) for key, path in resource_paths.items()})
+    )
+    with given_input_names(file_names):  # a reference file refused (a gzip past its cap) by the name it was given
+        reference = [found.genome for found in ring_subject_sources(sources, file_records=file_records, file_names=file_names)]
     scales = ring_search_spaces(program, reference, [_ring_genome_files(index, ring) for index, ring in enumerate(rings)])
     return {
         "scales": [None if space is None else str(space) for space in scales.spaces],

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Collection, Sequence
+
+from gbdraw.exceptions import CopiedInputError
 
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -87,4 +90,30 @@ def given_file_name(file_names: Mapping[str, str], path: str | Path) -> str:
     return Path(path).name if copied is None else copied
 
 
-__all__ = ["copied_file_name", "given_file_name", "safe_embedded_filename", "source_path_key", "unique_filename", "unique_filenames"]
+def named_input_error(error: CopiedInputError, file_names: Mapping[str, str]) -> CopiedInputError:
+    """``error`` naming the copy it read by the name ``file_names`` give it (:func:`copied_file_name`); ``error``
+    itself for a file read under its own name. The one rule by which a refusal of one input file is named."""
+
+    given = None if error.source_path is None else copied_file_name(file_names, error.source_path)
+    return error if given is None else error.with_name(given)
+
+
+@contextmanager
+def given_input_names(file_names: Mapping[str, str] | None) -> Iterator[None]:
+    """A refusal of one input file raised in the block (:class:`CopiedInputError`) is named by
+    :func:`named_input_error` of ``file_names``: a replay's or a Web render's refusal names the file as the input
+    summary does."""
+
+    try:
+        yield
+    except CopiedInputError as exc:
+        named = named_input_error(exc, file_names or {})
+        if named is exc:
+            raise
+        raise named from exc.__cause__
+
+
+__all__ = [
+    "copied_file_name", "given_file_name", "given_input_names", "named_input_error", "safe_embedded_filename",
+    "source_path_key", "unique_filename", "unique_filenames",
+]

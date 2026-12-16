@@ -344,15 +344,19 @@ class SessionRunSpec:
         Session gave that file, for a request's ``file_names``: the copy is named '<role>-<file>' (OV-202, OV-4161,
         OV-4438). The name is its slot entry's (:func:`stored_file_name`), not its binding's, which is sanitized for a
         file path ('pair hits.tsv' -> 'pair_hits.tsv'). Every slot entry of a binding is a file object: the replay
-        materialized it."""
+        materialized it. Built by the one builder of a request's ``file_names``
+        (:func:`gbdraw.session_request_codec.request_file_names`), each copy's path standing as its resource id."""
 
-        return {
+        from .session_request_codec import request_file_names
+
+        names = {
             **{
                 self.args[binding.argIndex]: stored_file_name(get_session_slot(self.source_session, binding.slot))
                 for binding in self.file_bindings
             },
             **self.table_file_names,
         }
+        return request_file_names({path: path for path in names}, names)
 
 
 @dataclass(frozen=True)
