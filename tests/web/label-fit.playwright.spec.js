@@ -488,10 +488,10 @@ test('a Circular region label drawn in front of the leader lines selects its ann
   expect(await page.evaluate(() => window.__GBDRAW_APP__.selectedAnnotation?.id)).toBe('repl');
   const row = annotationsPanel(page).locator('.border-blue-400');
   await expect(row).toHaveCount(1);
-  await expect(row.getByLabel('Annotation label', { exact: true })).toHaveValue('Replication');
+  await expect(row.getByLabel('Label', { exact: true })).toHaveValue('Replication');
   // A colour applies at once (PD-OI-103): the live redraw keeps both labels in front, and Generate draws the same
   // figure (R3).
-  await row.getByLabel('Annotation fill color', { exact: true }).fill('#cc3311');
+  await row.getByLabel('Color', { exact: true }).fill('#cc3311');
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.annotationSets[0].annotations
     .find((item) => item.id === 'repl')?.style?.fill)).toBe('#cc3311');
   await settleLive(page);

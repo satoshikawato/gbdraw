@@ -815,11 +815,11 @@ def capture_gui_annotation_tracks(
         chooser.value.set_files(GUI_ANNOTATION_TABLE_PATH)
         annotation_set_id = page.get_by_label("Annotation set id", exact=True)
         expect(annotation_set_id).to_have_value("plastome_regions")
-        legend_label = page.get_by_label("Set legend label", exact=True)
+        legend_label = page.get_by_label("Legend label", exact=True)
         legend_label.fill("Plastome structural regions")
         expect(legend_label).to_have_value("Plastome structural regions")
         # A one-record input names the record instead of offering a select.
-        expect(page.get_by_label("Annotation target record", exact=True)).to_have_count(0)
+        expect(page.get_by_role("combobox", name="Target record")).to_have_count(0)
         lane_controls = page.get_by_label("Annotation lane", exact=True)
         expect(lane_controls).to_have_count(4)
         for index, lane in enumerate((0, 1, 0, 1)):

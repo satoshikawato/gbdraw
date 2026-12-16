@@ -571,6 +571,61 @@ test('the Annotation lane field shows its caption and is named by it', async ({ 
   await expect(field.locator('xpath=ancestor::label[1]')).toBeVisible();
 });
 
+// R12 for the whole region annotation editor (OV-4565): every control shows a
+// caption, and its accessible name holds that caption. The caption comes from a
+// <label> or from aria-labelledby to visible text; an aria-label or a
+// placeholder alone is no caption. The editor holds a set, a Coordinates, a
+// Feature, and a gradient annotation, with every style row open.
+const captionProblems = (root) => root.evaluate((editor) => {
+  const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: false });
+  const text = (value) => String(value || '').replace(/\s+/g, ' ').trim();
+  const CONTROLS = 'input:not([type="hidden"]):not([type="file"]), select, textarea';
+  // A caption's own text: a <label> without the controls it wraps (a select's options are not its caption).
+  const ownText = (element) => {
+    const copy = element.cloneNode(true);
+    copy.querySelectorAll(`${CONTROLS}, option`).forEach((control) => control.remove());
+    return text(copy.textContent);
+  };
+  return Array.from(editor.querySelectorAll(CONTROLS)).filter(visible).map((control, index) => {
+    control.setAttribute('data-caption-probe', String(index));
+    const captions = [
+      ...Array.from(control.labels || []).filter(visible),
+      ...(control.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)
+        .map((id) => document.getElementById(id)).filter((element) => element && element !== control && visible(element)),
+    ].map(ownText).filter(Boolean);
+    return { index, captions, html: text(control.outerHTML).slice(0, 160) };
+  });
+});
+
+test('every region annotation editor control shows a caption that its name holds', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await loadMode(page, 'circular');
+  await page.evaluate(() => {
+    const app = window.__GBDRAW_APP__;
+    const set = app.annotationSets[0];
+    app.addCoordinateAnnotation(set);
+    app.addCoordinateAnnotation(set);
+    app.setAnnotationTargetKind(set, set.annotations[1], 'featureSpan');
+    app.setAnnotationStyle(set, set.annotations[2], 'gradient', { startColor: '#ff0000', endColor: '#0000ff' });
+  });
+  const editor = page.locator('details').filter({ has: page.locator('summary[aria-label="Region Annotations"]') });
+  await expect(editor.locator('[data-annotation-row]')).toHaveCount(3);
+  await expect(editor.locator('[data-annotation-gradient="start"]')).toBeVisible();
+  await page.evaluate(() => document.querySelectorAll('[data-annotation-style]').forEach((details) => { details.open = true; }));
+  const controls = await captionProblems(editor);
+  // Set id, legend label, and per annotation at least its name, place, color, kind, mark, label, lane, line color, and hatch.
+  expect(controls.length).toBeGreaterThanOrEqual(2 + 3 * 9);
+  const problems = [];
+  for (const { index, captions, html } of controls) {
+    if (!captions.length) { problems.push(`no visible caption: ${html}`); continue; }
+    const name = /^- \S+ "((?:[^"\\]|\\.)*)"/.exec(await editor.locator(`[data-caption-probe="${index}"]`).ariaSnapshot())?.[1] || '';
+    const fold = (value) => value.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!captions.some((caption) => fold(name).includes(fold(caption)))) problems.push(`name "${name}" lacks caption "${captions.join(' / ')}": ${html}`);
+  }
+  expect(problems).toEqual([]);
+});
+
 // UI-12 (Owner decision 2026-10-07): Generate Diagram is the last stop of the
 // settings panel in Tab order, and the bar stays fixed at the bottom, in the
 // stacked settings, in the icon rail with a docked section, and in the rail alone.
