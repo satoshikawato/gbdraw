@@ -853,8 +853,12 @@ const featureRecordPickerVisible = typedComputed(() => (
 // panel names it (`linearRecordNames`, through the record key its index draws,
 // with its window when the record is drawn in several); a Circular record, and a
 // Linear one without a catalog, by its record ID. The picker keeps a record's
-// rows by `record_idx`, never by this name.
-const featureRecordNames = typedComputed(() => {
+// rows by `record_idx`, never by this name. `withWindow: false` names the record
+// a drawn index draws without the window: the record of a biological feature,
+// which lies in its record, not in one window (its `record_idx` is its record's
+// first drawn index).
+/** @param {{ withWindow: boolean }} options @returns {import('./services/linear-sources.js').RecordNameParts[]} */
+const drawnRecordNames = ({ withWindow }) => {
   const ids = featureRecordIds.value.map((id) => String(id ?? ''));
   /** @param {string} recordId @param {number} index @returns {import('./services/linear-sources.js').RecordNameParts} */
   const byRecordId = (recordId, index) => ({ name: recordId || t('Record {n}', { n: index + 1 }), detail: '' });
@@ -866,12 +870,45 @@ const featureRecordNames = typedComputed(() => {
   return ids.map((recordId, index) => {
     const { recordKey, window } = recordPlaces[index] ?? { recordKey: '', window: null };
     const card = requestRecordCard(recordKey, cards);
-    const parts = card === undefined ? null : linearDrawnRecordName(names, card, { member: card !== recordKey, recordId, window });
+    const parts = card === undefined ? null
+      : linearDrawnRecordName(names, card, { member: card !== recordKey, recordId, window: withWindow ? window : null });
     return parts && parts.name ? parts : byRecordId(recordId, index);
   });
-});
+};
+const featureRecordNames = typedComputed(() => drawnRecordNames({ withWindow: true }));
 // The same names as one line each: the picker's options and the text Search features matches.
 const featureRecordLabels = typedComputed(() => featureRecordNames.value.map(({ name, detail }) => recordNameLabel(name, detail)));
+// The record each drawn record index draws, without its window (OV-4490).
+const wholeRecordNames = typedComputed(() => drawnRecordNames({ withWindow: false }));
+// The same names as one line each: the Similarity group drawer names its members' records by these.
+const featureWholeRecordLabels = typedComputed(() => wholeRecordNames.value.map(({ name, detail }) => recordNameLabel(name, detail)));
+/**
+ * A record of the shown Linear drawing by its request record key: its name without a window, and the ID of the record
+ * it draws ('' when no catalog places it).
+ * @typedef {import('./services/linear-sources.js').RecordNameParts & { recordId: string }} RecordKeyName
+ */
+// The same names by request record key: the Similarity alignment panel names its records by key (OV-4490). A key is
+// named by the first drawn record index that draws it; a card's own key that no catalog places (a Result without
+// one) is named through its card, as the Similarity group drawer would name it.
+const featureRecordKeyNames = typedComputed(() => {
+  /** @type {Map<string, RecordKeyName>} */
+  const byKey = new Map();
+  const drawing = activeDrawing();
+  if (drawing.mode !== 'linear') return byKey;
+  const ids = featureRecordIds.value;
+  const drawn = wholeRecordNames.value;
+  (featureList.value.recordPlaces ?? []).forEach(({ recordKey }, index) => {
+    if (!byKey.has(recordKey) && index < drawn.length) byKey.set(recordKey, { ...drawn[index], recordId: String(ids[index] ?? '') });
+  });
+  const names = linearRecordNames(drawing.linearSeqs);
+  drawing.linearSeqs.forEach((sequence, index) => {
+    const recordKey = linearSeqRecordKey(sequence, index);
+    const parts = byKey.has(recordKey) ? null
+      : linearDrawnRecordName(names, recordKey, { member: false, recordId: '', window: null });
+    if (parts) byKey.set(recordKey, { ...parts, recordId: '' });
+  });
+  return byKey;
+});
 
 const filteredFeatures = typedComputed(() => {
   /** @type {ExtractedFeature[]} */
@@ -1459,6 +1496,8 @@ export const state = Object.freeze({
   featureRecordPickerVisible,
   featureRecordNames,
   featureRecordLabels,
+  featureWholeRecordLabels,
+  featureRecordKeyNames,
   featureListTopSpacerPx,
   featureListBottomSpacerPx,
   labelSearch,
