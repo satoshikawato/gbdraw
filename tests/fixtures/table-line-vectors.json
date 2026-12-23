@@ -1659,6 +1659,18 @@
    "rows": [
     "CDS"
    ]
+  },
+  {
+   "table": "annotations",
+   "name": "OV-4638: an empty file holds no annotations",
+   "text": "",
+   "rows": []
+  },
+  {
+   "table": "annotations",
+   "name": "OV-4638: a file of only comments and blank lines holds no annotations",
+   "text": "# set_id\tid\tmark\tstart\tend\n\n \t\n﻿# note\n",
+   "rows": []
   }
  ]
 }
