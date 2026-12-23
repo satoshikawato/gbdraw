@@ -137,11 +137,10 @@ def table_invalid_diagnostic(
 
 
 class LegacyRows(NamedTuple):
-    """How a Session 31-39 table reads a row: the cells it requires, whether ``[`` lines are
-    skipped, and which complete rows hold valid values (``None``: every one)."""
+    """How a Session 31-39 table reads a row: the cells it requires, and which complete rows
+    hold valid values (``None``: every one)."""
 
     complete: Callable[[Sequence[str]], bool]
-    skips_sections: bool = False
     valid: Callable[[Sequence[str]], bool] | None = None
 
 
@@ -170,7 +169,7 @@ def _default_colors_row_valid(cells: Sequence[str]) -> bool:
 LEGACY_TABLE_ROWS = {
     "label-whitelist": LegacyRows(_keyed_row),
     "qualifier-priority": LegacyRows(_keyed_row),
-    "default-colors": LegacyRows(_keyed_row, skips_sections=True, valid=_default_colors_row_valid),
+    "default-colors": LegacyRows(_keyed_row, valid=_default_colors_row_valid),
 }
 _READS_LEGACY_TABLE_ROWS: ContextVar[bool] = ContextVar("gbdraw_legacy_table_rows", default=False)
 
@@ -191,15 +190,16 @@ def repair_legacy_table_text(
 ) -> tuple[str, list[dict[str, Any]]]:
     """Return the table as the current writer writes it and its repaired rows by 1-based line.
 
-    A blank, comment or skipped section line stays; a dropped row becomes a blank
-    line, so later line numbers still match the file.
+    A blank or comment line stays; a ``[`` line is a row, as in every table (no Session 31-39
+    writer wrote one). A dropped row becomes a blank line, so later line numbers still match
+    the file.
     """
 
     lines: list[str] = []
     repairs: list[dict[str, Any]] = []
     for row, line in enumerate(text.split("\n"), start=1):
         stripped = line.strip()
-        if not stripped or stripped.startswith("#") or (rows.skips_sections and stripped.startswith("[")):
+        if not stripped or stripped.startswith("#"):
             lines.append(line)
             continue
         parts = line.rstrip("\r").split("\t")

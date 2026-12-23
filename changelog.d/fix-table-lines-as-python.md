@@ -30,3 +30,6 @@
 - Fixed: The CLI reads an annotation table that is empty or holds only comments and blank
   lines as no annotations, as the Web app does; before, the CLI stopped on missing
   columns.
+- Fixed: In the Default colors table of a Session 31-39, a line that starts with `[` is
+  read and repaired as any other row by the CLI and the Web app; before, Web Load
+  skipped it while the CLI read it without the repair.

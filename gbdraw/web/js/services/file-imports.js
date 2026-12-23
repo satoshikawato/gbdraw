@@ -113,8 +113,8 @@ const isColorHeader = (key, color) => key.toLowerCase() === 'feature_type' && co
 
 // A color outside the Default colors domain stops the import at its line, as
 // Python stops (OV-272); a row without a color cell, or with a blank one, keeps
-// the palette color, as Python keeps the built-in one. A table of a Session
-// 31-39 skips a `[` line, as Python's repair of such a table does.
+// the palette color, as Python keeps the built-in one. A `[` line is a row, also in
+// a Session 31-39 repair (OV-4639).
 /**
  * @param {string} text
  * @param {{ legacyRows?: boolean }} [options]
@@ -127,7 +127,7 @@ export const parseColorTable = (text, { legacyRows = false } = {}) => {
   const repairs = legacyRows ? [] : null;
 
   for (const { line: row, text: line } of pythonTableLines(text)) {
-    if (repairs ? pythonStrip(line).startsWith('[') : !line.includes('\t')) continue;
+    if (!repairs && !line.includes('\t')) continue;
     const cells = tableCells(line, 2, row, repairs, ([key, color]) => key && color);
     if (!cells) continue;
     // The type loses the U+FEFF around it too, as Python reads it (strip_table_cell).
