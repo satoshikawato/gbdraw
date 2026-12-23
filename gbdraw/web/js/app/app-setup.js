@@ -2193,6 +2193,7 @@ export const createAppSetup = () => {
     onMounted,
     legendActions,
     featureActions,
+    evaluateRules: evaluateCatalogRules,
     legendLayout,
     resultsManager,
     runLabelReflow,

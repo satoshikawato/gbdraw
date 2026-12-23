@@ -45,3 +45,6 @@
 - Fixed: In the Default colors table of a Session 31-39, a line that starts with `[` is
   read and repaired as any other row by the CLI and the Web app; before, Web Load
   skipped it while the CLI read it without the repair.
+- Fixed: A Label whitelist file whose keyword is a regular expression the CLI cannot read
+  is refused when you load it in the Web app, naming its line, as the CLI refuses it.
+  Before, the Web app took the file and only Generate failed.

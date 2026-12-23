@@ -66,6 +66,13 @@
  * @property {string} valueRegex
  */
 /**
+ * @typedef {object} WhitelistFileRow
+ * @property {string} featureType
+ * @property {string} qualifier
+ * @property {string} keyword
+ * @property {number} line
+ */
+/**
  * @typedef {object} CatalogRuleMatches
  * @property {RecordRuleMatches[]} records
  */

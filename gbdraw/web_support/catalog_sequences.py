@@ -72,6 +72,7 @@ from gbdraw.web_support.rule_matching import (
     RuleFeatureSelector,
     SynthesizedColorRules,
     VisibilityRuleRow,
+    WhitelistFileRow,
     color_edit,
     describe_rule_helpers,
     evaluate_rules,
@@ -388,7 +389,8 @@ def read_embed_catalog_part(
     )
 
 
-RuleKind = Literal["color", "visibility", "label"]
+# `whitelist` checks the rows of a Label whitelist as Generate compiles them and matches nothing.
+RuleKind = Literal["color", "visibility", "label", "whitelist"]
 # A row of the drawn records, by identity: its record key and its biological feature ID.
 RowIdentity = tuple[str, str]
 
@@ -658,7 +660,7 @@ def evaluate_catalog_rules(
     request_payload: Mapping[str, object] | None,
     resource_paths: Mapping[str, str],
     output_directory: str,
-    rules: Sequence[ColorRuleCondition] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow],
+    rules: Sequence[ColorRuleCondition] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow] | Sequence[WhitelistFileRow],
     kind: RuleKind,
     labels: Sequence[CatalogRuleLabel] | None = None,
     stored_rows: Sequence[StoredRuleRow] | None = None,
@@ -677,7 +679,7 @@ def evaluate_catalog_rules(
 def match_rule_rows(
     rows: Mapping[RowIdentity, MatchFeature],
     record_keys: Sequence[str],
-    rules: Sequence[ColorRuleCondition] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow],
+    rules: Sequence[ColorRuleCondition] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow] | Sequence[WhitelistFileRow],
     kind: RuleKind,
     labels: Sequence[CatalogRuleLabel] | None = None,
     *,
@@ -691,7 +693,7 @@ def match_rule_rows(
     Generate matches it (OV-4561: a row written with a character XML forbids, which the drawn text shows as a space,
     still picks it); else, and over stored rows, with the text it shows."""
 
-    if kind not in ("color", "visibility", "label"):
+    if kind not in ("color", "visibility", "label", "whitelist"):
         raise _protocol_error("Unknown rule kind.")
     if (labels is None) != (kind != "label"):
         raise _protocol_error("Label texts go with label rules only.")

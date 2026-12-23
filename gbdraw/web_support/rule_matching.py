@@ -17,7 +17,12 @@ from gbdraw.features.visibility import (
     _first_matching_visibility_rule,
     compile_feature_visibility_rules,
 )
-from gbdraw.labels.filtering import DEFAULT_LABEL_PRIORITY, _build_label_override_rules, _resolve_label_override
+from gbdraw.labels.filtering import (
+    DEFAULT_LABEL_PRIORITY,
+    _build_label_override_rules,
+    _build_whitelist_map,
+    _resolve_label_override,
+)
 from gbdraw.legend.table import FeatureLegendRows, LegendRuleRow
 
 
@@ -42,13 +47,24 @@ class LabelRuleRow(TypedDict):
     valueRegex: str
 
 
+class WhitelistFileRow(TypedDict):
+    """A Label whitelist row as the Web read it from a file: its cells and its
+    1-based file line, which a refusal names as the command line does."""
+
+    featureType: str
+    qualifier: str
+    keyword: str
+    line: int
+
+
 class RuleEvaluationResult(TypedDict):
     """The answer of :func:`evaluate_rules`, per feature in the order given:
     `matches` holds the indexes of the color or visibility rules it matches
     (color rules in precedence order), `priorities` the rank of each color
     match (aligned with `matches`), and `winners` the index of the color or
     label rule that decides it, -1 for none. A list a kind does not answer is
-    empty."""
+    empty; a `whitelist` rule matches no feature: the kind only checks the
+    table as Generate compiles it."""
 
     matches: list[list[int]]
     winners: list[int]
@@ -228,7 +244,8 @@ def describe_rule_helpers(*replies: type) -> dict[str, dict[str, Shape]]:
             return ref(hint.__name__)
         return None
 
-    for root in (ColorEdit, SynthesizedColorRules, ColorRuleCondition, VisibilityRuleRow, LabelRuleRow, *replies):
+    for root in (ColorEdit, SynthesizedColorRules, ColorRuleCondition, VisibilityRuleRow, LabelRuleRow, WhitelistFileRow,
+                 *replies):
         special(root)
     return {"types": types_}
 
@@ -268,6 +285,16 @@ def evaluate_rules(features: Sequence[MatchFeature], rules: object, kind: str = 
         color_rules = _indexed_color_rules(cast(list[ColorRuleCondition], rules))
     elif kind == "visibility":
         visibility_rules = _compile_visibility_rows(cast(list[VisibilityRuleRow], rules))
+    elif kind == "whitelist":
+        # The keyword regexes are Python's to read: the rows are checked as
+        # Generate compiles them, indexed by their file lines, so a refusal names
+        # the line the command line names. Nothing is matched.
+        whitelist = cast(list[WhitelistFileRow], rules)
+        _build_whitelist_map(DataFrame(
+            [dict(feature_type=r["featureType"], qualifier=r["qualifier"], keyword=r["keyword"]) for r in whitelist],
+            index=[r["line"] - 1 for r in whitelist], columns=["feature_type", "qualifier", "keyword"],
+        ))
+        return RuleEvaluationResult(matches=[[] for _ in features], winners=[-1 for _ in features], priorities=[])
     elif kind == "label":
         rows = [dict(record_id=r["recordId"], feature_type=r["featureType"],
                      qualifier=r["qualifier"], value=r["valueRegex"], label_text=str(i))
