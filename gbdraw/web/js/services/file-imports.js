@@ -126,7 +126,7 @@ export const parseColorTable = (text, { legacyRows = false } = {}) => {
     const key = stripTableCell(cells[0]);
     const color = cells[1];
     if (isColorHeader(key, color) || !color) continue;
-    // Python checks the color of every row, one without a type too (`_check_default_colors`).
+    // Python checks the color of every row, one without a type too (`check_default_colors`).
     const normalized = normalizeDefaultColor(color);
     if (!normalized) {
       // A Sessions 31-39 table (`repairs`) lists the row instead of failing Load.

@@ -15,7 +15,6 @@ from typing import Callable
 import pytest
 
 from gbdraw.annotations.io import read_annotation_table
-from gbdraw.api.diagram import _check_default_colors
 from gbdraw.exceptions import GbdrawError
 from gbdraw.features.visibility import compile_feature_visibility_rules, read_feature_visibility_file
 from gbdraw.io.colors import read_color_table, read_default_color_overrides
@@ -32,8 +31,7 @@ VECTORS = json.loads((Path(__file__).parent / "fixtures" / "table-line-vectors.j
 
 
 def _default_colors(path: str) -> list[list[str]]:
-    overrides = read_default_color_overrides(path)
-    _check_default_colors(overrides)
+    overrides = read_default_color_overrides(path)  # it checks every color (check_default_colors)
     return [[str(feature_type)] for feature_type in overrides["feature_type"]]
 
 

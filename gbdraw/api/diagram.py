@@ -186,6 +186,7 @@ from gbdraw.features.visibility import (
 )
 from gbdraw.io.colors import (
     COLOR_TABLE_COLOR_FORMS,
+    check_default_colors,
     check_user_color,
     is_color_table_color,
     browser_color_spelling,
@@ -194,7 +195,6 @@ from gbdraw.io.colors import (
     read_default_color_overrides,
     read_color_table,
 )
-from gbdraw.io.table_text import numbered_rows
 from gbdraw.labels.circular import PACKED_SKIPS, DrawnLabelPass
 from gbdraw.labels.circular_types import PackerSkip
 from gbdraw.labels.circular_capacity import label_capacity_unchecked
@@ -1832,23 +1832,6 @@ def _scale_circular_cfg(cfg: GbdrawConfig, *, scale: float) -> GbdrawConfig:
     return replace(cfg, canvas=scaled_canvas)
 
 
-def _check_default_colors(table: DataFrame | None) -> None:
-    """Check every color of the default colors a user gave once, whether it came from a file or a DataFrame.
-
-    They are named by feature type and row: the file line of a table read from a file
-    (``read_default_color_overrides`` keeps it as the index, OV-4624), else the row's position.
-    """
-
-    if table is None:
-        return
-    for row, (feature_type, color) in numbered_rows(table[["feature_type", "color"]]):
-        check_user_color(
-            color,
-            where=f"for feature type {feature_type!r} in the default colors at row {row}",
-            diagnostic={"code": "TABLE_INVALID", "field": "color", "reason": "COLOR", "row": row},
-        )
-
-
 def _check_color_table_colors(color_table: DataFrame | None) -> None:
     """Check the colors of a color table (a file read by ``read_color_table``, or a DataFrame).
 
@@ -1929,7 +1912,7 @@ def resolve_feature_inputs(
 
     # Every row a user gave, before a repeated feature type keeps its last row; the
     # packaged palettes pass (tests/test_user_colors.py).
-    _check_default_colors(default_colors if default_colors is not None else default_color_overrides)
+    check_default_colors(default_colors if default_colors is not None else default_color_overrides)
     default_colors, default_color_map = render_stage(
         "default_colors",
         resolve_default_colors,

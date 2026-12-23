@@ -27,6 +27,7 @@ from ..core.color import normalize_hex_color
 from ..exceptions import CopiedInputError, InputFileError, ParseError, ValidationError
 from .table_text import (
     LEGACY_TABLE_ROWS,
+    numbered_rows,
     read_literal_table,
     read_table_lines,
     refuse_missing_values,
@@ -427,6 +428,23 @@ def check_user_color(
         )
 
 
+def check_default_colors(table: DataFrame | None) -> None:
+    """Check every color of the default colors a user gave, whether it came from a file or a DataFrame.
+
+    They are named by feature type and row: the file line of a table read from a file
+    (``read_default_color_overrides`` keeps it as the index, OV-4624), else the row's position.
+    """
+
+    if table is None:
+        return
+    for row, (feature_type, color) in numbered_rows(table[["feature_type", "color"]]):
+        check_user_color(
+            color,
+            where=f"for feature type {feature_type!r} in the default colors at row {row}",
+            diagnostic={"code": "TABLE_INVALID", "field": "color", "reason": "COLOR", "row": row},
+        )
+
+
 def resolve_color_to_hex(color_str: str) -> str:
     if not isinstance(color_str, str):
         raise ValidationError(f"Invalid color value (not a string): {color_str}.")
@@ -455,7 +473,7 @@ _DEFAULT_COLOR_COLUMNS = ["feature_type", "color"]
 def read_default_color_overrides(user_defined_default_colors: str) -> DataFrame:
     """Read a ``feature_type<TAB>color`` file: the rows that override a palette.
 
-    A header row and rows with a blank color are left out.
+    A header row and rows with a blank color are left out; every other color is checked (``check_default_colors``).
     """
 
     try:
@@ -497,6 +515,8 @@ def read_default_color_overrides(user_defined_default_colors: str) -> DataFrame:
         raise ParseError(
             f"Failed to read '{user_defined_default_colors}': {exc}"
         ) from exc
+    # The color check names the file line, before the palette merge loses it.
+    check_default_colors(user_df)
     return user_df
 
 
