@@ -1230,7 +1230,10 @@ test('a v0.14.5 Session that stores "5kb" in its draft and request loads wrapped
 // A v0.14.5 Web Save holding a Reset fill color rule (tests/fixtures/sessions/HmmtDNA-reset-fill-color.v50-web0145
 // .provenance.json): s-rRNA's `hash` rule in the palette's rRNA color, named `other rRNAs`. Load reads it as a rule
 // of the type color value without a caption, as `gbdraw render --session` replays the same file
-// (tests/test_specific_color_captions.py), so the Legend draws one `rRNA` row; the product rule stays.
+// (tests/test_specific_color_captions.py), so the Legend draws one `rRNA` row; the product rule stays. The feature's
+// saved color edit {other rRNAs, the rRNA color} was that rule's: Load reads it as a rule commit writes the edit of a
+// rule of the type color value, none (OV-4523), so no edit names the `other rRNAs` row the figure does not draw and
+// the feature's row is the one its rule draws it in (`editLegendRow`, `drawnFeatureRowKeys`).
 test('a v0.14.5 Session with a Reset fill color rule loads it as a palette rule without a caption', async () => {
   const fixture = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/HmmtDNA-reset-fill-color.v50-web0145.gbdraw-session.json.gz', import.meta.url))));
   const reset = { feat: 'rRNA', qual: 'hash', val: '^f24a47546@record-1$' };
@@ -1243,6 +1246,9 @@ test('a v0.14.5 Session with a Reset fill color rule loads it as a palette rule 
     { feat: 'rRNA', qual: 'product', val: '^s-rRNA$', color: '#ff00ff', cap: 'small rRNA' },
     { ...reset, color: 'palette', cap: '' }
   ]);
+  const resetFeature = 'record-1\u0000f24a47546';
+  assert.deepEqual(fixture.modes.circular.features.featureColorOverrides, { [resetFeature]: { color: '#71ee7d', caption: 'other rRNAs' } });
+  assert.deepEqual({ ...state.activeDrawing().featureColorOverrides }, {}, 'the reset rule\'s edit is read with its rule');
 });
 
 // The same Session saved while a palette was queued (Instant Preview off: the draft palette is mint, the Result and
