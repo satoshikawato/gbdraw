@@ -886,8 +886,8 @@ _RECORDED_PROTEIN_REPLY_DIGESTS = {
     # Updated again when the composition metadata recorded the Legend's planner box (`legendLocalBounds`, OV-4291)
     # and the Legend's `localBounds` came from that box: only the metadata moved, by that key and one ulp of the
     # Legend's `localBounds` size; the rest of the reply is unchanged.
-    "similarity_groups": "6860fe7b44191c6eb77a8a34043d6b079efb50692c3de38a8124ac6ce0506aaf",
-    "collinear": "a9511b67341092b498e049ae1f2e3810b90a8f0db9009e57946a0f7136fbc202",
+    "similarity_groups": "e2507400ec39ae9242c1a51f282bbb2d2010f1820de8e4035f1a0d4cd09f4030",
+    "collinear": "cdedeb410bd3157f2a7eb64f1a5f6b33fce0fdc5d8e436c8ba9ecd16720ce840",
 }
 
 
