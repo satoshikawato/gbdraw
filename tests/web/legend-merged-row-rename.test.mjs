@@ -62,7 +62,10 @@ const HMMT = {
   order: [STAR_TRNA, STAR_CDS, LITERAL],
   colors: [[STAR_TRNA, '#e8b441'], [STAR_CDS, BLUE], [LITERAL, BLUE]]
 };
-const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, fixture = HMMT } = {}) => {
+// `realCommit`: the rename commits through the rule owner's own commit (`commitSpecificRules`: the candidate's Legend
+// rows from the Legend owner's preparation, one History step, `afterCommit`), as the app wires it, not a recorder of
+// what the build returns; `orderEdited`: the Legend order is the user's (a Legend order edit lists the rows).
+const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, fixture = HMMT, realCommit = false, orderEdited = false } = {}) => {
   const { rules, order } = fixture;
   const svg = svgOf(fixture.rows);
   const entries = fixture.entries;
@@ -87,7 +90,7 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
   const featureStyleScopeDialog = {};
   const errorLog = ref(null);
   const legendStrokeOverrides = {};
-  const dormantLegendEntries = ref([]);
+  const dormantLegendEntries = ref(fixture.dormant ?? []);
   const legendEntries = ref(entries.map((entry) => ({ featureIds: [], ...entry })));
   const state = Object.assign(withDrawings({
     results: ref([{ name: 'r.svg', content: 'unchanged' }]), adv: {}, selectedResultIndex: ref(0), appliedPaletteColors: ref({ tRNA: '#e8b441', CDS: BLUE }),
@@ -100,12 +103,15 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
     featureStrokeOverrides: {}, skipCaptureBaseConfig: ref(false), skipExtractOnSvgChange: ref(false),
     addedLegendCaptions: ref(new Set()), errorLog, svgContent: ref(null)
   }), { sessionOperationAvailability: () => null, legendKeyIsStale: () => false });
+  state.activeDrawing().legendOrderEdited.value = orderEdited;
+  const steps = [];
+  const realOwner = realCommit ? realRuleOwner(state, svg, steps) : null;
   const actions = createFeatureColorActions({ readDrawnTracks: () => [], runUndoableCheckpoint: (_label, fn) => fn(),
     writeLegendRowColor: () => {}, findLegendRowNamed: realLookup ? realRowNamed(state) : rowNamed,
     state,
     nextTick: async () => {},
     runWithRuleMatches: (next, commit) => runWhenPrepared(prepState, () => [preparation.prepare(next)], commit),
-    commitSpecificRules: async (next, _label, options) => {
+    commitSpecificRules: realOwner ? realOwner.commitSpecificRules : async (next, _label, options) => {
       commitOptions.push(options);
       const built = await next(rules, (rule, patch) => ({ ...rule, ...patch }), () => featureList.value, legendRows);
       committedRules.push(Array.isArray(built) ? built : built.rules);
@@ -115,7 +121,7 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
     },
     effectiveLegendCaptions: () => (feature) => feature.legendCaption,
     getLegendRowRules: (_drawing, key) => legendRowRules(key, legendRows()),
-    otherLegendRowType: () => null,
+    otherLegendRowType: realOwner ? realOwner.otherLegendRowType : () => null,
     getFeatureQualifier: (feature) => ({ qual: 'hash', val: feature.svg_id }),
     findFeaturesWithSameDisplayedLabel: () => [], findFeaturesWithSameIndividualLabel: () => [],
     getDisplayedFeatureLabel: (feature) => feature.product, getIndividualFeatureLabel: (feature) => feature.product,
@@ -124,8 +130,28 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
     findExistingColorForCaption: ruleOwner.findExistingColorForCaption, readUserDefaultColor: () => null, setDefaultColor: () => {},
     getFeatureElements: () => [], getFeatureFillElements: () => []
   });
-  return { actions, committed, committedRules, commitOptions, legendRenameDialog, featureStyleScopeDialog, legendStrokeOverrides, featureList, errorLog,
+  return { actions, state, steps, committed, committedRules, commitOptions, legendRenameDialog, featureStyleScopeDialog, legendStrokeOverrides, featureList, errorLog,
     legendEntries, dormantLegendEntries };
+};
+
+// The rule owner over the editor's own state, with a real preparation, the Legend owner's preparation of the rows a
+// commit draws, and a History that records each step it takes (`steps`: its label, and whether it changed the rules).
+const realRuleOwner = (state, svg, steps) => {
+  Object.assign(state, { svgResultIdentity: ref(null), mode: ref('circular'), labelReflowProcessing: ref(false), newSpecRule: {},
+    specificRulePresets: [], selectedSpecificPreset: ref(''), specificRulePresetLoading: ref(false), editableLabels: ref([]) });
+  const preparation = createRulePreparation({ state, evaluate: evaluatePythonRules, synthesize: synthesizePythonColorRules,
+    synthesisQualifiers: synthesisPythonQualifiers });
+  const legend = createLegendEntryActions({ state, readLegendRowColors: (drawing) => displayedLegendRowColors(state, drawing, []) });
+  const transact = async (label, commit) => {
+    const before = JSON.stringify(state.activeDrawing().manualSpecificRules);
+    const outcome = await commit();
+    steps.push({ label, outcome: outcome !== false, rulesChanged: before !== JSON.stringify(state.activeDrawing().manualSpecificRules) });
+    return outcome;
+  };
+  return createFeatureRuleActions({ state, ref, computed: (get) => ({ get value() { return get(); } }), watch: () => () => {},
+    nextTick: async () => {}, ...ruleOwnerPorts(preparation), prepareFileLegendEntries: legend.prepareFileLegendEntries,
+    moveLegendRecords: () => assert.fail('no row moves'), runUndoable: transact, runUndoableCheckpoint: transact,
+    projectPaletteAndRules: () => true, ports: { requestAutomaticRerender: () => true } });
 };
 
 // Every member takes the name: the `*` rule's copy for CDS (Q5 (i)) and the literal rule; the tRNA row keeps the `*` rule.
@@ -386,4 +412,56 @@ test('a color given to every feature of one of two rows of one name replaces tha
   const rowFeatures = editor.featureList.value.filter((feature) => feature.type === 'CDS');
   assert.equal(await editor.actions.applyColorToSelectedFeatures(rowFeatures, RED, 'Highlighted'), true);
   assert.deepEqual(editor.commitOptions.map((options) => options.previousLegendIntents), [[{ caption: STAR_CDS }]]);
+});
+
+// OV-4600, OV-4601 (HmmtDNA, as the Web draws it): rules `tRNA product ^tRNA-Ser$ #e8b441 "tRNA"` and `tRNA product
+// ^tRNA-Leu$ #cc3333 "Leucine"`. The tRNA features no rule draws are in tRNA's "other" row (`other tRNAs`), renamed
+// "tRNA" (a name on the type's key, V-OD27), so it and the Ser rule row are one row of one name and one swatch; a Legend
+// order edit lists the "other" row first, so it is the shown row and the Ser rule row is merged into it.
+const SER = { feat: 'tRNA', qual: 'product', val: '^tRNA-Ser$', color: TRNA, cap: 'tRNA' };
+const LEUCINE = { feat: 'tRNA', qual: 'product', val: '^tRNA-Leu$', color: RED, cap: 'Leucine' };
+const [SER_ROW, LEUCINE_ROW] = [ruleRowId(SER), ruleRowId(LEUCINE)];
+const OTHER_SHOWN = {
+  rules: [SER, LEUCINE],
+  rows: [row(LEUCINE_ROW, RED, 0, { 'data-legend-name': 'Leucine' }),
+    row('other tRNAs', TRNA, 20, { 'data-legend-name': 'tRNA' }),
+    row(SER_ROW, TRNA, 40, { 'data-legend-name': 'tRNA', display: 'none', 'data-legend-merged': 'other tRNAs' })],
+  entries: [{ caption: 'Leucine', originalCaption: LEUCINE_ROW, color: RED }, { caption: 'other tRNAs', originalCaption: 'other tRNAs', color: TRNA },
+    { caption: 'tRNA', originalCaption: SER_ROW, color: TRNA }],
+  dormant: [{ caption: 'tRNA', originalCaption: 'tRNA', featureIds: [] }],
+  features: () => [trna('s1', 'tRNA-Ser', SER_ROW), trna('s2', 'tRNA-Ser', SER_ROW), trna('l1', 'tRNA-Leu', LEUCINE_ROW),
+    trna('g1', 'tRNA-Gly', 'other tRNAs'), trna('g2', 'tRNA-Gly', 'other tRNAs')],
+  order: [LEUCINE_ROW, 'other tRNAs', SER_ROW],
+  colors: [[LEUCINE_ROW, RED], ['other tRNAs', TRNA], [SER_ROW, TRNA]]
+};
+const drawnBy = async (editor) => {
+  const rules = editor.state.activeDrawing().manualSpecificRules;
+  const { winners } = await evaluatePythonRules({ features: editor.featureList.value.map((feature) => ruleFeaturePayload(feature)), rules, kind: 'color' });
+  return winners.map((index) => (index < 0 ? null : [rules[index].color, rules[index].cap]));
+};
+
+// OV-4600: a rename that keeps the color writes every member, committed through the rule owner's own commit: the Ser
+// rule takes the name and the "other" row's name on the type's key takes it, in one History step that changes the rules
+// (so Undo takes it back); not a "name only" rename of the shown "other" row that writes nothing.
+test('OV-4600: a rename of a merged row whose shown row is the "other" row writes every member in one step', async () => {
+  const editor = editorOf({ fixture: OTHER_SHOWN, realCommit: true, orderEdited: true });
+  await editor.actions.renameLegendEntry(1, 'Transfer RNA');
+  assert.equal(editor.legendRenameDialog.show, false, 'a rename that keeps the color asks nothing');
+  assert.equal(editor.errorLog.value, null);
+  assert.deepEqual(await drawnBy(editor), [[TRNA, 'Transfer RNA'], [TRNA, 'Transfer RNA'], [RED, 'Leucine'], null, null]);
+  assert.deepEqual(editor.steps.map(({ outcome, rulesChanged }) => [outcome, rulesChanged]), [[true, true]], 'one History step of the rename');
+  assert.equal(namesOf(editor).get('tRNA'), 'Transfer RNA', 'the "other" row\'s features take the new name');
+  assert.deepEqual(editor.legendEntries.value.map((entry) => entry.originalCaption).slice(0, 2), [LEUCINE_ROW, 'other tRNAs'], 'the shown row stays in its place');
+});
+
+// OV-4601: a rename of that row onto "Leucine" (a tRNA rule row of another color) offers the Merge, as with the rule
+// row shown (D-66): the row's features are those of every member, so it draws one feature type, tRNA, as "Leucine" does.
+test('OV-4601: a Merge of a merged row whose shown row is the "other" row into a row of another color takes every feature', async () => {
+  const editor = editorOf({ fixture: OTHER_SHOWN, realCommit: true, orderEdited: true, rowNamed: (name) => (name === 'Leucine' ? LEUCINE_ROW : null) });
+  await editor.actions.renameLegendEntry(1, 'Leucine');
+  assert.deepEqual([editor.legendRenameDialog.mode, editor.legendRenameDialog.mergeAvailable], ['target', true], 'the Merge is offered');
+  await editor.actions.handleLegendRenameChoice('merge');
+  assert.equal(editor.errorLog.value, null);
+  assert.deepEqual(await drawnBy(editor), editor.featureList.value.map(() => [RED, 'Leucine']), 'every tRNA feature draws in "Leucine"');
+  assert.deepEqual(editor.steps.map(({ outcome, rulesChanged }) => [outcome, rulesChanged]), [[true, true]], 'one History step of the Merge');
 });

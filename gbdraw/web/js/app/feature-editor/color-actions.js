@@ -340,6 +340,19 @@ const revisesRowRules = (request, sourceRules) => request.sourceScope === 'group
  */
 const ruleLessMembers = (rows) => rows.filter((row) => row.rules.length === 0).map((row) => row.key);
 
+// The features a Legend-tab rename of a row takes: those of every row it stands for (`legendRowDrawers`, D-43). A type's
+// "other" row, which the drawing names, takes none (D-23: its rename is a name change only and writes no rule), unless
+// it stands for a row a rule draws: a Legend order edit that lists it first makes it the shown row of a rule row of its
+// name and swatch, and that merged row's rename writes every member, as with the rule row shown (OV-4600, OV-4601).
+/**
+ * @template F
+ * @param {ReadonlyArray<{ key: PythonLegendKey, rules: readonly unknown[] }>} rows The row's drawers (`legendRowDrawers`).
+ * @param {boolean} otherRow Whether the shown row is a type's "other" row (`otherLegendRowType`).
+ * @param {(keys: readonly PythonLegendKey[]) => F[]} featuresOf The features of rows (`legendRowFeatures`). @returns {F[]}
+ */
+const renamedRowFeatures = (rows, otherRow, featuresOf) => (
+  otherRow && rows.every((row) => row.rules.length === 0) ? [] : featuresOf(rows.map((row) => row.key)));
+
 // OV-4520 (D-43): a merged row's rename for all its features names every row the shown row stands for
 // (`legendRowDrawers`), not only those its rules draw: the edit of a merged row writes every member (receipt), also a
 // rename that joins another row. Each row no rule draws (a type's palette row, `ruleLessMembers`) takes `name` as its
@@ -1667,16 +1680,14 @@ export const createFeatureColorActions = ({
 
     const shownColor = listedRowColor(drawing, entry);
     // The rename takes the row's features ("group"), or the row has none
-    // ("manual"). D-23: a type's "other" row, which the drawing names, is
-    // renamed as a row without features: its name changes in its place and
-    // no rule is written.
+    // ("manual"): a type's "other" row alone (`renamedRowFeatures`, D-23).
     await continueLegendRenameRequest(drawing, {
       source: 'legend',
       oldCaption: normalizeCaption(legendEntryName(entry)),
       sourceKey: key,
       newCaption: requestedCaption,
       currentColor: resolveColorToHex(shownColor) || shownColor || '#cccccc',
-      features: otherLegendRowType(key) === null ? legendRowFeatures(legendRowKeys(getCurrentSvg(), key)) : []
+      features: renamedRowFeatures(legendRowDrawers(drawing, key), otherLegendRowType(key) !== null, legendRowFeatures)
     });
   };
 
