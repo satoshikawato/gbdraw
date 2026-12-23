@@ -336,10 +336,10 @@ const WORDING = {
   // A field that holds input files (the legacy `files` of a Session 40+, which load from no other place) is named
   // with them, one line per field so that each field's names stay together; the other fields are counted.
   'session-field-dropped': (repairs) => {
-    const counted = repairs.filter(({ label }) => label === undefined);
+    const counted = repairs.filter(({ names }) => names === undefined);
     return [
-      ...repairs.flatMap(({ label }) => (label === undefined ? [] : [
-        t('Session file: a field that holds input files ({label}) could not be read and was left out with those files.', { label })
+      ...repairs.flatMap(({ names }) => (names === undefined ? [] : [
+        t('Session file: a field that holds input files ({label}) could not be read and was left out with those files.', { label: cappedList(names) })
       ])),
       ...(counted.length ? [tn(total(counted),
         'Session file: {count} field could not be read and was left out.',
@@ -487,7 +487,7 @@ export const listedLoadRepairs = (repairs) => repairs.filter((repair) => !UNLIST
  * each when it has one (`path:line ("label") = "stored" (count)`).
  * @param {LoadRepair} repair
  */
-const detailLine = ({ path, line, label, stored, count = 1 }) => [
+const detailLine = ({ path, line, names, label = names?.join(', '), stored, count = 1 }) => [
   path, line === undefined ? '' : `:${line}`, label === undefined ? '' : ` ("${label}")`,
   stored === undefined ? '' : ` = "${stored}"`, count > 1 ? ` (${count})` : ''
 ].join('');

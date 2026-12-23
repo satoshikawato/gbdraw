@@ -99,18 +99,18 @@ test('the sentences that named only a place say what it was, in English and Japa
 test('a field that holds input files names them in its line; other fields are counted', async () => {
   const repairs = [
     { code: 'session-field-dropped', path: 'field1', effect: 'dropped' },
-    { code: 'session-field-dropped', path: 'files', effect: 'dropped', label: 'phage.gb, phage.gff' },
+    { code: 'session-field-dropped', path: 'files', effect: 'dropped', names: ['phage.gb', 'phage.gff'] },
     { code: 'session-field-dropped', path: 'field2', effect: 'dropped' }
   ];
   assert.deepEqual(items(repairs), [
-    'Session file: a field that holds input files (phage.gb, phage.gff) could not be read and was left out with those files.',
+    'Session file: a field that holds input files (phage.gb and phage.gff) could not be read and was left out with those files.',
     'Session file: 2 fields could not be read and were left out.'
   ]);
   assert.deepEqual(items([repairs[1]]), [
-    'Session file: a field that holds input files (phage.gb, phage.gff) could not be read and was left out with those files.'
+    'Session file: a field that holds input files (phage.gb and phage.gff) could not be read and was left out with those files.'
   ]);
   await inJapanese(() => assert.deepEqual(items(repairs), [
-    'セッションファイル：入力ファイル（phage.gb, phage.gff）を持つ欄を読み取れなかったため、それらのファイルとともに除外されました。',
+    'セッションファイル：入力ファイル（phage.gb、phage.gff）を持つ欄を読み取れなかったため、それらのファイルとともに除外されました。',
     'セッションファイル：2個の欄を読み取れなかったため、除外されました。'
   ]));
 });
@@ -363,16 +363,16 @@ test('the inputs a dropped field held are listed whole, as the UI language lists
   const names = ['phage.gb', long, 'c.gb', 'd.gb', 'e.gb', 'f.gb', 'g.gb'];
   const held = (list) => [{ code: 'session-field-dropped', path: 'files', effect: 'dropped', names: list }];
   assert.deepEqual(items(held(['phage.gb', 'phage.gff'])),
-    ['Session file: the field files (phage.gb and phage.gff) could not be read and was left out.']);
+    ['Session file: a field that holds input files (phage.gb and phage.gff) could not be read and was left out with those files.']);
   assert.deepEqual(items(held(names)),
-    [`Session file: the field files (phage.gb, ${long}, c.gb, d.gb, e.gb, and 2 more) could not be read and was left out.`]);
+    [`Session file: a field that holds input files (phage.gb, ${long}, c.gb, d.gb, e.gb, and 2 more) could not be read and was left out with those files.`]);
   try {
     await setUiLocale('ja', async () => ({ default: {
-      '{path} ({names})': '{path}（{names}）', '{count} more': 'ほか{count}件',
-      'Session file: the field {items} could not be read and was left out.': 'Session ファイル: フィールド {items} は読めませんでした。'
+      '{count} more': 'ほか{count}件',
+      'Session file: a field that holds input files ({label}) could not be read and was left out with those files.': 'Session ファイル: 入力ファイル（{label}）を持つ欄は読めませんでした。'
     } }));
     const [line] = items(held(names));
-    assert.ok(line.includes(`files（phage.gb、${long}、c.gb、d.gb、e.gb、ほか2件）`), line);
+    assert.ok(line.includes(`（phage.gb、${long}、c.gb、d.gb、e.gb、ほか2件）`), line);
     assert.doesNotMatch(line, /, |…/);
   } finally {
     await setUiLocale(SOURCE_LOCALE);
