@@ -589,6 +589,22 @@ test('OV-4610: a ring Load drops from rings [A, B, A] leaves the other rings the
     [['b.tsv', 'first.tsv'], [['L1', '#222222'], ['L2', '#333333']]]);
 });
 
+// OV-4612: a Session 31-39's draft is read over its committed request's projection, which pairs the request's rings
+// with the bindings' table places by position too. A ring the request's reader drops for a lost table leaves both
+// lists at its place, so the next ring keeps its own label and colour, and the lost ring is named by its own label.
+test('OV-4612: a Session 39 whose draft is read over its request keeps the rings after a lost table theirs', async () => {
+  const session = fixture('synthetic_conservation.gbdraw-session.json.gz');
+  session.version = 39;
+  session.resources[session.webFiles.bindings.c_conservation_blasts[1].resourceId] = { nonsense: 1 };
+  const after = await loadedRings(session);
+  assert.deepEqual(after.dropped, ['webFiles.bindings.c_conservation_blasts[1] comparison-c']);
+  assert.ok(after.dialogs.length === 1 && after.dialogs[0].includes('"comparison-c"'), JSON.stringify(after.dialogs));
+  assert.deepEqual([after.files, after.series], [
+    ['comparison-b.circular_conservation.losatn.tsv', 'comparison-d.circular_conservation.losatn.tsv'],
+    [['comparison-b', '#4e79a7', 0], ['comparison-d', '#59a14f', 1]]
+  ]);
+});
+
 // An older Session (27-30) keeps its comparison files in `files` lists: an
 // entry that holds a file Load cannot read is listed, as a binding is; an
 // empty place is no row.

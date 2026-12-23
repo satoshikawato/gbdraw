@@ -3317,6 +3317,20 @@ const readCommittedRequestProjection = (read, sessionData, repairs) => {
 };
 
 /**
+ * The parts `readSessionImportParts` read, with the places of the rings the request's reader dropped
+ * (`readStoredRenderRequest`) left out of the bindings, as the writer pairs the request's rings and the table places by
+ * position (OV-4610, OV-4612): what a Session 31-39's draft is read over.
+ * @param {Awaited<ReturnType<typeof readSessionImportParts>>} read
+ * @returns {Awaited<ReturnType<typeof readSessionImportParts>>}
+ */
+const withRequestRingBindings = (read) => {
+  const { data, requestRead: { droppedRings } } = read;
+  const { webFiles } = /** @type {{ webFiles?: unknown }} */ (data);
+  if (droppedRings.length === 0 || !isPlainObject(webFiles) || !isPlainObject(webFiles.bindings)) return read;
+  return { ...read, data: { ...data, webFiles: { ...webFiles, bindings: withoutDroppedRingPlaces(webFiles.bindings, droppedRings) } } };
+};
+
+/**
  * A Session 31-39's draft as Load reads it, as the Load before the Worker
  * route read it (OV-2011): its committed request's projection owns the drawn
  * values, the draft keeps the state the request does not hold, and its rules
@@ -5369,21 +5383,22 @@ const convertDetachedProteinResultFrames = async (source, committed, projectionI
 };
 
 /**
- * The rows of the comparison series a Session 31-44 saved without a draft loses (OV-4538, OV-4610). Python projects
- * such a file's series from its request, one per ring; a ring loses its series when the reading left its table's
- * place in the bindings empty or the request's reader dropped it (`readStoredRenderRequest`). Each is named at that
- * place in the file by the ring's own label there (`requestRingLabel`): the writer pairs the stored request's rings
- * and the bindings' table places by position. Load reads the request without a dropped ring, whose label is no longer
- * in it.
+ * The rows of the comparison series a Session 31-44 saved without a draft, or a Session 31-39 whose draft Load reads
+ * over its request, loses (OV-4538, OV-4610, OV-4612). Their series are the request's, one per ring; a ring loses its
+ * series when the reading left its table's place in the bindings empty or the request's reader dropped it
+ * (`readStoredRenderRequest`). Each is named at that place in the file by the ring's own label there
+ * (`requestRingLabel`): the writer pairs the stored request's rings and the bindings' table places by position. Load
+ * reads the request without a dropped ring, whose label is no longer in it.
  * @param {{ renderRequest?: unknown, webFiles?: unknown }} file The Session as stored.
- * @param {unknown} kept The bindings' table list as the reading kept it.
- * @param {readonly number[]} droppedRings The places of the rings the request's reader dropped.
+ * @param {unknown} kept The bindings' table list as the reading kept it, whose empty places are named; none for a
+ *   Session 31-39's draft, whose series name them (`withoutUnreadConservationSeries`).
+ * @param {readonly number[]} droppedRings The places of the rings the request's reader dropped, named in every case.
  * @param {LegacySessionRead['filesAt']} filesAt Where the file holds its input files.
  * @returns {LoadRepair[]}
  */
 const unreadProjectedRingRows = (file, kept, droppedRings, filesAt) => {
-  const places = Array.isArray(kept) ? kept : [];
-  const lost = places.flatMap((entry, place) => (entry && !droppedRings.includes(place) ? [] : [place]));
+  const empty = (Array.isArray(kept) ? kept : []).flatMap((entry, place) => (entry ? [] : [place]));
+  const lost = [...new Set([...empty, ...droppedRings])].sort((left, right) => left - right);
   if (lost.length === 0) return [];
   const { renderRequest, webFiles } = file;
   const options = isPlainObject(renderRequest) && isPlainObject(renderRequest.diagramOptions) ? renderRequest.diagramOptions : {};
@@ -8467,7 +8482,7 @@ const importSessionDocument = async (e, options = {}) => {
       // (OV-2042), the others repeat rows of the readers above.
       const committedRead = isPlainObject(storedDraft) && fileDocument.version >= CANONICAL_SESSION_MIN_VERSION
         && fileDocument.version < CURRENT_AUTHORITY_SESSION_MIN_VERSION
-        ? readCommittedRequestProjection(fileParts, fileRead.value, []) : null;
+        ? readCommittedRequestProjection(withRequestRingBindings(fileParts), fileRead.value, []) : null;
       const requestProjection = committedRead?.canonicalProjection && !committedRead.settingsOnly
         ? committedRead.canonicalProjection : null;
       if (requestProjection) fileRepairs.push(...(requestProjection.legacyTableRepairs || []));
@@ -8541,6 +8556,19 @@ const importSessionDocument = async (e, options = {}) => {
       if (isPlainObject(storedWebFiles) && isPlainObject(storedWebFiles.bindings)) {
         filesAt = 'webFiles.bindings';
         readFiles = readStoredFiles(storedWebFiles.bindings, filesAt, isKeptBinding, fileRepairs);
+        // Where the series are the request's (a Session 31-44 without a draft,
+        // whose series Python projects, and a Session 31-39's draft read over
+        // its request), a ring the request's reader dropped leaves the
+        // bindings at its place too, as the projection above read them: the
+        // writer pairs the request's rings and the table places by position.
+        // It is named here, at that place, and so is each ring Python projects
+        // at a table place the reading left empty (OV-4538, OV-4610, OV-4612).
+        if (!isPlainObject(readData.config) || requestProjection !== null) {
+          const { droppedRings } = fileParts.requestRead;
+          const unread = requestProjection ? [] : readFiles.c_conservation_blasts;
+          fileRepairs.push(...unreadProjectedRingRows(fileDocument, unread, droppedRings, filesAt));
+          readFiles = withoutDroppedRingPlaces(readFiles, droppedRings);
+        }
         readData.webFiles = { ...storedWebFiles, bindings: readFiles };
       } else if (isPlainObject(storedFiles)) {
         storedTables = storedFiles.c_conservation_blasts;
@@ -8548,21 +8576,11 @@ const importSessionDocument = async (e, options = {}) => {
         readData.files = readFiles;
       }
       // A comparison series whose table was not kept is left out with its
-      // files here, at the file's own paths (OV-893, OV-898). A Session 31-44
-      // without a draft holds no series to read; Python projects them, and
-      // each one it projects at a table place the reading left empty is
-      // named here, at that place (OV-4538, OV-4610).
+      // files here, at the file's own paths (OV-893, OV-898).
       if (readFiles && isPlainObject(readData.config)) {
         readData.config = withoutUnreadConservationSeries(readData.config, readFiles, {
           seriesAt: 'config.circularConservation.series', filesAt, stored: storedTables
         }, fileRepairs);
-      } else if (readFiles && filesAt === 'webFiles.bindings') {
-        const { droppedRings } = fileParts.requestRead;
-        fileRepairs.push(...unreadProjectedRingRows(fileDocument, readFiles.c_conservation_blasts, droppedRings, filesAt));
-        // Python pairs the request's rings with the table places by position: the places of the rings the request's
-        // reader dropped leave the bindings too (OV-4610).
-        readFiles = withoutDroppedRingPlaces(readFiles, droppedRings);
-        readData.webFiles = { ...storedWebFiles, bindings: readFiles };
       }
       if (isPlainObject(readData.config)) readData.config = withStoredComparisonPlan(readData.config, readFiles);
       // Python's conversion reads the schema of the request the file stored
