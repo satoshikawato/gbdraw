@@ -17,6 +17,7 @@ const {
   settle
 } = require('./helpers/audit-browser.cjs');
 const { circularFileInput } = require('./helpers/circular-inputs.cjs');
+const { addBlankLinearFiles } = require('./helpers/linear-inputs.cjs');
 
 test.describe.configure({ retries: 0 });
 
@@ -414,7 +415,7 @@ test('Save before the first Generate with an empty Linear card explains the miss
   test.setTimeout(300_000);
   await openLinear(page);
   await uploadLinear(page, 0, 'first.gb', FIRST_RECORD_TEXT);
-  await page.evaluate(() => window.__GBDRAW_APP__.addLinearSeq());
+  await addBlankLinearFiles(page, 1);
   await settle(page);
   const outcome = await attemptSave(page);
   expect(outcome.downloads).toEqual([]);
@@ -434,7 +435,7 @@ test('a failed Save does not offer Save Session again', async ({ page }) => {
   test.setTimeout(300_000);
   await openLinear(page);
   await uploadLinear(page, 0, 'first.gb', FIRST_RECORD_TEXT);
-  await page.evaluate(() => window.__GBDRAW_APP__.addLinearSeq());
+  await addBlankLinearFiles(page, 1);
   await settle(page);
   const outcome = await attemptSave(page);
   expect(outcome.downloads).toEqual([]);
@@ -624,7 +625,7 @@ test('completing the Linear input that failed Generate clears that input error',
   test.setTimeout(300_000);
   await openLinear(page);
   await uploadLinear(page, 0, 'first.gb', FIRST_RECORD_TEXT);
-  await page.evaluate(() => window.__GBDRAW_APP__.addLinearSeq());
+  await addBlankLinearFiles(page, 1);
   await settle(page);
   await generateAndWaitForResult(page, { expectedStatus: 'error' });
   expect(await generationError(page)).toBe('INPUT_REQUIRED');

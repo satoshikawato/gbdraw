@@ -4,6 +4,7 @@ const { readSessionFile } = require('./helpers/session-file.cjs');
 const sessionDocuments = () => import(require('node:url').pathToFileURL(require('node:path').join(__dirname, 'helpers/session-documents.mjs')).href);
 const { answerLoadRepairs, evaluateWithRetainedPromise, expectSessionLoadedWithoutWarnings } = require('./helpers/app-lifecycle.cjs');
 const { showDrawing } = require('./helpers/drawing-bar.cjs');
+const { addBlankLinearFiles } = require('./helpers/linear-inputs.cjs');
 const { savedDrawing, shownSavedDrawing } = require('./helpers/saved-session.cjs');
 
 const bgcSessionPath = 'tests/test_inputs/BGC0000708-BGC0000713.gbdraw';
@@ -717,12 +718,8 @@ test('preserved imported comparison generates only after explicit inheritance', 
 
 test('LOSAT and LOSATP modes own their controls and mixed plans require explicit topology change', async ({ page }) => {
   await openLinear(page);
-  await page.evaluate(async () => {
-    const app = window.__GBDRAW_APP__;
-    app.addLinearSeq();
-    app.addLinearSeq();
-    await app.setLinearComparisonGlobalAction('losat');
-  });
+  await addBlankLinearFiles(page, 3);
+  await page.evaluate(() => window.__GBDRAW_APP__.setLinearComparisonGlobalAction('losat'));
   await expect(comparisonSettings(page)).toHaveAttribute('open', '');
   const losatMode = page.getByRole('group', { name: 'LOSAT Mode' });
   const losatpMode = page.getByRole('combobox', { name: 'LOSATP mode' });
@@ -911,9 +908,9 @@ test('LOSAT and LOSATP modes own their controls and mixed plans require explicit
 
 test('LOSAT and LOSATP mode setters preserve inactive drafts, appearance, and filters', async ({ page }) => {
   await openLinear(page);
+  await addBlankLinearFiles(page, 2);
   const transitions = await page.evaluate(async () => {
     const app = window.__GBDRAW_APP__;
-    app.addLinearSeq();
     await app.setLinearComparisonGlobalAction('losat');
     app.setLinearComparisonLosatMode('blastn');
     app.losat.blastn.task = 'dc-megablast';
