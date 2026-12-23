@@ -3074,7 +3074,13 @@ export const createRunAnalysis = ({
   // went stale during the preparation, and is admitted (`shouldAdmit`) while
   // the run and the rule inputs it was prepared from stay current. A render
   // also prepares here the rules it draws on the catalog it admits
-  // (`preparation`, `legendRowMatchesPort`).
+  // (`preparation`, `legendRowMatchesPort`). An edit made before the run may
+  // still wait for its own rule matches (the first evaluation after a Session
+  // Load boots the Worker) and land during the run's preparation: the run that
+  // prepares the drawing's rules then prepares again from the edited drawing
+  // and draws the edit, as an edit prepares again (OV-444), instead of ending
+  // stale with nothing drawn (OV-4602). A preparation a Session operation
+  // blocks ends the run.
   /**
    * @param {DrawingState} drawing
    * @param {() => boolean} isCurrent
@@ -3082,11 +3088,17 @@ export const createRunAnalysis = ({
    * @param {{ rules?: readonly SpecificColorRule[], asGiven?: boolean } & RulePreparationTargets} [preparation]
    *   The rules to prepare (the drawing's unless given), as given or as `normalizeSpecificRule` writes them, and the
    *   features to match (the page's unless given).
+   * @returns {Promise<{ rules: readonly SpecificColorRule[], shouldAdmit: () => boolean } | null>}
    */
-  const prepareAndAdmitCandidate = async (drawing, isCurrent, options, { rules = drawing.manualSpecificRules, asGiven = false, targets, request } = {}) => {
+  const prepareAndAdmitCandidate = async (drawing, isCurrent, options, preparation = {}) => {
+    const { rules = drawing.manualSpecificRules, asGiven = false, targets, request } = preparation;
     if (!rulePreparation) return { rules, shouldAdmit: isCurrent };
     const candidate = await rulePreparation.prepareCandidate(rules, { ...options, asGiven, targets, request });
-    if (!candidate || !isCurrent()) return null;
+    if (!isCurrent()) return null;
+    if (!candidate) {
+      return preparation.rules || state.sessionOperationAvailability() ? null
+        : prepareAndAdmitCandidate(drawing, isCurrent, options, preparation);
+    }
     // Without `asGiven`, the preparation wrote each rule as `normalizeSpecificRule` does.
     return { rules: /** @type {readonly SpecificColorRule[]} */ (candidate.rules), shouldAdmit: () => rulePreparation.isCurrent(candidate.snapshot) && isCurrent() };
   };

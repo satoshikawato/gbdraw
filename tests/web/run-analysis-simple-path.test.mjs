@@ -4656,10 +4656,20 @@ test('a Generate rolled back after it moved a record\'s rows puts back placement
 // The admitted features reach the rule preparation through both hops of a
 // Generate (`prepareAndAdmitCandidate`, then the preparation's
 // `prepareCandidate`): the commit reads the row matches of the admitted
-// catalog's objects, not of the page's previous features. Keep this case last
+// catalog's objects, not of the page's previous features. Keep these cases last
 // in the file: the page state its two Generates leave (features whose matches
 // are known) fails the earlier cases, which pass no `isCurrentFeature`.
-test('a Generate with a Legend row stroke prepares the rule matches of the catalog it admits', async () => {
+// The runner holds the committed request: the commit installs the request a Generate rendered
+// (`adoptCanonicalRenderArtifacts`), and Python matches the rules over the rows of a request, so `evaluate` is given
+// the request the page commits with the request it was asked to match over. `beforeAdopt` runs as a commit installs
+// its request, before the page commits it.
+/**
+ * @typedef {{ recordKey: string, matches: string[][], priorities: number[][] }} RuleRecordMatches
+ * @param {(payload: { canonicalRequest: unknown, rules: unknown[] }, committedRenderRequest: unknown)
+ *   => Promise<{ records: RuleRecordMatches[] }>} evaluate
+ * @param {() => void} [beforeAdopt]
+ */
+const linearRuleGenerateRunner = (evaluate, beforeAdopt = () => {}) => {
   installShownDrawing('linear');
   modeDrawing(state, 'linear').inputType.value = 'gb';
   const drawing = state.activeDrawing();
@@ -4677,25 +4687,11 @@ test('a Generate with a Legend row stroke prepares the rule matches of the catal
     region_record_id: '', region_start: null, region_end: null, region_reverse: false, windows: []
   });
   Object.assign(drawing.adv, { linear_track_slots_enabled: false, linear_track_slots: [] });
-  /** @type {string[]} */
-  const evaluated = [];
-  // The committed request: the commit installs the request a Generate rendered (`adoptCanonicalRenderArtifacts`).
-  // Python matches the rules over the rows of a request: here the row matches only while its request is the
-  // committed one, so a row read with the results of another request than its own reads another answer.
   let committed = { renderRequest: {}, resources: {} };
-  /** @type {unknown[]} What the page reads of the admitted rows between their activation and the commit. */
-  const windowReads = [];
-  let windowRule = null;
   const rulePreparation = createRulePreparation({
     committedRequest: () => committed,
     state,
-    evaluate: async ({ canonicalRequest }) => {
-      const page = canonicalRequest === committed.renderRequest;
-      evaluated.push(page ? 'page' : 'render');
-      return { records: [{
-        recordKey: 'record-1', matches: [page ? ['biological-feature-1'] : []], priorities: [page ? [0] : []]
-      }] };
-    }
+    evaluate: (payload) => evaluate(payload, committed.renderRequest)
   });
   const admitted = [];
   const runner = wireGeneratedArtifactRuntimeOwner(createRunAnalysis({
@@ -4709,7 +4705,7 @@ test('a Generate with a Legend row stroke prepares the rule matches of the catal
     ),
     prepareLinearRecordCatalog: async () => ({ catalog: { mode: 'linear', status: 'ready', records: [] }, error: '' }),
     adoptCanonicalRenderArtifacts: (canonical) => {
-      if (windowRule) windowReads.push(ruleMatcher([windowRule]).firstIfKnown(state.extractedFeatures.value[0]));
+      beforeAdopt();
       committed = canonical;
     },
     validateAnnotationTargets: () => '',
@@ -4723,11 +4719,39 @@ test('a Generate with a Legend row stroke prepares the rule matches of the catal
     },
     resetPreviewViewport: () => {}
   }));
-  const generate = async (name) => {
+  /** @param {string} name */
+  const startGenerate = (name) => {
     const generated = result(`${name}.svg`, name);
     workerResponses.push(response(generated, validCatalog(generated.name)));
-    assert.deepEqual(await runner.runAnalysis(), { status: 'ok' }, JSON.stringify(state.errorLog.value));
+    return runner.runAnalysis();
   };
+  /** @param {string} name */
+  const generate = async (name) => {
+    assert.deepEqual(await startGenerate(name), { status: 'ok' }, JSON.stringify(state.errorLog.value));
+  };
+  return { drawing, admitted, rulePreparation, startGenerate, generate };
+};
+
+test('a Generate with a Legend row stroke prepares the rule matches of the catalog it admits', async () => {
+  /** @type {string[]} */
+  const evaluated = [];
+  /** @type {unknown[]} What the page reads of the admitted rows between their activation and the commit. */
+  const windowReads = [];
+  let windowRule = null;
+  const { drawing, admitted, rulePreparation, generate } = linearRuleGenerateRunner(
+    async ({ canonicalRequest }, committedRenderRequest) => {
+      // The row matches only while its request is the committed one, so a row read with the results of another
+      // request than its own reads another answer.
+      const page = canonicalRequest === committedRenderRequest;
+      evaluated.push(page ? 'page' : 'render');
+      return { records: [{
+        recordKey: 'record-1', matches: [page ? ['biological-feature-1'] : []], priorities: [page ? [0] : []]
+      }] };
+    },
+    () => {
+      if (windowRule) windowReads.push(ruleMatcher([windowRule]).firstIfKnown(state.extractedFeatures.value[0]));
+    }
+  );
   try {
     await generate('row-stroke-1');
     const previous = state.extractedFeatures.value;
@@ -4758,6 +4782,38 @@ test('a Generate with a Legend row stroke prepares the rule matches of the catal
   } finally {
     drawing.manualSpecificRules.splice(0);
     delete drawing.legendStrokeOverrides['Audit row'];
+  }
+});
+
+// OV-4602: an edit the user made before Generate may still wait for its rule
+// matches (the first evaluation after a Session Load boots the Worker) and
+// land while Generate prepares its own. Generate then prepares again from the
+// edited drawing and draws it; it does not end as 'stale' with nothing drawn.
+test('a Generate whose rule preparation an earlier edit lands during prepares again and draws (OV-4602)', async () => {
+  /** @type {(() => void)[]} */
+  const held = [];
+  let hold = false;
+  const { drawing, startGenerate, generate } = linearRuleGenerateRunner(async ({ rules }) => {
+    if (hold) await new Promise((resolve) => { held.push(() => resolve(undefined)); });
+    return { records: [{
+      recordKey: 'record-1', matches: rules.map(() => ['biological-feature-1']), priorities: rules.map(() => [0])
+    }] };
+  });
+  try {
+    await generate('pending-edit-1');
+    drawing.manualSpecificRules.splice(0, drawing.manualSpecificRules.length,
+      { feat: 'CDS', qual: 'product', val: 'pending', color: '#2266aa', cap: 'Pending row' });
+    hold = true;
+    const run = startGenerate('pending-edit-2');
+    while (held.length === 0) await new Promise((resolve) => { setImmediate(resolve); });
+    hold = false;
+    // The earlier edit lands: a Legend row color the rule inputs include.
+    drawing.legendColorOverrides['Pending row'] = '#123456';
+    held.splice(0).forEach((release) => release());
+    assert.deepEqual(await run, { status: 'ok' }, JSON.stringify(state.errorLog.value));
+  } finally {
+    drawing.manualSpecificRules.splice(0);
+    delete drawing.legendColorOverrides['Pending row'];
   }
 });
 
