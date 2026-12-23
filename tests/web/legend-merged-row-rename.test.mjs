@@ -72,7 +72,9 @@ const HMMT = {
 // rows from the Legend owner's preparation, one History step, `afterCommit`), as the app wires it, not a recorder of
 // what the build returns; `orderEdited`: the Legend order is the user's (a Legend order edit lists the rows).
 const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, fixture = HMMT, realCommit = false, orderEdited = false } = {}) => {
-  const { rules, order } = fixture;
+  // A copy of the fixture's rules: a commit writes the drawing's rules in place, and the next test starts from the fixture.
+  const { order } = fixture;
+  const rules = fixture.rules.map((rule) => ({ ...rule }));
   const svg = svgOf(fixture.rows);
   const entries = fixture.entries;
   const featureList = ref(fixture.features());
@@ -128,6 +130,7 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
     effectiveLegendCaptions: () => (feature) => feature.legendCaption,
     getLegendRowRules: (_drawing, key) => legendRowRules(key, legendRows()),
     otherLegendRowType: realOwner ? realOwner.otherLegendRowType : () => null,
+    ...(realOwner ? { legendEntryName: realOwner.legendEntryName } : {}),
     getFeatureQualifier: (feature) => ({ qual: 'hash', val: feature.svg_id }),
     findFeaturesWithSameDisplayedLabel: () => [], findFeaturesWithSameIndividualLabel: () => [],
     getDisplayedFeatureLabel: (feature) => feature.product, getIndividualFeatureLabel: (feature) => feature.product,
@@ -141,7 +144,7 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
 };
 
 // The rule owner over the editor's own state, with a real preparation, the Legend owner's preparation of the rows a
-// commit draws, and a History that records each step it takes (`steps`: its label, and whether it changed the rules).
+// commit draws, the Legend owner's row names, and a History that records each step it takes (`steps`: its label, and whether it changed the rules).
 const realRuleOwner = (state, svg, steps) => {
   Object.assign(state, { svgResultIdentity: ref(null), mode: ref('circular'), labelReflowProcessing: ref(false), newSpecRule: {},
     specificRulePresets: [], selectedSpecificPreset: ref(''), specificRulePresetLoading: ref(false), editableLabels: ref([]) });
@@ -149,16 +152,19 @@ const realRuleOwner = (state, svg, steps) => {
   const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state, evaluate: catalogRulesOver(rows),
     synthesize: synthesisOver(rows) });
   const legend = createLegendEntryActions({ state, readLegendRowColors: (drawing) => displayedLegendRowColors(state, drawing, []) });
+  legend.readLegendRowNames();
   const transact = async (label, commit) => {
     const before = JSON.stringify(state.activeDrawing().manualSpecificRules);
     const outcome = await commit();
     steps.push({ label, outcome: outcome !== false, rulesChanged: before !== JSON.stringify(state.activeDrawing().manualSpecificRules) });
     return outcome;
   };
-  return createFeatureRuleActions({ state, ref, computed: (get) => ({ get value() { return get(); } }), watch: () => () => {},
+  const owner = createFeatureRuleActions({ state, ref, computed: (get) => ({ get value() { return get(); } }), watch: () => () => {},
     nextTick: async () => {}, ...ruleOwnerPorts(preparation), prepareFileLegendEntries: legend.prepareFileLegendEntries,
     moveLegendRecords: () => assert.fail('no row moves'), runUndoable: transact, runUndoableCheckpoint: transact,
     projectPaletteAndRules: () => true, ports: { requestAutomaticRerender: () => true } });
+  // The Legend owner's name of a listed row, as the app wires it: the displayed Result's drawn name (V-OD27).
+  return { ...owner, legendEntryName: legend.legendEntryName };
 };
 
 // Every member takes the name: the `*` rule's copy for CDS (Q5 (i)) and the literal rule; the tRNA row keeps the `*` rule.
@@ -467,5 +473,19 @@ test('OV-4601: a Merge of a merged row whose shown row is the "other" row into a
   await editor.actions.handleLegendRenameChoice('merge');
   assert.equal(editor.errorLog.value, null);
   assert.deepEqual(await drawnBy(editor), editor.featureList.value.map(() => [RED, 'Leucine']), 'every tRNA feature draws in "Leucine"');
+  assert.deepEqual(editor.steps.map(({ outcome, rulesChanged }) => [outcome, rulesChanged]), [[true, true]], 'one History step of the Merge');
+});
+
+// R6A's target side: a rename of another tRNA row ("Leucine") onto that merged row, whose shown row is the "other" row,
+// offers the Merge: the target's feature types are those of every row it stands for (`renamedRowFeatures`), tRNA, as
+// the source side reads them; not none, as for an "other" row alone (D-23). After the Merge the "Leucine" feature draws
+// in the merged row's name and color.
+test('a rename onto a merged row whose shown row is the "other" row offers the Merge and takes the merged row', async () => {
+  const editor = editorOf({ fixture: OTHER_SHOWN, realCommit: true, orderEdited: true, rowNamed: (name) => (name === 'tRNA' ? 'other tRNAs' : null) });
+  await editor.actions.renameLegendEntry(0, 'tRNA');
+  assert.deepEqual([editor.legendRenameDialog.mode, editor.legendRenameDialog.mergeAvailable], ['target', true], 'the Merge is offered');
+  await editor.actions.handleLegendRenameChoice('merge');
+  assert.equal(editor.errorLog.value, null);
+  assert.deepEqual(await drawnBy(editor), [[TRNA, 'tRNA'], [TRNA, 'tRNA'], [TRNA, 'tRNA'], null, null], 'the "Leucine" feature joins "tRNA"');
   assert.deepEqual(editor.steps.map(({ outcome, rulesChanged }) => [outcome, rulesChanged]), [[true, true]], 'one History step of the Merge');
 });

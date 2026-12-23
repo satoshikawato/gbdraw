@@ -1273,7 +1273,7 @@ export const createFeatureColorActions = ({
       caption: group ? group.name : legendEntryName(targetRow),
       color: group ? group.color : String((deletedTarget
         ? displayedLegendRowColors(state, drawing, readDrawnTracks()).deleted(deletedTarget) : listedRowColor(drawing, listedTarget)) || ''),
-      types: otherLegendRowType(legendEntryKey(targetRow)) === null ? featureTypes(legendRowFeatures(legendEntryKey(targetRow))) : new Set(),
+      types: featureTypes(renamedRowFeatures(legendRowDrawers(drawing, legendEntryKey(targetRow)), otherLegendRowType(legendEntryKey(targetRow)) !== null, legendRowFeatures)),
       ruleOnly: false
     } : targetGroup && { key: null, caption: targetGroup.name, color: targetGroup.color, types: new Set(targetGroup.types), ruleOnly: true };
     const featureOrRuleRename = features.length > 0 || ofLegendRow(getCurrentSvg(), request.sourceKey, getLegendRowRules.bind(null, drawing)).length > 0;
@@ -1281,9 +1281,12 @@ export const createFeatureColorActions = ({
     // one type and the type is the same. A row without features (GC content,
     // GC skew), rows of different types, and a row that spans several types
     // offer Keep both and Cancel only. The types are those of the features
-    // that take each row's caption, as the live editor knows them. A type's
-    // "other" row (`other proteins`), which the drawing names, has none: it
-    // is not merged into, as its rename is a name change only (D-23). A
+    // that take each row's caption, as the live editor knows them; a row's are
+    // those its rename takes (`renamedRowFeatures`), the source's and the
+    // target's alike: a type's "other" row (`other proteins`), which the
+    // drawing names, has none and is not merged into, as its rename is a name
+    // change only (D-23), unless a rule row merged into it makes it the shown
+    // row of a rule row (OV-4600, OV-4601). A
     // color-rule group that draws no row has the types of its rules. A picked
     // group takes each type one of its rules is for, whatever its row draws:
     // the popup lists it for that type, and every listed group can be joined.
