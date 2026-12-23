@@ -2281,6 +2281,20 @@ _REGION_CASES = {
                                            (3000, 3300, "photosystem II protein D1", 1)),
                                           ((1790, 1810, "A long region label here0", {"label_offset": 36}),
                                            (1430, 1450, "Ra label1", {"label_offset": 12})), 10.0),
+    # Six region labels around 820-1250; a later try is kept with more region label overlaps than an earlier
+    # refused try has.
+    "kept_after_fewer_refused": (((500, 515, "tRNA-Pro with a long product name 0", 1),
+                                  (625, 640, "NADH dehydrogenase subunit 4L 1", -1), (650, 665, "cytochrome b 2", -1),
+                                  (900, 915, "tRNA-Pro with a long product name 3", -1),
+                                  (1025, 1040, "NADH dehydrogenase subunit 4L 4", 1),
+                                  (2325, 2340, "tRNA-Leu with a long product name 5", 1),
+                                  (3000, 3300, "photosystem II protein D1", 1)),
+                                 ((1130, 1150, "Region B with a very long label0", {"label_offset": 45}),
+                                  (820, 840, "A long region label here1", {"label_offset": 12}),
+                                  (950, 970, "Ra label2", {"label_offset": 45}),
+                                  (820, 840, "Region B with a very long label3", {"label_offset": 24}),
+                                  (1030, 1050, "A long region label here4", {"label_offset": 0}),
+                                  (1230, 1250, "Rc5", {"label_offset": 36})), 10.0),
     # Four region labels around 2120-2340; a retry two rows taller than the first figure is kept.
     "kept_two_rows_taller": (((675, 690, "cytochrome b 0", 1), (975, 990, "tRNA-Ser long name 1", 1),
                               (1250, 1265, "NADH dehydrogenase subunit 4L 2", 1),
@@ -2940,6 +2954,21 @@ def test_a_request_measures_the_backing_where_its_letters_meet_only_a_leader_the
     view_box = re.search(r'viewBox="([^"]+)"', svg)
     assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(313.507, abs=0.01)
     assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_kept_try_gives_way_to_an_earlier_refused_try_with_fewer_region_label_overlaps() -> None:
+    """The first try leaves two region label overlaps and is refused (379.18); a later try clears the labels that
+    asked for room and is kept, but six region labels overlap there (346.3435). A kept try is drawn only when no
+    earlier try that may be drawn has fewer region label overlaps, so the first try is drawn, and warned."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, _messages = _region_case("kept_after_fewer_refused", style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(379.18, abs=0.01)
+    report = label_fit_report(drawing)
+    assert report is not None and sum(record.fit.region_overlaps for record in report.records) == 2
 
 
 def test_a_move_past_region_labels_is_requested_of_the_label_only_where_its_backing_would_not_clear() -> None:
