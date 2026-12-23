@@ -1671,6 +1671,25 @@
    "name": "OV-4638: a file of only comments and blank lines holds no annotations",
    "text": "# set_id\tid\tmark\tstart\tend\n\n \t\n﻿# note\n",
    "rows": []
+  },
+  {
+   "table": "default-colors",
+   "name": "OV-4639: in a Session 31-39 repair a row whose type starts with [ is read as a row",
+   "text": "[x]\tred\ntRNA\tblue\n",
+   "legacyRows": true,
+   "rows": [
+    "[x]",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "OV-4639: in a Session 31-39 repair a row whose type starts with [ and whose color is invalid is listed, as any row",
+   "text": "[x]\tnotacolor\nCDS\tred\n",
+   "legacyRows": true,
+   "rows": [
+    "CDS"
+   ]
   }
  ]
 }

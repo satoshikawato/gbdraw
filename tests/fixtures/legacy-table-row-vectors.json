@@ -1,5 +1,5 @@
 {
-  "description": "Sessions 31-39 stored the Default colors, Label whitelist and Qualifier priority tables as their Web writer wrote them, before cell values were normalized. Read from such a Session, each `text` reads as `repairedText` (the current writer's rows; a comment, blank or, for Default colors, `[` line is kept, a dropped row becomes a blank line) and lists `repairs` by 1-based line. A Default colors row whose color is outside the Default colors forms (tests/fixtures/default_color_domain.json) is dropped and listed as `invalid` (OV-272); a color name reads as its hex in the Web (OV-160). Readers: gbdraw/web/js/services/file-imports.js (`legacyRows`) and gbdraw/io/table_text.py (`repair_legacy_table_text`). `valid` reads the same with and without the repair (OV-40, OV-148).",
+  "description": "Sessions 31-39 stored the Default colors, Label whitelist and Qualifier priority tables as their Web writer wrote them, before cell values were normalized. Read from such a Session, each `text` reads as `repairedText` (the current writer's rows; a comment or blank line is kept, a dropped row becomes a blank line) and lists `repairs` by 1-based line. A Default colors row whose color is outside the Default colors forms (tests/fixtures/default_color_domain.json) is dropped and listed as `invalid` (OV-272); a color name reads as its hex in the Web (OV-160). Readers: gbdraw/web/js/services/file-imports.js (`legacyRows`) and gbdraw/io/table_text.py (`repair_legacy_table_text`). `valid` reads the same with and without the repair (OV-40, OV-148).",
   "cases": [
     {
       "name": "Label whitelist",
@@ -68,8 +68,12 @@
       "table": "default-colors",
       "columns": 2,
       "text": "feature_type\tcolor\n# note\n[palette]\nCDS\t#54bcf8\ntRNA\tred\t\nrRNA\n\tblue\nmisc_RNA\tnot-a-color\nmisc_feature\tcurrentColor\nncRNA\trgb(1, 2, 3)\n",
-      "repairedText": "feature_type\tcolor\n# note\n[palette]\nCDS\t#54bcf8\ntRNA\tred\n\n\n\n\nncRNA\trgb(1, 2, 3)\n",
+      "repairedText": "feature_type\tcolor\n# note\n\nCDS\t#54bcf8\ntRNA\tred\n\n\n\n\nncRNA\trgb(1, 2, 3)\n",
       "repairs": [
+        {
+          "row": 3,
+          "repair": "dropped"
+        },
         {
           "row": 5,
           "repair": "joined"
