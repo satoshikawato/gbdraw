@@ -93,7 +93,7 @@ test('Add files: a drop of several files is one card each and one undo; GFF3 + F
   // D-158: the name is the visible label; the second line is its description.
   const zone = addZone(page).getByRole('button', { name: 'Add GenBank/DDBJ files', exact: true });
   await expect(zone).toContainText('Add GenBank/DDBJ files');
-  await expect(zone).toHaveAccessibleDescription('Choose several or drop them here.');
+  await expect(zone).toHaveAccessibleDescription('Choose several, or drop files or a folder here.');
   const dropped = await page.evaluateHandle((files) => {
     const transfer = new DataTransfer();
     files.forEach(([name, text]) => transfer.items.add(new File([text], name, { type: 'text/plain' })));

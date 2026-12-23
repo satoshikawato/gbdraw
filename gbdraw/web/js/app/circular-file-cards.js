@@ -8,7 +8,7 @@
 // (app/circular-record-controls.js), passed as ports; this owner writes no
 // drawing.
 import { circularSlotFileKind } from '../services/drawing/inputs.js';
-import { circularSourceInputs, inputTypeSpec } from '../services/input-types.js';
+import { circularSourceInputs, inputTypeFileNames, inputTypeSpec } from '../services/input-types.js';
 import { formatRecordLength } from '../services/record-options.js';
 import { errorText } from '../utils/error-text.js';
 import { t, tm, tn } from '../utils/i18n.js';
@@ -59,6 +59,7 @@ const { computed, reactive } = window.Vue;
  *   its kind, as the empty list's two uploaders offered them); none once a card shows, whose own uploaders offer
  *   them, so the zone lists no file already in the list.
  * @property {string} accept
+ * @property {readonly string[]} folderNames The file name ends a dropped folder's files are added by.
  */
 const COMMON_ACCEPT = '.txt,text/plain,text/*,.gz,application/gzip';
 /** @type {Readonly<Record<InputType, { label: () => string, accept: string }>>} */
@@ -94,7 +95,10 @@ export const createCircularFileCards = ({
     const drawing = shownDrawingOfMode('circular');
     const inputType = drawing ? drawing.inputType.value : 'gb';
     const zone = ADD_ZONES[inputType];
-    return { label: zone.label(), accept: zone.accept, fileKinds: drawing && drawing.circularSources.length ? [] : fileKindsOf(inputType) };
+    return {
+      label: zone.label(), accept: zone.accept, folderNames: inputTypeFileNames(inputType),
+      fileKinds: drawing && drawing.circularSources.length ? [] : fileKindsOf(inputType)
+    };
   });
   /** @type {{ readonly value: CircularFileCardView[] }} */
   const cards = computed(() => {

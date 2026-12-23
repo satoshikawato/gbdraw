@@ -150,3 +150,72 @@ for (const mode of ['circular', 'linear']) {
     await expect(skipped).toHaveCount(0);
   });
 }
+
+// The uploader's other folder-drop branches, on the Circular zone: a folder that cannot be read and a folder with
+// none of the zone's files each say so in the one line, and another input type's zone clears it; a drop made while a
+// folder is still being read adds after that folder's files (drops add in drop order), also a script-made drop whose
+// items give no entry, and that drop clears the line.
+test('circular Add files: an unread or empty folder says so; drops add in drop order', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openApp(page);
+  const zone = addZone(page);
+  await expect(zone).toBeVisible();
+  // A folder whose list cannot be read and a folder with only a dotfile and no GenBank file.
+  await zone.evaluate((element) => {
+    const folder = (name, readEntries) => ({ isFile: false, isDirectory: true, name, createReader: () => ({ readEntries }) });
+    const dotfile = { isFile: true, isDirectory: false, name: '.DS_Store', file: (resolve) => resolve(new File([''], '.DS_Store')) };
+    let read = false;
+    const unread = folder('locked', (resolve, reject) => reject(new DOMException('not readable', 'NotReadableError')));
+    const empty = folder('empty', (resolve) => { const batch = read ? [] : [dotfile]; read = true; resolve(batch); });
+    const pseudo = (name) => new File([], name);
+    const event = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'dataTransfer', {
+      value: {
+        types: ['Files'],
+        files: [pseudo('locked'), pseudo('empty')],
+        items: [unread, empty].map((entry) => ({ kind: 'file', type: '', getAsFile: () => pseudo(entry.name), webkitGetAsEntry: () => entry }))
+      }
+    });
+    element.dispatchEvent(event);
+  });
+  const line = page.locator('[data-setting=inputs] [data-file-drop-skipped]');
+  await expect(line).toHaveText('The dropped folder could not be read. No GenBank/DDBJ files at the top level of the dropped folder.');
+  await expect(line).toHaveAttribute('role', 'status');
+  await expect(zone).toHaveAccessibleDescription(/could not be read/);
+  await expect(cards(page, 'circular')).toHaveCount(0);
+  // Another input type's zone names other files: the line goes.
+  await page.locator('[data-setting=inputs]').getByLabel('GFF3 + FASTA', { exact: true }).check();
+  await expect(line).toHaveCount(0);
+  await page.locator('[data-setting=inputs]').getByLabel('GenBank', { exact: true }).check();
+  await expect(zone).toBeVisible();
+
+  const genbank = await readFile(BGC[1], 'utf8');
+  const looseText = await readFile(small, 'utf8');
+  await zone.evaluate((element, { genbank: folderText, loose }) => {
+    const drop = (transfer) => {
+      const event = new Event('drop', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: transfer });
+      element.dispatchEvent(event);
+    };
+    const file = new File([folderText], 'isolate1.gbk', { type: 'text/plain' });
+    const entry = { isFile: true, isDirectory: false, name: file.name, file: (resolve) => resolve(file) };
+    // The folder's entries come late, after the second drop below has been made.
+    const folder = {
+      isFile: false,
+      isDirectory: true,
+      name: 'strains',
+      createReader() {
+        let read = false;
+        return { readEntries: (resolve) => { const batch = read ? [] : [entry]; read = true; setTimeout(() => resolve(batch), 200); } };
+      }
+    };
+    const pseudoFile = new File([], 'strains');
+    drop({ types: ['Files'], files: [pseudoFile], items: [{ kind: 'file', type: '', getAsFile: () => pseudoFile, webkitGetAsEntry: () => folder }] });
+    // A drop a script makes: its items give no entry, so the File itself is added.
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([loose], 'feature_location_search.gb', { type: 'text/plain' }));
+    drop(transfer);
+  }, { genbank, loose: looseText });
+  await expect.poll(() => cardNames(page, 'circular')).toEqual(['File 1: isolate1.gbk', 'File 2: feature_location_search.gb']);
+  await expect(line).toHaveCount(0);
+});
