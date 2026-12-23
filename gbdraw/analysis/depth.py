@@ -588,12 +588,12 @@ class _SummedRuns:
         if bool((lengths == 1).all()):
             # Each row covers one piece: the spread is the rows themselves.
             np.add.at(self.sums, first_piece, depths)
-            np.add.at(self.counts, first_piece, 1)
+            np.add.at(self.counts, first_piece, np.uint32(1))
             return
         for rows, within in _spread(lengths):
             pieces = first_piece[rows] + within
             np.add.at(self.sums, pieces, depths[rows])
-            np.add.at(self.counts, pieces, 1)
+            np.add.at(self.counts, pieces, np.uint32(1))
 
     def finish(self) -> tuple[DepthRuns, tuple[int, int]]:
         # The means in place and which pieces a row covers: the counts are not held beside the stored values.
