@@ -201,21 +201,44 @@ export const savedSpecificRules = (rules, typeColors) => {
 export const featureColorEditColor = (edit) => (
   edit && typeof edit === 'object' && Object.hasOwn(edit, 'color') ? /** @type {{ color?: unknown }} */ (edit).color : edit
 );
-// Per-feature color edits as a saved Session is read: an older build wrote a
-// rule's rewritten caption into the edits of the features the rule colored,
-// so an edit's caption is read as its rule's is, by the edit's own color.
+/**
+ * The color rules a saved drawing was saved with, unread, and the type colors
+ * `savedSpecificRules` reads them in (none for an imported file), by which the
+ * drawing's per-feature color edits are read (`savedFeatureColorEdits`).
+ * @typedef {{
+ *   readonly rules: readonly { readonly feat?: unknown, readonly qual?: unknown, readonly cap?: unknown, readonly color?: unknown }[],
+ *   readonly typeColors?: () => readonly FeatureTypeColors[]
+ * }} SavedRuleReading
+ */
+// Per-feature color edits as a saved Session is read, with the rules it was
+// saved with: an older build wrote a rule's rewritten caption into the edits of
+// the features the rule colored, so an edit's caption is read as its rule's is,
+// by the edit's own color. An edit in the Legend group of a saved rule that the
+// rules' reading reads away (an older Reset fill color rule, read as the type
+// color value: `savedSpecificRules`) is read away with it, as a rule commit
+// writes no edit for a type color rule (`refreshFeatureOverrides`, OV-4523).
+// Edits of a drawing saved without rules of their group stay.
 /**
  * @param {unknown} edits Unvalidated: a map of no object is no edit, as its
  *   reader (`readFeatureColorEdits`) lists it (OV-866).
+ * @param {SavedRuleReading} [reading] The saved rules; none: every edit stays.
  * @returns {Record<string, unknown>}
  */
-export const savedFeatureColorEdits = (edits) => Object.fromEntries(Object.entries(isPlainObject(edits) ? edits : {}).map(
-  /** @param {[string, unknown]} entry @returns {[string, unknown]} */ ([key, edit]) => {
-  if (!edit || typeof edit !== 'object' || typeof (/** @type {{ caption?: unknown }} */ (edit)).caption !== 'string') return [key, edit];
-  const { caption, color } = /** @type {{ caption: string, color?: unknown }} */ (edit);
-  const read = savedRuleCaption(caption, color);
-  return [key, read === caption ? edit : { ...edit, caption: read }];
-}));
+export const savedFeatureColorEdits = (edits, { rules, typeColors } = { rules: [] }) => {
+  const saved = rules.filter(isPlainObject);
+  const read = savedSpecificRules(saved, typeColors);
+  /** @param {Pick<SpecificColorRule, 'cap' | 'color'>} group */
+  const readAway = (group) => saved.some((rule) => inRuleGroup({ cap: savedRuleCaption(String(rule.cap ?? ''), rule.color), color: String(rule.color ?? '') }, group))
+    && !read.some((rule) => inRuleGroup(group, rule));
+  return Object.fromEntries(Object.entries(isPlainObject(edits) ? edits : {}).flatMap(
+    /** @param {[string, unknown]} entry @returns {[string, unknown][]} */ ([key, edit]) => {
+    if (!edit || typeof edit !== 'object' || typeof (/** @type {{ caption?: unknown }} */ (edit)).caption !== 'string') return [[key, edit]];
+    const { caption, color } = /** @type {{ caption: string, color?: unknown }} */ (edit);
+    const readCaption = savedRuleCaption(caption, color);
+    if (readAway({ cap: readCaption, color: String(color ?? '') })) return [];
+    return [[key, readCaption === caption ? edit : { ...edit, caption: readCaption }]];
+  }));
+};
 
 /**
  * A displayed feature as the allocation reads it: its type and the fill Python

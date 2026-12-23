@@ -403,7 +403,7 @@ export const buildLosatExecutionData = () => cloneJsonData(Object.fromEntries(
 /** @import { DrawingId, DrawingIdentity } from './drawing-view.js' */
 /** @import { CanonicalRenderEnvelope, RequestRecordDisplayRow, ResourceTexts } from './session-request.js' */
 /** @import { AddedResource, DerivedRegionDrawing, PastedRecords } from '../contracts/locate.generated.js' */
-/** @import { DrawingResults, SpecificColorRule } from './specific-color-rules.js' */
+/** @import { DrawingResults, SavedRuleReading, SpecificColorRule } from './specific-color-rules.js' */
 /** @import { RecordDisplayDraft } from './record-display-model.js' */
 /** @import { SessionChecked46 } from '../contracts/session.generated.js' */
 /** @import { DroppedRuleRowRecord, LegendRuleRowRekey, ModeScopedUpgrade, Session51, SessionDrawing51, SourceFacts } from './session-drawings-upgrade.js' */
@@ -1807,13 +1807,15 @@ const unmanagedConfigValidationOf = (mode, storedConfig, storedRequest) => (
  * @param {DrawingState} drawing
  * @param {'circular' | 'linear'} mode
  * @param {Record<string, any>} slice Its `editorState` is read already (`normalizeEditorStateData`, with the rule rows re-keyed).
- * @param {{ projectedConfig?: Record<string, any> | null, resolveTrackPlacements?: boolean, applyCanvasPadding?: boolean }} [options]
+ * @param {{ projectedConfig?: Record<string, any> | null, resolveTrackPlacements?: boolean, applyCanvasPadding?: boolean,
+ *   ruleReading?: SavedRuleReading }} [options]
  *   `applyCanvasPadding: false` leaves the padding to the caller (Load pads the shown Result after it mounts).
- *   Per-feature color edits are read as the rules are (`savedFeatureColorEdits`).
+ *   Per-feature color edits are read as the rules are, with the rules the drawing was saved with (`ruleReading`,
+ *   `savedFeatureColorEdits`; none for a style copy).
  * @returns {DrawingAlignment} The alignment the drawing's draft holds, which the caller installs.
  */
 const applyModeSliceData = (drawing, mode, slice, {
-  projectedConfig = null, resolveTrackPlacements = true, applyCanvasPadding = true
+  projectedConfig = null, resolveTrackPlacements = true, applyCanvasPadding = true, ruleReading
 } = {}) => {
   const config = overlayModeSliceConfig(projectedConfig ? { mode, config: projectedConfig } : null, slice.config);
   // A draft Load read from a request holds the records its File cards name (`recordsNamed`), which no Session slice
@@ -1821,7 +1823,7 @@ const applyModeSliceData = (drawing, mode, slice, {
   if (isPlainObject(slice.config) && Object.hasOwn(slice.config, 'recordsNamed')) config.recordsNamed = slice.config.recordsNamed;
   if (Object.keys(config).length) applyConfigData(drawing, config, { resolveTrackPlacements });
   const features = isPlainObject(slice.features) ? slice.features : {};
-  applyDrawingFeatureData(drawing, { ...features, featureColorOverrides: savedFeatureColorEdits(features.featureColorOverrides) });
+  applyDrawingFeatureData(drawing, { ...features, featureColorOverrides: savedFeatureColorEdits(features.featureColorOverrides, ruleReading) });
   const editorState = slice.editorState;
   applyDrawingEditorData(drawing, editorState);
   const ui = isPlainObject(slice.ui) ? slice.ui : {};
@@ -3474,7 +3476,7 @@ export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sou
   const edits = normalizeEditorStateData(isPlainObject(slice?.editorState) ? slice.editorState : {});
   const kept = normalizeEditorStateData(isPlainObject(setEditorState) ? /** @type {Record<string, any>} */ (setEditorState) : {});
   return {
-    featureColorOverrides: savedFeatureColorEdits(cloneJsonObject(slice?.features?.featureColorOverrides)),
+    featureColorOverrides: savedFeatureColorEdits(cloneJsonObject(slice?.features?.featureColorOverrides), { rules, typeColors }),
     featureStrokeOverrides: edits.featureStrokes.overrides,
     legendEntries: [...edits.legend.entries, ...edits.legend.dormantEntries],
     legendColorOverrides: edits.legend.colorOverrides,
@@ -6084,8 +6086,10 @@ const loadedDrawingPlan = (document) => drawingPlanOf(document.drawings.map(({ i
  * @typedef {Readonly<{ slice: Readonly<Record<string, any>>, at: string }>} LoadedDraftPart
  */
 /**
- * One drawing's draft as Load read it: its settings and its editor edits.
- * @typedef {Readonly<{ config: ReturnType<typeof overlayModeSliceConfig>, editorState: ReturnType<typeof normalizeEditorStateData> }>} LoadedDraft
+ * One drawing's draft as Load read it: its settings, its editor edits, and the
+ * color rules it was saved with, by which its per-feature color edits are read.
+ * @typedef {Readonly<{ config: ReturnType<typeof overlayModeSliceConfig>, editorState: ReturnType<typeof normalizeEditorStateData>,
+ *   ruleReading: SavedRuleReading }>} LoadedDraft
  */
 /**
  * A drawing's draft part of its Session 51 entry: its `config` and
@@ -7403,7 +7407,10 @@ const readStoredDrawingDraft = async (view, repairs) => {
   config = older.config;
   // A caption an older build saved with its own rule's color ID is read without it (PD-OI-042 scenario revision 2),
   // and a rule an older Reset fill color wrote as the type color value, by the drawing's type colors.
-  if (Array.isArray(config.rules)) config.rules = savedSpecificRules(config.rules, storedSliceTypeColors({ config, set: view.set }));
+  // The per-feature color edits are read with the rules as saved (`savedFeatureColorEdits`).
+  const typeColors = storedSliceTypeColors({ config, set: view.set });
+  const ruleReading = { rules: Array.isArray(config.rules) ? config.rules : [], typeColors };
+  if (Array.isArray(config.rules)) config.rules = savedSpecificRules(config.rules, typeColors);
   // A Linear drawing's files hold its record rows, a Circular drawing's its conservation rows.
   if (mode === 'linear') config = withBoundLinearRecordsOff(config, files.linearSeqs);
   else {
@@ -7438,7 +7445,7 @@ const readStoredDrawingDraft = async (view, repairs) => {
       mode, configOverrides: savedOverrides, source: 'draft'
     }, `${pathIn(at, 'config')}.unmanagedConfigOverrides`, repairs);
   }
-  return { draft: { config, editorState: loadedEditorState }, settings };
+  return { draft: { config, editorState: loadedEditorState, ruleReading }, settings };
 };
 /**
  * One loaded drawing's install (`installStoredDrawing`): its input type, its
@@ -7467,7 +7474,10 @@ const readStoredDrawingDraft = async (view, repairs) => {
  */
 const installStoredDrawing = (drawing, { inputType, slice, draft, resolveTrackPlacements, applyCanvasPadding, requestLayout }) => {
   INPUTS_SLICE.install(drawing.slices.inputs, { inputType });
-  const alignment = applyModeSliceData(drawing, drawing.mode, { ...slice, ...draft }, { resolveTrackPlacements, applyCanvasPadding });
+  const { ruleReading, ...drafted } = draft;
+  const alignment = applyModeSliceData(drawing, drawing.mode, { ...slice, ...drafted }, {
+    resolveTrackPlacements, applyCanvasPadding, ruleReading
+  });
   if (!requestLayout || isPlainObject(slice.ui?.layoutPreferences)) return alignment;
   SETTINGS_SLICE.install(drawing.slices.settings, { layoutPreferences: normalizeLayoutPreferences({
     ...cloneJsonData(drawing.layoutPreferences),
@@ -9232,6 +9242,7 @@ const importSessionDocument = async (e, options = {}) => {
         features: recovery.recoveredFeatureState
           ? { ...features, featureColorOverrides: recovery.recoveredFeatureState.featureColorOverrides } : features,
         config: draft.config,
+        ruleReading: draft.ruleReading,
         editorState: recovery.migratedEditorState
           ? { ...draft.editorState, featureStrokes: normalizeEditorStateData(recovery.migratedEditorState).featureStrokes }
           : draft.editorState

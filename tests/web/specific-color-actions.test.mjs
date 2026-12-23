@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import {
   colorRuleLegendGroups, diffLegendIntents, joinedGroupColor, joinedRuleColor, legendRowRules, retiredRuleRows,
   prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleLegendCaptions, savedResetTypeColors,
-  savedRuleCaption, savedSpecificRules, specificRuleHasQualifier, captionedRuleRows, ruleRowId,
+  savedFeatureColorEdits, savedRuleCaption, savedSpecificRules, specificRuleHasQualifier, captionedRuleRows, ruleRowId,
   resultLegendRowContexts, resultsRuleRowKeys
 } from '../../gbdraw/web/js/services/specific-color-rules.js';
 import { isTypeColorValue } from '../../gbdraw/web/js/utils/color-utils.js';
@@ -509,10 +509,11 @@ test('a feature with only a color edit of a caption written in two colors belong
 // A feature that a captioned rule matches and whose color edit names another
 // row: Python ranks the edit's `hash` rule above a qualifier rule whatever the
 // table order (`iter_specific_color_rules`), so it draws the feature in the
-// edit's row (tests/test_specific_color_captions.py), and so does the editor. An edit
-// that no rule draws (its `hash` rule gone, as an older Session keeps it) names its
-// own row: the compile puts the feature there (`drawnFeatureRowKeys`, `editLegendRow`),
-// and the editor reads the compile's row (OV-4521), not the matching rule's.
+// edit's row (tests/test_specific_color_captions.py), and so does the editor. Once the
+// user deletes the `hash` rule, the commit rewrites the edit to the rule that still
+// matches (`refreshFeatureOverrides`), and Python and the editor (the compile's row,
+// OV-4521) put the feature in that rule's row; no edit keeps a row no rule draws
+// (Load reads an older Reset rule's edit away with its rule, OV-4523).
 test('a color edit over a matching captioned rule puts its feature in the row Generate draws it in', async () => {
   const s = setup();
   const feature = {
@@ -531,9 +532,10 @@ test('a color edit over a matching captioned rule puts its feature in the row Ge
   assert.equal(s.actions.getEffectiveLegendCaption(feature), editRow);
 
   assert.equal(await s.actions.commitSpecificRules(() => [{ ...ribosomal }]), true);
-  s.state.featureColorOverrides[key] = { color: '#00bb00', caption: 'Edited' };
-  s.state.svgContainer = mounted([['rule:["CDS","product","ribosomal"]', '#aa0000'], ['Edited', '#00bb00']]);
-  assert.equal(s.actions.getEffectiveLegendCaption(feature), 'Edited');
+  assert.deepEqual(s.state.featureColorOverrides[key], { color: '#aa0000', caption: 'Ribosomal' });
+  const ribosomalRow = 'rule:["CDS","product","ribosomal"]';
+  s.state.svgContainer = mounted([[ribosomalRow, '#aa0000']]);
+  assert.equal(s.actions.getEffectiveLegendCaption(feature), ribosomalRow);
 });
 
 // OV-308 (OV-306 on the commit path): Python draws no row for a feature type
@@ -2299,6 +2301,23 @@ test('a 0.14.5 palette row is a color a saved reset rule may have been written i
   assert.deepEqual(savedResetTypeColors({ misc_feature: '#e3cfab' }, 'default'),
     [{ misc_feature: '#e3cfab' }, { misc_feature: '#d3d3d3', default: '#d3d3d3' }]);
   assert.deepEqual(savedResetTypeColors({ CDS: '#54bcf8' }, 'no such palette'), [{ CDS: '#54bcf8' }]);
+});
+// OV-4523: Load reads a feature's color edit with the rules it was saved with. An older Reset fill color wrote a
+// `hash` rule and its edit in the type's "other" row and color; the rule is read as the type color value, which no
+// edit goes with (`refreshFeatureOverrides`), so its edit is read away and the feature stays in the row Python draws
+// it in. An edit of a kept rule's group, and an edit of a drawing saved without rules of its group, stay.
+test('Load reads a saved Reset fill color rule\'s feature edit away with its rule (OV-4523)', () => {
+  const reset = { feat: 'rRNA', qual: 'hash', val: '^f1@r1$', color: '#71ee7d', cap: 'other rRNAs' };
+  const kept = { feat: 'CDS', qual: 'hash', val: '^f2@r1$', color: '#aa0000', cap: 'Mine' };
+  const edits = {
+    'r1\u0000f1': { color: '#71ee7d', caption: 'other rRNAs' },
+    'r1\u0000f2': { color: '#aa0000', caption: 'Mine' },
+    'r1\u0000f3': { color: '#00bb00', caption: 'Own' }
+  };
+  const typeColors = () => [{ rRNA: '#71ee7d', CDS: '#54bcf8' }];
+  assert.deepEqual(Object.keys(savedFeatureColorEdits(edits, { rules: [reset, kept], typeColors })), ['r1\u0000f2', 'r1\u0000f3']);
+  assert.deepEqual(savedFeatureColorEdits(edits, { rules: [reset, kept] }), edits, 'an imported file reads no reset rule');
+  assert.deepEqual(savedFeatureColorEdits(edits), edits, 'no saved rules: every edit stays');
 });
 
 // OV-640 (D-15): a feature's row is read by its key (a rule row's selector id,
