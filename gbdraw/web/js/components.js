@@ -922,11 +922,12 @@ const dropNoteText = (found, name) => [
  * once they are read, and its line (`dropNote`) says what it skipped. A drop
  * that holds no folder, with no walk running, is one selection at once, as a
  * pick; else it adds after the drops before it, so drops add in drop order.
+ * Every selection goes through its `select`, which clears the line.
  * @param {FileUploaderProps} props
  * @param {{ readonly value: boolean }} uploadAvailable
- * @param {(files: File[], pickTop: null) => void} select
+ * @param {(files: (File | InputFileRef)[], pickTop: number | null) => void} store the uploader's store of a selection
  */
-const useFileDrop = (props, uploadAvailable, select) => {
+const useFileDrop = (props, uploadAvailable, store) => {
   const dragging = ref(false);
   const dropHintId = `file-drop-hint-${useId()}`;
   const dropNoteId = `file-drop-note-${useId()}`;
@@ -940,6 +941,11 @@ const useFileDrop = (props, uploadAvailable, select) => {
   onBeforeUnmount(() => { unmounted = true; });
   // Another input type's zone: the line named the files of the one before.
   watch(() => props.label, () => { dropNote.value = null; });
+  /** @param {(File | InputFileRef)[]} files @param {number | null} pickTop */
+  const select = (files, pickTop) => {
+    dropNote.value = null;
+    store(files, pickTop);
+  };
   /** @param {DragEvent} event */
   const dragOver = (event) => {
     if (!props.drop || !uploadAvailable.value || !event.dataTransfer?.types.includes('Files')) return;
@@ -975,7 +981,7 @@ const useFileDrop = (props, uploadAvailable, select) => {
     lastWalk = lastWalk.then(walk).catch(reportError);
     return undefined;
   };
-  return { dragging, dragOver, dropFiles, dropHintId, dropNote, dropNoteId, dropNoteLine };
+  return { dragging, dragOver, dropFiles, dropHintId, dropNoteId, dropNoteLine, select };
 };
 
 /**
@@ -1088,12 +1094,11 @@ export const FileUploader = {
     /**
      * Store a selection: the files an upload chose, or a Session file's ref
      * (a `multiple` uploader adds it to the ones it shows). One History step,
-     * as an upload.
+     * as an upload. A selection reaches it through `useFileDrop`'s `select`.
      * @param {(File | InputFileRef)[]} nextFiles
      * @param {number | null} pickTop the zone's viewport top at the pick, held after the selection (`holdZoneAt`)
      */
-    const select = (nextFiles, pickTop) => {
-      dropNote.value = null;
+    const store = (nextFiles, pickTop) => {
       startChosenFileWork(props, nextFiles);
       const update = () => {
         if (props.multiple) {
@@ -1119,13 +1124,13 @@ export const FileUploader = {
         update();
       }
     };
+    const { dragging, dragOver, dropFiles, dropHintId, dropNoteId, dropNoteLine, select } = useFileDrop(props, uploadAvailable, store);
     const handleFile = (/** @type {{ target: HTMLInputElement }} */ e) => {
       const busy = state.sessionOperationAvailability();
       if (busy) { e.target.value = ''; return busy; }
       select(Array.from(e.target.files || []), pickTopNow());
       e.target.value = '';
     };
-    const { dragging, dragOver, dropFiles, dropHintId, dropNote, dropNoteId, dropNoteLine } = useFileDrop(props, uploadAvailable, select);
     const chooseSessionFile = (/** @type {{ target: HTMLSelectElement }} */ e) => {
       const chosen = sessionFiles.value.find((/** @type {InputFileRef} */ ref) => ref.fileId === e.target.value);
       e.target.value = '';
