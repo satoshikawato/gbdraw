@@ -200,3 +200,66 @@ test('a color edit in a rule\'s caption and color puts a feature of no rule in t
   assert.equal(editLegendRow(named, rules), 'Mine');
   assert.equal(editLegendRow('#00ff00', rules), undefined, 'a bare color names no row');
 });
+
+// OV-4521: the Legend editor reads the row a feature is in from the compile's one decision
+// (`drawnFeatureRowKeys().keyOf`), not its own order of checks. A popup color edit in a caption and color no rule
+// draws ({caption Mine, #00ff00}) on a feature a captioned rule takes (Enz, CDS kinase) puts it in the edit's row for
+// the compile, so a stroke on "Mine" reaches it at Generate; the editor (its row count, the popup's Legend name, the
+// scope dialog) now puts it there too, where it used to count it in Enz's row.
+test('OV-4521: a named color edit on a feature a captioned rule takes puts it in one row for the editor and the compile', async () => {
+  const { drawnFeatureRowKeys } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
+  const { legendRowFeatureIds } = await import('../../gbdraw/web/js/services/legend-svg.js');
+  const { editLegendRow } = await import('../../gbdraw/web/js/app/candidate-render.js');
+  const { createRulePreparation } = await import('../../gbdraw/web/js/app/rule-matching.js');
+  const { createFeatureRuleActions } = await import('../../gbdraw/web/js/app/feature-editor/rule-actions.js');
+  const { featuresOfLegendRows } = await import('../../gbdraw/web/js/services/legend-svg.js');
+  const { withDrawings } = await import('./helpers/drawing-state.mjs');
+  const { ruleOwnerPorts } = await import('./helpers/rule-preparation-ports.mjs');
+  const ref = (value) => ({ value });
+  const ENZ = { feat: 'CDS', qual: 'product', val: '^kinase$', color: '#ff0000', cap: 'Enz' };
+  const features = [
+    { id: 'f_kin', svg_id: 'f_kin', type: 'CDS', qualifiers: { product: ['kinase'] } },
+    { id: 'f_kin2', svg_id: 'f_kin2', type: 'CDS', qualifiers: { product: ['kinase'] } },
+    { id: 'f_hyp', svg_id: 'f_hyp', type: 'CDS', qualifiers: { product: ['hypothetical'] } }
+  ];
+  const rules = [ENZ];
+  const featureColorOverrides = { f_kin: { color: '#00ff00', caption: 'Mine' } };
+  const state = withDrawings({
+    extractedFeatures: ref(features), biologicalFeatures: ref(features), manualSpecificRules: rules,
+    svgResultIdentity: ref('one'), legendEntries: ref([]), deletedLegendEntries: ref([]),
+    featureColorOverrides, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {},
+    addedLegendCaptions: ref(new Set()), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0)
+  });
+  const evaluate = async ({ features: asked, rules: read }) => {
+    const matches = asked.map((feature) => read.flatMap((rule, at) => (
+      rule.feat === feature.type && new RegExp(rule.val).test(String(feature.qualifiers?.[rule.qual]?.[0] ?? '')) ? [at] : [])));
+    return { matches, priorities: matches.map(() => read.map(() => 0)), winners: [] };
+  };
+  const preparation = createRulePreparation({ state, evaluate });
+  assert.equal(await preparation.prepare(rules), true);
+  Object.assign(state, {
+    files: { t_color: null }, originalLegendOrder: ref([]), svgContainer: ref(null), displayedResultMetadata: () => null
+  });
+  const actions = createFeatureRuleActions({
+    ref, computed: (get) => ({ get value() { return get(); } }), watch() {}, state, ...ruleOwnerPorts(preparation),
+    runUndoable: async (_, commit) => commit(), runUndoableCheckpoint: async (_, commit) => commit(),
+    prepareFileLegendEntries: async () => false, projectPaletteAndRules: () => true,
+    ports: { requestAutomaticRerender: () => true }, getCommittedRequest: () => null, isPatternEditAvailable: () => true
+  });
+  const editorRowOf = actions.effectiveLegendCaptions();
+  const compiled = drawnFeatureRowKeys({ rules, features, palette: FILLS.palette },
+    { editRowOf: (feature) => editLegendRow(featureColorOverrides[feature.svg_id], rules) });
+  const expected = { f_kin: 'Mine', f_kin2: idOf(ENZ), f_hyp: 'other proteins' };
+  for (const feature of features) {
+    assert.equal(compiled.keyOf(feature), expected[feature.svg_id], `the compile puts ${feature.svg_id} in ${expected[feature.svg_id]}`);
+    assert.equal(editorRowOf(feature), expected[feature.svg_id], `the editor puts ${feature.svg_id} in ${expected[feature.svg_id]}`);
+  }
+  // The editor's row counts (`countLegendRowFeatures` reads `featuresOfLegendRows` with this reader).
+  assert.deepEqual(featuresOfLegendRows(features, editorRowOf, 'Mine').map(({ svg_id }) => svg_id), ['f_kin']);
+  assert.deepEqual(featuresOfLegendRows(features, editorRowOf, idOf(ENZ)).map(({ svg_id }) => svg_id), ['f_kin2']);
+  // A stroke on "Mine" reaches the edited kinase at Generate, one on Enz the other kinase.
+  const featureRows = features.map((feature) => [feature.svg_id, compiled.keyOf(feature)]);
+  const reach = { listedIds: [], namedIds: [], ownStrokes: new Map() };
+  assert.deepEqual(legendRowFeatureIds(reach, 'Mine', featureRows), { reached: ['f_kin'], pending: [] });
+  assert.deepEqual(legendRowFeatureIds(reach, idOf(ENZ), featureRows), { reached: ['f_kin2'], pending: [] });
+});

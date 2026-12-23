@@ -2,7 +2,7 @@
 /** @import { DrawingState, WebState } from '../../state.js' */
 /** @import { LegendRow } from '../../services/drawing/paint.js' */
 /** @import { PythonLegendKey } from '../../services/legend-svg.js' */
-/** @import { FeatureLegendRows, RuleLegendIntent, RuleRowColor, SpecificColorRule, SpecificRuleBuild } from '../../services/specific-color-rules.js' */
+/** @import { RuleLegendIntent, RuleRowColor, SpecificColorRule, SpecificRuleBuild } from '../../services/specific-color-rules.js' */
 /** @import { AskChoice, ChoiceRequest, NoticeRequest, ShowNotice } from '../app-messages.js' */
 /** @import { UnseenRule } from '../../services/rule-matchers.js' */
 /** @import { FeatureDrawnContext } from '../../services/feature-visibility.js' */
@@ -19,8 +19,8 @@ import { appliedFeatureColorOf, appliedFeatureColors, isTypeColorValue, resolveC
 import { isCardRow, serializeSpecificRules, withoutImportedRows } from '../../services/file-imports.js';
 import { formatFeatureRange, getFeatureColorRuleHash } from '../../services/feature-utils.js';
 import {
-  drawnRuleMatches, legendColorCopies, legendRowRules,
-  retiredRuleRows, prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleLegendCaptions, ruleRowColors,
+  drawnFeatureRowKeys, drawnRuleMatches, legendColorCopies, legendRowRules,
+  retiredRuleRows, prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleRowColors,
   ruleRowFills, ruleRowId, specificRuleHasQualifier
 } from '../../services/specific-color-rules.js';
 import { downloadTextFile } from '../../services/text-download.js';
@@ -410,29 +410,6 @@ const settleSelect = async (select, commit, stored) => {
 
 /** @param {unknown} caption A row whose key is its caption. */
 const captionKey = (caption) => /** @type {PythonLegendKey} */ (String(caption || '').trim());
-
-/**
- * The row Generate draws a feature in, by the rule it takes, as
- * `featureLegendRows` says: null for its captioned rule's row; else its
- * type's own row, its type's "other" row (also for an uncaptioned rule of the
- * type color value), or no row (''); a feature without a type, its captioned rule's row
- * (null) or the row its label names. The drawn features' rows are read once,
- * when the first typed feature asks.
- * @param {Parameters<typeof drawnRuleMatches>[0]} context
- * @param {(feat: ColorFeature) => string} labelOf
- */
-const featureRowReader = (context, labelOf) => {
-  /** @type {FeatureLegendRows | null} */
-  let rows = null;
-  /** @param {ColorFeature} feat @param {Parameters<FeatureLegendRows['rowOf']>[1]} rule @returns {PythonLegendKey | null} */
-  return (feat, rule) => {
-    const type = String(feat.type || '').trim();
-    if (!type) return rule && captionKey(rule.cap) ? null : captionKey(labelOf(feat));
-    rows ||= drawnRuleMatches(context).rows;
-    const row = rows.rowOf(type, rule);
-    return typeof row === 'string' ? captionKey(row) : row ? null : captionKey('');
-  };
-};
 
 // The next rule table's rows (`featureLegendRows` over the displayed Result's
 // features), matched once and only when read: `defaultRowOf`, the key of a
@@ -1134,35 +1111,21 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
   /** @param {DrawingState} drawing @param {PythonLegendKey} key */
   const getLegendRowRules = (drawing, key) => legendRowRules(key, displayedLegendRowContext(state, drawing));
 
-  // Resolve the effective legend item label used by current SVG coloring
-  // priority: a rule's feature belongs to the row Generate draws for it (N-06);
-  // a feature of no captioned rule to its type's own or "other" row, or to no
-  // row, as Generate draws the displayed Result's features (`featureLegendRows`).
-  // One reader serves a pass over many features (OV-193). It answers "which
-  // row" with the row's key; a caption written from it is the row's name
+  // The row Generate draws a feature in, by the row's key: the compile's one
+  // decision (`drawnFeatureRowKeys().keyOf`) over the displayed Result's
+  // features, with the row each feature's color edit puts it in
+  // (`editLegendRow`), so the editor (its row counts, the popup's Legend name,
+  // the scope dialog) and Generate agree (OV-4521). A feature in no row, or
+  // whose row is not known yet, reads as no row (''). One reader serves a pass
+  // over many features (OV-193). A caption written from it is the row's name
   // (the Legend owner's `legendRowName`, OV-640).
   /** @returns {(feat: ColorFeature | null | undefined) => PythonLegendKey} */
   const effectiveLegendCaptions = () => {
     const drawing = state.activeDrawing();
-    const ruleMatches = ruleMatcher(drawing.manualSpecificRules);
-    const context = displayedLegendRowContext(state, drawing);
-    const legendCaption = ruleLegendCaptions(context);
-    const featureRow = featureRowReader(context, getIndividualFeatureLabel);
-    return (feat) => {
-      if (!feat) return captionKey('');
-      const rule = ruleMatches.first(feat);
-      if (rule && normalizeCaption(rule.cap)) return featureRow(feat, rule) ?? legendCaption(rule, feat.type);
-
-      // A color edit puts the feature in the row the compile reads for it
-      // (`editLegendRow`): the row of the rule that draws the edit, by the
-      // rule's id, else the row the edit names. A bare color (an older
-      // Session's edit) carries no name.
-      const editRow = editLegendRow(getFeatureOverride(drawing.featureColorOverrides, feat), drawing.manualSpecificRules);
-      if (typeof editRow === 'string') return captionKey(editRow);
-      if (editRow) return legendCaption(editRow, feat.type);
-
-      return featureRow(feat, rule) ?? captionKey('');
-    };
+    const { keyOf } = drawnFeatureRowKeys(displayedLegendRowContext(state, drawing), {
+      editRowOf: (feat) => editLegendRow(getFeatureOverride(drawing.featureColorOverrides, feat), drawing.manualSpecificRules)
+    });
+    return (feat) => captionKey(feat ? keyOf(feat) : '');
   };
   /** @param {ColorFeature | null | undefined} feat */
   const getEffectiveLegendCaption = (feat) => effectiveLegendCaptions()(feat);
