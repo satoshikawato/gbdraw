@@ -13,9 +13,11 @@ from ..core.text import xml_safe_text
 from ..exceptions import CopiedInputError, InputFileError, ParseError, ValidationError
 from ..io.table_text import (
     LEGACY_TABLE_ROWS,
+    numbered_rows,
     read_literal_table,
     read_table_lines,
     refuse_missing_values,
+    strip_table_cell,
     table_text_stream,
 )
 from ..render_stages import render_stage
@@ -80,6 +82,8 @@ def read_qualifier_priority_file(filepath: str) -> Optional[DataFrame]:
         raise ParseError(f"Failed to read '{filepath}': {e}") from e
 
     refuse_missing_values(df, required_cols, filepath)
+    # The feature type loses the spaces and the U+FEFF around it, as the Web import reads it (OV-4574).
+    df["feature_type"] = df["feature_type"].map(strip_table_cell, na_action="ignore")
 
     logger.info(f"Successfully loaded qualifier priority from {filepath}")
     return df
@@ -219,11 +223,11 @@ def _build_label_override_rules(label_override_df: Optional[DataFrame]) -> Optio
         return None
 
     compiled_rules: list[dict[str, Any]] = []
-    for idx, row in enumerate(label_override_df.itertuples(index=False), start=1):
-        record_id = str(getattr(row, "record_id", getattr(row, "record", "")) or "").strip()
-        feature_type = str(getattr(row, "feature_type", "") or "").strip()
-        qualifier = str(getattr(row, "qualifier", getattr(row, "qualifier_key", "")) or "").strip()
-        value_pattern = str(getattr(row, "value", "") or "").strip()
+    for idx, row in numbered_rows(label_override_df):
+        record_id = strip_table_cell(str(getattr(row, "record_id", getattr(row, "record", "")) or ""))
+        feature_type = strip_table_cell(str(getattr(row, "feature_type", "") or ""))
+        qualifier = strip_table_cell(str(getattr(row, "qualifier", getattr(row, "qualifier_key", "")) or ""))
+        value_pattern = strip_table_cell(str(getattr(row, "value", "") or ""))
         label_text = str(getattr(row, "label_text", "") or "")
 
         if _is_label_override_header_row(
@@ -278,10 +282,10 @@ def _build_whitelist_map(whitelist_df: Optional[DataFrame]) -> Optional[dict[str
         return None
 
     whitelist_map: dict[str, dict[str, list[re.Pattern[str]]]] = {}
-    for idx, row in enumerate(whitelist_df.itertuples(index=False), start=1):
-        feature_type = str(getattr(row, "feature_type", "") or "").strip()
-        qualifier = str(getattr(row, "qualifier", "") or "").strip().lower()
-        value_pattern = str(getattr(row, "keyword", "") or "").strip()
+    for idx, row in numbered_rows(whitelist_df):
+        feature_type = strip_table_cell(str(getattr(row, "feature_type", "") or ""))
+        qualifier = strip_table_cell(str(getattr(row, "qualifier", "") or "")).lower()
+        value_pattern = strip_table_cell(str(getattr(row, "keyword", "") or ""))
         if not feature_type or not qualifier:
             continue
 

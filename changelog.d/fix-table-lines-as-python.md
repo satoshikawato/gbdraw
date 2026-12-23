@@ -1,0 +1,17 @@
+- Fixed: The Web app reads the lines of a Default colors, Qualifier priority, Label
+  whitelist, Feature visibility, Label override, or annotation table as the CLI reads
+  them: a line can end with a lone carriage return, a line of only spaces or byte order
+  marks is blank, and byte order marks at the start of the file are dropped. Before, such
+  a file drew differently in the Web app, or stopped there, while the CLI drew it.
+- Fixed: In a Default colors table loaded in the Web app, a line without a tab keeps the
+  palette color and a type that starts with `[` is read as a type, as in the CLI; before,
+  the first stopped the import and the second was skipped.
+- Fixed: The CLI reads a type, qualifier, or value cell of a Default colors, Specific
+  colors, Qualifier priority, Label whitelist, Feature visibility, Label override, or
+  annotation table without the spaces and byte order marks around it, as the Web app
+  does; before, such a rule matched no feature in the CLI. The CLI also skips a
+  `feature_type<TAB>qualifier_key<TAB>value` header line in a Specific colors table, as
+  the Web app does.
+- Fixed: An error in a Feature visibility, Label override, or Label whitelist table names
+  the line of the file in the CLI, counting comment and blank lines; before, it counted
+  only the rows.

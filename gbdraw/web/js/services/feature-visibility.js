@@ -13,6 +13,7 @@ import {
   updateFeatureOverride
 } from './feature-placement.js';
 import { normalizeTsvCell as normalizeCell } from '../utils/tsv-cell.js';
+import { pythonTableLines, stripTableCell } from '../utils/python-spaces.js';
 import { appliedFeatureColors } from '../utils/color-utils.js';
 import { cloneJsonData } from './json-clone.js';
 import { pythonLegendRows } from './legend-svg.js';
@@ -93,9 +94,9 @@ const nextRuleId = (prefix = 'feature-visibility-rule') => {
   return `${prefix}-${generatedRuleId}`;
 };
 
-/** @param {string[]} fields */
+/** @param {string[]} fields The cells of a line, as `stripTableCell` reads them. */
 const isHeaderRow = (fields) => {
-  const normalized = fields.map((field) => normalizeCell(field).toLowerCase());
+  const normalized = fields.map((field) => field.toLowerCase());
   if (normalized.join('\t') === REQUIRED_COLUMNS.join('\t')) return true;
   return (
     normalized[0] === 'record_id' ||
@@ -272,23 +273,18 @@ export const serializeFeatureVisibilityRules = (rules) => {
 export const parseFeatureVisibilityRules = (text) => {
   /** @type {FeatureVisibilityRule[]} */
   const rules = [];
-  const lines = String(text ?? '').split(/\r?\n/);
 
-  lines.forEach((rawLine, index) => {
-    const lineNo = index + 1;
-    const trimmed = rawLine.trim();
-    if (!trimmed || trimmed.startsWith('#')) return;
-
-    const fields = rawLine.replace(/\r$/, '').split('\t');
+  for (const { line: lineNo, text: line } of pythonTableLines(text)) {
+    const fields = line.split('\t').map(stripTableCell);
     if (fields.length > REQUIRED_COLUMNS.length) {
       throw new Error(`Malformed feature visibility row at line ${lineNo}: expected ${REQUIRED_COLUMNS.length} columns.`);
     }
     if (fields.length < REQUIRED_COLUMNS.length) {
       throw new Error(`Missing feature visibility columns at line ${lineNo}.`);
     }
-    if (isHeaderRow(fields)) return;
+    if (isHeaderRow(fields)) continue;
 
-    const [recordId, featureType, qualifier, value, actionRaw] = fields.map(normalizeCell);
+    const [recordId, featureType, qualifier, value, actionRaw] = fields;
     const missingIndex = [recordId, featureType, qualifier, value, actionRaw].findIndex((field) => !field);
     if (missingIndex >= 0) {
       throw new Error(`Missing ${REQUIRED_COLUMNS[missingIndex]} in feature visibility row at line ${lineNo}.`);
@@ -307,7 +303,7 @@ export const parseFeatureVisibilityRules = (text) => {
       value,
       action
     }));
-  });
+  }
 
   return { rules, count: rules.length };
 };

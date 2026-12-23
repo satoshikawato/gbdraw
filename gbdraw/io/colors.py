@@ -25,7 +25,7 @@ from pandas import DataFrame
 
 from ..core.color import normalize_hex_color
 from ..exceptions import CopiedInputError, InputFileError, ParseError, ValidationError
-from .table_text import LEGACY_TABLE_ROWS, read_literal_table, refuse_missing_values
+from .table_text import LEGACY_TABLE_ROWS, read_literal_table, refuse_missing_values, strip_table_cell
 
 logger = logging.getLogger(__name__)
 
@@ -459,8 +459,10 @@ def read_default_color_overrides(user_defined_default_colors: str) -> DataFrame:
             legacy_rows=LEGACY_TABLE_ROWS["default-colors"],
             engine="c",
         )
+        # The feature type loses the spaces and the U+FEFF around it, as the Web import reads it (OV-4574).
+        user_df["feature_type"] = user_df["feature_type"].map(strip_table_cell, na_action="ignore")
         # A `feature_type<TAB>color` header row (the Web writes one) names the columns.
-        header = (user_df["feature_type"].astype(str).str.strip().str.lower() == "feature_type") & (
+        header = (user_df["feature_type"].astype(str).str.lower() == "feature_type") & (
             user_df["color"].astype(str).str.strip().str.lower() == "color"
         )
         user_df = user_df[~header]
@@ -720,6 +722,13 @@ def read_color_table(color_table_file: str) -> Optional[DataFrame]:
         raise ParseError(f"Failed to read '{color_table_file}': {e}") from e
 
     df["caption"] = df["caption"].fillna("")
+    # The key cells lose the spaces and the U+FEFF around them, as the Web import reads them (OV-4574); one of only
+    # spaces is missing. A `feature_type<TAB>qualifier_key...` header line names the columns, as the Web import reads it
+    # (``parseSpecificRules``, OV-4620).
+    for column in ("feature_type", "qualifier_key", "value"):
+        df[column] = df[column].map(strip_table_cell, na_action="ignore").replace("", pd.NA)
+    header = (df["feature_type"].str.lower() == "feature_type") & (df["qualifier_key"].str.lower() == "qualifier_key")
+    df = df[~header.fillna(False).astype(bool)]
 
     refuse_missing_values(df, mandatory_cols, color_table_file)
 

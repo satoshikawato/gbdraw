@@ -38,13 +38,14 @@ EXACT_FLOAT_READ_OPTIONS: dict[str, str] = (
 
 
 def read_table_lines(filepath: str) -> list[str]:
-    """Return the file's lines; a whole-line comment or a whitespace-only line becomes a blank line.
+    """Return the file's lines; a whole-line comment or a line of only spaces and U+FEFF becomes a blank line.
 
     A comment is a line whose first non-blank character is ``#``. A ``#`` after
     other text is part of the cell value (``foo#bar``, ``Gene #1``), so the
     readers must not use the pandas ``comment`` option, which cuts a line at
-    its first ``#``. A line of only tabs and spaces has no cell, as in the Web
-    readers (``services/file-imports.js``). A blanked line keeps its position,
+    its first ``#``. A line that is empty once the spaces ``str.strip`` takes
+    and every U+FEFF are gone has no cell, as in the Web readers
+    (``utils/python-spaces.js`` ``pythonTableLines``). A blanked line keeps its position,
     so line numbers in later error messages still match the file. Every UTF-8
     byte order mark at the start of the file is dropped (a file saved again may
     hold two), so none can hide a first-line comment or start the first cell,
@@ -59,7 +60,10 @@ def read_table_lines(filepath: str) -> list[str]:
         raise ParseError(f"Table {filepath} could not be read: {exc}", diagnostic={"code": "INPUT_UNREADABLE"}) from exc
     if raw_lines:
         raw_lines[0] = raw_lines[0].lstrip("\ufeff")
-    return ["\n" if not raw_line.strip() or raw_line.lstrip().startswith("#") else raw_line for raw_line in raw_lines]
+    return [
+        "\n" if not raw_line.replace("\ufeff", "").strip() or raw_line.lstrip().startswith("#") else raw_line
+        for raw_line in raw_lines
+    ]
 
 
 def refuse_missing_values(df: pd.DataFrame, required_cols: Sequence[str], filepath: str) -> None:
@@ -75,6 +79,34 @@ def refuse_missing_values(df: pd.DataFrame, required_cols: Sequence[str], filepa
         f"Missing values in '{filepath}' at line {line}. Missing columns: {missing}.",
         diagnostic=table_invalid_diagnostic(line, reason="REQUIRED"),
     )
+
+
+# The edges of a key cell: the spaces ``str.strip`` takes and U+FEFF, in any order.
+_TABLE_CELL_EDGES = re.compile(r"^[\s\ufeff]+|[\s\ufeff]+$")
+
+
+def strip_table_cell(text: str) -> str:
+    """A key cell of a table without the spaces ``str.strip`` takes and the U+FEFF around it.
+
+    The Web import reads the cell the same way (``stripTableCell`` in
+    ``utils/python-spaces.js``), so a rule whose type, qualifier or value a saved
+    file wraps in a byte order mark matches the same features on both sides.
+    """
+    return _TABLE_CELL_EDGES.sub("", text)
+
+
+def numbered_rows(frame: pd.DataFrame) -> Iterator[tuple[int, Any]]:
+    """Each row of a table with the 1-based line a message names for it.
+
+    A table :func:`read_literal_table` read keeps its zero-based file line as the
+    row index, so the line is the one in the file; a table built in memory with
+    another index names the row by its position.
+    """
+    if pd.api.types.is_integer_dtype(frame.index):
+        lines: Iterator[int] = (int(index) + 1 for index in frame.index)
+    else:
+        lines = iter(range(1, len(frame) + 1))
+    return zip(lines, frame.itertuples(index=False))
 
 
 def table_text_stream(lines: list[str]) -> io.StringIO:

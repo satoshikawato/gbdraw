@@ -2,6 +2,7 @@
 import { escapeRegexLiteral } from './feature-selector.js';
 import { recordStructuralMetric } from './runtime-test-hooks.js';
 import { normalizeTsvCell } from '../utils/tsv-cell.js';
+import { pythonTableLines, stripTableCell } from '../utils/python-spaces.js';
 
 const LABEL_OVERRIDE_COLUMN_COUNT = 5;
 const PRIMARY_HEADER = ['record_id', 'feature_type', 'qualifier', 'value', 'label_text'];
@@ -14,7 +15,7 @@ const toSortedKeys = (obj) =>
 /** @param {unknown} parts */
 const isHeaderRow = (parts) => {
   if (!Array.isArray(parts) || parts.length !== LABEL_OVERRIDE_COLUMN_COUNT) return false;
-  const normalized = parts.map((part) => String(part || '').trim().toLowerCase());
+  const normalized = parts.map((part) => stripTableCell(String(part || '')).toLowerCase());
   const primary = PRIMARY_HEADER.every((value, idx) => normalized[idx] === value);
   if (primary) return true;
   return LEGACY_HEADER.every((value, idx) => normalized[idx] === value);
@@ -127,29 +128,19 @@ export const serializeLabelOverrideRows = (rows) => {
 export const parseLabelOverrideTsv = (text) => {
   /** @type {LabelOverrideTsvRow[]} */
   const rows = [];
-  const sourceText = String(text ?? '');
-  const lines = sourceText.split(/\r?\n/);
 
-  lines.forEach((lineRaw, idx) => {
-    const lineNo = idx + 1;
-    const trimmed = lineRaw.trim();
-    if (!trimmed || trimmed.startsWith('#')) return;
-
-    const parts = lineRaw.split('\t');
+  for (const { line: lineNo, text: line } of pythonTableLines(text)) {
+    const parts = line.split('\t');
     if (parts.length !== LABEL_OVERRIDE_COLUMN_COUNT) {
       throw new Error(
         `Invalid label TSV at line ${lineNo}: expected ${LABEL_OVERRIDE_COLUMN_COUNT} columns, found ${parts.length}.`
       );
     }
 
-    if (isHeaderRow(parts)) return;
+    if (isHeaderRow(parts)) continue;
 
-    const [recordIdRaw, featureTypeRaw, qualifierRaw, valueRegexRaw, labelTextRaw] = parts;
-    const recordId = String(recordIdRaw ?? '').trim();
-    const featureType = String(featureTypeRaw ?? '').trim();
-    const qualifier = String(qualifierRaw ?? '').trim();
-    const valueRegex = String(valueRegexRaw ?? '').trim();
-    const labelText = String(labelTextRaw ?? '').replace(/[\r\n]+/g, ' ');
+    const [recordId, featureType, qualifier, valueRegex] = parts.slice(0, 4).map(stripTableCell);
+    const labelText = parts[4];
 
     if (!recordId) {
       throw new Error(`Invalid label TSV at line ${lineNo}: column 1 (record_id) is required.`);
@@ -173,7 +164,7 @@ export const parseLabelOverrideTsv = (text) => {
       labelText,
       isGlobalLabelRule: recordId === '*' && featureType === '*' && qualifier.toLowerCase() === 'label'
     });
-  });
+  }
 
   return rows;
 };

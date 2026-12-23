@@ -3,7 +3,7 @@ import { normalizeDefaultColor, normalizeSpecificRuleColor } from '../utils/colo
 import { diagnosticError } from '../utils/error-normalization.js';
 import { normalizeTsvCell } from '../utils/tsv-cell.js';
 import { BLANK_CAPTION_PATTERN } from '../contracts/schema.generated.js';
-import { pythonStrip } from '../utils/python-spaces.js';
+import { pythonStrip, pythonTableLines, stripTableCell } from '../utils/python-spaces.js';
 import { CARD_ROW_MARKS } from './card-row-marks.js';
 /** @import { CardRowMarks } from './card-row-marks.js' */
 
@@ -104,8 +104,9 @@ const tableCells = (line, columnCount, row, repairs, complete) => {
 const isColorHeader = (key, color) => key.toLowerCase() === 'feature_type' && color.toLowerCase() === 'color';
 
 // A color outside the Default colors domain stops the import at its line, as
-// Python stops (OV-272); a blank color cell keeps the palette color, as Python
-// keeps the built-in one.
+// Python stops (OV-272); a row without a color cell, or with a blank one, keeps
+// the palette color, as Python keeps the built-in one. A table of a Session
+// 31-39 skips a `[` line, as Python's repair of such a table does.
 /**
  * @param {string} text
  * @param {{ legacyRows?: boolean }} [options]
@@ -116,19 +117,20 @@ export const parseColorTable = (text, { legacyRows = false } = {}) => {
   let count = 0;
   /** @type {TableRepair[] | null} */
   const repairs = legacyRows ? [] : null;
-  const lines = text.split(/\r?\n/);
 
-  for (const [index, line] of lines.entries()) {
-    if (!line.trim() || line.trim().startsWith('#') || line.trim().startsWith('[')) continue;
-    const cells = tableCells(line, 2, index + 1, repairs, ([key, color]) => key && color);
+  for (const { line: row, text: line } of pythonTableLines(text)) {
+    if (repairs ? pythonStrip(line).startsWith('[') : !line.includes('\t')) continue;
+    const cells = tableCells(line, 2, row, repairs, ([key, color]) => key && color);
     if (!cells) continue;
-    const [key, color] = cells;
+    // The type loses the U+FEFF around it too, as Python reads it (strip_table_cell).
+    const key = stripTableCell(cells[0]);
+    const color = cells[1];
     if (isColorHeader(key, color) || !key || !color) continue;
     const normalized = normalizeDefaultColor(color);
     if (!normalized) {
       // A Sessions 31-39 table (`repairs`) lists the row instead of failing Load.
-      if (repairs) { repairs.push({ row: index + 1, repair: 'invalid' }); continue; }
-      throw diagnosticError('TABLE_INVALID', { row: index + 1, field: 'color', reason: 'COLOR' });
+      if (repairs) { repairs.push({ row, repair: 'invalid' }); continue; }
+      throw diagnosticError('TABLE_INVALID', { row, field: 'color', reason: 'COLOR' });
     }
     colors[key] = normalized;
     count++;
@@ -143,30 +145,23 @@ export const parseSpecificRules = (text) => {
   const rules = [];
   /** @type {Set<string>} */
   const identities = new Set();
-  // The lines Python reads (gbdraw/io/table_text.py::read_table_lines): every
-  // U+FEFF at the start goes (a text decoder drops only one), universal
-  // newlines end a line at \r\n, \r or \n, and a line is blank or a comment
-  // once the spaces str.strip takes are gone.
-  const lines = String(text ?? '').replace(/^\uFEFF+/, '').split(/\r\n|\r|\n/);
 
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    const lineNo = index + 1;
-    const content = pythonStrip(line);
-    if (!content || content.startsWith('#')) continue;
+  for (const { line: lineNo, text: line } of pythonTableLines(text)) {
     const parts = line.split('\t');
+    // The `feature_type<TAB>qualifier_key...` header line; Python skips it too (gbdraw/io/colors.py::read_color_table).
     if (
       parts.length >= 2 &&
-      parts[0].trim().toLowerCase() === 'feature_type' &&
-      parts[1].trim().toLowerCase() === 'qualifier_key'
+      pythonStrip(parts[0]).toLowerCase() === 'feature_type' &&
+      pythonStrip(parts[1]).toLowerCase() === 'qualifier_key'
     ) continue;
 
     if (parts.length < 4 || parts.length > 5) {
       throw diagnosticError('TABLE_INVALID', { row: lineNo, reason: 'SPECIFIC_COLUMNS' });
     }
 
-    // The color cell is read as Python's table check reads it (normalizeSpecificRuleColor).
-    const [feat, qual, val] = parts.slice(0, 3).map((part) => part.trim());
+    // The key cells and the color cell are read as Python reads them (str.strip; the color through
+    // normalizeSpecificRuleColor).
+    const [feat, qual, val] = parts.slice(0, 3).map(stripTableCell);
     const colorRaw = pythonStrip(parts[3]);
     const required = [feat, qual, val, colorRaw];
     const missingIndex = required.findIndex((value) => !value);
@@ -242,13 +237,12 @@ export const parsePriorityRules = (text, { legacyRows = false } = {}) => {
   const rules = [];
   /** @type {TableRepair[] | null} */
   const repairs = legacyRows ? [] : null;
-  const lines = text.split(/\r?\n/);
 
-  for (const [index, line] of lines.entries()) {
-    if (!line.trim() || line.trim().startsWith('#')) continue;
-    const cells = tableCells(line, 2, index + 1, repairs, ([feat, order]) => feat && order);
+  for (const { line: row, text: line } of pythonTableLines(text)) {
+    const cells = tableCells(line, 2, row, repairs, ([feat, order]) => feat && order);
     if (!cells) continue;
-    const [feat, order] = cells;
+    const feat = stripTableCell(cells[0]);
+    const order = cells[1];
     if (feat.toLowerCase() === 'feature_type' && order.toLowerCase() === 'priorities') continue;
     rules.push({ feat, order });
   }
@@ -265,13 +259,11 @@ export const parseWhitelistRules = (text, { legacyRows = false } = {}) => {
   const rules = [];
   /** @type {TableRepair[] | null} */
   const repairs = legacyRows ? [] : null;
-  const lines = text.split(/\r?\n/);
 
-  for (const [index, line] of lines.entries()) {
-    if (!line.trim() || line.trim().startsWith('#')) continue;
-    const cells = tableCells(line, 3, index + 1, repairs, ([feat, qual]) => feat && qual);
+  for (const { line: row, text: line } of pythonTableLines(text)) {
+    const cells = tableCells(line, 3, row, repairs, ([feat, qual]) => feat && qual);
     if (!cells) continue;
-    const [feat, qual, key] = cells;
+    const [feat, qual, key] = cells.map(stripTableCell);
     // The CLI and Python store the table with this header.
     if (feat.toLowerCase() === 'feature_type' && qual.toLowerCase() === 'qualifier'
       && String(key).toLowerCase() === 'keyword') continue;

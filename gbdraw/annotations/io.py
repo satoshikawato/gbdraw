@@ -14,7 +14,7 @@ from pandas import DataFrame
 from gbdraw.core.numeric import parse_ascii_float, parse_ascii_integer
 from gbdraw.exceptions import ValidationError, stated_diagnostic
 from gbdraw.io.record_select import parse_record_selector
-from gbdraw.io.table_text import read_table_lines, table_invalid_diagnostic
+from gbdraw.io.table_text import read_table_lines, strip_table_cell, table_invalid_diagnostic
 
 from .models import (
     AnnotationSet,
@@ -72,7 +72,7 @@ def _text(row: pd.Series, column: str) -> str:
     value = row.get(column, "")
     if value is None or pd.isna(value):
         return ""
-    return str(value).strip()
+    return strip_table_cell(str(value))
 
 
 def _error(

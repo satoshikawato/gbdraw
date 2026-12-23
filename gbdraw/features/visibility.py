@@ -13,7 +13,14 @@ import pandas as pd
 from pandas import DataFrame
 
 from ..exceptions import InputFileError, ParseError, ValidationError
-from ..io.table_text import read_literal_table, read_table_lines, refuse_missing_values, table_text_stream
+from ..io.table_text import (
+    numbered_rows,
+    read_literal_table,
+    read_table_lines,
+    refuse_missing_values,
+    strip_table_cell,
+    table_text_stream,
+)
 from .query import FeatureQuery
 from .selector_values import (
     _matches_constraint,
@@ -135,12 +142,12 @@ def compile_feature_visibility_rules(
         return None
 
     compiled_rules: list[dict[str, Any]] = []
-    for idx, row in enumerate(feature_visibility_df.itertuples(index=False), start=1):
-        record_id = str(getattr(row, "record_id", getattr(row, "record", "")) or "").strip()
-        feature_type = str(getattr(row, "feature_type", "") or "").strip()
-        qualifier = str(getattr(row, "qualifier", getattr(row, "qualifier_key", "")) or "").strip()
-        value_pattern = str(getattr(row, "value", "") or "").strip()
-        action = str(getattr(row, "action", "") or "").strip()
+    for idx, row in numbered_rows(feature_visibility_df):
+        record_id = strip_table_cell(str(getattr(row, "record_id", getattr(row, "record", "")) or ""))
+        feature_type = strip_table_cell(str(getattr(row, "feature_type", "") or ""))
+        qualifier = strip_table_cell(str(getattr(row, "qualifier", getattr(row, "qualifier_key", "")) or ""))
+        value_pattern = strip_table_cell(str(getattr(row, "value", "") or ""))
+        action = strip_table_cell(str(getattr(row, "action", "") or ""))
 
         if _is_feature_visibility_header_row(
             record_id=record_id,
