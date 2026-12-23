@@ -539,8 +539,8 @@ test('imported comparison resolutions are explicit and create one History entry 
   // Load lists the comparison that names a resource the Session lacks (OV-951);
   // the Comparisons panel still asks for a decision after Load.
   await answerLoadRepairs(page, [
-    'Settings: drawings[0].renderRequest.comparisons[0] names a file or record this Session does not hold; it is left out.'
-  ]);
+    'Settings: a saved setting names a file or record this Session does not hold; it is left out.'
+  ], 'load', { details: ['drawings[0].renderRequest.comparisons[0]'] });
   await expectSessionLoadedWithoutWarnings(page);
   await expect(resolution).toContainText('Saved comparison needs a decision');
   await expect(resolution).toContainText('missing a required resource');

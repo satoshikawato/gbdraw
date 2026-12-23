@@ -127,7 +127,7 @@ class SearchQueriesReply(TypedDict):
 
 
 # The queries name their hits and their colours, so two queries may not share an ID.
-_DUPLICATE_QUERY_IDS = {"code": "INPUT_INVALID", "field": "fasta", "reason": "UNIQUE_IDS"}
+_DUPLICATE_QUERY_IDS = {"code": "INPUT_INVALID", "field": "query_fasta", "reason": "UNIQUE_IDS"}
 
 
 def read_search_queries(path: str) -> SearchQueriesReply:

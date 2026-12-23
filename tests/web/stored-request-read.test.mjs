@@ -87,16 +87,17 @@ const readRequest = (session, change = () => {}) => {
 };
 const rows = (result) => result.repairs.map(({ code, path, used }) => ({ code, path, ...(used === undefined ? {} : { used }) }));
 // The dialog line of a Session 51 drawing whose request Load cannot read: the drawing stays without it (OV-3472).
-const DRAWING_REQUEST_DROPPED = (path) => `Saved diagram: the settings of the saved diagram (${path}) could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.`;
+const DRAWING_REQUEST_DROPPED = 'Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.';
 
 const input = (session) => sessionLoadEvent(asSaved(session));
-/** Load with [Load] answered; the dialog lines and the result. */
+/** Load with [Load] answered; the dialog lines, their Details lines (one array per dialog) and the result. */
 const load = async (session) => {
   const dialogs = [];
+  const details = [];
   const result = await importSession(await input(session), {
-    transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); return true; }
+    transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); details.push(dialog.details); return true; }
   });
-  return { result, dialogs };
+  return { result, dialogs, details };
 };
 
 test('a request schema the app does not read is a Session-format error (OV-773); a schema that is no integer leaves the request unread (OV-863)', () => {
@@ -195,9 +196,9 @@ test('a wrong value in a required field that takes null is read as null, not as 
   assert.deepEqual(result.value.diagramOptions, expected);
   assert.deepEqual(rows(result), [{ code: 'request-part-dropped', path: 'renderRequest.diagramOptions.colors.defaultColorsFile' }]);
   // The wording follows the effect: a part replaced by its default says so (N1).
-  assert.deepEqual(describeLoadRepairs(result.repairs).items, [
-    'Settings: a part (renderRequest.diagramOptions.colors.defaultColorsFile) could not be read; its default is used.'
-  ]);
+  const dialog = describeLoadRepairs(result.repairs);
+  assert.deepEqual(dialog.items, ['Settings: a part of the saved settings could not be read; its default is used.']);
+  assert.deepEqual(dialog.details, ['renderRequest.diagramOptions.colors.defaultColorsFile']);
 });
 
 // OV-3572: one rule for a stored Linear record gap at every request schema, as Python's decoder reads it
@@ -271,12 +272,13 @@ test('a Record Order token whose row the renderer refuses leaves no request to d
   // publication names its input files only in its request, so its drawing keeps its settings and no input files; the
   // sentence says the drawing keeps the input files its settings name, which are none (OV-3472).
   tokens('2.0')(session.renderRequest);
-  const { result, dialogs } = await load(session);
+  const { result, dialogs, details } = await load(session);
   assert.equal(result.status, 'ok', JSON.stringify(result.error));
   assert.equal(state.results.value.length, 0);
   assert.deepEqual(result.repairs.map(({ code, path }) => [code, path]),
     [['request-dropped', 'drawings[0].renderRequest.layout.multiRecordPositions[1]']]);
-  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED('drawings[0].renderRequest.layout.multiRecordPositions[1]')]);
+  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED]);
+  assert.deepEqual(details[0], ['drawings[0].renderRequest.layout.multiRecordPositions[1]']);
   assert.deepEqual(state.activeDrawing().linearSeqs.filter((card) => card.gb || card.gff || card.fasta), []);
   // A drawing that holds its input bindings (a Web or CLI Save) keeps its files and its Web settings; only the
   // request and what it drew (Results, feature list, run metadata) are left out (`withStoredResultSet`), as the dialog
@@ -284,11 +286,13 @@ test('a Record Order token whose row the renderer refuses leaves no request to d
   const saved = await readSavedSession(new Blob([readFileSync(new URL('tests/fixtures/sessions/HmmtDNA-region-axis.v51-web.gbdraw', REPO))]));
   saved.drawings[0].renderRequest.layout.multiRecordPositions = ['#1@1.0'];
   const keptDialogs = [];
+  const keptDetails = [];
   const kept = await importSession(await sessionLoadEvent(saved), {
-    transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { keptDialogs.push(dialog.items); return true; }
+    transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { keptDialogs.push(dialog.items); keptDetails.push(dialog.details); return true; }
   });
   assert.equal(kept.status, 'ok', JSON.stringify(kept.error));
-  assert.deepEqual(keptDialogs, [[DRAWING_REQUEST_DROPPED('drawings[0].renderRequest.layout.multiRecordPositions[0]')]]);
+  assert.deepEqual(keptDialogs, [[DRAWING_REQUEST_DROPPED]]);
+  assert.deepEqual(keptDetails, [['drawings[0].renderRequest.layout.multiRecordPositions[0]']]);
   assert.deepEqual(kept.repairs.map(({ code, path }) => [code, path]),
     [['request-dropped', 'drawings[0].renderRequest.layout.multiRecordPositions[0]']]);
   assert.equal(state.results.value.length, 0);
@@ -659,11 +663,13 @@ test('a request that cannot be read at its root loads the Session as settings on
   ]) {
     const session = gallery(name);
     change(session.renderRequest);
-    const { result, dialogs } = await load(session);
+    const { result, dialogs, details } = await load(session);
     assert.equal(result.status, 'ok', `${name}: ${JSON.stringify(result.error)}`);
     assert.equal(state.results.value.length, 0, name);
     assert.equal(dialogs.length, 1, name);
-    assert.match(dialogs[0][0], /^Saved diagram: the settings of the saved diagram \(drawings\[0\]\.renderRequest(\.mode)?\) could not be read\. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings/);
+    assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED], name);
+    assert.match(details[0][0], /^drawings\[0\]\.renderRequest(\.mode)?$/, name);
+    assert.equal(details[0].length, 1, name);
     assert.ok(result.repairs.some((repair) => repair.code === 'request-dropped'), name);
   }
 });
@@ -671,12 +677,13 @@ test('a request that cannot be read at its root loads the Session as settings on
 test('a Session 42 to 47 with no stored request loads as settings only, listed; no writer omits the key (OV-785, C-OD07)', async () => {
   const session = gallery('HmmtDNA_basic_circular');
   delete session.renderRequest;
-  const { result, dialogs } = await load(session);
+  const { result, dialogs, details } = await load(session);
   assert.equal(result.status, 'ok', JSON.stringify(result.error));
   assert.equal(state.results.value.length, 0);
   assert.deepEqual(result.repairs.map(({ code, path }) => [code, path]), [['request-dropped', 'drawings[0].renderRequest']]);
   assert.equal(dialogs.length, 1);
-  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED('drawings[0].renderRequest')]);
+  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED]);
+  assert.deepEqual(details[0], ['drawings[0].renderRequest']);
 });
 
 test('a Linear layout whose record translations do not cover the drawn records drops the request at its root (vector 027, C-OD20)', async () => {
@@ -684,12 +691,13 @@ test('a Linear layout whose record translations do not cover the drawn records d
   const change = (request) => { request.layout.recordTranslations[0].recordKey = 'no-such-record'; };
   assert.deepEqual(readRequest(session, change), { kind: 'request-dropped', path: 'renderRequest.layout', reason: 'unknown-record' });
   change(session.renderRequest);
-  const { result, dialogs } = await load(session);
+  const { result, dialogs, details } = await load(session);
   assert.equal(result.status, 'ok', JSON.stringify(result.error));
   assert.equal(state.results.value.length, 0);
   assert.deepEqual(result.repairs.map(({ code, path }) => [code, path]), [['request-dropped', 'drawings[0].renderRequest.layout']]);
   assert.equal(dialogs.length, 1);
-  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED('drawings[0].renderRequest.layout')]);
+  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED]);
+  assert.deepEqual(details[0], ['drawings[0].renderRequest.layout']);
 });
 
 test('the other diagram\'s request is read at Load: its repairs are listed, and an unreadable one leaves only that set out (OV-670)', async () => {
@@ -699,16 +707,16 @@ test('the other diagram\'s request is read at Load: its repairs are listed, and 
   Object.assign(listed.otherModeResult.renderRequest.records[0], { bogus: true, extra: 1 });
   const first = await load(listed);
   assert.equal(first.result.status, 'ok', JSON.stringify(first.result.error));
-  assert.deepEqual(first.dialogs.flat(), [
-    'Settings: 2 entries of otherModeResult.renderRequest.records[0] could not be read and were dropped.'
-  ]);
+  assert.deepEqual(first.dialogs.flat(), ['Settings: 2 saved entries could not be read; they are left out.']);
+  assert.deepEqual(first.details.flat(), ['otherModeResult.renderRequest.records[0] (2)']);
   const dropped = await twoMode();
   dropped.otherModeResult.renderRequest.records = [];
   const second = await load(dropped);
   assert.equal(second.result.status, 'ok', JSON.stringify(second.result.error));
   assert.deepEqual(second.dialogs.flat(), [
-    'Saved Linear diagram: its settings (otherModeResult.renderRequest) could not be read; that diagram and its Results are left out.'
+    'Saved Linear diagram: its settings could not be read; that diagram and its Results are left out.'
   ]);
+  assert.deepEqual(second.details.flat(), ['otherModeResult.renderRequest']);
   assert.ok(state.results.value.length > 0);
 });
 
@@ -759,7 +767,7 @@ test('a request whose comparisons Load holds is promoted like any other, and the
 // nothing. Before, a Session 27-44's Linear card showed a Replace / Clear frame for them that no choice could keep
 // (Save dropped them with no question), and a Session 46-50's Load dropped them with no line.
 const linearComparison = () => clone(gallery('BGC0000708-BGC0000713').renderRequest.comparisons.slice(0, 1));
-const CIRCULAR_LINEAR_COMPARISONS_DROPPED = 'Comparisons: the saved Circular diagram holds Linear comparison data (renderRequest.comparisons), which a Circular diagram does not draw; it was dropped.';
+const CIRCULAR_LINEAR_COMPARISONS_DROPPED = 'Comparisons: the saved Circular diagram holds Linear comparison data, which a Circular diagram does not draw; it was dropped.';
 for (const [name, path] of [
   // A Session 27-44, which Python converts, and Sessions 46-50, which Load reads in the browser: a CLI one with one
   // drawing, and a Web one whose fixture holds both modes' settings (Load makes one Circular drawing from it).
@@ -773,6 +781,7 @@ for (const [name, path] of [
     const first = await load(stored);
     assert.equal(first.result.status, 'ok', JSON.stringify(first.result.error));
     assert.deepEqual(first.dialogs.flat(), [CIRCULAR_LINEAR_COMPARISONS_DROPPED], JSON.stringify(first.dialogs));
+    assert.deepEqual(first.details.flat(), ['renderRequest.comparisons'], JSON.stringify(first.details));
     assert.equal(state.activeDrawing().mode, 'circular');
     for (const drawing of state.drawingList()) {
       const intent = drawing.importedComparisonIntent;
@@ -841,12 +850,45 @@ test('a saved comparison entry that is neither resource-backed nor a generated c
   for (const value of [[null], ['x'], [{ kind: 'generatedProteinComparison' }]]) {
     const session = read('tests/fixtures/sessions/cli-linear-protein.v30.gbdraw-session.json.gz');
     session.files = { ...(session.files || {}), linearCanonicalComparisons: value };
-    const { result, dialogs } = await load(session);
+    const { result, dialogs, details } = await load(session);
     assert.equal(result.status, 'ok', JSON.stringify(result.error));
     assert.deepEqual(modeDrawing(state, 'linear').files.linearCanonicalComparisons, [], JSON.stringify(value));
     assert.ok(result.repairs.some(({ code, path }) => code === 'setting-entries-dropped'
       && path === 'files.linearCanonicalComparisons'), JSON.stringify(value));
-    assert.ok(dialogs.flat().some((line) => line.includes('files.linearCanonicalComparisons')));
+    // The one stored list is listed once, at its place in the file (OV-4501); this Session 30 also lacks the
+    // feature information of its saved diagram (a line the fixture gives without the comparison).
+    assert.deepEqual(dialogs, [[
+      'Comparison: 1 saved entry could not be read; it is left out.',
+      'Features: the feature information of the saved diagram could not be restored from this file; the SVG preview stays, and the next Generate restores it.'
+    ]], JSON.stringify(value));
+    assert.deepEqual(details, [['files.linearCanonicalComparisons', 'features']], JSON.stringify(value));
+  }
+});
+
+test('a Session 51 drawing\'s unreadable saved comparison is one Comparison line, at the drawing\'s place in the file (OV-4501)', async () => {
+  const cases = [
+    // One drawing, the opened one.
+    ['web-linear-equal-file-cards.v51.gbdraw', ['Comparison: 1 saved entry could not be read; it is left out.'],
+      ['drawings[0].webFiles.bindings.linearCanonicalComparisons']],
+    // Two drawings, each with its own list; the file opens the second.
+    ['drawings-linear-pair-losat.v51.gbdraw', ['Comparison: 2 saved entries could not be read; they are left out.'],
+      ['drawings[1].webFiles.bindings.linearCanonicalComparisons', 'drawings[0].webFiles.bindings.linearCanonicalComparisons']]
+  ];
+  for (const [name, items, places] of cases) {
+    for (const value of [[{ kind: 'x' }], [{ kind: 'generatedProteinComparison' }]]) {
+      const document = await readSavedSession(new Blob([readFileSync(new URL(`tests/fixtures/sessions/${name}`, REPO))]));
+      document.drawings.forEach((drawing) => { drawing.webFiles.bindings.linearCanonicalComparisons = value; });
+      const dialogs = [];
+      const details = [];
+      const result = await importSession(await sessionLoadEvent(document), {
+        transformLegacyResultSvg,
+        confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); details.push(dialog.details); return true; }
+      });
+      const label = `${name} ${JSON.stringify(value)}`;
+      assert.equal(result.status, 'ok', JSON.stringify(result.error));
+      assert.deepEqual(dialogs, [items], label);
+      assert.deepEqual(details, [places], label);
+    }
   }
 });
 
@@ -912,31 +954,37 @@ test('a Circular track gap below zero or not finite takes its default with a row
   const fileOf = (document, stored) => sessionFileOf(document, (written) => JSON.stringify(written).replace('"stored-gap"', stored));
   const loadFile = async (file) => {
     const dialogs = [];
+    const details = [];
     const result = await importSession({ target: { files: [await file], value: 'selected' } }, {
-      transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); return true; }
+      transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); details.push(dialog.details); return true; }
     });
     assert.equal(result.status, 'ok', JSON.stringify(result.error));
-    return dialogs.flat();
+    return { items: dialogs.flat(), details: details.flat() };
   };
-  const replaced = (place, field) => `Settings: the value of ${place}${at}[1].${field} cannot be used; its default is used.`;
+  const REPLACED = ['Settings: 1 saved value cannot be used; the default is used instead.'];
+  const replacedAt = (place, field) => [`${place}${at}[1].${field}`];
   for (const [field, stored] of [['innerGapPx', '-1'], ['outerGapPx', '-1'], ['innerGapPx', '1e400'], ['outerGapPx', '-1e400']]) {
     const shown = clone(session);
     shown.renderRequest.diagramOptions.tracks.circularTrackSlots[1][field] = 'stored-gap';
-    assert.deepEqual(await loadFile(fileOf(asSaved(shown), stored)), [replaced('drawings[0].', field)], `${field} ${stored}`);
+    const shownLoad = await loadFile(fileOf(asSaved(shown), stored));
+    assert.deepEqual(shownLoad.items, REPLACED, `${field} ${stored}`);
+    assert.deepEqual(shownLoad.details, replacedAt('drawings[0].', field), `${field} ${stored}`);
     assert.equal(getCommittedCanonicalSession().renderRequest.diagramOptions.tracks.circularTrackSlots[1][field], null);
   }
   const { drawingOrigin, ...view } = session;
   const { drawingOrigin: _shownOrigin, ...shownView } = clone(session);
   shownView.renderRequest.diagramOptions.tracks.circularTrackSlots[1].innerGapPx = 'stored-gap';
   const two = sessionDocumentOfViews([{ ...drawingOrigin, view }, { id: 'second', name: 'Second', view: shownView }], drawingOrigin.id);
-  assert.deepEqual(await loadFile(fileOf(two, '-1')), [replaced('drawings[1].', 'innerGapPx')]);
+  const twoLoad = await loadFile(fileOf(two, '-1'));
+  assert.deepEqual([twoLoad.items, twoLoad.details], [REPLACED, replacedAt('drawings[1].', 'innerGapPx')]);
   // A Session 50 (one drawing, its request at the top) whose request holds the slots.
   const older = fixture('REGEX-scalar-axes.v50-cli0145.gbdraw-session.json.gz');
   Object.assign(older.renderRequest.diagramOptions.tracks, {
     circularTrackSlots: clone(session.renderRequest.diagramOptions.tracks.circularTrackSlots), circularTrackAxisIndex: null
   });
   older.renderRequest.diagramOptions.tracks.circularTrackSlots[1].innerGapPx = 'stored-gap';
-  assert.deepEqual(await loadFile(fileOf(older, '-1')), [replaced('', 'innerGapPx')]);
+  const olderLoad = await loadFile(fileOf(older, '-1'));
+  assert.deepEqual([olderLoad.items, olderLoad.details], [REPLACED, replacedAt('', 'innerGapPx')]);
 });
 
 test('a CLI or older Session whose request only loses a part loads with its Results, as before the reader (F2, F3)', async () => {
@@ -1019,11 +1067,12 @@ test('a request whose schema is no integer is unreadable (K22): settings only wi
   for (const request of UNREADABLE_REQUESTS.slice(1)) {
     const session = gallery('lambda_basic_linear');
     session.renderRequest = clone(request);
-    const { result, dialogs } = await load(session);
+    const { result, dialogs, details } = await load(session);
     assert.equal(result.status, 'ok', `${JSON.stringify(request)}: ${JSON.stringify(result.error)}`);
     assert.equal(state.results.value.length, 0);
     assert.deepEqual(result.repairs.map(({ code, path }) => [code, path]), [['request-dropped', 'drawings[0].renderRequest.schema']]);
-    assert.match(dialogs[0][0], /^Saved diagram: the settings of the saved diagram \(drawings\[0\]\.renderRequest\.schema\) could not be read\. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings/);
+    assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED]);
+    assert.deepEqual(details[0], ['drawings[0].renderRequest.schema']);
     for (const name of ['se08-main-linear-cli.v42.gbdraw-session.json.gz', 'scale-interval-zero-circular-cli.v44.gbdraw-session.json.gz']) {
       const cli = fixture(name);
       cli.renderRequest = clone(request);

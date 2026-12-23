@@ -853,8 +853,9 @@ const expectedActiveIntent = {
 // The draft's off Depth row names series 99, which its drawing does not have:
 // Load lists that it unbinds the row (B45) and installs the rest as saved.
 const activeIntentDialogs = [];
+const activeIntentDetails = [];
 const activeIntentImport = await importPayload(activeIntentSession, {
-  confirmLoadRepairs: async ({ items }) => { activeIntentDialogs.push(items); return true; }
+  confirmLoadRepairs: async ({ items, details }) => { activeIntentDialogs.push(items); activeIntentDetails.push(details); return true; }
 });
 assert.equal(
   activeIntentImport.status,
@@ -862,9 +863,10 @@ assert.equal(
   activeIntentImport.error?.message || 'active-intent session import failed'
 );
 assert.deepEqual(activeIntentDialogs, [[
-  'Track stack: the Depth row "disabled-draft" (drawings[0].config.adv.circular_track_slots) names a Depth series its'
+  'Track stack: the Depth row "disabled-draft" names a Depth series its'
     + ' drawing does not have; the row is turned off and no longer names that series.'
 ]]);
+assert.deepEqual(activeIntentDetails, [['drawings[0].config.adv.circular_track_slots ("disabled-draft")']]);
 const afterSessionLoadIntent = compactActiveIntentSnapshot();
 const immediatelyBeforeGenerateIntent = compactActiveIntentSnapshot();
 const activeFiles = await serializeActiveRenderFiles(state, state.activeDrawing());

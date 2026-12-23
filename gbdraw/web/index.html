@@ -10515,6 +10515,12 @@
                 <ul v-if="choicePrompt.items.length" class="mt-1 list-disc space-y-0.5 ps-5">
                     <li v-for="(item, index) in choicePrompt.items" :key="index"><template v-for="(part, at) in choicePromptItemParts(item)" :key="at"><wbr v-if="at">{{ part }}</template></li>
                 </ul>
+                <details v-if="choicePrompt.details.length" class="mt-2 text-xs text-slate-500" data-choice-prompt-details>
+                    <summary class="cursor-pointer select-none font-semibold">{{ t('Details (places in the file, for a bug report)') }}</summary>
+                    <ul class="mt-1 max-h-40 overflow-y-auto list-disc space-y-1 ps-5 break-words">
+                        <li v-for="(item, index) in choicePrompt.details" :key="index"><template v-for="(part, at) in choicePromptItemParts(item)" :key="at"><wbr v-if="at">{{ part }}</template></li>
+                    </ul>
+                </details>
                 <p v-if="choicePrompt.note" class="mt-2">{{ choicePrompt.note }}</p>
             </div>
             <div v-if="choicePrompt.field" class="mt-3">

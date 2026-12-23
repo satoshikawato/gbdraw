@@ -112,12 +112,6 @@ def test_an_entered_size_of_zero_or_less_is_still_refused(capsys: pytest.Capture
     assert "positive finite number" in capsys.readouterr().err
 
 
-def test_the_notice_keeps_the_web_load_wording() -> None:
-    wording = (REPO_ROOT / "gbdraw" / "web" / "js" / "utils" / "load-repairs.js").read_text(encoding="utf-8")
-    assert "t('Settings: the value of {path} cannot be used; its default is used.', params)" in wording
-    assert "t('Settings: the value \"{stored}\" ({path}) cannot be used; its default is used.', params)" in wording
-
-
 def _packaged(path: str) -> object:
     tree: object = PACKAGED
     for key in path.split("."):

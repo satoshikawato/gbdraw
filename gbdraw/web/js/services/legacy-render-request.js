@@ -123,7 +123,8 @@ const liftConfigOverrides = (options, mode, at, repairs) => {
     if (!Object.hasOwn(overrides, key) || classifyOptionalPositiveNumber(overrides[key]).status !== 'invalid') continue;
     if (mode === 'linear') {
       repairs.push(loadRepair({
-        code: 'setting-replaced', path: `${at}.configOverrides.${key}`, effect: 'dropped', stored: excerpt(overrides[key])
+        code: 'setting-replaced', path: `${at}.configOverrides.${key}`, effect: 'dropped', stored: excerpt(overrides[key]),
+        setting: 'config.adv.comparison_height'
       }));
     }
     delete overrides[key];
@@ -170,7 +171,7 @@ const liftFullConfig = (options, mode, at, repairs) => {
     if (mode === 'linear' && !overridden) {
       repairs.push(loadRepair({
         code: 'setting-replaced', path: `${at}.config.canvas.linear.comparison_height`, effect: 'defaulted',
-        stored: excerpt(canvas.comparison_height)
+        stored: excerpt(canvas.comparison_height), setting: 'config.adv.comparison_height'
       }));
     }
     canvas.comparison_height = LEGACY_REQUEST_TABLES.comparisonHeightDefault;

@@ -460,7 +460,8 @@ test('a stored Linear legend outside its mode reads bottom, not the absent outpu
     assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
     assert.deepEqual({ ...state.drawingOf('linear').layoutPreferences.linear }, { legend: 'bottom', plotTitlePosition: 'bottom' }, `opened ${opened}`);
     assert.deepEqual(dialog?.items, [
-      'Legend: the position "upper_left" (drawings[1].ui.layoutPreferences.legend) is not one of its mode\'s positions; bottom is used.'
+      'Legend: the position "upper_left" is not one of its mode\'s positions; bottom is used.'
     ], `opened ${opened}`);
+    assert.deepEqual(dialog?.details, ['drawings[1].ui.layoutPreferences.legend = "upper_left"'], `opened ${opened}`);
   }
 });
