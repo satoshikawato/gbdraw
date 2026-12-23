@@ -1313,8 +1313,7 @@ const twoFiles = async (browser, { holding = [0], other = [], gb = TESTA_GB } = 
   const page = await openReachFixture(browser, 'linear');
   await evaluateWithRetainedPromise(page, async ({ text, on, off, tsvOf, lambdaTsv }) => {
     const app = window.__GBDRAW_APP__;
-    app.addLinearSeq();
-    app.setLinearSeqPrimaryFile(1, 'gb', new File([text], 'testa.gb', { type: 'text/plain', lastModified: 1 }));
+    await app.addLinearSourceFiles([new File([text], 'testa.gb', { type: 'text/plain', lastModified: 1 })]);
     await app.refreshLinearRecordSelectors();
     await window.__GBDRAW_HISTORY__.runUndoable('Setup', () => {
       on.forEach((series) => app.setLinearDepthFile(app.linearSeqs[1], series, new File([tsvOf[series]], `s${series + 1}.tsv`)));

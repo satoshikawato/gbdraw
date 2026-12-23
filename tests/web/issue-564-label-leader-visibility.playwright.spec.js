@@ -418,15 +418,12 @@ test('same label text in two Linear records changes only the selected exact iden
     await page.evaluate(async ({ first, second }) => {
       const app = window.__GBDRAW_APP__;
       app.setLinearInputType('gb');
-      app.addLinearSeq();
-      [first, second].forEach((content, index) => app.setLinearSeqPrimaryFile(
-        index,
-        'gb',
+      await app.addLinearSourceFiles([first, second].map((content, index) => (
         new File([content], `same-${index + 1}.gbk`, {
           type: 'text/plain',
           lastModified: index + 1
         })
-      ));
+      )));
       Object.assign(app.form, {
         legend: 'none',
         show_gc: false,
