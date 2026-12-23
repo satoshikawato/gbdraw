@@ -6698,66 +6698,30 @@ const projectExplicitConfigOverrides = (overrides, mode) => {
 };
 
 /**
- * The request's ring at each table place of a Circular drawing written without a Web draft (CLI, Python, a Session
- * 31-44 saved without one): its column in the request's ring lists (`conservationBlastFiles`, `conservationLabels`,
- * `conservationColors`), null when the request names no ring of the place's table, the table's file name, and the
- * ring's label. A place and a ring pair by the resource the place's binding and the ring's table reference both name
- * (OV-4610): Load drops a ring whose table it cannot read from the request's lists, which close up, and leaves the
- * table's place in the bindings empty, so pairing them by position would give a kept ring another ring's label. Two
- * places of one resource take its columns in order. Without bindings the places are the request's references.
- * The label is the ring's stored label, else, as Python's decoder reads a request that stores none (written before
- * D-03), the full file name, else the D-03 default of the name; Load names a ring it loses by the same rule.
- * @param {{ conservationBlastFiles?: unknown, conservationLabels?: unknown }} options The request's `diagramOptions`
- *   (unvalidated).
- * @param {readonly unknown[]} places The table places: the files, or the bindings, as read.
- * @param {unknown} bindings The bindings' table list (`c_conservation_blasts`, unvalidated), or undefined when the
- *   places are the request's references.
- * @returns {{ column: number | null, fileName: string, label: string }[]}
+ * The label of the request's ring at `index` of a Circular drawing written without a Web draft (CLI, Python, a Session
+ * 31-44 saved without one): its stored label, else, as Python's decoder reads a request that stores none (written
+ * before D-03), the full file name, else the D-03 default of the name. Load names a ring it loses by the same rule.
+ * A ring's table binding is the one at the ring's own place: writers pair the two lists by position.
+ * @param {unknown} labels The request's `conservationLabels` (unvalidated).
+ * @param {number} index The ring's place.
+ * @param {string} fileName The ring's table file name.
  */
-export const requestRingsOfPlaces = (options, places, bindings) => {
-  /** @param {unknown} entry */
-  const resourceOf = (entry) => {
-    const id = isPlainObject(entry) ? String(entry.resourceId || '').trim() : '';
-    return id === '' ? null : id;
-  };
-  const references = (Array.isArray(options.conservationBlastFiles) ? options.conservationBlastFiles : []).map(resourceOf);
-  /** @type {Set<number>} */
-  const claimed = new Set();
-  const columns = Array.isArray(bindings)
-    ? bindings.map((binding) => {
-      const resource = resourceOf(binding);
-      const column = resource === null ? -1 : references.findIndex((id, index) => id === resource && !claimed.has(index));
-      if (column < 0) return null;
-      claimed.add(column);
-      return column;
-    })
-    : references.flatMap((id, column) => (id === null ? [] : [column]));
-  const labels = Array.isArray(options.conservationLabels) ? options.conservationLabels : null;
-  return places.map((file, place) => {
-    const column = columns[place] ?? null;
-    const fileName = String((isPlainObject(file) && file.name) || `comparison-${place + 1}.tsv`);
-    const stored = labels && column !== null ? String(labels[column] || '').trim() : '';
-    return {
-      column,
-      fileName,
-      label: stored || (labels ? defaultConservationSeriesLabel({ name: fileName }, place) : fileName)
-    };
-  });
+export const requestRingLabel = (labels, index, fileName) => {
+  const stored = Array.isArray(labels) ? String(labels[index] || '').trim() : '';
+  return stored || (Array.isArray(labels) ? defaultConservationSeriesLabel({ name: fileName }, index) : fileName);
 };
 
 /**
  * The comparison rings of a request written without a Web draft (CLI, Python). A ring without a colour ('') takes
  * the stored scheme's colour of its drawn position (`ringDrawnPositions` over the request's slots, as Python drew
  * it): its colour is null and its scheme index that position (OV-3054, TEN-SAVED-FOLLOWS of PD-OI-110).
- * @param {NonNullable<UnvalidatedFields<'conservationBlastFiles' | 'conservationLabels' | 'conservationColors'
- *   | 'conservationReference' | 'conservationRingWidth' | 'conservationRingGap'>>} options The request's `diagramOptions`
- *   (unvalidated), or `{}`.
- * @param {{ c_conservation_blasts?: FileLike[] }} files
- * @param {{ scheme: unknown, slots: readonly RingSlot[] | null, bindings: unknown }} rings The stored Ring colors scheme
- *   (`objects.conservation.color_scheme`), the request's slot stack, null without one, and the bindings' table list
- *   the files were read from (`requestRingsOfPlaces`), undefined when they are the request's.
+ * @param {NonNullable<UnvalidatedFields<'conservationLabels' | 'conservationColors' | 'conservationReference'
+ *   | 'conservationRingWidth' | 'conservationRingGap'>>} options The request's `diagramOptions` (unvalidated), or `{}`.
+ * @param {{ c_conservation_blasts?: FileLike[] }} files The ring tables, one per request ring, at its place.
+ * @param {{ scheme: unknown, slots: readonly RingSlot[] | null }} rings The stored Ring colors scheme
+ *   (`objects.conservation.color_scheme`), and the request's slot stack, null without one.
  */
-const projectCircularConservationConfig = (options, files, { scheme, slots, bindings }) => {
+const projectCircularConservationConfig = (options, files, { scheme, slots }) => {
   const sourceFiles = Array.isArray(files.c_conservation_blasts)
     ? files.c_conservation_blasts
     : [];
@@ -6765,17 +6729,18 @@ const projectCircularConservationConfig = (options, files, { scheme, slots, bind
   const colors = Array.isArray(options.conservationColors)
     ? options.conservationColors.map((/** @type {unknown} */ value) => String(value || '').trim())
     : [];
-  const references = Array.isArray(options.conservationBlastFiles) ? options.conservationBlastFiles.length : 0;
-  const positions = ringDrawnPositions(Math.max(references, sourceFiles.length), slots);
-  const series = requestRingsOfPlaces(options, sourceFiles, bindings).map(({ column, fileName, label }, index) => ({
-    fileName,
-    sourceIndex: index,
-    label,
-    color: (column === null ? '' : colors[column]) || null,
-    // A place the request names no ring of draws none; its series takes the scheme's colour of its place.
-    schemeIndex: positions[column ?? index],
-    losat_gencode: 1
-  }));
+  const positions = ringDrawnPositions(sourceFiles.length, slots);
+  const series = sourceFiles.map((file, index) => {
+    const fileName = String(file?.name || `comparison-${index + 1}.tsv`);
+    return {
+      fileName,
+      sourceIndex: index,
+      label: requestRingLabel(options.conservationLabels, index, fileName),
+      color: colors[index] || null,
+      schemeIndex: positions[index],
+      losat_gencode: 1
+    };
+  });
   return {
     enabled: true,
     source: 'upload',
@@ -8149,10 +8114,7 @@ export const projectCanonicalSessionRequest = ({
         ? projectCircularConservationConfig(options, files, {
             // Read as stored: the projection's own paths type the object; the scheme is any stored leaf.
             scheme: /** @type {Readonly<Record<string, unknown>>} */ (canonicalOverrides)[CONSERVATION_COLOR_SCHEME_PATH],
-            slots: Array.isArray(tracks.circularTrackSlots) ? projectedCircularTrackSlots : null,
-            // The files' places are the bindings' when they hold the list (`applyWebFileBindings`).
-            bindings: webMetadata?.bindings && Object.hasOwn(webMetadata.bindings, 'c_conservation_blasts')
-              ? webMetadata.bindings.c_conservation_blasts : undefined
+            slots: Array.isArray(tracks.circularTrackSlots) ? projectedCircularTrackSlots : null
           })
         : undefined
     },
@@ -8858,6 +8820,38 @@ const storedRequestRepairs = (rows, otherOptionKeys, droppedSlots) => {
 /** The element places of the ring columns: a rule-5 row there drops a column. */
 const RING_COLUMN_ELEMENTS = new Set(CONSERVATION_RING_COLUMNS.map((pattern) => `${pattern}[*]`));
 /**
+ * The places of the rings the repair dropped (B16): a ring is one column of every ring list, so a row that drops an
+ * element of one drops the ring. In stored order, each once.
+ * @param {readonly ContractRepair<StoredReferenceReason>[]} rows
+ * @returns {number[]}
+ */
+const droppedRingPlaces = (rows) => [...new Set(rows.filter((row) => row.rule === 5 && RING_COLUMN_ELEMENTS.has(row.pattern))
+  .map((row) => Number(/\[(\d+)\]$/.exec(row.path)?.[1])))].sort((left, right) => left - right);
+/** The bindings' lists that hold one entry per ring, at the ring's place (`withoutDroppedRingPlaces`). */
+const RING_BINDING_LISTS = /** @type {const} */ (['c_conservation_blasts', 'c_conservation_fastas', 'c_conservation_sequence_sources']);
+/**
+ * A drawing's file bindings with the places of the rings the request's reader dropped left out of each ring list
+ * (OV-4610). Writers pair a ring's table binding with the request's ring by position, not by resource (the CLI gives
+ * each ring its own resource and dedupes the bindings by content); the reader closes up the request's ring lists, so
+ * the bindings close up at the same places and place i stays ring i. Copies what it changes.
+ * @template {Readonly<Record<string, unknown>>} T
+ * @param {T} bindings The bindings as read.
+ * @param {readonly number[]} droppedRings The places of the rings the request's reader dropped
+ *   (`readStoredRenderRequest`).
+ * @returns {T}
+ */
+export const withoutDroppedRingPlaces = (bindings, droppedRings) => {
+  if (droppedRings.length === 0) return bindings;
+  const dropped = new Set(droppedRings);
+  return {
+    ...bindings,
+    ...Object.fromEntries(RING_BINDING_LISTS.flatMap((field) => {
+      const list = bindings[field];
+      return Array.isArray(list) ? [[field, list.filter((_, place) => !dropped.has(place))]] : [];
+    }))
+  };
+};
+/**
  * A slot parameter as Python's `int()` reads it, or null.
  * @param {unknown} value
  */
@@ -8874,13 +8868,11 @@ const slotIndexParam = (value) => (
  * the axis boundary goes down by the slots left out before it. Copies what it
  * changes: the repaired request may share the stored objects.
  * @param {Record<string, unknown>} request The repaired Circular request.
- * @param {readonly ContractRepair<StoredReferenceReason>[]} rows
+ * @param {readonly number[]} droppedRings `droppedRingPlaces`.
  * @param {string} path
  * @returns {{ request: Record<string, unknown>, droppedSlots: string[] }}
  */
-const keepConservationSlotsOnTheirRings = (request, rows, path) => {
-  const droppedRings = rows.filter((row) => row.rule === 5 && RING_COLUMN_ELEMENTS.has(row.pattern))
-    .map((row) => Number(/\[(\d+)\]$/.exec(row.path)?.[1]));
+const keepConservationSlotsOnTheirRings = (request, droppedRings, path) => {
   const options = request.diagramOptions;
   const tracks = isPlainObject(options) ? options.tracks : null;
   const slots = isPlainObject(tracks) ? tracks.circularTrackSlots : null;
@@ -8888,7 +8880,7 @@ const keepConservationSlotsOnTheirRings = (request, rows, path) => {
     return { request, droppedSlots: [] };
   }
   /** @param {number} index */
-  const droppedBefore = (index) => new Set(droppedRings.filter((ring) => ring < index)).size;
+  const droppedBefore = (index) => droppedRings.filter((ring) => ring < index).length;
   /** @param {unknown} stored @param {number} lower */
   const lowered = (stored, lower) => {
     const index = slotIndexParam(stored);
@@ -8948,7 +8940,9 @@ const keepConservationSlotsOnTheirRings = (request, rows, path) => {
  * has a key outside `STORED_REGION_FIELDS` (`promoteRecordRegionsToWindows`).
  * @param {unknown} value
  * @param {StoredRequestContext} context
- * @returns {Repaired<CanonicalRenderRequest> | StoredRequestDropped}
+ * @returns {(Repaired<CanonicalRenderRequest> & { droppedRings: readonly number[] }) | StoredRequestDropped} With the
+ *   places of the conservation rings it dropped (`droppedRingPlaces`), which the bindings drop too
+ *   (`withoutDroppedRingPlaces`).
  */
 export const readStoredRenderRequest = (value, context) => {
   const { path } = context;
@@ -9004,8 +8998,9 @@ export const readStoredRenderRequest = (value, context) => {
     context.readings ?? NO_STORED_READINGS
   );
   if (refusedPlacement !== null) return { kind: 'request-dropped', ...refusedPlacement };
+  const droppedRings = droppedRingPlaces(repaired.rows);
   const rebound = keepConservationSlotsOnTheirRings(
-    /** @type {Record<string, unknown>} */ (repaired.value), repaired.rows, path
+    /** @type {Record<string, unknown>} */ (repaired.value), droppedRings, path
   );
   // The leaf returns the stored object itself when nothing changed (RK-3).
   // The cast: repairByDescription checked it against the request description.
@@ -9014,7 +9009,8 @@ export const readStoredRenderRequest = (value, context) => {
     repairs: [
       ...repairs,
       ...storedRequestRepairs(repaired.rows, STORED_REQUEST_PLACES[mode].otherOptionKeys, rebound.droppedSlots)
-    ]
+    ],
+    droppedRings
   };
 };
 

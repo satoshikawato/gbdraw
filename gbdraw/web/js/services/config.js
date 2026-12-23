@@ -115,7 +115,8 @@ import {
   readStoredBlastTables,
   withStoredTablesWithoutProteinMatches,
   readStoredRenderRequest,
-  requestRingsOfPlaces,
+  requestRingLabel,
+  withoutDroppedRingPlaces,
   linearDrawingUnitPlaces,
   linearDrawingWindowsOf,
   linearCardWindowPlanRecords,
@@ -2720,7 +2721,9 @@ const readResultSetRequest = ({ at, set }, project, version) => {
  * @param {LoadRepair[]} repairs
  * @param {ReadonlyMap<string, unknown>} [readings] The record IDs tokens name (`readTokenRecordIdsBeforeRequests`).
  * @returns {{ data: T, storedSchemas: StoredRequestSchemas, settingsOnly: boolean,
- *   comparisonClassification: ImportedComparisonIntent | null }}
+ *   comparisonClassification: ImportedComparisonIntent | null, droppedRings: readonly number[] }} `droppedRings`: the
+ *   places of the conservation rings the projected request's reader dropped (`readStoredRenderRequest`), none when it
+ *   read none.
  */
 const readSessionRequests = (rawData, version, repairs, readings) => {
   const sets = storedResultSets(rawData);
@@ -2759,11 +2762,16 @@ const readSessionRequests = (rawData, version, repairs, readings) => {
   // reads none (OV-862).
   const settingsOnlyForm = hasSettingsOnlyForm(/** @type {SessionEnvelope} */ (rawData));
   if (version < CANONICAL_SESSION_MIN_VERSION || (rawData.renderRequest === null && settingsOnlyForm)) {
-    return { data: rawData, storedSchemas, settingsOnly: false, comparisonClassification: null };
+    return { data: rawData, storedSchemas, settingsOnly: false, comparisonClassification: null, droppedRings: [] };
   }
   /** @type {StoredSetProject} */
   const project = { resources: rawData.resources, orthogroupState: rawData.orthogroupState, ...(readings ? { readings } : {}) };
-  if (!projected) return { data: readStoredSetRequests(rawData, stored, project, repairs, version), storedSchemas, settingsOnly: false, comparisonClassification: null };
+  if (!projected) {
+    return {
+      data: readStoredSetRequests(rawData, stored, project, repairs, version), storedSchemas, settingsOnly: false,
+      comparisonClassification: null, droppedRings: []
+    };
+  }
   const { read: projectedRead, classification: comparisonClassification } = readResultSetRequest(projected, project, version);
   if ('kind' in projectedRead) {
     const envelope = /** @type {SessionEnvelope} */ (rawData);
@@ -2775,22 +2783,30 @@ const readSessionRequests = (rawData, version, repairs, readings) => {
     // set, as a stored drawing's does (`readStoredSetRequests`).
     if (projected.at !== '') {
       const kept = withStoredResultSet(rawData, projected.at, null);
-      return { data: readStoredSetRequests(kept, stored, project, repairs, version), storedSchemas, settingsOnly: false, comparisonClassification: null };
+      return {
+        data: readStoredSetRequests(kept, stored, project, repairs, version), storedSchemas, settingsOnly: false,
+        comparisonClassification: null, droppedRings: []
+      };
     }
     // Without a settings-only form, an unread request is never committed
     // (C-OD25): the row alone restores nothing, and so does a settings-only
     // reading that keeps no settings (a CLI or Python API Session 42, 44 or
     // 47). R4 refuses both (`restoresNothing`, E-OD22).
-    if (!settingsOnlyForm) return { data: rawData, storedSchemas, settingsOnly: false, comparisonClassification: null };
+    if (!settingsOnlyForm) {
+      return { data: rawData, storedSchemas, settingsOnly: false, comparisonClassification: null, droppedRings: [] };
+    }
     return {
       data: /** @type {T} */ (settingsOnlySessionCandidate(envelope)), storedSchemas, settingsOnly: true,
-      comparisonClassification: null
+      comparisonClassification: null, droppedRings: []
     };
   }
   repairs.push(...projectedRead.repairs);
   const data = projectedRead.value === projected.set.renderRequest
     ? rawData : withStoredResultSet(rawData, projected.at, { ...projected.set, renderRequest: projectedRead.value });
-  return { data: readStoredSetRequests(data, stored, project, repairs, version), storedSchemas, settingsOnly: false, comparisonClassification };
+  return {
+    data: readStoredSetRequests(data, stored, project, repairs, version), storedSchemas, settingsOnly: false, comparisonClassification,
+    droppedRings: projectedRead.droppedRings
+  };
 };
 
 /**
@@ -5354,27 +5370,33 @@ const convertDetachedProteinResultFrames = async (source, committed, projectionI
 
 /**
  * The rows of the comparison series a Session 31-44 saved without a draft loses (OV-4538, OV-4610). Python projects
- * such a file's series from its request, one per table place of its bindings (`requestRingsOfPlaces`); a place the
- * reading left empty loses its series, named at the table's place in the file by the ring's own label there: the
- * stored request's label of the ring whose table names the binding's resource, else its file name. Load reads the
- * request without that ring, whose label is no longer in it.
+ * such a file's series from its request, one per ring; a ring loses its series when the reading left its table's
+ * place in the bindings empty or the request's reader dropped it (`readStoredRenderRequest`). Each is named at that
+ * place in the file by the ring's own label there (`requestRingLabel`): the writer pairs the stored request's rings
+ * and the bindings' table places by position. Load reads the request without a dropped ring, whose label is no longer
+ * in it.
  * @param {{ renderRequest?: unknown, webFiles?: unknown }} file The Session as stored.
  * @param {unknown} kept The bindings' table list as the reading kept it.
+ * @param {readonly number[]} droppedRings The places of the rings the request's reader dropped.
  * @param {LegacySessionRead['filesAt']} filesAt Where the file holds its input files.
  * @returns {LoadRepair[]}
  */
-const unreadProjectedRingRows = (file, kept, filesAt) => {
-  if (!Array.isArray(kept) || kept.every(Boolean)) return [];
-  const { renderRequest } = file;
+const unreadProjectedRingRows = (file, kept, droppedRings, filesAt) => {
+  const places = Array.isArray(kept) ? kept : [];
+  const lost = places.flatMap((entry, place) => (entry && !droppedRings.includes(place) ? [] : [place]));
+  if (lost.length === 0) return [];
+  const { renderRequest, webFiles } = file;
   const options = isPlainObject(renderRequest) && isPlainObject(renderRequest.diagramOptions) ? renderRequest.diagramOptions : {};
-  const bindings = isPlainObject(file.webFiles) && isPlainObject(file.webFiles.bindings)
-    ? file.webFiles.bindings.c_conservation_blasts : undefined;
+  const bindings = isPlainObject(webFiles) && isPlainObject(webFiles.bindings) ? webFiles.bindings.c_conservation_blasts : undefined;
   const stored = Array.isArray(bindings) ? bindings : [];
-  const rings = requestRingsOfPlaces(options, kept.map((_, place) => stored[place]), stored);
-  return kept.flatMap((entry, place) => (entry ? [] : [loadRepair({
-    code: 'comparison-series-dropped', path: `${filesAt}.c_conservation_blasts[${place}]`, effect: 'dropped',
-    label: rings[place].label
-  })]));
+  return lost.map((place) => {
+    const binding = stored[place];
+    const fileName = String((isPlainObject(binding) && binding.name) || `comparison-${place + 1}.tsv`);
+    return loadRepair({
+      code: 'comparison-series-dropped', path: `${filesAt}.c_conservation_blasts[${place}]`, effect: 'dropped',
+      label: requestRingLabel(options.conservationLabels, place, fileName)
+    });
+  });
 };
 
 /**
@@ -8535,7 +8557,12 @@ const importSessionDocument = async (e, options = {}) => {
           seriesAt: 'config.circularConservation.series', filesAt, stored: storedTables
         }, fileRepairs);
       } else if (readFiles && filesAt === 'webFiles.bindings') {
-        fileRepairs.push(...unreadProjectedRingRows(fileDocument, readFiles.c_conservation_blasts, filesAt));
+        const { droppedRings } = fileParts.requestRead;
+        fileRepairs.push(...unreadProjectedRingRows(fileDocument, readFiles.c_conservation_blasts, droppedRings, filesAt));
+        // Python pairs the request's rings with the table places by position: the places of the rings the request's
+        // reader dropped leave the bindings too (OV-4610).
+        readFiles = withoutDroppedRingPlaces(readFiles, droppedRings);
+        readData.webFiles = { ...storedWebFiles, bindings: readFiles };
       }
       if (isPlainObject(readData.config)) readData.config = withStoredComparisonPlan(readData.config, readFiles);
       // Python's conversion reads the schema of the request the file stored

@@ -446,11 +446,16 @@ test('a lost table of two of one name drops its own series; the other rings keep
 // OV-4537: only a Session 51 drawing binds the comparisons its draft adopted (`linearCanonicalComparisons`). A Session
 // 40-50 that holds the list, even an empty one, loads without it, listed, as a Session 41-50 inventory of schema 2 does;
 // Load never ends in an error with no recognized cause.
-test('OV-4537: a Session 40 that binds adopted comparisons loads without them, listed', async () => {
-  for (const entries of [[], [{ kind: 'x' }], [{ kind: 'orthogroupResult', file: null }]]) {
-    const session = fixture('synthetic_conservation.gbdraw-session.json.gz');
-    session.webFiles.bindings.linearCanonicalComparisons = entries;
-    assert.deepEqual(await load(session), ['session-field-dropped webFiles.bindings.linearCanonicalComparisons'], JSON.stringify(entries));
+test('OV-4537: a Session 40-44 with schema 1 bindings that binds adopted comparisons loads without them, listed', async () => {
+  // A Session 40, and a CLI Session 41 whose bindings are schema 1.
+  for (const name of ['synthetic_conservation.gbdraw-session.json.gz', 'cli-linear-tables.v41.gbdraw-session.json.gz']) {
+    for (const entries of [[], [{ kind: 'x' }], [{ kind: 'orthogroupResult', file: null }]]) {
+      const session = fixture(name);
+      assert.equal(session.webFiles.bindings.schema ?? 1, 1, name);
+      session.webFiles.bindings.linearCanonicalComparisons = entries;
+      assert.deepEqual(await load(session), ['session-field-dropped webFiles.bindings.linearCanonicalComparisons'],
+        `${name} ${JSON.stringify(entries)}`);
+    }
   }
 });
 
@@ -476,9 +481,9 @@ test('OV-4538: a draftless Session 44 ring whose table cannot be read is named a
 });
 
 // OV-4610: a draftless Session 44 with two rings, one of whose tables cannot be read. Load drops the ring from the
-// request's ring columns and leaves its table's place empty in the bindings; the projection pairs each place with the
-// request's ring by the resource both name, so the kept ring keeps its own label in the figure, and the dropped series
-// is named by the lost ring's own label in the file (its stored label, else its file name).
+// request's ring columns and from the bindings' table places together, so the projection still pairs place i with
+// ring i, as the writer stored them: the kept ring keeps its own label in the figure, and the dropped series is named
+// by the lost ring's own label in the file (its stored label, else its file name).
 test('OV-4610: a lost ring of two is named by its own label and the kept ring keeps its label', async () => {
   const twoRings = (labels) => {
     const session = fixture('precomputed-ring-unlabelled-cli.v44.gbdraw-session.json.gz');
@@ -509,6 +514,79 @@ test('OV-4610: a lost ring of two is named by its own label and the kept ring ke
       assert.deepEqual(drawing.circularConservation.series.map(({ label }) => label), [own[1 - lost]], at);
     }
   }
+});
+
+// OV-4610 review: writers pair a ring's table binding with its request ring by position, not by resource: the CLI
+// gives each ring its own resource and dedupes the bindings by content, so one table used for two rings is stored as
+// refs [files-1, files-2] with bindings [files-1, files-1] (Session 51) or [files-2, files-2] (a Session 44 of the
+// CLI before 0.15). Each ring keeps its own label, colour and scheme place, as `gbdraw circular --session` draws them;
+// a ring Load drops, for a lost table or a faulty binding, leaves the other rings theirs.
+const draftlessRings = (names, { labels = null, colors = null, refs, binds }) => {
+  const session = fixture('precomputed-ring-unlabelled-cli.v44.gbdraw-session.json.gz');
+  const [binding] = session.webFiles.bindings.c_conservation_blasts;
+  const table = session.resources[binding.resourceId];
+  const ids = names.map((_, index) => (index === 0 ? binding.resourceId : `conservation-blast-files-${index + 1}`));
+  names.forEach((name, index) => { if (index > 0) session.resources[ids[index]] = { ...structuredClone(table), kind: ids[index], name }; });
+  session.webFiles.bindings.c_conservation_blasts = binds.map((index) => ({ ...binding, resourceId: ids[index], name: names[index] }));
+  session.renderRequest.diagramOptions.conservationBlastFiles = refs.map((index) => ({ resourceId: ids[index], representation: 'file' }));
+  if (labels) session.renderRequest.diagramOptions.conservationLabels = labels;
+  if (colors) session.renderRequest.diagramOptions.conservationColors = colors;
+  return { session, ids };
+};
+const loadedRings = async (session) => {
+  const dialogs = [];
+  const result = await importSession(await input(session), {
+    transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+  });
+  assert.ok(['ok', 'legacy'].includes(result.status), JSON.stringify(result.error));
+  const drawing = modeDrawing(state, 'circular');
+  return {
+    dropped: result.repairs.filter(({ code }) => code === 'comparison-series-dropped').map(({ path, label }) => `${path} ${label}`),
+    dialogs: dialogs.filter((line) => line.startsWith('Comparison series:')),
+    files: drawing.files.c_conservation_blasts.map((file) => file?.name ?? null),
+    series: drawing.circularConservation.series.map(({ label, color, schemeIndex }) => [label, color, schemeIndex])
+  };
+};
+test('OV-4610: one table used for two rings keeps each ring\'s label and colour (Session 44 and 51 forms)', async () => {
+  const name = 'one.tsv';
+  const labels = ['L0', 'L1'];
+  const colors = ['#111111', '#222222'];
+  // The CLI before 0.15 bound both places to the second resource; the current CLI binds both to the first.
+  for (const binds of [[1, 1], [0, 0]]) {
+    const { session } = draftlessRings([name, name], { labels, colors, refs: [0, 1], binds });
+    assert.deepEqual(await loadedRings(session), {
+      dropped: [], dialogs: [], files: [name, name], series: [['L0', '#111111', 0], ['L1', '#222222', 1]]
+    }, `Session 44, bindings ${binds}`);
+    // The Session 51 Python's conversion writes of it holds the same lists, as a current CLI Session 51 does.
+    const converted = await pythonLegacySessionUpgrader()('upgradeLegacySession', { document: session, storedRequestSchema: session.renderRequest.schema });
+    const current = converted.result.document;
+    assert.equal(current.version, 51);
+    assert.deepEqual(await loadedRings(current), {
+      dropped: [], dialogs: [], files: [name, name], series: [['L0', '#111111', 0], ['L1', '#222222', 1]]
+    }, `Session 51, bindings ${binds}`);
+  }
+});
+
+test('OV-4610: a ring Load drops from rings [A, B, A] leaves the other rings their own labels and colours', async () => {
+  const names = ['first.tsv', 'b.tsv'];
+  const labels = ['L0', 'L1', 'L2'];
+  const colors = ['#111111', '#222222', '#333333'];
+  // Table B cannot be read: ring 1 is dropped, rings 0 and 2 keep L0 and L2.
+  const lostB = draftlessRings(names, { labels, colors, refs: [0, 1, 0], binds: [0, 1, 0] });
+  lostB.session.resources[lostB.ids[1]] = { nonsense: 1 };
+  const afterLostB = await loadedRings(lostB.session);
+  assert.deepEqual(afterLostB.dropped, ['webFiles.bindings.c_conservation_blasts[1] L1']);
+  assert.ok(afterLostB.dialogs.length === 1 && afterLostB.dialogs[0].includes('"L1"'), JSON.stringify(afterLostB.dialogs));
+  assert.deepEqual([afterLostB.files, afterLostB.series],
+    [['first.tsv', 'first.tsv'], [['L0', '#111111', 0], ['L2', '#333333', 1]]]);
+  // Binding 0 is faulty while its table is readable: ring 0 is dropped, the kept place 2 does not take its label.
+  const faulty = draftlessRings(names, { labels, colors, refs: [0, 1, 0], binds: [0, 1, 0] });
+  faulty.session.webFiles.bindings.c_conservation_blasts[0].kind = 'x';
+  const afterFaulty = await loadedRings(faulty.session);
+  assert.deepEqual(afterFaulty.dropped, ['webFiles.bindings.c_conservation_blasts[0] L0']);
+  assert.ok(afterFaulty.dialogs.length === 1 && afterFaulty.dialogs[0].includes('"L0"'), JSON.stringify(afterFaulty.dialogs));
+  assert.deepEqual([afterFaulty.files, afterFaulty.series.map(([label, color]) => [label, color])],
+    [['b.tsv', 'first.tsv'], [['L1', '#222222'], ['L2', '#333333']]]);
 });
 
 // An older Session (27-30) keeps its comparison files in `files` lists: an
