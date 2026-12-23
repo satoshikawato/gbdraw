@@ -277,6 +277,9 @@ export const parseWhitelistRules = (text, { legacyRows = false } = {}) => {
     const cells = tableCells(line, 3, row, repairs, ([feat, qual]) => feat && qual, ['feature_type', 'qualifier']);
     if (!cells) continue;
     const [feat, qual, key] = cells.map(stripTableCell);
+    // A type or qualifier left blank once stripped (spaces, U+FEFF) names no rule; Python drops the row too
+    // (gbdraw/labels/filtering.py::_build_whitelist_map).
+    if (!feat || !qual) continue;
     // The CLI and Python store the table with this header.
     if (feat.toLowerCase() === 'feature_type' && qual.toLowerCase() === 'qualifier'
       && String(key).toLowerCase() === 'keyword') continue;

@@ -24,3 +24,6 @@
   type or priorities cell and on a Label whitelist row with an empty type or qualifier
   cell, as the CLI stops; before, the Web app read such a row. An empty keyword cell of a
   Label whitelist is still the pattern that matches every value.
+- Fixed: The Web app leaves out a Label whitelist row whose type or qualifier holds only
+  spaces or byte order marks, as the CLI does; before, the Web app listed such a row,
+  which matched no feature.
