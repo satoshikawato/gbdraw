@@ -808,7 +808,7 @@ const validateLinearComparisonPlan = (plan) => {
  *   bindings may hold the comparisons it adopted (`webFileBindingFaults`).
  * @returns {ComparisonAuthorityFault[]}
  */
-export const comparisonAuthorityFaults = (sessionData, { load = false, drawing = false } = {}) => {
+const comparisonAuthorityFaults = (sessionData, { load = false, drawing = false } = {}) => {
   // Session 46: the comparison draft is the Linear drawing's.
   const configAt = !drawing && versionKeepsModeSlices(Number(sessionData.version)) ? ['modes', 'linear', 'config'] : ['config'];
   const draftConfig = configAt.length > 1
@@ -945,10 +945,14 @@ const readComparisonAuthorityFields = (holder, at, repairs, drawing) => {
   /** @type {Record<string, unknown>} */
   const next = { ...holder };
   new Set(faults.map(({ at }) => String(at[0]))).forEach((key) => { next[key] = JSON.parse(JSON.stringify(next[key])); });
+  const places = faults.map(({ at: keys }) => `${at}${webFileBindingPath(keys)}`);
+  // A file binding the bindings reader could not read at or under a dropped place is listed once, at that place.
+  const kept = repairs.filter(({ path }) => !places.some((place) => path === place || path.startsWith(`${place}.`) || path.startsWith(`${place}[`)));
+  repairs.splice(0, repairs.length, ...kept);
   /** @type {Map<unknown[], number[]>} */
   const removed = new Map();
-  faults.forEach(({ at: keys, field }) => {
-    repairs.push(loadRepair({ code: field ? 'session-field-dropped' : 'file-entry-dropped', path: `${at}${webFileBindingPath(keys)}`, effect: 'dropped' }));
+  faults.forEach(({ at: keys, field }, index) => {
+    repairs.push(loadRepair({ code: field ? 'session-field-dropped' : 'file-entry-dropped', path: places[index], effect: 'dropped' }));
     // `comparisonAuthorityFaults` reached the value through these keys: each one holds an object or a list.
     /** @type {unknown} */
     const parent = keys.slice(0, -1).reduce((holder, key) => /** @type {Record<string | number, unknown>} */ (holder)[key], /** @type {unknown} */ (next));

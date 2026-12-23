@@ -503,6 +503,24 @@ test('OV-4611: a Session 40-51 that holds a retired comparison field or an unusa
   unbound.webFiles.bindings.linearComparisons = [];
   assert.deepEqual(await load(unbound), []);
   assert.deepEqual(edges(), [{ file: false, fileActive: false }]);
+  // A dropped place holds a file binding Load cannot read: it is listed once, at the place that is dropped.
+  const missing = { resourceId: 'missing-1', name: 'gone.tsv', type: 'text/tab-separated-values', lastModified: 1 };
+  for (const [edit, row, lines] of [
+    [(bindings) => { bindings.linearComparisons[0] = { id: 'zz', file: missing }; },
+      'file-entry-dropped webFiles.bindings.linearComparisons[0]', entry],
+    [(bindings) => { bindings.linearSeqs[0].blast = missing; }, 'session-field-dropped webFiles.bindings.linearSeqs[0].blast', field]
+  ]) {
+    const session = q42();
+    edit(session.webFiles.bindings);
+    /** @type {string[]} */
+    const dialogs = [];
+    const result = await importSession(await input(session), {
+      transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+    });
+    assert.ok(['ok', 'legacy'].includes(result.status), `${row}: ${JSON.stringify(result.error)}`);
+    assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`), [row]);
+    assert.deepEqual(dialogs, lines, row);
+  }
   // A Session 51 drawing holds its draft and bindings at its own top level: the same values are dropped there.
   await load(fixture('cli-linear-tables.v41.gbdraw-session.json.gz'));
   const saved51 = await saved();
