@@ -70,7 +70,7 @@ const blockedActions = (linearId) => [
   ['inspectCircularSourceRecords', []], ['refreshCircularRecordOrder', []],
   ['setCircularRecordPresentationSelector', ['#999']],
   ['setCircularRecordRow', [0, 4]], ['moveCircularRecordOrderUp', [0]],
-  ['setLinearInputType', ['gff']], ['addLinearSeq', []],
+  ['setLinearInputType', ['gff']], ['addLinearSourceFiles', [[{ name: 'busy.gb' }]]],
   ['setLinearComparisonGlobalAction', ['none']], ['setLinearComparisonFile', ['missing', null]],
   ['setDepthTrackColor', [0, '#ffffff']], ['addCircularDepthTrack', []],
   ['addCircularTrackSlot', ['spacer']], ['addLinearTrackSlot', ['spacer']],

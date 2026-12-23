@@ -22,6 +22,7 @@ const { join } = require('node:path');
 const { openApp, reveal } = require('./helpers/app-lifecycle.cjs');
 const { showDrawing } = require('./helpers/drawing-bar.cjs');
 const { circularFileInput } = require('./helpers/circular-inputs.cjs');
+const { addBlankLinearFiles } = require('./helpers/linear-inputs.cjs');
 
 const genbank = readFileSync(join(__dirname, '../test_inputs/HmmtDNA.gbk'));
 const depthTsv = ['reference_name\tposition\tdepth', 'NC_012920.1\t1\t10', 'NC_012920.1\t8000\t20', ''].join('\n');
@@ -395,11 +396,8 @@ for (const mode of ['circular', 'linear']) {
     await page.locator(mode === 'linear' ? '#linear-show-labels' : '#circular-label-mode')
       .selectOption(mode === 'linear' ? 'all' : 'out');
     if (mode === 'linear') {
-      await page.evaluate(async () => {
-        const app = window.__GBDRAW_APP__;
-        app.addLinearSeq();
-        await app.setLinearComparisonGlobalAction('losat');
-      });
+      await addBlankLinearFiles(page, 1);
+      await page.evaluate(() => window.__GBDRAW_APP__.setLinearComparisonGlobalAction('losat'));
       await openAllDetails(page);
       await page.getByRole('group', { name: 'LOSAT Mode' }).getByRole('button', { name: 'LOSATP', exact: true }).click();
       await page.getByRole('combobox', { name: 'LOSATP mode' }).selectOption('collinear');

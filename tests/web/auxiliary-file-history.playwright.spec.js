@@ -171,7 +171,6 @@ test('a Specific rules card changes only the shown drawing, and Undo from either
   await page.evaluate(async (content) => {
     const app = window.__GBDRAW_APP__;
     app.setLinearInputType('gb');
-    if (!app.linearSeqs.length) app.addLinearSeq();
     app.setLinearSeqPrimaryFile(0, 'gb', new File([content], 'lambda.gbk', { type: 'text/plain', lastModified: 1 }));
     await app.refreshLinearRecordSelectors();
   }, readFileSync(join(__dirname, '../test_inputs/NC_001416.gb'), 'utf8'));

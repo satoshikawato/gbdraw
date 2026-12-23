@@ -26,6 +26,7 @@ const {
   waitForSessionLoadAtRest,
 } = require('./helpers/app-lifecycle.cjs');
 const { circularFileInput } = require('./helpers/circular-inputs.cjs');
+const { addBlankLinearFiles } = require('./helpers/linear-inputs.cjs');
 
 const repoRoot = resolve(process.env.GBDRAW_REPO || process.cwd());
 const bgcSessionPath = join(repoRoot, 'tests/test_inputs/BGC0000708-BGC0000713.gbdraw');
@@ -467,10 +468,10 @@ test('two unnamed Depth series are named Depth 1 and Depth 2 on every surface th
     };
   });
   await showDrawing(page, { kind: 'linear' });
+  await addBlankLinearFiles(page, 2);
   await page.evaluate((source) => {
     const app = window.__GBDRAW_APP__;
     const [first, second] = new Function(`return (${source})`)()();
-    app.addLinearSeq();
     app.setLinearDepthFile(app.linearSeqs[0], 0, first);
     app.addLinearDepthTrack();
     app.setLinearDepthFile(app.linearSeqs[0], 1, second);
@@ -599,9 +600,9 @@ test('Linear depth add, clear, and remove keep global sparse columns aligned', a
   await openApp(page, { waitForPalette: false });
 
   await showDrawing(page, { kind: 'linear' });
+  await addBlankLinearFiles(page, 2);
   const result = await page.evaluate(async () => {
     const app = window.__GBDRAW_APP__;
-    app.addLinearSeq();
     const first = new File(['position\tdepth\n1\t10\n'], 'sample-a.tsv', {
       type: 'text/tab-separated-values'
     });

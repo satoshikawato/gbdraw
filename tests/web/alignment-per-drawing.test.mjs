@@ -117,7 +117,7 @@ test('a File edit in a new Linear drawing leaves another drawing\'s plan', async
   await align(history, 'og-2', 30);
   app.drawingList.newDrawing('linear');
   assert.deepEqual(shownAlignment(), { plan: null, translations: [] }, 'a new drawing starts with none');
-  await history.runUndoable('Add File', () => app.addLinearSeq());
+  await app.addLinearSourceFiles([new File(['LOCUS       A1 40 bp DNA\n//\n'], 'a1.gb')]);
   show(app, aligned);
   assert.deepEqual(shownAlignment(), { plan: 'og-2', translations: [30] });
 });

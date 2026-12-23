@@ -10,6 +10,7 @@ const { CURRENT_REQUEST_SCHEMA, answerLoadRepairs, answerSessionTitle, openApp, 
 const { generate: generateFromButton } = require('./helpers/mode-transition.cjs');
 const { savedDrawing, shownSavedDrawing } = require('./helpers/saved-session.cjs');
 const { readSessionFile } = require('./helpers/session-file.cjs');
+const { addBlankLinearFiles } = require('./helpers/linear-inputs.cjs');
 const sessionDocuments = () => import(require('node:url').pathToFileURL(require('node:path').join(__dirname, 'helpers/session-documents.mjs')).href);
 
 const repoRoot = resolve(process.env.GBDRAW_REPO || process.cwd());
@@ -820,11 +821,9 @@ test('Linear record rows and N-to-M comparison batches remain keyed by sequence 
   await openApp(page, { waitForPalette: false });
 
   await showDrawing(page, { kind: 'linear' });
+  await addBlankLinearFiles(page, 4);
   const setup = await page.evaluate(async () => {
     const app = window.__GBDRAW_APP__;
-    app.addLinearSeq();
-    app.addLinearSeq();
-    app.addLinearSeq();
     app.files.linearCanonicalComparisons = [{ id: 'stale' }];
     app.losatCacheInfo = [
       { edgeKey: 'stale->edge', key: 'linear-cache' },
@@ -935,9 +934,9 @@ test('Linear records precede comparison pairs in DOM and keyboard order at narro
   await openApp(page, { waitForPalette: false });
 
   await showDrawing(page, { kind: 'linear' });
+  await addBlankLinearFiles(page, 5);
   const uids = await page.evaluate(async () => {
     const app = window.__GBDRAW_APP__;
-    while (app.linearSeqs.length < 5) app.addLinearSeq();
     app.linearSeqs.forEach((sequence, index) => {
       sequence.definition = `Timeline record ${index + 1}`;
     });
@@ -1098,10 +1097,9 @@ test('Selected pairs focuses Add and repairs an unplaced draft in its boundary',
   await openApp(page, { waitForPalette: false });
 
   await showDrawing(page, { kind: 'linear' });
+  await addBlankLinearFiles(page, 3);
   const uids = await page.evaluate(async () => {
     const app = window.__GBDRAW_APP__;
-    app.addLinearSeq();
-    app.addLinearSeq();
     app.linearSeqs.forEach((sequence, index) => {
       sequence.definition = `Advanced record ${index + 1}`;
     });
@@ -1162,9 +1160,9 @@ test('Comparison card actions target the active owner of duplicate directional d
   await openApp(page, { waitForPalette: false });
 
   await showDrawing(page, { kind: 'linear' });
+  await addBlankLinearFiles(page, 2);
   const [uidA, uidB] = await page.evaluate(() => {
     const app = window.__GBDRAW_APP__;
-    app.addLinearSeq();
     const [first, second] = app.linearSeqs;
     app.linearComparisonPlan.mode = 'selected';
     app.linearComparisonPlan.defaultSource = 'losat';
