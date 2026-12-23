@@ -426,6 +426,16 @@ class CircularObstacleLabel(NamedTuple):
     # A feature label, which makes way for an annotation label over its letters (CIR-RGN-YIELD) where the record's
     # feature labels can move (``CircularLabelObstacles.feature_labels_make_way``); annotation labels do not.
     feature: bool = False
+    # A region label's painted letters, ``parts`` being its footprint (``CircularAnnotationLabel.footprint``): a
+    # region label's backing may cover its backing but not these (``_ObstacleIndex.backing_kept_off``). Every other
+    # obstacle is letters all over.
+    letters: tuple[Polygon, ...] | None = None
+
+    @classmethod
+    def region(cls, label: CircularAnnotationLabel) -> CircularObstacleLabel:
+        """A placed region label as an obstacle: what it covers and its letters."""
+
+        return cls(label.footprint, letters=label.parts)
 
 
 @dataclass(frozen=True)
@@ -451,7 +461,7 @@ class CircularLabelObstacles:
     feature_labels_make_way: bool = True
 
     def with_labels(self, labels: Sequence[CircularAnnotationLabel]) -> CircularLabelObstacles:
-        return replace(self, labels=(*self.labels, *(CircularObstacleLabel(label.footprint) for label in labels)))
+        return replace(self, labels=(*self.labels, *(CircularObstacleLabel.region(label) for label in labels)))
 
 
 def _box(points: Sequence[Point]) -> Aabb:
@@ -490,15 +500,25 @@ def _boxed_parts(parts: Sequence[Sequence[Point]]) -> list[BoxedPart]:
     return [(_box(part), part) for part in parts]
 
 
+class _BoxedParts(NamedTuple):
+    """Convex parts with their boxes: the box around them all (``None`` without parts), and each part with its box."""
+
+    box: Aabb | None
+    parts: list[tuple[Aabb, Polygon]]
+
+
 class _IndexedLabel(NamedTuple):
     """An obstacle label with its boxes: the box around its parts (``None`` without parts), each part with its box,
-    each leader segment with its box and half width, and the box around all of them (``None`` without any)."""
+    each leader segment with its box and half width, and the box around all of them (``None`` without any); and a
+    region label's letters (``CircularObstacleLabel.letters``) with their boxes, ``None`` where it is letters all
+    over."""
 
     box: Aabb | None
     parts: list[tuple[Aabb, Polygon]]
     segments: list[tuple[Aabb, tuple[Point, Point], float]]
     feature: bool
     extent: Aabb | None
+    letters: _BoxedParts | None = None
 
 
 class _Overlaps(NamedTuple):
@@ -523,7 +543,12 @@ class _Overlaps(NamedTuple):
         return self.feature_leaders and not (self.feature_letters or self.region_letters)
 
 
-def _meets_parts(near: Sequence[BoxedPart], reach: Aabb, obstacle: _IndexedLabel) -> bool:
+def _boxed_obstacle_parts(parts: Sequence[Polygon]) -> _BoxedParts:
+    points = [point for part in parts for point in part]
+    return _BoxedParts(_box(points) if points else None, [(_box(part), part) for part in parts])
+
+
+def _meets_parts(near: Sequence[BoxedPart], reach: Aabb, obstacle: _IndexedLabel | _BoxedParts) -> bool:
     """Whether ``near`` (parts with their boxes, ``reach`` the box around them all) meets ``obstacle``'s parts: an
     obstacle whose box misses ``reach`` misses each part's box, and is skipped before the parts are paired with it."""
 
@@ -564,26 +589,26 @@ class _ObstacleIndex:
         self._half_widths = {segment.half_width for label in obstacles.labels for segment in label.leader}
 
     def _add(self, label: CircularObstacleLabel) -> None:
-        points = [point for part in label.parts for point in part]
-        box = _box(points) if points else None
+        box, parts = _boxed_obstacle_parts(label.parts)
+        letters = None if label.letters is None else _boxed_obstacle_parts(label.letters)
         segments = [
             (_box((segment.start, segment.end)), (segment.start, segment.end), segment.half_width)
             for segment in label.leader
         ]
         extent = union_aabbs([*([box] if box is not None else []), *(segment_box for segment_box, _, _ in segments)])
         self._labels.append(
-            _IndexedLabel(box, [(_box(part), part) for part in label.parts], segments, label.feature, extent)
+            _IndexedLabel(box, parts, segments, label.feature, extent, letters)
         )
 
     def add(self, label: CircularAnnotationLabel) -> None:
         """Count ``label`` as an obstacle from now on, as ``CircularLabelObstacles.with_labels`` would."""
 
-        self._add(CircularObstacleLabel(label.footprint))
+        self._add(CircularObstacleLabel.region(label))
 
     def put(self, at: int, label: CircularAnnotationLabel) -> None:
         """Count ``label`` in place of the obstacle at index ``at`` (one ``add`` placed)."""
 
-        self._add(CircularObstacleLabel(label.footprint))
+        self._add(CircularObstacleLabel.region(label))
         self._labels[at] = self._labels.pop()
 
     def conflicts(self, label: CircularAnnotationLabel, skip: int | None = None, *, most: int | None = None) -> int:
@@ -622,13 +647,13 @@ class _ObstacleIndex:
         never backed), or its backing is refused (``backing_kept_off``) once only leader lines run behind them. Where
         its letters meet a feature label's letters and the feature labels make way, they make way off the letters and
         the backing (``_kept_letters``, CIR-RGN-YIELD) and the drawer backs the label by what is left: the labels
-        whose letters or backing stay and its backing meets. Where the backing meets no label, nothing refuses it:
-        straight letters lie within it, so they meet no label either and nothing is measured further; curved letters
-        and their backing are cut into chords that need not hold them, so only whether the letters meet letters that
-        stay is measured. The obstacle at index ``skip`` is not counted."""
+        whose letters stay and its backing meets. Where the backing meets no label's letters or backing, nothing
+        refuses it: straight letters lie within it, so they meet no label either and nothing is measured further;
+        curved letters and their backing are cut into chords that need not hold them, so only whether the letters
+        meet letters that stay is measured. The obstacle at index ``skip`` is not counted."""
 
-        meets = self._backing_meets(label, skip)
-        if not meets:
+        touched, meets = self._backing_meets(label, skip)
+        if not touched:
             return label.arc is not None and self._meets_staying_letters(label, skip)
         met = self.overlaps(label, skip)
         if met.staying_letters:
@@ -643,14 +668,15 @@ class _ObstacleIndex:
     ) -> frozenset[int]:
         """The labels of the index, by index, that keep ``label``'s backing off where the drawer would back it, only
         leader lines running behind its letters (``met``, what they overlap, ``_Overlaps.only_leaders``,
-        CIR-RGN-FRONT): those whose letters or backing its backing, as drawn (``_backing``), meets. None where it is
-        backed or would not be. The rule the drawer backs a label by (``_TrackLabelPlacing._settled``); the placer
+        CIR-RGN-FRONT): those whose letters its backing, as drawn (``_backing``), meets, a feature label's backing and
+        underline among them; another region label's backing alone keeps it off nowhere (white over white hides no
+        letters, as Linear's ``LabelObstacle.meets``). None where it is backed or would not be. The rule the drawer backs a label by (``_TrackLabelPlacing._settled``); the placer
         reads it through ``leaders_stay``. The obstacle at index ``skip`` is not counted. ``meets``: what the backing
         meets (``_backing_meets``), where it is measured already."""
 
         if not met.only_leaders:
             return frozenset()
-        return self._backing_meets(label, skip) if meets is None else meets
+        return self._backing_meets(label, skip)[1] if meets is None else meets
 
     def _meets_staying_letters(self, label: CircularAnnotationLabel, skip: int | None) -> bool:
         """Whether ``label``'s letters meet, no clearance kept, the letters (or backing) of a label of the index
@@ -663,16 +689,23 @@ class _ObstacleIndex:
             for at, obstacle in enumerate(self._labels)
         )
 
-    def _backing_meets(self, label: CircularAnnotationLabel, skip: int | None) -> frozenset[int]:
-        """The labels of the index, by index, whose letters or backing ``label``'s backing, as drawn (``_backing``),
-        meets; the obstacle at index ``skip`` is not counted."""
+    def _backing_meets(self, label: CircularAnnotationLabel, skip: int | None) -> tuple[frozenset[int], frozenset[int]]:
+        """The labels of the index, by index, whose parts ``label``'s backing, as drawn (``_backing``), meets, and
+        those of them whose letters it meets: a region label's letters, not its backing
+        (``CircularObstacleLabel.letters``), and all of every other label's parts. The obstacle at index ``skip`` is
+        not counted."""
 
         backing = _boxed_parts(_backing(label, outward=self._outward).parts)
         reach = union_aabbs(box for box, _ in backing)
         if reach is None:
-            return frozenset()
-        return frozenset(
+            return frozenset(), frozenset()
+        touched = frozenset(
             at for at, obstacle in enumerate(self._labels) if at != skip and _meets_parts(backing, reach, obstacle)
+        )
+        return touched, frozenset(
+            at
+            for at in touched
+            if (letters := self._labels[at].letters) is None or _meets_parts(backing, reach, letters)
         )
 
     def covered(self, label: CircularAnnotationLabel, skip: int | None = None) -> float:
@@ -1404,9 +1437,9 @@ class _TrackLabelPlacing:
         self, label: CircularAnnotationLabel, met: _Overlaps, index: _ObstacleIndex, skip: int | None = None
     ) -> tuple[CircularAnnotationLabel, _Overlaps, frozenset[int]]:
         """``label`` as drawn where its letters overlap ``met`` of ``index`` (but the obstacle at ``skip``): where only
-        leader lines run behind them, in front of them on a backing that covers no other label's letters or backing
-        (CIR-RGN-FRONT), a leader behind it no conflict; and the labels of ``index`` whose letters or backing keep
-        that backing off (``_ObstacleIndex.backing_kept_off``; none when it is backed or needs none)."""
+        leader lines run behind them, in front of them on a backing that covers no other label's letters, nor a
+        feature label's backing or underline (CIR-RGN-FRONT), a leader behind it no conflict; and the labels of
+        ``index`` whose letters keep that backing off (``_ObstacleIndex.backing_kept_off``; none when it is backed or needs none)."""
 
         blockers = index.backing_kept_off(label, met, skip)
         if met.only_leaders and not blockers:

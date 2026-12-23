@@ -1753,6 +1753,76 @@ def test_circular_region_label_moves_an_earlier_label_off_a_later_labels_backing
     assert _turns_of_label(label_a)[1] < a_end
 
 
+def test_circular_region_label_is_backed_where_its_backing_meets_only_another_region_labels_backing() -> None:
+    """CIR-RGN-FRONT: two region labels marking one base each, a feature label's leader line behind each one's
+    letters. Where their letters stand further apart than a backing's padding (0.18 em, 1.8 px) but closer than two
+    paddings, each backing meets only the other's backing, never its letters: white over white hides no letters,
+    so both are drawn backed in front of their leaders and nothing is warned. Where the letters stand closer than
+    one padding, the later label's backing would cover the earlier label's letters: it is still not backed, and its
+    leader is warned."""
+
+    from gbdraw.annotations import LabelExtent, LabelSizing, annotation_track_params_from_mapping, layout_annotation_track, resolve_annotations
+    from gbdraw.layout.text_geometry import convex_polygons_intersect
+    from gbdraw.render.drawers.circular.annotations import (
+        CircularLabelObstacles,
+        CircularObstacleLabel,
+        LeaderSegment,
+        circular_annotation_labels,
+    )
+
+    record = SeqRecord(Seq("ACGT" * 2500), id="r1", name="r1")
+    params = annotation_track_params_from_mapping({"set_id": "s"})
+
+    def placed(b_at: int, leaders: tuple[CircularObstacleLabel, ...] = ()):
+        regions = (
+            RegionAnnotation("a", CoordinateSpan(None, 3000, 3000), label="Region A"),
+            RegionAnnotation("b", CoordinateSpan(None, b_at, b_at), label="Region B"),
+        )
+        bundle = resolve_annotations((AnnotationSet("s", regions),), [record], mode="circular")
+        track = layout_annotation_track(
+            "s", "s", bundle.annotations, record_lengths={0: 10000}, params=params,
+            labels=LabelSizing(reach=_half_stroke_reach, font_size=10.0, extent=lambda *_: LabelExtent(0.0, 0.0, 10.0, drawn=True)), join_origin=True,
+        )
+        return circular_annotation_labels(
+            track, record_index=0, record_length=10000, inner_radius_px=200.0, outer_radius_px=210.0,
+            side="outside", font_family="Liberation Sans", params=params,
+            obstacles=CircularLabelObstacles(leaders, clearance=2.0),
+        )
+
+    def leader(label: _DrawnLabel) -> CircularObstacleLabel:
+        middle, near = 0.5 * sum(_turns_of_label(label)), label.ink_radii[0]
+        return CircularObstacleLabel(
+            (),
+            (LeaderSegment(
+                (math.cos(middle) * (near - 5.0), math.sin(middle) * (near - 5.0)),
+                (math.cos(middle) * (near + 20.0), math.sin(middle) * (near + 20.0)),
+                0.5,
+            ),),
+            feature=True,
+        )
+
+    def meet(first: tuple, second: tuple) -> bool:
+        return any(convex_polygons_intersect(a, b) for a in first for b in second)
+
+    for b_at, gap in ((3310, (1.8, 3.6)), (3300, (0.0, 1.8))):
+        alone_a, alone_b = placed(b_at).drawn
+        assert gap[0] < (_turns_of_label(alone_b)[0] - _turns_of_label(alone_a)[1]) * alone_b.ink_radii[0] < gap[1]
+        labels = placed(b_at, (leader(alone_a), leader(alone_b)))
+        label_a, label_b = labels.drawn
+        assert label_a.backing
+        if b_at == 3310:
+            # Backing on backing only: both backed where they stand alone, no backing over the other's letters,
+            # nothing warned.
+            assert (label_a.x, label_a.y, label_b.x, label_b.y) == (alone_a.x, alone_a.y, alone_b.x, alone_b.y)
+            assert label_b.backing and meet(label_a.backing, label_b.backing)
+            assert not meet(label_a.backing, label_b.parts) and not meet(label_b.backing, label_a.parts)
+            assert labels.overlaps == 0
+        else:
+            # The later backing would cover the earlier letters: not backed, drawn over its leader and warned.
+            assert not label_b.backing
+            assert labels.overlaps >= 1
+
+
 def _region_overlay_svg(svg: Path) -> tuple[ElementTree.Element, dict[str, ElementTree.Element]]:
     """A drawn figure's root and its annotation items by annotation id."""
 
@@ -2257,7 +2327,7 @@ def test_circular_region_label_curved_letters_outside_their_backing_keep_the_lea
         )
 
     index = index_over(CircularObstacleLabel((sliver,)))
-    assert index.overlaps(label).region_letters and not index._backing_meets(label, None)
+    assert index.overlaps(label).region_letters and not any(index._backing_meets(label, None))
     assert index.leaders_stay(label)
     assert index.conflicts(label) == _cost(2, 2)
     # A feature label's letters there stay only where the feature labels cannot make way (CIR-RGN-YIELD).
