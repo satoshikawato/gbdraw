@@ -629,8 +629,6 @@ for (const savedPlan of [{
 }
 
 const absentLayoutSession = withoutStoredLayoutPreferences();
-// A Session 51 drawing's own ui holds its layout fields; the project ui holds none (OV-4613).
-absentLayoutSession.drawings[0].ui.generatedLegendPosition = 'right';
 const absentLayoutImport = await importPayload(absentLayoutSession);
 assert.equal(absentLayoutImport.status, 'ok');
 assert.equal(state.activeDrawing().form.legend, 'right');
@@ -643,7 +641,6 @@ assert.equal(state.activeDrawing().layoutPreferences.linear.legend, 'right');
 const legacyLayoutSession = withoutStoredLayoutPreferences();
 legacyLayoutSession.drawings[0].ui.legend = 'bottom';
 legacyLayoutSession.drawings[0].ui.linearPlotTitlePosition = 'top';
-legacyLayoutSession.drawings[0].ui.generatedLegendPosition = 'right';
 const legacyLayoutImport = await importPayload(legacyLayoutSession);
 assert.equal(legacyLayoutImport.status, 'ok');
 assert.equal(state.activeDrawing().form.legend, 'right');
