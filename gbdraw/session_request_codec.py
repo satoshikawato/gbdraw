@@ -116,7 +116,7 @@ from gbdraw.io.record_select import (
     edited_crop_draw_order,
     in_draw_order,
     parse_record_selector,
-    reverse_records,
+    reverse_complemented_records,
 )
 from gbdraw.io.record_sequences import same_bases, sequence_view, two_turns
 from gbdraw.io.regions import RecordWindow, RegionSpec, crop_record_to_region, five_prime_cut_of_feature, region_text
@@ -1196,14 +1196,15 @@ def _record_turned_from(record: SeqRecord) -> SeqRecord | None:
     """The record as read that ``record``, a whole record drawn reverse-complemented, was turned from; else ``None``.
 
     Such a record draws its source record whole and reversed (``_source_file_transform``, the owner a Session's
-    file records read their crop and Reverse from); turned back (``reverse_records``) it is that record, its
-    features in source order. A Session writes it as that record with Reverse on (PD-OI-2242), as it writes a crop
-    as the record it was cut from and its window.
+    file records read their crop and Reverse from); turned back (``reverse_complemented_records``, which logs no
+    turn: the figure drew none) it is that record, its features in source order. A Session writes it as that record
+    with Reverse on (PD-OI-2242), as it writes a crop as the record it was cut from and its window. Turning back
+    copies the record, so it is asked only where a Session writes the record so (``_encode_records``).
     """
 
     if _source_file_transform(record) != (None, True):
         return None
-    return reverse_records((record,), True)[0]
+    return reverse_complemented_records((record,))[0]
 
 
 def _crop_in_source(record: SeqRecord) -> tuple[SeqRecord, RecordWindow] | None:
@@ -1313,7 +1314,7 @@ def _with_crop_edits(source: SeqRecord, crop: SeqRecord, window: RecordWindow) -
 
     def in_source(feature: SeqFeature) -> SeqFeature:
         if window.reverse_complement:
-            feature = reverse_records((SeqRecord(crop.seq, features=[feature]),), True)[0].features[0]
+            feature = reverse_complemented_records((SeqRecord(crop.seq, features=[feature]),))[0].features[0]
         shifted = feature._shift(start_0)
         if across_origin:
             shifted.location = location_on_one_turn(shifted.location, len(source))
@@ -1462,10 +1463,14 @@ def _encode_records(
     transformed: dict[int, RecordInput] = {}
     # The IDs of the records each record's resource holds; ``None`` when it is the record's file itself (OV-4329).
     held: dict[int, tuple[str, ...] | None] = {}
+    grouped = {position for members in groups.values() for position in members}
+    # A crop or a whole reversed record is asked for the record it was cut or turned from only where it is written
+    # so: here the records of no source file, below those of a file that is not written. Turning a reversed record
+    # back copies it, which a record its file writes never needs.
     crops = {
         position: crop
         for position, record in enumerate(records)
-        if (crop := _in_memory_crop(record)) is not None
+        if position not in grouped and (crop := _in_memory_crop(record)) is not None
     }
     for paths, members in groups.items():
         # Only in-memory sources were grouped above.
@@ -1478,6 +1483,9 @@ def _encode_records(
         if found is None:
             # Without the file, a crop or a whole reversed record is redrawn from the record it was cut or turned
             # from (below).
+            crops.update(
+                (position, crop) for position in members if (crop := _in_memory_crop(records[position])) is not None
+            )
             members = [position for position in members if position not in crops]
             members_records = [
                 cast(InMemoryRecordSource, records[position].source).record for position in members
@@ -1544,7 +1552,7 @@ def _encode_records(
                     )
             shared[position] = (source_payload, selector)
     _encode_crops(
-        {position: crop for position, crop in crops.items() if position not in shared and position not in absorbed},
+        dict(sorted(crops.items())),  # In record order, as their resources are written.
         {position: origin.window_of for position, origin in origins.items()},
         records, resources, shared, transformed, absorbed, per_record=per_record,
     )

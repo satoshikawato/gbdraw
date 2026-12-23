@@ -388,6 +388,45 @@ def test_the_records_the_reference_order_turns_are_logged_once(tmp_path, caplog)
     ]
 
 
+def test_a_saved_reference_order_logs_its_turns_once_and_turns_nothing_at_save(
+    tmp_path, caplog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # OV-4409 at Save (review R3-1): the Session writes each turned record from its file with Reverse on, so the Save
+    # turns no record back (the whole turned records of the planner are not turned again only to be thrown away)
+    # and adds no "Reverse complemented" line to the planner's one.
+    import logging
+
+    from gbdraw import session_request_codec
+    from gbdraw.circular import circular_main
+
+    turned_back: list[str] = []
+    turned_from = session_request_codec._record_turned_from
+
+    def counted(record):
+        turned = turned_from(record)
+        if turned is not None:
+            turned_back.append(str(record.id))
+        return turned
+
+    monkeypatch.setattr(session_request_codec, "_record_turned_from", counted)
+    contigs, reference, _hits = _inputs(tmp_path)
+    hits = tmp_path / "both_reverse.tsv"
+    hits.write_text(
+        "contig1\tref\t99.0\t20000\t0\t0\t1\t20000\t50000\t30001\t0.0\t36000\n"
+        "contig2\tref\t99.0\t15000\t0\t0\t1\t15000\t15100\t101\t0.0\t27000\n",
+        encoding="utf-8",
+    )
+    with caplog.at_level(logging.INFO, logger="gbdraw"):
+        circular_main(["--gbk", contigs, "--one_circle", "--record_order", "reference", "--order_reference", reference,
+                       "--order_reference_hits", str(hits), "-o", str(tmp_path / "ordered"), "-f", "svg",
+                       "--session_output", str(tmp_path / "ordered.gbdraw")])
+    assert (tmp_path / "ordered.gbdraw").is_file()
+    assert [line for line in caplog.messages if line.startswith("Reverse complemented")] == [
+        "Reverse complemented 2 record(s)."
+    ]
+    assert turned_back == []
+
+
 def test_a_record_the_user_reversed_keeps_its_orientation(tmp_path) -> None:
     _contigs, reference, hits = _inputs(tmp_path)
     request = CircularDiagramRequest(

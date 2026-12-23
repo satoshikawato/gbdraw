@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import os
 import re
 import subprocess
@@ -269,10 +270,32 @@ def test_a_moved_canvas_record_saves_its_session_under_its_own_record(tmp_path: 
     assert saved and {(row["record_id"], row["record_index"]) for row in saved} == {("moved", 0)}
 
 
+def _turned_back_at_save(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The IDs of the whole reversed records the Session writer turns back, in the order it turns them."""
+
+    from gbdraw import session_request_codec
+
+    turned_back: list[str] = []
+    turned_from = session_request_codec._record_turned_from
+
+    def counted(record: SeqRecord) -> SeqRecord | None:
+        turned = turned_from(record)
+        if turned is not None:
+            turned_back.append(str(record.id))
+        return turned
+
+    monkeypatch.setattr(session_request_codec, "_record_turned_from", counted)
+    return turned_back
+
+
+def _reverse_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [line for line in caplog.messages if line.startswith("Reverse complemented")]
+
+
 @pytest.mark.parametrize("subset", [False, True], ids=["whole-file", "subset"])
 @pytest.mark.parametrize("layout", [["--one_circle"], ["--multi_record_canvas"], []], ids=["one-circle", "grid", "batch"])
 def test_a_circular_session_stores_a_reversed_record_as_its_file_with_reverse_on(
-    tmp_path: Path, layout: list[str], subset: bool
+    tmp_path: Path, layout: list[str], subset: bool, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """OV-4394: a record that a records table reverses in a Circular drawing of several records is saved as its file
     with Reverse on (PD-OI-2242), so the replay numbers its ticks and names its features as the first render did.
@@ -294,8 +317,14 @@ def test_a_circular_session_stores_a_reversed_record_as_its_file_with_reverse_on
     table.write_text(
         f"gbk\trecord_id\treverse_complement\n{source}\t{drawn[0]}\t1\n{source}\t{drawn[1]}\t0\n", encoding="utf-8"
     )
-    circular_main(["--records_table", str(table), *layout, "-o", str(tmp_path / "first"), "-f", "svg",
-                   "--session_output", str(tmp_path / "first.gbdraw")])
+    turned_back = _turned_back_at_save(monkeypatch)
+    with caplog.at_level(logging.INFO, logger="gbdraw"):
+        circular_main(["--records_table", str(table), *layout, "-o", str(tmp_path / "first"), "-f", "svg",
+                       "--session_output", str(tmp_path / "first.gbdraw")])
+    # Review R3-1: the file is written with Reverse on, so the Save turns no record back and logs only the
+    # planner's turn.
+    assert turned_back == []
+    assert _reverse_lines(caplog) == ["Reverse complemented 1 record(s)."]
     request = read_session_payload(tmp_path / "first.gbdraw")["drawings"][0]["renderRequest"]
     assert [record["presentation"]["reverseComplement"] for record in request["records"]] == [True, False]
     assert [record["selector"] for record in request["records"]] == [
@@ -312,7 +341,7 @@ def test_a_circular_session_stores_a_reversed_record_as_its_file_with_reverse_on
 # stops at the feature catalog (OV-4301), so tests/test_api_session.py draws that case through the Python API.
 @pytest.mark.parametrize("layout", [["--multi_record_canvas"], []], ids=["grid", "batch"])
 def test_a_reversed_record_beside_a_record_drawn_twice_is_saved_with_reverse_on(
-    tmp_path: Path, layout: list[str]
+    tmp_path: Path, layout: list[str], caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """OV-4394, D-123: when a records table draws one record of a file twice (two ranges), a Circular grid, one
     circle or batch cannot read that file on one File card, so each record is saved as the record it was read as:
@@ -337,8 +366,13 @@ def test_a_reversed_record_beside_a_record_drawn_twice_is_saved_with_reverse_on(
         f"{source}\tAAA\t1-1000\t0\n{source}\tAAA\t1500-2500\t0\n{source}\tCCC\t\t1\n",
         encoding="utf-8",
     )
-    circular_main(["--records_table", str(table), *layout, "-o", str(tmp_path / "first"), "-f", "svg",
-                   "--session_output", str(tmp_path / "first.gbdraw")])
+    turned_back = _turned_back_at_save(monkeypatch)
+    with caplog.at_level(logging.INFO, logger="gbdraw"):
+        circular_main(["--records_table", str(table), *layout, "-o", str(tmp_path / "first"), "-f", "svg",
+                       "--session_output", str(tmp_path / "first.gbdraw")])
+    # Review R3-1: the Save turns CCC back once, to write it, and logs no turn of its own.
+    assert turned_back == ["CCC"]
+    assert _reverse_lines(caplog) == ["Reverse complemented 1 record(s)."]
     request = read_session_payload(tmp_path / "first.gbdraw")["drawings"][0]["renderRequest"]
     assert [
         (record["presentation"]["reverseComplement"], [(window["start"], window["end"]) for window in record["windows"]])
