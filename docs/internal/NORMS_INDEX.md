@@ -553,6 +553,7 @@ under "Cited ids without a record".
 - [PD-OI-078](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-078-circular-definition-drawn-on-one-line-inside-tracks-move-outward-then-narrow-down-to-a-floor): Circular definition drawn on one line; inside tracks move outward, then narrow down to a floor. ACCEPTED, concern `diagram-generation.circular-definition-fit`, scenario revision 4, supersedes scenario revision 3.
   - `tests/test_circular_auto_definition_font.py`
   - `tests/test_circular_definition_fit.py`
+  - `tests/test_circular_label_packer.py`
   - `tests/test_circular_track_narrowing.py`
   - `tests/test_figure_size.py`
   - `tests/test_session_resources.py`
