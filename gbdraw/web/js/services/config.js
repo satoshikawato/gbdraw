@@ -3624,9 +3624,9 @@ const admitLoadedSetResults = (logicalResults, { featureCatalog, mode, selectedF
 
 // One drawing's saved Result set of a current Session as the artifact slot
 // of that drawing, built off-line during
-// Load: its Results admitted with its catalog (or the Results Load already
-// admitted), its request adopted as that mode's committed Session over the
-// shared resource table, and its match-sequence sources.
+// Load: its Results as Load admitted them with its catalog, its request adopted
+// as that mode's committed Session over the shared resource table, and its
+// match-sequence sources.
 /**
  * One saved Result set as Load reads it: a drawing's entry of the 50
  * document, or the committed set as Load projected it.
@@ -3636,8 +3636,8 @@ const admitLoadedSetResults = (logicalResults, { featureCatalog, mode, selectedF
  */
 /**
  * @param {LoadedResultSet} set
- * @param {{ drawing: DrawingIdentity, at: ResultSetPath, featureCatalog: FeatureCatalog, admittedResults?: Record<string, any>[] | null,
- *   savedEdits?: SavedResultEdits | null, legacy?: LegacyResultNormalization | null,
+ * @param {{ drawing: DrawingIdentity, at: ResultSetPath, featureCatalog: FeatureCatalog, admittedResults: Record<string, any>[],
+ *   savedEdits?: SavedResultEdits | null,
  *   resources: Record<string, any>,
  *   resourceTable: any, webFiles: any, retainedBytes: number,
  *   repairs: LoadRepair[] | null, conservationPairs: ConservationPairs }} options `drawing` is the Load's drawing of the set (its slot's ID);
@@ -3645,11 +3645,10 @@ const admitLoadedSetResults = (logicalResults, { featureCatalog, mode, selectedF
  *   `conservationPairs` are the hash pairs of the set's request (those of the entries the file wrote into its drawing).
  */
 const buildLoadedArtifactSlot = (set, {
-  drawing, at, featureCatalog, admittedResults = null, savedEdits = null, legacy = null, resources, resourceTable,
+  drawing, at, featureCatalog, admittedResults: results, savedEdits = null, resources, resourceTable,
   webFiles, retainedBytes, repairs, conservationPairs
 }) => {
   const mode = set.renderRequest.mode === 'linear' ? 'linear' : 'circular';
-  const results = admittedResults || admitLoadedSetResults(storedLogicalResults(set.results), { featureCatalog, mode, selectedFeatureTypes: set.renderRequest.diagramOptions?.selectedFeaturesSet, savedEdits, legacy });
   const features = featureStateFromCatalog(featureCatalog, { mode });
   const editorState = normalizeEditorStateData(
     isPlainObject(set.editorState) ? /** @type {Record<string, any>} */ (set.editorState) : {},
@@ -8376,6 +8375,10 @@ const importSessionDocument = async (e, options = {}) => {
       throw new UncomposedResultSet(at, error);
     }
   };
+  // A drawing's saved Result set of a current Session, admitted with its
+  // catalog; one Load cannot admit drops the set where the file holds it (A20).
+  /** @param {ResultSetPath} at @param {SvgResultCandidate[]} logicalResults @param {Parameters<typeof admitLoadedSetResults>[1]} set */
+  const admittedSetResults = (at, logicalResults, set) => admittedOrUncomposed(at, () => admitLoadedSetResults(logicalResults, set));
   const file = e.target.files[0];
   if (!file) return { status: 'skipped' };
   recordSessionLifecycleEvent('sessionSelection');
@@ -8674,7 +8677,8 @@ const importSessionDocument = async (e, options = {}) => {
         const fileAt = resultSetSources.get(drawingId);
         if (fileAt !== undefined) legacyFileSets.set(at, fileAt);
       });
-      // The opened drawing's set is admitted as the committed one, at the top level ('').
+      // The top level ('') holds the opened drawing's set for the stored figure and a Session 27-39's
+      // legacy admission; a Session 40-44's committed set is admitted at its Session 51 path (`committedSetAt`).
       const openedFileAt = projectedDrawingId === null ? undefined : resultSetSources.get(projectedDrawingId);
       if (openedFileAt !== undefined) legacyFileSets.set('', openedFileAt);
     }
@@ -9013,8 +9017,11 @@ const importSessionDocument = async (e, options = {}) => {
         palette: storedFeatureColors(draftConfigOf(committedSetDrawingId), committedResultUi)
       }, draftConfigOf(committedSetDrawingId)?.rules, storedTypeColors(draftConfigOf(committedSetDrawingId), committedResultUi)
     );
+    // Where the file holds the committed set: a Session 51's opened drawing's own entry, a Session 46-50's top
+    // level; a Session 27-44's maps through `legacyFileSets`.
+    const committedSetAt = upgrade.setSources.get(committedSetDrawingId) ?? '';
     const committedImportedResults = currentSchemaSession && validatedSessionCatalog
-      ? admitLoadedSetResults(logicalImportedResults, {
+      ? admittedSetResults(committedSetAt, logicalImportedResults, {
           featureCatalog: validatedSessionCatalog, mode: committedMode, selectedFeatureTypes,
           savedEdits: committedSavedEdits,
           legacy: loadedResultNormalization(generatedMode, committedLegacyComposition, '')
@@ -9077,8 +9084,11 @@ const importSessionDocument = async (e, options = {}) => {
         drawing,
         at,
         featureCatalog: catalog,
+        admittedResults: admittedSetResults(at, storedLogicalResults(set.results), {
+          featureCatalog: catalog, mode, selectedFeatureTypes: set.renderRequest.diagramOptions?.selectedFeaturesSet,
+          savedEdits, legacy: loadedResultNormalization(mode, null, at)
+        }),
         savedEdits,
-        legacy: loadedResultNormalization(mode, null, at),
         repairs,
         retainedBytes: setCharactersOf(set) * 2,
         conservationPairs: loadedConservationPairsOf(drawing.id)
