@@ -2772,7 +2772,7 @@
                              whose inspection shows a read failure under Source records (no second report). -->
                         <file-uploader data-circular-file-add :label="circularFileCards.addZone.value.label" :model-value="[]" :multiple="true" :drop="true" :parent-step="true"
                                        :inspection-failed="circularRecordDiscoveryState.status === 'error'"
-                                       :file-kind="circularFileCards.addZone.value.fileKinds" :accept="circularFileCards.addZone.value.accept"
+                                       :file-kind="circularFileCards.addZone.value.fileKinds" :accept="circularFileCards.addZone.value.accept" :folder-names="circularFileCards.addZone.value.folderNames"
                                        @update:model-value="circularFileCards.addFiles($event)"></file-uploader>
                         <p v-if="inputType === 'fasta'" class="ui-hint">{{ t('Records are drawn without features.') }}</p>
                         <!-- The source files: one File card per file (or GFF3 + FASTA pair), in drawing order, in the Linear File card shell. -->
@@ -10911,7 +10911,7 @@
             class="upload-zone flex-1 min-w-0"
             :class="{'ready': hasSelection && !inspectionFailed, 'failed': hasSelection && inspectionFailed, 'drag-over': dragging}"
             role="button"
-            :aria-describedby="[help ? helpId : '', drop ? dropHintId : ''].filter(Boolean).join(' ') || undefined"
+            :aria-describedby="[help ? helpId : '', drop ? dropHintId : '', dropNoteLine ? dropNoteId : ''].filter(Boolean).join(' ') || undefined"
             :tabindex="uploadAvailable ? 0 : -1"
             :aria-disabled="!uploadAvailable"
             :aria-label="drop ? t('Add {name}', { name: $attrs['data-input-aria-label'] || label }) : t('Choose {name}', { name: $attrs['data-input-aria-label'] || label })"
@@ -10939,7 +10939,9 @@
         <help-tip v-if="help" :id="helpId" :text="help" :label="t('Help: {name}', { name: $attrs['data-input-aria-label'] || label })"></help-tip>
         </div>
         <!-- Outside the role=button zone, so the button's text equals its name; the zone's aria-describedby points here. -->
-        <span v-if="drop" :id="dropHintId" class="block mt-1 text-center text-[10px] text-slate-500">{{ t('Choose several or drop them here.') }}</span>
+        <span v-if="drop" :id="dropHintId" class="block mt-1 text-center text-[10px] text-slate-500">{{ t('Choose several, or drop files or a folder here.') }}</span>
+        <!-- What the last folder drop skipped or could not read (D-04); the next selection clears it. -->
+        <p v-if="dropNoteLine" :id="dropNoteId" role="status" data-file-drop-skipped class="ui-hint mt-1">{{ dropNoteLine }}</p>
         <p v-if="addOff" class="ui-hint mt-1" data-file-add-off>{{ addOff }}</p>
         <select
             v-if="sessionFiles.length"
