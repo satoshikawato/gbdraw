@@ -1540,6 +1540,47 @@
      "x"
     ]
    ]
+  },
+  {
+   "table": "default-colors",
+   "name": "OV-4635: the color None is the color none, not a missing cell",
+   "text": "CDS\tNone\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "OV-4635: the color NA is text, which the color check refuses",
+   "text": "tRNA\tblue\nCDS\tNA\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "default-colors",
+   "name": "OV-4635: the feature types NA, null and nan are text",
+   "text": "NA\tred\nnull\tblue\nnan\tgreen\n",
+   "rows": [
+    "NA",
+    "null",
+    "nan"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "OV-4635: the feature type None is text, not a missing cell",
+   "text": "None\tproduct\n",
+   "rows": [
+    "None"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "OV-4635: the priorities NA and N/A are text",
+   "text": "CDS\tNA\ntRNA\tN/A\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
   }
  ]
 }
