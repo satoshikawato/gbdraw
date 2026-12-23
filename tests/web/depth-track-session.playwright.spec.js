@@ -1839,7 +1839,7 @@ ORIGIN
   });
   // An unknown top-level field is not a refusal class (receipt 〔拒否〕): Load
   // lists it before it changes anything (BA-D25), and Cancel keeps the work.
-  await answerLoadRepairs(page, ['Session file: the field unknownSemanticState could not be read and was left out.'], 'cancel');
+  await answerLoadRepairs(page, ['Session file: 1 field could not be read and was left out.'], 'cancel', { details: ['unknownSemanticState'] });
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.sessionImportPending)).toBe(false);
   expect(await page.evaluate(() => window.__SESSION_REJECTIONS__)).toBe(2);
   expect(await snapshot()).toEqual(before);
@@ -1891,8 +1891,8 @@ ORIGIN
   // A Session 31 to 33 drew an invalid comparison height; Load lists it
   // before it leaves the height unset (B17, D-OD05).
   await answerLoadRepairs(page, [
-    'Settings: the value "-2" (renderRequest.diagramOptions.configOverrides.comparison_height) cannot be used; it is left unset.'
-  ]);
+    'Match height: the saved value "-2" cannot be used; the default is used instead.'
+  ], 'load', { details: ['renderRequest.diagramOptions.configOverrides.comparison_height = "-2"'] });
   await expect(page.locator('[data-app-notice]')).toContainText('Session loaded: repaired-canonical.gbdraw-session.json', { timeout: 120_000 });
   await expect(page.locator('[data-app-notice] li')).toHaveCount(0);
   expect(dialogs).toEqual([]);
@@ -2176,9 +2176,8 @@ test('a Session legend position outside its mode loads as the mode default and g
   });
   // The file is lossy on purpose: Load lists the position and the one it uses (BA-D25).
   await answerLoadRepairs(page, [
-    'Legend: the position "Upper_Left" (drawings[0].ui.layoutPreferences.legend) is not one of its mode\'s positions;'
-      + ' bottom is used.'
-  ], 'load', { timeout: 180000 });
+    'Legend: the position "Upper_Left" is not one of its mode\'s positions; bottom is used.'
+  ], 'load', { timeout: 180000, details: ['drawings[0].ui.layoutPreferences.legend = "Upper_Left"'] });
   await expectSessionLoadedWithoutWarnings(page, { timeout: 180000 });
   expect(await page.evaluate(() => window.__GBDRAW_APP__.mode)).toBe('linear');
   await expect.soft(await reveal(page.locator('#legend-position'))).toHaveValue('bottom');

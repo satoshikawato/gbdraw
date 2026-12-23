@@ -362,6 +362,16 @@ def test_typed_ring_options_reject_linear_only_search_fields() -> None:
     assert _diagnostic(excinfo)["reason"] == "RING_LOSAT_INPUT"
 
 
+def test_a_ring_search_with_two_translation_tables_names_the_reference_gencode() -> None:
+    # The Web error text names this field 'Reference gencode', the ring's control (OV-4535).
+    with pytest.raises(ValidationError, match="one reference translation table") as excinfo:
+        CircularDiagramOptions(
+            losat_search=LosatSearchOptions(program="tlosatx", record_gencodes=(2, 5)),
+            conservation_sequence_files=[str(FASTAS[0])],
+        )
+    assert _diagnostic(excinfo) == {"code": "COMPARISON_INPUT", "field": "reference_gencode"}
+
+
 # Typed and introductory APIs.
 
 

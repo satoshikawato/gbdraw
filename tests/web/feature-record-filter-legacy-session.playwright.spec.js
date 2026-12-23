@@ -15,7 +15,7 @@ test('a Linear Session 29 without its inputs keeps the Features list record pick
   writeFileSync(file, JSON.stringify(session));
   await openFresh(page);
   await page.locator('input[accept*=".gbdraw"]').setInputFiles(file);
-  await answerLoadRepairs(page, [0, 1, 2, 3, 4].map((card) => `Input files: 1 entry of files.linearSeqs[${card}].gb could not be read and was dropped.`));
+  await answerLoadRepairs(page, ['Input files: 5 saved entries could not be read and were dropped.']);
   await page.waitForFunction(() => !window.__GBDRAW_APP__.sessionImportPending && window.__GBDRAW_APP__.extractedFeatures.length > 0,
     null, { timeout: 180_000 });
   await page.evaluate(() => window.__GBDRAW_APP__.openRightDrawerTab('features'));

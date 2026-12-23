@@ -1364,7 +1364,7 @@ test('the record topology a file declares and the option values of an error are 
     'Choose Average identity, Orientation, or Orientation + identity.',
     'Numeric series {series} for file {file}', 'Numeric series {series} for sequence {sequence}',
     'BLAST TSV for #{from} to #{to}',
-    'vs {record}', 'Not moved: {reason}', 'Not moved', 'Session file: {path} could not be read and is left out.',
+    'vs {record}', 'Not moved: {reason}', 'Not moved', 'Session file: a part of the file could not be read and is left out.',
     'record direction\u0004forward', 'record direction\u0004reverse', 'collinearity block kind\u0004syntenic'
   ]) assert.ok(keys.includes(key), key);
   const stale = [

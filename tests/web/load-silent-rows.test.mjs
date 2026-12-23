@@ -180,14 +180,19 @@ test('K14: record display drafts of no list are listed before the dialog and app
         reverseComplementOverride: null, anchorIntent: null
       });
       const dialogs = [];
+      const details = [];
       const loaded = await importSession(await input(set(base(), path, value)), {
-        transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); return true; }
+        transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); details.push(dialog.details); return true; }
       });
       const label = `${name} ${JSON.stringify(value)}`;
       assert.ok(['ok', 'legacy'].includes(loaded.status), `${label}: ${JSON.stringify(loaded.error)}`);
       assert.deepEqual(loaded.repairs.map(({ code, path: at }) => `${code} ${at}`), [`setting-replaced ${rowOf(path)}`], label);
-      assert.deepEqual(dialogs, [describeLoadRepairs(loaded.repairs)?.items], label);
-      assert.ok(dialogs[0].some((line) => line.includes(`(${rowOf(path)})`)), `${label}: ${dialogs[0]}`);
+      const described = describeLoadRepairs(loaded.repairs, name === 'configuration file' ? 'configuration' : 'session');
+      assert.deepEqual(dialogs, [described?.items], label);
+      assert.deepEqual(details, [described?.details], label);
+      assert.equal(dialogs[0].length, 1, label);
+      assert.match(dialogs[0][0], /^[A-Za-z ]+: the saved value ".*" cannot be used; the default is used instead\.$/, label);
+      assert.ok(details[0][0].startsWith(`${rowOf(path)} = "`), `${label}: ${details[0]}`);
       // A Session Load makes new drawing states; a configuration file keeps the drawing.
       assert.deepEqual([...modeDrawing(state, mode).recordDisplayDrafts], [], label);
     }
@@ -220,13 +225,17 @@ test('OV-892: a Label blacklist that is no text is listed and keeps its text', a
       [5, '5', false], [null, '', false]
     ]) {
       const dialogs = [];
+      const details = [];
       const loaded = await importSession(await input(set(base(), path, value)), {
-        transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); return true; }
+        transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); details.push(dialog.details); return true; }
       });
       const label = `${name} ${JSON.stringify(value)}`;
       assert.ok(['ok', 'legacy'].includes(loaded.status), `${label}: ${JSON.stringify(loaded.error)}`);
       assert.deepEqual(loaded.repairs.map(({ code, path: at }) => `${code} ${at}`), listed ? [`setting-replaced ${rowOf(path)}`] : [], label);
-      assert.deepEqual(dialogs, listed ? [describeLoadRepairs(loaded.repairs)?.items] : [], label);
+      const described = describeLoadRepairs(loaded.repairs, name === 'configuration file' ? 'configuration' : 'session');
+      assert.deepEqual(dialogs, listed ? [described?.items] : [], label);
+      assert.deepEqual(details, listed ? [described?.details] : [], label);
+      if (listed) assert.ok(details[0][0].startsWith(`${rowOf(path)}`), `${label}: ${details[0]}`);
       assert.equal(modeDrawing(state, mode).manualBlacklist.value, text, label);
     }
   }
@@ -596,12 +605,15 @@ test('OV-3282: a Load that opens on its committed set shows its saved Legend inv
 
 // R2-m2: the verb agrees with each part's name (G1: the wording owner only).
 test('R2-m2: a dropped Session part is named with the verb its name takes', () => {
-  const text = JSON.stringify(describeLoadRepairs(['resources', 'editorState', 'modes', 'otherModeResult']
-    .map((path) => ({ code: 'session-part-dropped', path, effect: 'dropped' }))));
-  for (const plural of ['the stored input files (resources)', 'the saved diagram (editorState)', 'both drawings (modes)']) {
+  const dialog = describeLoadRepairs(['resources', 'editorState', 'modes', 'otherModeResult']
+    .map((path) => ({ code: 'session-part-dropped', path, effect: 'dropped' })));
+  const text = JSON.stringify(dialog);
+  for (const plural of ['the stored input files', 'the saved diagram', 'both drawings']) {
     assert.ok(text.includes(`${plural} could not be read and are left out`), plural);
   }
-  assert.match(text, /other mode \(otherModeResult\) could not be read and is left out/);
+  assert.match(text, /other mode could not be read and is left out/);
+  // The place of each part is a Details line, not part of the list line (OV-4501).
+  assert.deepEqual(dialog?.details, ['resources', 'editorState', 'modes', 'otherModeResult']);
 });
 
 // U8 (R1): Save reads the shown Results through the preview owner's

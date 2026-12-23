@@ -310,7 +310,7 @@ import { isCanonicalResourceReferenceField } from './canonical-resource-referenc
 import { recordStructuralMetric } from './runtime-test-hooks.js';
 import { bindRecordDisplayDrafts, recordDisplayKey, requestedRecordTransform } from './record-display-model.js';
 
-/** @import { LoadRepair, Repaired } from '../utils/load-repairs.js' */
+/** @import { LoadRepair, Repaired, SettingKey } from '../utils/load-repairs.js' */
 /** @import { ContractRepair, RepairPolicy } from '../utils/contract-repair.js' */
 /** @import { ContractShape } from '../utils/contract-shape.js' */
 /** @import { SessionResourceSource } from './session-resources.js' */
@@ -1085,8 +1085,8 @@ const readPromotedRequest = (request, resources) => {
  * @typedef {object} PromotedPreservedAdoption
  * @property {T} config The draft, with each promoted leaf moved into its field.
  * @property {ReadonlyArray<PromotedContainer>} containers The containers a leaf was moved into.
- * @property {ReadonlyArray<{ at: string, stored: unknown }>} dropped The leaves its field cannot hold, by their
- *   place in the draft; they are dropped.
+ * @property {ReadonlyArray<{ at: string, stored: unknown, setting?: SettingKey }>} dropped The leaves its field
+ *   cannot hold, by their place in the draft, with the setting of a field the Settings panel shows; they are dropped.
  */
 /**
  * A stored draft (`config` of a Session 27-44, of a Session 46-50 slice, or
@@ -1111,7 +1111,7 @@ export const adoptPromotedPreservedOverrides = (config, readings, mode, request,
   const kept = /** @type {Record<string, unknown>} */ (adopted.unmanagedConfigOverrides);
   /** @type {PromotedContainer[]} */
   const containers = [];
-  /** @type {Array<{ at: string, stored: unknown }>} */
+  /** @type {Array<{ at: string, stored: unknown, setting?: SettingKey }>} */
   const dropped = [];
   const requestReading = readPromotedRequest(request, resources);
   for (const { path, container, field, read, settle } of rows) {
@@ -1123,7 +1123,10 @@ export const adoptPromotedPreservedOverrides = (config, readings, mode, request,
     }
     const holder = /** @type {Record<string, unknown>} */ (adopted[container]);
     const reading = read(stored, readings);
-    if (reading.lost) dropped.push({ at: `unmanagedConfigOverrides.${path}`, stored });
+    if (reading.lost) {
+      dropped.push({ at: `unmanagedConfigOverrides.${path}`, stored,
+        ...(container === 'circularConservation' ? {} : { setting: /** @type {const} */ (`config.${container}.${field}`) }) });
+    }
     else if (holder[field] === undefined || holder[field] === null) {
       holder[field] = reading.value;
       settle?.(holder, requestReading);
@@ -7703,6 +7706,7 @@ export const projectCanonicalSessionRequest = ({
   if (projectedWrapLength.lost) {
     legacyTableRepairs.push(loadRepair({
       code: 'setting-replaced', path: CONFIG_OVERRIDE_PATHS.linearWrapLength, effect: 'dropped',
+      setting: 'config.form.linear_wrap_length',
       stored: typeof overrides.linear_wrap_length === 'string' ? overrides.linear_wrap_length : JSON.stringify(overrides.linear_wrap_length)
     }));
   }
@@ -7714,6 +7718,7 @@ export const projectCanonicalSessionRequest = ({
     if (reading.lost) {
       legacyTableRepairs.push(loadRepair({
         code: 'setting-replaced', path: side === 'width' ? FIGURE_WIDTH_PATH : FIGURE_HEIGHT_PATH, effect: 'dropped',
+        setting: side === 'width' ? 'config.form.figure_width' : 'config.form.figure_height',
         stored: typeof stored === 'string' ? stored : JSON.stringify(stored)
       }));
     }

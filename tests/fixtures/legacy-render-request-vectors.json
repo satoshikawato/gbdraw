@@ -19470,7 +19470,8 @@
       "code": "setting-replaced",
       "path": "renderRequest.diagramOptions.configOverrides.comparison_height",
       "effect": "dropped",
-      "stored": "0"
+      "stored": "0",
+      "setting": "config.adv.comparison_height"
      }
     ]
    },
@@ -19513,7 +19514,8 @@
       "code": "setting-replaced",
       "path": "renderRequest.diagramOptions.config.canvas.linear.comparison_height",
       "effect": "defaulted",
-      "stored": "0"
+      "stored": "0",
+      "setting": "config.adv.comparison_height"
      }
     ]
    },
@@ -19556,7 +19558,8 @@
       "code": "setting-replaced",
       "path": "renderRequest.diagramOptions.config.canvas.linear.comparison_height",
       "effect": "defaulted",
-      "stored": "tall"
+      "stored": "tall",
+      "setting": "config.adv.comparison_height"
      }
     ]
    },
@@ -20804,7 +20807,8 @@
       "code": "setting-replaced",
       "path": "renderRequest.diagramOptions.configOverrides.comparison_height",
       "effect": "dropped",
-      "stored": "tall"
+      "stored": "tall",
+      "setting": "config.adv.comparison_height"
      }
     ]
    },
@@ -20848,7 +20852,8 @@
       "code": "setting-replaced",
       "path": "renderRequest.diagramOptions.configOverrides.canvas.linear.comparison_height",
       "effect": "dropped",
-      "stored": "0"
+      "stored": "0",
+      "setting": "config.adv.comparison_height"
      }
     ]
    },
