@@ -510,9 +510,10 @@ test('a feature with only a color edit of a caption written in two colors belong
 // row: Python ranks the edit's `hash` rule above a qualifier rule whatever the
 // table order (`iter_specific_color_rules`), so it draws the feature in the
 // edit's row (tests/test_specific_color_captions.py), and so does the editor. An edit
-// that no rule draws (its `hash` rule gone) is not in Python's table: Python
-// draws the feature in the matching rule's row, and so does the editor.
-test('a color edit over a matching captioned rule puts its feature in the row Python draws it in', async () => {
+// that no rule draws (its `hash` rule gone, as an older Session keeps it) names its
+// own row: the compile puts the feature there (`drawnFeatureRowKeys`, `editLegendRow`),
+// and the editor reads the compile's row (OV-4521), not the matching rule's.
+test('a color edit over a matching captioned rule puts its feature in the row Generate draws it in', async () => {
   const s = setup();
   const feature = {
     type: 'CDS', svg_id: 'f1_record_1', stable_feature_id: 'f1', record_id: 'TESTA',
@@ -531,9 +532,8 @@ test('a color edit over a matching captioned rule puts its feature in the row Py
 
   assert.equal(await s.actions.commitSpecificRules(() => [{ ...ribosomal }]), true);
   s.state.featureColorOverrides[key] = { color: '#00bb00', caption: 'Edited' };
-  const ribosomalRow = 'rule:["CDS","product","ribosomal"]';
-  s.state.svgContainer = mounted([[ribosomalRow, '#aa0000']]);
-  assert.equal(s.actions.getEffectiveLegendCaption(feature), ribosomalRow);
+  s.state.svgContainer = mounted([['rule:["CDS","product","ribosomal"]', '#aa0000'], ['Edited', '#00bb00']]);
+  assert.equal(s.actions.getEffectiveLegendCaption(feature), 'Edited');
 });
 
 // OV-308 (OV-306 on the commit path): Python draws no row for a feature type
