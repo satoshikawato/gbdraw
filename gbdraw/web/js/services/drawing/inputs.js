@@ -561,6 +561,30 @@ export const sessionFilesOfKind = (bindings, kind) => {
 export const circularSlotFileKind = (slot) => FILE_KIND_OF_SLOT[`source.${slot}`];
 
 /**
+ * The kinds of the files that the slots of an input type bind (`inputTypeSlots`
+ * in services/input-types.js), in its order: the Session files an Add files
+ * zone offers. A Linear row's slot binds the kind of the Circular card's slot of
+ * the same name.
+ * @param {readonly ('gb' | 'gff' | 'fasta')[]} slots
+ * @returns {InputFileKind[]}
+ */
+export const slotFileKinds = (slots) => slots.map(circularSlotFileKind);
+
+/**
+ * The slot that a file of this Session fills among `slots` (`inputTypeSlots`):
+ * the first slot whose kind the Session binds it as (a ref chosen from "Files
+ * in this Session" keeps its kind, whatever its name says); null for a file
+ * from disk. The `knownSlot` of `pickedFileCards` for both modes' Add files.
+ * @param {InputBindings} bindings
+ * @param {readonly ('gb' | 'gff' | 'fasta')[]} slots
+ * @returns {(file: InputFileCandidate | InputFileRef) => 'gb' | 'gff' | 'fasta' | null}
+ */
+export const sessionSlotOf = (bindings, slots) => (file) => {
+  if (!isInputFileRef(file)) return null;
+  return slots.find((slot) => sessionFilesOfKind(bindings, circularSlotFileKind(slot)).some((ref) => ref.fileId === file.fileId)) ?? null;
+};
+
+/**
  * The store's release for History's budget: it keeps the files History names
  * and every bound file.
  * @param {InputBindings} bindings

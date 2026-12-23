@@ -9,12 +9,12 @@
 // the settings pane's reveal, the panels' refs, and the record form defaults
 // as ports.
 import {
-  addCircularSource, bindCircularSourceFile, bindDrawingInputFileTree, circularSlotFileKind, createCircularSource, markCircularDepthRows,
-  moveCircularSource, removeCircularSource, sessionFilesOfKind
+  addCircularSource, bindCircularSourceFile, bindDrawingInputFileTree, createCircularSource, markCircularDepthRows,
+  moveCircularSource, removeCircularSource, sessionSlotOf
 } from '../services/drawing/inputs.js';
 import { isInputFileRef } from '../services/history-files.js';
 import { isRecordMajorDepthFileMatrix } from '../services/depth-track-state.js';
-import { circularSourceInputs, inputSourceFiles, inputTypeSpec, pickedFileCards } from '../services/input-types.js';
+import { circularSourceInputs, inputSourceFiles, inputTypeSlots, pickedFileCards } from '../services/input-types.js';
 import { circularMarkRecords, settledCircularCardMarks } from '../services/record-discovery.js';
 import { cardHoldsRecordKey, cardRowsLeaving, resliceCardRows } from '../services/record-draw-selection.js';
 import { cardCropWindow } from '../services/drawing/inputs.js';
@@ -155,23 +155,6 @@ const createCircularSourceMoves = ({ state, discoverDrawingRecords, shownAction,
     });
   });
   return { canMoveCircularSource, moveCircularSourceCard };
-};
-
-/**
- * The slot of the input type that a file of this Session fills: the first
- * slot whose kind the Session binds it as (a ref chosen from "Files in this
- * Session" keeps its kind, whatever its name says); null for a file from disk.
- * @param {Parameters<typeof sessionFilesOfKind>[0]} bindings
- * @param {unknown} inputType
- * @returns {(file: InputFileCandidate | InputFileRef) => 'gb' | 'gff' | 'fasta' | null}
- */
-const sessionSlotOf = (bindings, inputType) => (file) => {
-  if (!isInputFileRef(file)) return null;
-  const { primary, paired } = inputTypeSpec(inputType);
-  for (const slot of paired ? [primary, paired] : [primary]) {
-    if (sessionFilesOfKind(bindings, circularSlotFileKind(slot)).some((ref) => ref.fileId === file.fileId)) return slot;
-  }
-  return null;
 };
 
 // D-32: one record replacing one record (a new version of the same genome)
@@ -551,7 +534,7 @@ export const createCircularSourceEdits = ({
       /** @type {InputFileRef | null} */
       let first = null;
       markDepthRowsBeforeEdit(drawing);
-      changeRecordSources(drawing, () => pickedFileCards(drawing.inputType.value, files, sessionSlotOf(state, drawing.inputType.value)).forEach((slots) => {
+      changeRecordSources(drawing, () => pickedFileCards(drawing.inputType.value, files, sessionSlotOf(state, inputTypeSlots(drawing.inputType.value))).forEach((slots) => {
         const card = createCircularSource();
         addCircularSource(drawing.slices.inputs, card);
         for (const [field, file] of /** @type {['gb' | 'gff' | 'fasta', InputFileCandidate | InputFileRef][]} */ (Object.entries(slots))) {
