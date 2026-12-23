@@ -270,6 +270,9 @@ class RecordInput:
     ``replace(record, region=other)`` crops it again, as before windows
     (OV-2769); without ``region``, ``replace`` copies ``windows``. A region
     given with windows of the caller's own is refused: give one or the other.
+    ``source_record_ids`` are the IDs of every record of the file the record
+    was read from, when its source holds only some of them (a Session that
+    embeds the records a figure drew, OV-4329); empty, they are the source's.
     """
 
     source: RecordInputSource
@@ -279,6 +282,7 @@ class RecordInput:
     cardinality: RecordCardinality = RecordCardinality.EXACTLY_ONE
     display: RecordDisplayOptions = field(default_factory=RecordDisplayOptions)
     windows: Sequence[RecordWindow] = ()
+    source_record_ids: tuple[str, ...] = ()
 
     def __init__(
         self,
@@ -290,6 +294,7 @@ class RecordInput:
         cardinality: RecordCardinality = RecordCardinality.EXACTLY_ONE,
         display: RecordDisplayOptions = _NEW_DISPLAY,
         windows: Sequence[RecordWindow] = (),
+        source_record_ids: Sequence[str] = (),
     ) -> None:
         # The positional order of the fields before windows (D-09): ``region`` stays third. Each input left at its
         # default gets its own presentation and display, as the fields' default factories give.
@@ -305,6 +310,7 @@ class RecordInput:
         for name, value in (
             ("source", source), ("selector", selector), ("presentation", presentation),
             ("record_key", record_key), ("cardinality", cardinality), ("display", display), ("windows", windows),
+            ("source_record_ids", tuple(source_record_ids)),
         ):
             object.__setattr__(self, name, value)
         if conflict:
@@ -354,6 +360,8 @@ class RecordInput:
             if not isinstance(self.record_key, str) or not self.record_key.strip():
                 raise ValidationError("record_key must be a non-empty string or None.")
             object.__setattr__(self, "record_key", self.record_key.strip())
+        if not all(isinstance(record_id, str) and record_id for record_id in self.source_record_ids):
+            raise ValidationError("source_record_ids must be non-empty strings.")
         if self.selector is not None:
             if not isinstance(self.selector, RecordSelector):
                 raise ValidationError("Record selector has an unsupported type.")

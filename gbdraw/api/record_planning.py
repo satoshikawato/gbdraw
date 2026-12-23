@@ -2331,7 +2331,8 @@ def resolve_record_inputs(
                 display=record_input.display,
                 source_length=_uncropped_length(source_record),
                 source_file_length=origin.source_file_length if origin else file_length,
-                source_record_ids=origin.source_record_ids if origin else file_record_ids,
+                # A record a Session holds without its file keeps the IDs of the file's records (OV-4329).
+                source_record_ids=origin.source_record_ids if origin else record_input.source_record_ids or file_record_ids,
                 detected_topology=detected_topology(source_record, source_kind),
                 is_cropped=source_cropped,
                 source_features=parsed.source_features[source_record_index],

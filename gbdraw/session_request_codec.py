@@ -1444,6 +1444,8 @@ def _encode_records(
             groups.setdefault(origin.source_paths, []).append(position)
     shared: dict[int, tuple[dict[str, Any], RecordSelector | None]] = {}
     transformed: dict[int, RecordInput] = {}
+    # The IDs of the records each record's resource holds; ``None`` when it is the record's file itself (OV-4329).
+    held: dict[int, tuple[str, ...] | None] = {}
     crops = {
         position: crop
         for position, record in enumerate(records)
@@ -1482,12 +1484,14 @@ def _encode_records(
             # The file's other records may share an ID with a drawn record.
             unique = [origins[position].source_record_id_unique for position in members]
             single = origins[members[0]].source_record_count == 1
+            held.update(dict.fromkeys(members))
         elif len(members) > 1:
             source_payload = _genbank_resource(resources, first, paths, members_records)
             ids = [str(record.id) for record in members_records]
             record_indexes = list(range(len(members)))
             unique = [ids.count(record_id) == 1 for record_id in ids]
             single = False
+            held.update(dict.fromkeys(members, tuple(ids)))
         else:
             continue
         for offset, (position, record_id, record_index, is_unique) in enumerate(
@@ -1527,12 +1531,15 @@ def _encode_records(
         {position: origin.window_of for position, origin in origins.items()},
         records, resources, shared, transformed, absorbed, per_record=per_record,
     )
+    for position, (source, _record) in crops.items():
+        held.setdefault(position, (str(source.id),))
     payloads = [
         _encode_record(
             transformed.get(position, record),
             index=position + 1,
             resources=resources,
             shared_source=shared.get(position),
+            source_record_ids=_record_ids_left_out(record, origins.get(position), held.get(position, ())),
         )
         for position, record in enumerate(records)
         if position not in absorbed
@@ -1546,6 +1553,25 @@ def _encode_records(
         for position, record in enumerate(records)
     )
     return payloads, frames
+
+
+def _record_ids_left_out(
+    record: RecordInput, origin: RecordOrigin | None, held: tuple[str, ...] | None
+) -> tuple[str, ...]:
+    """The IDs of every record of the file ``record`` was read from, when its resource holds only some (OV-4329).
+
+    ``held`` are the IDs of the records the resource holds (``()``: the record's own), ``None`` when the resource
+    is the file itself. A request record read from a Session keeps the IDs it was read with.
+    """
+
+    if origin is None:
+        return record.source_record_ids
+    ids = origin.source_record_ids
+    if held is None:
+        # The file read again holds only its own records; more were read from a Session that held some of them.
+        return ids if len(ids) > origin.source_record_count else ()
+    held_ids = held or (str(cast(InMemoryRecordSource, record.source).record.id),)
+    return ids if set(ids) - set(held_ids) else ()
 
 
 def _genbank_resource(
@@ -1645,6 +1671,7 @@ def _encode_record(
     index: int,
     resources: RequestResources,
     shared_source: tuple[dict[str, Any], RecordSelector | None] | None = None,
+    source_record_ids: Sequence[str] = (),
 ) -> dict[str, Any]:
     source = record.source
     selector = record.selector
@@ -1675,6 +1702,8 @@ def _encode_record(
         "selector": _encode_selector(selector),
         "windows": [_encode_window(window) for window in record.windows],
         "presentation": _encode_record_presentation(record.presentation),
+        # Only a record whose resource leaves records of its file out writes them (OV-4329).
+        **({"sourceRecordIds": list(source_record_ids)} if source_record_ids else {}),
     }
 
 
@@ -1769,7 +1798,18 @@ def _decode_record(
         required.add("cardinality")
     if schema >= DISPLAY_PLACEMENT_SCHEMA:
         required.add("display")
-    item = _object(value, path=path, required=required)
+    item = _object(value, path=path, required=required, exact=False)
+    _require_exact_fields(
+        item, path=path, required=required,
+        optional={"sourceRecordIds"} if schema >= RECORD_WINDOWS_SCHEMA else frozenset(),
+    )
+    # Written only when the record's resource leaves records of its file out (OV-4329).
+    source_record_ids = item.get("sourceRecordIds", ())
+    if "sourceRecordIds" in item and not (
+        isinstance(source_record_ids, list) and source_record_ids
+        and all(isinstance(record_id, str) and record_id for record_id in source_record_ids)
+    ):
+        raise CanonicalRequestDecodingError(f"{path}.sourceRecordIds must be an array of non-empty strings.")
     display = RecordDisplayOptions()
     if schema >= DISPLAY_PLACEMENT_SCHEMA:
         raw = _object(item["display"], path=f"{path}.display",
@@ -1819,6 +1859,7 @@ def _decode_record(
             if schema >= 2
             else cli_input_record_key(index - 1)
         ),
+        source_record_ids=source_record_ids,
     )
 
 
@@ -6537,12 +6578,14 @@ def describe_canonical_request() -> dict[str, Any]:
     records = bounded(array(data(RecordInput, "Record", replace={
         "source": source,
         "record_key": bounded(STRING, pattern=r"\S"),  # written as given or as record-<n>
+        # _encode_record writes them only when the record's resource leaves records of its file out.
+        "source_record_ids": bounded(array(bounded(STRING, pattern=r".")), minItems=1),
     }, defaults={
         "display": _encode_record_display(RecordDisplayOptions()),
         "presentation": _encode_record_presentation(RecordPresentation()),
         "cardinality": RecordInput.__dataclass_fields__["cardinality"].default.value,
         "windows": [],
-    })), minItems=1)
+    }, optional=frozenset({"source_record_ids"}))), minItems=1)
 
     # _encode_output: output_directory is the caller's, overwrite is read and ignored.
     output_hints = _class_type_hints(RenderOutputRequest)

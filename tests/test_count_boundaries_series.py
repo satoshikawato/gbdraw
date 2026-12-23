@@ -8,8 +8,10 @@ window still draws its GC content track, in Circular and in Linear.
 
 from __future__ import annotations
 
+import json
 import re
 import xml.etree.ElementTree as ElementTree
+import zipfile
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -325,6 +327,48 @@ def test_a_depth_slot_of_a_track_no_drawn_record_has_rows_of_draws_nothing(input
         if track.renderer == "depth"
     ]
     assert [slot_id for _name, _index, slot_id in drawn_depth] == ["depth_1"], drawn_depth
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize("layout", [(), ("--multi_record_canvas",)], ids=["batch", "canvas"])
+def test_a_circular_session_of_some_records_of_a_file_replays_the_depth_tracks_it_drew(
+    inputs: Path, layout: tuple[str, ...]
+) -> None:
+    """OV-4329: a Circular grid or batch of records 2 and 3 of a three-record file, with a depth file of rec1's rows.
+    Its Session holds only the drawn records (PD-OI-044 scenario revision 5); the replay still reads rec1 as a record
+    of the input, so it draws no Depth track, as the command did, and each figure is the command's byte for byte."""
+
+    write_genbank(inputs / "three.gb", [record(index, topology="linear") for index in (1, 2, 3)])
+    (inputs / "last_two.tsv").write_text("gbk\trecord_id\nthree.gb\t#2\nthree.gb\t#3\n", encoding="utf-8")
+    result = run_cli(
+        inputs, "circular", "--records_table", "last_two.tsv", *layout, "--depth_track", "rec1.tsv",
+        "-o", "fig", "-f", "svg", "--session_output", "fig.gbdraw",
+    )
+    assert result.returncode == 0, result.stderr
+    replay = inputs / "replay"
+    replay.mkdir()
+    replayed = run_cli(replay, "circular", "--session", str(inputs / "fig.gbdraw"), "-o", "fig", "-f", "svg")
+    assert replayed.returncode == 0, replayed.stderr
+
+    assert svgs(replay) == svgs(inputs) == (["fig.svg"] if layout else ["fig_1.svg", "fig_2.svg"])
+    for name in svgs(inputs):
+        assert [track for track in read_figure(inputs / name).tracks if track.renderer == "depth"] == []
+        assert svg_text(replay / name) == svg_text(inputs / name), name
+
+
+def test_a_stored_circular_session_of_some_records_of_a_file_replays_without_a_depth_track(tmp_path: Path) -> None:
+    """OV-4329: the CLI wrote the fixture for the canvas case above (see its .provenance.json). Its records hold
+    the record IDs of their file, and its replay draws no Depth track, as the command did."""
+
+    session = Path(__file__).resolve().parent / "fixtures/sessions/three-records-last-two.v51-cli.gbdraw"
+    with zipfile.ZipFile(session) as container:
+        document = json.loads(container.read("gbdraw-session.json"))
+    records = document["drawings"][0]["renderRequest"]["records"]
+    assert [item["sourceRecordIds"] for item in records] == [["rec1", "rec2", "rec3"]] * 2
+    replayed = run_cli(tmp_path, "circular", "--session", str(session), "-o", "fig", "-f", "svg")
+    assert replayed.returncode == 0, replayed.stderr
+    assert svgs(tmp_path) == ["fig.svg"]
+    assert [track for track in read_figure(tmp_path / "fig.svg").tracks if track.renderer == "depth"] == []
 
 
 def _linear_slots(*slots: str) -> tuple[str, ...]:

@@ -259,6 +259,13 @@ without it draws each Pairwise match over both whole CDSs. A request with any
 other value, or with `hsp` beside Similarity groups or Collinear results, is
 refused.
 
+A record of request schema 10 may also hold `sourceRecordIds`, the ID of every
+record of the file it was read from. The command line writes it when a Session
+holds only the records a Circular grid or batch drew of a multi-record file, so
+a replay reads the file's other records as part of the input, as the command
+did (a Depth file that names only an undrawn record draws no track). A request
+or Session without it reads the records its resources hold as the input.
+
 Request schema 10 also writes `diagramOptions.conservationFastaFiles` as one
 list of file references per similarity ring: the files of the ring's
 comparison genome in the listed order, or an empty list for a ring without
