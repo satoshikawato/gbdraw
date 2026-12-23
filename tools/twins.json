@@ -1676,6 +1676,45 @@
       "whyNotGenerate": "The rule is a matching over each side's own form of the state (the Web's drawing, the Session JSON the command line reads), not a value; the default label it uses is already one registered twin (comparison_ring_default_label_cases.json), and there is no further Python value to generate from.",
       "retireBy": "2027-03-31",
       "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. Released Sessions (0.12.x, 0.13.0) can only be replayed with their rings through this matching."
+    },
+    {
+      "id": "vector:tests/fixtures/table-line-vectors.json",
+      "concern": "Which lines of a text table hold a row, and the key cells of each row, for every table the command line reads from a file and the Web reads from an import or a Session (Default colors, Specific colors, Qualifier priority, Label whitelist, Feature visibility, Label override, annotations): every U+FEFF at the start of the text goes, a line ends at \\r\\n, \\r or \\n, a line is blank or a comment once the spaces Python's str.strip() takes and the U+FEFF at both ends are gone, line numbers count every line, and a key cell loses those spaces and U+FEFF around it; also the tables of a Session 31-39 (OV-4571, OV-4572, OV-4573, OV-4574, OV-4620)",
+      "pythonOwner": [
+        "gbdraw/io/table_text.py:read_table_lines",
+        "gbdraw/io/table_text.py:strip_table_cell",
+        "gbdraw/io/table_text.py:legacy_table_rows",
+        "gbdraw/io/colors.py:read_default_color_overrides",
+        "gbdraw/io/colors.py:read_color_table",
+        "gbdraw/labels/filtering.py:read_qualifier_priority_file",
+        "gbdraw/labels/filtering.py:read_filter_list_file",
+        "gbdraw/labels/filtering.py:_build_whitelist_map",
+        "gbdraw/labels/filtering.py:read_label_override_file",
+        "gbdraw/labels/filtering.py:_build_label_override_rules",
+        "gbdraw/features/visibility.py:read_feature_visibility_file",
+        "gbdraw/features/visibility.py:compile_feature_visibility_rules",
+        "gbdraw/annotations/io.py:read_annotation_table"
+      ],
+      "jsOwner": [
+        "gbdraw/web/js/utils/python-spaces.js:pythonTableLines",
+        "gbdraw/web/js/utils/python-spaces.js:stripTableCell",
+        "gbdraw/web/js/services/file-imports.js:parseColorTable",
+        "gbdraw/web/js/services/file-imports.js:parseSpecificRules",
+        "gbdraw/web/js/services/file-imports.js:parsePriorityRules",
+        "gbdraw/web/js/services/file-imports.js:parseWhitelistRules",
+        "gbdraw/web/js/services/feature-visibility.js:parseFeatureVisibilityRules",
+        "gbdraw/web/js/services/label-override-table.js:parseLabelOverrideTsv",
+        "gbdraw/web/js/app/annotations/table-codec.js:parseAnnotationTableWithNotice"
+      ],
+      "vector": "tests/fixtures/table-line-vectors.json",
+      "reason": "The command line reads each table from its file; the Web reads the same text when the user imports the file and when a Session loads, and shows, keeps or refuses its rows from that reading. Each Web reader split, skipped and stripped lines its own way, so the same file drew other rows, or was refused at another line, on the Web than on the command line (48 of 104 probe cases differed: a lone CR, a second U+FEFF, a line of only U+0085, a U+FEFF around a key cell, a `[x]` row). The fix gives each side one owner of the lines Python reads and one owner of a key cell; the vector runs every table reader of both sides.",
+      "retireWhen": "the Web reads every text table through the Python readers (Worker) instead of its own readers, or one side stops reading these tables",
+      "source": "table line reading fix (OV-4571, OV-4572, OV-4573, OV-4574, OV-4620): one owner of the lines Python reads on each side",
+      "whyNotAskPython": "Session Load reads the stored tables into the editors without Python (a Load that needs no Python leaves the Worker unconstructed), and building a request reads the rows synchronously from the page; the command line cannot run the Web's code.",
+      "whyNotGenerate": "The rule is a parse of text, not a value. Its one value, the set of spaces Python's str.strip() takes, is already generated (PYTHON_SPACE_PATTERN, tools/generate_web_contracts.py); what remains is code in each language.",
+      "retireBy": "2027-06-30",
+      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. That fix also retires the row concern:editor-table-readers, the same twin (the Python and Web readers of the editor tables, their comments and blank lines), which this vector now pins, so the registry does not grow once both pull requests have merged.",
+      "pending": true
     }
   ]
 }
