@@ -1634,6 +1634,31 @@
      ""
     ]
    ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "OV-4637: a row whose type is only spaces or U+FEFF is dropped",
+   "text": "CDS\tproduct\tkinase\n \tproduct\tkinase\n﻿\tgene\tdnaA\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "OV-4637: a row whose qualifier is only spaces or U+FEFF is dropped",
+   "text": "CDS\t \tkinase\ntRNA\tgene\tx\nCDS\t﻿ \tdnaA\n",
+   "rows": [
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "OV-4637: in a Session 31-39 repair a type of only U+FEFF is dropped too",
+   "text": "CDS\tgene\tdnaA\textra\n﻿\tproduct\tkinase\n",
+   "legacyRows": true,
+   "rows": [
+    "CDS"
+   ]
   }
  ]
 }
