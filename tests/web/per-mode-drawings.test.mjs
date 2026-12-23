@@ -233,7 +233,9 @@ const NOT_WRITERS = new Set(SLICE_READERS.filter((name) => !name.includes('.')))
 // `drawingInputsDiffer` reads whether a drawing's inputs differ from a new
 // drawing's, for Save (it takes the drawing);
 // `sessionFilesOfKind` lists the files of a kind for the picker,
-// `circularSlotFileKind` names the kind of a Circular card slot, and
+// `circularSlotFileKind` names the kind of a Circular card slot, `slotFileKinds`
+// the kinds of an input type's slots, `sessionSlotOf` the slot a Session file
+// fills, and
 // `projectInputReplacement` the places a Replace writes), and the writers
 // of members the slice does not hold yet (`files` joins with the five cards,
 // B2b-1b-5c; until then the handle has no `files` to write).
@@ -242,7 +244,7 @@ const INPUTS_NO_HANDLE_CALLS = new Set([
   'registerInputFiles', 'boundInputFileIds', 'retainHistoryAndBoundFiles', 'registerInputFileTree',
   'bindCanonicalComparisons', 'bindLoadedInputs',
   'createCircularSource', 'bindDrawingInputFileList', 'bindDrawingInputFileTree', 'setConservationBlastsSource',
-  'bindDrawingCanonicalComparisons', 'sessionFilesOfKind', 'circularSlotFileKind', 'projectInputReplacement',
+  'bindDrawingCanonicalComparisons', 'sessionFilesOfKind', 'circularSlotFileKind', 'slotFileKinds', 'sessionSlotOf', 'projectInputReplacement',
   'readCardGencode', 'readStoredCardGencode', 'losatRecordGencode', 'drawingInputsDiffer'
 ]);
 const isHandleCall = (name, key) => !NOT_WRITERS.has(key) && !(name === 'inputs' && INPUTS_NO_HANDLE_CALLS.has(key));
