@@ -1432,6 +1432,10 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     return colorRuleHash ? { qual: 'hash', val: colorRuleHash } : null;
   };
 
+  // The label texts Python's rule synthesis may name for each feature: the shown label and the feature's own.
+  /** @param {readonly ColorFeature[]} features */
+  const labelsOf = (features) => features.map((feature) => [getDisplayedFeatureLabel(feature), getIndividualFeatureLabel(feature)]);
+
   // OV-244: the next table of a color edit is Python's. A group takes exact
   // rules on the feature type and its product, gene, or a label text the
   // features show, matching no unselected feature, and `hash` rules for the
@@ -1449,10 +1453,9 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    * @returns {SpecificRuleBuild}
    */
   const groupColorRules = (features, color, caption, scope, joins = null) => async (current, _revise, drawnFeatures, legendRows) => {
-    const labels = features.map((feature) => [getDisplayedFeatureLabel(feature), getIndividualFeatureLabel(feature)]);
     const joined = joins === null ? null : joinedLegendRow(legendRowRules(joins, legendRows()), current, []);
     const { table, legend } = await synthesizeGroupRules({
-      scope, features, labels, color, caption, joins: joined, drawn: drawnFeatures()
+      scope, features, labels: labelsOf(features), color, caption, joins: joined, drawn: drawnFeatures()
     }, current);
     return { rules: synthesizedRuleTable(table, current), legend };
   };
@@ -1465,7 +1468,9 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
   // its place, unless that changes the rule that colors a feature (OV-2193). Python
   // answers every join, also one that moves no rule, and every revision that
   // does not keep its rows whole (`revisesWholeRuleRows`), so a row it splits or
-  // re-keys goes where Generate draws it (OV-2264).
+  // re-keys goes where Generate draws it (OV-2264). `features` (D-66): the features of the rows the edit is for that
+  // no rule draws (a type's palette row merged into the row); Python writes their rules in the same answer, in
+  // `patch`, so a recolored merged row stays one row.
   /**
    * @param {readonly Partial<SpecificColorRule>[]} rows
    * @param {{ cap: string, color: string }} patch
@@ -1476,16 +1481,17 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    * @param {readonly PythonLegendKey[]} [keys] The Legend rows `rows` draw that the edit is for: a named rule for every
    *   type of the type color value keeps its other types' rows, and a copy for the types of these rows takes `patch`
    *   (`reviseLegendRowRules`, Q5 (i)); a join too (D-23). The rule scope has none.
+   * @param {readonly ColorFeature[]} [features]
    * @returns {SpecificRuleBuild}
    */
-  const reviseColorRules = (rows, patch, joins, keepsColors = false, keys = []) => async (current, revise, drawnFeatures, legendRows) => {
+  const reviseColorRules = (rows, patch, joins, keepsColors = false, keys = [], features = []) => async (current, revise, drawnFeatures, legendRows) => {
     const own = keepsColors ? { cap: patch.cap } : patch;
     const next = reviseLegendRowRules(current, rows, keys, legendRows, own, revise);
     const joined = joins === null ? null
       : joinedLegendRow(legendRowRules(joins, legendRows()), next, next.filter((rule) => !current.includes(rule)));
-    if (!joined && revisesWholeRuleRows(current, next, rows, ruleFillsOf(legendRows()))) return next;
+    if (!joined && !features.length && revisesWholeRuleRows(current, next, rows, ruleFillsOf(legendRows()))) return next;
     const { table, legend } = await synthesizeGroupRules({
-      scope: 'group', features: [], labels: [], color: patch.color, caption: patch.cap, joins: joined, drawn: drawnFeatures()
+      scope: 'group', features, labels: labelsOf(features), color: patch.color, caption: patch.cap, joins: joined, drawn: drawnFeatures()
     }, next);
     return { rules: synthesizedRuleTable(table, next), legend };
   };

@@ -133,9 +133,10 @@ import { normalizeCaughtError, retryCanSucceed } from '../../utils/error-normali
  * The next rule table of a rename of a row's rules: `rows` take `patch`, each in its row, unless they join the
  * listed row of key `joins`, which keeps its place (OV-2193). `keepsColors`: the rename keeps the row's color, so each
  * rule keeps its own color (OV-3806). `keys`: the rows the edit is for, whose types a named rule for every type of the
- * type color value gives a rule of their own (Q5 (i)).
+ * type color value gives a rule of their own (Q5 (i)). `features`: the features of rows of the edit no rule draws, which
+ * take rules in `patch` in the same answer (D-66).
  * @typedef {(rows: readonly ColorRule[], patch: { cap: string, color: string }, joins: PythonLegendKey | null,
- *   keepsColors?: boolean, keys?: readonly PythonLegendKey[]) => SpecificRuleBuild} ReviseColorRulesPort
+ *   keepsColors?: boolean, keys?: readonly PythonLegendKey[], features?: readonly ColorFeature[]) => SpecificRuleBuild} ReviseColorRulesPort
  */
 /**
  * Runs an action once the color rule matches of `rules` are prepared: the rule owner prepares the rules it builds.
@@ -330,22 +331,28 @@ const typeDefaultRowRename = ({ listed, dormant }, row, type, name, keepDormant)
 /** @param {Pick<LegendRenameRequest, 'sourceScope'>} request @param {readonly unknown[]} sourceRules */
 const revisesRowRules = (request, sourceRules) => request.sourceScope === 'group' && sourceRules.length > 0;
 
+// The keys of the rows a merged row stands for that no rule draws: the rows after the shown one without rules (D-43,
+// OV-4520).
+/**
+ * @param {ReadonlyArray<{ key: PythonLegendKey, rules: readonly unknown[] }>} rows The shown row first, then the rows
+ *   merged into it (`legendRowDrawers`). @returns {PythonLegendKey[]}
+ */
+const ruleLessMembers = (rows) => rows.slice(1).filter((row) => row.rules.length === 0).map((row) => row.key);
+
 // OV-4520 (D-43): a merged row's rename for all its features names every row the shown row stands for
 // (`legendRowDrawers`), not only those its rules draw: the edit of a merged row writes every member (receipt), also a
-// rename that joins another row. Each other row no rule draws (a type's palette row) takes `caption` as its row name
-// in the rule commit's step, so the rows of one name and one swatch stay one row. Such a row is not listed (the
+// rename that joins another row. Each other row no rule draws (a type's palette row, `ruleLessMembers`) takes `caption`
+// as its row name in the rule commit's step, so the rows of one name and one swatch stay one row. Such a row is not listed (the
 // shown row stands for it): its name waits on its key as a dormant row, which Python's row names and the live rename
 // draw (OV-120). It holds no Legend color of its own: the row's color records stay on its key. Returns the drawing's
 // dormant rows with those names in place of any their keys had (the same rows when no member is named).
 /**
- * @param {DrawingState} drawing @param {ReadonlyArray<{ key: PythonLegendKey, rules: readonly unknown[] }>} rows The
- *   shown row first, then the rows merged into it. @param {string} caption
+ * @param {DrawingState} drawing @param {readonly PythonLegendKey[]} members The members' keys. @param {string} caption
  * @returns {KeptLegendRow[]}
  */
-const dormantRowsNamingMembers = (drawing, rows, caption) => {
+const dormantRowsNamingMembers = (drawing, members, caption) => {
   /** @type {KeptLegendRow[]} */
-  const named = rows.slice(1).filter((row) => row.rules.length === 0)
-    .map((row) => ({ caption: /** @type {LegendCaption} */ (caption), originalCaption: row.key, featureIds: [] }));
+  const named = members.map((key) => ({ caption: /** @type {LegendCaption} */ (caption), originalCaption: key, featureIds: [] }));
   const namedKeys = new Set(named.map(legendEntryKey));
   return [...drawing.dormantLegendEntries.value.filter((entry) => !namedKeys.has(legendEntryKey(entry))), ...named];
 };
@@ -410,6 +417,43 @@ const legendRenameColors = (request, { drawing, features, sourceRules, palette, 
  * @returns {T[]}
  */
 const ofLegendRow = (svg, key, read) => [...new Set(legendRowKeys(svg, key).flatMap((each) => read(each)))];
+
+// The `hash` rule values that name a feature by its rendered ID, as rules
+// older than source hashes did; Python matches none of them.
+/** @param {ColorFeature} feature */
+const renderedIdValues = (feature) => {
+  const candidates = getFeatureHashCandidates(feature);
+  const renderedId = candidates[candidates.length - 1] || '';
+  return renderedId && renderedId !== getFeatureColorRuleHash(feature) ? [renderedId, exactRegexValue(renderedId)] : [];
+};
+// A `hash` rule targets a feature exactly when its value is one literal
+// text (as written or as an exact pattern) that names the feature: its
+// feature instance, which Python composes and matches whole (PD-OI-069
+// revision 2; the rule's prepared match says whether it is this feature's),
+// or its stable hash, which older rules name it by and which the other
+// copies of the feature share.
+// The rule is read once; the test runs per feature.
+/** @param {ColorRule} rule @returns {(feature: ColorFeature) => boolean} */
+const hashRuleExactTarget = (rule) => {
+  if (!isHashSpecificRule(rule)) return () => false;
+  const value = String(rule?.val || '').trim();
+  const literal = literalPatternText(value);
+  const ofType = (/** @type {ColorFeature} */ feature) => rule?.feat === feature?.type;
+  if (namedFeatureInstance(rule)) return (feature) => ofType(feature) && ruleMatchesFeature(feature, rule) === true;
+  return (feature) => {
+    if (!ofType(feature)) return false;
+    const hash = getFeatureColorRuleHash(feature);
+    return (Boolean(hash) && literal === hash) || renderedIdValues(feature).includes(value);
+  };
+};
+/** @param {ColorRule} rule @param {ColorFeature} feature */
+const hashRuleTargetsFeatureExactly = (rule, feature) => hashRuleExactTarget(rule)(feature);
+// Whether a rule targets one of `features` exactly.
+/**
+ * @param {readonly ColorFeature[]} features
+ * @returns {(rule: ColorRule) => boolean}
+ */
+const targetsSomeFeatureExactly = (features) => (rule) => features.some(hashRuleExactTarget(rule));
 
 // Without History (a test of this owner, a rename in its caller's step), a step's function runs alone.
 /** @param {string} _label @param {() => unknown} fn */
@@ -552,42 +596,6 @@ export const createFeatureColorActions = ({
    */
   const strokeAction = (action) => colorAction(action, { targetRules: false });
 
-  // The `hash` rule values that name a feature by its rendered ID, as rules
-  // older than source hashes did; Python matches none of them.
-  /** @param {ColorFeature} feature */
-  const renderedIdValues = (feature) => {
-    const candidates = getFeatureHashCandidates(feature);
-    const renderedId = candidates[candidates.length - 1] || '';
-    return renderedId && renderedId !== getFeatureColorRuleHash(feature) ? [renderedId, exactRegexValue(renderedId)] : [];
-  };
-  // A `hash` rule targets a feature exactly when its value is one literal
-  // text (as written or as an exact pattern) that names the feature: its
-  // feature instance, which Python composes and matches whole (PD-OI-069
-  // revision 2; the rule's prepared match says whether it is this feature's),
-  // or its stable hash, which older rules name it by and which the other
-  // copies of the feature share.
-  // The rule is read once; the test runs per feature.
-  /** @param {ColorRule} rule @returns {(feature: ColorFeature) => boolean} */
-  const hashRuleExactTarget = (rule) => {
-    if (!isHashSpecificRule(rule)) return () => false;
-    const value = String(rule?.val || '').trim();
-    const literal = literalPatternText(value);
-    const ofType = (/** @type {ColorFeature} */ feature) => rule?.feat === feature?.type;
-    if (namedFeatureInstance(rule)) return (feature) => ofType(feature) && ruleMatchesFeature(feature, rule) === true;
-    return (feature) => {
-      if (!ofType(feature)) return false;
-      const hash = getFeatureColorRuleHash(feature);
-      return (Boolean(hash) && literal === hash) || renderedIdValues(feature).includes(value);
-    };
-  };
-  /** @param {ColorRule} rule @param {ColorFeature} feature */
-  const hashRuleTargetsFeatureExactly = (rule, feature) => hashRuleExactTarget(rule)(feature);
-  // Whether a rule targets one of `features` exactly.
-  /**
-   * @param {readonly ColorFeature[]} features
-   * @returns {(rule: ColorRule) => boolean}
-   */
-  const targetsSomeFeatureExactly = (features) => (rule) => features.some(hashRuleExactTarget(rule));
 
   // A stroke width as an override holds it, read as Load reads it.
   const normalizeStrokeWidthValue = normalizeStrokeWidth;
@@ -1076,8 +1084,13 @@ export const createFeatureColorActions = ({
       // and at Generate, where its rules go before that row's first rule
       // (OV-2193, Owner 2026-10-29).
       const retireOld = Boolean(oldEntry) && features.length > 0 && takesWholeRow(request.sourceKey, features);
+      // The members of a merged row that no rule draws (`ruleLessMembers`, OV-4520) take the name where the rename
+      // keeps the row's color; one that recolors the row (a Merge into a row of another color) writes their features
+      // into its rules in the same commit, as a type row's own Merge does, so the name draws one row (D-66).
+      const members = revisesRowRules(request, sourceRules) ? ruleLessMembers(legendRowDrawers(drawing, request.sourceKey)) : [];
       const rules = revisesRowRules(request, sourceRules)
-        ? reviseColorRules(sourceRules, { cap: caption, color: written }, request.joins ?? null, keepsColor, legendRowKeys(getCurrentSvg(), request.sourceKey))
+        ? reviseColorRules(sourceRules, { cap: caption, color: written }, request.joins ?? null, keepsColor, legendRowKeys(getCurrentSvg(), request.sourceKey),
+          legendRowFeatures(keepsColor ? [] : members))
         : groupColorRules(features, written, caption, retireOld && !request.joins ? 'row' : 'group', request.joins ?? null);
       return commitRuleWrite(rules, msg('Rename legend item'), {
         drawing,
@@ -1089,8 +1102,7 @@ export const createFeatureColorActions = ({
         legendPlacement: retireOld && oldEntry ? { name: caption, at: request.sourceKey, replaces: true }
           : request.keepBothAfter ? { name: caption, at: request.keepBothAfter } : null,
         afterCommit: () => {
-          replaceDormantLegendRows(drawing.slices.paint,
-            dormantRowsNamingMembers(drawing, revisesRowRules(request, sourceRules) ? legendRowDrawers(drawing, request.sourceKey) : [], caption));
+          replaceDormantLegendRows(drawing.slices.paint, dormantRowsNamingMembers(drawing, keepsColor ? members : [], caption));
           updateClickedFeatureLegendState(features, color);
         }
       });

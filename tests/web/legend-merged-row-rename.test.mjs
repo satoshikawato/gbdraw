@@ -25,7 +25,7 @@ const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legen
 const { displayedLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
 const { createFeatureColorActions } = await import('../../gbdraw/web/js/app/feature-editor/color-actions.js');
 const { createFeatureRuleActions } = await import('../../gbdraw/web/js/app/feature-editor/rule-actions.js');
-const { createRulePreparation, runWhenPrepared } = await import('../../gbdraw/web/js/app/rule-matching.js');
+const { createRulePreparation, ruleFeaturePayload, runWhenPrepared } = await import('../../gbdraw/web/js/app/rule-matching.js');
 const { legendRowRules, ruleRowId } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
 const { featuresOfLegendRows } = await import('../../gbdraw/web/js/services/legend-svg.js');
 
@@ -81,6 +81,7 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
     ...ruleOwnerPorts(preparation)
   });
   const committed = [];
+  const committedRules = [];
   const commitOptions = [];
   const legendRenameDialog = {};
   const featureStyleScopeDialog = {};
@@ -107,7 +108,8 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
     commitSpecificRules: async (next, _label, options) => {
       commitOptions.push(options);
       const built = await next(rules, (rule, patch) => ({ ...rule, ...patch }), () => featureList.value, legendRows);
-      committed.push((Array.isArray(built) ? built : built.rules).map(({ feat, val, color, cap }) => [feat, val, color, cap]));
+      committedRules.push(Array.isArray(built) ? built : built.rules);
+      committed.push(committedRules.at(-1).map(({ feat, val, color, cap }) => [feat, val, color, cap]));
       options.afterCommit?.(Array.isArray(built) ? [] : built.legend ?? []);
       return true;
     },
@@ -122,7 +124,7 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
     findExistingColorForCaption: ruleOwner.findExistingColorForCaption, readUserDefaultColor: () => null, setDefaultColor: () => {},
     getFeatureElements: () => [], getFeatureFillElements: () => []
   });
-  return { actions, committed, commitOptions, legendRenameDialog, featureStyleScopeDialog, legendStrokeOverrides, featureList, errorLog,
+  return { actions, committed, committedRules, commitOptions, legendRenameDialog, featureStyleScopeDialog, legendStrokeOverrides, featureList, errorLog,
     legendEntries, dormantLegendEntries };
 };
 
@@ -280,6 +282,51 @@ test('OV-4520: a rename of a merged rule row and type row that joins another row
   assert.deepEqual(editor.committed.at(-1).map(([, val, , cap]) => [val, cap]), [['^tRNA-Leu', 'Glycine'], ['^tRNA-Gly', 'Glycine']]);
   const names = new Map(editor.dormantLegendEntries.value.map((entry) => [entry.originalCaption, entry.caption]));
   assert.equal(names.get('tRNA'), 'Glycine', 'the type row\'s features join the row too');
+});
+
+// D-66: a Merge of that merged row into a row of ANOTHER color ("Glycine" in red) writes the type row's features into the
+// joined row's rules in the same commit, as a type row's own Merge does: the rule and the tRNA-Ser features join "Glycine"
+// in its color, so the name draws one row in one color, not the type row in its type color as a numbered second row.
+const RED_GLY = { ...gly, color: RED };
+const MERGES_RED = {
+  ...TYPE_MERGED,
+  rules: [leu, RED_GLY],
+  rows: [...TYPE_MERGED.rows, row(ruleRowId(RED_GLY), RED, 40, { 'data-legend-name': 'Glycine' })],
+  entries: [...TYPE_MERGED.entries, { caption: 'Glycine', originalCaption: ruleRowId(RED_GLY), color: RED }],
+  features: () => [...TYPE_MERGED.features(), trna('g1', 'tRNA-Gly', ruleRowId(RED_GLY))],
+  order: [LEU, 'tRNA', ruleRowId(RED_GLY)],
+  colors: [...TYPE_MERGED.colors, [ruleRowId(RED_GLY), RED]]
+};
+
+test('D-66: a Merge of a merged rule row and type row into a row of another color takes every feature into that row', async () => {
+  const editor = editorOf({ fixture: MERGES_RED, rowNamed: (name) => (name === 'Glycine' ? ruleRowId(RED_GLY) : null) });
+  await editor.actions.renameLegendEntry(0, 'Glycine');
+  assert.equal(editor.legendRenameDialog.mode, 'target', 'another color asks first');
+  await editor.actions.handleLegendRenameChoice('merge');
+  assert.equal(editor.errorLog.value, null);
+  assert.equal(editor.committedRules.length, 1, 'one commit');
+  const rules = editor.committedRules[0];
+  const { winners } = await evaluatePythonRules({ features: editor.featureList.value.map((feature) => ruleFeaturePayload(feature)),
+    rules, kind: 'color' });
+  assert.deepEqual(winners.map((index) => (index < 0 ? null : [rules[index].color, rules[index].cap])),
+    editor.featureList.value.map(() => [RED, 'Glycine']), 'every feature draws in the joined row\'s color and name');
+  assert.equal(editor.dormantLegendEntries.value.some((entry) => entry.originalCaption === 'tRNA'), false,
+    'the type row draws nothing, so it takes no name of its own');
+});
+
+// The same for a Merge into a color-rule group of another color that draws no row of its own (it joins no listed row).
+test('D-66: a Merge of a merged rule row and type row into a group of another color without a row takes every feature', async () => {
+  const ghost = { feat: 'tRNA', qual: 'product', val: '^tRNA-Nope$', color: RED, cap: 'Ghost' };
+  const editor = editorOf({ fixture: { ...TYPE_MERGED, rules: [leu, ghost] } });
+  await editor.actions.renameLegendEntry(0, 'Ghost');
+  assert.deepEqual([editor.legendRenameDialog.mode, editor.legendRenameDialog.mergeAvailable], ['target', true]);
+  await editor.actions.handleLegendRenameChoice('merge');
+  assert.equal(editor.errorLog.value, null);
+  const rules = editor.committedRules.at(-1);
+  const { winners } = await evaluatePythonRules({ features: editor.featureList.value.map((feature) => ruleFeaturePayload(feature)),
+    rules, kind: 'color' });
+  assert.deepEqual(winners.map((index) => (index < 0 ? null : [rules[index].color, rules[index].cap])),
+    editor.featureList.value.map(() => [RED, 'Ghost']));
 });
 
 // One name in two swatches (HmmtDNA's "Highlighted": the `*` rule's tRNA row and the merged CDS row): a color given to
