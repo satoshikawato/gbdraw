@@ -349,8 +349,6 @@ from gbdraw.tracks.parsing import (
     annotation_params_from_to_slot,
     depth_slot_ids_without_rows,
     depth_slot_track_index,
-    feature_density_slot_id,
-    slot_dinucleotide,
     with_feature_density_slots,
 )
 
