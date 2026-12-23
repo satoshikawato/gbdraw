@@ -8,6 +8,13 @@ WEB_INDEX = (
 )
 
 
+# The Generate button's name follows the run state, so the English reader leaves its binding as written.
+GENERATE_BUTTON_MARKUP = (
+    ":aria-label=\"!processing ? t('Generate Diagram') : generationCancelRequested"
+    " ? t('Canceling...') : t('Processing...')\" @click=\"runAnalysis\""
+)
+
+
 def test_circular_legend_selector_exposes_every_supported_corner() -> None:
     index = read_english_index(WEB_INDEX)
 
@@ -62,7 +69,7 @@ def test_first_circular_tutorial_controls_have_stable_accessible_selectors() -> 
     assert '<summary aria-label="Titles and Record Labels">' in index
     assert '<summary aria-label="Legend settings">' in index
     assert '<summary aria-label="Labels">' in index
-    assert 'aria-label="Generate Diagram" @click="runAnalysis"' in index
+    assert GENERATE_BUTTON_MARKUP in index
     assert 'role="region" aria-label="Result Preview"' in index
     assert 'aria-label="SVG" @click="downloadSVG"' in index
     # PD-OI-057: every help tip is one focusable disclosure button.
@@ -210,7 +217,7 @@ def test_linear_input_comparison_and_generate_controls_follow_semantic_dom_order
     settings_end = index.index("<!-- Resize Handle -->")
     assert record_list < add_action < comparison < timeline < basic < advanced
     assert about < generate < settings_end
-    assert index.count('aria-label="Generate Diagram" @click="runAnalysis"') == 1
+    assert index.count(GENERATE_BUTTON_MARKUP) == 1
 
     first_record_uploader = index.index('label="GenBank / DDBJ File"', record_list)
     first_record_options = index.index(':data-linear-record-options="seq.uid"')
