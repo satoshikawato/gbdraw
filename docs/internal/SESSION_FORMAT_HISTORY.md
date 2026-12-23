@@ -156,6 +156,18 @@ not write it. Session 40 to 50 still bind none (Python strips the key from a Ses
 the `adopted-comparisons` rows of `tests/fixtures/session_admission_vectors.json`. Session 51 has not reached `main`,
 so the version does not change.
 
+Session 51's project `ui` and `webFiles` hold only the project fields (OV-4613): `ui` holds `activeDrawingId` and the
+app-level view (`autoLabelReflow`, `downloadDpi`, `featurePanelTab`, `losatExecution`,
+`paletteInstantPreviewEnabled`, `richFeaturePopup`; `SessionProjectUi`), and `webFiles` holds `resourceOriginalNames`
+(`SessionProjectWebFiles`). Python refuses any other key there (`checked_drawing_views` in
+`gbdraw/session_drawings.py`), and every writer writes only these. The admission band `SessionChecked51` now states
+the same (`SessionCheckedProjectUi`, `SessionCheckedProjectWebFiles`), so the Web app's Load leaves another key out,
+or a project `ui` or `webFiles` that is not an object, and lists it in the Load dialog before a drawing reads it,
+where it used to load it silently or stop with an unexplained error (a project `ui.blastSource` or
+`webFiles.linearRecordMetadata`). The format and the writers are unchanged; only the Web reader stops taking keys no
+writer wrote. The vectors are the `s51-project-` rows of `tests/fixtures/session_admission_vectors.json`. Session 51
+has not reached `main`, so the version does not change.
+
 Session 51 also adds two keys to each record of a drawing's `runMetadata.trackSlotGeometry` (PD-OI-115):
 `recordKey`, the request's record key, and `axis`, where the record's axis lies in the frame of its drawn group
 (Circular: `radiusPx`, the feature band `bandInnerPx` to `bandOuterPx`, `startAngleDeg`, `degreesPerBp`; Linear: one

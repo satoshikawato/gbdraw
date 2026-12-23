@@ -674,7 +674,15 @@ def _project_root(shapes: _AdmissionShapes, fields: dict[str, Shape]) -> Shape:
         | {"id": STRING, "name": STRING, "mode": literal(*DIAGRAM_MODES)},
         optional=sorted(keys_of(SessionDrawing) - {"id", "name", "mode"}),
     )
-    project = {key: UNKNOWN for key in sorted(keys_of(GbdrawSession51))} | fields | {
+    # The project's ui and webFiles take only their own fields (checked_drawing_views refuses another key);
+    # a drawing's view reads them, so another key never reaches a drawing.
+    project_parts = {
+        name: shapes.named(f"SessionCheckedProject{name[0].upper()}{name[1:]}", obj(
+            {key: UNKNOWN for key in sorted(keys_of(part))}, optional=sorted(keys_of(part))
+        ))
+        for name, part in (("ui", SessionProjectUi), ("webFiles", SessionProjectWebFiles))
+    }
+    project = {key: UNKNOWN for key in sorted(keys_of(GbdrawSession51))} | fields | project_parts | {
         "resources": record(UNKNOWN),
         "drawings": array(shapes.named("SessionCheckedDrawing", drawing)),
     }

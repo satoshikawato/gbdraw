@@ -907,6 +907,26 @@
       ],
       "additionalProperties": false
     },
+    "SessionCheckedProjectUi": {
+      "type": "object",
+      "properties": {
+        "activeDrawingId": true,
+        "autoLabelReflow": true,
+        "downloadDpi": true,
+        "featurePanelTab": true,
+        "losatExecution": true,
+        "paletteInstantPreviewEnabled": true,
+        "richFeaturePopup": true
+      },
+      "additionalProperties": false
+    },
+    "SessionCheckedProjectWebFiles": {
+      "type": "object",
+      "properties": {
+        "resourceOriginalNames": true
+      },
+      "additionalProperties": false
+    },
     "SessionCheckedDrawing": {
       "type": "object",
       "properties": {
@@ -963,11 +983,15 @@
           "additionalProperties": true
         },
         "title": true,
-        "ui": true,
+        "ui": {
+          "$ref": "#/$defs/SessionCheckedProjectUi"
+        },
         "version": {
           "const": 51
         },
-        "webFiles": true
+        "webFiles": {
+          "$ref": "#/$defs/SessionCheckedProjectWebFiles"
+        }
       },
       "required": [
         "drawings",

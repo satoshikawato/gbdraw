@@ -42,11 +42,13 @@ classDiagram
     +legacyArtifacts? any
     +resources map of any
     +title? any
-    +ui? any
+    +ui? SessionCheckedProjectUi
     +version 51
-    +webFiles? any
+    +webFiles? SessionCheckedProjectWebFiles
   }
   SessionChecked51 --> SessionCheckedDrawing : drawings
+  SessionChecked51 --> SessionCheckedProjectUi : ui
+  SessionChecked51 --> SessionCheckedProjectWebFiles : webFiles
   class SessionCheckedDrawing {
     +cliInvocation? any
     +cliOptions? any
@@ -65,6 +67,18 @@ classDiagram
     +runMetadata? any
     +ui? any
     +webFiles? any
+  }
+  class SessionCheckedProjectUi {
+    +activeDrawingId? any
+    +autoLabelReflow? any
+    +downloadDpi? any
+    +featurePanelTab? any
+    +losatExecution? any
+    +paletteInstantPreviewEnabled? any
+    +richFeaturePopup? any
+  }
+  class SessionCheckedProjectWebFiles {
+    +resourceOriginalNames? any
   }
 ```
 

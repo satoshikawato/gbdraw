@@ -307,7 +307,12 @@ alignment, record transform) show "An input value is invalid"
 
 Session 51 holds a project and its list of drawings. The project keeps
 `format`, `version`, `createdAt`, `title`, `resources`, `ui` (with
-`ui.activeDrawingId`, the drawing that opens), and `legacyArtifacts`. Each entry
+`ui.activeDrawingId`, the drawing that opens), and `legacyArtifacts`. The
+project's `ui` holds only `activeDrawingId` and the app-level view
+(`autoLabelReflow`, `downloadDpi`, `featurePanelTab`, `losatExecution`,
+`paletteInstantPreviewEnabled`, `richFeaturePopup`), and its `webFiles` only
+`resourceOriginalNames`. The command line and the Python API refuse another key
+there; the Web app's Load leaves it out and lists it in the Load dialog. Each entry
 of `drawings` is one drawing in tab order: its `id`, `name`, and `mode`
 (`circular` or `linear`), and its own request, Results, settings (`config`),
 per-feature edits (`features`), editor state, view (`ui`), file bindings
