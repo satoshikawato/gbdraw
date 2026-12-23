@@ -3921,15 +3921,20 @@ def test_label_legend_collision_keeps_feature_order_by_moving_neighbor_block() -
 
 
 @pytest.mark.circular
-@pytest.mark.parametrize(("track_type", "separate_strands"), (("tuckin", False), ("middle", True)))
+@pytest.mark.parametrize(
+    ("track_type", "separate_strands", "refuses"),
+    (("tuckin", False, True), ("tuckin", True, True), ("middle", True, False)),
+)
 def test_corner_legend_shift_adds_no_crossing_leaders(
-    track_type: str, separate_strands: bool, monkeypatch: pytest.MonkeyPatch
+    track_type: str, separate_strands: bool, refuses: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """OV-4451: moving labels off a corner Legend never makes leaders cross.
 
     HmmtDNA packs its outer labels without a crossing; the label shift away from a lower-left Legend moved the
-    text of a block of labels along its circle, kept their elbows, and so made three leaders cross. The shift runs
-    here and refuses at least one candidate for the defects it would add.
+    text of a block of labels along its circle, kept their elbows, and so made three leaders cross. Where
+    ``refuses`` is set, the shift runs and refuses at least one candidate for the defects it would add. On the
+    separate-strands middle map "NADH dehydrogenase subunit 4" fits inside its feature, so the first shift adds no
+    defect and is kept; that figure is checked for overlaps and crossings only.
     """
 
     defect_counts: list[int] = []
@@ -3976,7 +3981,8 @@ def test_corner_legend_shift_adds_no_crossing_leaders(
     (layout,) = _circular_label_layouts(diagram)
     assert layout.fit.overlap_pairs == 0
     assert layout.fit.crossing_pairs == 0
-    assert any(refused_for_defects)
+    if refuses:
+        assert any(refused_for_defects)
 
 
 @pytest.mark.parametrize(
