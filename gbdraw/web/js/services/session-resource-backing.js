@@ -73,6 +73,9 @@ import { isPlainObject } from '../utils/contract-shape.js';
  * @property {Promise<string> | null} textPromise The text, kept unless the resource is a gzip input (`materializeText`).
  * @property {null} filePromise
  * @property {boolean} dirty
+ * @property {readonly string[] | null} sourceRecordIds The ID of every record of the file the resource holds some
+ *   records of, as the stored request names them (`sourceRecordIds` of its records, OV-4329); null when it names
+ *   none: the resource is its file (`holdSessionResourceSourceRecordIds`).
  */
 /**
  * The backing of one resource: its descriptor and the content it decoded.
@@ -273,7 +276,8 @@ const validateDescriptor = (resourceId, descriptor) => {
     bytesPromise: null,
     textPromise: null,
     filePromise: null,
-    dirty: false
+    dirty: false,
+    sourceRecordIds: null
   };
 };
 
@@ -852,6 +856,31 @@ export const adoptCurrentSessionResources = (resources) => {
   const table = Object.freeze({});
   tableBackings.set(table, backings);
   return table;
+};
+
+/**
+ * Load's record of the file a resource of `table` was cut from: the ID of every record of that file, which the
+ * stored request names on the records that read the resource (`sourceRecordIds`, OV-4329). Every view of the
+ * resource carries them (`sessionResourceSourceRecordIds`), so the next Generate writes them again on the records
+ * that read it, and its input is the file's records, as the command's and a replay's are.
+ * @param {SessionResourceTable} table
+ * @param {string} resourceId
+ * @param {readonly string[]} ids
+ */
+export const holdSessionResourceSourceRecordIds = (table, resourceId, ids) => {
+  requireBacking(table, resourceId).sourceRecordIds = Object.freeze([...ids]);
+};
+
+/**
+ * The ID of every record of the file a Session resource view holds some records of
+ * (`holdSessionResourceSourceRecordIds`); null for any other file: a File the user chose is its file.
+ * @param {unknown} file
+ * @returns {readonly string[] | null}
+ */
+export const sessionResourceSourceRecordIds = (file) => {
+  // A missing file is no key: `get` returns undefined for it.
+  const backing = fileViewBackings.get(/** @type {FileLike} */ (file));
+  return backing && !backing.dirty ? backing.sourceRecordIds : null;
 };
 
 /**

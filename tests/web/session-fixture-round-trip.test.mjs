@@ -23,7 +23,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import { installFakeSvgDom } from './fake-svg-dom.mjs';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
-import { pythonLegacySessionUpgrader, validateWebConfigOverrides } from './helpers/python-evaluator.mjs';
+import { evaluatePython, pythonLegacySessionUpgrader, validateWebConfigOverrides } from './helpers/python-evaluator.mjs';
 import { readSavedSession } from './helpers/session-documents.mjs';
 import { drawingSliceTexts } from './helpers/drawing-slice-hashes.mjs';
 import { circularDiscoveryForInput } from '../../gbdraw/web/js/services/record-discovery.js';
@@ -54,6 +54,7 @@ const { setStoredProteinResultFrameConverter } = await import('../../gbdraw/web/
 const { callerSession } = await import('./helpers/session-caller.mjs');
 const { DRAWING_SLICES } = await import('./helpers/drawing-state.mjs');
 const { storedResourceBytes } = await import('../../gbdraw/web/js/services/session-resource-backing.js');
+const { buildCanonicalRenderRequest } = await import('../../gbdraw/web/js/services/session-request.js');
 
 const app = createAppSetup();
 // The app runs these ports in its diagram Worker; node runs them in Python.
@@ -347,4 +348,45 @@ test('every Session fixture and Gallery Session loads without a repair (G3), its
   // Sessions 27 and 28 included (the oldest versions Load reads).
   assert.ok(versions.has(27) && versions.has(28), [...versions].sort().join());
   assert.deepEqual(findings, [], 'each fixture loads, saves and loads again to the same drawings');
+});
+
+// A Session the command wrote for some records of a multi-record file holds
+// only those records and stores the ID of every record of the file on each
+// (`sourceRecordIds`, OV-4329), so a replay reads the file's other records as
+// part of the input: a Depth file naming only an undrawn record draws no
+// track. Load gives the stored IDs to the File card's file, and the next Web
+// Generate writes them on the records of that card, so the Python render of
+// the request the Web builds draws what the stored request draws (no Depth
+// track), as the command did.
+test('the next Web Generate after Load of a Session holding some records of a file keeps the IDs of the file\'s records', async () => {
+  const name = 'three-records-last-two.v51-cli.gbdraw';
+  const fixture = new URL(`../fixtures/sessions/${name}`, import.meta.url);
+  const { loaded } = await load(readFileSync(fixture), name);
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error ?? loaded.repairs));
+  assert.deepEqual(await readRecords(), []);
+  const drawing = state.drawingList()[0];
+  const filesData = await config.serializeActiveRenderFiles(state, drawing);
+  const { renderRequest } = buildCanonicalRenderRequest({ state, drawing, filesData });
+  assert.deepEqual(renderRequest.records.map(({ selector, sourceRecordIds }) => [selector, sourceRecordIds]), [
+    [{ kind: 'recordId', value: 'rec2' }, ['rec1', 'rec2', 'rec3']],
+    [{ kind: 'recordId', value: 'rec3' }, ['rec1', 'rec2', 'rec3']]
+  ]);
+  // The request's resources are the stored ones under the same ids; Python renders it with the fixture's bytes.
+  const depthTracks = await evaluatePython(`
+import tempfile, zipfile
+from pathlib import Path
+from gbdraw.api.request_render import render_request
+from gbdraw.session_request_codec import decode_canonical_request
+from tests.utils.svg_figure import read_figure
+with tempfile.TemporaryDirectory() as folder, zipfile.ZipFile(payload['fixture']) as container:
+    paths = {}
+    for entry in container.namelist():
+        if entry.startswith('resources/'):
+            paths[entry.split('/', 1)[1]] = Path(folder, entry.split('/', 1)[1])
+            paths[entry.split('/', 1)[1]].write_bytes(container.read(entry))
+    render_request(decode_canonical_request(payload['request'], resource_paths=paths, output_directory=Path(folder)))
+    result = [sum(1 for track in read_figure(svg).tracks if track.renderer == 'depth' and track.paints)
+              for svg in sorted(Path(folder).glob('*.svg'))]
+`, { fixture: fixture.pathname, request: renderRequest });
+  assert.deepEqual(depthTracks, [0]);
 });

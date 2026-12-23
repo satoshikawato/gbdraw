@@ -619,9 +619,15 @@ planner keeps them on the record's origin, which the depth rule reads
 (`input_record_ids`). An absent key reads as the IDs of the source's own
 records, as every earlier request does. The request description declares the
 key optional (`request-shape.generated.js`), so the Web app's Load reads a
-stored record without it as unchanged and keeps it when it writes the stored
-request again; the Web app's own Generate reads each Circular file whole and
-does not write it. Fixture:
+stored record without it as unchanged. A stored record with it gives its IDs
+to the resource the record reads (`holdSessionResourceSourceRecordIds` in
+`session-resource-backing.js`); every File card that reads that resource
+carries them (`serializeActiveRenderFiles` in `config.js`), and the Web app's
+Generate and Save write them again on each record of that card
+(`buildRecords` in `session-request.js`), so its next figure reads the same
+input as the command and a replay. A file the user adds or a file that
+replaces the stored one has none, and its records are read as its whole file.
+Fixture:
 `tests/fixtures/sessions/three-records-last-two.v51-cli.gbdraw`.
 
 ## Unreleased: depth and GC Percent axis label styles

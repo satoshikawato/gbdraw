@@ -361,7 +361,10 @@ class RecordInput:
                 raise ValidationError("record_key must be a non-empty string or None.")
             object.__setattr__(self, "record_key", self.record_key.strip())
         if not all(isinstance(record_id, str) and record_id for record_id in self.source_record_ids):
-            raise ValidationError("source_record_ids must be non-empty strings.")
+            raise ValidationError(
+                f"{self.refusal_name()}: source_record_ids must be non-empty strings.",
+                diagnostic={"code": "INPUT_INVALID"},
+            )
         if self.selector is not None:
             if not isinstance(self.selector, RecordSelector):
                 raise ValidationError("Record selector has an unsupported type.")

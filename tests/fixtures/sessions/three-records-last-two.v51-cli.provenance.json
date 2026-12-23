@@ -1,8 +1,8 @@
 {
   "purpose": "Positive fixture of Session 51 that the CLI wrote for a Circular canvas of records 2 and 3 of a three-record GenBank file, with a depth file whose rows name only record 1. The Session embeds only the two drawn records, so each request record writes sourceRecordIds (every record ID of the file); a replay reads rec1 as a record of the input, as the command did, and draws no Depth track (OV-4329).",
-  "sourceCommit": "wip/l2-r8 after 5455fe538 (L-2 fix round 8, uncommitted work tree)",
+  "sourceCommit": "branch test/count-boundaries after 1064a1918 plus the changes of the commit that adds this fixture",
   "history": "branch test/count-boundaries; request schema 10 and Session 51 are not on main yet (docs/internal/SESSION_FORMAT_HISTORY.md)",
-  "route": "in an empty directory, write three.gb, rec1.tsv and last_two.tsv with tests/utils/count_boundaries.py (write_genbank(Path('three.gb'), [record(i, topology='linear') for i in (1, 2, 3)])), REC1_ROWS of tests/test_count_boundaries_series.py, and the records table 'gbk\\trecord_id' / 'three.gb\\t#2' / 'three.gb\\t#3'; then gbdraw circular --records_table last_two.tsv --multi_record_canvas --depth_track rec1.tsv -o fig -f svg --session_output three-records-last-two.v51-cli.gbdraw, with gbdraw from that work tree",
+  "route": "in an empty directory, write three.gb, rec1.tsv and last_two.tsv with tests/utils/count_boundaries.py (write_genbank(Path('three.gb'), [record(i, topology='linear') for i in (1, 2, 3)])), REC1_ROWS of tests/test_count_boundaries_series.py, and the records table 'gbk\\trecord_id' / 'three.gb\\t#2' / 'three.gb\\t#3'; then gbdraw circular --records_table last_two.tsv --multi_record_canvas --depth_track rec1.tsv -o fig -f svg --session_output three-records-last-two.v51-cli.gbdraw, with gbdraw from that source",
   "inputs": {
     "three.gb": "06ff8ed4dc2640d1de00337dd5d737fc1fb4e261f5da161a65edd6557c66efff",
     "rec1.tsv": "c42a27cbcf44e330c2b11e651bc61b456c3cc72f1d9dae3854bee479c7326122",
