@@ -1,7 +1,9 @@
-// OV-4500: a choice dialog stays inside the window. The Load dialog of a file
-// with many values Load cannot use lists twelve lines of long paths; it used
-// to grow past the window with its title and its Load and Cancel buttons out
-// of reach, so the app seemed frozen while the Load waited for the answer.
+// OV-4500: a choice dialog stays inside the window. A dialog taller than the
+// window used to grow past it with its title and its answers out of reach: the
+// Load dialog of a file with many values Load cannot use did, and the app
+// seemed frozen while the Load waited for the answer. That dialog now says what
+// Load cannot use in plain words and keeps the places in the file under a
+// closed Details disclosure; opened, Details makes it taller than a short window.
 const { test, expect } = require('@playwright/test');
 const { readFileSync } = require('node:fs');
 const { gunzipSync, gzipSync } = require('node:zlib');
@@ -10,7 +12,8 @@ const { openApp } = require('./helpers/app-lifecycle.cjs');
 const FIXTURE = 'tests/fixtures/sessions/HmmtDNA-wrap-5kb.v50-web0145.gbdraw-session.json.gz';
 
 // The fixture with sixteen feature stroke edits with an unreadable color, each
-// under a key as long as the Web writes one: Load lists eleven, then "and 5 more".
+// under a key as long as the Web writes one: Load says so in one line, and its
+// Details list the places of eleven, then "and 5 more".
 const sessionWithUnusableStrokes = () => {
   const session = JSON.parse(gunzipSync(readFileSync(FIXTURE)).toString('utf8'));
   const overrides = {};
@@ -66,7 +69,7 @@ const settledScrollTop = (dialog) => dialog.evaluate((panel) => new Promise((res
   frame();
 }));
 
-test('a Load dialog with many long lines stays inside the window and scrolls, with its title and buttons in reach', async ({ page }) => {
+test('a Load dialog with its Details open stays inside a short window and scrolls, with its title and buttons in reach', async ({ page }) => {
   test.setTimeout(300_000);
   await page.setViewportSize({ width: 1280, height: 720 });
   await openApp(page);
@@ -74,22 +77,41 @@ test('a Load dialog with many long lines stays inside the window and scrolls, wi
   const prompt = page.locator('[data-choice-prompt]');
   const dialog = prompt.getByRole('dialog', { name: 'Load this file?' });
   await expect(dialog).toBeVisible({ timeout: 180_000 });
-  await expect(prompt.locator('li')).toHaveCount(12);
-  const lastLine = prompt.locator('li').last();
-  await expect(lastLine).toHaveText('and 5 more');
+  const items = prompt.locator('#choice-prompt-description > ul:not([data-choice-prompt-lines]) > li');
+  await expect(items).toHaveCount(1);
+  const details = prompt.locator('[data-choice-prompt-details]');
+  const detailLines = details.locator('li');
+  await expect(detailLines).toHaveCount(12);
+  await expect(detailLines.last()).toHaveText('and 5 more');
+  // The panel's last line, below the Details.
+  const lastLine = prompt.locator('#choice-prompt-description > p').last();
+  await expect(lastLine).toContainText('The file itself is not changed.');
   const title = dialog.getByRole('heading', { name: 'Load this file?' });
   const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
   const load = dialog.locator('[data-choice-prompt-action]');
   const scrollTop = () => dialog.evaluate((panel) => panel.scrollTop);
+  const scrolls = () => dialog.evaluate((panel) => panel.scrollHeight > panel.clientHeight);
 
-  for (const height of [720, 300]) {
+  // At 720 px the dialog with its Details closed fits the window whole, with Cancel focused.
+  await expect(cancel).toBeFocused();
+  const closed = await dialog.boundingBox();
+  expect(closed.y, 'top at 720, Details closed').toBeGreaterThanOrEqual(0);
+  expect(closed.y + closed.height, 'bottom at 720, Details closed').toBeLessThanOrEqual(720);
+  expect(await scrolls(), 'no scrolling at 720, Details closed').toBe(false);
+
+  // Opened, the Details make the dialog taller than a window 400 or 300 px tall.
+  await details.locator('summary').click();
+  await expect(details).toHaveJSProperty('open', true);
+  for (const height of [400, 300]) {
     await page.setViewportSize({ width: 1280, height });
     await dialog.evaluate((panel) => { panel.scrollTop = 0; });
+    // The premise: the dialog's content is taller than the window, so it must scroll inside it.
+    expect(await dialog.evaluate((panel) => panel.scrollHeight), `content taller than the window at ${height}`).toBeGreaterThan(height);
     const box = await dialog.boundingBox();
     expect(box.y, `top at ${height}`).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height, `bottom at ${height}`).toBeLessThanOrEqual(height);
     // The whole panel scrolls; its title and its answers stay where a click reaches them.
-    expect(await dialog.evaluate((panel) => panel.scrollHeight > panel.clientHeight), `scrolls at ${height}`).toBe(true);
+    expect(await scrolls(), `scrolls at ${height}`).toBe(true);
     for (const [name, locator] of [['title', title], ['Cancel', cancel], ['Load', load]]) {
       expect(await reachable(locator), `${name} in reach at ${height}`).toBe(true);
     }
@@ -97,8 +119,7 @@ test('a Load dialog with many long lines stays inside the window and scrolls, wi
     const rows = await stickyRows(dialog);
     expect(rows.paddingTop, `scroll padding under the title at ${height}`).toBeGreaterThanOrEqual(rows.titleCovers);
     expect(rows.paddingBottom, `scroll padding over the answers at ${height}`).toBeGreaterThanOrEqual(rows.rowCovers);
-    // The keyboard scrolls it from the focused button, and its last line comes out from under the buttons.
-    await expect(cancel).toBeFocused();
+    // The keyboard scrolls the panel from the focused Details, and its last line comes out from under the buttons.
     // PageDown skips no text: it scrolls at most the height shown between the title and the answers.
     await page.keyboard.press('PageDown');
     await expect.poll(scrollTop, `PageDown scrolls at ${height}`).toBeGreaterThan(0);
