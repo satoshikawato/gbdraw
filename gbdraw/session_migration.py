@@ -11,7 +11,7 @@ import logging
 import re
 import tempfile
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Iterator, Literal, Mapping, NamedTuple, Sequence, TypedDict, cast
 
 from gbdraw.api.record_planning import cli_input_record_key
@@ -264,10 +264,10 @@ def _cli_file_bindings(session: Mapping[str, object]) -> list[_CliFileBinding]:
 
 
 def _names_argument_file(argument: str, name: str) -> bool:
-    """Whether ``name`` is the name of the file the command's ``argument`` gives (the argument itself, or its last
-    part after "/" or "\\"): as the CLI writer named the File card of that file."""
+    """Whether ``name`` is the name of the file the command's ``argument`` gives, as the CLI writer named the File
+    card of that file (``Path(argument).name`` on the writer's system, POSIX or Windows)."""
 
-    return bool(name) and (argument == name or argument.endswith((f"/{name}", f"\\{name}")))
+    return bool(name) and name in (PurePosixPath(argument).name, PureWindowsPath(argument).name)
 
 
 def cli_table_file_names(session: Mapping[str, object]) -> dict[str, str]:
@@ -281,7 +281,9 @@ def cli_table_file_names(session: Mapping[str, object]) -> dict[str, str]:
     argument (``cliInvocation.args[argIndex]``) gives, from which the CLI writer named the card. The CLI file binding
     stores the name sanitized for a file path by the writer's release ("my_priority.tsv"; "tsv" for "優先.tsv" before
     0.15), so a sanitized name decides nothing. Else (a CLI Session 39 or older, which binds no card, or a card
-    holding a file picked after the command) the file is named by the CLI file binding, the one name stored for it."""
+    holding a file picked after the command) the file is named by the CLI file binding, the one name stored for it.
+    A table option given more than once is named by its last binding: the command reads the last value, and the CLI
+    writer binds the File card to that file."""
 
     request, web_files = session.get("renderRequest"), session.get("webFiles")
     cards = web_files.get("bindings") if isinstance(web_files, Mapping) else None
@@ -292,9 +294,8 @@ def cli_table_file_names(session: Mapping[str, object]) -> dict[str, str]:
         ):
             card = cards.get(table.group(1)) if isinstance(cards, Mapping) else None
             given = card.get("name") if isinstance(card, Mapping) else None
-            names.setdefault(
-                table_id,
-                given if isinstance(given, str) and _names_argument_file(binding.argument, given) else binding.name,
+            names[table_id] = (
+                given if isinstance(given, str) and _names_argument_file(binding.argument, given) else binding.name
             )
     return names
 

@@ -635,6 +635,9 @@ def test_a_cli_session_names_a_table_as_its_file_card_names_the_file_the_command
          "my_priority.tsv"),
         # No File card (a CLI Session 39 or older): the CLI file binding is the one name stored.
         ("my priority.tsv", "my_priority.tsv", None, "my_priority.tsv"),
+        ("C:my priority.tsv", "my_priority.tsv", {"resourceId": "resource-0004", "name": "my priority.tsv"},
+         "my priority.tsv"),
+        ("in/a\\b.tsv", "b.tsv", {"resourceId": "resource-0004", "name": "a\\b.tsv"}, "a\\b.tsv"),
     ],
 )
 def test_a_cli_table_is_named_by_its_file_card_only_when_the_card_holds_the_file_the_command_read(
@@ -646,6 +649,31 @@ def test_a_cli_table_is_named_by_its_file_card_only_when_the_card_holds_the_file
         "cliInvocation": {
             "args": ["--gbk", "q.gb", "--qualifier_priority", argument],
             "fileBindings": [{"argIndex": 3, "slot": "files.qualifier_priority", "name": binding}],
+        },
+        "renderRequest": {"diagramOptions": {"qualifierPriorityTable": {"resourceId": "qualifier-priority-table"}}},
+        "webFiles": {"bindings": {"schema": 2, "qualifier_priority": card}},
+    }
+    assert cli_table_file_names(session) == {"qualifier-priority-table": shown}
+
+
+@pytest.mark.parametrize(
+    ("card", "shown"),
+    [({"resourceId": "resource-0004", "name": "b c.tsv"}, "b c.tsv"), (None, "b_c.tsv")],
+)
+def test_a_cli_table_given_twice_is_named_by_the_file_the_command_read_last(
+    card: dict[str, str] | None, shown: str,
+) -> None:
+    """argparse keeps the last value of a repeated table option, and the CLI writer binds the File card to that file."""
+
+    from gbdraw.session_migration import cli_table_file_names
+
+    session = {
+        "cliInvocation": {
+            "args": ["--gbk", "q.gb", "--qualifier_priority", "a.tsv", "--qualifier_priority", "b c.tsv"],
+            "fileBindings": [
+                {"argIndex": 3, "slot": "files.qualifier_priority", "name": "a.tsv"},
+                {"argIndex": 5, "slot": "files.qualifier_priority", "name": "b_c.tsv"},
+            ],
         },
         "renderRequest": {"diagramOptions": {"qualifierPriorityTable": {"resourceId": "qualifier-priority-table"}}},
         "webFiles": {"bindings": {"schema": 2, "qualifier_priority": card}},
