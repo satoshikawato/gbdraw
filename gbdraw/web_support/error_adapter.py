@@ -325,7 +325,7 @@ def _classify_native(error: BaseException, chain: list[BaseException], stage: st
                 context["position"] = cause.pos
             for parent in chain:
                 if isinstance(parent, ParseError):
-                    row = re.match(r"Invalid regex in (?:label override|label whitelist|feature visibility) table at row ([0-9]+):", str(parent))
+                    row = re.match(r"Invalid regex in (?:label override|label whitelist|feature visibility|specific color) table at row ([0-9]+):", str(parent))
                     if row:
                         context["row"] = int(row[1])
                         break

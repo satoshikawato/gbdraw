@@ -21,6 +21,7 @@
  * @property {string} feat
  * @property {string} qual
  * @property {string} val
+ * @property {number} [line]
  * @property {string} color
  * @property {string} cap
  */
@@ -49,6 +50,7 @@
  * @property {string} feat
  * @property {string} qual
  * @property {string} val
+ * @property {number} [line]
  */
 /**
  * @typedef {object} VisibilityRuleRow

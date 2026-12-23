@@ -169,6 +169,13 @@ export const runWhenPrepared = (state, preparations, commit, stale = () => undef
  * @typedef {{ onProgress?: ((progress: RequestProgress) => void) | null }} RuleEvaluationOptions
  */
 /**
+ * The file line of each pattern a Specific colors file brings, by rule key
+ * (`ruleKey`): a color row sent with its key's line carries it, and Python
+ * names that line when it refuses the row (OV-4624); a row without one, such
+ * as an editor row, is refused without a line.
+ * @typedef {{ lines?: ReadonlyMap<string, number> }} RuleFileLines
+ */
+/**
  * What `prepareDrawn` resolves to when Generate rejects the visibility rule
  * table: the evaluation's error.
  * @typedef {{ error: unknown }} RuleTableRejection
@@ -290,7 +297,7 @@ const acceptedIn = (validated) => (/** @type {Partial<SpecificColorRule>} */ rul
  * The rule preparation: every owner that reads rule matches runs through it
  * (R13), as the whole-object `rulePreparation` or as one function of it.
  * @typedef {object} RulePreparation
- * @property {(rules?: readonly Partial<SpecificColorRule>[], options?: RulePreparationTargets & { blocked?: () => boolean, view?: boolean } & RuleEvaluationOptions) => boolean | Promise<boolean>} prepare
+ * @property {(rules?: readonly Partial<SpecificColorRule>[], options?: RulePreparationTargets & { blocked?: () => boolean, view?: boolean } & RuleFileLines & RuleEvaluationOptions) => boolean | Promise<boolean>} prepare
  *   True at once when the matches of `rules` are prepared, else a promise of whether they are now.
  *   `options.blocked` says whether a Session operation discards the matches (default: any Session operation);
  *   the other options are the evaluation's.
@@ -301,7 +308,7 @@ const acceptedIn = (validated) => (/** @type {Partial<SpecificColorRule>} */ rul
  *   `strict` rejects when the color preparation fails and resolves to false when it is stale, as a run does.
  *   `view` marks a preparation that only reads the matches (a popup opening): it does not raise `blocking`.
  * @property {(rules?: readonly Partial<SpecificColorRule>[]) => boolean} isPrepared
- * @property {(rules?: readonly Partial<SpecificColorRule>[], options?: RulePreparationTargets & { asGiven?: boolean, alsoMatch?: readonly Partial<SpecificColorRule>[] } & RuleEvaluationOptions) => Promise<RuleCandidate | null>} prepareCandidate
+ * @property {(rules?: readonly Partial<SpecificColorRule>[], options?: RulePreparationTargets & { asGiven?: boolean, alsoMatch?: readonly Partial<SpecificColorRule>[] } & RuleFileLines & RuleEvaluationOptions) => Promise<RuleCandidate | null>} prepareCandidate
  *   `options.asGiven` prepares the rules as they are, without writing them as `normalizeSpecificRule` does.
  *   `options.alsoMatch` are rows the same request also matches, not rows of the candidate: those whose keys Python
  *   has accepted (a row it never accepted is left out, so it cannot refuse the request).
@@ -513,7 +520,7 @@ export const createRulePreparation = ({
   /** @type {RulePreparation['prepare']} */
   const prepare = (rules = state.activeDrawing().manualSpecificRules, {
     blocked = () => Boolean(state.sessionOperationAvailability()), view = false, targets = features(),
-    request = committedRequest(), ...options
+    request = committedRequest(), lines, ...options
   } = {}) => {
     const draft = colorRuleConditions([...rules, ...retained]);
     // The rows are matched over the request they are rows of (`requestRuleResults`).
@@ -522,9 +529,11 @@ export const createRulePreparation = ({
     const sent = [...draft].filter(([key]) => !known(results, key));
     const keys = sent.map(([key]) => key);
     if (keys.length === 0) return true;
+    // A row of a file goes with its file line, which Python names when it refuses it (OV-4624).
+    const numbered = sent.map(([key, rule]) => (lines?.has(key) ? { ...rule, line: lines.get(key) } : rule));
     const before = snapshot();
     const release = track(view);
-    return evaluate({ ...rowsOf(results), kind: 'color', rules: sent.map(([, rule]) => rule) }, options)
+    return evaluate({ ...rowsOf(results), kind: 'color', rules: numbered }, options)
       .then((reply) => {
         if (!isCurrent(before) || blocked()) return false;
         keys.forEach((key) => validated.add(key));

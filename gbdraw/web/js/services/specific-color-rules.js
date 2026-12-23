@@ -4,7 +4,7 @@ import { TYPE_COLOR_VALUE } from '../contracts/schema.generated.js';
 import { MODE_SLICE_DEFAULTS } from '../mode-slice-defaults.generated.js';
 import { markedRows, parseSpecificRules, readRuleCaption, withoutImportedRows } from './file-imports.js';
 import { legendColorIdentity as fillIdentity } from './legend-row-names.js';
-import { ruleMatcher } from './rule-matchers.js';
+import { ruleKey, ruleMatcher } from './rule-matchers.js';
 import { isPlainObject } from '../utils/contract-shape.js';
 import { xmlSafeText } from '../utils/xml-text.js';
 /** @import { PythonLegendKey, PythonLegendRow, SwatchColor } from './legend-svg.js' */
@@ -1475,14 +1475,20 @@ export const diffLegendIntents = (currentEntries, desiredIntents) => {
  * @param {readonly SpecificRuleInput[]} [currentRules]
  */
 export const prepareSpecificColorImport = (text, currentRules = []) => {
-  const { rules } = parseSpecificRules(text);
+  const { rules, lines } = parseSpecificRules(text);
   // The file's rows replace the rows of the card's earlier file (OV-1280).
   const retainedRules = withoutImportedRows((Array.isArray(currentRules) ? currentRules : [])
     .map((rule) => normalizeSpecificRule(rule)), 't_color');
-  const nextRules = [...retainedRules, ...markedRows(savedSpecificRules(rules), 't_color').map((rule) => normalizeSpecificRule(rule))];
+  const imported = markedRows(savedSpecificRules(rules), 't_color').map((rule) => normalizeSpecificRule(rule));
+  // The first file line of each pattern the file brings, by rule key: the line
+  // Python names when it refuses that pattern (`RuleFileLines`, OV-4624).
+  /** @type {Map<string, number>} */
+  const fileLines = new Map();
+  imported.forEach((rule, index) => { if (!fileLines.has(ruleKey(rule))) fileLines.set(ruleKey(rule), lines[index]); });
   return {
-    nextRules,
-    importedCount: rules.length
+    nextRules: [...retainedRules, ...imported],
+    importedCount: rules.length,
+    fileLines
   };
 };
 

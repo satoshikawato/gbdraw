@@ -155,6 +155,9 @@ export const parseColorTable = (text, { legacyRows = false } = {}) => {
 export const parseSpecificRules = (text) => {
   /** @type {ParsedSpecificRule[]} */
   const rules = [];
+  // The file line of each rule, which Python names when it refuses the rule's pattern (OV-4624).
+  /** @type {number[]} */
+  const lines = [];
   /** @type {Set<string>} */
   const identities = new Set();
 
@@ -197,9 +200,10 @@ export const parseSpecificRules = (text) => {
     if (identities.has(identity)) continue;
     identities.add(identity);
     rules.push(rule);
+    lines.push(lineNo);
   }
 
-  return { rules, count: rules.length };
+  return { rules, count: rules.length, lines };
 };
 
 /** @param {ReadonlyArray<EditorTableRow | null | undefined> | null | undefined} rules */

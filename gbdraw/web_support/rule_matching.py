@@ -138,16 +138,23 @@ def match_feature(
                                 record_location=selector.get("record_location")))
 
 
-class ColorRuleCondition(TypedDict):
-    """What a Specific color rule matches: a feature type, a qualifier, and a pattern."""
-
+class _ColorRuleMatch(TypedDict):
     feat: str
     qual: str
     val: str
 
 
+class ColorRuleCondition(_ColorRuleMatch, total=False):
+    """What a Specific color rule matches: a feature type, a qualifier, and a
+    pattern; `line`, the 1-based file line of a row read from a Specific colors
+    file, which a refusal names as the command line names it (a row without one,
+    such as an editor row, is refused without a line)."""
+
+    line: int
+
+
 class ColorRuleRow(ColorRuleCondition):
-    """A Specific color rule row as the Web's rule table holds it."""
+    """A Specific color rule row as the Web's rule table holds it (a table row carries no `line`)."""
 
     color: str
     cap: str
@@ -257,11 +264,12 @@ IndexedColorRules = dict[str, dict[str, ColorRuleList]]
 
 
 def _indexed_color_rules(rules: Sequence[ColorRuleCondition]) -> IndexedColorRules:
-    """The rules compiled as Generate compiles the color table, each colored by its index."""
+    """The rules compiled as Generate compiles the color table, each colored by its index; a
+    refusal names the file line of a row that carries one."""
     return build_specific_color_rules(DataFrame([
         dict(feature_type=r["feat"], qualifier_key=r["qual"], value=r["val"], color=str(i), caption="")
         for i, r in enumerate(rules)
-    ]))
+    ]), [r.get("line") for r in rules])
 
 
 def _color_rule_ranks(item: MatchFeature, color_rules: IndexedColorRules) -> dict[int, int]:
