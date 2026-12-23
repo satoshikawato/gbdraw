@@ -223,6 +223,7 @@ from gbdraw.labels.linear import (
     LabelRoomProposal,
     LinearLabelFit,
     check_linear_label_fit,
+    draws_kept_figure,
     draws_refused_figure,
     keeps_feature_label_rows,
 )
@@ -4833,7 +4834,9 @@ def _checked_linear_build(
     for (a feature label they move is met, and moved on, only in the row they
     ask for), is assembled once more with it, and that figure is kept when
     ``keeps_feature_label_rows`` accepts it and it fits a requested height
-    (``fits_figure_height``). Otherwise, for each region label that figure
+    (``fits_figure_height``), unless a refused try before it that may be drawn
+    (below) has fewer region label overlaps: that one is drawn
+    (``draws_kept_figure``), and the tries end either way. Otherwise, for each region label that figure
     still has over another label or line, the request of at most one label
     is left out (``FeatureLabelRows.left_out_by``: the label's own request,
     or, when it requested nothing, that of the last placed of the labels that
@@ -4867,7 +4870,7 @@ def _checked_linear_build(
             # A try that does not fit a requested height is never drawn; its conflicts still lead to the next try.
             if fits_figure_height(applied_composition_plan(_linear_drawing(second)), figure_size):
                 if keeps_feature_label_rows(replace(label_fit, new_rows=rows), after):
-                    return second
+                    return second if draws_kept_figure(drawn_fit, after.fit) else drawn
                 if draws_refused_figure(label_fit.fit, drawn_fit, after.fit):
                     drawn, drawn_fit = second, after.fit
             named = rows.left_out_by(after.region_conflicts)

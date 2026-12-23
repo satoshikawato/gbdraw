@@ -1710,6 +1710,15 @@ def draws_refused_figure(first: LabelFit, drawn: LabelFit, refused: LabelFit) ->
     return refused.region_overlaps < drawn.region_overlaps and _no_count_larger(first, refused, cleared=0)
 
 
+def draws_kept_figure(drawn: LabelFit, kept: LabelFit) -> bool:
+    """Whether a figure ``keeps_feature_label_rows`` kept (``kept``) is drawn, which ends the tries: no figure drawn
+    so far (``drawn``: the first figure, or the refused figure ``draws_refused_figure`` chose) has fewer region label
+    overlaps; otherwise that figure is drawn. Equal region label overlaps draw the kept figure. The keep rule leaves
+    a kept figure no more region label overlaps than the first figure, so only a refused figure can be drawn instead."""
+
+    return kept.region_overlaps <= drawn.region_overlaps
+
+
 def _no_count_larger(old: LabelFit, new: LabelFit, *, cleared: int) -> bool:
     """The counts the keep rule checks: ``new`` has no more region label overlaps than ``old`` less ``cleared``,
     and no more label overlaps, leader line crossings or label overlaps with the definition line."""
@@ -1762,6 +1771,7 @@ __all__ = [
     "RegionLabelConflict",
     "calculate_label_bounds",
     "check_linear_label_fit",
+    "draws_kept_figure",
     "draws_refused_figure",
     "keeps_feature_label_rows",
     "linear_label_fit",
