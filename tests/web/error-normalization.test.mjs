@@ -398,6 +398,8 @@ assert.equal(roundtrip(new Error('Circular region End (60000) exceeds the select
 // E4f m1 (E-OD36): Load reads the Web file bindings and resource descriptors
 // with rows (OV-895), so no code throws these texts any more; none is classified.
 for (const message of ['Unsupported Web file binding schema.', 'Web binding schema 2 requires c_gb.',
+  // OV-4641: a schema 2 inventory of a Session whose writers wrote schema 1 is dropped with a row too.
+  'Web binding schema 2 requires session version 41, 42, 44, or 46 and later.',
   'A Web file binding requires a canonical resourceId.', 'Unknown Web binding inventory field.',
   'Session resource PRIVATE_RESOURCE has an invalid declared byte size.',
   'Session resource PRIVATE_RESOURCE has an unsupported encoded payload.']) {

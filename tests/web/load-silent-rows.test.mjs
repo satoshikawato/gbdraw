@@ -559,6 +559,51 @@ test('OV-4611: a Session 40-51 that holds a retired comparison field or an unusa
   }
 });
 
+// OV-4640: an adopted comparison of a Session 51 drawing that Load drops whole is listed once, at the entry, also
+// when its file names a resource the Session does not hold.
+test('OV-4640: a dropped adopted comparison whose file Load cannot read is one row and one saved entry', async () => {
+  await load(fixture('cli-linear-tables.v41.gbdraw-session.json.gz'));
+  const session = await saved();
+  const missing = { resourceId: 'missing-1', name: 'gone.tsv', type: 'text/tab-separated-values', lastModified: 1 };
+  session.drawings[0].webFiles.bindings.linearCanonicalComparisons = [{ kind: 'blast', file: missing }];
+  /** @type {string[]} */
+  const dialogs = [];
+  const result = await importSession(await input(session), {
+    transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+  });
+  assert.ok(['ok', 'legacy'].includes(result.status), JSON.stringify(result.error));
+  assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`),
+    ['file-entry-dropped drawings[0].webFiles.bindings.linearCanonicalComparisons[0]']);
+  assert.deepEqual(dialogs, ['Input files: 1 saved entry could not be read and was dropped.']);
+});
+
+// OV-4641: no writer gave a Session 27-40 (or 43, 45) schema 2 bindings; the first wrote them in a Session 42 and
+// Python refuses them below 41 (`_validate_web_file_bindings`). Load drops such an inventory whole with a row, as it
+// drops one of any other schema no writer wrote, and never ends in an error with no recognized cause.
+test('OV-4641: a Session 39 with schema 2 bindings loads without them, listed', async () => {
+  /** @param {Record<string, unknown> | null} bindings */
+  const loaded = async (bindings) => {
+    const session = fixture('BGC0000708-BGC0000713.v39.gbdraw-session.json.gz');
+    assert.equal(session.version, 39);
+    if (bindings) session.webFiles.bindings = bindings;
+    /** @type {string[]} */
+    const dialogs = [];
+    const result = await importSession(await input(session), {
+      transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+    });
+    assert.ok(['ok', 'legacy'].includes(result.status), `${JSON.stringify(bindings)}: ${JSON.stringify(result.error)}`);
+    return { rows: result.repairs.map(({ code, path }) => `${code} ${path}`), dialogs };
+  };
+  // The rows the file gives without bindings: the edit adds only its own.
+  const unedited = await loaded(null);
+  for (const bindings of [{ schema: 2, c_gb: null }, { schema: 2, c_gb: null, linearCanonicalComparisons: [] }]) {
+    const { rows, dialogs } = await loaded(bindings);
+    const label = JSON.stringify(bindings);
+    assert.deepEqual(rows, ['session-field-dropped webFiles.bindings', ...unedited.rows], label);
+    assert.deepEqual(dialogs, ['Session file: 1 field could not be read and was left out.', ...unedited.dialogs], label);
+  }
+});
+
 // OV-4613: a Session 51 project's ui and webFiles hold only the project fields (SessionProjectUi,
 // SessionProjectWebFiles); no writer writes another. Load drops another key with one row before any drawing's view
 // reads it, on a Linear and on a Circular-only file, and the next Save writes it nowhere.

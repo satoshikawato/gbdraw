@@ -5051,6 +5051,27 @@
    ]
   },
   {
+   "id": "a6b-bindings-schema-2-39",
+   "finding": "OV-4641: no writer gave a Session 27-40 (or 43, 45) schema 2 bindings; Load drops them as a binding schema no writer wrote",
+   "base": "web-39",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/webFiles/bindings",
+     "value": {
+      "schema": 2,
+      "c_gb": null
+     }
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "Web binding schema 2 requires session 41, 42, 44",
+   "web": "repaired",
+   "webRepairs": [
+    "session-field-dropped@webFiles.bindings"
+   ]
+  },
+  {
    "id": "a6b-binding-missing-resource-44",
    "finding": "A6b: a binding that names no resource",
    "base": "web-44-bound-file",
