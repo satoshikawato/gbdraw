@@ -1581,6 +1581,59 @@
     "CDS",
     "tRNA"
    ]
+  },
+  {
+   "table": "default-colors",
+   "name": "OV-4636: a row with an empty type and a valid color colors no feature and is dropped",
+   "text": "CDS\tred\n\tblue\ntRNA\tgreen\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "OV-4636: a row whose type is only spaces or U+FEFF and whose color is valid is dropped",
+   "text": "CDS\tred\n \t#00f\n﻿\tnone\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "OV-4636: an empty type cell is refused at its line",
+   "text": "CDS\tproduct,gene\n\tproduct,gene\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "OV-4636: an empty priorities cell is refused at its line",
+   "text": "# c\ntRNA\tgene\nCDS\t\n",
+   "refusedLine": 3
+  },
+  {
+   "table": "label-whitelist",
+   "name": "OV-4636: an empty type cell is refused at its line",
+   "text": "CDS\tproduct\tkinase\n\tproduct\tkinase\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "label-whitelist",
+   "name": "OV-4636: an empty qualifier cell is refused at its line",
+   "text": "\n\nCDS\t\tkinase\n",
+   "refusedLine": 3
+  },
+  {
+   "table": "label-whitelist",
+   "name": "OV-4636: an empty keyword cell is the empty pattern, not a missing cell",
+   "text": "CDS\tproduct\t\n",
+   "cells": [
+    [
+     "CDS",
+     "product",
+     ""
+    ]
+   ]
   }
  ]
 }
