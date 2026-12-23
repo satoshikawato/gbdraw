@@ -1021,15 +1021,10 @@ test('comparison controls drive appearance and current Session round trips', { t
   await openLinear(page);
   await page.evaluate(async (records) => {
     const app = window.__GBDRAW_APP__;
-    if (app.linearSeqs.length < 2) app.addLinearSeq();
-    records.forEach((content, index) => app.setLinearSeqPrimaryFile(
-      index,
-      'gb',
-      new File([content], `ui04-record-${index + 1}.gbk`, {
-        type: 'text/plain',
-        lastModified: index + 1
-      })
-    ));
+    await app.addLinearSourceFiles(records.map((content, index) => new File([content], `ui04-record-${index + 1}.gbk`, {
+      type: 'text/plain',
+      lastModified: index + 1
+    })));
     Object.assign(app.form, {
       legend: 'none',
       show_gc: false,
@@ -1269,18 +1264,13 @@ test('comparison controls drive appearance and current Session round trips', { t
   await expect(memberHits).toHaveCount(0);
 });
 
-const configureLinearRecords = (page, records) => page.evaluate((contents) => {
+const configureLinearRecords = (page, records) => page.evaluate(async (contents) => {
   const app = window.__GBDRAW_APP__;
   app.setLinearInputType('gb');
-  while (app.linearSeqs.length < contents.length) app.addLinearSeq();
-  contents.forEach((content, index) => app.setLinearSeqPrimaryFile(
-    index,
-    'gb',
-    new File([content], `error-record-${index + 1}.gbk`, {
-      type: 'text/plain',
-      lastModified: index + 1
-    })
-  ));
+  await app.addLinearSourceFiles(contents.map((content, index) => new File([content], `error-record-${index + 1}.gbk`, {
+    type: 'text/plain',
+    lastModified: index + 1
+  })));
 }, records);
 
 // OV-3351, OV-3462, OV-3463: a cleared number field holds one blank, null, through History, Save and Load: a
@@ -1657,15 +1647,10 @@ const prepareUploadedTablePair = async (page) => {
   await openLinear(page);
   await page.evaluate(async (records) => {
     const app = window.__GBDRAW_APP__;
-    if (app.linearSeqs.length < 2) app.addLinearSeq();
-    records.forEach((content, index) => app.setLinearSeqPrimaryFile(
-      index,
-      'gb',
-      new File([content], `co06-record-${index + 1}.gbk`, {
-        type: 'text/plain',
-        lastModified: index + 1
-      })
-    ));
+    await app.addLinearSourceFiles(records.map((content, index) => new File([content], `co06-record-${index + 1}.gbk`, {
+      type: 'text/plain',
+      lastModified: index + 1
+    })));
     Object.assign(app.form, {
       legend: 'none',
       show_gc: false,
@@ -1836,12 +1821,9 @@ test('Generate asks how to resolve Upload pairs without a BLAST TSV', async ({ p
   await openLinear(page);
   const edgeCount = await page.evaluate(async (records) => {
     const app = window.__GBDRAW_APP__;
-    while (app.linearSeqs.length < 3) app.addLinearSeq();
-    records.forEach((content, index) => app.setLinearSeqPrimaryFile(
-      index,
-      'gb',
+    await app.addLinearSourceFiles(records.map((content, index) => (
       new File([content], `tsv-dialog-${index + 1}.gbk`, { type: 'text/plain', lastModified: index + 1 })
-    ));
+    )));
     Object.assign(app.form, {
       legend: 'none', show_gc: false, show_skew: false, show_depth: false, show_labels_linear: 'none'
     });

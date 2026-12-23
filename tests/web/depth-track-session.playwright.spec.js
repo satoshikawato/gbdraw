@@ -759,15 +759,10 @@ test('Linear File-level Depth assignment preserves history, sessions, and regene
 
   await showDrawing(page, { kind: 'linear' });
   await page.evaluate(async () => {
-    const bound = (await import('./js/services/drawing/inputs.js')).registerInputFileTree.bind(null, (await import('./js/state.js')).state.inputFiles);
     const app = window.__GBDRAW_APP__;
-    app.addLinearSeq();
-    app.addLinearSeq();
     const multiRecordFile = new File(['LOCUS       MULTI\n'], 'multi.gbk', { type: 'text/plain' });
     const singleRecordFile = new File(['LOCUS       SINGLE\n'], 'single.gbk', { type: 'text/plain' });
-    app.linearSeqs[0].gb = bound(multiRecordFile);
-    app.linearSeqs[1].gb = bound(multiRecordFile);
-    app.linearSeqs[2].gb = bound(singleRecordFile);
+    await app.addLinearSourceFiles([multiRecordFile, multiRecordFile, singleRecordFile]);
   });
 
   const firstSource = page.locator('[data-linear-source-depth]').first();
@@ -3155,16 +3150,13 @@ test('Linear sparse diagonal depth generates and survives a session round trip',
   await openApp(page, { waitForPalette: false });
 
   const linearId = await showDrawing(page, { kind: 'linear' });
-  await page.evaluate(({ genbankAText, genbankBText, depthAText, depthBText }) => {
+  await page.evaluate(async ({ genbankAText, genbankBText, depthAText, depthBText }) => {
     const app = window.__GBDRAW_APP__;
     app.setLinearInputType('gb');
-    app.addLinearSeq();
-    app.setLinearSeqPrimaryFile(0, 'gb', new File([genbankAText], 'BGC0000711.gbk', {
-      type: 'text/plain', lastModified: 1
-    }));
-    app.setLinearSeqPrimaryFile(1, 'gb', new File([genbankBText], 'BGC0000713.gbk', {
-      type: 'text/plain', lastModified: 2
-    }));
+    await app.addLinearSourceFiles([
+      new File([genbankAText], 'BGC0000711.gbk', { type: 'text/plain', lastModified: 1 }),
+      new File([genbankBText], 'BGC0000713.gbk', { type: 'text/plain', lastModified: 2 })
+    ]);
     app.setLinearDepthFile(app.linearSeqs[0], 0, new File([depthAText], 'sample-a.tsv', {
       type: 'text/tab-separated-values', lastModified: 3
     }));
