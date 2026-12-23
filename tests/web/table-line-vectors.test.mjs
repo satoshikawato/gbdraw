@@ -10,7 +10,7 @@ import { parseFeatureVisibilityRules } from '../../gbdraw/web/js/services/featur
 import { parseLabelOverrideTsv } from '../../gbdraw/web/js/services/label-override-table.js';
 import { parseAnnotationTableWithNotice } from '../../gbdraw/web/js/app/annotations/table-codec.js';
 
-const { cases } = JSON.parse(readFileSync(new URL('../fixtures/table-line-vectors.json', import.meta.url), 'utf8'));
+const { cases, regexCases } = JSON.parse(readFileSync(new URL('../fixtures/table-line-vectors.json', import.meta.url), 'utf8'));
 
 // The cell of the feature type, where it is not the first key cell.
 /** @type {Record<string, number>} */
@@ -56,6 +56,18 @@ test('every Web table reader reads the lines of each vector as Python does', () 
       : 'cells' in vector ? { cells: vector.cells } : { refusedLine: vector.refusedLine };
     return JSON.stringify(outcome) === JSON.stringify(expected)
       ? [] : [`${vector.table}: ${vector.name}: Web ${JSON.stringify(outcome)}, Python ${JSON.stringify(expected)}`];
+  });
+  assert.deepEqual(differences, []);
+});
+
+// A cell Python compiles as a regular expression is Python's to decide (D-91): the Web reads the rows and gives each
+// its file line, which the Whitelist card import sends to Python's check (`evaluateRules`, kind `whitelist`); the
+// Python twin checks that Python's verdict on these rows is the command line's.
+test('the Web reads each regex vector into the rows and file lines its import sends to Python', () => {
+  const differences = regexCases.flatMap((vector) => {
+    const checked = parseWhitelistRules(vector.text).checked;
+    return JSON.stringify(checked) === JSON.stringify(vector.checked)
+      ? [] : [`${vector.table}: ${vector.name}: Web ${JSON.stringify(checked)}, expected ${JSON.stringify(vector.checked)}`];
   });
   assert.deepEqual(differences, []);
 });

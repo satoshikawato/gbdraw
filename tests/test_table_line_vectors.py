@@ -2,7 +2,9 @@
 
 The Web twin is tests/web/table-line-vectors.test.mjs; both read each vector's text and compare the outcome: the
 feature types (annotation set ids; for Specific colors the type, qualifier and value) of the rows drawn, in order, or
-the 1-based line of the first refusal. A vector with ``cells`` compares every key cell of each rule instead.
+the 1-based line of the first refusal. A vector with ``cells`` compares every key cell of each rule instead. A cell
+Python compiles as a regular expression is Python's alone to decide (`regexCases`): the command line and Python's check
+of the rows the Web import sends give the same outcome.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from gbdraw.labels.filtering import (
     read_label_override_file,
     read_qualifier_priority_file,
 )
+from gbdraw.web_support.rule_matching import evaluate_rules_json
 
 VECTORS = json.loads((Path(__file__).parent / "fixtures" / "table-line-vectors.json").read_text(encoding="utf-8"))
 
@@ -78,15 +81,20 @@ READERS: dict[str, Callable[[str], list[list[str]]]] = {
 }
 
 
+def _refusal(error: GbdrawError) -> dict[str, object]:
+    # The diagnostic row, or the line the message names (the Feature visibility, Label override and Label whitelist
+    # rule checks).
+    diagnostic = getattr(error, "diagnostic", None) or {}
+    named = re.search(r"\bat (?:line|row) (\d+)", str(error))
+    return {"refusedLine": diagnostic.get("row", int(named[1]) if named else None)}
+
+
 def _outcome(table: str, path: str, *, legacy_rows: bool = False, cells: bool = False) -> dict[str, object]:
     try:
         with legacy_table_rows(legacy_rows):
             rules = READERS[table](path)
     except GbdrawError as error:
-        # The diagnostic row, or the line the message names (the Feature visibility and Label override rule checks).
-        diagnostic = getattr(error, "diagnostic", None) or {}
-        named = re.search(r"\bat (?:line|row) (\d+)", str(error))
-        return {"refusedLine": diagnostic.get("row", int(named[1]) if named else None)}
+        return _refusal(error)
     if cells:
         return {"cells": rules}
     # `rows`: the feature type of each rule (the annotation set id); for Specific colors its three key cells.
@@ -104,9 +112,19 @@ def test_python_reads_the_table_lines_of_each_vector(vector: dict[str, object], 
     assert outcome == expected
 
 
-def test_python_names_the_file_line_of_an_invalid_label_whitelist_regex(tmp_path: Path) -> None:
-    # The Web import does not check the regex, so this refusal has no shared vector; its line counts the comment and
-    # the blank line, as the Feature visibility and Label override vectors do.
+@pytest.mark.parametrize("vector", VECTORS["regexCases"], ids=lambda vector: f"{vector['table']}: {vector['name']}")
+def test_python_decides_each_regex_vector_for_the_command_line_and_the_web_import(
+    vector: dict[str, object], tmp_path: Path
+) -> None:
     path = tmp_path / "table.tsv"
-    path.write_text("# note\nCDS\tproduct\tx\n\ntRNA\tgene\t(\n", encoding="utf-8")
-    assert _outcome("label-whitelist", str(path)) == {"refusedLine": 4}
+    path.write_bytes(str(vector["text"]).encode("utf-8"))
+    expected = {"rows": vector["rows"]} if "rows" in vector else {"refusedLine": vector["refusedLine"]}
+    assert _outcome(str(vector["table"]), str(path)) == expected
+    checked = vector["checked"]
+    assert isinstance(checked, list)
+    try:
+        evaluate_rules_json("[]", json.dumps(checked), "whitelist")
+        web: dict[str, object] = {"rows": list(dict.fromkeys(row["featureType"] for row in checked))}
+    except GbdrawError as error:
+        web = _refusal(error)
+    assert web == expected
