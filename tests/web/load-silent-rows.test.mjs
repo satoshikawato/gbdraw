@@ -456,10 +456,10 @@ test('OV-4537: a Session 40 that binds adopted comparisons loads without them, l
 
 // OV-4538: a Session 31-44 without a draft holds no series; Python projects them from its request. A ring whose
 // table Load could not read is named at the file's own place of that table, not at a series place the file lacks,
-// and the dialog keeps its comparison-series line with the ring's label.
+// and the dialog keeps its comparison-series line with the ring's own label (its file name; OV-4610).
 test('OV-4538: a draftless Session 44 ring whose table cannot be read is named at the file\'s own table place', async () => {
   const session = fixture('precomputed-ring-unlabelled-cli.v44.gbdraw-session.json.gz');
-  const [{ resourceId }] = session.webFiles.bindings.c_conservation_blasts;
+  const [{ resourceId, name }] = session.webFiles.bindings.c_conservation_blasts;
   session.resources[resourceId] = { nonsense: 1 };
   const dialogs = [];
   const result = await importSession(await input(session), {
@@ -471,8 +471,44 @@ test('OV-4538: a draftless Session 44 ring whose table cannot be read is named a
     'request-reference-dropped renderRequest.diagramOptions.conservationBlastFiles[0]',
     'comparison-series-dropped webFiles.bindings.c_conservation_blasts[0]'
   ]);
-  assert.equal(result.repairs.at(-1).label, 'comparison-1');
-  assert.ok(dialogs.some((line) => line.startsWith('Comparison series:') && line.includes('"comparison-1"')), JSON.stringify(dialogs));
+  assert.equal(result.repairs.at(-1).label, name);
+  assert.ok(dialogs.some((line) => line.startsWith('Comparison series:') && line.includes(`"${name}"`)), JSON.stringify(dialogs));
+});
+
+// OV-4610: a draftless Session 44 with two rings, one of whose tables cannot be read. Load drops the ring from the
+// request's ring columns and leaves its table's place empty in the bindings; the projection pairs each place with the
+// request's ring by the resource both name, so the kept ring keeps its own label in the figure, and the dropped series
+// is named by the lost ring's own label in the file (its stored label, else its file name).
+test('OV-4610: a lost ring of two is named by its own label and the kept ring keeps its label', async () => {
+  const twoRings = (labels) => {
+    const session = fixture('precomputed-ring-unlabelled-cli.v44.gbdraw-session.json.gz');
+    const [binding] = session.webFiles.bindings.c_conservation_blasts;
+    const second = 'conservation-blast-files-2';
+    session.resources[second] = { ...structuredClone(session.resources[binding.resourceId]), kind: second, name: 'second.tsv' };
+    session.webFiles.bindings.c_conservation_blasts.push({ ...binding, resourceId: second, name: 'second.tsv' });
+    session.renderRequest.diagramOptions.conservationBlastFiles.push({ resourceId: second, representation: 'file' });
+    if (labels) session.renderRequest.diagramOptions.conservationLabels = labels;
+    return { session, ids: [binding.resourceId, second], names: [binding.name, 'second.tsv'] };
+  };
+  for (const labels of [null, ['Ring A', 'Ring B']]) {
+    for (const lost of [0, 1]) {
+      const { session, ids, names } = twoRings(labels);
+      const own = labels ?? names;
+      session.resources[ids[lost]] = { nonsense: 1 };
+      const dialogs = [];
+      const result = await importSession(await input(session), {
+        transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+      });
+      const at = `labels ${JSON.stringify(labels)}, lost ${lost}`;
+      const dropped = result.repairs.filter(({ code }) => code === 'comparison-series-dropped');
+      assert.deepEqual(dropped.map(({ path, label }) => `${path} ${label}`),
+        [`webFiles.bindings.c_conservation_blasts[${lost}] ${own[lost]}`], at);
+      assert.ok(dialogs.some((line) => line.startsWith('Comparison series:') && line.includes(`"${own[lost]}"`)), `${at}: ${JSON.stringify(dialogs)}`);
+      const drawing = modeDrawing(state, 'circular');
+      assert.deepEqual(drawing.files.c_conservation_blasts.map((file) => file?.name ?? null), [names[1 - lost]], at);
+      assert.deepEqual(drawing.circularConservation.series.map(({ label }) => label), [own[1 - lost]], at);
+    }
+  }
 });
 
 // An older Session (27-30) keeps its comparison files in `files` lists: an

@@ -6698,43 +6698,84 @@ const projectExplicitConfigOverrides = (overrides, mode) => {
 };
 
 /**
+ * The request's ring at each table place of a Circular drawing written without a Web draft (CLI, Python, a Session
+ * 31-44 saved without one): its column in the request's ring lists (`conservationBlastFiles`, `conservationLabels`,
+ * `conservationColors`), null when the request names no ring of the place's table, the table's file name, and the
+ * ring's label. A place and a ring pair by the resource the place's binding and the ring's table reference both name
+ * (OV-4610): Load drops a ring whose table it cannot read from the request's lists, which close up, and leaves the
+ * table's place in the bindings empty, so pairing them by position would give a kept ring another ring's label. Two
+ * places of one resource take its columns in order. Without bindings the places are the request's references.
+ * The label is the ring's stored label, else, as Python's decoder reads a request that stores none (written before
+ * D-03), the full file name, else the D-03 default of the name; Load names a ring it loses by the same rule.
+ * @param {{ conservationBlastFiles?: unknown, conservationLabels?: unknown }} options The request's `diagramOptions`
+ *   (unvalidated).
+ * @param {readonly unknown[]} places The table places: the files, or the bindings, as read.
+ * @param {unknown} bindings The bindings' table list (`c_conservation_blasts`, unvalidated), or undefined when the
+ *   places are the request's references.
+ * @returns {{ column: number | null, fileName: string, label: string }[]}
+ */
+export const requestRingsOfPlaces = (options, places, bindings) => {
+  /** @param {unknown} entry */
+  const resourceOf = (entry) => {
+    const id = isPlainObject(entry) ? String(entry.resourceId || '').trim() : '';
+    return id === '' ? null : id;
+  };
+  const references = (Array.isArray(options.conservationBlastFiles) ? options.conservationBlastFiles : []).map(resourceOf);
+  /** @type {Set<number>} */
+  const claimed = new Set();
+  const columns = Array.isArray(bindings)
+    ? bindings.map((binding) => {
+      const resource = resourceOf(binding);
+      const column = resource === null ? -1 : references.findIndex((id, index) => id === resource && !claimed.has(index));
+      if (column < 0) return null;
+      claimed.add(column);
+      return column;
+    })
+    : references.flatMap((id, column) => (id === null ? [] : [column]));
+  const labels = Array.isArray(options.conservationLabels) ? options.conservationLabels : null;
+  return places.map((file, place) => {
+    const column = columns[place] ?? null;
+    const fileName = String((isPlainObject(file) && file.name) || `comparison-${place + 1}.tsv`);
+    const stored = labels && column !== null ? String(labels[column] || '').trim() : '';
+    return {
+      column,
+      fileName,
+      label: stored || (labels ? defaultConservationSeriesLabel({ name: fileName }, place) : fileName)
+    };
+  });
+};
+
+/**
  * The comparison rings of a request written without a Web draft (CLI, Python). A ring without a colour ('') takes
  * the stored scheme's colour of its drawn position (`ringDrawnPositions` over the request's slots, as Python drew
  * it): its colour is null and its scheme index that position (OV-3054, TEN-SAVED-FOLLOWS of PD-OI-110).
- * @param {NonNullable<UnvalidatedFields<'conservationLabels' | 'conservationColors' | 'conservationReference'
- *   | 'conservationRingWidth' | 'conservationRingGap'>>} options The request's `diagramOptions` (unvalidated), or `{}`.
+ * @param {NonNullable<UnvalidatedFields<'conservationBlastFiles' | 'conservationLabels' | 'conservationColors'
+ *   | 'conservationReference' | 'conservationRingWidth' | 'conservationRingGap'>>} options The request's `diagramOptions`
+ *   (unvalidated), or `{}`.
  * @param {{ c_conservation_blasts?: FileLike[] }} files
- * @param {{ scheme: unknown, slots: readonly RingSlot[] | null }} rings The stored Ring colors scheme
- *   (`objects.conservation.color_scheme`), and the request's slot stack, null without one.
+ * @param {{ scheme: unknown, slots: readonly RingSlot[] | null, bindings: unknown }} rings The stored Ring colors scheme
+ *   (`objects.conservation.color_scheme`), the request's slot stack, null without one, and the bindings' table list
+ *   the files were read from (`requestRingsOfPlaces`), undefined when they are the request's.
  */
-const projectCircularConservationConfig = (options, files, { scheme, slots }) => {
+const projectCircularConservationConfig = (options, files, { scheme, slots, bindings }) => {
   const sourceFiles = Array.isArray(files.c_conservation_blasts)
     ? files.c_conservation_blasts
     : [];
   if (sourceFiles.length === 0) return undefined;
-  const labels = Array.isArray(options.conservationLabels)
-    ? options.conservationLabels.map((/** @type {unknown} */ value) => String(value || '').trim())
-    : [];
   const colors = Array.isArray(options.conservationColors)
     ? options.conservationColors.map((/** @type {unknown} */ value) => String(value || '').trim())
     : [];
-  const positions = ringDrawnPositions(sourceFiles.length, slots);
-  const series = sourceFiles.map((file, index) => {
-    const fileName = String(file?.name || `comparison-${index + 1}.tsv`);
-    // A Session without stored labels predates D-03 and drew the full file name,
-    // as the Python decoder reads it; every Web Session stores its labels.
-    const defaultLabel = Array.isArray(options.conservationLabels)
-      ? defaultConservationSeriesLabel({ name: fileName }, index)
-      : fileName;
-    return {
-      fileName,
-      sourceIndex: index,
-      label: labels[index] || defaultLabel,
-      color: colors[index] || null,
-      schemeIndex: positions[index],
-      losat_gencode: 1
-    };
-  });
+  const references = Array.isArray(options.conservationBlastFiles) ? options.conservationBlastFiles.length : 0;
+  const positions = ringDrawnPositions(Math.max(references, sourceFiles.length), slots);
+  const series = requestRingsOfPlaces(options, sourceFiles, bindings).map(({ column, fileName, label }, index) => ({
+    fileName,
+    sourceIndex: index,
+    label,
+    color: (column === null ? '' : colors[column]) || null,
+    // A place the request names no ring of draws none; its series takes the scheme's colour of its place.
+    schemeIndex: positions[column ?? index],
+    losat_gencode: 1
+  }));
   return {
     enabled: true,
     source: 'upload',
@@ -8108,7 +8149,10 @@ export const projectCanonicalSessionRequest = ({
         ? projectCircularConservationConfig(options, files, {
             // Read as stored: the projection's own paths type the object; the scheme is any stored leaf.
             scheme: /** @type {Readonly<Record<string, unknown>>} */ (canonicalOverrides)[CONSERVATION_COLOR_SCHEME_PATH],
-            slots: Array.isArray(tracks.circularTrackSlots) ? projectedCircularTrackSlots : null
+            slots: Array.isArray(tracks.circularTrackSlots) ? projectedCircularTrackSlots : null,
+            // The files' places are the bindings' when they hold the list (`applyWebFileBindings`).
+            bindings: webMetadata?.bindings && Object.hasOwn(webMetadata.bindings, 'c_conservation_blasts')
+              ? webMetadata.bindings.c_conservation_blasts : undefined
           })
         : undefined
     },

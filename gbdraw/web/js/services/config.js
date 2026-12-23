@@ -115,6 +115,7 @@ import {
   readStoredBlastTables,
   withStoredTablesWithoutProteinMatches,
   readStoredRenderRequest,
+  requestRingsOfPlaces,
   linearDrawingUnitPlaces,
   linearDrawingWindowsOf,
   linearCardWindowPlanRecords,
@@ -5352,6 +5353,31 @@ const convertDetachedProteinResultFrames = async (source, committed, projectionI
 };
 
 /**
+ * The rows of the comparison series a Session 31-44 saved without a draft loses (OV-4538, OV-4610). Python projects
+ * such a file's series from its request, one per table place of its bindings (`requestRingsOfPlaces`); a place the
+ * reading left empty loses its series, named at the table's place in the file by the ring's own label there: the
+ * stored request's label of the ring whose table names the binding's resource, else its file name. Load reads the
+ * request without that ring, whose label is no longer in it.
+ * @param {{ renderRequest?: unknown, webFiles?: unknown }} file The Session as stored.
+ * @param {unknown} kept The bindings' table list as the reading kept it.
+ * @param {LegacySessionRead['filesAt']} filesAt Where the file holds its input files.
+ * @returns {LoadRepair[]}
+ */
+const unreadProjectedRingRows = (file, kept, filesAt) => {
+  if (!Array.isArray(kept) || kept.every(Boolean)) return [];
+  const { renderRequest } = file;
+  const options = isPlainObject(renderRequest) && isPlainObject(renderRequest.diagramOptions) ? renderRequest.diagramOptions : {};
+  const bindings = isPlainObject(file.webFiles) && isPlainObject(file.webFiles.bindings)
+    ? file.webFiles.bindings.c_conservation_blasts : undefined;
+  const stored = Array.isArray(bindings) ? bindings : [];
+  const rings = requestRingsOfPlaces(options, kept.map((_, place) => stored[place]), stored);
+  return kept.flatMap((entry, place) => (entry ? [] : [loadRepair({
+    code: 'comparison-series-dropped', path: `${filesAt}.c_conservation_blasts[${place}]`, effect: 'dropped',
+    label: rings[place].label
+  })]));
+};
+
+/**
  * OV-893 (E-OD30): a Circular comparison series whose BLAST table Load could
  * not read (an empty place of `c_conservation_blasts`) is left out with its
  * files, as Remove leaves a series out (`withoutConservationSeries`), and
@@ -5374,7 +5400,8 @@ const convertDetachedProteinResultFrames = async (source, committed, projectionI
  *   list there (`files.c_conservation_blasts` of a Session 27-30; a dropped
  *   binding of a later one is already listed). `seriesAt` is null when the
  *   file holds no draft of the series (Python projected them for a Session
- *   31-44 without one): a series is then named at its table's place.
+ *   31-44 without one): such a series was named by the file's first reading
+ *   (`unreadProjectedRingRows`) and is left out here without a row.
  * @param {LoadRepair[]} repairs
  * @returns {Record<string, unknown>}
  */
@@ -5410,11 +5437,12 @@ const withoutUnreadConservationSeries = (config, files, { seriesAt, filesAt, sto
     const place = storedPlaces[index];
     if (index < series.length) {
       keptSeries -= 1;
-      repairs.push(loadRepair({
-        code: 'comparison-series-dropped',
-        path: seriesAt === null ? `${filesAt}.c_conservation_blasts[${place ?? index}]` : `${seriesAt}[${index}]`, effect: 'dropped',
-        ...(typeof label === 'string' ? { label } : {})
-      }));
+      if (seriesAt !== null) {
+        repairs.push(loadRepair({
+          code: 'comparison-series-dropped', path: `${seriesAt}[${index}]`, effect: 'dropped',
+          ...(typeof label === 'string' ? { label } : {})
+        }));
+      }
     } else if (typeof label === 'string' || (place !== null && !holdsNothing(storedTables[place]))) {
       repairs.push(loadRepair({
         code: 'comparison-series-dropped', path: `${filesAt}.c_conservation_blasts[${place ?? index}]`, effect: 'dropped',
@@ -7477,7 +7505,8 @@ const readStoredDrawingDraft = async (view, repairs) => {
   if (mode === 'linear') config = withBoundLinearRecordsOff(config, files.linearSeqs);
   else {
     // A Session 27-44's first reading left out each series of its draft whose table it could not read: a series
-    // Python's conversion still holds with no table is one it projected for a file without a draft (OV-4538).
+    // Python's conversion still holds with no table is one it projected for a file without a draft, which that
+    // reading named by the ring's own label in the file (OV-4538, OV-4610).
     config = withoutUnreadConservationSeries(config, files.target.files, {
       seriesAt: view.converted ? null : `${pathIn(at, 'config')}.circularConservation.series`,
       filesAt: files.at,
@@ -8498,11 +8527,15 @@ const importSessionDocument = async (e, options = {}) => {
       }
       // A comparison series whose table was not kept is left out with its
       // files here, at the file's own paths (OV-893, OV-898). A Session 31-44
-      // without a draft holds no series to read; Python projects them.
+      // without a draft holds no series to read; Python projects them, and
+      // each one it projects at a table place the reading left empty is
+      // named here, at that place (OV-4538, OV-4610).
       if (readFiles && isPlainObject(readData.config)) {
         readData.config = withoutUnreadConservationSeries(readData.config, readFiles, {
           seriesAt: 'config.circularConservation.series', filesAt, stored: storedTables
         }, fileRepairs);
+      } else if (readFiles && filesAt === 'webFiles.bindings') {
+        fileRepairs.push(...unreadProjectedRingRows(fileDocument, readFiles.c_conservation_blasts, filesAt));
       }
       if (isPlainObject(readData.config)) readData.config = withStoredComparisonPlan(readData.config, readFiles);
       // Python's conversion reads the schema of the request the file stored
