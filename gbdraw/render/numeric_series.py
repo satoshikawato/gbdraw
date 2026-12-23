@@ -242,9 +242,19 @@ def depth_series(config: DepthConfigurator, depth_df: DataFrame) -> NumericSerie
     )
 
 
+@dataclass(frozen=True)
+class RecordSeriesFrames:
+    """One drawn record's GC content and GC skew frames by dinucleotide (its ``skew_df`` frames) and the deviation
+    scales its tracks draw them with: on records that share one circle, the circle's (``DeviationScales``, the
+    record's ``deviation_scales``); None for a record drawn about its own windows."""
+
+    frames: Mapping[str, DataFrame | None]
+    scales: DeviationScales | None
+
+
 def left_out_dinucleotide_series(
     slots: Sequence[SlotView] | None,
-    record_frames: Sequence[Mapping[str, DataFrame | None]],
+    record_frames: Sequence[RecordSeriesFrames],
     *,
     show_gc: bool,
     show_skew: bool,
@@ -254,10 +264,10 @@ def left_out_dinucleotide_series(
 ) -> frozenset[DinucleotideSeries]:
     """The GC content and GC skew series a figure's tracks draw (``drawn_dinucleotide_series``) that draw nothing
     (``NumericSeriesPlot.draws``) on any of the records it draws together, ``record_frames`` holding each record's
-    ``skew_df`` frame by dinucleotide. The figure's Legend leaves out their rows (``LegendSources.left_out``), and
-    when the figure draws a Legend (``legend_position`` other than ``none``) one INFO line says so for each; with
-    none the answer still names the similarity rings as a drawn Legend would. Every Legend of both modes reads
-    this one answer."""
+    frames and the deviation scales it draws them with. The figure's Legend leaves out their rows
+    (``LegendSources.left_out``), and when the figure draws a Legend (``legend_position`` other than ``none``) one
+    INFO line says so for each; with none the answer still names the similarity rings as a drawn Legend would. Every
+    Legend of both modes reads this one answer."""
 
     series = drawn_dinucleotide_series(
         slots, show_gc=show_gc, show_skew=show_skew, dinucleotide=str(gc_config.dinucleotide)
@@ -267,7 +277,7 @@ def left_out_dinucleotide_series(
         config: GcContentConfigurator | GcSkewConfigurator = (
             config_with_dinucleotide(gc_config, nt) if kind == "content" else config_with_dinucleotide(skew_config, nt)
         )
-        if any(_frame_draws(config, frames.get(nt)) for frames in record_frames):
+        if any(_frame_draws(config, record.frames.get(nt), record.scales) for record in record_frames):
             continue
         left_out.append((kind, nt))
         if legend_position == "none":
@@ -281,7 +291,9 @@ def left_out_dinucleotide_series(
     return frozenset(left_out)
 
 
-def _frame_draws(config: GcContentConfigurator | GcSkewConfigurator, frame: DataFrame | None) -> bool:
+def _frame_draws(
+    config: GcContentConfigurator | GcSkewConfigurator, frame: DataFrame | None, scales: DeviationScales | None
+) -> bool:
     if frame is None or frame.empty:
         return False
     if isinstance(config, GcContentConfigurator) and config.mode == "percent":
@@ -290,7 +302,7 @@ def _frame_draws(config: GcContentConfigurator | GcSkewConfigurator, frame: Data
         # does not build the percent frame a second time. A twin of ``draws`` until each record's series is built once
         # and read by its ink, its drawing and the Legend (Circular already builds it twice: ink and drawing).
         return gc_content_has_values(frame, dinucleotide=str(config.dinucleotide))
-    return numeric_series_plot(config, frame).draws
+    return numeric_series_plot(config, frame, scales).draws
 
 
 def numeric_series_plot(
@@ -311,6 +323,7 @@ __all__ = [
     "NumericSeriesConfig",
     "NumericSeriesPlot",
     "NumericSeriesStage",
+    "RecordSeriesFrames",
     "SeriesBandFrame",
     "depth_axis",
     "depth_series",

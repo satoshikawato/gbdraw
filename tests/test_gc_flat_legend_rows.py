@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 
 import numpy as np
 import pytest
@@ -186,12 +187,60 @@ def test_a_multi_record_canvas_computes_each_records_gc_frames_once(monkeypatch:
     assert calls == ["short", "long"]
 
 
-@pytest.mark.parametrize("layout", ["one_circle", "grid"])
-def test_a_figure_whose_records_all_draw_flat_leaves_the_gc_rows_out(
-    layout: str, caplog: pytest.LogCaptureFixture
+def _same_record(record_id: str) -> SeqRecord:
+    """A copy of the record of seed 1 under another id: its one window has the same GC content and skew."""
+
+    record = _record("short", SHORT, 1)
+    return SeqRecord(record.seq, id=record_id, name=record_id, description=f"{record_id} record",
+                     features=record.features, annotations=dict(record.annotations))
+
+
+def _motif_record(record_id: str, motif: str, length: int) -> SeqRecord:
+    """A record repeating one motif: every window, however many, has the same GC content and skew."""
+
+    record = SeqRecord(Seq(motif * (length // len(motif))), id=record_id, name=record_id, description=record_id)
+    record.annotations.update({"topology": "circular", "molecule_type": "DNA"})
+    record.features = [SeqFeature(SimpleLocation(0, len(record.seq), strand=1), type="source")]
+    return record
+
+
+def test_a_multi_record_canvas_whose_records_all_draw_flat_leaves_the_gc_rows_out(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Each record of a Multi-Record Canvas draws about its own windows' mean, so one window each draws nothing."""
+
+    with caplog.at_level(logging.INFO):
+        drawing = _circular_records([_record("short1", SHORT, 1), _record("short2", SHORT + 500, 3)], "grid")
+    assert _gc_rows(drawing) == []
+    assert _left_out_lines(caplog) == [CONTENT_OUT, SKEW_OUT]
+
+
+@pytest.mark.parametrize(
+    "records",
+    [
+        pytest.param(lambda: [_record("short1", SHORT, 1), _record("short2", SHORT + 500, 3)], id="one-window-each"),
+        pytest.param(
+            lambda: [_motif_record("motif", "AGGC", LONG), _record("short", SHORT, 1)], id="flat-at-another-value"
+        ),
+    ],
+)
+def test_one_circle_keeps_the_gc_rows_when_its_flat_records_differ_from_the_circle_mean(
+    records: Callable[[], list[SeqRecord]], caplog: pytest.LogCaptureFixture
+) -> None:
+    """On one circle every record draws about the mean and scale of all its records' windows (one shared
+    baseline), so records that are each flat at different values draw bands off the baseline: the rows stay."""
+
+    with caplog.at_level(logging.INFO):
+        drawing = _circular_records(records(), "one_circle")
+    assert _gc_rows(drawing) == list(GC_ROWS)
+    assert _left_out_lines(caplog) == []
+
+
+def test_one_circle_leaves_the_gc_rows_out_when_every_window_equals_the_circle_mean(
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.INFO):
-        drawing = _circular_records([_record("short1", SHORT, 1), _record("short2", SHORT + 500, 3)], layout)
+        drawing = _circular_records([_same_record("copy1"), _same_record("copy2")], "one_circle")
     assert _gc_rows(drawing) == []
     assert _left_out_lines(caplog) == [CONTENT_OUT, SKEW_OUT]
 
@@ -205,7 +254,7 @@ def test_the_info_lines_are_written_only_when_a_legend_is_drawn(
     share a circle or a Multi-Record Canvas, as a figure of one record does."""
 
     with caplog.at_level(logging.INFO):
-        _circular_records([_record("short1", SHORT, 1), _record("short2", SHORT + 500, 3)], layout, legend)
+        _circular_records([_same_record("copy1"), _same_record("copy2")], layout, legend)
     assert _left_out_lines(caplog) == ([CONTENT_OUT, SKEW_OUT] if legend == "right" else [])
 
 

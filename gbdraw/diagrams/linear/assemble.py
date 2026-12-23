@@ -243,7 +243,13 @@ from .annotation_labels import (
 )
 from ...render.groups.linear import build_linear_feature_dom_index
 from ...layout.circular_ink import stroke_pad_px
-from ...render.numeric_series import depth_axis, gc_content_axis, gc_content_band_frame, left_out_dinucleotide_series
+from ...render.numeric_series import (
+    RecordSeriesFrames,
+    depth_axis,
+    gc_content_axis,
+    gc_content_band_frame,
+    left_out_dinucleotide_series,
+)
 from ...render.composition import CompositionPrimary, compose_drawing, place_legend, place_title
 
 from .builders import (
@@ -3325,7 +3331,7 @@ def _linear_legend_table(
             left_out_dinucleotide_series(
                 slots,
                 [
-                    {nt: frames[index] for nt, frames in gc_frames.by_dinucleotide.items()}
+                    RecordSeriesFrames({nt: frames[index] for nt, frames in gc_frames.by_dinucleotide.items()}, None)
                     for index in range(len(record_inputs.records))
                 ],
                 show_gc=profile.show_gc,

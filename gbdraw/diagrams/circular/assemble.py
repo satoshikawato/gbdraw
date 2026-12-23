@@ -196,7 +196,7 @@ from ...render.drawers.circular.record_band import (
     RecordBandArc,
     record_band_group,
 )
-from ...render.numeric_series import left_out_dinucleotide_series, numeric_series_plot
+from ...render.numeric_series import RecordSeriesFrames, left_out_dinucleotide_series, numeric_series_plot
 from ...render.groups.circular.conservation import conservation_ring_ink, conservation_ring_paints_band_edges
 from ...render.groups.circular.ticks import TickGroup
 from ...svg.circular_tracks import CircularTrackPlace
@@ -5023,7 +5023,12 @@ def _assemble_circular_record(
             left_out_dinucleotide_series(
                 legend_slots,
                 [
-                    _gc_frames_by_dinucleotide(data.gc_df, configurators.gc.dinucleotide, data.dinucleotide_dataframes)
+                    RecordSeriesFrames(
+                        _gc_frames_by_dinucleotide(
+                            data.gc_df, configurators.gc.dinucleotide, data.dinucleotide_dataframes
+                        ),
+                        data.deviation_scales,
+                    )
                     for data in ([record] if one_circle is None else [unit.record for unit in one_circle.units])
                 ],
                 show_gc=profile.show_gc,
