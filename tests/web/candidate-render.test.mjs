@@ -322,14 +322,17 @@ test('an identity row projects onto every Result that draws its feature', () => 
 // features' matches are not known yet. A rule row's features are those each
 // Result draws in it, by the rule's id.
 test('a Legend style may miss its row only in a Result that draws none of its features', async () => {
-  const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const { ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const { recordColorMatches, requestWithoutResources } = await import('./helpers/rule-matches.mjs');
   const rule = { feat: 'CDS', qual: 'hash', val: 'fef810304', color: '#123456', cap: 'codon start two' };
   const row = 'rule:["CDS","hash","fef810304"]';
   // Result a draws the rule's feature, b a CDS the rule does not take, c a CDS whose match is not known.
-  const [taken, untaken, pending] = ['f0001', 'f0002', 'f0003'].map((svg_id) => ({ svg_id, type: 'CDS', fill_color: '#94a3b8' }));
-  recordRuleMatches([taken, untaken], [ruleKey(rule)], (index) => {
+  const [taken, untaken, pending] = ['f0001', 'f0002', 'f0003'].map((svg_id) => ({
+    svg_id, record_key: 'record-a', biological_feature_id: svg_id === 'f0001' ? 'feature-a' : svg_id, type: 'CDS', fill_color: '#94a3b8'
+  }));
+  recordColorMatches(requestWithoutResources(), [taken, untaken], [ruleKey(rule)], (index) => {
     const matched = index === 0 ? [0] : [];
-    return { matched, priorities: matched.map(() => 0), declined: [] };
+    return { matched, priorities: matched.map(() => 0) };
   });
   const options = {
     catalogAdmission: {
@@ -377,11 +380,12 @@ test('a Legend style may miss its row only in a Result that draws none of its fe
 // is the renderer's (a type, track or other row of that name) if any: a style under a current rule's written
 // name may find no row in a Result, while the rule's row stays required where the Result draws its features.
 test('a Legend style under a rule\'s written name may find no row; the rule\'s row stays required', async () => {
-  const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const { ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const { recordColorMatches, requestWithoutResources } = await import('./helpers/rule-matches.mjs');
   const rule = { feat: 'tRNA', qual: 'hash', val: 'f571eb983', color: '#e8b441', cap: 'tRNA_RENAMED' };
   const row = 'rule:["tRNA","hash","f571eb983"]';
-  const taken = { svg_id: 'f0001', type: 'tRNA', fill_color: '#e8b441' };
-  recordRuleMatches([taken], [ruleKey(rule)], () => ({ matched: [0], priorities: [0], declined: [] }));
+  const taken = { svg_id: 'f0001', record_key: 'record-a', biological_feature_id: 'feature-a', type: 'tRNA', fill_color: '#e8b441' };
+  recordColorMatches(requestWithoutResources(), [taken], [ruleKey(rule)], () => ({ matched: [0], priorities: [0] }));
   const plan = compileDirectEditorMutationPlan({
     catalogAdmission: { ...admission(), renderedFeaturesByResult: [new Map([[taken.svg_id, taken]])] },
     manualSpecificRules: [rule],
@@ -419,15 +423,16 @@ test('a Legend style under a rule\'s written name may find no row; the rule\'s r
 // rename is dormant where the Result draws no feature in a row of that key; each rule row is renamed by its own
 // copy. A row renamed to the rules' caption keeps its own rename and row.
 test('a rename under a rule\'s written name is dormant; each rule row is renamed by its own record, per Result', async () => {
-  const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const { ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const { recordColorMatches, requestWithoutResources } = await import('./helpers/rule-matches.mjs');
   const rules = ['f571eb983', 'f88047061'].map((val, at) => ({
     feat: 'tRNA', qual: 'hash', val, color: at === 0 ? '#e8b441' : '#41b4e8', cap: 'tRNA_RENAMED'
   }));
   const rows = rules.map(({ val }) => `rule:["tRNA","hash","${val}"]`);
-  const taken = [{ svg_id: 'f0001', type: 'tRNA', fill_color: '#e8b441' }, { svg_id: 'f0002', type: 'tRNA', fill_color: '#41b4e8' }];
-  const cds = { svg_id: 'f0003', type: 'CDS', fill_color: '#94a3b8' };
-  recordRuleMatches([...taken, cds], rules.map(ruleKey), (index) => (
-    index < taken.length ? { matched: [index], priorities: [0], declined: [] } : { matched: [], priorities: [], declined: [] }
+  const taken = [{ svg_id: 'f0001', record_key: 'record-a', biological_feature_id: 'feature-a', type: 'tRNA', fill_color: '#e8b441' }, { svg_id: 'f0002', record_key: 'record-a', biological_feature_id: 'f0002', type: 'tRNA', fill_color: '#41b4e8' }];
+  const cds = { svg_id: 'f0003', record_key: 'record-a', biological_feature_id: 'f0003', type: 'CDS', fill_color: '#94a3b8' };
+  recordColorMatches(requestWithoutResources(), [...taken, cds], rules.map(ruleKey), (index) => (
+    index < taken.length ? { matched: [index], priorities: [0] } : { matched: [], priorities: [] }
   ));
   const plan = compileDirectEditorMutationPlan({
     catalogAdmission: {
@@ -474,10 +479,11 @@ test('a Legend record under a rule\'s written name is dormant while the rule mat
 // drawn keeps its rename when a rule captioned like the type later takes all of its features; the rule's row is
 // another row and keeps its own name.
 test('a type row\'s rename does not reach a rule row captioned like it that takes all of the type\'s features', async () => {
-  const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const { ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const { recordColorMatches, requestWithoutResources } = await import('./helpers/rule-matches.mjs');
   const rule = { feat: 'tRNA', qual: 'type', val: '.*', color: '#e8b441', cap: 'tRNA' };
-  const taken = { svg_id: 'f0001', type: 'tRNA', fill_color: '#e8b441' };
-  recordRuleMatches([taken], [ruleKey(rule)], () => ({ matched: [0], priorities: [0], declined: [] }));
+  const taken = { svg_id: 'f0001', record_key: 'record-a', biological_feature_id: 'feature-a', type: 'tRNA', fill_color: '#e8b441' };
+  recordColorMatches(requestWithoutResources(), [taken], [ruleKey(rule)], () => ({ matched: [0], priorities: [0] }));
   const plan = compileDirectEditorMutationPlan({
     catalogAdmission: { ...admission(), renderedFeaturesByResult: [new Map([[taken.svg_id, taken]])] },
     manualSpecificRules: [rule],
@@ -493,12 +499,13 @@ test('a type row\'s rename does not reach a rule row captioned like it that take
 // alone, never a rule row captioned like them, whichever Result of a batch draws that rule row (receipt: a rule row
 // is not joined with another row of its written name before edits).
 test('a rename of a type or track row does not reach a rule row captioned like it', async () => {
-  const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const { ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const { recordColorMatches, requestWithoutResources } = await import('./helpers/rule-matches.mjs');
   const rule = { feat: 'CDS', qual: 'product', val: 'kinase', color: '#e8b441', cap: 'CDS' };
-  const plain = { svg_id: 'f0001', type: 'CDS', fill_color: '#94a3b8' };
-  const kinase = { svg_id: 'f0002', type: 'CDS', fill_color: '#e8b441' };
-  recordRuleMatches([plain, kinase], [ruleKey(rule)], (index) => (
-    index === 1 ? { matched: [0], priorities: [0], declined: [] } : { matched: [], priorities: [], declined: [] }
+  const plain = { svg_id: 'f0001', record_key: 'record-a', biological_feature_id: 'feature-a', type: 'CDS', fill_color: '#94a3b8' };
+  const kinase = { svg_id: 'f0002', record_key: 'record-a', biological_feature_id: 'f0002', type: 'CDS', fill_color: '#e8b441' };
+  recordColorMatches(requestWithoutResources(), [plain, kinase], [ruleKey(rule)], (index) => (
+    index === 1 ? { matched: [0], priorities: [0] } : { matched: [], priorities: [] }
   ));
   const plan = compileDirectEditorMutationPlan({
     catalogAdmission: {
@@ -512,8 +519,8 @@ test('a rename of a type or track row does not reach a rule row captioned like i
   assert.deepEqual(plan.operationsByResult.map(({ legendRenames }) => legendRenames.map(({ from, to }) => [from, to])),
     [[['CDS', 'Coding']], [['CDS', 'Coding']]]);
   const track = { ...rule, cap: 'GC content' };
-  recordRuleMatches([plain, kinase], [ruleKey(track)], (index) => (
-    index === 1 ? { matched: [0], priorities: [0], declined: [] } : { matched: [], priorities: [], declined: [] }
+  recordColorMatches(requestWithoutResources(), [plain, kinase], [ruleKey(track)], (index) => (
+    index === 1 ? { matched: [0], priorities: [0] } : { matched: [], priorities: [] }
   ));
   const tracked = compileDirectEditorMutationPlan({
     catalogAdmission: { ...admission(), renderedFeaturesByResult: [new Map([[kinase.svg_id, kinase]])] },
@@ -533,8 +540,9 @@ test('a rename of a type or track row does not reach a rule row captioned like i
 // the row; live, every Result reads the displayed Result's features, so the row
 // is required in each.
 test('a Legend style on a row of a caption written in two colors knows the row\'s features by its key', async () => {
-  const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
-  const feature = { svg_id: 'f0001', type: 'CDS', fill_color: '#94a3b8' };
+  const { ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const { recordColorMatches, requestWithoutResources } = await import('./helpers/rule-matches.mjs');
+  const feature = { svg_id: 'f0001', record_key: 'record-a', biological_feature_id: 'feature-a', type: 'CDS', fill_color: '#94a3b8' };
   const options = {
     catalogAdmission: {
       ...admission(), resultNames: ['record-a.svg', 'record-b.svg'],
@@ -554,7 +562,7 @@ test('a Legend style on a row of a caption written in two colors knows the row\'
     legendStrokeOverrides: { 'rule:["CDS","hash","fef810304"]': { strokeColor: '#445566', strokeWidth: 2 } }
   };
   // The hash rule takes the feature; the other rule does not.
-  recordRuleMatches([feature], options.manualSpecificRules.map(ruleKey), () => ({ matched: [0], priorities: [0], declined: [] }));
+  recordColorMatches(requestWithoutResources(), [feature], options.manualSpecificRules.map(ruleKey), () => ({ matched: [0], priorities: [0] }));
   const live = { drawnTracks: [], domains: ['legendFills', 'legendStrokes'], paletteColors: {}, drawnContext: null, features: [feature] };
   for (const livePreview of [null, live]) {
     const plan = compileDirectEditorMutationPlan({ ...options, livePreview });

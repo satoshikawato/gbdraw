@@ -169,7 +169,8 @@ def test_a_caption_in_two_colors_naming_a_renderer_row_numbers_all_three_rows(
     caption, tmp_path
 ):
     record = SeqRecord(
-        Seq("ATGC" * 250),
+        # Two halves of different GC, so the GC tracks draw (a flat track draws no Legend row).
+        Seq("ATGC" * 250 + "GGGC" * 250),
         id="legend",
         annotations={"molecule_type": "DNA", "topology": "circular"},
     )
@@ -308,7 +309,8 @@ def test_a_rule_named_like_a_track_row_with_its_fill_is_another_row_only_with_an
     block_stroke_width, expected, tmp_path
 ):
     record = SeqRecord(
-        Seq("ATGC" * 250), id="record", annotations={"molecule_type": "DNA", "topology": "circular"}
+        # Two halves of different GC, so the GC tracks draw (a flat track draws no Legend row).
+        Seq("ATGC" * 250 + "GGGC" * 250), id="record", annotations={"molecule_type": "DNA", "topology": "circular"}
     )
     # #a1a1a1 is the GC content track's default fill.
     record.features = [

@@ -7,6 +7,9 @@ from pathlib import Path
 import re
 from types import SimpleNamespace
 
+from Bio.Seq import Seq
+from Bio.SeqFeature import FeatureLocation, SeqFeature
+from Bio.SeqRecord import SeqRecord
 from pandas import DataFrame
 import pytest
 
@@ -16,8 +19,9 @@ from gbdraw.features.visibility import compile_feature_visibility_rules
 from gbdraw.io.record_select import parse_record_selector, select_record
 from gbdraw.io.table_text import read_literal_table, table_text_stream
 from gbdraw.labels.filtering import _build_label_override_rules
+from tests.test_web_catalog_sequences import _rendered
 from tests.utils.comparison_tables import ribbon_group
-from gbdraw.web_support.error_adapter import serialize_web_error, private_web_execution
+from gbdraw.web_support.error_adapter import OPERATIONS, serialize_web_error, private_web_execution
 
 
 @pytest.fixture(scope='module')
@@ -48,21 +52,29 @@ def test_comparison_identity_producer_preserves_valueerror(value, indexes, reaso
     assert 'private' not in json.dumps(payload)
 
 
-@pytest.mark.parametrize('catalog', [[], [{'type': 'CDS', 'qualifiers': {'product': ['unrelated']}, 'selector': {}, 'record': 'private'}]])
 @pytest.mark.parametrize('kind', ['color', 'label'])
-def test_actual_helper_retains_explicit_regex_cause(helpers, kind, catalog, capsys):
+def test_actual_helper_retains_explicit_regex_cause(helpers, kind, tmp_path, monkeypatch, capsys):
     pattern = '😀[PRIVATE_PATTERN_SENTINEL'
     rule = dict(feat='CDS', qual='product', val=pattern) if kind == 'color' else dict(
         recordId='*', featureType='CDS', qualifier='product', valueRegex=pattern)
-    # The native function still raises its original re.error/ParseError with cause.
-    with pytest.raises((re.error, ParseError)) as native:
-        helpers['evaluate_rules_json'](json.dumps(catalog), json.dumps([rule]), kind)
-    if kind == 'label':
-        assert isinstance(native.value.__cause__, re.error)
-    capsys.readouterr()
-    bounded = json.loads(helpers['call_web_json_helper']('evaluate_rules_json', json.dumps(catalog), json.dumps([rule]), kind))['error']
+    record = SeqRecord(Seq('ATGAAATAA'), id='private', features=[
+        SeqFeature(FeatureLocation(0, 9, strand=1), type='CDS', qualifiers={'product': ['unrelated']})])
+    # The Worker's own entry reads the inputs the last Generate prepared; its error boundary is the same
+    # for the native function, which this test calls without that cache.
+    monkeypatch.setitem(helpers['_WEB_JSON_HELPERS'], 'evaluate_catalog_rules_json',
+                        (helpers['evaluate_catalog_rules_json'], 'evaluateCatalogRules'))
+    with _rendered(tmp_path, record) as (request, paths, output, _item):
+        arguments = (json.dumps(request), json.dumps(paths), output, json.dumps([rule]), kind,
+                     '[]' if kind == 'label' else 'null', 'null')
+        # The native function still raises its original re.error/ParseError with cause.
+        with pytest.raises((re.error, ParseError)) as native:
+            helpers['evaluate_catalog_rules_json'](*arguments)
+        if kind == 'label':
+            assert isinstance(native.value.__cause__, re.error)
+        capsys.readouterr()
+        bounded = json.loads(helpers['call_web_json_helper']('evaluate_catalog_rules_json', *arguments))['error']
     assert bounded['code'] == 'REGEX_SYNTAX'
-    assert bounded['operation'] == 'evaluateRules'
+    assert bounded['operation'] == 'evaluateCatalogRules'
     assert bounded['stage'] == 'rule-validation'
     assert bounded['context']['position'] == 1  # Python characters, not UTF-16
     assert bounded['context']['reason'] == 'UNTERMINATED_SET'
@@ -137,7 +149,7 @@ def test_a_styling_table_row_with_an_empty_required_cell_names_its_row(reader, t
     assert 'PRIVATE_' not in json.dumps(result)
 
 
-def test_unknown_and_unmapped_validation_are_distinct_and_private(helpers, capsys):
+def test_unknown_and_unmapped_validation_are_distinct_and_private(helpers, monkeypatch, capsys):
     sentinel = 'PRIVATE_SENTINEL' * 5000
     error = RuntimeError('unknown extension ' + sentinel)
     error.__cause__ = RuntimeError(sentinel)
@@ -156,8 +168,8 @@ def test_unknown_and_unmapped_validation_are_distinct_and_private(helpers, capsy
         print(sentinel)
         logging.error(sentinel)
         raise error
-    helpers['_WEB_JSON_HELPERS']['evaluate_rules_json'] = (fail, 'evaluateRules')
-    result = json.loads(helpers['call_web_json_helper']('evaluate_rules_json'))
+    monkeypatch.setitem(helpers['_WEB_JSON_HELPERS'], 'evaluate_catalog_rules_json', (fail, 'evaluateCatalogRules'))
+    result = json.loads(helpers['call_web_json_helper']('evaluate_catalog_rules_json'))
     assert result['error']['code'] == 'UNKNOWN'
     assert sentinel not in json.dumps(result)
     assert capsys.readouterr() == ('', '')
@@ -176,7 +188,7 @@ def test_visibility_syntax_cause_and_missing_position_remain_native():
     result = serialize_web_error(caught.value, operation='generate', stage='render')
     assert result['code'] == 'REGEX_SYNTAX'
     assert result['context']['row'] == 1
-    unknown_position = serialize_web_error(re.error('synthetic private reason'), operation='evaluateRules', stage='helper')
+    unknown_position = serialize_web_error(re.error('synthetic private reason'), operation='evaluateCatalogRules', stage='helper')
     assert 'position' not in unknown_position['context']
     assert unknown_position['context']['reason'] == 'SYNTAX_ERROR'
 
@@ -359,3 +371,11 @@ def test_a_memory_error_is_the_memory_refusal_by_its_class_raised_or_as_a_cause(
         assert result == {'code': 'OUT_OF_MEMORY', 'operation': 'generate', 'stage': stage, 'context': {}}
     # A message that names memory is not a MemoryError.
     assert serialize_web_error(ExportError('MemoryError'), operation='generate', stage='render')['code'] == 'RENDER_FAILED'
+
+
+def test_every_web_json_helper_tags_an_operation_the_error_boundary_keeps(helpers):
+    """Each Python helper the Worker calls names its failures by an operation that `serialize_web_error` keeps;
+    any other tag reaches the page as `unknown`."""
+    tags = {name: operation for name, (_, operation) in helpers['_WEB_JSON_HELPERS'].items()}
+    assert {name: tag for name, tag in tags.items() if tag not in OPERATIONS} == {}
+    assert tags['synthesize_catalog_color_rules_json'] == 'synthesizeColorRules'

@@ -207,6 +207,9 @@ class CircularRecordContext:
     # The record's feature density layers, on the scale of the canvas's shared legend; None: the record's own.
     feature_density: Mapping[str, FeatureDensityLayer] | None = None
     precomputed_conservation_tracks: Sequence[ConservationTrack] | None = None
+    # The record's GC frames (the figure's dinucleotide's, then every requested one's) that a Multi-Record Canvas
+    # computed for its shared Legend; None: the record computes its own.
+    precomputed_gc_frames: tuple[DataFrame, dict[str, DataFrame]] | None = None
     # Each ring's Legend name by ``track_index`` (``LegendTable.ring_names`` of a Multi-Record Canvas's shared
     # Legend); None: the record names its rings from its own Legend.
     conservation_ring_names: Mapping[int, str] | None = None

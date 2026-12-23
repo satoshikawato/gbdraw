@@ -1,4 +1,4 @@
-import { evaluatePythonRules, groupColorRulesOver, reviseColorRulesOver, synthesisPythonQualifiers, synthesizePythonColorRules } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, groupColorRulesOver, reviseColorRulesOver, synthesisOver, ownCommittedRequest } from './helpers/python-evaluator.mjs';
 import { TYPE_COLOR_VALUE } from '../../gbdraw/web/js/contracts/schema.generated.js';
 import assert from 'node:assert/strict';
 import { cp, readFile, writeFile } from 'node:fs/promises';
@@ -139,7 +139,7 @@ const applyRulePreviewFill = (featureId, color) => {
 
 const { featureOverrideKey } = await import(pathToFileURL(join(tempDir, 'services', 'feature-override-identity.js')));
 const { normalizeStrokeOverrideMap } = await import(pathToFileURL(join(tempDir, 'services', 'style-overrides.js')));
-const { createRulePreparation, ruleFeaturePayload, runWhenPrepared } = await import(pathToFileURL(join(tempDir, 'app', 'rule-matching.js')));
+const { createRulePreparation, runWhenPrepared } = await import(pathToFileURL(join(tempDir, 'app', 'rule-matching.js')));
 const { createFeatureRuleActions } = await import(pathToFileURL(join(tempDir, 'app', 'feature-editor', 'rule-actions.js')));
 const { ruleMatcher } = await import(pathToFileURL(join(tempDir, 'services', 'rule-matchers.js')));
 const firstMatchingRule = (feature, rules) => ruleMatcher(rules).first(feature);
@@ -150,7 +150,10 @@ const preparationMembers = () => ({ svgResultIdentity: ref(null), mode: ref('cir
 const preparationState = { ...preparationMembers(), extractedFeatures, biologicalFeatures, manualSpecificRules };
 let matchingRegexRule = specificRule;
 const preparedRuleSets = [];
-const actionsPreparation = createRulePreparation({ state: withDrawings(preparationState), evaluate: evaluatePythonRules, synthesize: synthesizePythonColorRules, synthesisQualifiers: synthesisPythonQualifiers });
+// The rows a preparation matches: the catalog and biological features of its state.
+const catalogOf = (state) => catalogRulesOver(() => [...state.extractedFeatures.value, ...state.biologicalFeatures.value]);
+const synthesisOf = (state) => synthesisOver(() => [...state.extractedFeatures.value, ...state.biologicalFeatures.value]);
+const actionsPreparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(preparationState), evaluate: catalogOf(preparationState), synthesize: synthesisOf(preparationState) });
 const runWithRuleMatchesForActions = runWithRuleMatchesOf(actionsPreparation, preparationState);
 // The key of the row `single feature` holds in `#123456`, as the case sets that Legend table.
 let singleFeatureRowKey = 'single feature';
@@ -192,7 +195,8 @@ const actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLege
     const rules = await build(manualSpecificRules, (row, patch) => ({ ...row, ...patch }));
     if (!rules) return false;
     committedLegendIntents.push(previousLegendIntents);
-    const preparation = createRulePreparation({state:withDrawings({...preparationMembers(),extractedFeatures,biologicalFeatures,manualSpecificRules}),evaluate:evaluatePythonRules});
+    const preparationOwn = {...preparationMembers(),extractedFeatures,biologicalFeatures,manualSpecificRules};
+    const preparation = createRulePreparation({committedRequest:ownCommittedRequest(),state:withDrawings(preparationOwn),evaluate:catalogOf(preparationOwn)});
     const candidate = await preparation.prepareCandidate(rules);
     if (!candidate) return false;
     // The rule rows the commit draws on these features, from the owner (no Python rows, no type colors).
@@ -621,11 +625,13 @@ const duplicateFeatureB = {
 };
 const sharedDuplicateRule = { feat: 'CDS', qual: 'hash', val: 'f44444444', color: '#999999', cap: 'shared duplicate rule' };
 const duplicateRules = () => manualSpecificRules.map(({ feat, qual, val, color, cap }) => ({ feat, qual, val, color, cap }));
-const duplicateWinners = async () => (await evaluatePythonRules({
-  features: [duplicateFeatureA, duplicateFeatureB].map((feature) => ruleFeaturePayload(feature)),
-  rules: manualSpecificRules,
-  kind: 'color'
-})).winners;
+// The rule Python gives each copy (its index, -1 for none), over the committed request's rows by identity.
+const duplicateWinners = async () => {
+  const copies = [duplicateFeatureA, duplicateFeatureB];
+  const { records } = await catalogRulesOver(() => copies)({ kind: 'color', rules: manualSpecificRules });
+  return copies.map(({ record_key: recordKey, biological_feature_id: id }) => (
+    records.find((record) => record.recordKey === recordKey)?.winners.findIndex((ids) => ids.includes(id)) ?? -1));
+};
 extractedFeatures.value = [duplicateFeatureA, duplicateFeatureB];
 biologicalFeatures.value = [duplicateFeatureA, duplicateFeatureB];
 // The same file drawn twice, with a rule an older "This feature only" wrote: it
@@ -960,11 +966,12 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   /** @type {Map<string, string>} */
   const resetRows = new Map();
   const resetRowOf = (feature) => resetRows.get(feature.svg_id) ?? feature.type;
+  const resetState = { ...preparationMembers(), extractedFeatures: resetFeatures, biologicalFeatures: resetFeatures, manualSpecificRules: resetRules };
   const resetPreparation = createRulePreparation({
-    state: withDrawings({ ...preparationMembers(), extractedFeatures: resetFeatures, biologicalFeatures: resetFeatures, manualSpecificRules: resetRules }),
-    evaluate: evaluatePythonRules,
-    synthesize: synthesizePythonColorRules,
-    synthesisQualifiers: synthesisPythonQualifiers
+    committedRequest: ownCommittedRequest(),
+    state: withDrawings(resetState),
+    evaluate: catalogOf(resetState),
+    synthesize: synthesisOf(resetState)
   });
   const resetActions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: noRowNamed,
     state: withDrawings({
@@ -1114,7 +1121,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     // The popup's feature is the catalog's, as the feature click gives it (`buildClickedFeaturePayload`).
     if (clicked?.feat) clicked.feat = featureList.value.find((feature) => feature.svg_id === clicked.feat.svg_id) ?? clicked.feat;
     const renameState = { ...preparationMembers(), extractedFeatures: featureList, biologicalFeatures: featureList, manualSpecificRules: rules };
-    const renamePreparation = createRulePreparation({ state: withDrawings(renameState), evaluate: evaluatePythonRules, synthesize: synthesizePythonColorRules, synthesisQualifiers: synthesisPythonQualifiers });
+    const renamePreparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(renameState), evaluate: catalogOf(renameState), synthesize: synthesisOf(renameState) });
     // The rules of a Legend row in the Legend state a rule build reads (`legendRowContext`, below): Python's rows of
     // the displayed Result as the fixture lists them, its features and type colors, as production's
     // `displayedLegendRowContext` gives them (a rule of the type color value reads the type colors).
@@ -2529,7 +2536,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     }),
     nextTick: async () => {},
     showEditorIntent: () => {},
-    runWithRuleMatches: runWithRuleMatchesOf(createRulePreparation({ state: withDrawings(fl1State), evaluate: evaluatePythonRules }), fl1State),
+    runWithRuleMatches: runWithRuleMatchesOf(createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(fl1State), evaluate: catalogOf(fl1State) }), fl1State),
     commitSpecificRules: async () => true,
     countFeaturesMatchingRule: () => 0,
     effectiveLegendCaptions: () => () => 'CDS',
@@ -2594,7 +2601,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
       }),
       nextTick: async () => {},
       showEditorIntent: () => {},
-      runWithRuleMatches: runWithRuleMatchesOf(createRulePreparation({ state: withDrawings(preparationState), evaluate: evaluatePythonRules }), preparationState),
+      runWithRuleMatches: runWithRuleMatchesOf(createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(preparationState), evaluate: catalogOf(preparationState) }), preparationState),
       commitSpecificRules: async () => true,
       countFeaturesMatchingRule: () => 0,
       effectiveLegendCaptions: () => () => 'CDS',

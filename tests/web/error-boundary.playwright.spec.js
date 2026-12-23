@@ -18,20 +18,21 @@ test('real Python adapters retain causes through one lazy Worker and successful 
     const { normalizeUserFacingError } = await import('/gbdraw/web/js/utils/error-normalization.js');
     const pattern = '😀[PRIVATE_PATTERN_SENTINEL';
     const failures = [];
+    const drawing = session.drawings.find((entry) => entry.id === session.ui.activeDrawingId);
+    // Rules are matched over the rows of a committed request (the Session's drawing), by identity.
+    const rows = { canonicalRequest: drawing.renderRequest, resources: session.resources };
     for (const kind of ['color', 'label']) {
-      for (const features of [[], [{ type: 'CDS', qualifiers: { product: ['unrelated'] }, selector: {}, record: 'PRIVATE_RECORD_SENTINEL' }]]) {
-        const rules = kind === 'color' ? [{ feat: 'CDS', qual: 'product', val: pattern }]
-          : [{ recordId: '*', featureType: 'CDS', qualifier: 'product', valueRegex: pattern }];
-        try {
-          await service.runDiagramHelperOperation(service.DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES, { kind, features, rules });
-          throw new Error('Syntax failure was accepted');
-        } catch (error) {
-          const model = normalizeUserFacingError(error);
-          failures.push({ kind, model, again: normalizeUserFacingError(model) });
-        }
+      const rules = kind === 'color' ? [{ feat: 'CDS', qual: 'product', val: pattern }]
+        : [{ recordId: '*', featureType: 'CDS', qualifier: 'product', valueRegex: pattern }];
+      try {
+        await service.runDiagramHelperOperation(service.DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES,
+          { ...rows, kind, rules, ...(kind === 'label' ? { labels: [] } : {}) });
+        throw new Error('Syntax failure was accepted');
+      } catch (error) {
+        const model = normalizeUserFacingError(error);
+        failures.push({ kind, model, again: normalizeUserFacingError(model) });
       }
     }
-    const drawing = session.drawings.find((entry) => entry.id === session.ui.activeDrawingId);
     const request = structuredClone(drawing.renderRequest);
     request.diagramOptions.colors.colorTable = { resourceId: 'error-colors', representation: 'canonicalTsv' };
     const resource = (value) => {
@@ -44,15 +45,15 @@ test('real Python adapters retain causes through one lazy Worker and successful 
     const render = normalizeUserFacingError(failed.results.error);
     const successful = await service.runDiagramGeneration({ request,
       resources: { ...session.resources, 'error-colors': resource('(?i)NADH') } });
-    const helperRetry = await service.runDiagramHelperOperation(service.DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES, {
-      kind: 'color', features: [], rules: [{ feat: 'CDS', qual: 'product', val: '(?P<enzyme>NADH)' }]
+    const helperRetry = await service.runDiagramHelperOperation(service.DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES, {
+      ...rows, kind: 'color', rules: [{ feat: 'CDS', qual: 'product', val: '(?P<enzyme>NADH)' }]
     });
     return { failures, render, success: successful.results.length,
       hasCatalog: Boolean(successful.metadata.featureCatalog), helperRetry: helperRetry.result };
   }, session);
   for (const { kind, model, again } of observations.failures) {
     expect(model.code).toBe('REGEX_SYNTAX');
-    expect(model.operation).toBe('evaluateRules');
+    expect(model.operation).toBe('evaluateCatalogRules');
     expect(model.stage).toBe('rule-validation');
     expect(model.context.position).toBe(1);
     expect(model.context.positionUnit).toBe('python-character');
@@ -65,7 +66,8 @@ test('real Python adapters retain causes through one lazy Worker and successful 
   expect(observations.render.context.position).toBe(1);
   expect(observations.success).toBeGreaterThan(0);
   expect(observations.hasCatalog).toBe(true);
-  expect(observations.helperRetry.winners).toEqual([]);
+  // The retry answers: Python's named group syntax is a valid pattern, and it colors the NADH dehydrogenase CDSs.
+  expect(observations.helperRetry.records.flatMap(({ winners }) => winners[0]).length).toBeGreaterThan(0);
   expect(JSON.stringify(observations)).not.toContain('PRIVATE_');
   expect(consoleMessages.join('\n')).not.toContain('PRIVATE_');
   const activity = await getDiagramWorkerActivity(page);

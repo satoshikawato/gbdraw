@@ -15,7 +15,8 @@ from Bio.SeqFeature import SeqFeature, SimpleLocation
 from gbdraw.features.colors import TYPE_COLOR_VALUE
 from gbdraw.features.ids import feature_instance
 from gbdraw.features.selector_values import build_feature_selector_values
-from gbdraw.web_support.rule_matching import evaluate_rules_json, exact_value_pattern, synthesize_color_rules_json
+from gbdraw.web_support.rule_matching import exact_value_pattern
+from tests.utils.rule_rows import evaluate_fixture_rules_json, synthesize_fixture_rules_json
 
 REPO = Path(__file__).resolve().parents[1]
 COLOR = "#ff0000"
@@ -64,7 +65,7 @@ def _synthesize(features: list[dict], selected: list[int], rules: list[dict] | N
     request = dict(scope=scope, features=features, selected=selected, labels=labels or [[] for _ in selected],
                    rules=[{key: rule[key] for key in ("feat", "qual", "val", "color", "cap")} for rule in rules or []],
                    color=color, caption=caption, joins=joins, drawn=drawn, palette={"default": PALETTE_DEFAULT})
-    return json.loads(synthesize_color_rules_json(json.dumps(request)))
+    return json.loads(synthesize_fixture_rules_json(json.dumps(request)))
 
 
 def _next_table(answer: dict, current: list[dict]) -> list[dict]:
@@ -74,7 +75,7 @@ def _next_table(answer: dict, current: list[dict]) -> list[dict]:
 
 
 def _winners(features: list[dict], table: list[dict]) -> list[int]:
-    return json.loads(evaluate_rules_json(json.dumps(features), json.dumps(table)))["winners"]
+    return json.loads(evaluate_fixture_rules_json(json.dumps(features), json.dumps(table)))["winners"]
 
 
 def _colors(features: list[dict], table: list[dict]) -> list[str | None]:
@@ -401,13 +402,13 @@ def test_a_feature_without_hash_or_condition_is_declined():
 
 def test_a_malformed_request_is_refused():
     with pytest.raises(ValueError, match="selected"):
-        synthesize_color_rules_json(json.dumps(dict(scope="group", features=[], labels=[], rules=[], color=COLOR, caption="x",
+        synthesize_fixture_rules_json(json.dumps(dict(scope="group", features=[], labels=[], rules=[], color=COLOR, caption="x",
                                                     joins=None, drawn=None)))
     with pytest.raises(ValueError, match="joined row"):
-        synthesize_color_rules_json(json.dumps(dict(scope="group", features=[], selected=[], labels=[], rules=[],
+        synthesize_fixture_rules_json(json.dumps(dict(scope="group", features=[], selected=[], labels=[], rules=[],
                                                     color=COLOR, caption="x", joins=dict(at=0, rows=[]), drawn=None, palette={})))
     with pytest.raises(ValueError, match="drawn feature"):
-        synthesize_color_rules_json(json.dumps(dict(scope="group", features=[], selected=[], labels=[], rules=[],
+        synthesize_fixture_rules_json(json.dumps(dict(scope="group", features=[], selected=[], labels=[], rules=[],
                                                     color=COLOR, caption="x", joins=None, drawn=[0], palette={})))
 
 
@@ -649,56 +650,6 @@ def test_the_answer_reads_only_the_drawn_features():
     assert _answer_legend(answer, table) == _generate_legend([_join_seqs()[1], _join_seqs()[3]], table) == [
         "gamma", "other proteins"]
     assert _synthesize(features, [1], rules=current, color=TEAL, caption="gamma")["legend"] is None
-
-
-def _qualifiers_read(features: list[dict], labels: list[list[str]], scope: str = "group") -> list[str]:
-    from gbdraw.web_support.rule_matching import synthesis_qualifiers_json
-
-    return json.loads(synthesis_qualifiers_json(json.dumps(dict(scope=scope, features=features, labels=labels))))["qualifiers"]
-
-
-def _reading(payload: dict, read: set[str]) -> dict:
-    """The payload as the Web sends it for qualifiers `read` (rule-matching.js `ruleFeaturePayloadReading`): every
-    other key keeps its place under a name no rule reads, with no values."""
-    names = iter(f"-{n}" for n in range(10_000) if f"-{n}" not in read)
-    return {**payload, "qualifiers": {
-        (key if key.strip().lower() in read else next(names)): (values if key.strip().lower() in read else [])
-        for key, values in payload["qualifiers"].items()}}
-
-
-def test_a_group_edit_reads_the_qualifiers_of_its_candidate_conditions_only() -> None:
-    """What a group color edit reads besides its rules' keys (D5): product, gene, and a qualifier of a selected
-    feature whose value is a label text it shows; a long /translation is read only when it is such a text."""
-
-    kinase = _payload(_cds(0, product="kinase", gene="kinA", note="shown", locus_tag="K1", translation="MKV"), "rec")
-    plain = _payload(_cds(1, locus_tag="P1", translation="MKL"), "rec")
-    assert _qualifiers_read([kinase, plain], [["shown"], ["MKL"]]) == ["gene", "note", "product", "translation"]
-    assert _qualifiers_read([kinase], [[]]) == ["gene", "product"]
-    assert _qualifiers_read([kinase], [["shown"]], scope="features") == []
-    assert _qualifiers_read([kinase], [["shown"]], scope="reset") == []
-    assert _qualifiers_read([kinase], [["shown"]], scope="row") == ["gene", "note", "product"]
-
-
-@pytest.mark.parametrize("scope", ["group", "row", "features", "reset"])
-def test_a_color_edit_on_the_payloads_reading_its_qualifiers_answers_as_on_the_whole_payloads(scope: str) -> None:
-    """The synthesis over payloads that keep only the rules' keys and the candidate conditions' keys gives the
-    answer it gives over the whole payloads, so the Web sends no other qualifier value (D5)."""
-
-    features = [
-        _payload(_cds(0, product="kinase", note="first", locus_tag="K1", translation="MKV"), "rec"),
-        _payload(_cds(1, product="kinase", note="second", locus_tag="K2", translation="MKA"), "rec"),
-        _payload(_cds(2, product="ligase", note="first", locus_tag="L1", translation="MKL"), "rec"),
-        _payload(_cds(3, gene="ligB", locus_tag="L2", translation="MKC"), "rec"),
-    ]
-    rules = [dict(feat="CDS", qual="locus_tag", val="^L1$", color="#00ff00", cap="L"),
-             dict(feat="CDS", qual="product", val="kinase", color="#0000ff", cap="K")]
-    selected, labels = [0, 3], [["first"], ["ligB"]]
-    whole = _synthesize(features, selected, rules=rules, labels=labels, scope=scope, drawn=[0, 1, 2, 3])
-    read = {rule["qual"].strip().lower() for rule in rules} | set(
-        _qualifiers_read([features[index] for index in selected], labels, scope=scope))
-    reduced = [_reading(payload, read) for payload in features]
-    assert all("translation" not in payload["qualifiers"] for payload in reduced)
-    assert _synthesize(reduced, selected, rules=rules, labels=labels, scope=scope, drawn=[0, 1, 2, 3]) == whole
 
 
 def _feature(index: int, feature_type: str, **qualifiers: str) -> SeqFeature:

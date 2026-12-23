@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { legendRowIdentity, legendSwatch, sameLegendLine } from '../../gbdraw/web/js/services/legend-row-names.js';
-import { recordRuleMatches, ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
+import { ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
 import {
   featureLegendRows, isTrackLegendKey, legendRowType, ruleCommitLegendRows, ruleRowId
 } from '../../gbdraw/web/js/services/specific-color-rules.js';
+import { recordColorMatches, requestWithoutResources } from './helpers/rule-matches.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/legend_generated_rows.json', import.meta.url), 'utf8'));
 
@@ -83,11 +84,12 @@ test('rows of one name and one swatch are one row, as Python joins them', () => 
     ];
     // The rule rows a commit of this table lists are the rule rows above, each its own, none joined yet.
     const features = drawn.map(([type, winner], index) => ({
-      type, svg_id: `f${index}`, fill_color: winner === null ? palette[type] ?? palette.default : table[winner].color, qualifiers: {}
+      type, svg_id: `f${index}`, record_key: 'record-1', biological_feature_id: `f${index}`,
+      fill_color: winner === null ? palette[type] ?? palette.default : table[winner].color, qualifiers: {}
     }));
-    recordRuleMatches(features, table.map(ruleKey), (index) => {
+    recordColorMatches(requestWithoutResources(), features, table.map(ruleKey), (index) => {
       const winner = drawn[index][1];
-      return winner === null ? { matched: [], priorities: [], declined: [] } : { matched: [winner], priorities: [0], declined: [] };
+      return winner === null ? { matched: [], priorities: [] } : { matched: [winner], priorities: [0] };
     });
     const pythonRows = new Map(gc === null ? [] : [['GC content', {
       key: 'GC content', color: gc[0], ruleLine: sameLegendLine({ stroke: gc[1], width: gc[2] }, line)

@@ -108,7 +108,7 @@ const FUNCTION_STATEMENTS = {
   'app/region-drawing.js::createRegionDrawing': 91,
   'app/region-select.js::createRegionSelect': 240,
   'app/results.js::createResultsManager': 142,
-  'app/rule-matching.js::createRulePreparation': 110,
+  'app/rule-matching.js::createRulePreparation': 106,
   'app/run-analysis.js::createRunAnalysis': 2129,
   'app/run-analysis.js::createRunAnalysis.runAnalysis': 109,
   'app/run-analysis.js::createRunAnalysis.runAnalysisInternal': 1165,

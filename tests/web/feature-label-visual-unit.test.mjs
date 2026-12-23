@@ -78,7 +78,7 @@ const buildHarness = ({
   visibilityOverrides = {},
   isRuleInputCurrent,
   snapshotRuleInputs,
-  evaluateLabelRules = async () => ({ winners: [] }),
+  labelRuleWinners = async () => [],
   diagramOptions = null,
   showNotice = () => {}
 } = {}) => {
@@ -141,7 +141,7 @@ const buildHarness = ({
   });
   // The label table owner, wired as app/feature-editor.js wires it.
   const labelTableActions = createLabelTableActions({
-    state: appState, ref, computed, isRuleInputCurrent, snapshotRuleInputs, evaluateLabelRules, showNotice,
+    state: appState, ref, computed, isRuleInputCurrent, snapshotRuleInputs, labelRuleWinners, showNotice,
     labelTargetsOf: labelActions.labelTargetsOf,
     applyLabelTable: labelActions.applyLabelTable, rememberLabelImportNotice: labelActions.rememberLabelImportNotice
   });
@@ -392,7 +392,7 @@ for (const [hidden, hide, options] of [
     assert.equal(rowOf(state, 'fa').labelText, 'LOADED', 'the table was applied');
   }, {
     svg: loadedLabelSvg(), featureId: 'fa', snapshotRuleInputs: () => ({}), isRuleInputCurrent: () => true,
-    evaluateLabelRules: async ({ features }) => ({ winners: features.map(() => 0) })
+    labelRuleWinners: async (rules, targets) => targets.map(() => 0)
   }],
   // The port a mode switch calls (watchers.js `resetModeTransientUi`).
   ['closing it from another owner', (actions) => actions.closeHiddenLabelTextDialog()]
@@ -748,11 +748,9 @@ test('a Label TSV import writes the label intent of every batch Result once (B6)
     featureId: 'fa',
     showNotice: (notice) => messages.push(wordedNotice(notice)),
     snapshotRuleInputs: () => ({}), isRuleInputCurrent: () => true,
-    async evaluateLabelRules({ features, rules }) {
-      evaluated.push(features.map((feature) => feature.label));
-      return { winners: features.map((feature) => rules.findIndex((rule) => (
-        new RegExp(rule.valueRegex).test(feature.label)
-      ))) };
+    async labelRuleWinners(rules, targets) {
+      evaluated.push(targets.map((target) => target.sourceText));
+      return targets.map((target) => rules.findIndex((rule) => new RegExp(rule.valueRegex).test(target.sourceText)));
     }
   });
   const { state, actions } = harness;
@@ -795,34 +793,37 @@ test('a Label TSV import writes the label intent of every batch Result once (B6)
   assert.deepEqual(messages, [{ text: 'Loaded 2 rows. Applied to 2 labels.', items: [] }]);
 });
 
-// R4: a `location` or `record_location` row cannot be decided for a label
-// whose drawn values the Result does not record (its catalog feature has a
-// `drawnSelector` key without values), so the load is declined whole: the
-// label edits stay, no rule is evaluated into an edit, and History records no step.
-test('a Label TSV load with a location row is declined for a label whose drawn values are unknown (R4)', async () => {
+// E6: Python matches a `location` or `record_location` row over the committed
+// request's row of the label's feature, so it decides it where the catalog
+// records no drawn values (feature catalog 3 or 4 on a cropped,
+// reverse-complemented, or rotated record): the load applies what Python decides.
+test('a Label TSV load with a location row applies for a label whose catalog records no drawn values (E6)', async () => {
   const svg = new DOMParser().parseFromString(
     `<svg>${batchLabel('fa', 'alpha', 'dominant-baseline="central" ')}</svg>`, 'image/svg+xml'
   ).documentElement;
   const messages = [];
+  const asked = [];
   const harness = buildHarness({
     svg,
     featureId: 'fa',
     showNotice: (notice) => messages.push(wordedNotice(notice)),
     snapshotRuleInputs: () => ({}), isRuleInputCurrent: () => true,
-    evaluateLabelRules: async ({ features }) => ({ winners: features.map(() => 0) })
+    labelRuleWinners: async (rules, targets) => {
+      asked.push(rules.map((rule) => rule.qualifier));
+      return targets.map(() => 0);
+    }
   });
   const { state, actions } = harness;
   state.errorLog = ref(null);
   // The drawn feature names another selector hash and records no drawn values.
   state.extractedFeatures.value = [{ ...featureFor('fa'), selector: { hash: 'bio-fa', qualifiers: {} }, drawnSelector: null }];
   setRow(state, 'fa', { labelText: 'EDITED', labelSourceText: 'alpha' });
-  const before = structuredClone({ rows: state.featureOverrides, bulk: state.labelTextBulkOverrides });
   await actions.loadLabelOverrideTable({ target: { files: [{ text: async () => '*\tCDS\tlocation\t.*\tZZ\n' }], value: 'labels.tsv' } });
-  assert.deepEqual({ rows: state.featureOverrides, bulk: state.labelTextBulkOverrides }, before);
-  assert.deepEqual(harness.mutations, { commit: 0 });
+  assert.deepEqual(asked, [['location']]);
+  assert.equal(rowOf(state, 'fa').labelText, 'ZZ');
+  assert.deepEqual(harness.mutations, { commit: 1 });
   assert.equal(messages.length, 1);
-  assert.equal(messages[0].text, 'Loaded 1 row. Not applied.');
-  assert.match(messages[0].items[0], /^location and record_location rows cannot be matched to 1 label on a cropped/);
+  assert.equal(messages[0].text, 'Loaded 1 row. Applied to 1 label.');
 });
 
 // Export Label TSV names its file after the displayed Result.
@@ -871,10 +872,10 @@ for (const [name, body, tsv, message] of [
       featureId: 'fa',
       showNotice: (notice) => messages.push(wordedNotice(notice)),
       snapshotRuleInputs: () => ({}), isRuleInputCurrent: () => true,
-      async evaluateLabelRules({ features, rules }) {
-        return { winners: features.map((feature) => rules.findIndex((rule) => (
-          rule.qualifier === 'label' && new RegExp(rule.valueRegex).test(feature.label)
-        ))) };
+      async labelRuleWinners(rules, targets) {
+        return targets.map((target) => rules.findIndex((rule) => (
+          rule.qualifier === 'label' && new RegExp(rule.valueRegex).test(target.sourceText)
+        )));
       }
     });
     const { state, actions } = harness;
@@ -903,7 +904,7 @@ for (const [name, tsv, bulk, rows] of [
   test(`a Label TSV load: ${name} (OV-1102)`, async () => {
     const harness = buildHarness({
       svg: loadedLabelSvg(), featureId: 'fa', snapshotRuleInputs: () => ({}), isRuleInputCurrent: () => true,
-      evaluateLabelRules: async ({ features }) => ({ winners: features.map(() => 0) })
+      labelRuleWinners: async (rules, targets) => targets.map(() => 0)
     });
     const { state, actions } = harness;
     state.errorLog = ref(null);
@@ -948,8 +949,8 @@ const heldLabelImport = ({ preparationFollowsRows = false } = {}) => {
     featureId: 'fa',
     showNotice: (notice) => messages.push(wordedNotice(notice)),
     snapshotRuleInputs: snapshot, isRuleInputCurrent: (before) => before === snapshot(),
-    evaluateLabelRules: ({ features }) => new Promise((resolve) => {
-      evaluations.push(() => resolve({ winners: features.map(() => 0) }));
+    labelRuleWinners: (rules, targets) => new Promise((resolve) => {
+      evaluations.push(() => resolve(targets.map(() => 0)));
     })
   });
   harness.state.errorLog = ref(null);
@@ -1303,7 +1304,7 @@ test('Retry of a failed Label TSV import reads the copy of a file that changed o
       svg,
       featureId: 'fa',
       snapshotRuleInputs: () => 'inputs', isRuleInputCurrent: () => true,
-      evaluateLabelRules: async ({ rules }) => {
+      labelRuleWinners: async (rules) => {
         evaluated.push(rules.map((rule) => rule.labelText));
         throw new Error('evaluation failed');
       }

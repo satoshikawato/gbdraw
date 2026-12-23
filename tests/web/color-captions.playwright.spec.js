@@ -509,8 +509,10 @@ test('a rule added at once after a Session Load over a feature with its own colo
 });
 
 // OV-4249: the rerender after a rules file import replaces the drawn features, and a preset replaces every rule row.
-// Its one request also matches the rows the import brought, so the preset still lists its rules that color no drawn
-// feature (the COG preset: this genome has no COG db_xref).
+// The rows the import brought stay known on the committed request, so the preset still lists its rules that color no
+// drawn feature (the COG preset: this genome has no COG db_xref). Where those rows are unknown (a Load after the
+// import), the preset's one request matches them too: the node test "a preset after a Load of an imported table" in
+// tests/web/specific-color-actions.test.mjs.
 test('a preset applied after a rules file import lists its rules that color no drawn feature', async ({ browser }, info) => {
   test.setTimeout(600_000);
   const page = await load(browser, 'gbdraw/web/gallery/sessions/HmmtDNA_basic_circular.gbdraw', { width: 1440, height: 1000 });

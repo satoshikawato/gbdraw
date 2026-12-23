@@ -20,7 +20,7 @@ from gbdraw.features.colors import build_specific_color_rules, rule_selector_id
 from gbdraw.features.selector_values import find_specific_color_rule, iter_specific_color_rules
 from gbdraw.io.colors import read_color_table
 from gbdraw.web_support.feature_metadata import extract_features_from_records_payload
-from gbdraw.web_support.rule_matching import evaluate_rules_json
+from tests.utils.rule_rows import evaluate_fixture_rules_json
 
 REPO = Path(__file__).resolve().parents[1]
 MITO = REPO / "tests" / "test_inputs" / "HmmtDNA.gbk"
@@ -81,7 +81,7 @@ def _cox1(qualifiers: dict[str, list[str]] | None = None) -> dict[str, object]:
 def test_the_web_rule_evaluation_matches_a_key_in_any_letter_case(key: str) -> None:
     rules = [{"feat": "CDS", "qual": key, "val": f"^{COX1_HASH}@record-1$"},
              {"feat": "CDS", "qual": " Product", "val": COX1_PRODUCT}]
-    result = json.loads(evaluate_rules_json(json.dumps([_cox1()]), json.dumps(rules), "color"))
+    result = json.loads(evaluate_fixture_rules_json(json.dumps([_cox1()]), json.dumps(rules), "color"))
     assert result["matches"] == [[0, 1]]
 
 
@@ -126,7 +126,7 @@ def test_generate_colors_a_feature_with_keys_that_fold_alike_exactly_when_the_we
     rules = build_specific_color_rules(DataFrame([
         dict(feature_type="CDS", qualifier_key=key, value=f"^{value}$", color="#ff0000", caption="c")]))
     generate = list(iter_specific_color_rules(feature, rules, "NC_1", instance=None))
-    result = json.loads(evaluate_rules_json(
+    result = json.loads(evaluate_fixture_rules_json(
         json.dumps([item]), json.dumps([{"feat": "CDS", "qual": key, "val": f"^{value}$"}]), "color"))
     assert find_specific_color_rule(feature, rules, "NC_1", instance=None) == ("#ff0000", "c")
     assert result["matches"] == [[0]]

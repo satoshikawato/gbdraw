@@ -116,10 +116,10 @@ test('a helper operation that runs out of memory replaces the engine and ends th
   const constructed = metrics.workerConstructionCount || 0;
   const generate = runDiagramGeneration(payload());
   const { worker } = await sent('run');
-  const helper = runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES, { kind: 'color', features: [], rules: [] });
+  const helper = runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT, {});
   const { message } = await sent('helper');
   worker.dispatch('message', { type: 'helper', requestId: message.requestId, ok: false,
-    error: engineError(DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES, OUT_OF_MEMORY_CODE) });
+    error: engineError(DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT, OUT_OF_MEMORY_CODE) });
   const helperError = await helper.then(() => assert.fail('the helper succeeded'), (error) => error);
   assert.equal(helperError.code, OUT_OF_MEMORY_CODE);
   assert.equal(worker.terminated, true);
@@ -128,7 +128,7 @@ test('a helper operation that runs out of memory replaces the engine and ends th
   assert.deepEqual([generateError.code, generateError.operation], [OUT_OF_MEMORY_CODE, 'generate']);
   assert.deepEqual(generateError.actions, ['retry', 'save-session']);
 
-  const retry = runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES, { kind: 'color', features: [], rules: [] });
+  const retry = runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT, {});
   const again = await sent('helper');
   assert.notEqual(again.worker, worker);
   assert.equal(metrics.workerConstructionCount, constructed + 2);
@@ -137,19 +137,19 @@ test('a helper operation that runs out of memory replaces the engine and ends th
 });
 
 test('the other request waiting on an engine that ran out of memory fails as a terminated engine', async () => {
-  const listing = runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES, { kind: 'label', features: [], rules: [] });
+  const listing = runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT, {});
   const { worker, message: first } = await sent('helper');
-  const rules = runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES, { kind: 'color', features: [], rules: [] });
+  const rules = runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT, {});
   const { message: second } = await sent('helper', first);
   worker.dispatch('message', { type: 'helper', requestId: second.requestId, ok: false,
-    error: engineError(DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES, OUT_OF_MEMORY_CODE) });
+    error: engineError(DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT, OUT_OF_MEMORY_CODE) });
   assert.equal((await rules.then(() => assert.fail('the helper succeeded'), (error) => error)).code, OUT_OF_MEMORY_CODE);
   const other = await listing.then(() => assert.fail('the other helper succeeded'), (error) => error);
   // A plain Error: each caller words it as UNKNOWN, the failure without recognized diagnostic information.
   assert.equal(Object.getPrototypeOf(other), Error.prototype);
   assert.equal(other.message, 'Diagram generation worker was terminated.');
   assert.equal(other.code, undefined);
-  const worded = normalizeUserFacingError(other, { operation: DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES });
+  const worded = normalizeUserFacingError(other, { operation: DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT });
   assert.equal(worded.code, 'UNKNOWN');
   assert.equal(worker.terminated, true);
 });

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { ownCommittedRequest } from './helpers/python-evaluator.mjs';
 
 installFakeSvgDom();
 globalThis.CSS ||= { escape: (value) => String(value) };
@@ -20,6 +21,17 @@ const ND1 = { feat: 'CDS', qual: 'gene', val: '^ND1$', color: '#e63946', cap: 'H
 const COX1 = { feat: 'CDS', qual: 'gene', val: '^COX1$', color: '#e63946', cap: 'Hits' };
 const OTHER = { feat: 'rRNA', qual: 'product', val: '12S', color: '#123456', cap: '12S' };
 const idOf = (rule) => ruleRowId(rule);
+const { biologicalFeatureKey } = await import('../../gbdraw/web/js/services/feature-catalog.js');
+// A feature's identity in record `record-1`, the key its edits are stored under.
+const idKey = (/** @type {string} */ id) => biologicalFeatureKey('record-1', id);
+// Python's color rule matches over `features` (all of record `record-1`), for a preparation's `evaluate`: a rule
+// takes a feature of its type whose first value of its qualifier its pattern finds.
+const regexRuleMatchesOver = (features) => async ({ rules: read }) => {
+  const matches = read.map((rule) => features.filter((feature) => (
+    rule.feat === feature.type && new RegExp(rule.val).test(String(feature.qualifiers?.[rule.qual]?.[0] ?? ''))
+  )).map((feature) => feature.biological_feature_id));
+  return { records: [{ recordKey: 'record-1', matches, priorities: matches.map((ids) => ids.map(() => 0)), winners: matches.map(() => []) }] };
+};
 
 test('a rule row id is its selector: caption and color do not change it', () => {
   assert.equal(idOf(ND1), 'rule:["CDS","gene","^ND1$"]');
@@ -112,14 +124,15 @@ test('OV-3811: a stroke on a rule row reaches that rule\'s features; a fill reco
   const { drawnFeatureRowKeys } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
   const { legendRowFeatureIds } = await import('../../gbdraw/web/js/services/legend-svg.js');
   const { editLegendRow } = await import('../../gbdraw/web/js/app/candidate-render.js');
-  const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const { ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const { recordColorMatches, requestWithoutResources } = await import('./helpers/rule-matches.mjs');
   const genes = { f_nd1: '^ND1$', f_cox1: '^COX1$', f_cox2: null };
   for (const rules of [[{ ...ND1, cap: 'Marker' }], [ND1, COX1]]) {
-    const features = Object.keys(genes).map((svg_id) => ({ svg_id, type: 'CDS' }));
+    const features = Object.keys(genes).map((svg_id) => ({ svg_id, record_key: 'record-1', biological_feature_id: svg_id, type: 'CDS' }));
     const keys = rules.map(ruleKey);
-    recordRuleMatches(features, keys, (index) => {
+    recordColorMatches(requestWithoutResources(), features, keys, (index) => {
       const matched = keys.flatMap((key, at) => (rules[at].val === genes[features[index].svg_id] ? [at] : []));
-      return { matched, priorities: matched.map(() => 0), declined: [] };
+      return { matched, priorities: matched.map(() => 0) };
     });
     const context = { rules, features, palette: FILLS.palette };
     // The fill record each colored feature carries: the caption and color of the rule it takes.
@@ -152,14 +165,15 @@ test('a color edit in a rule\'s caption and color puts a feature of no rule in t
   const ENZ = { feat: 'CDS', qual: 'product', val: '^kinase$', color: '#e63946', cap: 'Enz' };
   const ENZ2 = { ...ENZ, val: '^ligase$' };
   const features = [
-    { id: 'f_kin', svg_id: 'f_kin', type: 'CDS', qualifiers: { product: ['kinase'] } },
-    { id: 'f_lig', svg_id: 'f_lig', type: 'CDS', qualifiers: { product: ['ligase'] } },
-    { id: 'f_trna', svg_id: 'f_trna', type: 'tRNA', qualifiers: { product: ['tRNA-Leu'] } }
+    { id: 'f_kin', svg_id: 'f_kin', record_key: 'record-1', biological_feature_id: 'f_kin', type: 'CDS', qualifiers: { product: ['kinase'] } },
+    { id: 'f_lig', svg_id: 'f_lig', record_key: 'record-1', biological_feature_id: 'f_lig', type: 'CDS', qualifiers: { product: ['ligase'] } },
+    { id: 'f_trna', svg_id: 'f_trna', record_key: 'record-1', biological_feature_id: 'f_trna', type: 'tRNA', qualifiers: { product: ['tRNA-Leu'] } }
   ];
   const rules = [ENZ, ENZ2];
   // An older Session's edit of the tRNA in Enz's caption and color; each rule-colored feature's fill record.
   const featureColorOverrides = {
-    f_trna: { color: '#e63946', caption: 'Enz' }, f_kin: { color: '#e63946', caption: 'Enz' }, f_lig: { color: '#e63946', caption: 'Enz' }
+    [idKey('f_trna')]: { color: '#e63946', caption: 'Enz' }, [idKey('f_kin')]: { color: '#e63946', caption: 'Enz' },
+    [idKey('f_lig')]: { color: '#e63946', caption: 'Enz' }
   };
   const state = withDrawings({
     extractedFeatures: ref(features), biologicalFeatures: ref(features), manualSpecificRules: rules,
@@ -167,12 +181,7 @@ test('a color edit in a rule\'s caption and color puts a feature of no rule in t
     featureColorOverrides, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {},
     addedLegendCaptions: ref(new Set()), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0)
   });
-  const evaluate = async ({ features: asked, rules: read }) => {
-    const matches = asked.map((feature) => read.flatMap((rule, at) => (
-      rule.feat === feature.type && new RegExp(rule.val).test(String(feature.qualifiers?.[rule.qual]?.[0] ?? '')) ? [at] : [])));
-    return { matches, priorities: matches.map(() => read.map(() => 0)), winners: [] };
-  };
-  const preparation = createRulePreparation({ state, evaluate });
+  const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state, evaluate: regexRuleMatchesOver(features) });
   assert.equal(await preparation.prepare(rules), true);
   Object.assign(state, {
     files: { t_color: null }, originalLegendOrder: ref([]), svgContainer: ref(null), displayedResultMetadata: () => null
@@ -185,7 +194,7 @@ test('a color edit in a rule\'s caption and color puts a feature of no rule in t
   });
   const editorRowOf = actions.effectiveLegendCaptions();
   const compiled = drawnFeatureRowKeys({ rules, features, palette: FILLS.palette },
-    { editRowOf: (feature) => editLegendRow(featureColorOverrides[feature.svg_id], rules) });
+    { editRowOf: (feature) => editLegendRow(featureColorOverrides[idKey(feature.svg_id)], rules) });
   const expected = { f_kin: idOf(ENZ), f_lig: idOf(ENZ2), f_trna: idOf(ENZ) };
   for (const feature of features) {
     assert.equal(editorRowOf(feature), expected[feature.svg_id], `the editor puts ${feature.svg_id} in ${expected[feature.svg_id]}`);
@@ -218,24 +227,19 @@ test('OV-4521: a named color edit on a feature a captioned rule takes puts it in
   const ref = (value) => ({ value });
   const ENZ = { feat: 'CDS', qual: 'product', val: '^kinase$', color: '#ff0000', cap: 'Enz' };
   const features = [
-    { id: 'f_kin', svg_id: 'f_kin', type: 'CDS', qualifiers: { product: ['kinase'] } },
-    { id: 'f_kin2', svg_id: 'f_kin2', type: 'CDS', qualifiers: { product: ['kinase'] } },
-    { id: 'f_hyp', svg_id: 'f_hyp', type: 'CDS', qualifiers: { product: ['hypothetical'] } }
+    { id: 'f_kin', svg_id: 'f_kin', record_key: 'record-1', biological_feature_id: 'f_kin', type: 'CDS', qualifiers: { product: ['kinase'] } },
+    { id: 'f_kin2', svg_id: 'f_kin2', record_key: 'record-1', biological_feature_id: 'f_kin2', type: 'CDS', qualifiers: { product: ['kinase'] } },
+    { id: 'f_hyp', svg_id: 'f_hyp', record_key: 'record-1', biological_feature_id: 'f_hyp', type: 'CDS', qualifiers: { product: ['hypothetical'] } }
   ];
   const rules = [ENZ];
-  const featureColorOverrides = { f_kin: { color: '#00ff00', caption: 'Mine' } };
+  const featureColorOverrides = { [idKey('f_kin')]: { color: '#00ff00', caption: 'Mine' } };
   const state = withDrawings({
     extractedFeatures: ref(features), biologicalFeatures: ref(features), manualSpecificRules: rules,
     svgResultIdentity: ref('one'), legendEntries: ref([]), deletedLegendEntries: ref([]),
     featureColorOverrides, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {},
     addedLegendCaptions: ref(new Set()), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0)
   });
-  const evaluate = async ({ features: asked, rules: read }) => {
-    const matches = asked.map((feature) => read.flatMap((rule, at) => (
-      rule.feat === feature.type && new RegExp(rule.val).test(String(feature.qualifiers?.[rule.qual]?.[0] ?? '')) ? [at] : [])));
-    return { matches, priorities: matches.map(() => read.map(() => 0)), winners: [] };
-  };
-  const preparation = createRulePreparation({ state, evaluate });
+  const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state, evaluate: regexRuleMatchesOver(features) });
   assert.equal(await preparation.prepare(rules), true);
   Object.assign(state, {
     files: { t_color: null }, originalLegendOrder: ref([]), svgContainer: ref(null), displayedResultMetadata: () => null
@@ -248,7 +252,7 @@ test('OV-4521: a named color edit on a feature a captioned rule takes puts it in
   });
   const editorRowOf = actions.effectiveLegendCaptions();
   const compiled = drawnFeatureRowKeys({ rules, features, palette: FILLS.palette },
-    { editRowOf: (feature) => editLegendRow(featureColorOverrides[feature.svg_id], rules) });
+    { editRowOf: (feature) => editLegendRow(featureColorOverrides[idKey(feature.svg_id)], rules) });
   const expected = { f_kin: 'Mine', f_kin2: idOf(ENZ), f_hyp: 'other proteins' };
   for (const feature of features) {
     assert.equal(compiled.keyOf(feature), expected[feature.svg_id], `the compile puts ${feature.svg_id} in ${expected[feature.svg_id]}`);

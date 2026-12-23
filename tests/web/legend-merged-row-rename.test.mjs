@@ -8,7 +8,7 @@
 // same name and swatch, merged into the `*` rule's CDS row.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evaluatePythonRules, synthesisPythonQualifiers, synthesizePythonColorRules } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, ownCommittedRequest, synthesisOver } from './helpers/python-evaluator.mjs';
 import { withDrawings } from './helpers/drawing-state.mjs';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
 import { row, svgOf } from './helpers/legend-result-svg.mjs';
@@ -25,11 +25,17 @@ const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legen
 const { displayedLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
 const { createFeatureColorActions } = await import('../../gbdraw/web/js/app/feature-editor/color-actions.js');
 const { createFeatureRuleActions } = await import('../../gbdraw/web/js/app/feature-editor/rule-actions.js');
-const { createRulePreparation, ruleFeaturePayload, runWhenPrepared } = await import('../../gbdraw/web/js/app/rule-matching.js');
+const { createRulePreparation, runWhenPrepared } = await import('../../gbdraw/web/js/app/rule-matching.js');
 const { legendRowRules, ruleRowId } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
 const { featuresOfLegendRows } = await import('../../gbdraw/web/js/services/legend-svg.js');
 
 const ref = (value) => ({ value });
+// The rule Python gives each feature (its index, -1 for none), over the rows of the features by identity.
+const pythonWinners = async (features, rules) => {
+  const { records } = await catalogRulesOver(() => features)({ kind: 'color', rules });
+  return features.map(({ record_key: recordKey, biological_feature_id: id }) => (
+    records.find((record) => record.recordKey === recordKey)?.winners.findIndex((ids) => ids.includes(id)) ?? -1));
+};
 // The Legend owner's lookup of a typed name (PD-OI-061), on the Legend rows it lists from the displayed Result.
 const realRowNamed = (state) => {
   const legend = createLegendEntryActions({ state, readLegendRowColors: (drawing) => displayedLegendRowColors(state, drawing, []) });
@@ -73,8 +79,8 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
   if (clicked) clicked.feat = featureList.value.find((feature) => feature.svg_id === clicked.svg_id);
   const prepState = { svgResultIdentity: ref(null), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0),
     extractedFeatures: featureList, biologicalFeatures: featureList, manualSpecificRules: rules };
-  const preparation = createRulePreparation({ state: withDrawings(prepState), evaluate: evaluatePythonRules,
-    synthesize: synthesizePythonColorRules, synthesisQualifiers: synthesisPythonQualifiers });
+  const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(prepState),
+    evaluate: catalogRulesOver(() => featureList.value), synthesize: synthesisOver(() => featureList.value) });
   const legendRows = () => ({ rules, originalLegendOrder: order, features: featureList.value, palette: { tRNA: '#e8b441', CDS: BLUE },
     pythonRows: new Map(fixture.colors.map(([key, color]) => [key, { key, color }])) });
   const ruleOwner = createFeatureRuleActions({
@@ -139,8 +145,9 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
 const realRuleOwner = (state, svg, steps) => {
   Object.assign(state, { svgResultIdentity: ref(null), mode: ref('circular'), labelReflowProcessing: ref(false), newSpecRule: {},
     specificRulePresets: [], selectedSpecificPreset: ref(''), specificRulePresetLoading: ref(false), editableLabels: ref([]) });
-  const preparation = createRulePreparation({ state, evaluate: evaluatePythonRules, synthesize: synthesizePythonColorRules,
-    synthesisQualifiers: synthesisPythonQualifiers });
+  const rows = () => state.extractedFeatures.value;
+  const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state, evaluate: catalogRulesOver(rows),
+    synthesize: synthesisOver(rows) });
   const legend = createLegendEntryActions({ state, readLegendRowColors: (drawing) => displayedLegendRowColors(state, drawing, []) });
   const transact = async (label, commit) => {
     const before = JSON.stringify(state.activeDrawing().manualSpecificRules);
@@ -332,8 +339,7 @@ test('D-66: a Merge of a merged rule row and type row into a row of another colo
   assert.equal(editor.errorLog.value, null);
   assert.equal(editor.committedRules.length, 1, 'one commit');
   const rules = editor.committedRules[0];
-  const { winners } = await evaluatePythonRules({ features: editor.featureList.value.map((feature) => ruleFeaturePayload(feature)),
-    rules, kind: 'color' });
+  const winners = await pythonWinners(editor.featureList.value, rules);
   assert.deepEqual(winners.map((index) => (index < 0 ? null : [rules[index].color, rules[index].cap])),
     editor.featureList.value.map(() => [RED, 'Glycine']), 'every feature draws in the joined row\'s color and name');
   assert.equal(editor.dormantLegendEntries.value.some((entry) => entry.originalCaption === 'tRNA'), false,
@@ -349,8 +355,7 @@ test('D-66: a Merge of a merged rule row and type row into a group of another co
   await editor.actions.handleLegendRenameChoice('merge');
   assert.equal(editor.errorLog.value, null);
   const rules = editor.committedRules.at(-1);
-  const { winners } = await evaluatePythonRules({ features: editor.featureList.value.map((feature) => ruleFeaturePayload(feature)),
-    rules, kind: 'color' });
+  const winners = await pythonWinners(editor.featureList.value, rules);
   assert.deepEqual(winners.map((index) => (index < 0 ? null : [rules[index].color, rules[index].cap])),
     editor.featureList.value.map(() => [RED, 'Ghost']));
 });
@@ -381,8 +386,7 @@ test('D-66: a Merge into a row of another color takes every feature when the mer
   assert.equal(editor.errorLog.value, null);
   assert.equal(editor.committedRules.length, 1, 'one commit');
   const rules = editor.committedRules[0];
-  const { winners } = await evaluatePythonRules({ features: editor.featureList.value.map((feature) => ruleFeaturePayload(feature)),
-    rules, kind: 'color' });
+  const winners = await pythonWinners(editor.featureList.value, rules);
   assert.deepEqual(winners.map((index) => (index < 0 ? null : [rules[index].color, rules[index].cap])),
     editor.featureList.value.map(() => [RED, 'Glycine']), 'every feature draws in the joined row\'s color and name');
   assert.equal(editor.dormantLegendEntries.value.some((entry) => entry.originalCaption === 'tRNA'), false,
@@ -436,7 +440,7 @@ const OTHER_SHOWN = {
 };
 const drawnBy = async (editor) => {
   const rules = editor.state.activeDrawing().manualSpecificRules;
-  const { winners } = await evaluatePythonRules({ features: editor.featureList.value.map((feature) => ruleFeaturePayload(feature)), rules, kind: 'color' });
+  const winners = await pythonWinners(editor.featureList.value, rules);
   return winners.map((index) => (index < 0 ? null : [rules[index].color, rules[index].cap]));
 };
 

@@ -1153,6 +1153,35 @@ def test_feature_catalog_disambiguates_identical_biological_feature_ids() -> Non
     ] == [4, 7]
 
 
+def test_feature_catalog_keeps_the_id_its_source_catalog_gave_a_row() -> None:
+    """A row the extractor made keeps the ID its source feature catalog gave it, even when the item carries none of
+    the features whose hash it shares (OV-4099: a crop or a window draws one of two colliding features)."""
+
+    context = InteractiveSvgContext(
+        record_keys=("record-key",),
+        biological_features=(
+            {
+                "stable_feature_id": "duplicate",
+                "source_biological_feature_id": "duplicate~7",
+                "record_idx": 0,
+                "feature_index": 7,
+                "type": "CDS",
+            },
+        ),
+    )
+
+    item = build_feature_catalog_item(
+        '<svg xmlns="http://www.w3.org/2000/svg" />',
+        context,
+        result_index=0,
+        result_name="crop.svg",
+    )
+
+    (feature,) = item["biologicalFeatures"]
+    assert feature["biologicalFeatureId"] == "duplicate~7"
+    assert "source_biological_feature_id" not in feature
+
+
 def test_feature_catalog_preserves_duplicate_location_source_identity() -> None:
     context = InteractiveSvgContext(
         record_keys=("record-key",),

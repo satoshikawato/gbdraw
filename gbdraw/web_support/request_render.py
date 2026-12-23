@@ -35,6 +35,7 @@ from gbdraw.session import with_request_output
 from gbdraw.session_contract import SESSION_ID_RE, SessionRunMetadata
 from gbdraw.session_request_codec import decode_canonical_request
 from gbdraw.session_io import materialize_embedded_file, safe_embedded_filename
+from gbdraw.web_support.catalog_sequences import rule_rows_revision
 from gbdraw.web_support.feature_catalog import (
     build_feature_catalog,
     build_feature_catalog_item,
@@ -122,6 +123,9 @@ class WebRenderReply(TypedDict):
     metadata: WebRunMetadata
     featureCatalog: dict[str, object] | None
     featureCatalogRevision: str | None
+    # Names the rows the page's color, visibility and label rules are matched over (rule results are kept by it):
+    # ``catalog_sequences.rule_rows_revision``; ``None`` without a prepared input cache.
+    ruleRowsRevision: str | None
 
 
 def _label_fit_mode_of(request: DiagramRequest) -> LabelFitMode:
@@ -415,6 +419,7 @@ def _render_canonical_web_request(
         },
         "featureCatalog": feature_catalog,
         "featureCatalogRevision": catalog_revision,
+        "ruleRowsRevision": rule_rows_revision(rendered.records),
     }
 
 

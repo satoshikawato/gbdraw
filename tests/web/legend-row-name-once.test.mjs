@@ -28,7 +28,7 @@ installSessionImportWorker();
 const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
 const { legendRowRules, ruleRowId } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
 const { displayedLegendRowContext } = await import('../../gbdraw/web/js/services/feature-visibility.js');
-const { recordVisibilityMatch } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+const { recordVisibilityMatchesOf, requestWithoutResources } = await import('./helpers/rule-matches.mjs');
 
 // The drawn features, counting each reading of them: one reading is one scan of the displayed Legend state.
 const countedFeatures = (features) => {
@@ -161,8 +161,8 @@ test('a root mounted, removed or mounted again reads the state no further, and i
 // recorded matches: a type no feature is drawn of any more has no row of the
 // rule, and its row id names no rule.
 test('the Feature visibility matches recorded while the rule preparation runs rename the rows of a rule per type once it ends', () => {
-  const gene = { type: 'CDS', svg_id: 'c1', fill_color: '#84b9ec', qualifiers: {} };
-  const trna = { type: 'tRNA', svg_id: 't1', fill_color: '#ddce76', qualifiers: { product: ['tRNA-Leu'] } };
+  const gene = { type: 'CDS', svg_id: 'c1', record_key: 'record-1', biological_feature_id: 'c1', fill_color: '#84b9ec', qualifiers: {} };
+  const trna = { type: 'tRNA', svg_id: 't1', record_key: 'record-1', biological_feature_id: 't1', fill_color: '#ddce76', qualifiers: { product: ['tRNA-Leu'] } };
   const hideTrna = { recordId: '*', featureType: 'tRNA', qualifier: 'product', value: '.', action: 'off' };
   const rule = { feat: '*', qual: 'gene', val: '.', color: 'palette', cap: 'Typed' };
   const owner = legendOwner({ rules: [rule], svg: svgOf([]), features: [gene, trna], visibilityRules: [hideTrna] });
@@ -170,8 +170,7 @@ test('the Feature visibility matches recorded while the rule preparation runs re
   assert.deepEqual(keys.map(owner.actions.legendRowName), ['Typed', 'Typed'], 'unknown matches keep the tRNA drawn');
   owner.state.ruleMatchingPending.value = true;
   assert.deepEqual(keys.map(owner.actions.legendRowName), ['Typed', 'Typed']);
-  recordVisibilityMatch(gene, hideTrna, { matches: false });
-  recordVisibilityMatch(trna, hideTrna, { matches: true });
+  recordVisibilityMatchesOf(requestWithoutResources(), [gene, trna], hideTrna, [trna]);
   assert.deepEqual(keys.map(owner.actions.legendRowName), ['Typed', 'Typed'], 'the names hold while the preparation runs');
   owner.state.ruleMatchingPending.value = false;
   assert.deepEqual(keys.map(owner.actions.legendRowName), keys.map(owner.freshName));

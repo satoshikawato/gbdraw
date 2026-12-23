@@ -232,6 +232,14 @@ window as follows. The configured base pair is `GC` unless you choose another
   windows of all the records the circle draws, so every record is drawn
   about one baseline and on one scale; records shorter than
   `--one_circle_min_length` are not drawn and not counted.
+- **A track that draws nothing.** A track draws nothing in a figure when, in
+  every record the figure draws, all its windows lie on the baseline (one
+  window, or windows of one value; on one circle, the circle's mean) and its
+  line has no visible stroke, or, in percent mode, when no window has a value.
+  Its rows (GC content, GC skew (+), GC skew (-), or the pair's names) are left
+  out of the Legend, and when the figure draws a Legend the command line and
+  Python write one INFO line for each such track. Its ring keeps its place.
+  When one record of the figure draws the track, its rows stay.
 - **Other pairs.** `AT`, `CG`, and the other pairs follow the same formulas
   with their own letters. Reversing a pair reverses the sign of its skew and
   leaves its content unchanged.

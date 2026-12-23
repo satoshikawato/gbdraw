@@ -340,7 +340,7 @@ test('a Priority File uploaded while the Specific rules are evaluated leaves the
     window.__HOLD_EVALUATION__ = true;
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function heldEvaluation(message, ...rest) {
-      if (window.__HOLD_EVALUATION__ && message?.type === 'helper' && message.operation === 'evaluateRules'
+      if (window.__HOLD_EVALUATION__ && message?.type === 'helper' && message.operation === 'evaluateCatalogRules'
         && JSON.stringify(message).includes('NADH')) {
         window.__HOLD_EVALUATION__ = false;
         window.__RELEASE_EVALUATION__ = () => post.call(this, message, ...rest);
