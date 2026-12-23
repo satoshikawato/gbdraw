@@ -607,10 +607,10 @@ export const readSessionDocument = (value) => {
     const document = read.some((entry, index) => entry !== entries[index])
       ? /** @type {SessionChecked} */ ({ ...checked, drawings: read }) : checked;
     const inputs = readSessionInputs(document, repairs);
-    const drawings = /** @type {Record<string, unknown>[]} */ (/** @type {Record<string, unknown>} */ (inputs).drawings);
-    const comparisons = drawings.map((entry, index) => (isPlainObject(entry) ? readComparisonAuthorityFields(entry, drawingSetPath(index), repairs, true) : entry));
+    const inputDrawings = /** @type {Record<string, unknown>[]} */ (/** @type {Record<string, unknown>} */ (inputs).drawings);
+    const comparisons = inputDrawings.map((entry, index) => (isPlainObject(entry) ? readComparisonAuthorityFields(entry, drawingSetPath(index), repairs, true) : entry));
     return {
-      value: comparisons.some((entry, index) => entry !== drawings[index]) ? /** @type {SessionChecked} */ ({ ...inputs, drawings: comparisons }) : inputs,
+      value: comparisons.some((entry, index) => entry !== inputDrawings[index]) ? /** @type {SessionChecked} */ ({ ...inputs, drawings: comparisons }) : inputs,
       repairs
     };
   }
