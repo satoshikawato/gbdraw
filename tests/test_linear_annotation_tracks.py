@@ -2710,7 +2710,8 @@ def _proposed_rows(monkeypatch: pytest.MonkeyPatch) -> list[dict[tuple[int, int]
 
 
 def test_a_request_meets_a_feature_label_another_request_moved_in_the_row_it_asks_for(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The third label's request moves "cytochrome b 1" to a new row. The fourth label's letters meet it where the
+    """The third label's request moves "cytochrome b 1" to a new row, 8 (the first label's request moves two
+    feature labels into one new row, 7, and the second's asks for 8). The fourth label's letters meet it where the
     figure draws it now, but not in that row: its request leaves the feature label there, one row per feature
     label, and the figure stands one row lower than with the label moved again."""
 
@@ -2720,7 +2721,7 @@ def test_a_request_meets_a_feature_label_another_request_moved_in_the_row_it_ask
     drawing, messages = _region_case("request_then_request", style=RegionAnnotationStyle())
 
     assert proposals and all(len(rows) == 1 for proposal in proposals for rows in proposal.values())
-    assert proposals[-1][(0, 1)] == [7]
+    assert proposals[-1][(0, 1)] == [8]
     view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
     assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(412.017, abs=0.01)
     assert messages == [] and label_fit_report(drawing) is None
