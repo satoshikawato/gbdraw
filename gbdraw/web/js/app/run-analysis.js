@@ -1769,6 +1769,42 @@ const withoutArtifactCandidate = (outcome) => {
  *   preparation: { rules: readonly SpecificColorRule[], asGiven: boolean } & RulePreparationTargets) => Promise<unknown>} RenderRulePreparation
  */
 
+/**
+ * The rules a render prepares (`prepareAndAdmitCandidate`): the drawing's unless given, as given or as
+ * `normalizeSpecificRule` writes them, the features to match (the page's unless given), and the request whose rows
+ * they are (the committed one unless given).
+ * @typedef {{ rules?: readonly SpecificColorRule[], asGiven?: boolean } & RulePreparationTargets} RenderCandidatePreparation
+ */
+
+// A render's rule preparation (`prepareAndAdmitCandidate`). An edit made before
+// the run may still wait for its own rule matches (the first evaluation after a
+// Session Load boots the Worker) and land during the run's preparation: the run
+// that prepares the drawing's rules then prepares again from the edited drawing
+// and draws the edit, as an edit prepares again (OV-444), instead of ending
+// stale with nothing drawn (OV-4602). A caller that gives its rules, and a
+// preparation a Session operation blocks, get null.
+/**
+ * @param {{ rulePreparation: RulePreparation | null, state: Pick<WebState, 'sessionOperationAvailability'> }} owners
+ * @param {DrawingState} drawing
+ * @param {() => boolean} isCurrent
+ * @param {Record<string, unknown>} [options]
+ * @param {RenderCandidatePreparation} [preparation]
+ * @returns {Promise<{ rules: readonly SpecificColorRule[], shouldAdmit: () => boolean } | null>}
+ */
+const prepareRenderCandidate = async (owners, drawing, isCurrent, options, preparation = {}) => {
+  const { rulePreparation, state } = owners;
+  const { rules = drawing.manualSpecificRules, asGiven = false, targets, request } = preparation;
+  if (!rulePreparation) return { rules, shouldAdmit: isCurrent };
+  const candidate = await rulePreparation.prepareCandidate(rules, { ...options, asGiven, targets, request });
+  if (!isCurrent()) return null;
+  if (!candidate) {
+    return preparation.rules || state.sessionOperationAvailability() ? null
+      : prepareRenderCandidate(owners, drawing, isCurrent, options, preparation);
+  }
+  // Without `asGiven`, the preparation wrote each rule as `normalizeSpecificRule` does.
+  return { rules: /** @type {readonly SpecificColorRule[]} */ (candidate.rules), shouldAdmit: () => rulePreparation.isCurrent(candidate.snapshot) && isCurrent() };
+};
+
 // A Legend row stroke reaches the features in the row (candidate-render.js),
 // and a feature's row is read from its rule match, by row identity, over the rows of the request it was drawn from: a
 // render whose drawing holds a Legend row stroke prepares the matches of the
@@ -3074,34 +3110,10 @@ export const createRunAnalysis = ({
   // went stale during the preparation, and is admitted (`shouldAdmit`) while
   // the run and the rule inputs it was prepared from stay current. A render
   // also prepares here the rules it draws on the catalog it admits
-  // (`preparation`, `legendRowMatchesPort`). An edit made before the run may
-  // still wait for its own rule matches (the first evaluation after a Session
-  // Load boots the Worker) and land during the run's preparation: the run that
-  // prepares the drawing's rules then prepares again from the edited drawing
-  // and draws the edit, as an edit prepares again (OV-444), instead of ending
-  // stale with nothing drawn (OV-4602). A preparation a Session operation
-  // blocks ends the run.
-  /**
-   * @param {DrawingState} drawing
-   * @param {() => boolean} isCurrent
-   * @param {Record<string, any>} [options]
-   * @param {{ rules?: readonly SpecificColorRule[], asGiven?: boolean } & RulePreparationTargets} [preparation]
-   *   The rules to prepare (the drawing's unless given), as given or as `normalizeSpecificRule` writes them, and the
-   *   features to match (the page's unless given).
-   * @returns {Promise<{ rules: readonly SpecificColorRule[], shouldAdmit: () => boolean } | null>}
-   */
-  const prepareAndAdmitCandidate = async (drawing, isCurrent, options, preparation = {}) => {
-    const { rules = drawing.manualSpecificRules, asGiven = false, targets, request } = preparation;
-    if (!rulePreparation) return { rules, shouldAdmit: isCurrent };
-    const candidate = await rulePreparation.prepareCandidate(rules, { ...options, asGiven, targets, request });
-    if (!isCurrent()) return null;
-    if (!candidate) {
-      return preparation.rules || state.sessionOperationAvailability() ? null
-        : prepareAndAdmitCandidate(drawing, isCurrent, options, preparation);
-    }
-    // Without `asGiven`, the preparation wrote each rule as `normalizeSpecificRule` does.
-    return { rules: /** @type {readonly SpecificColorRule[]} */ (candidate.rules), shouldAdmit: () => rulePreparation.isCurrent(candidate.snapshot) && isCurrent() };
-  };
+  // (`preparation`, `legendRowMatchesPort`); `prepareRenderCandidate`.
+  /** @type {(drawing: DrawingState, isCurrent: () => boolean, options?: Record<string, unknown>, preparation?: RenderCandidatePreparation) => ReturnType<typeof prepareRenderCandidate>} */
+  const prepareAndAdmitCandidate = (drawing, isCurrent, options, preparation) => prepareRenderCandidate(
+    { rulePreparation, state }, drawing, isCurrent, options, preparation);
 
   // Whether Generate rejects the Feature visibility table the shown drawing holds now, as the rule owner's
   // evaluation answered it (a promise while it runs); the projection shows nothing of such a table.
