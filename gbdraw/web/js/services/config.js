@@ -3327,7 +3327,10 @@ const withRequestRingBindings = (read) => {
   const { data, requestRead: { droppedRings } } = read;
   const { webFiles } = /** @type {{ webFiles?: unknown }} */ (data);
   if (droppedRings.length === 0 || !isPlainObject(webFiles) || !isPlainObject(webFiles.bindings)) return read;
-  return { ...read, data: { ...data, webFiles: { ...webFiles, bindings: withoutDroppedRingPlaces(webFiles.bindings, droppedRings) } } };
+  // A Session 31-39's webFiles: open, unlike a Session 51 project's (SessionCheckedProjectWebFiles).
+  /** @type {Record<string, unknown>} */
+  const readWebFiles = { ...webFiles, bindings: withoutDroppedRingPlaces(webFiles.bindings, droppedRings) };
+  return { ...read, data: { ...data, webFiles: readWebFiles } };
 };
 
 /**
