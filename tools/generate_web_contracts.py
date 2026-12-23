@@ -260,6 +260,12 @@ _PATTERNS: tuple[tuple[str, str, str], ...] = (
     ("RECORD_ROW_PATTERN", "gbdraw.layout.record_placement", "RECORD_ROW_PATTERN"),
     # A space as Python's `str.strip` removes one: the Web's one Python strip (OV-3473, OV-3760).
     ("PYTHON_SPACE_PATTERN", "gbdraw.layout.record_placement", "PYTHON_SPACE_PATTERN"),
+    # A character XML 1.0 forbids, drawn and measured as a space (OV-4561).
+    ("XML_FORBIDDEN_CHARACTER_PATTERN", "gbdraw.core.text", "XML_FORBIDDEN_CHARACTER_PATTERN"),
+    # The italic markup subset of a Legend caption or a region label, read after the rule above (OV-2760, OV-4561).
+    ("ITALIC_MARKUP_PATTERN", "gbdraw.core.text", "ITALIC_MARKUP_PATTERN"),
+    # A blank Legend caption: Python's spaces and characters XML forbids only (OV-4615).
+    ("BLANK_CAPTION_PATTERN", "gbdraw.features.colors", "BLANK_CAPTION_PATTERN"),
 )
 _IDENTIFIER = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*|0|[1-9][0-9]*")
 
@@ -703,7 +709,9 @@ def _portable_pattern(pattern: str) -> str:
     ``\\s`` and ``\\S`` are spelled as the characters Python matches; no
     character above U+FFFF is one. A pattern whose ``\\s`` sits in a class, or
     whose ``$`` does not end ``\\s*`` (Python's ``$`` also matches before a
-    final newline), has no such spelling here and raises.
+    final newline), has no such spelling here and raises. A character above
+    U+FFFF, which Python spells ``\\U0001bca0``, is spelled ``\\u{1bca0}``: a
+    pattern that holds one is read with the ``u`` flag.
     """
     if re.search(r"\[[^\]]*\\[sS]|\\\\[sS]|(?<!\\s\*)\$", pattern):
         raise ValueError(f"No portable spelling of the pattern {pattern!r}.")
@@ -711,6 +719,7 @@ def _portable_pattern(pattern: str) -> str:
     body = "".join(
         f"\\u{run[0]:04x}" + (f"-\\u{run[-1]:04x}" if len(run) > 1 else "") for run in _runs(spaces)
     )
+    pattern = re.sub(r"\\U([0-9a-fA-F]{8})", lambda match: f"\\u{{{int(match.group(1), 16):x}}}", pattern)
     return pattern.replace("\\S", f"[^{body}]").replace("\\s", f"[{body}]")
 
 

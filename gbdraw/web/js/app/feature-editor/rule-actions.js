@@ -20,7 +20,7 @@ import { formatFeatureRange, getFeatureColorRuleHash } from '../../services/feat
 import {
   buildLegendIntents, createRuleLegendCaptions, drawnRuleMatches, legendColorCopies, legendRowRules, listedRuleRowRemoval,
   prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleLegendCaptions, ruleRowColors,
-  rulesInFills, specificRuleHasQualifier
+  rulesInFills, specificRuleHasQualifier, writtenLegendCaption
 } from '../../services/specific-color-rules.js';
 import { downloadTextFile } from '../../services/text-download.js';
 import {
@@ -405,8 +405,12 @@ const settleSelect = async (select, commit, stored) => {
   return applied;
 };
 
-/** @param {unknown} caption A row whose key is its caption. */
-const captionKey = (caption) => /** @type {PythonLegendKey} */ (String(caption || '').trim());
+// A row whose key is its caption: the key as the Result writes it (`writtenLegendCaption`, OV-4616).
+const captionKey = writtenLegendCaption;
+// A label's text as the label tables key it (`labelTextBulkOverrides` by the source text): a caption made of it is
+// read with `writtenLegendCaption`.
+/** @param {unknown} value */
+const labelText = (value) => String(value || '').trim();
 
 /**
  * The row Generate draws a feature in, by the rule it takes, as
@@ -499,8 +503,9 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     editableLabels
   } = state;
 
-  /** @param {unknown} value */
-  const normalizeCaption = (value) => String(value || '').trim();
+  // A caption as the Result writes it, '' when blank (`writtenLegendCaption`): the editor's checks and matches of a
+  // caption read it as the Legend does (OV-4616).
+  const normalizeCaption = writtenLegendCaption;
   /** @param {unknown} value */
   const normalizeCaptionKey = (value) => normalizeCaption(value).toLowerCase();
   /** @param {unknown} value */
@@ -620,7 +625,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
   // automatic rerender draws it.
   /** @param {readonly Record<string, any>[]} rules */
   const typeRowCaptions = (rules) => new Set(rules
-    .filter(rule => String(rule?.cap ?? '').trim() && rule.cap === rule.feat)
+    .filter(rule => normalizeCaption(rule?.cap) && rule.cap === rule.feat)
     .map(rule => rule.cap));
   /**
    * @param {DrawingState} drawing
@@ -1116,20 +1121,20 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
 
     const featureIdKey = normalizeFeatureIdKey(feat.svg_id || feat.id);
     const editableEntry = featureIdKey ? entryIndex.get(featureIdKey) || null : null;
-    const editableText = normalizeCaption(editableEntry?.text);
+    const editableText = labelText(editableEntry?.text);
     if (editableText) return editableText;
 
-    const normalizedOverride = normalizeCaption(featureOverrideValue(drawing.featureOverrides, feat, 'labelText'));
+    const normalizedOverride = labelText(featureOverrideValue(drawing.featureOverrides, feat, 'labelText'));
     if (normalizedOverride) return normalizedOverride;
 
-    const sourceText = normalizeCaption(editableEntry?.sourceText);
+    const sourceText = labelText(editableEntry?.sourceText);
     if (sourceText) {
       // The source text is label text: only an own key of the table is an override.
-      const normalizedBulk = normalizeCaption(ownEntry(drawing.labelTextBulkOverrides, sourceText));
+      const normalizedBulk = labelText(ownEntry(drawing.labelTextBulkOverrides, sourceText));
       if (normalizedBulk) return normalizedBulk;
     }
 
-    return normalizeCaption(getIndividualFeatureLabel(feat));
+    return labelText(getIndividualFeatureLabel(feat));
   };
 
   // The rules a legend row of `drawing` draws, by its Python key

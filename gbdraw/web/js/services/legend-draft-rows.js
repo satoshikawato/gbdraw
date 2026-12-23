@@ -9,7 +9,7 @@
 import {
   getVisibleFeatureLegendGroup, pythonLegendKey, pythonLegendRows, pythonOrderedLegendRows, resultLegendRows
 } from './legend-svg.js';
-import { resultLegendRowContexts, resultsRuleRowKeys } from './specific-color-rules.js';
+import { resultLegendRowContexts, resultsRuleRowKeys, writtenLegendCaption } from './specific-color-rules.js';
 import { legendEntryKey } from './drawing/paint.js';
 import { refitFieldsBeforeStep } from './setting-application.js';
 /** @import { PythonLegendKey, PythonLegendRow } from './legend-svg.js' */
@@ -103,7 +103,9 @@ export const rekeyLegendRowIds = (moves) => {
 export const normalizedLegendEntries = (entries) => (
   Array.isArray(entries)
     ? entries.map((entry) => ({
-        caption: text(entry?.caption),
+        // The caption as the Result writes it (`writtenLegendCaption`): a rename's name and an editor row's name, live
+        // and in the request, also where a Session saved it raw (OV-4626).
+        caption: writtenLegendCaption(entry?.caption),
         originalCaption: entry ? legendEntryKey(entry) : '',
         color: text(entry?.color),
         xPos: Number.isFinite(Number(entry?.xPos)) ? Number(entry.xPos) : null,

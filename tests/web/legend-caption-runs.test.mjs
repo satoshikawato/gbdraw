@@ -30,7 +30,10 @@ test('a caption splits into italic runs only inside the italic subset, as Python
     ['a</i>', runs(['a</i>', 'normal'])],
     ['1 < 2', runs(['1 < 2', 'normal'])],
     ['<i>a\r</i>', runs(['<i>a\r</i>', 'normal'])],
-    ['<i>a\ud800</i>', runs(['<i>a\ud800</i>', 'normal'])]
+    // A character XML forbids reads as a space first (OV-4561): `xml_safe_text`.
+    ['<i>a\ud800</i>', runs(['a ', 'italic'])],
+    ['<i>a\u000bb</i> c\ufffe', runs(['a b', 'italic'], [' c ', 'normal'])],
+    ['a\u000c<b>', runs(['a <b>', 'normal'])]
   ];
   cases.forEach(([caption, expected]) => assert.deepEqual(legendCaptionRuns(caption), expected, JSON.stringify(caption)));
 });

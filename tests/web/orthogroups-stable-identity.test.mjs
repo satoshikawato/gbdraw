@@ -62,6 +62,7 @@ await copyModule(
 );
 // standalone-interactivity.js reads the bulk label table by own key.
 await copyModule('gbdraw/web/js/utils/own-entry.js', 'utils/own-entry.js');
+await copyModule('gbdraw/web/js/utils/xml-text.js', 'utils/xml-text.js');
 await copyModule('gbdraw/web/js/utils/reactivity.js', 'utils/reactivity.js');
 await copyModule('gbdraw/web/js/services/json-clone.js', 'services/json-clone.js');
 await copyModule('gbdraw/web/js/services/drawing/slice-handle.js', 'services/drawing/slice-handle.js');

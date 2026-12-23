@@ -31,15 +31,18 @@ from typing import Literal, TypedDict, cast, final
 
 from Bio.SeqRecord import SeqRecord
 
+from gbdraw.api.diagram import label_priority_map
 from gbdraw.api.prepared import RECORD_IDENTITY_TAG, prepared_value_identity
 from gbdraw.api.record_planning import ResolvedRecordCollection
 from gbdraw.api.request_render import load_comparison_sequence_records, resolve_request_records
 from gbdraw.api.requests import DiagramRequest, LinearDiagramRequest
 from gbdraw.contract_shapes import Shape
 from gbdraw.core.record_metadata import _iter_source_features
+from gbdraw.core.text import xml_safe_text
 from gbdraw.exceptions import ValidationError
 from gbdraw.features.ids import biological_feature_ids
 from gbdraw.features.source import FeatureIdentity, resolve_feature_identities
+from gbdraw.labels.filtering import priority_label
 from gbdraw.render.interactive_svg import CatalogSequenceRecords
 from gbdraw.session_request_codec import decode_canonical_request
 from gbdraw.web_support.feature_catalog import (
@@ -594,17 +597,18 @@ def _stored_rule_rows(value: object) -> dict[RowIdentity, MatchFeature]:
 def _rows_of(
     request_payload: Mapping[str, object] | None, resource_paths: Mapping[str, str], output_directory: str,
     stored_rows: Sequence[StoredRuleRow] | None,
-) -> tuple[dict[RowIdentity, MatchFeature], list[str]]:
-    """The rule rows and the record keys, in drawn order, of the shown Result: those of the records its request
-    draws (:func:`_rule_rows`), else its stored rows (:func:`_stored_rule_rows`); none without either."""
+) -> tuple[dict[RowIdentity, MatchFeature], list[str], DiagramRequest | None]:
+    """The rule rows and the record keys, in drawn order, of the shown Result, and its request: those of the records
+    its request draws (:func:`_rule_rows`), else its stored rows (:func:`_stored_rule_rows`, no request); none
+    without either."""
 
     if request_payload is None:
         rows = _stored_rule_rows(stored_rows)
-        return rows, list(dict.fromkeys(record_key for record_key, _feature_id in rows))
+        return rows, list(dict.fromkeys(record_key for record_key, _feature_id in rows)), None
     if stored_rows is not None:
         raise _protocol_error("Rules are read over the rows of the request or over the stored rows, not both.")
-    _request, collection = _committed_records(request_payload, resource_paths, output_directory)
-    return _rule_rows(collection), [provenance.record_identity_key for provenance in collection.provenance]
+    request, collection = _committed_records(request_payload, resource_paths, output_directory)
+    return _rule_rows(collection), [provenance.record_identity_key for provenance in collection.provenance], request
 
 
 def _identity_of(item: object, what: str) -> RowIdentity:
@@ -640,6 +644,16 @@ def _label_texts(value: object) -> dict[RowIdentity, str]:
     return texts
 
 
+def _rule_label(row: MatchFeature, shown: str, priority: Mapping[str, Sequence[str]] | None) -> str:
+    """The label a label rule reads for ``row``, which shows ``shown``: its priority label (``priority_label``, the
+    label every diagram draws) when ``shown`` is that label as drawn, else ``shown``."""
+
+    if priority is None:
+        return shown
+    label, _source = priority_label(row["type"], row["qualifiers"], priority)
+    return label if xml_safe_text(label) == shown else shown
+
+
 def evaluate_catalog_rules(
     request_payload: Mapping[str, object] | None,
     resource_paths: Mapping[str, str],
@@ -652,10 +666,12 @@ def evaluate_catalog_rules(
     """The ``rules`` of one ``kind``, in table order, that each source feature of the records the canonical request
     ``request_payload`` draws matches, drawn or not (:func:`match_rule_rows` over :func:`_rule_rows`). Without a
     request (``None``: a Result without its request) they are matched over its ``stored_rows``; with none either, the
-    rules are read, and refused as Generate refuses them, over no rows."""
+    rules are read, and refused as Generate refuses them, over no rows. Label rules read the label as the request's
+    qualifier priority names it (:func:`match_rule_rows`)."""
 
-    rows, record_keys = _rows_of(request_payload, resource_paths, output_directory, stored_rows)
-    return match_rule_rows(rows, record_keys, rules, kind, labels)
+    rows, record_keys, request = _rows_of(request_payload, resource_paths, output_directory, stored_rows)
+    priority = label_priority_map(request.options) if request is not None and kind == "label" else None
+    return match_rule_rows(rows, record_keys, rules, kind, labels, label_priority=priority)
 
 
 def match_rule_rows(
@@ -664,11 +680,16 @@ def match_rule_rows(
     rules: Sequence[ColorRuleCondition] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow],
     kind: RuleKind,
     labels: Sequence[CatalogRuleLabel] | None = None,
+    *,
+    label_priority: Mapping[str, Sequence[str]] | None = None,
 ) -> CatalogRuleMatches:
     """The ``rules`` of one ``kind``, in table order, that each rule row ``rows`` (by identity, in source order) of the
     records ``record_keys`` (in drawn order) matches, as Generate matches them (``rule_matching.evaluate_rules``), by
     identity. Label rules read the label text each feature shows: they are matched over the features ``labels``
-    names, with those texts."""
+    names. With the qualifier priority Generate names the labels from (``label_priority``, of the request), a feature
+    whose text is its priority label as drawn (not renamed or edited) is matched with that label as it is, as
+    Generate matches it (OV-4561: a row written with a character XML forbids, which the drawn text shows as a space,
+    still picks it); else, and over stored rows, with the text it shows."""
 
     if kind not in ("color", "visibility", "label"):
         raise _protocol_error("Unknown rule kind.")
@@ -680,7 +701,8 @@ def match_rule_rows(
         identities = sorted(texts, key=lambda identity: _row_index(position, identity))
         features = [MatchFeature(type=rows[identity]["type"], record=rows[identity]["record"],
                                  qualifiers=rows[identity]["qualifiers"], selector=rows[identity]["selector"],
-                                 label=texts[identity]) for identity in identities]
+                                 label=_rule_label(rows[identity], texts[identity], label_priority))
+                    for identity in identities]
     else:
         identities, features = list(rows), list(rows.values())
     result = evaluate_rules(features, list(rules), kind)
@@ -724,7 +746,7 @@ def synthesize_catalog_color_rules(
     ``request_payload`` draws, drawn or not (:func:`synthesize_rule_rows` over :func:`_rule_rows`); without a request,
     over the Result's ``stored_rows``."""
 
-    rows, _record_keys = _rows_of(request_payload, resource_paths, output_directory, stored_rows)
+    rows, _record_keys, _request = _rows_of(request_payload, resource_paths, output_directory, stored_rows)
     return synthesize_rule_rows(rows, edit)
 
 

@@ -1582,3 +1582,43 @@ test('a Circular label binding scans the whole SVG a fixed number of times for a
   assert.equal(large.groupScans, small.groupScans, 'group scans do not grow with labels');
   assert.equal(large.labelQueries, small.labelQueries, 'queries of a label\'s own element: a fixed number per label');
 });
+
+// OV-4561 (review M3): a label edit holding a character XML forbids (a pasted U+000B) shows it as the space Python
+// draws for it, so the mounted Result, a saved Session's Result and an export stay well-formed SVG. The edit keeps
+// the text the request accepts (Python reads it with the same space), so a Session v0.14.5 wrote still loads.
+const XML_FORBIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff￾￿]/u;
+test('a label edit, the label projection and a source-text record write no character XML forbids (OV-4561)', () => {
+  const featureId = 'feature:one/[a]';
+  const single = buildHarness();
+  Object.assign(single.state.labelTextScopeDialog, {
+    show: true, sourceText: 'alpha', newText: 'a\u000bb￿', labelKey: 'label-1', featureId
+  });
+  single.actions.handleLabelTextScopeChoice('single');
+  assert.equal(single.svg.querySelector('text').textContent, 'a b ');
+  assert.equal(rowOf(single.state, featureId).labelText, 'a\u000bb￿', 'the request text as before');
+
+  const all = buildHarness({ svg: new DOMParser().parseFromString(
+    '<svg><text data-label-editable="true" data-label-source-text="alpha">alpha</text></svg>', 'image/svg+xml'
+  ).documentElement });
+  Object.assign(all.state.labelTextScopeDialog, { show: true, sourceText: 'alpha', newText: 'A\u0001B', labelKey: '', featureId: '' });
+  all.actions.handleLabelTextScopeChoice('all');
+  assert.equal(all.svg.querySelector('text').textContent, 'A B');
+  assert.doesNotMatch(serializeCleanSvg(all.svg), XML_FORBIDDEN);
+
+  // A row an older Session holds: the projection shows it with the space once, and a second projection finds the
+  // label current (no rewrite, no commit).
+  const projected = buildHarness();
+  setRow(projected.state, featureId, { labelText: 'c\u000bd' });
+  projected.actions.reconcileLabelOverrides();
+  assert.equal(projected.svg.querySelector('text').textContent, 'c d');
+  const commits = projected.mutations.commit;
+  projected.actions.reconcileLabelOverrides();
+  assert.equal(projected.mutations.commit, commits, 'the label already shows the text');
+
+  // A source-text record read from such a row is written as the label shows its source text.
+  const recorded = new DOMParser().parseFromString(
+    `<svg><text data-label-feature-id="fa">x</text></svg>`, 'image/svg+xml'
+  ).documentElement;
+  recordLabelSourceTexts(recorded, new Map([['fa', 'e\u000bf']]));
+  assert.equal(recorded.querySelector('text').getAttribute(LABEL_SOURCE_TEXT_ATTRIBUTE), 'e f');
+});

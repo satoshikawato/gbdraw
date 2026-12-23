@@ -38,6 +38,7 @@ await copyModule('gbdraw/web/js/services/losat-normalization.js', 'services/losa
 // losat-normalization.js reads the comparison settings from the generated request description.
 await copyModule('gbdraw/web/js/contracts/request-shape.generated.js', 'contracts/request-shape.generated.js');
 await copyModule('gbdraw/web/js/utils/contract-shape.js', 'utils/contract-shape.js');
+await copyModule('gbdraw/web/js/utils/xml-text.js', 'utils/xml-text.js');
 await copyModule('gbdraw/web/js/utils/field-reading.js', 'utils/field-reading.js');
 await copyModule('gbdraw/web/js/services/feature-dom.js', 'services/feature-dom.js');
 await copyModule('gbdraw/web/js/services/legend-svg.js', 'services/legend-svg.js');

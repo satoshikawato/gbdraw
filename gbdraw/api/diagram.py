@@ -205,6 +205,7 @@ from gbdraw.labels.circular_fit import (
 )
 from gbdraw.labels.filtering import (
     DERIVED_LABEL_FILTERING_KEYS,
+    label_filter_maps,
     read_filter_list_file,
     read_label_override_file,
     read_qualifier_priority_file,
@@ -4609,6 +4610,20 @@ def _linear_builder_options(
     if isinstance(options, LinearDiagramOptions):
         return resolve_linear_diagram_options(options)
     raise ValidationError("options must be LinearDiagramOptions.")
+
+
+def label_priority_map(options: CircularDiagramOptions | LinearDiagramOptions) -> Mapping[str, Sequence[str]]:
+    """The qualifier priority, by feature type, that a diagram of ``options`` names its labels from: the
+    ``priority_map`` of ``labels.filtering`` (:func:`label_filter_maps`) of the config its builder resolves
+    (:func:`_resolve_diagram_options_config` over the mode's builder options). A type it does not name takes
+    ``DEFAULT_LABEL_PRIORITY`` (:func:`priority_label`)."""
+
+    builder = (
+        _linear_builder_options(options) if isinstance(options, LinearDiagramOptions)
+        else _circular_builder_options(options)
+    )
+    filtering = label_filter_maps(_resolve_diagram_options_config(builder).labels.filtering.as_dict())
+    return cast("Mapping[str, Sequence[str]]", filtering["priority_map"])
 
 
 def build_circular_diagram(

@@ -34,7 +34,10 @@ import {
   setLegendStroke
 } from '../../services/drawing/paint.js';
 import { displayedLegendRowContext, displayedRuleFills } from '../../services/feature-visibility.js';
-import { colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, drawsAsTypeColor, groupLegendRowKeys, joinedGroupColor, joinedRuleColor, otherFeatureRowKey, reviseLegendRowRules } from '../../services/specific-color-rules.js';
+import {
+  colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, drawsAsTypeColor, groupLegendRowKeys, joinedGroupColor, joinedRuleColor,
+  otherFeatureRowKey, reviseLegendRowRules, writtenLegendCaption
+} from '../../services/specific-color-rules.js';
 import { drawnBlockStrokeElement, featureStrokeElements } from '../../services/feature-dom.js';
 import { pythonDrawnAttribute } from '../../services/result-paint-bases.js';
 import {
@@ -456,8 +459,9 @@ export const createFeatureColorActions = ({
   const commitRuleWrite = (build, label, options) => commitSpecificRules(build, label, { ...options, joinsOpenStep: true });
   /** @param {ColorFeature} feature */
   const getEffectiveLegendCaption = (feature) => effectiveLegendCaptions()(feature);
-  /** @param {unknown} value */
-  const normalizeCaption = (value) => String(value || '').trim();
+  // A caption as the Result writes it, '' when blank (`writtenLegendCaption`): a typed name, a rename and the
+  // rows it names are checked and committed in that one reading (OV-4616, OV-4626).
+  const normalizeCaption = writtenLegendCaption;
   /** @param {unknown} value */
   const normalizeCaptionKey = (value) => normalizeCaption(value).toLowerCase();
   /** @param {unknown} left @param {unknown} right */
@@ -1110,6 +1114,8 @@ export const createFeatureColorActions = ({
       clearLegendRenameDialog(drawing, { restoreInput: true });
       return;
     }
+    // The rename goes on as the Result writes the name (OV-4626): its dialogs show it and its commit writes it.
+    request.newCaption = newCaption;
 
     const currentColor =
       resolveColorToHex(request.currentColor) ||
