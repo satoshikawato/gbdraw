@@ -459,6 +459,79 @@ test('OV-4537: a Session 40-44 with schema 1 bindings that binds adopted compari
   }
 });
 
+// OV-4611: no released writer gave a Session 40-51 the retired comparison fields or a comparison file binding that
+// Save refuses (`comparisonAuthorityFaults`). Load drops each one it finds with a row, as it drops the adopted
+// comparisons above, and never ends in an error with no recognized cause.
+test('OV-4611: a Session 40-51 that holds a retired comparison field or an unusable comparison binding loads without it, listed', async () => {
+  const field = ['Session file: 1 field could not be read and was left out.'];
+  const entry = ['Input files: 1 saved entry could not be read and was dropped.'];
+  for (const [name, configAt] of [
+    ['cli-linear-tables.v40.gbdraw-session.json.gz', 'config'],
+    ['cli-linear-tables.v41.gbdraw-session.json.gz', 'config'],
+    ['web-losat-ring-copies.v50.gbdraw-session.json.gz', 'modes.linear.config']
+  ]) {
+    const config = (session) => configAt.split('.').reduce((holder, key) => (holder[key] ??= {}), session);
+    for (const [edit, row, lines] of [
+      [(session) => { config(session).blastSource = 'x'; }, `session-field-dropped ${configAt}.blastSource`, field],
+      [(session) => { config(session).adv = { ...config(session).adv, blastSource: 'x' }; }, `session-field-dropped ${configAt}.adv.blastSource`, field],
+      [(session) => { session.ui.blastSource = 'x'; }, 'session-field-dropped ui.blastSource', field],
+      [(session) => { session.webFiles.bindings.linearSeqs[0].blast = null; }, 'session-field-dropped webFiles.bindings.linearSeqs[0].blast', field],
+      [(session) => { session.webFiles.bindings.linearSeqs[0].losat_filename = 'a.tsv'; }, 'session-field-dropped webFiles.bindings.linearSeqs[0].losat_filename', field],
+      [(session) => { session.webFiles.linearRecordMetadata = [{ losatFilename: 'a' }]; }, 'session-field-dropped webFiles.linearRecordMetadata[0].losatFilename', field],
+      [(session) => { session.webFiles.bindings.linearComparisons = {}; }, 'session-field-dropped webFiles.bindings.linearComparisons', field],
+      [(session) => { session.webFiles.bindings.linearComparisons = [{ id: 'e1', file: null }]; }, 'file-entry-dropped webFiles.bindings.linearComparisons[0]', entry]
+    ]) {
+      const session = fixture(name);
+      edit(session);
+      /** @type {string[]} */
+      const dialogs = [];
+      const result = await importSession(await input(session), {
+        transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+      });
+      assert.ok(['ok', 'legacy'].includes(result.status), `${name} ${row}: ${JSON.stringify(result.error)}`);
+      assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`), [row], name);
+      assert.deepEqual(dialogs, lines, `${name} ${row}`);
+    }
+  }
+  // A Session 42's comparison file binding of its plan edge is read as written; an active edge whose binding the file
+  // lacks loads with no file and none active, as a binding Load cannot read leaves it (OV-899).
+  const q42 = () => fixture('q-frame-main-web-upload.v42.gbdraw-session.json.gz');
+  const edges = () => modeDrawing(state, 'linear').linearComparisonPlan.edges.map(({ file, fileActive }) => ({ file: Boolean(file), fileActive }));
+  assert.deepEqual(await load(q42()), []);
+  assert.deepEqual(edges(), [{ file: true, fileActive: true }]);
+  const unbound = q42();
+  unbound.webFiles.bindings.linearComparisons = [];
+  assert.deepEqual(await load(unbound), []);
+  assert.deepEqual(edges(), [{ file: false, fileActive: false }]);
+  // A Session 51 drawing holds its draft and bindings at its own top level: the same values are dropped there.
+  await load(fixture('cli-linear-tables.v41.gbdraw-session.json.gz'));
+  const saved51 = await saved();
+  for (const [edit, row, lines] of [
+    [(drawing) => { drawing.config.blastSource = 'x'; }, 'session-field-dropped drawings[0].config.blastSource', field],
+    [(drawing) => { drawing.ui.blastSource = 'x'; }, 'session-field-dropped drawings[0].ui.blastSource', field],
+    [(drawing) => { drawing.config.linearRecordLayout = { ...drawing.config.linearRecordLayout, comparisons: [] }; },
+      'session-field-dropped drawings[0].config.linearRecordLayout.comparisons', field],
+    [(drawing) => { drawing.webFiles.bindings.linearSeqs[0].losat_filename = 'a.tsv'; },
+      'session-field-dropped drawings[0].webFiles.bindings.linearSeqs[0].losat_filename', field],
+    [(drawing) => { drawing.webFiles.linearRecordMetadata = [{ losat_filename: 'a' }]; },
+      'session-field-dropped drawings[0].webFiles.linearRecordMetadata[0].losat_filename', field],
+    [(drawing) => { drawing.webFiles.bindings.linearComparisons = {}; }, 'session-field-dropped drawings[0].webFiles.bindings.linearComparisons', field],
+    [(drawing) => { drawing.webFiles.bindings.linearComparisons = [{ id: 'e1', file: null }]; },
+      'file-entry-dropped drawings[0].webFiles.bindings.linearComparisons[0]', entry]
+  ]) {
+    const session = structuredClone(saved51);
+    edit(session.drawings[0]);
+    /** @type {string[]} */
+    const dialogs = [];
+    const result = await importSession(await input(session), {
+      transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+    });
+    assert.ok(['ok', 'legacy'].includes(result.status), `${row}: ${JSON.stringify(result.error)}`);
+    assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`), [row]);
+    assert.deepEqual(dialogs, lines, row);
+  }
+});
+
 // OV-4538: a Session 31-44 without a draft holds no series; Python projects them from its request. A ring whose
 // table Load could not read is named at the file's own place of that table, not at a series place the file lacks,
 // and the dialog keeps its comparison-series line with the ring's own label (its file name; OV-4610).
