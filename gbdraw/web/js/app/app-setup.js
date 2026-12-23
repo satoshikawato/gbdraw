@@ -2193,7 +2193,7 @@ export const createAppSetup = () => {
     onMounted,
     legendActions,
     featureActions,
-    evaluateRules: evaluateCatalogRules,
+    checkWhitelist: rulePreparation.checkWhitelist,
     legendLayout,
     resultsManager,
     runLabelReflow,

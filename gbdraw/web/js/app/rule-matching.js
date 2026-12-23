@@ -16,7 +16,7 @@ import {
 /** @import { RequestProgress } from '../services/diagram-generation.js' */
 /** @import { FeatureVisibilityRule } from '../services/feature-visibility.js' */
 /** @import { CatalogRuleRows, CatalogRulesPayload, ColorSynthesisPayload } from '../services/diagram-worker-protocol.js' */
-/** @import { CatalogColorEdit, CatalogRuleLabel, CatalogRuleMatches, ColorRuleCondition, FeatureSequenceInput, JoinedLegendRow, LabelRuleRow, SynthesizedColorRules } from '../contracts/rule-synthesis.generated.js' */
+/** @import { CatalogColorEdit, CatalogRuleLabel, CatalogRuleMatches, ColorRuleCondition, FeatureSequenceInput, JoinedLegendRow, LabelRuleRow, SynthesizedColorRules, WhitelistFileRow } from '../contracts/rule-synthesis.generated.js' */
 
 /**
  * The values a feature of feature catalog 5 was drawn with (`null` once unknown).
@@ -310,6 +310,9 @@ const acceptedIn = (validated) => (/** @type {Partial<SpecificColorRule>} */ rul
  *   request or the stored rows of a Result without one (`labelRuleWinners`); null with neither.
  * @property {(group: GroupColorEdit, rules: readonly SpecificColorRule[]) => Promise<SynthesizedColorRules>} synthesizeGroup
  *   Python's rules for coloring `group.features` as one group over the rule table `rules` and the whole catalog.
+ * @property {(rules: readonly WhitelistFileRow[]) => Promise<CatalogRuleMatches>} checkWhitelist
+ *   Python's check of Label whitelist rows as Generate compiles them, over no rows (kind `whitelist`): it matches
+ *   nothing, and a refusal names the `line` of the row it refuses. The editor and the file import ask it (OV-4622).
  * @property {() => RuleInputsSnapshot} snapshot The inputs the matches depend on.
  * @property {(before: RuleInputsSnapshot) => boolean} isCurrent Whether `before` is still the current inputs.
  * @property {() => boolean | Promise<boolean>} visibilityTableRejected Whether Generate rejects the visibility rule
@@ -584,6 +587,7 @@ export const createRulePreparation = ({
   return {
     prepare, retain, prepareDrawn, isPrepared, prepareCandidate, synthesizeGroup, snapshot,
     labelWinners: (rules, targets) => labelRuleWinners(evaluate, rowsResults(), rules, targets),
+    checkWhitelist: (rules) => evaluate({ canonicalRequest: null, kind: 'whitelist', rules }),
     isCurrent, visibilityTableRejected: visibilityVerdict.rejected, pending
   };
 };

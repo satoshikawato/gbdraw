@@ -41,7 +41,7 @@ const port = () => new Proxy({}, { get: () => () => {} });
 let inputs = 0;
 const owner = { calls: 0, outcome: /** @type {number | false} */ (false), error: null, removal: async () => true };
 const imports = createAuxiliaryFileImports((target) => target, state.inputFiles);
-// Python's rule check (`evaluateCatalogRules`): it records each request and refuses with `python.refusal` when one is set.
+// Python's whitelist check (`checkWhitelist`): it records the rows of each request and refuses with `python.refusal` when one is set.
 const python = { requests: /** @type {unknown[]} */ ([]), refusal: /** @type {unknown} */ (null) };
 const {
   importAuxiliaryTable, canRetryAuxiliaryImportFailure, retryAuxiliaryImportFailure, auxiliaryImportFailureOnArrival
@@ -60,10 +60,10 @@ const {
   },
   nextTick: async () => {},
   onMounted: () => {},
-  evaluateRules: async (request) => {
-    python.requests.push(request);
+  checkWhitelist: async (rules) => {
+    python.requests.push(rules);
     if (python.refusal) throw python.refusal;
-    return { matches: [], winners: [], priorities: [] };
+    return { records: [] };
   },
   legendActions: port(),
   // The owner retries while another auxiliary file changes the rule inputs
@@ -141,10 +141,10 @@ test('a Whitelist file whose keyword regex Python refuses is refused at import w
   python.refusal = { code: 'REGEX_SYNTAX', context: { row: 3 }, operation: 'evaluateRules', stage: 'rule-validation' };
   const bad = { name: 'whitelist.tsv', size: 1, text: async () => '# note\nCDS\tproduct\tdnaA\ntRNA\tgene\t(?<g>x)\n' };
   assert.equal(await importAuxiliaryTable('whitelist', bad), false);
-  assert.deepEqual(python.requests, [{ canonicalRequest: null, kind: 'whitelist', rules: [
+  assert.deepEqual(python.requests, [[
     { featureType: 'CDS', qualifier: 'product', keyword: 'dnaA', line: 2 },
     { featureType: 'tRNA', qualifier: 'gene', keyword: '(?<g>x)', line: 3 }
-  ] }]);
+  ]]);
   assert.deepEqual({ code: state.errorLog.value?.code, row: state.errorLog.value?.context?.row, card: card('whitelist'),
     rows: drawing.manualWhitelist, retry: canRetryAuxiliaryImportFailure.value },
   { code: 'REGEX_SYNTAX', row: 3, card: null, rows: before, retry: true });

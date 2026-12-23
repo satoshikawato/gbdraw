@@ -1,7 +1,7 @@
 // @ts-check
 /** @import { DrawingState, WebState } from '../state.js' */
 /** @import { MountedResultContext, MountedResultContextOptions } from './preview-runtime.js' */
-/** @import { RulePreparation, RulePreparationOptions } from './rule-matching.js' */
+/** @import { RulePreparation } from './rule-matching.js' */
 /** @import { UserFacingError } from '../utils/error-normalization.js' */
 import { diagnosticError, normalizeUserFacingError } from '../utils/error-normalization.js';
 import {
@@ -105,8 +105,8 @@ export const createAuxiliaryFileImports = (reactive, store) => {
  *   importSpecificRules: (text: string, options?: { drawing?: DrawingState, isCurrent?: () => boolean }) => Promise<number | false>,
  *   removeImportedSpecificRules: (drawing: DrawingState) => Promise<unknown>
  * }} featureActions The feature editor's label reaction and the rule owner's import of a rules TSV and its Remove.
- * @property {RulePreparationOptions['evaluate']} evaluateRules Python's rule evaluation (R7), which decides the
- *   keyword regexes of a Whitelist file at its import.
+ * @property {RulePreparation['checkWhitelist']} checkWhitelist Python's check of Label whitelist rows (R7), which
+ *   decides the keyword regexes of a Whitelist file at its import.
  * @property {{ refreshDiagramDragAffordances: () => void }} legendLayout
  *   The Legend layout owner's drag affordances.
  * @property {{
@@ -209,7 +209,7 @@ export const setupWatchers = ({
   onMounted,
   legendActions,
   featureActions,
-  evaluateRules,
+  checkWhitelist,
   legendLayout,
   resultsManager,
   runLabelReflow,
@@ -469,7 +469,7 @@ export const setupWatchers = ({
     whitelist: tableImport(parseWhitelistRules, (drawing, { rules }) => {
       removeImport.whitelist(drawing);
       replaceWhitelistRules(drawing.slices.labelTables, [...drawing.manualWhitelist, ...markedRows(rules, 'whitelist')]);
-    }, ({ checked }) => evaluateRules({ canonicalRequest: null, kind: 'whitelist', rules: checked })),
+    }, ({ checked }) => checkWhitelist(checked)),
     blacklist: tableImport(parseBlacklistWords, (drawing, { words }) => {
       removeImport.blacklist(drawing);
       const { text, imported } = withImportedBlacklistWords(drawing.manualBlacklist.value, words);

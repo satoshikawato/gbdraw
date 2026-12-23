@@ -48,8 +48,9 @@ class LabelRuleRow(TypedDict):
 
 
 class WhitelistFileRow(TypedDict):
-    """A Label whitelist row as the Web read it from a file: its cells and its
-    1-based file line, which a refusal names as the command line does."""
+    """A Label whitelist row as the Web sends it to the check: its cells and its
+    1-based line, which a refusal names: the file line of a row read from a
+    file, as the command line names it, or the table row of an editor row."""
 
     featureType: str
     qualifier: str

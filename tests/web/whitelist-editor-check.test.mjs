@@ -3,13 +3,15 @@ import { test } from 'node:test';
 import { createFeatureRuleActions } from '../../gbdraw/web/js/app/feature-editor/rule-actions.js';
 import { loadPageVue } from './helpers/vue-runtime.mjs';
 import { withDrawings } from './helpers/drawing-state.mjs';
-import { storedRowRulesOver } from './helpers/python-evaluator.mjs';
+import { createRulePreparation } from '../../gbdraw/web/js/app/rule-matching.js';
+import { catalogRulesOver } from './helpers/python-evaluator.mjs';
 
 const { ref, computed, reactive } = loadPageVue();
 
 // OV-4622: a Label whitelist row typed or edited in the editor is read by
-// Python (`evaluateCatalogRules`, kind `whitelist`, over no rows) as the file import reads a file's
-// rows, each named by its row in the table; a refusal shows Python's error and
+// Python (the rule preparation's `checkWhitelist`: `evaluateCatalogRules`, kind
+// `whitelist`, over no rows) as the file import reads a file's rows, each named
+// by its row in the table; a refusal shows Python's error and
 // the row stays, as Generate refuses it; a table Python takes clears it.
 test('the Label whitelist editor asks Python and shows its refusal with the table row', async () => {
   const sent = [];
@@ -20,7 +22,10 @@ test('the Label whitelist editor asks Python and shows its refusal with the tabl
   });
   const actions = createFeatureRuleActions({
     state, ref, computed, isRuleInputCurrent: () => true, projectPaletteAndRules: () => true,
-    evaluateRules: async (payload) => { sent.push(payload); return storedRowRulesOver(payload); }
+    checkWhitelist: createRulePreparation({
+      state, committedRequest: () => null, synthesize: async () => { throw new Error('not asked'); },
+      evaluate: async (payload) => { sent.push(payload); return catalogRulesOver(() => [], { webErrors: true })(payload); }
+    }).checkWhitelist
   });
   await actions.setWhitelistRuleField(state.manualWhitelist[1], 'key', '(?<g>trn)');
   assert.equal(state.manualWhitelist[1].key, '(?<g>trn)', 'the typed row stays');

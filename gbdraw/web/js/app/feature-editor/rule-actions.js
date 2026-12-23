@@ -140,6 +140,8 @@ import {
  *   The rule preparation's preparation of the candidate rules a commit admits.
  * @property {import('../rule-matching.js').RulePreparation['synthesizeGroup']} synthesizeGroupRules
  *   Python's rules for coloring a group edit's features as one group.
+ * @property {import('../rule-matching.js').RulePreparation['checkWhitelist']} checkWhitelist
+ *   Python's check of the Label whitelist (R7): an edit of the table asks it to read the table.
  * @property {RuleWriteStep} runUndoable History's undoable step.
  * @property {RuleWriteStep} runUndoableCheckpoint
  *   History's undoable step that stores a checkpoint of the Result.
@@ -488,8 +490,55 @@ const otherLegendRowTypeOf = (state) => (/** @type {PythonLegendKey} */ key) => 
   drawnRuleMatches(displayedLegendRowContext(state, state.activeDrawing())).rows.otherRowType(key)
 );
 
+// OV-4622: Python reads the keyword regexes of the Label whitelist as Generate
+// compiles them. An edit sends the drawing's rows, each named by its table row;
+// a refusal shows Python's error and the row stays (Generate refuses it too); a
+// table Python takes clears that refusal. The editor's actions ask, not a
+// watcher, so a Session Load sends no request (D-97).
+/**
+ * @param {FeatureRuleActionsOptions['state']} state
+ * @param {FeatureRuleActionsOptions['checkWhitelist']} checkWhitelist
+ */
+const createWhitelistEdit = (state, checkWhitelist) => {
+  let run = 0;
+  /** @type {unknown} */
+  let shownRefusal = null;
+  /** @param {DrawingState} drawing */
+  const check = async (drawing) => {
+    const check = ++run;
+    const rules = drawing.manualWhitelist.map(({ feat, qual, key }, index) => (
+      { featureType: feat, qualifier: qual, keyword: key, line: index + 1 }));
+    /** @type {{ cause: unknown } | null} */
+    let refusal = null;
+    try {
+      await checkWhitelist(rules);
+    } catch (cause) {
+      refusal = { cause };
+    }
+    if (check !== run || state.activeDrawing() !== drawing) return;
+    if (refusal) {
+      // The error log holds a reactive copy; the check compares with it.
+      state.errorLog.value = normalizeUserFacingError(/** @type {Error} */ (refusal.cause), { operation: 'evaluateRules', stage: 'rule-validation' });
+      shownRefusal = state.errorLog.value;
+    } else {
+      if (shownRefusal && state.errorLog.value === shownRefusal) state.errorLog.value = null;
+      shownRefusal = null;
+    }
+  };
+  // An edit of the active drawing's whitelist through its slice writer; a
+  // Session operation in progress blocks it (its notice is returned).
+  /** @param {(tables: DrawingState['slices']['labelTables']) => void} write */
+  return (write) => {
+    const drawing = state.activeDrawing();
+    const busy = state.sessionOperationAvailability();
+    if (busy) return busy;
+    write(drawing.slices.labelTables);
+    return check(drawing);
+  };
+};
+
 /** @param {FeatureRuleActionsOptions} options */
-export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, moveLegendRecords, isRuleInputCurrent, snapshotRuleInputs, isRulePrepared, prepareRuleCandidate, synthesizeGroupRules, runUndoable, runUndoableCheckpoint, projectPaletteAndRules, ports, editDefaultColors, getCommittedRequest = () => null, ref, computed, watch, isPatternEditAvailable = () => true, askChoice = async () => 'cancel', showNotice = () => {}, revealSetting = (setting) => setting.focus() }) => {
+export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, moveLegendRecords, isRuleInputCurrent, snapshotRuleInputs, isRulePrepared, prepareRuleCandidate, synthesizeGroupRules, checkWhitelist, runUndoable, runUndoableCheckpoint, projectPaletteAndRules, ports, editDefaultColors, getCommittedRequest = () => null, ref, computed, watch, isPatternEditAvailable = () => true, askChoice = async () => 'cancel', showNotice = () => {}, revealSetting = (setting) => setting.focus() }) => {
   const {
     newColorFeat,
     newColorVal,
@@ -1202,25 +1251,15 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     if (busy) return busy;
     addWhitelistRules(drawing.slices.labelTables, [{ feat: 'CDS', qual: 'product', key: '' }]);
   };
+  const editWhitelist = createWhitelistEdit(state, checkWhitelist);
   /**
    * @param {Readonly<StoredWhitelistRule>} rule A row of the drawing's whitelist.
    * @param {'feat' | 'qual' | 'key'} field
    * @param {string} value
    */
-  const setWhitelistRuleField = (rule, field, value) => {
-    const drawing = state.activeDrawing();
-    const busy = state.sessionOperationAvailability();
-    if (busy) return busy;
-    setDrawingWhitelistRuleField(drawing.slices.labelTables, rule, field, value);
-    return undefined;
-  };
+  const setWhitelistRuleField = (rule, field, value) => editWhitelist((tables) => setDrawingWhitelistRuleField(tables, rule, field, value));
   /** @param {number} index */
-  const removeWhitelistRule = (index) => {
-    const drawing = state.activeDrawing();
-    const busy = state.sessionOperationAvailability();
-    if (busy) return busy;
-    removeDrawingWhitelistRule(drawing.slices.labelTables, index);
-  };
+  const removeWhitelistRule = (index) => editWhitelist((tables) => removeDrawingWhitelistRule(tables, index));
   /** @param {number} index */
   const removePriorityRule = (index) => {
     const drawing = state.activeDrawing();
