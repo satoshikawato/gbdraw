@@ -3409,7 +3409,7 @@ export const createAppSetup = () => {
     linearSourceGroups, linearSourceRemovalDialog, linearSourceRemovalReturnFocus, sessionOperationAvailability,
     shownDrawingOfMode, runUndoable: history.runUndoable, removeLinearSource, askLinearFileRemoval
   });
-  const { replaceLinearSourceFile, setLinearSeqPrimaryFile } = createLinearSourceFileReplacement({
+  const { replaceLinearSourceFile, setLinearSeqPrimaryFile, addLinearSourceFiles } = createLinearSourceFileReplacement({
     state, shownAction, runUndoable: history.runUndoable, pendingDiscoveryOf, applyLinearSeqMutation, askLinearFileRemoval, sourceReplacementRetiresPresentation
   });
   const { applyInputReplacementToDrawings, askScope } = createInputReplacementPorts({
@@ -3885,6 +3885,7 @@ export const createAppSetup = () => {
     linearRecordRowFor: shownLinearRecordRowFor,
     linearReorderNotice,
     addLinearSeq,
+    addLinearSourceFiles,
     removeLastLinearSeq,
     requestLinearSourceRemoval,
     applyLinearSourceRemoval,
