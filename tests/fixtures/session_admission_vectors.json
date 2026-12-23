@@ -6107,6 +6107,25 @@
    ]
   },
   {
+   "id": "s51-project-web-files-not-object",
+   "finding": "OV-4613: a Session 51 project's ui and webFiles hold only the project fields (SessionProjectUi, SessionProjectWebFiles); no writer writes another",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/webFiles",
+     "value": 5
+    }
+   ],
+   "python": "refuse",
+   "web": "repaired",
+   "note": "A project webFiles that is not an object: Load drops it with a row.",
+   "pythonMessage": "ui and webFiles must be objects",
+   "webRepairs": [
+    "session-field-dropped@webFiles"
+   ]
+  },
+  {
    "id": "s51-adopted-comparisons",
    "finding": "OV-3826: the comparisons a Session 51 Linear drawing's draft adopted from its committed request (webFiles.bindings.linearCanonicalComparisons, written by the Web's Save)",
    "base": "web-51-losatp",
