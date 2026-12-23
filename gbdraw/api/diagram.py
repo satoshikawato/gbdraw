@@ -269,7 +269,7 @@ from gbdraw.layout.record_units import circle_units, record_units
 from gbdraw.layout.similarity_alignment import SimilarityAlignmentPlan
 from gbdraw.layout.spatial import Aabb
 from gbdraw.legend.row_facts import LegendRowFacts, attach_legend_row_facts
-from gbdraw.legend.sources import LegendSources
+from gbdraw.legend.sources import LegendSources, drawn_dinucleotide_series
 from gbdraw.legend.table import (
     DrawnLegendName,
     LegendTable,
@@ -315,6 +315,7 @@ from gbdraw.render.groups.circular.definition import (
 )
 from gbdraw.render.groups.circular.legend import circular_legend_content
 from gbdraw.render.groups.linear.plot_title import plot_title_content as linear_plot_title_content
+from gbdraw.render.numeric_series import RecordSeriesFrames, left_out_dinucleotide_series
 from gbdraw.render.track_slot_metadata import CircularTrackSlotRecord, attach_track_slot_geometry
 from gbdraw.render_stages import render_stage
 from gbdraw.svg.elements import Group
@@ -339,7 +340,6 @@ from gbdraw.diagrams.feature_density import (
 )
 from gbdraw.tracks.parsing import (
     feature_density_slot_id,
-    slot_dinucleotide,
     with_feature_density_slots,
 )
 
@@ -597,17 +597,17 @@ def _circular_slots_define_renderer(
     return any(str(slot.renderer) == renderer for slot in (slots or []))
 
 
-def _dinucleotides_from_circular_slots(
-    slots: Sequence[CircularTrackSlot] | None,
-    *,
-    default_nt: str,
+def _requested_dinucleotides(
+    slots: Sequence[CircularTrackSlot] | None, cfg: GbdrawConfig, dinucleotide: str
 ) -> set[str]:
-    nts: set[str] = set()
-    for slot in slots or []:
-        if not slot.enabled or str(slot.renderer) not in {"dinucleotide_content", "dinucleotide_skew"}:
-            continue
-        nts.add(slot_dinucleotide(slot.params, default_nt))
-    return nts
+    """The dinucleotides a Circular record's GC frames are computed for: those of the series its tracks draw
+    (``drawn_dinucleotide_series``, the rule the Legend reads), with GC content and GC skew switched on as
+    configured."""
+
+    series = drawn_dinucleotide_series(
+        slots, show_gc=bool(cfg.canvas.show_gc), show_skew=bool(cfg.canvas.show_skew), dinucleotide=str(dinucleotide)
+    )
+    return {nt for _kind, nt in series}
 
 
 def _parse_linear_track_slot_inputs(
@@ -3312,18 +3312,11 @@ def _circular_record_frames(
 
     cfg, context, tracks = stack.cfg, checked.context, stack.tracks
     window, step = windows.window, windows.step
-    # Circular drawing expects precomputed dinucleotide dataframes, but only when needed.
-    if tracks.slots is not None:
-        requested_nts = _dinucleotides_from_circular_slots(
-            tracks.slots,
-            default_nt=inputs.dinucleotide,
-        )
-    else:
-        requested_nts = {str(inputs.dinucleotide).upper()} if (cfg.canvas.show_gc or cfg.canvas.show_skew) else set()
+    requested_nts = _requested_dinucleotides(tracks.slots, cfg, inputs.dinucleotide)
     record_transform = bind_record_transforms(
         [gb_record], None if context.record_transform is None else [context.record_transform]
     )[0]
-    gc_df, dinucleotide_dataframes = _circular_gc_frames(
+    gc_df, dinucleotide_dataframes = context.precomputed_gc_frames or _circular_gc_frames(
         gb_record,
         dinucleotide=str(inputs.dinucleotide),
         window=int(window),
@@ -3723,12 +3716,14 @@ class _CircularGrid(NamedTuple):
 
 
 class _CircularGridLegend(NamedTuple):
-    """The shared Legend of a Multi-Record Canvas, and the name it gives each similarity ring."""
+    """The shared Legend of a Multi-Record Canvas, the name it gives each similarity ring, and each record's GC
+    frames, which it reads to leave out the GC series that draw nothing and each record then draws with."""
 
     canvas_config: CircularCanvasConfigurator
     sources: LegendSources
     table: LegendTable
     ring_names: dict[int, DrawnLegendName]
+    gc_frames: tuple[tuple[DataFrame, dict[str, DataFrame]], ...]
 
 
 class _CircularGridDrawings(NamedTuple):
@@ -3959,11 +3954,22 @@ def _circular_grid_legend(grid: _CircularGrid) -> _CircularGridLegend:
     feature_config = _feature_configurator(
         inputs, grid.features, profile, legend_canvas_config, grid.records.record_features
     )
+    gc_frames = _circular_grid_gc_frames(grid)
     legend_sources = LegendSources.of(
         feature_config,
         gc_config,
         skew_config,
         feature_density_legend(grid.feature_density[0] if grid.feature_density else None, profile),
+        left_out=left_out_dinucleotide_series(
+            circular_legend_slot_sources(tracks.slots, tracks.axis_index),
+            # Each record of a Multi-Record Canvas draws about its own windows.
+            [RecordSeriesFrames(frames, None) for _gc_df, frames in gc_frames],
+            show_gc=profile.show_gc,
+            show_skew=profile.show_skew,
+            gc_config=gc_config,
+            skew_config=skew_config,
+            legend_position=legend_canvas_config.legend_position,
+        ),
     )
     legend_table, ring_names = _canvas_legend_table_and_ring_names(
         grid.records.records,
@@ -3977,12 +3983,33 @@ def _circular_grid_legend(grid: _CircularGrid) -> _CircularGridLegend:
         conservation_legend=grid.conservation.legend,
         conservation_min_identity=float(grid.thresholds.identity),
     )
-    return _CircularGridLegend(legend_canvas_config, legend_sources, legend_table, ring_names)
+    return _CircularGridLegend(legend_canvas_config, legend_sources, legend_table, ring_names, gc_frames)
+
+
+def _circular_grid_gc_frames(grid: _CircularGrid) -> tuple[tuple[DataFrame, dict[str, DataFrame]], ...]:
+    """Each record's GC frames (``_circular_gc_frames``) at its own window, computed once: the shared Legend reads
+    them, and each record draws with them (``CircularRecordContext.precomputed_gc_frames``)."""
+
+    inputs = grid.inputs
+    requested_nts = _requested_dinucleotides(grid.tracks.slots, grid.cfg, inputs.dinucleotide)
+    transforms = bind_record_transforms(grid.records.records, grid.records.transforms)
+    return tuple(
+        _circular_gc_frames(
+            record,
+            dinucleotide=str(inputs.dinucleotide),
+            window=window,
+            step=step,
+            nts=requested_nts,
+            circular=transform.is_circular,
+        )
+        for record, transform in zip(grid.records.records, transforms)
+        for window, step in [_resolve_circular_window_step(record, grid.cfg, window=inputs.window, step=inputs.step)]
+    )
 
 
 def _grid_record_drawing(
     grid: _CircularGrid,
-    ring_names: Mapping[int, DrawnLegendName],
+    legend: _CircularGridLegend,
     record_index: int,
     scaled_cfg: GbdrawConfig,
     definition_group_id: str | None,
@@ -4045,7 +4072,8 @@ def _grid_record_drawing(
                 tracks.available_depth_track_count if grid.depth_data is not None else None
             ),
             precomputed_conservation_tracks=record_conservation_tracks,
-            conservation_ring_names=ring_names,
+            precomputed_gc_frames=legend.gc_frames[record_index],
+            conservation_ring_names=legend.ring_names,
             feature_density=grid.feature_density[record_index],
             record_transform=(records.transforms[record_index] if records.transforms is not None else None),
             record_presentation=(
@@ -4055,7 +4083,7 @@ def _grid_record_drawing(
     )
 
 
-def _assemble_grid_records(grid: _CircularGrid, ring_names: Mapping[int, DrawnLegendName]) -> _CircularGridDrawings:
+def _assemble_grid_records(grid: _CircularGrid, legend: _CircularGridLegend) -> _CircularGridDrawings:
     """Assemble each record of the canvas; a record ID that several records share names their definitions apart."""
 
     records = grid.records.records
@@ -4079,7 +4107,7 @@ def _assemble_grid_records(grid: _CircularGrid, ring_names: Mapping[int, DrawnLe
             else None
         )
         result = _require_circular_assembly_result(
-            _grid_record_drawing(grid, ring_names, record_index, scaled_cfg, definition_group_id)
+            _grid_record_drawing(grid, legend, record_index, scaled_cfg, definition_group_id)
         )
         record_results.append(result)
         for record_payload in result.track_slot_geometry["records"]:
@@ -4283,7 +4311,7 @@ def assemble_circular_diagram_from_records(
         return _assemble_one_circle(records, inputs, layout, _record_transforms, _record_presentations)
     grid = _plan_circular_grid(cfg, records, inputs, layout, _record_transforms, _record_presentations)
     legend = _circular_grid_legend(grid)
-    return _compose_circular_grid(grid, legend, _assemble_grid_records(grid, legend.ring_names))
+    return _compose_circular_grid(grid, legend, _assemble_grid_records(grid, legend))
 
 
 _CIRCULAR_LABEL_LAYOUTS_ATTR = "_gbdraw_circular_label_layouts"

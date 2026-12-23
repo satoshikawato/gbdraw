@@ -59,7 +59,7 @@ from ...configurators import (
     GcSkewConfigurator,
 )
 from ...configurators.bundle import DiagramConfigurators
-from ...configurators.gc import _slot_skew_config
+from ...configurators.gc import _slot_skew_config, config_with_dinucleotide
 from ...configurators.legend import measure_legend
 from ...core.text import calculate_svg_bbox_dimensions, drawn_text_box
 from ...render.group_content import (
@@ -243,7 +243,13 @@ from .annotation_labels import (
 )
 from ...render.groups.linear import build_linear_feature_dom_index
 from ...layout.circular_ink import stroke_pad_px
-from ...render.numeric_series import depth_axis, gc_content_axis, gc_content_band_frame
+from ...render.numeric_series import (
+    RecordSeriesFrames,
+    depth_axis,
+    gc_content_axis,
+    gc_content_band_frame,
+    left_out_dinucleotide_series,
+)
 from ...render.composition import CompositionPrimary, compose_drawing, place_legend, place_title
 
 from .builders import (
@@ -550,20 +556,6 @@ def _apply_depth_track_heights_to_linear_slots(
 
 def _depth_slot_track_index(slot) -> int:
     return depth_slot_track_index(str(getattr(slot, "id", "")), getattr(slot, "params", {}) or {})
-
-
-def _clone_gc_config_with_dinucleotide(gc_config: GcContentConfigurator, dinucleotide: str) -> GcContentConfigurator:
-    cloned = copy.copy(gc_config)
-    cloned.dinucleotide = str(dinucleotide).upper()
-    return cloned
-
-
-
-
-
-
-
-
 
 
 def _sync_legend_table_for_linear_slots(
@@ -2208,6 +2200,8 @@ def build_linear_legend_table(
     features_present, used_color_rules, default_used_features = feature_legend_presence(
         records, sources.features, slots
     )
+    # The GC content and GC skew series that draw nothing in the figure have no rows (``sources.left_out``).
+    show_gc, show_skew = sources.series_shown(show_gc=show_gc, show_skew=show_skew)
     legend_table = prepare_legend_table(
         sources.gc,
         sources.skew,
@@ -2224,7 +2218,7 @@ def build_linear_legend_table(
     )
     legend_table = _sync_legend_table_for_linear_slots(
         legend_table,
-        slots=slots,
+        slots=sources.series_slots(slots),
         gc=sources.gc,
         skew=sources.skew,
         depth_tracks=depth_tracks,
@@ -2876,7 +2870,7 @@ def _linear_depth_data(
 
         primary_depth_track = depth_by_index.get(primary_depth_track_index)
         return _gc_config_matching_linear_depth_axis_font_size(
-            gc_config=_clone_gc_config_with_dinucleotide(
+            gc_config=config_with_dinucleotide(
                 gc_config, slot_dinucleotide(slot_params, str(gc_config.dinucleotide))
             ),
             depth_config=(
@@ -3317,6 +3311,7 @@ def _linear_legend_table(
     comparisons: _LinearComparisons,
     tracks: _LinearTrackPlan,
     depth: _LinearDepthData,
+    gc_frames: _LinearGcFrames,
 ) -> _LinearLegend:
     """Build the legend table (stage ``legend_table``) unless the legend is hidden."""
 
@@ -3324,12 +3319,30 @@ def _linear_legend_table(
     cfg = profile.config
     depth_config = configurators.depth
     render_context = tracks.render_context
+    slots = legend_slot_sources(tracks.normalized_linear_track_slots)
     # The records share one scale, so the first record's layers name every record's rows.
     legend_sources = LegendSources.of(
         configurators.feature,
         configurators.gc,
         configurators.skew,
         feature_density_legend(tracks.record_feature_density[0] if tracks.record_feature_density else None, profile),
+        # Read only where the table is built.
+        left_out=(
+            left_out_dinucleotide_series(
+                slots,
+                [
+                    RecordSeriesFrames({nt: frames[index] for nt, frames in gc_frames.by_dinucleotide.items()}, None)
+                    for index in range(len(record_inputs.records))
+                ],
+                show_gc=profile.show_gc,
+                show_skew=profile.show_skew,
+                gc_config=configurators.gc,
+                skew_config=configurators.skew,
+                legend_position=canvas_config.legend_position,
+            )
+            if canvas_config.legend_position != "none"
+            else ()
+        ),
     )
     legend_table = LegendTable()
     if canvas_config.legend_position != "none":
@@ -3353,7 +3366,7 @@ def _linear_legend_table(
             ),
             show_gc=profile.show_gc,
             show_skew=profile.show_skew,
-            slots=legend_slot_sources(tracks.normalized_linear_track_slots),
+            slots=slots,
             depth_tracks=(
                 depth_legend_sources(depth.representative_depth_data) if render_context.depth_enabled else None
             ),
@@ -4654,7 +4667,7 @@ def assemble_linear_diagram(
     gc_frames = _linear_gc_frames(configurators, record_inputs, tracks)
     legend = _linear_legend_table(
         canvas_config, configurators, blast_config, record_inputs, track_inputs, comparison_inputs, comparisons,
-        tracks, depth,
+        tracks, depth, gc_frames,
     )
     stacking = _linear_row_stacking(canvas_config, record_inputs, frame, comparisons, definitions, horizontal, vertical)
     placements = _linear_vertical_placement(canvas_config, frame, tracks, horizontal, vertical, stacking)
