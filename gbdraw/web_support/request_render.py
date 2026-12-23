@@ -9,7 +9,7 @@ import shutil
 from time import perf_counter
 from typing import AbstractSet, Any, Iterator, Literal, Mapping, MutableMapping, TypedDict, cast
 
-from gbdraw.api.input_summary import InputSummaryPayload, input_summary_payload, source_names_by_file, with_source_names
+from gbdraw.api.input_summary import InputSummaryPayload, input_summary_payload
 from gbdraw.api.run_metadata import RenderedResult, build_run_metadata
 from gbdraw.api.request_render import (
     CircularBatchRenderResult,
@@ -24,7 +24,7 @@ from gbdraw.api.prepared import (
     PreparedInputRetention,
     PreparedResourceIdentity,
 )
-from gbdraw.exceptions import GbdrawError, LabelsDoNotFitError, ValidationError
+from gbdraw.exceptions import LabelsDoNotFitError, ValidationError
 from gbdraw.io.colors import rule_captions_as_written
 from gbdraw.web_support.error_adapter import WebErrorAttributes, web_error_stage
 from gbdraw.legend.row_facts import LegendRowFactsPayload, collect_legend_row_facts
@@ -379,10 +379,9 @@ def _render_canonical_web_request(
             if catalog_revision is not None and catalog_revision == held_feature_catalog_revision
             else build_feature_catalog(feature_catalog_items)
         )
-    source_names = None if resource_names is None else source_names_by_file(resource_names, resource_paths)
     input_summaries = [
         input_summary_payload(
-            with_source_names(item.input_summary, source_names) if source_names else item.input_summary,
+            item.input_summary,
             result_index=result_index,
             result_name=results[result_index]["name"],
             linear_wrap=item.linear_metadata.wrap if item.linear_metadata is not None else None,
@@ -550,7 +549,6 @@ def _render_staged_canonical_web_request_with_prepared_inputs(
     output_directory = workspace_path / "outputs"
     owns_workspace = False
     render_error: BaseException | None = None
-    resource_names: dict[str, str] | None = None
     try:
         marker_path = workspace_path / _STAGED_WORKSPACE_MARKER
         if (
@@ -621,7 +619,6 @@ def _render_staged_canonical_web_request_with_prepared_inputs(
         )
     except BaseException as exc:
         render_error = exc
-        _name_chosen_inputs(exc, None if resource_names is None else source_names_by_file(resource_names, validated_paths))
         raise
     finally:
         if owns_workspace:
@@ -677,21 +674,6 @@ def prepared_input_lookup(
         yield
 
 
-def _name_chosen_inputs(error: BaseException, source_names: Mapping[str, str] | None) -> None:
-    """A refusal that names the file the Worker staged (``inputName``, its token name) names
-    the file the page read instead, as the input summary does (PD-OI-116)."""
-
-    seen: set[int] = set()
-    current: BaseException | None = error
-    while source_names and current is not None and id(current) not in seen:
-        seen.add(id(current))
-        if isinstance(current, GbdrawError) and current.diagnostic:
-            staged = current.diagnostic.get("inputName")
-            if isinstance(staged, str) and staged in source_names:
-                current.diagnostic = {**current.diagnostic, "inputName": source_names[staged]}
-        current = current.__cause__ or current.__context__
-
-
 def staged_resource_names(
     names: Mapping[str, object] | None, resource_paths: Mapping[str, Path]
 ) -> dict[str, str] | None:
@@ -713,15 +695,6 @@ def staged_resource_names(
                 f"Invalid staged Web render resource name for {resource_id!r}.", diagnostic={"code": "HELPER_PROTOCOL"}
             )
     return {str(resource_id): str(name) for resource_id, name in names.items()}
-
-
-def staged_source_names(
-    names: Mapping[str, object] | None, resource_paths: Mapping[str, Path]
-) -> dict[str, str] | None:
-    """The file name of each staged resource, by the name of the file the request reads."""
-
-    validated = staged_resource_names(names, resource_paths)
-    return None if validated is None else source_names_by_file(validated, resource_paths)
 
 
 def _validate_prepared_resource_identities(
@@ -834,5 +807,4 @@ __all__ = [
     "render_canonical_web_request",
     "render_embedded_canonical_web_request",
     "render_staged_canonical_web_request",
-    "staged_source_names",
 ]

@@ -64,7 +64,9 @@ const pageShots = async (page, name) => {
 // the figure draws with that notice only (OV-2040, open: the row does not say
 // so yet). With today's placement its leaders still cross (LP-D57, OV-724);
 // tests/test_web_label_fit.py pins that row, and tests/web/label-fit.test.mjs
-// its note.
+// its note. The packer is tried beside the overlapping embedded labels too
+// (OV-4449), so the outer labels fit and the dialog names only the embedded
+// labels, with the rows that apply to them.
 test('overlapping labels: the dialog shows every row; Cancel writes nothing; Apply is one step that draws; Undo restores', async ({ page }) => {
   test.setTimeout(600000);
   await openWithOuterLabels(page, { name: 'SARS-CoV-2.gbk', text: SARS() });
@@ -79,7 +81,7 @@ test('overlapping labels: the dialog shows every row; Cancel writes nothing; App
   await expect(dialog.locator('[data-label-fit-status="not_computed"], [data-label-fit-status="computing"]'))
     .toHaveCount(0, { timeout: 120_000 });
   const statuses = await rowStatuses(dialog);
-  expect(statuses.map(([kind]) => kind)).toEqual([...ROW_KINDS, 'radial', 'separate_features']);
+  expect(statuses.map(([kind]) => kind)).toEqual(['smaller_font', 'radial', 'separate_features']);
   expect(statuses.filter(([, status]) => status !== 'not_found')).toEqual([['separate_features', 'found']]);
   for (const [kind, status] of statuses) {
     await expect(dialog.locator(`[data-label-fit-row="${kind}"] input[type="radio"]`))
@@ -333,9 +335,10 @@ test('labels far over the room around the map: Generate stops at once with the w
 });
 
 // The labels are pinned at 10 px, the size the OV-1155 cases were drawn at (a region label without
-// its own font takes the feature label size since #1202).
-const regionsTsv = (rows) => ['set_id\tid\tmark\tstart\tend\tlabel\tlabel_font_size',
-  ...rows.map(([id, start, end, label]) => `regions\t${id}\thighlight\t${start}\t${end}\t${label}\t10`), ''].join('\n');
+// its own font takes the feature label size since #1202). A row's fifth value, when given, is its label offset.
+const regionsTsv = (rows) => ['set_id\tid\tmark\tstart\tend\tlabel\tlabel_font_size\tlabel_offset',
+  ...rows.map(([id, start, end, label, offset = '']) => `regions\t${id}\thighlight\t${start}\t${end}\t${label}\t10\t${offset}`),
+  ''].join('\n');
 const annotationsPanel = (page) => page.locator('details').filter({ has: page.locator('summary[aria-label="Region Annotations"]') });
 const generateLinear = async (page, name, features, regions, { separateStrands = true } = {}) => {
   test.setTimeout(600000);
@@ -357,12 +360,15 @@ const generateLinear = async (page, name, features, regions, { separateStrands =
   await generateAndWaitForResult(page);
 };
 
-// LP-D68, LP-D77, LP-D82 (OV-1155): two close regions whose long labels overlap
-// each other. Nothing may move, so the figure is drawn with the overlap; the
-// notice counts it and offers no "Choose a fix", as the report has no rows.
+// LP-D68, LP-D77, LP-D82 (OV-1155): a region label among tRNA labels and their leaders that no move
+// clears (the input of the Python test of this notice, with the Web's separate strands). The figure is
+// drawn with the overlap; the notice counts it and offers no "Choose a fix", as the report has no rows.
+// Two close regions with long labels no longer serve: the second label moves past the first.
 test('Linear region labels over other labels: the notice counts them and offers no fix', async ({ page }) => {
-  await generateLinear(page, 'adjacent', [['3000..3300', 'photosystem II protein D1']],
-    [['r0', 1000, 1100, 'First region with a long label'], ['r1', 1120, 1220, 'Second region with a long label']]);
+  await generateLinear(page, 'adjacent', [
+    ['600..615', 'tRNA-Leu with a long product name 0'], ['1475..1490', 'tRNA-Pro with a long product name 1'],
+    ['1750..1765', 'tRNA-Leu with a long product name 2'], ['3000..3300', 'photosystem II protein D1']],
+  [['r0', 1790, 1810, 'A long region label here0', 36], ['r1', 1430, 1450, 'Ra label1', 0]]);
   const notice = page.getByTestId('label-fit-notice');
   await expect(notice).toBeVisible();
   await expect(notice).toContainText('Region labels overlap other labels or lines (1).');

@@ -29,14 +29,13 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Callable, Hashable, Literal, Mapping, Sequence, TypedDict, cast
 
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.core.record_metadata import _read_coord_map
 from gbdraw.exceptions import ValidationError
-from gbdraw.io.filenames import unique_filenames
+from gbdraw.io.filenames import given_file_name, unique_filenames
 
 NUCLEOTIDE_LOSAT_CACHE_SCHEMA = 2
 LOSAT_OUTFMT = "6"
@@ -366,11 +365,12 @@ def genome_search_spaces(
     )
 
 
-def source_file_name(source_id: Hashable) -> str:
-    """The file name of a source (:func:`losat_source_ids`): its first path's name, as the input summary names it."""
+def source_file_name(source_id: Hashable, file_names: Mapping[str, str]) -> str:
+    """The file name of a source (:func:`losat_source_ids`): the name its first path was given as
+    (:func:`given_file_name` of a request's ``file_names``), as the input summary names it."""
 
     if isinstance(source_id, tuple) and source_id and source_id[0] != "memory":
-        return Path(str(source_id[0])).name
+        return given_file_name(file_names, str(source_id[0]))
     return "in-memory record"
 
 

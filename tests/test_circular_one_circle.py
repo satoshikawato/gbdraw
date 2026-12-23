@@ -768,3 +768,82 @@ def test_one_circle_reads_no_comparison_sequence_of_a_ring_it_does_not_draw(tmp_
     assert [[record.id for record in ring] for ring in load_comparison_sequence_records(request("grid"))] == [["other"]]
     fasta.unlink()
     assert load_comparison_sequence_records(request("one_circle")) == ()
+
+
+def _skewed_record(record_id: str, length: int, motifs: tuple[str, ...]) -> SeqRecord:
+    """A record whose N-th kbp repeats the 10-base ``motifs[N % len(motifs)]``: every window, short ones at its end
+    included, reads the GC content and skew of the motifs it spans, so they bound its values."""
+
+    record = _record(record_id, length)
+    record.seq = Seq("".join(motifs[index % len(motifs)] * 100 for index in range(length // 1_000)))
+    return record
+
+
+def _series_radii(group: ET.Element) -> tuple[float, list[float]]:
+    """A deviation series group's baseline radius (its arcs') and the radius of every point its area path draws."""
+
+    (path,) = [item for item in group if item.tag.endswith("path") and item.get("clip-path") is None]
+    baselines: set[float] = set()
+    radii: list[float] = []
+    for command, arguments in re.findall(r"([MLAz])([^MLAz]*)", path.get("d", "")):
+        numbers = [float(value) for value in re.findall(r"-?\d*\.?\d+(?:e[-+]?\d+)?", arguments)]
+        if command == "A":
+            baselines.add(round(numbers[0], 3))
+            numbers = numbers[5:]
+        radii.extend(math.hypot(x, y) for x, y in zip(numbers[::2], numbers[1::2]))
+    (baseline,) = baselines
+    return baseline, radii
+
+
+def _series_ink_extent(track_ink, calls: list[tuple], record_id: str, renderer: str) -> tuple[float, float]:
+    """The innermost and outermost radius of the paint that the centre definition check reads for the ``renderer``
+    slot of the record ``record_id``: ``track_ink`` (``_record_track_ink``) on that slot alone, with the arguments
+    of the last of the ``calls`` that read that record."""
+
+    from gbdraw.layout.circular_ink import CircularInkProfile
+
+    axis, slots, sources, labels = [call for call in calls if call[2].gb_record.id == record_id][-1]
+    slot = next(slot for slot in slots if str(slot.renderer) == renderer)
+    (profile,) = [ink for ink in track_ink(axis, (slot,), sources, labels) if isinstance(ink, CircularInkProfile)]
+    return float(profile.inner_px.min()), float(profile.outer_px.max())
+
+
+@pytest.mark.parametrize("renderer", ["dinucleotide_skew", "dinucleotide_content"])
+def test_one_circle_draws_every_record_from_one_deviation_baseline_and_scale(renderer: str, monkeypatch) -> None:
+    # OV-4408: alpha's windows have GC content 0.6 to 0.7 and GC skew 0.14 to 0.43, beta's 0.1 to 0.4 and -1 to -0.33.
+    # Read against one baseline (the mean of every drawn window: about 0.506 and -0.036) alpha's skew and content lie
+    # wholly above it and beta's wholly below; each record's own mean put part of each on either side.
+    import gbdraw.diagrams.circular.assemble as assemble_module
+
+    calls: list[tuple] = []
+    track_ink = assemble_module._record_track_ink
+
+    def capture(axis, slots, sources, labels):
+        calls.append((axis, slots, sources, labels))
+        return track_ink(axis, slots, sources, labels)
+
+    monkeypatch.setattr(assemble_module, "_record_track_ink", capture)
+    records = [
+        _skewed_record("alpha", 120_000, ("GGGGCCATAT", "GGGGGCCATA", "GGGGCCCATA")),
+        _skewed_record("beta", 80_000, ("CATATATATA", "CCGATATATA", "CCCGATATAT")),
+    ]
+    drawing = build_circular_multi_diagram(
+        records,
+        options=CircularDiagramOptions(
+            config_overrides={"canvas.show_skew": True, "objects.gc_content.mode": "deviation"}
+        ),
+        layout=CircularMultiRecordOptions(record_layout="one_circle"),
+    )
+    alpha, beta = _slot_groups(drawing.tostring(), renderer)
+    (alpha_base, alpha_radii), (beta_base, beta_radii) = _series_radii(alpha), _series_radii(beta)
+    assert alpha_base == pytest.approx(beta_base)
+    tolerance = 1e-3
+    assert min(alpha_radii) >= alpha_base - tolerance and max(alpha_radii) > alpha_base + 1
+    assert max(beta_radii) <= beta_base + tolerance and min(beta_radii) < beta_base - 1
+    # The centre definition check reads the track's paint through its own channel (``CircularTrackInkSources``),
+    # not the drawn group: that paint spans what each record draws, widened by the same stroke pad on both sides.
+    # The SVG writes radii to about 1e-3 px.
+    for record_id, radii in (("alpha", alpha_radii), ("beta", beta_radii)):
+        inner, outer = _series_ink_extent(track_ink, calls, record_id, renderer)
+        below, above = min(radii) - inner, outer - max(radii)
+        assert below == pytest.approx(above, abs=0.01) and below > -0.01, (record_id, inner, outer)

@@ -13,13 +13,16 @@ from ....canvas import CircularCanvasGeometry
 from ....config.models import CircularRenderProfile
 from ....labels.label_style import scale_label_stride
 from ....layout.circular import RadialBand
+from ....core.text import dominant_baseline_shift_em, get_font_vertical_metrics, text_ink, text_runs_glyph_outlines
 from ....layout.circular_ink import (
     CircularInk,
     CircularInkPolygon,
     CircularInkRing,
+    CircularTextInk,
     stroke_meets_ink,
     stroke_radial_reach,
 )
+from ....layout.text_geometry import glyphs_along_circle
 from ....render.drawers.circular.annotations import LeaderSegment
 from ....render.drawers.label_backing import BACKING_PADDING_EM, SectorBacking, sector_backing
 from ....render.group_content import GroupContent, ScaleMarksThinned
@@ -359,12 +362,11 @@ class TickGroup:
         """Each label's letters along its circle: centred on its tick at its path radius, as the turns of the circle
         from the top (a ring across the top runs from its start past 1 to its end)."""
 
-        rings: list[CircularInkRing] = []
-        for _, tick, label in self._tick_labels(self.labelled_ticks):
-            start, end = self._label_turns(tick, label)
-            band = RadialBand(label.radial_inner_px, label.radial_outer_px)
-            rings.append(CircularInkRing(band, start % 1.0, end % 1.0))
-        return rings
+        return [self._label_ring(tick, label) for _, tick, label in self._tick_labels(self.labelled_ticks)]
+
+    def _label_ring(self, tick: float, label: CircularTickLabelGeometry) -> CircularInkRing:
+        start, end = self._label_turns(tick, label)
+        return CircularInkRing(RadialBand(label.radial_inner_px, label.radial_outer_px), start % 1.0, end % 1.0)
 
     def _numbers(self) -> tuple[TickNumber, ...]:
         """Each number's letters and its backing (OV-3301): as a region label's (``sector_backing``,
@@ -405,6 +407,47 @@ class TickGroup:
         )
         inks.extend(self._label_rings())
         return tuple(inks)
+
+    def label_ink(self) -> tuple[CircularTextInk, ...]:
+        """Each label as it is placed (``_label_rings``) and the ink of each of its glyphs (``_glyph_rings``)."""
+
+        return tuple(
+            CircularTextInk(self._label_ring(tick, label), self._glyph_rings(text, tick, label))
+            for text, tick, label in self._tick_labels(self.labelled_ticks)
+        )
+
+    def _glyph_rings(self, text: str, tick: float, label: CircularTickLabelGeometry) -> tuple[CircularInkRing, ...]:
+        """The ink of each glyph of a label as its text path sets it (``glyphs_along_circle``): centred on its tick
+        along the path circle, read clockwise or, on a reversed path, anticlockwise with the tops toward the centre,
+        moved off the path by its dominant baseline. Each between the nearest and the farthest radius its outline
+        reaches, over the turns it takes (``GlyphsAlongCircle.reach``)."""
+
+        font_weight = "normal"  # As generate_circular_tick_labels draws it.
+        outlines = text_runs_glyph_outlines(((text, None),), self.font_family, float(self.font_size), font_weight)
+        advance = text_ink(text, self.font_family, font_weight)
+        metrics = get_font_vertical_metrics(self.font_family, font_weight)
+        shift_em = None if metrics is None else dominant_baseline_shift_em(label.dominant_baseline, metrics)
+        if not outlines.glyph_count or advance is None or shift_em is None:
+            return ()
+        size, radius = float(self.font_size), max(1.0, float(label.path_radius_px))
+        # The baseline lies the dominant baseline's shift down from the path: inward when the tops face out.
+        baseline = radius - (-1.0 if label.reverse_path else 1.0) * shift_em * size
+        reach = glyphs_along_circle(outlines, baseline, tops_in=label.reverse_path).reach()
+        # Each glyph's middle along the path from the tick, as a turn of the path circle.
+        middles = (outlines.middles[list(outlines.glyph_starts[:-1])] - 0.5 * advance.advance * size) / radius
+        # Turns along the reading direction, from the tick: clockwise, or anticlockwise on a reversed path.
+        firsts, lasts = middles + reach.least_turn, middles + reach.greatest_turn
+        if label.reverse_path:
+            firsts, lasts = -lasts, -firsts
+        centre = float(tick) / self.total_len
+        return tuple(
+            CircularInkRing(
+                RadialBand(float(nearest), float(farthest)),
+                (centre + float(first) / (2.0 * math.pi)) % 1.0,
+                (centre + float(last) / (2.0 * math.pi)) % 1.0,
+            )
+            for nearest, farthest, first, last in zip(reach.nearest, reach.farthest, firsts, lasts)
+        )
 
     def get_group(self) -> Group:
         return self.tick_group

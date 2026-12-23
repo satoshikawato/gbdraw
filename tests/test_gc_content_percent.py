@@ -785,7 +785,8 @@ def _percent_outer_edge_px(svg: str) -> float:
 def test_the_tick_labels_keep_their_margin_from_a_percent_gc_band_that_paints_its_edge(paint, clearance) -> None:
     # OV-3116: the tick labels inside the ticks stood on the Percent GC band's painted outer edge, the descenders of
     # "Mbp" on its border line. Inside the ticks the labels stand on their path (above it at the top, below it at
-    # the bottom), so the path is their inner edge.
+    # the bottom), so the path is their inner edge. The margin is kept from the paint: the border line reaches half
+    # its width past the background ring.
     overrides = {"objects.gc_content.mode": "percent", **paint}
     svg = assemble_circular_diagram_from_record(
         _make_record(length=1_600_000),
@@ -797,9 +798,12 @@ def test_the_tick_labels_keep_their_margin_from_a_percent_gc_band_that_paints_it
     margin = circular_tick_label_margin_px(
         float(cfg.objects.ticks.tick_labels.font_size), float(cfg.objects.ticks.tick_width)
     )
+    border_overhang = 0.5 * float(cfg.objects.gc_content.percent_border_width)
     radii = _tick_label_path_radii(svg)
     assert radii
-    assert min(radii) - _percent_outer_edge_px(svg) == pytest.approx(margin if clearance else 0.0, abs=1e-3)
+    assert min(radii) - _percent_outer_edge_px(svg) == pytest.approx(
+        margin + border_overhang if clearance else 0.0, abs=1e-3
+    )
 
 
 @pytest.mark.parametrize(

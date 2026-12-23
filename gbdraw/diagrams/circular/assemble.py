@@ -37,6 +37,7 @@ from ...analysis.conservation import (
     conservation_track_gradient_colors,
 )
 from ...analysis.feature_density import FeatureDensityLayer
+from ...analysis.skew import DeviationScales
 from ..feature_density import (
     feature_density_color,
     feature_density_histogram_source,
@@ -87,11 +88,11 @@ from ...labels.circular import (
     x_overlap,
     y_overlap,
 )
-from ...labels.circular_repair import make_way_for_region_labels, too_close_on_one_line
+from ...labels.circular_repair import make_way_for_region_labels, record_defects, too_close_on_one_line
 from ...labels.circular_capacity import CircularLabelCapacity, CircularLabelCapacityExceeded
 from ...labels.circular_fit import CircularDefinitionFitProbe, CircularLabelFitProbe, CircularLabelLayout
 from ...labels.circular_radial import RADIAL_GROWTH_TOLERANCE_PX
-from ...labels.circular_types import CircularLabel, CircularLabelCandidate, CircularLabelCandidateCache
+from ...labels.circular_types import CircularLabel, CircularLabelCandidate, CircularLabelCandidateCache, PackerSkip
 from ...labels.fit import (
     DEFINITION_FONT_PATH,
     FITS,
@@ -129,7 +130,7 @@ from ...layout.circular import (
     slots_label_lanes,
 )
 from ...layout.circular_depth_axis import CircularScalarAxes, DepthSlotWidth
-from ...layout.circular_ink import CircularInk, CircularInkRing, box_meets_ink, stroke_pad_px
+from ...layout.circular_ink import CircularInk, CircularInkRing, CircularTextInk, box_meets_ink, stroke_pad_px
 from ...layout.composition import (
     CompositionInputs,
     CompositionItem,
@@ -195,7 +196,7 @@ from ...render.drawers.circular.record_band import (
     RecordBandArc,
     record_band_group,
 )
-from ...render.numeric_series import gc_content_band_frame, numeric_series_plot
+from ...render.numeric_series import numeric_series_plot
 from ...render.groups.circular.conservation import conservation_ring_ink, conservation_ring_paints_band_edges
 from ...render.groups.circular.ticks import TickGroup
 from ...svg.circular_tracks import CircularTrackPlace
@@ -267,6 +268,8 @@ from .parts import (
 )
 from .radial_layout import (
     AnnotationLabelRoom,
+    CircularScaleRooms,
+    CircularSlotInk,
     cannot_fit_diagnostic,
     resolve_circular_radial_layout,
     track_layout_reason,
@@ -680,7 +683,10 @@ class _AnnotationTracksWhereDrawn(NamedTuple):
 
 
 def _place_annotation_tracks_where_drawn(
-    place: Callable[[Sequence[CircularTrackSlot], Mapping[str, AnnotationLabelRoom]], _CentreDefinitionFit],
+    place: Callable[
+        [Sequence[CircularTrackSlot], Mapping[str, AnnotationLabelRoom], Mapping[str, ResolvedAnnotationTrack]],
+        _CentreDefinitionFit,
+    ],
     slots: Sequence[CircularTrackSlot],
     tracks: _AnnotationTracks,
 ) -> _AnnotationTracksWhereDrawn:
@@ -700,7 +706,7 @@ def _place_annotation_tracks_where_drawn(
     while True:
         sized = _sized_annotation_slots(slots, tracks)
         rooms = tracks.label_rooms()
-        fit = place(sized, rooms)
+        fit = place(sized, rooms, tracks.layouts)
         repacked = (
             _annotation_tracks_packed_where_drawn(tracks, fit.layout, packed_at, packed_here)
             if passes < _LANE_EDGE_PASSES
@@ -1469,6 +1475,8 @@ class CircularTrackInkSources:
     # Each drawn GC content, GC skew and depth slot's data and settings, by slot id (``_slot_paint_data``): only
     # what a drawn slot paints with, not a depth track's label.
     slot_data: Mapping[str, SlotPaintData]
+    # The deviation scales of the records drawn on one circle; None: the record's own (``CircularRecordData``).
+    deviation_scales: DeviationScales | None
     # The record's feature density layers by track id: a heatmap slot paints its runs.
     feature_density: Mapping[str, FeatureDensityLayer] | None
     conservation_rings: Sequence[DrawnConservationRing] | None
@@ -1488,18 +1496,39 @@ def _record_track_ink(
     sources: CircularTrackInkSources,
     annotation_labels: Mapping[str, Sequence[CircularAnnotationLabel]],
 ) -> tuple[CircularInk, ...]:
-    """What the record's tracks paint, from the owners that draw them (D-18), read with the same slot sources
-    the drawing reads (``_draw_resolved_circular_slot``).
+    """What the record's tracks paint, from the owners that draw them (D-18): the axis circle from its paint band and
+    each slot's paint (``_slot_track_ink``).
 
     It reads the radial layout's axis and resolved slots only, not the centre band or the outer content radius
     (OV-2111).
+    """
+
+    inks: list[CircularInk] = [CircularInkRing(axis.paint_band_px)]
+    for slot in slots:
+        inks.extend(_slot_track_ink(slot, sources, annotation_labels).paint)
+    return tuple(inks)
+
+
+def _slot_track_ink(
+    slot: CircularResolvedSlot,
+    sources: CircularTrackInkSources,
+    annotation_labels: Mapping[str, Sequence[CircularAnnotationLabel]],
+) -> CircularSlotInk:
+    """What one slot of the record paints, from the owner that draws it, read with the same slot sources the drawing
+    reads (``_draw_resolved_circular_slot``).
 
     The GC content, GC skew and depth areas and their axes come from their drawers, the feature blocks from the
     intervals the labels clear (``feature_radius_intervals``), the conservation hits and background from the
     ring's owner, the annotation marks and labels from the annotation track's owner, the tick marks and labels
-    from the tick group, and the axis circle from its paint band. A spacer paints nothing.
+    (and of them the labels' letters) from the tick group. A spacer paints nothing. Each drawer also says whether
+    its paint may fill the band anywhere along the circle (``CircularSlotInk.fills_band``): a feature track's blocks
+    fill the height of their lanes (OV-3192), a Percent GC band its background or border, a conservation ring its
+    background or hits, a feature density heatmap its cells.
     """
 
+    renderer = str(slot.renderer)
+    if slot.draw_band_px is None:
+        return CircularSlotInk(())
     gb_record = sources.gb_record
     canvas_radius = float(sources.geometry.radius)
     record_length = circular_display_length(gb_record, sources.record_transform)
@@ -1507,86 +1536,91 @@ def _record_track_ink(
     record_transform = (
         sources.record_transform if sources.record_transform is not None else unset_record_transform(gb_record)
     )
-    inks: list[CircularInk] = [CircularInkRing(axis.paint_band_px)]
-    for slot in slots:
-        renderer = str(slot.renderer)
-        if slot.draw_band_px is None:
-            continue
-        norm_factor = _slot_norm_factor(slot, canvas_radius)
-        slot_data = sources.slot_data.get(str(slot.id))
-        if slot_data is not None:
-            data_df, data_config = slot_data
-            if (
-                (renderer == "dinucleotide_content" and isinstance(data_config, GcContentConfigurator))
-                or (renderer == "dinucleotide_skew" and isinstance(data_config, GcSkewConfigurator))
-                or (renderer in {"depth", "feature_density"} and isinstance(data_config, DepthConfigurator))
-            ):
-                place = CircularTrackPlace(
-                    canvas_radius, record_length, float(slot.draw_width_px), norm_factor, record_transform
-                )
-                inks.extend(circular_series_ink(numeric_series_plot(data_config, data_df), place))
-        elif renderer == "feature_density":
-            layer = slot_feature_density_layer(str(slot.id), slot, sources.feature_density)
-            if layer is not None:
-                inks.extend(feature_density_heatmap_ink(layer, record_length, slot.draw_band_px, record_transform))
-        elif renderer == "sequence_conservation":
-            conservation_ring = conservation_slot_ring(slot.params, sources.conservation_rings)
-            if conservation_ring is not None:
-                inks.extend(
-                    conservation_ring_ink(
-                        conservation_ring,
-                        total_length=record_length,
-                        inner_radius_px=float(slot.draw_inner_radius_px),
-                        outer_radius_px=float(slot.draw_outer_radius_px),
-                        min_identity=float(sources.conservation_min_identity),
-                        cfg=cfg,
-                        record_transform=record_transform,
-                    )
-                )
-        elif renderer == "annotations":
-            annotation_layout = (sources.annotation_track_layouts or {}).get(slot.id)
-            if annotation_layout is not None:
-                ring = _annotation_ring(slot)
-                params = annotation_track_params_from_mapping(slot.params)
-                labels = tuple(annotation_labels.get(slot.id, ()))
-                painted: tuple[CircularInk, ...] = _kept_measure(
-                    lambda measures: measures.inks,
-                    (slot.id, sources.annotation_record_index, record_length),
-                    (annotation_layout, ring, params, labels),
-                    partial(
-                        circular_annotation_track_ink,
-                        annotation_layout,
-                        record_index=sources.annotation_record_index,
-                        record_length=record_length,
-                        ring=ring,
-                        params=params,
-                        labels=labels,
-                    ),
-                )
-                inks.extend(painted)
-        elif renderer == "ticks":
-            tick_options = _slot_tick_options(slot, sources.use_slot_tick_options)
-            if tick_options is not None:
-                inks.extend(
-                    TickGroup(
-                        gb_record,
-                        sources.geometry,
-                        profile=sources.profile,
-                        radius=float(slot.anchor_radius_px or 0.0),
-                        record_transform=record_transform,
-                        slot_id=str(slot.id),
-                        **tick_options,
-                    ).ink()
-                )
-        elif renderer == "features" and isinstance(slot.payload, CircularFeatureLayout):
-            pad = sources.feature_stroke_pad_px
-            inks.extend(
-                CircularInkRing(RadialBand(inner - pad, outer + pad), start / record_length, end / record_length)
-                for start, end, inner, outer in feature_radius_intervals(
-                    _radial_layout_feature_dict(sources.feature_layers), record_length, slot.payload
-                )
+    slot_data = sources.slot_data.get(str(slot.id))
+    if slot_data is not None:
+        data_df, data_config = slot_data
+        if (
+            (renderer == "dinucleotide_content" and isinstance(data_config, GcContentConfigurator))
+            or (renderer == "dinucleotide_skew" and isinstance(data_config, GcSkewConfigurator))
+            or (renderer in {"depth", "feature_density"} and isinstance(data_config, DepthConfigurator))
+        ):
+            place = CircularTrackPlace(
+                canvas_radius, record_length, float(slot.draw_width_px), _slot_norm_factor(slot, canvas_radius),
+                record_transform,
             )
-    return tuple(inks)
+            plot = numeric_series_plot(data_config, data_df, sources.deviation_scales)
+            return CircularSlotInk(
+                tuple(circular_series_ink(plot, place)), fills_band=plot.frame is not None and plot.frame.paints_edges
+            )
+        return CircularSlotInk(())
+    if renderer == "feature_density":
+        layer = slot_feature_density_layer(str(slot.id), slot, sources.feature_density)
+        if layer is None:
+            return CircularSlotInk(())
+        return CircularSlotInk(
+            tuple(feature_density_heatmap_ink(layer, record_length, slot.draw_band_px, record_transform)),
+            fills_band=feature_density_paints_band_edges(layer),
+        )
+    if renderer == "sequence_conservation":
+        conservation_ring = conservation_slot_ring(slot.params, sources.conservation_rings)
+        if conservation_ring is None:
+            return CircularSlotInk(())
+        return CircularSlotInk(tuple(
+            conservation_ring_ink(
+                conservation_ring,
+                total_length=record_length,
+                inner_radius_px=float(slot.draw_inner_radius_px),
+                outer_radius_px=float(slot.draw_outer_radius_px),
+                min_identity=float(sources.conservation_min_identity),
+                cfg=cfg,
+                record_transform=record_transform,
+            )
+        ), fills_band=conservation_ring_paints_band_edges(conservation_ring.track, cfg))
+    if renderer == "annotations":
+        annotation_layout = (sources.annotation_track_layouts or {}).get(slot.id)
+        if annotation_layout is None:
+            return CircularSlotInk(())
+        ring = _annotation_ring(slot)
+        params = annotation_track_params_from_mapping(slot.params)
+        labels = tuple(annotation_labels.get(slot.id, ()))
+        painted: tuple[CircularInk, ...] = _kept_measure(
+            lambda measures: measures.inks,
+            (slot.id, sources.annotation_record_index, record_length),
+            (annotation_layout, ring, params, labels),
+            partial(
+                circular_annotation_track_ink,
+                annotation_layout,
+                record_index=sources.annotation_record_index,
+                record_length=record_length,
+                ring=ring,
+                params=params,
+                labels=labels,
+            ),
+        )
+        return CircularSlotInk(painted)
+    if renderer == "ticks":
+        tick_options = _slot_tick_options(slot, sources.use_slot_tick_options)
+        if tick_options is None:
+            return CircularSlotInk(())
+        group = TickGroup(
+            gb_record,
+            sources.geometry,
+            profile=sources.profile,
+            radius=float(slot.anchor_radius_px or 0.0),
+            record_transform=record_transform,
+            slot_id=str(slot.id),
+            **tick_options,
+        )
+        return CircularSlotInk(group.ink(), group.label_ink())
+    if renderer == "features" and isinstance(slot.payload, CircularFeatureLayout):
+        pad = sources.feature_stroke_pad_px
+        return CircularSlotInk(tuple(
+            CircularInkRing(RadialBand(inner - pad, outer + pad), start / record_length, end / record_length)
+            for start, end, inner, outer in feature_radius_intervals(
+                _radial_layout_feature_dict(sources.feature_layers), record_length, slot.payload
+            )
+        ), fills_band=True)
+    return CircularSlotInk(())
 
 
 def definition_lines_over_tracks(
@@ -1975,15 +2009,44 @@ def _expand_shift_block_to_preserve_order(
     return left, right
 
 
+def _drawn_defect_count(
+    labels: Sequence[CircularLabel], total_length: int, moved: Mapping[int, CircularLabel] | None = None
+) -> int:
+    """The defects the fit check counts on ``labels`` with ``moved`` in their places, leaders attached as drawn.
+
+    A shift moves a label's text but not its leader's elbow, so the leader's last segment turns with the shift; the
+    contacts are placed again on copies, as the drawing places them after the shift (OV-4451).
+    """
+    trial = [(moved or {}).get(index, label).copy() for index, label in enumerate(labels)]
+    assign_leader_start_points(trial, total_length)
+    return record_defects(trial, total_length).total
+
+
+def _shift_keeps_order_and_fit(
+    labels: Sequence[CircularLabel],
+    total_length: int,
+    side_indices: Sequence[int],
+    moved: Mapping[int, CircularLabel],
+    allowed_defects: int,
+) -> bool:
+    """Whether ``moved`` keeps the labels of one side in feature order and adds no defect the fit check counts."""
+    angles = [_label_unwrapped_angle(moved.get(index, labels[index]), total_length) for index in side_indices]
+    if any(current <= previous + MIN_LABEL_ORDER_GAP_RAD for previous, current in zip(angles, angles[1:])):
+        return False
+    return _drawn_defect_count(labels, total_length, moved) <= allowed_defects
+
+
 def _try_shift_labels_away_from_legend(
     labels: list[CircularLabel],
     total_length: int,
     canvas_config: CircularCanvasConfigurator,
     legend_bounds: Aabb,
 ) -> bool:
-    """Resolve collisions by moving labels first (preferred strategy)."""
+    """Resolve collisions by moving labels first (preferred strategy); a shift never adds a defect the fit check
+    counts, such as crossing leaders (OV-4451)."""
     if not labels:
         return True
+    allowed_defects = _drawn_defect_count(labels, total_length)
 
     max_passes = 4
     for _ in range(max_passes):
@@ -2097,19 +2160,9 @@ def _try_shift_labels_away_from_legend(
                     if not candidate_valid:
                         continue
 
-                    def _unwrapped_for_order(check_idx: int) -> float:
-                        candidate = candidate_labels.get(check_idx)
-                        if candidate is not None:
-                            return _label_unwrapped_angle(candidate, total_length)
-                        return _label_unwrapped_angle(labels[check_idx], total_length)
-
-                    for order_pos in range(1, len(side_indices)):
-                        prev_idx = side_indices[order_pos - 1]
-                        curr_idx = side_indices[order_pos]
-                        if _unwrapped_for_order(curr_idx) <= _unwrapped_for_order(prev_idx) + MIN_LABEL_ORDER_GAP_RAD:
-                            candidate_valid = False
-                            break
-                    if not candidate_valid:
+                    if not _shift_keeps_order_and_fit(
+                        labels, total_length, side_indices, candidate_labels, allowed_defects
+                    ):
                         continue
 
                     for block_idx, (candidate_x, candidate_y) in candidate_positions.items():
@@ -2349,45 +2402,14 @@ def _slot_gc_config_with_axis_font_size(
     return cloned
 
 
-def _edge_painting_slot_ids(
-    slots: Sequence[CircularTrackSlot], configurators: DiagramConfigurators, record: CircularRecordData, cfg: GbdrawConfig
-) -> Iterator[str]:
-    """The slots whose tracks paint their band's edges, each by its drawer's rule: a feature track (its blocks fill
-    the height of their lanes, OV-3192), the GC content band in percent mode with its background or border, a
-    conservation ring, a feature density heatmap."""
-
-    gc_band_frame = gc_content_band_frame(configurators.gc)
-    gc_paints_edges = gc_band_frame is not None and gc_band_frame.paints_edges
-    for slot in slots:
-        renderer = str(slot.renderer)
-        if renderer == "features":
-            paints = True
-        elif renderer == "dinucleotide_content":
-            paints = gc_paints_edges
-        elif renderer == "sequence_conservation":
-            ring = conservation_slot_ring(slot.params, record.conservation_rings)
-            paints = ring is not None and conservation_ring_paints_band_edges(ring.track, cfg)
-        elif renderer == "feature_density":
-            layer = slot_feature_density_layer(str(slot.id), slot, record.feature_density)
-            paints = layer is not None and feature_density_paints_band_edges(layer)
-        else:
-            paints = False
-        if paints:
-            yield str(slot.id)
-
-
 def _circular_scalar_axes(
     configurators: DiagramConfigurators,
-    record: CircularRecordData,
-    slots: Sequence[CircularTrackSlot],
-    cfg: GbdrawConfig,
     *,
     show_depth_track: bool,
     depth_tracks_by_index: Mapping[int, DepthTrackData] | None,
 ) -> CircularScalarAxes:
     """The axes the radial layout keeps room for: those of the depth tracks when they are drawn, each in its own
-    settings as its slot draws it (``_slot_depth_source``), and the GC content track's in percent mode; and which of
-    ``record``'s ``slots`` paint their band's edges (``_edge_painting_slot_ids``)."""
+    settings as its slot draws it (``_slot_depth_source``), and the GC content track's in percent mode."""
 
     return CircularScalarAxes.of(
         configurators.depth.axis_style if show_depth_track and configurators.depth is not None else None,
@@ -2397,7 +2419,6 @@ def _circular_scalar_axes(
             if depth_tracks_by_index is None
             else {index: track.config.axis_style for index, track in depth_tracks_by_index.items()}
         ),
-        edge_painting_slot_ids=_edge_painting_slot_ids(slots, configurators, record, cfg),
     )
 
 
@@ -2784,8 +2805,10 @@ def _circular_series_slot(
     record_key: str,
     norm_factor_override: float,
     record_transform: RecordDisplayTransform | None,
+    deviation_scales: DeviationScales | None = None,
 ) -> CircularSeriesSlot:
-    """Where one record's numeric series track of a slot goes, and the ids that tag it."""
+    """Where one record's numeric series track of a slot goes, the ids that tag it, and the deviation scales of a GC
+    content or skew track whose records share one circle."""
 
     slot_id = str(resolved_slot.id)
     return CircularSeriesSlot(
@@ -2797,6 +2820,7 @@ def _circular_series_slot(
         slot_id=slot_id,
         slot_renderer=renderer,
         record_transform=record_transform,
+        deviation_scales=deviation_scales,
     )
 
 
@@ -2961,19 +2985,13 @@ def _draw_resolved_circular_slot(
     canvas: Drawing,
     resolved_slot: CircularResolvedSlot,
     *,
-    gb_record: SeqRecord,
+    record: CircularRecordData,
     canvas_config: CircularCanvasConfigurator,
     feature_config: FeatureDrawingConfigurator,
-    gc_df: DataFrame,
     gc_config: GcContentConfigurator,
     skew_config: GcSkewConfigurator,
-    depth_df: DataFrame | None,
     depth_config: DepthConfigurator | None,
     depth_tracks_by_index: Mapping[int, DepthTrackData] | None,
-    feature_density: Mapping[str, FeatureDensityLayer] | None,
-    conservation_rings: Sequence[DrawnConservationRing] | None,
-    conservation_min_identity: float,
-    dinucleotide_dataframes: dict[str, DataFrame] | None,
     gc_content_tick_font_size_override: float | None = None,
     feature_layers: FeatureBuildResult,
     render_context: CircularRecordRenderContext,
@@ -2987,7 +3005,8 @@ def _draw_resolved_circular_slot(
     record_transform: RecordDisplayTransform | None = None,
     record_key: str,
 ) -> Drawing:
-    """Draw one resolved circular slot of one record of the circle (the record alone, or one of several)."""
+    """Draw one resolved circular slot of ``record``, one record of the circle (the record alone, or one of several,
+    whose GC content and skew deviation then reads the scales they share)."""
     cfg = render_context.profile.config
     renderer = str(resolved_slot.renderer)
     # Radial layout always resolves a radius; float(None) already failed here before.
@@ -3001,8 +3020,8 @@ def _draw_resolved_circular_slot(
         return _draw_circular_annotation_slot(
             canvas,
             resolved_slot,
-            gb_record=gb_record,
-            record_length=circular_display_length(gb_record, record_transform),
+            gb_record=record.gb_record,
+            record_length=circular_display_length(record.gb_record, record_transform),
             canvas_config=canvas_config,
             annotation_layout=(annotation_track_layouts or {}).get(resolved_slot.id),
             annotation_labels=annotation_labels.get(resolved_slot.id, ()),
@@ -3035,7 +3054,7 @@ def _draw_resolved_circular_slot(
         )
         return add_record_group_on_canvas(
             canvas,
-            gb_record,
+            record.gb_record,
             canvas_config,
             feature_config,
             group_key=GroupKey(record_key, GroupKind.FEATURES, str(resolved_slot.id)),
@@ -3058,7 +3077,7 @@ def _draw_resolved_circular_slot(
         return _draw_circular_tick_slot(
             canvas,
             resolved_slot,
-            gb_record=gb_record,
+            gb_record=record.gb_record,
             canvas_config=canvas_config,
             precalculated_labels=precalculated_labels,
             use_slot_tick_options=use_slot_tick_options,
@@ -3067,7 +3086,7 @@ def _draw_resolved_circular_slot(
         )
 
     if renderer == "depth":
-        depth_source = _slot_depth_source(resolved_slot, depth_df, depth_config, depth_tracks_by_index)
+        depth_source = _slot_depth_source(resolved_slot, record.depth_df, depth_config, depth_tracks_by_index)
         if depth_source is None:
             return canvas
         selected_depth_df, selected_depth_config, _depth_track = depth_source
@@ -3075,7 +3094,7 @@ def _draw_resolved_circular_slot(
             logger.warning("Skipping circular depth slot '%s' because depth data are unavailable.", resolved_slot.id)
             return canvas
         return add_numeric_series_group_on_canvas(
-            canvas, "depth_content", gb_record, selected_depth_df, canvas_config, selected_depth_config,
+            canvas, "depth_content", record.gb_record, selected_depth_df, canvas_config, selected_depth_config,
             _circular_series_slot(
                 resolved_slot, renderer, GroupKind.DEPTH, record_key=record_key,
                 norm_factor_override=norm_factor_override, record_transform=record_transform,
@@ -3084,13 +3103,13 @@ def _draw_resolved_circular_slot(
 
     if renderer == "feature_density":
         return _draw_circular_feature_density_slot(
-            canvas, resolved_slot, feature_density, gb_record=gb_record, canvas_config=canvas_config,
+            canvas, resolved_slot, record.feature_density, gb_record=record.gb_record, canvas_config=canvas_config,
             render_context=render_context, norm_factor_override=norm_factor_override,
             record_key=record_key, record_transform=record_transform,
         )
 
     if renderer == "sequence_conservation":
-        ring = conservation_slot_ring(resolved_slot.params, conservation_rings)
+        ring = conservation_slot_ring(resolved_slot.params, record.conservation_rings)
         if ring is None:
             logger.warning(
                 "Skipping circular conservation slot '%s' because conservation data are unavailable.",
@@ -3099,12 +3118,12 @@ def _draw_resolved_circular_slot(
             return canvas
         return add_conservation_group_on_canvas(
             canvas,
-            gb_record,
+            record.gb_record,
             ring,
             canvas_config,
             inner_radius_px=float(resolved_slot.draw_inner_radius_px),
             outer_radius_px=float(resolved_slot.draw_outer_radius_px),
-            min_identity=float(conservation_min_identity),
+            min_identity=float(record.conservation_min_identity),
             record_index=annotation_record_index,
             record_transform=record_transform,
             group_key=GroupKey(record_key, GroupKind.CONSERVATION, str(resolved_slot.id)),
@@ -3115,9 +3134,9 @@ def _draw_resolved_circular_slot(
     if renderer == "dinucleotide_content":
         nt, slot_df, slot_gc_config = _slot_content_source(
             resolved_slot,
-            gc_df=gc_df,
+            gc_df=record.gc_df,
             gc_config=gc_config,
-            dataframes=dinucleotide_dataframes,
+            dataframes=record.dinucleotide_dataframes,
             tick_font_size_override=gc_content_tick_font_size_override,
         )
         if slot_df is None:
@@ -3128,20 +3147,21 @@ def _draw_resolved_circular_slot(
             )
             return canvas
         return add_numeric_series_group_on_canvas(
-            canvas, "gc_content_content", gb_record, slot_df, canvas_config, slot_gc_config,
+            canvas, "gc_content_content", record.gb_record, slot_df, canvas_config, slot_gc_config,
             _circular_series_slot(
                 resolved_slot, renderer, GroupKind.GC_CONTENT, record_key=record_key,
                 norm_factor_override=norm_factor_override, record_transform=record_transform,
+                deviation_scales=record.deviation_scales,
             ),
         )
 
     if renderer == "dinucleotide_skew":
         nt, slot_df, slot_skew_config = _slot_skew_source(
             resolved_slot,
-            gc_df=gc_df,
+            gc_df=record.gc_df,
             gc_config=gc_config,
             skew_config=skew_config,
-            dataframes=dinucleotide_dataframes,
+            dataframes=record.dinucleotide_dataframes,
         )
         if slot_df is None:
             logger.warning(
@@ -3151,10 +3171,11 @@ def _draw_resolved_circular_slot(
             )
             return canvas
         return add_numeric_series_group_on_canvas(
-            canvas, "gc_skew_content", gb_record, slot_df, canvas_config, slot_skew_config,
+            canvas, "gc_skew_content", record.gb_record, slot_df, canvas_config, slot_skew_config,
             _circular_series_slot(
                 resolved_slot, renderer, GroupKind.GC_SKEW, record_key=record_key,
                 norm_factor_override=norm_factor_override, record_transform=record_transform,
+                deviation_scales=record.deviation_scales,
             ),
         )
 
@@ -3201,12 +3222,11 @@ def _default_outer_label_arena(
 class _PlacementReport(NamedTuple):
     """What a record's drawn placement reports besides its labels: radial labels refused for want of room
     (OV-694, RADIAL-JOIN), the sides whose labels need much more room than the map has and were not placed
-    (CAPACITY-STOP), and whether today's placement left defects that the packed placement would try the packer on
-    (CP-D11)."""
+    (CAPACITY-STOP), and what the label pass left that the packed placement would try the packer on (CP-D11)."""
 
     radial_refused: bool = False
     capacity: tuple[CircularLabelCapacity, ...] = ()
-    packer_skipped: bool = False
+    packer_skipped: PackerSkip | None = None
 
 
 class _DefinitionTrackOverlap(NamedTuple):
@@ -3460,13 +3480,14 @@ class CircularLabelPlacement:
 class CircularRadialGrowthInputs:
     """What only the radial growth of ``circular_labels`` reads: it replans the tracks around the grown circle with
     these. The stage gets them only when labels are radial, so a change only they carry (a depth axis's tick font
-    size, in ``scalar_axes``) rebuilds no labels placed another way."""
+    size, in ``slot_ink.scalar_axes``) rebuilds no labels placed another way."""
 
     circular_preset: str
     definition_reserved_radius_px: float | None
     preferred_anchor_slot_ids: Collection[str]
-    scalar_axes: CircularScalarAxes
     center_reserved_radius_explicit: bool
+    # What the tracks paint from: the replan keeps each tick row's labels' margin from the paint beside them.
+    slot_ink: CircularSlotInkInputs
 
 
 def circular_labels(
@@ -3535,7 +3556,7 @@ def circular_labels(
         )
     except CircularLabelCapacityExceeded as exceeded:
         # CAPACITY-STOP: the figure stops at the label fit check; nothing of this record is placed.
-        labels, capacity, packer_skipped = [], exceeded.capacities, False
+        labels, capacity, packer_skipped = [], exceeded.capacities, None
     # Radial labels that collide once the canvas stops growing are refused (OV-694, RADIAL-JOIN).
     radial_refused = False
     if radial_growth is not None:
@@ -3651,12 +3672,14 @@ def circular_labels(
             )
             # The annotation slots are packed again where the grown circle draws them (OV-2663).
             where_drawn = _place_annotation_tracks_where_drawn(
-                lambda sized, rooms: _CentreDefinitionFit(resolve_circular_radial_layout(
+                lambda sized, rooms, layouts: _CentreDefinitionFit(resolve_circular_radial_layout(
                     total_length=total_length, geometry=geometry, cfg=cfg, slots=sized,
                     feature_dict=_radial_layout_feature_dict(feature_layers),
                     definition_reserved_radius_px=radial_growth.definition_reserved_radius_px,
                     preferred_anchor_slot_ids=radial_growth.preferred_anchor_slot_ids,
-                    scalar_axes=radial_growth.scalar_axes,
+                    scales=CircularScaleRooms(radial_growth.slot_ink.scalar_axes, replace(
+                        radial_growth.slot_ink, feature_layers=feature_layers, annotation_track_layouts=layouts
+                    )),
                     center_reserved_radius_explicit=radial_growth.center_reserved_radius_explicit,
                     annotation_label_rooms=rooms,
                 ), radial_growth.definition_reserved_radius_px),
@@ -3824,7 +3847,8 @@ class _CircleFeatureLayers(NamedTuple):
 def _unit_track_ink_sources(
     unit: _DrawnUnit,
     layout: CircularRadialLayout,
-    canvas_config: CircularCanvasConfigurator,
+    geometry: CircularCanvasGeometry,
+    profile: CircularRenderProfile,
     configurators: DiagramConfigurators,
     *,
     feature_layers: FeatureBuildResult,
@@ -3838,8 +3862,8 @@ def _unit_track_ink_sources(
     record = unit.record
     return CircularTrackInkSources(
         gb_record=record.gb_record,
-        geometry=canvas_config.geometry(),
-        profile=canvas_config.profile,
+        geometry=geometry,
+        profile=profile,
         record_transform=unit.transform,
         slot_data=_slot_paint_data(
             layout,
@@ -3852,8 +3876,9 @@ def _unit_track_ink_sources(
             depth_config=configurators.depth,
             depth_tracks_by_index=depth_tracks_by_index,
             feature_density=record.feature_density,
-            profile=canvas_config.profile,
+            profile=profile,
         ),
+        deviation_scales=record.deviation_scales,
         feature_density=record.feature_density,
         conservation_rings=record.conservation_rings,
         conservation_min_identity=record.conservation_min_identity,
@@ -3865,6 +3890,59 @@ def _unit_track_ink_sources(
         annotation_record_index=unit.record_index,
         use_slot_tick_options=use_slot_tick_options,
     )
+
+
+@dataclass(frozen=True)
+class CircularSlotInkInputs:
+    """What the circle's tracks paint from, besides the radial layout (``CircularSlotInkSource``): the radial layout
+    asks it what a slot paints, so each tick row keeps its labels' margin from the paint of the row beside them. A
+    frozen value, so that a stage that passes it on stays keyed by it."""
+
+    units: tuple[_DrawnUnit, ...]
+    profile: CircularRenderProfile
+    configurators: DiagramConfigurators
+    scalar_axes: CircularScalarAxes
+    # The circle's feature layers, and the keys of each unit's features on a shared circle (``_unit_feature_layers``).
+    feature_layers: FeatureBuildResult
+    unit_feature_keys: tuple[tuple[str, ...], ...] | None
+    depth_tracks_by_index: Mapping[int, DepthTrackData] | None
+    annotation_track_layouts: Mapping[str, ResolvedAnnotationTrack]
+    use_slot_tick_options: bool
+
+    def __call__(self, layout: CircularRadialLayout, geometry: CircularCanvasGeometry, slot_id: str) -> CircularSlotInk:
+        """What slot ``slot_id`` of ``layout`` paints on ``geometry``'s circle, for every record the circle draws
+        (``_slot_track_ink``; annotation labels are not placed yet). A scale whose labels are longer than their circle
+        paints nothing here: the figure refuses it with its row where it does today (``_refuse_unfit_scale_labels``,
+        or drawing the slot), after radial labels may have grown the circle."""
+
+        slot = next(slot for slot in layout.slots if slot.id == slot_id)
+        font = _gc_content_axis_font_size(self.configurators, self.scalar_axes, layout.slots)
+        paint: list[CircularInk] = []
+        tick_labels: list[CircularTextInk] = []
+        fills_band = False
+        for position, unit in enumerate(self.units):
+            sources = _unit_track_ink_sources(
+                unit,
+                layout,
+                geometry,
+                self.profile,
+                self.configurators,
+                feature_layers=_unit_feature_layers(self.feature_layers, self.unit_feature_keys, position),
+                gc_content_tick_font_size_override=font,
+                depth_tracks_by_index=self.depth_tracks_by_index,
+                annotation_track_layouts=self.annotation_track_layouts,
+                use_slot_tick_options=self.use_slot_tick_options,
+            )
+            try:
+                ink = _slot_track_ink(slot, sources, {})
+            except ValidationError:
+                if slot.renderer != "ticks":
+                    raise
+                return CircularSlotInk(())
+            paint.extend(ink.paint)
+            tick_labels.extend(ink.tick_labels)
+            fills_band = fills_band or ink.fills_band
+        return CircularSlotInk(tuple(paint), tuple(tick_labels), fills_band)
 
 
 def _unit_axis_inputs(
@@ -4194,19 +4272,34 @@ def add_record_on_circular_canvas(
     # Rows that pack from the feature track are placed around the full definition the record draws alone, so a
     # record summary on a Multi-Record Canvas changes only the center text (OV-1711). The preset lanes keep the
     # drawn definition there (D-08 covers the plot title).
-    # The scalar axes the radial layout keeps room for; the layout sets the GC axis font they are drawn in.
-    scalar_axes = _circular_scalar_axes(
-        configurators, record, layout_slots, cfg, show_depth_track=show_depth_track, depth_tracks_by_index=depth_tracks_by_index
-    )
     reserved_definition_profile: CircularDefinitionProfile = (
         "full"
         if presentation.definition_profile == "record_summary" and not preferred_anchor_slot_ids
         else presentation.definition_profile if presentation.layout_definition_profile is None else presentation.layout_definition_profile
     )
+    # What the tracks paint from, with the scalar axes the radial layout keeps room for (the layout sets the GC axis
+    # font they are drawn in).
+    slot_ink = CircularSlotInkInputs(
+        units=tuple(units),
+        profile=canvas_config.profile,
+        configurators=configurators,
+        scalar_axes=_circular_scalar_axes(
+            configurators, show_depth_track=show_depth_track, depth_tracks_by_index=depth_tracks_by_index
+        ),
+        feature_layers=layout_feature_layers,
+        unit_feature_keys=unit_feature_keys,
+        depth_tracks_by_index=depth_tracks_by_index,
+        annotation_track_layouts=annotation_track_layouts,
+        use_slot_tick_options=user_slot_mode,
+    )
+
     # The tracks and the definition text drawn among them, for a config: the figure's own, or a smaller definition
     # font that the definition row probes (D-12); the slots and the room their annotation labels take.
     def place_around_definition(
-        layout_cfg: GbdrawConfig, slots: Sequence[CircularTrackSlot], rooms: Mapping[str, AnnotationLabelRoom]
+        layout_cfg: GbdrawConfig,
+        slots: Sequence[CircularTrackSlot],
+        rooms: Mapping[str, AnnotationLabelRoom],
+        layouts: Mapping[str, ResolvedAnnotationTrack],
     ) -> _CentreDefinitionFit:
         return _resolve_radial_layout_fitting_definition(
             lambda reserved_radius_px: resolve_circular_radial_layout(
@@ -4217,7 +4310,7 @@ def add_record_on_circular_canvas(
                 feature_dict=layout_feature_dict,
                 definition_reserved_radius_px=reserved_radius_px,
                 preferred_anchor_slot_ids=preferred_anchor_slot_ids,
-                scalar_axes=scalar_axes,
+                scales=CircularScaleRooms(slot_ink.scalar_axes, replace(slot_ink, annotation_track_layouts=layouts)),
                 center_reserved_radius_explicit=presentation.center_reserved_radius is not None,
                 annotation_label_rooms=rooms,
             ),
@@ -4270,7 +4363,8 @@ def add_record_on_circular_canvas(
             _unit_track_ink_sources(
                 unit,
                 layout,
-                canvas_config,
+                canvas_config.geometry(),
+                canvas_config.profile,
                 configurators,
                 feature_layers=_unit_feature_layers(layout_feature_layers, unit_feature_keys, position),
                 gc_content_tick_font_size_override=gc_content_tick_font_size_override,
@@ -4286,7 +4380,7 @@ def add_record_on_circular_canvas(
 
         probe_cfg = with_fit_row_overrides(cfg, {DEFINITION_FONT_PATH: font_size})
         try:
-            probe = place_around_definition(probe_cfg, layout_slots, annotation_label_rooms)
+            probe = place_around_definition(probe_cfg, layout_slots, annotation_label_rooms, annotation_track_layouts)
         except ValidationError:
             return False
         probe_definition = centre_definition(probe_cfg)
@@ -4350,8 +4444,8 @@ def add_record_on_circular_canvas(
                 circular_preset=circular_preset,
                 definition_reserved_radius_px=definition_reserved_radius_px,
                 preferred_anchor_slot_ids=preferred_anchor_slot_ids,
-                scalar_axes=scalar_axes,
                 center_reserved_radius_explicit=presentation.center_reserved_radius is not None,
+                slot_ink=replace(slot_ink, annotation_track_layouts=annotation_track_layouts),
             ) if profile.label_placement == "radial" else None,
             record_transform=presentation.record_transform if one_circle is None else None,
             definition_text=definition_text,
@@ -4389,7 +4483,7 @@ def add_record_on_circular_canvas(
         base_radius_px=float(canvas_config.radius),
     )
     attach_track_slot_geometry(canvas, track_slot_geometry)
-    gc_content_tick_font_size_override = _gc_content_axis_font_size(configurators, scalar_axes, resolved_track_slots)
+    gc_content_tick_font_size_override = _gc_content_axis_font_size(configurators, slot_ink.scalar_axes, resolved_track_slots)
 
     # Annotation labels lie outside the radial bands too: the canvas holds them and a legend or title avoids them.
     # They move off the feature labels and leaders, which make way for one still over their letters (CIR-RGN-YIELD).
@@ -4535,19 +4629,13 @@ def add_record_on_circular_canvas(
                 canvas = _draw_resolved_circular_slot(
                     canvas,
                     resolved_slot,
-                    gb_record=unit.record.gb_record,
+                    record=unit.record,
                     canvas_config=canvas_config,
                     feature_config=configurators.feature,
-                    gc_df=unit.record.gc_df,
                     gc_config=configurators.gc,
                     skew_config=configurators.skew,
-                    depth_df=unit.record.depth_df,
                     depth_config=configurators.depth,
                     depth_tracks_by_index=depth_tracks_by_index,
-                    feature_density=unit.record.feature_density,
-                    conservation_rings=unit.record.conservation_rings,
-                    conservation_min_identity=unit.record.conservation_min_identity,
-                    dinucleotide_dataframes=unit.record.dinucleotide_dataframes,
                     gc_content_tick_font_size_override=gc_content_tick_font_size_override,
                     feature_layers=_unit_feature_layers(feature_layers, unit_feature_keys, position),
                     render_context=render_context.on_circle(None if unit.transform is None else unit.transform.circle),

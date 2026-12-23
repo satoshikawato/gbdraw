@@ -18,6 +18,7 @@ from pandas import DataFrame
 from ...analysis.conservation import DrawnConservationRing
 from ...analysis.depth_tracks import DepthTrackData
 from ...analysis.feature_density import FeatureDensityLayer
+from ...analysis.skew import DeviationScales
 from ...annotations import AnnotationOptions, ResolvedAnnotationBundle, ResolvedAnnotationTrack
 from ...labels.circular import DrawnLabelPass
 from ...layout.record_coordinates import RecordDisplayTransform
@@ -50,6 +51,8 @@ class CircularRecordData:
     dinucleotide_dataframes: dict[str, DataFrame] | None = None
     # The record's feature density layers by track id.
     feature_density: Mapping[str, FeatureDensityLayer] | None = None
+    # The deviation scales of the records drawn on one circle (``shared_deviation_scales``); None: the record's own.
+    deviation_scales: DeviationScales | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,8 +125,8 @@ class CircularPresentationInputs:
     draws (``None``: none given). ``layout_definition_profile`` is the
     definition the tracks are placed around when it differs from the drawn
     one; ``definition_record_count`` and ``definition_position`` keep the
-    values a single-record figure draws unless a caller sets them. ``label_pass`` says whether the horizontal labels
-    may be packed ("packed") or are placed as today ("todays", a figure-size search's first search, CP-D11).
+    values a single-record figure draws unless a caller sets them. ``label_pass`` says which horizontal labels
+    may be packed (``DrawnLabelPass``: "packed", "packed_to_fit", or none with "todays", CP-D11).
     """
 
     species: str | None

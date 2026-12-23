@@ -15,6 +15,7 @@ from svgwrite.container import Group
 
 from ...canvas import CircularCanvasConfigurator
 from ...analysis.conservation import DrawnConservationRing
+from ...analysis.skew import DeviationScales
 from ...render.drawers.circular.annotations import LeaderSegment
 from ...render.drawers.circular.feature_density import FeatureDensityHeatmapGroup
 from ...features.factory import FeatureBuildResult
@@ -193,7 +194,8 @@ def add_conservation_group_on_canvas(
 @dataclass(frozen=True)
 class CircularSeriesSlot:
     """A slot's numeric series track as its group is built and placed: the group key, the track's width and
-    anchor (a share of the canvas radius), the group's ids, the slot it tags, and the record's transform."""
+    anchor (a share of the canvas radius), the group's ids, the slot it tags, the record's transform, and the
+    deviation scales of the records drawn on one circle (``DeviationScales``; None: the record's own)."""
 
     group_key: GroupKey
     track_width: float
@@ -203,6 +205,7 @@ class CircularSeriesSlot:
     slot_id: str
     slot_renderer: str
     record_transform: RecordDisplayTransform | None
+    deviation_scales: DeviationScales | None = None
 
 
 def add_numeric_series_group_on_canvas(
@@ -231,6 +234,7 @@ def add_numeric_series_group_on_canvas(
         norm_factor_override=slot.norm_factor,
         group_id=slot.group_id,
         record_transform=slot.record_transform,
+        deviation_scales=slot.deviation_scales,
     )
     return _add_track_content(
         canvas, content, canvas_config, slot.group_key, slot_id=slot.slot_id, slot_renderer=slot.slot_renderer

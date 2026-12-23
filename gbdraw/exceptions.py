@@ -57,6 +57,23 @@ def stated_diagnostic(error: BaseException) -> Mapping[str, object] | None:
     )
 
 
+class CopiedInputError(GbdrawError):
+    """A refusal that names one input file, read from ``source_path``.
+
+    A Session replay and a Web render read copies of the files; the request's ``file_names`` name each copy by the
+    name its file was given, and :func:`gbdraw.io.filenames.given_input_names` names the refusal by it
+    (``with_name``). A refusal of a file read under its own name keeps its name. A reader that wraps its other
+    failures re-raises this one as it is, so the refusal reaches that owner typed.
+    """
+
+    source_path: str | None = None
+
+    def with_name(self, name: str) -> CopiedInputError:
+        """This refusal naming its file ``name``, with the same diagnostic and source path."""
+
+        raise NotImplementedError
+
+
 class ConfigError(GbdrawError):
     """Raised when required configuration data is missing or invalid."""
 
@@ -184,6 +201,7 @@ class LabelsMayNotFitWarning(UserWarning):
 __all__ = [
     "ComparisonIdentityError",
     "ConfigError",
+    "CopiedInputError",
     "ExportError",
     "GbdrawError",
     "InputFileError",

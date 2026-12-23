@@ -19,7 +19,7 @@ from gbdraw.core.record_metadata import _read_coord_map, _record_frame_base
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.colors import resolve_color_to_hex
 from gbdraw.io.comparison_sequences import comparison_default_label
-from gbdraw.io.filenames import given_file_name
+from gbdraw.io.filenames import given_file_name, named_input_error
 from gbdraw.tracks.circular import CircularTrackSlot
 from gbdraw.io.comparisons import (
     COMPARISON_COLUMNS,
@@ -90,7 +90,7 @@ def read_conservation_inputs(
     """Read every conservation input once, keeping its rows or the reason it was unreadable.
 
     The reason names a copy of a file (a replay's, the Web's) by the name the request's ``file_names`` give it
-    (:meth:`ComparisonFileError.given_name`).
+    (:func:`gbdraw.io.filenames.named_input_error`).
     """
 
     return tuple(_read_conservation_input(source, file_names or {}) for source in sources or ())
@@ -121,7 +121,7 @@ def _read_conservation_input(source: ConservationInput, file_names: Mapping[str,
         else:
             rows = read_comparison_resource(source)
     except ComparisonFileError as exc:
-        return ConservationTable(_input_name(source), given_name, None, str(exc.given_name(file_names)))
+        return ConservationTable(_input_name(source), given_name, None, str(named_input_error(exc, file_names)))
     except ValidationError as exc:
         return ConservationTable(_input_name(source), given_name, None, str(exc))
     return ConservationTable(_input_name(source), given_name, rows)
@@ -244,9 +244,9 @@ def empty_normalized_conservation_hits() -> DataFrame:
 
 def default_conservation_label(source_index: int, given_name: str | None) -> str:
     """The label of ring ``source_index`` whose file names none: :func:`comparison_default_label` of the name its
-    file was given as (D-03, as for a FASTA ring and in the Web), or ``Conservation <n>`` without a file."""
+    file was given as (D-03, as for a FASTA ring and in the Web), or ``Conservation <n>`` without a file or a name."""
 
-    return comparison_default_label(given_name) if given_name else f"Conservation {int(source_index) + 1}"
+    return comparison_default_label(given_name or "") or f"Conservation {int(source_index) + 1}"
 
 
 def _given_name(source: ConservationInput) -> str:

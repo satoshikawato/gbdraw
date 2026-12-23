@@ -488,21 +488,22 @@ def test_the_width_fit_measures_the_figure_drawn_with_region_label_rows() -> Non
     from gbdraw.api.diagram import _checked_linear_build, _linear_label_fit
     from gbdraw.core.figure_length import RequestedFigureSize
     from gbdraw.labels.linear import (
-        LINEAR_LABEL_FIT_ATTR, FeatureLabelRow, FeatureLabelRows, RecordRegionLabels, linear_label_fit,
+        LINEAR_LABEL_FIT_ATTR, FeatureLabelRow, FeatureLabelRows, LabelRoomRequest, RecordRegionLabels, RegionLabelConflict,
+        linear_label_fit,
     )
     from gbdraw.render.composition import apply_composition_plan
 
-    rows = FeatureLabelRows((FeatureLabelRow(0, 3, 4),), overlaps=1, region_labels=((0, 0),))
-    asking = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 2, conflicted=(0, 1))], rows)
-    cleared = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicted=(1,))])
+    rows = FeatureLabelRows((), (LabelRoomRequest((0, 0), 1, (FeatureLabelRow(0, 3, 4),)),))
+    asking = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 2, conflicts=(RegionLabelConflict((0, 0), frozenset(), frozenset()), RegionLabelConflict((0, 1), frozenset(), frozenset())))], rows)
+    cleared = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicts=(RegionLabelConflict((0, 1), frozenset(), frozenset()),))])
 
-    def assemble(overrides, feature_label_rows):
+    def assemble(overrides, label_rooms):
         base = float(overrides["canvas.linear.width"])
-        width = base + (100.0 if feature_label_rows is None else 150.0)
+        width = base + (150.0 if isinstance(label_rooms, FeatureLabelRows) else 100.0)
         plan = plan_composition(CompositionRequest(primary=CompositionItem("primary", Aabb(0.0, 0.0, width, 50.0))))
         drawing = Drawing(debug=False)
         apply_composition_plan(drawing, plan, primary_targets=[Group()])
-        setattr(drawing, LINEAR_LABEL_FIT_ATTR, asking if feature_label_rows is None else cleared)
+        setattr(drawing, LINEAR_LABEL_FIT_ATTR, cleared if isinstance(label_rooms, FeatureLabelRows) else asking)
         return drawing
 
     size = RequestedFigureSize(FigureLength(500.0, "px"))

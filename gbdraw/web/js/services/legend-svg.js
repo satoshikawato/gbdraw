@@ -918,13 +918,11 @@ export const defaultLegendEntryOrder = (entries, generatedOrder) => {
   });
   if (rank.size === 0) return null;
   const list = Array.isArray(entries) ? entries : [];
-  /** @param {T} entry */
-  const generated = (entry) => String(entry?.originalCaption || entry?.caption || '').trim();
   return [
-    ...list.filter((entry) => rank.has(generated(entry)))
+    ...list.filter((entry) => rank.has(legendEntryKey(entry)))
       // Both ranks exist: the filter above keeps the ranked entries.
-      .sort((left, right) => /** @type {number} */ (rank.get(generated(left))) - /** @type {number} */ (rank.get(generated(right)))),
-    ...list.filter((entry) => !rank.has(generated(entry)))
+      .sort((left, right) => /** @type {number} */ (rank.get(legendEntryKey(left))) - /** @type {number} */ (rank.get(legendEntryKey(right)))),
+    ...list.filter((entry) => !rank.has(legendEntryKey(entry)))
   ];
 };
 

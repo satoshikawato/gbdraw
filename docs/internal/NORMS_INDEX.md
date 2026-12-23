@@ -135,6 +135,7 @@ Source: `tools/web-design-rule-guards.json`. A rule links to its heading.
 | [R9](../../gbdraw/web/CLAUDE.md#r9-one-reader-per-input-format) | `tools/twins.json` | `twins` | json-ids |
 | [R10](../../gbdraw/web/CLAUDE.md#r10-a-watcher-does-not-repair-state) | `tests/web/track-layout-transition.test.mjs` | `RECONCILE` | set |
 | [R10](../../gbdraw/web/CLAUDE.md#r10-a-watcher-does-not-repair-state) | `tests/web/track-layout-transition.test.mjs` | `WRITERS` | writer-map |
+| [R10](../../gbdraw/web/CLAUDE.md#r10-a-watcher-does-not-repair-state) | `tests/web/track-layout-transition.test.mjs` | `PENDING_WRITERS` | set |
 | [R10](../../gbdraw/web/CLAUDE.md#r10-a-watcher-does-not-repair-state) | `tests/web/feature-visibility-rule-writers.test.mjs` | `RULE_WRITERS` | set-map |
 | [R13](../../gbdraw/web/CLAUDE.md#r13-owner-layering-and-ports) | `tests/web/owner-graph-baseline.test.mjs` | `OWNER_GRAPH_BASELINE` | count-map |
 | [R13](../../gbdraw/web/CLAUDE.md#r13-owner-layering-and-ports) | `tests/web/owner-graph-baseline.test.mjs` | `PROJECTION_SHAPE_BASELINE` | count-map |
@@ -432,6 +433,7 @@ under "Cited ids without a record".
   - `tests/web/color-captions.playwright.spec.js`
   - `tests/web/feature-color-actions.test.mjs`
   - `tests/web/feature-identity-overrides.playwright.spec.js`
+  - `tests/web/legend-merged-row-rename.test.mjs`
   - `tests/web/legend-row-names.test.mjs`
   - `tests/web/legend-sync.test.mjs`
   - `tests/web/legend-zero-shift.playwright.spec.js`
@@ -566,6 +568,7 @@ under "Cited ids without a record".
   - `tests/test_dinucleotide_domain.py`
 
 - [PD-OI-081](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-081-validated-font-sizes-and-stroke-widths): Validated font sizes and stroke widths. ACCEPTED, concern `options.nonnegative-style-values`, scenario revision 1.
+  - `tests/test_linear_annotation_tracks.py`
   - `tests/test_stored_font_size.py`
   - `tests/web/definition-line-style-state.test.mjs`
   - `tests/web/linear-typography.playwright.spec.js`
@@ -690,7 +693,7 @@ under "Cited ids without a record".
 - [PD-OI-096](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-096-legend-position-of-a-diagram-mode-at-load): Legend position of a diagram mode at Load. ACCEPTED, concern `web.legend.position-of-mode`, scenario revision 3, supersedes scenario revision 2.
   - `tests/web/legend-drawn-side.test.mjs`
 
-- [PD-OI-097](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-097-labels-that-do-not-fit): Labels that do not fit. ACCEPTED, concern `product.circular-outer-label-fit`, scenario revision 30, supersedes scenario revision 29.
+- [PD-OI-097](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-097-labels-that-do-not-fit): Labels that do not fit. ACCEPTED, concern `product.circular-outer-label-fit`, scenario revision 31, supersedes scenario revision 30.
   - `tests/test_annotation_lane_room.py`
   - `tests/test_circular_definition_over_track.py`
   - `tests/test_circular_label_capacity.py`
@@ -874,6 +877,7 @@ under "Cited ids without a record".
   - `tests/web/sequence-search-programs.test.mjs`
 
 - [PD-OI-117](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-117-sequence-search): Sequence search. ACCEPTED, concern `web.sequence-search`, scenario revision 1.
+  - `tests/test_linear_annotation_tracks.py`
   - `tests/test_sequence_search_hits.py`
   - `tests/web/helpers/live-setting-rows.mjs`
   - `tests/web/helpers/live-work-allowlist.mjs`

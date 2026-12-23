@@ -15,7 +15,6 @@ import {
   normalizeMemberStrand,
   resolveDisplayProteinId
 } from '../services/feature-utils.js';
-import { linearRecordNames } from '../services/linear-sources.js';
 import { featureSequenceReads, unreadSequence } from '../services/catalog-sequences.js';
 import { memberFastaFeature } from '../services/feature-sequence-fasta.js';
 import { ownEntry } from '../utils/own-entry.js';
@@ -417,7 +416,7 @@ const renderedFeatureIdForMember = (member, renderedIndex) => {
  * The app state the similarity-group editor reads and writes. `activeDrawing` is the shown drawing; Similarity groups
  * are the Linear drawing's (registry: `config.webEdits`, linear only), so every reader here uses it only when `mode` is
  * `'linear'`.
- * @typedef {Pick<WebState, 'orthogroups' | 'activeDrawing' | 'selectedOrthogroupId' | 'orthogroupSearch'
+ * @typedef {Pick<WebState, 'orthogroups' | 'activeDrawing' | 'featureWholeRecordLabels' | 'selectedOrthogroupId' | 'orthogroupSearch'
  *   | 'orthogroupSortMode' | 'clickedFeature' | 'showRightDrawer' | 'rightDrawerTab' | 'svgContainer'
  *   | 'extractedFeatures' | 'biologicalFeatures' | 'sessionOperationAvailability'>} OrthogroupEditorState
  */
@@ -703,21 +702,16 @@ export const createOrthogroupEditor = ({ state, getCommittedRequest = () => null
     return getGroupMembers(group).map(enrichOrthogroupMember);
   };
 
-  // A member's record index is a position in the records of the Result's
-  // request, which names each record's card (record selection: a card turned
-  // OFF after Generate does not shift the labels).
+  // A member's record index is the drawn record index of its record (its first
+  // drawn unit), as the catalog admission writes it (`expandOrthogroup`): the
+  // index the Features list names its records by. The members of a record are
+  // named as that list names the record, without a window, since a member lies in
+  // its record (`featureWholeRecordLabels`, OV-4490): a record drawn in windows,
+  // the records of one File split into cards, and a card turned OFF after
+  // Generate are named as everywhere else.
   /** @param {unknown} members */
   const groupOrthogroupMembersByRecord = (members) => {
-    const requestRecords = getCommittedRequest()?.records || [];
-    // The cards of the shown Linear drawing, whose Result this is.
-    const drawing = shownLinearDrawing();
-    const linearSeqs = drawing === null ? [] : drawing.linearSeqs;
-    /** @param {number} recordIndex */
-    const cardOf = (recordIndex) => {
-      const uid = String(requestRecords[recordIndex]?.recordKey ?? '');
-      return uid ? linearSeqs.find((sequence) => sequence.uid === uid) : undefined;
-    };
-    const names = linearRecordNames(linearSeqs);
+    const names = state.featureWholeRecordLabels.value;
     /** @type {Map<number, OrthogroupMember[]>} */
     const byRecord = new Map();
     (Array.isArray(members) ? members : []).forEach((member) => {
@@ -733,9 +727,7 @@ export const createOrthogroupEditor = ({ state, getCommittedRequest = () => null
       .map(([recordIndex, members]) => ({
         recordIndex,
         // The record as every panel names it (OV-369, OV-436).
-        recordLabel: recordIndex >= 0
-          ? names.get(String(cardOf(recordIndex)?.uid ?? ''))?.label || t('Record {n}', { n: recordIndex + 1 })
-          : t('Record'),
+        recordLabel: recordIndex >= 0 ? names[recordIndex] || t('Record {n}', { n: recordIndex + 1 }) : t('Record'),
         members
       }));
   };

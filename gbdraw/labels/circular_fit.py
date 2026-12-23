@@ -45,10 +45,12 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Literal, TypeAlias
 
+from .circular_types import PackerSkip
 from .fit import (
     ALL_OUTSIDE_SCOPE,
     CENTER_RESERVED_RADIUS_PATH,
@@ -187,9 +189,10 @@ class CircularLabelLayout:
     # band enters a track's band (not the ink the notice reads) and no radius is set (``circular_definition``); 0
     # otherwise.
     definition_narrow_radius_px: float = 0.0
-    # Whether today's placement (a figure-size search's first search, CP-D11) left labels that the packed placement
-    # would try the packer on: the size search then searches again with the packer.
-    packer_skipped: bool = False
+    # What the record's label pass left that the packed placement would try the packer on (`PackerSkip`): after its
+    # first search, with today's placement, a figure-size search searches again with the packer for "fit" (CP-D11), and
+    # draws a refusal again with the packer for "refusal" (OV-4449).
+    packer_skipped: PackerSkip | None = None
 
     @property
     def fit(self) -> LabelFit:
@@ -460,8 +463,10 @@ class CircularLabelFitSearch:
         self._verify_assembly = verify
         # The region label warnings each record already has: a label row leaves out only these (D-112, D-115).
         self._record_fits = {layout.record_index: layout.fit for layout in self.layouts}
-        # A verification starts only if one more, as long as the last, ends before the deadline; the first one
-        # starts whenever the deadline has not passed (OV-2527: a full first assembly is no estimate of it).
+        # A verification starts only if one more, as long as the last of the same search, ends before the
+        # deadline; the first of each search starts whenever its deadline has not passed (OV-2527: a full first
+        # assembly is no estimate of it; OV-4474: nor is a verification an earlier search measured).
+        # ``_searching`` sets both.
         self._verification_seconds = 0.0
         # Multi-record rows start from the strongest current value among the failing records.
         self._x_offset = max(layout.x_radius_offset for layout in label_layouts)
@@ -489,14 +494,27 @@ class CircularLabelFitSearch:
     def row(self, kind: LabelFitRowKind, *, deadline: float | None = None) -> LabelFitRow:
         """One row; with a ``time.monotonic()`` deadline it may be ``not_computed``."""
 
+        with self._searching(deadline):
+            return self._bounded_row(kind)
+
+    @contextmanager
+    def _searching(self, deadline: float | None) -> Iterator[None]:
+        """One search (``row`` or ``rows``) until ``deadline``: no verification of an earlier search estimates its
+        first one (OV-4474)."""
+
         self._deadline = deadline
+        self._verification_seconds = 0.0
+        try:
+            yield
+        finally:
+            self._deadline = None
+
+    def _bounded_row(self, kind: LabelFitRowKind) -> LabelFitRow:
         self._unfinished = False
         try:
             return self._row(kind)[0]
         except _SearchStopped:
             return LabelFitRow(kind, "not_computed")
-        finally:
-            self._deadline = None
 
     @property
     def outer_only(self) -> bool:
@@ -518,15 +536,16 @@ class CircularLabelFitSearch:
 
         order = _SEARCH_ORDER if self._outer_only else _SWITCHES_FIRST_ORDER
         kinds = [kind for kind in order if kind in self.row_kinds]
-        self._first_values_only = True
-        try:
-            found = {kind: self.row(kind, deadline=deadline) for kind in kinds}
-        finally:
-            self._first_values_only = False
-        for kind in kinds:
-            if kind not in self._rows:
-                row = self.row(kind, deadline=deadline)
-                found[kind] = found[kind] if row.status == "not_computed" else row
+        with self._searching(deadline):
+            self._first_values_only = True
+            try:
+                found = {kind: self._bounded_row(kind) for kind in kinds}
+            finally:
+                self._first_values_only = False
+            for kind in kinds:
+                if kind not in self._rows:
+                    row = self._bounded_row(kind)
+                    found[kind] = found[kind] if row.status == "not_computed" else row
         rows = [found[kind] for kind in ROW_KINDS if kind in found]
         return tuple(sorted(rows, key=lambda row: row.status in OFFERED_ROW_STATUSES[1:]))
 
@@ -899,7 +918,9 @@ def check_circular_label_fit(
     report (rows searched for ``warn_search_seconds``; 0 leaves every row
     ``not_computed``) and the search that computes the other rows.
     A verification that would overrun a deadline, if it takes as long as the
-    last one, is not started; the first one starts while any time is left. A record whose labels need
+    last one of the same search, is not started; the first one of each search
+    (these rows, and each row ``row_search`` computes later with a deadline of
+    its own) starts while any time is left. A record whose labels need
     much more room than the map has (CAPACITY-STOP) raises at once: the report
     lists every failing record, has no rows, and no row is searched. With a
     requested figure size, ``larger_figure`` gives the size those records need

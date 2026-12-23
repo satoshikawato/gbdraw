@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { buildCanonicalRenderRequest } from '../../gbdraw/web/js/services/session-request.js';
+import { PAINT_SLICE } from '../../gbdraw/web/js/services/drawing/paint.js';
+import { CANVAS_SLICE } from '../../gbdraw/web/js/services/drawing/canvas.js';
 import { createDefaultLinearComparisonPlan } from '../../gbdraw/web/js/services/linear-comparisons.js';
 import { resolveComparisonThresholds } from '../../gbdraw/web/js/mode-profiles.js';
 import { normalizeUserFacingError } from '../../gbdraw/web/js/utils/error-normalization.js';
@@ -74,7 +76,10 @@ const baseState = (mode, adv = {}) => ({
   linearRecordRows: [],
   annotationSets: [],
   recordsNamed: [],
-  unmanagedConfigOverrides: {}
+  unmanagedConfigOverrides: {},
+  // A new drawing's paint and canvas: no Legend row edited, no padding.
+  ...PAINT_SLICE.create().view,
+  ...CANVAS_SLICE.create().view
 });
 const filesFor = (mode) => (mode === 'circular'
   ? { circularSources: [{ uid: 'record-1', gb: genbank, gff: null, fasta: null }], linearSeqs: [] }

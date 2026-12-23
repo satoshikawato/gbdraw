@@ -22,7 +22,7 @@ th-foreign-script	[؀-ۿऀ-ॿ຀-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿가-힯
 th-ellipsis	\.\.\.	u	Three periods: write one … (U+2026) attached to the word before it (STYLE §1.2).	error
 th-quotes	["']	u	ASCII quote in a Thai value: use “ ” (nested ‘ ’).	warn
 th-long-run	[ก-๎]{60,}	u	60 or more Thai characters without a space: put a phrase space where a clause ends so the reader can parse it and the line can wrap.	warn
-th-whitespace	^\s|\s$|\s{2,}|[ ​-‍⁠﻿]	u	Leading, trailing or doubled space, or an invisible character (NBSP, ZWSP, ZWNJ, ZWJ, WJ, BOM): use single ordinary spaces only.	warn
+th-whitespace	^\s|\s$|\s{2,}|[ ​-‍﻿]|(?<![ก-ฮะ-ฺเ-ๅ็-๎])⁠|⁠(?![ก-ฮะ-ฺเ-ๅ็-๎])	u	Leading, trailing or doubled space, or an invisible character (NBSP, ZWSP, ZWNJ, ZWJ, BOM, or a WJ that is not between two Thai letters): use single ordinary spaces only; a WJ may only join the parts of one transliterated loanword that the line breaker splits (I18N_STYLE 11.3).	warn
 th-retired-term	แอนโนเทชัน|ความคล้าย(?!คลึง)|การเปรียบเทียบเป็นคู่|การจับคู่แบบเป็นคู่|ออร์โธล็อก|พาราล็อก|การอนุรักษ์|ต้นน้ำ|ปลายน้ำ	u	Retired Thai term (r1 term audit): annotation คำอธิบายประกอบ, similarity ความคล้ายคลึง, pairwise รายคู่ (การเปรียบเทียบรายคู่, hit รายคู่, โหมดรายคู่), ortholog / paralog / coortholog / inparalog in English, conservation ความอนุรักษ์ของลำดับ, upstream / downstream in English.	error
 th-identity-thai	(?<![_A-Za-z(])[Ii]dentity(?![_A-Za-z)])	u	Sequence identity is ความเหมือน (ความเหมือนขั้นต่ำ, ความเหมือนเฉลี่ย); English stays only in a one-time gloss “(identity)” and in code values such as average_identity.	warn
 th-line-stroke	เส้นขอบของ(?:แกน|เส้น)|ไม่ยอมรับ	u	The stroke of a line element is the line itself (สีเส้นแกน, ความหนาเส้น), not เส้นขอบของ…; a value the app does not accept is ไม่รองรับ.	warn

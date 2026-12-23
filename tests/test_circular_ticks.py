@@ -566,13 +566,15 @@ def test_the_tick_labels_keep_their_margin_from_a_ring_that_paints_its_edge(ring
 
 
 @pytest.mark.circular
-def test_the_tick_labels_keep_the_band_edge_of_a_density_histogram() -> None:
-    """A histogram's bars rise to its band's outer edge only at the highest windows: the tick labels keep the
-    packing's band edge beside it, as beside a GC content line."""
+def test_the_tick_labels_keep_their_margin_from_density_histogram_bars_under_them() -> None:
+    """A histogram's bars rise to its band's outer edge at its highest windows; here every window is as dense, so
+    bars stand under every label, and the labels keep their margin from them, as from any paint beside them."""
 
+    cfg = apply_config_overrides(None, None)
+    margin = circular_tick_label_margin_px(float(cfg.objects.ticks.tick_labels.font_size), float(cfg.objects.ticks.tick_width))
     svg = _ring_below_the_ticks("histogram", True)
 
-    assert _tick_label_inner_edge_px(svg) - _slot_outer_edge_px(svg, "ring") == pytest.approx(0.0, abs=0.05)
+    assert _tick_label_inner_edge_px(svg) - _slot_outer_edge_px(svg, "ring") == pytest.approx(margin, abs=0.05)
 
 
 @pytest.mark.circular

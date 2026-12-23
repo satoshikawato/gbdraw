@@ -25,7 +25,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import logging
-import os
 import re
 from typing import Any, Callable, Hashable, Iterable, Mapping, Sequence
 
@@ -57,6 +56,7 @@ from gbdraw.comparisons.losat_runtime import (
 from gbdraw.core.record_metadata import _read_coord_map, _record_source_start
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.comparison_sequences import ComparisonGenome, comparison_file_stem
+from gbdraw.io.filenames import given_file_name
 from gbdraw.io.genome import read_sequence_file_records, record_sequence_text, source_genome_length
 
 logger = logging.getLogger(__name__)
@@ -155,6 +155,7 @@ def ring_subject_sources(
     sources: Iterable[RecordInputSource],
     *,
     file_records: Callable[[GenBankInputSource | FastaInputSource], Sequence[SeqRecord]],
+    file_names: Mapping[str, str],
 ) -> tuple[RingSubjectSource, ...]:
     """The sources of the ring subject database, in request order (Owner D-25): the reference genome.
 
@@ -167,7 +168,8 @@ def ring_subject_sources(
     does not name: the GFF3 parse keeps only named entries, so the FASTA file is
     read again, and that read is its genome length too (the FASTA file is the
     source here, as its key says). An in-memory record (Python API) is its own
-    source, as given.
+    source, as given. Each file is named by the name a request's ``file_names``
+    give it (:func:`given_file_name`), as the input summary names it.
     """
 
     seen: set[Hashable] = set()
@@ -183,16 +185,16 @@ def ring_subject_sources(
         seen.add(key)
         if isinstance(source, GenBankInputSource):
             records = tuple(file_records(source))
-            genome = ring_genome_file(os.path.basename(str(source.path)), "genbank", (str(source.path),), records)
+            genome = ring_genome_file(given_file_name(file_names, source.path), "genbank", (str(source.path),), records)
         elif isinstance(source, FastaInputSource):
             records = tuple(file_records(source))
             genome = ring_genome_file(
-                os.path.basename(str(source.fasta_path)), "fasta", (str(source.fasta_path),), records
+                given_file_name(file_names, source.fasta_path), "fasta", (str(source.fasta_path),), records
             )
         elif isinstance(source, GffFastaInputSource):
             records = tuple(read_sequence_file_records(str(source.fasta_path), "fasta"))
             genome = ring_genome_file(
-                os.path.basename(str(source.gff_path)), "fasta", (str(source.fasta_path),), records
+                given_file_name(file_names, source.gff_path), "fasta", (str(source.fasta_path),), records
             )
         else:
             records = (source.record,)

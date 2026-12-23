@@ -1623,20 +1623,6 @@ console.log('orthogroup stable identity tests passed');
   assert.equal(Object.hasOwn(member, 'nucleotideSequence'), false);
 }
 
-// Record selection: a member's record index is a position in the records of
-// the Result's request. A Generate drew a and c (b OFF); turning c OFF and b ON
-// afterwards does not relabel the members until the next Generate.
-{
-  const offState = { ...state, recordsOff: ['uid-c'],
-    linearSeqs: state.linearSeqs.map((sequence, index) => ({ ...sequence, uid: `uid-${'abc'[index]}` })) };
-  const offEditor = createOrthogroupEditor({
-    state: withDrawings(offState),
-    getCommittedRequest: () => ({ records: [{ recordKey: 'uid-a' }, { recordKey: 'uid-c' }] })
-  });
-  const grouped = offEditor.groupOrthogroupMembersByRecord([{ fileIdx: 1 }, { fileIdx: 0 }]);
-  assert.deepEqual(grouped.map((entry) => entry.recordLabel), ['record-a', 'record-c']);
-}
-
 // A Similarity group id is data, so the rename tables are read by own key: a
 // group named `constructor` shows its own name, not Object.prototype.
 {

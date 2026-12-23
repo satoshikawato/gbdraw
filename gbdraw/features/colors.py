@@ -16,12 +16,14 @@ from .selector_values import (
     ColorRuleList,
     feature_matches_specific_color_rule,
     find_specific_color_rule,
+    fold_qualifier_key,
     iter_specific_color_rules,
 )
 
 
 # The color rules of a color table as features are matched against them: feature type (``*``: every type) ->
-# qualifier (or a pseudo-qualifier such as ``hash``) -> its rules in table order (``build_specific_color_rules``).
+# folded qualifier key (or a pseudo-qualifier such as ``hash``) -> its rules in table order
+# (``build_specific_color_rules``).
 SpecificColorRules = Mapping[str, Mapping[str, ColorRuleList]]
 
 
@@ -30,7 +32,9 @@ def build_specific_color_rules(color_table: Optional[DataFrame]) -> dict[str, di
 
     Each rule is ``(pattern, color, caption, selector id)``; patterns match case-insensitively. The selector id
     (``rule_selector_id``) is what the Legend keys the rule's row by (``color_rule_row_id``), so the features that
-    take the rule name its row and no other rule's (D-44).
+    take the rule name its row and no other rule's (D-44). Rules are keyed by the folded qualifier key
+    (``fold_qualifier_key``), so a key matches in any letter case and with spaces around it; the table, and the
+    selector id, keep the key as written.
     """
 
     rows: dict[str, dict[str, list[tuple[re.Pattern[str], str, str, str]]]] = {}
@@ -38,7 +42,7 @@ def build_specific_color_rules(color_table: Optional[DataFrame]) -> dict[str, di
         for row in color_table.itertuples(index=False):
             pattern = re.compile(row.value, re.IGNORECASE)
             qualifier_rules = rows.setdefault(row.feature_type, {})
-            rule_list = qualifier_rules.setdefault(row.qualifier_key, [])
+            rule_list = qualifier_rules.setdefault(fold_qualifier_key(row.qualifier_key), [])
             # Include caption for legend tracking
             caption = getattr(row, 'caption', '') or ''
             rule_list.append(

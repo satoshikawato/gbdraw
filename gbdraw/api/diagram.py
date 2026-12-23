@@ -86,7 +86,7 @@ from gbdraw.analysis.protein_colinearity import (
     build_rbh_orthogroup_protein_blastp_comparisons,
     normalize_orthogroup_membership_mode,
 )
-from gbdraw.analysis.skew import skew_df
+from gbdraw.analysis.skew import shared_deviation_scales, skew_df
 from gbdraw.annotations import (
     ResolvedAnnotationBundle,
     read_annotation_options,
@@ -190,7 +190,8 @@ from gbdraw.io.colors import (
     read_default_color_overrides,
     read_color_table,
 )
-from gbdraw.labels.circular import DrawnLabelPass
+from gbdraw.labels.circular import PACKED_SKIPS, DrawnLabelPass
+from gbdraw.labels.circular_types import PackerSkip
 from gbdraw.labels.circular_capacity import label_capacity_unchecked
 from gbdraw.labels.circular_fit import (
     CircularLabelFitSearch,
@@ -219,8 +220,10 @@ from gbdraw.labels.fit import (
 from gbdraw.labels.linear import (
     LINEAR_LABEL_FIT_ATTR,
     FeatureLabelRows,
+    LabelRoomProposal,
     LinearLabelFit,
     check_linear_label_fit,
+    draws_refused_figure,
     keeps_feature_label_rows,
 )
 from gbdraw.layout.composition import (
@@ -236,6 +239,7 @@ from gbdraw.layout.figure_size import (
     BaseLengthFit,
     check_figure_height,
     emit_caught_warnings,
+    fits_figure_height,
     figure_size_excess,
     figure_size_parts,
     figure_size_refusal,
@@ -2897,7 +2901,7 @@ def _draw_linear_records(
         composition=_composition_inputs(
             cfg, _linear_plot_title_content(cfg, normalized_plot_title, resolved_plot_title_font_size), normalized_plot_title_position
         ),
-        feature_label_rows=inputs._feature_label_rows,
+        label_rooms=inputs._label_rooms,
     )
 
 
@@ -3559,8 +3563,9 @@ def _one_circle_drawing(
     feature_density_tracks: Sequence[FeatureDensityTrack] | None,
 ) -> CircularOneCircle | None:
     """The records of one circle as the drawing reads them: each drawn record's GC frames at the circle's window
-    and step, its feature density layers on the scale the drawn records share, and its transform placed on the
-    circle. None when the record has its circle to itself (no ``one_circle_inputs``)."""
+    and step, its GC content and skew deviation and its feature density layers on the scales the drawn records
+    share, and its transform placed on the circle. None when the record has its circle to itself (no
+    ``one_circle_inputs``)."""
 
     if one_circle_inputs is None:
         return None
@@ -3571,19 +3576,26 @@ def _one_circle_drawing(
         windows=[(window, step)] * len(drawn),
         transforms=[one_circle_inputs.transforms[index] for index in drawn],
     ), strict=True))
+    gc_frames = {
+        index: _circular_gc_frames(
+            one_circle_inputs.records[index], dinucleotide=dinucleotide, window=window, step=step, nts=nts,
+            circular=one_circle_inputs.transforms[index].is_circular,
+        )
+        for index in drawn
+    }
+    deviation_scales = shared_deviation_scales(
+        frame for _gc_df, frames in gc_frames.values() for frame in frames.values()
+    )
 
     def unit_data(record_index: int) -> CircularRecordData:
-        unit_record = one_circle_inputs.records[record_index]
-        gc_df, frames = _circular_gc_frames(
-            unit_record, dinucleotide=dinucleotide, window=window, step=step, nts=nts,
-            circular=one_circle_inputs.transforms[record_index].is_circular,
-        )
+        gc_df, frames = gc_frames[record_index]
         return CircularRecordData(
-            gb_record=unit_record,
+            gb_record=one_circle_inputs.records[record_index],
             gc_df=gc_df,
             dinucleotide_dataframes=frames,
             conservation_min_identity=conservation_min_identity,
             feature_density=density[record_index],
+            deviation_scales=deviation_scales,
         )
 
     circle_layout = one_circle_inputs.layout
@@ -4328,10 +4340,10 @@ def _circular_pass(assemble: _CircularAssemble, cfg: GbdrawConfig, label_pass: D
     return _CircularPass(cfg, assemble(cfg, {}, label_pass))
 
 
-def _packer_skipped(measured: MeasuredBase[_CircularPass] | None) -> bool:
-    """Whether a pass drawn with today's placement left labels it did not try the packer on (CP-D11)."""
+def _packer_skipped(built: _CircularPass, skipped: Sequence[PackerSkip]) -> bool:
+    """Whether a pass left labels the packer was not tried on for one of ``skipped`` (CP-D11, OV-4449)."""
 
-    return measured is not None and any(layout.packer_skipped for layout in _circular_label_layouts(measured.built.drawing))
+    return any(layout.packer_skipped in skipped for layout in _circular_label_layouts(built.drawing))
 
 
 def _fitted_circular_pass(
@@ -4347,9 +4359,15 @@ def _fitted_circular_pass(
 
     The search draws its passes with today's label placement first (``"todays"``), as the probes place them, so a
     figure whose search ends in labels that fit today is drawn as today (CP-D11). Only when its kept pass does not
-    fit (the box or the labels) and a pass skipped the packer (its label layout says so), the search runs again with
-    the packer (``"packed"``). That figure is kept when it fits the box and its labels fit; otherwise today's figure
-    (or refusal) stands. Only the kept search's warnings reach the caller.
+    fit (the box or the labels) and a pass skipped the packer where it may make labels fit (its label layout says
+    "fit"), the search runs again with the packer there (``"packed_to_fit"``); at a radius whose today's pass did not
+    skip it that way it keeps that pass, the same drawing, with its warnings. That figure is kept when it fits the box
+    and its labels fit; otherwise today's figure (or refusal) stands. Only the kept search's warnings reach the caller.
+
+    A kept pass that skipped the packer beside an overlap among embedded labels ("refusal") stops at the label fit
+    check whatever the packer does, so no search packs such labels; its radius is drawn again with the packer
+    (``"packed"``), with that pass's warnings only, so the refusal names the labels the packer leaves, as a figure
+    without a requested size does (OV-4449).
     """
 
     radius = float(cfg.canvas.circular.radius)
@@ -4371,14 +4389,23 @@ def _fitted_circular_pass(
             left_out=labels_not_placed(_circular_label_layouts(built.drawing)),
         )
 
-    todays: dict[int, MeasuredBase[_CircularPass] | None] = {}
+    # Today's passes, each with the Python warnings it raised, which the search keeps with the pass.
+    todays: dict[int, tuple[MeasuredBase[_CircularPass] | None, tuple[warnings.WarningMessage, ...]]] = {}
 
     def today(base: int) -> MeasuredBase[_CircularPass] | None:
-        todays[base] = measure(base, "todays")
-        return todays[base]
+        with warnings.catch_warnings(record=True) as caught:
+            measured = measure(base, "todays")
+        todays[base] = (measured, tuple(caught))
+        emit_caught_warnings(caught)
+        return measured
 
     def packed(base: int) -> MeasuredBase[_CircularPass] | None:
-        return measure(base, "packed")
+        # A pass today's placement drew without a skip "packed_to_fit" packs is that pass (``PlacedCircularLabels``).
+        measured, caught = todays.get(base, (None, ()))
+        if measured is not None and not _packer_skipped(measured.built, PACKED_SKIPS["packed_to_fit"]):
+            emit_caught_warnings(caught)
+            return measured
+        return measure(base, "packed_to_fit")
 
     def search(
         measured: Callable[[int], MeasuredBase[_CircularPass] | None],
@@ -4391,10 +4418,16 @@ def _fitted_circular_pass(
         return fit.fits and circular_label_outcome(_circular_label_layouts(fit.built.drawing)) == "fits"
 
     fit, caught = search(today)
-    if not fits_with_labels(fit) and any(_packer_skipped(measured) for measured in todays.values()):
+    if not fits_with_labels(fit) and any(
+        measured is not None and _packer_skipped(measured.built, PACKED_SKIPS["packed_to_fit"])
+        for measured, _caught in todays.values()
+    ):
         packed_fit, packed_caught = search(packed)
         if fits_with_labels(packed_fit):
             fit, caught = packed_fit, packed_caught
+    # Only a "refusal" skip is drawn again: packing a kept pass's "fit" skip would change the figure the search chose.
+    if fit.fits and _packer_skipped(fit.built, ("refusal",)):
+        return _circular_pass(assemble, fit.built.cfg, "packed")
     emit_caught_warnings(caught)
     if not fit.fits:
         raise figure_size_refusal(applied_composition_plan(fit.built.drawing), size, primary=map_item)
@@ -4684,7 +4717,7 @@ def _build_linear_diagram(
     )
 
     def assemble(
-        overrides: Mapping[str, LabelFitValue], feature_label_rows: FeatureLabelRows | None
+        overrides: Mapping[str, LabelFitValue], label_rooms: LabelRoomProposal | FeatureLabelRows
     ) -> Drawing | LinearDiagramBuildResult:
         return assemble_linear_diagram_from_records(
             records,
@@ -4739,7 +4772,7 @@ def _build_linear_diagram(
             _resolved_record_features=_resolved_record_features,
             _alignment_anchor_centers=_alignment_anchor_centers,
             _feature_anchor=_feature_anchor,
-            _feature_label_rows=feature_label_rows,
+            _label_rooms=label_rooms,
             ),
             layout=layout,
             _record_transforms=_record_transforms,
@@ -4782,7 +4815,7 @@ def _linear_label_fit(drawing: Drawing) -> LinearLabelFit:
 
 
 _LinearAssemble: TypeAlias = Callable[
-    [Mapping[str, LabelFitValue], FeatureLabelRows | None], Drawing | LinearDiagramBuildResult
+    [Mapping[str, LabelFitValue], LabelRoomProposal | FeatureLabelRows], Drawing | LinearDiagramBuildResult
 ]
 
 
@@ -4794,22 +4827,56 @@ def _checked_linear_build(
 ) -> Drawing | LinearDiagramBuildResult:
     """Assemble a Linear figure and apply the figure size and label fit checks to it.
 
-    A figure whose region labels need feature labels in a new row (LP-D82
-    ``RGN-YIELD-ROW``) is assembled once more with those rows, and that figure
-    is kept when ``keeps_feature_label_rows`` accepts it. A requested figure
-    width sets the sequence width (D-09) by measuring that kept figure, which
-    is then the drawn one; label fit rows draw at the same sequence width. The
-    figure kept must fit a requested height. A figure drawn with labels that do
-    not fit keeps its report (the Web notice).
+    A figure whose region labels request room (feature labels in a new row,
+    LP-D82 ``RGN-YIELD-ROW``, a region label moved past the letters of
+    another, or both), each request measured past the moves the requests before it ask
+    for (a feature label they move is met, and moved on, only in the row they
+    ask for), is assembled once more with it, and that figure is kept when
+    ``keeps_feature_label_rows`` accepts it and it fits a requested height
+    (``fits_figure_height``). Otherwise, for each region label that figure
+    still has over another label or line, the request of at most one label
+    is left out (``FeatureLabelRows.left_out_by``: the label's own request,
+    or, when it requested nothing, that of the last placed of the labels that
+    requested room and that it meets or that moved a feature label it meets), the other labels propose their
+    requests again past the labels before them where these are drawn
+    (``LabelRoomProposal``), and those are tried the same way. Each try
+    leaves out the request of at least one more label, and the tries end when a refused
+    figure names none or no label requests room. When no label
+    requests room, the first figure is drawn; when no try is kept, the refused
+    try with the fewest region label overlaps among those that fit a requested
+    height and have no count the keep rule checks larger than the first
+    figure's (``draws_refused_figure``; the earliest on a tie), or the first
+    figure when none has fewer. A try that does not fit a requested height is
+    never drawn, kept or not. A requested figure width sets the sequence width
+    (D-09) by measuring the figure ``build`` draws (kept, refused and drawn, or
+    the first); label fit rows draw at the same sequence width. That figure
+    must fit a requested height (``check_figure_height``): only the first
+    figure can be refused, as before the tries. A figure drawn with labels that
+    do not fit keeps its report (the Web notice).
     """
 
     def build(overrides: Mapping[str, LabelFitValue]) -> Drawing | LinearDiagramBuildResult:
-        first = assemble(overrides, None)
+        first = assemble(overrides, LabelRoomProposal())
         label_fit = _linear_label_fit(_linear_drawing(first))
-        if label_fit.new_rows is None:
-            return first
-        second = assemble(overrides, label_fit.new_rows)
-        return second if keeps_feature_label_rows(label_fit, _linear_label_fit(_linear_drawing(second))) else first
+        rows = label_fit.new_rows
+        left_out: frozenset[tuple[int, int]] = frozenset()
+        drawn, drawn_fit = first, label_fit.fit
+        while rows is not None:
+            second = assemble(overrides, rows)
+            after = _linear_label_fit(_linear_drawing(second))
+            # A try that does not fit a requested height is never drawn; its conflicts still lead to the next try.
+            if fits_figure_height(applied_composition_plan(_linear_drawing(second)), figure_size):
+                if keeps_feature_label_rows(replace(label_fit, new_rows=rows), after):
+                    return second
+                if draws_refused_figure(label_fit.fit, drawn_fit, after.fit):
+                    drawn, drawn_fit = second, after.fit
+            named = rows.left_out_by(after.region_conflicts)
+            if not named:
+                break
+            # The labels left out request nothing, so each try leaves out more of them, and the tries end.
+            left_out |= named
+            rows = _linear_label_fit(_linear_drawing(assemble(overrides, LabelRoomProposal(left_out)))).new_rows
+        return drawn
 
     fitted: dict[str, LabelFitValue] = {}
     if figure_size.width is None:

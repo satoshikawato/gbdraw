@@ -20,7 +20,8 @@ import { msg } from '../utils/i18n.js';
 /** @import { ColorRuleLegendGroup } from '../services/specific-color-rules.js' */
 /** @import { PythonLegendKey } from '../services/legend-svg.js' */
 /** @import { PopupOrigin } from '../utils/popup-bounds.js' */
-/** @import { ColorFeature } from './feature-editor/color-actions.js' */
+/** @import { ColorFeature, FeatureStyleScopeChoice, LegendRenameChoice, ResetColorChoice } from './feature-editor/color-actions.js' */
+/** @import { ChoiceHandler, DialogChoiceWithHistory } from './history-inputs.js' */
 /** @import { LabelTableInput } from './feature-editor/label-table.js' */
 /** @import { EditableLabelEntry } from '../services/label-override-table.js' */
 /** @import { VisibilityScopeChoice } from './feature-editor/visibility-actions.js' */
@@ -43,18 +44,18 @@ const { computed, reactive, ref } = window.Vue;
  * The action that writes the paint intent and, when it changed, shows `domains` (the root's `showingEditorIntent`).
  * @typedef {<A extends unknown[]>(mutate: (...args: A) => unknown, domains: readonly string[]) => (...args: A) => Promise<unknown>} ShowingEditorIntent
  */
-/** @typedef {(choice: string, ...rest: unknown[]) => unknown} ChoiceHandler A dialog's handler of the chosen option. */
 /**
- * The dialog choice's History wrapper: the choice is one step, Cancel records none (`createDialogChoice`).
- * @typedef {(label: () => string, handler: ChoiceHandler, cancel: () => unknown) => ChoiceHandler} WithHistory
+ * The dialog choice's History wrapper (`createDialogChoice`) whose Cancel, when none is given, closes the
+ * Color/Stroke Change Scope dialog (`cancelFeatureStyleScope`).
+ * @typedef {<C extends string>(label: () => string, handler: ChoiceHandler<C>, cancel?: () => void)
+ *   => ChoiceHandler<C | 'cancel'>} ScopeChoiceWithHistory
  */
-/** @typedef {(label: () => string, handler: ChoiceHandler, cancel?: () => void) => ChoiceHandler} ScopeChoiceWithHistory */
 
 /**
  * @typedef {object} FeatureEditHistoryPorts
  * @property {WebState} state
  * @property {RunUndoable} runUndoable
- * @property {WithHistory} withHistory
+ * @property {DialogChoiceWithHistory} withHistory
  * @property {EditEditorIntent} editEditorIntent
  * @property {ShowingEditorIntent} showingEditorIntent
  * @property {readonly string[]} LEGEND_FILL_DOMAINS The paint domains a Legend fill edit shows.
@@ -78,8 +79,8 @@ const { computed, reactive, ref } = window.Vue;
  *   The types whose default colors draw a Legend row, none when none does, undefined when the matches went stale.
  * @property {(idx: number, value: string | null) => unknown} setLegendEntryStrokeColorValue
  * @property {() => void} cancelFeatureStyleScope
- * @property {(choice: string) => unknown} handleColorScopeChoice
- * @property {(choice: string) => unknown} handleFeatureStyleScopeChoice
+ * @property {(choice: FeatureStyleScopeChoice) => unknown} handleColorScopeChoice
+ * @property {(choice: FeatureStyleScopeChoice) => unknown} handleFeatureStyleScopeChoice
  */
 
 /**
@@ -174,11 +175,7 @@ export const createFeatureEditHistory = ({
   );
   // OV-161, D-12: a dialog choice is one History step, Cancel records none, and
   // neither starts while History's step is open (`createDialogChoice`).
-  /**
-   * @param {() => string} label
-   * @param {(choice: string, ...rest: unknown[]) => unknown} handler
-   * @param {() => void} [cancel]
-   */
+  /** @type {ScopeChoiceWithHistory} */
   const scopeChoiceWithHistory = (label, handler, cancel = cancelFeatureStyleScope) => (
     withHistory(label, handler, cancel)
   );
@@ -188,7 +185,7 @@ export const createFeatureEditHistory = ({
     () => msg('Change feature stroke'),
     showingEditorIntent(handleFeatureStyleScopeChoice, STROKE_DOMAINS)
   );
-  /** @param {string} choice @param {unknown[]} rest */
+  /** @param {FeatureStyleScopeChoice} choice @param {unknown[]} rest */
   const handleFeatureStyleScopeChoiceWithHistory = (choice, ...rest) => (
     featureStyleScopeDialog.kind === 'stroke'
       ? handleFeatureStrokeScopeChoiceWithHistory(choice, ...rest)
@@ -222,7 +219,7 @@ export const createFeatureEditHistory = ({
  * @property {() => unknown} handleLegendNameCommit
  * @property {(group: ColorRuleLegendGroup | null | undefined) => unknown} joinLegendGroup
  * @property {(from: number, to: number) => unknown} moveLegendEntry
- * @property {(choice: string) => unknown} handleLegendRenameChoice
+ * @property {(choice: LegendRenameChoice) => unknown} handleLegendRenameChoice
  * @property {(restore: () => unknown) => unknown} restoreLegendRows Runs a Restore of deleted Legend rows.
  * @property {(indexes?: number[] | null) => unknown} restoreDeletedLegendEntries
  * @property {() => Promise<boolean>} whenLegendFactsCurrent Resolves once Python's Legend row facts are those of the
@@ -230,7 +227,7 @@ export const createFeatureEditHistory = ({
  * @property {() => void} cancelLegendRename
  * @property {(choice: string) => unknown} handlePaletteColorsChoice
  * @property {() => void} cancelPaletteColorsDialog
- * @property {(choice: string) => unknown} handleResetColorChoice
+ * @property {(choice: ResetColorChoice) => unknown} handleResetColorChoice
  * @property {() => void} cancelResetColor
  */
 
@@ -302,7 +299,7 @@ export const createLegendEditHistory = ({
   // Keep both onto a deleted row in the renamed row's color restores it the
   // same way: the two are one row (D-28). That Restore reads Python's Legend row
   // facts, so it runs once the drawing is drawn from its current edits (OV-2412).
-  /** @param {string} choice */
+  /** @param {LegendRenameChoice} choice */
   const chooseLegendRename = async (choice) => {
     const key = legendRenameDialog.deletedTargetKey;
     const restores = choice === 'merge' || (choice === 'keep-both' && legendRenameDialog.keepBothRestores);

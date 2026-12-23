@@ -362,9 +362,10 @@ export const withoutConservationSeries = ({ blasts, fastas, sequenceSources, ser
  * @param {unknown} index
  */
 export const defaultConservationSeriesLabel = (file, index) => {
-  const raw = String(file?.name || `Series ${Number(index) + 1}`).trim();
-  const withoutExtension = raw.replace(/\.[^.]+$/, '').trim();
-  return withoutExtension || `Series ${Number(index) + 1}`;
+  // D-03, the rule of Python's comparison_default_label: a name with an empty or blank stem ('.fasta') keeps the
+  // whole name (OV-4452); only a blank name is numbered.
+  const name = String(file?.name || '').trim();
+  return name.replace(/\.[^.]+$/, '').trim() || name || `Series ${Number(index) + 1}`;
 };
 
 /**

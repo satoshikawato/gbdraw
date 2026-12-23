@@ -123,7 +123,7 @@ const FUNCTION_STATEMENTS = {
   'app/watchers.js::setupWatchers': 224,
   'components.js::FileUploader.setup': 119,
   'components.js::SettingsSectionIndex.setup': 115,
-  'services/config.js::importSessionDocument': 557,
+  'services/config.js::importSessionDocument': 558,
   'services/diagram-generation.js::runDiagramGeneration': 96,
   'services/diagram-resource-staging.js::createDiagramResourceTransport': 87,
   'services/feature-catalog.js::validateAndProjectCatalogItem': 184,

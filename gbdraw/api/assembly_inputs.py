@@ -48,7 +48,7 @@ from gbdraw.api.requests import RecordPresentation
 from gbdraw.config.models import GbdrawConfig
 from gbdraw.features.placement import ResolvedRecordFeatureInputs
 from gbdraw.labels.circular import DrawnLabelPass
-from gbdraw.labels.linear import FeatureLabelRows
+from gbdraw.labels.linear import FeatureLabelRows, LabelRoomProposal
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.record_units import CircleUnits
 from gbdraw.layout.record_placement import FeatureAnchorPlacement
@@ -173,7 +173,7 @@ class LinearAssemblyInputs(DiagramAssemblyInputs):
     alignment_length: int = LINEAR_MODE_PROFILE.comparison.alignment_length
     _alignment_anchor_centers: Sequence[float | None] | None = None
     _feature_anchor: FeatureAnchorPlacement | None = None
-    _feature_label_rows: FeatureLabelRows | None = None
+    _label_rooms: LabelRoomProposal | FeatureLabelRows = LabelRoomProposal()
 
 
 @dataclass(frozen=True)

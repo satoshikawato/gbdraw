@@ -311,6 +311,21 @@ const typeDefaultRowRename = ({ listed, dormant }, row, type, name, keepDormant)
   return /** @type {LegendCaption} */ (namesType ? key : name);
 };
 
+// The choices of the dialogs whose answers this owner handles, as their buttons send them (`index.html`).
+/**
+ * The choices of the Legend rename dialog, titled Legend Name Conflict or Legend Name Scope (`chooseLegendRename`).
+ * @typedef {'cancel' | 'single' | 'group' | 'merge' | 'keep-both' | 'rename'} LegendRenameChoice
+ */
+/**
+ * The Color/Stroke Change Scope dialog's choices (`handleColorScopeChoice`, `handleStrokeScopeChoice`).
+ * @typedef {'cancel' | 'single' | 'rule' | 'caption' | 'displayLabel' | 'annotationLabel' | 'useExisting'}
+ *   FeatureStyleScopeChoice
+ */
+/**
+ * The Reset Fill Color dialog's choices (`handleResetColorChoice`).
+ * @typedef {'cancel' | 'all' | 'this_with_legend' | 'this'} ResetColorChoice
+ */
+
 // A rename "for all its features" of a row with rules revises those rules in their rows (`reviseColorRules`).
 /** @param {Pick<LegendRenameRequest, 'sourceScope'>} request @param {readonly unknown[]} sourceRules */
 const revisesRowRules = (request, sourceRules) => request.sourceScope === 'group' && sourceRules.length > 0;
@@ -342,9 +357,10 @@ const dormantRowsNamingMembers = (drawing, rows, caption) => {
 // the request) leaves the dialog open and ready, so the user can choose again or cancel.
 /**
  * @template T
- * @param {(drawing: DrawingState, choice: string) => Promise<T>} choose
+ * @template {string} C The dialog's choices.
+ * @param {(drawing: DrawingState, choice: C) => Promise<T>} choose
  * @param {(drawing: DrawingState, options: { restoreInput: boolean }) => unknown} closeDialog
- * @returns {(drawing: DrawingState, choice: string) => Promise<T>}
+ * @returns {(drawing: DrawingState, choice: C) => Promise<T>}
  */
 const closingDialogOnRefusal = (choose, closeDialog) => async (drawing, choice) => {
   try {
@@ -1540,7 +1556,7 @@ export const createFeatureColorActions = ({
     await commitLegendName(drawing, group);
   };
 
-  /** @param {DrawingState} drawing @param {string} choice */
+  /** @param {DrawingState} drawing @param {LegendRenameChoice} choice */
   const chooseLegendRename = async (drawing, choice) => {
     const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
@@ -1635,7 +1651,7 @@ export const createFeatureColorActions = ({
     });
   };
 
-  /** @param {DrawingState} drawing @param {string} choice */
+  /** @param {DrawingState} drawing @param {FeatureStyleScopeChoice} choice */
   const handleColorScopeChoice = async (drawing, choice) => {
     const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
@@ -1886,7 +1902,7 @@ export const createFeatureColorActions = ({
 
   const closeResetColorDialog = () => closeAfterDialogChoice(() => { resetColorDialog.show = false; });
 
-  /** @param {DrawingState} drawing @param {string} choice */
+  /** @param {DrawingState} drawing @param {ResetColorChoice} choice */
   const handleResetColorChoice = async (drawing, choice) => {
     const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
@@ -1894,7 +1910,7 @@ export const createFeatureColorActions = ({
     closeResetColorDialog();
   };
 
-  /** @param {DrawingState} drawing @param {string} choice */
+  /** @param {DrawingState} drawing @param {ResetColorChoice} choice */
   const doResetFillColor = async (drawing, choice) => {
     /** @type {ColorFeature | undefined} */
     const feature = clickedFeature.value?.feat;
@@ -2011,7 +2027,7 @@ export const createFeatureColorActions = ({
     }).some(Boolean);
   };
 
-  /** @param {DrawingState} drawing @param {string} choice */
+  /** @param {DrawingState} drawing @param {FeatureStyleScopeChoice} choice */
   const handleStrokeScopeChoice = (drawing, choice) => {
     const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
@@ -2100,7 +2116,7 @@ export const createFeatureColorActions = ({
     cancelLegendRename: () => clearLegendRenameDialog(state.activeDrawing(), { restoreInput: true }),
     cancelResetColor: closeResetColorDialog,
     handleColorScopeChoice: colorScopeChoice,
-    /** @param {[choice: string]} args */
+    /** @param {[choice: FeatureStyleScopeChoice]} args */
     handleFeatureStyleScopeChoice: (...args) => (featureStyleScopeDialog.kind === 'stroke' ? strokeScopeChoice : colorScopeChoice)(...args),
     handleLegendNameCommit: colorAction((drawing) => commitLegendName(drawing), { targetRules: false }),
     handleLegendRenameChoice: colorAction(closingDialogOnRefusal(chooseLegendRename, clearLegendRenameDialog)),

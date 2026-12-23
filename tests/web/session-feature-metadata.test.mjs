@@ -975,6 +975,42 @@ for (const invalidRecordIndex of [
   }
 }
 
+// OV-4434: a Linear Session 27-39 whose rows' indexes agree but name their File and record within it, not their drawn
+// record: File 2 drew R0 (no rows) and R1, whose rows were saved as fileIdx 1, record_idx 1 (drawn record 2). Only the
+// record list places them; the same rule that places them sends Load to the sources, as for disagreeing indexes.
+{
+  const svg = `<svg>
+    <path id="a_record_1" data-gbdraw-feature-id="a_record_1" data-gbdraw-stable-feature-id="a" data-gbdraw-record-index="0" data-gbdraw-record-id="RA" />
+    <path id="b_record_3" data-gbdraw-feature-id="b_record_3" data-gbdraw-stable-feature-id="b" data-gbdraw-record-index="2" data-gbdraw-record-id="R1" />
+  </svg>`;
+  const saved = [
+    { id: 'f0', svg_id: 'a_record_1', stable_svg_id: 'a', fileIdx: 0, record_idx: 0, record_id: 'RA', type: 'CDS',
+      nucleotide_sequence: 'ATGTAA' },
+    { id: 'f1', svg_id: 'b_record_3', stable_svg_id: 'b', fileIdx: 1, record_idx: 1, record_id: 'R1', type: 'CDS',
+      nucleotide_sequence: 'ATGTGA' }
+  ];
+  const extracted = {
+    '/seq_0.gb': { features: [{ id: 'f0', svg_id: 'a', stable_svg_id: 'a', rendered_feature_svg_id: 'a', record_idx: 0,
+      record_id: 'RA', type: 'CDS' }], record_ids: ['RA'] },
+    '/seq_1.gb': { features: [{ id: 'f0', svg_id: 'b', stable_svg_id: 'b', rendered_feature_svg_id: 'b', record_idx: 1,
+      record_id: 'R1', type: 'CDS' }], record_ids: ['R0', 'R1'] }
+  };
+  const reads = [];
+  const plan = await buildSessionFeatureRecoveryPlan({
+    snapshot: {
+      mode: 'linear', lInputType: 'gb', linearSeqs: [{ gb: { name: 'a.gb' } }, { gb: { name: 'b.gb' } }],
+      selectedResultIndex: 0, results: committedResults(svg),
+      featureState: { extractedFeatures: saved, biologicalFeatures: saved, featureRecordIds: ['File 1: RA', 'File 2: R0', 'File 2: R1'] },
+      editorState: {}
+    },
+    featureVisibilityTsv: '',
+    readFeatureExtractionDataImpl: async ({ path }) => { reads.push(path); return extracted[path]; }
+  });
+  assert.equal(plan.status, 'recovered', plan.reason);
+  assert.deepEqual(reads, ['/seq_0.gb', '/seq_1.gb']);
+  assert.deepEqual(plan.recoveredFeatureState.extractedFeatures.map((feature) => [feature.fileIdx, feature.record_idx]), [[0, 0], [2, 2]]);
+}
+
 // OV-751: two features of one record that share a hash (a 0.13.0
 // Linear Session such as hash-color-rule-linear-rc.v30, whose SVG draws both
 // under one ID) both agree with that element. They differ by no record, so

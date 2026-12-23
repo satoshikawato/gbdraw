@@ -1,6 +1,5 @@
 // @ts-check
 /** @import { DrawingState } from '../state.js' */
-/** @import { KeptLegendRow } from '../services/drawing/paint.js' */
 /** @import { SpecificColorRule } from '../services/specific-color-rules.js' */
 /** @import { SvgResultEntry } from '../services/svg-result-ingestion.js' */
 import { legendEntryKey } from '../services/drawing/paint.js';
@@ -57,7 +56,7 @@ export const editorPaintState = (state, drawing) => ({
   // A deleted row strokes no feature (OV-293).
   strokes: JSON.stringify([
     drawing.featureStrokeOverrides, drawing.legendStrokeOverrides,
-    drawing.deletedLegendEntries.value.map((/** @type {KeptLegendRow} */ entry) => entry.originalCaption || entry.caption)
+    drawing.deletedLegendEntries.value.map(legendEntryKey)
   ]),
   labels: JSON.stringify([
     Object.values(drawing.featureOverrides).map((row) => [

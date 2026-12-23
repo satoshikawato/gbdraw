@@ -679,7 +679,7 @@ export default Object.freeze({
   "Diagonal drift": "ระยะเบี่ยงแนวทแยง",
   "Diagram: Circular.": "แผนภาพ: แบบวงกลม",
   "Diagram: Linear.": "แผนภาพ: แบบเส้นตรง",
-  "Dinucleotide": "ไดนิวคลีโอไทด์",
+  "Dinucleotide": "ได⁠นิว⁠คลี⁠โอ⁠ไทด์",
   "Dinucleotide content": "ปริมาณไดนิวคลีโอไทด์",
   "Dinucleotide content/skew": "ปริมาณไดนิวคลีโอไทด์ / skew",
   "Dinucleotide skew": "skew ของไดนิวคลีโอไทด์",

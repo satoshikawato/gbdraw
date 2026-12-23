@@ -42,7 +42,6 @@ const EXPLICIT_ANY_BASELINE = {
   'app/feature-editor/svg-actions.js': 8,
   'app/feature-search/preview-actions.js': 7,
   'app/feature-search/preview-svg.js': 2,
-  'app/history-inputs.js': 2,
   'app/legend-layout.js': 5,
   'app/legend-layout/decoration-continuity.js': 8,
   'app/legend-layout/diagram-drag.js': 5,

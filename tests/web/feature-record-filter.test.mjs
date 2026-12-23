@@ -152,3 +152,155 @@ test('a Linear record list without a catalog names each record by its ID in ever
     assert.deepEqual(listedIds(), ['file0_b', 'file0_c']);
   });
 });
+
+// OV-4434: a Linear Session 27-39 saved each row with its File (`fileIdx`) and its record within that File
+// (`record_idx`), and its record list (`featureRecordIds`) by drawn record. Load places each saved row under its drawn
+// record from what the Session holds, its record list and its rows (`withSavedDrawnRecordIndexes`).
+const { withSavedDrawnRecordIndexes } = await import('../../gbdraw/web/js/services/session-feature-recovery.js');
+const savedRow = (fileIdx, recordIdx, id) => ({
+  id: `file${fileIdx}_${id}`, svg_id: `svg-${fileIdx}-${id}`, fileIdx, record_idx: recordIdx,
+  displayRecordId: `File ${fileIdx + 1}: R${recordIdx}`, type: 'CDS', start: 0, end: 30, strand: '+'
+});
+/** @param {Record<string, any>} featureState */
+const listedBySavedRecord = (featureState) => {
+  const placed = withSavedDrawnRecordIndexes(featureState, 'linear');
+  const shownBefore = state.activeDrawingId.value;
+  state.activeDrawingId.value = state.drawingOf('linear').id;
+  state.featureCatalog.value = null;
+  state.results.value = [];
+  state.extractedFeatures.value = placed.extractedFeatures;
+  state.featureRecordIds.value = placed.featureRecordIds;
+  try {
+    if (!state.featureRecordPickerVisible.value) return [state.filteredFeatures.value.map((row) => row.id)];
+    return placed.featureRecordIds.map((_, index) => {
+      state.selectedFeatureRecordIdx.value = index;
+      return state.filteredFeatures.value.map((row) => row.id);
+    });
+  } finally {
+    state.selectedFeatureRecordIdx.value = 0;
+    state.extractedFeatures.value = [];
+    state.featureRecordIds.value = [];
+    state.activeDrawingId.value = shownBefore;
+  }
+};
+
+test('a saved Linear row is listed under its drawn record when its File draws two records and the next File one', () => {
+  // File 1 draws R0 and R1, File 2 draws R0: drawn records 0, 1, 2.
+  const extractedFeatures = [savedRow(0, 0, 'a'), savedRow(0, 1, 'b'), savedRow(1, 0, 'c'), savedRow(0, 1, 'd')];
+  const featureState = { extractedFeatures, featureRecordIds: ['File 1: R0', 'File 1: R1', 'File 2: R0'] };
+  assert.deepEqual(listedBySavedRecord(featureState), [['file0_a'], ['file0_b', 'file0_d'], ['file1_c']]);
+  // A row whose File and record already read as its drawn record is placed at that record: it is kept as saved.
+  const placed = withSavedDrawnRecordIndexes(featureState, 'linear');
+  assert.equal(placed.extractedFeatures[0], extractedFeatures[0]);
+  // A Circular drawing's rows name drawn records already.
+  assert.equal(withSavedDrawnRecordIndexes(featureState, 'circular'), featureState);
+});
+
+test('saved Linear rows are placed by the record list when every row reads its File as its record', () => {
+  // File 1 drew R0, File 2 drew R0 (no rows: an unannotated contig) and R1. The rows of File 2's R1 were saved as File 1
+  // (fileIdx 1) and record 1 within it (record_idx 1): their indexes agree, and only the record list places them.
+  const featureState = { extractedFeatures: [savedRow(0, 0, 'a'), savedRow(1, 1, 'b')],
+    featureRecordIds: ['File 1: R0', 'File 2: R0', 'File 2: R1'] };
+  assert.deepEqual(listedBySavedRecord(featureState), [['file0_a'], [], ['file1_b']]);
+  // Rows of one record only: the picker stays hidden, and the rows name their drawn record (2) for every other reader.
+  const onlyLast = withSavedDrawnRecordIndexes({ ...featureState, extractedFeatures: [savedRow(1, 1, 'b')] }, 'linear');
+  assert.deepEqual(onlyLast.extractedFeatures.map((row) => [row.fileIdx, row.record_idx]), [[2, 2]]);
+  // Rows that already name their drawn records come back as saved.
+  const drawn = { extractedFeatures: [savedRow(0, 0, 'a'), savedRow(0, 0, 'c')], featureRecordIds: featureState.featureRecordIds };
+  assert.equal(withSavedDrawnRecordIndexes(drawn, 'linear'), drawn);
+});
+
+test('a damaged saved feature list is read as absent', () => {
+  // OV-4512: a hand-edited Session whose biological rows are not a list.
+  const featureState = { extractedFeatures: [savedRow(0, 0, 'a'), savedRow(1, 0, 'b')], biologicalFeatures: {},
+    featureRecordIds: ['File 1: R0', 'File 2: R0'] };
+  const placed = withSavedDrawnRecordIndexes(featureState, 'linear');
+  assert.deepEqual(placed.extractedFeatures.map((row) => row.record_idx), [0, 1]);
+  assert.deepEqual(placed.biologicalFeatures, []);
+});
+
+test('saved Linear rows are placed by the record list when a File drew a record that no row names', () => {
+  // File 1 drew R0 and R1, File 2 drew R0; no row names File 1's R1. The record list holds which File drew each record.
+  const featureState = { extractedFeatures: [savedRow(0, 0, 'a'), savedRow(1, 0, 'b')], featureRecordIds: ['File 1: R0', 'File 1: R1', 'File 2: R0'] };
+  assert.deepEqual(listedBySavedRecord(featureState), [['file0_a'], [], ['file1_b']]);
+});
+
+test('saved Linear rows that name their drawn record keep a record list naming more Files than Load keeps', () => {
+  // The record list is the Result's: it names each File the figure drew, also when Load keeps fewer File cards.
+  // Rows saved with their drawn record only (no File) need no placing, and the list keeps their picker.
+  const drawnOnly = (recordIdx, id) => ({ id, svg_id: `svg-${id}`, record_idx: recordIdx, type: 'CDS', start: 0, end: 30, strand: '+' });
+  assert.deepEqual(listedBySavedRecord({ extractedFeatures: [drawnOnly(0, 'a'), drawnOnly(1, 'b')],
+    featureRecordIds: ['File 1: R0', 'File 2: R0'] }), [['a'], ['b']]);
+  // Such rows keep a list that is not in the form the placement reads, as they did before it.
+  assert.deepEqual(listedBySavedRecord({ extractedFeatures: [drawnOnly(0, 'a'), drawnOnly(1, 'b')],
+    featureRecordIds: ['R0', 'R1'] }), [['a'], ['b']]);
+});
+
+test('saved Linear rows are placed by each File\'s record count in the record list, not by the Files Load keeps', () => {
+  // Rows saved with their File and record within it are placed by the list's own record count of each File.
+  assert.deepEqual(listedBySavedRecord({ extractedFeatures: [savedRow(0, 0, 'a'), savedRow(1, 1, 'b')],
+    featureRecordIds: ['File 1: R0', 'File 2: X0', 'File 2: X1'] }), [['file0_a'], [], ['file1_b']]);
+});
+
+test('saved Linear rows are placed by the record list whose record ids hold a colon or a File number', () => {
+  // Only the leading `File <n>: ` of an entry is read; the record id after it is not.
+  const featureState = { extractedFeatures: [savedRow(0, 0, 'a'), savedRow(1, 1, 'b')],
+    featureRecordIds: ['File 1: File 2: R0', 'File 2: chr:1', 'File 2: File 1: R0'] };
+  assert.deepEqual(listedBySavedRecord(featureState), [['file0_a'], [], ['file1_b']]);
+  const placed = withSavedDrawnRecordIndexes(featureState, 'linear');
+  assert.deepEqual(placed.extractedFeatures.map((row) => [row.fileIdx, row.record_idx]), [[0, 0], [2, 2]]);
+});
+
+test('saved Linear rows of an inconsistent Session are all listed under no record picker', () => {
+  const rows = [savedRow(0, 0, 'a'), savedRow(1, 0, 'b')];
+  // A row names a record its File did not draw (File 2 drew one record, none in File 1's list for R1 of File 2).
+  assert.deepEqual(listedBySavedRecord({ extractedFeatures: [...rows, savedRow(1, 1, 'c')], featureRecordIds: ['File 1: R0', 'File 2: R0'] }),
+    [['file0_a', 'file1_b', 'file1_c']]);
+  // A row names a File the record list does not hold, or an entry is not in the form its writer wrote.
+  assert.deepEqual(listedBySavedRecord({ extractedFeatures: rows, featureRecordIds: ['File 1: R0', 'File 3: R0'] }), [['file0_a', 'file1_b']]);
+  assert.deepEqual(listedBySavedRecord({ extractedFeatures: rows, featureRecordIds: ['R0', 'R1'] }), [['file0_a', 'file1_b']]);
+});
+
+// A record drawn in two windows draws two units, each its own drawn record: the picker names each by its window, as
+// the record panels number a record's windows, and lists that window's rows.
+test('the Linear record picker names each window of a record drawn in two windows apart', async () => {
+  const shownBefore = state.activeDrawingId.value;
+  const generatedBefore = state.generatedDrawingId.value;
+  const drawing = state.drawingOf('linear');
+  const cardsBefore = [...drawing.linearSeqs];
+  state.activeDrawingId.value = drawing.id;
+  state.generatedDrawingId.value = drawing.id;
+  drawing.linearSeqs.splice(0, drawing.linearSeqs.length, ...cards);
+  const windowed = (recordKey, id, unit) => ({ ...renderedRow(recordKey, id), recordIndex: unit });
+  const catalog = { schema: 5, items: [{
+    resultIndex: 0, resultName: 'result-0.svg',
+    recordKeys: ['c1~w1', 'c1~w2', 'c2'], windowOf: { 'c1~w1': 'c1', 'c1~w2': 'c1' },
+    biologicalFeatures: [catalogRow('c1', 'NC_000001', 'a', 0), catalogRow('c1', 'NC_000001', 'b', 5000), catalogRow('c2', 'NC_000003', 'c', 0)],
+    features: [windowed('c1', 'a', 0), windowed('c1', 'b', 1), renderedRow('c2', 'c')],
+    orthogroups: [], annotations: [], comparisonMatches: []
+  }] };
+  const { featureRecordIds } = (await import('../../gbdraw/web/js/services/feature-catalog.js'))
+    .admitFeatureCatalog(catalog, [{ name: 'result-0.svg' }], { mode: 'linear' }).featureState;
+  state.featureCatalog.value = catalog;
+  state.featureRecordIds.value = featureRecordIds;
+  state.selectedResultIndex.value = 0;
+  state.results.value = [{ name: 'result-0.svg', content: '<svg />' }];
+  try {
+    assert.deepEqual(state.featureRecordLabels.value, [
+      'Vibrio parahaemolyticus · Window 1', 'Vibrio parahaemolyticus · Window 2', 'phage.gb'
+    ]);
+    const listed = featureRecordIds.map((_, index) => {
+      state.selectedFeatureRecordIdx.value = index;
+      return state.filteredFeatures.value.map((row) => row.svg_id);
+    });
+    assert.deepEqual(listed, [['svg-a'], ['svg-b'], ['svg-c']]);
+  } finally {
+    state.selectedFeatureRecordIdx.value = 0;
+    state.results.value = [];
+    state.featureCatalog.value = null;
+    state.featureRecordIds.value = [];
+    drawing.linearSeqs.splice(0, drawing.linearSeqs.length, ...cardsBefore);
+    state.generatedDrawingId.value = generatedBefore;
+    state.activeDrawingId.value = shownBefore;
+  }
+});

@@ -51,9 +51,9 @@
       "sha256": "82590bccf311ca03f7e39648e6ecfdaaa1acbe35d5172d93f27e2988e6942e35"
     },
     "gallery/examples/hepatoplasma_scabrum_depth.svg": {
-      "asset": "b4b9803ea800-hepatoplasma_scabrum_depth.svg",
-      "bytes": 2858551,
-      "sha256": "b4b9803ea80006f9f209b9e470ebcae9660d9e82d3b7a60c64569df343ca7335"
+      "asset": "5dd43151f201-hepatoplasma_scabrum_depth.svg",
+      "bytes": 2858027,
+      "sha256": "5dd43151f201026fae79efb59fc757aefec131fa7e88715fd42a2f9f3add8fed"
     },
     "gallery/examples/hepatoplasmataceae_collinear.svg": {
       "asset": "8b7545b4c17f-hepatoplasmataceae_collinear.svg",
@@ -996,9 +996,9 @@
       "sha256": "00aa82bde2ed4a6c22bf222d8e24e3d2e93b6df48856f75b80a119296917b0a4"
     },
     "gallery/sessions/hepatoplasma_scabrum_depth.gbdraw": {
-      "asset": "a232d65b228a-hepatoplasma_scabrum_depth.gbdraw",
-      "bytes": 719581,
-      "sha256": "a232d65b228a1f9878e9a662c13edd8fb4e33b225551d2a6a71f998ec964c1bc"
+      "asset": "aebaea629021-hepatoplasma_scabrum_depth.gbdraw",
+      "bytes": 719328,
+      "sha256": "aebaea629021a647628c7c8de3a3d8d4d6edbb1c68ee5f73eec497368bf3108b"
     },
     "gallery/sessions/hepatoplasmataceae_collinear.gbdraw": {
       "asset": "8b6388cda21f-hepatoplasmataceae_collinear.gbdraw",
@@ -1066,9 +1066,9 @@
       "sha256": "55d3f81ce04d6bb127091dd479fdf27c0a258aed6262244a4bdfc92523df9caa"
     },
     "gallery/sources/hepatoplasma_scabrum_depth.svg": {
-      "asset": "a81ee85f4c47-hepatoplasma_scabrum_depth.svg",
-      "bytes": 481939,
-      "sha256": "a81ee85f4c4778a05f2f063805fd8e0bc9640f550b185b4876a0e43a47f5d6ca"
+      "asset": "4915d1aa1b07-hepatoplasma_scabrum_depth.svg",
+      "bytes": 481415,
+      "sha256": "4915d1aa1b07080f1075dcb4ba93ab0183f88b5dfe07abd3947a5b2d7660de52"
     },
     "gallery/sources/hepatoplasmataceae_collinear.svg": {
       "asset": "e5a4b5bcca83-hepatoplasmataceae_collinear.svg",
@@ -1130,8 +1130,8 @@
       "sha256": "51af1312d95334f90f2cb7dc527b729df1cfc5438711f4669576f8ec01ca8ca9"
     },
     "gallery/thumbnails/hepatoplasma_scabrum_depth.webp": {
-      "bytes": 21178,
-      "sha256": "387ae246abcded897dc17c3a7b48d952eaca16de84d68e0398c07dea9da270c7"
+      "bytes": 21072,
+      "sha256": "1a9588f0aea3a260854ab2ebceb7b25df1042da5a71cc2eb40dd90e8003ef2b3"
     },
     "gallery/thumbnails/hepatoplasmataceae_collinear.webp": {
       "bytes": 19412,

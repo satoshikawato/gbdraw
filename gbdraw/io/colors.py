@@ -22,7 +22,7 @@ import pandas as pd
 from pandas import DataFrame
 
 from ..core.color import normalize_hex_color
-from ..exceptions import InputFileError, ParseError, ValidationError
+from ..exceptions import CopiedInputError, InputFileError, ParseError, ValidationError
 from .table_text import LEGACY_TABLE_ROWS, read_literal_table, refuse_missing_values
 
 logger = logging.getLogger(__name__)
@@ -319,7 +319,7 @@ def read_default_color_overrides(user_defined_default_colors: str) -> DataFrame:
         raise InputFileError(
             f"Override file '{user_defined_default_colors}' not found"
         )
-    except ParseError:
+    except (ParseError, CopiedInputError):  # a gzip refusal stays typed: given_input_names names it
         raise
     except Exception as exc:
         raise ParseError(
@@ -571,7 +571,7 @@ def read_color_table(color_table_file: str) -> Optional[DataFrame]:
             keep_default_na=False,  # "None", "NA" and "null" are values, not blanks
             na_values=[""],
         )
-    except ParseError:
+    except (ParseError, CopiedInputError):  # a gzip refusal stays typed: given_input_names names it
         raise
     except pd.errors.ParserError as e:
         raise ParseError(f"Malformed line in '{color_table_file}': {e}") from e

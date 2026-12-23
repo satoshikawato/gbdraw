@@ -227,7 +227,11 @@ window as follows. The configured base pair is `GC` unless you choose another
   mean content of the windows with a value, the farthest window at the edge
   of the track, or, in percent mode, the content in percent on its axis. A window with no value
   lies on the mean, or in percent mode on the axis minimum, so the trace
-  breaks there.
+  breaks there. On one circle, the skew track and the content track drawn
+  as distance from the mean take the mean and the farthest window over the
+  windows of all the records the circle draws, so every record is drawn
+  about one baseline and on one scale; records shorter than
+  `--one_circle_min_length` are not drawn and not counted.
 - **Other pairs.** `AT`, `CG`, and the other pairs follow the same formulas
   with their own letters. Reversing a pair reverses the sign of its skew and
   leaves its content unchanged.
@@ -690,15 +694,16 @@ the box.
 
 In the Web app, the rows appear in the **Labels do not fit** dialog. Generate
 searches no row of a figure drawn anyway; the dialog computes each row that
-Generate did not reach, one after another, for at most 30 seconds each. A row
-that finds no value in that time shows "No value found within 30 seconds."
-The next time the dialog opens, that row is searched again for up to 30
-seconds, continuing from where it stopped, so it can still find a value. If
-the last setting it tried took 30 seconds or more, it tries no further
-setting and shows the same message at once.
+Generate did not reach, one after another, with 30 seconds for each. Each
+time, a row tries at least its next setting, even after a setting that took
+30 seconds or more; it starts a further setting only if drawing the figure
+once more, as long as the last try took, ends within the 30 seconds. A
+setting that has started runs to its end, so a row can take longer than 30
+seconds. A row that finds no value in that time shows "No value found within
+30 seconds." The next time the dialog opens, that row is searched again in
+the same way, continuing from where it stopped, so it can still find a value.
 While a row is being computed, Apply and Cancel first wait for it to finish,
-at most 30 seconds, and the dialog shows "Finishing the choice being
-computed…". Over a drawn figure, Cancel reads **Keep as drawn**. When the
+and the dialog shows "Finishing the choice being computed…". Over a drawn figure, Cancel reads **Keep as drawn**. When the
 Circular definition text overlaps a track, the dialog also has **Edit Species /
 Strain…** (one per record, followed by the record ID when there are several):
 it closes the dialog without applying a row and shows the field that sets
