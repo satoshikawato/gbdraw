@@ -48,3 +48,13 @@
 - Fixed: A Label whitelist file whose keyword is a regular expression the CLI cannot read
   is refused when you load it in the Web app, naming its line, as the CLI refuses it.
   Before, the Web app took the file and only Generate failed.
+- Fixed: A Specific colors table whose value is a regular expression the CLI cannot read
+  is refused naming the line of the file, in the CLI and when you load it in the Web app;
+  before, neither named a line.
+- Fixed: In the Web app, an error in a Label override file's regular expression names the
+  line of the file, as the CLI does; before, it counted only the rows.
+- Fixed: The Feature visibility rule editor checks a value the CLI cannot read as a
+  regular expression also while no feature is loaded; before, only Generate refused it.
+- Fixed: A Label whitelist row you type or edit in the Web app is checked as the CLI reads
+  it, and an error names the row; before, the editor took the row and only Generate
+  failed.
