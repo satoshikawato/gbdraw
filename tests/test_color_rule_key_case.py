@@ -54,8 +54,11 @@ def test_a_color_table_key_in_another_letter_case_colors_the_feature_and_adds_it
     # COX1 and its Legend swatch, and the rule's Legend row, keyed by the rule's selector (the key as written) and
     # showing the caption as written.
     assert len(re.findall(f'fill="{FILL}"', svg)) == 2
-    assert f'data-legend-key="{html.escape(rule_selector_id("CDS", key, value))}"' in svg
+    row_key = f'data-legend-key="{html.escape(rule_selector_id("CDS", key, value))}"'
+    assert row_key in svg
     assert f">{caption}</text>" in svg
+    # The row's key and its name sit on one element, so both name the same row.
+    assert re.search(f'<g {re.escape(row_key)}[^>]*data-legend-name="{re.escape(html.escape(caption))}"', svg)
     # The table keeps the key as written; only the match folds it.
     color_table = read_color_table(str(table))
     assert color_table is not None and list(color_table["qualifier_key"]) == [key]

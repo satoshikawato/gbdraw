@@ -1818,7 +1818,7 @@ class SessionUpgrade:
 # Why an upgrade drops a drawing's stored Results (:func:`_dropped_results_warning`).
 _NO_FEATURE_CATALOG = "Session {version} saved no feature catalog for them"
 _RULE_ROWS_MOVED = (
-    "their Legend keys the rows of color rules by caption, and those rows' Legend edits moved to the rules"
+    f"their Legend keys the rows of color rules by caption, and Session {CURRENT_SESSION_VERSION} keys those rows by rule"
 )
 
 
@@ -2015,7 +2015,7 @@ def upgrade_session_document(
     feature metadata. Results with a feature catalog (Sessions
     40-44) are kept. Sessions 31-39 saved no catalog, so their Results are
     dropped and the drawing waits for its next render, as do the Results of a
-    drawing whose Legend edits of color rules' rows move to the rules' ids
+    drawing whose Legend draws a color rule's row, edited or not
     (a Session before 51): the Results key those rows by caption. Each drawing with
     dropped Results gets a warning in :attr:`SessionUpgrade.warnings` that
     names them, and the warning is logged. The resources are materialized
@@ -2042,8 +2042,8 @@ def _upgraded_session(
     # (``to_dict`` thaws it), and builds a new document that SessionDocument
     # copies: the manifest is not checked again.
     current_drawings, rule_row_rekeys = _drawings_of_current(upgrade.document._data)
-    # A stored Result keys its rule rows by caption, while their Legend edits moved to the rules' ids; nothing here
-    # redraws it, so the Results of each drawing whose mode slice moved rows are dropped.
+    # A stored Result keys its rule rows by caption, while this Session keys them by rule; nothing here redraws it,
+    # so the Results of each drawing whose Legend draws a color rule's row (edited or not) are dropped.
     warnings = list(upgrade.warnings)
     moved_slices = {rekey["slice"] for rekey in rule_row_rekeys}
     for drawing in current_drawings["drawings"]:

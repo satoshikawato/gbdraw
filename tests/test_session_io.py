@@ -785,7 +785,7 @@ def test_session_50_upgrade_and_cli_resave_read_a_reset_fill_rule_in_the_applied
 def _rule_rows_dropped_warning(results: str) -> str:
     return (
         f"Upgrading Session 50 to {CURRENT_SESSION_VERSION} dropped the circular drawing's 1 Result(s) {results}: "
-        "their Legend keys the rows of color rules by caption, and those rows' Legend edits moved to the rules. "
+        f"their Legend keys the rows of color rules by caption, and Session {CURRENT_SESSION_VERSION} keys those rows by rule. "
         "Render the drawing and save the Session to write new Results."
     )
 
@@ -810,6 +810,36 @@ def test_session_50_upgrade_drops_a_kept_result_whose_rule_rows_moved(caplog: py
     warning = _rule_rows_dropped_warning("'HmmtDNA_basic_circular.svg'")
     assert upgrade.warnings == (warning,)
     assert caplog.messages == [warning]
+
+
+def test_session_50_upgrade_without_a_legend_edit_drops_the_result_and_claims_no_moved_edit(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """D-63 note 3: the drop scope is every drawing whose Legend draws a color rule's row, edited or not, so the
+    warning names the keying, not Legend edits that moved (there are none here)."""
+
+    from gbdraw.session import upgrade_session_document
+
+    source = json.loads(gzip.decompress(LEGEND_RULE_ROWS_V50.read_bytes()))
+
+    def clear_legend(node: object) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "legend" and isinstance(value, dict):
+                    value.clear()
+                else:
+                    clear_legend(value)
+        elif isinstance(node, list):
+            for item in node:
+                clear_legend(item)
+
+    clear_legend(source)
+    with caplog.at_level("WARNING", logger="gbdraw.session"):
+        upgrade = upgrade_session_document(source)
+    (drawing,) = upgrade.document.to_dict()["drawings"]
+    assert drawing["results"] == []
+    assert upgrade.warnings == (_rule_rows_dropped_warning("'HmmtDNA_basic_circular.svg'"),)
+    assert "edits moved" not in upgrade.warnings[0]
 
 
 def test_session_50_render_of_another_drawing_drops_the_kept_result_whose_rule_rows_moved(

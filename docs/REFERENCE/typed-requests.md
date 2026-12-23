@@ -319,8 +319,9 @@ feature edits of a Session 31–39 move onto their features through its GenBank
 sources read again, as a Web Load moves them. Results with a
 feature catalog (Sessions 40–44) are kept; Sessions 31–39 saved none, so their
 Results are dropped until the next render. The Results of a Session 50 or older
-are also dropped when the drawing's Legend edits of color rule rows move to the
-rules' keys, since those Results name the rows as the old Session drew them. A
+are also dropped when the drawing's Legend draws a color rule's row, edited or
+not, since those Results name the rows by caption and the current Session keys
+them by rule. A
 drawing whose Results are dropped
 gets one line in `warnings` that names each dropped Result, and the line is
 logged as a warning. Render the drawing and save the Session to write new
