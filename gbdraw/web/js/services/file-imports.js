@@ -125,13 +125,16 @@ export const parseColorTable = (text, { legacyRows = false } = {}) => {
     // The type loses the U+FEFF around it too, as Python reads it (strip_table_cell).
     const key = stripTableCell(cells[0]);
     const color = cells[1];
-    if (isColorHeader(key, color) || !key || !color) continue;
+    if (isColorHeader(key, color) || !color) continue;
+    // Python checks the color of every row, one without a type too (`_check_default_colors`).
     const normalized = normalizeDefaultColor(color);
     if (!normalized) {
       // A Sessions 31-39 table (`repairs`) lists the row instead of failing Load.
       if (repairs) { repairs.push({ row, repair: 'invalid' }); continue; }
       throw diagnosticError('TABLE_INVALID', { row, field: 'color', reason: 'COLOR' });
     }
+    // A row without a type colors no feature; Python keeps it under no feature's type.
+    if (!key) continue;
     colors[key] = normalized;
     count++;
   }
@@ -151,8 +154,8 @@ export const parseSpecificRules = (text) => {
     // The `feature_type<TAB>qualifier_key...` header line; Python skips it too (gbdraw/io/colors.py::read_color_table).
     if (
       parts.length >= 2 &&
-      pythonStrip(parts[0]).toLowerCase() === 'feature_type' &&
-      pythonStrip(parts[1]).toLowerCase() === 'qualifier_key'
+      stripTableCell(parts[0]).toLowerCase() === 'feature_type' &&
+      stripTableCell(parts[1]).toLowerCase() === 'qualifier_key'
     ) continue;
 
     if (parts.length < 4 || parts.length > 5) {

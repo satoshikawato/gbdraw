@@ -32,11 +32,15 @@ export const stripTableCell = (cell) => cell.replace(CELL_EDGES, '');
  * (gbdraw/io/table_text.py::read_table_lines): every U+FEFF at the start of the
  * text goes (a file saved again may hold two), a line ends at \r\n, \r or \n
  * (universal newlines), and a line has no row when it is empty once the spaces
- * str.strip takes and every U+FEFF are gone, or when its first character after
- * those spaces is `#` (a comment). Line numbers count every line.
+ * str.strip takes and the U+FEFF at both ends are gone (`stripTableCell`), or
+ * when its first character then is `#` (a comment, also after a U+FEFF). Line
+ * numbers count every line.
  * @param {unknown} text
  * @returns {TableLine[]}
  */
 export const pythonTableLines = (text) => String(text ?? '').replace(/^\uFEFF+/, '').split(/\r\n|\r|\n/)
   .map((line, index) => ({ line: index + 1, text: line }))
-  .filter(({ text: line }) => pythonStrip(line.replace(/\uFEFF/g, '')) !== '' && !pythonStrip(line).startsWith('#'));
+  .filter(({ text: line }) => {
+    const content = stripTableCell(line);
+    return content !== '' && !content.startsWith('#');
+  });

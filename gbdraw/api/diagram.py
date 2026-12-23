@@ -194,6 +194,7 @@ from gbdraw.io.colors import (
     read_default_color_overrides,
     read_color_table,
 )
+from gbdraw.io.table_text import numbered_rows
 from gbdraw.labels.circular import PACKED_SKIPS, DrawnLabelPass
 from gbdraw.labels.circular_types import PackerSkip
 from gbdraw.labels.circular_capacity import label_capacity_unchecked
@@ -1834,16 +1835,17 @@ def _scale_circular_cfg(cfg: GbdrawConfig, *, scale: float) -> GbdrawConfig:
 def _check_default_colors(table: DataFrame | None) -> None:
     """Check every color of the default colors a user gave once, whether it came from a file or a DataFrame.
 
-    They are named by feature type.
+    They are named by feature type and row: the file line of a table read from a file
+    (``read_default_color_overrides`` keeps it as the index, OV-4624), else the row's position.
     """
 
     if table is None:
         return
-    for feature_type, color in zip(table["feature_type"], table["color"]):
+    for row, (feature_type, color) in numbered_rows(table[["feature_type", "color"]]):
         check_user_color(
             color,
-            where=f"for feature type {feature_type!r} in the default colors",
-            diagnostic={"code": "TABLE_INVALID", "field": "color", "reason": "COLOR"},
+            where=f"for feature type {feature_type!r} in the default colors at row {row}",
+            diagnostic={"code": "TABLE_INVALID", "field": "color", "reason": "COLOR", "row": row},
         )
 
 

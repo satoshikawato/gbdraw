@@ -25,7 +25,14 @@ from pandas import DataFrame
 
 from ..core.color import normalize_hex_color
 from ..exceptions import CopiedInputError, InputFileError, ParseError, ValidationError
-from .table_text import LEGACY_TABLE_ROWS, read_literal_table, refuse_missing_values, strip_table_cell
+from .table_text import (
+    LEGACY_TABLE_ROWS,
+    read_literal_table,
+    read_table_lines,
+    refuse_missing_values,
+    strip_table_cell,
+    table_text_stream,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -476,6 +483,7 @@ def read_default_color_overrides(user_defined_default_colors: str) -> DataFrame:
                     "keeping built-in value."
                 )
             user_df = user_df[~missing]
+        # Each row keeps its zero-based file line as its index, so the color check names the line (OV-4624).
         # The color as the check reads it (``is_user_color``) and the Web import keeps it: without the spaces around
         # it. Its spelling in the SVG is written once for every default colors table (``resolve_default_colors``).
         user_df["color"] = user_df["color"].astype(str).str.strip()
@@ -489,7 +497,7 @@ def read_default_color_overrides(user_defined_default_colors: str) -> DataFrame:
         raise ParseError(
             f"Failed to read '{user_defined_default_colors}': {exc}"
         ) from exc
-    return user_df.reset_index(drop=True)
+    return user_df
 
 
 # A former name of a packaged palette, by the name it has now. A lookup by the
@@ -695,6 +703,18 @@ def builtin_color_table_data() -> dict[str, dict[str, object]]:
     return data
 
 
+def _is_specific_colors_header(line: str) -> bool:
+    """A ``feature_type<TAB>qualifier_key...`` header line, whatever its cell count, as the Web import reads it
+    (``parseSpecificRules``, OV-4620)."""
+
+    cells = line.split("\t")
+    return (
+        len(cells) >= 2
+        and strip_table_cell(cells[0]).lower() == "feature_type"
+        and strip_table_cell(cells[1]).lower() == "qualifier_key"
+    )
+
+
 def read_color_table(color_table_file: str) -> Optional[DataFrame]:
     required_cols = ["feature_type", "qualifier_key", "value", "color", "caption"]
     mandatory_cols = ["feature_type", "qualifier_key", "value", "color"]
@@ -705,10 +725,13 @@ def read_color_table(color_table_file: str) -> Optional[DataFrame]:
     color_table_file = color_table_path(color_table_file)
 
     try:
+        # A header line keeps its position as a blank line, so later lines keep their numbers.
+        lines = ["\n" if _is_specific_colors_header(line) else line for line in read_table_lines(color_table_file)]
         df = read_literal_table(
-            color_table_file,
+            table_text_stream(lines),
             names=required_cols,
             label="color table",
+            filepath=color_table_file,
             keep_default_na=False,  # "None", "NA" and "null" are values, not blanks
             na_values=[""],
         )
@@ -723,12 +746,9 @@ def read_color_table(color_table_file: str) -> Optional[DataFrame]:
 
     df["caption"] = df["caption"].fillna("")
     # The key cells lose the spaces and the U+FEFF around them, as the Web import reads them (OV-4574); one of only
-    # spaces is missing. A `feature_type<TAB>qualifier_key...` header line names the columns, as the Web import reads it
-    # (``parseSpecificRules``, OV-4620).
+    # spaces and U+FEFF is missing, and the check below refuses its line.
     for column in ("feature_type", "qualifier_key", "value"):
         df[column] = df[column].map(strip_table_cell, na_action="ignore").replace("", pd.NA)
-    header = (df["feature_type"].str.lower() == "feature_type") & (df["qualifier_key"].str.lower() == "qualifier_key")
-    df = df[~header.fillna(False).astype(bool)]
 
     refuse_missing_values(df, mandatory_cols, color_table_file)
 

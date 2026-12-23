@@ -40,12 +40,13 @@ EXACT_FLOAT_READ_OPTIONS: dict[str, str] = (
 def read_table_lines(filepath: str) -> list[str]:
     """Return the file's lines; a whole-line comment or a line of only spaces and U+FEFF becomes a blank line.
 
-    A comment is a line whose first non-blank character is ``#``. A ``#`` after
-    other text is part of the cell value (``foo#bar``, ``Gene #1``), so the
-    readers must not use the pandas ``comment`` option, which cuts a line at
-    its first ``#``. A line that is empty once the spaces ``str.strip`` takes
-    and every U+FEFF are gone has no cell, as in the Web readers
-    (``utils/python-spaces.js`` ``pythonTableLines``). A blanked line keeps its position,
+    The spaces ``str.strip`` takes and U+FEFF at both ends of a line go first
+    (:func:`strip_table_cell`), as in the Web readers (``utils/python-spaces.js``
+    ``pythonTableLines``): a line empty then has no cell, and a line whose first
+    character then is ``#`` is a comment, so a byte order mark before ``#``
+    hides no comment. A ``#`` after other text is part of the cell value
+    (``foo#bar``, ``Gene #1``), so the readers must not use the pandas
+    ``comment`` option, which cuts a line at its first ``#``. A blanked line keeps its position,
     so line numbers in later error messages still match the file. Every UTF-8
     byte order mark at the start of the file is dropped (a file saved again may
     hold two), so none can hide a first-line comment or start the first cell,
@@ -60,10 +61,12 @@ def read_table_lines(filepath: str) -> list[str]:
         raise ParseError(f"Table {filepath} could not be read: {exc}", diagnostic={"code": "INPUT_UNREADABLE"}) from exc
     if raw_lines:
         raw_lines[0] = raw_lines[0].lstrip("\ufeff")
-    return [
-        "\n" if not raw_line.replace("\ufeff", "").strip() or raw_line.lstrip().startswith("#") else raw_line
-        for raw_line in raw_lines
-    ]
+    return ["\n" if _no_row(strip_table_cell(raw_line)) else raw_line for raw_line in raw_lines]
+
+
+def _no_row(content: str) -> bool:
+    """A line without its spaces and U+FEFF at both ends that has no row: empty, or a comment."""
+    return not content or content.startswith("#")
 
 
 def refuse_missing_values(df: pd.DataFrame, required_cols: Sequence[str], filepath: str) -> None:

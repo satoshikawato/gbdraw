@@ -14,7 +14,7 @@ import {
   parseAnnotationRecordSelectorValue
 } from './target-actions.js';
 import { renderErrorText } from '../../utils/error-normalization.js';
-import { pythonStrip, pythonTableLines, stripTableCell } from '../../utils/python-spaces.js';
+import { pythonTableLines, stripTableCell } from '../../utils/python-spaces.js';
 import { msg } from '../../utils/i18n.js';
 /** @import { ErrorTextPart } from '../../utils/error-normalization.js' */
 
@@ -145,8 +145,8 @@ export const parseAnnotationTableWithNotice = (text) => {
   // Each data line with its line number in the file, which a refusal names (comment and blank lines count).
   const lines = pythonTableLines(text);
   if (lines.length === 0) return { sets: [], notice: null };
-  // As Python reads the header (gbdraw/annotations/io.py::_validate_header).
-  const header = lines[0].text.split('\t').map((name) => pythonStrip(pythonStrip(name).replace(/^\uFEFF+/, '')));
+  // As Python reads the header (gbdraw/annotations/io.py::_validate_header): without the spaces and the U+FEFF at both ends.
+  const header = lines[0].text.split('\t').map(stripTableCell);
   REQUIRED.forEach((name) => {
     if (!header.includes(name)) throw new AnnotationTableRefusal([{ text: msg('Annotation table is missing required column: {name}'), params: { name } }]);
   });

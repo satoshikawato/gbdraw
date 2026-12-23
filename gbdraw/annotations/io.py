@@ -288,7 +288,8 @@ def _target(
 
 
 def _validate_header(columns) -> list[str]:
-    header = [str(column).strip().lstrip("\ufeff").strip() for column in columns]
+    # A header cell loses the spaces and the U+FEFF at both ends, as the Web reads it (``table-codec.js``).
+    header = [strip_table_cell(str(column)) for column in columns]
     missing = ANNOTATION_TABLE_REQUIRED_COLUMNS - set(header)
     if missing:
         raise ValidationError(
