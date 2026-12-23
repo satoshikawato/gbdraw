@@ -28,4 +28,4 @@
   the command did.
 - Fixed: saving a Session through the Python API logged "Reverse complemented
   1 record(s)." for a crop of a reverse-complemented record given in memory,
-  although the Save draws nothing; a Save now logs no reverse complement.
+  although the Save draws nothing; such a Save now logs none.
