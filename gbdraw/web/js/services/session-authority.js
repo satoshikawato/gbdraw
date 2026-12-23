@@ -495,13 +495,14 @@ const readWebOnlyFields = (document, repairs) => {
  * @param {WebBindingInputSlot} inputSlot The input slot schema 2 holds (`webBindingInputSlot`).
  * @param {string} at Where `webFiles` is in the file.
  * @param {LoadRepair[]} repairs Collects the rows.
+ * @param {number} sessionVersion The version of the Session that holds it (`webFileBindingFaults`).
  * @param {unknown} [request] A Session 51 drawing's committed request, unvalidated (`webFileBindingFaults`).
  * @returns {unknown} `webFiles` itself when nothing is dropped.
  */
-const readWebFileBindings = (webFiles, resources, inputSlot, at, repairs, request = null) => {
+const readWebFileBindings = (webFiles, resources, inputSlot, at, repairs, sessionVersion, request = null) => {
   const faults = webFileBindingFaults(/** @type {UnvalidatedFields<'bindings'>} */ (webFiles),
     /** @type {UnvalidatedFields<string, UnvalidatedFields<keyof RawSessionResourceDescriptor>>} */ (resources), inputSlot,
-    request);
+    request, sessionVersion);
   if (!faults.length || !isPlainObject(webFiles)) return webFiles;
   if (faults.some(({ at: keys }) => keys === null)) {
     repairs.push(loadRepair({ code: 'session-field-dropped', path: `${at}.bindings`, effect: 'dropped' }));
@@ -557,13 +558,14 @@ const readSessionInputs = (document, repairs) => {
     loadRepair({ code: 'file-entry-dropped', path: `resources.${id}`, effect: 'dropped' })
   ));
   if (resources.value !== next.resources) next = { ...next, resources: resources.value };
-  const webFiles = readWebFileBindings(next.webFiles, next.resources, 'c_gb', 'webFiles', repairs);
+  const webFiles = readWebFileBindings(next.webFiles, next.resources, 'c_gb', 'webFiles', repairs, document.version);
   if (webFiles !== next.webFiles) next = { ...next, webFiles };
   if (entries.length) {
     const read = entries.map((drawing, index) => {
       if (!isPlainObject(drawing) || !Object.hasOwn(drawing, 'webFiles')) return drawing;
       const drawingFiles = readWebFileBindings(drawing.webFiles, next.resources,
-        webBindingInputSlot(true, drawing.mode), `${drawingSetPath(index)}webFiles`, repairs, drawing.renderRequest);
+        webBindingInputSlot(true, drawing.mode), `${drawingSetPath(index)}webFiles`, repairs, document.version,
+        drawing.renderRequest);
       return drawingFiles === drawing.webFiles ? drawing : { ...drawing, webFiles: drawingFiles };
     });
     if (read.some((drawing, index) => drawing !== entries[index])) next = { ...next, drawings: read };

@@ -5369,10 +5369,12 @@ const convertDetachedProteinResultFrames = async (source, committed, projectionI
  * @param {Record<string, unknown>} config The Circular draft Load installs.
  * @param {Record<string, unknown>} files The candidate's file slots (`applyFiles`),
  *   or the stored entries a first reading kept.
- * @param {{ seriesAt: string, filesAt: string, stored: unknown }} where Where the
+ * @param {{ seriesAt: string | null, filesAt: string, stored: unknown }} where Where the
  *   draft's series and the input files are in the file, and the stored table
  *   list there (`files.c_conservation_blasts` of a Session 27-30; a dropped
- *   binding of a later one is already listed).
+ *   binding of a later one is already listed). `seriesAt` is null when the
+ *   file holds no draft of the series (Python projected them for a Session
+ *   31-44 without one): a series is then named at its table's place.
  * @param {LoadRepair[]} repairs
  * @returns {Record<string, unknown>}
  */
@@ -5409,7 +5411,8 @@ const withoutUnreadConservationSeries = (config, files, { seriesAt, filesAt, sto
     if (index < series.length) {
       keptSeries -= 1;
       repairs.push(loadRepair({
-        code: 'comparison-series-dropped', path: `${seriesAt}[${index}]`, effect: 'dropped',
+        code: 'comparison-series-dropped',
+        path: seriesAt === null ? `${filesAt}.c_conservation_blasts[${place ?? index}]` : `${seriesAt}[${index}]`, effect: 'dropped',
         ...(typeof label === 'string' ? { label } : {})
       }));
     } else if (typeof label === 'string' || (place !== null && !holdsNothing(storedTables[place]))) {
@@ -7236,8 +7239,9 @@ const RESULT_FEATURE_METADATA_FIELDS = Object.freeze([
  * rows and Python's, and Python's conversion of the read document.
  * @typedef {{ upgrade: LegacySessionUpgrade, repairs: readonly LoadRepair[], sourceFacts: SourceFacts,
  *   orthogroups: readonly unknown[], featureMetadata: Readonly<Record<string, unknown>>,
- *   layoutRepairs: readonly LoadRepair[], drawnWith: ResultDrawnWith | null }}
- *   LegacySessionRead `orthogroups`: the similarity groups of the file's `orthogroupState` (a Session 27-39's,
+ *   layoutRepairs: readonly LoadRepair[], drawnWith: ResultDrawnWith | null, filesAt: 'files' | 'webFiles.bindings' }}
+ *   LegacySessionRead `filesAt`: where the file holds its input files, the place every row of them names (OV-4538);
+ *   `orthogroups`: the similarity groups of the file's `orthogroupState` (a Session 27-39's,
  *   members by record key), which its set-aside Results draw; `featureMetadata`: the file's feature metadata
  *   of those Results (`RESULT_FEATURE_METADATA_FIELDS` of a Session 27-39's `features`), which Load checks
  *   against them (OV-1958); `layoutRepairs`: the rows of the file's `ui`
@@ -7402,6 +7406,8 @@ const liveFileStateOf = ({ target, linearSeqs, circularSources }) => /** @type {
  * @property {number | undefined} sourceSessionVersion The version of the file it is in.
  * @property {number} sliceVersion The version of the document that holds its slice: the file's, or for a Session
  *   27-44 the version of Python's conversion of it.
+ * @property {boolean} converted Its slice is Python's conversion of a Session 27-44, whose first reading read the
+ *   draft the file held at the file's own paths.
  */
 /**
  * One stored drawing's draft as Load installs it, and the settings its
@@ -7470,8 +7476,10 @@ const readStoredDrawingDraft = async (view, repairs) => {
   // A Linear drawing's files hold its record rows, a Circular drawing's its conservation rows.
   if (mode === 'linear') config = withBoundLinearRecordsOff(config, files.linearSeqs);
   else {
+    // A Session 27-44's first reading left out each series of its draft whose table it could not read: a series
+    // Python's conversion still holds with no table is one it projected for a file without a draft (OV-4538).
     config = withoutUnreadConservationSeries(config, files.target.files, {
-      seriesAt: `${pathIn(at, 'config')}.circularConservation.series`,
+      seriesAt: view.converted ? null : `${pathIn(at, 'config')}.circularConservation.series`,
       filesAt: files.at,
       stored: view.storedConservationBlasts
     }, repairs);
@@ -7591,7 +7599,7 @@ export const prepareStoredDrawing = async ({ mode, renderRequest, resources, sou
     // A drawing that holds a request and no Result draws no feature.
     legendRekeys: savedLegendRekeys(config.rules, { originalOrder: [], originalColors: {} }, { renderedFeaturesByResult: NO_RESULT_FEATURES, palette: storedFeatureColors(config, null) }),
     listedOrderEdited: false, resultUi: null, files, storedConservationBlasts: null, resolveTrackPlacements: true, validatedConfig: null,
-    sourceSessionVersion: SESSION_VERSION, sliceVersion: SESSION_VERSION
+    sourceSessionVersion: SESSION_VERSION, sliceVersion: SESSION_VERSION, converted: false
   }, repairs);
   return {
     mode,
@@ -8475,6 +8483,7 @@ const importSessionDocument = async (e, options = {}) => {
       /** @type {Record<string, unknown> | null} */
       let readFiles = null;
       // Where they are, and the stored table list (a dropped binding is already listed).
+      /** @type {LegacySessionRead['filesAt']} */
       let filesAt = 'files';
       /** @type {unknown} */
       let storedTables = null;
@@ -8510,7 +8519,8 @@ const importSessionDocument = async (e, options = {}) => {
         orthogroups,
         featureMetadata,
         layoutRepairs: layoutRead ? layoutRead.repairs : [],
-        drawnWith: legacyResult ? fileDrawnWith : null
+        drawnWith: legacyResult ? fileDrawnWith : null,
+        filesAt
       };
     }
     // The document as the file holds it (R4 reads it); a Session 46-50's Linear LOSATP search takes the results of
@@ -8748,8 +8758,8 @@ const importSessionDocument = async (e, options = {}) => {
     const inputTypeOf = (field) => drawingInputTypeOf(ui[field],
       field === requestInputField ? /** @type {string} */ (canonicalProjection?.inputType) : null);
     const inputTypes = { cInputType: inputTypeOf('cInputType'), lInputType: inputTypeOf('lInputType') };
-    // Where the input files are in the file.
-    const filesAt = canonicalSession ? `${openedDrawingAt}webFiles.bindings` : 'files';
+    // Where the input files are in the file: a Session 27-44's are where its first reading read them (OV-4538).
+    const filesAt = legacyRead ? legacyRead.filesAt : canonicalSession ? `${openedDrawingAt}webFiles.bindings` : 'files';
     // A Session 27-44's files were read with their rows before Python
     // converted them (D-15-139); its Session 51's are read with none.
     /** @type {LoadRepair[]} */
@@ -9056,7 +9066,7 @@ const importSessionDocument = async (e, options = {}) => {
         storedConservationBlasts: canonicalSession ? null : /** @type {UnvalidatedFields<'c_conservation_blasts'>} */ (data.files)?.c_conservation_blasts,
         resolveTrackPlacements: !settingsOnly && !isStoredSlice(id),
         validatedConfig: unmanagedConfigValidation ? restoredConfig : null,
-        sourceSessionVersion, sliceVersion: storedDocument.version
+        sourceSessionVersion, sliceVersion: storedDocument.version, converted: legacyRead !== null
       }, repairs);
       installedSettings.set(id, settings);
       drafts.set(id, draft);

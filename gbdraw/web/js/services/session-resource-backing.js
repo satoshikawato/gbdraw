@@ -13,7 +13,8 @@ import {
   isEncodedDepthFileEntry
 } from './depth-file-codec.js';
 import {
-  CIRCULAR_SOURCE_FILE_SLOTS, MAX_EXPANDED_INPUT_BYTES, SESSION_DRAWINGS_LAYOUT, STORED_FILE_DEFAULT_NAME
+  CIRCULAR_SOURCE_FILE_SLOTS, CURRENT_AUTHORITY_SESSION_MIN_VERSION, MAX_EXPANDED_INPUT_BYTES, SESSION_DRAWINGS_LAYOUT,
+  STORED_FILE_DEFAULT_NAME
 } from '../contracts/schema.generated.js';
 import { recordStructuralMetric, testByteCap } from './runtime-test-hooks.js';
 import { diagnosticError } from '../utils/error-normalization.js';
@@ -425,9 +426,11 @@ export const webBindingInputSlot = (drawingView, mode) => (drawingView
  *   drawing's mode's for a Session 51 drawing's one-drawing view (`gbdraw/session_io.py`).
  * @param {unknown} [request] A Session 51 drawing's committed request, unvalidated: its comparisons are the ones the
  *   drawing's draft can have adopted (`linearCanonicalComparisons`).
+ * @param {number | null} [sessionVersion] The version of the Session Load reads the inventory from; null for an
+ *   inventory the app holds or writes.
  * @returns {WebFileBindingFault[]}
  */
-export const webFileBindingFaults = (webFiles, resources = {}, inputSlot = 'c_gb', request = null) => {
+export const webFileBindingFaults = (webFiles, resources = {}, inputSlot = 'c_gb', request = null, sessionVersion = null) => {
   if (!webFiles || !Object.hasOwn(webFiles, 'bindings')) return [];
   const bindings = webFiles.bindings;
   /**
@@ -528,7 +531,11 @@ export const webFileBindingFaults = (webFiles, resources = {}, inputSlot = 'c_gb
       value(row?.file, [slot, index, 'file'])));
   });
   if (Object.hasOwn(bindings, 'linearCanonicalComparisons')) {
-    faults.push(...adoptedComparisonFaults(bindings, modeScoped && current, modeScoped, request));
+    // A Session 40-50 holds no adopted comparison (`validateCurrentComparisonAuthority`); a schema 2 inventory is
+    // a Session 41-50's (OV-4537).
+    const unwritten = modeScoped && (current
+      || (sessionVersion !== null && sessionVersion >= CURRENT_AUTHORITY_SESSION_MIN_VERSION));
+    faults.push(...adoptedComparisonFaults(bindings, unwritten, modeScoped, request));
   }
   return faults;
 };
@@ -538,10 +545,10 @@ export const webFileBindingFaults = (webFiles, resources = {}, inputSlot = 'c_gb
  * (`linearCanonicalComparisons`, OV-3826), as `_validate_adopted_comparisons` in gbdraw/session_io.py admits them (the
  * admission vectors pin the two): a list of entries of a `kind`, each with a `file` naming the resource that a
  * committed comparison of its kind names; an entry with no file (a generated protein pipeline) names none. A Session
- * 41-50 inventory binds none: its drafts are projected from the committed request. An older one's is left to its move
+ * 40-50 inventory binds none: its drafts are projected from the committed request. An older one's is left to its move
  * to the current writer, which drops it (`project_session_adjunct_for_current_write`).
  * @param {Readonly<Record<string, unknown>>} bindings An object inventory that holds the list.
- * @param {boolean} unwritten The inventory is a Session 41-50's of schema 2, which no writer gave the list.
+ * @param {boolean} unwritten The inventory is a Session 40-50's, which no released writer gave the list.
  * @param {boolean} modeScoped The inventory is a Session 50's or older.
  * @param {unknown} request The drawing's committed request, unvalidated.
  * @returns {WebFileBindingFault[]}

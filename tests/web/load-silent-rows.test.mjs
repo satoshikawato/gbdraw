@@ -443,6 +443,38 @@ test('a lost table of two of one name drops its own series; the other rings keep
   assert.deepEqual(drawn(), kept, 'Session 51');
 });
 
+// OV-4537: only a Session 51 drawing binds the comparisons its draft adopted (`linearCanonicalComparisons`). A Session
+// 40-50 that holds the list, even an empty one, loads without it, listed, as a Session 41-50 inventory of schema 2 does;
+// Load never ends in an error with no recognized cause.
+test('OV-4537: a Session 40 that binds adopted comparisons loads without them, listed', async () => {
+  for (const entries of [[], [{ kind: 'x' }], [{ kind: 'orthogroupResult', file: null }]]) {
+    const session = fixture('synthetic_conservation.gbdraw-session.json.gz');
+    session.webFiles.bindings.linearCanonicalComparisons = entries;
+    assert.deepEqual(await load(session), ['session-field-dropped webFiles.bindings.linearCanonicalComparisons'], JSON.stringify(entries));
+  }
+});
+
+// OV-4538: a Session 31-44 without a draft holds no series; Python projects them from its request. A ring whose
+// table Load could not read is named at the file's own place of that table, not at a series place the file lacks,
+// and the dialog keeps its comparison-series line with the ring's label.
+test('OV-4538: a draftless Session 44 ring whose table cannot be read is named at the file\'s own table place', async () => {
+  const session = fixture('precomputed-ring-unlabelled-cli.v44.gbdraw-session.json.gz');
+  const [{ resourceId }] = session.webFiles.bindings.c_conservation_blasts;
+  session.resources[resourceId] = { nonsense: 1 };
+  const dialogs = [];
+  const result = await importSession(await input(session), {
+    transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+  });
+  assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`), [
+    `file-entry-dropped resources.${resourceId}`,
+    'file-entry-dropped webFiles.bindings.c_conservation_blasts[0]',
+    'request-reference-dropped renderRequest.diagramOptions.conservationBlastFiles[0]',
+    'comparison-series-dropped webFiles.bindings.c_conservation_blasts[0]'
+  ]);
+  assert.equal(result.repairs.at(-1).label, 'comparison-1');
+  assert.ok(dialogs.some((line) => line.startsWith('Comparison series:') && line.includes('"comparison-1"')), JSON.stringify(dialogs));
+});
+
 // An older Session (27-30) keeps its comparison files in `files` lists: an
 // entry that holds a file Load cannot read is listed, as a binding is; an
 // empty place is no row.
