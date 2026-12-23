@@ -20,3 +20,7 @@
   none, the color `NA` stops with the line of the file, and such a type or priority is
   read as written. Before, the CLI read these cells as empty: it kept the palette color,
   read the type `NA` as `nan`, or stopped on a priority `NA`.
+- Fixed: The Web app stops, naming the line, on a Qualifier priority row with an empty
+  type or priorities cell and on a Label whitelist row with an empty type or qualifier
+  cell, as the CLI stops; before, the Web app read such a row. An empty keyword cell of a
+  Label whitelist is still the pattern that matches every value.

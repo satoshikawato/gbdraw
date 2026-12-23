@@ -74,18 +74,26 @@ const requireColumnCount = (parts, columnCount, row) => {
 // reads the Default colors cell and a repaired row's cells
 // (gbdraw/io/table_text.py::repair_legacy_table_text): String.trim would also
 // take a U+FEFF that Python keeps, and pass a color Python refuses.
+// Outside a repair, a leading cell named in `required` that is left empty stops the
+// import at its line, as Python refuses a missing value (refuse_missing_values); a
+// cell of only spaces is not empty there.
 /**
  * @param {string} line
  * @param {number} columnCount
  * @param {number} row
  * @param {TableRepair[] | null} repairs
  * @param {(cells: string[]) => unknown} complete
+ * @param {readonly string[]} [required]
  * @returns {string[] | null}
  */
-const tableCells = (line, columnCount, row, repairs, complete) => {
+const tableCells = (line, columnCount, row, repairs, complete, required = []) => {
   const parts = line.split('\t');
   if (!repairs) {
     requireColumnCount(parts, columnCount, row);
+    const missingIndex = required.findIndex((_field, index) => parts[index] === '');
+    if (missingIndex >= 0) {
+      throw diagnosticError('TABLE_INVALID', { row, field: required[missingIndex], reason: 'REQUIRED' });
+    }
     return parts.map(pythonStrip);
   }
   const cells = [...parts.slice(0, columnCount - 1), parts.slice(columnCount - 1).join('\t')]
@@ -133,7 +141,7 @@ export const parseColorTable = (text, { legacyRows = false } = {}) => {
       if (repairs) { repairs.push({ row, repair: 'invalid' }); continue; }
       throw diagnosticError('TABLE_INVALID', { row, field: 'color', reason: 'COLOR' });
     }
-    // A row without a type colors no feature; Python keeps it under no feature's type.
+    // A row without a type colors no feature; Python drops it too, after the color check (OV-4636).
     if (!key) continue;
     colors[key] = normalized;
     count++;
@@ -242,7 +250,8 @@ export const parsePriorityRules = (text, { legacyRows = false } = {}) => {
   const repairs = legacyRows ? [] : null;
 
   for (const { line: row, text: line } of pythonTableLines(text)) {
-    const cells = tableCells(line, 2, row, repairs, ([feat, order]) => feat && order);
+    // The priorities cell lists qualifiers.
+    const cells = tableCells(line, 2, row, repairs, ([feat, order]) => feat && order, ['feature_type', 'qualifier']);
     if (!cells) continue;
     const feat = stripTableCell(cells[0]);
     const order = cells[1];
@@ -264,7 +273,8 @@ export const parseWhitelistRules = (text, { legacyRows = false } = {}) => {
   const repairs = legacyRows ? [] : null;
 
   for (const { line: row, text: line } of pythonTableLines(text)) {
-    const cells = tableCells(line, 3, row, repairs, ([feat, qual]) => feat && qual);
+    // An empty keyword cell is the empty pattern, which matches every value (OV-350).
+    const cells = tableCells(line, 3, row, repairs, ([feat, qual]) => feat && qual, ['feature_type', 'qualifier']);
     if (!cells) continue;
     const [feat, qual, key] = cells.map(stripTableCell);
     // The CLI and Python store the table with this header.

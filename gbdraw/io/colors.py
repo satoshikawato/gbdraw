@@ -473,7 +473,8 @@ _DEFAULT_COLOR_COLUMNS = ["feature_type", "color"]
 def read_default_color_overrides(user_defined_default_colors: str) -> DataFrame:
     """Read a ``feature_type<TAB>color`` file: the rows that override a palette.
 
-    A header row and rows with a blank color are left out; every other color is checked (``check_default_colors``).
+    A header row and rows with a blank color are left out; every other color is checked (``check_default_colors``),
+    and then a row without a type is left out.
     """
 
     try:
@@ -517,7 +518,9 @@ def read_default_color_overrides(user_defined_default_colors: str) -> DataFrame:
         ) from exc
     # The color check names the file line, before the palette merge loses it.
     check_default_colors(user_df)
-    return user_df
+    # A row without a type colors no feature; once its color is checked it is dropped, as the Web import drops it
+    # (OV-4636).
+    return user_df[user_df["feature_type"].fillna("").ne("")]
 
 
 # A former name of a packaged palette, by the name it has now. A lookup by the
