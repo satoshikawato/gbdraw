@@ -44,8 +44,7 @@ test('a Linear multi-record expansion binds an annotation to its record card, an
   app.setLinearSeqPrimaryFile(0, 'gb', genbank(['chr0', 40]));
   await app.refreshLinearRecordSelectors();
   addAnnotationSet(drawing.slices.annotationSets, createAnnotationSet({ id: 'set', annotations: [band('on-chr2', 'chr2')] }));
-  app.addLinearSeq();
-  app.setLinearSeqPrimaryFile(1, 'gb', genbank(['chr1', 50], ['chr2', 60]));
+  await app.addLinearSourceFiles([genbank(['chr1', 50], ['chr2', 60])]);
   await app.refreshLinearRecordSelectors();
   const card = modeDrawing(state, 'linear').linearSeqs.find((seq) => seq.region_record_id === 'chr2');
   assert.ok(card, 'the file expands into one card per record');

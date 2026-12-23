@@ -171,9 +171,10 @@ test('a Legend row of color None shows empty and None; its popup Color still col
   await takeLinearOffer(page);
   await page.evaluate(async ({ first, second }) => {
     const app = window.__GBDRAW_APP__;
-    if (app.linearSeqs.length < 2) app.addLinearSeq();
-    app.setLinearSeqPrimaryFile(0, 'gb', new File([first], 'MjeNMV.gb', { type: 'text/plain' }));
-    app.setLinearSeqPrimaryFile(1, 'gb', new File([second], 'MelaMJNV.gb', { type: 'text/plain' }));
+    await app.addLinearSourceFiles([
+      new File([first], 'MjeNMV.gb', { type: 'text/plain' }),
+      new File([second], 'MelaMJNV.gb', { type: 'text/plain' })
+    ]);
   }, { first: genome('MjeNMV.gb'), second: genome('MelaMJNV.gb') });
   await settle(page);
   await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.runAnalysis());

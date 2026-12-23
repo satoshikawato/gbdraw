@@ -96,9 +96,8 @@ test('a gzip Depth TSV and BLAST TSV past the expanded cap are refused right aft
   await page.evaluate(async (records) => {
     const app = window.__GBDRAW_APP__;
     app.errorLog = null;
-    if (app.linearSeqs.length < 2) app.addLinearSeq();
-    records.forEach((content, index) => app.setLinearSeqPrimaryFile(
-      index, 'gb', new File([content], `gzip-cap-${index + 1}.gbk`, { type: 'text/plain', lastModified: index + 1 })));
+    await app.addLinearSourceFiles(records.map((content, index) => (
+      new File([content], `gzip-cap-${index + 1}.gbk`, { type: 'text/plain', lastModified: index + 1 }))));
     await app.setLinearComparisonGlobalAction('losat');
     app.setLinearComparisonGapAction(app.linearComparisonResolution.edges[0].edgeKey, 'upload');
     document.querySelector('[data-linear-comparison-disclosure="selected-pairs"]')?.setAttribute('open', '');

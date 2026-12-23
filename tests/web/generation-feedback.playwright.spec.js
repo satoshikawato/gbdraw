@@ -354,10 +354,7 @@ test('Linear comparison preparation, real search counts, cache reuse, and no-com
   await page.evaluate(async content => {
     const app = window.__GBDRAW_APP__;
     await window.Vue.nextTick();
-    while (app.linearSeqs.length < 2) app.addLinearSeq();
-    for (let i = 0; i < 2; i += 1) {
-      app.setLinearSeqPrimaryFile(i, 'gb', new File([content], `record-${i}.gbk`, { type: 'text/plain' }));
-    }
+    await app.addLinearSourceFiles([0, 1].map((i) => new File([content], `record-${i}.gbk`, { type: 'text/plain' })));
     await app.setLinearComparisonGlobalAction('losat');
     await window.Vue.nextTick();
   }, source);
@@ -397,8 +394,7 @@ test('S03 Linear LOSAT draft edits never replace the committed request before Ge
   await showDrawing(page, { kind: 'linear' });
   await page.evaluate(async content => {
     const app=window.__GBDRAW_APP__;
-    while(app.linearSeqs.length<2) app.addLinearSeq();
-    for(let i=0;i<2;i++) app.setLinearSeqPrimaryFile(i,'gb',new File([content],`record-${i}.gbk`,{type:'text/plain'}));
+    await app.addLinearSourceFiles([0,1].map((i)=>new File([content],`record-${i}.gbk`,{type:'text/plain'})));
     await app.setLinearComparisonGlobalAction('losat');await window.Vue.nextTick();
   },source);
   await page.getByRole('combobox', { name: 'LOSAT execution', exact: true }).selectOption('serial');

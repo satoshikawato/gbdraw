@@ -125,10 +125,7 @@ test('status, selection, and input build no tables; each Generate builds its lab
   await showDrawing(page, { kind: 'linear' });
   await page.evaluate(async (content) => {
     const app = window.__GBDRAW_APP__;
-    while (app.linearSeqs.length < 2) app.addLinearSeq();
-    for (let index = 0; index < 2; index += 1) {
-      app.setLinearSeqPrimaryFile(index, 'gb', new File([content], `record-${index}.gbk`, { type: 'text/plain' }));
-    }
+    await app.addLinearSourceFiles([0, 1].map((index) => new File([content], `record-${index}.gbk`, { type: 'text/plain' })));
     await window.Vue.nextTick();
   }, source);
 
