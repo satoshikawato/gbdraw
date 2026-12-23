@@ -162,11 +162,11 @@ app-level view (`autoLabelReflow`, `downloadDpi`, `featurePanelTab`, `losatExecu
 (`SessionProjectWebFiles`). Python refuses any other key there (`checked_drawing_views` in
 `gbdraw/session_drawings.py`), and every writer writes only these. The admission band `SessionChecked51` now states
 the same (`SessionCheckedProjectUi`, `SessionCheckedProjectWebFiles`), so the Web app's Load leaves another key out,
-or a project `ui` or `webFiles` that is not an object, and lists it in the Load dialog before a drawing reads it,
-where it used to load it silently or stop with an unexplained error (a project `ui.blastSource` or
-`webFiles.linearRecordMetadata`). The format and the writers are unchanged; only the Web reader stops taking keys no
-writer wrote. The vectors are the `s51-project-` rows of `tests/fixtures/session_admission_vectors.json`. Session 51
-has not reached `main`, so the version does not change.
+or a project `ui` or `webFiles` of another kind that holds a value (such as a number), and lists it in the Load
+dialog before a drawing reads it, where it used to load it silently or stop with an unexplained error (a project
+`ui.blastSource` or `webFiles.linearRecordMetadata`). The format and the writers are unchanged; only the Web reader
+stops taking keys no writer wrote. The vectors are the `s51-project-` rows of
+`tests/fixtures/session_admission_vectors.json`. Session 51 has not reached `main`, so the version does not change.
 
 Session 51 also adds two keys to each record of a drawing's `runMetadata.trackSlotGeometry` (PD-OI-115):
 `recordKey`, the request's record key, and `axis`, where the record's axis lies in the frame of its drawn group
