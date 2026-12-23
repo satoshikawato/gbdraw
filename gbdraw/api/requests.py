@@ -310,7 +310,7 @@ class RecordInput:
         for name, value in (
             ("source", source), ("selector", selector), ("presentation", presentation),
             ("record_key", record_key), ("cardinality", cardinality), ("display", display), ("windows", windows),
-            ("source_record_ids", tuple(source_record_ids)),
+            ("source_record_ids", source_record_ids),
         ):
             object.__setattr__(self, name, value)
         if conflict:
@@ -360,11 +360,6 @@ class RecordInput:
             if not isinstance(self.record_key, str) or not self.record_key.strip():
                 raise ValidationError("record_key must be a non-empty string or None.")
             object.__setattr__(self, "record_key", self.record_key.strip())
-        if not all(isinstance(record_id, str) and record_id for record_id in self.source_record_ids):
-            raise ValidationError(
-                f"{self.refusal_name()}: source_record_ids must be non-empty strings.",
-                diagnostic={"code": "INPUT_INVALID"},
-            )
         if self.selector is not None:
             if not isinstance(self.selector, RecordSelector):
                 raise ValidationError("Record selector has an unsupported type.")
@@ -377,6 +372,7 @@ class RecordInput:
                     "A record selector identifies one record and therefore requires "
                     "RecordCardinality.EXACTLY_ONE."
                 )
+        self._validate_source_record_ids()
         if region is not None:
             if not isinstance(region, RegionSpec):
                 raise ValidationError("Record region has an unsupported type.")
@@ -445,6 +441,20 @@ class RecordInput:
         )
         label = f"Record {name!r}" if name else "A record"
         return f"{label} ({file_name})" if file_name else label
+
+    def _validate_source_record_ids(self) -> None:
+        # Named by ``refusal_name``, so it runs after the selector's own type check.
+        ids: object = self.source_record_ids
+        if (
+            isinstance(ids, (str, bytes))
+            or not isinstance(ids, Sequence)
+            or not all(isinstance(record_id, str) and record_id for record_id in ids)
+        ):
+            raise ValidationError(
+                f"{self.refusal_name()}: source_record_ids must be a sequence of non-empty strings.",
+                diagnostic={"code": "INPUT_INVALID"},
+            )
+        object.__setattr__(self, "source_record_ids", tuple(ids))
 
     def _validate_windows(self) -> None:
         if isinstance(self.windows, (str, bytes)) or not isinstance(self.windows, Sequence):

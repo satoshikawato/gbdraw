@@ -880,7 +880,7 @@ export const holdSessionResourceSourceRecordIds = (table, resourceId, ids) => {
 export const sessionResourceSourceRecordIds = (file) => {
   // A missing file is no key: `get` returns undefined for it.
   const backing = fileViewBackings.get(/** @type {FileLike} */ (file));
-  return backing && !backing.dirty ? backing.sourceRecordIds : null;
+  return backing ? backing.sourceRecordIds : null;
 };
 
 /**
