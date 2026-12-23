@@ -112,3 +112,25 @@ test('resolveFeatureDrawn is unknown until Python has matched the rule it reache
 
 // A drawn-coordinate rule over a feature the Result does not draw is answered from the committed request
 // (tests/web/rule-matching-identity.test.mjs); the page no longer declines it.
+
+// OV-4621: with no feature to match, the rule editor still asks Python to read
+// the table (as Generate does), once per table, so a pattern Generate refuses
+// shows when it is typed, with Generate's row.
+test('a visibility table Generate refuses is refused with no feature loaded, and an accepted one is read once', async () => {
+  const state = {
+    extractedFeatures: { value: [] },
+    biologicalFeatures: { value: [] }, svgResultIdentity: { value: null }, mode: { value: 'circular' }, results: { value: [] }, selectedResultIndex: { value: 0 },
+    featureOverrides: {},
+    featureVisibilityManualRules: [offRule('product', 'dnaA'), offRule('product', '(?<g>x)')],
+    manualSpecificRules: []
+  };
+  let calls = 0;
+  const preparation = preparationFor(state, async (payload) => { calls += 1; return evaluatePythonRules(payload); });
+  const rejected = await preparation.prepareDrawn();
+  assert.match(String(rejected.error?.message), /Invalid regex in feature visibility table at row 2:/);
+  assert.equal(preparation.visibilityTableRejected(), true);
+  state.featureVisibilityManualRules.splice(1, 1, offRule('product', '(?P<g>x)'));
+  assert.equal(await preparation.prepareDrawn(), true, 'a pattern only Python reads is taken');
+  assert.equal(preparation.prepareDrawn(), true, 'the accepted table is not read again');
+  assert.equal(calls, 2);
+});

@@ -41,7 +41,7 @@ const port = () => new Proxy({}, { get: () => () => {} });
 let inputs = 0;
 const owner = { calls: 0, outcome: /** @type {number | false} */ (false), error: null, removal: async () => true };
 const imports = createAuxiliaryFileImports((target) => target, state.inputFiles);
-// Python's rule check (`evaluateRules`): it records each request and refuses with `python.refusal` when one is set.
+// Python's rule check (`evaluateCatalogRules`): it records each request and refuses with `python.refusal` when one is set.
 const python = { requests: /** @type {unknown[]} */ ([]), refusal: /** @type {unknown} */ (null) };
 const {
   importAuxiliaryTable, canRetryAuxiliaryImportFailure, retryAuxiliaryImportFailure, auxiliaryImportFailureOnArrival
@@ -141,7 +141,7 @@ test('a Whitelist file whose keyword regex Python refuses is refused at import w
   python.refusal = { code: 'REGEX_SYNTAX', context: { row: 3 }, operation: 'evaluateRules', stage: 'rule-validation' };
   const bad = { name: 'whitelist.tsv', size: 1, text: async () => '# note\nCDS\tproduct\tdnaA\ntRNA\tgene\t(?<g>x)\n' };
   assert.equal(await importAuxiliaryTable('whitelist', bad), false);
-  assert.deepEqual(python.requests, [{ kind: 'whitelist', features: [], rules: [
+  assert.deepEqual(python.requests, [{ canonicalRequest: null, kind: 'whitelist', rules: [
     { featureType: 'CDS', qualifier: 'product', keyword: 'dnaA', line: 2 },
     { featureType: 'tRNA', qualifier: 'gene', keyword: '(?<g>x)', line: 3 }
   ] }]);
