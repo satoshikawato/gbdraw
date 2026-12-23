@@ -56,7 +56,7 @@ def test_comparison_identity_producer_preserves_valueerror(value, indexes, reaso
 def test_actual_helper_retains_explicit_regex_cause(helpers, kind, tmp_path, monkeypatch, capsys):
     pattern = '😀[PRIVATE_PATTERN_SENTINEL'
     rule = dict(feat='CDS', qual='product', val=pattern) if kind == 'color' else dict(
-        recordId='*', featureType='CDS', qualifier='product', valueRegex=pattern)
+        recordId='*', featureType='CDS', qualifier='product', valueRegex=pattern, line=1)
     record = SeqRecord(Seq('ATGAAATAA'), id='private', features=[
         SeqFeature(FeatureLocation(0, 9, strand=1), type='CDS', qualifiers={'product': ['unrelated']})])
     # The Worker's own entry reads the inputs the last Generate prepared; its error boundary is the same

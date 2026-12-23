@@ -112,7 +112,7 @@ export const serializeLabelOverrideRows = (rows) => {
 
 /**
  * @typedef {object} LabelOverrideTsvRow
- * @property {number} lineNo
+ * @property {number} line The 1-based file line, which Python's check of the row names (OV-4623).
  * @property {string} recordId
  * @property {string} featureType
  * @property {string} qualifier
@@ -156,7 +156,7 @@ export const parseLabelOverrideTsv = (text) => {
     }
 
     rows.push({
-      lineNo,
+      line: lineNo,
       recordId,
       featureType,
       qualifier,

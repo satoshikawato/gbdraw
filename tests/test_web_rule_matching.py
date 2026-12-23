@@ -31,7 +31,7 @@ def test_browser_rule_targets_equal_native_color_and_label_rules(pattern):
                     selector=build_feature_selector_values(f, 'rec'), record='rec', label=text)
                for f, text in zip(features, CORPUS)]
     color = [dict(feat='CDS', qual='product', val=pattern)]
-    label = [dict(recordId='*', featureType='CDS', qualifier='product', valueRegex=pattern)]
+    label = [dict(recordId='*', featureType='CDS', qualifier='product', valueRegex=pattern, line=1)]
     try:
         re.compile(pattern, re.I)
     except re.error:

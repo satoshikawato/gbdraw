@@ -64,6 +64,7 @@
  * @property {string} featureType
  * @property {string} qualifier
  * @property {string} valueRegex
+ * @property {number} line
  */
 /**
  * @typedef {object} WhitelistFileRow

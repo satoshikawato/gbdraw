@@ -39,12 +39,14 @@ class VisibilityRuleRow(TypedDict):
 
 class LabelRuleRow(TypedDict):
     """A Label TSV row in the fields the label rule evaluation reads; the row's
-    index stands for its label text."""
+    index stands for its label text, and its 1-based file line is the row a
+    refusal names, as the command line names it."""
 
     recordId: str
     featureType: str
     qualifier: str
     valueRegex: str
+    line: int
 
 
 class WhitelistFileRow(TypedDict):
@@ -297,10 +299,12 @@ def evaluate_rules(features: Sequence[MatchFeature], rules: object, kind: str = 
         ))
         return RuleEvaluationResult(matches=[[] for _ in features], winners=[-1 for _ in features], priorities=[])
     elif kind == "label":
+        label_rows = cast(list[LabelRuleRow], rules)
         rows = [dict(record_id=r["recordId"], feature_type=r["featureType"],
                      qualifier=r["qualifier"], value=r["valueRegex"], label_text=str(i))
-                for i, r in enumerate(cast(list[LabelRuleRow], rules))]
-        label_rules = _build_label_override_rules(DataFrame(rows)) or []
+                for i, r in enumerate(label_rows)]
+        # Indexed by the file lines, so a refusal names the line the command line names.
+        label_rules = _build_label_override_rules(DataFrame(rows, index=[r["line"] - 1 for r in label_rows])) or []
     else:
         raise ValueError("Unknown rule kind")
     matches: list[list[int]] = []
