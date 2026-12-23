@@ -1,0 +1,96 @@
+"""The lines of every text table, read by Python as the Web reads them (tests/fixtures/table-line-vectors.json).
+
+The Web twin is tests/web/table-line-vectors.test.mjs; both read each vector's text and compare the outcome: the
+feature types (annotation set ids; for Specific colors the type, qualifier and value) of the rows drawn, in order, or
+the 1-based line of the first refusal.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Callable
+
+import pytest
+
+from gbdraw.annotations.io import read_annotation_table
+from gbdraw.api.diagram import _check_default_colors
+from gbdraw.exceptions import GbdrawError
+from gbdraw.features.visibility import compile_feature_visibility_rules, read_feature_visibility_file
+from gbdraw.io.colors import read_color_table, read_default_color_overrides
+from gbdraw.io.table_text import legacy_table_rows
+from gbdraw.labels.filtering import (
+    _build_label_override_rules,
+    _build_whitelist_map,
+    read_filter_list_file,
+    read_label_override_file,
+    read_qualifier_priority_file,
+)
+
+VECTORS = json.loads((Path(__file__).parent / "fixtures" / "table-line-vectors.json").read_text(encoding="utf-8"))
+
+
+def _default_colors(path: str) -> list[str]:
+    overrides = read_default_color_overrides(path)
+    _check_default_colors(overrides)
+    return [str(feature_type) for feature_type in overrides["feature_type"]]
+
+
+def _qualifier_priority(path: str) -> list[str]:
+    # Python keeps a `feature_type<TAB>priorities` header as the rule of a type no feature has; the Web skips it.
+    return [
+        str(row.feature_type)
+        for row in read_qualifier_priority_file(path).itertuples()
+        if (row.feature_type.strip().lower(), row.priorities.strip().lower()) != ("feature_type", "priorities")
+    ]
+
+
+def _label_whitelist(path: str) -> list[str]:
+    # As for Qualifier priority, the `feature_type<TAB>qualifier<TAB>keyword` header is a rule of no feature's type.
+    whitelist = _build_whitelist_map(read_filter_list_file(path)) or {}
+    return [feature_type for feature_type in whitelist if feature_type.lower() != "feature_type"]
+
+
+READERS: dict[str, Callable[[str], list[str]]] = {
+    "default-colors": _default_colors,
+    "specific-colors": lambda path: [
+        "\t".join(row) for row in read_color_table(path)[["feature_type", "qualifier_key", "value"]].astype(str).values
+    ],
+    "qualifier-priority": _qualifier_priority,
+    "label-whitelist": _label_whitelist,
+    "feature-visibility": lambda path: [
+        rule["query"].feature_type for rule in compile_feature_visibility_rules(read_feature_visibility_file(path)) or []
+    ],
+    "label-override": lambda path: [
+        rule["feature_type"] for rule in _build_label_override_rules(read_label_override_file(path)) or []
+    ],
+    "annotations": lambda path: [item.id for item in read_annotation_table(path) for _annotation in item.annotations],
+}
+
+
+def _outcome(table: str, path: str, *, legacy_rows: bool = False) -> dict[str, object]:
+    try:
+        with legacy_table_rows(legacy_rows):
+            return {"rows": READERS[table](path)}
+    except GbdrawError as error:
+        # The diagnostic row, or the line the message names (the Feature visibility and Label override rule checks).
+        diagnostic = getattr(error, "diagnostic", None) or {}
+        named = re.search(r"\bat (?:line|row) (\d+)", str(error))
+        return {"refusedLine": diagnostic.get("row", int(named[1]) if named else None)}
+
+
+@pytest.mark.parametrize("vector", VECTORS["cases"], ids=lambda vector: f"{vector['table']}: {vector['name']}")
+def test_python_reads_the_table_lines_of_each_vector(vector: dict[str, object], tmp_path: Path) -> None:
+    path = tmp_path / "table.tsv"
+    path.write_bytes(str(vector["text"]).encode("utf-8"))
+    expected = {"rows": vector["rows"]} if "rows" in vector else {"refusedLine": vector["refusedLine"]}
+    assert _outcome(str(vector["table"]), str(path), legacy_rows=bool(vector.get("legacyRows"))) == expected
+
+
+def test_python_names_the_file_line_of_an_invalid_label_whitelist_regex(tmp_path: Path) -> None:
+    # The Web import does not check the regex, so this refusal has no shared vector; its line counts the comment and
+    # the blank line, as the Feature visibility and Label override vectors do.
+    path = tmp_path / "table.tsv"
+    path.write_text("# note\nCDS\tproduct\tx\n\ntRNA\tgene\t(\n", encoding="utf-8")
+    assert _outcome("label-whitelist", str(path)) == {"refusedLine": 4}
