@@ -2273,6 +2273,14 @@ _REGION_CASES = {
                                    (1930, 1950, "A long region label here3", {"label_offset": 60}),
                                    (2020, 2040, "Region B with a very long label4", {"label_offset": 0}),
                                    (2150, 2170, "Ra label5", {"label_offset": 24})), 10.0),
+    # Two region labels around 1430-1810; the request of "Ra label1" moves tRNA-Leu 2 to a new row, so the letters of
+    # the other label meet only its leader where the next figure draws it, and the backing there meets tRNA-Pro 1.
+    "new_row_backing_letters_on_leader": (((600, 615, "tRNA-Leu with a long product name 0", 1),
+                                           (1475, 1490, "tRNA-Pro with a long product name 1", 1),
+                                           (1750, 1765, "tRNA-Leu with a long product name 2", 1),
+                                           (3000, 3300, "photosystem II protein D1", 1)),
+                                          ((1790, 1810, "A long region label here0", {"label_offset": 36}),
+                                           (1430, 1450, "Ra label1", {"label_offset": 12})), 10.0),
     # Four region labels around 2120-2340; a retry two rows taller than the first figure is kept.
     "kept_two_rows_taller": (((675, 690, "cytochrome b 0", 1), (975, 990, "tRNA-Ser long name 1", 1),
                               (1250, 1265, "NADH dehydrogenase subunit 4L 2", 1),
@@ -2911,6 +2919,25 @@ def test_a_new_row_request_whose_backing_meets_a_region_label_gives_way_to_a_mov
 
     view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
     assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(444.853, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_request_measures_the_backing_where_its_letters_meet_only_a_leader_the_requests_before_left() -> None:
+    """The request of "Ra label1" moves tRNA-Leu 2 to a new row. Where the next figure draws it, the letters of
+    "A long region label here0" meet only tRNA-Leu 2's leader, and the backing drawn behind them there reaches
+    1.3 px into tRNA-Pro 1 in the row above. The request of "A long region label here0" measures that backing too
+    and moves tRNA-Pro 1 to a new row: the next figure draws both region labels backed on leaders, with every
+    region label clear (313.507). Measured with the letters only, it asked for nothing, and the figure left that
+    label over the leader (one overlap, warned, at 280.6705)."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("new_row_backing_letters_on_leader", style=RegionAnnotationStyle())
+    svg = drawing.tostring()
+
+    assert sorted(text.text for _target, _rect, text in _front_labels(svg)) == ["A long region label here0", "Ra label1"]
+    view_box = re.search(r'viewBox="([^"]+)"', svg)
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(313.507, abs=0.01)
     assert messages == [] and label_fit_report(drawing) is None
 
 

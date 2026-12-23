@@ -1138,9 +1138,11 @@ def _regions_response(
     tmp_path,
     features: tuple[tuple[int, int, str], ...],
     regions: tuple[tuple[int, int, str, float], ...] = _ADJACENT_REGIONS,
+    overrides: dict[str, str] | None = None,
 ) -> dict:
     """The Web response for highlights ``regions`` (start, end, label, label offset; 10 px labels; by default two
-    adjacent ones with long labels) over a 6 kb record with ``features`` (start, end, product; + strand)."""
+    adjacent ones with long labels) over a 6 kb record with ``features`` (start, end, product; + strand), with
+    config ``overrides`` if given."""
 
     from Bio.Seq import Seq
     from Bio.SeqFeature import FeatureLocation, SeqFeature
@@ -1175,7 +1177,7 @@ def _regions_response(
         LinearDiagramRequest(
             records=(RecordInput(source=InMemoryRecordSource(record)),),
             options=LinearDiagramOptions(
-                config_overrides={"labels.linear.scope": "all", "canvas.linear.track_layout": "above"},
+                config_overrides={"labels.linear.scope": "all", "canvas.linear.track_layout": "above", **(overrides or {})},
                 annotations=AnnotationOptions(sets=(AnnotationSet("regions", annotations),)),
             ),
             output=RenderOutputRequest(output_prefix="fit", formats=("svg",)),
@@ -1203,10 +1205,11 @@ def test_a_linear_figure_whose_region_label_moves_past_another_opens_no_notice(t
 
 
 def test_a_linear_figure_with_region_labels_over_others_opens_the_notice_with_no_rows(tmp_path) -> None:
-    """LP-D68, LP-D77: a region label whose overlap no move clears is drawn and warned; the Linear Result carries a
-    report for the notice bar, with no fix rows. (With "Ra label1" at offset 0, the requests clear every overlap:
-    tRNA-Pro and tRNA-Leu 2 move to two new rows above tRNA-Leu 0, and "A long region label here0" is drawn backed
-    on tRNA-Leu 2's leader.)"""
+    """LP-D68, LP-D77: region labels whose overlaps no move clears are drawn and warned; the Linear Result carries a
+    report for the notice bar, with no fix rows. Both region labels meet tRNA-Leu 2; each move that clears them asks
+    for a new feature label row, and the requested figure height (250 px) leaves no room for one, so the first
+    figure is drawn (three overlaps). (With an auto height the requests clear every overlap: tRNA-Leu 2 and tRNA-Pro
+    move to two new rows and both region labels are drawn backed on leaders, at 313.507 px.)"""
 
     response = _regions_response(
         tmp_path,
@@ -1217,14 +1220,15 @@ def test_a_linear_figure_with_region_labels_over_others_opens_the_notice_with_no
             (3000, 3300, "photosystem II protein D1"),
         ),
         ((1790, 1810, "A long region label here0", 36.0), (1430, 1450, "Ra label1", 12.0)),
+        {"canvas.figure_height": "250px"},
     )
 
     (entry,) = response["metadata"]["labelFitReports"]
     report = entry["report"]
-    assert report["drawn"] is True and report["regionOverlaps"] == 1
-    assert report["notice"] == [{"field": "region_overlaps", "count": 1}]
+    assert report["drawn"] is True and report["regionOverlaps"] == 3
+    assert report["notice"] == [{"field": "region_overlaps", "count": 3}]
     (record_payload,) = report["records"]
     assert (record_payload["labelKind"], record_payload["counts"]) == (
-        "linear_region", [{"field": "region_overlaps", "count": 1}]
+        "linear_region", [{"field": "region_overlaps", "count": 3}]
     )
     assert report["rows"] == []
