@@ -64,7 +64,9 @@ const catalog = () => ({
 // many times admission serialized the Result (none when nothing changed).
 const admit = (content, operations) => {
   const featureCatalog = catalog();
-  const response = normalizeGenerationResponse({ results: [{ name: 'diagram.svg', content }], metadata: {}, featureCatalog });
+  const response = normalizeGenerationResponse({
+    results: [{ name: 'diagram.svg', content }], metadata: {}, featureCatalog, ruleRowsRevision: 'a'.repeat(64)
+  });
   const catalogAdmission = admitFeatureCatalog(featureCatalog, response.results, { adopt: true, mode: 'linear' });
   let groups = null;
   const plan = createEmptySvgMutationPlan(1);

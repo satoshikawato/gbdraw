@@ -188,20 +188,24 @@ assert.equal(renderError.operation, 'generate');
 assert.deepEqual(roundtrip(renderError).context, renderError.context);
 assert.deepEqual(normalizeGenerationResponse({ error: roundtrip(renderError) }).results.error.context, renderError.context);
 for (const kind of ['color', 'label']) {
-  for (const features of [[], [{ type: 'CDS', qualifiers: { product: ['unrelated'] }, selector: {}, record: 'private' }]]) {
+  // The rule match over a committed request of one record, without or with a CDS the rule reads (E6).
+  for (const withFeature of [false, true]) {
     const rule = kind === 'color' ? { feat: 'CDS', qual: 'product', val: pattern }
       : { recordId: '*', featureType: 'CDS', qualifier: 'product', valueRegex: pattern };
-    const args = [JSON.stringify(features), JSON.stringify([rule]), kind];
+    const args = [JSON.stringify([rule]), kind, kind === 'label' ? '[]' : 'null', 'null'];
     let destroys = 0;
-    const proxy = (_helperName, ...arguments_) => JSON.stringify(invoke({ helper: _helperName, args: arguments_ }));
+    const proxy = (helperName, ...arguments_) => {
+      assert.equal(helperName, 'evaluate_catalog_rules_json');
+      return JSON.stringify(invoke({ catalogRules: { withFeature, args: arguments_ } }));
+    };
     proxy.destroy = () => { destroys += 1; throw new Error(sentinel); };
     assert.throws(() => callJsonHelper({ globals: { get: (name) => {
       assert.equal(name, 'call_web_json_helper'); return proxy;
-    } } }, 'evaluate_rules_json', args), (error) => {
+    } } }, 'evaluate_catalog_rules_json', args), (error) => {
       const model = roundtrip(error);
       assert.equal(model.code, 'REGEX_SYNTAX');
       assert.equal(model.stage, 'rule-validation');
-      assert.equal(model.operation, 'evaluateRules');
+      assert.equal(model.operation, 'evaluateCatalogRules');
       assert.equal(model.context.position, 1);
       if (kind === 'label') assert.equal(model.context.row, 1);
       assert.deepEqual(model.secondary, [{ code: 'CLEANUP_FAILED', stage: 'cleanup' }]);
@@ -213,7 +217,7 @@ for (const kind of ['color', 'label']) {
 }
 const cleanupOnlyProxy = () => '{}';
 cleanupOnlyProxy.destroy = () => { throw new Error(sentinel); };
-assert.throws(() => callJsonHelper({ globals: { get: () => cleanupOnlyProxy } }, 'evaluate_rules_json', []),
+assert.throws(() => callJsonHelper({ globals: { get: () => cleanupOnlyProxy } }, 'evaluate_catalog_rules_json', []),
   (error) => error.code === 'CLEANUP_FAILED' && error.stage === 'cleanup');
 const primary = { ...source, secondary: [] };
 assert.equal(resolveGenerationCleanupOutcome({ result: { error: primary }, destroyError: new Error(sentinel) }).error, primary);
@@ -261,8 +265,8 @@ assert.doesNotMatch(JSON.stringify(annotationModel), /PRIVATE_/);
 const { runDiagramHelperOperation } = await import('../../gbdraw/web/js/services/diagram-generation.js');
 await assert.rejects(runDiagramHelperOperation('PRIVATE_OPERATION'), error =>
   error.code === 'HELPER_PROTOCOL' && error.stage === 'request-validation' && !JSON.stringify(error).includes('PRIVATE_'));
-await assert.rejects(runDiagramHelperOperation('evaluateRules', []), error =>
-  error.code === 'HELPER_PROTOCOL' && error.operation === 'evaluateRules');
+await assert.rejects(runDiagramHelperOperation('checkExportLimit', []), error =>
+  error.code === 'HELPER_PROTOCOL' && error.operation === 'checkExportLimit');
 
 assert.equal(serializeError(null, { operation: 'generate', stage: 'render' }).code, 'UNKNOWN');
 // Keep independent Python and JS finite domains aligned without importing the

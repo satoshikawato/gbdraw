@@ -881,8 +881,10 @@ _RECORDED_PROTEIN_REPLY_DIGESTS = {
     # 1..120 is drawn one base wider to the left; nothing else in the reply moves.
     # Updated again when each input summary took the inputs one circle does not draw (`oneCircleOmitted`, OV-4086):
     # with that key removed, the reply has the earlier digest.
-    "similarity_groups": "9b398ba4600c7bee12590df9951e5e8c73bab872d5bfd93f3a863bc5d55cee45",
-    "collinear": "b65d30a89cb8965d4ef3be73d2763005d0ddb4f2039f9bbb5dcd14ff2d33316b",
+    # Updated again when the reply took the rule rows revision (`ruleRowsRevision`, null here: this render has no
+    # prepared input cache): with that key removed, the reply has the earlier digest.
+    "similarity_groups": "96ca52deb0ac8faa2329b42e62727ce851fd11947b795ac81d09e504cef49c89",
+    "collinear": "7e45fa71e24729a8b6467ed066c3b05615f886d1ef380c6beb03e1edf5997b8f",
 }
 
 

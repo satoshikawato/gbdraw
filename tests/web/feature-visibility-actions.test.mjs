@@ -9,7 +9,7 @@ import { admitFeatureCatalog, resultCatalogFeatures } from '../../gbdraw/web/js/
 import { featureDrawnContext } from '../../gbdraw/web/js/services/feature-visibility.js';
 import { displayedFeatureAddressing } from '../../gbdraw/web/js/services/feature-override-identity.js';
 import { compileDirectEditorMutationPlan } from '../../gbdraw/web/js/app/candidate-render.js';
-import { evaluatePythonRules } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, ownCommittedRequest } from './helpers/python-evaluator.mjs';
 import { withDrawings } from './helpers/drawing-state.mjs';
 import { FEATURE_EDITS_SLICE } from '../../gbdraw/web/js/services/drawing/feature-edits.js';
 // A feature-edits slice over a draft map, so a writer writes the map.
@@ -20,7 +20,8 @@ const ref = (value) => ({ value });
 // request's feature types.
 const rulePreparationFor = (state) => createRulePreparation({
   state: withDrawings(state),
-  evaluate: evaluatePythonRules,
+  committedRequest: ownCommittedRequest(),
+  evaluate: catalogRulesOver(() => [...state.extractedFeatures.value, ...state.biologicalFeatures.value]),
   visibilityRules: () => requestFeatureVisibilityRules(state.featureVisibilityManualRules)
 });
 const committedRequest = (selectedFeaturesSet) => () => ({ diagramOptions: { selectedFeaturesSet } });

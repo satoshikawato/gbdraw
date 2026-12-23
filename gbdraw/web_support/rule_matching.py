@@ -1,7 +1,6 @@
 """Evaluate browser rule drafts through the renderer's Python rule owners."""
 from __future__ import annotations
 
-import json
 from collections import defaultdict
 from typing import Callable, Literal, Sequence, TypedDict, cast, is_typeddict
 
@@ -43,7 +42,7 @@ class LabelRuleRow(TypedDict):
 
 
 class RuleEvaluationResult(TypedDict):
-    """The answer of :func:`evaluate_rules_json`, per feature in payload order:
+    """The answer of :func:`evaluate_rules`, per feature in the order given:
     `matches` holds the indexes of the color or visibility rules it matches
     (color rules in precedence order), `priorities` the rank of each color
     match (aligned with `matches`), and `winners` the index of the color or
@@ -86,16 +85,6 @@ class RuleFeatureSelector(TypedDict):
     record_location: str | None
 
 
-class RuleFeaturePayload(TypedDict):
-    """A feature as Python's rule evaluation reads it (gbdraw/web/js/app/rule-matching.js `ruleFeaturePayload`)."""
-
-    type: str
-    record: str
-    qualifiers: dict[str, list[str]]
-    selector: RuleFeatureSelector
-    label: str
-
-
 class _MatchSelector(TypedDict):
     """The selector the renderer's matchers read (``iter_specific_color_rules``)."""
 
@@ -105,8 +94,8 @@ class _MatchSelector(TypedDict):
     record_location: str | None
 
 
-class _MatchFeature(TypedDict):
-    """A payload feature with the selector the renderer's matchers read."""
+class MatchFeature(TypedDict):
+    """A rule row: a source feature with the selector the renderer's matchers read (``match_feature``)."""
 
     type: str
     record: str
@@ -115,16 +104,16 @@ class _MatchFeature(TypedDict):
     label: str
 
 
-def _match_feature(item: RuleFeaturePayload) -> _MatchFeature:
+def match_feature(
+    feature_type: str, record: str, qualifiers: dict[str, list[str]], selector: RuleFeatureSelector, label: str = "",
+) -> MatchFeature:
     """The feature as Generate's matcher reads it: its instance composed from its
-    catalog identity, None without a source hash or a catalog identity. Like the
-    matchers, it reads a selector value the payload leaves out as None: the
-    payloads are not checked one by one (`synthesize_color_rules_json`)."""
-    selector = item["selector"]
+    catalog identity (``record_key``, ``feature_id``), None without a source
+    hash or a catalog identity. The one place a rule row takes its instance."""
     feature_hash, record_key, feature_id = selector.get("hash"), selector.get("record_key"), selector.get("feature_id")
     instance = feature_instance(feature_id, record_key) if feature_hash and record_key and feature_id else None
-    return _MatchFeature(
-        type=item["type"], record=item.get("record", ""), qualifiers=item["qualifiers"], label=item.get("label", ""),
+    return MatchFeature(
+        type=feature_type, record=record, qualifiers=qualifiers, label=label,
         selector=_MatchSelector(hash=feature_hash, instance=instance, location=selector.get("location"),
                                 record_location=selector.get("record_location")))
 
@@ -154,8 +143,8 @@ class JoinedLegendRow(TypedDict):
     rows: list[int]
 
 
-class SynthesizeColorRulesRequest(TypedDict):
-    """One color edit: color the `selected` features of the catalog `features`.
+class ColorEdit(TypedDict):
+    """One color edit: color the `selected` features of a list of rule rows (by index).
 
     `scope` "group" colors them as one group (exact conditions where they fit,
     Owner R-07); "row" does so for an edit that takes their Legend row whole,
@@ -179,7 +168,6 @@ class SynthesizeColorRulesRequest(TypedDict):
     """
 
     scope: Literal["group", "row", "features", "reset"]
-    features: list[RuleFeaturePayload]
     selected: list[int]
     labels: list[list[str]]
     rules: list[ColorRuleRow]
@@ -188,22 +176,6 @@ class SynthesizeColorRulesRequest(TypedDict):
     joins: JoinedLegendRow | None
     drawn: list[int] | None
     palette: dict[str, str]
-
-
-class SynthesisQualifiersRequest(TypedDict):
-    """The selected features of one color edit, as whole payloads, the label texts each shows (as `labels` of
-    :class:`SynthesizeColorRulesRequest`), and the edit's `scope`."""
-
-    scope: Literal["group", "row", "features", "reset"]
-    features: list[RuleFeaturePayload]
-    labels: list[list[str]]
-
-
-class SynthesisQualifiers(TypedDict):
-    """The qualifier keys, lowercased and sorted, that the edit's candidate conditions read: with the keys its rules
-    read, all the synthesis reads of any feature's qualifiers, so the Web sends no other value (D5)."""
-
-    qualifiers: list[str]
 
 
 class RetargetedColorRule(TypedDict):
@@ -237,12 +209,13 @@ class SynthesizedColorRules(TypedDict):
     legend: list[LegendOrderRuleRow | str] | None
 
 
-def describe_rule_helpers() -> dict[str, dict[str, Shape]]:
-    """What the two rule helpers read and answer, as named shapes of
-    :mod:`gbdraw.contract_shapes` (tools/generate_web_contracts.py): the request
-    and the answer of :func:`synthesize_color_rules_json`, and the rule rows of
-    each kind and the answer of :func:`evaluate_rules_json` (its features are
-    `RuleFeaturePayload`)."""
+def describe_rule_helpers(*replies: type) -> dict[str, dict[str, Shape]]:
+    """What the rule helpers read and answer, as named shapes of
+    :mod:`gbdraw.contract_shapes` (tools/generate_web_contracts.py): a color edit
+    and the next table :func:`synthesize_color_rules` answers, and the rule rows
+    of each kind; then the TypedDicts ``replies`` of the helpers that match and
+    synthesize them over the drawn records
+    (:func:`gbdraw.web_support.catalog_sequences.describe_catalog_rule_helpers`)."""
 
     types_: dict[str, Shape] = {}
 
@@ -254,8 +227,7 @@ def describe_rule_helpers() -> dict[str, dict[str, Shape]]:
             return ref(hint.__name__)
         return None
 
-    for root in (SynthesizeColorRulesRequest, SynthesizedColorRules, SynthesisQualifiersRequest, SynthesisQualifiers,
-                 ColorRuleCondition, VisibilityRuleRow, LabelRuleRow, RuleEvaluationResult):
+    for root in (ColorEdit, SynthesizedColorRules, ColorRuleCondition, VisibilityRuleRow, LabelRuleRow, *replies):
         special(root)
     return {"types": types_}
 
@@ -271,7 +243,7 @@ def _indexed_color_rules(rules: Sequence[ColorRuleCondition]) -> IndexedColorRul
     ]))
 
 
-def _color_rule_ranks(item: _MatchFeature, color_rules: IndexedColorRules) -> dict[int, int]:
+def _color_rule_ranks(item: MatchFeature, color_rules: IndexedColorRules) -> dict[int, int]:
     """The indexes of the rules a feature matches in precedence order (the first
     one colors it), each with its first rank."""
     feature = SimpleNamespace(type=item["type"], qualifiers=item["qualifiers"])
@@ -283,14 +255,14 @@ def _color_rule_ranks(item: _MatchFeature, color_rules: IndexedColorRules) -> di
     return ranks
 
 
-def _winners(features: Sequence[_MatchFeature], rules: Sequence[ColorRuleCondition]) -> list[int]:
+def _winners(features: Sequence[MatchFeature], rules: Sequence[ColorRuleCondition]) -> list[int]:
     color_rules = _indexed_color_rules(rules)
     return [next(iter(_color_rule_ranks(item, color_rules)), -1) for item in features]
 
 
-def evaluate_rules_json(features_json: str, rules_json: str, kind: str = "color") -> str:
-    features = [_match_feature(item) for item in cast(list[RuleFeaturePayload], json.loads(features_json))]
-    rules = json.loads(rules_json)
+def evaluate_rules(features: Sequence[MatchFeature], rules: object, kind: str = "color") -> RuleEvaluationResult:
+    """The rules of one ``kind`` (in table order) each feature matches, as Generate matches them
+    (:class:`RuleEvaluationResult`, in the order of ``features``): the one owner of rule matching."""
     if kind == "color":
         color_rules = _indexed_color_rules(cast(list[ColorRuleCondition], rules))
     elif kind == "visibility":
@@ -326,7 +298,7 @@ def evaluate_rules_json(features_json: str, rules_json: str, kind: str = "color"
             winner = _resolve_label_override(feature, feature.type, feature.qualifiers,
                                              item["label"], label_rules, record, selector=selector)
             winners.append(int(winner) if winner is not None else -1)
-    return json.dumps(RuleEvaluationResult(matches=matches, winners=winners, priorities=priorities))
+    return RuleEvaluationResult(matches=matches, winners=winners, priorities=priorities)
 
 
 # The qualifiers an exact condition reads besides a label text (Owner R-07).
@@ -347,14 +319,14 @@ def _qualifier_rank(qualifier: str) -> int:
     return order.index(qualifier) if qualifier in order else len(order)
 
 
-def _candidate_conditions(request: SynthesizeColorRulesRequest) -> list[Condition]:
+def _candidate_conditions(request: ColorEdit, features: Sequence[MatchFeature]) -> list[Condition]:
     """The exact conditions of the selected features (Owner R-07): the feature
     type with its product, its gene, or a qualifier whose value is a label text
     the feature shows; product first, then gene, then the label qualifiers in
     Python's label priority, each in selection order."""
     found: dict[Condition, tuple[int, int]] = {}
     for position, (index, labels) in enumerate(zip(request["selected"], request["labels"])):
-        item = request["features"][index]
+        item = features[index]
         texts = {text.strip() for text in labels} - {""}
         for qualifier, values in item["qualifiers"].items():
             key = qualifier.lower()
@@ -432,7 +404,7 @@ def _next_table(
 
 
 def _hash_targets(
-    features: Sequence[_MatchFeature], selected: Sequence[int],
+    features: Sequence[MatchFeature], selected: Sequence[int],
 ) -> tuple[list[HashTarget | None], set[int], dict[tuple[str, str], set[int]]]:
     """Each feature's `hash` target (its type and instance; None without an
     instance), the targets of an edit of `selected`, and the features of each
@@ -454,7 +426,7 @@ def _spellings(value: str) -> tuple[str, str]:
     return value, exact_value_pattern(value)
 
 
-def _reset_color_rules(request: SynthesizeColorRulesRequest, features: list[_MatchFeature]) -> ColoredTable:
+def _reset_color_rules(request: ColorEdit, features: list[MatchFeature]) -> ColoredTable:
     """The table without the `hash` rows that name a target: its instance rows,
     and its stable-hash rows. A stable-hash row that still colors other features
     (an older "This feature only" row on a feature drawn twice: the row wins for
@@ -506,14 +478,14 @@ def _reset_color_rules(request: SynthesizeColorRulesRequest, features: list[_Mat
         raise ValueError("The rule synthesis would change the color of a feature that is not selected.")
     if not request["color"] or all(winners[i] < 0 for i in targets):
         return table, winners
-    colored, colored_winners = _colored_table(SynthesizeColorRulesRequest(
-        scope="features", features=request["features"], selected=request["selected"],
+    colored, colored_winners = _colored_table(ColorEdit(
+        scope="features", selected=request["selected"],
         labels=[[] for _ in request["selected"]], rules=rows, color=request["color"],
         caption="", joins=None, drawn=None, palette=request["palette"]), features)
     return [table[entry] if isinstance(entry, int) else entry for entry in colored], colored_winners
 
 
-def _legend_order(rules: Sequence[ColorRuleRow], features: Sequence[_MatchFeature], winners: Sequence[int],
+def _legend_order(rules: Sequence[ColorRuleRow], features: Sequence[MatchFeature], winners: Sequence[int],
                   drawn: Sequence[int], palette: dict[str, str]) -> list[LegendOrderRuleRow | str]:
     """The feature rows of the Legend of the Result that draws the features
     `drawn`, in Generate's order (``FeatureLegendRows.rows``, the order
@@ -549,11 +521,10 @@ def _legend_order(rules: Sequence[ColorRuleRow], features: Sequence[_MatchFeatur
     return list(order.values())
 
 
-def synthesize_color_rules(request: SynthesizeColorRulesRequest) -> SynthesizedColorRules:
-    """The next rule table of one color edit (`_colored_table`, or
-    `_reset_color_rules` for `scope` "reset") and, for the Result the request's
+def synthesize_color_rules(request: ColorEdit, features: list[MatchFeature]) -> SynthesizedColorRules:
+    """The next rule table of one color edit of the rule rows `features` (`_colored_table`, or
+    `_reset_color_rules` for `scope` "reset") and, for the Result the edit's
     `drawn` names, its Legend order (`_legend_order`)."""
-    features = [_match_feature(item) for item in request["features"]]
     table, winners = (_reset_color_rules(request, features) if request["scope"] == "reset"
                       else _colored_table(request, features))
     drawn = request["drawn"]
@@ -573,7 +544,7 @@ def _table_row(row: NextTableRow, rules: Sequence[ColorRuleRow]) -> ColorRuleRow
     return cast(ColorRuleRow, row)
 
 
-def _colored_table(request: SynthesizeColorRulesRequest, features: list[_MatchFeature]) -> ColoredTable:
+def _colored_table(request: ColorEdit, features: list[MatchFeature]) -> ColoredTable:
     """The fewest rules that give the selected features `color` and `caption`
     and leave every other feature's winning rule as it was (Owner R-07); with
     `scope` "features", one `hash` rule per feature; with `scope` "reset", the
@@ -611,7 +582,7 @@ def _colored_table(request: SynthesizeColorRulesRequest, features: list[_MatchFe
     old_matches = [list(_color_rule_ranks(item, old_rules)) for item in features]
     old_winners = [matched[0] if matched else -1 for matched in old_matches]
 
-    candidates = _candidate_conditions(request) if request["scope"] in ("group", "row") else []
+    candidates = _candidate_conditions(request, features) if request["scope"] in ("group", "row") else []
     candidate_rules = _indexed_color_rules([ColorRuleCondition(feat=t, qual=q, val=v) for t, q, v in candidates])
     hits: list[set[int]] = [set() for _ in candidates]
     for index, item in enumerate(features):
@@ -699,42 +670,22 @@ def _colored_table(request: SynthesizeColorRulesRequest, features: list[_MatchFe
     return [*table], winners
 
 
-def synthesis_qualifiers(request: SynthesisQualifiersRequest) -> SynthesisQualifiers:
-    """The keys the candidate conditions of a color edit of `request["features"]` read (:func:`_candidate_conditions`;
-    none for a scope that writes no condition)."""
-    if request["scope"] not in ("group", "row"):
-        return {"qualifiers": []}
-    conditions = _candidate_conditions(SynthesizeColorRulesRequest(
-        scope=request["scope"], features=request["features"], selected=list(range(len(request["features"]))),
-        labels=request["labels"], rules=[], color="", caption="", joins=None, drawn=None, palette={}))
-    return {"qualifiers": sorted({qualifier for _type, qualifier, _pattern in conditions})}
-
-
-def synthesis_qualifiers_json(request_json: str) -> str:
-    """:func:`synthesis_qualifiers` for the Web's diagram helper `synthesisQualifiers`."""
-    request = json.loads(request_json)
-    problems = violations(request, ref("SynthesisQualifiersRequest"), _REQUEST_DESCRIPTION["types"], "request")
-    if problems or len(request["labels"]) != len(request["features"]):
-        raise ValueError("Unreadable rule synthesis request: " + "; ".join(problems[:3] or ["labels do not match the features"]))
-    return json.dumps(synthesis_qualifiers(request))
-
-
-def synthesize_color_rules_json(request_json: str) -> str:
-    """:func:`synthesize_color_rules` for the Web's diagram helper `synthesizeColorRules`."""
-    request = json.loads(request_json)
-    # The feature payloads are read as `evaluate_rules_json` reads them; checking
-    # each one's shape would cost as much as the synthesis on a large genome.
-    features = request.get("features") if isinstance(request, dict) else None
-    problems = violations({**request, "features": []} if isinstance(features, list) else request,
-                          ref("SynthesizeColorRulesRequest"), _REQUEST_DESCRIPTION["types"], "request")
+def color_edit(request: object, features: list[MatchFeature]) -> ColorEdit:
+    """``request`` checked as a :class:`ColorEdit` of the rule rows ``features`` (its `selected` and `drawn` are
+    indexes of ``features``); an edit it cannot read raises ``ValueError``."""
+    if not isinstance(request, dict):
+        raise ValueError("Unreadable rule synthesis request: the request is not an object.")
+    problems = violations(request, ref("ColorEdit"), _REQUEST_DESCRIPTION["types"], "request")
     if problems:
         raise ValueError("Unreadable rule synthesis request: " + "; ".join(problems[:3]))
     if len(request["labels"]) != len(request["selected"]) or not all(
-            0 <= index < len(request["features"]) for index in request["selected"]):
+            0 <= index < len(features) for index in request["selected"]):
         raise ValueError("Unreadable rule synthesis request: selected and labels do not match the features.")
     joins = request["joins"]
     if joins is not None and not all(0 <= index < len(request["rules"]) for index in [joins["at"], *joins["rows"]]):
         raise ValueError("Unreadable rule synthesis request: the joined row is not a row of the rules.")
-    if request["drawn"] is not None and not all(0 <= index < len(request["features"]) for index in request["drawn"]):
+    if request["drawn"] is not None and not all(0 <= index < len(features) for index in request["drawn"]):
         raise ValueError("Unreadable rule synthesis request: a drawn feature is not one of the features.")
-    return json.dumps(synthesize_color_rules(request))
+    return ColorEdit(scope=request["scope"], selected=request["selected"], labels=request["labels"],
+                     rules=request["rules"], color=request["color"], caption=request["caption"], joins=joins,
+                     drawn=request["drawn"], palette=request["palette"])

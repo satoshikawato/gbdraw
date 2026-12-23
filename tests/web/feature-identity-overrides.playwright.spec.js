@@ -682,6 +682,7 @@ const importLabelTsv = (page, text) => evaluateWithRetainedPromise(page, async (
 }, text);
 
 const previewLabelCount = (page, text) => page.locator('.origin-top svg text').filter({ hasText: text }).count();
+const previewLabelTexts = async (page) => (await page.locator('.origin-top svg text').allTextContents()).sort();
 
 // A Result of feature catalog 3 or 4 (Session 44, the released Gallery Session
 // fixture) has
@@ -698,27 +699,31 @@ test('a Label TSV record_location row applies to a catalog 4 Result drawn with s
   expect(await previewLabelCount(page, /^TSV_RL$/)).toBe(1);
 });
 
-// Where the drawn values are unknown (a cropped or reverse-complemented record
-// of a catalog 4 Result), the import is declined with its reason and keeps the
-// label edits it would have replaced; after Generate it applies.
-test('a Label TSV location row waits for Generate on a catalog 4 Result of cropped records', async ({ page }) => {
+// Where the catalog does not record the drawn values (a cropped or
+// reverse-complemented record of a catalog 4 Result), Python answers the rows
+// over the records the committed request draws, as Generate does: the load
+// applies at once, and Generate draws the labels the preview shows. Each row
+// names its drawn location, which differs from the source location: the tRNA
+// of TESTA, cropped to 201..3800, is drawn at 2349..2420 (source 2549..2620),
+// and the TESTB_0001 CDS of the reverse-complemented TESTB at 3400..3700 on
+// the minus strand (source 300..600, plus).
+test('a Label TSV location row applies at once on a catalog 4 Result of cropped records, as Generate draws it', async ({ page }) => {
   test.setTimeout(300_000);
   await openFresh(page);
   await loadSession(page, 'tests/fixtures/sessions/feature-edits-crop-rc.v44.gbdraw-session.json.gz');
-  const before = await featureOverrideRows(page);
-  const row = '*\ttRNA\trecord_location\t^TESTA:\tTSV_TRNA\n';
-  await importLabelTsv(page, row);
-  await settle(page);
-  await expect(page.locator('[data-app-notice] p')).toHaveText('Loaded 1 row. Not applied.');
-  await expect(page.locator('[data-app-notice] li')).toHaveText([/Generate the diagram again, then load the table\.$/]);
-  expect(await featureOverrideRows(page)).toEqual(before);
   expect(await previewLabelCount(page, /^PROBE_A_TRNA$/)).toBe(1);
+  await importLabelTsv(page, [
+    'TESTA\ttRNA\trecord_location\t^TESTA:2349\\.\\.2420:-$\tTSV_TRNA',
+    'TESTB\tCDS\trecord_location\t^TESTB:3400\\.\\.3700:-$\tTSV_RC'
+  ].join('\n') + '\n');
+  await settle(page);
+  await expect(page.locator('[data-app-notice] p')).toHaveText('Loaded 2 rows. Applied to 2 labels.');
+  expect(await previewLabelCount(page, /^TSV_TRNA$/)).toBe(1);
+  expect(await previewLabelCount(page, /^TSV_RC$/)).toBe(1);
+  const live = { rows: await featureOverrideRows(page), labels: await previewLabelTexts(page) };
   await generateAndWaitForResult(page);
   await settle(page);
-  await importLabelTsv(page, row);
-  await settle(page);
-  await expect(page.locator('[data-app-notice] p')).toHaveText('Loaded 1 row. Applied to 1 label.');
-  expect(await previewLabelCount(page, /^TSV_TRNA$/)).toBe(1);
+  expect({ rows: await featureOverrideRows(page), labels: await previewLabelTexts(page) }).toEqual(live);
 });
 
 // Owner decision Q1 = A: a Session 44 Feature visibility edit was a `hash`

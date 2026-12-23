@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { makeTempDir } from './helpers/temp-dir.cjs';
 import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
+import { copyImportClosure } from './helpers/module-closure.mjs';
 
 const repoRoot = process.cwd();
 const sourcePath = join(repoRoot, 'gbdraw', 'web', 'js', 'app', 'preview-runtime.js');
@@ -68,6 +69,8 @@ await Promise.all(['color-utils.js', 'contract-shape.js', 'error-normalization.j
 await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-profiles.generated.js'), join(tempDir, 'mode-profiles.generated.js'));
 // specific-color-rules.js reads the earlier palette rows a saved reset rule may be written in.
 await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-slice-defaults.generated.js'), join(tempDir, 'mode-slice-defaults.generated.js'));
+// rule-matchers.js keys its results by the row identity that feature-catalog.js owns.
+await copyImportClosure(tempDir, ['services/rule-matchers.js']);
 
 const { createPreviewRuntime } = await import(pathToFileURL(join(tempDir, 'app', 'preview-runtime.js')));
 

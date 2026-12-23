@@ -31,7 +31,8 @@ from gbdraw.session import SessionDocument, build_session_document
 from tests.utils.session_files import embedded_session
 from tests.utils.session_drawing_view import drawing_view
 from gbdraw.web_support.request_render import render_embedded_canonical_web_request
-from gbdraw.web_support.rule_matching import evaluate_rules_json, exact_value_pattern
+from gbdraw.web_support.rule_matching import exact_value_pattern
+from tests.utils.rule_rows import evaluate_fixture_rules_json
 from tests.utils.web_render_result import web_result_svg
 
 REPO = Path(__file__).resolve().parents[1]
@@ -192,7 +193,7 @@ def test_a_shown_source_feature_with_an_undrawn_identical_twin_colors_alike_live
                       "feature_id": row["biologicalFeatureId"], "location": None, "record_location": None}}
         for row in rows
     ]
-    assert json.loads(evaluate_rules_json(json.dumps(payloads), json.dumps([rule])))["winners"] == [0, -1]
+    assert json.loads(evaluate_fixture_rules_json(json.dumps(payloads), json.dumps([rule])))["winners"] == [0, -1]
 
     table = DataFrame([dict(feature_type="source", qualifier_key="hash", value=value, color=FILL, caption="mine")])
     _, svg = _web_render(tmp_path, _source_twins_request(**shown, colors=ColorOptions(color_table=table)))

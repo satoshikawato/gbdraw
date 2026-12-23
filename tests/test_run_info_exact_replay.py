@@ -143,14 +143,14 @@ def test_downloaded_exact_replay_after_original_history(tmp_path: Path) -> None:
             snapshot("undo-first")
             assert page.evaluate("window.__GBDRAW_HISTORY__.redo()") is True
             snapshot("redo-first")
-            # Exact operation/arguments from the retained Issue diagnostic and the
-            # current lazy-materialization contract; this does not edit the legend.
+            # A stateless helper operation between two Generates (the retained Issue
+            # diagnostic ran one there); it does not edit the legend.
             width = page.evaluate("""async () => {
                 const m = await import('./js/services/diagram-generation.js');
                 const helper = await m.runDiagramHelperOperation(
-                    m.DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES,
-                    { features: [], rules: [], kind: 'color' });
-                return Array.isArray(helper.result.matches);
+                    m.DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT,
+                    { format: 'pdf', width: 100, height: 100 });
+                return helper.result.ok === true;
             }""")
             assert width is True
             assert page.evaluate("window.__GBDRAW_APP__.runAnalysis()") == {"status": "ok"}

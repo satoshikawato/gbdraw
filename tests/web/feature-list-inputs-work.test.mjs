@@ -13,6 +13,7 @@ const { watch } = Vue;
 const { state } = await import('../../gbdraw/web/js/state.js');
 const { installShownDrawing } = await import('../../gbdraw/web/js/services/config.js');
 const { createRulePreparation } = await import('../../gbdraw/web/js/app/rule-matching.js');
+const { catalogRulesOver, ownCommittedRequest } = await import('./helpers/python-evaluator.mjs');
 const { setFeatureVisibilityOverride } = await import('../../gbdraw/web/js/services/feature-visibility.js');
 const { admitFeatureCatalog, resultCatalogFeatures } = await import('../../gbdraw/web/js/services/feature-catalog.js');
 const {
@@ -99,7 +100,8 @@ test('each input of the list lists the features again', async () => {
   const preparation = createRulePreparation({
     state,
     pending: state.ruleMatchingPending,
-    evaluate: async ({ features }) => ({ matches: features.map((feature) => (feature.qualifiers.locus_tag[0] === 'A' ? [0] : [])) }),
+    committedRequest: ownCommittedRequest(),
+    evaluate: catalogRulesOver(() => [...state.extractedFeatures.value, ...state.biologicalFeatures.value]),
     visibilityRules: () => drawing.featureVisibilityManualRules
   });
   assert.equal(await preparation.prepareDrawn(), true);

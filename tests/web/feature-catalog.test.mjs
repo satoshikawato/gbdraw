@@ -13,7 +13,7 @@ import {
 } from '../../gbdraw/web/js/services/feature-catalog.js';
 import { SEQUENCE_FEATURE_CATALOG_SCHEMA, STORED_SEQUENCE_KEYS } from '../../gbdraw/web/js/contracts/schema.generated.js';
 import { resolveFeatureAnchor } from '../../gbdraw/web/js/app/record-display/feature-anchor.js';
-import { ruleFeaturePayload } from '../../gbdraw/web/js/app/rule-matching.js';
+import { featureIdentityKey, featureIdentityKeyOf } from '../../gbdraw/web/js/services/feature-placement.js';
 
 const results = [{ name: 'diagram.svg', content: '<svg />' }];
 const featureCatalogSource = await readFile(
@@ -164,15 +164,14 @@ test('a schema-6 catalog is admitted as written and refused when it stores a seq
   }
 });
 
-// PD-OI-069 revision 2: a stored catalog holds no feature instance. Python
-// composes it from the catalog identity the live rule payload sends, so a
-// catalog saved before rules named instances colors one instance too.
-test('an admitted stored catalog feature sends its record key and biological feature ID to the rule matcher', () => {
+// PD-OI-069 revision 2: a stored catalog holds no feature instance. The rule
+// matcher names the row of the committed request by the catalog identity
+// (record key and biological feature ID), so a catalog saved before rules
+// named instances colors one instance too.
+test('an admitted stored catalog feature carries the identity the rule matcher names its row by', () => {
   const state = featureStateFromCatalog(validateFeatureCatalog(structuredClone(catalog), results));
-  const { selector } = ruleFeaturePayload(state.extractedFeatures[0]);
-  assert.equal(selector.record_key, 'record-instance-a');
-  assert.equal(selector.feature_id, 'source-feature-a');
-  assert.equal('instance' in selector, false);
+  assert.equal(featureIdentityKeyOf(state.extractedFeatures[0]), featureIdentityKey('record-instance-a', 'source-feature-a'));
+  assert.equal('instance' in state.extractedFeatures[0], false);
 });
 
 // OV-269: a schema 3 writer named a duplicated stable identity

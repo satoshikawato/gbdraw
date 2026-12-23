@@ -36,10 +36,9 @@ import { normalizeTsvCell } from '../utils/tsv-cell.js';
  */
 /**
  * The outcome of a Label TSV load the notice reports: declined for a change
- * or a missing diagram (`declined`), declined for labels a `location` or
- * `record_location` row cannot decide (`undecided`), or the plan, which
- * applies when it edits a label.
- * @typedef {{ declined: LabelImportDecline } | { undecided: number } | { plan: LabelImportPlan }} LabelImportOutcome
+ * or a missing diagram (`declined`), or the plan, which applies when it edits
+ * a label.
+ * @typedef {{ declined: LabelImportDecline } | { plan: LabelImportPlan }} LabelImportOutcome
  */
 /** @typedef {{ text: Wording, items?: Wording[], tone?: 'warning' }} LabelImportNotice */
 /**
@@ -102,14 +101,6 @@ export const labelImportNotice = (rowCount, outcome) => {
   if ('declined' in outcome) {
     const { declined } = outcome;
     return { text: () => joinSentences(loadedRowsText(), declinedSentence(declined)), tone: 'warning' };
-  }
-  if ('undecided' in outcome) {
-    const { undecided } = outcome;
-    return { text: () => joinSentences(loadedRowsText(), t('Not applied.')), items: [
-      () => tn(undecided,
-        'location and record_location rows cannot be matched to {count} label on a cropped, reverse-complemented, or rotated record until the diagram records where it drew it. Generate the diagram again, then load the table.',
-        'location and record_location rows cannot be matched to {count} labels on cropped, reverse-complemented, or rotated records until the diagram records where it drew them. Generate the diagram again, then load the table.')
-    ] };
   }
   const { applicable, skippedNonTrackableCount } = outcome.plan;
   if (applicable.length === 0) {

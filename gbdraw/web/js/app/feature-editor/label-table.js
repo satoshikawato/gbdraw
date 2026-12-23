@@ -7,12 +7,10 @@
 // through the ports the composition root (`feature-editor.js`) passes (R13).
 /** @import { NoticeHandle, ShowNotice } from '../app-messages.js' */
 /** @import { DrawingState, WebState } from '../../state.js' */
-/** @import { RulePreparation, RulePreparationOptions } from '../rule-matching.js' */
+/** @import { RulePreparation } from '../rule-matching.js' */
 /** @import { UserFacingError } from '../../utils/error-normalization.js' */
-/** @import { LabelImportEdit, LabelImportTarget } from '../../services/label-import-plan.js' */
-/** @import { LabelFeature } from './label-actions.js' */
+/** @import { LabelImportEdit, LabelImportOutcome, LabelImportTarget } from '../../services/label-import-plan.js' */
 import { normalizeUserFacingError } from '../../utils/error-normalization.js';
-import { DRAWN_SELECTOR_QUALIFIERS, drawnSelectorUnknown, labelRulePayloads } from '../rule-matching.js';
 import { parseLabelOverrideTsv } from '../../services/label-override-table.js';
 import { labelImportNotice, labelIntentSignature, labelTableExportLines, planLabelImport } from '../../services/label-import-plan.js';
 import { downloadTextFile } from '../../services/text-download.js';
@@ -45,8 +43,9 @@ import { t } from '../../utils/i18n.js';
  * @property {<T>(getter: () => T) => { value: T }} computed Vue `computed`
  * @property {RulePreparation['isCurrent']} isRuleInputCurrent Whether a snapshot of the rule inputs is still the current inputs.
  * @property {RulePreparation['snapshot']} snapshotRuleInputs The inputs the rule matches depend on.
- * @property {RulePreparationOptions['evaluate']} evaluateLabelRules
- *   The root's Python evaluation of Label TSV rows against the displayed labels (R7).
+ * @property {RulePreparation['labelWinners']} labelRuleWinners
+ *   The root's Python evaluation of Label TSV rows against the displayed labels, over the rows of the committed
+ *   request (R7): the row that wins each label, or null for a Result without its request.
  * @property {ShowNotice} showNotice The root's notice banner: a table import or export reports there.
  * @property {(drawing: DrawingState, svg: SVGSVGElement) => LabelImportTarget[]} labelTargetsOf
  *   The label owner's labels of every Result of the batch: each label, its feature, and its source text.
@@ -64,26 +63,9 @@ const makeSafeFilename = (name, fallback = 'gbdraw') => {
   return cleaned || fallback;
 };
 
-// A `location` or `record_location` row cannot be decided for a label whose
-// drawn values the Result does not record (feature catalog 3 or 4 on a
-// cropped, reverse-complemented, or rotated record). The import is declined
-// whole, so the label edits it would replace stay (R4).
-/**
- * @param {readonly LabelImportTarget[]} labels
- * @param {readonly import('../../services/label-override-table.js').LabelOverrideTsvRow[]} rows
- */
-const undecidedLabelCount = (labels, rows) => labels.filter(({ feature }) => (
-  // `drawnSelectorUnknown` holds only for a feature that has a `drawnSelector` key, so `feature` is set below.
-  drawnSelectorUnknown(feature) && rows.some((row) => (
-    DRAWN_SELECTOR_QUALIFIERS.has(row.qualifier.toLowerCase())
-    && (row.recordId === '*' || row.recordId === String(/** @type {LabelFeature} */ (feature).record_id ?? ''))
-    && (row.featureType === '*' || row.featureType === String(/** @type {LabelFeature} */ (feature).type ?? ''))
-  ))
-)).length;
-
 /** @param {LabelTableActionsOptions} options */
 export const createLabelTableActions = ({
-  state, ref, computed, isRuleInputCurrent, snapshotRuleInputs, evaluateLabelRules, showNotice,
+  state, ref, computed, isRuleInputCurrent, snapshotRuleInputs, labelRuleWinners, showNotice,
   labelTargetsOf, applyLabelTable, rememberLabelImportNotice
 }) => {
   const shownSvg = () => state.svgContainer.value?.querySelector('svg') || null;
@@ -126,23 +108,23 @@ export const createLabelTableActions = ({
       if (state.sessionOperationAvailability()) return state.sessionOperationAvailability();
       const rows = parseLabelOverrideTsv(text);
       const labels = sourceSvg ? labelTargetsOf(drawing, sourceSvg) : [];
-      const evaluation = await evaluateLabelRules({ kind: 'label', rules: rows, features: labelRulePayloads(rows, labels) });
+      const winners = await labelRuleWinners(rows, labels);
       if (state.sessionOperationAvailability()) return state.sessionOperationAvailability();
       if (revision !== labelImportRevision || input.files?.[0] !== file) return;
       const declined = labelIntent !== labelIntentSignature(drawing) ? 'label-intent'
         : shownSvg() !== sourceSvg ? 'diagram'
-          : !isRuleInputCurrent(before) ? 'rule-inputs' : !sourceSvg ? 'no-diagram' : null;
-      const undecided = declined ? 0 : undecidedLabelCount(labels, rows);
-      const plan = declined || undecided > 0 ? null : planLabelImport(labels, rows, evaluation.winners);
-      if (!plan || plan.applicable.length === 0) {
-        showNotice(labelImportNotice(rows.length, declined ? { declined } : plan ? { plan } : { undecided }));
+          : !isRuleInputCurrent(before) ? 'rule-inputs' : !sourceSvg || !winners ? 'no-diagram' : null;
+      /** @type {LabelImportOutcome} */
+      const outcome = declined ? { declined } : { plan: planLabelImport(labels, rows, /** @type {number[]} */ (winners)) };
+      if ('declined' in outcome || outcome.plan.applicable.length === 0) {
+        showNotice(labelImportNotice(rows.length, outcome));
         return;
       }
-      applyLabelTable(drawing, plan.applicable);
+      applyLabelTable(drawing, outcome.plan.applicable);
       if (state.errorLog.value === labelImportFailure.value?.error) state.errorLog.value = null;
       labelImportFailure.value = null;
       keepRetryCopy(null);
-      rememberLabelImportNotice(drawing, showNotice(labelImportNotice(rows.length, { plan })));
+      rememberLabelImportNotice(drawing, showNotice(labelImportNotice(rows.length, outcome)));
     } catch (error) {
       if (revision !== labelImportRevision || input.files?.[0] !== file || !isRuleInputCurrent(before)
         || state.errorLog.value !== previousError) return;

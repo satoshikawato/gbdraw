@@ -8,6 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from Bio.Seq import Seq
+from Bio.SeqFeature import FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 from pandas import DataFrame
 
@@ -19,6 +20,7 @@ from gbdraw import exceptions
 from gbdraw.session import build_session_document
 from gbdraw.api import render as api_render
 from gbdraw.web_support import request_render
+from tests.test_web_catalog_sequences import _rendered
 from tests.utils.session_drawing_view import drawing_view
 
 # A native failure inside a real engine phase: the phase function it replaces.
@@ -98,6 +100,20 @@ def svg_write_memory_failure(namespace):
         api_render.write_svg_document = original
 
 
+def catalog_rules_failure(namespace, with_feature, arguments):
+    """The rule match of the diagram Worker over a committed request of one record (with one CDS whose product is
+    'unrelated', or none), with the rule arguments the test sends. The Worker's entry reads the inputs the last
+    Generate prepared; its error boundary is the same for the native function, which this oracle calls."""
+
+    features = [SeqFeature(FeatureLocation(0, 9, strand=1), type='CDS', qualifiers={'product': ['unrelated']})]
+    record = SeqRecord(Seq('ATGAAATAA'), id='private', features=features if with_feature else [])
+    helpers = namespace['_WEB_JSON_HELPERS']
+    helpers['evaluate_catalog_rules_json'] = (namespace['evaluate_catalog_rules_json'], 'evaluateCatalogRules')
+    with TemporaryDirectory(prefix='catalog-rules-') as root, _rendered(Path(root), record) as (request, paths, output, _):
+        return json.loads(namespace['call_web_json_helper'](
+            'evaluate_catalog_rules_json', json.dumps(request), json.dumps(paths), output, *arguments))
+
+
 def main():
     payload = json.load(sys.stdin)
     namespace = python_helpers()
@@ -108,6 +124,8 @@ def main():
     elif any(payload.get(key) is not None for key in ('displayStart', 'genbankText', 'configOverrides')):
         result = render_failure(namespace, 'VALID_PLACEHOLDER', payload.get('displayStart'), payload.get('genbankText'),
                                 payload.get('configOverrides'))
+    elif payload.get('catalogRules'):
+        result = catalog_rules_failure(namespace, payload['catalogRules']['withFeature'], payload['catalogRules']['args'])
     elif payload.get('render'):
         result = render_failure(namespace, payload['pattern'])
     else:

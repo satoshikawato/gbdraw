@@ -22,12 +22,12 @@ from gbdraw.exceptions import (
 from gbdraw.labels.fit import HorizontalLabelKind
 from gbdraw.layout.figure_size import FIGURE_PRIMARY_ITEMS, FIGURE_SIZE_PARTS, FIGURE_SIZE_REASONS
 
-OPERATIONS = frozenset("""unknown generate align feature-extraction export-svg export-png export-pdf evaluateRules embedFonts pdfFonts
+OPERATIONS = frozenset("""unknown generate align feature-extraction export-svg export-png export-pdf evaluateCatalogRules embedFonts pdfFonts
 buildProteinLosatCacheKeys checkExportLimit continuedFeatureIds convertLosatpPairsToGenomicPayload decideAutoOrientation deriveRegionDrawing convertRingTablesToSearchFrame convertStoredProteinResultFrames
 extractCdsProteinFasta extractFirstFasta findInOtherFiles hydrateProteinLosatTsv
 listGffFastaRecords listSequenceRecords planCardWindows planGenomeScales planLinearUnits planRecordPlaces planRingScales promoteLegacyLosatpCache
 readAllSequenceRecords readComparisonSequence readEmbedSequences readFeatureOverrideTable readFeatureSequences readMatchSequences readRecordSpanSequences readSearchQueries registerFonts resolveFeatureAnchor resolveLegacyProteinReferences resolveSimilarityAlignment computeLabelFitRow
-searchHitAnnotationSet synthesisQualifiers synthesizeColorRules storeSavedProteinResults upgradeLegacySession validateConfigOverrides""".split())
+searchHitAnnotationSet synthesizeColorRules storeSavedProteinResults upgradeLegacySession validateConfigOverrides""".split())
 STAGES = frozenset("""unknown initialization resource-staging request-validation helper
 rule-validation render result-admission cleanup export-capture export-conversion font-validation""".split())
 
