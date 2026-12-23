@@ -8,6 +8,9 @@ window still draws its GC content track, in Circular and in Linear.
 
 from __future__ import annotations
 
+import re
+import xml.etree.ElementTree as ElementTree
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -16,6 +19,7 @@ import pytest
 
 import gbdraw
 import gbdraw.analysis.depth as depth_module
+import gbdraw.diagrams.linear.assemble as linear_assemble
 from gbdraw.analysis.depth import DepthCoverage, DepthFileFormat, clear_depth_tsv_cache, depth_df
 from gbdraw.analysis.depth_tracks import DepthRowsAbsent, depth_track_cells
 from gbdraw.api import (
@@ -407,12 +411,23 @@ def test_a_linear_depth_slot_of_a_track_no_drawn_record_has_rows_of_draws_nothin
     [("anchor_slot=features,to_slot=depth_1,layer=underlay,z=-1", True), ("anchor_slot=depth_1,layer=foreground,z=1", False)],
     ids=["to_slot", "anchor_slot"],
 )
-def test_a_linear_annotation_naming_a_depth_slot_without_drawn_rows(inputs: Path, spec: str, annotation_drawn: bool) -> None:
+def test_a_linear_annotation_naming_a_depth_slot_without_drawn_rows(
+    inputs: Path, spec: str, annotation_drawn: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A Linear figure of rec2, whose Depth file holds rows of rec1 only, with an annotation slot that names the Depth
-    slot: drawn, not refused. A span to that slot (``to_slot``) covers its anchor alone; an annotation drawn on it
-    (``anchor_slot``) has nothing to draw on and is not drawn."""
+    slot: drawn, not refused. A span to that slot (``to_slot``) covers its anchor alone: its highlight spans the
+    features slot's band, from top to bottom, and no more; an annotation drawn on it (``anchor_slot``) has nothing to
+    draw on and is not drawn."""
 
     _linear_depth_inputs(inputs)
+    geometries: list[Mapping[str, object]] = []
+    real_attach = linear_assemble.attach_track_slot_geometry
+
+    def keep_geometry(canvas: object, geometry: Mapping[str, object]) -> None:
+        geometries.append(geometry)
+        real_attach(canvas, geometry)
+
+    monkeypatch.setattr(linear_assemble, "attach_track_slot_geometry", keep_geometry)
     (inputs / "regions.tsv").write_text(
         "set_id\tid\tmark\tstart\tend\nregions\tspan\thighlight\t100\t300\n", encoding="utf-8"
     )
@@ -425,6 +440,84 @@ def test_a_linear_annotation_naming_a_depth_slot_without_drawn_rows(inputs: Path
     svg = svg_text(inputs / "fig.svg")
     assert 'data-gbdraw-slot-renderer="depth"' not in svg
     assert ('data-gbdraw-annotation-id="span"' in svg) is annotation_drawn
+    if annotation_drawn:
+        [geometry] = geometries
+        span, features_band = _linear_span_and_features_band(svg, geometry)
+        assert span == pytest.approx(features_band, abs=1e-6)
+
+
+def _linear_span_and_features_band(
+    svg: str, geometry: Mapping[str, object]
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    """The drawn ``regions`` highlight's band and the ``features`` slot's paint band of the figure's one record, each
+    (top, bottom) in px from the record axis: the band from the drawing's track-slot geometry, the highlight from its
+    ``<rect>`` in the SVG, placed against the axis by the features group (which stands at the slot's origin)."""
+
+    records = geometry["records"]
+    assert isinstance(records, list) and len(records) == 1, records
+    features = next(slot for slot in records[0]["slots"] if slot["slotId"] == "features")
+    root = ElementTree.fromstring(svg)
+    groups = {
+        element.attrib["data-gbdraw-slot-id"]: element
+        for element in root.iter()
+        if element.attrib.get("data-gbdraw-slot-id") in {"features", "regions"}
+    }
+
+    def group_y(element: ElementTree.Element) -> float:
+        return sum(float(y) for y in re.findall(r"translate\([^,]+,([^)]+)\)", element.attrib["transform"]))
+
+    axis_y = group_y(groups["features"]) - float(features["resolvedOriginPx"])
+    [rect] = [element for element in groups["regions"].iter() if element.tag.endswith("rect")]
+    top = group_y(groups["regions"]) + float(rect.attrib["y"]) - axis_y
+    band = (float(features["paintBand"]["topPx"]), float(features["paintBand"]["bottomPx"]))
+    return (top, top + float(rect.attrib["height"])), band
+
+
+def _depth_rows_warning(place: str, record_id: str, track: int, source: str) -> str:
+    return (
+        f"WARNING: Record {place}{record_id} (two.gb): Depth track {track} draws nothing for it: {source} has no depth "
+        "rows for this record."
+    )
+
+
+@pytest.mark.parametrize(
+    ("mode", "records", "places"),
+    [
+        # One drawn record (#2 of two.gb) with two Depth tracks: two lines about one record name no place.
+        ("linear", ("two.gb\t#2",), ("",)),
+        # One figure per record: rec2's figure has two lines about rec2 alone.
+        ("circular", ("two.gb\t#2",), ("",)),
+        # One input drawn twice reads the same: its lines once, without a place.
+        ("linear", ("two.gb\t#2", "two.gb\t#2"), ("",)),
+        # Two inputs of one label (two files of one base name): each line names its drawn record.
+        ("linear", ("a/two.gb\t#2", "b/two.gb\t#2"), ("#1 ", "#2 ")),
+    ],
+    ids=["linear", "batch", "one-input-twice", "two-inputs-of-one-label"],
+)
+def test_two_depth_tracks_without_rows_of_a_record_name_its_place_only_to_tell_records_apart(
+    inputs: Path, mode: str, records: tuple[str, ...], places: tuple[str, ...]
+) -> None:
+    """A drawn record that two Depth tracks hold no rows of gets one line per track. A line names the record's place in
+    the drawing only where lines of its label are about more than one drawn record that read otherwise: a place that
+    tells nothing apart reads like the user's record selector (``#2``) and is left out."""
+
+    _linear_depth_inputs(inputs)
+    for folder in ("a", "b"):
+        (inputs / folder).mkdir()
+        (inputs / folder / "two.gb").write_bytes((inputs / "two.gb").read_bytes())
+    (inputs / "drawn.tsv").write_text("gbk\trecord_id\n" + "".join(f"{row}\n" for row in records), encoding="utf-8")
+
+    result = run_cli(
+        inputs, mode, "--records_table", "drawn.tsv", "--depth_track", "rec1.tsv", "--depth_track", "rec1b.tsv",
+        "-o", "fig", "-f", "svg",
+    )
+    assert result.returncode == 0, result.stderr
+    warnings = [line for line in result.stderr.splitlines() if "draws nothing for it" in line]
+    assert warnings == [
+        _depth_rows_warning(place, "rec2", track, source)
+        for track, source in ((1, "rec1.tsv"), (2, "rec1b.tsv"))
+        for place in places
+    ]
 
 
 @pytest.mark.circular
