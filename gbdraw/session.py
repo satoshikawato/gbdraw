@@ -2015,8 +2015,9 @@ def upgrade_session_document(
     feature metadata. Results with a feature catalog (Sessions
     40-44) are kept. Sessions 31-39 saved no catalog, so their Results are
     dropped and the drawing waits for its next render, as do the Results of a
-    drawing whose Legend draws a color rule's row, edited or not
-    (a Session before 51): the Results key those rows by caption. Each drawing with
+    drawing with a color rule that gives one feature type a Legend name, edited or
+    not and whether or not the rule matches a feature (a Session before 51): the
+    Results key such rule rows by caption. Each drawing with
     dropped Results gets a warning in :attr:`SessionUpgrade.warnings` that
     names them, and the warning is logged. The resources are materialized
     under ``temporary_directory`` while the request is adapted. Sessions
@@ -2043,7 +2044,8 @@ def _upgraded_session(
     # copies: the manifest is not checked again.
     current_drawings, rule_row_rekeys = _drawings_of_current(upgrade.document._data)
     # A stored Result keys its rule rows by caption, while this Session keys them by rule; nothing here redraws it,
-    # so the Results of each drawing whose Legend draws a color rule's row (edited or not) are dropped.
+    # so the Results of each drawing with a color rule that gives one feature type a Legend name (edited or not, matched
+    # or not: the rules alone decide) are dropped.
     warnings = list(upgrade.warnings)
     moved_slices = {rekey["slice"] for rekey in rule_row_rekeys}
     for drawing in current_drawings["drawings"]:

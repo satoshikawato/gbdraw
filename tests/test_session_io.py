@@ -815,8 +815,8 @@ def test_session_50_upgrade_drops_a_kept_result_whose_rule_rows_moved(caplog: py
 def test_session_50_upgrade_without_a_legend_edit_drops_the_result_and_claims_no_moved_edit(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """D-63 note 3: the drop scope is every drawing whose Legend draws a color rule's row, edited or not, so the
-    warning names the keying, not Legend edits that moved (there are none here)."""
+    """D-63 note 3: the drop scope is every drawing with a color rule that gives one feature type a Legend name, edited or
+    not, so the warning names the keying, not Legend edits that moved (there are none here)."""
 
     from gbdraw.session import upgrade_session_document
 
