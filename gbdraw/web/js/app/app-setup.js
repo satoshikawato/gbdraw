@@ -3410,7 +3410,7 @@ export const createAppSetup = () => {
     shownDrawingOfMode, runUndoable: history.runUndoable, removeLinearSource, askLinearFileRemoval
   });
   const { replaceLinearSourceFile, setLinearSeqPrimaryFile } = createLinearSourceFileReplacement({
-    state, shownAction, pendingDiscoveryOf, applyLinearSeqMutation, askLinearFileRemoval, sourceReplacementRetiresPresentation
+    state, shownAction, runUndoable: history.runUndoable, pendingDiscoveryOf, applyLinearSeqMutation, askLinearFileRemoval, sourceReplacementRetiresPresentation
   });
   const { applyInputReplacementToDrawings, askScope } = createInputReplacementPorts({
     state, replaceCircularSourceFile, replaceCircularDepthFile, replaceCircularConservationBlasts, replaceLinearSourceFile,
