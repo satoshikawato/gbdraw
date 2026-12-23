@@ -388,7 +388,10 @@ def read_annotation_table(
         # the row by its line in the file.
         reader = csv.reader(read_table_lines(str(path)), delimiter="\t", quoting=csv.QUOTE_NONE)
         rows = ((line, row) for line, row in enumerate(reader, start=1) if any(cell.strip() for cell in row))
-        header = _validate_header(next(rows, (1, []))[1])
+        first = next(rows, None)
+        if first is None:  # An empty file, or one of only comments and blank lines, holds no annotations (the Web's).
+            return ()
+        header = _validate_header(first[1])
         values = []
         row_numbers = []
         for row_number, row in rows:

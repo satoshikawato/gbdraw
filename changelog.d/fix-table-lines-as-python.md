@@ -27,3 +27,6 @@
 - Fixed: The Web app leaves out a Label whitelist row whose type or qualifier holds only
   spaces or byte order marks, as the CLI does; before, the Web app listed such a row,
   which matched no feature.
+- Fixed: The CLI reads an annotation table that is empty or holds only comments and blank
+  lines as no annotations, as the Web app does; before, the CLI stopped on missing
+  columns.
