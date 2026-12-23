@@ -68,8 +68,7 @@ def read_feature_visibility_file(filepath: str) -> Optional[DataFrame]:
             names=required_cols,
             label="feature visibility file",
             filepath=filepath,
-            keep_default_na=False,
-            na_filter=False,
+            na_filter=False,  # an empty cell is an empty string
         )
     except ParseError:
         raise

@@ -752,8 +752,6 @@ def read_color_table(color_table_file: str) -> Optional[DataFrame]:
             names=required_cols,
             label="color table",
             filepath=color_table_file,
-            keep_default_na=False,  # "None", "NA" and "null" are values, not blanks
-            na_values=[""],
         )
     except (ParseError, CopiedInputError):  # a gzip refusal stays typed: given_input_names names it
         raise

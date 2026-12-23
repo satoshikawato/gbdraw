@@ -230,7 +230,8 @@ def read_literal_table(
     legacy_rows: LegacyRows | None = None,
     **options: Any,
 ) -> pd.DataFrame:
-    """Read a tab-separated styling table; every cell is text and a ``"`` is a plain character.
+    """Read a tab-separated styling table; every cell is text (only an empty cell is missing) and a ``"`` is a plain
+    character.
 
     ``source`` is a path, whose comments and whitespace-only lines are blanked as in
     :func:`read_table_lines`, or the stream from :func:`table_text_stream`. A blank line
@@ -242,7 +243,7 @@ def read_literal_table(
     Within :func:`legacy_table_rows`, a table with ``legacy_rows`` is first read as
     :func:`repair_legacy_table_text` returns it, and its repaired rows are logged.
     ``options`` are further ``pandas.read_csv`` options and may replace the defaults (the
-    python engine, an error on a row with the wrong number of fields).
+    python engine, an error on a row with the wrong number of fields, no NA strings).
     """
     if isinstance(source, io.StringIO):
         text = source.getvalue()
@@ -276,6 +277,11 @@ def read_literal_table(
             raise ParseError(message, diagnostic=table_invalid_diagnostic(line_no, column_count=len(names)))
     options.setdefault("engine", "python")
     options.setdefault("on_bad_lines", "error")
+    # Every cell is text, as the Web reads it: only an empty cell is missing, and pandas' NA strings ("NA", "None",
+    # "null", "nan", ...) are values (OV-4635).
+    options.setdefault("keep_default_na", False)
+    if options.get("na_filter", True):
+        options.setdefault("na_values", [""])
     frame = pd.read_csv(
         io.StringIO("\n".join(raw_line for _line_no, raw_line in rows)),
         sep="\t",

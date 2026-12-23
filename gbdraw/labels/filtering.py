@@ -102,8 +102,7 @@ def read_filter_list_file(filepath: str) -> Optional[DataFrame]:
             label="filter list file",
             filepath=filepath,
             legacy_rows=LEGACY_TABLE_ROWS["label-whitelist"],
-            keep_default_na=False,
-            na_filter=False,
+            na_filter=False,  # an empty cell is an empty string
         )
     except (ParseError, CopiedInputError):  # a gzip refusal stays typed: given_input_names names it
         raise
@@ -146,8 +145,7 @@ def read_label_override_file(filepath: str) -> Optional[DataFrame]:
             names=required_cols,
             label="label override file",
             filepath=filepath,
-            keep_default_na=False,
-            na_filter=False,
+            na_filter=False,  # an empty cell is an empty string
         )
     except (ParseError, CopiedInputError):  # a gzip refusal stays typed: given_input_names names it
         raise

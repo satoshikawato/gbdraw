@@ -15,3 +15,8 @@
 - Fixed: An error in a Feature visibility, Label override, or Label whitelist table names
   the line of the file in the CLI, counting comment and blank lines; before, it counted
   only the rows.
+- Fixed: The CLI reads a cell `NA`, `None`, `null`, `nan`, or `N/A` of a Default colors
+  or Qualifier priority table as text, as the Web app does: the color `None` is the color
+  none, the color `NA` stops with the line of the file, and such a type or priority is
+  read as written. Before, the CLI read these cells as empty: it kept the palette color,
+  read the type `NA` as `nan`, or stopped on a priority `NA`.
