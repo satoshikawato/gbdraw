@@ -1,5 +1,5 @@
 {
- "description": "The lines of every text table that Python reads through gbdraw/io/table_text.py::read_table_lines, read by Python and by the Web reader of that table (gbdraw/web/js/utils/python-spaces.js `pythonTableLines`): every U+FEFF at the start of the text goes, a line ends at \\r\\n, \\r or \\n (universal newlines), and a line is blank or a comment once the spaces Python's str.strip() takes (U+0085 and U+001C-U+001F among them) and every U+FEFF are gone; line numbers count every line. A key cell loses the spaces str.strip() takes and the U+FEFF around it, in any order, on both sides (gbdraw/io/table_text.py::strip_table_cell, `stripTableCell`). `rows`: the feature type (annotation set id; for Specific colors type<TAB>qualifier<TAB>value) of each row drawn, in order; `refusedLine`: the 1-based line both refuse (null when Python names none; the Web then only has to refuse). Default colors keep the palette color for a row without a color cell. `legacyRows`: read as a table of a Session 31-39 (the Web's `legacyRows`, Python's `legacy_table_rows`). Readers: tests/test_table_line_vectors.py and tests/web/table-line-vectors.test.mjs.",
+ "description": "The lines of every text table that Python reads through gbdraw/io/table_text.py::read_table_lines, read by Python and by the Web reader of that table (gbdraw/web/js/utils/python-spaces.js `pythonTableLines`): every U+FEFF at the start of the text goes, a line ends at \\r\\n, \\r or \\n (universal newlines), and a line is blank or a comment once the spaces Python's str.strip() takes (U+0085 and U+001C-U+001F among them) and the U+FEFF at both ends are gone (a U+FEFF before # hides no comment); line numbers count every line. A key cell loses the spaces str.strip() takes and the U+FEFF around it, in any order, on both sides (gbdraw/io/table_text.py::strip_table_cell, `stripTableCell`). `rows`: the feature type (annotation set id; for Specific colors type<TAB>qualifier<TAB>value) of each row drawn, in order; `cells`: every key cell of each rule drawn, in column order; `refusedLine`: the 1-based line both refuse. Default colors keep the palette color for a row without a color cell. `legacyRows`: read as a table of a Session 31-39 (the Web's `legacyRows`, Python's `legacy_table_rows`). Readers: tests/test_table_line_vectors.py and tests/web/table-line-vectors.test.mjs.",
  "cases": [
   {
    "table": "default-colors",
@@ -170,9 +170,59 @@
   },
   {
    "table": "default-colors",
+   "name": "U+FEFF before a comment on a later line",
+   "text": "CDS\tred\n﻿# note\t1\ntRNA\tblue\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "U+FEFF, a space and U+FEFF before a comment",
+   "text": "CDS\tred\n﻿ ﻿# note\ntRNA\tblue\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "U+FEFF around the header cells after a comment",
+   "text": "# note\nfeature_type﻿\tcolor\nCDS\tred\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "default-colors",
    "name": "a row whose type starts with [ and an invalid color",
    "text": "CDS\tred\n[x]\tnotacolor\n",
-   "refusedLine": null
+   "refusedLine": 2
+  },
+  {
+   "table": "default-colors",
+   "name": "a type of only U+FEFF and an invalid color",
+   "text": "CDS\tred\n﻿\tnotacolor\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "default-colors",
+   "name": "an empty type and an invalid color",
+   "text": "CDS\tred\n\tnotacolor\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "default-colors",
+   "name": "a type of only spaces and an invalid color",
+   "text": "CDS\tred\n \tnotacolor\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "default-colors",
+   "name": "an invalid color after a comment and a blank line",
+   "text": "# note\nCDS\tred\n\ntRNA\tnotacolor\n",
+   "refusedLine": 4
   },
   {
    "table": "specific-colors",
@@ -337,6 +387,32 @@
   },
   {
    "table": "specific-colors",
+   "name": "U+FEFF before a comment on a later line",
+   "text": "CDS\tproduct\tx\tred\n﻿# note\t1\ntRNA\tproduct\ty\tblue\n",
+   "rows": [
+    "CDS\tproduct\tx",
+    "tRNA\tproduct\ty"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "U+FEFF, a space and U+FEFF before a comment",
+   "text": "CDS\tproduct\tx\tred\n﻿ ﻿# note\ntRNA\tproduct\ty\tblue\n",
+   "rows": [
+    "CDS\tproduct\tx",
+    "tRNA\tproduct\ty"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "U+FEFF around the header cells after a comment",
+   "text": "# note\n﻿feature_type﻿\t﻿qualifier_key﻿\tvalue\tcolor\nCDS\tproduct\tx\tred\n",
+   "rows": [
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
    "name": "U+0085 and spaces around the qualifier and value",
    "text": " CDS \tproduct \t x\tred\n",
    "rows": [
@@ -353,6 +429,74 @@
    "table": "specific-colors",
    "name": "U+FEFF around the qualifier and value",
    "text": "CDS\t﻿product﻿\t﻿\u001cx﻿\tred\n",
+   "rows": [
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "an empty type cell in the only row",
+   "text": "\tproduct\tx\tred\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "specific-colors",
+   "name": "an empty qualifier cell in the only row",
+   "text": "CDS\t\tx\tred\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "specific-colors",
+   "name": "a qualifier cell of only spaces",
+   "text": "CDS\t \tx\tred\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "specific-colors",
+   "name": "a value cell of only spaces",
+   "text": "CDS\tproduct\t \tred\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "specific-colors",
+   "name": "a type cell of only U+FEFF",
+   "text": "CDS\tproduct\tx\tred\n﻿\tproduct\ty\tblue\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "specific-colors",
+   "name": "a value cell of only U+FEFF and U+0085",
+   "text": "CDS\tproduct\t﻿﻿\tred\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "specific-colors",
+   "name": "a U+FEFF in the second header cell of line 1",
+   "text": "feature_type\t﻿qualifier_key\tvalue\tcolor\nCDS\tproduct\tx\tred\n",
+   "rows": [
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a U+FEFF before the header after a comment",
+   "text": "# c\n﻿feature_type\tqualifier_key\tvalue\tcolor\nCDS\tproduct\tx\tred\n",
+   "rows": [
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a header line of six cells",
+   "text": "feature_type\tqualifier_key\tvalue\tcolor\tcaption\textra\nCDS\tproduct\tx\tred\n",
+   "rows": [
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a header line of two cells",
+   "text": "feature_type\tqualifier_key\nCDS\tproduct\tx\tred\n",
    "rows": [
     "CDS\tproduct\tx"
    ]
@@ -519,6 +663,32 @@
    ]
   },
   {
+   "table": "qualifier-priority",
+   "name": "U+FEFF before a comment on a later line",
+   "text": "CDS\tproduct,gene\n﻿# note\t1\ntRNA\tgene\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "U+FEFF, a space and U+FEFF before a comment",
+   "text": "CDS\tproduct,gene\n﻿ ﻿# note\ntRNA\tgene\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "U+FEFF around the header cells after a comment",
+   "text": "# note\n﻿feature_type﻿\tpriorities\nCDS\tproduct,gene\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
    "table": "label-whitelist",
    "name": "a lone carriage return ends a line",
    "text": "CDS\tproduct\tkinase\rtRNA\tgene\tx\n",
@@ -677,6 +847,32 @@
    "rows": [
     "[x]",
     "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "U+FEFF before a comment on a later line",
+   "text": "CDS\tproduct\tkinase\n﻿# note\t1\ntRNA\tgene\tx\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "U+FEFF, a space and U+FEFF before a comment",
+   "text": "CDS\tproduct\tkinase\n﻿ ﻿# note\ntRNA\tgene\tx\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "U+FEFF around the header cells after a comment",
+   "text": "# note\n﻿feature_type\t﻿qualifier﻿\tkeyword﻿\nCDS\tproduct\tkinase\n",
+   "rows": [
+    "CDS"
    ]
   },
   {
@@ -842,6 +1038,32 @@
   },
   {
    "table": "feature-visibility",
+   "name": "U+FEFF before a comment on a later line",
+   "text": "*\tCDS\tproduct\tx\toff\n﻿# note\t1\n*\ttRNA\tgene\ty\tshow\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "U+FEFF, a space and U+FEFF before a comment",
+   "text": "*\tCDS\tproduct\tx\toff\n﻿ ﻿# note\n*\ttRNA\tgene\ty\tshow\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "U+FEFF around the header cells after a comment",
+   "text": "# note\n﻿record_id﻿\tfeature_type﻿\t﻿qualifier\t﻿value﻿\taction﻿\n*\tCDS\tproduct\tx\toff\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "feature-visibility",
    "name": "an invalid action after a comment and a blank line",
    "text": "# note\n*\tCDS\tproduct\tx\toff\n\n*\ttRNA\tgene\ty\tbogus\n",
    "refusedLine": 4
@@ -851,6 +1073,24 @@
    "name": "a type cell of only spaces after a comment",
    "text": "# note\n*\tCDS\tproduct\tx\toff\n*\t \tgene\ty\tshow\n",
    "refusedLine": 3
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a type cell of only U+FEFF",
+   "text": "*\t﻿\tproduct\tx\toff\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a value cell of only U+FEFF",
+   "text": "*\tCDS\tproduct\tx\toff\n*\ttRNA\tgene\t﻿\tshow\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a record cell of only U+FEFF",
+   "text": "*\tCDS\tproduct\tx\toff\n﻿\ttRNA\tgene\ty\tshow\n",
+   "refusedLine": 2
   },
   {
    "table": "label-override",
@@ -1015,9 +1255,47 @@
   },
   {
    "table": "label-override",
+   "name": "U+FEFF before a comment on a later line",
+   "text": "*\tCDS\tproduct\tx\tL1\n﻿# note\t1\n*\ttRNA\tgene\ty\tL2\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "U+FEFF, a space and U+FEFF before a comment",
+   "text": "*\tCDS\tproduct\tx\tL1\n﻿ ﻿# note\n*\ttRNA\tgene\ty\tL2\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "U+FEFF around the header cells after a comment",
+   "text": "# note\n﻿record_id\tfeature_type﻿\t﻿qualifier﻿\tvalue﻿\tlabel_text\n*\tCDS\tproduct\tx\tL1\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-override",
    "name": "a type cell of only spaces after a comment",
    "text": "# note\n*\tCDS\tproduct\tx\tL1\n\n*\t \tgene\ty\tL2\n",
    "refusedLine": 4
+  },
+  {
+   "table": "label-override",
+   "name": "a type cell of only U+FEFF",
+   "text": "*\tCDS\tproduct\tx\tL1\n*\t﻿\tgene\ty\tL2\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "label-override",
+   "name": "a value cell of only U+FEFF",
+   "text": "*\tCDS\tproduct\t﻿\tL1\n",
+   "refusedLine": 1
   },
   {
    "table": "annotations",
@@ -1155,6 +1433,46 @@
    ]
   },
   {
+   "table": "annotations",
+   "name": "U+FEFF before a comment on a later line",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n﻿# note\t1\ntRNA\ta2\tbracket\t2\t20\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "U+FEFF, a space and U+FEFF before a comment",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n﻿ ﻿# note\ntRNA\ta2\tbracket\t2\t20\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "U+FEFF around the header cells after a comment",
+   "text": "# note\nset_id﻿\t﻿id﻿\tmark\tstart﻿\tend\nCDS\ta1\tbracket\t1\t10\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "a header cell that ends in U+FEFF",
+   "text": "set_id\tid﻿\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "a set id of only U+FEFF",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n﻿\ta2\tbracket\t2\t20\n",
+   "refusedLine": 3
+  },
+  {
    "table": "default-colors",
    "name": "a Session 31-39 table: lone carriage return, U+0085 line, short row",
    "legacyRows": true,
@@ -1182,6 +1500,45 @@
    "rows": [
     "CDS",
     "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "spaces, U+0085 and U+FEFF around every key cell",
+   "text": "# c\n﻿CDS \tproduct﻿\t﻿ kinase\u001c\n",
+   "cells": [
+    [
+     "CDS",
+     "product",
+     "kinase"
+    ]
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "spaces, U+0085 and U+FEFF around every key cell",
+   "text": "# c\n﻿* \t CDS﻿\tproduct﻿\t﻿x \t﻿ off\n",
+   "cells": [
+    [
+     "*",
+     "CDS",
+     "product",
+     "x",
+     "off"
+    ]
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "spaces, U+0085 and U+FEFF around every key cell",
+   "text": "# c\n﻿*\t﻿CDS\t product﻿\t﻿x\u001c\tL1\n",
+   "cells": [
+    [
+     "*",
+     "CDS",
+     "product",
+     "x"
+    ]
    ]
   }
  ]

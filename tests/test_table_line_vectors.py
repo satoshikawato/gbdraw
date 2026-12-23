@@ -2,7 +2,7 @@
 
 The Web twin is tests/web/table-line-vectors.test.mjs; both read each vector's text and compare the outcome: the
 feature types (annotation set ids; for Specific colors the type, qualifier and value) of the rows drawn, in order, or
-the 1-based line of the first refusal.
+the 1-based line of the first refusal. A vector with ``cells`` compares every key cell of each rule instead.
 """
 
 from __future__ import annotations
@@ -31,61 +31,79 @@ from gbdraw.labels.filtering import (
 VECTORS = json.loads((Path(__file__).parent / "fixtures" / "table-line-vectors.json").read_text(encoding="utf-8"))
 
 
-def _default_colors(path: str) -> list[str]:
+def _default_colors(path: str) -> list[list[str]]:
     overrides = read_default_color_overrides(path)
     _check_default_colors(overrides)
-    return [str(feature_type) for feature_type in overrides["feature_type"]]
+    return [[str(feature_type)] for feature_type in overrides["feature_type"]]
 
 
-def _qualifier_priority(path: str) -> list[str]:
+def _qualifier_priority(path: str) -> list[list[str]]:
     # Python keeps a `feature_type<TAB>priorities` header as the rule of a type no feature has; the Web skips it.
     return [
-        str(row.feature_type)
+        [str(row.feature_type)]
         for row in read_qualifier_priority_file(path).itertuples()
         if (row.feature_type.strip().lower(), row.priorities.strip().lower()) != ("feature_type", "priorities")
     ]
 
 
-def _label_whitelist(path: str) -> list[str]:
+def _label_whitelist(path: str) -> list[list[str]]:
     # As for Qualifier priority, the `feature_type<TAB>qualifier<TAB>keyword` header is a rule of no feature's type.
     whitelist = _build_whitelist_map(read_filter_list_file(path)) or {}
-    return [feature_type for feature_type in whitelist if feature_type.lower() != "feature_type"]
+    return [
+        [feature_type, qualifier, pattern.pattern]
+        for feature_type, qualifiers in whitelist.items()
+        if feature_type.lower() != "feature_type"
+        for qualifier, patterns in qualifiers.items()
+        for pattern in patterns
+    ]
 
 
-READERS: dict[str, Callable[[str], list[str]]] = {
+# The cell of the feature type, where it is not the first key cell.
+TYPE_CELL = {"feature-visibility": 1, "label-override": 1}
+# The key cells of each rule a reader keeps, in column order.
+READERS: dict[str, Callable[[str], list[list[str]]]] = {
     "default-colors": _default_colors,
-    "specific-colors": lambda path: [
-        "\t".join(row) for row in read_color_table(path)[["feature_type", "qualifier_key", "value"]].astype(str).values
-    ],
+    "specific-colors": lambda path: (
+        read_color_table(path)[["feature_type", "qualifier_key", "value"]].astype(str).values.tolist()
+    ),
     "qualifier-priority": _qualifier_priority,
     "label-whitelist": _label_whitelist,
     "feature-visibility": lambda path: [
-        rule["query"].feature_type for rule in compile_feature_visibility_rules(read_feature_visibility_file(path)) or []
+        [rule["record_id"], rule["query"].feature_type, rule["query"].qualifier, rule["query"].value, rule["action"]]
+        for rule in compile_feature_visibility_rules(read_feature_visibility_file(path)) or []
     ],
     "label-override": lambda path: [
-        rule["feature_type"] for rule in _build_label_override_rules(read_label_override_file(path)) or []
+        [rule["record_id"], rule["feature_type"], rule["qualifier"], rule["pattern"].pattern]
+        for rule in _build_label_override_rules(read_label_override_file(path)) or []
     ],
-    "annotations": lambda path: [item.id for item in read_annotation_table(path) for _annotation in item.annotations],
+    "annotations": lambda path: [[item.id] for item in read_annotation_table(path) for _annotation in item.annotations],
 }
 
 
-def _outcome(table: str, path: str, *, legacy_rows: bool = False) -> dict[str, object]:
+def _outcome(table: str, path: str, *, legacy_rows: bool = False, cells: bool = False) -> dict[str, object]:
     try:
         with legacy_table_rows(legacy_rows):
-            return {"rows": READERS[table](path)}
+            rules = READERS[table](path)
     except GbdrawError as error:
         # The diagnostic row, or the line the message names (the Feature visibility and Label override rule checks).
         diagnostic = getattr(error, "diagnostic", None) or {}
         named = re.search(r"\bat (?:line|row) (\d+)", str(error))
         return {"refusedLine": diagnostic.get("row", int(named[1]) if named else None)}
+    if cells:
+        return {"cells": rules}
+    # `rows`: the feature type of each rule (the annotation set id); for Specific colors its three key cells.
+    return {"rows": ["\t".join(rule) if table == "specific-colors" else rule[TYPE_CELL.get(table, 0)] for rule in rules]}
 
 
 @pytest.mark.parametrize("vector", VECTORS["cases"], ids=lambda vector: f"{vector['table']}: {vector['name']}")
 def test_python_reads_the_table_lines_of_each_vector(vector: dict[str, object], tmp_path: Path) -> None:
     path = tmp_path / "table.tsv"
     path.write_bytes(str(vector["text"]).encode("utf-8"))
-    expected = {"rows": vector["rows"]} if "rows" in vector else {"refusedLine": vector["refusedLine"]}
-    assert _outcome(str(vector["table"]), str(path), legacy_rows=bool(vector.get("legacyRows"))) == expected
+    expected = {key: vector[key] for key in ("rows", "cells", "refusedLine") if key in vector}
+    outcome = _outcome(
+        str(vector["table"]), str(path), legacy_rows=bool(vector.get("legacyRows")), cells="cells" in vector
+    )
+    assert outcome == expected
 
 
 def test_python_names_the_file_line_of_an_invalid_label_whitelist_regex(tmp_path: Path) -> None:
