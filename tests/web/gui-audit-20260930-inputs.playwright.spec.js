@@ -103,8 +103,7 @@ test('Prokka-style GenBank records keep their LOCUS names through Circular Gener
   await page.evaluate(async (texts) => {
     const app = window.__GBDRAW_APP__;
     Object.assign(app.form, { legend: 'none', show_gc: false, show_skew: false });
-    while (app.linearSeqs.length < texts.length) app.addLinearSeq();
-    texts.forEach((text, index) => app.setLinearSeqPrimaryFile(index, 'gb', new File(
+    await app.addLinearSourceFiles(texts.map((text, index) => new File(
       [text], `prokka-${index + 1}.gbk`, { type: 'text/plain', lastModified: 1000 + index }
     )));
     await window.Vue.nextTick();

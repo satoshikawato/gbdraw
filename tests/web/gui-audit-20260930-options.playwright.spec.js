@@ -64,9 +64,10 @@ test('a non-numeric comparison e-value is rejected instead of using the default 
     const bound = (await import('./js/services/drawing/inputs.js')).registerInputFileTree.bind(null, (await import('./js/state.js')).state.inputFiles);
     const app = window.__GBDRAW_APP__;
     await window.Vue.nextTick();
-    if (app.linearSeqs.length < 2) app.addLinearSeq();
-    app.setLinearSeqPrimaryFile(0, 'gb', new File([first], 'MjeNMV.gb', { type: 'text/plain' }));
-    app.setLinearSeqPrimaryFile(1, 'gb', new File([second], 'MelaMJNV.gb', { type: 'text/plain' }));
+    await app.addLinearSourceFiles([
+      new File([first], 'MjeNMV.gb', { type: 'text/plain' }),
+      new File([second], 'MelaMJNV.gb', { type: 'text/plain' })
+    ]);
     app.linearComparisonPlan.mode = 'adjacent';
     app.linearComparisonPlan.defaultSource = 'upload';
     app.linearComparisonPlan.edges.splice(0, app.linearComparisonPlan.edges.length, {
@@ -446,10 +447,9 @@ test('default threaded LOSAT without cross-origin isolation reports a recognized
   expect(await page.evaluate(() => globalThis.crossOriginIsolated)).toBe(false);
   await page.evaluate(async (records) => {
     const app = window.__GBDRAW_APP__;
-    while (app.linearSeqs.length < records.length) app.addLinearSeq();
-    records.forEach((text, index) => app.setLinearSeqPrimaryFile(
-      index, 'gb', new File([text], `record-${index + 1}.gb`, { type: 'text/plain', lastModified: 1000 + index })
-    ));
+    await app.addLinearSourceFiles(records.map((text, index) => (
+      new File([text], `record-${index + 1}.gb`, { type: 'text/plain', lastModified: 1000 + index })
+    )));
     await window.Vue.nextTick();
     await app.setLinearComparisonGlobalAction('losat');
     app.setLinearComparisonLosatMode('blastp');
