@@ -11,7 +11,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from pandas import DataFrame, Index, Series
 
-from gbdraw.analysis.skew import DeviationScale, DeviationSpread, deviation_scale, deviation_spread
+from gbdraw.analysis.skew import DeviationScale, DeviationSpread, deviation_scale
 from gbdraw.auto_sizes import TickedAxisSource
 from gbdraw.config.models.objects import ScalarAxisLabelStyle
 
@@ -113,18 +113,18 @@ def deviation_samples(
     series: Series,
     *,
     closes_at_record_end: bool,
-    spread: DeviationSpread | None = None,
+    spread: DeviationSpread | None,
     baseline: SeriesBaseline = DEFAULT_SERIES_BASELINE,
     style: SeriesStyle = DEFAULT_SERIES_STYLE,
 ) -> SeriesSamples | None:
     """The samples of ``series`` (indexed by window start) drawn as deviation from ``baseline``
-    (``deviation_centre``), on the scale of ``spread``: the one the records drawn on one circle share
-    (``shared_deviation_spreads``), else (None) the series' own; none when the series has no value at all."""
+    (``deviation_centre``), on the scale of ``spread``: the spread its track reads (``deviation_spread`` of the
+    series, or the one the records drawn on its circle share); none when the series has no value at all (no
+    spread)."""
 
-    read = deviation_spread(series) if spread is None else spread
-    if series.empty or read is None:
+    if series.empty or spread is None:
         return None
-    scale = deviation_scale(read, deviation_centre(baseline))
+    scale = deviation_scale(spread, deviation_centre(baseline))
     return SeriesSamples(series.index, series, scale, closes_at_record_end, 0.0, style)
 
 

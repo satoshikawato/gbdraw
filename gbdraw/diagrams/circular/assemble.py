@@ -2803,8 +2803,8 @@ def _circular_series_slot(
     record_transform: RecordDisplayTransform | None,
     deviation_spreads: DeviationSpreads | None = None,
 ) -> CircularSeriesSlot:
-    """Where one record's numeric series track of a slot goes, the ids that tag it, and the deviation scales of a GC
-    content or skew track whose records share one circle."""
+    """Where one record's numeric series track of a slot goes, the ids that tag it, and the spreads of the GC content
+    and skew windows that the records drawn on one circle share."""
 
     slot_id = str(resolved_slot.id)
     return CircularSeriesSlot(

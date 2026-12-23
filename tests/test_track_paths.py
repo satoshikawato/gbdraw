@@ -11,6 +11,7 @@ import pytest
 
 import re
 
+from gbdraw.analysis.skew import deviation_spread
 from gbdraw.layout.scalar_axis import band_samples, deviation_samples
 from gbdraw.svg.circular_tracks import CircularTrackPlace, circular_series_path_desc, generate_circle_path_desc
 from gbdraw.svg.track_paths import (
@@ -23,7 +24,7 @@ from gbdraw.layout.record_coordinates import RecordDisplayTransform
 
 
 def _deviation_desc(radius: float, record_len: int, series: pd.Series, width: float, *, closes: bool) -> str:
-    samples = deviation_samples(series, closes_at_record_end=closes)
+    samples = deviation_samples(series, closes_at_record_end=closes, spread=deviation_spread(series))
     assert samples is not None
     return circular_series_path_desc(samples, CircularTrackPlace(radius, record_len, width, 1.0, _circular_transform(record_len)))
 
