@@ -5985,6 +5985,128 @@
    ]
   },
   {
+   "id": "s51-project-ui-blast-source",
+   "finding": "OV-4613: a Session 51 project's ui and webFiles hold only the project fields (SessionProjectUi, SessionProjectWebFiles); no writer writes another",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/ui/blastSource",
+     "value": "x"
+    }
+   ],
+   "python": "refuse",
+   "web": "repaired",
+   "note": "A drawing's comparison source at the project level: Load drops it with a row before any drawing reads it.",
+   "pythonMessage": "ui contains unclassified field(s): blastSource",
+   "webRepairs": [
+    "session-field-dropped@ui.blastSource"
+   ]
+  },
+  {
+   "id": "s51-project-web-files-linear-record-metadata",
+   "finding": "OV-4613: a Session 51 project's ui and webFiles hold only the project fields (SessionProjectUi, SessionProjectWebFiles); no writer writes another",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/webFiles/linearRecordMetadata",
+     "value": [
+      {
+       "losatFilename": "a"
+      }
+     ]
+    }
+   ],
+   "python": "refuse",
+   "web": "repaired",
+   "note": "A Linear drawing's record metadata at the project level: Load drops it with a row.",
+   "pythonMessage": "webFiles contains unclassified field(s): linearRecordMetadata",
+   "webRepairs": [
+    "session-field-dropped@webFiles.linearRecordMetadata"
+   ]
+  },
+  {
+   "id": "s51-project-ui-unknown",
+   "finding": "OV-4613: a Session 51 project's ui and webFiles hold only the project fields (SessionProjectUi, SessionProjectWebFiles); no writer writes another",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/ui/unknownField",
+     "value": 1
+    }
+   ],
+   "python": "refuse",
+   "web": "repaired",
+   "note": "A project ui field no writer writes.",
+   "pythonMessage": "ui contains unclassified field(s): unknownField",
+   "webRepairs": [
+    "session-field-dropped@ui.unknownField"
+   ]
+  },
+  {
+   "id": "s51-project-web-files-unknown",
+   "finding": "OV-4613: a Session 51 project's ui and webFiles hold only the project fields (SessionProjectUi, SessionProjectWebFiles); no writer writes another",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/webFiles/unknownField",
+     "value": 1
+    }
+   ],
+   "python": "refuse",
+   "web": "repaired",
+   "note": "A project webFiles field no writer writes.",
+   "pythonMessage": "webFiles contains unclassified field(s): unknownField",
+   "webRepairs": [
+    "session-field-dropped@webFiles.unknownField"
+   ]
+  },
+  {
+   "id": "s51-project-web-files-bindings",
+   "finding": "OV-4613: a Session 51 project's ui and webFiles hold only the project fields (SessionProjectUi, SessionProjectWebFiles); no writer writes another",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/webFiles/bindings",
+     "value": {
+      "schema": 2,
+      "c_gb": null,
+      "linearCanonicalComparisons": []
+     }
+    }
+   ],
+   "python": "refuse",
+   "web": "repaired",
+   "note": "A drawing's input inventory, with its adopted comparisons, at the project level: Load drops it with one row.",
+   "pythonMessage": "webFiles contains unclassified field(s): bindings",
+   "webRepairs": [
+    "session-field-dropped@webFiles.bindings"
+   ]
+  },
+  {
+   "id": "s51-project-ui-not-object",
+   "finding": "OV-4613: a Session 51 project's ui and webFiles hold only the project fields (SessionProjectUi, SessionProjectWebFiles); no writer writes another",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/ui",
+     "value": 5
+    }
+   ],
+   "python": "refuse",
+   "web": "repaired",
+   "note": "A project ui that is not an object: Load drops it with a row and opens the first drawing.",
+   "pythonMessage": "ui and webFiles must be objects",
+   "webRepairs": [
+    "session-field-dropped@ui"
+   ]
+  },
+  {
    "id": "s51-adopted-comparisons",
    "finding": "OV-3826: the comparisons a Session 51 Linear drawing's draft adopted from its committed request (webFiles.bindings.linearCanonicalComparisons, written by the Web's Save)",
    "base": "web-51-losatp",

@@ -804,6 +804,34 @@ export const SESSION_ADMISSION_DESCRIPTION = Object.freeze({
         results: Object.freeze([])
       })
     }),
+    SessionCheckedProjectUi: Object.freeze({
+      kind: "object",
+      fields: Object.freeze({
+        activeDrawingId: Object.freeze({kind: "unknown"}),
+        autoLabelReflow: Object.freeze({kind: "unknown"}),
+        downloadDpi: Object.freeze({kind: "unknown"}),
+        featurePanelTab: Object.freeze({kind: "unknown"}),
+        losatExecution: Object.freeze({kind: "unknown"}),
+        paletteInstantPreviewEnabled: Object.freeze({kind: "unknown"}),
+        richFeaturePopup: Object.freeze({kind: "unknown"})
+      }),
+      optional: Object.freeze([
+        "activeDrawingId",
+        "autoLabelReflow",
+        "downloadDpi",
+        "featurePanelTab",
+        "losatExecution",
+        "paletteInstantPreviewEnabled",
+        "richFeaturePopup"
+      ]),
+      open: false
+    }),
+    SessionCheckedProjectWebFiles: Object.freeze({
+      kind: "object",
+      fields: Object.freeze({resourceOriginalNames: Object.freeze({kind: "unknown"})}),
+      optional: Object.freeze(["resourceOriginalNames"]),
+      open: false
+    }),
     SessionCheckedDrawing: Object.freeze({
       kind: "object",
       fields: Object.freeze({
@@ -852,9 +880,9 @@ export const SESSION_ADMISSION_DESCRIPTION = Object.freeze({
         legacyArtifacts: Object.freeze({kind: "unknown"}),
         resources: Object.freeze({kind: "record", values: Object.freeze({kind: "unknown"})}),
         title: Object.freeze({kind: "unknown"}),
-        ui: Object.freeze({kind: "unknown"}),
+        ui: Object.freeze({kind: "ref", name: "SessionCheckedProjectUi"}),
         version: Object.freeze({kind: "literal", values: Object.freeze([51])}),
-        webFiles: Object.freeze({kind: "unknown"})
+        webFiles: Object.freeze({kind: "ref", name: "SessionCheckedProjectWebFiles"})
       }),
       optional: Object.freeze(["createdAt", "legacyArtifacts", "title", "ui", "webFiles"]),
       open: false

@@ -537,7 +537,7 @@ const legacyLayoutFields = [
 const withoutStoredLayoutPreferences = () => {
   const payload = structuredClone(divergentSession);
   delete payload.drawings[0].ui.layoutPreferences;
-  legacyLayoutFields.forEach((field) => delete payload.ui[field]);
+  legacyLayoutFields.forEach((field) => delete payload.drawings[0].ui[field]);
   return payload;
 };
 const importPayload = async (payload, options = {}) => importSession({
@@ -629,7 +629,8 @@ for (const savedPlan of [{
 }
 
 const absentLayoutSession = withoutStoredLayoutPreferences();
-absentLayoutSession.ui.generatedLegendPosition = 'right';
+// A Session 51 drawing's own ui holds its layout fields; the project ui holds none (OV-4613).
+absentLayoutSession.drawings[0].ui.generatedLegendPosition = 'right';
 const absentLayoutImport = await importPayload(absentLayoutSession);
 assert.equal(absentLayoutImport.status, 'ok');
 assert.equal(state.activeDrawing().form.legend, 'right');
@@ -640,9 +641,9 @@ assert.equal(state.activeDrawing().layoutPreferences.linear.legend, 'right');
 // layout before Session 44 are not read, so the committed request's layout
 // fills the slot.
 const legacyLayoutSession = withoutStoredLayoutPreferences();
-legacyLayoutSession.ui.legend = 'bottom';
-legacyLayoutSession.ui.linearPlotTitlePosition = 'top';
-legacyLayoutSession.ui.generatedLegendPosition = 'right';
+legacyLayoutSession.drawings[0].ui.legend = 'bottom';
+legacyLayoutSession.drawings[0].ui.linearPlotTitlePosition = 'top';
+legacyLayoutSession.drawings[0].ui.generatedLegendPosition = 'right';
 const legacyLayoutImport = await importPayload(legacyLayoutSession);
 assert.equal(legacyLayoutImport.status, 'ok');
 assert.equal(state.activeDrawing().form.legend, 'right');

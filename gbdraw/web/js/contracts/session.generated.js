@@ -869,6 +869,20 @@
  * @property {never} [files]
  */
 /**
+ * @typedef {object} SessionCheckedProjectUi
+ * @property {unknown} [activeDrawingId]
+ * @property {unknown} [autoLabelReflow]
+ * @property {unknown} [downloadDpi]
+ * @property {unknown} [featurePanelTab]
+ * @property {unknown} [losatExecution]
+ * @property {unknown} [paletteInstantPreviewEnabled]
+ * @property {unknown} [richFeaturePopup]
+ */
+/**
+ * @typedef {object} SessionCheckedProjectWebFiles
+ * @property {unknown} [resourceOriginalNames]
+ */
+/**
  * @typedef {object} SessionCheckedDrawing
  * @property {unknown} [cliInvocation]
  * @property {unknown} [cliOptions]
@@ -896,9 +910,9 @@
  * @property {unknown} [legacyArtifacts]
  * @property {Record<string, unknown>} resources
  * @property {unknown} [title]
- * @property {unknown} [ui]
+ * @property {SessionCheckedProjectUi} [ui]
  * @property {51} version
- * @property {unknown} [webFiles]
+ * @property {SessionCheckedProjectWebFiles} [webFiles]
  * @property {never} [results]
  * @property {never} [runMetadata]
  * @property {never} [cliInvocation]
