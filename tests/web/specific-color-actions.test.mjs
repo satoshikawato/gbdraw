@@ -30,6 +30,8 @@ import { catalogRulesOver, ownCommittedRequest, synthesisOver } from './helpers/
 let catalogRows = () => [];
 const evaluatePythonRules = (payload) => catalogRulesOver(catalogRows)(payload);
 const synthesizePythonColorRules = (payload) => synthesisOver(catalogRows)(payload);
+// The same rows answered as the Worker answers: a refusal of Python comes back as a Web error with its context.
+const evaluatePythonRulesAsWorker = (payload) => catalogRulesOver(catalogRows, { webErrors: true })(payload);
 import { withDrawings, withModeDrawings } from './helpers/drawing-state.mjs';
 import { FEATURE_EDITS_SLICE } from '../../gbdraw/web/js/services/drawing/feature-edits.js';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
@@ -2377,6 +2379,28 @@ test('a preset applied after a rules file keeps its rows when the card is remove
   assert.equal(await s.actions.removeImportedSpecificRules(s.state), true);
   assert.deepEqual(rows(s), [['Preset', false]]);
 });
+
+// OV-4624 (D-100): Python reads the patterns of a rules file and names the file line of the one it refuses, as the
+// command line names it; a row added in the editor has no file line, so its refusal names none. With a Result shown
+// the unseen-rule check asks first, with none the commit does: both send the file lines.
+for (const results of [[{ name: 'figure', content: 'before' }], []]) {
+  test(`a rules file whose pattern Python refuses names its file line (${results.length} Result shown, OV-4624)`, async () => {
+    const s = setup(evaluatePythonRulesAsWorker);
+    s.state.results.value = results;
+    const refusal = await s.actions.importSpecificRules(
+      '# note\nfeature_type\tqualifier_key\tvalue\tcolor\nCDS\tgene\ta\t#123456\n\nCDS\tgene\t(\t#654321\n').then(
+      (outcome) => ({ outcome }), (error) => error);
+    assert.deepEqual([refusal.code, refusal.context?.row, s.state.manualSpecificRules], ['REGEX_SYNTAX', 5, []]);
+  });
+}
+test('a pattern added in the editor that Python refuses names no file line (OV-4624)', () => withDocument(async () => {
+  const s = setup(evaluatePythonRulesAsWorker);
+  s.state.manualSpecificRules.push({ feat: 'CDS', qual: 'gene', val: 'a', color: '#112233', cap: '' });
+  Object.assign(s.state.newSpecRule, { val: '(' });
+  await s.actions.addSpecificRule();
+  assert.deepEqual([s.state.errorLog.value?.code, s.state.errorLog.value?.context?.row, s.state.manualSpecificRules.length],
+    ['REGEX_SYNTAX', undefined, 1]);
+}));
 
 test('a rules file after a preset adds its rows after the preset rows, and Remove gives the preset rows back (D-21)', async () => {
   const s = setup();

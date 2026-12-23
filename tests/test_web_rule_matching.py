@@ -53,8 +53,14 @@ def test_browser_rule_targets_equal_native_color_and_label_rules(pattern):
 
 
 def test_empty_catalog_still_validates_all_rules():
-    with pytest.raises(re.error):
+    # A row without a file line (one added in the editor) is refused without a row (OV-4624, D-100).
+    with pytest.raises(ParseError, match=r"^Invalid regex in specific color table: ") as caught:
         evaluate_fixture_rules_json('[]', '[{"feat":"CDS","qual":"product","val":"(?<enzyme>NADH)"}]')
+    assert isinstance(caught.value.__cause__, re.error)
+    # A row read from a file names its file line, as the command line does.
+    rules = [dict(feat='CDS', qual='product', val='a'), dict(feat='CDS', qual='gene', val='(', line=7)]
+    with pytest.raises(ParseError, match=r"^Invalid regex in specific color table at row 7: '\(' "):
+        evaluate_fixture_rules_json('[]', json.dumps(rules))
 
 
 # R4: tests/web/feature-drawn-resolver.test.mjs runs the same cases through the

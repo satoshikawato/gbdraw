@@ -1692,7 +1692,7 @@
    ]
   }
  ],
- "regexDescription": "A cell Python compiles as a regular expression (re.compile with re.IGNORECASE) is decided by Python alone: the Web import sends the rows it read, each with its file line (`checked`), to Python's check through the `evaluateRules` helper (kind `whitelist` for a Label whitelist, `label` for a Label override table) and takes the file only when Python takes it, so a pattern only JavaScript reads is refused and one only Python reads is taken. `rows` or `refusedLine` is the outcome of the command line reading the file and of Python's check of `checked`; patterns whose verdict depends on the Python version (a++, (?>a)) are left out.",
+ "regexDescription": "A cell Python compiles as a regular expression (re.compile with re.IGNORECASE) is decided by Python alone: the Web import sends the rows it read, each with its file line (`checked`), to Python's check through the `evaluateCatalogRules` Worker operation (kind `whitelist` for a Label whitelist, through the rule preparation's `checkWhitelist`; `label` for a Label override table; `color` for a Specific colors table) and takes the file only when Python takes it, so a pattern only JavaScript reads is refused and one only Python reads is taken. `rows` or `refusedLine` is the outcome of the command line reading the file and of Python's check of `checked`; patterns whose verdict depends on the Python version (a++, (?>a)) are left out.",
  "regexCases": [
   {
    "table": "label-whitelist",
@@ -1836,6 +1836,62 @@
      "featureType": "CDS",
      "qualifier": "gene",
      "valueRegex": "(?<g>dna)",
+     "line": 2
+    }
+   ],
+   "refusedLine": 2
+  },
+  {
+   "table": "specific-colors",
+   "name": "a value both sides refuse names its file line",
+   "text": "# note\nfeature_type\tqualifier_key\tvalue\tcolor\nCDS\tproduct\tdnaA\tred\n\ntRNA\tgene\t(\tblue\n",
+   "checked": [
+    {
+     "feat": "CDS",
+     "qual": "product",
+     "val": "dnaA",
+     "line": 3
+    },
+    {
+     "feat": "tRNA",
+     "qual": "gene",
+     "val": "(",
+     "line": 5
+    }
+   ],
+   "refusedLine": 5
+  },
+  {
+   "table": "specific-colors",
+   "name": "a named group only Python reads is taken",
+   "text": "CDS\tproduct\t(?P<g>dna)A\tred\n",
+   "checked": [
+    {
+     "feat": "CDS",
+     "qual": "product",
+     "val": "(?P<g>dna)A",
+     "line": 1
+    }
+   ],
+   "rows": [
+    "CDS\tproduct\t(?P<g>dna)A"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a named group only JavaScript reads is refused",
+   "text": "CDS\tproduct\tx\tred\nCDS\tgene\t(?<g>dna)\tblue\n",
+   "checked": [
+    {
+     "feat": "CDS",
+     "qual": "product",
+     "val": "x",
+     "line": 1
+    },
+    {
+     "feat": "CDS",
+     "qual": "gene",
+     "val": "(?<g>dna)",
      "line": 2
     }
    ],

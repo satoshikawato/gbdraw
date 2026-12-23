@@ -55,7 +55,7 @@ def test_comparison_identity_producer_preserves_valueerror(value, indexes, reaso
 @pytest.mark.parametrize('kind', ['color', 'label'])
 def test_actual_helper_retains_explicit_regex_cause(helpers, kind, tmp_path, monkeypatch, capsys):
     pattern = '😀[PRIVATE_PATTERN_SENTINEL'
-    rule = dict(feat='CDS', qual='product', val=pattern) if kind == 'color' else dict(
+    rule = dict(feat='CDS', qual='product', val=pattern, line=1) if kind == 'color' else dict(
         recordId='*', featureType='CDS', qualifier='product', valueRegex=pattern, line=1)
     record = SeqRecord(Seq('ATGAAATAA'), id='private', features=[
         SeqFeature(FeatureLocation(0, 9, strand=1), type='CDS', qualifiers={'product': ['unrelated']})])
@@ -69,18 +69,23 @@ def test_actual_helper_retains_explicit_regex_cause(helpers, kind, tmp_path, mon
         # The native function still raises its original re.error/ParseError with cause.
         with pytest.raises((re.error, ParseError)) as native:
             helpers['evaluate_catalog_rules_json'](*arguments)
-        if kind == 'label':
-            assert isinstance(native.value.__cause__, re.error)
+        assert isinstance(native.value.__cause__, re.error)
         capsys.readouterr()
         bounded = json.loads(helpers['call_web_json_helper']('evaluate_catalog_rules_json', *arguments))['error']
+        if kind == 'color':
+            # A color row without a file line (an editor row) is refused without a row (OV-4624, D-100).
+            unlined = json.dumps([{key: value for key, value in rule.items() if key != 'line'}])
+            unnumbered = json.loads(helpers['call_web_json_helper'](
+                'evaluate_catalog_rules_json', *arguments[:3], unlined, *arguments[4:]))['error']
     assert bounded['code'] == 'REGEX_SYNTAX'
     assert bounded['operation'] == 'evaluateCatalogRules'
     assert bounded['stage'] == 'rule-validation'
     assert bounded['context']['position'] == 1  # Python characters, not UTF-16
     assert bounded['context']['reason'] == 'UNTERMINATED_SET'
-    if kind == 'label':
-        assert bounded['context']['row'] == 1
+    assert bounded['context']['row'] == 1
     assert 'PRIVATE_PATTERN_SENTINEL' not in json.dumps(bounded)
+    if kind == 'color':
+        assert (unnumbered['code'], 'row' in unnumbered['context']) == ('REGEX_SYNTAX', False)
     assert capsys.readouterr() == ('', '')
 
 

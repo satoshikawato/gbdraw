@@ -62,13 +62,18 @@ test('every Web table reader reads the lines of each vector as Python does', () 
 
 // A cell Python compiles as a regular expression is Python's to decide (D-91): the Web reads the rows and gives each
 // its file line, which the import sends to Python's check (`evaluateRules`, kind `whitelist` for the Whitelist card's
-// `checked`, `label` for the rows of a Label override table, in the fields Python reads); the Python twin checks that
+// `checked`, `label` for the rows of a Label override table, `color` for the rows of a Specific colors table, in the
+// fields Python reads); the Python twin checks that
 // Python's verdict on these rows is the command line's.
 /** @type {Record<string, (text: string) => unknown[]>} */
 const CHECKED_ROWS = {
   'label-whitelist': (text) => parseWhitelistRules(text).checked,
   'label-override': (text) => parseLabelOverrideTsv(text)
-    .map(({ recordId, featureType, qualifier, valueRegex, line }) => ({ recordId, featureType, qualifier, valueRegex, line }))
+    .map(({ recordId, featureType, qualifier, valueRegex, line }) => ({ recordId, featureType, qualifier, valueRegex, line })),
+  'specific-colors': (text) => {
+    const { rules, lines } = parseSpecificRules(text);
+    return rules.map(({ feat, qual, val }, index) => ({ feat, qual, val, line: lines[index] }));
+  }
 };
 
 test('the Web reads each regex vector into the rows and file lines its import sends to Python', () => {

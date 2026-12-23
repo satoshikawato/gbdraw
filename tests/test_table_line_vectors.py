@@ -18,6 +18,7 @@ import pytest
 
 from gbdraw.annotations.io import read_annotation_table
 from gbdraw.exceptions import GbdrawError
+from gbdraw.features.colors import build_specific_color_rules
 from gbdraw.features.visibility import compile_feature_visibility_rules, read_feature_visibility_file
 from gbdraw.io.colors import read_color_table, read_default_color_overrides
 from gbdraw.io.table_text import legacy_table_rows
@@ -28,7 +29,7 @@ from gbdraw.labels.filtering import (
     read_label_override_file,
     read_qualifier_priority_file,
 )
-from gbdraw.web_support.rule_matching import evaluate_rules_json
+from gbdraw.web_support.rule_matching import evaluate_rules
 
 VECTORS = json.loads((Path(__file__).parent / "fixtures" / "table-line-vectors.json").read_text(encoding="utf-8"))
 
@@ -45,6 +46,13 @@ def _qualifier_priority(path: str) -> list[list[str]]:
         for row in read_qualifier_priority_file(path).itertuples()
         if (row.feature_type.strip().lower(), row.priorities.strip().lower()) != ("feature_type", "priorities")
     ]
+
+
+def _specific_colors(path: str) -> list[list[str]]:
+    # The rows as Generate reads them: the table, then its patterns compiled.
+    table = read_color_table(path)
+    build_specific_color_rules(table)
+    return table[["feature_type", "qualifier_key", "value"]].astype(str).values.tolist()
 
 
 def _label_whitelist(path: str) -> list[list[str]]:
@@ -64,9 +72,7 @@ TYPE_CELL = {"feature-visibility": 1, "label-override": 1}
 # The key cells of each rule a reader keeps, in column order.
 READERS: dict[str, Callable[[str], list[list[str]]]] = {
     "default-colors": _default_colors,
-    "specific-colors": lambda path: (
-        read_color_table(path)[["feature_type", "qualifier_key", "value"]].astype(str).values.tolist()
-    ),
+    "specific-colors": _specific_colors,
     "qualifier-priority": _qualifier_priority,
     "label-whitelist": _label_whitelist,
     "feature-visibility": lambda path: [
@@ -124,10 +130,13 @@ def test_python_decides_each_regex_vector_for_the_command_line_and_the_web_impor
     assert isinstance(checked, list)
     try:
         if vector["table"] == "label-override":
-            evaluate_rules_json("[]", json.dumps(checked), "label")
+            evaluate_rules([], checked, "label")
             web: dict[str, object] = {"rows": [row["featureType"] for row in checked]}
+        elif vector["table"] == "specific-colors":
+            evaluate_rules([], checked, "color")
+            web = {"rows": ["\t".join((row["feat"], row["qual"], row["val"])) for row in checked]}
         else:
-            evaluate_rules_json("[]", json.dumps(checked), "whitelist")
+            evaluate_rules([], checked, "whitelist")
             web = {"rows": list(dict.fromkeys(row["featureType"] for row in checked))}
     except GbdrawError as error:
         web = _refusal(error)
