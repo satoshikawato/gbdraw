@@ -1692,7 +1692,7 @@
    ]
   }
  ],
- "regexDescription": "A cell Python compiles as a regular expression (re.compile with re.IGNORECASE) is decided by Python alone: the Web import sends the rows it read, each with its file line (`checked`), to Python's check through the `evaluateRules` helper and takes the file only when Python takes it, so a pattern only JavaScript reads is refused and one only Python reads is taken. `rows` or `refusedLine` is the outcome of the command line reading the file and of Python's check of `checked`; patterns whose verdict depends on the Python version (a++, (?>a)) are left out.",
+ "regexDescription": "A cell Python compiles as a regular expression (re.compile with re.IGNORECASE) is decided by Python alone: the Web import sends the rows it read, each with its file line (`checked`), to Python's check through the `evaluateRules` helper (kind `whitelist` for a Label whitelist, `label` for a Label override table) and takes the file only when Python takes it, so a pattern only JavaScript reads is refused and one only Python reads is taken. `rows` or `refusedLine` is the outcome of the command line reading the file and of Python's check of `checked`; patterns whose verdict depends on the Python version (a++, (?>a)) are left out.",
  "regexCases": [
   {
    "table": "label-whitelist",
@@ -1779,6 +1779,67 @@
     }
    ],
    "refusedLine": 1
+  },
+  {
+   "table": "label-override",
+   "name": "a value both sides refuse names its file line",
+   "text": "# note\nrecord_id\tfeature_type\tqualifier\tvalue\tlabel_text\n*\tCDS\tproduct\tdnaA\tDnaA\n\n*\ttRNA\tgene\t(\tT\n",
+   "checked": [
+    {
+     "recordId": "*",
+     "featureType": "CDS",
+     "qualifier": "product",
+     "valueRegex": "dnaA",
+     "line": 3
+    },
+    {
+     "recordId": "*",
+     "featureType": "tRNA",
+     "qualifier": "gene",
+     "valueRegex": "(",
+     "line": 5
+    }
+   ],
+   "refusedLine": 5
+  },
+  {
+   "table": "label-override",
+   "name": "a named group only Python reads is taken",
+   "text": "*\tCDS\tproduct\t(?P<g>dna)A\tDnaA\n",
+   "checked": [
+    {
+     "recordId": "*",
+     "featureType": "CDS",
+     "qualifier": "product",
+     "valueRegex": "(?P<g>dna)A",
+     "line": 1
+    }
+   ],
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "a named group only JavaScript reads is refused",
+   "text": "*\tCDS\tproduct\tx\tX\n*\tCDS\tgene\t(?<g>dna)\tY\n",
+   "checked": [
+    {
+     "recordId": "*",
+     "featureType": "CDS",
+     "qualifier": "product",
+     "valueRegex": "x",
+     "line": 1
+    },
+    {
+     "recordId": "*",
+     "featureType": "CDS",
+     "qualifier": "gene",
+     "valueRegex": "(?<g>dna)",
+     "line": 2
+    }
+   ],
+   "refusedLine": 2
   }
  ]
 }

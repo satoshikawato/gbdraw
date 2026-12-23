@@ -123,8 +123,12 @@ def test_python_decides_each_regex_vector_for_the_command_line_and_the_web_impor
     checked = vector["checked"]
     assert isinstance(checked, list)
     try:
-        evaluate_rules_json("[]", json.dumps(checked), "whitelist")
-        web: dict[str, object] = {"rows": list(dict.fromkeys(row["featureType"] for row in checked))}
+        if vector["table"] == "label-override":
+            evaluate_rules_json("[]", json.dumps(checked), "label")
+            web: dict[str, object] = {"rows": [row["featureType"] for row in checked]}
+        else:
+            evaluate_rules_json("[]", json.dumps(checked), "whitelist")
+            web = {"rows": list(dict.fromkeys(row["featureType"] for row in checked))}
     except GbdrawError as error:
         web = _refusal(error)
     assert web == expected
