@@ -331,30 +331,49 @@ const typeDefaultRowRename = ({ listed, dormant }, row, type, name, keepDormant)
 /** @param {Pick<LegendRenameRequest, 'sourceScope'>} request @param {readonly unknown[]} sourceRules */
 const revisesRowRules = (request, sourceRules) => request.sourceScope === 'group' && sourceRules.length > 0;
 
-// The keys of the rows a merged row stands for that no rule draws: the rows after the shown one without rules (D-43,
-// OV-4520).
+// The keys of the rows a merged row stands for that no rule draws, by each row's rules, wherever it is: the shown row
+// too, when it is a type's row that a rule row of its name and swatch merged into (a Legend order edit lists it first)
+// (D-43, D-66, OV-4520).
 /**
- * @param {ReadonlyArray<{ key: PythonLegendKey, rules: readonly unknown[] }>} rows The shown row first, then the rows
- *   merged into it (`legendRowDrawers`). @returns {PythonLegendKey[]}
+ * @param {ReadonlyArray<{ key: PythonLegendKey, rules: readonly unknown[] }>} rows The shown row and the rows merged
+ *   into it (`legendRowDrawers`). @returns {PythonLegendKey[]}
  */
-const ruleLessMembers = (rows) => rows.slice(1).filter((row) => row.rules.length === 0).map((row) => row.key);
+const ruleLessMembers = (rows) => rows.filter((row) => row.rules.length === 0).map((row) => row.key);
+
+// The rename of the listed row of `key` (`renameLegendRow`): the row keeps its key and takes the name; a type's default
+// row is named on the type's key (`typeDefaultRowRename`, V-OD27). False when no listed row has the key.
+/**
+ * @param {DrawingState} drawing @param {PythonLegendKey} key @param {string | null} type The type an "other" row
+ *   names (`otherLegendRowType`). @param {string} name The typed name. @returns {boolean}
+ */
+const nameListedLegendRow = (drawing, key, type, name) => {
+  const legendEntry = drawing.legendEntries.value.find((entry) => legendEntryKey(entry) === key);
+  if (!legendEntry) return false;
+  const caption = typeDefaultRowRename({ listed: drawing.legendEntries.value, dormant: drawing.dormantLegendEntries.value }, legendEntry,
+    /** @type {PythonLegendKey | null} */ (type), name, (rows) => replaceDormantLegendRows(drawing.slices.paint, rows));
+  renameListedLegendRow(drawing.slices.paint, legendEntry, { caption, originalCaption: key });
+  return true;
+};
 
 // OV-4520 (D-43): a merged row's rename for all its features names every row the shown row stands for
 // (`legendRowDrawers`), not only those its rules draw: the edit of a merged row writes every member (receipt), also a
-// rename that joins another row. Each other row no rule draws (a type's palette row, `ruleLessMembers`) takes `caption`
-// as its row name in the rule commit's step, so the rows of one name and one swatch stay one row. Such a row is not listed (the
-// shown row stands for it): its name waits on its key as a dormant row, which Python's row names and the live rename
-// draw (OV-120). It holds no Legend color of its own: the row's color records stay on its key. Returns the drawing's
-// dormant rows with those names in place of any their keys had (the same rows when no member is named).
+// rename that joins another row. Each row no rule draws (a type's palette row, `ruleLessMembers`) takes `caption`
+// as its row name in the rule commit's step, so the rows of one name and one swatch stay one row. A listed member (the
+// shown row) is renamed in its place (`nameListedLegendRow`). Another is not listed (the shown row stands for it): its
+// name waits on its key as a dormant row, which Python's row names and the live rename draw (OV-120). It holds no
+// Legend color of its own: the row's color records stay on its key.
 /**
  * @param {DrawingState} drawing @param {readonly PythonLegendKey[]} members The members' keys. @param {string} caption
- * @returns {KeptLegendRow[]}
+ * @param {OtherLegendRowTypePort} typeOf The type an "other" row names (`otherLegendRowType`).
  */
-const dormantRowsNamingMembers = (drawing, members, caption) => {
+const nameRuleLessMembers = (drawing, members, caption, typeOf) => {
+  const unlisted = members.filter((key) => !nameListedLegendRow(drawing, key, typeOf(key), caption));
+  if (!unlisted.length) return;
   /** @type {KeptLegendRow[]} */
-  const named = members.map((key) => ({ caption: /** @type {LegendCaption} */ (caption), originalCaption: key, featureIds: [] }));
-  const namedKeys = new Set(named.map(legendEntryKey));
-  return [...drawing.dormantLegendEntries.value.filter((entry) => !namedKeys.has(legendEntryKey(entry))), ...named];
+  const named = unlisted.map((key) => ({ caption: /** @type {LegendCaption} */ (caption), originalCaption: key, featureIds: [] }));
+  const namedKeys = new Set(unlisted);
+  replaceDormantLegendRows(drawing.slices.paint,
+    [...drawing.dormantLegendEntries.value.filter((entry) => !namedKeys.has(legendEntryKey(entry))), ...named]);
 };
 
 // OV-4133: a Legend Name Conflict choice whose rule commit is refused closes the dialog, as
@@ -1039,13 +1058,9 @@ export const createFeatureColorActions = ({
    * @param {readonly ColorFeature[]} features The row's features the rename takes, if any.
    */
   const renameLegendRow = (drawing, sourceKey, newCaption, features) => {
-    const legendEntry = drawing.legendEntries.value.find((entry) => legendEntryKey(entry) === sourceKey);
-    if (!legendEntry) return false;
-    const caption = typeDefaultRowRename({ listed: drawing.legendEntries.value, dormant: drawing.dormantLegendEntries.value }, legendEntry,
-      /** @type {PythonLegendKey | null} */ (otherLegendRowType(sourceKey)), newCaption, (rows) => replaceDormantLegendRows(drawing.slices.paint, rows));
     // An entry without a key record (an older editor row) records its key
     // first. The rename's own step holds it.
-    renameListedLegendRow(drawing.slices.paint, legendEntry, { caption, originalCaption: sourceKey });
+    if (!nameListedLegendRow(drawing, sourceKey, otherLegendRowType(sourceKey), newCaption)) return false;
     showEditorIntent?.({ domains: RENAMED_ROW_DOMAINS });
     updateClickedFeatureLegendState(features);
     return true;
@@ -1083,11 +1098,13 @@ export const createFeatureColorActions = ({
       // rename joins another listed row, which keeps its own place: live,
       // and at Generate, where its rules go before that row's first rule
       // (OV-2193, Owner 2026-10-29).
-      const retireOld = Boolean(oldEntry) && features.length > 0 && takesWholeRow(request.sourceKey, features);
       // The members of a merged row that no rule draws (`ruleLessMembers`, OV-4520) take the name where the rename
       // keeps the row's color; one that recolors the row (a Merge into a row of another color) writes their features
-      // into its rules in the same commit, as a type row's own Merge does, so the name draws one row (D-66).
+      // into its rules in the same commit, as a type row's own Merge does, so the name draws one row (D-66). A shown
+      // member that keeps its color stays drawn, so it is named in its place and not retired.
       const members = revisesRowRules(request, sourceRules) ? ruleLessMembers(legendRowDrawers(drawing, request.sourceKey)) : [];
+      const retireOld = Boolean(oldEntry) && features.length > 0 && takesWholeRow(request.sourceKey, features)
+        && !(keepsColor && members.includes(request.sourceKey));
       const rules = revisesRowRules(request, sourceRules)
         ? reviseColorRules(sourceRules, { cap: caption, color: written }, request.joins ?? null, keepsColor, legendRowKeys(getCurrentSvg(), request.sourceKey),
           legendRowFeatures(keepsColor ? [] : members))
@@ -1102,7 +1119,7 @@ export const createFeatureColorActions = ({
         legendPlacement: retireOld && oldEntry ? { name: caption, at: request.sourceKey, replaces: true }
           : request.keepBothAfter ? { name: caption, at: request.keepBothAfter } : null,
         afterCommit: () => {
-          replaceDormantLegendRows(drawing.slices.paint, dormantRowsNamingMembers(drawing, keepsColor ? members : [], caption));
+          nameRuleLessMembers(drawing, keepsColor ? members : [], caption, otherLegendRowType);
           updateClickedFeatureLegendState(features, color);
         }
       });

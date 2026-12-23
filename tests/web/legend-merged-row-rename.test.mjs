@@ -329,6 +329,55 @@ test('D-66: a Merge of a merged rule row and type row into a group of another co
     editor.featureList.value.map(() => [RED, 'Ghost']));
 });
 
+// The same merged row, its SHOWN row the type row: a Legend order edit puts the type row "tRNA" before the rule row, so the
+// rule row (one name, one swatch) is hidden, merged into the type row. The members come from the rows' identities, not
+// their place: the type row, which no rule draws, is a member whether it is shown or merged (D-43).
+const SHOWN_TYPE = {
+  ...TYPE_MERGED,
+  rows: [row('tRNA', TRNA, 0, { 'data-legend-name': 'tRNA' }),
+    row(LEU, TRNA, 20, { 'data-legend-name': 'tRNA', display: 'none', 'data-legend-merged': 'tRNA' })],
+  entries: [{ caption: 'tRNA', originalCaption: 'tRNA', color: TRNA }],
+  order: ['tRNA', LEU],
+  colors: [['tRNA', TRNA], [LEU, TRNA]]
+};
+const namesOf = (editor) => new Map([...editor.legendEntries.value, ...editor.dormantLegendEntries.value]
+  .map((entry) => [entry.originalCaption, entry.caption]));
+
+test('D-66: a Merge into a row of another color takes every feature when the merged row shows its type row', async () => {
+  const fixture = { ...SHOWN_TYPE, rules: [leu, RED_GLY], rows: [...SHOWN_TYPE.rows, row(ruleRowId(RED_GLY), RED, 40, { 'data-legend-name': 'Glycine' })],
+    entries: [...SHOWN_TYPE.entries, { caption: 'Glycine', originalCaption: ruleRowId(RED_GLY), color: RED }],
+    features: MERGES_RED.features, order: [...SHOWN_TYPE.order, ruleRowId(RED_GLY)], colors: [...SHOWN_TYPE.colors, [ruleRowId(RED_GLY), RED]] };
+  const editor = editorOf({ fixture, rowNamed: (name) => (name === 'Glycine' ? ruleRowId(RED_GLY) : null) });
+  assert.equal(editor.actions.countLegendRowFeatures('tRNA'), 5, 'the shown type row stands for its own and the rule\'s features');
+  await editor.actions.renameLegendEntry(0, 'Glycine');
+  assert.equal(editor.legendRenameDialog.mode, 'target', 'another color asks first');
+  await editor.actions.handleLegendRenameChoice('merge');
+  assert.equal(editor.errorLog.value, null);
+  assert.equal(editor.committedRules.length, 1, 'one commit');
+  const rules = editor.committedRules[0];
+  const { winners } = await evaluatePythonRules({ features: editor.featureList.value.map((feature) => ruleFeaturePayload(feature)),
+    rules, kind: 'color' });
+  assert.deepEqual(winners.map((index) => (index < 0 ? null : [rules[index].color, rules[index].cap])),
+    editor.featureList.value.map(() => [RED, 'Glycine']), 'every feature draws in the joined row\'s color and name');
+  assert.equal(editor.dormantLegendEntries.value.some((entry) => entry.originalCaption === 'tRNA'), false,
+    'the type row draws nothing, so it takes no name of its own');
+});
+
+test('OV-4520: renaming a merged row that shows its type row names the type row and keeps it', async () => {
+  const editor = editorOf({ fixture: SHOWN_TYPE });
+  assert.equal(editor.actions.countLegendRowFeatures('tRNA'), 5);
+  await editor.actions.renameLegendEntry(0, 'transfer RNA');
+  if (editor.legendRenameDialog.mode === 'scope') await editor.actions.handleLegendRenameChoice('group');
+  assert.equal(editor.errorLog.value, null);
+  assert.deepEqual(editor.committed, [[['tRNA', '^tRNA-Leu', TRNA, 'transfer RNA']]]);
+  assert.equal(namesOf(editor).get('tRNA'), 'transfer RNA', 'the type row\'s features take the new name');
+  assert.deepEqual(editor.legendEntries.value.map((entry) => entry.originalCaption), ['tRNA'], 'the type row stays listed in its place');
+  assert.equal(editor.dormantLegendEntries.value.some((entry) => entry.originalCaption === 'tRNA'), false,
+    'a listed row takes its name on its listed entry');
+  assert.deepEqual(editor.commitOptions.map(({ previousLegendIntents, legendPlacement }) => [previousLegendIntents, legendPlacement]),
+    [[[], null]], 'the commit retires and replaces no row whose features stay drawn');
+});
+
 // One name in two swatches (HmmtDNA's "Highlighted": the `*` rule's tRNA row and the merged CDS row): a color given to
 // every feature of the CDS row under that name replaces the CDS row, found by its features' rows, not the tRNA row
 // the name finds first.
