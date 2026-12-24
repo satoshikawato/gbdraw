@@ -1,0 +1,8 @@
+07746d99360306c8f38245d9cd46bd984950c40776ea3f1f906cac950f9bbe22  LOSAT-0.2.0-aarch64-apple-darwin.tar.gz
+f25a277774777e6e6d0b043aa2714f6561b7eb237769f2a5120d7ce35001816f  LOSAT-0.2.0-aarch64-unknown-linux-gnu.tar.gz
+51b7753ae14c2f2de37f7f331ba25ec2dc2f992a14ab2789c624cc4ccfd41aa4  LOSAT-0.2.0-wasm32-wasip1-threads.tar.gz
+6d053fd1a73d8b100ee8653d00b2c6e99ea8bb90125401b2ba15fd16a18d2ca2  LOSAT-0.2.0-wasm32-wasip1.tar.gz
+80590ab601aba7ddf589a13c7aa1b2d6f8f0cdcff7d6b18cdfc0be5f7c9b4c2a  LOSAT-0.2.0-x86_64-apple-darwin.tar.gz
+f50ef82d8f7fff1d198b429a9d9af8a56808ac846e2d6a299b1f0ce301bb40a1  LOSAT-0.2.0-x86_64-pc-windows-msvc.zip
+b64660bd861a9a8476fd6f84dcdd1e4f850fddf696c6a1412d62170f19c8092f  LOSAT-0.2.0-x86_64-unknown-linux-gnu.tar.gz
+a961ceb3db75a65083faa235167fe1b66c3e0b43a5f10ae0c98234c21453b300  losat-0.2.0.crate

@@ -16,6 +16,8 @@ from gbdraw.exceptions import ValidationError
 
 @pytest.mark.parametrize("system,machine,target", [
     ("Linux", "x86_64", "x86_64-unknown-linux-gnu"),
+    ("Linux", "aarch64", "aarch64-unknown-linux-gnu"),
+    ("Linux", "arm64", "aarch64-unknown-linux-gnu"),
     ("Windows", "AMD64", "x86_64-pc-windows-msvc"),
     ("Windows", "x64", "x86_64-pc-windows-msvc"),
     ("Darwin", "arm64", "aarch64-apple-darwin"),
@@ -38,7 +40,7 @@ def test_unsupported_linux_runtime(monkeypatch, libc, version):
         setup.runtime_target()
 
 
-@pytest.mark.parametrize("system,machine,bits", [("Linux", "arm64", 8), ("Windows", "arm64", 8), ("FreeBSD", "amd64", 8), ("Linux", "x86_64", 4)])
+@pytest.mark.parametrize("system,machine,bits", [("Windows", "arm64", 8), ("FreeBSD", "amd64", 8), ("Linux", "x86_64", 4)])
 def test_unsupported_target_is_explicit(monkeypatch, system, machine, bits):
     monkeypatch.setattr(setup.platform, "system", lambda: system)
     monkeypatch.setattr(setup.platform, "machine", lambda: machine)
@@ -47,27 +49,37 @@ def test_unsupported_target_is_explicit(monkeypatch, system, machine, bits):
         setup.runtime_target()
 
 
+# The published release's archive layout: these documents and the binary ``losat`` (``losat.exe`` on Windows).
+DOCUMENTS = ("LICENSE", "README.md", "RELEASE-METADATA.json", "THIRD_PARTY_LICENSES", "THIRD_PARTY_NOTICES")
+
+
 @pytest.fixture
 def distribution(tmp_path, monkeypatch):
-    binary = b"#!/bin/sh\nprintf 'losat 0.1.0\\n'\n"
-    target = "x86_64-unknown-linux-gnu"
-    entry = {"filename": f"LOSAT-0.1.0-{target}.tar.gz", "binary": "LOSAT", "binary_sha256": hashlib.sha256(binary).hexdigest(), "binary_size": len(binary)}
-    lock = {"schema_version": 1, "version": "0.1.0", "candidate_sha": "a" * 40, "artifacts": {target: entry}}
+    version = "0.2.0"
+    binary = f"#!/bin/sh\nprintf 'losat {version}\\n'\n".encode()
+    entry = {"binary_sha256": hashlib.sha256(binary).hexdigest(), "binary_size": len(binary)}
+    lock = {"schema_version": 1, "version": version, "candidate_sha": "a" * 40, "artifacts": {}}
     monkeypatch.setattr(setup, "read_release_lock", lambda: lock)
-    monkeypatch.setattr(setup, "runtime_target", lambda: target)
     monkeypatch.setattr(setup, "cache_root", lambda: tmp_path / "cache")
-    monkeypatch.setattr(setup.subprocess, "run", lambda *a, **k: Mock(returncode=0, stdout="losat 0.1.0\n", stderr=""))
+    monkeypatch.setattr(setup.subprocess, "run", lambda *a, **k: Mock(returncode=0, stdout=f"losat {version}\n", stderr=""))
 
-    def serve(*, archive_format="tar", extra=None, link=False, corrupt=False):
+    def serve(*, archive_format="tar", extra=None, link=False, corrupt=False, members=DOCUMENTS, binary_member=None):
+        target = "x86_64-pc-windows-msvc" if archive_format == "zip" else "x86_64-unknown-linux-gnu"
+        monkeypatch.setattr(setup, "runtime_target", lambda: target)
         suffix = ".zip" if archive_format == "zip" else ".tar.gz"
-        entry["filename"] = f"LOSAT-0.1.0-{target}{suffix}"
+        entry["filename"] = f"LOSAT-{version}-{target}{suffix}"
+        entry["binary"] = "losat.exe" if archive_format == "zip" else "losat"
+        lock["artifacts"] = {target: entry}
         root = entry["filename"].removesuffix(suffix)
-        files = {
-            f"{root}/LOSAT": binary,
-            f"{root}/LICENSE": b"license",
-            f"{root}/README.md": b"readme",
-            f"{root}/RELEASE-METADATA.json": json.dumps({"candidate_sha": lock["candidate_sha"], "release": "v0.1.0", "artifact": {"target": target}, "binary": {"sha256": entry["binary_sha256"]}}).encode(),
+        metadata = {
+            "schema_version": 2, "candidate_sha": lock["candidate_sha"], "release": f"v{version}",
+            "artifact": {"kind": "native", "target": target, "filename": entry["filename"]},
+            "binary": {"filename": entry["binary"], "sha256": entry["binary_sha256"], "size": len(binary),
+                       "version": f"losat {version}"},
         }
+        files = {f"{root}/{name}": name.encode() for name in members}
+        files[f"{root}/RELEASE-METADATA.json"] = json.dumps(metadata).encode()
+        files[f"{root}/{binary_member or entry['binary']}"] = binary
         if extra:
             files[extra] = b"unexpected"
         buffer = io.BytesIO()
@@ -89,7 +101,7 @@ def distribution(tmp_path, monkeypatch):
         payload = b"not an archive" if corrupt else buffer.getvalue()
         entry.update(size=len(payload), sha256=hashlib.sha256(payload).hexdigest())
         def download(url, timeout):
-            assert url == f"{setup.RELEASE_URL}/v0.1.0/{entry['filename']}"
+            assert url == f"{setup.RELEASE_URL}/v{version}/{entry['filename']}"
             response = io.BytesIO(payload)
             response.geturl = lambda: url
             return response
@@ -102,7 +114,7 @@ def distribution(tmp_path, monkeypatch):
 def test_install_atomic_and_offline_reuse(distribution, monkeypatch, archive_format):
     distribution(archive_format=archive_format)
     binary = setup.setup_losat()
-    assert binary.name == "LOSAT" and binary.is_absolute()
+    assert binary.name == ("losat.exe" if archive_format == "zip" else "losat") and binary.is_absolute()
     assert binary.stat().st_mode & stat.S_IXUSR
     monkeypatch.setattr(setup, "urlopen", Mock(side_effect=AssertionError("network forbidden")))
     assert setup.setup_losat() == binary
@@ -113,6 +125,7 @@ def test_install_atomic_and_offline_reuse(distribution, monkeypatch, archive_for
     {"extra": "../outside"}, {"extra": "/absolute"}, {"extra": "unexpected"},
     {"link": True}, {"archive_format": "zip", "link": True},
     {"archive_format": "zip", "extra": "C:\\outside"}, {"corrupt": True},
+    {"members": ("LICENSE", "README.md", "RELEASE-METADATA.json")}, {"binary_member": "LOSAT"},
 ])
 def test_bad_archive_never_creates_cache(distribution, options):
     distribution(**options)
@@ -185,7 +198,7 @@ def test_managed_resolver_precedes_path_and_explicit_precedes_managed(distributi
 
 def test_unpublished_lock_never_downloads(tmp_path, monkeypatch):
     (tmp_path / "losat-release.json").write_text(json.dumps({
-        "schema_version": 1, "version": "0.1.0", "candidate_sha": None, "artifacts": {},
+        "schema_version": 1, "version": "0.2.0", "candidate_sha": None, "artifacts": {},
     }))
     monkeypatch.setattr(setup.resources, "files", lambda _: tmp_path)
     monkeypatch.setattr(setup, "urlopen", Mock(side_effect=AssertionError("network forbidden")))
@@ -195,7 +208,7 @@ def test_unpublished_lock_never_downloads(tmp_path, monkeypatch):
 
 
 def test_malformed_packaged_lock_fails(tmp_path, monkeypatch):
-    (tmp_path / "losat-release.json").write_text('{"schema_version":1,"version":"0.1.0","candidate_sha":null,"artifacts":[]}')
+    (tmp_path / "losat-release.json").write_text('{"schema_version":1,"version":"0.2.0","candidate_sha":null,"artifacts":[]}')
     monkeypatch.setattr(setup.resources, "files", lambda _: tmp_path)
     with pytest.raises(ValidationError, match="Invalid packaged LOSAT release lock"):
         setup.read_release_lock()

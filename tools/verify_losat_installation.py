@@ -83,6 +83,18 @@ def source_identity(source: Path, declared_sha: str | None) -> str:
     return sha
 
 
+def release_smoke(source: Path, version: str) -> dict:
+    """The BLASTP smoke case of the release contract ``docs/release/v<version>_rc_contract.json`` in the LOSAT source.
+
+    The contract lists one smoke case per program; this tool runs the BLASTP one through gbdraw's LOSATP search.
+    """
+    contract = json.loads((source / f"docs/release/v{version}_rc_contract.json").read_text(encoding="utf-8"))
+    cases = [case for case in contract["smoke"] if case["program"] == "blastp"]
+    if len(cases) != 1:
+        raise ValueError(f"The v{version} release contract lists {len(cases)} BLASTP smoke cases, not one")
+    return cases[0]
+
+
 def cache_snapshot() -> dict:
     root = setup.cache_root()
     if not root.exists():
@@ -269,8 +281,7 @@ def main() -> None:
     source_sha = source_identity(source, args.losat_source_sha)
     if source_sha != lock["candidate_sha"]:
         raise ValueError("Smoke fixture source does not match the pinned release candidate")
-    contract = json.loads((source / "docs/release/v0.1.0_rc_contract.json").read_text())
-    smoke = contract["smoke"]
+    smoke = release_smoke(source, lock["version"])
     query_path, subject_path = source / smoke["query"], source / smoke["subject"]
     launcher = (["/usr/bin/arch", "-x86_64", sys.executable]
                 if runtime["execution_mode"] == "rosetta" else [sys.executable])
@@ -339,11 +350,14 @@ def main() -> None:
         if digest != smoke["expected_output_sha256"]:
             raise ValueError(f"Public binary BLASTP output differs: {digest}")
         report["cases"].append({"case": smoke["case_id"], "rows": len(hits), "output_sha256": digest})
-        for name, builder in [("pairwise", protein.build_pairwise_protein_blastp_comparisons),
-                              ("similarity_groups", protein.build_rbh_orthogroup_protein_blastp_comparisons),
-                              ("collinear", collinearity.build_orthogroup_collinearity_blocks)]:
-            automatic = builder(records, losatp_threads=1)
-            explicit = builder(records, losatp_threads=1, losatp_bin=str(installed))
+        # Collinear runs as the CLI's default, without orthogroup inference.
+        for name, builder, options in [
+            ("pairwise", protein.build_pairwise_protein_blastp_comparisons, {}),
+            ("similarity_groups", protein.build_rbh_orthogroup_protein_blastp_comparisons, {}),
+            ("collinear", collinearity.build_orthogroup_collinearity_blocks, {"infer_orthogroups": False}),
+        ]:
+            automatic = builder(records, losatp_threads=1, **options)
+            explicit = builder(records, losatp_threads=1, losatp_bin=str(installed), **options)
             actual = collinearity.convert_collinearity_blocks_to_comparisons(automatic, records=records) if name == "collinear" else automatic.comparisons
             expected = collinearity.convert_collinearity_blocks_to_comparisons(explicit, records=records) if name == "collinear" else explicit.comparisons
             if len(actual) != len(expected) or not all(

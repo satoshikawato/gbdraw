@@ -532,8 +532,8 @@ def losat_takes_genome_scale(
     :data:`GENOME_SCALE_OPTIONS`).
 
     NCBI BLAST+ does; a LOSAT runtime does when its subcommand help lists it.
-    When it does not (released LOSAT v0.1.0), the search keeps the scale of the
-    sequences it reads, and this logs so once per call.
+    When it does not (an older LOSAT such as v0.1.0), the search keeps the scale
+    of the sequences it reads, and this logs so once per call.
     """
 
     spec = losat_program(program)
@@ -545,12 +545,15 @@ def losat_takes_genome_scale(
     flag = re.escape(LOSAT_OPTION_FLAGS[name].search)
     if help_text is not None and re.search(rf"(?m)^\s*{flag}\b", help_text) is not None:
         return True
+    from gbdraw.losat_setup import read_release_lock
+
     logger.warning(
-        "The LOSAT runtime has no -searchsp or -dbsize (LOSAT v0.1.0, which gbdraw setup-losat installs), so these "
-        "%s searches used the scale of the sequences they searched, not one scale per genome: E-values of cropped, "
-        "windowed, multi-record or multi-file genomes differ from the web app's. One scale per genome needs a newer "
-        "LOSAT than v0.1.0, or NCBI BLAST+ given with --ncbi_blast_bin.",
+        "The LOSAT runtime has no -searchsp or -dbsize (an older LOSAT such as v0.1.0), so these %s searches used "
+        "the scale of the sequences they searched, not one scale per genome: E-values of cropped, windowed, "
+        "multi-record or multi-file genomes differ from the web app's. One scale per genome needs a LOSAT that has "
+        "them, such as LOSAT v%s, which gbdraw setup-losat installs, or NCBI BLAST+ given with --ncbi_blast_bin.",
         spec.name.upper(),
+        read_release_lock()["version"],
     )
     return False
 

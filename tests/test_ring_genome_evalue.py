@@ -18,6 +18,7 @@ from gbdraw.api import CircularDiagramOptions, CircularDiagramRequest, LosatSear
 from gbdraw.api.request_render import plan_circular_request
 from gbdraw.api.requests import GenBankInputSource, RecordCardinality
 from gbdraw.comparisons.losat_jobs import LOSAT_SEARCH_SPACE_LIMIT, nucleotide_losat_cache_key, sha256_text
+from gbdraw.losat_setup import read_release_lock
 
 pytestmark = pytest.mark.circular
 
@@ -205,7 +206,8 @@ def test_a_losat_without_searchsp_searches_as_before_and_warns(
         plan = _plan([reference], [[_fasta(tmp_path / "ring.fasta", "RINGA")]])
 
     assert len(helps) == 1
-    assert "has no -searchsp or -dbsize (LOSAT v0.1.0" in caplog.text
+    assert "has no -searchsp or -dbsize (an older LOSAT such as v0.1.0)" in caplog.text
+    assert f"such as LOSAT v{read_release_lock()['version']}, which gbdraw setup-losat installs" in caplog.text
     (search,) = ring_searches
     assert search["options"].searchsp is None
     (entry,) = plan.losat_cache_entries

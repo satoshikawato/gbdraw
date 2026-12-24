@@ -50,8 +50,8 @@ files, gets the web app's raw-cache key; other FASTA layouts and GenBank or
 DDBJ files give the same rows under a different key. Precomputed rings read
 exported rows (`--conservation_blast`).
 The web app can run all three LOSAT program families. The web app offers the
-LOSATN task `dc-megablast`; a native runtime that does not list that task (the
-released LOSAT 0.1.0) stops before searching. Threaded browser search requires cross-origin
+LOSATN task `dc-megablast`; a native runtime that does not list that task (an
+older LOSAT such as 0.1.0) stops before searching. Threaded browser search requires cross-origin
 isolation. In the browser, `dc-megablast` runs only with threaded LOSAT; **Serial**
 execution, or a page without cross-origin isolation, stops before searching.
 
@@ -188,9 +188,10 @@ windows. When two genome lengths multiplied are past the largest search space
 LOSAT reads (9,223,372,036,854,775,807, reached by two genomes of about 3 Gb),
 that pair is searched with LOSAT's own search space for each file, and a
 warning names the pair's files. A LOSAT
-without `-searchsp` (v0.1.0, which `gbdraw setup-losat` installs) makes the CLI
-search with the scale of the searched sequences and say so in a warning; one
-scale per genome needs a newer LOSAT or NCBI BLAST+.
+without `-searchsp` (an older LOSAT such as v0.1.0) makes the CLI search with
+the scale of the searched sequences and say so in a warning; one scale per
+genome needs a LOSAT that has it, such as the one `gbdraw setup-losat` installs,
+or NCBI BLAST+.
 
 Circular similarity rings use the same scale. The reference genome is the
 files of the drawn records and each ring's genome is the files of that ring
@@ -220,7 +221,7 @@ database size is passed, and those figures, raw cache keys, and Sessions are as
 before; LOSAT then counts its own database, so these E-values can differ
 slightly from those of the same genomes drawn cropped or in windows. Reading the
 proteins of records that are not drawn takes extra time. A LOSAT without
-`-dbsize` (v0.1.0) makes the CLI search with the old scale and say so in a
+`-dbsize` (an older LOSAT such as v0.1.0) makes the CLI search with the old scale and say so in a
 warning. Run Info states these scales.
 
 In the Web app, a Similarity group name or description stays with the exact set

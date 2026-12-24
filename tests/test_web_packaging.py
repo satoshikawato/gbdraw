@@ -28,6 +28,7 @@ from PIL import Image
 from tests.utils.web_markup import read_english_index
 from tools import test_data
 
+from gbdraw.losat_setup import read_release_lock
 from gbdraw.render.interactive_svg import enrich_svg
 from gbdraw.session_io import (
     CURRENT_SESSION_VERSION,
@@ -1733,7 +1734,9 @@ def test_losat_installation_ownership_is_split_between_conda_and_pypi() -> None:
     pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     install_guide = (REPO_ROOT / "docs" / "INSTALL.md").read_text(encoding="utf-8")
 
-    assert re.search(r"^\s+- losat ==0\.1\.0\s*$", meta_yaml, re.MULTILINE)
+    # The recipe cannot read the lock, so it names the lock's version.
+    version = re.escape(read_release_lock()["version"])
+    assert re.search(rf"^\s+- losat =={version}\s*$", meta_yaml, re.MULTILINE)
     assert re.search(r"^\s+- losat --version\s*$", meta_yaml, re.MULTILINE)
     assert "losat" not in pyproject.split("[project.urls]", 1)[0].lower()
     assert "gbdraw setup-losat" in install_guide
