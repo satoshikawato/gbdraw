@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any, Literal, Mapping, Sequence
+from typing import Any, Literal, Mapping, Sequence, TypedDict
 
 from .parsing import (
     SHARED_SLOT_PARAM_KEYS,
@@ -128,6 +128,21 @@ _TICK_LABEL_LAYOUT_VALUES = {
     "label_only",
 }
 DEFAULT_TICK_LABEL_LAYOUT = "label_out_tick_in"
+
+
+class CircularTickLabelLayoutByFeaturePlace(TypedDict):
+    """The tick label layout of a ticks row that names none, by its place in the stack relative to the first
+    features row: ``before`` it (outside the features) the labels stand outside, next to their ticks and away from
+    the features; ``after`` it, the preset's own ticks row (labels inside, ticks outward)."""
+
+    before: str
+    after: str
+
+
+_TICK_LABEL_LAYOUT_BY_FEATURE_PLACE: CircularTickLabelLayoutByFeaturePlace = {
+    "before": "label_out_tick_in",
+    "after": "label_in_tick_out",
+}
 _SIDE_VALUES = {"inside", "outside", "overlay"}
 # The side a features row draws on for each lane direction; a split row lies on the Axis.
 _FEATURE_SIDE_BY_LANE: Mapping[str, str] = MappingProxyType({"inside": "inside", "outside": "outside", "split": "overlay"})
@@ -307,6 +322,14 @@ def tick_label_layout_from_sides(label_side: object, tick_side: object) -> str:
     return DEFAULT_TICK_LABEL_LAYOUT
 
 
+def circular_tick_label_layout_for_place(slot_index: int, feature_index: int | None) -> str:
+    """The layout a ticks row that names none is drawn with, by its place before or after the features row."""
+
+    if feature_index is None:
+        return DEFAULT_TICK_LABEL_LAYOUT
+    return _TICK_LABEL_LAYOUT_BY_FEATURE_PLACE["before" if slot_index < feature_index else "after"]
+
+
 def _normalize_feature_lane(raw: object) -> str:
     lane = str(raw).strip().lower()
     if lane not in _FEATURE_LANE_VALUES:
@@ -322,7 +345,7 @@ def circular_feature_side_for_lane(raw_lane: object) -> str | None:
     return _FEATURE_SIDE_BY_LANE.get(str(raw_lane).strip().lower())
 
 
-def circular_feature_placement_as_stated(
+def _feature_placement_as_stated(
     side: str | None,
     params: Mapping[str, object],
 ) -> tuple[str | None, dict[str, object]]:
@@ -675,6 +698,48 @@ def circular_track_slots_with_axis_side(
     ]
 
 
+def circular_track_slots_as_written(
+    slots: Sequence[CircularTrackSlot | str],
+    axis_index: int | None,
+) -> list[CircularTrackSlot | str]:
+    """The slots a request is written with: each row states the placement it is drawn with, as the Web writes it.
+
+    With an Axis index every row states the side of its place (``circular_track_slots_with_axis_side``). Without
+    one, a features row that states its lane or its side states both, and the other rows keep their side, since the
+    track type places them when the drawing is made. A ticks row that names no layout states the layout of its
+    place by the features row. A list with rows given as text, or with rows the Axis index conflicts with, is kept
+    as stated for the drawing's check to read or refuse.
+    """
+
+    rows = [slot for slot in slots if isinstance(slot, CircularTrackSlot)]
+    if len(rows) != len(slots):
+        return list(slots)
+    if axis_index is not None:
+        try:
+            rows = circular_track_slots_with_axis_side(rows, axis_index)
+        except ValueError:
+            return list(slots)
+    feature_index = next(
+        (index for index, slot in enumerate(rows) if slot.enabled and _normalize_renderer(str(slot.renderer)) == "features"),
+        None,
+    )
+    written: list[CircularTrackSlot | str] = []
+    for index, slot in enumerate(rows):
+        renderer = _normalize_renderer(str(slot.renderer))
+        params = dict(slot.params or {})
+        if renderer == "features":
+            side, params = _feature_placement_as_stated(
+                None if slot.side is None else str(slot.side).strip().lower(), params
+            )
+            slot = replace(slot, side=side)
+        elif renderer == "ticks" and "tick_label_layout" not in params:
+            params["tick_label_layout"] = circular_tick_label_layout_for_place(
+                index, feature_index if slot.enabled else None
+            )
+        written.append(replace(slot, params=params))
+    return written
+
+
 def _reject_retired_tick_params(params: Mapping[str, object]) -> None:
     lowered_keys = {str(key).strip().lower() for key in params}
     if "axis" in lowered_keys:
@@ -993,8 +1058,9 @@ __all__ = [
     "NormalizedCircularTrackSlot",
     "CONSERVATION_CIRCULAR_TRACK_RENDERERS",
     "SUPPORTED_CIRCULAR_TRACK_RENDERERS",
-    "circular_feature_placement_as_stated",
     "circular_feature_side_for_lane",
+    "circular_track_slots_as_written",
+    "circular_tick_label_layout_for_place",
     "circular_track_slots_with_axis_side",
     "circular_track_slots_from_order",
     "default_circular_track_slots",

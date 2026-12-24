@@ -962,17 +962,17 @@ const assertPendingCardNamesFileCardOnly = async (cliSource, label, slot, stored
   }
 }
 
-// A command's features row that states only its lane (or only its side) publishes as its Gallery entry: the CLI
-// writes the row with both, as the Web writes it, so the rebuilt request is the committed one.
+// A command with an Axis index publishes as its Gallery entry: the CLI writes each row with the side and the tick
+// layout it is drawn with, as the Web writes it, so the rebuilt request is the committed one.
 {
-  const directory = await makeTempDir('gbdraw-gallery-cli-feature-lane-');
-  for (const [name, slot, side, lane] of [
-    ['split', 'features:features@lane_direction=split', 'overlay', 'split'],
-    ['inside', 'features:features@lane_direction=inside', 'inside', 'inside']
+  const directory = await makeTempDir('gbdraw-gallery-cli-axis-placement-');
+  for (const [name, slots, side, lane] of [
+    ['split', ['features:features@lane_direction=split', 'gc_content:gc_content', 'ticks:ticks'], 'overlay', 'split'],
+    ['inside', ['features:features@lane_direction=inside', 'ticks:ticks'], 'inside', 'inside']
   ]) {
     const file = path.join(directory, `${name}.gbdraw`);
     execFileSync('python', ['-m', 'gbdraw.cli', 'circular', '--gbk', 'tests/test_inputs/NC_001416.gb',
-      '--circular_track_slot', slot, '--circular_track_slot', 'ticks:ticks',
+      '--circular_track_axis_index', '0', ...slots.flatMap((slot) => ['--circular_track_slot', slot]),
       '-o', path.join(directory, name), '-f', 'interactive_svg', '--session_output', file],
     { env: { ...process.env, PYTHONPATH: process.cwd() }, stdio: 'pipe', timeout: 1_800_000 });
     const source = await loadSessionFile(file);

@@ -1834,6 +1834,53 @@ def test_circular_features_slot_states_side_and_lane_together(
     assert (slot["side"], slot["params"]) == (expected_side, expected_params)
 
 
+@pytest.mark.parametrize(
+    ("axis_index", "renderers", "expected"),
+    [
+        # The Axis index gives every row its side; a split features row lies on the Axis.
+        (
+            0,
+            ("features", "gc_content", "ticks"),
+            [("overlay", "split"), ("inside", None), ("inside", "label_in_tick_out")],
+        ),
+        # A ticks row before the features row takes the layout of its place.
+        (1, ("ticks", "features"), [("outside", "label_out_tick_in"), ("inside", "inside")]),
+        # With no features row a ticks row that names no layout states the default one.
+        (0, ("gc_content", "ticks"), [("inside", None), ("inside", "label_out_tick_in")]),
+    ],
+)
+def test_circular_slots_state_the_placement_of_their_axis_index(
+    axis_index: int,
+    renderers: tuple[str, ...],
+    expected: list[tuple[str, str | None]],
+) -> None:
+    # A request with an Axis index is written with the side of each row and the tick layout it is drawn with, as
+    # the Web writes it, so the Session of a command publishes as the Web's request of the same drawing.
+    record = SeqRecord(Seq("ATGC"), id="record", annotations={"molecule_type": "DNA"})
+    slots = tuple(
+        CircularTrackSlot(
+            id=renderer,
+            renderer=renderer,
+            params={"lane_direction": "split"} if renderer == "features" and axis_index == 0 else {},
+        )
+        for renderer in renderers
+    )
+    encoded = encode_canonical_request(
+        CircularDiagramRequest(
+            records=(RecordInput(source=InMemoryRecordSource(record)),),
+            options=CircularDiagramOptions(
+                tracks=CircularTrackOptions(circular_track_slots=slots, circular_track_axis_index=axis_index),
+            ),
+        )
+    )
+
+    written = encoded.payload["diagramOptions"]["tracks"]["circularTrackSlots"]
+    assert [
+        (slot["side"], slot["params"].get("lane_direction", slot["params"].get("tick_label_layout")))
+        for slot in written
+    ] == expected
+
+
 @pytest.mark.parametrize("mode", ["circular", "linear"])
 def test_spanning_annotation_slot_round_trips_with_to_slot(tmp_path: Path, mode: str) -> None:
     record = SeqRecord(Seq("ATGC"), id="record", annotations={"molecule_type": "DNA"})

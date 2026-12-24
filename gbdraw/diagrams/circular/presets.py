@@ -14,11 +14,14 @@ from ...auto_sizes import circular_track_width_px, one_circle_track_ratio_factor
 from ...canvas import CircularCanvasGeometry
 from ...config.models import CircularCanvasConfig, GbdrawConfig
 from ...tracks.circular import (
+    CircularTickLabelLayoutByFeaturePlace,
     CircularTrackSlot,
     NUMERIC_CIRCULAR_TRACK_RENDERERS,
     SUPPORTED_CIRCULAR_TRACK_RENDERERS,
+    _TICK_LABEL_LAYOUT_BY_FEATURE_PLACE,
     _internal_circular_track_slot,
     circular_feature_side_for_lane,
+    circular_tick_label_layout_for_place,
     circular_track_slots_with_axis_side,
     tick_label_layout_from_sides,
     tick_sides_for_tick_label_layout,
@@ -110,21 +113,6 @@ _FEATURE_LANE_DIRECTION_BY_PRESET: dict[CircularTrackPreset, CircularFeatureLane
 }
 _PRESET_BY_FEATURE_LANE_DIRECTION: dict[str, CircularTrackPreset] = {
     direction: preset for preset, direction in _FEATURE_LANE_DIRECTION_BY_PRESET.items()
-}
-
-
-class CircularTickLabelLayoutByFeaturePlace(TypedDict):
-    """The tick label layout of a ticks row that names none, by its place in the stack relative to the first
-    features row: ``before`` it (outside the features) the labels stand outside, next to their ticks and away from
-    the features; ``after`` it, the preset's own ticks row (labels inside, ticks outward)."""
-
-    before: str
-    after: str
-
-
-_TICK_LABEL_LAYOUT_BY_FEATURE_PLACE: CircularTickLabelLayoutByFeaturePlace = {
-    "before": "label_out_tick_in",
-    "after": "label_in_tick_out",
 }
 
 
@@ -645,8 +633,7 @@ def circular_track_slots_from_preset_order(
         )
         if renderer == "ticks" and feature_index is not None and "tick_label_layout" not in (slot.params or {}):
             # A ticks row that names no layout takes the layout of its place by the features row (OV-3189).
-            by_place = _TICK_LABEL_LAYOUT_BY_FEATURE_PLACE
-            layout = by_place["before"] if index < feature_index else by_place["after"]
+            layout = circular_tick_label_layout_for_place(index, feature_index)
             overlaid = replace(overlaid, params={**overlaid.params, "tick_label_layout": layout})
         layout_slots.append(overlaid)
         inside = str(overlaid.side or "inside").strip().lower() == "inside"
