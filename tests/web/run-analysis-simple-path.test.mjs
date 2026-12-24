@@ -270,6 +270,9 @@ const {
   resolveLinearComparisonPlan
 } = await import('../../gbdraw/web/js/services/linear-comparisons.js');
 const { cardRecordFacts } = await import('../../gbdraw/web/js/services/linear-card-windows.js');
+const { nucleotideLosatArgs } = await import('../../gbdraw/web/js/services/linear-sources.js');
+const { sha256Hex, textToBytes } = await import('../../gbdraw/web/js/services/byte-utils.js');
+const { NUCLEOTIDE_LOSAT_CACHE_SCHEMA } = await import('../../gbdraw/web/js/contracts/schema.generated.js');
 const {
   applyEditorStateData,
   applyFeatureStateData,
@@ -3364,22 +3367,62 @@ test('neutral conservation replay delegates lazy resources to the shared reader'
     // OV-3326: a TLOSATX Gencode that is not an NCBI table LOSAT reads stops Generate before any search, and the
     // Generation Error panel names the card, its field and the tables.
     let searches = 0;
+    /** @type {{ cacheMetadata: Record<string, any> }[]} */
+    const searchedJobs = [];
     globalThis.__GBDRAW_LOSAT_EXECUTOR__ = async (jobs) => {
       searches += jobs.length;
+      searchedJobs.push(...jobs);
       return jobs.map((job) => ({ cacheKey: job.cacheKey, text: '' }));
     };
     state.activeDrawing().losatProgram.value = 'tblastx';
     state.losatCache.value = new Map();
+    const tlosatxPlan = () => resolveLinearComparisonPlan({
+      plan: state.activeDrawing().linearComparisonPlan, sequences: state.activeDrawing().linearSeqs, layout: [],
+      losatProgram: 'tblastx', blastpMode: state.activeDrawing().losat.blastp.mode
+    });
     // OV-4660: 32 too, which NCBI BLAST+ and LOSAT's command line refuse, as a Session saved by an older gbdraw holds
-    // it. A search's stored result is found by its arguments, which carry the code, so the refusal comes first.
+    // it, with the result of its searches. A search's stored result is found by its arguments, which carry the code,
+    // so the refusal comes first. Generate at 11 plans the same searches; each one's stored result, its code 11 read
+    // as 32, goes under the key Generate's owners build for it (`nucleotideLosatArgs` for the arguments,
+    // `buildLosatCachePayload` and the one SHA-256 owner for the key), so a refusal placed after the stored-result
+    // lookup would draw from those results instead.
+    state.activeDrawing().linearSeqs[2].losat_gencode = 11;
+    await runner.runAnalysis(tlosatxPlan());
+    /** @param {Record<string, any>} metadata */
+    const rawCacheKey = async (metadata) => sha256Hex(textToBytes(JSON.stringify(buildLosatCachePayload(metadata))));
+    /** @param {readonly string[]} args @param {string} flag */
+    const argOf = (args, flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null);
+    let storedReads = 0;
+    const storedAt32 = new Map();
+    // Each search of this drawing is one pair (one source job, whose metadata is its pair's).
+    for (const { cacheMetadata } of searchedJobs) {
+      /** @param {string} flag */
+      const readAt32 = (flag) => (argOf(cacheMetadata.args, flag) === '11' ? 32 : Number(argOf(cacheMetadata.args, flag)));
+      const args = nucleotideLosatArgs({
+        program: 'tblastx', task: '', gencodes: () => [readAt32('--query-gencode'), readAt32('--db-gencode')],
+        searchSpace: argOf(cacheMetadata.args, '--searchsp')
+      });
+      const entry = {
+        schema: NUCLEOTIDE_LOSAT_CACHE_SCHEMA, kind: 'raw-losat', identityKind: 'nucleotide', text: '',
+        program: 'tblastx', outfmt: cacheMetadata.outfmt, args,
+        ...(cacheMetadata.searchContext ? { searchContext: cacheMetadata.searchContext } : {}),
+        queryCanonicalHash: cacheMetadata.queryCanonicalHash, subjectCanonicalHash: cacheMetadata.subjectCanonicalHash,
+        runtime: { source: 'wasm', version: LOSAT_WASM_BUILD.version }
+      };
+      storedAt32.set(await rawCacheKey({ ...cacheMetadata, args }), new Proxy(entry, {
+        get: (target, field) => { storedReads += 1; return Reflect.get(target, field); }
+      }));
+    }
+    assert.ok([...storedAt32.values()].some(({ args }) => args.includes('32')), 'a stored search at 32');
+    storedReads = 0;
+    state.losatCache.value = storedAt32;
+    searches = 0;
     for (const code of [7, 32]) {
       state.activeDrawing().linearSeqs[2].losat_gencode = code;
       state.errorLog.value = null;
-      assert.equal((await runner.runAnalysis(resolveLinearComparisonPlan({
-        plan: state.activeDrawing().linearComparisonPlan, sequences: state.activeDrawing().linearSeqs, layout: [],
-        losatProgram: 'tblastx', blastpMode: state.activeDrawing().losat.blastp.mode
-      }))).status, 'error', String(code));
+      assert.equal((await runner.runAnalysis(tlosatxPlan())).status, 'error', String(code));
       assert.equal(searches, 0);
+      assert.equal(storedReads, 0, `${code}: no stored result is read`);
       assert.equal(state.errorLog.value?.code, 'COMPARISON_INPUT');
       assert.match(state.errorLog.value?.summary, /Sequence 3\. Field: LOSAT Gencode\./);
       assert.match(state.errorLog.value?.summary, /Genetic codes LOSAT reads: 1–6, 9–16, 21–31, 33\./);

@@ -1242,11 +1242,15 @@ so a ring result saved before is searched again at the next Generate.
 
 A TLOSATX genetic code (a record's, a ring's, or the Reference's) must be one
 of the NCBI tables LOSAT reads: 1–6, 9–16, 21–31, or 33. gbdraw 0.14.5 and
-older stored any positive integer. gbdraw refuses a Session or request that
-holds another code before any search, naming the field: `gbdraw render
---session` and `render_session()` refuse it, and the Web app loads it but its
-Generate refuses it before reusing a saved result. Change the code and run the
-comparison again.
+older stored any positive integer. Every entry that starts a search refuses
+another code before the search, naming the field: the command-line options
+and records or conservation tables, the Python API, the CLI replay of a
+Session 27–30 (which has no `renderRequest`, so `gbdraw circular --session`
+and `gbdraw linear --session` run its searches again), and Web Generate,
+before it reuses a saved result. The Web app loads such a Session. A
+`renderRequest` holds no TLOSATX code, so `gbdraw render --session`,
+`render_session()`, and `--session` on a Session that has one run no search
+and draw the saved rows. Change the code and run the comparison again.
 
 Pairwise hit limits, Similarity-group member limits, and Collinear block
 settings are derived options. Changing one recomputes the affected derived
