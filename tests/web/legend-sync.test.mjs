@@ -1361,6 +1361,8 @@ const mockLegendEntry = (caption, color, x) => {
     const state = {
       svgContainer: ref({ querySelector: () => svg }),
       legendEntries: ref([{ caption, color: '#112233' }]),
+      deletedLegendEntries: ref([]),
+      originalLegendOrder: ref([caption]),
       legendStrokeOverrides: {},
       featureStrokeOverrides: {},
       extractedFeatures: ref([])

@@ -34,6 +34,7 @@ import {
   getAllFeatureLegendGroups,
   legendRowKeys,
   ownLegendColor,
+  pythonLegendRows,
   recordedLegendOrder,
   rekeyLegendRecords,
   resultLegendRows,
@@ -54,7 +55,7 @@ import {
   setLegendColor
 } from '../../services/drawing/paint.js';
 /** @import { KeptLegendRow, LegendRow } from '../../services/drawing/paint.js' */
-import { diffLegendIntents, legendRowRules, legendRowRulesByKey, otherFeatureRowKey, rulesOfLegendRow } from '../../services/specific-color-rules.js';
+import { diffLegendIntents, legendRowEditKeys, legendRowRules, legendRowRulesByKey, otherFeatureRowKey, rulesOfLegendRow } from '../../services/specific-color-rules.js';
 import { rekeyLegendRowIds } from '../../services/legend-draft-rows.js';
 import { displayedDrawnState, displayedLegendRowContext } from '../../services/feature-visibility.js';
 import { computed } from '../../utils/reactivity.js';
@@ -67,6 +68,31 @@ const normalizedColor = (value) => {
 
 /** @param {EntryRecord | null | undefined} entry */
 const legendCaption = (entry) => String(entry?.caption || '').trim();
+
+// The deletes and the Legend colors that land on each row of a Result, as the executor lands them
+// (`legendRowEditKeys`, D-73, D-76): the compile's fills are those of rows not deleted (`styledRow`).
+/**
+ * @param {SVGSVGElement} svg @param {readonly PythonLegendKey[]} deletedKeys The deleted keys of Python's rows.
+ * @param {Readonly<Record<string, string>>} overrides The drawing's `legendColorOverrides`.
+ */
+const landedRowEdits = (svg, deletedKeys, overrides) => {
+  const rows = pythonLegendRows(svg);
+  const deleted = new Set(deletedKeys);
+  return {
+    deletedOn: legendRowEditKeys(rows, deletedKeys),
+    colorOn: legendRowEditKeys(rows, Object.keys(overrides).filter((key) => !deleted.has(/** @type {PythonLegendKey} */ (key))))
+  };
+};
+// The rows of `inherit` and the keys of every Legend color that lands on one of them (`legendRowEditKeys`, D-73).
+/**
+ * @param {SVGSVGElement | null} svg @param {Readonly<Record<string, string>>} overrides
+ * @param {readonly PythonLegendKey[]} inherit
+ * @returns {PythonLegendKey[]}
+ */
+const inheritedColorKeys = (svg, overrides, inherit) => {
+  const colorOn = legendRowEditKeys(pythonLegendRows(svg), Object.keys(overrides));
+  return inherit.flatMap((key) => [key, ...(colorOn.get(key) || [])]);
+};
 
 // Python's swatch of a row it drew (OV-1725): a Legend color edit keeps it as a record (`pythonColor`); a swatch
 // that shows the user's color `own` without one shows the edit (a Result saved before the records): null.
@@ -906,7 +932,7 @@ export const createLegendEntryActions = ({
     const rows = resultLegendRows(svg);
     if (!rows) return null;
     const known = new Set(inventory);
-    const deletedKeys = new Set(deleted.map(legendEntryKey).filter((key) => known.has(key)));
+    const { deletedOn, colorOn } = landedRowEdits(svg, deleted.map(legendEntryKey).filter((key) => known.has(key)), overrides);
     const hiddenKeys = new Set(hidden);
     /** @param {(entry: EntryRecord) => boolean} test */
     const intentEntry = (test) => entries.find(test) || dormant.find(test);
@@ -950,8 +976,8 @@ export const createLegendEntryActions = ({
         if (!named && !asShown) return;
       } else {
         const key = named ? legendEntryKey(named) : row.key;
-        swatches.set(key, pythonSwatch(row, ownLegendColor(key, { python: true, overrides })));
-        if (!asShown && deletedKeys.has(key)) return;
+        swatches.set(key, pythonSwatch(row, ownLegendColor((colorOn.get(key) || [key])[0], { python: true, overrides })));
+        if (!asShown && deletedOn.has(key)) return;
         // Python drew the row of a hidden track: it stays in the inventory.
         if (!asShown && hiddenKeys.has(key)) {
           generatedCaptions.add(key);
@@ -1211,8 +1237,9 @@ export const createLegendEntryActions = ({
   /** @param {DrawingState} drawing @param {readonly PythonLegendKey[]} keys @param {string} color @param {{ inherit?: readonly PythonLegendKey[] }} [options] */
   const writeLegendRowColor = (drawing, keys, color, { inherit = [] } = {}) => {
     recolorLegendRows(drawing.slices.paint, keys, color, originalLegendOrder.value);
-    // The rows of `inherit` follow their type's default color again: no Legend color of their own.
-    inherit.forEach((key) => setLegendColor(drawing.slices.paint, key, null));
+    // The rows of `inherit` follow their type's default color again: no Legend color lands on them, their own or
+    // their type key's (`legendRowEditKeys`, D-73).
+    inheritedColorKeys(mountedRoot(), drawing.legendColorOverrides, inherit).forEach((key) => setLegendColor(drawing.slices.paint, key, null));
   };
 
   // A Legend row color writes the editor intent only; app/editor-intent.js

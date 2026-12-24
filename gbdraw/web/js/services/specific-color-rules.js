@@ -376,6 +376,24 @@ export const landedLegendRowKeys = (rows, keys) => {
   });
 };
 
+// The keys of the edits of one kind that land on each row (`landedLegendRowKeys`), by the row: the edits a row
+// shows. A key that reads no row stays on itself, as the executor keeps it. The Legend tab reads a row's hidden
+// state, color and stroke through it, as the executor lands them (D-73, D-76).
+/**
+ * @param {ReadonlyMap<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} rows
+ * @param {readonly string[]} keys The keys the edits of one kind name.
+ * @returns {Map<PythonLegendKey, PythonLegendKey[]>} Each row an edit lands on, and the keys of the edits on it (each
+ *   names a row by its key, the cast), in their order.
+ */
+export const legendRowEditKeys = (rows, keys) => {
+  /** @type {Map<PythonLegendKey, PythonLegendKey[]>} */
+  const byRow = new Map();
+  landedLegendRowKeys(rows, keys).forEach((found, at) => (found.length > 0 ? found : [/** @type {PythonLegendKey} */ (keys[at])]).forEach((row) => {
+    byRow.set(row, [...(byRow.get(row) || []), /** @type {PythonLegendKey} */ (keys[at])]);
+  }));
+  return byRow;
+};
+
 // The rows a key reads by its id, else by a drawn name, else by a written name (`resolve_legend_row_key`).
 /**
  * @param {ReadonlyMap<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} rows
