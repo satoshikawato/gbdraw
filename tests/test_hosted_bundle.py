@@ -157,3 +157,34 @@ def test_bundle_index_preloads_every_static_module() -> None:
     head = rendered.split("</head>", 1)[0]
     for path in cloudflare.module_preload_paths(WEB_ROOT):
         assert f'<link rel="modulepreload" href="./{path}">' in head
+
+
+def test_a_bundle_file_over_the_hosts_per_file_limit_fails(tmp_path: Path) -> None:
+    # gbdraw.app's host (Cloudflare Workers static assets) refuses a file over 25 MiB; the deploy failed after merge.
+    cloudflare = _load_cloudflare_module()
+    assert cloudflare.MAX_BUNDLE_FILE_BYTES == 25 * 1024 * 1024 == 26_214_400
+    largest = tmp_path / "wasm" / "losat" / "largest.wasm.gz"
+    largest.parent.mkdir(parents=True)
+    with largest.open("wb") as handle:
+        handle.truncate(cloudflare.MAX_BUNDLE_FILE_BYTES)
+    cloudflare.verify_bundle_file_sizes(tmp_path)
+    over = tmp_path / "wasm" / "losat" / "over.wasm"
+    with over.open("wb") as handle:
+        handle.truncate(cloudflare.MAX_BUNDLE_FILE_BYTES + 1)
+    with pytest.raises(RuntimeError, match=r"wasm/losat/over\.wasm: 26214401 bytes"):
+        cloudflare.verify_bundle_file_sizes(tmp_path)
+
+
+def test_every_file_the_bundle_copies_fits_the_hosts_per_file_limit() -> None:
+    # The bundle leaves out the Gallery outputs kept in the Release (the Worker relays them); every other file of the
+    # Web root is served from the bundle.
+    cloudflare = _load_cloudflare_module()
+    is_release_row = cloudflare._load_gallery_artifact_manifest_module().is_release_row
+    oversized = [
+        f"{path.relative_to(WEB_ROOT).as_posix()}: {path.stat().st_size} bytes"
+        for path in sorted(WEB_ROOT.rglob("*"))
+        if path.is_file()
+        and not is_release_row(path.relative_to(WEB_ROOT).as_posix())
+        and path.stat().st_size > cloudflare.MAX_BUNDLE_FILE_BYTES
+    ]
+    assert oversized == []
