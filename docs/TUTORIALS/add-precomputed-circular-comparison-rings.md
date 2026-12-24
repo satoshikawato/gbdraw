@@ -110,8 +110,10 @@ defaults, so the web figure can differ in those two respects.
 ### Step 4: Generate and read the rings
 
 Select **Generate Diagram**. The filters retain 106 HSPs across the three
-rings. Colors and legend order identify the comparison source; positions
-around the circle are always coordinates on the human subject record.
+rings. The rings share one color, because **Ring colors** is at its
+default, **Same color**; the legend lists them from outer to inner, and
+that order identifies each comparison source. Positions around the circle
+are always coordinates on the human subject record.
 
 ![Human mitochondrial map with three precomputed TLOSATX rings](../images/t-gui-06/04-ring-result.png)
 
