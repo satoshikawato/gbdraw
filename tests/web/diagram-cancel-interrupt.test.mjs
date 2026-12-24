@@ -88,7 +88,7 @@ test('the init message carries an interrupt buffer in memory shared with the Wor
 
 test('a Cancel during a render interrupts Python, keeps the Worker, and the next render waits for its answer', async () => {
   const worker = await warmWorker();
-  const [{ interruptBuffer }] = worker.sent('init');
+  const [{ interruptBuffer, requestSlot }] = worker.sent('init');
   const canceled = runDiagramGeneration(payload('AAAA'));
   await runsSent(worker, 2);
   const { requestId } = latestRun(worker);
@@ -99,6 +99,8 @@ test('a Cancel during a render interrupts Python, keeps the Worker, and the next
   assert.equal(interruptBuffer[0], 2);
   const [cancel] = worker.sent('cancel');
   assert.equal(cancel.through, requestId);
+  // D-81: the slot carries the Cancel's `through`, so a stopped request's end leaves its interrupt to the drain.
+  assert.equal(requestSlot[1], requestId);
   assert.equal(typeof cancel.id, 'string');
 
   const next = runDiagramGeneration(payload('AAAA'));

@@ -18,7 +18,7 @@ const {
   noteDroppedReply,
   cancelDrainReply
 } = await import('../../gbdraw/web/js/workers/diagram-generation-worker.js');
-const { readHeldSegments } = await import('../../gbdraw/web/js/services/diagram-worker-protocol.js');
+const { createWorkerRequestSlot, endWorkerRequest, interruptAllRequests, interruptRunningRequest, readHeldSegments } = await import('../../gbdraw/web/js/services/diagram-worker-protocol.js');
 
 // A resource's cache token is the sha256 hex of its bytes.
 const TOKEN_7 = '7'.repeat(64);
@@ -643,9 +643,106 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
       assert.deepEqual([ruleArgs[0], ruleArgs[1], ruleArgs.at(-2), ruleArgs.at(-1)],
         ['null', '{}', JSON.stringify(storedRows), '{}'], operation);
     }
+
+    // D-81: a stop names one request. With the request slot the page interrupts a request only while the Worker runs
+    // it; the Worker clears that interrupt and Python's cancel flag when the request ends, so none reaches the next
+    // request; a stop that comes after its request ended interrupts nothing and leaves nothing behind; and a full
+    // Cancel that comes while a stopped request runs still reaches every request up to its `through`.
+    replies.length = 0;
+    helperReply = () => 'null';
+    const isolated = new Uint8Array(new SharedArrayBuffer(1));
+    const slot = createWorkerRequestSlot(isolated);
+    self.onmessage({ data: { ...bootMessage('slot', isolated), requestSlot: slot } });
+    await settle();
+    assert.equal(interruptBuffer, isolated);
+    const stop = (requestId) => self.onmessage({ data: { type: 'stop', requestId } });
+    const runReplies = () => replies.filter(({ type }) => type === 'run').map(({ requestId }) => requestId);
+    const clears = () => helperCalls.filter((name) => name === 'clear_web_cancel').length;
+    // Each render: the request the slot names and the interrupt it starts with.
+    const renders = [];
+    let duringRender = () => {};
+    wrapperReply = () => {
+      renders.push([Atomics.load(slot, 0), isolated[0]]);
+      const action = duringRender;
+      duringRender = () => {};
+      action();
+      return { error: { code: 'INPUT_INVALID', operation: 'generate', stage: 'render' } };
+    };
+    // A run stopped before it started is skipped.
+    run(30);
+    stop(30);
+    await settle();
+    assert.deepEqual([runReplies(), renders], [[], []], 'a run stopped before it started is skipped');
+    // A stop while the run renders: its reply is dropped, and the run after it starts with the interrupt cleared.
+    const clearsBefore = clears();
+    duringRender = () => {
+      assert.equal(interruptRunningRequest(slot, isolated, 31), true);
+      stop(31);
+    };
+    run(31);
+    run(32);
+    await settle();
+    assert.deepEqual(runReplies(), [32]);
+    assert.deepEqual(renders, [[31, 0], [32, 0]], 'the stop of 31 never reaches 32');
+    assert.equal(clears(), clearsBefore + 1, 'the stopped run\'s end clears Python\'s cancel flag');
+    assert.deepEqual([Atomics.load(slot, 0), isolated[0]], [0, 0]);
+    // A stop that comes after its run ended, also while another run renders, interrupts nothing; page request IDs
+    // never recur, so a run that reuses the ID shows that the late stop left nothing behind in the Worker.
+    replies.length = 0;
+    renders.length = 0;
+    run(33);
+    await settle();
+    assert.equal(interruptRunningRequest(slot, isolated, 33), false);
+    stop(33);
+    duringRender = () => { assert.equal(interruptRunningRequest(slot, isolated, 33), false); };
+    run(34);
+    await settle();
+    run(33);
+    await settle();
+    assert.deepEqual(runReplies(), [33, 34, 33], 'a late stop keeps nothing');
+    assert.deepEqual(renders, [[33, 0], [34, 0], [33, 0]]);
+    assert.equal(clears(), clearsBefore + 1);
+    // A full Cancel (the page's drainWorker) while a stopped run renders: the stopped run's end leaves the interrupt
+    // and the cancel flag to the Cancel's drain, so the run after it, up to `through`, is interrupted too.
+    replies.length = 0;
+    renders.length = 0;
+    duringRender = () => {
+      assert.equal(interruptRunningRequest(slot, isolated, 35), true);
+      stop(35);
+      interruptAllRequests(slot, isolated, 36);
+      self.onmessage({ data: { type: 'cancel', id: 'cancel-after-stop', through: 36 } });
+    };
+    run(35);
+    run(36);
+    await settle();
+    assert.deepEqual(runReplies(), []);
+    assert.deepEqual(renders, [[35, 0], [36, 2]], 'the full Cancel\'s interrupt reaches the run after the stopped one');
+    assert.deepEqual(replies.filter(({ type }) => type === 'cancel').map(({ id }) => id), ['cancel-after-stop']);
+    assert.deepEqual([isolated[0], clears()], [0, clearsBefore + 2], 'only the drain clears them');
+    wrapperReply = null;
   } finally {
     globalThis.fetch = originalFetch;
     delete globalThis.__FAKE_LOAD_PYODIDE__;
+  }
+}
+
+// D-81: a full Cancel the page writes while the Worker clears a stopped request's interrupt and cancel flag is kept:
+// its interrupt is written again, so it still reaches the requests up to its `through`; one written before the end
+// keeps both, and with none the end clears them.
+{
+  for (const cancel of ['none', 'before the end', 'while the flag is cleared']) {
+    const buffer = new Uint8Array(new SharedArrayBuffer(1));
+    const slot = createWorkerRequestSlot(buffer);
+    Atomics.store(slot, 0, 7);
+    assert.equal(interruptRunningRequest(slot, buffer, 7), true);
+    if (cancel === 'before the end') interruptAllRequests(slot, buffer, 8);
+    let cleared = 0;
+    endWorkerRequest(slot, buffer, 7, () => {
+      cleared += 1;
+      if (cancel === 'while the flag is cleared') interruptAllRequests(slot, buffer, 8);
+    });
+    assert.deepEqual([buffer[0], cleared], { none: [0, 1], 'before the end': [2, 0], 'while the flag is cleared': [2, 1] }[cancel], cancel);
+    assert.equal(Atomics.load(slot, 0), 0);
   }
 }
 

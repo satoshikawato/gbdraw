@@ -33,10 +33,11 @@ let requestSlot = null;
 // The last request ID a Cancel named (DiagramWorkerCancelMessage): no reply of
 // a request up to it is posted.
 let canceledThrough = 0;
-// The requests a stop named (DiagramWorkerStopMessage) that have not ended: none runs or posts a reply.
-/** @type {Set<number>} */
-const stoppedRequests = new Set();
-const isCanceled = (requestId) => typeof requestId === 'number' && (requestId <= canceledThrough || stoppedRequests.has(requestId));
+// The requests with an ID that this Worker has queued and not ended, each with whether a stop named it
+// (DiagramWorkerStopMessage): a stopped one does not run or post a reply. A stop of a request that ended keeps nothing.
+/** @type {Map<number, boolean>} */
+const queuedRequests = new Map();
+const isCanceled = (requestId) => typeof requestId === 'number' && (requestId <= canceledThrough || queuedRequests.get(requestId) === true);
 const sendAuxiliaryResult = async (type, requestId, result) => {
   if (isCanceled(requestId)) return;
   let wholeReply = false;
@@ -1943,9 +1944,6 @@ const handleWorkerMessage = async (data) => {
     if (type !== 'run') {
       throw new Error(`Unsupported diagram generation worker message type '${type || '(blank)'}'.`);
     }
-    // A run stopped before it started (D-81).
-    if (stoppedRequests.has(requestId)) return;
-
     emitTestLifecycle(
       data.testLifecycleEnabled,
       requestId,
@@ -2026,17 +2024,20 @@ const drainCancel = (id) => {
 
 /**
  * A request between its begin and end in the request slot (D-81): a stop the page writes while it runs reaches it
- * alone; its end clears that interrupt and Python's cancel flag before the next request.
- * @param {{ requestId?: unknown }} data
+ * alone; its end clears that interrupt and Python's cancel flag before the next request, unless a full Cancel covers it.
+ * @param {{ requestId: number }} data
  */
 const handleNamedRequest = async (data) => {
-  const requestId = Number(data.requestId) || 0;
+  const { requestId } = data;
   beginWorkerRequest(requestSlot, requestId);
   try {
-    await handleWorkerMessage(data);
+    // A request stopped before it started is skipped (D-81).
+    if (!queuedRequests.get(requestId)) await handleWorkerMessage(data);
   } finally {
-    if (endWorkerRequest(requestSlot, interruptBuffer, requestId) && runtime) callJsonHelper(runtime.pyodide, 'clear_web_cancel', []);
-    stoppedRequests.delete(requestId);
+    endWorkerRequest(requestSlot, interruptBuffer, requestId, () => {
+      if (runtime) callJsonHelper(runtime.pyodide, 'clear_web_cancel', []);
+    });
+    queuedRequests.delete(requestId);
   }
 };
 
@@ -2061,9 +2062,15 @@ self.onmessage = (event) => {
     return;
   }
   if (data.type === 'stop') {
-    stoppedRequests.add(Number(data.requestId));
+    const requestId = Number(data.requestId);
+    if (queuedRequests.has(requestId)) queuedRequests.set(requestId, true);
     return;
   }
-  enqueue(() => (typeof data.requestId === 'number' ? handleNamedRequest(data) : handleWorkerMessage(data)));
+  if (typeof data.requestId === 'number') {
+    queuedRequests.set(data.requestId, false);
+    enqueue(() => handleNamedRequest(data));
+  } else {
+    enqueue(() => handleWorkerMessage(data));
+  }
   enqueue(settleHeap);
 };

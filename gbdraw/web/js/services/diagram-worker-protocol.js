@@ -76,15 +76,29 @@ export const DIAGRAM_WORKER_INTERRUPT_SIGNAL = 2;
  * @typedef {{ type: 'stop', requestId: number }} DiagramWorkerStopMessage
  */
 
-// The request slot (index 0, in memory the page shares with the Worker): the ID of the request the Worker runs, 0
+// The request slot, in memory the page shares with the Worker. Index 0: the ID of the request the Worker runs, 0
 // between requests, and minus that ID while the page writes the interrupt that stops it. The page interrupts a request
 // only through a compare-and-swap on its own ID, so a stop that comes after its request ended interrupts nothing; the
-// Worker, at the request's end, waits out the page's write and clears what it wrote.
+// Worker, at the request's end, waits out the page's write and clears what it wrote. Index 1: the `through` of the
+// last full Cancel (DiagramWorkerCancelMessage), written before its interrupt: the interrupt of a request it covers is
+// the Cancel's, which its drain clears.
+const RUNNING = 0;
+const CANCELED_THROUGH = 1;
 
 /** The request slot of a new Worker; null where no interrupt buffer exists. @param {Uint8Array | null} interruptBuffer */
 export const createWorkerRequestSlot = (interruptBuffer) => (
-  interruptBuffer ? new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)) : null
+  interruptBuffer ? new Int32Array(new SharedArrayBuffer(2 * Int32Array.BYTES_PER_ELEMENT)) : null
 );
+
+/**
+ * The page's half of a full Cancel (D7): interrupt the request the Worker runs and, through the slot, every request up
+ * to `through`, until the Cancel's drain.
+ * @param {Int32Array | null} slot @param {Uint8Array} interruptBuffer @param {number} through
+ */
+export const interruptAllRequests = (slot, interruptBuffer, through) => {
+  if (slot) Atomics.store(slot, CANCELED_THROUGH, through);
+  Atomics.store(interruptBuffer, 0, DIAGRAM_WORKER_INTERRUPT_SIGNAL);
+};
 
 /**
  * The page's half: interrupt request `requestId` if the Worker runs it now, and nothing else.
@@ -92,29 +106,34 @@ export const createWorkerRequestSlot = (interruptBuffer) => (
  * @returns {boolean} Whether it was interrupted.
  */
 export const interruptRunningRequest = (slot, interruptBuffer, requestId) => {
-  if (Atomics.compareExchange(slot, 0, requestId, -requestId) !== requestId) return false;
+  if (Atomics.compareExchange(slot, RUNNING, requestId, -requestId) !== requestId) return false;
   Atomics.store(interruptBuffer, 0, DIAGRAM_WORKER_INTERRUPT_SIGNAL);
-  Atomics.store(slot, 0, 0);
-  Atomics.notify(slot, 0);
+  Atomics.store(slot, RUNNING, 0);
+  Atomics.notify(slot, RUNNING);
   return true;
 };
 
 /** The Worker's half, before a request runs: name it in the slot. @param {Int32Array | null} slot @param {number} requestId */
 export const beginWorkerRequest = (slot, requestId) => {
-  if (slot) Atomics.store(slot, 0, requestId);
+  if (slot) Atomics.store(slot, RUNNING, requestId);
 };
 
 /**
- * The Worker's half, once a request ended: free the slot. When the page interrupted the request, wait until its write
- * of the interrupt is done, so it cannot reach the next request, and clear it.
+ * The Worker's half, once a request ended: free the slot. When the page interrupted the request alone, wait until its
+ * write of the interrupt is done, then clear it and Python's cancel flag (`clearCancelFlag`), so it cannot reach the
+ * next request. A full Cancel that covers the request keeps both for its drain, also one written while they are
+ * cleared: its interrupt is written again.
  * @param {Int32Array | null} slot @param {Uint8Array | null} interruptBuffer @param {number} requestId
- * @returns {boolean} Whether the page interrupted it (the caller clears Python's cancel flag).
+ * @param {() => void} clearCancelFlag
  */
-export const endWorkerRequest = (slot, interruptBuffer, requestId) => {
-  if (!slot || !interruptBuffer || Atomics.compareExchange(slot, 0, requestId, 0) === requestId) return false;
-  Atomics.wait(slot, 0, -requestId);
+export const endWorkerRequest = (slot, interruptBuffer, requestId, clearCancelFlag) => {
+  if (!slot || !interruptBuffer || Atomics.compareExchange(slot, RUNNING, requestId, 0) === requestId) return;
+  Atomics.wait(slot, RUNNING, -requestId);
+  const canceled = () => Atomics.load(slot, CANCELED_THROUGH) >= requestId;
+  if (canceled()) return;
   Atomics.store(interruptBuffer, 0, 0);
-  return true;
+  clearCancelFlag();
+  if (canceled()) Atomics.store(interruptBuffer, 0, DIAGRAM_WORKER_INTERRUPT_SIGNAL);
 };
 
 export const DIAGRAM_HELPER_OPERATIONS = Object.freeze({

@@ -327,6 +327,22 @@ const diagramProgressMessage = ({ stage = '', step, total, label } = {}) => {
     ? t('Preparing diagram runtime (first use): step {step} of {total}, {label}...', { step, total, label: tm(label) })
     : tm(message);
 };
+
+/**
+ * The Worker work a Cancel stops. A run in its entry owns no Worker work yet (D-79, OV-4652): the rerender it waited
+ * for is stale now, so its own render stops, alone, and the edits' Worker work goes on (D-81). Otherwise every Worker
+ * request stops (`cancelDiagramGeneration`).
+ * @param {GenerateEntryWait} entryWait
+ * @param {AbortController | null} rerenderStop The stop of the running rerender's render; a stop of a render that ended
+ *   does nothing.
+ * @returns {boolean} Whether there was anything to cancel.
+ */
+const stopCanceledWorkerWork = (entryWait, rerenderStop) => {
+  if (!entryWait.cancel()) return cancelDiagramGeneration();
+  rerenderStop?.abort();
+  return true;
+};
+
 /**
  * Generate's entry (D-79, OV-4652): its steps from setting `processing` until it starts Worker work of its own. In
  * them Generate sends nothing to the diagram Worker; it waits for the work of others: a label rerender running, the
@@ -6565,11 +6581,7 @@ export const createRunAnalysis = ({
     if (processing.value) {
       processingStatus.value = t('Canceling generation...');
     }
-    // A run in its entry owns no Worker work yet (D-79, OV-4652).
-    if (!entryWait.cancel()) return cancelDiagramGeneration();
-    // The rerender it waited for is stale now: its own render stops, alone, and the edits' Worker work goes on (D-81).
-    reflowRenderStop?.abort();
-    return true;
+    return stopCanceledWorkerWork(entryWait, reflowRenderStop);
   };
 
   // A reflow keeps the Result it draws, so the preview binder reports a forced
@@ -6677,14 +6689,13 @@ export const createRunAnalysis = ({
       const { canonical, drawnPaint, rules: candidateRules } = paint;
       /** @type {TimingEntry[]} */
       const timingEntries = [];
-      const renderStop = new AbortController();
-      reflowRenderStop = renderStop;
+      reflowRenderStop = new AbortController();
       const execution = await executeShownDrawingCandidate(drawing, {
         canonical,
         decorationContinuity,
         mode: canonical.renderRequest.mode,
         kind: 'reflow',
-        signal: renderStop.signal,
+        signal: reflowRenderStop.signal,
         // Nor is a Result whose editor intent changed while it ran (any value the request read): an Undo asks for
         // no rerender when the shown Result draws what it restores, so this one runs again (OV-3845, OV-4000). A
         // record rotation or an alignment Apply does not ask: History refuses an Undo while it runs, and an edit

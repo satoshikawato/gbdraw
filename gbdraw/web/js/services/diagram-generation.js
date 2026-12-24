@@ -5,8 +5,8 @@ import { normalizeUserFacingError, OUT_OF_MEMORY_CODE } from '../utils/error-nor
 import { validateWebRuntimeCapabilities, DiagramRuntimeCompatibilityError } from './runtime-capabilities.js';
 import {
   DIAGRAM_HELPER_OPERATION_NAMES,
-  DIAGRAM_WORKER_INTERRUPT_SIGNAL,
   createWorkerRequestSlot,
+  interruptAllRequests,
   interruptRunningRequest,
   stagedHelperReferences,
   readFeatureCatalogRevision,
@@ -774,9 +774,10 @@ const drainWorker = (currentWorker, buffer) => {
   currentWorker.addEventListener('message', handleMessage);
   currentWorker.addEventListener('error', terminate);
   drainState = { waiters, finish };
-  Atomics.store(buffer, 0, DIAGRAM_WORKER_INTERRUPT_SIGNAL);
+  const through = nextRequestId - 1;
+  interruptAllRequests(workerRequestSlot, buffer, through);
   /** @type {DiagramWorkerCancelMessage} */
-  const message = { type: 'cancel', id, through: nextRequestId - 1 };
+  const message = { type: 'cancel', id, through };
   currentWorker.postMessage(message);
 };
 
@@ -940,15 +941,16 @@ const stopGenerateRequest = (request) => {
 };
 
 /**
- * Take the one running Generate request: its promise settles through `request.resolve` and `request.reject`.
- * `signal` stops it alone (`stopGenerateRequest`).
- * @param {number} requestId
+ * Take the one running Generate request, with the next request ID; null while one runs. Its promise settles through
+ * `request.resolve` and `request.reject`; `signal` stops it alone (`stopGenerateRequest`).
  * @param {AbortSignal | null} signal
- * @returns {{ request: GenerateRequest, promise: Promise<GenerationResponse> }}
+ * @returns {{ request: GenerateRequest, promise: Promise<GenerationResponse> } | null}
  */
-const startGenerateRequest = (requestId, signal) => {
+const startGenerateRequest = (signal) => {
+  if (activeRequest) return null;
   /** @type {GenerateRequest} */
-  const request = { requestId, settled: false, cleanup: null, resolve: () => {}, reject: () => {} };
+  const request = { requestId: nextRequestId, settled: false, cleanup: null, resolve: () => {}, reject: () => {} };
+  nextRequestId += 1;
   /** @type {Promise<GenerationResponse>} */
   const promise = new Promise((resolve, reject) => {
     request.resolve = resolve;
@@ -972,13 +974,10 @@ const startGenerateRequest = (requestId, signal) => {
  * @returns {Promise<GenerationResponse>}
  */
 export const runDiagramGeneration = (payload = {}, { onProgress = null, held = NOTHING_HELD, drawingId = null, signal = null } = {}) => {
-  if (activeRequest) {
-    return Promise.reject(new Error('A diagram generation request is already running.'));
-  }
-
-  const requestId = nextRequestId;
-  nextRequestId += 1;
-  const { request, promise } = startGenerateRequest(requestId, signal);
+  const started = startGenerateRequest(signal);
+  if (!started) return Promise.reject(new Error('A diagram generation request is already running.'));
+  const { request, promise } = started;
+  const { requestId } = request;
   /** @param {string} stage @param {RuntimePreparationStep | { notice: LabelCapacityNotice } | null} [detail] */
   const reportProgress = (stage, detail = null) => {
     if (!request.settled && activeRequest === request && typeof onProgress === 'function') {
