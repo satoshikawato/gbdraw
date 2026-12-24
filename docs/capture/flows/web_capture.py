@@ -265,6 +265,26 @@ CIRCULAR_ADD_ZONE_NAMES = {
 }
 
 
+# The name (its visible label) of the Linear Add files zone of each input type.
+LINEAR_ADD_ZONE_NAMES = {
+    "gb": "Add GenBank/DDBJ files",
+    "gff": "Add GFF3 and FASTA files",
+    "fasta": "Add FASTA files",
+}
+
+
+def linear_file_add_input(page: Page, slot: str = "gb") -> Locator:
+    """Return the file input of the Linear Add files zone below the File list.
+
+    It is found by the zone's accessible name for the input type `slot` ("gb",
+    "gff" or "fasta"), as the Circular zone is. One `set_input_files` call with
+    all files makes one File card per file, in the given order.
+    """
+
+    zone = page.get_by_role("button", name=LINEAR_ADD_ZONE_NAMES[slot], exact=True, include_hidden=True)
+    return zone.locator("input[type=file]").first
+
+
 def circular_file_input(page: Page, slot: str = "gb") -> Locator:
     """Return the file input that chooses File 1's file of `slot` ("gb", "gff" or "fasta").
 

@@ -202,7 +202,7 @@
     },
     {
       "title": "Add the other four clusters, one at a time",
-      "body": "Click Add sequence, upload the next file into the new File slot, and fill in its Organism / strain and Subtitle / title before you add the next one. Keep this order: the comparison links adjacent rows.",
+      "body": "In the Add GenBank/DDBJ files zone below the File list, choose the next file; it becomes the next File card. Fill in its Organism / strain and Subtitle / title before you add the next one. Keep this order: the comparison links adjacent rows.",
       "table": {
         "columns": [
           "File",
@@ -284,8 +284,8 @@
           "dataDependent": true,
           "media": {
             "src": "./media/BGC0000708-BGC0000713/manual-03-01-file5-defaults.webp",
-            "alt": "File 5 card with BGC0000713.gbk loaded, its Organism / strain and Subtitle / title filled, and the Add sequence button below it.",
-            "caption": "The last file, BGC0000713.gbk, in File 5. Add sequence adds the next slot."
+            "alt": "File 5 card with BGC0000713.gbk loaded, its Organism / strain and Subtitle / title filled, and the Add GenBank/DDBJ files zone below it.",
+            "caption": "The last file, BGC0000713.gbk, in File 5. The Add GenBank/DDBJ files zone below the File cards adds the next file."
           },
           "capture": {
             "source": "webapp",
@@ -298,7 +298,7 @@
             "actions": [
               {
                 "type": "evaluate",
-                "script": "const app = window.__GBDRAW_APP__; app.sidebarWidth = 420; const card = document.querySelector('section[aria-label=\"Linear input file 5\"]'); const fold = card?.querySelector(':scope > [data-linear-source-fold]'); const header = fold?.querySelector(':scope > summary'); const uploader = fold?.querySelector(':scope > .space-y-2'); const names = fold?.querySelector(':scope > [data-linear-record-names]'); if (!card || !header || !uploader || !names) throw new Error('BGC File 5 card was not found.'); header.setAttribute('data-capture', 'bgc-file5-header'); uploader.setAttribute('data-capture', 'bgc-file5-upload'); names.setAttribute('data-capture', 'bgc-file5-names'); const add = document.querySelector('button[aria-label=\"Add sequence\"]'); if (!add) throw new Error('Add sequence was not found.'); add.setAttribute('data-capture', 'bgc-add-sequence'); card.scrollIntoView({ block: 'center' });"
+                "script": "const app = window.__GBDRAW_APP__; app.sidebarWidth = 420; const card = document.querySelector('section[aria-label=\"Linear input file 5\"]'); const fold = card?.querySelector(':scope > [data-linear-source-fold]'); const header = fold?.querySelector(':scope > summary'); const uploader = fold?.querySelector(':scope > .space-y-2'); const names = fold?.querySelector(':scope > [data-linear-record-names]'); if (!card || !header || !uploader || !names) throw new Error('BGC File 5 card was not found.'); header.setAttribute('data-capture', 'bgc-file5-header'); uploader.setAttribute('data-capture', 'bgc-file5-upload'); names.setAttribute('data-capture', 'bgc-file5-names'); const add = document.querySelector('[data-linear-file-add]'); if (!add) throw new Error('The Add files zone was not found.'); add.setAttribute('data-capture', 'bgc-add-sequence'); card.scrollIntoView({ block: 'center' });"
               },
               {
                 "type": "wait",
@@ -327,7 +327,7 @@
               "BGC0000713.gbk",
               "Organism / strain",
               "Subtitle / title",
-              "Add sequence"
+              "Add GenBank/DDBJ files"
             ],
             "visibleControls": [
               {

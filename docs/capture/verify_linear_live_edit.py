@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "docs" / "capture"))
 from config import FIRST_LINEAR_LABEL_RULE_PATH, GENERATION_TIMEOUT_MS  # noqa: E402
 from flows.web_capture import (  # noqa: E402
+    linear_file_add_input,
     assert_fixture_identity,
     fit_complete_preview,
     generate_and_wait_for_result,
@@ -142,9 +143,7 @@ def main():
             expect(length).to_have_value("auto")
             page.get_by_label("Default font size", exact=True).fill("24")
             titles.click()
-            page.get_by_role("button", name="Add sequence", exact=True).click()
-            for i, path in enumerate(paths, 1):
-                page.get_by_test_id(f"linear-genbank-{i}").set_input_files(path)
+            linear_file_add_input(page).set_input_files(list(paths))
             page.get_by_label("Advanced comparison and layout", exact=True).click()
             rows = page.get_by_label("Arrange in rows", exact=True)
             rows.check()
