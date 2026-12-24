@@ -3,6 +3,7 @@ import { normalizeSpecificRule } from '../services/specific-color-rules.js';
 import { featureIdentityKey, featureIdentityKeyOf, parseFeatureIdentityKey } from '../services/feature-placement.js';
 import { diagnosticError, normalizeUserFacingError } from '../utils/error-normalization.js';
 import { toRaw } from '../utils/vue-raw.js';
+import { normalizeTsvCell } from '../utils/tsv-cell.js';
 import { appliedFeatureColors } from '../utils/color-utils.js';
 import { featureVisibilityRows, numberedFeatureVisibilityRules } from '../services/feature-visibility.js';
 import {
@@ -244,13 +245,15 @@ const createVisibilityVerdict = ({ visibilityRules: rules }) => {
   };
 };
 
-// Each rule by its key, as the request writes it (`normalizeSpecificRule`: a missing field is empty).
+// Each rule by its key, with the cells Generate's writer writes (`serializeSpecificRules`: a tab or line break inside a
+// cell is a space, a missing field is empty), so Python judges the line Generate reads (OV-4720). The key is the
+// rule's own, so the matches stay found by the rule as the editor holds it.
 /**
  * @param {readonly Partial<SpecificColorRule>[]} rules
  * @returns {Map<string, ColorRuleCondition>}
  */
 const colorRuleConditions = (rules) => new Map(rules.map((rule) => [ruleKey(rule), {
-  feat: rule.feat ?? '', qual: rule.qual ?? '', val: rule.val ?? '' }]));
+  feat: normalizeTsvCell(rule.feat), qual: normalizeTsvCell(rule.qual), val: normalizeTsvCell(rule.val) }]));
 
 /**
  * @typedef {object} RulePreparationOptions

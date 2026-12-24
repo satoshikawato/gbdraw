@@ -2402,6 +2402,28 @@ test('a pattern added in the editor that Python refuses names no file line (OV-4
   assert.deepEqual([s.state.errorLog.value?.code, s.state.errorLog.value?.context?.row, s.state.manualSpecificRules.length],
     ['REGEX_SYNTAX', undefined, 1]);
 }));
+// What Generate makes of the Specific colors text its writer wrote: the number of rules its reader reads (null for no
+// table), or the text of its refusal; with `product`, the number of those rules a CDS with that product matches.
+/** @param {string} text @param {string | null} [product] @returns {Promise<number | string | null>} */
+const generateRead = async (text, product = null) => JSON.parse(await evaluatePython(`
+import json, os, tempfile
+from types import SimpleNamespace
+from gbdraw.features.colors import build_specific_color_rules
+from gbdraw.features.selector_values import iter_specific_color_rules
+from gbdraw.io.colors import read_color_table
+text, product = payload
+handle, path = tempfile.mkstemp(suffix='.tsv')
+with os.fdopen(handle, 'w', encoding='utf-8') as out:
+    out.write(text)
+try:
+    table = read_color_table(path)
+    rules = None if table is None else build_specific_color_rules(table)
+    feature = SimpleNamespace(type='CDS', qualifiers={'product': [product]})
+    result = json.dumps(None if rules is None else len(rules) if product is None
+                        else len(list(iter_specific_color_rules(feature, rules, 'record-1', selector=None, instance=None))))
+except Exception as exc:
+    result = json.dumps(str(exc))
+`, [text, product]));
 // OV-4648: Generate writes a rule whose type starts with `#` as a line its reader takes for a comment, so it draws no
 // rule from it and refuses nothing; the editor check judges that row the same way, also when its pattern is one Python
 // refuses: it colors no feature, so the editor asks whether to add a rule the figure does not show.
@@ -2412,19 +2434,7 @@ test('a rule whose type starts with # is a comment to the editor check, as to Ge
   await s.actions.addSpecificRule();
   assert.deepEqual([s.state.errorLog.value?.code ?? null, asked, s.state.manualSpecificRules.map((rule) => rule.feat)],
     [null, ['Color Rule Not Shown'], ['#x']], 'the editor check refuses nothing, the rule colors nothing, and the row is added');
-  const generated = JSON.parse(await evaluatePython(`
-import json, os, tempfile
-from gbdraw.features.colors import build_specific_color_rules
-from gbdraw.io.colors import read_color_table
-handle, path = tempfile.mkstemp(suffix='.tsv')
-with os.fdopen(handle, 'w', encoding='utf-8') as out:
-    out.write(payload)
-try:
-    table = read_color_table(path)
-    result = json.dumps(None if table is None else len(build_specific_color_rules(table)))
-except Exception as exc:
-    result = json.dumps(str(exc))
-`, serializeSpecificRules(s.state.manualSpecificRules)));
+  const generated = await generateRead(serializeSpecificRules(s.state.manualSpecificRules));
   assert.ok(generated === null || generated === 0, `Generate draws no rule and refuses nothing either (${generated})`);
 }));
 // OV-4649: Generate's reader skips a line whose first two cells are `feature_type` and `qualifier_key` as the header,
@@ -2437,20 +2447,35 @@ test('a rule written as the header line is no rule to the editor check, as to Ge
   await s.actions.addSpecificRule();
   assert.deepEqual([s.state.errorLog.value?.code ?? null, asked, s.state.manualSpecificRules.map((rule) => rule.feat)],
     [null, ['Color Rule Not Shown'], ['feature_type']], 'the editor check refuses nothing, the rule colors nothing, and the row is added');
-  const generated = JSON.parse(await evaluatePython(`
-import json, os, tempfile
-from gbdraw.features.colors import build_specific_color_rules
-from gbdraw.io.colors import read_color_table
-handle, path = tempfile.mkstemp(suffix='.tsv')
-with os.fdopen(handle, 'w', encoding='utf-8') as out:
-    out.write(payload)
-try:
-    table = read_color_table(path)
-    result = json.dumps(None if table is None else len(build_specific_color_rules(table)))
-except Exception as exc:
-    result = json.dumps(str(exc))
-`, serializeSpecificRules(s.state.manualSpecificRules)));
+  const generated = await generateRead(serializeSpecificRules(s.state.manualSpecificRules));
   assert.ok(generated === null || generated === 0, `Generate draws no rule and refuses nothing either (${generated})`);
+}));
+// OV-4649 with a tab inside a cell (review r6, R6-1): Generate's writer writes the tab as a space, so the line is no
+// header line and Generate refuses its pattern; the editor check judges the cells the writer writes, and refuses it too.
+for (const [feat, qual] of [['feature_type\tqualifier_key', 'x'], ['feature_type', 'qualifier_key\tx']]) {
+  test(`a rule whose cells hold the header cells and a tab is refused by the editor check, as by Generate (${JSON.stringify([feat, qual])})`, () => withDocument(async () => {
+    const s = setup(catalogRulesAsWorker);
+    const rule = { feat, qual, val: '(', color: '#ff0000', cap: '' };
+    Object.assign(s.state.newSpecRule, rule);
+    await s.actions.addSpecificRule();
+    assert.deepEqual([s.state.errorLog.value?.code, s.state.manualSpecificRules.length], ['REGEX_SYNTAX', 0]);
+    const generated = await generateRead(serializeSpecificRules([rule]));
+    assert.match(String(generated), /^Invalid regex in specific color table at row 1/);
+  }));
+}
+// OV-4720: Generate's writer writes a tab inside a pattern as a space, so Generate colors a feature whose product holds
+// the space; the editor check judges the written pattern, so the rule colors that feature and the editor asks nothing.
+test('a pattern with a tab inside matches what Generate matches with the written space (OV-4720)', () => withDocument(async () => {
+  const asked = [];
+  const s = setup(catalogRulesAsWorker, { askChoice: async (request) => { asked.push(request.title); return 'anyway'; } });
+  s.state.extractedFeatures.value = [...s.state.extractedFeatures.value, { type: 'CDS', svg_id: 'c', record_key: 'record-1',
+    biological_feature_id: 'c', qualifiers: { product: ['NA DH'] } }];
+  Object.assign(s.state.newSpecRule, { feat: 'CDS', qual: 'product', val: 'NA\tDH', color: '#ff0000', cap: '' });
+  await s.actions.addSpecificRule();
+  assert.deepEqual([s.state.errorLog.value?.code ?? null, asked, s.state.manualSpecificRules.map((rule) => rule.val)],
+    [null, [], ['NA\tDH']], 'the editor check matches the feature, so the row is added without a question');
+  assert.equal(await generateRead(serializeSpecificRules(s.state.manualSpecificRules), 'NA DH'), 1,
+    'Generate colors the same feature');
 }));
 
 test('a rules file after a preset adds its rows after the preset rows, and Remove gives the preset rows back (D-21)', async () => {
