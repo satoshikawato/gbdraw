@@ -7127,15 +7127,29 @@ const namedCardRecordsConfig = (cardOfRecord, grouping, storedConfig) => {
 };
 
 /**
+ * The file a Session resource holds some records of (OV-4329): each view of the resource carries the IDs of the
+ * file's records that the stored records reading it name, which the next Generate writes again on the records that
+ * read it (`sessionResourceSourceRecordIds`).
+ * @param {SessionResourceTable} sessionResourceTable
+ * @param {readonly ProjectionRecordView[]} records
+ */
+const holdStoredSourceRecordIds = (sessionResourceTable, records) => {
+  records.forEach(({ source, sourceRecordIds }) => sourceRecordIds && storedRecordSourceResourceIds(source)
+    .forEach((resourceId) => resourceId && holdSessionResourceSourceRecordIds(sessionResourceTable, resourceId, sourceRecordIds)));
+};
+
+/**
  * The records of a request the projection reads, with the rows a Linear request's records take (`storedLinearRecordRows`)
  * and, for a row its tokens list out of record order, each cell's place in it (`storedLinearCellPlaces`): each window
- * of a record drawn in several takes its place as its `column` (OV-3313 review 2 H1).
+ * of a record drawn in several takes its place as its `column` (OV-3313 review 2 H1). With the Session's resource
+ * table, its resources keep the IDs of the file's records the records name (`holdStoredSourceRecordIds`).
  * @param {{ mode: string, records?: unknown, layout?: { multiRecordPositions?: unknown } | null }} renderRequest
  * @param {StoredLeafReadings} readings
+ * @param {SessionResourceTable | null} sessionResourceTable
  * @returns {{ storedRows: ReturnType<typeof storedLinearRecordRows>, cellPlaces: ReturnType<typeof storedLinearCellPlaces>,
  *   sourceRecords: ProjectionRecordView[] }}
  */
-const placedProjectionRecords = (renderRequest, readings) => {
+const placedProjectionRecords = (renderRequest, readings, sessionResourceTable) => {
   /** @type {ProjectionRecordView[]} */
   const records = Array.isArray(renderRequest.records) ? renderRequest.records : [];
   const storedRows = storedLinearRecordRows(records, renderRequest.layout?.multiRecordPositions, readings);
@@ -7144,6 +7158,7 @@ const placedProjectionRecords = (renderRequest, readings) => {
     const columns = cellPlaces?.windowColumns[index];
     return columns ? { ...record, windows: record.windows.map((window, at) => ({ ...window, column: columns[at] })) } : record;
   });
+  if (sessionResourceTable) holdStoredSourceRecordIds(sessionResourceTable, sourceRecords);
   return { storedRows, cellPlaces, sourceRecords };
 };
 
@@ -7178,7 +7193,7 @@ export const projectCanonicalSessionRequest = ({
   if (!['circular', 'linear'].includes(renderRequest.mode)) {
     throw new Error('Unsupported canonical renderRequest mode.');
   }
-  const { storedRows, cellPlaces, sourceRecords } = placedProjectionRecords(renderRequest, leafReadings);
+  const { storedRows, cellPlaces, sourceRecords } = placedProjectionRecords(renderRequest, leafReadings, sessionResourceTable);
   sourceRecords.forEach((record) => canonicalRecordDisplay(record.display));
   if (!Array.isArray(renderRequest.diagramOptions?.featurePlacements)) {
     throw new Error('Canonical featurePlacements must be an array.');
@@ -7336,12 +7351,6 @@ export const projectCanonicalSessionRequest = ({
         );
       }
     : null;
-  // The file a resource holds some records of (OV-4329): its views carry the IDs of the file's records, which the
-  // next Generate writes again on the records that read them (`sessionResourceSourceRecordIds`).
-  if (sessionResourceTable) {
-    sourceRecords.forEach(({ source, sourceRecordIds }) => sourceRecordIds && storedRecordSourceResourceIds(source)
-      .forEach((resourceId) => resourceId && holdSessionResourceSourceRecordIds(sessionResourceTable, resourceId, sourceRecordIds)));
-  }
   /** @type {readonly unknown[]} */
   const savedLinearRecordMetadata = Array.isArray(webMetadata.linearRecordMetadata)
     ? webMetadata.linearRecordMetadata
