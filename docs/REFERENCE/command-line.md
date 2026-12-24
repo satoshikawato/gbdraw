@@ -19,23 +19,24 @@ This page documents current command semantics.
 
 ## Install native LOSAT
 
-`gbdraw setup-losat` explicitly downloads the pinned official LOSAT v0.1.0
-archive for Linux x64, Windows x64, macOS arm64, or macOS x64. A 64-bit Python
-is required; Intel Python running under Rosetta selects the x64 asset.
-Linux requires glibc 2.34 or newer.
-Linux/Windows ARM64 and musl/Alpine are not supported. The minimum OS versions
+`gbdraw setup-losat` explicitly downloads the pinned official LOSAT v0.2.0
+archive for Linux x64, Linux arm64, Windows x64, macOS arm64, or macOS x64. A
+64-bit Python is required; Intel Python running under Rosetta selects the x64
+asset. Linux requires glibc 2.34 or newer.
+Windows ARM64 and musl/Alpine are not supported. The minimum OS versions
 are not final until the release has been tested on each platform. gbdraw does
 not claim signing or notarization.
 
-gbdraw ships a lock file that pins the published v0.1.0 source commit and the
+gbdraw ships a lock file that pins the release's source commit and the
 archive and binary hashes for each target. Setup verifies the archive SHA-256 before reading its
 members, accepts only the expected release contents, verifies the binary hash
-and `--version`, then atomically installs it. It keeps the executable named `LOSAT`
-(`LOSAT.exe` on Windows). The cache locations are:
+and `--version`, then atomically installs it. It keeps the executable named `losat`
+(`losat.exe` on Windows). The cache locations, with `<version>` the pinned
+version, are:
 
-- Linux: `$XDG_CACHE_HOME/gbdraw/losat/0.1.0/<target>` (default `~/.cache`).
-- macOS: `~/Library/Caches/gbdraw/losat/0.1.0/<target>`.
-- Windows: `%LOCALAPPDATA%/gbdraw/losat/0.1.0/<target>`.
+- Linux: `$XDG_CACHE_HOME/gbdraw/losat/<version>/<target>` (default `~/.cache`).
+- macOS: `~/Library/Caches/gbdraw/losat/<version>/<target>`.
+- Windows: `%LOCALAPPDATA%/gbdraw/losat/<version>/<target>`.
 
 Searches never download. Automatic native selection uses this order:
 
@@ -62,7 +63,7 @@ gbdraw never treats an interrupted temporary download as an installation.
 Later setup runs and searches reuse a valid cache offline. `INSTALL.json` records the URL,
 version, target, source commit, archive hash and binary hash.
 
-Every native LOSAT executable must support CLI v2, the released v0.1.0
+Every native LOSAT executable must support CLI v2, the NCBI BLAST+
 spelling (`-query_gencode`, `-db_gencode`, `-max_hsps`, `-max_target_seqs`,
 and `-num_threads`).
 

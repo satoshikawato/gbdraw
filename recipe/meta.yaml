@@ -26,7 +26,7 @@ requirements:
     - cairosvg
     - bcbio-gff ==0.7.1
     - tomli
-    - losat ==0.1.0
+    - losat ==0.2.0
 
 test:
   imports:

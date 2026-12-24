@@ -608,7 +608,7 @@ def _native_search(program: str, query: str, subject: str, options, *, threads: 
 @pytest.mark.linear
 def test_native_losat_records_its_runtime_identity(native_losat: dict[str, object]) -> None:
     assert native_losat["kind"] == "losat"
-    assert native_losat["version"] == "0.1.0"
+    assert native_losat["version"] == losat_setup_module.read_release_lock()["version"]
     assert native_losat["program"] == "tblastx"
 
 

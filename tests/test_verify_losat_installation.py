@@ -1,5 +1,6 @@
 import ctypes
 import errno
+import json
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -71,6 +72,20 @@ def test_extracted_source_identity_requires_declared_commit(tmp_path: Path) -> N
     assert acceptance.source_identity(source, sha) == sha
     with pytest.raises(ValueError, match="--losat-source-sha"):
         acceptance.source_identity(source, None)
+
+
+def test_release_smoke_is_the_contract_blastp_case(tmp_path: Path) -> None:
+    # The release contract lists one smoke case per program (LOSAT v0.2.0 docs/release/v0.2.0_rc_contract.json).
+    version = acceptance.setup.read_release_lock()["version"]
+    blastp = {"program": "blastp", "case_id": "pairwise_default_serial", "query": "q.faa", "subject": "s.faa",
+              "expected_output_sha256": "f" * 64}
+    contract = tmp_path / f"docs/release/v{version}_rc_contract.json"
+    contract.parent.mkdir(parents=True)
+    contract.write_text(json.dumps({"smoke": [{"program": "blastn", "case_id": "n"}, blastp]}))
+    assert acceptance.release_smoke(tmp_path, version) == blastp
+    contract.write_text(json.dumps({"smoke": [{"program": "blastn", "case_id": "n"}]}))
+    with pytest.raises(ValueError, match="0 BLASTP smoke cases"):
+        acceptance.release_smoke(tmp_path, version)
 
 
 def test_conda_prepare_uses_running_prefix_without_setup(

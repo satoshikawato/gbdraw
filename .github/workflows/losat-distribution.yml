@@ -26,6 +26,7 @@ jobs:
           import json, os
           rows = [
               dict(id="linux-x64", runner="ubuntu-24.04", architecture="x64", execution_mode="native"),
+              dict(id="linux-arm64", runner="ubuntu-24.04-arm", architecture="arm64", execution_mode="native"),
               dict(id="windows-x64", runner="windows-2025", architecture="x64", execution_mode="native"),
               dict(id="macos-arm64", runner="macos-15", architecture="arm64", execution_mode="native"),
               dict(id="macos-x64", runner="macos-15-intel", architecture="x64", execution_mode="native"),

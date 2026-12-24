@@ -1,0 +1,234 @@
+{
+  "artifact": {
+    "archive_format": "tar.gz",
+    "build_command": "cargo build --release --bin losat --locked",
+    "features": "default",
+    "filename": "LOSAT-0.2.0-x86_64-unknown-linux-gnu.tar.gz",
+    "kind": "native",
+    "target": "x86_64-unknown-linux-gnu"
+  },
+  "binary": {
+    "architecture": "x86_64",
+    "filename": "losat",
+    "sha256": "f637ef0afb78e89e69f95a98138c10fda3e573bae40571e989bac2ca324c7da9",
+    "size": 42926912,
+    "version": "losat 0.2.0"
+  },
+  "binary_hash_policy": {
+    "candidate_artifact_hashes": "generated and verified for the exact RC workflow outputs",
+    "cross_runner_binary_equality_required": false,
+    "historical_certification_hashes": "retained as certification provenance only; they are not cross-runner reproducibility gates"
+  },
+  "candidate_sha": "51cf52336a9fa553bf4d92ef23f6cec1701364ce",
+  "certification_binary_reference": {
+    "role": "historical certification provenance; not a cross-runner equality gate",
+    "same_bytes_in_this_build": false,
+    "sha256": "058587655963bf1eb253f232fdb5553819105646c0d1c50bbece96e410446819"
+  },
+  "certification_lineage": {
+    "candidate_sha": "2e965cc30df9d7bc944bb10618d8032cdf92d185",
+    "candidate_sha_note": "must equal the commit every run of certification_set used (C), except set J, the promotion PR's ci.yml run and set I (see the last three sentences); 40 lowercase hex digits when filled. Every other GitHub run is dispatched on a branch whose head is C: cert/<first 9 hex of C>, or dev while dev's head is C; the merge commit M of the promotion PR has C's tree (git diff --quiet C M), and R is main's head after the last pull request that changes no runtime input merges into main: M plus such commits. Set J (memory and speed) was measured on the native build of 6739af03d37a9740ea42a2982b300db51807a5f5 and not run again on C: C differs from that commit only in LOSAT/tests and one changelog entry, and C's native build has the same SHA-256, b8a7d84e7ab00dba2127c445ccf4d81a779395793689ea6ffd69262af0675111. The promotion PR's ci.yml run (set H, and the regressions job of set F) is a pull_request run on the branch promote/2026-12-20, whose head 06ca4c932fcec713200dd170c1ae2bc5790910a8 is C plus one merge of main and has C's tree (git diff --quiet C 06ca4c932f exits 0). Set I (release-readiness-v020.yml) is dispatched on main at R, which may differ from C only outside the runtime inputs (git diff --quiet C R over runtime_input_paths, less runtime_input_excludes, exits 0).",
+    "local_evidence": {
+      "A": {
+        "evidence_manifest": "docs/evidence/release_v020/A/MANIFEST.tsv",
+        "evidence_sha256": "3391645723a512cb1450634237425f59aa8fbc33e762d8fc539cb3f7a4213175",
+        "name": "integrated_runtime",
+        "tool": "LOSAT/tests/certify_integrated_runtime_v010.py"
+      },
+      "D": {
+        "evidence_manifest": "docs/evidence/release_v020/D/MANIFEST.tsv",
+        "evidence_sha256": "1fd203c434278c70fed7ae84d748505515c77551e476b101a294847bb0061b95",
+        "name": "oracle_rerun_subject",
+        "tool": "docs/evidence/losat_web_e2a/run_oracle.py + check_losat.py"
+      },
+      "E": {
+        "evidence_manifest": "docs/evidence/release_v020/E/MANIFEST.tsv",
+        "evidence_sha256": "832ca25ed4b0e569796915404f786166ab28634037148beae3b29f1d1ab06a7f",
+        "name": "oracle_rerun_db",
+        "tool": "LOSAT/tests/db_search_fixtures.py freeze + check"
+      }
+    },
+    "rerun_reason": "LOSAT/src changed in more than 4,500 commits since the v0.1.0 certification, so every LOSAT-side result is re-run on the candidate commit C, except set J (memory and speed), measured on a native build with C's SHA-256, and the promotion PR's ci.yml run (set H, and the regressions job of set F), run on the promotion branch's head, which has C's tree, and set I, run on R, whose runtime inputs are C's (see candidate_sha_note).",
+    "rerun_required": true,
+    "reused_ncbi_records": [
+      "LOSAT/tests/ncbi_platform_variance_v011.json",
+      "LOSAT/tests/outfmt0_manifest.tsv",
+      "LOSAT/tests/db_search_manifest",
+      "LOSAT/tests/blastn_parity_manifest.tsv",
+      "LOSAT/tests/blastp_v010_parity_manifest.tsv",
+      "LOSAT/tests/tblastx_v010_parity_manifest.tsv",
+      "LOSAT/tests/fixtures/outfmt0",
+      "LOSAT/tests/fixtures/db_search",
+      "LOSAT/tests/fixtures/blastn_regression",
+      "LOSAT/tests/fixtures/tblastx_regression",
+      "LOSAT/tests/fixtures/range_regression",
+      "LOSAT/tests/fixtures/fasta_input",
+      "LOSAT/tests/fasta_input_fixtures",
+      "LOSAT/tests/dropin_corpus_manifest.tsv",
+      "LOSAT/tests/fixtures/dropin_corpus",
+      "LOSAT/tests/fixtures/db_search_long"
+    ],
+    "runs": {
+      "B": {
+        "conclusion": "success",
+        "name": "platform_native_certification",
+        "run_id": 50485071011,
+        "workflow": "platform-native-certification.yml"
+      },
+      "C": {
+        "conclusion": "success",
+        "name": "platform_checks",
+        "run_id": 50485060198,
+        "workflow": "platform-checks.yml"
+      },
+      "F": {
+        "conclusion": "success",
+        "name": "nightly",
+        "run_id": 50485063113,
+        "workflow": "nightly.yml"
+      },
+      "G": {
+        "name": "wasm_threading",
+        "required_consecutive_green": 3,
+        "runs": [
+          {
+            "conclusion": "success",
+            "run_id": 50485075562
+          },
+          {
+            "conclusion": "success",
+            "run_id": 50495703302
+          },
+          {
+            "conclusion": "success",
+            "run_id": 50507301427
+          }
+        ],
+        "workflow": "wasm-threading.yml"
+      },
+      "H": {
+        "conclusion": "success",
+        "name": "promotion_pr_rust_job",
+        "run_id": 50519934946,
+        "workflow": "ci.yml"
+      },
+      "I": {
+        "conclusion": null,
+        "name": "release_readiness",
+        "run_id": null,
+        "workflow": "release-readiness-v020.yml"
+      }
+    },
+    "runtime_input_excludes": [
+      "LOSAT/tests/prepare_release_candidate_v020.py",
+      "LOSAT/tests/test_prepare_release_candidate_v020.py"
+    ],
+    "runtime_input_paths": [
+      "LOSAT/src",
+      "LOSAT/Cargo.toml",
+      "LOSAT/Cargo.lock",
+      "LOSAT/build.rs",
+      "LOSAT/build",
+      "LOSAT/.cargo",
+      "LOSAT/tests",
+      "docs/product_decisions"
+    ],
+    "v010_ancestors": {
+      "cross_platform_native": "647e5f13c6f6c32f7877568e187125d7f71ece19",
+      "integrated_runtime": "5845d22ed9842449628a647f29b8c6762511ca59",
+      "note": "provenance only; no v0.1.0 LOSAT result is certification evidence for v0.2.0",
+      "platform_native_v011": "e9f07039f9ca73a56ecbca0aac53503f6f19b60b"
+    },
+    "ws_evidence": {
+      "J": {
+        "memory_table": {
+          "record": "docs/evidence/release_v020/J/README.md#memory-passed"
+        },
+        "speed_grid": {
+          "record": "docs/evidence/release_v020/J/README.md#speed-passed"
+        }
+      }
+    }
+  },
+  "lineage_checked": true,
+  "pre_archive_smoke": {
+    "cases": [
+      {
+        "case_id": "sa.multi.megablast.8",
+        "output_sha256": "7bad86c07d34e9fa4da8c56b2b6bc839013821024705ec563574530e8a227943",
+        "program": "blastn",
+        "status": "PASS"
+      },
+      {
+        "case_id": "pairwise_default_serial",
+        "output_sha256": "fd4b010800e32ce6c823cb38b42a10b7845f3342edae892acccc8f554f9edf34",
+        "program": "blastp",
+        "status": "PASS"
+      },
+      {
+        "case_id": "sa.blastx.multi.8",
+        "output_sha256": "976955db459348dbc3e53c6f5521c8c707ddda8683d9949a806026a5a5985657",
+        "program": "blastx",
+        "status": "PASS"
+      },
+      {
+        "case_id": "e2e.tblastn.query_split",
+        "output_sha256": "a56467e6a82df343f85ff784ca869bf65e8c55582bf4c0cb68f082ef79971116",
+        "program": "tblastn",
+        "status": "PASS"
+      },
+      {
+        "case_id": "p03_mela_pemojnva",
+        "output_sha256": "bbef153094025db89dd4a69b2a3c4246b0b8853396fe740bc7e1bd654db105b6",
+        "program": "tblastx",
+        "status": "PASS"
+      }
+    ],
+    "status": "PASS"
+  },
+  "publication": {
+    "bioconda_submission_performed": false,
+    "github_release_created": false,
+    "notarization_performed": false,
+    "registry_upload_performed": false,
+    "signing_performed": false,
+    "tag_created": false
+  },
+  "release": "v0.2.0",
+  "schema_version": 2,
+  "toolchain": {
+    "cargo_V": "cargo 1.92.0 (344c4567c 2025-10-21)",
+    "environment": {
+      "CARGO_BUILD_RUSTFLAGS": "",
+      "CARGO_ENCODED_RUSTFLAGS": "",
+      "CC": "",
+      "CFLAGS": "",
+      "CPPFLAGS": "",
+      "LDFLAGS": "",
+      "RUSTC_LINKER": "",
+      "RUSTFLAGS": ""
+    },
+    "host": "x86_64-unknown-linux-gnu",
+    "locked": true,
+    "profile": "release",
+    "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+    "runner": {
+      "ImageOS": "ubuntu24",
+      "ImageVersion": "20261129.29.1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_OS": "Linux",
+      "machine": "x86_64",
+      "platform": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.39"
+    },
+    "rustc_vV": [
+      "rustc 1.92.0 (ded5c06cf 2025-12-08)",
+      "binary: rustc",
+      "commit-hash: ded5c06cf21d2b93bffd5d884aa6e96934ee4234",
+      "commit-date: 2025-12-08",
+      "host: x86_64-unknown-linux-gnu",
+      "release: 1.92.0",
+      "LLVM version: 21.1.3"
+    ],
+    "target": "x86_64-unknown-linux-gnu"
+  }
+}

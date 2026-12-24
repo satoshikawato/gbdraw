@@ -56,8 +56,8 @@ conda activate gbdraw
 gbdraw -h
 ```
 
-The source conda recipe declares native `losat ==0.1.0` as a runtime
-dependency. A gbdraw package built from that recipe installs lowercase
+The source conda recipe declares native LOSAT, the version that
+`gbdraw setup-losat` installs, as a runtime dependency. A gbdraw package built from that recipe installs lowercase
 `bin/losat` into the same environment on `linux-64`, `osx-64`, and
 `osx-arm64`; `--losat` comparisons select that executable automatically without
 running `gbdraw setup-losat`. Check the published package metadata because the
