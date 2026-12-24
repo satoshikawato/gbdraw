@@ -13,7 +13,7 @@ import { installFakeSvgDom, serializeFakeSvgTree } from './fake-svg-dom.mjs';
 import { buildPaletteColorOverrideRows } from '../../gbdraw/web/js/utils/color-utils.js';
 import { modeDrawing, withModeDrawings } from './helpers/drawing-state.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
-import { SESSION_DRAWINGS_LAYOUT } from '../../gbdraw/web/js/contracts/schema.generated.js';
+import { SESSION_DRAWINGS_LAYOUT, TYPE_COLOR_VALUE } from '../../gbdraw/web/js/contracts/schema.generated.js';
 import { drawingViewAt, savedDrawingView, withSavedDrawingView } from './helpers/saved-drawing-view.mjs';
 import { sessionRollbackPort } from './helpers/session-rollback-port.mjs';
 import { evaluatePython, validateWebConfigOverrides, pythonLegacySessionUpgrader } from './helpers/python-evaluator.mjs';
@@ -1290,6 +1290,128 @@ test('OV-4603: Load keys the row of a v0.14.5 reset rule by the type row Generat
     assert.deepEqual(requestLegendEditLeaves(state, drawing), {}, 'no edit before the rename: Generate draws the row `rRNA`');
     row.caption = 'Ribosomal RNA';
     assert.deepEqual(requestLegendEditLeaves(state, drawing)['objects.legends.row_names'], [['rRNA', 'Ribosomal RNA']]);
+  });
+});
+
+// OV-4651 (D-73): a Legend color or stroke on a type key reaches the type's "other" row while a captioned rule splits
+// the type and the drawing draws no row of the type key, as the key's name does (`typeEditRowKey`). The figures are
+// Python's: the saved request of the v0.14.5 Session above, redrawn with its rule table as the Web writes it after Load
+// (the reset rule in the type color, no caption) and, with `split`, a captioned rule that takes l-rRNA, so Python
+// draws the rest of rRNA in the row `other rRNAs`.
+// The rule table Load gives the drawing (asserted in the first test below): the reset rule in the type color, no caption.
+const LOADED_RESET_FILL_RULES = [
+  { feat: 'rRNA', qual: 'product', val: '^s-rRNA$', color: '#ff00ff', cap: 'small rRNA' },
+  { feat: 'rRNA', qual: 'hash', val: '^f24a47546@record-1$', color: TYPE_COLOR_VALUE, cap: '' }
+];
+const LARGE_RRNA = { feat: 'rRNA', qual: 'product', val: '^l-rRNA$', color: '#aa5500', cap: 'large rRNA' };
+const resetFillFixture = () => JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/HmmtDNA-reset-fill-color.v50-web0145.gbdraw-session.json.gz', import.meta.url))));
+const pythonResetFillReply = async (split) => generatedReply(JSON.parse(await evaluatePython(`
+import base64, json, tempfile
+from pathlib import Path
+from gbdraw.web_support.request_render import render_canonical_web_request
+from tests.utils.web_render_result import web_session_results
+session, table = payload
+directory = Path(tempfile.mkdtemp())
+paths = {}
+for resource_id, resource in session['resources'].items():
+    path = directory / resource_id
+    path.write_bytes(table.encode() if resource_id == 'colors-color-table-file' else base64.b64decode(resource['data']))
+    paths[resource_id] = str(path)
+reply = render_canonical_web_request(session['renderRequest'], resource_paths=paths, output_directory=directory / 'out')
+# Each Result as its joined text, as a Session saves it; the Worker's segment transfer is not tested here.
+reply['results'] = web_session_results(reply)
+result = json.dumps(reply)
+`, [resetFillFixture(), [
+  ...LOADED_RESET_FILL_RULES.map((rule) => Object.values(rule).join('\t')), ...(split ? [Object.values(LARGE_RRNA).join('\t')] : [])
+].join('\n') + '\n'])));
+// The compile and executor over one figure, with the drawing's edits as the editor intent reads them
+// (`compileDisplayedResultOperations`): `live` compiles the Legend styles alone, as the live preview does.
+const admitWithDrawingEdits = async (drawing, reply, { live = false } = {}) => {
+  const { normalizeGenerationResponse } = await import('../../gbdraw/web/js/services/diagram-generation.js');
+  const { admitFeatureCatalog } = await import('../../gbdraw/web/js/services/feature-catalog.js');
+  const { prepareCandidateRenderCommit } = await import('../../gbdraw/web/js/app/candidate-render.js');
+  const { getAllFeatureLegendGroups } = await import('../../gbdraw/web/js/services/legend-svg.js');
+  const generationResponse = normalizeGenerationResponse(reply);
+  const { results } = prepareCandidateRenderCommit({
+    generationResponse,
+    catalogAdmission: admitFeatureCatalog(generationResponse.metadata.featureCatalog, generationResponse.results, { adopt: true, mode: drawing.mode }),
+    sanitizer: { sanitize: (value) => String(value) },
+    parser: globalThis.DOMParser,
+    featureColorOverrides: drawing.featureColorOverrides,
+    featureStrokeOverrides: drawing.featureStrokeOverrides,
+    featureOverrides: drawing.featureOverrides,
+    legendEntries: drawing.legendEntries.value,
+    deletedLegendEntries: drawing.deletedLegendEntries.value,
+    dormantLegendEntries: drawing.dormantLegendEntries.value,
+    originalLegendOrder: drawing.legendEntries.value.map(legendEntryKey),
+    legendOrderEdited: drawing.legendOrderEdited.value,
+    addedLegendCaptions: drawing.addedLegendCaptions.value,
+    legendColorOverrides: drawing.legendColorOverrides,
+    legendStrokeOverrides: drawing.legendStrokeOverrides,
+    manualSpecificRules: drawing.manualSpecificRules,
+    livePreview: live ? { domains: ['legendFills', 'legendStrokes'], drawnTracks: [], paletteColors: {} } : null
+  });
+  const svg = new globalThis.DOMParser().parseFromString(String(results[0].content), 'image/svg+xml').documentElement;
+  // Each feature Legend row by the name it shows: its key and its swatch's fill, stroke and stroke width.
+  return Object.fromEntries(getAllFeatureLegendGroups(svg).flatMap((group) => group.querySelectorAll('g[data-legend-key]')).map((row) => {
+    const { fill, stroke, 'stroke-width': width } = Object.fromEntries(row.children.find(({ localName }) => localName === 'path').attributes.entries());
+    return [row.getAttribute('data-legend-name') ?? row.getAttribute('data-legend-key'), [row.getAttribute('data-legend-key'), fill, stroke, width]];
+  }));
+};
+// A figure as a Worker reply: a Worker names its rows revision, which neither a Session nor a render without the
+// Worker's prepared-input cache has; the admission below does not read it, so any revision serves (as in
+// legend-row-edit-vectors.test.mjs).
+const generatedReply = ({ results, metadata = {}, featureCatalog }) => ({ results, metadata, featureCatalog, ruleRowsRevision: 'a'.repeat(64) });
+// The figure shown before any Generate: the saved Results and catalog, as Load keeps them.
+const shownReply = () => generatedReply({ results: state.results.value.map(({ name, content }) => ({ name, content })), featureCatalog: state.featureCatalog.value });
+
+test('OV-4651: an old Session\'s Legend color and stroke of `other rRNAs` draw on that row after Load, live and at Generate', async () => {
+  const fixture = resetFillFixture();
+  Object.assign(fixture.modes.circular.editorState.legend, {
+    colorOverrides: { 'other rRNAs': '#123456' },
+    strokeOverrides: { 'other rRNAs': { strokeColor: '#ff0000', strokeWidth: 3, originalStrokeColor: 'gray', originalStrokeWidth: 2 } }
+  });
+  const split = await pythonResetFillReply(true);
+  await withSvgDom(async () => {
+    resetDrawings();
+    const loaded = await load(fixture);
+    assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+    const drawing = state.activeDrawing();
+    assert.deepEqual(drawing.manualSpecificRules.map(({ feat, qual, val, color, cap }) => ({ feat, qual, val, color, cap })), LOADED_RESET_FILL_RULES);
+    // D-71: Load keys the edits by the type row the next Generate draws.
+    assert.deepEqual(Object.keys(drawing.legendColorOverrides), ['rRNA']);
+    assert.deepEqual(Object.keys(drawing.legendStrokeOverrides), ['rRNA']);
+    drawing.manualSpecificRules.push({ ...drawing.manualSpecificRules[0], ...LARGE_RRNA });
+    const styled = ['#123456', '#ff0000', '3'];
+    const live = await admitWithDrawingEdits(drawing, shownReply(), { live: true });
+    assert.deepEqual(live['other rRNAs'], ['rRNA', ...styled], 'live: the shown row, under the type key');
+    const generated = await admitWithDrawingEdits(drawing, split);
+    assert.equal(generated.rRNA, undefined, 'Python draws no row of the type key');
+    assert.deepEqual(generated['other rRNAs'], ['other rRNAs', ...styled], 'Generate: the type\'s "other" row');
+    assert.equal(generated['large rRNA'][0], 'rule:["rRNA","product","^l-rRNA$"]');
+    assert.notDeepEqual(generated['large rRNA'].slice(1), styled, 'the rule\'s row keeps its own color and stroke');
+  });
+});
+
+test('OV-4651: a Legend stroke on the type row stays on its "other" row while a captioned rule splits the type, and back', async () => {
+  const [split, whole] = [await pythonResetFillReply(true), await pythonResetFillReply(false)];
+  await withSvgDom(async () => {
+    resetDrawings();
+    const loaded = await load(resetFillFixture());
+    assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+    const drawing = state.activeDrawing();
+    drawing.legendStrokeOverrides.rRNA = { strokeColor: '#ff0000', strokeWidth: 3, originalStrokeColor: '#808080', originalStrokeWidth: 2 };
+    const stroked = ['#ff0000', '3'];
+    drawing.manualSpecificRules.push({ ...drawing.manualSpecificRules[0], ...LARGE_RRNA });
+    const live = await admitWithDrawingEdits(drawing, shownReply(), { live: true });
+    assert.deepEqual(live['other rRNAs'].slice(2), stroked, 'live: the shown row');
+    const generated = await admitWithDrawingEdits(drawing, split);
+    assert.deepEqual(generated['other rRNAs'].slice(2), stroked, 'Generate: the "other" row');
+    // The rule removed: Python draws the type's row, which takes the stroke back.
+    drawing.manualSpecificRules.pop();
+    const back = await admitWithDrawingEdits(drawing, whole);
+    assert.equal(back['other rRNAs'], undefined);
+    assert.deepEqual(back.rRNA.slice(2), stroked, 'the type row');
   });
 });
 
