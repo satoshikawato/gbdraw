@@ -19,4 +19,8 @@ const addBlankLinearFiles = (page, count) => page.evaluate(async (count) => {
   }
 }, count);
 
-module.exports = { addBlankLinearFiles };
+// The Linear Add files zone's file input (below the Linear File list): one
+// `setInputFiles([...])` on it is one pick of those files, one `Add File` History step.
+const linearFileAdd = (page) => page.locator('[data-linear-file-add] input[type=file]');
+
+module.exports = { addBlankLinearFiles, linearFileAdd };
