@@ -1,7 +1,7 @@
 // @ts-check
 /** @import { DefaultColorChange, DrawingState, LegendRenameRequest, WebState } from '../../state.js' */
 /** @import { KeptLegendRow, LegendCaption, LegendRow } from '../../services/drawing/paint.js' */
-/** @import { PythonLegendKey, RenderedFeatureId, RowStroke, StrokeFieldsSet } from '../../services/legend-svg.js' */
+/** @import { PythonLegendKey, PythonLegendRow, RenderedFeatureId, RowStroke, StrokeFieldsSet } from '../../services/legend-svg.js' */
 /** @import { LegendRowName } from '../../services/legend-row-names.js' */
 /** @import { ColorRuleLegendGroup, FeatureTypeColors, RuleLegendIntent, SpecificColorRule, SpecificRuleBuild } from '../../services/specific-color-rules.js' */
 /** @import { DrawnTrack } from '../../services/track-legend-rows.js' */
@@ -543,6 +543,23 @@ const namesRowItself = (isNamed, key, name, typed) => typed === name || (typed !
 /** @param {ReadonlyArray<{ type: string | null }>} rows @returns {string[]} */
 const drawersDefaultColorTypes = (rows) => [...new Set(rows.flatMap((row) => (row.type === null ? [] : [row.type])))];
 
+// A Legend row's stroke on `key` on each row it draws on in the displayed Result, as the executor lands it
+// (`landedLegendRowKeys` with every stroke's key, D-73, D-77; a key that reads no row stays on itself), with the
+// row's key where the Result shows it (`legendStrokeRowKey`).
+/**
+ * @template {object} T
+ * @param {ReadonlyMap<PythonLegendKey, PythonLegendRow>} pythonRows
+ * @param {string} key
+ * @param {readonly string[]} strokeKeys
+ * @param {T} stroke
+ * @returns {(T & { rowKey: PythonLegendKey | null })[]}
+ */
+const landedRowStrokes = (pythonRows, key, strokeKeys, stroke) => {
+  const [landed] = landedLegendRowKeys(pythonRows, [key, ...strokeKeys]);
+  return (landed.length > 0 ? landed : [/** @type {PythonLegendKey} */ (key)])
+    .map((rowKey) => ({ ...stroke, rowKey: legendStrokeRowKey(pythonRows, rowKey) }));
+};
+
 /** @param {FeatureColorActionsOptions} options */
 export const createFeatureColorActions = ({
   state,
@@ -732,17 +749,13 @@ export const createFeatureColorActions = ({
       editRowOf: () => editLegendRow(edit, drawing.manualSpecificRules)
     }).keyOf(feature)])];
     const ownStrokes = new Map([[id, own]]);
-    const strokeKeys = Object.keys(drawing.legendStrokeOverrides);
-    const { reached } = legendRowsFeatureStrokes([...styledLegendCaptions(Object.keys(drawing.legendColorOverrides), strokeKeys)].flatMap((caption) => {
+    const { reached } = legendRowsFeatureStrokes([...styledLegendCaptions(Object.keys(drawing.legendColorOverrides), Object.keys(drawing.legendStrokeOverrides))].flatMap((caption) => {
       const row = hasOwn(drawing.legendStrokeOverrides, caption) ? rows.styledRow(caption) : null;
-      if (!row) return [];
-      const [landed] = landedLegendRowKeys(pythonRows, [row.targetCaption, ...strokeKeys]);
-      return (landed.length > 0 ? landed : [/** @type {PythonLegendKey} */ (row.targetCaption)]).map((rowKey) => ({
+      return row ? landedRowStrokes(pythonRows, row.targetCaption, Object.keys(drawing.legendStrokeOverrides), {
         reach: { listedIds: /** @type {RenderedFeatureId[]} */ (row.entry ? row.entry.featureIds : []), namedIds: caption === namedCaption ? [id] : [], ownStrokes },
         stroke: savedRowStroke(drawing.legendStrokeOverrides[caption]),
-        rowKey: legendStrokeRowKey(pythonRows, rowKey),
         featureRows
-      }));
+      }) : [];
     }));
     return reached.find(({ renderedId }) => renderedId === id) ?? null;
   };
