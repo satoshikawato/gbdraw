@@ -3339,17 +3339,22 @@ test('neutral conservation replay delegates lazy resources to the shared reader'
     };
     state.activeDrawing().losatProgram.value = 'tblastx';
     state.losatCache.value = new Map();
-    state.activeDrawing().linearSeqs[2].losat_gencode = 7;
-    assert.equal((await runner.runAnalysis(resolveLinearComparisonPlan({
-      plan: state.activeDrawing().linearComparisonPlan, sequences: state.activeDrawing().linearSeqs, layout: [],
-      losatProgram: 'tblastx', blastpMode: state.activeDrawing().losat.blastp.mode
-    }))).status, 'error');
-    assert.equal(searches, 0);
-    assert.equal(state.errorLog.value?.code, 'COMPARISON_INPUT');
-    assert.match(state.errorLog.value?.summary, /Sequence 3\. Field: LOSAT Gencode\./);
-    assert.match(state.errorLog.value?.summary, /Genetic codes LOSAT reads: 1–6, 9–16, 21–33\./);
-    // The refusal leads to its cause only: no Retry, which refuses the same code again (OV-3317 rule).
-    assert.deepEqual(state.errorLog.value?.actions, ['edit-comparison']);
+    // OV-4660: 32 too, which NCBI BLAST+ and LOSAT's command line refuse, as a Session saved by an older gbdraw holds
+    // it. A search's stored result is found by its arguments, which carry the code, so the refusal comes first.
+    for (const code of [7, 32]) {
+      state.activeDrawing().linearSeqs[2].losat_gencode = code;
+      state.errorLog.value = null;
+      assert.equal((await runner.runAnalysis(resolveLinearComparisonPlan({
+        plan: state.activeDrawing().linearComparisonPlan, sequences: state.activeDrawing().linearSeqs, layout: [],
+        losatProgram: 'tblastx', blastpMode: state.activeDrawing().losat.blastp.mode
+      }))).status, 'error', String(code));
+      assert.equal(searches, 0);
+      assert.equal(state.errorLog.value?.code, 'COMPARISON_INPUT');
+      assert.match(state.errorLog.value?.summary, /Sequence 3\. Field: LOSAT Gencode\./);
+      assert.match(state.errorLog.value?.summary, /Genetic codes LOSAT reads: 1–6, 9–16, 21–31, 33\./);
+      // The refusal leads to its cause only: no Retry, which refuses the same code again (OV-3317 rule).
+      assert.deepEqual(state.errorLog.value?.actions, ['edit-comparison']);
+    }
     // Review B-2: LOSATN reads no genetic code, so the Gencode 7 left on the card (hidden under LOSATN) refuses nothing.
     state.activeDrawing().losatProgram.value = 'blastn';
     state.errorLog.value = null;
