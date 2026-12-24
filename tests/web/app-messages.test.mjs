@@ -77,7 +77,7 @@ test('the choice prompt breaks a listed item only inside the paths the question 
   // A name with no `.` or `[` (a file name, a drawing name) breaks anywhere only when it is wider than its line, in
   // the title and in every text under it, through the class long-word-wrap (css/tailwind.input.css);
   // tests/web/ui-language.playwright.spec.js checks this at a phone width.
-  assert.match(body, /<h2 id="choice-prompt-title" class="[^"]*\blong-word-wrap\b[^"]*">\{\{ choicePrompt\.title \}\}<\/h2>/);
+  assert.match(body, /<h2 id="choice-prompt-title"[^>]* class="[^"]*\blong-word-wrap\b[^"]*">\{\{ choicePrompt\.title \}\}<\/h2>/);
   assert.match(body, /<div id="choice-prompt-description" class="[^"]*\blong-word-wrap\b[^"]*">/);
 });
 
