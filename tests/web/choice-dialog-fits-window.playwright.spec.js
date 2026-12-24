@@ -57,8 +57,9 @@ const clearOfStickyRows = async (dialog, locator) => {
   return box.y >= rows.titleBottom - 0.5 && box.y + box.height <= rows.rowTop + 0.5 && await reachable(locator);
 };
 
-// Whether the sticky title covers the turned caret of an open Details when the panel scrolls the caret under it:
-// the caret's transform gives it a layer of its own, painted over an earlier element without a z-index (OV-4643).
+// Whether the panel scrolls the turned caret of an open Details under the sticky title (reached), and the title
+// covers it there (covered): the caret's transform gives it a layer of its own, painted over an earlier element
+// without a z-index (OV-4643).
 const titleCoversCaret = (dialog, summary) => summary.evaluate((element) => {
   const panel = element.closest('[role="dialog"]');
   const title = panel.querySelector('[data-dialog-sticky="top"]');
@@ -66,9 +67,10 @@ const titleCoversCaret = (dialog, summary) => summary.evaluate((element) => {
   panel.scrollTo({ top: 0, behavior: 'instant' });
   panel.scrollTo({ top: middle(element.getBoundingClientRect()) - middle(title.getBoundingClientRect()), behavior: 'instant' });
   const caret = element.getBoundingClientRect();
+  const reached = Math.abs(middle(caret) - middle(title.getBoundingClientRect())) <= 1;
   const hit = document.elementFromPoint(caret.left + 8, middle(title.getBoundingClientRect()));
   panel.scrollTo({ top: 0, behavior: 'instant' });
-  return Boolean(hit) && title.contains(hit);
+  return { reached, covered: Boolean(hit) && title.contains(hit) };
 });
 
 // The panel's scroll top once the browser's scrolling has stopped: three animation frames in a row without a change.
@@ -97,9 +99,10 @@ test('a Load dialog with its Details open stays inside a short window and scroll
   const detailLines = details.locator('li');
   await expect(detailLines).toHaveCount(12);
   await expect(detailLines.last()).toHaveText('and 5 more');
-  // The panel's last line, below the Details.
-  const lastLine = prompt.locator('#choice-prompt-description > p').last();
-  await expect(lastLine).toContainText('The file itself is not changed.');
+  // The note comes before the Details, so that the places for a bug report, opened, are the panel's last lines.
+  const note = prompt.locator('#choice-prompt-description > p').last();
+  await expect(note).toContainText('The file itself is not changed.');
+  const lastLine = detailLines.last();
   const title = dialog.getByRole('heading', { name: 'Load this file?' });
   const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
   const load = dialog.locator('[data-choice-prompt-action]');
@@ -116,6 +119,8 @@ test('a Load dialog with its Details open stays inside a short window and scroll
   // Opened, the Details make the dialog taller than a window 400 or 300 px tall.
   await details.locator('summary').click();
   await expect(details).toHaveJSProperty('open', true);
+  // At 720 px the opened Details run below the answer row, and the note above them stays in view, clear of it.
+  expect(await clearOfStickyRows(dialog, note), 'note in view at 720, Details open').toBe(true);
   for (const height of [400, 300]) {
     await page.setViewportSize({ width: 1280, height });
     await dialog.evaluate((panel) => { panel.scrollTop = 0; });
@@ -131,7 +136,8 @@ test('a Load dialog with its Details open stays inside a short window and scroll
     }
     // The Details list scrolls with the panel, in no box of its own (OV-4642), and goes under the title whole (OV-4643).
     expect(await details.locator('ul').evaluate((list) => list.scrollHeight > list.clientHeight), `one scroll at ${height}`).toBe(false);
-    expect(await titleCoversCaret(dialog, details.locator('summary')), `title over the Details caret at ${height}`).toBe(true);
+    expect(await titleCoversCaret(dialog, details.locator('summary')), `title over the Details caret at ${height}`)
+      .toEqual({ reached: true, covered: true });
     // The panel's scroll padding covers the sticky title and answer row.
     const rows = await stickyRows(dialog);
     expect(rows.paddingTop, `scroll padding under the title at ${height}`).toBeGreaterThanOrEqual(rows.titleCovers);
