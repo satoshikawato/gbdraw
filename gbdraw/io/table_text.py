@@ -308,7 +308,7 @@ def read_literal_table(
     with fewer cells is left to the caller's missing-value check. ``rows`` is the caller's
     reading of the rows (its refusals, and the cells it changes), and the table returned is
     what it returns; it reads the rows above a line with too many cells before that line is
-    refused, so a refusal names the earliest line that holds an error (OV-4647). ``label`` names the
+    refused, so the first line in file order that fails a check is refused (OV-4647). ``label`` names the
     table in the message and ``filepath`` names the file when ``source`` is a stream.
     Within :func:`legacy_table_rows`, a table with ``legacy_rows`` is first read as
     :func:`repair_legacy_table_text` returns it, and its repaired rows are logged.

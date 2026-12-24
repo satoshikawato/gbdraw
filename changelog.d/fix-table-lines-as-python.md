@@ -73,8 +73,10 @@
   the row the table shows; before, both counted only the complete rows.
 - Fixed: A Default colors, Specific colors, Qualifier priority, Label whitelist, Feature
   visibility, or Label override table with errors on two lines is refused at the same
-  line by the CLI and the Web app: the earliest line that holds an error, each line
-  checked for its number of cells, then its empty cells, then its color or action, and
-  the regular expressions checked once every line has passed. Before, the CLI checked
+  line by the CLI and the Web app. Each line, in file order, is checked for its number of
+  cells, then its empty cells, then its color or action, and the first line that fails is
+  refused; the regular expressions are checked only once every line has passed, so an
+  invalid regular expression above another error is refused once that error is fixed.
+  Before, the CLI checked
   each of these over the whole table before the next, so it could name a later line than
   the Web app.
