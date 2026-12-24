@@ -9,6 +9,7 @@ import gzip
 import hashlib
 import json
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -2769,20 +2770,70 @@ def test_every_gallery_session_writer_writes_one_number_text(tmp_path: Path) -> 
     assert read_session_text(edited) == text
 
 
-def _losat_result(query: str, subject: str, runtime: dict[str, object], text: str) -> dict[str, object]:
+def _losat_result(query: str, subject: str, runtime: dict[str, object] | None, text: str) -> dict[str, object]:
     from gbdraw.comparisons.losat_jobs import losat_fasta_text, sha256_text
 
     return {
-        "kind": "raw-losat", "identityKind": "nucleotide", "program": "blastn", "flow": "circular-conservation",
-        "outfmt": "6", "args": ["--task", "megablast"], "key": f"{query[:4]}-{subject[:4]}", "text": text,
+        "kind": "raw-losat", "schema": 2, "identityKind": "nucleotide", "program": "blastn",
+        "flow": "circular-conservation", "outfmt": "6", "args": ["--task", "megablast"],
+        "key": f"{query[:4]}-{subject[:4]}", "filename": f"{query[:4]}-{subject[:4]}.tsv", "text": text,
         "queryCanonicalHash": sha256_text(losat_fasta_text("q1", query)),
         "subjectCanonicalHash": sha256_text(losat_fasta_text("s1", subject)),
-        "runtime": runtime,
+        **({} if runtime is None else {"runtime": runtime}),
     }
 
 
-def test_refresh_searches_again_a_losat_result_of_another_wasm_build(tmp_path: Path) -> None:
-    """A stored result Generate would search again is searched with the shipped LOSAT and keeps its rows."""
+def _shipped_losat_version() -> str:
+    """The version the Web app records beside a search (its LOSAT build record)."""
+
+    build = json.loads((Path(__file__).parents[1] / "gbdraw" / "web" / "wasm" / "losat" / "losat-build.json").read_text())
+    return str(build["version"])
+
+
+def test_refresh_searches_again_every_losat_result_the_shipped_losat_did_not_make(tmp_path: Path) -> None:
+    """D5, D6: a result with no runtime record, of another build, or of a CLI LOSAT is searched again,
+    protein results included; one the shipped LOSAT made is not."""
+
+    import os
+
+    from tools.refresh_gallery_sessions import _losat_results_to_search
+
+    shipped = _shipped_losat_version()
+    runtimes: list[dict[str, object] | None] = [
+        None,
+        {"kind": "losat", "source": "wasm", "version": None, "program": "blastp"},
+        {"kind": "losat", "source": "wasm", "version": "0.2.0+000000000000", "program": "blastp"},
+        {"kind": "losat", "source": "wasm", "version": shipped, "program": "blastp"},
+        {"kind": "losat", "source": "managed", "version": "0.2.0", "program": "blastp"},
+        {"kind": "losat", "source": "explicit", "version": shipped, "program": "blastp"},
+    ]
+    entries = [
+        {"program": "blastp", "key": str(index), **({} if runtime is None else {"runtime": runtime})}
+        for index, runtime in enumerate(runtimes)
+    ]
+    searched = _losat_results_to_search({"losatCache": {"entries": entries}}, tmp_path, env=dict(os.environ))
+    assert [entry["key"] for entry in searched] == ["0", "1", "2", "4", "5"]
+
+
+def test_refresh_refuses_a_protein_losat_result_it_cannot_search_again(tmp_path: Path) -> None:
+    """A protein result of another LOSAT is not left as it is: the refresh stops and names it."""
+
+    import os
+
+    from tools.refresh_gallery_sessions import _search_stale_losat_results
+
+    entry = {
+        "kind": "raw-losat", "schema": 4, "program": "blastp", "outfmt": "6", "args": [], "key": "k",
+        "filename": "a.vs.b.losatp.tsv", "text": "", "queryProteinSetHash": "q", "subjectProteinSetHash": "s",
+        "runtime": {"kind": "losat", "source": "wasm", "version": "0.2.0+000000000000", "program": "blastp"},
+    }
+    with pytest.raises(ValueError, match=r"a\.vs\.b\.losatp\.tsv is a protein search"):
+        _search_stale_losat_results({"resources": {}, "losatCache": {"entries": [entry]}}, tmp_path, env=dict(os.environ))
+
+
+def test_refresh_takes_the_rows_of_a_losat_update(tmp_path: Path) -> None:
+    """A stored result the shipped LOSAT did not make is searched with it again. Rows of another LOSAT
+    version are replaced (D5) unless a resource holds them; rows of the same version must stay."""
 
     import os
     import random
@@ -2794,40 +2845,47 @@ def test_refresh_searches_again_a_losat_result_of_another_wasm_build(tmp_path: P
     query = subject[500:1100]
     old_build = {"kind": "losat", "source": "wasm", "version": "0.2.0+000000000000", "program": "blastn"}
     cli = {"kind": "losat", "source": "explicit", "version": "0.2.0", "program": "blastn"}
-    session = {
+    session: dict[str, Any] = {
         "resources": {
             "query": {"name": "q.fna", "data": f">q1\n{query}\n"},
             "subject": {"name": "s.fna", "data": base64.b64encode(f">s1 x\n{subject}\n".encode()).decode(), "encoding": "base64"},
+            "poly-a": {"name": "a.fna", "data": f">q1\n{'A' * 40}\n"},
+            "poly-c": {"name": "c.fna", "data": f">s1\n{'C' * 40}\n"},
         },
-        "losatCache": {"entries": [_losat_result(query, subject, old_build, ""), _losat_result("A" * 40, "C" * 40, cli, "kept")]},
+        "losatCache": {"entries": [
+            _losat_result(query, subject, old_build, "q1\ts1\told rows\n"),
+            _losat_result("A" * 40, "C" * 40, cli, "kept"),
+        ]},
     }
     env = dict(os.environ)
-    # The old build's rows differ from the shipped LOSAT's, and the Session draws results made from them.
-    (tmp_path / "differ").mkdir()
-    with pytest.raises(ValueError, match="gives other rows"):
-        _search_stale_losat_results(copy.deepcopy(session), tmp_path / "differ", env=env)
 
-    (tmp_path / "jobs").mkdir()
-    jobs = tmp_path / "jobs" / "jobs.json"
-    (tmp_path / "jobs" / "q.fa").write_text(f">q1\n{query}\n")
-    (tmp_path / "jobs" / "s.fa").write_text(f">s1\n{subject}\n")
-    jobs.write_text(json.dumps([{"program": "blastn", "outfmt": "6", "args": ["--task", "megablast"],
-                                 "query": str(tmp_path / "jobs" / "q.fa"), "subject": str(tmp_path / "jobs" / "s.fa")}]))
-    refresh_gallery_sessions_module._run_publication_bridge("search-losat", jobs, tmp_path / "jobs" / "out.json", env=env)
-    [shipped] = json.loads((tmp_path / "jobs" / "out.json").read_text())
-    assert shipped["text"].startswith("q1\ts1\t100.000\t600\t")
+    # A resource drawn from the old rows (a ring's table) cannot follow new ones.
+    held = copy.deepcopy(session)
+    held["resources"]["ring"] = {"name": "ring.tsv", "data": "q1\ts1\told rows\n"}
+    (tmp_path / "held").mkdir()
+    name = re.escape(str(session["losatCache"]["entries"][0]["filename"]))
+    with pytest.raises(ValueError, match=rf"for {name}, and the Session draws ring from the old rows"):
+        _search_stale_losat_results(held, tmp_path / "held", env=env)
 
-    session["losatCache"]["entries"][0]["text"] = shipped["text"]
+    (tmp_path / "update").mkdir()
+    assert _search_stale_losat_results(session, tmp_path / "update", env=env) == 2
+    updated, cli_made = session["losatCache"]["entries"]
+    shipped = {"kind": "losat", "source": "wasm", "version": _shipped_losat_version(), "program": "blastn"}
+    assert updated["runtime"] == cli_made["runtime"] == shipped
+    assert updated["text"].startswith("q1\ts1\t100.000\t600\t")
+    # A CLI LOSAT made it, and the shipped one finds nothing between these sequences.
+    assert cli_made["text"] == ""
+
+    # Under the version that made them, other rows are a defect.
+    updated["runtime"] = {**shipped, "source": "explicit"}
+    updated["text"] = "q1\ts1\tother rows\n"
     (tmp_path / "same").mkdir()
-    assert _search_stale_losat_results(session, tmp_path / "same", env=env) == 1
-    stale, reused = session["losatCache"]["entries"]
-    assert stale["runtime"] == shipped["runtime"] != old_build
-    assert stale["text"] == shipped["text"]
-    assert (reused["runtime"], reused["text"]) == (cli, "kept")
+    with pytest.raises(ValueError, match=rf"gives other rows for {name} than the same version stored"):
+        _search_stale_losat_results(session, tmp_path / "same", env=env)
 
     # A searched sequence that no resource holds whole cannot be searched again.
-    stale["runtime"] = old_build
-    stale["queryCanonicalHash"] = "0" * 64
+    updated["runtime"] = old_build
+    updated["queryCanonicalHash"] = "0" * 64
     (tmp_path / "missing").mkdir()
     with pytest.raises(ValueError, match="no whole file or record"):
         _search_stale_losat_results(session, tmp_path / "missing", env=env)
