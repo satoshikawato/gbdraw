@@ -563,9 +563,9 @@ def _overlay_slot_on_preset_lane(
 
 
 def circular_track_slots_with_drawn_sides(
-    slots: Sequence[CircularTrackSlot | str],
+    slots: Sequence[CircularTrackSlot],
     preset: str,
-) -> list[CircularTrackSlot | str]:
+) -> list[CircularTrackSlot]:
     """The rows of a stack with no Axis index, each enabled row stating the side ``preset`` draws it at.
 
     A features row that states neither side nor lane takes the lane of the preset's features row when it is that
@@ -573,12 +573,12 @@ def circular_track_slots_with_drawn_sides(
     where every preset row but the features row stands. Two rows keep an unstated side, because the preset planner
     reads an unstated side as inside and a stated one would take its other path: a numeric row the preset has no row
     for (it sets the preset's rows of its renderer aside) and an annotations row (drawn outside, counted as an inside
-    row the preset does not have). Rows given as text are kept as stated.
+    row the preset does not have).
     """
 
-    written: list[CircularTrackSlot | str] = []
+    written: list[CircularTrackSlot] = []
     for slot in slots:
-        if isinstance(slot, CircularTrackSlot) and slot.enabled and slot.side is None:
+        if slot.enabled and slot.side is None:
             renderer = _normalized_renderer(slot.renderer)
             params = dict(slot.params or {})
             if renderer == "features":

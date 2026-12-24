@@ -149,6 +149,7 @@ from gbdraw.tracks.circular import (
     _normalize_renderer as _circular_renderer_name,
     circular_track_slots_as_written,
     parse_circular_track_slot,
+    parse_circular_track_slots,
 )
 from gbdraw.tracks.linear import _normalize_renderer as _linear_renderer_name
 from gbdraw.annotations import (
@@ -3695,22 +3696,24 @@ def _decode_colors(
 
 
 def _tracks_with_drawn_sides(options: CircularDiagramOptions | LinearDiagramOptions, tracks: object) -> object:
-    """A Circular stack with no Axis index states the side each row is drawn at, as the Web states every row's side.
+    """A Circular stack states the placement each row is drawn with, as the Web states every row's side.
 
-    The track type places these rows when the drawing is made (``circular_track_slots_with_drawn_sides``).
+    Rows given as text are read as rows first (``parse_circular_track_slots``). With an Axis index each row takes
+    the side of its place; without one, the track type places the rows when the drawing is made
+    (``circular_track_slots_with_drawn_sides``). Then each row states its placement as the Web writes it
+    (``circular_track_slots_as_written``).
     """
 
-    if (
-        not isinstance(tracks, CircularRequestTrackOptions)
-        or tracks.circular_track_axis_index is not None
-        or not tracks.circular_track_slots
-    ):
+    if not isinstance(tracks, CircularRequestTrackOptions) or not tracks.circular_track_slots:
         return tracks
-    preset = apply_config_overrides(options.config, options.config_overrides).canvas.circular.track_type
-    return replace(
-        tracks,
-        circular_track_slots=tuple(circular_track_slots_with_drawn_sides(tracks.circular_track_slots, preset)),
-    )
+    given = tracks.circular_track_slots
+    parsed = parse_circular_track_slots(given)
+    rows = [slot if isinstance(slot, CircularTrackSlot) else parsed[index] for index, slot in enumerate(given)]
+    axis_index = tracks.circular_track_axis_index
+    if axis_index is None:
+        preset = apply_config_overrides(options.config, options.config_overrides).canvas.circular.track_type
+        rows = circular_track_slots_with_drawn_sides(rows, preset)
+    return replace(tracks, circular_track_slots=tuple(circular_track_slots_as_written(rows, axis_index)))
 
 
 def _encode_tracks(value: object) -> dict[str, Any]:
@@ -3731,10 +3734,7 @@ def _encode_tracks(value: object) -> dict[str, Any]:
             "diagramOptions.tracks must use mode-specific track options."
         )
     return {
-        # Each row states the placement it is drawn with, as the Web writes it.
-        "circularTrackSlots": _encode_track_slots(
-            None if circular_slots is None else circular_track_slots_as_written(circular_slots, circular_axis_index)
-        ),
+        "circularTrackSlots": _encode_track_slots(circular_slots),
         "circularTrackAxisIndex": circular_axis_index,
         "linearTrackSlots": _encode_track_slots(linear_slots),
         "linearTrackAxisIndex": linear_axis_index,

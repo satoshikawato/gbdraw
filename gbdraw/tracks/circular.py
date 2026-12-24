@@ -713,28 +713,23 @@ def circular_track_slots_with_axis_side(
 
 
 def circular_track_slots_as_written(
-    slots: Sequence[CircularTrackSlot | str],
+    slots: Sequence[CircularTrackSlot],
     axis_index: int | None,
-) -> list[CircularTrackSlot | str]:
+) -> list[CircularTrackSlot]:
     """The slots a request is written with: each row states the placement it is drawn with, as the Web writes it.
 
     With an Axis index every row states the side of its place (``circular_track_slots_with_axis_side``). Without
     one, a features row that states its lane or its side states both, and the other rows keep their side: the request
     writer has stated first the side the track type draws each row at (``circular_track_slots_with_drawn_sides``). A
-    ticks row that names no layout states the layout of its place by the features row. A list with rows given as
-    text is kept as stated.
+    ticks row that names no layout states the layout of its place by the features row.
     """
 
-    rows = [slot for slot in slots if isinstance(slot, CircularTrackSlot)]
-    if len(rows) != len(slots):
-        return list(slots)
-    if axis_index is not None:
-        rows = circular_track_slots_with_axis_side(rows, axis_index)
+    rows = list(slots) if axis_index is None else circular_track_slots_with_axis_side(slots, axis_index)
     feature_index = next(
         (index for index, slot in enumerate(rows) if slot.enabled and _normalize_renderer(str(slot.renderer)) == "features"),
         None,
     )
-    written: list[CircularTrackSlot | str] = []
+    written: list[CircularTrackSlot] = []
     for index, slot in enumerate(rows):
         renderer = _normalize_renderer(str(slot.renderer))
         params = dict(slot.params or {})
