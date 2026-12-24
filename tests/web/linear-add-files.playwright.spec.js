@@ -257,19 +257,23 @@ test('circular Add files: a folder dropped on one drawing and read after another
     element.dispatchEvent(event);
   }, genbank);
   await expect.poll(() => page.evaluate(() => typeof window.__releaseFolder)).toBe('function');
-  const undoBefore = await undoCount(page);
+  // History is per drawing: neither drawing gets an Add File step.
+  const addSteps = () => page.evaluate(() => window.__GBDRAW_HISTORY__.timeline().undo.filter((step) => step.label === 'Add File').length);
+  const firstAdds = await addSteps();
   const second = await newDrawingFromMenu(page, 'circular');
   expect(second).not.toBe(first);
   await expect(zone).toBeVisible();
+  const secondUndo = await undoCount(page);
   await page.evaluate(() => window.__releaseFolder());
   const line = page.locator('[data-setting=inputs] [data-file-drop-skipped]');
   await expect(line).toHaveText('Nothing was added: the drop was on another drawing.');
   await expect(line).toHaveAttribute('role', 'status');
   await expect(cards(page, 'circular')).toHaveCount(0);
-  expect(await undoCount(page)).toBe(undoBefore);
+  expect(await undoCount(page)).toBe(secondUndo);
   await showDrawing(page, { id: first });
   await expect(line).toHaveCount(0);
   await expect(cards(page, 'circular')).toHaveCount(0);
+  expect(await addSteps()).toBe(firstAdds);
 });
 
 // The zone offers this Session's files of its kind also while cards show, and a choice is a new card (D-07).
