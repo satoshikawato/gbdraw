@@ -71,3 +71,10 @@
 - Fixed: When a Feature visibility table in the Web app has an incomplete row above a row
   whose value is a regular expression the CLI cannot read, the editor and Generate name
   the row the table shows; before, both counted only the complete rows.
+- Fixed: A Default colors, Specific colors, Qualifier priority, Label whitelist, Feature
+  visibility, or Label override table with errors on two lines is refused at the same
+  line by the CLI and the Web app: the earliest line that holds an error, each line
+  checked for its number of cells, then its empty cells, then its color or action, and
+  the regular expressions checked once every line has passed. Before, the CLI checked
+  each of these over the whole table before the next, so it could name a later line than
+  the Web app.

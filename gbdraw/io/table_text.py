@@ -21,7 +21,7 @@ from typing import Any, Callable, Iterator, NamedTuple, Sequence
 
 import pandas as pd
 
-from ..exceptions import ParseError, ValidationError
+from ..exceptions import GbdrawError, ParseError, ValidationError
 from .input_text import GZIP_ERRORS, open_input_text
 
 logger = logging.getLogger(__name__)
@@ -84,6 +84,30 @@ def is_comment_row(cells: Sequence[str]) -> bool:
     read the same rows (OV-4648)."""
     content = strip_table_cell("\t".join(cells))
     return bool(content) and _no_row(content)
+
+
+def refuse_earliest_line(frame: pd.DataFrame, checks: Sequence[Callable[[pd.DataFrame], object]]) -> None:
+    """Run ``checks`` over the rows of a table :func:`read_literal_table` read as one check, line by line in file order.
+
+    Each check refuses the first of the rows it is given that it refuses, with that row's 1-based line as the
+    diagnostic's ``row``. The refusal raised is the one of the earliest line; on one line, that of the first check in
+    ``checks``. Each check reads only the rows above the line refused so far, so every row it reads has passed the
+    checks before it (a missing cell is never read as a color). The Web import checks each line in the same order
+    (OV-4647).
+    """
+
+    refusal: GbdrawError | None = None
+    rows = frame
+    for check in checks:
+        try:
+            check(rows)
+        except GbdrawError as error:
+            refusal = error
+            line = (error.diagnostic or {})["row"]
+            assert isinstance(line, int)
+            rows = rows[rows.index < line - 1]
+    if refusal is not None:
+        raise refusal
 
 
 def refuse_missing_values(df: pd.DataFrame, required_cols: Sequence[str], filepath: str) -> None:
@@ -270,6 +294,7 @@ def read_literal_table(
     label: str,
     filepath: str | None = None,
     legacy_rows: LegacyRows | None = None,
+    rows: Callable[[pd.DataFrame], pd.DataFrame] = lambda frame: frame,
     **options: Any,
 ) -> pd.DataFrame:
     """Read a tab-separated styling table; every cell is text (only an empty cell is missing) and a ``"`` is a plain
@@ -280,7 +305,10 @@ def read_literal_table(
     has no row, and a row's index is its zero-based line in the file. A row with more
     cells than ``names`` raises :class:`ParseError` with the file and line: pandas would
     otherwise take the extra leading cells as an index and read the row shifted. A row
-    with fewer cells is left to the caller's missing-value check. ``label`` names the
+    with fewer cells is left to the caller's missing-value check. ``rows`` is the caller's
+    reading of the rows (its refusals, and the cells it changes), and the table returned is
+    what it returns; it reads the rows above a line with too many cells before that line is
+    refused, so a refusal names the earliest line that holds an error (OV-4647). ``label`` names the
     table in the message and ``filepath`` names the file when ``source`` is a stream.
     Within :func:`legacy_table_rows`, a table with ``legacy_rows`` is first read as
     :func:`repair_legacy_table_text` returns it, and its repaired rows are logged.
@@ -305,18 +333,26 @@ def read_literal_table(
                     f"The {label} '{filepath}' of a Session 31-39 was read as the "
                     f"current version writes it: line(s) {', '.join(lines)} {reason}."
                 )
-    rows = [
+    table_lines = [
         (line_no, raw_line)
         for line_no, raw_line in enumerate(text.split("\n"), start=1)
         if raw_line.strip()
     ]
-    for line_no, raw_line in rows:
+    for position, (line_no, raw_line) in enumerate(table_lines):
         if raw_line.rstrip("\r").count("\t") + 1 > len(names):
+            if position:  # The rows above, whose refusal comes first.
+                rows(_literal_frame(table_lines[:position], names, options))
             message = (
                 f"Malformed line in {label} '{filepath}' at line {line_no}: "
                 f"expected {len(names)} columns."
             )
             raise ParseError(message, diagnostic=table_invalid_diagnostic(line_no, column_count=len(names)))
+    return rows(_literal_frame(table_lines, names, options))
+
+
+def _literal_frame(lines: list[tuple[int, str]], names: list[str], options: dict[str, Any]) -> pd.DataFrame:
+    """The table of ``lines`` (each with its 1-based file line), as :func:`read_literal_table` reads them."""
+    options = dict(options)
     options.setdefault("engine", "python")
     options.setdefault("on_bad_lines", "error")
     # Every cell is text, as the Web reads it: only an empty cell is missing, and pandas' NA strings ("NA", "None",
@@ -325,7 +361,7 @@ def read_literal_table(
     if options.get("na_filter", True):
         options.setdefault("na_values", [""])
     frame = pd.read_csv(
-        io.StringIO("\n".join(raw_line for _line_no, raw_line in rows)),
+        io.StringIO("\n".join(raw_line for _line_no, raw_line in lines)),
         sep="\t",
         header=None,
         names=names,
@@ -335,5 +371,5 @@ def read_literal_table(
     )
     # One row per non-blank line; its index is the zero-based file line, so
     # ``index + 1`` in a later message is the line in the file.
-    frame.index = pd.Index([line_no - 1 for line_no, _raw_line in rows])
+    frame.index = pd.Index([line_no - 1 for line_no, _raw_line in lines])
     return frame

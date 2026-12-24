@@ -1,5 +1,5 @@
 {
- "description": "The lines of every text table that Python reads through gbdraw/io/table_text.py::read_table_lines, read by Python and by the Web reader of that table (gbdraw/web/js/utils/python-spaces.js `pythonTableLines`): every U+FEFF at the start of the text goes, a line ends at \\r\\n, \\r or \\n (universal newlines), and a line is blank or a comment once the spaces Python's str.strip() takes (U+0085 and U+001C-U+001F among them) and the U+FEFF at both ends are gone (a U+FEFF before # hides no comment); line numbers count every line. A key cell loses the spaces str.strip() takes and the U+FEFF around it, in any order, on both sides (gbdraw/io/table_text.py::strip_table_cell, `stripTableCell`). `rows`: the feature type (annotation set id; for Specific colors type<TAB>qualifier<TAB>value) of each row drawn, in order; `cells`: every key cell of each rule drawn, in column order; `refusedLine`: the 1-based line both refuse. Default colors keep the palette color for a row without a color cell. `legacyRows`: read as a table of a Session 31-39 (the Web's `legacyRows`, Python's `legacy_table_rows`). Readers: tests/test_table_line_vectors.py and tests/web/table-line-vectors.test.mjs.",
+ "description": "The lines of every text table that Python reads through gbdraw/io/table_text.py::read_table_lines, read by Python and by the Web reader of that table (gbdraw/web/js/utils/python-spaces.js `pythonTableLines`): every U+FEFF at the start of the text goes, a line ends at \\r\\n, \\r or \\n (universal newlines), and a line is blank or a comment once the spaces Python's str.strip() takes (U+0085 and U+001C-U+001F among them) and the U+FEFF at both ends are gone (a U+FEFF before # hides no comment); line numbers count every line. A key cell loses the spaces str.strip() takes and the U+FEFF around it, in any order, on both sides (gbdraw/io/table_text.py::strip_table_cell, `stripTableCell`). `rows`: the feature type (annotation set id; for Specific colors type<TAB>qualifier<TAB>value) of each row drawn, in order; `cells`: every key cell of each rule drawn, in column order; `refusedLine`: the 1-based line both refuse. Default colors keep the palette color for a row without a color cell. `legacyRows`: read as a table of a Session 31-39 (the Web's `legacyRows`, Python's `legacy_table_rows`). A table with errors on several lines is refused at the earliest of them, and each line is checked in one order: its cell count, its empty cells, then its color or action; the patterns of a table are checked once every line has passed these checks (OV-4647). Readers: tests/test_table_line_vectors.py and tests/web/table-line-vectors.test.mjs.",
  "cases": [
   {
    "table": "default-colors",
@@ -1690,9 +1690,99 @@
    "rows": [
     "CDS"
    ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "OV-4647: an invalid color on line 1 and an empty type on line 2",
+   "text": "CDS\tproduct\tx\tnotacolor\n\tproduct\ty\tred\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "specific-colors",
+   "name": "OV-4647: an invalid color on line 1 and a line of two cells on line 2",
+   "text": "CDS\tproduct\tx\tnotacolor\nCDS\tproduct\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "specific-colors",
+   "name": "OV-4647: an empty value on line 1 and a line of seven cells on line 2",
+   "text": "CDS\tproduct\t\tred\nCDS\tproduct\ty\tred\tcap\textra\textra\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "specific-colors",
+   "name": "OV-4647: an invalid pattern on line 1 and an invalid color on line 2: patterns are checked last",
+   "text": "CDS\tproduct\t(\tred\nCDS\tgene\ty\tnotacolor\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "default-colors",
+   "name": "OV-4647: an invalid color on line 1 and a line of three cells on line 2",
+   "text": "CDS\tnotacolor\ntRNA\tblue\textra\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "OV-4647: an empty type on line 1 and a line of three cells on line 2",
+   "text": "\tproduct\nCDS\tgene\textra\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "label-whitelist",
+   "name": "OV-4647: an empty type on line 1 and a line of four cells on line 2",
+   "text": "\tproduct\tx\nCDS\tproduct\tx\textra\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "label-whitelist",
+   "name": "OV-4647: an invalid pattern on line 1 and an empty qualifier on line 2: patterns are checked last",
+   "text": "CDS\tproduct\t(\nCDS\t\tx\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "feature-visibility",
+   "name": "OV-4647: an empty type on line 1 and a line of six cells on line 2",
+   "text": "*\t\tproduct\tx\toff\n*\tCDS\tproduct\tx\toff\textra\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "feature-visibility",
+   "name": "OV-4647: an invalid action on line 1 and a line of two cells on line 2",
+   "text": "*\tCDS\tproduct\tx\tbogus\n*\tCDS\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "feature-visibility",
+   "name": "OV-4647: an empty type on line 2 and a line of two cells on line 3",
+   "text": "*\tCDS\tproduct\tx\toff\n*\t\tgene\ty\tshow\n*\tCDS\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "feature-visibility",
+   "name": "OV-4647: an invalid pattern on line 1 and an invalid action on line 2: patterns are checked last",
+   "text": "*\tCDS\tproduct\t(\toff\n*\tCDS\tgene\ty\tbogus\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "label-override",
+   "name": "OV-4647: an empty type on line 1 and a line of six cells on line 2",
+   "text": "*\t\tproduct\tx\tL1\n*\tCDS\tproduct\tx\tL2\textra\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "label-override",
+   "name": "OV-4647: an empty value on line 2 and a line of two cells on line 3",
+   "text": "*\tCDS\tproduct\tx\tL1\n*\tCDS\tgene\t\tL2\n*\tCDS\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "label-override",
+   "name": "OV-4647: an invalid pattern on line 1 and an empty type on line 2: patterns are checked last",
+   "text": "*\tCDS\tproduct\t(\tL1\n*\t\tgene\ty\tL2\n",
+   "refusedLine": 2
   }
  ],
- "regexDescription": "A cell Python compiles as a regular expression (re.compile with re.IGNORECASE) is decided by Python alone: the Web import sends Python's check through the `evaluateCatalogRules` Worker operation the file's text for a Label whitelist (kind `whitelist`, through the rule preparation's `checkWhitelist`, read with the command line's reader) and the rows it read, each with its file line (`checked`), for a Label override table (`label`) and a Specific colors table (`color`), and takes the file only when Python takes it, so a pattern only JavaScript reads is refused and one only Python reads is taken. `rows` or `refusedLine` is the outcome of the command line reading the file and of Python's check of the text or of `checked`; patterns whose verdict depends on the Python version (a++, (?>a)) are left out.",
+ "regexDescription": "A cell Python compiles as a regular expression (re.compile with re.IGNORECASE) is decided by Python alone: the Web import sends Python's check through the `evaluateCatalogRules` Worker operation the file's text for a Label whitelist (kind `whitelist`, through the rule preparation's `checkWhitelist`, read with the command line's reader) and the rows it read, each with its file line (`checked`), for a Label override table (`label`) and a Specific colors table (`color`), and takes the file only when Python takes it, so a pattern only JavaScript reads is refused and one only Python reads is taken. `rows` or `refusedLine` is the outcome of the command line reading the file and of Python's check of the text or of `checked`; patterns whose verdict depends on the Python version (a++, (?>a)) are left out. Python checks the patterns after every line has passed the other checks, on the command line and in the Web import alike (OV-4647): an invalid pattern does not hide a later line's other error.",
  "regexCases": [
   {
    "table": "label-whitelist",
