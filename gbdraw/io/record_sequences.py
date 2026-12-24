@@ -1721,19 +1721,69 @@ def _read_features(source: _SequenceFile, fmt: FlatFileFormat, record: SeqRecord
 
 FlatRecords = Callable[[Iterator[str], FlatFileFormat], list[tuple[SeqRecord, LocationContext]]]
 
+# The attribute that holds, on a record :func:`read_flat_records` returns, the region its features are built from.
+_REGION_ATTRIBUTE = "_gbdraw_feature_region"
+
+
+@dataclass(frozen=True)
+class FlatFeatureRegion:
+    """Where the features of one record of a flat file are: the record's feature region in the file, and what its
+    locations are parsed with. :meth:`build` reads it; nothing else does."""
+
+    source: _SequenceFile
+    fmt: FlatFileFormat
+    context: LocationContext
+    span: tuple[int, int] | None
+
+    @property
+    def name(self) -> str:
+        """The file's path as the reader was given it."""
+
+        return self.source.name
+
+    def build(self, record: SeqRecord) -> SeqRecord:
+        """A copy of ``record`` (the record this region is of) with its feature table and features, from one read
+        of the region; ``record`` stays without them, so a reader that shares it sees it unchanged.
+
+        The region is read in the encoding the file's read ended in; when that is UTF-8 and the region is not, in
+        the encoding of every sequence file's second read (:func:`in_sequence_encoding`), which the file keeps.
+        """
+
+        built = copy.copy(record)
+        delattr(built, _REGION_ATTRIBUTE)
+        source = self.source
+
+        def build_in(encoding: str) -> SeqRecord:
+            source.encoding = encoding
+            try:
+                _read_features(source, self.fmt, built, self.context, self.span)
+            finally:
+                _OPEN.close(source.key)  # the read leaves the file closed: a later read opens it again
+            return built
+
+        return in_sequence_encoding(build_in) if source.encoding == "utf-8" else build_in(source.encoding)
+
+
+def flat_feature_region(record: SeqRecord) -> FlatFeatureRegion | None:
+    """The feature region of a record :func:`read_flat_records` returned without its features, else ``None`` (a
+    record that holds its features, or one no flat-file read returned)."""
+
+    region = getattr(record, _REGION_ATTRIBUTE, None)
+    return region if isinstance(region, FlatFeatureRegion) else None
+
 
 def read_flat_records(
     path: str | PathLike[str], parse: FlatRecords, fmt_of: Callable[[str], FlatFileFormat],
     select: Callable[[list[SeqRecord]], Sequence[int]],
 ) -> list[SeqRecord]:
     """The records ``select`` chooses (their indexes, in the order to return them) of those ``parse`` builds from a
-    flat file's lines, each with its sequence read from the file and its features from its feature table.
+    flat file's lines, each with its sequence read from the file and without its features: each holds its feature
+    region (:func:`flat_feature_region`), whose :meth:`~FlatFeatureRegion.build` reads them.
 
     ``parse`` reads the records' headers (the pass leaves each feature region out)
     and gives, for each, what its feature locations are parsed with. ``fmt_of``
     names the format from the first non-blank line, read from the blocks the
-    parse pass reads. Only a chosen record's feature region is read again and
-    parsed, in the same read (an encoding retry reads it again too).
+    parse pass reads. No feature region is read here.
     """
 
     source = _SequenceFile(path)
@@ -1742,14 +1792,15 @@ def read_flat_records(
         first, blocks = _first_text_line(source, pass_blocks)
         fmt = fmt_of(first)
         scan = _Scan(source, fmt, blocks)
-        parsed = parse(scan.flat_lines(fmt), fmt)
-        records = _attach([record for record, _context in parsed], scan.slots)
-        chosen = select(records)
         try:
-            for index in chosen:
-                _read_features(source, fmt, records[index], parsed[index][1], scan.slots[index].features)
+            parsed = parse(scan.flat_lines(fmt), fmt)
+            records = _attach([record for record, _context in parsed], scan.slots)
         finally:
             _OPEN.close(source.key)  # the read leaves the file closed, as the pass does: a later read opens it again
+        chosen = select(records)
+        for index in chosen:
+            setattr(records[index], _REGION_ATTRIBUTE,
+                    FlatFeatureRegion(source, fmt, parsed[index][1], scan.slots[index].features))
         return [records[index] for index in chosen]
 
     return _with_encoding(source, read)
@@ -1894,6 +1945,8 @@ __all__ = [
     "known_base_counts",
     "known_base_counts_at",
     "read_fasta_records",
+    "FlatFeatureRegion",
+    "flat_feature_region",
     "read_flat_records",
     "read_gff3_text",
     "same_bases",

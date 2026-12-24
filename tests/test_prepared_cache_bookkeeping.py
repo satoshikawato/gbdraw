@@ -203,7 +203,7 @@ def test_a_cached_record_names_the_resource_where_the_worker_keeps_it(tmp_path: 
     # Both workspaces are gone; the Worker's resource files stay while their tokens do.
     kept = {str(path.resolve()) for path in stage.cache_paths.values()}
     (collection,) = (entry.value for entry in cache._layers["resolved"].values())
-    parsed = [record for entry in cache._layers["parsed"].values() for record in entry.value.records]
+    parsed = [record for entry in cache._layers["parsed"].values() for record in entry.value.headers]
     named = {path for item in collection.provenance for path in item.source_paths}
     named |= {path for paths in losat_source_ids(collection.records) for path in paths}
     named |= {record.annotations["gbdraw_source_file"] for record in (*collection.records, *parsed)}

@@ -12,6 +12,7 @@ from pandas import DataFrame
 from gbdraw.exceptions import ValidationError
 from gbdraw.features.visibility import resolve_candidate_feature_types
 from gbdraw.io.genome import (
+    load_gbk_headers as _load_gbk_headers,
     load_gbks as _load_gbks,
     load_gff_fasta as _load_gff_fasta,
 )
@@ -48,23 +49,16 @@ from gbdraw.io.regions import (
 )
 
 
-def load_render_gbks(
-    gbk_list: Sequence[str],
-    record_selectors: list[str] | None = None,
-    reverse_flags: list[bool] | None = None,
-) -> list[SeqRecord]:
-    """GenBank records as a render reads them: each sequence is read from its file when needed.
+def load_render_gbks(gbk_list: Sequence[str]) -> list[SeqRecord]:
+    """Every GenBank record as a render reads it: each sequence is read from its file when needed, and the features
+    of a record when the render takes it (:func:`gbdraw.io.genome.record_with_features`).
 
     Internal to the render path; :func:`load_gbks` gives a caller records that
-    hold their sequences.
+    hold their sequences and features.
     """
 
     try:
-        return _load_gbks(
-            list(gbk_list),
-            record_selectors=record_selectors,
-            reverse_flags=reverse_flags,
-        )
+        return _load_gbk_headers(list(gbk_list))
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
 
@@ -76,7 +70,11 @@ def load_gbks(
 ) -> list[SeqRecord]:
     """Load GenBank files without applying diagram-mode policy; each record holds its sequence."""
 
-    return detached_records(load_render_gbks(gbk_list, record_selectors, reverse_flags))
+    try:
+        records = _load_gbks(list(gbk_list), record_selectors=record_selectors, reverse_flags=reverse_flags)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    return detached_records(records)
 
 
 def load_gff_fasta(

@@ -8,7 +8,7 @@ import logging
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from functools import wraps
+from functools import partial, wraps
 from pathlib import Path
 from time import perf_counter
 from typing import (
@@ -104,7 +104,7 @@ from gbdraw.comparisons.losat_jobs import (
     losatp_job_specs,
     source_file_name,
 )
-from gbdraw.exceptions import ValidationError
+from gbdraw.exceptions import ParseError, ValidationError
 from gbdraw.features.overrides import (
     FeatureIdentityNotice,
     FeatureOverride,
@@ -1547,9 +1547,10 @@ def _with_records_left_out(
     those files (a file keeps one record ON). The Legend row facts name their rows as rows the draft did
     not draw (``LegendRowFacts``). The record load parsed each file already: ``parsed_sources`` holds the
     parse, or the prepared cache does when the load reused a resolved collection. A record in memory is
-    drawn. Only references are kept: a GFF3 record is flattened to the request's types when the facts are
-    read (``producible_drawing_rows``), so a render that does not read them pays nothing. Each record left
-    out is keyed by its parse and place, so the facts' render stage keeps it.
+    drawn. Only references are kept: a record's features are built by its parse, and a GFF3 record is
+    flattened to the request's types, when the facts are read (``producible_drawing_rows``), so a render
+    that does not read them pays nothing; a record whose features cannot be read names no row. Each record
+    left out is keyed by its parse, place and types, so the facts' render stage keeps it.
     """
 
     drawn: dict[tuple[object, ...], tuple[RecordInputSource, set[int]]] = {}
@@ -1562,13 +1563,26 @@ def _with_records_left_out(
     for key, (source, indexes) in drawn.items():
         gff3 = isinstance(source, GffFastaInputSource)
         spec = _prepared_source_cache_spec(source)
-        for index, record in enumerate((parsed_sources.get(key) or load_render_source_records(source)).records):
+        parsed = parsed_sources.get(key) or load_render_source_records(source)
+        for index in range(len(parsed.headers)):
             if index in indexes:
                 continue
+            entry = LeftOutRecord(partial(_left_out_record, parsed, index), gff3, gff_types if gff3 else None)
             if spec is not None:
-                register_prepared_value_identity(record, (RECORD_IDENTITY_TAG, "left-out", spec[0], index))
-            left_out.append(LeftOutRecord(record, gff3, gff_types if gff3 else None))
+                register_prepared_value_identity(
+                    entry, (RECORD_IDENTITY_TAG, "left-out", spec[0], index, gff3, entry.gff_types),
+                )
+            left_out.append(entry)
     return replace(inputs, records_left_out=tuple(left_out))
+
+
+def _left_out_record(parsed: ParsedRecordInputs, index: int) -> SeqRecord | None:
+    """A record left out with its features, or None when they cannot be read (it cannot be drawn either)."""
+
+    try:
+        return parsed.record(index)
+    except ParseError:
+        return None
 
 
 def _render_source_loaders() -> RecordLoaders:
@@ -1646,7 +1660,7 @@ def _normalize_request_records(
     circle_key = tuple(
         tuple(
             reads_over_origin(circle_diagram, item.display.is_circular, record, _source_details(item.source)[0])
-            for record in load_render_source_records(item.source).records
+            for record in load_render_source_records(item.source).headers
         )
         for item in request.records
     )
@@ -2106,7 +2120,7 @@ def _resolve_ring_losat(
         parsed = parsed_sources.get(_source_key(source))
         # A request served from the prepared resolved-record cache made no parse
         # here: the prepared parsed source holds it.
-        return (parsed if parsed is not None else load_render_source_records(source)).records
+        return (parsed if parsed is not None else load_render_source_records(source)).all_records()
 
     sources = inputs.comparison_sequences
 
@@ -2734,7 +2748,7 @@ def _losatp_database_sizes(loaded: _LoadedLinearRequest) -> GenomeDatabaseSizes:
         parsed = loaded.parsed_sources.get(_source_key(source))
         source_records = [
             window_source(record).record if record.annotations.get("gbdraw_region_applied") else record
-            for record in (parsed if parsed is not None else load_render_source_records(source)).records
+            for record in (parsed if parsed is not None else load_render_source_records(source)).all_records()
         ]
         drawn: dict[int, ResolvedRecordProvenance] = {}
         drawn_transforms: dict[int, RecordDisplayTransform] = {}

@@ -14,7 +14,7 @@ answer because it owns the row derivation (``prepare_legend_table``).
 from __future__ import annotations
 
 import copy
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from functools import cached_property
 from typing import NamedTuple, TypedDict, TypeVar
 
@@ -37,19 +37,24 @@ _Canvas = TypeVar("_Canvas")
 
 
 class LeftOutRecord(NamedTuple):
-    """A record of a drawing's files that its record selection leaves out, as the record load parsed it (shared:
-    read it, never change it)."""
+    """A record of a drawing's files that its record selection leaves out, read from the record load's parse when
+    its rows are asked for (shared: read it, never change it)."""
 
-    record: SeqRecord
+    # The record with its features, built by the parse once; None when its features cannot be read.
+    load: Callable[[], SeqRecord | None]
     # A GFF3 record is drawn with its features flattened to the types the request draws, as the load does.
     gff3: bool
     # Those types; None keeps every type (still flattened).
     gff_types: frozenset[str] | None
 
-    def as_loaded(self) -> SeqRecord:
-        """The record with the features the request would load (no feature identity: rows need none)."""
+    def as_loaded(self) -> SeqRecord | None:
+        """The record with the features the request would load (no feature identity: rows need none), or None for
+        a record whose features cannot be read: it names no row, as it cannot be drawn."""
 
-        return filter_features_by_type(self.record, self.gff_types) if self.gff3 else self.record
+        record = self.load()
+        if record is None or not self.gff3:
+            return record
+        return filter_features_by_type(record, self.gff_types)
 
 
 class LegendRowFacts:
@@ -102,7 +107,8 @@ def producible_drawing_rows(
     """The rows of :func:`producible_legend_rows` for the drawn records and the records left out (render stage
     ``legend_table``): a left-out GFF3 record is flattened here, so a stage hit does no feature work."""
 
-    return producible_legend_rows((*records, *(entry.as_loaded() for entry in left_out)), sources)
+    loaded = (entry.as_loaded() for entry in left_out)
+    return producible_legend_rows((*records, *(record for record in loaded if record is not None)), sources)
 
 
 def producible_legend_rows(

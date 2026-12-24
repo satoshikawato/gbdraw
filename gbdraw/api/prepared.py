@@ -38,12 +38,77 @@ from gbdraw.io.record_sequences import sequence_files_unchanged
 from gbdraw.features.source import SourceFeatureCatalog
 
 
-@dataclass(frozen=True)
-class ParsedRecordInputs:
-    """One cached source parse and its pre-transform source feature catalogs."""
+class _BuiltRecord(NamedTuple):
+    record: SeqRecord
+    source_features: SourceFeatureCatalog
+    # The record's owner and structure stamps, taken when it was built in a transaction (D-05); None outside one,
+    # and for a header that held its features already (the entry's own stamp covers it).
+    stamps: tuple[Hashable, Hashable] | None
 
-    records: tuple[SeqRecord, ...]
-    source_features: tuple[SourceFeatureCatalog, ...]
+
+@dataclass(frozen=True, eq=False)
+class ParsedRecordInputs:
+    """One parse of a record source, the one shape for every kind of source.
+
+    ``headers`` are its records as the read gives them, in file order: id,
+    sequence and annotations, and for a flat file no features. A reader takes
+    a record with its features and its pre-transform source feature catalog
+    by record index (:meth:`record`, :meth:`source_features`): ``build`` makes
+    them when one is first asked for, and the parse keeps them, so a record
+    selected later (another drawing, the next Generate, a Worker helper) is
+    built from its own region then, once, and a record no reader takes holds
+    no features. The records are shared: a reader must not change them. The
+    owner check of a cache entry (D-05) covers the headers by the entry's
+    stamp and each record built in a transaction by the stamps taken when it
+    was built (:meth:`built_mismatch`).
+    """
+
+    headers: tuple[SeqRecord, ...]
+    build: Callable[[int], tuple[SeqRecord, SourceFeatureCatalog]] = field(repr=False)
+    _built: dict[int, _BuiltRecord] = field(default_factory=dict, init=False, repr=False)
+
+    def record(self, index: int) -> SeqRecord:
+        """The record at ``index`` with its features."""
+
+        return self._built_record(index).record
+
+    def source_features(self, index: int) -> SourceFeatureCatalog:
+        """The source feature catalog of the record at ``index``."""
+
+        return self._built_record(index).source_features
+
+    def all_records(self) -> tuple[SeqRecord, ...]:
+        """Every record with its features: for a reader of the whole file, drawn or not."""
+
+        return tuple(self.record(index) for index in range(len(self.headers)))
+
+    def _built_record(self, index: int) -> _BuiltRecord:
+        built = self._built.get(index)
+        if built is None:
+            record, catalog = self.build(index)
+            transaction = _ACTIVE_PREPARED_TRANSACTION.get()
+            stamps: tuple[Hashable, Hashable] | None = None
+            if transaction is not None and record is not self.headers[index]:
+                transaction.record_touched = True
+                stamps = (
+                    _owner_stamp((record,), walk_features=True),
+                    _owner_stamp((record,), walk_features=False),
+                )
+            built = self._built[index] = _BuiltRecord(record, catalog, stamps)
+        return built
+
+    def built_mismatch(self, *, walk_features: bool, memo: dict[int, bytes]) -> str | None:
+        """The first part of a built record that differs from its stamps (:func:`_owner_mismatch`), else None."""
+
+        for index, built in sorted(self._built.items()):
+            if built.stamps is None:
+                continue
+            detail = _owner_mismatch(
+                (built.record,), built.stamps[0 if walk_features else 1], walk_features=walk_features, memo=memo,
+            )
+            if detail is not None:
+                return f"record {index} " + detail.removeprefix("record 0 ")
+        return None
 
 
 @dataclass(frozen=True)
@@ -490,6 +555,8 @@ def _record_stamp(record: SeqRecord, *, walk_features: bool, memo: dict[int, byt
 
 
 def _records_from_value(value: Any) -> tuple[SeqRecord, ...] | None:
+    if isinstance(value, ParsedRecordInputs):
+        return value.headers or None
     if isinstance(value, tuple) and value and all(
         isinstance(record, SeqRecord) for record in value
     ):
@@ -563,6 +630,8 @@ def _owner_mismatch(
             return f"record {index} annotations"
     if not _same_stamp(_shallow_value_stamp(getattr(value, "provenance", None)), stamp.provenance):
         return "record provenance"
+    if isinstance(value, ParsedRecordInputs):
+        return value.built_mismatch(walk_features=walk_features, memo=memo)
     return None
 
 
@@ -619,7 +688,7 @@ def _retained_bytes(value: object, source_bytes: int) -> int:
                 for feature in features
             )
         catalogs: tuple[SourceFeatureCatalog, ...] = (
-            value.source_features if isinstance(value, ParsedRecordInputs)
+            tuple(built.source_features for built in value._built.values()) if isinstance(value, ParsedRecordInputs)
             else tuple(item.source_features for item in getattr(value, "provenance", ()))
         )
         # A catalog holds its captured features; entries are built on demand.

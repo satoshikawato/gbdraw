@@ -58,7 +58,13 @@ from gbdraw.io.cli_tables import (
 from gbdraw.io.comparisons import read_comparison_resource
 from gbdraw.io.filenames import given_file_name
 from gbdraw.io.genome import (
-    feature_types_left_out, filter_features_by_type, load_fasta, load_gbks, parse_gff_fasta, require_record_sequence,
+    feature_types_left_out,
+    filter_features_by_type,
+    load_fasta,
+    load_gbk_headers,
+    parse_gff_fasta,
+    record_with_features,
+    require_record_sequence,
 )
 from gbdraw.io.record_fit import FeatureOutsideRecord, SourceFits
 from gbdraw.io.record_sequences import detached_records
@@ -70,6 +76,7 @@ from gbdraw.io.record_select import (
     record_index_number,
     reverse_records,
     select_record_units,
+    selected_record_indexes,
 )
 from gbdraw.io.regions import (
     RecordWindow,
@@ -144,7 +151,7 @@ FastaLoader = Callable[..., list[SeqRecord]]
 class RecordLoaders(NamedTuple):
     """The readers a record source is parsed with, one per kind of file."""
 
-    genbank: GenBankLoader = load_gbks
+    genbank: GenBankLoader = load_gbk_headers
     gff_fasta: GffFastaLoader = parse_gff_fasta
     fasta: FastaLoader = load_fasta
 
@@ -1778,13 +1785,20 @@ def _load_source_records(
             raise ValidationError("Unsupported record input source.")
         if not records:
             raise ValidationError("A record input source resolved to no records.")
-        catalogs = (
+        headers = tuple(records)
+        catalogs: tuple[SourceFeatureCatalog, ...] | None = (
             (source.source_features,)
             if isinstance(source, InMemoryRecordSource) and source.source_features is not None
             else tuple(gff_catalogs) if isinstance(source, GffFastaInputSource)
-            else tuple(capture_source_features(record) for record in records)
+            else None
         )
-        return ParsedRecordInputs(tuple(records), catalogs)
+
+        def build(index: int) -> tuple[SeqRecord, SourceFeatureCatalog]:
+            # A flat file's record is built from its own feature region; any other record holds its features.
+            record = record_with_features(headers[index])
+            return record, capture_source_features(record) if catalogs is None else catalogs[index]
+
+        return ParsedRecordInputs(headers, build)
 
     cache_spec = _prepared_source_cache_spec(source)
     if cache_spec is None:
@@ -1850,36 +1864,6 @@ def _prepared_source_cache_spec(
     return ("parsed-source-v1", kind, *identities), frozenset(
         identity for identity in identities if identity is not None
     )
-
-
-def _selected_source_indexes(
-    records: Sequence[SeqRecord],
-    selector: RecordSelector | None,
-) -> list[int]:
-    if selector is None:
-        return list(range(len(records)))
-    if selector.record_index is not None:
-        index = selector.record_index
-        if index < 0 or index >= len(records):
-            raise ValidationError(
-                f"Record selector {selector.label()} is out of range "
-                f"(loaded {len(records)} record(s))."
-            )
-        return [index]
-    record_id = selector.record_id or ""
-    matches = [
-        index for index, record in enumerate(records) if record.id == record_id
-    ]
-    if not matches:
-        raise ValidationError(
-            f"Record selector '{record_id}' did not match any record ID."
-        )
-    if len(matches) > 1:
-        raise ValidationError(
-            f"Record selector '{record_id}' matched multiple records. "
-            "Use #index to disambiguate."
-        )
-    return matches
 
 
 def _cardinality_indexes(
@@ -2257,9 +2241,9 @@ def resolve_record_inputs(
         if parsed is None:
             parsed = cache[key] = _load_source_records(record_input.source, loaders=loaders)
         if key not in id_counts:
-            id_counts[key] = Counter(str(record.id) for record in parsed.records)
+            id_counts[key] = Counter(str(record.id) for record in parsed.headers)
         selections.append((key, parsed, _cardinality_indexes(
-            _selected_source_indexes(parsed.records, record_input.selector),
+            selected_record_indexes(parsed.headers, record_input.selector),
             cardinality=record_input.cardinality,
             input_index=input_index,
         )))
@@ -2268,7 +2252,7 @@ def resolve_record_inputs(
         InputPlace.of(record_input, len(source_indexes)) for record_input, (*_, source_indexes) in zip(inputs, selections)
     ])
     for input_index, (record_input, (key, parsed, source_indexes), place) in enumerate(zip(inputs, selections, places)):
-        raw_records = parsed.records
+        raw_records = parsed.headers
         file_length = sum(_uncropped_length(record) for record in raw_records)
         file_record_ids = tuple(str(record.id) for record in raw_records)
         selector = record_input.selector
@@ -2278,7 +2262,7 @@ def resolve_record_inputs(
         origin = held_record_origin(record_input.source.record) if isinstance(record_input.source, InMemoryRecordSource) else None
         expands = len(source_indexes) > 1
         for position, source_record_index in enumerate(source_indexes):
-            source_record = raw_records[source_record_index]
+            source_record = parsed.record(source_record_index)
             require_record_sequence(source_record, source_paths[0] if source_paths else "the record input")
             types_left_out: tuple[tuple[str, int], ...] = ()
             if source_kind == "gff_fasta":
@@ -2337,7 +2321,7 @@ def resolve_record_inputs(
                 source_record_ids=origin.source_record_ids if origin else record_input.source_record_ids or file_record_ids,
                 detected_topology=detected_topology(source_record, source_kind),
                 is_cropped=source_cropped,
-                source_features=parsed.source_features[source_record_index],
+                source_features=parsed.source_features(source_record_index),
                 feature_types_left_out_at_load=types_left_out,
                 features_outside_record=fitted.outside,
             )

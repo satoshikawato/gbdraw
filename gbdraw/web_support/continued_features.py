@@ -47,7 +47,8 @@ def _source_catalogs(kind: object, paths: object, side: str) -> tuple[SourceFeat
         path=side,
         resource_paths=resource_paths,
     )
-    return load_render_source_records(source).source_features
+    parsed = load_render_source_records(source)
+    return tuple(parsed.source_features(index) for index in range(len(parsed.headers)))
 
 
 def continued_feature_ids_of_files(

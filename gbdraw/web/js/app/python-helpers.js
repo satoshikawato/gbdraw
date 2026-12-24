@@ -555,26 +555,25 @@ def _web_feature_view_hash_parts(record, source_feature_position):
 
 def _load_single_linear_record_for_proteins(path, fmt, fasta_path=None, region_spec=None, record_selector=None, reverse_flag=None, source_feature_catalogs=None, is_circular=None):
     from gbdraw.features.source import capture_source_features
-    from gbdraw.io.record_select import parse_record_selector, select_record
+    from gbdraw.io.record_select import parse_record_selector, selected_record_indexes
     from gbdraw.io.regions import crop_then_reverse_records, parse_region_specs
 
     selector = parse_record_selector(_normalize_web_record_selector(record_selector))
     reverse = str(reverse_flag).strip().lower() in {"1", "true", "yes", "y", "on"}
     if fmt == "genbank":
         # The records a Generate parses from this staged file (OV-1555, OV-1595), shared and read only:
-        # every record's features, as the Generate reads them. For a file sent as is, this reader's own
-        # parse, which reads the selected (or first) record's features only (OV-4678).
+        # the selected (or first) record, its features built by that parse once (OV-4679). For a file sent
+        # as is, this reader's own parse, which reads the selected (or first) record's features only (OV-4678).
         prepared = prepared_parsed_source(GenBankInputSource(path), load_render_source_records)
         if prepared is None:
             records = _parse_sequence_file(path, "genbank", selector, first_only=selector is None)
             if source_feature_catalogs is not None:
                 source_feature_catalogs.extend(capture_source_features(record) for record in records)
         else:
-            source_records = list(prepared.records)
-            records = select_record(source_records, selector) if selector is not None else [source_records[0]]
+            indexes = selected_record_indexes(prepared.headers, selector) if selector is not None else [0]
+            records = [prepared.record(index) for index in indexes]
             if source_feature_catalogs is not None:
-                catalogs = {id(record): catalog for record, catalog in zip(source_records, prepared.source_features)}
-                source_feature_catalogs.extend(catalogs[id(record)] for record in records)
+                source_feature_catalogs.extend(prepared.source_features(index) for index in indexes)
     elif fmt == "gff":
         if not fasta_path:
             raise ValueError("GFF3 protein extraction requires a FASTA path.")

@@ -90,7 +90,10 @@ def _arguments(drawn: dict[str, object], path: str, case: tuple[object, ...]) ->
 def _parsed_records(cache: PreparedBiologicalInputCache) -> bytes:
     """The cached records and what each catalog captured; catalog entries are built on first read."""
     return pickle.dumps([
-        (entry.value.records, tuple(catalog.captured for catalog in entry.value.source_features))
+        (
+            entry.value.all_records(),
+            tuple(entry.value.source_features(index).captured for index in range(len(entry.value.headers))),
+        )
         for entry in cache._layers["parsed"].values()
     ])
 
@@ -232,7 +235,7 @@ def test_an_extraction_lookup_does_not_publish_a_parsed_source_it_changed(
         ):
             parsed = prepared_parsed_source(GenBankInputSource(Path(path)), load_render_source_records)
             assert parsed is not None
-            parsed.records[0].features[1].qualifiers["note"] = ["changed by a helper"]
+            parsed.record(0).features[1].qualifiers["note"] = ["changed by a helper"]
     assert all(not entries for entries in cache._layers.values())
 
 

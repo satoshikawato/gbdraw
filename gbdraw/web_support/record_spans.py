@@ -154,7 +154,7 @@ def read_record_span_sequences(
         if index not in sources:
             item = collection.provenance[index]
             source = load_render_source_records(request.records[item.input_index].source)
-            sources[index] = str(source.records[item.source_record_index].seq)
+            sources[index] = str(source.headers[item.source_record_index].seq)
         return sources[index]
 
     reads.extend((index, *origin_window_span(len(source_bases(index)), reach), True) for index, reach in windows)

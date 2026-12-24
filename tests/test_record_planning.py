@@ -1272,3 +1272,86 @@ def test_web_protein_map_binding_equals_the_planned_search_frame_binding(tmp_pat
             key: getattr(expected, field)[key] for key in keys
         }, field
     assert (actual.length, actual.reverse) == (expected.length, expected.reverse)
+
+
+# OV-4679: record BROKEN has a byte that is not UTF-8 in a feature qualifier; record CHOSEN reads.
+_SEQUENCE_LINES = b"ORIGIN\n        1 acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt\n//\n"
+_ONE_RECORD_UNREADABLE = (
+    b"LOCUS       BROKEN                 60 bp    DNA     linear   UNK 01-JAN-2020\n"
+    b"FEATURES             Location/Qualifiers\n"
+    b"     CDS             1..10\n"
+    b'                     /note="caf\xe9"\n' + _SEQUENCE_LINES
+    + b"LOCUS       CHOSEN                 60 bp    DNA     linear   UNK 01-JAN-2020\n"
+    b"FEATURES             Location/Qualifiers\n"
+    b"     gene            5..40\n"
+    b'                     /locus_tag="B1"\n' + _SEQUENCE_LINES
+)
+
+
+def test_linear_cli_draws_the_selected_record_of_a_file_whose_other_record_cannot_be_read(tmp_path: Path) -> None:
+    """The drawing reads the features of the records it selects only (OV-4679)."""
+
+    source = tmp_path / "two.gb"
+    source.write_bytes(_ONE_RECORD_UNREADABLE)
+
+    linear_main(["--gbk", str(source), "--record_id", "#2", "-o", str(tmp_path / "out"), "-f", "svg"])
+
+    assert (tmp_path / "out.svg").stat().st_size
+
+
+def test_circular_cli_draws_the_selected_record_of_a_file_whose_other_record_cannot_be_read(tmp_path: Path) -> None:
+    """The Circular selector (a records table's record_id) reads the selected record's features only (OV-4679)."""
+
+    from gbdraw.circular import circular_main
+
+    source = tmp_path / "two.gb"
+    source.write_bytes(_ONE_RECORD_UNREADABLE)
+    table = tmp_path / "records.tsv"
+    table.write_text(f"gbk\trecord_id\n{source}\tCHOSEN\n", encoding="utf-8")
+
+    circular_main(["--records_table", str(table), "-o", str(tmp_path / "out"), "-f", "svg"])
+
+    assert (tmp_path / "out.svg").stat().st_size
+
+
+def test_two_inputs_of_one_source_build_only_the_records_they_select(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One read of the source serves both inputs; the record neither selects never has its features built."""
+
+    import gbdraw.io.genome as genome
+    import gbdraw.io.record_sequences as record_sequences
+
+    path = tmp_path / "three.gb"
+    records = []
+    for name in ("A", "B", "C"):
+        record = _record(name, "ACGTACGTAC")
+        record.features.append(SeqFeature(FeatureLocation(1, 6, strand=1), type="CDS", qualifiers={"note": [name]}))
+        records.append(record)
+    _write_genbank(path, *records)
+    header_reads: list[str] = []
+    built: list[str] = []
+    flat_headers = genome._flat_headers
+    read_features = record_sequences._read_features
+
+    def counted_headers(*args, **kwargs):
+        header_reads.append(str(path))
+        return flat_headers(*args, **kwargs)
+
+    def counted_features(source, fmt, record, *args, **kwargs):
+        built.append(str(record.id))
+        return read_features(source, fmt, record, *args, **kwargs)
+
+    monkeypatch.setattr(genome, "_flat_headers", counted_headers)
+    monkeypatch.setattr(record_sequences, "_read_features", counted_features)
+    source = GenBankInputSource(path)
+
+    plan = plan_request(LinearDiagramRequest(records=(
+        RecordInput(source, selector=parse_record_selector("#1")),
+        RecordInput(source, selector=parse_record_selector("C")),
+    )))
+
+    assert [record.id for record in plan.records] == ["A", "C"]
+    assert [[feature.qualifiers["note"][0] for feature in record.features] for record in plan.records] == [["A"], ["C"]]
+    assert header_reads == [str(path)]
+    assert sorted(built) == ["A", "C"]

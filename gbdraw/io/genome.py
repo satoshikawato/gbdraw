@@ -28,7 +28,9 @@ from .input_text import (
     gff3_stream,
     read_input_bytes,
 )
-from .record_sequences import first_base_beyond, read_fasta_records, read_flat_records, read_gff3_text, sequence_view
+from .record_sequences import (
+    first_base_beyond, flat_feature_region, read_fasta_records, read_flat_records, read_gff3_text, sequence_view,
+)
 from .feature_table import LocationContext
 from .record_select import RecordSelector, parse_record_selector, reverse_records, select_record, selected_record_indexes
 from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationError
@@ -136,12 +138,13 @@ def _selected(selector: RecordSelector | None) -> Callable[[list[SeqRecord]], Se
     return lambda records: selected_record_indexes(records, selector if records else None)
 
 
-def read_flat_file_records(
+def read_flat_file_headers(
     path: str, *, first_only: bool = False, selector: RecordSelector | None = None,
 ) -> list[SeqRecord]:
-    """The records of one GenBank, DDBJ or EMBL flat file, plain or gzip, in file order: the one flat-file parse.
+    """The records of one GenBank, DDBJ or EMBL flat file, plain or gzip, in file order, without their features:
+    the one flat-file parse. Each holds its feature region, from which :func:`record_with_features` builds them.
     ``first_only`` reads the first record and leaves the rest of the file unread; ``selector`` keeps the one record
-    it names (a selector that names none raises ``ValidationError``), and only that record's features are read.
+    it names (a selector that names none raises ``ValidationError``).
 
     The first non-blank line names the format (an ``ID`` line is EMBL). The text
     reaches Biopython repaired (:class:`gbdraw.io.input_text.FlatLineRepair`)
@@ -162,16 +165,45 @@ def read_flat_file_records(
     try:  # A file that is not text stops at its first line: UnicodeDecodeError is a ValueError.
         records = read_flat_records(path, parse, flat_file_format, _selected(selector))
     except (ValueError, *_BIOPYTHON_STOPS, *GZIP_ERRORS) as e:
-        name = FLAT_FILE_FORMAT_NAMES[fmt]
-        raise ParseError(
-            f"The {name} parser stopped: {_parser_reason(e)}. "
-            f"Error parsing {name} file {path}. It may be corrupt or in the wrong format.",
-            diagnostic=_UNREADABLE_FLAT_FILE,
-        ) from e
+        raise _unreadable_flat_file(path, fmt, e) from e
     if not records:
         diagnostic = genbank_absence_diagnostic(path)
         raise ValidationError(_ABSENCE_MESSAGES[diagnostic["reason"]].format(path=path), diagnostic=diagnostic)
     return records
+
+
+def record_with_features(record: SeqRecord) -> SeqRecord:
+    """``record`` with its features: for a record :func:`read_flat_file_headers` read, a copy built from its feature
+    region (the record itself stays without them); any other record (which holds its features) as it is.
+
+    A feature table the parser refuses raises ``ParseError`` (``INPUT_UNREADABLE``), as the file's read does.
+    """
+
+    region = flat_feature_region(record)
+    if region is None:
+        return record
+    try:
+        return region.build(record)
+    except (ValueError, *_BIOPYTHON_STOPS, *GZIP_ERRORS) as e:
+        raise _unreadable_flat_file(region.name, region.fmt, e) from e
+
+
+def _unreadable_flat_file(path: str, fmt: FlatFileFormat, error: BaseException) -> ParseError:
+    name = FLAT_FILE_FORMAT_NAMES[fmt]
+    return ParseError(
+        f"The {name} parser stopped: {_parser_reason(error)}. "
+        f"Error parsing {name} file {path}. It may be corrupt or in the wrong format.",
+        diagnostic=_UNREADABLE_FLAT_FILE,
+    )
+
+
+def read_flat_file_records(
+    path: str, *, first_only: bool = False, selector: RecordSelector | None = None,
+) -> list[SeqRecord]:
+    """The records of :func:`read_flat_file_headers`, each with its features (:func:`record_with_features`): only
+    the features of the records it returns are read."""
+
+    return [record_with_features(record) for record in read_flat_file_headers(path, first_only=first_only, selector=selector)]
 
 
 def require_record_sequence(record: SeqRecord, source: str) -> None:
@@ -269,6 +301,15 @@ def load_gbks(
     return _load_record_files(
         gbk_list, lambda path, selector: read_flat_file_records(path, selector=selector),
         record_selectors, reverse_flags, kind="GenBank",
+    )
+
+
+def load_gbk_headers(gbk_list: List[str]) -> list[SeqRecord]:
+    """Every record of GenBank files, as :func:`load_gbks` reads it but without its features: a reader builds the
+    features of a record it takes with :func:`record_with_features` (the render's source load)."""
+
+    return _load_record_files(
+        gbk_list, lambda path, selector: read_flat_file_headers(path, selector=selector), None, None, kind="GenBank",
     )
 
 
@@ -839,11 +880,14 @@ def source_genome_length(kind: str, paths: Sequence[str], loaded_length: int) ->
 __all__ = [
     "source_genome_length",
     "load_gbks",
+    "load_gbk_headers",
     "load_fasta",
     "load_query_fasta",
     "require_nucleotide_records",
     "SequenceMolecule",
+    "read_flat_file_headers",
     "read_flat_file_records",
+    "record_with_features",
     "require_record_sequence",
     "parse_gff_fasta",
     "read_sequence_file_records",
