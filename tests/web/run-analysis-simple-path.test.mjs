@@ -237,8 +237,12 @@ class AuditSimplePathWorker {
       }));
       return;
     }
-    // A stop of one request (D-81) is recorded; this Worker holds the stopped reply, which the page ignores.
-    if (message.type === 'stop') return;
+    // A stop of one request (D-81) is recorded and answered (the page's next requests wait for the answer); this
+    // Worker holds the stopped reply, which the page ignores.
+    if (message.type === 'stop') {
+      queueMicrotask(() => this.emit('message', { type: 'stop', id: message.id, ok: true }));
+      return;
+    }
     throw new Error(`unexpected worker message: ${String(message.type)}`);
   }
 

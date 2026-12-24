@@ -287,7 +287,8 @@ test('a drain answer without an error keeps the engine after an earlier reply of
 // D-81: a stop of one Generate request (its `signal`) ends it at once and interrupts it alone. The page writes the
 // interrupt only through a compare-and-swap of the request slot on that request's ID, so it reaches the request only
 // while the Worker runs it (the slot names it); a stop that comes after the Worker ended it, or while another request
-// runs, interrupts nothing. Either way the Worker is kept, no drain starts, and a helper request is not rejected.
+// runs, interrupts nothing. Either way the Worker is kept, no full Cancel's drain starts, a helper request is not
+// rejected, and the next render waits only for the Worker's answer to the stop.
 for (const running of ['the stopped render', 'nothing (its render ended)', 'a helper request']) {
   test(`a stop of one render while the Worker runs ${running} interrupts that render alone (D-81)`, async () => {
     const worker = await warmWorker();
@@ -308,10 +309,15 @@ for (const running of ['the stopped render', 'nothing (its render ended)', 'a he
     assert.equal(interruptBuffer[0], interrupted ? 2 : 0, 'only a running render is interrupted');
     assert.equal(requestSlot[0], interrupted ? 0 : slotValue, 'the slot is the Worker\'s again');
     assert.deepEqual(worker.sent('stop').map((message) => message.requestId), [requestId]);
-    assert.equal(worker.sent('cancel').length, 0, 'no Cancel of all requests, no drain');
+    assert.equal(worker.sent('cancel').length, 0, 'no Cancel of all requests');
     worker.emit({ type: 'helper', requestId: helperId, ok: true, result: { ok: true } });
     assert.deepEqual((await helper).result, { ok: true }, 'the helper request is neither rejected nor stopped');
+    // The next render waits for the Worker's answer to the stop (its drain), which says the stopped render ended.
     const next = runDiagramGeneration(payload('AAAA'));
+    await flush();
+    assert.equal(worker.sent('run').length, 2, 'nothing is sent before the Worker answers the stop');
+    const [stopMessage] = worker.sent('stop');
+    worker.emit({ type: 'stop', id: stopMessage.id, ok: true });
     await runsSent(worker, 3);
     assert.deepEqual(transferred(worker), ['source'], 'the Worker may have pruned for the stopped render: the bytes go again');
     worker.emit({ type: 'run', requestId: latestRun(worker).requestId, ok: true, results: [] });
@@ -330,4 +336,76 @@ test('a render stopped before it reaches the Worker sends nothing (D-81)', async
   await flush();
   assert.equal(worker.sent('run').length, 1);
   assert.equal(worker.sent('stop').length, 0);
+});
+
+// PD-OI-125 after a stop (D-81, RV3 NEW-B): the out-of-memory error of a stopped render replaces the engine at once,
+// whether its reply was already on its way or the Worker dropped it (its answer to the stop carries the error). A
+// Generate started after the stop does not fail: like one started after a full Cancel, it waits for the Worker's
+// answer (the drain) and, once the engine is replaced, draws on a new one, which receives every input.
+for (const [name, outOfMemory] of [
+  ['a reply already on its way', (worker, requestId) => worker.emit({ type: 'run', requestId, ok: true,
+    results: { error: { code: 'OUT_OF_MEMORY', operation: 'generate', stage: 'render', context: {} } } })],
+  ['a reply the Worker dropped', (worker) => worker.emit({ type: 'stop', id: worker.sent('stop').at(-1).id, ok: true,
+    error: { code: 'OUT_OF_MEMORY', operation: 'generate', stage: 'render', context: {} } })]
+]) {
+  test(`a stopped render that ran out of memory replaces the engine, and the next Generate draws on a new one: ${name} (PD-OI-125)`, async () => {
+    const worker = await warmWorker();
+    const [{ requestSlot }] = worker.sent('init');
+    const stop = new AbortController();
+    const render = runDiagramGeneration(payload('AAAA'), { signal: stop.signal });
+    await runsSent(worker, 2);
+    const { requestId } = latestRun(worker);
+    requestSlot[0] = requestId;
+    const rejected = assert.rejects(render, /canceled/);
+    stop.abort();
+    await rejected;
+    const next = runDiagramGeneration(payload('AAAA'));
+    await flush();
+    outOfMemory(worker, requestId);
+    await flush();
+    assert.equal(worker.terminated, true, 'the engine that ran out of memory is terminated at once');
+    assert.equal(worker.sent('run').length, 2, 'the Generate started after the stop never reaches that engine');
+    assert.equal(listenerCount(worker), 0);
+    const replacement = ControlledWorker.instances.at(-1);
+    assert.notEqual(replacement, worker);
+    replacement.initialize();
+    await runsSent(replacement, 1);
+    assert.deepEqual(transferred(replacement), ['source'], 'the new engine receives every input');
+    replacement.emit({ type: 'run', requestId: latestRun(replacement).requestId, ok: true, results: [] });
+    assert.deepEqual((await next).results, [], 'the Generate started after the stop does not fail');
+  });
+}
+
+// A full Cancel while the Worker has not answered a stop: it still interrupts every request up to the last one sent
+// and posts its own drain, and the requests after it wait for that drain's answer, not the stop's.
+test('a full Cancel before the answer to a stop drains every request and waits for its own answer', async () => {
+  const worker = await warmWorker();
+  const [{ interruptBuffer, requestSlot }] = worker.sent('init');
+  const stop = new AbortController();
+  const render = runDiagramGeneration(payload('AAAA'), { signal: stop.signal });
+  await runsSent(worker, 2);
+  const { requestId } = latestRun(worker);
+  const rejected = assert.rejects(render, /canceled/);
+  stop.abort();
+  await rejected;
+  const waiting = runDiagramGeneration(payload('AAAA'));
+  const waitingRejected = assert.rejects(waiting, /canceled/);
+  await flush();
+  assert.equal(cancelDiagramGeneration(), true);
+  await waitingRejected;
+  assert.equal(interruptBuffer[0], 2);
+  assert.ok(requestSlot[1] >= requestId);
+  assert.equal(worker.sent('cancel').length, 1);
+  const next = runDiagramGeneration(payload('AAAA'));
+  worker.emit({ type: 'stop', id: worker.sent('stop').at(-1).id, ok: true });
+  await flush();
+  assert.equal(worker.sent('run').length, 2, 'the answer to the stop does not end the full Cancel\'s drain');
+  worker.drain();
+  await runsSent(worker, 3);
+  worker.emit({ type: 'run', requestId: latestRun(worker).requestId, ok: true, results: [] });
+  await next;
+  assert.equal(worker.terminated, undefined);
+  assert.deepEqual(drainOutcomes(), ['drained']);
+  assert.equal(listenerCount(worker), 0);
+  interruptBuffer[0] = 0;
 });

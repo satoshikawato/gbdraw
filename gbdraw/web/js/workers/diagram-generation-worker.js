@@ -1981,8 +1981,9 @@ const enqueue = (step) => {
   operationQueue = scheduled.catch(() => {});
 };
 
-// The out-of-memory error of a canceled request's dropped reply (OV-3027): the
-// drain answer carries it, so the page still replaces this engine.
+// The out-of-memory error of a canceled or stopped request's dropped reply
+// (OV-3027, PD-OI-125): the next drain answer carries it, so the page still
+// replaces this engine.
 /** @type {unknown} */
 let droppedOutOfMemory = null;
 /** @param {unknown} error The error of a reply this Worker drops. */
@@ -1992,14 +1993,15 @@ export const noteDroppedReply = (error) => {
   }
 };
 /**
- * The answer to a Cancel's drain; it carries a dropped out-of-memory error once.
+ * The answer to a drain message (a Cancel or a stop); it carries a dropped out-of-memory error once.
+ * @param {'cancel' | 'stop'} type
  * @param {string} id
- * @returns {import('../services/diagram-worker-protocol.js').DiagramWorkerCancelReply}
+ * @returns {import('../services/diagram-worker-protocol.js').DiagramWorkerDrainReply}
  */
-export const cancelDrainReply = (id) => {
+export const drainReply = (type, id) => {
   const error = droppedOutOfMemory;
   droppedOutOfMemory = null;
-  return error === null ? { type: 'cancel', id, ok: true } : { type: 'cancel', id, ok: true, error };
+  return error === null ? { type, id, ok: true } : { type, id, ok: true, error };
 };
 
 // The step after each message, once its reply is posted: Python collects what
@@ -2018,7 +2020,7 @@ const settleHeap = () => {
 const drainCancel = (id) => {
   if (interruptBuffer) Atomics.store(interruptBuffer, 0, 0);
   if (runtime) callJsonHelper(runtime.pyodide, 'clear_web_cancel', []);
-  self.postMessage(cancelDrainReply(id));
+  self.postMessage(drainReply('cancel', id));
 };
 
 /**
@@ -2062,6 +2064,8 @@ self.onmessage = (event) => {
   if (data.type === 'stop') {
     const requestId = Number(data.requestId);
     if (queuedRequests.has(requestId)) queuedRequests.set(requestId, true);
+    // Answered after the stopped request ends, with its dropped out-of-memory error (PD-OI-125).
+    enqueue(() => self.postMessage(drainReply('stop', String(data.id))));
     return;
   }
   if (typeof data.requestId === 'number') {

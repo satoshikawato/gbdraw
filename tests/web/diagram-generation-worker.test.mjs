@@ -16,7 +16,7 @@ const {
   resolveGenerationCleanupOutcome,
   serializeError,
   noteDroppedReply,
-  cancelDrainReply
+  drainReply
 } = await import('../../gbdraw/web/js/workers/diagram-generation-worker.js');
 const { createWorkerRequestSlot, endWorkerRequest, interruptAllRequests, stopWorkerRequest, readHeldSegments } = await import('../../gbdraw/web/js/services/diagram-worker-protocol.js');
 
@@ -659,7 +659,9 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     self.onmessage({ data: { ...bootMessage('slot', isolated), requestSlot: slot } });
     await settle();
     assert.equal(interruptBuffer, isolated);
-    const stop = (requestId) => self.onmessage({ data: { type: 'stop', requestId } });
+    const stop = (requestId) => self.onmessage({ data: { type: 'stop', id: `stop-${requestId}`, requestId } });
+    // The Worker's answers to the stops (the page's drain): each names its stop and carries a dropped out-of-memory error.
+    const stopAnswers = () => replies.filter(({ type }) => type === 'stop').map(({ id, ok, error }) => [id, ok, error?.code ?? null]);
     const runReplies = () => replies.filter(({ type }) => type === 'run').map(({ requestId }) => requestId);
     const clears = () => helperCalls.filter((name) => name === 'clear_web_cancel').length;
     // Each render: the request the slot names and the interrupt it starts with.
@@ -677,6 +679,7 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     stop(30);
     await settle();
     assert.deepEqual([runReplies(), renders], [[], []], 'a run stopped before it started is skipped');
+    assert.deepEqual(stopAnswers(), [['stop-30', true, null]], 'the stop is answered once its run has ended');
     // A stop while the run renders: its reply is dropped, and the run after it starts with the interrupt cleared.
     const clearsBefore = clears();
     duringRender = () => {
@@ -749,6 +752,32 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     assert.deepEqual(replies.filter(({ type }) => type === 'helper').map(({ requestId }) => requestId), [42],
       'a stop never skips another request');
     assert.deepEqual([Atomics.load(slot, 0), isolated[0], clears()], [0, 0, clearsBefore + 2]);
+    // A stopped run that runs out of memory (RV3 NEW-B, PD-OI-125): its reply is dropped, and the Worker's answer to
+    // the stop carries the error, after the run has ended, so the page still replaces this engine. The error goes out
+    // once: a later answer does not carry it.
+    replies.length = 0;
+    renders.length = 0;
+    const outOfMemory = { code: 'OUT_OF_MEMORY', operation: 'generate', stage: 'render', context: {} };
+    let afterRender = () => {};
+    wrapperReply = () => {
+      renders.push([Atomics.load(slot, 0), isolated[0]]);
+      afterRender();
+      return { error: outOfMemory };
+    };
+    afterRender = () => {
+      assert.equal(stopWorkerRequest(slot, isolated, 60), true);
+      stop(60);
+      afterRender = () => {};
+    };
+    run(60);
+    await settle();
+    assert.deepEqual(renders, [[60, 0]]);
+    assert.deepEqual(replies.filter(({ type }) => type === 'run' || type === 'stop').map(({ type, requestId, id, error }) => (
+      [type, requestId ?? id, error?.code ?? null])), [['stop', 'stop-60', 'OUT_OF_MEMORY']]);
+    run(61);
+    stop(61);
+    await settle();
+    assert.deepEqual(stopAnswers().at(-1), ['stop-61', true, null], 'the dropped error goes out once');
     wrapperReply = null;
   } finally {
     globalThis.fetch = originalFetch;
@@ -778,17 +807,17 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
   }
 }
 
-// OV-3027: a canceled request's reply is dropped, but when it says the engine ran out of memory the drain answer
-// carries that error once, so the page still replaces the engine.
+// OV-3027: a canceled or stopped request's reply is dropped, but when it says the engine ran out of memory the next
+// drain answer (to a Cancel or a stop) carries that error once, so the page still replaces the engine.
 {
   const outOfMemory = { code: 'OUT_OF_MEMORY', operation: 'generate', stage: 'render', context: {} };
-  assert.deepEqual(cancelDrainReply('a'), { type: 'cancel', id: 'a', ok: true });
+  assert.deepEqual(drainReply('cancel', 'a'), { type: 'cancel', id: 'a', ok: true });
   noteDroppedReply({ code: 'RENDER_FAILED', operation: 'generate', stage: 'render', context: {} });
   noteDroppedReply(undefined);
-  assert.deepEqual(cancelDrainReply('b'), { type: 'cancel', id: 'b', ok: true });
+  assert.deepEqual(drainReply('stop', 'b'), { type: 'stop', id: 'b', ok: true });
   noteDroppedReply(outOfMemory);
-  assert.deepEqual(cancelDrainReply('c'), { type: 'cancel', id: 'c', ok: true, error: outOfMemory });
-  assert.deepEqual(cancelDrainReply('d'), { type: 'cancel', id: 'd', ok: true });
+  assert.deepEqual(drainReply('stop', 'c'), { type: 'stop', id: 'c', ok: true, error: outOfMemory });
+  assert.deepEqual(drainReply('cancel', 'd'), { type: 'cancel', id: 'd', ok: true });
 }
 
 // PD-OI-116: a helper reads a chosen gzip file as chosen, and Python refuses one over the cap by the

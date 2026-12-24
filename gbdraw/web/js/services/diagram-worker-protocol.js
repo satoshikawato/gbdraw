@@ -51,15 +51,16 @@
  */
 
 /**
- * The Worker's answer to a Cancel: it is ready for the next request. `error`: the out-of-memory error of a reply it
- * dropped (OV-3027), so the page still replaces that engine.
- * @typedef {{ type: 'cancel', id: string, ok: true, error?: unknown }} DiagramWorkerCancelReply
+ * The Worker's answer to a drain message (a Cancel or a stop, with the same `type` and `id`), posted once the requests
+ * it received before that message have ended: the page sends its next requests after it. `error`: the out-of-memory
+ * error of a reply it dropped (OV-3027, PD-OI-125), so the page still replaces that engine.
+ * @typedef {{ type: 'cancel' | 'stop', id: string, ok: true, error?: unknown }} DiagramWorkerDrainReply
  */
 
 /**
  * Where a request's reply carries its error: `error` of a failed reply (`ok: false`, any request type), or
- * `results.error` of a Generate whose engine returned a structured error. A Cancel's drain reads a reply that was
- * on its way when the Cancel settled its request (OV-3027).
+ * `results.error` of a Generate whose engine returned a structured error. A drain reads a reply that was on its way
+ * when the Cancel or the stop settled its request (OV-3027).
  * @typedef {object} DiagramWorkerReplyError
  * @property {unknown} [ok]
  * @property {unknown} [error]
@@ -73,10 +74,11 @@ export const DIAGRAM_WORKER_INTERRUPT_SIGNAL = 2;
  * A stop of one Generate request (D-81): the page has settled it. The Worker skips it when it has not started and
  * drops its reply; the page interrupts it only while it runs (`stopWorkerRequest`), and the Worker then clears the
  * interrupt and Python's cancel flag when it ends (`endWorkerRequest`), before the next request. No other request is
- * dropped or interrupted, and the Worker sends no answer. With a request slot the skip reads the slot
- * (`beginWorkerRequest`), which the page writes before it posts this message; without one (a page that is not
- * cross-origin isolated) this message is the only way the stop reaches the Worker.
- * @typedef {{ type: 'stop', requestId: number }} DiagramWorkerStopMessage
+ * dropped or interrupted. The Worker answers with the same `id` once the request has ended (DiagramWorkerDrainReply),
+ * carrying its dropped out-of-memory error, and the page sends its next requests after that answer. With a request
+ * slot the skip reads the slot (`beginWorkerRequest`), which the page writes before it posts this message; without
+ * one (a page that is not cross-origin isolated) this message is the only way the stop reaches the Worker.
+ * @typedef {{ type: 'stop', id: string, requestId: number }} DiagramWorkerStopMessage
  */
 
 // The request slot, in memory the page shares with the Worker. Index 0: the ID of the request the Worker runs, 0

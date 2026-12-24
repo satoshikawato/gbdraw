@@ -33,7 +33,7 @@ import { toRaw } from '../utils/vue-raw.js';
 /** @import { WebFontEntry } from './font-store.js' */
 /** @import { FeatureCatalog } from './feature-catalog.js' */
 /** @import { FeatureCatalogRevision, RuleRowsRevision, WorkerHeldSegment, WorkerInputFile } from './diagram-worker-protocol.js' */
-/** @import { DiagramWorkerCancelMessage, DiagramWorkerCancelReply, DiagramWorkerInitMessage, DiagramWorkerReplyError, DiagramWorkerStopMessage } from './diagram-worker-protocol.js' */
+/** @import { DiagramWorkerCancelMessage, DiagramWorkerInitMessage, DiagramWorkerReplyError, DiagramWorkerStopMessage } from './diagram-worker-protocol.js' */
 /** @import { DecodedContentPiece, DecodedSvgDocument, HeldSegment } from './current-worker-result-source.js' */
 
 /**
@@ -490,16 +490,21 @@ let workerRequestSlot = null;
  */
 export const DIAGRAM_WORKER_CANCEL_TIMEOUT_MS = 3000;
 /**
- * A request sent after a Cancel, waiting for the kept Worker's drain.
+ * A request sent after a Cancel or a stop, waiting for the kept Worker's drain.
  * @typedef {{ resolve: () => void, reject: (error: unknown) => void }} DrainWaiter
  */
 /**
- * The kept Worker's drain after a Cancel. It finishes when the Worker
- * answers, or when the Worker is terminated: its waiters then go on (a new
+ * The kept Worker's drain after a full Cancel or a stop of one Generate
+ * request (`drainWorker`). It finishes when the Worker answers its last drain
+ * message, or when the Worker is terminated: its waiters then go on (a new
  * Worker boots for them), unless the termination carries an error (dispose),
  * which rejects them, as it rejects a pending initialization.
  * @typedef {object} WorkerDrain
  * @property {Set<DrainWaiter>} waiters
+ * @property {string} answerId The `id` of the last drain message posted: its answer finishes the drain.
+ * @property {boolean} canceling Whether a full Cancel's message was posted.
+ * @property {() => void} startTimeout Terminate the Worker unless it answers in time: a full Cancel's drain only; a
+ *   stop's waits for the stopped request, so that the requests queued behind it (an edit's evaluation) still land.
  * @property {(outcome: 'drained' | 'terminated', error?: unknown) => void} finish
  */
 /** @type {WorkerDrain | null} */
@@ -731,52 +736,61 @@ const replaceEngineOutOfMemory = (currentWorker, serialized) => {
 };
 
 /**
- * Stop the kept Worker's canceled requests (D7): write SIGINT into its
- * interrupt buffer, so Python stops at its next checkpoint, and ask it to
- * drain: it drops the replies of every request up to the last one sent and
- * answers once the operation in flight ends. Without an answer in time, it
- * is terminated.
+ * The drain of the kept Worker, which reads its replies until the Worker answers the drain's last message: an answer
+ * carries the out-of-memory error of a reply the Worker dropped, and a reply already on its way when a Cancel or a
+ * stop settled its request carries its own. Either replaces the engine (PD-OI-125), and the termination ends the drain.
  * @param {Worker} currentWorker
- * @param {Uint8Array} buffer
+ * @returns {WorkerDrain}
  */
-const drainWorker = (currentWorker, buffer) => {
-  const id = `diagram-cancel-${Date.now()}-${nextRequestId}`;
-  /** @type {Set<DrainWaiter>} */
-  const waiters = new Set();
+const openDrain = (currentWorker) => {
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let timer = null;
   /** @param {MessageEvent} event */
   const handleMessage = (event) => {
-    const data = /** @type {Partial<DiagramWorkerCancelReply>} */ (event.data || {});
-    if (data.type === 'cancel' && data.id === id) {
-      // The Worker dropped a canceled reply that ran out of memory: the termination ends the drain.
-      if (!replaceEngineOutOfMemory(currentWorker, data.error)) finish('drained');
-      return;
-    }
-    // A reply already on its way when the Cancel settled its request.
-    const reply = /** @type {DiagramWorkerReplyError} */ (event.data || {});
-    replaceEngineOutOfMemory(currentWorker, reply.ok === false ? reply.error : reply.results?.error);
+    // A drain answer (DiagramWorkerDrainReply) or another reply of this Worker.
+    const data = /** @type {DiagramWorkerReplyError & { type?: unknown, id?: unknown }} */ (event.data || {});
+    const answer = data.type === 'cancel' || data.type === 'stop';
+    if (replaceEngineOutOfMemory(currentWorker, answer || data.ok === false ? data.error : data.results?.error)) return;
+    if (answer && data.id === drain.answerId) finish('drained');
   };
   const terminate = () => {
     if (worker === currentWorker) terminateWorker();
   };
-  const timer = setTimeout(terminate, DIAGRAM_WORKER_CANCEL_TIMEOUT_MS);
   /** @param {'drained' | 'terminated'} outcome @param {unknown} [error] */
   const finish = (outcome, error = null) => {
-    clearTimeout(timer);
+    if (timer !== null) clearTimeout(timer);
     currentWorker.removeEventListener('message', handleMessage);
     currentWorker.removeEventListener('error', terminate);
     drainState = null;
-    recordStructuralMetric('workerCancelDrain', 1, { outcome });
-    for (const waiter of waiters) {
+    recordStructuralMetric(drain.canceling ? 'workerCancelDrain' : 'workerStopDrain', 1, { outcome });
+    for (const waiter of drain.waiters) {
       if (error) waiter.reject(error);
       else waiter.resolve();
     }
   };
+  /** @type {WorkerDrain} */
+  const drain = { waiters: new Set(), answerId: '', canceling: false, finish,
+    startTimeout: () => { timer ??= setTimeout(terminate, DIAGRAM_WORKER_CANCEL_TIMEOUT_MS); } };
   currentWorker.addEventListener('message', handleMessage);
   currentWorker.addEventListener('error', terminate);
-  drainState = { waiters, finish };
-  interruptAllRequests(workerRequestSlot, buffer, nextRequestId - 1);
-  /** @type {DiagramWorkerCancelMessage} */
-  const message = { type: 'cancel', id };
+  return drain;
+};
+
+/**
+ * Post a drain message to the kept Worker (D7, D-81): a full Cancel's, after the page wrote the interrupt of every
+ * request up to the last one sent (`interruptAllRequests`), or a stop's of one Generate request. The Worker answers
+ * once the requests it received before it have ended; until then every request the page starts waits
+ * (`awaitDrain`). A drain message posted while a drain runs moves its end to that message's answer, which comes later.
+ * @param {Worker} currentWorker
+ * @param {DiagramWorkerCancelMessage | DiagramWorkerStopMessage} message
+ */
+const drainWorker = (currentWorker, message) => {
+  drainState ??= openDrain(currentWorker);
+  drainState.answerId = message.id;
+  if (message.type === 'cancel') {
+    drainState.canceling = true;
+    drainState.startTimeout();
+  }
   currentWorker.postMessage(message);
 };
 
@@ -921,9 +935,11 @@ const settleActiveRequest = (request, callback) => {
 /**
  * Stop one Generate request (D-81): it ends at once as canceled. A request the page has sent is named in a stop: the
  * Worker skips it if it has not started and drops its reply; while the Worker runs it, the page interrupts it alone
- * (`stopWorkerRequest`). Its other requests are neither rejected nor interrupted, and the Worker is kept, with
- * no drain to wait for. With no interrupt buffer (a page that is not cross-origin isolated) a running request is not
- * interrupted: it runs to its end in the Worker, its reply dropped, and the requests after it wait for it there.
+ * (`stopWorkerRequest`). Its other requests are neither rejected nor interrupted, and the Worker is kept. The stop
+ * is a drain message (`drainWorker`): the requests the page starts after it wait for the Worker's answer, so an
+ * out-of-memory error of the stopped request, in its reply or in the answer, still replaces the engine at once and
+ * they go to the new one (PD-OI-125). With no interrupt buffer (a page that is not cross-origin isolated) a running
+ * request is not interrupted: it runs to its end in the Worker, its reply dropped, and the requests after it wait.
  * @param {GenerateRequest} request
  */
 const stopGenerateRequest = (request) => {
@@ -934,9 +950,7 @@ const stopGenerateRequest = (request) => {
   if (workerRequestSlot && workerInterruptBuffer) stopWorkerRequest(workerRequestSlot, workerInterruptBuffer, request.requestId);
   // The Worker may have pruned its resources for the stopped request: send every byte again.
   resourceTransport.reset();
-  /** @type {DiagramWorkerStopMessage} */
-  const message = { type: 'stop', requestId: request.requestId };
-  worker.postMessage(message);
+  drainWorker(worker, { type: 'stop', id: `diagram-stop-${request.requestId}`, requestId: request.requestId });
 };
 
 /**
@@ -1311,7 +1325,11 @@ export const cancelDiagramGeneration = () => {
   rejectDrainWaiters(error);
   // The Worker pruned its resources for the canceled request: send every byte again.
   resourceTransport.reset();
-  if (!drainState) drainWorker(currentWorker, workerInterruptBuffer);
+  // A drain after a stop alone still needs the full Cancel's interrupt and answer; a second Cancel adds nothing.
+  if (!drainState?.canceling) {
+    interruptAllRequests(workerRequestSlot, workerInterruptBuffer, nextRequestId - 1);
+    drainWorker(currentWorker, { type: 'cancel', id: `diagram-cancel-${Date.now()}-${nextRequestId}` });
+  }
   return true;
 };
 
