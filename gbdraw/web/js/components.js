@@ -880,8 +880,9 @@ export const ColorValueControl = {
  *   (the Add files zone)
  * @property {readonly string[]} [folderNames] with `drop`: the file name ends a dropped folder's files are added by
  *   (`inputTypeFileNames` in services/input-types.js); its other files are skipped and counted in the drop's line
- * @property {string} [target] with `drop`: what the zone adds to (the id of the drawing it shows); a drop that adds
- *   after a folder read adds only while the zone still shows the drop's target, else nothing, and its line says so
+ * @property {object | null} [target] with `drop`: what the zone adds to (the drawing it shows, compared as the same
+ *   object, D-19); a drop that adds after a folder read adds only while the zone shows the drop's target then, else
+ *   nothing, and its line says so
  * @property {boolean} [parentStep] the parent's `update:modelValue` handler records the History step itself
  *   (the Circular Add files writer's "Add File"): the uploader opens none
  * @property {string} [addOff] why no file can be chosen now, shown under the zone ('' or absent: files can be chosen); a
@@ -903,13 +904,15 @@ export const refuseStrayFileDrop = (event) => {
 
 /**
  * The line a drop leaves under its zone (D-04): a dropped folder that could
- * not be read, and what the folders skipped or that they held none of the
- * zone's files; '' when it says nothing.
+ * not be read, the files that could not be read (D-22), and what the folders
+ * skipped or that they held none of the zone's files; '' when it says nothing.
  * @param {DroppedFiles} found
  * @param {string} name the zone's label, the files it takes ("GenBank/DDBJ files")
  */
 const dropNoteText = (found, name) => [
   found.unreadFolders > 0 ? t('The dropped folder could not be read.') : '',
+  found.unreadFiles > 0
+    ? tn(found.unreadFiles, '{count} file could not be read.', '{count} files could not be read.') : '',
   found.skipped > 0
     ? tn(found.skipped, 'Skipped {count} item: only {name} at the top level of a folder are added.',
       'Skipped {count} items: only {name} at the top level of a folder are added.', { name })
@@ -924,8 +927,8 @@ const dropNoteText = (found, name) => [
  * once they are read, and its line (`dropNote`) says what it skipped. A drop
  * that holds no folder, with no walk running, is one selection at once, as a
  * pick; else it adds after the drops before it, so drops add in drop order,
- * and only while the zone still shows the `target` it was dropped on: one
- * dropped on another drawing adds nothing, and the line says so.
+ * and only if the zone shows the `target` it was dropped on when the read
+ * ends: else it adds nothing, and the line says so.
  * Every selection goes through its `select`, which clears the line.
  * @param {FileUploaderProps} props
  * @param {{ readonly value: boolean }} uploadAvailable

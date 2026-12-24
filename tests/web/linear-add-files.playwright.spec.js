@@ -153,8 +153,8 @@ for (const mode of ['circular', 'linear']) {
   });
 }
 
-// The uploader's other folder-drop branches, on the Circular zone: a folder that cannot be read and a folder with
-// none of the zone's files each say so in the one line, and another input type's zone clears it; a drop made while a
+// The uploader's other folder-drop branches, on the Circular zone: a folder that cannot be read, a folder file of the
+// zone's kind that cannot be read (D-22) and a folder with none of the zone's files each say so in the one line, and another input type's zone clears it; a drop made while a
 // folder is still being read adds after that folder's files (drops add in drop order), also a script-made drop whose
 // items give no entry, and that drop clears the line.
 test('circular Add files: an unread or empty folder says so; drops add in drop order', async ({ page }) => {
@@ -162,26 +162,30 @@ test('circular Add files: an unread or empty folder says so; drops add in drop o
   await openApp(page);
   const zone = addZone(page);
   await expect(zone).toBeVisible();
-  // A folder whose list cannot be read and a folder with only a dotfile and no GenBank file.
+  // A folder whose list cannot be read, a folder whose one GenBank file cannot be read, and a folder with only a
+  // dotfile and no GenBank file.
   await zone.evaluate((element) => {
+    const once = (entries) => { let read = false; return (resolve) => { const batch = read ? [] : entries; read = true; resolve(batch); }; };
     const folder = (name, readEntries) => ({ isFile: false, isDirectory: true, name, createReader: () => ({ readEntries }) });
     const dotfile = { isFile: true, isDirectory: false, name: '.DS_Store', file: (resolve) => resolve(new File([''], '.DS_Store')) };
-    let read = false;
+    const broken = { isFile: true, isDirectory: false, name: 'broken.gbk', file: (resolve, reject) => reject(new DOMException('gone', 'NotFoundError')) };
     const unread = folder('locked', (resolve, reject) => reject(new DOMException('not readable', 'NotReadableError')));
-    const empty = folder('empty', (resolve) => { const batch = read ? [] : [dotfile]; read = true; resolve(batch); });
+    const unreadFile = folder('broken', once([broken]));
+    const empty = folder('empty', once([dotfile]));
     const pseudo = (name) => new File([], name);
     const event = new Event('drop', { bubbles: true, cancelable: true });
     Object.defineProperty(event, 'dataTransfer', {
       value: {
         types: ['Files'],
-        files: [pseudo('locked'), pseudo('empty')],
-        items: [unread, empty].map((entry) => ({ kind: 'file', type: '', getAsFile: () => pseudo(entry.name), webkitGetAsEntry: () => entry }))
+        files: [pseudo('locked'), pseudo('broken'), pseudo('empty')],
+        items: [unread, unreadFile, empty].map((entry) => ({ kind: 'file', type: '', getAsFile: () => pseudo(entry.name), webkitGetAsEntry: () => entry }))
       }
     });
     element.dispatchEvent(event);
   });
   const line = page.locator('[data-setting=inputs] [data-file-drop-skipped]');
-  await expect(line).toHaveText('The dropped folder could not be read. No GenBank/DDBJ files at the top level of the dropped folder.');
+  // The unreadable file has its own sentence, not the skip's "only … at the top level" reason (D-22).
+  await expect(line).toHaveText('The dropped folder could not be read. 1 file could not be read. No GenBank/DDBJ files at the top level of the dropped folder.');
   await expect(line).toHaveAttribute('role', 'status');
   await expect(zone).toHaveAccessibleDescription(/could not be read/);
   await expect(cards(page, 'circular')).toHaveCount(0);
@@ -222,17 +226,11 @@ test('circular Add files: an unread or empty folder says so; drops add in drop o
   await expect(line).toHaveCount(0);
 });
 
-// A drop belongs to the drawing whose zone received it (D-14): a folder still being read when another drawing of the
-// same mode shows adds nothing to either drawing, and the zone's one line says so; showing the first drawing again
-// clears it.
-test('circular Add files: a folder dropped on one drawing and read after another shows adds nothing and says so', async ({ page }) => {
-  test.setTimeout(300_000);
-  await openApp(page);
-  const first = (await shownDrawing(page)).id;
-  const zone = addZone(page);
-  await expect(zone).toBeVisible();
+// Drops on the zone a folder holding isolate1.gbk whose list comes only when the test calls window.__releaseFolder().
+const dropHeldFolder = async (page, zone) => {
   const genbank = await readFile(BGC[1], 'utf8');
   await zone.evaluate((element, folderText) => {
+    delete window.__releaseFolder;
     const file = new File([folderText], 'isolate1.gbk', { type: 'text/plain' });
     const entry = { isFile: true, isDirectory: false, name: file.name, file: (resolve) => resolve(file) };
     // The folder's list comes only when the test lets it, after the second drawing shows.
@@ -259,6 +257,18 @@ test('circular Add files: a folder dropped on one drawing and read after another
     element.dispatchEvent(event);
   }, genbank);
   await expect.poll(() => page.evaluate(() => typeof window.__releaseFolder)).toBe('function');
+};
+
+// A drop belongs to the drawing whose zone received it (D-14): a folder still being read when another drawing of the
+// same mode shows adds nothing to either drawing, and the zone's one line says so; showing the first drawing again
+// clears it.
+test('circular Add files: a folder dropped on one drawing and read after another shows adds nothing and says so', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openApp(page);
+  const first = (await shownDrawing(page)).id;
+  const zone = addZone(page);
+  await expect(zone).toBeVisible();
+  await dropHeldFolder(page, zone);
   // History is per drawing: neither drawing gets an Add File step.
   const addSteps = () => page.evaluate(() => window.__GBDRAW_HISTORY__.timeline().undo.filter((step) => step.label === 'Add File').length);
   const firstAdds = await addSteps();
@@ -276,6 +286,36 @@ test('circular Add files: a folder dropped on one drawing and read after another
   await expect(line).toHaveCount(0);
   await expect(cards(page, 'circular')).toHaveCount(0);
   expect(await addSteps()).toBe(firstAdds);
+});
+
+// The drop's drawing is the drawing object, not its id (D-19): a drawing made after the drop under the same id is
+// another drawing, so a folder read after it shows adds nothing; showing another drawing and the drop's drawing again
+// before the read ends still adds to the drop's drawing.
+test('circular Add files: a folder read after a new drawing took the drop\'s drawing id adds nothing', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openApp(page);
+  const first = (await shownDrawing(page)).id;
+  const zone = addZone(page);
+  await expect(zone).toBeVisible();
+  const line = page.locator('[data-setting=inputs] [data-file-drop-skipped]');
+  // Shown again before the read ends: the files go to the drop's drawing.
+  await dropHeldFolder(page, zone);
+  const second = await newDrawingFromMenu(page, 'circular');
+  await showDrawing(page, { id: first });
+  await page.evaluate(() => window.__releaseFolder());
+  await expect.poll(() => cardNames(page, 'circular')).toEqual(['File 1: isolate1.gbk']);
+  // Dropped on the second drawing, which is deleted; a new drawing gets its id before the read ends.
+  await showDrawing(page, { id: second });
+  await expect(zone).toBeVisible();
+  await dropHeldFolder(page, zone);
+  expect((await page.evaluate((id) => window.__GBDRAW_APP__.drawingList.deleteDrawing(id), second)).status).toBe('ok');
+  expect(await newDrawingFromMenu(page, 'circular')).toBe(second);
+  await expect(zone).toBeVisible();
+  const undoBefore = await undoCount(page);
+  await page.evaluate(() => window.__releaseFolder());
+  await expect(line).toHaveText('Nothing was added: the drop was on another drawing.');
+  await expect(cards(page, 'circular')).toHaveCount(0);
+  expect(await undoCount(page)).toBe(undoBefore);
 });
 
 // The zone offers this Session's files of its kind also while cards show, and a choice is a new card (D-07).
@@ -436,6 +476,20 @@ test('Linear File cards: the header Remove of a blank File removes it at once; a
   await expect.poll(() => cardNames(page, 'linear')).toEqual(['File 1: BGC0000711.gbk']);
 });
 
+// Saves the Session, reloads the page and loads the saved Session.
+const saveAndLoad = async (page, title) => {
+  const download = page.waitForEvent('download');
+  await evaluateWithRetainedPromise(page, async (sessionTitle) => {
+    window.__GBDRAW_APP__.sessionTitle = sessionTitle;
+    await window.__GBDRAW_APP__.saveSessionWithTitle();
+  }, title);
+  const saved = await (await download).path();
+  await page.reload();
+  await waitForAppShell(page);
+  await page.locator('input[accept*=".gbdraw"]').first().setInputFiles(saved);
+  await page.waitForFunction(() => !window.__GBDRAW_APP__.sessionImportPending, null, { timeout: 180_000 });
+};
+
 // After a Session load, the Linear zone's "Files in this Session" offers the Session's files of its kind; a choice
 // is a new File card of its own, also for a file a File already reads (D-07, D-10, OV-4587).
 test('Linear Add files: a Session file chosen in the zone after a Load is a new File card of its own', async ({ page }) => {
@@ -443,24 +497,18 @@ test('Linear Add files: a Session file chosen in the zone after a Load is a new 
   await openLinear(page);
   await linearFileAdd(page).setInputFiles(BGC.slice(1));
   await expect.poll(() => cardNames(page, 'linear')).toEqual(['File 1: BGC0000708.gbk', 'File 2: BGC0000709.gbk']);
-  const download = page.waitForEvent('download');
-  await evaluateWithRetainedPromise(page, async () => {
-    window.__GBDRAW_APP__.sessionTitle = 'linear-add-files';
-    await window.__GBDRAW_APP__.saveSessionWithTitle();
-  });
-  const saved = await (await download).path();
-  await page.reload();
-  await waitForAppShell(page);
-  await page.locator('input[accept*=".gbdraw"]').first().setInputFiles(saved);
-  await page.waitForFunction(() => !window.__GBDRAW_APP__.sessionImportPending, null, { timeout: 180_000 });
+  await saveAndLoad(page, 'linear-add-files');
   await showDrawing(page, { kind: 'linear' });
   await expect.poll(() => cardNames(page, 'linear')).toEqual(['File 1: BGC0000708.gbk', 'File 2: BGC0000709.gbk']);
   const picker = page.locator('[data-setting=inputs] [data-linear-file-add] [data-session-file-picker]');
   await expect(picker.locator('option')).toHaveText(['Files in this Session', 'BGC0000708.gbk', 'BGC0000709.gbk']);
   const undoBefore = await undoCount(page);
   await picker.selectOption({ label: 'BGC0000708.gbk' });
-  await expect.poll(() => cardNames(page, 'linear')).toEqual([
-    'File 1: BGC0000708.gbk', 'File 2: BGC0000709.gbk', 'File 3: BGC0000708.gbk'
-  ]);
+  const threeFiles = ['File 1: BGC0000708.gbk', 'File 2: BGC0000709.gbk', 'File 3: BGC0000708.gbk'];
+  await expect.poll(() => cardNames(page, 'linear')).toEqual(threeFiles);
   expect(await undoCount(page)).toBe(undoBefore + 1);
+  // The new File of a file a File already reads is its own File through a Save and Load too (OV-3703's file uid).
+  await saveAndLoad(page, 'linear-add-files-3');
+  await showDrawing(page, { kind: 'linear' });
+  await expect.poll(() => cardNames(page, 'linear')).toEqual(threeFiles);
 });
