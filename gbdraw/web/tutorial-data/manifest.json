@@ -168,7 +168,7 @@
         "subjectRecordId": "NC_042057.1",
         "recordsAreWholeCanonicalSources": true,
         "comparisonEvidence": true,
-        "runtime": "LOSAT 0.1.0 browser WASM",
+        "runtime": "LOSAT 0.2.0 browser WASM",
         "scheduling": "serial-one-thread",
         "losatn": {
           "task": "megablast",
@@ -1596,8 +1596,8 @@
           "288eb87480f8fe6eab6246fe1fc4af78c85a6cb7e591c47fd7d7f0170c932e09"
         ],
         "tool": "LOSAT browser WASM",
-        "toolVersion": "0.2.0+5234c754f31a",
-        "toolSha256": "dfd3558b41176c8b2860f6997ba24cbd24afcf4eff2fa59daf84bed5bc0a5619",
+        "toolVersion": "0.2.0+51cf52336a9f",
+        "toolSha256": "affdf2e5839853163e6245773d8e55d829ff8a0a12571ac83faa7c9b857de13e",
         "arguments": {
           "program": "blastn",
           "task": "megablast",
@@ -1656,8 +1656,8 @@
           "288eb87480f8fe6eab6246fe1fc4af78c85a6cb7e591c47fd7d7f0170c932e09"
         ],
         "tool": "LOSAT browser WASM",
-        "toolVersion": "0.2.0+5234c754f31a",
-        "toolSha256": "dfd3558b41176c8b2860f6997ba24cbd24afcf4eff2fa59daf84bed5bc0a5619",
+        "toolVersion": "0.2.0+51cf52336a9f",
+        "toolSha256": "affdf2e5839853163e6245773d8e55d829ff8a0a12571ac83faa7c9b857de13e",
         "arguments": {
           "program": "tblastx",
           "queryGeneticCode": 1,

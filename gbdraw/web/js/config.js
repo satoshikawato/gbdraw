@@ -44,5 +44,4 @@ export const PYODIDE_RUNTIME_WHEELS = [
   "./vendor/pyodide/v0.29.0-gbdraw.1/full/micropip-0.11.0-py3-none-any.whl",
   "./vendor/pyodide/v0.29.0-gbdraw.1/full/tzdata-2025.2-py2.py3-none-any.whl"
 ];
-export const LOSAT_THREADED_WASM_URL = "./wasm/losat/losat-threaded.wasm";
 export const WASI_SHIM_URL = "./vendor/browser_wasi_shim/dist/index.js";
