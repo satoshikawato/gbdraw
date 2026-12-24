@@ -68,20 +68,24 @@
   reads it: the editor shows no error for its value and applies no rule from it. Before,
   the editor refused a value the CLI cannot read as a regular expression, or applied the
   rule, while Generate ignored the row.
+- Fixed: When a Feature visibility table in the Web app has an incomplete row above a row
+  whose value is a regular expression the CLI cannot read, the editor and Generate name
+  the row the table shows; before, both counted only the complete rows.
 - Fixed: In the Web app, a Specific colors rule whose type is `feature_type` and whose
   qualifier is `qualifier_key` is no rule to the editor, as Generate skips its line as the
   header: the editor shows no error for its value and applies no rule from it. Before,
   the editor refused a value the CLI cannot read as a regular expression while Generate
   ignored the row.
-- Fixed: When a Feature visibility table in the Web app has an incomplete row above a row
-  whose value is a regular expression the CLI cannot read, the editor and Generate name
-  the row the table shows; before, both counted only the complete rows.
 - Fixed: A Default colors, Specific colors, Qualifier priority, Label whitelist, Feature
-  visibility, or Label override table with errors on two lines is refused at the same
-  line by the CLI and the Web app. Each line, in file order, is checked for its number of
-  cells, then its empty cells, then its color or action, and the first line that fails is
-  refused; the regular expressions are checked only once every line has passed, so an
-  invalid regular expression above another error is refused once that error is fixed.
-  Before, the CLI checked
-  each of these over the whole table before the next, so it could name a later line than
-  the Web app.
+  visibility, Label override, or annotation table with errors on two lines is refused at
+  the same line by the CLI and the Web app. Each line, in file order, is checked for its
+  number of cells, then its empty cells, then its other values (a color, an action, an
+  annotation mark or coordinate, an annotation id already used in its set), and the first
+  line that fails is refused; the regular expressions are checked only once every line
+  has passed, so an invalid regular expression above another error is refused once that
+  error is fixed. Before, the CLI checked each of these over the whole table before the
+  next, so it could name another line than the Web app (a later one, or an earlier one
+  when a regular expression came first), and it refused a repeated annotation id without
+  its line. In the Python API, `read_label_override_table` refuses a row with an empty
+  record, type, qualifier or value when it reads the table; before, when the diagram was
+  drawn.
