@@ -176,6 +176,16 @@ export const runWhenPrepared = (state, preparations, commit, stale = () => undef
  * @typedef {{ lines?: ReadonlyMap<string, number> }} RuleFileLines
  */
 /**
+ * The color rows of keyed conditions (`colorRuleConditions`), each with the file line `lines` holds for its key,
+ * which Python names when it refuses the row (OV-4624).
+ * @param {readonly (readonly [string, ColorRuleCondition])[]} conditions @param {RuleFileLines['lines']} lines
+ * @returns {ColorRuleCondition[]}
+ */
+const withFileLines = (conditions, lines) => conditions.map(([key, rule]) => {
+  const line = lines?.get(key);
+  return line === undefined ? rule : { ...rule, line };
+});
+/**
  * What `prepareDrawn` resolves to when Generate rejects the visibility rule
  * table: the evaluation's error.
  * @typedef {{ error: unknown }} RuleTableRejection
@@ -529,11 +539,9 @@ export const createRulePreparation = ({
     const sent = [...draft].filter(([key]) => !known(results, key));
     const keys = sent.map(([key]) => key);
     if (keys.length === 0) return true;
-    // A row of a file goes with its file line, which Python names when it refuses it (OV-4624).
-    const numbered = sent.map(([key, rule]) => (lines?.has(key) ? { ...rule, line: lines.get(key) } : rule));
     const before = snapshot();
     const release = track(view);
-    return evaluate({ ...rowsOf(results), kind: 'color', rules: numbered }, options)
+    return evaluate({ ...rowsOf(results), kind: 'color', rules: withFileLines(sent, lines) }, options)
       .then((reply) => {
         if (!isCurrent(before) || blocked()) return false;
         keys.forEach((key) => validated.add(key));
