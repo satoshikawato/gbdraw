@@ -99,21 +99,21 @@ _METAZOAN_CONSERVATION_RINGS = (
         "NC_002333.2",
         "Danio rerio (NC_002333.2)",
         "#4e79a7",
-        68,
+        66,
     ),
     (
         "drosophila-human.tlosatx.tsv",
         "NC_024511.2",
         "Drosophila melanogaster (NC_024511.2)",
         "#f28e2b",
-        24,
+        25,
     ),
     (
         "caenorhabditis-human.tlosatx.tsv",
         "NC_001328.1",
         "Caenorhabditis elegans (NC_001328.1)",
         "#59a14f",
-        14,
+        15,
     ),
 )
 _HUMAN_MT_CDS_GENES = {
@@ -1041,7 +1041,7 @@ def _assert_complete_metazoan_mtdna_conservation(
             current_end = max(current_end, end)
     if current_start is not None:
         covered += current_end - current_start + 1
-    if covered != 9_813:
+    if covered != 10_280:
         raise RecipeContractError("Circular mtDNA conservation coverage changed.")
 
     slots = [
