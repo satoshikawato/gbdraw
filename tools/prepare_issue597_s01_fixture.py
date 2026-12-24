@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from gbdraw.losat_setup import managed_losat, read_release_lock, runtime_target  # noqa: E402
 from gbdraw.session_io import CURRENT_SESSION_VERSION  # noqa: E402
 SOURCES = [
     "GCF_000196095.1_ASM19609v1_genomic.gbff",
@@ -86,17 +87,16 @@ def main():
         )
     )
     fixture = out / "real-full-pairwise.gbdraw"
+    # The fixture's own cache: setup-losat installs into it and managed_losat()
+    # gives the pinned binary's path in it.
+    os.environ["XDG_CACHE_HOME"] = str(out / ".cache")
     subprocess.run(
-        [sys.executable, "-m", "gbdraw.cli", "setup-losat"],
-        cwd=ROOT,
-        env={**os.environ, "XDG_CACHE_HOME": str(out / ".cache")},
-        check=True,
+        [sys.executable, "-m", "gbdraw.cli", "setup-losat"], cwd=ROOT, check=True
     )
-    runtime = out / ".cache/gbdraw/losat/0.1.0/x86_64-unknown-linux-gnu/LOSAT"
-    lock = json.loads((ROOT / "gbdraw/data/losat-release.json").read_text())
-    assert (
-        sha(runtime) == lock["artifacts"]["x86_64-unknown-linux-gnu"]["binary_sha256"]
-    )
+    runtime = managed_losat()
+    assert runtime is not None
+    lock = read_release_lock()
+    assert sha(runtime) == lock["artifacts"][runtime_target()]["binary_sha256"]
     command = [
         sys.executable,
         "-m",
