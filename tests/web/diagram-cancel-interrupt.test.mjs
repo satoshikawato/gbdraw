@@ -281,3 +281,51 @@ test('a drain answer without an error keeps the engine after an earlier reply of
   assert.equal(worker.terminated, undefined);
   assert.deepEqual(drainOutcomes(), ['drained']);
 });
+
+// D-81: a stop of one Generate request (its `signal`) ends it at once and interrupts it alone. The page writes the
+// interrupt only through a compare-and-swap of the request slot on that request's ID, so it reaches the request only
+// while the Worker runs it (the slot names it); a stop that comes after the Worker ended it, or while another request
+// runs, interrupts nothing. Either way the Worker is kept, no drain starts, and a helper request is not rejected.
+for (const running of ['the stopped render', 'nothing (its render ended)', 'a helper request']) {
+  test(`a stop of one render while the Worker runs ${running} interrupts that render alone (D-81)`, async () => {
+    const worker = await warmWorker();
+    const [{ interruptBuffer, requestSlot }] = worker.sent('init');
+    assert.ok(requestSlot instanceof Int32Array && requestSlot.buffer instanceof SharedArrayBuffer);
+    const helper = runDiagramHelperOperation('checkExportLimit', {});
+    const stop = new AbortController();
+    const render = runDiagramGeneration(payload('AAAA'), { signal: stop.signal });
+    await runsSent(worker, 2);
+    const { requestId } = latestRun(worker);
+    const helperId = worker.sent('helper').at(-1).requestId;
+    const slotValue = { 'the stopped render': requestId, 'nothing (its render ended)': 0, 'a helper request': helperId }[running];
+    requestSlot[0] = slotValue;
+    const rejected = assert.rejects(render, /canceled/);
+    stop.abort();
+    await rejected;
+    const interrupted = running === 'the stopped render';
+    assert.equal(interruptBuffer[0], interrupted ? 2 : 0, 'only a running render is interrupted');
+    assert.equal(requestSlot[0], interrupted ? 0 : slotValue, 'the slot is the Worker\'s again');
+    assert.deepEqual(worker.sent('stop').map((message) => message.requestId), [requestId]);
+    assert.equal(worker.sent('cancel').length, 0, 'no Cancel of all requests, no drain');
+    worker.emit({ type: 'helper', requestId: helperId, ok: true, result: { ok: true } });
+    assert.deepEqual((await helper).result, { ok: true }, 'the helper request is neither rejected nor stopped');
+    const next = runDiagramGeneration(payload('AAAA'));
+    await runsSent(worker, 3);
+    assert.deepEqual(transferred(worker), ['source'], 'the Worker may have pruned for the stopped render: the bytes go again');
+    worker.emit({ type: 'run', requestId: latestRun(worker).requestId, ok: true, results: [] });
+    await next;
+    assert.equal(worker.terminated, undefined);
+    assert.equal(ControlledWorker.instances.at(-1), worker);
+    interruptBuffer[0] = 0;
+  });
+}
+
+test('a render stopped before it reaches the Worker sends nothing (D-81)', async () => {
+  const worker = await warmWorker();
+  const stop = new AbortController();
+  stop.abort();
+  await assert.rejects(runDiagramGeneration(payload('AAAA'), { signal: stop.signal }), /canceled/);
+  await flush();
+  assert.equal(worker.sent('run').length, 1);
+  assert.equal(worker.sent('stop').length, 0);
+});

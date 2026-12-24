@@ -1802,6 +1802,8 @@ const mergeCircularRecordPositions = (records, currentPositions) => {
  * @property {(() => Promise<unknown> | null) | null} [settleAdmission] Before each `shouldAdmit` reads the page, the
  *   promise of a verdict it reads that is still being reached, which the admission waits for; null: none.
  * @property {((payload: Record<string, any>, options?: { onProgress?: ((progress: any) => void) | null, held?: ReturnType<typeof selectHeldRenderState> }) => Promise<any>) | null} [generationExecutor] Test seam.
+ * @property {AbortSignal | null} [signal] Stops this render's own Worker request alone (D-81: a rerender that a
+ *   Cancel in Generate's entry makes stale).
  * @property {typeof admitFeatureCatalog} [catalogAdmission]
  * @property {typeof prepareCandidateRenderCommit} [prepareCommit]
  * @property {Omit<import('./candidate-render.js').EditorPlanOptions, 'catalogAdmission'>
@@ -1957,6 +1959,23 @@ export const legendRowMatchesPort = (prepare, drawing, { legendStrokeOverrides =
   }))
 );
 
+/**
+ * Commit a rerender's live setting values: a live Depth show or hide replaces the committed Session's resources;
+ * their records stay, and so do the record identities Generate read from them.
+ * @param {readonly LiveSettingWrite[]} writes
+ * @param {{ readResources: () => object | undefined, commitLiveSettingValues: (writes: readonly LiveSettingWrite[]) => void,
+ *   committedRecordIdentities: WeakMap<object, DrawnRecordIdentity[]> }} owners
+ */
+const commitLiveValuesKeepingRecords = (writes, { readResources, commitLiveSettingValues, committedRecordIdentities }) => {
+  const resourcesBefore = readResources();
+  commitLiveSettingValues(writes);
+  const resourcesAfter = readResources();
+  const identities = resourcesBefore && committedRecordIdentities.get(resourcesBefore);
+  if (identities && resourcesAfter && resourcesAfter !== resourcesBefore) {
+    committedRecordIdentities.set(resourcesAfter, identities);
+  }
+};
+
 /** @param {CanonicalRenderCandidateExecutionOptions} options */
 export const executeCanonicalRenderCandidate = async ({
   canonical,
@@ -1976,7 +1995,8 @@ export const executeCanonicalRenderCandidate = async ({
   heldResults = null,
   drawingId = null,
   prepareAdmittedMatches = null,
-  settleAdmission = null
+  settleAdmission = null,
+  signal = null
 }) => {
   if (!canonical?.renderRequest || !canonical?.resources) {
     throw new Error('Canonical candidate execution requires a request and resources.');
@@ -1996,7 +2016,7 @@ export const executeCanonicalRenderCandidate = async ({
         request: canonical.renderRequest,
         resources: canonical.resources,
         resourceNames: committedResourceReadNameMap({ webFiles: canonical.webFiles, resources: canonical.resources })
-      }, { onProgress: onProgress, held, drawingId });
+      }, { onProgress: onProgress, held, drawingId, signal });
   const results = generationResponse.results;
   // Each admission check reads the page once the verdicts it reads are reached.
   const admits = async () => {
@@ -2448,6 +2468,9 @@ export const createRunAnalysis = ({
   // iteration starts.
   /** @type {Promise<void> | null} */
   let activeReflowRun = null;
+  // The stop of the running rerender's render (D-81); a stop of a render that ended does nothing.
+  /** @type {AbortController | null} */
+  let reflowRenderStop = null;
   let latestGenerationToken = 0;
   // The record identities of each committed request, by the request's resources, which every
   // replacement of a committed Session that keeps its records keeps (a live setting commit, History).
@@ -6543,7 +6566,10 @@ export const createRunAnalysis = ({
       processingStatus.value = t('Canceling generation...');
     }
     // A run in its entry owns no Worker work yet (D-79, OV-4652).
-    return entryWait.cancel() || cancelDiagramGeneration();
+    if (!entryWait.cancel()) return cancelDiagramGeneration();
+    // The rerender it waited for is stale now: its own render stops, alone, and the edits' Worker work goes on (D-81).
+    reflowRenderStop?.abort();
+    return true;
   };
 
   // A reflow keeps the Result it draws, so the preview binder reports a forced
@@ -6651,11 +6677,14 @@ export const createRunAnalysis = ({
       const { canonical, drawnPaint, rules: candidateRules } = paint;
       /** @type {TimingEntry[]} */
       const timingEntries = [];
+      const renderStop = new AbortController();
+      reflowRenderStop = renderStop;
       const execution = await executeShownDrawingCandidate(drawing, {
         canonical,
         decorationContinuity,
         mode: canonical.renderRequest.mode,
         kind: 'reflow',
+        signal: renderStop.signal,
         // Nor is a Result whose editor intent changed while it ran (any value the request read): an Undo asks for
         // no rerender when the shown Result draws what it restores, so this one runs again (OV-3845, OV-4000). A
         // record rotation or an alignment Apply does not ask: History refuses an Undo while it runs, and an edit
@@ -6740,15 +6769,9 @@ export const createRunAnalysis = ({
       }, { requestedAt: historyRequestedAt, figure: 'replaced' });
       // The committed Session names what the new Results draw (PD-OI-102); the
       // binder reports for these Results while that Session stays committed.
-      // A live Depth show or hide replaces its resources; their records stay,
-      // and so do the record identities Generate read from them.
-      const resourcesBefore = getCommittedCanonicalSession?.()?.resources;
-      commitLiveSettingValues(liveSettingWrites);
-      const resourcesAfter = getCommittedCanonicalSession?.()?.resources;
-      const identities = resourcesBefore && committedRecordIdentities.get(resourcesBefore);
-      if (identities && resourcesAfter && resourcesAfter !== resourcesBefore) {
-        committedRecordIdentities.set(resourcesAfter, identities);
-      }
+      commitLiveValuesKeepingRecords(liveSettingWrites, {
+        readResources: () => getCommittedCanonicalSession?.()?.resources, commitLiveSettingValues, committedRecordIdentities
+      });
       const drawnRevision = readCommittedCanonicalRevision();
       const isShownReflow = () => isRequested() && readCommittedCanonicalRevision() === drawnRevision;
       if (canonical.renderRequest.mode === 'circular') {

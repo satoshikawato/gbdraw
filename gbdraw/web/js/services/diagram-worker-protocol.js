@@ -32,10 +32,12 @@
 /**
  * The page's first message to a new diagram Worker: its boot manifest, the
  * page's fonts, and, on a cross-origin-isolated page, the interrupt buffer
- * through which a Cancel stops Python (D7); `null` elsewhere, where a Cancel
- * terminates the Worker.
+ * through which a Cancel stops Python (D7) and the request slot through which a
+ * stop interrupts only its own request (D-81); `null` elsewhere, where a Cancel
+ * terminates the Worker and a stop interrupts nothing.
  * @typedef {ReturnType<typeof buildPyodideAssetManifest> & {
- *   type: 'init', id: string, fonts: WorkerFontFile[], interruptBuffer: Uint8Array | null
+ *   type: 'init', id: string, fonts: WorkerFontFile[], interruptBuffer: Uint8Array | null,
+ *   requestSlot: Int32Array | null
  * }} DiagramWorkerInitMessage
  */
 
@@ -65,6 +67,55 @@
 
 /** The signal a Cancel writes into the interrupt buffer: SIGINT, as Pyodide's `setInterruptBuffer` reads it. */
 export const DIAGRAM_WORKER_INTERRUPT_SIGNAL = 2;
+
+/**
+ * A stop of one request (D-81): the page has settled it. The Worker skips it when it has not started and drops its
+ * reply; the page interrupts it only while it runs (`interruptRunningRequest`), and the Worker then clears the
+ * interrupt and Python's cancel flag when it ends (`endWorkerRequest`), before the next request. No other request is
+ * dropped or interrupted, and the Worker sends no answer.
+ * @typedef {{ type: 'stop', requestId: number }} DiagramWorkerStopMessage
+ */
+
+// The request slot (index 0, in memory the page shares with the Worker): the ID of the request the Worker runs, 0
+// between requests, and minus that ID while the page writes the interrupt that stops it. The page interrupts a request
+// only through a compare-and-swap on its own ID, so a stop that comes after its request ended interrupts nothing; the
+// Worker, at the request's end, waits out the page's write and clears what it wrote.
+
+/** The request slot of a new Worker; null where no interrupt buffer exists. @param {Uint8Array | null} interruptBuffer */
+export const createWorkerRequestSlot = (interruptBuffer) => (
+  interruptBuffer ? new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)) : null
+);
+
+/**
+ * The page's half: interrupt request `requestId` if the Worker runs it now, and nothing else.
+ * @param {Int32Array} slot @param {Uint8Array} interruptBuffer @param {number} requestId
+ * @returns {boolean} Whether it was interrupted.
+ */
+export const interruptRunningRequest = (slot, interruptBuffer, requestId) => {
+  if (Atomics.compareExchange(slot, 0, requestId, -requestId) !== requestId) return false;
+  Atomics.store(interruptBuffer, 0, DIAGRAM_WORKER_INTERRUPT_SIGNAL);
+  Atomics.store(slot, 0, 0);
+  Atomics.notify(slot, 0);
+  return true;
+};
+
+/** The Worker's half, before a request runs: name it in the slot. @param {Int32Array | null} slot @param {number} requestId */
+export const beginWorkerRequest = (slot, requestId) => {
+  if (slot) Atomics.store(slot, 0, requestId);
+};
+
+/**
+ * The Worker's half, once a request ended: free the slot. When the page interrupted the request, wait until its write
+ * of the interrupt is done, so it cannot reach the next request, and clear it.
+ * @param {Int32Array | null} slot @param {Uint8Array | null} interruptBuffer @param {number} requestId
+ * @returns {boolean} Whether the page interrupted it (the caller clears Python's cancel flag).
+ */
+export const endWorkerRequest = (slot, interruptBuffer, requestId) => {
+  if (!slot || !interruptBuffer || Atomics.compareExchange(slot, 0, requestId, 0) === requestId) return false;
+  Atomics.wait(slot, 0, -requestId);
+  Atomics.store(interruptBuffer, 0, 0);
+  return true;
+};
 
 export const DIAGRAM_HELPER_OPERATIONS = Object.freeze({
   EVALUATE_CATALOG_RULES: 'evaluateCatalogRules',

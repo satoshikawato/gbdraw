@@ -6,6 +6,8 @@ import { validateWebRuntimeCapabilities, DiagramRuntimeCompatibilityError } from
 import {
   DIAGRAM_HELPER_OPERATION_NAMES,
   DIAGRAM_WORKER_INTERRUPT_SIGNAL,
+  createWorkerRequestSlot,
+  interruptRunningRequest,
   stagedHelperReferences,
   readFeatureCatalogRevision,
   readRuleRowsRevision,
@@ -31,7 +33,7 @@ import { toRaw } from '../utils/vue-raw.js';
 /** @import { WebFontEntry } from './font-store.js' */
 /** @import { FeatureCatalog } from './feature-catalog.js' */
 /** @import { FeatureCatalogRevision, RuleRowsRevision, WorkerHeldSegment, WorkerInputFile } from './diagram-worker-protocol.js' */
-/** @import { DiagramWorkerCancelMessage, DiagramWorkerCancelReply, DiagramWorkerInitMessage, DiagramWorkerReplyError } from './diagram-worker-protocol.js' */
+/** @import { DiagramWorkerCancelMessage, DiagramWorkerCancelReply, DiagramWorkerInitMessage, DiagramWorkerReplyError, DiagramWorkerStopMessage } from './diagram-worker-protocol.js' */
 /** @import { DecodedContentPiece, DecodedSvgDocument, HeldSegment } from './current-worker-result-source.js' */
 
 /**
@@ -477,6 +479,12 @@ let pyodideSnapshotError = null;
  */
 let workerInterruptBuffer = null;
 /**
+ * The request slot of the current Worker (`createWorkerRequestSlot`), null with no interrupt buffer: a stop of one
+ * request interrupts it only while the Worker runs it (D-81).
+ * @type {Int32Array | null}
+ */
+let workerRequestSlot = null;
+/**
  * How long a Cancel waits for the kept Worker to answer (D7) before it
  * terminates it, as a Cancel without an interrupt buffer does.
  */
@@ -622,13 +630,15 @@ const createInterruptBuffer = () => (
  */
 const buildInitPayload = (id) => {
   workerInterruptBuffer = createInterruptBuffer();
+  workerRequestSlot = createWorkerRequestSlot(workerInterruptBuffer);
   return {
     type: 'init',
     id,
     fonts: workerFontFiles(workerFontSource.readFonts()),
     ...buildPyodideAssetManifest(),
     ...(pyodideSnapshotError === null ? {} : { pyodideSnapshotUrl: null }),
-    interruptBuffer: workerInterruptBuffer
+    interruptBuffer: workerInterruptBuffer,
+    requestSlot: workerRequestSlot
   };
 };
 
@@ -695,6 +705,7 @@ const terminateWorker = (error = null) => {
   workerInitialized = false;
   workerCapabilities = null;
   workerInterruptBuffer = null;
+  workerRequestSlot = null;
   resourceTransport.reset();
   drainState?.finish('terminated', error);
 };
@@ -908,8 +919,51 @@ const settleActiveRequest = (request, callback) => {
 };
 
 /**
+ * Stop one Generate request (D-81): it ends at once as canceled. A request the page has sent is named in a stop: the
+ * Worker skips it if it has not started and drops its reply; while the Worker runs it, the page interrupts it alone
+ * (`interruptRunningRequest`). Its other requests are neither rejected nor interrupted, and the Worker is kept, with
+ * no drain to wait for. With no interrupt buffer (a page that is not cross-origin isolated) a running request is not
+ * interrupted: it runs to its end in the Worker, its reply dropped, and the requests after it wait for it there.
+ * @param {GenerateRequest} request
+ */
+const stopGenerateRequest = (request) => {
+  const sent = request.cleanup !== null;
+  if (request.settled) return;
+  settleActiveRequest(request, () => request.reject(new DiagramGenerationCanceledError()));
+  if (!sent || !worker) return;
+  if (workerRequestSlot && workerInterruptBuffer) interruptRunningRequest(workerRequestSlot, workerInterruptBuffer, request.requestId);
+  // The Worker may have pruned its resources for the stopped request: send every byte again.
+  resourceTransport.reset();
+  /** @type {DiagramWorkerStopMessage} */
+  const message = { type: 'stop', requestId: request.requestId };
+  worker.postMessage(message);
+};
+
+/**
+ * Take the one running Generate request: its promise settles through `request.resolve` and `request.reject`.
+ * `signal` stops it alone (`stopGenerateRequest`).
+ * @param {number} requestId
+ * @param {AbortSignal | null} signal
+ * @returns {{ request: GenerateRequest, promise: Promise<GenerationResponse> }}
+ */
+const startGenerateRequest = (requestId, signal) => {
+  /** @type {GenerateRequest} */
+  const request = { requestId, settled: false, cleanup: null, resolve: () => {}, reject: () => {} };
+  /** @type {Promise<GenerationResponse>} */
+  const promise = new Promise((resolve, reject) => {
+    request.resolve = resolve;
+    request.reject = reject;
+  });
+  activeRequest = request;
+  signal?.addEventListener('abort', () => stopGenerateRequest(request), { once: true });
+  if (signal?.aborted) stopGenerateRequest(request);
+  return { request, promise };
+};
+
+/**
  * @param {GenerationPayload} [payload]
- * @param {{ onProgress?: ((progress: RequestProgress) => void) | null, held?: Readonly<HeldRenderState>, drawingId?: string | null }} [options]
+ * @param {{ onProgress?: ((progress: RequestProgress) => void) | null, held?: Readonly<HeldRenderState>, drawingId?: string | null,
+ *   signal?: AbortSignal | null }} [options]
  *   `held`: what the page holds for the drawing it renders (selectHeldRenderState); the
  *   catalog's revision and each segment's revision and byte count are posted.
  *   `drawingId`: the drawing it renders; the Worker keeps each drawing's prepared inputs
@@ -917,33 +971,14 @@ const settleActiveRequest = (request, callback) => {
  *   the request omits them (`createDiagramResourceTransport`).
  * @returns {Promise<GenerationResponse>}
  */
-export const runDiagramGeneration = (payload = {}, { onProgress = null, held = NOTHING_HELD, drawingId = null } = {}) => {
+export const runDiagramGeneration = (payload = {}, { onProgress = null, held = NOTHING_HELD, drawingId = null, signal = null } = {}) => {
   if (activeRequest) {
     return Promise.reject(new Error('A diagram generation request is already running.'));
   }
 
   const requestId = nextRequestId;
   nextRequestId += 1;
-
-  // The Promise executor runs synchronously and assigns both before anything reads them.
-  /** @type {(value: GenerationResponse) => void} */
-  let resolveRequest = () => {};
-  /** @type {(error: unknown) => void} */
-  let rejectRequest = () => {};
-  /** @type {Promise<GenerationResponse>} */
-  const promise = new Promise((resolve, reject) => {
-    resolveRequest = resolve;
-    rejectRequest = reject;
-  });
-  /** @type {GenerateRequest} */
-  const request = {
-    requestId,
-    settled: false,
-    cleanup: null,
-    resolve: resolveRequest,
-    reject: rejectRequest
-  };
-  activeRequest = request;
+  const { request, promise } = startGenerateRequest(requestId, signal);
   /** @param {string} stage @param {RuntimePreparationStep | { notice: LabelCapacityNotice } | null} [detail] */
   const reportProgress = (stage, detail = null) => {
     if (!request.settled && activeRequest === request && typeof onProgress === 'function') {
@@ -996,7 +1031,7 @@ export const runDiagramGeneration = (payload = {}, { onProgress = null, held = N
 
       /** @param {unknown} error */
       const fail = (error) => {
-        settleActiveRequest(request, () => rejectRequest(error));
+        settleActiveRequest(request, () => request.reject(error));
       };
 
       /** @param {unknown} error */
@@ -1043,7 +1078,7 @@ export const runDiagramGeneration = (payload = {}, { onProgress = null, held = N
             failWorker(error);
             return;
           }
-          settleActiveRequest(request, () => resolveRequest(markCurrentWorkerGenerationResponse({ requestId, ...normalized })));
+          settleActiveRequest(request, () => request.resolve(markCurrentWorkerGenerationResponse({ requestId, ...normalized })));
           replaceEngineOutOfMemory(currentWorker, data.results?.error);
           return;
         }
@@ -1073,7 +1108,7 @@ export const runDiagramGeneration = (payload = {}, { onProgress = null, held = N
       recordSessionLifecycleEvent('worker-post-end', { requestId });
     } catch (error) {
       if (request.settled || activeRequest !== request) return;
-      settleActiveRequest(request, () => rejectRequest(deserializeWorkerError(error, { operation: 'generate', stage: failureStage,
+      settleActiveRequest(request, () => request.reject(deserializeWorkerError(error, { operation: 'generate', stage: failureStage,
         code: failureStage === 'initialization' ? 'WORKER_INIT' : 'RESOURCE_INVALID' })));
     }
   })();

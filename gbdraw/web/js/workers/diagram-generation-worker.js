@@ -5,6 +5,8 @@ import {
   DIAGRAM_HELPER_OPERATIONS,
   DIAGRAM_HELPER_STAGING_OPERATIONS,
   STAGED_RESOURCE_PAYLOAD_KEYS,
+  beginWorkerRequest,
+  endWorkerRequest,
   pasteTargetPaths,
   readFeatureCatalogRevision,
   readHeldSegments,
@@ -25,10 +27,16 @@ let operationQueue = Promise.resolve();
 let auxiliaryAcknowledgement = null;
 // The page's interrupt buffer (DiagramWorkerInitMessage); null where a Cancel terminates this Worker.
 let interruptBuffer = null;
+// The request slot (DiagramWorkerInitMessage `requestSlot`), null with no interrupt buffer.
+/** @type {Int32Array | null} */
+let requestSlot = null;
 // The last request ID a Cancel named (DiagramWorkerCancelMessage): no reply of
 // a request up to it is posted.
 let canceledThrough = 0;
-const isCanceled = (requestId) => typeof requestId === 'number' && requestId <= canceledThrough;
+// The requests a stop named (DiagramWorkerStopMessage) that have not ended: none runs or posts a reply.
+/** @type {Set<number>} */
+const stoppedRequests = new Set();
+const isCanceled = (requestId) => typeof requestId === 'number' && (requestId <= canceledThrough || stoppedRequests.has(requestId));
 const sendAuxiliaryResult = async (type, requestId, result) => {
   if (isCanceled(requestId)) return;
   let wholeReply = false;
@@ -1882,6 +1890,7 @@ const handleWorkerMessage = async (data) => {
   try {
     if (type === 'init') {
       interruptBuffer = data.interruptBuffer instanceof Uint8Array ? data.interruptBuffer : null;
+      requestSlot = interruptBuffer && data.requestSlot instanceof Int32Array ? data.requestSlot : null;
       let initialized;
       try {
         initialized = await initializeRuntime(data);
@@ -1934,6 +1943,8 @@ const handleWorkerMessage = async (data) => {
     if (type !== 'run') {
       throw new Error(`Unsupported diagram generation worker message type '${type || '(blank)'}'.`);
     }
+    // A run stopped before it started (D-81).
+    if (stoppedRequests.has(requestId)) return;
 
     emitTestLifecycle(
       data.testLifecycleEnabled,
@@ -2013,6 +2024,22 @@ const drainCancel = (id) => {
   self.postMessage(cancelDrainReply(id));
 };
 
+/**
+ * A request between its begin and end in the request slot (D-81): a stop the page writes while it runs reaches it
+ * alone; its end clears that interrupt and Python's cancel flag before the next request.
+ * @param {{ requestId?: unknown }} data
+ */
+const handleNamedRequest = async (data) => {
+  const requestId = Number(data.requestId) || 0;
+  beginWorkerRequest(requestSlot, requestId);
+  try {
+    await handleWorkerMessage(data);
+  } finally {
+    if (endWorkerRequest(requestSlot, interruptBuffer, requestId) && runtime) callJsonHelper(runtime.pyodide, 'clear_web_cancel', []);
+    stoppedRequests.delete(requestId);
+  }
+};
+
 self.onmessage = (event) => {
   const data = event.data || {};
   if (data.type === 'auxiliary-ack') {
@@ -2033,6 +2060,10 @@ self.onmessage = (event) => {
     enqueue(() => drainCancel(data.id));
     return;
   }
-  enqueue(() => handleWorkerMessage(data));
+  if (data.type === 'stop') {
+    stoppedRequests.add(Number(data.requestId));
+    return;
+  }
+  enqueue(() => (typeof data.requestId === 'number' ? handleNamedRequest(data) : handleWorkerMessage(data)));
   enqueue(settleHeap);
 };
