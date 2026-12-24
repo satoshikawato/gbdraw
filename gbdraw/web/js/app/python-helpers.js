@@ -326,14 +326,20 @@ def run_canonical_request_wrapper(
             )
         return failure
 
-def _parse_sequence_file(path, fmt):
+def _parse_sequence_file(path, fmt, selector=None, first_only=False):
     """The records of a GenBank/DDBJ/EMBL file (read_flat_file_records) or of a FASTA file
-    (read_sequence_file_records) as the CLI parses them, a gzip file expanded."""
+    (read_sequence_file_records) as the CLI parses them, a gzip file expanded. With selector
+    (a RecordSelector) the one record it names, with first_only the first record: a flat file
+    then parses that record's features only (OV-4678)."""
     if fmt == "genbank":
         from gbdraw.io.genome import read_flat_file_records
-        return read_flat_file_records(path)
+        return read_flat_file_records(path, first_only=first_only, selector=selector)
     from gbdraw.io.genome import read_sequence_file_records
-    return read_sequence_file_records(path, fmt)
+    from gbdraw.io.record_select import select_record
+    records = read_sequence_file_records(path, fmt)
+    if records and selector is not None:
+        return select_record(records, selector)
+    return records[:1] if first_only else records
 
 def _web_display_circular(is_circular):
     """The record's display option display.isCircular the page sends with an extraction: true, false, or none
@@ -349,25 +355,16 @@ def extract_first_fasta(path, fmt, region_spec=None, record_selector=None, rever
     """Extract the first record as FASTA for LOSAT input; is_circular is the record's display option."""
     from Bio import SeqIO
     from io import StringIO
-    from gbdraw.io.record_select import parse_record_selector, select_record
+    from gbdraw.io.record_select import parse_record_selector
     from gbdraw.io.regions import crop_then_reverse_records, parse_region_specs
     try:
         fmt_map = {"genbank": "genbank", "fasta": "fasta"}
         if fmt not in fmt_map:
             return json.dumps({'error': serialize_web_error(ValueError(f'Unsupported format: {fmt}'), operation='extractFirstFasta', stage="helper")})
-        records = _parse_sequence_file(path, fmt_map[fmt])
+        selector = parse_record_selector(_normalize_web_record_selector(record_selector))
+        records = _parse_sequence_file(path, fmt_map[fmt], selector, first_only=selector is None)
         if not records:
             return json.dumps({'error': serialize_web_error(ValueError('No records found'), operation='extractFirstFasta', stage="helper")})
-        selector_raw = None
-        if record_selector is not None:
-            selector_raw = str(record_selector).strip()
-            if not selector_raw or selector_raw.lower() in {"none", "null", "jsnull", "undefined", "jsundefined", "-"}:
-                selector_raw = None
-        selector = parse_record_selector(selector_raw)
-        if selector is None:
-            records = [records[0]]
-        else:
-            records = select_record(records, selector)
         reverse = str(reverse_flag).strip().lower() in {"1", "true", "yes", "y", "on"}
         specs = parse_region_specs([region_spec]) if region_spec else []
         cropped = crop_then_reverse_records(
@@ -564,18 +561,19 @@ def _load_single_linear_record_for_proteins(path, fmt, fasta_path=None, region_s
     selector = parse_record_selector(_normalize_web_record_selector(record_selector))
     reverse = str(reverse_flag).strip().lower() in {"1", "true", "yes", "y", "on"}
     if fmt == "genbank":
-        # The records a Generate parses from this staged file (OV-1555, OV-1595),
-        # shared and read only; for a file sent as is, this reader's own parse.
+        # The records a Generate parses from this staged file (OV-1555, OV-1595), shared and read only:
+        # every record's features, as the Generate reads them. For a file sent as is, this reader's own
+        # parse, which reads the selected (or first) record's features only (OV-4678).
         prepared = prepared_parsed_source(GenBankInputSource(path), load_render_source_records)
-        source_records = _parse_sequence_file(path, "genbank") if prepared is None else list(prepared.records)
-        if not source_records:
-            raise ValueError("No records found")
-        records = select_record(source_records, selector) if selector is not None else [source_records[0]]
-        if source_feature_catalogs is not None:
-            if prepared is None:
+        if prepared is None:
+            records = _parse_sequence_file(path, "genbank", selector, first_only=selector is None)
+            if source_feature_catalogs is not None:
                 source_feature_catalogs.extend(capture_source_features(record) for record in records)
-            else:
-                catalogs = {id(record): catalog for record, catalog in zip(prepared.records, prepared.source_features)}
+        else:
+            source_records = list(prepared.records)
+            records = select_record(source_records, selector) if selector is not None else [source_records[0]]
+            if source_feature_catalogs is not None:
+                catalogs = {id(record): catalog for record, catalog in zip(source_records, prepared.source_features)}
                 source_feature_catalogs.extend(catalogs[id(record)] for record in records)
     elif fmt == "gff":
         if not fasta_path:

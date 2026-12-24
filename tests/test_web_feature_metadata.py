@@ -4,7 +4,9 @@ import json
 import os
 import re
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 import pandas as pd
 import pytest
@@ -1017,4 +1019,61 @@ def test_feature_catalog_refuses_a_selector_that_names_no_record_as_before(tmp_p
     assert error("#3") == {"code": "RECORD_SELECTION", "operation": "feature-extraction", "stage": "helper",
                            "context": {"reason": "OUT_OF_RANGE", "recordCount": 2}}
     assert error("THIRD") == {"code": "RECORD_SELECTION", "operation": "feature-extraction", "stage": "helper",
+                              "context": {"reason": "NO_MATCH"}}
+
+
+def _two_records_first_unreadable(tmp_path: Path, *, broken_first: bool = True) -> Path:
+    """Two GenBank records, one with a non-UTF-8 byte in its feature lines (the stop of
+    ``test_feature_catalog_reads_only_the_selected_record_features``) and one with a CDS."""
+
+    broken = _flat_record("BROKEN", '     CDS             1..12\n                     /note="caf\xe9"\n').encode("latin-1")
+    chosen = _flat_record("CHOSEN", '     CDS             1..12\n                     /locus_tag="B1"\n').encode("utf-8")
+    path = tmp_path / "two.gb"
+    path.write_bytes(broken + chosen if broken_first else chosen + broken)
+    return path
+
+
+def _web_sequence_helpers(namespace: dict[str, object]) -> dict[str, Callable[..., str]]:
+    """The Web's LOSAT input and LOSATP protein extractions, as the Worker calls them with a record selector."""
+
+    return {
+        "extractFirstFasta": lambda path, selector: cast("Callable[..., str]", namespace["extract_first_fasta"])(
+            path, "genbank", None, selector, None, None),
+        "extractCdsProteinFasta": lambda path, selector: cast(
+            "Callable[..., str]", namespace["extract_cds_protein_fasta"])(path, "genbank", record_selector=selector),
+    }
+
+
+@pytest.mark.parametrize("selector", ["#2", "CHOSEN", None])
+@pytest.mark.parametrize("operation", ["extractFirstFasta", "extractCdsProteinFasta"])
+def test_web_sequence_extraction_reads_only_the_selected_record_features(
+    tmp_path: Path, python_helpers_namespace: dict[str, object], operation: str, selector: str | None,
+) -> None:
+    """The Web's LOSAT and LOSATP inputs parse only the feature table of the record the selector names, as the
+    feature catalog does; without a selector, only the first record's: another record's feature lines the parser
+    stops on do not stop them (OV-4678)."""
+
+    path = _two_records_first_unreadable(tmp_path, broken_first=selector is not None)
+    payload = json.loads(_web_sequence_helpers(python_helpers_namespace)[operation](str(path), selector))
+
+    assert "error" not in payload, payload
+    assert payload["record_id"] == "CHOSEN"
+
+
+@pytest.mark.parametrize("operation", ["extractFirstFasta", "extractCdsProteinFasta"])
+def test_web_sequence_extraction_refuses_a_selector_that_names_no_record_as_before(
+    tmp_path: Path, python_helpers_namespace: dict[str, object], operation: str,
+) -> None:
+    """A selector that names no record reaches the Web as the record-selection error it was."""
+
+    path = tmp_path / "two.gb"
+    path.write_text(_flat_record("FIRST", "") + _flat_record("SECOND", ""), encoding="utf-8")
+    helper = _web_sequence_helpers(python_helpers_namespace)[operation]
+
+    def error(selector: str) -> object:
+        return json.loads(helper(str(path), selector))["error"]
+
+    assert error("#3") == {"code": "RECORD_SELECTION", "operation": operation, "stage": "helper",
+                           "context": {"reason": "OUT_OF_RANGE", "recordCount": 2}}
+    assert error("THIRD") == {"code": "RECORD_SELECTION", "operation": operation, "stage": "helper",
                               "context": {"reason": "NO_MATCH"}}
