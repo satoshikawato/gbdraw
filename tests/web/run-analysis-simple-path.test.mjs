@@ -4654,7 +4654,7 @@ test('a Generate rolled back after it moved a record\'s rows puts back placement
 });
 
 // The admitted features reach the rule preparation through both hops of a
-// Generate (`prepareAndAdmitCandidate`, then the preparation's
+// Generate (`prepareRenderCandidate`, then the preparation's
 // `prepareCandidate`): the commit reads the row matches of the admitted
 // catalog's objects, not of the page's previous features. Keep these cases last
 // in the file: the page state its two Generates leave (features whose matches

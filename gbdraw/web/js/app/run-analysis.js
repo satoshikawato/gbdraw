@@ -1803,20 +1803,20 @@ const restoreBeforeGenerateFinalization = async (beforeHandle, previewRuntime, r
  */
 
 /**
- * The rule preparation of a render (`prepareAndAdmitCandidate` in `createRunAnalysis`): the rules it
+ * The rule preparation of a render (`prepareRenderCandidate` in `createRunAnalysis`): the rules it
  * prepares as given, on the features given. Null when the run went stale.
  * @typedef {(drawing: DrawingState, isCurrent: () => boolean, options: Record<string, unknown>,
  *   preparation: { rules: readonly SpecificColorRule[], asGiven: boolean } & RulePreparationTargets) => Promise<unknown>} RenderRulePreparation
  */
 
 /**
- * The rules a render prepares (`prepareAndAdmitCandidate`): the drawing's unless given, as given or as
+ * The rules a render prepares (`prepareRenderCandidate`): the drawing's unless given, as given or as
  * `normalizeSpecificRule` writes them, the features to match (the page's unless given), and the request whose rows
  * they are (the committed one unless given).
  * @typedef {{ rules?: readonly SpecificColorRule[], asGiven?: boolean } & RulePreparationTargets} RenderCandidatePreparation
  */
 
-// A render's rule preparation (`prepareAndAdmitCandidate`). An edit made before
+// A render's rule preparation (`prepareRenderCandidate`). An edit made before
 // the run may still wait for its own rule matches (the first evaluation after a
 // Session Load boots the Worker) and land during the run's preparation: the run
 // that prepares the drawing's rules then prepares again from the edited drawing
@@ -2282,7 +2282,8 @@ export const createRunAnalysis = ({
       heldFeatureCatalog: shown.featureCatalog ?? null,
       heldResults: shown.results ?? null,
       drawingId: drawing.id,
-      prepareAdmittedMatches: legendRowMatchesPort(prepareAndAdmitCandidate, drawing, options.prepareCommitInput ?? {})
+      prepareAdmittedMatches: legendRowMatchesPort(
+        (...preparing) => prepareRenderCandidate(preparationOwners, ...preparing), drawing, options.prepareCommitInput ?? {})
     }), legendFactsDrawn };
   };
   // Show Depth off leaves the Depth sources out of the request, so Python cannot name
@@ -3158,9 +3159,7 @@ export const createRunAnalysis = ({
   // the run and the rule inputs it was prepared from stay current. A render
   // also prepares here the rules it draws on the catalog it admits
   // (`preparation`, `legendRowMatchesPort`); `prepareRenderCandidate`.
-  /** @type {(drawing: DrawingState, isCurrent: () => boolean, options?: Record<string, unknown>, preparation?: RenderCandidatePreparation) => ReturnType<typeof prepareRenderCandidate>} */
-  const prepareAndAdmitCandidate = (drawing, isCurrent, options, preparation) => prepareRenderCandidate(
-    { rulePreparation, state }, drawing, isCurrent, options, preparation);
+  const preparationOwners = { rulePreparation, state };
 
   // Whether Generate rejects the Feature visibility table the shown drawing holds now, as the rule owner's
   // evaluation answered it (a promise while it runs); the projection shows nothing of such a table.
@@ -3181,7 +3180,7 @@ export const createRunAnalysis = ({
    */
   const prepareCommittedPaintCandidate = async (drawing, committed, isCurrent, liveSettingWrites = []) => {
     const drawnPaint = editorPaintState(/** @type {import('./result-paint-record.js').PaintStateSource} */ (state), drawing);
-    const colorCandidate = await prepareAndAdmitCandidate(drawing, isCurrent);
+    const colorCandidate = await prepareRenderCandidate(preparationOwners, drawing, isCurrent);
     if (!colorCandidate) return null;
     const canonical = projectCommittedEditorIntent({
       committed,
@@ -3216,7 +3215,7 @@ export const createRunAnalysis = ({
     isCurrentAlert = () => true,
     onRingsAdopted = () => {}
   }) => {
-    /** @type {Awaited<ReturnType<typeof prepareAndAdmitCandidate>>} */
+    /** @type {Awaited<ReturnType<typeof prepareRenderCandidate>>} */
     let colorCandidate = null;
     let candidateRules = drawing.manualSpecificRules;
     // The request reads the run's drawing with the color rules the run
@@ -3485,7 +3484,8 @@ export const createRunAnalysis = ({
       requestUnitSides = /** @type {ComparisonUnitSides | null} */ (null);
 
     try {
-      colorCandidate = await prepareAndAdmitCandidate(
+      colorCandidate = await prepareRenderCandidate(
+        preparationOwners,
         drawing,
         () => generationToken === latestGenerationToken && !generationCancelRequested.value,
         { onProgress: onDiagramProgress }
