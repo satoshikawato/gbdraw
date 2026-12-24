@@ -18,7 +18,7 @@ import gbdraw.api.diagram as diagram_module
 import gbdraw.api.io as api_io_module
 import gbdraw.configurators.features as feature_configurator_module
 import gbdraw.render.interactive_context as interactive_context_module
-from gbdraw.analysis.collinearity import LosslessCollinearityParameters
+from gbdraw.analysis.collinearity import CollinearityResult, LosslessCollinearityParameters
 from gbdraw.analysis.protein_colinearity import (
     OrthogroupMember,
     OrthogroupResult,
@@ -2587,9 +2587,11 @@ def test_ordered_protein_table_past_the_last_record_is_refused_in_every_mode(
         options=LinearDiagramOptions(
             protein_comparisons=(frame, frame.copy()),
             orthogroups=OrthogroupResult({}, {}) if mode == "orthogroup" else None,
+            # The stored results give the mode (stored_protein_result_mode).
+            collinearity_blocks=CollinearityResult(blocks=()) if mode == "collinear" else None,
         ),
     )
-    artifacts = CurrentRequestArtifacts(protein_source_mode=mode)
+    artifacts = CurrentRequestArtifacts()
 
     with pytest.raises(
         ValidationError,

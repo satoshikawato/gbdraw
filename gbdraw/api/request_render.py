@@ -212,10 +212,12 @@ from .options import (
     LinearDiagramOptions,
     LinearMultiRecordOptions,
     LinearRecordTranslation,
+    LOSATP_MODE_WIRE,
     LOSATP_NO_SEARCH_MODE,
     LosatSearchOptions,
     losatp_analysis_mode,
     one_circle_omissions,
+    stored_protein_result_mode,
     without_depth_inputs,
 )
 from .prepared import (
@@ -642,9 +644,6 @@ class CurrentRequestArtifacts:
     losat_cache_entries: tuple[Mapping[str, Any], ...] = ()
     losat_derived_cache_entries: tuple[Mapping[str, Any], ...] = ()
     protein_identity_manifest: Mapping[str, Any] | None = None
-    protein_source_mode: Literal[
-        "none", "pairwise", "orthogroup", "collinear"
-    ] | None = None
 
     def __post_init__(self) -> None:
         with _request_render_diagnostic_phase("artifactCopy"):
@@ -750,16 +749,6 @@ class CurrentRequestArtifacts:
                 validate_current_derived_protein_artifacts(
                     derived_entries,
                     authority,
-                )
-            if self.protein_source_mode not in {
-                None,
-                "none",
-                "pairwise",
-                "orthogroup",
-                "collinear",
-            }:
-                raise ValidationError(
-                    f"Unsupported protein_source_mode: {self.protein_source_mode!r}."
                 )
 
         object.__setattr__(self, "losat_cache_entries", raw_entries)
@@ -3058,7 +3047,6 @@ def _resolve_similarity_alignment_reference(
         losat_cache_entries=analysis.losat_cache_entries,
         losat_derived_cache_entries=analysis.losat_derived_cache_entries,
         protein_identity_manifest=analysis.protein_identity_manifest,
-        protein_source_mode="orthogroup",
     )
 
 
@@ -3132,20 +3120,15 @@ def with_anchor_feature_translations(
     )
 
 
-def _source_protein_mode(
-    request: LinearDiagramRequest,
-    artifacts: CurrentRequestArtifacts,
-) -> str:
+def _source_protein_mode(request: LinearDiagramRequest) -> str:
+    """The wire mode of a Linear request's protein results: its LOSATP search's, else the mode of the results it
+    stores (:func:`stored_protein_result_mode`: collinear blocks, Similarity groups, else Pairwise). A Web draft mode
+    changed after Generate is the next search's, not the stored result's (OV-4518)."""
+
     requested = losatp_analysis_mode(request.options.losat_search)
-    if requested != "none":
+    if requested != LOSATP_NO_SEARCH_MODE:
         return requested
-    if artifacts.protein_source_mode in {"pairwise", "orthogroup", "collinear"}:
-        return str(artifacts.protein_source_mode)
-    for entry in artifacts.losat_derived_cache_entries:
-        mode = str(entry.get("mode") or "")
-        if mode in {"pairwise", "orthogroup", "collinear"}:
-            return mode
-    return "orthogroup" if request.options.orthogroups is not None else "pairwise"
+    return LOSATP_MODE_WIRE[stored_protein_result_mode(request.options)]
 
 
 def _record_analysis_selector(item: ResolvedRecordProvenance) -> str | None:
@@ -3263,7 +3246,7 @@ def _prepare_linear_artifacts(
         extraction=extraction,
         nucleotide_entries=nucleotide_entries,
         passthrough_derived_entries=(),
-        source_mode=_source_protein_mode(request, artifacts),
+        source_mode=_source_protein_mode(request),
     )
 
 
