@@ -285,6 +285,34 @@ def linear_file_add_input(page: Page, slot: str = "gb") -> Locator:
     return zone.locator("input[type=file]").first
 
 
+def add_linear_files(page: Page, paths: list[Path]) -> None:
+    """Pick `paths` in the Linear Add files zone, one pick per file, in order.
+
+    Each pick appends a File at the end, so the File order is the order of
+    `paths`. The complete cards stay folded, as they are for a user.
+    """
+
+    folds = page.locator("details.file-card-fold")
+    # A first pick fills the blank File 1 instead of appending a card.
+    cards = folds.count() - folds.filter(has_text="No file").count()
+    for path in paths:
+        linear_file_add_input(page).set_input_files(path)
+        cards += 1
+        expect(folds).to_have_count(cards)
+        expect(folds.filter(has_text="No file")).to_have_count(0)
+
+
+def open_linear_file_cards(page: Page) -> None:
+    """Open every folded File card, as a user does by clicking its header.
+
+    A flow calls this only where it needs a field inside the cards.
+    """
+
+    closed = page.locator("details.file-card-fold:not([open]) > summary")
+    while closed.count():
+        closed.first.click()
+
+
 def circular_file_input(page: Page, slot: str = "gb") -> Locator:
     """Return the file input that chooses File 1's file of `slot` ("gb", "gff" or "fasta").
 

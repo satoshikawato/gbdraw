@@ -167,7 +167,7 @@ def test_h_gui_03_to_06_flows_use_visible_controls_without_state_injection() -> 
     shared = WEB_CAPTURE_PATH.read_text(encoding="utf-8")
     for fragment in (
         'show_drawing(page, "linear")',
-        "linear_file_add_input(page).set_input_files(",
+        "add_linear_files(",
         'f"Organism / strain for sequence {index}"',
         '"Arrange in rows"',
         '"Linear scale style"',

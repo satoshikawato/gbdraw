@@ -763,7 +763,7 @@ def test_gui_losatn_flow_runs_the_real_serial_one_thread_journey() -> None:
         'show_drawing(page, "linear")',
         'name="Set no comparison", exact=True',
         'to_have_attribute("aria-pressed", "true")',
-        "linear_file_add_input(page).set_input_files(",
+        "add_linear_files(",
         "[FIRST_LINEAR_FIXTURE_PATH, GUI_LOSATN_DE3_FIXTURE_PATH]",
         'name="Set all adjacent comparisons", exact=True',
         'name="Run LOSAT for all adjacent pairs", exact=True',

@@ -25,7 +25,8 @@ from config import (
     PYTHON_OPERATION_TIMEOUT_MS,
 )
 from flows.web_capture import (
-    linear_file_add_input,
+    add_linear_files,
+    open_linear_file_cards,
     toggle_disclosure,
     assert_fixture_identity,
     capture_screenshot,
@@ -105,10 +106,12 @@ def _set_source_inputs(page: Page) -> None:
         page.get_by_role("button", name="Set no comparison", exact=True)
     ).to_have_attribute("aria-pressed", "true")
 
-    linear_file_add_input(page).set_input_files(
+    add_linear_files(
+        page,
         [fixture[0] for fixture in GUI_HEPATOPLASMATACEAE_FIXTURES]
     )
 
+    open_linear_file_cards(page)
     selected_files = page.get_by_role(
         "group", name="GenBank / DDBJ File selection", exact=True
     )
