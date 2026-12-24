@@ -53,6 +53,7 @@ if __package__:
         inspect_standard_svg,
         validate_joint_chloroplast,
         load_chapter,
+        metazoan_conservation_rings,
         parse_translate_chain,
         publish_output,
         validate_standard_svg,
@@ -70,6 +71,7 @@ else:
         inspect_standard_svg,
         validate_joint_chloroplast,
         load_chapter,
+        metazoan_conservation_rings,
         parse_translate_chain,
         publish_output,
         validate_standard_svg,
@@ -338,13 +340,10 @@ def _validate_migrated_tutorial(
             for element in root.iter()
             if element.attrib.get("data-match-kind") == "homology"
         ]
-        if len(matches) != 106 or {
+        rings, _coverage = metazoan_conservation_rings()
+        if len(matches) != sum(ring.retained_rows for ring in rings) or {
             element.attrib.get("data-track-label") for element in matches
-        } != {
-            "Danio rerio (NC_002333.2)",
-            "Drosophila melanogaster (NC_024511.2)",
-            "Caenorhabditis elegans (NC_001328.1)",
-        }:
+        } != {ring.label for ring in rings}:
             raise RecipeContractError("T-PY-06 changed its three comparison rings.")
     elif scenario_id == "T-PY-07":
         if len(evidence.feature_ids) != 2_994:

@@ -36,15 +36,13 @@ from gbdraw.comparisons.losat_runtime import (  # noqa: E402
     run_losat_search,
 )
 from gbdraw.exceptions import GbdrawError  # noqa: E402
-from gbdraw.losat_setup import file_sha256, managed_losat, read_release_lock  # noqa: E402
+from gbdraw.losat_setup import file_sha256, managed_losat, read_release_lock, runtime_target  # noqa: E402
 from tools.json_in_place import update_json_in_place  # noqa: E402
-from tools.tutorial_source_records import SourceRecord, fasta_text, load_source_record  # noqa: E402
+from tools.tutorial_source_records import SourceRecord, fasta_text, load_source_record, sources_of  # noqa: E402
 
 FIXTURE_ROOT = REPO_ROOT / "gbdraw" / "web" / "tutorial-data"
 FIXTURE_MANIFEST_PATH = FIXTURE_ROOT / "manifest.json"
 FIXTURE_ID = "metazoan-mitochondria-comparison"
-# The platform of the native LOSAT whose tables the manifest records.
-RUNTIME_PLATFORM = "linux-x86_64"
 
 
 @dataclass(frozen=True)
@@ -89,14 +87,6 @@ def load_manifest() -> dict[str, Any]:
     return json.loads(FIXTURE_MANIFEST_PATH.read_text(encoding="utf-8"))
 
 
-def _sources(manifest: dict[str, Any], file_id: str) -> list[SourceRecord]:
-    derivation = manifest["files"][file_id]["derivation"]
-    sources = [SourceRecord.from_manifest(manifest, source_id, FIXTURE_ROOT) for source_id in derivation["sourceFileIds"]]
-    if derivation["sourceChecksums"] != [source.sha256 for source in sources]:
-        raise ValueError(f"{file_id} records source checksums that are not its source files' sha256")
-    return sources
-
-
 def fixture(manifest: dict[str, Any]) -> Fixture:
     """The tables and FASTA files this script derives: the fixture's files whose derivation names it."""
 
@@ -108,7 +98,7 @@ def fixture(manifest: dict[str, Any]) -> Fixture:
         if entry["derivation"]["script"] != script:
             raise ValueError(f"{file_id} is not derived by {script}")
         path = FIXTURE_ROOT / entry["relativePath"]
-        sources = _sources(manifest, file_id)
+        sources = sources_of(manifest, file_id, FIXTURE_ROOT)
         if entry["inputType"] == "blast-outfmt6":
             query, subject = sources
             arguments = entry["derivation"]["arguments"]
@@ -189,12 +179,12 @@ def _union_length(intervals: list[tuple[int, int]]) -> int:
 
 
 def _record(
-    manifest: dict[str, Any], outputs: dict[str, bytes], runtime: tuple[str, str] | None
+    manifest: dict[str, Any], outputs: dict[str, bytes], runtime: tuple[str, str, str] | None
 ) -> None:
     """Write what each output holds into its manifest entry and the fixture's totals.
 
-    ``runtime`` is the LOSAT version and binary SHA-256 that produced the tables; None keeps the recorded runtime (a
-    check of the frozen files without LOSAT)."""
+    ``runtime`` is the LOSAT version, binary SHA-256 and target that produced the tables; None keeps the recorded
+    runtime (a check of the frozen files without LOSAT)."""
 
     spec = fixture(manifest)
     total_raw = 0
@@ -226,7 +216,7 @@ def _record(
         semantics["orientationCounts"] = dict(sorted(orientations.items()))
         derivation = entry["derivation"]
         if runtime is not None:
-            derivation["toolVersion"], derivation["toolSha256"] = runtime
+            derivation["toolVersion"], derivation["toolSha256"] = runtime[:2]
         derivation["outputStatistics"]["rawRowCount"] = len(rows)
         derivation["outputStatistics"]["retainedRowCount"] = len(retained)
         derivation["outputStatistics"]["byteIdenticalRuns"] = True
@@ -246,10 +236,28 @@ def _record(
         entry["derivation"]["outputStatistics"]["sequenceLength"] = len(record)
     semantics = manifest["fixtures"][FIXTURE_ID]["expectedSemantics"]
     if runtime is not None:
-        semantics["runtime"] = f"LOSAT {runtime[0]} native {RUNTIME_PLATFORM}"
+        semantics["runtime"] = f"LOSAT {runtime[0]} native {_platform(runtime[2])}"
     semantics["totalRawRows"] = total_raw
     semantics["retainedRows"] = retained_total
     semantics["retainedUnionCoverageBp"] = _union_length(subject_intervals)
+
+
+def _platform(target: str) -> str:
+    """The platform part of the fixture's runtime label: ``linux-x86_64`` for ``x86_64-unknown-linux-gnu``."""
+
+    machine, _vendor, system = target.split("-")[:3]
+    return f"{system}-{machine}"
+
+
+def _require_recorded_platform(manifest: dict[str, Any], target: str) -> None:
+    """Refuse to check tables that another platform's LOSAT wrote: the manifest records that binary's sha256."""
+
+    recorded = str(manifest["fixtures"][FIXTURE_ID]["expectedSemantics"]["runtime"]).rsplit(" ", 1)[-1]
+    if recorded != _platform(target):
+        raise ValueError(
+            f"{FIXTURE_MANIFEST_PATH.name} records tables from the {recorded} LOSAT, and this host's is "
+            f"{_platform(target)} ({target}); check them on {recorded}"
+        )
 
 
 def check_frozen() -> None:
@@ -287,7 +295,10 @@ def build(*, write: bool) -> None:
     manifest's values, or with ``write`` write both."""
 
     # The managed install is verified against the packaged release lock
-    # (binary SHA-256 and `--version`).
+    # (binary SHA-256 and `--version`) for this host's target.
+    target = runtime_target()
+    if not write:
+        _require_recorded_platform(load_manifest(), target)
     managed = managed_losat()
     if managed is None:
         raise ValueError("managed LOSAT is not installed; run gbdraw setup-losat")
@@ -307,7 +318,7 @@ def build(*, write: bool) -> None:
             item.path.write_bytes(outputs[item.file_id])
         elif item.path.read_bytes() != outputs[item.file_id]:
             raise ValueError(f"frozen output differs: {item.file_id}")
-    identity = (read_release_lock()["version"], file_sha256(managed))
+    identity = (read_release_lock()["version"], file_sha256(managed), target)
     changed = update_json_in_place(
         FIXTURE_MANIFEST_PATH, lambda manifest: _record(manifest, outputs, identity), write=write
     )
