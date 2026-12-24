@@ -452,16 +452,21 @@ def test_a_linear_depth_slot_of_a_track_no_drawn_record_has_rows_of_draws_nothin
 @pytest.mark.linear
 @pytest.mark.parametrize(
     ("spec", "annotation_drawn"),
-    [("anchor_slot=features,to_slot=depth_1,layer=underlay,z=-1", True), ("anchor_slot=depth_1,layer=foreground,z=1", False)],
-    ids=["to_slot", "anchor_slot"],
+    [
+        ("anchor_slot=features,to_slot=depth_1,layer=underlay,z=-1", True),
+        # The order of a span's two ends does not matter (OV-4328).
+        ("anchor_slot=depth_1,to_slot=features,layer=underlay,z=-1", True),
+        ("anchor_slot=depth_1,layer=foreground,z=1", False),
+    ],
+    ids=["to_slot", "to_slot-swapped", "anchor_slot"],
 )
 def test_a_linear_annotation_naming_a_depth_slot_without_drawn_rows(
     inputs: Path, spec: str, annotation_drawn: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A Linear figure of rec2, whose Depth file holds rows of rec1 only, with an annotation slot that names the Depth
-    slot: drawn, not refused. A span to that slot (``to_slot``) covers its anchor alone: its highlight spans the
-    features slot's band, from top to bottom, and no more; an annotation drawn on it (``anchor_slot``) has nothing to
-    draw on and is not drawn."""
+    slot: drawn, not refused. A span with one end on that slot covers its other end alone, whichever end is its anchor:
+    its highlight spans the features slot's band, from top to bottom, and no more; an annotation drawn on it
+    (``anchor_slot`` alone) has nothing to draw on and is not drawn."""
 
     _linear_depth_inputs(inputs)
     geometries: list[Mapping[str, object]] = []
