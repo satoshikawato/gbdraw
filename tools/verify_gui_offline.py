@@ -64,6 +64,16 @@ def _required_tutorial_data_files() -> tuple[Path, ...]:
 REQUIRED_TUTORIAL_DATA_FILES = _required_tutorial_data_files()
 
 
+def _losat_stored_files() -> tuple[Path, ...]:
+    """The stored LOSAT Wasm files, relative to the Web root, as the LOSAT build records them
+    (wasm/losat/losat-build.json, written by tools/record_losat_wasm_build.py)."""
+    manifest = json.loads((WEB_ROOT / "wasm" / "losat" / "losat-build.json").read_text(encoding="utf-8"))
+    return tuple(sorted(Path("wasm") / "losat" / record["stored"]["name"] for record in manifest["files"].values()))
+
+
+LOSAT_STORED_FILES = _losat_stored_files()
+
+
 def _parse_local_wheel_paths() -> tuple[Path, ...]:
     return PYODIDE_LOCAL_WHEELS
 
@@ -267,8 +277,7 @@ def _assert_packaged_assets() -> None:
         WEB_ROOT / "vendor" / "svg2pdf.js" / "svg2pdf.umd.min.js",
         WEB_ROOT / "vendor" / "dompurify" / "purify.min.js",
         WEB_ROOT / "vendor" / "phosphor-icons" / "regular" / "style.css",
-        WEB_ROOT / "wasm" / "losat" / "losat.wasm",
-        WEB_ROOT / "wasm" / "losat" / "losat-threaded.wasm",
+        *(WEB_ROOT / path for path in LOSAT_STORED_FILES),
         browser_wheel_path,
         *(WEB_ROOT / path for path in _parse_local_wheel_paths()),
     ]
@@ -1248,8 +1257,7 @@ def inspect_wheel(wheel_path: Path) -> None:
         "gbdraw/web/js/workers/losat-worker.js",
         "gbdraw/web/js/workers/losat-threaded-worker.js",
         "gbdraw/web/js/workers/losat-wasi-thread-worker.js",
-        "gbdraw/web/wasm/losat/losat.wasm",
-        "gbdraw/web/wasm/losat/losat-threaded.wasm",
+        *(f"gbdraw/web/{path.as_posix()}" for path in LOSAT_STORED_FILES),
         expected_browser_wheel,
         f"gbdraw/web/{VUE_RUNTIME_FILE.as_posix()}",
         "gbdraw/web/vendor/jspdf/jspdf.umd.min.js",

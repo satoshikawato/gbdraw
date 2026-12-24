@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import copy
 import dataclasses
+import gzip
 import hashlib
 import json
 import threading
@@ -34,10 +35,11 @@ from Bio import SeqIO
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WEB_ROOT = REPO_ROOT / "gbdraw" / "web"
 FIXTURE_ROOT = WEB_ROOT / "tutorial-data"
-WASM_PATH = WEB_ROOT / "wasm" / "losat" / "losat.wasm"
-# The shipped serial file's build (tools/record_losat_wasm_build.py) and the runtime each frozen output was
-# qualified with (its derivation in the tutorial fixture manifest).
-BUILD_MANIFEST_PATH = WASM_PATH.with_name("losat-build.json")
+# The shipped serial module, stored gzip-compressed, and its build (tools/record_losat_wasm_build.py), which names
+# its stored file; each frozen output records the runtime it was qualified with (its derivation in the tutorial
+# fixture manifest).
+WASM_NAME = "losat.wasm"
+BUILD_MANIFEST_PATH = WEB_ROOT / "wasm" / "losat" / "losat-build.json"
 FIXTURE_MANIFEST_PATH = FIXTURE_ROOT / "manifest.json"
 # The one value of a source record the manifest does not hold: the FASTA text the browser search reads, which this
 # script builds from the record (60 columns, upper case).
@@ -329,7 +331,7 @@ def _record(evidence: Evidence, summary: dict[str, Any], build: dict[str, Any], 
             semantics[key] = summary[key]
     derivation = entry["derivation"]
     derivation["toolVersion"] = build["version"]
-    derivation["toolSha256"] = build["files"][WASM_PATH.name]["sha256"]
+    derivation["toolSha256"] = build["files"][WASM_NAME]["sha256"]
     derivation["arguments"]["runs"] = runs
     statistics = derivation["outputStatistics"]
     for key in ("rawRowCount", "defaultRetainedRowCount", "tutorialRetainedRowCount"):
@@ -362,9 +364,10 @@ def _check_runtime(build: dict[str, Any], evidence: list[Evidence] | None) -> No
     """The serial file must be the recorded build and, unless the evidence is being rewritten (`evidence` None), the
     runtime that qualified each frozen output."""
 
-    shipped = build["files"][WASM_PATH.name]
-    if _sha256(WASM_PATH.read_bytes()) != shipped["sha256"]:
-        raise ValueError(f"{WASM_PATH.name} does not match {BUILD_MANIFEST_PATH.name}")
+    shipped = build["files"][WASM_NAME]
+    stored = BUILD_MANIFEST_PATH.with_name(shipped["stored"]["name"])
+    if _sha256(gzip.decompress(stored.read_bytes())) != shipped["sha256"]:
+        raise ValueError(f"{stored.name} does not expand to the {WASM_NAME} of {BUILD_MANIFEST_PATH.name}")
     for item in evidence or []:
         derivation = item.entry["derivation"]
         if (derivation["toolVersion"], derivation["toolSha256"]) != (build["version"], shipped["sha256"]):
