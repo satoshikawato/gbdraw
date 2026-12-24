@@ -13,7 +13,6 @@
   every protein of every record of the subject genome's files, drawn or not.
   With LOSAT v0.1.0, which has no `-searchsp` or `-dbsize`, the CLI keeps the
   previous scale and says so in a warning; one scale per genome needs a newer
-  LOSAT or NCBI BLAST+. The Web app's LOSAT is now built from LOSAT
-  `5234c754f`, which reads these scales (`-searchsp`, `-dbsize`) in every
-  execution mode, Serial included; searches without them give the same
-  results as before.
+  LOSAT or NCBI BLAST+. The Web app's LOSAT reads these scales (`-searchsp`,
+  `-dbsize`) in every execution mode, Serial included; searches without them
+  give the same results as before.

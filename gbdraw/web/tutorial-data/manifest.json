@@ -168,7 +168,6 @@
         "subjectRecordId": "NC_042057.1",
         "recordsAreWholeCanonicalSources": true,
         "comparisonEvidence": true,
-        "runtime": "LOSAT 0.2.0 browser WASM",
         "scheduling": "serial-one-thread",
         "losatn": {
           "task": "megablast",

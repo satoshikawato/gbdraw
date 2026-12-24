@@ -1,7 +1,7 @@
 // @ts-check
 import { LOSAT_SEARCH_FLAGS } from '../contracts/schema.generated.js';
 import { diagnosticError } from '../utils/error-normalization.js';
-import { expandGzipBytes, sha256Hex } from './byte-utils.js';
+import { expandGzipBytes, isGzipBytes, sha256Hex } from './byte-utils.js';
 import { LOSAT_WASM_BUILD } from './losat-build.generated.js';
 /** @import { DiagnosticError } from '../utils/error-normalization.js' */
 /** @import { LosatWasmFile } from './losat-build.generated.js' */
@@ -138,6 +138,19 @@ export const losatBuildChangedFailure = (detail) => Object.assign(
 export const isLosatBuildChangedFailure = (error) => error instanceof Error
   && /** @type {Partial<DiagnosticError>} */ (error).code === 'LOSAT_BUILD_CHANGED';
 
+// The failures after which no LOSAT engine of this page runs: a file or worker of another build, or a browser that
+// cannot expand the stored files (`compileLosatWasm`).
+const PAGE_FAILURE_CODES = new Set(['LOSAT_BUILD_CHANGED', 'LOSAT_BROWSER_UNSUPPORTED']);
+
+/**
+ * Whether a failure ends the run on every engine because no engine of this page can run LOSAT: another build
+ * (`isLosatBuildChangedFailure`) or a browser without `DecompressionStream` (`LOSAT_BROWSER_UNSUPPORTED`).
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+export const isLosatPageFailure = (error) => error instanceof Error
+  && PAGE_FAILURE_CODES.has(String(/** @type {Partial<DiagnosticError>} */ (error).code));
+
 /**
  * Refuses a message to a LOSAT worker from code of another LOSAT build: each `init`, `run` and `prepare` message
  * carries its sender's `LOSAT_WASM_BUILD.version` as `losatBuild`.
@@ -260,7 +273,9 @@ export const losatCommandArgs = ({ program, outfmt = '6', extraArgs, threads }) 
  * expanded up to the size `LOSAT_WASM_BUILD` records for `file`, and compiled
  * only when its sha256 is the recorded one: a file of another build (the server
  * was updated after this page loaded) would run under this page's record of the
- * build (OV-2440).
+ * build (OV-2440). A browser without `DecompressionStream` cannot expand them and is refused as such
+ * (`LOSAT_BROWSER_UNSUPPORTED`): it has no Wasm SIMD either, which both modules use, or no module Worker (Firefox
+ * 113), so no LOSAT ran there before the files were compressed; a reload never helps.
  * @param {string} wasmUrl
  * @param {LosatWasmFile} file the shipped module the URL serves
  * @returns {Promise<WebAssembly.Module>}
@@ -271,7 +286,13 @@ export const compileLosatWasm = async (wasmUrl, file) => {
     throw new Error(`Missing packaged asset: ${file} not found at ${wasmUrl}`);
   }
   const { sha256: recorded, size } = LOSAT_WASM_BUILD.files[file];
-  const bytes = await expandGzipBytes(new Uint8Array(await response.arrayBuffer()), size, () => losatBuildChangedFailure(
+  const served = new Uint8Array(await response.arrayBuffer());
+  if (isGzipBytes(served) && typeof DecompressionStream !== 'function') {
+    throw Object.assign(diagnosticError('LOSAT_BROWSER_UNSUPPORTED', {}, { stage: 'losat' }), {
+      message: `${wasmUrl} is gzip-compressed and this browser has no DecompressionStream`
+    });
+  }
+  const bytes = await expandGzipBytes(served, size, () => losatBuildChangedFailure(
     `${wasmUrl} expands past ${size} bytes; this page runs LOSAT ${LOSAT_WASM_BUILD.version}, whose ${file} has ${size} bytes`
   ));
   const digest = await sha256Hex(bytes);
