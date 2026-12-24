@@ -192,8 +192,9 @@ def test_the_record_band_names_each_drawn_record_where_the_name_fits() -> None:
 
     named = _record("chr4", 50_000)
     named.features[0].qualifiers["chromosome"] = ["IV"]
-    assert record_band_names(named, 4) == ("IV", "4")
-    assert record_band_names(_record("contig", 5_000), 7) == ("7",)
+    assert record_band_names(named, 4, reverse=False) == ("IV", "4")
+    assert record_band_names(named, 4, reverse=True) == ("IV (−)", "4 (−)")
+    assert record_band_names(_record("contig", 5_000), 7, reverse=False) == ("7",)
 
     svg = _one_circle_svg([named, _record("b", 30_000), _record("tiny", 500)])
     band = svg[svg.index('id="record_band_arcs"'):]
@@ -650,9 +651,9 @@ def test_a_record_band_name_that_does_not_fit_gives_way_to_a_shorter_one() -> No
     plasmid.features[0].qualifiers["plasmid"] = ["pVeryLongPlasmidName"]
     chloroplast = _record("plastid", 3_000)
     chloroplast.features[0].qualifiers["organelle"] = ["plastid:chloroplast"]
-    assert record_band_names(mitochondrion, 2) == ("Mitochondrion", "mt", "2")
-    assert record_band_names(chloroplast, 4) == ("Plastid:chloroplast", "cp", "4")
-    assert record_band_names(plasmid, 3) == ("pVeryLongPlasmidName", "3")
+    assert record_band_names(mitochondrion, 2, reverse=False) == ("Mitochondrion", "mt", "2")
+    assert record_band_names(chloroplast, 4, reverse=False) == ("Plastid:chloroplast", "cp", "4")
+    assert record_band_names(plasmid, 3, reverse=False) == ("pVeryLongPlasmidName", "3")
 
     svg = _one_circle_svg([chromosome, mitochondrion, plasmid, chloroplast])
     arcs = svg[svg.index('id="record_band_arcs"'):].split('id="record_band_')[2:6]

@@ -201,6 +201,9 @@ _CONSTANTS: tuple[tuple[str, str, str], ...] = (
     # The words a GC content or GC skew baseline takes besides a number, and the baseline when none is set.
     ("SERIES_BASELINE_WORDS", "gbdraw.config.models.objects", "SERIES_BASELINE_WORDS"),
     ("DEFAULT_SERIES_BASELINE", "gbdraw.config.models.objects", "DEFAULT_SERIES_BASELINE"),
+    # The mark after a reversed record's or window's name: Find in other files writes it after a window's span, as
+    # `gbdraw locate`, the one-circle record band and a Linear window list do.
+    ("REVERSE_MARK", "gbdraw.layout.record_units", "REVERSE_MARK"),
 )
 # (Web name, Python module, function): values a Python function derives from
 # its owner, written in this order after the constants.
