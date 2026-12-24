@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { gzipSync } from 'node:zlib';
 
 import { fetchShippedLosatWasm, shippedLosatWasm } from './helpers/shipped-losat-wasm.mjs';
 
@@ -41,9 +42,9 @@ test('compileLosatWasm revalidates the wasm and compiles it', async (t) => {
     calls.push([url, init]);
     return fetchShippedLosatWasm(url);
   });
-  const module = await compileLosatWasm('https://example.test/wasm/losat/losat.wasm', 'losat.wasm');
+  const module = await compileLosatWasm('https://example.test/wasm/losat/losat.wasm.gz', 'losat.wasm');
   assert.ok(module instanceof WebAssembly.Module);
-  assert.deepEqual(calls, [['https://example.test/wasm/losat/losat.wasm', { cache: 'no-cache' }]]);
+  assert.deepEqual(calls, [['https://example.test/wasm/losat/losat.wasm.gz', { cache: 'no-cache' }]]);
 });
 
 test('compileLosatWasm compiles the bytes as served: LOSAT guards the threaded file when it builds it', async (t) => {
@@ -56,7 +57,7 @@ test('compileLosatWasm compiles the bytes as served: LOSAT guards the threaded f
     return originalCompile(bytes);
   };
   t.after(() => { WebAssembly.compile = originalCompile; });
-  await compileLosatWasm('https://example.test/wasm/losat/losat-threaded.wasm', 'losat-threaded.wasm');
+  await compileLosatWasm('https://example.test/wasm/losat/losat-threaded.wasm.gz', 'losat-threaded.wasm');
   assert.equal(compiled.length, 1);
   assert.equal(Buffer.compare(compiled[0], served), 0);
 });
@@ -82,8 +83,37 @@ test('compileLosatWasm refuses bytes whose sha256 the build does not record, bef
   // The other shipped file is not this one either.
   stubFetch(t, async () => fetchShippedLosatWasm('losat.wasm'));
   await assert.rejects(
-    compileLosatWasm('https://example.test/wasm/losat/losat-threaded.wasm', 'losat-threaded.wasm'), isBuildChanged
+    compileLosatWasm('https://example.test/wasm/losat/losat-threaded.wasm.gz', 'losat-threaded.wasm'), isBuildChanged
   );
+  assert.equal(compiled, 0);
+});
+
+// The files are stored gzip-compressed: gbdraw.app's host refuses a file over 25 MiB, and the threaded module is larger.
+test('compileLosatWasm expands a gzip file and compiles the module when it is the recorded one', async (t) => {
+  const module = shippedLosatWasm('losat.wasm');
+  const compiled = [];
+  const originalCompile = WebAssembly.compile;
+  WebAssembly.compile = (bytes) => { compiled.push(new Uint8Array(bytes)); return originalCompile(bytes); };
+  t.after(() => { WebAssembly.compile = originalCompile; });
+  stubFetch(t, async () => new Response(gzipSync(module), { status: 200 }));
+  assert.ok(await compileLosatWasm('https://example.test/wasm/losat/losat.wasm.gz', 'losat.wasm') instanceof WebAssembly.Module);
+  assert.equal(compiled.length, 1);
+  assert.equal(Buffer.compare(compiled[0], module), 0);
+});
+
+test('compileLosatWasm refuses a gzip file whose module is not the recorded one, before compiling it', async (t) => {
+  const originalCompile = WebAssembly.compile;
+  let compiled = 0;
+  WebAssembly.compile = (bytes) => { compiled += 1; return originalCompile(bytes); };
+  t.after(() => { WebAssembly.compile = originalCompile; });
+  const module = shippedLosatWasm('losat.wasm');
+  const longer = new Uint8Array(module.length + 1);
+  longer.set(module);
+  // Another build's module, the other shipped module, and one that expands past the recorded size.
+  for (const served of [UNRECORDED, shippedLosatWasm('losat-threaded.wasm'), longer]) {
+    stubFetch(t, async () => new Response(gzipSync(served), { status: 200 }));
+    await assert.rejects(compileLosatWasm('https://example.test/wasm/losat/losat.wasm.gz', 'losat.wasm'), isBuildChanged);
+  }
   assert.equal(compiled, 0);
 });
 
@@ -165,4 +195,14 @@ test('every LOSAT wasm loader fetches through compileLosatWasm and names the fil
     assert.doesNotMatch(source, /fetch\(\s*(?:wasmUrl|resolvedWasmPath)/, path);
     assert.doesNotMatch(source, /compileLosatWasm\([^)]*'(?!losat(?:-threaded)?\.wasm')[^']*'\)/, path);
   }
+});
+
+// The record tool names the stored files (tools/record_losat_wasm_build.py ARTIFACTS); the Web app and the Gallery
+// tool fetch them by the name LOSAT_WASM_BUILD carries, never by a copy of it.
+test('the stored LOSAT file names come from the LOSAT build record', () => {
+  for (const path of [...LOADERS, 'gbdraw/web/js/config.js', 'tools/publish_gallery_session.mjs']) {
+    const source = readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /losat(?:-threaded)?\.wasm\.gz/, path);
+  }
+  for (const [name, file] of Object.entries(LOSAT_WASM_BUILD.files)) assert.equal(file.stored, `${name}.gz`, name);
 });

@@ -1,22 +1,29 @@
-The LOSAT WebAssembly files of the Web app:
+The LOSAT WebAssembly modules of the Web app, each stored gzip-compressed
+(`losat.wasm.gz`, `losat-threaded.wasm.gz`) so that every served file stays
+under the 25 MiB limit of a hosted file. The app fetches the stored file,
+expands it, and compiles the module:
 
 - `losat.wasm`: serial WASI reactor with the direct `losat_web_*` API (LOSAT
   `docs/web/abi_v1.md`). The host calls `_initialize` once after instantiation.
 - `losat-threaded.wasm`: threaded WASI command for cross-origin-isolated
-  browsers. It exports `_start` and `wasi_thread_start`, imports shared memory
+  browsers, built as LOSAT's release builds its `wasm32-wasip1-threads` asset
+  (features `wasm-threads,no-web-abi-v1`: the threaded Worker runs the command
+  and calls no `losat_web_*`). It exports `_start` and `wasi_thread_start`, imports shared memory
   from `env.memory`, and imports `wasi.thread-spawn`. LOSAT's shared-memory guard
   has rewritten its memory operations (its record is the custom section
   `losat.shared_memory_guard`); the Web app compiles the file as it is.
 
 `losat-build.json` records their build: the LOSAT commit, the build commands,
-the toolchain, each file's sha256 and size, the page limits of the memory the
+the toolchain, each module's sha256 and size, the name, sha256 and size of its
+stored gzip file, the page limits of the memory the
 threaded file imports, its guard record, and the guard that wrote it (LOSAT's
 `tests/wasi_shared_memory.js`, copied byte for byte to
 `tools/losat/wasi_shared_memory.js`). `tests/test_losat_wasm_build.py` fails when
-a file does not match it, or when that guard's `verify` refuses the threaded
+a stored file or the module it expands to does not match it, or when that guard's `verify` refuses the threaded
 file or counts other guarded instructions than the record. The Web app
 (`js/services/losat-build.generated.js`) records the build's `version` with each
-search, compiles a fetched file only when its sha256 is the recorded one, sends
+search, expands a fetched file to at most the recorded size and compiles the
+module only when its sha256 is the recorded one, sends
 the `version` with each message to its LOSAT workers, which refuse another
 build's, and sizes each threaded job's shared memory from those limits. A page
 that stayed open while the server was updated reports this and asks for a
@@ -31,17 +38,19 @@ commit (its `rust-toolchain.toml` selects the toolchain and both Wasm targets):
 cd "$LOSAT_SRC/LOSAT"
 export CARGO_TARGET_DIR="$TARGET_DIR"
 cargo build --release --locked --lib --target wasm32-wasip1 --no-default-features
-cargo build --release --locked --bin losat --target wasm32-wasip1-threads --features wasm-threads
+cargo build --release --locked --bin losat --target wasm32-wasip1-threads --features wasm-threads,no-web-abi-v1
 cd "$GBDRAW_SRC"
 python tools/record_losat_wasm_build.py --losat-src "$LOSAT_SRC" --target-dir "$TARGET_DIR"
 ```
 
-The tool copies `wasm32-wasip1/release/LOSAT.wasm` to `losat.wasm`, writes
+The tool takes `wasm32-wasip1/release/losat.wasm` as `losat.wasm`, writes
 `wasm32-wasip1-threads/release/losat.wasm` through LOSAT's
-`tests/wasi_shared_memory.js guard` to `losat-threaded.wasm` (cargo's output is
-not guarded, and the tool stops when the guard is older than version 3 or guarded
-nothing), copies that guard to `tools/losat/`, and rewrites `losat-build.json`
-and the generated module.
+`tests/wasi_shared_memory.js guard` as `losat-threaded.wasm` (cargo's output is
+not guarded, and the tool stops when the guard is older than version 4 or guarded
+nothing), stores each module as gzip (level 9, no timestamp, so the same module
+gives the same file), deletes any uncompressed module left in this folder,
+copies that guard to `tools/losat/`, and rewrites `losat-build.json` and the
+generated module.
 
 Then qualify the frozen browser LOSAT evidence of the tutorial data again with
 the new serial file, and check the result:
@@ -60,10 +69,14 @@ tutorials and captures that name `lambda-de3`) before committing it.
 
 Panic messages in the files hold the absolute paths of the build (the Cargo
 registry and LOSAT's `src/cli.rs`), so bytes depend on where it ran. For the same
-bytes as LOSAT's `WASI threading integration` artifact
-`losat-threaded-command.wasm`, build with `CARGO_HOME=/home/runner/.cargo` in a
-checkout at `/home/runner/work/LOSAT/LOSAT`; `--remap-path-prefix` is not enough,
-because it changes the file name in the module's name section.
+bytes as LOSAT's release asset `LOSAT-<version>-wasm32-wasip1-threads.tar.gz`,
+build with `CARGO_HOME=/home/runner/.cargo` (a fresh registry) in a checkout at
+`/home/runner/work/LOSAT/LOSAT`, for example by binding both paths with
+`bwrap`; `--remap-path-prefix` is not enough, because it changes the file name
+in the module's name section. The shipped `losat-threaded.wasm` of LOSAT 0.2.0
+(tag `v0.2.0`, commit `51cf52336a9f`) was built this way: before the guard its
+sha256 is the release's `unguarded_sha256`, and after it the module is the
+release asset's `losat.wasm` byte for byte, with the same guard record.
 
 Notes:
 

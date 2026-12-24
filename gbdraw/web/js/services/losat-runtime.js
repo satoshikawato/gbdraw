@@ -1,7 +1,7 @@
 // @ts-check
 import { LOSAT_SEARCH_FLAGS } from '../contracts/schema.generated.js';
 import { diagnosticError } from '../utils/error-normalization.js';
-import { sha256Hex } from './byte-utils.js';
+import { expandGzipBytes, sha256Hex } from './byte-utils.js';
 import { LOSAT_WASM_BUILD } from './losat-build.generated.js';
 /** @import { DiagnosticError } from '../utils/error-normalization.js' */
 /** @import { LosatWasmFile } from './losat-build.generated.js' */
@@ -255,12 +255,14 @@ export const losatCommandArgs = ({ program, outfmt = '6', extraArgs, threads }) 
 /**
  * Fetch and compile a packaged LOSAT wasm. Its URL carries no version, so the
  * request always revalidates (`no-cache`): an unchanged file costs a 304, and a
- * file replaced at the same URL is never served from a stale cache. The bytes are
- * compiled only when their sha256 is the one `LOSAT_WASM_BUILD` records for
- * `file`: a file of another build (the server was updated after this page loaded)
- * would run under this page's record of the build (OV-2440).
+ * file replaced at the same URL is never served from a stale cache. The files are
+ * stored gzip-compressed (the host serves no file over 25 MiB); the module is
+ * expanded up to the size `LOSAT_WASM_BUILD` records for `file`, and compiled
+ * only when its sha256 is the recorded one: a file of another build (the server
+ * was updated after this page loaded) would run under this page's record of the
+ * build (OV-2440).
  * @param {string} wasmUrl
- * @param {LosatWasmFile} file the shipped file the URL serves
+ * @param {LosatWasmFile} file the shipped module the URL serves
  * @returns {Promise<WebAssembly.Module>}
  */
 export const compileLosatWasm = async (wasmUrl, file) => {
@@ -268,9 +270,11 @@ export const compileLosatWasm = async (wasmUrl, file) => {
   if (!response.ok) {
     throw new Error(`Missing packaged asset: ${file} not found at ${wasmUrl}`);
   }
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  const { sha256: recorded, size } = LOSAT_WASM_BUILD.files[file];
+  const bytes = await expandGzipBytes(new Uint8Array(await response.arrayBuffer()), size, () => losatBuildChangedFailure(
+    `${wasmUrl} expands past ${size} bytes; this page runs LOSAT ${LOSAT_WASM_BUILD.version}, whose ${file} has ${size} bytes`
+  ));
   const digest = await sha256Hex(bytes);
-  const recorded = LOSAT_WASM_BUILD.files[file].sha256;
   if (digest !== recorded) {
     throw losatBuildChangedFailure(
       `${wasmUrl} has sha256 ${digest}; this page runs LOSAT ${LOSAT_WASM_BUILD.version}, whose ${file} has sha256 ${recorded}`

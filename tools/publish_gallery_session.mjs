@@ -5,7 +5,9 @@ import { webcrypto } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { resolveLinearComparisonPlan } from '../gbdraw/web/js/services/linear-comparisons.js';
+import { LOSAT_WASM_BUILD } from '../gbdraw/web/js/services/losat-build.generated.js';
 import { isReusableLosatEntry, webLosatRuntimeRecord } from '../gbdraw/web/js/services/losat-cache.js';
 import { runLosatPairDirect } from '../gbdraw/web/js/services/losat-runtime.js';
 import {
@@ -156,7 +158,7 @@ const staleLosatResults = async (entriesPath, outputPath) => {
 const searchWithShippedLosat = async (jobsPath, outputPath) => {
   const web = new URL('../gbdraw/web/', import.meta.url);
   const wasiShim = await import(new URL('vendor/browser_wasi_shim/dist/index.js', web).href);
-  const wasmModule = await WebAssembly.compile(await readFile(new URL('wasm/losat/losat.wasm', web)));
+  const wasmModule = await WebAssembly.compile(gunzipSync(await readFile(new URL(`wasm/losat/${LOSAT_WASM_BUILD.files['losat.wasm'].stored}`, web))));
   /** @type {LosatSearchJob[]} */
   const jobs = JSON.parse(await readFile(jobsPath, 'utf8'));
   const results = [];

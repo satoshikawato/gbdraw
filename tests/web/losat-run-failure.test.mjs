@@ -3,8 +3,8 @@
 // unrecognized failure (OV-3304). The one owner is `losatRunFailure` in services/losat-runtime.js; a pool worker
 // posts what LOSAT reported and the page raises the same failure again.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { shippedLosatWasm } from './helpers/shipped-losat-wasm.mjs';
 
 const web = new URL('../../gbdraw/web/', import.meta.url);
 const runtime = await import(new URL('js/services/losat-runtime.js', web).href);
@@ -65,7 +65,7 @@ test('a LOSAT failure names the search and shows what LOSAT reported, as text', 
 
 test('the serial reactor raises the LOSAT failure for an argument LOSAT refuses', async () => {
   const wasiShim = await import(wasiShimUrl);
-  const wasmModule = await WebAssembly.compile(await readFile(new URL('wasm/losat/losat.wasm', web)));
+  const wasmModule = await WebAssembly.compile(shippedLosatWasm('losat.wasm'));
   await assert.rejects(runtime.runLosatPairDirect({ ...pair, extraArgs: REFUSED, wasiShim, wasmModule }), isRefusal);
 });
 
@@ -94,7 +94,7 @@ test('the serial pool worker posts what LOSAT reported', async (t) => {
   const posted = [];
   globalThis.self = { postMessage: (message) => posted.push(message) };
   await import(`${new URL('js/workers/losat-worker.js', web).href}?instance=${Date.now()}`);
-  const wasmModule = await WebAssembly.compile(await readFile(new URL('wasm/losat/losat.wasm', web)));
+  const wasmModule = await WebAssembly.compile(shippedLosatWasm('losat.wasm'));
   await globalThis.self.onmessage({ data: { type: 'init', id: 'i', losatBuild, wasmModule, wasiShimUrl } });
   await globalThis.self.onmessage({
     data: {
@@ -178,7 +178,7 @@ test('a threaded trap after its retries names Serial or Auto and keeps Retry', (
 
 test('the serial reactor raises the LOSAT trap for a genetic code LOSAT does not know', async () => {
   const wasiShim = await import(wasiShimUrl);
-  const wasmModule = await WebAssembly.compile(await readFile(new URL('wasm/losat/losat.wasm', web)));
+  const wasmModule = await WebAssembly.compile(shippedLosatWasm('losat.wasm'));
   await assert.rejects(runtime.runLosatPairDirect({ ...TRAPPING, wasiShim, wasmModule }), isTrap);
 });
 
@@ -197,7 +197,7 @@ test('the serial pool worker posts a LOSAT trap as one', async (t) => {
   const posted = [];
   globalThis.self = { postMessage: (message) => posted.push(message) };
   await import(`${new URL('js/workers/losat-worker.js', web).href}?instance=trap-${Date.now()}`);
-  const wasmModule = await WebAssembly.compile(await readFile(new URL('wasm/losat/losat.wasm', web)));
+  const wasmModule = await WebAssembly.compile(shippedLosatWasm('losat.wasm'));
   await globalThis.self.onmessage({ data: { type: 'init', id: 'i', losatBuild, wasmModule, wasiShimUrl } });
   await globalThis.self.onmessage({
     data: {

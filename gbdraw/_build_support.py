@@ -91,7 +91,7 @@ _WEB_APP_PACKAGE_DATA = [
     "web/vendor/*/*/*/*.wasm",
     "web/wasm/*/*.json",
     "web/wasm/*/*.md",
-    "web/wasm/*/*.wasm",
+    "web/wasm/*/*.wasm.gz",
 ]
 
 BROWSER_WHEEL_MAX_BYTES = 20 * 1024 * 1024

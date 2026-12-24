@@ -3,26 +3,31 @@
 // do not edit manually.
 
 /**
- * The LOSAT build of the shipped Wasm files: the commit, the version the Web records with each
- * search (the Cargo version and the commit), each file's sha256, which the app checks before it
- * compiles the file, and the page limits of the memory the threaded file imports.
- * @type {Readonly<{ commit: string, version: string, files: Readonly<Record<LosatWasmFile, { sha256: string }>>, threadedMemoryPages: { initial: number, maximum: number } }>}
+ * The LOSAT build of the shipped Wasm modules: the commit, the version the Web records with each
+ * search (the Cargo version and the commit), each module's sha256 and size, which the app checks
+ * after it expands the stored gzip file and before it compiles the module, the name of that
+ * stored file in wasm/losat/, and the page limits of the memory the threaded module imports.
+ * @type {Readonly<{ commit: string, version: string, files: Readonly<Record<LosatWasmFile, { sha256: string, size: number, stored: string }>>, threadedMemoryPages: { initial: number, maximum: number } }>}
  */
 export const LOSAT_WASM_BUILD = Object.freeze({
-  "commit": "5234c754f31adb6c18ba41d09c3baacc97404bcf",
-  "version": "0.2.0+5234c754f31a",
+  "commit": "51cf52336a9fa553bf4d92ef23f6cec1701364ce",
+  "version": "0.2.0+51cf52336a9f",
   "files": {
     "losat-threaded.wasm": {
-      "sha256": "3036f42075e3f8652757a15d894ff05b1dc34764a1b81e94ac88fb9cb3e34cd1"
+      "sha256": "97772156bdf3ab0fa8528aed92cc762c825ee1dbb4b16a8941903a58c70f88b3",
+      "size": 33812984,
+      "stored": "losat-threaded.wasm.gz"
     },
     "losat.wasm": {
-      "sha256": "dfd3558b41176c8b2860f6997ba24cbd24afcf4eff2fa59daf84bed5bc0a5619"
+      "sha256": "affdf2e5839853163e6245773d8e55d829ff8a0a12571ac83faa7c9b857de13e",
+      "size": 21802680,
+      "stored": "losat.wasm.gz"
     }
   },
   "threadedMemoryPages": {
-    "initial": 45,
+    "initial": 63,
     "maximum": 65535
   }
 });
 
-/** @typedef {'losat-threaded.wasm' | 'losat.wasm'} LosatWasmFile A shipped LOSAT Wasm file. */
+/** @typedef {'losat-threaded.wasm' | 'losat.wasm'} LosatWasmFile A shipped LOSAT Wasm module. */

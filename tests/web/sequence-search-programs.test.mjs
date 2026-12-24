@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { shippedLosatWasm } from './helpers/shipped-losat-wasm.mjs';
 
 const search = await import('../../gbdraw/web/js/services/sequence-search.js');
 const runtime = await import('../../gbdraw/web/js/services/losat-runtime.js');
@@ -143,7 +144,7 @@ test('every LOSAT runner reads the one program list, which has tblastn', async (
 test('the vendored serial LOSAT runs tblastn: a protein query hits its gene on the minus strand in genome coordinates', async () => {
   const web = new URL('../../gbdraw/web/', import.meta.url);
   const shim = await import(new URL('vendor/browser_wasi_shim/dist/index.js', web).href);
-  const wasmModule = await WebAssembly.compile(await readFile(new URL('wasm/losat/losat.wasm', web)));
+  const wasmModule = await WebAssembly.compile(shippedLosatWasm('losat.wasm'));
   // A 60-residue protein and its gene, reverse complemented, at bases 301-483 of a 900-base subject.
   const peptide = 'MSKGEELFTGVVPILVELDGDVNGHKFSVSGEGEGDATYGKLTLKFICTTGKLPVPWPTL';
   const CODONS = { M: 'ATG', S: 'TCT', K: 'AAA', G: 'GGT', E: 'GAA', L: 'CTG', F: 'TTC', T: 'ACC', V: 'GTT', P: 'CCG', I: 'ATC', D: 'GAT', N: 'AAC', H: 'CAT', A: 'GCT', Y: 'TAC', C: 'TGC', W: 'TGG' };
