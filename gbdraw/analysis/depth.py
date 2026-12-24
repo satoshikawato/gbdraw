@@ -82,9 +82,16 @@ _DEPTH_TSV_CACHE_MAXSIZE = 8
 _CHUNK_ROWS = 1 << 20
 # Bases summed per chunk when binning: the running sums stay small beside the stored depths.
 _SUM_CHUNK_BASES = 1 << 20
-# Bases of bedGraph rows spread per chunk: a spread base holds about four times the transient bytes of a read
-# row (its position, row and value arrays and the store's copies), so a quarter of a read chunk.
+# Elements spread per batch (``_spread``), and pieces of summed rows laid out per batch: an element holds about
+# four times the transient bytes of a read row (its row, index and value arrays and the store's copies), so a
+# quarter of a read chunk.
 _SPREAD_BASES = 1 << 18
+# The longest row stored with a value per position: a value per position costs no more than a run of its own
+# (two positions and an offset, 24 bytes) for a row this long or shorter, in any dtype. A longer row is one run.
+_RUN_BASES = 32
+# The largest position (or end) a row can name: the reader holds positions as int64.
+_LARGEST_POSITION = int(np.iinfo(np.int64).max)
+_COORDINATES = ("position", "start", "end")
 # Whole depths take the first of these that holds them all (signed when one is negative); others are float64.
 _WHOLE_DEPTH_DTYPES = (np.dtype(np.uint8), np.dtype(np.uint16), np.dtype(np.uint32))
 _SIGNED_DEPTH_DTYPES = (np.dtype(np.int8), np.dtype(np.int16), np.dtype(np.int32))
@@ -268,28 +275,76 @@ def _read_depth_tsv_cached(resolved_path: str, mtime_ns: int, size: int, file_fo
 
 
 @dataclass(frozen=True, eq=False)
+class DepthRuns:
+    """One reference's depths as runs of positions, in increasing order and apart.
+
+    Run ``r`` covers the 0-based positions ``starts[r]`` to ``ends[r] - 1``
+    (1-based ``starts[r] + 1`` to ``ends[r]``) and holds
+    ``values[offsets[r]:offsets[r + 1]]``: one value per position, or one value
+    for all of them (a bedGraph or BED row longer than ``_RUN_BASES``). A
+    position no run covers reads 0. The arrays follow the rows, not the largest
+    position: a row at position 2^31 holds one value.
+    """
+
+    starts: NDArray[np.int64]
+    ends: NDArray[np.int64]
+    offsets: NDArray[np.int64]
+    values: DepthArray
+
+    @property
+    def end(self) -> int:
+        """The position after the last one a run covers (0-based): the last position the rows name."""
+
+        return int(self.ends[-1]) if self.ends.size else 0
+
+    @property
+    def nbytes(self) -> int:
+        return int(self.starts.nbytes + self.ends.nbytes + self.offsets.nbytes + self.values.nbytes)
+
+    def read(self, first: int, out: NDArray[np.generic]) -> None:
+        """Write the values of the 0-based positions ``first`` to ``first + out.size - 1`` into ``out``, 0 where
+        no run covers one."""
+
+        last = first + int(out.size)
+        low = int(np.searchsorted(self.ends, first, side="right"))
+        high = int(np.searchsorted(self.starts, last, side="left"))
+        out[...] = 0
+        runs = zip(
+            self.starts[low:high].tolist(),
+            self.ends[low:high].tolist(),
+            self.offsets[low:high].tolist(),
+            self.offsets[low + 1 : high + 1].tolist(),
+        )
+        for start, end, offset, stop in runs:
+            begin, finish = max(start, first), min(end, last)
+            if stop - offset == end - start:
+                out[begin - first : finish - first] = self.values[offset + begin - start : offset + finish - start]
+            else:
+                out[begin - first : finish - first] = self.values[offset]
+
+
+@dataclass(frozen=True, eq=False)
 class DepthCoverage:
     """The parsed form of depth rows: per reference, the depth at each 1-based source position.
 
-    ``depths[name][position - 1]`` is the mean of the rows for that position
-    (their sum, in row order, divided by their count; a ``bed`` file's sum) and
-    0 where no row names it; a bedGraph or BED row names the positions
-    ``start + 1`` to ``end``. Names keep
-    the order of their first row; a file without reference names (two columns)
-    has one reference named ``""``. Each array is read-only and
-    has the smallest dtype that holds every value exactly: ``uint8``,
-    ``uint16`` or ``uint32`` for whole depths, ``int8``, ``int16`` or ``int32``
-    when one is negative, ``float64`` otherwise.
-    ``extents[name]`` is the first and the last position the rows name: the
-    part of the reference the file covers.
+    ``depths[name]`` holds, at position ``p`` (0-based ``p - 1`` of its runs),
+    the mean of the rows for that position (their sum, in row order, divided by
+    their count; a ``bed`` file's sum) and 0 where no row names it; a bedGraph
+    or BED row names the positions ``start + 1`` to ``end``. Names keep the
+    order of their first row; a file without reference names (two columns) has
+    one reference named ``""``. Each array is read-only and the values have the
+    smallest dtype that holds every value exactly: ``uint8``, ``uint16`` or
+    ``uint32`` for whole depths, ``int8``, ``int16`` or ``int32`` when one is
+    negative, ``float64`` otherwise. ``extents[name]`` is the first and the
+    last position the rows name: the part of the reference the file covers.
     """
 
-    depths: Mapping[str, DepthArray]
+    depths: Mapping[str, DepthRuns]
     extents: Mapping[str, tuple[int, int]]
 
     @property
     def nbytes(self) -> int:
-        return sum(int(array.nbytes) for array in self.depths.values())
+        return sum(runs.nbytes for runs in self.depths.values())
 
 
 def _smallest_exact_dtype(
@@ -311,119 +366,304 @@ def _smallest_exact_dtype(
     return np.dtype(np.float64)
 
 
-class _SortedDepths:
-    """One reference's rows while each comes after the last: depths are stored, not summed."""
+def _spread(lengths: NDArray[np.int64]) -> Iterator[tuple[NDArray[np.intp], NDArray[np.int64]]]:
+    """Row ``i`` spreads ``lengths[i]`` elements, in row order, ``_SPREAD_BASES`` elements at a time: each batch's
+    row of each element and the element's index within its row."""
+
+    spread_ends = np.cumsum(lengths)
+    spread_starts = spread_ends - lengths
+    total = int(spread_ends[-1]) if spread_ends.size else 0
+    for first in range(0, total, _SPREAD_BASES):
+        last = min(first + _SPREAD_BASES, total)
+        low = int(np.searchsorted(spread_ends, first, side="right"))
+        high = int(np.searchsorted(spread_starts, last, side="left"))
+        # Repeat counts are the platform's index type: int32 in the Web app's Pyodide, where int64 counts raise.
+        taken = (np.minimum(spread_ends[low:high], last) - np.maximum(spread_starts[low:high], first)).astype(np.intp)
+        rows = np.repeat(np.arange(low, high, dtype=np.intp), taken)
+        within = np.arange(first, last, dtype=np.int64)
+        within -= spread_starts[rows]
+        yield rows, within
+
+
+class _StoredRuns:
+    """One reference's rows while each comes after the last without overlapping: their values are stored, not
+    summed, as runs (``DepthRuns``). A row of at most ``_RUN_BASES`` positions stores a value per position and
+    joins the run of the row before it when it starts where that one ends; a longer row is a run of one value."""
 
     def __init__(self) -> None:
         self.values: DepthArray = np.zeros(0, dtype=np.uint8)
-        self.length = 0
+        self.size = 0
+        self.end = 0
         self.first = 0
+        # Whether the last run stores a value per position, so a row right after it continues it.
+        self.open = False
+        self.starts: list[NDArray[np.int64]] = []
+        self.ends: list[NDArray[np.int64]] = []
+        self.offsets: list[NDArray[np.int64]] = []
         # The least and the largest value stored (0 holds where no row is).
         self.held = (0.0, 0.0)
 
-    def add(self, positions: NDArray[np.int64], depths: NDArray[np.float64]) -> bool:
-        """Store rows that follow every earlier one; False (nothing stored) when they do not."""
+    def add(
+        self, starts: NDArray[np.int64], ends: NDArray[np.int64], depths: NDArray[np.float64], *, single: bool = False
+    ) -> bool:
+        """Store rows (0-based starts, exclusive ends) that follow every earlier one; False (nothing stored) when
+        they do not. ``single``: each row covers one position (a per-base file), so no row length is computed."""
 
-        if positions[0] <= self.length or (positions.size > 1 and bool((np.diff(positions) <= 0).any())):
+        if starts[0] < self.end or bool((starts[1:] < ends[:-1]).any()):
             return False
-        if not self.length:
-            self.first = int(positions[0])
+        if not self.size:
+            self.first = int(starts[0]) + 1
         dtype = _smallest_exact_dtype(depths, self.values.dtype, self.held)
         if dtype != self.values.dtype:
             self.values = self.values.astype(dtype)
         self.held = (min(self.held[0], float(depths.min())), max(self.held[1], float(depths.max())))
-        last = int(positions[-1])
-        if last > self.values.size:
-            # Grow in place where the allocator can; the new tail is zero.
-            self.values.resize(max(last, self.values.size * 3 // 2), refcheck=False)
-        # ``0.0 + depth`` as the row table summed it: -0.0 is stored as 0.0.
-        self.values[positions - 1] = depths + 0.0
-        self.length = last
+        # A row continues the run before it when both store a value per position and it starts where that ends.
+        continues_last = self.open and int(starts[0]) == self.end
+        if single:
+            counts = None
+            new = np.flatnonzero(starts[1:] != ends[:-1])
+            new += 1
+            if not continues_last:
+                new = np.append(0, new)
+            self.open = True
+        else:
+            lengths = ends - starts
+            per_base = lengths <= _RUN_BASES
+            # The values each row stores, kept only when a row is longer than one position.
+            counts = None if int(lengths.max()) == 1 else lengths if per_base.all() else np.where(per_base, lengths, 1)
+            del lengths
+            continues = np.empty(starts.size, dtype=bool)
+            continues[0] = continues_last
+            np.equal(starts[1:], ends[:-1], out=continues[1:])
+            continues[1:] &= per_base[:-1]
+            continues &= per_base
+            new = np.flatnonzero(~continues)
+            self.open = bool(per_base[-1])
+        if not new.size or new[0]:
+            # The first rows continue the last run.
+            self.ends[-1][-1] = ends[int(new[0]) - 1 if new.size else -1]
+        if new.size:
+            self.starts.append(starts[new])
+            self.ends.append(ends[np.append(new[1:] - 1, ends.size - 1)])
+            self.offsets.append(self.size + (new if counts is None else (np.cumsum(counts) - counts)[new]))
+        total = self.size + (starts.size if counts is None else int(counts.sum()))
+        if total > self.values.size:
+            # Grow in place where the allocator can.
+            self.values.resize(max(total, self.values.size * 3 // 2), refcheck=False)
+        # ``0.0 + depth`` as the row table summed it: -0.0 is stored as 0.0. Written in place: whole values cast
+        # exactly to the whole dtype chosen above.
+        if counts is None:
+            np.add(depths, 0.0, out=self.values[self.size : total], casting="unsafe")
+        else:
+            for rows, _within in _spread(counts):
+                np.add(depths[rows], 0.0, out=self.values[self.size : self.size + rows.size], casting="unsafe")
+                self.size += int(rows.size)
+        self.size = total
+        self.end = int(ends[-1])
         return True
 
-    def finish(self) -> tuple[DepthArray, tuple[int, int]]:
-        self.values.resize(self.length, refcheck=False)
-        return self.values, (self.first, self.length)
+    def finish(self) -> tuple[DepthRuns, tuple[int, int]]:
+        self.values.resize(self.size, refcheck=False)
+        starts, ends = np.concatenate(self.starts), np.concatenate(self.ends)
+        offsets = np.append(np.concatenate(self.offsets), self.size)
+        return DepthRuns(starts, ends, offsets, self.values), (self.first, self.end)
 
 
-class _SummedDepths:
+def _integer_runs(values: NDArray[np.int64]) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    """The runs of consecutive integers of sorted unique ``values``: their first and last values."""
+
+    breaks = np.flatnonzero(np.diff(values) != 1) + 1
+    return values[np.append(0, breaks)], values[np.append(breaks - 1, values.size - 1)]
+
+
+class _SummedRuns:
     """One reference's rows in any order: sums in row order and counts, divided at the end unless the rows stack
-    (``bed``: the sum is the value)."""
+    (``bed``: the sum is the value).
+
+    The rows' starts and ends (bounds) cut the reference into pieces that every
+    row covers whole or not at all; piece ``i`` lies between bound ``i`` and
+    bound ``i + 1`` and takes the sum of the rows that cover it, added in row
+    order as each of its positions would take them, so a long row adds once, not
+    once per position. The bounds are kept as runs of consecutive integers: rows
+    of single positions over a stretch take one run, and the sums one value per
+    position, as a value per position would.
+    """
 
     def __init__(self, stacks: bool) -> None:
         self.stacks = stacks
+        # Bound runs: firsts[r] .. lasts[r]; before[r] bounds lie in the runs before run r, before[-1] in all.
+        self.firsts: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
+        self.lasts: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
+        self.before: NDArray[np.int64] = np.zeros(1, dtype=np.int64)
         self.sums: NDArray[np.float64] = np.zeros(0, dtype=np.float64)
         self.counts: NDArray[np.uint32] = np.zeros(0, dtype=np.uint32)
-        self.first = 0
-        self.last = 0
 
-    def add(self, positions: NDArray[np.int64], depths: NDArray[np.float64]) -> None:
-        last = int(positions.max())
-        first = int(positions.min())
-        self.first = first if not self.last else min(self.first, first)
-        self.last = max(self.last, last)
-        if last > self.sums.size:
-            size = max(last, self.sums.size * 3 // 2)
-            self.sums.resize(size, refcheck=False)
-            self.counts.resize(size, refcheck=False)
-        indexes = positions - 1
-        np.add.at(self.sums, indexes, depths)
-        np.add.at(self.counts, indexes, 1)
+    @classmethod
+    def of_stored(cls, stored: _StoredRuns, stacks: bool) -> _SummedRuns:
+        """The sums of rows a ``_StoredRuns`` held, to go on with rows in any order."""
 
-    def finish(self) -> tuple[DepthArray, tuple[int, int]]:
-        # Up to the last position, as the sorted store keeps: the length never depends on how the rows were chunked.
-        self.sums.resize(self.last, refcheck=False)
-        self.counts.resize(self.last, refcheck=False)
-        means = self.sums
+        summed = cls(stacks)
+        if not stored.size:
+            return summed
+        runs, _extent = stored.finish()
+        per_base = np.diff(runs.offsets) == runs.ends - runs.starts
+        # A run with a value per position bounds each position; a run of one value, its start and end.
+        firsts = np.concatenate((runs.starts, runs.ends[~per_base]))
+        lasts = np.concatenate((np.where(per_base, runs.ends, runs.starts), runs.ends[~per_base]))
+        summed._set_bounds(firsts, lasts)
+        # Each stored value is one piece, in order, and a gap between two runs one more (empty): value ``j`` of
+        # run ``r`` is piece ``j`` plus the gaps before run ``r``. No two stored rows share a position, so its sum
+        # is its value (``0.0 + value``, as the store wrote it) and its count 1.
+        gaps = np.concatenate(([0], np.cumsum(runs.starts[1:] > runs.ends[:-1])))
+        for low in range(0, runs.values.size, _SPREAD_BASES):
+            values = np.arange(low, min(low + _SPREAD_BASES, runs.values.size), dtype=np.int64)
+            pieces = values + gaps[np.searchsorted(runs.offsets, values, side="right") - 1]
+            summed.sums[pieces] = runs.values[values]
+            summed.counts[pieces] = 1
+        return summed
+
+    def _ranks(self, bounds: NDArray[np.int64]) -> NDArray[np.int64]:
+        """The rank of the largest bound at or below each of ``bounds`` (each at or above the least bound)."""
+
+        run = np.searchsorted(self.firsts, bounds, side="right") - 1
+        return self.before[run] + np.minimum(bounds, self.lasts[run]) - self.firsts[run]
+
+    def _bounds(self, ranks: NDArray[np.int64]) -> NDArray[np.int64]:
+        run = np.searchsorted(self.before, ranks, side="right") - 1
+        return self.firsts[run] + ranks - self.before[run]
+
+    def _set_bounds(self, firsts: NDArray[np.int64], lasts: NDArray[np.int64]) -> None:
+        """Take the bound runs ``firsts`` .. ``lasts`` (any order, overlapping or not) beside the bounds so far; a
+        piece that new bounds cut keeps its sum and count in each part."""
+
+        firsts, lasts = np.concatenate((self.firsts, firsts)), np.concatenate((self.lasts, lasts))
+        order = np.argsort(firsts, kind="stable")
+        firsts, lasts = firsts[order], lasts[order]
+        reach = np.maximum.accumulate(lasts)
+        # A run starts anew past the reach of those before it (``first - 1``: an end may be the largest int64).
+        merged = np.flatnonzero(np.append(True, firsts[1:] - 1 > reach[:-1]))
+        old = (self.firsts, self.lasts, self.before)
+        self.firsts, self.lasts = firsts[merged], np.maximum.reduceat(lasts, merged)
+        self.before = np.append(0, np.cumsum(self.lasts - self.firsts + 1))
+        pieces, laid = max(int(self.before[-1]) - 1, 0), self.sums.size
+        if pieces == laid:
+            return
+        # Re-laid in place, from the last piece down: a piece's rank only rises as bounds are added, so each step
+        # reads ranks no step before it has written, and the old and the new sums are never held at once.
+        self.sums.resize(pieces, refcheck=False)
+        self.counts.resize(pieces, refcheck=False)
+        if not laid:
+            return
+        new = (self.firsts, self.lasts, self.before)
+        for high in range(pieces, 0, -_SPREAD_BASES):
+            low = max(high - _SPREAD_BASES, 0)
+            ranks = np.arange(low, high, dtype=np.int64)
+            bounds = self._bounds(ranks)
+            self.firsts, self.lasts, self.before = old
+            # The old piece each new piece lies in, if any; a piece in none holds nothing yet.
+            inside = (bounds >= self.firsts[0]) & (bounds < self.lasts[-1])
+            within = self._ranks(bounds[inside])
+            self.firsts, self.lasts, self.before = new
+            sums, counts = self.sums[within], self.counts[within]
+            self.sums[low:high], self.counts[low:high] = 0.0, 0
+            self.sums[ranks[inside]], self.counts[ranks[inside]] = sums, counts
+
+    def _unknown(self, bounds: NDArray[np.int64]) -> NDArray[np.int64]:
+        """Those of ``bounds`` that are not bounds yet."""
+
+        if not self.firsts.size:
+            return bounds
+        run = np.searchsorted(self.firsts, bounds, side="right") - 1
+        return bounds[(run < 0) | (bounds > self.lasts[np.maximum(run, 0)])]
+
+    def add(self, starts: NDArray[np.int64], ends: NDArray[np.int64], depths: NDArray[np.float64]) -> None:
+        unknown = np.concatenate((self._unknown(starts), self._unknown(ends)))
+        if unknown.size:
+            self._set_bounds(*_integer_runs(np.unique(unknown)))
+        first_piece = self._ranks(starts)
+        lengths = self._ranks(ends) - first_piece
+        if bool((lengths == 1).all()):
+            # Each row covers one piece: the spread is the rows themselves.
+            np.add.at(self.sums, first_piece, depths)
+            np.add.at(self.counts, first_piece, 1)
+            return
+        for rows, within in _spread(lengths):
+            pieces = first_piece[rows] + within
+            np.add.at(self.sums, pieces, depths[rows])
+            np.add.at(self.counts, pieces, 1)
+
+    def finish(self) -> tuple[DepthRuns, tuple[int, int]]:
+        # The means in place and which pieces a row covers: the counts are not held beside the stored values.
+        present = self.counts > 0
         if not self.stacks:
-            present = self.counts > 0
-            means[present] /= self.counts[present]
+            np.divide(self.sums, self.counts, out=self.sums, where=present)
         self.counts = np.zeros(0, dtype=np.uint32)
-        dtype = _smallest_exact_dtype(means, np.dtype(np.uint8))
-        return (means if dtype == np.float64 else means.astype(dtype)), (self.first, self.last)
+        stored = _StoredRuns()
+        for low in range(0, self.sums.size, _SPREAD_BASES):
+            high = min(low + _SPREAD_BASES, self.sums.size)
+            # The bounds of pieces low .. high - 1, and the end of the last.
+            bounds = self._bounds(np.arange(low, high + 1, dtype=np.int64))
+            kept = np.flatnonzero(present[low:high])
+            if kept.size:
+                stored.add(bounds[kept], bounds[kept + 1], self.sums[low + kept])
+        return stored.finish()
 
 
-def _reference_rows(chunk: DataFrame) -> Iterator[tuple[str, NDArray[np.int64], NDArray[np.float64]]]:
-    """The positions and depths of each reference in a chunk, references in the order of their first row."""
+def _reference_rows(
+    chunk: DataFrame,
+) -> Iterator[tuple[str, NDArray[np.int64], NDArray[np.int64], NDArray[np.float64]]]:
+    """The rows of each reference in a chunk as 0-based starts, exclusive ends and depths (a per-base row covers
+    its position alone), references in the order of their first row."""
 
     names = chunk["reference_name"]
-    positions = chunk["position"].to_numpy(dtype=np.int64)
+    if "position" in chunk:
+        ends = chunk["position"].to_numpy(dtype=np.int64)
+        starts = ends - 1
+    else:
+        starts = chunk["start"].to_numpy(dtype=np.int64)
+        ends = chunk["end"].to_numpy(dtype=np.int64)
     depths = chunk["depth"].to_numpy(dtype=np.float64)
     references = [str(name) for name in names.unique()]
     if len(references) == 1:
-        yield references[0], positions, depths
+        yield references[0], starts, ends, depths
         return
     for reference in references:
         mask = (names == reference).to_numpy(dtype=bool)
-        yield reference, positions[mask], depths[mask]
+        yield reference, starts[mask], ends[mask], depths[mask]
 
 
-def _coverage(references: Mapping[str, tuple[DepthArray, tuple[int, int]]]) -> DepthCoverage:
-    for array, _extent in references.values():
-        array.flags.writeable = False
+def _coverage(references: Mapping[str, tuple[DepthRuns, tuple[int, int]]]) -> DepthCoverage:
+    for runs, _extent in references.values():
+        for array in (runs.starts, runs.ends, runs.offsets, runs.values):
+            array.flags.writeable = False
     return DepthCoverage(
-        {name: array for name, (array, _extent) in references.items()},
-        {name: extent for name, (_array, extent) in references.items()},
+        {name: runs for name, (runs, _extent) in references.items()},
+        {name: extent for name, (_runs, extent) in references.items()},
     )
 
 
-def _summed_coverage(chunks: Iterable[DataFrame], *, stacks: bool = False) -> DepthCoverage:
-    references: dict[str, _SummedDepths] = {}
+def _rows_coverage(chunks: Iterable[DataFrame], *, stacks: bool = False) -> DepthCoverage:
+    """The coverage of depth rows, read once: stored while each reference's rows come in increasing positions
+    without overlapping, summed (``_SummedRuns``) from the first that does not."""
+
+    stored: dict[str, _StoredRuns] = {}
+    summed: dict[str, _SummedRuns] | None = None
+
+    def add(chunk: DataFrame) -> None:
+        # A function of its own: no array made from a chunk outlives it while the next chunk is read.
+        nonlocal summed
+        single = "position" in chunk
+        for reference, starts, ends, depths in _reference_rows(chunk):
+            if summed is None:
+                if stored.setdefault(reference, _StoredRuns()).add(starts, ends, depths, single=single):
+                    continue
+                summed = {name: _SummedRuns.of_stored(store, stacks) for name, store in stored.items()}
+                stored.clear()
+            summed.setdefault(reference, _SummedRuns(stacks)).add(starts, ends, depths)
+
     for chunk in chunks:
-        for reference, positions, depths in _reference_rows(chunk):
-            references.setdefault(reference, _SummedDepths(stacks)).add(positions, depths)
-    return _coverage({name: summed.finish() for name, summed in references.items()})
-
-
-def _sorted_coverage(chunks: Iterable[DataFrame]) -> DepthCoverage | None:
-    """The coverage of a file whose rows of each reference come in increasing positions, else None."""
-
-    references: dict[str, _SortedDepths] = {}
-    for chunk in chunks:
-        for reference, positions, depths in _reference_rows(chunk):
-            if not references.setdefault(reference, _SortedDepths()).add(positions, depths):
-                return None
-    return _coverage({name: stored.finish() for name, stored in references.items()})
+        add(chunk)
+    return _coverage({name: runs.finish() for name, runs in (stored if summed is None else summed).items()})
 
 
 def _named_rows(chunk: DataFrame) -> DataFrame:
@@ -439,33 +679,19 @@ def _interval_bases(rows: DataFrame) -> Iterator[DataFrame]:
     """The per-base rows of bedGraph or BED rows: bases ``start + 1`` to ``end`` of a row take its value.
 
     The bases are spread in row order, ``_SPREAD_BASES`` at a time, so a long row
-    spans several chunks and each chunk stays small beside the stored depths.
+    spans several chunks and each chunk stays small.
     """
 
     names = rows["reference_name"]
     codes = names.cat.codes.to_numpy()
     values = rows["depth"].to_numpy(dtype=np.float64)
     starts = rows["start"].to_numpy(dtype=np.int64)
-    lengths = rows["end"].to_numpy(dtype=np.int64) - starts
-    # Row i spreads bases spread_ends[i] - lengths[i] .. spread_ends[i] - 1 of all the chunk's bases.
-    spread_ends = np.cumsum(lengths)
-    spread_starts = spread_ends - lengths
-    # Base k of all the bases, spread from row i, is position k + offsets[i].
-    offsets = starts - spread_starts + 1
-    total = int(spread_ends[-1]) if spread_ends.size else 0
-    for first in range(0, total, _SPREAD_BASES):
-        last = min(first + _SPREAD_BASES, total)
-        low = int(np.searchsorted(spread_ends, first, side="right"))
-        high = int(np.searchsorted(spread_starts, last, side="left"))
-        # Repeat counts are the platform's index type: int32 in the Web app's Pyodide, where int64 counts raise.
-        taken = (np.minimum(spread_ends[low:high], last) - np.maximum(spread_starts[low:high], first)).astype(np.intp)
-        row_of_base = np.repeat(np.arange(low, high), taken)
-        positions = np.arange(first, last, dtype=np.int64)
-        positions += offsets[row_of_base]
+    for row_of_base, within in _spread(rows["end"].to_numpy(dtype=np.int64) - starts):
+        within += starts[row_of_base] + 1
         yield DataFrame(
             {
                 "reference_name": pd.Categorical.from_codes(codes[row_of_base], dtype=names.dtype),
-                "position": positions,
+                "position": within,
                 "depth": values[row_of_base],
             },
             copy=False,
@@ -510,7 +736,8 @@ def _scored_rows(chunk: DataFrame) -> DataFrame:
 
 
 def _depth_chunks(resolved_path: str, file_format: DepthFileFormat = "auto") -> Generator[DataFrame, None, None]:
-    """The per-base rows of one depth file in file order, a chunk at a time, each one valid.
+    """The rows of one depth file in file order, a chunk at a time, each one valid: per-base rows (``position``)
+    or interval rows (``start`` and ``end``, not spread).
 
     A file with an invalid row raises once it is read to the end, so a value
     that does not parse anywhere in it is reported first, and then the first
@@ -540,6 +767,7 @@ def _depth_chunks(resolved_path: str, file_format: DepthFileFormat = "auto") -> 
             )
             with reader:
                 for read in reader:
+                    _refuse_past_largest_position(read)
                     chunk = _named_rows(_scored_rows(read) if form.stacks else read)
                     failed.update(_failed_depth_checks(chunk))
                     if (
@@ -549,39 +777,42 @@ def _depth_chunks(resolved_path: str, file_format: DepthFileFormat = "auto") -> 
                         and _intervals_overlap_or_go_back(chunk, last_ends)
                     ):
                         failed.add("INTERVAL")
-                    if failed:
-                        continue
-                    if "start" in chunk:
-                        yield from _interval_bases(chunk)
-                    else:
+                    if not failed:
                         yield chunk
     except _READ_ERRORS as exc:
         # Before ValueError: a UnicodeDecodeError is one.
         raise _unreadable(resolved_path, exc) from exc
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:
+        # OverflowError: pandas reads no integer above uint64, and only the coordinate columns are integers.
+        reason = _past_largest_position(column for column in columns if column in _COORDINATES)
         raise ParseError(
-            f"Unable to parse depth file '{resolved_path}': {exc}",
+            f"Unable to parse depth file '{resolved_path}': {reason if isinstance(exc, OverflowError) else exc}",
             diagnostic=_invalid_depth("DEPTH_VALUES"),
         ) from exc
     _raise_first_failed_check(failed, bed=form.stacks)
 
 
-def _parse_depth_file(resolved_path: str, file_format: DepthFileFormat = "auto") -> DepthCoverage:
-    """Parse and validate one depth file into its coverage (see ``parse_depth_tsv``).
+def _refuse_past_largest_position(read: DataFrame) -> None:
+    """Refuse a coordinate above ``_LARGEST_POSITION``: pandas reads one up to uint64 as uint64."""
 
-    Rows in increasing positions per reference (a samtools depth file) are
-    stored as they are read; any other file is read again and summed (a
-    ``bed`` file's rows stack: the sum is the value).
-    """
+    for column in _COORDINATES:
+        if column in read and read[column].dtype != np.int64:
+            raise ValueError(_past_largest_position([column]))
+
+
+def _past_largest_position(columns: Iterable[str]) -> str:
+    return f"a number in column {' or '.join(repr(column) for column in columns)} is above {_LARGEST_POSITION}"
+
+
+def _parse_depth_file(resolved_path: str, file_format: DepthFileFormat = "auto") -> DepthCoverage:
+    """Parse and validate one depth file into its coverage (see ``parse_depth_tsv``), read once: a ``bed`` file's
+    rows stack (the sum is the value)."""
 
     chunks = _depth_chunks(resolved_path, file_format)
     try:
-        coverage = _sorted_coverage(chunks)
+        return _rows_coverage(chunks, stacks=file_format == "bed")
     finally:
         chunks.close()
-    if coverage is None:
-        coverage = _summed_coverage(_depth_chunks(resolved_path, file_format), stacks=file_format == "bed")
-    return coverage
 
 
 def clear_depth_tsv_cache() -> None:
@@ -627,7 +858,11 @@ def read_depth_tsv(path: str, file_format: DepthFileFormat = "auto") -> DataFram
 
     file_format = checked_depth_file_format(file_format)
     resolved_path, _mtime_ns, _size = _depth_tsv_cache_key(path)
-    chunks = list(_depth_chunks(resolved_path, file_format))
+    chunks = [
+        spread
+        for chunk in _depth_chunks(resolved_path, file_format)
+        for spread in ([chunk] if "position" in chunk else _interval_bases(chunk))
+    ]
     table = (
         pd.concat(chunks, ignore_index=True)
         if chunks
@@ -661,7 +896,7 @@ def _table_coverage(depth_table: DataFrame) -> DepthCoverage:
             diagnostic=_invalid_depth("DEPTH_VALUES"),
         ) from exc
     _raise_first_failed_check(_failed_depth_checks(normalized))
-    return _summed_coverage([normalized])
+    return _rows_coverage([normalized])
 
 
 # The checks of depth rows in the order a failure is reported: reason, message, and whether rows fail it.
@@ -833,14 +1068,33 @@ def _window_bases_read(windows: SlidingWindows, counted: list[list[int]]) -> NDA
     return bases
 
 
-def _shown_pieces(windows: SlidingWindows, depths: DepthArray) -> list[tuple[int, DepthArray]]:
-    """The per-base depths the windows read, in local order: for each source piece, its first local position and
-    the depths it reads there, backwards when the record reads its source backwards (a reverse complement).
-    Positions the depth file does not hold are left out (they read 0)."""
+@dataclass(frozen=True)
+class _ShownPiece:
+    """A run of local positions the windows read: local position ``local + k`` reads the 0-based source position
+    ``first + direction * k``, for ``k`` below ``count``."""
+
+    local: int
+    first: int
+    count: int
+    direction: int
+
+    def read(self, depths: DepthRuns, offset: int, out: NDArray[np.generic]) -> None:
+        """Write the depths of local positions ``local + offset`` onwards into ``out``."""
+
+        if self.direction > 0:
+            depths.read(self.first + offset, out)
+        else:
+            depths.read(self.first - offset - int(out.size) + 1, out[::-1])
+
+
+def _shown_pieces(windows: SlidingWindows, depths: DepthRuns) -> list[_ShownPiece]:
+    """The per-base depths the windows read, in local order: for each source piece, the local positions it reads
+    and their source positions, backwards when the record reads its source backwards (a reverse complement).
+    Positions past the last one the depth file names, or before position 1, are left out (they read 0)."""
 
     source = windows.source
-    available = int(depths.size)
-    pieces: list[tuple[int, DepthArray]] = []
+    available = depths.end
+    pieces: list[_ShownPiece] = []
     for piece in windows.pieces:
         # Local position piece.local + k reads source coordinate first + run_step * k.
         first = source.base + source.step * piece.index
@@ -852,16 +1106,11 @@ def _shown_pieces(windows: SlidingWindows, depths: DepthArray) -> list[tuple[int
         if skip >= keep:
             continue
         coordinate = first + run_step * skip
-        shown = (
-            depths[coordinate - 1 : coordinate - 1 + keep - skip]
-            if run_step > 0
-            else depths[coordinate - (keep - skip) : coordinate][::-1]
-        )
-        pieces.append((piece.local + skip, shown))
+        pieces.append(_ShownPiece(piece.local + skip, coordinate - 1, keep - skip, 1 if run_step > 0 else -1))
     return pieces
 
 
-def _window_depth_maxima(windows: SlidingWindows, depths: DepthArray, counted: list[list[int]]) -> NDArray[np.float64]:
+def _window_depth_maxima(windows: SlidingWindows, depths: DepthRuns, counted: list[list[int]]) -> NDArray[np.float64]:
     """The largest per-base depth of each window among the bases its mean counts (``counted``): a counted base the
     file leaves out is 0 (D-24).
 
@@ -875,13 +1124,16 @@ def _window_depth_maxima(windows: SlidingWindows, depths: DepthArray, counted: l
     # The local axis the pieces map (``sliding_windows``); the counted runs lie on it.
     low = min(int(starts.min()), 0)
     high = max(int(ends.max()), max((stop for _start, stop in counted), default=0))
-    values = np.zeros(high - low, dtype=depths.dtype)
-    for first, shown in _shown_pieces(windows, depths):
-        values[first - low : first - low + int(shown.size)] = shown
-    read = np.zeros(high - low, dtype=bool)
+    dtype = depths.values.dtype
+    values = np.zeros(high - low, dtype=dtype)
+    for shown in _shown_pieces(windows, depths):
+        shown.read(depths, 0, values[shown.local - low : shown.local - low + shown.count])
+    # The bases no window counts, marked as such: inverting a mark of the counted ones would hold a second mask.
+    unread = np.ones(high - low, dtype=bool)
     for start, stop in counted:
-        read[start - low : stop - low] = True
-    values[~read] = np.iinfo(depths.dtype).min if depths.dtype.kind in "iu" else -np.inf
+        unread[start - low : stop - low] = False
+    values[unread] = np.iinfo(dtype).min if dtype.kind in "iu" else -np.inf
+    del unread
     bounds, bound_of = np.unique(np.concatenate((starts, ends)) - low, return_inverse=True)
     bounds = bounds.astype(np.intp)
     level = [np.maximum.reduceat(values[: int(bounds[-1])], bounds[:-1])]
@@ -900,7 +1152,7 @@ def _window_depth_maxima(windows: SlidingWindows, depths: DepthArray, counted: l
     return maxima
 
 
-def _window_depth_sums(windows: SlidingWindows, depths: DepthArray) -> NDArray[np.float64]:
+def _window_depth_sums(windows: SlidingWindows, depths: DepthRuns) -> NDArray[np.float64]:
     """The depth summed over each window ``windows.starts[i] .. windows.ends[i] - 1`` of the record's local axis.
 
     Each source piece of the windows (:func:`gbdraw.analysis.windows.sliding_windows`) reads source coordinates
@@ -919,14 +1171,15 @@ def _window_depth_sums(windows: SlidingWindows, depths: DepthArray) -> NDArray[n
     covered = int(bounds[0])
     # The first base starts the chain (adding 0.0 would turn a -0.0 depth into 0.0).
     summed = False
-    for low, shown in pieces:
+    for shown in pieces:
+        low = shown.local
         # Bounds between the last shown base and this piece hold the running sum so far.
         prefix[np.searchsorted(bounds, covered, side="right") : np.searchsorted(bounds, low, side="right")] = carry
-        # prefix[low + 1 + i] is the running sum up to shown[i].
-        buffer = np.empty(min(_SUM_CHUNK_BASES, int(shown.size)), dtype=np.float64)
-        for offset in range(0, int(shown.size), buffer.size):
-            sums = buffer[: min(buffer.size, int(shown.size) - offset)]
-            sums[:] = shown[offset : offset + sums.size]
+        # prefix[low + 1 + i] is the running sum up to the piece's base i.
+        buffer = np.empty(min(_SUM_CHUNK_BASES, shown.count), dtype=np.float64)
+        for offset in range(0, shown.count, buffer.size):
+            sums = buffer[: min(buffer.size, shown.count - offset)]
+            shown.read(depths, offset, sums)
             if summed:
                 sums[0] += carry
             summed = True
@@ -935,7 +1188,7 @@ def _window_depth_sums(windows: SlidingWindows, depths: DepthArray) -> NDArray[n
             chunk_first = low + 1 + offset
             inside = slice(*np.searchsorted(bounds, (chunk_first, chunk_first + sums.size)))
             prefix[inside] = sums[bounds[inside] - chunk_first]
-        covered = low + int(shown.size)
+        covered = low + shown.count
     # Past the last shown base the running sum stays at its total.
     if pieces:
         prefix[np.searchsorted(bounds, covered, side="right") :] = carry
@@ -973,10 +1226,11 @@ def check_depth_range(
             )
 
 
-def _refuse_negative_values(depths: DepthArray) -> None:
+def _refuse_negative_values(depths: DepthRuns) -> None:
     """Refuse depths of which one is negative: a log-scaled axis draws only values of 0 or more."""
 
-    if depths.dtype.kind != "u" and depths.size and float(depths.min()) < 0:
+    values = depths.values
+    if values.dtype.kind != "u" and values.size and float(values.min()) < 0:
         raise ValidationError(
             "A log-scaled depth axis draws only values of 0 or more; this series has values below 0. Turn off the "
             "depth log scale to draw them.",
@@ -1068,6 +1322,7 @@ __all__ = [
     "DepthAggregation",
     "DepthCoverage",
     "DepthFileFormat",
+    "DepthRuns",
     "check_depth_range",
     "checked_depth_file_format",
     "clear_depth_tsv_cache",

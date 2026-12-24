@@ -164,7 +164,7 @@ def test_retained_bytes_count_the_comparison_frame_and_the_edge_text(tmp_path: P
 
 
 def test_retained_bytes_count_the_parsed_depth_file(tmp_path: Path) -> None:
-    """A parsed Depth file holds one array per reference: its bytes, not the file's."""
+    """A parsed Depth file holds its stored runs per reference: their bytes, not the file's."""
 
     from gbdraw.analysis.depth import parse_depth_tsv
     from gbdraw.api.prepared import _retained_bytes
@@ -176,7 +176,10 @@ def test_retained_bytes_count_the_parsed_depth_file(tmp_path: Path) -> None:
     )
     coverage = parse_depth_tsv(str(depth_path))
 
-    assert _retained_bytes(coverage, depth_path.stat().st_size) == coverage.nbytes == 4998 + 4999 + 5000
+    # Each reference has a row at every third position, and a row that does not start where the one before ends
+    # opens a run: one run per row, chr1 1667 rows, chr2 1667 and chr0 1666. A run stores its depth (0 to 6, one
+    # byte), its start, end and offset (8 bytes each); each reference closes its offsets with one more (8).
+    assert _retained_bytes(coverage, depth_path.stat().st_size) == coverage.nbytes == 1667 * 25 + 8 + 1667 * 25 + 8 + 1666 * 25 + 8
 
 
 def test_the_running_total_follows_evictions_and_commits(tmp_path: Path) -> None:
