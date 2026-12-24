@@ -54,6 +54,9 @@ ISOLATION_HEADERS = """/*
 # build fails when a file under these paths changes without a new URL.
 IMMUTABLE_ASSETS_MANIFEST = REPO_ROOT / "tools" / "immutable-web-assets.json"
 IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
+# Cloudflare Workers static assets refuse a file over 25 MiB, on every plan
+# (https://developers.cloudflare.com/workers/platform/limits/, "Static Assets").
+MAX_BUNDLE_FILE_BYTES = 26_214_400  # 25 MiB
 
 
 def _read_immutable_assets_manifest() -> tuple[tuple[str, ...], dict[str, str]]:
@@ -96,6 +99,20 @@ def verify_immutable_assets(web_root: Path) -> None:
             + "\n".join(problems)
             + "\nA file whose bytes change needs a new URL (a new file name or folder); "
             "then record the new path and SHA-256 in the manifest."
+        )
+
+
+def verify_bundle_file_sizes(output_root: Path) -> None:
+    """Fail when a bundle file is larger than the host serves, so that the pull request fails, not the deploy."""
+    oversized = [
+        f"{path.relative_to(output_root).as_posix()}: {path.stat().st_size} bytes"
+        for path in sorted(output_root.rglob("*"))
+        if path.is_file() and path.stat().st_size > MAX_BUNDLE_FILE_BYTES
+    ]
+    if oversized:
+        raise RuntimeError(
+            f"The host serves no file over {MAX_BUNDLE_FILE_BYTES} bytes (25 MiB); these bundle files are larger:\n"
+            + "\n".join(oversized)
         )
 
 
@@ -261,6 +278,7 @@ def build_cloudflare_pages_bundle(
         build_support.browser_wheel_cache_bust_token(served_wheel),
     )
     verify_immutable_assets(output_root)
+    verify_bundle_file_sizes(output_root)
     (output_root / "_headers").write_text(render_bundle_headers(), encoding="utf-8")
     (output_root / gallery_manifest.REMOTE_MANIFEST_PATH).write_text(
         json.dumps(gallery_manifest.remote_assets(), indent=2, sort_keys=True) + "\n", encoding="utf-8"
