@@ -1105,6 +1105,29 @@ def test_a_python_api_replay_that_builds_derived_entries_drops_the_legacy_eviden
     assert api.migration_report.protein_derived_evidence == ()
 
 
+@pytest.mark.parametrize(
+    ("mode", "wire", "result"),
+    [("similarity_groups", "orthogroup", "orthogroupResult"), ("collinear", "collinear", "collinearityResult")],
+)
+def test_a_python_api_replay_builds_the_derived_entry_of_the_stored_result_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, wire: str, result: str
+) -> None:
+    """OV-4517: a CLI Session stores its protein result with no search, no derived entry and no Web draft mode, so
+    the replay reads the mode from the stored result (``stored_protein_result_mode``). A Collinear one holds only
+    its collinear blocks; it used to read as Pairwise and build no derived entry."""
+
+    from gbdraw.session import render_session_drawings
+
+    sidecar = _fresh_protein_session(tmp_path, monkeypatch, mode)
+    assert drawing_view(read_session_payload(sidecar), mode="linear")["losatDerivedCache"] == {"entries": []}
+    monkeypatch.chdir(tmp_path)
+    with materialize_session(load_session_document(sidecar), output_directory=tmp_path / "api") as materialized:
+        (api,) = render_session_drawings(materialized, output_prefix="api", overwrite=True).values()
+    assert [entry["mode"] for entry in api.losat_derived_cache_entries] == [wire]
+    (entry,) = api.losat_derived_cache_entries
+    assert result in entry["payload"]
+
+
 def _derived(path: Path) -> list[dict[str, Any]]:
     return drawing_view(load_session_document(path).to_dict(), mode="linear")["losatDerivedCache"]["entries"]
 
