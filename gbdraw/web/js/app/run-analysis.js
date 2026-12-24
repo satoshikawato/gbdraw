@@ -328,21 +328,51 @@ const diagramProgressMessage = ({ stage = '', step, total, label } = {}) => {
     : tm(message);
 };
 /**
+ * The entry waits of Generate (`untilEditLanded`) that Cancel ends (D-79). While Generate waits there it has sent
+ * nothing to the diagram Worker: the Worker work in flight is the edit's own rule evaluation, which Cancel leaves
+ * running, so the edit lands as its own History step. `cancel` ends every open wait and tells whether one was open;
+ * the caller then stops no Worker work.
+ * @typedef {{ until: (landed: Promise<void>) => Promise<void>, cancel: () => boolean }} GenerateEntryWait
+ * @returns {GenerateEntryWait}
+ */
+const createGenerateEntryWait = () => {
+  /** @type {Set<() => void>} */
+  const open = new Set();
+  return {
+    until: async (landed) => {
+      let end = () => {};
+      const ended = new Promise((resolve) => { end = () => resolve(undefined); });
+      open.add(end);
+      try {
+        await Promise.race([landed, ended]);
+      } finally {
+        open.delete(end);
+      }
+    },
+    cancel: () => {
+      const waiting = open.size > 0;
+      open.forEach((end) => end());
+      return waiting;
+    }
+  };
+};
+/**
  * D-72: Generate lets an edit still applying land before it begins its History step. Its busy overlay says what it
  * waits for meanwhile and shows its own status again once the edit landed, unless Cancel changed it. Called only while
- * an edit applies, so a Generate with none takes no extra turn.
+ * an edit applies, so a Generate with none takes no extra turn. Cancel ends the wait (`entryWait`, D-79).
  * @param {{
  *   editApplying: { readonly value: boolean },
  *   watch: import('./feature-editor/label-actions.js').FeatureLabelActionsOptions['watch'],
- *   processingStatus: { value: string }
+ *   processingStatus: { value: string },
+ *   entryWait: GenerateEntryWait
  * }} ports
  * @returns {Promise<void>}
  */
-const untilEditLanded = async ({ editApplying, watch, processingStatus }) => {
+const untilEditLanded = async ({ editApplying, watch, processingStatus, entryWait }) => {
   const status = processingStatus.value;
   const waiting = t('Applying an edit…');
   processingStatus.value = waiting;
-  await untilIdle(watch, editApplying);
+  await entryWait.until(untilIdle(watch, editApplying));
   if (processingStatus.value === waiting) processingStatus.value = status;
 };
 /**
@@ -1845,6 +1875,40 @@ const prepareRenderCandidate = async (owners, drawing, isCurrent, options, prepa
   return { rules: /** @type {readonly SpecificColorRule[]} */ (candidate.rules), shouldAdmit: () => rulePreparation.isCurrent(candidate.snapshot) && isCurrent() };
 };
 
+// A render of the committed Session draws the drawing's live editor paint (PD-OI-102): the
+// label rerender and a committed candidate (a record rotation, an alignment Apply, OV-1083)
+// render the committed Session with the editor intent and the rules prepared for it, so their
+// Result shows the live edits as a Generate of the same settings would. `drawnPaint` is the
+// editor state it draws from, read in the tick that builds the request, after the preparation,
+// which may have prepared again for an edit that landed during it (OV-4602, D-79): the paint
+// recorded as drawn is the paint the request draws. An edit made later is shown once its Result
+// is bound (OV-346). Null when the run went stale during the rule preparation.
+/**
+ * @param {{ rulePreparation: RulePreparation | null, state: WebState }} owners
+ * @param {DrawingState} drawing
+ * @param {CommittedCanonicalSession & { config?: Record<string, unknown> | null }} committed The committed Session.
+ * @param {() => boolean} isCurrent
+ * @param {LiveSettingWrite[]} [liveSettingWrites] Draft values of live setting rows the render applies.
+ */
+const prepareCommittedPaintCandidate = async (owners, drawing, committed, isCurrent, liveSettingWrites = []) => {
+  const { state } = owners;
+  const colorCandidate = await prepareRenderCandidate(owners, drawing, isCurrent);
+  if (!colorCandidate) return null;
+  const drawnPaint = editorPaintState(/** @type {import('./result-paint-record.js').PaintStateSource} */ (state), drawing);
+  const canonical = projectCommittedEditorIntent({
+    committed,
+    state,
+    drawing: {
+      ...drawing,
+      selectedPalette: state.appliedPaletteName,
+      currentColors: state.appliedPaletteColors,
+      manualSpecificRules: colorCandidate.rules
+    },
+    liveSettingWrites
+  });
+  return { canonical, drawnPaint, rules: colorCandidate.rules, shouldAdmit: colorCandidate.shouldAdmit };
+};
+
 // A Legend row stroke reaches the features in the row (candidate-render.js),
 // and a feature's row is read from its rule match, by row identity, over the rows of the request it was drawn from: a
 // render whose drawing holds a Legend row stroke prepares the matches of the
@@ -2220,7 +2284,6 @@ export const createRunAnalysis = ({
     zoom,
     skipCaptureBaseConfig,
     appliedPaletteName,
-    appliedPaletteColors,
     mode,
     losatCacheInfo,
     losatThreadingStatus,
@@ -2364,6 +2427,8 @@ export const createRunAnalysis = ({
   /** @type {WeakMap<object, DrawnRecordIdentity[]>} */
   const committedRecordIdentities = new WeakMap();
   let latestOperationId = 0;
+  // Generate's wait for an edit still applying, which Cancel ends without stopping the edit's Worker work (D-79).
+  const entryWait = createGenerateEntryWait();
   // Each drawing's Circular discovery: its read generation, the read still
   // running, and the generation of a settled read whose Record Order is not
   // applied yet (D-15-205: the region dialog only reads). All three belong to
@@ -3165,36 +3230,6 @@ export const createRunAnalysis = ({
   // evaluation answered it (a promise while it runs); the projection shows nothing of such a table.
   /** @returns {boolean | Promise<boolean>} */
   const visibilityTableRejected = () => (rulePreparation ? rulePreparation.visibilityTableRejected() : false);
-
-  // A render of the committed Session draws the drawing's live editor paint (PD-OI-102): the
-  // label rerender and a committed candidate (a record rotation, an alignment Apply, OV-1083)
-  // render the committed Session with the editor intent and the rules prepared for it, so their
-  // Result shows the live edits as a Generate of the same settings would. `drawnPaint` is the
-  // editor state it draws from; an edit made later is shown once its Result is bound (OV-346).
-  // Null when the run went stale during the rule preparation.
-  /**
-   * @param {DrawingState} drawing
-   * @param {CommittedCanonicalSession & { config?: Record<string, unknown> | null }} committed The committed Session.
-   * @param {() => boolean} isCurrent
-   * @param {LiveSettingWrite[]} [liveSettingWrites] Draft values of live setting rows the render applies.
-   */
-  const prepareCommittedPaintCandidate = async (drawing, committed, isCurrent, liveSettingWrites = []) => {
-    const drawnPaint = editorPaintState(/** @type {import('./result-paint-record.js').PaintStateSource} */ (state), drawing);
-    const colorCandidate = await prepareRenderCandidate(preparationOwners, drawing, isCurrent);
-    if (!colorCandidate) return null;
-    const canonical = projectCommittedEditorIntent({
-      committed,
-      state,
-      drawing: {
-        ...drawing,
-        selectedPalette: appliedPaletteName,
-        currentColors: appliedPaletteColors,
-        manualSpecificRules: colorCandidate.rules
-      },
-      liveSettingWrites
-    });
-    return { canonical, drawnPaint, rules: colorCandidate.rules, shouldAdmit: colorCandidate.shouldAdmit };
-  };
 
   /**
    * @param {DrawingState} drawing
@@ -6041,7 +6076,7 @@ export const createRunAnalysis = ({
         return outcome;
       }
       await settlePendingInputs();
-      if (editApplying.value) await untilEditLanded({ editApplying, watch, processingStatus });
+      if (editApplying.value) await untilEditLanded({ editApplying, watch, processingStatus, entryWait });
       if (!isCurrentOperation()) return { status: 'stale' };
       if (cancelBeforeRender()) return outcome;
       if (prepareGenerate) {
@@ -6193,7 +6228,7 @@ export const createRunAnalysis = ({
     };
     try {
       // The candidate draws the live editor paint, as the label rerender does (OV-1083).
-      const paint = await prepareCommittedPaintCandidate(drawing, /** @type {CommittedCanonicalSession} */ (committedCandidate),
+      const paint = await prepareCommittedPaintCandidate(preparationOwners, drawing, /** @type {CommittedCanonicalSession} */ (committedCandidate),
         () => generationToken === latestGenerationToken && !generationCancelRequested.value);
       if (!paint) return generationCancelRequested.value ? finishCanceled() : { status: 'stale' };
       const { canonical, drawnPaint } = paint;
@@ -6482,7 +6517,8 @@ export const createRunAnalysis = ({
     if (processing.value) {
       processingStatus.value = t('Canceling generation...');
     }
-    return cancelDiagramGeneration();
+    // A run in its entry wait owns no Worker work yet (D-79).
+    return entryWait.cancel() || cancelDiagramGeneration();
   };
 
   // A reflow keeps the Result it draws, so the preview binder reports a forced
@@ -6585,7 +6621,7 @@ export const createRunAnalysis = ({
     // it, so the rerender it was asked for (a Legend relabel) runs again (OV-351).
     const notAdmitted = () => ({ status: 'stale', rerun: isRequested() });
     try {
-      const paint = await prepareCommittedPaintCandidate(drawing, committed, isCurrent, liveSettingWrites);
+      const paint = await prepareCommittedPaintCandidate(preparationOwners, drawing, committed, isCurrent, liveSettingWrites);
       if (!paint) return notAdmitted();
       const { canonical, drawnPaint, rules: candidateRules } = paint;
       /** @type {TimingEntry[]} */

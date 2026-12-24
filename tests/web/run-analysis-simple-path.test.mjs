@@ -294,6 +294,9 @@ const { createInputFileStore } = await import(
   '../../gbdraw/web/js/services/history-files.js'
 );
 const { createHistoryManager } = await import('../../gbdraw/web/js/services/history.js');
+const { DIAGRAM_HELPER_OPERATIONS, runDiagramHelperOperation } = await import(
+  '../../gbdraw/web/js/services/diagram-generation.js'
+);
 const { createHistorySnapshotService } = await import(
   '../../gbdraw/web/js/services/history-snapshot.js'
 );
@@ -4669,7 +4672,13 @@ test('a Generate rolled back after it moved a record\'s rows puts back placement
  *   => Promise<{ records: RuleRecordMatches[] }>} evaluate
  * @param {() => void} [beforeAdopt]
  */
-const linearRuleGenerateRunner = (evaluate, beforeAdopt = () => {}) => {
+/**
+ * @param {(payload: any, request: any) => Promise<unknown>} evaluate
+ * @param {() => void} [beforeAdopt]
+ * @param {{ committedSession?: boolean }} [options] `committedSession`: the runner reads the Session Generate committed,
+ *   as the label rerender does.
+ */
+const linearRuleGenerateRunner = (evaluate, beforeAdopt = () => {}, { committedSession = false } = {}) => {
   installShownDrawing('linear');
   modeDrawing(state, 'linear').inputType.value = 'gb';
   const drawing = state.activeDrawing();
@@ -4704,6 +4713,7 @@ const linearRuleGenerateRunner = (evaluate, beforeAdopt = () => {}) => {
       serializeActiveRenderFiles(state, activeDrawing, snapshot)
     ),
     prepareLinearRecordCatalog: async () => ({ catalog: { mode: 'linear', status: 'ready', records: [] }, error: '' }),
+    ...(committedSession ? { getCommittedCanonicalSession: () => committed } : {}),
     adoptCanonicalRenderArtifacts: (canonical) => {
       beforeAdopt();
       committed = canonical;
@@ -4729,7 +4739,7 @@ const linearRuleGenerateRunner = (evaluate, beforeAdopt = () => {}) => {
   const generate = async (name) => {
     assert.deepEqual(await startGenerate(name), { status: 'ok' }, JSON.stringify(state.errorLog.value));
   };
-  return { drawing, admitted, rulePreparation, startGenerate, generate };
+  return { drawing, admitted, rulePreparation, runner, startGenerate, generate };
 };
 
 test('a Generate with a Legend row stroke prepares the rule matches of the catalog it admits', async () => {
@@ -4817,15 +4827,9 @@ test('a Generate whose rule preparation an earlier edit lands during prepares ag
   }
 });
 
-// OV-4604 (D-72): an edit still applying when Generate is pressed (the first
-// rename after a Session Load waits 12-24 s for its rule matches while the
-// Worker boots) lands before Generate begins its History step, as the drawing
-// switch waits for it (R15): the edit is a step of its own and Generate
-// another, so the first Undo takes back the Generate only. The real History
-// manager: the edit is an undoable action that holds the open step until its
-// matches are prepared (R11 `runUndoable`); Generate's render is held until
-// the test lets it finish, so it lands after the edit.
-test('a Generate pressed while an edit still applies waits for it, and each is its own History step (OV-4604)', async () => {
+// The OV-4604 cases' harness: the real History manager, a Vue-like watch the test drives turn by turn (`turn`), and a
+// Generate whose render is held until the test lets it finish (`finishRender`), so its step lands after the edit's.
+const editLandingGenerate = async () => {
   const intent = { rowName: 'other rRNAs' };
   const generated = (id) => ({ id, identity: { fingerprint: id.repeat(64).slice(0, 64), compactSignature: id },
     retainedBytes: 1, fileIds: new Set() });
@@ -4853,8 +4857,6 @@ test('a Generate pressed while an edit still applies waits for it, and each is i
       [...watchers].forEach((check) => check());
     }
   };
-  let releaseMatches = () => {};
-  const matches = new Promise((resolve) => { releaseMatches = () => resolve(undefined); });
   let finishRender = () => {};
   const rendered = new Promise((resolve) => { finishRender = () => resolve(undefined); });
   const runner = wireGeneratedArtifactRuntimeOwner(createRunAnalysis({
@@ -4872,6 +4874,74 @@ test('a Generate pressed while an edit still applies waits for it, and each is i
       return { status: 'ok' };
     }, options)
   }));
+  return { intent, history, turn, runner, finishRender, artifactId: () => artifact.id };
+};
+
+// D-79 (review finding F-RW1-2): a label rerender whose rule preparation an edit lands during prepares again and
+// draws the edit (OV-4602); the paint it records as drawn, which tells whether a later edit or Undo needs another
+// rerender (OV-3845), is read with the request it draws, after the preparation, so it holds the edit too.
+test('a label rerender that prepares again for an edit landing during it records the paint it drew (D-79)', async () => {
+  /** @type {(() => void)[]} */
+  const held = [];
+  let hold = false;
+  const { drawing, runner, generate } = linearRuleGenerateRunner(async ({ rules }) => {
+    if (hold) await new Promise((resolve) => { held.push(() => resolve(undefined)); });
+    return { records: [{
+      recordKey: 'record-1', matches: rules.map(() => ['biological-feature-1']), priorities: rules.map(() => [0])
+    }] };
+  }, () => {}, { committedSession: true });
+  const register = immediatePreviewRuntime.registerReadinessExpectation;
+  /** @type {{ phase: string, bindingOptions: { drawnPaint?: { colors: unknown[] } } }[]} */
+  const expectations = [];
+  try {
+    await generate('rerender-paint-1');
+    // A rule the shown Result does not draw yet, so the rerender evaluates its matches.
+    drawing.manualSpecificRules.splice(0, drawing.manualSpecificRules.length,
+      { feat: 'CDS', qual: 'product', val: 'pending', color: '#2266aa', cap: 'Pending row' });
+    // The rerender's binding expectation carries the paint it records as drawn; a Result is its own identity here.
+    immediatePreviewRuntime.registerReadinessExpectation = (options) => {
+      expectations.push(options);
+      return register.call(immediatePreviewRuntime, options);
+    };
+    immediatePreviewRuntime.getResultIdentity = (shown) => shown;
+    drawing.labelTextBulkOverrides.rerenderPaint = 'label';
+    hold = true;
+    const generated = result('rerender-paint-2.svg', 'rerender-paint-2');
+    workerResponses.push(response(generated, validCatalog(generated.name)));
+    const rerender = runner.runLabelReflow();
+    for (let turn = 0; held.length === 0 && turn < 200; turn += 1) await new Promise((resolve) => { setImmediate(resolve); });
+    assert.equal(held.length, 1, 'the rerender evaluates the rule matches');
+    hold = false;
+    // The edit lands at once (its rules are prepared) and asks for no rerender: the rerender prepares again.
+    drawing.legendColorOverrides['Pending row'] = '#123456';
+    held.splice(0).forEach((release) => release());
+    await rerender;
+    assert.equal(state.labelReflowLastError?.value ?? null, null);
+    const reflow = expectations.filter(({ phase }) => phase === 'label-reflow');
+    assert.equal(reflow.length, 1, JSON.stringify(expectations.map(({ phase }) => phase)));
+    assert.match(String(reflow[0].bindingOptions.drawnPaint?.colors[1]), /#123456/,
+      'the paint recorded as drawn holds the Legend color the rerender drew');
+  } finally {
+    immediatePreviewRuntime.registerReadinessExpectation = register;
+    delete immediatePreviewRuntime.getResultIdentity;
+    drawing.manualSpecificRules.splice(0);
+    delete drawing.legendColorOverrides['Pending row'];
+    delete drawing.labelTextBulkOverrides.rerenderPaint;
+  }
+});
+
+// OV-4604 (D-72): an edit still applying when Generate is pressed (the first
+// rename after a Session Load waits 12-24 s for its rule matches while the
+// Worker boots) lands before Generate begins its History step, as the drawing
+// switch waits for it (R15): the edit is a step of its own and Generate
+// another, so the first Undo takes back the Generate only. The real History
+// manager: the edit is an undoable action that holds the open step until its
+// matches are prepared (R11 `runUndoable`); Generate's render is held until
+// the test lets it finish, so it lands after the edit.
+test('a Generate pressed while an edit still applies waits for it, and each is its own History step (OV-4604)', async () => {
+  const { intent, history, turn, runner, finishRender, artifactId } = await editLandingGenerate();
+  let releaseMatches = () => {};
+  const matches = new Promise((resolve) => { releaseMatches = () => resolve(undefined); });
   const rename = history.runUndoable('Rename legend item', async () => {
     await matches;
     intent.rowName = 'Ribosomal RNA';
@@ -4891,13 +4961,13 @@ test('a Generate pressed while an edit still applies waits for it, and each is i
   assert.deepEqual(await run, { status: 'ok' }, JSON.stringify(state.errorLog.value));
   assert.deepEqual(history.stackEntries('undo').map((entry) => entry.label), ['Rename legend item', 'Generate diagram']);
   await history.undo();
-  assert.deepEqual([artifact.id, intent.rowName], ['l', 'Ribosomal RNA'], 'the first Undo takes back the Generate only');
+  assert.deepEqual([artifactId(), intent.rowName], ['l', 'Ribosomal RNA'], 'the first Undo takes back the Generate only');
   await history.undo();
-  assert.deepEqual([artifact.id, intent.rowName], ['l', 'other rRNAs']);
+  assert.deepEqual([artifactId(), intent.rowName], ['l', 'other rRNAs']);
   await history.redo();
-  assert.deepEqual([artifact.id, intent.rowName], ['l', 'Ribosomal RNA']);
+  assert.deepEqual([artifactId(), intent.rowName], ['l', 'Ribosomal RNA']);
   await history.redo();
-  assert.deepEqual([artifact.id, intent.rowName], ['g', 'Ribosomal RNA']);
+  assert.deepEqual([artifactId(), intent.rowName], ['g', 'Ribosomal RNA']);
   // One root predicate for an edit still applying, read by Generate, by Save and Load, and by the drawing switch:
   // the edit's rule work outside History (a color rule table edit on the rule write line, `ruleWritePending`, or an
   // edit's rule preparation, `ruleMatchingBlocking`) and History's action on the open step with a restore or capture
@@ -4916,6 +4986,36 @@ test('a Generate pressed while an edit still applies waits for it, and each is i
   assert.equal(root.split('featureActions.ruleWritePending').length - 1, 1);
   assert.equal(root.split('ruleMatchingBlocking.value').length - 2, 1,
     'besides the predicate, an edit\'s rule preparation is read only for the popup\'s wording (OV-378)');
+});
+
+// D-79: Cancel pressed while Generate waits for an edit still applying ("Applying an edit…") cancels Generate only.
+// Generate has sent nothing to the Worker yet; the Worker work in flight is the edit's own rule evaluation (here a
+// real diagram Worker helper request, held), which goes on, so the edit lands as its own History step. A Cancel
+// after the wait (a normal Generate) still stops the Worker work, as the cases above show.
+test('Cancel while Generate waits for an edit still applying cancels Generate only, and the edit lands (D-79)', async () => {
+  const { intent, history, turn, runner } = await editLandingGenerate();
+  let releaseMatches = () => {};
+  workerHelperResponses.push(new Promise((resolve) => {
+    releaseMatches = () => resolve({ ok: true, result: { records: [] } });
+  }));
+  const rename = history.runUndoable('Rename legend item', async () => {
+    await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES, {});
+    intent.rowName = 'Ribosomal RNA';
+  });
+  const renamed = rename.then(() => 'landed', (error) => `rejected: ${error?.name || error}`);
+  await turn();
+  const run = runner.runAnalysis();
+  await turn();
+  assert.equal(state.processingStatus.value, 'Applying an edit…');
+  runner.cancelRunAnalysis();
+  await turn();
+  assert.deepEqual(await run, { status: 'canceled' }, 'Cancel ends Generate\'s wait at once');
+  assert.equal(state.processing.value, false);
+  assert.equal(state.processingStatus.value, 'Canceled.');
+  releaseMatches();
+  assert.equal(await renamed, 'landed', 'the edit\'s Worker request was neither rejected nor its Worker terminated');
+  assert.equal(intent.rowName, 'Ribosomal RNA');
+  assert.deepEqual(history.stackEntries('undo').map((entry) => entry.label), ['Rename legend item']);
 });
 
 // OV-3737: the shown-draft check of a Cancel (UJ-10) compares the Results a
