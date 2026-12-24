@@ -217,6 +217,8 @@ export const createFeatureEditHistory = ({
  * @property {(label: string, fn: () => unknown) => unknown} runUndoableCheckpoint
  *   History's step whose rule commits join it, so one Undo returns them all.
  * @property {() => unknown} handleLegendNameCommit
+ * @property {(index: number, caption: string) => unknown} renameLegendEntry The color owner's rename of a Legend row,
+ *   which commits once the rules it may add are prepared.
  * @property {(group: ColorRuleLegendGroup | null | undefined) => unknown} joinLegendGroup
  * @property {(from: number, to: number) => unknown} moveLegendEntry
  * @property {(choice: LegendRenameChoice) => unknown} handleLegendRenameChoice
@@ -237,13 +239,20 @@ export const createFeatureEditHistory = ({
  * @param {LegendEditHistoryPorts} ports
  */
 export const createLegendEditHistory = ({
-  state, undoableAction, scopeChoiceWithHistory, runUndoableCheckpoint, handleLegendNameCommit, joinLegendGroup,
+  state, undoableAction, scopeChoiceWithHistory, runUndoableCheckpoint, handleLegendNameCommit, renameLegendEntry, joinLegendGroup,
   moveLegendEntry, handleLegendRenameChoice, restoreLegendRows, restoreDeletedLegendEntries, whenLegendFactsCurrent, cancelLegendRename,
   handlePaletteColorsChoice, cancelPaletteColorsDialog, handleResetColorChoice, cancelResetColor
 }) => {
   const { legendRenameDialog } = state;
   const handleLegendNameCommitWithHistory = undoableAction(msg('Rename legend item'), handleLegendNameCommit);
   const joinLegendGroupWithHistory = undoableAction(msg('Rename legend item'), joinLegendGroup);
+  // The rename of a Legend row, from the Legend tab's name field or the Legend item popup, is an action on History's
+  // open step (R11): it waits for its rules to be prepared (after a Session Load, for the Worker to boot), and the step
+  // stays open until the rename lands, so Enter or leaving the field does not close it first. The Legend tab's field
+  // opened that step on focus, and the rename names the row in it (R2); the popup, outside the app root that records
+  // the Legend tab's text edits, opens a step of its own. What the rename writes after another owner settled the step
+  // is a step of its own under the rename's name (OV-4604).
+  const renameLegendEntryWithHistory = undoableAction(msg('Rename legend item'), renameLegendEntry);
   // The Legend tab's grip reorders a row by drag or by the Up and Down arrow
   // keys; neither is a click, so each move records its own History step. The
   // list keys its rows by identity and keeps the moved row's focus
@@ -329,9 +338,9 @@ export const createLegendEditHistory = ({
     cancelResetColor
   );
   return {
-    handleLegendNameCommitWithHistory, joinLegendGroupWithHistory, legendReorder, handleLegendReorderKey,
-    startLegendReorder, overLegendReorder, dropLegendReorder, endLegendReorder, handleLegendRenameChoiceWithHistory,
-    handlePaletteColorsChoiceWithHistory, handleResetColorChoiceWithHistory
+    handleLegendNameCommitWithHistory, renameLegendEntryWithHistory, joinLegendGroupWithHistory, legendReorder,
+    handleLegendReorderKey, startLegendReorder, overLegendReorder, dropLegendReorder, endLegendReorder,
+    handleLegendRenameChoiceWithHistory, handlePaletteColorsChoiceWithHistory, handleResetColorChoiceWithHistory
   };
 };
 

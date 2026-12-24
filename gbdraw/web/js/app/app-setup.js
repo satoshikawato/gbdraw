@@ -2803,12 +2803,12 @@ export const createAppSetup = () => {
     cancelFeatureStyleScope, handleColorScopeChoice, handleFeatureStyleScopeChoice
   });
   const {
-    handleLegendNameCommitWithHistory, joinLegendGroupWithHistory, legendReorder, handleLegendReorderKey,
-    startLegendReorder, overLegendReorder, dropLegendReorder, endLegendReorder, handleLegendRenameChoiceWithHistory,
-    handlePaletteColorsChoiceWithHistory, handleResetColorChoiceWithHistory
+    handleLegendNameCommitWithHistory, renameLegendEntryWithHistory, joinLegendGroupWithHistory, legendReorder,
+    handleLegendReorderKey, startLegendReorder, overLegendReorder, dropLegendReorder, endLegendReorder,
+    handleLegendRenameChoiceWithHistory, handlePaletteColorsChoiceWithHistory, handleResetColorChoiceWithHistory
   } = createLegendEditHistory({
     state, undoableAction, scopeChoiceWithHistory, runUndoableCheckpoint: history.runUndoableCheckpoint,
-    handleLegendNameCommit, joinLegendGroup, moveLegendEntry, handleLegendRenameChoice, restoreLegendRows,
+    handleLegendNameCommit, renameLegendEntry, joinLegendGroup, moveLegendEntry, handleLegendRenameChoice, restoreLegendRows,
     restoreDeletedLegendEntries, whenLegendFactsCurrent, cancelLegendRename, handlePaletteColorsChoice: resultsManager.handlePaletteColorsChoice,
     cancelPaletteColorsDialog: resultsManager.cancelPaletteColorsDialog, handleResetColorChoice, cancelResetColor
   });
@@ -3288,9 +3288,7 @@ export const createAppSetup = () => {
     readCircularOwnRecordBlock: () => circularOwnRecordBlock.value,
     runUndoable: history.runUndoable,
     sessionBusy: sessionOperationAvailability,
-    // The popup sits outside the app root that records the Legend panel's text
-    // edits, so its rename records its own step.
-    renameLegendRow: undoableAction(msg('Rename legend item'), renameLegendEntry),
+    renameLegendRow: renameLegendEntryWithHistory,
     legendRenameSettled: () => (legendRenameDialog.show ? new Promise((resolve) => {
       const stop = watch(() => legendRenameDialog.show, (/** @type {unknown} */ shown) => { if (!shown) { stop(); resolve(undefined); } });
     }) : Promise.resolve())
@@ -4424,7 +4422,7 @@ export const createAppSetup = () => {
     updateLegendEntryColor: updateLegendEntryColorShown,
     updateLegendEntryColorInPopup,
     defaultColorScopeLine,
-    renameLegendEntry,
+    renameLegendEntry: renameLegendEntryWithHistory,
     ...legendActions.legendListView,
     // A Legend row delete is one History step of the intent, which Undo and
     // Redo show through the port and lay out as Python does, canvas included
