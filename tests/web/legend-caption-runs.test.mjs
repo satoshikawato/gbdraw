@@ -8,7 +8,7 @@ import test from 'node:test';
 
 import { legendCaptionRuns } from '../../gbdraw/web/js/services/legend-layout.js';
 import { drawnLegendRowName, writeDrawnLegendRowName } from '../../gbdraw/web/js/services/legend-svg.js';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 
 const runs = (...pairs) => pairs.map(([text, style]) => ({ text, italic: style === 'italic' }));
 
@@ -39,7 +39,7 @@ test('a caption splits into italic runs only inside the italic subset, as Python
 });
 
 test('the drawn name a row is written with reads back from its tspans', () => {
-  installFakeSvgDom();
+  installSvgDom();
   const svg = new DOMParser().parseFromString('<svg><g data-legend-key="k"><path/><text>CDS</text></g></svg>').documentElement;
   const row = svg.querySelector('g[data-legend-key]');
   const label = row.querySelector('text');
@@ -57,7 +57,7 @@ test('the drawn name a row is written with reads back from its tspans', () => {
 });
 
 test('a Python row drawn as italic runs reads as the markup Python drew', () => {
-  installFakeSvgDom();
+  installSvgDom();
   const svg = new DOMParser().parseFromString(
     '<svg><g data-legend-key="&lt;i&gt;Danio rerio&lt;/i&gt; (zebrafish)"><path/><text><tspan font-style="italic">Danio rerio</tspan><tspan> (zebrafish)</tspan></text></g></svg>'
   ).documentElement;
@@ -65,17 +65,15 @@ test('a Python row drawn as italic runs reads as the markup Python drew', () => 
 });
 
 test('the naming pass keeps a Python italic caption and draws a renamed caption in italics', async () => {
-  installFakeSvgDom();
+  installSvgDom();
   const { createEmptySvgMutationPlan, reconcileMountedResult } = await import('../../gbdraw/web/js/services/svg-result-ingestion.js');
   const svg = new DOMParser().parseFromString(
     '<svg viewBox="0 0 100 100"><g id="legend"><g id="feature_legend">'
-    + '<g data-legend-key="Danio"><path fill="#123456"/>'
+    + '<g data-legend-key="Danio" data-legend-name="&lt;i&gt;Danio rerio&lt;/i&gt; (zebrafish)"><path fill="#123456"/>'
     + '<text><tspan font-style="italic">Danio rerio</tspan><tspan> (zebrafish)</tspan></text></g>'
     + '<g data-legend-key="CDS"><path fill="#654321"/><text>CDS</text></g>'
     + '</g></g></svg>'
   ).documentElement;
-  // The fake DOM does not decode attribute entities; Python writes the name where it is not the key.
-  svg.querySelector('g[data-legend-key]').setAttribute('data-legend-name', '<i>Danio rerio</i> (zebrafish)');
   const empty = createEmptySvgMutationPlan(1).operationsByResult[0];
   const unchanged = reconcileMountedResult(svg, empty);
   assert.equal(unchanged.changed, false, 'a caption drawn as Python drew it is not rewritten');

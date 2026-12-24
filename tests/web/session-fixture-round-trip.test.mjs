@@ -21,7 +21,7 @@ import { File } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { evaluatePython, pythonLegacySessionUpgrader, validateWebConfigOverrides } from './helpers/python-evaluator.mjs';
 import { readSavedSession } from './helpers/session-documents.mjs';
@@ -38,7 +38,7 @@ globalThis.window = {
   DOMPurify: { sanitize: (value) => value }
 };
 globalThis.document = { createElement: () => ({ click: () => {} }), querySelector: () => null, documentElement: { setAttribute: () => {} } };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 globalThis.alert = () => {};
 // A Load prefetches the Worker's boot files unless the browser saves data; a node test fetches nothing.

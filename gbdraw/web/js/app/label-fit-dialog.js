@@ -300,8 +300,8 @@ export const createLabelFitDialog = ({
   );
 
   /**
-   * Waits for the row being computed (the Worker runs one call at a time; at
-   * most Python's row bound), then applies the choice.
+   * Waits for the row being computed (the Worker runs one call at a time, and
+   * a setting that has started runs to its end), then applies the choice.
    * @param {'apply' | 'cancel'} choice
    */
   const resolveLabelFitChoice = async (choice) => {
