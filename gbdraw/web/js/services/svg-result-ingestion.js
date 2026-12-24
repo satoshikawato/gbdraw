@@ -190,7 +190,7 @@ const text = (value) => String(value ?? '').trim();
  *   readonly Record<string, any>[]
  * > & {
  *   featureStrokes: readonly FeatureStrokeEdit[], legendStrokes: readonly LegendStrokeOperation[],
- *   legendOrder: readonly { captions: readonly string[] }[],
+ *   legendOrder: readonly import('../app/candidate-render.js').LegendOrderOperation[],
  *   callerTransforms: readonly SvgResultTransform[]
  * }} SvgMutationOperations
  */
