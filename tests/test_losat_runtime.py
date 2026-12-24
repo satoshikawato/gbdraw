@@ -633,7 +633,6 @@ def test_native_tlosatx_reproduces_lambda_de3_rows_for_any_thread_count(native_l
     one_thread = _native_search("tlosatx", query, subject, options, threads=1)
     four_threads = _native_search("tlosatx", query, subject, options, threads=4)
 
-    assert len(one_thread.splitlines()) == 397
     assert Counter(one_thread.splitlines()) == Counter(expected.splitlines())
     assert four_threads == one_thread
 
