@@ -2835,19 +2835,16 @@ for query_id in query:
 """
 
 
-def test_refresh_searches_a_protein_result_again_through_the_protein_planner(
+def _cli_protein_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """D-273: protein results of another LOSAT are searched again by the protein planner's replay, with the
-    LOSAT the Web app ships: its batch jobs (two records per side), its split rows, under the stored keys,
-    with the runtime record the shipped LOSAT writes. Under that same runtime, other rows are refused."""
-
-    import os
+) -> tuple[dict[str, Any], list[tuple[list[str], list[str]]], Path, dict[str, str]]:
+    """A Session's one drawing whose protein results an older LOSAT made (two 2-record files, batched), the
+    CLI planner's batch jobs, and the log and runtime record of a stub shipped LOSAT the refresh then runs."""
 
     import gbdraw.comparisons.losat_runtime as runtime_module
     from gbdraw.linear import linear_main
     from tests.test_losatp_source_batching import INPUTS, _fake_losat, _fasta_ids, _searches
-    from tools.refresh_gallery_sessions import _gallery_view, _search_stale_losat_results
+    from tools.refresh_gallery_sessions import _gallery_view
 
     for cache in ("_RUNTIME_VERSIONS", "_HELP_TEXTS", "_TASK_VALUES"):
         monkeypatch.setattr(runtime_module, cache, {})
@@ -2872,9 +2869,7 @@ def test_refresh_searches_a_protein_result_again_through_the_protein_planner(
     )
     session = _gallery_view(read_session_payload(prefix.with_suffix(".gbdraw")))[0]
     _reopen_for_publication(Path("protein.gbdraw"), session)
-    entries = session["losatCache"]["entries"]
-    stored = [(entry["key"], entry["text"]) for entry in entries]
-    assert any(entry.get("searchContext") for entry in entries)
+    assert any(entry.get("searchContext") for entry in session["losatCache"]["entries"])
 
     log = tmp_path / "shipped.jsonl"
     shipped = {"kind": "losat", "source": "wasm", "version": "0.2.0+stub", "program": "blastp"}
@@ -2885,6 +2880,23 @@ def test_refresh_searches_a_protein_result_again_through_the_protein_planner(
     monkeypatch.setattr(
         refresh_gallery_sessions_module, "_shipped_losat_executable", lambda directory: (stub, log), raising=False
     )
+    return session, planner_jobs, log, shipped
+
+
+def test_refresh_searches_a_protein_result_again_through_the_protein_planner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-273: protein results of another LOSAT are searched again by the protein planner's replay, with the
+    LOSAT the Web app ships: its batch jobs (two records per side), its split rows, under the stored keys,
+    with the runtime record the shipped LOSAT writes. Under that same runtime, other rows are refused."""
+
+    import os
+
+    from tools.refresh_gallery_sessions import _search_stale_losat_results
+
+    session, planner_jobs, log, shipped = _cli_protein_session(tmp_path, monkeypatch)
+    entries = session["losatCache"]["entries"]
+    stored = [(entry["key"], entry["text"]) for entry in entries]
     env = dict(os.environ)
     (tmp_path / "update").mkdir()
     assert _search_stale_losat_results(session, tmp_path / "update", env=env) == len(entries)
@@ -2905,6 +2917,62 @@ def test_refresh_searches_a_protein_result_again_through_the_protein_planner(
     (tmp_path / "same").mkdir()
     with pytest.raises(ValueError, match="than the same version stored"):
         _search_stale_losat_results(session, tmp_path / "same", env=env)
+
+
+def test_refresh_leaves_out_a_protein_result_no_plan_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """D-274: a stored protein result of another setting (other args beside the same pair), which no plan of
+    the Session looks up, is left out of the refreshed Session and printed; the plan's results are searched."""
+
+    import os
+
+    from tools.refresh_gallery_sessions import _search_stale_losat_results
+
+    session, _planner_jobs, _log, shipped = _cli_protein_session(tmp_path, monkeypatch)
+    entries = session["losatCache"]["entries"]
+    planned = [entry["key"] for entry in entries]
+    unread = {
+        **copy.deepcopy(entries[0]),
+        "key": f"{entries[0]['key']}-max-hsps",
+        "filename": "unread.losatp.tsv",
+        "args": ["--max-hsps-per-subject", "1", *entries[0]["args"]],
+    }
+    entries.append(unread)
+    (tmp_path / "update").mkdir()
+    assert _search_stale_losat_results(session, tmp_path / "update", env=dict(os.environ)) == len(planned)
+
+    assert [entry["key"] for entry in session["losatCache"]["entries"]] == planned
+    assert all(entry["runtime"] == shipped for entry in session["losatCache"]["entries"])
+    printed = [line for line in capsys.readouterr().out.splitlines() if line.startswith("left out")]
+    assert printed == [
+        f"left out LOSAT result {unread['key']} (unread.losatp.tsv, args {unread['args']}): no plan reads it"
+    ]
+
+
+def test_refresh_refuses_a_protein_result_the_plan_looks_up_but_does_not_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-274: a stored protein key the replay's plan looks up, but under which it stores no result, is
+    refused, never left out: which keys a plan reads comes from its lookups, not from the rows it returns."""
+
+    import os
+
+    from gbdraw.comparisons.losat_runtime import LosatRawCache
+    from tools.refresh_gallery_sessions import _search_stale_losat_results
+
+    session, *_ = _cli_protein_session(tmp_path, monkeypatch)
+    lost = session["losatCache"]["entries"][0]
+    store = LosatRawCache._store_entry
+
+    def store_all_but_lost(cache: LosatRawCache, key: str, entry: dict[str, object]) -> None:
+        if key != lost["key"]:
+            store(cache, key, entry)
+
+    monkeypatch.setattr(LosatRawCache, "_store_entry", store_all_but_lost)
+    (tmp_path / "update").mkdir()
+    with pytest.raises(ValueError, match=rf"looks up {re.escape(lost['filename'])} but stores no result under it"):
+        _search_stale_losat_results(session, tmp_path / "update", env=dict(os.environ))
 
 
 def test_the_shipped_losat_answers_the_protein_planner_as_a_losat_command_line(tmp_path: Path) -> None:
@@ -2968,6 +3036,11 @@ def test_refresh_takes_the_rows_of_a_losat_update(tmp_path: Path) -> None:
     name = re.escape(str(session["losatCache"]["entries"][0]["filename"]))
     with pytest.raises(ValueError, match=rf"for {name}, and the Session draws ring from the old rows"):
         _search_stale_losat_results(held, tmp_path / "held", env=env)
+    # A result stored without a runtime record names no version, never "None".
+    del held["losatCache"]["entries"][0]["runtime"]
+    (tmp_path / "held-unversioned").mkdir()
+    with pytest.raises(ValueError, match=rf"than the stored rows \(no LOSAT version recorded\) for {name}, and"):
+        _search_stale_losat_results(held, tmp_path / "held-unversioned", env=env)
 
     (tmp_path / "update").mkdir()
     assert _search_stale_losat_results(session, tmp_path / "update", env=env) == 2
