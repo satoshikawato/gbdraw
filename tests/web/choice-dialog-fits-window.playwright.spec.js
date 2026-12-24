@@ -46,8 +46,7 @@ const answerRow = (dialog) => dialog.evaluate((panel) => {
   const element = panel.querySelector(':scope > fieldset > div:last-of-type');
   const row = element && getComputedStyle(element).position === 'sticky' ? element.getBoundingClientRect() : null;
   return {
-    viewTop: view.top, rowTop: row ? row.top : view.bottom, rowCovers: row ? view.bottom - row.top : 0,
-    rowHeight: row ? row.height : 0,
+    viewTop: view.top, rowTop: row ? row.top : view.bottom, rowHeight: row ? row.height : 0,
     titleHeight: panel.querySelector('h2').getBoundingClientRect().height,
     paddingTop: parseFloat(style.scrollPaddingTop), paddingBottom: parseFloat(style.scrollPaddingBottom)
   };
@@ -472,6 +471,43 @@ test('an answer row taller than half the panel scrolls with the text, so every l
     await settledScrollTop(dialog);
     expect(await clearOfAnswerRow(dialog, answer), `Tab: answer ${n} in view`).toBe(true);
   }
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
+// OV-4504: the answer row's form follows the panel's height too. In a window 320 by 500 a question with a long text
+// fills the window, and the same four-button row covers less than half the panel and sticks; when the window becomes
+// 200 px tall (a window resized, a toolbar docked below), the panel shrinks while the row keeps its size, and the row
+// now scrolls with the text: every line and button can be shown, and the focused Cancel is brought back into view.
+test('a window made shorter lets the answer row scroll with the text, with the focused Cancel in view', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openApp(page);
+  await page.setViewportSize({ width: 320, height: 500 });
+  await askInPage(page, {
+    title: 'Every set you could add already has a row',
+    description: 'Each answer below changes the drawing in its own way, and this question explains how at length. '.repeat(4),
+    note: 'The file itself is not changed.',
+    actions: ['Choose a font file to load…', 'Use a font installed on this computer…', 'Load it with a built-in font']
+      .map((label, n) => ({ id: `answer-${n + 1}`, label, tone: 'secondary' }))
+  });
+  const dialog = page.locator('[data-choice-prompt] [role="dialog"]');
+  await expect(dialog).toBeVisible();
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(cancel).toBeFocused();
+  // The premise: at 500 px the text fills the window and the panel scrolls.
+  expect(await dialog.evaluate((panel) => panel.scrollHeight > panel.clientHeight), 'the panel scrolls at 500').toBe(true);
+  // At 500 px the row covers less than half the panel, so it sticks, and the focused Cancel is in reach.
+  const tall = await answerRowForm(dialog);
+  expect(tall, `the row sticks at 500: ${JSON.stringify(tall)}`).toMatchObject({ sticks: true, follows: true });
+  expect(await reachable(cancel), 'Cancel in reach at 500').toBe(true);
+  // Only the window's height changes: the row keeps its size, the panel's half falls below it.
+  await page.setViewportSize({ width: 320, height: 200 });
+  await expect.poll(() => answerRowForm(dialog), 'the row scrolls with the text at 200')
+    .toMatchObject({ sticks: false, follows: true });
+  expect((await answerRowForm(dialog)).height, 'the row keeps its height').toBeCloseTo(tall.height, 0);
+  await expect.poll(async () => (await unshown(dialog)).failed, 'every line and button can be shown at 200').toEqual([]);
+  await expect(cancel).toBeFocused();
+  await expect.poll(() => clearOfAnswerRow(dialog, cancel), 'the focused Cancel in view at 200').toBe(true);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 });
