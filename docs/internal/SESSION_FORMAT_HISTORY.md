@@ -554,13 +554,14 @@ No Session or request version changes, and no writer changes. `LOSAT_GENETIC_COD
 command line reads, 1–6, 9–16, 21–31 and 33 (NCBI's `blast_args.cpp` list; gc.prt's table 32 is refused there).
 gbdraw 0.14.5 and `main` admitted any positive integer as `record_gencodes` and the ring and Reference codes. For
 a stored code outside the list, `_validate_genetic_code` in `gbdraw/api/options.py` (CLI options and tables,
-Python API, and the CLI replay of a Session 27–30 by `gbdraw circular --session` or `gbdraw linear --session`,
-which runs its searches again: its recorded command, or for a GUI Session's rings the `--losat_gencode` and
-`--conservation_losat_gencode` that `gbdraw/session_io.py` builds) and `losatReadsGeneticCode` in
+Python API, and the CLI replay of a Session 27–30 by `gbdraw render --session`, `gbdraw circular --session` or
+`gbdraw linear --session`, which runs its searches again: its recorded command, or for a Circular GUI Session's
+rings the `--losat tlosatx`, `--losat_gencode` and `--conservation_losat_gencode` that `gbdraw/session_io.py`
+builds; a Linear GUI Session 27–30 builds no LOSATN or TLOSATX search there) and `losatReadsGeneticCode` in
 `gbdraw/web/js/services/linear-sources.js` (Web Generate) refuse it before any search, and the Web refusal comes
 before the stored-result lookup, whose cache key carries the code in the search args. The canonical request
-(`renderRequest`) holds no TLOSATX code, so `gbdraw render --session`, `render_session()`, and `--session` on a
-Session 31 or later run no search and draw the saved rows. Every code the current writers store is one `main`
+(`renderRequest`) holds no TLOSATX code, so on a Session 31 or later `gbdraw render --session`, `render_session()`,
+and `--session` run no search and draw the saved rows. Every code the current writers store is one `main`
 reads the same way, so the Session version stays. Tests: `tests/test_losat_genetic_codes.py`,
 `tests/web/losat-genetic-code.test.mjs`, and the Generate refusal in `tests/web/run-analysis-simple-path.test.mjs`,
 which seeds the stored result a code-32 search would reuse.
