@@ -5,23 +5,25 @@
 // error). A dropped folder adds its own files of the zone's kind, top level
 // only, in natural name order as a file manager shows them; its subfolders and
 // its files of another kind are skipped and counted for the zone's one notice
-// line, and names starting with `.` (`.DS_Store`) are skipped silently. The
-// items keep the drop's order, a folder's files at the folder's place. Vue-free;
-// the uploader in components.js calls it.
+// line, and names starting with `.` (`.DS_Store`) are skipped silently; a
+// folder file that cannot be read is counted apart (D-22). The items keep the
+// drop's order, a folder's files at the folder's place. Vue-free; the uploader
+// in components.js calls it.
 
 /**
- * One item of a drop: the browser's entry of a dropped file or folder
- * (`DataTransferItem.webkitGetAsEntry()`), or the File itself where the
- * browser gives no entry.
+ * One item of a drop: a dropped folder's entry (`DataTransferItem.webkitGetAsEntry()`), a dropped file's File, or
+ * the entry of a dropped file where the browser gives no File.
  * @typedef {FileSystemEntry | File} DroppedItem
  */
 /**
  * What a drop adds.
  * @typedef {object} DroppedFiles
  * @property {File[]} files The files to add, in drop order.
- * @property {number} skipped The subfolders and files of another kind in the dropped folders, and the dropped files
- *   and folder files that could not be read; not the names starting with `.`.
- * @property {number} emptyFolders The dropped folders that were read and add no file.
+ * @property {number} skipped The subfolders and files of another kind in the dropped folders; not the names starting
+ *   with `.`.
+ * @property {number} unreadFiles The files of the zone's kind in the dropped folders, and the dropped files given only
+ *   by their entry, that could not be read (D-22).
+ * @property {number} emptyFolders The dropped folders that were read and hold none of the zone's files.
  * @property {number} unreadFolders The dropped folders whose list could not be read; they add no file.
  */
 /**
@@ -40,8 +42,9 @@ const isFolderEntry = (item) => !(item instanceof File) && item.isDirectory;
 
 /**
  * The items of one drop, read while its handler runs (the browser empties the
- * list after it returns): each dropped file's or folder's entry, or its File
- * where the browser gives no entry (a file a script put in the drop); the
+ * list after it returns): each dropped folder's entry, and each dropped file's
+ * File, as a pick gives it, so a file that cannot be read shows as its File's
+ * read error (D-22); a file's entry only where the browser gives no File; the
  * drop's `files` where it lists no items. `holdsFolder` says whether a folder
  * is among them; without one the drop's `files` are its files, as read so far.
  * @param {DropTransfer} transfer
@@ -54,7 +57,7 @@ export const droppedItems = (transfer) => {
     for (const item of Array.from(transfer.items)) {
       if (item.kind !== 'file') continue;
       const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
-      const dropped = entry ?? item.getAsFile();
+      const dropped = entry?.isDirectory ? entry : (item.getAsFile() ?? entry);
       if (dropped) items.push(dropped);
     }
   } else items.push(...Array.from(transfer.files ?? []));
@@ -91,7 +94,7 @@ const folderEntries = async (folder) => {
  */
 export const filesOfDrop = async (dropped, accepts) => {
   /** @type {DroppedFiles} */
-  const result = { files: [], skipped: 0, emptyFolders: 0, unreadFolders: 0 };
+  const result = { files: [], skipped: 0, unreadFiles: 0, emptyFolders: 0, unreadFolders: 0 };
   for (const item of dropped) {
     if (item instanceof File) {
       result.files.push(item);
@@ -108,15 +111,15 @@ export const filesOfDrop = async (dropped, accepts) => {
       const kept = shown.filter((entry) => entry.isFile && accepts(entry.name))
         .sort((a, b) => compareNames(a.name, b.name));
       result.skipped += shown.length - kept.length;
+      if (kept.length === 0) result.emptyFolders += 1;
       const files = await Promise.all(kept.map((entry) => fileOfEntry(/** @type {FileSystemFileEntry} */ (entry))));
       const read = files.filter((file) => file !== null);
-      result.skipped += files.length - read.length;
-      if (read.length === 0) result.emptyFolders += 1;
+      result.unreadFiles += files.length - read.length;
       result.files.push(...read);
     } else {
       const file = await fileOfEntry(/** @type {FileSystemFileEntry} */ (item));
       if (file) result.files.push(file);
-      else result.skipped += 1;
+      else result.unreadFiles += 1;
     }
   }
   return result;

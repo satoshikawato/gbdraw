@@ -2798,11 +2798,11 @@
                                 @remove="circularFileCards.requestRemoval(card.uid)"
                             >
                             <div class="space-y-2 pt-1">
-                                <file-uploader v-if="inputType === 'gb'" :label="t('GenBank/DDBJ File')" data-circular-source-slot="gb" :model-value="card.source.gb" @update:model-value="uploadCircularSourceFile(card.uid, 'gb', $event)" file-kind="genbank" :inspection-failed="card.failed" :replace="true" accept=".gb,.gbk,.gbff,.genbank,.ddbj,.embl,.emb,.txt,text/plain,text/*,.gz,application/gzip"></file-uploader>
-                                <file-uploader v-else-if="inputType === 'fasta'" :label="t('FASTA File')" data-circular-source-slot="fasta" :model-value="card.source.fasta" @update:model-value="uploadCircularSourceFile(card.uid, 'fasta', $event)" file-kind="fasta" :inspection-failed="card.failed" :replace="true" accept=".fa,.fas,.fasta,.fna,.ffn,.txt,text/plain,text/*,.gz,application/gzip"></file-uploader>
+                                <file-uploader v-if="inputType === 'gb'" :label="t('GenBank/DDBJ File')" data-circular-source-slot="gb" :model-value="card.source.gb" @update:model-value="uploadCircularSourceFile(card.uid, 'gb', $event)" file-kind="genbank" :inspection-failed="card.failed" :replace="true" :accept="circularFileCards.slotAccept('gb')"></file-uploader>
+                                <file-uploader v-else-if="inputType === 'fasta'" :label="t('FASTA File')" data-circular-source-slot="fasta" :model-value="card.source.fasta" @update:model-value="uploadCircularSourceFile(card.uid, 'fasta', $event)" file-kind="fasta" :inspection-failed="card.failed" :replace="true" :accept="circularFileCards.slotAccept('fasta')"></file-uploader>
                                 <template v-else>
-                                    <file-uploader :label="t('GFF3 File')" data-circular-source-slot="gff" :model-value="card.source.gff" @update:model-value="uploadCircularSourceFile(card.uid, 'gff', $event)" file-kind="gff" :inspection-failed="card.failed" :replace="true" accept=".gff,.gff3,.txt,text/plain,text/*,.gz,application/gzip"></file-uploader>
-                                    <file-uploader :label="t('FASTA File')" data-circular-source-slot="fasta" :model-value="card.source.fasta" @update:model-value="uploadCircularSourceFile(card.uid, 'fasta', $event)" file-kind="fasta" :inspection-failed="card.failed" :replace="true" accept=".fa,.fas,.fasta,.fna,.ffn,.faa,.txt,text/plain,text/*,.gz,application/gzip"></file-uploader>
+                                    <file-uploader :label="t('GFF3 File')" data-circular-source-slot="gff" :model-value="card.source.gff" @update:model-value="uploadCircularSourceFile(card.uid, 'gff', $event)" file-kind="gff" :inspection-failed="card.failed" :replace="true" :accept="circularFileCards.slotAccept('gff')"></file-uploader>
+                                    <file-uploader :label="t('FASTA File')" data-circular-source-slot="fasta" :model-value="card.source.fasta" @update:model-value="uploadCircularSourceFile(card.uid, 'fasta', $event)" file-kind="fasta" :inspection-failed="card.failed" :replace="true" :accept="circularFileCards.slotAccept('fasta')"></file-uploader>
                                 </template>
                                 <p v-if="card.recordsLine" data-circular-file-records class="text-xs text-slate-500">{{ card.recordsLine }}</p>
                             </div>
@@ -3192,7 +3192,7 @@
                                 <file-uploader
                                     :label="t('GenBank / DDBJ File')"
                                     :test-id="`linear-genbank-${sourceIndex + 1}`"
-                                    accept=".gb,.gbk,.gbff,.genbank,.ddbj,.embl,.emb,.txt,text/plain,text/*,.gz,application/gzip"
+                                    :accept="linearFileCards.slotAccept('gb')"
                                     :model-value="source.sequence.gb"
                                     :inspection-failed="linearSourceInspectionFailed(source)"
                                     :request-clear="true"
@@ -3204,7 +3204,7 @@
                                 <file-uploader
                                     label="FASTA"
                                     :test-id="`linear-fasta-${sourceIndex + 1}`"
-                                    accept=".fa,.fas,.fasta,.fna,.ffn,.txt,text/plain,text/*,.gz,application/gzip"
+                                    :accept="linearFileCards.slotAccept('fasta')"
                                     :model-value="source.sequence.fasta"
                                     :inspection-failed="linearSourceInspectionFailed(source)"
                                     :request-clear="true"
@@ -3215,7 +3215,7 @@
                             <div v-else class="space-y-2 mb-2">
                                 <file-uploader
                                     label="GFF3"
-                                    accept=".gff,.gff3,.txt,text/plain,text/*,.gz,application/gzip"
+                                    :accept="linearFileCards.slotAccept('gff')"
                                     :model-value="source.sequence.gff"
                                     :inspection-failed="linearSourceInspectionFailed(source)"
                                     :request-clear="true"
@@ -3224,7 +3224,7 @@
                                 ></file-uploader>
                                 <file-uploader
                                     label="FASTA"
-                                    accept=".fa,.fas,.fasta,.fna,.ffn,.faa,.txt,text/plain,text/*,.gz,application/gzip"
+                                    :accept="linearFileCards.slotAccept('fasta')"
                                     :model-value="source.sequence.fasta"
                                     :inspection-failed="linearSourceInspectionFailed(source)"
                                     :request-clear="true"
@@ -10746,10 +10746,10 @@
 
 <!-- The File card shell of the Linear and the Circular input lists (app/file-card.js): it folds to its header line. -->
 <script type="text/x-template" id="file-card-template">
-    <section v-bind="dataOf('card')" v-file-card-fit class="file-card min-w-0 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm" :aria-label="label">
+    <section v-bind="dataOf('card')" v-file-card-fit="fitKey()" class="file-card min-w-0 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm" :aria-label="label">
     <details class="file-card-fold min-w-0" v-bind="dataOf('fold')" :open="!folded" @toggle="$emit('fold', !$event.currentTarget.open)">
         <summary class="min-w-0 text-[10px] font-semibold text-slate-500" :aria-label="t('File {n}: {line}', { n: index + 1, line: lineText() })" :aria-describedby="describedIds()">
-            <span class="shrink-0">{{ t('File {n}', { n: index + 1 }) }}</span>
+            <span class="shrink-0 tabular-nums">{{ t('File {n}', { n: index + 1 }) }}</span>
             <span class="file-card-fold-line">
                 <span class="file-card-fold-names">
                     <!-- The ready look only when every slot the card shows holds a file. Each name's start shortens

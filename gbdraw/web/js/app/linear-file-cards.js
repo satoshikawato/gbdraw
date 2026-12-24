@@ -10,7 +10,7 @@ import {
   groupLinearSourceRecords, isPristineLinearSource, linearCardInputComplete, setLinearSourceFolded
 } from '../services/linear-sources.js';
 import { t } from '../utils/i18n.js';
-import { fileCardFilesName, fileCardLineParts, shownAddFilesZone } from './file-card.js';
+import { fileCardFilesName, fileCardLineParts, shownAddFilesZone, slotAccept } from './file-card.js';
 /** @import { DiagramMode, DrawingState, LinearSeq } from '../state.js' */
 /** @import { InputSlot } from '../services/input-types.js' */
 /** @import { InputFileCandidate, InputFileRef } from '../services/history-files.js' */
@@ -102,7 +102,8 @@ export const createLinearFileCards = ({ shownDrawingOfMode, shownLinearSeqs, lin
 
 /**
  * The Add files zone below the shown Linear drawing's File cards: what it names, takes and offers, the drawing it
- * adds to, and the files of one pick, drop or Session-file choice as new Files. A new File that holds its input shows
+ * adds to, and the files of one pick, drop or Session-file choice as new Files; and each card slot's picker filter
+ * (`slotAccept`). A new File that holds its input shows
  * folded, as a loaded Session's (`foldLoadedLinearSources`); one still waiting for a file (a GFF3 without its FASTA)
  * shows open. The uploader keeps the zone at its viewport place after a pick, so the focus stays on it.
  * @param {LinearAddFilesPorts} ports
@@ -121,5 +122,5 @@ export const createLinearAddFiles = ({ shownDrawingOfMode, linearSourceGroups, l
       .forEach((source) => setLinearSourceFolded(linearFoldedSources, source.uid, true));
     return outcome;
   };
-  return { addZone, addTarget, addFiles };
+  return { addZone, addTarget, addFiles, slotAccept };
 };

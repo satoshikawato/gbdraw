@@ -11,7 +11,9 @@ import { circularSourceInputs } from '../services/input-types.js';
 import { formatRecordLength } from '../services/record-options.js';
 import { errorText } from '../utils/error-text.js';
 import { t, tm, tn } from '../utils/i18n.js';
-import { fileCardFilesName, fileCardLineParts, fileCardLineText, fileCardNeedLine, shownAddFilesZone } from './file-card.js';
+import {
+  fileCardFilesName, fileCardLineParts, fileCardLineText, fileCardNeedLine, shownAddFilesZone, slotAccept
+} from './file-card.js';
 import { RECORDS_NOT_INSPECTED_LABEL } from './linear-record-selector.js';
 /** @import { DiagramMode, DrawingState, SessionBusy } from '../state.js' */
 /** @import { CircularSource } from '../services/drawing/inputs.js' */
@@ -169,7 +171,7 @@ export const createCircularFileCards = ({
   };
 
   return {
-    addZone, addTarget, cards, isFolded, setFolded, addFiles, readError, waitingLine, recordPlace, removal, removalTarget,
-    removalName, requestRemoval, cancelRemoval, applyRemoval
+    addZone, addTarget, slotAccept, cards, isFolded, setFolded, addFiles, readError, waitingLine, recordPlace, removal,
+    removalTarget, removalName, requestRemoval, cancelRemoval, applyRemoval
   };
 };

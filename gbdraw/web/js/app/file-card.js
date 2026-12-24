@@ -6,9 +6,10 @@
 // (`addFilesZone`, `shownAddFilesZone`). Each
 // mode's list owner (app/linear-file-cards.js, app/circular-file-cards.js)
 // feeds the card a uid, place, line and state, and shows its own body in the
-// default slot; the shell writes nothing and emits the user's presses.
+// default slot; the shell writes nothing and emits the user's presses. The
+// picker filter of a card's slot (`slotAccept`) is the zone's rule for one slot.
 import { slotFileKinds } from '../services/drawing/inputs.js';
-import { inputTypeFileNames, inputTypeSlots, normalizeInputType } from '../services/input-types.js';
+import { SLOT_FILE_NAMES, inputTypeFileNames, inputTypeSlots, normalizeInputType } from '../services/input-types.js';
 import { linearCardFileFields } from '../services/linear-sources.js';
 import { t } from '../utils/i18n.js';
 /** @import { DiagramMode, DrawingState } from '../state.js' */
@@ -28,6 +29,15 @@ const FILE_SLOT_NAMES = Object.freeze({ gb: 'GenBank', gff: 'GFF3', fasta: 'FAST
  *   input type reads; a chosen one becomes a new File, also while the list has Files (D-07).
  */
 const COMMON_ACCEPT = '.txt,text/plain,text/*,.gz,application/gzip';
+/** @param {readonly string[]} fileNames @returns {string} a picker filter: the file names, then plain text or gzip */
+const acceptOf = (fileNames) => [...fileNames, COMMON_ACCEPT].join(',');
+/**
+ * The picker filter of a File card's slot (D-21): the slot's file names (`SLOT_FILE_NAMES`) and plain text or gzip,
+ * the zone's filter for that one slot. Each mode's list owner hands it to its cards' slot uploaders.
+ * @param {InputSlot} slot
+ * @returns {string}
+ */
+export const slotAccept = (slot) => acceptOf(SLOT_FILE_NAMES[slot]);
 /** @type {Readonly<Record<InputType, () => string>>} */
 const ADD_FILES_LABELS = Object.freeze({
   gb: () => t('GenBank/DDBJ files'), gff: () => t('GFF3 and FASTA files'), fasta: () => t('FASTA files')
@@ -37,15 +47,17 @@ export const addFilesZone = (inputType) => {
   const fileNames = inputTypeFileNames(inputType);
   return {
     label: ADD_FILES_LABELS[normalizeInputType(inputType)](),
-    accept: [...fileNames, COMMON_ACCEPT].join(','),
+    accept: acceptOf(fileNames),
     fileNames,
     fileKinds: slotFileKinds(inputTypeSlots(inputType))
   };
 };
 
 /**
- * The Add files zone of the shown drawing of a mode, and that drawing's id, the uploader's `target`: a dropped folder
- * read after another drawing shows adds nothing (D-14). Both lists' zones read it.
+ * The Add files zone of the shown drawing of a mode, and that drawing itself, the uploader's `target`: a dropped
+ * folder adds once it is read only if the drawing it was dropped on shows then (D-14). The drawing object is the
+ * drawing's identity for this: a Load or a new drawing makes another object, also under the same id, so a drop
+ * read after one adds nothing (D-19). Both lists' zones read it.
  * @param {(drawingMode: DiagramMode) => DrawingState | null} shownDrawingOfMode
  * @param {DiagramMode} drawingMode
  */
@@ -56,11 +68,8 @@ export const shownAddFilesZone = (shownDrawingOfMode, drawingMode) => {
     const drawing = shownDrawingOfMode(drawingMode);
     return addFilesZone(drawing ? drawing.inputType.value : 'gb');
   });
-  /** @type {{ readonly value: string }} */
-  const addTarget = computed(() => {
-    const drawing = shownDrawingOfMode(drawingMode);
-    return drawing ? drawing.id : '';
-  });
+  /** @type {{ readonly value: DrawingState | null }} */
+  const addTarget = computed(() => shownDrawingOfMode(drawingMode));
   return { addZone, addTarget };
 };
 
@@ -229,11 +238,14 @@ const fitFileCard = (card) => {
 /** @type {WeakMap<HTMLElement, { fit: () => void, stop: () => void }>} */
 const cardFits = new WeakMap();
 
-// `v-file-card-fit` on a File card lays out its folded header (`fitFileCard`)
-// once it mounts and each time the card updates (a new name, a fold), before
-// the browser paints it, and once per frame after the card, its names or its
-// chip change size for another reason (a pane that narrows, a mark beside the
-// names, a font that loads).
+// `v-file-card-fit="key"` on a File card lays out its folded header
+// (`fitFileCard`) once it mounts and each time its layout key (`fitKey`) changes
+// as the card updates (a new name, a fold), before the browser paints it, and
+// once per frame after the card, its names or its chip change size for another
+// reason (a pane that narrows, a mark beside the names, a font that loads). An
+// update that leaves the key as it was (a render of the app root re-renders
+// every card) lays out nothing (D-20).
+/** @typedef {{ value: string, oldValue?: string | null }} FitBinding */
 const fileCardFit = {
   /** @param {HTMLElement} card */
   mounted: (card) => {
@@ -259,8 +271,8 @@ const fileCardFit = {
     fit();
     cardFits.set(card, { fit, stop: () => { observer.disconnect(); if (frame) cancelAnimationFrame(frame); } });
   },
-  /** @param {HTMLElement} card */
-  updated: (card) => cardFits.get(card)?.fit(),
+  /** @param {HTMLElement} card @param {FitBinding} binding */
+  updated: (card, { value, oldValue }) => { if (value !== oldValue) cardFits.get(card)?.fit(); },
   /** @param {HTMLElement} card */
   unmounted: (card) => {
     cardFits.get(card)?.stop();
@@ -319,6 +331,9 @@ export const FileCard = {
     return {
       failedId,
       lineText: () => fileCardLineText(props.lineParts),
+      // What the folded header's layout depends on (`fileCardFit`): its label, names, fold, state and buttons.
+      fitKey: () => JSON.stringify([t('File {n}', { n: props.index + 1 }), props.lineParts, props.folded, props.ready,
+        props.failed, props.count > 1 || props.removable]),
       chipNames: () => props.lineParts.map((name) => ({ name, ...fileNameEnd(name) })),
       /** @param {string} part */
       dataOf: (part) => ({ [`data-${props.mode}-source-${part}`]: props.uid }),
