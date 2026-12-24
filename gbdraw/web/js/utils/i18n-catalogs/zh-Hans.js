@@ -1108,8 +1108,6 @@ export default Object.freeze({
   "Label fewer features: Blacklist or Whitelist under LABEL FILTERING.": "为更少的特征添加标签：使用“标签筛选”中的“黑名单”或“白名单”。",
   "Label of {name}": "{name}的标签",
   "Label overrides": "标签覆盖",
-  "Label text": "标签文本",
-  "Label visibility": "标签可见性",
   "Label visibility is On for a feature, but this diagram does not draw its label.": "某个特征的“标签可见性”为“开”，但此图谱不会绘制其标签。",
   "Label visibility: Default follows Show Labels and the label filters": "标签可见性：“默认”遵循“显示标签”和标签筛选条件",
   "Label whitelist": "标签白名单",

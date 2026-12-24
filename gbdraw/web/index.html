@@ -4177,10 +4177,10 @@
                                     :data-linear-unplaced-draft="unplaced.draft.id"
                                     class="min-w-0 rounded border border-amber-200 bg-amber-50 p-1.5 space-y-1.5"
                                 >
-                                    <legend :id="`linear-unplaced-draft-legend-${unplaced.draft.id}`" class="px-1 text-[9px] font-semibold text-amber-800">{{ t('Unplaced draft') }}</legend>
+                                    <legend :id="`linear-unplaced-draft-legend-${encodeURIComponent(unplaced.draft.id)}`" class="px-1 text-[9px] font-semibold text-amber-800">{{ t('Unplaced draft') }}</legend>
                                     <div class="grid min-w-0 grid-cols-1 gap-1 sm:grid-cols-2" data-comparison-focus="pair-row">
-                                        <select :value="unplaced.draft.queryUid" @change="setLinearComparisonEndpoint(unplaced.draft.id, 'queryUid', $event.target.value)" :id="`linear-unplaced-draft-from-${unplaced.draft.id}`" :aria-labelledby="`linear-unplaced-draft-legend-${unplaced.draft.id} linear-unplaced-draft-from-${unplaced.draft.id}`" :aria-label="t('From record for comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable"><template v-for="(seq, idx) in linearSeqs" :key="`q-${unplaced.draft.id}-${seq.uid}`"><option v-if="recordSelection.isDrawn('linear', seq.uid)" :value="seq.uid">{{ t('From #{n}', { n: linearRecordNumber(idx) }) }}</option></template></select>
-                                        <select :value="unplaced.draft.subjectUid" @change="setLinearComparisonEndpoint(unplaced.draft.id, 'subjectUid', $event.target.value)" :id="`linear-unplaced-draft-to-${unplaced.draft.id}`" :aria-labelledby="`linear-unplaced-draft-legend-${unplaced.draft.id} linear-unplaced-draft-to-${unplaced.draft.id}`" :aria-label="t('To record for comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable"><template v-for="(seq, idx) in linearSeqs" :key="`s-${unplaced.draft.id}-${seq.uid}`"><option v-if="recordSelection.isDrawn('linear', seq.uid)" :value="seq.uid">{{ t('To #{n}', { n: linearRecordNumber(idx) }) }}</option></template></select>
+                                        <select :value="unplaced.draft.queryUid" @change="setLinearComparisonEndpoint(unplaced.draft.id, 'queryUid', $event.target.value)" :id="`linear-unplaced-draft-from-${encodeURIComponent(unplaced.draft.id)}`" :aria-labelledby="`linear-unplaced-draft-legend-${encodeURIComponent(unplaced.draft.id)} linear-unplaced-draft-from-${encodeURIComponent(unplaced.draft.id)}`" :aria-label="t('From record for comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable"><template v-for="(seq, idx) in linearSeqs" :key="`q-${unplaced.draft.id}-${seq.uid}`"><option v-if="recordSelection.isDrawn('linear', seq.uid)" :value="seq.uid">{{ t('From #{n}', { n: linearRecordNumber(idx) }) }}</option></template></select>
+                                        <select :value="unplaced.draft.subjectUid" @change="setLinearComparisonEndpoint(unplaced.draft.id, 'subjectUid', $event.target.value)" :id="`linear-unplaced-draft-to-${encodeURIComponent(unplaced.draft.id)}`" :aria-labelledby="`linear-unplaced-draft-legend-${encodeURIComponent(unplaced.draft.id)} linear-unplaced-draft-to-${encodeURIComponent(unplaced.draft.id)}`" :aria-label="t('To record for comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable"><template v-for="(seq, idx) in linearSeqs" :key="`s-${unplaced.draft.id}-${seq.uid}`"><option v-if="recordSelection.isDrawn('linear', seq.uid)" :value="seq.uid">{{ t('To #{n}', { n: linearRecordNumber(idx) }) }}</option></template></select>
                                     </div>
                                     <ul class="space-y-0.5 text-[9px] leading-snug text-amber-800">
                                         <li v-for="issue in unplaced.issues" :key="`${unplaced.draft.id}-${issue.code}`">{{ tm(issue.message) }}</li>
@@ -7715,13 +7715,15 @@
                         </div>
                             </div>
                             <fieldset class="mt-3 min-w-0" data-feature-popup-label>
-                                <legend class="text-xs font-medium text-slate-500 mb-1">{{ t('Label') }}</legend>
+                                <legend id="feature-popup-label-legend" class="text-xs font-medium text-slate-500 mb-1">{{ t('Label') }}</legend>
                                 <div class="flex flex-wrap items-center gap-2">
                                     <input type="text"
+                                           id="feature-popup-label-text"
                                            v-model="clickedFeature.labelText"
                                            @keydown.enter.prevent="updateClickedFeatureLabelText"
                                            data-history-managed
-                                           :aria-label="t('Label text')"
+                                           aria-labelledby="feature-popup-label-legend feature-popup-label-text"
+                                           :aria-label="t('Text')"
                                            :disabled="!semanticMutationAvailable || (!clickedFeature.hasEditableLabel)"
                                            :placeholder="clickedFeature.hasEditableLabel ? t('Edit label text') : t('No editable label')"
                                            :class="[
@@ -7731,7 +7733,9 @@
                                                : 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
                                            ]">
                                     <select v-model="clickedFeature.labelVisibility"
-                                            :aria-label="t('Label visibility')"
+                                            id="feature-popup-label-visibility"
+                                            aria-labelledby="feature-popup-label-legend feature-popup-label-visibility"
+                                            :aria-label="t('Visibility')"
                                             :title="t('Label visibility: Default follows Show Labels and the label filters')"
                                             class="text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100" :disabled="!semanticMutationAvailable">
                                         <option value="default">{{ t('Default (Show Labels)') }}</option>
@@ -10245,7 +10249,7 @@
                                    :checked="regionDrawings.dialog.target === 'new'" @change="regionDrawings.setChoice({ target: 'new' })">
                             <span>{{ t('A new drawing') }}</span>
                         </label>
-                        <select id="region-drawing-mode" data-history-ignore data-region-drawing-mode class="rounded border p-1 text-xs" aria-labelledby="region-drawing-target-legend region-drawing-mode" :aria-label="t('mode of the new drawing')"
+                        <select id="region-drawing-mode" data-history-ignore data-region-drawing-mode class="rounded border p-1 text-xs" aria-labelledby="region-drawing-target-legend region-drawing-mode" :aria-label="t('Mode of the new drawing')"
                                 :disabled="regionDrawings.dialog.target !== 'new'"
                                 :value="regionDrawings.dialog.newMode ?? regionDrawings.dialog.mode ?? ''"
                                 @change="regionDrawings.setChoice({ newMode: $event.target.value })">
@@ -10262,7 +10266,7 @@
                                    @change="regionDrawings.setChoice({ target: regionDrawings.dialog.targets[0].id })">
                             <span :class="regionDrawings.dialog.targets.length ? '' : 'text-slate-400'">{{ t('An existing drawing') }}</span>
                         </label>
-                        <select id="region-drawing-existing" data-history-ignore data-region-drawing-existing class="rounded border p-1 text-xs" aria-labelledby="region-drawing-target-legend region-drawing-existing" :aria-label="t('existing drawing')"
+                        <select id="region-drawing-existing" data-history-ignore data-region-drawing-existing class="rounded border p-1 text-xs" aria-labelledby="region-drawing-target-legend region-drawing-existing" :aria-label="t('Existing drawing')"
                                 :disabled="regionDrawings.dialog.target === 'new'"
                                 :value="regionDrawings.dialog.target === 'new' ? (regionDrawings.dialog.targets[0]?.id ?? '') : regionDrawings.dialog.target"
                                 @change="regionDrawings.setChoice({ target: $event.target.value })">

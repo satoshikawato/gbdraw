@@ -383,8 +383,8 @@ test('Copy to an existing Linear drawing appends the records as one Undo step of
   await expect(dialog.locator('[data-region-drawing-target-new]')).toBeChecked();
   await expect(dialog.locator('[data-region-drawing-target-existing]'), 'no other drawing yet').toBeDisabled();
   await checkRecords(page, dialog, ['RECA']);
-  // The two menus of Copy to take the legend into their names (aria-labelledby): 'Copy to', then their own half.
-  await dialog.getByRole('combobox', { name: 'Copy to mode of the new drawing', exact: true }).selectOption('linear');
+  // The two menus of Copy to take the legend into their names (aria-labelledby): 'Copy to', then their own label.
+  await dialog.getByRole('combobox', { name: 'Copy to Mode of the new drawing', exact: true }).selectOption('linear');
   await expect.poll(() => regionStatus(page), { timeout: 180_000 }).toBe('derived');
   await dialog.locator('[data-region-drawing-create]').click();
   await expect(dialog).toHaveCount(0);
@@ -396,7 +396,7 @@ test('Copy to an existing Linear drawing appends the records as one Undo step of
   await expect.poll(async () => (await shownDrawing(page)).id).toBe(source);
   dialog = await openRegionDialog(page);
   await expect(dialog.locator('[data-region-drawing-target-existing]'), 'the last target').toBeChecked();
-  await expect(dialog.getByRole('combobox', { name: 'Copy to existing drawing', exact: true })).toHaveValue(target);
+  await expect(dialog.getByRole('combobox', { name: 'Copy to Existing drawing', exact: true })).toHaveValue(target);
   await checkRecords(page, dialog, ['RECA', 'RECB']);
   const already = dialog.locator('[data-region-drawing-already]');
   await expect(already).toContainText('RECA (whole record) is already in');

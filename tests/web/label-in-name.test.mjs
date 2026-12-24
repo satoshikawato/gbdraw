@@ -14,9 +14,11 @@
 // - for such a control with none of these: the legend of the nearest <fieldset> around it
 //   that has one shown (not `sr-only`), the only caption a speech-input user sees for it
 //   (the From and To selects of an unplaced comparison draft under 'Unplaced draft'). The
-//   legend is the one owner of its text: a control takes it into its name with
-//   aria-labelledby (the legend's id, then its own), never as a copy at the start of its
-//   own aria-label ('Unplaced draft: ...'), which a translation could word otherwise;
+//   legend is the one owner of its text: such a control's name references the legend with
+//   aria-labelledby, the legend's id first and its own after it ('Label', then 'Text'), and
+//   no own aria-label of it holds the legend's text as whole words in any form ('Label
+//   text', 'Copy to: ...', '... to copy to'), a copy that a translation could word
+//   otherwise than the legend;
 // - for such a control with none of these: its placeholder, the only text a speech-input
 //   user sees on it (W3C, Understanding 2.5.3: placeholder text may be a candidate for
 //   label in name), unless the page offers that text as a value of a field, as the text of
@@ -277,6 +279,12 @@ const legendOf = (control) => {
   }
   return null;
 };
+/** Whether a control's only shown caption is the legend around it: no <label> or caption of its own, no row caption. @param {HtmlNode} node */
+const captionedByLegend = (node) => {
+  if (isPressable(node) || !isControl(node) || labelsOf(node).length || rowCaptionOf(node)) return false;
+  const legend = legendOf(node);
+  return Boolean(legend && labelCaptions(legend).length);
+};
 /** The static texts an element shows, by the order of the rule above. @param {HtmlNode} node @returns {string[]} */
 const shownTexts = (node) => {
   if (isPressable(node)) return labelCaptions(node);
@@ -285,8 +293,7 @@ const shownTexts = (node) => {
   if (captions.length) return captions.flatMap(labelCaptions);
   const row = rowCaptionOf(node);
   if (row) return labelCaptions(row);
-  const legend = legendOf(node);
-  if (legend && labelCaptions(legend).length) return labelCaptions(legend);
+  if (captionedByLegend(node)) return labelCaptions(/** @type {HtmlNode} */ (legendOf(node)));
   const placeholder = placeholderOf(node);
   return placeholder === null ? [] : [placeholder];
 };
@@ -333,6 +340,11 @@ const comparable = (text) => text.toLowerCase().replace(/\{[^{}]*\}/g, '{}').rep
 // parenthesis ("Record gap ({unit})"; W3C: parenthetical text may be left out of the name), as `placeholderOf` reads one.
 /** @param {string} caption */
 const spoken = (caption) => comparable(caption).replace(/(?:\.\.\.|\u2026)$/u, '').replace(/\s*\([^()]*\)$/u, '');
+/** Whether a key holds a shown text as whole words, anywhere in it. @param {string} key @param {string} caption */
+const holdsWords = (key, caption) => {
+  const words = spoken(caption).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}])${words}(?![\\p{L}\\p{N}])`, 'u').test(comparable(key));
+};
 
 test('every element named with aria-label, :aria-label or aria-labelledby keeps each static text it may show in its name (label in name)', () => {
   const controls = all.filter((node) => node.attrs[':aria-label'] || node.attrs['aria-label']
@@ -340,12 +352,19 @@ test('every element named with aria-label, :aria-label or aria-labelledby keeps 
   const misses = [];
   let pairs = 0;
   for (const control of controls) {
-    // The legend is the one owner of its text: an own aria-label that starts with it ('Unplaced draft: ...') holds a
-    // second copy, which a translation can word otherwise than the legend; the name references the legend instead.
-    const legend = isControl(control) ? legendOf(control) : null;
-    for (const legendText of legend ? labelCaptions(legend) : []) {
-      for (const key of ownNameKeys(control)) {
-        if (comparable(key).startsWith(`${spoken(legendText)}:`)) misses.push(`line ${lineOf(control.at)}: "${key}" repeats its legend "${legendText}"; name it with aria-labelledby on the legend's id and its own`);
+    // A control whose only shown caption is its legend: the legend is the one owner of that text. The name references
+    // it, first, and the control itself after it; an own aria-label that holds the legend's text as whole words
+    // ('Label text' under 'Label') is a second copy, which a translation can word otherwise than the legend.
+    const legend = captionedByLegend(control) ? legendOf(control) : null;
+    if (legend) {
+      const labelledBy = labelledByOf(control);
+      if (!labelledBy || labelledBy[0] !== legend || !labelledBy.slice(1).includes(control)) {
+        misses.push(`line ${lineOf(control.at)}: its only shown caption is its legend; name it with aria-labelledby on the legend's id, then its own`);
+      }
+      for (const legendText of labelCaptions(legend)) {
+        for (const key of ownNameKeys(control)) {
+          if (holdsWords(key, legendText)) misses.push(`line ${lineOf(control.at)}: "${key}" repeats its legend "${legendText}"; its name takes the legend by aria-labelledby`);
+        }
       }
     }
     const captions = shownTexts(control);

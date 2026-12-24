@@ -1108,8 +1108,6 @@ export default Object.freeze({
   "Label fewer features: Blacklist or Whitelist under LABEL FILTERING.": "Gắn nhãn cho ít feature hơn: dùng “Danh sách chặn” hoặc “Danh sách cho phép” trong “Lọc nhãn”.",
   "Label of {name}": "Nhãn của {name}",
   "Label overrides": "Ghi đè nhãn",
-  "Label text": "Văn bản nhãn",
-  "Label visibility": "Trạng thái hiển thị nhãn",
   "Label visibility is On for a feature, but this diagram does not draw its label.": "“Trạng thái hiển thị nhãn” của một feature là “Bật”, nhưng sơ đồ này không vẽ nhãn của feature đó.",
   "Label visibility: Default follows Show Labels and the label filters": "Trạng thái hiển thị nhãn: “Mặc định” theo “Hiện nhãn” và các bộ lọc nhãn",
   "Label whitelist": "Danh sách cho phép nhãn",

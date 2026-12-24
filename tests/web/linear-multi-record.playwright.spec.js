@@ -1124,8 +1124,9 @@ test('Selected pairs focuses Add and repairs an unplaced draft in its boundary',
   await page.evaluate(({ queryUid, subjectUid }) => {
     const app = window.__GBDRAW_APP__;
     app.linearComparisonPlan.mode = 'selected';
+    // A Session may hold a draft id with spaces (it is only trimmed): the ids its name references stay one token each.
     app.linearComparisonPlan.edges.splice(0, app.linearComparisonPlan.edges.length, {
-      id: 'non-adjacent-browser-draft',
+      id: 'non-adjacent browser draft',
       queryUid,
       subjectUid,
       included: true,
@@ -1139,12 +1140,13 @@ test('Selected pairs focuses Add and repairs an unplaced draft in its boundary',
 
   await expect(linearComparisonPair(page, `${uidA}->${uidC}`)).toHaveCount(0);
   const unplacedDraft = page.locator(
-    '[data-linear-unplaced-draft="non-adjacent-browser-draft"]'
+    '[data-linear-unplaced-draft="non-adjacent browser draft"]'
   );
   await expect(unplacedDraft).toBeVisible();
   await expect(unplacedDraft).toContainText(/adjacent (display )?rows/i);
   await unplacedDraft.getByRole('combobox', {
-    name: 'Unplaced draft To record for comparison non-adjacent-browser-draft'
+    name: 'Unplaced draft To record for comparison non-adjacent browser draft',
+    exact: true
   }).selectOption(uidB);
 
   await expect(unplacedDraft).toHaveCount(0);

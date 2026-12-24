@@ -1108,8 +1108,6 @@ export default Object.freeze({
   "Label fewer features: Blacklist or Whitelist under LABEL FILTERING.": "Подписывайте меньше элементов: используйте черный список или белый список в разделе ФИЛЬТРАЦИЯ ПОДПИСЕЙ.",
   "Label of {name}": "Подпись: {name}",
   "Label overrides": "Переопределения подписей",
-  "Label text": "Текст подписи",
-  "Label visibility": "Видимость подписи",
   "Label visibility is On for a feature, but this diagram does not draw its label.": "Для элемента выбрано значение Вкл. параметра Видимость подписи, но эта диаграмма не отрисовывает его подпись.",
   "Label visibility: Default follows Show Labels and the label filters": "Видимость подписи: если выбрано По умолчанию, действуют параметр Показать подписи и фильтры подписей",
   "Label whitelist": "Белый список подписей",

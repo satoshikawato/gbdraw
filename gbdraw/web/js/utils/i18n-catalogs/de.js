@@ -1108,8 +1108,6 @@ export default Object.freeze({
   "Label fewer features: Blacklist or Whitelist under LABEL FILTERING.": "Beschriften Sie weniger Features: Sperrliste oder Zulassungsliste unter BESCHRIFTUNGSFILTER.",
   "Label of {name}": "Beschriftung von {name}",
   "Label overrides": "Überschreibungen von Beschriftungen",
-  "Label text": "Beschriftungstext",
-  "Label visibility": "Sichtbarkeit der Beschriftung",
   "Label visibility is On for a feature, but this diagram does not draw its label.": "Für ein Feature ist die Sichtbarkeit der Beschriftung auf „Ein“ gesetzt, aber dieses Diagramm zeichnet dessen Beschriftung nicht.",
   "Label visibility: Default follows Show Labels and the label filters": "Sichtbarkeit der Beschriftung: Bei „Standard“ richtet sich die Sichtbarkeit nach der Option „Beschriftungen anzeigen“ und den Beschriftungsfiltern",
   "Label whitelist": "Zulassungsliste für Beschriftungen",

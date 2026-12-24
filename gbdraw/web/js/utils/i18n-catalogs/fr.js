@@ -1108,8 +1108,6 @@ export default Object.freeze({
   "Label fewer features: Blacklist or Whitelist under LABEL FILTERING.": "Étiquetez moins d’éléments : « Liste noire » ou « Liste blanche » dans « FILTRAGE DES ÉTIQUETTES ».",
   "Label of {name}": "Étiquette de l’élément {name}",
   "Label overrides": "Remplacements d’étiquettes",
-  "Label text": "Texte de l’étiquette",
-  "Label visibility": "Visibilité de l’étiquette",
   "Label visibility is On for a feature, but this diagram does not draw its label.": "« Visibilité de l’étiquette » est réglée sur « Activé » pour un élément, mais ce diagramme ne trace pas son étiquette.",
   "Label visibility: Default follows Show Labels and the label filters": "Visibilité de l’étiquette : « Par défaut » suit « Afficher les étiquettes » et les filtres d’étiquettes",
   "Label whitelist": "Liste blanche des étiquettes",

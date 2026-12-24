@@ -1108,8 +1108,6 @@ export default Object.freeze({
   "Label fewer features: Blacklist or Whitelist under LABEL FILTERING.": "แสดงป้ายกำกับของฟีเจอร์ให้น้อยลง: ใช้ “บัญชีดำ” หรือ “บัญชีขาว” ใน “การกรองป้ายกำกับ”",
   "Label of {name}": "ป้ายกำกับของ {name}",
   "Label overrides": "การลบล้างป้ายกำกับ",
-  "Label text": "ข้อความป้ายกำกับ",
-  "Label visibility": "การมองเห็นป้ายกำกับ",
   "Label visibility is On for a feature, but this diagram does not draw its label.": "“การมองเห็นป้ายกำกับ” ของฟีเจอร์หนึ่งเป็น “เปิด” แต่แผนภาพนี้ไม่ได้วาดป้ายกำกับของฟีเจอร์นั้น",
   "Label visibility: Default follows Show Labels and the label filters": "การมองเห็นป้ายกำกับ: “ค่าเริ่มต้น” จะเป็นไปตาม “แสดงป้ายกำกับ” และตัวกรองป้ายกำกับ",
   "Label whitelist": "บัญชีขาวของป้ายกำกับ",

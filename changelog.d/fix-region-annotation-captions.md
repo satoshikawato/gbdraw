@@ -9,10 +9,12 @@
   Mark menu takes a line of its own, with Label below it, so a mark such as
   "Highlight (behind features)" shows whole in every language, and the
   Annotation lane field is as wide as its "Auto" hint in each language.
-- Fixed: Web app: the From and To menus of an unplaced comparison draft and
-  the drawing menus of the region copy dialog now have names that start with
-  the heading shown above them ("Unplaced draft", "Copy to"), so a
-  speech-input user who says that heading reaches them.
+- Fixed: Web app: the From and To menus of an unplaced comparison draft, the
+  drawing menus of the region copy dialog, and the label text field and Label
+  visibility menu of the feature popup now have names that start with the
+  heading shown above them ("Unplaced draft", "Copy to", "Label"), in each
+  language as that heading shows it, so a speech-input user who says that
+  heading reaches them.
 - Fixed: Web app: the Depth tracks summary of each Linear File card now has a
   name that starts with the text it shows ("No depth track attached",
   "2 depth tracks attached") and then names its File, so a speech-input user

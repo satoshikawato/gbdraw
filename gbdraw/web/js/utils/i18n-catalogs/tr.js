@@ -1108,8 +1108,6 @@ export default Object.freeze({
   "Label fewer features: Blacklist or Whitelist under LABEL FILTERING.": "Daha az özelliğe etiket koyun: ETİKET FİLTRELEME bölümünde Kara liste veya Beyaz liste kullanın.",
   "Label of {name}": "Etiket: {name}",
   "Label overrides": "Etiket geçersiz kılmaları",
-  "Label text": "Etiket metni",
-  "Label visibility": "Etiket görünürlüğü",
   "Label visibility is On for a feature, but this diagram does not draw its label.": "Bir özellik için Etiket görünürlüğü Açık, ancak bu diyagramda özelliğin etiketi çizilmiyor.",
   "Label visibility: Default follows Show Labels and the label filters": "Etiket görünürlüğü: Varsayılan seçeneği, Etiketleri göster ayarını ve etiket filtrelerini izler",
   "Label whitelist": "Etiket beyaz listesi",

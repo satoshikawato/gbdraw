@@ -1108,8 +1108,6 @@ export default Object.freeze({
   "Label fewer features: Blacklist or Whitelist under LABEL FILTERING.": "減少要加上標籤的特徵：使用「標籤篩選」中的「黑名單」或「白名單」。",
   "Label of {name}": "{name}的標籤",
   "Label overrides": "標籤覆寫",
-  "Label text": "標籤文字",
-  "Label visibility": "標籤可見性",
   "Label visibility is On for a feature, but this diagram does not draw its label.": "某個特徵的「標籤可見性」為「開」，但此圖譜不會繪製其標籤。",
   "Label visibility: Default follows Show Labels and the label filters": "標籤可見性：「預設」遵循「顯示標籤」和標籤篩選條件",
   "Label whitelist": "標籤白名單",

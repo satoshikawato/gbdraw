@@ -1108,8 +1108,6 @@ export default Object.freeze({
   "Label fewer features: Blacklist or Whitelist under LABEL FILTERING.": "Rotule menos features: use Lista de bloqueio ou Lista de permissões em Filtragem de rótulos.",
   "Label of {name}": "Rótulo de {name}",
   "Label overrides": "Substituições de rótulos",
-  "Label text": "Texto do rótulo",
-  "Label visibility": "Visibilidade do rótulo",
   "Label visibility is On for a feature, but this diagram does not draw its label.": "A Visibilidade do rótulo de uma feature está definida como Ativado, mas este diagrama não desenha esse rótulo.",
   "Label visibility: Default follows Show Labels and the label filters": "Visibilidade do rótulo: com Padrão, segue Mostrar rótulos e os filtros de rótulos",
   "Label whitelist": "Lista de permissões de rótulos",

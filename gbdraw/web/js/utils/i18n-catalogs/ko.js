@@ -1108,8 +1108,6 @@ export default Object.freeze({
   "Label fewer features: Blacklist or Whitelist under LABEL FILTERING.": "레이블을 표시할 feature를 줄이십시오: ‘레이블 필터링’의 ‘차단 목록’ 또는 ‘허용 목록’.",
   "Label of {name}": "{name} 레이블",
   "Label overrides": "레이블 재정의",
-  "Label text": "레이블 텍스트",
-  "Label visibility": "레이블 표시 여부",
   "Label visibility is On for a feature, but this diagram does not draw its label.": "feature의 ‘레이블 표시 여부’가 ‘켬’이지만 이 다이어그램에서는 해당 레이블을 그리지 않습니다.",
   "Label visibility: Default follows Show Labels and the label filters": "레이블 표시 여부: ‘기본값’은 ‘레이블 표시’와 레이블 필터를 따릅니다",
   "Label whitelist": "레이블 허용 목록",

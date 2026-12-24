@@ -1108,8 +1108,6 @@ export default Object.freeze({
   "Label fewer features: Blacklist or Whitelist under LABEL FILTERING.": "Beri label pada lebih sedikit fitur: Daftar blokir atau Daftar izin di PEMFILTERAN LABEL.",
   "Label of {name}": "Label {name}",
   "Label overrides": "Penimpaan label",
-  "Label text": "Teks label",
-  "Label visibility": "Visibilitas label",
   "Label visibility is On for a feature, but this diagram does not draw its label.": "Visibilitas label suatu fitur diatur ke Aktif, tetapi diagram ini tidak menggambar labelnya.",
   "Label visibility: Default follows Show Labels and the label filters": "Visibilitas label: opsi Default mengikuti Tampilkan label dan filter label",
   "Label whitelist": "Daftar izin label",

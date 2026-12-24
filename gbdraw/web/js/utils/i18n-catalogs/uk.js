@@ -1108,8 +1108,6 @@ export default Object.freeze({
   "Label fewer features: Blacklist or Whitelist under LABEL FILTERING.": "Підписуйте менше ознак: «Чорний список» або «Білий список» у розділі «ФІЛЬТРАЦІЯ ПІДПИСІВ».",
   "Label of {name}": "Підпис ознаки {name}",
   "Label overrides": "Перевизначення підписів",
-  "Label text": "Текст підпису",
-  "Label visibility": "Видимість підпису",
   "Label visibility is On for a feature, but this diagram does not draw its label.": "Для ознаки параметр «Видимість підпису» має значення «Увімкнено», але ця діаграма не малює її підпис.",
   "Label visibility: Default follows Show Labels and the label filters": "Видимість підпису: «Типово» відповідає параметру «Показати підписи» та фільтрам підписів",
   "Label whitelist": "Білий список підписів",

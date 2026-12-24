@@ -873,7 +873,10 @@ test('Label Not Shown Cancel applies nothing and returns focus to the label text
       return { overrides: JSON.stringify(app.featureOverrides), undo: window.__GBDRAW_HISTORY__.getUndoCount() };
     });
     expect(before, 'a feature without a drawn label').not.toBeNull();
-    const text = page.locator('.feature-popup input[placeholder="Edit label text"]');
+    // The legend Label names both of its controls (aria-labelledby): 'Label', then their own label.
+    const popup = page.locator('.feature-popup');
+    await expect(popup.getByRole('combobox', { name: 'Label Visibility', exact: true })).toHaveCount(1);
+    const text = popup.getByRole('textbox', { name: 'Label Text', exact: true });
     await text.fill('UNSHOWN_LABEL');
     await text.press('Enter');
     const dialog = page.getByRole('dialog', { name: 'Label Not Shown' });
