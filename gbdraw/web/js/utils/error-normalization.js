@@ -181,6 +181,7 @@ const REASONS = Object.freeze({
   ORIGIN_ORDER: 'Across the origin is ticked: give a Start greater than the End, or clear the box.',
   DISPLAY_START_BOUNDS: 'Use a display start between 1 and the record length.', CROP_START_CONFLICT: 'Choose a crop or an explicit display start.',
   REFERENCE_REQUIRED: 'Fill in the reference name on every row of the numeric series file.', REFERENCE_MISMATCH: 'Match depth references to the selected record.',
+  NO_ROWS: 'Choose a numeric series file that has data rows: this one has none.',
   WORKSPACE: 'Retry the operation.', OUT_OF_RANGE: 'Choose a record within the loaded range.',
   NO_MATCH: 'Choose an available record.', AMBIGUOUS: 'Use #<number> to distinguish records with the same ID.',
   SELECTOR_FORMAT: 'Use #<number> or a record ID.', SELECT_ONE: 'Select exactly one record.',

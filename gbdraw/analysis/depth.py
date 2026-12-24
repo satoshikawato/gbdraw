@@ -16,6 +16,8 @@ parsed form, :class:`DepthCoverage`.
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
 from os import PathLike, fspath
@@ -711,13 +713,61 @@ def _raise_first_failed_check(failed: set[str], *, bed: bool = False) -> None:
             raise ValidationError(message, diagnostic=_invalid_depth(reason))
 
 
-def _select_record_reference(record: SeqRecord, coverage: DepthCoverage) -> str:
-    """The reference of the depth rows a record draws: its own ID, else the file's only reference."""
+# The API tables a run converted, by the table object, with the table they hold (so its id names it the whole run).
+_RUN_TABLE_COVERAGES: ContextVar[dict[int, tuple[DataFrame, DepthCoverage]] | None] = ContextVar(
+    "gbdraw_run_table_coverages", default=None
+)
 
-    record_id = str(record.id)
+
+@contextmanager
+def depth_tables_converted_once() -> Iterator[None]:
+    """Within it, ``depth_coverage`` converts each API table once and hands every later reader that coverage: a run
+    (its figures, label fit passes and summary) or a call that reads several cells of one table. Within an outer one,
+    the outer's conversions are shared. A table is not changed during a run; the next run converts it again."""
+
+    if _RUN_TABLE_COVERAGES.get() is not None:
+        yield
+        return
+    token = _RUN_TABLE_COVERAGES.set({})
+    try:
+        yield
+    finally:
+        _RUN_TABLE_COVERAGES.reset(token)
+
+
+def depth_coverage(depth_table: DepthCoverage | DataFrame) -> DepthCoverage:
+    """The coverage of a parsed depth file (as it is) or of an API table (``_table_coverage``; once per table within
+    ``depth_tables_converted_once``)."""
+
+    if isinstance(depth_table, DepthCoverage):
+        return depth_table
+    converted = _RUN_TABLE_COVERAGES.get()
+    if converted is None:
+        return _table_coverage(depth_table)
+    held = converted.get(id(depth_table))
+    if held is None:
+        held = converted[id(depth_table)] = (depth_table, _table_coverage(depth_table))
+    return held[1]
+
+
+def record_depth_reference(record_id: str, coverage: DepthCoverage, input_record_ids: Iterable[str]) -> str | None:
+    """The reference of the depth rows record ``record_id`` draws, or None when the rows hold none of it.
+
+    A record draws the rows of its own ID. A record the rows do not name has none when they name another record of
+    the input (``input_record_ids``: every record of the input files, drawn or not): a file given for every record
+    covers only some of them, and a record never draws another's rows, whichever records are drawn. Otherwise it
+    draws the file's only reference (a reference named otherwise than the record), and a file of several references,
+    none of them a record of the input, is refused. A file without rows is refused for that.
+    """
+
+    references = list(coverage.depths)
+    if not references:
+        raise ValidationError("The depth file has no depth rows.", diagnostic=_invalid_depth("NO_ROWS"))
     if record_id in coverage.depths:
         return record_id
-    references = list(coverage.depths)
+    input_ids = set(input_record_ids)
+    if any(reference in input_ids for reference in references):
+        return None
     if len(references) == 1:
         return references[0]
     raise ValidationError(
@@ -962,6 +1012,8 @@ def depth_df(
     ``min_depth``..``max_depth``. A ``log_scale`` track refuses a negative
     value of the record's reference. Where a value is drawn on the track,
     linear or log scaled, is the drawers' (``_prepare_depth_plot_dataframe``).
+    The record draws the rows of ``record_depth_reference`` with itself as the input; which records of a figure have
+    no rows in a file shared by several (and so no cell) is the depth tracks' (``depth_tracks``).
     """
 
     if window <= 0:
@@ -972,13 +1024,16 @@ def depth_df(
         raise ValidationError(f"Depth agg must be one of {', '.join(DEPTH_AGGREGATIONS)}; got {agg!r}.")
     check_depth_range(min_depth, max_depth, log_scale=log_scale)
 
-    coverage_source = depth_table if isinstance(depth_table, DepthCoverage) else _table_coverage(depth_table)
+    coverage_source = depth_coverage(depth_table)
     record_len = len(record.seq)
     if record_len <= 0:
         return pd.DataFrame(columns=["position", "depth"])
 
     windows = sliding_windows(record, int(window), int(step), circular=circular)
-    reference = _select_record_reference(record, coverage_source)
+    record_id = str(record.id)
+    # A record that is its own input: its rows, else the file's only reference (never None then).
+    reference = record_depth_reference(record_id, coverage_source, (record_id,))
+    assert reference is not None
     depths = coverage_source.depths[reference]
     if log_scale:
         _refuse_negative_values(depths)
@@ -1016,9 +1071,12 @@ __all__ = [
     "check_depth_range",
     "checked_depth_file_format",
     "clear_depth_tsv_cache",
+    "depth_coverage",
     "depth_df",
     "depth_file_format_of_names",
+    "depth_tables_converted_once",
     "parse_depth_tsv",
     "read_cached_depth_coverage",
     "read_depth_tsv",
+    "record_depth_reference",
 ]

@@ -4355,6 +4355,69 @@ def test_circular_cli_grid_and_batch_sessions_save_crops_as_source_and_range(
         assert feature_hash.sub(b"f", replay) == feature_hash.sub(b"f", live)
 
 
+@pytest.mark.parametrize(
+    ("mode", "drawn", "file_kept", "written"),
+    [
+        # A Circular grid embeds only the records it draws (PD-OI-044 scenario revision 5).
+        ("circular", (2, 3), True, ["rec1", "rec2", "rec3"]),
+        ("linear", (2,), False, ["rec1", "rec2", "rec3"]),
+        # The Session holds every record of the file: as the file itself, or embedded.
+        ("circular", (1, 2, 3), False, None),
+        ("linear", (2,), True, None),
+    ],
+    ids=["grid-of-some", "file-gone", "all-embedded", "file-itself"],
+)
+def test_an_embedded_record_keeps_the_record_ids_of_its_file(
+    tmp_path: Path, mode: str, drawn: tuple[int, ...], file_kept: bool, written: list[str] | None
+) -> None:
+    """OV-4329: a record written without its file stores the ID of every record of the file (``sourceRecordIds``);
+    the decoder gives them to the request record and the planner keeps them on the record's origin, so a replay reads
+    the file's records as the input (``input_record_ids``), as the command did. A Session that holds every record of
+    the file writes none, and a request read from a Session writes them again as it read them."""
+
+    from gbdraw.api.options import CircularMultiRecordOptions
+    from gbdraw.api.record_planning import records_holding_their_sequences, resolve_record_inputs
+    from gbdraw.core.record_metadata import input_record_ids
+    from gbdraw.io.record_select import RecordSelector
+    from gbdraw.session_request_codec import decode_canonical_request, encode_canonical_request
+    from tests.utils.count_boundaries import record, write_genbank
+
+    three = write_genbank(tmp_path / "three.gb", [record(index, topology="linear") for index in (1, 2, 3)])
+    planned = records_holding_their_sequences(resolve_record_inputs(
+        [RecordInput(GenBankInputSource(str(three)), selector=RecordSelector(f"#{index}", None, index - 1))
+         for index in drawn],
+        gff_candidate_features=None, gff_keep_all_features=False,
+    ).records)
+    if not file_kept:
+        three.unlink()
+    records = tuple(RecordInput(InMemoryRecordSource(item)) for item in planned)
+    output = RenderOutputRequest(output_prefix="fig", output_directory=tmp_path)
+    request = (
+        CircularDiagramRequest(records=records, layout=CircularMultiRecordOptions(), output=output)
+        if mode == "circular" else LinearDiagramRequest(records=records, output=output)
+    )
+
+    def round_trip(request: CircularDiagramRequest | LinearDiagramRequest, folder: str) -> tuple[list[dict], object]:
+        encoded = encode_canonical_request(request)
+        (tmp_path / folder).mkdir()
+        paths = {}
+        for resource in encoded.resources:
+            paths[resource.resource_id] = tmp_path / folder / resource.resource_id
+            paths[resource.resource_id].write_bytes(
+                resource.content if resource.content is not None else Path(resource.source_path).read_bytes()
+            )
+        decoded = decode_canonical_request(encoded.payload, resource_paths=paths, output_directory=tmp_path)
+        return encoded.payload["records"], decoded
+
+    payloads, decoded = round_trip(request, "first")
+    assert [payload.get("sourceRecordIds") for payload in payloads] == [written] * len(payloads)
+    assert [item.source_record_ids for item in decoded.records] == [tuple(written or ())] * len(payloads)
+    replayed = resolve_record_inputs(decoded.records, gff_candidate_features=None, gff_keep_all_features=False)
+    assert input_record_ids(replayed.records) == ("rec1", "rec2", "rec3")
+    again, _decoded = round_trip(decoded, "second")
+    assert [payload.get("sourceRecordIds") for payload in again] == [written] * len(payloads)
+
+
 def test_circular_cli_one_record_session_is_a_single_drawing(tmp_path: Path) -> None:
     """One record drawn without --multi_record_canvas is saved as the Web saves a one-record drawing (OV-3297)."""
 

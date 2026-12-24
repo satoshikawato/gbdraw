@@ -20,12 +20,16 @@ from gbdraw.analysis.depth import (
     DepthCoverage,
     DepthFileFormat,
     check_depth_range,
+    depth_coverage,
     depth_df,
+    depth_tables_converted_once,
     parse_depth_tsv,
     read_cached_depth_coverage,
+    record_depth_reference,
 )
 from gbdraw.configurators import DepthConfigurator
 from gbdraw.core.numeric import ascii_float
+from gbdraw.core.record_metadata import input_record_ids
 from gbdraw.exceptions import GbdrawError, ValidationError
 from gbdraw.io.colors import browser_color_spelling, check_user_color
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
@@ -138,8 +142,6 @@ class DepthTrackData:
 
 
 DepthDfBuilder = Callable[..., DataFrame]
-# Record-major normalized specs a builder read once (``freeze_depth_tracks``).
-ResolvedDepthTracks = tuple[tuple[DepthTrackSpec, ...], ...]
 DepthTrack = TypeVar("DepthTrack", DepthTrackSpec, DepthTrackData, DepthLegendSource)
 
 
@@ -268,28 +270,58 @@ def _name_series(exc: GbdrawError, series_index: int) -> None:
         exc.diagnostic = {**exc.diagnostic, "seriesIndex": series_index}
 
 
-def _read_depth_series(path: str, series_index: int, file_format: DepthFileFormat = "auto") -> DepthCoverage:
-    """Read one logical series source; failures name the series, not the file."""
+@dataclass(frozen=True)
+class DepthRowsAbsent:
+    """A drawn record whose Depth source holds no rows of it: the track draws nothing for it (the null cell).
 
-    try:
-        return _read_depth_table(path, file_format)
-    except GbdrawError as exc:
-        _name_series(exc, series_index)
-        raise
+    ``source_name`` is the name the file was given as, or empty for a table handed in by the Python API.
+    """
+
+    record_index: int
+    track_index: int
+    source_name: str
+
+
+@dataclass(frozen=True)
+class DepthTrackCells:
+    """The record-major specs of the Depth tracks, the records whose sources hold no rows of them, and how many Depth
+    tracks the input has (``track_count``: its Depth inputs, whichever records hold rows of them). Every Circular track
+    stack of the run counts its Depth tracks by ``track_count``, so a track keeps its slot and its number in every
+    figure, and a record without rows of it leaves that slot empty."""
+
+    specs: list[list[DepthTrackSpec]]
+    rows_absent: tuple[DepthRowsAbsent, ...]
+    track_count: int
+
+
+@dataclass(frozen=True)
+class ResolvedDepthTracks:
+    """The cells a builder read once (``freeze_depth_tracks``): the record-major specs, frozen, and the input's Depth
+    track count (``DepthTrackCells.track_count``)."""
+
+    rows: tuple[tuple[DepthTrackSpec, ...], ...]
+    track_count: int
 
 
 def _tracks_from_logical_inputs(
     inputs: Sequence[DepthTrackInput],
     *,
     records: Sequence[SeqRecord],
-) -> list[list[DepthTrackSpec]]:
-    """Expand canonical logical tracks into sparse record-major specs."""
+    input_ids: Sequence[str],
+) -> DepthTrackCells:
+    """Expand canonical logical tracks into sparse record-major specs.
+
+    A record whose source holds no rows of it (``record_depth_reference`` over ``input_ids``) has no cell, as
+    a record the track gives no source: the null cell of the record-major matrix, which draws no Depth track. It is
+    named in ``rows_absent``, so the run can say why.
+    """
 
     from gbdraw.api.options import DepthTrackInput
 
     record_count = len(records)
     track_count = len(inputs)
     record_tracks: list[list[DepthTrackSpec]] = [[] for _ in range(record_count)]
+    rows_absent: list[DepthRowsAbsent] = []
     # A file read in two formats is two series.
     loaded_files: dict[tuple[str, DepthFileFormat], DepthCoverage] = {}
     track_ids = _default_depth_track_ids(track_count)
@@ -320,19 +352,31 @@ def _tracks_from_logical_inputs(
         for record_index, source_value in enumerate(source_values):
             if source_value is None:
                 continue
+            # The spec keeps an API table as given; ``depth_coverage`` converts it once per run
+            # (``depth_tables_converted_once``), for its references here and for ``depth_df`` later.
             table: DepthCoverage | DataFrame
-            if isinstance(source_value, DataFrame):
-                table = source_value
-            elif isinstance(source_value, (str, Path)):
-                file_key = (str(source_value), track.read_format)
-                if file_key not in loaded_files:
-                    loaded_files[file_key] = _read_depth_series(file_key[0], track_index, file_key[1])
-                table = loaded_files[file_key]
-            else:
-                raise ValidationError(
-                    f"depth_tracks[{track_index}].source[{record_index}] must be "
-                    "a path, DataFrame, or None."
-                )
+            coverage: DepthCoverage
+            try:
+                if isinstance(source_value, DataFrame):
+                    table, coverage = source_value, depth_coverage(source_value)
+                elif isinstance(source_value, (str, Path)):
+                    file_key = (str(source_value), track.read_format)
+                    if file_key not in loaded_files:
+                        loaded_files[file_key] = _read_depth_table(file_key[0], file_key[1])
+                    table = coverage = loaded_files[file_key]
+                else:
+                    raise ValidationError(
+                        f"depth_tracks[{track_index}].source[{record_index}] must be "
+                        "a path, DataFrame, or None."
+                    )
+                record = records[record_index]
+                if len(record.seq) > 0 and record_depth_reference(str(record.id), coverage, input_ids) is None:
+                    source_name = "" if isinstance(source_value, DataFrame) else track.file_name(source_value)
+                    rows_absent.append(DepthRowsAbsent(record_index, track_index, Path(source_name).name))
+                    continue
+            except GbdrawError as exc:
+                _name_series(exc, track_index)
+                raise
             record_tracks[record_index].append(
                 DepthTrackSpec(
                     id=track_ids[track_index],
@@ -354,7 +398,7 @@ def _tracks_from_logical_inputs(
                 )
             )
 
-    return record_tracks
+    return DepthTrackCells(record_tracks, tuple(rows_absent), track_count)
 
 
 class DepthInputs(Protocol):
@@ -520,14 +564,19 @@ def _matrix_tracks(
     return tuple(tracks)
 
 
-def normalize_depth_tracks(
+def depth_track_cells(
     records: Sequence[SeqRecord],
     given: DepthInputs,
     *,
     depth_track_heights: Sequence[float | str | None] | None = None,
-) -> list[list[DepthTrackSpec]] | None:
-    """The record-major depth track specs of the tracks ``given`` draws (``depth_track_inputs``); None when it has no
-    depth input."""
+) -> DepthTrackCells | None:
+    """The cells of the tracks ``given`` draws (``depth_track_inputs``): their record-major specs and the records their
+    sources hold no rows of; None when it has no depth input.
+
+    The records of their input files, drawn or not (``input_record_ids``: the origin the request planner keeps on each
+    record; a record without one is its own input), decide which records a shared file has no rows for
+    (``record_depth_reference``), whichever records are drawn.
+    """
 
     if not records:
         raise ValidationError("records is empty")
@@ -536,32 +585,35 @@ def normalize_depth_tracks(
         return None
     if not tracks:
         raise ValidationError("depth_tracks must include at least one logical depth track.")
-    return _tracks_from_logical_inputs(tracks, records=records)
+    with depth_tables_converted_once():
+        return _tracks_from_logical_inputs(
+            tracks,
+            records=records,
+            input_ids=input_record_ids(records),
+        )
 
 
-def freeze_depth_tracks(
-    record_tracks: Sequence[Sequence[DepthTrackSpec]] | None,
-) -> ResolvedDepthTracks | None:
-    """Normalized specs, frozen for assembly inputs (``_resolved_depth_tracks``).
+def freeze_depth_tracks(cells: DepthTrackCells | None) -> ResolvedDepthTracks | None:
+    """The record-major specs of ``cells`` (``depth_track_cells``), frozen for assembly inputs
+    (``_resolved_depth_tracks``), with the input's Depth track count.
 
     A builder that assembles a figure more than once reads each depth file
     once; on the Web its staged files are gone after the first assembly.
     """
 
-    if record_tracks is None:
+    if cells is None:
         return None
-    return tuple(tuple(row) for row in record_tracks)
+    return ResolvedDepthTracks(tuple(tuple(row) for row in cells.specs), cells.track_count)
 
 
 def thaw_depth_tracks(resolved: ResolvedDepthTracks | None) -> list[list[DepthTrackSpec]] | None:
     """The builder's resolved specs as an assembly reads them; None when it resolved none.
 
-    An assembly reads ``thaw_depth_tracks(inputs._resolved_depth_tracks) or
-    normalize_depth_tracks(...)``: a resolved value holds a row per record, so
-    it is never empty.
+    An assembly reads the cells its builder resolved, else ``freeze_depth_tracks(depth_track_cells(...))``: a
+    resolved value holds a row per record, so it is never empty.
     """
 
-    return None if resolved is None else [list(row) for row in resolved]
+    return None if resolved is None else [list(row) for row in resolved.rows]
 
 
 def index_depth_track_row(
@@ -898,10 +950,13 @@ __all__ = [
     "DepthTrackSpec",
     "SeriesBound",
     "DepthTrackStyle",
+    "DepthRowsAbsent",
+    "DepthTrackCells",
     "ResolvedDepthTracks",
     "build_depth_track_dataframes",
     "clone_depth_config",
     "depth_track_config",
+    "depth_track_cells",
     "depth_track_count",
     "depth_track_data_count",
     "depth_track_heights",
@@ -910,7 +965,6 @@ __all__ = [
     "depth_track_indices",
     "freeze_depth_tracks",
     "index_depth_track_row",
-    "normalize_depth_tracks",
     "representative_depth_tracks",
     "series_bound",
     "sync_depth_track_legend_entries",

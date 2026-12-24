@@ -576,7 +576,7 @@ _ASSEMBLERS = {
 }
 # What the builder's readers return, and so what every assembly receives.
 _FEATURE_INPUTS_READ = object()
-_DEPTH_SPECS_READ = object()
+_DEPTH_CELLS_READ = object()
 _DEPTH_TRACKS_READ = object()
 
 
@@ -601,18 +601,18 @@ def _capture_build(
         read.update(kwargs)
         return _FEATURE_INPUTS_READ
 
-    def fake_normalize_depth(_records, given, **kwargs):
+    def fake_depth_cells(_records, given, **kwargs):
         read.update({name: getattr(given, name, None) for name in ("depth_tracks", *DEPTH_COMPATIBILITY_FIELDS)})
         read.update(kwargs)
-        return _DEPTH_SPECS_READ
+        return _DEPTH_CELLS_READ
 
-    def fake_freeze_depth(specs):
-        assert specs is _DEPTH_SPECS_READ
+    def fake_freeze_depth(cells):
+        assert cells is _DEPTH_CELLS_READ
         return _DEPTH_TRACKS_READ
 
     monkeypatch.setattr(api_diagram_module, _ASSEMBLERS[builder_name], fake_assemble)
     monkeypatch.setattr(api_diagram_module, "_resolve_feature_render_inputs", fake_feature_inputs)
-    monkeypatch.setattr(api_diagram_module, "normalize_depth_tracks", fake_normalize_depth)
+    monkeypatch.setattr(api_diagram_module, "depth_track_cells", fake_depth_cells)
     monkeypatch.setattr(api_diagram_module, "freeze_depth_tracks", fake_freeze_depth)
     return assembled, read
 

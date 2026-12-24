@@ -70,6 +70,7 @@
  * @property {'exactly_one' | 'first' | 'all'} cardinality
  * @property {CanonicalRecordDisplayOptions} display
  * @property {CanonicalRecordWindow[]} windows
+ * @property {string[]} [sourceRecordIds]
  */
 /**
  * @typedef {object} CanonicalRequestOutput
