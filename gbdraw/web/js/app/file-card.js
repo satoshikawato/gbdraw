@@ -147,6 +147,127 @@ export const fileCardNeedLine = (inputType, slots, index) => {
     : t('{card} needs its files before the records can be inspected.', { card });
 };
 
+// One unit of the browsers' layout (1/64 px): a width within it counts as fitting.
+const LAYOUT_UNIT = 1 / 64;
+const WRAPPED = 'data-file-card-wrapped';
+const FOLDED_SUMMARY = ':scope > .file-card-fold:not([open]) > summary';
+
+/**
+ * The width a cut name's start keeps (D-17): its widest run of whole leading
+ * characters that fits its room with the ellipsis, and the ellipsis, so the
+ * end shows right after the ellipsis, with no room left between them. Null
+ * where the start is not cut (the name fits as it is) or where its room holds
+ * not even the ellipsis (the chip clips at its edge).
+ * @param {readonly number[]} prefixWidths The widths of the start's first 1, 2, … characters, as laid out.
+ * @param {number} ellipsis The ellipsis's width in the start's font.
+ * @param {number} room The width the chip's layout leaves the start.
+ * @returns {number | null}
+ */
+export const fittedStartWidth = (prefixWidths, ellipsis, room) => {
+  const whole = prefixWidths.length ? prefixWidths[prefixWidths.length - 1] : 0;
+  if (whole <= room + LAYOUT_UNIT || ellipsis > room + LAYOUT_UNIT) return null;
+  const kept = prefixWidths.filter((width) => width + ellipsis <= room + LAYOUT_UNIT);
+  return (kept.length ? kept[kept.length - 1] : 0) + ellipsis + LAYOUT_UNIT;
+};
+
+/** @param {Element} start A chip name's start (`.file-card-chip-start`), one text. @returns {number[]} */
+const prefixWidths = (start) => {
+  const text = start.firstChild;
+  if (!(text instanceof Text)) return [];
+  const range = document.createRange();
+  range.setStart(text, 0);
+  let offset = 0;
+  // By code point, as `fileNameEnd` splits the name.
+  return Array.from(text.data, (char) => {
+    offset += char.length;
+    range.setEnd(text, offset);
+    return range.getBoundingClientRect().width;
+  });
+};
+
+/**
+ * The ellipsis's width in the start's font, as laid out: a hidden probe in the
+ * start itself takes its font, and leaves before anything else reads the page.
+ * @param {Element} start
+ * @returns {number}
+ */
+const ellipsisWidth = (start) => {
+  const probe = document.createElement('span');
+  probe.textContent = '\u2026';
+  Object.assign(probe.style, { position: 'absolute', visibility: 'hidden' });
+  start.append(probe);
+  const width = probe.getBoundingClientRect().width;
+  probe.remove();
+  return width;
+};
+
+/**
+ * Lays out one card's folded header (D-17). Where its line would leave the
+ * names less than their flex basis (`.file-card-fold-names`, css/tailwind.input.css),
+ * the card takes `data-file-card-wrapped` and its buttons go to a second line
+ * of the header (OV-4588). Then each cut name's start takes its fitted width
+ * (`fittedStartWidth`). Each pass starts from the one-line layout and the
+ * starts' own widths, so the result does not depend on the last one.
+ * @param {HTMLElement} card
+ */
+const fitFileCard = (card) => {
+  /** @type {HTMLElement[]} */
+  const starts = Array.from(card.querySelectorAll(`${FOLDED_SUMMARY} .file-card-chip-start`));
+  card.removeAttribute(WRAPPED);
+  starts.forEach((start) => { start.style.maxWidth = ''; });
+  const names = card.querySelector(`${FOLDED_SUMMARY} .file-card-fold-names`);
+  if (!names || !names.getClientRects().length) return;
+  if (card.querySelector(':scope > .file-card-actions')
+      && names.getBoundingClientRect().width < parseFloat(getComputedStyle(names).flexBasis)) card.setAttribute(WRAPPED, '');
+  const rooms = starts.map((start) => start.getBoundingClientRect().width);
+  starts.forEach((start, index) => {
+    const width = fittedStartWidth(prefixWidths(start), ellipsisWidth(start), rooms[index]);
+    if (width !== null) start.style.maxWidth = `${width}px`;
+  });
+};
+
+/** @type {WeakMap<HTMLElement, { fit: () => void, stop: () => void }>} */
+const cardFits = new WeakMap();
+
+// `v-file-card-fit` on a File card lays out its folded header (`fitFileCard`)
+// once it mounts and each time the card updates (a new name, a fold), before
+// the browser paints it, and once per frame after the card, its names or its
+// chip change size for another reason (a pane that narrows, a mark beside the
+// names, a font that loads).
+const fileCardFit = {
+  /** @param {HTMLElement} card */
+  mounted: (card) => {
+    if (typeof ResizeObserver !== 'function') return;
+    /** @type {Set<Element>} */
+    const observed = new Set();
+    const observer = new ResizeObserver(() => schedule());
+    // Observe each element once: observing one again would report it again, every frame.
+    const observe = () => {
+      for (const element of observed) if (!element.isConnected) { observer.unobserve(element); observed.delete(element); }
+      for (const element of [card, ...card.querySelectorAll(':scope > .file-card-fold > summary :is(.file-card-fold-names, .file-card-chip)')]) {
+        if (!observed.has(element)) { observer.observe(element); observed.add(element); }
+      }
+    };
+    let frame = 0;
+    const fit = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      fitFileCard(card);
+      observe();
+    };
+    const schedule = () => { frame ||= requestAnimationFrame(fit); };
+    fit();
+    cardFits.set(card, { fit, stop: () => { observer.disconnect(); if (frame) cancelAnimationFrame(frame); } });
+  },
+  /** @param {HTMLElement} card */
+  updated: (card) => cardFits.get(card)?.fit(),
+  /** @param {HTMLElement} card */
+  unmounted: (card) => {
+    cardFits.get(card)?.stop();
+    cardFits.delete(card);
+  }
+};
+
 /**
  * The props of one card.
  * @typedef {object} FileCardProps
@@ -170,6 +291,7 @@ export const fileCardNeedLine = (inputType, slots, index) => {
 
 export const FileCard = {
   template: '#file-card-template',
+  directives: { fileCardFit },
   props: {
     mode: { type: String, required: true },
     uid: { type: String, required: true },

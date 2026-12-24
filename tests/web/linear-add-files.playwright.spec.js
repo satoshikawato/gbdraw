@@ -298,6 +298,9 @@ test('circular Add files: the zone offers this Session\'s files while cards show
 // D-16: a name that does not fit the folded header's file chip shortens at its start and keeps its end (the last
 // characters of the stem and the extension) whole, so Files whose names differ only at their end stay apart; the
 // header's accessible name and tooltip give the whole name. Both modes, through the one File card shell.
+// D-17: the end follows the start's ellipsis with no gap (the start is as wide as the whole characters it keeps and
+// the ellipsis), and where the header line would leave the names less than their room (`.file-card-fold-names`'s
+// flex basis), the header's buttons go to a second line (OV-4588), clear of the chip.
 const expectChipEnds = async (page, mode, names) => {
   const folded = cards(page, mode).locator(`[data-${mode}-source-fold]`);
   await expect(folded).toHaveCount(names.length, { timeout: 120_000 });
@@ -305,21 +308,49 @@ const expectChipEnds = async (page, mode, names) => {
     if (await fold.evaluate((details) => details.open)) await fold.locator(':scope > summary').click();
   }
   await expect.poll(() => folded.evaluateAll((all) => all.filter((details) => details.open).length)).toBe(0);
-  const chipsOf = () => cards(page, mode).evaluateAll((all) => all.map((card) => {
-    const chip = card.querySelector(':scope > details > summary .file-card-chip');
-    const end = chip?.querySelector('[data-file-name-end]');
-    const start = chip?.querySelector('[data-cut-text]');
-    const actions = card.querySelector('.file-card-actions');
-    return end && start && actions && {
-      end: end.textContent,
-      endWhole: end.scrollWidth <= end.clientWidth && end.getBoundingClientRect().right <= chip.getBoundingClientRect().right + 0.5,
-      clearOfButtons: chip.getBoundingClientRect().right <= actions.getBoundingClientRect().left + 0.5,
-      startCut: start.scrollWidth > start.clientWidth,
-      oneLine: card.querySelector(':scope > details > summary').getBoundingClientRect().height <= 40
+  const chipsOf = () => cards(page, mode).evaluateAll((all) => {
+    const chipGap = (start) => {
+      const text = start.firstChild;
+      const probe = Object.assign(document.createElement('span'), { textContent: '\u2026' });
+      Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre', font: getComputedStyle(start).font });
+      document.body.append(probe);
+      const ellipsis = probe.getBoundingClientRect().width;
+      probe.remove();
+      const box = start.getBoundingClientRect().width;
+      const range = document.createRange();
+      range.setStart(text, 0);
+      let kept = 0;
+      let offset = 0;
+      for (const char of text.data) {
+        offset += char.length;
+        range.setEnd(text, offset);
+        const width = range.getBoundingClientRect().width;
+        if (width + ellipsis > box + 1 / 64) break;
+        kept = width;
+      }
+      return box - kept - ellipsis;
     };
-  }));
-  const expected = (startCut) => names.map((name) => ({
-    end: name.slice(-8), endWhole: true, clearOfButtons: true, startCut, oneLine: true
+    const overlaps = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+    return all.map((card) => {
+      const chip = card.querySelector(':scope > details > summary .file-card-chip');
+      const end = chip?.querySelector('[data-file-name-end]');
+      const start = chip?.querySelector('[data-cut-text]');
+      const names = card.querySelector(':scope > details > summary .file-card-fold-names');
+      const actions = card.querySelector('.file-card-actions');
+      const startCut = start && start.scrollWidth > start.clientWidth;
+      return end && start && actions && {
+        end: end.textContent,
+        endWhole: end.scrollWidth <= end.clientWidth && end.getBoundingClientRect().right <= chip.getBoundingClientRect().right + 0.5,
+        noGap: !startCut || chipGap(start) < 0.5,
+        clearOfButtons: Array.from(actions.children).every((button) => !overlaps(chip.getBoundingClientRect(), button.getBoundingClientRect())),
+        roomKept: names.getBoundingClientRect().width >= parseFloat(getComputedStyle(names).flexBasis) - 0.5,
+        startCut,
+        oneLine: card.querySelector(':scope > details > summary').getBoundingClientRect().height <= 40
+      };
+    });
+  });
+  const expected = (startCut, oneLine = true) => names.map((name) => ({
+    end: name.slice(-8), endWhole: true, noGap: true, clearOfButtons: true, roomKept: true, startCut, oneLine
   }));
   // At the default viewport the three names do not fit: each shows its own end whole.
   await expect.poll(chipsOf, { message: `${mode}: each folded chip shows its name's end` }).toEqual(expected(true));
@@ -333,7 +364,14 @@ const expectChipEnds = async (page, mode, names) => {
   await page.evaluate(() => { window.__GBDRAW_APP__.sidebarWidth = 600; });
   await expect.poll(chipsOf, { message: `${mode}: a wide pane shows the whole names` }).toEqual(expected(false));
   await expect(cards(page, mode).locator(`[data-${mode}-source-fold] > summary .file-card-chip`)).toHaveText(names);
+  // The narrowest pane: the buttons go to a second line, so the chip keeps its room and shows its end (OV-4588).
+  await page.evaluate(() => { window.__GBDRAW_APP__.sidebarWidth = 240; });
+  // Whether a start is still cut there depends on the name; every other check holds for each.
+  const narrow = async () => (await chipsOf()).map(({ startCut, ...rest }) => rest);
+  await expect.poll(narrow, { message: `${mode}: a narrow pane puts the buttons on a second line` })
+    .toEqual(expected(true, false).map(({ startCut, ...rest }) => rest));
   await page.evaluate((value) => { window.__GBDRAW_APP__.sidebarWidth = value; }, paneWidth);
+  await expect.poll(chipsOf, { message: `${mode}: back at the default pane, one line again` }).toEqual(expected(true));
 };
 
 test('folded File headers keep the end of a long file name whole in both modes (D-16)', async ({ page }) => {
