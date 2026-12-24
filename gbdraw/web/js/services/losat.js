@@ -9,8 +9,8 @@ import { LOSAT_WASM_BUILD } from './losat-build.generated.js';
 import {
   compileLosatWasm,
   hasDirectLosatApi,
-  isLosatBuildChangedFailure,
   isLosatOwnFailure,
+  isLosatPageFailure,
   losatBuildChangedFailure,
   losatRunFailure,
   losatThreadedTrapFailure,
@@ -347,8 +347,9 @@ export const getLosatThreadingSupport = async ({
         { wasmModule }
       );
     })().catch((error) => {
-      // Another build's file is not a matter of threading: the run reports it (`isLosatBuildChangedFailure`).
-      if (isLosatBuildChangedFailure(error)) throw error;
+      // Another build's file, or a browser that cannot expand the files, is not a matter of threading: the run
+      // reports it (`isLosatPageFailure`).
+      if (isLosatPageFailure(error)) throw error;
       return buildThreadingStatus(
         'unavailable',
         // The argument is never falsy (`error || {...}`), so a model is returned, not null.
@@ -499,12 +500,12 @@ const failedRun = (job, data, fallback) => {
 
 /**
  * Whether a failure ends the run as it is, on every engine: LOSAT itself failed (`isLosatOwnFailure`), so the same
- * search fails the same way, or a file or worker of another LOSAT build refused it (`isLosatBuildChangedFailure`),
- * so no engine of this page runs until it is reloaded.
+ * search fails the same way, or no engine of this page can run (`isLosatPageFailure`): a file or worker of another
+ * LOSAT build refused it, or this browser cannot expand the stored files.
  * @param {unknown} error
  * @returns {boolean}
  */
-const endsLosatRun = (error) => isLosatOwnFailure(error) || isLosatBuildChangedFailure(error);
+const endsLosatRun = (error) => isLosatOwnFailure(error) || isLosatPageFailure(error);
 
 /**
  * The failure of a thread that reported a fault on its job's fault channel: LOSAT's trap (`losatTrapFailure`, OV-3327)
@@ -1154,7 +1155,7 @@ export const runLosatPairsParallel = async (jobs, options = {}) => {
         if (isAbortError(error, options.signal)) throw getAbortReason(options.signal);
         // Auto falls back for a failure of the threaded host only: LOSAT's own error exit would recur on the serial
         // engine, or the serial engine would refuse the task instead of showing LOSAT's report (OV-3289).
-        if (executionMode === 'threaded' || reportedLosatFailure(error) !== null || isLosatBuildChangedFailure(error)) throw error;
+        if (executionMode === 'threaded' || reportedLosatFailure(error) !== null || isLosatPageFailure(error)) throw error;
         // The argument is never falsy (`error || {...}`), so a model is returned, not null.
         const diagnostic = /** @type {UserFacingDiagnostic} */ (
           normalizeUserFacingError(error || { code: 'UNKNOWN' }, { operation: 'generate', stage: 'helper' })
@@ -1280,7 +1281,7 @@ export const runLosatJobsByFile = async (jobs, execute, { signal, status }, oper
     try {
       results.push(...await execute(job));
     } catch (error) {
-      if (signal.aborted || isLosatBuildChangedFailure(error)) throw error;
+      if (signal.aborted || isLosatPageFailure(error)) throw error;
       results.push({ ...job, text: '', error: errorText(normalizeCaughtError(error, { stage: 'losat', operation }).summaryParts) });
     }
   }

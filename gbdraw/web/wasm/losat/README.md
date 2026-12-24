@@ -48,7 +48,8 @@ The tool takes `wasm32-wasip1/release/losat.wasm` as `losat.wasm`, writes
 `tests/wasi_shared_memory.js guard` as `losat-threaded.wasm` (cargo's output is
 not guarded, and the tool stops when the guard is older than version 4 or guarded
 nothing), stores each module as gzip (level 9, no timestamp, so the same module
-gives the same file), deletes any uncompressed module left in this folder,
+gives the same file with the same zlib; `losat-build.json` records the stored
+file's sha256), deletes any uncompressed module left in this folder,
 copies that guard to `tools/losat/`, and rewrites `losat-build.json` and the
 generated module.
 
@@ -73,16 +74,18 @@ bytes as LOSAT's release asset `LOSAT-<version>-wasm32-wasip1-threads.tar.gz`,
 build with `CARGO_HOME=/home/runner/.cargo` (a fresh registry) in a checkout at
 `/home/runner/work/LOSAT/LOSAT`, for example by binding both paths with
 `bwrap`; `--remap-path-prefix` is not enough, because it changes the file name
-in the module's name section. The shipped `losat-threaded.wasm` of LOSAT 0.2.0
-(tag `v0.2.0`, commit `51cf52336a9f`) was built this way: before the guard its
-sha256 is the release's `unguarded_sha256`, and after it the module is the
-release asset's `losat.wasm` byte for byte, with the same guard record.
+in the module's name section. The shipped `losat-threaded.wasm` of the build
+`losat-build.json` records (its `commit` and `cargoVersion`) was built this way:
+before the guard its sha256 is the release's `unguarded_sha256`, and after it
+the module is the release asset's `losat.wasm` byte for byte, with the same
+guard record.
 
 Notes:
 
 - The Web app keeps `losat.wasm` as the serial fallback. It is a local build:
-  LOSAT publishes no artifact for it at this commit, so there is nothing to
-  compare it with. It reproduces from a fresh clone at CI's paths.
+  the release's `LOSAT-<version>-wasm32-wasip1.tar.gz` holds the command shape
+  (`_start`), not this reactor with its `losat_web_*` exports, so there is
+  nothing to compare it with. It reproduces from a fresh clone at CI's paths.
 - Threaded browser execution needs COOP/COEP response headers so that
   `SharedArrayBuffer` is available.
 - For threaded LOSAT, `-num_threads N` is N compute threads. The browser

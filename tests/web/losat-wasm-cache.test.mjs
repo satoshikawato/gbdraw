@@ -117,6 +117,32 @@ test('compileLosatWasm refuses a gzip file whose module is not the recorded one,
   assert.equal(compiled, 0);
 });
 
+// A browser without DecompressionStream('gzip') cannot run LOSAT (the stored files are gzip; the modules need Wasm
+// SIMD, which comes with it: Chrome 91 and Safari 16.4, and Firefox's module Workers come in 114, after it in 113). The
+// refusal names the browser; a reload, which LOSAT_BUILD_CHANGED asks for, never helps.
+test('compileLosatWasm refuses a gzip file this browser cannot expand with the browser message, not the reload one', async (t) => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'DecompressionStream');
+  delete globalThis.DecompressionStream;
+  t.after(() => Object.defineProperty(globalThis, 'DecompressionStream', descriptor));
+  const originalCompile = WebAssembly.compile;
+  let compiled = 0;
+  WebAssembly.compile = (bytes) => { compiled += 1; return originalCompile(bytes); };
+  t.after(() => { WebAssembly.compile = originalCompile; });
+  stubFetch(t, fetchShippedLosatWasm);
+  for (const file of ['losat.wasm', 'losat-threaded.wasm']) {
+    const refusal = await compileLosatWasm(`https://example.test/wasm/losat/${file}.gz`, file).then(
+      () => assert.fail(`${file} compiled`), (error) => error
+    );
+    assert.equal(refusal.code, 'LOSAT_BROWSER_UNSUPPORTED');
+    assert.equal(refusal.stage, 'losat');
+    const model = normalizeUserFacingError(refusal, { operation: 'generate' });
+    assert.equal(model.code, 'LOSAT_BROWSER_UNSUPPORTED');
+    assert.equal(model.summary, 'This browser cannot run the comparison search: it cannot decompress the gzip-compressed LOSAT files. Use a browser with gzip DecompressionStream support, such as a current Chrome, Edge, Firefox, or Safari.');
+    assert.deepEqual(model.actions, ['save-session']);
+  }
+  assert.equal(compiled, 0);
+});
+
 test('a changed LOSAT build tells the user to reload the page', () => {
   const model = normalizeUserFacingError(losatBuildChangedFailure('detail for the console'), { operation: 'generate' });
   assert.equal(model.code, 'LOSAT_BUILD_CHANGED');

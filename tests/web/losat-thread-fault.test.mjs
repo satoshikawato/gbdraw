@@ -396,6 +396,21 @@ test('automatic threaded LOSAT falls back to serial execution after its trap ret
   assert.ok(sent.every((message) => message.losatBuild === losatBuild));
 });
 
+// A browser that cannot expand the stored LOSAT files ends the run with its browser message on every engine, before
+// any LOSAT worker starts: without the serial fallback of Auto, the sequential run, or Threaded's threading refusal.
+for (const executionMode of ['auto', 'threaded', 'serial']) {
+  test(`${executionMode} LOSAT stops with the browser message where DecompressionStream is missing`, async (t) => {
+    restoreGlobalsAfter(t, ['DecompressionStream']);
+    const { owner, workers } = await setupPage(t);
+    delete globalThis.DecompressionStream;
+    await assert.rejects(
+      settleWithin(owner.runLosatPairsParallel([job], { ...options, executionMode }), 5000, 'LOSAT run'),
+      (error) => error.code === 'LOSAT_BROWSER_UNSUPPORTED' && error.stage === 'losat'
+    );
+    assert.equal(workers.length, 0);
+  });
+}
+
 // OV-2440: a worker of another LOSAT build ends the run with the reload message on every engine, without the serial
 // fallback of Auto or the page's own sequential run.
 for (const executionMode of ['auto', 'threaded', 'serial']) {
