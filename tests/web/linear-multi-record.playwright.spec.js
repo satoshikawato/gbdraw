@@ -10,7 +10,7 @@ const { CURRENT_REQUEST_SCHEMA, answerLoadRepairs, answerSessionTitle, openApp, 
 const { generate: generateFromButton } = require('./helpers/mode-transition.cjs');
 const { savedDrawing, shownSavedDrawing } = require('./helpers/saved-session.cjs');
 const { readSessionFile } = require('./helpers/session-file.cjs');
-const { addBlankLinearFiles } = require('./helpers/linear-inputs.cjs');
+const { addBlankLinearFiles, linearFileAdd } = require('./helpers/linear-inputs.cjs');
 const sessionDocuments = () => import(require('node:url').pathToFileURL(require('node:path').join(__dirname, 'helpers/session-documents.mjs')).href);
 
 const repoRoot = resolve(process.env.GBDRAW_REPO || process.cwd());
@@ -981,7 +981,7 @@ test('Linear records precede comparison pairs in DOM and keyboard order at narro
       ?.dataset.linearRecordCard || ''
   }))).toMatchObject({ edgeKey: '' });
 
-  await page.getByRole('button', { name: 'Add sequence' }).last().focus();
+  await page.locator('[data-linear-file-add]').getByRole('button').first().focus();
   const focusTrail = [];
   for (let step = 0; step < 5; step += 1) {
     await page.keyboard.press('Tab');
@@ -1659,8 +1659,11 @@ test('Automatic Linear per-record rows survive fresh Load with contiguous biolog
   };
   await chooseSource(0);
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.length)).toBe(2);
-  await page.getByRole('button', { name: 'Add sequence' }).first().click();
-  await chooseSource(1);
+  await linearFileAdd(page).setInputFiles({
+    name: sources[1].name,
+    mimeType: 'text/plain',
+    buffer: Buffer.from(sources[1].content)
+  });
   await expect.poll(() => page.evaluate(() => (
     window.__GBDRAW_APP__.linearSeqs.map((sequence) => (
       window.__GBDRAW_APP__.linearRecordOptions(sequence).length
@@ -2274,7 +2277,7 @@ test('BGC Gallery Session: edge-owned raw LOSAT cache, the File name disclosure 
     });
 
     // Remove the last File through its controls.
-    const removeLast = page.getByRole('button', { name: 'Remove last sequence', exact: true });
+    const removeLast = page.getByRole('button', { name: 'Remove File 5', exact: true });
     await reveal(removeLast);
     await removeLast.click();
     const dialog = page.locator('[data-linear-source-removal-dialog]');
@@ -3991,15 +3994,17 @@ test('Replace on a loaded whole multi-record card splits it on Generate and sear
 test('@comparison-contract source order survives pending multi-record discovery', async ({ page }) => {
   await openApp(page, { waitForPalette: false });
   await showDrawing(page, { kind: 'linear' });
-  await page.evaluate(async ({ readyText, delayedText }) => {
+  await page.evaluate(async ({ readyText }) => {
     const app = window.__GBDRAW_APP__;
     app.setLinearInputType('gb');
     app.setLinearSeqPrimaryFile(0, 'gb', new File([readyText], 'ready.gbff', {
       type: 'text/plain', lastModified: 1
     }));
     await app.refreshLinearRecordSelectors();
-    app.addLinearSeq();
-
+  }, { readyText: makeDerivedOptionGenbank('Ready') });
+  await addBlankLinearFiles(page, 1);
+  await page.evaluate(async ({ delayedText }) => {
+    const app = window.__GBDRAW_APP__;
     const delayedBytes = new TextEncoder().encode(delayedText).buffer;
     const delayedFile = new File([delayedText], 'delayed.gbff', {
       type: 'text/plain', lastModified: 2
@@ -4009,10 +4014,7 @@ test('@comparison-contract source order survives pending multi-record discovery'
     });
     app.setLinearSeqPrimaryFile(app.linearSeqs.length - 1, 'gb', delayedFile);
     window.__GBDRAW_DELAYED_DISCOVERY__ = app.refreshLinearRecordSelectors();
-  }, {
-    readyText: makeDerivedOptionGenbank('Ready'),
-    delayedText: makeDerivedOptionGenbank('DelayedA') + makeDerivedOptionGenbank('DelayedB')
-  });
+  }, { delayedText: makeDerivedOptionGenbank('DelayedA') + makeDerivedOptionGenbank('DelayedB') });
 
   await page.getByRole('button', { name: 'Move File 2 up' }).click();
   await expect(page.locator('[data-linear-source-card]').first()).toContainText('delayed.gbff');
