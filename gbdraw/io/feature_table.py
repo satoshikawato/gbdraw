@@ -3,10 +3,11 @@
 A ``FeatureTable`` holds one row per feature in file order: the feature type
 (an index into the record's type names), the location as columns of parts
 (positions, strand, position kinds, operator), and where the feature's text
-starts and ends in the input (its block). It keeps no qualifiers and no
-``SeqFeature`` objects: ``seq_feature(table, row)`` builds the feature of a row
-when asked, its location from the columns and its qualifiers from the block,
-which a ``FeatureBlockSource`` reads again.
+starts and ends in the input (its block, which a ``FeatureBlockSource`` reads
+again). A flat-file region's table keeps no qualifiers and no ``SeqFeature``
+objects: its record holds the features. A table built from a caller's features
+(``from_seq_features``) keeps their qualifiers, and ``seq_feature(table, row)``
+builds the feature of a row from it.
 
 Biopython reads every part of the text: its own feature-table loop
 (``InsdcScanner.parse_features``) splits the region into features, its
@@ -28,7 +29,6 @@ from __future__ import annotations
 
 import copy
 import operator
-import warnings
 from array import array
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -43,7 +43,6 @@ from Bio.SeqFeature import AfterPosition, BeforePosition, CompoundLocation, Exac
 from Bio.SeqRecord import SeqRecord
 from numpy.typing import NDArray
 
-from gbdraw.exceptions import ParseError
 from gbdraw.io.input_text import FlatFileFormat, canonical_feature_type
 
 __all__ = [
@@ -85,15 +84,14 @@ class RegionPiece(NamedTuple):
 
     lines: list[str]  # decoded, line ends as ``\\n``, tab layout repaired
     starts: list[int]  # where each line starts in the input, in bytes, then where the last one ends
-    repair: list[bool]  # GenBank: the tab repair was on as each line was read (an unindented line turns it off)
 
 
 class FeatureBlockSource(Protocol):
     """Reads a feature's block (its key line to its last continuation line) again, as the region gave it."""
 
-    def feature_block(self, offset: int, size: int, *, repair: bool) -> Iterable[RegionPiece]:
-        """The lines of the input bytes ``offset`` to ``offset + size``, decoded and repaired as the region was, the
-        GenBank tab repair starting ``on`` when ``repair`` is true."""
+    def feature_block(self, offset: int, size: int) -> Iterable[RegionPiece]:
+        """The lines of the input bytes ``offset`` to ``offset + size``, decoded, with the feature table's tab
+        repair on from the first line."""
         ...
 
 
@@ -124,13 +122,11 @@ class FeatureTable:
     part_strand: NDArray[np.int8]  # per part: 1, -1, 0, or 2 for None
     part_flags: NDArray[np.uint8]  # per part: start kind | end kind << 2 (exact 0, before 1, after 2, other 3)
     operator: NDArray[np.uint8]  # per row: single 0, join 1, order 2, other 3
-    parent: NDArray[np.int32]  # per row: the parent row, -1 for none (always -1 for GenBank and EMBL)
     block_offset: NDArray[np.int64]  # per row: where the feature's text starts in the input, -1 for none
     block_size: NDArray[np.uint32]  # per row: its length in bytes
     rare: Mapping[int, Location]  # rows whose location the columns cannot rebuild: Biopython's object
-    repair_off: frozenset[int]  # GenBank rows whose block starts while the tab repair is off
     ids: tuple[str, ...] | None  # feature ids of tables built from features; None: Biopython's default id
-    qualifiers: tuple[Qualifiers, ...] | None  # qualifiers of tables built from features; None: read from blocks
+    qualifiers: tuple[Qualifiers, ...] | None  # qualifiers of tables built from features; None: a flat-file region's
     fmt: FlatFileFormat | None
     source: FeatureBlockSource | None
 
@@ -180,18 +176,14 @@ class _Columns:
         self.block_offset = array("q")
         self.block_size = array("I")
         self.rare: dict[int, Location] = {}
-        self.repair_off: list[int] = []
 
-    def add(self, type_name: str, location: Location | None, block_offset: int = -1, block_size: int = 0,
-            *, repair: bool = True) -> None:
+    def add(self, type_name: str, location: Location | None, block_offset: int = -1, block_size: int = 0) -> None:
         """Write one row: the one place a location becomes columns."""
 
         row = len(self.operator)
         self.type_index.append(self.type_names.setdefault(type_name, len(self.type_names)))
         self.block_offset.append(block_offset)
         self.block_size.append(block_size)
-        if not repair:
-            self.repair_off.append(row)
         if location is None:
             self.operator.append(0)
             self.first_part.append(len(self.part_start))
@@ -219,7 +211,6 @@ class _Columns:
 
     def finish(self, *, ids: tuple[str, ...] | None, qualifiers: tuple[Qualifiers, ...] | None,
                fmt: FlatFileFormat | None, source: FeatureBlockSource | None) -> FeatureTable:
-        rows = len(self.operator)
         type_dtype = np.uint16 if len(self.type_names) <= 2**16 else np.uint32
         return FeatureTable(
             types=tuple(self.type_names),
@@ -230,11 +221,9 @@ class _Columns:
             part_strand=_frozen(np.frombuffer(self.part_strand, dtype=np.int8)),
             part_flags=_frozen(np.frombuffer(self.part_flags, dtype=np.uint8)),
             operator=_frozen(np.frombuffer(self.operator, dtype=np.uint8)),
-            parent=_frozen(np.full(rows, -1, dtype=np.int32)),
             block_offset=_frozen(np.frombuffer(self.block_offset, dtype=np.int64)),
             block_size=_frozen(np.frombuffer(self.block_size, dtype=np.uint32)),
             rare=MappingProxyType(self.rare),
-            repair_off=frozenset(self.repair_off),
             ids=ids,
             qualifiers=qualifiers,
             fmt=fmt,
@@ -269,7 +258,6 @@ class _Block(NamedTuple):
 
     offset: int  # its first byte
     size: int  # its length, in bytes
-    repair: bool  # the repair state its first line was read in (``RegionPiece.repair``)
 
 
 FeatureSink = Callable[[str, str, ParsedQualifiers, _Block], None]
@@ -288,10 +276,9 @@ class _RegionHandle:
         self._lines: Iterator[str] = iter(("\n",))  # the current piece's lines (first the blank line)
         self._base = -1  # the region's number of the current piece's first line
         self._count = 1  # the current piece's number of lines
-        # Where the lines from the first one no block has taken yet start in the input, then where the last read ends,
-        # and the repair state each was read in; ``_first`` is the region's number of the first of them.
+        # Where the lines from the first one no block has taken yet start in the input, then where the last read
+        # ends; ``_first`` is the region's number of the first of them.
         self._starts: list[int] = [0]
-        self._repair: list[bool] = []
         self._first = 0
         self._next = 0  # the region's number of the line after the last block taken
         self.ended = False
@@ -305,10 +292,9 @@ class _RegionHandle:
             if not piece.lines:
                 continue
             taken = self._next - self._first
-            del self._starts[:taken], self._repair[:taken]
+            del self._starts[:taken]
             self._first = self._next
             self._starts[-1:] = piece.starts
-            self._repair += piece.repair
             self._base += self._count
             self._count = len(piece.lines)
             self._lines = iter(piece.lines)
@@ -327,7 +313,7 @@ class _RegionHandle:
         stop = self._base + self._count - operator.length_hint(self._lines) - (0 if self.ended else 1)
         first, self._next = stop - count - self._first, stop
         start = self._starts[first]
-        return _Block(start, self._starts[stop - self._first] - start, self._repair[first])
+        return _Block(start, self._starts[stop - self._first] - start)
 
 
 def _scan_region(pieces: Iterable[RegionPiece], fmt: FlatFileFormat, sink: FeatureSink) -> None:
@@ -350,15 +336,14 @@ def _scan_region(pieces: Iterable[RegionPiece], fmt: FlatFileFormat, sink: Featu
         raise ValueError("a feature region holds a line that ends the feature table")
 
 
-def _consumer(context: LocationContext | None = None) -> _FeatureConsumer:
+def _consumer(context: LocationContext) -> _FeatureConsumer:
     """Biopython's consumer as ``InsdcScanner.parse`` makes it, knowing the record's ``context``."""
 
     consumer = _FeatureConsumer(use_fuzziness=1, feature_cleaner=FeatureValueCleaner())
-    if context is not None:
-        consumer._expected_size = context.expected_size
-        if context.topology:
-            consumer.data.annotations["topology"] = context.topology
-        consumer._seq_type = context.seq_type
+    consumer._expected_size = context.expected_size
+    if context.topology:
+        consumer.data.annotations["topology"] = context.topology
+    consumer._seq_type = context.seq_type
     return consumer
 
 
@@ -381,8 +366,7 @@ def from_flat_region(pieces: Iterable[RegionPiece], fmt: FlatFileFormat, context
                      source: FeatureBlockSource) -> FlatRegion:
     """The table and the features of one record's feature region. Each feature's location and qualifiers are
     parsed as Biopython's ``SeqIO.parse`` parses them, with its warnings, once; the feature is the object that
-    parse built, the table keeps its location and block, and ``seq_feature`` reads a row's qualifiers from
-    ``source`` when asked."""
+    parse built, and the table keeps its location and block (``source`` reads the block again)."""
 
     columns = _Columns()
     consumer = _consumer(context)
@@ -394,7 +378,7 @@ def from_flat_region(pieces: Iterable[RegionPiece], fmt: FlatFileFormat, context
         consumer.location(location)
         _feed_qualifiers(consumer, feature, qualifiers)
         row = len(columns.operator)
-        columns.add(feature.type, feature.location, block.offset, block.size, repair=block.repair)
+        columns.add(feature.type, feature.location, block.offset, block.size)
         if row in columns.rare:  # the table keeps its own copy: the feature handed out may be changed
             columns.rare[row] = copy.deepcopy(feature.location)
         features.append(feature)
@@ -424,33 +408,14 @@ def _location(table: FeatureTable, row: int) -> Location | None:
     return parts[0] if operator is None else CompoundLocation(parts, operator)
 
 
-def _block_qualifiers(table: FeatureTable, row: int) -> Qualifiers:
-    """The qualifiers of a row read from its block, as Biopython read them; its warnings were given when the table
-    was built, so they are not given again."""
-
-    if table.source is None or table.fmt is None:
-        raise ValueError("a feature table without qualifiers or a block source")
-    offset, size = int(table.block_offset[row]), int(table.block_size[row])
-    pieces = table.source.feature_block(offset, size, repair=row not in table.repair_off)
-    feature = SeqFeature()
-    found: list[ParsedQualifiers] = []
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        _scan_region(pieces, table.fmt, lambda key, location, qualifiers, block: found.append(qualifiers))
-        if len(found) != 1:
-            raise ParseError(f"The feature text at byte {offset} of the input no longer holds one feature; "
-                             "was the file changed while it was read?")
-        _feed_qualifiers(_consumer(), feature, found[0])
-    qualifiers: Qualifiers = feature.qualifiers
-    return qualifiers
-
-
 def seq_feature(table: FeatureTable, row: int) -> SeqFeature:
-    """The feature of ``row``, a new object each time."""
+    """The feature of ``row`` of a table built from features, a new object each time."""
 
     if not 0 <= row < len(table):
         raise IndexError(f"feature row {row} of a table of {len(table)} rows")
-    qualifiers = copy.deepcopy(table.qualifiers[row]) if table.qualifiers is not None else _block_qualifiers(table, row)
+    if table.qualifiers is None:
+        raise ValueError("a flat-file region's feature table keeps no qualifiers: its record holds the features")
+    qualifiers = copy.deepcopy(table.qualifiers[row])
     feature = SeqFeature(_location(table, row), type=table.types[int(table.type_index[row])], qualifiers=qualifiers)
     if table.ids is not None:
         feature.id = table.ids[row]

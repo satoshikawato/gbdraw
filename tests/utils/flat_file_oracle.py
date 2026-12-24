@@ -13,8 +13,7 @@ gbdraw does not import this module, and this module imports nothing from
 ``gbdraw``: the reader it pins may change, the oracle may not. Change it only to
 follow a Biopython change, never to follow gbdraw. ``normalized_flat_line`` (one
 line of ``_normalized_flat_lines``) and ``oracle_flat_lines`` (the lines Biopython
-read, each with the repair state it was read in) only expose steps of the same
-read, for tests that feed Biopython part of it.
+read) only expose steps of the same read, for tests that feed Biopython part of it.
 """
 
 from __future__ import annotations
@@ -203,16 +202,15 @@ def _read_in(path: str | PathLike[str], encoding: str, first_only: bool) -> list
         return list(itertools.islice(SeqIO.parse(stream, fmt), 1 if first_only else None))
 
 
-def _lines_in(path: str | PathLike[str], encoding: str) -> tuple[list[tuple[str, bool]], FlatFileFormat]:
+def _lines_in(path: str | PathLike[str], encoding: str) -> tuple[list[str], FlatFileFormat]:
     with _open_text(path, encoding) as handle:
         lines = _text_lines(handle)
         head, fmt = _head_and_format(lines)
-        normalized: list[tuple[str, bool]] = []
+        normalized: list[str] = []
         repair = False
         for line in itertools.chain(head, lines):
-            text, after = normalized_flat_line(line, fmt, repair)
-            normalized.append((text, repair or fmt == "embl"))
-            repair = after
+            text, repair = normalized_flat_line(line, fmt, repair)
+            normalized.append(text)
         return normalized, fmt
 
 
@@ -226,9 +224,8 @@ def _in_file_encoding(read: Callable[[str], _T]) -> _T:
         return read(encoding)
 
 
-def oracle_flat_lines(path: str | PathLike[str]) -> tuple[list[tuple[str, bool]], FlatFileFormat]:
-    """The lines of ``path`` as dev handed them to Biopython (read one line at a time), each with whether the
-    GenBank tab repair was on when it was read (always true for EMBL), and the file's format."""
+def oracle_flat_lines(path: str | PathLike[str]) -> tuple[list[str], FlatFileFormat]:
+    """The lines of ``path`` as dev handed them to Biopython (read one line at a time), and the file's format."""
 
     return _in_file_encoding(lambda encoding: _lines_in(path, encoding))
 

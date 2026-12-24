@@ -7,8 +7,9 @@ its generated inputs:
 - ``from_seq_features`` of the oracle's features: every row's ``seq_feature``
   equals the oracle's feature.
 - ``from_flat_region`` of each record's feature region, cut from the lines the
-  oracle handed Biopython: every row's ``seq_feature`` and every feature it
-  returns equal the oracle's feature, and the warnings of the build together with those of the record's
+  oracle handed Biopython: every feature it returns equals the oracle's feature,
+  its table holds the columns of ``from_seq_features`` of the oracle's features,
+  and the warnings of the build together with those of the record's
   header-only read are the oracle's warnings (as a multiset: the builder gives a
   feature's warnings together, Biopython gives a record's feature-loop warnings
   before its location and qualifier warnings).
@@ -72,6 +73,7 @@ from tests.test_feature_table_oracle import (
     check_reader,
     check_table,
     feature_signature,
+    table_rows,
     generated_input,  # noqa: F401 - the fixture of the generated inputs
     embl_text,
     genbank_text,
@@ -80,7 +82,7 @@ from tests.test_feature_table_oracle import (
 from tests.utils.flat_file_oracle import FlatFileFormat, oracle_flat_lines, oracle_flat_records
 
 WarningCount = Counter[tuple[str, str]]
-COLUMNS = ("type_index", "first_part", "part_start", "part_end", "part_strand", "part_flags", "operator", "parent",
+COLUMNS = ("type_index", "first_part", "part_start", "part_end", "part_strand", "part_flags", "operator",
            "block_offset", "block_size")
 
 
@@ -95,30 +97,21 @@ def _rows(table: FeatureTable, length: int) -> list[FeatureSignature]:
 # --- Cutting a file into header text and feature regions, as Biopython's scanner does ------------------------------
 
 
-def _piece(texts: Sequence[str], offset: int = 0, repair: Sequence[bool] | None = None) -> RegionPiece:
+def _piece(texts: Sequence[str], offset: int = 0) -> RegionPiece:
     """The lines ``texts`` (as UTF-8 in the input from ``offset`` on) as one piece of a region."""
 
-    starts = list(itertools.accumulate((len(text.encode("utf-8")) for text in texts), initial=offset))
-    return RegionPiece(list(texts), starts, [True] * len(texts) if repair is None else list(repair))
+    return RegionPiece(list(texts), list(itertools.accumulate((len(text.encode("utf-8")) for text in texts),
+                                                              initial=offset)))
 
 
-class _MemoryBlocks:
-    """A block source over a region's lines: it hands back the lines a block covers, and checks that the repair state
-    it is asked to start in is the one the block's first line was read in."""
+class _UnreadBlocks:
+    """A block source that is never asked: the read of a region keeps the features its one parse built."""
 
-    def __init__(self, region: RegionPiece) -> None:
-        self._region = region
-        self._at = {start: number for number, start in enumerate(region.starts)}
-
-    def feature_block(self, offset: int, size: int, *, repair: bool) -> Iterable[RegionPiece]:
-        assert offset + size in self._at, "a block ends inside a line"
-        first, last = self._at[offset], self._at[offset + size]
-        lines, starts, states = self._region
-        assert repair == states[first], f"block at {offset}: repair {repair}, the line was read with {states[first]}"
-        return [RegionPiece(lines[first:last], starts[first:last + 1], states[first:last])]
+    def feature_block(self, offset: int, size: int) -> Iterable[RegionPiece]:
+        raise AssertionError(f"the block at byte {offset} was read again")
 
 
-def _cut(lines: list[tuple[str, bool]], fmt: FlatFileFormat) -> tuple[str, list[RegionPiece | None]]:
+def _cut(lines: list[str], fmt: FlatFileFormat) -> tuple[str, list[RegionPiece | None]]:
     """The text of the file without its feature regions, and each record's region (None: the header ends without a
     feature table). A region is the lines after the start marker lines up to the line that ends the table: a sequence
     header, ``//``, an end marker, or the end of the file."""
@@ -127,9 +120,9 @@ def _cut(lines: list[tuple[str, bool]], fmt: FlatFileFormat) -> tuple[str, list[
     width = scanner.HEADER_WIDTH
     kept: list[str] = []
     regions: list[RegionPiece | None] = []
-    region: list[tuple[str, bool]] | None = None
+    region: list[str] | None = None
     state, offset, region_start = "out", 0, 0
-    for text, repair in lines:
+    for text in lines:
         size = len(text.encode("utf-8"))
         if state == "markers" and text.rstrip() not in scanner.FEATURE_START_MARKERS:
             state, region, region_start = "region", [], offset
@@ -137,10 +130,10 @@ def _cut(lines: list[tuple[str, bool]], fmt: FlatFileFormat) -> tuple[str, list[
             assert region is not None, "a region without a list"
             if text[:width].rstrip() in scanner.SEQUENCE_HEADERS or text.rstrip() == "//" or (
                     text.rstrip() in scanner.FEATURE_END_MARKERS):
-                regions.append(_piece([text for text, _ in region], region_start, [on for _, on in region]))
+                regions.append(_piece(region, region_start))
                 state = "out"
             else:
-                region.append((text, repair))
+                region.append(text)
                 offset += size
                 continue
         elif state == "out" and text[:width] == scanner.RECORD_START:
@@ -154,7 +147,7 @@ def _cut(lines: list[tuple[str, bool]], fmt: FlatFileFormat) -> tuple[str, list[
         offset += size
     if state == "region":
         assert region is not None, "a region without a list"
-        regions.append(_piece([text for text, _ in region], region_start, [on for _, on in region]))
+        regions.append(_piece(region, region_start))
     return "".join(kept), regions
 
 
@@ -186,7 +179,7 @@ def built_tables(path: Path) -> tuple[list[FlatRegion | None], WarningCount, War
     tables: list[FlatRegion | None] = []
     with recorded_warnings() as built_caught:
         for region, context in zip(regions, contexts):
-            tables.append(None if region is None else from_flat_region([region], fmt, context, _MemoryBlocks(region)))
+            tables.append(None if region is None else from_flat_region([region], fmt, context, _UnreadBlocks()))
     return tables, _count(header_caught), _count(built_caught)
 
 
@@ -216,11 +209,13 @@ def check_tables(path: Path) -> None:
         for number, (record, table) in enumerate(zip(expected, tables)):
             want = [feature_signature(feature, len(record)) for feature in record.features]
             where = f"{path.name} record {number} ({record.id})"
-            assert _rows(from_seq_features(record.features), len(record)) == want, f"{where}: from_seq_features"
-            assert (_rows(table.table, len(record)) if table is not None else []) == want, f"{where}: from_flat_region"
+            reference = from_seq_features(record.features)
+            assert _rows(reference, len(record)) == want, f"{where}: from_seq_features"
+            assert (table_rows(table.table, len(record)) if table is not None else []) == table_rows(
+                reference, len(record)), f"{where}: from_flat_region columns"
             assert [feature_signature(feature, len(record)) for feature in (table.features if table else [])] == want, (
                 f"{where}: from_flat_region features")
-    assert not caught, f"{path.name}: seq_feature warned again: {_count(caught)}"
+    assert not caught, f"{path.name}: the checks warned: {_count(caught)}"
 
 
 @pytest.mark.parametrize("path", CORPUS)
@@ -236,7 +231,7 @@ def test_tables_give_the_oracle_features_of_generated_input(generated_input: Pat
 @pytest.mark.parametrize("suffix", ["gb", "embl"])
 def test_a_qualifier_warning_is_given_by_the_build_once(suffix: str, tmp_path: Path) -> None:
     """Biopython warns of an unescaped quote in a qualifier value as it parses it; the builder parses the qualifiers
-    once, so the warning comes with the build and not again from ``seq_feature``."""
+    once, so the warning comes with the build, once."""
 
     features = [("gene", "1..30", ['/note="an "unescaped" quote"', '/gene="abcA"'])]
     path = tmp_path / f"quote.{suffix}"
@@ -269,8 +264,9 @@ def test_positions_past_two_to_the_31_stay_exact() -> None:
     line = f"     gene            <{start + 1}..>{end}\n"
     gene = '                     /gene="far"\n'
     region = _piece([line, gene])
-    big = from_flat_region([region], "genbank", LocationContext(2**41, "linear", "DNA"), _MemoryBlocks(region)).table
-    location = seq_feature(big, 0).location
+    big = from_flat_region([region], "genbank", LocationContext(2**41, "linear", "DNA"), _UnreadBlocks())
+    assert table_rows(big.table, 2**41) == table_rows(from_seq_features(big.features), 2**41) and not big.table.rare
+    location = big.features[0].location
     assert (type(location.start), int(location.start), type(location.end), int(location.end)) == (
         BeforePosition, start, AfterPosition, end)
 
@@ -356,18 +352,7 @@ def test_a_region_holding_a_line_that_ends_the_table_is_refused() -> None:
     lines = ["     gene            1..30\n", "ORIGIN\n", "     gene            40..50\n"]
     region = _piece(lines)
     with pytest.raises(ValueError, match="ends the feature table"):
-        from_flat_region([region], "genbank", LocationContext(1000, "linear", "DNA"), _MemoryBlocks(region))
-
-
-def test_a_block_that_no_longer_holds_its_feature_is_a_parse_error() -> None:
-    class Changed:
-        def feature_block(self, offset: int, size: int, *, repair: bool) -> Iterable[RegionPiece]:
-            return [_piece(["     gene            1..30\n", "     gene            40..50\n"], offset)]
-
-    region = _piece(["     gene            1..30\n"])
-    table = from_flat_region([region], "genbank", LocationContext(1000, "linear", "DNA"), Changed()).table
-    with pytest.raises(ParseError, match="no longer holds one feature"):
-        seq_feature(table, 0)
+        from_flat_region([region], "genbank", LocationContext(1000, "linear", "DNA"), _UnreadBlocks())
 
 
 def test_a_record_carries_its_table() -> None:
@@ -454,14 +439,16 @@ def test_a_selector_that_names_no_record_is_refused_as_a_request(tmp_path: Path,
 
 
 def test_records_handed_out_hold_no_table(tmp_path: Path) -> None:
-    """The reader's records carry a table whose blocks are read from the file; records detached for a caller, and a
-    record fitted to its length (a copy with other features), carry none."""
+    """The reader's records carry a table (without qualifiers: the record holds the features); records detached for
+    a caller, and a record fitted to its length (a copy with other features), carry none."""
 
     path = _two_records(tmp_path, "20..50")
     records = read_flat_file_records(str(path))
     second = records[1]
     table = record_feature_table(second)
-    assert [seq_feature(table, row).qualifiers for row in range(len(table))] == [{"gene": ["b"]}]
+    assert len(table) == 1 and [feature.qualifiers for feature in second.features] == [{"gene": ["b"]}]
+    with pytest.raises(ValueError, match="keeps no qualifiers"):
+        seq_feature(table, 0)
     for detached in detached_records(records):
         with pytest.raises(LookupError):
             record_feature_table(detached)
@@ -537,9 +524,9 @@ _PIECE_CASES: dict[str, Callable[[], tuple[str, bytes]]] = {
 @pytest.mark.parametrize("case", sorted(_PIECE_CASES))
 def test_a_region_read_again_in_small_pieces_gives_the_oracle_features(
         case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The reader reads a chosen record's feature region again, and a feature's block when ``seq_feature`` asks, in
-    reads of whole lines, each decoded and repaired at once. With reads of 512 bytes, blocks cross from one read to
-    the next, both in the region and in a block read again; the features of both equal Biopython's."""
+    """The reader reads a chosen record's feature region again in reads of whole lines, each decoded and repaired at
+    once. With reads of 512 bytes, blocks cross from one read to the next; the features equal Biopython's, and each
+    feature's block is whole lines from its key line on, before the next block."""
 
     suffix, data = _PIECE_CASES[case]()
     path = tmp_path / f"{case}.{suffix}"
@@ -558,8 +545,14 @@ def test_a_region_read_again_in_small_pieces_gives_the_oracle_features(
     monkeypatch.setattr(record_sequences, "_region_pieces", recorded)
     check_reader(path)
     check_table(path)
-    table = record_feature_table(read_flat_file_records(str(path))[0])
+    (record,) = read_flat_file_records(str(path))
+    table = record_feature_table(record)
     spans = list(zip(table.block_offset.tolist(), table.block_size.tolist()))
+    prefix = b"FT   " if suffix == "embl" else b"     "
+    for (offset, size), after, feature in zip(spans, [*table.block_offset.tolist()[1:], None], record.features):
+        block = data[offset:offset + size]
+        assert block.startswith(prefix + feature.type.encode("ascii")) and block.endswith((b"\n", b"\r")), block[:40]
+        assert after is None or offset + size <= after, f"the block at byte {offset} runs into the next"
     assert any(offset < start < offset + size for start in later_starts for offset, size in spans), (
         "no block crosses from one read to the next")
     if case == "encoding_retry":

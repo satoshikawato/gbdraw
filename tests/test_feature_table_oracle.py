@@ -6,10 +6,11 @@ feature read of dev e25d534db. Two checks run over each input:
 - gbdraw's reader: ``record.features`` of the records the public readers hand out
   (``detached_records(read_flat_file_records(path))``) equal the oracle's, with the
   same warnings and the same refusal.
-- The feature table (``gbdraw.io.feature_table``): for each record the reader
-  returns, ``seq_feature(table, row)`` for every row of ``record_feature_table(record)``
-  equals the oracle's feature of that row, and ``from_seq_features`` of the oracle's
-  features gives the same features back.
+- The feature table (``gbdraw.io.feature_table``): ``from_seq_features`` of the
+  oracle's features gives the same features back (``seq_feature`` of each row), and
+  for each record the reader returns, ``record_feature_table(record)`` holds the
+  same columns (types, parts with their positions, strands and position kinds,
+  operators, Biopython's objects of the rare locations) as that table.
 
 Equal means: type, id, qualifiers (keys, order, values), location class and
 operator, each part with its position kinds, positions, strand and remote
@@ -42,6 +43,7 @@ from Bio.SeqIO.InsdcIO import _insdc_location_string
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.exceptions import ParseError, ValidationError
+from gbdraw.io.feature_table import FeatureTable, from_seq_features, record_feature_table, seq_feature
 from gbdraw.io.genome import read_flat_file_records
 from gbdraw.io.record_sequences import detached_records
 from tests.utils.flat_file_oracle import oracle_flat_records
@@ -210,25 +212,37 @@ def check_reader(path: Path) -> None:
     )
 
 
-def check_table(path: Path, *, first_only: bool = False) -> None:
-    from gbdraw.io.feature_table import FeatureTable, from_seq_features, record_feature_table, seq_feature
+def table_rows(table: FeatureTable, record_length: int) -> list[tuple[object, ...]]:
+    """What the columns of ``table`` hold for each row: its type, its parts (start, end, strand code, position
+    kinds), its operator code, and the signature of the location kept as Biopython's object (None: none kept)."""
 
+    columns = (table.part_start, table.part_end, table.part_strand, table.part_flags)
+    rows: list[tuple[object, ...]] = []
+    for row in range(len(table)):
+        first, last = int(table.first_part[row]), int(table.first_part[row + 1])
+        rare = table.rare.get(row)
+        rows.append((
+            table.types[int(table.type_index[row])],
+            list(zip(*(column[first:last].tolist() for column in columns))),
+            int(table.operator[row]),
+            None if rare is None else feature_signature(SeqFeature(rare), record_length),
+        ))
+    return rows
+
+
+def check_table(path: Path, *, first_only: bool = False) -> None:
     expected, _ = oracle_read(path, first_only=first_only)
     actual, _ = gbdraw_read(path, first_only=first_only)
     if isinstance(expected, str) or isinstance(actual, str):
         assert actual == expected, f"{path.name}: outcome"
         return
     lengths = [len(record) for record in expected]
-    tables = [record_feature_table(record) for record in actual]
-    assert all(isinstance(table, FeatureTable) for table in tables)
-    rows = [[seq_feature(table, row) for row in range(len(table))] for table in tables]
     want = [record_signature(record, record.features, length) for record, length in zip(expected, lengths)]
-    _assert_same_records(
-        want,
-        [record_signature(record, features, length) for record, features, length in zip(actual, rows, lengths)],
-        f"{path.name} (table)",
-    )
     copies = [from_seq_features(record.features) for record in expected]
+    assert len(actual) == len(expected), f"{path.name}: records"
+    for number, (record, reference, length) in enumerate(zip(actual, copies, lengths)):
+        assert table_rows(record_feature_table(record), length) == table_rows(reference, length), (
+            f"{path.name} record {number} ({record.id}): table columns")
     _assert_same_records(
         want,
         [

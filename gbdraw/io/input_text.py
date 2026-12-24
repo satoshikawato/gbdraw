@@ -474,18 +474,10 @@ class FlatLineRepair:
             return "".join(self.line(line) for line in _LINE.findall(piece))
         return self.line(piece)
 
-    def lines(self, piece: str) -> tuple[list[str], list[bool]]:
-        """The lines of ``piece`` (whole lines), repaired as :meth:`piece` repairs them, and whether the tab repair
-        was on as each was read."""
+    def lines(self, piece: str) -> list[str]:
+        """The lines of ``piece`` (whole lines), repaired by :meth:`piece`."""
 
-        lines = _LINE.findall(piece)
-        if _left_as_they_are(piece):
-            return lines, [self.on] * len(lines)
-        states: list[bool] = []
-        for at, line in enumerate(lines):
-            states.append(self.on)
-            lines[at] = self.line(line)
-        return lines, states
+        return _LINE.findall(self.piece(piece))
 
 
 def _left_as_they_are(piece: str) -> bool:
