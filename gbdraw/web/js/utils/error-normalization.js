@@ -331,7 +331,7 @@ const DEFINITIONS = Object.freeze({
   // (services/losat-runtime.js `losatBuildChangedFailure`, OV-2440).
   // A browser without DecompressionStream('gzip') cannot expand the stored LOSAT files (services/losat-runtime.js
   // `compileLosatWasm`); another page of the same browser fails the same way.
-  LOSAT_BROWSER_UNSUPPORTED: ['This browser cannot run the comparison search: it cannot decompress the gzip-compressed LOSAT files. Use a browser with gzip DecompressionStream support, such as a current Chrome, Edge, Firefox, or Safari.', ['save-session']],
+  LOSAT_BROWSER_UNSUPPORTED: ['This browser cannot run the comparison search. Use a current version of Chrome, Edge, Firefox, or Safari.', ['save-session']],
   LOSAT_BUILD_CHANGED: ['gbdraw was updated while this page was open, so the comparison search did not run. Save a Session, reload the page, then run the search again.', ['save-session', 'reload']],
   COMPARISON_IDENTITY: ['The features at the ends of comparison links do not match the displayed features. Review the comparison inputs and display transforms; save a Session if it continues.', ['edit-comparison', 'retry', 'save-session']],
   // A read-only saved comparison fails the same way until Inherit, Replace, or Clear is chosen.

@@ -282,6 +282,21 @@ def _stored_protein_session(cli_args: list[str] | None) -> dict[str, object]:
     return session
 
 
+def test_raw_losat_lookups_records_each_key_once_in_first_lookup_order_and_restores_the_lookup() -> None:
+    # One recorder of the store's lookup serves the refresh and guard A (tests/test_gallery_losat_raw_keys.py),
+    # which reports the planned keys in the order the planner asks for them.
+    from gbdraw.comparisons.losat_runtime import LosatRawCache
+
+    lookup = LosatRawCache._cached_entry
+    order = [f"raw-key-{index:02d}" for index in (7, 3, 19, 0, 12, 5, 16, 1, 9, 14, 2, 18, 6, 11, 4, 17, 8, 13, 10, 15)]
+    cache = LosatRawCache()
+    with refresh_gallery_sessions_module._raw_losat_lookups() as looked_up:
+        for key in [*order, *reversed(order)]:
+            assert cache.cached_entry(key) is None
+    assert list(looked_up) == order
+    assert LosatRawCache._cached_entry is lookup
+
+
 def test_refresh_reopens_stored_protein_results_in_the_declared_mode() -> None:
     """A refresh computes stored protein results again (D-65, OV-1031, OV-1048).
 

@@ -117,9 +117,9 @@ test('compileLosatWasm refuses a gzip file whose module is not the recorded one,
   assert.equal(compiled, 0);
 });
 
-// A browser without DecompressionStream('gzip') cannot run LOSAT (the stored files are gzip; the modules need Wasm
-// SIMD, which comes with it: Chrome 91 and Safari 16.4, and Firefox's module Workers come in 114, after it in 113). The
-// refusal names the browser; a reload, which LOSAT_BUILD_CHANGED asks for, never helps.
+// A browser without DecompressionStream('gzip') cannot expand the stored gzip files, so it cannot run LOSAT; no search
+// that ran before the files were compressed is lost (compileLosatWasm's comment gives the browsers). The refusal tells
+// the user which browser to use; a reload, which LOSAT_BUILD_CHANGED asks for, never helps.
 test('compileLosatWasm refuses a gzip file this browser cannot expand with the browser message, not the reload one', async (t) => {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'DecompressionStream');
   delete globalThis.DecompressionStream;
@@ -137,7 +137,7 @@ test('compileLosatWasm refuses a gzip file this browser cannot expand with the b
     assert.equal(refusal.stage, 'losat');
     const model = normalizeUserFacingError(refusal, { operation: 'generate' });
     assert.equal(model.code, 'LOSAT_BROWSER_UNSUPPORTED');
-    assert.equal(model.summary, 'This browser cannot run the comparison search: it cannot decompress the gzip-compressed LOSAT files. Use a browser with gzip DecompressionStream support, such as a current Chrome, Edge, Firefox, or Safari.');
+    assert.equal(model.summary, 'This browser cannot run the comparison search. Use a current version of Chrome, Edge, Firefox, or Safari.');
     assert.deepEqual(model.actions, ['save-session']);
   }
   assert.equal(compiled, 0);
