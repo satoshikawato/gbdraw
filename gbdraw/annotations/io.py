@@ -365,8 +365,9 @@ def _annotation_sets(
             ),
         )
         if any(item.id == annotation_id for item in grouped.get(set_id, ())):
-            # AnnotationSet's own refusal, at this row, so a later line's error does not come first (OV-4647).
-            raise duplicate_annotation_id(annotation_id, set_id, table_invalid_diagnostic(row_number))
+            # AnnotationSet's own refusal, at this row as every model refusal of a row, so a later line's error does
+            # not come first (OV-4647).
+            raise _row_error(row_number, duplicate_annotation_id(annotation_id, set_id))
         grouped.setdefault(set_id, []).append(annotation)
 
     sets = tuple(AnnotationSet(id=set_id, annotations=tuple(items)) for set_id, items in grouped.items())

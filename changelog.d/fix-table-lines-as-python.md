@@ -85,7 +85,8 @@
   has passed, so an invalid regular expression above another error is refused once that
   error is fixed. Before, the CLI checked each of these over the whole table before the
   next, so it could name another line than the Web app (a later one, or an earlier one
-  when a regular expression came first), and it refused a repeated annotation id without
-  its line. In the Python API, `read_label_override_table` refuses a row with an empty
+  when a regular expression came first), and it refused a repeated annotation id only
+  after every row, without its line. The CLI's refusal of a repeated annotation id now
+  begins `Annotation table row N:`, as its other annotation row refusals do. In the Python API, `read_label_override_table` refuses a row with an empty
   record, type, qualifier or value when it reads the table; before, when the diagram was
   drawn.

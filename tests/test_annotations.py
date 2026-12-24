@@ -370,6 +370,22 @@ def test_annotation_table_refusals_name_the_file_line(tmp_path: Path, text: str,
     assert payload["context"]["row"] == line
 
 
+def test_a_repeated_annotation_id_is_refused_at_its_line_with_the_sets_message(tmp_path: Path) -> None:
+    """The table reader names the line of a repeated id as it names every other row it refuses (review r6, R6-2),
+    with the text ``AnnotationSet`` refuses it with, which names no line."""
+    path = tmp_path / "annotations.tsv"
+    path.write_text(f"{_HEADER}\ns\ta\tband\t1\t2\ns\ta\tband\t3\t4\n", encoding="utf-8")
+    with pytest.raises(ValidationError) as table:
+        read_annotation_table(path)
+    annotation = RegionAnnotation("a", CoordinateSpan(None, 1, 2))
+    with pytest.raises(ValidationError) as model:
+        AnnotationSet("s", (annotation, annotation))
+    assert (str(table.value), str(model.value)) == (
+        "Annotation table row 3: Duplicate annotation id 'a' in set 's'.",
+        "Duplicate annotation id 'a' in set 's'.",
+    )
+
+
 @pytest.mark.parametrize(
     ("content", "code"),
     [
