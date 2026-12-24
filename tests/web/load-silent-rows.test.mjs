@@ -644,6 +644,51 @@ test('OV-4613: a Session 51 project ui or webFiles key outside the project field
   }
 });
 
+// OV-4614: a Session 51 drawing's ui holds no project field, no mode and no input type of the one-drawing view
+// (`_checked_drawing`, gbdraw/session_drawings.py), and its webFiles hold only its bindings and its own mode's request
+// metadata. Load drops another key with one row and keeps the drawing with its other values; any other ui key stays,
+// as Python keeps it. The Linear drawing with a Circular key is read as a Linear drawing, by its mode.
+test('OV-4614: a Session 51 drawing ui or webFiles key Python refuses there is dropped with a row', async () => {
+  const v51 = (name) => readSavedSession(new Blob([readFileSync(new URL(`../fixtures/sessions/${name}`, import.meta.url))]));
+  /** @param {Record<string, unknown>} drawing */
+  const kept = (drawing) => ({ id: drawing.id, mode: drawing.mode, ui: drawing.ui, webFiles: drawing.webFiles });
+  for (const name of ['drawings-circular-linear.v51.gbdraw', 'drawings-circular-only.v51.gbdraw']) {
+    const base = await v51(name);
+    assert.deepEqual(await load(structuredClone(base)), [], `${name} unedited`);
+    const clean = (await saved()).drawings.map(kept);
+    const linear = base.drawings.findIndex((drawing) => drawing.mode === 'linear');
+    for (const [index, home, key, value, rows] of [
+      [0, 'ui', 'mode', 'linear', 1],
+      [0, 'ui', 'cInputType', 'gb', 1],
+      [0, 'ui', 'downloadDpi', 300, 1],
+      [0, 'ui', 'activeDrawingId', 'circular', 1],
+      [0, 'webFiles', 'unknownField', 1, 1],
+      [0, 'webFiles', 'resourceOriginalNames', {}, 1],
+      // The other mode's request metadata (drawing 0 is the Circular drawing).
+      [0, 'webFiles', 'linearRecordMetadata', [{}], 1],
+      ...(linear < 0 ? [] : [[linear, 'webFiles', 'circularInputOriginalName', 'a.gb', 1]]),
+      // A drawing's ui may hold another view key: Python keeps it.
+      [0, 'ui', 'unknownField', 1, 0],
+      // A refused ui key that holds nothing is left out with no row.
+      [0, 'ui', 'mode', null, 0]
+    ]) {
+      const session = structuredClone(base);
+      session.drawings[index][home] = { ...session.drawings[index][home], [key]: value };
+      const label = `${name} drawings[${index}].${home}.${key}`;
+      /** @type {string[]} */
+      const dialogs = [];
+      const result = await importSession(await input(session), {
+        transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+      });
+      assert.ok(['ok', 'legacy'].includes(result.status), `${label}: ${JSON.stringify(result.error)}`);
+      assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`),
+        rows ? [`session-field-dropped drawings[${index}].${home}.${key}`] : [], label);
+      assert.deepEqual(dialogs, rows ? ['Session file: 1 field could not be read and was left out.'] : [], label);
+      if (rows) assert.deepEqual((await saved()).drawings.map(kept), clean, `${label}: the drawings and their other values`);
+    }
+  }
+});
+
 // OV-4538: a Session 31-44 without a draft holds no series; Python projects them from its request. A ring whose
 // table Load could not read is named at the file's own place of that table, not at a series place the file lacks,
 // and the dialog keeps its comparison-series line with the ring's own label (its file name; OV-4610).

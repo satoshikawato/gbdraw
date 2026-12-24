@@ -514,6 +514,7 @@ export const SESSION_DRAWINGS_LAYOUT = Object.freeze({
   projectFields: Object.freeze(['createdAt', 'format', 'legacyArtifacts', 'resources', 'title', 'version']),
   projectUiFields: Object.freeze(['autoLabelReflow', 'downloadDpi', 'featurePanelTab', 'losatExecution', 'paletteInstantPreviewEnabled', 'richFeaturePopup']),
   projectWebFilesFields: Object.freeze(['resourceOriginalNames']),
+  drawingUiRefusedFields: Object.freeze(['activeDrawingId', 'autoLabelReflow', 'cInputType', 'downloadDpi', 'featurePanelTab', 'lInputType', 'losatExecution', 'mode', 'paletteInstantPreviewEnabled', 'richFeaturePopup']),
   drawingFields: Object.freeze(['cliInvocation', 'cliOptions', 'losatCache', 'losatDerivedCache', 'orthogroupState', 'proteinIdentityManifest', 'renderRequest', 'results', 'runMetadata']),
   viewFields: Object.freeze(['cliInvocation', 'cliOptions', 'createdAt', 'editorState', 'format', 'legacyArtifacts', 'losatCache', 'losatDerivedCache', 'modes', 'orthogroupState', 'proteinIdentityManifest', 'renderRequest', 'resources', 'results', 'runMetadata', 'title', 'ui', 'version', 'webFiles']),
   drawingWebFileKeys: Object.freeze(['bindings', 'circularInputOriginalName', 'circularOutputPrefixExplicit', 'conservationBlastSource', 'conservationLosatFastaSources', 'conservationSequenceSources', 'linearRecordMetadata', 'resourceOriginalNames']),

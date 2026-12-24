@@ -6330,6 +6330,403 @@
    "webRepairs": [
     "session-field-dropped@webFiles.bindings.linearCanonicalComparisons"
    ]
+  },
+  {
+   "id": "s51-drawing-ui-mode",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/ui/mode",
+     "value": "circular"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing linear ui contains unclassified field(s): mode",
+   "web": "repaired",
+   "note": "A drawing's mode is its own field; the view's ui.mode in a drawing's ui is dropped with a row and the drawing keeps its mode.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].ui.mode"
+   ]
+  },
+  {
+   "id": "s51-drawing-web-files-unknown",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/webFiles/unknownField",
+     "value": 1
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing linear webFiles contains unclassified field(s): unknownField",
+   "web": "repaired",
+   "note": "A drawing webFiles field no writer writes.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].webFiles.unknownField"
+   ]
+  },
+  {
+   "id": "s51-drawing-web-files-other-mode",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-50",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/webFiles/linearRecordMetadata",
+     "value": [
+      {}
+     ]
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing circular webFiles contains unclassified field(s): linearRecordMetadata",
+   "web": "repaired",
+   "note": "The Linear request metadata in the Circular drawing: Load drops it with a row and keeps the drawing.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].webFiles.linearRecordMetadata"
+   ]
+  },
+  {
+   "id": "s51-drawing-ui-open",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/ui/unknownField",
+     "value": 1
+    }
+   ],
+   "python": "accept",
+   "web": "loaded",
+   "note": "A drawing's ui may hold another view key (Python keeps it): Load keeps it with no row."
+  },
+  {
+   "id": "s51-drawing-ui-active-drawing-id",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/ui/activeDrawingId",
+     "value": "linear"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing linear ui contains unclassified field(s): activeDrawingId",
+   "web": "repaired",
+   "note": "A project or one-drawing view ui key in a drawing's ui: Load drops it with a row.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].ui.activeDrawingId"
+   ]
+  },
+  {
+   "id": "s51-drawing-ui-auto-label-reflow",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/ui/autoLabelReflow",
+     "value": true
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing linear ui contains unclassified field(s): autoLabelReflow",
+   "web": "repaired",
+   "note": "A project or one-drawing view ui key in a drawing's ui: Load drops it with a row.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].ui.autoLabelReflow"
+   ]
+  },
+  {
+   "id": "s51-drawing-ui-c-input-type",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/ui/cInputType",
+     "value": "gb"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing linear ui contains unclassified field(s): cInputType",
+   "web": "repaired",
+   "note": "A project or one-drawing view ui key in a drawing's ui: Load drops it with a row.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].ui.cInputType"
+   ]
+  },
+  {
+   "id": "s51-drawing-ui-download-dpi",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/ui/downloadDpi",
+     "value": 300
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing linear ui contains unclassified field(s): downloadDpi",
+   "web": "repaired",
+   "note": "A project or one-drawing view ui key in a drawing's ui: Load drops it with a row.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].ui.downloadDpi"
+   ]
+  },
+  {
+   "id": "s51-drawing-ui-feature-panel-tab",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/ui/featurePanelTab",
+     "value": "features"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing linear ui contains unclassified field(s): featurePanelTab",
+   "web": "repaired",
+   "note": "A project or one-drawing view ui key in a drawing's ui: Load drops it with a row.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].ui.featurePanelTab"
+   ]
+  },
+  {
+   "id": "s51-drawing-ui-l-input-type",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/ui/lInputType",
+     "value": "gb"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing linear ui contains unclassified field(s): lInputType",
+   "web": "repaired",
+   "note": "A project or one-drawing view ui key in a drawing's ui: Load drops it with a row.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].ui.lInputType"
+   ]
+  },
+  {
+   "id": "s51-drawing-ui-losat-execution",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/ui/losatExecution",
+     "value": {
+      "executionMode": "auto"
+     }
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing linear ui contains unclassified field(s): losatExecution",
+   "web": "repaired",
+   "note": "A project or one-drawing view ui key in a drawing's ui: Load drops it with a row.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].ui.losatExecution"
+   ]
+  },
+  {
+   "id": "s51-drawing-ui-palette-instant-preview-enabled",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/ui/paletteInstantPreviewEnabled",
+     "value": true
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing linear ui contains unclassified field(s): paletteInstantPreviewEnabled",
+   "web": "repaired",
+   "note": "A project or one-drawing view ui key in a drawing's ui: Load drops it with a row.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].ui.paletteInstantPreviewEnabled"
+   ]
+  },
+  {
+   "id": "s51-drawing-ui-rich-feature-popup",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/ui/richFeaturePopup",
+     "value": true
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing linear ui contains unclassified field(s): richFeaturePopup",
+   "web": "repaired",
+   "note": "A project or one-drawing view ui key in a drawing's ui: Load drops it with a row.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].ui.richFeaturePopup"
+   ]
+  },
+  {
+   "id": "s51-circular-drawing-ui-not-object",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-50",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/ui",
+     "value": 5
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "has a ui that is not an object",
+   "web": "repaired",
+   "note": "A Circular drawing's ui that is not an object: Load drops it with a row.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].ui"
+   ]
+  },
+  {
+   "id": "s51-circular-drawing-web-files-not-object",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-50",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/webFiles",
+     "value": 5
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "has webFiles that are not an object",
+   "web": "repaired",
+   "note": "A Circular drawing's webFiles that is not an object: Load drops it with a row.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].webFiles"
+   ]
+  },
+  {
+   "id": "s51-linear-drawing-ui-not-object",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/ui",
+     "value": 5
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "has a ui that is not an object",
+   "web": "repaired",
+   "note": "A Linear drawing's ui that is not an object: Load drops it with a row.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].ui"
+   ]
+  },
+  {
+   "id": "s51-linear-drawing-web-files-not-object",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/webFiles",
+     "value": 5
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "has webFiles that are not an object",
+   "web": "repaired",
+   "note": "A Linear drawing's webFiles that is not an object: Load drops it with a row.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].webFiles"
+   ]
+  },
+  {
+   "id": "s51-linear-drawing-id-missing",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "remove",
+     "path": "/drawings/0/id"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing requires id",
+   "web": "repaired",
+   "note": "A Session 51 Linear drawing without an ID: Load drops that drawing with a row and opens the other.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0]"
+   ]
+  },
+  {
+   "id": "s51-linear-drawing-mode-unknown",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/mode",
+     "value": "radial"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "needs a name and a diagram mode",
+   "web": "repaired",
+   "note": "A Session 51 Linear drawing of no diagram mode: Load drops that drawing with a row and opens the other.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0]"
+   ]
+  },
+  {
+   "id": "s51-linear-drawing-name-missing",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "remove",
+     "path": "/drawings/0/name"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing requires name",
+   "web": "repaired",
+   "note": "A Session 51 Linear drawing without a name: Load drops that drawing with a row and opens the other.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0]"
+   ]
+  },
+  {
+   "id": "s51-linear-drawing-unknown-field",
+   "finding": "OV-4614: a Session 51 drawing's ui holds no project field, mode or input type of the one-drawing view, and its webFiles hold only its bindings and its own mode's request metadata (_checked_drawing)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/unknownField",
+     "value": 1
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing contains unclassified field(s): unknownField",
+   "web": "repaired",
+   "note": "A Session 51 Linear drawing field no writer writes: Load drops it with a row.",
+   "webRepairs": [
+    "session-field-dropped@drawings[0].unknownField"
+   ]
   }
  ]
 }

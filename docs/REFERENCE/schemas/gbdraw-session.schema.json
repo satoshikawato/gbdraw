@@ -907,6 +907,21 @@
       ],
       "additionalProperties": false
     },
+    "SessionCheckedDrawingUi": {
+      "type": "object",
+      "properties": {
+        "activeDrawingId": false,
+        "autoLabelReflow": false,
+        "cInputType": false,
+        "downloadDpi": false,
+        "featurePanelTab": false,
+        "lInputType": false,
+        "losatExecution": false,
+        "mode": false,
+        "paletteInstantPreviewEnabled": false,
+        "richFeaturePopup": false
+      }
+    },
     "SessionCheckedProjectUi": {
       "type": "object",
       "properties": {
@@ -927,7 +942,19 @@
       },
       "additionalProperties": false
     },
-    "SessionCheckedDrawing": {
+    "SessionCheckedCircularDrawingWebFiles": {
+      "type": "object",
+      "properties": {
+        "bindings": true,
+        "circularInputOriginalName": true,
+        "circularOutputPrefixExplicit": true,
+        "conservationBlastSource": true,
+        "conservationLosatFastaSources": true,
+        "conservationSequenceSources": true
+      },
+      "additionalProperties": false
+    },
+    "SessionCheckedCircularDrawing": {
       "type": "object",
       "properties": {
         "cliInvocation": true,
@@ -941,10 +968,7 @@
         "losatCache": true,
         "losatDerivedCache": true,
         "mode": {
-          "enum": [
-            "circular",
-            "linear"
-          ]
+          "const": "circular"
         },
         "name": {
           "type": "string"
@@ -954,8 +978,58 @@
         "renderRequest": true,
         "results": true,
         "runMetadata": true,
-        "ui": true,
-        "webFiles": true
+        "ui": {
+          "$ref": "#/$defs/SessionCheckedDrawingUi"
+        },
+        "webFiles": {
+          "$ref": "#/$defs/SessionCheckedCircularDrawingWebFiles"
+        }
+      },
+      "required": [
+        "id",
+        "mode",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "SessionCheckedLinearDrawingWebFiles": {
+      "type": "object",
+      "properties": {
+        "bindings": true,
+        "linearRecordMetadata": true
+      },
+      "additionalProperties": false
+    },
+    "SessionCheckedLinearDrawing": {
+      "type": "object",
+      "properties": {
+        "cliInvocation": true,
+        "cliOptions": true,
+        "config": true,
+        "editorState": true,
+        "features": true,
+        "id": {
+          "type": "string"
+        },
+        "losatCache": true,
+        "losatDerivedCache": true,
+        "mode": {
+          "const": "linear"
+        },
+        "name": {
+          "type": "string"
+        },
+        "orthogroupState": true,
+        "proteinIdentityManifest": true,
+        "renderRequest": true,
+        "results": true,
+        "runMetadata": true,
+        "ui": {
+          "$ref": "#/$defs/SessionCheckedDrawingUi"
+        },
+        "webFiles": {
+          "$ref": "#/$defs/SessionCheckedLinearDrawingWebFiles"
+        }
       },
       "required": [
         "id",
@@ -971,7 +1045,14 @@
         "drawings": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/SessionCheckedDrawing"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/SessionCheckedCircularDrawing"
+              },
+              {
+                "$ref": "#/$defs/SessionCheckedLinearDrawing"
+              }
+            ]
           }
         },
         "format": {

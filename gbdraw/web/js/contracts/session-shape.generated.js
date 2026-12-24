@@ -804,6 +804,34 @@ export const SESSION_ADMISSION_DESCRIPTION = Object.freeze({
         results: Object.freeze([])
       })
     }),
+    SessionCheckedDrawingUi: Object.freeze({
+      kind: "object",
+      fields: Object.freeze({
+        activeDrawingId: Object.freeze({kind: "literal", values: Object.freeze([])}),
+        autoLabelReflow: Object.freeze({kind: "literal", values: Object.freeze([])}),
+        cInputType: Object.freeze({kind: "literal", values: Object.freeze([])}),
+        downloadDpi: Object.freeze({kind: "literal", values: Object.freeze([])}),
+        featurePanelTab: Object.freeze({kind: "literal", values: Object.freeze([])}),
+        lInputType: Object.freeze({kind: "literal", values: Object.freeze([])}),
+        losatExecution: Object.freeze({kind: "literal", values: Object.freeze([])}),
+        mode: Object.freeze({kind: "literal", values: Object.freeze([])}),
+        paletteInstantPreviewEnabled: Object.freeze({kind: "literal", values: Object.freeze([])}),
+        richFeaturePopup: Object.freeze({kind: "literal", values: Object.freeze([])})
+      }),
+      optional: Object.freeze([
+        "activeDrawingId",
+        "autoLabelReflow",
+        "cInputType",
+        "downloadDpi",
+        "featurePanelTab",
+        "lInputType",
+        "losatExecution",
+        "mode",
+        "paletteInstantPreviewEnabled",
+        "richFeaturePopup"
+      ]),
+      open: true
+    }),
     SessionCheckedProjectUi: Object.freeze({
       kind: "object",
       fields: Object.freeze({
@@ -832,7 +860,27 @@ export const SESSION_ADMISSION_DESCRIPTION = Object.freeze({
       optional: Object.freeze(["resourceOriginalNames"]),
       open: false
     }),
-    SessionCheckedDrawing: Object.freeze({
+    SessionCheckedCircularDrawingWebFiles: Object.freeze({
+      kind: "object",
+      fields: Object.freeze({
+        bindings: Object.freeze({kind: "unknown"}),
+        circularInputOriginalName: Object.freeze({kind: "unknown"}),
+        circularOutputPrefixExplicit: Object.freeze({kind: "unknown"}),
+        conservationBlastSource: Object.freeze({kind: "unknown"}),
+        conservationLosatFastaSources: Object.freeze({kind: "unknown"}),
+        conservationSequenceSources: Object.freeze({kind: "unknown"})
+      }),
+      optional: Object.freeze([
+        "bindings",
+        "circularInputOriginalName",
+        "circularOutputPrefixExplicit",
+        "conservationBlastSource",
+        "conservationLosatFastaSources",
+        "conservationSequenceSources"
+      ]),
+      open: false
+    }),
+    SessionCheckedCircularDrawing: Object.freeze({
       kind: "object",
       fields: Object.freeze({
         cliInvocation: Object.freeze({kind: "unknown"}),
@@ -843,15 +891,63 @@ export const SESSION_ADMISSION_DESCRIPTION = Object.freeze({
         id: Object.freeze({kind: "string"}),
         losatCache: Object.freeze({kind: "unknown"}),
         losatDerivedCache: Object.freeze({kind: "unknown"}),
-        mode: Object.freeze({kind: "literal", values: Object.freeze(["circular", "linear"])}),
+        mode: Object.freeze({kind: "literal", values: Object.freeze(["circular"])}),
         name: Object.freeze({kind: "string"}),
         orthogroupState: Object.freeze({kind: "unknown"}),
         proteinIdentityManifest: Object.freeze({kind: "unknown"}),
         renderRequest: Object.freeze({kind: "unknown"}),
         results: Object.freeze({kind: "unknown"}),
         runMetadata: Object.freeze({kind: "unknown"}),
-        ui: Object.freeze({kind: "unknown"}),
-        webFiles: Object.freeze({kind: "unknown"})
+        ui: Object.freeze({kind: "ref", name: "SessionCheckedDrawingUi"}),
+        webFiles: Object.freeze({kind: "ref", name: "SessionCheckedCircularDrawingWebFiles"})
+      }),
+      optional: Object.freeze([
+        "cliInvocation",
+        "cliOptions",
+        "config",
+        "editorState",
+        "features",
+        "losatCache",
+        "losatDerivedCache",
+        "orthogroupState",
+        "proteinIdentityManifest",
+        "renderRequest",
+        "results",
+        "runMetadata",
+        "ui",
+        "webFiles"
+      ]),
+      open: false
+    }),
+    SessionCheckedLinearDrawingWebFiles: Object.freeze({
+      kind: "object",
+      fields: Object.freeze({
+        bindings: Object.freeze({kind: "unknown"}),
+        linearRecordMetadata: Object.freeze({kind: "unknown"})
+      }),
+      optional: Object.freeze(["bindings", "linearRecordMetadata"]),
+      open: false
+    }),
+    SessionCheckedLinearDrawing: Object.freeze({
+      kind: "object",
+      fields: Object.freeze({
+        cliInvocation: Object.freeze({kind: "unknown"}),
+        cliOptions: Object.freeze({kind: "unknown"}),
+        config: Object.freeze({kind: "unknown"}),
+        editorState: Object.freeze({kind: "unknown"}),
+        features: Object.freeze({kind: "unknown"}),
+        id: Object.freeze({kind: "string"}),
+        losatCache: Object.freeze({kind: "unknown"}),
+        losatDerivedCache: Object.freeze({kind: "unknown"}),
+        mode: Object.freeze({kind: "literal", values: Object.freeze(["linear"])}),
+        name: Object.freeze({kind: "string"}),
+        orthogroupState: Object.freeze({kind: "unknown"}),
+        proteinIdentityManifest: Object.freeze({kind: "unknown"}),
+        renderRequest: Object.freeze({kind: "unknown"}),
+        results: Object.freeze({kind: "unknown"}),
+        runMetadata: Object.freeze({kind: "unknown"}),
+        ui: Object.freeze({kind: "ref", name: "SessionCheckedDrawingUi"}),
+        webFiles: Object.freeze({kind: "ref", name: "SessionCheckedLinearDrawingWebFiles"})
       }),
       optional: Object.freeze([
         "cliInvocation",
@@ -875,7 +971,16 @@ export const SESSION_ADMISSION_DESCRIPTION = Object.freeze({
       kind: "object",
       fields: Object.freeze({
         createdAt: Object.freeze({kind: "unknown"}),
-        drawings: Object.freeze({kind: "array", items: Object.freeze({kind: "ref", name: "SessionCheckedDrawing"})}),
+        drawings: Object.freeze({
+          kind: "array",
+          items: Object.freeze({
+            kind: "union",
+            options: Object.freeze([
+              Object.freeze({kind: "ref", name: "SessionCheckedCircularDrawing"}),
+              Object.freeze({kind: "ref", name: "SessionCheckedLinearDrawing"})
+            ])
+          })
+        }),
         format: Object.freeze({kind: "literal", values: Object.freeze(["gbdraw-session"])}),
         legacyArtifacts: Object.freeze({kind: "unknown"}),
         resources: Object.freeze({kind: "record", values: Object.freeze({kind: "unknown"})}),
