@@ -100,6 +100,9 @@ _RUN_BASES = 4096
 # however few rows it has). Of 2**10 to 2**12, 2**12 took the fewest instructions on dense out-of-order per-base
 # rows, and a sparse out-of-order file still held half the memory of the dense sums it replaced.
 _BLOCK_BITS = 12
+# The counts of summed rows: a position's count is at most its reference's rows, so they widen to uint64 only once
+# the rows pass what a count holds (``_SummedBlocks.add``), and never wrap.
+_COUNTS = np.dtype(np.uint32)
 # What a position (or a start or end) must be: the reader holds positions as int64.
 _POSITION_RANGE = f"a whole number from {np.iinfo(np.int64).min} to {np.iinfo(np.int64).max}"
 # The 0-based column pandas names in a value it cannot read as the column's type.
@@ -566,19 +569,24 @@ class _SummedBlocks:
         self.blocks: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
         self.slots: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
         self.sums: NDArray[np.float64] = np.zeros(0, dtype=np.float64)
-        self.counts: NDArray[np.uint32] = np.zeros(0, dtype=np.uint32)
+        self.counts: NDArray[np.uint32 | np.uint64] = np.zeros(0, dtype=_COUNTS)
         # Piece ``p`` covers the blocks ``piece_firsts[p]`` to ``piece_ends[p] - 1``.
         self.piece_firsts: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
         self.piece_ends: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
         self.piece_sums: NDArray[np.float64] = np.zeros(0, dtype=np.float64)
-        self.piece_counts: NDArray[np.uint32] = np.zeros(0, dtype=np.uint32)
+        self.piece_counts: NDArray[np.uint32 | np.uint64] = np.zeros(0, dtype=_COUNTS)
         # The blocks below the last one rows have reached: no more can enter the directory until a row reaches
         # further, so the pool grows no larger (a store of a sum and a count per position up to the last row's end
         # holds no less).
         self.reach = 0
+        self.rows = 0
 
     def add(self, starts: NDArray[np.int64], ends: NDArray[np.int64], depths: NDArray[np.float64]) -> None:
         self.reach = max(self.reach, ((int(ends.max()) - 1) >> _BLOCK_BITS) + 1)
+        self.rows += starts.size
+        if self.rows > np.iinfo(self.counts.dtype).max:
+            # A position's count is at most the rows': past what a count holds, the counts widen before these rows add.
+            self.counts, self.piece_counts = self.counts.astype(np.uint64), self.piece_counts.astype(np.uint64)
         # ``_WRITE_ROWS`` rows at a time: their index arrays stay small beside the store.
         for low in range(0, starts.size, _WRITE_ROWS):
             high = low + _WRITE_ROWS
@@ -688,14 +696,15 @@ class _SummedBlocks:
         inside = piece >= 0
         inside[inside] = cuts[:-1][inside] < self.piece_ends[piece[inside]]
         sums = np.zeros(cuts.size - 1, dtype=np.float64)
-        counts = np.zeros(cuts.size - 1, dtype=np.uint32)
+        counts = np.zeros(cuts.size - 1, dtype=self.piece_counts.dtype)
         sums[inside], counts[inside] = self.piece_sums[piece[inside]], self.piece_counts[piece[inside]]
         # An entered block's positions took its piece's sum and count: it leaves the pieces.
         counts[np.searchsorted(cuts, entered)] = 0
         low = np.searchsorted(cuts, gap_firsts)
+        one = counts.dtype.type(1)
         for gap, within in _spread(np.searchsorted(cuts, gap_ends) - low):
             np.add.at(sums, low[gap] + within, gap_depths[gap])
-            np.add.at(counts, low[gap] + within, np.uint32(1))
+            np.add.at(counts, low[gap] + within, one)
         kept = np.flatnonzero(counts)
         self.piece_firsts, self.piece_ends = cuts[:-1][kept], cuts[1:][kept]
         self.piece_sums, self.piece_counts = sums[kept], counts[kept]
@@ -711,6 +720,9 @@ class _SummedBlocks:
         """Add each row, in row order, to its positions in the directory's blocks ``lows`` to ``highs - 1``."""
 
         bits = _BLOCK_BITS
+        # A one of the counts' own type: numpy adds a Python int through its casting path, at about 50 times the
+        # instructions.
+        one = self.counts.dtype.type(1)
         for rows, nth in _spread(highs - lows):
             at = lows[rows] + nth
             block_starts = self.blocks[at] << bits
@@ -720,7 +732,7 @@ class _SummedBlocks:
             for taken, within in _spread(lengths):
                 index = slot_firsts[taken] + within
                 np.add.at(self.sums, index, depths[rows[taken]])
-                np.add.at(self.counts, index, np.uint32(1))
+                np.add.at(self.counts, index, one)
 
     def finish(self) -> tuple[DepthRuns, tuple[int, int]]:
         bits = _BLOCK_BITS

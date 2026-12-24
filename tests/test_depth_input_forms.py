@@ -577,6 +577,46 @@ def test_the_window_maxima_of_every_second_base_hold_the_record_twice_at_most(tm
     assert peak < 2.5 * _EVERY_SECOND_BASES
 
 
+@pytest.mark.parametrize("rows", [255, 257])
+@pytest.mark.parametrize("form", ["samtools", "bed"])
+def test_summed_counts_widen_before_more_rows_than_they_hold_cover_a_position(
+    rows: int, form: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A position's count is at most its reference's rows, so once the rows pass what a count holds
+    (255 here, with the counts lowered to ``uint8``) the reference's counts widen to ``uint64``
+    before they could wrap: the mean of the stacked per-base rows and the stacked BED sum (its count only says
+    a row is there, in blocks and in pieces of whole blocks) read their true values. Up to 255 rows they keep
+    their width."""
+
+    monkeypatch.setattr(depth_module, "_COUNTS", np.dtype(np.uint8))
+    monkeypatch.setattr(depth_module, "_CHUNK_ROWS", 7)
+    monkeypatch.setattr(depth_module, "_BLOCK_BITS", 2)
+    if form == "samtools":
+        # A row that goes back sums the file; position 2's rows stack (256 of them wrap a uint8 count to 0).
+        text = "chr\t3\t5\n" + "chr\t2\t1\n" * (rows - 1)
+        expected = [0, 1, 5]
+    else:
+        # Rows over blocks 0 to 3 whole make a piece; one covering block 0 in part takes it into the directory
+        # halfway (256 whole rows wrap a uint8 count to 0).
+        whole = "chr\t0\t16\tf\t1\n"
+        text = whole * (rows // 2) + "chr\t1\t3\tf\t1\n" + whole * (rows - 1 - rows // 2)
+        expected = [rows - 1, rows, rows] + [rows - 1] * 13
+    widths: list[tuple[np.dtype, np.dtype]] = []
+    finish = depth_module._SummedBlocks.finish
+
+    def recording_finish(self: depth_module._SummedBlocks) -> tuple[depth_module.DepthRuns, tuple[int, int]]:
+        widths.append((self.counts.dtype, self.piece_counts.dtype))
+        return finish(self)
+
+    monkeypatch.setattr(depth_module._SummedBlocks, "finish", recording_finish)
+
+    parsed = parse_depth_tsv(str(_write(tmp_path / f"rows.{form}", text)), form)
+
+    assert dense(parsed.depths["chr"]).tolist() == expected
+    width = np.dtype(np.uint8 if rows <= 255 else np.uint64)
+    assert widths == [(width, width)]
+
+
 def test_rows_that_go_back_are_read_again_from_the_first_row(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
