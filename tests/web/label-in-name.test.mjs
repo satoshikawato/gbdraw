@@ -1,4 +1,4 @@
-// WCAG 2.5.3 label in name (OV-4403, OV-4415, OV-4433, OV-4510): an element named with
+// WCAG 2.5.3 label in name (OV-4403, OV-4415, OV-4433, OV-4510, OV-4605): an element named with
 // aria-label or :aria-label keeps the text it shows in that name, so a speech-input user who
 // says what they see reaches it. What it shows is, in this order, the first that exists:
 // - for a button, a link, a summary or an element with such a role: its own text;
@@ -10,6 +10,9 @@
 // - for such a control with none of these: the caption of its row, the caption that is the
 //   first child of the nearest element holding the control in a later child (the Stroke row
 //   of the feature editor: one caption, then the color and the width);
+// - for such a control with none of these: the legend of the nearest <fieldset> around it
+//   that has one shown (not `sr-only`), the only caption a speech-input user sees for it
+//   (the From and To selects of an unplaced comparison draft under 'Unplaced draft');
 // - for such a control with none of these: its placeholder, the only text a speech-input
 //   user sees on it (W3C, Understanding 2.5.3: placeholder text may be a candidate for
 //   label in name), unless the page offers that text as a value of a field, as the text of
@@ -253,6 +256,15 @@ const placeholderOf = (control) => {
   if (!key || OPTION_TEXTS.has(key[1])) return null;
   return key[1].replace(/(?:\.\.\.|\u2026)$/u, '').replace(/\s*\([^()]*\)$/u, '');
 };
+/** The shown legend of the nearest <fieldset> around a control that has one, or null. @param {HtmlNode} control */
+const legendOf = (control) => {
+  for (let node = control.parent; node && node !== root; node = node.parent) {
+    if (node.tag !== 'fieldset') continue;
+    const legend = elements(node).find((child) => child.tag === 'legend' && !/(?:^|\s)sr-only(?:\s|$)/.test(child.attrs.class ?? ''));
+    if (legend) return legend;
+  }
+  return null;
+};
 /** The static texts an element shows, by the order of the rule above. @param {HtmlNode} node @returns {string[]} */
 const shownTexts = (node) => {
   if (isPressable(node)) return labelCaptions(node);
@@ -261,6 +273,8 @@ const shownTexts = (node) => {
   if (captions.length) return captions.flatMap(labelCaptions);
   const row = rowCaptionOf(node);
   if (row) return labelCaptions(row);
+  const legend = legendOf(node);
+  if (legend && labelCaptions(legend).length) return labelCaptions(legend);
   const placeholder = placeholderOf(node);
   return placeholder === null ? [] : [placeholder];
 };
