@@ -22,9 +22,6 @@ EXPECTED_GUI_INPUTS_SVG = "lambda_gff3.svg"
 EXPECTED_GUI_LOSATN_TSV = "lambda-de3.losatn.tsv"
 EXPECTED_GUI_LOSATN_SVG = "lambda-de3-losatn.svg"
 EXPECTED_GUI_CIRCULAR_LAYOUT_SVG = "multi_record_circular.svg"
-EXPECTED_GUI_LOSATN_TSV_SHA256 = (
-    "703b0ac749669152a8e6d5fa6fb246cf5973cb1a3e0ca9db2f346ee33628317c"
-)
 MINIMUM_STATIC_SVG_BYTES = 10_000
 
 
@@ -82,7 +79,10 @@ def assert_gui_losatn_tsv_download(
     path: Path,
     reference_path: Path,
 ) -> dict[str, Any]:
-    """Require browser LOSATN output to reproduce the qualified TSV bytes."""
+    """Require browser LOSATN output to reproduce the qualified TSV bytes.
+
+    The caller checks ``reference_path`` against its tutorial fixture manifest entry (size and sha256) first, so the
+    download is the TSV the manifest records."""
 
     if path.name != EXPECTED_GUI_LOSATN_TSV:
         raise AssertionError(f"Expected {EXPECTED_GUI_LOSATN_TSV}, downloaded {path.name}")
@@ -90,12 +90,10 @@ def assert_gui_losatn_tsv_download(
     if contents != reference_path.read_bytes():
         raise AssertionError("Browser LOSATN TSV differs from the qualified reference bytes")
     digest = hashlib.sha256(contents).hexdigest()
-    if digest != EXPECTED_GUI_LOSATN_TSV_SHA256:
-        raise AssertionError(f"Unexpected LOSATN TSV checksum: {digest}")
 
     rows = [line.split("\t") for line in contents.decode("utf-8").splitlines() if line]
-    if len(rows) != 6 or any(len(row) != 12 for row in rows):
-        raise AssertionError("Qualified LOSATN TSV must contain six 12-column rows")
+    if not rows or any(len(row) != 12 for row in rows):
+        raise AssertionError("Qualified LOSATN TSV must contain 12-column rows")
     if {(row[0], row[1]) for row in rows} != {
         ("NC_001416.1", "NC_042057.1")
     }:

@@ -91,7 +91,8 @@ def test_evidence_manifest_entries_are_complete() -> None:
 def test_input_tables_use_whole_sources_and_exact_table_kinds() -> None:
     _, recipe = _recipe("H-CLI-02")
     manifest = _fixture_manifest()
-    losatn = manifest["files"]["lambda-de3-losatn"]["expectedSemantics"]
+    files = manifest["files"]
+    losatn = files["lambda-de3-losatn"]["expectedSemantics"]
     mt_comparison = manifest["fixtures"]["metazoan-mitochondria-comparison"]
 
     assert recipe.count("gbdraw ") == 5
@@ -111,12 +112,11 @@ def test_input_tables_use_whole_sources_and_exact_table_kinds() -> None:
     ]["recordsAreWholeCanonicalSources"]
     assert losatn["queryRecordId"] == "NC_001416.1"
     assert losatn["subjectRecordId"] == "NC_042057.1"
-    assert losatn["queryCoordinateRange"] == [1, 48_502]
-    assert losatn["subjectCoordinateRange"] == [1, 42_925]
-    assert losatn["rawRowCount"] == 6
+    # The table spans both whole records (the coordinate ranges are what the qualifying tool records of its rows).
+    assert losatn["queryCoordinateRange"] == [1, files["lambda-genbank"]["records"][0]["length"]]
+    assert losatn["subjectCoordinateRange"] == [1, files["de3-genbank"]["records"][0]["length"]]
     assert mt_comparison["expectedSemantics"]["sourceTopologies"] == ["circular"] * 4
     assert mt_comparison["expectedSemantics"]["referenceSide"] == "subject"
-    assert mt_comparison["expectedSemantics"]["retainedRows"] == 106
 
 
 def test_quantitative_and_annotation_recipes_pin_track_semantics() -> None:

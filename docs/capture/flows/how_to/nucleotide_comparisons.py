@@ -90,6 +90,10 @@ _TLOSATX_REFERENCE = json.loads(
 )["files"]["lambda-de3-tlosatx"]
 TLOSATX_REFERENCE_SIZE = _TLOSATX_REFERENCE["sizeBytes"]
 TLOSATX_REFERENCE_SHA256 = _TLOSATX_REFERENCE["sha256"]
+TLOSATX_REFERENCE_ROWS = _TLOSATX_REFERENCE["expectedSemantics"]["rawRowCount"]
+# The tutorial's minimum alignment length and the rows it keeps.
+TLOSATX_TUTORIAL_MINIMUM_LENGTH = _TLOSATX_REFERENCE["expectedSemantics"]["tutorialMinimumAlignmentLength"]
+TLOSATX_TUTORIAL_ROWS = _TLOSATX_REFERENCE["expectedSemantics"]["tutorialRetainedRowCount"]
 
 
 @dataclass(frozen=True)
@@ -122,15 +126,16 @@ def _qualified_tlosatx_rows() -> tuple[tuple[str, ...], ...]:
         expected_sha256=TLOSATX_REFERENCE_SHA256,
     )
     rows = _read_blast_rows(TLOSATX_REFERENCE_PATH)
-    if len(rows) != 397:
-        raise AssertionError(f"Expected 397 frozen TLOSATX rows, found {len(rows)}")
+    if len(rows) != TLOSATX_REFERENCE_ROWS:
+        raise AssertionError(f"Expected {TLOSATX_REFERENCE_ROWS} frozen TLOSATX rows, found {len(rows)}")
     endpoints = {(row[0], row[1]) for row in rows}
     if endpoints != {("NC_001416.1", "NC_042057.1")}:
         raise AssertionError(f"Unexpected frozen TLOSATX endpoints: {endpoints!r}")
-    retained = tuple(row for row in rows if int(row[3]) >= 1_000)
-    if len(retained) != 7:
+    retained = tuple(row for row in rows if int(row[3]) >= TLOSATX_TUTORIAL_MINIMUM_LENGTH)
+    if len(retained) != TLOSATX_TUTORIAL_ROWS:
         raise AssertionError(
-            f"Expected seven TLOSATX rows at 1,000 aa, found {len(retained)}"
+            f"Expected {TLOSATX_TUTORIAL_ROWS} TLOSATX rows at {TLOSATX_TUTORIAL_MINIMUM_LENGTH:,} aa, "
+            f"found {len(retained)}"
         )
     return retained
 
@@ -232,8 +237,8 @@ def _assert_tlosatx_download(path: Path) -> dict[str, Any]:
     if Counter(contents.splitlines()) != Counter(expected.splitlines()):
         raise AssertionError("Browser TLOSATX TSV differs from the frozen qualified evidence")
     rows = _read_blast_rows(path)
-    if len(rows) != 397:
-        raise AssertionError(f"Expected 397 downloaded TLOSATX rows, found {len(rows)}")
+    if len(rows) != TLOSATX_REFERENCE_ROWS:
+        raise AssertionError(f"Expected {TLOSATX_REFERENCE_ROWS} downloaded TLOSATX rows, found {len(rows)}")
     return {
         "filename": path.name,
         "bytes": len(contents),
@@ -381,7 +386,7 @@ def capture_gui_uploaded_comparison(
             "group", name="BLAST TSV for #1 to #2 selection", exact=True
         )
         expect(blast_selection).to_contain_text(EXPECTED_TLOSATX_TSV)
-        _set_linear_comparison_filter(page, 1_000)
+        _set_linear_comparison_filter(page, TLOSATX_TUTORIAL_MINIMUM_LENGTH)
 
         prefix = page.get_by_label("Output Prefix", exact=True)
         prefix.fill("uploaded_comparison")
@@ -408,7 +413,7 @@ def capture_gui_uploaded_comparison(
             page,
             download_dir,
             EXPECTED_UPLOADED_COMPARISON_SVG,
-            expected_matches=7,
+            expected_matches=TLOSATX_TUTORIAL_ROWS,
         )
         capture.assert_clean()
     finally:
@@ -517,7 +522,7 @@ def capture_gui_tlosatx(
         raw_filename.fill(EXPECTED_TLOSATX_TSV)
         raw_filename.press("Tab")
         expect(raw_filename).to_have_value(EXPECTED_TLOSATX_TSV)
-        _set_linear_comparison_filter(page, 1_000)
+        _set_linear_comparison_filter(page, TLOSATX_TUTORIAL_MINIMUM_LENGTH)
 
         settings.get_by_role(
             "group", name="LOSAT Mode", exact=True
@@ -557,7 +562,7 @@ def capture_gui_tlosatx(
             page,
             download_dir,
             EXPECTED_TLOSATX_SVG,
-            expected_matches=7,
+            expected_matches=TLOSATX_TUTORIAL_ROWS,
         )
         capture.assert_clean()
     finally:

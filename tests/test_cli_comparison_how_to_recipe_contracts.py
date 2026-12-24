@@ -115,16 +115,12 @@ def test_precomputed_recipe_uses_linear_phages_and_circular_complete_mtdna() -> 
         assert entry["sha256"] == checksum
         assert hashlib.sha256(path.read_bytes()).hexdigest() == checksum
 
+    # Which records the Lambda/DE3 table compares; its bytes and rows are the manifest's, checked against the frozen
+    # TSV by tools/qualify_lambda_de3_comparison_fixture.py (tests/test_lambda_de3_comparison_fixture.py), and the
+    # metazoan mtDNA tables' by tests/test_tutorial_fixture_manifest.py.
     losatn = files["lambda-de3-losatn"]
-    assert losatn["sha256"] == (
-        "703b0ac749669152a8e6d5fa6fb246cf5973cb1a3e0ca9db2f346ee33628317c"
-    )
     assert losatn["expectedSemantics"]["queryRecordId"] == "NC_001416.1"
     assert losatn["expectedSemantics"]["subjectRecordId"] == "NC_042057.1"
-    assert losatn["expectedSemantics"]["rawRowCount"] == 6
-    assert losatn["expectedSemantics"]["defaultRetainedRowCount"] == 6
-    # The metazoan mtDNA tables' values are the manifest's, checked against the frozen files by
-    # tests/test_tutorial_fixture_manifest.py.
 
 
 def test_the_mtdna_conservation_check_reads_its_expectations_from_the_manifest(

@@ -88,7 +88,9 @@ def test_readme_and_quickstart_first_figures_run_from_a_clean_directory(tmp_path
     assert result.returncode == 0, result.stderr[-2000:]
     assert sorted(path.name for path in tmp_path.iterdir()) == ["human_mitochondrion.svg", "lambda_de3.svg"]
     linear = (tmp_path / "lambda_de3.svg").read_text(encoding="utf-8")
-    assert linear.count('data-gbdraw-match-id="comparison1_match') == 6
+    tutorial_files = json.loads((REPO_ROOT / "gbdraw/web/tutorial-data/manifest.json").read_text(encoding="utf-8"))
+    losatn = tutorial_files["files"]["lambda-de3-losatn"]["expectedSemantics"]
+    assert linear.count('data-gbdraw-match-id="comparison1_match') == losatn["defaultRetainedRowCount"]
     assert "NC_012920.1" in (tmp_path / "human_mitochondrion.svg").read_text(encoding="utf-8")
 
 

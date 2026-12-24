@@ -38,6 +38,7 @@ from gbdraw.comparisons.losat_runtime import (  # noqa: E402
 from gbdraw.exceptions import GbdrawError  # noqa: E402
 from gbdraw.losat_setup import file_sha256, managed_losat, read_release_lock  # noqa: E402
 from tools.json_in_place import update_json_in_place  # noqa: E402
+from tools.tutorial_source_records import SourceRecord, fasta_text, load_source_record  # noqa: E402
 
 FIXTURE_ROOT = REPO_ROOT / "gbdraw" / "web" / "tutorial-data"
 FIXTURE_MANIFEST_PATH = FIXTURE_ROOT / "manifest.json"
@@ -47,31 +48,13 @@ RUNTIME_PLATFORM = "linux-x86_64"
 
 
 @dataclass(frozen=True)
-class RecordSpec:
-    """A complete source record, from its tutorial fixture manifest entry."""
-
-    file_id: str
-    path: Path
-    record_id: str
-    length: int
-    sha256: str
-
-    @classmethod
-    def from_manifest(cls, manifest: dict[str, Any], file_id: str) -> RecordSpec:
-        entry = manifest["files"][file_id]
-        (record,) = entry["records"]
-        return cls(file_id, FIXTURE_ROOT / entry["relativePath"], str(record["id"]), int(record["length"]),
-                   str(entry["sha256"]))
-
-
-@dataclass(frozen=True)
 class ComparisonSpec:
     """One TLOSATX table: its manifest entry, its query and subject records and their genetic codes."""
 
     file_id: str
     path: Path
-    query: RecordSpec
-    subject: RecordSpec
+    query: SourceRecord
+    subject: SourceRecord
     query_gencode: int
     subject_gencode: int
 
@@ -82,7 +65,7 @@ class FastaSpec:
 
     file_id: str
     path: Path
-    source: RecordSpec
+    source: SourceRecord
 
 
 @dataclass(frozen=True)
@@ -106,9 +89,9 @@ def load_manifest() -> dict[str, Any]:
     return json.loads(FIXTURE_MANIFEST_PATH.read_text(encoding="utf-8"))
 
 
-def _sources(manifest: dict[str, Any], file_id: str) -> list[RecordSpec]:
+def _sources(manifest: dict[str, Any], file_id: str) -> list[SourceRecord]:
     derivation = manifest["files"][file_id]["derivation"]
-    sources = [RecordSpec.from_manifest(manifest, source_id) for source_id in derivation["sourceFileIds"]]
+    sources = [SourceRecord.from_manifest(manifest, source_id, FIXTURE_ROOT) for source_id in derivation["sourceFileIds"]]
     if derivation["sourceChecksums"] != [source.sha256 for source in sources]:
         raise ValueError(f"{file_id} records source checksums that are not its source files' sha256")
     return sources
@@ -149,26 +132,15 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _load_record(spec: RecordSpec):
-    payload = spec.path.read_bytes()
-    if _sha256(payload) != spec.sha256:
-        raise ValueError(f"source checksum mismatch: {spec.path}")
-    record = SeqIO.read(spec.path, "genbank")
-    if record.id != spec.record_id or len(record) != spec.length:
-        raise ValueError(f"source identity mismatch: {spec.record_id}")
-    if record.annotations.get("topology") != "circular":
-        raise ValueError(f"source is not circular: {spec.record_id}")
-    if "complete genome" not in record.description:
-        raise ValueError(f"source is not complete: {spec.record_id}")
-    return record
+def _render_fasta(source: SourceRecord) -> bytes:
+    """The FASTA text of a complete circular source record (the tutorial compares whole mitochondrial genomes)."""
 
-
-def _render_fasta(spec: RecordSpec) -> bytes:
-    record = _load_record(spec)
-    sequence = str(record.seq).upper()
-    lines = [f">{record.id}"]
-    lines.extend(sequence[index : index + 60] for index in range(0, len(sequence), 60))
-    return ("\n".join(lines) + "\n").encode("ascii")
+    record = load_source_record(source)
+    if source.topology != "circular":
+        raise ValueError(f"source is not circular: {source.record_id}")
+    if "complete genome" not in source.description:
+        raise ValueError(f"source is not complete: {source.record_id}")
+    return fasta_text(record).encode("ascii")
 
 
 def _retained(row: tuple[str, ...], thresholds: Thresholds) -> bool:
