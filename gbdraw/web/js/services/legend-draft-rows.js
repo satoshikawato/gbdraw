@@ -129,12 +129,12 @@ export const draftLegendRows = ({
   const originalCaptions = new Set(
     (Array.isArray(originalLegendOrder) ? originalLegendOrder : []).map(text).filter(Boolean)
   );
+  // Every deleted row's key: a stroke lands on none of the rows they land on, also on a Result whose rows no longer
+  // have the key (a type key deleted before a captioned rule split the type; OV-293, OV-4670).
+  const deletedKeys = Object.freeze((Array.isArray(deletedLegendEntries) ? deletedLegendEntries : [])
+    .flatMap((entry) => (entry ? [legendEntryKey(entry)] : [])));
   /** @type {ReadonlySet<string>} */
-  const deletedCaptions = new Set(
-    (Array.isArray(deletedLegendEntries) ? deletedLegendEntries : [])
-      .flatMap((entry) => (entry ? [legendEntryKey(entry)] : []))
-      .filter((caption) => originalCaptions.has(caption))
-  );
+  const deletedCaptions = new Set(deletedKeys.filter((caption) => originalCaptions.has(caption)));
   // OV-120: a renamed row an earlier Generate hid (GC off, Show Depth off)
   // waits in the drawing; this Result may draw it again or still leave it out.
   // A type named by its own key waits too (V-OD27): Python gives that name to
@@ -152,7 +152,7 @@ export const draftLegendRows = ({
       entry: entriesByKey.get(key), dormant, isOriginal: dormant || originalCaptions.has(key), targetCaption: /** @type {PythonLegendKey} */ (key)
     };
   };
-  return { currentEntries, originalCaptions, deletedCaptions, dormantEntries, styledRow };
+  return { currentEntries, originalCaptions, deletedCaptions, deletedKeys, dormantEntries, styledRow };
 };
 
 /** The config leaves of the Legend row edits and the canvas padding (gbdraw/config/models). */

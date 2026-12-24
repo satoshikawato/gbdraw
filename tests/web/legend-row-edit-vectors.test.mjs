@@ -168,7 +168,7 @@ test('OV-4651: a type key\'s Legend color and stroke land on its "other" row whi
   const reach = { listedIds: [], namedIds: [], ownStrokes: new Map(), featureRows: () => [] };
   const styled = (key) => ({
     legendFills: [{ caption: key, color: '#123456', allowMissing: true }],
-    legendStrokes: [{ caption: key, strokeColor: '#ff0000', strokeWidth: 3, allowMissing: true, reach }]
+    legendStrokes: [{ caption: key, strokeColor: '#ff0000', strokeWidth: 3, allowMissing: true, reach, deletedKeys: [] }]
   });
   const swatchOf = (groups, key) => {
     const rows = groups.flatMap(({ rows: groupRows }) => groupRows)

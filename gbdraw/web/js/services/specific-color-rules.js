@@ -376,9 +376,27 @@ export const landedLegendRowKeys = (rows, keys) => {
   });
 };
 
-// The keys of the edits of one kind that land on each row (`landedLegendRowKeys`), by the row: the edits a row
-// shows. A key that reads no row stays on itself, as the executor keeps it. The Legend tab reads a row's hidden
-// state, color and stroke through it, as the executor lands them (D-73, D-76).
+// The rows the executor applies each edit of one kind to (`landedLegendRowKeys`), by the edits' keys in their order:
+// a key that reads no row stays on itself, so a required row's absence is still found (OV-63). A row a delete of the
+// drawing hides (`deletedKeys`, landed by the same rule) takes none of a stroke's: a deleted row strokes nothing,
+// also when a type key's stroke lands on its deleted "other" row (OV-293, OV-4670).
+/**
+ * @param {ReadonlyMap<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} rows
+ * @param {readonly string[]} keys The keys the edits of one kind name, in their order.
+ * @param {readonly string[]} [deletedKeys] The keys the drawing's deletes name (`draftLegendRows`' deleted rows).
+ * @returns {PythonLegendKey[][]} The rows each edit is applied to (a key that reads no row names one by its key, the
+ *   cast), in the edits' order.
+ */
+export const legendEditRows = (rows, keys, deletedKeys = []) => {
+  /** @param {readonly string[]} edits */
+  const landedOrOwn = (edits) => landedLegendRowKeys(rows, edits)
+    .map((found, at) => (found.length > 0 ? found : [/** @type {PythonLegendKey} */ (edits[at])]));
+  const deleted = new Set(landedOrOwn(deletedKeys).flat());
+  return landedOrOwn(keys).map((found) => found.filter((row) => !deleted.has(row)));
+};
+
+// The keys of the edits of one kind that land on each row (`legendEditRows`), by the row: the edits a row shows. The
+// Legend tab reads a row's hidden state, color and stroke through it, as the executor lands them (D-73, D-76).
 /**
  * @param {ReadonlyMap<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} rows
  * @param {readonly string[]} keys The keys the edits of one kind name.
@@ -388,7 +406,7 @@ export const landedLegendRowKeys = (rows, keys) => {
 export const legendRowEditKeys = (rows, keys) => {
   /** @type {Map<PythonLegendKey, PythonLegendKey[]>} */
   const byRow = new Map();
-  landedLegendRowKeys(rows, keys).forEach((found, at) => (found.length > 0 ? found : [/** @type {PythonLegendKey} */ (keys[at])]).forEach((row) => {
+  legendEditRows(rows, keys).forEach((found, at) => found.forEach((row) => {
     byRow.set(row, [...(byRow.get(row) || []), /** @type {PythonLegendKey} */ (keys[at])]);
   }));
   return byRow;

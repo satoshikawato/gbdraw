@@ -46,7 +46,7 @@ import { legendEntryKey } from './drawing/paint.js';
 import { isCurrentWorkerGenerationResponse, SEGMENTS } from './current-worker-result-source.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { drawnLegendNames, legendRowIdentity } from './legend-row-names.js';
-import { drawnFeatureRowKeys, landedLegendRowKeys, resultLegendRowContexts } from './specific-color-rules.js';
+import { drawnFeatureRowKeys, legendEditRows, resultLegendRowContexts } from './specific-color-rules.js';
 import { sanitizeSvgContent, unwrapSvgFragment, wrapSvgFragment } from './svg-sanitization.js';
 import { LEGEND_ORDER_RECORD, RESULT_BASE_SELECTOR, resultBaseAttribute } from './result-paint-bases.js';
 import { serializeCleanSvg } from './svg-serialization.js';
@@ -169,6 +169,8 @@ const text = (value) => String(value ?? '').trim();
  * @property {number | null} strokeWidth Null: the operation sets no width.
  * @property {boolean} [allowMissing]
  * @property {LegendStrokeReach} reach
+ * @property {readonly PythonLegendKey[]} deletedKeys The keys of the drawing's deleted rows: the stroke lands on none
+ *   of the rows they land on (`legendEditRows`, OV-293, OV-4670).
  */
 
 /**
@@ -1269,22 +1271,21 @@ const applyFeatureOperations = (index, operations) => {
 };
 
 // Each edit of one kind (the renames, the fills, the strokes, the deletes, the keys of one order) on each key it
-// lands on in the Result (`landedLegendRowKeys`, V-OD26, D-73, D-76, D-77): its own row's, the rows of its name, or
-// its type's "other" row's. A key that reads no row stays on itself, so a required row's absence is still found
-// (OV-63).
+// lands on in the Result (`legendEditRows`, V-OD26, D-73, D-76, D-77): its own row's, the rows of its name, or its
+// type's "other" row's; a key that reads no row stays on itself (OV-63). A stroke lands on no row the drawing's
+// deletes hide (`deletedKeys`, OV-293, OV-4670).
 /**
  * @template T
  * @param {LazyMutationIndex} index @param {readonly T[]} edits
  * @param {(edit: T) => string} keyOf The key an edit names.
  * @param {(edit: T, key: PythonLegendKey) => T} landed The edit on a key it lands on.
+ * @param {readonly string[]} [deletedKeys] The keys of the drawing's deletes, for strokes.
  * @returns {T[]}
  */
-const landedLegendEdits = (index, edits, keyOf, landed) => {
+const landedLegendEdits = (index, edits, keyOf, landed, deletedKeys = []) => {
   if (edits.length === 0) return [];
-  const keys = edits.map(keyOf);
-  const rows = landedLegendRowKeys(pythonLegendRows(index.svg), keys);
-  return edits.flatMap((edit, at) => (rows[at].length > 0 ? rows[at] : [/** @type {PythonLegendKey} */ (keys[at])])
-    .map((key) => landed(edit, key)));
+  const rows = legendEditRows(pythonLegendRows(index.svg), edits.map(keyOf), deletedKeys);
+  return edits.flatMap((edit, at) => rows[at].map((key) => landed(edit, key)));
 };
 
 // The renames and the deletes of one pass. Returns whether a row's key or
@@ -1408,7 +1409,8 @@ const applyLegendOperations = (index, operations, {
     });
   });
   // Read after this pass added its rows, as the feature popup reads the displayed Result.
-  applyLegendStrokes(index, landedLegendEdits(index, operations.legendStrokes, ({ caption }) => caption, (stroke, caption) => ({ ...stroke, caption })), requireRow);
+  applyLegendStrokes(index, landedLegendEdits(index, operations.legendStrokes, ({ caption }) => caption, (stroke, caption) => ({ ...stroke, caption }),
+    [...new Set(operations.legendStrokes.flatMap(({ deletedKeys }) => deletedKeys))]), requireRow);
   changed = applyLegendRowEdits(index, operations, mayBeAbsent) || changed;
   // The edited Legend order is replayed last, over the renderer's slots (D-08).
   // A displayed batch Result that already follows it keeps its order, so the

@@ -85,3 +85,17 @@ test('a Legend row color that its type default color takes retires the type key\
   actions.writeLegendRowColor(drawing, [], '#123456', { inherit: [OTHER] });
   assert.deepEqual(drawing.legendColorOverrides, { [RULE]: '#0000ff' }, 'no Legend color lands on the row again');
 });
+
+// OV-4671 (D-73, D-77): the color a Legend row shows, read for the shown drawing (the Legend panel, "Use existing
+// color", the rename and color requests) and for a drawing that is not shown (its kept Result's rows), is the color
+// the executor paints on it: a type key's Legend color lands on its "other" row while a captioned rule splits the type.
+test('OV-4671: the color the "other" row shows is its type key\'s Legend color, for the shown and a kept drawing', async () => {
+  const GREEN = '#00ff00';
+  const { state, drawing } = editorOf({ colors: { CDS: GREEN } });
+  const other = drawing.legendEntries.value.find((entry) => entry.originalCaption === OTHER);
+  state.svgContent.value = 'mounted';
+  assert.equal(displayedLegendRowColors(state, drawing, []).listed(other), GREEN, 'the shown drawing');
+  const { keptLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
+  const kept = keptLegendRowColors(drawing, { originalOrder: [RULE, OTHER], originalColors: { [RULE]: RED, [OTHER]: '#84b9ec' } });
+  assert.equal(kept.listed(other), GREEN, 'a kept drawing');
+});

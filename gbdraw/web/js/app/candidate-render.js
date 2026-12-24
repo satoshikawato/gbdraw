@@ -19,7 +19,7 @@ import { featureRowTargets } from '../services/feature-catalog.js';
 import { overrideKeyTargets } from '../services/feature-identity.js';
 import { labelSourceTextsByResult, recordLabelSourceTexts } from '../services/preview-affordances.js';
 import { ruleMatcher } from '../services/rule-matchers.js';
-import { drawnFeatureRowKeys, drawnRuleMatches, featureColorEditColor, inRuleGroup, isTrackLegendKey, landedLegendRowKeys, legendRowType, resultLegendRowContexts, resultsRuleRows, ruleLegendCaptions, ruleRowFills } from '../services/specific-color-rules.js';
+import { drawnFeatureRowKeys, drawnRuleMatches, featureColorEditColor, inRuleGroup, isTrackLegendKey, landedLegendRowKeys, legendRowEditKeys, legendRowType, resultLegendRowContexts, resultsRuleRows, ruleLegendCaptions, ruleRowFills } from '../services/specific-color-rules.js';
 import { trackLegendRows, trackRowColor } from '../services/track-legend-rows.js';
 import { recordStructuralMetric } from '../services/runtime-test-hooks.js';
 import { displayedLegendRowContext, resolveFeatureDrawn } from '../services/feature-visibility.js';
@@ -460,9 +460,11 @@ export const draftLegendPanelColors = ({ legendColorOverrides, rules, pythonRows
   const draft = draftLegendRowColors({
     rules, pythonRows, features, originalLegendOrder: [...rows.originalCaptions], paletteColors, drawnTracks, sharedLegendKeys
   });
+  // A row a Legend color lands on (`legendRowEditKeys`, D-73) shows that color, not the derived one (OV-4671).
+  const colorOn = legendRowEditKeys(pythonRows, Object.keys(legendColorOverrides));
   /** @param {PythonLegendKey} key */
   const paletteColor = (key) => (
-    hasOwnEntry(legendColorOverrides, key) || !rows.originalCaptions.has(key) ? null : draft.colorOf(key)
+    hasOwnEntry(legendColorOverrides, key) || colorOn.has(key) || !rows.originalCaptions.has(key) ? null : draft.colorOf(key)
   );
   /** @type {Map<PythonLegendKey, SwatchColor>} */
   const listed = new Map();
@@ -521,7 +523,7 @@ export const displayedLegendRowColors = (state, drawing, drawnTracks) => {
     paletteColors: appliedFeatureColors(state), drawnTracks
   }) : { listed: new Map(), deleted: new Map() };
   const sources = {
-    overrides: drawing.legendColorOverrides,
+    overrides: drawing.legendColorOverrides, rows: context?.pythonRows ?? NO_LEGEND_ROWS,
     ...legendRowResult({ originalOrder: state.originalLegendOrder.value, originalColors: state.originalLegendColors.value })
   };
   return { listed: legendRowColorOf(colors.listed, sources), deleted: legendRowColorOf(colors.deleted, sources) };
@@ -541,21 +543,33 @@ const legendRowResult = (legend) => ({
 });
 // OV-282 (D-26): one precedence, by the row's key: the derived color (the
 // palette's, a rule's, a slot's: `draftLegendPanelColors`), else the user's
-// Legend color, else an editor row's own color, else Python's swatch of the
-// row on its Result. A row of Python's holds no color but the user's
-// (`ownLegendColor`, services/legend-svg.js).
+// Legend color that lands on the row (the last, as the executor paints them:
+// `legendRowEditKeys`, D-73, OV-4671), else an editor row's own color, else
+// Python's swatch of the row on its Result. A row of Python's holds no color
+// but the user's (`ownLegendColor`, services/legend-svg.js).
 /**
  * @param {ReadonlyMap<PythonLegendKey, SwatchColor>} derived
- * @param {LegendRowResult & { overrides: Readonly<Record<string, string>> }} sources The Result's rows and swatches, and
- *   the drawing's `legendColorOverrides`.
+ * @param {LegendRowResult & { overrides: Readonly<Record<string, string>>, rows: LegendRowNames }} sources The
+ *   Result's rows and swatches, and the drawing's `legendColorOverrides`.
  * @returns {LegendRowColorOf}
  */
-const legendRowColorOf = (derived, { overrides, inventory, swatches }) => (entry) => {
-  if (!entry) return undefined;
-  const key = legendEntryKey(entry);
-  const own = ownLegendColor(key, { python: inventory.includes(key), overrides, color: entry.color });
-  return derived.get(key) || own || (hasOwnEntry(swatches, key) ? swatches[key] : undefined);
+const legendRowColorOf = (derived, { overrides, inventory, swatches, rows }) => {
+  const colorOn = legendRowEditKeys(rows, Object.keys(overrides));
+  return (entry) => {
+    if (!entry) return undefined;
+    const key = legendEntryKey(entry);
+    const landed = colorOn.get(key)?.at(-1);
+    const own = landed ? ownLegendColor(landed, { python: true, overrides })
+      : ownLegendColor(key, { python: inventory.includes(key), overrides, color: entry.color });
+    return derived.get(key) || own || (hasOwnEntry(swatches, key) ? swatches[key] : undefined);
+  };
 };
+/**
+ * The rows of a Result by key, with the names a Legend edit's key may read (`legendRowEditKeys`).
+ * @typedef {ReadonlyMap<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} LegendRowNames
+ */
+/** @type {LegendRowNames} */
+const NO_LEGEND_ROWS = new Map();
 /**
  * The colors the rows of a drawing that is not shown show: its kept Result has no derived color, so
  * a row shows the user's Legend color, an editor row's own, else Python's swatch of its kept Result.
@@ -564,7 +578,12 @@ const legendRowColorOf = (derived, { overrides, inventory, swatches }) => (entry
  * @returns {LegendRowColors}
  */
 export const keptLegendRowColors = (drawing, legend) => {
-  const colorOf = legendRowColorOf(new Map(), { overrides: drawing.legendColorOverrides, ...legendRowResult(legend) });
+  const result = legendRowResult(legend);
+  // The kept Result's rows by key: its slot keeps no names, and the Web writes a Legend color under a row's key (a
+  // type key's lands on its "other" row, D-73), never under a name.
+  /** @type {LegendRowNames} */
+  const rows = new Map(result.inventory.map((key) => [key, { name: null, drawnName: null }]));
+  const colorOf = legendRowColorOf(new Map(), { overrides: drawing.legendColorOverrides, rows, ...result });
   return { listed: colorOf, deleted: colorOf };
 };
 
@@ -1068,7 +1087,7 @@ const compilePlanBundle = ({
         operations.legendStrokes.push({
           caption: row.targetCaption, strokeColor, strokeWidth,
           allowMissing: row.allowMissingIn(resultIndex),
-          reach: { listedIds, namedIds, ...reachIn(resultIndex) }
+          reach: { listedIds, namedIds, ...reachIn(resultIndex) }, deletedKeys: legendRows.deletedKeys
         });
       });
     });

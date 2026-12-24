@@ -3070,20 +3070,20 @@ const ownRowEdits = (rows, rules, strokedRow) => ({
 const SVG_TEXT_PARSER = class { parseFromString(content) { return { documentElement: parseSvgText(content), querySelector: () => null }; } };
 // The live preview strokes the displayed Result; Generate's admission strokes
 // the Result Python drew, compiled without the preview.
-const strokeOwnRow = ({ figure, rows, rules, strokedRow }) => {
+const strokeOwnRow = ({ figure, rows, rules, strokedRow, edits = {} }) => {
   const admission = figure.admit();
   const features = recordGeneMatches(admission, rules);
   const live = parseSvgText(figure.content);
   const domains = ['legendStrokes'];
   reconcileMountedResult(live, compileDirectEditorMutationPlan({
-    catalogAdmission: admission, ...ownRowEdits(rows, rules, strokedRow),
+    catalogAdmission: admission, ...ownRowEdits(rows, rules, strokedRow), ...edits,
     livePreview: { domains, paletteColors: {}, drawnTracks: [], drawnContext: null, features }
   }).operationsByResult[0], { domains });
   const [admitted] = admitCurrentGeneratedResults(normalizeGenerationResponse({
     results: figure.results, metadata: {}, featureCatalog: figure.catalog, ruleRowsRevision: ROWS_REVISION
   }), {
     catalogAdmission: admission,
-    mutationPlan: compileDirectEditorMutationPlan({ catalogAdmission: admission, ...ownRowEdits(rows, rules, strokedRow) }),
+    mutationPlan: compileDirectEditorMutationPlan({ catalogAdmission: admission, ...ownRowEdits(rows, rules, strokedRow), ...edits }),
     sanitizer: { sanitize: (value) => value },
     parser: SVG_TEXT_PARSER
   });
@@ -3118,6 +3118,32 @@ test('a stroke on a feature type\'s row reaches no feature of a rule row in the 
   ]);
   const stroked = strokeOwnRow({ figure, rows: ['tRNA', 'Complex I'], rules: [geneRule('^ND', 'Complex I', '#e8b441')], strokedRow: 'tRNA' });
   assert.deepEqual(stroked, { live: ['t1', 't2', 't3'], generate: ['t1', 't2', 't3'] });
+});
+
+// OV-4670 (D-73, OV-293): a type key's Legend stroke lands on the type's
+// "other" row while a captioned rule splits the type; once that row itself is
+// deleted, the stroke lands on a deleted row only and strokes nothing, live
+// and at Generate, as the deleted row's own stroke strokes nothing.
+test('OV-4670: a type key\'s Legend stroke strokes no feature of its deleted "other" row, live and at Generate', () => {
+  const rules = [geneRule('^ND', 'Complex I', '#2266aa')];
+  const complexI = ruleRowId(rules[0]);
+  const figure = ownRowFigure('#54bcf8', [[complexI, 'Complex I'], 'other proteins'], [
+    ['n1', 'CDS', 'ND1', '#2266aa'], ['c1', 'CDS', 'COX1'], ['c2', 'CDS', 'COX2']
+  ]);
+  const rows = [complexI, 'other proteins'];
+  const stroked = (deleted) => strokeOwnRow({
+    figure, rows: deleted ? [complexI] : rows, rules, strokedRow: 'CDS',
+    ...(deleted ? { edits: { originalLegendOrder: rows, deletedLegendEntries: [{ caption: 'other proteins', originalCaption: 'other proteins' }] } } : {})
+  });
+  assert.deepEqual(stroked(false), { live: ['c1', 'c2'], generate: ['c1', 'c2'] }, 'the "other" row\'s features take the type key\'s stroke');
+  assert.deepEqual(stroked(true), { live: [], generate: [] }, 'a deleted "other" row strokes nothing');
+  // The type key deleted before the rule split the type: Python hides the "other" row (D-76), and the type key's
+  // stroke strokes nothing on it either.
+  const hidden = figure.content.replace('<g data-legend-key="other proteins">', '<g data-legend-key="other proteins" display="none">');
+  assert.deepEqual(strokeOwnRow({
+    figure: { ...figure, content: hidden, results: [{ name: 'diagram.svg', content: hidden }] }, rows, rules, strokedRow: 'CDS',
+    edits: { deletedLegendEntries: [{ caption: 'CDS', originalCaption: 'CDS' }] }
+  }), { live: [], generate: [] }, 'a type key deleted before the split');
 });
 
 // While a feature's rule match is not known, its row is not: the live
