@@ -479,7 +479,7 @@ def _tblastn_runtime() -> str:
         require_losat_program("tlosatn", losat_bin=losat_bin)
     except ValidationError as error:
         pytest.skip(
-            "needs a LOSAT runtime with tblastn (the pinned LOSAT 0.1.0 has none and LOSAT v0.2.0 is unreleased); "
+            "needs a LOSAT runtime with tblastn (the one gbdraw setup-losat installs has it); "
             f"set GBDRAW_TEST_LOSAT_BIN: {error}"
         )
     return losat_bin or "losat"
