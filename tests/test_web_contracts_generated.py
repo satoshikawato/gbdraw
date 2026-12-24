@@ -376,6 +376,8 @@ def test_the_request_shape_module_is_the_description_as_frozen_data() -> None:
                 "minAnchors": 1, "maxUnitGap": 0, "maxDiagonalDrift": 0, "maxConflicts": 1, "mergeOrientation": "strand",
             },
         },
+        # A request without a match extent draws whole CDSs: only hsp is written.
+        "proteinBlastpMatchExtent": "cds",
         # A required field that holds null takes null (OV-777).
         **{key: None for key in (
             "losatpBin", "losatpThreads", "ncbiBlastpBin", "orthogroupMemberMaxHits", "proteinBlastpCandidateLimit",

@@ -100,6 +100,7 @@ CLI_OPTION_CAPABILITIES: dict[str, str] = {
     "--pairwise_match_style": "comparison.uploaded-tables",
     "--losatp_mode": "comparison.losatp-groups",
     "--losatp_member_max_hits": "comparison.losatp-groups",
+    "--losatp_match_extent": "comparison.losatp-pairwise",
     "--losatp_max_hits": "comparison.losatp-pairwise",
     "--losatp_max_target_seqs": "comparison.losatp-pairwise",
     "--collinear_anchor_mode": "comparison.losatp-collinear",

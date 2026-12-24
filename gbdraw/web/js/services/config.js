@@ -23,6 +23,7 @@ import { floatSettingsSection, returnSettingsSection } from './settings-pane-sta
 import { FILE_IMPORT_CARDS, parseColorTable, userTableRows } from './file-imports.js';
 import { conservationSourcesOfSeries, parseConservationLabelText, withoutConservationSeries } from './conservation-series.js';
 import { cloneJsonData, cloneJsonValue } from './json-clone.js';
+import { DEFAULT_PROTEIN_BLASTP_MATCH_EXTENT } from './losat-normalization.js';
 import { isNoStrokeColor, normalizeLegendColorOverrides, normalizeStrokeOverrideMap, normalizeStrokeWidth } from './style-overrides.js';
 import {
   migrateLegacyCircularTrackSlot,
@@ -1074,6 +1075,19 @@ const serializeLinearComparisonPlan = (plan) => {
   };
 };
 
+/**
+ * A drawing's LOSAT settings as a Session holds them: the Pairwise match extent is written only when it is not the
+ * default, so a Session of a whole-CDS drawing keeps its bytes (an absent extent reads as the default).
+ * @param {DrawingState['losat']} losat
+ */
+const sessionLosatSettings = (losat) => {
+  const { matchExtent, ...blastp } = losat.blastp;
+  return cloneJsonData({
+    ...losat,
+    blastp: matchExtent === DEFAULT_PROTEIN_BLASTP_MATCH_EXTENT ? blastp : { ...blastp, matchExtent }
+  });
+};
+
 // A drawing's settings as its Session 46 slice `config` holds them: the
 // registry rows of `config` (mode-scoped-settings.generated.js) and nothing
 // else. App-level settings (LOSAT execution, Instant Preview, the rich popup)
@@ -1089,7 +1103,7 @@ export const buildConfigData = (drawing) => ({
       ...normalizeFeatureRenderingMap(drawing.adv.feature_shapes || {})
     }
   },
-  losat: cloneJsonData(drawing.losat || {}),
+  losat: sessionLosatSettings(drawing.losat),
   colors: PALETTE_SLICE.capture(drawing.slices.palette).currentColors,
   palette: drawing.selectedPalette.value,
   rules: COLOR_RULES_SLICE.capture(drawing.slices.colorRules).manualSpecificRules,

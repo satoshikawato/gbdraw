@@ -152,6 +152,7 @@ Important `LinearComparisonOptions` defaults are:
 | `ncbi_blast_executable` | `None` |
 | `threads` | `None` |
 | `max_hits` | `5` |
+| `match_extent` | `cds` (used when `losatp_mode="pairwise"`) |
 | `max_target_seqs` | `None` |
 | `orthogroup_membership` | `anchor_core_v1` |
 | `member_max_hits` | `None` (unbounded) |
@@ -159,7 +160,7 @@ Important `LinearComparisonOptions` defaults are:
 
 `identity_scale` (`LinearComparisonOptions` and `ComparisonRingOptions`) takes `(MIN, MAX)` with 0 <= MIN < MAX <= 100 and fixes the identity colour scale of the matches or rings and their Legend, like the CLI `--identity_scale`; any other value raises `ValidationError`. See [Identity colour scale](comparison-programs-thresholds-and-results.md#identity-colour-scale).
 
-`losat` takes `"losatn"`, `"tlosatx"`, or `"losatp"` and runs that search; `losat=None` runs no search. `gencodes` is one translation table for every record or one per record. `pairs` lists explicit `(query, subject)` record indexes for any program (LOSATP: Pairwise only). `losatp_mode` accepts `similarity_groups`, `collinear`, or `pairwise`. With `losatp_mode="collinear"`, `collinearity_anchor` takes `rbh` or `all`, and `collinearity_infer_orthogroups=True` adds within-record searches and builds similarity groups before blocks, like the CLI `--collinear_infer_orthogroups on`. `similarity_groups` means gbdraw Similarity groups; it does not claim phylogenetic orthology. `losat_executable` and `ncbi_blast_executable` are mutually exclusive; `None` selects the runtime automatically.
+`losat` takes `"losatn"`, `"tlosatx"`, or `"losatp"` and runs that search; `losat=None` runs no search. `gencodes` is one translation table for every record or one per record. `pairs` lists explicit `(query, subject)` record indexes for any program (LOSATP: Pairwise only). `losatp_mode` accepts `similarity_groups`, `collinear`, or `pairwise`. With `losatp_mode="pairwise"`, `match_extent="hsp"` draws each aligned region (HSP) over the codons it aligns instead of across both whole CDSs, like the CLI `--losatp_match_extent hsp`; drawing with `"hsp"` and another `losatp_mode` raises `ValidationError` (see [LOSATP Pairwise match extent](comparison-programs-thresholds-and-results.md#losatp-pairwise-match-extent)). With `losatp_mode="collinear"`, `collinearity_anchor` takes `rbh` or `all`, and `collinearity_infer_orthogroups=True` adds within-record searches and builds similarity groups before blocks, like the CLI `--collinear_infer_orthogroups on`. `similarity_groups` means gbdraw Similarity groups; it does not claim phylogenetic orthology. `losat_executable` and `ncbi_blast_executable` are mutually exclusive; `None` selects the runtime automatically.
 
 `similarity_alignment` defaults to `None`. With `losat="losatp"` and `losatp_mode="similarity_groups"`,
 `SimilarityAlignmentReference(feature_id="CAG38695.1")` aligns the records on

@@ -3,6 +3,7 @@
 /** @import { LinearComparisonEdge, LinearComparisonLayoutRow, LinearComparisonResolution } from './linear-comparisons.js' */
 /** @import { LinearDrawnUnit, LinearUnitPlan, LinearUnitPlanPayload, LinearUnitRecord, LinearUnitSearch, LinearCardPlacesOf } from './linear-units.js' */
 /** @import { CanonicalRecordWindow } from '../contracts/request.generated.js' */
+/** @import { ObjectShape } from '../utils/contract-shape.js' */
 import { liftLegacyRenderRequest } from './legacy-render-request.js';
 import { COMPARISON_THRESHOLD_KEYS } from '../mode-profiles.js';
 import {
@@ -133,22 +134,16 @@ const ENDPOINT_KINDS = new Set([
   'nucleotideBlast',
   'precomputedProteinComparison'
 ]);
-const CURRENT_PIPELINE_SETTING_FIELDS = new Set([
-  'collinearityParams',
-  'collinearityUnitMode',
-  'collinearityAnchorMode',
-  'collinearitySearchScope',
-  'collinearInferOrthogroups',
-  'collinearityColorMode',
-  'losatpBin',
-  'ncbiBlastpBin',
-  'losatpThreads',
-  'proteinBlastpMaxHits',
-  'proteinBlastpCandidateLimit',
-  'orthogroupMembershipMode',
-  'orthogroupMemberMaxHits',
-  'collinearMaxParalogLinksPerOrthogroup'
-]);
+/**
+ * The settings a stored search holds, as the generated request description gives them (Python's
+ * `_PROTEIN_SETTINGS_WIRE`): every one of them except the optional ones. Schemas 1-7 also hold the retired alignment
+ * target.
+ */
+const PIPELINE_SETTINGS_SHAPE = /** @type {ObjectShape} */ (
+  CANONICAL_REQUEST_DESCRIPTION.types.CanonicalProteinComparisonSettings
+);
+const OPTIONAL_PIPELINE_SETTING_FIELDS = new Set(PIPELINE_SETTINGS_SHAPE.optional);
+const CURRENT_PIPELINE_SETTING_FIELDS = new Set(Object.keys(PIPELINE_SETTINGS_SHAPE.fields));
 const LEGACY_PIPELINE_SETTING_FIELDS = new Set([
   ...CURRENT_PIPELINE_SETTING_FIELDS,
   'alignOrthogroupFeature'
@@ -273,10 +268,10 @@ const pipelineIssue = (comparison, unitRecords, requestSchema) => {
   const acceptedFields = requestSchema >= 8
     ? CURRENT_PIPELINE_SETTING_FIELDS
     : LEGACY_PIPELINE_SETTING_FIELDS;
-  const settingKeys = Object.keys(comparison.settings);
+  const { settings } = comparison;
   if (
-    settingKeys.length !== acceptedFields.size - (Object.prototype.hasOwnProperty.call(comparison.settings, 'collinearInferOrthogroups') ? 0 : 1)
-    || settingKeys.some((key) => !acceptedFields.has(key))
+    Object.keys(settings).some((key) => !acceptedFields.has(key))
+    || [...acceptedFields].some((key) => !OPTIONAL_PIPELINE_SETTING_FIELDS.has(key) && !Object.hasOwn(settings, key))
   ) {
     return msg('The saved protein comparison pipeline is incomplete or unsupported.');
   }

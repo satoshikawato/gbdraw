@@ -1579,6 +1579,7 @@ export const CANONICAL_REQUEST_DESCRIPTION = Object.freeze({
           options: Object.freeze([Object.freeze({kind: "integer"}), Object.freeze({kind: "null"})])
         }),
         proteinBlastpMaxHits: Object.freeze({kind: "integer"}),
+        proteinBlastpMatchExtent: Object.freeze({kind: "literal", values: Object.freeze(["cds", "hsp"])}),
         proteinBlastpCandidateLimit: Object.freeze({
           kind: "union",
           options: Object.freeze([Object.freeze({kind: "integer"}), Object.freeze({kind: "null"})])
@@ -1612,7 +1613,7 @@ export const CANONICAL_REQUEST_DESCRIPTION = Object.freeze({
         collinearInferOrthogroups: Object.freeze({kind: "boolean"}),
         collinearMaxParalogLinksPerOrthogroup: Object.freeze({kind: "integer"})
       }),
-      optional: Object.freeze(["collinearInferOrthogroups"]),
+      optional: Object.freeze(["collinearInferOrthogroups", "proteinBlastpMatchExtent"]),
       open: false,
       defaults: Object.freeze({
         collinearInferOrthogroups: true,
@@ -1631,7 +1632,8 @@ export const CANONICAL_REQUEST_DESCRIPTION = Object.freeze({
         losatpThreads: null,
         ncbiBlastpBin: null,
         orthogroupMemberMaxHits: null,
-        proteinBlastpCandidateLimit: null
+        proteinBlastpCandidateLimit: null,
+        proteinBlastpMatchExtent: "cds"
       })
     }),
     CanonicalNucleotideBlastComparison: Object.freeze({

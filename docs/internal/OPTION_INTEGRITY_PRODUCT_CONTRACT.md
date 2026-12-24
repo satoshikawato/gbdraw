@@ -16414,6 +16414,105 @@ Product Decision Owner `satoshikawato`:
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
 
+### PD-OI-2285: Draw LOSATP Pairwise matches over both whole CDSs or over their aligned regions (HSP)
+
+- Concern key: `diagram-generation.losatp-pairwise-match-extent`
+- Scenario revision: `1`
+- Supersedes: none. It adds a setting to LOSATP Pairwise matches beside the
+  settings of `PD-OI-002` and `PD-OI-003` without amending them; the meaning of
+  Pairwise display max hits (`PD-OI-003`) stays as it is, as the receipt says.
+- Status: `ACCEPTED`
+- Selected outcome: `B / HSP-EXTENT-OPTION`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2285 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `fa156ab27c16cef7695b836155261d300c7df56fe7f6e02f606adbe849661638`.
+
+```text
+PRODUCT_DECISION
+Concern: diagram-generation.losatp-pairwise-match-extent（LOSATP の Pairwise matches で、帯をタンパク質の一致した部分だけに描く設定）
+Scenario revision: 1
+Choice: B / HSP-EXTENT-OPTION
+  - LOSATP の Pairwise matches に設定を 1 つ加える。名前は match extent、値は cds（既定、今と同じ）と hsp。コマンドラインでは --losatp_match_extent {cds,hsp}、Python では LinearDiagramOptions の losatp_match_extent、Session と request では proteinBlastpMatchExtent、Web では LOSATP Settings の "Match extent"（"Whole CDS" と "Aligned regions (HSP)" の 2 択）。Run info のコマンドは hsp のとき --losatp_match_extent hsp を示す。コマンドラインと Python は、Pairwise matches 以外の LOSATP mode と hsp を一緒に書くと、Python の文で断る。Web はこの欄を LOSATP mode が Pairwise matches のときだけ示し、ほかのモードでは request に入れない（値は drawing に残る）。
+  - hsp では、LOSAT の検索を、タンパク質の組ごとのすべての HSP（局所アラインメント）と、そのアラインメントの対応（BTOP）を出す形で行う（-outfmt "6 std btop"、-max_hsps なし）。cds とは別の検索なので、切り替えた最初の Generate で LOSAT を 1 回走らせる。Session は両方の検索結果を持てる。Save Raw LOSAT TSV と --losat_output_dir の生の結果は、hsp では 12 列に BTOP を加えた 13 列になる。
+  - しきい値（E-value、bitscore、identity、alignment length）は HSP ごとに当てる。Pairwise display max hits（PD-OI-003）は今と同じく相手のタンパク質の数を数え、相手はその組でいちばんよい HSP で順位を決める。残した組の、しきい値を満たす HSP はすべて描く。
+  - HSP は、一致した残基が占める CDS の塩基（codon_start から 3 塩基ずつ）の上に描く。一致がタンパク質の最初の残基に届くときは CDS の 5' 端まで（codon_start のずれを含む）、最後の残基に届くときは 3' 端まで（終止コドンを含む）伸ばす。
+  - どちらかのタンパク質で、一致した残基が CDS の location の区間の境目（イントロン、環状 record の原点、trans-splicing）をまたぐときは、両方のタンパク質でそれぞれ 1 つの区間に収まる部分ごとに帯を分ける。切る位置はアラインメントの対応（BTOP）から正確に決め、境目がコドンの途中にあるときは相手の対応するコドンの同じ位置で切り、相手側がギャップのところでは相手側はそのギャップの位置で切る。
+  - region や window で切り出した図では、切り出した範囲の外の帯は描かず、範囲の端で切れる帯は、相手側もアラインメントの対応で同じところで切る。逆相補で描く record でも同じ帯を描く。
+  - 1 つの HSP から分けた帯は、どれもその HSP の値（identity による色、E-value、bitscore、alignment length）を持ち、match popup はその HSP を示す。座標は PD-OI-076 のとおり入力ファイルの座標を先に示す。
+  - どちらかのタンパク質の CDS が、location がそのタンパク質をコドンごとに持たないもの（入力ファイルの location で codon_start から数えたコドンの数が、終止コドンを除いてタンパク質の長さと違う。例：転写産物やプロテオームの証拠から書かれた /translation）のとき、その HSP は cds と同じく両方の CDS 全体に描き、コマンドラインと Python はそのような CDS ごとに INFO を 1 行書く："LOSATP match extent hsp: CDS '<label>' is drawn whole: its location holds <n> codons for a <m>-residue protein."
+  - cds は今と同じで、図は変わらない。Similarity groups と Collinear blocks の帯は、この設定にかかわらず CDS 全長で描く。
+  - Web の欄の変更は、LOSATP Settings のほかの欄と同じく 1 回の Undo で戻る 1 つの操作で、Generate で図に反映され、欄の横にそう示す。drawing の複製はこの設定を写し、Reset Settings は cds に戻し、Save Session は書く。
+  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。
+Rationale: Issue #2166 のとおり、部分的な一致を CDS 全長の帯で描くのは正確でない。TLOSATX は読み枠を区別せず、CDS ごとに読み枠が違うので、ゲノム全体で読み枠を制限しても読み枠違いの hit を除けない。注釈された CDS のタンパク質どうしの HSP を、一致した部分の座標に描けば、コード領域の一致を正しく示せる。既定は CDS 全長のまま、HSP 単位はオプションとする（2026-12-13）。
+Must preserve: cds の図が今と同じであること（reference outputs、examples、Gallery の図）。cds の LOSAT 検索と、その結果の再利用（保存済み Session を含む）。Pairwise display max hits の意味（PD-OI-003）。LOSATP mode ごとの上限の記憶と LOSATP Settings の欄の置き場所（PD-OI-002）。Similarity groups と Collinear blocks の図。比較の座標の枠（PD-OI-073）と match popup の座標（PD-OI-076）。drawing の複製がすべての設定を写すこと（PD-OI-090）。
+May retire: なし
+Accepted residual risk: hsp は cds と別の LOSAT 検索なので、切り替えた最初の Generate は LOSAT の時間がかかり、すべての HSP を出す分、生の結果と Session が大きくなる。帯の数は cds より多くなる。1 つの HSP から分けた帯は HSP 全体の identity で色づけされ、帯ごとの identity ではない。location がタンパク質をコドンごとに持たない CDS の HSP は、hsp でも両方の CDS 全体に描く。hsp を保存した Session は、この設定を知らない以前の版では読めない。
+Owner: satoshikawato
+Decision date: 2026-12-13
+```
+
+```json
+{
+  "concern": "diagram-generation.losatp-pairwise-match-extent（LOSATP の Pairwise matches で、帯をタンパク質の一致した部分だけに描く設定）",
+  "scenarioRevision": 1,
+  "choice": "B / HSP-EXTENT-OPTION\n  - LOSATP の Pairwise matches に設定を 1 つ加える。名前は match extent、値は cds（既定、今と同じ）と hsp。コマンドラインでは --losatp_match_extent {cds,hsp}、Python では LinearDiagramOptions の losatp_match_extent、Session と request では proteinBlastpMatchExtent、Web では LOSATP Settings の \"Match extent\"（\"Whole CDS\" と \"Aligned regions (HSP)\" の 2 択）。Run info のコマンドは hsp のとき --losatp_match_extent hsp を示す。コマンドラインと Python は、Pairwise matches 以外の LOSATP mode と hsp を一緒に書くと、Python の文で断る。Web はこの欄を LOSATP mode が Pairwise matches のときだけ示し、ほかのモードでは request に入れない（値は drawing に残る）。\n  - hsp では、LOSAT の検索を、タンパク質の組ごとのすべての HSP（局所アラインメント）と、そのアラインメントの対応（BTOP）を出す形で行う（-outfmt \"6 std btop\"、-max_hsps なし）。cds とは別の検索なので、切り替えた最初の Generate で LOSAT を 1 回走らせる。Session は両方の検索結果を持てる。Save Raw LOSAT TSV と --losat_output_dir の生の結果は、hsp では 12 列に BTOP を加えた 13 列になる。\n  - しきい値（E-value、bitscore、identity、alignment length）は HSP ごとに当てる。Pairwise display max hits（PD-OI-003）は今と同じく相手のタンパク質の数を数え、相手はその組でいちばんよい HSP で順位を決める。残した組の、しきい値を満たす HSP はすべて描く。\n  - HSP は、一致した残基が占める CDS の塩基（codon_start から 3 塩基ずつ）の上に描く。一致がタンパク質の最初の残基に届くときは CDS の 5' 端まで（codon_start のずれを含む）、最後の残基に届くときは 3' 端まで（終止コドンを含む）伸ばす。\n  - どちらかのタンパク質で、一致した残基が CDS の location の区間の境目（イントロン、環状 record の原点、trans-splicing）をまたぐときは、両方のタンパク質でそれぞれ 1 つの区間に収まる部分ごとに帯を分ける。切る位置はアラインメントの対応（BTOP）から正確に決め、境目がコドンの途中にあるときは相手の対応するコドンの同じ位置で切り、相手側がギャップのところでは相手側はそのギャップの位置で切る。\n  - region や window で切り出した図では、切り出した範囲の外の帯は描かず、範囲の端で切れる帯は、相手側もアラインメントの対応で同じところで切る。逆相補で描く record でも同じ帯を描く。\n  - 1 つの HSP から分けた帯は、どれもその HSP の値（identity による色、E-value、bitscore、alignment length）を持ち、match popup はその HSP を示す。座標は PD-OI-076 のとおり入力ファイルの座標を先に示す。\n  - どちらかのタンパク質の CDS が、location がそのタンパク質をコドンごとに持たないもの（入力ファイルの location で codon_start から数えたコドンの数が、終止コドンを除いてタンパク質の長さと違う。例：転写産物やプロテオームの証拠から書かれた /translation）のとき、その HSP は cds と同じく両方の CDS 全体に描き、コマンドラインと Python はそのような CDS ごとに INFO を 1 行書く：\"LOSATP match extent hsp: CDS '<label>' is drawn whole: its location holds <n> codons for a <m>-residue protein.\"\n  - cds は今と同じで、図は変わらない。Similarity groups と Collinear blocks の帯は、この設定にかかわらず CDS 全長で描く。\n  - Web の欄の変更は、LOSATP Settings のほかの欄と同じく 1 回の Undo で戻る 1 つの操作で、Generate で図に反映され、欄の横にそう示す。drawing の複製はこの設定を写し、Reset Settings は cds に戻し、Save Session は書く。\n  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。",
+  "rationale": "Issue #2166 のとおり、部分的な一致を CDS 全長の帯で描くのは正確でない。TLOSATX は読み枠を区別せず、CDS ごとに読み枠が違うので、ゲノム全体で読み枠を制限しても読み枠違いの hit を除けない。注釈された CDS のタンパク質どうしの HSP を、一致した部分の座標に描けば、コード領域の一致を正しく示せる。既定は CDS 全長のまま、HSP 単位はオプションとする（2026-12-13）。",
+  "mustPreserve": "cds の図が今と同じであること（reference outputs、examples、Gallery の図）。cds の LOSAT 検索と、その結果の再利用（保存済み Session を含む）。Pairwise display max hits の意味（PD-OI-003）。LOSATP mode ごとの上限の記憶と LOSATP Settings の欄の置き場所（PD-OI-002）。Similarity groups と Collinear blocks の図。比較の座標の枠（PD-OI-073）と match popup の座標（PD-OI-076）。drawing の複製がすべての設定を写すこと（PD-OI-090）。",
+  "mayRetire": "なし",
+  "acceptedResidualRisk": "hsp は cds と別の LOSAT 検索なので、切り替えた最初の Generate は LOSAT の時間がかかり、すべての HSP を出す分、生の結果と Session が大きくなる。帯の数は cds より多くなる。1 つの HSP から分けた帯は HSP 全体の identity で色づけされ、帯ごとの identity ではない。location がタンパク質をコドンごとに持たない CDS の HSP は、hsp でも両方の CDS 全体に描く。hsp を保存した Session は、この設定を知らない以前の版では読めない。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-13"
+}
+```
+
+#### Revision #2285
+
+`PD-OI-2285` is added (`B / HSP-EXTENT-OPTION`, concern
+`diagram-generation.losatp-pairwise-match-extent`). It comes from the Product
+Decision Owner `satoshikawato`'s replies in the Claude Code session `dbe8133a`
+(campaign `losatp-hsp-2166-20261213`, issue #2166):
+
+- Choice (`2026-12-13`). After a report on how issue #2166 could be done, the
+  session asked four questions: Q1, how many HSPs of a protein pair to draw
+  (A the best HSP only, recommended; B every HSP); Q2, whether a band whose
+  alignment reaches a protein end extends to that CDS end (A yes, recommended;
+  B aligned residues only); Q3, how to draw a CDS of several location parts (A
+  one band joining the two ends, recommended; B one band per part, cut where
+  the alignment crosses a part boundary); Q4, whether to add a TLOSATX filter
+  for hits off the annotated reading frame (A no filter, recommended; B such a
+  filter). The Owner answered in two paragraphs (12:43 JST):
+  「Pairwise の帯は CDS 全長をデフォ、HSP単位はオプショナル。」 and
+  「Q1=B (これでなければ意味がない) Q2=A Q3=B(始点と終点がそれぞれ決まっているから、イントロン等を気にする必要はないはず。普通に分けられない？もしoutfmt6,7が足りないならそんときはアラインメントを出力するモードでやればいい。Thoughts？) Q3=A」.
+  The session read the second 「Q3=A」 as Q4=A and asked the Owner to confirm
+  it with the receipt.
+- Receipt (`2026-12-13`). The session showed the complete text of the receipt
+  above, with `Decision date: <approval date>`, under
+  「受領文 R-1 の承認：Product Contract に載せる全文です。承認いただければ 1 文字も変えずに載せ、Decision date に承認日を入れます。」,
+  with the answer template 「受領文=承認 Q4=A」. The Owner answered
+  「受領文=承認 Q4=A」 in that session (14:06 JST, and again at 14:36 JST
+  with a question about TLOSATX), which approved the receipt and confirmed Q4=A. The approval date,
+  `2026-12-13`, fills the Decision date.
+- The shown text's SHA-256 (with its final newline) is
+  `cf8ab5cbceb99912d26a1a7bb03efe7ce075f2f29edc3bf286f59b06a4df845d`; the recorded text, with the approval date `2026-12-13` filled
+  in, has `fa156ab27c16cef7695b836155261d300c7df56fe7f6e02f606adbe849661638`.
+- Clarification of this record, not part of the receipt, whose bytes stay as
+  approved: the receipt's 「Python では LinearDiagramOptions の losatp_match_extent」
+  is the field `LosatSearchOptions.losatp_match_extent`, which
+  `LinearDiagramOptions.losat_search` holds beside the other LOSATP search
+  options.
+- It amends no record: `PD-OI-002`, `PD-OI-003`, `PD-OI-073`, `PD-OI-076`, and
+  `PD-OI-090`, which the receipt names, keep their terms. No other record is
+  amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
 ## Acceptance contract catalog
 
 | Contract | Required meaning |

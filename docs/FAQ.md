@@ -39,13 +39,21 @@ Tutorial](./TUTORIALS/first-linear-genome-diagram.md).
 
 Use an uploaded BLAST table when the search ran elsewhere or the hits must not
 change. LOSATN compares nucleotide sequence. TLOSATX is useful when coding
-similarity remains after nucleotide divergence.
+similarity remains after nucleotide divergence: it compares all six reading
+frames of any sequence, annotated or not, as before, so its hits can include
+frames other than the annotated coding frame. To compare the annotated CDS
+proteins and draw each match over the bases it aligns in the coding frame, use
+LOSATP **Pairwise matches** with **Match extent** set to **Aligned regions
+(HSP)**.
 
 In Linear **Settings**, the three **LOSAT Mode** buttons choose LOSATN, LOSATP,
 or TLOSATX. When LOSATP is selected, **LOSATP mode** chooses Similarity groups,
 Collinear blocks, or Pairwise matches:
 
-- Pairwise matches show individual protein matches.
+- Pairwise matches show individual protein matches, across both whole CDSs
+  (**Whole CDS**) or over their aligned regions (**Aligned regions (HSP)**;
+  see [LOSATP Pairwise match
+  extent](./REFERENCE/comparison-programs-thresholds-and-results.md#losatp-pairwise-match-extent)).
 - Similarity groups show membership derived from the search. They always
   search all loaded record pairs.
 - Collinear blocks emphasize compatible ordered anchors. Fresh Collinear
