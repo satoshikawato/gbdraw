@@ -3522,6 +3522,28 @@ def test_collinear_inference_choice_round_trips_and_omission_preserves_old_sessi
     assert legacy.options.collinear_infer_orthogroups is True
 
 
+def test_the_losatp_match_extent_is_written_only_for_hsp(tmp_path):
+    """A cds request holds no key, so its bytes and stored results stay as before; an absent key reads as cds."""
+
+    def encoded(extent):
+        return encode_canonical_request(LinearDiagramRequest(
+            records=(RecordInput(source=GenBankInputSource(_source_file(tmp_path / "source.gbk"))),),
+            options=LinearDiagramOptions(
+                losat_search=LosatSearchOptions(program="losatp", losatp_mode="pairwise", losatp_match_extent=extent),
+            ),
+        ))
+
+    for extent, written in (("hsp", {"proteinBlastpMatchExtent": "hsp"}), ("cds", {})):
+        request = encoded(extent)
+        settings = request.payload["comparisons"][0]["settings"]
+        assert {key: settings[key] for key in settings if key == "proteinBlastpMatchExtent"} == written
+        decoded = decode_canonical_request(
+            request.payload,
+            resource_paths=_materialize_resources(request, tmp_path / f"resources-{extent}"),
+            output_directory=tmp_path / f"out-{extent}",
+        )
+        assert decoded.options.losat_search.losatp_match_extent == extent
+
 def test_in_memory_records_of_one_source_file_share_one_genbank_resource(
     tmp_path: Path,
 ) -> None:

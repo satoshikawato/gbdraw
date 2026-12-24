@@ -166,6 +166,20 @@ test('every scope that applies on Generate shows its note, and a nested scope th
   }
 });
 
+// Receipt R-1 of PD-OI-2285: a Match extent change applies on Generate, and the
+// field says so beside it, not only on the Comparison card heading.
+test('the LOSATP Match extent field has the comparison note beside its label', () => {
+  const select = allElements.find((element) => element.attributes.get('id') === 'linear-comparison-losatp-match-extent');
+  assert.ok(select, 'the Match extent select exists');
+  const field = select.parent;
+  const fieldNotes = [...descendants(field)].filter((element) => element.tag === 'setting-note');
+  assert.deepEqual(fieldNotes.map((note) => [note.attributes.get('id'), note.attributes.get('setting')]),
+    [['comparison-match-extent-timing', 'comparison']]);
+  assert.ok(![...ancestorsOrSelf(fieldNotes[0])].some((element) => element.tag === 'label'), 'the note sits outside the label');
+  assert.match(select.attributes.get('aria-describedby'), /\bcomparison-match-extent-timing\b/, 'the select references its note');
+  assert.equal(ROWS.get(scopeOf(select).attributes.get('data-setting')).application, 'generate');
+});
+
 test('the Linear record names component gives each field the note of its popup row', () => {
   // A component template sits in a <script> the tree parser skips.
   const template = html.match(/<script type="text\/x-template" id="linear-record-names-template">([\s\S]*?)<\/script>/)[1];

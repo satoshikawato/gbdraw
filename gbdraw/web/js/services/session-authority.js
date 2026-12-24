@@ -303,10 +303,17 @@ const SESSION_READ_TYPES = Object.freeze(Object.fromEntries(Object.entries(SESSI
   return [name, Object.freeze({ ...shape, fields: Object.freeze(fields), optional: Object.freeze(optional) })];
 })));
 
+/**
+ * The field of a Session 51 that holds its drawings (a file path, not the
+ * app's drawing list).
+ */
+const DRAWING_LIST_FIELD = /** @type {const} */ ('drawings');
 /** @type {RepairPolicy} */
 const SESSION_REPAIR_POLICY = Object.freeze({
   positionalArrays: SESSION_PART_RULES.positionalArrays,
-  partBoundary: (/** @type {string} */ pattern) => !pattern.includes('.') || SESSION_PART_RULES.slices.includes(pattern)
+  partBoundary: (/** @type {string} */ pattern) => !pattern.includes('.') || SESSION_PART_RULES.slices.includes(pattern),
+  // A Session 51 drawing is read as the drawing of its mode (one shape per mode).
+  discriminator: (/** @type {string} */ pattern) => (pattern === `${DRAWING_LIST_FIELD}[*]` ? 'mode' : null)
 });
 
 /** @param {string} path @returns {string} */
@@ -492,7 +499,7 @@ const readWebOnlyFields = (document, repairs) => {
  * a schema no writer wrote is dropped whole.
  * @param {unknown} webFiles The `webFiles` that holds the inventory.
  * @param {unknown} resources The Session's resources, as read.
- * @param {WebBindingInputSlot} inputSlot The input slot schema 2 holds (`webBindingInputSlot`).
+ * @param {WebBindingInputSlot | null} inputSlot The input slot schema 2 holds (`bindingInputSlotOf`).
  * @param {string} at Where `webFiles` is in the file.
  * @param {LoadRepair[]} repairs Collects the rows.
  * @param {unknown} [request] A Session 51 drawing's committed request, unvalidated (`webFileBindingFaults`).
@@ -557,7 +564,8 @@ const readSessionInputs = (document, repairs) => {
     loadRepair({ code: 'file-entry-dropped', path: `resources.${id}`, effect: 'dropped' })
   ));
   if (resources.value !== next.resources) next = { ...next, resources: resources.value };
-  const webFiles = readWebFileBindings(next.webFiles, next.resources, 'c_gb', 'webFiles', repairs);
+  const webFiles = readWebFileBindings(next.webFiles, next.resources, bindingInputSlotOf(Number(document.version), false, null),
+    'webFiles', repairs);
   if (webFiles !== next.webFiles) next = { ...next, webFiles };
   if (entries.length) {
     const read = entries.map((drawing, index) => {
@@ -606,10 +614,17 @@ export const readSessionDocument = (value) => {
     const read = entries.map((entry, index) => (isPlainObject(entry) ? withoutArtifactWebOnlyFields(entry, drawingSetPath(index), repairs) : entry));
     const document = read.some((entry, index) => entry !== entries[index])
       ? /** @type {SessionChecked} */ ({ ...checked, drawings: read }) : checked;
-    return { value: readSessionInputs(document, repairs), repairs };
+    const inputs = readSessionInputs(document, repairs);
+    const inputDrawings = /** @type {Record<string, unknown>[]} */ (/** @type {Record<string, unknown>} */ (inputs).drawings);
+    const comparisons = inputDrawings.map((entry, index) => (isPlainObject(entry) ? readComparisonAuthorityFields(entry, drawingSetPath(index), repairs, true) : entry));
+    return {
+      value: comparisons.some((entry, index) => entry !== inputDrawings[index]) ? /** @type {SessionChecked} */ ({ ...inputs, drawings: comparisons }) : inputs,
+      repairs
+    };
   }
+  const inputs = readSessionInputs(readWebOnlyFields(withNullRequestAsMissing(checked), repairs), repairs);
   return {
-    value: readSettingsOnlyParts(readSessionInputs(readWebOnlyFields(withNullRequestAsMissing(checked), repairs), repairs), repairs),
+    value: readSettingsOnlyParts(isAuthorityBand(inputs) ? readComparisonAuthorityFields(inputs, '', repairs, false) : inputs, repairs),
     repairs
   };
 };
@@ -723,18 +738,6 @@ const LINEAR_COMPARISON_EDGE_FIELDS = new Set([
 ]);
 
 /**
- * @param {unknown} value
- * @param {string} field
- * @param {string} message
- * @returns {void}
- */
-const assertNoOwnField = (value, field, message) => {
-  if (isPlainObject(value) && Object.prototype.hasOwnProperty.call(value, field)) {
-    throw new Error(message);
-  }
-};
-
-/**
  * @param {unknown} plan
  * @returns {Set<string>} The edge IDs.
  */
@@ -793,14 +796,30 @@ const validateLinearComparisonPlan = (plan) => {
 };
 
 /**
- * @param {SessionInput} sessionData Unvalidated Session data.
- * @param {{ load?: boolean }} [options] Load reads the plan (its readers list
- *   what they change, OV-764); Save requires it as written.
- * @returns {void}
+ * One value a Session 40-50 may not hold (`comparisonAuthorityFaults`): the
+ * keys from the document's top level to it, whether it is a field (else an
+ * entry of `webFiles.bindings.linearComparisons`), and Save's refusal.
+ * @typedef {{ readonly at: ReadonlyArray<string | number>, readonly field: boolean, readonly message: string }} ComparisonAuthorityFault
  */
-export const validateCurrentComparisonAuthority = (sessionData, { load = false } = {}) => {
+
+/**
+ * The comparison values a Session 40-50 may not hold, in the order Save
+ * refuses them: retired comparison fields (no released writer wrote one,
+ * OV-4611), a comparison file binding list that is no list, and each binding
+ * that is no object of an `id` naming a plan edge once and a `file`. Save
+ * stops at the first fault before the plan, requires the plan as written and
+ * an active edge's binding; Load reads the plan as the drawing reads it and
+ * leaves an active edge with no binding without its file (`applyFiles`).
+ * @param {SessionInput} sessionData Unvalidated Session data, or a Session 51 drawing (`drawing`).
+ * @param {{ load?: boolean, drawing?: boolean }} [options] `drawing`: the
+ *   holder is a Session 51 drawing, whose draft is at its top level and whose
+ *   bindings may hold the comparisons it adopted (`webFileBindingFaults`).
+ * @returns {ComparisonAuthorityFault[]}
+ */
+const comparisonAuthorityFaults = (sessionData, { load = false, drawing = false } = {}) => {
   // Session 46: the comparison draft is the Linear drawing's.
-  const draftConfig = versionKeepsModeSlices(Number(sessionData.version))
+  const configAt = !drawing && versionKeepsModeSlices(Number(sessionData.version)) ? ['modes', 'linear', 'config'] : ['config'];
+  const draftConfig = configAt.length > 1
     ? /** @type {UnvalidatedFields<'linear', UnvalidatedFields<'config'>>} */ (sessionData.modes)?.linear?.config
     : sessionData.config;
   /** @type {Record<string, unknown>} */
@@ -812,102 +831,145 @@ export const validateCurrentComparisonAuthority = (sessionData, { load = false }
   const bindings = /** @type {NonNullable<UnvalidatedFields<'linearSeqs' | 'linearComparisons'>>} */ (
     webFiles.bindings || {}
   );
+  /** @type {ComparisonAuthorityFault[]} */
+  const faults = [];
+  /** @param {unknown} holder @param {ReadonlyArray<string | number>} at @param {string} field @param {string} message */
+  const noOwnField = (holder, at, field, message) => {
+    if (isPlainObject(holder) && Object.hasOwn(holder, field)) faults.push({ at: [...at, field], field: true, message });
+  };
+  const bindingsAt = ['webFiles', 'bindings'];
 
-  assertNoOwnField(config, 'blastSource', 'Current sessions cannot contain config.blastSource.');
-  assertNoOwnField(config.adv, 'blastSource', 'Current sessions cannot contain config.adv.blastSource.');
-  assertNoOwnField(ui, 'blastSource', 'Current sessions cannot contain ui.blastSource.');
-  assertNoOwnField(
-    config.linearRecordLayout,
-    'comparisons',
-    'Current sessions cannot contain config.linearRecordLayout.comparisons.'
-  );
-
-  (Array.isArray(bindings.linearSeqs) ? bindings.linearSeqs : []).forEach((/** @type {unknown} */ sequence) => {
-    assertNoOwnField(
-      sequence,
-      'blast',
-      'Current sessions cannot contain per-record BLAST file bindings.'
-    );
-    assertNoOwnField(
-      sequence,
-      'losat_filename',
-      'Current sessions cannot contain per-record LOSAT filenames.'
-    );
+  noOwnField(config, configAt, 'blastSource', 'Current sessions cannot contain config.blastSource.');
+  noOwnField(config.adv, [...configAt, 'adv'], 'blastSource', 'Current sessions cannot contain config.adv.blastSource.');
+  noOwnField(ui, ['ui'], 'blastSource', 'Current sessions cannot contain ui.blastSource.');
+  noOwnField(config.linearRecordLayout, [...configAt, 'linearRecordLayout'], 'comparisons',
+    'Current sessions cannot contain config.linearRecordLayout.comparisons.');
+  (Array.isArray(bindings.linearSeqs) ? bindings.linearSeqs : []).forEach((/** @type {unknown} */ sequence, index) => {
+    ['blast', 'losat_filename'].forEach((field) => noOwnField(sequence, [...bindingsAt, 'linearSeqs', index], field,
+      field === 'blast' ? 'Current sessions cannot contain per-record BLAST file bindings.'
+        : 'Current sessions cannot contain per-record LOSAT filenames.'));
   });
   (Array.isArray(webFiles.linearRecordMetadata) ? webFiles.linearRecordMetadata : [])
-    .forEach((/** @type {unknown} */ metadata) => {
-      assertNoOwnField(
-        metadata,
-        'losatFilename',
-        'Current sessions cannot contain per-record LOSAT filename metadata.'
-      );
-      assertNoOwnField(
-        metadata,
-        'losat_filename',
-        'Current sessions cannot contain per-record LOSAT filename metadata.'
-      );
+    .forEach((/** @type {unknown} */ metadata, index) => {
+      ['losatFilename', 'losat_filename'].forEach((field) => noOwnField(metadata, ['webFiles', 'linearRecordMetadata', index],
+        field, 'Current sessions cannot contain per-record LOSAT filename metadata.'));
     });
-  // Only a Session 51 drawing binds the comparisons its draft adopted (`webFileBindingFaults` checks them).
-  if (!versionHoldsDrawings(Number(sessionData.version))) {
-    assertNoOwnField(
-      bindings,
-      'linearCanonicalComparisons',
-      'Current sessions cannot bind comparison artifacts outside the committed request.'
-    );
+  // Only a Session 51 drawing binds the comparisons its draft adopted (`webFileBindingFaults` checks them). Load drops
+  // a Session 40-50's list here, also one of schema 1 bindings (OV-4537).
+  if (!drawing && !versionHoldsDrawings(Number(sessionData.version))) {
+    noOwnField(bindings, bindingsAt, 'linearCanonicalComparisons',
+      'Current sessions cannot bind comparison artifacts outside the committed request.');
   }
+  const listAt = [...bindingsAt, 'linearComparisons'];
+  if (Object.prototype.hasOwnProperty.call(bindings, 'linearComparisons') && !Array.isArray(bindings.linearComparisons)) {
+    faults.push({ at: listAt, field: true, message: 'Current comparison file bindings must be an array.' });
+  }
+  if (!load && faults.length) return faults;
 
   const hasWebComparisonDraft = Object.prototype.hasOwnProperty.call(
     config,
     'linearRecordLayout'
   ) || Object.prototype.hasOwnProperty.call(config, 'linearComparisonPlan');
-  if (
-    Object.prototype.hasOwnProperty.call(bindings, 'linearComparisons')
-    && !Array.isArray(bindings.linearComparisons)
-  ) {
-    throw new Error('Current comparison file bindings must be an array.');
-  }
   /** @type {unknown[]} */
   const bindingEntries = Array.isArray(bindings.linearComparisons) ? bindings.linearComparisons : [];
-  if (!hasWebComparisonDraft && bindingEntries.length === 0) return;
+  if (!hasWebComparisonDraft && bindingEntries.length === 0) return faults;
 
   // Load reads the plan as the drawing reads it; Save requires it as written.
   const edges = load ? normalizeLinearComparisonPlan(config.linearComparisonPlan).edges : null;
   const edgeIds = edges ? new Set(edges.map(({ id }) => id)) : validateLinearComparisonPlan(config.linearComparisonPlan);
   /** @type {Set<string>} */
   const boundIds = new Set();
-  bindingEntries.forEach((binding) => {
+  bindingEntries.forEach((binding, index) => {
+    /** @param {string} message */
+    const entryFault = (message) => { faults.push({ at: [...listAt, index], field: false, message }); };
     if (!isPlainObject(binding)) {
-      throw new Error('Each current comparison file binding must be an object.');
+      entryFault('Each current comparison file binding must be an object.');
+      return;
     }
     const unknown = Object.keys(binding).filter((field) => !['id', 'file'].includes(field));
     if (unknown.length > 0) {
-      throw new Error(
-        `Current comparison file binding duplicates plan metadata: ${unknown.join(', ')}`
-      );
+      entryFault(`Current comparison file binding duplicates plan metadata: ${unknown.join(', ')}`);
+      return;
     }
     const id = typeof binding.id === 'string' ? binding.id.trim() : '';
     if (!id || !edgeIds.has(id)) {
-      throw new Error('Current comparison file binding must reference a plan edge ID.');
+      entryFault('Current comparison file binding must reference a plan edge ID.');
+      return;
     }
     if (boundIds.has(id)) {
-      throw new Error(`Current comparison file binding is duplicated: ${id}.`);
+      entryFault(`Current comparison file binding is duplicated: ${id}.`);
+      return;
     }
     // Load drops a file binding it cannot read (`readSessionInputs`) and the
     // Files apply leaves that edge with no file and none active, as the pair
     // card's Remove does (`setComparisonEdgeFile`, OV-899).
     if (!isPlainObject(binding.file) && !(load && binding.file === null)) {
-      throw new Error('Each current comparison file binding requires a file resource binding.');
+      entryFault('Each current comparison file binding requires a file resource binding.');
+      return;
     }
     boundIds.add(id);
   });
+  // Load leaves an active edge with no binding with no file and none active
+  // (`withStoredComparisonPlan`, `applyFiles`), as above.
+  if (load) return faults;
   // `validateLinearComparisonPlan` above proved the plan's edges: objects with a string `id` and a boolean `fileActive`.
-  (edges ?? /** @type {{ edges: { id: string, fileActive: boolean }[] }} */ (config.linearComparisonPlan).edges).forEach((edge) => {
+  /** @type {{ edges: { id: string, fileActive: boolean }[] }} */ (config.linearComparisonPlan).edges.forEach((edge, index) => {
     if (edge.fileActive && !boundIds.has(edge.id)) {
-      throw new Error(
-        `Active comparison file is missing its Web file binding: ${edge.id}.`
-      );
+      faults.push({ at: [...configAt, 'linearComparisonPlan', 'edges', index, 'fileActive'], field: true,
+        message: `Active comparison file is missing its Web file binding: ${edge.id}.` });
     }
   });
+  return faults;
+};
+
+/**
+ * Save's check of a Session 40-50's comparison values: the first
+ * `comparisonAuthorityFaults` fault is refused.
+ * @param {SessionInput} sessionData Unvalidated Session data.
+ * @param {{ load?: boolean }} [options] Load reads the plan (its readers list
+ *   what they change, OV-764); Save requires it as written.
+ * @returns {void}
+ */
+export const validateCurrentComparisonAuthority = (sessionData, options = {}) => {
+  const [first] = comparisonAuthorityFaults(sessionData, options);
+  if (first) throw new Error(first.message);
+};
+
+/**
+ * The comparison values of a Session 40-50 or of a Session 51 drawing that
+ * `comparisonAuthorityFaults` finds at Load, each dropped with a row
+ * (OV-4611): no released writer wrote one, and Load reads the drawing
+ * without it. A new object where dropped.
+ * @template {Record<string, unknown>} T
+ * @param {T} holder The document, or a Session 51 drawing (`drawing`).
+ * @param {string} at Where the holder is in the file.
+ * @param {LoadRepair[]} repairs Collects the rows.
+ * @param {boolean} drawing The holder is a Session 51 drawing.
+ * @returns {T}
+ */
+const readComparisonAuthorityFields = (holder, at, repairs, drawing) => {
+  const faults = comparisonAuthorityFaults(/** @type {SessionInput} */ (holder), { load: true, drawing });
+  if (!faults.length) return holder;
+  /** @type {Record<string, unknown>} */
+  const next = { ...holder };
+  new Set(faults.map(({ at }) => String(at[0]))).forEach((key) => { next[key] = JSON.parse(JSON.stringify(next[key])); });
+  const places = faults.map(({ at: keys }) => `${at}${webFileBindingPath(keys)}`);
+  // A file binding the bindings reader could not read at or under a dropped place is listed once, at that place.
+  const kept = repairs.filter(({ path }) => !places.some((place) => path === place || path.startsWith(`${place}.`) || path.startsWith(`${place}[`)));
+  repairs.splice(0, repairs.length, ...kept);
+  /** @type {Map<unknown[], number[]>} */
+  const removed = new Map();
+  faults.forEach(({ at: keys, field }, index) => {
+    repairs.push(loadRepair({ code: field ? 'session-field-dropped' : 'file-entry-dropped', path: places[index], effect: 'dropped' }));
+    // `comparisonAuthorityFaults` reached the value through these keys: each one holds an object or a list.
+    /** @type {unknown} */
+    const parent = keys.slice(0, -1).reduce((holder, key) => /** @type {Record<string | number, unknown>} */ (holder)[key], /** @type {unknown} */ (next));
+    const last = /** @type {string | number} */ (keys.at(-1));
+    if (field) delete /** @type {Record<string | number, unknown>} */ (parent)[last];
+    else removed.set(/** @type {unknown[]} */ (parent), [...(removed.get(/** @type {unknown[]} */ (parent)) ?? []), Number(last)]);
+  });
+  removed.forEach((indices, list) => { [...indices].sort((a, b) => b - a).forEach((index) => list.splice(index, 1)); });
+  return /** @type {T} */ (next); // only fields and entries no writer wrote were dropped
 };
 
 /**
@@ -958,6 +1020,18 @@ export const hasBiologicalSessionInputs = (files = {}) => (
  */
 const isWebDraftVersion = (version, older) => typeof version === 'number'
   && (older.includes(version) || (versionKeepsModeSlices(version) && !versionHoldsDrawings(version)));
+
+/**
+ * The input slot a Session's schema 2 inventory holds (`webBindingInputSlot`), or null for a Session whose writers
+ * wrote schema 1 only (27-40, 43, 45; `_validate_web_file_bindings` in gbdraw/session_io.py): no writer gave it a
+ * schema 2 inventory, which Load drops with a row and Save refuses (`webFileBindingFaults`, OV-4641).
+ * @param {number} version
+ * @param {boolean} drawingView The inventory is a Session 51 drawing's.
+ * @param {unknown} mode The view's `ui.mode`.
+ * @returns {WebBindingInputSlot | null}
+ */
+const bindingInputSlotOf = (version, drawingView, mode) => (
+  versionHoldsDrawings(version) || isWebDraftVersion(version, [41, 42, 44]) ? webBindingInputSlot(drawingView, mode) : null);
 
 /**
  * @param {SessionInput | null | undefined} data
@@ -1302,11 +1376,6 @@ const refuseFirstFault = ([fault]) => {
   throw diagnosticError('INPUT_INVALID', { field: 'schema', reason: 'FIELDS' });
 };
 
-/**
- * The field of a Session 51 that holds its drawings (a file path, not the
- * app's drawing list).
- */
-const DRAWING_LIST_FIELD = /** @type {const} */ ('drawings');
 /**
  * Where a Session 51 holds a drawing's Result set: the prefix of its paths,
  * written as the description reader writes a list member's (`list[i].`).
@@ -1670,7 +1739,7 @@ export const validateSessionAuthorityInventory = (sessionData, version, storedSc
   const bindings = validateWebFileBindings(
     /** @type {UnvalidatedFields<'bindings'>} */ (sessionData.webFiles),
     /** @type {UnvalidatedFields<string, UnvalidatedFields<keyof RawSessionResourceDescriptor>>} */ (sessionData.resources),
-    webBindingInputSlot(versionHoldsDrawings(Number(version)), /** @type {UnvalidatedFields<'mode'>} */ (sessionData.ui)?.mode),
+    bindingInputSlotOf(Number(version), versionHoldsDrawings(Number(version)), /** @type {UnvalidatedFields<'mode'>} */ (sessionData.ui)?.mode),
     sessionData.renderRequest
   );
   // A Linear record the Session turns OFF names a bound record card (record-selection D-05).
@@ -1683,11 +1752,6 @@ export const validateSessionAuthorityInventory = (sessionData, version, storedSc
     if (/** @type {unknown[]} */ (linearRecordsOff).some((uid) => !boundUids.has(uid))) {
       throw diagnosticError('INPUT_INVALID', { field: 'schema', reason: 'FIELDS' });
     }
-  }
-  // A drawings-layout drawing's one-drawing view holds its bindings (gbdraw/session_io.py).
-  if (bindings?.schema === 2
-    && !(versionHoldsDrawings(Number(version)) || isWebDraftVersion(Number(version), [41, 42, 44]))) {
-    throw new Error(`Web binding schema 2 requires session version 41, 42, 44, or ${MODE_SCOPED_SESSION_VERSION} and later.`);
   }
   if (Number(version) < CANONICAL_SESSION_MIN_VERSION) return;
   if (Number(version) >= CURRENT_AUTHORITY_SESSION_MIN_VERSION) {

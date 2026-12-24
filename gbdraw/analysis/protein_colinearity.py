@@ -40,12 +40,30 @@ from Bio.SeqRecord import SeqRecord
 from Bio.SeqFeature import Location, SeqFeature
 from pandas import DataFrame
 
-from gbdraw.analysis.origin_arcs import Arc, LinkSide, directed_arc, location_origin_arc, rows_inside_records
+from gbdraw.analysis.origin_arcs import (
+    Arc,
+    LinkSide,
+    directed_arc,
+    location_origin_arc,
+    reversed_arc,
+    rows_inside_records,
+)
+from gbdraw.analysis.protein_hsp_bands import (
+    CdsPart,
+    HspAlignment,
+    HspBand,
+    HspCdsSide,
+    LosatpMatchExtent,
+    WholeCdsFallback,
+    hsp_bands,
+)
 from gbdraw.analysis.ortholog_paths import OrthologPath, OrthologPathCollection, ortholog_edge_id
 from gbdraw.contract_shapes import Spellings, read_spelling
 from gbdraw.comparisons.losat_jobs import (
+    LOSAT_OUTFMT_EXTRA_COLUMNS,
     GenomeDatabaseSizes,
     LosatBatch,
+    LosatOutfmt,
     RecordPair,
     losat_entry_filename,
     losat_record_uids,
@@ -66,9 +84,10 @@ from gbdraw.comparisons.losat_runtime import (
 )
 from gbdraw.core.numeric import compensated_sum
 from gbdraw.core.record_metadata import (
-    WINDOW_OF_ANNOTATION, _feature_source_index_map, _read_coord_map, location_over_origin,
+    WINDOW_OF_ANNOTATION, RecordSourceFrame, _feature_source_index_map, _mapped_feature_location_parts,
+    _read_coord_map, _source_period, location_over_origin, record_source_frame,
 )
-from gbdraw.core.sequence import translate_cds
+from gbdraw.core.sequence import _cds_reading_frame, translate_cds
 from gbdraw.exceptions import ParseError, ValidationError
 from gbdraw.features.ids import compute_feature_hash_from_location_parts, source_feature_hash_and_parts
 from gbdraw.features.visibility import should_include_feature_in_analysis
@@ -76,10 +95,13 @@ from gbdraw.io.comparisons import (
     COMPARISON_COLUMNS,
     check_strict_outfmt6_lines,
     is_strict_outfmt6,
+    losat_outfmt,
+    losat_outfmt_columns,
     read_comparison_table,
 )
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.record_transform import records_as_drawn
+from gbdraw.mode_profiles import ComparisonThresholds
 
 # Historical internal import; edge identity is owned by ortholog_paths.
 _edge_id = ortholog_edge_id
@@ -137,6 +159,11 @@ LOSATP_METADATA_COLUMNS = (
     "subject_orthogroup_assignment_reason",
 )
 LOSATP_COMPARISON_COLUMNS = tuple(COMPARISON_COLUMNS) + LOSATP_METADATA_COLUMNS
+# A search that keeps every HSP writes each HSP's BTOP; its table "holds alignments" (:func:`_holds_alignments`).
+_BTOP_COLUMN = LOSAT_OUTFMT_EXTRA_COLUMNS["6 std btop"][0]
+# An HSP's place in LOSAT output order within its protein pair (from 1), numbered by the reader of a table that holds
+# alignments: the order of a kept pair's HSPs and the HSP an alignment error names.
+HSP_ORDINAL_COLUMN = "hsp_ordinal"
 PROTEIN_BLASTP_MODES = ("none", "pairwise", "orthogroup", "collinear")
 ProteinBlastpMode = Literal["none", "pairwise", "orthogroup", "collinear"]
 ORTHOGROUP_INFERENCE_VERSION = "anchor_core_v1"
@@ -211,6 +238,17 @@ class CdsProtein:
     record the coordinates belong to. ``record_index`` is the drawn unit;
     ``window_of`` is the key of the record whose window that unit is, or
     ``None`` when the unit is its record.
+
+    ``coding_frame`` is the reading frame of residue 1 on the location its
+    letters were read from: ``coding_parts`` (source coordinates, biological
+    order), set only for a translated protein whose location differs from
+    ``feature_hash_parts`` (a crop's cut location), else
+    ``feature_hash_parts``. It is ``None`` when the CDS's frame cannot be read;
+    ``coding_frame_error`` then holds why (:func:`_protein_coding_location`).
+
+    ``source_frame`` is where the record's bases lie in the record it was cut from (its coordinate map,
+    :func:`gbdraw.core.record_metadata.record_source_frame`); ``None`` reads the record as its own source
+    (:attr:`frame`).
     """
 
     protein_id: str
@@ -223,6 +261,7 @@ class CdsProtein:
     label: str
     protein_length: int
     sequence: str
+    coding_frame: int | None
     source_protein_id: str | None = None
     feature_svg_id: str | None = None
     gene: str | None = None
@@ -256,6 +295,19 @@ class CdsProtein:
     origin_arc: Arc | None = None
     record_length: int | None = None
     window_of: str | None = None
+    coding_parts: tuple[tuple[int, int, int | None], ...] | None = None
+    coding_frame_error: str | None = None
+    source_frame: RecordSourceFrame | None = None
+
+    @property
+    def frame(self) -> RecordSourceFrame:
+        """``source_frame``, or the identity frame of a record that is its own source."""
+
+        if self.source_frame is not None:
+            return self.source_frame
+        if self.record_length is None:
+            raise ValueError(f"protein {self.protein_id!r} has neither a source frame nor a record length")
+        return RecordSourceFrame(1, 1, int(self.record_length))
 
     @property
     def arc(self) -> Arc:
@@ -282,6 +334,7 @@ class _CdsProteinJsonRequired(TypedDict):
     strand: int | None
     label: str
     protein_length: int
+    coding_frame: int | None
 
 
 class CdsProteinJson(_CdsProteinJsonRequired, total=False):
@@ -321,6 +374,9 @@ class CdsProteinJson(_CdsProteinJsonRequired, total=False):
     origin_arc: list[int] | None
     record_length: int | None
     window_of: str | None
+    coding_parts: list[list[int | None]] | None
+    coding_frame_error: str | None
+    source_frame: list[int] | None
 
 
 def cds_protein_json(protein: CdsProtein) -> CdsProteinJson:
@@ -336,10 +392,16 @@ def cds_protein_json(protein: CdsProtein) -> CdsProteinJson:
     )
 
 
+def _json_location_parts(parts: list[list[int | None]]) -> tuple[tuple[int, int, int | None], ...]:
+    return tuple((int(cast(int, start)), int(cast(int, end)), strand) for start, end, strand in parts)
+
+
 def cds_protein_from_json(data: CdsProteinJson, *, sequence: str) -> CdsProtein:
     """The protein :func:`cds_protein_json` wrote, with its ``sequence`` (read from its FASTA)."""
 
     arc = data.get("origin_arc")
+    coding_parts = data.get("coding_parts")
+    frame = data.get("source_frame")
     return CdsProtein(
         protein_id=data["protein_id"],
         record_index=data["record_index"],
@@ -351,6 +413,7 @@ def cds_protein_from_json(data: CdsProteinJson, *, sequence: str) -> CdsProtein:
         label=data["label"],
         protein_length=data["protein_length"],
         sequence=sequence,
+        coding_frame=data["coding_frame"],
         source_protein_id=data.get("source_protein_id"),
         feature_svg_id=data.get("feature_svg_id"),
         gene=data.get("gene"),
@@ -367,9 +430,7 @@ def cds_protein_from_json(data: CdsProteinJson, *, sequence: str) -> CdsProtein:
         feature_hash_start=data.get("feature_hash_start"),
         feature_hash_end=data.get("feature_hash_end"),
         feature_hash_strand=data.get("feature_hash_strand"),
-        feature_hash_parts=tuple(
-            (int(cast(int, start)), int(cast(int, end)), strand) for start, end, strand in data.get("feature_hash_parts", ())
-        ),
+        feature_hash_parts=_json_location_parts(data.get("feature_hash_parts", [])),
         location_operator=data.get("location_operator", ""),
         source_feature_position=data.get("source_feature_position"),
         same_location_ordinal=data.get("same_location_ordinal"),
@@ -386,6 +447,11 @@ def cds_protein_from_json(data: CdsProteinJson, *, sequence: str) -> CdsProtein:
         origin_arc=None if arc is None else (int(arc[0]), int(arc[1])),
         record_length=data.get("record_length"),
         window_of=data.get("window_of"),
+        coding_parts=None if coding_parts is None else _json_location_parts(coding_parts),
+        coding_frame_error=data.get("coding_frame_error"),
+        source_frame=None if frame is None else RecordSourceFrame(
+            int(frame[0]), -1 if int(frame[1]) == -1 else 1, int(frame[2])
+        ),
     )
 
 
@@ -1049,6 +1115,10 @@ class _CdsProteinCandidate:
     origin_arc: Arc | None
     record_length: int
     window_of: str | None
+    coding_frame: int | None
+    coding_parts: tuple[tuple[int, int, int | None], ...] | None
+    coding_frame_error: str | None
+    source_frame: RecordSourceFrame
 
 
 LosatpRunner = Callable[[str, str], DataFrame]
@@ -1687,16 +1757,23 @@ def _search_frame_extent(protein: CdsProtein, record: SeqRecord) -> tuple[int, i
     (PD-OI-073). A record analysis names its proteins there, so the drawn frame of the caller (the CLI extracts from
     the drawn records, the Web from the search frame) does not change its display binding."""
 
-    framed = protein if _read_coord_map(record)[1] == 1 else _reflected_protein(protein, len(record))
+    framed = protein if _read_coord_map(record)[1] == 1 else reflected_protein(protein, len(record))
     return int(framed.start), int(framed.end)
 
 
-def _reflected_protein(protein: CdsProtein, record_length: int) -> CdsProtein:
-    """``protein`` on the reverse complement of its record of ``record_length`` bases: its extent and strand there."""
+def reflected_protein(protein: CdsProtein, record_length: int) -> CdsProtein:
+    """``protein`` on the reverse complement of its record of ``record_length`` bases: its extent, strand, origin
+    arc and source frame there (a ``source_frame`` of ``None`` reads the record as its own source). The one
+    reflection of a protein: the CLI's search frame and the Web's display map both read it."""
 
     strand = -protein.strand if protein.strand in {-1, 1} else protein.strand
     return replace(
-        protein, start=record_length - int(protein.end), end=record_length - int(protein.start), strand=strand
+        protein,
+        start=record_length - int(protein.end),
+        end=record_length - int(protein.start),
+        strand=strand,
+        origin_arc=None if protein.origin_arc is None else reversed_arc(protein.origin_arc, record_length),
+        source_frame=(protein.source_frame or RecordSourceFrame(1, 1, record_length)).reflected(record_length),
     )
 
 
@@ -2268,23 +2345,24 @@ def _fasta_record_instance_key(
 # text's digest and both hashes, so the memo does not keep the (possibly
 # multi-megabyte) texts alive and an entry that several layers check reads its
 # rows once; bound it.
-_RAW_TSV_VERDICTS: dict[tuple[bytes, str, str], bool] = {}
+_RAW_TSV_VERDICTS: dict[tuple[bytes, str, str, LosatOutfmt], bool] = {}
 _RAW_TSV_VERDICTS_MAX = 1024
 
 
-def _raw_tsv_verdict(text: str, query_ids: set[str], subject_ids: set[str]) -> bool:
+def _raw_tsv_verdict(text: str, query_ids: set[str], subject_ids: set[str], outfmt: LosatOutfmt) -> bool:
+    column_count = len(losat_outfmt_columns(outfmt))
     for raw_line in text.splitlines():
         if not raw_line.strip() or raw_line.lstrip().startswith("#"):
             continue
         columns = raw_line.split("\t")
         if (
-            len(columns) != len(COMPARISON_COLUMNS)
+            len(columns) != column_count
             or columns[0] not in query_ids
             or columns[1] not in subject_ids
         ):
             return False
     try:
-        parse_losatp_outfmt6(text)
+        parse_losatp_outfmt6(text, outfmt)
     except ParseError:
         return False
     return True
@@ -2296,14 +2374,16 @@ def raw_protein_tsv_matches_bindings(
     *,
     query_record_instance_key: str,
     subject_record_instance_key: str,
+    outfmt: LosatOutfmt = "6",
 ) -> bool:
-    """Return whether the TSV parses and every non-comment row belongs to the directional pair."""
+    """Return whether the TSV parses as ``outfmt`` and every non-comment row belongs to the directional pair."""
 
     text = str(text)
     key = (
         hashlib.sha256(text.encode("utf-8", "surrogatepass")).digest(),
         str(manifest.binding_for(query_record_instance_key)["runtimeBindingHash"]),
         str(manifest.binding_for(subject_record_instance_key)["runtimeBindingHash"]),
+        outfmt,
     )
     verdict = _RAW_TSV_VERDICTS.get(key)
     if verdict is None:
@@ -2311,6 +2391,7 @@ def raw_protein_tsv_matches_bindings(
             text,
             _binding_runtime_ids(manifest, query_record_instance_key),
             _binding_runtime_ids(manifest, subject_record_instance_key),
+            outfmt,
         )
         if len(_RAW_TSV_VERDICTS) >= _RAW_TSV_VERDICTS_MAX:
             _RAW_TSV_VERDICTS.clear()
@@ -2358,6 +2439,15 @@ def is_legacy_protein_losat_cache_entry(
     )
 
 
+def protein_losat_entry_outfmt(entry: Mapping[str, object]) -> LosatOutfmt:
+    """The outfmt of a stored protein raw entry's text; ValidationError for one gbdraw does not read.
+
+    Every writer of a schema-4 entry writes the field (since 16762f3d1); an entry without it, or with ``""``, is
+    hand-edited and reads as ``"6"``."""
+
+    return losat_outfmt(str(entry.get("outfmt") or "6"))
+
+
 def validate_protein_raw_entry_references(
     entry: Mapping[str, object] | object,
     manifest: ProteinIdentityManifest | Mapping[str, object],
@@ -2385,11 +2475,12 @@ def validate_protein_raw_entry_references(
         args = entry.get("args")
         if not isinstance(args, list):
             return False
+        outfmt = protein_losat_entry_outfmt(entry)
         expected_key = build_protein_losat_cache_key(
             pair_identity,
             args=args,
             program=str(entry.get("program") or "blastp"),
-            outfmt=str(entry.get("outfmt") or "6"),
+            outfmt=outfmt,
             # A non-string context raises TypeError in the key builder, handled below.
             search_context=cast("str | None", entry.get("searchContext")),
         )
@@ -2400,6 +2491,7 @@ def validate_protein_raw_entry_references(
             authority,
             query_record_instance_key=pair_identity.query_record_instance_key,
             subject_record_instance_key=pair_identity.subject_record_instance_key,
+            outfmt=outfmt,
         )
     except (KeyError, TypeError, ValueError, ValidationError):
         return False
@@ -2467,9 +2559,8 @@ def hydrate_protein_losat_tsv(
         if not body.strip() or body.lstrip().startswith("#"):
             hydrated.append(raw_line)
             continue
+        # The entry validated above: every data line has the columns of its outfmt.
         columns = body.split("\t")
-        if len(columns) != len(COMPARISON_COLUMNS):
-            raise ValidationError("Protein LOSAT TSV must contain exactly 12 columns.")
         try:
             columns[0] = query_ids[columns[0]]
             columns[1] = subject_ids[columns[1]]
@@ -2620,7 +2711,7 @@ def _legacy_writer_frames(proteins: Sequence[CdsProtein]) -> tuple[Sequence[CdsP
         return (proteins,)
     record_length = int(cast(int, next(iter(lengths))))
     drawn_reversed = sorted(
-        (_reflected_protein(protein, record_length) for protein in proteins),
+        (reflected_protein(protein, record_length) for protein in proteins),
         key=lambda protein: int(protein.start),
     )
     return (proteins, drawn_reversed)
@@ -3055,6 +3146,10 @@ class LosatpCacheManager(LosatRawCache):
             key = str(entry.get("key") or "").strip()
             if not key:
                 continue
+            try:
+                outfmt = protein_losat_entry_outfmt(entry)
+            except ValidationError:
+                continue
             normalized = {
                 "schema": PROTEIN_LOSAT_CACHE_SCHEMA,
                 "kind": "raw-losat",
@@ -3065,7 +3160,7 @@ class LosatpCacheManager(LosatRawCache):
                 "display": bool(entry.get("display")) if "display" in entry else False,
                 "text": str(entry.get("text") or ""),
                 "program": str(entry.get("program") or "blastp"),
-                "outfmt": str(entry.get("outfmt") or "6"),
+                "outfmt": outfmt,
                 "args": [str(arg) for arg in cast("Sequence[object]", entry.get("args") or ())],
                 "queryProteinSetHash": str(entry.get("queryProteinSetHash") or ""),
                 "subjectProteinSetHash": str(entry.get("subjectProteinSetHash") or ""),
@@ -3145,7 +3240,7 @@ class LosatpCacheManager(LosatRawCache):
         cache_key: str,
         pair_identity: ProteinLosatPairIdentity,
         program: str,
-        outfmt: str,
+        outfmt: LosatOutfmt,
         args: Sequence[str],
     ) -> dict[str, object] | None:
         cached = self._cached_entry(cache_key)
@@ -3164,7 +3259,11 @@ class LosatpCacheManager(LosatRawCache):
                 return None
         if str(cached.get("program") or "") != program:
             return None
-        if str(cached.get("outfmt") or "") != outfmt:
+        try:
+            stored_outfmt = protein_losat_entry_outfmt(cached)
+        except ValidationError:
+            return None
+        if stored_outfmt != outfmt:
             return None
         if tuple(str(arg) for arg in cast("Sequence[object]", cached.get("args") or ())) != tuple(str(arg) for arg in args):
             return None
@@ -3173,6 +3272,7 @@ class LosatpCacheManager(LosatRawCache):
             self.identity_manifest,
             query_record_instance_key=pair_identity.query_record_instance_key,
             subject_record_instance_key=pair_identity.subject_record_instance_key,
+            outfmt=outfmt,
         ):
             return None
         return cached
@@ -3184,24 +3284,25 @@ class LosatpCacheManager(LosatRawCache):
         *,
         args: Sequence[str],
         search_context: str | None,
+        outfmt: LosatOutfmt,
         display: bool = False,
         filename: str = "",
     ) -> str | None:
-        """Raw TSV of one record pair from a current entry, if any."""
+        """Raw TSV of one record pair from a current entry of the search that wrote ``outfmt``, if any."""
 
         pair_identity = self._pair_identity(query_record_instance_key, subject_record_instance_key)
         cache_key = build_protein_losat_cache_key(
             pair_identity,
             args=args,
             program="blastp",
-            outfmt="6",
+            outfmt=outfmt,
             search_context=search_context,
         )
         cached = self._find_cached_entry(
             cache_key=cache_key,
             pair_identity=pair_identity,
             program="blastp",
-            outfmt="6",
+            outfmt=outfmt,
             args=args,
         )
         if cached is None:
@@ -3217,12 +3318,13 @@ class LosatpCacheManager(LosatRawCache):
         *,
         args: Sequence[str],
         search_context: str | None,
+        outfmt: LosatOutfmt,
         text: str,
         runtime: Mapping[str, object] | None,
         display: bool = False,
         filename: str = "",
     ) -> None:
-        """Store the raw TSV that a source job produced for one record pair."""
+        """Store the raw TSV of ``outfmt`` that a source job produced for one record pair."""
 
         pair_identity = self._pair_identity(query_record_instance_key, subject_record_instance_key)
         entry: dict[str, object] = {
@@ -3234,14 +3336,14 @@ class LosatpCacheManager(LosatRawCache):
                 pair_identity,
                 args=args,
                 program="blastp",
-                outfmt="6",
+                outfmt=outfmt,
                 search_context=search_context,
             ),
             "filename": filename if display else "",
             "display": bool(display),
             "text": str(text),
             "program": "blastp",
-            "outfmt": "6",
+            "outfmt": outfmt,
             "args": [str(arg) for arg in args],
             **({"searchContext": search_context} if search_context else {}),
             "queryProteinSetHash": pair_identity.query_protein_set_hash,
@@ -3256,8 +3358,11 @@ class LosatpCacheManager(LosatRawCache):
             cast(ProteinIdentityManifest, self.identity_manifest),
             query_record_instance_key=pair_identity.query_record_instance_key,
             subject_record_instance_key=pair_identity.subject_record_instance_key,
+            outfmt=outfmt,
         ):
-            raise ValidationError("LOSAT output references IDs outside the current protein bindings.")
+            raise ValidationError(
+                f"LOSAT output is not {len(losat_outfmt_columns(outfmt))}-column outfmt {outfmt} rows of the current protein bindings."
+            )
         self._add_search_entry(
             str(entry["key"]),
             entry,
@@ -3423,14 +3528,16 @@ def _translate_cds_feature(record: SeqRecord, feature: SeqFeature) -> str | None
         # A part past the origin of a record drawn circular reads as the join it is (OV-3724).
         protein = translate_cds(feature, location_over_origin(feature.location, len(record.seq)).extract(record.seq))
     except Exception as exc:
-        logger.debug(
-            "Skipping CDS feature %s on %s: translation failed: %s",
-            getattr(feature, "id", ""),
-            record.id,
-            exc,
-        )
+        _log_cds_left_out(logging.DEBUG, record, feature, f"translation failed: {exc}")
         return None
     return _clean_protein_sequence(protein)
+
+
+def _log_cds_left_out(level: int, record: SeqRecord, feature: SeqFeature, reason: str) -> None:
+    """The one line that says a CDS has no protein (:func:`_read_cds_protein`), naming it as its label does."""
+
+    name = _first_qualifier_from_any(feature, ("locus_tag", "protein_id", "gene", "product")) or str(feature.location)
+    logger.log(level, "Skipping CDS '%s' on %s: %s", name, record.id, reason)
 
 
 def _cds_span(location: Location) -> tuple[int, int, int | None] | None:
@@ -3453,6 +3560,194 @@ def _location_parts(location: Location) -> tuple[tuple[int, int, int | None], ..
             int(part.strand) if part.strand in {-1, 1} else None,
         )
         for part in raw_parts
+    )
+
+
+class _ProteinCodingLocation(NamedTuple):
+    """Where a CDS protein's letters were read from (:func:`_protein_coding_location`)."""
+
+    parts: tuple[tuple[int, int, int | None], ...] | None
+    frame: int | None
+    frame_error: str | None
+
+
+def _source_offset(
+    part: tuple[int, int, int | None],
+    source_parts: tuple[tuple[int, int, int | None], ...],
+    source_length: int,
+) -> int | None:
+    """The bases of ``source_parts`` (biological order) before the 5' base of ``part``; ``None`` when no source part
+    holds it. A base is found in the first source part of its strand that holds it on one turn of ``source_length``,
+    where a part as written may run past the origin."""
+
+    read_start, read_end, read_strand = part
+    minus = read_strand == -1
+    five_prime = read_end - 1 if minus else read_start
+    offset = 0
+    for start, end, strand in source_parts:
+        inside = (five_prime - start) % source_length
+        if (strand == -1) == minus and inside < end - start:
+            return offset + (end - start - 1 - inside if minus else inside)
+        offset += end - start
+    return None
+
+
+def _five_prime_offset(
+    read_parts: tuple[tuple[int, int, int | None], ...],
+    source_parts: tuple[tuple[int, int, int | None], ...],
+    source_length: int,
+) -> int:
+    """The bases of ``source_parts`` before the 5' base of ``read_parts`` (both in biological order): the bases a crop
+    cut from the 5' end (:func:`_source_offset`)."""
+
+    offset = _source_offset(read_parts[0], source_parts, source_length)
+    if offset is None:
+        raise RuntimeError(f"CDS location {read_parts!r} starts outside its source location {source_parts!r}")
+    return offset
+
+
+def _reads_one_stretch(
+    read_parts: tuple[tuple[int, int, int | None], ...],
+    source_parts: tuple[tuple[int, int, int | None], ...],
+    source_length: int,
+) -> bool:
+    """Whether reading ``read_parts`` in order reads one stretch of the bases of ``source_parts`` (both in biological
+    order): each part lies inside one source part and starts at the source base after the last base of the part
+    before it. A crop that keeps parts on both sides of a stretch it leaves out (a middle exon, or the middle of one
+    part in a window across the origin) breaks it (OV-4296)."""
+
+    if read_parts == source_parts:
+        return True
+    offset = _five_prime_offset(read_parts, source_parts, source_length)
+    for start, end, strand in read_parts:
+        held = _source_base(source_parts, offset)
+        if held is None:
+            return False
+        source_start, source_end, source_strand, inside = held
+        minus = strand == -1
+        expected = source_end - 1 - inside if minus else source_start + inside
+        if (source_strand == -1) != minus or ((end - 1 if minus else start) - expected) % source_length:
+            return False
+        if inside + end - start > source_end - source_start:
+            return False
+        offset += end - start
+    return True
+
+
+def _source_base(
+    source_parts: tuple[tuple[int, int, int | None], ...], offset: int
+) -> tuple[int, int, int | None, int] | None:
+    """The source part (start, end, strand) that holds base ``offset`` of ``source_parts`` read in biological order,
+    with the offset inside it from its 5' end; ``None`` past their end."""
+
+    for start, end, strand in source_parts:
+        if offset < end - start:
+            return start, end, strand, offset
+        offset -= end - start
+    return None
+
+
+def _protein_coding_location(
+    feature: SeqFeature,
+    read_parts: tuple[tuple[int, int, int | None], ...],
+    source_parts: tuple[tuple[int, int, int | None], ...],
+    source_length: int,
+    *,
+    translated: bool,
+) -> _ProteinCodingLocation:
+    """The location a CDS protein's letters were read from and the frame of its residue 1 there (``CdsProtein``).
+
+    A translated protein was read from ``read_parts`` (a crop's cut location in source coordinates,
+    :func:`_source_read_parts`) in the frame its qualifiers name; its parts are kept only where they differ from
+    ``source_parts``. A /translation protein numbers the residues of ``source_parts``: its frame is the source frame,
+    the frame its qualifiers name moved back by the bases a crop cut from the 5' end (a crop writes the moved frame,
+    OV-4295). A frame the qualifiers do not give (``_cds_reading_frame``) leaves no frame and keeps the reader's
+    message.
+    """
+
+    try:
+        frame = _cds_reading_frame(feature.qualifiers)
+    except ValueError as error:
+        return _ProteinCodingLocation(None, None, str(error))
+    if translated:
+        return _ProteinCodingLocation(None if read_parts == source_parts else read_parts, frame, None)
+    cut = _five_prime_offset(read_parts, source_parts, source_length)
+    return _ProteinCodingLocation(None, (frame - 1 + cut) % 3 + 1, None)
+
+
+def _source_read_parts(record: SeqRecord, drawn_location: Location) -> tuple[tuple[int, int, int | None], ...]:
+    """``drawn_location`` (a CDS as ``record`` draws it) in the coordinates of the record ``record`` was cut from."""
+
+    coord_base, coord_step = _read_coord_map(record)
+    return _mapped_feature_location_parts(
+        SeqFeature(drawn_location), coord_base=coord_base, coord_step=coord_step, period=_source_period(record)
+    )
+
+
+def _read_cds_protein(
+    record: SeqRecord,
+    feature: SeqFeature,
+    drawn_location: Location,
+    source_parts: tuple[tuple[int, int, int | None], ...],
+) -> tuple[str, _ProteinCodingLocation] | None:
+    """A CDS's protein, its /translation or else its translation of ``drawn_location``, and where its letters were
+    read from; ``None`` when it has neither. A CDS without /translation whose drawn parts leave out a stretch of its
+    source location between parts they keep has none (:func:`_reads_one_stretch`, OV-4296)."""
+
+    written = _clean_protein_sequence(_first_qualifier(feature, "translation"))
+    read_parts = _source_read_parts(record, drawn_location)
+    source_length = record_source_frame(record).source_length
+    if written is None and not _reads_one_stretch(read_parts, source_parts, source_length):
+        _log_cds_left_out(logging.INFO, record, feature, _GAP_LEFT_OUT)
+        return None
+    protein = written if written is not None else _translate_cds_feature(record, feature)
+    if protein is None:
+        return None
+    return protein, _protein_coding_location(
+        feature, read_parts, source_parts, source_length, translated=written is None
+    )
+
+
+_GAP_LEFT_OUT = (
+    "the drawn region leaves out a stretch of its location between parts it keeps, so it is not translated and "
+    "takes no part in protein comparisons."
+)
+
+
+def _parts_in_one_turn(
+    parts: tuple[tuple[int, int, int | None], ...], source_length: int
+) -> tuple[CdsPart, ...]:
+    """``parts`` as CDS parts inside ``0..source_length``: a part written past a circular record's end is cut at the
+    origin into two parts in biological order. A part without a strand reads as plus, as Biopython extracts it."""
+
+    cut: list[CdsPart] = []
+    for start, end, strand in parts:
+        sign: Literal[1, -1] = -1 if strand == -1 else 1
+        if start >= source_length:
+            start, end = start - source_length, end - source_length
+        if end <= source_length:
+            cut.append(CdsPart(start, end, sign))
+            continue
+        pieces = [CdsPart(start, source_length, sign), CdsPart(0, end - source_length, sign)]
+        cut.extend(pieces if sign == 1 else reversed(pieces))
+    return tuple(cut)
+
+
+def protein_hsp_side(protein: CdsProtein) -> HspCdsSide | None:
+    """``protein`` as one side of an HSP for :func:`gbdraw.analysis.protein_hsp_bands.hsp_bands`: the parts its
+    letters were read from inside one turn of its source (:attr:`CdsProtein.frame`), its frame and length, and the
+    source intervals its record shows as the window. ``None`` when its frame cannot be read
+    (``protein.coding_frame_error``)."""
+
+    if protein.coding_frame is None:
+        return None
+    parts = protein.coding_parts if protein.coding_parts is not None else protein.feature_hash_parts
+    frame = protein.frame
+    return HspCdsSide(
+        parts=_parts_in_one_turn(parts, frame.source_length),
+        frame=protein.coding_frame,
+        protein_length=protein.protein_length,
+        window=frame.shown(int(cast(int, protein.record_length))),
     )
 
 
@@ -3510,15 +3805,11 @@ def extract_cds_proteins(
                 continue
             start, end, strand = span
 
-            protein_sequence = _clean_protein_sequence(
-                _first_qualifier(feature, "translation")
-            )
-            if protein_sequence is None:
-                protein_sequence = _translate_cds_feature(record, feature)
-            if protein_sequence is None:
-                continue
-
             feature_svg_id, hash_parts = source_feature_hash_and_parts(feature, record)
+            read = _read_cds_protein(record, feature, drawn_location, hash_parts)
+            if read is None:
+                continue
+            protein_sequence, coding = read
             view_hash_parts = _location_parts(drawn_location)
             view_feature_svg_id = (
                 compute_feature_hash_from_location_parts(
@@ -3585,6 +3876,10 @@ def extract_cds_proteins(
                     origin_arc=location_origin_arc(view_hash_parts, len(record)),
                     record_length=len(record),
                     window_of=(record.annotations or {}).get(WINDOW_OF_ANNOTATION),
+                    coding_frame=coding.frame,
+                    coding_parts=coding.parts,
+                    coding_frame_error=coding.frame_error,
+                    source_frame=record_source_frame(record),
                 )
             )
 
@@ -3638,6 +3933,10 @@ def extract_cds_proteins(
                 origin_arc=candidate.origin_arc,
                 record_length=candidate.record_length,
                 window_of=candidate.window_of,
+                coding_frame=candidate.coding_frame,
+                coding_parts=candidate.coding_parts,
+                coding_frame_error=candidate.coding_frame_error,
+                source_frame=candidate.source_frame,
             )
             record_proteins.append(cds_protein)
             protein_map[protein_id] = cds_protein
@@ -3717,7 +4016,7 @@ def search_frame_proteins(record: SeqRecord, proteins: Sequence[CdsProtein]) -> 
     listed = [proteins[index] for index in _search_frame_order(record, positions)]
     if _read_coord_map(record)[1] == 1:
         return listed
-    return [_reflected_protein(protein, len(record)) for protein in listed]
+    return [reflected_protein(protein, len(record)) for protein in listed]
 
 
 def search_frame_extraction(
@@ -3784,29 +4083,48 @@ def _coerce_outfmt6_numeric_columns(df: DataFrame) -> DataFrame:
     return coerced
 
 
-def parse_losatp_outfmt6(text: str) -> DataFrame:
-    """Parse LOSATP blastp outfmt 6 text into the standard comparison columns."""
+def parse_losatp_outfmt6(text: str, outfmt: LosatOutfmt = "6") -> DataFrame:
+    """Parse LOSATP blastp output of ``-outfmt <outfmt>`` into its columns (:func:`losat_outfmt_columns`): the
+    standard comparison columns, then ``btop`` for ``"6 std btop"``, whose table also numbers each protein pair's
+    HSPs in LOSAT output order (``hsp_ordinal``, from 1). A line with another number of columns raises ParseError."""
 
+    label = "LOSATP blastp output"
+    columns = losat_outfmt_columns(outfmt)
     data_lines = [
         line
         for line in text.splitlines()
         if line.strip() and not line.lstrip().startswith("#")
     ]
     if not data_lines:
-        return pd.DataFrame(columns=COMPARISON_COLUMNS)
+        return pd.DataFrame(columns=[*columns, *([HSP_ORDINAL_COLUMN] if _BTOP_COLUMN in columns else [])])
     data = "\n".join(data_lines)
     # One regex pass accepts the strict grammar. The line-by-line check runs
     # only to choose the error that the first failing line raises, and to
     # settle a value whose float is not finite, for which read_comparison_table
     # raises.
-    if not is_strict_outfmt6(data):
-        check_strict_outfmt6_lines(data_lines, label="LOSATP blastp output")
+    if not is_strict_outfmt6(data, outfmt=outfmt):
+        check_strict_outfmt6_lines(data_lines, label=label, outfmt=outfmt)
+    # Every line has the outfmt's columns now. The standard ones go to the comparison reader, which would only log
+    # the others as ignored; they are strings, added after it. Lines without others go as they are (no copy).
+    extra = columns[len(COMPARISON_COLUMNS) :]
+    split = [line.rsplit("\t", len(extra)) for line in data_lines] if extra else []
+    standard = "\n".join(fields[0] for fields in split) if extra else data
     try:
-        table = read_comparison_table(StringIO(data), label="LOSATP blastp output")
+        table = read_comparison_table(StringIO(standard), label=label)
     except ValidationError as exc:
-        check_strict_outfmt6_lines(data_lines, label="LOSATP blastp output")
+        check_strict_outfmt6_lines(data_lines, label=label, outfmt=outfmt)
         raise ParseError(f"Failed to parse LOSATP blastp output: {exc}") from exc
+    for offset, column in enumerate(extra, start=1):
+        table[column] = [fields[offset] for fields in split]
+    if _holds_alignments(table):
+        table[HSP_ORDINAL_COLUMN] = table.groupby(["query", "subject"], sort=False).cumcount() + 1
     return table
+
+
+def _holds_alignments(hits: DataFrame) -> bool:
+    """Whether ``hits`` came from a search that keeps every HSP with its alignment (``match extent = hsp``)."""
+
+    return _BTOP_COLUMN in hits.columns
 
 
 def _validate_max_hits(max_hits: int, *, option_name: str = "protein_blastp_max_hits") -> None:
@@ -3946,7 +4264,10 @@ def select_top_hits_per_query(
     max_hits: int,
     protein_map: Mapping[str, CdsProtein],
 ) -> DataFrame:
-    """Keep the strongest distinct subject protein hits per query protein."""
+    """Keep the strongest distinct subject protein hits per query protein.
+
+    Partners rank by their best hit. A table that holds alignments keeps every HSP of each kept pair, in pair rank
+    and then LOSAT output order."""
 
     _validate_max_hits(max_hits)
     if hits.empty:
@@ -3954,11 +4275,23 @@ def select_top_hits_per_query(
     _validate_comparison_columns(hits)
 
     sorted_hits = _distinct_query_best_hits(hits, protein_map)
-    return (
+    top_pairs = (
         sorted_hits.groupby("query", group_keys=False, sort=False)
         .head(int(max_hits))
         .reset_index(drop=True)
     )
+    return _every_hsp_of_pairs(hits, top_pairs) if _holds_alignments(hits) else top_pairs
+
+
+def _every_hsp_of_pairs(hits: DataFrame, pairs: DataFrame) -> DataFrame:
+    """The rows of ``hits`` whose (query, subject) pair is one of ``pairs``, in the order of ``pairs`` and then by
+    HSP ordinal."""
+
+    pair_keys = ["query", "subject"]
+    rank = pd.MultiIndex.from_frame(pairs[pair_keys]).get_indexer(pd.MultiIndex.from_frame(hits[pair_keys]))
+    kept = np.flatnonzero(rank >= 0)
+    order = kept[np.lexsort((hits[HSP_ORDINAL_COLUMN].to_numpy()[kept], rank[kept]))]
+    return _coerce_outfmt6_numeric_columns(hits.iloc[order]).reset_index(drop=True)
 
 
 def _self_hit_mask(hits: DataFrame) -> np.ndarray:
@@ -6228,6 +6561,88 @@ def _protein_link_side(protein: CdsProtein) -> LinkSide:
     return LinkSide(start, end, crosses, int(protein.record_length or 0))
 
 
+class _KeptHsp(NamedTuple):
+    """One HSP of a protein pair: its place in LOSAT output order within the pair and its alignment."""
+
+    ordinal: int
+    alignment: HspAlignment
+
+
+def _whole_cds_rows(row: dict[str, object], query: CdsProtein, subject: CdsProtein) -> list[dict[str, object]]:
+    """``row`` drawn over both whole CDSs, one row per piece inside the records."""
+
+    query_side, subject_side = _protein_link_side(query), _protein_link_side(subject)
+    return rows_inside_records(
+        {**row, "qstart": query_side.start, "qend": query_side.end, "sstart": subject_side.start, "send": subject_side.end},
+        query_side,
+        subject_side,
+    )
+
+
+def _log_whole_cds(protein: CdsProtein, reason: str, logged: set[str]) -> None:
+    """Write once per protein why its HSPs are drawn over the whole CDS."""
+
+    if protein.protein_id in logged:
+        return
+    logged.add(protein.protein_id)
+    logger.info("LOSATP match extent hsp: CDS '%s' is drawn whole: %s.", protein.label, reason)
+
+
+def _hsp_bands_or_whole(
+    query: CdsProtein, subject: CdsProtein, hsp: _KeptHsp, logged: set[str]
+) -> tuple[HspBand, ...] | None:
+    """The bands of ``hsp`` in source coordinates (:func:`hsp_bands`), or ``None`` when it is drawn over both whole CDSs:
+    a side whose frame cannot be read, or whose location does not hold its protein codon for codon. Each such CDS
+    gets one INFO line. A BTOP that disagrees with the coordinates raises the mapper's error, naming the HSP."""
+
+    query_side = protein_hsp_side(query)
+    subject_side = protein_hsp_side(subject)
+    if query_side is None or subject_side is None:
+        for protein, side in ((query, query_side), (subject, subject_side)):
+            if side is None:
+                _log_whole_cds(protein, str(protein.coding_frame_error), logged)
+        return None
+    try:
+        bands = hsp_bands(query_side, subject_side, hsp.alignment)
+    except ValidationError as error:
+        raise ValidationError(
+            f"LOSATP HSP {hsp.ordinal} of query CDS '{query.label}' and subject CDS '{subject.label}': {error}",
+            diagnostic=error.diagnostic,
+        ) from error
+    if isinstance(bands, WholeCdsFallback):
+        for mismatch in bands.mismatches:
+            _log_whole_cds(
+                query if mismatch.side == "query" else subject,
+                f"its location holds {mismatch.codons} codons for a {mismatch.protein_length}-residue protein",
+                logged,
+            )
+        return None
+    return bands
+
+
+def _link_rows(
+    row: dict[str, object], query: CdsProtein, subject: CdsProtein, hsp: _KeptHsp | None, logged: set[str]
+) -> list[dict[str, object]]:
+    """``row`` placed on the records: over both whole CDSs for a hit without an alignment, else one row per band of
+    the HSP inside the shown source, each with the HSP's values and its ends moved from the source onto each record
+    by the record's coordinate map (:attr:`CdsProtein.frame`)."""
+
+    if hsp is None:
+        return _whole_cds_rows(row, query, subject)
+    bands = _hsp_bands_or_whole(query, subject, hsp, logged)
+    on_query, on_subject = query.frame.local_base, subject.frame.local_base
+    return _whole_cds_rows(row, query, subject) if bands is None else [
+        {
+            **row,
+            "qstart": on_query(band.qstart),
+            "qend": on_query(band.qend),
+            "sstart": on_subject(band.sstart),
+            "send": on_subject(band.send),
+        }
+        for band in bands
+    ]
+
+
 def convert_protein_hits_to_genomic_links(
     hits: DataFrame,
     protein_map: Mapping[str, CdsProtein],
@@ -6337,12 +6752,20 @@ def convert_pair_protein_hits_to_genomic_links(
     query_protein_map: Mapping[str, CdsProtein],
     subject_protein_map: Mapping[str, CdsProtein],
     orthogroups: OrthogroupResult | OrthogroupGraphResult | None = None,
+    *,
+    logged_whole_cds: set[str] | None = None,
 ) -> DataFrame:
-    """Convert pairwise protein hit rows using separate query and subject maps."""
+    """Convert pairwise protein hit rows using separate query and subject maps.
 
+    A hit is drawn over both whole CDSs; an HSP of a table that holds alignments is drawn as its bands
+    (:func:`_link_rows`). ``logged_whole_cds`` holds the protein IDs whose INFO line is written, so that a caller
+    converting several tables writes each line once."""
+
+    holds_alignments = _holds_alignments(hits)
     if hits.empty:
         return pd.DataFrame(columns=LOSATP_COMPARISON_COLUMNS)
 
+    logged = set() if logged_whole_cds is None else logged_whole_cds
     # Build each touched group once, preserving lazy handling of unused groups.
     edge_indexes: dict[str, _OrthogroupEdgeIndex] = {}
     member_counts: dict[str, dict[int, int]] = {}
@@ -6360,9 +6783,9 @@ def convert_pair_protein_hits_to_genomic_links(
         if query_protein is None or subject_protein is None:
             continue
 
-        query_side = _protein_link_side(query_protein)
-        subject_side = _protein_link_side(subject_protein)
-        qstart, qend, sstart, send = query_side.start, query_side.end, subject_side.start, subject_side.end
+        hsp = _KeptHsp(
+            int(row.hsp_ordinal), HspAlignment(int(row.qstart), int(row.qend), int(row.sstart), int(row.send), str(row.btop))
+        ) if holds_alignments else None
         query_member = (
             orthogroups.member_by_protein_id.get(query_id)
             if orthogroups is not None
@@ -6390,7 +6813,7 @@ def convert_pair_protein_hits_to_genomic_links(
                 cast("OrthogroupResult | OrthogroupGraphResult", orthogroups).orthogroups.get(orthogroup_id, [])
             )
         counts = member_counts.get(orthogroup_id, {})
-        rows.extend(rows_inside_records(
+        rows.extend(_link_rows(
             {
                 "query": query_protein.record_id,
                 "subject": subject_protein.record_id,
@@ -6398,10 +6821,6 @@ def convert_pair_protein_hits_to_genomic_links(
                 "alignment_length": row.alignment_length,
                 "mismatches": row.mismatches,
                 "gap_opens": row.gap_opens,
-                "qstart": qstart,
-                "qend": qend,
-                "sstart": sstart,
-                "send": send,
                 "evalue": row.evalue,
                 "bitscore": row.bitscore,
                 "query_protein_id": query_protein.protein_id,
@@ -6456,8 +6875,10 @@ def convert_pair_protein_hits_to_genomic_links(
                     str(subject_member.assignment_reason) if subject_member is not None else ""
                 ),
             },
-            query_side,
-            subject_side,
+            query_protein,
+            subject_protein,
+            hsp,
+            logged,
         ))
 
     if missing_ids:
@@ -6469,39 +6890,38 @@ def convert_pair_protein_hits_to_genomic_links(
     return pd.DataFrame.from_records(rows, columns=LOSATP_COMPARISON_COLUMNS)
 
 
+# The search that keeps the best HSP of each protein pair: the Pairwise cds extent and a direct run's default.
+_BEST_HSP_SEARCH = LosatSearchArgs(max_hsps=1)
+
+
 def run_losatp_blastp(
     query_fasta: str,
     subject_fasta: str,
     *,
     losatp_bin: str = "losat",
     ncbi_blastp_bin: str | None = None,
-    max_hits: int | None = None,
-    max_hsps_per_subject: int | None = 1,
+    options: LosatSearchArgs = _BEST_HSP_SEARCH,
     threads: int | None = None,
     raw_output_callback: Callable[[str], None] | None = None,
     runtime_callback: LosatRuntimeCallback | None = None,
-    dbsize: int | None = None,
 ) -> DataFrame:
-    """Run LOSATP through the shared LOSAT runtime and parse outfmt 6 output.
+    """Run LOSATP through the shared LOSAT runtime with ``options`` and parse its output by ``options.outfmt``.
 
-    ``dbsize`` is the database size LOSAT scales E-values by (``-dbsize``);
-    omitted, the subject FASTA's own.
+    ``options.max_target_seqs`` is the candidate limit, ``options.max_hsps`` the HSPs kept per subject, and
+    ``options.dbsize`` the database size LOSAT scales E-values by (``-dbsize``); unset, each is omitted (the
+    subject FASTA's own size for ``dbsize``).
     """
 
-    if max_hits is not None:
-        _validate_max_hits(max_hits, option_name="protein_blastp_candidate_limit")
-    if max_hsps_per_subject is not None:
-        _validate_max_hits(max_hsps_per_subject, option_name="max_hsps_per_subject")
+    if options.max_target_seqs is not None:
+        _validate_max_hits(options.max_target_seqs, option_name="protein_blastp_candidate_limit")
+    if options.max_hsps is not None:
+        _validate_max_hits(options.max_hsps, option_name="max_hsps_per_subject")
     _validate_losatp_threads(threads)
     raw_text = run_losat_search(
         "losatp",
         query_fasta,
         subject_fasta,
-        options=LosatSearchArgs(
-            max_hsps=max_hsps_per_subject,
-            max_target_seqs=max_hits,
-            dbsize=dbsize,
-        ),
+        options=options,
         losat_bin=losatp_bin,
         ncbi_blast_bin=ncbi_blastp_bin,
         threads=threads,
@@ -6509,7 +6929,7 @@ def run_losatp_blastp(
     )
     if raw_output_callback is not None:
         raw_output_callback(raw_text)
-    return parse_losatp_outfmt6(raw_text)
+    return parse_losatp_outfmt6(raw_text, options.outfmt)
 
 
 def require_comparable_proteins(
@@ -6610,13 +7030,15 @@ def _search_losatp_record_pairs(
     losatp_bin: str,
     ncbi_blastp_bin: str | None,
     losatp_threads: int | None,
-    candidate_limit: int | None,
-    max_hsps_per_subject: int | None,
+    search: LosatSearchArgs,
     runner: LosatpRunner | None,
     losatp_cache: LosatpCacheManager | None,
     display_filenames: Mapping[RecordPair, str] | None = None,
 ) -> dict[RecordPair, DataFrame]:
     """Answer directed record-pair searches with the LOSAT job plan (design D7).
+
+    ``search`` holds the options every pair's search runs with (outfmt, candidate limit, HSPs per subject); this
+    function fills in each pair's ``dbsize``.
 
     A source file is one database: each source job of
     :func:`gbdraw.comparisons.losat_jobs.plan_losat_jobs` runs once, and its
@@ -6643,9 +7065,10 @@ def _search_losatp_record_pairs(
 
     sizes = losatp_cache.database_sizes if losatp_cache is not None else None
 
+    outfmt = search.outfmt
+
     def search_args(query: int, subject: int) -> LosatSearchArgs:
-        dbsize = sizes(query, subject) if sizes is not None else None
-        return LosatSearchArgs(max_hsps=max_hsps_per_subject, max_target_seqs=candidate_limit, dbsize=dbsize)
+        return replace(search, dbsize=sizes(query, subject) if sizes is not None else None)
 
     def plan() -> tuple[LosatBatch, ...]:
         return prepare_losat_batches(
@@ -6668,7 +7091,11 @@ def _search_losatp_record_pairs(
         and any(sizes(*pair) is not None for pair in specs)
         and not all(
             cache is not None and cache.cached_text(
-                record_key(query), record_key(subject), args=batch.job.args, search_context=batch.search_context,
+                record_key(query),
+                record_key(subject),
+                args=batch.job.args,
+                search_context=batch.search_context,
+                outfmt=outfmt,
             ) is not None
             for batch in batches for query, subject in batch.job.specs
         )
@@ -6688,13 +7115,14 @@ def _search_losatp_record_pairs(
                     record_key(pair[1]),
                     args=args,
                     search_context=batch.search_context,
+                    outfmt=outfmt,
                     display=pair in displayed,
                     filename=displayed.get(pair, ""),
                 )
                 if text is not None:
                     texts[pair] = text
         for pair, text in texts.items():
-            hits[pair] = parse_losatp_outfmt6(text)
+            hits[pair] = parse_losatp_outfmt6(text, outfmt)
         missing = [pair for pair in batch.job.specs if pair not in texts]
         if not missing:
             continue
@@ -6702,7 +7130,7 @@ def _search_losatp_record_pairs(
         runtime_records: list[LosatRuntimeRecord] = []
         if not batch.searchable:
             # A side without a sequence (records without a CDS protein) has nothing to search (OV-3493).
-            batch_hits = parse_losatp_outfmt6("")
+            batch_hits = parse_losatp_outfmt6("", outfmt)
         elif runner is not None:
             batch_hits = runner(batch.query.fasta, batch.subject.fasta)
         else:
@@ -6711,24 +7139,23 @@ def _search_losatp_record_pairs(
                 batch.subject.fasta,
                 losatp_bin=losatp_bin,
                 ncbi_blastp_bin=ncbi_blastp_bin,
-                max_hits=candidate_limit,
-                max_hsps_per_subject=max_hsps_per_subject,
+                # One job is one subject genome, so its pairs share one database size.
+                options=search_args(*batch.job.specs[0]),
                 threads=losatp_threads,
                 raw_output_callback=raw_text.append,
                 runtime_callback=runtime_records.append,
-                # One job is one subject genome, so its pairs share one database size.
-                dbsize=search_args(*batch.job.specs[0]).dbsize,
             )
         hits.update(_split_protein_hits(batch_hits, batch, missing))
         if cache is None:
             continue
-        split = split_losat_batch_result("".join(raw_text), batch, missing)
+        split = split_losat_batch_result("".join(raw_text), batch, missing, outfmt=outfmt)
         for pair in missing:
             cache.store_search(
                 record_key(pair[0]),
                 record_key(pair[1]),
                 args=args,
                 search_context=batch.search_context,
+                outfmt=outfmt,
                 text=split[pair],
                 runtime=runtime_records[0] if runtime_records else None,
                 display=pair in displayed,
@@ -7191,6 +7618,33 @@ def select_rbh_orthogroup_edges_from_directional_hits(
     return result
 
 
+# The search each LOSATP Pairwise match extent runs: cds keeps the best HSP of each protein pair in outfmt 6 (the
+# search before match extent existed); hsp keeps every HSP with its BTOP, which its bands are cut by.
+_PAIRWISE_SEARCH_BY_MATCH_EXTENT: Mapping[LosatpMatchExtent, LosatSearchArgs] = {
+    "cds": _BEST_HSP_SEARCH,
+    "hsp": LosatSearchArgs(outfmt="6 std btop"),
+}
+
+
+class LosatpPairwiseSearch(TypedDict):
+    """The search one LOSATP Pairwise match extent runs, as the Web reads it: its ``-outfmt`` and its
+    ``--max-hsps-per-subject`` (None: not passed)."""
+
+    outfmt: LosatOutfmt
+    maxHspsPerSubject: int | None
+
+
+def describe_losatp_pairwise_searches() -> dict[LosatpMatchExtent, LosatpPairwiseSearch]:
+    """The search of each LOSATP Pairwise match extent (``_PAIRWISE_SEARCH_BY_MATCH_EXTENT``), generated into the
+    Web contracts so the Web runs the search the CLI runs."""
+
+    return {
+        extent: {"outfmt": search.outfmt, "maxHspsPerSubject": search.max_hsps}
+        for extent, search in _PAIRWISE_SEARCH_BY_MATCH_EXTENT.items()
+    }
+_PAIRWISE_DEFAULT_THRESHOLDS = ComparisonThresholds(evalue=1e-5, bitscore=50.0, identity=70.0)
+
+
 def build_pairwise_protein_blastp_comparisons(
     records: Sequence[SeqRecord],
     *,
@@ -7199,22 +7653,23 @@ def build_pairwise_protein_blastp_comparisons(
     losatp_threads: int | None = None,
     max_hits: int = 5,
     candidate_limit: int | None = None,
-    evalue: float = 1e-5,
-    bitscore: float = 50.0,
-    identity: float = 70.0,
-    alignment_length: int = 0,
+    thresholds: ComparisonThresholds = _PAIRWISE_DEFAULT_THRESHOLDS,
     runner: LosatpRunner | None = None,
     losatp_cache: LosatpCacheManager | None = None,
     protein_extraction: ProteinExtractionResult | None = None,
     feature_visibility_rules: list[dict[str, object]] | None = None,
     cache_filenames: Sequence[str] | None = None,
     pairs: Sequence[RecordPair] | None = None,
+    match_extent: LosatpMatchExtent = "cds",
 ) -> ProteinBlastpResult:
     """Generate LOSATP blastp display comparisons for record pairs.
 
     ``pairs`` are directed (query, subject) record indexes; omitted, they are
     the consecutive records. ``comparisons`` follows ``pairs`` and
-    ``cache_filenames`` names the raw TSV of each pair.
+    ``cache_filenames`` names the raw TSV of each pair. ``match_extent``
+    chooses the search: ``cds`` the best HSP of each protein pair in outfmt 6,
+    ``hsp`` every HSP with its BTOP. ``thresholds`` filter the hits before
+    the ``max_hits`` best of each query are drawn.
     """
 
     if len(records) < 2:
@@ -7222,8 +7677,6 @@ def build_pairwise_protein_blastp_comparisons(
     _validate_max_hits(max_hits)
     _validate_losatp_threads(losatp_threads)
     _validate_candidate_limit(candidate_limit)
-    if int(alignment_length) < 0:
-        raise ValidationError("alignment_length must be >= 0")
 
     extraction = protein_extraction or extract_cds_proteins(
         records,
@@ -7242,29 +7695,30 @@ def build_pairwise_protein_blastp_comparisons(
         losatp_bin=losatp_bin,
         ncbi_blastp_bin=ncbi_blastp_bin,
         losatp_threads=losatp_threads,
-        candidate_limit=candidate_limit,
-        max_hsps_per_subject=1,
+        search=replace(_PAIRWISE_SEARCH_BY_MATCH_EXTENT[match_extent], max_target_seqs=candidate_limit),
         runner=runner,
         losatp_cache=losatp_cache,
         display_filenames=_display_filenames(specs, cache_filenames),
     )
     comparisons: list[DataFrame] = []
+    logged_whole_cds: set[str] = set()
     for pair in specs:
         filtered_hits = filter_protein_hits_by_thresholds(
             hits_by_pair[pair],
-            evalue=evalue,
-            bitscore=bitscore,
-            identity=identity,
-            alignment_length=alignment_length,
+            evalue=thresholds.evalue,
+            bitscore=thresholds.bitscore,
+            identity=thresholds.identity,
+            alignment_length=thresholds.alignment_length,
         )
         display_hits = select_top_hits_per_query(
             filtered_hits, max_hits=max_hits, protein_map=extraction.protein_map
         )
         comparisons.append(
-            convert_protein_hits_to_genomic_links(
+            convert_pair_protein_hits_to_genomic_links(
                 display_hits,
                 extraction.protein_map,
-                orthogroups=None,
+                extraction.protein_map,
+                logged_whole_cds=logged_whole_cds,
             )
         )
     return ProteinBlastpResult(comparisons=comparisons, orthogroups=None)
@@ -7334,8 +7788,7 @@ def build_rbh_orthogroup_protein_blastp_comparisons(
         losatp_bin=losatp_bin,
         ncbi_blastp_bin=ncbi_blastp_bin,
         losatp_threads=losatp_threads,
-        candidate_limit=candidate_limit,
-        max_hsps_per_subject=None,
+        search=LosatSearchArgs(max_target_seqs=candidate_limit),
         runner=runner,
         losatp_cache=losatp_cache,
         display_filenames=_display_filenames(display_pairs, cache_filenames),
@@ -7374,9 +7827,13 @@ def build_rbh_orthogroup_protein_blastp_comparisons(
 
 __all__ = [
     "CdsProtein",
+    "LosatpPairwiseSearch",
+    "describe_losatp_pairwise_searches",
     "CdsProteinJson",
     "cds_protein_from_json",
     "cds_protein_json",
+    "protein_hsp_side",
+    "reflected_protein",
     "LEGACY_PROTEIN_LOSAT_CACHE_SCHEMA",
     "LEGACY_PROTEIN_RAW_CANDIDATE_SCHEMA",
     "LOSAT_CACHE_SCHEMA",

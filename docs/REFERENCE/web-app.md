@@ -1135,8 +1135,11 @@ plan is reported as an error instead.
 **Settings** shows only controls used by the active LOSAT program and, for
 LOSATP, its presentation. LOSATN shows **LOSATN task**. TLOSATX keeps each record's
 active genetic code in that record's **Record options**. LOSATP **Pairwise
-matches** shows **Max hits per protein**; **Similarity groups** shows **Max
-hits per protein for groups**; **Collinear blocks** shows its primary block and
+matches** shows **Pairwise display max hits** and **Match extent** (**Whole
+CDS**, the default, or **Aligned regions (HSP)**, which draws each aligned
+region over the codons it aligns; see [LOSATP Pairwise match
+extent](comparison-programs-thresholds-and-results.md#losatp-pairwise-match-extent));
+**Similarity groups** shows **Max hits per protein for groups**; **Collinear blocks** shows its primary block and
 color controls. **Result filters** and **Comparison appearance** follow, then
 **Search limits** and **Performance**. **Max target seqs** is visible under
 **Search limits** for every LOSATP mode and controls the raw search limit. Both it and **Max hits per protein for groups**

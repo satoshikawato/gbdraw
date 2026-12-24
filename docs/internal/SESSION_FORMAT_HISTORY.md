@@ -156,6 +156,39 @@ not write it. Session 40 to 50 still bind none (Python strips the key from a Ses
 the `adopted-comparisons` rows of `tests/fixtures/session_admission_vectors.json`. Session 51 has not reached `main`,
 so the version does not change.
 
+Session 51's project `ui` and `webFiles` hold only the project fields (OV-4613): `ui` holds `activeDrawingId` and the
+app-level view (`autoLabelReflow`, `downloadDpi`, `featurePanelTab`, `losatExecution`,
+`paletteInstantPreviewEnabled`, `richFeaturePopup`; `SessionProjectUi`), and `webFiles` holds `resourceOriginalNames`
+(`SessionProjectWebFiles`). Python refuses any other key there (`checked_drawing_views` in
+`gbdraw/session_drawings.py`), and every writer writes only these. The admission band `SessionChecked51` now states
+the same (`SessionCheckedProjectUi`, `SessionCheckedProjectWebFiles`), so the Web app's Load leaves another key out,
+or a project `ui` or `webFiles` of another kind that holds a value (such as a number), and lists it in the Load
+dialog before a drawing reads it, where it used to load it silently or stop with an unexplained error (a project
+`ui.blastSource` or `webFiles.linearRecordMetadata`). The format and the writers are unchanged; only the Web reader
+stops taking keys no writer wrote. The vectors are the `s51-project-` rows of
+`tests/fixtures/session_admission_vectors.json`. Session 51 has not reached `main`, so the version does not change.
+
+A Session 51 drawing's `ui` and `webFiles` follow the same rule (OV-4614). A drawing's `ui` never holds a project `ui`
+key, `mode`, or an input-type key (`cInputType`, `lInputType`; `DRAWING_UI_REFUSED_FIELDS` in
+`gbdraw/session_contract.py`); it may hold any other key (such as `ui.foo`), which Python keeps and the Web app's Load
+accepts with no row (the Web app has no setting for it, so its next Save does not write it, as before). A drawing's
+`webFiles` holds `bindings` and its own mode's request metadata only (`SessionCircularDrawingWebFiles`,
+`SessionLinearDrawingWebFiles`): a Circular drawing never holds `linearRecordMetadata`, and a Linear drawing never
+holds `circularInputOriginalName`. Python refuses another key there (`_checked_drawing` in
+`gbdraw/session_drawings.py`). The admission band now states the same for each mode (`SessionCheckedCircularDrawing`,
+`SessionCheckedLinearDrawing`, found by their `mode`), so the Web app's Load leaves such a key out and lists it in the
+Load dialog, where it used to load it silently (in the active drawing, a project setting such as `downloadDpi`
+replaced the project's value, and a key outside every mode's list, such as `webFiles.foo`, made the next Save fail); a
+drawing `ui` or `webFiles` of another kind that holds a value (such as a number) is now left out with a row too, where
+Load used to report the `ui` as replaced or keep the `webFiles` silently. The other drawings and the drawing's other
+values load as before. A refused drawing `ui` key that holds nothing (`null`, `[]`, `{}`) is left out with no row
+(before, such a project setting in the active drawing could reset the project's value to its default); a drawing
+`webFiles` key outside the list, like any other key of a project `ui` or `webFiles`, gives a row whatever it holds.
+When the Web app moves a Session 46 to 50 into its drawings, it leaves the same `ui` keys out of each drawing, read
+from the generated layout (`drawingUiRefusedFields`), as Python does. The vectors are the `s51-drawing-` and
+`s51-circular-drawing-`/`s51-linear-drawing-` rows of `tests/fixtures/session_admission_vectors.json`. Session 51 has
+not reached `main`, so the version does not change.
+
 Session 51 also adds two keys to each record of a drawing's `runMetadata.trackSlotGeometry` (PD-OI-115):
 `recordKey`, the request's record key, and `axis`, where the record's axis lies in the frame of its drawn group
 (Circular: `radiusPx`, the feature band `bandInnerPx` to `bandOuterPx`, `startAngleDeg`, `degreesPerBp`; Linear: one
@@ -562,6 +595,29 @@ the declared set is refused, as before. The request description declares the
 keys optional (`request-shape.generated.js`), so the Web app's Load reads a
 stored entry without them as unchanged. Fixture:
 `tests/fixtures/sessions/HmmtDNA-depth-series-settings.v51-cli.gbdraw`.
+
+## Unreleased: request schema 10 stores the LOSATP Pairwise match extent
+
+Request schema 10 and Session 51 (neither on `main` yet, so their numbers
+stay) add the optional key `proteinBlastpMatchExtent` (`cds` or `hsp`) to the
+settings of a `generatedProteinComparison` (`CanonicalProteinComparisonSettings`;
+issue #2166, receipt `diagram-generation.losatp-pairwise-match-extent`). `hsp`
+draws each HSP of a LOSATP Pairwise match over the CDS bases of its aligned
+residues; `cds` draws each match over both whole CDSs, as every earlier request
+does. The writer (`_encode_protein_settings` in `gbdraw/session_request_codec.py`,
+`_PROTEIN_SETTINGS_WRITTEN_WHEN_SET`) writes the key only for `hsp`, so every
+`cds` request, its stored results and digests, and every Gallery Session keep
+their bytes; the decoder (`stored_protein_setting`) reads an absent key as
+`cds`. The typed owner is `LosatSearchOptions.losatp_match_extent`
+(`gbdraw/api/options.py`): a value outside `cds` and `hsp` is refused, and so is
+`hsp` with a search of another LOSATP mode, or on a marker of mode `none` beside
+stored Similarity groups or Collinear results (`LinearDiagramOptions`). A
+Session that the CLI saves after a Pairwise `hsp` search stores the drawn
+tables beside a marker of mode `none` that keeps `hsp`, as it keeps the other
+search settings. `dev` before this key refuses an `hsp` request (an unknown
+key) and reads a `cds` one as before; `main`'s build (0.14.5) refuses every
+Session 51 file. Positive fixture:
+`tests/fixtures/sessions/cli-linear-losatp-hsp.v51.gbdraw` (CLI `--save_session`).
 
 ## Unreleased: depth and GC Percent axis label styles
 

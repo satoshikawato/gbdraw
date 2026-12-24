@@ -542,6 +542,36 @@ test('every member of every slice survives the six state paths in a Circular and
   }
 }));
 
+// Issue #2166 (receipt R-1, Web): Match extent of LOSATP Pairwise matches alone, in a Linear drawing. Choosing
+// "Aligned regions (HSP)" is one History step whose Undo gives back Whole CDS (an absent value, D-26); Reset this
+// drawing returns Whole CDS; Duplicate copies HSP (PD-OI-090); Save then Load keeps it. Each check also compares the
+// whole member, so no other LOSAT value moves with the extent.
+test('LOSATP match extent hsp: one History step, Reset gives cds, Duplicate and Save then Load keep hsp', () => withBootPalettes(state, async () => {
+  await bootBases();
+  const drawings = await startCase('linear', 'losat', false);
+  const drawing = state.drawingOf(drawings.id);
+  installMember(drawing, 'losatProgram', 'blastp');
+  installMember(drawing, 'losat', { ...captureMember(drawing, 'losat'), blastp: { ...captureMember(drawing, 'losat').blastp, mode: 'pairwise' } });
+  const base = captureMember(drawing, 'losat');
+  assert.equal(base.blastp.matchExtent, 'cds');
+  // The control writes the leaf (`v-model="losat.blastp.matchExtent"`), as one step of the History input adapter.
+  await history.runUndoable('Change setting', () => { drawing.losat.blastp.matchExtent = 'hsp'; });
+  const sample = captureMember(drawing, 'losat');
+  assert.equal(refFree(sample), refFree({ ...base, blastp: { ...base.blastp, matchExtent: 'hsp' } }));
+  const extents = { Undo: 'cds', Redo: 'hsp', 'Reset this drawing': 'cds', 'Reset this drawing, Undo': 'hsp', 'the copy': 'hsp',
+    'the source': 'hsp', 'Save then Load': 'hsp' };
+  const seen = [];
+  for (const path of ['history', 'resetUndo', 'duplicate', 'saveLoad']) {
+    for (const { where, expected, actual, name = 'losat' } of await PATHS[path](drawings, 'losat', { base, sample, loaded: sample })) {
+      assert.ok(same(name, actual, expected), `${path} ${where}: ${refFree(actual)} is not ${refFree(expected)}`);
+      if (name !== 'losat') continue;
+      seen.push(where);
+      assert.equal(/** @type {{ blastp: { matchExtent: string } }} */ (actual).blastp.matchExtent, extents[where], `${path} ${where}`);
+    }
+  }
+  assert.deepEqual(seen, Object.keys(extents));
+}));
+
 // The guard's own test: over a path that drops one slice or one Session
 // domain, it reports that member and no other.
 test('the guard reports exactly the member that a broken Duplicate or a broken Save loses', () => withBootPalettes(state, async () => {

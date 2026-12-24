@@ -525,6 +525,7 @@ export const SESSION_DRAWINGS_LAYOUT = Object.freeze({
   projectFields: Object.freeze(['createdAt', 'format', 'legacyArtifacts', 'resources', 'title', 'version']),
   projectUiFields: Object.freeze(['autoLabelReflow', 'downloadDpi', 'featurePanelTab', 'losatExecution', 'paletteInstantPreviewEnabled', 'richFeaturePopup']),
   projectWebFilesFields: Object.freeze(['resourceOriginalNames']),
+  drawingUiRefusedFields: Object.freeze(['activeDrawingId', 'autoLabelReflow', 'cInputType', 'downloadDpi', 'featurePanelTab', 'lInputType', 'losatExecution', 'mode', 'paletteInstantPreviewEnabled', 'richFeaturePopup']),
   drawingFields: Object.freeze(['cliInvocation', 'cliOptions', 'losatCache', 'losatDerivedCache', 'orthogroupState', 'proteinIdentityManifest', 'renderRequest', 'results', 'runMetadata']),
   viewFields: Object.freeze(['cliInvocation', 'cliOptions', 'createdAt', 'editorState', 'format', 'legacyArtifacts', 'losatCache', 'losatDerivedCache', 'modes', 'orthogroupState', 'proteinIdentityManifest', 'renderRequest', 'resources', 'results', 'runMetadata', 'title', 'ui', 'version', 'webFiles']),
   drawingWebFileKeys: Object.freeze(['bindings', 'circularInputOriginalName', 'circularOutputPrefixExplicit', 'conservationBlastSource', 'conservationLosatFastaSources', 'conservationSequenceSources', 'linearRecordMetadata', 'resourceOriginalNames']),
@@ -913,6 +914,12 @@ export const PROTEIN_COMPARISON_FLAGS = Object.freeze({
       cliDefault: 5
     }),
     Object.freeze({
+      setting: 'proteinBlastpMatchExtent',
+      parameter: null,
+      flag: '--losatp_match_extent',
+      cliDefault: 'cds'
+    }),
+    Object.freeze({
       setting: 'proteinBlastpCandidateLimit',
       parameter: null,
       flag: '--losatp_max_target_seqs',
@@ -988,6 +995,24 @@ export const SERIES_BASELINE_BOUNDS = Object.freeze({
     min: -1.0,
     max: 1.0
   })
+});
+
+// gbdraw/analysis/protein_colinearity.py: describe_losatp_pairwise_searches()
+export const LOSATP_PAIRWISE_SEARCHES = Object.freeze({
+  cds: Object.freeze({
+    outfmt: '6',
+    maxHspsPerSubject: 1
+  }),
+  hsp: Object.freeze({
+    outfmt: '6 std btop',
+    maxHspsPerSubject: null
+  })
+});
+
+// gbdraw/io/comparisons.py: describe_losat_outfmt_column_counts()
+export const LOSAT_OUTFMT_COLUMN_COUNTS = Object.freeze({
+  6: 12,
+  "6 std btop": 13
 });
 
 // gbdraw/analysis/protein_colinearity.py: OrthogroupMember.role

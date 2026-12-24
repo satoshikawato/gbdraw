@@ -64,6 +64,7 @@ import { CANONICAL_REQUEST_DESCRIPTION } from '../../../gbdraw/web/js/contracts/
 import { LEGEND_POSITIONS, SCALAR_AXIS_LABELS, SERIES_BASELINE_WORDS, SERIES_STYLES } from '../../../gbdraw/web/js/contracts/schema.generated.js';
 import { CIRCULAR_MULTI_RECORD_SIZE_MODES, LINEAR_LABEL_PLACEMENTS, LINEAR_TRACK_LAYOUTS, PROTEIN_BLASTP_MODES } from '../../../gbdraw/web/js/services/current-option-values.js';
 import { FIGURE_LENGTH_UNITS } from '../../../gbdraw/web/js/services/figure-size-form.js';
+import { PROTEIN_BLASTP_MATCH_EXTENTS } from '../../../gbdraw/web/js/services/losat-normalization.js';
 import { FEATURE_RENDERING_VALUES } from '../../../gbdraw/web/js/utils/feature-rendering.js';
 import { LINEAR_LABEL_VISIBILITY_MODES } from '../../../gbdraw/web/js/services/linear-label-visibility.js';
 import { GC_CONTENT_MODES, LABEL_STYLE_CHOICES } from '../../../gbdraw/web/js/mode-profiles.js';
@@ -185,6 +186,7 @@ const APP_LEAF_CHOICES = {
   },
   losat: {
     'blastp.mode': PROTEIN_BLASTP_MODES,
+    'blastp.matchExtent': PROTEIN_BLASTP_MATCH_EXTENTS,
     'blastp.orthogroupMembershipMode': literalValues(COMPARISON_SETTINGS.orthogroupMembershipMode),
     'blastp.collinearColorMode': literalValues(COMPARISON_SETTINGS.collinearityColorMode),
     'blastp.collinearUnitMode': literalValues(COMPARISON_SETTINGS.collinearityUnitMode),

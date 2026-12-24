@@ -29,6 +29,7 @@ import { readCircularPlotTitlePosition } from './layout-preferences.js';
 import { isPlainObject } from './losat-cache.js';
 import { clampTrackAxisIndex, placesTrackStack } from './track-slot-validation.js';
 import {
+  DEFAULT_PROTEIN_BLASTP_MATCH_EXTENT, PROTEIN_BLASTP_MATCH_EXTENTS,
   readCollinearAnchorMode, readCollinearColorMode, readCollinearMergeOrientation, readCollinearSearchScope, readCollinearUnitMode, readOrthogroupMembershipMode
 } from './losat-normalization.js';
 import { normalizeOrthogroupDormantOverrides } from './orthogroup-feature-metadata.js';
@@ -86,6 +87,9 @@ import { isCardRow, markedRows } from './file-imports.js';
  * `retired`: the field is no longer read and is deleted. `fileOnly`: only a
  * file's value is read; captured settings keep the value the app wrote (R11). `setting`: the setting the field
  * stores, when its place does not name it (a setting stored outside `config`); its losses carry it.
+ * `omittedAtDefault`: the writer leaves the field out at its default, so a
+ * stored container without it reads as the default, never as the drawing's
+ * value (an Undo to the default included).
  * @typedef {object} FieldRow
  * @property {string} field
  * @property {(value: unknown, container: Record<string, unknown>) => FieldReading<unknown>} read
@@ -93,6 +97,7 @@ import { isCardRow, markedRows } from './file-imports.js';
  * @property {boolean} [retired]
  * @property {boolean} [fileOnly]
  * @property {SettingKey} [setting]
+ * @property {boolean} [omittedAtDefault]
  */
 /** @typedef {{ at: string, rows: readonly FieldRow[] }} FieldTable */
 /**
@@ -765,6 +770,11 @@ const advRows = (mode) => Object.freeze([
 const LOSAT_SEARCH_ROWS = Object.freeze([
   row('mode', textChoice(PROTEIN_BLASTP_MODES, 'orthogroup')),
   row('maxHits', numberOr(isPositiveInteger, 5)),
+  // Written only for hsp (`buildConfigData`): absent reads as whole CDSs.
+  {
+    ...row('matchExtent', textChoice(PROTEIN_BLASTP_MATCH_EXTENTS, DEFAULT_PROTEIN_BLASTP_MATCH_EXTENT)),
+    omittedAtDefault: true
+  },
   row('candidateLimit', numberOr(isPositiveInteger, null)),
   row('orthogroupMembershipMode', readOrthogroupMembershipMode),
   row('orthogroupMemberMaxHits', numberOr(isPositiveInteger, null)),
@@ -1220,21 +1230,22 @@ const valueAt = (value, at) => {
 
 /**
  * Reads the rows into `container`; returns what they could not restore.
- * `stored` holds the retired fields (the merge does not copy them).
+ * `stored` holds the retired fields (the merge does not copy them) and the
+ * fields left out at their default; null when nothing was stored there.
  * @param {Record<string, unknown>} container
  * @param {readonly FieldRow[]} rows
  * @param {string} at
  * @param {Record<string, unknown> | null} [stored]
  * @returns {SettingLoss[]}
  */
-const readRows = (container, rows, at, stored = container) => rows.flatMap(({ field, read, inPlace, retired, setting }) => {
+const readRows = (container, rows, at, stored = container) => rows.flatMap(({ field, read, inPlace, retired, setting, omittedAtDefault }) => {
   const fieldAt = [at, field].filter(Boolean).join('.');
   if (retired) {
     const storedValue = stored?.[field];
     delete container[field];
     return read(storedValue, container).lost ? [{ at: fieldAt, stored: storedValue, used: undefined }] : [];
   }
-  const before = container[field];
+  const before = omittedAtDefault && stored ? stored[field] : container[field];
   const reading = read(before, container);
   if (inPlace && Array.isArray(before) && Array.isArray(reading.value)) before.splice(0, before.length, ...reading.value);
   else container[field] = reading.value;

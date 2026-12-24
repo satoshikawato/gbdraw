@@ -251,6 +251,14 @@ it differs from its default, so a track drawn as before is written as before;
 a request or Session without them reads each track with the defaults and draws
 as it did. An entry with any other key is refused.
 
+The settings of a LOSATP search (`generatedProteinComparison`) in request
+schema 10 may also hold `proteinBlastpMatchExtent`, the match extent of
+`--losatp_match_extent` (Python `losatp_match_extent`): a writer writes it only
+for `hsp`, so a `cds` request is written as before, and a request or Session
+without it draws each Pairwise match over both whole CDSs. A request with any
+other value, or with `hsp` beside Similarity groups or Collinear results, is
+refused.
+
 Request schema 10 also writes `diagramOptions.conservationFastaFiles` as one
 list of file references per similarity ring: the files of the ring's
 comparison genome in the listed order, or an empty list for a ring without
@@ -315,14 +323,28 @@ alignment, record transform) show "An input value is invalid"
 
 Session 51 holds a project and its list of drawings. The project keeps
 `format`, `version`, `createdAt`, `title`, `resources`, `ui` (with
-`ui.activeDrawingId`, the drawing that opens), and `legacyArtifacts`. Each entry
-of `drawings` is one drawing in tab order: its `id`, `name`, and `mode`
+`ui.activeDrawingId`, the drawing that opens), and `legacyArtifacts`. The
+project's `ui` holds only `activeDrawingId` and the app-level view
+(`autoLabelReflow`, `downloadDpi`, `featurePanelTab`, `losatExecution`,
+`paletteInstantPreviewEnabled`, `richFeaturePopup`), and its `webFiles` only
+`resourceOriginalNames`. The command line and the Python API refuse another key
+there; the Web app's Load leaves it out and lists it in the Load dialog. Each
+entry of `drawings` is one drawing in tab order: its `id`, `name`, and `mode`
 (`circular` or `linear`), and its own request, Results, settings (`config`),
 per-feature edits (`features`), editor state, view (`ui`), file bindings
-(`webFiles`), and saved LOSAT results. A project may hold several drawings of one
-mode. The top-level `modes`, `otherModeResult`, `renderRequest`, `results`,
-`config`, and `features` of Sessions 46 to 50 are not part of Session 51.
-Reading a Session 46 to 50 moves each mode's part into its own drawing.
+(`webFiles`), and saved LOSAT results. A project may hold several drawings of
+one mode. A drawing's `ui` never holds a project `ui` key, `mode`,
+`cInputType`, or `lInputType`, and may hold any other key; its `webFiles` holds
+`bindings` and its own mode's request metadata only (a Circular drawing never
+holds `linearRecordMetadata`). The command line and the Python API refuse
+another key in a drawing too; the Web app's Load leaves it out, lists it in the
+Load dialog, and loads the rest of the drawing. A refused drawing `ui` key that
+holds nothing (`null`, `[]`, `{}`) is left out without a line in the dialog;
+any other key left out, in a drawing's `webFiles` or the project's `ui` or
+`webFiles`, gets a line whatever it holds. The top-level `modes`,
+`otherModeResult`, `renderRequest`, `results`, `config`, and `features` of
+Sessions 46 to 50 are not part of Session 51. Reading a Session 46 to 50 moves
+each mode's part into its own drawing.
 
 Each record of a drawing's request names its source by `kind`: `genbank` (a
 GenBank/DDBJ file, `resourceId`), `gffFasta` (a GFF3 file and its FASTA,

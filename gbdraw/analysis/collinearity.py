@@ -50,6 +50,7 @@ from gbdraw.analysis.protein_colinearity import (
     select_rbh_orthogroup_edges_from_directional_hits,
 )
 from gbdraw.comparisons.losat_jobs import losatp_job_specs
+from gbdraw.comparisons.losat_runtime import LosatSearchArgs
 from gbdraw.contract_shapes import Spellings, read_spelling
 from gbdraw.core.numeric import compensated_sum
 from gbdraw.exceptions import ParseError, ValidationError
@@ -1442,8 +1443,7 @@ def build_orthogroup_collinearity_blocks(
         losatp_bin=losatp_bin,
         ncbi_blastp_bin=ncbi_blastp_bin,
         losatp_threads=losatp_threads,
-        candidate_limit=candidate_limit,
-        max_hsps_per_subject=None,
+        search=LosatSearchArgs(max_target_seqs=candidate_limit),
         runner=runner,
         losatp_cache=losatp_cache,
         display_filenames={

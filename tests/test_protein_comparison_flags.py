@@ -18,7 +18,7 @@ from gbdraw.linear import (
     _read_linear_inputs,
     describe_protein_comparison_flags,
 )
-from gbdraw.session_request_codec import _PROTEIN_SETTINGS_WIRE, encode_canonical_request
+from gbdraw.session_request_codec import _PROTEIN_SETTINGS_WIRE, encode_canonical_request, stored_protein_setting
 
 ROOT = Path(__file__).resolve().parents[1]
 INPUTS = [str(ROOT / "tests" / "test_inputs" / f"{name}.gbk") for name in ("BGC0000708", "BGC0000709")]
@@ -39,21 +39,26 @@ CHANGED: dict[str, tuple[str, object]] = {
     "--losat_threads": ("4", 4),
     "--losatp_max_hits": ("3", 3),
     "--losatp_max_target_seqs": ("50", 50),
+    "--losatp_match_extent": ("hsp", "hsp"),
     "--losatp_member_max_hits": ("7", 7),
     "--collinear_infer_orthogroups": ("on", True),
     "--collinear_max_paralog_links_per_orthogroup": ("3", 3),
 }
 
 
-def _settings(*options: str) -> Any:
-    args = _get_args(["--gbk", *INPUTS, "--losat", "losatp", "--losatp_mode", "collinear", "-o", "out", *options])
+# The LOSATP mode an option is read in: ``hsp`` draws only Pairwise matches.
+MODES = {"--losatp_match_extent": "pairwise"}
+
+
+def _settings(*options: str, mode: str = "collinear") -> Any:
+    args = _get_args(["--gbk", *INPUTS, "--losat", "losatp", "--losatp_mode", mode, "-o", "out", *options])
     payload = encode_canonical_request(_linear_request(args, _read_linear_inputs(args, None), None)).payload
     (marker,) = [item for item in payload["comparisons"] if item["kind"] == "generatedProteinComparison"]
     return marker["settings"]
 
 
 def _value(settings: Any, row: Any) -> object:
-    held = settings[row["setting"]]
+    held = stored_protein_setting(settings, row["setting"])
     return held if row["parameter"] is None else held["parameters"][row["parameter"]]
 
 
@@ -79,7 +84,7 @@ def test_each_option_sets_its_setting(row: Any) -> None:
     assert value != row["cliDefault"]
     if isinstance(value, bool):
         assert word == FLAGS["words"][str(value).lower()]
-    assert _value(_settings(row["flag"], word), row) == value
+    assert _value(_settings(row["flag"], word, mode=MODES.get(row["flag"], "collinear")), row) == value
 
 
 def test_a_setting_without_an_option_is_the_command_default() -> None:

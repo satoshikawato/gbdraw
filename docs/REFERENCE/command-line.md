@@ -336,7 +336,11 @@ LOSAT or the matching NCBI BLAST+ program. Records in adjacent rows are compared
 unless `--comparisons_table` lists `source` `losat` rows. `--losatn_task` selects
 the LOSATN task and `--losat_gencode` the TLOSATX genetic code. `--losat losatp`
 takes `--losatp_mode` (`similarity_groups`, `collinear`, or `pairwise`; default
-`pairwise` with `--comparisons_table`, else `similarity_groups`). `gbdraw circular` builds Circular similarity rings with
+`pairwise` with `--comparisons_table`, else `similarity_groups`). With
+`pairwise`, `--losatp_match_extent hsp` draws each aligned region (HSP) over the
+codons it aligns instead of across both whole CDSs (`cds`, the default); see
+[LOSATP Pairwise match
+extent](comparison-programs-thresholds-and-results.md#losatp-pairwise-match-extent). `gbdraw circular` builds Circular similarity rings with
 `--losat losatn|tlosatx` and `--conservation_sequence`. As an alternative, read
 prepared results with `--blast`, `--comparisons_table`, or
 `--conservation_blast`; `--losat` cannot be combined with `--blast`. Each
@@ -356,7 +360,8 @@ LOSATN and TLOSATX write one TSV per compared record pair and `comparisons.tsv`
 and `--conservation_table` accept them unchanged. LOSATP writes the raw
 protein-search rows from the Linear run to `DIR/losatp.raw.tsv` as one
 deterministic, commented outfmt 6
-file. The writer creates `DIR`, resolves session-internal runtime handles to
+file; with `--losatp_match_extent hsp` each row has a 13th column, the BTOP
+alignment. The writer creates `DIR`, resolves session-internal runtime handles to
 stable percent-encoded protein IDs, and refuses an existing `losatp.raw.tsv`
 unless `--overwrite` is present. Display filters
 and hit caps can make the number of drawn links smaller than the raw row count.

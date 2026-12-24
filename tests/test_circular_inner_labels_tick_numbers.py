@@ -500,24 +500,25 @@ def test_a_session_saved_before_auto_replays_its_held_figure_as_drawn(
 
 
 @pytest.mark.circular
-def test_inner_labels_are_not_held_where_their_region_labels_would_warn_of_more(
+def test_inner_labels_are_held_where_their_region_label_makes_way(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Lambda with its strands apart: inner labels over the scale numbers, and a region label inside them. Holding the
-    inner labels off the numbers would put one over the region label "Late region" (a region label overlap the
-    figure without the hold does not have), so the figure is the one drawn without the hold, and it warns of no
-    region label."""
+    """Lambda with its strands apart: inner labels over the scale numbers, and a region label inside them. Held off
+    the numbers, an inner label meets the region label "Late region" where it is drawn first; the region label moves
+    to another place along its region where the feature labels make way, and the choice reads the region labels
+    drawn that way, so the held figure warns of no region label and is drawn, with no inner label over a number."""
 
     args = ("--separate_strands", *LAMBDA_TRACKS)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        svg, _ = _draw(tmp_path / "held", monkeypatch, LAMBDA, args)
+        svg, drawn = _draw(tmp_path / "held", monkeypatch, LAMBDA, args)
     _without_tick_numbers(monkeypatch)
     unheld, unheld_drawn = _draw(tmp_path / "unheld", monkeypatch, LAMBDA, args)
 
     assert unheld_drawn.over_numbers() and unheld_drawn.region_letters
+    assert not drawn.over_numbers() and drawn.region_letters
     assert not [warning for warning in caught if "region label" in str(warning.message)]
-    assert svg == unheld
+    assert svg != unheld
 
 
 def _inner_label(text: str, start: tuple[float, float], elbow: tuple[float, float], anchor: tuple[float, float]) -> CircularLabel:
@@ -535,9 +536,15 @@ def _inner_label(text: str, start: tuple[float, float], elbow: tuple[float, floa
     )
 
 
-def _chosen(first_b: CircularLabel, held_b: CircularLabel, protection: LabelProtection) -> tuple[bool, PlacedCircularLabels]:
+def _chosen(
+    first_b: CircularLabel,
+    held_b: CircularLabel,
+    protection: LabelProtection,
+    region_warnings: Callable[[Sequence[CircularLabel]], LabelFit] = lambda _labels: LabelFit(0, 0),
+) -> tuple[bool, PlacedCircularLabels]:
     """Whether the placement held with ``held_b`` has no fit defect, and the one ``held_unless_worse`` draws, for "A"
-    (its text left of x 270, its leader along y 0 to x 400) with ``first_b`` placed and ``held_b`` held."""
+    (its text left of x 270, its leader along y 0 to x 400) with ``first_b`` placed and ``held_b`` held, the region
+    labels warning of ``region_warnings`` (none by default) with each."""
 
     first_a = _inner_label("A", (270.0, 0.0), (380.0, 0.0), (400.0, 0.0))
     first = PlacedCircularLabels([first_a, first_b])
@@ -547,7 +554,7 @@ def _chosen(first_b: CircularLabel, held_b: CircularLabel, protection: LabelProt
         (),
         total_length=1000,
         definition_text=(),
-        region_warnings=lambda _labels: LabelFit(0, 0),
+        region_warnings=region_warnings,
         style=FeatureLabelStyle(protection, "none", False),
         track_paint=lambda: (),
     )
@@ -585,6 +592,22 @@ def test_a_held_placement_whose_leader_runs_only_through_the_room_around_letters
     assert chosen.labels[1] == held_b
 
 
+@pytest.mark.parametrize("protection", ["auto", "none"])
+def test_a_held_placement_whose_region_labels_warn_of_more_is_not_drawn(protection: LabelProtection) -> None:
+    """The held placement that is drawn above, where its region labels would overlap one more label than the
+    placement without the hold: the region labels would warn of more, so the placement without the hold is drawn."""
+
+    held_b = _inner_label("B", (350.0, -4.0), (360.0, -15.0), (400.0, -30.0))
+
+    def region_warnings(labels: Sequence[CircularLabel]) -> LabelFit:
+        return LabelFit(0, 0, region_overlaps=int(labels[1] == held_b))
+
+    fits, chosen = _chosen(_FIRST_B, held_b, protection, region_warnings)
+
+    assert fits
+    assert chosen.labels == [_inner_label("A", (270.0, 0.0), (380.0, 0.0), (400.0, 0.0)), _FIRST_B]
+
+
 def _turns_point(radius: float, turn: float) -> tuple[float, float]:
     """A point at ``radius`` and ``turn`` (from the top, clockwise) around the circle centre."""
 
@@ -613,11 +636,12 @@ def _cuts(path_data: str) -> list[Aabb]:
 
 @pytest.mark.circular
 def test_a_box_hides_no_region_label_or_scale_number(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Lambda's "AAA family ATPase" lies on the GC paint and its letters reach the region label "Late region" (which
-    the figure warns of): its box is cut away over every letter of a region label or scale number it would cover, so
-    a box never hides other text. Every other boxed label is checked alike."""
+    """Lambda with ``--track_type middle``: "HNH endonuclease" lies on the GC paint and its letters reach the region
+    label "Late region", which no other place clears (the figure warns of it): its box is cut away over every letter
+    of a region label or scale number it would cover, so a box never hides other text. Every other boxed label is
+    checked alike."""
 
-    svg, drawn = _draw(tmp_path, monkeypatch, LAMBDA, LAMBDA_TRACKS)
+    svg, drawn = _draw(tmp_path, monkeypatch, LAMBDA, (*LAMBDA_TRACKS, "--track_type", "middle"))
     style = FeatureLabelStyle("none", "auto", False)
     clips = dict(CLIP.findall(svg))
     cuts = {feature_id: _cuts(clips[clip_id]) for clip_id, feature_id in CUT_BOX.findall(svg)}

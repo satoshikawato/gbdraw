@@ -421,8 +421,9 @@ export const webBindingInputSlot = (drawingView, mode) => (drawingView
  * @param {{ bindings?: unknown } | null | undefined} webFiles
  * @param {{ readonly [resourceId: string]: RawSessionResourceDescriptor | null | undefined } | null} [resources]
  *   The Session's `resources`, unvalidated: read by the id of each binding, and each entry read is checked.
- * @param {WebBindingInputSlot} [inputSlot] The input slot schema 2 holds: `c_gb` for a Session 41-50, the
- *   drawing's mode's for a Session 51 drawing's one-drawing view (`gbdraw/session_io.py`).
+ * @param {WebBindingInputSlot | null} [inputSlot] The input slot schema 2 holds: `c_gb` for a Session 41-50, the
+ *   drawing's mode's for a Session 51 drawing's one-drawing view (`gbdraw/session_io.py`); null for a Session whose
+ *   writers wrote schema 1 only, whose schema 2 inventory no writer wrote (OV-4641).
  * @param {unknown} [request] A Session 51 drawing's committed request, unvalidated: its comparisons are the ones the
  *   drawing's draft can have adopted (`linearCanonicalComparisons`).
  * @returns {WebFileBindingFault[]}
@@ -435,10 +436,10 @@ export const webFileBindingFaults = (webFiles, resources = {}, inputSlot = 'c_gb
    * @returns {value is Record<string, unknown>}
    */
   const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-  // The inventory: an object of a schema a writer wrote; schema 2 holds its input slot.
+  // The inventory: an object of a schema a writer of the Session wrote; schema 2 holds its input slot.
   if (!object(bindings) || !(/** @type {unknown[]} */ ([1, 2])).includes(bindings.schema)) return [{ at: null }];
   const current = bindings.schema === 2;
-  if (current && !Object.hasOwn(bindings, inputSlot)) return [{ at: null }];
+  if (current && (inputSlot === null || !Object.hasOwn(bindings, inputSlot))) return [{ at: null }];
   /** @param {Record<string, unknown>} value @returns {boolean} Its file metadata cannot be read. */
   const badMetadata = value => typeof value.name !== 'string' || typeof value.type !== 'string'
     || typeof value.lastModified !== 'number' || !Number.isFinite(value.lastModified) || value.lastModified < 0;
@@ -477,9 +478,9 @@ export const webFileBindingFaults = (webFiles, resources = {}, inputSlot = 'c_gb
     }
     if (badSingle(binding, compositeAllowed)) faults.push({ at });
   };
-  // A Session 41-50 binds the Circular input in c_gb, c_gff and c_fasta; a
+  // A Session 50 or older binds the Circular input in c_gb, c_gff and c_fasta; a
   // Session 51 drawing in its File cards (`circularSources`).
-  const modeScoped = inputSlot === 'c_gb';
+  const modeScoped = inputSlot === 'c_gb' || inputSlot === null;
   const slots = [
     ...(modeScoped ? SESSION_DRAWINGS_LAYOUT.modeScopedCircularInputSlots : []), 'c_depth', 'c_conservation_blasts',
     'c_conservation_fastas', 'c_conservation_sequence_sources', 'd_color',
@@ -523,14 +524,15 @@ export const webFileBindingFaults = (webFiles, resources = {}, inputSlot = 'c_gb
       faults.push({ at: ['linearSeqs', index, 'fileUid'], field: true });
     }
   });
+  const adopted = Object.hasOwn(bindings, 'linearCanonicalComparisons') ? adoptedComparisonFaults(bindings, modeScoped, request) : [];
+  // An adopted comparison that is dropped whole is named once, at its entry, not also at its file (OV-4640).
+  const droppedEntries = new Set(adopted.map(({ at }) => at?.[1]));
   ['linearComparisons', 'linearCanonicalComparisons'].forEach(slot => {
-    (Array.isArray(bindings[slot]) ? bindings[slot] : []).forEach((/** @type {WebFileBindingRow} */ row, index) => (
-      value(row?.file, [slot, index, 'file'])));
+    (Array.isArray(bindings[slot]) ? bindings[slot] : []).forEach((/** @type {WebFileBindingRow} */ row, index) => {
+      if (slot !== 'linearCanonicalComparisons' || !droppedEntries.has(index)) value(row?.file, [slot, index, 'file']);
+    });
   });
-  if (Object.hasOwn(bindings, 'linearCanonicalComparisons')) {
-    faults.push(...adoptedComparisonFaults(bindings, modeScoped && current, modeScoped, request));
-  }
-  return faults;
+  return [...faults, ...adopted];
 };
 
 /**
@@ -538,18 +540,19 @@ export const webFileBindingFaults = (webFiles, resources = {}, inputSlot = 'c_gb
  * (`linearCanonicalComparisons`, OV-3826), as `_validate_adopted_comparisons` in gbdraw/session_io.py admits them (the
  * admission vectors pin the two): a list of entries of a `kind`, each with a `file` naming the resource that a
  * committed comparison of its kind names; an entry with no file (a generated protein pipeline) names none. A Session
- * 41-50 inventory binds none: its drafts are projected from the committed request. An older one's is left to its move
- * to the current writer, which drops it (`project_session_adjunct_for_current_write`).
+ * 50 or older binds none: its drafts are projected from the committed request. A Session 40-50's list is left to its
+ * comparison check (`comparisonAuthorityFaults` in session-authority.js), which alone states the rule, as Python's
+ * authority check alone calls `_validate_adopted_comparisons`; an older one's to its move to the current writer,
+ * which drops it (`project_session_adjunct_for_current_write`).
  * @param {Readonly<Record<string, unknown>>} bindings An object inventory that holds the list.
- * @param {boolean} unwritten The inventory is a Session 41-50's of schema 2, which no writer gave the list.
  * @param {boolean} modeScoped The inventory is a Session 50's or older.
  * @param {unknown} request The drawing's committed request, unvalidated.
  * @returns {WebFileBindingFault[]}
  */
-const adoptedComparisonFaults = (bindings, unwritten, modeScoped, request) => {
+const adoptedComparisonFaults = (bindings, modeScoped, request) => {
   const entries = bindings.linearCanonicalComparisons;
-  if (!unwritten && modeScoped) return [];
-  if (unwritten || !Array.isArray(entries)) return [{ at: ['linearCanonicalComparisons'], field: true }];
+  if (modeScoped) return [];
+  if (!Array.isArray(entries)) return [{ at: ['linearCanonicalComparisons'], field: true }];
   const committed = committedComparisonKeys(request);
   return entries.flatMap((/** @type {unknown} */ entry, index) => (
     !isPlainObject(entry) || typeof entry.kind !== 'string' || (isPlainObject(entry.file)
@@ -602,7 +605,7 @@ export const webFileBindingsWithoutDepth = (bindings, resourceIds) => {
 /**
  * @param {{ bindings?: unknown } | null | undefined} webFiles
  * @param {{ readonly [resourceId: string]: RawSessionResourceDescriptor | null | undefined } | null} [resources]
- * @param {WebBindingInputSlot} [inputSlot] As `webFileBindingFaults`.
+ * @param {WebBindingInputSlot | null} [inputSlot] As `webFileBindingFaults`.
  * @param {unknown} [request] As `webFileBindingFaults`.
  * @returns {WebFileBindings | undefined} the `webFiles.bindings` object, checked
  */

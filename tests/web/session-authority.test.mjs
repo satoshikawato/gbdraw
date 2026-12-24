@@ -407,8 +407,10 @@ for (const change of [
   assert.throws(() => validateSessionAuthorityInventory(session, 41));
   assert.deepEqual(session, before);
 }
+// A Session whose writers wrote schema 1 only: Save refuses its schema 2 inventory with the typed fields error (OV-4641).
 for (const version of [27, 33, 39, 40, 43]) {
-  assert.throws(() => validateSessionAuthorityInventory(compositeSession(), version), /requires session version 41/);
+  assert.throws(() => validateSessionAuthorityInventory(compositeSession(), version),
+    error => error.code === 'INPUT_INVALID' && error.context?.field === 'schema' && error.context?.reason === 'FIELDS');
 }
 
 const { validateAnnotationWarnings } = await import(pathToFileURL(join(repoRoot, 'gbdraw/web/js/services/session-feature-metadata.js')));
