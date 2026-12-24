@@ -1000,7 +1000,7 @@ under "Cited ids without a record".
 
 - [PD-OI-2242](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2242-order-and-orient-the-records-of-a-circular-figure-by-length-or-by-a-reference-genome-resolved-once): Order and orient the records of a Circular figure by length or by a reference genome, resolved once. ACCEPTED, concern `diagram-generation.circular-record-order`, scenario revision 1.
 
-- [PD-OI-2266](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2266-leave-out-the-legend-rows-of-a-gc-content-or-gc-skew-track-that-draws-nothing): Leave out the Legend rows of a GC content or GC skew track that draws nothing. ACCEPTED, concern `diagram-generation.gc-flat-track-legend`, scenario revision 1.
+- [PD-OI-2266](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2266-leave-out-the-legend-rows-of-a-gc-content-or-gc-skew-track-that-draws-nothing): Leave out the Legend rows of a GC content or GC skew track that draws nothing. ACCEPTED, concern `diagram-generation.gc-flat-track-legend`, scenario revision 2.
 
 - [PD-OI-2285](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2285-draw-losatp-pairwise-matches-over-both-whole-cdss-or-over-their-aligned-regions-hsp): Draw LOSATP Pairwise matches over both whole CDSs or over their aligned regions (HSP). ACCEPTED, concern `diagram-generation.losatp-pairwise-match-extent`, scenario revision 1.
   - `tests/web/setting-application.test.mjs`
