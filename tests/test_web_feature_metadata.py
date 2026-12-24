@@ -18,6 +18,7 @@ from gbdraw.io.genome import load_gff_fasta
 from gbdraw.io.regions import apply_region_specs, parse_region_specs
 from gbdraw.io.record_select import reverse_records
 from gbdraw.web_support.feature_metadata import _source_anchor_profile
+from gbdraw.web_support.feature_metadata import extract_features_from_genbank_json
 from gbdraw.web_support.feature_metadata import extract_features_from_genbank_payload
 from gbdraw.web_support.feature_metadata import extract_features_from_gff_fasta_payload
 from gbdraw.web_support.feature_metadata import extract_features_from_records_payload
@@ -970,3 +971,50 @@ def test_web_feature_qualifiers_merge_case_variant_keys_like_the_selector() -> N
     assert list(extracted["qualifiers"]) == ["note", "gene"]
     assert extracted["qualifiers"] == extracted["selector"]["qualifiers"]
     assert extracted["qualifiers"] is not extracted["selector"]["qualifiers"]
+
+
+def _flat_record(locus: str, feature_lines: str) -> str:
+    return (
+        f"LOCUS       {locus}                 60 bp    DNA     linear   UNK 01-JAN-2020\n"
+        "FEATURES             Location/Qualifiers\n"
+        f"{feature_lines}"
+        "ORIGIN\n"
+        "        1 acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt\n"
+        "//\n"
+    )
+
+
+def test_feature_catalog_reads_only_the_selected_record_features(tmp_path: Path) -> None:
+    """The Web feature catalog parses the feature table of the record the selector names, as ``load_gbks`` does: a
+    feature table the parser stops on (a non-UTF-8 byte in its lines) in another record does not stop it."""
+
+    path = tmp_path / "two.gb"
+    path.write_bytes(
+        _flat_record("BROKEN", '     CDS             1..10\n                     /note="caf\xe9"\n').encode("latin-1")
+        + _flat_record("CHOSEN", '     gene            5..40\n                     /locus_tag="B1"\n').encode("utf-8")
+    )
+
+    # The arguments the Worker passes (python-helpers.js extract_features_from_genbank).
+    for selector in ("#2", "CHOSEN"):
+        payload = json.loads(extract_features_from_genbank_json(
+            str(path), region_spec=None, record_selector=selector, reverse_flag=None, selected_features=None,
+            feature_visibility_table_path=None, include_biological_features=False,
+        ))
+
+        assert "error" not in payload, payload
+        assert [(f["record_id"], f["locus_tag"]) for f in payload["features"]] == [("CHOSEN", "B1")]
+
+
+def test_feature_catalog_refuses_a_selector_that_names_no_record_as_before(tmp_path: Path) -> None:
+    """A selector that names no record reaches the Web as the record-selection error it was."""
+
+    path = tmp_path / "two.gb"
+    path.write_text(_flat_record("FIRST", "") + _flat_record("SECOND", ""), encoding="utf-8")
+
+    def error(selector: str) -> object:
+        return json.loads(extract_features_from_genbank_json(str(path), record_selector=selector))["error"]
+
+    assert error("#3") == {"code": "RECORD_SELECTION", "operation": "feature-extraction", "stage": "helper",
+                           "context": {"reason": "OUT_OF_RANGE", "recordCount": 2}}
+    assert error("THIRD") == {"code": "RECORD_SELECTION", "operation": "feature-extraction", "stage": "helper",
+                              "context": {"reason": "NO_MATCH"}}

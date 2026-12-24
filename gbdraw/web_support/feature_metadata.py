@@ -551,13 +551,14 @@ def extract_features_from_genbank_payload(
     specific_color_rules: dict | None = None,
     include_biological_features: bool = False,
 ) -> dict[str, object]:
-    """Extract the Rich Feature Popup payload shape from a GenBank file."""
-    from gbdraw.io.record_select import parse_record_selector, select_record
+    """Extract the Rich Feature Popup payload shape from a GenBank file: only the selected record's features are
+    read (``read_flat_file_records``)."""
+    from gbdraw.io.record_select import parse_record_selector
 
-    records = read_flat_file_records(str(gb_path))
     selector = parse_record_selector(_normalize_record_selector(record_selector))
     records = _crop_then_reverse(
-        _features_that_fit(select_record(records, selector)), region_spec, reverse_flag, source_kind="genbank"
+        _features_that_fit(read_flat_file_records(str(gb_path), selector=selector)), region_spec, reverse_flag,
+        source_kind="genbank",
     )
     return extract_features_from_records_payload(
         records,
