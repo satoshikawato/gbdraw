@@ -1,4 +1,4 @@
-"""A TLOSATX genetic code is one of the NCBI tables LOSAT reads, refused before any search otherwise (OV-3326)."""
+"""A TLOSATX genetic code is one of the NCBI tables LOSAT reads, refused before any search otherwise (OV-3326, OV-4660)."""
 
 from __future__ import annotations
 
@@ -17,10 +17,11 @@ from gbdraw.linear import linear_main
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LAMBDA = REPO_ROOT / "tests" / "test_inputs" / "NC_001416.gb"
 DE3 = REPO_ROOT / "gbdraw" / "web" / "tutorial-data" / "de3" / "NC_042057.1.gb"
-# The NCBI tables LOSAT reads (TABLES in LOSAT's src/utils/genetic_code.rs, from NCBI gc.prt), and how a refusal names
-# them. The behaviour tests below use these literals, so they also run on a tree without the owner constants.
-TABLES = frozenset((*range(1, 7), *range(9, 17), *range(21, 34)))
-TABLE_TEXT = "1\u20136, 9\u201316, 21\u201333"
+# The genetic codes NCBI BLAST+ and LOSAT's command line accept (NCBI blast_args.cpp CArgAllowGeneticCodeInteger: the
+# gc.prt tables without 32), and how a refusal names them. The behaviour tests below use these literals, so they also
+# run on a tree without the owner constants.
+TABLES = frozenset((*range(1, 7), *range(9, 17), *range(21, 32), 33))
+TABLE_TEXT = "1\u20136, 9\u201316, 21\u201331, 33"
 
 
 def test_the_tables_are_the_ncbi_tables_losat_reads() -> None:
@@ -29,12 +30,13 @@ def test_the_tables_are_the_ncbi_tables_losat_reads() -> None:
     from gbdraw.comparisons.losat_runtime import LOSAT_GENETIC_CODE_TEXT, LOSAT_GENETIC_CODES
 
     assert LOSAT_GENETIC_CODES == TABLES
-    # Biopython's CodonTable, which translates /transl_table (gbdraw/core/sequence.py), lists the same ids.
-    assert LOSAT_GENETIC_CODES == frozenset(unambiguous_dna_by_id)
+    # Biopython's CodonTable, which translates /transl_table (gbdraw/core/sequence.py), lists gc.prt's ids; NCBI's
+    # search programs refuse only 32 of them (OV-4660).
+    assert LOSAT_GENETIC_CODES == frozenset(unambiguous_dna_by_id) - {32}
     assert LOSAT_GENETIC_CODE_TEXT == TABLE_TEXT
 
 
-@pytest.mark.parametrize("code", [7, 8, 17, 20, 34, 99])
+@pytest.mark.parametrize("code", [7, 8, 17, 20, 32, 34, 99])
 def test_record_gencodes_refuse_a_code_losat_does_not_read(code: int) -> None:
     with pytest.raises(ValidationError) as caught:
         LosatSearchOptions(program="tlosatx", record_gencodes=(11, code))
@@ -111,6 +113,30 @@ def test_cli_option_and_records_table_refuse_gencode_7_before_any_search(tmp_pat
     assert column.value.diagnostic["reason"] == "GENETIC_CODE"
     assert "losat_gencode column" in str(column.value)
     # No search ran: the runtime was at most asked for its version.
+    searched = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    assert all(line in {"--version", "-version"} for line in searched), searched
+
+
+def test_cli_refuses_gencode_32_before_any_search(tmp_path: Path) -> None:
+    # NCBI gc.prt lists table 32, but NCBI BLAST+ and LOSAT's command line refuse it (OV-4660): gbdraw refuses it with
+    # its own message on every surface instead of LOSAT stopping with its usage text.
+    from gbdraw.circular import circular_main
+
+    losat, log = _never_searched(tmp_path)
+    with pytest.raises(ValidationError) as linear:
+        linear_main([
+            "--gbk", str(LAMBDA), str(DE3), "--losat", "tlosatx", "--losat_gencode", "32",
+            "--losat_bin", losat, "-o", str(tmp_path / "linear"), "-f", "svg",
+        ])
+    with pytest.raises(ValidationError) as ring:
+        circular_main([
+            "--gbk", str(LAMBDA), "--conservation_sequence", str(LAMBDA), "--losat", "tlosatx",
+            "--conservation_losat_gencode", "32", "--losat_bin", losat, "-o", str(tmp_path / "ring"), "-f", "svg",
+        ])
+    for caught, flag in ((linear, "--losat_gencode"), (ring, "--conservation_losat_gencode")):
+        assert caught.value.diagnostic["reason"] == "GENETIC_CODE"
+        assert flag in str(caught.value)
+        assert TABLE_TEXT in str(caught.value)
     searched = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
     assert all(line in {"--version", "-version"} for line in searched), searched
 

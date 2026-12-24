@@ -96,11 +96,11 @@ LOSAT_OPTION_FLAGS: Mapping[str, LosatOptionFlags] = MappingProxyType(
         "dbsize": LosatOptionFlags("-dbsize", "--dbsize"),
     }
 )
-# The genetic codes a TLOSATX search translates with: the NCBI tables (NCBI gc.prt) that LOSAT reads (``TABLES`` in
-# LOSAT's src/utils/genetic_code.rs; Biopython's ``CodonTable`` lists the same ids). LOSAT stops with a trap on any
-# other code, so gbdraw refuses one before any search (OV-3326). The Web reads both values from
-# js/contracts/schema.generated.js.
-LOSAT_GENETIC_CODES: frozenset[int] = frozenset((*range(1, 7), *range(9, 17), *range(21, 34)))
+# The genetic codes a TLOSATX search translates with: those NCBI BLAST+ accepts (CArgAllowGeneticCodeInteger in NCBI's
+# blast_args.cpp), which LOSAT's command line reads: the NCBI gc.prt tables without 32 (Biopython's ``CodonTable``
+# lists gc.prt's). LOSAT stops on any other code, so gbdraw refuses one before any search on every surface and engine
+# (OV-3326, OV-4660). The Web reads both values from js/contracts/schema.generated.js.
+LOSAT_GENETIC_CODES: frozenset[int] = frozenset((*range(1, 7), *range(9, 17), *range(21, 32), 33))
 
 
 def _code_ranges(codes: frozenset[int]) -> str:
@@ -113,7 +113,7 @@ def _code_ranges(codes: frozenset[int]) -> str:
     return ", ".join(f"{run[0]}\u2013{run[-1]}" if len(run) > 1 else str(run[0]) for run in runs)
 
 
-# The tables of :data:`LOSAT_GENETIC_CODES` as a refusal names them (``1–6, 9–16, 21–33``).
+# The tables of :data:`LOSAT_GENETIC_CODES` as a refusal names them (``1–6, 9–16, 21–31, 33``).
 LOSAT_GENETIC_CODE_TEXT = _code_ranges(LOSAT_GENETIC_CODES)
 
 # The option that scales a comparison program's E-values by its genomes, not by the sequences a search reads

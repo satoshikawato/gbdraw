@@ -398,10 +398,10 @@ export const ONE_CIRCLE_INPUT_NOT_DRAWN = 'one_circle_input_not_drawn';
 
 // gbdraw/comparisons/losat_runtime.py: LOSAT_GENETIC_CODES
 /** @type {readonly number[]} */
-export const LOSAT_GENETIC_CODES = Object.freeze([1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);
+export const LOSAT_GENETIC_CODES = Object.freeze([1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 33]);
 
 // gbdraw/comparisons/losat_runtime.py: LOSAT_GENETIC_CODE_TEXT
-export const LOSAT_GENETIC_CODE_TEXT = '1–6, 9–16, 21–33';
+export const LOSAT_GENETIC_CODE_TEXT = '1–6, 9–16, 21–31, 33';
 
 // gbdraw/config/models/objects.py: SERIES_BASELINE_WORDS
 /** @type {readonly ['auto', 'mean']} */
