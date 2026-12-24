@@ -139,13 +139,22 @@ def test_every_preset_ticks_row_stands_inside(track_type: str, strandedness: boo
     assert max(ratio for pair in _tick_path_ratio_table(channel, track_type, strandedness).values() for ratio in pair) <= 1.0
 
 
-def test_a_numeric_row_the_preset_has_no_row_for_keeps_its_unstated_side() -> None:
-    # Such a row sets the preset's rows of its renderer aside; a stated side would draw them otherwise.
+def test_a_stack_with_a_numeric_row_the_preset_has_no_row_for_draws_as_written() -> None:
+    # The second GC skew row sets the preset's GC skew rows aside; a stated side would move the GC skew paths, so the
+    # stack the request writer writes must draw what the stack as given draws.
     from gbdraw.diagrams.circular.presets import circular_track_slots_with_drawn_sides
-    from gbdraw.tracks.circular import CircularTrackSlot
+    from gbdraw.tracks.circular import circular_track_slots_as_written, parse_circular_track_slots
 
-    extra = CircularTrackSlot(id="gc_extra", renderer="gc_content")
-    assert circular_track_slots_with_drawn_sides([extra], "tuckin") == [extra]
+    given = ("features:features", "ticks:ticks", "gc_content:gc_content", "gc_skew:gc_skew", "skew2:gc_skew")
+    written = circular_track_slots_as_written(
+        circular_track_slots_with_drawn_sides(parse_circular_track_slots(given), "middle"), None
+    )
+    assert draw_circular(
+        read_genbank(str(HUMAN)),
+        options=CircularOptions(
+            config_overrides={"canvas.circular.track_type": "middle"}, tracks=CircularTrackOptions(slots=tuple(written))
+        ),
+    ).to_svg() == _draw("middle", given)
 
 
 def test_a_features_row_on_the_axis_may_state_side_overlay_alone() -> None:
