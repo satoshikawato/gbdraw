@@ -3581,6 +3581,54 @@ def test_gui_only_linear_session_restores_top_level_losatp_keys(tmp_path: Path) 
     assert spec.args[spec.args.index("--losat_threads") + 1] == "4"
 
 
+@pytest.mark.parametrize(
+    ("program", "search"),
+    [
+        ("blastn", ["--losat", "losatn", "--losatn_task", "dc-megablast"]),
+        ("tblastx", ["--losat", "tlosatx", "--losat_gencode", "11", "4", "1"]),
+        # The Web reads a program it does not know as blastn (linear-comparisons.js).
+        ("", ["--losat", "losatn", "--losatn_task", "dc-megablast"]),
+    ],
+)
+def test_gui_only_linear_session_searches_its_nucleotide_comparisons_again(
+    tmp_path: Path, program: str, search: list[str]
+) -> None:
+    # OV-4662: a Linear Web Session 27-30 whose comparisons came from a browser LOSATN or TLOSATX search replays that
+    # search, as a Circular Session's rings do, instead of drawing no comparison.
+    session = _minimal_session(
+        {
+            "linearSeqs": [
+                {"gb": _file_entry("a.gb", b"LOCUS       A\n"), "losat_gencode": 11},
+                {"gb": _file_entry("b.gb", b"LOCUS       B\n"), "losat_gencode": "4"},
+                {"gb": _file_entry("c.gb", b"LOCUS       C\n"), "losat_gencode": None},
+            ]
+        },
+        mode="linear",
+    )
+    session["config"]["blastSource"] = "losat"
+    session["config"]["losatProgram"] = program
+    session["config"]["losat"] = {"threadsPerJob": "auto", "blastn": {"task": "dc-megablast"}}
+    session["config"]["adv"] = {"min_bitscore": 25, "evalue": "1e-4", "identity": 55, "alignment_length": 30}
+
+    spec = session_to_cli_args(
+        session, mode="linear", temp_dir=tmp_path, output_override=None, format_override=None,
+    )
+
+    start = spec.args.index("--losat")
+    assert list(spec.args[start:start + len(search)]) == search
+    for option, value in (
+        ("--bitscore", "25"), ("--evalue", "1e-4"), ("--identity", "55"), ("--alignment_length", "30"),
+    ):
+        assert spec.args[spec.args.index(option) + 1] == value
+    assert "-b" not in spec.args
+    # One card has no adjacent card to compare with, so the Web searches nothing and neither does the replay.
+    session["files"]["linearSeqs"] = session["files"]["linearSeqs"][:1]
+    spec = session_to_cli_args(
+        session, mode="linear", temp_dir=tmp_path, output_override=None, format_override=None,
+    )
+    assert "--losat" not in spec.args
+
+
 @pytest.mark.parametrize("mode", ["circular", "linear"])
 def test_cli_session_keeps_hidden_scale_in_canonical_request(
     mode: str,
