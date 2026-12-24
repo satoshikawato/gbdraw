@@ -1144,7 +1144,7 @@ test('Selected pairs focuses Add and repairs an unplaced draft in its boundary',
   await expect(unplacedDraft).toBeVisible();
   await expect(unplacedDraft).toContainText(/adjacent (display )?rows/i);
   await unplacedDraft.getByRole('combobox', {
-    name: 'Unplaced draft: To record for comparison non-adjacent-browser-draft'
+    name: 'Unplaced draft To record for comparison non-adjacent-browser-draft'
   }).selectOption(uidB);
 
   await expect(unplacedDraft).toHaveCount(0);

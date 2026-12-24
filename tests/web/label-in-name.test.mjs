@@ -13,7 +13,10 @@
 //   of the feature editor: one caption, then the color and the width);
 // - for such a control with none of these: the legend of the nearest <fieldset> around it
 //   that has one shown (not `sr-only`), the only caption a speech-input user sees for it
-//   (the From and To selects of an unplaced comparison draft under 'Unplaced draft');
+//   (the From and To selects of an unplaced comparison draft under 'Unplaced draft'). The
+//   legend is the one owner of its text: a control takes it into its name with
+//   aria-labelledby (the legend's id, then its own), never as a copy at the start of its
+//   own aria-label ('Unplaced draft: ...'), which a translation could word otherwise;
 // - for such a control with none of these: its placeholder, the only text a speech-input
 //   user sees on it (W3C, Understanding 2.5.3: placeholder text may be a candidate for
 //   label in name), unless the page offers that text as a value of a field, as the text of
@@ -27,7 +30,9 @@
 // beside its select). The rule reads both ways: each text it may show is in a t('...') key of
 // the name, or in a static name, and each key of the name holds one of those texts (case and
 // the names of placeholders aside; a closing ellipsis or a closing parenthesis of the shown
-// text need not be said; an '&' is said 'and'). Text that shows a value (a record name, a <select>'s chosen
+// text need not be said; an '&' is said 'and'). A name given by aria-labelledby is the text
+// of the elements it references, in its order, and a reference to the element itself gives
+// its own aria-label (the gradient Start and End inputs: 'Color', then 'Start'). Text that shows a value (a record name, a <select>'s chosen
 // option, a summary's current setting) is not static and not read here; nor are symbols
 // without a word ('<' and '>' of the match buttons). A name built in a module, for an element
 // whose shown text the template binds (the settings rail), is checked by that module's own
@@ -286,6 +291,41 @@ const shownTexts = (node) => {
   return placeholder === null ? [] : [placeholder];
 };
 
+/** The catalog keys (or the static text) of an element's own aria-label. @param {HtmlNode} node @returns {string[]} */
+const ownNameKeys = (node) => (node.attrs[':aria-label']
+  ? [...node.attrs[':aria-label'].matchAll(KEY)].map((match) => match[1])
+  : (node.attrs['aria-label'] ? [node.attrs['aria-label']] : []));
+/**
+ * The elements an aria-labelledby references, in its order, or null without one. Each id is written as `id="..."` or
+ * as the template of a v-for instance's `:id` (`annotation-color-caption-${setIndex}-${itemIndex}`), and names
+ * exactly one element of the page.
+ * @param {HtmlNode} node
+ * @returns {HtmlNode[] | null}
+ */
+const labelledByOf = (node) => {
+  const bound = node.attrs[':aria-labelledby'];
+  const list = bound === undefined
+    ? node.attrs['aria-labelledby']
+    : (/^\s*`([^`]*)`\s*$/.exec(bound) ?? assert.fail(`line ${lineOf(node.at)}: :aria-labelledby is not a template of ids`))[1];
+  if (list === undefined) return null;
+  return list.trim().split(/\s+/).map((id) => {
+    const found = all.filter((other) => other.attrs.id === id || other.attrs[':id'] === `\`${id}\``);
+    assert.equal(found.length, 1, `line ${lineOf(node.at)}: its aria-labelledby id "${id}" names ${found.length} elements`);
+    return found[0];
+  });
+};
+/**
+ * The texts an element's name may be: with aria-labelledby, one text of each element it references joined in its
+ * order (the element itself giving its own aria-label); else its own aria-label.
+ * @param {HtmlNode} node
+ * @returns {string[]}
+ */
+const nameTexts = (node) => {
+  const labelledBy = labelledByOf(node);
+  if (!labelledBy) return ownNameKeys(node);
+  return combinations(labelledBy.map((element) => (element === node ? ownNameKeys(node) : labelCaptions(element))).filter((part) => part.length));
+};
+
 // A text as the check compares it: case aside, and each placeholder the same ({count} and {n} are both a value).
 /** @param {string} text */
 const comparable = (text) => text.toLowerCase().replace(/\{[^{}]*\}/g, '{}').replace(/ & /g, ' and ');
@@ -294,15 +334,24 @@ const comparable = (text) => text.toLowerCase().replace(/\{[^{}]*\}/g, '{}').rep
 /** @param {string} caption */
 const spoken = (caption) => comparable(caption).replace(/(?:\.\.\.|\u2026)$/u, '').replace(/\s*\([^()]*\)$/u, '');
 
-test('every element named with aria-label or :aria-label keeps each static text it may show in its name (label in name)', () => {
-  const controls = all.filter((node) => node.attrs[':aria-label'] || node.attrs['aria-label']);
+test('every element named with aria-label, :aria-label or aria-labelledby keeps each static text it may show in its name (label in name)', () => {
+  const controls = all.filter((node) => node.attrs[':aria-label'] || node.attrs['aria-label']
+    || ((':aria-labelledby' in node.attrs || 'aria-labelledby' in node.attrs) && (isControl(node) || isPressable(node))));
   const misses = [];
   let pairs = 0;
   for (const control of controls) {
-    const keys = control.attrs[':aria-label'] ? [...control.attrs[':aria-label'].matchAll(KEY)].map((match) => match[1]) : [control.attrs['aria-label']];
-    if (!keys.length) continue;
+    // The legend is the one owner of its text: an own aria-label that starts with it ('Unplaced draft: ...') holds a
+    // second copy, which a translation can word otherwise than the legend; the name references the legend instead.
+    const legend = isControl(control) ? legendOf(control) : null;
+    for (const legendText of legend ? labelCaptions(legend) : []) {
+      for (const key of ownNameKeys(control)) {
+        if (comparable(key).startsWith(`${spoken(legendText)}:`)) misses.push(`line ${lineOf(control.at)}: "${key}" repeats its legend "${legendText}"; name it with aria-labelledby on the legend's id and its own`);
+      }
+    }
     const captions = shownTexts(control);
     if (!captions.length) continue;
+    const keys = nameTexts(control);
+    if (!keys.length) continue;
     pairs += captions.length;
     // Each text it may show is in a key of its name, and each key of its name holds a text it may show: a name that
     // is a condition's two keys pairs with a caption that is the same condition's two texts.
