@@ -2371,7 +2371,7 @@ adjacent rows, or the `source=losat` rows of `--comparisons_table`; LOSATP
 (`blastp`) compares CDS proteins. `--losatn_task` selects the LOSATN task and
 `--losat_gencode` (or the records table `losat_gencode` column) sets the
 TLOSATX genetic codes. A native runtime that does not list the requested
-LOSATN task (released LOSAT 0.1.0 has no `dc-megablast`) stops before
+LOSATN task (an older LOSAT such as 0.1.0 has no `dc-megablast`) stops before
 searching. `--losat_output_dir DIR` writes one raw TSV per compared record pair
 and a `comparisons.tsv` that `--comparisons_table` accepts unchanged.
 
