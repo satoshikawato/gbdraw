@@ -1242,6 +1242,7 @@ class SessionDrawingsLayout(TypedDict):
     drawingFields: list[str]
     viewFields: list[str]
     drawingWebFileKeys: list[str]
+    drawingUiRefusedFields: list[str]
     drawingWebFilesFields: dict[str, list[str]]
     inputTypeFields: dict[str, str]
     bindingCardSlots: list[str]

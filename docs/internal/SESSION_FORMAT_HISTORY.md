@@ -170,20 +170,24 @@ stops taking keys no writer wrote. The vectors are the `s51-project-` rows of
 
 A Session 51 drawing's `ui` and `webFiles` follow the same rule (OV-4614). A drawing's `ui` never holds a project `ui`
 key, `mode`, or an input-type key (`cInputType`, `lInputType`; `DRAWING_UI_REFUSED_FIELDS` in
-`gbdraw/session_contract.py`); it may hold any other key (such as `ui.foo`), which Python and the Web app both keep. A
-drawing's `webFiles` holds `bindings` and its own mode's request metadata only (`SessionCircularDrawingWebFiles`,
+`gbdraw/session_contract.py`); it may hold any other key (such as `ui.foo`), which Python keeps and the Web app's Load
+accepts with no row (the Web app has no setting for it, so its next Save does not write it, as before). A drawing's
+`webFiles` holds `bindings` and its own mode's request metadata only (`SessionCircularDrawingWebFiles`,
 `SessionLinearDrawingWebFiles`): a Circular drawing never holds `linearRecordMetadata`, and a Linear drawing never
 holds `circularInputOriginalName`. Python refuses another key there (`_checked_drawing` in
 `gbdraw/session_drawings.py`). The admission band now states the same for each mode (`SessionCheckedCircularDrawing`,
 `SessionCheckedLinearDrawing`, found by their `mode`), so the Web app's Load leaves such a key out and lists it in the
-Load dialog, where it used to load it silently; a drawing `ui` or `webFiles` of another kind that holds a value (such
-as a number) is now left out with a row too, where Load used to report the `ui` as replaced or keep the `webFiles`
-silently. The other drawings and the drawing's other values load as before. A refused drawing `ui` key that holds
-nothing (`null`, `[]`, `{}`) is left out with no row; a drawing `webFiles` key outside the list, like any other key of
-a project `ui` or `webFiles`, gives a row whatever it holds. When the Web app moves a Session 46 to 50 into its
-drawings, it leaves the same `ui` keys out of each drawing, read from the generated layout (`drawingUiRefusedFields`),
-as Python does. The vectors are the `s51-drawing-` and `s51-circular-drawing-`/`s51-linear-drawing-` rows of
-`tests/fixtures/session_admission_vectors.json`. Session 51 has not reached `main`, so the version does not change.
+Load dialog, where it used to load it silently (a project setting such as `downloadDpi` in the active drawing's `ui`
+replaced the project's value, and a drawing `webFiles` key outside the list made the next Save fail); a drawing `ui`
+or `webFiles` of another kind that holds a value (such as a number) is now left out with a row too, where Load used to
+report the `ui` as replaced or keep the `webFiles` silently. The other drawings and the drawing's other values load as
+before. A refused drawing `ui` key that holds nothing (`null`, `[]`, `{}`) is left out with no row, where it used to
+replace the project's value with the default and report it as replaced; a drawing `webFiles` key outside the list,
+like any other key of a project `ui` or `webFiles`, gives a row whatever it holds. When the Web app moves a Session 46
+to 50 into its drawings, it leaves the same `ui` keys out of each drawing, read from the generated layout
+(`drawingUiRefusedFields`), as Python does. The vectors are the `s51-drawing-` and
+`s51-circular-drawing-`/`s51-linear-drawing-` rows of `tests/fixtures/session_admission_vectors.json`. Session 51 has
+not reached `main`, so the version does not change.
 
 Session 51 also adds two keys to each record of a drawing's `runMetadata.trackSlotGeometry` (PD-OI-115):
 `recordKey`, the request's record key, and `axis`, where the record's axis lies in the frame of its drawn group

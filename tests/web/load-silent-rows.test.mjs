@@ -646,8 +646,8 @@ test('OV-4613: a Session 51 project ui or webFiles key outside the project field
 
 // OV-4614: a Session 51 drawing's ui holds no project field, no mode and no input type of the one-drawing view
 // (`_checked_drawing`, gbdraw/session_drawings.py), and its webFiles hold only its bindings and its own mode's request
-// metadata. Load drops another key with one row and keeps the drawing with its other values; any other ui key stays,
-// as Python keeps it. The Linear drawing with a Circular key is read as a Linear drawing, by its mode.
+// metadata. Load drops another key with one row and keeps the drawing with its other values; any other ui key loads
+// with no row, as Python accepts it. The Linear drawing with a Circular key is read as a Linear drawing, by its mode.
 test('OV-4614: a Session 51 drawing ui or webFiles key Python refuses there is dropped with a row', async () => {
   const v51 = (name) => readSavedSession(new Blob([readFileSync(new URL(`../fixtures/sessions/${name}`, import.meta.url))]));
   /** @param {Record<string, unknown>} drawing */
