@@ -90,3 +90,8 @@
   begins `Annotation table row N:`, as its other annotation row refusals do. In the Python API, `read_label_override_table` refuses a row with an empty
   record, type, qualifier or value when it reads the table; before, when the diagram was
   drawn.
+- Fixed: In the Web app, the Specific colors rule editor judges a rule whose type,
+  qualifier, or value holds a tab as Generate reads it, with a space for the tab: a
+  pattern `NA<TAB>DH` colors a feature whose product is `NA DH` in the editor, as in the
+  figure. Before, the editor found that the rule colored nothing and asked whether to add
+  it anyway.
