@@ -611,8 +611,8 @@ def _normalized_feature_side_and_params(slot: CircularTrackSlot, params: dict[st
     side: str | None = _normalize_side_value(raw_side) if raw_side is not None else None
 
     if lane is None and side is None:
-        lane = "inside"
-        side = "inside"
+        side = circular_slot_default_side("features")
+        lane = _FEATURE_LANE_BY_SIDE[side]
     elif lane is None:
         lane = _FEATURE_LANE_BY_SIDE[str(side)]
     elif side is None:
@@ -632,6 +632,12 @@ def circular_slot_default_side(renderer: str) -> str:
     of the set's automatic row (the Web reads the same constant)."""
 
     return AUTOMATIC_ANNOTATION_LANE_SIDES["circular"] if renderer == "annotations" else "inside"
+
+
+def circular_feature_default_lane() -> str:
+    """The lane a features row that states neither side nor lane is drawn in: the lane of its default side."""
+
+    return _FEATURE_LANE_BY_SIDE[circular_slot_default_side("features")]
 
 
 def _axis_derived_side(slot_index: int, axis_index: int) -> str:
@@ -714,19 +720,16 @@ def circular_track_slots_as_written(
 
     With an Axis index every row states the side of its place (``circular_track_slots_with_axis_side``). Without
     one, a features row that states its lane or its side states both, and the other rows keep their side: the request
-    writer has stated first the side the track type draws each row at (``circular_track_slots_with_drawn_sides``). A ticks row that names no layout states the layout of its
-    place by the features row. A list with rows given as text, or with rows the Axis index conflicts with, is kept
-    as stated for the drawing's check to read or refuse.
+    writer has stated first the side the track type draws each row at (``circular_track_slots_with_drawn_sides``). A
+    ticks row that names no layout states the layout of its place by the features row. A list with rows given as
+    text is kept as stated.
     """
 
     rows = [slot for slot in slots if isinstance(slot, CircularTrackSlot)]
     if len(rows) != len(slots):
         return list(slots)
     if axis_index is not None:
-        try:
-            rows = circular_track_slots_with_axis_side(rows, axis_index)
-        except ValueError:
-            return list(slots)
+        rows = circular_track_slots_with_axis_side(rows, axis_index)
     feature_index = next(
         (index for index, slot in enumerate(rows) if slot.enabled and _normalize_renderer(str(slot.renderer)) == "features"),
         None,
@@ -1056,6 +1059,7 @@ __all__ = [
     "NormalizedCircularTrackSlot",
     "CONSERVATION_CIRCULAR_TRACK_RENDERERS",
     "SUPPORTED_CIRCULAR_TRACK_RENDERERS",
+    "circular_feature_default_lane",
     "circular_feature_side_for_lane",
     "circular_slot_default_side",
     "circular_track_slots_as_written",

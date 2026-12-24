@@ -154,3 +154,48 @@ def test_a_features_row_on_the_axis_may_state_side_overlay_alone() -> None:
     assert _draw("tuckin", ("features:features@side=overlay", "ticks:ticks"), axis_index=0) == _draw(
         "tuckin", ("features:features@lane_direction=split", "ticks:ticks"), axis_index=0
     )
+
+
+LAMBDA = Path(__file__).resolve().parent / "test_inputs" / "NC_001416.gb"
+ANNOTATIONS_ON_RECORD_1 = (
+    "set_id\tid\tmark\trecord\tstart\tend\tlabel\tfill\tfill_opacity\tlegend_label\n"
+    "review\twindow\tband\t#1\t1000\t5000\tReview window\t#f59e0b\t0.25\tReview region\n"
+)
+UNPLACED_ANNOTATIONS_STACK = (
+    "review:annotations@set_id=review",
+    "features:features",
+    "ticks:ticks",
+    "gc_content:gc_content",
+    "gc_skew:gc_skew",
+)
+
+
+@pytest.mark.parametrize(
+    ("inputs", "extra"),
+    [
+        pytest.param((LAMBDA, HUMAN), ("--multi_record_canvas",), id="multi-record-canvas"),
+        pytest.param((LAMBDA,), ("--track_type", "tuckin"), id="tuckin"),
+    ],
+)
+def test_the_session_of_a_stack_with_an_annotations_row_with_no_side_replays_the_command_figure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inputs: tuple[Path, ...], extra: tuple[str, ...]
+) -> None:
+    # The preset planner reads an annotations row with no side as an inside row, so the Session keeps it unstated:
+    # a stated side takes the planner's other path (preset lanes, and on a Multi-Record Canvas the record summary's
+    # reserve) and the replay moves the GC skew ring.
+    import sys
+
+    from gbdraw.cli import main as cli_main
+
+    table = tmp_path / "annotations.tsv"
+    table.write_text(ANNOTATIONS_ON_RECORD_1, encoding="utf-8")
+    slots = [arg for slot in UNPLACED_ANNOTATIONS_STACK for arg in ("--circular_track_slot", slot)]
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", [
+        "gbdraw", "circular", "--gbk", *map(str, inputs), *extra, "--annotation_table", str(table), *slots,
+        "-o", "command", "-f", "svg", "--session_output", "command.gbdraw",
+    ])
+    cli_main()
+    monkeypatch.setattr(sys, "argv", ["gbdraw", "render", "--session", "command.gbdraw", "-o", "replay", "-f", "svg"])
+    cli_main()
+    assert (tmp_path / "replay.svg").read_text(encoding="utf-8") == (tmp_path / "command.svg").read_text(encoding="utf-8")

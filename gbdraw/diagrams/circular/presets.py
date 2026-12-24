@@ -20,6 +20,7 @@ from ...tracks.circular import (
     SUPPORTED_CIRCULAR_TRACK_RENDERERS,
     _TICK_LABEL_LAYOUT_BY_FEATURE_PLACE,
     _internal_circular_track_slot,
+    circular_feature_default_lane,
     circular_feature_side_for_lane,
     circular_slot_default_side,
     circular_tick_label_layout_for_place,
@@ -568,10 +569,11 @@ def circular_track_slots_with_drawn_sides(
     """The rows of a stack with no Axis index, each enabled row stating the side ``preset`` draws it at.
 
     A features row that states neither side nor lane takes the lane of the preset's features row when it is that
-    row (id ``features``), else the inside lane; another row that states no side takes its renderer's default side,
-    where every preset row but the features row stands. A numeric row the preset has no row for keeps an unstated
-    side: it sets the preset's rows of its renderer aside, which a stated side would undo. Rows given as text are
-    kept as stated.
+    row (id ``features``), else its default lane; another row that states no side takes its renderer's default side,
+    where every preset row but the features row stands. Two rows keep an unstated side, because the preset planner
+    reads an unstated side as inside and a stated one would take its other path: a numeric row the preset has no row
+    for (it sets the preset's rows of its renderer aside) and an annotations row (drawn outside, counted as an inside
+    row the preset does not have). Rows given as text are kept as stated.
     """
 
     written: list[CircularTrackSlot | str] = []
@@ -584,10 +586,10 @@ def circular_track_slots_with_drawn_sides(
                     lane = (
                         circular_feature_lane_direction_for_preset(preset)
                         if _slot_uses_builtin_preset_lane(slot, renderer)
-                        else "inside"
+                        else circular_feature_default_lane()
                     )
                     slot = replace(slot, params={**params, "lane_direction": lane})
-            elif not _slot_is_blank_unmatched_numeric_duplicate(slot, renderer):
+            elif renderer != "annotations" and not _slot_is_blank_unmatched_numeric_duplicate(slot, renderer):
                 slot = replace(slot, side=circular_slot_default_side(renderer))
         written.append(slot)
     return written
