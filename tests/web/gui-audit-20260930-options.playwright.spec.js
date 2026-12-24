@@ -8,6 +8,7 @@ const path = require('node:path');
 const { promisify } = require('node:util');
 const { answerChoicePrompt, generateAndWaitForResult, reveal, evaluateWithRetainedPromise } = require('./helpers/app-lifecycle.cjs');
 const { showDrawing } = require('./helpers/drawing-bar.cjs');
+const { linearFileAdd } = require('./helpers/linear-inputs.cjs');
 const {
   BATCH_FIXTURE,
   HMMT,
@@ -194,8 +195,7 @@ test('a Linear Depth file adds one managed row to the custom stack', async ({ pa
 test('deleting the Linear File that held a series source removes its managed row', async ({ page }) => {
   test.setTimeout(300_000);
   await openLinearStack(page);
-  await page.evaluate(() => window.__GBDRAW_APP__.addLinearSeq());
-  await page.getByTestId('linear-genbank-2').setInputFiles(HMMT);
+  await linearFileAdd(page).setInputFiles(HMMT);
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs[1]?.gb?.name)).toBe('HmmtDNA.gbk');
   await page.evaluate((text) => {
     const app = window.__GBDRAW_APP__;
