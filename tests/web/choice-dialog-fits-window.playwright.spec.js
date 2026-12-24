@@ -57,6 +57,20 @@ const clearOfStickyRows = async (dialog, locator) => {
   return box.y >= rows.titleBottom - 0.5 && box.y + box.height <= rows.rowTop + 0.5 && await reachable(locator);
 };
 
+// Whether the sticky title covers the turned caret of an open Details when the panel scrolls the caret under it:
+// the caret's transform gives it a layer of its own, painted over an earlier element without a z-index (OV-4643).
+const titleCoversCaret = (dialog, summary) => summary.evaluate((element) => {
+  const panel = element.closest('[role="dialog"]');
+  const title = panel.querySelector('[data-dialog-sticky="top"]');
+  const middle = (box) => box.top + box.height / 2;
+  panel.scrollTo({ top: 0, behavior: 'instant' });
+  panel.scrollTo({ top: middle(element.getBoundingClientRect()) - middle(title.getBoundingClientRect()), behavior: 'instant' });
+  const caret = element.getBoundingClientRect();
+  const hit = document.elementFromPoint(caret.left + 8, middle(title.getBoundingClientRect()));
+  panel.scrollTo({ top: 0, behavior: 'instant' });
+  return Boolean(hit) && title.contains(hit);
+});
+
 // The panel's scroll top once the browser's scrolling has stopped: three animation frames in a row without a change.
 const settledScrollTop = (dialog) => dialog.evaluate((panel) => new Promise((resolve) => {
   let last = panel.scrollTop;
@@ -115,6 +129,9 @@ test('a Load dialog with its Details open stays inside a short window and scroll
     for (const [name, locator] of [['title', title], ['Cancel', cancel], ['Load', load]]) {
       expect(await reachable(locator), `${name} in reach at ${height}`).toBe(true);
     }
+    // The Details list scrolls with the panel, in no box of its own (OV-4642), and goes under the title whole (OV-4643).
+    expect(await details.locator('ul').evaluate((list) => list.scrollHeight > list.clientHeight), `one scroll at ${height}`).toBe(false);
+    expect(await titleCoversCaret(dialog, details.locator('summary')), `title over the Details caret at ${height}`).toBe(true);
     // The panel's scroll padding covers the sticky title and answer row.
     const rows = await stickyRows(dialog);
     expect(rows.paddingTop, `scroll padding under the title at ${height}`).toBeGreaterThanOrEqual(rows.titleCovers);
