@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { resolveLinearComparisonPlan } from '../gbdraw/web/js/services/linear-comparisons.js';
 import { LOSAT_WASM_BUILD } from '../gbdraw/web/js/services/losat-build.generated.js';
-import { isReusableLosatEntry, webLosatRuntimeRecord } from '../gbdraw/web/js/services/losat-cache.js';
+import { webLosatRuntimeRecord } from '../gbdraw/web/js/services/losat-cache.js';
 import { runLosatPairDirect } from '../gbdraw/web/js/services/losat-runtime.js';
 import {
   createGallerySessionPublication, galleryPublicationDocument, galleryPublicationView
@@ -147,10 +147,25 @@ const writeReport = async (path, report) => {
  * @typedef {{ program: string, outfmt: string, args: string[], query: string, subject: string }} LosatSearchJob
  */
 
-// The LOSAT results a Session stores that Generate would search again (`isReusableLosatEntry`, the Web's own rule).
+/**
+ * Whether the shipped LOSAT made a stored result: its runtime record holds every field of the record the Web app
+ * writes beside a search now (`webLosatRuntimeRecord`).
+ * @param {{ program: string, runtime?: unknown }} entry
+ */
+const madeByShippedLosat = (entry) => {
+  const runtime = entry.runtime;
+  if (typeof runtime !== 'object' || runtime === null) return false;
+  return Object.entries(webLosatRuntimeRecord(entry.program)).every(
+    ([field, value]) => /** @type {Record<string, unknown>} */ (runtime)[field] === value
+  );
+};
+
+// The LOSAT results a Session stores that the refresh searches again: every one the shipped LOSAT did not make, a
+// result with no runtime record included (a LOSAT update; Generate itself still reuses some, `isReusableLosatEntry`).
 const staleLosatResults = async (entriesPath, outputPath) => {
+  /** @type {{ program: string, runtime?: unknown }[]} */
   const entries = JSON.parse(await readFile(entriesPath, 'utf8'));
-  await writeFile(outputPath, JSON.stringify(entries.map((entry) => !isReusableLosatEntry(entry))), 'utf8');
+  await writeFile(outputPath, JSON.stringify(entries.map((entry) => !madeByShippedLosat(entry))), 'utf8');
 };
 
 // Search each job with the serial LOSAT Wasm the Web app ships, as its LOSAT worker does, and record that runtime
