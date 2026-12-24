@@ -16,13 +16,15 @@ const path = require('node:path');
 const { readFile } = require('node:fs/promises');
 const { openApp, evaluateWithRetainedPromise, waitForAppShell } = require('./helpers/app-lifecycle.cjs');
 const { newDrawingFromMenu, showDrawing, shownDrawing } = require('./helpers/drawing-bar.cjs');
+const { linearFileAdd } = require('./helpers/linear-inputs.cjs');
 
 const INPUTS = path.resolve('tests/test_inputs');
 const BGC = ['BGC0000711.gbk', 'BGC0000708.gbk', 'BGC0000709.gbk'].map((name) => path.join(INPUTS, name));
 const small = path.resolve('tests/fixtures/feature_location_search.gb');
 
 const cards = (page, mode) => page.locator(`[data-${mode}-source-card]`);
-const cardNames = (page, mode) => cards(page, mode).locator('summary')
+// Each card's own header line: the summary of its fold, not those of the sections inside the card.
+const cardNames = (page, mode) => cards(page, mode).locator(`[data-${mode}-source-fold] > summary`)
   .evaluateAll((summaries) => summaries.map((summary) => summary.getAttribute('aria-label')));
 // The zone by its accessible name (the visible label, circular-multi-file D-158) in the input section of the
 // shown drawing; only one mode's inputs are in the page at a time.
@@ -46,7 +48,7 @@ test('Linear Add files: one pick of three GenBank files is three File cards in p
   const listBottom = await page.locator('[data-linear-record-list]').evaluate((list) => list.getBoundingClientRect().bottom);
   expect((await zone.boundingBox()).y).toBeGreaterThanOrEqual(listBottom);
   const undoBefore = await undoCount(page);
-  await zone.locator('input[type=file]').setInputFiles(BGC);
+  await linearFileAdd(page).setInputFiles(BGC);
   await expect.poll(() => cardNames(page, 'linear')).toEqual([
     'File 1: BGC0000711.gbk', 'File 2: BGC0000708.gbk', 'File 3: BGC0000709.gbk'
   ]);
@@ -57,7 +59,7 @@ test('Linear Add files: one pick of three GenBank files is three File cards in p
   await evaluateWithRetainedPromise(page, () => window.__GBDRAW_HISTORY__.redo());
   await expect(cards(page, 'linear')).toHaveCount(3);
   // A later pick appends after the last File.
-  await zone.locator('input[type=file]').setInputFiles(small);
+  await linearFileAdd(page).setInputFiles(small);
   await expect.poll(() => cardNames(page, 'linear')).toEqual([
     'File 1: BGC0000711.gbk', 'File 2: BGC0000708.gbk', 'File 3: BGC0000709.gbk', 'File 4: feature_location_search.gb'
   ]);
@@ -71,7 +73,7 @@ test('Linear Add files: one pick of GFF3 and FASTA files pairs them by file-name
   await expect(zone).toBeVisible();
   const gff = await readFile(path.join(INPUTS, 'NC_013668.gff3'));
   const fasta = await readFile(path.join(INPUTS, 'NC_013668.fasta'));
-  await zone.locator('input[type=file]').setInputFiles([
+  await linearFileAdd(page).setInputFiles([
     { name: 'NC_013668.fasta', mimeType: 'text/plain', buffer: fasta },
     { name: 'NC_013668.gff3', mimeType: 'text/plain', buffer: gff }
   ]);
@@ -146,7 +148,7 @@ for (const mode of ['circular', 'linear']) {
     await expect(skipped).toContainText(/\b3\b/);
     await expect(skipped).not.toContainText('.DS_Store');
     // The next pick clears it.
-    await zone.locator('input[type=file]').setInputFiles(path.join(INPUTS, 'NC_013668.gff3'));
+    await (mode === 'linear' ? linearFileAdd(page) : zone.locator('input[type=file]')).setInputFiles(path.join(INPUTS, 'NC_013668.gff3'));
     await expect(skipped).toHaveCount(0);
   });
 }
@@ -302,7 +304,7 @@ test('Linear File cards: the header Remove of a blank File removes it at once; a
   const removeButtons = page.locator('[data-linear-record-list] [data-linear-source-remove]');
   // The sole blank File 1 is the empty list: no Remove.
   await expect(removeButtons).toHaveCount(0);
-  await addZone(page).locator('input[type=file]').setInputFiles(BGC);
+  await linearFileAdd(page).setInputFiles(BGC);
   await expect.poll(() => cardNames(page, 'linear')).toEqual([
     'File 1: BGC0000711.gbk', 'File 2: BGC0000708.gbk', 'File 3: BGC0000709.gbk'
   ]);
@@ -349,7 +351,7 @@ test('Linear File cards: the header Remove of a blank File removes it at once; a
 test('Linear Add files: a Session file chosen in the zone after a Load is a new File card of its own', async ({ page }) => {
   test.setTimeout(300_000);
   await openLinear(page);
-  await addZone(page).locator('input[type=file]').setInputFiles(BGC.slice(1));
+  await linearFileAdd(page).setInputFiles(BGC.slice(1));
   await expect.poll(() => cardNames(page, 'linear')).toEqual(['File 1: BGC0000708.gbk', 'File 2: BGC0000709.gbk']);
   const download = page.waitForEvent('download');
   await evaluateWithRetainedPromise(page, async () => {
