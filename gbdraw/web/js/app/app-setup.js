@@ -26,6 +26,7 @@
 /** @import { LinearSourceGroup } from '../services/linear-sources.js' */
 /** @import { RecordIdentitySources } from '../services/record-draw-selection.js' */
 /** @import { RegionSourceFeature } from './region-drawing.js' */
+/** @import { LinearCardValuesOrigin } from '../services/drawing/linear-record-split.js' */
 import { createRulePreparation } from './rule-matching.js';
 import { displayedLegendRowColors, editorPaintDomains, keptLegendRowColors, LIVE_EDIT_DOMAINS } from './candidate-render.js';
 import { createDeclinedPaintDisplay, createDepartedResultIntent, createDisplayedResultProjection, createEditorIntentShow, createMountedEditorIntentProjection } from './editor-intent.js';
@@ -148,7 +149,8 @@ import {
 import { setLegacySessionUpgrader } from '../services/legacy-session-upgrade.js';
 import { fetchGalleryExampleSession, readGalleryExamples } from '../services/gallery-examples.js';
 import { applyIntentPatch, buildIntentPatch, createHistoryRouter } from '../services/history.js';
-import { bindDrawingInputFileTree, createLinearSeq, retainHistoryAndBoundFiles, boundInputFileIds } from '../services/drawing/inputs.js';
+import { bindDrawingInputFileTree, retainHistoryAndBoundFiles, boundInputFileIds } from '../services/drawing/inputs.js';
+import { splitLinearCardRecords } from '../services/drawing/linear-record-split.js';
 import { createHistorySnapshotService } from '../services/history-snapshot.js';
 import {
   linearFileCardRecord,
@@ -887,40 +889,27 @@ export const createAppSetup = () => {
     pendingDiscoveryOf, requestRecordListAfterUpload, listedDrawingOf, readInputRecords
   } = createRecordDiscoveryRequests({ state });
   /**
+   * The state edit of a discovered Linear card's split: the record cards come from `splitLinearCardRecords`, which
+   * owns which values each record keeps (OV-4710); this places them in the card's row.
    * @param {DrawingState} drawing
-   * @param {{ uid: string, records: SequenceRecord[], inferDefinitions?: boolean }} discovered
+   * @param {{ uid: string, records: SequenceRecord[], origin: LinearCardValuesOrigin, inferDefinitions: boolean }} discovered
    */
-  const expandDiscoveredLinearRecords = (drawing, { uid, records, inferDefinitions = false }) => {
+  const expandDiscoveredLinearRecords = (drawing, { uid, records, origin, inferDefinitions }) => {
     const { expansions } = pendingDiscoveryOf(drawing);
     const namesOfThisFile = expansions.get(uid);
     expansions.delete(uid);
     const index = drawing.linearSeqs.findIndex((seq) => seq.uid === uid);
     if (index < 0) return;
     const source = drawing.linearSeqs[index];
-    if (namesOfThisFile === undefined || records.length < 2 || source.region_record_id) {
+    const expanded = namesOfThisFile === undefined ? null
+      : splitLinearCardRecords(source, records, { origin, namesOfThisFile, inferDefinitions });
+    if (!expanded) {
       if (inferDefinitions) {
         source.inferred_definition = inferredDefinitionForRecord(records, source.region_record_id);
       }
       return;
     }
     const row = linearRecordRowFor(drawing, uid, index + 1);
-    // Expanded records keep only File-level values. A crop or record display
-    // value of the replaced File does not apply to the new records (IN-04).
-    // A name entered on the card of this file before it had several records
-    // becomes the File's name where the File has none (OV-486).
-    const typed = namesOfThisFile ? source : null;
-    const expanded = buildDisambiguatedRecordEntries(records).map((record, recordIndex) => createLinearSeq({
-      uid: recordIndex === 0 ? uid : undefined,
-      gb: source.gb,
-      gff: source.gff,
-      fasta: source.fasta,
-      depth: source.depth,
-      losat_gencode: source.losat_gencode,
-      file_definition: source.file_definition || typed?.definition || '',
-      file_subtitle: source.file_subtitle || typed?.record_subtitle || '',
-      inferred_definition: inferDefinitions ? record.inferredDefinition || '' : '',
-      region_record_id: record.value
-    }));
     applyLinearSeqMutation(drawing, [
       ...drawing.linearSeqs.slice(0, index), ...expanded, ...drawing.linearSeqs.slice(index + 1)
     ], { alignmentMutation: msg('record selector changed.') });
@@ -931,11 +920,14 @@ export const createAppSetup = () => {
   const handleLinearRecordsDiscovered = ({ drawingId, uid, records }) => {
     const drawing = listedDrawingOf(drawingId);
     if (!drawing) return false;
-    // Only an upload infers record definitions and opens the record list; a
-    // loaded Session keeps its own.
-    const fromUpload = !state.sessionImportRollbackInProgress.value && pendingDiscoveryOf(drawing).uploads.delete(uid);
+    // A file just uploaded into the card owns none of the card's record values (IN-04); a loaded or edited card's
+    // values are its own. Only an upload infers record definitions and opens the record list; a loaded Session
+    // keeps its own.
+    const { uploads } = pendingDiscoveryOf(drawing);
+    const origin = uploads.has(uid) ? 'upload' : 'load';
+    const fromUpload = !state.sessionImportRollbackInProgress.value && uploads.delete(uid);
     const expanded = expandDiscoveredLinearRecords(drawing, {
-      uid, records, inferDefinitions: fromUpload && drawing.inputType.value === 'gb'
+      uid, records, origin, inferDefinitions: fromUpload && drawing.inputType.value === 'gb'
     });
     if (fromUpload) requestRecordListAfterUpload(drawing, 'linear', uid, records.length);
     // After the expansion, which gives records 2..n of the file new keys: an
