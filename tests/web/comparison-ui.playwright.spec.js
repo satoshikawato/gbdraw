@@ -1517,9 +1517,9 @@ test('a TLOSATX genetic code LOSAT does not read is marked on its card, and Show
   const mark = options.locator(':scope > summary');
   const gencode = page.getByRole('spinbutton', { name: 'TLOSATX gencode for sequence 2', exact: true });
   await options.evaluate((details) => { details.open = true; });
-  await gencode.fill('7');
+  await gencode.fill('32');
   await expect(gencode).toHaveAttribute('aria-invalid', 'true');
-  await expect(mark).toContainText('Genetic codes LOSAT reads: 1–6, 9–16, 21–33.');
+  await expect(mark).toContainText('Genetic codes LOSAT reads: 1–6, 9–16, 21–31, 33.');
   await expect(mark).not.toContainText('Gencode required');
   await gencode.fill('');
   await expect(gencode).not.toHaveAttribute('aria-invalid', 'true');
