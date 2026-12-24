@@ -354,6 +354,21 @@ const NO_PYTHON_ROWS = new Map();
 /** @param {string} type @returns {PythonLegendKey} */
 export const otherFeatureRowKey = (type) => captionRowKey(type === 'CDS' ? 'other proteins' : `other ${type}s`);
 
+// THE row a Legend edit of `key` lands on, a name, a color or a stroke (Python's `_type_names_of_other_rows` for
+// names, which are all Python draws; D-73): the row of `key`; else, while the drawing has no row of `key` (a captioned
+// rule draws some of the type's features), the "other" row of `key` read as a feature type, unless an edit of the
+// same kind names that row itself (`edited`). A key that is no feature type's has no "other" row in a drawing.
+/**
+ * @param {{ has: (key: PythonLegendKey) => boolean }} drawn The keys of the drawing's rows.
+ * @param {PythonLegendKey} key
+ * @param {(key: PythonLegendKey) => boolean} edited Whether an edit of the same kind names a row.
+ * @returns {PythonLegendKey}
+ */
+export const typeEditRowKey = (drawn, key, edited) => {
+  const other = otherFeatureRowKey(key);
+  return drawn.has(key) || edited(other) || !drawn.has(other) ? key : other;
+};
+
 // The type among `types` whose own row or "other" row `key` is.
 /** @param {string} key @param {Iterable<string>} types @returns {string | undefined} */
 const typeOfRow = (key, types) => [...types].find((type) => key === type || key === otherFeatureRowKey(type));

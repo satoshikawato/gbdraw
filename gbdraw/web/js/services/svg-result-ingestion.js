@@ -46,7 +46,7 @@ import { legendEntryKey } from './drawing/paint.js';
 import { isCurrentWorkerGenerationResponse, SEGMENTS } from './current-worker-result-source.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { drawnLegendNames, legendRowIdentity } from './legend-row-names.js';
-import { drawnFeatureRowKeys, otherFeatureRowKey, resultLegendRowContexts } from './specific-color-rules.js';
+import { drawnFeatureRowKeys, resultLegendRowContexts, typeEditRowKey } from './specific-color-rules.js';
 import { sanitizeSvgContent, unwrapSvgFragment, wrapSvgFragment } from './svg-sanitization.js';
 import { LEGEND_ORDER_RECORD, RESULT_BASE_SELECTOR, resultBaseAttribute } from './result-paint-bases.js';
 import { serializeCleanSvg } from './svg-serialization.js';
@@ -1267,20 +1267,19 @@ const applyFeatureOperations = (index, operations) => {
   });
 };
 
-// The rows a rename of `from` names (`apply_legend_row_edits`, V-OD26): the rows of its key; else, while the
-// Result has no row of that key, the "other" row of `from` read as a feature type, unless a rename (`renames`)
-// names that row. A key that is no feature type's has no "other" row in a Result.
+// Each edit of one kind (the renames, the fills, the strokes) on the key it lands on in the Result
+// (`typeEditRowKey`, V-OD26, D-73): its own row's, or its type's "other" row's.
 /**
- * @param {LazyMutationIndex} index @param {{ from: string, allowMissing?: boolean }} rename
- * @param {readonly { from?: unknown }[]} renames @param {((caption: string) => boolean) | undefined} mayBeAbsent
- * @returns {Element[]}
+ * @template T
+ * @param {LazyMutationIndex} index @param {readonly T[]} edits
+ * @param {(edit: T) => string} keyOf The key an edit names.
+ * @param {(edit: T, key: PythonLegendKey) => T} landed The edit on the key it lands on.
+ * @returns {T[]}
  */
-const renamedLegendRows = (index, { from, allowMissing }, renames, mayBeAbsent) => {
+const landedLegendEdits = (index, edits, keyOf, landed) => {
   const { entries } = index.legends();
-  const other = otherFeatureRowKey(from);
-  const otherRows = entries.has(/** @type {PythonLegendKey} */ (from)) || renames.some((rename) => rename.from === other)
-    ? [] : entries.get(other) || [];
-  return otherRows.length > 0 ? otherRows : requireLegendEntries(index, from, { allowMissing }, mayBeAbsent);
+  const named = new Set(edits.map(keyOf));
+  return edits.map((edit) => landed(edit, typeEditRowKey(entries, /** @type {PythonLegendKey} */ (keyOf(edit)), (key) => named.has(key))));
 };
 
 // The renames and the deletes of one pass. Returns whether a row's key or
@@ -1297,8 +1296,8 @@ const applyLegendRowEdits = (index, operations, mayBeAbsent) => {
   // A rename or a delete edits the row of its key only: the rows still of one
   // name and swatch after the edits are drawn as one by `nameLegendRows` (D-64),
   // and an edit of a merged row lists each of its keys (`legendRowKeys`).
-  operations.legendRenames.forEach(({ from, to, allowMissing }) => {
-    renamedLegendRows(index, { from, allowMissing }, operations.legendRenames, mayBeAbsent).forEach((entry) => {
+  landedLegendEdits(index, operations.legendRenames, ({ from }) => from, (rename, from) => ({ ...rename, from })).forEach(({ from, to, allowMissing }) => {
+    requireLegendEntries(index, from, { allowMissing }, mayBeAbsent).forEach((entry) => {
       changed = setPaintAttribute(index, entry, 'data-legend-key', to) || changed;
     });
   });
@@ -1395,7 +1394,7 @@ const applyLegendOperations = (index, operations, {
     }));
     changed = true;
   });
-  operations.legendFills.forEach((operation) => {
+  landedLegendEdits(index, operations.legendFills, ({ caption }) => caption, (fill, caption) => ({ ...fill, caption })).forEach((operation) => {
     const { color } = operation;
     requireRow(operation).forEach((entry) => {
       const swatch = legendSwatch(entry);
@@ -1404,7 +1403,7 @@ const applyLegendOperations = (index, operations, {
     });
   });
   // Read after this pass added its rows, as the feature popup reads the displayed Result.
-  applyLegendStrokes(index, operations.legendStrokes, requireRow);
+  applyLegendStrokes(index, landedLegendEdits(index, operations.legendStrokes, ({ caption }) => caption, (stroke, caption) => ({ ...stroke, caption })), requireRow);
   changed = applyLegendRowEdits(index, operations, mayBeAbsent) || changed;
   // The edited Legend order is replayed last, over the renderer's slots (D-08).
   // A displayed batch Result that already follows it keeps its order, so the

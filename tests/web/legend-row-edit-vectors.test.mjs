@@ -158,3 +158,40 @@ for (const vector of VECTORS.cases) {
     assert.deepEqual(groups, vector.expected);
   });
 }
+
+// OV-4651 (D-73): a type key's Legend color and stroke land where its name lands (`apply_legend_row_edits` step 1,
+// `renamedLegendRows`): its own row; else, while the Result has no row of the type's key (a captioned rule draws
+// some of its features), the type's "other" row, unless an edit of the same kind names that row. Python draws no
+// Legend color or stroke, so the rule is the executor's alone; the names of the same Results are the vectors'.
+test('OV-4651: a type key\'s Legend color and stroke land on its "other" row while the Result has no row of the type', () => {
+  const caseOf = (id) => VECTORS.cases.find((vector) => vector.id === id);
+  const reach = { listedIds: [], namedIds: [], ownStrokes: new Map(), featureRows: () => [] };
+  const styled = (key) => ({
+    legendFills: [{ caption: key, color: '#123456', allowMissing: true }],
+    legendStrokes: [{ caption: key, strokeColor: '#ff0000', strokeWidth: 3, allowMissing: true, reach }]
+  });
+  const swatchOf = (groups, key) => {
+    const rows = groups.flatMap(({ rows: groupRows }) => groupRows)
+      .filter(({ attributes }) => (attributes['data-gbdraw-base-data-legend-key'] ?? attributes['data-legend-key']) === key);
+    return rows.map(({ children }) => {
+      const { fill, stroke, 'stroke-width': width } = children.find(({ tag }) => tag === 'path').attributes;
+      return [fill, stroke, width];
+    });
+  };
+  const split = caseOf('circular-type-name-other-row').unedited;
+  const { groups } = admit(split, styled('CDS'));
+  assert.deepEqual(swatchOf(groups, 'other proteins'), [['#123456', '#ff0000', '3']], 'the "other" row takes the type\'s color and stroke');
+  // The "other" row's own color and stroke win over the type key's.
+  const own = styled('other proteins');
+  const both = admit(split, {
+    legendFills: [...styled('CDS').legendFills, { ...own.legendFills[0], color: '#abcdef' }],
+    legendStrokes: [...styled('CDS').legendStrokes, { ...own.legendStrokes[0], strokeColor: '#00ff00' }]
+  });
+  assert.deepEqual(swatchOf(both.groups, 'other proteins'), [['#abcdef', '#00ff00', '3']], 'the "other" row\'s own edits win');
+  // While the Result draws the type's own row, the edits are that row's (the rule is gone).
+  const whole = admit(caseOf('circular-rename-plain').unedited, styled('CDS'));
+  assert.deepEqual(swatchOf(whole.groups, 'CDS'), [['#123456', '#ff0000', '3']], 'the type\'s own row');
+  // A key that is no feature type's has no "other" row: its edits land nowhere.
+  const missing = admit(split, styled('No such type'));
+  assert.deepEqual(swatchOf(missing.groups, 'other proteins'), [['#54bcf8', 'gray', '2.0']]);
+});

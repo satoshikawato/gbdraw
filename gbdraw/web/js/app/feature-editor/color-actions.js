@@ -36,7 +36,7 @@ import {
   setLegendStroke
 } from '../../services/drawing/paint.js';
 import { displayedLegendRowContext, displayedRuleFills } from '../../services/feature-visibility.js';
-import { colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, drawsAsTypeColor, groupLegendRowKeys, joinedGroupColor, joinedRuleColor, otherFeatureRowKey, reviseLegendRowRules } from '../../services/specific-color-rules.js';
+import { colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, drawsAsTypeColor, groupLegendRowKeys, joinedGroupColor, joinedRuleColor, otherFeatureRowKey, reviseLegendRowRules, typeEditRowKey } from '../../services/specific-color-rules.js';
 import { drawnBlockStrokeElement, featureStrokeElements } from '../../services/feature-dom.js';
 import { pythonDrawnAttribute } from '../../services/result-paint-bases.js';
 import {
@@ -705,8 +705,9 @@ export const createFeatureColorActions = ({
   // The part of its Legend rows' stroke a feature shows beside the fields its
   // own stroke edit `own` sets, by the executor's rule
   // (`legendRowsFeatureStrokes`, D-62): a row reaches the features in it, by
-  // the row each feature is in (`legendStrokeRowKey`, `drawnFeatureRowKeys`;
-  // OV-123, OV-288), the rows in the compile's order (`styledLegendCaptions`).
+  // the row each feature is in (`legendStrokeRowKey` of the row the stroke
+  // lands on, `typeEditRowKey`, D-73; `drawnFeatureRowKeys`; OV-123, OV-288),
+  // the rows in the compile's order (`styledLegendCaptions`).
   // The stroked rows are the compile's (`draftLegendRows`): a deleted row
   // strokes nothing. Null when no row's stroke reaches it, also while the
   // feature's row is not known (opening the popup prepares its matches).
@@ -736,7 +737,7 @@ export const createFeatureColorActions = ({
       return row ? [{
         reach: { listedIds: /** @type {RenderedFeatureId[]} */ (row.entry ? row.entry.featureIds : []), namedIds: caption === namedCaption ? [id] : [], ownStrokes },
         stroke: savedRowStroke(drawing.legendStrokeOverrides[caption]),
-        rowKey: legendStrokeRowKey(pythonRows, row.targetCaption),
+        rowKey: legendStrokeRowKey(pythonRows, typeEditRowKey(pythonRows, row.targetCaption, (key) => hasOwn(drawing.legendStrokeOverrides, key))),
         featureRows
       }] : [];
     }));
