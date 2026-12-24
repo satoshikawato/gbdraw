@@ -22,10 +22,11 @@ from __future__ import annotations
 
 import copy
 import io
+import itertools
 import pickle
 import warnings
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -50,7 +51,7 @@ from gbdraw.io.feature_table import (
     FeatureTable,
     FlatRegion,
     LocationContext,
-    RegionLine,
+    RegionPiece,
     attach_feature_table,
     drop_feature_table,
     from_flat_region,
@@ -61,12 +62,15 @@ from gbdraw.io.feature_table import (
 from gbdraw.io.genome import load_gbks, read_flat_file_records
 from gbdraw.io.record_fit import fit_features_to_record
 from gbdraw.io.record_select import parse_record_selector
+from gbdraw.io import input_text, record_sequences
 from gbdraw.io.record_sequences import detached_records
 from tests.test_feature_table_oracle import (
     CORPUS,
     GENERATED,
     PROJECT_ROOT,
     FeatureSignature,
+    check_reader,
+    check_table,
     feature_signature,
     generated_input,  # noqa: F401 - the fixture of the generated inputs
     embl_text,
@@ -91,25 +95,30 @@ def _rows(table: FeatureTable, length: int) -> list[FeatureSignature]:
 # --- Cutting a file into header text and feature regions, as Biopython's scanner does ------------------------------
 
 
+def _piece(texts: Sequence[str], offset: int = 0, repair: Sequence[bool] | None = None) -> RegionPiece:
+    """The lines ``texts`` (as UTF-8 in the input from ``offset`` on) as one piece of a region."""
+
+    starts = list(itertools.accumulate((len(text.encode("utf-8")) for text in texts), initial=offset))
+    return RegionPiece(list(texts), starts, [True] * len(texts) if repair is None else list(repair))
+
+
 class _MemoryBlocks:
     """A block source over a region's lines: it hands back the lines a block covers, and checks that the repair state
     it is asked to start in is the one the block's first line was read in."""
 
-    def __init__(self, lines: list[RegionLine]) -> None:
-        self._lines = lines
-        self._at = {line.offset: number for number, line in enumerate(lines)}
+    def __init__(self, region: RegionPiece) -> None:
+        self._region = region
+        self._at = {start: number for number, start in enumerate(region.starts)}
 
-    def feature_block(self, offset: int, size: int, *, repair: bool) -> Sequence[str]:
-        first = last = self._at[offset]
-        while last < len(self._lines) and self._lines[last].offset < offset + size:
-            last += 1
-        block = self._lines[first:last]
-        assert block[-1].offset + block[-1].size == offset + size, "a block ends inside a line"
-        assert repair == block[0].repair, f"block at {offset}: repair {repair}, the line was read with {block[0].repair}"
-        return [line.text for line in block]
+    def feature_block(self, offset: int, size: int, *, repair: bool) -> Iterable[RegionPiece]:
+        assert offset + size in self._at, "a block ends inside a line"
+        first, last = self._at[offset], self._at[offset + size]
+        lines, starts, states = self._region
+        assert repair == states[first], f"block at {offset}: repair {repair}, the line was read with {states[first]}"
+        return [RegionPiece(lines[first:last], starts[first:last + 1], states[first:last])]
 
 
-def _cut(lines: list[tuple[str, bool]], fmt: FlatFileFormat) -> tuple[str, list[list[RegionLine] | None]]:
+def _cut(lines: list[tuple[str, bool]], fmt: FlatFileFormat) -> tuple[str, list[RegionPiece | None]]:
     """The text of the file without its feature regions, and each record's region (None: the header ends without a
     feature table). A region is the lines after the start marker lines up to the line that ends the table: a sequence
     header, ``//``, an end marker, or the end of the file."""
@@ -117,21 +126,21 @@ def _cut(lines: list[tuple[str, bool]], fmt: FlatFileFormat) -> tuple[str, list[
     scanner = GenBankScanner if fmt == "genbank" else EmblScanner
     width = scanner.HEADER_WIDTH
     kept: list[str] = []
-    regions: list[list[RegionLine] | None] = []
-    region: list[RegionLine] | None = None
-    state, offset = "out", 0
+    regions: list[RegionPiece | None] = []
+    region: list[tuple[str, bool]] | None = None
+    state, offset, region_start = "out", 0, 0
     for text, repair in lines:
         size = len(text.encode("utf-8"))
         if state == "markers" and text.rstrip() not in scanner.FEATURE_START_MARKERS:
-            state, region = "region", []
+            state, region, region_start = "region", [], offset
         if state == "region":
             assert region is not None, "a region without a list"
             if text[:width].rstrip() in scanner.SEQUENCE_HEADERS or text.rstrip() == "//" or (
                     text.rstrip() in scanner.FEATURE_END_MARKERS):
-                regions.append(region)
+                regions.append(_piece([text for text, _ in region], region_start, [on for _, on in region]))
                 state = "out"
             else:
-                region.append(RegionLine(text, offset, size, repair))
+                region.append((text, repair))
                 offset += size
                 continue
         elif state == "out" and text[:width] == scanner.RECORD_START:
@@ -145,7 +154,7 @@ def _cut(lines: list[tuple[str, bool]], fmt: FlatFileFormat) -> tuple[str, list[
         offset += size
     if state == "region":
         assert region is not None, "a region without a list"
-        regions.append(region)
+        regions.append(_piece([text for text, _ in region], region_start, [on for _, on in region]))
     return "".join(kept), regions
 
 
@@ -177,7 +186,7 @@ def built_tables(path: Path) -> tuple[list[FlatRegion | None], WarningCount, War
     tables: list[FlatRegion | None] = []
     with recorded_warnings() as built_caught:
         for region, context in zip(regions, contexts):
-            tables.append(None if region is None else from_flat_region(region, fmt, context, _MemoryBlocks(region)))
+            tables.append(None if region is None else from_flat_region([region], fmt, context, _MemoryBlocks(region)))
     return tables, _count(header_caught), _count(built_caught)
 
 
@@ -259,8 +268,8 @@ def test_positions_past_two_to_the_31_stay_exact() -> None:
     _round_trip(SimpleLocation(BeforePosition(start), AfterPosition(end), 1))
     line = f"     gene            <{start + 1}..>{end}\n"
     gene = '                     /gene="far"\n'
-    region = [RegionLine(line, 0, len(line), True), RegionLine(gene, len(line), len(gene), True)]
-    big = from_flat_region(region, "genbank", LocationContext(2**41, "linear", "DNA"), _MemoryBlocks(region)).table
+    region = _piece([line, gene])
+    big = from_flat_region([region], "genbank", LocationContext(2**41, "linear", "DNA"), _MemoryBlocks(region)).table
     location = seq_feature(big, 0).location
     assert (type(location.start), int(location.start), type(location.end), int(location.end)) == (
         BeforePosition, start, AfterPosition, end)
@@ -345,18 +354,18 @@ def test_the_table_is_immutable_and_hands_out_copies() -> None:
 
 def test_a_region_holding_a_line_that_ends_the_table_is_refused() -> None:
     lines = ["     gene            1..30\n", "ORIGIN\n", "     gene            40..50\n"]
-    region = [RegionLine(line, at * 100, len(line), True) for at, line in enumerate(lines)]
+    region = _piece(lines)
     with pytest.raises(ValueError, match="ends the feature table"):
-        from_flat_region(region, "genbank", LocationContext(1000, "linear", "DNA"), _MemoryBlocks(region))
+        from_flat_region([region], "genbank", LocationContext(1000, "linear", "DNA"), _MemoryBlocks(region))
 
 
 def test_a_block_that_no_longer_holds_its_feature_is_a_parse_error() -> None:
     class Changed:
-        def feature_block(self, offset: int, size: int, *, repair: bool) -> Sequence[str]:
-            return ["     gene            1..30\n", "     gene            40..50\n"]
+        def feature_block(self, offset: int, size: int, *, repair: bool) -> Iterable[RegionPiece]:
+            return [_piece(["     gene            1..30\n", "     gene            40..50\n"], offset)]
 
-    region = [RegionLine("     gene            1..30\n", 0, 26, True)]
-    table = from_flat_region(region, "genbank", LocationContext(1000, "linear", "DNA"), Changed()).table
+    region = _piece(["     gene            1..30\n"])
+    table = from_flat_region([region], "genbank", LocationContext(1000, "linear", "DNA"), Changed()).table
     with pytest.raises(ParseError, match="no longer holds one feature"):
         seq_feature(table, 0)
 
@@ -494,3 +503,65 @@ def test_the_reader_parses_each_feature_once(tmp_path: Path, monkeypatch: pytest
     assert keys == ["gene", "gene"]
     table = record_feature_table(records[1])
     assert 0 in table.rare and table.rare[0] is not records[1].features[0].location
+
+
+# --- Reading a region again in pieces ------------------------------------------------------------------------------
+
+
+def _many_features(letters: str) -> list[tuple[str, str, list[str]]]:
+    """Forty features with ``letters`` in a qualifier, the sixth with a note of twenty lines (a block of several
+    reads when a read is 512 bytes)."""
+
+    features = [("gene" if number % 2 else "CDS", f"{number * 20 + 1}..{number * 20 + 15}",
+                 [f'/gene="g{number}"', f'/product="{letters} protein {number}"', '/note="a note"'])
+                for number in range(40)]
+    features[5][2].extend(['/note="first line'] + [f"line {line} of a long note {letters}" for line in range(18)] + ['end"'])
+    return features
+
+
+_PIECE_CASES: dict[str, Callable[[], tuple[str, bytes]]] = {
+    "utf8_lf": lambda: ("gb", genbank_text("PIECES", _many_features("café β 日本")).encode("utf-8")),
+    "utf8_crlf": lambda: ("gb", genbank_text("PIECES", _many_features("café β")).replace("\n", "\r\n").encode("utf-8")),
+    "utf8_cr": lambda: ("gb", genbank_text("PIECES", _many_features("café β")).replace("\n", "\r").encode("utf-8")),
+    "tab_after_empty_line": lambda: ("gb", genbank_text("PIECES", _many_features("café")).replace(
+        "ORIGIN\n", '\n     CDS\t\t5..25\n\t\t\t/note="x é"\nORIGIN\n').encode("utf-8")),
+    "unindented_line": lambda: ("gb", genbank_text("PIECES", _many_features("café")).replace(
+        "     gene            301..315", "COMMENT     inside\n     CDS\t\t1..9\n     gene            301..315").encode(
+            "utf-8")),
+    "embl_tabs": lambda: ("embl", embl_text("PIECES", _many_features("café β")).replace(
+        "FT   gene            ", "FT   gene\t").replace("FT                   /note", "FT\t\t\t/note").encode("utf-8")),
+    "encoding_retry": lambda: ("gb", genbank_text("PIECES", _many_features("café")).encode("cp1252")),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_PIECE_CASES))
+def test_a_region_read_again_in_small_pieces_gives_the_oracle_features(
+        case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The reader reads a chosen record's feature region again, and a feature's block when ``seq_feature`` asks, in
+    reads of whole lines, each decoded and repaired at once. With reads of 512 bytes, blocks cross from one read to
+    the next, both in the region and in a block read again; the features of both equal Biopython's."""
+
+    suffix, data = _PIECE_CASES[case]()
+    path = tmp_path / f"{case}.{suffix}"
+    path.write_bytes(data)
+    monkeypatch.setattr(record_sequences, "_BLOCK_BYTES", 512)
+    monkeypatch.setattr(input_text.locale, "getpreferredencoding", lambda _do_setlocale=True: "cp1252")
+    region_pieces = record_sequences._region_pieces
+    later_starts: list[int] = []
+
+    def recorded(*args: object, **kwargs: object) -> Iterator[RegionPiece]:
+        for number, piece in enumerate(region_pieces(*args, **kwargs)):  # type: ignore[arg-type]
+            if number:
+                later_starts.append(piece.starts[0])
+            yield piece
+
+    monkeypatch.setattr(record_sequences, "_region_pieces", recorded)
+    check_reader(path)
+    check_table(path)
+    table = record_feature_table(read_flat_file_records(str(path))[0])
+    spans = list(zip(table.block_offset.tolist(), table.block_size.tolist()))
+    assert any(offset < start < offset + size for start in later_starts for offset, size in spans), (
+        "no block crosses from one read to the next")
+    if case == "encoding_retry":
+        with pytest.raises(UnicodeDecodeError):
+            data.decode("utf-8")

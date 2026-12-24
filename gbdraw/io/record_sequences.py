@@ -87,7 +87,7 @@ from ..exceptions import InputFileError
 from . import input_text
 from .feature_table import (
     LocationContext,
-    RegionLine,
+    RegionPiece,
     attach_feature_table,
     drop_feature_table,
     from_flat_region,
@@ -1675,24 +1675,28 @@ def _attach(records: list[SeqRecord], slots: list[_Slot]) -> list[SeqRecord]:
     return records
 
 
-def _region_lines(source: _SequenceFile, fmt: FlatFileFormat, start: int, end: int, *,
-                  repair: bool) -> Iterator[RegionLine]:
+def _region_pieces(source: _SequenceFile, fmt: FlatFileFormat, start: int, end: int, *,
+                   repair: bool) -> Iterator[RegionPiece]:
     """The whole lines of the file's bytes ``start`` to ``end``, as the parser reads them: decoded, line ends as
-    ``\\n``, repaired from the repair state ``repair`` on; read through ``read_at`` in blocks of whole lines."""
+    ``\\n``, repaired from the repair state ``repair`` on; read through ``read_at`` in blocks of whole lines, each
+    decoded and repaired at once."""
 
     repairer = FlatLineRepair(fmt, on=repair)
-    offset = position = start
+    position = start
     carry = b""
     while position < end or carry:
         size = min(_BLOCK_BYTES, end - position)
         data = carry + source.read_at(position, size) if size else carry
+        offset = position - len(carry)
         position += size
-        lines = data.splitlines(keepends=True)  # bytes split at "\n", "\r\n" and "\r" only, as the pass reads lines
-        carry = lines.pop() if position < end and lines else b""  # it may go on (or end in "\r" before "\n")
-        for raw in lines:
-            before = repairer.on
-            yield RegionLine(repairer.line(_text_mode_endings(raw.decode(source.encoding))), offset, len(raw), before)
-            offset += len(raw)
+        raw = data.splitlines(keepends=True)  # bytes split at "\n", "\r\n" and "\r" only, as the pass reads lines
+        carry = raw.pop() if position < end and raw else b""  # it may go on (or end in "\r" before "\n")
+        if not raw:
+            continue
+        lines, states = repairer.lines(_text_mode_endings(data[:len(data) - len(carry)].decode(source.encoding)))
+        if len(lines) != len(raw):
+            raise ValueError(f"the text decoded from byte {offset} on has other line ends than its bytes")
+        yield RegionPiece(lines, list(itertools.accumulate(map(len, raw), initial=offset)), states)
 
 
 class _FileBlocks:
@@ -1702,8 +1706,8 @@ class _FileBlocks:
         self._source = source
         self._fmt = fmt
 
-    def feature_block(self, offset: int, size: int, *, repair: bool) -> list[str]:
-        return [line.text for line in _region_lines(self._source, self._fmt, offset, offset + size, repair=repair)]
+    def feature_block(self, offset: int, size: int, *, repair: bool) -> Iterator[RegionPiece]:
+        return _region_pieces(self._source, self._fmt, offset, offset + size, repair=repair)
 
 
 def _read_features(source: _SequenceFile, fmt: FlatFileFormat, record: SeqRecord, context: LocationContext,
@@ -1711,8 +1715,8 @@ def _read_features(source: _SequenceFile, fmt: FlatFileFormat, record: SeqRecord
     """Give ``record`` the feature table of its feature region (``span``, read again from the file) and its
     features, from one parse of each feature."""
 
-    lines = iter(()) if span is None else _region_lines(source, fmt, *span, repair=True)
-    table, record.features = from_flat_region(lines, fmt, context, _FileBlocks(source, fmt))
+    pieces = iter(()) if span is None else _region_pieces(source, fmt, *span, repair=True)
+    table, record.features = from_flat_region(pieces, fmt, context, _FileBlocks(source, fmt))
     attach_feature_table(record, table)
 
 

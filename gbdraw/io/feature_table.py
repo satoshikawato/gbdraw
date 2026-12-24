@@ -27,6 +27,7 @@ parts still carry their positions in the columns.
 from __future__ import annotations
 
 import copy
+import operator
 import warnings
 from array import array
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -50,7 +51,7 @@ __all__ = [
     "FeatureTable",
     "FlatRegion",
     "LocationContext",
-    "RegionLine",
+    "RegionPiece",
     "attach_feature_table",
     "drop_feature_table",
     "from_flat_region",
@@ -77,22 +78,22 @@ _INT64 = (-(2**63), 2**63 - 1)
 _TABLE_ATTRIBUTE = "_gbdraw_feature_table"
 
 
-class RegionLine(NamedTuple):
-    """One line of a record's feature region (the lines after the feature table's start marker, up to the line that
-    ends the table), as Biopython reads it: decoded, line ends as ``\\n``, tab layout repaired."""
+class RegionPiece(NamedTuple):
+    """Whole lines of a record's feature region (the lines after the feature table's start marker, up to the line
+    that ends the table), as Biopython reads them, with where they are in the input. A region is read as pieces that
+    follow each other in the input."""
 
-    text: str
-    offset: int  # where the line starts in the input, in bytes
-    size: int  # its length in the input, in bytes
-    repair: bool  # GenBank: the tab repair was on when the line was read (an unindented line turns it off); EMBL: True
+    lines: list[str]  # decoded, line ends as ``\\n``, tab layout repaired
+    starts: list[int]  # where each line starts in the input, in bytes, then where the last one ends
+    repair: list[bool]  # GenBank: the tab repair was on as each line was read (an unindented line turns it off)
 
 
 class FeatureBlockSource(Protocol):
     """Reads a feature's block (its key line to its last continuation line) again, as the region gave it."""
 
-    def feature_block(self, offset: int, size: int, *, repair: bool) -> Sequence[str]:
-        """The text lines of the input bytes ``offset`` to ``offset + size``, decoded and repaired as the region
-        was, the GenBank tab repair starting ``on`` when ``repair`` is true."""
+    def feature_block(self, offset: int, size: int, *, repair: bool) -> Iterable[RegionPiece]:
+        """The lines of the input bytes ``offset`` to ``offset + size``, decoded and repaired as the region was, the
+        GenBank tab repair starting ``on`` when ``repair`` is true."""
         ...
 
 
@@ -263,7 +264,15 @@ def from_seq_features(features: Sequence[SeqFeature]) -> FeatureTable:
 
 # --- Reading a feature region through Biopython's own feature-table loop -----------------------------------------
 
-FeatureSink = Callable[[str, str, ParsedQualifiers, list[RegionLine]], None]
+class _Block(NamedTuple):
+    """Where a feature's block is in the input."""
+
+    offset: int  # its first byte
+    size: int  # its length, in bytes
+    repair: bool  # the repair state its first line was read in (``RegionPiece.repair``)
+
+
+FeatureSink = Callable[[str, str, ParsedQualifiers, _Block], None]
 _SCANNERS: dict[FlatFileFormat, type[GenBankScanner] | type[EmblScanner]] = {
     "genbank": GenBankScanner, "embl": EmblScanner}
 
@@ -273,44 +282,60 @@ class _RegionHandle:
     so a block that starts with a line like the start marker is not skipped as one), the region's lines, then a
     sequence header, which ends the table."""
 
-    def __init__(self, lines: Iterable[RegionLine], end: str) -> None:
-        self._lines: Iterator[RegionLine] = iter(lines)
+    def __init__(self, pieces: Iterable[RegionPiece], end: str) -> None:
+        self._pieces = iter(pieces)
         self._end = end
-        self._read: list[RegionLine] = []  # the lines read since the last block was taken
-        self._lead = True
+        self._lines: Iterator[str] = iter(("\n",))  # the current piece's lines (first the blank line)
+        self._base = -1  # the region's number of the current piece's first line
+        self._count = 1  # the current piece's number of lines
+        # Where the lines from the first one no block has taken yet start in the input, then where the last read ends,
+        # and the repair state each was read in; ``_first`` is the region's number of the first of them.
+        self._starts: list[int] = [0]
+        self._repair: list[bool] = []
+        self._first = 0
+        self._next = 0  # the region's number of the line after the last block taken
         self.ended = False
 
     def readline(self) -> str:
-        if self._lead:
-            self._lead = False
-            return "\n"
-        line = next(self._lines, None)
-        if line is None:
-            if self.ended:
-                return ""
-            self.ended = True
-            return self._end
-        self._read.append(line)
-        return line.text
+        line = next(self._lines, "")
+        return line or self._next_piece()
 
-    def take_block(self, count: int) -> list[RegionLine]:
-        """The block of ``count`` lines the loop has just read; it has read one line past it, unless that was the
-        end of the region."""
-
+    def _next_piece(self) -> str:
+        for piece in self._pieces:
+            if not piece.lines:
+                continue
+            taken = self._next - self._first
+            del self._starts[:taken], self._repair[:taken]
+            self._first = self._next
+            self._starts[-1:] = piece.starts
+            self._repair += piece.repair
+            self._base += self._count
+            self._count = len(piece.lines)
+            self._lines = iter(piece.lines)
+            return next(self._lines)
         if self.ended:
-            block, self._read = self._read[-count:], []
-            return block
-        block = self._read[-1 - count:-1]
-        del self._read[:-1]
-        return block
+            return ""
+        self.ended = True
+        self._base += self._count
+        self._count = 0
+        return self._end
+
+    def take_block(self, count: int) -> _Block:
+        """Where the block of ``count`` lines the loop has just read is; it has read one line past it, unless that
+        was the end of the region."""
+
+        stop = self._base + self._count - operator.length_hint(self._lines) - (0 if self.ended else 1)
+        first, self._next = stop - count - self._first, stop
+        start = self._starts[first]
+        return _Block(start, self._starts[stop - self._first] - start, self._repair[first])
 
 
-def _scan_region(lines: Iterable[RegionLine], fmt: FlatFileFormat, sink: FeatureSink) -> None:
+def _scan_region(pieces: Iterable[RegionPiece], fmt: FlatFileFormat, sink: FeatureSink) -> None:
     """Split a feature region into features with Biopython's loop; ``sink`` gets each feature's key, location
     text, qualifiers (Biopython's ``parse_feature``) and block, in file order. Biopython warns as it reads."""
 
     scanner = _SCANNERS[fmt](debug=0)
-    handle = _RegionHandle(lines, scanner.SEQUENCE_HEADERS[0] + "\n")
+    handle = _RegionHandle(pieces, scanner.SEQUENCE_HEADERS[0] + "\n")
     parse_feature = scanner.parse_feature
 
     def take(feature_key: str, feature_lines: list[str]) -> None:
@@ -352,7 +377,7 @@ class FlatRegion(NamedTuple):
     features: list[SeqFeature]  # in file order, one per row: the objects Biopython's parse built
 
 
-def from_flat_region(lines: Iterable[RegionLine], fmt: FlatFileFormat, context: LocationContext,
+def from_flat_region(pieces: Iterable[RegionPiece], fmt: FlatFileFormat, context: LocationContext,
                      source: FeatureBlockSource) -> FlatRegion:
     """The table and the features of one record's feature region. Each feature's location and qualifiers are
     parsed as Biopython's ``SeqIO.parse`` parses them, with its warnings, once; the feature is the object that
@@ -363,20 +388,18 @@ def from_flat_region(lines: Iterable[RegionLine], fmt: FlatFileFormat, context: 
     consumer = _consumer(context)
     features: list[SeqFeature] = []
 
-    def add(key: str, location: str, qualifiers: ParsedQualifiers, block: list[RegionLine]) -> None:
+    def add(key: str, location: str, qualifiers: ParsedQualifiers, block: _Block) -> None:
         feature = SeqFeature(type=canonical_feature_type(key))
         consumer._cur_feature = feature
         consumer.location(location)
         _feed_qualifiers(consumer, feature, qualifiers)
-        first, last = block[0], block[-1]
         row = len(columns.operator)
-        columns.add(feature.type, feature.location, first.offset, last.offset + last.size - first.offset,
-                    repair=first.repair)
+        columns.add(feature.type, feature.location, block.offset, block.size, repair=block.repair)
         if row in columns.rare:  # the table keeps its own copy: the feature handed out may be changed
             columns.rare[row] = copy.deepcopy(feature.location)
         features.append(feature)
 
-    _scan_region(lines, fmt, add)
+    _scan_region(pieces, fmt, add)
     return FlatRegion(columns.finish(ids=None, qualifiers=None, fmt=fmt, source=source), features)
 
 
@@ -408,15 +431,12 @@ def _block_qualifiers(table: FeatureTable, row: int) -> Qualifiers:
     if table.source is None or table.fmt is None:
         raise ValueError("a feature table without qualifiers or a block source")
     offset, size = int(table.block_offset[row]), int(table.block_size[row])
-    lines = table.source.feature_block(offset, size, repair=row not in table.repair_off)
+    pieces = table.source.feature_block(offset, size, repair=row not in table.repair_off)
     feature = SeqFeature()
     found: list[ParsedQualifiers] = []
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        _scan_region(
-            (RegionLine(text, offset, 0, True) for text in lines), table.fmt,
-            lambda key, location, qualifiers, block: found.append(qualifiers),
-        )
+        _scan_region(pieces, table.fmt, lambda key, location, qualifiers, block: found.append(qualifiers))
         if len(found) != 1:
             raise ParseError(f"The feature text at byte {offset} of the input no longer holds one feature; "
                              "was the file changed while it was read?")

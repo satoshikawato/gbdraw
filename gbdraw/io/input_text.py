@@ -468,11 +468,31 @@ class FlatLineRepair:
         state as it is, so a piece of only such lines (a feature table or header continuations read as one block)
         passes whole."""
 
-        if piece[:1] == " " and "\t" not in piece and piece.count("\n ") + 1 >= piece.count("\n"):
+        if _left_as_they_are(piece):
             return piece
         if piece.count("\n") > 1:
             return "".join(self.line(line) for line in _LINE.findall(piece))
         return self.line(piece)
+
+    def lines(self, piece: str) -> tuple[list[str], list[bool]]:
+        """The lines of ``piece`` (whole lines), repaired as :meth:`piece` repairs them, and whether the tab repair
+        was on as each was read."""
+
+        lines = _LINE.findall(piece)
+        if _left_as_they_are(piece):
+            return lines, [self.on] * len(lines)
+        states: list[bool] = []
+        for at, line in enumerate(lines):
+            states.append(self.on)
+            lines[at] = self.line(line)
+        return lines, states
+
+
+def _left_as_they_are(piece: str) -> bool:
+    """Whether every line of ``piece`` starts with a space and none holds a tab: :class:`FlatLineRepair` leaves such
+    lines, and its state, as they are."""
+
+    return piece[:1] == " " and "\t" not in piece and piece.count("\n ") >= piece.count("\n", 0, len(piece) - 1)
 
 
 def _gff3_attributes(column: str) -> str:
