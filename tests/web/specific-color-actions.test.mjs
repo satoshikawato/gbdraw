@@ -31,7 +31,7 @@ let catalogRows = () => [];
 const evaluatePythonRules = (payload) => catalogRulesOver(catalogRows)(payload);
 const synthesizePythonColorRules = (payload) => synthesisOver(catalogRows)(payload);
 // The same rows answered as the Worker answers: a refusal of Python comes back as a Web error with its context.
-const evaluatePythonRulesAsWorker = (payload) => catalogRulesOver(catalogRows, { webErrors: true })(payload);
+const catalogRulesAsWorker = (payload) => catalogRulesOver(catalogRows, { webErrors: true })(payload);
 import { withDrawings, withModeDrawings } from './helpers/drawing-state.mjs';
 import { FEATURE_EDITS_SLICE } from '../../gbdraw/web/js/services/drawing/feature-edits.js';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
@@ -2385,7 +2385,7 @@ test('a preset applied after a rules file keeps its rows when the card is remove
 // the unseen-rule check asks first, with none the commit does: both send the file lines.
 for (const results of [[{ name: 'figure', content: 'before' }], []]) {
   test(`a rules file whose pattern Python refuses names its file line (${results.length} Result shown, OV-4624)`, async () => {
-    const s = setup(evaluatePythonRulesAsWorker);
+    const s = setup(catalogRulesAsWorker);
     s.state.results.value = results;
     const refusal = await s.actions.importSpecificRules(
       '# note\nfeature_type\tqualifier_key\tvalue\tcolor\nCDS\tgene\ta\t#123456\n\nCDS\tgene\t(\t#654321\n').then(
@@ -2394,7 +2394,7 @@ for (const results of [[{ name: 'figure', content: 'before' }], []]) {
   });
 }
 test('a pattern added in the editor that Python refuses names no file line (OV-4624)', () => withDocument(async () => {
-  const s = setup(evaluatePythonRulesAsWorker);
+  const s = setup(catalogRulesAsWorker);
   s.state.manualSpecificRules.push({ feat: 'CDS', qual: 'gene', val: 'a', color: '#112233', cap: '' });
   Object.assign(s.state.newSpecRule, { val: '(' });
   await s.actions.addSpecificRule();
