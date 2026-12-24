@@ -9857,52 +9857,41 @@
             </footer>
         </section>
         </div>
-        <div
-            v-if="linearSourceRemovalDialog.open"
-            class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/45 p-4"
-            data-linear-source-removal-overlay
-            @keydown.esc.prevent.stop="cancelLinearSourceRemoval"
-            @keydown.tab="trapDialogFocus"
-        >
-            <section
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="linear-source-removal-title"
-                aria-describedby="linear-source-removal-description"
-                data-linear-source-removal-dialog
-                class="w-full max-w-md rounded-xl border border-slate-200 bg-white p-4 shadow-2xl"
-            >
-                <h2 id="linear-source-removal-title" class="break-all text-base font-bold text-slate-800">{{ t('Remove {name}?', { name: linearSourceRemovalTargetName }) }}</h2>
-                <p id="linear-source-removal-description" class="mt-2 text-sm leading-relaxed text-slate-600">
-                    {{ tn(linearSourceRemovalTarget?.records?.length || 0, 'It contains {count} record.', 'It contains {count} records.') }}
-                    <span v-if="linearSourceRemovalTarget?.records?.some((record) => hasLinearDepthFiles(record.sequence))" data-setting="depth-sources"><setting-note setting="depth-sources"></setting-note></span>
-                </p>
-                <p v-if="!linearSourceRemovalTarget" class="mt-2 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
-                    {{ t('This File is no longer available. Cancel and try again.') }}
-                </p>
-                <div class="mt-4 flex min-w-0 flex-wrap justify-end gap-2">
-                    <button type="button" @click="cancelLinearSourceRemoval" class="btn btn-secondary min-w-0 px-3 py-2 text-xs font-bold">{{ t('Cancel') }}</button>
-                    <button
-                        v-if="linearSourceRemovalDialog.origin === 'card'"
-                        type="button"
-                        data-linear-source-removal-primary
-                        :disabled="!semanticMutationAvailable || (!linearSourceRemovalTarget)"
-                        @click="applyLinearSourceRemoval('clear')"
-                        class="btn btn-secondary min-w-0 px-3 py-2 text-xs font-bold"
-                    >{{ t('Empty this slot') }}</button>
-                    <button
-                        type="button"
-                        :data-linear-source-removal-primary="linearSourceRemovalDialog.origin === 'global' ? '' : undefined"
-                        :disabled="!semanticMutationAvailable || (!linearSourceRemovalTarget || !linearSourceRemovalCanDelete)"
-                        @click="applyLinearSourceRemoval('delete')"
-                        class="btn min-w-0 border border-red-600 bg-red-600 px-3 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
-                    >{{ t('Remove file') }}</button>
-                </div>
-                <p v-if="linearSourceRemovalDialog.origin === 'card' && !linearSourceRemovalCanDelete" class="ui-hint mt-2">
-                    {{ t('The only File cannot be removed. Empty this slot to keep one input.') }}
-                </p>
-            </section>
-        </div>
+        <!-- A Linear File card's Remove and Remove last sequence: Empty this slot or Remove file (one History step) -->
+        <choice-dialog v-if="linearSourceRemovalDialog.open" labelledby="linear-source-removal-title" describedby="linear-source-removal-description"
+             data-linear-source-removal-dialog
+             @cancel="cancelLinearSourceRemoval" @keydown.tab="trapDialogFocus"
+             class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/45 p-4">
+            <h2 id="linear-source-removal-title" class="break-all text-base font-bold text-slate-800">{{ t('Remove {name}?', { name: linearSourceRemovalTargetName }) }}</h2>
+            <p id="linear-source-removal-description" class="mt-2 text-sm leading-relaxed text-slate-600">
+                {{ tn(linearSourceRemovalTarget?.records?.length || 0, 'It contains {count} record.', 'It contains {count} records.') }}
+                <span v-if="linearSourceRemovalTarget?.records?.some((record) => hasLinearDepthFiles(record.sequence))" data-setting="depth-sources"><setting-note setting="depth-sources"></setting-note></span>
+            </p>
+            <p v-if="!linearSourceRemovalTarget" class="mt-2 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+                {{ t('This File is no longer available. Cancel and try again.') }}
+            </p>
+            <div class="mt-4 flex min-w-0 flex-wrap justify-end gap-2">
+                <button type="button" @click="cancelLinearSourceRemoval" class="btn btn-secondary min-w-0 px-3 py-2 text-xs font-bold">{{ t('Cancel') }}</button>
+                <button
+                    v-if="linearSourceRemovalDialog.origin === 'card'"
+                    type="button"
+                    data-dialog-initial-focus
+                    :disabled="!semanticMutationAvailable || (!linearSourceRemovalTarget)"
+                    @click="applyLinearSourceRemoval('clear')"
+                    class="btn btn-secondary min-w-0 px-3 py-2 text-xs font-bold"
+                >{{ t('Empty this slot') }}</button>
+                <button
+                    type="button"
+                    :data-dialog-initial-focus="linearSourceRemovalDialog.origin === 'global' ? '' : undefined"
+                    :disabled="!semanticMutationAvailable || (!linearSourceRemovalTarget || !linearSourceRemovalCanDelete)"
+                    @click="applyLinearSourceRemoval('delete')"
+                    class="btn min-w-0 border border-red-600 bg-red-600 px-3 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                >{{ t('Remove file') }}</button>
+            </div>
+            <p v-if="linearSourceRemovalDialog.origin === 'card' && !linearSourceRemovalCanDelete" class="ui-hint mt-2">
+                {{ t('The only File cannot be removed. Empty this slot to keep one input.') }}
+            </p>
+        </choice-dialog>
         <!-- A Circular File card's Remove: the file and the records it holds leave the drawing (one History step) -->
         <choice-dialog v-if="circularFileCards.removal.open" labelledby="circular-source-removal-title" describedby="circular-source-removal-description"
              data-circular-source-removal-dialog
@@ -10506,7 +10495,10 @@
              data-choice-prompt
              @cancel="resolveChoicePrompt('cancel')" @keydown.tab="trapDialogFocus"
              class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4">
-            <h2 id="choice-prompt-title" class="text-base font-bold text-slate-800">{{ choicePrompt.title }}</h2>
+            <!-- While a long question scrolls the dialog, its title and its answers stay in view (OV-4500):
+                 they stick to the panel's edges, over its padding (-top-6, -bottom-6), and cover the text scrolling under them.
+                 data-dialog-sticky marks them, and the panel keeps its scroll padding at their height (ChoiceDialog) -->
+            <h2 id="choice-prompt-title" data-dialog-sticky="top" class="sticky -top-6 -mt-6 bg-white pt-6 text-base font-bold text-slate-800">{{ choicePrompt.title }}</h2>
             <div id="choice-prompt-description" class="mt-2 text-sm leading-relaxed text-slate-600">
                 <p v-if="choicePrompt.description">{{ choicePrompt.description }}</p>
                 <ul v-if="choicePrompt.lines.length" class="space-y-1" data-choice-prompt-lines>
@@ -10540,7 +10532,7 @@
                 <!-- Focus starts on Cancel, so that Enter never adds what the options describe -->
                 <button type="button" data-history-ignore data-dialog-initial-focus @click="resolveChoicePrompt('cancel')" class="choice-cancel">{{ choicePrompt.cancelLabel }}</button>
             </div>
-            <div v-else class="mt-4 flex flex-wrap justify-end gap-2">
+            <div v-else data-dialog-sticky="bottom" class="sticky -bottom-6 -mb-6 flex flex-wrap justify-end gap-2 bg-white pb-6 pt-4">
                 <button type="button" data-history-ignore @click="resolveChoicePrompt('cancel')" class="btn btn-secondary btn-sm">{{ choicePrompt.cancelLabel }}</button>
                 <button v-for="action in choicePrompt.actions" :key="action.id" type="button" data-history-managed
                         :data-choice-prompt-action="action.id" @click="resolveChoicePrompt(action.id)"
@@ -10573,9 +10565,9 @@
 
 <script type="text/x-template" id="choice-dialog-template">
     <div v-dialog-focus data-modal-overlay @click.self="$emit('cancel')" @keydown.esc.prevent.stop="$emit('cancel')">
-        <div ref="panel" role="dialog" aria-modal="true" :aria-labelledby="labelledby" :aria-describedby="describedby" tabindex="-1"
-             :aria-busy="busy ? 'true' : null" class="bg-white rounded-xl shadow-2xl p-6 mx-4" :class="wide ? 'w-full max-w-4xl' : 'max-w-md'">
-            <fieldset :disabled="busy" class="contents [&_button:disabled]:opacity-60 [&_button:disabled]:cursor-wait"><slot></slot></fieldset>
+        <div ref="panel" v-sticky-scroll-padding role="dialog" aria-modal="true" :aria-labelledby="labelledby" :aria-describedby="describedby" tabindex="-1"
+             :aria-busy="busy ? 'true' : null" class="bg-white rounded-xl shadow-2xl p-6 scroll-p-6 mx-4 max-h-[calc(100dvh-2rem)] overflow-y-auto" :class="wide ? 'w-full max-w-4xl' : 'max-w-md'">
+            <fieldset :disabled="busy" class="contents [&:disabled_button]:opacity-60 [&:disabled_button]:cursor-wait"><slot></slot></fieldset>
             <operation-error v-if="choiceError" compact :error="choiceError" class="mt-3"></operation-error>
             <p v-if="busy" role="status" class="mt-3 text-xs text-slate-500">{{ busyStatus || t('Applying an edit…') }}</p>
         </div>
