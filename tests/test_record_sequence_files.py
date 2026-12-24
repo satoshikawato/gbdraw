@@ -28,7 +28,7 @@ import gbdraw
 import gbdraw.api
 from gbdraw.exceptions import InputFileError
 from gbdraw.io import record_sequences
-from gbdraw.io.genome import _read_fasta_records, read_flat_file_records
+from gbdraw.io.genome import _read_fasta_records, count_flat_file_records, read_flat_file_records
 from gbdraw.io.record_sequences import RecordSequence
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,6 +49,33 @@ def _fasta(tmp_path: Path) -> Path:
     path = tmp_path / "a.fasta"
     path.write_text(">a\nACGTACGTAC\nGTACGT\n>b\nTTTTGGGG\n", encoding="utf-8")
     return path
+
+
+def test_the_record_count_of_a_flat_file_is_the_readers_own(tmp_path: Path) -> None:
+    """The count the Session replay splits a Linear card by (review r4 L2) is the reader's pass without the parse:
+    the reader's record number for each format, and one for a file the reader refuses, so reading it stops the
+    replay with the reader's own message."""
+
+    records = [record for path in (GENBANK, INPUTS / "AP027078.gb") for record in SeqIO.parse(path, "genbank")]
+    genbank = tmp_path / "two.gb"
+    SeqIO.write(records, genbank, "genbank")
+    embl = tmp_path / "two.embl"
+    SeqIO.write(records, embl, "embl")
+    gz = tmp_path / "two.gb.gz"
+    gz.write_bytes(gzip.compress(genbank.read_bytes()))
+    for path in (genbank, embl, gz, GENBANK):
+        assert count_flat_file_records(str(path)) == len(read_flat_file_records(str(path))), path.name
+    assert count_flat_file_records(str(genbank)) == 2
+    contig = tmp_path / "contig.gb"
+    contig.write_text(
+        "LOCUS       A1                        20 bp    DNA     linear   UNK 01-JAN-1980\n"
+        "ORIGIN\n        1 acgtacgtac gtacgtacgt\nCONTIG      join(A1.1:1..20)\n//\n",
+        encoding="utf-8",
+    )
+    empty = tmp_path / "empty.gb"
+    empty.write_text("", encoding="utf-8")
+    for path in (contig, empty, _fasta(tmp_path)):
+        assert count_flat_file_records(str(path)) == 1, path.name
 
 
 def test_records_given_to_callers_hold_their_sequences(tmp_path: Path) -> None:

@@ -3683,23 +3683,128 @@ def test_gui_only_linear_session_leaves_out_a_card_without_a_record_file(tmp_pat
     assert (len(args.gbk), args.losat_gencode, args.reverse_complement) == (2, [11, 2], ["0", "1"])
 
 
+def _two_records() -> bytes:
+    return _circular_genbank(("TESTA", "a", "41..125"), ("TESTB", "b", "41..125")).encode()
+
+
+_SPLIT_FILE = "files_linearSeqs_0_gb-two.gb"
+
+
+@pytest.mark.parametrize(
+    ("card", "regions", "reverse"),
+    [
+        # A split card's reverse goes to each of its records, its crop and windows to its first record (D-281 (a)).
+        ({"region_start": 10, "region_end": 50, "region_reverse": True}, [f"{_SPLIT_FILE}:#1:10-50:rc"], ["0", "1", "0"]),
+        ({"region_start": "10", "region_end": "50"}, [f"{_SPLIT_FILE}:#1:10-50"], []),
+        ({"region_reverse": True}, [], ["1", "1", "0"]),
+        (
+            {"windows": [{"start": 10, "end": 50}, {"start": 100, "end": 200, "reverseComplement": True}]},
+            [f"{_SPLIT_FILE}:#1:10-50", f"{_SPLIT_FILE}:#1:100-200:rc"],
+            [],
+        ),
+    ],
+)
+def test_gui_only_linear_session_draws_a_split_cards_crop_on_its_first_record_and_its_reverse_on_each(
+    tmp_path: Path, card: dict, regions: list[str], reverse: list[str]
+) -> None:
+    session = _linear_losat_session(
+        [{"gb": _file_entry("two.gb", _two_records()), **card}, {"gb": _file_entry("b.gb", b"LOCUS       B\n")}], "blastn"
+    )
+    _, args = _linear_replay(session, tmp_path)
+    assert (args.record_id, args.multi_record_position) == (["#1", "#2", ""], ["#1@1", "#2@1", "#3@2"])
+    assert (args.region or [], args.reverse_complement) == (regions, reverse)
+
+
+def test_gui_only_linear_session_counts_a_cards_records_without_parsing_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Review r4 L2: a whole parse of each card's file only to count its records took 21 % of a 4-genome replay; the
+    # CLI parses the file again when it draws it.
+    import gbdraw.io.genome as genome
+
+    parses: list[object] = []
+    parse = genome.SeqIO.parse
+    monkeypatch.setattr(genome.SeqIO, "parse", lambda *args, **kwargs: parses.append(args) or parse(*args, **kwargs))
+    session = _linear_losat_session(
+        [{"gb": _file_entry("two.gb", _two_records())}, {"gb": _file_entry("b.gb", _two_records())}], ""
+    )
+    _, args = _linear_replay(session, tmp_path)
+    assert (args.record_id, parses) == (["#1", "#2", "#1", "#2"], [])
+
+
+def _comparisons_table_rows(args) -> list[list[str]]:
+    return [line.split("\t") for line in Path(args.comparisons_table).read_text(encoding="utf-8").splitlines()]
+
+
+@pytest.mark.parametrize(
+    ("cards", "pairs"),
+    [
+        # Review r4 M2: the table of a split card compares the card's first record with the next card's first record.
+        ([{"gb": "two", "blast": "t.tsv"}, {"gb": "one"}], [("t.tsv", "#1", "#3")]),
+        ([{"gb": "one", "blast": "t.tsv"}, {"gb": "two"}], [("t.tsv", "#1", "#2")]),
+        (
+            [{"gb": "one", "blast": "t.tsv"}, {"gb": "two", "blast": "u.tsv"}, {"gb": None}, {"gb": "one"}],
+            [("t.tsv", "#1", "#2"), ("u.tsv", "#2", "#4")],
+        ),
+        # OV-4712: with no card split, a table after a card without one is still its own card's edge; ``-b`` would
+        # bind it to the first pair.
+        ([{"gb": "one"}, {"gb": "one", "blast": "t.tsv"}, {"gb": "one"}], [("t.tsv", "#2", "#3")]),
+    ],
+)
+def test_gui_only_linear_session_binds_each_uploaded_table_to_its_cards_first_record_when_a_card_is_split(
+    tmp_path: Path, cards: list[dict], pairs: list[tuple[str, str, str]]
+) -> None:
+    files = {"two": _file_entry("two.gb", _two_records()), "one": _file_entry("one.gb", _circular_genbank(
+        ("TESTB", "b", "41..125")).encode())}
+    session = _linear_losat_session([
+        {"gb": files[card["gb"]] if card["gb"] else None}
+        | ({"blast": _file_entry(card["blast"], b"TESTA\tTESTB\n")} if "blast" in card else {})
+        for card in cards
+    ], "blastn")
+    spec, args = _linear_replay(session, tmp_path)
+    assert args.blast is None
+    rows = _comparisons_table_rows(args)
+    assert rows[0][:3] == ["blast", "query", "subject"]
+    assert [(row[0].split("-", 1)[1], row[1], row[2]) for row in rows[1:]] == pairs
+    assert all((tmp_path / row[0]).is_file() for row in rows[1:])
+    shown = list(spec.cli_invocation_args)
+    assert shown[shown.index("--comparisons_table") + 1] == "comparisons.tsv"
+
+
+def test_gui_only_linear_session_keeps_b_for_uploaded_tables_when_no_card_is_split(tmp_path: Path) -> None:
+    one = _file_entry("one.gb", _circular_genbank(("TESTB", "b", "41..125")).encode())
+    table = _file_entry("t.tsv", b"TESTB\tTESTB\n")
+    # A table on the last card compares with nothing, and 0.13.0 did not draw it (OV-4712).
+    session = _linear_losat_session([{"gb": one, "blast": table}, {"gb": one, "blast": table}], "blastn")
+    _, args = _linear_replay(session, tmp_path)
+    assert (args.comparisons_table, [Path(path).name for path in args.blast]) == (None, ["files_linearSeqs_0_blast-t.tsv"])
+
+
 @pytest.mark.parametrize(
     ("card", "message"),
     [
-        ({"blast": _file_entry("t.tsv", b"TESTB\tTESTB\n")}, "comparison table"),
-        ({"region_start": 10, "region_end": 50}, "crop"),
-        ({"region_reverse": True}, "crop"),
+        ({"gff": None, "fasta": "a.fa"}, "Linear sequence #1 has a FASTA file and no GFF3 file"),
+        ({"gff": "a.gff3", "fasta": None}, "Linear sequence #1 has a GFF3 file and no FASTA file"),
     ],
 )
-def test_gui_only_linear_session_refuses_what_it_cannot_apply_to_each_record_of_a_split_card(
+def test_gui_only_linear_gff_session_refuses_a_card_with_one_of_its_two_files(
     tmp_path: Path, card: dict, message: str
 ) -> None:
-    two = _circular_genbank(("TESTA", "a", "41..125"), ("TESTB", "b", "41..125")).encode()
+    # OV-4711: Web Generate refuses a GFF3 card with only one of its two files; the replay drew the other cards.
+    gff = _file_entry("a.gff3", b"##gff-version 3\nTESTA\t.\tgene\t1\t10\t.\t+\t.\tID=g1\n")
+    fasta = _file_entry("a.fa", b">TESTA\n" + b"ACGT" * 10 + b"\n")
     session = _linear_losat_session(
-        [{"gb": _file_entry("two.gb", two), **card}, {"gb": _file_entry("b.gb", b"LOCUS       B\n")}], "blastn"
+        [{role: (gff if role == "gff" else fasta) if name else None for role, name in card.items()},
+         {"gff": gff, "fasta": fasta}],
+        "",
     )
-    with pytest.raises(ValidationError, match=rf"Linear sequence #1 holds 2 records.*{message}"):
+    session["ui"]["lInputType"] = "gff"
+    with pytest.raises(ValidationError, match=rf"{message}\. Add both files, or remove that sequence\."):
         session_to_cli_args(session, mode="linear", temp_dir=tmp_path, output_override=None, format_override=None)
+    # A card with neither file is left out, as Web Load drops it.
+    session["files"]["linearSeqs"][0] = {"gff": None, "fasta": None}
+    _, args = _linear_replay(session, tmp_path)
+    assert (len(args.gff), len(args.fasta)) == (1, 1)
 
 
 @pytest.mark.parametrize("mode", ["circular", "linear"])
