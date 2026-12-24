@@ -1832,14 +1832,12 @@ def _session_sequence_fastas(session: Mapping[str, Any], directory: Path) -> dic
     return fastas
 
 
-def _search_stale_losat_results(session: dict[str, Any], directory: Path, *, env: Mapping[str, str]) -> int:
-    """Search again, with the LOSAT the Web app ships, each stored LOSAT result that Generate would search again.
+def _losat_results_to_search(session: Mapping[str, Any], directory: Path, *, env: Mapping[str, str]) -> list[dict[str, Any]]:
+    """The stored LOSAT results the refresh searches again: each one the LOSAT the Web app ships did not make.
 
-    Generate reuses a stored result only when the Web's rule
-    (``isReusableLosatEntry``) admits its runtime, so a LOSAT update leaves a
-    published Session searching on first Generate. The new rows must be the
-    stored rows: the request's results were drawn from them. Returns the
-    number of results searched.
+    The bridge's ``stale-losat`` compares each result's runtime record with
+    the one the Web app writes beside a search now; a result with no runtime
+    record is searched again too (a LOSAT update, D5 and D6).
     """
 
     entries = [
@@ -1848,27 +1846,52 @@ def _search_stale_losat_results(session: dict[str, Any], directory: Path, *, env
         if isinstance(entry, dict)
     ]
     if not entries:
-        return 0
+        return []
     entries_path, flags_path = directory / "losat-entries.json", directory / "losat-stale.json"
     entries_path.write_text(
         json.dumps([{key: entry.get(key) for key in ("program", "runtime")} for entry in entries]),
         encoding="utf-8",
     )
     _run_publication_bridge("stale-losat", entries_path, flags_path, env=env)
-    stale = [
+    return [
         entry
         for entry, is_stale in zip(entries, json.loads(flags_path.read_text(encoding="utf-8")), strict=True)
         if is_stale
     ]
+
+
+def _losat_result_name(entry: Mapping[str, Any]) -> str:
+    return str(entry.get("filename") or entry.get("key"))
+
+
+def _search_stale_losat_results(session: dict[str, Any], directory: Path, *, env: Mapping[str, str]) -> int:
+    """Search again, with the LOSAT the Web app ships, each stored LOSAT result it did not make.
+
+    A LOSAT update may change a search's rows, and the new rows replace the
+    old ones; the refresh computes the protein results the Session stores
+    from the raw cache after this (``_store_resolved_protein_comparisons``).
+    Rows that a Session resource holds as a file (a Circular conservation
+    ring's table, which only the Web writes) must stay, and so must rows of
+    a result the same LOSAT version made: a difference there is a defect.
+    Returns the number of results searched.
+    """
+
+    stale = _losat_results_to_search(session, directory, env=env)
     if not stale:
         return 0
+    for entry in stale:
+        if classify_raw_losat_cache_entry(entry) != "nucleotide-current":
+            raise ValueError(
+                f"LOSAT result {_losat_result_name(entry)} is a protein search, which the refresh cannot "
+                "search again yet; save the Session again from a Web Generate"
+            )
     fastas = _session_sequence_fastas(session, directory)
     jobs = []
     for entry in stale:
         query, subject = (fastas.get(str(entry.get(f"{side}CanonicalHash"))) for side in ("query", "subject"))
         if query is None or subject is None:
             raise ValueError(
-                f"LOSAT result {entry.get('filename') or entry.get('key')} searched a sequence that is no whole "
+                f"LOSAT result {_losat_result_name(entry)} searched a sequence that is no whole "
                 "file or record of the Session; save the Session again from a Web replay"
             )
         jobs.append(
@@ -1880,13 +1903,31 @@ def _search_stale_losat_results(session: dict[str, Any], directory: Path, *, env
     _run_publication_bridge("search-losat", jobs_path, results_path, env=env)
     for entry, result in zip(stale, json.loads(results_path.read_text(encoding="utf-8")), strict=True):
         if result["text"] != entry["text"]:
-            raise ValueError(
-                f"LOSAT {result['runtime']['version']} gives other rows than {entry['runtime']} for "
-                f"{entry.get('filename') or entry.get('key')}, and the Session draws results made from the old "
-                "rows; save the Session again from a Web replay"
-            )
+            _refuse_changed_losat_rows(session, entry, result["runtime"])
+            entry["text"] = result["text"]
         entry["runtime"] = result["runtime"]
     return len(stale)
+
+
+def _refuse_changed_losat_rows(session: Mapping[str, Any], entry: Mapping[str, Any], runtime: Mapping[str, Any]) -> None:
+    """Refuse new rows for a stored result where the Session cannot follow them (see the caller)."""
+
+    old = entry.get("runtime") if isinstance(entry.get("runtime"), Mapping) else {}
+    name = _losat_result_name(entry)
+    if old.get("version") == runtime["version"]:
+        raise ValueError(
+            f"LOSAT {runtime['version']} gives other rows for {name} than the same version stored; "
+            "a search must give the same rows every time"
+        )
+    old_bytes = str(entry["text"]).encode("utf-8")
+    held = sorted(
+        resource_id for resource_id in session["resources"] if _resource_bytes(session, resource_id) == old_bytes
+    )
+    if held:
+        raise ValueError(
+            f"LOSAT {runtime['version']} gives other rows than {old.get('version')} for {name}, and the Session "
+            f"draws {', '.join(held)} from the old rows; save the Session again from a Web Generate"
+        )
 
 
 def _embed_reader_files(document: dict[str, Any], gallery_id: str) -> int:
@@ -1962,7 +2003,9 @@ def _refresh_one_session(
         _reopen_for_publication(session_path, session)
         _set_output_prefix(session, gallery_id)
         _store_written_file_metadata(session)
-        _search_stale_losat_results(session, staging_root, env=env)
+        # A declared command's LOSAT searches ran in this refresh, with the pinned LOSAT.
+        if not declared_command:
+            _search_stale_losat_results(session, staging_root, env=env)
         _write_staged_session(publication_input_path, _gallery_document(document, session, drawing_id))
         del session, document
         gc.collect()
