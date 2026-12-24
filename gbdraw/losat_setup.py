@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+from dataclasses import dataclass
 import hashlib
 from importlib import resources
 import json
@@ -18,23 +19,97 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from typing import IO, TYPE_CHECKING, cast
+from typing import IO, TYPE_CHECKING, TypedDict, cast
 from urllib.request import urlopen
 import zipfile
 
 from .exceptions import ValidationError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 
 RELEASE_URL = "https://github.com/satoshikawato/LOSAT/releases/download"
 TARGETS = {
     ("Linux", "x86_64"): "x86_64-unknown-linux-gnu",
+    ("Linux", "aarch64"): "aarch64-unknown-linux-gnu",
     ("Windows", "x86_64"): "x86_64-pc-windows-msvc",
     ("Darwin", "aarch64"): "aarch64-apple-darwin",
     ("Darwin", "x86_64"): "x86_64-apple-darwin",
 }
+RELEASE_METADATA = "RELEASE-METADATA.json"
+RELEASE_METADATA_SCHEMA = 2
+# Every native archive holds these files and the binary, each a regular file under the archive's root folder.
+ARCHIVE_DOCUMENTS = ("LICENSE", "README.md", RELEASE_METADATA, "THIRD_PARTY_LICENSES", "THIRD_PARTY_NOTICES")
+
+
+class ArtifactLock(TypedDict):
+    """One native archive of the pinned release, as ``gbdraw/data/losat-release.json`` records it."""
+
+    filename: str
+    sha256: str
+    size: int
+    binary: str
+    binary_sha256: str
+    binary_size: int
+
+
+class ReleaseLock(TypedDict):
+    """The packaged lock (``tools/lock_losat_release.py`` writes it); ``version`` is the one pinned LOSAT version."""
+
+    schema_version: int
+    version: str
+    candidate_sha: str | None
+    artifacts: dict[str, ArtifactLock]
+
+
+class InstallIdentity(ArtifactLock):
+    """One target's lock entry with its release identity; the cache's ``INSTALL.json`` equals it."""
+
+    version: str
+    target: str
+    candidate_sha: str
+    url: str
+
+
+class ReleaseArtifactMetadata(TypedDict):
+    kind: str
+    target: str
+    filename: str
+
+
+class ReleaseBinaryMetadata(TypedDict):
+    filename: str
+    sha256: str
+    size: int
+    version: str
+
+
+class ReleaseMetadata(TypedDict):
+    """The fields gbdraw reads from an archive's ``RELEASE-METADATA.json`` (schema 2)."""
+
+    schema_version: int
+    release: str
+    candidate_sha: str
+    artifact: ReleaseArtifactMetadata
+    binary: ReleaseBinaryMetadata
+
+
+@dataclass(frozen=True)
+class ReleaseArchive:
+    """A native archive whose members and metadata match one version and target; ``open_binary`` reads the binary."""
+
+    metadata: ReleaseMetadata
+    open_binary: Callable[[], IO[bytes]]
+
+
+def binary_name(target: str) -> str:
+    return "losat.exe" if target.endswith("windows-msvc") else "losat"
+
+
+def artifact_filename(version: str, target: str) -> str:
+    suffix = ".zip" if target.endswith("windows-msvc") else ".tar.gz"
+    return f"LOSAT-{version}-{target}{suffix}"
 
 
 def runtime_target() -> str:
@@ -45,7 +120,7 @@ def runtime_target() -> str:
     if target is None or struct.calcsize("P") != 8:
         raise ValidationError(
             f"Unsupported LOSAT platform: {platform.system()} / {platform.machine()}. "
-            "Supported: Linux x64 (glibc), Windows x64, macOS arm64 and x64 (64-bit Python)."
+            "Supported: Linux x64 and arm64 (glibc), Windows x64, macOS arm64 and x64 (64-bit Python)."
         )
     if platform.system() == "Linux":
         libc, version = platform.libc_ver()
@@ -54,31 +129,29 @@ def runtime_target() -> str:
     return target
 
 
-def read_release_lock() -> dict:
+def read_release_lock() -> ReleaseLock:
     try:
-        lock = json.loads(resources.files("gbdraw.data").joinpath("losat-release.json").read_text(encoding="utf-8"))
+        lock: ReleaseLock = json.loads(resources.files("gbdraw.data").joinpath("losat-release.json").read_text(encoding="utf-8"))
         validate_release_lock(lock)
         return lock
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise ValidationError(f"Invalid packaged LOSAT release lock: {exc}") from exc
 
 
-def validate_release_lock(lock: dict) -> None:
+def validate_release_lock(lock: ReleaseLock) -> None:
     """Shared schema boundary for the packaged lock and its release generator."""
-    if lock["schema_version"] != 1 or lock["version"] != "0.1.0":
+    if lock["schema_version"] != 1 or not re.fullmatch(r"\d+\.\d+\.\d+", lock["version"]):
         raise ValueError("unsupported schema or version")
     artifacts = lock["artifacts"]
     if not isinstance(artifacts, dict):
         raise ValueError("invalid artifacts")
     if not artifacts and lock["candidate_sha"] is None:
         return  # No public release has been verified yet.
-    if set(artifacts) != set(TARGETS.values()) or not re.fullmatch(r"[0-9a-f]{40}", lock["candidate_sha"]):
+    candidate_sha = lock["candidate_sha"]
+    if set(artifacts) != set(TARGETS.values()) or candidate_sha is None or not re.fullmatch(r"[0-9a-f]{40}", candidate_sha):
         raise ValueError("incomplete native release identity")
     for target, entry in artifacts.items():
-        binary = "LOSAT.exe" if target.endswith("windows-msvc") else "LOSAT"
-        suffix = ".zip" if binary.endswith(".exe") else ".tar.gz"
-        root = f"LOSAT-{lock['version']}-{target}"
-        if entry["filename"] != root + suffix or entry["binary"] != binary:
+        if entry["filename"] != artifact_filename(lock["version"], target) or entry["binary"] != binary_name(target):
             raise ValueError("invalid artifact name")
         for field in ("sha256", "binary_sha256"):
             if not re.fullmatch(r"[0-9a-f]{64}", entry[field]):
@@ -106,15 +179,17 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _identity(lock: dict, target: str) -> dict:
+def _identity(lock: ReleaseLock, target: str) -> InstallIdentity:
     entry = lock["artifacts"][target]
+    # validate_release_lock admits artifacts only with a candidate SHA.
+    candidate_sha = cast("str", lock["candidate_sha"])
     return {
-        "version": lock["version"], "target": target, "candidate_sha": lock["candidate_sha"],
+        "version": lock["version"], "target": target, "candidate_sha": candidate_sha,
         "url": f"{RELEASE_URL}/v{lock['version']}/{entry['filename']}", **entry,
     }
 
 
-def _verify_cache(directory: Path, identity: dict) -> Path | None:
+def _verify_cache(directory: Path, identity: InstallIdentity) -> Path | None:
     if not directory.exists() and not directory.is_symlink():
         return None
     try:
@@ -180,13 +255,23 @@ def _installation_lock(path: Path):
                 fcntl.flock(handle, fcntl.LOCK_UN)
 
 
-def _unpack_binary(archive: Path, destination: Path, identity: dict) -> None:
-    root = identity["filename"].removesuffix(".tar.gz").removesuffix(".zip")
-    expected = {f"{root}/{name}" for name in (identity["binary"], "LICENSE", "README.md", "RELEASE-METADATA.json")}
+@contextmanager
+def open_release_archive(archive: Path, version: str, target: str) -> Iterator[ReleaseArchive]:
+    """Open one native archive of ``version`` for ``target`` after checking it.
+
+    The archive must hold exactly :data:`ARCHIVE_DOCUMENTS` and the binary, all regular files under its root folder,
+    and its ``RELEASE-METADATA.json`` must name this release, target, archive and binary. The caller compares the
+    candidate SHA and the binary's hash with its own record. Nothing is extracted from the archive's paths,
+    permissions or links.
+    """
+    filename = artifact_filename(version, target)
+    root = filename.removesuffix(".tar.gz").removesuffix(".zip")
+    binary = binary_name(target)
+    expected = {f"{root}/{name}" for name in (binary, *ARCHIVE_DOCUMENTS)}
     handle: zipfile.ZipFile | tarfile.TarFile
     members: list[zipfile.ZipInfo] | list[tarfile.TarInfo]
     open_member: Callable[[str], IO[bytes]]
-    if archive.suffix == ".zip":
+    if filename.endswith(".zip"):
         handle = zipfile.ZipFile(archive)
         members = handle.infolist()
         names = [m.filename for m in members]
@@ -204,21 +289,31 @@ def _unpack_binary(archive: Path, destination: Path, identity: dict) -> None:
     with handle:
         if set(names) != expected or len(names) != len(expected) or not regular:
             raise ValueError("unexpected archive members or links")
-        binary_name = f"{root}/{identity['binary']}"
-        if sizes[binary_name] != identity["binary_size"]:
-            raise ValueError("unexpected binary size")
-        metadata_name = f"{root}/RELEASE-METADATA.json"
+        metadata_name = f"{root}/{RELEASE_METADATA}"
         if sizes[metadata_name] > 1024 * 1024:
             raise ValueError("oversized release metadata")
         with open_member(metadata_name) as source:
-            metadata = json.load(source)
+            metadata: ReleaseMetadata = json.load(source)
+        if (metadata["schema_version"] != RELEASE_METADATA_SCHEMA
+                or metadata["release"] != f"v{version}"
+                or metadata["artifact"]["kind"] != "native"
+                or metadata["artifact"]["target"] != target
+                or metadata["artifact"]["filename"] != filename
+                or metadata["binary"]["filename"] != binary
+                or metadata["binary"]["version"] != f"losat {version}"
+                or metadata["binary"]["size"] != sizes[f"{root}/{binary}"]):
+            raise ValueError("archive metadata differs from the release and its binary")
+        yield ReleaseArchive(metadata, lambda: open_member(f"{root}/{binary}"))
+
+
+def _unpack_binary(archive: Path, destination: Path, identity: InstallIdentity) -> None:
+    with open_release_archive(archive, identity["version"], identity["target"]) as release:
+        metadata = release.metadata
         if (metadata["candidate_sha"] != identity["candidate_sha"]
-                or metadata["release"] != f"v{identity['version']}"
-                or metadata["artifact"]["target"] != identity["target"]
-                or metadata["binary"]["sha256"] != identity["binary_sha256"]):
+                or metadata["binary"]["sha256"] != identity["binary_sha256"]
+                or metadata["binary"]["size"] != identity["binary_size"]):
             raise ValueError("archive metadata differs from the pinned release")
-        # Never extract paths, permissions or links from the archive.
-        with open_member(binary_name) as source, (destination / identity["binary"]).open("xb") as output:
+        with release.open_binary() as source, (destination / identity["binary"]).open("xb") as output:
             shutil.copyfileobj(source, output)
     (destination / identity["binary"]).chmod(0o755)
 
@@ -227,7 +322,9 @@ def setup_losat() -> Path:
     target = runtime_target()
     lock = read_release_lock()
     if not lock["artifacts"]:
-        raise ValidationError("LOSAT v0.1.0 has no verified public release lock yet. Use --losat_bin with an explicit executable.")
+        raise ValidationError(
+            f"LOSAT v{lock['version']} has no verified public release lock yet. Use --losat_bin with an explicit executable."
+        )
     identity = _identity(lock, target)
     parent = cache_root() / lock["version"]
     directory = parent / target

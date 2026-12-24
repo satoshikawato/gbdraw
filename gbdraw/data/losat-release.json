@@ -1,39 +1,47 @@
 {
   "artifacts": {
     "aarch64-apple-darwin": {
-      "binary": "LOSAT",
-      "binary_sha256": "c4bc01e12992021e8ff04e0193812980bd1324b1934fea1e364689da18d3872a",
-      "binary_size": 2320400,
-      "filename": "LOSAT-0.1.0-aarch64-apple-darwin.tar.gz",
-      "sha256": "cfcee5b17694c031b024fd2b345aa044e850aaf4c7cb41330371941f4478b213",
-      "size": 1128572
+      "binary": "losat",
+      "binary_sha256": "d055864730be1f6a9541994e5504dcdd4baa73070d60480a8f9bffeea308b49a",
+      "binary_size": 30286672,
+      "filename": "LOSAT-0.2.0-aarch64-apple-darwin.tar.gz",
+      "sha256": "07746d99360306c8f38245d9cd46bd984950c40776ea3f1f906cac950f9bbe22",
+      "size": 14100669
+    },
+    "aarch64-unknown-linux-gnu": {
+      "binary": "losat",
+      "binary_sha256": "1d6a1a5910d1efd2dabc840bfbaec0db3501c25e950af89db3e2bcfcf163c950",
+      "binary_size": 33606448,
+      "filename": "LOSAT-0.2.0-aarch64-unknown-linux-gnu.tar.gz",
+      "sha256": "f25a277774777e6e6d0b043aa2714f6561b7eb237769f2a5120d7ce35001816f",
+      "size": 14877870
     },
     "x86_64-apple-darwin": {
-      "binary": "LOSAT",
-      "binary_sha256": "6ca9d981986add31be5696b7b92e8a8123de9fdb600287cf1518b1b399362167",
-      "binary_size": 2842808,
-      "filename": "LOSAT-0.1.0-x86_64-apple-darwin.tar.gz",
-      "sha256": "840f1dd63f85075677c5da1388d87fcc7b96556087406e6579f04e2b837ed5c2",
-      "size": 1251392
+      "binary": "losat",
+      "binary_sha256": "bbb1afe4902282f0ea7528159a79c80962e06a08699598c260bc83ae5e969b96",
+      "binary_size": 39685368,
+      "filename": "LOSAT-0.2.0-x86_64-apple-darwin.tar.gz",
+      "sha256": "80590ab601aba7ddf589a13c7aa1b2d6f8f0cdcff7d6b18cdfc0be5f7c9b4c2a",
+      "size": 16468328
     },
     "x86_64-pc-windows-msvc": {
-      "binary": "LOSAT.exe",
-      "binary_sha256": "7d9d8a610562dcf938f50b51bdbb67c991624281f08315547b0349d636b938ec",
-      "binary_size": 2496512,
-      "filename": "LOSAT-0.1.0-x86_64-pc-windows-msvc.zip",
-      "sha256": "049b69f18f0e471b9d460f0769698999b03a3765107c600c59d608edb2d7baa5",
-      "size": 1109931
+      "binary": "losat.exe",
+      "binary_sha256": "8f33eaaa5b39cf86ee187270e057009ef2348a0649567b8631a26b09d4386124",
+      "binary_size": 36741120,
+      "filename": "LOSAT-0.2.0-x86_64-pc-windows-msvc.zip",
+      "sha256": "f50ef82d8f7fff1d198b429a9d9af8a56808ac846e2d6a299b1f0ce301bb40a1",
+      "size": 15432783
     },
     "x86_64-unknown-linux-gnu": {
-      "binary": "LOSAT",
-      "binary_sha256": "fb01e0f6561a57f58772d154d68a4a190626c3029186995db353ef7486cb4fb4",
-      "binary_size": 3119432,
-      "filename": "LOSAT-0.1.0-x86_64-unknown-linux-gnu.tar.gz",
-      "sha256": "4e8416e4928cfe486d9563185af22e95b5d9db87a3a6650669925d68a60c0e3d",
-      "size": 1310242
+      "binary": "losat",
+      "binary_sha256": "f637ef0afb78e89e69f95a98138c10fda3e573bae40571e989bac2ca324c7da9",
+      "binary_size": 42926912,
+      "filename": "LOSAT-0.2.0-x86_64-unknown-linux-gnu.tar.gz",
+      "sha256": "b64660bd861a9a8476fd6f84dcdd1e4f850fddf696c6a1412d62170f19c8092f",
+      "size": 17034783
     }
   },
-  "candidate_sha": "6bfb1b09b6cb9451fa771e687c82cbb860e8c779",
+  "candidate_sha": "51cf52336a9fa553bf4d92ef23f6cec1701364ce",
   "schema_version": 1,
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

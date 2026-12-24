@@ -388,7 +388,7 @@ def _ring_search_spaces(
     comparison_files: Sequence[ComparisonGenome],
 ) -> tuple[int | None, ...]:
     """Each ring search's ``-searchsp`` (:func:`ring_search_spaces`), with the warning of each ring searched per file
-    logged once. A runtime without ``-searchsp`` (LOSAT v0.1.0) searches as before, with a warning."""
+    logged once. A runtime without ``-searchsp`` (an older LOSAT such as v0.1.0) searches as before, with a warning."""
 
     scales = ring_search_spaces(
         search.program,
