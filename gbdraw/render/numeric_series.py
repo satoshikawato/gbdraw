@@ -101,13 +101,18 @@ class NumericSeriesPlot:
     @property
     def draws(self) -> bool:
         """Whether the track paints anything. It paints nothing without samples, and a deviation series whose
-        windows all lie on its baseline (one value in every window, OV-4256) paints only its baseline, which shows
-        only with a stroke that shows (``circular_series_ink``)."""
+        windows all lie on its baseline paints only its baseline, which shows only with a stroke that shows. Its
+        own windows decide: on a circle whose records share one baseline and scale (One circle, OV-4408), a record
+        whose windows all hold the circle's mean draws nothing though the others draw (OV-4256, PD-OI-2266)."""
 
         if self.samples is None:
             return False
         scale = self.samples.deviation
-        return scale is None or scale.max_diff > 0 or stroke_pad_px(self.paint.stroke, self.paint.stroke_width) > 0
+        if scale is None or stroke_pad_px(self.paint.stroke, self.paint.stroke_width) > 0:
+            return True
+        values = self.samples.values
+        # A window without a value lies on the baseline.
+        return bool((values.notna() & (values != scale.centre)).any())
 
 
 def gc_content_band_frame(config: GcContentConfigurator) -> SeriesBandFrame | None:
