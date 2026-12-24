@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from gbdraw.losat_setup import read_release_lock
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _SPEC = importlib.util.spec_from_file_location(
     "record_losat_wasm_build", REPO_ROOT / "tools" / "record_losat_wasm_build.py"
@@ -75,11 +77,21 @@ def test_the_check_refuses_a_stored_file_that_expands_past_the_recorded_size(tmp
     assert build_tool.check(wasm_dir, module) == [f"losat.wasm.gz is not a gzip file of at most {size} bytes"]
 
 
-def test_the_stored_files_are_reproducible_gzip_of_the_modules() -> None:
-    # Level 9 and mtime 0: recording the same module again gives the same stored bytes.
+def test_only_the_stored_gzip_files_are_shipped() -> None:
+    # The stored bytes are pinned by the manifest's sha256 (``check``), not by recompressing here: another zlib
+    # (zlib-ng) writes other deflate bytes for the same module.
     for name in build_tool.ARTIFACTS:
-        assert build_tool.compress(_module(name)) == (build_tool.WASM_DIR / _stored_name(name)).read_bytes()
+        assert (build_tool.WASM_DIR / _stored_name(name)).is_file()
         assert not (build_tool.WASM_DIR / name).exists()
+
+
+def test_the_web_build_is_the_losat_release_the_command_line_installs() -> None:
+    # The LOSAT commit and version are held twice: the release lock (``gbdraw setup-losat``, written by
+    # tools/lock_losat_release.py) and the Web build record (written by this tool). A pin that bumps one record only
+    # would run two LOSATs.
+    lock = read_release_lock()
+    manifest = build_tool.read_manifest()
+    assert (manifest["commit"], manifest["cargoVersion"]) == (lock["candidate_sha"], lock["version"])
 
 
 def test_the_generated_module_follows_the_manifest(tmp_path: Path) -> None:

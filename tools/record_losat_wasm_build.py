@@ -161,7 +161,9 @@ def _digest(data: bytes) -> str:
 
 
 def compress(module: bytes) -> bytes:
-    """The stored file of ``module``: gzip at level 9 with mtime 0, so the same module gives the same bytes."""
+    """The stored file of ``module``: gzip at level 9 with mtime 0, so the same module gives the same bytes with the
+    same zlib (another deflate implementation, such as zlib-ng, writes other bytes; the manifest's sha256 of the
+    stored file pins the committed ones)."""
 
     return gzip.compress(module, compresslevel=9, mtime=0)
 
@@ -383,6 +385,13 @@ def record(losat_src: Path, target_dir: Path) -> BuildManifest:
     return manifest
 
 
+def read_manifest(wasm_dir: Path = WASM_DIR) -> BuildManifest:
+    """The build record ``record`` writes in ``wasm_dir``."""
+
+    manifest: BuildManifest = json.loads((wasm_dir / MANIFEST_PATH.name).read_text(encoding="utf-8"))
+    return manifest
+
+
 def check(wasm_dir: Path = WASM_DIR, module_path: Path = MODULE_PATH, guard_copy: Path = GUARD_TOOL_COPY) -> list[str]:
     """The differences between the stored files, the modules they expand to, the copied guard, the generated module
     and the manifest.
@@ -391,7 +400,7 @@ def check(wasm_dir: Path = WASM_DIR, module_path: Path = MODULE_PATH, guard_copy
     the code): the record in the file's custom section alone proves nothing (OV-2441).
     """
 
-    manifest: BuildManifest = json.loads((wasm_dir / MANIFEST_PATH.name).read_text(encoding="utf-8"))
+    manifest = read_manifest(wasm_dir)
     problems = []
     if sorted(manifest["files"]) != sorted(ARTIFACTS):
         problems.append(f"the manifest lists {sorted(manifest['files'])}, expected {sorted(ARTIFACTS)}")
