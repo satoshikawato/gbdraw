@@ -2358,6 +2358,15 @@ _REGION_CASES = {
                               (2140, 2160, "A long region label here1", {"label_offset": 6}),
                               (2120, 2140, "Region B with a very long label2", {"label_offset": 0}),
                               (2320, 2340, "Rc3", {"label_offset": 6})), 10.0),
+    # Five region labels around 550-980 over three feature labels; the request of the fourth placed moves two feature
+    # labels to new rows, where the first and third placed labels stand over the lower new row.
+    "new_row_under_region": (((525, 540, "cytochrome b 0", 1), (1075, 1090, "cytochrome b 1", 1),
+                              (1750, 1765, "cytochrome b 2", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                             ((960, 980, "Region B with a very long label0", {"label_offset": 24}),
+                              (550, 570, "A long region label here1", {"label_offset": 45}),
+                              (570, 590, "Region B with a very long label2", {"label_offset": 45}),
+                              (840, 860, "Region B with a very long label3", {"label_offset": 12}),
+                              (820, 840, "Rc4", {"label_offset": 6})), 10.0),
 }
 
 
@@ -2791,6 +2800,26 @@ def test_a_request_meets_a_feature_label_another_request_moved_in_the_row_it_ask
     assert proposals[-1][(0, 1)] == [8]
     view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
     assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(412.017, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_feature_label_a_request_moves_to_a_new_row_lands_clear_of_the_region_labels_placed_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The request of "Region B with a very long label3" moves "cytochrome b 1" and "cytochrome b 0" to new rows. In
+    the lower new row, "cytochrome b 0" would stand under "A long region label here1" and "Region B with a very long
+    label2", which the next figure keeps in place, and that figure would move it back under the requesting label
+    (four region label overlaps drawn, warned, at 249.2988). Measured where it lands there, it goes one row further
+    up: the first try asks for rows 2 and 3, and the next figure clears every region label at the same height."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    proposals = _proposed_rows(monkeypatch)
+    drawing, messages = _region_case("new_row_under_region", style=RegionAnnotationStyle())
+
+    assert proposals == [{(0, 1): [2], (0, 0): [3]}]
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(249.2988, abs=0.01)
     assert messages == [] and label_fit_report(drawing) is None
 
 

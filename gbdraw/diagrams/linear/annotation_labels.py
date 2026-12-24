@@ -645,7 +645,9 @@ def _another_row(
     text either (the packer's keep-clear rule, OV-1436). A move to a new row, and with ``past_requests`` every
     move (those of a request, which moves the label from the place the next assembly draws it at), is also
     counted in the next assembly's view, as a region label's move passes the places proposed before it: two
-    requests never put two feature labels over each other."""
+    requests never put two feature labels over each other. A new row's room is made by the next assembly's plan,
+    which keeps the region labels placed before where they are (``obstacles``): a move to a new row puts the
+    letters under none of them that they are not under already, else the label goes on to the next new row."""
 
     labels, proposed = views
     label = (proposed if past_requests else labels)[owner[2]]
@@ -660,6 +662,8 @@ def _another_row(
     others = [*(item for item in obstacles if item.owner != owner), *record.inks]
     before_boxes = [item for item in obstacles if item.owner == owner]
     before = _owners_met(before_boxes, owner, others)
+    regions = [item for item in others if item.owner[1] == "region"]
+    under = _owners_met([item for item in before_boxes if not item.leader], owner, regions)
     drawn = [(labels, record.label_fit(labels))]
     asked = [(proposed, record.label_fit(proposed))] if record.requested else []
     for row in [*rows, *(row for row in range(top + 1, beyond + 2) if row != current and new_rows)]:
@@ -668,8 +672,11 @@ def _another_row(
             moved, owner, record.origin_y, label_style=record.label_style
         )
         room = row > top
-        # A new row is placed by the next assembly, whose plan makes its room: that one checks it.
+        # A new row is placed by the next assembly, whose plan makes its room there and keeps the region labels
+        # placed before in place: only the letters' place under those is checked here.
         if not room and (boxes[0].box.intersects(region, gap) or not _owners_met(boxes, owner, others) <= before):
+            continue
+        if room and not _owners_met([item for item in boxes if not item.leader], owner, regions) <= under:
             continue
         if any(_fit_grows(record, view, fit, owner[2], moved) for view, fit in [*drawn, *(asked if room or past_requests else [])]):
             continue
