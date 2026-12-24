@@ -16,9 +16,9 @@ import math
 import re
 import warnings
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Literal, Mapping, NamedTuple, Sequence, TypeAlias, TypeVar, cast
+from typing import TYPE_CHECKING, Literal, Mapping, NamedTuple, Sequence, TypeAlias, TypeVar, cast, overload
 
 from Bio.SeqRecord import SeqRecord
 from pandas import DataFrame
@@ -60,13 +60,13 @@ from gbdraw.analysis.depth import check_depth_range, depth_df as build_depth_df
 from gbdraw.analysis.depth_tracks import (
     DepthTrackData,
     DepthTrackSpec,
+    ResolvedDepthTracks,
     build_depth_track_dataframes,
+    depth_track_cells,
     depth_track_count,
-    depth_track_data_count,
     depth_track_indices,
     freeze_depth_tracks,
     index_depth_track_row,
-    normalize_depth_tracks,
     representative_depth_tracks,
     thaw_depth_tracks,
 )
@@ -90,6 +90,7 @@ from gbdraw.analysis.protein_hsp_bands import LosatpMatchExtent
 from gbdraw.analysis.skew import shared_deviation_spreads, skew_df
 from gbdraw.annotations import (
     ResolvedAnnotationBundle,
+    annotation_track_params_from_mapping,
     read_annotation_options,
     resolve_annotations,
 )
@@ -187,7 +188,9 @@ from gbdraw.io.colors import (
     COLOR_TABLE_COLOR_FORMS,
     check_user_color,
     is_color_table_color,
+    browser_color_spelling,
     merge_default_colors,
+    named_color_hex,
     read_default_color_overrides,
     read_color_table,
 )
@@ -339,6 +342,8 @@ from gbdraw.diagrams.feature_density import (
     feature_density_legend,
     feature_density_record_layers,
 )
+from gbdraw.tracks.circular import _internal_circular_track_slot
+from gbdraw.tracks.linear import absent_linear_track_slot
 from gbdraw.tracks.parsing import (
     feature_density_slot_id,
     with_feature_density_slots,
@@ -362,6 +367,8 @@ DEFAULT_SELECTED_FEATURES = DEFAULT_FEATURE_TYPES
 
 logger = logging.getLogger(__name__)
 _RecordValue = TypeVar("_RecordValue")
+# A track slot of either mode, in a stack whose Depth slots ``_stack_without_depth_cells`` may hide.
+_DepthStackSlot = TypeVar("_DepthStackSlot", CircularTrackSlot, LinearTrackSlot)
 
 
 @dataclass(frozen=True)
@@ -978,15 +985,6 @@ def _resolve_depth_window_step(
 
 
 
-def _depth_track_count_for_render(
-    record_depth_tracks: Sequence[Sequence[DepthTrackSpec]] | None,
-    precomputed_depth_tracks: Sequence[DepthTrackData] | None,
-) -> int:
-    if precomputed_depth_tracks:
-        return depth_track_data_count([precomputed_depth_tracks])
-    return depth_track_count(record_depth_tracks)
-
-
 def _with_circular_density_slots(
     slots: list[CircularTrackSlot] | None,
     inputs: CircularAssemblyInputs,
@@ -1046,41 +1044,77 @@ def _default_circular_depth_slots_if_needed(
     )
 
 
+def _depth_slot_track_index(slot: CircularTrackSlot | LinearTrackSlot) -> int:
+    """The logical depth track a depth slot draws (its ``track_index``, 0 when unset)."""
+
+    raw_index = (slot.params or {}).get("track_index", 0)
+    try:
+        return parse_nonnegative_integer(raw_index, field_name=f"Depth slot '{slot.id}' track_index")
+    except (TypeError, ValueError) as exc:
+        raise ValidationError(f"Depth slot '{slot.id}' has invalid track_index={raw_index!r}.") from exc
+
+
+def _stack_without_depth_cells(
+    slots: Sequence[_DepthStackSlot], drawn_indices: Collection[int], depth_track_count_value: int
+) -> list[_DepthStackSlot]:
+    """The stack of a Circular or Linear figure whose records have no cell of some depth tracks (``drawn_indices`` are
+    those they have): each depth slot of such a track is turned off and marked absent for want of data, so it draws
+    nothing and takes no room; the figure draws what it draws with no input for that track. The annotation slots
+    anchored on a hidden slot follow it (``_slot_beside_hidden_slots``). A slot naming no track of the input
+    (``depth_track_count_value``, ``DepthTrackCells.track_count``) is refused."""
+
+    _validate_depth_track_indices(slots, depth_track_count_value=max(1, depth_track_count_value))
+    hidden_ids = {
+        str(slot.id)
+        for slot in slots
+        if slot.enabled and str(slot.renderer) == "depth" and _depth_slot_track_index(slot) not in drawn_indices
+    }
+    return [_slot_beside_hidden_slots(slot, hidden_ids) for slot in slots]
+
+
+def _slot_beside_hidden_slots(slot: _DepthStackSlot, hidden_ids: Collection[str]) -> _DepthStackSlot:
+    """``slot`` in a stack whose slots ``hidden_ids`` draw nothing for want of data: turned off and marked absent for
+    want of data when it is one of them, so a ``to_slot`` may still name it and the span covers its anchor alone
+    (``validate_overlay_annotation_anchors``); turned off when it is an annotation slot anchored on one (it has
+    nothing to draw on). A slot turned off by its input stays as it is, so an annotation slot that names it is still
+    refused."""
+
+    if str(slot.id) in hidden_ids:
+        return _absent_for_want_of_data(slot)
+    if not hidden_ids or not slot.enabled or str(slot.renderer) != "annotations":
+        return slot
+    if annotation_track_params_from_mapping(slot.params).anchor_slot in hidden_ids:
+        return replace(slot, enabled=False)
+    return slot
+
+
+@overload
+def _absent_for_want_of_data(slot: CircularTrackSlot) -> CircularTrackSlot: ...
+@overload
+def _absent_for_want_of_data(slot: LinearTrackSlot) -> LinearTrackSlot: ...
+def _absent_for_want_of_data(slot: CircularTrackSlot | LinearTrackSlot) -> CircularTrackSlot | LinearTrackSlot:
+    """``slot`` turned off and marked absent for want of data, in its mode's slot type."""
+
+    if isinstance(slot, CircularTrackSlot):
+        return _internal_circular_track_slot(replace(slot, enabled=False), absent_for_want_of_data=True)
+    return absent_linear_track_slot(slot)
+
+
 def _validate_depth_track_indices(
     slots: Sequence[CircularTrackSlot | LinearTrackSlot] | None,
     *,
     depth_track_count_value: int,
-    available_indices: Sequence[int] | None = None,
 ) -> None:
     if not slots:
         return
-    available_index_set = set(available_indices) if available_indices is not None else None
     for slot in slots:
         if not slot.enabled or str(slot.renderer) != "depth":
             continue
-        raw_index = (slot.params or {}).get("track_index", 0)
-        try:
-            track_index = parse_nonnegative_integer(
-                raw_index,
-                field_name=f"Depth slot '{slot.id}' track_index",
-            )
-        except (TypeError, ValueError) as exc:
-            raise ValidationError(
-                f"Depth slot '{slot.id}' has invalid track_index={raw_index!r}."
-            ) from exc
-        if (
-            track_index < 0
-            or track_index >= depth_track_count_value
-            or (available_index_set is not None and track_index not in available_index_set)
-        ):
-            available_text = (
-                f"; globally available logical indices: {', '.join(map(str, sorted(available_index_set))) or 'none'}"
-                if available_index_set is not None
-                else ""
-            )
+        track_index = _depth_slot_track_index(slot)
+        if track_index < 0 or track_index >= depth_track_count_value:
             raise ValidationError(
                 f"Depth slot '{slot.id}' track_index={track_index} is outside the available "
-                f"depth track range 0..{max(0, depth_track_count_value - 1)}{available_text}."
+                f"depth track range 0..{max(0, depth_track_count_value - 1)}."
             )
 
 
@@ -1796,12 +1830,14 @@ def _scale_circular_cfg(cfg: GbdrawConfig, *, scale: float) -> GbdrawConfig:
     return replace(cfg, canvas=scaled_canvas)
 
 
-def _check_default_colors(table: DataFrame) -> None:
-    """Check every color of the default colors once, whether it came from a file or a DataFrame.
+def _check_default_colors(table: DataFrame | None) -> None:
+    """Check every color of the default colors a user gave once, whether it came from a file or a DataFrame.
 
-    They are named by feature type (their rows merge the palette with the user's file).
+    They are named by feature type.
     """
 
+    if table is None:
+        return
     for feature_type, color in zip(table["feature_type"], table["color"]):
         check_user_color(
             color,
@@ -1843,18 +1879,33 @@ def resolve_default_colors(
 ) -> tuple[DataFrame, dict[str, str]]:
     """Return the default-color table and its map.
 
-    A given table is used as it is; otherwise the packaged palette with the
-    override rows applied. The ``default_colors`` render stage owns this, so
+    A given table, otherwise the packaged palette with the override rows
+    applied, with one row per feature type: a repeated feature type takes its
+    last row in every mode, as the Web import keeps it (``resolve_feature_inputs``
+    checks every row before). The ``default_colors`` render stage owns this, so
     the table's key names the overrides, the palette and ``load_comparison``.
     """
 
     if default_colors is None:
-        default_colors = merge_default_colors(
-            overrides,
-            palette=palette or "default",
-            load_comparison=load_comparison,
-        )
+        default_colors = merge_default_colors(overrides, palette=palette or "default")
+    default_colors = default_colors.drop_duplicates("feature_type", keep="last")
+    default_colors = default_colors.assign(
+        color=default_colors["color"].map(lambda color: _drawn_default_color(color, load_comparison=load_comparison))
+    )
     return default_colors, build_default_color_map(default_colors)
+
+
+def _drawn_default_color(color: object, *, load_comparison: bool) -> object:
+    """A default color as gbdraw draws it, for every default colors table (a file, overrides, or a table of the
+    Python API): the spelling a browser draws (``browser_color_spelling``) and, with a comparison, a color name's hex
+    code, which a comparison gradient reads (``interpolate_default_colors`` names any other gradient color that is no
+    hex code by its feature type). The check refuses a value that is no string.
+    """
+
+    if not isinstance(color, str):
+        return color
+    spelled = browser_color_spelling(color)
+    return (named_color_hex(spelled) if load_comparison else None) or spelled
 
 
 def resolve_feature_inputs(
@@ -1873,6 +1924,9 @@ def resolve_feature_inputs(
     visibility rules from the visibility table. Errors come in that order.
     """
 
+    # Every row a user gave, before a repeated feature type keeps its last row; the
+    # packaged palettes pass (tests/test_user_colors.py).
+    _check_default_colors(default_colors if default_colors is not None else default_color_overrides)
     default_colors, default_color_map = render_stage(
         "default_colors",
         resolve_default_colors,
@@ -1882,7 +1936,6 @@ def resolve_feature_inputs(
         load_comparison_colors,
     )
     _check_color_table_colors(color_table)
-    _check_default_colors(default_colors)
     specific_color_rules = render_stage("color_rules", build_specific_color_rules, color_table)
     return ResolvedFeatureInputs(
         color_table=color_table,
@@ -2261,14 +2314,15 @@ def _assembly_depth_tracks(
     inputs: DiagramAssemblyInputs,
     *,
     depth_track_heights: Sequence[float | str | None] | None,
-) -> list[list[DepthTrackSpec]] | None:
-    """The depth tracks of ``records``, record by record: as the planner resolved them, else from the depth inputs.
+) -> ResolvedDepthTracks | None:
+    """The depth tracks of ``records``, record by record, and the input's Depth track count: as the planner resolved
+    them, else from the depth inputs.
 
     Linear diagrams take the track heights; Circular diagrams size depth tracks by their slots and pass None.
     """
 
-    return thaw_depth_tracks(inputs._resolved_depth_tracks) or normalize_depth_tracks(
-        records, inputs, depth_track_heights=depth_track_heights
+    return inputs._resolved_depth_tracks or freeze_depth_tracks(
+        depth_track_cells(records, inputs, depth_track_heights=depth_track_heights)
     )
 
 
@@ -2629,25 +2683,27 @@ def _with_pairwise_match_style(cfg: GbdrawConfig, pairwise_match_style: str) -> 
 def _linear_tracks(cfg: GbdrawConfig, records: Sequence[SeqRecord], inputs: LinearAssemblyInputs) -> _LinearTracks:
     """The depth tracks and track slots of a Linear assembly; the slots, else the depth input, set the show flags."""
 
-    record_depth_tracks = _assembly_depth_tracks(records, inputs, depth_track_heights=inputs.depth_track_heights)
+    resolved_depth_tracks = _assembly_depth_tracks(records, inputs, depth_track_heights=inputs.depth_track_heights)
+    record_depth_tracks = thaw_depth_tracks(resolved_depth_tracks)
     parsed_linear_track_slots = _parse_linear_track_slot_inputs(inputs.linear_track_slots)
     resolved_linear_track_axis_index = _validate_linear_track_axis_index(
         inputs.linear_track_axis_index,
         parsed_linear_track_slots,
     )
-    available_depth_track_count = depth_track_count(record_depth_tracks)
     if parsed_linear_track_slots is not None:
         show_depth = _slots_have_renderer(parsed_linear_track_slots, "depth")
         show_gc = _slots_have_renderer(parsed_linear_track_slots, "dinucleotide_content")
         show_skew = _slots_have_renderer(parsed_linear_track_slots, "dinucleotide_skew")
-        if show_depth and record_depth_tracks is None:
-            raise ValidationError("A linear depth track slot requires a depth_table, depth_file, or depth_track input.")
         if show_depth:
-            _validate_depth_track_indices(
-                parsed_linear_track_slots,
-                depth_track_count_value=max(1, available_depth_track_count),
-                available_indices=depth_track_indices(record_depth_tracks),
+            if resolved_depth_tracks is None:
+                raise ValidationError(
+                    "A linear depth track slot requires a depth_table, depth_file, or depth_track input."
+                )
+            # The input's Depth tracks, as in Circular: a slot of a track no drawn record has rows of draws nothing.
+            parsed_linear_track_slots = _stack_without_depth_cells(
+                parsed_linear_track_slots, depth_track_indices(record_depth_tracks), resolved_depth_tracks.track_count
             )
+            show_depth = _slots_have_renderer(parsed_linear_track_slots, "depth")
         cfg = replace(
             cfg,
             canvas=replace(
@@ -3040,16 +3096,18 @@ def _circular_tracks(
     inputs: CircularAssemblyInputs,
     record_depth_tracks: Sequence[Sequence[DepthTrackSpec]] | None,
     precomputed_depth_tracks: Sequence[DepthTrackData] | None = None,
-    precomputed_depth_track_count: int | None = None,
     *,
+    depth_track_count_value: int,
     missing_depth_message: str,
 ) -> tuple[GbdrawConfig, _CircularTracks]:
     """The track stack of one Circular record or of every record of a Multi-Record Canvas; explicit slots override
     the show flags the canvas sizes by.
 
-    A single record passes the depth data and track count its record context carries (``precomputed_*``: a canvas
-    sets both for its records, a typed request sets the track count); the canvas passes none. A depth slot without
-    depth input is refused with ``missing_depth_message``, which names the depth inputs of the caller.
+    ``depth_track_count_value`` is the input's Depth track count (``DepthTrackCells.track_count``), whichever records
+    hold rows of each track: the stack has a slot for each, and a track no record here has rows of draws nothing
+    (``_stack_without_depth_cells``). A single record of a canvas passes the depth data its record context carries
+    (``precomputed_depth_tracks``). A depth slot without depth input is refused with ``missing_depth_message``, which
+    names the depth inputs of the caller.
     """
 
     parsed_circular_track_slots = _parse_circular_track_slot_inputs(inputs.circular_track_slots)
@@ -3065,18 +3123,26 @@ def _circular_tracks(
     depth_input = record_depth_tracks is not None or precomputed_depth_tracks is not None
     if parsed_circular_track_slots is not None and show_depth and not depth_input:
         raise ValidationError(missing_depth_message)
-    available_depth_track_count = _depth_track_count_for_render(record_depth_tracks, precomputed_depth_tracks)
-    if precomputed_depth_track_count is not None:
-        available_depth_track_count = int(precomputed_depth_track_count)
     parsed_circular_track_slots = _default_circular_depth_slots_if_needed(
         parsed_circular_track_slots=parsed_circular_track_slots,
         show_depth=bool(show_depth and depth_input),
-        depth_track_count_value=available_depth_track_count,
+        depth_track_count_value=depth_track_count_value,
         show_ticks=bool(cfg.objects.scale.show),
         show_gc=bool(show_gc),
         show_skew=bool(show_skew),
         dinucleotide=inputs.dinucleotide,
     )
+    if depth_input:
+        drawn_depth_indices = set(depth_track_indices(record_depth_tracks)).union(
+            depth_track_indices(None if precomputed_depth_tracks is None else [precomputed_depth_tracks])
+        )
+        if parsed_circular_track_slots is not None:
+            parsed_circular_track_slots = _stack_without_depth_cells(
+                parsed_circular_track_slots, drawn_depth_indices, depth_track_count_value
+            )
+            show_depth = _slots_have_renderer(parsed_circular_track_slots, "depth")
+        else:
+            show_depth = bool(show_depth and drawn_depth_indices)
     canvas_cfg = replace(
         cfg.canvas,
         show_depth=bool(show_depth and depth_input),
@@ -3085,19 +3151,21 @@ def _circular_tracks(
     )
     return replace(cfg, canvas=canvas_cfg), _CircularTracks(
         parsed_circular_track_slots, implicit_track_stack, circular_track_axis_index, show_depth, show_gc, show_skew,
-        available_depth_track_count,
+        depth_track_count_value,
     )
 
 
 class _CheckedCircularRecord(NamedTuple):
     """The checked inputs of one Circular record: its config, whose depth flag the depth input sets, its context,
-    comparison thresholds, resolved feature inputs, and depth tracks."""
+    comparison thresholds, resolved feature inputs, depth tracks, and the input's Depth track count (0 without depth
+    input)."""
 
     cfg: GbdrawConfig
     context: CircularRecordContext
     thresholds: ComparisonThresholds
     features: ResolvedFeatureInputs
     depth_tracks: list[list[DepthTrackSpec]] | None
+    depth_track_count: int
 
 
 class _CircularRecordTitle(NamedTuple):
@@ -3163,11 +3231,22 @@ def _checked_circular_record(
     resolved_feature_inputs = _assembly_feature_inputs(inputs, load_comparison_colors=False)
 
     cfg = _apply_circular_plot_title_font_size_override(cfg=cfg, plot_title_font_size=inputs.plot_title_font_size)
-    record_depth_tracks = (
-        [list(context.precomputed_depth_track_specs)]
+    # A batch item or a canvas record has its cells, and the input's Depth track count, from its record context.
+    resolved = (
+        None
         if context.precomputed_depth_track_specs is not None
         # depth_tables and depth_files are refused above, so None here.
         else _assembly_depth_tracks([gb_record], inputs, depth_track_heights=None)
+    )
+    record_depth_tracks = (
+        [list(context.precomputed_depth_track_specs)]
+        if context.precomputed_depth_track_specs is not None
+        else thaw_depth_tracks(resolved)
+    )
+    depth_track_count_value = (
+        context.precomputed_depth_track_count
+        if context.precomputed_depth_track_count is not None
+        else 0 if resolved is None else resolved.track_count
     )
     show_depth_from_input = record_depth_tracks is not None or context.precomputed_depth_tracks is not None
     if cfg.canvas.show_depth and not show_depth_from_input:
@@ -3175,7 +3254,9 @@ def _checked_circular_record(
     if show_depth_from_input != bool(cfg.canvas.show_depth):
         cfg = replace(cfg, canvas=replace(cfg.canvas, show_depth=show_depth_from_input))
     _validate_track_configs(cfg)
-    return _CheckedCircularRecord(cfg, context, thresholds, resolved_feature_inputs, record_depth_tracks)
+    return _CheckedCircularRecord(
+        cfg, context, thresholds, resolved_feature_inputs, record_depth_tracks, depth_track_count_value
+    )
 
 
 def _circular_record_title(inputs: CircularAssemblyInputs, context: CircularRecordContext) -> _CircularRecordTitle:
@@ -3212,7 +3293,7 @@ def _circular_record_stack(
         inputs,
         checked.depth_tracks,
         context.precomputed_depth_tracks,
-        context.precomputed_depth_track_count,
+        depth_track_count_value=checked.depth_track_count,
         missing_depth_message="A circular depth track slot requires a depth_table, depth_file, or depth_track input.",
     )
     density_tracks = _circular_figure_density_tracks(gb_record, inputs, context)
@@ -3342,15 +3423,6 @@ def _circular_record_frames(
             )[0]
     resolved_depth_track_zero = index_depth_track_row(resolved_depth_tracks).get(0)
     resolved_depth_df = resolved_depth_track_zero.df if resolved_depth_track_zero is not None else None
-    _validate_depth_track_indices(
-        tracks.slots,
-        depth_track_count_value=max(1, tracks.available_depth_track_count),
-        available_indices=(
-            None
-            if context.precomputed_depth_track_count is not None
-            else depth_track_indices([resolved_depth_tracks])
-        ),
-    )
     return _CircularRecordFrames(
         record_transform, gc_df, dinucleotide_dataframes, one_circle, resolved_depth_tracks, resolved_depth_df
     )
@@ -3509,7 +3581,7 @@ def _canvas_legend_table_and_ring_names(
             depth_config=depth_config,
             depth_df=legend_depth_track_zero.df if legend_depth_track_zero is not None else None,
             depth_tracks=legend_depth_tracks,
-            depth_track_count_value=depth_track_data_count(record_depth_tracks),
+            depth_track_count_value=available_depth_track_count,
             slots=circular_legend_slot_sources(legend_slots, tracks.circular_track_axis_index),
             annotations=legend_annotations,
             conservation_legend=conservation_legend,
@@ -3674,6 +3746,8 @@ class _CircularGridRecords(NamedTuple):
     ordered_indices: list[int]
     row_counts: list[int]
     depth_tracks: list[list[DepthTrackSpec]] | None
+    # The input's Depth track count (``DepthTrackCells.track_count``); 0 without depth input.
+    depth_track_count: int
     record_features: tuple[ResolvedRecordFeatureInputs, ...]
     transforms: list[RecordDisplayTransform] | None
     presentations: list[RecordPresentation] | None
@@ -3743,7 +3817,8 @@ def _circular_grid_records(
     """The records in the drawn order with their depth tracks; the depth input sets the config's depth flag."""
 
     records = list(records)
-    record_depth_tracks = _assembly_depth_tracks(records, inputs, depth_track_heights=None)
+    resolved_depth_tracks = _assembly_depth_tracks(records, inputs, depth_track_heights=None)
+    record_depth_tracks = thaw_depth_tracks(resolved_depth_tracks)
     if cfg.canvas.show_depth and record_depth_tracks is None:
         raise ValidationError("show_depth requires depth_tables, depth_files, or depth_track input.")
     show_depth_from_input = record_depth_tracks is not None
@@ -3756,6 +3831,7 @@ def _circular_grid_records(
         ordered_indices,
         row_counts,
         _in_drawn_order(record_depth_tracks, ordered_indices),
+        0 if resolved_depth_tracks is None else resolved_depth_tracks.track_count,
         tuple(_in_drawn_order(inputs._resolved_record_features or None, ordered_indices) or ()),
         _in_drawn_order(record_transforms, ordered_indices),
         _in_drawn_order(record_presentations, ordered_indices),
@@ -3804,12 +3880,12 @@ def _circular_grid_depth_data(
     inputs: CircularAssemblyInputs,
     profile: CircularRenderProfile,
     records: _CircularGridRecords,
-    slots: Sequence[CircularTrackSlot] | None,
 ) -> list[list[DepthTrackData]] | None:
     """Each record's depth track data at its own window and step.
 
     None means no depth input at all; [] means depth input without a cell
-    for that record, which still reserves the record's depth slot.
+    for that record, whose own assembly hides its depth slots
+    (``_stack_without_depth_cells``).
     """
 
     record_depth_track_data: list[list[DepthTrackData]] | None = (
@@ -3838,11 +3914,6 @@ def _circular_grid_depth_data(
             base_config=base_depth_config,
             depth_df_builder=build_depth_df,
             window_steps=record_depth_window_steps,
-        )
-        _validate_depth_track_indices(
-            slots,
-            depth_track_count_value=max(1, depth_track_data_count(record_depth_track_data)),
-            available_indices=depth_track_indices(record_depth_track_data),
         )
     return record_depth_track_data
 
@@ -3874,7 +3945,7 @@ def _plan_circular_grid(
     )
     cfg, grid_records = _circular_grid_records(cfg, records, inputs, layout, record_transforms, record_presentations)
     cfg, tracks = _circular_tracks(
-        cfg, inputs, grid_records.depth_tracks,
+        cfg, inputs, grid_records.depth_tracks, depth_track_count_value=grid_records.depth_track_count,
         missing_depth_message="A circular depth track slot requires depth_tables, depth_files, or depth_track input.",
     )
     show_plot_title = normalized_plot_title_position != "none"
@@ -3922,7 +3993,7 @@ def _plan_circular_grid(
         tracks._replace(slots=slots, axis_index=axis_index), conservation, record_definition_profile,
         layout_definition_profile,
         show_plot_title, normalized_plot_title, normalized_plot_title_position, record_feature_density, record_scales,
-        _circular_grid_depth_data(cfg, inputs, profile, grid_records, slots), density_tracks,
+        _circular_grid_depth_data(cfg, inputs, profile, grid_records), density_tracks,
     )
 
 
@@ -4626,9 +4697,7 @@ def build_circular_diagram(
     depth_tracks = (
         None
         if record_context.precomputed_depth_track_specs is not None
-        else freeze_depth_tracks(
-            normalize_depth_tracks([gb_record], options)
-        )
+        else freeze_depth_tracks(depth_track_cells([gb_record], options))
     )
 
     def assemble(
@@ -4739,7 +4808,7 @@ def _build_linear_diagram(
     )
     annotations = read_annotation_options(options.annotations, mode="linear")
     depth_tracks = freeze_depth_tracks(
-        normalize_depth_tracks(records, options, depth_track_heights=options.depth_track_heights)
+        depth_track_cells(records, options, depth_track_heights=options.depth_track_heights)
     )
 
     def assemble(
@@ -5074,9 +5143,7 @@ def build_circular_multi_diagram(
         options, load_comparison_colors=False, resolved_inputs=_resolved_feature_inputs
     )
     annotations = read_annotation_options(options.annotations, mode="circular")
-    depth_tracks = freeze_depth_tracks(
-        normalize_depth_tracks(records, options)
-    )
+    depth_tracks = freeze_depth_tracks(depth_track_cells(records, options))
 
     def assemble(
         drawn_cfg: GbdrawConfig, overrides: Mapping[str, LabelFitValue], label_pass: DrawnLabelPass

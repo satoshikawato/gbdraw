@@ -156,6 +156,9 @@ _CONSTANTS: tuple[tuple[str, str, str], ...] = (
     ("LEGACY_SVG_ATTRIBUTE_RENAMES", "gbdraw.render.interactive_svg", "LEGACY_SVG_ATTRIBUTE_RENAMES"),
     # A former palette name reads as the current one (Session Load).
     ("PALETTE_NAME_ALIASES", "gbdraw.io.colors", "PALETTE_NAME_ALIASES"),
+    # The decimal digits a color function's numbers take, as runs of ten from each zero: the Default colors check
+    # and the Web read this one set, not their own Unicode version's.
+    ("DECIMAL_DIGIT_ZEROS", "gbdraw.io.colors", "DECIMAL_DIGIT_ZEROS"),
     # The PNG DPI choices a Session's ui.downloadDpi names; the Web keeps their labels.
     ("SESSION_PNG_DPI_CHOICES", "gbdraw.session", "SESSION_PNG_DPI_CHOICES"),
     # The DPI of a PNG without one: the Web's DPI menu starts there, and the CLI and Python draw at it.

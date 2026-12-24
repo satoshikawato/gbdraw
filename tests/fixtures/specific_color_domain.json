@@ -1,5 +1,5 @@
 {
-  "description": "Specific-color table color domain shared by the Web parser and the Python table reader. `palette` (any letter case) draws a feature in its type's color (gbdraw/features/colors.py::TYPE_COLOR_VALUE); Default colors never take it (tests/fixtures/default_color_domain.json). The Web resolves a color name to hex with the table Python uses, with or without a browser, and rejects the names that table lacks, including names only a browser knows (currentColor, system colors).",
+  "description": "Specific-color table color domain shared by the Web parser and the Python table reader. `palette` (any letter case) draws a feature in its type's color (gbdraw/features/colors.py::TYPE_COLOR_VALUE); Default colors never take it (tests/fixtures/default_color_domain.json). The Web resolves a color name to hex with the table Python uses, with or without a browser, and rejects the names that table lacks, including names only a browser knows (currentColor, system colors). Both read a value without the spaces Python's str.strip() takes around it: U+0085 and U+001C to U+001F go, U+FEFF stays. `session`: a rule color stored in a Session (`config.rules`), which the Web Load and the CLI replay of a Session 27-30 read as every Session paint is read, with JavaScript's trim and then this check; `reads` is the value the check reads, \"#000000\" for a color JavaScript calls false (the Web Load reads an unset rule color as black, `readColorRules`), \"\" when the rule is not drawn (its color is empty as Python's str.strip() reads it, so the Web Generate writes no row and the replay none), or null when the check refuses it. `table`: the text of a Specific colors file and the colors of the rules both read from it, or null when both refuse it; both end a line at a line feed, a carriage return, or both, as Python's universal newlines do, and skip a line that is blank or a comment once the spaces str.strip() takes are gone; every U+FEFF at the start of the text goes first (a file saved again may hold two byte order marks, and a text decoder drops only one).",
   "valid": [
     { "value": "none", "normalized": "none" },
     { "value": "NONE", "normalized": "none" },
@@ -11,7 +11,13 @@
     { "value": "#A1B2C3", "normalized": "#a1b2c3" },
     { "value": "red", "normalized": "#ff0000" },
     { "value": "Grey", "normalized": "#808080" },
-    { "value": "DarkGrey", "normalized": "#a9a9a9" }
+    { "value": "DarkGrey", "normalized": "#a9a9a9" },
+    { "value": "\u0085red", "normalized": "#ff0000" },
+    { "value": "red\u001c", "normalized": "#ff0000" },
+    { "value": "\u0085none", "normalized": "none" },
+    { "value": "\u001f#123456", "normalized": "#123456" },
+    { "value": "\u0085Palette", "normalized": "palette" },
+    { "value": "\u00a0red\u3000", "normalized": "#ff0000" }
   ],
   "invalid": [
     { "value": "notacolor" },
@@ -24,6 +30,46 @@
     { "value": "#abcd" },
     { "value": "#12" },
     { "value": "rgb(1,2,3)" },
-    { "value": "light green" }
+    { "value": "light green" },
+    { "value": "\ufeffred" },
+    { "value": "red\ufeff" },
+    { "value": "\ufeffnone" },
+    { "value": "\ufeff#123456" },
+    { "value": "\ufeffpalette" }
+  ],
+  "session": [
+    { "value": "\ufeffred", "reads": "red" },
+    { "value": "red\ufeff", "reads": "red" },
+    { "value": "\ufeffpalette", "reads": "palette" },
+    { "value": "\u0085none", "reads": "none" },
+    { "value": "\ufeff\u0085#123456", "reads": "#123456" },
+    { "value": "\u00a0red\u3000", "reads": "red" },
+    { "value": "\u0085\ufeffred", "reads": null },
+    { "value": "rgb(1, 2, 3)", "reads": null },
+    { "value": "red\nblue", "reads": null },
+    { "value": " ", "reads": "" },
+    { "value": "\ufeff", "reads": "" },
+    { "value": "\u0085", "reads": "" },
+    { "value": "\u001c", "reads": "" },
+    { "value": "\u00a0\u0085", "reads": "" },
+    { "value": "\ufeff\u0085", "reads": "" },
+    { "value": "\u0085\ufeff", "reads": "" },
+    { "value": "\u001f\ufeff", "reads": "" },
+    { "value": "", "reads": "#000000" },
+    { "value": null, "reads": "#000000" },
+    { "value": 0, "reads": "#000000" },
+    { "value": false, "reads": "#000000" }
+  ],
+  "table": [
+    { "text": "CDS\tproduct\tx\t\rred\tcap\n", "colors": null },
+    { "text": "CDS\tproduct\tx\tred\r\tcap\n", "colors": null },
+    { "text": "CDS\tproduct\tx\tred\rCDS\tproduct\ty\tblue\n", "colors": ["red", "blue"] },
+    { "text": "CDS\tproduct\tx\tred\r\n", "colors": ["red"] },
+    { "text": "CDS\tproduct\tx\tred\r", "colors": ["red"] },
+    { "text": "CDS\tproduct\tx\tred\n\u0085\n", "colors": ["red"] },
+    { "text": "CDS\tproduct\tx\tred\n\u0085#\tproduct\ty\tblue\n", "colors": ["red"] },
+    { "text": "CDS\tproduct\tx\tred\n\ufeff\n", "colors": null },
+    { "text": "\ufeff\ufeff# c\nCDS\tproduct\tx\tred\n", "colors": ["red"] },
+    { "text": "\ufeff\nCDS\tproduct\tx\tred\n", "colors": ["red"] }
   ]
 }

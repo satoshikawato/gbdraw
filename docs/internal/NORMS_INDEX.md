@@ -347,6 +347,7 @@ under "Cited ids without a record".
 
 - [PD-OI-044](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-044-applicable-circular-controls-and-truthful-record-discovery): Applicable Circular controls and truthful record discovery. ACCEPTED, concern `diagram-generation.circular-transform-discoverability`, scenario revision 6, supersedes scenario revision 5.
   - `tests/test_chloroplast_placement.py`
+  - `tests/test_count_boundaries_series.py`
   - `tests/test_joint_display_placement_surfaces.py`
   - `tests/test_session_io.py`
   - `tests/test_window_source_session.py`

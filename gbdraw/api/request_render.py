@@ -39,10 +39,11 @@ from gbdraw.analysis.collinearity import (
     CollinearityResult,
     LosslessCollinearityParameters,
 )
+from gbdraw.analysis.depth import depth_tables_converted_once
 from gbdraw.analysis.depth_tracks import (
+    DepthRowsAbsent,
     DepthTrackSpec,
-    depth_track_count,
-    normalize_depth_tracks,
+    depth_track_cells,
 )
 from gbdraw.analysis.protein_artifacts import (
     CURRENT_DERIVED_PROTEIN_ARTIFACT_SCHEMA,
@@ -933,6 +934,8 @@ class CircularRequestPlan:
     layout: CircularMultiRecordOptions | None
     precomputed_depth_track_specs: tuple[DepthTrackSpec, ...] | None = None
     precomputed_depth_track_count: int | None = None
+    # The batch's records its Depth sources hold no rows of, for a batch item (its record is record 0).
+    precomputed_depth_rows_absent: tuple[DepthRowsAbsent, ...] | None = None
     inputs: PreparedDiagramInputs | None = None
     provenance: tuple[ResolvedRecordProvenance, ...] = ()
     displays: tuple[ResolvedRecordDisplay, ...] = ()
@@ -1061,8 +1064,8 @@ class CircularBatchRequestPlan:
         assert self.resolved_annotations is not None  # filled by __post_init__
         plans: list[CircularRequestPlan] = []
         options = self.request.options
-        normalized_depth = normalize_depth_tracks(self.records, options)
-        logical_depth_count = depth_track_count(normalized_depth)
+        depth_cells = depth_track_cells(self.records, options)
+        normalized_depth = None if depth_cells is None else depth_cells.specs
         item_options = without_depth_inputs(options) if normalized_depth is not None else options
         for index, (record, output) in enumerate(
             zip(self.records, self.request.outputs, strict=True)
@@ -1110,7 +1113,16 @@ class CircularBatchRequestPlan:
                         else None
                     ),
                     precomputed_depth_track_count=(
-                        logical_depth_count if normalized_depth is not None else None
+                        depth_cells.track_count if depth_cells is not None else None
+                    ),
+                    precomputed_depth_rows_absent=(
+                        tuple(
+                            replace(item, record_index=0)
+                            for item in depth_cells.rows_absent
+                            if item.record_index == index
+                        )
+                        if depth_cells is not None
+                        else None
                     ),
                     inputs=(replace(
                         self.inputs,
@@ -3600,6 +3612,7 @@ def build_request_plan_diagram(
 
 
 @_names_given_inputs
+@depth_tables_converted_once()
 def _build_request_plan_diagram(
     plan: DiagramRequestPlan,
     *,
@@ -3607,7 +3620,8 @@ def _build_request_plan_diagram(
     protein_extraction: ProteinExtractionResult | None = None,
     label_fit_warn_search_seconds: float = WARN_SEARCH_SECONDS,
 ) -> PreparedDiagramRequest | PreparedCircularBatchRequest:
-    """Build ``plan``; ``protein_extraction`` is one its caller already ran on it."""
+    """Build ``plan``; ``protein_extraction`` is one its caller already ran on it. A Depth API table is converted
+    once in the run (its figures, label fit passes and input summary; ``depth_tables_converted_once``)."""
 
     if not isinstance(
         plan,
@@ -3750,7 +3764,8 @@ def _plan_input_summary(
     slots = _plan_track_slots(plan)
     bundle = cast(ResolvedAnnotationBundle, plan.resolved_annotations)
     one_circle = _draws_one_circle(plan.request)
-    # One circle names each input it does not draw (``one_circle_omissions``): a set it leaves out is not for a slot.
+    # One circle names each input it does not draw (``one_circle_omissions``): a set it leaves out is not for a slot,
+    # and a Depth file it leaves out draws nothing for any record, so no record is named for lacking its rows.
     left_out = () if one_circle else annotation_sets_left_out(bundle, slots)
     file_names = plan.request.file_names
     omitted = (
@@ -3783,7 +3798,18 @@ def _plan_input_summary(
         comparisons=comparisons,
         record_captions_left_out=captions_left_out,
         one_circle_omitted=omitted,
+        depth_rows_absent=() if one_circle else _plan_depth_rows_absent(plan),
     )
+
+
+def _plan_depth_rows_absent(plan: CircularRequestPlan | LinearRequestPlan) -> tuple[DepthRowsAbsent, ...]:
+    """The plan's drawn records whose Depth sources hold no rows of them, from the cells its drawing read
+    (``depth_track_cells``; each file comes from the read cache): a batch item's from its batch."""
+
+    if isinstance(plan, CircularRequestPlan) and plan.precomputed_depth_rows_absent is not None:
+        return plan.precomputed_depth_rows_absent
+    cells = depth_track_cells(plan.records, plan.request.options)
+    return () if cells is None else cells.rows_absent
 
 
 def _plan_records_left_off_circle(plan: CircularRequestPlan | LinearRequestPlan) -> dict[int, int]:

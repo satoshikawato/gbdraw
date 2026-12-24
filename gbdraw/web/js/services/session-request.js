@@ -3,7 +3,7 @@ import { storedRegionWindows, writeCanonicalRecordReverseComplement } from './re
 import { loadedResourceFileName, nameAsStored, storedResourceName } from './loaded-resource-names.js';
 import {
   INPUT_TYPES, inputSourceFiles, inputSourceSlotFiles, inputTypeOfSourceKind, inputTypeSpec,
-  recordSourceOf, recordSourceSlotIds
+  recordSourceOf, recordSourceSlotIds, storedRecordSourceResourceIds
 } from './input-types.js';
 /** @import { InputType, LinearSeqWindow } from './drawing/inputs.js' */
 /** @import { IdentityRequestRecord, NamedCardRecord, NamedCardRecords } from './record-draw-selection.js' */
@@ -288,6 +288,7 @@ import {
   expandInputBytes,
   fileBackedDescriptor,
   fileBackedReaderOf,
+  holdSessionResourceSourceRecordIds,
   resourcePayloadKey,
   sessionResourceSourceKey,
   validateWebFileBindings,
@@ -394,6 +395,7 @@ const requestDrawingMode = (drawing) => {
  * @property {ResourceEntry | null} [gb]
  * @property {ResourceEntry | null} [gff]
  * @property {ResourceEntry | null} [fasta]
+ * @property {SourceRecordIds} [sourceRecordIds]
  * @property {DepthFileSlots} [depth]
  * @property {number | null} [losat_gencode]
  * @property {string} [definition]
@@ -411,9 +413,15 @@ const requestDrawingMode = (drawing) => {
  * @property {CanonicalRecord['cardinality']} [cardinality]
  */
 /**
+ * The ID of every record of the file an input's files hold some records of: a Session resource's, as Load read them
+ * from the stored request (`cardSourceRecordIds` in config.js, OV-4329); null (or absent) for the files the user chose.
+ * @typedef {readonly string[] | null} SourceRecordIds
+ */
+/**
  * One Circular source card as a request reads it (`CircularSource` of the inputs
- * slice): its uid and the files of its slots.
- * @typedef {{ uid: string, gb: ResourceEntry | null, gff: ResourceEntry | null, fasta: ResourceEntry | null }} RequestCircularSource
+ * slice): its uid, the files of its slots, and the IDs of the records of the file they hold some of.
+ * @typedef {{ uid: string, gb: ResourceEntry | null, gff: ResourceEntry | null, fasta: ResourceEntry | null,
+ *   sourceRecordIds?: SourceRecordIds }} RequestCircularSource
  */
 /**
  * The input files and records a request reads (the `filesData` of the draft).
@@ -1903,6 +1911,15 @@ export const linearCardWindowPlanRecords = (drawing, seqs, recordOf, recordDispl
  *   listedIdentities: string[] | null, presentedCount: number | null }} RecordPlan
  */
 /**
+ * The `sourceRecordIds` a request record writes for the input it reads (OV-4329): the IDs of every record of the
+ * file its files hold some records of, as Python's writer writes them (`_encode_record`); none for files the user
+ * chose. The one writer of the key in the Web's requests.
+ * @param {{ sourceRecordIds?: SourceRecordIds }} input
+ * @returns {Pick<CanonicalRecord, 'sourceRecordIds'>}
+ */
+const sourceRecordIdsOf = (input) => (input.sourceRecordIds ? { sourceRecordIds: [...input.sourceRecordIds] } : {});
+
+/**
  * @param {{ drawing: RequestDrawing, filesData: RequestFilesData, resources: ResourceBuilder }} input
  * @returns {RecordPlan}
  */
@@ -1938,7 +1955,8 @@ const buildRecords = ({ drawing, filesData, resources }) => {
             gridColumn
           }),
           reverseComplement
-        }
+        },
+        ...sourceRecordIdsOf(seq)
       };
     });
     return {
@@ -1947,7 +1965,16 @@ const buildRecords = ({ drawing, filesData, resources }) => {
     };
   }
 
-  return circularRecordPlan({ drawing, sources: filesData.circularSources || [], resources });
+  const sources = filesData.circularSources || [];
+  const plan = circularRecordPlan({ drawing, sources, resources });
+  const cards = new Map(sources.map((card) => [card.uid, card]));
+  return {
+    ...plan,
+    // Each entry of `recordSources` is the uid of one of `sources` (`circularRecordPlan`).
+    records: plan.records.map((record, index) => ({
+      ...record, ...sourceRecordIdsOf(/** @type {RequestCircularSource} */ (cards.get(plan.recordSources[index])))
+    }))
+  };
 };
 
 /**
@@ -5993,7 +6020,8 @@ const cloneCanonicalJsonValue = (value) => (
  *   recordKey?: unknown, cardinality?: unknown,
  *   source?: UnvalidatedFields<'kind' | 'resourceId' | 'gffResourceId' | 'fastaResourceId'>,
  *   display?: UnvalidatedFields<'isCircular' | 'startCoordinate'>,
- *   presentation?: UnvalidatedFields<'reverseComplement' | 'label' | 'subtitle' | 'gridRow' | 'gridColumn'>
+ *   presentation?: UnvalidatedFields<'reverseComplement' | 'label' | 'subtitle' | 'gridRow' | 'gridColumn'>,
+ *   sourceRecordIds?: CanonicalRecord['sourceRecordIds']
  * }} ProjectionRecordView
  */
 // Web controls own row membership and record order, not a distinct numeric
@@ -7101,15 +7129,29 @@ const namedCardRecordsConfig = (cardOfRecord, grouping, storedConfig) => {
 };
 
 /**
+ * The file a Session resource holds some records of (OV-4329): each view of the resource carries the IDs of the
+ * file's records that the stored records reading it name, which the next Generate writes again on the records that
+ * read it (`sessionResourceSourceRecordIds`).
+ * @param {SessionResourceTable} sessionResourceTable
+ * @param {readonly ProjectionRecordView[]} records
+ */
+const holdStoredSourceRecordIds = (sessionResourceTable, records) => {
+  records.forEach(({ source, sourceRecordIds }) => sourceRecordIds && storedRecordSourceResourceIds(source)
+    .forEach((resourceId) => resourceId && holdSessionResourceSourceRecordIds(sessionResourceTable, resourceId, sourceRecordIds)));
+};
+
+/**
  * The records of a request the projection reads, with the rows a Linear request's records take (`storedLinearRecordRows`)
  * and, for a row its tokens list out of record order, each cell's place in it (`storedLinearCellPlaces`): each window
- * of a record drawn in several takes its place as its `column` (OV-3313 review 2 H1).
+ * of a record drawn in several takes its place as its `column` (OV-3313 review 2 H1). With the Session's resource
+ * table, its resources keep the IDs of the file's records the records name (`holdStoredSourceRecordIds`).
  * @param {{ mode: string, records?: unknown, layout?: { multiRecordPositions?: unknown } | null }} renderRequest
  * @param {StoredLeafReadings} readings
+ * @param {SessionResourceTable | null} sessionResourceTable
  * @returns {{ storedRows: ReturnType<typeof storedLinearRecordRows>, cellPlaces: ReturnType<typeof storedLinearCellPlaces>,
  *   sourceRecords: ProjectionRecordView[] }}
  */
-const placedProjectionRecords = (renderRequest, readings) => {
+const placedProjectionRecords = (renderRequest, readings, sessionResourceTable) => {
   /** @type {ProjectionRecordView[]} */
   const records = Array.isArray(renderRequest.records) ? renderRequest.records : [];
   const storedRows = storedLinearRecordRows(records, renderRequest.layout?.multiRecordPositions, readings);
@@ -7118,6 +7160,7 @@ const placedProjectionRecords = (renderRequest, readings) => {
     const columns = cellPlaces?.windowColumns[index];
     return columns ? { ...record, windows: record.windows.map((window, at) => ({ ...window, column: columns[at] })) } : record;
   });
+  if (sessionResourceTable) holdStoredSourceRecordIds(sessionResourceTable, sourceRecords);
   return { storedRows, cellPlaces, sourceRecords };
 };
 
@@ -7152,7 +7195,7 @@ export const projectCanonicalSessionRequest = ({
   if (!['circular', 'linear'].includes(renderRequest.mode)) {
     throw new Error('Unsupported canonical renderRequest mode.');
   }
-  const { storedRows, cellPlaces, sourceRecords } = placedProjectionRecords(renderRequest, leafReadings);
+  const { storedRows, cellPlaces, sourceRecords } = placedProjectionRecords(renderRequest, leafReadings, sessionResourceTable);
   sourceRecords.forEach((record) => canonicalRecordDisplay(record.display));
   if (!Array.isArray(renderRequest.diagramOptions?.featurePlacements)) {
     throw new Error('Canonical featurePlacements must be an array.');

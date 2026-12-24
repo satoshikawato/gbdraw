@@ -18,7 +18,7 @@ from Bio.Seq import Seq
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.analysis.depth import DepthCoverage, depth_df, parse_depth_tsv
-from gbdraw.analysis.depth_tracks import DepthTrackSpec, build_depth_track_dataframes, freeze_depth_tracks
+from gbdraw.analysis.depth_tracks import DepthTrackCells, DepthTrackSpec, build_depth_track_dataframes, freeze_depth_tracks
 from gbdraw.analysis.windows import sliding_windows
 from gbdraw.api.assembly_inputs import CircularAssemblyInputs, LinearAssemblyInputs
 from gbdraw.api.config import apply_config_overrides
@@ -285,7 +285,7 @@ def _spec_svg(mode: str, spec: DepthTrackSpec, *, legend: str = "none", **cfg: o
         step=40,
         depth_window=20,
         depth_step=10,
-        _resolved_depth_tracks=freeze_depth_tracks([[spec]]),
+        _resolved_depth_tracks=freeze_depth_tracks(DepthTrackCells([[spec]], (), 1)),
     )
     if mode == "circular":
         return assemble_circular_diagram_from_record(record, CircularAssemblyInputs(**common)).tostring()

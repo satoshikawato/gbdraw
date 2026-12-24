@@ -8,7 +8,7 @@ import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.genera
 import { createDrawingState, state, sessionOperationAvailability } from '../state.js';
 import {
   appliedFeatureColors, buildPaletteColorOverrideRows,
-  normalizeDefaultColor, normalizeOptionalHexColor, normalizePaletteColors, resolveColorToHex, savedColorsOverPalette
+  normalizeOptionalHexColor, normalizePaletteColors, readCommittedPaint, resolveColorToHex, savedColorsOverPalette
 } from '../utils/color-utils.js';
 import { MODE_SLICE_DEFAULTS } from '../mode-slice-defaults.generated.js';
 import {
@@ -161,6 +161,7 @@ import {
   createSessionResourceFileView,
   fileBackedDescriptor,
   renamedResourceDescriptor,
+  sessionResourceSourceRecordIds,
   sessionResourceStoredDescriptor,
   sessionResourceViewReader,
   storedResourceBytes,
@@ -869,7 +870,7 @@ const normalizeSessionLegendEntries = (entries, list, { repairs, path, sessionVe
     // is a row of Python's as Session 51 writes it, also where Load reads it without the inventory (a drawing's
     // paint apart from its set's), so its record gains no copy of its user color either.
     const python = from === 'dormantEntries' || inventory.has(legendEntryKey(entry)) || isUnsetValue(entry.color);
-    const storedColor = normalizeDefaultColor(entry.color);
+    const storedColor = readCommittedPaint(entry.color);
     const color = recordedLegendColor(legendEntryKey(entry), { python, overrides, color: storedColor });
     // An editor row whose color Load cannot read is not drawn.
     // A row of Python's loses no color: its stored one is a copy of its swatch or of its user color. An editor row's
@@ -4086,6 +4087,18 @@ export const serializeFile = async (file) => {
  * @typedef {RawSessionResourceDescriptor | null | SerializedFileValue[]} SerializedFileValue
  */
 /**
+ * The ID of every record of the file a File card's files hold some records of: a Session resource's, as Load read
+ * them from the stored request (`sessionResourceSourceRecordIds`, OV-4329); null for a card of the files the user
+ * chose, which are their files. A replaced file is a new File, so the IDs leave with the file they came with.
+ * @param {Pick<InputFileStore, 'fileOf'>} store
+ * @param {readonly (InputFileRef | null)[]} refs The card's file slots.
+ * @returns {readonly string[] | null}
+ */
+const cardSourceRecordIds = (store, refs) => (
+  refs.map((ref) => sessionResourceSourceRecordIds(store.fileOf(ref))).find((ids) => ids !== null) ?? null
+);
+
+/**
  * The descriptors of a binding's files: each ref is read through the store that names it.
  * @param {Pick<InputFileStore, 'fileOf'>} store
  * @param {BoundFileValue} value
@@ -4908,6 +4921,7 @@ export const serializeActiveRenderFiles = async (
       gb: await serializeFileValue(store, seq.gb),
       gff: await serializeFileValue(store, seq.gff),
       fasta: await serializeFileValue(store, seq.fasta),
+      sourceRecordIds: cardSourceRecordIds(store, [seq.gb, seq.gff, seq.fasta]),
       depth: depthRequested ? await serializeFileValue(store, depthSlots[index]) : null,
       losat_gencode: losatRecordGencode(seq),
       definition: seq.definition ?? '',
@@ -4983,7 +4997,8 @@ export const serializeActiveRenderFiles = async (
       uid: source.uid,
       gb: await serializeFileValue(store, source.gb),
       gff: await serializeFileValue(store, source.gff),
-      fasta: await serializeFileValue(store, source.fasta)
+      fasta: await serializeFileValue(store, source.fasta),
+      sourceRecordIds: cardSourceRecordIds(store, [source.gb, source.gff, source.fasta])
     }))) : [],
     c_depth: mode === 'circular' && depthRequested
       ? await serializeFileValue(store, depthSlots[0])

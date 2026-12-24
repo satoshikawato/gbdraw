@@ -178,6 +178,8 @@ class _InternalCircularTrackSlot(CircularTrackSlot):
     legacy_spacing: ScalarSpec | None = None
     auto_compress: bool = False
     preferred_anchor_radius: ScalarSpec | None = None
+    # Turned off because the record has no data for it (a Depth slot without depth data): a to_slot may name it.
+    absent_for_want_of_data: bool = False
 
 
 def _internal_circular_track_slot(
@@ -186,6 +188,7 @@ def _internal_circular_track_slot(
     legacy_spacing: ScalarSpec | None = None,
     auto_compress: bool = False,
     preferred_anchor_radius: ScalarSpec | None = None,
+    absent_for_want_of_data: bool = False,
 ) -> _InternalCircularTrackSlot:
     """Attach trusted reader/planner state without exposing private param keys."""
 
@@ -222,6 +225,9 @@ def _internal_circular_track_slot(
                 if existing is not None
                 else None
             )
+        ),
+        absent_for_want_of_data=(
+            absent_for_want_of_data or (existing.absent_for_want_of_data if existing is not None else False)
         ),
     )
 
@@ -821,7 +827,15 @@ def normalize_circular_track_slots(
     """Validate and normalize a complete circular track-slot list."""
 
     normalized = _normalize_circular_track_slots(slots)
-    validate_overlay_annotation_anchors(normalized, anchorless_renderers=_ANCHORLESS_RENDERERS)
+    validate_overlay_annotation_anchors(
+        normalized,
+        anchorless_renderers=_ANCHORLESS_RENDERERS,
+        absent_ids={
+            str(slot.id)
+            for slot in slots
+            if isinstance(slot, _InternalCircularTrackSlot) and slot.absent_for_want_of_data
+        },
+    )
     return normalized
 
 

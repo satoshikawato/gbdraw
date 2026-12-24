@@ -62,6 +62,12 @@ await writeFile(
   await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'contracts', 'schema.generated.js'), 'utf8'),
   'utf8'
 );
+// color-utils.js and file-imports.js strip a value as Python's str.strip does.
+await writeFile(
+  join(tempRoot, 'utils', 'python-spaces.js'),
+  await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', 'python-spaces.js'), 'utf8'),
+  'utf8'
+);
 await writeFile(
   join(tempRoot, 'utils', 'named-colors.js'),
   await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', 'named-colors.js'), 'utf8'),
@@ -246,6 +252,20 @@ assert.deepEqual(buildLegendIntents(canonicalRules, { palette: {}, types: [] }).
     domain.invalid.forEach((entry) => rejects(entry.value));
   };
   parsesTheDomain();
+  // The lines of a file are read as Python reads them (`table` vectors, also in
+  // tests/test_selector_color_shared_vectors.py).
+  const { normalizeSpecificRuleColor } = await import(pathToFileURL(join(tempRoot, 'utils', 'color-utils.js')));
+  domain.table.forEach(({ text, colors }) => {
+    if (colors === null) {
+      assert.throws(() => parseSpecificRules(text), { code: 'TABLE_INVALID' }, JSON.stringify(text));
+      return;
+    }
+    assert.deepEqual(
+      parseSpecificRules(text).rules.map(({ color }) => color),
+      colors.map(normalizeSpecificRuleColor),
+      JSON.stringify(text)
+    );
+  });
   const noneRule = { feat: 'CDS', qual: 'hash', val: 'fx', color: 'none', cap: 'hollow' };
   assert.deepEqual(
     parseSpecificRules(serializeSpecificRules([noneRule])).rules
