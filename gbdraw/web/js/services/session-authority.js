@@ -303,10 +303,17 @@ const SESSION_READ_TYPES = Object.freeze(Object.fromEntries(Object.entries(SESSI
   return [name, Object.freeze({ ...shape, fields: Object.freeze(fields), optional: Object.freeze(optional) })];
 })));
 
+/**
+ * The field of a Session 51 that holds its drawings (a file path, not the
+ * app's drawing list).
+ */
+const DRAWING_LIST_FIELD = /** @type {const} */ ('drawings');
 /** @type {RepairPolicy} */
 const SESSION_REPAIR_POLICY = Object.freeze({
   positionalArrays: SESSION_PART_RULES.positionalArrays,
-  partBoundary: (/** @type {string} */ pattern) => !pattern.includes('.') || SESSION_PART_RULES.slices.includes(pattern)
+  partBoundary: (/** @type {string} */ pattern) => !pattern.includes('.') || SESSION_PART_RULES.slices.includes(pattern),
+  // A Session 51 drawing is read as the drawing of its mode (one shape per mode).
+  discriminator: (/** @type {string} */ pattern) => (pattern === `${DRAWING_LIST_FIELD}[*]` ? 'mode' : null)
 });
 
 /** @param {string} path @returns {string} */
@@ -492,7 +499,7 @@ const readWebOnlyFields = (document, repairs) => {
  * a schema no writer wrote is dropped whole.
  * @param {unknown} webFiles The `webFiles` that holds the inventory.
  * @param {unknown} resources The Session's resources, as read.
- * @param {WebBindingInputSlot} inputSlot The input slot schema 2 holds (`webBindingInputSlot`).
+ * @param {WebBindingInputSlot | null} inputSlot The input slot schema 2 holds (`bindingInputSlotOf`).
  * @param {string} at Where `webFiles` is in the file.
  * @param {LoadRepair[]} repairs Collects the rows.
  * @param {unknown} [request] A Session 51 drawing's committed request, unvalidated (`webFileBindingFaults`).
@@ -557,7 +564,8 @@ const readSessionInputs = (document, repairs) => {
     loadRepair({ code: 'file-entry-dropped', path: `resources.${id}`, effect: 'dropped' })
   ));
   if (resources.value !== next.resources) next = { ...next, resources: resources.value };
-  const webFiles = readWebFileBindings(next.webFiles, next.resources, 'c_gb', 'webFiles', repairs);
+  const webFiles = readWebFileBindings(next.webFiles, next.resources, bindingInputSlotOf(Number(document.version), false, null),
+    'webFiles', repairs);
   if (webFiles !== next.webFiles) next = { ...next, webFiles };
   if (entries.length) {
     const read = entries.map((drawing, index) => {
@@ -1014,6 +1022,18 @@ const isWebDraftVersion = (version, older) => typeof version === 'number'
   && (older.includes(version) || (versionKeepsModeSlices(version) && !versionHoldsDrawings(version)));
 
 /**
+ * The input slot a Session's schema 2 inventory holds (`webBindingInputSlot`), or null for a Session whose writers
+ * wrote schema 1 only (27-40, 43, 45; `_validate_web_file_bindings` in gbdraw/session_io.py): no writer gave it a
+ * schema 2 inventory, which Load drops with a row and Save refuses (`webFileBindingFaults`, OV-4641).
+ * @param {number} version
+ * @param {boolean} drawingView The inventory is a Session 51 drawing's.
+ * @param {unknown} mode The view's `ui.mode`.
+ * @returns {WebBindingInputSlot | null}
+ */
+const bindingInputSlotOf = (version, drawingView, mode) => (
+  versionHoldsDrawings(version) || isWebDraftVersion(version, [41, 42, 44]) ? webBindingInputSlot(drawingView, mode) : null);
+
+/**
  * @param {SessionInput | null | undefined} data
  * @returns {boolean}
  */
@@ -1356,11 +1376,6 @@ const refuseFirstFault = ([fault]) => {
   throw diagnosticError('INPUT_INVALID', { field: 'schema', reason: 'FIELDS' });
 };
 
-/**
- * The field of a Session 51 that holds its drawings (a file path, not the
- * app's drawing list).
- */
-const DRAWING_LIST_FIELD = /** @type {const} */ ('drawings');
 /**
  * Where a Session 51 holds a drawing's Result set: the prefix of its paths,
  * written as the description reader writes a list member's (`list[i].`).
@@ -1724,7 +1739,7 @@ export const validateSessionAuthorityInventory = (sessionData, version, storedSc
   const bindings = validateWebFileBindings(
     /** @type {UnvalidatedFields<'bindings'>} */ (sessionData.webFiles),
     /** @type {UnvalidatedFields<string, UnvalidatedFields<keyof RawSessionResourceDescriptor>>} */ (sessionData.resources),
-    webBindingInputSlot(versionHoldsDrawings(Number(version)), /** @type {UnvalidatedFields<'mode'>} */ (sessionData.ui)?.mode),
+    bindingInputSlotOf(Number(version), versionHoldsDrawings(Number(version)), /** @type {UnvalidatedFields<'mode'>} */ (sessionData.ui)?.mode),
     sessionData.renderRequest
   );
   // A Linear record the Session turns OFF names a bound record card (record-selection D-05).
@@ -1737,11 +1752,6 @@ export const validateSessionAuthorityInventory = (sessionData, version, storedSc
     if (/** @type {unknown[]} */ (linearRecordsOff).some((uid) => !boundUids.has(uid))) {
       throw diagnosticError('INPUT_INVALID', { field: 'schema', reason: 'FIELDS' });
     }
-  }
-  // A drawings-layout drawing's one-drawing view holds its bindings (gbdraw/session_io.py).
-  if (bindings?.schema === 2
-    && !(versionHoldsDrawings(Number(version)) || isWebDraftVersion(Number(version), [41, 42, 44]))) {
-    throw new Error(`Web binding schema 2 requires session version 41, 42, 44, or ${MODE_SCOPED_SESSION_VERSION} and later.`);
   }
   if (Number(version) < CANONICAL_SESSION_MIN_VERSION) return;
   if (Number(version) >= CURRENT_AUTHORITY_SESSION_MIN_VERSION) {

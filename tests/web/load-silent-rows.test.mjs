@@ -58,6 +58,12 @@ const BASES = {
   v30: () => fixture('BGC0000708-BGC0000713.v30.gbdraw-session.json.gz'),
   v44: () => fixture('HmmtDNA_basic_circular.v44-schema8.gbdraw-session.json.gz'),
   v44L: () => fixture('lambda_basic_linear.v44-schema8.gbdraw-session.json.gz'),
+  // A Linear Web Session 50 of one mode: its Circular slice is left out.
+  v50L: () => {
+    const session = fixture('web-linear-wrap-preserved.v50.gbdraw-session.json.gz');
+    delete session.modes.circular;
+    return session;
+  },
   so46: () => structuredClone(VECTORS.bases['settings-only-46'].document),
   // The bundled Gallery Session is a 49: a leaf is edited in its drawing (`drawings[0]`), and a row names it there.
   g47L: () => gallery('lambda_basic_linear.gbdraw'),
@@ -103,12 +109,15 @@ const CASES = [
   ['g47L', 'ui.downloadDpi', 'abc', ['setting-replaced ui.downloadDpi'], () => assert.equal(Number(state.downloadDpi.value), 300)],
   ['g47L', 'ui.downloadDpi', '600', [], () => assert.equal(Number(state.downloadDpi.value), 600)],
   // OV-594: an input type of no kind; the request's own type wins without a row.
-  ['g47L', 'ui.cInputType', 5, ['setting-replaced ui.cInputType'], () => assert.deepEqual(drawnModes(), ['linear'], 'a Linear Load makes no Circular drawing to hold the type')],
-  ['g47L', 'ui.lInputType', 5, [], () => assert.equal(modeDrawing(state, 'linear').inputType.value, 'gb')],
+  // A Session 51 project ui holds no input type (OV-4613): a Session 50 holds it in its one ui.
+  ['v50L', 'ui.cInputType', 5, ['setting-replaced ui.cInputType'], () => assert.deepEqual(drawnModes(), ['linear'], 'a Linear Load makes no Circular drawing to hold the type')],
+  ['v50L', 'ui.lInputType', 5, [], () => assert.equal(modeDrawing(state, 'linear').inputType.value, 'gb')],
   ['v44', 'ui.cInputType', 'zip', [], () => assert.equal(modeDrawing(state, 'circular').inputType.value, 'gb')],
   // K19: a settings-only Session's mode of no mode (the request's mode wins in a full one).
   ['so46', 'ui.mode', 'zigzag', ['setting-replaced ui.mode'], () => assert.equal(state.mode.value, 'circular')],
-  ['g47L', 'ui.mode', 'zigzag', [], () => assert.equal(state.mode.value, 'linear')],
+  ['v50L', 'ui.mode', 'zigzag', [], () => assert.equal(state.mode.value, 'linear')],
+  // OV-4613: a Session 51 project ui holds no mode; Load drops it with a row, and the drawing's mode wins.
+  ['g47L', 'ui.mode', 'zigzag', ['session-field-dropped ui.mode'], () => assert.equal(state.mode.value, 'linear')],
   // RL-D: a drawing's feature color edits and label rows read per entry.
   ['g47L', 'drawings.0.features.featureColorOverrides', { a: 5, b: 'notacolor', c: { color: '#ff0000', caption: 'x' } },
     ['setting-entries-dropped drawings[0].features.featureColorOverrides'],
@@ -547,6 +556,136 @@ test('OV-4611: a Session 40-51 that holds a retired comparison field or an unusa
     assert.ok(['ok', 'legacy'].includes(result.status), `${row}: ${JSON.stringify(result.error)}`);
     assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`), [row]);
     assert.deepEqual(dialogs, lines, row);
+  }
+});
+
+// OV-4640: an adopted comparison of a Session 51 drawing that Load drops whole is listed once, at the entry, also
+// when its file names a resource the Session does not hold.
+test('OV-4640: a dropped adopted comparison whose file Load cannot read is one row and one saved entry', async () => {
+  await load(fixture('cli-linear-tables.v41.gbdraw-session.json.gz'));
+  const session = await saved();
+  const missing = { resourceId: 'missing-1', name: 'gone.tsv', type: 'text/tab-separated-values', lastModified: 1 };
+  session.drawings[0].webFiles.bindings.linearCanonicalComparisons = [{ kind: 'blast', file: missing }];
+  /** @type {string[]} */
+  const dialogs = [];
+  const result = await importSession(await input(session), {
+    transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+  });
+  assert.ok(['ok', 'legacy'].includes(result.status), JSON.stringify(result.error));
+  assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`),
+    ['file-entry-dropped drawings[0].webFiles.bindings.linearCanonicalComparisons[0]']);
+  assert.deepEqual(dialogs, ['Input files: 1 saved entry could not be read and was dropped.']);
+});
+
+// OV-4641: no writer gave a Session 27-40 (or 43, 45) schema 2 bindings; the first wrote them in a Session 42 and
+// Python refuses them below 41 (`_validate_web_file_bindings`). Load drops such an inventory whole with a row, as it
+// drops one of any other schema no writer wrote, and never ends in an error with no recognized cause.
+test('OV-4641: a Session 39 with schema 2 bindings loads without them, listed', async () => {
+  /** @param {Record<string, unknown> | null} bindings */
+  const loaded = async (bindings) => {
+    const session = fixture('BGC0000708-BGC0000713.v39.gbdraw-session.json.gz');
+    assert.equal(session.version, 39);
+    if (bindings) session.webFiles.bindings = bindings;
+    /** @type {string[]} */
+    const dialogs = [];
+    const result = await importSession(await input(session), {
+      transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+    });
+    assert.ok(['ok', 'legacy'].includes(result.status), `${JSON.stringify(bindings)}: ${JSON.stringify(result.error)}`);
+    return { rows: result.repairs.map(({ code, path }) => `${code} ${path}`), dialogs };
+  };
+  // The rows the file gives without bindings: the edit adds only its own.
+  const unedited = await loaded(null);
+  for (const bindings of [{ schema: 2, c_gb: null }, { schema: 2, c_gb: null, linearCanonicalComparisons: [] }]) {
+    const { rows, dialogs } = await loaded(bindings);
+    const label = JSON.stringify(bindings);
+    assert.deepEqual(rows, ['session-field-dropped webFiles.bindings', ...unedited.rows], label);
+    assert.deepEqual(dialogs, ['Session file: 1 field could not be read and was left out.', ...unedited.dialogs], label);
+  }
+});
+
+// OV-4613: a Session 51 project's ui and webFiles hold only the project fields (SessionProjectUi,
+// SessionProjectWebFiles); no writer writes another. Load drops another key with one row before any drawing's view
+// reads it, on a Linear and on a Circular-only file, and the next Save writes it nowhere.
+test('OV-4613: a Session 51 project ui or webFiles key outside the project fields is dropped with a row', async () => {
+  const v51 = (name) => readSavedSession(new Blob([readFileSync(new URL(`../fixtures/sessions/${name}`, import.meta.url))]));
+  const field = ['Session file: 1 field could not be read and was left out.'];
+  for (const name of ['drawings-circular-linear.v51.gbdraw', 'drawings-circular-only.v51.gbdraw']) {
+    const base = await v51(name);
+    assert.deepEqual(await load(structuredClone(base)), [], `${name} unedited`);
+    const clean = await saved();
+    for (const [home, key, value] of [
+      ['ui', 'blastSource', 'x'],
+      ['webFiles', 'linearRecordMetadata', [{ losatFilename: 'a' }]],
+      ['ui', 'unknownField', 1],
+      ['webFiles', 'unknownField', 1],
+      ['ui', 'cInputType', 'gb'],
+      ['ui', 'mode', 'linear'],
+      // A drawing's input inventory, with the comparisons its draft adopted, at the project level.
+      ['webFiles', 'bindings', { schema: 2, c_gb: null, linearCanonicalComparisons: [] }]
+    ]) {
+      const session = structuredClone(base);
+      session[home] = { ...session[home], [key]: value };
+      const label = `${name} ${home}.${key}`;
+      /** @type {string[]} */
+      const dialogs = [];
+      const result = await importSession(await input(session), {
+        transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+      });
+      assert.ok(['ok', 'legacy'].includes(result.status), `${label}: ${JSON.stringify(result.error)}`);
+      assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`), [`session-field-dropped ${home}.${key}`], label);
+      assert.deepEqual(dialogs, field, label);
+      const written = await saved();
+      assert.equal(Object.hasOwn(written[home] ?? {}, key), false, `${label}: Save writes it at the project level`);
+      written.drawings.forEach((drawing, index) => assert.deepEqual(
+        drawing[home]?.[key], clean.drawings[index][home]?.[key], `${label}: Save writes it into drawing ${index}`
+      ));
+    }
+  }
+});
+
+// OV-4614: a Session 51 drawing's ui holds no project field, no mode and no input type of the one-drawing view
+// (`_checked_drawing`, gbdraw/session_drawings.py), and its webFiles hold only its bindings and its own mode's request
+// metadata. Load drops another key with one row and keeps the drawing with its other values; any other ui key loads
+// with no row, as Python accepts it. The Linear drawing with a Circular key is read as a Linear drawing, by its mode.
+test('OV-4614: a Session 51 drawing ui or webFiles key Python refuses there is dropped with a row', async () => {
+  const v51 = (name) => readSavedSession(new Blob([readFileSync(new URL(`../fixtures/sessions/${name}`, import.meta.url))]));
+  /** @param {Record<string, unknown>} drawing */
+  const kept = (drawing) => ({ id: drawing.id, mode: drawing.mode, ui: drawing.ui, webFiles: drawing.webFiles });
+  for (const name of ['drawings-circular-linear.v51.gbdraw', 'drawings-circular-only.v51.gbdraw']) {
+    const base = await v51(name);
+    assert.deepEqual(await load(structuredClone(base)), [], `${name} unedited`);
+    const clean = (await saved()).drawings.map(kept);
+    const linear = base.drawings.findIndex((drawing) => drawing.mode === 'linear');
+    for (const [index, home, key, value, rows] of [
+      [0, 'ui', 'mode', 'linear', 1],
+      [0, 'ui', 'cInputType', 'gb', 1],
+      [0, 'ui', 'downloadDpi', 300, 1],
+      [0, 'ui', 'activeDrawingId', 'circular', 1],
+      [0, 'webFiles', 'unknownField', 1, 1],
+      [0, 'webFiles', 'resourceOriginalNames', {}, 1],
+      // The other mode's request metadata (drawing 0 is the Circular drawing).
+      [0, 'webFiles', 'linearRecordMetadata', [{}], 1],
+      ...(linear < 0 ? [] : [[linear, 'webFiles', 'circularInputOriginalName', 'a.gb', 1]]),
+      // A drawing's ui may hold another view key: Python keeps it.
+      [0, 'ui', 'unknownField', 1, 0],
+      // A refused ui key that holds nothing is left out with no row.
+      [0, 'ui', 'mode', null, 0]
+    ]) {
+      const session = structuredClone(base);
+      session.drawings[index][home] = { ...session.drawings[index][home], [key]: value };
+      const label = `${name} drawings[${index}].${home}.${key}`;
+      /** @type {string[]} */
+      const dialogs = [];
+      const result = await importSession(await input(session), {
+        transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+      });
+      assert.ok(['ok', 'legacy'].includes(result.status), `${label}: ${JSON.stringify(result.error)}`);
+      assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`),
+        rows ? [`session-field-dropped drawings[${index}].${home}.${key}`] : [], label);
+      assert.deepEqual(dialogs, rows ? ['Session file: 1 field could not be read and was left out.'] : [], label);
+      if (rows) assert.deepEqual((await saved()).drawings.map(kept), clean, `${label}: the drawings and their other values`);
+    }
   }
 });
 
