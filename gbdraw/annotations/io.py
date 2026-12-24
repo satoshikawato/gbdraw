@@ -23,6 +23,7 @@ from .models import (
     HatchStyle,
     RegionAnnotation,
     RegionAnnotationStyle,
+    duplicate_annotation_id,
     parse_feature_selector,
 )
 
@@ -365,10 +366,7 @@ def _annotation_sets(
         )
         if any(item.id == annotation_id for item in grouped.get(set_id, ())):
             # AnnotationSet's own refusal, at this row, so a later line's error does not come first (OV-4647).
-            raise ValidationError(
-                f"Duplicate annotation id {annotation_id!r} in set {set_id!r}.",
-                diagnostic=table_invalid_diagnostic(row_number),
-            )
+            raise duplicate_annotation_id(annotation_id, set_id, table_invalid_diagnostic(row_number))
         grouped.setdefault(set_id, []).append(annotation)
 
     sets = tuple(AnnotationSet(id=set_id, annotations=tuple(items)) for set_id, items in grouped.items())

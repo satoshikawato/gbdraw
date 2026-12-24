@@ -375,6 +375,11 @@ class RegionAnnotation:
         object.__setattr__(self, "metadata", MappingProxyType(metadata))
 
 
+def duplicate_annotation_id(annotation_id: str, set_id: str, diagnostic: dict[str, object]) -> ValidationError:
+    """The refusal of an annotation id used twice in a set, by the set and by the table reader at the row."""
+    return ValidationError(f"Duplicate annotation id {annotation_id!r} in set {set_id!r}.", diagnostic=diagnostic)
+
+
 @dataclass(frozen=True)
 class AnnotationSet:
     id: str
@@ -395,9 +400,7 @@ class AnnotationSet:
         ids = [item.id for item in annotations]
         if len(set(ids)) != len(ids):
             duplicate = next(item for item in ids if ids.count(item) > 1)
-            raise ValidationError(
-                f"Duplicate annotation id {duplicate!r} in set {set_id!r}.", diagnostic={"code": "INPUT_INVALID"}
-            )
+            raise duplicate_annotation_id(duplicate, set_id, {"code": "INPUT_INVALID"})
         if not isinstance(self.default_style, RegionAnnotationStyle):
             raise ValidationError("AnnotationSet default_style must be RegionAnnotationStyle.")
         if not isinstance(self.keep_highlight_overlay, bool):
