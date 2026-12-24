@@ -3055,7 +3055,6 @@ def _resolve_similarity_alignment_reference(
         losat_cache_entries=analysis.losat_cache_entries,
         losat_derived_cache_entries=analysis.losat_derived_cache_entries,
         protein_identity_manifest=analysis.protein_identity_manifest,
-        protein_source_mode="orthogroup",
     )
 
 
@@ -3133,19 +3132,24 @@ def _source_protein_mode(
     request: LinearDiagramRequest,
     artifacts: CurrentRequestArtifacts,
 ) -> str:
-    """The wire mode of a Linear request's protein results: its LOSATP search's, else the Web draft's, else a
-    derived entry's, else the mode of the results the request stores (:func:`stored_protein_result_mode`)."""
+    """The wire mode of a Linear request's protein results: its LOSATP search's, else the mode of the Similarity
+    groups or collinear blocks it stores (:func:`stored_protein_result_mode`), else the Web draft's, else a derived
+    entry's, else Pairwise. A Web draft mode changed after Generate is the next search's, not the stored result's
+    (OV-4518)."""
 
     requested = losatp_analysis_mode(request.options.losat_search)
     if requested != LOSATP_NO_SEARCH_MODE:
         return requested
+    stored = LOSATP_MODE_WIRE[stored_protein_result_mode(request.options)]
+    if stored != LOSATP_MODE_WIRE["pairwise"]:
+        return stored
     if artifacts.protein_source_mode in PROTEIN_RESULT_MODES:
         return str(artifacts.protein_source_mode)
     for entry in artifacts.losat_derived_cache_entries:
         mode = str(entry.get("mode") or "")
         if mode in PROTEIN_RESULT_MODES:
             return mode
-    return LOSATP_MODE_WIRE[stored_protein_result_mode(request.options)]
+    return stored
 
 
 def _record_analysis_selector(item: ResolvedRecordProvenance) -> str | None:

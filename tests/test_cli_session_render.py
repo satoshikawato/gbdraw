@@ -1106,20 +1106,36 @@ def test_a_python_api_replay_that_builds_derived_entries_drops_the_legacy_eviden
 
 
 @pytest.mark.parametrize(
-    ("mode", "wire", "result"),
-    [("similarity_groups", "orthogroup", "orthogroupResult"), ("collinear", "collinear", "collinearityResult")],
+    ("mode", "wire", "result", "draft"),
+    [
+        ("similarity_groups", "orthogroup", "orthogroupResult", None),
+        ("collinear", "collinear", "collinearityResult", None),
+        ("similarity_groups", "orthogroup", "orthogroupResult", "collinear"),
+        ("similarity_groups", "orthogroup", "orthogroupResult", "pairwise"),
+        ("collinear", "collinear", "collinearityResult", "orthogroup"),
+        ("collinear", "collinear", "collinearityResult", "pairwise"),
+    ],
 )
 def test_a_python_api_replay_builds_the_derived_entry_of_the_stored_result_mode(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, wire: str, result: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, wire: str, result: str, draft: str | None
 ) -> None:
     """OV-4517: a CLI Session stores its protein result with no search, no derived entry and no Web draft mode, so
     the replay reads the mode from the stored result (``stored_protein_result_mode``). A Collinear one holds only
-    its collinear blocks; it used to read as Pairwise and build no derived entry."""
+    its collinear blocks; it used to read as Pairwise and build no derived entry.
+
+    OV-4518: a Web draft mode changed after Generate (then Save) is the next search's, not the stored result's; the
+    replay used to build its derived entry in the draft mode (a Collinear key over Similarity groups, or none)."""
 
     from gbdraw.session import render_session_drawings
 
     sidecar = _fresh_protein_session(tmp_path, monkeypatch, mode)
     assert drawing_view(read_session_payload(sidecar), mode="linear")["losatDerivedCache"] == {"entries": []}
+    if draft is not None:
+        session = read_session_payload(sidecar)
+        (drawing,) = session["drawings"]
+        drawing["config"] = {"losat": {"blastp": {"mode": draft}}}
+        sidecar = tmp_path / "draft.gbdraw"
+        write_session_file(sidecar, session)
     monkeypatch.chdir(tmp_path)
     with materialize_session(load_session_document(sidecar), output_directory=tmp_path / "api") as materialized:
         (api,) = render_session_drawings(materialized, output_prefix="api", overwrite=True).values()
