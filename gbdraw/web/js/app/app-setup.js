@@ -31,9 +31,7 @@ import { displayedLegendRowColors, editorPaintDomains, keptLegendRowColors, LIVE
 import { createDeclinedPaintDisplay, createDepartedResultIntent, createDisplayedResultProjection, createEditorIntentShow, createMountedEditorIntentProjection } from './editor-intent.js';
 import { createMountedLegendBinding, createMountedResultReadiness } from './mounted-result-binder.js';
 import { createResultPaintRecord, editorPaintState, visibilityPaintState } from './result-paint-record.js';
-import {
-  displayedLegendRowContext, requestFeatureVisibilityRules
-} from '../services/feature-visibility.js';
+import { displayedLegendRowContext } from '../services/feature-visibility.js';
 import { legendEntryKey } from '../services/drawing/paint.js';
 import { DEFAULT_LINEAR_OUTPUT_PREFIX } from '../utils/download-names.js';
 import { ONE_CIRCLE_LIMITS } from '../services/one-circle-layout.js';
@@ -1218,7 +1216,7 @@ export const createAppSetup = () => {
     evaluate: evaluateCatalogRules,
     committedRequest: getCommittedCanonicalSession,
     synthesize: synthesizeColorRules,
-    visibilityRules: () => requestFeatureVisibilityRules(state.activeDrawing().featureVisibilityManualRules)
+    visibilityRules: () => state.activeDrawing().featureVisibilityManualRules
   });
   specificRuleRestorePorts.retainRulesForRestore = rulePreparation.retain;
   // R13: a Legend row a specific-color rule draws commits its edit through the

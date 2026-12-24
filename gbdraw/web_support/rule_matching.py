@@ -28,13 +28,16 @@ from gbdraw.legend.table import FeatureLegendRows, LegendRuleRow
 
 class VisibilityRuleRow(TypedDict):
     """A Feature visibility rule row as the Web's rule table holds it, in the
-    fields the visibility rule evaluation reads (`_visibility_table`)."""
+    fields the visibility rule evaluation reads (`_visibility_table`), with its
+    1-based table row, the file line Generate's writer gives it, which a
+    refusal names."""
 
     recordId: str
     featureType: str
     qualifier: str
     value: str
     action: str
+    line: int
 
 
 class LabelRuleRow(TypedDict):
@@ -75,10 +78,11 @@ class RuleEvaluationResult(TypedDict):
 
 
 def _visibility_table(rules: Sequence[VisibilityRuleRow]) -> DataFrame:
+    """The rows as Generate reads its visibility file: indexed by their file lines, so a refusal names the row."""
     return DataFrame([dict(
         record_id=rule["recordId"], feature_type=rule["featureType"],
         qualifier=rule["qualifier"], value=rule["value"], action=rule["action"],
-    ) for rule in rules])
+    ) for rule in rules], index=[rule["line"] - 1 for rule in rules])
 
 
 def _compile_visibility_rows(rules: Sequence[VisibilityRuleRow]) -> list[dict | None]:

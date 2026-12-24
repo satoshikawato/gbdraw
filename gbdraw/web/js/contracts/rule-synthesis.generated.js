@@ -64,6 +64,7 @@
  * @property {string} qualifier
  * @property {string} value
  * @property {string} action
+ * @property {number} line
  */
 /**
  * @typedef {object} LabelRuleRow

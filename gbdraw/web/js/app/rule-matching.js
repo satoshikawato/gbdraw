@@ -4,7 +4,7 @@ import { featureIdentityKey, featureIdentityKeyOf, parseFeatureIdentityKey } fro
 import { diagnosticError, normalizeUserFacingError } from '../utils/error-normalization.js';
 import { toRaw } from '../utils/vue-raw.js';
 import { appliedFeatureColors } from '../utils/color-utils.js';
-import { featureVisibilityRows } from '../services/feature-visibility.js';
+import { featureVisibilityRows, numberedFeatureVisibilityRules } from '../services/feature-visibility.js';
 import {
   recordRuleMatches, recordVisibilityMatches, requestRuleResults, ruleKey, storedRowIdentity, visibilityRuleKey
 } from '../services/rule-matchers.js';
@@ -14,9 +14,9 @@ import {
 /** @import { SpecificColorRule } from '../services/specific-color-rules.js' */
 /** @import { DrawingState, LinearSeq, WebState } from '../state.js' */
 /** @import { RequestProgress } from '../services/diagram-generation.js' */
-/** @import { FeatureVisibilityRule } from '../services/feature-visibility.js' */
+/** @import { FeatureVisibilityRuleDraft } from '../services/feature-visibility.js' */
 /** @import { CatalogRuleRows, CatalogRulesPayload, ColorSynthesisPayload } from '../services/diagram-worker-protocol.js' */
-/** @import { CatalogColorEdit, CatalogRuleLabel, CatalogRuleMatches, ColorRuleCondition, ColorRuleInput, FeatureSequenceInput, JoinedLegendRow, LabelRuleRow, SynthesizedColorRules, WhitelistFileRow } from '../contracts/rule-synthesis.generated.js' */
+/** @import { CatalogColorEdit, CatalogRuleLabel, CatalogRuleMatches, ColorRuleCondition, ColorRuleInput, FeatureSequenceInput, JoinedLegendRow, LabelRuleRow, SynthesizedColorRules, VisibilityRuleRow, WhitelistFileRow } from '../contracts/rule-synthesis.generated.js' */
 
 /**
  * The values a feature of feature catalog 5 was drawn with (`null` once unknown).
@@ -197,11 +197,16 @@ const withFileLines = (conditions, lines) => conditions.map(([key, rule]) => {
  */
 export const visibilityTableError = (outcome) => (typeof outcome === 'object' ? outcome.error : undefined);
 
-// A visibility rule table as Python reads it, in table order.
-/** @param {readonly FeatureVisibilityRule[]} rules */
-const visibilityDraft = (rules) => rules.map((rule) => ({
+// A visibility rule table as Python reads it: the rules a request carries, in
+// table order, each with its table row, which Python names when it refuses one
+// (the file line Generate's writer gives it, OV-4646).
+/**
+ * @param {readonly FeatureVisibilityRuleDraft[]} rules
+ * @returns {VisibilityRuleRow[]}
+ */
+const visibilityDraft = (rules) => numberedFeatureVisibilityRules(rules).map(({ rule, line }) => ({
   recordId: rule.recordId, featureType: rule.featureType, qualifier: rule.qualifier,
-  value: rule.value, action: rule.action
+  value: rule.value, action: rule.action, line
 }));
 
 /** @typedef {boolean | RuleTableRejection} VisibilityOutcome */
@@ -212,7 +217,7 @@ const visibilityDraft = (rules) => rules.map((rule) => ({
 // now (`rules`), as that newest evaluation answers: a promise while it runs,
 // false for a table no evaluation read. It evaluates nothing. `draft` is the
 // table the drawing holds now, as Python reads it.
-/** @param {{ visibilityRules: () => readonly FeatureVisibilityRule[] }} drawing */
+/** @param {{ visibilityRules: () => readonly FeatureVisibilityRuleDraft[] }} drawing */
 const createVisibilityVerdict = ({ visibilityRules: rules }) => {
   /** @type {{ table: string, outcome: VisibilityOutcome | Promise<VisibilityOutcome> }} */
   let newest = { table: '[]', outcome: true };
@@ -265,7 +270,8 @@ const colorRuleConditions = (rules) => new Map(rules.map((rule) => [ruleKey(rule
  * @property {{ value: boolean }} [pending] Receives whether a preparation is running.
  * @property {{ value: boolean }} [blocking] Receives whether an edit's preparation is running: one
  *   that is not a `view` preparation (OV-377). Save and Load wait for it.
- * @property {() => readonly FeatureVisibilityRule[]} [visibilityRules] The Feature visibility rule rows, in table order.
+ * @property {() => readonly FeatureVisibilityRuleDraft[]} [visibilityRules] The Feature visibility table, every row in
+ *   table order (a row a request leaves out too: the rows Python reads keep their table row).
  */
 
 /**

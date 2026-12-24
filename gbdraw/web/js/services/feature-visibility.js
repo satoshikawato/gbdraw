@@ -237,11 +237,25 @@ const isSerializableRule = (rule) => {
   );
 };
 
+/**
+ * A rule a request carries with its table row (`line`, 1-based): the file line
+ * `serializeFeatureVisibilityRules` gives it, which Python names when it
+ * refuses the rule, on Generate and in the editor check alike (OV-4646).
+ * @typedef {{ rule: FeatureVisibilityRule, line: number }} NumberedFeatureVisibilityRule
+ */
+// The rules a request carries, in table order, each with its table row
+// (Generate reads no other row).
+/**
+ * @param {readonly FeatureVisibilityRuleDraft[] | null | undefined} rules
+ * @returns {NumberedFeatureVisibilityRule[]}
+ */
+export const numberedFeatureVisibilityRules = (rules) => (Array.isArray(rules) ? rules : [])
+  .map((rule, index) => ({ rule: normalizeFeatureVisibilityRule(rule), line: index + 1 }))
+  .filter(({ rule }) => isSerializableRule(rule));
+
 // The rules a request carries, in table order (Generate reads no other row).
 /** @param {readonly FeatureVisibilityRuleDraft[] | null | undefined} rules */
-export const requestFeatureVisibilityRules = (rules) => (Array.isArray(rules) ? rules : [])
-  .map((rule) => normalizeFeatureVisibilityRule(rule))
-  .filter(isSerializableRule);
+export const requestFeatureVisibilityRules = (rules) => numberedFeatureVisibilityRules(rules).map(({ rule }) => rule);
 
 /**
  * The per-feature Feature visibility of identity rows (a drawing's
@@ -255,18 +269,19 @@ export const featureVisibilityRows = (rows) => [...rows].flatMap((row) => (
   row.featureVisibility ? [/** @type {[string, string, string]} */ ([row.recordKey, row.biologicalFeatureId, row.featureVisibility])] : []
 ));
 
+// A row the request leaves out keeps its line as a blank line, which Python
+// skips and counts: file line N is table row N, so Generate's refusal names the
+// row the editor check names. Rows left out after the last kept row add no line.
 /** @param {readonly FeatureVisibilityRuleDraft[] | null | undefined} rules */
 export const serializeFeatureVisibilityRules = (rules) => {
-  const rows = requestFeatureVisibilityRules(rules)
-    .map((rule) => [
-      rule.recordId,
-      rule.featureType,
-      rule.qualifier,
-      rule.value,
-      rule.action
-    ].map(normalizeCell).join('\t'));
+  /** @type {string[]} */
+  const lines = [];
+  for (const { rule, line } of numberedFeatureVisibilityRules(rules)) {
+    while (lines.length < line - 1) lines.push('');
+    lines.push([rule.recordId, rule.featureType, rule.qualifier, rule.value, rule.action].map(normalizeCell).join('\t'));
+  }
 
-  return rows.length > 0 ? `${rows.join('\n')}\n` : '';
+  return lines.length > 0 ? `${lines.join('\n')}\n` : '';
 };
 
 /** @param {unknown} text */

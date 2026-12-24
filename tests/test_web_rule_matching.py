@@ -129,7 +129,8 @@ def test_visibility_helper_matches_the_rules_generate_matches(case):
     payload = [dict(type=spec["type"], qualifiers=spec["qualifiers"], record=spec["recordId"], selector={
         "hash": drawn["hash"], "location": drawn["location"], "record_location": drawn["recordLocation"],
     })]
-    rules = case["visibilityRules"]
+    # The Web sends each rule with its table row (VisibilityRuleRow.line).
+    rules = [dict(rule, line=row) for row, rule in enumerate(case["visibilityRules"], 1)]
     matches = json.loads(evaluate_fixture_rules_json(json.dumps(payload), json.dumps(rules), "visibility"))["matches"][0]
     compiled = _visibility_rules(case)
     native = [index for index, rule in enumerate(compiled)
@@ -140,8 +141,8 @@ def test_visibility_helper_matches_the_rules_generate_matches(case):
 def test_visibility_helper_rejects_a_table_with_the_error_and_row_generate_reports():
     """OV-19: a rule edit reports what Generate reports for the same table."""
     rules = [
-        dict(recordId="*", featureType="CDS", qualifier="locus_tag", value="^fl", action="off"),
-        dict(recordId="*", featureType="CDS", qualifier="locus_tag", value="^fl1(", action="show"),
+        dict(recordId="*", featureType="CDS", qualifier="locus_tag", value="^fl", action="off", line=1),
+        dict(recordId="*", featureType="CDS", qualifier="locus_tag", value="^fl1(", action="show", line=2),
     ]
     table = DataFrame([dict(record_id=r["recordId"], feature_type=r["featureType"], qualifier=r["qualifier"],
                             value=r["value"], action=r["action"]) for r in rules])

@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   featureDrawnContext,
-  requestFeatureVisibilityRules,
   resolveFeatureDrawn,
+  serializeFeatureVisibilityRules,
   setFeatureVisibilityOverride
 } from '../../gbdraw/web/js/services/feature-visibility.js';
 import { createRulePreparation } from '../../gbdraw/web/js/app/rule-matching.js';
-import { catalogRulesOver, ownCommittedRequest } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, evaluatePython, ownCommittedRequest } from './helpers/python-evaluator.mjs';
 import { withDrawings } from './helpers/drawing-state.mjs';
 import { FEATURE_EDITS_SLICE } from '../../gbdraw/web/js/services/drawing/feature-edits.js';
 // A feature-edits slice over a draft map, so a writer writes the map.
@@ -41,7 +41,7 @@ const preparationFor = (state, evaluate = evaluatePythonRules) => (rows = () => 
   committedRequest: ownCommittedRequest(),
   state: withDrawings(state),
   evaluate,
-  visibilityRules: () => requestFeatureVisibilityRules(state.featureVisibilityManualRules)
+  visibilityRules: () => state.featureVisibilityManualRules
 }));
 
 test('resolveFeatureDrawn answers every shared case as should_render_feature does', async () => {
@@ -133,4 +133,39 @@ test('a visibility table Generate refuses is refused with no feature loaded, and
   assert.equal(await preparation.prepareDrawn(), true, 'a pattern only Python reads is taken');
   assert.equal(preparation.prepareDrawn(), true, 'the accepted table is not read again');
   assert.equal(calls, 2);
+});
+
+// OV-4646: the editor check and Generate name the same row, the row the table
+// shows. Generate writes the table with `serializeFeatureVisibilityRules`,
+// which leaves out a row without a value; Python numbers the lines of that
+// file (`read_feature_visibility_file`, then `compile_feature_visibility_rules`
+// as the render does), so a row left out keeps its line, and the editor check
+// sends each rule with its table row.
+test('the Feature visibility editor check and Generate name the same table row', async () => {
+  const state = {
+    extractedFeatures: { value: [] },
+    biologicalFeatures: { value: [] }, svgResultIdentity: { value: null }, mode: { value: 'circular' }, results: { value: [] }, selectedResultIndex: { value: 0 },
+    featureOverrides: {},
+    featureVisibilityManualRules: [offRule('product', ''), offRule('product', '(')],
+    manualSpecificRules: []
+  };
+  const rejected = await preparationFor(state).prepareDrawn();
+  assert.match(String(rejected.error?.message), /Invalid regex in feature visibility table at row 2:/,
+    'the editor names the row the table shows');
+  const generated = JSON.parse(await evaluatePython(`
+import json, os, tempfile
+from gbdraw.features.visibility import compile_feature_visibility_rules, read_feature_visibility_file
+handle, path = tempfile.mkstemp(suffix='.tsv')
+with os.fdopen(handle, 'w', encoding='utf-8') as out:
+    out.write(payload)
+try:
+    compile_feature_visibility_rules(read_feature_visibility_file(path))
+    result = json.dumps(None)
+except Exception as exc:
+    result = json.dumps(str(exc))
+`, serializeFeatureVisibilityRules(state.featureVisibilityManualRules)));
+  assert.match(String(generated), /Invalid regex in feature visibility table at row 2:/, 'Generate names the same row');
+  // A row left out after the last row Generate reads adds no line.
+  state.featureVisibilityManualRules.push(offRule('gene', ''));
+  assert.equal(serializeFeatureVisibilityRules(state.featureVisibilityManualRules), '\n*\t*\tproduct\t(\toff\n');
 });

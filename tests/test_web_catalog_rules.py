@@ -132,10 +132,10 @@ COLOR_RULES = [
     {"feat": "CDS", "qual": "gene", "val": ".*"},
 ]
 VISIBILITY_RULES = [
-    {"recordId": "*", "featureType": "gene", "qualifier": "gene", "value": "^[a-n]", "action": "show"},
-    {"recordId": "*", "featureType": "CDS", "qualifier": "product", "value": "(?i)protein", "action": "hide"},
-    {"recordId": "*", "featureType": "CDS", "qualifier": "location", "value": r"^2\d{3}\.\.", "action": "hide"},
-    {"recordId": "*", "featureType": "*", "qualifier": "record_location", "value": ":-$", "action": "show"},
+    {"recordId": "*", "featureType": "gene", "qualifier": "gene", "value": "^[a-n]", "action": "show", "line": 1},
+    {"recordId": "*", "featureType": "CDS", "qualifier": "product", "value": "(?i)protein", "action": "hide", "line": 2},
+    {"recordId": "*", "featureType": "CDS", "qualifier": "location", "value": r"^2\d{3}\.\.", "action": "hide", "line": 3},
+    {"recordId": "*", "featureType": "*", "qualifier": "record_location", "value": ":-$", "action": "show", "line": 4},
 ]
 LABEL_RULES = [
     {"recordId": "*", "featureType": "CDS", "qualifier": "product", "valueRegex": "(?i)protein", "line": 1},
@@ -267,7 +267,7 @@ def test_a_rule_over_an_undrawn_feature_is_reported_by_identity(tmp_path: Path) 
         color = evaluate_catalog_rules(request, paths, output, [{"feat": "gene", "qual": "gene", "val": "xyz"}],
                                        "color")
         visibility = evaluate_catalog_rules(request, paths, output, [
-            {"recordId": "*", "featureType": "gene", "qualifier": "gene", "value": "xyz", "action": "show"}
+            {"recordId": "*", "featureType": "gene", "qualifier": "gene", "value": "xyz", "action": "show", "line": 1}
         ], "visibility")
 
     assert gene not in drawn
@@ -384,9 +384,9 @@ STORED_RULES: dict[str, list[dict[str, str]]] = {
     "color": [{"feat": "CDS", "qual": "product", "val": "NADH"}, {"feat": "tRNA", "qual": "hash", "val": "^h2$"},
               {"feat": "CDS", "qual": "hash", "val": "^h1$"}, {"feat": "rRNA", "qual": "product", "val": "16S"}],
     "visibility": [
-        {"recordId": "*", "featureType": "*", "qualifier": "location", "value": r"^100\.\.700$", "action": "off"},
-        {"recordId": "*", "featureType": "*", "qualifier": "record_location", "value": "^REC2:", "action": "off"},
-        {"recordId": "*", "featureType": "CDS", "qualifier": "gene", "value": "nad1", "action": "on"},
+        {"recordId": "*", "featureType": "*", "qualifier": "location", "value": r"^100\.\.700$", "action": "off", "line": 1},
+        {"recordId": "*", "featureType": "*", "qualifier": "record_location", "value": "^REC2:", "action": "off", "line": 2},
+        {"recordId": "*", "featureType": "CDS", "qualifier": "gene", "value": "nad1", "action": "on", "line": 3},
     ],
 }
 

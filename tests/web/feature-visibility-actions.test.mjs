@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { createFeatureVisibilityActions } from '../../gbdraw/web/js/app/feature-editor/visibility-actions.js';
-import {
-  requestFeatureVisibilityRules,
-  setFeatureVisibilityOverride
-} from '../../gbdraw/web/js/services/feature-visibility.js';
+import { setFeatureVisibilityOverride } from '../../gbdraw/web/js/services/feature-visibility.js';
 import { createRulePreparation } from '../../gbdraw/web/js/app/rule-matching.js';
 import { admitFeatureCatalog, resultCatalogFeatures } from '../../gbdraw/web/js/services/feature-catalog.js';
 import { featureDrawnContext } from '../../gbdraw/web/js/services/feature-visibility.js';
@@ -22,7 +19,7 @@ const rulePreparationFor = (state) => createRulePreparation({
   state: withDrawings(state),
   committedRequest: ownCommittedRequest(),
   evaluate: catalogRulesOver(() => [...state.extractedFeatures.value, ...state.biologicalFeatures.value]),
-  visibilityRules: () => requestFeatureVisibilityRules(state.featureVisibilityManualRules)
+  visibilityRules: () => state.featureVisibilityManualRules
 });
 const committedRequest = (selectedFeaturesSet) => () => ({ diagramOptions: { selectedFeaturesSet } });
 // The root's port (R13) as it shows Feature visibility: the compile hides the
