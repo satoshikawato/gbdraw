@@ -149,7 +149,7 @@ export const draftLegendRows = ({
     .filter((entry) => !shownOriginals.has(entry.originalCaption) && !deletedCaptions.has(entry.originalCaption));
   const dormantOriginals = new Set(dormantEntries.map((entry) => entry.originalCaption));
   // The renames the compile sends, in the order the executor lands them (`legendEditRows`): a listed row of the
-  // inventory under another name, then the dormant renames. The Legend tab names a row by the one that lands on it.
+  // inventory under another name, then the dormant renames. The Legend tab names a row by the last one of its own key.
   const nameEdits = Object.freeze([
     ...currentEntries.filter((entry) => originalCaptions.has(entry.originalCaption) && entry.caption !== entry.originalCaption),
     ...dormantEntries

@@ -161,7 +161,7 @@ const text = (value) => String(value ?? '').trim();
  */
 
 /**
- * The Legend rows' order: the captions of the rows, in the order they draw in.
+ * The Legend rows' order: the keys of the rows, in the order they draw in.
  * @typedef {{ captions: readonly string[] }} LegendOrderOperation
  */
 

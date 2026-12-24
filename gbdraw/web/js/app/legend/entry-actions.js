@@ -69,10 +69,12 @@ const normalizedColor = (value) => {
 /** @param {EntryRecord | null | undefined} entry */
 const legendCaption = (entry) => String(entry?.caption || '').trim();
 
-// The deletes, the names and the Legend colors that land on each row of a Result: the edits the compile sends
-// (`draftLegendRows` over the inventory and Python's rows), where the executor lands them (`legendRowEditKeys`, D-73,
-// D-76, D-77). The compile's fills are those of rows not deleted (`styledRow`); a row shows the last name that lands
-// on it, as the executor writes the names in their order.
+// The deletes and the Legend colors that land on each row of a Result, and each row's own name: the edits the
+// compile sends (`draftLegendRows` over the inventory and Python's rows), the deletes and colors where the executor
+// lands them (`legendRowEditKeys`, D-73, D-76, D-77). The compile's fills are those of rows not deleted
+// (`styledRow`). A row's name is the last rename the compile sends of its own key, as the executor writes the names
+// in their order; a name that lands on the row from another key (a type key's on its "other" row) stays that key's
+// edit, and the name field shows it as the Result draws it (`shownLegendEntryName`, REVIEW-S26-RV4 NEW-1).
 /**
  * @param {SVGSVGElement} svg
  * @param {{ entries: readonly EntryRecord[], dormant: readonly EntryRecord[], deleted: readonly EntryRecord[],
@@ -84,12 +86,11 @@ const landedRowEdits = (svg, { entries, dormant, deleted, inventory }, overrides
   const draft = draftLegendRows({
     legendEntries: entries, dormantLegendEntries: dormant, deletedLegendEntries: deleted, originalLegendOrder: inventory, pythonRows: rows
   });
+  /** @type {ReadonlyMap<string, string>} */
   const nameOf = new Map(draft.nameEdits.map((entry) => [entry.originalCaption, entry.caption]));
-  const nameOn = legendRowEditKeys(rows, draft.nameEdits.map((entry) => entry.originalCaption));
   return {
     deletedOn: legendRowEditKeys(rows, [...draft.deletedCaptions]),
-    /** @param {PythonLegendKey} key @returns {string | undefined} */
-    nameOn: (key) => nameOf.get((nameOn.get(key) || []).at(-1) ?? ''),
+    nameOf,
     colorOn: legendRowEditKeys(rows, Object.keys(overrides).filter((key) => !draft.deletedCaptions.has(key)))
   };
 };
@@ -922,8 +923,8 @@ export const createLegendEntryActions = ({
    * intent to shown rows). A row of Python's is Python's key: the record a
    * rename keeps, else the key of the intent entry that names the row (a
    * Result saved before U3a has no record). It is listed unless a delete the
-   * compile sends lands on it, named by the rename the compile sends that lands
-   * on it (a listed one, else a dormant one, OV-120; `landedRowEdits`), and
+   * compile sends lands on it, named by the rename the compile sends of its
+   * own key (a listed one, else a dormant one, OV-120; `landedRowEdits`), and
    * keeps that entry's feature ids. An editor row is listed when
    * the intent lists it. The Result gives the rows' order and the paint the
    * executor showed from the intent; a row of Python's it does not show takes
@@ -943,7 +944,7 @@ export const createLegendEntryActions = ({
     const rows = resultLegendRows(svg);
     if (!rows) return null;
     const known = new Set(inventory);
-    const { deletedOn, nameOn, colorOn } = landedRowEdits(svg, { entries, dormant, deleted, inventory }, overrides);
+    const { deletedOn, nameOf, colorOn } = landedRowEdits(svg, { entries, dormant, deleted, inventory }, overrides);
     const hiddenKeys = new Set(hidden);
     /** @param {(entry: EntryRecord) => boolean} test */
     const intentEntry = (test) => entries.find(test) || dormant.find(test);
@@ -985,7 +986,7 @@ export const createLegendEntryActions = ({
           generatedCaptions.add(key);
           return;
         }
-        const caption = asShown ? row.shownKey : (nameOn(key) || legendCaption(named) || key);
+        const caption = asShown ? row.shownKey : (nameOf.get(key) || legendCaption(named) || key);
         const entry = intentEntry((each) => legendEntryKey(each) === key && legendCaption(each) === caption)
           || intentEntry((each) => legendEntryKey(each) === key);
         generatedCaptions.add(key);

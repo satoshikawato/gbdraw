@@ -25,6 +25,9 @@ installSessionImportWorker();
 const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
 const { createLegendStrokeActions } = await import('../../gbdraw/web/js/app/legend/stroke-actions.js');
 const { displayedLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
+const { legendEditConfigLeaves } = await import('../../gbdraw/web/js/services/legend-draft-rows.js');
+const { landedLegendRowKeys } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
+const { pythonLegendRows } = await import('../../gbdraw/web/js/services/legend-svg.js');
 
 const ref = (value) => ({ value });
 // `CDS product p0 #ff0000 "Marker"` splits CDS: Python draws the rule row and 'other proteins', no row 'CDS'.
@@ -33,8 +36,17 @@ const OTHER = 'other proteins';
 const RED = '#ff0000';
 const splitRows = () => [row(RULE, RED, 0, { 'data-legend-name': 'Marker' }), row(OTHER, '#84b9ec', 20)];
 
-const editorOf = ({ deleted = [], colors = {}, strokes = {}, inventory = ['CDS'], listedEntries = [], dormant = [] } = {}) => {
-  const svg = svgOf(splitRows());
+// A Result Generate drew: Python's rows, `named` the names Python drew on them (by key).
+const resultOf = (rows, named = {}) => {
+  rows.forEach((each) => {
+    const key = each.getAttribute('data-legend-key');
+    if (Object.hasOwn(named, key)) each.querySelector('text').textContent = named[key];
+  });
+  return svgOf(rows);
+};
+
+const editorOf = ({ deleted = [], colors = {}, strokes = {}, inventory = ['CDS'], listedEntries = [], dormant = [], result = svgOf(splitRows()) } = {}) => {
+  let svg = result;
   const state = withDrawings({
     results: ref([{ name: 'r.svg', content: 'unchanged' }]), selectedResultIndex: ref(0),
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? svg : null) }),
@@ -49,7 +61,28 @@ const editorOf = ({ deleted = [], colors = {}, strokes = {}, inventory = ['CDS']
   actions.extractLegendEntries({ replaceGeneratedInventory: true });
   const drawing = state.activeDrawing();
   const listed = () => drawing.legendEntries.value.map((entry) => entry.originalCaption || entry.caption);
-  return { state, actions, drawing, listed, strokes: createLegendStrokeActions({ state }) };
+  /** Generate drew `next`: the tab lists its rows (`extractLegendEntries`). */
+  const draw = (next) => {
+    svg = next;
+    actions.extractLegendEntries({ replaceGeneratedInventory: true });
+  };
+  return { state, actions, drawing, listed, draw, strokes: createLegendStrokeActions({ state }) };
+};
+const named = (entries) => entries.map((entry) => `${entry.originalCaption}=${entry.caption}`);
+// The names Generate's request sends (`objects.legends.row_names`) and the name Python draws on each row of `svg`
+// (`landedLegendRowKeys`, the twin of Python's landing; the last name that lands on a row is drawn).
+const drawnNames = (drawing, svg) => {
+  const names = legendEditConfigLeaves({
+    rules: [], results: { renderedFeaturesByResult: [], palette: {} }, canvasPadding: { top: 0, right: 0, bottom: 0, left: 0 },
+    legendEntries: drawing.legendEntries.value, deletedLegendEntries: drawing.deletedLegendEntries.value,
+    dormantLegendEntries: drawing.dormantLegendEntries.value, originalLegendOrder: drawing.originalLegendOrder.value,
+    pythonRowKeys: drawing.originalLegendOrder.value, orderEdited: false
+  })['objects.legends.row_names'] ?? [];
+  const landed = landedLegendRowKeys(pythonLegendRows(svg), names.map(([key]) => key));
+  /** @type {Map<string, string>} */
+  const drawn = new Map();
+  names.forEach(([, name], at) => landed[at].forEach((key) => drawn.set(key, name)));
+  return { names, drawn };
 };
 
 test('a hidden type key hides its "other" row in the Legend tab while a captioned rule splits the type (D-76)', () => {
@@ -65,13 +98,45 @@ test('a hidden type key hides its "other" row in the Legend tab when the invento
   assert.deepEqual(listed(), [RULE], `the tab lists ${OTHER} hidden, as live and Generate draw it`);
 });
 
-// The tab names a row by the rename the executor lands on it (the compile's renames, `legendRowEditKeys`): a type
-// key's dormant name lands on its "other" row while a captioned rule splits the type, so the tab shows the name the
-// figure draws.
-test('the Legend tab shows a type key\'s dormant name on its "other" row while a captioned rule splits the type (D-76)', () => {
-  const { drawing } = editorOf({ inventory: [RULE, OTHER, 'CDS'], dormant: [{ caption: 'Coding', originalCaption: 'CDS' }] });
+// A type key's dormant name lands on its "other" row while a captioned rule splits the type (D-76). The tab keeps
+// the row's own entry under its own name, the type key's name under the type key, and shows the name the figure
+// draws (`shownLegendEntryName`): what Save writes draws the same figure again.
+test('the Legend tab shows a type key\'s dormant name on its "other" row and keeps it under the type key (D-76)', () => {
+  const dormant = [{ caption: 'Coding', originalCaption: 'CDS' }];
+  const { actions, drawing } = editorOf({ inventory: [RULE, OTHER, 'CDS'], dormant, result: resultOf(splitRows(), { [OTHER]: 'Coding' }) });
   const other = drawing.legendEntries.value.find((entry) => entry.originalCaption === OTHER);
-  assert.equal(other?.caption, 'Coding', 'the name field shows the name the figure draws');
+  assert.equal(actions.shownLegendEntryName(other), 'Coding', 'the name field shows the name the figure draws');
+  assert.equal(other?.caption, OTHER, 'the row keeps its own name: the user renamed the type, not this row');
+  assert.deepEqual(named(drawing.dormantLegendEntries.value), ['CDS=Coding'], 'the name stays the type key\'s');
+  assert.equal(drawnNames(drawing, svgOf(splitRows())).drawn.get(OTHER), 'Coding', 'Save writes the name the figure draws');
+});
+
+// REVIEW-S26-RV4 NEW-1: a type key's name the tab had stored as its "other" row's own rename outlived the split and
+// hid the user's later rename of the type key when a captioned rule split the type again.
+test('a rename of a type key made after a split ended is the name its "other" row draws when a rule splits it again', () => {
+  const { drawing, draw } = editorOf({
+    inventory: [RULE, OTHER], dormant: [{ caption: 'Coding', originalCaption: 'CDS' }], result: resultOf(splitRows(), { [OTHER]: 'Coding' })
+  });
+  // 1. The rule is removed: Generate draws CDS's own row under its dormant name.
+  draw(resultOf([row('CDS', '#84b9ec', 0)], { CDS: 'Coding' }));
+  assert.deepEqual(named(drawing.legendEntries.value), ['CDS=Coding']);
+  // 2. The user renames CDS to Proteins.
+  drawing.legendEntries.value = drawing.legendEntries.value.map((entry) => ({ ...entry, caption: 'Proteins' }));
+  // 3. The rule is added again: Generate (and live, and the CLI replay of a saved Session) draw the latest name.
+  const { names, drawn } = drawnNames(drawing, svgOf(splitRows()));
+  assert.equal(drawn.get(OTHER), 'Proteins', `${OTHER} draws the latest name of CDS`);
+  assert.deepEqual(names, [['CDS', 'Proteins']], 'the request sends the user\'s latest name alone');
+  assert.deepEqual(named(drawing.dormantLegendEntries.value), [], `${OTHER} holds no name of its own`);
+});
+
+// Two names for one row: the executor and Python draw the last one (`landedLegendEdits`, `names.update`), so the
+// tab lists the last too.
+test('the Legend tab lists the last of two names a row\'s key holds, as the figure draws it', () => {
+  const { drawing } = editorOf({
+    inventory: [RULE, OTHER], listedEntries: [{ caption: 'First', originalCaption: OTHER }, { caption: 'Last', originalCaption: OTHER }]
+  });
+  assert.equal(drawnNames(drawing, svgOf(splitRows())).drawn.get(OTHER), 'Last', 'the figure draws the last name');
+  assert.equal(drawing.legendEntries.value.find((entry) => entry.originalCaption === OTHER)?.caption, 'Last');
 });
 
 test('a rename of the "other" row itself wins over its type key\'s dormant name in the Legend tab (D-76)', () => {
