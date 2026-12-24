@@ -4,6 +4,11 @@
 - Changed: TLOSATX searches no longer accept genetic code 32. NCBI BLAST+ and LOSAT do not read it, so a command-line
   search with it stopped inside LOSAT. gbdraw now refuses it before any search, with the codes it reads (1–6, 9–16,
   21–31, 33), on the command line and in the Web app; Generate names the field of a saved Session that holds it.
-- Fixed: a Linear Session saved by gbdraw 0.14.x Web that compared its records with LOSATN or TLOSATX now redraws its
-  comparisons under `gbdraw linear --session` and `gbdraw render --session`, which search again; before, the replay
-  drew no comparison and gave no warning.
+- Fixed: a Linear Session saved by the gbdraw 0.12 or 0.13 Web (Sessions 27–30) that compared its records with LOSATN
+  or TLOSATX now redraws its comparisons under `gbdraw linear --session` and `gbdraw render --session`, which search
+  again; before, the replay drew no comparison and gave no warning.
+- Fixed: the replay of such a Linear Session draws every record of a file that holds several records, with none
+  chosen, side by side in its row and compares each with the next row, as the Web app does; before, it dropped the
+  file's other records and their comparisons without a warning. It leaves out an added sequence that holds no file,
+  as the Web app does. It refuses such a file with an uploaded comparison table or a crop, which cannot say which of
+  its records they belong to.
