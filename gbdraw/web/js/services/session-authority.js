@@ -303,12 +303,17 @@ const SESSION_READ_TYPES = Object.freeze(Object.fromEntries(Object.entries(SESSI
   return [name, Object.freeze({ ...shape, fields: Object.freeze(fields), optional: Object.freeze(optional) })];
 })));
 
+/**
+ * The field of a Session 51 that holds its drawings (a file path, not the
+ * app's drawing list).
+ */
+const DRAWING_LIST_FIELD = /** @type {const} */ ('drawings');
 /** @type {RepairPolicy} */
 const SESSION_REPAIR_POLICY = Object.freeze({
   positionalArrays: SESSION_PART_RULES.positionalArrays,
   partBoundary: (/** @type {string} */ pattern) => !pattern.includes('.') || SESSION_PART_RULES.slices.includes(pattern),
   // A Session 51 drawing is read as the drawing of its mode (one shape per mode).
-  discriminator: (/** @type {string} */ pattern) => (pattern === 'drawings[*]' ? 'mode' : null)
+  discriminator: (/** @type {string} */ pattern) => (pattern === `${DRAWING_LIST_FIELD}[*]` ? 'mode' : null)
 });
 
 /** @param {string} path @returns {string} */
@@ -1371,11 +1376,6 @@ const refuseFirstFault = ([fault]) => {
   throw diagnosticError('INPUT_INVALID', { field: 'schema', reason: 'FIELDS' });
 };
 
-/**
- * The field of a Session 51 that holds its drawings (a file path, not the
- * app's drawing list).
- */
-const DRAWING_LIST_FIELD = /** @type {const} */ ('drawings');
 /**
  * Where a Session 51 holds a drawing's Result set: the prefix of its paths,
  * written as the description reader writes a list member's (`list[i].`).
