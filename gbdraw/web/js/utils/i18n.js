@@ -361,8 +361,8 @@ export const tmx = (context, text, params) => substitute(lookup(context + CONTEX
  */
 export const sentenceSeparator = () => shownLocale().sentenceSeparator;
 
-// The full stops of the UI languages' scripts: . (Latin, Cyrillic, Korean),
-// 。 (Japanese, Chinese) and the dari । (Hindi, Bengali). Thai ends a sentence
+// The full stops of the UI languages' scripts: . (Latin, Cyrillic, Korean,
+// Hindi), 。 (Japanese, Chinese) and the dari । (Bengali). Thai ends a sentence
 // with none.
 const FULL_STOP_END = /[.。।]$/u;
 
