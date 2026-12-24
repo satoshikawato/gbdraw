@@ -11,13 +11,12 @@ import { circularSourceInputs } from '../services/input-types.js';
 import { formatRecordLength } from '../services/record-options.js';
 import { errorText } from '../utils/error-text.js';
 import { t, tm, tn } from '../utils/i18n.js';
-import { addFilesZone, fileCardFilesName, fileCardLine, fileCardNeedLine } from './file-card.js';
+import { fileCardFilesName, fileCardLine, fileCardNeedLine, shownAddFilesZone } from './file-card.js';
 import { RECORDS_NOT_INSPECTED_LABEL } from './linear-record-selector.js';
 /** @import { DiagramMode, DrawingState, SessionBusy } from '../state.js' */
 /** @import { CircularSource } from '../services/drawing/inputs.js' */
 /** @import { InputFileCandidate, InputFileRef } from '../services/history-files.js' */
 /** @import { CircularListRecord } from '../services/record-discovery.js' */
-/** @import { AddFilesZone } from './file-card.js' */
 /** @import { UserFacingError } from '../utils/error-normalization.js' */
 
 const { computed, reactive } = window.Vue;
@@ -64,20 +63,7 @@ const recordsLineOf = (records) => {
 export const createCircularFileCards = ({
   shownDrawingOfMode, circularRecordDiscoveryState, addCircularSourceFiles, removeCircularSourceCard
 }) => {
-  /** @type {{ readonly value: AddFilesZone }} The zone of the shown drawing's input type. */
-  const addZone = computed(() => {
-    const drawing = shownDrawingOfMode('circular');
-    return addFilesZone(drawing ? drawing.inputType.value : 'gb');
-  });
-  /**
-   * The drawing the zone adds to, by id (the uploader's `target`): a dropped folder read after another drawing
-   * shows adds nothing (D-14).
-   * @type {{ readonly value: string }}
-   */
-  const addTarget = computed(() => {
-    const drawing = shownDrawingOfMode('circular');
-    return drawing ? drawing.id : '';
-  });
+  const { addZone, addTarget } = shownAddFilesZone(shownDrawingOfMode, 'circular');
   /** @type {{ readonly value: CircularFileCardView[] }} */
   const cards = computed(() => {
     const drawing = shownDrawingOfMode('circular');

@@ -14,7 +14,7 @@
 const { test, expect } = require('@playwright/test');
 const path = require('node:path');
 const { readFile } = require('node:fs/promises');
-const { openApp, evaluateWithRetainedPromise } = require('./helpers/app-lifecycle.cjs');
+const { openApp, evaluateWithRetainedPromise, waitForAppShell } = require('./helpers/app-lifecycle.cjs');
 const { newDrawingFromMenu, showDrawing, shownDrawing } = require('./helpers/drawing-bar.cjs');
 
 const INPUTS = path.resolve('tests/test_inputs');
@@ -289,6 +289,86 @@ test('circular Add files: the zone offers this Session\'s files while cards show
   await picker.selectOption({ label: 'feature_location_search.gb' });
   await expect.poll(() => cardNames(page, 'circular')).toEqual([
     'File 1: feature_location_search.gb', 'File 2: feature_location_search.gb'
+  ]);
+  expect(await undoCount(page)).toBe(undoBefore + 1);
+});
+
+// Each Linear File card's header has Remove (PLAN section 3): a blank File among others goes at once, in one History
+// step; the sole blank File 1 has none; any other File asks, Empty this slot first and focused, and the only File
+// cannot be removed.
+test('Linear File cards: the header Remove of a blank File removes it at once; any other File asks first', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openLinear(page);
+  const removeButtons = page.locator('[data-linear-record-list] [data-linear-source-remove]');
+  // The sole blank File 1 is the empty list: no Remove.
+  await expect(removeButtons).toHaveCount(0);
+  await addZone(page).locator('input[type=file]').setInputFiles(BGC);
+  await expect.poll(() => cardNames(page, 'linear')).toEqual([
+    'File 1: BGC0000711.gbk', 'File 2: BGC0000708.gbk', 'File 3: BGC0000709.gbk'
+  ]);
+  // New Files that hold their input show folded (E17).
+  await expect(page.locator('[data-linear-record-list] [data-linear-source-fold]:not([open])')).toHaveCount(3);
+  await expect(removeButtons).toHaveCount(3);
+  const dialog = page.locator('[data-linear-source-removal-dialog]');
+  const removeFile = (n) => page.locator('[data-linear-record-list]').getByRole('button', { name: `Remove File ${n}`, exact: true });
+  // A File with a file asks: Empty this slot is the primary choice and has the focus.
+  await removeFile(2).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Empty this slot', exact: true })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Remove file', exact: true })).toBeEnabled();
+  let undoBefore = await undoCount(page);
+  await dialog.getByRole('button', { name: 'Empty this slot', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => cardNames(page, 'linear')).toEqual([
+    'File 1: BGC0000711.gbk', 'File 2: No file', 'File 3: BGC0000709.gbk'
+  ]);
+  expect(await undoCount(page)).toBe(undoBefore + 1);
+  // The blank File 2 among others: its Remove deletes it at once, one History step, no dialog.
+  undoBefore = await undoCount(page);
+  await removeFile(2).click();
+  await expect.poll(() => cardNames(page, 'linear')).toEqual(['File 1: BGC0000711.gbk', 'File 2: BGC0000709.gbk']);
+  await expect(dialog).toHaveCount(0);
+  expect(await undoCount(page)).toBe(undoBefore + 1);
+  // Remove file through the dialog, down to one File.
+  await removeFile(2).click();
+  await dialog.getByRole('button', { name: 'Remove file', exact: true }).click();
+  await expect.poll(() => cardNames(page, 'linear')).toEqual(['File 1: BGC0000711.gbk']);
+  // The only File with a file still has Remove; its dialog offers Empty this slot and says why Remove file is off.
+  await expect(removeButtons).toHaveCount(1);
+  await removeFile(1).click();
+  await expect(dialog.getByRole('button', { name: 'Empty this slot', exact: true })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Remove file', exact: true })).toBeDisabled();
+  await expect(dialog.getByText('The only File cannot be removed. Empty this slot to keep one input.', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => cardNames(page, 'linear')).toEqual(['File 1: BGC0000711.gbk']);
+});
+
+// After a Session load, the Linear zone's "Files in this Session" offers the Session's files of its kind; a choice
+// is a new File card of its own, also for a file a File already reads (D-07, D-10, OV-4587).
+test('Linear Add files: a Session file chosen in the zone after a Load is a new File card of its own', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openLinear(page);
+  await addZone(page).locator('input[type=file]').setInputFiles(BGC.slice(1));
+  await expect.poll(() => cardNames(page, 'linear')).toEqual(['File 1: BGC0000708.gbk', 'File 2: BGC0000709.gbk']);
+  const download = page.waitForEvent('download');
+  await evaluateWithRetainedPromise(page, async () => {
+    window.__GBDRAW_APP__.sessionTitle = 'linear-add-files';
+    await window.__GBDRAW_APP__.saveSessionWithTitle();
+  });
+  const saved = await (await download).path();
+  await page.reload();
+  await waitForAppShell(page);
+  await page.locator('input[accept*=".gbdraw"]').first().setInputFiles(saved);
+  await page.waitForFunction(() => !window.__GBDRAW_APP__.sessionImportPending, null, { timeout: 180_000 });
+  await showDrawing(page, { kind: 'linear' });
+  await expect.poll(() => cardNames(page, 'linear')).toEqual(['File 1: BGC0000708.gbk', 'File 2: BGC0000709.gbk']);
+  const picker = page.locator('[data-setting=inputs] [data-linear-file-add] [data-session-file-picker]');
+  await expect(picker.locator('option')).toHaveText(['Files in this Session', 'BGC0000708.gbk', 'BGC0000709.gbk']);
+  const undoBefore = await undoCount(page);
+  await picker.selectOption({ label: 'BGC0000708.gbk' });
+  await expect.poll(() => cardNames(page, 'linear')).toEqual([
+    'File 1: BGC0000708.gbk', 'File 2: BGC0000709.gbk', 'File 3: BGC0000708.gbk'
   ]);
   expect(await undoCount(page)).toBe(undoBefore + 1);
 });
