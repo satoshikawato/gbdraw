@@ -83,7 +83,7 @@ CLIP = re.compile(r'<clipPath id="([^"]*)"><path [^>]*\bd="([^"]*)"')
 
 class _Drawn:
     """The inner labels the drawer was given, the letters of the numbers the tick groups drew, and what the
-    record's data tracks paint."""
+    record's data tracks paint, in one record assembly."""
 
     def __init__(self) -> None:
         self.numbers: list[CircularInkRing] = []
@@ -117,30 +117,51 @@ class _Drawn:
 
 
 def _draw(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gbk: Path, args: tuple[str, ...]) -> tuple[str, _Drawn]:
-    drawn = _Drawn()
+    """Draw a one-record map with the command line; return its SVG and what its first record assembly drew, the drawn
+    figure's. A figure whose labels warn is assembled again for each label fit row ``_checked_circular_drawing``
+    verifies, at that row's settings; those assemblies are not the figure, so each assembly is captured on its own."""
+
+    assemblies: list[_Drawn] = []
+    current: _Drawn | None = None
+    assemble_record = assemble._assemble_circular_record
     tick_layout = builders.tick_slot_layout
     track_ink = assemble._record_track_ink
     draw_labels = assemble.add_labels_group_on_canvas
     draw_annotations = assemble._draw_circular_annotation_slot
 
+    def assembly(*args: Any, **kwargs: Any) -> Any:
+        nonlocal current
+        current = _Drawn()
+        assemblies.append(current)
+        try:
+            return assemble_record(*args, **kwargs)
+        finally:
+            current = None
+
+    def drawing() -> _Drawn:
+        assert current is not None, "drawn outside a record assembly"
+        return current
+
     def annotations(*args: Any, **kwargs: Any) -> Any:
-        drawn.region_letters.extend(tuple(part) for label in kwargs["annotation_labels"] for part in label.parts)
+        drawing().region_letters.extend(tuple(part) for label in kwargs["annotation_labels"] for part in label.parts)
         return draw_annotations(*args, **kwargs)
 
     def ticks(*args: Any, **kwargs: Any) -> Any:
         layout = tick_layout(*args, **kwargs)
-        drawn.numbers.extend(number.letters for number in layout.numbers)
+        drawing().numbers.extend(number.letters for number in layout.numbers)
         return layout
 
     def paint(axis: Any, slots: Sequence[Any], sources: Any, annotation_labels: Any, **kwargs: Any) -> tuple[CircularInk, ...]:
         inks = track_ink(axis, slots, sources, annotation_labels, **kwargs)
         if kwargs.get("data_paint"):
+            drawn = drawing()
             drawn.data_paint += inks
             drawn.data_paint_inputs.append((axis, slots, sources))
         return inks
 
     def labels(canvas: Any, gb_record: Any, canvas_config: Any, **kwargs: Any) -> Any:
         if kwargs["phase"] == "text":
+            drawn = drawing()
             drawn.total_length = kwargs.get("display_length") or len(gb_record.seq)
             drawn.inner_labels.extend(
                 label for label in kwargs["precalculated_labels"]
@@ -149,6 +170,7 @@ def _draw(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gbk: Path, args: tupl
         return draw_labels(canvas, gb_record, canvas_config, **kwargs)
 
     with monkeypatch.context() as patch:
+        patch.setattr(assemble, "_assemble_circular_record", assembly)
         # The drawing builds its tick groups through ``builders.tick_slot_layout``; the label stage reads its own.
         patch.setattr(builders, "tick_slot_layout", ticks)
         patch.setattr(assemble, "_record_track_ink", paint)
@@ -156,7 +178,7 @@ def _draw(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gbk: Path, args: tupl
         patch.setattr(assemble, "_draw_circular_annotation_slot", annotations)
         out = tmp_path / "figure"
         circular_cli_module.circular_main(["--gbk", str(gbk), *args, "-o", str(out), "-f", "svg"])
-    return (tmp_path / "figure.svg").read_text(encoding="utf-8"), drawn
+    return (tmp_path / "figure.svg").read_text(encoding="utf-8"), assemblies[0]
 
 
 def _boxed(svg: str) -> set[str]:
@@ -635,13 +657,22 @@ def _cuts(path_data: str) -> list[Aabb]:
 
 
 @pytest.mark.circular
-def test_a_box_hides_no_region_label_or_scale_number(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    "track_args",
+    [("--track_type", "middle"), ("--track_type", "tuckin"), ("--separate_strands", "--track_type", "tuckin")],
+    ids=["middle", "tuckin", "separate-strands-tuckin"],
+)
+def test_a_box_hides_no_region_label_or_scale_number(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, track_args: tuple[str, ...]
+) -> None:
     """Lambda with ``--track_type middle``: "HNH endonuclease" lies on the GC paint and its letters reach the region
     label "Late region", which no other place clears (the figure warns of it): its box is cut away over every letter
     of a region label or scale number it would cover, so a box never hides other text. Every other boxed label is
-    checked alike."""
+    checked alike, and so are the boxes of ``tuckin``, with the strands together and apart, whose labels warn of
+    crossing leaders: the letters a box is checked against are the drawn figure's, not those of the label fit rows
+    assembled after it."""
 
-    svg, drawn = _draw(tmp_path, monkeypatch, LAMBDA, (*LAMBDA_TRACKS, "--track_type", "middle"))
+    svg, drawn = _draw(tmp_path, monkeypatch, LAMBDA, (*LAMBDA_TRACKS, *track_args))
     style = FeatureLabelStyle("none", "auto", False)
     clips = dict(CLIP.findall(svg))
     cuts = {feature_id: _cuts(clips[clip_id]) for clip_id, feature_id in CUT_BOX.findall(svg)}
