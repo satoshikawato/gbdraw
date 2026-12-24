@@ -361,12 +361,12 @@ export const otherFeatureRowKey = (type) => captionRowKey(type === 'CDS' ? 'othe
 /**
  * @param {{ has: (key: PythonLegendKey) => boolean }} drawn The keys of the drawing's rows.
  * @param {PythonLegendKey} key
- * @param {(key: PythonLegendKey) => boolean} edited Whether an edit of the same kind names a row.
+ * @param {{ has: (key: string) => boolean }} edited The keys the edits of the same kind name.
  * @returns {PythonLegendKey}
  */
 export const typeEditRowKey = (drawn, key, edited) => {
   const other = otherFeatureRowKey(key);
-  return drawn.has(key) || edited(other) || !drawn.has(other) ? key : other;
+  return drawn.has(key) || edited.has(other) || !drawn.has(other) ? key : other;
 };
 
 // The type among `types` whose own row or "other" row `key` is.

@@ -737,7 +737,7 @@ export const createFeatureColorActions = ({
       return row ? [{
         reach: { listedIds: /** @type {RenderedFeatureId[]} */ (row.entry ? row.entry.featureIds : []), namedIds: caption === namedCaption ? [id] : [], ownStrokes },
         stroke: savedRowStroke(drawing.legendStrokeOverrides[caption]),
-        rowKey: legendStrokeRowKey(pythonRows, typeEditRowKey(pythonRows, row.targetCaption, (key) => hasOwn(drawing.legendStrokeOverrides, key))),
+        rowKey: legendStrokeRowKey(pythonRows, typeEditRowKey(pythonRows, row.targetCaption, new Set(Object.keys(drawing.legendStrokeOverrides)))),
         featureRows
       }] : [];
     }));

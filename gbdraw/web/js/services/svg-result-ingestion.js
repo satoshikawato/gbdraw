@@ -1279,7 +1279,7 @@ const applyFeatureOperations = (index, operations) => {
 const landedLegendEdits = (index, edits, keyOf, landed) => {
   const { entries } = index.legends();
   const named = new Set(edits.map(keyOf));
-  return edits.map((edit) => landed(edit, typeEditRowKey(entries, /** @type {PythonLegendKey} */ (keyOf(edit)), (key) => named.has(key))));
+  return edits.map((edit) => landed(edit, typeEditRowKey(entries, /** @type {PythonLegendKey} */ (keyOf(edit)), named)));
 };
 
 // The renames and the deletes of one pass. Returns whether a row's key or
