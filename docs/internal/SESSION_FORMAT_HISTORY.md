@@ -527,6 +527,20 @@ files) write the search space of the reference genome and the ring's genome (`ri
 and is searched again; a one-record pair's key is unchanged. Vectors: `tests/web/circular-ring-subject-oracle.py`,
 read by `tests/web/run-analysis-simple-path.test.mjs`, and `tests/test_ring_genome_evalue.py`.
 
+## Unreleased: a TLOSATX genetic code must be one LOSAT reads
+
+No Session or request version changes, and no writer changes. `LOSAT_GENETIC_CODES` in
+`gbdraw/comparisons/losat_runtime.py` (carried to the Web by `tools/generate_web_contracts.py` as the
+`schema.generated.js` exports `LOSAT_GENETIC_CODES` and `LOSAT_GENETIC_CODE_TEXT`) is the NCBI tables LOSAT's
+command line reads, 1–6, 9–16, 21–31 and 33 (NCBI's `blast_args.cpp` list; gc.prt's table 32 is refused there).
+gbdraw 0.14.5 and `main` admitted any positive integer as `record_gencodes` and the ring and Reference codes. For
+a stored code outside the list, `_validate_genetic_code` in `gbdraw/api/options.py` (CLI, Session
+replay, Python API) and `losatReadsGeneticCode` in `gbdraw/web/js/services/linear-sources.js` (Web Generate)
+refuse it before any search, and the Web refusal comes before the stored-result lookup, whose cache key carries
+the code in the search args. Every code the current writers store is one `main` reads the same way, so the
+Session version stays. Tests: `tests/test_losat_genetic_codes.py`, `tests/web/losat-genetic-code.test.mjs`, and the
+Generate refusal in `tests/web/run-analysis-simple-path.test.mjs`.
+
 ## Unreleased: request schema 10 stores feature density tracks
 
 Request schema 10 (not on `main` yet, so its number stays) adds the optional
