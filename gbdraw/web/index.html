@@ -10538,8 +10538,9 @@
              class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4">
             <!-- While a long question scrolls the dialog, its answer row stays in view (OV-4500): it sticks to the panel's
                  bottom edge, over its padding (-bottom-6), and covers the text scrolling under it. The title scrolls with the
-                 text, so the text always has the panel's height less the row (OV-4504). data-dialog-sticky marks the row,
-                 and the panel keeps its bottom scroll padding at the row's height (ChoiceDialog) -->
+                 text. data-dialog-sticky marks the row: while it covers at most half of the panel, it sticks and the panel's
+                 bottom scroll padding is its height; a taller row scrolls with the text, so every line can be shown
+                 (OV-4504; ChoiceDialog) -->
             <h2 id="choice-prompt-title" class="text-base font-bold text-slate-800">{{ choicePrompt.title }}</h2>
             <div id="choice-prompt-description" class="mt-2 text-sm leading-relaxed text-slate-600">
                 <p v-if="choicePrompt.description">{{ choicePrompt.description }}</p>

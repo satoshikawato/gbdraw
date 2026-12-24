@@ -66,28 +66,43 @@ const focusInDialog = (root, target) => {
   }
 };
 
-// A choice dialog's use marks the row that sticks to the panel's bottom edge
-// over its padding, `data-dialog-sticky` (its answer row); it covers the text
-// scrolling under it (OV-4500). Only that row sticks, so the text always has the
-// panel's height less the row (OV-4504). The panel's bottom scroll padding is
-// the row's height, so a control that takes focus (focusInDialog, Tab) and the
-// lines Page Down brings in stop clear of it; without the row the panel keeps
-// its class value, as its top always does. The row's height changes when its
-// buttons wrap (the window's width, the UI language), so the panel is measured
-// again when the row's size changes. A dialog's row stays for its life: a later
-// question mounts a new dialog (`id` of createChoicePrompt). Vue runs the
-// panel's `mounted` before the one of v-dialog-focus on its overlay, so the
-// first focus sees the measured padding.
+// A choice dialog's use marks its answer row `data-dialog-sticky`. While the row
+// covers at most half of the panel's height, it sticks to the panel's bottom
+// edge over its padding and covers the text scrolling under it (OV-4500), and
+// the panel's bottom scroll padding is the row's height, so a control that
+// takes focus (focusInDialog, Tab) and the lines Page Down brings in stop clear
+// of it. A taller row (buttons that wrap to many lines in a narrow, short
+// window) would leave the text too little of the panel, or none (OV-4504): it
+// scrolls with the text, as the title does, and the panel keeps its class
+// value of the padding, as at its top. Sticking or not moves no box (the row's
+// negative bottom margin and its padding hold its place both ways), so the
+// choice cannot undo itself. The row's height changes when its buttons wrap
+// (the window's width, the UI language) and the panel's when the window's
+// height changes, so the one observer measures again when either changes; when
+// the row's form changes, the focused control is scrolled back into view. A
+// dialog's row stays for its life: a later question mounts a new dialog (`id`
+// of createChoicePrompt). Vue runs the panel's `mounted` before the one of
+// v-dialog-focus on its overlay, so the first focus sees the measured padding.
 /** @type {WeakMap<HTMLElement, ResizeObserver>} */
 const stickyRowObservers = new WeakMap();
 /** @param {HTMLElement} panel */
 const observeStickyRow = (panel) => {
   const row = panel.querySelector('[data-dialog-sticky]');
-  if (!row) return;
-  const fit = () => panel.style.setProperty('scroll-padding-bottom', `${row.getBoundingClientRect().height}px`);
+  if (!(row instanceof HTMLElement)) return;
+  const fit = () => {
+    const height = row.getBoundingClientRect().height;
+    const sticks = height <= panel.clientHeight / 2;
+    const changed = sticks !== (row.style.position !== 'static');
+    row.style.position = sticks ? '' : 'static';
+    if (sticks) panel.style.setProperty('scroll-padding-bottom', `${height}px`);
+    else panel.style.removeProperty('scroll-padding-bottom');
+    const focused = document.activeElement;
+    if (changed && focused instanceof HTMLElement && panel.contains(focused)) focusInDialog(panel, focused);
+  };
   const observer = new ResizeObserver(fit);
   stickyRowObservers.set(panel, observer);
   observer.observe(row);
+  observer.observe(panel);
   fit();
 };
 const stickyScrollPadding = {
