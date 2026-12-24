@@ -60,10 +60,13 @@ from gbdraw.analysis.protein_artifacts import (
     validate_current_derived_protein_artifacts,
 )
 from gbdraw.analysis.protein_colinearity import (
+    PROTEIN_BLASTP_MODES,
+    PROTEIN_RESULT_MODES,
     LosatpCacheManager,
     OrthogroupGraphResult,
     OrthogroupMember,
     OrthogroupResult,
+    ProteinBlastpMode,
     ProteinExtractionResult,
     ProteinIdentityManifest,
     extract_web_stable_cds_proteins,
@@ -644,9 +647,7 @@ class CurrentRequestArtifacts:
     losat_cache_entries: tuple[Mapping[str, Any], ...] = ()
     losat_derived_cache_entries: tuple[Mapping[str, Any], ...] = ()
     protein_identity_manifest: Mapping[str, Any] | None = None
-    protein_source_mode: Literal[
-        "none", "pairwise", "orthogroup", "collinear"
-    ] | None = None
+    protein_source_mode: ProteinBlastpMode | None = None
 
     def __post_init__(self) -> None:
         with _request_render_diagnostic_phase("artifactCopy"):
@@ -753,7 +754,7 @@ class CurrentRequestArtifacts:
                     derived_entries,
                     authority,
                 )
-            if self.protein_source_mode is not None and self.protein_source_mode not in LOSATP_MODE_WIRE.values():
+            if self.protein_source_mode is not None and self.protein_source_mode not in PROTEIN_BLASTP_MODES:
                 raise ValidationError(
                     f"Unsupported protein_source_mode: {self.protein_source_mode!r}."
                 )
@@ -3128,10 +3129,6 @@ def with_anchor_feature_translations(
     )
 
 
-# The wire spellings of a protein result (``LOSATP_MODE_WIRE`` without the no-search marker).
-_PROTEIN_RESULT_WIRE_MODES = frozenset(LOSATP_MODE_WIRE.values()) - {LOSATP_NO_SEARCH_MODE}
-
-
 def _source_protein_mode(
     request: LinearDiagramRequest,
     artifacts: CurrentRequestArtifacts,
@@ -3142,11 +3139,11 @@ def _source_protein_mode(
     requested = losatp_analysis_mode(request.options.losat_search)
     if requested != LOSATP_NO_SEARCH_MODE:
         return requested
-    if artifacts.protein_source_mode in _PROTEIN_RESULT_WIRE_MODES:
+    if artifacts.protein_source_mode in PROTEIN_RESULT_MODES:
         return str(artifacts.protein_source_mode)
     for entry in artifacts.losat_derived_cache_entries:
         mode = str(entry.get("mode") or "")
-        if mode in _PROTEIN_RESULT_WIRE_MODES:
+        if mode in PROTEIN_RESULT_MODES:
             return mode
     return LOSATP_MODE_WIRE[stored_protein_result_mode(request.options)]
 

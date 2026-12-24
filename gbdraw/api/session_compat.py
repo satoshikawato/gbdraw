@@ -15,6 +15,7 @@ import numpy as np
 from pandas import DataFrame
 
 from gbdraw.analysis.protein_colinearity import (
+    PROTEIN_RESULT_MODES,
     ProteinBlastpMode,
     ProteinExtractionResult,
     build_legacy_protein_reference_map,
@@ -262,7 +263,7 @@ def _session_protein_mode(artifacts: Mapping[str, Any]) -> ProteinBlastpMode | N
     losat = drawing_draft_config(artifacts, "linear").get("losat")
     blastp = losat.get("blastp") if isinstance(losat, Mapping) else None
     configured = blastp.get("mode") if isinstance(blastp, Mapping) else None
-    if str(configured or "") in {"pairwise", "orthogroup", "collinear"}:
+    if str(configured or "") in PROTEIN_RESULT_MODES:
         return cast(ProteinBlastpMode, str(configured))
     return None
 
