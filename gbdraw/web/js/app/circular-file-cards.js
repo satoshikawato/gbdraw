@@ -11,7 +11,7 @@ import { circularSourceInputs } from '../services/input-types.js';
 import { formatRecordLength } from '../services/record-options.js';
 import { errorText } from '../utils/error-text.js';
 import { t, tm, tn } from '../utils/i18n.js';
-import { fileCardFilesName, fileCardLine, fileCardNeedLine, shownAddFilesZone } from './file-card.js';
+import { fileCardFilesName, fileCardLineParts, fileCardLineText, fileCardNeedLine, shownAddFilesZone } from './file-card.js';
 import { RECORDS_NOT_INSPECTED_LABEL } from './linear-record-selector.js';
 /** @import { DiagramMode, DrawingState, SessionBusy } from '../state.js' */
 /** @import { CircularSource } from '../services/drawing/inputs.js' */
@@ -39,7 +39,8 @@ const { computed, reactive } = window.Vue;
  * @property {string} uid
  * @property {number} index
  * @property {CircularSource} source The card's file slots.
- * @property {string} line The header line (`fileCardLine`).
+ * @property {string} line The header line (`fileCardLineText`), as the dialogs and record places name the card.
+ * @property {string[]} lineParts Its parts (`fileCardLineParts`), as the card's header shows them.
  * @property {boolean} ready Every slot the input type reads holds a file.
  * @property {boolean} failed Its read failed.
  * @property {CircularListRecord[]} records Its records, once read.
@@ -77,8 +78,9 @@ export const createCircularFileCards = ({
     return drawing.circularSources.map((source, index) => {
       const failed = discovery.failedSources.includes(source.uid);
       const records = failed ? [] : listed.filter((record) => record.uid === source.uid);
+      const lineParts = fileCardLineParts(inputType, source);
       return {
-        uid: source.uid, index, source, line: fileCardLine(inputType, source), ready: inputs[index].complete, failed,
+        uid: source.uid, index, source, line: fileCardLineText(lineParts), lineParts, ready: inputs[index].complete, failed,
         records,
         recordsLine: discovery.status === 'deferred' ? tm(RECORDS_NOT_INSPECTED_LABEL) : recordsLineOf(records)
       };

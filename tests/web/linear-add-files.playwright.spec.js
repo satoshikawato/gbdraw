@@ -295,6 +295,58 @@ test('circular Add files: the zone offers this Session\'s files while cards show
   expect(await undoCount(page)).toBe(undoBefore + 1);
 });
 
+// D-16: a name that does not fit the folded header's file chip shortens at its start and keeps its end (the last
+// characters of the stem and the extension) whole, so Files whose names differ only at their end stay apart; the
+// header's accessible name and tooltip give the whole name. Both modes, through the one File card shell.
+const expectChipEnds = async (page, mode, names) => {
+  const folded = cards(page, mode).locator(`[data-${mode}-source-fold]`);
+  await expect(folded).toHaveCount(names.length, { timeout: 120_000 });
+  for (const fold of await folded.all()) {
+    if (await fold.evaluate((details) => details.open)) await fold.locator(':scope > summary').click();
+  }
+  await expect.poll(() => folded.evaluateAll((all) => all.filter((details) => details.open).length)).toBe(0);
+  const chipsOf = () => cards(page, mode).evaluateAll((all) => all.map((card) => {
+    const chip = card.querySelector(':scope > details > summary .file-card-chip');
+    const end = chip?.querySelector('[data-file-name-end]');
+    const start = chip?.querySelector('[data-cut-text]');
+    const actions = card.querySelector('.file-card-actions');
+    return end && start && actions && {
+      end: end.textContent,
+      endWhole: end.scrollWidth <= end.clientWidth && end.getBoundingClientRect().right <= chip.getBoundingClientRect().right + 0.5,
+      clearOfButtons: chip.getBoundingClientRect().right <= actions.getBoundingClientRect().left + 0.5,
+      startCut: start.scrollWidth > start.clientWidth,
+      oneLine: card.querySelector(':scope > details > summary').getBoundingClientRect().height <= 40
+    };
+  }));
+  const expected = (startCut) => names.map((name) => ({
+    end: name.slice(-8), endWhole: true, clearOfButtons: true, startCut, oneLine: true
+  }));
+  // At the default viewport the three names do not fit: each shows its own end whole.
+  await expect.poll(chipsOf, { message: `${mode}: each folded chip shows its name's end` }).toEqual(expected(true));
+  const header = cards(page, mode).first().locator(':scope > details > summary');
+  await expect(header).toHaveAttribute('aria-label', `File 1: ${names[0]}`);
+  await header.focus();
+  await expect(page.locator('.ui-tooltip')).toHaveText(names[0]);
+  await header.blur();
+  // A pane with room shows each name whole, as before.
+  const paneWidth = await page.evaluate(() => window.__GBDRAW_APP__.sidebarWidth);
+  await page.evaluate(() => { window.__GBDRAW_APP__.sidebarWidth = 600; });
+  await expect.poll(chipsOf, { message: `${mode}: a wide pane shows the whole names` }).toEqual(expected(false));
+  await expect(cards(page, mode).locator(`[data-${mode}-source-fold] > summary .file-card-chip`)).toHaveText(names);
+  await page.evaluate((value) => { window.__GBDRAW_APP__.sidebarWidth = value; }, paneWidth);
+};
+
+test('folded File headers keep the end of a long file name whole in both modes (D-16)', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openApp(page);
+  const names = BGC.map((file) => path.basename(file));
+  await page.locator('[data-setting=inputs] [data-circular-file-add] input[type="file"]').setInputFiles(BGC);
+  await expectChipEnds(page, 'circular', names);
+  await showDrawing(page, { kind: 'linear' });
+  await linearFileAdd(page).setInputFiles(BGC);
+  await expectChipEnds(page, 'linear', names);
+});
+
 // Each Linear File card's header has Remove (PLAN section 3): a blank File among others goes at once, in one History
 // step; the sole blank File 1 has none; any other File asks, Empty this slot first and focused, and the only File
 // cannot be removed.

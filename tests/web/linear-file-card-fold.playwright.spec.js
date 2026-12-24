@@ -88,7 +88,9 @@ test('a loaded Session shows its File cards folded to one line each, and the hea
   await expect(header(first)).toHaveAttribute('aria-label', 'File 1: BGC0000708.gbk');
   await expect(header(first).locator(':scope > span').first()).toHaveText('File 1');
   await expect(chips(first)).toHaveText(['BGC0000708.gbk']);
-  await expect(chips(first).locator('[data-cut-text]')).toHaveText('BGC0000708.gbk');
+  // The name's start names the whole name for the tooltip; its end shows whole beside it (D-16).
+  await expect(chips(first).locator('[data-cut-text]')).toHaveAttribute('data-cut-text', 'BGC0000708.gbk');
+  await expect(chips(first).locator('[data-file-name-end]')).toHaveText('0708.gbk');
   await expect(chips(first)).not.toHaveClass(/failed/);
   await expect(chips(first).locator('i')).toHaveClass(/ph-check-circle/);
   expect(await chips(first).evaluate((chip) => {
@@ -461,7 +463,8 @@ test('the folded line names both files of a GFF3 + FASTA card, cuts a long name,
   await header(card).focus();
   await expect(page.locator('.ui-tooltip')).toHaveText(longName);
   await expect(header(card)).toHaveAttribute('aria-label', `File 1: ${longName}`);
-  expect(await chips(card).locator('span').evaluate((text) => text.scrollWidth > text.clientWidth), 'the name is cut').toBe(true);
+  expect(await chips(card).locator('[data-cut-text]').evaluate((text) => text.scrollWidth > text.clientWidth), 'the name is cut').toBe(true);
+  await expect(chips(card).locator('[data-file-name-end]')).toHaveText('ame-.gbk');
   await addBlankLinearFiles(page, 1);
   await header(cards(page).nth(1)).click();
   await expectFolded(page, [true, true]);
@@ -503,7 +506,8 @@ test('the folded line names both files of a GFF3 + FASTA card, cuts a long name,
   expect(await header(pair).evaluate((summary) => summary.getAttribute('aria-describedby').split(' ')
     .map((id) => document.getElementById(id)?.textContent))).toEqual(['This file could not be read.']);
   await expect(header(cards(page).nth(1))).not.toHaveAttribute('aria-describedby', /.+/);
-  await expect(chips(pair).locator('[data-cut-text]')).toHaveText('genome.gff3 + genome.fasta');
+  expect(await chips(pair).locator('[data-cut-text]').evaluateAll((starts) => starts.map((start) => start.getAttribute('data-cut-text'))))
+    .toEqual(['genome.gff3', 'genome.fasta']);
   await expect(header(pair)).toHaveAttribute('aria-label', 'File 1: genome.gff3 + genome.fasta');
   for (const chip of await chips(pair).all()) {
     await expect(chip).toHaveClass(/failed/);

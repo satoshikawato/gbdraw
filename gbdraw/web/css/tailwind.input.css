@@ -102,6 +102,12 @@
     .file-card-fold[open] > summary > .file-card-fold-line > * { display: none; }
     .file-card-fold-names { @apply flex min-w-0 items-center; flex: 1 1 6rem; }
     .file-card-chip { @apply inline-flex min-w-0 items-center gap-1 rounded-md border px-1.5 font-bold text-green-700; line-height: 18px; }
+    /* A chip's names on one line: each name's start shortens with an ellipsis, its end and the " + " between two
+       names never shrink (D-16). Spaces are kept as written, also where a name is split. A chip with less room than
+       its ends clips them at its edge rather than drawing them over the header's buttons. */
+    .file-card-chip-names { @apply flex min-w-0 overflow-hidden; white-space: pre; }
+    .file-card-chip-names > * { flex-shrink: 0; }
+    .file-card-chip-names > .file-card-chip-start { @apply min-w-0 overflow-hidden text-ellipsis; flex-shrink: 1; }
     /* One marker for settings that the next Generate applies. It keeps one line where its box allows and wraps
        in a narrower box (the Strain column at 195 px, OV-2206), never past the box. Balanced lines keep a short
        Chinese note whole per word (生成时 / 应用, not 生成时应 / 用); Japanese breaks it between phrases (index.html). */

@@ -10,7 +10,7 @@ import {
   groupLinearSourceRecords, isPristineLinearSource, linearCardInputComplete, setLinearSourceFolded
 } from '../services/linear-sources.js';
 import { t } from '../utils/i18n.js';
-import { fileCardFilesName, fileCardLine, shownAddFilesZone } from './file-card.js';
+import { fileCardFilesName, fileCardLineParts, shownAddFilesZone } from './file-card.js';
 /** @import { DiagramMode, DrawingState, LinearSeq } from '../state.js' */
 /** @import { InputSlot } from '../services/input-types.js' */
 /** @import { InputFileCandidate, InputFileRef } from '../services/history-files.js' */
@@ -51,10 +51,10 @@ export const createLinearFileCards = ({ shownDrawingOfMode, shownLinearSeqs, lin
    * @param {LinearSourceGroup} source
    */
   const linearSourceFileName = (source) => fileCardFilesName(source.sequence, linearSourceGroups.value.indexOf(source));
-  /** A File card's header line (`fileCardLine`). @param {LinearSourceGroup} source */
-  const linearCardFileLine = (source) => {
+  /** A File card's header line parts (`fileCardLineParts`). @param {LinearSourceGroup} source @returns {string[]} */
+  const linearCardLineParts = (source) => {
     const drawing = shownDrawingOfMode('linear');
-    return drawing === null ? t('No file') : fileCardLine(drawing.inputType.value, source.sequence);
+    return drawing === null ? [t('No file')] : fileCardLineParts(drawing.inputType.value, source.sequence);
   };
   /**
    * Whether the shown drawing of a mode has every file its input type reads.
@@ -86,7 +86,7 @@ export const createLinearFileCards = ({ shownDrawingOfMode, shownLinearSeqs, lin
   });
   return {
     linearSourceGroups, linearSourceRemovalDialog, linearSourceRemovalReturnFocus, linearSourceRemovalTarget,
-    linearSourceRemovalCanDelete, linearSourceRemovable, linearSourceFileName, linearCardFileLine, shownInputComplete, linearCardHoldsInput,
+    linearSourceRemovalCanDelete, linearSourceRemovable, linearSourceFileName, linearCardLineParts, shownInputComplete, linearCardHoldsInput,
     isLinearSourceFolded, syncLinearSourceFold, linearSourceRemovalTargetName
   };
 };
