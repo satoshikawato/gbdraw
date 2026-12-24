@@ -1314,6 +1314,14 @@ carries the search space of the reference genome and the ring's genome in its
 cache arguments under the same rule (unless both are one file of one record),
 so a ring result saved before is searched again at the next Generate.
 
+A TLOSATX genetic code (a record's, a ring's, or the Reference's) must be one
+of the NCBI tables LOSAT reads: 1–6, 9–16, 21–31, or 33. gbdraw 0.14.5 and
+older stored any positive integer. gbdraw refuses a Session or request that
+holds another code before any search, naming the field: `gbdraw render
+--session` and `render_session()` refuse it, and the Web app loads it but its
+Generate refuses it before reusing a saved result. Change the code and run the
+comparison again.
+
 Pairwise hit limits, Similarity-group member limits, and Collinear block
 settings are derived options. Changing one recomputes the affected derived
 result while retaining eligible raw search rows. Current derived artifacts
