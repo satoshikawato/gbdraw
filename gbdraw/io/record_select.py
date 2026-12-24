@@ -25,6 +25,7 @@ from ..core.record_metadata import (
     _write_coord_map,
     record_identity_key,
 )
+from ..exceptions import ValidationError
 from .record_sequences import sequence_view
 
 logger = logging.getLogger(__name__)
@@ -124,15 +125,23 @@ def selected_record_index(record_ids: Sequence[str], selector: RecordSelector) -
     return matches[0]
 
 
-def select_record(
-    records: Sequence[SeqRecord],
-    selector: RecordSelector | None,
-    *,
-    log: logging.Logger | None = None,
-) -> list[SeqRecord]:
+def selected_record_indexes(records: Sequence[SeqRecord], selector: RecordSelector | None) -> Sequence[int]:
+    """The indexes of the records ``selector`` chooses among ``records`` (every record without one): the one applier
+    of a record selector. A selector that names no record, or more than one, is refused as an invalid request
+    (``ValidationError``, with the message of :func:`selected_record_index`)."""
+
     if selector is None:
-        return list(records)
-    return [records[selected_record_index([record.id for record in records], selector)]]
+        return range(len(records))
+    try:
+        return [selected_record_index([record.id for record in records], selector)]
+    except ValueError as e:
+        raise ValidationError(str(e)) from e
+
+
+def select_record(records: Sequence[SeqRecord], selector: RecordSelector | None) -> list[SeqRecord]:
+    """The records ``selector`` chooses among ``records`` (:func:`selected_record_indexes`)."""
+
+    return [records[index] for index in selected_record_indexes(records, selector)]
 
 
 def drawn_record_units(records: Sequence[SeqRecord]) -> tuple[tuple[int, ...], ...]:
@@ -337,6 +346,7 @@ __all__ = [
     "drawn_record_units",
     "select_record",
     "selected_record_index",
+    "selected_record_indexes",
     "select_record_units",
     "reverse_complemented_records",
     "reverse_records",

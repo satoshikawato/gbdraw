@@ -1815,8 +1815,8 @@ def _reference_record(records: Sequence[SeqRecord], selector: str | None, file_k
         )
         return records[0]
     try:
-        [record] = select_record(list(records), parse_record_selector(selector))
-    except ValueError as exc:
+        [record] = select_record(records, parse_record_selector(selector))
+    except (ValueError, ValidationError) as exc:
         raise ValidationError(f"The reference file {file_key} has no record {selector!r}: {exc}", diagnostic=_INVALID) from exc
     return record
 

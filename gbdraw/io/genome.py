@@ -30,7 +30,7 @@ from .input_text import (
 )
 from .record_sequences import first_base_beyond, read_fasta_records, read_flat_records, read_gff3_text, sequence_view
 from .feature_table import LocationContext
-from .record_select import RecordSelector, parse_record_selector, reverse_records, select_record, selected_record_index
+from .record_select import RecordSelector, parse_record_selector, reverse_records, select_record, selected_record_indexes
 from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationError
 
 from gbdraw.core.base_counts import NUCLEOTIDE, NUCLEOTIDE_CODES, PROTEIN, PROTEIN_CODES
@@ -129,23 +129,11 @@ def _flat_headers(lines: Iterator[str], fmt: FlatFileFormat, *, first_only: bool
     return list(zip(records, scanner.contexts))
 
 
-def _selected_records(records: list[SeqRecord], selector: RecordSelector | None) -> list[SeqRecord]:
-    return [records[index] for index in _selected(selector)(records)]
-
-
 def _selected(selector: RecordSelector | None) -> Callable[[list[SeqRecord]], Sequence[int]]:
-    """The indexes of the records ``selector`` chooses (every record without one), a selector that names none
-    refused as an invalid request (``ValidationError``), not as an unreadable file."""
+    """The indexes of the records ``selector`` chooses (:func:`selected_record_indexes`); a file without a record
+    is refused as one, selector or not."""
 
-    def chosen(records: list[SeqRecord]) -> Sequence[int]:
-        if selector is None or not records:  # a file without a record is refused as one, selector or not
-            return range(len(records))
-        try:
-            return [selected_record_index([record.id for record in records], selector)]
-        except ValueError as e:
-            raise ValidationError(str(e)) from e
-
-    return chosen
+    return lambda records: selected_record_indexes(records, selector if records else None)
 
 
 def read_flat_file_records(
@@ -398,7 +386,7 @@ def _read_nucleotide_fasta(path: str, selector: RecordSelector | None) -> list[S
     """The records of one FASTA file given without GFF3, refused unless each is a nucleotide record, and of them the
     one ``selector`` names (every record without one)."""
 
-    return _selected_records(require_nucleotide_records(_read_fasta_file(path), path), selector)
+    return select_record(require_nucleotide_records(_read_fasta_file(path), path), selector)
 
 
 def load_fasta(
@@ -664,8 +652,6 @@ def _gff_fasta_errors(gff_file: str, fasta_file: str):
     try:
         yield
     except (ValueError, *GZIP_ERRORS) as e:
-        if str(e).startswith("Record selector"):
-            raise ValidationError(str(e)) from e
         raise ParseError(
             f"Error parsing GFF3/FASTA files ({gff_file}, {fasta_file}): {_parser_reason(e)}.",
             diagnostic=_UNREADABLE_INPUT,
@@ -808,9 +794,7 @@ def load_gff_fasta(
                 if record_selectors and file_idx < len(record_selectors)
                 else None
             )
-            selector = parse_record_selector(selector_raw)
-            if selector is not None:
-                merged_records = select_record(merged_records, selector, log=logger)
+            merged_records = select_record(merged_records, parse_record_selector(selector_raw))
             reverse_flag = (
                 reverse_flags[file_idx]
                 if reverse_flags and file_idx < len(reverse_flags)
