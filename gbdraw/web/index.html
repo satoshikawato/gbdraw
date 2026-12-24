@@ -10532,7 +10532,7 @@
                 </div>
             </template>
         </choice-dialog>
-        <choice-dialog v-if="choicePrompt.show" labelledby="choice-prompt-title" describedby="choice-prompt-description"
+        <choice-dialog v-if="choicePrompt.show" :key="choicePrompt.id" labelledby="choice-prompt-title" describedby="choice-prompt-description"
              data-choice-prompt
              @cancel="resolveChoicePrompt('cancel')" @keydown.tab="trapDialogFocus"
              class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4">

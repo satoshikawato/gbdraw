@@ -96,12 +96,15 @@ import { t, tm, tx } from '../utils/i18n.js';
  * A confirmation asks with the app's choice dialog, never a native
  * `confirm()`, and a question for text asks with the same dialog and a text
  * field, never a native `prompt()`. One question shows at a time: a new
- * question cancels the open one.
+ * question cancels the open one. Each question has its own `id`, which keys the
+ * dialog, so a question that replaces an open one shows as a newly opened
+ * dialog: it takes the first focus and starts at its top (OV-4503).
  * @param {{ reactive: <T extends object>(value: T) => T }} options Vue's `reactive`.
  */
 export const createChoicePrompt = ({ reactive }) => {
   const prompt = reactive({
     show: false,
+    id: 0,
     title: '',
     description: '',
     lines: /** @type {ChoiceLine[]} */ ([]),
@@ -136,6 +139,7 @@ export const createChoicePrompt = ({ reactive }) => {
       actions: request.actions.map((action) => ({ tone: 'secondary', ...action })),
       cancelLabel: request.cancelLabel || t('Cancel'),
       field: null,
+      id: prompt.id + 1,
       show: true
     });
     return new Promise((settle) => { answer = settle; });
