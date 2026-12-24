@@ -9,8 +9,9 @@ import {
   runLosatPairDirect,
   runLosatPairWasi
 } from '../services/losat-runtime.js';
+import { LOSAT_WASM_BUILD } from '../services/losat-build.generated.js';
 
-const DEFAULT_WASM_URL = '../../wasm/losat/losat.wasm';
+const DEFAULT_WASM_URL = `../../wasm/losat/${LOSAT_WASM_BUILD.files['losat.wasm'].stored}`;
 
 let wasiShimPromise = null;
 let wasmModulePromise = null;

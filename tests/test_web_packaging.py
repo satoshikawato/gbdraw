@@ -1862,8 +1862,7 @@ def test_build_py_copies_offline_gui_assets(tmp_path: Path) -> None:
         / "annotations"
         / "record-selector.js",
         build_root / "gbdraw" / "web" / "js" / "app" / "annotations" / "validation.js",
-        build_root / "gbdraw" / "web" / "wasm" / "losat" / "losat.wasm",
-        build_root / "gbdraw" / "web" / "wasm" / "losat" / "losat-threaded.wasm",
+        *(build_root / "gbdraw" / "web" / path for path in verify_module.LOSAT_STORED_FILES),
         *(
             build_root / "gbdraw" / "web" / path
             for path in verify_module.REQUIRED_TUTORIAL_DATA_FILES

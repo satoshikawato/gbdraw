@@ -2,7 +2,7 @@
 import { diagnosticError, normalizeCaughtError, normalizeUserFacingError } from '../utils/error-normalization.js';
 import { errorText } from '../utils/error-text.js';
 import { numberText, t } from '../utils/i18n.js';
-import { LOSAT_THREADED_WASM_URL, WASI_SHIM_URL } from '../config.js';
+import { WASI_SHIM_URL } from '../config.js';
 import { resolveLosatThreadPlan } from './losat-thread-plan.js';
 import { losatSearchTask } from './losat-cache.js';
 import { LOSAT_WASM_BUILD } from './losat-build.generated.js';
@@ -22,8 +22,9 @@ import {
   runLosatPairWasi
 } from './losat-runtime.js';
 
-const DEFAULT_WASM_PATH = './wasm/losat/losat.wasm';
-const DEFAULT_THREADED_WASM_PATH = LOSAT_THREADED_WASM_URL || './wasm/losat/losat-threaded.wasm';
+// The stored files the LOSAT build records (wasm/losat/losat-build.json, tools/record_losat_wasm_build.py).
+const DEFAULT_WASM_PATH = `./wasm/losat/${LOSAT_WASM_BUILD.files['losat.wasm'].stored}`;
+const DEFAULT_THREADED_WASM_PATH = `./wasm/losat/${LOSAT_WASM_BUILD.files['losat-threaded.wasm'].stored}`;
 // Chromium can trap a thread's memory access right after another thread grows
 // the shared memory. LOSAT guards those accesses when it builds the threaded file
 // (tools/record_losat_wasm_build.py refuses a file without its record). A trap the
