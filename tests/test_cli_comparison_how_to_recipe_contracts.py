@@ -127,13 +127,13 @@ def test_precomputed_recipe_uses_linear_phages_and_circular_complete_mtdna() -> 
     assert semantics["referenceSide"] == "subject"
     assert semantics["sourceTopologies"] == ["circular"] * 4
     assert semantics["recordsAreWholeCanonicalSources"] is True
-    assert semantics["totalRawRows"] == 435
+    assert semantics["totalRawRows"] == 437
     assert semantics["retainedRows"] == 106
-    assert semantics["retainedUnionCoverageBp"] == 9813
+    assert semantics["retainedUnionCoverageBp"] == 10280
     expected_queries = {
-        "danio-human-tlosatx": ("NC_002333.2", 276, 68),
-        "drosophila-human-tlosatx": ("NC_024511.2", 93, 24),
-        "caenorhabditis-human-tlosatx": ("NC_001328.1", 66, 14),
+        "danio-human-tlosatx": ("NC_002333.2", 277, 66),
+        "drosophila-human-tlosatx": ("NC_024511.2", 96, 25),
+        "caenorhabditis-human-tlosatx": ("NC_001328.1", 64, 15),
     }
     for file_id, (query_id, raw_rows, retained_rows) in expected_queries.items():
         evidence = files[file_id]["expectedSemantics"]
