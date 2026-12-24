@@ -4684,10 +4684,11 @@ test('a Generate rolled back after it moved a record\'s rows puts back placement
 /**
  * @param {(payload: any, request: any) => Promise<unknown>} evaluate
  * @param {() => void} [beforeAdopt]
- * @param {{ committedSession?: boolean }} [options] `committedSession`: the runner reads the Session Generate committed,
- *   as the label rerender does.
+ * @param {{ committedSession?: boolean, editWait?: { editApplying?: { readonly value: boolean }, watch?: Function } }} [options]
+ *   `committedSession`: the runner reads the Session Generate committed, as the label rerender does. `editWait`: the
+ *   edit-applying predicate and `watch` the runs wait for an edit with (D-72).
  */
-const linearRuleGenerateRunner = (evaluate, beforeAdopt = () => {}, { committedSession = false } = {}) => {
+const linearRuleGenerateRunner = (evaluate, beforeAdopt = () => {}, { committedSession = false, editWait = {} } = {}) => {
   installShownDrawing('linear');
   modeDrawing(state, 'linear').inputType.value = 'gb';
   const drawing = state.activeDrawing();
@@ -4723,6 +4724,7 @@ const linearRuleGenerateRunner = (evaluate, beforeAdopt = () => {}, { committedS
     ),
     prepareLinearRecordCatalog: async () => ({ catalog: { mode: 'linear', status: 'ready', records: [] }, error: '' }),
     ...(committedSession ? { getCommittedCanonicalSession: () => committed } : {}),
+    ...editWait,
     adoptCanonicalRenderArtifacts: (canonical) => {
       beforeAdopt();
       committed = canonical;
@@ -5026,6 +5028,116 @@ test('Cancel while Generate waits for an edit still applying cancels Generate on
   assert.equal(await renamed, 'landed', 'the edit\'s Worker request was neither rejected nor its Worker terminated');
   assert.equal(intent.rowName, 'Ribosomal RNA');
   assert.deepEqual(history.stackEntries('undo').map((entry) => entry.label), ['Rename legend item']);
+});
+
+// REVIEW-S26-RV3 "Left" (D-72, D-79): a record rotation or an alignment Apply (a committed-candidate run) pressed
+// while an edit still applies waits for that edit to land in its entry, as Generate does (`untilEditLanded`): the
+// edit's rule evaluation is the user's Worker work, not the run's. Its busy overlay says so; a Cancel then ends the
+// run only (it has sent no render), and the edit's evaluation (a real diagram Worker helper request, held) is
+// neither rejected nor its Worker terminated, so it lands. Without a Cancel the run draws once the edit landed, and
+// each is its own History step.
+test('a record rotation pressed while an edit still applies waits for it; a Cancel then cancels the rotation only (D-79)', async () => {
+  const editApplying = { value: false };
+  /** @type {Set<() => void>} */
+  const watchers = new Set();
+  const watch = (source, callback) => {
+    const check = () => callback(source.value);
+    watchers.add(check);
+    return () => watchers.delete(check);
+  };
+  const turns = async (count) => {
+    for (let index = 0; index < count; index += 1) {
+      await new Promise((resolve) => { setImmediate(resolve); });
+      [...watchers].forEach((check) => check());
+    }
+  };
+  const { runner, generate, committed } = linearRuleGenerateRunner(async ({ rules }) => ({ records: [{
+    recordKey: 'record-1', matches: rules.map(() => ['biological-feature-1']), priorities: rules.map(() => [0])
+  }] }), () => {}, { committedSession: true, editWait: { editApplying, watch } });
+  await generate('rotate-1');
+  const terminatedBefore = AuditSimplePathWorker.terminated;
+  const runs = () => workerMessages.filter(({ type }) => type === 'run').length;
+  /** An edit whose rule evaluation (a held Worker helper request) is in flight; it lands once released. */
+  const startEdit = () => {
+    let releaseMatches = () => {};
+    workerHelperResponses.push(new Promise((resolve) => { releaseMatches = () => resolve({ ok: true, result: { records: [] } }); }));
+    editApplying.value = true;
+    const landed = runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES, {})
+      .then(() => 'landed', (error) => `rejected: ${error?.name || error}`)
+      .finally(() => { editApplying.value = false; });
+    return { landed, release: () => releaseMatches() };
+  };
+  try {
+    const edit = startEdit();
+    const runsBefore = runs();
+    const messagesBefore = workerMessages.length;
+    const run = runner.runCommittedCanonicalCandidate({ canonical: committed() });
+    await turns(30);
+    assert.equal(state.processingStatus.value, 'Applying an edit…', 'the rotation waits for the edit still applying');
+    assert.equal(runs(), runsBefore, 'the rotation sends no render while the edit applies');
+    assert.equal(runner.cancelRunAnalysis(), true);
+    assert.deepEqual(await run, { status: 'canceled' });
+    assert.equal(state.processing.value, false);
+    assert.equal(state.processingStatus.value, 'Canceled.');
+    assert.equal(AuditSimplePathWorker.terminated, terminatedBefore, 'the Worker running the edit\'s evaluation goes on');
+    assert.deepEqual(workerMessages.slice(messagesBefore).filter(({ type }) => type === 'stop' || type === 'cancel'), []);
+    edit.release();
+    assert.equal(await edit.landed, 'landed', 'the edit\'s evaluation is neither rejected nor stopped');
+    // Without a Cancel, the rotation draws after the edit landed.
+    const next = startEdit();
+    const drawn = result('rotate-2.svg', 'rotate-2');
+    workerResponses.push(response(drawn, validCatalog(drawn.name)));
+    const runsBeforeNext = runs();
+    const rotation = runner.runCommittedCanonicalCandidate({ canonical: committed() });
+    await turns(30);
+    assert.equal(state.processingStatus.value, 'Applying an edit…');
+    assert.equal(runs(), runsBeforeNext);
+    next.release();
+    assert.equal(await next.landed, 'landed');
+    await turns(5);
+    assert.deepEqual(await rotation, { status: 'ok' }, JSON.stringify(state.errorLog.value));
+    assert.equal(runs(), runsBeforeNext + 1, 'the rotation draws once the edit landed');
+  } finally {
+    workerHelperResponses.splice(0);
+    workerResponses.splice(0);
+  }
+});
+
+// The same with the real History manager: a rotation canceled while it waits for the edit ends before its History
+// step, so it neither opens a step nor settles the edit's open one; the edit lands as its own step, which one Undo
+// takes back. Without a Cancel the edit and the rotation are two steps, in that order.
+test('a record rotation waiting for an edit still applying leaves the edit its own History step, also when canceled (D-72, D-79)', async () => {
+  for (const cancel of [true, false]) {
+    const { intent, history, turn, runner, finishRender } = await editLandingGenerate();
+    let releaseMatches = () => {};
+    workerHelperResponses.push(new Promise((resolve) => { releaseMatches = () => resolve({ ok: true, result: { records: [] } }); }));
+    const rename = history.runUndoable('Rename legend item', async () => {
+      await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES, {});
+      intent.rowName = 'Ribosomal RNA';
+    });
+    const renamed = rename.then(() => 'landed', (error) => `rejected: ${error?.name || error}`);
+    await turn();
+    const run = runner.runCommittedCanonicalCandidate({ canonical: {} });
+    await turn();
+    assert.equal(state.processingStatus.value, 'Applying an edit…', 'the rotation waits for the edit still applying');
+    if (cancel) {
+      runner.cancelRunAnalysis();
+      assert.deepEqual(await run, { status: 'canceled' }, 'Cancel ends the rotation\'s wait at once');
+      assert.equal(state.processingStatus.value, 'Canceled.');
+      assert.deepEqual(history.stackEntries('undo'), [], 'the canceled rotation took no History step');
+    }
+    releaseMatches();
+    assert.equal(await renamed, 'landed', 'the edit\'s Worker request was neither rejected nor its Worker terminated');
+    await turn();
+    finishRender();
+    if (!cancel) assert.deepEqual(await run, { status: 'ok' }, JSON.stringify(state.errorLog.value));
+    assert.deepEqual(history.stackEntries('undo').map((entry) => entry.label),
+      cancel ? ['Rename legend item'] : ['Rename legend item', 'Rotate record to feature']);
+    if (cancel) {
+      await history.undo();
+      assert.equal(intent.rowName, 'other rRNAs', 'one Undo takes back the edit');
+    }
+  }
 });
 
 // OV-4652 (D-79): Generate owns no Worker work before it leaves its entry: the input reads it waits for

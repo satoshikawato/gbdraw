@@ -392,16 +392,31 @@ const awaitGenerateTurn = async ({ entry, nextTick, waitForAfterPaint, runningRe
 };
 /**
  * A committed-candidate run's entry (a record rotation, an alignment Apply): Generate's first waits
- * (`awaitGenerateTurn`), in an entry of its own that it leaves before its own Worker work, so a Cancel there stops
- * what a Cancel in Generate's entry stops (D-79, D-81). Tells whether a rerender ran.
+ * (`awaitGenerateTurn`), then its wait for an edit still applying (`untilEditLanded`, D-72), in an entry of its own
+ * that it leaves before its own Worker work, so a Cancel there stops what a Cancel in Generate's entry stops: the
+ * edit's rule evaluation lands (D-79, D-81). A run superseded or canceled in it ends there, before its History step,
+ * so it neither settles the step of an edit still applying nor opens one of its own; a canceled run ends as one
+ * canceled in its Worker work does (`finishCanceled`). Gives the Results a failure keeps (those of a rerender it
+ * waited for) and the outcome of a run that ended, or null.
+ * @template R
  * @param {GenerateEntryWait} entryWait
- * @param {Omit<Parameters<typeof awaitGenerateTurn>[0], 'entry'>} ports
- * @returns {Promise<boolean>}
+ * @param {Omit<Parameters<typeof awaitGenerateTurn>[0], 'entry'> & {
+ *   editWait: Omit<Parameters<typeof untilEditLanded>[0], 'entry'>,
+ *   run: { results: { readonly value: R }, initialResults: R, isCurrentOperation: () => boolean,
+ *     isCurrentAlert: () => boolean, errorLog: { value: unknown }, canceled: () => boolean }
+ * }} ports
+ * @returns {Promise<{ keptResults: R, ended: { status: 'stale' | 'canceled' } | null }>}
  */
-const awaitCandidateTurn = async (entryWait, ports) => {
+const awaitCandidateTurn = async (entryWait, { editWait, run, ...ports }) => {
   const entry = entryWait.enter();
   try {
-    return await awaitGenerateTurn({ ...ports, entry });
+    const keptResults = await awaitGenerateTurn({ ...ports, entry }) ? run.results.value : run.initialResults;
+    if (run.isCurrentOperation() && editWait.editApplying.value) await untilEditLanded({ ...editWait, entry });
+    if (!run.isCurrentOperation()) return { keptResults, ended: { status: 'stale' } };
+    if (!run.canceled()) return { keptResults, ended: null };
+    if (run.isCurrentAlert()) run.errorLog.value = null;
+    editWait.processingStatus.value = t('Canceled.');
+    return { keptResults, ended: { status: 'canceled' } };
   } finally {
     entry.leave();
   }
@@ -418,9 +433,10 @@ const settleGenerateEntry = async ({ entry, settlePendingInputs, ...editWait }) 
   entry.leave();
 };
 /**
- * D-72: Generate lets an edit still applying land before it begins its History step. Its busy overlay says what it
- * waits for meanwhile and shows its own status again once the edit landed, unless Cancel changed it. Called only while
- * an edit applies, so a Generate with none takes no extra turn. Cancel ends the wait (`entry`, D-79).
+ * D-72: Generate (and a committed-candidate run, `awaitCandidateTurn`) lets an edit still applying land before it
+ * begins its History step. Its busy overlay says what it waits for meanwhile and shows its own status again once the
+ * edit landed, unless Cancel changed it. Called only while an edit applies, so a run with none takes no extra turn
+ * (a Cancel queued at a later status of Generate is pinned to its turns). Cancel ends the wait (`entry`, D-79).
  * @param {{
  *   editApplying: { readonly value: boolean },
  *   watch: import('./feature-editor/label-actions.js').FeatureLabelActionsOptions['watch'],
@@ -2257,10 +2273,10 @@ const materializeCliHelperFiles = (files) => Promise.all(files.map(async (file) 
  * @property {() => Promise<void>} [settlePendingInputs] The input reads Generate waits for before it reads the drawing:
  *   ring row names (D12) and auxiliary file imports still applying (OV-1193).
  * @property {{ readonly value: boolean }} [editApplying] Whether an edit still applies, the root's one predicate, which
- *   Save, Load and the drawing switch read too (R13, R15). Generate waits for it to land before it begins its History
- *   step, so the edit is a step of its own (D-72).
+ *   Save, Load and the drawing switch read too (R13, R15). Generate, a record rotation and an alignment Apply wait for
+ *   it to land before they begin their History step, so the edit is a step of its own (D-72).
  * @property {import('./feature-editor/label-actions.js').FeatureLabelActionsOptions['watch']} [watch] Vue's `watch`,
- *   with which Generate waits for `editApplying`.
+ *   with which they wait for `editApplying`.
  * @property {((drawing: DrawingState) => void) | null} [assertDrawingInputs]
  * @property {(() => string) | null} [readDraftSignature] The History signature of the committed draft
  *   intent (UJ-10: a Cancel compares the canceled draft with the draft of the shown Result).
@@ -6536,10 +6552,12 @@ export const createRunAnalysis = ({
     try {
       const decorationContinuity = captureDecorationContinuity(getCommittedCanonicalSession?.(), projectCompositionRecordIdentity, drawing);
       // A rerender this run waited for may commit a Result; a failure keeps that one.
-      if (await awaitCandidateTurn(entryWait, { nextTick, waitForAfterPaint, runningRerender: () => activeReflowRun })) {
-        initialResults = results.value;
-      }
-      if (!isCurrentOperation()) return { status: 'stale' };
+      ({ keptResults: initialResults, ended: outcome } = await awaitCandidateTurn(entryWait, {
+        nextTick, waitForAfterPaint, runningRerender: () => activeReflowRun,
+        editWait: { editApplying, watch, processingStatus },
+        run: { results, initialResults, isCurrentOperation, isCurrentAlert, errorLog, canceled: () => generationCancelRequested.value }
+      }));
+      if (outcome) return outcome;
       /** @param {HistoryArtifactHandle | null} handle */
       const execute = (handle) => {
         beforeHandle = handle;
