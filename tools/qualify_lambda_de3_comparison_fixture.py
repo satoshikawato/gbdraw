@@ -35,7 +35,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from tools.json_in_place import update_json_in_place  # noqa: E402
-from tools.tutorial_source_records import SourceRecord, fasta_text, load_source_record  # noqa: E402
+from tools.tutorial_source_records import SourceRecord, fasta_text, load_source_record, sources_of  # noqa: E402
 
 WEB_ROOT = REPO_ROOT / "gbdraw" / "web"
 FIXTURE_ROOT = WEB_ROOT / "tutorial-data"
@@ -207,25 +207,15 @@ def _write_manifest(evidence: list[Evidence], build: dict[str, Any], runs: int) 
     update_json_in_place(FIXTURE_MANIFEST_PATH, record)
 
 
-def _sources(manifest: dict[str, Any], file_id: str, derivation: dict[str, Any]) -> tuple[SourceRecord, SourceRecord]:
-    """The query and the subject record an evidence entry names (``derivation.sourceFileIds``)."""
-
-    query, subject = (SourceRecord.from_manifest(manifest, source_id, FIXTURE_ROOT)
-                      for source_id in derivation["sourceFileIds"])
-    if derivation["sourceChecksums"] != [query.sha256, subject.sha256]:
-        raise ValueError(f"{file_id} records source checksums that are not its source files' sha256")
-    return query, subject
-
-
 def _evidence(manifest: dict[str, Any]) -> list[Evidence]:
     """The manifest entries this script derives."""
 
     script = Path(__file__).resolve().relative_to(REPO_ROOT).as_posix()
-    found = [
-        Evidence(file_id, entry, _sources(manifest, file_id, entry["derivation"]))
-        for file_id, entry in manifest["files"].items()
-        if (entry.get("derivation") or {}).get("script") == script
-    ]
+    found = []
+    for file_id, entry in manifest["files"].items():
+        if (entry.get("derivation") or {}).get("script") == script:
+            query, subject = sources_of(manifest, file_id, FIXTURE_ROOT)
+            found.append(Evidence(file_id, entry, (query, subject)))
     if not found:
         raise ValueError(f"{FIXTURE_MANIFEST_PATH.name} names no file derived by {script}")
     return found

@@ -521,6 +521,23 @@ def test_metazoan_mtdna_check_refuses_a_manifest_value_edited_by_hand(
     assert "retainedUnionCoverageBp" in str(refused.value)
 
 
+def test_metazoan_mtdna_check_on_another_platform_names_both_and_runs_no_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The manifest records the sha256 of the binary that wrote the tables; another platform's LOSAT has another one.
+    recorded = _load_manifest()["fixtures"]["metazoan-mitochondria-comparison"]["expectedSemantics"]["runtime"]
+    assert recorded.endswith(" native linux-x86_64")
+    monkeypatch.setattr(metazoan_builder, "runtime_target", lambda: "aarch64-unknown-linux-gnu")
+    monkeypatch.setattr(metazoan_builder, "managed_losat", lambda: pytest.fail("the check looked for LOSAT"))
+
+    with pytest.raises(ValueError) as refused:
+        metazoan_builder.build(write=False)
+    message = str(refused.value)
+    assert "linux-x86_64 LOSAT" in message
+    assert "linux-aarch64 (aarch64-unknown-linux-gnu)" in message
+    assert "--write" not in message
+
+
 def test_metazoan_mtdna_fastas_match_complete_genbank_sources() -> None:
     files = _load_manifest()["files"]
     pairs = (

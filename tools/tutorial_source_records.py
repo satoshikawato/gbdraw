@@ -2,7 +2,8 @@
 
 The tools that run the tutorial's comparison searches (``tools/build_metazoan_mitochondria_comparison_fixture.py``,
 ``tools/qualify_lambda_de3_comparison_fixture.py``) read each source record with ``load_source_record``, which checks
-the file and the record against the entry, and give the searches the FASTA text ``fasta_text`` writes.
+the file and the record against the entry, and give the searches the FASTA text ``fasta_text`` writes. Both find
+the source records of a derived file with ``sources_of``.
 """
 
 from __future__ import annotations
@@ -49,6 +50,17 @@ class SourceRecord:
             topology=str(record["topology"]),
             description=str(record["description"]),
         )
+
+
+def sources_of(manifest: dict[str, Any], file_id: str, fixture_root: Path) -> tuple[SourceRecord, ...]:
+    """The source records a derived file names (``derivation.sourceFileIds``), refusing recorded source checksums
+    that are not those files' sha256."""
+
+    derivation = manifest["files"][file_id]["derivation"]
+    sources = tuple(SourceRecord.from_manifest(manifest, source_id, fixture_root) for source_id in derivation["sourceFileIds"])
+    if derivation["sourceChecksums"] != [source.sha256 for source in sources]:
+        raise ValueError(f"{file_id} records source checksums that are not its source files' sha256")
+    return sources
 
 
 def load_source_record(source: SourceRecord) -> SeqRecord:
