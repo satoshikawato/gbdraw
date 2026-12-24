@@ -66,35 +66,32 @@ const focusInDialog = (root, target) => {
   }
 };
 
-// A choice dialog's use marks the rows that stick to the panel's edges over its
-// padding, `data-dialog-sticky="top"` (its title) and `="bottom"` (its answer
-// row); they cover the text scrolling under them (OV-4500). The panel's scroll
-// padding on that side is the row's height, so a control that takes focus
-// (focusInDialog, Tab) and the lines Page Down brings in stop clear of it; a
-// side without a marked row keeps the panel's class value. A row's height
-// changes when its text wraps (the window's width, the UI language), so the
-// panel is measured again when a row's size changes. A dialog's rows stay for
-// its life: a later question mounts a new dialog (`id` of createChoicePrompt).
-// Vue runs the panel's `mounted` before the one of v-dialog-focus on its
-// overlay, so the first focus sees the measured padding.
+// A choice dialog's use marks the row that sticks to the panel's bottom edge
+// over its padding, `data-dialog-sticky` (its answer row); it covers the text
+// scrolling under it (OV-4500). Only that row sticks, so the text always has the
+// panel's height less the row (OV-4504). The panel's bottom scroll padding is
+// the row's height, so a control that takes focus (focusInDialog, Tab) and the
+// lines Page Down brings in stop clear of it; without the row the panel keeps
+// its class value, as its top always does. The row's height changes when its
+// buttons wrap (the window's width, the UI language), so the panel is measured
+// again when the row's size changes. A dialog's row stays for its life: a later
+// question mounts a new dialog (`id` of createChoicePrompt). Vue runs the
+// panel's `mounted` before the one of v-dialog-focus on its overlay, so the
+// first focus sees the measured padding.
 /** @type {WeakMap<HTMLElement, ResizeObserver>} */
 const stickyRowObservers = new WeakMap();
 /** @param {HTMLElement} panel */
-const fitScrollPaddingToStickyRows = (panel) => {
-  for (const side of ['top', 'bottom']) {
-    const row = panel.querySelector(`[data-dialog-sticky="${side}"]`);
-    panel.style.setProperty(`scroll-padding-${side}`, row ? `${row.getBoundingClientRect().height}px` : '');
-  }
-};
-/** @param {HTMLElement} panel */
-const observeStickyRows = (panel) => {
-  const observer = new ResizeObserver(() => fitScrollPaddingToStickyRows(panel));
+const observeStickyRow = (panel) => {
+  const row = panel.querySelector('[data-dialog-sticky]');
+  if (!row) return;
+  const fit = () => panel.style.setProperty('scroll-padding-bottom', `${row.getBoundingClientRect().height}px`);
+  const observer = new ResizeObserver(fit);
   stickyRowObservers.set(panel, observer);
-  panel.querySelectorAll('[data-dialog-sticky]').forEach((row) => observer.observe(row));
-  fitScrollPaddingToStickyRows(panel);
+  observer.observe(row);
+  fit();
 };
 const stickyScrollPadding = {
-  mounted: observeStickyRows,
+  mounted: observeStickyRow,
   /** @param {HTMLElement} panel */
   unmounted: (panel) => stickyRowObservers.get(panel)?.disconnect()
 };

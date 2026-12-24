@@ -36,26 +36,52 @@ const reachable = (locator) => locator.evaluate((element) => {
   return box.top >= 0 && box.bottom <= window.innerHeight && Boolean(hit) && (hit === element || element.contains(hit));
 });
 
-// Where the choice prompt's sticky title ends and its sticky answer row (when it has one) starts, against the
-// panel's scroll padding, which must cover them so that focus and PageDown stop clear of them.
-const stickyRows = (dialog) => dialog.evaluate((panel) => {
+// The choice prompt's answer row sticks to the panel's bottom when the answers form the button row (OV-4500); its
+// title does not stick (OV-4504). Where the panel starts, where its sticky answer row (when it has one) starts, the
+// title's height, and the panel's scroll padding, whose bottom must equal the row so that focus and PageDown stop
+// clear of it.
+const answerRow = (dialog) => dialog.evaluate((panel) => {
   const view = panel.getBoundingClientRect();
   const style = getComputedStyle(panel);
-  const [title, row] = ['h2', ':scope > fieldset > div:last-of-type']
-    .map((selector) => panel.querySelector(selector)).map((element) => (element && getComputedStyle(element).position === 'sticky' ? element.getBoundingClientRect() : null));
+  const element = panel.querySelector(':scope > fieldset > div:last-of-type');
+  const row = element && getComputedStyle(element).position === 'sticky' ? element.getBoundingClientRect() : null;
   return {
-    titleBottom: title.bottom, rowTop: row ? row.top : view.bottom,
-    titleCovers: title.bottom - view.top, rowCovers: row ? view.bottom - row.top : 0,
+    viewTop: view.top, rowTop: row ? row.top : view.bottom, rowCovers: row ? view.bottom - row.top : 0,
+    rowHeight: row ? row.height : 0,
+    titleHeight: panel.querySelector('h2').getBoundingClientRect().height,
     paddingTop: parseFloat(style.scrollPaddingTop), paddingBottom: parseFloat(style.scrollPaddingBottom)
   };
 });
 
-// Whether the element is drawn whole between the sticky title and the sticky answer row, where nothing covers it.
-const clearOfStickyRows = async (dialog, locator) => {
-  const rows = await stickyRows(dialog);
+// Whether the element is drawn whole in the panel above the sticky answer row, where nothing covers it.
+const clearOfAnswerRow = async (dialog, locator) => {
+  const rows = await answerRow(dialog);
   const box = await locator.boundingBox();
-  return box.y >= rows.titleBottom - 0.5 && box.y + box.height <= rows.rowTop + 0.5 && await reachable(locator);
+  return box.y >= rows.viewTop - 0.5 && box.y + box.height <= rows.rowTop + 0.5 && await reachable(locator);
 };
+
+// Whether the panel's scroll padding is its own 24 px at the top and the height of the sticky answer row at the
+// bottom (24 px without one): a row that wraps covers more than one line, and the padding follows it. (The row's
+// height, not what it covers: at the end of a text of fractional height the row may sit up to a pixel higher.)
+const paddingFollowsAnswerRow = async (dialog) => {
+  const rows = await answerRow(dialog);
+  return Math.abs(rows.paddingTop - 24) < 0.5 && Math.abs(rows.paddingBottom - (rows.rowHeight || 24)) < 0.5;
+};
+
+// Whether the title scrolls with the text (OV-4504): it does not stick, and scrolled to the end, its place in the
+// panel has moved by the whole scroll. The panel's scroll is put back after.
+const titleScrollsWithText = (dialog) => dialog.evaluate((panel) => {
+  const title = panel.querySelector('h2');
+  const at = () => title.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+  const before = panel.scrollTop;
+  panel.scrollTop = 0;
+  const top = at();
+  panel.scrollTop = panel.scrollHeight;
+  const scrolled = panel.scrollTop;
+  const moved = top - at();
+  panel.scrollTop = before;
+  return getComputedStyle(title).position === 'static' && scrolled > 0 && Math.abs(moved - scrolled) < 0.5;
+});
 
 // The panel's scroll top once the browser's scrolling has stopped: three animation frames in a row without a change.
 const settledScrollTop = (dialog) => dialog.evaluate((panel) => new Promise((resolve) => {
@@ -69,7 +95,7 @@ const settledScrollTop = (dialog) => dialog.evaluate((panel) => new Promise((res
   frame();
 }));
 
-test('a Load dialog with its Details open stays inside a short window and scrolls, with its title and buttons in reach', async ({ page }) => {
+test('a Load dialog with its Details open stays inside a short window and scrolls, with its buttons in reach', async ({ page }) => {
   test.setTimeout(300_000);
   await page.setViewportSize({ width: 1280, height: 720 });
   await openApp(page);
@@ -110,24 +136,24 @@ test('a Load dialog with its Details open stays inside a short window and scroll
     const box = await dialog.boundingBox();
     expect(box.y, `top at ${height}`).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height, `bottom at ${height}`).toBeLessThanOrEqual(height);
-    // The whole panel scrolls; its title and its answers stay where a click reaches them.
+    // The whole panel scrolls; at its top the title shows, and its answers stay where a click reaches them.
     expect(await scrolls(), `scrolls at ${height}`).toBe(true);
     for (const [name, locator] of [['title', title], ['Cancel', cancel], ['Load', load]]) {
       expect(await reachable(locator), `${name} in reach at ${height}`).toBe(true);
     }
-    // The panel's scroll padding covers the sticky title and answer row.
-    const rows = await stickyRows(dialog);
-    expect(rows.paddingTop, `scroll padding under the title at ${height}`).toBeGreaterThanOrEqual(rows.titleCovers);
-    expect(rows.paddingBottom, `scroll padding over the answers at ${height}`).toBeGreaterThanOrEqual(rows.rowCovers);
+    // The title scrolls with the text; the panel's bottom scroll padding is the sticky answer row.
+    expect(await titleScrollsWithText(dialog), `the title scrolls with the text at ${height}`).toBe(true);
+    expect(await paddingFollowsAnswerRow(dialog), `scroll padding over the answers at ${height}`).toBe(true);
+    const rows = await answerRow(dialog);
     // The keyboard scrolls the panel from the focused Details, and its last line comes out from under the buttons.
-    // PageDown skips no text: it scrolls at most the height shown between the title and the answers.
+    // PageDown skips no text: it scrolls at most the height shown above the answers.
     await page.keyboard.press('PageDown');
     await expect.poll(scrollTop, `PageDown scrolls at ${height}`).toBeGreaterThan(0);
     expect(await settledScrollTop(dialog), `PageDown stays within the text shown at ${height}`)
-      .toBeLessThanOrEqual(rows.rowTop - rows.titleBottom);
+      .toBeLessThanOrEqual(rows.rowTop - rows.viewTop);
     await page.keyboard.press('End');
     await expect.poll(() => reachable(lastLine), `last line in reach at ${height}`).toBe(true);
-    for (const [name, locator] of [['title', title], ['Cancel', cancel], ['Load', load]]) {
+    for (const [name, locator] of [['Cancel', cancel], ['Load', load]]) {
       expect(await reachable(locator), `${name} in reach after scrolling at ${height}`).toBe(true);
     }
   }
@@ -142,8 +168,8 @@ test('a Load dialog with its Details open stays inside a short window and scroll
 
 // A choice whose answers say what they do lists them above Cancel, which takes
 // the first focus and is the last line of the panel: in a short window it opens
-// scrolled to it. Tab moves to the first answer and Shift+Tab back to Cancel,
-// each clear of the sticky title.
+// scrolled to it; the title scrolls with the text. Tab moves to the first
+// answer and Shift+Tab back to Cancel, each in view.
 test('a choice with described answers in a short window opens with Cancel focused in view', async ({ page }) => {
   test.setTimeout(180_000);
   await openApp(page);
@@ -161,26 +187,26 @@ test('a choice with described answers in a short window opens with Cancel focuse
   expect(await dialog.evaluate((panel) => panel.scrollHeight > panel.clientHeight), 'scrolls').toBe(true);
   const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
   await expect(cancel).toBeFocused();
-  expect(await clearOfStickyRows(dialog, cancel), 'Cancel in view when the dialog opens').toBe(true);
-  const rows = await stickyRows(dialog);
-  expect(rows.paddingTop, 'scroll padding under the title').toBeGreaterThanOrEqual(rows.titleCovers);
+  expect(await clearOfAnswerRow(dialog, cancel), 'Cancel in view when the dialog opens').toBe(true);
+  expect(await paddingFollowsAnswerRow(dialog), 'the panel\'s own scroll padding').toBe(true);
+  expect(await titleScrollsWithText(dialog), 'the title scrolls with the text').toBe(true);
   const first = dialog.locator('[data-choice-prompt-action="answer-1"]');
   await page.keyboard.press('Tab');
   await expect(first).toBeFocused();
   await settledScrollTop(dialog);
-  expect(await clearOfStickyRows(dialog, first), 'Tab: the first answer clear of the title').toBe(true);
+  expect(await clearOfAnswerRow(dialog, first), 'Tab: the first answer in view').toBe(true);
   await page.keyboard.press('Shift+Tab');
   await expect(cancel).toBeFocused();
   await settledScrollTop(dialog);
-  expect(await clearOfStickyRows(dialog, cancel), 'Shift+Tab: Cancel in view').toBe(true);
+  expect(await clearOfAnswerRow(dialog, cancel), 'Shift+Tab: Cancel in view').toBe(true);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 });
 
 // A question with a text field (Rename Session) in a window about 200 px tall
-// (400 % zoom of an 800 px window): the field takes the first focus between the
-// sticky title and the sticky OK and Cancel row, not under them.
-test('a text question in a 200 px tall window shows its focused field clear of the title and the buttons', async ({ page }) => {
+// (400 % zoom of an 800 px window): the field takes the first focus above the
+// sticky OK and Cancel row, not under it; the title scrolls with the text.
+test('a text question in a 200 px tall window shows its focused field clear of the buttons', async ({ page }) => {
   test.setTimeout(180_000);
   await openApp(page);
   await page.setViewportSize({ width: 1280, height: 200 });
@@ -189,10 +215,10 @@ test('a text question in a 200 px tall window shows its focused field clear of t
   await expect(dialog).toBeVisible();
   const field = dialog.getByRole('textbox', { name: 'Session title' });
   await expect(field).toBeFocused();
-  const rows = await stickyRows(dialog);
-  expect(rows.paddingTop, 'scroll padding under the title').toBeGreaterThanOrEqual(rows.titleCovers);
-  expect(rows.paddingBottom, 'scroll padding over the buttons').toBeGreaterThanOrEqual(rows.rowCovers);
-  expect(await clearOfStickyRows(dialog, field), 'the field clear of the title and the buttons').toBe(true);
+  expect((await answerRow(dialog)).rowCovers, 'the buttons stick').toBeGreaterThan(0);
+  expect(await paddingFollowsAnswerRow(dialog), 'scroll padding over the buttons').toBe(true);
+  expect(await titleScrollsWithText(dialog), 'the title scrolls with the text').toBe(true);
+  expect(await clearOfAnswerRow(dialog, field), 'the field clear of the buttons').toBe(true);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 });
@@ -207,18 +233,11 @@ const askInPage = (page, request) => page.evaluate((fields) => {
   });
 }, request);
 
-// Whether the panel's scroll padding equals the heights the sticky title and answer row cover (OV-4500, round 3):
-// a title or a row that wraps covers more than one line, and the padding follows it.
-const paddingFollowsStickyRows = async (dialog) => {
-  const rows = await stickyRows(dialog);
-  return Math.abs(rows.paddingTop - rows.titleCovers) < 0.5 && Math.abs(rows.paddingBottom - (rows.rowCovers || 24)) < 0.5;
-};
-
 // A question whose title and answer row both wrap at the panel's full width (a long title, three long answers
-// without details): the scroll padding follows the rows' heights at open and after the window narrows, so PageDown
-// skips no line and the focused Cancel stays in reach. It follows them too when a later question replaces this one
-// with answers that form a list, and when another one brings the row back under the same title.
-test('a question whose title and answer row wrap keeps the focus and PageDown clear of them', async ({ page }) => {
+// without details): the title scrolls with the text, and the bottom scroll padding follows the row's height at open
+// and after the window narrows, so PageDown skips no line and the focused Cancel stays in reach. It follows it too
+// when a later question replaces this one with answers that form a list, and when another one brings the row back.
+test('a question whose title and answer row wrap keeps the focus and PageDown clear of the row', async ({ page }) => {
   test.setTimeout(180_000);
   await openApp(page);
   await page.setViewportSize({ width: 1280, height: 300 });
@@ -240,16 +259,17 @@ test('a question whose title and answer row wrap keeps the focus and PageDown cl
   for (const width of [1280, 400]) {
     await page.setViewportSize({ width, height: 300 });
     const lines = width === 1280 ? 2 : 3;
-    await expect.poll(async () => (await stickyRows(dialog)).titleCovers, `the title wraps at ${width}`).toBeGreaterThan(24 + 24 * lines - 6);
-    expect((await stickyRows(dialog)).rowCovers, `the answer row wraps at ${width}`).toBeGreaterThan(80);
-    await expect.poll(() => paddingFollowsStickyRows(dialog), `scroll padding follows the sticky rows at ${width}`).toBe(true);
+    await expect.poll(async () => (await answerRow(dialog)).titleHeight, `the title wraps at ${width}`).toBeGreaterThan(24 * lines - 6);
+    expect((await answerRow(dialog)).rowCovers, `the answer row wraps at ${width}`).toBeGreaterThan(80);
+    await expect.poll(() => paddingFollowsAnswerRow(dialog), `scroll padding follows the answer row at ${width}`).toBe(true);
+    expect(await titleScrollsWithText(dialog), `the title scrolls with the text at ${width}`).toBe(true);
     expect(await reachable(cancel), `the focused Cancel in reach at ${width}`).toBe(true);
     await page.keyboard.press('Home');
     expect(await settledScrollTop(dialog), `back at the top at ${width}`).toBe(0);
-    const rows = await stickyRows(dialog);
+    const rows = await answerRow(dialog);
     await page.keyboard.press('PageDown');
     await expect.poll(scrollTop, `PageDown scrolls at ${width}`).toBeGreaterThan(0);
-    expect(await settledScrollTop(dialog), `PageDown skips no line at ${width}`).toBeLessThanOrEqual(rows.rowTop - rows.titleBottom);
+    expect(await settledScrollTop(dialog), `PageDown skips no line at ${width}`).toBeLessThanOrEqual(rows.rowTop - rows.viewTop);
   }
   // A later question in place of this one: a one-line title and answers that form a list, with no sticky row.
   await askInPage(page, {
@@ -257,7 +277,7 @@ test('a question whose title and answer row wrap keeps the focus and PageDown cl
     actions: [1, 2].map((n) => ({ id: `answer-${n}`, label: `Answer ${n}`, detail: 'What it does.', tone: 'secondary' }))
   });
   await expect(dialog.locator('[data-choice-prompt-options]')).toBeVisible();
-  await expect.poll(() => paddingFollowsStickyRows(dialog), 'scroll padding follows the new question').toBe(true);
+  await expect.poll(() => paddingFollowsAnswerRow(dialog), 'scroll padding follows the new question').toBe(true);
   await expect(dialog.getByRole('button', { name: 'Cancel', exact: true }), 'the new question takes the focus').toBeFocused();
   // Another one with the same title and plain answers: the sticky row is back, and no row that was there changes size.
   await askInPage(page, {
@@ -265,16 +285,16 @@ test('a question whose title and answer row wrap keeps the focus and PageDown cl
     actions: [1, 2].map((n) => ({ id: `answer-${n}`, label: `Answer ${n}`, tone: 'secondary' }))
   });
   await expect(dialog.locator('[data-choice-prompt-options]')).toHaveCount(0);
-  expect((await stickyRows(dialog)).rowCovers, 'the sticky answer row is back').toBeGreaterThan(0);
-  await expect.poll(() => paddingFollowsStickyRows(dialog), 'scroll padding follows the answer row that came back').toBe(true);
+  expect((await answerRow(dialog)).rowCovers, 'the sticky answer row is back').toBeGreaterThan(0);
+  await expect.poll(() => paddingFollowsAnswerRow(dialog), 'scroll padding follows the answer row that came back').toBe(true);
   await expect(dialog.getByRole('button', { name: 'Cancel', exact: true }), 'the new question takes the focus').toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 });
 
-// In a window 320 px wide (400 % zoom of a 1280 px window) the title wraps; Tab from Cancel to the first answer
-// stops below the whole title.
-test('a narrow window wraps the title, and Tab stops on the first answer clear of it', async ({ page }) => {
+// In a window 320 px wide (400 % zoom of a 1280 px window) the title wraps; the focused Cancel is in view when the
+// dialog opens, and Tab from Cancel to the first answer stops with it in view.
+test('a narrow window wraps the title, and Tab stops on the first answer in view', async ({ page }) => {
   test.setTimeout(180_000);
   await openApp(page);
   await page.setViewportSize({ width: 320, height: 200 });
@@ -288,16 +308,85 @@ test('a narrow window wraps the title, and Tab stops on the first answer clear o
   });
   const dialog = page.locator('[data-choice-prompt] [role="dialog"]');
   await expect(dialog).toBeVisible();
-  expect((await stickyRows(dialog)).titleCovers, 'the title wraps').toBeGreaterThan(66);
-  expect(await paddingFollowsStickyRows(dialog), 'scroll padding follows the title').toBe(true);
+  expect((await answerRow(dialog)).titleHeight, 'the title wraps').toBeGreaterThan(42);
+  expect(await paddingFollowsAnswerRow(dialog), 'the panel\'s own scroll padding').toBe(true);
   const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
   await expect(cancel).toBeFocused();
-  expect(await clearOfStickyRows(dialog, cancel), 'Cancel in view when the dialog opens').toBe(true);
+  expect(await clearOfAnswerRow(dialog, cancel), 'Cancel in view when the dialog opens').toBe(true);
   const first = dialog.locator('[data-choice-prompt-action="answer-1"]');
   await page.keyboard.press('Tab');
   await expect(first).toBeFocused();
   await settledScrollTop(dialog);
-  expect(await clearOfStickyRows(dialog, first), 'Tab: the first answer clear of the title').toBe(true);
+  expect(await clearOfAnswerRow(dialog, first), 'Tab: the first answer in view').toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
+// OV-4504: in a window 320 px wide and 200 px tall (400 % zoom), a question with a two-line title and four buttons
+// (Cancel and three answers, which wrap to two lines) used to stick both its title and its answer row, and the two
+// covered the whole panel: no line of its text could be shown. Only the answer row sticks: each line of the title
+// and the text scrolls into the part of the panel above the row, and the buttons stay in reach.
+test('a two-line question in a 320 by 200 window shows every line of its text above the answer row', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openApp(page);
+  await page.setViewportSize({ width: 320, height: 200 });
+  await askInPage(page, {
+    title: 'Every set you could add already has a row',
+    description: 'Each answer below changes the drawing in its own way.',
+    actions: [1, 2, 3].map((n) => ({ id: `answer-${n}`, label: `Answer ${n}`, tone: 'secondary' }))
+  });
+  const dialog = page.locator('[data-choice-prompt] [role="dialog"]');
+  await expect(dialog).toBeVisible();
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(cancel).toBeFocused();
+  // The premise: the title wraps, and so do the four buttons.
+  expect((await answerRow(dialog)).titleHeight, 'the title wraps').toBeGreaterThan(42);
+  expect((await answerRow(dialog)).rowCovers, 'the answer row wraps').toBeGreaterThan(80);
+  // Each line of the title and the text, scrolled to the panel's top scroll padding (or as far as the panel scrolls),
+  // is drawn whole above the answer row and is what a click on it reaches; every button stays in reach.
+  const lines = await dialog.evaluate((panel) => {
+    const row = panel.querySelector(':scope > fieldset > div:last-of-type');
+    const inReach = (element) => {
+      const box = element.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return box.top >= 0 && box.bottom <= window.innerHeight && Boolean(hit) && element.contains(hit);
+    };
+    const found = [];
+    for (const element of [panel.querySelector('h2'), panel.querySelector('#choice-prompt-description > p')]) {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const view = panel.getBoundingClientRect();
+      for (const box of range.getClientRects()) {
+        const top = box.top - view.top + panel.scrollTop;
+        if (box.width > 0 && !found.some((line) => line.element === element && Math.abs(line.top - top) < 1)) {
+          found.push({ element, top, height: box.height, x: box.left + box.width / 2 });
+        }
+      }
+    }
+    return found.map(({ element, top, height, x }, index) => {
+      panel.scrollTop = top - parseFloat(getComputedStyle(panel).scrollPaddingTop);
+      const view = panel.getBoundingClientRect();
+      const shown = view.top + top - panel.scrollTop;
+      const rowTop = row.getBoundingClientRect().top;
+      const hit = document.elementFromPoint(x, shown + height / 2);
+      return {
+        line: index + 1, top: shown - view.top, bottom: shown + height - view.top, rowTop: rowTop - view.top,
+        shown: shown >= view.top - 0.5 && shown + height <= rowTop + 0.5 && Boolean(hit) && element.contains(hit),
+        buttons: [...row.querySelectorAll('button')].every(inReach)
+      };
+    });
+  });
+  expect(lines.length, 'the title and the text have lines').toBeGreaterThanOrEqual(3);
+  expect(lines.filter((line) => !line.shown || !line.buttons), `every line shown above the answer row: ${JSON.stringify(lines)}`).toEqual([]);
+  // The title scrolls with the text; the bottom scroll padding is the row, so PageDown skips no line.
+  expect(await titleScrollsWithText(dialog), 'the title scrolls with the text').toBe(true);
+  expect(await paddingFollowsAnswerRow(dialog), `scroll padding over the answers: ${JSON.stringify(await answerRow(dialog))}`).toBe(true);
+  await dialog.evaluate((panel) => { panel.scrollTop = 0; });
+  const rows = await answerRow(dialog);
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => dialog.evaluate((panel) => panel.scrollTop), 'PageDown scrolls').toBeGreaterThan(0);
+  expect(await settledScrollTop(dialog), 'PageDown skips no line').toBeLessThanOrEqual(rows.rowTop - rows.viewTop);
+  expect(await reachable(cancel), 'Cancel in reach').toBe(true);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 });
