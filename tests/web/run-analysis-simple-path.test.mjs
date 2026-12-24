@@ -4817,6 +4817,88 @@ test('a Generate whose rule preparation an earlier edit lands during prepares ag
   }
 });
 
+// OV-4604 (D-72): an edit still applying when Generate is pressed (the first
+// rename after a Session Load waits 12-24 s for its rule matches while the
+// Worker boots) lands before Generate begins its History step, as the drawing
+// switch waits for it (R15): the edit is a step of its own and Generate
+// another, so the first Undo takes back the Generate only. The real History
+// manager: the edit is an undoable action that holds the open step until its
+// matches are prepared (R11 `runUndoable`); Generate's render is held until
+// the test lets it finish, so it lands after the edit.
+test('a Generate pressed while an edit still applies waits for it, and each is its own History step (OV-4604)', async () => {
+  const intent = { rowName: 'other rRNAs' };
+  const generated = (id) => ({ id, identity: { fingerprint: id.repeat(64).slice(0, 64), compactSignature: id },
+    retainedBytes: 1, fileIds: new Set() });
+  let artifact = generated('l');
+  const history = createHistoryManager({
+    buildIntent: () => ({ ...intent }),
+    applyIntent: (restored) => { Object.assign(intent, restored); },
+    buildCheckpoint: () => assert.fail('neither step builds a checkpoint'),
+    applyCheckpoint: () => assert.fail('neither step applies a checkpoint'),
+    captureGeneratedArtifactHandle: () => artifact,
+    restoreGeneratedArtifactHandle: (handle) => { artifact = handle; }
+  });
+  await history.initializeIntentBaseline('Loaded session');
+  /** @type {Set<() => void>} */
+  const watchers = new Set();
+  // Vue's watch over the reader below: the test calls each watcher after every turn it lets run.
+  const watch = (source, callback) => {
+    const check = () => callback(source.value);
+    watchers.add(check);
+    return () => watchers.delete(check);
+  };
+  const turn = async () => {
+    for (let index = 0; index < 20; index += 1) {
+      await new Promise((resolve) => { setImmediate(resolve); });
+      [...watchers].forEach((check) => check());
+    }
+  };
+  let releaseMatches = () => {};
+  const matches = new Promise((resolve) => { releaseMatches = () => resolve(undefined); });
+  let finishRender = () => {};
+  const rendered = new Promise((resolve) => { finishRender = () => resolve(undefined); });
+  const runner = wireGeneratedArtifactRuntimeOwner(createRunAnalysis({
+    ...generatedArtifactHandleOptions,
+    state,
+    previewRuntime: createImmediatePreviewRuntime(),
+    writeSessionDocumentFile,
+    resetPreviewViewport: () => {},
+    watch,
+    editApplying: { get value() { return history.mutationPending(); } },
+    // The render itself is not this case: Generate's step replaces the artifact once the render is let finish.
+    runGeneratedArtifactReplacement: (label, _execute, options) => history.runUndoableArtifactReplacement(label, async () => {
+      await rendered;
+      artifact = generated('g');
+      return { status: 'ok' };
+    }, options)
+  }));
+  const rename = history.runUndoable('Rename legend item', async () => {
+    await matches;
+    intent.rowName = 'Ribosomal RNA';
+  });
+  await turn();
+  const run = runner.runAnalysis();
+  await turn();
+  releaseMatches();
+  await turn();
+  finishRender();
+  await rename;
+  assert.deepEqual(await run, { status: 'ok' }, JSON.stringify(state.errorLog.value));
+  assert.deepEqual(history.stackEntries('undo').map((entry) => entry.label), ['Rename legend item', 'Generate diagram']);
+  await history.undo();
+  assert.deepEqual([artifact.id, intent.rowName], ['l', 'Ribosomal RNA'], 'the first Undo takes back the Generate only');
+  await history.undo();
+  assert.deepEqual([artifact.id, intent.rowName], ['l', 'other rRNAs']);
+  await history.redo();
+  assert.deepEqual([artifact.id, intent.rowName], ['l', 'Ribosomal RNA']);
+  await history.redo();
+  assert.deepEqual([artifact.id, intent.rowName], ['g', 'Ribosomal RNA']);
+  // The page's Generate reads the pair the drawing switch waits for: History's action on the open step (with a
+  // restore or capture, `mutationPending`) and the color rule table edit being matched (`ruleWritePending`).
+  const root = readFileSync(new URL('../../gbdraw/web/js/app/app-setup.js', import.meta.url), 'utf8');
+  assert.match(root, /editApplying: computed\(\(\) => history\.mutationPending\(\) \|\| featureActions\.ruleWritePending\(\)\),\n\s*watch,/);
+});
+
 // OV-3737: the shown-draft check of a Cancel (UJ-10) compares the Results a
 // successful Generate showed only by identity, so it does not keep them alive:
 // once nothing else holds them, the Generate owner does not either. The check

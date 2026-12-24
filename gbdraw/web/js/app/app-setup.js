@@ -1944,6 +1944,11 @@ export const createAppSetup = () => {
       await settleComparisonRecordLabels();
       await auxiliaryFileImports.settle();
     },
+    // D-72: an edit still applying (an action holding History's open step while its rule matches are prepared, or
+    // a color rule table edit being matched), the pair the drawing switch waits for (R15): Generate lets it land
+    // before it begins its own step.
+    editApplying: computed(() => history.mutationPending() || featureActions.ruleWritePending()),
+    watch,
     isCurrentFeature: isCurrentResultFeature, writeSessionDocumentFile, serializeInputFile: serializeFile,
     serializeCanonicalFiles: (comparisonPlanSnapshot, linearRecordCatalog, drawing) => (
       serializeActiveRenderFiles(state, drawing, {

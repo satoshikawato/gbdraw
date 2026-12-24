@@ -99,7 +99,7 @@ import { committedResourceReadNameMap } from '../services/loaded-resource-names.
 import { pythonLegendRowKeys } from '../services/legend-draft-rows.js';
 /** @import { RawSessionResourceDescriptor } from '../services/session-resource-backing.js' */
 /** @import { LinearComparisonResolution } from '../services/linear-comparisons.js' */
-import { labelDrawingBlocker } from './feature-editor/label-actions.js';
+import { labelDrawingBlocker, untilIdle } from './feature-editor/label-actions.js';
 import { placeCircularStackForGenerate } from '../services/circular-track-slot-model.js';
 import { normalizeFileList } from '../services/conservation-series.js';
 import {
@@ -2069,6 +2069,11 @@ const materializeCliHelperFiles = (files) => Promise.all(files.map(async (file) 
  *   The draft record display rows the request reads (`recordDisplayControls.allRows`, R13).
  * @property {() => Promise<void>} [settlePendingInputs] The input reads Generate waits for before it reads the drawing:
  *   ring row names (D12) and auxiliary file imports still applying (OV-1193).
+ * @property {{ readonly value: boolean }} [editApplying] Whether an edit still applies: an action holds History's open
+ *   step while its rule matches are prepared, or a color rule table edit is being matched, what the drawing switch waits
+ *   for (R15). Generate waits for it to land before it begins its History step, so the edit is a step of its own (D-72).
+ * @property {import('./feature-editor/label-actions.js').FeatureLabelActionsOptions['watch']} [watch] Vue's `watch`,
+ *   with which Generate waits for `editApplying`.
  * @property {((drawing: DrawingState) => void) | null} [assertDrawingInputs]
  * @property {(() => string) | null} [readDraftSignature] The History signature of the committed draft
  *   intent (UJ-10: a Cancel compares the canceled draft with the draft of the shown Result).
@@ -2137,6 +2142,8 @@ export const createRunAnalysis = ({
   recordDisplayRows = null,
   // D12, OV-1193: the input reads still applying settle before Generate reads the drawing.
   settlePendingInputs = async () => {},
+  editApplying = { value: false },
+  watch = null,
   // services/config.js owns the active-mode input check shared with Save.
   assertDrawingInputs = null,
   readDraftSignature = null,
@@ -5994,6 +6001,8 @@ export const createRunAnalysis = ({
         return outcome;
       }
       await settlePendingInputs();
+      // D-72: an edit still applying lands first (no extra turn when none applies).
+      if (editApplying.value) await untilIdle(watch, editApplying);
       if (!isCurrentOperation()) return { status: 'stale' };
       if (cancelBeforeRender()) return outcome;
       if (prepareGenerate) {
