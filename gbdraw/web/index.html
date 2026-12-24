@@ -3182,8 +3182,10 @@
                                 :can-move-down="canMoveLinearSource(sourceIndex, 1)"
                                 :move-blocked-reason="linearSourceMoveBlockedReason || ''"
                                 :describedby="linearSourceGencodeProblem(source) ? `linear-file-gencode-${source.uid}` : ''"
+                                :removable="linearSourceRemovable(source)"
                                 @fold="syncLinearSourceFold(source, $event)"
                                 @move="moveLinearSource(sourceIndex, $event)"
+                                @remove="requestLinearSourceRemoval(source, $event)"
                             >
                                 <template #status><span v-if="linearSourceGencodeProblem(source)" :id="`linear-file-gencode-${source.uid}`" class="font-normal text-red-700">{{ linearGencodeMark(linearSourceGencodeProblem(source)) }}</span></template>
                             <div v-if="inputType === 'gb'" class="space-y-2">
@@ -3524,10 +3526,12 @@
                             </div>
                             </file-card>
                         </div>
-                        <div :class="linearSourceGroups.length > 1 ? 'grid-cols-2' : 'grid-cols-1'" class="grid min-w-0 gap-2" role="group" :aria-label="t('Linear File actions')">
-                            <button type="button" :aria-label="t('Add sequence')" data-linear-file-add @click="addLinearSeq()" class="btn btn-primary min-w-0 w-full bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700" :disabled="!semanticMutationAvailable"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add sequence') }}</button>
-                            <button v-if="linearSourceGroups.length > 1" type="button" :aria-label="t('Remove last sequence')" data-history-managed @click="removeLastLinearSeq($event)" class="btn btn-danger min-w-0 w-full py-2.5 text-sm font-bold" :disabled="!semanticMutationAvailable"><i class="ph ph-minus" aria-hidden="true"></i> {{ t('Remove') }}</button>
-                        </div>
+                        <!-- Add files, below the File cards: a pick, drop or Session-file choice of several files at once; each file (or GFF3 + FASTA
+                             pair by file-name stem) becomes a File card, whose card shows its read failure (no second report). -->
+                        <file-uploader data-linear-file-add :label="linearFileCards.addZone.value.label" :model-value="[]" :multiple="true" :drop="true" :parent-step="true"
+                                       :inspection-failed="false" :target="linearFileCards.addTarget.value"
+                                       :file-kind="linearFileCards.addZone.value.fileKinds" :accept="linearFileCards.addZone.value.accept" :folder-names="linearFileCards.addZone.value.fileNames"
+                                       @update:model-value="linearFileCards.addFiles($event)"></file-uploader>
                         <details v-if="linearSeqs.some((seq) => hasLinearDepthFiles(seq))" data-linear-depth-settings data-setting="depth-sources" class="min-w-0 rounded-xl border border-slate-200 bg-white p-3">
                             <summary role="button" :aria-label="t('Depth track settings')" class="linear-primary-label">
                                 <i class="ph ph-chart-bar" aria-hidden="true"></i>
@@ -9928,7 +9932,7 @@
             </footer>
         </section>
         </div>
-        <!-- A Linear File card's Remove and Remove last sequence: Empty this slot or Remove file (one History step) -->
+        <!-- A Linear File card's Remove (its header's or a slot's): Empty this slot or Remove file (one History step) -->
         <choice-dialog v-if="linearSourceRemovalDialog.open" labelledby="linear-source-removal-title" describedby="linear-source-removal-description"
              data-linear-source-removal-dialog
              @cancel="cancelLinearSourceRemoval" @keydown.tab="trapDialogFocus"
@@ -9944,7 +9948,6 @@
             <div class="mt-4 flex min-w-0 flex-wrap justify-end gap-2">
                 <button type="button" @click="cancelLinearSourceRemoval" class="btn btn-secondary min-w-0 px-3 py-2 text-xs font-bold">{{ t('Cancel') }}</button>
                 <button
-                    v-if="linearSourceRemovalDialog.origin === 'card'"
                     type="button"
                     data-dialog-initial-focus
                     :disabled="!semanticMutationAvailable || (!linearSourceRemovalTarget)"
@@ -9953,13 +9956,12 @@
                 >{{ t('Empty this slot') }}</button>
                 <button
                     type="button"
-                    :data-dialog-initial-focus="linearSourceRemovalDialog.origin === 'global' ? '' : undefined"
                     :disabled="!semanticMutationAvailable || (!linearSourceRemovalTarget || !linearSourceRemovalCanDelete)"
                     @click="applyLinearSourceRemoval('delete')"
                     class="btn min-w-0 border border-red-600 bg-red-600 px-3 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
                 >{{ t('Remove file') }}</button>
             </div>
-            <p v-if="linearSourceRemovalDialog.origin === 'card' && !linearSourceRemovalCanDelete" class="ui-hint mt-2">
+            <p v-if="!linearSourceRemovalCanDelete" class="ui-hint mt-2">
                 {{ t('The only File cannot be removed. Empty this slot to keep one input.') }}
             </p>
         </choice-dialog>

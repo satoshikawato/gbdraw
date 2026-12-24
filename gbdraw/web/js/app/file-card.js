@@ -1,8 +1,9 @@
 // @ts-check
 // The File card shell and the Add files zone both input lists share: the
-// card, its fold to one header line ("File N", the file chip, the moves and,
-// in Circular, Remove), what the header line says of a card's files, and what
-// the zone above the cards names, takes and offers (`addFilesZone`). Each
+// card, its fold to one header line ("File N", the file chip, the moves and
+// Remove), what the header line says of a card's files, and what the zone of
+// the list names, takes and offers and which drawing it adds to
+// (`addFilesZone`, `shownAddFilesZone`). Each
 // mode's list owner (app/linear-file-cards.js, app/circular-file-cards.js)
 // feeds the card a uid, place, line and state, and shows its own body in the
 // default slot; the shell writes nothing and emits the user's presses.
@@ -10,6 +11,7 @@ import { slotFileKinds } from '../services/drawing/inputs.js';
 import { inputTypeFileNames, inputTypeSlots, normalizeInputType } from '../services/input-types.js';
 import { linearCardFileFields } from '../services/linear-sources.js';
 import { t } from '../utils/i18n.js';
+/** @import { DiagramMode, DrawingState } from '../state.js' */
 /** @import { InputFileKind } from '../services/drawing/inputs.js' */
 /** @import { InputSlot, InputType } from '../services/input-types.js' */
 
@@ -39,6 +41,27 @@ export const addFilesZone = (inputType) => {
     fileNames,
     fileKinds: slotFileKinds(inputTypeSlots(inputType))
   };
+};
+
+/**
+ * The Add files zone of the shown drawing of a mode, and that drawing's id, the uploader's `target`: a dropped folder
+ * read after another drawing shows adds nothing (D-14). Both lists' zones read it.
+ * @param {(drawingMode: DiagramMode) => DrawingState | null} shownDrawingOfMode
+ * @param {DiagramMode} drawingMode
+ */
+export const shownAddFilesZone = (shownDrawingOfMode, drawingMode) => {
+  const { computed } = window.Vue;
+  /** @type {{ readonly value: AddFilesZone }} */
+  const addZone = computed(() => {
+    const drawing = shownDrawingOfMode(drawingMode);
+    return addFilesZone(drawing ? drawing.inputType.value : 'gb');
+  });
+  /** @type {{ readonly value: string }} */
+  const addTarget = computed(() => {
+    const drawing = shownDrawingOfMode(drawingMode);
+    return drawing ? drawing.id : '';
+  });
+  return { addZone, addTarget };
 };
 
 /** @param {{ name?: string } | null} file */

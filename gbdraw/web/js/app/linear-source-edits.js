@@ -86,7 +86,6 @@ const { computed, nextTick } = window.Vue;
 /**
  * @typedef {object} LinearSourceEditsPorts
  * @property {SessionOperationAvailability} sessionOperationAvailability
- * @property {ShownAction} shownAction
  * @property {<T>(drawing: DrawingState, change: () => T) => T} retireLegendStylesOfUnnamedCaptions
  *   Runs `change` and retires the Legend styles of the captions it leaves unnamed.
  * @property {(drawing: DrawingState, mutate: () => unknown) => unknown} changeLinearDepthSources
@@ -110,12 +109,12 @@ const { computed, nextTick } = window.Vue;
  */
 
 /**
- * The one transition of a Linear drawing's record rows, Add File, and the
- * removal of a File.
+ * The one transition of a Linear drawing's record rows and the removal of a
+ * File.
  * @param {LinearSourceEditsPorts} ports
  */
 export const createLinearSourceEdits = ({
-  sessionOperationAvailability, shownAction, retireLegendStylesOfUnnamedCaptions, changeLinearDepthSources,
+  sessionOperationAvailability, retireLegendStylesOfUnnamedCaptions, changeLinearDepthSources,
   linearDepthSourceLoss, changeRecordSources, askingStackPorts, pendingDiscoveryOf, replaceLinearComparisonPlan,
   invalidateLinearComparisonArtifacts, linearReorderNotice, retainAlignmentForStableReorder, clearAlignmentForMutation,
   rebindAnnotationRecords, discoverDrawingRecords
@@ -178,9 +177,6 @@ export const createLinearSourceEdits = ({
     void discoverDrawingRecords(drawing);
   };
 
-  const addLinearSeq = () => shownAction('linear', (drawing) => {
-    return applyLinearSeqMutation(drawing, [...drawing.linearSeqs, createLinearSeq()]);
-  });
   /**
    * Deletes a Linear File, or clears it to one blank File (`clear`), inside
    * the caller's History step: the removal dialog and Remove File (D-06).
@@ -209,13 +205,13 @@ export const createLinearSourceEdits = ({
     label,
     apply
   });
-  return { applyLinearSeqMutation, addLinearSeq, removeLinearSource, askLinearFileRemoval };
+  return { applyLinearSeqMutation, removeLinearSource, askLinearFileRemoval };
 };
 
 /**
  * @typedef {object} LinearSourceRemovalDialogPorts
  * @property {{ readonly value: LinearSourceGroup[] }} linearSourceGroups The Files of the shown Linear drawing.
- * @property {{ open: boolean, sourceUid: string, origin: string }} linearSourceRemovalDialog
+ * @property {{ open: boolean, sourceUid: string }} linearSourceRemovalDialog
  * @property {{ value: ReturnFocusTarget | null }} linearSourceRemovalReturnFocus
  * @property {SessionOperationAvailability} sessionOperationAvailability
  * @property {ShownDrawingOfMode} shownDrawingOfMode
@@ -242,7 +238,6 @@ export const createLinearSourceRemovalDialog = ({
   const closeLinearSourceRemovalDialog = ({ restoreFocus = true } = {}) => {
     linearSourceRemovalDialog.open = false;
     linearSourceRemovalDialog.sourceUid = '';
-    linearSourceRemovalDialog.origin = '';
     if (restoreFocus) void restoreLinearSourceRemovalFocus();
     else linearSourceRemovalReturnFocus.value = null;
   };
@@ -254,14 +249,13 @@ export const createLinearSourceRemovalDialog = ({
     const targetIndex = Math.max(0, Math.min(Number(sourceIndex) || 0, cards.length - 1));
     const target = /** @type {HTMLElement | null} */ (cards[targetIndex]?.querySelector(
       '[data-linear-source-fold]:not([open]) > summary, .upload-zone[tabindex="0"]'
-    ) || document.querySelector('[data-linear-file-add]'));
+    ) || document.querySelector('[data-linear-file-add] .upload-zone[tabindex="0"]'));
     if (typeof target?.focus === 'function') target.focus();
   };
-  /** @param {LinearSourceGroup} source @param {string} origin @param {EventTarget | null} [returnFocus] */
-  const openLinearSourceRemovalDialog = (source, origin, returnFocus = null) => {
+  /** @param {LinearSourceGroup} source @param {EventTarget | null} [returnFocus] */
+  const openLinearSourceRemovalDialog = (source, returnFocus = null) => {
     if (!source?.uid) return false;
     linearSourceRemovalDialog.sourceUid = source.uid;
-    linearSourceRemovalDialog.origin = origin;
     linearSourceRemovalDialog.open = true;
     linearSourceRemovalReturnFocus.value = returnFocus;
     return true;
@@ -276,7 +270,6 @@ export const createLinearSourceRemovalDialog = ({
     if (sessionBusy) return sessionBusy;
     const drawing = shownDrawingOfMode('linear');
     if (!drawing) return false;
-    if (linearSourceRemovalDialog.origin === 'global' && intent !== 'delete') return false;
     const plan = planLinearSourceRemoval({
       sequences: drawing.linearSeqs,
       sourceUid,
@@ -314,23 +307,10 @@ export const createLinearSourceRemovalDialog = ({
   const requestLinearSourceRemoval = (source, returnFocus = null) => {
     const sessionBusy = sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
-    if (!isPristineLinearSource(source)) return openLinearSourceRemovalDialog(source, 'card', returnFocus);
+    if (!isPristineLinearSource(source)) return openLinearSourceRemovalDialog(source, returnFocus);
     return linearSourceGroups.value.length > 1 && applyLinearSourceRemoval('delete', source.uid);
   };
-  /** @param {{ currentTarget?: EventTarget | null } | null} [event] */
-  const removeLastLinearSeq = (event = null) => {
-    const sessionBusy = sessionOperationAvailability();
-    if (sessionBusy) return sessionBusy;
-    const source = linearSourceGroups.value.at(-1);
-    if (!source || linearSourceGroups.value.length <= 1) return false;
-    if (isPristineLinearSource(source)) {
-      linearSourceRemovalDialog.sourceUid = source.uid;
-      linearSourceRemovalDialog.origin = 'global';
-      return applyLinearSourceRemoval('delete');
-    }
-    return openLinearSourceRemovalDialog(source, 'global', event?.currentTarget || null);
-  };
-  return { cancelLinearSourceRemoval, applyLinearSourceRemoval, requestLinearSourceRemoval, removeLastLinearSeq };
+  return { cancelLinearSourceRemoval, applyLinearSourceRemoval, requestLinearSourceRemoval };
 };
 
 // CI-03: the per-record presentation a Linear source file carries. Replacing
@@ -389,13 +369,15 @@ export const createLinearSourceFileReplacement = ({
   const replaceLinearSourceFile = (drawing, rowUid, field, value) => {
     const seq = drawing.linearSeqs.find((entry) => entry.uid === rowUid);
     if (!seq) return;
-    const nextValue = state.inputFiles.registerFile(value);
-    if (seq[field] === nextValue) return;
     // `groupLinearSourceRecords` puts every record card of the drawing in a group, and `seq` is one of them.
     const group = /** @type {LinearSourceGroup} */ (groupLinearSourceRecords(drawing.linearSeqs).find((entry) => (
       entry.records.some(({ sequence }) => sequence.uid === seq.uid)
     )));
     const members = new Set(group.records.map(({ sequence }) => sequence.uid));
+    // The chosen file is this card's: a file another File reads is bound as a new file of its bytes, so the two
+    // Files stay two cards (D-15).
+    const nextValue = newFileOfList(state.inputFiles, drawing.linearSeqs.filter((entry) => !members.has(entry.uid)))(value);
+    if (seq[field] === nextValue) return;
     const replacement = createLinearSeq({
       ...group.sequence,
       [field]: nextValue,

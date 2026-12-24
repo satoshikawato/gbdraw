@@ -60,28 +60,36 @@ const linearEdits = (name, { bindings = null } = {}) => {
     return fn();
   };
   const shownAction = (_mode, action) => action(drawing);
-  const { applyLinearSeqMutation, addLinearSeq, removeLinearSource } = createLinearSourceEdits({
-    sessionOperationAvailability: () => null, shownAction, retireLegendStylesOfUnnamedCaptions: through,
+  const { applyLinearSeqMutation, removeLinearSource } = createLinearSourceEdits({
+    sessionOperationAvailability: () => null, retireLegendStylesOfUnnamedCaptions: through,
     changeLinearDepthSources: through, linearDepthSourceLoss: () => null, changeRecordSources: through,
     askingStackPorts: () => { throw new Error('no question asked'); }, pendingDiscoveryOf: () => pending,
     replaceLinearComparisonPlan: () => {}, invalidateLinearComparisonArtifacts: () => {}, linearReorderNotice: { value: '' },
     retainAlignmentForStableReorder: () => {}, clearAlignmentForMutation: () => {}, rebindAnnotationRecords: () => {},
     discoverDrawingRecords: async () => {}
   });
-  const { addLinearSourceFiles } = createLinearSourceFileReplacement({
+  const { addLinearSourceFiles, replaceLinearSourceFile, setLinearSeqPrimaryFile } = createLinearSourceFileReplacement({
     state: bindings ?? { inputFiles: state.inputFiles, drawingList: () => [drawing] },
     shownAction, runUndoable, pendingDiscoveryOf: () => pending, applyLinearSeqMutation,
     askLinearFileRemoval: () => null, sourceReplacementRetiresPresentation: () => false
   });
-  const dialog = { open: false, sourceUid: '', origin: '' };
-  const { requestLinearSourceRemoval } = createLinearSourceRemovalDialog({
+  const dialog = { open: false, sourceUid: '' };
+  const { requestLinearSourceRemoval, applyLinearSourceRemoval } = createLinearSourceRemovalDialog({
     linearSourceGroups: { get value() { return groupLinearSourceRecords(drawing.linearSeqs); } },
     linearSourceRemovalDialog: dialog, linearSourceRemovalReturnFocus: { value: null },
     sessionOperationAvailability: () => null, shownDrawingOfMode: () => drawing, runUndoable, removeLinearSource,
     askLinearFileRemoval: () => null
   });
   const groups = () => groupLinearSourceRecords(drawing.linearSeqs);
-  return { drawing, steps, pending, dialog, addLinearSeq, addLinearSourceFiles, requestLinearSourceRemoval, groups };
+  /** Empty this slot on File `n` (1-based): the dialog's path to a blank File among others. */
+  const emptyFile = async (n) => {
+    await requestLinearSourceRemoval(groups()[n - 1]);
+    await applyLinearSourceRemoval('clear');
+  };
+  return {
+    drawing, steps, pending, dialog, addLinearSourceFiles, requestLinearSourceRemoval, groups, emptyFile,
+    replaceLinearSourceFile, setLinearSeqPrimaryFile
+  };
 };
 
 test('files added to the blank File 1 take its place, in one step whose Undo brings the blank File 1 back', async () => {
@@ -103,15 +111,16 @@ test('files added to the blank File 1 take its place, in one step whose Undo bri
 });
 
 test('files added to a list with a file append; a blank File among others stays', async () => {
-  const { drawing, steps, addLinearSeq, addLinearSourceFiles } = linearEdits('linear-add-append');
+  const { drawing, steps, addLinearSourceFiles, emptyFile } = linearEdits('linear-add-append');
   await addLinearSourceFiles([file('a.gb')]);
   await addLinearSourceFiles([file('b.gb'), file('c.gb')]);
   assert.deepEqual(rowsOf(drawing.linearSeqs), [{ gb: 'a.gb' }, { gb: 'b.gb' }, { gb: 'c.gb' }]);
   assert.deepEqual(steps.map((step) => step.label), ['Add File', 'Add File']);
-  // A blank File that is not the only File is the user's (Add sequence until C3): new files go after it.
-  addLinearSeq();
+  // A blank File that is not the only File is the user's (Empty this slot): new files go after the last File.
+  await emptyFile(2);
+  assert.deepEqual(rowsOf(drawing.linearSeqs), [{ gb: 'a.gb' }, {}, { gb: 'c.gb' }]);
   await addLinearSourceFiles([file('d.gb')]);
-  assert.deepEqual(rowsOf(drawing.linearSeqs), [{ gb: 'a.gb' }, { gb: 'b.gb' }, { gb: 'c.gb' }, {}, { gb: 'd.gb' }]);
+  assert.deepEqual(rowsOf(drawing.linearSeqs), [{ gb: 'a.gb' }, {}, { gb: 'c.gb' }, { gb: 'd.gb' }]);
 });
 
 test('an empty pick is no step', async () => {
@@ -178,14 +187,13 @@ test('a Session file the list already reads, chosen again, is a new File of its 
 });
 
 test('a blank File\'s Remove takes it at once unless it is the only File; any other File\'s Remove asks', async () => {
-  const { drawing, steps, dialog, addLinearSeq, addLinearSourceFiles, requestLinearSourceRemoval, groups } = linearEdits('linear-remove');
+  const { drawing, steps, dialog, addLinearSourceFiles, requestLinearSourceRemoval, groups, emptyFile } = linearEdits('linear-remove');
   // The only File, blank: it has no Remove, and a call does nothing.
   assert.equal(await requestLinearSourceRemoval(groups()[0]), false);
   assert.deepEqual(steps, []);
   assert.equal(dialog.open, false);
-  await addLinearSourceFiles([file('a.gb')]);
-  addLinearSeq();
-  await addLinearSourceFiles([file('b.gb')]);
+  await addLinearSourceFiles([file('a.gb'), file('x.gb'), file('b.gb')]);
+  await emptyFile(2);
   assert.deepEqual(rowsOf(drawing.linearSeqs), [{ gb: 'a.gb' }, {}, { gb: 'b.gb' }]);
   steps.length = 0;
   // A blank File among others goes in one step, without the dialog.
@@ -196,7 +204,48 @@ test('a blank File\'s Remove takes it at once unless it is the only File; any ot
   // A File with a file opens the dialog on it and changes nothing yet.
   const target = groups()[1];
   assert.equal(await requestLinearSourceRemoval(target), true);
-  assert.deepEqual(dialog, { open: true, sourceUid: target.uid, origin: 'card' });
+  assert.deepEqual(dialog, { open: true, sourceUid: target.uid });
   assert.deepEqual(rowsOf(drawing.linearSeqs), [{ gb: 'a.gb' }, { gb: 'b.gb' }]);
   assert.equal(steps.length, 1);
+});
+
+test('a blank File\'s own picker choosing a file File 1 reads gives that File a card of its own (D-15)', async () => {
+  const { drawing, steps, addLinearSourceFiles, groups, emptyFile, setLinearSeqPrimaryFile } = linearEdits('linear-own-pick');
+  await addLinearSourceFiles([file('a.gb'), file('b.gb')]);
+  await emptyFile(2);
+  const first = drawing.linearSeqs[0].gb;
+  // The blank File's "Files in this Session" offers a.gb; choosing it fills File 2, File 1 stays as it is.
+  await setLinearSeqPrimaryFile(1, 'gb', first);
+  assert.deepEqual(rowsOf(drawing.linearSeqs), [{ gb: 'a.gb' }, { gb: 'a.gb' }]);
+  assert.equal(groups().length, 2);
+  assert.equal(drawing.linearSeqs[0].gb.fileId, first.fileId);
+  assert.notEqual(drawing.linearSeqs[1].gb.sourceId, first.sourceId);
+  assert.equal(await state.inputFiles.fileOf(drawing.linearSeqs[1].gb).text(), 'content of a.gb');
+  // Choosing again the file the card already reads changes nothing.
+  const own = drawing.linearSeqs[1].gb;
+  const count = steps.length;
+  await setLinearSeqPrimaryFile(1, 'gb', own);
+  assert.equal(drawing.linearSeqs[1].gb, own);
+  assert.equal(steps.length, count);
+});
+
+test('Replace in all drawings keeps each drawing\'s card count when another File reads the new file (D-15)', async () => {
+  const shownEdits = linearEdits('linear-replace-all-shown');
+  const otherEdits = linearEdits('linear-replace-all-other');
+  await shownEdits.addLinearSourceFiles([file('a.gb'), file('old.gb')]);
+  const old = shownEdits.drawing.linearSeqs[1].gb;
+  const next = shownEdits.drawing.linearSeqs[0].gb;
+  // The other drawing reads old.gb in File 1 and a.gb in File 2.
+  await otherEdits.addLinearSourceFiles([old, next]);
+  assert.equal(otherEdits.drawing.linearSeqs[0].gb.fileId, old.fileId);
+  assert.equal(otherEdits.groups().length, 2);
+  // Replace old.gb with a.gb in every drawing that reads it: the writer of each drawing's row.
+  for (const { drawing, replaceLinearSourceFile } of [shownEdits, otherEdits]) {
+    const row = drawing.linearSeqs.find((seq) => seq.gb && seq.gb.fileId === old.fileId);
+    replaceLinearSourceFile(drawing, row.uid, 'gb', next);
+  }
+  for (const { drawing, groups } of [shownEdits, otherEdits]) {
+    assert.deepEqual(rowsOf(drawing.linearSeqs), [{ gb: 'a.gb' }, { gb: 'a.gb' }]);
+    assert.equal(groups().length, 2);
+  }
 });
