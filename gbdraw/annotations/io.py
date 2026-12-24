@@ -398,8 +398,8 @@ def read_annotation_table(
         if first is None:  # An empty file, or one of only comments and blank lines, holds no annotations (the Web's).
             return ()
         header = _validate_header(first[1])
-        values = []
-        row_numbers = []
+        values: list[list[str]] = []
+        row_numbers: list[int] = []
         for row_number, row in rows:
             if len(row) != len(header):
                 if values:  # The rows above, whose refusal comes first: lines are checked in file order (OV-4647).
