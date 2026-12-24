@@ -327,7 +327,8 @@ _ANNOTATION_TABLE_REFUSALS = {
     "hatch-width-not-number": (f"{_HEADER}\thatch_width\ns\ta\tband\t1\t2\tx\n", "TABLE_INVALID", {"row": 2, "reason": "FINITE"}),
     # A refusal of the row's values keeps the reason its producer states.
     "selector-value-empty": ("set_id\tid\tmark\tfeature_selector\ns\ta\tband\tlocus_tag=\n", "TABLE_INVALID", {"row": 2, "reason": "REQUIRED"}),
-    "duplicate-id": (f"{_HEADER}\ns\ta\tband\t1\t2\ns\ta\tband\t3\t4\n", "INPUT_INVALID", {}),
+    # The repeated id is refused at its line, as the Web refuses it (OV-4647).
+    "duplicate-id": (f"{_HEADER}\ns\ta\tband\t1\t2\ns\ta\tband\t3\t4\n", "TABLE_INVALID", {"row": 3}),
 }
 
 

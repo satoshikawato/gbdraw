@@ -1780,6 +1780,24 @@
    "name": "OV-4647: an invalid pattern on line 1 and an empty type on line 2: patterns are checked last",
    "text": "*\tCDS\tproduct\t(\tL1\n*\t\tgene\ty\tL2\n",
    "refusedLine": 2
+  },
+  {
+   "table": "annotations",
+   "name": "OV-4647: an empty set_id on line 2 and a line of two cells on line 3",
+   "text": "set_id\tid\tmark\tstart\tend\n\ta1\tbracket\t1\t10\ntRNA\ta2\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "annotations",
+   "name": "OV-4647: an invalid mark on line 2 and a line of two cells on line 3",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbogusmark\t1\t10\ntRNA\ta2\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "annotations",
+   "name": "OV-4647: a repeated id on line 3 and an empty set_id on line 4",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\nCDS\ta1\tbracket\t2\t20\n\ta3\tbracket\t3\t30\n",
+   "refusedLine": 3
   }
  ],
  "regexDescription": "A cell Python compiles as a regular expression (re.compile with re.IGNORECASE) is decided by Python alone: the Web import sends Python's check through the `evaluateCatalogRules` Worker operation the file's text for a Label whitelist (kind `whitelist`, through the rule preparation's `checkWhitelist`, read with the command line's reader) and the rows it read, each with its file line (`checked`), for a Label override table (`label`) and a Specific colors table (`color`), and takes the file only when Python takes it, so a pattern only JavaScript reads is refused and one only Python reads is taken. `rows` or `refusedLine` is the outcome of the command line reading the file and of Python's check of the text or of `checked`; patterns whose verdict depends on the Python version (a++, (?>a)) are left out. Python checks the patterns after every line has passed the other checks, on the command line and in the Web import alike (OV-4647): an invalid pattern does not hide a later line's other error.",
