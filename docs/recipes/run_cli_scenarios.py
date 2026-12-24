@@ -15,7 +15,6 @@ import zipfile
 import zlib
 from collections import Counter
 from contextlib import ExitStack
-from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
@@ -38,7 +37,7 @@ if __package__:
         inspect_standard_svg,
         validate_joint_chloroplast,
         load_chapter,
-        load_fixture_manifest,
+        metazoan_conservation_rings,
         parse_translate_chain,
         publish_output,
         validate_standard_svg,
@@ -57,7 +56,7 @@ else:
         inspect_standard_svg,
         validate_joint_chloroplast,
         load_chapter,
-        load_fixture_manifest,
+        metazoan_conservation_rings,
         parse_translate_chain,
         publish_output,
         validate_standard_svg,
@@ -96,49 +95,6 @@ _BGC_ADJACENT_PAIRS = (
     ("BGC0000711", "BGC0000712"),
     ("BGC0000712", "BGC0000713"),
 )
-# The recipes' conservation rings, by tutorial fixture file id. Each ring's label and color are the recipe's; its
-# table, query record and retained HSP count are the tutorial fixture manifest's (_metazoan_conservation_rings).
-_METAZOAN_RING_STYLES = (
-    ("danio-human-tlosatx", "Danio rerio (NC_002333.2)", "#4e79a7"),
-    ("drosophila-human-tlosatx", "Drosophila melanogaster (NC_024511.2)", "#f28e2b"),
-    ("caenorhabditis-human-tlosatx", "Caenorhabditis elegans (NC_001328.1)", "#59a14f"),
-)
-_METAZOAN_COMPARISON_FIXTURE = "metazoan-mitochondria-comparison"
-
-
-@dataclass(frozen=True)
-class ConservationRing:
-    """One ring of the metazoan mtDNA conservation recipes."""
-
-    filename: str
-    query_id: str
-    label: str
-    color: str
-    retained_rows: int
-
-
-def _metazoan_conservation_rings() -> tuple[tuple[ConservationRing, ...], int]:
-    """The rings, and the bases of the human subject their retained HSPs cover, as the tutorial fixture manifest
-    records them."""
-
-    manifest = load_fixture_manifest()
-    rings = []
-    for file_id, label, color in _METAZOAN_RING_STYLES:
-        entry = manifest["files"][file_id]
-        semantics = entry["expectedSemantics"]
-        rings.append(
-            ConservationRing(
-                filename=Path(entry["relativePath"]).name,
-                query_id=str(semantics["queryRecordId"]),
-                label=label,
-                color=color,
-                retained_rows=int(semantics["retainedRowCount"]),
-            )
-        )
-    coverage = manifest["fixtures"][_METAZOAN_COMPARISON_FIXTURE]["expectedSemantics"][
-        "retainedUnionCoverageBp"
-    ]
-    return tuple(rings), int(coverage)
 _HUMAN_MT_CDS_GENES = {
     "ND1",
     "ND2",
@@ -1016,7 +972,7 @@ def _assert_complete_metazoan_mtdna_conservation(
             "Circular mtDNA conservation must display the complete human record."
         )
 
-    rings, expected_coverage = _metazoan_conservation_rings()
+    rings, expected_coverage = metazoan_conservation_rings()
     expected_by_query = {ring.query_id: ring for ring in rings}
     matches = _match_elements(root)
     if len(matches) != sum(ring.retained_rows for ring in rings):
@@ -1592,7 +1548,7 @@ def _assert_table_inputs(workdir: Path) -> None:
     ) != ("NC_001416.1", "NC_042057.1", "lambda-de3.losatn.tsv"):
         raise RecipeContractError("H-CLI-02 comparisons table semantics changed.")
     conservation = read_conservation_table(str(workdir / "tables/conservation.tsv"))
-    rings, _coverage = _metazoan_conservation_rings()
+    rings, _coverage = metazoan_conservation_rings()
     if (
         conservation.labels != [ring.label for ring in rings]
         or conservation.colors != [ring.color.upper() for ring in rings]
