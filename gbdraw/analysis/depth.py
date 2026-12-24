@@ -366,17 +366,17 @@ class DepthCoverage:
 
 
 def _smallest_exact_dtype(
-    values: NDArray[np.float64], dtype: np.dtype, held: tuple[float, float] = (0.0, 0.0)
+    values: NDArray[np.float64], dtype: np.dtype, held: tuple[float, float]
 ) -> np.dtype:
-    """The first whole dtype of the ladder (signed when a value is negative) that holds ``values`` and the range
-    ``held`` of the values already stored in ``dtype``, exactly; ``float64`` once a value is not whole."""
+    """The first whole dtype of the ladder (signed when a value is negative) that holds ``values``, stored in
+    ``dtype`` with the others, exactly, given the range ``held`` of them all; ``float64`` once a value is not whole
+    (an infinite value fits no whole dtype)."""
 
     if dtype == np.float64 or not values.size:
         return dtype
-    whole = np.isfinite(values) & (values == np.floor(values))
-    if not whole.all():
+    if not bool((values == np.floor(values)).all()):
         return np.dtype(np.float64)
-    smallest, largest = min(held[0], float(values.min())), max(held[1], float(values.max()))
+    smallest, largest = held
     for candidate in _WHOLE_DEPTH_DTYPES if smallest >= 0 else _SIGNED_DEPTH_DTYPES:
         limits = np.iinfo(candidate)
         if limits.min <= smallest and largest <= limits.max:
@@ -428,27 +428,35 @@ class _StoredRuns:
         """Store rows (0-based starts, exclusive ends) that follow every earlier one; False (nothing stored) when
         they do not."""
 
-        gaps = starts[1:] - ends[:-1]
-        if starts[0] < self.end or bool((gaps < 0).any()):
-            return False
-        long = ends - starts > _RUN_BASES
-        # A row opens a run when it is long, follows a long row, or starts more than _RUN_BASES after the row before.
+        widths = ends - starts
+        # A row opens a run when it is long, follows a long row, or starts more than _RUN_BASES after the row before:
+        # one comparison per row, of the largest of the gap before it and the widths of the two rows, taken in the
+        # gaps' own buffer. As unsigned, a negative gap (a row that goes back or overlaps) is above the bound and
+        # opens a run, so the order check reads the gaps of the openings alone, from the rows.
+        spans = (starts[1:] - ends[:-1]).view(np.uint64)
+        np.maximum(spans, widths[:-1].view(np.uint64), out=spans)
+        np.maximum(spans, widths[1:].view(np.uint64), out=spans)
         opens = np.empty(starts.size, dtype=bool)
-        opens[0] = not self.open or int(starts[0]) - self.end > _RUN_BASES
-        np.greater(gaps, _RUN_BASES, out=opens[1:])
-        del gaps
-        opens[1:] |= long[:-1]
-        opens |= long
+        np.greater(spans, _RUN_BASES, out=opens[1:])
+        del spans
+        opens[0] = not self.open or int(starts[0]) - self.end > _RUN_BASES or int(widths[0]) > _RUN_BASES
         new = np.flatnonzero(opens)
         del opens
+        after_first = new[1:] if new.size and not new[0] else new
+        if starts[0] < self.end or (after_first.size and (starts[after_first] - ends[after_first - 1]).min() < 0):
+            return False
+        del after_first
+        long = widths[new] > _RUN_BASES
+        # Each write batch of ``_write_values`` takes its rows' widths again: the chunk's are not held with the values.
+        del widths
         if not self.size:
             self.first = int(starts[0]) + 1
+        self.held = (min(self.held[0], float(depths.min())), max(self.held[1], float(depths.max())))
         dtype = _smallest_exact_dtype(depths, self.values.dtype, self.held)
         if dtype != self.values.dtype:
             self.values = self.values.astype(dtype)
-        self.held = (min(self.held[0], float(depths.min())), max(self.held[1], float(depths.max())))
         run_starts, run_ends = starts[new], ends[np.append(new[1:] - 1, starts.size - 1)]
-        counts = np.where(long[new], 1, run_ends - run_starts)
+        counts = np.where(long, 1, run_ends - run_starts)
         # The rows before the first new run continue the last run: its values reach the last one's end.
         continued = int(ends[new[0] - 1 if new.size else -1]) - self.end if not new.size or new[0] else 0
         if continued:
@@ -459,40 +467,65 @@ class _StoredRuns:
             self.starts.append(run_starts)
             self.ends.append(run_ends)
             self.offsets.append(offsets)
+        self._write_values(starts, ends, depths, new, run_starts, offsets, total)
+        if new.size:
+            self.shift = int(offsets[-1] - run_starts[-1])
+        self.open = int(ends[-1] - starts[-1]) <= _RUN_BASES
+        self.size = total
+        self.end = int(ends[-1])
+        return True
+
+    def _write_values(
+        self,
+        starts: NDArray[np.int64],
+        ends: NDArray[np.int64],
+        depths: NDArray[np.float64],
+        new: NDArray[np.intp],
+        run_starts: NDArray[np.int64],
+        offsets: NDArray[np.int64],
+        total: int,
+    ) -> None:
+        """Write the values of the rows ``add`` stores into ``self.values``, from ``self.size`` up to ``total``: row
+        ``new[r]`` opens the run that starts at ``run_starts[r]`` and holds its values from ``offsets[r]``, and the
+        rows before ``new[0]`` continue the last run (``self.shift``)."""
+
         if total > self.values.size:
             # Grow in place where the allocator can; the new tail is 0, which the positions between rows keep.
             self.values.resize(max(total, self.values.size * 3 // 2), refcheck=False)
         # ``0.0 + depth`` as the row table summed it: -0.0 is stored as 0.0. Whole values cast exactly to the
-        # whole dtype chosen above.
+        # whole dtype ``add`` chose.
         if total - self.size == starts.size:
             # Each row is one value, after the last with nothing between: the values are the depths in row order.
             np.add(depths, 0.0, out=self.values[self.size : total], casting="unsafe")
         else:
-            # Run ``r`` of these (0: the last run) holds the value of a position at the position plus ``shifts[r]``.
+            # Run ``r`` of these (0: the last run), rows ``edges[r]`` to ``edges[r + 1] - 1``, holds the value of a
+            # position at the position plus ``shifts[r]``: a row's first value is at its start plus its run's shift.
             shifts = np.append(self.shift, offsets - run_starts)
-            for low in range(0, starts.size, _WRITE_ROWS):
+            edges = np.concatenate(([0], new, [starts.size]))
+            # ``_WRITE_ROWS`` rows at a time: their first values, the values and spreads made for them stay small
+            # beside the chunk. The runs are cut once at those batches' bounds, into pieces of rows with one shift
+            # each; batch ``b`` holds pieces ``cuts[b]`` to ``cuts[b + 1] - 1``.
+            bounds = np.arange(_WRITE_ROWS, starts.size, _WRITE_ROWS)
+            at = np.searchsorted(edges, bounds)
+            # Repeat counts are the platform's index type, as in ``_spread``.
+            taken = np.diff(np.insert(edges, at, bounds)).astype(np.intp)
+            shifts = np.insert(shifts, at, shifts[at - 1])
+            cuts = np.concatenate(([0], at + np.arange(bounds.size), [taken.size])).tolist()
+            for batch, low in enumerate(range(0, starts.size, _WRITE_ROWS)):
                 high = min(low + _WRITE_ROWS, starts.size)
-                # The rows from ``low`` are in run ``first``, and each new run from here on starts a row: the rows of
-                # each run take its shift (repeat counts in the platform's index type, as in ``_spread``).
-                first, last = np.searchsorted(new, (low, high - 1), side="right")
-                rows_in_runs = np.diff(new[first:last], prepend=low, append=high).astype(np.intp, copy=False)
-                first_values = np.repeat(shifts[first : last + 1], rows_in_runs)
-                first_values += starts[low:high]
+                pieces = slice(cuts[batch], cuts[batch + 1])
+                firsts = np.repeat(shifts[pieces], taken[pieces])
+                firsts += starts[low:high]
                 widths = ends[low:high] - starts[low:high]
                 if widths.max() == 1:
                     # Each row one value (per-base rows with positions between): no spread to make.
-                    self.values[first_values] = depths[low:high] + 0.0
+                    self.values[firsts] = depths[low:high] + 0.0
                     continue
-                widths[long[low:high]] = 1
-                for rows, within in _spread(widths):
-                    within += first_values[rows]
+                # A long row stores one value.
+                spread = np.where(widths > _RUN_BASES, 1, widths)
+                for rows, within in _spread(spread):
+                    within += firsts[rows]
                     self.values[within] = depths[low + rows] + 0.0
-        if new.size:
-            self.shift = int(offsets[-1] - run_starts[-1])
-        self.open = not bool(long[-1])
-        self.size = total
-        self.end = int(ends[-1])
-        return True
 
     def finish(self) -> tuple[DepthRuns, tuple[int, int]]:
         self.values.resize(self.size, refcheck=False)
