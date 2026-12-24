@@ -521,6 +521,34 @@ def test_metazoan_mtdna_check_refuses_a_manifest_value_edited_by_hand(
     assert "retainedUnionCoverageBp" in str(refused.value)
 
 
+def test_metazoan_mtdna_builder_writes_each_table_tool_label_from_the_runtime_target() -> None:
+    # The fixture's runtime and each table's "tool" name one platform: the one whose LOSAT wrote the tables.
+    manifest = _load_manifest()
+    spec = metazoan_builder.fixture(manifest)
+    outputs = {item.file_id: item.path.read_bytes() for item in (*spec.comparisons, *spec.fastas)}
+
+    metazoan_builder._record(manifest, outputs, ("0.2.0", "0" * 64, "aarch64-unknown-linux-gnu"))
+
+    fixture_runtime = manifest["fixtures"]["metazoan-mitochondria-comparison"]["expectedSemantics"]["runtime"]
+    assert fixture_runtime == "LOSAT 0.2.0 native linux-aarch64"
+    for comparison in spec.comparisons:
+        assert manifest["files"][comparison.file_id]["derivation"]["tool"] == "LOSAT native linux-aarch64"
+
+
+def test_metazoan_mtdna_check_refuses_a_table_tool_label_edited_by_hand(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = _load_manifest()
+    manifest["files"]["danio-human-tlosatx"]["derivation"]["tool"] = "LOSAT native windows-x86_64"
+    edited = tmp_path / "manifest.json"
+    edited.write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setattr(metazoan_builder, "FIXTURE_MANIFEST_PATH", edited)
+
+    with pytest.raises(ValueError) as refused:
+        metazoan_builder.check_frozen()
+    assert "files.danio-human-tlosatx.derivation.tool" in str(refused.value)
+
+
 def test_metazoan_mtdna_check_on_another_platform_names_both_and_runs_no_search(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

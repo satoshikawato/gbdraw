@@ -274,8 +274,10 @@ export const losatCommandArgs = ({ program, outfmt = '6', extraArgs, threads }) 
  * only when its sha256 is the recorded one: a file of another build (the server
  * was updated after this page loaded) would run under this page's record of the
  * build (OV-2440). A browser without `DecompressionStream` cannot expand them and is refused as such
- * (`LOSAT_BROWSER_UNSUPPORTED`): it has no Wasm SIMD either, which both modules use, or no module Worker (Firefox
- * 113), so no LOSAT ran there before the files were compressed; a reload never helps.
+ * (`LOSAT_BROWSER_UNSUPPORTED`); a reload never helps. No LOSAT search ran there before the files were
+ * compressed: Chrome before 80 has no Wasm SIMD, which both modules use; Safari before 16.4 does not start this
+ * app (it has no regular-expression lookbehind); Firefox before 113 cannot start the diagram engine's module
+ * Worker (Firefox 114).
  * @param {string} wasmUrl
  * @param {LosatWasmFile} file the shipped module the URL serves
  * @returns {Promise<WebAssembly.Module>}

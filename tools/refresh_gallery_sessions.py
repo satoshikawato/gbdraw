@@ -1946,17 +1946,18 @@ def _shipped_losat_executable(directory: Path) -> tuple[Path, Path]:
 
 
 @contextmanager
-def _raw_losat_lookups() -> Iterator[set[str]]:
-    """The raw keys looked up in a LOSAT raw cache while the block runs: each search a planner plans asks
-    the store's one lookup (``LosatRawCache._cached_entry``) for its key before it searches."""
+def _raw_losat_lookups() -> Iterator[dict[str, None]]:
+    """The raw keys looked up in a LOSAT raw cache while the block runs, each once, in the order of their first
+    lookup: each search a planner plans asks the store's one lookup (``LosatRawCache._cached_entry``) for its key
+    before it searches. The refresh and guard A (``tests/test_gallery_losat_raw_keys.py``) both record with it."""
 
     from gbdraw.comparisons.losat_runtime import LosatRawCache
 
     lookup = LosatRawCache._cached_entry
-    keys: set[str] = set()
+    keys: dict[str, None] = {}
 
     def recording_lookup(cache: LosatRawCache, key: str) -> dict[str, object] | None:
-        keys.add(key)
+        keys.setdefault(key)
         return lookup(cache, key)
 
     setattr(LosatRawCache, "_cached_entry", recording_lookup)
@@ -1975,8 +1976,6 @@ def _leave_out_unread_losat_results(session: Mapping[str, Any], unread: list[dic
     """
 
     keys = {str(entry["key"]) for entry in unread}
-    if not keys:
-        return
     cache = session["losatCache"]
     cache["entries"] = [entry for entry in cache["entries"] if str(entry.get("key")) not in keys]
     for entry in unread:
@@ -2023,7 +2022,7 @@ def _search_protein_results_again(
     searched = {
         str(entry.get("key")): entry
         for entry in getattr(rendered, "losat_cache_entries", ())
-        if str(entry.get("key")) in keys & looked_up
+        if str(entry.get("key")) in keys & looked_up.keys()
     }
     lost = sorted(
         _losat_result_name(entry) for entry in stale if str(entry["key"]) in looked_up and str(entry["key"]) not in searched

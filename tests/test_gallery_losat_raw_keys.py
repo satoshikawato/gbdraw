@@ -11,7 +11,8 @@ the Session planner, and fails on each planned key that has no stored entry or
 whose stored entry holds other arguments.
 
 Which keys are planned comes from the store's one lookup,
-``LosatRawCache._cached_entry``; the keys and arguments come from the
+``LosatRawCache._cached_entry``, recorded by the refresh tool's
+``_raw_losat_lookups``; the keys and arguments come from the
 planners themselves. No LOSAT binary runs: ``run_losat_search`` returns no
 hits and the subprocess entry raises. The stub assumes the pinned LOSAT v0.2.0
 and the Web's Wasm modules, which both take ``--dbsize``
@@ -37,7 +38,6 @@ import gbdraw.comparisons.losat_runtime as losat_runtime
 import gbdraw.linear as linear_cli
 from gbdraw.api.request_render import PreparedDiagramRequest
 from gbdraw.api.session_compat import build_session_compatible_request_diagram
-from gbdraw.comparisons.losat_runtime import LosatRawCache
 from gbdraw.session import (
     SessionDocument,
     SessionDrawingArtifacts,
@@ -46,6 +46,7 @@ from gbdraw.session import (
 )
 from tools import test_data
 from tools.prepare_interactive_gallery_assets import EXAMPLES
+from tools.refresh_gallery_sessions import _raw_losat_lookups
 
 
 pytestmark = pytest.mark.gallery
@@ -139,8 +140,9 @@ def _no_subprocess(*_args: object, **_kwargs: object) -> None:
 
 
 @pytest.fixture
-def stubbed_losat(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
-    """Stub LOSAT in every loaded gbdraw module and yield the raw keys the run looks up, in order."""
+def stubbed_losat(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, None]]:
+    """Stub LOSAT in every loaded gbdraw module and yield the raw keys the run looks up, in order (the
+    refresh tool's recorder of the store's lookup)."""
 
     search, takes_scale = losat_runtime.run_losat_search, losat_runtime.losat_takes_genome_scale
     for name, module in list(sys.modules.items()):
@@ -151,16 +153,8 @@ def stubbed_losat(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
         if getattr(module, "losat_takes_genome_scale", None) is takes_scale:
             monkeypatch.setattr(module, "losat_takes_genome_scale", _takes_genome_scale)
     monkeypatch.setattr(losat_runtime, "_run_losat_subprocess", _no_subprocess)
-
-    looked_up: list[str] = []
-    lookup = LosatRawCache._cached_entry
-
-    def recording_lookup(cache: LosatRawCache, key: str) -> dict[str, object] | None:
-        looked_up.append(key)
-        return lookup(cache, key)
-
-    monkeypatch.setattr(LosatRawCache, "_cached_entry", recording_lookup)
-    yield looked_up
+    with _raw_losat_lookups() as looked_up:
+        yield looked_up
 
 
 def _planned_entries(
@@ -224,7 +218,7 @@ def _document(session_path: Path) -> SessionDocument:
 )
 def test_cli_made_session_stores_every_planned_losat_search(
     session_path: Path,
-    stubbed_losat: list[str],
+    stubbed_losat: dict[str, None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     document = _document(session_path)
