@@ -2815,20 +2815,122 @@ def test_refresh_searches_again_every_losat_result_the_shipped_losat_did_not_mak
     assert [entry["key"] for entry in searched] == ["0", "1", "2", "4", "5"]
 
 
-def test_refresh_refuses_a_protein_losat_result_it_cannot_search_again(tmp_path: Path) -> None:
-    """A protein result of another LOSAT is not left as it is: the refresh stops and names it."""
+_STUB_SHIPPED_LOSAT = """#!{python}
+import json, sys
+args = sys.argv[1:]
+if args == ["--version"]:
+    print("losat stub")
+    sys.exit(0)
+if len(args) == 2 and args[1] == "-help":
+    sys.exit(0)
+def ids(path):
+    with open(path, encoding="utf-8") as handle:
+        return [line[1:].split()[0] for line in handle if line.startswith(">")]
+query, subject = ids(args[args.index("-query") + 1]), ids(args[args.index("-subject") + 1])
+with open({log!r}, "a", encoding="utf-8") as handle:
+    handle.write(json.dumps({{"program": args[0], "runtime": json.loads({runtime!r}), "query": query, "subject": subject}}) + "\\n")
+for query_id in query:
+    for subject_id in subject:
+        print("\\t".join([query_id, subject_id, "90.000", "10", "2", "0", "1", "10", "1", "10", "1e-20", "90"]))
+"""
+
+
+def test_refresh_searches_a_protein_result_again_through_the_protein_planner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-273: protein results of another LOSAT are searched again by the protein planner's replay, with the
+    LOSAT the Web app ships: its batch jobs (two records per side), its split rows, under the stored keys,
+    with the runtime record the shipped LOSAT writes. Under that same runtime, other rows are refused."""
 
     import os
 
-    from tools.refresh_gallery_sessions import _search_stale_losat_results
+    import gbdraw.comparisons.losat_runtime as runtime_module
+    from gbdraw.linear import linear_main
+    from tests.test_losatp_source_batching import INPUTS, _fake_losat, _fasta_ids, _searches
+    from tools.refresh_gallery_sessions import _gallery_view, _search_stale_losat_results
 
-    entry = {
-        "kind": "raw-losat", "schema": 4, "program": "blastp", "outfmt": "6", "args": [], "key": "k",
-        "filename": "a.vs.b.losatp.tsv", "text": "", "queryProteinSetHash": "q", "subjectProteinSetHash": "s",
-        "runtime": {"kind": "losat", "source": "wasm", "version": "0.2.0+000000000000", "program": "blastp"},
-    }
-    with pytest.raises(ValueError, match=r"a\.vs\.b\.losatp\.tsv is a protein search"):
-        _search_stale_losat_results({"resources": {}, "losatCache": {"entries": [entry]}}, tmp_path, env=dict(os.environ))
+    for cache in ("_RUNTIME_VERSIONS", "_HELP_TEXTS", "_TASK_VALUES"):
+        monkeypatch.setattr(runtime_module, cache, {})
+    for name, records in (("two.gbk", ("BGC0000708", "BGC0000709")), ("other.gbk", ("BGC0000711", "BGC0000712"))):
+        (tmp_path / name).write_text("".join((INPUTS / f"{record}.gbk").read_text() for record in records))
+    table = tmp_path / "records.tsv"
+    table.write_text(
+        "gbk\trecord_id\n"
+        + "".join(f"{tmp_path / name}\t{record}\n" for name, record in (
+            ("two.gbk", "BGC0000708"), ("two.gbk", "BGC0000709"),
+            ("other.gbk", "BGC0000711"), ("other.gbk", "BGC0000712"),
+        ))
+    )
+    old_losat, old_log = _fake_losat(tmp_path / "old")
+    prefix = tmp_path / "old" / "out"
+    linear_main([
+        "--records_table", str(table), "--losat", "losatp", "--losatp_mode", "similarity_groups",
+        "--losat_bin", old_losat, "--losat_threads", "1", "-o", str(prefix), "-f", "svg", "--save_session",
+    ])
+    planner_jobs = sorted(
+        (_fasta_ids(search["query"]), _fasta_ids(search["subject"])) for search in _searches(old_log)
+    )
+    session = _gallery_view(read_session_payload(prefix.with_suffix(".gbdraw")))[0]
+    _reopen_for_publication(Path("protein.gbdraw"), session)
+    entries = session["losatCache"]["entries"]
+    stored = [(entry["key"], entry["text"]) for entry in entries]
+    assert any(entry.get("searchContext") for entry in entries)
+
+    log = tmp_path / "shipped.jsonl"
+    shipped = {"kind": "losat", "source": "wasm", "version": "0.2.0+stub", "program": "blastp"}
+    stub = tmp_path / "shipped" / "losat"
+    stub.parent.mkdir()
+    stub.write_text(_STUB_SHIPPED_LOSAT.format(python=sys.executable, log=str(log), runtime=json.dumps(shipped)))
+    stub.chmod(0o755)
+    monkeypatch.setattr(
+        refresh_gallery_sessions_module, "_shipped_losat_executable", lambda directory: (stub, log), raising=False
+    )
+    env = dict(os.environ)
+    (tmp_path / "update").mkdir()
+    assert _search_stale_losat_results(session, tmp_path / "update", env=env) == len(entries)
+
+    jobs = [json.loads(line) for line in log.read_text().splitlines()]
+    # The planner's batch jobs, not one search per stored pair.
+    assert sorted((job["query"], job["subject"]) for job in jobs) == planner_jobs
+    assert len(jobs) < len(entries)
+    assert any(len(job["query"]) > 1 and len(job["subject"]) > 1 for job in jobs)
+    # Each stored key holds its own pair's rows of the new batch output.
+    assert [(entry["key"], entry["text"]) for entry in entries] == [
+        (key, text.replace("\t80.000\t", "\t90.000\t")) for key, text in stored
+    ]
+    assert all(entry["runtime"] == shipped for entry in entries)
+
+    # Under the version that made them, other rows are a defect, for protein rows too.
+    entries[0]["text"] = "other rows\n"
+    (tmp_path / "same").mkdir()
+    with pytest.raises(ValueError, match="than the same version stored"):
+        _search_stale_losat_results(session, tmp_path / "same", env=env)
+
+
+def test_the_shipped_losat_answers_the_protein_planner_as_a_losat_command_line(tmp_path: Path) -> None:
+    """The replay's LOSAT (D-273) is the Wasm the Web app ships: it names its build, lists the search options
+    Generate passes (the planner then gives each subject genome its database size), prints only rows, and
+    logs the runtime record Generate writes beside them."""
+
+    from tools.refresh_gallery_sessions import _shipped_losat_executable
+
+    executable, log = _shipped_losat_executable(tmp_path)
+    shipped = {"kind": "losat", "source": "wasm", "version": _shipped_losat_version(), "program": "blastp"}
+
+    def run(*args: str) -> str:
+        return subprocess.run([str(executable), *args], check=True, capture_output=True, text=True).stdout
+
+    assert run("--version") == f"losat {shipped['version']}\n"
+    assert "  -dbsize\n" in run("blastp", "-help")
+    protein = "MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQAPILSRVGDGTQDNLSGAEKAVQVKVKALPDAQFEVVHSLAKWKRQTLGQHDFSAGEGLYTHMKALRPDEDRL"
+    (tmp_path / "q.fa").write_text(f">a\n{protein}\n")
+    (tmp_path / "s.fa").write_text(f">b\n{protein[5:]}\n")
+    rows = run(
+        "blastp", "-query", str(tmp_path / "q.fa"), "-subject", str(tmp_path / "s.fa"),
+        "-outfmt", "6 qseqid sseqid pident", "-dbsize", "1000", "-num_threads", "2",
+    )
+    assert rows == "a\tb\t100.000\n"
+    assert [json.loads(line) for line in log.read_text().splitlines()] == [{"program": "blastp", "runtime": shipped}]
 
 
 def test_refresh_takes_the_rows_of_a_losat_update(tmp_path: Path) -> None:

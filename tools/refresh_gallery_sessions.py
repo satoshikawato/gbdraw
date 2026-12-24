@@ -242,11 +242,7 @@ def _refresh_session_paths(session_names: tuple[str, ...] | None) -> tuple[Path,
     )
 
 
-def _run_publication_bridge(
-    command: str,
-    *paths: Path,
-    env: Mapping[str, str],
-) -> None:
+def _publication_bridge_command(command: str) -> list[str]:
     node = shutil.which("node")
     if node is None:
         raise RuntimeError(
@@ -257,9 +253,17 @@ def _run_publication_bridge(
             "Missing Gallery publication bridge: "
             f"{SESSION_PUBLICATION_BRIDGE.relative_to(REPO_ROOT)}"
         )
+    return [node, str(SESSION_PUBLICATION_BRIDGE), command]
+
+
+def _run_publication_bridge(
+    command: str,
+    *paths: Path,
+    env: Mapping[str, str],
+) -> None:
     # The bridge runs Python's draft split with this interpreter.
     subprocess.run(
-        [node, str(SESSION_PUBLICATION_BRIDGE), command, *(str(path) for path in paths)],
+        [*_publication_bridge_command(command), *(str(path) for path in paths)],
         cwd=REPO_ROOT,
         env={**env, "PYTHON": sys.executable},
         check=True,
@@ -1879,12 +1883,29 @@ def _search_stale_losat_results(session: dict[str, Any], directory: Path, *, env
     stale = _losat_results_to_search(session, directory, env=env)
     if not stale:
         return 0
+    nucleotide = [entry for entry in stale if classify_raw_losat_cache_entry(entry) == "nucleotide-current"]
+    protein = [entry for entry in stale if classify_raw_losat_cache_entry(entry) != "nucleotide-current"]
+    results = {
+        **_search_nucleotide_results_again(session, nucleotide, directory, env=env),
+        **_search_protein_results_again(session, protein, directory),
+    }
     for entry in stale:
-        if classify_raw_losat_cache_entry(entry) != "nucleotide-current":
-            raise ValueError(
-                f"LOSAT result {_losat_result_name(entry)} is a protein search, which the refresh cannot "
-                "search again yet; save the Session again from a Web Generate"
-            )
+        result = results[str(entry["key"])]
+        if result["text"] != entry["text"]:
+            _refuse_changed_losat_rows(session, entry, result["runtime"])
+            entry["text"] = result["text"]
+        entry["runtime"] = result["runtime"]
+    return len(stale)
+
+
+def _search_nucleotide_results_again(
+    session: Mapping[str, Any], stale: list[dict[str, Any]], directory: Path, *, env: Mapping[str, str]
+) -> dict[str, dict[str, Any]]:
+    """The shipped LOSAT's rows and runtime record for each nucleotide result, by raw key: one search of its query
+    and subject sequence, which the Session holds as a whole file or record."""
+
+    if not stale:
+        return {}
     fastas = _session_sequence_fastas(session, directory)
     jobs = []
     for entry in stale:
@@ -1901,12 +1922,82 @@ def _search_stale_losat_results(session: dict[str, Any], directory: Path, *, env
     jobs_path, results_path = directory / "losat-jobs.json", directory / "losat-results.json"
     jobs_path.write_text(json.dumps(jobs), encoding="utf-8")
     _run_publication_bridge("search-losat", jobs_path, results_path, env=env)
-    for entry, result in zip(stale, json.loads(results_path.read_text(encoding="utf-8")), strict=True):
-        if result["text"] != entry["text"]:
-            _refuse_changed_losat_rows(session, entry, result["runtime"])
-            entry["text"] = result["text"]
-        entry["runtime"] = result["runtime"]
-    return len(stale)
+    return {
+        str(entry["key"]): result
+        for entry, result in zip(stale, json.loads(results_path.read_text(encoding="utf-8")), strict=True)
+    }
+
+
+def _shipped_losat_executable(directory: Path) -> tuple[Path, Path]:
+    """A ``losat`` executable that runs the LOSAT the Web app ships (the bridge's ``shipped-losat``), and the log
+    in which each of its searches records the runtime record Generate writes beside its rows."""
+
+    log = directory / "shipped-losat-runtimes.jsonl"
+    executable = directory / "shipped-losat" / "losat"
+    executable.parent.mkdir(parents=True, exist_ok=True)
+    executable.write_text(
+        f'#!/bin/sh\nexec {shlex.join([*_publication_bridge_command("shipped-losat"), str(log)])} "$@"\n',
+        encoding="utf-8",
+    )
+    executable.chmod(0o755)
+    return executable, log
+
+
+def _search_protein_results_again(
+    session: Mapping[str, Any], stale: list[dict[str, Any]], directory: Path
+) -> dict[str, dict[str, Any]]:
+    """The shipped LOSAT's rows and runtime record for each protein result, by raw key (D-273).
+
+    Python's protein planner searches them in a replay of the Session without
+    them, as Generate does: it batches the records of each side, splits the
+    batch output and names each pair's rows by its raw key. The replay's LOSAT
+    is the shipped one (``_shipped_losat_executable``), so a stored key the
+    replay does not search again, or a search it does not record, is refused.
+    """
+
+    if not stale:
+        return {}
+    from gbdraw.session import materialize_session, render_session
+
+    keys = {str(entry["key"]) for entry in stale}
+    executable, log = _shipped_losat_executable(directory)
+    request = copy.deepcopy(session["renderRequest"])
+    for comparison in request.get("comparisons") or []:
+        if comparison.get("kind") == "generatedProteinComparison":
+            comparison.setdefault("settings", {})["losatpBin"] = str(executable)
+    cache = session["losatCache"]
+    replay = {
+        **session,
+        "renderRequest": request,
+        "losatCache": {**cache, "entries": [entry for entry in cache["entries"] if str(entry.get("key")) not in keys]},
+    }
+    with tempfile.TemporaryDirectory(prefix="gbdraw-gallery-search-") as output_dir:
+        with materialize_session(_session_document(_one_drawing_document(replay)), output_directory=output_dir) as materialized:
+            rendered = render_session(materialized)
+    searched = {
+        str(entry.get("key")): entry
+        for entry in getattr(rendered, "losat_cache_entries", ())
+        if str(entry.get("key")) in keys
+    }
+    lost = sorted(_losat_result_name(entry) for entry in stale if str(entry["key"]) not in searched)
+    if lost:
+        raise ValueError(
+            f"the protein comparison of the Session no longer searches {', '.join(lost)}; "
+            "save the Session again from a Web Generate"
+        )
+    runtimes = {
+        str(line["program"]): line["runtime"]
+        for line in map(json.loads, log.read_text(encoding="utf-8").splitlines() if log.is_file() else [])
+    }
+    results: dict[str, dict[str, Any]] = {}
+    for key, entry in searched.items():
+        runtime = runtimes.get(str(entry.get("program")))
+        if runtime is None:
+            raise ValueError(
+                f"LOSAT result {_losat_result_name(entry)} was not searched with the LOSAT the Web app ships"
+            )
+        results[key] = {"text": entry["text"], "runtime": runtime}
+    return results
 
 
 def _refuse_changed_losat_rows(session: Mapping[str, Any], entry: Mapping[str, Any], runtime: Mapping[str, Any]) -> None:
