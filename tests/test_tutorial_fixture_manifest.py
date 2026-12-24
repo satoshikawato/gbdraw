@@ -14,6 +14,7 @@ import pytest
 from Bio import SeqIO
 
 from gbdraw.losat_setup import managed_losat
+from tools import build_metazoan_mitochondria_comparison_fixture as metazoan_builder
 
 pytestmark = pytest.mark.recipe
 
@@ -481,26 +482,46 @@ def test_metazoan_mtdna_comparison_uses_complete_sources_and_fixed_evidence() ->
     assert semantics["referenceSide"] == "subject"
     assert semantics["sourceTopologies"] == ["circular"] * 4
     assert semantics["recordsAreWholeCanonicalSources"] is True
-    assert semantics["totalRawRows"] == 437
-    assert semantics["retainedRows"] == 106
-    assert semantics["retainedUnionCoverageBp"] == 10280
 
-    expected = {
-        "danio-human-tlosatx": ("NC_002333.2", 277, 66),
-        "drosophila-human-tlosatx": ("NC_024511.2", 96, 25),
-        "caenorhabditis-human-tlosatx": ("NC_001328.1", 64, 15),
+    # Which species each table compares with the human subject. The builder takes every other value from the entry
+    # itself (its sourceFileIds), so it cannot see a table filed under another species' file id; its sizes, digests
+    # and row counts are checked against the frozen files by the builder (the tests below).
+    expected_queries = {
+        "danio-human-tlosatx": ("danio-mitochondrion-genbank", "NC_002333.2"),
+        "drosophila-human-tlosatx": ("drosophila-mitochondrion-genbank", "NC_024511.2"),
+        "caenorhabditis-human-tlosatx": ("caenorhabditis-mitochondrion-genbank", "NC_001328.1"),
     }
-    for file_id, (query_id, raw_rows, retained_rows) in expected.items():
+    for file_id, (source_id, query_id) in expected_queries.items():
         entry = files[file_id]
         evidence = entry["expectedSemantics"]
         assert evidence["program"] == "TLOSATX"
+        assert entry["derivation"]["sourceFileIds"] == [source_id, "human-mitochondrion-genbank"]
         assert evidence["queryRecordId"] == query_id
         assert evidence["subjectRecordId"] == "NC_012920.1"
         assert evidence["referenceSide"] == "subject"
-        assert evidence["rawRowCount"] == raw_rows
-        assert evidence["retainedRowCount"] == retained_rows
         assert entry["derivation"]["arguments"]["threads"] == 1
         assert entry["derivation"]["arguments"]["runs"] == 2
+
+
+def test_metazoan_mtdna_manifest_records_what_the_frozen_files_hold() -> None:
+    # Without LOSAT: the builder's own summary of each frozen table and FASTA file, and the fixture's totals.
+    metazoan_builder.check_frozen()
+
+
+def test_metazoan_mtdna_check_refuses_a_manifest_value_edited_by_hand(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = _load_manifest()
+    manifest["files"]["drosophila-human-tlosatx"]["expectedSemantics"]["retainedRowCount"] += 1
+    manifest["fixtures"]["metazoan-mitochondria-comparison"]["expectedSemantics"]["retainedUnionCoverageBp"] += 1
+    edited = tmp_path / "manifest.json"
+    edited.write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setattr(metazoan_builder, "FIXTURE_MANIFEST_PATH", edited)
+
+    with pytest.raises(ValueError) as refused:
+        metazoan_builder.check_frozen()
+    assert "files.drosophila-human-tlosatx.expectedSemantics.retainedRowCount" in str(refused.value)
+    assert "retainedUnionCoverageBp" in str(refused.value)
 
 
 def test_metazoan_mtdna_fastas_match_complete_genbank_sources() -> None:

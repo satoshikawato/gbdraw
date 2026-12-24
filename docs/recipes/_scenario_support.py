@@ -312,13 +312,19 @@ def extract_executable_block(chapter: dict[str, Any], *, language: str) -> str:
     return match.group("code").strip() + "\n"
 
 
+def load_fixture_manifest() -> dict[str, Any]:
+    """The tutorial fixture manifest, which records the values of the tutorial data."""
+
+    return json.loads(FIXTURE_MANIFEST_PATH.read_text(encoding="utf-8"))
+
+
 def copy_declared_inputs(
     chapter: dict[str, Any],
     *,
     recipe_source: str,
     workdir: Path,
 ) -> tuple[set[str], list[dict[str, Any]]]:
-    fixture_manifest = json.loads(FIXTURE_MANIFEST_PATH.read_text(encoding="utf-8"))
+    fixture_manifest = load_fixture_manifest()
     declared_file_ids: list[str] = []
     for fixture_id in chapter["fixtures"]:
         try:
