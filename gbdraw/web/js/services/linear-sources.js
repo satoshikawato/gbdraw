@@ -726,7 +726,7 @@ export const runSearchableLosatSourceJobs = async (jobs, run, options) => {
  */
 export const splitLosatSourceResult = (text, batch, jobs, outfmt) => {
   const columnCount = losatOutfmtColumnCount(outfmt);
-  if (columnCount === null) throw new Error(`LOSAT source result has an outfmt gbdraw does not read: ${outfmt}.`);
+  if (columnCount === null) throw diagnosticError('COMPARISON_INPUT', { reason: 'OUTPUT' }, { stage: 'losat' });
   /** @type {Map<string, string[]>} */
   const rows = new Map(jobs.map((job) => [`${job.queryIndex}:${job.subjectIndex}`, []]));
   for (const line of String(text).split(/\r?\n/)) {
