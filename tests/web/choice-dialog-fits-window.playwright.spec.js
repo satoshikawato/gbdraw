@@ -512,10 +512,74 @@ test('a window made shorter lets the answer row scroll with the text, with the f
   await expect(dialog).toHaveCount(0);
 });
 
+// OV-4696: a window made only shorter, with no change of the answer row's form, still brings the focused control back
+// into view. In a window 320 by 500 the row of four buttons, each on a line of its own (the OV-4504 case above), is
+// taller than half the panel and scrolls with the text, with the focused Cancel in view; at 200 px tall the row still
+// scrolls with the text, and Cancel, which the shorter panel left below its edge, is scrolled back into view.
+test('a window made shorter brings the focused Cancel back into view when the answer row keeps its form', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openApp(page);
+  await page.setViewportSize({ width: 320, height: 500 });
+  await askInPage(page, {
+    title: 'Every set you could add already has a row',
+    description: 'Each answer below changes the drawing in its own way.',
+    note: 'The file itself is not changed.',
+    actions: ['Choose a font file to load…', 'Use a font installed on this computer…', 'Load it with a built-in font']
+      .map((label, n) => ({ id: `answer-${n + 1}`, label, tone: 'secondary' }))
+  });
+  const dialog = page.locator('[data-choice-prompt] [role="dialog"]');
+  await expect(dialog).toBeVisible();
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(cancel).toBeFocused();
+  // The premise: at 500 px the row scrolls with the text, and the focused Cancel is in view.
+  const tall = await answerRowForm(dialog);
+  expect(tall, `the row scrolls with the text at 500: ${JSON.stringify(tall)}`).toMatchObject({ sticks: false, follows: true });
+  expect(await clearOfAnswerRow(dialog, cancel), 'Cancel in view at 500').toBe(true);
+  await page.setViewportSize({ width: 320, height: 200 });
+  await expect.poll(() => dialog.evaluate((panel) => panel.scrollHeight > panel.clientHeight), 'the panel scrolls at 200').toBe(true);
+  await expect.poll(() => answerRowForm(dialog), 'the row still scrolls with the text at 200')
+    .toMatchObject({ sticks: false, follows: true });
+  await expect(cancel).toBeFocused();
+  await expect.poll(() => clearOfAnswerRow(dialog, cancel), 'the focused Cancel back in view at 200').toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
+// Tab visits the dialog's stops in the browser's own order (OV-4697 moved every Tab into the dialog's focus trap): a
+// list that scrolls with no control in it is a stop, as the browser makes it. The open Details of a question list
+// more places than their list shows; Tab goes from the Details to the list, then to Cancel, and Shift+Tab back.
+test('Tab in a question stops at the scrolling list of its open Details, as the browser does', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openApp(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await askInPage(page, {
+    title: 'Load this file?',
+    description: 'Some parts of this file cannot be fully restored.',
+    details: Array.from({ length: 20 }, (_, n) => `Place ${n + 1} in the file`),
+    actions: [{ id: 'answer-1', label: 'Load', tone: 'primary' }]
+  });
+  const dialog = page.locator('[data-choice-prompt] [role="dialog"]');
+  await expect(dialog).toBeVisible();
+  const summary = dialog.locator('[data-choice-prompt-details] summary');
+  const list = dialog.locator('[data-choice-prompt-details] ul');
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  await summary.click();
+  await expect(summary).toBeFocused();
+  // The premise: the list shows fewer places than it holds, and has no control in it.
+  expect(await list.evaluate((element) => element.scrollHeight > element.clientHeight
+    && !element.querySelector('button, input, select, textarea, a[href], [tabindex]')), 'the list scrolls').toBe(true);
+  for (const [key, focused] of [['Tab', list], ['Tab', cancel], ['Shift+Tab', list], ['Shift+Tab', summary]]) {
+    await page.keyboard.press(key);
+    await expect(focused, key).toBeFocused();
+  }
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
 // OV-4695: in a short window, a question whose text is taller than the panel and whose answer row (Cancel and one
 // answer) sticks opens at the top of its text, with its title whole in view: the focused Cancel sits in the stuck row,
-// which is always in view, so focusing it scrolls nothing. Tab and Shift+Tab move between the row's buttons, each in
-// reach. (The browser's own Tab then scrolls the panel to its end, OV-4697; this case does not pin that scroll.)
+// which is always in view, so focusing it scrolls nothing. OV-4697: Tab and Shift+Tab between the row's buttons, and
+// both wraps at the ends of the dialog, scroll nothing either (the browser's own Tab scrolled the panel to its end).
 test('a question with a sticking answer row opens with its title in view and the focused Cancel in view', async ({ page }) => {
   test.setTimeout(180_000);
   await openApp(page);
@@ -535,25 +599,27 @@ test('a question with a sticking answer row opens with its title in view and the
   expect((await answerRow(dialog)).titleHeight, 'a one-line title').toBeLessThan(30);
   expect(await dialog.evaluate((panel) => panel.scrollHeight > panel.clientHeight), 'the panel scrolls').toBe(true);
   expect(await answerRowForm(dialog), 'the answer row sticks').toMatchObject({ sticks: true, follows: true });
-  // At open: the panel is at its top, the title's whole box is inside the panel, and the focused Cancel is in reach.
-  const opened = await dialog.evaluate((panel) => {
-    const view = panel.getBoundingClientRect();
-    const title = panel.querySelector('h2').getBoundingClientRect();
-    return { scrollTop: panel.scrollTop, titleTop: title.top - view.top, titleBottom: title.bottom - view.top, height: view.height };
-  });
-  expect(opened.scrollTop, `the panel opens at its top: ${JSON.stringify(opened)}`).toBe(0);
-  expect(opened.titleTop, 'the title\'s top in the panel').toBeGreaterThanOrEqual(0);
-  expect(opened.titleBottom, 'the title\'s bottom in the panel').toBeLessThanOrEqual(opened.height);
-  expect(await reachable(cancel), 'the focused Cancel in reach').toBe(true);
-  // Tab and Shift+Tab move between the stuck row's buttons, each in reach.
-  await page.keyboard.press('Tab');
-  await expect(answer).toBeFocused();
-  await settledScrollTop(dialog);
-  expect(await reachable(answer), 'Tab: the answer in reach').toBe(true);
-  await page.keyboard.press('Shift+Tab');
-  await expect(cancel).toBeFocused();
-  await settledScrollTop(dialog);
-  expect(await reachable(cancel), 'Shift+Tab: Cancel in reach').toBe(true);
+  // The panel at its top, the title's whole box inside the panel, and the focused button in reach.
+  const atTop = async (step, focused) => {
+    const scrollTop = await settledScrollTop(dialog);
+    const shown = await dialog.evaluate((panel) => {
+      const view = panel.getBoundingClientRect();
+      const title = panel.querySelector('h2').getBoundingClientRect();
+      return { titleTop: title.top - view.top, titleBottom: title.bottom - view.top, height: view.height };
+    });
+    expect(scrollTop, `${step}: the panel at its top: ${JSON.stringify(shown)}`).toBe(0);
+    expect(shown.titleTop, `${step}: the title's top in the panel`).toBeGreaterThanOrEqual(0);
+    expect(shown.titleBottom, `${step}: the title's bottom in the panel`).toBeLessThanOrEqual(shown.height);
+    expect(await reachable(focused), `${step}: the focused button in reach`).toBe(true);
+  };
+  await atTop('at open', cancel);
+  // Cancel and the answer are the dialog's only Tab stops: Tab and Shift+Tab move between them, then wrap at the ends.
+  for (const [step, key, focused] of [['Tab', 'Tab', answer], ['Shift+Tab', 'Shift+Tab', cancel],
+    ['Shift+Tab from the first stop', 'Shift+Tab', answer], ['Tab from the last stop', 'Tab', cancel]]) {
+    await page.keyboard.press(key);
+    await expect(focused, step).toBeFocused();
+    await atTop(step, focused);
+  }
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 });

@@ -47,8 +47,10 @@ test('Tab and Shift+Tab in Rename Session reach the title field and never leave 
 // The trap on a dialog with every kind of stop: a heading that takes focus but
 // is no stop, a radio group with a checked radio (one stop), a text field, a
 // closed details (its summary is a stop, the button inside it is not drawn), a
-// hidden button and a hidden input (no stops), the last button, and a radio
-// group with none checked (Tab enters it at its first radio, Shift+Tab at its last).
+// hidden button, a hidden input and a visibility:hidden button (no stops), the
+// last button, and a radio group with none checked (Tab enters it at its first
+// radio, Shift+Tab at its last). Since OV-4697 the trap moves every Tab, so
+// each of these is visited by the trap, not only the two ends.
 test('the dialog focus trap stops at every drawn control, a radio group once, and wraps at both ends', async ({ page }) => {
   test.setTimeout(180_000);
   await openApp(page);
@@ -66,6 +68,7 @@ test('the dialog focus trap stops at every drawn control, a radio group once, an
         <input type="hidden" data-stop="hidden-input">
         <button type="button" disabled data-stop="disabled">Disabled</button>
         <button type="button" tabindex="-1" data-stop="out-of-order">Out of order</button>
+        <button type="button" style="visibility: hidden" data-stop="invisible">Invisible</button>
         <button type="button" data-stop="last">Last</button>
         <input type="radio" name="fixture-end" data-stop="end-a">
         <input type="radio" name="fixture-end" data-stop="end-b">
