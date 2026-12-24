@@ -1756,6 +1756,28 @@ const withoutArtifactCandidate = (outcome) => {
   return /** @type {T} */ (publicOutcome);
 };
 
+// A Generate whose History finalization failed puts back the Result shown
+// before it, after the ready receipt of the shown candidate no longer holds,
+// and says what is shown now: the earlier Result, or none.
+/**
+ * @param {HistoryArtifactHandle} beforeHandle
+ * @param {RunAnalysisPreviewRuntime} previewRuntime
+ * @param {(handle: HistoryArtifactHandle) => unknown} restoreArtifact
+ * @returns {Promise<'restored' | 'no-result'>}
+ */
+const restoreBeforeGenerateFinalization = async (beforeHandle, previewRuntime, restoreArtifact) => {
+  const activeReceipt = previewRuntime.getActiveRuntime?.()?.readyReceipt || null;
+  if (activeReceipt) previewRuntime.invalidateReadyReceipt(activeReceipt, 'History finalization failed.');
+  recordSessionLifecycleEvent('artifact.rollback-started', { phase: 'history-finalization' });
+  await previewRuntime.restorePreviousSelectedResult({
+    handle: beforeHandle,
+    phase: 'history-finalization-rollback',
+    restore: () => restoreArtifact(beforeHandle)
+  });
+  recordSessionLifecycleEvent('artifact.rollback-completed', { phase: 'history-finalization' });
+  return beforeHandle.ownerSet.results.length ? 'restored' : 'no-result';
+};
+
 /**
  * Prepares the rule matches of the features a render admits, rows of the request it rendered (`canonical`); false
  * when the run went stale meanwhile.
@@ -6047,25 +6069,8 @@ export const createRunAnalysis = ({
               onCheckpointCapture: onGeneratedArtifactCheckpointCapture,
               restoreAppliedArtifact: async (beforeHandle) => {
                 historyRecovery = 'restore-failed';
-                const activeReceipt = previewRuntime.getActiveRuntime?.()?.readyReceipt || null;
-                if (activeReceipt) {
-                  previewRuntime.invalidateReadyReceipt(
-                    activeReceipt,
-                    'History finalization failed.'
-                  );
-                }
-                recordSessionLifecycleEvent('artifact.rollback-started', {
-                  phase: 'history-finalization'
-                });
-                await previewRuntime.restorePreviousSelectedResult({
-                  handle: beforeHandle,
-                  phase: 'history-finalization-rollback',
-                  restore: () => generatedArtifactTransactionOwner.restore(beforeHandle)
-                });
-                recordSessionLifecycleEvent('artifact.rollback-completed', {
-                  phase: 'history-finalization'
-                });
-                historyRecovery = beforeHandle.ownerSet.results.length ? 'restored' : 'no-result';
+                historyRecovery = await restoreBeforeGenerateFinalization(beforeHandle, previewRuntime,
+                  generatedArtifactTransactionOwner.restore);
               }
             }
           )
