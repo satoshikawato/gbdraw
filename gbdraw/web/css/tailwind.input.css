@@ -104,11 +104,12 @@
     /* After .form-input: its padding would clip the compact fields. */
     .form-input-compact { font-size: max(10px, var(--ui-text-floor, 0px)); padding: 0.2rem 0.5rem; line-height: 1.2; height: 1.5rem; }
     /* A select of a set height takes no padding above or below its option. Chromium gives a select's option a line of
-       height `normal` (19 px for a 14 px option, 17 px for a 12 px or a Thai one) whatever its line-height, centres it
-       in the select's content box, and cuts it at that box's bottom where the box is lower: 0.2rem above and below
-       left 15.6 px of a 24 px select, which cut the descender of "px" (OV-4619). Without them the line has the box's
-       22 px, centred, and an option that fitted before sits where it did. This rule outranks a padding utility on the select (`py-1`). The
-       Circular measure controls' own rule does the same (index.html). */
+       height `normal` (19 px for a 14 px option, 17 px for a 12 px or a Thai one) whatever its line-height, centres
+       that line in the select's content box where it fits, and else draws it from the box's top and cuts it at the
+       box's bottom: 0.2rem above and below left 15.6 px of a 24 px select, which cut the descender of "px" (OV-4619).
+       Without them the line has the box's 22 px, centred, and an option that fitted before sits where it did. This
+       rule outranks a padding utility on the select (`py-1`). The Circular measure controls' own rule does the same
+       (index.html). */
     select.form-input-compact { padding-top: 0; padding-bottom: 0; }
     /* A field at least as wide as its hint, a select at least as wide as its shown option: a hidden copy of the hint
        or option, with the field's own classes (so its padding, border and font), shares the field's grid cell and sets
