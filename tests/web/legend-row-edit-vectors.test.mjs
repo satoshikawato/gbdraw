@@ -160,7 +160,7 @@ for (const vector of VECTORS.cases) {
 }
 
 // OV-4651 (D-73): a type key's Legend color and stroke land where its name lands (`apply_legend_row_edits` step 1,
-// `renamedLegendRows`): its own row; else, while the Result has no row of the type's key (a captioned rule draws
+// `typeEditRowKey` and `landedLegendEdits`): its own row; else, while the Result has no row of the type's key (a captioned rule draws
 // some of its features), the type's "other" row, unless an edit of the same kind names that row. Python draws no
 // Legend color or stroke, so the rule is the executor's alone; the names of the same Results are the vectors'.
 test('OV-4651: a type key\'s Legend color and stroke land on its "other" row while the Result has no row of the type', () => {
