@@ -4,9 +4,17 @@ import { createFeatureRuleActions } from '../../gbdraw/web/js/app/feature-editor
 import { loadPageVue } from './helpers/vue-runtime.mjs';
 import { withDrawings } from './helpers/drawing-state.mjs';
 import { createRulePreparation } from '../../gbdraw/web/js/app/rule-matching.js';
-import { catalogRulesOver } from './helpers/python-evaluator.mjs';
+import { serializeLabelWhitelistRules } from '../../gbdraw/web/js/services/file-imports.js';
+import { catalogRulesOver, evaluatePython } from './helpers/python-evaluator.mjs';
 
 const { ref, computed, reactive } = loadPageVue();
+
+// The rule preparation's Label whitelist check over no rows, answered by Python as the Worker answers; `sent`
+// records each payload.
+const whitelistCheck = (state, sent = []) => createRulePreparation({
+  state, committedRequest: () => null, synthesize: async () => { throw new Error('not asked'); },
+  evaluate: async (payload) => { sent.push(payload); return catalogRulesOver(() => [], { webErrors: true })(payload); }
+}).checkWhitelist;
 
 // OV-4622: a Label whitelist row typed or edited in the editor is read by
 // Python (the rule preparation's `checkWhitelist`: `evaluateCatalogRules`, kind
@@ -22,10 +30,7 @@ test('the Label whitelist editor asks Python and shows its refusal with the tabl
   });
   const actions = createFeatureRuleActions({
     state, ref, computed, isRuleInputCurrent: () => true, projectPaletteAndRules: () => true,
-    checkWhitelist: createRulePreparation({
-      state, committedRequest: () => null, synthesize: async () => { throw new Error('not asked'); },
-      evaluate: async (payload) => { sent.push(payload); return catalogRulesOver(() => [], { webErrors: true })(payload); }
-    }).checkWhitelist
+    checkWhitelist: whitelistCheck(state, sent)
   });
   await actions.setWhitelistRuleField(state.manualWhitelist[1], 'key', '(?<g>trn)');
   assert.equal(state.manualWhitelist[1].key, '(?<g>trn)', 'the typed row stays');
@@ -41,4 +46,40 @@ test('the Label whitelist editor asks Python and shows its refusal with the tabl
   assert.equal(state.errorLog.value?.context?.row, 1);
   await actions.removeWhitelistRule(0);
   assert.equal(state.errorLog.value, null, 'removing the refused row clears the refusal');
+});
+
+// Review r3 F1: the editor check and Generate name the same row, the row the
+// table shows. Generate writes the table with `serializeLabelWhitelistRules`,
+// which leaves out a row without a type or qualifier; Python numbers the lines
+// of that file (`read_filter_list_file`, then `_build_whitelist_map` as the
+// render does), so a row left out must keep its line.
+test('the Label whitelist editor check and Generate name the same table row', async () => {
+  const state = withDrawings({
+    manualWhitelist: reactive([{ feat: '', qual: 'product', key: 'x' }, { feat: 'CDS', qual: 'product', key: 'dnaA' }]),
+    errorLog: ref(null),
+    extractedFeatures: ref([]), manualSpecificRules: [], featureColorOverrides: {}, results: ref([]), svgResultIdentity: ref('')
+  });
+  const actions = createFeatureRuleActions({
+    state, ref, computed, isRuleInputCurrent: () => true, projectPaletteAndRules: () => true,
+    checkWhitelist: whitelistCheck(state)
+  });
+  await actions.setWhitelistRuleField(state.manualWhitelist[1], 'key', '(');
+  assert.equal(state.errorLog.value?.context?.row, 2, 'the editor names the row the table shows');
+  const generated = JSON.parse(await evaluatePython(`
+import json, os, tempfile
+from gbdraw.labels.filtering import _build_whitelist_map, read_filter_list_file
+from gbdraw.web_support.error_adapter import serialize_web_error
+handle, path = tempfile.mkstemp(suffix='.tsv')
+with os.fdopen(handle, 'w', encoding='utf-8') as out:
+    out.write(payload)
+try:
+    _build_whitelist_map(read_filter_list_file(path))
+    result = json.dumps(None)
+except Exception as exc:
+    result = json.dumps(serialize_web_error(exc, operation='evaluateRules', stage='rule-validation'))
+`, serializeLabelWhitelistRules(state.manualWhitelist)));
+  assert.equal(generated?.context?.row, 2, 'Generate names the same row');
+  // A row left out after the last row Generate reads adds no line.
+  state.manualWhitelist.push({ feat: 'CDS', qual: '', key: 'y' });
+  assert.equal(serializeLabelWhitelistRules(state.manualWhitelist), '\nCDS\tproduct\t(\n');
 });

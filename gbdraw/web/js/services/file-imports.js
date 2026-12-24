@@ -224,14 +224,18 @@ export const serializeSpecificRules = (rules) => {
   return rows.length > 0 ? `${rows.join('\n')}\n` : '';
 };
 
+// A row without a type or qualifier names no rule and is left out, but keeps
+// its line as a blank line, which Python skips and counts: file line N is
+// table row N, so Generate's refusal names the row the editor check names
+// (`createWhitelistEdit`). Rows left out after the last kept row add no line.
 /** @param {ReadonlyArray<EditorTableRow | null | undefined> | null | undefined} rules */
 export const serializeLabelWhitelistRules = (rules) => {
-  const rows = (Array.isArray(rules) ? rules : [])
+  const lines = (Array.isArray(rules) ? rules : [])
     .map((rule) => [rule?.feat, rule?.qual, rule?.key].map(normalizeTsvCell))
-    .filter(([feat, qual]) => feat && qual)
-    .map((fields) => fields.join('\t'));
+    .map((fields) => (fields[0] && fields[1] ? fields.join('\t') : ''));
+  const end = lines.findLastIndex(Boolean) + 1;
 
-  return rows.length > 0 ? `${rows.join('\n')}\n` : '';
+  return end > 0 ? `${lines.slice(0, end).join('\n')}\n` : '';
 };
 
 /** @param {ReadonlyArray<EditorTableRow | null | undefined> | null | undefined} rules */

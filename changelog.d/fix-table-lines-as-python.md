@@ -49,8 +49,13 @@
   is refused when you load it in the Web app, naming its line, as the CLI refuses it.
   Before, the Web app took the file and only Generate failed.
 - Fixed: A Specific colors table whose value is a regular expression the CLI cannot read
-  is refused naming the line of the file, in the CLI and when you load it in the Web app;
-  before, neither named a line.
+  is refused naming the line of the file, in the CLI and when you load it in the Web app.
+  Before, the CLI stopped with a Python traceback (`re.PatternError`), and the Web app's
+  refusal named no line. The Python API now raises `ParseError`, a `GbdrawError`, where it
+  raised `re.error`.
+- Fixed: When a Label whitelist row in the Web app has an empty type or qualifier, an
+  error in a later row names the same row at Generate as in the editor, the row the
+  table shows; before, Generate counted only the complete rows.
 - Fixed: In the Web app, an error in a Label override file's regular expression names the
   line of the file, as the CLI does; before, it counted only the rows.
 - Fixed: The Feature visibility rule editor checks a value the CLI cannot read as a
