@@ -2240,6 +2240,17 @@ _REGION_CASES = {
                             (3000, 3300, "photosystem II protein D1", 1)),
                            ((2050, 2070, "A long region label here0", {"label_offset": 0}),
                             (1790, 1810, "A long region label here1", {"label_offset": 12})), 10.0),
+    # Five region labels around 1830-2180 beside the "cytochrome b 2" leader: "A long region label here0" is placed
+    # right of "A long region label here1" in this figure, and back at its own x in the next, on here1's backing.
+    "next_place_from_own_x": (((1300, 1315, "NADH dehydrogenase subunit 4L 0", 1),
+                               (1550, 1565, "NADH dehydrogenase subunit 4L 1", 1), (1925, 1940, "cytochrome b 2", 1),
+                               (2100, 2115, "NADH dehydrogenase subunit 4L 3", 1), (2150, 2165, "tRNA-Ser long name 4", 1),
+                               (3000, 3300, "photosystem II protein D1", 1)),
+                              ((2160, 2180, "A long region label here0", {"label_offset": 24}),
+                               (1830, 1850, "A long region label here1", {"label_offset": 24}),
+                               (1930, 1950, "A long region label here2", {"label_offset": 12}),
+                               (1970, 1990, "Region B with a very long label3", {"label_offset": 36}),
+                               (1980, 2000, "Rc4", {"label_offset": 12})), 10.0),
     # Three region labels around 720-970: the last moves up past the second (backed) and comes to rest within the label
     # spacing of the first, whose request draws it backed in the next figure.
     "past_from_own_x": (((525, 540, "cytochrome b 0", 1), (675, 690, "tRNA-Pro with a long product name 1", 1),
@@ -3025,6 +3036,20 @@ def test_a_region_label_on_leader_lines_is_backed_where_its_backing_meets_only_a
     assert upper[1] > lower[0]
     assert upper[1] <= _text_ink_box(lower_text, parents)[1]
     assert _text_ink_box(upper_text, parents)[3] <= lower[0]
+
+
+def test_a_region_label_request_is_measured_where_the_next_figure_places_it_from_its_own_x() -> None:
+    """A region label's request for room is measured where the next figure places it, from its own x, not at the x
+    this figure gave it. Here "A long region label here0" is placed a few px right of its own x in this figure,
+    beside the unbacked letters of "A long region label here1"; the next figure places it from its own x, where
+    its letters stand on here1's backing. Measured at this figure's x, its request was accepted with no move, the
+    next figure drew it unbacked over that backing and the leader lines of two feature labels, and the figure
+    warned of three overlaps."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("next_place_from_own_x", style=RegionAnnotationStyle())
+    assert messages == [] and label_fit_report(drawing) is None
 
 
 def test_a_move_past_region_labels_places_the_label_along_its_span_from_its_own_x() -> None:
