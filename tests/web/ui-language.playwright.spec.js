@@ -1387,26 +1387,30 @@ test('a choice dialog that names a long name with no break point fits a phone sc
   expect(fits).toEqual({ en: fitting, de: fitting });
 });
 
-// A choice dialog taller than the window (OV-4404): its overlay scrolls, so the panel starts at the top with its title
-// in the window and its last button is reached by scrolling; a short dialog stays centred between the top and bottom.
+// A choice dialog at a phone size in each shipped language: one taller than the window stays inside it and scrolls, with
+// its title and its last button reached (choice-dialog-fits-window.playwright.spec.js pins the fit in English); a short one
+// stays centred between the top and bottom.
 const choiceDialogPlace = (page) => page.evaluate(() => {
-  const overlay = document.querySelector('[data-choice-prompt]');
-  const panel = overlay.querySelector('[role="dialog"]');
-  const title = panel.querySelector('h2').getBoundingClientRect();
+  const panel = document.querySelector('[data-choice-prompt] [role="dialog"]');
   const box = panel.getBoundingClientRect();
-  overlay.scrollTop = overlay.scrollHeight;
-  const buttons = [...panel.querySelectorAll('button')].map((button) => button.getBoundingClientRect());
-  const place = {
-    titleTop: Math.round(title.top),
-    centred: Math.abs(box.top - (window.innerHeight - box.bottom)) <= 1,
-    scrolls: overlay.scrollHeight > overlay.clientHeight,
-    buttonsReached: buttons.every((rect) => rect.top >= 0 && rect.bottom <= window.innerHeight + 0.5)
+  const reached = (element) => {
+    const rect = element.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= window.innerHeight + 0.5;
   };
-  overlay.scrollTop = 0;
+  const title = panel.querySelector('h2');
+  const place = {
+    inWindow: box.top >= 0 && box.bottom <= window.innerHeight + 0.5,
+    centred: Math.abs(box.top - (window.innerHeight - box.bottom)) <= 1,
+    scrolls: panel.scrollHeight > panel.clientHeight
+  };
+  panel.scrollTop = panel.scrollHeight;
+  place.titleReached = reached(title);
+  place.buttonsReached = [...panel.querySelectorAll('button')].every(reached);
+  panel.scrollTop = 0;
   return place;
 });
 
-test('a choice dialog taller than a phone screen starts at its title and scrolls to its buttons; a short one stays centred', async ({ page }) => {
+test('a choice dialog taller than a phone screen stays in the window and scrolls to its buttons; a short one stays centred', async ({ page }) => {
   await openApp(page);
   const places = {};
   for (const tag of ['en', 'de']) {
@@ -1435,13 +1439,13 @@ test('a choice dialog taller than a phone screen starts at its title and scrolls
       await expect(dialog).toBeVisible();
       const place = await choiceDialogPlace(page);
       places[`${tag} ${size}`] = size === 'tall'
-        ? { titleInWindow: place.titleTop >= 0, scrolls: place.scrolls, buttonsReached: place.buttonsReached }
+        ? { inWindow: place.inWindow, scrolls: place.scrolls, titleReached: place.titleReached, buttonsReached: place.buttonsReached }
         : { centred: place.centred, scrolls: place.scrolls };
       await page.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
     }
   }
-  const tall = { titleInWindow: true, scrolls: true, buttonsReached: true };
+  const tall = { inWindow: true, scrolls: true, titleReached: true, buttonsReached: true };
   const short = { centred: true, scrolls: false };
   expect(places).toEqual({ 'en tall': tall, 'en short': short, 'de tall': tall, 'de short': short });
 });
