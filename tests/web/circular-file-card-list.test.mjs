@@ -15,7 +15,7 @@ const Vue = loadPageVue();
 globalThis.window = { Vue };
 const { reactive } = Vue;
 const { createCircularFileCards } = await import('../../gbdraw/web/js/app/circular-file-cards.js');
-const { addFilesZone, fileCardLine } = await import('../../gbdraw/web/js/app/file-card.js');
+const { addFilesZone, fileCardLine, fileCardLineParts, fileNameEnd } = await import('../../gbdraw/web/js/app/file-card.js');
 const { pickedFileCards } = await import('../../gbdraw/web/js/services/input-types.js');
 const { createRecordSelection } = await import('../../gbdraw/web/js/app/record-selection.js');
 
@@ -65,6 +65,27 @@ test('the header line names the files of the slots the input type reads, as Line
   assert.equal(fileCardLine('gff', { gb: null, gff: file('a.gff3'), fasta: null }), 'a.gff3 + no FASTA');
   assert.equal(fileCardLine('gff', { gb: null, gff: file('a.gff3'), fasta: file('a.fasta') }), 'a.gff3 + a.fasta');
   assert.equal(fileCardLine('fasta', { gb: file('a.gb'), gff: null, fasta: null }), 'No file');
+  assert.deepEqual(fileCardLineParts('gff', { gb: null, gff: file('a.gff3'), fasta: file('a.fasta') }), ['a.gff3', 'a.fasta']);
+  assert.deepEqual(fileCardLineParts('gb', { gb: null, gff: null, fasta: null }), ['No file']);
+});
+
+// D-16: a folded header's chip shortens a name's start and keeps its end, the last four characters of the stem and
+// the extension, so names that differ only at their end stay apart.
+test('a file chip keeps the end of each name: the last four characters of the stem and the extension', () => {
+  const split = (name) => { const { start, end } = fileNameEnd(name); return [start, end]; };
+  assert.deepEqual(['BGC0000708.gbk', 'BGC0000709.gbk', 'BGC0000711.gbk'].map(split),
+    [['BGC000', '0708.gbk'], ['BGC000', '0709.gbk'], ['BGC000', '0711.gbk']]);
+  // A gzip file keeps its whole extension; a name without one keeps its last four characters.
+  assert.deepEqual(split('NC_013668.gff3.gz'), ['NC_01', '3668.gff3.gz']);
+  assert.deepEqual(split('contigs_final'), ['contigs_f', 'inal']);
+  // A name no longer than its end has no start; one of characters outside the BMP is split by character.
+  assert.deepEqual(split('a.gb'), ['', 'a.gb']);
+  assert.deepEqual(split('ゲノム𠮷𠮷𠮷𠮷.fasta'), ['ゲノム', '𠮷𠮷𠮷𠮷.fasta']);
+  // Shown side by side, the parts are the name.
+  for (const name of ['BGC0000708.gbk', 'my genome v2.gbk', '.gbk']) {
+    const { start, end } = fileNameEnd(name);
+    assert.equal(start + end, name);
+  }
 });
 
 test('one card per file in drawing order, each with its own records line, folded at first', () => {

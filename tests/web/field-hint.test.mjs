@@ -87,10 +87,14 @@ class FakeInput {
 // 'static' lays it out beside the field (a record order row's label); borders 1 px
 // each and padding 4 px each, as a field's.
 class FakeText {
-  /** @param {string} id @param {string} text @param {number} width @param {string} [position] */
-  constructor(id, text, width, position = 'absolute') {
+  /**
+   * @param {string} id @param {string} text @param {number} width @param {string} [position]
+   * @param {string} [whole] The whole text it names in its `data-cut-text` when it shows only the start.
+   */
+  constructor(id, text, width, position = 'absolute', whole = '') {
     this.id = id;
     this.textContent = text;
+    this.whole = whole;
     this.width = width;
     this.position = position;
     this.shown = true;
@@ -98,6 +102,8 @@ class FakeText {
     this.parentElement = null;
   }
   matches(selector) { return selector.split(',').map((part) => part.trim()).includes('[data-cut-text]'); }
+  /** @param {string} name */
+  getAttribute(name) { return name === 'data-cut-text' ? this.whole : null; }
   contains(node) { return node === this; }
   get isConnected() { return true; }
   getClientRects() { return this.shown ? [{}] : []; }
@@ -785,6 +791,24 @@ test('a control out of the Tab order shows its cut text on keyboard focus; a dia
   focusIn(dialog);
   assert.equal(appended.length, before + 1, 'a dialog that takes the focus shows no tooltip');
   focusOut(dialog);
+});
+
+test("a text that shows only a name's start, its end whole beside it, shows the whole name while the start is cut", () => {
+  // A folded File header's chip (D-16): "BGC000" shows (30 px) of "BGC0000708.gbk", "0708.gbk" beside it.
+  const start = new FakeText('file-chip-start', 'BGC000', 30, 'static', 'BGC0000708.gbk');
+  const focusIn = (target) => listener('focusin')(/** @type {Event} */ (/** @type {unknown} */ ({ target })));
+  const focusOut = (target) => listener('focusout')(/** @type {Event} */ (/** @type {unknown} */ ({ target })));
+  const header = new FakeFocusTarget('button', start);
+  const before = appended.length;
+  focusIn(header);
+  assert.equal(appended.length, before + 1, 'the start is cut: the tooltip shows');
+  assert.equal(appended[appended.length - 1].textContent, 'BGC0000708.gbk');
+  focusOut(header);
+  // Room 100 - 2 - 8 = 90 px for the 30 px start: the name shows whole, and no tooltip shows.
+  start.width = 100;
+  focusIn(header);
+  assert.equal(appended.length, before + 1, 'the whole name shows: no tooltip');
+  focusOut(header);
 });
 
 // Every field whose hint is its automatic value (`autoValueText(...)` in index.html) takes its hint's width

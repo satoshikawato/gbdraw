@@ -866,7 +866,7 @@ export const createAppSetup = () => {
 
   const {
     linearSourceGroups, linearSourceRemovalDialog, linearSourceRemovalReturnFocus, linearSourceRemovalTarget,
-    linearSourceRemovalCanDelete, linearSourceRemovable, linearSourceFileName, linearCardFileLine, shownInputComplete,
+    linearSourceRemovalCanDelete, linearSourceRemovable, linearSourceFileName, linearCardLineParts, shownInputComplete,
     linearCardHoldsInput, isLinearSourceFolded, syncLinearSourceFold, linearSourceRemovalTargetName
   } = createLinearFileCards({ shownDrawingOfMode, shownLinearSeqs, linearFoldedSources });
   const {
@@ -3833,7 +3833,7 @@ export const createAppSetup = () => {
     files: drawingMember('files'),
     circularRecordList: drawingMember('circularRecordList'),
     linearSourceGroups,
-    linearCardFileLine,
+    linearCardLineParts,
     linearCardHoldsInput,
     isLinearSourceFolded,
     syncLinearSourceFold,

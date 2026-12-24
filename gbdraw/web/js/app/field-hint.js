@@ -380,7 +380,10 @@ export const hintWidth = {
 /**
  * The text an element shows and its width: a field's hint while it is shown
  * (no value), a select's shown option, or an element's text (with its icons,
- * as laid out); null when it shows none.
+ * as laid out); null when it shows none. An element that shows only the start
+ * of a text, whose end shows whole beside it (a file chip's name, D-16), names
+ * the whole text in its `data-cut-text`: the tooltip shows that text while the
+ * start is cut.
  * @param {Element} element
  * @returns {{ text: string, width: number } | null}
  */
@@ -393,8 +396,9 @@ const shownText = (element) => {
     const text = fieldText(element);
     return text ? { text, width: textWidth(fontsOf(getComputedStyle(element)).canvasFont, text) } : null;
   }
-  const text = (element.textContent ?? '').replace(/\s+/g, ' ').trim();
-  if (!text) return null;
+  const shown = (element.textContent ?? '').replace(/\s+/g, ' ').trim();
+  if (!shown) return null;
+  const text = element.getAttribute('data-cut-text') || shown;
   const range = document.createRange();
   range.selectNodeContents(element);
   return { text, width: range.getBoundingClientRect().width };

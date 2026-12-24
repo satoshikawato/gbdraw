@@ -2785,7 +2785,7 @@
                                 :index="card.index"
                                 :count="circularFileCards.cards.value.length"
                                 :label="t('Circular input file {n}', { n: card.index + 1 })"
-                                :line="card.line"
+                                :line-parts="card.lineParts"
                                 :ready="card.ready"
                                 :failed="card.failed"
                                 :folded="circularFileCards.isFolded(card.uid)"
@@ -3173,7 +3173,7 @@
                                 :index="sourceIndex"
                                 :count="linearSourceGroups.length"
                                 :label="t('Linear input file {n}', { n: sourceIndex + 1 })"
-                                :line="linearCardFileLine(source)"
+                                :line-parts="linearCardLineParts(source)"
                                 :ready="linearCardHoldsInput(source)"
                                 :failed="linearSourceInspectionFailed(source)"
                                 :folded="isLinearSourceFolded(source)"
@@ -10748,16 +10748,23 @@
 <script type="text/x-template" id="file-card-template">
     <section v-bind="dataOf('card')" class="file-card min-w-0 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm" :aria-label="label">
     <details class="file-card-fold min-w-0" v-bind="dataOf('fold')" :open="!folded" @toggle="$emit('fold', !$event.currentTarget.open)">
-        <summary class="min-w-0 text-[10px] font-semibold text-slate-500" :aria-label="t('File {n}: {line}', { n: index + 1, line })" :aria-describedby="describedIds()">
+        <summary class="min-w-0 text-[10px] font-semibold text-slate-500" :aria-label="t('File {n}: {line}', { n: index + 1, line: lineText() })" :aria-describedby="describedIds()">
             <span class="shrink-0">{{ t('File {n}', { n: index + 1 }) }}</span>
             <span class="file-card-fold-line">
                 <span class="file-card-fold-names">
-                    <!-- The ready look only when every slot the card shows holds a file. -->
+                    <!-- The ready look only when every slot the card shows holds a file. Each name's start shortens
+                         and its end shows whole (D-16); the start's data-cut-text gives the tooltip the whole name. -->
                     <span v-if="ready" class="file-card-chip" :class="{ failed }">
                         <i :class="failed ? 'ph ph-warning-circle' : 'ph ph-check-circle'" aria-hidden="true"></i>
-                        <span class="truncate" data-cut-text>{{ line }}</span>
+                        <span class="file-card-chip-names">
+                            <template v-for="(chip, chipIndex) in chipNames()" :key="chipIndex">
+                                <span v-if="chipIndex">{{ ' + ' }}</span>
+                                <span v-if="chip.start" class="file-card-chip-start" :data-cut-text="chip.name">{{ chip.start }}</span>
+                                <span data-file-name-end>{{ chip.end }}</span>
+                            </template>
+                        </span>
                     </span>
-                    <span v-else class="truncate font-normal" data-cut-text>{{ line }}</span>
+                    <span v-else class="truncate font-normal" data-cut-text>{{ lineText() }}</span>
                 </span>
                 <span v-if="failed" :id="failedId()" class="sr-only">{{ t('This file could not be read.') }}</span>
                 <slot name="status"></slot>

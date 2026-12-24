@@ -81,18 +81,53 @@ export const fileCardFilesName = (slots, index) => {
 };
 
 /**
- * What a File card's header line says of the slots its input type shows: each
- * file's name, "no FASTA" for a slot still empty, "No file" for none.
+ * The parts of a File card's header line, for the slots its input type shows:
+ * each file's name, "no FASTA" for a slot still empty; "No file" alone for
+ * none. The header shows them joined (`fileCardLineText`), and a card whose
+ * slots all hold a file shows each name in its file chip (`fileNameEnd`).
  * @param {string} inputType
  * @param {Readonly<Partial<Record<InputSlot, { name?: string } | null>>>} slots
+ * @returns {string[]}
  */
-export const fileCardLine = (inputType, slots) => {
+export const fileCardLineParts = (inputType, slots) => {
   const fields = linearCardFileFields(inputType);
-  if (!fields.some((field) => slots[field])) return t('No file');
+  if (!fields.some((field) => slots[field])) return [t('No file')];
   return fields.map((field) => {
     const file = slots[field];
     return file ? chosenFileName(file) : t('no {file}', { file: FILE_SLOT_NAMES[field] });
-  }).join(' + ');
+  });
+};
+
+/** @param {readonly string[]} parts A header line's parts (`fileCardLineParts`). @returns {string} the line */
+export const fileCardLineText = (parts) => parts.join(' + ');
+
+/**
+ * What a File card's header line says of the slots its input type shows (`fileCardLineParts`), as one text.
+ * @param {string} inputType
+ * @param {Readonly<Partial<Record<InputSlot, { name?: string } | null>>>} slots
+ */
+export const fileCardLine = (inputType, slots) => fileCardLineText(fileCardLineParts(inputType, slots));
+
+/**
+ * A file name as a folded header's file chip shows it (D-16): the start, which
+ * shortens with an ellipsis where the chip has no room for the whole name, and
+ * the end, which always shows whole, so Files whose names differ only at their
+ * end ("BGC0000708.gbk", "BGC0000709.gbk") stay apart. Shown side by side they
+ * are the name; the header's accessible name and tooltip give it whole.
+ * @typedef {object} FileNameEnd
+ * @property {string} start The name before its end; '' for a name no longer than its end.
+ * @property {string} end The last `NAME_END_STEM_LENGTH` characters of the stem and the extension ("0708.gbk").
+ */
+const NAME_END_STEM_LENGTH = 4;
+// The extension: the last dot part of up to ten characters, with a ".gz" after it ("BGC0000708.gbk.gz").
+const NAME_EXTENSION = /\.[^.\s]{1,10}(?:\.gz)?$/i;
+/** @param {string} name @returns {FileNameEnd} */
+export const fileNameEnd = (name) => {
+  const extension = NAME_EXTENSION.exec(name)?.[0] ?? '';
+  // By code point, so a character outside the Basic Multilingual Plane is never split.
+  const stem = Array.from(name.slice(0, name.length - extension.length));
+  const cut = Math.max(0, stem.length - NAME_END_STEM_LENGTH);
+  return { start: stem.slice(0, cut).join(''), end: stem.slice(cut).join('') + extension };
 };
 
 /**
@@ -120,8 +155,9 @@ export const fileCardNeedLine = (inputType, slots, index) => {
  * @property {number} index Its 0-based place in the list.
  * @property {number} count The cards in the list; a card of a list of one has no moves.
  * @property {string} label The card's accessible name.
- * @property {string} line The header line (`fileCardLine`).
- * @property {boolean} ready Every slot the card shows holds a file: the line shows as the file chip.
+ * @property {readonly string[]} lineParts The header line's parts (`fileCardLineParts`).
+ * @property {boolean} ready Every slot the card shows holds a file: the line shows as the file chip, each name by
+ *   `fileNameEnd`.
  * @property {boolean} failed The card's file could not be read.
  * @property {boolean} folded
  * @property {boolean} disabled A session operation holds the inputs.
@@ -140,7 +176,7 @@ export const FileCard = {
     index: { type: Number, required: true },
     count: { type: Number, required: true },
     label: { type: String, required: true },
-    line: { type: String, required: true },
+    lineParts: { type: Array, required: true },
     ready: Boolean,
     failed: Boolean,
     folded: Boolean,
@@ -160,6 +196,8 @@ export const FileCard = {
     const failedId = () => `${props.mode}-file-failed-${props.uid}`;
     return {
       failedId,
+      lineText: () => fileCardLineText(props.lineParts),
+      chipNames: () => props.lineParts.map((name) => ({ name, ...fileNameEnd(name) })),
       /** @param {string} part */
       dataOf: (part) => ({ [`data-${props.mode}-source-${part}`]: props.uid }),
       describedIds: () => [props.failed && failedId(), props.describedby].filter(Boolean).join(' ') || null
