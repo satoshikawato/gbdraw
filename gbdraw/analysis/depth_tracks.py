@@ -27,7 +27,7 @@ from gbdraw.analysis.depth import (
 from gbdraw.configurators import DepthConfigurator
 from gbdraw.core.numeric import ascii_float
 from gbdraw.exceptions import GbdrawError, ValidationError
-from gbdraw.io.colors import check_user_color
+from gbdraw.io.colors import browser_color_spelling, check_user_color
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.record_transform import bind_record_transforms
 from gbdraw.layout.series_style import (
@@ -645,13 +645,14 @@ def representative_depth_tracks(
 
 
 def _checked_series_color(color: str, field: str) -> str:
-    # Every depth track color (CLI, options, Session, slot) is checked here.
+    # Every depth track color (CLI, options, Session, slot) is checked here; one only CairoSVG reads as written
+    # gets a spelling a browser draws too.
     check_user_color(
         color,
         where="for a depth track",
         diagnostic={"code": "INPUT_INVALID", "field": field, "reason": "COLOR"},
     )
-    return str(color)
+    return browser_color_spelling(str(color))
 
 
 def clone_depth_config(

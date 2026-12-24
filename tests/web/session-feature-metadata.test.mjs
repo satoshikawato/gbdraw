@@ -29,7 +29,8 @@ await copyModule('gbdraw/web/js/services/feature-metadata-extraction.js', 'servi
 // lengths through one-circle-layout.js.
 for (const name of ['services/record-options.js', 'services/genbank-header.js', 'services/record-draw-selection.js', 'utils/download-names.js',
   'services/drawing/feature-edits.js', 'services/drawing/paint.js', 'services/drawing/slice-handle.js', 'utils/reactivity.js',
-  'services/one-circle-layout.js', 'mode-profiles.js', 'web-ux-profile.js', 'utils/optional-positive-number.js']) {
+  'services/one-circle-layout.js', 'mode-profiles.js', 'web-ux-profile.js', 'utils/optional-positive-number.js',
+  'utils/python-spaces.js']) {
   await copyModule(`gbdraw/web/js/${name}`, name);
 }
 await copyModule('gbdraw/web/js/services/input-types.js', 'services/input-types.js');

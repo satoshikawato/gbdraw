@@ -187,7 +187,9 @@ from gbdraw.io.colors import (
     COLOR_TABLE_COLOR_FORMS,
     check_user_color,
     is_color_table_color,
+    browser_color_spelling,
     merge_default_colors,
+    named_color_hex,
     read_default_color_overrides,
     read_color_table,
 )
@@ -1796,12 +1798,14 @@ def _scale_circular_cfg(cfg: GbdrawConfig, *, scale: float) -> GbdrawConfig:
     return replace(cfg, canvas=scaled_canvas)
 
 
-def _check_default_colors(table: DataFrame) -> None:
-    """Check every color of the default colors once, whether it came from a file or a DataFrame.
+def _check_default_colors(table: DataFrame | None) -> None:
+    """Check every color of the default colors a user gave once, whether it came from a file or a DataFrame.
 
-    They are named by feature type (their rows merge the palette with the user's file).
+    They are named by feature type.
     """
 
+    if table is None:
+        return
     for feature_type, color in zip(table["feature_type"], table["color"]):
         check_user_color(
             color,
@@ -1843,18 +1847,33 @@ def resolve_default_colors(
 ) -> tuple[DataFrame, dict[str, str]]:
     """Return the default-color table and its map.
 
-    A given table is used as it is; otherwise the packaged palette with the
-    override rows applied. The ``default_colors`` render stage owns this, so
+    A given table, otherwise the packaged palette with the override rows
+    applied, with one row per feature type: a repeated feature type takes its
+    last row in every mode, as the Web import keeps it (``resolve_feature_inputs``
+    checks every row before). The ``default_colors`` render stage owns this, so
     the table's key names the overrides, the palette and ``load_comparison``.
     """
 
     if default_colors is None:
-        default_colors = merge_default_colors(
-            overrides,
-            palette=palette or "default",
-            load_comparison=load_comparison,
-        )
+        default_colors = merge_default_colors(overrides, palette=palette or "default")
+    default_colors = default_colors.drop_duplicates("feature_type", keep="last")
+    default_colors = default_colors.assign(
+        color=default_colors["color"].map(lambda color: _drawn_default_color(color, load_comparison=load_comparison))
+    )
     return default_colors, build_default_color_map(default_colors)
+
+
+def _drawn_default_color(color: object, *, load_comparison: bool) -> object:
+    """A default color as gbdraw draws it, for every default colors table (a file, overrides, or a table of the
+    Python API): the spelling a browser draws (``browser_color_spelling``) and, with a comparison, a color name's hex
+    code, which a comparison gradient reads (``interpolate_default_colors`` names any other gradient color that is no
+    hex code by its feature type). The check refuses a value that is no string.
+    """
+
+    if not isinstance(color, str):
+        return color
+    spelled = browser_color_spelling(color)
+    return (named_color_hex(spelled) if load_comparison else None) or spelled
 
 
 def resolve_feature_inputs(
@@ -1873,6 +1892,9 @@ def resolve_feature_inputs(
     visibility rules from the visibility table. Errors come in that order.
     """
 
+    # Every row a user gave, before a repeated feature type keeps its last row; the
+    # packaged palettes pass (tests/test_user_colors.py).
+    _check_default_colors(default_colors if default_colors is not None else default_color_overrides)
     default_colors, default_color_map = render_stage(
         "default_colors",
         resolve_default_colors,
@@ -1882,7 +1904,6 @@ def resolve_feature_inputs(
         load_comparison_colors,
     )
     _check_color_table_colors(color_table)
-    _check_default_colors(default_colors)
     specific_color_rules = render_stage("color_rules", build_specific_color_rules, color_table)
     return ResolvedFeatureInputs(
         color_table=color_table,

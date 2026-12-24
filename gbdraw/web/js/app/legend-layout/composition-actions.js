@@ -1,5 +1,6 @@
 // @ts-check
 import {
+  decodeAttributeText,
   prependTranslate,
   readLeadingTranslate,
   replaceLeadingTranslate
@@ -637,15 +638,6 @@ export const normalizeStoredLegendSide = (svg, mode, load = { repairs: null, pat
 };
 
 const STORED_METADATA_ATTRIBUTE = new RegExp(`\\s${COMPOSITION_METADATA_ATTRIBUTE}=(["'])(.*?)\\1`, 's');
-/** @type {Record<string, string>} */
-const XML_ENTITIES = { quot: '"', apos: "'", amp: '&', lt: '<', gt: '>' };
-/** @param {string} text An attribute value as written in XML. */
-const decodeAttributeText = (text) => text.replace(
-  /&(?:#x([0-9a-f]+)|#([0-9]+)|(quot|apos|amp|lt|gt));/gi,
-  (_entity, hex, decimal, name) => (hex !== undefined
-    ? String.fromCodePoint(parseInt(hex, 16))
-    : decimal !== undefined ? String.fromCodePoint(Number(decimal)) : XML_ENTITIES[name.toLowerCase()])
-);
 
 /**
  * Whether the root tag of a Result's text stores composition metadata whose

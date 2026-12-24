@@ -1042,7 +1042,7 @@ def test_api_linear_gene_specific_rule_uses_default_fallback_for_legend(
     record = next(SeqIO.parse(str(record_path), "genbank"))
 
     config_dict = load_config_toml("gbdraw.data", "config.toml")
-    default_colors = load_default_colors("", palette="default", load_comparison=False)
+    default_colors = load_default_colors("", palette="default")
     color_table = pd.DataFrame(
         [["gene", "gene", "^TRNF$", "#b56576", "TRNF gene"]],
         columns=["feature_type", "qualifier_key", "value", "color", "caption"],
@@ -1078,7 +1078,7 @@ def test_api_linear_minimal(examples_dir: Path, tmp_path: Path) -> None:
     records = load_gbks(gbk_files)
 
     config_dict = load_config_toml("gbdraw.data", "config.toml")
-    default_colors = load_default_colors("", palette="default", load_comparison=False)
+    default_colors = load_default_colors("", palette="default")
     color_table = read_color_table("")
 
     output_prefix = tmp_path / "api_linear_minimal"

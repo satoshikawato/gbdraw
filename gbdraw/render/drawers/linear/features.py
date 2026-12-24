@@ -31,7 +31,6 @@ class FeatureDrawer:
     """
 
     def __init__(self, feature_config: FeatureDrawingConfigurator) -> None:
-        self.default_feature_color: str = feature_config.block_fill_color
         self.default_stroke_color: str = feature_config.block_stroke_color
         self.default_stroke_width: float = feature_config.block_stroke_width
         self.intron_stroke_color: str = feature_config.line_stroke_color

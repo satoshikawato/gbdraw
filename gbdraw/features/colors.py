@@ -9,6 +9,7 @@ from Bio.SeqFeature import SeqFeature
 
 from gbdraw.core.color import normalize_hex_color
 from gbdraw.exceptions import ValidationError
+from gbdraw.io.colors import browser_color_spelling
 
 from .ids import compute_feature_hash as compute_feature_hash
 from .selector_values import (
@@ -24,7 +25,8 @@ def build_specific_color_rules(color_table: Optional[DataFrame]) -> dict[str, di
 
     Each rule is ``(pattern, color, caption)``; patterns match case-insensitively. Rules are keyed by the
     folded qualifier key (``fold_qualifier_key``), so a key matches in any letter case and with spaces around it;
-    the table keeps the key as written.
+    the table keeps the key as written. A color only CairoSVG reads as written gets a spelling a browser draws too
+    (``browser_color_spelling``).
     """
 
     rows: dict[str, dict[str, list[tuple[re.Pattern[str], str, str]]]] = {}
@@ -35,7 +37,7 @@ def build_specific_color_rules(color_table: Optional[DataFrame]) -> dict[str, di
             rule_list = qualifier_rules.setdefault(fold_qualifier_key(row.qualifier_key), [])
             # Include caption for legend tracking
             caption = getattr(row, 'caption', '') or ''
-            rule_list.append((pattern, row.color, caption))
+            rule_list.append((pattern, browser_color_spelling(row.color), caption))
     return {
         feature_type: {key: ColorRuleList(rule_list) for key, rule_list in qualifier_rules.items()}
         for feature_type, qualifier_rules in rows.items()

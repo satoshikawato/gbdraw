@@ -30,7 +30,7 @@ import { CIRCULAR_SOURCE_UID } from './drawing/inputs.js';
 import { legendEntryKey } from './drawing/paint.js';
 import { withoutUnarrangedEntries } from './linear-record-layout.js';
 import { isCliRecordKey, recordSelectorNumber } from './record-draw-selection.js';
-import { normalizeDefaultColor } from '../utils/color-utils.js';
+import { readCommittedPaint } from '../utils/color-utils.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { normalizeLegendColorOverrides, normalizeStrokeOverrideMap } from './style-overrides.js';
 /** @import { LegendEditsUnread } from './style-overrides.js' */
@@ -72,7 +72,7 @@ const session46LegendRows = (legend) => {
       if (!isObject(entry)) return [];
       const row = /** @type {{ caption?: unknown, originalCaption?: unknown, color?: unknown, dormant?: unknown }} */ (entry);
       const caption = String(row.caption || '').trim();
-      if (!caption || !normalizeDefaultColor(row.color) || captions.has(caption)) return [];
+      if (!caption || !readCommittedPaint(row.color) || captions.has(caption)) return [];
       captions.add(caption);
       return [{ caption, key: legendEntryKey(row), dormant: row.dormant === true }];
     });

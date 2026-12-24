@@ -92,6 +92,24 @@
         }
       ],
       "valid": "CDS\t#54bcf8"
+    },
+    {
+      "name": "Default colors: a U+FEFF around a color, which Python's str.strip keeps",
+      "table": "default-colors",
+      "columns": 2,
+      "text": "CDS\t#54bcf8\t\ntRNA\t\ufeffred\n",
+      "repairedText": "CDS\t#54bcf8\n\n",
+      "repairs": [
+        {
+          "row": 1,
+          "repair": "joined"
+        },
+        {
+          "row": 2,
+          "repair": "invalid"
+        }
+      ],
+      "valid": "CDS\t#54bcf8"
     }
   ]
 }
