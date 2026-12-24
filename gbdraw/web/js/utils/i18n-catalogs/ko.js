@@ -660,7 +660,6 @@ export default Object.freeze({
   "Depth track index {slot}": "트랙 슬롯 {slot}의 깊이 트랙 번호",
   "Depth track settings": "깊이 트랙 설정",
   "Depth track width in {unit}.": "깊이 트랙 너비({unit})입니다.",
-  "Depth tracks for file {n}": "파일 {n}의 깊이 트랙",
   "Depth {n} color": "깊이 {n} 색",
   "Depth {n} height": "깊이 {n} 트랙 높이",
   "Depth {n} large tick": "깊이 {n} 주 눈금",

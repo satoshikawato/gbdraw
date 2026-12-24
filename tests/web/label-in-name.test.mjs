@@ -1,7 +1,8 @@
 // WCAG 2.5.3 label in name (OV-4403, OV-4415, OV-4433, OV-4510, OV-4605): an element named with
 // aria-label or :aria-label keeps the text it shows in that name, so a speech-input user who
 // says what they see reaches it. What it shows is, in this order, the first that exists:
-// - for a button, a link, a summary or an element with such a role: its own text;
+// - for a button, a link, a summary or an element with such a role: its own text, where a
+//   <settings-section-title> shows its section's catalog title;
 // - for a control of a form (an input, a select, a textarea or a component that passes the
 //   name to one): the <label> that wraps it, the one whose `for` names its id, or, for a
 //   control no <label> wraps, the caption just before it: a <label> or an element of a
@@ -26,14 +27,17 @@
 // beside its select). The rule reads both ways: each text it may show is in a t('...') key of
 // the name, or in a static name, and each key of the name holds one of those texts (case and
 // the names of placeholders aside; a closing ellipsis or a closing parenthesis of the shown
-// text need not be said). Text that shows a value (a record name, a <select>'s chosen
+// text need not be said; an '&' is said 'and'). Text that shows a value (a record name, a <select>'s chosen
 // option, a summary's current setting) is not static and not read here; nor are symbols
 // without a word ('<' and '>' of the match buttons). A name built in a module, for an element
 // whose shown text the template binds (the settings rail), is checked by that module's own
-// test. The rule has no exception list.
+// test, and a summary that shows a module's text (the Linear File card's Depth tracks summary)
+// by the second test below. The rule has no exception list.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { loadPageVue } from './helpers/vue-runtime.mjs';
+import { SETTINGS_SECTIONS } from '../../gbdraw/web/js/services/settings-sections.js';
 
 const html = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
 const lineOf = (offset) => html.slice(0, offset).split('\n').length;
@@ -97,6 +101,7 @@ const parse = (src) => {
 };
 
 const KEY = /\bt\('((?:[^'\\]|\\.)*)'/g;
+const SECTION_TITLES = new Map(SETTINGS_SECTIONS.flatMap((section) => (section.title ? [[section.key, section.title]] : [])));
 /** @param {HtmlNode} node */
 const elements = (node) => /** @type {HtmlNode[]} */ (node.children.filter((child) => !('text' in child)));
 /** @param {HtmlNode} node */
@@ -156,6 +161,8 @@ const labelCaptions = (label) => {
       const child = children[index];
       if ('text' in child) { parts.push(...captionParts(child.text)); continue; }
       if (NOT_CAPTION.has(child.tag)) continue;
+      // A section's title (`<settings-section-title section="...">`): the catalog title of that section.
+      if (child.tag === 'settings-section-title') { parts.push([SECTION_TITLES.get(child.attrs.section) ?? assert.fail(`line ${lineOf(child.at)}: no section ${child.attrs.section}`)]); continue; }
       // A short and a long caption of one place (`generate-bar-short`, `generate-bar-long`): a width shows one of them.
       const short = /(?:^|\s)(\S+)-short(?:\s|$)/.exec(child.attrs.class ?? '');
       const long = short && elements(node).find((sibling) => (sibling.attrs.class ?? '').split(/\s+/).includes(`${short[1]}-long`));
@@ -281,7 +288,7 @@ const shownTexts = (node) => {
 
 // A text as the check compares it: case aside, and each placeholder the same ({count} and {n} are both a value).
 /** @param {string} text */
-const comparable = (text) => text.toLowerCase().replace(/\{[^{}]*\}/g, '{}');
+const comparable = (text) => text.toLowerCase().replace(/\{[^{}]*\}/g, '{}').replace(/ & /g, ' and ');
 // A shown text as a name must hold it: without a closing ellipsis ("Choose file…" is said "Choose file") or a closing
 // parenthesis ("Record gap ({unit})"; W3C: parenthetical text may be left out of the name), as `placeholderOf` reads one.
 /** @param {string} caption */
@@ -308,4 +315,45 @@ test('every element named with aria-label or :aria-label keeps each static text 
   }
   assert.ok(pairs > 160, `the scan pairs the captioned controls of index.html (${pairs})`);
   assert.deepEqual(misses, []);
+});
+
+// A summary whose shown text a module computes (OV-4608): the Linear File card's Depth tracks summary shows
+// `linearSourceDepthSummary(source)` ('No depth track attached', '1 depth track attached', '2 depth tracks attached').
+// The template's name and shown text are evaluated as Vue would, with the module's own functions, in each state.
+test('the Linear File card Depth tracks summary keeps the text it shows at the start of its name, in each state', async () => {
+  globalThis.window ??= { Vue: loadPageVue() };
+  const { createDepthTrackPanels } = await import('../../gbdraw/web/js/app/depth-tracks.js');
+  const { t } = await import('../../gbdraw/web/js/utils/i18n.js');
+  const disclosure = all.find((node) => node.tag === 'details' && node.attrs['data-setting'] === 'depth-sources' && ':data-linear-source-depth' in node.attrs);
+  assert.ok(disclosure, 'the Linear File card Depth tracks disclosure');
+  const summary = elements(disclosure).find((child) => child.tag === 'summary');
+  assert.ok(summary, 'its summary');
+  const nameExpression = summary.attrs[':aria-label'];
+  assert.ok(nameExpression, 'the summary is named by :aria-label');
+  const summaryHtml = html.slice(summary.at, html.indexOf('</summary>', summary.at));
+  const shownExpressions = [...summaryHtml.matchAll(/\{\{([\s\S]*?)\}\}/g)].map((match) => match[1].trim());
+  assert.equal(shownExpressions.length, 1, 'the summary shows one computed text');
+  const sequence = { uid: 'seq-1', depth: [] };
+  const drawing = { mode: 'linear', linearSeqs: [sequence], adv: { depth_tracks: [] } };
+  const panels = createDepthTrackPanels({ state: { activeDrawing: () => drawing }, shownDrawingOfMode: (mode) => (mode === 'linear' ? drawing : null) });
+  const source = { uid: 'source-1', records: [{ sequence, index: 0 }] };
+  // eslint-disable-next-line no-new-func -- a template expression, evaluated in the template's scope
+  const evaluate = (expression, scope) => new Function('scope', `with (scope) { return (${expression}); }`)(scope);
+  const scope = { ...panels, t, source, sourceIndex: 0 };
+  const depthFile = (name) => ({ name, size: 1, sourceId: name });
+  for (const [depth, shownText] of [
+    [[], 'No depth track attached'],
+    [[depthFile('a.tsv')], '1 depth track attached'],
+    [[depthFile('a.tsv'), depthFile('b.tsv')], '2 depth tracks attached']
+  ]) {
+    sequence.depth = depth;
+    const shown = String(evaluate(shownExpressions[0], scope));
+    const name = String(evaluate(nameExpression, scope));
+    assert.equal(shown, shownText, 'the shown summary');
+    assert.ok(
+      name.toLowerCase().startsWith(shown.toLowerCase()) && !/[\p{L}\p{N}]/u.test(name.charAt(shown.length)),
+      `line ${lineOf(summary.at)}: the name "${name}" starts with the shown text "${shown}" as whole words`
+    );
+    assert.match(name.slice(shown.length), /\b1\b/, `the name "${name}" says which File after the shown text`);
+  }
 });

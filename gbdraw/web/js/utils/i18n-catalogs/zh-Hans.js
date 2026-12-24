@@ -660,7 +660,6 @@ export default Object.freeze({
   "Depth track index {slot}": "槽位 {slot} 的深度轨道索引",
   "Depth track settings": "深度轨道设置",
   "Depth track width in {unit}.": "深度轨道的宽度，单位为{unit}。",
-  "Depth tracks for file {n}": "文件{n}的深度轨道",
   "Depth {n} color": "深度{n}轨道颜色",
   "Depth {n} height": "深度{n}轨道高度",
   "Depth {n} large tick": "深度{n}主刻度",

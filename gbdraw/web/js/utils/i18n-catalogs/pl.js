@@ -660,7 +660,6 @@ export default Object.freeze({
   "Depth track index {slot}": "Indeks ścieżki głębokości {slot}",
   "Depth track settings": "Ustawienia ścieżek głębokości",
   "Depth track width in {unit}.": "Szerokość ścieżki głębokości w {unit}.",
-  "Depth tracks for file {n}": "Ścieżki głębokości dla pliku {n}",
   "Depth {n} color": "Kolor głębokości {n}",
   "Depth {n} height": "Wysokość ścieżki głębokości {n}",
   "Depth {n} large tick": "Główny znacznik głębokości {n}",

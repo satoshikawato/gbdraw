@@ -660,7 +660,6 @@ export default Object.freeze({
   "Depth track index {slot}": "Derinlik izi sıra numarası: {slot}",
   "Depth track settings": "Derinlik izi ayarları",
   "Depth track width in {unit}.": "{unit} cinsinden derinlik izi genişliği.",
-  "Depth tracks for file {n}": "Dosya {n} için derinlik izleri",
   "Depth {n} color": "Derinlik {n} rengi",
   "Depth {n} height": "Derinlik {n} iz yüksekliği",
   "Depth {n} large tick": "Derinlik {n} ana işareti",

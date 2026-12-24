@@ -697,7 +697,7 @@ def capture_bgc_losatp(
                 "group", name="GenBank / DDBJ File selection", exact=True
             )
             depth_tracks = fifth_source.get_by_role(
-                "button", name="Depth tracks for file 5", exact=True
+                "button", name=re.compile(r"depth tracks? attached for file 5$")
             )
             if depth_tracks.evaluate("element => element.parentElement.open"):
                 depth_tracks.click()

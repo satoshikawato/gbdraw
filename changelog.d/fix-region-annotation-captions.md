@@ -13,3 +13,7 @@
   the drawing menus of the region copy dialog now have names that start with
   the heading shown above them ("Unplaced draft", "Copy to"), so a
   speech-input user who says that heading reaches them.
+- Fixed: Web app: the Depth tracks summary of each Linear File card now has a
+  name that starts with the text it shows ("No depth track attached",
+  "2 depth tracks attached") and then names its File, so a speech-input user
+  who says that text opens it.

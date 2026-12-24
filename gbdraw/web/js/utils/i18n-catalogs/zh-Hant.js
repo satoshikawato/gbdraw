@@ -660,7 +660,6 @@ export default Object.freeze({
   "Depth track index {slot}": "槽位 {slot} 的深度軌道索引",
   "Depth track settings": "深度軌道設定",
   "Depth track width in {unit}.": "深度軌道的寬度，單位為{unit}。",
-  "Depth tracks for file {n}": "檔案{n}的深度軌道",
   "Depth {n} color": "深度{n}軌道顏色",
   "Depth {n} height": "深度{n}軌道高度",
   "Depth {n} large tick": "深度{n}主刻度",

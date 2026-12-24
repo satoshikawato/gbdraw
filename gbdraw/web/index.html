@@ -3262,7 +3262,7 @@
                             <details data-setting="depth-sources" class="mt-2 min-w-0 rounded border border-slate-200 bg-white/70 p-2" :data-linear-source-depth="source.uid">
                                 <summary
                                     role="button"
-                                    :aria-label="t('Depth tracks for file {n}', { n: sourceIndex + 1 })"
+                                    :aria-label="linearSourceDepthName(source, sourceIndex + 1)"
                                     class="min-w-0 text-[10px]"
                                 >
                                     <span class="min-w-0">{{ linearSourceDepthSummary(source) }}</span>

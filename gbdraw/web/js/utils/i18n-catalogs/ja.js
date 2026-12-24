@@ -677,7 +677,6 @@ export default Object.freeze({
   "Depth track index {slot}": "スロット{slot}の深度トラック番号",
   "Depth track settings": "深度トラックの設定",
   "Depth track width in {unit}.": "深度トラックの幅を{unit}で指定します。",
-  "Depth tracks for file {n}": "ファイル{n}の深度トラック",
   "Depth tracks of these records ({count})": "これらのレコードの深度トラック（{count}）",
   "Depth {n} color": "深度{n}トラックの色",
   "Depth {n} height": "深度{n}トラックの高さ",

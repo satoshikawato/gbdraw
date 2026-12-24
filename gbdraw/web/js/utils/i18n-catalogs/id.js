@@ -660,7 +660,6 @@ export default Object.freeze({
   "Depth track index {slot}": "Indeks track kedalaman {slot}",
   "Depth track settings": "Pengaturan track kedalaman",
   "Depth track width in {unit}.": "Lebar track kedalaman dalam {unit}.",
-  "Depth tracks for file {n}": "Track kedalaman untuk file {n}",
   "Depth {n} color": "Warna kedalaman {n}",
   "Depth {n} height": "Tinggi track kedalaman {n}",
   "Depth {n} large tick": "Tick besar kedalaman {n}",

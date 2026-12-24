@@ -660,7 +660,6 @@ export default Object.freeze({
   "Depth track index {slot}": "Индекс трека глубины {slot}",
   "Depth track settings": "Настройки трека глубины",
   "Depth track width in {unit}.": "Ширина трека глубины в {unit}.",
-  "Depth tracks for file {n}": "Треки глубины для файла {n}",
   "Depth {n} color": "Цвет глубины {n}",
   "Depth {n} height": "Высота трека глубины {n}",
   "Depth {n} large tick": "Основное деление глубины {n}",

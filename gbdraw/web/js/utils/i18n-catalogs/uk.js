@@ -660,7 +660,6 @@ export default Object.freeze({
   "Depth track index {slot}": "Індекс доріжки глибини {slot}",
   "Depth track settings": "Налаштування доріжки глибини",
   "Depth track width in {unit}.": "Ширина доріжки глибини в {unit}.",
-  "Depth tracks for file {n}": "Доріжки глибини для файлу {n}",
   "Depth {n} color": "Колір глибини {n}",
   "Depth {n} height": "Висота доріжки глибини {n}",
   "Depth {n} large tick": "Основна поділка глибини {n}",

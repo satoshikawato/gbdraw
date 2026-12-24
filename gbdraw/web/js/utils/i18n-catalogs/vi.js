@@ -660,7 +660,6 @@ export default Object.freeze({
   "Depth track index {slot}": "Chỉ số track độ sâu {slot}",
   "Depth track settings": "Cài đặt track độ sâu",
   "Depth track width in {unit}.": "Chiều rộng track độ sâu, tính bằng {unit}.",
-  "Depth tracks for file {n}": "Track độ sâu cho tệp {n}",
   "Depth {n} color": "Màu độ sâu {n}",
   "Depth {n} height": "Chiều cao track độ sâu {n}",
   "Depth {n} large tick": "Vạch chia chính độ sâu {n}",
