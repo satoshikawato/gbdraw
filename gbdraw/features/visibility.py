@@ -21,6 +21,7 @@ from ..io.table_text import (
     refuse_missing_values,
     require_rule_tokens,
     strip_table_cell,
+    table_invalid_diagnostic,
     table_text_stream,
 )
 from .query import FeatureQuery
@@ -132,7 +133,8 @@ def _normalize_visibility_action(action: str, row_idx: int) -> str:
     raise ValidationError(
         f"Invalid action in feature visibility table at row {row_idx}: '{action}'. "
         "Use show, off, or exclude_matching. Accepted aliases are on, hide, "
-        "false, and 0; suppress is deprecated and maps to exclude_matching."
+        "false, and 0; suppress is deprecated and maps to exclude_matching.",
+        diagnostic=table_invalid_diagnostic(row_idx, "action", "VISIBILITY_ACTION"),
     )
 
 

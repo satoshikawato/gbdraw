@@ -68,7 +68,7 @@ RING_LOSAT_PROGRAM RING_LOSAT_INPUT SEQUENCE_MISSING SPLIT_LANES OVERLAY_LANES A
 ORDER ROW_WIDTH ROW_AUTO_GAPS ROW_WINDOW_MARKS RECORD_BOUNDS START_AFTER_END REGION_FORMAT SELECTOR_FORMAT ORIGIN_ORDER EMPTY_FILE FASTA_IN_GENBANK NOT_GENBANK GENBANK_PARSE SEQUENCE_UNDEFINED GFF_NO_FEATURES FASTA_NO_ENTRIES NOT_NUCLEOTIDE NOT_SEQUENCE EMPTY_SEQUENCE RECORD_ID UNIQUE_IDS OUTFMT7_FIELDS UNDERLAY_FEATURE_SLOTS FONT_FILE FONT_EMBEDDING FONT_RASTER LABEL_CAPACITY WRAP
 WRAP_ANCHOR_FEATURE WRAP_RECORD_POSITION WRAP_TRACK_LAYOUT WRAP_SCALE_STYLE WRAP_NORMALIZE_LENGTH WRAP_GRID_ROW
 SELECTOR_NO_MATCH SELECTOR_AMBIGUOUS ANCHOR_SHARED_ROW ANCHOR_RECORD_CARDS PNG_SIZE PDF_SIZE GZIP_EXPANDED_SIZE
-JSON_FORMAT""".split()) | frozenset(FIGURE_SIZE_REASONS)
+JSON_FORMAT VISIBILITY_ACTION""".split()) | frozenset(FIGURE_SIZE_REASONS)
 # The room each side's labels need when they were not placed (CAPACITY-STOP): bounded numbers, by the key the producer
 # derives from the label kind.
 _LABEL_CAPACITY_KEYS = frozenset(label_capacity_context_key(kind) for kind in get_args(HorizontalLabelKind))
@@ -164,7 +164,6 @@ _TEMPLATES = (
     (r"Unsupported LOSATP blastp mode: [\s\S]*", "INPUT_INVALID", "BLASTP_MODE"),
     (r"LOSATP (?:record|pair) payload #[0-9]+ (?:must be an object\.|is missing [\s\S]*|has an invalid raw TSV range\.|references missing [\s\S]*)", "HELPER_PROTOCOL", "FIELDS"),
     (r"LOSATP record payload contains duplicate recordIndex [0-9]+\.", "HELPER_PROTOCOL", "UNIQUE_IDS"),
-    (r"Invalid action in feature visibility table at row ([0-9]+): '[\s\S]*'\. Use show, off, or exclude_matching\.[\s\S]*", "TABLE_INVALID", "VISIBILITY_ACTION"),
     (r"Record selector #[0-9]+ is out of range \(loaded ([0-9]+) record\(s\)\)\.", "RECORD_SELECTION", "OUT_OF_RANGE"),
     (r"Record selector '[\s\S]*' did not match any record ID\.", "RECORD_SELECTION", "NO_MATCH"),
     (r"Record selector '[\s\S]*' matched multiple records\. Use #index to disambiguate\.", "RECORD_SELECTION", "AMBIGUOUS"),
@@ -300,8 +299,6 @@ def _validation(error: BaseException) -> tuple[str, dict]:
         match = re.fullmatch(template, message)
         if match:
             context: dict[str, str | int] = {"reason": reason}
-            if reason == "VISIBILITY_ACTION":
-                context.update(field="action", row=int(match[1]))
             if reason == "BLASTP_MODE":
                 context["field"] = "protein_blastp_mode"
             if code == "RECORD_SELECTION" and reason == "OUT_OF_RANGE" and match.groups():

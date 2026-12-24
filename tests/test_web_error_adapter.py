@@ -268,6 +268,21 @@ def test_native_visibility_action_retains_row_and_correction():
     assert 'PRIVATE_' not in json.dumps(model)
 
 
+def test_visibility_action_refusal_carries_its_row_as_a_diagnostic():
+    # The producer names the row in its diagnostic, so the Web reads it without parsing the message text.
+    rows = [dict(record_id='*', feature_type='CDS', qualifier='product', value='valid', action=action)
+            for action in ('show', 'PRIVATE_ACTION')]
+    with pytest.raises(ValidationError) as caught:
+        compile_feature_visibility_rules(DataFrame(rows))
+    assert str(caught.value) == (
+        "Invalid action in feature visibility table at row 2: 'PRIVATE_ACTION'. Use show, off, or exclude_matching. "
+        "Accepted aliases are on, hide, false, and 0; suppress is deprecated and maps to exclude_matching.")
+    assert caught.value.diagnostic == {'code': 'TABLE_INVALID', 'row': 2, 'field': 'action', 'reason': 'VISIBILITY_ACTION'}
+    without_row = ValidationError('Invalid action.', diagnostic=caught.value.diagnostic)
+    assert serialize_web_error(without_row, operation='generate', stage='render')['context'] == {
+        'field': 'action', 'row': 2, 'reason': 'VISIBILITY_ACTION'}
+
+
 def test_render_json_failure_reports_actual_request_stage(helpers, capsys):
     model = helpers['run_canonical_request_wrapper']('{PRIVATE_JSON', '{}', '/PRIVATE_PATH')['error']
     assert model == {'code': 'HELPER_PROTOCOL', 'operation': 'generate',
