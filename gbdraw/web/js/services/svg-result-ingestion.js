@@ -186,10 +186,11 @@ const text = (value) => String(value ?? '').trim();
  * A live feature fill of `color: null` keeps the fill the Result shows.
  * @typedef {Record<
  *   'featureFills' | 'featureVisibility' | 'labelText' | 'labelVisibility'
- *   | 'legendFills' | 'legendRenames' | 'legendDeletes' | 'legendAdds' | 'legendOrder',
+ *   | 'legendFills' | 'legendRenames' | 'legendDeletes' | 'legendAdds',
  *   readonly Record<string, any>[]
  * > & {
  *   featureStrokes: readonly FeatureStrokeEdit[], legendStrokes: readonly LegendStrokeOperation[],
+ *   legendOrder: readonly { captions: readonly string[] }[],
  *   callerTransforms: readonly SvgResultTransform[]
  * }} SvgMutationOperations
  */
