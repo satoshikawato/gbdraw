@@ -153,11 +153,11 @@ def validate_release_lock(lock: ReleaseLock) -> None:
     for target, entry in artifacts.items():
         if entry["filename"] != artifact_filename(lock["version"], target) or entry["binary"] != binary_name(target):
             raise ValueError("invalid artifact name")
-        for field in ("sha256", "binary_sha256"):
-            if not re.fullmatch(r"[0-9a-f]{64}", entry[field]):
+        for field, digest in (("sha256", entry["sha256"]), ("binary_sha256", entry["binary_sha256"])):
+            if not re.fullmatch(r"[0-9a-f]{64}", digest):
                 raise ValueError(f"invalid {field}")
-        for field in ("size", "binary_size"):
-            if type(entry[field]) is not int or entry[field] <= 0:
+        for field, size in (("size", entry["size"]), ("binary_size", entry["binary_size"])):
+            if type(size) is not int or size <= 0:
                 raise ValueError(f"invalid {field}")
 
 
