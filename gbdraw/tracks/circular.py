@@ -627,6 +627,13 @@ def _normalized_feature_side_and_params(slot: CircularTrackSlot, params: dict[st
     return str(side), side == "overlay", params
 
 
+def circular_slot_default_side(renderer: str) -> str:
+    """The side a row of ``renderer`` that states none is drawn at: inside, and for a set's annotations row the side
+    of the set's automatic row (the Web reads the same constant)."""
+
+    return AUTOMATIC_ANNOTATION_LANE_SIDES["circular"] if renderer == "annotations" else "inside"
+
+
 def _axis_derived_side(slot_index: int, axis_index: int) -> str:
     return "outside" if int(slot_index) < int(axis_index) else "inside"
 
@@ -652,7 +659,8 @@ def _slot_with_axis_derived_side(slot: CircularTrackSlot, slot_index: int, axis_
     if renderer == "features":
         raw_lane = params.get("lane_direction", params.get("lanes"))
         lane = _normalize_feature_lane(raw_lane) if raw_lane is not None else None
-        if lane == "split":
+        # A row on the Axis states the split lane, side=overlay, or both.
+        if lane == "split" or (lane is None and explicit_side == "overlay"):
             if explicit_side is not None and explicit_side != "overlay":
                 raise ValueError(
                     f"--circular_track_axis_index places split feature slot '{slot.id}' on the Axis, "
@@ -705,8 +713,8 @@ def circular_track_slots_as_written(
     """The slots a request is written with: each row states the placement it is drawn with, as the Web writes it.
 
     With an Axis index every row states the side of its place (``circular_track_slots_with_axis_side``). Without
-    one, a features row that states its lane or its side states both, and the other rows keep their side, since the
-    track type places them when the drawing is made. A ticks row that names no layout states the layout of its
+    one, a features row that states its lane or its side states both, and the other rows keep their side: the request
+    writer has stated first the side the track type draws each row at (``circular_track_slots_with_drawn_sides``). A ticks row that names no layout states the layout of its
     place by the features row. A list with rows given as text, or with rows the Axis index conflicts with, is kept
     as stated for the drawing's check to read or refuse.
     """
@@ -801,22 +809,18 @@ def _normalize_circular_track_slots(
         if not slot.enabled:
             continue
         params = dict(raw_params)
-        side = _normalize_side_value(slot.side) if slot.side is not None else "inside"
+        side = _normalize_side_value(slot.side) if slot.side is not None else circular_slot_default_side(renderer)
         reserve = side == "overlay"
         annotation_params: AnnotationTrackParams | None = None
 
         if renderer == "features":
             side, reserve, params = _normalized_feature_side_and_params(slot, params)
         elif renderer == "ticks":
-            side = _normalize_side_value(slot.side) if slot.side is not None else "inside"
-            reserve = side == "overlay"
             params["tick_label_layout"] = normalize_tick_label_layout(params.get("tick_label_layout"))
         elif renderer == "sequence_conservation":
-            side = _normalize_side_value(slot.side) if slot.side is not None else "inside"
             if side == "overlay":
                 raise ValueError("sequence_conservation slots cannot use side=overlay")
         elif renderer in NUMERIC_CIRCULAR_TRACK_RENDERERS:
-            side = _normalize_side_value(slot.side) if slot.side is not None else "inside"
             if renderer in {"dinucleotide_content", "dinucleotide_skew"}:
                 params = normalize_dinucleotide_params(params)
             if renderer == "dinucleotide_skew":
@@ -834,13 +838,7 @@ def _normalize_circular_track_slots(
                     raise ValueError(
                         f"depth slot '{slot.id}' has invalid track_index={raw_track_index!r}"
                     ) from exc
-        elif renderer == "spacer":
-            side = _normalize_side_value(slot.side) if slot.side is not None else "inside"
         elif renderer == "annotations":
-            # A set's row without a side sits where the set's automatic row sits; the Web reads the same constant.
-            side = (
-                _normalize_side_value(slot.side) if slot.side is not None else AUTOMATIC_ANNOTATION_LANE_SIDES["circular"]
-            )
             annotation_params = annotation_track_params_from_mapping(params)
             reserve = side != "overlay"
             validate_annotation_slot_side(str(slot.id), side, annotation_params)
@@ -1059,6 +1057,7 @@ __all__ = [
     "CONSERVATION_CIRCULAR_TRACK_RENDERERS",
     "SUPPORTED_CIRCULAR_TRACK_RENDERERS",
     "circular_feature_side_for_lane",
+    "circular_slot_default_side",
     "circular_track_slots_as_written",
     "circular_tick_label_layout_for_place",
     "circular_track_slots_with_axis_side",

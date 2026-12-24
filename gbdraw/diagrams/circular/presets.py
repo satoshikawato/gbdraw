@@ -21,6 +21,7 @@ from ...tracks.circular import (
     _TICK_LABEL_LAYOUT_BY_FEATURE_PLACE,
     _internal_circular_track_slot,
     circular_feature_side_for_lane,
+    circular_slot_default_side,
     circular_tick_label_layout_for_place,
     circular_track_slots_with_axis_side,
     tick_label_layout_from_sides,
@@ -560,6 +561,38 @@ def _overlay_slot_on_preset_lane(
     return overlaid
 
 
+def circular_track_slots_with_drawn_sides(
+    slots: Sequence[CircularTrackSlot | str],
+    preset: str,
+) -> list[CircularTrackSlot | str]:
+    """The rows of a stack with no Axis index, each enabled row stating the side ``preset`` draws it at.
+
+    A features row that states neither side nor lane takes the lane of the preset's features row when it is that
+    row (id ``features``), else the inside lane; another row that states no side takes its renderer's default side,
+    where every preset row but the features row stands. A numeric row the preset has no row for keeps an unstated
+    side: it sets the preset's rows of its renderer aside, which a stated side would undo. Rows given as text are
+    kept as stated.
+    """
+
+    written: list[CircularTrackSlot | str] = []
+    for slot in slots:
+        if isinstance(slot, CircularTrackSlot) and slot.enabled and slot.side is None:
+            renderer = _normalized_renderer(slot.renderer)
+            params = dict(slot.params or {})
+            if renderer == "features":
+                if not {"lane_direction", "lanes"} & params.keys():
+                    lane = (
+                        circular_feature_lane_direction_for_preset(preset)
+                        if _slot_uses_builtin_preset_lane(slot, renderer)
+                        else "inside"
+                    )
+                    slot = replace(slot, params={**params, "lane_direction": lane})
+            elif not _slot_is_blank_unmatched_numeric_duplicate(slot, renderer):
+                slot = replace(slot, side=circular_slot_default_side(renderer))
+        written.append(slot)
+    return written
+
+
 def circular_track_slots_from_preset_order(
     slots: Sequence[CircularTrackSlot],
     preset: str,
@@ -673,5 +706,6 @@ __all__ = [
     "circular_track_preset_table",
     "circular_track_slots_from_preset_order",
     "circular_track_slots_for_preset",
+    "circular_track_slots_with_drawn_sides",
     "normalize_circular_track_preset",
 ]

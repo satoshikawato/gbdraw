@@ -86,6 +86,7 @@ from gbdraw.config.models import GbdrawConfig
 from gbdraw.config.models.objects import DEFAULT_SCALAR_AXIS_LABELS
 from gbdraw.config.models.root import read_stored_font_size, style_leaf_domain
 from gbdraw.config.toml import load_config_toml
+from gbdraw.api.config import apply_config_overrides
 from gbdraw.api.record_planning import _source_details, cli_input_record_key
 from gbdraw.core.sequence import CDS_FRAME_QUALIFIERS, FivePrimeCut, cds_frame_qualifiers_before_five_prime_cut
 from gbdraw.io.input_text import GZIP_ERRORS, is_gzip_file, open_input_text, read_input_bytes
@@ -100,6 +101,7 @@ from gbdraw.session_legacy_values import (
     LEGACY_SCALAR_AXIS_LABELS,
     SCALAR_AXIS_LABEL_PATHS,
 )
+from gbdraw.diagrams.circular.presets import circular_track_slots_with_drawn_sides
 from gbdraw.exceptions import ParseError, ValidationError
 from gbdraw.features.query import FeatureQuery
 from gbdraw.session_contract import SESSION_ID_RE
@@ -2354,6 +2356,8 @@ def _encode_diagram_options(
         default = getattr(default_options, name)
         if _same_default(value, default):
             continue
+        if name == "tracks":
+            value = _tracks_with_drawn_sides(options, value)
         result[_option_wire_key(name)] = _encode_option_value(name, value, resources=resources)
     overrides = result.get("configOverrides")
     if isinstance(overrides, MappingABC):
@@ -3688,6 +3692,25 @@ def _decode_colors(
     )
     _validate_dataclass_contract(result, path="diagramOptions.colors", error="decode")
     return result
+
+
+def _tracks_with_drawn_sides(options: CircularDiagramOptions | LinearDiagramOptions, tracks: object) -> object:
+    """A Circular stack with no Axis index states the side each row is drawn at, as the Web states every row's side.
+
+    The track type places these rows when the drawing is made (``circular_track_slots_with_drawn_sides``).
+    """
+
+    if (
+        not isinstance(tracks, CircularRequestTrackOptions)
+        or tracks.circular_track_axis_index is not None
+        or not tracks.circular_track_slots
+    ):
+        return tracks
+    preset = apply_config_overrides(options.config, options.config_overrides).canvas.circular.track_type
+    return replace(
+        tracks,
+        circular_track_slots=tuple(circular_track_slots_with_drawn_sides(tracks.circular_track_slots, preset)),
+    )
 
 
 def _encode_tracks(value: object) -> dict[str, Any]:
