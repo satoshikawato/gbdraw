@@ -243,6 +243,7 @@ def test_capture_environment_is_pinned_and_loopback_only() -> None:
     )
     assert config["GUI_CIRCULAR_RINGS_SCREENSHOT_NAMES"] == (
         "ring-settings.png",
+        "ring-sources.png",
         "ring-result.png",
         "hsp-popup.png",
     )
