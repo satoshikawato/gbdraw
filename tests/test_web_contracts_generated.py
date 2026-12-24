@@ -849,6 +849,7 @@ def test_the_web_reads_a_record_order_token_s_record_with_the_renderer_s_rule(mo
     from Bio.Seq import Seq
     from Bio.SeqRecord import SeqRecord
 
+    from gbdraw.core import typed_list
     from gbdraw.exceptions import ValidationError
     from gbdraw.layout import record_placement
 
@@ -862,10 +863,10 @@ def test_the_web_reads_a_record_order_token_s_record_with_the_renderer_s_rule(mo
         else:
             resolved = record_placement.resolve_record_row_positions(records, case["tokens"], _compatibility=mode)
             assert list(resolved[0]) == case["order"], case
-    assert all(chr(code).isspace() == bool(re.fullmatch(record_placement.PYTHON_SPACE_PATTERN, chr(code)))
+    assert all(chr(code).isspace() == bool(re.fullmatch(typed_list.PYTHON_SPACE_PATTERN, chr(code)))
                for code in range(0x110000))
     generator = _generator()
-    monkeypatch.setattr(record_placement, "PYTHON_SPACE_PATTERN", r" ")
+    monkeypatch.setattr(typed_list, "PYTHON_SPACE_PATTERN", r" ")
 
     assert "export const PYTHON_SPACE_PATTERN = ' ';\n" in generator.render_web_contracts_module()
 

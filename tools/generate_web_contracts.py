@@ -264,7 +264,7 @@ _PATTERNS: tuple[tuple[str, str, str], ...] = (
     # The row of a Record Order token, as the renderer reads it (OV-3313).
     ("RECORD_ROW_PATTERN", "gbdraw.layout.record_placement", "RECORD_ROW_PATTERN"),
     # A space as Python's `str.strip` removes one: the Web's one Python strip (OV-3473, OV-3760).
-    ("PYTHON_SPACE_PATTERN", "gbdraw.layout.record_placement", "PYTHON_SPACE_PATTERN"),
+    ("PYTHON_SPACE_PATTERN", "gbdraw.core.typed_list", "PYTHON_SPACE_PATTERN"),
     # A character taken from a typed-list item's ends: Python's spaces and U+FEFF (OV-2792).
     ("TYPED_LIST_TRIMMED_PATTERN", "gbdraw.core.typed_list", "TYPED_LIST_TRIMMED_PATTERN"),
     # A character XML 1.0 forbids, drawn and measured as a space (OV-4561).
@@ -288,19 +288,9 @@ def _scalar(value: object) -> str:
         raise TypeError(f"Unsupported Web contract value: {value!r}")
     if isinstance(value, int):
         return str(value)
-    # A character that prints as nothing or as a blank (a control, a space other than the ASCII
-    # one, a format character) is written as its escape, so the generated text shows it.
-    return "'" + "".join(_SCALAR_ESCAPES.get(character) or _escaped(character) for character in value) + "'"
-
-
-_SCALAR_ESCAPES = {"\\": "\\\\", "'": "\\'", "\t": "\\t", "\n": "\\n", "\r": "\\r"}
-
-
-def _escaped(character: str) -> str:
-    if character.isprintable():
-        return character
-    code = ord(character)
-    return f"\\u{code:04X}" if code <= 0xFFFF else f"\\u{{{code:X}}}"
+    # A line break is written as its escape: a JavaScript string literal holds none.
+    escaped = value.replace("\\", "\\\\").replace("'", "\\'").replace("\r", "\\r").replace("\n", "\\n")
+    return "'" + escaped + "'"
 
 
 def _frozen(value: object, indent: str = "") -> str:

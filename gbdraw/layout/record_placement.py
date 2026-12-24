@@ -10,18 +10,12 @@ from typing import Literal, Sequence
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.core.numeric import parse_ascii_nonnegative_integer
+from gbdraw.core.typed_list import PYTHON_SPACE_PATTERN
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.record_select import RecordSelector, drawn_record_units, parse_record_selector
 
 
 _PlacementCompatibility = Literal["linear", "circular"]
-
-# A space as Python's ``str.strip`` removes one (``\s`` matches exactly the characters ``str.isspace`` names): the
-# spaces :func:`parse_record_row_position` strips around a token, its selector and its row. The Web's one Python strip
-# reads it from the generated contracts (``PYTHON_SPACE_PATTERN``; ``pythonStrip`` in utils/python-spaces.js), for
-# a token's selector, the GenBank header values Biopython strips, and the cells of the styling tables and the Default
-# colors values Python strips.
-PYTHON_SPACE_PATTERN = r"\s"
 
 # The row of a ``<selector>@<row>`` Record Order token, the text after its last ``@``, as
 # :func:`parse_record_row_position` reads it: spaces (``str.strip``'s, which are ``\s``'s) around it, an optional

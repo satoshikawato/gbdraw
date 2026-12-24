@@ -1056,7 +1056,7 @@ export const RECORD_INDEX_SELECTOR_PATTERN = '[\\u0009-\\u000d\\u001c-\\u0020\\u
 // gbdraw/layout/record_placement.py: RECORD_ROW_PATTERN
 export const RECORD_ROW_PATTERN = '[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]*\\+?([0-9]{1,4300})[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]*';
 
-// gbdraw/layout/record_placement.py: PYTHON_SPACE_PATTERN
+// gbdraw/core/typed_list.py: PYTHON_SPACE_PATTERN
 export const PYTHON_SPACE_PATTERN = '[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]';
 
 // gbdraw/core/typed_list.py: TYPED_LIST_TRIMMED_PATTERN

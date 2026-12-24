@@ -13,8 +13,7 @@
   settings rail and others) are named by their caption, their own text, the caption of their row or, for a
   field with no caption, its placeholder, so speech input reaches them by what they show.
 - Fixed: Web UI: a file, record or typed name in a sentence moves to the next line whole when it fits there,
-  instead of breaking after the first word; a choice dialog taller than a phone screen starts at its title and
-  scrolls to its buttons, and a long name in it breaks inside its box.
+  instead of breaking after the first word, and a long name in a choice dialog breaks inside its box.
 - Fixed: Web UI: the Legend name field of the selected-features toolbar is as wide as its hint in every UI
   language (the Thai hint was cut at a phone width); where the row has no room, Apply moves to the line's end.
 - Fixed: Web UI: the Depth track index error and other texts that showed English in every UI language are
@@ -23,5 +22,5 @@
   in the `--label_blacklist` option of the command line, which reads the same list. `--label_blacklist` now
   also starts a new keyword at a line break, as the Web UI does, and takes a byte order mark (U+FEFF), U+0085
   and U+001C-U+001F off a keyword's ends, as it already did with spaces.
-- Performance: Web UI: a record header value, a table cell or a typed list with a long run of spaces inside it
-  is read at once; 100,000 spaces took about 11 seconds.
+- Performance: Web UI: a GenBank record header line, such as the organism, strain or definition, with a long
+  run of spaces inside it is read at once; 100,000 spaces took more than 10 seconds.
