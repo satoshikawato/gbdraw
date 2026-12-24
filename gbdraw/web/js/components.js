@@ -50,13 +50,18 @@ const focusScopes = [];
 // of the dialog `root` without moving the page, then scroll the dialog's own
 // scrolling boxes, inside their scroll padding (which keeps clear of the rows
 // that stick to their edges), until the control is in view, so Enter never acts
-// on a control the user cannot see.
+// on a control the user cannot see. A control in an answer row that sticks is
+// in view of the box the row sticks in, so that box is not scrolled (OV-4695).
 /** @param {HTMLElement} root @param {HTMLElement} target */
 const focusInDialog = (root, target) => {
   target.focus({ preventScroll: true });
+  const row = target.closest('[data-dialog-sticky]');
+  let stuck = row instanceof HTMLElement && getComputedStyle(row).position === 'sticky' ? row : null;
   for (let box = target.parentElement; box && root.contains(box); box = box.parentElement) {
     const style = getComputedStyle(box);
     if (box.scrollHeight <= box.clientHeight || !/auto|scroll/.test(style.overflowY)) continue;
+    // The first scrolling box around a sticking row is the one it sticks in.
+    if (stuck && box.contains(stuck)) { stuck = null; continue; }
     const view = box.getBoundingClientRect();
     const shown = target.getBoundingClientRect();
     const below = shown.bottom - (view.bottom - (parseFloat(style.scrollPaddingBottom) || 0));

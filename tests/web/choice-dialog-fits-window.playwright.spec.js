@@ -512,6 +512,52 @@ test('a window made shorter lets the answer row scroll with the text, with the f
   await expect(dialog).toHaveCount(0);
 });
 
+// OV-4695: in a short window, a question whose text is taller than the panel and whose answer row (Cancel and one
+// answer) sticks opens at the top of its text, with its title whole in view: the focused Cancel sits in the stuck row,
+// which is always in view, so focusing it scrolls nothing. Tab and Shift+Tab move between the row's buttons, each in
+// reach. (The browser's own Tab then scrolls the panel to its end, OV-4697; this case does not pin that scroll.)
+test('a question with a sticking answer row opens with its title in view and the focused Cancel in view', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openApp(page);
+  await page.setViewportSize({ width: 1280, height: 260 });
+  await askInPage(page, {
+    title: 'Load this file?',
+    description: 'Each answer below changes the drawing in its own way, and this question explains how at length. '.repeat(4),
+    note: 'The file itself is not changed.',
+    actions: [{ id: 'answer-1', label: 'Load', tone: 'primary' }]
+  });
+  const dialog = page.locator('[data-choice-prompt] [role="dialog"]');
+  await expect(dialog).toBeVisible();
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  const answer = dialog.locator('[data-choice-prompt-action="answer-1"]');
+  await expect(cancel).toBeFocused();
+  // The premise: a one-line title, a text taller than the panel, and an answer row that sticks.
+  expect((await answerRow(dialog)).titleHeight, 'a one-line title').toBeLessThan(30);
+  expect(await dialog.evaluate((panel) => panel.scrollHeight > panel.clientHeight), 'the panel scrolls').toBe(true);
+  expect(await answerRowForm(dialog), 'the answer row sticks').toMatchObject({ sticks: true, follows: true });
+  // At open: the panel is at its top, the title's whole box is inside the panel, and the focused Cancel is in reach.
+  const opened = await dialog.evaluate((panel) => {
+    const view = panel.getBoundingClientRect();
+    const title = panel.querySelector('h2').getBoundingClientRect();
+    return { scrollTop: panel.scrollTop, titleTop: title.top - view.top, titleBottom: title.bottom - view.top, height: view.height };
+  });
+  expect(opened.scrollTop, `the panel opens at its top: ${JSON.stringify(opened)}`).toBe(0);
+  expect(opened.titleTop, 'the title\'s top in the panel').toBeGreaterThanOrEqual(0);
+  expect(opened.titleBottom, 'the title\'s bottom in the panel').toBeLessThanOrEqual(opened.height);
+  expect(await reachable(cancel), 'the focused Cancel in reach').toBe(true);
+  // Tab and Shift+Tab move between the stuck row's buttons, each in reach.
+  await page.keyboard.press('Tab');
+  await expect(answer).toBeFocused();
+  await settledScrollTop(dialog);
+  expect(await reachable(answer), 'Tab: the answer in reach').toBe(true);
+  await page.keyboard.press('Shift+Tab');
+  await expect(cancel).toBeFocused();
+  await settledScrollTop(dialog);
+  expect(await reachable(cancel), 'Shift+Tab: Cancel in reach').toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
 // OV-4503: a question that replaces an open one shows as a newly opened dialog, also when its answers take another
 // form (a list of described answers, or a text field, instead of the button row): its first target takes the focus,
 // Tab and Escape work in it, and when it closes the focus returns to the control focused before the first question.
