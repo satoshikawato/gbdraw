@@ -601,8 +601,8 @@ def _validate_positive_int(
 
 
 def _validate_genetic_code(value: object, *, field_name: str) -> int:
-    """A TLOSATX genetic code: one of the NCBI tables LOSAT reads (``LOSAT_GENETIC_CODES``), the one check of every
-    record and ring code before any search (OV-3326)."""
+    """A TLOSATX genetic code: one of the NCBI tables LOSAT reads (``LOSAT_GENETIC_CODES``, which leaves out gc.prt's
+    32 as NCBI BLAST+ does), the one check of every record and ring code before any search (OV-3326, OV-4660)."""
 
     code = _validate_positive_int(value, field_name=field_name)
     if code not in LOSAT_GENETIC_CODES:
