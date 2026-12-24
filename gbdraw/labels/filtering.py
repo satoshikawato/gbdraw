@@ -3,7 +3,7 @@
 
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple, Optional
 
 import pandas as pd
@@ -20,6 +20,7 @@ from ..io.table_text import (
     refuse_missing_values,
     require_rule_tokens,
     strip_table_cell,
+    table_text_lines,
     table_text_stream,
 )
 from ..render_stages import render_stage
@@ -94,12 +95,21 @@ def read_qualifier_priority_file(filepath: str) -> Optional[DataFrame]:
 def read_filter_list_file(filepath: str) -> Optional[DataFrame]:
     if not filepath:
         return None
+    return _read_filter_list(filepath, read_table_lines)
 
+
+def read_filter_list_text(text: str, name: str) -> DataFrame:
+    """The Label whitelist table ``text`` read as :func:`read_filter_list_file` reads a file ``name`` holding it: the
+    Web's check reads the text Generate's writer makes, or an imported file's text, with Generate's reader (OV-4645)."""
+    return _read_filter_list(name, lambda _: table_text_lines(text))
+
+
+def _read_filter_list(filepath: str, lines_of: Callable[[str], list[str]]) -> DataFrame:
     required_cols = ["feature_type", "qualifier", "keyword"]
 
     try:
         df = read_literal_table(
-            table_text_stream(read_table_lines(filepath)),
+            table_text_stream(lines_of(filepath)),
             names=required_cols,
             label="filter list file",
             filepath=filepath,

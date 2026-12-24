@@ -16,7 +16,7 @@ import { joinedLegendRow, runWhenPrepared, synthesizedRuleTable } from '../rule-
 import { settleCommittedField } from '../committed-value.js';
 import { isHashSpecificRule, ruleMatcher, ruleMatchesFeature, unseenRule } from '../../services/rule-matchers.js';
 import { appliedFeatureColorOf, appliedFeatureColors, isTypeColorValue, resolveColorToHex } from '../../utils/color-utils.js';
-import { isCardRow, serializeSpecificRules, withoutImportedRows } from '../../services/file-imports.js';
+import { isCardRow, serializeLabelWhitelistRules, serializeSpecificRules, withoutImportedRows } from '../../services/file-imports.js';
 import { formatFeatureRange, getFeatureColorRuleHash } from '../../services/feature-utils.js';
 import {
   buildLegendIntents, createRuleLegendCaptions, drawnRuleMatches, legendColorCopies, legendRowRules, listedRuleRowRemoval,
@@ -494,7 +494,8 @@ const otherLegendRowTypeOf = (state) => (/** @type {PythonLegendKey} */ key) => 
 );
 
 // OV-4622: Python reads the keyword regexes of the Label whitelist as Generate
-// compiles them. An edit sends the drawing's rows, each named by its table row;
+// compiles them. An edit sends the table as Generate's writer writes it, whose
+// file line N is table row N (OV-4645);
 // a refusal shows Python's error and the row stays (Generate refuses it too); a
 // table Python takes clears that refusal. The editor's actions ask, not a
 // watcher, so a Session Load sends no request (D-97).
@@ -509,12 +510,11 @@ const createWhitelistEdit = (state, checkWhitelist) => {
   /** @param {DrawingState} drawing */
   const check = async (drawing) => {
     const turn = ++run;
-    const rules = drawing.manualWhitelist.map(({ feat, qual, key }, index) => (
-      { featureType: feat, qualifier: qual, keyword: key, line: index + 1 }));
+    const text = serializeLabelWhitelistRules(drawing.manualWhitelist);
     /** @type {{ cause: unknown } | null} */
     let refusal = null;
     try {
-      await checkWhitelist(rules);
+      await checkWhitelist(text);
     } catch (cause) {
       refusal = { cause };
     }

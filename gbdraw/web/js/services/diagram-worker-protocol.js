@@ -4,7 +4,7 @@
 /** @import { CommittedCanonicalSession } from './session-request.js' */
 /** @import { CanonicalRecord, CanonicalRenderRequest } from '../contracts/request.generated.js' */
 /** @import { MATCH_SPAN_REASONS } from '../contracts/schema.generated.js' */
-/** @import { CatalogColorEdit, CatalogRuleLabel, ColorRuleInput, FeatureSequenceInput, LabelRuleRow, StoredRuleRow, VisibilityRuleRow, WhitelistFileRow } from '../contracts/rule-synthesis.generated.js' */
+/** @import { CatalogColorEdit, CatalogRuleLabel, ColorRuleInput, FeatureSequenceInput, LabelRuleRow, StoredRuleRow, VisibilityRuleRow } from '../contracts/rule-synthesis.generated.js' */
 
 /**
  * A font file the page sends a Worker (init `fonts`, and each font it
@@ -351,13 +351,13 @@ const STAGED_HELPER_REFERENCES = Object.freeze({
  * visibility or label
  * rules, in table order, that Python matches over every source feature of the records the request draws
  * (gbdraw/web_support/catalog_sequences.py `evaluate_catalog_rules`); label rules go with the label text each
- * feature shows, by identity. The `whitelist` kind sends the rows of a Label whitelist over no rows: Python checks
- * them as Generate compiles them and matches nothing. Its reply is `CatalogRuleMatches`: by record, for each rule, the
+ * feature shows, by identity. The `whitelist` kind sends a Label whitelist's table text over no rows: Python reads
+ * it with Generate's reader, checks it as Generate compiles it and matches nothing. Its reply is `CatalogRuleMatches`: by record, for each rule, the
  * biological feature IDs of the rows it matches.
  * @typedef {(CatalogRuleRows | { canonicalRequest: null }) & (
  *   { kind: 'color', rules: readonly ColorRuleInput[] } | { kind: 'visibility', rules: readonly VisibilityRuleRow[] }
  *   | { kind: 'label', rules: readonly LabelRuleRow[], labels: readonly CatalogRuleLabel[] }
- *   | { kind: 'whitelist', rules: readonly WhitelistFileRow[] }
+ *   | { kind: 'whitelist', rules: string }
  * )} CatalogRulesPayload
  */
 

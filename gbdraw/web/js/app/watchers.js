@@ -105,8 +105,8 @@ export const createAuxiliaryFileImports = (reactive, store) => {
  *   importSpecificRules: (text: string, options?: { drawing?: DrawingState, isCurrent?: () => boolean }) => Promise<number | false>,
  *   removeImportedSpecificRules: (drawing: DrawingState) => Promise<unknown>
  * }} featureActions The feature editor's label reaction and the rule owner's import of a rules TSV and its Remove.
- * @property {RulePreparation['checkWhitelist']} checkWhitelist Python's check of Label whitelist rows (R7), which
- *   decides the keyword regexes of a Whitelist file at its import.
+ * @property {RulePreparation['checkWhitelist']} checkWhitelist Python's check of a Label whitelist's text (R7),
+ *   which decides the keyword regexes of a Whitelist file at its import.
  * @property {{ refreshDiagramDragAffordances: () => void }} legendLayout
  *   The Legend layout owner's drag affordances.
  * @property {{
@@ -174,7 +174,7 @@ const refuseImport = (errorLog, isCurrent, error) => {
 
 /**
  * The import of a parsed table, as its slice writer takes it; a parse error
- * rejects the file. With `check` (Python's check of the parsed table), the
+ * rejects the file. With `check` (Python's check of the file's text), the
  * write waits for it, and a refusal rejects the file with Python's error.
  * @param {WebState['errorLog']} errorLog
  */
@@ -183,7 +183,7 @@ const tableImports = (errorLog) =>
    * @template T
    * @param {(text: string) => T} parse
    * @param {(drawing: DrawingState, table: T) => void} write
-   * @param {((table: T) => Promise<unknown>) | null} [check]
+   * @param {((text: string) => Promise<unknown>) | null} [check]
    * @returns {FileImportApply}
    */
   (parse, write, check = null) => (drawing, text, isCurrent) => {
@@ -196,7 +196,7 @@ const tableImports = (errorLog) =>
       errorLog.value = normalizeUserFacingError(e, { stage: 'request-validation' });
       return false;
     }
-    return check(table).then(() => (isCurrent() ? write(drawing, table) : false), (e) => refuseImport(errorLog, isCurrent, e));
+    return check(text).then(() => (isCurrent() ? write(drawing, table) : false), (e) => refuseImport(errorLog, isCurrent, e));
   };
 
 /** @param {WatchersOptions} options */
@@ -465,11 +465,11 @@ export const setupWatchers = ({
       replacePriorityRules(drawing.slices.labelTables, rows);
     }),
     // Python reads the keyword regexes (OV-4622): the file is taken only when
-    // Python's check of its rows takes it, and a refusal names the file line.
+    // Python's check of its text takes it, and a refusal names the file line.
     whitelist: tableImport(parseWhitelistRules, (drawing, { rules }) => {
       removeImport.whitelist(drawing);
       replaceWhitelistRules(drawing.slices.labelTables, [...drawing.manualWhitelist, ...markedRows(rules, 'whitelist')]);
-    }, ({ checked }) => checkWhitelist(checked)),
+    }, checkWhitelist),
     blacklist: tableImport(parseBlacklistWords, (drawing, { words }) => {
       removeImport.blacklist(drawing);
       const { text, imported } = withImportedBlacklistWords(drawing.manualBlacklist.value, words);

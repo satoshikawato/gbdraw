@@ -59,6 +59,15 @@ def read_table_lines(filepath: str) -> list[str]:
             raw_lines = list(handle)
     except (UnicodeError, *GZIP_ERRORS) as exc:  # Not UTF-8 text, or a gzip table cut off or damaged.
         raise ParseError(f"Table {filepath} could not be read: {exc}", diagnostic={"code": "INPUT_UNREADABLE"}) from exc
+    return _table_lines(raw_lines)
+
+
+def table_text_lines(text: str) -> list[str]:
+    """The lines of a table's ``text`` as :func:`read_table_lines` returns those of a file holding it."""
+    return _table_lines(list(io.StringIO(text, newline=None)))
+
+
+def _table_lines(raw_lines: list[str]) -> list[str]:
     if raw_lines:
         raw_lines[0] = raw_lines[0].lstrip("\ufeff")
     return ["\n" if _no_row(strip_table_cell(raw_line)) else raw_line for raw_line in raw_lines]

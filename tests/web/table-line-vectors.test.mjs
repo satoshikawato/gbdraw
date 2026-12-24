@@ -61,13 +61,13 @@ test('every Web table reader reads the lines of each vector as Python does', () 
 });
 
 // A cell Python compiles as a regular expression is Python's to decide (D-91): the Web reads the rows and gives each
-// its file line, which the import sends to Python's check (the `evaluateCatalogRules` Worker operation: kind
-// `whitelist`, through the rule preparation's `checkWhitelist`, for the Whitelist card's `checked`, `label` for the
+// its file line, which the import sends to Python's check (the `evaluateCatalogRules` Worker operation: `label` for the
 // rows of a Label override table, `color` for the rows of a Specific colors table, in the fields Python reads); the
-// Python twin checks that Python's verdict on these rows is the command line's.
+// Python twin checks that Python's verdict on these rows is the command line's. The Whitelist card sends the file's
+// text instead (kind `whitelist`, through the rule preparation's `checkWhitelist`), which Python reads with the command
+// line's reader (OV-4645): it has no rows here.
 /** @type {Record<string, (text: string) => unknown[]>} */
 const CHECKED_ROWS = {
-  'label-whitelist': (text) => parseWhitelistRules(text).checked,
   'label-override': (text) => parseLabelOverrideTsv(text)
     .map(({ recordId, featureType, qualifier, valueRegex, line }) => ({ recordId, featureType, qualifier, valueRegex, line })),
   'specific-colors': (text) => {
@@ -77,7 +77,7 @@ const CHECKED_ROWS = {
 };
 
 test('the Web reads each regex vector into the rows and file lines its import sends to Python', () => {
-  const differences = regexCases.flatMap((vector) => {
+  const differences = regexCases.filter((vector) => vector.table in CHECKED_ROWS).flatMap((vector) => {
     const checked = CHECKED_ROWS[vector.table](vector.text);
     return JSON.stringify(checked) === JSON.stringify(vector.checked)
       ? [] : [`${vector.table}: ${vector.name}: Web ${JSON.stringify(checked)}, expected ${JSON.stringify(vector.checked)}`];

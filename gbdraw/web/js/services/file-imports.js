@@ -6,7 +6,6 @@ import { BLANK_CAPTION_PATTERN } from '../contracts/schema.generated.js';
 import { pythonStrip, pythonTableLines, stripTableCell } from '../utils/python-spaces.js';
 import { CARD_ROW_MARKS } from './card-row-marks.js';
 /** @import { CardRowMarks } from './card-row-marks.js' */
-/** @import { WhitelistFileRow } from '../contracts/rule-synthesis.generated.js' */
 
 /**
  * A row of a pre-normalization table (Sessions 31-39) that was repaired or dropped.
@@ -272,16 +271,14 @@ export const parsePriorityRules = (text, { legacyRows = false } = {}) => {
 };
 
 /**
- * The rows of a Whitelist file, and the same rows with their file lines
- * (`checked`), which the import sends to Python's check of the keyword regexes.
+ * The rows of a Whitelist file (the import sends the file's text to Python's
+ * check of the keyword regexes).
  * @param {string} text
  * @param {{ legacyRows?: boolean }} [options]
  */
 export const parseWhitelistRules = (text, { legacyRows = false } = {}) => {
   /** @type {{ feat: string, qual: string, key: string }[]} */
   const rules = [];
-  /** @type {WhitelistFileRow[]} */
-  const checked = [];
   /** @type {TableRepair[] | null} */
   const repairs = legacyRows ? [] : null;
 
@@ -297,10 +294,9 @@ export const parseWhitelistRules = (text, { legacyRows = false } = {}) => {
     if (feat.toLowerCase() === 'feature_type' && qual.toLowerCase() === 'qualifier'
       && String(key).toLowerCase() === 'keyword') continue;
     rules.push({ feat, qual, key });
-    checked.push({ featureType: feat, qualifier: qual, keyword: key, line: row });
   }
 
-  return { rules, checked, count: rules.length, repairs: repairs || [] };
+  return { rules, count: rules.length, repairs: repairs || [] };
 };
 
 /** @param {string} text */

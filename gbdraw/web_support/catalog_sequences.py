@@ -72,7 +72,6 @@ from gbdraw.web_support.rule_matching import (
     RuleFeatureSelector,
     SynthesizedColorRules,
     VisibilityRuleRow,
-    WhitelistFileRow,
     color_edit,
     describe_rule_helpers,
     evaluate_rules,
@@ -389,8 +388,10 @@ def read_embed_catalog_part(
     )
 
 
-# `whitelist` checks the rows of a Label whitelist as Generate compiles them and matches nothing.
+# `whitelist` checks a Label whitelist's table text as Generate reads and compiles it, and matches nothing.
 RuleKind = Literal["color", "visibility", "label", "whitelist"]
+# The rules of one kind, in table order; a Label whitelist is its table text.
+CatalogRules = Sequence[ColorRuleInput] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow] | str
 # A row of the drawn records, by identity: its record key and its biological feature ID.
 RowIdentity = tuple[str, str]
 
@@ -660,7 +661,7 @@ def evaluate_catalog_rules(
     request_payload: Mapping[str, object] | None,
     resource_paths: Mapping[str, str],
     output_directory: str,
-    rules: Sequence[ColorRuleInput] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow] | Sequence[WhitelistFileRow],
+    rules: CatalogRules,
     kind: RuleKind,
     labels: Sequence[CatalogRuleLabel] | None = None,
     stored_rows: Sequence[StoredRuleRow] | None = None,
@@ -679,7 +680,7 @@ def evaluate_catalog_rules(
 def match_rule_rows(
     rows: Mapping[RowIdentity, MatchFeature],
     record_keys: Sequence[str],
-    rules: Sequence[ColorRuleInput] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow] | Sequence[WhitelistFileRow],
+    rules: CatalogRules,
     kind: RuleKind,
     labels: Sequence[CatalogRuleLabel] | None = None,
     *,
@@ -707,8 +708,8 @@ def match_rule_rows(
                     for identity in identities]
     else:
         identities, features = list(rows), list(rows.values())
-    result = evaluate_rules(features, list(rules), kind)
-    count = len(rules)
+    result = evaluate_rules(features, rules, kind)
+    count = 0 if isinstance(rules, str) else len(rules)  # a Label whitelist check names no rule
     by_record: dict[str, RecordRuleMatches] = {}
     for key in record_keys:
         by_record.setdefault(key, RecordRuleMatches(

@@ -22,6 +22,7 @@ from gbdraw.labels.filtering import (
     _build_label_override_rules,
     _build_whitelist_map,
     _resolve_label_override,
+    read_filter_list_text,
 )
 from gbdraw.legend.table import FeatureLegendRows, LegendRuleRow
 
@@ -49,17 +50,6 @@ class LabelRuleRow(TypedDict):
     featureType: str
     qualifier: str
     valueRegex: str
-    line: int
-
-
-class WhitelistFileRow(TypedDict):
-    """A Label whitelist row as the Web sends it to the check: its cells and its
-    1-based line, which a refusal names: the file line of a row read from a
-    file, as the command line names it, or the table row of an editor row."""
-
-    featureType: str
-    qualifier: str
-    keyword: str
     line: int
 
 
@@ -261,7 +251,7 @@ def describe_rule_helpers(*replies: type) -> dict[str, dict[str, Shape]]:
         return None
 
     for root in (ColorEdit, SynthesizedColorRules, ColorRuleCondition, ColorRuleInput, VisibilityRuleRow, LabelRuleRow,
-                 WhitelistFileRow, *replies):
+                 *replies):
         special(root)
     return {"types": types_}
 
@@ -305,14 +295,13 @@ def evaluate_rules(features: Sequence[MatchFeature], rules: object, kind: str = 
     elif kind == "visibility":
         visibility_rules = _compile_visibility_rows(cast(list[VisibilityRuleRow], rules))
     elif kind == "whitelist":
-        # The keyword regexes are Python's to read: the rows are checked as
-        # Generate compiles them, indexed by their file lines, so a refusal names
-        # the line the command line names. Nothing is matched.
-        whitelist = cast(list[WhitelistFileRow], rules)
-        _build_whitelist_map(DataFrame(
-            [dict(feature_type=r["featureType"], qualifier=r["qualifier"], keyword=r["keyword"]) for r in whitelist],
-            index=[r["line"] - 1 for r in whitelist], columns=["feature_type", "qualifier", "keyword"],
-        ))
+        # The table text (Generate's writer's, or an imported file's) is read
+        # with Generate's reader and compiled as Generate compiles it, so a
+        # comment, a blank line and a `#` type are judged once and a refusal
+        # names the file line. Nothing is matched.
+        if not isinstance(rules, str):
+            raise ValueError("A Label whitelist check reads the table text.")
+        _build_whitelist_map(read_filter_list_text(rules, "label whitelist"))
         return RuleEvaluationResult(matches=[[] for _ in features], winners=[-1 for _ in features], priorities=[])
     elif kind == "label":
         label_rows = cast(list[LabelRuleRow], rules)

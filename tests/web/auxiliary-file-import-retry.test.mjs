@@ -41,7 +41,7 @@ const port = () => new Proxy({}, { get: () => () => {} });
 let inputs = 0;
 const owner = { calls: 0, outcome: /** @type {number | false} */ (false), error: null, removal: async () => true };
 const imports = createAuxiliaryFileImports((target) => target, state.inputFiles);
-// Python's whitelist check (`checkWhitelist`): it records the rows of each request and refuses with `python.refusal` when one is set.
+// Python's whitelist check (`checkWhitelist`): it records the text of each request and refuses with `python.refusal` when one is set.
 const python = { requests: /** @type {unknown[]} */ ([]), refusal: /** @type {unknown} */ (null) };
 const {
   importAuxiliaryTable, canRetryAuxiliaryImportFailure, retryAuxiliaryImportFailure, auxiliaryImportFailureOnArrival
@@ -60,8 +60,8 @@ const {
   },
   nextTick: async () => {},
   onMounted: () => {},
-  checkWhitelist: async (rules) => {
-    python.requests.push(rules);
+  checkWhitelist: async (text) => {
+    python.requests.push(text);
     if (python.refusal) throw python.refusal;
     return { records: [] };
   },
@@ -129,8 +129,8 @@ test('a rules import that failed on given rule inputs withdraws Retry once they 
   owner.outcome = 1;
 });
 
-// OV-4622 (D-91): Python decides the keyword regexes of a Whitelist file. The import sends the rows with their file
-// lines to Python's check and takes the file only when Python takes it; a refusal shows Python's error with the
+// OV-4622 (D-91): Python decides the keyword regexes of a Whitelist file. The import sends the file's text to
+// Python's check (OV-4645), which reads it as the command line reads the file, and takes the file only when Python takes it; a refusal shows Python's error with the
 // line, keeps the rows the drawing had and gives the card back its file, with Retry.
 test('a Whitelist file whose keyword regex Python refuses is refused at import with its line', async () => {
   const drawing = state.activeDrawing();
@@ -141,10 +141,7 @@ test('a Whitelist file whose keyword regex Python refuses is refused at import w
   python.refusal = { code: 'REGEX_SYNTAX', context: { row: 3 }, operation: 'evaluateRules', stage: 'rule-validation' };
   const bad = { name: 'whitelist.tsv', size: 1, text: async () => '# note\nCDS\tproduct\tdnaA\ntRNA\tgene\t(?<g>x)\n' };
   assert.equal(await importAuxiliaryTable('whitelist', bad), false);
-  assert.deepEqual(python.requests, [[
-    { featureType: 'CDS', qualifier: 'product', keyword: 'dnaA', line: 2 },
-    { featureType: 'tRNA', qualifier: 'gene', keyword: '(?<g>x)', line: 3 }
-  ]]);
+  assert.deepEqual(python.requests, ['# note\nCDS\tproduct\tdnaA\ntRNA\tgene\t(?<g>x)\n']);
   assert.deepEqual({ code: state.errorLog.value?.code, row: state.errorLog.value?.context?.row, card: card('whitelist'),
     rows: drawing.manualWhitelist, retry: canRetryAuxiliaryImportFailure.value },
   { code: 'REGEX_SYNTAX', row: 3, card: null, rows: before, retry: true });

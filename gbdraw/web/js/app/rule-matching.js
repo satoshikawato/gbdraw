@@ -16,7 +16,7 @@ import {
 /** @import { RequestProgress } from '../services/diagram-generation.js' */
 /** @import { FeatureVisibilityRuleDraft } from '../services/feature-visibility.js' */
 /** @import { CatalogRuleRows, CatalogRulesPayload, ColorSynthesisPayload } from '../services/diagram-worker-protocol.js' */
-/** @import { CatalogColorEdit, CatalogRuleLabel, CatalogRuleMatches, ColorRuleCondition, ColorRuleInput, FeatureSequenceInput, JoinedLegendRow, LabelRuleRow, SynthesizedColorRules, VisibilityRuleRow, WhitelistFileRow } from '../contracts/rule-synthesis.generated.js' */
+/** @import { CatalogColorEdit, CatalogRuleLabel, CatalogRuleMatches, ColorRuleCondition, ColorRuleInput, FeatureSequenceInput, JoinedLegendRow, LabelRuleRow, SynthesizedColorRules, VisibilityRuleRow } from '../contracts/rule-synthesis.generated.js' */
 
 /**
  * The values a feature of feature catalog 5 was drawn with (`null` once unknown).
@@ -333,9 +333,11 @@ const acceptedIn = (validated) => (/** @type {Partial<SpecificColorRule>} */ rul
  *   request or the stored rows of a Result without one (`labelRuleWinners`); null with neither.
  * @property {(group: GroupColorEdit, rules: readonly SpecificColorRule[]) => Promise<SynthesizedColorRules>} synthesizeGroup
  *   Python's rules for coloring `group.features` as one group over the rule table `rules` and the whole catalog.
- * @property {(rules: readonly WhitelistFileRow[]) => Promise<CatalogRuleMatches>} checkWhitelist
- *   Python's check of Label whitelist rows as Generate compiles them, over no rows (kind `whitelist`): it matches
- *   nothing, and a refusal names the `line` of the row it refuses. The editor and the file import ask it (OV-4622).
+ * @property {(text: string) => Promise<CatalogRuleMatches>} checkWhitelist
+ *   Python's check of a Label whitelist's table text (the text `serializeLabelWhitelistRules` writes, or an imported
+ *   file's), read with Generate's reader and compiled as Generate compiles it, over no rows (kind `whitelist`): it
+ *   matches nothing, and a refusal names the file line, which is the table row of an editor row. The editor and the
+ *   file import ask it (OV-4622, OV-4645).
  * @property {() => RuleInputsSnapshot} snapshot The inputs the matches depend on.
  * @property {(before: RuleInputsSnapshot) => boolean} isCurrent Whether `before` is still the current inputs.
  * @property {() => boolean | Promise<boolean>} visibilityTableRejected Whether Generate rejects the visibility rule
@@ -610,7 +612,7 @@ export const createRulePreparation = ({
   return {
     prepare, retain, prepareDrawn, isPrepared, prepareCandidate, synthesizeGroup, snapshot,
     labelWinners: (rules, targets) => labelRuleWinners(evaluate, rowsResults(), rules, targets),
-    checkWhitelist: (rules) => evaluate({ canonicalRequest: null, kind: 'whitelist', rules }),
+    checkWhitelist: (text) => evaluate({ canonicalRequest: null, kind: 'whitelist', rules: text }),
     isCurrent, visibilityTableRejected: visibilityVerdict.rejected, pending
   };
 };

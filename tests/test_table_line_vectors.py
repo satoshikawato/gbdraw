@@ -126,18 +126,21 @@ def test_python_decides_each_regex_vector_for_the_command_line_and_the_web_impor
     path.write_bytes(str(vector["text"]).encode("utf-8"))
     expected = {"rows": vector["rows"]} if "rows" in vector else {"refusedLine": vector["refusedLine"]}
     assert _outcome(str(vector["table"]), str(path)) == expected
-    checked = vector["checked"]
+    checked = vector.get("checked", [])
     assert isinstance(checked, list)
     try:
-        if vector["table"] == "label-override":
+        if vector["table"] == "label-whitelist":
+            # The import sends the file's text, which the check reads with the command line's reader: only its
+            # verdict is the check's to give.
+            evaluate_rules([], str(vector["text"]), "whitelist")
+            web: dict[str, object] = {"rows": vector.get("rows")}
+        elif vector["table"] == "label-override":
             evaluate_rules([], checked, "label")
-            web: dict[str, object] = {"rows": [row["featureType"] for row in checked]}
-        elif vector["table"] == "specific-colors":
+            web = {"rows": [row["featureType"] for row in checked]}
+        else:
+            assert vector["table"] == "specific-colors"
             evaluate_rules([], checked, "color")
             web = {"rows": ["\t".join((row["feat"], row["qual"], row["val"])) for row in checked]}
-        else:
-            evaluate_rules([], checked, "whitelist")
-            web = {"rows": list(dict.fromkeys(row["featureType"] for row in checked))}
     except GbdrawError as error:
         web = _refusal(error)
     assert web == expected

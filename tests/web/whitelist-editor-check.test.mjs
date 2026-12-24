@@ -18,8 +18,8 @@ const whitelistCheck = (state, sent = []) => createRulePreparation({
 
 // OV-4622: a Label whitelist row typed or edited in the editor is read by
 // Python (the rule preparation's `checkWhitelist`: `evaluateCatalogRules`, kind
-// `whitelist`, over no rows) as the file import reads a file's rows, each named
-// by its row in the table; a refusal shows Python's error and
+// `whitelist`, over no rows) in the text Generate's writer makes, as Generate
+// reads its file, each row named by its row in the table; a refusal shows Python's error and
 // the row stays, as Generate refuses it; a table Python takes clears it.
 test('the Label whitelist editor asks Python and shows its refusal with the table row', async () => {
   const sent = [];
@@ -34,10 +34,7 @@ test('the Label whitelist editor asks Python and shows its refusal with the tabl
   });
   await actions.setWhitelistRuleField(state.manualWhitelist[1], 'key', '(?<g>trn)');
   assert.equal(state.manualWhitelist[1].key, '(?<g>trn)', 'the typed row stays');
-  assert.deepEqual(sent.at(-1), { canonicalRequest: null, kind: 'whitelist', rules: [
-    { featureType: 'CDS', qualifier: 'product', keyword: 'dnaA', line: 1 },
-    { featureType: 'tRNA', qualifier: 'gene', keyword: '(?<g>trn)', line: 2 }
-  ] });
+  assert.deepEqual(sent.at(-1), { canonicalRequest: null, kind: 'whitelist', rules: 'CDS\tproduct\tdnaA\ntRNA\tgene\t(?<g>trn)\n' });
   assert.equal(state.errorLog.value?.code, 'REGEX_SYNTAX');
   assert.equal(state.errorLog.value?.context?.row, 2);
   await actions.setWhitelistRuleField(state.manualWhitelist[1], 'key', '(?P<g>trn)');
@@ -82,4 +79,36 @@ except Exception as exc:
   // A row left out after the last row Generate reads adds no line.
   state.manualWhitelist.push({ feat: 'CDS', qual: '', key: 'y' });
   assert.equal(serializeLabelWhitelistRules(state.manualWhitelist), '\nCDS\tproduct\t(\n');
+});
+
+// OV-4645: the editor check sends the table as Generate's writer writes it, and
+// Python reads that text as Generate reads its file, so a row whose type starts
+// with `#` is a comment to both: neither refuses its keyword.
+test('the Label whitelist editor check reads a # type as Generate reads it', async () => {
+  const sent = [];
+  const state = withDrawings({
+    manualWhitelist: reactive([{ feat: '#x', qual: 'product', key: '' }]),
+    errorLog: ref(null),
+    extractedFeatures: ref([]), manualSpecificRules: [], featureColorOverrides: {}, results: ref([]), svgResultIdentity: ref('')
+  });
+  const actions = createFeatureRuleActions({
+    state, ref, computed, isRuleInputCurrent: () => true, projectPaletteAndRules: () => true,
+    checkWhitelist: whitelistCheck(state, sent)
+  });
+  await actions.setWhitelistRuleField(state.manualWhitelist[0], 'key', '(');
+  assert.equal(state.errorLog.value?.code ?? null, null, 'the editor check refuses nothing');
+  assert.equal(sent.at(-1)?.rules, serializeLabelWhitelistRules(state.manualWhitelist), 'the check sends Generate\'s text');
+  const generated = JSON.parse(await evaluatePython(`
+import json, os, tempfile
+from gbdraw.labels.filtering import _build_whitelist_map, read_filter_list_file
+handle, path = tempfile.mkstemp(suffix='.tsv')
+with os.fdopen(handle, 'w', encoding='utf-8') as out:
+    out.write(payload)
+try:
+    _build_whitelist_map(read_filter_list_file(path))
+    result = json.dumps(None)
+except Exception as exc:
+    result = json.dumps(str(exc))
+`, serializeLabelWhitelistRules(state.manualWhitelist)));
+  assert.equal(generated, null, 'Generate refuses nothing either');
 });
