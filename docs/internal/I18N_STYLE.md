@@ -1,6 +1,6 @@
 # Web UI translation style: ja, zh-Hans, zh-Hant, ko, es, fr, pt, id, vi, th, de, it, pl, tr, ru, uk, hi, bn
 
-Revision 12, 2026-11-14 (Hindi and Bengali: §18, §19; their menu entries, menu label, plural objects and separator in §1.1 and §1.3; a size spelled out in bytes is a word in every locale: §1.2). Revision 11 was the 2026-10-31 revision (German, Italian, Polish, Turkish, Russian and Ukrainian: §12–§17; plural objects for few/many locales and the de, it, pl, tr plural and separator lists: §1.3; the cited Auto option in de: §12.2; tr dialog titles and singular `one` forms: §15.2, §15.5; ru and uk time abbreviations: §1.2, §16.3, §17.3; ru tab names: §16.2; uk Load / Download / Upload sources and plural worked pair 5: §17.1, §17.5; ru and uk in the separator and plural lists: §1.3). Revision 10 was the 2026-10-22 revision (cross-locale fixes: the drawing mode versus topology and dimension words with their track in every
+Revision 12, 2026-11-14 (Hindi and Bengali: §18, §19; their menu entries, menu label, plural objects and separator in §1.1 and §1.3; a size spelled out in bytes is a word in every locale: §1.2; field hints in Hindi and Bengali: §18.6, §19.6). Revision 11 was the 2026-10-31 revision (German, Italian, Polish, Turkish, Russian and Ukrainian: §12–§17; plural objects for few/many locales and the de, it, pl, tr plural and separator lists: §1.3; the cited Auto option in de: §12.2; tr dialog titles and singular `one` forms: §15.2, §15.5; ru and uk time abbreviations: §1.2, §16.3, §17.3; ru tab names: §16.2; uk Load / Download / Upload sources and plural worked pair 5: §17.1, §17.5; ru and uk in the separator and plural lists: §1.3). Revision 10 was the 2026-10-22 revision (cross-locale fixes: the drawing mode versus topology and dimension words with their track in every
 locale, rail names wrap only between words in every locale, ja/zh comparative-genomics terms with no established use stay English,
 ja Attach, zh Either and axis line, es/fr/pt counts and exact matches, fr stroke and Linear scale, id/vi/th record selector
 and feature wording: §1.5, §2, §3, §4, §5.1, §6, §7, §8, §9, §10, §11. Revision 9: counted sentences are `tn` pairs, and
@@ -2980,6 +2980,9 @@ The system typeface is used (Nirmala UI on Windows); Devanagari marks need Thai'
 - **Header**: पूर्ववत करें, फिर से करें, इतिहास, सेटिंग्स रीसेट करें / रीसेट करें, सत्र सहेजें, सत्र
   लोड करें, उदाहरण लोड करें, गैलरी और ट्यूटोरियल, भाषा; Generate bar आरेख बनाएँ. Widths are not
   measured in this draft: the first review round checks the header at 1,024 and 1,280 px.
+- **Field hints**: e.g. is उदाहरण: (उदाहरण: {example}); in a short field hint where उदाहरण: does not
+  fit, उदा. with no colon (उदा. Neomycin biosynthetic gene cluster, the subtitle hint). A track slot's automatic
+  value is short: {value} (स्वचालित; प्रति रिकॉर्ड अलग).
 
 ### 18.7 Machine checks
 
@@ -3136,6 +3139,8 @@ and Google write loans (ফাইল, ফিচার, সেশন).
   উদাহরণ), never a broken word.
 - Options in 10 px rows use the short forms: স্বয়ংক্রিয়, ক্রমানুসারে, মাল্টিথ্রেড, উপরে / নিচে, বাইরে / ভিতরে, অক্ষ বরাবর,
   আন্ডারলে, রিবন / বক্ররেখা. Help texts and notices wrap and may be as long as needed.
+- Field hints: e.g. is যেমন:. A sample that does not fit its field drops a word first, as above: যেমন: নিওমাইসিন জিন
+  ক্লাস্টার (the subtitle hint; বায়োসিনথেটিক did not fit).
 
 ### 19.7 Machine checks (`tests/web/i18n-lint/bn.tsv`)
 

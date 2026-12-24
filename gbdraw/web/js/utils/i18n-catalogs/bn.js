@@ -3170,7 +3170,7 @@ export default Object.freeze({
   "dinucleotide": "ডাইনিউক্লিওটাইড",
   "duplicate annotation id in set '{set}'.": "“{set}” অ্যানোটেশন সেটে একই অ্যানোটেশন id একাধিকবার আছে।",
   "e.g., Complete genome": "যেমন: সম্পূর্ণ জিনোম",
-  "e.g., Neomycin biosynthetic gene cluster": "যেমন: নিওমাইসিন বায়োসিনথেটিক জিন ক্লাস্টার",
+  "e.g., Neomycin biosynthetic gene cluster": "যেমন: নিওমাইসিন জিন ক্লাস্টার",
   "e.g., {example}": "যেমন: {example}",
   "end": "শেষ",
   "ends (auto)": "প্রান্তবিন্দু (স্বয়ংক্রিয়)",

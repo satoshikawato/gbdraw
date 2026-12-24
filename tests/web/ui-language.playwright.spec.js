@@ -40,7 +40,7 @@
 //   two lines (OV-2448);
 // - a notice shown before a choice (Session loaded; the Region Annotations panel notice) shows in the chosen
 //   language (OV-2796, OV-3674); so do an open feature popup's Details rows and its record rotation section (OV-3676);
-// - in all 17 languages, in Circular and Linear (with a feature selected, a color rule, and then a File card's names
+// - in every language, in Circular and Linear (with a feature selected, a color rule, and then a File card's names
 //   block): no shown text from the shown language's catalog is cut (a field's hint, judged by app/field-hint.js
 //   textFit, OV-3901; a select's shown option; a text ended with an ellipsis; a text leaving its box or its button,
 //   OV-4013, OV-4014), and a cut user text shows whole on pointer and focus through app/field-hint.js (OV-4016);
@@ -68,6 +68,8 @@ const LANGUAGE_KEY = 'gbdraw.ui-language';
 const SESSION = 'HmmtDNA_basic_circular.gbdraw';
 const CATALOG_ROOT = join(process.cwd(), 'gbdraw/web/js/utils/i18n-catalogs');
 const catalogOf = async (tag) => (await import(pathToFileURL(join(CATALOG_ROOT, `${tag}.js`)).href)).default;
+// The Language menu's tags in its order, from the list the app builds the menu from; the first test pins that list.
+const uiLocaleTags = async () => (await import(pathToFileURL(join(process.cwd(), 'gbdraw/web/js/utils/i18n.js')).href)).UI_LOCALES.map(({ tag }) => tag);
 
 const menu = (page) => page.locator('header select[data-ui-language]');
 const loadButton = (page) => page.locator('header [data-history-managed][aria-label]').filter({ has: page.locator('.ph-archive-tray') });
@@ -799,7 +801,7 @@ test('no shown catalog text is cut, and a cut user text shows whole on pointer a
   test.setTimeout(240_000);
   await openApp(page);
   const tags = await menu(page).locator('option').evaluateAll((options) => options.map((option) => option.value));
-  expect(tags).toHaveLength(17);
+  expect(tags).toEqual(await uiLocaleTags());
   const cut = [];
   /** @param {'circular' | 'linear'} mode */
   const showTrackSlots = async (mode) => {
@@ -876,7 +878,7 @@ test('no shown catalog text is cut, and a cut user text shows whole, in every la
   };
   await openApp(page);
   const tags = await menu(page).locator('option').evaluateAll((options) => options.map((option) => option.value));
-  expect(tags).toHaveLength(17);
+  expect(tags).toEqual(await uiLocaleTags());
   const cut = [];
   for (const mode of ['Circular', 'Linear']) {
     await menu(page).selectOption('en');
@@ -1465,7 +1467,7 @@ test('in every language, the link beside the menu opens the feedback form with o
   // Beside the menu: the next element after it.
   expect(await menu(page).evaluate((select) => select.nextElementSibling?.matches('a[data-translation-feedback]'))).toBe(true);
   const tags = await menu(page).locator('option').evaluateAll((options) => options.map((option) => option.value));
-  expect(tags).toHaveLength(19);
+  expect(tags).toEqual(await uiLocaleTags());
   const minTitle = await page.evaluate(async () => (await import('./js/app/header-fit.js')).SESSION_TITLE_MIN_PX);
   expect(minTitle).toBeGreaterThan(0);
   for (const tag of tags) {
