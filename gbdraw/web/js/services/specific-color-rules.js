@@ -354,20 +354,40 @@ const NO_PYTHON_ROWS = new Map();
 /** @param {string} type @returns {PythonLegendKey} */
 export const otherFeatureRowKey = (type) => captionRowKey(type === 'CDS' ? 'other proteins' : `other ${type}s`);
 
-// THE row a Legend edit of `key` lands on, of every kind: a name, a hidden row, a place in the order, a color or a
-// stroke (Python's `_landed_legend_rows` for the names, hidden rows and order Python draws; D-73, D-76): the row of
-// `key`; else, while the drawing has no row of `key` (a captioned
-// rule draws some of the type's features), the "other" row of `key` read as a feature type, unless an edit of the
-// same kind names that row itself (`edited`). A key that is no feature type's has no "other" row in a drawing.
+// THE rows each Legend edit of one kind (the names, the hidden rows, the order, the colors or the strokes) lands on,
+// by the edits' keys in their order: Python's `_landed_legend_rows` and `resolve_legend_row_key`, which every reader
+// of an edit's key calls (D-73, D-76, D-77). A key reads the row of that id; else the rows drawn with that name
+// before the edits (`Hits (2)`); else the rows written with that name (a rule's caption, `Hits`); else, while the
+// drawing has no row of the key (a captioned rule draws some of the type's features), the "other" row of the key
+// read as a feature type, unless an edit of the same kind lands on that row itself. A key that is no feature type's
+// has no "other" row in a drawing, so it lands on none.
 /**
- * @param {{ has: (key: PythonLegendKey) => boolean }} drawn The keys of the drawing's rows.
- * @param {PythonLegendKey} key
- * @param {{ has: (key: string) => boolean }} edited The keys the edits of the same kind name.
- * @returns {PythonLegendKey}
+ * @param {ReadonlyMap<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} rows Every row the drawing
+ *   draws, by key (`pythonLegendRows`).
+ * @param {readonly string[]} keys The keys the edits of one kind name, in their order.
+ * @returns {PythonLegendKey[][]} The rows each edit lands on, in the edits' order.
  */
-export const typeEditRowKey = (drawn, key, edited) => {
-  const other = otherFeatureRowKey(key);
-  return drawn.has(key) || edited.has(other) || !drawn.has(other) ? key : other;
+export const landedLegendRowKeys = (rows, keys) => {
+  const resolved = keys.map((key) => legendKeyRows(rows, key));
+  const named = new Set(resolved.flat());
+  return resolved.map((found, at) => {
+    const other = otherFeatureRowKey(keys[at]);
+    return found.length > 0 || !rows.has(other) || named.has(other) ? found : [other];
+  });
+};
+
+// The rows a key reads by its id, else by a drawn name, else by a written name (`resolve_legend_row_key`).
+/**
+ * @param {ReadonlyMap<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} rows
+ * @param {string} key
+ * @returns {PythonLegendKey[]}
+ */
+const legendKeyRows = (rows, key) => {
+  if (rows.has(/** @type {PythonLegendKey} */ (key))) return [/** @type {PythonLegendKey} */ (key)];
+  /** @param {'drawnName' | 'name'} reading */
+  const named = (reading) => [...rows].filter(([, row]) => row[reading] === key).map(([rowKey]) => rowKey);
+  const drawn = named('drawnName');
+  return drawn.length > 0 ? drawn : named('name');
 };
 
 // The type among `types` whose own row or "other" row `key` is.

@@ -1085,6 +1085,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     const text = { textContent: caption };
     return {
       getAttribute: (name) => attributes.get(name) || null,
+      hasAttribute: (name) => attributes.has(name),
       setAttribute: (name, value) => attributes.set(name, value),
       querySelector: (selector) => selector === 'text' ? text : null,
       querySelectorAll: () => []
@@ -1106,6 +1107,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
       return row;
     });
     const legendGroup = {
+      getAttribute: () => null,
       querySelector: (selector) => [...groupEntries].find(([caption]) => selector.includes(`"${caption}"`))?.[1] || null,
       querySelectorAll: (selector) => (selector === 'g[data-legend-key]' ? mergedRows : [])
     };

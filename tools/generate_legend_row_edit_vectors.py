@@ -78,6 +78,10 @@ class LegendGroupFacts(TypedDict):
     rows: list[LegendNode]
 
 
+# A color table row: type, qualifier, pattern, color, caption.
+ColorTableRule = tuple[str, str, str, str, str]
+
+
 @dataclass(frozen=True)
 class Case:
     id: str
@@ -88,9 +92,7 @@ class Case:
     comparison: bool = False
     note: str = ""
     legend: str = "right"
-    rules: bool = False
-    marker: bool = False
-    joined: bool = False
+    color_rules: tuple[ColorTableRule, ...] = ()
     extra: dict[str, object] = field(default_factory=dict)
 
 
@@ -99,7 +101,6 @@ LINEAR_ROWS = ("CDS", "tRNA", "rRNA", "repeat_region", "misc_feature")
 # Color rules on the CDS features (products p0, p1, p6), as color table rows (type, qualifier, pattern, color,
 # caption): one caption with two fills, drawn numbered, and one caption with one fill.
 RULE_CAPTION = "Hypothetical"
-ColorTableRule = tuple[str, str, str, str, str]
 COLOR_RULES: tuple[ColorTableRule, ...] = (
     ("CDS", "product", "p0", "#ff0000", RULE_CAPTION),
     ("CDS", "product", "p1", "#00aa00", RULE_CAPTION),
@@ -121,6 +122,8 @@ RULE_RED, RULE_GREEN, RULE_KINASE = (_row_of(rule) for rule in COLOR_RULES)
 RULE_MARKER = _row_of(MARKER_RULES[0])
 # A rule of the misc_feature captioned "rRNA" in rRNA's default color: its row and the rRNA row are one drawn row (D-28).
 JOINED_RULES: tuple[ColorTableRule, ...] = (("misc_feature", "product", "p5", "#71ee7d", "rRNA"),)
+# A captioned rule for one CDS feature whose caption is the type's key: its row is drawn "CDS", beside "other proteins".
+TYPE_CAPTION_RULES: tuple[ColorTableRule, ...] = (("CDS", "product", "p0", "#ff0000", "CDS"),)
 
 CASES: tuple[Case, ...] = (
     Case("circular-rename-plain", "circular", row_names=(("CDS", "Protein-coding genes"),)),
@@ -163,40 +166,51 @@ CASES: tuple[Case, ...] = (
          row_order=tuple(reversed(LINEAR_ROWS)), note="a horizontal Legend"),
     Case("linear-pairwise-comparison", "linear", comparison=True, row_names=(("CDS", "Genes"),),
          hidden_rows=("tRNA",), row_order=("rRNA", "CDS")),
-    Case("circular-rule-rows", "circular", rules=True, row_names=((RULE_RED, "Unknown function"),),
+    Case("circular-rule-rows", "circular", color_rules=COLOR_RULES, row_names=((RULE_RED, "Unknown function"),),
          hidden_rows=(RULE_GREEN,), row_order=(RULE_KINASE, RULE_RED),
          note="color rule rows keyed by their row ids: one caption in two fills, each row edited alone"),
-    Case("linear-rule-rows", "linear", rules=True, row_names=((RULE_GREEN, "Kinase"),), row_order=(RULE_GREEN,),
+    Case("linear-rule-rows", "linear", color_rules=COLOR_RULES, row_names=((RULE_GREEN, "Kinase"),), row_order=(RULE_GREEN,),
          note="a rule row renamed onto another rule row of another swatch: the names are numbered"),
     Case("linear-missing-key", "linear", row_names=(("No such row", "Renamed"),), hidden_rows=("No such row",),
          row_order=("No such row", "rRNA"), note="a key the table lacks is ignored"),
-    Case("circular-type-name-other-row", "circular", marker=True, row_names=(("CDS", "Coding"),),
+    Case("circular-type-name-other-row", "circular", color_rules=MARKER_RULES, row_names=(("CDS", "Coding"),),
          note="no CDS row while a captioned rule draws some CDS: the type's name names its other row"),
-    Case("linear-type-name-other-row", "linear", marker=True, row_names=(("CDS", "Coding"),),
+    Case("linear-type-name-other-row", "linear", color_rules=MARKER_RULES, row_names=(("CDS", "Coding"),),
          note="no CDS row while a captioned rule draws some CDS: the type's name names its other row"),
-    Case("circular-type-name-own-other-name", "circular", marker=True,
+    Case("circular-type-name-own-other-name", "circular", color_rules=MARKER_RULES,
          row_names=(("CDS", "Coding"), ("other proteins", "Other coding")), note="the other row's own name wins"),
-    Case("circular-rule-caption-names-no-other-row", "circular", marker=True,
+    Case("circular-rule-caption-names-no-other-row", "circular", color_rules=MARKER_RULES,
          row_names=((RULE_MARKER, "Key genes"), ("No such type", "Coding")),
          note="a rule row's key or a key the table lacks names no other row"),
-    Case("circular-type-named-its-key-other-row", "circular", marker=True, row_names=(("CDS", "CDS"),),
+    Case("circular-type-named-its-key-other-row", "circular", color_rules=MARKER_RULES, row_names=(("CDS", "CDS"),),
          note="the type named by its own key names its other row so while a captioned rule draws some CDS"),
-    Case("circular-type-hidden-other-row", "circular", marker=True, hidden_rows=("CDS",),
+    Case("circular-type-hidden-other-row", "circular", color_rules=MARKER_RULES, hidden_rows=("CDS",),
          note="no CDS row while a captioned rule draws some CDS: the type's hidden row hides its other row (D-76)"),
-    Case("linear-type-hidden-other-row", "linear", marker=True, hidden_rows=("CDS",),
+    Case("linear-type-hidden-other-row", "linear", color_rules=MARKER_RULES, hidden_rows=("CDS",),
          note="no CDS row while a captioned rule draws some CDS: the type's hidden row hides its other row (D-76)"),
     Case("circular-type-hidden-own-row", "circular", hidden_rows=("CDS",),
          note="the drawing draws the CDS row: the type's hidden row hides that row (D-76)"),
-    Case("circular-type-order-other-row", "circular", marker=True, row_order=("tRNA", "CDS"),
+    Case("circular-type-order-other-row", "circular", color_rules=MARKER_RULES, row_order=("tRNA", "CDS"),
          note="no CDS row while a captioned rule draws some CDS: the other row takes the type's place (D-76)"),
-    Case("linear-type-order-other-row", "linear", marker=True, row_order=("tRNA", "CDS"),
+    Case("linear-type-order-other-row", "linear", color_rules=MARKER_RULES, row_order=("tRNA", "CDS"),
          note="no CDS row while a captioned rule draws some CDS: the other row takes the type's place (D-76)"),
-    Case("circular-type-order-own-other-place", "circular", marker=True, row_order=("CDS", "tRNA", "other proteins"),
+    Case("circular-type-order-own-other-place", "circular", color_rules=MARKER_RULES, row_order=("CDS", "tRNA", "other proteins"),
          note="the other row's own place wins over the type's (D-76)"),
-    Case("circular-rename-joined-one-key", "circular", joined=True, row_names=(("rRNA", "ribosomal"),),
+    Case("circular-rule-caption-keys", "circular", color_rules=COLOR_RULES,
+         row_names=((RULE_CAPTION, "Unknown"),), hidden_rows=(f"{RULE_CAPTION} (2)",),
+         note="a key read by name: a drawn name names its row, else a written name names every row of it (D-77)"),
+    Case("circular-type-key-is-rule-name-hidden", "circular", color_rules=TYPE_CAPTION_RULES, hidden_rows=("CDS",),
+         note="a type key that is a rule row's drawn name hides that row, not the type's other row (D-77)"),
+    Case("linear-type-key-is-rule-name-hidden", "linear", color_rules=TYPE_CAPTION_RULES, hidden_rows=("CDS",),
+         note="a type key that is a rule row's drawn name hides that row, not the type's other row (D-77)"),
+    Case("circular-type-key-is-rule-name-name", "circular", color_rules=TYPE_CAPTION_RULES, row_names=(("CDS", "Coding"),),
+         note="a type key that is a rule row's drawn name renames that row, not the type's other row (D-77)"),
+    Case("circular-type-key-is-rule-name-order", "circular", color_rules=TYPE_CAPTION_RULES, row_order=("tRNA", "CDS"),
+         note="a type key that is a rule row's drawn name moves that row, not the type's other row (D-77)"),
+    Case("circular-rename-joined-one-key", "circular", color_rules=JOINED_RULES, row_names=(("rRNA", "ribosomal"),),
          note="OV-4212: the type's key of a drawn row that stands for two (a rule's row merged into the type's) "
               "renames the type's row; the rule's row is drawn alone with its caption (D-64)"),
-    Case("circular-delete-joined-one-key", "circular", joined=True, hidden_rows=("rRNA",),
+    Case("circular-delete-joined-one-key", "circular", color_rules=JOINED_RULES, hidden_rows=("rRNA",),
          note="OV-4212: the type's key of a drawn row that stands for two (a rule's row merged into the type's) "
               "hides the type's row; the rule's row is drawn alone with its caption (D-64)"),
 )
@@ -236,10 +250,9 @@ def _overrides(case: Case, edited: bool) -> dict[str, object]:
 
 def _draw(case: Case, edited: bool, workdir: Path) -> str:
     color_table = None
-    if case.rules or case.marker or case.joined:
+    if case.color_rules:
         color_table = workdir / "rules.tsv"
-        rules = COLOR_RULES if case.rules else JOINED_RULES if case.joined else MARKER_RULES
-        color_table.write_text("".join("\t".join(rule) + "\n" for rule in rules), encoding="utf-8")
+        color_table.write_text("".join("\t".join(rule) + "\n" for rule in case.color_rules), encoding="utf-8")
     features = gbdraw.FeatureOptions(types=list(FEATURE_TYPES), color_table=color_table)
     overrides = _overrides(case, edited)
     if case.mode == "circular":

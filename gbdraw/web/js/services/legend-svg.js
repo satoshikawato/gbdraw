@@ -1,7 +1,7 @@
 // @ts-check
 import { parseTransform } from './svg-transform.js';
 import { drawnBlockStrokeElement } from './feature-dom.js';
-import { legendSwatch, sameLegendLine } from './legend-row-names.js';
+import { drawnLegendNames, legendSwatch, sameLegendLine } from './legend-row-names.js';
 /** @import { DrawnLegendName, LegendRowName, LegendSwatchIdentity } from './legend-row-names.js' */
 /** @import { UserLegendColor } from './drawing/paint.js' */
 import { LEGEND_ORDER_RECORD, pythonDrawnAttribute, resultBaseAttribute } from './result-paint-bases.js';
@@ -428,10 +428,15 @@ export const setsFeatureStroke = (override) => {
 /**
  * Python's row of a Result's Legend: its key and the color the renderer gives
  * the row's features, its swatch fill as Python drew it (a Legend color edit
- * keeps it as a record).
+ * keeps it as a record), and the names a Legend edit's key reads it by
+ * (`landedLegendRowKeys`).
  * @typedef {object} PythonLegendRow
  * @property {PythonLegendKey} key
  * @property {SwatchColor | null} color Null when the row has no swatch fill.
+ * @property {LegendRowName | null} name The name Python wrote the row with (a rule row's caption); null for a row
+ *   Python did not draw (the Legend editor's).
+ * @property {DrawnLegendName | null} drawnName The name Python drew the row with before the Legend edits
+ *   (`LegendTable.names` of the table the edits apply to: ``Hits (2)``); null where `name` is.
  * @property {boolean} [ruleLine] False when Python drew the swatch with another line than a color-rule
  *   row's (the Result's block stroke): a rule named like the row then draws a row of its own (D-13).
  *   `pythonLegendRows` gives it.
@@ -516,7 +521,7 @@ export const rekeyLegendRecords = (records, rekeyed) => {
   return /** @type {Records} */ (next);
 };
 
-/** @param {Element} row @returns {PythonLegendRow} */
+/** @param {Element} row @returns {Pick<PythonLegendRow, 'key' | 'color'>} */
 export const pythonLegendRow = (row) => {
   const color = String(pythonDrawnAttribute(getLegendEntrySwatch(row), 'fill') ?? '').trim();
   return {
@@ -525,13 +530,41 @@ export const pythonLegendRow = (row) => {
   };
 };
 
+// Whether Python drew a row of a Result shown, merged or not: a row a rule commit retired is not.
+/** @param {Element} row */
+const pythonShowsLegendRow = (row) => row.hasAttribute(LEGEND_MERGED_ROW) || pythonDrawnAttribute(row, 'display') !== 'none';
+
+// The names of Python's rows of one feature Legend group as Python wrote and drew them before the Legend edits, by
+// Python's key: each row's written name (`data-legend-name`, else its key), and the naming rule's answer for Python's
+// shown rows in Python's order with the swatches Python drew, the solid rows first (`LegendTable.names`).
+/** @param {Element} group @param {Map<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} names */
+const addPythonLegendRowNames = (group, names) => {
+  const rows = pythonOrderedLegendRows(group).filter(pythonShowsLegendRow).map((row) => ({
+    key: pythonLegendKey(row),
+    name: /** @type {LegendRowName} */ (row.getAttribute('data-legend-name') ?? pythonLegendKey(row)),
+    swatch: legendRowSwatch(row, pythonDrawnAttribute)
+  }));
+  const solidFirst = [...rows.filter(({ swatch }) => isSolidSwatch(swatch)), ...rows.filter(({ swatch }) => !isSolidSwatch(swatch))];
+  drawnLegendNames(solidFirst).forEach((drawnName, at) => {
+    const { key, name } = solidFirst[at];
+    if (!names.has(key)) names.set(key, { name, drawnName });
+  });
+};
+
+/** @param {LegendSwatchIdentity} swatch */
+const isSolidSwatch = (swatch) => JSON.parse(swatch)[0] === 'solid';
+
 // Python's rows of a mounted Result's feature Legend, by Python's key; a
 // Python row wins over an editor row of the same key, as the executor finds them.
 /** @param {SVGSVGElement | null | undefined} svg @returns {Map<PythonLegendKey, PythonLegendRow>} */
 export const pythonLegendRows = (svg) => {
   /** @type {Map<PythonLegendKey, PythonLegendRow>} */
   const rows = new Map();
-  const drawn = getAllFeatureLegendGroups(svg).flatMap((group) => Array.from(group.querySelectorAll('g[data-legend-key]')));
+  const groups = getAllFeatureLegendGroups(svg);
+  /** @type {Map<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} */
+  const names = new Map();
+  groups.forEach((group) => addPythonLegendRowNames(group, names));
+  const drawn = groups.flatMap((group) => Array.from(group.querySelectorAll('g[data-legend-key]')));
   const editor = (/** @type {Element} */ row) => row.getAttribute('data-legend-owner') === 'direct-editor';
   const block = drawnBlockStroke(svg);
   const ruleLine = { stroke: block?.color, width: block?.width };
@@ -541,6 +574,7 @@ export const pythonLegendRows = (svg) => {
     const swatch = getLegendEntrySwatch(element);
     rows.set(row.key, {
       ...row,
+      ...(names.get(row.key) ?? { name: null, drawnName: null }),
       ruleLine: sameLegendLine({ stroke: pythonDrawnAttribute(swatch, 'stroke'), width: pythonDrawnAttribute(swatch, 'stroke-width') }, ruleLine)
     });
   });
@@ -559,16 +593,21 @@ export const legendRowName = (row) => /** @type {LegendRowName} */ (
   (row.hasAttribute(resultBaseAttribute('data-legend-key')) ? null : row.getAttribute('data-legend-name'))
     ?? String(row.getAttribute('data-legend-key') || '')
 );
-/** @param {Element} row @returns {LegendSwatchIdentity} */
-export const legendRowSwatch = (row) => {
+// `read`: how a paint is read; Python's swatch with `pythonDrawnAttribute`.
+/**
+ * @param {Element} row
+ * @param {(element: Element | null | undefined, attribute: string) => string | null | undefined} [read]
+ * @returns {LegendSwatchIdentity}
+ */
+export const legendRowSwatch = (row, read = (element, attribute) => element?.getAttribute(attribute)) => {
   const trackIndex = row.getAttribute('data-track-index');
   if (trackIndex !== null) return legendSwatch({ type: 'ring', trackIndex: Number(trackIndex) });
   const stops = Array.from(row.querySelectorAll('stop'));
   if (stops.length > 1) {
-    return legendSwatch({ type: 'gradient', minColor: stops[0].getAttribute('stop-color'), maxColor: stops[stops.length - 1].getAttribute('stop-color') });
+    return legendSwatch({ type: 'gradient', minColor: read(stops[0], 'stop-color'), maxColor: read(stops[stops.length - 1], 'stop-color') });
   }
   const swatch = getLegendEntrySwatch(row) || row.querySelector('path');
-  return legendSwatch({ fill: swatch?.getAttribute('fill'), stroke: swatch?.getAttribute('stroke'), width: swatch?.getAttribute('stroke-width') });
+  return legendSwatch({ fill: read(swatch, 'fill'), stroke: read(swatch, 'stroke'), width: read(swatch, 'stroke-width') });
 };
 // A caption written with `<i>` is drawn as one tspan per run, italic runs with
 // `font-style="italic"`, as Python draws it (`italic_markup_runs`, OV-2760);
@@ -828,7 +867,7 @@ export const resultLegendRows = (svg) => {
       recordedKey: recordedKey === null ? null : /** @type {PythonLegendKey} */ (recordedKey),
       editor: row.getAttribute('data-legend-owner') === 'direct-editor',
       // A merged row is Python's shown row the naming pass hides (D-35).
-      pythonShown: row.hasAttribute(LEGEND_MERGED_ROW) || pythonDrawnAttribute(row, 'display') !== 'none',
+      pythonShown: pythonShowsLegendRow(row),
       shown: legendRowShown(row),
       merged: row.hasAttribute(LEGEND_MERGED_ROW),
       color: /** @type {SwatchColor} */ (getLegendEntrySwatch(row)?.getAttribute('fill') || '#cccccc'),

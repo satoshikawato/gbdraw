@@ -46,7 +46,7 @@ import { legendEntryKey } from './drawing/paint.js';
 import { isCurrentWorkerGenerationResponse, SEGMENTS } from './current-worker-result-source.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { drawnLegendNames, legendRowIdentity } from './legend-row-names.js';
-import { drawnFeatureRowKeys, resultLegendRowContexts, typeEditRowKey } from './specific-color-rules.js';
+import { drawnFeatureRowKeys, landedLegendRowKeys, resultLegendRowContexts } from './specific-color-rules.js';
 import { sanitizeSvgContent, unwrapSvgFragment, wrapSvgFragment } from './svg-sanitization.js';
 import { LEGEND_ORDER_RECORD, RESULT_BASE_SELECTOR, resultBaseAttribute } from './result-paint-bases.js';
 import { serializeCleanSvg } from './svg-serialization.js';
@@ -1268,19 +1268,23 @@ const applyFeatureOperations = (index, operations) => {
   });
 };
 
-// Each edit of one kind (the renames, the fills, the strokes, the deletes, the keys of one order) on the key it
-// lands on in the Result (`typeEditRowKey`, V-OD26, D-73, D-76): its own row's, or its type's "other" row's.
+// Each edit of one kind (the renames, the fills, the strokes, the deletes, the keys of one order) on each key it
+// lands on in the Result (`landedLegendRowKeys`, V-OD26, D-73, D-76, D-77): its own row's, the rows of its name, or
+// its type's "other" row's. A key that reads no row stays on itself, so a required row's absence is still found
+// (OV-63).
 /**
  * @template T
  * @param {LazyMutationIndex} index @param {readonly T[]} edits
  * @param {(edit: T) => string} keyOf The key an edit names.
- * @param {(edit: T, key: PythonLegendKey) => T} landed The edit on the key it lands on.
+ * @param {(edit: T, key: PythonLegendKey) => T} landed The edit on a key it lands on.
  * @returns {T[]}
  */
 const landedLegendEdits = (index, edits, keyOf, landed) => {
-  const { entries } = index.legends();
-  const named = new Set(edits.map(keyOf));
-  return edits.map((edit) => landed(edit, typeEditRowKey(entries, /** @type {PythonLegendKey} */ (keyOf(edit)), named)));
+  if (edits.length === 0) return [];
+  const keys = edits.map(keyOf);
+  const rows = landedLegendRowKeys(pythonLegendRows(index.svg), keys);
+  return edits.flatMap((edit, at) => (rows[at].length > 0 ? rows[at] : [/** @type {PythonLegendKey} */ (keys[at])])
+    .map((key) => landed(edit, key)));
 };
 
 // The renames and the deletes of one pass. Returns whether a row's key or

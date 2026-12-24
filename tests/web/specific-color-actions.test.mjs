@@ -1655,8 +1655,8 @@ test('a whole-row rename asks no rerender, a partial one asks one, Undo and Redo
   }] };
   // The displayed Result's Legend: the keys of the rows it shows.
   let shownKeys = [];
-  const row = (key) => ({ getAttribute: (name) => (name === 'data-legend-key' ? key : null) });
-  const group = { querySelectorAll: () => shownKeys.map(row) };
+  const row = (key) => ({ getAttribute: (name) => (name === 'data-legend-key' ? key : null), hasAttribute: () => false, querySelector: () => null, querySelectorAll: () => [] });
+  const group = { getAttribute: () => null, querySelectorAll: () => shownKeys.map(row) };
   const svg = { getElementById: (id) => (id === 'legend' ? { querySelector: (selector) => (selector === '#feature_legend' ? group : null) } : null) };
   const state = {
     featureCatalog: { value: catalog }, selectedResultIndex: { value: 0 },
@@ -2195,7 +2195,7 @@ test('a commit orders the rows of a palette rule for every type by the key of ea
       drawnSelector: { hash: `svg-${id}`, location: null, recordLocation: null } })),
     orthogroups: [], annotations: [], comparisonMatches: []
   }] };
-  const group = { querySelectorAll: () => [] };
+  const group = { getAttribute: () => null, querySelectorAll: () => [] };
   const svg = { getElementById: (id) => (id === 'legend' ? { querySelector: (selector) => (selector === '#feature_legend' ? group : null) } : null) };
   const state = {
     featureCatalog: { value: catalog }, selectedResultIndex: { value: 0 },
