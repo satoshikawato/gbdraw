@@ -2045,7 +2045,7 @@ def _upgraded_session(
     current_drawings, rule_row_rekeys = _drawings_of_current(upgrade.document._data)
     # A stored Result keys its rule rows by caption, while this Session keys them by rule; nothing here redraws it,
     # so the Results of each drawing with a color rule that gives one feature type a Legend name (edited or not, matched
-    # or not: the rules alone decide) are dropped.
+    # or not: the rules alone decide; an older Reset fill rule is one, whose row now has its type's key) are dropped.
     warnings = list(upgrade.warnings)
     moved_slices = {rekey["slice"] for rekey in rule_row_rekeys}
     for drawing in current_drawings["drawings"]:

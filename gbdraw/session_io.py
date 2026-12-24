@@ -73,7 +73,7 @@ from .io.comparison_sequences import comparison_default_label
 from .io.colors import current_palette_name, is_user_color, named_color_hex, packaged_color_palettes
 from .io.filenames import _SAFE_FILENAME_RE, safe_embedded_filename, source_path_key, unique_filenames
 from .io.regions import region_text
-from .features.colors import color_identity
+from .features.colors import color_identity, other_feature_row_name
 from .legend.table import SavedTypeColors, is_saved_reset_rule, rule_row_id, saved_rule_caption, unique_legend_key
 from .render.formats import normalize_format_token
 from .session_container import (
@@ -4096,12 +4096,13 @@ NO_SAVED_TYPE_COLORS: SliceTypeColors = _no_saved_type_colors
 
 def _rule_row_groups(rules: object, type_colors: SavedTypeColors) -> dict[str, dict[str, list[str]]]:
     """The color rules of a slice (``config.rules``) by caption as read
-    (``saved_rule_caption``) and fill identity, each with the ids of the rows
+    (``saved_rule_caption``) and fill identity, each with the keys of the rows
     its rules draw (``rule_row_id``; none for a rule of every feature type,
     which drew no row). A rule an older Reset fill color wrote
-    (``is_saved_reset_rule``) still took its part in v0.14.5's keys, but Load
-    reads it as a rule of the type color value without a caption, which draws
-    no rule row: like a rule of every type, it draws no row here."""
+    (``is_saved_reset_rule``) took its part in v0.14.5's keys, but Load reads it
+    as a rule of the type color value without a caption, which draws no rule
+    row: its features are drawn in their type's row, so its member is its
+    feature type's key (D-71)."""
 
     groups: dict[str, dict[str, list[str]]] = {}
     for rule in rules if isinstance(rules, list) else ():
@@ -4115,10 +4116,13 @@ def _rule_row_groups(rules: object, type_colors: SavedTypeColors) -> dict[str, d
         fill = color_identity(color)
         members = groups.setdefault(caption, {}).setdefault(fill, [])
         qualifier = _js_text(rule.get("qual") or "")
-        if feature_type == "*" or is_saved_reset_rule(feature_type, qualifier, caption, color, type_colors):
+        if feature_type == "*":
             continue
-        selector = (_js_text(rule.get("qual") or ""), _js_text(rule.get("val") or ""))
-        row_id = str(rule_row_id((feature_type, caption, color, *selector), feature_type))
+        if is_saved_reset_rule(feature_type, qualifier, caption, color, type_colors):
+            row_id = feature_type
+        else:
+            selector = (qualifier, _js_text(rule.get("val") or ""))
+            row_id = str(rule_row_id((feature_type, caption, color, *selector), feature_type))
         if row_id not in members:
             members.append(row_id)
     return groups
@@ -4128,7 +4132,8 @@ def legend_rule_row_rekeys(
     legend: SavedLegend, rules: object, type_colors: SavedTypeColors
 ) -> list[LegendRuleRowRekey]:
     """The row keys a Session 46-50 Legend gave the rows of its color rules,
-    each with the ids of the rules that draw that row now.
+    each with the ids of the rules that draw that row now (an older Reset fill
+    rule's: its type's key, D-71).
 
     Up to Session 50 the row of a caption and fill took the caption as its key;
     a caption written with several fills, or naming a renderer row of another
@@ -4162,9 +4167,13 @@ def legend_rule_row_rekeys(
             if len(fills) > 1 or row_fills.get(caption, fill) != fill or bracket in stored:
                 key = bracket
                 reserved.add(key)
-            if fills[fill]:
-                kept = key == caption and caption in original_colors and color_identity(original_colors[caption]) == fill
-                rekeys.append({"fromKey": key, "toKeys": list(fills[fill]), "name": caption, "kept": kept})
+            members = fills[fill]
+            kept = key == caption and caption in original_colors and color_identity(original_colors[caption]) == fill
+            # A row only Reset fill rules drew is its type's row now, named as that row (no rename, D-71); where its
+            # key also stays a renderer row (``kept``), that row is the one drawn and nothing moves.
+            name = members[0] if len(members) == 1 and other_feature_row_name(members[0]) == caption else caption
+            if members and not (kept and name != caption):
+                rekeys.append({"fromKey": key, "toKeys": list(members), "name": name, "kept": kept})
     return rekeys
 
 

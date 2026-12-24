@@ -1865,11 +1865,14 @@ const rekeySavedRuleRows = (svg, rekeys) => {
       if (!rekey) return;
       const keyAttribute = row.hasAttribute(keyRecord) ? keyRecord : 'data-legend-key';
       // A row of the move with no name of its own is named by the rules' caption where that is not its key, as
-      // Python's writer names a rule's row (`write_legend_row_names`); a renamed row shows its name.
+      // Python's writer names a rule's row (`write_legend_row_names`); a row that is its type's row now (an older
+      // Reset fill rule's, named as its key) keeps the name it was drawn with until Generate (D-58, D-71); a
+      // renamed row shows its name.
+      const name = rekey.toKeys.includes(rekey.name) ? legendRowName(row) : rekey.name;
       /** @param {Element} target @param {string} key */
       const keyRow = (target, key) => {
-        if (!target.hasAttribute('data-legend-name') && !target.hasAttribute(keyRecord) && rekey.name !== key) {
-          target.setAttribute('data-legend-name', rekey.name);
+        if (!target.hasAttribute('data-legend-name') && !target.hasAttribute(keyRecord) && name !== key) {
+          target.setAttribute('data-legend-name', name);
         }
         target.setAttribute(keyAttribute, key);
       };

@@ -1238,7 +1238,20 @@ test('a v0.14.5 Session that stores "5kb" in its draft and request loads wrapped
 // saved color edit {other rRNAs, the rRNA color} was that rule's: Load reads it as a rule commit writes the edit of a
 // rule of the type color value, none (OV-4523), so no edit names the `other rRNAs` row the figure does not draw and
 // the feature's row is the one its rule draws it in (`editLegendRow`, `drawnFeatureRowKeys`).
-test('a v0.14.5 Session with a Reset fill color rule loads it as a palette rule without a caption', async () => {
+// A Load that moves a saved Result's rows (`rekeySavedRuleRows`) parses the Result: `run` gets an SVG DOM.
+const withSvgDom = async (run) => {
+  const { DOMParser: parser, XMLSerializer: serializer } = globalThis;
+  installFakeSvgDom();
+  globalThis.XMLSerializer = class { serializeToString(node) { return serializeFakeSvgTree(node); } };
+  try {
+    return await run();
+  } finally {
+    globalThis.DOMParser = parser;
+    globalThis.XMLSerializer = serializer;
+  }
+};
+
+test('a v0.14.5 Session with a Reset fill color rule loads it as a palette rule without a caption', () => withSvgDom(async () => {
   const fixture = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/HmmtDNA-reset-fill-color.v50-web0145.gbdraw-session.json.gz', import.meta.url))));
   const reset = { feat: 'rRNA', qual: 'hash', val: '^f24a47546@record-1$' };
   assert.deepEqual(fixture.modes.circular.config.rules[1], { ...reset, color: '#71ee7d', cap: 'other rRNAs' });
@@ -1253,7 +1266,7 @@ test('a v0.14.5 Session with a Reset fill color rule loads it as a palette rule 
   const resetFeature = 'record-1\u0000f24a47546';
   assert.deepEqual(fixture.modes.circular.features.featureColorOverrides, { [resetFeature]: { color: '#71ee7d', caption: 'other rRNAs' } });
   assert.deepEqual({ ...state.activeDrawing().featureColorOverrides }, {}, 'the reset rule\'s edit is read with its rule');
-});
+}));
 
 // OV-4603: v0.14.5 keyed the row of that reset rule by its caption, the type's "other" row `other rRNAs`; Load reads
 // the rule without a caption, so the next Generate draws the features in the type's row `rRNA`. Load moves the row's
@@ -1263,10 +1276,7 @@ test('a v0.14.5 Session with a Reset fill color rule loads it as a palette rule 
 test('OV-4603: Load keys the row of a v0.14.5 reset rule by the type row Generate draws, so a rename before Generate lands', async () => {
   const fixture = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/HmmtDNA-reset-fill-color.v50-web0145.gbdraw-session.json.gz', import.meta.url))));
   const { requestLegendEditLeaves } = await import('../../gbdraw/web/js/services/session-request.js');
-  const { DOMParser: parser, XMLSerializer: serializer } = globalThis;
-  installFakeSvgDom();
-  globalThis.XMLSerializer = class { serializeToString(node) { return serializeFakeSvgTree(node); } };
-  try {
+  await withSvgDom(async () => {
     resetDrawings();
     const loaded = await load(fixture);
     assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
@@ -1280,10 +1290,7 @@ test('OV-4603: Load keys the row of a v0.14.5 reset rule by the type row Generat
     assert.deepEqual(requestLegendEditLeaves(state, drawing), {}, 'no edit before the rename: Generate draws the row `rRNA`');
     row.caption = 'Ribosomal RNA';
     assert.deepEqual(requestLegendEditLeaves(state, drawing)['objects.legends.row_names'], [['rRNA', 'Ribosomal RNA']]);
-  } finally {
-    globalThis.DOMParser = parser;
-    globalThis.XMLSerializer = serializer;
-  }
+  });
 });
 
 // The same Session saved while a palette was queued (Instant Preview off: the draft palette is mint, the Result and
@@ -1291,7 +1298,7 @@ test('OV-4603: Load keys the row of a v0.14.5 reset rule by the type row Generat
 // palette, as `gbdraw render --session` reads it by the committed request's (tests/fixtures/saved_rule_captions.json,
 // `draft`; tests/test_specific_color_captions.py): the rule in default's rRNA color is the type color value; a rule
 // in the queued palette's rRNA color is no reset.
-test('a v0.14.5 Session saved under a queued palette reads its reset rule by the applied palette', () => withBootPalettes(state, async () => {
+test('a v0.14.5 Session saved under a queued palette reads its reset rule by the applied palette', () => withBootPalettes(state, () => withSvgDom(async () => {
   const reset = { feat: 'rRNA', qual: 'hash', val: '^f24a47546@record-1$' };
   const mint = state.paletteDefinitions.value.mint;
   for (const [color, read] of [['#71ee7d', { color: 'palette', cap: '' }], [mint.rRNA, { color: mint.rRNA, cap: 'other rRNAs' }]]) {
@@ -1309,7 +1316,7 @@ test('a v0.14.5 Session saved under a queued palette reads its reset rule by the
     assert.deepEqual(state.activeDrawing().manualSpecificRules.filter((rule) => rule.qual === 'hash')
       .map(({ feat, qual, val, color: ruleColor, cap }) => ({ feat, qual, val, color: ruleColor, cap })), [{ ...reset, ...read }], color);
   }
-}));
+})));
 
 // Session 51 records whether the user put a drawing's Legend rows in an order of their own
 // (`editorState.legend.orderEdited`, written by the order acts). Save writes it and Load reads it back; a Session

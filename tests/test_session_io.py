@@ -704,6 +704,10 @@ def test_session_46_upgrade_and_cli_resave_key_the_legend_edits_by_row(tmp_path:
 LEGEND_RULE_ROWS_V50 = (
     Path(__file__).parent / "fixtures" / "sessions" / "HmmtDNA-legend-rule-rows.v50-web0145.gbdraw-session.json.gz"
 )
+# The Session 50 that the v0.14.5 Web wrote after a Reset fill color of an rRNA another rule colored.
+LEGEND_RESET_FILL_V50 = (
+    Path(__file__).parent / "fixtures" / "sessions" / "HmmtDNA-reset-fill-color.v50-web0145.gbdraw-session.json.gz"
+)
 
 
 def _rule_id(gene: str) -> str:
@@ -840,6 +844,29 @@ def test_session_50_upgrade_without_a_legend_edit_drops_the_result_and_claims_no
     assert drawing["results"] == []
     assert upgrade.warnings == (_rule_rows_dropped_warning("'HmmtDNA_basic_circular.svg'"),)
     assert "edits moved" not in upgrade.warnings[0]
+
+
+def test_session_50_upgrade_drops_the_result_of_a_drawing_whose_only_named_rule_is_a_reset_fill_rule(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """D-71 (OV-4603): a v0.14.5 Reset fill rule keyed its row by its caption, the type's "other" row; Session 51 keys
+    that row by the type it is drawn in now, so a drawing whose only named rule is such a rule loses its stored Result
+    with the same warning (D-63 note 4: the scope follows the rules), and its Legend edits move to the type's key."""
+
+    from gbdraw.session import upgrade_session_document
+
+    source = json.loads(gzip.decompress(LEGEND_RESET_FILL_V50.read_bytes()))
+    circular = source["modes"]["circular"]
+    circular["config"]["rules"] = [rule for rule in circular["config"]["rules"] if rule["qual"] == "hash"]
+    circular["editorState"]["legend"]["strokeOverrides"] = {"other rRNAs": {"strokeColor": "#000000", "strokeWidth": 2}}
+    with caplog.at_level("WARNING", logger="gbdraw.session"):
+        upgrade = upgrade_session_document(source)
+    (drawing, *_others) = upgrade.document.to_dict()["drawings"]
+    assert drawing["mode"] == "circular"
+    assert drawing["results"] == []
+    assert drawing["editorState"]["legend"]["strokeOverrides"] == {"rRNA": {"strokeColor": "#000000", "strokeWidth": 2}}
+    assert upgrade.warnings == (_rule_rows_dropped_warning("'HmmtDNA_basic_circular.svg'"),)
+    assert caplog.messages == list(upgrade.warnings)
 
 
 def test_session_50_render_of_another_drawing_drops_the_kept_result_whose_rule_rows_moved(

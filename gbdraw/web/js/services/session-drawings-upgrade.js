@@ -35,7 +35,7 @@ import { MODE_SLICE_CONTAINERS } from './mode-scoped-migration.js';
 import { CIRCULAR_SOURCE_UID } from './drawing/inputs.js';
 import { legendEntryKey } from './drawing/paint.js';
 import { legendColorIdentity } from './legend-row-names.js';
-import { isSavedResetRule, ruleRowId, savedRuleCaption } from './specific-color-rules.js';
+import { isSavedResetRule, otherFeatureRowKey, ruleRowId, savedRuleCaption } from './specific-color-rules.js';
 import { withoutUnarrangedEntries } from './linear-record-layout.js';
 import { isCliRecordKey, recordSelectorNumber } from './record-draw-selection.js';
 import { normalizeDefaultColor } from '../utils/color-utils.js';
@@ -311,12 +311,12 @@ export const NO_SAVED_TYPE_COLORS = () => () => [];
 
 /**
  * `_rule_row_groups`: a slice's color rules (`config.rules`) by caption as read
- * (`savedRuleCaption`) and fill identity, each with the ids of the rows its
+ * (`savedRuleCaption`) and fill identity, each with the keys of the rows its
  * rules draw (`ruleRowId`; none for a rule of every feature type, which drew
  * no row). A rule an older Reset fill color wrote (`isSavedResetRule`)
- * still took its part in v0.14.5's keys, but Load reads it as a rule of the
- * type color value without a caption, which draws no rule row: like a rule of
- * every type, it draws no row here.
+ * took its part in v0.14.5's keys, but Load reads it as a rule of the type
+ * color value without a caption, which draws no rule row: its features are
+ * drawn in their type's row, so its member is its feature type's key (D-71).
  * @param {unknown} rules
  * @param {SavedTypeColors} typeColors
  */
@@ -333,8 +333,8 @@ const ruleRowGroups = (rules, typeColors) => {
     const fill = legendColorIdentity(color);
     const members = fills.get(fill) || [];
     fills.set(fill, members);
-    if (featureType === '*' || isSavedResetRule(rule, caption, typeColors)) return;
-    const id = ruleRowId({ feat: featureType, qual: String(rule.qual || ''), val: String(rule.val || ''), color, cap: caption });
+    if (featureType === '*') return;
+    const id = isSavedResetRule(rule, caption, typeColors) ? featureType : ruleRowId({ feat: featureType, qual: String(rule.qual || ''), val: String(rule.val || ''), color, cap: caption });
     if (!members.includes(id)) members.push(id);
   });
   return groups;
@@ -342,7 +342,8 @@ const ruleRowGroups = (rules, typeColors) => {
 
 /**
  * The row keys a Session 46-50 Legend gave the rows of its color rules, each
- * with the ids of the rules that draw that row now: the twin of
+ * with the ids of the rules that draw that row now (an older Reset fill
+ * rule's: its type's key, D-71): the twin of
  * `legend_rule_row_rekeys` (gbdraw/session_io.py), which says how v0.14.5
  * allocated them. `legend` is a slice's Legend with its set's `originalOrder`
  * and `originalColors`. `typeColors` are the drawing's type colors, which
@@ -373,9 +374,12 @@ export const legendRuleRowRekeys = (legend, rules, typeColors) => {
         reserved.add(key);
       }
       const members = /** @type {string[]} */ (fills.get(fill));
-      if (!members.length) continue;
       const kept = key === caption && Object.hasOwn(originalColors, caption) && legendColorIdentity(originalColors[caption]) === fill;
-      rekeys.push({ fromKey: key, toKeys: [...members], name: caption, kept });
+      // A row only Reset fill rules drew is its type's row now, named as that row (no rename, D-71); where its key
+      // also stays a renderer row (`kept`), that row is the one drawn and nothing moves.
+      const name = members.length === 1 && otherFeatureRowKey(members[0]) === caption ? members[0] : caption;
+      if (!members.length || (kept && name !== caption)) continue;
+      rekeys.push({ fromKey: key, toKeys: [...members], name, kept });
     }
   }
   return rekeys;

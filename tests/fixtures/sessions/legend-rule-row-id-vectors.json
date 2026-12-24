@@ -1098,7 +1098,7 @@
       }
     },
     {
-      "name": "OV-3818: a v0.14.5 Reset fill color rule draws no rule row, but its fill still made the caption one of two fills",
+      "name": "OV-3818: a v0.14.5 Reset fill color rule draws no rule row, but its fill still made the caption one of two fills; its row moves to its type's key (D-71)",
       "rules": [
         {
           "feat": "rRNA",
@@ -1142,6 +1142,14 @@
       },
       "rekeys": [
         {
+          "fromKey": "other rRNAs [#71ee7d]",
+          "toKeys": [
+            "rRNA"
+          ],
+          "name": "rRNA",
+          "kept": false
+        },
+        {
           "fromKey": "other rRNAs [#ff00ff]",
           "toKeys": [
             "rule:[\"rRNA\",\"product\",\"^s-rRNA$\"]"
@@ -1152,7 +1160,7 @@
       ],
       "expected": {
         "strokeOverrides": {
-          "other rRNAs [#71ee7d]": {
+          "rRNA": {
             "strokeColor": "#000000",
             "strokeWidth": 2
           },
@@ -1162,11 +1170,183 @@
           }
         },
         "originalOrder": [
-          "other rRNAs [#71ee7d]",
+          "rRNA",
           "rule:[\"rRNA\",\"product\",\"^s-rRNA$\"]"
         ],
         "originalColors": {
           "rRNA": "#71ee7d"
+        }
+      }
+    },
+    {
+      "name": "OV-4603 (D-71): a row only Reset fill rules drew moves to its type's key and is named as that row (no rename); a rename made on it keeps its name",
+      "rules": [
+        {
+          "feat": "rRNA",
+          "qual": "product",
+          "val": "^s-rRNA$",
+          "color": "#ff00ff",
+          "cap": "small rRNA"
+        },
+        {
+          "feat": "rRNA",
+          "qual": "hash",
+          "val": "^f24a47546@record-1$",
+          "color": "#71ee7d",
+          "cap": "other rRNAs"
+        }
+      ],
+      "typeColors": [
+        {
+          "rRNA": "#71ee7d",
+          "default": "#d3d3d3"
+        }
+      ],
+      "legend": {
+        "entries": [
+          {
+            "caption": "Ribosomal RNA",
+            "originalCaption": "other rRNAs",
+            "color": "#71ee7d"
+          },
+          {
+            "caption": "small rRNA",
+            "originalCaption": "small rRNA",
+            "color": "#ff00ff"
+          }
+        ],
+        "strokeOverrides": {
+          "other rRNAs": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          }
+        },
+        "originalOrder": [
+          "small rRNA",
+          "other rRNAs"
+        ],
+        "originalColors": {
+          "rRNA": "#71ee7d"
+        },
+        "addedCaptions": [
+          "small rRNA",
+          "other rRNAs"
+        ]
+      },
+      "rekeys": [
+        {
+          "fromKey": "other rRNAs",
+          "toKeys": [
+            "rRNA"
+          ],
+          "name": "rRNA",
+          "kept": false
+        },
+        {
+          "fromKey": "small rRNA",
+          "toKeys": [
+            "rule:[\"rRNA\",\"product\",\"^s-rRNA$\"]"
+          ],
+          "name": "small rRNA",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Ribosomal RNA",
+            "originalCaption": "rRNA",
+            "color": "#71ee7d"
+          },
+          {
+            "caption": "small rRNA",
+            "originalCaption": "rule:[\"rRNA\",\"product\",\"^s-rRNA$\"]",
+            "color": "#ff00ff"
+          }
+        ],
+        "strokeOverrides": {
+          "rRNA": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          }
+        },
+        "originalOrder": [
+          "rule:[\"rRNA\",\"product\",\"^s-rRNA$\"]",
+          "rRNA"
+        ],
+        "originalColors": {
+          "rRNA": "#71ee7d"
+        },
+        "addedCaptions": [
+          "rule:[\"rRNA\",\"product\",\"^s-rRNA$\"]",
+          "rRNA"
+        ]
+      }
+    },
+    {
+      "name": "OV-4603 (D-71): where the row of Reset fill rules also stays a renderer row of its fill (kept), that row is the one drawn and nothing moves",
+      "rules": [
+        {
+          "feat": "rRNA",
+          "qual": "product",
+          "val": "^s-rRNA$",
+          "color": "#ff00ff",
+          "cap": "small rRNA"
+        },
+        {
+          "feat": "rRNA",
+          "qual": "hash",
+          "val": "^f24a47546@record-1$",
+          "color": "#71ee7d",
+          "cap": "other rRNAs"
+        }
+      ],
+      "typeColors": [
+        {
+          "rRNA": "#71ee7d",
+          "default": "#d3d3d3"
+        }
+      ],
+      "legend": {
+        "entries": [
+          {
+            "caption": "Ribosomal RNA",
+            "originalCaption": "other rRNAs",
+            "color": "#71ee7d"
+          }
+        ],
+        "originalOrder": [
+          "small rRNA",
+          "other rRNAs"
+        ],
+        "originalColors": {
+          "other rRNAs": "#71ee7d"
+        }
+      },
+      "rekeys": [
+        {
+          "fromKey": "small rRNA",
+          "toKeys": [
+            "rule:[\"rRNA\",\"product\",\"^s-rRNA$\"]"
+          ],
+          "name": "small rRNA",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Ribosomal RNA",
+            "originalCaption": "other rRNAs",
+            "color": "#71ee7d"
+          }
+        ],
+        "originalOrder": [
+          "rule:[\"rRNA\",\"product\",\"^s-rRNA$\"]",
+          "other rRNAs"
+        ],
+        "originalColors": {
+          "other rRNAs": "#71ee7d"
         }
       }
     },
@@ -2120,7 +2300,7 @@
             "editorState": {
               "legend": {
                 "strokeOverrides": {
-                  "other proteins": {
+                  "CDS": {
                     "strokeColor": "#000000",
                     "strokeWidth": 2
                   }
@@ -2147,7 +2327,7 @@
             "editorState": {
               "legend": {
                 "strokeOverrides": {
-                  "other proteins": {
+                  "CDS": {
                     "strokeColor": "#000000",
                     "strokeWidth": 2
                   }
@@ -2157,7 +2337,26 @@
           }
         }
       },
-      "rekeys": []
+      "rekeys": [
+        {
+          "fromKey": "other proteins",
+          "toKeys": [
+            "CDS"
+          ],
+          "name": "CDS",
+          "kept": false,
+          "slice": "circular"
+        },
+        {
+          "fromKey": "other proteins",
+          "toKeys": [
+            "CDS"
+          ],
+          "name": "CDS",
+          "kept": false,
+          "slice": "linear"
+        }
+      ]
     },
     {
       "name": "D-55: a rule in the queued palette's type color, or in another slice's, is no Reset fill rule",
