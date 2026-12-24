@@ -508,7 +508,7 @@ const createWhitelistEdit = (state, checkWhitelist) => {
   let shownRefusal = null;
   /** @param {DrawingState} drawing */
   const check = async (drawing) => {
-    const check = ++run;
+    const turn = ++run;
     const rules = drawing.manualWhitelist.map(({ feat, qual, key }, index) => (
       { featureType: feat, qualifier: qual, keyword: key, line: index + 1 }));
     /** @type {{ cause: unknown } | null} */
@@ -518,7 +518,7 @@ const createWhitelistEdit = (state, checkWhitelist) => {
     } catch (cause) {
       refusal = { cause };
     }
-    if (check !== run || state.activeDrawing() !== drawing) return;
+    if (turn !== run || state.activeDrawing() !== drawing) return;
     if (refusal) {
       // The error log holds a reactive copy; the check compares with it.
       state.errorLog.value = normalizeUserFacingError(/** @type {Error} */ (refusal.cause), { operation: 'evaluateRules', stage: 'rule-validation' });
