@@ -24,6 +24,7 @@ from gbdraw.labels.filtering import (
     _resolve_label_override,
     read_filter_list_text,
 )
+from gbdraw.io.table_text import is_comment_row
 from gbdraw.legend.table import FeatureLegendRows, LegendRuleRow
 
 
@@ -75,12 +76,18 @@ def _visibility_table(rules: Sequence[VisibilityRuleRow]) -> DataFrame:
     ) for rule in rules], index=[rule["line"] - 1 for rule in rules])
 
 
+def _visibility_comment(rule: VisibilityRuleRow) -> bool:
+    """Whether Generate's writer writes the row as a line its reader takes for a comment (OV-4648)."""
+    return is_comment_row([rule["recordId"], rule["featureType"], rule["qualifier"], rule["value"], rule["action"]])
+
+
 def _compile_visibility_rows(rules: Sequence[VisibilityRuleRow]) -> list[dict | None]:
     """The draft rows as Generate compiles the visibility table, with None for
-    a row that Generate skips as a header. A table Generate rejects raises
-    Generate's error, which names the row."""
-    compile_feature_visibility_rules(_visibility_table(rules))
-    rows = (compile_feature_visibility_rules(_visibility_table([rule])) for rule in rules)
+    a row that Generate skips as a header or reads as a comment. A table
+    Generate rejects raises Generate's error, which names the row."""
+    read = [None if _visibility_comment(rule) else rule for rule in rules]
+    compile_feature_visibility_rules(_visibility_table([rule for rule in read if rule is not None]))
+    rows = (compile_feature_visibility_rules(_visibility_table([rule])) if rule is not None else None for rule in read)
     return [compiled[0] if compiled else None for compiled in rows]
 
 
@@ -262,11 +269,16 @@ IndexedColorRules = dict[str, dict[str, ColorRuleList]]
 def _indexed_color_rules(rules: Sequence[ColorRuleCondition],
                          lines: Sequence[int | None] | None = None) -> IndexedColorRules:
     """The rules compiled as Generate compiles the color table, each colored by its index; a
-    refusal names a rule's file line in ``lines`` (aligned with ``rules``) when it has one, else no line."""
+    refusal names a rule's file line in ``lines`` (aligned with ``rules``) when it has one, else no line.
+    A rule Generate's writer writes as a line its reader takes for a comment compiles to no rule (OV-4648):
+    the writer writes only rules whose type, qualifier, pattern and color are not blank, so the line starts as
+    these three cells do."""
+    read = [(i, r, None if lines is None else lines[i]) for i, r in enumerate(rules)
+            if not is_comment_row([r["feat"], r["qual"], r["val"]])]
     return build_specific_color_rules(DataFrame([
         dict(feature_type=r["feat"], qualifier_key=r["qual"], value=r["val"], color=str(i), caption="")
-        for i, r in enumerate(rules)
-    ]), [None] * len(rules) if lines is None else lines)
+        for i, r, _ in read
+    ]), [line for _, _, line in read])
 
 
 def _color_rule_ranks(item: MatchFeature, color_rules: IndexedColorRules) -> dict[int, int]:

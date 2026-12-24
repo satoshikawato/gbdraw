@@ -153,6 +153,24 @@ def test_visibility_helper_rejects_a_table_with_the_error_and_row_generate_repor
     assert str(helper.value) == str(generate.value)
 
 
+def test_a_rule_written_as_a_comment_line_matches_nothing_and_is_refused_nowhere():
+    """OV-4648: Generate's writer writes a rule whose first cell starts with ``#`` as a line its reader takes for a
+    comment, so the helper compiles no rule from it (also for a pattern Python refuses), and the other rules keep
+    their indexes. A FASTA record ID may start with ``#``."""
+    payload = [dict(type="CDS", qualifiers={"product": ["NADH"]}, record="#rec",
+                    selector={"hash": "h1", "location": "1..9", "record_location": "#rec:1..9:+"})]
+    visibility = [
+        dict(recordId="#rec", featureType="CDS", qualifier="product", value="NADH", action="off", line=1),
+        dict(recordId=" #rec", featureType="CDS", qualifier="product", value="(", action="off", line=2),
+        dict(recordId="*", featureType="CDS", qualifier="product", value="NADH", action="show", line=3),
+    ]
+    answer = json.loads(evaluate_fixture_rules_json(json.dumps(payload), json.dumps(visibility), "visibility"))
+    assert answer["matches"] == [[2]]
+    colors = [dict(feat="#CDS", qual="product", val="("), dict(feat="CDS", qual="product", val="NADH")]
+    answer = json.loads(evaluate_fixture_rules_json(json.dumps(payload), json.dumps(colors)))
+    assert answer["matches"] == [[1]]
+
+
 def test_color_priorities_are_aligned_with_the_matched_rules():
     """OV-193: one rank per matched rule, not one per rule."""
     payload = [dict(type="CDS", qualifiers={"product": ["NADH"]}, record="rec",

@@ -169,3 +169,30 @@ except Exception as exc:
   state.featureVisibilityManualRules.push(offRule('gene', ''));
   assert.equal(serializeFeatureVisibilityRules(state.featureVisibilityManualRules), '\n*\t*\tproduct\t(\toff\n');
 });
+
+// OV-4648: Generate writes a rule whose record ID starts with `#` as a line its
+// reader takes for a comment, so it draws no rule from it and refuses nothing;
+// the editor check judges that row the same way, also when its pattern is one
+// Python refuses.
+test('the Feature visibility editor check reads a # first cell as Generate reads it', async () => {
+  const state = {
+    extractedFeatures: { value: [] },
+    biologicalFeatures: { value: [] }, svgResultIdentity: { value: null }, mode: { value: 'circular' }, results: { value: [] }, selectedResultIndex: { value: 0 },
+    featureOverrides: {},
+    featureVisibilityManualRules: [{ recordId: '#x', featureType: 'CDS', qualifier: 'product', value: '(', action: 'off' }],
+    manualSpecificRules: []
+  };
+  assert.equal(await preparationFor(state).prepareDrawn(), true, 'the editor check refuses nothing');
+  const generated = JSON.parse(await evaluatePython(`
+import json, os, tempfile
+from gbdraw.features.visibility import compile_feature_visibility_rules, read_feature_visibility_file
+handle, path = tempfile.mkstemp(suffix='.tsv')
+with os.fdopen(handle, 'w', encoding='utf-8') as out:
+    out.write(payload)
+try:
+    result = json.dumps(compile_feature_visibility_rules(read_feature_visibility_file(path)))
+except Exception as exc:
+    result = json.dumps(str(exc))
+`, serializeFeatureVisibilityRules(state.featureVisibilityManualRules)));
+  assert.equal(generated, null, 'Generate draws no rule and refuses nothing either');
+});

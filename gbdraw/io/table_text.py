@@ -78,6 +78,14 @@ def _no_row(content: str) -> bool:
     return not content or content.startswith("#")
 
 
+def is_comment_row(cells: Sequence[str]) -> bool:
+    """Whether the line that joins ``cells`` with tabs, as the Web's writers write a table's row, is a comment to
+    :func:`read_table_lines`: a row the Web holds in memory and Generate's reader of the file the Web writes then
+    read the same rows (OV-4648)."""
+    content = strip_table_cell("\t".join(cells))
+    return bool(content) and _no_row(content)
+
+
 def refuse_missing_values(df: pd.DataFrame, required_cols: Sequence[str], filepath: str) -> None:
     """Refuse the first row of a table read with an empty ``required_cols`` cell, naming its line and columns."""
 

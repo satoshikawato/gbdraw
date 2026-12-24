@@ -23,7 +23,8 @@ import { ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
 import { recordColorMatches, recordVisibilityMatchesOf } from './helpers/rule-matches.mjs';
 import { setFeatureVisibilityOverride } from '../../gbdraw/web/js/services/feature-visibility.js';
 import { isLegendOrderEdited } from '../../gbdraw/web/js/services/legend-svg.js';
-import { catalogRulesOver, ownCommittedRequest, synthesisOver } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, evaluatePython, ownCommittedRequest, synthesisOver } from './helpers/python-evaluator.mjs';
+import { serializeSpecificRules } from '../../gbdraw/web/js/services/file-imports.js';
 
 // The rows the preparation of the latest `setup` matches: the catalog and biological features of its state, by
 // identity (Python answers `CatalogRuleMatches`; a feature without identity has no row).
@@ -2400,6 +2401,31 @@ test('a pattern added in the editor that Python refuses names no file line (OV-4
   await s.actions.addSpecificRule();
   assert.deepEqual([s.state.errorLog.value?.code, s.state.errorLog.value?.context?.row, s.state.manualSpecificRules.length],
     ['REGEX_SYNTAX', undefined, 1]);
+}));
+// OV-4648: Generate writes a rule whose type starts with `#` as a line its reader takes for a comment, so it draws no
+// rule from it and refuses nothing; the editor check judges that row the same way, also when its pattern is one Python
+// refuses: it colors no feature, so the editor asks whether to add a rule the figure does not show.
+test('a rule whose type starts with # is a comment to the editor check, as to Generate (OV-4648)', () => withDocument(async () => {
+  const asked = [];
+  const s = setup(catalogRulesAsWorker, { askChoice: async (request) => { asked.push(request.title); return 'anyway'; } });
+  Object.assign(s.state.newSpecRule, { feat: '#x', qual: 'gene', val: '(', color: '#ff0000', cap: '' });
+  await s.actions.addSpecificRule();
+  assert.deepEqual([s.state.errorLog.value?.code ?? null, asked, s.state.manualSpecificRules.map((rule) => rule.feat)],
+    [null, ['Color Rule Not Shown'], ['#x']], 'the editor check refuses nothing, the rule colors nothing, and the row is added');
+  const generated = JSON.parse(await evaluatePython(`
+import json, os, tempfile
+from gbdraw.features.colors import build_specific_color_rules
+from gbdraw.io.colors import read_color_table
+handle, path = tempfile.mkstemp(suffix='.tsv')
+with os.fdopen(handle, 'w', encoding='utf-8') as out:
+    out.write(payload)
+try:
+    table = read_color_table(path)
+    result = json.dumps(None if table is None else len(build_specific_color_rules(table)))
+except Exception as exc:
+    result = json.dumps(str(exc))
+`, serializeSpecificRules(s.state.manualSpecificRules)));
+  assert.ok(generated === null || generated === 0, `Generate draws no rule and refuses nothing either (${generated})`);
 }));
 
 test('a rules file after a preset adds its rows after the preset rows, and Remove gives the preset rows back (D-21)', async () => {
