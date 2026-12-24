@@ -27,7 +27,14 @@ from .input_text import (
     gff3_stream,
     read_input_bytes,
 )
-from .record_sequences import first_base_beyond, read_fasta_records, read_flat_records, read_gff3_text, sequence_view
+from .record_sequences import (
+    count_flat_records,
+    first_base_beyond,
+    read_fasta_records,
+    read_flat_records,
+    read_gff3_text,
+    sequence_view,
+)
 from .record_select import parse_record_selector, reverse_records, select_record
 from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationError
 
@@ -126,6 +133,16 @@ def read_flat_file_records(path: str, *, first_only: bool = False) -> list[SeqRe
     for record in records:
         canonicalize_feature_types(record.features)
     return records
+
+
+def count_flat_file_records(path: str) -> int:
+    """How many records :func:`read_flat_file_records` reads from ``path``, counted by its pass over the file without
+    the parse. A file it refuses, or one without a record, counts as one: reading it raises the reader's own error."""
+
+    try:
+        return max(count_flat_records(path, flat_file_format), 1)
+    except (ValueError, *GZIP_ERRORS):
+        return 1
 
 
 def has_record_sequence(record: SeqRecord) -> bool:

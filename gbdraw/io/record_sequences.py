@@ -1639,6 +1639,23 @@ def read_flat_records(
     return _with_encoding(source, read)
 
 
+def count_flat_records(path: str | PathLike[str], fmt_of: Callable[[str], FlatFileFormat]) -> int:
+    """The records :func:`read_flat_records` finds in a flat file, by its own pass, without parsing them.
+
+    A file the pass refuses raises as it does there; one the parser would refuse after the pass can count more.
+    """
+
+    source = _SequenceFile(path)
+
+    def count(pass_blocks: Iterator[bytes]) -> int:
+        first, blocks = _first_text_line(source, pass_blocks)
+        scan = _Scan(source, fmt_of(first), blocks)
+        for _ in scan.flat_lines():
+            pass
+        return len(scan.slots)
+
+    return _with_encoding(source, count)
+
 def _first_text_line(source: _SequenceFile, blocks: Iterator[bytes]) -> tuple[str, Iterator[bytes]]:
     """The first line that is not blank, and the file's blocks from its start again.
 
