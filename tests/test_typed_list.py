@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+import time
+
 import pytest
 
 from gbdraw.cli_utils.diagram_run import label_filtering_override
@@ -60,3 +63,26 @@ def test_a_stored_label_blacklist_text_reads_the_typed_list() -> None:
 )
 def test_an_item_loses_the_trimmed_characters_at_its_ends_only(text: str, items: list[str]) -> None:
     assert split_typed_list(text) == items
+
+
+def test_an_item_loses_python_s_spaces_and_the_byte_order_mark_at_its_ends_and_nothing_else() -> None:
+    # C-D79: the trimmed set is Python's spaces (those ``str.strip()`` takes) and U+FEFF, with no list of them written
+    # out, so it moves with Python's Unicode data as ``str.strip`` does. The separators cut instead.
+    differing = []
+    for code in range(sys.maxunicode + 1):
+        character = chr(code)
+        if character in TYPED_LIST_SEPARATORS:
+            continue
+        trimmed = character.isspace() or character == "\ufeff"
+        expected = ["a"] if trimmed else [f"{character}a{character}"]
+        if split_typed_list(f"{character}a{character}") != expected:
+            differing.append(code)
+    assert differing == []
+
+
+def test_an_item_with_a_long_inner_run_of_spaces_is_read_in_linear_time() -> None:
+    text = f" a{' ' * 200_000}b "
+    start = time.perf_counter()
+    assert split_typed_list(text) == [text[1:-1]]
+    assert time.perf_counter() - start < 1.0
+

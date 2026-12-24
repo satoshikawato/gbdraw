@@ -130,7 +130,6 @@ _CONSTANTS: tuple[tuple[str, str, str], ...] = (
     ("FALLBACK_TYPE_COLOR", "gbdraw.features.colors", "FALLBACK_TYPE_COLOR"),
     # The separators of a list typed as one text (ring names, the Label filtering Blacklist).
     ("TYPED_LIST_SEPARATORS", "gbdraw.core.typed_list", "TYPED_LIST_SEPARATORS"),
-    ("TYPED_LIST_TRIMMED", "gbdraw.core.typed_list", "TYPED_LIST_TRIMMED"),
     ("CLI_RECORD_KEY_PREFIX", "gbdraw.api.record_planning", "CLI_RECORD_KEY_PREFIX"),
     ("EXPANDED_RECORD_KEY_SEPARATOR", "gbdraw.api.requests", "EXPANDED_RECORD_KEY_SEPARATOR"),
     ("CONFIG_UNSET_NUMBER_SPELLINGS", "gbdraw.core.numeric", "UNSET_NUMBER_SPELLINGS"),
@@ -266,6 +265,8 @@ _PATTERNS: tuple[tuple[str, str, str], ...] = (
     ("RECORD_ROW_PATTERN", "gbdraw.layout.record_placement", "RECORD_ROW_PATTERN"),
     # A space as Python's `str.strip` removes one: the Web's one Python strip (OV-3473, OV-3760).
     ("PYTHON_SPACE_PATTERN", "gbdraw.layout.record_placement", "PYTHON_SPACE_PATTERN"),
+    # A character taken from a typed-list item's ends: Python's spaces and U+FEFF (OV-2792).
+    ("TYPED_LIST_TRIMMED_PATTERN", "gbdraw.core.typed_list", "TYPED_LIST_TRIMMED_PATTERN"),
     # A character XML 1.0 forbids, drawn and measured as a space (OV-4561).
     ("XML_FORBIDDEN_CHARACTER_PATTERN", "gbdraw.core.text", "XML_FORBIDDEN_CHARACTER_PATTERN"),
     # The italic markup subset of a Legend caption or a region label, read after the rule above (OV-2760, OV-4561).

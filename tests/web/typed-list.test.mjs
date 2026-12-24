@@ -9,8 +9,10 @@ const {
   endsWithTypedListSeparator,
   splitTypedList,
   splitTypedListKeepingSeparators,
-  trimTypedListItem
+  trimTypedListItem,
+  trimTypedListStart
 } = await import('../../gbdraw/web/js/utils/typed-list.js');
+const { PYTHON_SPACE_PATTERN } = await import('../../gbdraw/web/js/contracts/schema.generated.js');
 
 test('a typed list is cut at the comma, the Arabic comma and a line break', () => {
   assert.deepEqual(splitTypedList('a،b'), ['a', 'b']);
@@ -98,4 +100,30 @@ test('an item loses the characters Python trims too, and keeps the rest', () => 
   assert.deepEqual(splitTypedList('\uFEFFa,\u0085b\u001C'), ['a', 'b']);
   assert.equal(trimTypedListItem(' \u3000a b\u00A0\t'), 'a b');
   assert.equal(trimTypedListItem('a\u200Bb'), 'a\u200Bb');
+});
+
+// C-D79: the characters an item loses are Python's spaces, read from the one generated value the Web's Python strip
+// reads (`PYTHON_SPACE_PATTERN`, Python's `\s`), and U+FEFF; so a Python whose spaces change moves both together.
+test('an item loses Python\'s spaces and U+FEFF at its ends, and nothing else', () => {
+  const pythonSpace = new RegExp(`^${PYTHON_SPACE_PATTERN}$`);
+  const differing = [];
+  for (let code = 0; code < 0x10000; code += 1) {
+    const character = String.fromCharCode(code);
+    const trimmed = pythonSpace.test(character) || character === '\uFEFF';
+    const text = `${character}a${character}`;
+    if (trimTypedListItem(text) !== (trimmed ? 'a' : text)) differing.push(code);
+    if (trimTypedListStart(text) !== (trimmed ? `a${character}` : text)) differing.push(code);
+  }
+  assert.deepEqual(differing, []);
+});
+
+// A long run of spaces inside an item is read in time proportional to its length (OV-4700: a search for the trailing
+// run starts at each space of an inner run; 100,000 spaces took about 11 s).
+test('an item with a long inner run of spaces is trimmed in linear time', () => {
+  const text = ` a${' '.repeat(100_000)}b `;
+  const start = performance.now();
+  assert.equal(trimTypedListItem(text), text.slice(1, -1));
+  assert.deepEqual(splitTypedList(text), [text.slice(1, -1)]);
+  assert.equal(trimTypedListStart(text), text.slice(1));
+  assert.ok(performance.now() - start < 1000, `${performance.now() - start} ms`);
 });
