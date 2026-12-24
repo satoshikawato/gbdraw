@@ -1305,12 +1305,14 @@ const LOADED_RESET_FILL_RULES = [
 ];
 const LARGE_RRNA = { feat: 'rRNA', qual: 'product', val: '^l-rRNA$', color: '#aa5500', cap: 'large rRNA' };
 const resetFillFixture = () => JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/HmmtDNA-reset-fill-color.v50-web0145.gbdraw-session.json.gz', import.meta.url))));
-const pythonResetFillReply = async (split) => generatedReply(JSON.parse(await evaluatePython(`
+// `leaves`: the Legend row edit leaves the Web's request sends (`requestLegendEditLeaves`).
+const pythonResetFillReply = async (split, leaves = {}) => generatedReply(JSON.parse(await evaluatePython(`
 import base64, json, tempfile
 from pathlib import Path
 from gbdraw.web_support.request_render import render_canonical_web_request
 from tests.utils.web_render_result import web_session_results
-session, table = payload
+session, table, leaves = payload
+session['renderRequest']['diagramOptions']['configOverrides'].update(leaves)
 directory = Path(tempfile.mkdtemp())
 paths = {}
 for resource_id, resource in session['resources'].items():
@@ -1323,7 +1325,7 @@ reply['results'] = web_session_results(reply)
 result = json.dumps(reply)
 `, [resetFillFixture(), [
   ...LOADED_RESET_FILL_RULES.map((rule) => Object.values(rule).join('\t')), ...(split ? [Object.values(LARGE_RRNA).join('\t')] : [])
-].join('\n') + '\n'])));
+].join('\n') + '\n', leaves])));
 // The compile and executor over one figure, with the drawing's edits: the admitted Results, as Generate commits them.
 // `live` compiles the Legend styles alone (or the edit domains `domains` names) over the figure without the displayed
 // Result's rows; the live preview's own compile (`compileDisplayedResultOperations`) is the case after these two.
@@ -1471,6 +1473,62 @@ test('OV-4651: the live preview over a split displayed Result keeps a Legend col
     assert.deepEqual(shown['other rRNAs'], ['other rRNAs', ...styled], 'live: the type\'s "other" row keeps the color and stroke');
     assert.notDeepEqual(shown['large rRNA'].slice(1), styled, 'live: the rule\'s row keeps its own color and stroke');
     assert.deepEqual(shown, atGenerate, 'live = Generate: every row as the committed Result draws it');
+  });
+});
+
+// OV-4672 (D-76, D-77): the type row `rRNA` hidden, then a captioned rule that takes l-rRNA, then Generate: Python
+// draws the rest of rRNA in `other rRNAs`, hidden (the key lands on it). The displayed Result is now split: it draws no
+// row of the key the hide was written with. The hide stays under that key and is read by the landing
+// (`landedLegendRowKeys`), as every reader of a Legend edit's key reads it: the live compile over the split Result hides
+// the row it lands on, as Generate drew it, and the next Generate sends Python the same leaf. Before, the drafts kept a
+// hidden key only while the shown Result's inventory held exactly that key, so the live preview showed `other rRNAs`
+// again and the next request sent no `hidden_rows` (the hide was lost).
+test('OV-4672: a hidden type row stays hidden over a split displayed Result, live and at the next Generate', async () => {
+  const { createEditorIntentShow } = await import('../../gbdraw/web/js/app/editor-intent.js');
+  const { LIVE_EDIT_DOMAINS } = await import('../../gbdraw/web/js/app/candidate-render.js');
+  const { reconcileMountedResult } = await import('../../gbdraw/web/js/services/svg-result-ingestion.js');
+  const { pythonLegendRows, resultLegendRows } = await import('../../gbdraw/web/js/services/legend-svg.js');
+  const { requestLegendEditLeaves } = await import('../../gbdraw/web/js/services/session-request.js');
+  const { deleteLegendRows } = await import('../../gbdraw/web/js/services/drawing/paint.js');
+  const hidden = { 'objects.legends.hidden_rows': ['rRNA'] };
+  const split = await pythonResetFillReply(true, hidden);
+  // Each Python row of `svg` by its key: whether it is shown, and the name it shows.
+  const shownRows = (svg) => Object.fromEntries(resultLegendRows(svg).filter((row) => !row.editor).map((row) => [row.key, [row.shown, row.drawnName]]));
+  await withSvgDom(async () => {
+    resetDrawings();
+    const loaded = await load(resetFillFixture());
+    assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+    const drawing = state.activeDrawing();
+    assert.ok(deleteLegendRows(drawing.slices.paint, [drawing.legendEntries.value.findIndex((entry) => legendEntryKey(entry) === 'rRNA')]));
+    drawing.manualSpecificRules.push({ ...drawing.manualSpecificRules[0], ...LARGE_RRNA });
+    assert.deepEqual(requestLegendEditLeaves(state, drawing), hidden, 'Generate over the unsplit Result sends the hide');
+    const pythonDrew = shownRows(parseResult(split.results[0]));
+    assert.equal(pythonDrew.rRNA, undefined, 'Python draws no row of the type key');
+    assert.deepEqual(pythonDrew['other rRNAs'], [false, 'other rRNAs'], 'Python hides the type\'s "other" row');
+    // Generate: the split Result is displayed, with the rows Python drew as the original order.
+    const generated = await commitWithDrawingEdits(drawing, split);
+    const svg = parseResult(generated[0]);
+    state.results.value = generated;
+    state.featureCatalog.value = split.featureCatalog;
+    state.selectedResultIndex.value = 0;
+    state.svgContainer.value = { querySelector: (selector) => (selector === 'svg' ? svg : null) };
+    state.originalLegendOrder.value = [...pythonLegendRows(svg).keys()];
+    assert.ok(!state.originalLegendOrder.value.includes('rRNA') && state.originalLegendOrder.value.includes('other rRNAs'));
+    const atGenerate = shownRows(svg);
+    assert.deepEqual(atGenerate, pythonDrew, 'Generate: the rows Python drew');
+    const unused = () => { throw new Error('not used by the compile'); };
+    const { compileDisplayedResultOperations } = createEditorIntentShow({
+      state, results: state.results, extractedFeatures: state.extractedFeatures, originalLegendOrder: state.originalLegendOrder,
+      svgContainer: state.svgContainer, selectedResultIndex: state.selectedResultIndex, readDrawnTracks: () => [],
+      getCommittedCanonicalRenderRequest: () => null, getActiveRuntime: unused, applyEditorOperations: unused,
+      readLegendRowNames: unused, onLegendGeometryChanged: unused, runUndoable: unused, isRulePrepared: unused,
+      projectPaletteAndRules: unused
+    });
+    const domains = [...LIVE_EDIT_DOMAINS.legendStructure, ...LIVE_EDIT_DOMAINS.legendFills, ...LIVE_EDIT_DOMAINS.strokes];
+    reconcileMountedResult(svg, compileDisplayedResultOperations(drawing, 0, { domains }), { domains });
+    assert.deepEqual(shownRows(svg)['other rRNAs'], [false, 'other rRNAs'], 'live: the row the hide lands on stays hidden');
+    assert.deepEqual(shownRows(svg), atGenerate, 'live = Generate');
+    assert.deepEqual(requestLegendEditLeaves(state, drawing), hidden, 'the next Generate sends the hide again');
   });
 });
 

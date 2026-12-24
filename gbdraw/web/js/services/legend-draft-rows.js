@@ -35,6 +35,9 @@ import { refitFieldsBeforeStep } from './setting-application.js';
  * @property {readonly (LegendEntryInput | null | undefined)[]} [deletedLegendEntries]
  * @property {readonly (LegendEntryInput | null | undefined)[]} [dormantLegendEntries]
  * @property {readonly string[]} [originalLegendOrder] The shown Result's generated inventory (Python's keys).
+ * @property {ReadonlyMap<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} [pythonRows] Python's rows
+ *   of the drawing's Results by key, with the names a Legend edit's key reads them by (`pythonLegendRows`), where the
+ *   reader has them; a row of the inventory without one is read by its key alone.
  */
 
 /** @param {unknown} value */
@@ -120,10 +123,13 @@ export const normalizedLegendEntries = (entries) => (
 // row key (a key of `legendColorOverrides` or `legendStrokeOverrides`, never
 // the name the row shows: two rows may show one name); null for a deleted row.
 // The compile and the feature popup read the rows through it, so a deleted
-// row's stroke reaches no feature in either.
+// row's stroke reaches no feature in either. A deleted row is kept under the
+// key it was deleted by while that key lands on a row the drawing draws
+// (`deletedRowKeys`), so the compile hides the row it lands on and the request
+// sends it.
 /** @param {DraftLegendLists} legend */
 export const draftLegendRows = ({
-  legendEntries = [], deletedLegendEntries = [], dormantLegendEntries = [], originalLegendOrder = []
+  legendEntries = [], deletedLegendEntries = [], dormantLegendEntries = [], originalLegendOrder = [], pythonRows
 }) => {
   const currentEntries = normalizedLegendEntries(legendEntries);
   const originalCaptions = new Set(
@@ -133,8 +139,7 @@ export const draftLegendRows = ({
   // have the key (a type key deleted before a captioned rule split the type; OV-293, OV-4670).
   const deletedKeys = Object.freeze((Array.isArray(deletedLegendEntries) ? deletedLegendEntries : [])
     .flatMap((entry) => (entry ? [legendEntryKey(entry)] : [])));
-  /** @type {ReadonlySet<string>} */
-  const deletedCaptions = new Set(deletedKeys.filter((caption) => originalCaptions.has(caption)));
+  const deletedCaptions = deletedRowKeys(deletedKeys, originalCaptions, pythonRows);
   // OV-120: a renamed row an earlier Generate hid (GC off, Show Depth off)
   // waits in the drawing; this Result may draw it again or still leave it out.
   // A type named by its own key waits too (V-OD27): Python gives that name to
@@ -153,6 +158,25 @@ export const draftLegendRows = ({
     };
   };
   return { currentEntries, originalCaptions, deletedCaptions, deletedKeys, dormantEntries, styledRow };
+};
+
+// The keys of the deleted rows that land on a row the drawing draws, read by Python's landing (`landedLegendRowKeys`,
+// D-76, D-77), the one reading of a Legend edit's key: a key of a drawn row, a row's name, or a type key on its
+// "other" row while the drawing draws no row of the type key. The rows are the inventory's, by key, with Python's
+// rows where the reader has them. A key that lands on no row is no edit Python draws.
+/**
+ * @param {readonly string[]} deletedKeys the keys of the deleted entries
+ * @param {ReadonlySet<string>} inventory
+ * @param {DraftLegendLists['pythonRows']} pythonRows
+ * @returns {ReadonlySet<string>}
+ */
+const deletedRowKeys = (deletedKeys, inventory, pythonRows) => {
+  const keys = [...new Set(deletedKeys)];
+  /** @type {Map<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} */
+  const rows = new Map([...inventory].map((key) => [/** @type {PythonLegendKey} */ (key), { name: null, drawnName: null }]));
+  (pythonRows ?? new Map()).forEach((row, key) => rows.set(key, row));
+  const landed = landedLegendRowKeys(rows, keys);
+  return new Set(keys.filter((_, at) => landed[at].length > 0));
 };
 
 /** The config leaves of the Legend row edits and the canvas padding (gbdraw/config/models). */
@@ -306,7 +330,10 @@ export const pythonLegendRowKeys = (inventory, results, parser) => resultPythonR
  * @returns {LegendEditConfigLeaves}
  */
 export const legendEditConfigLeaves = ({ rules, results, canvasPadding, pythonRowKeys, orderEdited, ...legend }) => {
-  const rows = draftLegendRows({ ...legend, originalLegendOrder: pythonRowKeys });
+  // Python's rows of every Result, by which a deleted row's key lands (`deletedRowKeys`).
+  const rows = draftLegendRows({
+    ...legend, originalLegendOrder: pythonRowKeys, pythonRows: new Map((results.pythonRowsByResult ?? []).flatMap((each) => [...each]))
+  });
   const ruleRowKeys = resultsRuleRowKeys(resultLegendRowContexts({ rules: [...rules], originalLegendOrder: [...rows.originalCaptions] }, results));
   const pythonRows = rows.currentEntries.filter((entry) => rows.originalCaptions.has(entry.originalCaption));
   const key = (/** @type {NormalizedLegendEntry} */ entry) => /** @type {PythonLegendKey} */ (entry.originalCaption);

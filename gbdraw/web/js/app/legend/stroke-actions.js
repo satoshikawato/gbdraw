@@ -29,8 +29,9 @@ import { storedOriginalStroke } from '../../services/style-overrides.js';
  * @returns {(key: PythonLegendKey) => PythonLegendKey[]}
  */
 const landedStrokes = (drawing, originalLegendOrder, svg) => {
-  const rows = draftLegendRows({ deletedLegendEntries: drawing.deletedLegendEntries.value, originalLegendOrder });
-  const landed = legendRowEditKeys(pythonLegendRows(svg),
+  const pythonRows = pythonLegendRows(svg);
+  const rows = draftLegendRows({ deletedLegendEntries: drawing.deletedLegendEntries.value, originalLegendOrder, pythonRows });
+  const landed = legendRowEditKeys(pythonRows,
     Object.keys(drawing.legendStrokeOverrides).filter((key) => rows.styledRow(key) !== null));
   return (key) => landed.get(key) || [];
 };

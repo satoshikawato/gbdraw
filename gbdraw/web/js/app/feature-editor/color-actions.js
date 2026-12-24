@@ -752,7 +752,7 @@ export const createFeatureColorActions = ({
     const { pythonRows } = context;
     const rows = draftLegendRows({
       legendEntries: drawing.legendEntries.value, deletedLegendEntries: drawing.deletedLegendEntries.value,
-      dormantLegendEntries: drawing.dormantLegendEntries.value, originalLegendOrder: originalLegendOrder.value
+      dormantLegendEntries: drawing.dormantLegendEntries.value, originalLegendOrder: originalLegendOrder.value, pythonRows
     });
     const featureRows = [/** @type {const} */ ([id, drawnFeatureRowKeys(context, {
       editRowOf: () => editLegendRow(edit, drawing.manualSpecificRules)

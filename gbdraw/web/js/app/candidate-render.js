@@ -456,7 +456,7 @@ const draftLegendRowFills = (draft, { pythonRows, filledCaptions, originalCaptio
  * @returns {{ listed: Map<PythonLegendKey, SwatchColor>, deleted: Map<PythonLegendKey, SwatchColor> }}
  */
 export const draftLegendPanelColors = ({ legendColorOverrides, rules, pythonRows, features, paletteColors, drawnTracks, sharedLegendKeys, ...legend }) => {
-  const rows = draftLegendRows(legend);
+  const rows = draftLegendRows({ ...legend, pythonRows });
   const draft = draftLegendRowColors({
     rules, pythonRows, features, originalLegendOrder: [...rows.originalCaptions], paletteColors, drawnTracks, sharedLegendKeys
   });
@@ -873,7 +873,7 @@ const compilePlanBundle = ({
     });
   });
 
-  const legendRows = draftLegendRows({ legendEntries, deletedLegendEntries, dormantLegendEntries, originalLegendOrder });
+  const legendRows = draftLegendRows({ legendEntries, deletedLegendEntries, dormantLegendEntries, originalLegendOrder, pythonRows: livePreview?.pythonRows });
   const { currentEntries, originalCaptions, deletedCaptions, dormantEntries } = legendRows;
   const rendererDerivedCaptions = new Set(
     Array.from(addedLegendCaptions || []).map(text).filter(Boolean)
