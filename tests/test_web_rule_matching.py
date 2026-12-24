@@ -171,7 +171,6 @@ def test_a_rule_written_as_a_comment_line_matches_nothing_and_is_refused_nowhere
     assert answer["matches"] == [[1]]
 
 
-
 def test_a_color_rule_written_as_the_header_line_matches_nothing_and_is_refused_nowhere():
     """OV-4649: Generate's reader skips a Specific colors line whose first two cells are ``feature_type`` and
     ``qualifier_key`` (any case, the spaces around them gone) as the header, so the helper compiles no rule from a
@@ -182,6 +181,7 @@ def test_a_color_rule_written_as_the_header_line_matches_nothing_and_is_refused_
     colors = [dict(feat="Feature_Type", qual=" qualifier_key", val="("), dict(feat="CDS", qual="product", val="NADH")]
     answer = json.loads(evaluate_fixture_rules_json(json.dumps(payload), json.dumps(colors)))
     assert answer["matches"] == [[1]]
+
 
 def test_color_priorities_are_aligned_with_the_matched_rules():
     """OV-193: one rank per matched rule, not one per rule."""
