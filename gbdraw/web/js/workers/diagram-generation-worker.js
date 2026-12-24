@@ -6,6 +6,7 @@ import {
   DIAGRAM_HELPER_STAGING_OPERATIONS,
   STAGED_RESOURCE_PAYLOAD_KEYS,
   beginWorkerRequest,
+  canceledThrough,
   endWorkerRequest,
   pasteTargetPaths,
   readFeatureCatalogRevision,
@@ -30,14 +31,12 @@ let interruptBuffer = null;
 // The request slot (DiagramWorkerInitMessage `requestSlot`), null with no interrupt buffer.
 /** @type {Int32Array | null} */
 let requestSlot = null;
-// The last request ID a Cancel named (DiagramWorkerCancelMessage): no reply of
-// a request up to it is posted.
-let canceledThrough = 0;
 // The requests with an ID that this Worker has queued and not ended, each with whether a stop named it
 // (DiagramWorkerStopMessage): a stopped one does not run or post a reply. A stop of a request that ended keeps nothing.
 /** @type {Map<number, boolean>} */
 const queuedRequests = new Map();
-const isCanceled = (requestId) => typeof requestId === 'number' && (requestId <= canceledThrough || queuedRequests.get(requestId) === true);
+const isCanceled = (requestId) => typeof requestId === 'number'
+  && (requestId <= canceledThrough(requestSlot) || queuedRequests.get(requestId) === true);
 const sendAuxiliaryResult = async (type, requestId, result) => {
   if (isCanceled(requestId)) return;
   let wholeReply = false;
@@ -2025,14 +2024,14 @@ const drainCancel = (id) => {
 /**
  * A request between its begin and end in the request slot (D-81): a stop the page writes while it runs reaches it
  * alone; its end clears that interrupt and Python's cancel flag before the next request, unless a full Cancel covers it.
- * @param {{ requestId: number }} data
+ * @param {{ requestId: number, type?: unknown }} data
  */
 const handleNamedRequest = async (data) => {
   const { requestId } = data;
-  beginWorkerRequest(requestSlot, requestId);
+  // A Generate request stopped before it started is skipped (D-81): the slot says so before its stop message comes.
+  const stopped = beginWorkerRequest(requestSlot, requestId, data.type === 'run') || queuedRequests.get(requestId);
   try {
-    // A request stopped before it started is skipped (D-81).
-    if (!queuedRequests.get(requestId)) await handleWorkerMessage(data);
+    if (!stopped) await handleWorkerMessage(data);
   } finally {
     endWorkerRequest(requestSlot, interruptBuffer, requestId, () => {
       if (runtime) callJsonHelper(runtime.pyodide, 'clear_web_cancel', []);
@@ -2052,7 +2051,6 @@ self.onmessage = (event) => {
     return;
   }
   if (data.type === 'cancel') {
-    canceledThrough = Math.max(canceledThrough, Number(data.through) || 0);
     if (auxiliaryAcknowledgement && isCanceled(auxiliaryAcknowledgement.requestId)) {
       const pending = auxiliaryAcknowledgement;
       auxiliaryAcknowledgement = null;

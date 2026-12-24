@@ -7,7 +7,7 @@ import {
   DIAGRAM_HELPER_OPERATION_NAMES,
   createWorkerRequestSlot,
   interruptAllRequests,
-  interruptRunningRequest,
+  stopWorkerRequest,
   stagedHelperReferences,
   readFeatureCatalogRevision,
   readRuleRowsRevision,
@@ -774,10 +774,9 @@ const drainWorker = (currentWorker, buffer) => {
   currentWorker.addEventListener('message', handleMessage);
   currentWorker.addEventListener('error', terminate);
   drainState = { waiters, finish };
-  const through = nextRequestId - 1;
-  interruptAllRequests(workerRequestSlot, buffer, through);
+  interruptAllRequests(workerRequestSlot, buffer, nextRequestId - 1);
   /** @type {DiagramWorkerCancelMessage} */
-  const message = { type: 'cancel', id, through };
+  const message = { type: 'cancel', id };
   currentWorker.postMessage(message);
 };
 
@@ -922,7 +921,7 @@ const settleActiveRequest = (request, callback) => {
 /**
  * Stop one Generate request (D-81): it ends at once as canceled. A request the page has sent is named in a stop: the
  * Worker skips it if it has not started and drops its reply; while the Worker runs it, the page interrupts it alone
- * (`interruptRunningRequest`). Its other requests are neither rejected nor interrupted, and the Worker is kept, with
+ * (`stopWorkerRequest`). Its other requests are neither rejected nor interrupted, and the Worker is kept, with
  * no drain to wait for. With no interrupt buffer (a page that is not cross-origin isolated) a running request is not
  * interrupted: it runs to its end in the Worker, its reply dropped, and the requests after it wait for it there.
  * @param {GenerateRequest} request
@@ -932,7 +931,7 @@ const stopGenerateRequest = (request) => {
   if (request.settled) return;
   settleActiveRequest(request, () => request.reject(new DiagramGenerationCanceledError()));
   if (!sent || !worker) return;
-  if (workerRequestSlot && workerInterruptBuffer) interruptRunningRequest(workerRequestSlot, workerInterruptBuffer, request.requestId);
+  if (workerRequestSlot && workerInterruptBuffer) stopWorkerRequest(workerRequestSlot, workerInterruptBuffer, request.requestId);
   // The Worker may have pruned its resources for the stopped request: send every byte again.
   resourceTransport.reset();
   /** @type {DiagramWorkerStopMessage} */

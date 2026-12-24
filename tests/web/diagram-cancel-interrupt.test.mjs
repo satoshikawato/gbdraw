@@ -98,9 +98,9 @@ test('a Cancel during a render interrupts Python, keeps the Worker, and the next
   assert.equal(worker.terminated, undefined);
   assert.equal(interruptBuffer[0], 2);
   const [cancel] = worker.sent('cancel');
-  assert.equal(cancel.through, requestId);
-  // D-81: the slot carries the Cancel's `through`, so a stopped request's end leaves its interrupt to the drain.
+  // The slot alone carries the Cancel's `through` (the Worker reads it there); the message names the drain.
   assert.equal(requestSlot[1], requestId);
+  assert.deepEqual(Object.keys(cancel).sort(), ['id', 'type']);
   assert.equal(typeof cancel.id, 'string');
 
   const next = runDiagramGeneration(payload('AAAA'));
@@ -170,14 +170,14 @@ test('a Cancel during boot terminates the Worker as before', async () => {
 
 test('a Cancel rejects auxiliary requests too, and a second Cancel during the drain writes and drains nothing new', async () => {
   const worker = await warmWorker();
-  const [{ interruptBuffer }] = worker.sent('init');
+  const [{ interruptBuffer, requestSlot }] = worker.sent('init');
   const helper = runDiagramHelperOperation('checkExportLimit', {});
   const render = runDiagramGeneration(payload('AAAA'));
   await runsSent(worker, 2);
   const rejected = Promise.all([assert.rejects(helper, /canceled/), assert.rejects(render, /canceled/)]);
   cancelDiagramGeneration();
   await rejected;
-  assert.equal(worker.sent('cancel').at(-1).through, latestRun(worker).requestId);
+  assert.equal(requestSlot[1], latestRun(worker).requestId);
   interruptBuffer[0] = 0;
   const during = runDiagramGeneration(payload('AAAA'));
   const duringRejected = assert.rejects(during, /canceled/);
