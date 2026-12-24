@@ -184,9 +184,14 @@ def _record(
     """Write what each output holds into its manifest entry and the fixture's totals.
 
     ``runtime`` is the LOSAT version, binary SHA-256 and target that produced the tables; None keeps the recorded
-    runtime (a check of the frozen files without LOSAT)."""
+    runtime (a check of the frozen files without LOSAT). Each table's ``tool`` names the platform of the fixture's
+    runtime."""
 
     spec = fixture(manifest)
+    fixture_semantics = manifest["fixtures"][FIXTURE_ID]["expectedSemantics"]
+    if runtime is not None:
+        fixture_semantics["runtime"] = f"LOSAT {runtime[0]} native {_platform(runtime[2])}"
+    tool = f"LOSAT native {_recorded_platform(manifest)}"
     total_raw = 0
     retained_total = 0
     subject_intervals: list[tuple[int, int]] = []
@@ -215,6 +220,7 @@ def _record(
         ]
         semantics["orientationCounts"] = dict(sorted(orientations.items()))
         derivation = entry["derivation"]
+        derivation["tool"] = tool
         if runtime is not None:
             derivation["toolVersion"], derivation["toolSha256"] = runtime[:2]
         derivation["outputStatistics"]["rawRowCount"] = len(rows)
@@ -234,12 +240,9 @@ def _record(
                              "sequenceSha256": _sha256(str(record.seq).encode("ascii"))}]
         entry["derivation"]["arguments"]["recordId"] = record.id
         entry["derivation"]["outputStatistics"]["sequenceLength"] = len(record)
-    semantics = manifest["fixtures"][FIXTURE_ID]["expectedSemantics"]
-    if runtime is not None:
-        semantics["runtime"] = f"LOSAT {runtime[0]} native {_platform(runtime[2])}"
-    semantics["totalRawRows"] = total_raw
-    semantics["retainedRows"] = retained_total
-    semantics["retainedUnionCoverageBp"] = _union_length(subject_intervals)
+    fixture_semantics["totalRawRows"] = total_raw
+    fixture_semantics["retainedRows"] = retained_total
+    fixture_semantics["retainedUnionCoverageBp"] = _union_length(subject_intervals)
 
 
 def _platform(target: str) -> str:
@@ -249,10 +252,16 @@ def _platform(target: str) -> str:
     return f"{system}-{machine}"
 
 
+def _recorded_platform(manifest: dict[str, Any]) -> str:
+    """The platform of the LOSAT that wrote the tables, as the fixture's runtime label records it."""
+
+    return str(manifest["fixtures"][FIXTURE_ID]["expectedSemantics"]["runtime"]).rsplit(" ", 1)[-1]
+
+
 def _require_recorded_platform(manifest: dict[str, Any], target: str) -> None:
     """Refuse to check tables that another platform's LOSAT wrote: the manifest records that binary's sha256."""
 
-    recorded = str(manifest["fixtures"][FIXTURE_ID]["expectedSemantics"]["runtime"]).rsplit(" ", 1)[-1]
+    recorded = _recorded_platform(manifest)
     if recorded != _platform(target):
         raise ValueError(
             f"{FIXTURE_MANIFEST_PATH.name} records tables from the {recorded} LOSAT, and this host's is "
