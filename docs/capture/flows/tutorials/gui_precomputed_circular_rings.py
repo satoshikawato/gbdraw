@@ -20,8 +20,10 @@ from config import (
     FIRST_LINEAR_LABEL_RULE_SHA256,
     FIRST_LINEAR_LABEL_RULE_SIZE,
     GUI_PRECOMPUTED_CIRCULAR_RINGS_SCREENSHOT_NAMES,
-    WEB_ROOT,
     PYTHON_OPERATION_TIMEOUT_MS,
+    load_tutorial_data_manifest,
+    tutorial_file_for,
+    tutorial_file_identity,
 )
 from flows.how_to.nucleotide_comparisons import (
     CIRCULAR_RING_LABELS,
@@ -53,61 +55,37 @@ SCENARIO_ID = "T-GUI-06"
 OUTPUT_SVG = "precomputed_circular_rings.svg"
 OUTPUT_FASTA = "circular_hsp_spans.fasta"
 TITLE = "Precomputed TLOSATX rings around Homo sapiens mtDNA"
-COMPARISON_ROOT = WEB_ROOT / "tutorial-data" / "metazoan-mitochondria-comparison"
-COMPARISON_FIXTURES = (
-    (
-        COMPARISON_ROOT / "danio-human.tlosatx.tsv",
-        19_357,
-        "d811934769d7ec3546224e1b8bc619fb460cd8c9932bb2d6f514eca3bc484bfb",
-        "NC_002333.2",
-        277,
-        66,
-        COMPARISON_ROOT / "NC_002333.2.fna",
-        16_886,
-        "2fc1138b90e4ae0e38f7ca9d8e0dfa944842ea1c175670dccfe0c292d873ed93",
-        16_596,
-    ),
-    (
-        COMPARISON_ROOT / "drosophila-human.tlosatx.tsv",
-        6_818,
-        "0f197fbedca78a9cf77cebfe878644847543ee071e46ae8960d1b7a242ef55a6",
-        "NC_024511.2",
-        96,
-        25,
-        COMPARISON_ROOT / "NC_024511.2.fna",
-        19_863,
-        "cf44d9db8d78344182e49e12e43593f03bd009c2d4bfb1ba0a37d463cf44731e",
-        19_524,
-    ),
-    (
-        COMPARISON_ROOT / "caenorhabditis-human.tlosatx.tsv",
-        4_551,
-        "0539b0bf19d9f197f654be3bc86aeccbd442d5089c44e672fcd9955acc9448f4",
-        "NC_001328.1",
-        64,
-        15,
-        COMPARISON_ROOT / "NC_001328.1.fna",
-        14_037,
-        "6d3258a80aa12f399f801e3eb1296821b1eebb40c7ca41342b4aec2b765133ee",
-        13_794,
-    ),
+COMPARISON_FIXTURE_ID = "metazoan-mitochondria-comparison"
+# Each frozen TLOSATX table and the FASTA file of its query record, by tutorial fixture file id; their sizes, digests,
+# records and row counts are the tutorial fixture manifest's.
+COMPARISON_FIXTURE_FILES = (
+    ("danio-human-tlosatx", "danio-mitochondrion-fasta"),
+    ("drosophila-human-tlosatx", "drosophila-mitochondrion-fasta"),
+    ("caenorhabditis-human-tlosatx", "caenorhabditis-mitochondrion-fasta"),
 )
 
 
+def _comparison_semantics() -> dict[str, Any]:
+    """The fixture's recorded totals and display thresholds."""
+
+    return load_tutorial_data_manifest()["fixtures"][COMPARISON_FIXTURE_ID]["expectedSemantics"]
+
+
 def _validate_comparison_fixtures() -> tuple[dict[str, Any], ...]:
+    thresholds = _comparison_semantics()["thresholds"]
     reports = []
-    for (
-        table,
-        table_size,
-        table_sha,
-        query_id,
-        raw_count,
-        retained_count,
-        fasta,
-        fasta_size,
-        fasta_sha,
-        sequence_length,
-    ) in COMPARISON_FIXTURES:
+    for table_id, fasta_id in COMPARISON_FIXTURE_FILES:
+        table, table_size, table_sha = tutorial_file_identity(table_id)
+        evidence = tutorial_file_for(table_id)["expectedSemantics"]
+        query_id = evidence["queryRecordId"]
+        subject_id = evidence["subjectRecordId"]
+        raw_count = evidence["rawRowCount"]
+        retained_count = evidence["retainedRowCount"]
+        fasta, fasta_size, fasta_sha = tutorial_file_identity(fasta_id)
+        (fasta_record,) = tutorial_file_for(fasta_id)["records"]
+        sequence_length = fasta_record["length"]
+        if fasta_record["id"] != query_id:
+            raise AssertionError(f"{fasta.name} is not the query record of {table.name}")
         assert_fixture_identity(
             table, expected_size=table_size, expected_sha256=table_sha
         )
@@ -119,17 +97,15 @@ def _validate_comparison_fixtures() -> tuple[dict[str, Any], ...]:
             ]
         if len(rows) != raw_count or any(len(row) != 12 for row in rows):
             raise AssertionError(f"Unexpected TLOSATX rows in {table.name}")
-        if {(row[0], row[1]) for row in rows} != {
-            (query_id, "NC_012920.1")
-        }:
+        if {(row[0], row[1]) for row in rows} != {(query_id, subject_id)}:
             raise AssertionError(f"Unexpected TLOSATX endpoints in {table.name}")
         retained = [
             row
             for row in rows
-            if float(row[11]) >= 50
-            and float(row[10]) <= 1e-5
-            and float(row[2]) >= 40
-            and int(row[3]) >= 50
+            if float(row[11]) >= thresholds["bitscoreMinimum"]
+            and float(row[10]) <= thresholds["evalueMaximum"]
+            and float(row[2]) >= thresholds["identityMinimum"]
+            and int(row[3]) >= thresholds["alignmentLengthMinimum"]
         ]
         if len(retained) != retained_count:
             raise AssertionError(f"Unexpected retained rows in {table.name}")
@@ -171,9 +147,10 @@ def _assert_plain_reference(report: Mapping[str, Any]) -> None:
 
 def _assert_precomputed_result(report: dict[str, Any]) -> None:
     _assert_circular_ring_svg(report)
-    if len(report.get("hits", [])) != 106:
+    expected = _comparison_semantics()["retainedRows"]
+    if len(report.get("hits", [])) != expected:
         raise AssertionError(
-            f"Expected 106 retained precomputed HSPs, found {len(report.get('hits', []))}"
+            f"Expected {expected} retained precomputed HSPs, found {len(report.get('hits', []))}"
         )
 
 

@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import runpy
+import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -1456,3 +1459,45 @@ def test_recipe_subprocesses_import_the_checkout_that_runs_the_tool() -> None:
     source = Path(run_cli_scenarios.__file__).read_text(encoding="utf-8")
     assert source.count("environment = checkout_subprocess_environment()") == 1
     assert not re.search(r"os\.environ", source)
+
+
+_PRECOMPUTED_RINGS_FIXTURE_PROBE = """
+import json, sys
+from pathlib import Path
+import config
+from flows.tutorials import gui_precomputed_circular_rings as flow
+
+edited = json.loads(config.TUTORIAL_DATA_MANIFEST_PATH.read_text(encoding="utf-8"))
+reports = flow._validate_comparison_fixtures()
+print(json.dumps([report["retained_rows"] for report in reports]))
+edited["files"]["drosophila-human-tlosatx"]["expectedSemantics"]["retainedRowCount"] += 1
+path = Path(sys.argv[1])
+path.write_text(json.dumps(edited), encoding="utf-8")
+config.TUTORIAL_DATA_MANIFEST_PATH = path
+config.load_tutorial_data_manifest.cache_clear()
+try:
+    flow._validate_comparison_fixtures()
+except AssertionError as error:
+    print(error)
+"""
+
+
+def test_the_precomputed_rings_capture_checks_the_tables_against_the_manifest(tmp_path: Path) -> None:
+    # T-GUI-06 takes each table's size, digest, records and row counts from the tutorial fixture manifest, so a
+    # manifest that records another value stops the capture before the browser starts.
+    pytest.importorskip("playwright.sync_api")
+    result = subprocess.run(
+        [sys.executable, "-c", _PRECOMPUTED_RINGS_FIXTURE_PROBE, str(tmp_path / "manifest.json")],
+        cwd=CAPTURE_ROOT,
+        env={**os.environ, "PYTHONPATH": os.pathsep.join((str(CAPTURE_ROOT), str(REPO_ROOT)))},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    retained, refusal = result.stdout.splitlines()
+    files = json.loads((REPO_ROOT / "gbdraw/web/tutorial-data/manifest.json").read_text(encoding="utf-8"))["files"]
+    assert json.loads(retained) == [
+        files[file_id]["expectedSemantics"]["retainedRowCount"]
+        for file_id in ("danio-human-tlosatx", "drosophila-human-tlosatx", "caenorhabditis-human-tlosatx")
+    ]
+    assert refusal == "Unexpected retained rows in drosophila-human.tlosatx.tsv"
