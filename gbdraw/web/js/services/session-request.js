@@ -1,5 +1,6 @@
 // @ts-check
 import { storedRegionWindows, writeCanonicalRecordReverseComplement } from './record-display-model.js';
+import { loadedResourceFileName, nameAsStored, storedResourceName } from './loaded-resource-names.js';
 import {
   INPUT_TYPES, inputSourceFiles, inputSourceSlotFiles, inputTypeOfSourceKind, inputTypeSpec,
   recordSourceOf, recordSourceSlotIds
@@ -68,7 +69,9 @@ import {
   circularRequestSlotsWithPlacedLanes
 } from './circular-track-slot-model.js';
 import { countGenBankRecords } from './genbank-header.js';
-import { LEGEND_EDIT_CONFIG_PATHS, legendEditConfigLeaves, pythonLegendRowKeys } from './legend-draft-rows.js';
+import { LEGEND_EDIT_CONFIG_PATHS, legendEditConfigLeaves, pythonLegendRowKeys, pythonRowsOfResults } from './legend-draft-rows.js';
+import { drawingDrawnResults } from './feature-visibility.js';
+/** @import { DisplayedDrawnInputs } from './feature-visibility.js' */
 /** @import { LegendEditConfigLeaves } from './legend-draft-rows.js' */
 import { DEFAULT_LINEAR_OUTPUT_PREFIX, downloadSafeName } from '../utils/download-names.js';
 import { projectCircularMeasureDraft } from './circular-track-measure.js';
@@ -95,8 +98,12 @@ import {
   isRecordMajorDepthFileMatrix,
   normalizeRecordMajorDepthFileRows,
   parseDepthTrackIndexIdentity,
+  DEPTH_SERIES_DEFAULTS,
+  depthSeriesValueFits,
+  SERIES_SETTINGS,
   SERIES_TICKS
 } from './depth-track-state.js';
+/** @import { DepthSeriesKey, RawDepthTrackConfig } from './depth-track-state.js' */
 import {
   circularDrawingRecordSet,
   circularFormCrop,
@@ -112,6 +119,7 @@ import {
 } from './record-draw-selection.js';
 import { cardUids, requestRecordFile } from './session-drawings-upgrade.js';
 import {
+  defaultConservationSeriesLabel,
   distinctSchemeIndexes,
   orderedConservationSources,
   readRingColorScheme,
@@ -156,6 +164,7 @@ import {
 /** @import { SearchRecordSelector } from './sequence-search.js' */
 import { classifyOptionalPositiveNumber, integerSettingOr, projectOptionalNumber } from '../utils/optional-positive-number.js';
 import { diagnosticError, normalizeCaughtError } from '../utils/error-normalization.js';
+/** @import { ComparisonPairDisplay } from '../utils/error-normalization.js' */
 import { loadRepair } from '../utils/load-repairs.js';
 import { repairByDescription } from '../utils/contract-repair.js';
 import { isPlainObject, shapeViolations } from '../utils/contract-shape.js';
@@ -163,7 +172,8 @@ import { DEFINITION_LINE_STYLE_KINDS, requireDefinitionLineFontSizes } from './d
 import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.generated.js';
 import { drawsOneCircle, oneCircleAdvOfLayout, oneCircleLeftOfRequest, oneCircleRequestLayout } from './one-circle-layout.js';
 import {
-  draftLinearRecordGap, readCircularRecordRanges, readLinearRecordGap, readScalarAxisLabels
+  draftLinearRecordGap, readCircularRecordRanges, readLinearRecordGap, readOptionalColor, readScalarAxisLabels,
+  readSeriesBaseline, readSeriesStyle
 } from './config-field-readers.js';
 import { ownEntry } from '../utils/own-entry.js';
 import { toRaw } from '../utils/vue-raw.js';
@@ -302,7 +312,7 @@ import { isCanonicalResourceReferenceField } from './canonical-resource-referenc
 import { recordStructuralMetric } from './runtime-test-hooks.js';
 import { bindRecordDisplayDrafts, recordDisplayKey, requestedRecordTransform } from './record-display-model.js';
 
-/** @import { LoadRepair, Repaired } from '../utils/load-repairs.js' */
+/** @import { LoadRepair, Repaired, SettingKey } from '../utils/load-repairs.js' */
 /** @import { ContractRepair, RepairPolicy } from '../utils/contract-repair.js' */
 /** @import { ContractShape } from '../utils/contract-shape.js' */
 /** @import { SessionResourceSource } from './session-resources.js' */
@@ -684,6 +694,11 @@ const CONFIG_OVERRIDE_PATHS = Object.freeze({
   gcContentLargeTickInterval: 'objects.gc_content.large_tick_interval',
   gcContentSmallTickInterval: 'objects.gc_content.small_tick_interval',
   gcContentTickFontSize: 'objects.gc_content.tick_font_size',
+  gcContentStyle: 'objects.gc_content.style',
+  gcContentNegativeColor: 'objects.gc_content.negative_color',
+  gcContentBaseline: 'objects.gc_content.baseline',
+  gcSkewStyle: 'objects.gc_skew.style',
+  gcSkewBaseline: 'objects.gc_skew.baseline',
   depthColor: 'objects.depth.fill_color',
   depthMin: 'objects.depth.min_depth',
   depthMax: 'objects.depth.max_depth',
@@ -1077,8 +1092,8 @@ const readPromotedRequest = (request, resources) => {
  * @typedef {object} PromotedPreservedAdoption
  * @property {T} config The draft, with each promoted leaf moved into its field.
  * @property {ReadonlyArray<PromotedContainer>} containers The containers a leaf was moved into.
- * @property {ReadonlyArray<{ at: string, stored: unknown }>} dropped The leaves its field cannot hold, by their
- *   place in the draft; they are dropped.
+ * @property {ReadonlyArray<{ at: string, stored: unknown, setting?: SettingKey }>} dropped The leaves its field
+ *   cannot hold, by their place in the draft, with the setting of a field the Settings panel shows; they are dropped.
  */
 /**
  * A stored draft (`config` of a Session 27-44, of a Session 46-50 slice, or
@@ -1103,7 +1118,7 @@ export const adoptPromotedPreservedOverrides = (config, readings, mode, request,
   const kept = /** @type {Record<string, unknown>} */ (adopted.unmanagedConfigOverrides);
   /** @type {PromotedContainer[]} */
   const containers = [];
-  /** @type {Array<{ at: string, stored: unknown }>} */
+  /** @type {Array<{ at: string, stored: unknown, setting?: SettingKey }>} */
   const dropped = [];
   const requestReading = readPromotedRequest(request, resources);
   for (const { path, container, field, read, settle } of rows) {
@@ -1115,7 +1130,10 @@ export const adoptPromotedPreservedOverrides = (config, readings, mode, request,
     }
     const holder = /** @type {Record<string, unknown>} */ (adopted[container]);
     const reading = read(stored, readings);
-    if (reading.lost) dropped.push({ at: `unmanagedConfigOverrides.${path}`, stored });
+    if (reading.lost) {
+      dropped.push({ at: `unmanagedConfigOverrides.${path}`, stored,
+        ...(container === 'circularConservation' ? {} : { setting: /** @type {const} */ (`config.${container}.${field}`) }) });
+    }
     else if (holder[field] === undefined || holder[field] === null) {
       holder[field] = reading.value;
       settle?.(holder, requestReading);
@@ -1222,52 +1240,6 @@ const validateProjectedDepthSources = (depthRows, logicalTrackCount) => {
 };
 
 /**
- * @param {string} resourceId
- * @param {unknown} name
- */
-const normalizeResourceName = (resourceId, name) => {
-  // split() always returns at least one element, so pop() is a string.
-  const basename = /** @type {string} */ (String(name || 'resource.dat').replace(/\\/g, '/').split('/').pop());
-  const safe = basename.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^[._]+|[._]+$/g, '');
-  const prefix = `${resourceId}-`;
-  let leaf = safe || 'resource.dat';
-  while (leaf.startsWith(prefix)) {
-    leaf = leaf.slice(prefix.length);
-  }
-  return `${prefix}${leaf || 'resource.dat'}`;
-};
-
-/** @param {unknown} name */
-const normalizeOriginalResourceName = (name) => {
-  // split() always returns at least one element, so pop() is a string.
-  const basename = /** @type {string} */ (String(name || '')
-    .replace(/\\/g, '/')
-    .split('/')
-    .pop())
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .trim();
-  if (!basename || basename === '.' || basename === '..') return '';
-  return basename.slice(0, 1024);
-};
-
-/**
- * `name` without each leading "<resource ID>-" while a name remains: the Web writer names a resource "<ID>-<file>"
- * (`normalizeResourceName`), so Load shows a resource that stores no name of its own by what follows. Python's
- * `_without_resource_id_prefix` (gbdraw/session_migration.py) does the same for the CLI and for the Sessions it moves
- * to the current writer; the vector of tools/twins.json row `vector:tests/fixtures/resource-id-prefix-vectors.json`
- * pins both.
- * @param {string} resourceId
- * @param {string} name
- * @returns {string}
- */
-export const withoutResourceIdPrefix = (resourceId, name) => {
-  const prefix = `${resourceId}-`;
-  let shown = name;
-  while (shown.startsWith(prefix) && shown.length > prefix.length) shown = shown.slice(prefix.length);
-  return shown;
-};
-
-/**
  * The text or JSON value of each descriptor the request writer generated, keyed by that descriptor.
  * @type {WeakMap<object, string | { bindings: unknown[] }>}
  */
@@ -1332,7 +1304,7 @@ const createResourceBuilder = ({ encode = true } = {}) => {
     if (existingResourceId) return existingResourceId;
     const fields = {
       kind: effectiveKind,
-      name: normalizeResourceName(resourceId, entry.name),
+      name: storedResourceName(resourceId, entry.name),
       type: String(entry.type || INPUT_FILE_MEDIA_TYPE),
       size: Number(entry.size) || 0,
       lastModified: Number(entry.lastModified) || 0
@@ -1352,7 +1324,7 @@ const createResourceBuilder = ({ encode = true } = {}) => {
     );
     kindResourceIds.set(identity, resourceId);
     fileResourceIds.set(effectiveKind, kindResourceIds);
-    const originalName = normalizeOriginalResourceName(entry.name);
+    const originalName = nameAsStored(entry.name);
     if (originalName) resourceOriginalNames[resourceId] = originalName;
     return resourceId;
   };
@@ -1369,7 +1341,7 @@ const createResourceBuilder = ({ encode = true } = {}) => {
     const bytes = textToBytes(normalized);
     resources[resourceId] = {
       kind,
-      name: normalizeResourceName(resourceId, name),
+      name: storedResourceName(resourceId, name),
       // A table the Web writes as text is a TSV, as a canonical TSV table is.
       type: WRITTEN_RESOURCE_MEDIA_TYPES['canonical-tsv'],
       size: bytes.byteLength,
@@ -1392,7 +1364,7 @@ const createResourceBuilder = ({ encode = true } = {}) => {
     const backing = canonicalTypedResourceBacking(value);
     if (!backing) throw diagnosticError('RESOURCE_INVALID', { field: resourceId, reason: 'UNBOUND_CANONICAL_BYTES' }, { stage: 'resource-staging' });
     if (backing.kind !== kind) throw diagnosticError('RESOURCE_INVALID', { field: resourceId, reason: 'KIND_MISMATCH' }, { stage: 'resource-staging' });
-    resources[resourceId] = { ...backing, name: normalizeResourceName(resourceId, name) };
+    resources[resourceId] = { ...backing, name: storedResourceName(resourceId, name) };
     generatedResourceValues.set(resources[resourceId], { bindings: [value] });
     return resourceId;
   };
@@ -1445,6 +1417,23 @@ const ringFileResources = (resources, base, rings) => rings.map((files, ringInde
  */
 const ringFileRefs = (resources, base, rings) => ringFileResources(resources, base, rings)
   .map((ids) => ids.map((resourceId) => fileRef(resourceId)));
+/**
+ * A LOSAT drawing's query files, one list of resource IDs per ring (`webFiles.conservationLosatFastaSources`). One
+ * circle searches no ring (`runAnalysis`), so there a shown ring also reaches Python as its comparison sequences
+ * (`conservationFastaFiles`), which Python does not read on one circle and names among what it leaves out
+ * (`oneCircleOmitted`).
+ * @param {{ resources: ResourceBuilder, drawing: CircularLayoutDraft & { circularConservation: { enabled?: unknown } },
+ *   losatQueryFastas: readonly (readonly ResourceEntry[])[], searched: boolean, webFiles: Record<string, unknown>,
+ *   diagramOptions: Record<string, unknown> }} target
+ */
+const writeLosatQueryFastas = ({ resources, drawing, losatQueryFastas, searched, webFiles, diagramOptions }) => {
+  if (losatQueryFastas.length === 0) return;
+  const ids = ringFileResources(resources, 'conservation-losat-fasta-files', losatQueryFastas);
+  webFiles.conservationLosatFastaSources = ids;
+  if (!searched && drawing.circularConservation.enabled === true && drawsOneCircle(drawing)) {
+    diagramOptions.conservationFastaFiles = ids.map((ring) => ring.map((resourceId) => fileRef(resourceId)));
+  }
+};
 // The table inputs whose committed file a rebuilt request keeps (`publicationFileRef`).
 const REQUEST_TABLE_FILE_SLOTS = Object.freeze(['d_color', 't_color', 'whitelist', 'qualifier_priority']);
 /**
@@ -3200,7 +3189,19 @@ const trackFlagOverrides = (form, circular, depthRequested) => ({
 });
 
 /**
- * The GC content and depth tracks' settings of a request. Each axis label
+ * A GC series setting as its reader reads it, or null (not stated) when it reads as an unset one does (Python's
+ * default), so a request at the defaults is the one an earlier writer wrote.
+ * @template T
+ * @param {(value: unknown) => { value: T }} read @param {unknown} value
+ * @returns {T | null}
+ */
+const statedSeriesSetting = (read, value) => {
+  const { value: reading } = read(value);
+  return reading === read(undefined).value ? null : reading;
+};
+
+/**
+ * The GC content, GC skew and depth tracks' settings of a request. Each axis label
  * style is always stated: a request without it is an older writer's, which
  * drew numbered ticks (D-24).
  * @param {Record<string, unknown>} adv
@@ -3218,6 +3219,11 @@ const quantitativeTrackOverrides = (adv) => ({
     configLeaf(CONFIG_OVERRIDE_PATHS.gcContentSmallTickInterval, adv.gc_content_small_tick_interval),
   [CONFIG_OVERRIDE_PATHS.gcContentTickFontSize]:
     configLeaf(CONFIG_OVERRIDE_PATHS.gcContentTickFontSize, adv.gc_content_tick_font_size),
+  [CONFIG_OVERRIDE_PATHS.gcContentStyle]: statedSeriesSetting(readSeriesStyle, adv.gc_content_style),
+  [CONFIG_OVERRIDE_PATHS.gcContentNegativeColor]: statedSeriesSetting(readOptionalColor, adv.gc_content_negative_color),
+  [CONFIG_OVERRIDE_PATHS.gcContentBaseline]: statedSeriesSetting(readSeriesBaseline, adv.gc_content_baseline),
+  [CONFIG_OVERRIDE_PATHS.gcSkewStyle]: statedSeriesSetting(readSeriesStyle, adv.gc_skew_style),
+  [CONFIG_OVERRIDE_PATHS.gcSkewBaseline]: statedSeriesSetting(readSeriesBaseline, adv.gc_skew_baseline),
   [CONFIG_OVERRIDE_PATHS.depthColor]: adv.depth_color || null,
   [CONFIG_OVERRIDE_PATHS.depthMin]: configLeaf(CONFIG_OVERRIDE_PATHS.depthMin, adv.depth_min),
   [CONFIG_OVERRIDE_PATHS.depthMax]: configLeaf(CONFIG_OVERRIDE_PATHS.depthMax, adv.depth_max),
@@ -3580,22 +3586,26 @@ export const requestLabelProjection = (state, drawing) => {
  * The config leaves of the drawing's Legend row edits and canvas padding (`legendEditConfigLeaves`): the one
  * projection Generate's request and the automatic rerender's write (issue #1427). The drawing is the shown one.
  * Python's rows are those of every Result of the drawing (`pythonLegendRowKeys`), so the leaves do not depend on
- * which Result of a batch is shown. The drawing view a Gallery publication rebuilds holds no paint or canvas slice,
- * and sends none of these leaves.
- * @param {RequestTableState} state
+ * which Result of a batch is shown. The rule rows are keyed in each Result alone (what it draws and Python's rows of
+ * it, `drawingDrawnResults`), and are those of any Result.
+ * The drawing view a Gallery publication rebuilds holds no paint or canvas slice, and sends none of these leaves.
+ * @param {RequestTableState & DisplayedDrawnInputs} state
  * @param {RequestDrawing} drawing
  * @returns {LegendEditConfigLeaves}
  */
 export const requestLegendEditLeaves = (state, drawing) => {
   if (!drawing.slices) return {};
   const inventory = state.originalLegendOrder ? state.originalLegendOrder.value : [];
+  const results = state.results ? state.results.value : [];
   return legendEditConfigLeaves({
     legendEntries: drawing.legendEntries.value,
     deletedLegendEntries: drawing.deletedLegendEntries.value,
     dormantLegendEntries: drawing.dormantLegendEntries.value,
     originalLegendOrder: inventory,
-    pythonRowKeys: pythonLegendRowKeys(inventory, state.results ? state.results.value : []),
+    pythonRowKeys: pythonLegendRowKeys(inventory, results),
+    orderEdited: drawing.legendOrderEdited.value,
     rules: drawing.manualSpecificRules,
+    results: drawingDrawnResults(state, drawing, requestDrawingMode(drawing), pythonRowsOfResults(results)),
     canvasPadding: drawing.canvasPadding
   });
 };
@@ -3782,6 +3792,25 @@ const logicalDepthTrackCountForRequest = ({ mode, filesData, recordCount }) => {
 };
 
 /**
+ * A Depth series' settings for the request: each one the draft series holds
+ * that is not its default, as Python's encoder writes them, so a series with
+ * the defaults keeps the request's bytes. A value that is not one of the
+ * setting's is a typed INPUT_INVALID (R7).
+ * @param {RawDepthTrackConfig} track
+ * @param {number} seriesIndex
+ * @returns {Partial<Record<DepthSeriesKey, unknown>>}
+ */
+const depthSeriesRequestSettings = (track, seriesIndex) => Object.fromEntries(SERIES_SETTINGS.flatMap(([field, key]) => {
+  if (!Object.hasOwn(track, field)) return [];
+  const value = track[field];
+  if (!depthSeriesValueFits(key, value)) {
+    // A setting that takes a number (a baseline, a range bound) names the finite-number rule.
+    throw diagnosticError('INPUT_INVALID', { field, seriesIndex, reason: depthSeriesValueFits(key, 0) ? 'FINITE' : 'FIELDS' });
+  }
+  return value === DEPTH_SERIES_DEFAULTS[key] ? [] : [[key, value]];
+}));
+
+/**
  * @param {{ drawing: RequestDrawing, filesData: RequestFilesData,
  *   resources: ResourceBuilder, diagramOptions: Record<string, any>, recordCount: number }} input
  */
@@ -3834,7 +3863,8 @@ const buildDepthResources = ({ drawing, filesData, resources, diagramOptions, re
         : null,
       largeTickInterval: projectOptionalNumber(track.large_tick_interval, { field: 'large_tick_interval', seriesIndex: trackIndex }),
       smallTickInterval: projectOptionalNumber(track.small_tick_interval, { field: 'small_tick_interval', seriesIndex: trackIndex }),
-      tickFontSize: projectOptionalNumber(track.tick_font_size, { field: 'tick_font_size', seriesIndex: trackIndex })
+      tickFontSize: projectOptionalNumber(track.tick_font_size, { field: 'tick_font_size', seriesIndex: trackIndex }),
+      ...depthSeriesRequestSettings(track, trackIndex)
     };
   });
 };
@@ -4173,6 +4203,16 @@ const PLAN_ISSUE_REASONS = Object.freeze({
 });
 
 /**
+ * The pair a refusal of a resolved edge names: its cards' places among all cards, which every edge carries
+ * (OV-4225; a unit edge carries its card's). An Upload pair never joins windows (WINDOWED_FILE_COMPARISON), so it
+ * names no window. Empty without an edge.
+ * @param {LinearComparisonResolvedEdge | undefined} edge
+ * @returns {ComparisonPairDisplay | {}}
+ */
+const edgePairDisplay = (edge) => (edge?.queryCard !== undefined && edge.subjectCard !== undefined
+  ? { queryCard: edge.queryCard, subjectCard: edge.subjectCard } : {});
+
+/**
  * @template {{ edges?: unknown, errors?: unknown, error?: unknown }} S
  * @param {S | null | undefined} snapshot The Generate run's plan (`resolveLinearComparisonPlan`, or the
  *   snapshot its caller passed), checked here.
@@ -4189,8 +4229,7 @@ export const requireLinearComparisonPlanSnapshot = (snapshot) => {
       || (issue?.code === 'selected-losat-requires-pairwise'
         ? snapshot.edges.find((/** @type {LinearComparisonResolvedEdge} */ item) => item?.source === 'upload') : undefined);
     throw diagnosticError('COMPARISON_INPUT', {
-      reason: PLAN_ISSUE_REASONS[issue?.code] || 'PAIR_TOPOLOGY',
-      queryRecordIndex: edge?.queryIndex, subjectRecordIndex: edge?.subjectIndex
+      reason: PLAN_ISSUE_REASONS[issue?.code] || 'PAIR_TOPOLOGY', ...edgePairDisplay(edge)
     });
   }
   return snapshot;
@@ -4514,7 +4553,8 @@ const buildComparisons = ({
       const upload = uploadsByEdgeId.get(String(edge.id || ''));
       if (!upload?.file) {
         throw diagnosticError('COMPARISON_INPUT', {
-          reason: 'BLAST_TSV_REQUIRED', queryRecordIndex: edge.queryIndex, subjectRecordIndex: edge.subjectIndex
+          reason: 'BLAST_TSV_REQUIRED', queryRecordIndex: edge.queryIndex, subjectRecordIndex: edge.subjectIndex,
+          ...edgePairDisplay(edge)
         });
       }
       const resourceId = `comparison-nucleotide-${edge.ordinal + 1}`;
@@ -5299,8 +5339,10 @@ const projectCanonicalRenderInput = ({
     const conservationBlastsAreDerived = (
       filesData.c_conservation_blasts_source === 'losat-cache'
     );
+    // The tables an earlier search derived are not sent on one circle, which searches none: the rings reach Python as
+    // their comparison sequences (`writeLosatQueryFastas`), as on the command line.
     const conservation = (
-      conservationSource === 'upload' || conservationBlastsAreDerived
+      conservationSource === 'upload' || (conservationBlastsAreDerived && !drawsOneCircle(drawing))
     ) && Array.isArray(filesData.c_conservation_blasts)
       ? filesData.c_conservation_blasts
       : [];
@@ -5339,10 +5381,7 @@ const projectCanonicalRenderInput = ({
     const losatQueryFastas = conservationSource !== 'losat' ? []
       : searchedRingFastas.length > 0 ? searchedRingFastas
         : ringGenomeFilesInRingOrder({ files: filesData, circularConservation: drawing.circularConservation });
-    if (losatQueryFastas.length > 0) {
-      // Each ring's LOSAT query files, one list of resource IDs per ring.
-      webFiles.conservationLosatFastaSources = ringFileResources(resources, 'conservation-losat-fasta-files', losatQueryFastas);
-    }
+    writeLosatQueryFastas({ resources, drawing, losatQueryFastas, searched: searchedRings.length > 0, webFiles, diagramOptions });
     if (searchedRings.length > 0) {
       diagramOptions.conservationBlastFiles = searchedRings.map(
         (entry, index) => fileRef(resources.addText(
@@ -5386,7 +5425,7 @@ const projectCanonicalRenderInput = ({
     ['qualifier-priority-file', filesData.qualifier_priority]
   ].forEach(([resourceId, entry]) => {
     if (!resources.resources[resourceId]) return;
-    const originalName = normalizeOriginalResourceName(entry?.name);
+    const originalName = nameAsStored(entry?.name);
     if (originalName) resources.resourceOriginalNames[resourceId] = originalName;
   });
 
@@ -5394,7 +5433,7 @@ const projectCanonicalRenderInput = ({
     webFiles.resourceOriginalNames = { ...resources.resourceOriginalNames };
   }
   if (mode === 'circular' && drawing.inputType.value === 'gb') {
-    const circularInputOriginalName = normalizeOriginalResourceName(filesData.circularSources?.[0]?.gb?.name);
+    const circularInputOriginalName = nameAsStored(filesData.circularSources?.[0]?.gb?.name);
     if (circularInputOriginalName) webFiles.circularInputOriginalName = circularInputOriginalName;
   }
   if (mode === 'linear') {
@@ -5572,8 +5611,7 @@ const resourcesWithOriginalNames = (resources, originalNameHints) => {
     : {};
   return Object.fromEntries(Object.entries(resources || {}).map(([resourceId, entry]) => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [resourceId, entry];
-    const originalName = normalizeOriginalResourceName(hints[resourceId])
-      || withoutResourceIdPrefix(resourceId, normalizeOriginalResourceName(entry.name));
+    const originalName = loadedResourceFileName(hints, resourceId, entry.name);
     return [resourceId, originalName && originalName !== entry.name ? { ...entry, name: originalName } : entry];
   }));
 };
@@ -5637,7 +5675,7 @@ const loadedComparisonSourceName = (comparison) => {
  * @returns {LoadedSourceName}
  */
 const uploadedComparisonSourceName = (file, loadedSourceName) => (
-  loadedSourceName ?? { sourceName: normalizeOriginalResourceName(file.name) || null }
+  loadedSourceName ?? { sourceName: nameAsStored(file.name) || null }
 );
 
 /**
@@ -5682,6 +5720,19 @@ const ringResourceFiles = (idLists, resources, resolveResourceFile) => idLists.m
 }));
 
 /**
+ * The name, type and time a Web or CLI file binding gives its file: the File card shows the file under this name.
+ * @param {NonNullable<UnvalidatedFields<'name' | 'type' | 'lastModified'>>} binding
+ * @param {number} schema The bindings' schema: 2 stores them as written, 1 as the reader normalizes them.
+ */
+const webBindingFileMetadata = (binding, schema) => (schema === 2
+  ? { name: binding.name, type: binding.type, lastModified: binding.lastModified }
+  : {
+      name: nameAsStored(binding.name),
+      type: String(binding.type || ''),
+      lastModified: Number(binding.lastModified) || 0
+    });
+
+/**
  * @param {StoredResources} resources
  * @param {UnvalidatedFields<'resourceId' | 'name' | 'type' | 'lastModified'>} binding
  * @param {ResourceFileResolver | null} [resolveResourceFile]
@@ -5689,16 +5740,38 @@ const ringResourceFiles = (idLists, resources, resolveResourceFile) => idLists.m
 const webBindingAsLegacyFile = (resources, binding, resolveResourceFile = null, schema = 1) => {
   if (binding === null || binding === undefined) return null;
   const resourceId = String(binding.resourceId || '').trim();
-  const metadata = schema === 2
-    ? { name: binding.name, type: binding.type, lastModified: binding.lastModified }
-    : {
-        name: normalizeOriginalResourceName(binding.name),
-        type: String(binding.type || ''),
-        lastModified: Number(binding.lastModified) || 0
-      };
+  const metadata = webBindingFileMetadata(binding, schema);
   if (resolveResourceFile) return resolveResourceFile(resourceId, metadata);
   const file = resourceAsLegacyFile(resources, resourceId);
   return { ...file, ...metadata, name: schema === 2 ? metadata.name : (metadata.name || file.name) };
+};
+
+/**
+ * The file of the table a request reads at `slot`, named in the order Python's `loaded_resource_names` names a
+ * resource: by the slot's binding when it binds this table's own resource, else by the name the table stored (Web
+ * Generate stores a card file's name, the CLI writer the file a table option read), else as its resource is named
+ * (`resolveResourceFile`, which names it by `loadedResourceFileName` in loaded-resource-names.js). A binding of another file names the File card only: it is the file the CLI derived the
+ * table from (the CLI writer stores its name for the table; for a CLI Session 46-50, whose writer did not, Load
+ * stores the name Python gives it), or a card the request has not read (no Generate since). A Save and a Gallery
+ * publication store the table under this name (`publicationFileRef`).
+ * @param {unknown} storedBindings The Session's `webFiles.bindings`, as `applyWebFileBindings` reads them.
+ * @param {typeof REQUEST_TABLE_FILE_SLOTS[number]} slot
+ * @param {unknown} resourceId
+ * @param {StoredResources} resources
+ * @param {ResourceFileResolver | null} resolveResourceFile
+ */
+const requestTableFile = (storedBindings, slot, resourceId, resources, resolveResourceFile) => {
+  // A table slot holds one leaf or null.
+  const bindings = /** @type {WebFileBindings | undefined} */ (storedBindings);
+  const binding = /** @type {UnvalidatedFields<'resourceId' | 'name' | 'type' | 'lastModified'> | null | undefined} */ (
+    bindings?.[slot]);
+  const name = bindings && binding && typeof binding === 'object'
+    && String(binding.resourceId || '').trim() === String(resourceId)
+    ? webBindingFileMetadata(binding, bindings.schema).name : undefined;
+  const named = typeof name === 'string' && name ? { name } : {};
+  return resolveResourceFile
+    ? resolveResourceFile(resourceId, named)
+    : { ...resourceAsLegacyFile(resources, resourceId), ...named };
 };
 
 /**
@@ -6217,6 +6290,14 @@ const projectCanonicalDepthTracks = ({
       ...Object.fromEntries(SERIES_TICKS.flatMap(([field, requestField]) => {
         const tick = canonicalDepthNumber(track[requestField], `${fieldName}.${requestField}`);
         return tick === null ? [] : [[field, tick]];
+      })),
+      // A series setting the request leaves out, or gives its default, stays unset in the draft (its default).
+      ...Object.fromEntries(SERIES_SETTINGS.flatMap(([field, key]) => {
+        if (!Object.hasOwn(track, key)) return [];
+        if (!depthSeriesValueFits(key, track[key])) {
+          throw new Error(`${fieldName}.${key} must be one of the values of a Depth series ${key}.`);
+        }
+        return track[key] === DEPTH_SERIES_DEFAULTS[key] ? [] : [[field, track[key]]];
       }))
     };
   });
@@ -6703,7 +6784,7 @@ const projectCircularConservationConfig = (options, files, { scheme, slots }) =>
     // A Session without stored labels predates D-03 and drew the full file name,
     // as the Python decoder reads it; every Web Session stores its labels.
     const defaultLabel = Array.isArray(options.conservationLabels)
-      ? fileName.replace(/\.[^.]+$/, '').trim() || `Comparison ${index + 1}`
+      ? defaultConservationSeriesLabel({ name: fileName }, index)
       : fileName;
     return {
       fileName,
@@ -6897,7 +6978,7 @@ const projectOneCircleDraft = (circularLayout, overrides, suppressSkew) => oneCi
 );
 
 /**
- * The GC content and depth tracks' draft settings of a stored request: the
+ * The GC content, GC skew and depth tracks' draft settings of a stored request: the
  * reader of `quantitativeTrackOverrides`.
  * @param {Record<string, unknown>} overrides @param {unknown} depthColor
  */
@@ -6911,6 +6992,11 @@ const projectQuantitativeTrackDraft = (overrides, depthColor) => ({
   gc_content_tick_interval: overrides.gc_content_large_tick_interval ?? null,
   gc_content_small_tick_interval: overrides.gc_content_small_tick_interval ?? null,
   gc_content_tick_font_size: overrides.gc_content_tick_font_size ?? null,
+  gc_content_style: readSeriesStyle(overrides.gc_content_style).value,
+  gc_content_negative_color: readOptionalColor(overrides.gc_content_negative_color).value,
+  gc_content_baseline: readSeriesBaseline(overrides.gc_content_baseline).value,
+  gc_skew_style: readSeriesStyle(overrides.gc_skew_style).value,
+  gc_skew_baseline: readSeriesBaseline(overrides.gc_skew_baseline).value,
   depth_color: depthColor,
   depth_height: overrides.depth_height ?? null,
   depth_min: overrides.depth_min ?? null,
@@ -6946,8 +7032,8 @@ const canvasRecordIdentity = (record, cardOfRecord) => {
  * review 2 M2) by the identity the reader gives that record (`canvasRecordIdentity`), else by its key, which is its
  * identity in a committed request (OV-2845); a token whose record is not known keeps its selector text (the first
  * settled read of the cards places it, `placeCircularRecordChoices`, OV-2906). The row is the one `recordOrderRows`
- * reads; a token whose row the renderer refuses is left out: only a one-circle layout keeps one at Load
- * (`refusedRecordPlacement`), and the renderer does not read it there (OV-3313).
+ * reads; a token whose row the renderer refuses is left out (Load refuses such a list in either Circular layout,
+ * `refusedRecordPlacement`, OV-3313).
  * @param {unknown} tokens
  * @param {readonly unknown[]} sourceRecords The request's records, in its order.
  * @param {{ records: readonly IdentityRequestRecord[], projectedIndexBySourceIndex: ReadonlyMap<number, number>,
@@ -7179,8 +7265,10 @@ export const projectCanonicalSessionRequest = ({
   const storedResourceOriginalNames = webMetadata.resourceOriginalNames;
   /** @type {Parameters<typeof storedComparisonSourceNames>[0][number][]} The request's nucleotide comparisons (Linear). */
   const storedComparisons = [];
-  // The names a Session stored: a Web Save's, or those Python's move of a Session 31-45 to the current writer
-  // stores (`loaded_resource_display_names`, OV-3660).
+  // The names a Session stored: a Web Save's, the CLI writer's for the file of each table option
+  // (`cli_table_file_names`), or those Python gives a Session 31-45 in its move to the current writer and a Session
+  // 46-50 that stores none at Load (`loaded_resource_display_names`, OV-3660), which names a table by its CLI file
+  // binding too.
   /** @type {Readonly<Record<string, unknown>>} */
   const originalNameHints = storedResourceOriginalNames && typeof storedResourceOriginalNames === 'object' &&
     !Array.isArray(storedResourceOriginalNames) ? storedResourceOriginalNames : {};
@@ -7195,9 +7283,8 @@ export const projectCanonicalSessionRequest = ({
           resourceId
         );
         // `String` is the property key the read used before: an id is text or a JSON value.
-        const displayName = normalizeOriginalResourceName(metadata.name)
-          || normalizeOriginalResourceName(originalNameHints[String(resourceId)])
-          || withoutResourceIdPrefix(String(resourceId), normalizeOriginalResourceName(descriptor.name));
+        const displayName = nameAsStored(metadata.name)
+          || loadedResourceFileName(originalNameHints, String(resourceId), descriptor.name);
         return createSessionResourceFileView(
           sessionResourceTable,
           resourceId,
@@ -7524,9 +7611,7 @@ export const projectCanonicalSessionRequest = ({
     ? storedConfig.colors
     : {};
   if (defaultColorsRef?.resourceId) {
-    files.d_color = resolveResourceFile
-      ? resolveResourceFile(defaultColorsRef.resourceId)
-      : resourceAsLegacyFile(resources, defaultColorsRef.resourceId);
+    files.d_color = requestTableFile(webMetadata.bindings, 'd_color', defaultColorsRef.resourceId, resources, resolveResourceFile);
     if (!deferResourceContent) {
       projectedDefaultColors = readLegacyTable('default-colors', defaultColorsRef, parseColorTable).colors;
     }
@@ -7535,9 +7620,7 @@ export const projectCanonicalSessionRequest = ({
     ? storedConfig.rules
     : [];
   if (colorTableRef?.resourceId) {
-    files.t_color = resolveResourceFile
-      ? resolveResourceFile(colorTableRef.resourceId)
-      : resourceAsLegacyFile(resources, colorTableRef.resourceId);
+    files.t_color = requestTableFile(webMetadata.bindings, 't_color', colorTableRef.resourceId, resources, resolveResourceFile);
     if (!deferResourceContent) {
       projectedSpecificRules = readSessionTable('specific-colors', () => parseSpecificRules(
         resourceTextFromRef(resources, colorTableRef, resourceTexts)
@@ -7548,9 +7631,7 @@ export const projectCanonicalSessionRequest = ({
     ? storedConfig.whitelist
     : [];
   if (whitelistRef) {
-    files.whitelist = resolveResourceFile
-      ? resolveResourceFile(whitelistRef.resourceId)
-      : resourceAsLegacyFile(resources, whitelistRef.resourceId);
+    files.whitelist = requestTableFile(webMetadata.bindings, 'whitelist', whitelistRef.resourceId, resources, resolveResourceFile);
     if (!deferResourceContent) {
       projectedWhitelist = readLegacyTable('label-whitelist', whitelistRef, parseWhitelistRules).rules;
     }
@@ -7560,9 +7641,7 @@ export const projectCanonicalSessionRequest = ({
     ? storedConfig.qualifierPriorityRules
     : [];
   if (qualifierPriorityRef) {
-    files.qualifier_priority = resolveResourceFile
-      ? resolveResourceFile(qualifierPriorityRef.resourceId)
-      : resourceAsLegacyFile(resources, qualifierPriorityRef.resourceId);
+    files.qualifier_priority = requestTableFile(webMetadata.bindings, 'qualifier_priority', qualifierPriorityRef.resourceId, resources, resolveResourceFile);
     if (!deferResourceContent) {
       projectedPriorityRules = readLegacyTable('qualifier-priority', qualifierPriorityRef, parsePriorityRules).rules;
     }
@@ -7633,8 +7712,7 @@ export const projectCanonicalSessionRequest = ({
       ringGenomeIdLists(webMetadata.conservationLosatFastaSources), resources, resolveResourceFile
     );
   }
-  // The tables the request reads. A Web or CLI binding names the file a table
-  // was imported from; the writer stored the table derived from it (OV-367).
+  // The tables the request reads, each named as `requestTableFile` names it.
   const requestTableFiles = Object.fromEntries(REQUEST_TABLE_FILE_SLOTS.map((slot) => [slot, files[slot] || null]));
   Object.assign(files, applyWebFileBindings(
     files,
@@ -7686,6 +7764,7 @@ export const projectCanonicalSessionRequest = ({
   if (projectedWrapLength.lost) {
     legacyTableRepairs.push(loadRepair({
       code: 'setting-replaced', path: CONFIG_OVERRIDE_PATHS.linearWrapLength, effect: 'dropped',
+      setting: 'config.form.linear_wrap_length',
       stored: typeof overrides.linear_wrap_length === 'string' ? overrides.linear_wrap_length : JSON.stringify(overrides.linear_wrap_length)
     }));
   }
@@ -7697,6 +7776,7 @@ export const projectCanonicalSessionRequest = ({
     if (reading.lost) {
       legacyTableRepairs.push(loadRepair({
         code: 'setting-replaced', path: side === 'width' ? FIGURE_WIDTH_PATH : FIGURE_HEIGHT_PATH, effect: 'dropped',
+        setting: side === 'width' ? 'config.form.figure_width' : 'config.form.figure_height',
         stored: typeof stored === 'string' ? stored : JSON.stringify(stored)
       }));
     }
@@ -8957,11 +9037,10 @@ export const readStoredRenderRequest = (value, context) => {
 /**
  * Where the CLI refuses a request because of where it places its records, and why: the first token whose row the
  * renderer refuses (`recordOrderRows`; "multi_record_position entry '#1@1.0' must use a positive integer row."; reason
- * `pattern`), except in a one-circle layout, which the renderer draws without reading its tokens
- * (`_assemble_one_circle`); then a Linear request's placement (`refusedLinearPlacement`), or a Circular canvas's
- * tokens when each of its records draws one record (`recordOrderPlaces` in Circular mode, as `_circular_drawn_order`
- * resolves them: a record named twice, a `#N` past the records, an ID no record has, a record left out; OV-3313 review
- * 2 M2). A record of a file drawn whole, or drawn in several windows, draws records only Python counts: its tokens are
+ * `pattern`); then a Linear request's placement (`refusedLinearPlacement`), or the tokens of a Circular canvas or of
+ * One circle, which draws its records in the order they give (`_assemble_one_circle`), when each of its records draws
+ * one record (`recordOrderPlaces` in Circular mode, as `_circular_drawn_order` resolves them: a record named twice, a
+ * `#N` past the records, an ID no record has, a record left out; OV-3313 review 2 M2). A record of a file drawn whole, or drawn in several windows, draws records only Python counts: its tokens are
  * not read here. Null where the CLI draws it. Such a request leaves nothing to draw, as a layout its owner refuses
  * does (C-OD20; OV-3313).
  * @param {StoredRequestBeforeSchema8} stored The request as stored.
@@ -8973,7 +9052,7 @@ export const readStoredRenderRequest = (value, context) => {
 const refusedRecordPlacement = (stored, read, path, readings) => {
   const at = `${path}.layout.multiRecordPositions`;
   const layout = isPlainObject(read.layout) ? read.layout : {};
-  const tokens = Array.isArray(layout.multiRecordPositions) && layout.recordLayout !== 'one_circle' ? layout.multiRecordPositions : [];
+  const tokens = Array.isArray(layout.multiRecordPositions) ? layout.multiRecordPositions : [];
   const index = recordOrderRows(tokens).indexOf(null);
   if (index >= 0) return { path: `${at}[${index}]`, reason: 'pattern' };
   const records = Array.isArray(read.records) ? read.records : [];
@@ -9345,7 +9424,7 @@ const referencedResourceIds = (value, ids = new Set()) => {
 /**
  * The live editor intent a redraw of the committed Session reads from the page: the Legend row edits and canvas
  * padding, the per-feature edits (design Q4), and the editor tables `tables` names, with the resources they write.
- * @param {RequestTableState} state
+ * @param {RequestTableState & DisplayedDrawnInputs} state
  * @param {RequestDrawing} drawing
  * @param {CanonicalRecord[]} records The request's records, which per-feature edits name.
  * @param {Readonly<Record<string, boolean>>} tables
@@ -9444,7 +9523,7 @@ export const projectCommittedEditorIntent = ({
   });
   const records = candidate.renderRequest.records;
   // `state` is the app state (state.js), which holds the refs the tables read.
-  const readIntent = () => readCommittedEditorIntent(/** @type {RequestTableState} */ (state), drawing, records, tables);
+  const readIntent = () => readCommittedEditorIntent(/** @type {RequestTableState & DisplayedDrawnInputs} */ (state), drawing, records, tables);
   const intent = readIntent();
   replaceLegendEditLeaves(options, intent.legendLeaves);
   options.featureOverrides = intent.featureOverrides;

@@ -142,6 +142,7 @@ export const TRANSIENT_KEYS = Object.freeze([
   'previewFeatureSearchMatches', 'previewFeatureSearchMatchDetails', 'previewFeatureSearchActiveIndex',
   'previewFeatureSearchError', 'previewFeatureSearchRenderedCount', 'previewFeatureSearchVisible', 'featureListScrollTop',
   'featureListViewportHeight', 'featureListExpandedId', 'isFeatureDrawerMounted', 'visibleFeatureRows', 'featureRecordPickerVisible',
+  'featureRecordNames', 'featureRecordLabels', 'featureWholeRecordLabels', 'featureRecordKeyNames',
   'featureListTopSpacerPx', 'featureListBottomSpacerPx', 'labelSearch', 'labelReflowProcessing',
   'labelReflowRequestSeq', 'labelReflowForceRequestSeq', 'labelReflowLastError', 'undoneTrackHides', 'svgContainer',
   'clickedFeature', 'clickedFeaturePos', 'clickedPairwiseMatch', 'clickedPairwiseMatchPos',
@@ -188,6 +189,11 @@ const withSliceHandles = (drawing) => {
   // fields hold their defaults, as every drawing's do (the capture copies them).
   if (drawing.files && typeof drawing.files === 'object' && !Object.isFrozen(drawing.files)) {
     Object.entries(inputs.files).filter(([key]) => !(key in drawing.files)).forEach(([key, value]) => { drawing.files[key] = value; });
+  }
+  // A fixture that lists Legend rows and no order record holds the default
+  // record (no order act yet), as every drawing's paint does.
+  if ('legendEntries' in drawing && !('legendOrderEdited' in drawing)) {
+    Object.defineProperty(drawing, 'legendOrderEdited', { value: PAINT_SLICE.create().view.legendOrderEdited, configurable: true, writable: true });
   }
   const handles = {};
   const slices = {};

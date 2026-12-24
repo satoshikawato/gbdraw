@@ -472,6 +472,21 @@ test('every catalog has a lint list and matches none of its error rules', async 
   }
 });
 
+test('th-whitespace allows a word joiner only between two Thai letters (I18N_STYLE 11.3)', () => {
+  const rule = parseLintRules(readFileSync(join(lintRoot, 'th.tsv'), 'utf8')).find(({ id }) => id === 'th-whitespace');
+  assert.ok(rule);
+  assert.equal(rule.pattern.test('ได⁠นิว⁠คลี⁠โอ⁠ไทด์'), false, 'a joiner inside a Thai word passes');
+  for (const value of ['ได ⁠นิว', 'ได⁠ นิว', 'GC⁠ได', 'ได⁠GC', '⁠ได', 'ได⁠', 'ได⁠.', 'ได⁠⁠นิว',
+    'ได​นิว', 'ได‌นิว', 'ได‍นิว', 'ได นิว', 'ได﻿นิว']) {
+    assert.equal(rule.pattern.test(value), true, JSON.stringify(value));
+  }
+});
+
+test('the th Dinucleotide label joins the parts the Thai line breaker splits, so it stays on one line (OV-4267)', async () => {
+  const { default: catalog } = await import(pathToFileURL(join(CATALOG_ROOT, 'th.js')).href);
+  assert.equal(catalog.Dinucleotide, 'ได⁠นิว⁠คลี⁠โอ⁠ไทด์');
+});
+
 test('English passes through with its placeholders filled', () => {
   assert.equal(uiLocale.value, SOURCE_LOCALE);
   assert.equal(t('Save Session'), 'Save Session');
@@ -603,7 +618,8 @@ test('OV-1465: the Circular record selector has its own key; the topology checkb
 
 test('OV-1447: a stroke-width placeholder has its own key; the Circular track slot Width label keeps Width', () => {
   const html = readFileSync(join(webRoot, 'index.html'), 'utf8');
-  const placeholders = [...html.matchAll(/:placeholder="([^"]*Width[^"]*)"/g)].map((match) => match[1]);
+  // A translated placeholder (an automatic value's hint, `autoValueText('...Width')`, is not a catalog key).
+  const placeholders = [...html.matchAll(/:placeholder="((?:t|tx)\([^"]*Width[^"]*)"/g)].map((match) => match[1]);
   assert.deepEqual(placeholders, ["tx('stroke width', 'Width')", "tx('stroke width', 'Width')"]);
   assert.match(readFileSync(join(jsRoot, 'app', 'circular-track-slots', 'measure-input.js'), 'utf8'), /label: msg\('Width'\)/);
 });
@@ -1346,9 +1362,9 @@ test('the record topology a file declares and the option values of an error are 
     'Choose Pairwise matches, Similarity groups, or Collinear blocks.', 'Choose Adjacent pairs or All records.',
     'Choose Auto, CDS, or Locus.', 'Choose All hits or Reciprocal best hits.', 'Choose Strand or Gene order.',
     'Choose Average identity, Orientation, or Orientation + identity.',
-    'Depth TSV for file {file}, series {series}', 'Depth TSV · series {series} for sequence {sequence}',
+    'Numeric series {series} for file {file}', 'Numeric series {series} for sequence {sequence}',
     'BLAST TSV for #{from} to #{to}',
-    'vs {record}', 'Not moved: {reason}', 'Not moved', 'Session file: {path} could not be read and is left out.',
+    'vs {record}', 'Not moved: {reason}', 'Not moved', 'Session file: a part of the file could not be read and is left out.',
     'record direction\u0004forward', 'record direction\u0004reverse', 'collinearity block kind\u0004syntenic'
   ]) assert.ok(keys.includes(key), key);
   const stale = [

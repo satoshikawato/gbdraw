@@ -7,12 +7,12 @@ import {
   INPUT_NAME_CHARACTERS, SESSION_CONTAINER_DAMAGED_MESSAGE, SESSION_CONTAINER_NO_DOCUMENT_MESSAGE
 } from '../contracts/schema.generated.js';
 import { fillText, msg, numberText } from './i18n.js';
-const OPERATIONS = new Set(['unknown', 'generate', 'align', 'feature-extraction', 'export-svg', 'export-png', 'export-pdf', 'evaluateRules', 'embedFonts', 'pdfFonts', 'buildProteinLosatCacheKeys', 'checkExportLimit', 'computeLabelFitRow', 'convertRingTablesToSearchFrame', 'convertStoredProteinResultFrames',
+const OPERATIONS = new Set(['unknown', 'generate', 'align', 'feature-extraction', 'export-svg', 'export-png', 'export-pdf', 'evaluateCatalogRules', 'evaluateRules', 'embedFonts', 'pdfFonts', 'buildProteinLosatCacheKeys', 'checkExportLimit', 'computeLabelFitRow', 'continuedFeatureIds', 'convertRingTablesToSearchFrame', 'convertStoredProteinResultFrames',
   'addRegionAnnotation', 'convertLosatpPairsToGenomicPayload', 'decideAutoOrientation', 'deriveRegionDrawing', 'extractCdsProteinFasta', 'extractFirstFasta', 'findInOtherFiles',
   'hydrateProteinLosatTsv', 'listGffFastaRecords', 'listSequenceRecords', 'planCardWindows', 'planGenomeScales', 'planLinearUnits',
   'planRecordPlaces', 'planRingScales',
   'promoteLegacyLosatpCache', 'readAllSequenceRecords', 'readComparisonSequence', 'readEmbedSequences', 'readFeatureOverrideTable', 'readFeatureSequences', 'readMatchSequences', 'readRecordSpanSequences', 'readSearchQueries', 'registerFonts', 'resolveFeatureAnchor', 'resolveLegacyProteinReferences',
-  'resolveSimilarityAlignment', 'searchHitAnnotationSet', 'synthesisQualifiers', 'synthesizeColorRules', 'storeSavedProteinResults', 'upgradeLegacySession', 'validateConfigOverrides', 'session-save', 'reproducibility-files', 'session-load']);
+  'resolveSimilarityAlignment', 'searchHitAnnotationSet', 'synthesizeColorRules', 'storeSavedProteinResults', 'upgradeLegacySession', 'validateConfigOverrides', 'session-save', 'reproducibility-files', 'session-load']);
 const STAGES = new Set(['unknown', 'initialization', 'resource-staging', 'request-validation',
   'helper', 'rule-validation', 'losat', 'render', 'result-admission', 'cleanup', 'export-capture', 'export-conversion', 'font-validation', 'transport', 'read', 'write', 'parse', 'drawing-list']);
 const FIELDS = new Set(`legend title scale decorations pattern record_selector region start end sourceStart sourceEnd recordLength
@@ -33,7 +33,8 @@ depth_axis_font_size dinucleotide feature_width_circular depth_width_circular gc
 gc_content_radius_circular gc_skew_width_circular gc_skew_radius_circular conservation_ring_width
 conservation_ring_gap center_reserved_radius multi_record_min_radius_ratio multi_record_column_gap_ratio
 multi_record_row_gap_ratio protein_blastp_mode protein_blastp_candidate_limit collinear_search_scope collinear_unit_mode collinear_anchor_mode collinear_merge_orientation collinear_color_mode orthogroup_membership_mode collinear_max_unit_gap collinear_max_conflicts collinear_max_paralog_links_per_orthogroup circular_multi_record_size_mode linear_track_layout linear_label_placement set_id anchor_slot to_slot side renderer lane_gap_px padding_px cover_anchor overflow layer z axis match_height source fasta gff annotations featurePlacements output_prefix
-placement strict compress reserve gapAfter gap_after innerRadius inner_radius outerRadius outer_radius`.split(/\s+/));
+placement strict compress reserve gapAfter gap_after innerRadius inner_radius outerRadius outer_radius
+min_value max_value negativeColor baseline format agg style unit normalize_length query_fasta`.split(/\s+/));
 /** @type {Readonly<Record<string, string>>} */
 const REASONS = Object.freeze({
   CROSS_ORIGIN_ISOLATION: 'This page is not cross-origin isolated.', SHARED_MEMORY: 'This browser does not provide SharedArrayBuffer.',
@@ -56,10 +57,6 @@ const REASONS = Object.freeze({
   UNDERLAY_FEATURE_SLOTS: 'Feature types drawn as Underlay (repeat_region by default) need exactly one enabled Features row. Keep one Features row enabled, or set those types to Arrow or Rectangle in Feature Types.',
 
   CIRCULAR_MULTI_RECORD_SIZE_MODE: 'Choose Auto (Default), Linear, or Equal.',
-  // One circle draws neither of these yet; the words are the command's (`gbdraw circular --one_circle`).
-  ONE_CIRCLE_DEPTH: 'Depth tracks are not drawn when several records share one circle.',
-  ONE_CIRCLE_CONSERVATION: 'Conservation rings are not drawn when several records share one circle.',
-  ONE_CIRCLE_REGIONS: 'Region tracks are not drawn when several records share one circle.',
   LINEAR_TRACK_LAYOUT: 'Choose Above, Features on axis, or Below.',
   LINEAR_LABEL_PLACEMENT: 'Choose Auto or Above Feature.',
   PROTEIN_BLASTP_MODE: 'Choose Pairwise matches, Similarity groups, or Collinear blocks.',
@@ -163,8 +160,8 @@ const REASONS = Object.freeze({
   // A drawing's name (app/drawing-list.js; Python's _identity_problem).
   BLANK_NAME: 'Enter a name for the drawing.',
   REPEATED_NAME: 'Another drawing has this name. Names that differ only in letter case are the same name.',
-  DEPTH_SERIES: 'Select an existing Depth TSV or remove the slot.',
-  DEPTH_SERIES_SOURCE: 'Attach a Depth TSV to this series, or remove the series.',
+  DEPTH_SERIES: 'Select an existing numeric series or remove the slot.',
+  DEPTH_SERIES_SOURCE: 'Attach a file to this numeric series, or remove the series.',
   BOTH_ENDPOINTS: 'Supply both region endpoints or leave both empty.', SPECIFIC_COLUMNS: 'Supply four or five tab-separated columns.',
   COLOR: 'Use none, a supported named color, or a hex color with 3 or 6 digits. Feature type rows of a Default colors table and configuration colors other than conservation also accept transparent, rgb(), and hsl(); comparison gradient colors take #RGB or #RRGGBB.',
   // Output Prefix (gbdraw/api/requests.py RenderOutputRequest).
@@ -172,7 +169,9 @@ const REASONS = Object.freeze({
   FILENAME_LENGTH: 'Use at most 200 bytes in UTF-8, for example 200 ASCII characters.',
   FONT_NOT_LOADED: 'This font is no longer loaded in this page. Load it again in Font, or choose another font.',
   BOOLEAN: 'Use true or false.', INTEGER: 'Use an integer.', NONNEGATIVE: 'Use a finite value of zero or greater.',
-  FINITE: 'Use a finite number.', POSITIVE_INTEGER: 'Use an integer greater than zero.',
+  FINITE: 'Use a finite number.', CHOICE: 'Choose one of the values this setting\'s menu offers.',
+  LOG_SCALE_NEGATIVE: 'Log Scale draws only values of 0 or more. Turn off Log Scale in the Depth settings to draw values or a range below 0.',
+  POSITIVE_INTEGER: 'Use an integer greater than zero.',
   POSITIVE: 'Use a finite value greater than zero.', POSITIVE_OR_AUTO: 'Use Auto or a finite value greater than zero.',
   NONNEGATIVE_INTEGER: 'Use an integer of zero or greater.', PERCENT: 'Use a finite value between 0 and 100.',
   ARRAY: 'Use a list.', OBJECT: 'Use an object.', FIELDS: 'Check the required fields.', REQUIRED: 'Supply the required value.',
@@ -181,7 +180,7 @@ const REASONS = Object.freeze({
   // A Linear card window with Across the origin ticked (PD-OI-124, services/session-request.js linearWindowsPayload).
   ORIGIN_ORDER: 'Across the origin is ticked: give a Start greater than the End, or clear the box.',
   DISPLAY_START_BOUNDS: 'Use a display start between 1 and the record length.', CROP_START_CONFLICT: 'Choose a crop or an explicit display start.',
-  REFERENCE_REQUIRED: 'Fill in the reference name on every row of the Depth TSV.', REFERENCE_MISMATCH: 'Match depth references to the selected record.',
+  REFERENCE_REQUIRED: 'Fill in the reference name on every row of the numeric series file.', REFERENCE_MISMATCH: 'Match depth references to the selected record.',
   WORKSPACE: 'Retry the operation.', OUT_OF_RANGE: 'Choose a record within the loaded range.',
   NO_MATCH: 'Choose an available record.', AMBIGUOUS: 'Use #<number> to distinguish records with the same ID.',
   SELECTOR_FORMAT: 'Use #<number> or a record ID.', SELECT_ONE: 'Select exactly one record.',
@@ -195,8 +194,9 @@ const REASONS = Object.freeze({
   ANNOTATION_LANE_CONFLICT: 'Two region annotations overlap in the same lane of the annotation table, counting their labels and padding. Give one of them another lane in Region Annotations, or set the Annotations row\'s Overflow behavior to Compress or Clip in Custom Track Slots (Use custom stack).',
   THREE_COLUMNS: 'Supply at least three tab-separated columns.',
   // A depth file's form comes from its column count (gbdraw/analysis/depth.py).
-  DEPTH_COLUMNS: 'Supply two tab-separated columns (position, value), three (reference, position, value, as samtools depth writes), or four (reference, start, end, value, as bedGraph).',
-  INTERVAL: 'A file of four or more columns is read as bedGraph: reference, 0-based start, end and value, each end greater than its start, and the rows of a reference in increasing order without overlaps. For samtools depth of several samples, keep the reference, position and one sample\'s column, or write the file with samtools depth -H.',
+  DEPTH_COLUMNS: 'Supply two tab-separated columns (position, value), three (reference, position, value, as samtools depth writes), or four (reference, start, end, value, as bedGraph). For a BED file, set the series Format to BED.',
+  BED_INTERVAL: 'A BED row is a reference, a 0-based start of 0 or more and an end greater than its start, then an optional name and score.',
+  INTERVAL: 'A file of four or more columns is read as bedGraph: reference, 0-based start, end and value, each end greater than its start, and the rows of a reference in increasing order without overlaps. For samtools depth of several samples, set the series Format to samtools depth (its first sample is drawn), or write the file with samtools depth -H.',
   POSITIVE_INTEGER_OR_AUTO: 'Use Auto or an integer greater than zero.',
   DINUCLEOTIDE: 'Use two letters from A, C, G, T, and U, for example GC.',
   DEPTH_VALUES: 'Use integer positions and numeric depth values.',
@@ -390,33 +390,223 @@ const OPERATION_DEFINITIONS = Object.freeze({
   }))
 });
 
-/** @type {Readonly<Record<string, string>>} */
-const FIELD_LABELS = Object.freeze({ protein_blastp_max_hits: 'Pairwise display max hits',
-  losatp_max_hits: 'Pairwise display max hits', losatp_max_target_seqs: 'LOSATP Max target seqs',
-  losatp_member_max_hits: 'Max hits per protein for groups',
-  output_prefix: 'Output Prefix',
-  losat_gencode: 'LOSAT Gencode', conservation_losat_gencodes: 'Comparison gencode', reference_gencode: 'Reference gencode',
-  arrow_head_length_ratio: 'Arrow head length ratio', arrow_shaft_width_ratio: 'Arrow shaft width ratio',
-  keep_definition_left_aligned: 'Lock Definition Column', window: 'Window', step: 'Step',
-  depth_window: 'Depth Window', depth_step: 'Depth Step', dinucleotide: 'Dinucleotide',
-  evalue: 'E-value', bitscore: 'Bitscore', identity: 'Identity', alignment_length: 'Alignment length', wrap_length: 'Wrap Rows', anchor_feature: 'Feature selector',
-  plot_title_font_size: 'Plot Title Font Size', font_family: 'Font', feature_width_circular: 'Feature Track Width',
-  depth_width_circular: 'Depth Width', gc_content_width_circular: 'GC Content Width',
-  gc_content_radius_circular: 'GC Content Radius', gc_skew_width_circular: 'GC Skew Width',
-  gc_skew_radius_circular: 'GC Skew Radius', match_height: 'Match height',
-  conservation_ring_width: 'Ring Width', conservation_ring_gap: 'Ring Gap',
-  center_reserved_radius: 'Center Reserved Radius', multi_record_min_radius_ratio: 'Min Radius Ratio',
-  multi_record_column_gap_ratio: 'Column Gap Ratio', multi_record_row_gap_ratio: 'Row Gap Ratio',
-  orthogroup_member_max_hits: 'Max hits per protein for groups', protein_blastp_candidate_limit: 'LOSATP Max target seqs',
-  protein_blastp_mode: 'LOSATP mode', collinear_min_anchors: 'Min block genes', collinear_max_unit_gap: 'Max unit gap',
+// The name of each setting and error field, as an English catalog key. A config setting of the
+// mode-scoped settings registry (mode-scoped-settings.generated.js) is keyed by its registry identity,
+// `<domain>.<path>` ('config.adv.font_family'), and named with the words the Settings panel shows: its
+// label, or its control's aria-label where the label is a generic word under a group heading ('Legend font
+// size'), or the nearest panel heading for a setting without a control of its own ('Record Labels'). A
+// setting stored outside `config` is keyed by its identity there (`AppSettingKey` in load-repairs.js: 'ui.<field>',
+// 'linearSeqs.<field>') and named by its control's words the same way; one the page names by no word of its own has
+// no key. An error field that names no setting is keyed bare (no '.', so the two never meet). A name whose control
+// reads its words in a context of its own (`tx`), because they mean something else elsewhere on the page, is a
+// `ContextName` with that context.
+/**
+ * Words a control reads in a context of its own: the catalog key `context + '\u0004' + text` (`tx`).
+ * @typedef {Readonly<{ text: string, context: string }>} ContextName
+ */
+// The Circular record selector, 「環状図のレコード」 (its aria-label in index.html, in the context 'record selector'), not
+// the region crop's "Circular record" checkbox, a record that is circular.
+/** @type {ContextName} */
+const RECORD_SELECTOR = Object.freeze({ text: 'Circular record', context: 'record selector' });
+/** @type {Readonly<Record<string, string | ContextName>>} */
+const FIELD_LABELS = Object.freeze({
+  'config.form.prefix': 'Output Prefix', 'config.form.species': 'Species', 'config.form.strain': 'Strain',
+  'config.form.plot_title': 'Plot Title', 'config.form.track_type': 'Track Preset',
+  'config.form.linear_track_layout': 'Track Layout', 'config.form.show_scale': 'Show Coordinate Scale',
+  'config.form.scale_style': 'Scale Style', 'config.form.linear_ruler_on_axis': 'Ruler on Axis',
+  'config.form.labels_mode': 'Label Mode', 'config.form.show_labels_linear': 'Show Labels',
+  'config.form.circular_record_selector': RECORD_SELECTOR,
+  'config.form.circular_region_start': 'Circular region start',
+  'config.form.circular_region_end': 'Circular region end', 'config.form.circular_reverse': 'Reverse complement',
+  'config.form.circular_record_label': 'Circular record label',
+  'config.form.circular_record_subtitle': 'Circular record subtitle', 'config.form.circular_windows': 'Windows',
+  'config.form.separate_strands': 'Separate Strands', 'config.form.suppress_gc': 'Hide GC Content',
+  'config.form.suppress_skew': 'Hide GC Skew', 'config.form.align_center': 'Align to Center',
+  'config.form.keep_definition_left_aligned': 'Lock Definition Column', 'config.form.show_gc': 'Show GC Content',
+  'config.form.show_skew': 'Show GC Skew', 'config.form.show_depth': 'Show Depth',
+  'config.form.normalize_length': 'Normalize Record Lengths', 'config.form.figure_width': 'Figure width',
+  'config.form.figure_height': 'Figure height', 'config.form.linear_wrap_length': 'Wrap Rows',
+  'config.form.circular_record_ranges': 'Region', 'config.form.circular_range_fields_record': 'Region',
+  'config.form.multi_record_canvas': 'Multi-Record Canvas',
+  'config.adv.arrow_head_length_ratio': 'Arrow head length ratio',
+  'config.adv.arrow_shaft_width_ratio': 'Arrow shaft width ratio', 'config.adv.features': 'Feature Types',
+  'config.adv.feature_shapes': 'Feature rendering', 'config.adv.font_family': 'Font',
+  'config.adv.window_size': 'Window', 'config.adv.step_size': 'Step', 'config.adv.nt': 'Dinucleotide',
+  'config.adv.def_font_size': 'Default font size', 'config.adv.circular_definition_interval': 'Record Labels',
+  'config.adv.show_definition': 'Show Definition', 'config.adv.linear_show_replicon': 'Replicon',
+  'config.adv.linear_accession_visibility': 'Accession',
+  'config.adv.linear_length_visibility': 'Length / Coordinates',
+  'config.adv.linear_definition_line_styles': 'Record Labels', 'config.adv.label_font_size': 'Label Font Size',
+  'config.adv.circular_label_spacing': 'Circular Label Spacing',
+  'config.adv.linear_label_spacing': 'Linear Label Spacing', 'config.adv.label_rendering': 'Label Rendering',
+  'config.adv.label_line': 'Label Line', 'config.adv.label_protection': 'Label Protection',
+  'config.adv.italic_gene_labels': 'Italic gene names',
+  'config.adv.circular_label_placement': 'Circular Label Placement', 'config.adv.label_placement': 'Label Placement',
+  'config.adv.label_rotation': 'Label Rotation', 'config.adv.block_stroke_width': 'Block Stroke Width',
+  'config.adv.block_stroke_color': 'Block Stroke Color', 'config.adv.line_stroke_width': 'Line Stroke Width',
+  'config.adv.line_stroke_color': 'Line Stroke Color', 'config.adv.axis_stroke_width': 'Axis Stroke Width',
+  'config.adv.axis_stroke_color': 'Axis Stroke Color', 'config.adv.legend_box_size': 'Legend swatch size',
+  'config.adv.legend_font_size': 'Legend font size', 'config.adv.resolve_overlaps': 'Resolve Overlaps',
+  'config.adv.feature_overlap_tolerance_bp': 'Feature overlap tolerance (bp)',
+  'config.adv.feature_height': 'Feature Height', 'config.adv.track_axis_gap': 'Axis Gap',
+  'config.adv.gc_height': 'GC Height', 'config.adv.depth_height': 'Default Depth Height',
+  'config.adv.depth_color': 'Depth color', 'config.adv.depth_window_size': 'Depth Window',
+  'config.adv.depth_step_size': 'Depth Step', 'config.adv.depth_share_axis': 'Shared Y-axis',
+  'config.adv.depth_min': 'Depth Min', 'config.adv.depth_max': 'Depth Max',
+  'config.adv.depth_normalize': 'Log Scale', 'config.adv.depth_show_axis': 'Depth Axis',
+  'config.adv.depth_show_ticks': 'Depth Ticks', 'config.adv.depth_axis_labels': 'Numbered Ticks',
+  'config.adv.depth_large_tick_interval': 'Depth large tick',
+  'config.adv.depth_small_tick_interval': 'Depth small tick',
+  'config.adv.depth_tick_font_size': 'Depth tick font size', 'config.adv.depth_tracks': 'Depth track settings',
+  'config.adv.feature_density_tracks': 'Feature density tracks',
+  'config.adv.linear_track_slots_enabled': 'Use custom stack',
+  'config.adv.linear_track_slots_schema_version': 'Custom Track Slots',
+  'config.adv.linear_track_slots_axis_index': 'Custom Track Slots',
+  'config.adv.linear_track_slots': 'Custom Track Slots',
+  'config.adv.circular_track_slots_enabled': 'Use custom stack',
+  'config.adv.circular_track_slots_schema_version': 'Custom Track Slots',
+  'config.adv.circular_track_slots_axis_index': 'Custom Track Slots',
+  'config.adv.circular_track_slots': 'Custom Track Slots', 'config.adv.gc_content_mode': 'GC Content Mode',
+  'config.adv.gc_content_min_percent': 'GC Min %', 'config.adv.gc_content_max_percent': 'GC Max %',
+  'config.adv.gc_content_show_axis': 'Percent Axis', 'config.adv.gc_content_show_ticks': 'Percent Ticks',
+  'config.adv.gc_content_axis_labels': 'Numbered Ticks', 'config.adv.gc_content_tick_interval': 'Large Tick',
+  'config.adv.gc_content_small_tick_interval': 'Small Tick',
+  'config.adv.gc_content_tick_font_size': 'Tick Font Size', 'config.adv.gc_content_style': 'GC Content Style',
+  'config.adv.gc_content_baseline': 'GC Content Baseline',
+  'config.adv.gc_content_negative_color': 'GC Content Negative Color', 'config.adv.gc_skew_style': 'GC Skew Style',
+  'config.adv.gc_skew_baseline': 'GC Skew Baseline', 'config.adv.comparison_height': 'Match height',
+  'config.adv.pairwise_match_style': 'Match style', 'config.adv.scale_interval': 'Scale Interval',
+  'config.adv.scale_font_size': 'Scale Font Size', 'config.adv.ruler_label_font_size': 'Ruler Label Font Size',
+  'config.adv.scale_stroke_width': 'Linear scale line width', 'config.adv.scale_stroke_color': 'Scale Line Color',
+  'config.adv.ruler_label_color': 'Ruler Label Color', 'config.adv.multi_record_size_mode': 'Record Size Mode',
+  'config.adv.multi_record_min_radius_ratio': 'Min Radius Ratio',
+  'config.adv.multi_record_column_gap_ratio': 'Column Gap Ratio',
+  'config.adv.multi_record_row_gap_ratio': 'Row Gap Ratio', 'config.adv.multi_record_positions': 'Record Order',
+  'config.adv.circular_record_layout': 'Multi-Record Canvas',
+  'config.adv.circular_grouping_intent': RECORD_SELECTOR, 'config.adv.one_circle_left': 'One circle',
+  'config.adv.one_circle_gap_degrees': 'Gap between records (degrees)',
+  'config.adv.one_circle_min_length': 'Minimum record length drawn (bp)',
+  'config.adv.one_circle_record_band': 'Record band', 'config.adv.tick_label_font_size': 'Tick Label Font Size',
+  'config.adv.plot_title_font_size': 'Plot Title Font Size',
+  'config.adv.keep_full_definition_with_plot_title': 'Keep Full Definition with Plot Title',
+  'config.adv.center_reserved_radius': 'Center Reserved Radius',
+  'config.adv.feature_width_circular': 'Feature Track Width', 'config.adv.depth_width_circular': 'Depth Width',
+  'config.adv.gc_content_width_circular': 'GC Content Width',
+  'config.adv.gc_content_radius_circular': 'GC Content Radius', 'config.adv.gc_skew_width_circular': 'GC Skew Width',
+  'config.adv.gc_skew_radius_circular': 'GC Skew Radius', 'config.adv.outer_label_x_offset': 'Outer X Offset',
+  'config.adv.outer_label_y_offset': 'Outer Y Offset', 'config.adv.inner_label_x_offset': 'Inner X Offset',
+  'config.adv.inner_label_y_offset': 'Inner Y Offset', 'config.adv.min_bitscore': 'Bitscore',
+  'config.adv.evalue': 'E-value', 'config.adv.identity': 'Minimum Identity',
+  'config.adv.identity_scale': 'Comparison Settings', 'config.adv.alignment_length': 'Minimum Length',
+  'config.losat.outfmt': 'Comparison Settings', 'config.losat.blastn': 'LOSATN task',
+  'config.losat.blastp': 'Comparison Settings',
+  'ui.autoLabelReflow': 'Auto Reflow', 'ui.paletteInstantPreviewEnabled': 'Palette instant preview',
+  'ui.plotTitlePosition': 'Plot Title Position', 'ui.richFeaturePopup': 'Rich Feature Popup',
+  'ui.linearTypographyLinked': 'Link Scale and Ruler Label Font Sizes',
+  'ui.losatExecution.executionMode': 'LOSAT execution', 'ui.losatExecution.totalThreadBudget': 'LOSAT total threads',
+  'ui.losatExecution.parallelWorkers': 'LOSAT parallel runs', 'ui.losatExecution.threadsPerJob': 'LOSAT threads per run',
+  'linearSeqs.losat_gencode': 'LOSAT Gencode', 'linearSeqs.region': 'Region', 'linearSeqs.windows': 'Windows',
+  'linearSeqs.definition': 'Organism / strain', 'linearSeqs.record_subtitle': 'Subtitle / title',
+  protein_blastp_max_hits: 'Pairwise display max hits', losatp_max_hits: 'Pairwise display max hits',
+  losatp_max_target_seqs: 'LOSATP Max target seqs', losatp_member_max_hits: 'Max hits per protein for groups',
+  losat_gencode: 'LOSAT Gencode', conservation_losat_gencodes: 'Comparison gencode',
+  reference_gencode: 'Reference gencode', anchor_feature: 'Align at feature', conservation_ring_width: 'Ring Width',
+  conservation_ring_gap: 'Ring Gap', orthogroup_member_max_hits: 'Max hits per protein for groups',
+  protein_blastp_candidate_limit: 'LOSATP Max target seqs', protein_blastp_mode: 'LOSATP mode',
+  collinear_min_anchors: 'Min block genes', collinear_max_unit_gap: 'Max unit gap',
   collinear_max_diagonal_drift: 'Diagonal drift', collinear_max_conflicts: 'Merge conflicts',
   collinear_max_paralog_links_per_orthogroup: 'Paralog links per group',
-  collinear_infer_orthogroups: 'Build similarity groups with within-record searches', collinear_search_scope: 'Search between',
-  collinear_unit_mode: 'Unit mode', collinear_anchor_mode: 'Anchor mode', collinear_merge_orientation: 'Merge orientation',
-  collinear_color_mode: 'Color mode', circular_multi_record_size_mode: 'Record Size Mode', linear_track_layout: 'Track Layout',
-  linear_label_placement: 'Label Placement', overflow: 'Overflow behavior', layer: 'Annotation layer', set_id: 'Annotation set',
-  anchor_slot: 'Enabled drawable anchor', to_slot: 'Extend to', renderer: 'Renderer', side: 'Track placement', spacing: 'Spacing',
-  depth_min: 'Depth Min', depth_max: 'Depth Max', min_depth: 'Depth Min', max_depth: 'Depth Max' });
+  collinear_infer_orthogroups: 'Build similarity groups with within-record searches',
+  collinear_search_scope: 'Search between', collinear_unit_mode: 'Unit mode', collinear_anchor_mode: 'Anchor mode',
+  collinear_merge_orientation: 'Merge orientation', collinear_color_mode: 'Color mode',
+  overflow: 'Overflow behavior', layer: 'Annotations', set_id: 'Annotation set',
+  anchor_slot: 'Enabled drawable anchor', to_slot: 'Extend to', renderer: 'Renderer', side: 'Track placement',
+  spacing: 'Spacing', min_value: 'Min', max_value: 'Max', negativeColor: 'Negative color', baseline: 'Baseline',
+  format: 'Format', agg: 'Window value', style: 'Style', unit: 'Unit',
+  legend: 'Legend', pattern: 'Value regex', value: 'Value regex', record_selector: 'Record', records: 'Record',
+  region: 'Region', start: 'Start', end: 'End', height: 'Height', large_tick_interval: 'Large Tick',
+  small_tick_interval: 'Small Tick', tick_font_size: 'Tick Font Size', inner_gap_px: 'inner gap',
+  outer_gap_px: 'outer gap', radius: 'Radius', width: 'Width', color: 'Color', action: 'Action',
+  feature_type: 'Feature Type', qualifier: 'Qualifier', record_id: 'Record ID', depth: 'Numeric series',
+  anchors: 'Review alignment', direction: 'Review alignment', comparison: 'Comparison', losatp_mode: 'LOSATP mode',
+  record_gencodes: 'LOSAT Gencode', program: 'LOSAT Mode', comparison_sequence: 'Comparison sequence',
+  conservation_blast_files: 'BLAST outfmt 6/7 files', conservation_reference: 'Reference side',
+  conservation_sequence_files: 'Comparison sequence files', conservation_labels: 'Series names',
+  conservation_colors: 'Ring colors', collinear_max_gene_gap: 'Max unit gap', record_gap_px: 'Linear record gap',
+  lane_gap_px: 'lane gap', padding_px: 'padding', cover_anchor: 'Cover anchor', axis: 'Axis',
+  annotations: 'Region Annotations', featurePlacements: 'Feature placement', fasta: 'FASTA File',
+  query_fasta: 'Query FASTA'
+});
+// Error fields that name a registry setting, and that setting: the field is shown by the setting's name.
+/** @type {Readonly<Record<string, string>>} */
+const FIELD_SETTINGS = Object.freeze({
+  output_prefix: 'config.form.prefix', wrap_length: 'config.form.linear_wrap_length',
+  keep_definition_left_aligned: 'config.form.keep_definition_left_aligned',
+  linear_track_layout: 'config.form.linear_track_layout',
+  arrow_head_length_ratio: 'config.adv.arrow_head_length_ratio',
+  arrow_shaft_width_ratio: 'config.adv.arrow_shaft_width_ratio', font_family: 'config.adv.font_family',
+  window: 'config.adv.window_size', step: 'config.adv.step_size', dinucleotide: 'config.adv.nt',
+  linear_label_placement: 'config.adv.label_placement', depth_window: 'config.adv.depth_window_size',
+  depth_step: 'config.adv.depth_step_size', depth_min: 'config.adv.depth_min', depth_max: 'config.adv.depth_max',
+  min_depth: 'config.adv.depth_min', max_depth: 'config.adv.depth_max', match_height: 'config.adv.comparison_height',
+  circular_multi_record_size_mode: 'config.adv.multi_record_size_mode',
+  multi_record_min_radius_ratio: 'config.adv.multi_record_min_radius_ratio',
+  multi_record_column_gap_ratio: 'config.adv.multi_record_column_gap_ratio',
+  multi_record_row_gap_ratio: 'config.adv.multi_record_row_gap_ratio',
+  plot_title_font_size: 'config.adv.plot_title_font_size',
+  center_reserved_radius: 'config.adv.center_reserved_radius',
+  feature_width_circular: 'config.adv.feature_width_circular',
+  depth_width_circular: 'config.adv.depth_width_circular',
+  gc_content_width_circular: 'config.adv.gc_content_width_circular',
+  gc_content_radius_circular: 'config.adv.gc_content_radius_circular',
+  gc_skew_width_circular: 'config.adv.gc_skew_width_circular',
+  gc_skew_radius_circular: 'config.adv.gc_skew_radius_circular', bitscore: 'config.adv.min_bitscore',
+  evalue: 'config.adv.evalue', identity: 'config.adv.identity', alignment_length: 'config.adv.alignment_length',
+  losatn_task: 'config.losat.blastn', title: 'config.form.plot_title', scale: 'config.form.show_scale',
+  min_gc: 'config.adv.gc_content_min_percent', max_gc: 'config.adv.gc_content_max_percent',
+  normalize_length: 'config.form.normalize_length'
+});
+// Error fields the error text names by no name: nothing on the page names them (a Session document's or a
+// Worker message's own field), or no Web producer sets them (CLI and Python API fields).
+const UNNAMED_FIELDS = new Set(`schema decorations recordLength config configOverrides recordKey groupId input
+losat_search pairs source comparison_sequence_source conservation_dataframes conservation_search_results
+collinear_block_merge_gap collinear_singleton_merge_gap collinear_gap_penalty collinear_nearby_duplicate_window
+collinear_constant_anchor_score orthogroup_membership_mode z sourceStart sourceEnd recordIndex queryIndex
+subjectIndex tick font_size label_text sourceStrand role blast files losat comparison_fasta collinear_min_score
+collinear_min_block_span record_axis_height gc_tick_interval gc_axis_font_size depth_tick_interval
+depth_axis_font_size gff`.split(/\s+/));
+// Obsolete Custom Track Slot keys of the user's own file, shown as written: the key is all that identifies them.
+const KEPT_FIELDS = new Set(['placement', 'strict', 'compress', 'reserve', 'gapAfter', 'gap_after', 'innerRadius',
+  'inner_radius', 'outerRadius', 'outer_radius']);
+/**
+ * The name of a FIELD_LABELS key as a text part, which every reader shows through the one renderer
+ * (`renderErrorText`): its catalog key, with its context when it has one.
+ * @param {string} key
+ * @returns {ErrorTextPart}
+ */
+const namePart = (key) => {
+  const name = FIELD_LABELS[key];
+  return typeof name === 'string' ? { text: name } : { text: name.text, context: name.context };
+};
+/**
+ * A field of the error text by its name: its setting's when it names one, else its own; a kept field
+ * (KEPT_FIELDS) as written; null for a field shown by no name (UNNAMED_FIELDS, or one without a name).
+ * @param {string} field
+ * @returns {ErrorTextPart | string | null}
+ */
+const fieldName = (field) => {
+  if (KEPT_FIELDS.has(field)) return field;
+  const key = Object.hasOwn(FIELD_SETTINGS, field) ? FIELD_SETTINGS[field] : field;
+  return !UNNAMED_FIELDS.has(field) && Object.hasOwn(FIELD_LABELS, key) ? namePart(key) : null;
+};
+/**
+ * The name of a saved setting as the page shows it (a text part), by its identity: a registry setting's
+ * `config.<section>.<field>` ('config.adv.font_family' gives `{ text: 'Font' }`), or a setting's stored outside
+ * `config` ('ui.richFeaturePopup' gives `{ text: 'Rich Feature Popup' }`); null for any other key.
+ * @param {string} key
+ * @returns {ErrorTextPart | null}
+ */
+export const settingName = (key) => (key.includes('.') && Object.hasOwn(FIELD_LABELS, key) ? namePart(key) : null);
 const CODES = new Set(Object.keys(DEFINITIONS));
 // Python exception classes the adapter may name for RENDER_FAILED (class names, never messages).
 const EXCEPTION_TYPES = new Set(`ValidationError ParseError ConfigError ExportError GbdrawError ZeroDivisionError
@@ -460,7 +650,7 @@ const KEPT_INSIDE_AMONG = Object.freeze({
 // (`ErrorTextPart`) and a catalog key; `{name}` takes the part's value.
 const PHRASES = Object.freeze({
   diagramLinear: 'Diagram: Linear.', diagramCircular: 'Diagram: Circular.', sessionTable: 'Session table: {table}.',
-  sequence: 'Sequence {n}.', pair: 'Pair: #{query} to #{subject}.', featureCaption: 'Feature: {caption}.',
+  sequence: 'Sequence {n}.', pair: 'Pair: #{query} to #{subject}.', pairWindow: '{n} window {window}', featureCaption: 'Feature: {caption}.',
   line: 'Line {row}.', column: 'Column {column}.', trackRow: 'Track row {row}.', trackWidth: 'Track width: {px} px.', depthSeries: 'Depth series {series}.',
   setting: 'Setting: {path}.', feature: 'Feature: {feature}.', featuresAffected: 'Features affected: {count}.',
   field: 'Field: {field}.', band: 'Available band: {inner}–{outer} px.',
@@ -545,9 +735,11 @@ const NOT_A_SESSION = Object.freeze({
  * template and its catalog key; each `{name}` takes `params[name]`: a part is
  * shown through its own key, a string or a number as written (identifiers,
  * file names, counts). A `verbatim` text is no key: it is shown as written
- * (Python words it, D-09).
+ * (Python words it, D-09). A part with a `context` is read with the key that
+ * `tx` reads in that context: a control's words that mean something else elsewhere.
  * @typedef {object} ErrorTextPart
  * @property {string} text
+ * @property {string} [context]
  * @property {Readonly<Record<string, string | number | ErrorTextPart>>} [params]
  * @property {true} [verbatim]
  */
@@ -566,9 +758,9 @@ const shownLosatMessage = (message) => message.replace(/(^|[\s'"(<[])(-+)/g, (_w
  */
 export const reasonText = (reason) => (Object.hasOwn(REASONS, reason) ? REASONS[reason] : null);
 /**
- * A key's text with its values: the English text (`fillText`), or the shown
- * text (`tm`, which isolates the values in a right-to-left language).
- * @typedef {(text: string, params?: Readonly<Record<string, string | number>>) => string} PartText
+ * A key's text with its values, read in `context` when the part has one: the English text (`fillText`), or the
+ * shown text (`tm`, or `tmx` in a context, which isolate the values in a right-to-left language).
+ * @typedef {(text: string, params?: Readonly<Record<string, string | number>>, context?: string) => string} PartText
  */
 /**
  * @param {ErrorTextPart} part
@@ -578,7 +770,7 @@ export const reasonText = (reason) => (Object.hasOwn(REASONS, reason) ? REASONS[
 const renderPart = (part, shown) => {
   const { params } = part;
   const values = params && Object.fromEntries(Object.entries(params).map(([name, value]) => [name, typeof value === 'object' ? renderPart(value, shown) : value]));
-  return part.verbatim ? fillText(part.text, values) : shown(part.text, values);
+  return part.verbatim ? fillText(part.text, values) : shown(part.text, values, part.context);
 };
 /**
  * The one renderer of error text parts: the English text with no `shown`,
@@ -651,8 +843,13 @@ const FEATURE_TYPE = /^[A-Za-z0-9_'-]{1,40}$/;
  * @property {string} [keptInsideTracks] The rows with an off control it is kept for (`SWITCHED_TRACKS` keys, comma-separated).
  * @property {string} [slotTrack] The failed row, when it has an off control (a `SWITCHED_TRACKS` key).
  * @property {number} [placementIndex]
- * @property {number} [queryRecordIndex]
+ * @property {number} [queryRecordIndex] The query's place among the request's records (Python's index: a drawn unit).
  * @property {number} [subjectRecordIndex]
+ * @property {number} [queryCard] The pair's display fields (`ComparisonPairDisplay`): the producer's, else read from
+ *   the request indexes through the run's units (`unitSides`).
+ * @property {number} [subjectCard]
+ * @property {number} [queryWindow]
+ * @property {number} [subjectWindow]
  * @property {string} [labelFitCounts] Python's sentence of the label fit counts, shown as sent.
  * @property {number} [labelCapacityOuter] The room the outer labels not placed need, as a multiple of the room around
  *   the map (CAPACITY-STOP), to one decimal place as Python rounds it.
@@ -739,8 +936,8 @@ for (const [message, field, reason] of [
   ['GC content tick font size must be greater than 0.', 'tick_font_size', 'POSITIVE']
 ]) NATIVE_VALIDATIONS.set(message, { code: 'INPUT_INVALID', stage: 'request-validation', context: { field, reason } });
 for (const [message, code] of [
-  ['Please upload a Depth TSV file or disable Show depth track.', 'DEPTH_INVALID'],
-  ['Please upload at least one Depth TSV file or disable the depth track.', 'DEPTH_INVALID'],
+  ['Please upload a numeric series file or disable Show depth track.', 'DEPTH_INVALID'],
+  ['Please upload at least one numeric series file or disable the depth track.', 'DEPTH_INVALID'],
   ['Please upload at least one BLAST outfmt 6/7 file for Pairwise Comparisons.', 'COMPARISON_INPUT'],
   ['Please upload at least one comparison sequence file for Pairwise Comparisons.', 'COMPARISON_INPUT'],
   ['No records found', 'NO_RECORDS'], ['No records found for circular conservation reference.', 'NO_RECORDS'],
@@ -811,7 +1008,7 @@ NATIVE_VALIDATIONS.set('Arrow head length ratio must be Auto or a positive finit
 NATIVE_VALIDATIONS.set('Arrow shaft width ratio must be a finite number greater than 0 and at most 1.',
   { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'arrow_shaft_width_ratio', reason: 'POSITIVE_UNIT_INTERVAL' } });
 NATIVE_VALIDATIONS.set('Normalize Record Lengths cannot be used when multiple records share the same Linear row. Turn Normalize off or assign each record to a separate row.',
-  { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'config', reason: 'SEPARATE_LINEAR_ROWS' } });
+  { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'normalize_length', reason: 'SEPARATE_LINEAR_ROWS' } });
 NATIVE_VALIDATIONS.set('Current session active configuration config.form.keep_definition_left_aligned must be a boolean.',
   { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'keep_definition_left_aligned', reason: 'BOOLEAN' } });
 NATIVE_VALIDATIONS.set('Canonical renderRequest records are required.',
@@ -986,9 +1183,9 @@ const contextFor = (value) => {
     }
     if (value.legendRemedy === true) context.legendRemedy = true;
   }
-  for (const key of /** @type {Array<'position' | 'row' | 'column' | 'inputOrdinal' | 'recordIndex' | 'seriesIndex' | 'slotIndex' | 'slotWidthPx' | 'recordCount' | 'columnCount' | 'codepoint' | 'innerPx' | 'outerPx' | 'keptInsidePx' | 'placementIndex' | 'queryRecordIndex' | 'subjectRecordIndex' | 'limit' | 'width' | 'height' | 'rowLength' | 'dpi' | 'recordPosition'>} */ ([
+  for (const key of /** @type {Array<'position' | 'row' | 'column' | 'inputOrdinal' | 'recordIndex' | 'seriesIndex' | 'slotIndex' | 'slotWidthPx' | 'recordCount' | 'columnCount' | 'codepoint' | 'innerPx' | 'outerPx' | 'keptInsidePx' | 'placementIndex' | 'queryRecordIndex' | 'subjectRecordIndex' | 'queryCard' | 'subjectCard' | 'queryWindow' | 'subjectWindow' | 'limit' | 'width' | 'height' | 'rowLength' | 'dpi' | 'recordPosition'>} */ ([
     'position', 'row', 'column', 'inputOrdinal', 'recordIndex', 'seriesIndex', 'slotIndex', 'slotWidthPx', 'recordCount', 'columnCount', 'codepoint', 'innerPx', 'outerPx', 'keptInsidePx', 'placementIndex', 'queryRecordIndex', 'subjectRecordIndex',
-    'limit', 'width', 'height', 'rowLength', 'dpi', 'recordPosition'
+    'queryCard', 'subjectCard', 'queryWindow', 'subjectWindow', 'limit', 'width', 'height', 'rowLength', 'dpi', 'recordPosition'
   ])) {
     if (Number.isSafeInteger(value[key]) && value[key] >= 0 && value[key] <= (key === 'codepoint' ? 0x10ffff : 10000000)) {
       if (key !== 'position' || context.positionUnit === 'python-character') context[key] = value[key];
@@ -1180,7 +1377,65 @@ const leadSentence = (error) => {
   return { text: error.context.reason === 'TRAP' ? PHRASES.losatTrapped : PHRASES.losatRefused, coversReason: true };
 };
 
-/** @typedef {{ operation?: string | null, stage?: string, code?: string, summaryLimit?: number, detailLimit?: number }} UserFacingOptions A null operation is read as no known operation. */
+/**
+ * A comparison pair as the Web names it (OV-4225, OV-4172): each record's card place among all cards, OFF cards
+ * counted (0-based; its badge shows the place plus one), and its window's number (from 1) when the record is one of
+ * several windows of its card.
+ * @typedef {object} ComparisonPairDisplay
+ * @property {number} queryCard
+ * @property {number} subjectCard
+ * @property {number} [queryWindow]
+ * @property {number} [subjectWindow]
+ */
+/**
+ * One record of a request as the Web names it: its card place and its window (null for a card drawn whole).
+ * @typedef {{ card: number, window: number | null }} ComparisonPairSide
+ */
+/**
+ * The run's reading of a request index (a drawn unit, as Python counts it): the unit's card and window, or null for
+ * a unit the run does not have (`linearUnitSides` of services/linear-units.js).
+ * @typedef {(unit: number) => ComparisonPairSide | null} ComparisonUnitSides
+ */
+/**
+ * @typedef {{ operation?: string | null, stage?: string, code?: string, summaryLimit?: number, detailLimit?: number,
+ *   unitSides?: ComparisonUnitSides | null }} UserFacingOptions A null operation is read as no known operation.
+ *   `unitSides` names the records of a pair that a producer gives only by request indexes.
+ */
+
+/**
+ * The pair a failure names: the producer's card places, else its request indexes read through the run's units. Null
+ * when neither gives both records (D-57: a failure worded without the run's units names no pair, never a number of
+ * another list).
+ * @param {UserFacingContext} context
+ * @param {ComparisonUnitSides | null} unitSides
+ * @returns {ComparisonPairDisplay | null}
+ */
+const pairDisplayOf = (context, unitSides) => {
+  const { queryCard, subjectCard, queryWindow, subjectWindow, queryRecordIndex, subjectRecordIndex } = context;
+  if (queryCard !== undefined && subjectCard !== undefined) return pairDisplay({ card: queryCard, window: queryWindow ?? null },
+    { card: subjectCard, window: subjectWindow ?? null });
+  const query = unitSides && queryRecordIndex !== undefined ? unitSides(queryRecordIndex) : null;
+  const subject = unitSides && subjectRecordIndex !== undefined ? unitSides(subjectRecordIndex) : null;
+  return query && subject ? pairDisplay(query, subject) : null;
+};
+/**
+ * The display keys of a pair, a window's only for a record drawn in several windows.
+ * @param {ComparisonPairSide} query @param {ComparisonPairSide} subject
+ * @returns {ComparisonPairDisplay}
+ */
+const pairDisplay = (query, subject) => ({
+  queryCard: query.card, subjectCard: subject.card,
+  ...(query.window === null ? {} : { queryWindow: query.window }),
+  ...(subject.window === null ? {} : { subjectWindow: subject.window })
+});
+/**
+ * A record of the pair after `#`: its card's number, and its window's when it is one of several ("2 window 1"), as
+ * the window pair rows name it.
+ * @param {number} card
+ * @param {number | undefined} window
+ * @returns {number | ErrorTextPart}
+ */
+const pairSide = (card, window) => (window === undefined ? card + 1 : { text: PHRASES.pairWindow, params: { n: card + 1, window } });
 
 /**
  * The sole public diagnostic model. Raw messages, causes, logs and stacks are never copied.
@@ -1189,7 +1444,7 @@ const leadSentence = (error) => {
  * @returns {UserFacingError | null} Null only for a falsy value.
  */
 export const normalizeUserFacingError = (value, {
-  operation = 'unknown', stage = 'unknown', code = 'UNKNOWN', summaryLimit = 1000, detailLimit = 4000
+  operation = 'unknown', stage = 'unknown', code = 'UNKNOWN', summaryLimit = 1000, detailLimit = 4000, unitSides = null
 } = {}) => {
   if (!value) return null;
   const object = value && typeof value === 'object' ? value : {};
@@ -1202,6 +1457,10 @@ export const normalizeUserFacingError = (value, {
     context: contextFor(source.context),
     secondary: /** @type {{ code: string, stage: string }[]} */ ([])
   });
+  // The producer's display keys, or those its request indexes read through the run's units (no producer writes a
+  // window without its card).
+  const pair = pairDisplayOf(result.context, unitSides);
+  Object.assign(result.context, pair);
   for (const item of Array.isArray(source.secondary) ? source.secondary.slice(0, 2) : []) {
     if (item?.code !== 'CLEANUP_FAILED' || item?.stage !== 'cleanup') continue;
     result.secondary.push({ code: 'CLEANUP_FAILED', stage: 'cleanup' });
@@ -1211,13 +1470,14 @@ export const normalizeUserFacingError = (value, {
   const { inputOrdinal, row, column, slotIndex, slotWidthPx, seriesIndex, innerPx, outerPx, configPath, featureCaption, sessionTable, diagramMode } = result.context;
   const { featureId, featureType, featureStart, featureEnd, featureCount, field, reason, position, columnCount, recordCount } = result.context;
   const { recordName, recordPosition, codepoint } = result.context;
+  const shownField = field ? fieldName(field) : null;
   // A letter Python names by its code point: itself when printable, else its U+ form.
   const letter = codepoint === undefined ? '' : codepoint > 0x20 && codepoint < 0x7f
     ? `"${String.fromCodePoint(codepoint)}"` : `U+${codepoint.toString(16).toUpperCase().padStart(4, '0')}`;
   const featureSpan = featureStart !== undefined && featureEnd !== undefined ? `${featureStart}..${featureEnd}` : '';
   const featureName = [[featureType, featureSpan].filter(Boolean).join(' '), featureId !== undefined ? `ID ${featureId}` : '']
     .filter(Boolean).join(', ');
-  const { queryRecordIndex, subjectRecordIndex, labelFitCounts, labelCapacityOuter, labelCapacityInner, exceptionType } = result.context;
+  const { labelFitCounts, labelCapacityOuter, labelCapacityInner, exceptionType } = result.context;
   const { inputName, losatMessage } = result.context;
   const { limit, width, height, rowLength, dpi, geneticCodes } = result.context;
   const exportSize = (reason === 'PNG_SIZE' || reason === 'PDF_SIZE') && limit !== undefined && width !== undefined
@@ -1236,9 +1496,8 @@ export const normalizeUserFacingError = (value, {
     diagramMode !== undefined && { text: diagramMode === 'linear' ? PHRASES.diagramLinear : PHRASES.diagramCircular },
     sessionTable !== undefined && { text: PHRASES.sessionTable, params: { table: { text: SESSION_TABLE_LABELS[sessionTable] } } },
     inputOrdinal !== undefined && { text: (!CARD_ORDINAL_FIELDS.has(field ?? '') && ORDINAL_LABELS[result.code]) || PHRASES.sequence, params: { n: inputOrdinal } },
-    // A comparison pair as the comparison panel numbers it (#1 to #2).
-    queryRecordIndex !== undefined && subjectRecordIndex !== undefined
-      && { text: PHRASES.pair, params: { query: queryRecordIndex + 1, subject: subjectRecordIndex + 1 } },
+    // A comparison pair as the pair rows name it (#1 to #2), by the cards the badges number.
+    pair && { text: PHRASES.pair, params: { query: pairSide(pair.queryCard, pair.queryWindow), subject: pairSide(pair.subjectCard, pair.subjectWindow) } },
     featureCaption !== undefined && { text: PHRASES.featureCaption, params: { caption: featureCaption } },
     inputName !== undefined && { text: PHRASES.inputFile, params: { name: inputName } },
     reason === 'GZIP_EXPANDED_SIZE' && limit !== undefined && { text: PHRASES.gzipLimit, params: { limit } },
@@ -1253,7 +1512,7 @@ export const normalizeUserFacingError = (value, {
     featureName && { text: PHRASES.feature, params: { feature: featureName } },
     // `undefined > 1` is false: with no count there is no line.
     /** @type {number} */ (featureCount) > 1 && { text: PHRASES.featuresAffected, params: { count: /** @type {number} */ (featureCount) } },
-    field && field !== 'schema' && { text: PHRASES.field, params: { field: FIELD_LABELS[field] ? { text: FIELD_LABELS[field] } : field } },
+    shownField !== null && { text: PHRASES.field, params: { field: shownField } },
     exportSize,
     exportSize && rowLength !== undefined && { text: PHRASES.exportRowLength, params: { length: numberText(rowLength) } },
     exportSize && dpi !== undefined && { text: PHRASES.exportDpi, params: { dpi } },
@@ -1337,7 +1596,8 @@ export const liveEditFailure = (error) => {
 // Presentation of finite operation and transaction facts stays with public wording.
 /** @type {Readonly<Record<string, string>>} */
 const OPERATION_TITLES = Object.freeze({
-  generate: 'Generation Error', align: 'Alignment error', evaluateRules: 'Rule error', 'session-load': 'Session not loaded',
+  generate: 'Generation Error', align: 'Alignment error', evaluateRules: 'Rule error', evaluateCatalogRules: 'Rule error',
+  'session-load': 'Session not loaded',
   'export-svg': 'SVG export error', 'export-png': 'PNG export error', 'export-pdf': 'PDF export error',
   listSequenceRecords: 'Input error', listGffFastaRecords: 'Input error', readComparisonSequence: 'Input error',
   readFeatureOverrideTable: 'Feature edits TSV error',

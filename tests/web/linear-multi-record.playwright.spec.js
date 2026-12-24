@@ -466,8 +466,9 @@ test('Web fresh/reset Lock ON preserves explicit drafts, Result on Load, and reg
         await expect(lock).toBeChecked({ checked: false });
         continue;
       }
-      await answerLoadRepairs(page, [`Settings: the value "${typeof malformed === 'string' ? malformed : JSON.stringify(malformed)}"`
-        + ` (drawings[${linearAt}].config.form.keep_definition_left_aligned) cannot be used; true is used.`], 'cancel');
+      const stored = typeof malformed === 'string' ? malformed : JSON.stringify(malformed);
+      await answerLoadRepairs(page, [`Lock Definition Column: the saved value "${stored}" cannot be used; true is used instead.`], 'cancel',
+        { details: [`drawings[${linearAt}].config.form.keep_definition_left_aligned = "${stored}"`] });
       expect((await pending).status).toBe('canceled');
       await expect(lock).toBeChecked({ checked: locked });
       expect(await measureDefinitionColumns(page)).toEqual(stable);
@@ -2792,8 +2793,10 @@ ${origin}
     qual: 'hash',
     // PD-OI-069 revision 2: "this" names the feature instance.
     val: `^${reset.targetInstance}$`,
-    color: reset.defaultColor,
-    cap: 'other proteins'
+    // PD-OI-2201: "This feature only" writes the type color value without a Legend name, never the palette's hex
+    // named "other proteins"; Generate draws it in the type's color (below).
+    color: 'palette',
+    cap: ''
   });
   expect(reset.rules).toContainEqual(edited.rules[0]);
 
@@ -3029,7 +3032,9 @@ test('A color rule legend name committed while a rerender runs never shows the o
   await loadCircularSession(page);
   await evaluateWithRetainedPromise(page, async () => {
     const app = window.__GBDRAW_APP__;
-    Object.assign(app.newSpecRule, { feat: 'CDS', qual: 'product', val: 'kinase', color: '#112233', cap: 'Kinase' });
+    // The rule colors the cytochrome genes: a rule that colors no drawn feature asks Color Rule Not Shown (OV-4245),
+    // also at each edit of it.
+    Object.assign(app.newSpecRule, { feat: 'CDS', qual: 'product', val: 'cytochrome', color: '#112233', cap: 'Kinase' });
     await app.addSpecificRule();
   });
   const name = page.getByLabel('Color rule 1 legend name', { exact: true });

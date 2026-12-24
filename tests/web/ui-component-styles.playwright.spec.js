@@ -29,11 +29,7 @@ const depthTsv = ['reference_name\tposition\tdepth', 'NC_012920.1\t1\t10', 'NC_0
 // Text that may stay under the 11 px floor, with the reason. Inactive text (a disabled
 // control, its label, or a dimmed group whose controls are all disabled) is exempt
 // from the contrast floor, as WCAG 1.4.3 exempts inactive components.
-const SMALL_TEXT_EXCEPTIONS = [
-  // The "(auto)" value drawn behind a compact input stands for the input's own value,
-  // so it keeps the compact input text size (10 px).
-  '.auto-value-placeholder'
-];
+const SMALL_TEXT_EXCEPTIONS = [];
 
 const openAllDetails = (page) => page.evaluate(() => {
   document.querySelectorAll('details').forEach((details) => { details.open = true; });
@@ -140,17 +136,15 @@ const measure = async (page) => {
         for (let node = element; node; node = node.parentElement) value *= Number(getComputedStyle(node).opacity);
         return value;
       };
-      const contrast = (element) => {
-        const style = getComputedStyle(element);
-        const color = rgba(style.color);
+      const contrast = (element, color = rgba(getComputedStyle(element).color)) => {
         const behind = backdrop(element);
         return ratio(over({ ...color, a: color.a * opacity(element) }, behind), behind);
       };
       const CONTROLS = 'input:not([type="hidden"]), select, textarea, button';
       const inactive = (element) => {
         if (element.closest(':disabled, [aria-disabled="true"]')) return true;
-        // The "(auto)" value or unit drawn with a disabled field.
-        if (element.matches('.auto-value-placeholder, .track-slot-auto-placeholder, .track-slot-unit-suffix')
+        // The "(auto)" value or unit drawn with a disabled track slot field.
+        if (element.matches('.track-slot-auto-placeholder, .track-slot-unit-suffix')
           && element.parentElement.querySelector(':scope > :disabled')) return true;
         const label = element.closest('label');
         const labelled = label && (label.control || label.querySelector(CONTROLS));
@@ -180,6 +174,12 @@ const measure = async (page) => {
         if (size < 11 && !smallTextExceptions.some((selector) => element.closest(selector))) small.push(`${size}px ${describe(element, text)}`);
         const value = contrast(element);
         if (value < 4.5 && !inactive(element)) faint.push(`${value.toFixed(2)} ${describe(element, text)}`);
+      }
+      // An empty field's automatic value is its hint (OV-4015): the hint's color against the field.
+      for (const field of pane.querySelectorAll('.auto-value-input:placeholder-shown')) {
+        if (!field.placeholder || !shown(field) || inactive(field)) continue;
+        const value = contrast(field, rgba(getComputedStyle(field, '::placeholder').color));
+        if (value < 4.5) faint.push(`${value.toFixed(2)} ${describe(field, field.placeholder)}`);
       }
       // Icon-only buttons: the glyph is non-text content (WCAG 1.4.11, 3:1).
       const faintIcons = Array.from(pane.querySelectorAll('button')).filter(shown)
@@ -234,7 +234,7 @@ const measure = async (page) => {
       return `${style.fontSize} ${style.fontWeight} ${style.textTransform}`;
     }))].sort();
     const textControls = all('input, select').filter((element) => !NON_TEXT.has(element.type));
-    const overlays = all('.auto-value-input, .track-slot-geometry-input');
+    const overlays = all('.track-slot-geometry-input');
     return {
       lang: document.documentElement.lang,
       formInputBorder: getComputedStyle(document.querySelector('.form-input')).borderTopWidth,
@@ -281,9 +281,9 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
       // 2. Every visible text input and select shows a full line of text.
       expect(result.textControls).toBeGreaterThan(50);
       expect.soft(result.clipped, 'controls whose content box is shorter than their text').toEqual([]);
-      // 3. The "(auto)" values behind the inputs stay visible.
+      // 3. The "(auto)" values behind the track slot inputs stay visible.
       expect(result.overlays).toBeGreaterThan(0);
-      expect.soft(result.opaqueOverlays, 'auto-value inputs with an opaque background').toEqual([]);
+      expect.soft(result.opaqueOverlays, 'track slot inputs with an opaque background').toEqual([]);
       // 4. Type levels: card title 14 px; group heading 11 px uppercase; field label
       // 12 px, or 11 px where a compact label keeps text-[10px] under the 11 px floor;
       // hint 11 px or more in the muted color.
@@ -320,6 +320,49 @@ test('linear: every visible settings text is 11 px or more and 4.5:1 (UI-06)', a
   expect.soft(result.smallText, 'text under 11 px').toEqual([]);
   expect.soft(result.faintText, 'text under 4.5:1').toEqual([]);
   expect.soft(result.faintIcons, 'icon-only buttons under 3:1').toEqual([]);
+});
+
+// A .hint-width-field's hidden copy sets the field's width only (OV-4014): with the copy at no height or at its own,
+// every shown cell is as tall, so a select keeps its own height (a select draws its text at the normal line height, its copy at the
+// line height of the text classes). The track row head keeps the renderer select at its own height beside the taller id
+// field, as its grid did.
+test('a field sized by its hidden width copy keeps its own height (OV-4014)', async ({ page }) => {
+  test.setTimeout(240_000);
+  for (const mode of ['circular', 'linear']) {
+    await stackWithEveryRowKind(page, mode);
+    await openAllDetails(page);
+    const result = await page.evaluate(() => {
+      const shown = (element) => element.getClientRects().length > 0;
+      const name = (field) => field.getAttribute('aria-label') || field.id || field.className;
+      const grown = [];
+      for (const cell of document.querySelectorAll('.hint-width-field')) {
+        const copy = cell.querySelector(':scope > [data-hint-width]');
+        const field = cell.querySelector(':scope > :is(input, select)');
+        if (!shown(cell) || !copy || !field) continue;
+        const withCopy = cell.getBoundingClientRect().height;
+        // A copy at no height keeps its width, so the cell's width and its row's wrapping stay as they are.
+        copy.style.height = '0px';
+        const flatCopy = cell.getBoundingClientRect().height;
+        copy.style.height = '';
+        if (Math.abs(withCopy - flatCopy) > 0.01) grown.push(`${name(field)}: ${withCopy} px, ${flatCopy} px with its copy at no height`);
+      }
+      const stretched = [];
+      for (const select of document.querySelectorAll('.track-slot-row-head select')) {
+        if (!shown(select)) continue;
+        const alone = select.cloneNode(true);
+        alone.style.width = `${select.getBoundingClientRect().width}px`;
+        select.closest('.track-slot-row-head').parentElement.append(alone);
+        const own = alone.getBoundingClientRect().height;
+        alone.remove();
+        const height = select.getBoundingClientRect().height;
+        if (Math.abs(height - own) > 0.01) stretched.push(`${name(select)}: ${height} px, ${own} px on its own`);
+      }
+      return { cells: document.querySelectorAll('.hint-width-field').length, grown, stretched };
+    });
+    expect(result.cells, `${mode} hint-width fields`).toBeGreaterThan(20);
+    expect.soft(result.grown, `${mode} cells grown by their copy`).toEqual([]);
+    expect.soft(result.stretched, `${mode} row-head selects stretched`).toEqual([]);
+  }
 });
 
 // GX-01, GX-12: while a Session operation runs, the settings setters refuse edits (and a
@@ -373,13 +416,12 @@ for (const mode of ['circular', 'linear']) {
       .filter(({ control, name }) => !selectors.some((selector) => control.matches(selector)) && !names.includes(name))
       .map(({ control, name }) => name || control.outerHTML.slice(0, 80)), BUSY_ENABLED_CONTROLS);
     const enabled = await enabledControls();
-    // A disabled field, and the "(auto)" value drawn behind it, must also look disabled
+    // A disabled field, and so its automatic value (its hint), must also look disabled
     // (.form-input fades its opacity).
     await page.waitForFunction(() => document.getAnimations()
       .every((animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity));
     const undimmed = await page.evaluate(() => Array
-      .from(document.querySelectorAll(['.settings-pane .form-input:disabled',
-        '.settings-pane .auto-value-field:has(> .form-input:disabled) > .auto-value-placeholder'].join(', ')))
+      .from(document.querySelectorAll('.settings-pane .form-input:disabled'))
       .filter((element) => element.checkVisibility() && Number(getComputedStyle(element).opacity) >= 1)
       .map((element) => element.getAttribute('aria-label') || element.textContent.trim() || element.outerHTML.slice(0, 80)));
     // A Linear File card still folds (its header line changes only what the panel shows),
@@ -432,7 +474,8 @@ test('an upload zone whose file failed inspection does not look ready (UI-08)', 
 });
 
 // OV-600: a file name wider than the zone is cut at its end with an ellipsis and the
-// icon stays, in the ready and the failed row; the whole name is the hover text.
+// icon stays, in the ready and the failed row; the pointer on the name shows it whole in the
+// house tooltip (app/field-hint.js), which stands in for the native title the name had before.
 test('an upload zone cuts a long file name at its end and keeps its icon (OV-600)', async ({ page }) => {
   test.setTimeout(240_000);
   await openApp(page);
@@ -446,10 +489,17 @@ test('an upload zone cuts a long file name at its end and keeps its icon (OV-600
     const name = element.querySelector('i + span');
     return {
       icon: inside(element.querySelector('i')), name: inside(name), cut: name.scrollWidth > name.clientWidth,
-      overflow: getComputedStyle(name).textOverflow, title: name.closest('[title]')?.getAttribute('title') ?? null
+      overflow: getComputedStyle(name).textOverflow, cutText: name.matches('[data-cut-text]')
     };
   });
-  const cutAtTheEnd = { icon: true, name: true, cut: true, overflow: 'ellipsis', title: longName };
+  const cutAtTheEnd = { icon: true, name: true, cut: true, overflow: 'ellipsis', cutText: true };
+  const tooltip = page.locator('.ui-tooltip');
+  const hoverShowsWhole = async (zone) => {
+    await zone.locator('i + span').hover();
+    await expect(tooltip).toHaveText(longName);
+    await page.mouse.move(0, 0);
+    await expect(tooltip).toHaveCount(0);
+  };
 
   // A Circular file is shown by the chip on its File card's header line.
   const zone = page.locator('[data-circular-source-card]').first().locator('.file-card-chip');
@@ -458,11 +508,13 @@ test('an upload zone cuts a long file name at its end and keeps its icon (OV-600
   await expect(zone).toHaveClass(/\bfailed\b/, { timeout: 120_000 });
   await expect(zone).toContainText(longName);
   expect(await shown(zone), 'Circular, failed').toEqual(cutAtTheEnd);
+  await hoverShowsWhole(zone);
   await circularFileInput(page, 'gb')
     .setInputFiles({ name: longName, mimeType: 'text/plain', buffer: genbank });
   await expect(zone.locator('.ph-check-circle')).toHaveCount(1, { timeout: 120_000 });
   await expect(zone).not.toHaveClass(/\bfailed\b/);
   expect(await shown(zone), 'Circular, ready').toEqual(cutAtTheEnd);
+  await hoverShowsWhole(zone);
 
   await showDrawing(page, { kind: 'linear' });
   const linearZone = page.getByRole('button', { name: 'Choose GenBank / DDBJ File', exact: true }).first();
@@ -470,10 +522,12 @@ test('an upload zone cuts a long file name at its end and keeps its icon (OV-600
     .setInputFiles({ name: longName, mimeType: 'text/plain', buffer: genbank });
   await expect(linearZone).toHaveClass(/\bready\b/, { timeout: 120_000 });
   expect(await shown(linearZone), 'Linear, ready').toEqual(cutAtTheEnd);
+  await hoverShowsWhole(linearZone);
   await page.getByTestId('linear-genbank-1')
     .setInputFiles({ name: longName, mimeType: 'text/plain', buffer: Buffer.from('hello world\n') });
   await expect(linearZone).toHaveClass(/\bfailed\b/, { timeout: 120_000 });
   expect(await shown(linearZone), 'Linear, failed').toEqual(cutAtTheEnd);
+  await hoverShowsWhole(linearZone);
 });
 
 // Loader (Owner decision 2026-10-11). The boot splash stays up while app.js is blocked.

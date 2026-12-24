@@ -8,18 +8,21 @@ import logging
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from functools import wraps
 from pathlib import Path
 from time import perf_counter
 from typing import (
     TYPE_CHECKING,
     Any,
     Callable,
+    Concatenate,
     Hashable,
     Iterator,
     Literal,
     Mapping,
     MutableMapping,
     NamedTuple,
+    ParamSpec,
     Sequence,
     TypeAlias,
     TypedDict,
@@ -109,6 +112,7 @@ from gbdraw.features.overrides import (
 )
 from gbdraw.features.placement import (
     ResolvedRecordFeatureInputs,
+    feature_parts,
     read_feature_placement_table,
     resolve_record_feature_inputs,
 )
@@ -132,6 +136,7 @@ from gbdraw.io.comparison_sequences import (
     read_comparison_sequence_file,
 )
 from gbdraw.io.comparisons import COMPARISON_COLUMNS, read_comparison_resource
+from gbdraw.io.filenames import given_file_name, given_input_names
 from gbdraw.io.genome import load_fasta, parse_gff_fasta, source_genome_length
 from gbdraw.io.record_select import select_record_units
 from gbdraw.labels.filtering import (
@@ -141,10 +146,10 @@ from gbdraw.labels.filtering import (
 )
 from gbdraw.labels.fit import WARN_SEARCH_SECONDS, LabelFitReport
 from gbdraw.legend.row_facts import LeftOutRecord, cover_records_left_out
-from gbdraw.layout.linear_multi_record import drawn_unit_rows, grid_display_pairs
+from gbdraw.layout.linear_multi_record import drawn_unit_rows, grid_display_pairs, record_key_at
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.record_transform import detected_topology, reads_over_origin, unset_record_transform
-from gbdraw.layout.record_units import left_off_circle, record_units
+from gbdraw.layout.record_units import left_off_circle, record_units, units_longest_first
 from gbdraw.linear_comparison import auto_orient_reversed_records, search_frame_linear_comparisons
 from gbdraw.mode_profiles import ComparisonThresholds
 from gbdraw.layout.record_placement import (
@@ -161,6 +166,7 @@ from gbdraw.layout.similarity_alignment import (
     resolve_similarity_alignment,
 )
 from gbdraw.render.formats import resolve_output_paths
+from gbdraw.render.group_content import drawn_scale_marks_thinned
 from gbdraw.render.interactive_context import (
     interactive_annotation_rows,
     interactive_svg_context,
@@ -176,6 +182,7 @@ from gbdraw.tracks import (
 )
 from gbdraw.tracks.parsing import slots_draw_features
 
+from .assembly_inputs import CircularRecordContext
 from .diagram import (
     DEFAULT_SELECTED_FEATURES,
     LinearDiagramBuildResult,
@@ -183,10 +190,18 @@ from .diagram import (
     build_circular_diagram,
     build_circular_multi_diagram,
     build_linear_diagram_result,
+    circular_record_rows,
     label_fit_report,
+    resolve_default_colors,
     resolve_feature_inputs,
 )
-from .input_summary import InputSummary, source_record_subject, summarize_inputs
+from .input_summary import (
+    InputSummary,
+    log_one_circle_omissions,
+    source_record_subject,
+    summarize_inputs,
+    with_scale_marks_thinned,
+)
 from .io import load_render_gbks as load_gbks  # the render's reader; tests replace it under this name
 from .migration_report import SessionMigrationReport
 from .options import (
@@ -199,6 +214,8 @@ from .options import (
     LOSATP_NO_SEARCH_MODE,
     LosatSearchOptions,
     losatp_analysis_mode,
+    one_circle_omissions,
+    without_depth_inputs,
 )
 from .prepared import (
     RECORD_IDENTITY_TAG,
@@ -212,9 +229,7 @@ from .prepared import (
     register_prepared_value_identity,
 )
 from .record_planning import (
-    FastaLoader,
-    GenBankLoader,
-    GffFastaLoader,
+    RecordLoaders,
     ResolvedRecordCollection,
     ResolvedRecordDisplay,
     ResolvedRecordProvenance,
@@ -226,6 +241,7 @@ from .record_planning import (
     _source_details,
     _source_key,
     alignment_record_keys,
+    cli_input_record_key,
     comparison_record_bindings,
     decide_linear_wrap,
     effective_record_presentation,
@@ -333,6 +349,36 @@ def _request_render_diagnostic_phase(name: str) -> Iterator[None]:
         ) * 1000.0
 
 
+_SubjectT = TypeVar("_SubjectT")
+_EntryResultT = TypeVar("_EntryResultT")
+_EntryArgs = ParamSpec("_EntryArgs")
+
+
+def _names_given_inputs(
+    entry: Callable[Concatenate[_SubjectT, _EntryArgs], _EntryResultT],
+) -> Callable[Concatenate[_SubjectT, _EntryArgs], _EntryResultT]:
+    """``entry`` of a request or of its plan, a refusal of one input file it reads named by the name the request's
+    ``file_names`` give the file (:func:`given_input_names`). The CLI, a Session replay, the Web render and its
+    helpers plan and build through these entries, so a refusal is named once, as the input summary names the file."""
+
+    @wraps(entry)
+    def named(subject: _SubjectT, /, *args: _EntryArgs.args, **kwargs: _EntryArgs.kwargs) -> _EntryResultT:
+        request = (
+            subject.request
+            if isinstance(subject, (CircularRequestPlan, CircularBatchRequestPlan, LinearRequestPlan))
+            else subject
+        )
+        file_names = (
+            request.file_names
+            if isinstance(request, (CircularDiagramRequest, CircularBatchRequest, LinearDiagramRequest))
+            else None
+        )
+        with given_input_names(file_names):
+            return entry(subject, *args, **kwargs)
+
+    return named
+
+
 def _record_request_render_diagnostic_metric(name: str, value: int = 1) -> None:
     diagnostics = _REQUEST_RENDER_DIAGNOSTICS.get()
     if diagnostics is None:
@@ -362,7 +408,17 @@ def _default_color_overrides(colors: ColorOptions) -> DataFrame | None:
     return register_prepared_resource_value(
         read_default_color_overrides(colors.default_colors_file),
         colors.default_colors_file,
+        ("default-color-overrides",),
     )
+
+
+def request_type_colors(colors: ColorOptions) -> dict[str, str]:
+    """The color each feature type takes without a rule in a request of these colors, by type and ``default``
+    (``feature_type_color``): its Default colors table, else its palette with the rows of its Default colors file,
+    as the request is drawn (``_prepare_diagram_inputs``)."""
+
+    overrides = _default_color_overrides(colors) if colors.default_colors is None else None
+    return resolve_default_colors(colors.default_colors, overrides, colors.default_colors_palette, False)[1]
 
 
 def _resolve_request_option_tables(
@@ -380,6 +436,7 @@ def _resolve_request_option_tables(
             color_table = register_prepared_resource_value(
                 read_color_table(colors.color_table_file),
                 colors.color_table_file,
+                ("color-table",),
             )
         # A Default colors file stays a file unless a table shadows it: a
         # Session saves the rows the user gave, which apply over the palette
@@ -400,6 +457,7 @@ def _resolve_request_option_tables(
                     options.feature_visibility_table_file
                 ),
                 options.feature_visibility_table_file,
+                ("feature-visibility-table",),
             )
         changed = True
     label_whitelist_table = options.label_whitelist_table
@@ -412,6 +470,7 @@ def _resolve_request_option_tables(
             label_whitelist_table = register_prepared_resource_value(
                 read_filter_list_file(options.label_whitelist_file),
                 options.label_whitelist_file,
+                ("label-whitelist",),
             )
         changed = True
     qualifier_priority_table = options.qualifier_priority_table
@@ -425,6 +484,7 @@ def _resolve_request_option_tables(
             qualifier_priority_table = register_prepared_resource_value(
                 read_qualifier_priority_file(options.qualifier_priority_file),
                 options.qualifier_priority_file,
+                ("qualifier-priority",),
             )
         changed = True
     label_override_table = options.label_override_table
@@ -437,6 +497,7 @@ def _resolve_request_option_tables(
             label_override_table = register_prepared_resource_value(
                 read_label_override_file(options.label_override_file),
                 options.label_override_file,
+                ("label-overrides",),
             )
         changed = True
     annotations = options.annotations
@@ -444,6 +505,8 @@ def _resolve_request_option_tables(
         annotations = register_prepared_resource_value(
             read_annotation_options(annotations, mode=mode),
             annotations.table_file,
+            # The table reader reads the columns of this mode.
+            ("annotation-table", mode),
         )
         changed = True
     if not changed:
@@ -467,11 +530,14 @@ def _resolve_request_option_tables(
 class _ComparisonSequenceSources:
     """Memoized Circular comparison-genome records shared by a request batch.
 
-    ``genomes`` are the files of each ring (``conservation_genome_files``);
-    each file is parsed once, through the prepared parsed-source cache.
+    ``genomes`` are the files of each ring (``conservation_genome_files``),
+    each named by :func:`given_file_name` of the request's ``file_names``; each
+    file is parsed once, through the prepared parsed-source cache, keyed by its
+    identity and that name (the name gives the file's default ring label).
     """
 
     genomes: tuple[tuple[str, ...], ...]
+    file_names: Mapping[str, str]
     _genomes: tuple[ComparisonGenome | None, ...] | None = None
     _records: tuple[tuple[SeqRecord, ...], ...] | None = None
 
@@ -482,15 +548,15 @@ class _ComparisonSequenceSources:
             )
         return self._records
 
-    @staticmethod
-    def _read(path: str) -> ComparisonSequenceFile:
+    def _read(self, path: str) -> ComparisonSequenceFile:
+        name = given_file_name(self.file_names, path)
         identity = prepared_resource_identity(path)
         if identity is None:
-            return read_comparison_sequence_file(path)
+            return read_comparison_sequence_file(path, name=name)
         return get_or_build_parsed_source(
-            ("parsed-source-v1", "comparison-sequence", identity),
+            ("parsed-source-v1", "comparison-sequence", identity, name),
             frozenset({identity}),
-            lambda: read_comparison_sequence_file(path),
+            lambda: read_comparison_sequence_file(path, name=name),
             publish=lambda value: bool(value.records),
         )
 
@@ -505,7 +571,8 @@ class _ComparisonSequenceSources:
         return self._genomes
 
     def repeated_record_ids(self) -> tuple[RepeatedRecordIds, ...]:
-        """The repeated record IDs of the genomes this render read (OV-2954), each file once.
+        """The repeated record IDs of the genomes this render read (OV-2954), each file once, each file named by
+        the name it was given.
 
         Only a genome the render read (for the LOSAT query or the interactive
         span export) is reported: a ring that reads no file names no record.
@@ -514,7 +581,7 @@ class _ComparisonSequenceSources:
         found: dict[RepeatedRecordIds, None] = {}
         for genome in self._genomes or ():
             if genome is not None:
-                found.update(dict.fromkeys(genome.repeated_record_ids))
+                found.update(dict.fromkeys(genome.repeated_record_ids()))
         return tuple(found)
 
 
@@ -924,20 +991,19 @@ class CircularRequestPlan:
         if self.inputs is not None and self.inputs.record_features:
             shared_kwargs["_resolved_record_features"] = self.inputs.record_features
         shared_kwargs["_resolved_annotations"] = self.resolved_annotations
+        shared_kwargs["_file_names"] = self.request.file_names
         shared_kwargs["_label_fit_warn_search_seconds"] = label_fit_warn_search_seconds
         if self.layout is None:
-            depth_kwargs: dict[str, Any] = dict(shared_kwargs)
-            if self.precomputed_depth_track_specs is not None:
-                depth_kwargs.update({
-                    "_precomputed_depth_track_specs": self.precomputed_depth_track_specs,
-                    "_precomputed_depth_track_count": self.precomputed_depth_track_count,
-                })
             return build_circular_diagram(
                 self.records[0],
                 options=self.request.options,
-                _record_transform=self.transforms[0],
-                _record_presentation=self.provenance[0].presentation,
-                **depth_kwargs,
+                _record_context=CircularRecordContext(
+                    precomputed_depth_track_specs=self.precomputed_depth_track_specs,
+                    precomputed_depth_track_count=self.precomputed_depth_track_count,
+                    record_transform=self.transforms[0],
+                    record_presentation=self.provenance[0].presentation,
+                ),
+                **shared_kwargs,
             )
         return build_circular_multi_diagram(
             self.records,
@@ -947,26 +1013,6 @@ class CircularRequestPlan:
             _record_presentations=tuple(item.presentation for item in self.provenance),
             **shared_kwargs,
         )
-
-
-def _without_depth_inputs(options: CircularDiagramOptions) -> CircularDiagramOptions:
-    """Strip depth sources after a batch plan has normalized them once."""
-
-    return replace(
-        options,
-        depth_tracks=None,
-        depth_table=None,
-        depth_file=None,
-        depth_tables=None,
-        depth_files=None,
-        depth_track_tables=None,
-        depth_track_files=None,
-        depth_track_labels=None,
-        depth_track_colors=None,
-        depth_track_large_tick_intervals=None,
-        depth_track_small_tick_intervals=None,
-        depth_track_tick_font_sizes=None,
-    )
 
 
 @dataclass(frozen=True)
@@ -1015,23 +1061,9 @@ class CircularBatchRequestPlan:
         assert self.resolved_annotations is not None  # filled by __post_init__
         plans: list[CircularRequestPlan] = []
         options = self.request.options
-        normalized_depth = normalize_depth_tracks(
-            self.records,
-            depth_tracks=options.depth_tracks,
-            depth_table=options.depth_table,
-            depth_file=options.depth_file,
-            depth_tables=options.depth_tables,
-            depth_files=options.depth_files,
-            depth_track_tables=options.depth_track_tables,
-            depth_track_files=options.depth_track_files,
-            depth_track_labels=options.depth_track_labels,
-            depth_track_colors=options.depth_track_colors,
-            depth_track_large_tick_intervals=options.depth_track_large_tick_intervals,
-            depth_track_small_tick_intervals=options.depth_track_small_tick_intervals,
-            depth_track_tick_font_sizes=options.depth_track_tick_font_sizes,
-        )
+        normalized_depth = normalize_depth_tracks(self.records, options)
         logical_depth_count = depth_track_count(normalized_depth)
-        item_options = _without_depth_inputs(options) if normalized_depth is not None else options
+        item_options = without_depth_inputs(options) if normalized_depth is not None else options
         for index, (record, output) in enumerate(
             zip(self.records, self.request.outputs, strict=True)
         ):
@@ -1057,6 +1089,7 @@ class CircularBatchRequestPlan:
                 else item_options,
                 output=output,
                 grouping="single",
+                file_names=self.request.file_names,
             )
             plans.append(
                 CircularRequestPlan(
@@ -1208,6 +1241,7 @@ class LinearRequestPlan:
 
         _preflight_render_output(self.request.output)
 
+    @_names_given_inputs
     def build(
         self,
         *,
@@ -1255,7 +1289,15 @@ class LinearRequestPlan:
                     ),
                 ),
             )
-        metadata = built.metadata
+        # A -b table's tally is named by the name its file was given as (given_file_name), once, here: a replay or a
+        # Web render reads a copy, whose name the build gave it. The input summary reads this metadata.
+        file_names = self.request.file_names or {}
+        metadata = replace(built.metadata, comparison_tallies=tuple(
+            replace(tally, source_name=given_file_name(file_names, tally.source_path))
+            if tally.source_path is not None else tally
+            for tally in built.metadata.comparison_tallies
+        ))
+        built = replace(built, metadata=metadata)
         if not self._reverses or not has_source_bound_results(
             metadata.linear_comparisons, metadata.protein_comparisons,
             metadata.orthogroups, metadata.collinearity_result,
@@ -1298,6 +1340,16 @@ def _linear_request_uses_comparisons(request: LinearDiagramRequest) -> bool:
     )
 
 
+def _draws_one_circle(request: DiagramRequest) -> bool:
+    """Whether ``request`` draws its records one after another on one circle."""
+
+    return (
+        isinstance(request, CircularDiagramRequest)
+        and request.layout is not None
+        and request.layout.record_layout == "one_circle"
+    )
+
+
 def _prepare_diagram_inputs(request: DiagramRequest) -> PreparedDiagramInputs:
     if not isinstance(
         request,
@@ -1325,9 +1377,11 @@ def _prepare_diagram_inputs(request: DiagramRequest) -> PreparedDiagramInputs:
         else (set(options.selected_features_set or DEFAULT_SELECTED_FEATURES), False)
     )
     comparison_sequences = (
-        _ComparisonSequenceSources(options.conservation_genome_files)
+        _ComparisonSequenceSources(options.conservation_genome_files, request.file_names or {})
         if isinstance(options, CircularDiagramOptions)
         and options.conservation_sequence_files
+        # One circle draws no conservation ring: its comparison sequences are not read.
+        and not _draws_one_circle(request)
         else None
     )
     return PreparedDiagramInputs(
@@ -1513,7 +1567,7 @@ def _with_records_left_out(
     return replace(inputs, records_left_out=tuple(left_out))
 
 
-def _render_source_loaders() -> tuple[GenBankLoader, GffFastaLoader, FastaLoader]:
+def _render_source_loaders() -> RecordLoaders:
     """The loaders a request render reads its record sources with (read when called).
 
     The prepared parsed-source key names no loader, so every build under it
@@ -1521,16 +1575,13 @@ def _render_source_loaders() -> tuple[GenBankLoader, GffFastaLoader, FastaLoader
     lookup (:func:`load_render_source_records`).
     """
 
-    return load_gbks, parse_gff_fasta, load_fasta
+    return RecordLoaders(load_gbks, parse_gff_fasta, load_fasta)
 
 
 def load_render_source_records(source: RecordInputSource) -> ParsedRecordInputs:
     """Parse one record source as a request render does, under its prepared key when staged."""
 
-    genbank_loader, gff_loader, fasta_loader = _render_source_loaders()
-    return _load_source_records(
-        source, genbank_loader=genbank_loader, gff_loader=gff_loader, fasta_loader=fasta_loader
-    )
+    return _load_source_records(source, loaders=_render_source_loaders())
 
 
 def _normalize_request_records(
@@ -1538,17 +1589,15 @@ def _normalize_request_records(
     inputs: PreparedDiagramInputs,
 ) -> ResolvedRecordCollection:
     def resolve() -> ResolvedRecordCollection:
-        genbank_loader, gff_loader, fasta_loader = _render_source_loaders()
         return resolve_record_inputs(
             request.records,
             record_options=request.record_options,
             gff_candidate_features=inputs.gff_candidate_features,
             gff_keep_all_features=inputs.gff_keep_all_features,
-            genbank_loader=genbank_loader,
-            gff_loader=gff_loader,
-            fasta_loader=fasta_loader,
+            loaders=_render_source_loaders(),
             parsed_sources=inputs.parsed_sources,
             circle_diagram=circle_diagram,
+            file_names=request.file_names,
         )
 
     circle_diagram = not isinstance(request, LinearDiagramRequest)
@@ -1586,7 +1635,7 @@ def _normalize_request_records(
     )
     gff_type_key = None if gff_types is None else tuple(sorted(gff_types))
     input_keys = tuple(_record_input_preparation_key(item) for item in request.records)
-    collection_key = _record_collection_preparation_key(request.record_options)
+    collection_key = _record_collection_preparation_key(request)
     # Whether each record reads a feature part past its end over its origin decides whether that part fits, by the
     # rule record planning fits by (``reads_over_origin``); a record read alike in both modes keeps its hit across a
     # mode switch.
@@ -1686,10 +1735,18 @@ def _record_input_preparation_key(value: RecordInput) -> Hashable:
     )
 
 
-def _record_collection_preparation_key(
-    value: RecordCollectionOptions,
-) -> Hashable:
-    return tuple(_region_preparation_key(region) for region in value.regions)
+def _record_collection_preparation_key(request: DiagramRequest) -> Hashable:
+    """The collection regions, and while there are any, the name each input's files were given as: a region's file
+    selector matches a file by that name (OV-4162), so a collection cached under other names never answers."""
+
+    regions = request.record_options.regions
+    if not regions:
+        return ()
+    names = tuple(
+        tuple(given_file_name(request.file_names or {}, path) for path in _source_details(item.source)[1])
+        for item in request.records
+    )
+    return tuple(_region_preparation_key(region) for region in regions), names
 
 
 def _relabelled(presentation: RecordPresentation, labelled: RecordPresentation) -> RecordPresentation:
@@ -1746,7 +1803,7 @@ def _coerce_resolved_collection(
                 source_record_id=str(record.id),
                 source_kind=source_kind,
                 source_paths=source_paths,
-                record_key=record_input.record_key or f"record-{index + 1}",
+                record_key=record_input.record_key or cli_input_record_key(index),
                 cardinality=record_input.cardinality,
                 selector=record_input.selector,
                 region=None,
@@ -2027,13 +2084,15 @@ def _resolve_ring_losat(
     parsed_sources: Mapping[tuple[object, ...], ParsedRecordInputs],
     inputs: PreparedDiagramInputs,
     drawn_records: Sequence[SeqRecord],
+    file_names: Mapping[str, str],
 ) -> tuple[CircularDiagramOptions, tuple[Mapping[str, Any], ...]]:
     """Replace ring LOSATN / TLOSATX intent with ring rows (design 3.3).
 
     The subject database is every subject-side source file of the request,
     whole (Owner D-25), from the parses the record load made; the ring rows are
     in the search frame of ``drawn_records`` (PD-OI-073). Each comparison
-    genome is read once through the request's memoized reader.
+    genome is read once through the request's memoized reader. ``file_names``
+    are the request's: a warning names each reference file by its given name.
     """
 
     if options.losat_search is None:
@@ -2045,17 +2104,16 @@ def _resolve_ring_losat(
         # here: the prepared parsed source holds it.
         return (parsed if parsed is not None else load_render_source_records(source)).records
 
-    sources = inputs.comparison_sequences or _ComparisonSequenceSources(
-        options.conservation_genome_files
-    )
+    sources = inputs.comparison_sequences
 
     def load_sequences() -> tuple[ComparisonGenome, ...]:
-        return tuple(genome for genome in sources.files() if genome is not None)
+        # No sources: the request names no comparison sequence (``_prepare_diagram_inputs``).
+        return () if sources is None else tuple(genome for genome in sources.files() if genome is not None)
 
     return resolve_circular_conservation_losat(
         options,
         subject_sources=ring_subject_sources(
-            (item.source for item in record_inputs), file_records=file_records
+            (item.source for item in record_inputs), file_records=file_records, file_names=file_names
         ),
         drawn_records=drawn_records,
         load_sequences=load_sequences,
@@ -2086,6 +2144,48 @@ def _with_origin_feature(
     )
 
 
+def _with_record_order(request: _CircularRequestT, collection: ResolvedRecordCollection) -> _CircularRequestT:
+    """Resolve ``record_order`` once into the layout's record positions, which both Circular layouts read
+    (``_circular_drawn_order``), so a Session stores the order the figure drew. Longest first by drawn length,
+    records of the same length in file order; each row holds as many records as the default grid's. An order the
+    request already gives is refused first; then one drawn record, already in length order, is drawn as without the
+    option."""
+
+    order = request.options.record_order
+    if order is None:
+        return request
+    request = replace(request, options=replace(request.options, record_order=None))
+    if order.by == "file":
+        return request
+    layout = request.layout if isinstance(request, CircularDiagramRequest) else None
+    # A records table's row and column values arrive as grid rows; its order values only as ``input_ordered``.
+    if (
+        order.input_ordered
+        or (layout is not None and layout.multi_record_positions)
+        or any(record.presentation.grid_row is not None for record in request.records)
+    ):
+        raise ValidationError(
+            f"record_order {order.by} cannot be combined with multi_record_position or a records table's order, row "
+            "or column values, which already give the order.",
+            diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
+        )
+    records = collection.records
+    if len(records) < 2:
+        return request
+    if layout is None:
+        raise ValidationError(
+            f"record_order {order.by} orders several records drawn in one figure: draw them on one circle or on a "
+            "Multi-Record Canvas.",
+            diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
+        )
+    drawn = [unit.record_index for unit in units_longest_first(record_units(records, collection.transforms or None))]
+    rows = circular_record_rows(records, None)
+    logger.info("Records ordered by length.")
+    positions = tuple(f"#{index + 1}@{rows[place] + 1}" for place, index in enumerate(drawn))
+    return replace(request, layout=replace(layout, multi_record_positions=positions))
+
+
+@_names_given_inputs
 def plan_circular_request(
     request: CircularDiagramRequest,
 ) -> CircularRequestPlan:
@@ -2111,6 +2211,7 @@ def plan_circular_request(
         inputs = _with_records_left_out(unresolved_request, collection, inputs, parsed_sources)
     with _request_render_diagnostic_phase("preparation"):
         unresolved_request, collection, rotated = _with_origin_feature(unresolved_request, collection)
+        unresolved_request = _with_record_order(unresolved_request, collection)
         inputs = _materialize_feature_inputs(unresolved_request, collection, inputs)
         records = collection.records
         projected_request = replace(
@@ -2131,13 +2232,16 @@ def plan_circular_request(
             and resolved_layout == unresolved_request.layout
             else projected_request
         )
-        ring_options, losat_cache_entries = _resolve_ring_losat(
-            materialized_request.options, unresolved_request.records, parsed_sources, inputs, records
+        # One circle draws no conservation ring, so it runs no ring search; the request keeps the search as set.
+        one_circle = _draws_one_circle(materialized_request)
+        ring_options, losat_cache_entries = (materialized_request.options, ()) if one_circle else _resolve_ring_losat(
+            materialized_request.options, unresolved_request.records, parsed_sources, inputs, records,
+            unresolved_request.file_names or {},
         )
         if ring_options is not materialized_request.options:
             materialized_request = replace(materialized_request, options=ring_options)
         # Records on one circle are drawn as arcs of it: a linear record is what that layout is for.
-        if materialized_request.layout is None or materialized_request.layout.record_layout != "one_circle":
+        if not one_circle:
             _warn_circular_topologies(collection)
     return CircularRequestPlan(
         request=materialized_request,
@@ -2151,6 +2255,7 @@ def plan_circular_request(
     )
 
 
+@_names_given_inputs
 def plan_circular_batch_request(
     request: CircularBatchRequest,
 ) -> CircularBatchRequestPlan:
@@ -2176,6 +2281,7 @@ def plan_circular_batch_request(
         inputs = _with_records_left_out(unresolved_request, collection, inputs, parsed_sources)
     with _request_render_diagnostic_phase("preparation"):
         unresolved_request, collection, rotated = _with_origin_feature(unresolved_request, collection)
+        unresolved_request = _with_record_order(unresolved_request, collection)
         inputs = _materialize_feature_inputs(unresolved_request, collection, inputs)
         records = collection.records
         outputs = (
@@ -2201,7 +2307,8 @@ def plan_circular_batch_request(
             )
         )
         ring_options, losat_cache_entries = _resolve_ring_losat(
-            materialized_request.options, unresolved_request.records, parsed_sources, inputs, records
+            materialized_request.options, unresolved_request.records, parsed_sources, inputs, records,
+            unresolved_request.file_names or {},
         )
         if ring_options is not materialized_request.options:
             materialized_request = replace(materialized_request, options=ring_options)
@@ -2217,6 +2324,7 @@ def plan_circular_batch_request(
     )
 
 
+@_names_given_inputs
 def plan_linear_request(
     request: LinearDiagramRequest,
 ) -> LinearRequestPlan:
@@ -2249,9 +2357,10 @@ def plan_linear_request(
             ),
             records=collection.records,
             layout=resolved_layout,
+            file_names=projected_request.file_names,
         )
         resolved_options, losat_cache_entries = _resolve_nucleotide_losat(
-            resolved_options, collection, resolved_layout
+            resolved_options, collection, resolved_layout, projected_request.file_names or {}
         )
         oriented = _auto_oriented_collection(resolved_options, collection, resolved_layout)
         reoriented = oriented is not collection
@@ -2376,8 +2485,9 @@ GenomeScaleProgram: TypeAlias = Literal["losatn", "tlosatx", "losatp"]
 GENOME_SCALE_PROGRAMS: tuple[GenomeScaleProgram, ...] = ("losatn", "tlosatx", "losatp")
 
 
+@_names_given_inputs
 def linear_genome_scales(
-    request: LinearDiagramRequest, program: GenomeScaleProgram, source_names: Mapping[str, str] | None = None
+    request: LinearDiagramRequest, program: GenomeScaleProgram
 ) -> tuple[tuple[str, ...], Callable[[int, int], int | None], Callable[[int, int], PerFileWarning | None]]:
     """The E-value scale each record-pair search of a Linear request's ``program`` search passes LOSAT, by drawn
     record indexes (a record drawn in windows is a record per window), with the key of the record each draws and
@@ -2386,7 +2496,7 @@ def linear_genome_scales(
     LOSATN and TLOSATX pass the search space of the genome pair (``-searchsp``), LOSATP the proteins of the subject
     genome (``-dbsize``); ``None`` keeps LOSAT's own (PD-OI-018 revision 6). A genome pair whose search space is past
     what LOSAT reads is searched per file, with the warning the command line logs (Owner decision 2026-11-10);
-    ``source_names`` names the files the warning names, by the name the request reads them under. They are the
+    the warning names each file by the name the request's ``file_names`` give it (``source_file_name``). They are the
     values the plan's own searches pass, from the same owners: the Web's Generate asks for them before it searches
     (``gbdraw.web_support.linear_units.plan_genome_scales``), so the CLI and the Web pass one value.
     """
@@ -2400,9 +2510,7 @@ def linear_genome_scales(
         program, records=loaded.collection.records, rows_by_record=rows, source_ids=source_ids,
         source_lengths=source_lengths,
     )
-    names = genome_file_names(
-        rows, source_ids, lambda source: (source_names or {}).get(source_file_name(source), source_file_name(source))
-    )
+    names = genome_file_names(rows, source_ids, lambda source: source_file_name(source, request.file_names or {}))
     return keys, spaces, lambda query, subject: spaces.per_file_warning(query, subject, names)
 
 
@@ -2458,6 +2566,7 @@ def _resolve_nucleotide_losat(
     options: LinearDiagramOptions,
     collection: ResolvedRecordCollection,
     layout: LinearMultiRecordOptions | None,
+    file_names: Mapping[str, str],
 ) -> tuple[LinearDiagramOptions, tuple[Mapping[str, Any], ...]]:
     """Replace LOSATN / TLOSATX intent with comparisons (design 3.4).
 
@@ -2489,7 +2598,7 @@ def _resolve_nucleotide_losat(
             strict=True,
         )
     ]
-    return resolve_linear_nucleotide_losat(options, records=records, rows_by_record=rows_by_record)
+    return resolve_linear_nucleotide_losat(options, records=records, rows_by_record=rows_by_record, file_names=file_names)
 
 
 def _source_genome_lengths(collection: ResolvedRecordCollection) -> list[int]:
@@ -3067,7 +3176,8 @@ def _extract_linear_request_proteins(
             for item, _record in zip(provenance, records, strict=True)
         ),
         feature_visibility_rules=inputs.features.feature_visibility_rules,
-        feature_overrides=tuple(item.overrides for item in inputs.record_features) or None,
+        # The extraction reads only the Feature visibility edits: a label edit keeps it and the protein analysis.
+        feature_overrides=tuple(item.overrides for item in feature_parts(inputs.record_features)) or None,
         record_transforms=tuple(transforms),
     )
     if extraction.identity_manifest is None:
@@ -3235,7 +3345,7 @@ def _request_record_instance_keys(request: DiagramRequest) -> tuple[str, ...]:
     """The record instance key of each drawn record (the Web's record keys)."""
 
     return tuple(
-        record_input.record_key or f"record-{index + 1}"
+        record_input.record_key or cli_input_record_key(index)
         for index, record_input in enumerate(request.records)
     )
 
@@ -3475,16 +3585,21 @@ def build_request_plan_diagram(
 
     ``label_fit_warn_search_seconds`` bounds the label fit search of a
     Circular figure drawn with crossing leaders (0: counts only, every row
-    ``not_computed``).
+    ``not_computed``). Each input records on one circle do not draw is
+    written as one WARNING line (``log_one_circle_omissions``).
     """
 
-    return _build_request_plan_diagram(
+    prepared = _build_request_plan_diagram(
         plan,
         artifacts=artifacts,
         label_fit_warn_search_seconds=label_fit_warn_search_seconds,
     )
+    for item in prepared.items if isinstance(prepared, PreparedCircularBatchRequest) else (prepared,):
+        log_one_circle_omissions(item.input_summary)
+    return prepared
 
 
+@_names_given_inputs
 def _build_request_plan_diagram(
     plan: DiagramRequestPlan,
     *,
@@ -3513,17 +3628,17 @@ def _build_request_plan_diagram(
                     mode="circular",
                     request=item_plan.request,
                     records=item_plan.records,
-                    drawing=cover_records_left_out(
+                    drawing=(item_drawing := cover_records_left_out(
                         item_plan.build(label_fit_warn_search_seconds=label_fit_warn_search_seconds),
                         item_plan.inputs.records_left_out if item_plan.inputs is not None else (),
-                    ),
+                    )),
                     inputs=item_plan.inputs,
                     transforms=item_plan.transforms,
                     # Filled by CircularRequestPlan.__post_init__.
                     resolved_annotations=cast(
                         ResolvedAnnotationBundle, item_plan.resolved_annotations
                     ),
-                    input_summary=_plan_input_summary(item_plan),
+                    input_summary=_plan_input_summary(item_plan, item_drawing),
                 )
                 for item_plan in plan.item_plans()
             )
@@ -3619,23 +3734,34 @@ def _build_request_plan_diagram(
         losat_cache_entries=losat_cache_entries,
         losat_derived_cache_entries=losat_derived_cache_entries,
         protein_identity_manifest=protein_identity_manifest,
-        input_summary=_plan_input_summary(plan, linear_metadata),
+        input_summary=_plan_input_summary(plan, drawing, linear_metadata),
     )
 
 
 def _plan_input_summary(
     plan: CircularRequestPlan | LinearRequestPlan,
+    drawing: Drawing,
     linear_metadata: LinearDiagramMetadata | None = None,
 ) -> InputSummary:
-    """The input summary of a built plan, from the feature inputs and the track stack its drawing read, and what a
-    Linear drawing recorded: the rows its comparison tables kept and the record captions its rows left out."""
+    """The input summary of a built plan, from the feature inputs and the track stack its drawing read, the scale
+    marks ``drawing`` draws wider apart than asked, and what a Linear drawing recorded: the rows its comparison tables
+    kept and the record captions its rows left out."""
 
     slots = _plan_track_slots(plan)
-    left_out = annotation_sets_left_out(cast(ResolvedAnnotationBundle, plan.resolved_annotations), slots)
+    bundle = cast(ResolvedAnnotationBundle, plan.resolved_annotations)
+    one_circle = _draws_one_circle(plan.request)
+    # One circle names each input it does not draw (``one_circle_omissions``): a set it leaves out is not for a slot.
+    left_out = () if one_circle else annotation_sets_left_out(bundle, slots)
+    file_names = plan.request.file_names
+    omitted = (
+        one_circle_omissions(cast(CircularDiagramOptions, plan.request.options), bundle, file_names) if one_circle else ()
+    )
     comparisons = linear_metadata.comparison_tallies if linear_metadata is not None else ()
     captions_left_out = linear_metadata.record_captions_left_out if linear_metadata is not None else ()
     if not plan.provenance:  # A plan built without record planning has no sources to name.
-        return InputSummary((), tuple(comparisons), left_out, record_captions_left_out=captions_left_out)
+        return InputSummary(
+            (), comparisons, left_out, record_captions_left_out=captions_left_out, one_circle_omitted=omitted
+        )
     inputs = plan.inputs
     summary = summarize_inputs(
         plan.records,
@@ -3644,12 +3770,20 @@ def _plan_input_summary(
         feature_visibility_rules=inputs.features.feature_visibility_rules if inputs is not None else None,
         specific_color_rules=inputs.features.specific_color_rules if inputs is not None else None,
         record_features=inputs.record_features if inputs is not None else (),
-        comparisons=comparisons,
         draws_features=slots_draw_features(slots),
         annotation_sets_left_out=left_out,
         left_off_circle=_plan_records_left_off_circle(plan),
+        file_names=file_names,
     )
-    return replace(summary, record_captions_left_out=captions_left_out)
+    # The record keys the drawing's groups carry, of the drawn records in order: whose scale marks each fact is.
+    keys = [str(record_key_at(record, index)) for index, record in enumerate(plan.records)]
+    thinned = drawn_scale_marks_thinned(drawing, keys)
+    return replace(
+        with_scale_marks_thinned(summary, plan.records, plan.provenance, thinned),
+        comparisons=comparisons,
+        record_captions_left_out=captions_left_out,
+        one_circle_omitted=omitted,
+    )
 
 
 def _plan_records_left_off_circle(plan: CircularRequestPlan | LinearRequestPlan) -> dict[int, int]:
@@ -3739,14 +3873,16 @@ def build_prepared_interactive_context(
                 options.collinearity_search_scope
             )
         # Keyed by the annotation rows the context reads, by value: a Region
-        # Annotation style change keeps the context and the catalog.
+        # Annotation style change keeps the context and the catalog. It reads
+        # only the Feature visibility edits (``feature_part``): a label edit
+        # keeps the context, the catalog and its revision.
         return render_stage(
             "interactive_context",
             interactive_svg_context,
             tuple(prepared.records),
             selected_features_set=options.selected_features_set,
             feature_visibility_rules=inputs.features.feature_visibility_rules,
-            record_features=inputs.record_features,
+            record_features=feature_parts(inputs.record_features),
             specific_color_rules=inputs.features.specific_color_rules,
             orthogroups=computed_orthogroups,
             linear_rendered_feature_ids=prepared.mode == "linear",
@@ -3922,11 +4058,12 @@ def load_comparison_sequence_records(
     """
 
     options = request.options
-    if not isinstance(options, CircularDiagramOptions):
+    # One circle draws no conservation ring: it reads none of their comparison FASTAs.
+    if not isinstance(options, CircularDiagramOptions) or _draws_one_circle(request):
         return ()
     if inputs is not None and inputs.comparison_sequences is not None:
         return inputs.comparison_sequences.load()
-    return _ComparisonSequenceSources(options.conservation_genome_files).load()
+    return _ComparisonSequenceSources(options.conservation_genome_files, request.file_names or {}).load()
 
 
 def _render_output_paths(output: RenderOutputRequest) -> tuple[Path, ...]:

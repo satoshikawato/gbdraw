@@ -7,12 +7,13 @@
 // `objects.legends.hidden_rows`, `objects.legends.row_order`, and `canvas.padding` (gbdraw/config/models/objects.py
 // and canvas.py read them; issue #1427, PD-OI-114 scenario revision 2).
 import {
-  getVisibleFeatureLegendGroup, isLegendOrderEdited, pythonLegendKey, pythonOrderedLegendRows, resultLegendRows
+  getVisibleFeatureLegendGroup, pythonLegendKey, pythonLegendRows, pythonOrderedLegendRows, resultLegendRows
 } from './legend-svg.js';
-import { NO_DRAWN_FEATURES, ruleLegendCaptions } from './specific-color-rules.js';
+import { resultLegendRowContexts, resultsRuleRowKeys } from './specific-color-rules.js';
+import { legendEntryKey } from './drawing/paint.js';
 import { refitFieldsBeforeStep } from './setting-application.js';
-/** @import { PythonLegendKey } from './legend-svg.js' */
-/** @import { SpecificColorRule } from './specific-color-rules.js' */
+/** @import { PythonLegendKey, PythonLegendRow } from './legend-svg.js' */
+/** @import { DrawingResults, SpecificColorRule } from './specific-color-rules.js' */
 /** @import { CanvasPadding } from './drawing/canvas.js' */
 /** @import { HistoryChangeLike, RefitField } from './setting-application.js' */
 
@@ -103,7 +104,7 @@ export const normalizedLegendEntries = (entries) => (
   Array.isArray(entries)
     ? entries.map((entry) => ({
         caption: text(entry?.caption),
-        originalCaption: text(entry?.originalCaption || entry?.caption),
+        originalCaption: entry ? legendEntryKey(entry) : '',
         color: text(entry?.color),
         xPos: Number.isFinite(Number(entry?.xPos)) ? Number(entry.xPos) : null,
         yPos: Number.isFinite(Number(entry?.yPos)) ? Number(entry.yPos) : null,
@@ -128,9 +129,10 @@ export const draftLegendRows = ({
   const originalCaptions = new Set(
     (Array.isArray(originalLegendOrder) ? originalLegendOrder : []).map(text).filter(Boolean)
   );
+  /** @type {ReadonlySet<string>} */
   const deletedCaptions = new Set(
     (Array.isArray(deletedLegendEntries) ? deletedLegendEntries : [])
-      .map((entry) => text(entry?.originalCaption || entry?.caption))
+      .flatMap((entry) => (entry ? [legendEntryKey(entry)] : []))
       .filter((caption) => originalCaptions.has(caption))
   );
   // OV-120: a renamed row an earlier Generate hid (GC off, Show Depth off)
@@ -177,50 +179,122 @@ export const LEGEND_EDIT_CONFIG_PATHS = Object.freeze(/** @type {const} */ ({
 
 /**
  * The draft a request projects into `LegendEditConfigLeaves`. `pythonRowKeys`: the keys of the rows Python drew, by
- * which a row is Python's and not the editor's; `originalLegendOrder` stays the shown Result's inventory, by which an
- * order is edited.
- * @typedef {DraftLegendLists & { rules: readonly Partial<SpecificColorRule>[], canvasPadding: Readonly<CanvasPadding>,
- *   pythonRowKeys: readonly string[] }} LegendEditDraft
+ * which a row is Python's and not the editor's, in the order the drawing's Results show them (`pythonLegendRowKeys`);
+ * `orderEdited`: whether the listed order is the user's own, as the
+ * order acts recorded it (`legendOrderEdited` of the paint slice). `results`: what the drawing holds of its Results, in
+ * which their rule rows are keyed (`DrawingResults`: each Result's features, its type colors, and Python's rows of it,
+ * `pythonRowsOfResults`); the rule rows are those of any Result (`resultsRuleRowKeys`). With a catalog they do not
+ * change with the shown Result. Without one (`drawingDrawnResults`: a Session older than 40 until its first Generate)
+ * `results` holds the shown Result alone, so the rule rows, and the leaves, are the shown Result's keys (OV-3807).
+ * @typedef {DraftLegendLists & { rules: readonly Partial<SpecificColorRule>[], results: DrawingResults,
+ *   canvasPadding: Readonly<CanvasPadding>, pythonRowKeys: readonly string[], orderEdited: boolean }} LegendEditDraft
  */
 
 /**
- * The keys of the Legend rows Python drew in one Result's SVG text (`resultLegendRows`; the editor's own rows left out).
+ * What one Result's SVG text holds of Python's Legend rows: their keys (`resultLegendRows`; the editor's own rows left
+ * out) and Python's rows by key with the fill Python drew (`pythonLegendRows`, as the live draft reads the mounted
+ * Result).
+ * @typedef {{ keys: readonly PythonLegendKey[], rows: ReadonlyMap<PythonLegendKey, PythonLegendRow> }} ResultPythonRows
+ */
+
+/**
  * @param {string} content
  * @param {typeof DOMParser} parser
- * @returns {readonly PythonLegendKey[]}
+ * @returns {ResultPythonRows}
  */
-const pythonKeysOfResult = (content, parser) => {
+const pythonRowsOfText = (content, parser) => {
   const root = new parser().parseFromString(content, 'image/svg+xml').documentElement;
   // An `image/svg+xml` document's root element is the Result's `<svg>`.
   const svg = root.localName === 'svg' ? /** @type {SVGSVGElement} */ (/** @type {Element} */ (root)) : null;
-  return (resultLegendRows(svg) ?? []).filter((row) => !row.editor).map((row) => row.key);
+  return { keys: (resultLegendRows(svg) ?? []).filter((row) => !row.editor).map((row) => row.key), rows: pythonLegendRows(svg) };
 };
 
-// The keys of the Results the last call read, by their text: a Result is parsed again only when its text changed
+// The rows of the Results the last call read, by their text: a Result is parsed again only when its text changed
 // (a six-Result batch of 2.7 MB took about 60 ms to parse in Chromium).
-/** @type {Map<string, readonly PythonLegendKey[]>} */
-let keysByResultText = new Map();
+/** @type {Map<string, ResultPythonRows>} */
+let rowsByResultText = new Map();
+
+/**
+ * Python's rows of each Result of a drawing, by index (none for a Result without text).
+ * @param {readonly { content?: unknown }[]} results
+ * @param {typeof DOMParser} [parser]
+ * @returns {ResultPythonRows[]}
+ */
+const resultPythonRows = (results, parser = globalThis.DOMParser) => {
+  /** @type {Map<string, ResultPythonRows>} */
+  const read = new Map();
+  const rows = results.map(({ content }) => {
+    if (typeof content !== 'string') return { keys: [], rows: new Map() };
+    const known = read.get(content) ?? rowsByResultText.get(content) ?? pythonRowsOfText(content, parser);
+    read.set(content, known);
+    return known;
+  });
+  rowsByResultText = read;
+  return rows;
+};
+
+/**
+ * Python's rows of each Result of a drawing, by key with the fill Python drew, in which a request keys the rule rows
+ * of that Result (`DrawingResults.pythonRowsByResult`).
+ * @param {readonly { content?: unknown }[]} results
+ * @param {typeof DOMParser} [parser]
+ * @returns {ReadonlyMap<PythonLegendKey, PythonLegendRow>[]}
+ */
+export const pythonRowsOfResults = (results, parser) => resultPythonRows(results, parser).map(({ rows }) => rows);
+
+/**
+ * `keys` with each key of `placed` that it lacks (and `skip` does not hold) right after the key `placed` lists before
+ * it, first when none: a row keeps its place among the rows it is shown with.
+ * @template {string} K
+ * @param {readonly K[]} keys
+ * @param {readonly K[]} placed
+ * @param {ReadonlySet<string>} [skip]
+ * @returns {K[]}
+ */
+const withPlacedKeys = (keys, placed, skip = new Set()) => {
+  const merged = [...keys];
+  let at = 0;
+  placed.forEach((key) => {
+    const index = merged.indexOf(key);
+    if (index >= 0) at = index + 1;
+    else if (!skip.has(key)) merged.splice(at++, 0, key);
+  });
+  return merged;
+};
+
+/**
+ * The edited order of a drawing's Legend rows, by key: the one order a request sends Python (`legendEditConfigLeaves`)
+ * and the executor replays on each Result of the next draw (`compileDirectEditorMutationPlan`), so the two draw every
+ * Result of a batch alike (OV-4482). `listed`: the keys of the listed rows in the user's order. A row only another
+ * Result draws (a key of `pythonRowKeys` that the shown Result's inventory and the deleted rows lack) stays where that
+ * Result shows it (`withPlacedKeys`); the shown Result's rows and the deleted ones are the editor's to place. When
+ * every key of `pythonRowKeys` is in the shown Result's inventory or deleted (a single Result, or a live edit of the
+ * shown Result, whose compile passes no keys) the order is `listed`.
+ * @template {string} K
+ * @param {readonly K[]} listed
+ * @param {Pick<DraftLegendLists, 'originalLegendOrder' | 'deletedLegendEntries'> & { pythonRowKeys: readonly string[] }} drawing
+ * @returns {K[]}
+ */
+export const editedLegendRowOrder = (listed, { pythonRowKeys, originalLegendOrder = [], deletedLegendEntries = [] }) => {
+  const editorPlaced = new Set([...originalLegendOrder, ...deletedLegendEntries.flatMap((entry) => (entry ? [legendEntryKey(entry)] : []))]);
+  return withPlacedKeys(listed, /** @type {readonly K[]} */ (pythonRowKeys), editorPlaced);
+};
 
 /**
  * The keys of the Legend rows Python drew in a drawing: the shown Result's inventory and the rows Python drew in every
  * Result of the drawing, so that a request, and the check whether a step changed what Python draws, name the same rows
  * whichever Result of a batch is shown. A Result's text may lag behind edits on its mounted root (R1); the keys are
- * the recorded Python keys, which edits do not change, and the shown Result's inventory covers its rows.
+ * the recorded Python keys, which edits do not change, and the shown Result's inventory covers its rows. A row the
+ * inventory lacks stands where its Result shows it (`withPlacedKeys`): a Result's text holds the order its rows were
+ * last shown in, which the edited order keeps for the rows the shown Result does not draw (`editedLegendRowOrder`).
  * @param {readonly string[]} inventory The shown Result's inventory (`originalLegendOrder`).
  * @param {readonly { content?: unknown }[]} results The drawing's Results.
  * @param {typeof DOMParser} [parser]
  * @returns {PythonLegendKey[]}
  */
-export const pythonLegendRowKeys = (inventory, results, parser = globalThis.DOMParser) => {
-  /** @type {Map<string, readonly PythonLegendKey[]>} */
-  const read = new Map();
-  for (const { content } of results) {
-    if (typeof content !== 'string' || read.has(content)) continue;
-    read.set(content, keysByResultText.get(content) ?? pythonKeysOfResult(content, parser));
-  }
-  keysByResultText = read;
-  return [...new Set([.../** @type {readonly PythonLegendKey[]} */ (inventory), ...[...read.values()].flat()])];
-};
+export const pythonLegendRowKeys = (inventory, results, parser) => resultPythonRows(results, parser).reduce(
+  (keys, { keys: drawn }) => withPlacedKeys(keys, drawn), [...new Set(/** @type {readonly PythonLegendKey[]} */ (inventory))]
+);
 
 /**
  * The one projection of a drawing's Legend row edits and canvas padding into the config leaves Python draws them
@@ -231,12 +305,9 @@ export const pythonLegendRowKeys = (inventory, results, parser = globalThis.DOMP
  * @param {LegendEditDraft} draft
  * @returns {LegendEditConfigLeaves}
  */
-export const legendEditConfigLeaves = ({ rules, canvasPadding, pythonRowKeys, ...legend }) => {
+export const legendEditConfigLeaves = ({ rules, results, canvasPadding, pythonRowKeys, orderEdited, ...legend }) => {
   const rows = draftLegendRows({ ...legend, originalLegendOrder: pythonRowKeys });
-  const ruleRowOf = ruleLegendCaptions({
-    rules: [...rules], pythonRows: new Map(), ...NO_DRAWN_FEATURES, originalLegendOrder: [...rows.originalCaptions]
-  });
-  const ruleRowKeys = new Set(rules.filter((rule) => text(rule?.cap)).map(ruleRowOf));
+  const ruleRowKeys = resultsRuleRowKeys(resultLegendRowContexts({ rules: [...rules], originalLegendOrder: [...rows.originalCaptions] }, results));
   const pythonRows = rows.currentEntries.filter((entry) => rows.originalCaptions.has(entry.originalCaption));
   const key = (/** @type {NormalizedLegendEntry} */ entry) => /** @type {PythonLegendKey} */ (entry.originalCaption);
   // A dormant rename (OV-120) is sent too: Python names the row when it draws it, and a type's name names its
@@ -245,7 +316,7 @@ export const legendEditConfigLeaves = ({ rules, canvasPadding, pythonRowKeys, ..
     .filter((entry) => !ruleRowKeys.has(key(entry)))
     .map((entry) => /** @type {[PythonLegendKey, string]} */ ([key(entry), entry.caption]));
   const hidden = /** @type {PythonLegendKey[]} */ ([...rows.deletedCaptions]);
-  const order = isLegendOrderEdited(rows.currentEntries, legend.originalLegendOrder) ? pythonRows.map(key) : [];
+  const order = orderEdited ? editedLegendRowOrder(pythonRows.map(key), { ...legend, pythonRowKeys }) : [];
   const sides = /** @type {[number, number, number, number]} */ ([canvasPadding.top, canvasPadding.right, canvasPadding.bottom, canvasPadding.left]);
   /** @type {LegendEditConfigLeaves} */
   const leaves = {};
@@ -256,6 +327,10 @@ export const legendEditConfigLeaves = ({ rules, canvasPadding, pythonRowKeys, ..
   return leaves;
 };
 
+// A drawing whose Results the leaves read nothing of.
+/** @type {DrawingResults} */
+const NO_RESULTS = Object.freeze({ renderedFeaturesByResult: [], palette: {} });
+
 /**
  * What Python draws and sizes of a Legend draft and its canvas padding, as the request's config leaves carry it
  * (`legendEditConfigLeaves`), with a rule row's name too: without rules the projection names every renamed row
@@ -265,7 +340,7 @@ export const legendEditConfigLeaves = ({ rules, canvasPadding, pythonRowKeys, ..
  * @param {Readonly<Record<RefitField, unknown>> & DrawnRowsOfDrawing} draft
  * @returns {string}
  */
-const drawnLegendKey = ({ legendEntries, deletedLegendEntries, dormantLegendEntries, rules, originalLegendOrder, pythonRowKeys, canvasPadding }) => {
+const drawnLegendKey = ({ legendEntries, deletedLegendEntries, dormantLegendEntries, legendOrderEdited, rules, originalLegendOrder, pythonRowKeys, canvasPadding }) => {
   // The paint lists reach `legendEditConfigLeaves` under these local names, and it only reads them. The paint intent
   // writer guard does not follow a local name, so this read-only use is not in its reader list (`SLICE_READERS`).
   /** @type {readonly (LegendEntryInput | null | undefined)[]} */
@@ -279,9 +354,11 @@ const drawnLegendKey = ({ legendEntries, deletedLegendEntries, dormantLegendEntr
     canvasPadding && typeof canvasPadding === 'object' ? canvasPadding : { top: 0, right: 0, bottom: 0, left: 0 });
   /** @type {readonly (Partial<SpecificColorRule> | null | undefined)[]} */
   const ruleRows = Array.isArray(rules) ? rules : [];
+  // No rules, so no rule row is keyed: no Result's state is read.
   return JSON.stringify([legendEditConfigLeaves({
-    rules: [], canvasPadding: padding, legendEntries: listed, deletedLegendEntries: deleted, dormantLegendEntries: dormant,
-    originalLegendOrder, pythonRowKeys
+    rules: [], results: NO_RESULTS, canvasPadding: padding,
+    legendEntries: listed, deletedLegendEntries: deleted, dormantLegendEntries: dormant,
+    originalLegendOrder, pythonRowKeys, orderEdited: legendOrderEdited === true
   }), ruleRows.map((rule) => [rule?.feat, rule?.qual, rule?.val, rule?.cap])]);
 };
 

@@ -7,6 +7,9 @@ from pathlib import Path
 import re
 from types import SimpleNamespace
 
+from Bio.Seq import Seq
+from Bio.SeqFeature import FeatureLocation, SeqFeature
+from Bio.SeqRecord import SeqRecord
 from pandas import DataFrame
 import pytest
 
@@ -14,9 +17,11 @@ from gbdraw.api import DepthTrackInput
 from gbdraw.exceptions import ComparisonIdentityError, ExportError, ParseError, ValidationError
 from gbdraw.features.visibility import compile_feature_visibility_rules
 from gbdraw.io.record_select import parse_record_selector, select_record
+from gbdraw.io.table_text import read_literal_table, table_text_stream
 from gbdraw.labels.filtering import _build_label_override_rules
+from tests.test_web_catalog_sequences import _rendered
 from tests.utils.comparison_tables import ribbon_group
-from gbdraw.web_support.error_adapter import serialize_web_error, private_web_execution
+from gbdraw.web_support.error_adapter import OPERATIONS, serialize_web_error, private_web_execution
 
 
 @pytest.fixture(scope='module')
@@ -47,21 +52,29 @@ def test_comparison_identity_producer_preserves_valueerror(value, indexes, reaso
     assert 'private' not in json.dumps(payload)
 
 
-@pytest.mark.parametrize('catalog', [[], [{'type': 'CDS', 'qualifiers': {'product': ['unrelated']}, 'selector': {}, 'record': 'private'}]])
 @pytest.mark.parametrize('kind', ['color', 'label'])
-def test_actual_helper_retains_explicit_regex_cause(helpers, kind, catalog, capsys):
+def test_actual_helper_retains_explicit_regex_cause(helpers, kind, tmp_path, monkeypatch, capsys):
     pattern = '😀[PRIVATE_PATTERN_SENTINEL'
     rule = dict(feat='CDS', qual='product', val=pattern) if kind == 'color' else dict(
         recordId='*', featureType='CDS', qualifier='product', valueRegex=pattern)
-    # The native function still raises its original re.error/ParseError with cause.
-    with pytest.raises((re.error, ParseError)) as native:
-        helpers['evaluate_rules_json'](json.dumps(catalog), json.dumps([rule]), kind)
-    if kind == 'label':
-        assert isinstance(native.value.__cause__, re.error)
-    capsys.readouterr()
-    bounded = json.loads(helpers['call_web_json_helper']('evaluate_rules_json', json.dumps(catalog), json.dumps([rule]), kind))['error']
+    record = SeqRecord(Seq('ATGAAATAA'), id='private', features=[
+        SeqFeature(FeatureLocation(0, 9, strand=1), type='CDS', qualifiers={'product': ['unrelated']})])
+    # The Worker's own entry reads the inputs the last Generate prepared; its error boundary is the same
+    # for the native function, which this test calls without that cache.
+    monkeypatch.setitem(helpers['_WEB_JSON_HELPERS'], 'evaluate_catalog_rules_json',
+                        (helpers['evaluate_catalog_rules_json'], 'evaluateCatalogRules'))
+    with _rendered(tmp_path, record) as (request, paths, output, _item):
+        arguments = (json.dumps(request), json.dumps(paths), output, json.dumps([rule]), kind,
+                     '[]' if kind == 'label' else 'null', 'null')
+        # The native function still raises its original re.error/ParseError with cause.
+        with pytest.raises((re.error, ParseError)) as native:
+            helpers['evaluate_catalog_rules_json'](*arguments)
+        if kind == 'label':
+            assert isinstance(native.value.__cause__, re.error)
+        capsys.readouterr()
+        bounded = json.loads(helpers['call_web_json_helper']('evaluate_catalog_rules_json', *arguments))['error']
     assert bounded['code'] == 'REGEX_SYNTAX'
-    assert bounded['operation'] == 'evaluateRules'
+    assert bounded['operation'] == 'evaluateCatalogRules'
     assert bounded['stage'] == 'rule-validation'
     assert bounded['context']['position'] == 1  # Python characters, not UTF-16
     assert bounded['context']['reason'] == 'UNTERMINATED_SET'
@@ -75,7 +88,7 @@ def test_actual_helper_retains_explicit_regex_cause(helpers, kind, catalog, caps
     (lambda: parse_record_selector('#0'), 'RECORD_SELECTION', {'reason': 'POSITIVE_INTEGER'}),
     (lambda: select_record([], parse_record_selector('#2')), 'RECORD_SELECTION', {'reason': 'OUT_OF_RANGE', 'recordCount': 0}),
     (lambda: select_record([SimpleNamespace(id='private'), SimpleNamespace(id='private')], parse_record_selector('private')), 'RECORD_SELECTION', {'reason': 'AMBIGUOUS'}),
-    (lambda: DepthTrackInput(source=[]), 'DEPTH_INVALID', {'field': 'source', 'reason': 'REQUIRED'}),
+    (lambda: DepthTrackInput(source=[]), 'DEPTH_INVALID', {'field': 'depth', 'reason': 'REQUIRED'}),
     (lambda: DepthTrackInput(source='file', height=-1), 'INPUT_INVALID', {'field': 'height', 'reason': 'POSITIVE_OR_AUTO'}),
     (lambda: _build_label_override_rules(DataFrame([dict(record_id='*', feature_type='CDS', qualifier='', value='valid', label_text='private')])), 'TABLE_INVALID', {'field': 'qualifier', 'row': 1, 'reason': 'REQUIRED'}),
 ])
@@ -88,9 +101,7 @@ def test_known_native_validation_correction_is_not_unknown(call, code, context):
 
 
 @pytest.mark.parametrize(('message', 'code', 'context'), [
-    ('min_depth must be <= max_depth.', 'INPUT_INVALID', {'field': 'min_depth', 'reason': 'ORDER'}),
     ('bitscore must be a finite value >= 0', 'INPUT_INVALID', {'field': 'bitscore', 'reason': 'NONNEGATIVE'}),
-    ('Malformed line in label override file \'PRIVATE_PATH_SENTINEL\' at line 4: expected 5 columns.', 'TABLE_INVALID', {'row': 4, 'columnCount': 5}),
 ])
 def test_known_template_adapter_keeps_only_allowlisted_facts(message, code, context):
     result = serialize_web_error(ValidationError(message), operation='generate', stage='render')
@@ -99,7 +110,46 @@ def test_known_template_adapter_keeps_only_allowlisted_facts(message, code, cont
     assert 'PRIVATE_' not in json.dumps(result)
 
 
-def test_unknown_and_unmapped_validation_are_distinct_and_private(helpers, capsys):
+@pytest.mark.parametrize(('label', 'columns'), [
+    ('label override file', 5), ('feature visibility file', 5), ('filter list file', 3),
+    ('qualifier priority file', 2), ('default colors file', 2), ('color table', 5),
+])
+def test_a_styling_table_row_with_extra_cells_names_its_row_and_column_count(label, columns):
+    with pytest.raises(ParseError) as caught:
+        read_literal_table(
+            table_text_stream(['ok\n', '\t'.join(['cell'] * (columns + 1)) + '\n']),
+            names=[f'c{index}' for index in range(columns)], label=label, filepath='PRIVATE_PATH_SENTINEL',
+        )
+    result = serialize_web_error(caught.value, operation='generate', stage='render')
+    assert result['code'] == 'TABLE_INVALID'
+    assert result['context'] == {'row': 2, 'columnCount': columns}
+    assert 'PRIVATE_' not in json.dumps(result)
+
+
+@pytest.mark.parametrize(
+    ('reader', 'text', 'missing'),
+    [
+        ('feature visibility', '*\tCDS\tproduct\tkinase\tshow\n*\tCDS\n', "['qualifier', 'value', 'action']"),
+        ('color table', 'CDS\tproduct\tx\t#ff0000\tcap\nCDS\tproduct\t\t#00ff00\n', "['value']"),
+    ],
+)
+def test_a_styling_table_row_with_an_empty_required_cell_names_its_row(reader, text, missing, tmp_path):
+    from gbdraw.features.visibility import read_feature_visibility_file
+    from gbdraw.io.colors import read_color_table
+
+    path = tmp_path / 'PRIVATE_PATH_SENTINEL.tsv'
+    path.write_text(text, encoding='utf-8')
+    read = {'feature visibility': read_feature_visibility_file, 'color table': read_color_table}[reader]
+    with pytest.raises(ValidationError) as caught:
+        read(str(path))
+    assert str(caught.value) == f"Missing values in '{path}' at line 2. Missing columns: {missing}."
+    result = serialize_web_error(caught.value, operation='generate', stage='request-validation')
+    assert result['code'] == 'TABLE_INVALID'
+    assert result['context'] == {'reason': 'REQUIRED', 'row': 2}
+    assert 'PRIVATE_' not in json.dumps(result)
+
+
+def test_unknown_and_unmapped_validation_are_distinct_and_private(helpers, monkeypatch, capsys):
     sentinel = 'PRIVATE_SENTINEL' * 5000
     error = RuntimeError('unknown extension ' + sentinel)
     error.__cause__ = RuntimeError(sentinel)
@@ -118,8 +168,8 @@ def test_unknown_and_unmapped_validation_are_distinct_and_private(helpers, capsy
         print(sentinel)
         logging.error(sentinel)
         raise error
-    helpers['_WEB_JSON_HELPERS']['evaluate_rules_json'] = (fail, 'evaluateRules')
-    result = json.loads(helpers['call_web_json_helper']('evaluate_rules_json'))
+    monkeypatch.setitem(helpers['_WEB_JSON_HELPERS'], 'evaluate_catalog_rules_json', (fail, 'evaluateCatalogRules'))
+    result = json.loads(helpers['call_web_json_helper']('evaluate_catalog_rules_json'))
     assert result['error']['code'] == 'UNKNOWN'
     assert sentinel not in json.dumps(result)
     assert capsys.readouterr() == ('', '')
@@ -138,7 +188,7 @@ def test_visibility_syntax_cause_and_missing_position_remain_native():
     result = serialize_web_error(caught.value, operation='generate', stage='render')
     assert result['code'] == 'REGEX_SYNTAX'
     assert result['context']['row'] == 1
-    unknown_position = serialize_web_error(re.error('synthetic private reason'), operation='evaluateRules', stage='helper')
+    unknown_position = serialize_web_error(re.error('synthetic private reason'), operation='evaluateCatalogRules', stage='helper')
     assert 'position' not in unknown_position['context']
     assert unknown_position['context']['reason'] == 'SYNTAX_ERROR'
 
@@ -310,7 +360,7 @@ def test_a_genbank_slot_file_without_records_says_what_it_looks_like(helpers, tm
 def test_a_memory_error_is_the_memory_refusal_by_its_class_raised_or_as_a_cause(stage):
     # PD-OI-125 (OV-3027): the SVG writer raised ExportError from the MemoryError of a large figure; it was a RENDER_FAILED
     # ("fails the same way"). The class decides, anywhere in the explicit cause chain that the adapter reads (the
-    # first 8 links, error_adapter._chain), never the message.
+    # first 8 links, gbdraw.exceptions.explicit_causes), never the message.
     wrapped = ExportError('Failed to generate SVG: PRIVATE_SENTINEL')
     wrapped.__cause__ = MemoryError('PRIVATE_SENTINEL')
     twice = ValueError('PRIVATE_SENTINEL')
@@ -321,3 +371,11 @@ def test_a_memory_error_is_the_memory_refusal_by_its_class_raised_or_as_a_cause(
         assert result == {'code': 'OUT_OF_MEMORY', 'operation': 'generate', 'stage': stage, 'context': {}}
     # A message that names memory is not a MemoryError.
     assert serialize_web_error(ExportError('MemoryError'), operation='generate', stage='render')['code'] == 'RENDER_FAILED'
+
+
+def test_every_web_json_helper_tags_an_operation_the_error_boundary_keeps(helpers):
+    """Each Python helper the Worker calls names its failures by an operation that `serialize_web_error` keeps;
+    any other tag reaches the page as `unknown`."""
+    tags = {name: operation for name, (_, operation) in helpers['_WEB_JSON_HELPERS'].items()}
+    assert {name: tag for name, tag in tags.items() if tag not in OPERATIONS} == {}
+    assert tags['synthesize_catalog_color_rules_json'] == 'synthesizeColorRules'

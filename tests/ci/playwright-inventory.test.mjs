@@ -9,8 +9,10 @@ import { casesPerFileOf, planShards, readMeasurements } from '../../tools/balanc
 
 const require = createRequire(import.meta.url);
 const cli = require.resolve('@playwright/test/cli');
+// Listed as the CI impact job lists them: without the files kept in Releases.
+const withoutReleaseFiles = require.resolve('./without-release-files.cjs');
 const list = (...args) => {
-  const result = spawnSync(process.execPath, [cli, ...args, '--list', '--reporter=json'], {
+  const result = spawnSync(process.execPath, ['--require', withoutReleaseFiles, cli, ...args, '--list', '--reporter=json'], {
     encoding: 'utf8', maxBuffer: 16 * 1024 * 1024
   });
   assert.equal(result.status, 0, result.stderr || result.stdout);

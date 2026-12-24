@@ -543,6 +543,8 @@ const HELPER_FILE_NAMES = Object.freeze({
   source: 'source.bin',
   gff: 'source.gff',
   fasta: 'source.fasta',
+  previous: 'previous.bin',
+  next: 'next.bin',
   pairs: 'pairs.json',
   visibility: 'feature-visibility.tsv',
   featureOverrides: 'feature-overrides.tsv',
@@ -664,7 +666,7 @@ const stageHelperFiles = async (pyodide, workspace, files, allowedRoles) => {
 // A helper reads each file where the Worker staged it, under its role's name
 // (`HELPER_FILE_NAMES`). A refusal that names that file (a gzip input over its
 // cap, PD-OI-116) names the file the user chose instead, the helper file's
-// `name`, as Generate's refusal names its resource's (gbdraw/web_support/request_render.py).
+// `name`, as Generate's refusal names its resource's (gbdraw/io/filenames.py, given_input_names).
 export const nameStagedHelperInput = (error, files) => {
   const staged = error?.context?.inputName;
   if (typeof staged !== 'string' || !Object.values(HELPER_FILE_NAMES).includes(staged)) return error;
@@ -915,24 +917,43 @@ const HELPER_OPERATION_SPECS = Object.freeze({
       ]
     )
   },
-  [DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES]: {
-    keys: ['features', 'rules', 'kind'],
+  // The color, visibility or label rules a row of the committed request matches, by identity (DESIGN E6 5.2): Python
+  // reads every source feature of the drawn records, drawn or not, from the request the shown Result was made from;
+  // label rules read the label texts the page shows, by identity. Without a request (a Result without one) nothing is
+  // staged: Python reads the rules over the Result's stored rows, as stored, or over no rows when it has none.
+  [DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES]: {
+    keys: ['canonicalRequest', 'storedRows', 'rules', 'kind', 'labels'],
     fileRoles: [],
-    run: (pyodide, payload) => callJsonHelper(pyodide, 'evaluate_rules_json', [
-      jsonArgument(payload.features, []), jsonArgument(payload.rules, []), String(payload.kind || 'color')
-    ])
+    run: async (pyodide, payload, _paths, _operation, workspace) => callJsonHelper(
+      pyodide, 'evaluate_catalog_rules_json', [
+        jsonArgument(payload.canonicalRequest, null),
+        payload.canonicalRequest === null ? '{}'
+          : jsonArgument(await prepareCanonicalResources(pyodide, `${workspace}/request`, payload), {}),
+        `${workspace}/output`,
+        jsonArgument(payload.rules, []),
+        String(payload.kind || ''),
+        payload.kind === 'label' ? jsonArgument(payload.labels, []) : 'null',
+        jsonArgument(payload.storedRows, null),
+        payload.canonicalRequest === null ? '{}' : jsonArgument(buildPreparedResourceIdentityMap(payload.resourceManifest), {})
+      ]
+    )
   },
-  // The qualifiers the candidate conditions of a color edit read (D5): the page sends the synthesis those only.
-  [DIAGRAM_HELPER_OPERATIONS.SYNTHESIS_QUALIFIERS]: {
-    keys: ['request'],
-    fileRoles: [],
-    run: (pyodide, payload) => callJsonHelper(pyodide, 'synthesis_qualifiers_json', [jsonArgument(payload.request, null)])
-  },
-  // The rules of a group color edit (OV-244): Python writes them over the whole catalog.
+  // The rules of a color edit (OV-244), by identity: Python writes them over the rows of the committed request, or
+  // over the stored rows of a Result without one (nothing staged).
   [DIAGRAM_HELPER_OPERATIONS.SYNTHESIZE_COLOR_RULES]: {
-    keys: ['request'],
+    keys: ['canonicalRequest', 'storedRows', 'edit'],
     fileRoles: [],
-    run: (pyodide, payload) => callJsonHelper(pyodide, 'synthesize_color_rules_json', [jsonArgument(payload.request, null)])
+    run: async (pyodide, payload, _paths, _operation, workspace) => callJsonHelper(
+      pyodide, 'synthesize_catalog_color_rules_json', [
+        jsonArgument(payload.canonicalRequest, null),
+        payload.canonicalRequest === null ? '{}'
+          : jsonArgument(await prepareCanonicalResources(pyodide, `${workspace}/request`, payload), {}),
+        `${workspace}/output`,
+        jsonArgument(payload.edit, null),
+        jsonArgument(payload.storedRows, null),
+        payload.canonicalRequest === null ? '{}' : jsonArgument(buildPreparedResourceIdentityMap(payload.resourceManifest), {})
+      ]
+    )
   },
   // One row of the label fit dialog for a figure drawn with crossing leaders:
   // Python searches it on the figure it kept (OD-F14); nothing here places labels.
@@ -1411,6 +1432,21 @@ const HELPER_OPERATION_SPECS = Object.freeze({
       pyodide,
       'hydrate_protein_losat_tsv_json',
       [jsonArgument(payload.entry, {}), jsonArgument(payload.identityManifest, {})]
+    )
+  },
+  // The feature IDs each record of a card's file then keeps in the record that continues it in the card's file now
+  // (OV-4034): the files of each, in the order their record source kinds read them, and the records by place.
+  [DIAGRAM_HELPER_OPERATIONS.CONTINUED_FEATURE_IDS]: {
+    keys: ['files', 'previousKind', 'nextKind', 'pairs'],
+    fileRoles: ['previous[]', 'next[]'],
+    run: (pyodide, payload, paths, operation) => callJsonHelper(
+      pyodide, 'continued_feature_ids_json', [
+        String(payload.previousKind),
+        jsonArgument(requireHelperFiles(paths, 'previous', operation), []),
+        String(payload.nextKind),
+        jsonArgument(requireHelperFiles(paths, 'next', operation), []),
+        jsonArgument(payload.pairs, [])
+      ]
     )
   },
   [DIAGRAM_HELPER_OPERATIONS.LIST_SEQUENCE_RECORDS]: {
@@ -1958,6 +1994,16 @@ export const cancelDrainReply = (id) => {
   return error === null ? { type: 'cancel', id, ok: true } : { type: 'cancel', id, ok: true, error };
 };
 
+// The step after each message, once its reply is posted: Python collects what
+// the request left and freezes the rest, so the collections inside the next
+// request walk only that request's objects (gbdraw/web_support/worker_heap.py).
+// It never runs inside initializeRuntime, so a memory snapshot holds no frozen
+// objects. Its errors, like the step's, go nowhere: the queue drops them, as it
+// drops the step's own when a message comes before the runtime has booted.
+const settleHeap = () => {
+  callJsonHelper(runtime.pyodide, 'settle_web_worker_heap', []);
+};
+
 // The drain after a Cancel, once the operation in flight has ended: the
 // interrupt and then Python's cancel flag are cleared, so the next request
 // runs; the page sends none before this answer.
@@ -1988,4 +2034,5 @@ self.onmessage = (event) => {
     return;
   }
   enqueue(() => handleWorkerMessage(data));
+  enqueue(settleHeap);
 };

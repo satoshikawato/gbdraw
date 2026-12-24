@@ -5,28 +5,16 @@ import { DiagramGenerationCanceledError } from '../../gbdraw/web/js/services/dia
 import { createRulePreparation } from '../../gbdraw/web/js/app/rule-matching.js';
 import { ruleMatchesFeature } from '../../gbdraw/web/js/services/rule-matchers.js';
 import { withDrawings } from './helpers/drawing-state.mjs';
-import { evaluatePython } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, ownCommittedRequest } from './helpers/python-evaluator.mjs';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
 
-const nativeEvaluate = async payload => {
-  const response = await evaluatePython(`
-import json
-from gbdraw.web_support.rule_matching import evaluate_rules_json
-from gbdraw.web_support.error_adapter import serialize_web_error,private_web_execution
-p=payload
-try:
-    with private_web_execution():
-        result={'result':json.loads(evaluate_rules_json(json.dumps(p['features']),json.dumps(p['rules']),p['kind']))}
-except Exception as e:
-    result={'error':serialize_web_error(e,operation='evaluateRules',stage='rule-validation')}
-`, payload);
-  if (response.error) throw response.error;
-  return response.result;
-};
 const rule = (val = 'NADH') => ({ feat: 'CDS', qual: 'product', val, color: '#f01234', cap: '' });
-const setup = ({ features = [{ type: 'CDS', svg_id: 'one', qualifiers: { product: ['NADH'] } }], evaluate = nativeEvaluate } = {}) => {
+// Every catalog row has its identity: a record key and a biological feature ID.
+const rows = features => features.map(feature => Object.assign(feature, { record_key: 'r', biological_feature_id: feature.svg_id }));
+const setup = ({ features = [{ type: 'CDS', svg_id: 'one', qualifiers: { product: ['NADH'] } }], evaluate = null, val = 'NADH' } = {}) => {
+  rows(features);
   const state = {
-    manualSpecificRules: [rule()], extractedFeatures: { value: features },
+    manualSpecificRules: [rule(val)], extractedFeatures: { value: features },
     featureColorOverrides: {}, errorLog: { value: null },
     results: { value: [{ name: 'figure', content: '<svg>accepted</svg>' }] },
     svgResultIdentity: { value: 'accepted' }, mode: { value: 'circular' },
@@ -36,10 +24,16 @@ const setup = ({ features = [{ type: 'CDS', svg_id: 'one', qualifiers: { product
     selectedResultIndex: { value: 0 }, labelReflowProcessing: { value: false },
     biologicalFeatures: { value: [] }, svgContent: { value: null }
   };
-  const calls = [], history = [];
+  const calls = [], sent = [], history = [];
   let available = true;
   let finalize = async () => {};
-  const preparation = createRulePreparation({ state: withDrawings(state), evaluate: payload => { calls.push(payload.kind); return evaluate(payload); } });
+  const native = catalogRulesOver(() => state.extractedFeatures.value, { webErrors: true });
+  const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(state),
+    evaluate: payload => {
+      calls.push(payload.kind);
+      sent.push(payload.rules.map((r) => r.val));
+      return evaluate ? evaluate(payload, native) : native(payload);
+    } });
   const transact = async (label, commit) => {
     const before = JSON.stringify(state.manualSpecificRules);
     await commit();
@@ -59,7 +53,7 @@ const setup = ({ features = [{ type: 'CDS', svg_id: 'one', qualifiers: { product
   });
   const row = state.manualSpecificRules[0];
   const stable = () => ({ canonical: JSON.stringify(state.manualSpecificRules), result: state.results.value, history: history.length });
-  return { state, row, actions, preparation, calls, history, stable, setAvailable: value => { available = value; }, setFinalize: fn => { finalize = fn; } };
+  return { state, row, actions, preparation, calls, sent, history, stable, setAvailable: value => { available = value; }, setFinalize: fn => { finalize = fn; } };
 };
 
 for (const features of [[], [{ type: 'tRNA', svg_id: 'other', qualifiers: { product: ['unrelated'] } }]]) {
@@ -81,6 +75,7 @@ for (const features of [[], [{ type: 'tRNA', svg_id: 'other', qualifiers: { prod
     assert.equal(s.actions.specificRulePatternDraft(s.row), null);
     assert.deepEqual(s.stable(), before);
     assert.deepEqual(s.calls, ['color', 'color'], 'uncaptioned rules send no caption request (OV-238)');
+    assert.deepEqual(s.sent, [['😀PRIVATE_PATTERN_SENTINEL['], ['😀PRIVATE_PATTERN_SENTINEL[']]);
   });
 }
 
@@ -90,7 +85,7 @@ for (const failure of [
 ]) {
   test(`${failure.stage} failure remains a correctable draft and Retry commits exactly once`, async () => {
     let fail = true;
-    const s = setup({ evaluate: payload => fail ? Promise.reject({ ...failure, message: 'PRIVATE_EXCEPTION_SENTINEL', pattern: 'PRIVATE_PATTERN_SENTINEL' }) : nativeEvaluate(payload) });
+    const s = setup({ evaluate: (payload, native) => fail ? Promise.reject({ ...failure, message: 'PRIVATE_EXCEPTION_SENTINEL', pattern: 'PRIVATE_PATTERN_SENTINEL' }) : native(payload) });
     const before = s.stable();
     assert.equal(await s.actions.setSpecificRuleField(0, 'val', '(?P<enzyme>NADH)'), false);
     assert.deepEqual(s.stable(), before);
@@ -107,6 +102,7 @@ for (const failure of [
     assert.notEqual(s.stable().result, before.result);
     assert.equal(s.history.length, 1);
     assert.deepEqual(s.calls, ['color', 'color', 'color']);
+    assert.deepEqual(s.sent, [['(?P<enzyme>NADH)'], ['(?P<enzyme>NADH)'], ['(?P<enzyme>NADH)']]);
   });
 }
 
@@ -128,12 +124,12 @@ const hold = () => {
   let release, entered;
   const ready = new Promise(resolve => { entered = resolve; });
   let held = true;
-  const evaluate = async payload => {
+  const evaluate = async (payload, native) => {
     if (held) {
       held = false;
       await new Promise(resolve => { release = resolve; entered(); });
     }
-    return nativeEvaluate(payload);
+    return native(payload);
   };
   return { evaluate, ready, release: () => release() };
 };
@@ -177,7 +173,7 @@ for (const change of ['catalog', 'Result']) {
     const gate = hold(); const s = setup({ evaluate: gate.evaluate });
     const pending = s.actions.setSpecificRuleField(0, 'val', '(?i)NADH');
     await gate.ready;
-    if (change === 'catalog') s.state.extractedFeatures.value = [{ type: 'CDS', svg_id: 'two', qualifiers: { product: ['nadh'] } }];
+    if (change === 'catalog') s.state.extractedFeatures.value = rows([{ type: 'CDS', svg_id: 'two', qualifiers: { product: ['nadh'] } }]);
     if (change === 'Result') s.state.svgResultIdentity.value = 'replaced';
     gate.release();
     assert.equal(await pending, true);
@@ -236,7 +232,9 @@ test('25,000 features use the existing single matching evaluation, cached retry 
   const start = performance.now();
   await s.actions.setSpecificRuleField(0, 'val', '(?P<enzyme>NADH)');
   assert.equal(s.history.length, 1);
-  assert.deepEqual(s.calls, ['color']);
+  // The table starts unprepared (the state after a Session Load). A pattern edit reads no rule match before it builds, so the
+  // write evaluates only the new pattern, once over the 25,000 features.
+  assert.deepEqual(s.sent, [['(?P<enzyme>NADH)']]);
   assert.equal(features.filter(f => ruleMatchesFeature(f, s.state.manualSpecificRules[0])).length, 12500);
   assert.equal(s.preparation.prepare(), true);
   const row = s.state.manualSpecificRules[0];
@@ -246,6 +244,66 @@ test('25,000 features use the existing single matching evaluation, cached retry 
   console.log(JSON.stringify({ featureCount: features.length, preparationMs: performance.now() - start, matchingCalls: 1, captionCalls: 0, history: s.history.length }));
 });
 
+
+// A Session Load installs its rule table unchecked, so it can hold a pattern Python rejects (written by hand, or by a Python
+// that accepted it). Writes whose build reads no rule match prepare nothing of the old table: the fix, Remove and Clear each
+// commit, so the table can be repaired.
+for (const [name, write, after] of [
+  ['the pattern fix', (s) => s.actions.setSpecificRuleField(0, 'val', 'NADH'), [['NADH']]],
+  ['Remove row', (s) => s.actions.removeSpecificRule(0), []],
+  ['Clear all', (s) => s.actions.clearAllSpecificRules(), []]
+]) {
+  test(`${name} commits once on a loaded table whose pattern Python rejects`, async () => {
+    const s = setup({ val: 'NADH[' });
+    await write(s);
+    assert.deepEqual(s.state.manualSpecificRules.map((row) => [row.val]), after);
+    assert.equal(s.history.length, 1);
+    assert.equal(s.state.errorLog.value, null);
+    assert.deepEqual(s.sent, after.length ? [['NADH']] : [], 'the rejected pattern is never sent');
+    if (after.length) assert.equal(s.actions.specificRulePatternDraft(s.state.manualSpecificRules[0]), null, 'no error of the old pattern');
+  });
+}
+
+test('a build that reads the Legend rows of a loaded table whose pattern Python rejects writes nothing', async () => {
+  const s = setup({ val: 'NADH[' });
+  let builds = 0, afterRead = 0;
+  const write = s.actions.commitSpecificRules((current, _revise, _drawn, legendRows) => {
+    builds += 1;
+    legendRows();
+    afterRead += 1;
+    return [...current, rule('other')];
+  });
+  await assert.rejects(write, (error) => error.code === 'REGEX_SYNTAX');
+  assert.equal(builds, 1, 'the refused preparation leaves no second build');
+  assert.equal(afterRead, 0, 'the build stops at its read of unknown matches');
+  assert.deepEqual(s.state.manualSpecificRules.map((row) => row.val), ['NADH[']);
+  assert.equal(s.history.length, 0);
+  assert.deepEqual(s.sent, [['NADH[']]);
+});
+
+test('the first build that reads the Legend rows right after a Load stops at its read, and one preparation evaluates the table once', async () => {
+  const s = setup();
+  let builds = 0, afterRead = 0;
+  await s.actions.commitSpecificRules((current, _revise, _drawn, legendRows) => {
+    builds += 1;
+    legendRows();
+    afterRead += 1;
+    return [...current, rule('other')];
+  });
+  assert.equal(builds, 2, 'one build stopped at its read, one rebuilt on the prepared matches');
+  assert.equal(afterRead, 1, 'only the rebuild runs past the read');
+  assert.deepEqual(s.state.manualSpecificRules.map((row) => row.val), ['NADH', 'other']);
+  assert.equal(s.history.length, 1);
+  assert.deepEqual(s.sent, [['NADH'], ['other']], 'the loaded table once, then only the new rule');
+});
+
+test('Clear all right after a Load sends no evaluation', async () => {
+  const s = setup();
+  await s.actions.clearAllSpecificRules();
+  assert.deepEqual(s.state.manualSpecificRules, []);
+  assert.equal(s.history.length, 1);
+  assert.deepEqual(s.sent, []);
+});
 
 test('a committed edit finishing History cannot erase a later field draft', async () => {
   const s = setup();

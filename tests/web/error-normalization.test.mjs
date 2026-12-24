@@ -188,20 +188,24 @@ assert.equal(renderError.operation, 'generate');
 assert.deepEqual(roundtrip(renderError).context, renderError.context);
 assert.deepEqual(normalizeGenerationResponse({ error: roundtrip(renderError) }).results.error.context, renderError.context);
 for (const kind of ['color', 'label']) {
-  for (const features of [[], [{ type: 'CDS', qualifiers: { product: ['unrelated'] }, selector: {}, record: 'private' }]]) {
+  // The rule match over a committed request of one record, without or with a CDS the rule reads (E6).
+  for (const withFeature of [false, true]) {
     const rule = kind === 'color' ? { feat: 'CDS', qual: 'product', val: pattern }
       : { recordId: '*', featureType: 'CDS', qualifier: 'product', valueRegex: pattern };
-    const args = [JSON.stringify(features), JSON.stringify([rule]), kind];
+    const args = [JSON.stringify([rule]), kind, kind === 'label' ? '[]' : 'null', 'null'];
     let destroys = 0;
-    const proxy = (_helperName, ...arguments_) => JSON.stringify(invoke({ helper: _helperName, args: arguments_ }));
+    const proxy = (helperName, ...arguments_) => {
+      assert.equal(helperName, 'evaluate_catalog_rules_json');
+      return JSON.stringify(invoke({ catalogRules: { withFeature, args: arguments_ } }));
+    };
     proxy.destroy = () => { destroys += 1; throw new Error(sentinel); };
     assert.throws(() => callJsonHelper({ globals: { get: (name) => {
       assert.equal(name, 'call_web_json_helper'); return proxy;
-    } } }, 'evaluate_rules_json', args), (error) => {
+    } } }, 'evaluate_catalog_rules_json', args), (error) => {
       const model = roundtrip(error);
       assert.equal(model.code, 'REGEX_SYNTAX');
       assert.equal(model.stage, 'rule-validation');
-      assert.equal(model.operation, 'evaluateRules');
+      assert.equal(model.operation, 'evaluateCatalogRules');
       assert.equal(model.context.position, 1);
       if (kind === 'label') assert.equal(model.context.row, 1);
       assert.deepEqual(model.secondary, [{ code: 'CLEANUP_FAILED', stage: 'cleanup' }]);
@@ -213,7 +217,7 @@ for (const kind of ['color', 'label']) {
 }
 const cleanupOnlyProxy = () => '{}';
 cleanupOnlyProxy.destroy = () => { throw new Error(sentinel); };
-assert.throws(() => callJsonHelper({ globals: { get: () => cleanupOnlyProxy } }, 'evaluate_rules_json', []),
+assert.throws(() => callJsonHelper({ globals: { get: () => cleanupOnlyProxy } }, 'evaluate_catalog_rules_json', []),
   (error) => error.code === 'CLEANUP_FAILED' && error.stage === 'cleanup');
 const primary = { ...source, secondary: [] };
 assert.equal(resolveGenerationCleanupOutcome({ result: { error: primary }, destroyError: new Error(sentinel) }).error, primary);
@@ -261,8 +265,8 @@ assert.doesNotMatch(JSON.stringify(annotationModel), /PRIVATE_/);
 const { runDiagramHelperOperation } = await import('../../gbdraw/web/js/services/diagram-generation.js');
 await assert.rejects(runDiagramHelperOperation('PRIVATE_OPERATION'), error =>
   error.code === 'HELPER_PROTOCOL' && error.stage === 'request-validation' && !JSON.stringify(error).includes('PRIVATE_'));
-await assert.rejects(runDiagramHelperOperation('evaluateRules', []), error =>
-  error.code === 'HELPER_PROTOCOL' && error.operation === 'evaluateRules');
+await assert.rejects(runDiagramHelperOperation('checkExportLimit', []), error =>
+  error.code === 'HELPER_PROTOCOL' && error.operation === 'checkExportLimit');
 
 assert.equal(serializeError(null, { operation: 'generate', stage: 'render' }).code, 'UNKNOWN');
 // Keep independent Python and JS finite domains aligned without importing the
@@ -561,8 +565,8 @@ test('summary shows Sequence, Line, Track row, Depth series, band and setting lo
   for (const [source, pattern] of [
     [diagnosticError('INPUT_REQUIRED', { inputOrdinal: 2 }), /^Supply GenBank input or matching GFF3 and FASTA inputs\. Sequence 2\.$/],
     [diagnosticError('COMPARISON_INPUT', { inputOrdinal: 1, reason: 'REQUIRED' }), / Comparison sequence 1\. Supply the required value\.$/],
-    [diagnosticError('DECORATION_CONTINUITY', { inputOrdinal: 3, field: 'scale', reason: 'DECORATION_TARGET' }), / Result 3\. Field: scale\./],
-    [diagnosticError('TABLE_INVALID', { row: 3, field: 'color', reason: 'COLOR' }), /^The table is invalid\. Line 3\. Field: color\. Use none/],
+    [diagnosticError('DECORATION_CONTINUITY', { inputOrdinal: 3, field: 'scale', reason: 'DECORATION_TARGET' }), / Result 3\. Field: Show Coordinate Scale\./],
+    [diagnosticError('TABLE_INVALID', { row: 3, field: 'color', reason: 'COLOR' }), /^The table is invalid\. Line 3\. Field: Color\. Use none/],
     [{ code: 'COMPARISON_INPUT', context: { reason: 'NONNEGATIVE_INTEGER', row: 4, column: 7 } }, / Line 4\. Column 7\. Use an integer of zero or greater\.$/],
     [{ code: 'TRACK_LAYOUT', context: { reason: 'CANNOT_FIT', slotIndex: 1, innerPx: 181, outerPx: 209 } },
       /^A circular track does not fit\. Track row 2\. Move the track.*the other side of the Axis\. Available band: 181–209 px\.$/],
@@ -950,7 +954,7 @@ const producerSummary = (code, context = {}) => normalizeUserFacingError({ code,
 
 test('a region wholly beyond the record keeps the region correction (CI-01)', () => {
   assert.equal(producerSummary('REGION_INVALID', { field: 'region', reason: 'RECORD_BOUNDS' }),
-    'The region is invalid. Field: region. Keep the region within the record length.');
+    'The region is invalid. Field: Region. Keep the region within the record length.');
 });
 
 test('a BLAST table error names its locator and correction, not the sequence-file sentence (CI-04)', () => {
@@ -964,11 +968,37 @@ test('a BLAST table error names its locator and correction, not the sequence-fil
 });
 
 test('a comparison error names its record pair as the comparison panel does (CI-04)', () => {
-  assert.equal(producerSummary('COMPARISON_INPUT', { reason: 'FINITE', row: 2, column: 11, queryRecordIndex: 0, subjectRecordIndex: 1 }),
+  assert.equal(producerSummary('COMPARISON_INPUT', { reason: 'FINITE', row: 2, column: 11, queryCard: 0, subjectCard: 1 }),
     'The comparison input is invalid. Pair: #1 to #2. Line 2. Column 11. Use a finite number.');
   // The locator is bounded like the other indexes and needs both endpoints.
-  assert.doesNotMatch(producerSummary('COMPARISON_INPUT', { reason: 'FINITE', queryRecordIndex: 0 }), /Pair/);
-  assert.doesNotMatch(producerSummary('COMPARISON_INPUT', { reason: 'FINITE', queryRecordIndex: -1, subjectRecordIndex: 1.5 }), /Pair/);
+  assert.doesNotMatch(producerSummary('COMPARISON_INPUT', { reason: 'FINITE', queryCard: 0 }), /Pair/);
+  assert.doesNotMatch(producerSummary('COMPARISON_INPUT', { reason: 'FINITE', queryCard: -1, subjectCard: 1.5 }), /Pair/);
+});
+
+test('a comparison error names each record by its card, and a window by its number (OV-4225, OV-4172)', () => {
+  // Cards a, b, c with a off: the producer's card places, as the badges number them.
+  assert.match(producerSummary('COMPARISON_INPUT', { reason: 'BLAST_TSV_REQUIRED', queryRecordIndex: 0, subjectRecordIndex: 1,
+    queryCard: 1, subjectCard: 2 }), /Pair: #2 to #3\./);
+  // Request indexes are units of the run: the run's units name their cards. Card a draws windows 1 and 2 (units 0
+  // and 1), card b is unit 2 and card c unit 3.
+  const unitSides = (unit) => [{ card: 0, window: 1 }, { card: 0, window: 2 }, { card: 1, window: null },
+    { card: 2, window: null }][unit] ?? null;
+  const mapped = (context) => normalizeUserFacingError({ code: 'COMPARISON_INPUT', stage: 'helper', context }, { unitSides });
+  const between = mapped({ reason: 'RECORD_ID', column: 1, queryRecordIndex: 2, subjectRecordIndex: 3 });
+  assert.match(between.summary, /Pair: #2 to #3\./);
+  assert.deepEqual([between.context.queryRecordIndex, between.context.queryCard, between.context.subjectCard], [2, 1, 2]);
+  assert.match(mapped({ reason: 'RECORD_ID', column: 1, queryRecordIndex: 1, subjectRecordIndex: 2 }).summary,
+    /Pair: #1 window 2 to #2\./);
+  // The producer's own card places win over the mapping.
+  assert.match(mapped({ reason: 'FINITE', queryRecordIndex: 2, subjectRecordIndex: 3, queryCard: 4, subjectCard: 5 }).summary,
+    /Pair: #5 to #6\./);
+  // A unit the run does not have, and request indexes with no units to read them (D-57): no pair, never a number
+  // from another list.
+  assert.doesNotMatch(mapped({ reason: 'FINITE', queryRecordIndex: 3, subjectRecordIndex: 4 }).summary, /Pair/);
+  assert.doesNotMatch(producerSummary('COMPARISON_INPUT', { reason: 'FINITE', queryRecordIndex: 0, subjectRecordIndex: 1 }), /Pair/);
+  const translated = normalizeUserFacingError({ code: 'COMPARISON_INPUT', context: { queryCard: 0, subjectCard: 2, queryWindow: 1 } });
+  assert.ok(translated.summaryParts.some((part) => part.text === 'Pair: #{query} to #{subject}.'
+    && typeof part.params?.query === 'object' && part.params.query.text === '{n} window {window}'));
 });
 
 test('an Upload pair without its BLAST TSV names the missing file (CI-06)', () => {
@@ -1005,7 +1035,7 @@ test('a FASTA-only refusal names the record and the letter Python found (PD-OI-0
 // TK-06: a Depth series with no file in any record names the series and offers
 // both recoveries, whether the request builder or the Generate check finds it.
 test('a Depth series without a file says to attach a TSV or remove the series (TK-06)', () => {
-  const expected = 'The depth input or settings are invalid. Depth series 2. Attach a Depth TSV to this series, or remove the series.';
+  const expected = 'The depth input or settings are invalid. Depth series 2. Attach a file to this numeric series, or remove the series.';
   assert.equal(producerSummary('DEPTH_INVALID', { reason: 'DEPTH_SERIES_SOURCE', seriesIndex: 1 }), expected);
   for (const message of [
     'Depth series #2 (logical track index 1) has no TSV source in any record.',
@@ -1079,10 +1109,27 @@ test('a field a user can type or choose is named by its control label', () => {
   for (const [field, label] of [
     ['collinear_merge_orientation', 'Merge orientation'], ['collinear_unit_mode', 'Unit mode'], ['collinear_anchor_mode', 'Anchor mode'],
     ['collinear_search_scope', 'Search between'], ['collinear_color_mode', 'Color mode'], ['overflow', 'Overflow behavior'],
-    ['layer', 'Annotation layer'], ['set_id', 'Annotation set'], ['anchor_slot', 'Enabled drawable anchor'], ['to_slot', 'Extend to'],
+    ['layer', 'Annotations'], ['set_id', 'Annotation set'], ['anchor_slot', 'Enabled drawable anchor'], ['to_slot', 'Extend to'],
     ['renderer', 'Renderer'], ['side', 'Track placement'], ['spacing', 'Spacing'], ['depth_min', 'Depth Min'], ['depth_max', 'Depth Max'],
     ['min_depth', 'Depth Min'], ['max_depth', 'Depth Max'], ['conservation_ring_gap', 'Ring Gap'],
     ['multi_record_min_radius_ratio', 'Min Radius Ratio'], ['multi_record_column_gap_ratio', 'Column Gap Ratio'],
     ['multi_record_row_gap_ratio', 'Row Gap Ratio']
   ]) assert.equal(labels({ code: 'INPUT_INVALID', stage: 'request-validation', context: { field, reason: 'FINITE' } }), label, field);
+});
+
+// Review r1 M3, L1, L2, L4: a series setting's refusal names its field and its series, a negative value under the
+// log scale names Log Scale, and a BED row speaks of BED.
+test('a numeric series refusal names the series setting, Log Scale and BED rows', () => {
+  for (const [field, label] of [['min_value', 'Min'], ['max_value', 'Max'], ['negativeColor', 'Negative color'], ['baseline', 'Baseline'],
+    ['format', 'Format'], ['agg', 'Window value'], ['style', 'Style'], ['unit', 'Unit']]) {
+    assert.match(producerSummary('INPUT_INVALID', { field, reason: 'FINITE', seriesIndex: 0 }), new RegExp(`Depth series 1\\. Field: ${label}\\. Use a finite number\\.$`), field);
+  }
+  assert.equal(producerSummary('INPUT_INVALID', { field: 'min_value', reason: 'ORDER', seriesIndex: 1 }),
+    'An input value is invalid. Depth series 2. Field: Min. The start or minimum must not exceed the end or maximum.');
+  assert.match(producerSummary('INPUT_INVALID', { field: 'format', reason: 'CHOICE', seriesIndex: 0 }), /Field: Format\. Choose one of the values this setting's menu offers\.$/);
+  assert.match(producerSummary('DEPTH_INVALID', { reason: 'LOG_SCALE_NEGATIVE', seriesIndex: 0 }), /Depth series 1\. Log Scale draws only values of 0 or more\. Turn off Log Scale/);
+  assert.match(producerSummary('INPUT_INVALID', { field: 'min_value', reason: 'LOG_SCALE_NEGATIVE', seriesIndex: 0 }), /Field: Min\. Log Scale draws only values/);
+  const bed = producerSummary('DEPTH_INVALID', { reason: 'BED_INTERVAL', seriesIndex: 0 });
+  assert.match(bed, /A BED row is a reference, a 0-based start of 0 or more and an end greater than its start/);
+  assert.doesNotMatch(bed, /bedGraph|samtools/);
 });

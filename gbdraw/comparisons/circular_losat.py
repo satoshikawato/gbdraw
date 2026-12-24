@@ -25,7 +25,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import logging
-import os
 import re
 from typing import Any, Callable, Hashable, Iterable, Mapping, Sequence
 
@@ -57,6 +56,7 @@ from gbdraw.comparisons.losat_runtime import (
 from gbdraw.core.record_metadata import _read_coord_map, _record_source_start
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.comparison_sequences import ComparisonGenome, comparison_file_stem
+from gbdraw.io.filenames import given_file_name
 from gbdraw.io.genome import read_sequence_file_records, record_sequence_text, source_genome_length
 
 logger = logging.getLogger(__name__)
@@ -67,10 +67,10 @@ _OUTFMT6_COLUMNS = 12
 _DEFAULT_GENCODE = 1
 
 
-def ring_losat_filename(source_path: str, program: str) -> str:
-    """Raw TSV name of one ring, as the Web names it."""
+def ring_losat_filename(source_name: str, program: str) -> str:
+    """Raw TSV name of one ring, as the Web names it, from the name of its genome's first file."""
 
-    stem = comparison_file_stem(str(source_path)) or "comparison"
+    stem = comparison_file_stem(source_name) or "comparison"
     cleaned = re.sub(r"[^\w.-]+", "_", f"{stem}.circular_conservation.{program}.tsv")
     return cleaned.strip("_") or "gbdraw_session"
 
@@ -112,7 +112,7 @@ def comparison_query_fasta(comparison: ComparisonGenome, *, ordinal: int) -> str
     if not comparison.records:
         raise ValidationError(
             f"Comparison genome #{ordinal} "
-            f"({', '.join(os.path.basename(file.path) for file in comparison.files)}) has no sequence record.",
+            f"({', '.join(file.name for file in comparison.files)}) has no sequence record.",
             diagnostic={
                 "code": "INPUT_UNREADABLE",
                 "reason": "SEQUENCE_MISSING",
@@ -155,6 +155,7 @@ def ring_subject_sources(
     sources: Iterable[RecordInputSource],
     *,
     file_records: Callable[[GenBankInputSource | FastaInputSource], Sequence[SeqRecord]],
+    file_names: Mapping[str, str],
 ) -> tuple[RingSubjectSource, ...]:
     """The sources of the ring subject database, in request order (Owner D-25): the reference genome.
 
@@ -167,7 +168,8 @@ def ring_subject_sources(
     does not name: the GFF3 parse keeps only named entries, so the FASTA file is
     read again, and that read is its genome length too (the FASTA file is the
     source here, as its key says). An in-memory record (Python API) is its own
-    source, as given.
+    source, as given. Each file is named by the name a request's ``file_names``
+    give it (:func:`given_file_name`), as the input summary names it.
     """
 
     seen: set[Hashable] = set()
@@ -183,16 +185,16 @@ def ring_subject_sources(
         seen.add(key)
         if isinstance(source, GenBankInputSource):
             records = tuple(file_records(source))
-            genome = ring_genome_file(os.path.basename(str(source.path)), "genbank", (str(source.path),), records)
+            genome = ring_genome_file(given_file_name(file_names, source.path), "genbank", (str(source.path),), records)
         elif isinstance(source, FastaInputSource):
             records = tuple(file_records(source))
             genome = ring_genome_file(
-                os.path.basename(str(source.fasta_path)), "fasta", (str(source.fasta_path),), records
+                given_file_name(file_names, source.fasta_path), "fasta", (str(source.fasta_path),), records
             )
         elif isinstance(source, GffFastaInputSource):
             records = tuple(read_sequence_file_records(str(source.fasta_path), "fasta"))
             genome = ring_genome_file(
-                os.path.basename(str(source.gff_path)), "fasta", (str(source.fasta_path),), records
+                given_file_name(file_names, source.gff_path), "fasta", (str(source.fasta_path),), records
             )
         else:
             records = (source.record,)
@@ -207,17 +209,11 @@ def ring_subject_records(sources: Iterable[RingSubjectSource]) -> tuple[SeqRecor
     return tuple(record for source in sources for record in source.records)
 
 
-def comparison_genome_files(
-    comparison: ComparisonGenome, names: Sequence[str] | None = None
-) -> tuple[RingGenomeFile, ...]:
-    """The genome files of one ring's comparison genome, in the listed order; ``names`` names them (the Web stages
-    files under fixed names), else each file's base name."""
+def comparison_genome_files(comparison: ComparisonGenome) -> tuple[RingGenomeFile, ...]:
+    """The genome files of one ring's comparison genome, in the listed order, each named by the name it was given."""
 
     return tuple(
-        ring_genome_file(
-            names[index] if names is not None else os.path.basename(file.path), file.format, (file.path,), file.records
-        )
-        for index, file in enumerate(comparison.files)
+        ring_genome_file(file.name, file.format, (file.path,), file.records) for file in comparison.files
     )
 
 
@@ -481,7 +477,7 @@ def resolve_circular_conservation_losat(
             flow=CIRCULAR_CONSERVATION_FLOW,
         )
         # The raw TSV is named after the genome's first file.
-        filename = ring_losat_filename(comparison.path, search.program)
+        filename = ring_losat_filename(comparison.name, search.program)
         cached = cache.cached_entry(key)
         if cached is not None:
             text = str(cached["text"])
@@ -489,7 +485,7 @@ def resolve_circular_conservation_losat(
             logger.info(
                 "%s ring %d/%d (%s against %d record(s) of the reference file(s)).",
                 search.program.upper(), index + 1, len(comparison_files),
-                ", ".join(os.path.basename(file.path) for file in comparison.files), len(subject_ids),
+                ", ".join(file.name for file in comparison.files), len(subject_ids),
             )
             runtime_records: list[LosatRuntimeRecord] = []
             text = _validated_rows(

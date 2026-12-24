@@ -134,7 +134,7 @@ test('inherited Feature fill uses the existing scope dialog with atomic Undo and
     throw new Error('No visible inherited Feature with a shared legend item was found.');
   });
 
-  const featureRow = drawer.locator(`span[title="${target.location}"]`).locator('..');
+  const featureRow = drawer.locator(`span[data-cut-text]:text-is("${target.location}")`).locator('..');
   const listPicker = featureRow.locator('input[type="color"]');
   await expect(listPicker).toBeEnabled();
   await expect(listPicker).toHaveValue(target.color.toLowerCase());
@@ -254,7 +254,7 @@ const openSharedFeaturePopup = async (page) => {
     throw new Error('No visible Feature with a shared legend item was found.');
   });
 
-  const featureRow = drawer.locator(`span[title="${target.location}"]`).locator('..');
+  const featureRow = drawer.locator(`span[data-cut-text]:text-is("${target.location}")`).locator('..');
   await featureRow.getByRole('button', { name: 'Edit' }).click();
 
   const popup = page.locator('.feature-popup');

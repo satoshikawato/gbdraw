@@ -13,7 +13,7 @@ import test from 'node:test';
 import { diagnosticError, generationRecoveryGuidance, liveEditFailure, normalizeUserFacingError, operationErrorTitle, renderErrorText }
   from '../../gbdraw/web/js/utils/error-normalization.js';
 import { errorText } from '../../gbdraw/web/js/utils/error-text.js';
-import { SOURCE_LOCALE, setUiLocale, t, tm } from '../../gbdraw/web/js/utils/i18n.js';
+import { CONTEXT_SEPARATOR, SOURCE_LOCALE, setUiLocale, t, tm } from '../../gbdraw/web/js/utils/i18n.js';
 import { errorTextKeys, errorVocabulary } from './helpers/error-text-keys.mjs';
 
 const vocabulary = await errorVocabulary();
@@ -31,7 +31,7 @@ const corpus = () => {
   }
   const contexts = [
     { field: 'window', inputOrdinal: 2, row: 3, column: 4, slotIndex: 0, seriesIndex: 1, configPath: 'objects.scale.interval' },
-    { field: 'start', sessionTable: vocabulary.sessionTables[0], diagramMode: 'linear', queryRecordIndex: 0, subjectRecordIndex: 1 },
+    { field: 'start', sessionTable: vocabulary.sessionTables[0], diagramMode: 'linear', queryCard: 0, subjectCard: 1, subjectWindow: 2 },
     { diagramMode: 'circular', featureCaption: 'dnaA (CDS)', featureId: 'f0000dead', featureType: 'CDS', featureStart: 1, featureEnd: 9, featureCount: 3 },
     { innerPx: 181, outerPx: 209, keptInsidePx: 34, keptInsideTracks: 'gc_content,gc_skew', slotTrack: 'ticks', reason: 'CANNOT_FIT' },
     { keptInsidePx: 12, slotTrack: 'gc_skew' },
@@ -50,9 +50,9 @@ const corpus = () => {
   return models;
 };
 
-/** Every text of a part and of the parts in its values. */
+/** Every catalog key of a part and of the parts in its values: a text, or a context and text (`tx`). */
 const partTexts = (part) => [
-  ...(part.verbatim ? [] : [part.text]),
+  ...(part.verbatim ? [] : [part.context === undefined ? part.text : part.context + CONTEXT_SEPARATOR + part.text]),
   ...Object.values(part.params || {}).flatMap((value) => (typeof value === 'object' ? partTexts(value) : []))
 ];
 
@@ -91,9 +91,9 @@ test('a locale translates each part and the labels inside it; values stay as wri
       + ' Use a finite value greater than zero.', 'the summary stays English in every locale');
     assert.equal(errorText(model.summaryParts), '«An input value is invalid.»«Line 3.»«Setting: objects.scale.interval.»'
       + '«Field: «Window».»«Use a finite value greater than zero.»', 'Japanese puts no space between the parts');
-    const unlabelled = normalizeUserFacingError({ code: 'INPUT_INVALID', context: { field: 'record_selector' } });
-    assert.equal(errorText(unlabelled.summaryParts), '«An input value is invalid.»«Field: record_selector.»',
-      'a field without a label is an identifier');
+    const kept = normalizeUserFacingError({ code: 'INPUT_INVALID', context: { field: 'gapAfter' } });
+    assert.equal(errorText(kept.summaryParts), '«An input value is invalid.»«Field: gapAfter.»',
+      'an obsolete key of the user\'s file stays as written');
     const room = normalizeUserFacingError({ code: 'TRACK_LAYOUT',
       context: { reason: 'CANNOT_FIT', keptInsidePx: 34, keptInsideTracks: 'gc_content,gc_skew', slotTrack: 'ticks',
         labelFitCounts: 'Overlapping label pairs: 2.' } });
@@ -127,7 +127,7 @@ test('a locale translates each part and the labels inside it; values stay as wri
     assert.equal(errorText(live.noteParts), '«Live edit failed: direct edits already applied are kept; geometry may still need updating.»'
       + '«The diagram runtime could not start. Save a Session and reload before retrying.»«Retry the live edit or use Generate.»');
     await setUiLocale('zh-Hans', async () => ({ default: catalog }));
-    assert.equal(errorText(unlabelled.summaryParts), '«An input value is invalid.»«Field: record_selector.»', 'so does Chinese');
+    assert.equal(errorText(kept.summaryParts), '«An input value is invalid.»«Field: gapAfter.»', 'so does Chinese');
     assert.equal(tm(operationErrorTitle('generate')), '«Generation Error»');
     assert.equal(tm(generationRecoveryGuidance('preserved')), '«Showing the last successful Result; your changes were not applied.»');
   } finally {
@@ -168,7 +168,7 @@ test('i18n substitution and the error text renderer fill the same placeholders t
 // live-edit note are one cut and no sentence ends in the middle.
 test('a summary above the cap keeps whole sentences and its display equals it', () => {
   const context = { reason: 'DERIVED_KEY_MISMATCH', field: 'window', inputOrdinal: 2, row: 3, column: 4, slotIndex: 0, seriesIndex: 1,
-    diagramMode: 'circular', sessionTable: 'label-overrides', queryRecordIndex: 0, subjectRecordIndex: 1, featureCount: 3,
+    diagramMode: 'circular', sessionTable: 'label-overrides', queryCard: 0, subjectCard: 1, featureCount: 3,
     featureCaption: 'dnaA chromosomal replication initiator protein DnaA, ATPase domain (CDS) [1]',
     innerPx: 181, outerPx: 209, keptInsidePx: 34, keptInsideTracks: 'gc_content,gc_skew', slotTrack: 'ticks',
     labelFitCounts: 'Overlapping label pairs: 12. Crossing leader pairs: 30. Labels outside: 4.',

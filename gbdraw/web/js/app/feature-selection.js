@@ -1,7 +1,7 @@
 // @ts-check
 import { DEFINITION_LINE_KIND_ATTRIBUTE, RECORD_ATTRIBUTES, WINDOW_LINE_KIND } from '../services/drawn-attributes.generated.js';
 import { setClassToken } from '../services/preview-affordances.js';
-import { featureParts, onTheWay, partsMidpoint } from '../services/region-axis.js';
+import { featureMidpoint, onTheWay } from '../services/region-axis.js';
 import { numberText, t, tn } from '../utils/i18n.js';
 import { capturePointer, holdTextSelection } from '../utils/pointer-gesture.js';
 
@@ -52,13 +52,7 @@ const TOOLBAR_EDGE_MARGIN_PX = 8;
 /** @typedef {ScreenRect & { centerX: number, centerY: number }} UnionRect */
 /** @typedef {{ id: string, feature: SelectionFeature, scope: string, rect: UnionRect }} RenderedFeatureGeometry */
 
-/**
- * The marquee `featureSelectionDrag` of `state.js`.
- * @typedef {{
- *   active: boolean, committed: boolean, startX: number, startY: number,
- *   currentX: number, currentY: number, additive: boolean
- * }} FeatureSelectionDrag
- */
+/** The marquee `featureSelectionDrag` of `state.js`. @typedef {WebState['featureSelectionDrag']} FeatureSelectionDrag */
 
 /** @typedef {{ clientX: number, clientY: number }} PointerPosition */
 
@@ -166,7 +160,7 @@ export const normalizeFeatureSelectionId = (value) =>
 export const getFeatureSelectionScope = (feature) => [
   feature?.fileIdx ?? '',
   feature?.record_idx ?? '',
-  feature?.displayRecordId || feature?.record_id || ''
+  feature?.record_id || ''
 ].join('::');
 
 /** @param {Element | null | undefined} svg */
@@ -346,10 +340,10 @@ const angleOnClockwiseInterval = (startAngle, endAngle, angle) => {
  * The members of the `state.js` state that the selection reads and writes; a
  * ref is `{ value }` because Vue comes from `window.Vue`.
  * @typedef {object} FeatureSelectionState
- * @property {{ value: Set<string> }} selectedFeatureIds
- * @property {{ value: string }} selectedFeatureAnchorId
- * @property {{ value: string }} featureSelectionStatus
- * @property {{ value: boolean }} featureSelectionSuppressNextClick
+ * @property {WebState['selectedFeatureIds']} selectedFeatureIds
+ * @property {WebState['selectedFeatureAnchorId']} selectedFeatureAnchorId
+ * @property {WebState['featureSelectionStatus']} featureSelectionStatus
+ * @property {WebState['featureSelectionSuppressNextClick']} featureSelectionSuppressNextClick
  * @property {FeatureSelectionDrag} featureSelectionDrag
  * @property {{ value: SelectionFeature[] }} extractedFeatures
  * @property {{ value: Map<string, SelectionFeature> }} featuresBySvgId
@@ -636,15 +630,16 @@ export const createFeatureSelection = ({
     const clickedGeometry = geometries.find((entry) => entry.id === clickedId);
     if (!anchorGeometry || !clickedGeometry) return false;
 
-    // The record's axis orders the features as their bases are drawn (OV-2481). A Result saved before Python wrote
-    // the axis keeps the estimate from the drawn shapes until its next Generate.
+    // The record's axis orders the features as their bases are drawn (OV-2481), a join drawn as one block over the
+    // origin at that block (OV-3865). A Result saved before Python wrote the axis keeps the estimate from the drawn
+    // shapes until its next Generate, and one saved before it listed the joins over the origin reads them as written.
     const axisRecord = typeof anchor.record_key === 'string' ? axisRecordOf(anchor.record_key) : null;
     /** @type {string[]} */
     let rangeIds = [];
     if (axisRecord) {
       const { axis } = axisRecord;
       const placed = geometries.flatMap((entry) => {
-        const position = partsMidpoint(axis.source, featureParts(entry.feature));
+        const position = featureMidpoint(axis, entry.feature);
         return position === null ? [] : [{ id: entry.id, position }];
       });
       const from = placed.find((entry) => entry.id === anchorId);

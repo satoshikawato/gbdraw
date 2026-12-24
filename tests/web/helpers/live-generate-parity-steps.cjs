@@ -4,7 +4,7 @@
 // siblings). The comparison itself is tests/web/helpers/live-generate-parity.cjs.
 const { expect } = require('@playwright/test');
 const { readFileSync } = require('node:fs');
-const { evaluateWithRetainedPromise, generateAndWaitForResult, installPageProbe } = require('./app-lifecycle.cjs');
+const { answerChoicePrompt, evaluateWithRetainedPromise, generateAndWaitForResult, installPageProbe } = require('./app-lifecycle.cjs');
 const { BATCH_FIXTURE, openFresh, openWithGenBank } = require('./audit-browser.cjs');
 const { settleLive } = require('./live-generate-parity.cjs');
 const { loadEditorLegendRows } = require('./mode-transition.cjs');
@@ -119,6 +119,10 @@ const popupEdit = async (page, match, edit = {}) => {
       await app.setClickedFeatureStrokeColorValue(change.stroke);
       if (app.featureStyleScopeDialog.show) await app.handleFeatureStyleScopeChoice(change.scope || 'single');
     }
+    if (change.strokeWidth !== undefined) {
+      await app.setClickedFeatureStrokeWidthValue(change.strokeWidth);
+      if (app.featureStyleScopeDialog.show) await app.handleFeatureStyleScopeChoice(change.scope || 'single');
+    }
     if (change.resetStroke) await app.resetClickedFeatureStroke();
     if (change.legendName !== undefined) {
       app.clickedFeature.legendName = change.legendName;
@@ -172,12 +176,17 @@ const appAction = async (page, name, ...args) => {
   await settleLive(page);
 };
 
-const addColorRule = async (page, rule) => {
-  await evaluateWithRetainedPromise(page, (fields) => {
+// A color rule write that colors no drawn feature of the one Result shown asks "Color Rule Not Shown" first
+// (OV-4245). `unseen: true` is an add whose spec means to write such a rule: it answers the dialog "anyway", and
+// fails when the dialog does not come.
+
+const addColorRule = async (page, rule, { unseen = false } = {}) => {
+  const adding = evaluateWithRetainedPromise(page, (fields) => {
     const app = window.__GBDRAW_APP__;
     Object.assign(app.newSpecRule, fields);
     return app.addSpecificRule();
   }, rule);
+  await Promise.all([adding, ...(unseen ? [answerChoicePrompt(page, 'Color Rule Not Shown', 'anyway')] : [])]);
   await settleLive(page);
 };
 
@@ -236,6 +245,15 @@ const legendRowStrokeColor = async (page, caption, color) => {
     const app = window.__GBDRAW_APP__;
     await app.setLegendEntryStrokeColorValue(app.legendEntries.findIndex((entry) => entry.caption === row), value);
   }, { row: caption, value: color });
+  await settleLive(page);
+};
+
+// The Legend editor's stroke width control, one History step.
+const legendRowStrokeWidth = async (page, caption, width) => {
+  await evaluateWithRetainedPromise(page, async ({ row, value }) => {
+    const app = window.__GBDRAW_APP__;
+    await app.updateLegendEntryStrokeWidth(app.legendEntries.findIndex((entry) => entry.caption === row), value);
+  }, { row: caption, value: width });
   await settleLive(page);
 };
 
@@ -380,6 +398,7 @@ module.exports = {
   openCanvas,
   renameRow,
   legendRowStrokeColor,
+  legendRowStrokeWidth,
   editorLegendRows,
   switchPalette,
   deleteLegendRow,

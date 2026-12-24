@@ -96,8 +96,8 @@ const session46LegendRows = (legend) => {
 // as it was. Session 46 stored the Legend color and stroke edits under the
 // caption a row shows, Session 47 under the row key (`legendEntryKey`). Each
 // row key gets the value Session 46 applied to that row (`compileDirectEditorMutationPlan`
-// at 9839de8e, app/candidate-render.js): the stores as Session 46 Load read
-// them (style-overrides.js), each edit reaching the row whose caption it is
+// at 9839de8e, app/candidate-render.js): the stores as Load reads them
+// (style-overrides.js), each edit reaching the row whose caption it is
 // stored under, else the row of Python's key of that name; the color edits in
 // their order, then the strokes in the order of the color edits' keys and then
 // their own; a later edit painted over an earlier one, a stroke field by field

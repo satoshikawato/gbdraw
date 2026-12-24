@@ -159,11 +159,11 @@ test('status, selection, and input build no tables; each Generate builds its lab
     .toEqual([overrideRow({ labelText: 'CW_BULK_LABEL' })]);
   // CW-04: every Generate renders and leaves an admitted catalog; the catalog
   // is sent and admitted again only when a catalog item was built again. The
-  // label edit rebuilds the item, and its automatic label reflow sends and
-  // admits it; the override Generate then reuses that build and keeps the
-  // catalog (tests/test_web_render_preparation_cache.py
+  // catalog reads no label edit, so the label edit's automatic label reflow,
+  // the override Generate and a Generate with no change all keep the catalog
+  // (tests/test_web_render_preparation_cache.py
   // test_cw04_each_generate_leaves_the_catalog_a_fresh_cache_gives decides
-  // this outcome against a fresh cache), as does a Generate with no change.
+  // this outcome against a fresh cache).
   const shownCatalog = () => page.evaluate(async () => {
     const { state } = await import('./js/state.js');
     window.__CW_SHOWN_CATALOG__ = window.Vue.toRaw(state.featureCatalog.value);
@@ -173,8 +173,8 @@ test('status, selection, and input build no tables; each Generate builds its lab
     return Boolean(window.__CW_SHOWN_CATALOG__)
       && window.Vue.toRaw(state.featureCatalog.value) === window.__CW_SHOWN_CATALOG__;
   });
-  expect(count(bulkEdit, 'featureCatalogAdmissionCount')).toBe(1);
-  expect(bulkEdit.counts.featureCatalogReuseCount || 0).toBe(0);
+  expect(count(bulkEdit, 'featureCatalogReuseCount')).toBe(1);
+  expect(bulkEdit.counts.featureCatalogAdmissionCount || 0).toBe(0);
   await shownCatalog();
   const unchanged = await observe(page, () => clickGenerate(page));
   for (const op of [override, unchanged]) {

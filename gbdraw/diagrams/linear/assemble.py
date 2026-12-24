@@ -8,7 +8,7 @@ This module was extracted from `gbdraw.linear_diagram_components` to improve coh
 
 from __future__ import annotations
 
-from gbdraw.features.placement import FeaturePlacementSlot
+from gbdraw.features.placement import FeaturePlacementSlot, with_label_edits
 from gbdraw.render_stages import render_stage
 from ...layout.linear_wrap import drawn_axis_length, refuse_feature_track_on_the_axis, refuse_wrapped_anchor_moves
 from ...render.track_slot_metadata import (
@@ -17,7 +17,6 @@ from ...render.track_slot_metadata import (
     attach_track_slot_geometry,
     linear_axis_geometry,
 )
-from ...layout.record_labels import coordinate_map_ticks, source_ruler_ticks
 
 import copy
 import math
@@ -45,7 +44,7 @@ from ...analysis.depth_tracks import (
     representative_depth_tracks,
     sync_depth_track_legend_entries,
 )
-from ...auto_sizes import gc_axis_takes_depth_font, linear_tick_interval, scalar_axis_tick_font_size_px
+from ...auto_sizes import gc_axis_takes_depth_font, scalar_axis_tick_font_size_px
 from ...canvas import LinearCanvasConfigurator
 from ...config.models import (
     GbdrawConfig,
@@ -60,7 +59,7 @@ from ...configurators import (
     GcSkewConfigurator,
 )
 from ...configurators.bundle import DiagramConfigurators
-from ...configurators.gc import _slot_skew_config
+from ...configurators.gc import _slot_skew_config, config_with_dinucleotide
 from ...configurators.legend import measure_legend
 from ...core.text import calculate_svg_bbox_dimensions, drawn_text_box
 from ...render.group_content import (
@@ -79,7 +78,8 @@ from ...render.groups.linear.row_windows import RowWindowHeadingGroup, RowWindow
 from ...render.groups.linear.length_bar import (
     RULER_LABEL_OFFSET,
     RULER_TICK_LENGTH,
-    format_linear_tick_label,
+    RulerNumberFont,
+    axis_ruler_marks,
 )
 from ...io.comparisons import comparison_row_tally, read_comparison_resource
 from ...legend.row_facts import LegendRowFacts, attach_legend_row_facts
@@ -173,6 +173,7 @@ from ...labels.linear_types import LinearLabel
 from ...labels.linear import (
     LINEAR_LABEL_FIT_ATTR,
     FeatureLabelRows,
+    LabelRoomProposal,
     LinearLabelFrame,
     calculate_label_bounds,
     linear_label_fit,
@@ -242,7 +243,13 @@ from .annotation_labels import (
 )
 from ...render.groups.linear import build_linear_feature_dom_index
 from ...layout.circular_ink import stroke_pad_px
-from ...render.numeric_series import depth_axis, gc_content_axis, gc_content_band_frame
+from ...render.numeric_series import (
+    RecordSeriesFrames,
+    depth_axis,
+    gc_content_axis,
+    gc_content_band_frame,
+    left_out_dinucleotide_series,
+)
 from ...render.composition import CompositionPrimary, compose_drawing, place_legend, place_title
 
 from .builders import (
@@ -551,20 +558,6 @@ def _depth_slot_track_index(slot) -> int:
     return depth_slot_track_index(str(getattr(slot, "id", "")), getattr(slot, "params", {}) or {})
 
 
-def _clone_gc_config_with_dinucleotide(gc_config: GcContentConfigurator, dinucleotide: str) -> GcContentConfigurator:
-    cloned = copy.copy(gc_config)
-    cloned.dinucleotide = str(dinucleotide).upper()
-    return cloned
-
-
-
-
-
-
-
-
-
-
 def _sync_legend_table_for_linear_slots(
     legend_table: LegendTable,
     *,
@@ -802,7 +795,7 @@ def linear_comparison_rows(
     records: tuple[SeqRecord, ...],
     rows_by_record: tuple[int, ...],
     multi_record_enabled: bool,
-    blast_names: tuple[str, ...] = (),
+    blast_paths: tuple[str, ...] = (),
 ) -> LinearComparisonRows:
     """Filter, merge, validate and project the comparisons (render stage ``comparison_rows``).
 
@@ -810,15 +803,17 @@ def linear_comparison_rows(
     this stage projects them onto the records. The ordered tables (comparison
     files, then protein comparisons) pair record ``i`` with ``i + 1``;
     explicit comparisons (given, then protein pairs) name their records.
-    ``blast_names`` names the comparison files.
+    ``blast_paths`` are the comparison files' paths; each tally of one is named by the path's own name, which the
+    request plan replaces with the name the request gave the file (a copy's).
     """
 
     proteins = protein_comparisons or ProteinComparisonFrames()
     tallies = (
         *(
             ComparisonTableTally(
-                blast_names[index] if index < len(blast_names) else None,
+                Path(blast_paths[index]).name if index < len(blast_paths) else None,
                 index, index + 1, comparison_row_tally(table, thresholds),
+                source_path=blast_paths[index] if index < len(blast_paths) else None,
             )
             for index, table in enumerate(blast_tables)
         ),
@@ -1679,54 +1674,38 @@ def _linear_axis_ruler_bounds(
 ) -> Aabb | None:
     """Return exact horizontal text extents for a ruler drawn on the record axis."""
 
-    if not render_context.axis_ruler_enabled or placement.sequence_width <= 0.0:
+    if not render_context.axis_ruler_enabled:
         return None
-    interval = cfg.objects.scale.interval
-    tick_interval = (
-        int(interval)
-        if interval is not None and int(interval) > 0
-        else linear_tick_interval(max(1, int(canvas_config.longest_genome)))
+    length_param = canvas_config.length_param
+    marks = axis_ruler_marks(
+        record,
+        record_transform,
+        typed_interval=cfg.objects.scale.interval,
+        longest_genome=int(canvas_config.longest_genome),
+        bar_length=placement.sequence_width,
+        mark_width=cfg.objects.axis.linear.stroke_width.for_length_param(length_param),
+        record_local=record_local_ruler,
+        wrapped=bool(plan.wrap_rows),
+        font=RulerNumberFont(
+            cfg.objects.text.font_family,
+            cfg.objects.scale.ruler_label_font_size.for_length_param(length_param),
+            cfg.objects.scale.font_weight,
+        ),
     )
-    if tick_interval <= 0:
-        return None
-    axis_length = drawn_axis_length(record, record_transform)
-    # Each tick: the base its label names, its place along the axis (0..1), and its wrap row.
-    ticks: list[tuple[int, float, int]]
-    if record_transform is not None and record_transform.projects:
-        ticks = [
-            (tick.base, tick.offset / axis_length, tick.row)
-            for tick in source_ruler_ticks(record_transform, tick_interval)
-        ]
-    else:
-        ticks = [
-            (tick.base, tick.position, 0)
-            for tick in coordinate_map_ticks(record, len(record.seq), tick_interval, record_local=record_local_ruler)
-        ]
-    if not ticks:
-        return None
-
-    bounds: list[Aabb] = []
-    font_size = cfg.objects.scale.ruler_label_font_size.for_length_param(
-        canvas_config.length_param
-    )
-    row_offsets = plan.row_offsets
-    for coordinate, offset, row in ticks:
-        x = placement.sequence_width * offset
-        row_y = row_offsets[row] if record_transform is not None and record_transform.projects else 0.0
-        label = format_linear_tick_label(
-            coordinate,
-            context_length=max(1, int(canvas_config.longest_genome)),
-            tick_interval=tick_interval,
+    # Room only for the numbers the ruler draws (``axis_ruler_marks``).
+    bounds = [
+        Aabb(
+            placement.x + tick.x - (0.5 * tick.number_width),
+            placement.axis_y + row_y + plan.axis_band.top_y,
+            placement.x + tick.x + (0.5 * tick.number_width),
+            placement.axis_y + row_y + plan.axis_band.bottom_y,
         )
-        width, _height = drawn_text_box(label, cfg.objects.text.font_family, font_size, cfg.objects.scale.font_weight)
-        bounds.append(
-            Aabb(
-                placement.x + x - (0.5 * width),
-                placement.axis_y + row_y + plan.axis_band.top_y,
-                placement.x + x + (0.5 * width),
-                placement.axis_y + row_y + plan.axis_band.bottom_y,
-            )
-        )
+        for tick in (marks.ticks if marks is not None else ())
+        if tick.number is not None
+        for row_y in [0.0 if tick.row is None else plan.row_offsets[tick.row]]
+    ]
+    if not bounds:
+        return None
     return union_aabbs(bounds)
 
 
@@ -1838,7 +1817,7 @@ def _place_linear_annotation_labels_by_record(
     font_family: str,
     label_style: FeatureLabelStyle,
     gap: float,
-    new_rows: bool,
+    proposal: LabelRoomProposal | None,
     label_frames: Sequence[LinearLabelFrame] | None,
     definition_boxes: Sequence[tuple[Aabb, ...]],
 ) -> tuple[list[PlacedAnnotationLabels], list[list[LinearLabel]]]:
@@ -1907,7 +1886,7 @@ def _place_linear_annotation_labels_by_record(
                 font_family=font_family,
                 label_style=label_style,
                 gap=gap,
-                new_rows=new_rows,
+                proposal=proposal,
                 row=[(labels_of(other), x) for other, x in label_row],
                 row_position=next(position for position, (other, _x) in enumerate(label_row) if other == index),
                 definition_boxes=definition_boxes[index],
@@ -2221,6 +2200,8 @@ def build_linear_legend_table(
     features_present, used_color_rules, default_used_features = feature_legend_presence(
         records, sources.features, slots
     )
+    # The GC content and GC skew series that draw nothing in the figure have no rows (``sources.left_out``).
+    show_gc, show_skew = sources.series_shown(show_gc=show_gc, show_skew=show_skew)
     legend_table = prepare_legend_table(
         sources.gc,
         sources.skew,
@@ -2237,7 +2218,7 @@ def build_linear_legend_table(
     )
     legend_table = _sync_legend_table_for_linear_slots(
         legend_table,
-        slots=slots,
+        slots=sources.series_slots(slots),
         gc=sources.gc,
         skew=sources.skew,
         depth_tracks=depth_tracks,
@@ -2510,7 +2491,7 @@ def _linear_comparisons(
         tuple(records),
         tuple(frame.rows_by_record),
         bool(frame.multi_record_enabled),
-        tuple(Path(path).name for path in comparison_inputs.blast_files or ()),
+        tuple(comparison_inputs.blast_files or ()),
     )
     normalized_comparisons = list(comparison_rows.comparisons)
     comparisons = [item.matches for item in normalized_comparisons]
@@ -2889,7 +2870,7 @@ def _linear_depth_data(
 
         primary_depth_track = depth_by_index.get(primary_depth_track_index)
         return _gc_config_matching_linear_depth_axis_font_size(
-            gc_config=_clone_gc_config_with_dinucleotide(
+            gc_config=config_with_dinucleotide(
                 gc_config, slot_dinucleotide(slot_params, str(gc_config.dinucleotide))
             ),
             depth_config=(
@@ -3084,7 +3065,15 @@ def _linear_feature_labels(
         configurators.feature,
         canvas_config,
         render_context=tracks.render_context,
-        precomputed_feature_dicts=tracks.record_feature_dicts,
+        # The feature layers hold the feature part only; the labels read each record's label edits, found by
+        # drawing position as the feature layers are (an empty tuple: no record has an edit).
+        precomputed_feature_dicts=[
+            with_label_edits(
+                features,
+                configurators.record_features[index] if index < len(configurators.record_features) else None,
+            )
+            for index, features in enumerate(tracks.record_feature_dicts)
+        ],
         orthogroup_label_eligibility=comparisons.orthogroup_label_eligibility,
         feature_lane_geometries=tracks.record_feature_lane_geometries,
         sequence_widths=frame.sequence_widths,
@@ -3322,6 +3311,7 @@ def _linear_legend_table(
     comparisons: _LinearComparisons,
     tracks: _LinearTrackPlan,
     depth: _LinearDepthData,
+    gc_frames: _LinearGcFrames,
 ) -> _LinearLegend:
     """Build the legend table (stage ``legend_table``) unless the legend is hidden."""
 
@@ -3329,12 +3319,30 @@ def _linear_legend_table(
     cfg = profile.config
     depth_config = configurators.depth
     render_context = tracks.render_context
+    slots = legend_slot_sources(tracks.normalized_linear_track_slots)
     # The records share one scale, so the first record's layers name every record's rows.
     legend_sources = LegendSources.of(
         configurators.feature,
         configurators.gc,
         configurators.skew,
         feature_density_legend(tracks.record_feature_density[0] if tracks.record_feature_density else None, profile),
+        # Read only where the table is built.
+        left_out=(
+            left_out_dinucleotide_series(
+                slots,
+                [
+                    RecordSeriesFrames({nt: frames[index] for nt, frames in gc_frames.by_dinucleotide.items()}, None)
+                    for index in range(len(record_inputs.records))
+                ],
+                show_gc=profile.show_gc,
+                show_skew=profile.show_skew,
+                gc_config=configurators.gc,
+                skew_config=configurators.skew,
+                legend_position=canvas_config.legend_position,
+            )
+            if canvas_config.legend_position != "none"
+            else ()
+        ),
     )
     legend_table = LegendTable()
     if canvas_config.legend_position != "none":
@@ -3358,7 +3366,7 @@ def _linear_legend_table(
             ),
             show_gc=profile.show_gc,
             show_skew=profile.show_skew,
-            slots=legend_slot_sources(tracks.normalized_linear_track_slots),
+            slots=slots,
             depth_tracks=(
                 depth_legend_sources(depth.representative_depth_data) if render_context.depth_enabled else None
             ),
@@ -3859,12 +3867,27 @@ class _LinearAnnotationLabels:
     label_fit: LinearLabelFit
 
 
+def _with_region_label_shifts(slot_plan: _LinearSlotPlan, feature_label_rows: FeatureLabelRows | None) -> _LinearSlotPlan:
+    """The slot plan with the region labels an earlier assembly of the figure moved past another region label's
+    letters (``FeatureLabelRows.region_rows``) on their tracks (``ResolvedAnnotationTrack.label_shifts``), which
+    draw them there and make room for them."""
+
+    shifts = feature_label_rows.region_rows if feature_label_rows is not None else ()
+    if not shifts:
+        return slot_plan
+    layouts = {
+        slot_id: replace(track, label_shifts=tuple(shift for shift in shifts if shift.slot_id == slot_id))
+        for slot_id, track in slot_plan.annotation_track_layouts.items()
+    }
+    return replace(slot_plan, annotation_track_layouts=layouts)
+
+
 def _linear_annotation_labels(
     canvas_config: LinearCanvasConfigurator,
     configurators: DiagramConfigurators,
     record_inputs: LinearRecordInputs,
     plan: _LinearPlan,
-    feature_label_rows: FeatureLabelRows | None,
+    proposal: LabelRoomProposal | None,
 ) -> _LinearAnnotationLabels:
     """Place the annotation labels along their spans, off the feature labels and leaders (OV-845), and count
     the drawn labels' fit, which the API checks and offers rows from (LP-D48, LP-D52)."""
@@ -3899,8 +3922,8 @@ def _linear_annotation_labels(
         font_family=str(cfg.objects.text.font_family),
         label_style=tracks.render_context.profile.label_style,
         gap=float(cfg.labels.spacing.linear),
-        # One assembly more at most: one that places proposed rows proposes none.
-        new_rows=feature_label_rows is None,
+        # An assembly that places proposed rows proposes none.
+        proposal=proposal,
         label_frames=plan.frame.label_frames,
         definition_boxes=definition_label_boxes,
     )
@@ -3908,16 +3931,11 @@ def _linear_annotation_labels(
         [(str(record.id), labels) for record, labels in zip(records, all_labels)],
         tracks.label_font_size,
         [placed.region_labels for placed in placed_annotation_labels],
-        FeatureLabelRows(
-            tuple(row for placed in placed_annotation_labels for row in (*placed.rows, *placed.new_rows)),
-            sum(placed.new_row_overlaps for placed in placed_annotation_labels),
-            tuple(
-                (record_index, label)
-                for record_index, placed in enumerate(placed_annotation_labels)
-                for label in placed.proposers
-            ),
+        FeatureLabelRows.proposed(
+            tuple(row for placed in placed_annotation_labels for row in placed.rows),
+            tuple(request for placed in placed_annotation_labels for request in placed.requests),
         )
-        if any(placed.new_rows for placed in placed_annotation_labels)
+        if any(placed.requests for placed in placed_annotation_labels)
         else None,
         frames=plan.frame.label_frames,
         definition_boxes=definition_label_boxes,
@@ -4605,27 +4623,33 @@ def assemble_linear_diagram(
     comparison_inputs: LinearComparisonInputs,
     alignment: LinearAlignmentInputs,
     composition: CompositionInputs,
-    feature_label_rows: FeatureLabelRows | None,
+    label_rooms: LabelRoomProposal | FeatureLabelRows,
 ) -> Drawing:
     """
     Assembles a linear diagram of genomic records with optional BLAST comparison data,
     and returns the SVG canvas (not saved).
 
     ``record_inputs.record_presentations`` hold each record's label and subtitle.
-    ``feature_label_rows`` are feature label rows an earlier assembly of the
+    ``label_rooms`` is a ``LabelRoomProposal``, under which the region labels
+    may propose room, or the feature label rows an earlier assembly of the
     same figure proposed for its region labels (``LinearLabelFit.new_rows``,
-    LP-D82): this assembly places those labels there and plans room for them.
+    LP-D82), and region labels it moved past another region label's letters:
+    this assembly places those labels there and plans room for them.
 
     The phases run in this order; the canvas configurator's definition
     column gap, vertical offset, plot width and heights are set by the
     phases that name them, and the later phases read them.
     """
+    feature_label_rows = label_rooms if isinstance(label_rooms, FeatureLabelRows) else None
     frame = _linear_row_frame(canvas_config, record_inputs)
     # One feature label font size for the diagram; region labels without their own font take it too.
     label_font_size = _resolve_linear_diagram_label_font_size(
         record_inputs.records, canvas_config=canvas_config, profile=canvas_config.profile
     )
-    slot_plan = _linear_slot_plan(canvas_config, configurators, record_inputs, track_inputs, frame, label_font_size)
+    slot_plan = _with_region_label_shifts(
+        _linear_slot_plan(canvas_config, configurators, record_inputs, track_inputs, frame, label_font_size),
+        feature_label_rows,
+    )
     comparisons = _linear_comparisons(canvas_config, blast_config, record_inputs, comparison_inputs, frame)
     tracks = _linear_track_plan(
         canvas_config, configurators, record_inputs, track_inputs, frame, slot_plan, label_font_size
@@ -4643,7 +4667,7 @@ def assemble_linear_diagram(
     gc_frames = _linear_gc_frames(configurators, record_inputs, tracks)
     legend = _linear_legend_table(
         canvas_config, configurators, blast_config, record_inputs, track_inputs, comparison_inputs, comparisons,
-        tracks, depth,
+        tracks, depth, gc_frames,
     )
     stacking = _linear_row_stacking(canvas_config, record_inputs, frame, comparisons, definitions, horizontal, vertical)
     placements = _linear_vertical_placement(canvas_config, frame, tracks, horizontal, vertical, stacking)
@@ -4663,7 +4687,9 @@ def assemble_linear_diagram(
     )
 
     canvas, primary_target_start = _linear_canvas(canvas_config, blast_config, record_inputs, plan)
-    labels = _linear_annotation_labels(canvas_config, configurators, record_inputs, plan, feature_label_rows)
+    labels = _linear_annotation_labels(
+        canvas_config, configurators, record_inputs, plan, label_rooms if isinstance(label_rooms, LabelRoomProposal) else None
+    )
     # The label rows were placed for this order (``linear_label_rows``).
     for record_index in linear_paint_order(len(record_inputs.records)):
         canvas = _draw_linear_record(

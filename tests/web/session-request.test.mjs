@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { savedDrawingView } from './helpers/saved-drawing-view.mjs';
+import { PAINT_SLICE } from '../../gbdraw/web/js/services/drawing/paint.js';
+import { CANVAS_SLICE } from '../../gbdraw/web/js/services/drawing/canvas.js';
 import { makeTempDir } from './helpers/temp-dir.cjs';
 
 // The axis label style leaves every request states since D-24.
@@ -466,7 +468,12 @@ const state = {
   linearRecordGap: ref(24),
   linearRecordRows: [],
   annotationSets: [],
-  unmanagedConfigOverrides: {}
+  unmanagedConfigOverrides: {},
+  // No Result is shown.
+  displayedResultMetadata: () => null,
+  // A new drawing's paint and canvas: no Legend row edited, no padding.
+  ...PAINT_SLICE.create().view,
+  ...CANVAS_SLICE.create().view
 };
 
 const stateForCanonicalProjection = (projection) => {
@@ -534,6 +541,30 @@ state.form.multi_record_canvas = true;
 const canonical = buildCanonicalRenderRequest({ state, filesData });
 state.form.multi_record_canvas = false;
 
+// OV-4164 (N-2, D-72): the Web writer keeps a picked file's name as given. Its original name is that name, and its
+// stored name is "<ID>-" and that name, a path separator turned to '_' (the Session's check of stored names reads
+// their base name, which then keeps the ID). Load reads the name a Generate before Save read the file by.
+{
+  const { committedResourceReadNameMap } = await import(
+    pathToFileURL(join(tempRoot, 'js', 'services', 'loaded-resource-names.js'))
+  );
+  for (const [given, stored] of [
+    ['in put.gb\x07', 'record-1-genbank-in put.gb\x07'], ['a\\b.gb', 'record-1-genbank-a_b.gb'],
+    ['record-1-genbank-x.gb', 'record-1-genbank-x.gb'], ['', 'record-1-genbank-resource.dat']
+  ]) {
+    const named = buildCanonicalRenderRequestRaw({
+      state, filesData: { circularSources: [circularCard({ gb: { ...genbank, name: given } })], linearSeqs: [] }
+    });
+    assert.equal(named.resources['record-1-genbank'].name, stored);
+    assert.equal(named.webFiles.resourceOriginalNames?.['record-1-genbank'], given || undefined);
+    assert.equal(named.webFiles.circularInputOriginalName, given || undefined);
+    if (given) {
+      assert.equal(committedResourceReadNameMap(named)['record-1-genbank'], given);
+      assert.equal(projectCanonicalSessionRequest(named).files.circularSources[0].gb.name, given);
+    }
+  }
+}
+
 // D-24: a request states the depth and GC axis label styles of its draft. A request without them (every writer
 // before the setting) drew numbered ticks, and Load reads its draft so, as Python reads the request.
 {
@@ -555,6 +586,33 @@ state.form.multi_record_canvas = false;
   const older = structuredClone(stated);
   for (const leaf of SCALAR_AXIS_LABEL_LEAVES) delete older.renderRequest.diagramOptions.configOverrides[leaf];
   assert.deepEqual(draftOf(older), ['numbered', 'numbered']);
+}
+// A request states the GC series settings of its draft only when set; at their defaults it states
+// none of them (the characterized requests below are unchanged), and Load reads each set one back into the draft.
+{
+  const SERIES = {
+    gc_content_style: ['objects.gc_content.style', 'line'],
+    gc_content_negative_color: ['objects.gc_content.negative_color', '#ff0000'],
+    gc_content_baseline: ['objects.gc_content.baseline', 45.5],
+    gc_skew_style: ['objects.gc_skew.style', 'line'],
+    gc_skew_baseline: ['objects.gc_skew.baseline', 'mean']
+  };
+  const leavesOf = (request) => {
+    const overrides = request.renderRequest.diagramOptions.configOverrides;
+    return Object.values(SERIES).filter(([leaf]) => Object.hasOwn(overrides, leaf)).map(([leaf]) => [leaf, overrides[leaf]]);
+  };
+  // The hand-built draft above holds none of them: a draft without them reads as the defaults.
+  assert.deepEqual(leavesOf(buildCanonicalRenderRequestRaw({ state, filesData })), []);
+  const defaults = {
+    gc_content_style: 'area', gc_content_negative_color: null, gc_content_baseline: 'auto', gc_skew_style: 'area',
+    gc_skew_baseline: 'auto'
+  };
+  assert.deepEqual(leavesOf(buildCanonicalRenderRequestRaw({ state: { ...state, adv: { ...state.adv, ...defaults } }, filesData })), []);
+  const values = Object.fromEntries(Object.entries(SERIES).map(([key, [, value]]) => [key, value]));
+  const stated = buildCanonicalRenderRequestRaw({ state: { ...state, adv: { ...state.adv, ...values } }, filesData });
+  assert.deepEqual(leavesOf(stated), Object.values(SERIES));
+  const { adv } = projectStoredSession(stated).config;
+  assert.deepEqual(Object.fromEntries(Object.keys(SERIES).map((key) => [key, adv[key]])), values);
 }
 assert.equal(canonical.renderRequest.schema, CANONICAL_REQUEST_SCHEMA);
 // Schema 10 carries per-feature edits by source identity (design Q4); this
@@ -2029,6 +2087,36 @@ assert.deepEqual(
     .files.c_conservation_fastas.map((files) => files.map((file) => file.data)),
   [[comparisonFastaB.data], [comparisonFasta.data]]
 );
+{
+  // OV-4086: one circle searches no ring, so a shown LOSAT ring reaches Python as its comparison sequences, in the
+  // order Generate draws the rings, and Python names each one it leaves out; a hidden ring is not named. The tables an
+  // earlier search derived are not sent: each ring is named once, by its sequences (OV-4082).
+  const oneCircleLosat = (enabled, derived = {}) => {
+    const saved = structuredClone({ form: state.form, adv: state.adv, rings: state.circularConservation });
+    Object.assign(state.form, { multi_record_canvas: true });
+    Object.assign(state.adv, { circular_record_layout: 'one_circle' });
+    state.circularConservation.enabled = enabled;
+    try {
+      return buildCanonicalRenderRequestRaw({
+        state, filesData: { ...filesData, c_conservation_fastas: [[comparisonFasta], [comparisonFastaB]], ...derived }
+      });
+    } finally {
+      Object.assign(state, { form: saved.form, adv: saved.adv, circularConservation: saved.rings });
+    }
+  };
+  for (const derived of [{}, { c_conservation_blasts: [blastTable, blastTable], c_conservation_blasts_source: 'losat-cache' }]) {
+    const shown = oneCircleLosat(true, derived);
+    const shownOptions = shown.renderRequest.diagramOptions;
+    assert.equal(shownOptions.conservationBlastFiles, undefined, 'one circle searches nothing and sends no derived table');
+    assert.deepEqual(
+      shownOptions.conservationFastaFiles?.map((files) => files.map(({ resourceId }) => shown.resources[resourceId].data)),
+      [[comparisonFastaB.data], [comparisonFasta.data]],
+      'each shown ring names its comparison sequences, in ring order'
+    );
+  }
+  assert.equal(oneCircleLosat(false).renderRequest.diagramOptions.conservationFastaFiles, undefined,
+    'a hidden ring is not one circle\'s to name');
+}
 // PR-B: a ring's comparison genome of two files writes both, in order, and the
 // Load projection reads both back into that ring (series B is the outer ring).
 // Not one of the characterized requests below.
@@ -4536,6 +4624,69 @@ assert.deepEqual(
   [[true, false], [false, true]]
 );
 
+// A series' settings (its file format, window value, style, negative color,
+// baseline, value range and unit) reach the request only when they differ
+// from their defaults, as Python's encoder writes them, so a series of
+// defaults keeps the request's bytes. Load reads them back into the draft,
+// leaving one the request does not hold unset, and a stored request without
+// them loads with no repair (PR-3, numeric series).
+{
+  const savedTracks = structuredClone(state.adv.depth_tracks);
+  const draftNames = ['agg', 'baseline', 'format', 'max_value', 'min_value', 'negative_color', 'style', 'unit'];
+  const requestNames = ['agg', 'baseline', 'format', 'maxValue', 'minValue', 'negativeColor', 'style', 'unit'];
+  const pick = (object, names) => Object.fromEntries(names.filter((name) => Object.hasOwn(object, name)).map((name) => [name, object[name]]));
+  const every = {
+    format: 'bedgraph', agg: 'sum', style: 'line', negative_color: '#d62728', baseline: 0.5, min_value: -2,
+    max_value: 'auto', unit: ''
+  };
+  // The second series sets its settings to their defaults, which the request leaves out.
+  state.adv.depth_tracks = [
+    { ...savedTracks[0], ...every },
+    { ...savedTracks[1], format: 'auto', agg: 'mean', style: 'area', negative_color: null, baseline: 'auto', min_value: null, max_value: null, unit: 'x' }
+  ];
+  const withSettings = buildCanonicalRenderRequestRaw({ state, filesData: circularSparseFilesData });
+  const [first, second] = withSettings.renderRequest.diagramOptions.depthTracks;
+  assert.deepEqual(pick(first, requestNames), {
+    format: 'bedgraph', agg: 'sum', style: 'line', negativeColor: '#d62728', baseline: 0.5, minValue: -2,
+    maxValue: 'auto', unit: ''
+  });
+  assert.deepEqual(pick(second, requestNames), {});
+  assert.deepEqual(
+    withSettings.renderRequest.diagramOptions.depthTracks.map(({ source, ...track }) => track).slice(1),
+    circularSparseCanonical.renderRequest.diagramOptions.depthTracks.map(({ source, ...track }) => track).slice(1)
+  );
+  const readOptions = (canonical) => ({
+    featureCatalog: null, legacyOrthogroupState: null, resourceIds: new Set(Object.keys(canonical.resources)), path: 'renderRequest'
+  });
+  assert.deepEqual(readStoredRenderRequest(withSettings.renderRequest, readOptions(withSettings)).repairs, []);
+  assert.deepEqual(readStoredRenderRequest(circularSparseCanonical.renderRequest, readOptions(circularSparseCanonical)).repairs, []);
+  const loaded = projectCanonicalSessionRequest(withSettings);
+  assert.deepEqual(loaded.config.adv.depth_tracks.map((track) => pick(track, draftNames)), [every, {}]);
+  assert.deepEqual(projectCanonicalSessionRequest(circularSparseCanonical).config.adv.depth_tracks.map((track) => pick(track, draftNames)), [{}, {}]);
+  // Save then Load then Generate writes the same series.
+  state.adv.depth_tracks = loaded.config.adv.depth_tracks;
+  assert.deepEqual(
+    buildCanonicalRenderRequestRaw({ state, filesData: loaded.files }).renderRequest.diagramOptions.depthTracks.map(({ source, ...track }) => track),
+    withSettings.renderRequest.diagramOptions.depthTracks.map(({ source, ...track }) => track)
+  );
+  // A draft value that is not one of the setting's is a typed INPUT_INVALID (R7), named by its field and series.
+  state.adv.depth_tracks = [{ ...savedTracks[0] }, { ...savedTracks[1], baseline: '' }];
+  assert.throws(
+    () => buildCanonicalRenderRequestRaw({ state, filesData: circularSparseFilesData }),
+    (error) => error.code === 'INPUT_INVALID' && error.context.field === 'baseline' && error.context.seriesIndex === 1
+      && error.context.reason === 'FINITE'
+  );
+  state.adv.depth_tracks = [{ ...savedTracks[0], style: 'bar' }, { ...savedTracks[1] }];
+  assert.throws(
+    () => buildCanonicalRenderRequestRaw({ state, filesData: circularSparseFilesData }),
+    (error) => error.code === 'INPUT_INVALID' && error.context.field === 'style' && error.context.reason === 'FIELDS'
+  );
+  const badStored = structuredClone(withSettings);
+  badStored.renderRequest.diagramOptions.depthTracks[0].format = 'bigwig';
+  assert.throws(() => projectCanonicalSessionRequest(badStored), /depthTracks\[0\]\.format must be one of the values/);
+  state.adv.depth_tracks = savedTracks;
+}
+
 const circularLegacyFlatCanonical = buildCanonicalRenderRequest({
   state,
   filesData: {
@@ -6298,10 +6449,12 @@ assert.equal(createHash('sha256').update(JSON.stringify(characterizedRequests)).
   // 14 Circular requests differ, only in `records` (keys, cardinality, selectors, and one file's one resource).
   // Re-recorded when a similarity ring's comparison genome became a list of files (request schema 10): with each
   // ring's list read back as its one reference or null, the four ring requests are the ones recorded before.
+  // Re-recorded when the Circular stack built from the simple controls stored the series of a one-series Depth row
+  // (OV-3926): one request, Use custom stack off with a Depth width, has Depth row params {track_index: 0} for {}.
   // Re-recorded when Circular label protection `auto` became the default: a Circular request without a protection
   // reads as written before it, with none, so the 27 requests rebuilt from such a Load state none; one Linear request
   // built on this file's shared state after them states none too. Nothing else differs.
-  '25e72198129fc77521431a74138c4c8ab00d8006308cafced149600eb3fce66c',
+  '8143d2ef3181f5800ca93b0b5925bf29c654bac3da9f2a4109e2096d5e077f8d',
   'Extraction preserves the 81 characterized request meanings, including topology, tracks and typed comparisons');
 
 // The Python tests hand this bridge a Session of any version; a 49 is read as the one-drawing view of its shown drawing.
@@ -6661,7 +6814,7 @@ for (const invalid of ['10', '10px', true, [], {}, Infinity, NaN, -1, -0.5]) {
   const specificFailure = sessionTableFailure(specificColors, true);
   assert.equal(specificFailure?.code, 'TABLE_INVALID');
   assert.deepEqual(specificFailure.context, { sessionTable: 'specific-colors', field: 'color', reason: 'COLOR', row: 1 });
-  assert.equal(specificFailure.summary, 'The table is invalid. Session table: Specific colors. Line 1. Field: color. '
+  assert.equal(specificFailure.summary, 'The table is invalid. Session table: Specific colors. Line 1. Field: Color. '
     + COLOR_GUIDANCE);
   // OV-272: so does a Default colors row whose color only a document or a
   // browser decides; the guidance names the forms that table also takes.
@@ -6677,7 +6830,7 @@ for (const invalid of ['10', '10px', true, [], {}, Infinity, NaN, -1, -0.5]) {
   };
   const defaultFailure = sessionTableFailure(defaultColors, false);
   assert.deepEqual(defaultFailure?.context, { sessionTable: 'default-colors', field: 'color', reason: 'COLOR', row: 2 });
-  assert.equal(defaultFailure.summary, 'The table is invalid. Session table: Default colors. Line 2. Field: color. '
+  assert.equal(defaultFailure.summary, 'The table is invalid. Session table: Default colors. Line 2. Field: Color. '
     + COLOR_GUIDANCE);
 }
 
@@ -6725,6 +6878,12 @@ for (const invalid of ['10', '10px', true, [], {}, Infinity, NaN, -1, -0.5]) {
   assert.deepEqual(ringLabels(labelled), ['Caenorhabditis']);
   labelled.diagramOptions.conservationLabels = [''];
   assert.deepEqual(ringLabels(labelled), ['caenorhabditis-human.tlosatx']);
+  // A blank stored label takes the one default-label rule (defaultConservationSeriesLabel, the twin of Python's
+  // comparison_default_label): a file name with an empty stem keeps the whole name (OV-4452).
+  const resources = structuredClone(session.resources);
+  resources['conservation-blast-files-1'].name = '.tsv';
+  assert.deepEqual(projectStoredSession({ renderRequest: labelled, resources })
+    .config.circularConservation.series.map((entry) => entry.label), ['.tsv']);
 }
 
 // OV-133: the GenBank reads with which Web Load names the rendered-ID edits of

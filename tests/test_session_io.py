@@ -461,6 +461,20 @@ def test_web_session_with_colliding_record_instance_keys_loads() -> None:
     load_session(_COPY_CROP_SESSION)
 
 
+_LEGEND_ORDER_SESSION = (
+    Path(__file__).parent / "fixtures" / "sessions" / "HmmtDNA-legend-order-edited.v51-web.gbdraw"
+)
+
+
+def test_web_session_with_a_recorded_legend_order_loads() -> None:
+    """A Session 51 drawing records whether the user put its Legend rows in an order of
+    their own (editorState.legend.orderEdited, registry row since 51); the command line
+    and the Python API admit it."""
+    session = read_session_payload(_LEGEND_ORDER_SESSION)
+    assert session["drawings"][0]["editorState"]["legend"]["orderEdited"] is True
+    load_session(_LEGEND_ORDER_SESSION)
+
+
 def test_web_session_refuses_a_drawing_with_another_drawings_protein_entries(tmp_path: Path) -> None:
     """The refusal OV-3273's Save ran into: a drawing that holds the other drawing's
     protein entries, which its own manifest does not resolve."""
@@ -2460,13 +2474,14 @@ def test_session_version_27_remains_supported() -> None:
 def test_legacy_cli_repeat_shape_migration_is_selective_and_idempotent() -> None:
     args = ["--gbk", "input.gb", "-f", "svg"]
     migrated = migrate_legacy_repeat_feature_shape_args(args, session_version=30)
+    # After the recorded arguments: none moves, so each file binding keeps its argIndex (OV-4425).
     assert migrated == [
         "--gbk",
         "input.gb",
-        "--feature_shape",
-        "repeat_region=rectangle",
         "-f",
         "svg",
+        "--feature_shape",
+        "repeat_region=rectangle",
     ]
     assert migrate_legacy_repeat_feature_shape_args(
         migrated, session_version=30
@@ -2497,6 +2512,68 @@ def test_legacy_gui_config_migrates_repeat_to_rectangle_without_mutating_source(
     assignment_index = spec.args.index("--feature_shape")
     assert spec.args[assignment_index + 1] == "repeat_region=rectangle"
     assert "feature_shapes" not in session["config"]["adv"]
+
+
+def test_gui_session_replays_a_text_that_starts_with_a_dash(tmp_path: Path) -> None:
+    # OV-4121: a Session 27-30 replay wrote such a text as a token of its own, which argparse reads as an option.
+    from gbdraw.circular import _get_args as circular_args
+    from gbdraw.linear import _get_args as linear_args
+
+    circular = _minimal_session({"c_gb": _file_entry("input.gb", b"LOCUS       A\n")})
+    circular["config"]["form"].update({"prefix": "-out", "plot_title": "-omics", "species": "-sp", "strain": "-st"})
+    circular["config"]["adv"]["features"] = ["-10_signal", "CDS"]
+    spec = session_to_cli_args(circular, mode="circular", temp_dir=tmp_path, output_override=None, format_override=None)
+    args = circular_args(list(spec.args), _allow_legacy_track_transport=True)
+    assert (args.output, args.plot_title, args.species, args.strain, args.features) == (
+        "-out", "-omics", "-sp", "-st", "-10_signal,CDS"
+    )
+    assert "--plot_title=-omics" in spec.cli_invocation_args
+
+    linear = _minimal_session(
+        {"linearSeqs": [
+            {"gb": _file_entry("a.gb", b"LOCUS       A\n"), "definition": "-alpha", "record_subtitle": "-sub"},
+            {"gb": _file_entry("b.gb", b"LOCUS       B\n"), "definition": "beta"},
+        ]},
+        mode="linear",
+    )
+    spec = session_to_cli_args(linear, mode="linear", temp_dir=tmp_path, output_override=None, format_override=None)
+    args = linear_args(list(spec.args), _legacy_session=True)
+    assert (args.record_label, args.record_subtitle) == (["-alpha", "beta"], ["-sub", ""])
+    # The files keep their places: each binding names its own materialized file.
+    assert [Path(spec.args[binding.argIndex]).name.endswith(binding.name) for binding in spec.file_bindings] == [True, True]
+
+
+def test_gui_session_stored_invocation_reads_a_file_name_that_starts_with_a_dash(tmp_path: Path) -> None:
+    # OV-4120 in the stored invocation of a Session 27-30 replay: a file name and a region that start with "-" were
+    # tokens of their own, which argparse reads as options.
+    from gbdraw.linear import _get_args as linear_args
+
+    linear = _minimal_session(
+        {"linearSeqs": [
+            {"gb": _file_entry("-a.gb", b"LOCUS       A\n"), "region_start": "1", "region_end": "5"},
+            {"gb": _file_entry("b.gb", b"LOCUS       B\n")},
+        ]},
+        mode="linear",
+    )
+    spec = session_to_cli_args(linear, mode="linear", temp_dir=tmp_path, output_override=None, format_override=None)
+    args = linear_args(list(spec.cli_invocation_args), _legacy_session=True)
+    assert (args.gbk, args.region) == (["./-a.gb", "b.gb"], ["-a.gb:#1:1-5"])
+    assert [binding.name for binding in spec.file_bindings] == ["-a.gb", "b.gb"]
+
+    # Two cards of one such name: the second is renamed apart, and its new name starts with "-" too.
+    twins = _minimal_session(
+        {"linearSeqs": [
+            {"gb": _file_entry("-a.gb", b"LOCUS       A\n")},
+            {"gb": _file_entry("-a.gb", b"LOCUS       B\n")},
+        ]},
+        mode="linear",
+    )
+    spec = session_to_cli_args(
+        twins, mode="linear", temp_dir=tmp_path / "twins", output_override=None, format_override=None,
+    )
+    args = linear_args(list(spec.cli_invocation_args), _legacy_session=True)
+    assert args.gbk == ["./-a.gb", "./-a.2.gb"]
+    assert [binding.name for binding in spec.file_bindings] == ["-a.gb", "-a.2.gb"]
 
 
 def test_gui_session_replays_arrow_shape_and_geometry_flags(tmp_path: Path) -> None:
@@ -2698,10 +2775,11 @@ def test_cli_invocation_restoration_substitutes_embedded_files(tmp_path: Path) -
     materialized = Path(spec.args[3])
     assert materialized.exists()
     assert materialized.read_bytes() == b"LOCUS       TEST\n"
+    # The overrides replace the recorded values in place; the old repeat shape goes after them (OV-4425).
     assert spec.args[0:2] == ("-o", "new")
-    assert spec.args[-2:] == ("-f", "interactive_svg")
+    assert spec.args[4:] == ("-f", "interactive_svg", "--feature_shape", "repeat_region=rectangle")
     assert spec.cli_invocation_args[0:2] == ("-o", "new")
-    assert spec.cli_invocation_args[-2:] == ("-f", "interactive_svg")
+    assert spec.cli_invocation_args[4:] == ("-f", "interactive_svg", "--feature_shape", "repeat_region=rectangle")
     assert spec.file_bindings[0].argIndex == 3
     assert spec.file_bindings[0].slot == "files.c_gb"
 

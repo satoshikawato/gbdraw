@@ -290,7 +290,7 @@ classDiagram
     +selectedFeatureRecordIdx? any
   }
   class SessionModeSliceConfigAdv {
-    109 fields
+    114 fields
   }
   class SessionModeSliceConfigForm {
     33 fields
@@ -308,6 +308,7 @@ classDiagram
     +colorOverrides? any
     +deletedEntries? any
     +entries? any
+    +orderEdited? any
     +strokeOverrides? any
   }
   class FeatureOverrideDraftRow {

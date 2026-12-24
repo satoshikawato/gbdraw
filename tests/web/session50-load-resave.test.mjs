@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { File } from 'node:buffer';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
-import { validateWebConfigOverrides } from './helpers/python-evaluator.mjs';
+import { pythonLegacySessionUpgrader, validateWebConfigOverrides } from './helpers/python-evaluator.mjs';
 import { installFakeSvgDom } from './fake-svg-dom.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
 import { sessionRollbackPort } from './helpers/session-rollback-port.mjs';
@@ -30,6 +30,8 @@ installSessionImportWorker();
 
 const sessionConfig = await import('../../gbdraw/web/js/services/config.js');
 sessionConfig.setUnmanagedConfigOverrideValidator(async (payload) => ({ result: await validateWebConfigOverrides(payload) }));
+// Load of a CLI Session 46-50 asks Python for the names of its files, as the composition root's port does.
+(await import('../../gbdraw/web/js/services/legacy-session-upgrade.js')).setLegacySessionUpgrader(pythonLegacySessionUpgrader());
 const { state } = await import('../../gbdraw/web/js/state.js');
 await (await import('./helpers/drawing-state.mjs')).addStartLinearDrawing();
 const { createArtifactSlot } = await import('../../gbdraw/web/js/services/artifact-slot.js');
@@ -460,7 +462,8 @@ test('a stored Linear legend outside its mode reads bottom, not the absent outpu
     assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
     assert.deepEqual({ ...state.drawingOf('linear').layoutPreferences.linear }, { legend: 'bottom', plotTitlePosition: 'bottom' }, `opened ${opened}`);
     assert.deepEqual(dialog?.items, [
-      'Legend: the position "upper_left" (drawings[1].ui.layoutPreferences.legend) is not one of its mode\'s positions; bottom is used.'
+      'Legend: the position "upper_left" is not one of its mode\'s positions; bottom is used.'
     ], `opened ${opened}`);
+    assert.deepEqual(dialog?.details, ['drawings[1].ui.layoutPreferences.legend = "upper_left"'], `opened ${opened}`);
   }
 });

@@ -8,6 +8,7 @@ import {
   DIAGRAM_WORKER_INTERRUPT_SIGNAL,
   stagedHelperReferences,
   readFeatureCatalogRevision,
+  readRuleRowsRevision,
   readSvgDocumentParts
 } from './diagram-worker-protocol.js';
 import {
@@ -29,7 +30,7 @@ import { toRaw } from '../utils/vue-raw.js';
 /** @import { BoundedJsonValue } from './bounded-json-transport.js' */
 /** @import { WebFontEntry } from './font-store.js' */
 /** @import { FeatureCatalog } from './feature-catalog.js' */
-/** @import { FeatureCatalogRevision, WorkerHeldSegment, WorkerInputFile } from './diagram-worker-protocol.js' */
+/** @import { FeatureCatalogRevision, RuleRowsRevision, WorkerHeldSegment, WorkerInputFile } from './diagram-worker-protocol.js' */
 /** @import { DiagramWorkerCancelMessage, DiagramWorkerCancelReply, DiagramWorkerInitMessage, DiagramWorkerReplyError } from './diagram-worker-protocol.js' */
 /** @import { DecodedContentPiece, DecodedSvgDocument, HeldSegment } from './current-worker-result-source.js' */
 
@@ -50,6 +51,9 @@ import { toRaw } from '../utils/vue-raw.js';
  * @property {unknown} results The decoded Result entries, or the engine's error payload.
  * @property {Record<string, unknown>} metadata
  * @property {GeneratedArtifactIdentity | null} artifactIdentity
+ * @property {RuleRowsRevision | null} ruleRowsRevision The revision Python names the drawn rows by; every drawn Worker
+ *   reply names one. Null only beside an engine error or for a reply without the Worker's shape, neither of which
+ *   the page admits (no catalog).
  * @property {LabelFitFailure} [labelFit] With an engine error of labels that do not fit: Python's report and its row token.
  */
 
@@ -63,6 +67,7 @@ import { toRaw } from '../utils/vue-raw.js';
  * @property {unknown} [metadata]
  * @property {unknown} [featureCatalog] The feature catalog's UTF-8 JSON bytes; absent when Python reports it unchanged.
  * @property {unknown} [featureCatalogRevision] The catalog revision with its digest, or null.
+ * @property {unknown} [ruleRowsRevision] Python's rows revision (`RuleRowsRevision`); absent beside an error.
  * @property {unknown} [labelFit] The JSON text of a label fit report, next to an error.
  * @property {Partial<GeneratedArtifactIdentity> | null} [artifactIdentity]
  */
@@ -79,6 +84,8 @@ import { toRaw } from '../utils/vue-raw.js';
  * @typedef {object} GenerationPayload
  * @property {unknown} [request]
  * @property {Readonly<Record<string, Partial<ResourceDescriptor> | null | undefined>> | null} [resources]
+ * @property {Readonly<Record<string, string>> | null} [resourceNames] The name Load gave each resource's file, by
+ *   resource ID (`committedResourceReadNames`): a resource without a File is staged under it.
  */
 
 /**
@@ -87,11 +94,22 @@ import { toRaw } from '../utils/vue-raw.js';
  */
 
 /**
- * @typedef {object} HelperPayload What a helper request may carry for resource staging; its other keys are the operation's own.
- * @property {GenerationPayload['resources']} [resources]
+ * @typedef {object} HelperReferences What a helper request names its staged resources by; its other keys are the operation's own.
  * @property {unknown} [canonicalRequest]
  * @property {{ canonicalRequest?: unknown } | null} [projection]
  * @property {CanonicalRecordSource} [recordSource] The record source of the drawing the blastp extraction reads.
+ */
+
+/**
+ * The resources a staging helper request carries, always with the name each is read by (`committedResourceReadNameMap`
+ * of the envelope they come from), so a resource without a File is staged under the name Load gave its file (OV-4149).
+ * @typedef {{ resources: GenerationPayload['resources'], resourceNames: Readonly<Record<string, string>> }
+ *   | { resources?: never, resourceNames?: never }} HelperResources
+ */
+
+/**
+ * What a helper request may carry for resource staging.
+ * @typedef {HelperReferences & HelperResources} HelperPayload
  */
 
 /**
@@ -369,14 +387,16 @@ export const normalizeGenerationResponse = (payload, held = NOTHING_HELD) => {
     return markCurrentWorkerGenerationResponse({
       results: decodeGenerationResults(payload, held.segments),
       metadata: {},
-      artifactIdentity: null
+      artifactIdentity: null,
+      ruleRowsRevision: null
     });
   }
   if (!payload || typeof payload !== 'object') {
     return markCurrentWorkerGenerationResponse({
       results: [],
       metadata: {},
-      artifactIdentity: null
+      artifactIdentity: null,
+      ruleRowsRevision: null
     });
   }
   if (payload.error) {
@@ -385,6 +405,7 @@ export const normalizeGenerationResponse = (payload, held = NOTHING_HELD) => {
       results: payload,
       metadata: {},
       artifactIdentity: null,
+      ruleRowsRevision: null,
       ...(labelFit ? { labelFit } : {})
     });
   }
@@ -404,6 +425,7 @@ export const normalizeGenerationResponse = (payload, held = NOTHING_HELD) => {
   // The catalog travels beside the metadata, never inside it (step 3a).
   if (Object.hasOwn(metadata, 'featureCatalog')) throw invalidGenerationResult();
   const replyRevision = readFeatureCatalogRevision(payload.featureCatalogRevision, invalidGenerationResult);
+  const ruleRowsRevision = readRuleRowsRevision(payload.ruleRowsRevision, invalidGenerationResult);
   if (payload.featureCatalog == null) {
     // "Unchanged": only for the revision this request named.
     const heldCatalog = held.catalog;
@@ -429,7 +451,8 @@ export const normalizeGenerationResponse = (payload, held = NOTHING_HELD) => {
   return markCurrentWorkerGenerationResponse({
     results,
     metadata,
-    artifactIdentity: normalizeGeneratedArtifactIdentity(payload.artifactIdentity)
+    artifactIdentity: normalizeGeneratedArtifactIdentity(payload.artifactIdentity),
+    ruleRowsRevision
   });
 };
 
@@ -1221,12 +1244,12 @@ export const runDiagramHelperOperation = (operation, payload = {}, { onProgress 
   }
   recordStructuralMetric('diagramHelperRequest', 1, { operation: normalizedOperation });
   const references = stagedHelperReferences(normalizedOperation, payload);
-  const { resources, ...helperPayload } = payload;
+  const { resources, resourceNames, ...helperPayload } = payload;
   return runAuxiliaryWorkerRequest({
     type: 'helper', operation: normalizedOperation,
     payload: references ? helperPayload : payload,
     prepareResources: references ? () => resourceTransport.prepare({
-      request: references, resources, retain: true
+      request: references, resources, resourceNames, retain: true
     }) : null,
     activeRequests: activeHelperRequests,
     onProgress

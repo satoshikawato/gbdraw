@@ -9,7 +9,7 @@ import {
 } from '../../gbdraw/web/js/services/diagram-worker-protocol.js';
 import { readRecordSpanSequencesReply, requestRecordSpanSequences } from '../../gbdraw/web/js/services/record-span-sequences.js';
 
-const committed = { renderRequest: { mode: 'circular', records: [] }, resources: { 'resource-1': { kind: 'web-file' } } };
+const committed = { renderRequest: { mode: 'circular', records: [] }, resources: { 'resource-1': { kind: 'web-file' } }, webFiles: {} };
 const spans = [{ recordKey: 'record-1', start: 16_001, end: 501 }];
 const reply = {
   spans: [{ recordKey: 'record-1', recordId: 'NC_012920.1', start: 16_001, end: 501, length: 1_070, wrapsOrigin: true, originWindow: false,
@@ -33,8 +33,23 @@ test('Copy FASTA sends the committed request, its resources and the span, and re
     sent.push(payload);
     return { result: reply };
   });
-  assert.deepEqual(sent, [{ canonicalRequest: committed.renderRequest, resources: committed.resources, spans }]);
+  assert.deepEqual(sent, [{ canonicalRequest: committed.renderRequest, resources: committed.resources,
+    resourceNames: { 'resource-1': '' }, spans }]);
   assert.equal(read.fasta, reply.fasta);
+});
+
+test('Copy FASTA stages a Loaded resource under the name its Web file binding gives it (OV-4149)', async () => {
+  /** @type {unknown[]} */
+  const sent = [];
+  const loaded = { ...committed,
+    resources: { 'resource-1': { kind: 'web-file', name: 'resource-1-depth.bed~' } },
+    webFiles: { bindings: { circular: { depth: [{ resourceId: 'resource-1', name: 'depth.bed' }] } } } };
+  await requestRecordSpanSequences(loaded, spans, async (payload) => {
+    sent.push(payload);
+    return { result: reply };
+  });
+  assert.deepEqual(sent.map((payload) => /** @type {{ resourceNames: unknown }} */ (payload).resourceNames),
+    [{ 'resource-1': 'depth.bed' }]);
 });
 
 test('a Result without a committed request, and a malformed reply, fail with a typed code', async () => {

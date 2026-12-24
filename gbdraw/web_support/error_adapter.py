@@ -9,7 +9,7 @@ from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import json
 import logging
 import re
-from typing import Iterator, Protocol, cast, get_args
+from typing import Protocol, cast, get_args
 
 from Bio.Seq import UndefinedSequenceError
 
@@ -17,17 +17,17 @@ from gbdraw.core.figure_length import FIGURE_LENGTH_UNITS
 from gbdraw.diagrams.circular.radial_layout import SWITCHED_TRACK_IDS
 from gbdraw.exceptions import (
     ComparisonIdentityError, ConfigError, ExportError, GbdrawError, InputFileError, ParseError, ValidationError,
-    label_capacity_context_key,
+    explicit_causes, label_capacity_context_key,
 )
 from gbdraw.labels.fit import HorizontalLabelKind
 from gbdraw.layout.figure_size import FIGURE_PRIMARY_ITEMS, FIGURE_SIZE_PARTS, FIGURE_SIZE_REASONS
 
-OPERATIONS = frozenset("""unknown generate align feature-extraction export-svg export-png export-pdf evaluateRules embedFonts pdfFonts
-buildProteinLosatCacheKeys checkExportLimit convertLosatpPairsToGenomicPayload decideAutoOrientation deriveRegionDrawing convertRingTablesToSearchFrame convertStoredProteinResultFrames
+OPERATIONS = frozenset("""unknown generate align feature-extraction export-svg export-png export-pdf evaluateCatalogRules embedFonts pdfFonts
+buildProteinLosatCacheKeys checkExportLimit continuedFeatureIds convertLosatpPairsToGenomicPayload decideAutoOrientation deriveRegionDrawing convertRingTablesToSearchFrame convertStoredProteinResultFrames
 extractCdsProteinFasta extractFirstFasta findInOtherFiles hydrateProteinLosatTsv
 listGffFastaRecords listSequenceRecords planCardWindows planGenomeScales planLinearUnits planRecordPlaces planRingScales promoteLegacyLosatpCache
 readAllSequenceRecords readComparisonSequence readEmbedSequences readFeatureOverrideTable readFeatureSequences readMatchSequences readRecordSpanSequences readSearchQueries registerFonts resolveFeatureAnchor resolveLegacyProteinReferences resolveSimilarityAlignment computeLabelFitRow
-searchHitAnnotationSet synthesisQualifiers synthesizeColorRules storeSavedProteinResults upgradeLegacySession validateConfigOverrides""".split())
+searchHitAnnotationSet synthesizeColorRules storeSavedProteinResults upgradeLegacySession validateConfigOverrides""".split())
 STAGES = frozenset("""unknown initialization resource-staging request-validation helper
 rule-validation render result-admission cleanup export-capture export-conversion font-validation""".split())
 
@@ -39,7 +39,7 @@ font_size plot_title_font_size height large_tick_interval small_tick_interval ti
 qualifier value record_id label_text config configOverrides records anchors schema
 recordKey groupId direction sourceStrand role blast files input comparison
 protein_blastp_max_hits orthogroup_member_max_hits bitscore evalue identity
-losatp_max_hits losatp_max_target_seqs losatp_member_max_hits losatp_mode losatn_task record_gencodes
+losatp_max_hits losatp_max_target_seqs losatp_member_max_hits losatp_mode losatn_task record_gencodes reference_gencode query_fasta
 losat losat_search program pairs source losat_gencode comparison_sequence comparison_sequence_source comparison_fasta
 conservation_blast_files conservation_dataframes conservation_reference conservation_sequence_files
 conservation_labels conservation_colors conservation_losat_gencodes conservation_search_results
@@ -52,21 +52,21 @@ min_gc max_gc gc_tick_interval gc_axis_font_size depth_tick_interval depth_axis_
 conservation_ring_width conservation_ring_gap center_reserved_radius multi_record_min_radius_ratio
 multi_record_column_gap_ratio multi_record_row_gap_ratio
 protein_blastp_mode protein_blastp_candidate_limit collinear_search_scope collinear_unit_mode collinear_anchor_mode collinear_merge_orientation collinear_color_mode orthogroup_membership_mode collinear_max_unit_gap collinear_max_conflicts collinear_max_paralog_links_per_orthogroup circular_multi_record_size_mode linear_track_layout linear_label_placement set_id anchor_slot side renderer lane_gap_px padding_px cover_anchor overflow layer z axis match_height source fasta gff annotations featurePlacements output_prefix
+min_value max_value negativeColor baseline format agg style unit
 """.split())
 
 # Producer ``diagnostic=`` vocabulary: bounded identifiers that the Web wording
 # owner (utils/error-normalization.js) defines, never document values.
 # tests/test_web_error_producer_coverage.py keeps it aligned with producers.
 DIAGNOSTIC_CODES = frozenset("INPUT_INVALID INPUT_UNREADABLE NO_RECORDS REGION_INVALID DEPTH_INVALID TABLE_INVALID COMPARISON_INPUT TRACK_INVALID TRACK_LAYOUT LABEL_LAYOUT LOSAT_RUNTIME FEATURE_PLACEMENT FEATURE_IDENTITY MODE_SETTING HELPER_PROTOCOL EXPORT_LIMIT".split())
-DIAGNOSTIC_REASONS = frozenset("""BOOLEAN INTEGER FINITE POSITIVE NONNEGATIVE POSITIVE_INTEGER REQUIRED FIELDS POSITIVE_UNIT_INTERVAL
+DIAGNOSTIC_REASONS = frozenset("""BOOLEAN INTEGER FINITE CHOICE LOG_SCALE_NEGATIVE BED_INTERVAL POSITIVE NONNEGATIVE POSITIVE_INTEGER REQUIRED FIELDS POSITIVE_UNIT_INTERVAL
 POSITIVE_OR_AUTO POSITIVE_INTEGER_OR_AUTO NONNEGATIVE_INTEGER PERCENT INCREASING UNKNOWN_CONFIG_PATH
 DINUCLEOTIDE CANNOT_FIT CENTER_RESERVED THREE_COLUMNS DEPTH_COLUMNS INTERVAL DEPTH_VALUES FILENAME FILENAME_LENGTH
 REFERENCE_REQUIRED REFERENCE_MISMATCH DISPLAY_START_BOUNDS ADJACENT_ALL WINDOWED_FILE_COMPARISON COLLINEAR_ANCHOR_MODE COLLINEAR_COLOR_MODE COLLINEAR_MERGE_ORIENTATION COLOR SEARCH_FRAME GENETIC_CODE
 LOSAT_OPTION_PROGRAM LOSAT_PLAN LOSAT_TASK UNAVAILABLE FAILED OUTPUT NO_PROTEINS
 RING_LOSAT_PROGRAM RING_LOSAT_INPUT SEQUENCE_MISSING SPLIT_LANES OVERLAY_LANES ANNOTATION_LANE_CONFLICT CIRCULAR_SETTING LINEAR_SETTING
-ORDER ROW_WIDTH ROW_AUTO_GAPS ROW_WINDOW_MARKS RECORD_BOUNDS START_AFTER_END EMPTY_FILE FASTA_IN_GENBANK NOT_GENBANK GENBANK_PARSE SEQUENCE_UNDEFINED GFF_NO_FEATURES FASTA_NO_ENTRIES NOT_NUCLEOTIDE NOT_SEQUENCE EMPTY_SEQUENCE RECORD_ID UNIQUE_IDS OUTFMT7_FIELDS UNDERLAY_FEATURE_SLOTS FONT_FILE FONT_EMBEDDING FONT_RASTER LABEL_CAPACITY WRAP
+ORDER ROW_WIDTH ROW_AUTO_GAPS ROW_WINDOW_MARKS RECORD_BOUNDS START_AFTER_END REGION_FORMAT SELECTOR_FORMAT ORIGIN_ORDER EMPTY_FILE FASTA_IN_GENBANK NOT_GENBANK GENBANK_PARSE SEQUENCE_UNDEFINED GFF_NO_FEATURES FASTA_NO_ENTRIES NOT_NUCLEOTIDE NOT_SEQUENCE EMPTY_SEQUENCE RECORD_ID UNIQUE_IDS OUTFMT7_FIELDS UNDERLAY_FEATURE_SLOTS FONT_FILE FONT_EMBEDDING FONT_RASTER LABEL_CAPACITY WRAP
 WRAP_ANCHOR_FEATURE WRAP_RECORD_POSITION WRAP_TRACK_LAYOUT WRAP_SCALE_STYLE WRAP_NORMALIZE_LENGTH WRAP_GRID_ROW
-ONE_CIRCLE_DEPTH ONE_CIRCLE_CONSERVATION ONE_CIRCLE_REGIONS
 SELECTOR_NO_MATCH SELECTOR_AMBIGUOUS ANCHOR_SHARED_ROW ANCHOR_RECORD_CARDS PNG_SIZE PDF_SIZE GZIP_EXPANDED_SIZE
 JSON_FORMAT""".split()) | frozenset(FIGURE_SIZE_REASONS)
 # The room each side's labels need when they were not placed (CAPACITY-STOP): bounded numbers, by the key the producer
@@ -130,15 +130,14 @@ _CONSTRAINTS = {
     "must be non-empty text without NUL": "REQUIRED",
     "must be an integer greater than or equal to 0": "NONNEGATIVE_INTEGER",
     "must be an integer greater than or equal to 1": "POSITIVE_INTEGER",
-    "must be <= max_depth": "ORDER",
 }
 
 _EXACT = {
     "A record input source resolved to no records.": ("NO_RECORDS", {}),
     "A request requires at least one RecordInput.": ("INPUT_REQUIRED", {}),
-    "DepthTrackInput.source must include at least one source.": ("DEPTH_INVALID", {"field": "source", "reason": "REQUIRED"}),
-    "DepthTrackInput.source must include at least one non-None source.": ("DEPTH_INVALID", {"field": "source", "reason": "REQUIRED"}),
-    "DepthTrackInput.source path must not be empty.": ("DEPTH_INVALID", {"field": "source", "reason": "REQUIRED"}),
+    "DepthTrackInput.source must include at least one source.": ("DEPTH_INVALID", {"field": "depth", "reason": "REQUIRED"}),
+    "DepthTrackInput.source must include at least one non-None source.": ("DEPTH_INVALID", {"field": "depth", "reason": "REQUIRED"}),
+    "DepthTrackInput.source path must not be empty.": ("DEPTH_INVALID", {"field": "depth", "reason": "REQUIRED"}),
     "No records found": ("NO_RECORDS", {}),
     "A resolved record collection cannot be empty.": ("NO_RECORDS", {}),
     "Specify either GenBank paths, or FASTA paths with or without GFF3 paths.": ("INPUT_REQUIRED", {}),
@@ -174,10 +173,6 @@ _TEMPLATES = (
     (r"Record index must be >= 1 in selector '[\s\S]*'\.", "RECORD_SELECTION", "POSITIVE_INTEGER"),
     (r"RecordInput #([0-9]+) resolved no records\.", "NO_RECORDS", "REQUIRED"),
     (r"RecordInput #([0-9]+) requires exactly one record; resolved ([0-9]+)\.[\s\S]*", "RECORD_SELECTION", "SELECT_ONE"),
-    (r"Region spec is (?:missing|empty)\.", "REGION_INVALID", "REQUIRED"),
-    (r"Invalid region spec: '[\s\S]*'\. Expected format:[\s\S]*", "REGION_INVALID", "REGION_FORMAT"),
-    (r"Region coordinates must be >= 1: '[\s\S]*'\.", "REGION_INVALID", "POSITIVE_INTEGER"),
-    (r"(?:Invalid record index|Record index must be >= 1) in region spec '[\s\S]*'\.[\s\S]*", "REGION_INVALID", "SELECTOR_FORMAT"),
     (r"Unsupported format: [\s\S]*", "INPUT_INVALID", "FORMAT"),
     (r"Record ID not found: [\s\S]*", "RECORD_SELECTION", "NO_MATCH"),
     (r"Record index out of range: [0-9]+", "RECORD_SELECTION", "OUT_OF_RANGE"),
@@ -190,15 +185,6 @@ class WebErrorAttributes(Protocol):
     _web_error_stage: str
     _web_error_secondary: list[dict[str, str]]
     __notes__: list[str]
-
-
-def _chain(error: BaseException) -> Iterator[BaseException]:
-    seen: set[int] = set()
-    current: BaseException | None = error
-    while current is not None and id(current) not in seen and len(seen) < 8:
-        seen.add(id(current))
-        yield current
-        current = current.__cause__  # implicit context is not explicit authority
 
 
 def _regex_reason(error: re.error) -> str:
@@ -315,11 +301,6 @@ def _validation(error: BaseException) -> tuple[str, dict]:
     missing = re.fullmatch(r"Missing (record_id|feature_type|qualifier|value regex) token in (?:label override|feature visibility) table at row ([0-9]+)\.", message)
     if missing:
         return "TABLE_INVALID", {"field": "pattern" if missing[1] == "value regex" else missing[1], "row": int(missing[2]), "reason": "REQUIRED"}
-    columns = re.fullmatch(r"Malformed line in (?:label override|feature visibility) file '[\s\S]*' at line ([0-9]+): expected ([0-9]+) columns\.", message)
-    if columns:
-        return "TABLE_INVALID", {"row": int(columns[1]), "columnCount": int(columns[2])}
-    if re.fullmatch(r"Missing values in '[\s\S]*'\. See log for details\.", message):
-        return "TABLE_INVALID", {"reason": "REQUIRED"}
     # Native field paths contain document IDs elsewhere. Only known final fields
     # and fixed constraint clauses are retained; no arbitrary path is public.
     for clause, reason in _CONSTRAINTS.items():
@@ -376,7 +357,7 @@ def serialize_web_error(error: BaseException, *, operation: str, stage: str) -> 
     actual_stage = getattr(error, "_web_error_stage", None)
     if isinstance(actual_stage, str) and actual_stage in STAGES:
         stage = actual_stage
-    chain = list(_chain(error))
+    chain = list(explicit_causes(error))
     diagnosed = next((found for found in map(_diagnostic, chain) if found is not None), None)
     if diagnosed is not None:
         code, context = diagnosed

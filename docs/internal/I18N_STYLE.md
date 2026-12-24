@@ -335,6 +335,8 @@ zh reviewers; this file and the glossary record each decision.
   takes a half-width space on each side inside a sentence:
   请使用 large_tick_interval 代替 tick_interval。 After a full-width colon no
   space: 设置：{path}。
+- e.g. is 例如： in running text and 如： in a short field hint, where 例如： does not fit
+  (如：Neomycin biosynthetic gene cluster, 如：{example}); a dialog uses one form for all its hints.
 
 ### 3.4 Placeholders and measure words
 
@@ -402,6 +404,7 @@ Usually 0.4–0.6× the English character count. Rail short names 2–4 glyphs.
 - Full-width ，。：；！？（）、 as in `zh-Hans`; quotes **「」**, nested 『』.
 - Spacing rules are those of §3.3: no space between Chinese and Latin or
   digits, a half-width space around interpolated identifiers.
+- e.g. as in §3.3: 例如： in running text, 如： in a short field hint.
 
 ### 4.3 Where Taiwan and Hong Kong differ
 
@@ -1295,7 +1298,8 @@ Menu entry **Bahasa Indonesia**, menu label Bahasa (PD-OI-106).
   NBSP. Spacing around Latin terms, digits, placeholders and units is as in
   English; a placeholder takes no affix. Lists: no comma before dan / atau
   joining two items, a comma before the last dan of three or more (A, B, dan C;
-  PUEBI); "&" is dan; e.g. is misalnya.
+  PUEBI); "&" is dan; e.g. is misalnya, and mis. in a short field hint where misalnya does not fit (mis.
+  {example}); a dialog uses one form for all its hints.
 - ASCII digits, English point and grouping (0.65, 1,000), not 0,65 /
   1.000; units as the source (100 bp, 20px); bp, never pb.
 - Parentheses, slashes and ranges as the source (Daerah (opsional), Baris 3–4,
@@ -1708,6 +1712,11 @@ Linux without a Thai font shows missing-glyph boxes) at 12 px or more, with
   a Latin letter, digit or `{placeholder}`, on either side: ปริมาณ GC,
   {count} ระเบียน, ไฟล์ {name} ไม่ถูกต้อง. Units keep the source spacing
   (100 bp, 20px); % attaches to its number. No NBSP or ZWSP.
+- **Word joiner**: U+2060 WORD JOINER (WJ) may stand only between two Thai
+  letters of one transliterated loanword, at each point where the browser's
+  line breaker splits that word, so the word stays on one line
+  (Dinucleotide: ได|นิว|คลี|โอ|ไทด์ with a WJ at each `|`); no WJ anywhere
+  else, and no other invisible character.
 - **Colon** in a label: attached, one space after: สถานะ: {state}.
 - **Parentheses**: one space outside, none inside: บริเวณ (ไม่บังคับ).
 - **Quotes**: “ ”, nested ‘ ’; never ASCII quotes.
@@ -1802,7 +1811,7 @@ fails the test and `warn` is printed. Each rule flags:
 - `th-ellipsis` (error): three periods instead of `…`.
 - `th-quotes` (warn): an ASCII quote instead of “ ” or ‘ ’.
 - `th-long-run` (warn): 60 or more Thai characters without a space.
-- `th-whitespace` (warn): a leading, trailing or doubled space, or NBSP, ZWSP, ZWNJ, ZWJ, WJ or BOM.
+- `th-whitespace` (warn): a leading, trailing or doubled space, or NBSP, ZWSP, ZWNJ, ZWJ or BOM, or a WJ (U+2060) that is not between two Thai letters; it skips a WJ between two Thai letters, which §11.3 allows inside one transliterated loanword.
 - `th-retired-term` (error): a term the r1 term audit retired (แอนโนเทชัน, ความคล้าย without คลึง, …เป็นคู่, ออร์โธล็อก / พาราล็อก, การอนุรักษ์, ต้นน้ำ / ปลายน้ำ).
 - `th-identity-thai` (warn): the English word identity outside a “(identity)” gloss or a code value.
 - `th-line-stroke` (warn): เส้นขอบของแกน / เส้นขอบของเส้น, or ไม่ยอมรับ.
@@ -2300,6 +2309,8 @@ states that they are reviewed.
 - Options in 10 px rows use the short forms: Automatycznie / Auto, Wł. / Wył., Szeregowo, Wielowątkowo,
   Nad / Pod, Na osi, Na zewnątrz / Wewnątrz, Wstążka / Krzywa. To shorten a label drop a genitive
   attribute first (Szerokość ścieżki, not Szerokość tej ścieżki); never switch terms.
+- A short field hint may write the glossary's klaster genów biosyntetycznych as klaster biosyntetyczny
+  (np. klaster biosyntetyczny neomycyny), where the full term does not fit.
 
 ### 14.7 Machine checks
 
@@ -2550,7 +2561,8 @@ entry is **Русский**; the menu label is Язык; the page `lang` is `ru`
 - Hyphen only inside words (GC-состав). The em dash — has a space on each side;
   the en dash – marks a range (Строки 3–4). One … (U+2026), no space before it.
   e.g. is например, i.e. is то есть; abbreviations: мин., макс. (minimum,
-  maximum).
+  maximum). In a short field hint e.g. is напр., (напр., {example}); a dialog
+  uses one form for all its hints.
 - Digits are ASCII with the source's point and grouping (0.65, 1,000), never
   0,65 or 1 000, because the app formats numbers with en-US. Units and % keep
   the source spacing (100 bp, 50%, 20px). Sentences are joined by one space.
@@ -2737,7 +2749,8 @@ and science have a word, it is used even when the Russian cognate is shorter
 - Parentheses and slashes as in the source: Ділянка (необов’язково), Організм / штам. "from … to" is від … до (від
   #{from} до #{to}).
 - The code joins sentences with one ordinary space (D-09). e.g. is наприклад, i.e. is тобто; abbreviations take a
-  period (макс., мін., Порівн.), except the time units above. ID is invariable.
+  period (макс., мін., Порівн.), except the time units above. ID is invariable. In a short field hint e.g. is напр.,
+  (напр., {example}); a dialog uses one form for all its hints.
 
 ### 17.4 Words and capitals
 

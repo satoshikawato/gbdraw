@@ -1,25 +1,49 @@
 // @ts-check
 import { toRaw } from '../utils/vue-raw.js';
+import { namedFeatureInstance } from './feature-selector.js';
+import { stableFeatureOverrideKey } from './feature-catalog.js';
+import { committedResourceReadNameMap } from './loaded-resource-names.js';
+/** @import { CatalogRuleMatches, FeatureSequenceInput, StoredRuleRow } from '../contracts/rule-synthesis.generated.js' */
+/** @import { CatalogRuleRows } from './diagram-worker-protocol.js' */
+/** @import { CommittedCanonicalSession } from './session-request.js' */
 
-// Ephemeral Python results belong to feature objects, never a session or a SVG.
-// An absent result is pending, not a non-match; a declined one is settled but
-// unknown until the next Generate. A result is a fact of one feature and one
-// rule's content, so a later edit cannot make it stale. A reactive copy of a
-// feature reads the results of its raw catalog object.
-//
-// A feature holds only its color matches (rule key -> priority) and the keys
-// it declines; a key it was evaluated for and does not hold is a non-match.
-// The features of one evaluation share one set of evaluated keys (OV-193), so
-// no entry is written per feature and rule.
+// Ephemeral Python results belong to the committed request they were matched
+// over, never a session or a SVG. Python matches a rule over every row of the
+// request (gbdraw/web_support/catalog_sequences.py `evaluate_catalog_rules`)
+// and names the rows it matches by identity (record key, biological feature
+// ID): the results of one request are kept by that identity, so a row the page
+// reads later finds them too. A catalog feature reads the results of the one
+// request it is a row of: a render ties the rows of the catalog it admits to the
+// request it rendered (`admitRuleRows`), before its commit makes them the page's
+// and the committed request; the page ties the other rows (a Session Load's
+// catalog) to the committed request (`requestRuleResults`). A render's results
+// are kept by the revision Python names its rows by (`ruleRowsRevision`,
+// gbdraw/web_support/catalog_sequences.py `rule_rows_revision`): the next render
+// over equal rows (a label text edit, a Worker that reuses its catalog) reads
+// them, whatever its request or row objects. A feature no request adopted is
+// pending. A Result without its request (a Result-only Session) has
+// no request: its catalog rows are matched as stored (Python reads them as the
+// page read them before E6), under the synthetic identities ('stored-row',
+// index) of one stored-rows array, whose results are its own. With neither a
+// request nor rows a rule is declined: settled but unknown until the next
+// Generate. An absent result is pending, not a non-match. A result is a fact of
+// one row and one rule's content, so a later edit cannot make it stale.
 /**
- * @typedef {object} FeatureRuleResults
- * @property {Map<string, number>} matches Matched color rule key -> priority.
+ * The rule results of one committed request.
+ * @typedef {object} RequestRuleResults
+ * @property {CatalogRuleRows | null} rows The rows Python matches: those of a request, or the stored rows of a Result
+ *   without its request; null for neither, whose rules are declined.
+ * @property {WeakMap<WeakKey, FeatureSequenceInput> | null} stored The synthetic identity of each stored row, by its
+ *   feature; null for the rows of a request, named by their catalog identity.
+ * @property {Set<string>} evaluated Color rule keys with a result for every row.
  * @property {Set<string>} declined Color rule keys settled as unknown.
- * @property {Set<string>} evaluated Color rule keys with a result (shared).
- * @property {Map<string, { matches: boolean | null, declined?: boolean }>} visibility
+ * @property {Map<string, Map<string, number>>} matches Row identity -> matched color rule key -> priority.
+ * @property {Map<string, ReadonlySet<string> | null>} visibility Visibility rule key -> the identities of the rows
+ *   it matches; null once declined.
  */
 /**
- * What these helpers read of a catalog feature (a reactive copy is accepted).
+ * What these helpers read of a catalog feature (a reactive copy is accepted):
+ * its type and its identity.
  * @typedef {{ type?: unknown }} RuleFeature
  */
 /**
@@ -30,22 +54,155 @@ import { toRaw } from '../utils/vue-raw.js';
  * What a Feature Visibility rule's key reads.
  * @typedef {{ recordId?: unknown, featureType?: unknown, qualifier?: unknown, value?: unknown }} VisibilityRule
  */
-/** @type {WeakMap<WeakKey, FeatureRuleResults>} */
-const resultsByFeature = new WeakMap();
-/** @type {Set<string>} */
-const NOTHING_EVALUATED = new Set();
-/** @param {RuleFeature} feature */
-const resultsOf = (feature) => resultsByFeature.get(toRaw(feature));
-/** @param {RuleFeature} feature */
-const resultsFor = (feature) => {
-  const key = toRaw(feature);
-  let results = resultsByFeature.get(key);
+/**
+ * What rule matching reads of a request: the request whose rows Python matches, its resources, and the Web file
+ * bindings that name them (the committed request, or the one a render commits).
+ * @typedef {Pick<CommittedCanonicalSession, 'renderRequest' | 'resources' | 'webFiles'>} RuleRowsRequest
+ */
+/**
+ * The rows of `request` Python matches: its request and resources, staged under the names Load gave their files
+ * (`committedResourceReadNameMap`, OV-4149), as every helper run stages them.
+ * @param {RuleRowsRequest} request
+ * @returns {CatalogRuleRows}
+ */
+const requestRows = (request) => ({
+  canonicalRequest: request.renderRequest, resources: request.resources, resourceNames: committedResourceReadNameMap(request)
+});
+/**
+ * @param {CatalogRuleRows | null} rows
+ * @param {RequestRuleResults['stored']} [stored]
+ * @returns {RequestRuleResults}
+ */
+const freshResults = (rows, stored = null) => ({
+  rows, stored, evaluated: new Set(), declined: new Set(), matches: new Map(), visibility: new Map()
+});
+/** @type {WeakMap<object, RequestRuleResults>} The results of each request, by the request object, and of each
+ * stored-rows array, by the array. */
+const resultsByRequest = new WeakMap();
+/** @type {WeakMap<RequestRuleResults, RuleRowsRequest>} The request whose rows `rows` stages, for results of requests. */
+const rowsRequest = new WeakMap();
+/**
+ * The results of the rows the last render admitted, with the revision Python named them by. The next admission
+ * replaces them, so a render over equal rows reads them whatever its request or row objects, and an earlier revision
+ * is matched again; garbage collection never decides it, and only one results object is kept beyond those the
+ * requests and rows of the page still read.
+ * @type {{ revision: string | null, results: RequestRuleResults | null }}
+ */
+const lastAdmitted = { revision: null, results: null };
+// Neither a request nor stored rows: every rule Python accepts over no rows is declined, once.
+const WITHOUT_ROWS = freshResults(null);
+/**
+ * The results of the stored rows `features` of a Result without its request: each row goes to Python as stored
+ * (`StoredRuleRow`) under the synthetic identity ('stored-row', its index), so no two rows share one, even two copies
+ * of one catalog identity, which the page matched each by itself before E6.
+ * @param {readonly RuleFeature[]} features
+ * @returns {RequestRuleResults}
+ */
+const storedResults = (features) => {
+  /** @type {WeakMap<WeakKey, FeatureSequenceInput>} */
+  const stored = new WeakMap();
+  const storedRows = features.map((feature, index) => {
+    const raw = /** @type {Record<string, unknown>} */ (toRaw(feature));
+    /** @type {StoredRuleRow} */
+    const row = { recordKey: 'stored-row', biologicalFeatureId: String(index), feature: raw };
+    stored.set(raw, { recordKey: row.recordKey, biologicalFeatureId: row.biologicalFeatureId });
+    return row;
+  });
+  return freshResults({ canonicalRequest: null, storedRows }, stored);
+};
+/** @type {WeakMap<WeakKey, RequestRuleResults>} The results each adopted feature reads. */
+const requestOfFeature = new WeakMap();
+/** @type {WeakSet<WeakKey>} The rows a render admitted: each keeps the request it was admitted with. */
+const admittedRows = new WeakSet();
+/**
+ * The rule results of `request` (a request object), or for a Result without one (null) those of its stored rows
+ * `features`, kept per stored-rows array.
+ * @param {RuleRowsRequest | null} request
+ * @param {readonly RuleFeature[]} [features]
+ * @returns {RequestRuleResults}
+ */
+const resultsOfRequest = (request, features = []) => {
+  const key = request || (features.length > 0 ? toRaw(features) : null);
+  if (!key) return WITHOUT_ROWS;
+  let results = resultsByRequest.get(key);
   if (!results) {
-    results = { matches: new Map(), declined: new Set(), evaluated: NOTHING_EVALUATED, visibility: new Map() };
-    resultsByFeature.set(key, results);
+    results = request ? freshResults(requestRows(request)) : storedResults(features);
+    if (request) rowsRequest.set(results, request);
+    resultsByRequest.set(key, results);
   }
   return results;
 };
+/**
+ * The last adoption of the page's rows.
+ * @type {{ features: readonly RuleFeature[] | null, request: RuleRowsRequest | null, results: RequestRuleResults | null }}
+ */
+const adopted = { features: null, request: null, results: null };
+/**
+ * Ties the rows `features` of the catalog a render admits to `request`, the request it rendered (the object its
+ * commit installs as the committed request): they read its results from the admission on, also while the page still
+ * commits the previous request, and the page never ties them to another request. The results are those of
+ * `rowsRevision`, the revision Python named the render's rows by: rows the last render admitted under the same
+ * revision are the same rows, so they keep their results and no rule is matched again (`lastAdmitted`). The results
+ * hold each rule's result by the rule's content (`ruleKey`, `visibilityRuleKey`), so a rule added or changed over
+ * equal rows has none yet and is matched.
+ * @param {RuleRowsRequest} request
+ * @param {readonly RuleFeature[]} features
+ * @param {string} rowsRevision
+ */
+export const admitRuleRows = (request, features, rowsRevision) => {
+  const reused = lastAdmitted.revision === rowsRevision ? lastAdmitted.results : null;
+  const results = reused ?? freshResults(requestRows(request));
+  if (!reused) rowsRequest.set(results, request);
+  Object.assign(lastAdmitted, { revision: rowsRevision, results });
+  resultsByRequest.set(request, results);
+  features.forEach((feature) => {
+    const raw = toRaw(feature);
+    requestOfFeature.set(raw, results);
+    admittedRows.add(raw);
+  });
+  adopted.features = null;
+};
+/**
+ * The rule results the page's rows `features` read, those of the request they are rows of: a render's rows keep the
+ * request it admitted them with (`admitRuleRows`); the others (a Session Load's catalog) are rows of `request`, the
+ * committed request (null: a Result without one), and read its results from now on. The last adoption is kept, so a
+ * preparation that finds its matches known walks no feature.
+ * Python matches the rows over the request the caller names when the results are that request's too: renders under
+ * one rows revision share their results, and the Worker keeps the resources of the committed request and of the
+ * render it stages, not those of the first request admitted under that revision, which a later render releases.
+ * @param {RuleRowsRequest | null} request
+ * @param {readonly RuleFeature[]} features
+ * @returns {RequestRuleResults}
+ */
+export const requestRuleResults = (request, features) => {
+  if (adopted.results && adopted.features === features && adopted.request === request) return adopted.results;
+  const committed = resultsOfRequest(request, features);
+  features.forEach((feature) => {
+    const raw = toRaw(feature);
+    if (!admittedRows.has(raw)) requestOfFeature.set(raw, committed);
+  });
+  // The rows of one catalog are rows of one request.
+  const admitted = features.find((feature) => admittedRows.has(toRaw(feature)));
+  const results = (admitted && resultsOf(admitted)) || committed;
+  if (request && resultsByRequest.get(request) === results && rowsRequest.get(results) !== request) {
+    results.rows = requestRows(request);
+    rowsRequest.set(results, request);
+  }
+  Object.assign(adopted, { features, request, results });
+  return results;
+};
+/** @param {RuleFeature} feature */
+const resultsOf = (feature) => requestOfFeature.get(toRaw(feature));
+/**
+ * The synthetic identity Python names `feature` by as a stored row of a Result without its request; null for a row of
+ * a request, which Python names by its catalog identity.
+ * @param {RuleFeature} feature
+ * @returns {FeatureSequenceInput | null}
+ */
+export const storedRowIdentity = (feature) => resultsOf(feature)?.stored?.get(toRaw(feature)) ?? null;
+/** @param {RuleFeature} feature */
+const identityOf = (feature) => stableFeatureOverrideKey(
+  storedRowIdentity(feature) ?? /** @type {Record<string, unknown>} */ (toRaw(feature)));
 
 // A rule's key is built once per content: a rule edited in place
 // (`Object.assign`) gets a new key on its next read.
@@ -81,45 +238,29 @@ export const ruleMatchesFeature = (feature, rule) => {
   const results = resultsOf(feature);
   // `applies` returned true, so the rule is set.
   const key = ruleKey(/** @type {ColorRule} */ (rule));
-  if (!results || results.declined.has(key)) return null;
-  if (results.matches.has(key)) return true;
-  return results.evaluated.has(key) ? false : null;
+  if (!results || results.declined.has(key) || !results.evaluated.has(key)) return null;
+  return Boolean(results.matches.get(identityOf(feature))?.has(key));
 };
 
 /**
- * Records one color rule evaluation. `keys` are the distinct keys evaluated;
- * `resultOf(index)` gives, for `features[index]`, the indexes of the keys it
- * matches with their priorities, and the indexes of the keys it declines.
- * @param {Record<string, any>[]} features
- * @param {string[]} keys
- * @param {(index: number) => { matched: number[], priorities: number[], declined: number[] }} resultOf
+ * Records one color rule evaluation over every row of a request: `keys` are the rule keys asked, in the order
+ * Python answered them; `reply` names, per record and per rule, the rows each matches with their priorities. A
+ * declined evaluation (`reply` null) settles the keys as unknown.
+ * @param {RequestRuleResults} results
+ * @param {readonly string[]} keys
+ * @param {CatalogRuleMatches | null} reply
  */
-export const recordRuleMatches = (features, keys, resultOf) => {
-  const evaluated = new Set(keys);
-  /** @type {Map<Set<string>, Set<string>>} */
-  const merged = new Map();
-  features.forEach((feature, index) => {
-    const results = resultsFor(feature);
-    for (const key of results.matches.keys()) if (evaluated.has(key)) results.matches.delete(key);
-    for (const key of results.declined) if (evaluated.has(key)) results.declined.delete(key);
-    const { matched, priorities, declined } = resultOf(index);
-    declined.forEach((keyIndex) => results.declined.add(keys[keyIndex]));
-    matched.forEach((keyIndex, position) => {
-      if (!results.declined.has(keys[keyIndex])) results.matches.set(keys[keyIndex], priorities[position]);
-    });
-    let union = merged.get(results.evaluated);
-    if (!union) {
-      union = new Set([...results.evaluated, ...evaluated]);
-      merged.set(results.evaluated, union);
-    }
-    results.evaluated = union;
+export const recordRuleMatches = (results, keys, reply) => {
+  keys.forEach((key) => {
+    results.evaluated.add(key);
+    if (!reply) results.declined.add(key);
   });
-};
-// The keys of `keys` without a result for some feature of `features`.
-/** @param {Record<string, any>[]} features @param {string[]} keys */
-export const ruleKeysPending = (features, keys) => {
-  const sets = [...new Set(features.map((feature) => resultsOf(feature)?.evaluated || NOTHING_EVALUATED))];
-  return keys.filter((key) => sets.some((set) => !set.has(key)));
+  reply?.records.forEach(({ recordKey, matches, priorities }) => matches.forEach((ids, rule) => ids.forEach((id, at) => {
+    const identity = stableFeatureOverrideKey({ recordKey, biologicalFeatureId: id });
+    let matched = results.matches.get(identity);
+    if (!matched) results.matches.set(identity, matched = new Map());
+    matched.set(keys[rule], priorities[rule][at]);
+  })));
 };
 
 /**
@@ -141,26 +282,25 @@ export const ruleMatcher = (rules) => {
     if (!keysByFeat.has(rule.feat)) keysByFeat.set(rule.feat, new Set());
     keysByFeat.get(rule.feat)?.add(key);
   });
-  /** @type {Map<Set<string>, Map<unknown, boolean>>} */
-  const readiness = new Map();
+  /** @type {Map<unknown, string[]>} The keys of the rules a feature type reads. */
+  const keysOfType = new Map();
   const ready = (/** @type {RuleFeature} */ feature) => {
-    const evaluated = resultsOf(feature)?.evaluated || NOTHING_EVALUATED;
     const type = feature?.type;
-    let byType = readiness.get(evaluated);
-    if (!byType) readiness.set(evaluated, byType = new Map());
-    if (!byType.has(type)) {
-      const keys = [...(keysByFeat.get('*') || []), ...(keysByFeat.get(type) || [])];
-      byType.set(type, keys.every((key) => evaluated.has(key)));
-    }
-    return byType.get(type);
+    let keys = keysOfType.get(type);
+    if (!keys) keysOfType.set(type, keys = [...(keysByFeat.get('*') || []), ...(keysByFeat.get(type) || [])]);
+    // A feature no rule applies to is known to match none, with or without results.
+    const evaluated = resultsOf(feature)?.evaluated;
+    return keys.every((key) => Boolean(evaluated?.has(key)));
   };
   const declinesApplying = (/** @type {RuleFeature} */ feature) => [...(resultsOf(feature)?.declined || [])]
     .some((key) => applies(firstByKey.get(key)?.rule, feature));
+  /** @param {RuleFeature} feature @returns {Iterable<[string, number]>} */
+  const matchesOf = (feature) => resultsOf(feature)?.matches.get(identityOf(feature)) || [];
   const first = (/** @type {RuleFeature} */ feature) => {
     /** @type {{ rule: Record<string, any>, index: number } | null} */
     let winner = null;
     let priority = Infinity;
-    for (const [key, rank] of resultsOf(feature)?.matches || []) {
+    for (const [key, rank] of matchesOf(feature)) {
       const entry = firstByKey.get(key);
       if (entry && (rank < priority || (rank === priority && winner && entry.index < winner.index))) {
         winner = entry;
@@ -179,7 +319,7 @@ export const ruleMatcher = (rules) => {
     firstIfKnown: (/** @type {RuleFeature} */ feature) => (ready(feature) && !declinesApplying(feature) ? first(feature) : undefined),
     // Whether some rule matches the feature: true, false, or null while unknown.
     matchesAny: (/** @type {RuleFeature} */ feature) => {
-      for (const key of resultsOf(feature)?.matches.keys() || []) {
+      for (const [key] of matchesOf(feature)) {
         if (applies(firstByKey.get(key)?.rule, feature)) return true;
       }
       return ready(feature) && !declinesApplying(feature) ? false : null;
@@ -188,30 +328,104 @@ export const ruleMatcher = (rules) => {
 };
 /** @typedef {ReturnType<typeof ruleMatcher>} RuleMatcher */
 
+/** @param {ColorRule | null | undefined} rule */
+export const isHashSpecificRule = (rule) => String(rule?.qual || '').toLowerCase() === 'hash';
+
+/**
+ * A color rule and the table it is read in.
+ * @template {ColorRule} Rule
+ * @typedef {{ rules: readonly Rule[], rule: Rule }} RuleInTable
+ */
+/**
+ * Why a color rule colors no drawn feature (OV-4245).
+ * @template {ColorRule} Rule
+ * @typedef {object} UnseenRule
+ * @property {number} ownColored Of the drawn features the rule matches, those whose own color wins over the rule,
+ *   which the rule colors once `ownColorRows` go.
+ * @property {Rule[]} ownColorRows Every `hash` row that names one of those features' instances (their own color), in
+ *   table order; a duplicate would win next, so every one is listed.
+ * @property {{ rule: Rule, count: number }[]} otherRules The rules that color the other matched features first, in
+ *   table order, each with how many it colors; a `hash` row naming a stable hash (it can color several features) is one.
+ * @property {boolean} noMatch Whether the rule matches no drawn feature.
+ */
+// Whether a color rule write is seen: null when `after.rule` colors one of
+// `features` (or `before.rule` colored one before the write), and null when a
+// match is unknown (pending or declined), so it never answers on a guess; else
+// why it colors none. Python's ranks decide every winner (`ruleMatcher`). A
+// feature's own color is a `hash` row naming its instance ("This feature
+// only"); a matched feature counts under it when the rule colors it once its
+// own color rows go, else under the rule that colors it first then.
+/**
+ * @template {ColorRule} Rule
+ * @param {RuleInTable<Rule>} after The rule as written, in the table after the write.
+ * @param {RuleInTable<Rule> | null} before The rule before the write in the table before it; null for an added rule.
+ * @param {Iterable<RuleFeature>} features The drawn features.
+ * @returns {UnseenRule<Rule> | null}
+ */
+export const unseenRule = (after, before, features) => {
+  const colors = ruleMatcher(after.rules);
+  const colorsBefore = before && ruleMatcher(before.rules);
+  const ownColorRows = after.rules.filter((row) => row !== after.rule && namedFeatureInstance(row));
+  const withoutOwnColors = ruleMatcher(after.rules.filter((row) => !ownColorRows.includes(row)));
+  /** @type {Set<Rule>} */
+  const own = new Set();
+  /** @type {Map<unknown, number>} */
+  const others = new Map();
+  let noMatch = true;
+  let ownColored = 0;
+  for (const feature of features) {
+    const was = colorsBefore?.firstIfKnown(feature);
+    if (colorsBefore && (was === undefined || was === before?.rule)) return null;
+    const matches = ruleMatchesFeature(feature, after.rule);
+    if (!matches) {
+      if (matches === null) return null;
+      continue;
+    }
+    const winner = colors.firstIfKnown(feature);
+    if (winner === undefined || winner === after.rule) return null;
+    noMatch = false;
+    const next = withoutOwnColors.first(feature);
+    if (next === after.rule) {
+      ownColored += 1;
+      ownColorRows.forEach((row) => { if (ruleMatchesFeature(feature, row)) own.add(row); });
+    } else {
+      others.set(next, (others.get(next) ?? 0) + 1);
+    }
+  }
+  return {
+    ownColored,
+    ownColorRows: ownColorRows.filter((row) => own.has(row)),
+    otherRules: after.rules.filter((row) => others.has(row)).map((rule) => ({ rule, count: others.get(rule) ?? 0 })),
+    noMatch
+  };
+};
+
 // Feature visibility rules (gbdraw/features/visibility.py) are matched by the
-// same Python helper on the same feature payloads; `resolveFeatureDrawn` in
+// same Python helper over the same rows; `resolveFeatureDrawn` in
 // services/feature-visibility.js reads the results (R4).
 export const visibilityRuleKey = memoizedKey(new WeakMap(), (/** @type {VisibilityRule} */ rule) => [
   'visibility', rule.recordId, rule.featureType, rule.qualifier, rule.value
 ]);
-/** @param {Record<string, any>} feature @param {Record<string, any>} rule */
+/** @param {RuleFeature} feature @param {VisibilityRule} rule */
 export const visibilityRuleKnown = (feature, rule) => Boolean(resultsOf(feature)?.visibility.has(visibilityRuleKey(rule)));
 /**
  * @param {RuleFeature} feature
  * @param {VisibilityRule} rule
  * @returns {boolean | null}
  */
-export const visibilityRuleMatchesFeature = (feature, rule) => (
-  resultsOf(feature)?.visibility.get(visibilityRuleKey(rule))?.matches ?? null
-);
-/**
- * @param {Record<string, any>} feature
- * @param {Record<string, any>} rule
- * @param {{ matches: boolean | null, declined?: boolean }} result
- */
-export const recordVisibilityMatch = (feature, rule, result) => {
-  resultsFor(feature).visibility.set(visibilityRuleKey(rule), result);
+export const visibilityRuleMatchesFeature = (feature, rule) => {
+  const matched = resultsOf(feature)?.visibility.get(visibilityRuleKey(rule));
+  return matched ? matched.has(identityOf(feature)) : null;
 };
-// The keys of the color rules a feature matches.
-/** @param {Record<string, any>} feature @returns {Iterable<string>} */
-export const matchedRuleKeys = (feature) => resultsOf(feature)?.matches.keys() || [];
+/**
+ * Records the visibility rules `rules`, evaluated in table order over every row of a request: `reply` names, per
+ * record and per rule, the rows each matches; null declines them all (a Result without its request).
+ * @param {RequestRuleResults} results
+ * @param {readonly VisibilityRule[]} rules
+ * @param {CatalogRuleMatches | null} reply
+ */
+export const recordVisibilityMatches = (results, rules, reply) => {
+  rules.forEach((rule, index) => results.visibility.set(visibilityRuleKey(rule), reply ? new Set(reply.records.flatMap(
+    ({ recordKey, matches }) => matches[index].map((id) => stableFeatureOverrideKey({ recordKey, biologicalFeatureId: id }))
+  )) : null));
+};

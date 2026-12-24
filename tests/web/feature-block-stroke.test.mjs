@@ -107,7 +107,7 @@ for (const [mode, elements] of Object.entries(PARTIAL_JOINED_FEATURE)) {
       legendStrokes: [{
         caption: 'CDS', strokeColor: '#222222', strokeWidth: 3,
         // The feature is in the CDS row.
-        reach: { listedIds: [], namedIds: [], ownStrokeIds: [], featureRows: () => [['f22f5f5cf', 'CDS']] }
+        reach: { listedIds: [], namedIds: [], ownStrokes: new Map(), featureRows: () => [['f22f5f5cf', 'CDS']] }
       }]
     });
     assert.deepEqual(featureStrokes(svg), EDITED);

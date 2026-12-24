@@ -1,5 +1,5 @@
 // @ts-check
-/** @import { FeatureCatalogItem, FeatureCatalogRow } from './feature-catalog.js' */
+/** @import { CatalogOrthogroupRow, CatalogRenderedFeatureRow, FeatureCatalogItem } from './feature-catalog.js' */
 /** @import { EmbeddedSequencesJson } from './catalog-sequences.js' */
 /** @import { AliasSource } from './feature-identity.js' */
 import { normalizeStringArray } from './feature-utils.js';
@@ -276,7 +276,7 @@ const catalogItemWithStandaloneOverrides = (sourceItem, context) => {
   const renderedKeys = new Set();
   const renderedIds = new Set();
   // A null entry makes the check below return null, which drops this local clone.
-  item.features = /** @type {FeatureCatalogRow[]} */ ((Array.isArray(item.features) ? item.features : []).map((reference) => {
+  item.features = /** @type {CatalogRenderedFeatureRow[]} */ ((Array.isArray(item.features) ? item.features : []).map((reference) => {
     const recordKey = String(reference?.recordKey || '').trim();
     const biologicalFeatureId = String(reference?.biologicalFeatureId || '').trim();
     if (!recordKey || !biologicalFeatureId) return null;
@@ -301,7 +301,7 @@ const catalogItemWithStandaloneOverrides = (sourceItem, context) => {
   if (item.features.some((reference) => !reference)) return null;
   const groupIds = new Set();
   // A null entry makes the check below return null, which drops this local clone.
-  item.orthogroups = /** @type {FeatureCatalogRow[]} */ ((Array.isArray(item.orthogroups) ? item.orthogroups : [])
+  item.orthogroups = /** @type {CatalogOrthogroupRow[]} */ ((Array.isArray(item.orthogroups) ? item.orthogroups : [])
     .map((group) => {
       const identity = standaloneConsistentTextAlias(
         group,

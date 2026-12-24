@@ -7,7 +7,7 @@ import { isPlainObject, shapeViolations } from '../utils/contract-shape.js';
 import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.generated.js';
 import { createDrawingState, state, sessionOperationAvailability } from '../state.js';
 import {
-  buildPaletteColorOverrideRows,
+  appliedFeatureColors, buildPaletteColorOverrideRows,
   normalizeDefaultColor, normalizeOptionalHexColor, normalizePaletteColors, resolveColorToHex, savedColorsOverPalette
 } from '../utils/color-utils.js';
 import { MODE_SLICE_DEFAULTS } from '../mode-slice-defaults.generated.js';
@@ -35,7 +35,7 @@ import {
   migrateLinearTrackSlotsToCurrentSchema
 } from './linear-track-slot-model.js';
 import {
-  DEPTH_FILES_CHANGE, depthFileSlotsFromValue, fitDepthStateToSources, isDepthSeriesAutoLabel,
+  DEPTH_FILES_CHANGE, depthFileSlotsFromValue, depthSlotTrackIndex, fitDepthStateToSources, isDepthSeriesAutoLabel,
   isRecordMajorDepthFileMatrix, normalizeRecordMajorDepthFileRows, padDepthFileSlots, seriesTicksOfOlderWriter, shownAfterSourceChange,
   syncDepthSlotLabels
 } from './depth-track-state.js';
@@ -87,7 +87,7 @@ import {
 } from './feature-visibility.js';
 import { canonicalFeatureOverrides, featureDraftMap, featureIdentityKeyOf } from './feature-placement.js';
 import { ANNOTATION_TARGET_MIGRATION_NOTICE, migrateSessionFeaturePlacements } from './feature-edit-migration.js';
-import { buildSessionFeatureRecoveryPlan } from './session-feature-recovery.js';
+import { buildSessionFeatureRecoveryPlan, withSavedDrawnRecordIndexes } from './session-feature-recovery.js';
 import {
   adoptPromotedPreservedOverrides,
   applyLiveSettingWrites,
@@ -209,7 +209,7 @@ import { importSessionFile } from './session-import-client.js';
 import {
   convertStoredProteinResultFrames, withConvertedResources
 } from './main-session-comparison-frame.js';
-import { readSavedProteinResults, upgradeLegacySession } from './legacy-session-upgrade.js';
+import { readSavedProteinResults, upgradeLegacySession, withShownResourceNames } from './legacy-session-upgrade.js';
 /** @import { StoredLeafReadings } from './stored-leaf-readings.js' */
 import { LINEAR_WRAP_LENGTH_PATH, wrapFormValue } from './linear-wrap-form.js';
 import { FIGURE_HEIGHT_PATH, FIGURE_WIDTH_PATH, figureLengthFormValue } from './figure-size-form.js';
@@ -217,8 +217,10 @@ import { storedLeafKey } from './stored-leaf-readings.js';
 /** @import { LegacySessionUpgrade } from './legacy-session-upgrade.js' */
 import { askBeforeLargeDownload, downloadBlob } from './text-download.js';
 import { normalizeAnnotationSets } from './annotation-state.js';
-import { NO_DRAWN_FEATURES, applySpecificRuleProvenance, savedFeatureColorEdits, savedRuleRowRekeys, savedSpecificRules } from './specific-color-rules.js';
-import { recordedLegendColor, rekeyLegendRecords } from './legend-svg.js';
+import {
+  applySpecificRuleProvenance, resultLegendRowContexts, savedFeatureColorEdits, savedResetTypeColors, savedRuleRowRekeys, savedSpecificRules
+} from './specific-color-rules.js';
+import { isLegendOrderEdited, recordedLegendColor, rekeyLegendRecords } from './legend-svg.js';
 import { editorStateOfLegendEditLeaves, readLegendEditLeaves } from './legend-draft-rows.js';
 import { PAINT_SLICE, captureFeatureFills, captureLegendPaint, legendEntryKey } from './drawing/paint.js';
 import { SETTINGS_SLICE } from './drawing/settings.js';
@@ -245,7 +247,7 @@ import {
   emptyLosatEvidence,
   LOSAT_EVIDENCE_KEYS
 } from './losat-cache.js';
-import { NO_CONSERVATION_PAIRS, conservationPairKey, conservationPairsOfEntries } from './circular-conservation-keys.js';
+import { NO_CONSERVATION_PAIRS, conservationPairOfEntry, conservationPairsOfEntries } from './circular-conservation-keys.js';
 /** @import { AdoptedConservationPairs, ConservationPairs } from './circular-conservation-keys.js' */
 import {
   defaultFeatureRendering,
@@ -321,11 +323,13 @@ import {
   CANONICAL_SESSION_MIN_VERSION,
   CURRENT_ARTIFACT_SESSION_MIN_VERSION,
   CURRENT_AUTHORITY_SESSION_MIN_VERSION,
+  DEPTH_FILE_DEFAULT_NAME,
   LEGACY_LOSAT_DERIVED_CACHE_SCHEMA,
   LEGACY_PROTEIN_CANDIDATE_SCHEMA,
   LOSAT_DERIVED_CACHE_SCHEMA,
   SESSION_DRAWINGS_LAYOUT,
   SESSION_VERSION,
+  STORED_FILE_DEFAULT_NAME,
   TYPED_DRAFT_SESSION_VERSION,
   WINDOW_LOSAT_FILENAMES_SESSION_VERSION
 } from '../contracts/schema.generated.js';
@@ -398,7 +402,7 @@ export const buildLosatExecutionData = () => cloneJsonData(Object.fromEntries(
 /** @import { DrawingId, DrawingIdentity } from './drawing-view.js' */
 /** @import { CanonicalRenderEnvelope, RequestRecordDisplayRow, ResourceTexts } from './session-request.js' */
 /** @import { AddedResource, DerivedRegionDrawing, PastedRecords } from '../contracts/locate.generated.js' */
-/** @import { SpecificColorRule } from './specific-color-rules.js' */
+/** @import { DrawingResults, SpecificColorRule } from './specific-color-rules.js' */
 /** @import { RecordDisplayDraft } from './record-display-model.js' */
 /** @import { SessionChecked46 } from '../contracts/session.generated.js' */
 /** @import { ModeScopedUpgrade, Session51, SessionDrawing51, SourceFacts } from './session-drawings-upgrade.js' */
@@ -533,6 +537,68 @@ const paletteColorsFromDefinitions = (paletteName) => {
   const colors = definitions[name];
   return hasColorEntries(colors) ? normalizePaletteColors(cloneColors(colors)) : null;
 };
+
+// THE applied palette a Session saved with a drawing's Results
+// (`ui.appliedPaletteName`, `ui.appliedPaletteColors`), else the draft palette
+// the reader holds (`draft`: a drawing without Results, or a `ui` without it).
+// A queued palette (Instant Preview off) is the draft and drew no Result; the
+// committed request holds the applied one, which `gbdraw render --session`
+// reads (tests/fixtures/saved_rule_captions.json, `draft`). Load reads it for
+// the shown drawing (`restoreAppliedPaletteFromSession`, over the drawing's
+// palette) and for the drawn state of each drawing's saved Results
+// (`storedPalette`, over the config's).
+/**
+ * @template {Record<string, string | null> | null} Colors
+ * @param {SavedPaletteFields | null | undefined} ui
+ * @param {{ name: string, colors: Colors }} draft
+ * @returns {{ name: string, colors: Record<string, string | null> | Colors }}
+ */
+const savedAppliedPalette = (ui, draft) => ({
+  name: String(ui?.appliedPaletteName || draft.name || 'default'),
+  colors: readPaletteColors(ui?.appliedPaletteColors).value ?? draft.colors
+});
+// The palette a stored drawing's saved Results were drawn with
+// (`savedAppliedPalette` over its config's palette).
+/**
+ * @param {Readonly<Record<string, unknown>> | null | undefined} config
+ * @param {SavedPaletteFields | null} resultUi The `ui` saved with the drawing's Results; null without Results.
+ */
+const storedPalette = (config, resultUi) => savedAppliedPalette(resultUi, {
+  name: String(config?.palette || ''),
+  colors: isPlainObject(config?.colors) ? /** @type {Record<string, string | null>} */ (config?.colors) : null
+});
+// The type colors of that palette (`appliedFeatureColors`: its colors with the
+// drawing's own Default colors over them). Load keys the rule rows of its
+// saved Results in them (`savedResultEdits`).
+/**
+ * @param {Readonly<Record<string, unknown>> | null | undefined} config
+ * @param {SavedPaletteFields | null} resultUi As for `storedPalette`.
+ * @returns {Readonly<Record<string, string>>}
+ */
+const storedFeatureColors = (config, resultUi) => {
+  const { name, colors } = storedPalette(config, resultUi);
+  return appliedFeatureColors({ paletteDefinitions: state.paletteDefinitions, appliedPaletteName: { value: name }, appliedPaletteColors: { value: colors } });
+};
+// The type colors a stored drawing may have written a reset rule in
+// (`savedResetTypeColors`): the colors its Results were drawn with
+// (`storedFeatureColors`), and those with the rows its palette held in the
+// release that wrote such rules. Load reads a rule an older Reset fill color
+// wrote by them (`savedSpecificRules`).
+/**
+ * @param {Readonly<Record<string, unknown>> | null | undefined} config
+ * @param {SavedPaletteFields | null} resultUi As for `storedPalette`.
+ * @returns {() => readonly Readonly<Record<string, string>>[]}
+ */
+const storedTypeColors = (config, resultUi) => () => savedResetTypeColors(
+  storedFeatureColors(config, resultUi), storedPalette(config, resultUi).name
+);
+
+// The `ui` a stored Result set saved with its Results (`storedPalette`).
+/** @param {{ ui?: unknown } | undefined} set @returns {SavedPaletteFields | null} */
+const setResultUi = (set) => (set && isPlainObject(set.ui) ? /** @type {SavedPaletteFields} */ (set.ui) : null);
+// One Result that draws no feature: a drawing without Results or a catalog (`SavedDrawnResults`).
+/** @type {SavedDrawnResults['renderedFeaturesByResult']} */
+const NO_RESULT_FEATURES = Object.freeze([new Map()]);
 
 /** @param {unknown} source */
 const cloneStringMap = (source) => readStringMap(source).value;
@@ -1124,6 +1190,7 @@ export const buildEditorStateData = (drawing) => {
   return {
     legend: {
       entries: paint.legendEntries,
+      orderEdited: paint.legendOrderEdited,
       deletedEntries: paint.deletedLegendEntries,
       dormantEntries: paint.dormantLegendEntries,
       ...artifact.legend,
@@ -1248,10 +1315,17 @@ export const normalizeEditorStateData = (editorState = {}, {
     ...normalizeSessionLegendEntries(legend.dormantEntries, 'dormantEntries', legendLoad),
     ...entries.filter((entry) => entry.dormant === true)
   ].map(({ dormant: _dormant, ...entry }) => entry);
+  // Whether the user put the rows in an order of their own (Session 51); a
+  // Session without it (null) has it derived from its rows at Load
+  // (`savedResultEdits`, `readStoredDrawingDraft`).
+  /** @type {boolean | null} */
+  const orderEdited = typeof legend.orderEdited === 'boolean' ? legend.orderEdited : null;
+  if (orderEdited === null && !isUnsetValue(legend.orderEdited)) losses?.push({ at: 'legend.orderEdited', stored: legend.orderEdited, used: null });
 
   const read = {
     legend: {
       entries: entries.filter((entry) => entry.dormant !== true),
+      orderEdited,
       deletedEntries: normalizeSessionLegendEntries(legend.deletedEntries, 'deletedEntries', legendLoad),
       dormantEntries,
       originalOrder,
@@ -1574,6 +1648,7 @@ const applyDrawingEditorData = (drawing, normalized) => {
   const { legend, featureStrokes } = normalized;
   PAINT_SLICE.install(drawing.slices.paint, {
     legendEntries: legend.entries,
+    legendOrderEdited: legend.orderEdited === true,
     deletedLegendEntries: legend.deletedEntries,
     dormantLegendEntries: legend.dormantEntries,
     legendColorOverrides: legend.colorOverrides,
@@ -1606,6 +1681,7 @@ export const buildModeSliceData = (drawing, mode, { selectedFeatureRecordIdx = 0
     editorState: {
       legend: {
         entries: [...legend.entries, ...legend.dormantEntries.map((entry) => ({ ...entry, dormant: true }))],
+        orderEdited: legend.orderEdited,
         deletedEntries: legend.deletedEntries,
         colorOverrides: legend.colorOverrides,
         strokeOverrides: legend.strokeOverrides,
@@ -2118,7 +2194,7 @@ const adoptPromotedPreservedSettings = (data, repairs, leafReadings) => {
     // The cast: the adoption changes only a plain object.
     const stored = /** @type {Record<string, unknown>} */ (config);
     for (const container of adoption.containers) repairs.push(...valueRepairs(readPlainObject, stored[container], `${path}.${container}`));
-    repairs.push(...notedLossRepairs(adoption.dropped.map(({ at, stored: value }) => ({ at, stored: value, used: null })), path));
+    repairs.push(...notedLossRepairs(adoption.dropped.map((loss) => ({ ...loss, used: null })), path));
     return adoption.config;
   };
   /** @type {{ config?: unknown, modes?: unknown, drawings?: unknown }} */
@@ -3391,17 +3467,23 @@ const openedCommittedSession = (committed, openedWebFiles, sessionWebFiles) => {
 // from them on a Result of a Session that saved no such records. `rules` are
 // the color rules the mode's drawing loads, as saved: Load names the rule rows
 // of a Result an older build saved by their captions (D-19), read as the
-// drawing reads them (`savedSpecificRules`).
+// drawing reads them (`savedSpecificRules`). Whether the listed rows stand in
+// an order of the user's own is read from them against the inventory, for a
+// Session that recorded no `orderEdited` (`readStoredDrawingDraft`).
 /**
  * @param {Record<string, any>} data
  * @param {'circular' | 'linear'} mode
  * @param {unknown} setEditorState
  * @param {number} sessionVersion The version of the Session `data` (the shape Load reads it in).
  * @param {SourceFacts} sourceFacts The source facts of the file `data` came from.
+ * @param {SavedDrawnResults} drawn What the saved Results draw and the type colors they were drawn in, in which
+ *   their rule rows are keyed.
  * @param {unknown} [storedRules]
+ * @param {() => readonly Readonly<Record<string, string>>[]} [typeColors] The type colors of the drawing the rules
+ *   are of (`storedTypeColors`), which read an older Reset fill color rule (`savedSpecificRules`).
  * @returns {SavedResultEdits}
  */
-export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sourceFacts, storedRules) => {
+export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sourceFacts, drawn, storedRules, typeColors) => {
   // An entry that is no object is no rule (the rules' reader drops it, listed).
   const rules = Array.isArray(storedRules) ? storedRules.filter(isPlainObject) : [];
   const slice = versionKeepsModeSlices(sessionVersion)
@@ -3409,7 +3491,7 @@ export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sou
     : { editorState: data.editorState, features: data.features };
   const edits = normalizeEditorStateData(isPlainObject(slice?.editorState) ? slice.editorState : {});
   const kept = normalizeEditorStateData(isPlainObject(setEditorState) ? /** @type {Record<string, any>} */ (setEditorState) : {});
-  const legendRekeys = savedLegendRekeys(rules, kept.legend);
+  const legendRekeys = savedLegendRekeys(rules, kept.legend, drawn);
   const legend = rekeyLegendRecords({
     entries: [...edits.legend.entries, ...edits.legend.dormantEntries],
     colorOverrides: edits.legend.colorOverrides,
@@ -3425,7 +3507,11 @@ export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sou
     legendStrokeOverrides: legend.strokeOverrides,
     originalLegendColors: legend.originalColors,
     originalLegendOrder: legend.originalOrder,
-    rules: savedSpecificRules(rules),
+    listedOrderEdited: isLegendOrderEdited(
+      rekeyLegendRecords({ entries: edits.legend.entries }, legendRekeys).entries, legend.originalOrder
+    ),
+    rules: savedSpecificRules(rules, typeColors),
+    palette: drawn.palette,
     legendRekeys,
     mode,
     resultsRecordPythonPaint: sourceFacts.resultsRecordPythonPaint,
@@ -3433,24 +3519,40 @@ export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sou
   };
 };
 
+/**
+ * What the saved Results of a drawing draw, in which Load keys their rule rows: each Result's rendered features (its
+ * catalog's feature state, `renderedFeaturesByResult`; one Result of none for a drawing without Results or a
+ * catalog) and the type colors they were drawn in (`storedFeatureColors`).
+ * @typedef {Pick<DrawingResults, 'renderedFeaturesByResult' | 'palette'>} SavedDrawnResults
+ */
+
 // The rule rows whose key the reading of the saved captions `rules` changes
 // (F2), allocated over the generated rows a saved Result set kept (`kept`: its
-// inventory and Python's colors; none for a mode without a Result).
+// inventory and Python's colors, the shown Result's, which a set keeps for
+// every Result; none for a mode without a Result), in each Result alone
+// (`resultLegendRowContexts`): the re-keys of every Result, the first Result
+// that re-keys a row giving its key.
 /**
  * @param {unknown} rules
  * @param {{ originalOrder: readonly PythonLegendKey[], originalColors: Record<string, string> }} kept
+ * @param {SavedDrawnResults} drawn
  * @returns {Map<PythonLegendKey, PythonLegendKey>}
  */
-const savedLegendRekeys = (rules, kept) => {
+const savedLegendRekeys = (rules, kept, drawn) => {
   /** @type {Map<PythonLegendKey, PythonLegendRow>} */
   const pythonRows = new Map();
   kept.originalOrder.forEach((key) => {
     const color = kept.originalColors[key];
     if (color) pythonRows.set(key, { key, color: /** @type {PythonLegendRow['color']} */ (color) });
   });
-  return savedRuleRowRekeys({
-    rules: Array.isArray(rules) ? rules : [], pythonRows, ...NO_DRAWN_FEATURES, originalLegendOrder: kept.originalOrder
-  });
+  const contexts = resultLegendRowContexts({ rules: Array.isArray(rules) ? rules : [], originalLegendOrder: kept.originalOrder },
+    { ...drawn, pythonRowsByResult: drawn.renderedFeaturesByResult.map(() => pythonRows) });
+  /** @type {Map<PythonLegendKey, PythonLegendKey>} */
+  const rekeys = new Map();
+  for (const context of contexts) {
+    for (const [from, to] of savedRuleRowRekeys(context)) if (!rekeys.has(from)) rekeys.set(from, to);
+  }
+  return rekeys;
 };
 
 // The Results of one drawing's saved Result set of a current Session,
@@ -3827,12 +3929,12 @@ const restorePaletteStateAfterConfigImport = (drawing) => {
  * @param {SavedPaletteFields} [ui]
  */
 const restoreAppliedPaletteFromSession = (drawing, ui = {}) => {
-  const draftPaletteName = String(drawing.selectedPalette.value || state.appliedPaletteName.value || 'default');
-  const draftColors = normalizePaletteColors(cloneColors(drawing.currentColors.value));
-  const savedAppliedPaletteName = String(ui.appliedPaletteName || draftPaletteName || 'default');
-  const savedAppliedPaletteColors = readPaletteColors(ui.appliedPaletteColors).value ?? draftColors;
-  state.appliedPaletteName.value = savedAppliedPaletteName;
-  state.appliedPaletteColors.value = normalizePaletteColors(cloneColors(savedAppliedPaletteColors));
+  const { name, colors } = savedAppliedPalette(ui, {
+    name: String(drawing.selectedPalette.value || state.appliedPaletteName.value || 'default'),
+    colors: normalizePaletteColors(cloneColors(drawing.currentColors.value))
+  });
+  state.appliedPaletteName.value = name;
+  state.appliedPaletteColors.value = normalizePaletteColors(cloneColors(colors));
 };
 
 /** @param {SavedPaletteFields | undefined} ui A saved `ui`. */
@@ -3920,10 +4022,10 @@ export const serializeFile = async (file) => {
   const shared = fileDescriptorOf(owner);
   if (shared) return shared;
   recordStructuralMetric('resourceReencodeCount', 1, {
-    resourceName: String(view?.name || 'file')
+    resourceName: String(view?.name || STORED_FILE_DEFAULT_NAME)
   });
   const descriptor = fileBackedDescriptor({
-    name: String(view?.name || 'file'),
+    name: String(view?.name || STORED_FILE_DEFAULT_NAME),
     type: String(view?.type || ''),
     size: byteLength,
     lastModified: Number(view?.lastModified ?? Date.now())
@@ -3989,7 +4091,7 @@ const deserializeFile = (value) => {
     // The test above read `data.schema`; `decodeDepthText` checks every field it reads.
     const text = decodeDepthText(/** @type {DepthFilePayload} */ (entry.data));
     recordStructuralMetric('fileConstructionCount');
-    return new File([text], String(entry.name || 'depth.tsv'), {
+    return new File([text], String(entry.name || DEPTH_FILE_DEFAULT_NAME), {
       type: String(entry.type || 'text/tab-separated-values'),
       lastModified: Number(entry.lastModified ?? Date.now())
     });
@@ -3999,7 +4101,7 @@ const deserializeFile = (value) => {
   recordStructuralMetric('base64DecodeCount');
   recordStructuralMetric('decodedByteCount', bytes.byteLength);
   recordStructuralMetric('fileConstructionCount');
-  const file = new File([bytes], String(entry.name || 'file'), {
+  const file = new File([bytes], String(entry.name || STORED_FILE_DEFAULT_NAME), {
     type: String(entry.type || 'application/octet-stream'),
     lastModified: Number(entry.lastModified ?? Date.now())
   });
@@ -4873,8 +4975,8 @@ const GENERATED_COMPARISON_SHAPE = /** @type {const} */ ({ kind: 'ref', name: 'C
 /**
  * The saved comparison entries Load keeps: an entry that is neither
  * resource-backed nor a generated comparison as the request describes it is
- * dropped and listed at `path` (OV-750). Load's first reading of a Session
- * 27-44 reads them at the file's own path (`readStoredFiles`).
+ * dropped and listed at `path` (OV-750). Load reads a stored list once, at
+ * the file's own path (`readStoredFiles`, OV-4501).
  * @param {unknown} comparisons The stored list (none when it is not one).
  * @param {string} path
  * @param {LoadRepair[] | null} repairs
@@ -4889,18 +4991,15 @@ const readCanonicalComparisonEntries = (comparisons, path, repairs) => {
   return read;
 };
 /**
- * The saved comparisons of a draft. With `repairs` (Load), the entries Load
- * keeps (`readCanonicalComparisonEntries`); Generate passes none.
+ * The saved comparisons of a draft, from entries already read: Load passes
+ * those `readCanonicalComparisonEntries` kept, which listed each one it
+ * dropped once, at its place in the file (OV-4501); Generate passes its own.
  * @param {unknown} comparisons
- * @param {{ adoptCanonicalPayloads?: boolean, repairs?: LoadRepair[] | null }} [options]
+ * @param {{ adoptCanonicalPayloads?: boolean }} [options]
  */
-const deserializeCanonicalComparisons = (
-  comparisons,
-  { adoptCanonicalPayloads = false, repairs = null } = {}
-) => {
+const deserializeCanonicalComparisons = (comparisons, { adoptCanonicalPayloads = false } = {}) => {
   if (!Array.isArray(comparisons)) return [];
-  const read = repairs ? readCanonicalComparisonEntries(comparisons, 'files.linearCanonicalComparisons', repairs) : comparisons;
-  return read.map((comparison) => (
+  return comparisons.map((comparison) => (
     isResourceBackedCanonicalComparison(comparison)
       // A resource-backed entry maps to an entry, never null.
       ? /** @type {NonNullable<ReturnType<typeof mapResourceBackedCanonicalComparison>>} */ (
@@ -5244,9 +5343,9 @@ const convertDetachedProteinResultFrames = async (source, committed, projectionI
   const mode = /** @type {UnvalidatedFields<'mode'> | undefined} */ (committed.renderRequest)?.mode;
   if (projectionInput && mode === 'linear') {
     bindDrawingCanonicalComparisons(state.inputFiles, committedDrawing.slices.inputs, deserializeCanonicalComparisons(
-      projectCanonicalSessionRequest({ ...projectionInput, resources }).files.linearCanonicalComparisons,
-      // Load listed the repairs of these entries when it first read them.
-      { repairs: [] }
+      // Load listed the entries it dropped when it first read them.
+      readCanonicalComparisonEntries(projectCanonicalSessionRequest({ ...projectionInput, resources }).files.linearCanonicalComparisons,
+        'files.linearCanonicalComparisons', null)
     ));
   }
   return { ...committed, resources };
@@ -5595,9 +5694,10 @@ const applyFiles = (filesData, {
     : null;
   targetState.files.c_conservation_fastas = fileList('c_conservation_fastas');
   targetState.files.c_conservation_sequence_sources = fileList('c_conservation_sequence_sources');
+  // The entries `readStoredFiles` kept: the one reading of the stored list, which listed what it dropped.
   targetState.files.linearCanonicalComparisons = deserializeCanonicalComparisons(
-    filesData.linearCanonicalComparisons,
-    { adoptCanonicalPayloads, repairs }
+    read.linearCanonicalComparisons,
+    { adoptCanonicalPayloads }
   );
   targetState.files.d_color = slotFile(read.d_color);
   targetState.files.t_color = slotFile(read.t_color);
@@ -5676,11 +5776,11 @@ const depthFitRepairs = (mode, installed, storedAdv, { at, resolveTrackPlacement
   });
   const ownStack = mode === 'linear' ? 'linear_track_slots' : 'circular_track_slots';
   const storedRows = Array.isArray(stored[ownStack]) ? /** @type {unknown[]} */ (stored[ownStack]) : [];
-  /** @param {string} id Whether the file's row `id` names its series. */
+  /** @param {string} id Whether the file's row `id` names a series (`depthSlotTrackIndex`: a row without track_index names 0). */
   const namesSeries = (id) => storedRows.some((row) => {
     // The cast: an object (isPlainObject), whose fields are unchecked.
     const saved = /** @type {{ id?: unknown, params?: { track_index?: unknown } }} */ (isPlainObject(row) ? row : {});
-    return String(saved.id || '') === id && isPlainObject(saved.params) && !isUnsetValue(saved.params?.track_index);
+    return String(saved.id || '') === id && depthSlotTrackIndex(saved) !== null;
   });
   return Object.hasOwn(stored, ownStack) ? fit.disabledRows.filter(({ list, id, enabled }) => list === mode && (enabled || namesSeries(id)))
     .map(({ id }) => loadRepair({ code: 'depth-row-disabled', path: `${at}.${ownStack}`, effect: 'changed', label: id })) : [];
@@ -6864,9 +6964,9 @@ const artifactUiState = (view) => ({
  * names its pair's rows, which a Linear request names as its records' keys
  * (a window pair's row names two drawn units, each a record key or a window
  * of one, as the drawing's catalog `catalog` names it; OV-2918);
- * a Circular conservation entry names its subject and query hashes, which
- * must be a pair the drawing's committed request recorded (D-15-124; Save
- * reads no ring file); a Linear entry without record ids (an older Session's)
+ * a Circular conservation entry's pair (`conservationPairOfEntry`, the owner
+ * a one-circle Generate keeps rows by) must be one the drawing's committed
+ * request recorded (D-15-124; Save reads no ring file); a Linear entry without record ids (an older Session's)
  * goes to every drawing with a request.
  * Load merges every drawing's entries into the one cache.
  * @param {SessionResourceDrawing['renderRequest']} request The drawing's written request.
@@ -6885,9 +6985,9 @@ const losatEntriesOfDrawing = (request, conservationPairs, entries, catalog) => 
   const readsRings = request.mode === 'circular'
     && (request.diagramOptions.conservationFastaFiles ?? []).some((files) => files.length > 0);
   return entries.filter((entry) => {
-    const { queryUid, subjectUid, queryCanonicalHash, subjectCanonicalHash } = entry;
+    const { queryUid, subjectUid } = entry;
     if (losatEntryDrawingKind(entry) === 'circular') {
-      return readsRings && conservationPairs.has(conservationPairKey(subjectCanonicalHash, queryCanonicalHash));
+      return readsRings && conservationPairs.has(conservationPairOfEntry(entry) ?? '');
     }
     return typeof queryUid === 'string' && typeof subjectUid === 'string' ? named(queryUid) && named(subjectUid) : true;
   });
@@ -7292,6 +7392,9 @@ const liveFileStateOf = ({ target, linearSeqs, circularSources }) => /** @type {
  * @property {LoadedDraftPart} part
  * @property {Record<string, unknown>} config
  * @property {ReadonlyMap<PythonLegendKey, PythonLegendKey>} legendRekeys
+ * @property {SavedPaletteFields | null} resultUi The `ui` saved with the drawing's Results (`storedPalette`); null without.
+ * @property {boolean} listedOrderEdited Whether its saved rows stand in an order of the user's own
+ *   (`SavedResultEdits`), read when its slice records no `orderEdited`.
  * @property {{ at: string, target: { files: Record<string, unknown> }, linearSeqs: readonly { uid?: unknown }[] }} files
  * @property {unknown} storedConservationBlasts A Session 27-30's stored table list (`files.c_conservation_blasts`), else null.
  * @property {boolean} resolveTrackPlacements False for settings only or a stored slice without its request projection.
@@ -7342,9 +7445,8 @@ const readStoredDrawingDraft = async (view, repairs) => {
   // new key already has is kept, and the moved one is listed (B39).
   /** @type {DroppedLegendRecord[]} */
   const droppedLegendRecords = [];
-  const loadedEditorState = {
-    ...editorState, legend: rekeyLegendRecords(editorState.legend, view.legendRekeys, droppedLegendRecords)
-  };
+  const legend = rekeyLegendRecords(editorState.legend, view.legendRekeys, droppedLegendRecords);
+  const loadedEditorState = { ...editorState, legend: { ...legend, orderEdited: legend.orderEdited ?? view.listedOrderEdited } };
   droppedLegendRecords.forEach(({ collection, from, to }) => repairs.push(loadRepair({
     code: 'legend-edit-rekey-dropped', path: `${editorPath}.legend.${collection}`, effect: 'dropped', label: from, used: to
   })));
@@ -7362,8 +7464,9 @@ const readStoredDrawingDraft = async (view, repairs) => {
     code: 'setting-replaced', path: `${pathIn(at, 'config')}.linearComparisonPlan${edgeAt}`, effect: 'dropped'
   })));
   config = older.config;
-  // A caption an older build saved with its own rule's color ID is read without it (PD-OI-042 scenario revision 2).
-  if (Array.isArray(config.rules)) config.rules = savedSpecificRules(config.rules);
+  // A caption an older build saved with its own rule's color ID is read without it (PD-OI-042 scenario revision 2),
+  // and a rule an older Reset fill color wrote as the type color value, by the drawing's type colors.
+  if (Array.isArray(config.rules)) config.rules = savedSpecificRules(config.rules, storedTypeColors(config, view.resultUi));
   // A Linear drawing's files hold its record rows, a Circular drawing's its conservation rows.
   if (mode === 'linear') config = withBoundLinearRecordsOff(config, files.linearSeqs);
   else {
@@ -7485,8 +7588,9 @@ export const prepareStoredDrawing = async ({ mode, renderRequest, resources, sou
   const part = /** @type {LoadedDraftPart} */ ({ slice: {}, at: '' });
   const { draft } = await readStoredDrawingDraft({
     id, mode, part, config,
-    legendRekeys: savedLegendRekeys(config.rules, { originalOrder: [], originalColors: {} }),
-    files, storedConservationBlasts: null, resolveTrackPlacements: true, validatedConfig: null,
+    // A drawing that holds a request and no Result draws no feature.
+    legendRekeys: savedLegendRekeys(config.rules, { originalOrder: [], originalColors: {} }, { renderedFeaturesByResult: NO_RESULT_FEATURES, palette: storedFeatureColors(config, null) }),
+    listedOrderEdited: false, resultUi: null, files, storedConservationBlasts: null, resolveTrackPlacements: true, validatedConfig: null,
     sourceSessionVersion: SESSION_VERSION, sliceVersion: SESSION_VERSION
   }, repairs);
   return {
@@ -8092,36 +8196,46 @@ const withStoredBlastTables = (document) => {
 };
 
 /**
- * A Session 46-50 as Load reads it (OV-3545): each Linear drawing whose
- * committed LOSATP search the file's saved LOSAT rows answer holds their
- * results, as a Generate commits them, so the browser's render redraws it
- * before the first Generate. Python decides and builds them in one Worker
- * call (`readSavedProteinResults`), made only for a file whose Linear request
- * holds a search and that saved LOSAT rows; each returned request replaces the
- * request of the set whose drawing it names (a Session 46-50's drawing ID is
- * its mode), and the tables join the file's resources. The rows Load's
- * request reader lists for a replaced request are read from the request the
- * file stored, at its paths, as a Session 27-44's readers read the file before
- * Python's move. A file Python refuses is returned as given, with its search
- * and one row; any other document as given, with no row. A protocol failure
- * throws, and the Load changes nothing.
+ * A Session 46-50 as Load reads it: each Linear drawing whose committed LOSATP
+ * search the file's saved LOSAT rows answer holds their results, as a Generate
+ * commits them, so the browser's render redraws it before the first Generate
+ * (OV-3545); and each file the Session stores no name for is named as Python
+ * shows it, a CLI Session's table by the file the command read. Python decides
+ * and builds both in one Worker call (`readSavedProteinResults`), made only for
+ * a file whose Linear request holds a search and that saved LOSAT rows, or that
+ * a CLI wrote (a set with a `cliInvocation`); each returned request replaces
+ * the request of the set whose drawing it names (a Session 46-50's drawing ID
+ * is its mode), the tables join the file's resources, and the names join
+ * `webFiles.resourceOriginalNames`, where a stored name wins
+ * (`withShownResourceNames`). The rows Load's request reader lists for a
+ * replaced request are read from the request the file stored, at its paths, as
+ * a Session 27-44's readers read the file before Python's move. A file Python
+ * refuses is returned as given, with its search and one row when its rows
+ * answered a search; any other document as given, with no row. A protocol
+ * failure throws, and the Load changes nothing.
  * @param {SessionEnvelope} document The file's document as the file holds it.
  * @returns {Promise<{ document: SessionEnvelope, repairs: readonly LoadRepair[] }>}
  */
 const withSavedProteinResults = async (document) => {
   const unchanged = { document, repairs: [] };
   if (!isModeScopedBand(/** @type {SessionChecked} */ (/** @type {unknown} */ (document)))) return unchanged;
-  const searches = storedResultSets(document).filter(({ set }) => requestRunsProteinSearch(set.renderRequest));
+  const sets = storedResultSets(document);
+  const searches = sets.filter(({ set }) => requestRunsProteinSearch(set.renderRequest));
   // A Session 46-50 keeps its LOSAT caches at the top level, which every drawing reads.
   const { losatCache } = /** @type {{ losatCache?: unknown }} */ (document);
   const rows = /** @type {UnvalidatedFields<'entries'>} */ (losatCache)?.entries;
-  if (searches.length === 0 || !Array.isArray(rows) || rows.length === 0) return unchanged;
+  const answersSearches = searches.length > 0 && Array.isArray(rows) && rows.length > 0;
+  // Only its presence is read here: Python reads the invocation's file bindings.
+  const cliWritten = sets.some(({ set }) => isPlainObject(set.cliInvocation));
+  if (!answersSearches && !cliWritten) return unchanged;
   const saved = await readSavedProteinResults(document);
   // Python refused the file: it loads as before, with its search and a row.
   if (saved === null) {
-    return { document, repairs: [loadRepair({ code: 'saved-comparison-results-unread', path: 'losatCache', effect: 'kept' })] };
+    return answersSearches
+      ? { document, repairs: [loadRepair({ code: 'saved-comparison-results-unread', path: 'losatCache', effect: 'kept' })] }
+      : unchanged;
   }
-  const { requests, resources } = saved;
+  const { requests, resources, resourceOriginalNames } = saved;
   // The projected set comes first (`storedResultSets`), so replacing it keeps the other mode's set.
   let next = document;
   /** @type {string[]} */
@@ -8137,12 +8251,14 @@ const withSavedProteinResults = async (document) => {
   if (replacedAt.length !== Object.keys(requests).length) {
     throw diagnosticError('RESULT_INVALID', {}, { stage: 'helper', operation: 'storeSavedProteinResults' });
   }
-  if (replacedAt.length === 0) return unchanged;
+  // After the requests: the top-level set is the document itself, which a replaced request rebuilds from the file.
+  const named = withShownResourceNames(next, resourceOriginalNames);
+  if (replacedAt.length === 0) return named === document ? unchanged : { document: named, repairs: [] };
   /** @type {LoadRepair[]} */
   const stored = [];
   readSessionRequests(document, document.version, stored);
   return {
-    document: { ...next, resources: { .../** @type {Record<string, unknown>} */ (next.resources), ...resources } },
+    document: { ...named, resources: { .../** @type {Record<string, unknown>} */ (named.resources), ...resources } },
     repairs: stored.filter(({ path }) => replacedAt.some((at) => path === at || path.startsWith(`${at}.`)))
   };
 };
@@ -8218,7 +8334,7 @@ const importSessionDocument = async (e, options = {}) => {
           mode: legacyMode, configOverrides: legacyOverrides, source: 'draft'
         }, 'unmanagedConfigOverrides', legacyRepairs);
       }
-      const legacyDialog = describeLoadRepairs(legacyRepairs);
+      const legacyDialog = describeLoadRepairs(legacyRepairs, 'configuration');
       if (legacyDialog) {
         const confirmLoadRepairs = /** @type {ConfirmLoadRepairs} */ (options.confirmLoadRepairs);
         if (!await confirmLoadRepairs(legacyDialog) || !options.isCurrent()) return { status: 'canceled' };
@@ -8410,7 +8526,8 @@ const importSessionDocument = async (e, options = {}) => {
       };
     }
     // The document as the file holds it (R4 reads it); a Session 46-50's Linear LOSATP search takes the results of
-    // its saved rows, as a 27-44's does above (OV-3545). Each comes with the rows its readers listed before.
+    // its saved rows, and its files the names Python shows, as a 27-44's do above (OV-3545). Each comes with the
+    // rows its readers listed before.
     const { document: storedDocument, repairs: storedRepairs } = legacyRead
       ? { document: readSessionInput(legacyRead.upgrade.document), repairs: legacyRead.repairs }
       : await withSavedProteinResults(fileDocument);
@@ -8645,7 +8762,7 @@ const importSessionDocument = async (e, options = {}) => {
       field === requestInputField ? /** @type {string} */ (canonicalProjection?.inputType) : null);
     const inputTypes = { cInputType: inputTypeOf('cInputType'), lInputType: inputTypeOf('lInputType') };
     // Where the input files are in the file.
-    const filesAt = canonicalSession ? 'webFiles.bindings' : 'files';
+    const filesAt = canonicalSession ? `${openedDrawingAt}webFiles.bindings` : 'files';
     // A Session 27-44's files were read with their rows before Python
     // converted them (D-15-139); its Session 51's are read with none.
     /** @type {LoadRepair[]} */
@@ -8781,8 +8898,15 @@ const importSessionDocument = async (e, options = {}) => {
     const selectedFeatureTypes = currentSchemaSession
       ? adoptedCanonicalSession?.renderRequest?.diagramOptions?.selectedFeaturesSet
       : null;
+    // The rule rows are keyed in what each saved Result draws: its features in their catalog (a Session without
+    // one, older than 40, has none here; it holds no rule of the type color value, so no key reads them), in the
+    // palette the Results were drawn with (`ui`).
+    const committedResultUi = logicalImportedResults.length > 0 ? ui : null;
     const committedSavedEdits = savedResultEdits(
-      data, generatedMode, data.editorState, sourceSessionVersion, upgrade.sourceFacts, draftConfigOf(committedSetDrawingId)?.rules
+      data, generatedMode, data.editorState, sourceSessionVersion, upgrade.sourceFacts, {
+        renderedFeaturesByResult: currentCatalogFeatureState ? currentCatalogFeatureState.renderedFeaturesByResult : NO_RESULT_FEATURES,
+        palette: storedFeatureColors(draftConfigOf(committedSetDrawingId), committedResultUi)
+      }, draftConfigOf(committedSetDrawingId)?.rules, storedTypeColors(draftConfigOf(committedSetDrawingId), committedResultUi)
     );
     const committedImportedResults = currentSchemaSession && validatedSessionCatalog
       ? admitLoadedSetResults(logicalImportedResults, {
@@ -8837,7 +8961,10 @@ const importSessionDocument = async (e, options = {}) => {
     for (const { drawing, mode, at, catalog, set, webFiles } of storedSets) {
       // The drawing's own draft part, found by its ID.
       const savedEdits = savedResultEdits({ modes: { [mode]: draftPartOf(drawing.id).slice } }, mode, set.editorState,
-        sourceSessionVersion, upgrade.sourceFacts, draftConfigOf(drawing.id)?.rules);
+        sourceSessionVersion, upgrade.sourceFacts, {
+          renderedFeaturesByResult: featureStateFromCatalog(catalog, { mode }).renderedFeaturesByResult,
+          palette: storedFeatureColors(draftConfigOf(drawing.id), setResultUi(set))
+        }, draftConfigOf(drawing.id)?.rules, storedTypeColors(draftConfigOf(drawing.id), setResultUi(set)));
       savedEditsOf.set(drawing.id, savedEdits);
       storedSetSlots.push(buildLoadedArtifactSlot(set, {
         ...slotOptions,
@@ -8853,10 +8980,16 @@ const importSessionDocument = async (e, options = {}) => {
       }));
     }
     // The rule rows of each drawing whose keys the reading of its saved
-    // captions changes (F2): its Result set's, else over no generated rows.
+    // captions changes (F2): its Result set's, else over no generated rows
+    // and no drawn feature (a drawing without a Result draws none).
     /** @param {DrawingId} drawingId @returns {ReadonlyMap<PythonLegendKey, PythonLegendKey>} */
     const legendRekeysOf = (drawingId) => savedEditsOf.get(drawingId)?.legendRekeys
-      ?? savedLegendRekeys(draftConfigOf(drawingId)?.rules, { originalOrder: [], originalColors: {} });
+      ?? savedLegendRekeys(draftConfigOf(drawingId)?.rules, { originalOrder: [], originalColors: {} },
+        { renderedFeaturesByResult: NO_RESULT_FEATURES, palette: storedFeatureColors(draftConfigOf(drawingId), null) });
+    // The `ui` saved with a drawing's Results (`storedPalette`): the committed set's, a stored set's; none without.
+    /** @param {DrawingId} drawingId @returns {SavedPaletteFields | null} */
+    const resultUiOf = (drawingId) => (drawingId === committedSetDrawingId ? committedResultUi
+      : setResultUi(storedSets.find((stored) => stored.drawing.id === drawingId)?.set));
     // The slot the Load opens: the shown drawing's set when it is not the committed one.
     const openingSlot = storedSetSlots.find((slot) => slot.drawingId === plan.activeDrawingId) ?? null;
 
@@ -8897,6 +9030,9 @@ const importSessionDocument = async (e, options = {}) => {
       if (legacyFeatureRecoveryPlan?.status === 'unrecoverable' || legacyFeatureRecoveryPlan?.status === 'failed') {
         repairs.push(loadRepair({ code: 'feature-recovery-failed', path: 'features', effect: 'dropped' }));
       }
+      // The saved rows Load installs, each under its drawn record (OV-4434): the rows of a Load that does not read the
+      // sources again. Rows the plan read again replace them (`applySessionFeatureRecoveryPlan`).
+      features = withSavedDrawnRecordIndexes(features, generatedMode);
     }
     // Each drawing's draft (PD-OI-090, plan 4.1) is its part of the 50
     // document (a Session 27-44's part is Python's conversion of it).
@@ -8928,7 +9064,8 @@ const importSessionDocument = async (e, options = {}) => {
     })));
     for (const { id, mode } of plan.drawings) {
       const { draft, settings } = await readStoredDrawingDraft({
-        id, mode, part: draftPartOf(id), config: sliceDraftConfigOf(id), legendRekeys: legendRekeysOf(id), files: filesOf(id),
+        id, mode, part: draftPartOf(id), config: sliceDraftConfigOf(id), legendRekeys: legendRekeysOf(id), resultUi: resultUiOf(id),
+        listedOrderEdited: savedEditsOf.get(id)?.listedOrderEdited ?? false, files: filesOf(id),
         storedConservationBlasts: canonicalSession ? null : /** @type {UnvalidatedFields<'c_conservation_blasts'>} */ (data.files)?.c_conservation_blasts,
         resolveTrackPlacements: !settingsOnly && !isStoredSlice(id),
         validatedConfig: unmanagedConfigValidation ? restoredConfig : null,
@@ -8963,7 +9100,7 @@ const importSessionDocument = async (e, options = {}) => {
         ...Object.fromEntries(/** @type {const} */ (['cInputType', 'lInputType']).filter(requestInputTypeWins).map((field) => [field, undefined]))
       }, 'ui'),
       ...losatExecutionRepairs(appUi.losatExecution, 'ui.losatExecution', { own: true }),
-      ...valueRepairs(readRichFeaturePopup, appUi.richFeaturePopup, 'ui.richFeaturePopup')
+      ...valueRepairs(readRichFeaturePopup, appUi.richFeaturePopup, 'ui.richFeaturePopup', 'ui.richFeaturePopup')
     );
     let instantPreview = Boolean(typeof appUi.paletteInstantPreviewEnabled === 'boolean'
       ? appUi.paletteInstantPreviewEnabled : ui.paletteInstantPreviewEnabled);

@@ -19,7 +19,6 @@ from gbdraw.api.request_render import load_render_source_records
 from gbdraw.exceptions import ValidationError
 from gbdraw.api.prepared import PreparedBiologicalInputCache
 from gbdraw.web_support.error_adapter import private_web_execution, serialize_web_error, web_error_stage
-from gbdraw.web_support.rule_matching import evaluate_rules_json, synthesis_qualifiers_json, synthesize_color_rules_json
 from gbdraw.web_support.config_overrides import validate_web_config_overrides_json
 from gbdraw.web_support.similarity_alignment import resolve_similarity_alignment_json
 from gbdraw.web_support.stored_protein_frames import stored_protein_results_to_search_frame_json
@@ -29,10 +28,13 @@ from gbdraw.web_support.feature_override_table import read_feature_override_tabl
 from gbdraw.web_support.region_drawing import derive_web_region_drawing_json
 from gbdraw.web_support.locate import locate_web_json
 from gbdraw.web_support.record_spans import read_record_span_sequences_json
+from gbdraw.web_support.continued_features import continued_feature_ids_json
 from gbdraw.web_support.catalog_sequences import (
+    evaluate_catalog_rules_json,
     read_embed_sequences_json,
     read_feature_sequences_json,
     read_match_sequences_json,
+    synthesize_catalog_color_rules_json,
 )
 from gbdraw.web_support.linear_units import (
     plan_card_windows_json, plan_genome_scales_json, plan_linear_units_json, plan_record_places_json,
@@ -51,6 +53,7 @@ from gbdraw.web_support.label_fit import (
 from gbdraw.web_support.export_fonts import pdf_fonts_json, svg_font_embedding_json
 from gbdraw.web_support.export_limit import check_web_export_limit_json
 from gbdraw.web_support.worker_cancel import WorkerCancelRequest
+from gbdraw.web_support.worker_heap import WorkerHeap
 
 _WEB_LOSATP_CACHE_LIMIT = 64
 
@@ -61,7 +64,7 @@ def _start_web_worker_state():
     calls it again, so no two Workers share the state the snapshot froze
     (OV-1000)."""
     global _WEB_LOSATP_HIT_TABLES, _WEB_LOSATP_CONVERTED_PAYLOAD_CACHE, _WEB_LOSATP_CACHE_ORDER
-    global _WEB_PREPARED_INPUT_CACHE, _WEB_LABEL_FIT_SEARCHES, _WEB_CANCEL
+    global _WEB_PREPARED_INPUT_CACHE, _WEB_LABEL_FIT_SEARCHES, _WEB_CANCEL, _WEB_HEAP
     import random
     import signal
     import sys
@@ -79,10 +82,16 @@ def _start_web_worker_state():
     # The last figure of each mode drawn with crossing label leaders, for the
     # rows the label fit dialog computes later (OD-F14).
     _WEB_LABEL_FIT_SEARCHES = LabelFitRowSearches()
+    # The garbage collection the Worker runs after each reply (worker_heap.py).
+    _WEB_HEAP = WorkerHeap()
 
 def clear_web_cancel():
     """The Worker's drain step after a Cancel: later requests run again."""
     _WEB_CANCEL.clear()
+
+def settle_web_worker_heap():
+    """The Worker's step after each reply: collect what the request left, freeze the rest."""
+    _WEB_HEAP.settle()
 
 def _web_losatp_cache_by_name(name):
     if name == "converted":
@@ -1810,12 +1819,15 @@ _WEB_JSON_HELPERS = {
     "resolve_similarity_alignment_json": (
         _with_prepared_input_lookup(resolve_similarity_alignment_json, 2), "resolveSimilarityAlignment"
     ),
-    "evaluate_rules_json": (evaluate_rules_json, "evaluateRules"),
     # The drain after a Cancel: part of the Generate it stopped.
     "clear_web_cancel": (clear_web_cancel, "generate"),
-    # Its errors are rule errors: the error vocabulary has no operation of its own for it.
-    "synthesize_color_rules_json": (synthesize_color_rules_json, "evaluateRules"),
-    "synthesis_qualifiers_json": (synthesis_qualifiers_json, "evaluateRules"),
+    # The heap settle after each reply (worker_heap.py); the vocabulary has no operation of its own for it.
+    "settle_web_worker_heap": (settle_web_worker_heap, "generate"),
+    # The color rules of a group color edit, over the rows the rule reads match (E6): its parse is kept as theirs is.
+    "synthesize_catalog_color_rules_json": (
+        _with_prepared_input_lookup(synthesize_catalog_color_rules_json, 1, publish_inputs=True),
+        "synthesizeColorRules"
+    ),
     "svg_font_embedding_json": (svg_font_embedding_json, "embedFonts"),
     "pdf_fonts_json": (pdf_fonts_json, "pdfFonts"),
     # A PNG or PDF over its format's limit refuses before the browser draws it (EXPORT_LIMIT).
@@ -1882,6 +1894,10 @@ _WEB_JSON_HELPERS = {
         _replied_in_utf8(_with_prepared_input_lookup(read_feature_sequences_json, 1, publish_inputs=True)),
         "readFeatureSequences",
     ),
+    # The rules each row of the committed request matches, by identity (E6): its parse is kept as the reads' is.
+    "evaluate_catalog_rules_json": (
+        _with_prepared_input_lookup(evaluate_catalog_rules_json, 1, publish_inputs=True), "evaluateCatalogRules"
+    ),
     "read_match_sequences_json": (
         _replied_in_utf8(_with_prepared_input_lookup(read_match_sequences_json, 1, publish_inputs=True)),
         "readMatchSequences",
@@ -1896,6 +1912,8 @@ _WEB_JSON_HELPERS = {
     "plan_card_windows_json": (plan_card_windows_json, "planCardWindows"),
     # The columns a Source recipe's records table gives a placed file drawn whole, one per record (OV-3072).
     "plan_record_places_json": (plan_record_places_json, "planRecordPlaces"),
+    # The feature IDs a record keeps in a new version of its file, which a Generate moves feature edits to (OV-4034).
+    "continued_feature_ids_json": (continued_feature_ids_json, "continuedFeatureIds"),
     # Sequence search: the queries, and one search's rows as an annotation set (PD-OI-117).
     "read_search_queries_json": (read_search_queries_json, "readSearchQueries"),
     "sequence_search_annotation_set_json": (sequence_search_annotation_set_json, "searchHitAnnotationSet"),

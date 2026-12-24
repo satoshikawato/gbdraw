@@ -6773,17 +6773,26 @@ Scenario revision `5` narrows the `customLayoutRule` below in the same way: a Fi
 ### PD-OI-019: Fresh Web multi-record layout defaults
 
 - Concern key: `diagram-generation.web-multi-record-layout-defaults`
-- Scenario revision: `2`
-- Supersedes: `PD-OI-019`, scenario revision `1` (Revision 3 entry above).
-  Scenario revision `2` adds One circle to the Circular record layouts and
-  keeps the defaults; every scenario revision `1` term that its receipt does
-  not name stays in force. Scenario revision `1` superseded none.
+- Scenario revision: `3`
+- Supersedes: `PD-OI-019`, scenario revision `2` (Revision 145 entry above),
+  only in the terms its receipt names: Generate and the command no longer
+  refuse a One circle figure with region tracks, depth tracks, or
+  conservation rings; they draw it without them and name each (its
+  Revision #2210 entry below). Scenario revision `2` superseded scenario
+  revision `1` (Revision 3 entry above): it adds One circle to the Circular
+  record layouts and keeps the defaults; every scenario revision `1` term
+  that its receipt does not name stays in force. Scenario revision `1`
+  superseded none.
 - Status: `ACCEPTED`
-- Selected outcome: `A WEB-ONE-CIRCLE-CHOICE` (scenario revision `2`;
-  scenario revision `1` named no outcome)
+- Selected outcome: `A2 ONE-CIRCLE-ADDS-OFF-KEEP` (scenario revision `3`);
+  `A WEB-ONE-CIRCLE-CHOICE` (scenario revision `2`); scenario revision `1`
+  named no outcome
 - Normative outcome: the scenario revision `1` outcome below, read together
   with exactly the complete approved scenario revision `2`
-  `PRODUCT_DECISION` receipt and its nine-field JSON representation below.
+  `PRODUCT_DECISION` receipt and its nine-field JSON representation below,
+  and then with exactly the complete approved scenario revision `3`
+  `PRODUCT_DECISION` receipt below, which replaces the scenario revision `2`
+  terms it names and keeps the others.
 - Normative outcome (scenario revision `1`): In a fresh Web document and after Reset Settings, Linear
   defaults to Arrange in rows, grouping records from each source file into the
   same row while retaining independent per-record placement controls. Circular
@@ -6816,6 +6825,13 @@ Scenario revision `5` narrows the `customLayoutRule` below in the same way: a Fi
   no runtime acceptance evidence.
 - Receipt SHA-256 (scenario revision `2`; UTF-8, excluding the final
   newline): `ffb03c45c15512a16b9aab8e151f0afc98f61cae441cae12ff91f9876a0ab05b`.
+- Decision source (scenario revision `3`): the Product Decision Owner's
+  approval of `2026-12-11`, described in its Revision #2210 entry below.
+  The scenario revision `3` receipt below reproduces the approved text byte
+  for byte. The runtime that implements it merges with it (static Product
+  Contract co-change).
+- Receipt SHA-256 (scenario revision `3`; UTF-8, excluding the final
+  newline): `f7d1902859a8f5586fa3f91fbfb9698477a27ce417bfd7568352858a10da036e`.
 
 ```text
 PRODUCT_DECISION
@@ -6851,6 +6867,71 @@ Decision date: 2026-11-10
 }
 ```
 
+```text
+PRODUCT_DECISION
+Concern: diagram-generation.web-multi-record-layout-defaults（Web で複数の record を 1 つの図に描くときの配置）
+Scenario revision: 3
+Choice: A2 ONE-CIRCLE-ADDS-OFF-KEEP
+  - One circle の drawing では、region のトラック、Depth のトラック、conservation ring を新しく加える操作を、押す前に止める。止めるのは、Region Annotations の "Add annotation set"、"Import TSV"、set の複製、"Coordinates" と "Selected features" による行の追加、Select region の "Add to annotation set"、Sequence search の "Search"、Depth TSV の読み込み（"Add Depth TSV series" と "Per-record Depth TSV" を含む）と "Show Depth"、Pairwise Comparisons の比較ファイル（BLAST の結果と、LOSAT で比べる配列）の読み込みと "Run LOSAT"、"Show Comparison Rings"。止めた操作のそばに、コマンドと同じ文（"Region tracks are not drawn when several records share one circle." など）と、One circle を外すと加えられることを示す。止めたチェックボックスの値はそのまま残る。
+  - One circle にする前から drawing にある region の set、Depth TSV、比較は、消さず、変えず、One circle の間は描かない。Generate は断らず、それらを除いた One circle の図を描き、Result の上に、描かなかった set とファイルの名前と、One circle を外すとまた描くことを示す。Region Annotations、Depth TSV tracks、Pairwise Comparisons の節にも同じことを示す。One circle の間も、今ある set の行の編集と削除、set の削除、Depth TSV と比較の取り除きはできる。比較の計算（BLAST の結果の読み込みと LOSAT の実行）は One circle の間は行わない。One circle を外すと、次の Generate でそれらをまた描く。
+  - One circle にする前に始めた Sequence search が One circle の間に終わったときは、その hit の set を加え、ほかの set と同じく One circle の間は描かない。
+  - コマンドラインと Python も同じ規則にする。One circle の図に region の表、Depth、比較を指定しても断らず、それらを除いて描き、除いたものごとに今の断りと同じ文の WARNING を 1 行書く。Session の読み込みと描き直しも同じ。Run info のコマンドは drawing の設定のまま示す。
+  - 新しい英語の文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。
+  - ここに書いていない revision 2 の内容は変えない。
+Rationale: 今の dev では、One circle の drawing でも region の set、Depth TSV、比較を加えられ、加えたあとで Live edit と Generate が断る。断りの文は、どの set やファイルが原因かを示さない。加えても描けない操作は押す前に止め、理由と次にできることを示す。One circle は Hide GC Skew を On にし、外すと元に戻す配置なので、ほかの配置のために持っている入力も同じく残して描かないほうが、配置を試すたびに入力を消したり Generate を断られたりせずに済む。
+Must preserve: revision 2 の Must preserve のすべて（新しい文書と Reset Settings の既定、record ごとの別の図と Multi-Record Canvas を選べること、描かない record の数を図に示すこと、保存した配置の選択を読み込みで優先すること、比較の範囲（PD-OI-018）、drawing の複製がすべての設定を写すこと（PD-OI-090）、Generate が断られても直前の Result、request、draft、History が残ること（PD-OI-016））。One circle でない図で region のトラック、Depth のトラック、conservation ring を描くこと。One circle を選ぶことと外すことが、それぞれ 1 回の Undo で戻る 1 つの操作であること。
+May retire: One circle で region のトラック、Depth のトラック、conservation ring を指定した図を Generate とコマンドが断ること（revision 2）。One circle の間に region の set、Depth TSV、比較を新しく加えられること。
+Accepted residual risk: 保存した PNG、PDF、SVG には、描かなかったものの知らせは入らない（知らせは Web の Result の上とコマンドの WARNING だけ）。One circle の図に region のトラック、Depth のトラック、conservation ring を描くことは、Web でもコマンドでもできないまま。
+Owner: satoshikawato
+Decision date: 2026-12-11
+```
+
+#### Revision #2210
+
+`PD-OI-019` gains scenario revision `3` (concern
+`diagram-generation.web-multi-record-layout-defaults`; the outcome
+`A2 ONE-CIRCLE-ADDS-OFF-KEEP`). On a One circle drawing the Web turns off,
+before they are pressed, the operations that add a region track, a depth
+track, or a conservation ring, and shows beside each the command's sentence
+and that turning off One circle allows the add. Region annotation sets,
+Depth TSV tracks, and comparisons the drawing held before One circle are
+kept unchanged and not drawn while One circle is on; they can still be
+edited and removed. Generate no longer refuses: it draws the One circle
+figure without them and names, above the Result and in the Region
+Annotations, Depth TSV tracks, and Pairwise Comparisons sections, the sets
+and files it did not draw, saying that they are drawn again when One circle
+is off. No comparison is computed while One circle is on. The command line,
+Python, and Session replay follow the same rule: they draw without the
+region tables, depth, and comparisons and write one WARNING per input with
+the sentence of the former refusal; Run info shows the drawing's command as
+set. This replaces the scenario revision `2` term that Generate refuses
+them with the command's text, and its accepted residual risk that such a
+figure cannot be generated; every other scenario revision `2` term stays in
+force.
+
+- On `2026-12-11` the session of the campaign `euk-feasibility-20261108`
+  asked the Product Decision Owner the question OV-4086 (「One circle の図に
+  region・Depth・conservation を加えられてしまう件」), with the options A1, A2,
+  B, C, and D and the complete text of each receipt. Option A2 was
+  described as 「加える前に止める。今あるものは残して描かず、Generate は描いて知らせる」.
+- On `2026-12-11` (`DECISIONS.md` `D-93`) the Owner replied
+  「Q-A=A2 受領文A2=承認」. The shown receipt's last line was the placeholder
+  `Decision date: <approval date>`. The serialized receipt fills it with the
+  date of the approval, `2026-12-11`, and changes nothing else (shown text
+  SHA-256, UTF-8, excluding the final newline:
+  `50f94565dc509e6a96f613e058ba3c29550b3aa89f1a4617cf0ee9249d1fd1ed`).
+- The receipt above reproduces the approved text byte for byte, without
+  translation or additional terms. New receipt SHA-256: `PD-OI-019`
+  scenario revision `3`
+  `f7d1902859a8f5586fa3f91fbfb9698477a27ce417bfd7568352858a10da036e`.
+- Retired, as the receipt's May retire field names: Generate and the
+  command refusing a One circle figure with region tracks, depth tracks, or
+  conservation rings (scenario revision `2`), and adding region annotation
+  sets, Depth TSV tracks, and comparisons while One circle is on.
+- No other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime, tests,
+  documentation, and changelog that implement it are in the same pull
+  request, and the Review is `REQUIRED`.
 
 ### PD-OI-020: LOSAT total-thread allocation and control agreement
 
@@ -8884,8 +8965,13 @@ Decision date: 2026-10-18
 ### PD-OI-061: Legend rename collisions for every entry
 
 - Concern key: `web.legend.rename-collision`
-- Scenario revision: `5`
-- Supersedes: `PD-OI-061`, scenario revision `4`. Scenario revision `5`
+- Scenario revision: `6`
+- Supersedes: `PD-OI-061`, scenario revision `5`. Scenario revision `6`
+  keeps every outcome of scenario revision `5` and the conditions of
+  **Merge**, makes **Keep both** onto a row of the same swatch that cannot be
+  merged one Legend item, and adds a **Rename** choice to the Legend Name
+  Conflict dialog; its Revision #2234 entry below says what changes. Scenario
+  revision `5`
   keeps the outcome `B / MERGE-SAME-FEATURE-TYPE-ONLY`, the choices, and the
   conditions of **Merge**, and retires the naming in which the original row
   keeps its name without a number and only the renamed row gets a numbered
@@ -8901,12 +8987,19 @@ Decision date: 2026-10-18
 - Status: `ACCEPTED`
 - Selected outcomes: `B / MERGE-SAME-FEATURE-TYPE-ONLY` (scenario revision
   `2`, and scenario revision `4` with the names of color rules and the
-  popup's list), the label change of scenario revision `3`, and the naming of
-  **Keep both** of scenario revision `5`; the receipts of scenario revisions
-  `3` and `5` name no choice code
-- Normative outcome: exactly the four approved `PRODUCT_DECISION` receipts
+  popup's list), the label change of scenario revision `3`, the naming of
+  **Keep both** of scenario revision `5`, and the one Legend item of **Keep
+  both** for rows in one swatch with the **Rename** choice of scenario
+  revision `6`; the receipts of scenario revisions `3`, `5`, and `6` name no
+  choice code
+- Normative outcome: exactly the five approved `PRODUCT_DECISION` receipts
   and their nine-field JSON representations below, read together, and the
   Owner's Replies 4, 5, and 6 of the Revision 49 entry with their questions.
+  Where the scenario-6 receipt differs from an earlier receipt, the
+  scenario-6 receipt governs: **Keep both** onto a row that cannot be merged
+  and has the same swatch (fill and line) gives one Legend item, the dialog
+  says so before the choice, and every Legend Name Conflict dialog offers
+  **Rename** with another name.
   Where the scenario-5 receipt differs from an earlier receipt, the
   scenario-5 receipt governs: **Keep both** keeps the typed name, and every
   row of that name is numbered in legend order. Where the scenario-4 receipt
@@ -8946,6 +9039,14 @@ Decision date: 2026-10-18
   acceptance evidence.
 - Receipt SHA-256 (scenario revision `5`; UTF-8, excluding the final newline):
   `fe82de9744104885fea0d9f44209565f879373c6b9462ae6f44df99f06247f63`.
+- Decision source (scenario revision `6`): the Owner replies of `2026-12-13`
+  quoted verbatim in its Revision #2234 entry below. The fifth receipt and JSON
+  below reproduce all nine supplied fields without translation or additional
+  terms. The runtime, tests, and documentation that implement it merge with
+  it (static Product Contract co-change); this record supplies no runtime
+  acceptance evidence.
+- Receipt SHA-256 (scenario revision `6`; UTF-8, excluding the final newline):
+  `1d3e232cb5f710361c975a63feb54cb033668822b2ecc509575e440bb76d5ad2`.
 - Acceptance contracts: `OIC-006`. These obligations and the complete
   selected outcome are jointly required; their citation does not claim
   completed dependent-runtime checks.
@@ -9063,6 +9164,85 @@ Decision date: 2026-10-13
   "decisionDate": "2026-10-13"
 }
 ```
+
+Scenario revision `6` receipt, confirmed by `satoshikawato` on `2026-12-13`:
+
+```text
+PRODUCT_DECISION
+Concern: web.legend.rename-collision
+Scenario revision: 6
+Choice: 名前を入力して既存の名前に変えたとき、変えた行と衝突先が Merge できない組み合わせ（別の feature type など）でも、見本（塗りと線）が同じなら、Keep both で 1 つの凡例項目になる（PD-OI-095）。ダイアログは選ぶ前にそれを示す（説明 "<name>" already exists in the same color, so <衝突先の名前> and <変えた行の名前> will be listed as one Legend item, "<Keep both で付く名前>".、ボタン Keep both: name it "<Keep both で付く名前>" (one Legend item)）。Keep both で付く名前はふつう <name> で、<name> の行がほかの見本にもあって番号付きで示されるときは、その番号付きの名前（"tRNA (1)" など）になる。衝突先が削除した凡例項目でも、見本が同じならダイアログは同じことを示し、Keep both はその項目を元に戻して 1 つの凡例項目にする。その項目の色をあとで変えると、両方の feature type の色が変わる。Legend Name Conflict ダイアログには、どの衝突でも、別の名前を入力する欄（Another name、入力した名前が入っている）と Rename ボタンを加える。Rename はその名前で同じ rename をやり直し、その名前も衝突するときは、同じダイアログでその衝突を示す。選択肢は Merge / Keep both / Rename / Cancel で、Merge の条件は変えない。
+Rationale: Keep both の結果を「同じ名前で見本が同じ行は 1 つにまとめる」規則（PD-OI-095）にそろえ、ダイアログが示す結果と描かれる凡例を一致させる。1 つにまとめたくないときは、ダイアログからそのまま別の名前を付けられる。
+Must preserve: scenario revision 5 の内容すべて（見本が違う行の番号付けを含む）。Merge は同じ track の同じ feature type の項目どうしだけ。Rename も 1 回の Undo で戻ること（Cancel は何も変えない）、Redo、Generate と Session での保持。
+May retire: Merge できない組み合わせで見本が同じ行に Keep both を選んだとき、ダイアログが "cannot be merged" と示したまま 1 つの凡例項目に描く動作。scenario revision 2 の「別のものを 1 つの凡例項目にまとめない」と「別の feature type の項目に同じ名前を付けたいときは Suffix の付いた名前になる」を、見本が同じ行に使うこと。
+Accepted residual risk: 別の feature type の行に同じ名前と同じ色を付けると 1 つの凡例項目になり、凡例からは 2 つの type を区別できない（区別するときは色を変えるか、Rename で別の名前を付ける）。
+Owner: satoshikawato
+Decision date: 2026-12-13
+```
+
+```json
+{
+  "concern": "web.legend.rename-collision",
+  "scenarioRevision": 6,
+  "choice": "名前を入力して既存の名前に変えたとき、変えた行と衝突先が Merge できない組み合わせ（別の feature type など）でも、見本（塗りと線）が同じなら、Keep both で 1 つの凡例項目になる（PD-OI-095）。ダイアログは選ぶ前にそれを示す（説明 \"<name>\" already exists in the same color, so <衝突先の名前> and <変えた行の名前> will be listed as one Legend item, \"<Keep both で付く名前>\".、ボタン Keep both: name it \"<Keep both で付く名前>\" (one Legend item)）。Keep both で付く名前はふつう <name> で、<name> の行がほかの見本にもあって番号付きで示されるときは、その番号付きの名前（\"tRNA (1)\" など）になる。衝突先が削除した凡例項目でも、見本が同じならダイアログは同じことを示し、Keep both はその項目を元に戻して 1 つの凡例項目にする。その項目の色をあとで変えると、両方の feature type の色が変わる。Legend Name Conflict ダイアログには、どの衝突でも、別の名前を入力する欄（Another name、入力した名前が入っている）と Rename ボタンを加える。Rename はその名前で同じ rename をやり直し、その名前も衝突するときは、同じダイアログでその衝突を示す。選択肢は Merge / Keep both / Rename / Cancel で、Merge の条件は変えない。",
+  "rationale": "Keep both の結果を「同じ名前で見本が同じ行は 1 つにまとめる」規則（PD-OI-095）にそろえ、ダイアログが示す結果と描かれる凡例を一致させる。1 つにまとめたくないときは、ダイアログからそのまま別の名前を付けられる。",
+  "mustPreserve": "scenario revision 5 の内容すべて（見本が違う行の番号付けを含む）。Merge は同じ track の同じ feature type の項目どうしだけ。Rename も 1 回の Undo で戻ること（Cancel は何も変えない）、Redo、Generate と Session での保持。",
+  "mayRetire": "Merge できない組み合わせで見本が同じ行に Keep both を選んだとき、ダイアログが \"cannot be merged\" と示したまま 1 つの凡例項目に描く動作。scenario revision 2 の「別のものを 1 つの凡例項目にまとめない」と「別の feature type の項目に同じ名前を付けたいときは Suffix の付いた名前になる」を、見本が同じ行に使うこと。",
+  "acceptedResidualRisk": "別の feature type の行に同じ名前と同じ色を付けると 1 つの凡例項目になり、凡例からは 2 つの type を区別できない（区別するときは色を変えるか、Rename で別の名前を付ける）。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-13"
+}
+```
+
+#### Revision #2234
+
+`PD-OI-061` gains scenario revision `6` (concern
+`web.legend.rename-collision`). A row can be renamed onto the name of a row
+it cannot be merged with: a row of another feature type, a rule of another
+type, or a deleted Legend item. When the two rows have the same swatch (fill
+and line), **Keep both** now gives one Legend item, as `PD-OI-095` lists rows
+of one name and one swatch, and the Legend Name Conflict dialog says so before
+the choice, in its sentence and on the **Keep both** button. Until now the
+dialog said that the two cannot be merged and named two numbered rows, while
+the Legend listed one item. Every Legend Name Conflict dialog also gains a
+field **Another name** and a **Rename** button, which runs the same rename
+again with the name in the field. The conditions of **Merge**, the numbered
+names of rows in different swatches, and the other outcomes of scenario
+revisions `2` to `5` stay. The entry comes from the Product Decision Owner
+`satoshikawato`'s replies of `2026-12-13` in Claude Code sessions of the
+campaign `figure-size-1427` (`DECISIONS.md` `D-414` and `D-425`; bug
+`OV-4210`):
+
+- `12:22 JST`. A question batch asked, as Q7,
+  「別の種類の凡例項目（rRNA と tRNA など）を、同じ色・同じ名前にしたときの扱い（OV-4210）」
+  and offered three outcomes. A:
+  「1 行にまとめ、ダイアログもそう書く（ボタン「Keep both: name it "tRNA" (one Legend item)」）。その後この行の色を変えると tRNA と rRNA の両方が変わります。Python・CLI の結果は今のままで、変わるのは Web のダイアログだけ。PD-OI-061 に「同じ色のとき」の例外ができ、文言 1 つ分の翻訳が要ります。」
+  B:
+  「「tRNA (1)」「tRNA (2)」の 2 行に分ける。今のダイアログの文言どおりですが、同じ見た目の行が 2 つ並び、見る人には区別できません。Python の行の決め方を作り直す大きな作業になります。」
+  C:
+  「受け付けない（理由を書き、Cancel だけを出す）。今できる操作ができなくなります。」
+  The Owner replied 「Q7=Aというか、リネームする選択肢を設けて。」 ("A, or
+  rather: provide a choice to rename"). It selects outcome A and adds the
+  **Rename** choice.
+- `17:09 JST`. The session showed the complete receipt above as 「受領文1b」,
+  with its three differences from a text shown at `14:57 JST` marked. The
+  Owner replied 「受領文1b=承認」 ("receipt 1b: approved"). An earlier reply
+  of the same day, 「受領文1=承認」, approved the `14:57 JST` text; that text
+  was corrected before any serialization (the name **Keep both** gives is the
+  numbered name when the target is shown numbered, and a deleted target in the
+  same swatch is covered) and is not part of this contract.
+- New receipt SHA-256: `PD-OI-061` scenario revision `6`
+  `1d3e232cb5f710361c975a63feb54cb033668822b2ecc509575e440bb76d5ad2`.
+- `PD-OI-061` scenario revision `6` supersedes scenario revision `5` only as
+  its May retire says: for rows of the same swatch, the dialog's "cannot be
+  merged" sentence over a Legend that lists one item, and the two scenario-2
+  statements that receipt quotes. The receipts of scenario revisions `2` to
+  `5` stay in this record. No other record is amended or retired; `PD-OI-095`
+  keeps its text.
+- The runtime, tests, and documentation that implement this outcome merge
+  with it, by the static Product Contract co-change route
+  (`docs/internal/NORMS_INDEX.md` is regenerated). This record supplies no
+  runtime acceptance evidence. The Review is `REQUIRED`.
 
 ### PD-OI-062: Batch live edits projected on Result mount
 
@@ -11310,8 +11490,24 @@ Decision date: 2026-11-04
 ### PD-OI-097: Labels that do not fit
 
 - Concern key: `product.circular-outer-label-fit`
-- Scenario revision: `30`
-- Supersedes: `PD-OI-097`, scenario revision `29`. Scenario revision `30`
+- Scenario revision: `31`
+- Supersedes: `PD-OI-097`, scenario revision `30`. Scenario revision `31`
+  keeps every outcome of scenario revision `30` except the Linear region label
+  overlaps that `RGN-PAST-RGN` clears, and adds `RGN-PAST-RGN`: a Linear
+  region label whose letters meet the letters of a region label placed before
+  it, where no feature label can make way, moves away from its own mark past
+  those letters, and the figure makes room for it, when that clears that
+  label's overlaps, makes no other count larger and fits a set figure height;
+  when a figure is refused, at most one request is left out for each region
+  label still over other labels or lines, and the other labels are tried
+  again; when no try is kept, the try with the
+  fewest region label overlaps among those that fit and make no other count
+  larger is drawn if it has fewer than the figure without the moves, and
+  `REGION-WARN` keeps the overlaps this procedure does not clear. Its
+  Revision #2278 entry
+  below approves its additions to the Choice, the Rationale, the Must
+  preserve, the May retire, and the Accepted residual risk.
+  Scenario revision `30`
   keeps every outcome of scenario revision `29` and adds `PACK-IF-UNFIT` and
   `PACK-HALF-FIRST`; its Revision #2170 entry below approves its additions
   to the Choice, the Rationale, the Must preserve, the May retire, and the
@@ -11410,10 +11606,10 @@ Decision date: 2026-11-04
   the Revision 66 entry appends the exception for Linear region labels. Scenario revision `8` kept every outcome
   and field of scenario revision `7` and added `YIELD-REPAIRED-ONLY`.
 - Status: `ACCEPTED`
-- Selected outcome: `DEF-CROSS ; DO-ASK ; TIGHT-FIX-FIRST ; SHOW-ALL ; REL-0140 ; CROSS-WARN ; ROWS-OPEN ; WARN-NOTICE ; SEARCH-BOUNDED-5S ; SCOPE-ALL-LABELS ; INNER-3 ; SAME-RULES ; SWITCHES-FIRST ; RADIAL-JOIN ; DEF-WARN ; E-ROW ; REPAIR-100 ; CROSS-LEFT-ROW ; YIELD-REPAIRED-ONLY ; REGION-WARN ; RGN-FRONT ; RGN-YIELD-ROW ; RGN-CUT-WARN ; RGN-CUT-EMPTY-OMIT ; LBL-HALO ; LIN-UNDER ; CIR-NO-UNDER ; GAP-STOP ; LEADER-007 ; LBL-OPTS-2 ; LBL-0140 ; HALO-008 ; OPT-NAMES ; SESS-NEXT-GEN ; WEBPDF-NO-HALO ; UNDER-NOT-IN-ROW ; UNDER-CASING ; UNDER-TRIM ; ROW-GAP-025 ; LIN-BOX-080 ; RGN-ROOM-WARN ; CIR-NO-HALO ; TURNED-NO-UNDER ; CIR-ANGLE-ORDER ; LEADERLESS-BOX ; AF-AUTO-ROW ; AF-ROW-PITCH ; DEF-TRACK-WARN ; DEF-TRIGGER-INK ; DEF-ROW-NARROW-CRR ; DEF-EDIT-TEXT-BUTTON ; DEF-KEEP-AS-DRAWN ; CAPACITY-STOP ; CAPACITY-WARN ; NO-ROW-WAYS ; FONT-LISTED ; CIR-REGION-WARN ; CIR-RGN-YIELD ; CIR-RGN-FRONT ; OVL-LBL-SIDE ; RGN-ROW-NOTE ; EMB-OUTLINE-SLIDE ; PACK-IF-UNFIT ; PACK-HALF-FIRST`
-- Normative outcome: exactly the complete approved scenario revision `30`
+- Selected outcome: `DEF-CROSS ; DO-ASK ; TIGHT-FIX-FIRST ; SHOW-ALL ; REL-0140 ; CROSS-WARN ; ROWS-OPEN ; WARN-NOTICE ; SEARCH-BOUNDED-5S ; SCOPE-ALL-LABELS ; INNER-3 ; SAME-RULES ; SWITCHES-FIRST ; RADIAL-JOIN ; DEF-WARN ; E-ROW ; REPAIR-100 ; CROSS-LEFT-ROW ; YIELD-REPAIRED-ONLY ; REGION-WARN ; RGN-FRONT ; RGN-YIELD-ROW ; RGN-CUT-WARN ; RGN-CUT-EMPTY-OMIT ; LBL-HALO ; LIN-UNDER ; CIR-NO-UNDER ; GAP-STOP ; LEADER-007 ; LBL-OPTS-2 ; LBL-0140 ; HALO-008 ; OPT-NAMES ; SESS-NEXT-GEN ; WEBPDF-NO-HALO ; UNDER-NOT-IN-ROW ; UNDER-CASING ; UNDER-TRIM ; ROW-GAP-025 ; LIN-BOX-080 ; RGN-ROOM-WARN ; CIR-NO-HALO ; TURNED-NO-UNDER ; CIR-ANGLE-ORDER ; LEADERLESS-BOX ; AF-AUTO-ROW ; AF-ROW-PITCH ; DEF-TRACK-WARN ; DEF-TRIGGER-INK ; DEF-ROW-NARROW-CRR ; DEF-EDIT-TEXT-BUTTON ; DEF-KEEP-AS-DRAWN ; CAPACITY-STOP ; CAPACITY-WARN ; NO-ROW-WAYS ; FONT-LISTED ; CIR-REGION-WARN ; CIR-RGN-YIELD ; CIR-RGN-FRONT ; OVL-LBL-SIDE ; RGN-ROW-NOTE ; EMB-OUTLINE-SLIDE ; PACK-IF-UNFIT ; PACK-HALF-FIRST ; RGN-PAST-RGN`
+- Normative outcome: exactly the complete approved scenario revision `31`
   `PRODUCT_DECISION` receipt and its JSON representation below. The
-  scenario revision `7` to `29` receipts are kept as they were approved.
+  scenario revision `7` to `30` receipts are kept as they were approved.
 - Decision source (scenario revision `7`): the Owner replies quoted verbatim in
   the Revision 50 entry above. The receipt reproduces the approved field texts
   without translation or additional terms. Dependent runtime requires this
@@ -11615,6 +11811,14 @@ Decision date: 2026-11-04
   acceptance evidence.
 - Receipt SHA-256 (scenario revision `30`; UTF-8, excluding the final newline):
   `d6402207fbe9dff88f5834c1d2c63251ea570e2b765476534058c1d984d57d6d`.
+- Decision source (scenario revision `31`): the Owner reply of
+  `2026-12-15` quoted in its Revision #2278 entry below; it approves the
+  twenty-fifth receipt and JSON below, without translation or additional
+  terms. The runtime, tests, and documentation that implement it merge with
+  it (static Product Contract co-change); this record supplies no runtime
+  acceptance evidence.
+- Receipt SHA-256 (scenario revision `31`; UTF-8, excluding the final newline):
+  `612b644ac65accdf29a27bd6aac8e8dc45827053fa57c6e1cf8afc4326430af4`.
 
 ```text
 PRODUCT_DECISION
@@ -12306,6 +12510,33 @@ Decision date: 2026-11-18
 }
 ```
 
+```text
+PRODUCT_DECISION
+Concern: product.circular-outer-label-fit
+Scenario revision: 31
+Choice: DEF-CROSS ; DO-ASK ; TIGHT-FIX-FIRST ; SHOW-ALL ; REL-0140 ; CROSS-WARN ; ROWS-OPEN ; WARN-NOTICE ; SEARCH-BOUNDED-5S ; SCOPE-ALL-LABELS ; INNER-3 ; SAME-RULES ; SWITCHES-FIRST ; RADIAL-JOIN ; DEF-WARN ; E-ROW ; REPAIR-100 ; CROSS-LEFT-ROW ; YIELD-REPAIRED-ONLY ; REGION-WARN ; RGN-FRONT ; RGN-YIELD-ROW ; RGN-CUT-WARN ; RGN-CUT-EMPTY-OMIT ; LBL-HALO ; LIN-UNDER ; CIR-NO-UNDER ; GAP-STOP ; LEADER-007 ; LBL-OPTS-2 ; LBL-0140 ; HALO-008 ; OPT-NAMES ; SESS-NEXT-GEN ; WEBPDF-NO-HALO ; UNDER-NOT-IN-ROW ; UNDER-CASING ; UNDER-TRIM ; ROW-GAP-025 ; LIN-BOX-080 ; RGN-ROOM-WARN ; CIR-NO-HALO ; TURNED-NO-UNDER ; CIR-ANGLE-ORDER ; LEADERLESS-BOX ; AF-AUTO-ROW ; AF-ROW-PITCH ; DEF-TRACK-WARN ; DEF-TRIGGER-INK ; DEF-ROW-NARROW-CRR ; DEF-EDIT-TEXT-BUTTON ; DEF-KEEP-AS-DRAWN ; CAPACITY-STOP ; CAPACITY-WARN ; NO-ROW-WAYS ; FONT-LISTED ; CIR-REGION-WARN ; CIR-RGN-YIELD ; CIR-RGN-FRONT ; OVL-LBL-SIDE ; RGN-ROW-NOTE ; EMB-OUTLINE-SLIDE ; PACK-IF-UNFIT ; PACK-HALF-FIRST ; RGN-PAST-RGN
+Rationale: ラベルが重なった図を黙って出さない。重なるときは描かずに直し方を選ばせ、引き出し線の交差や定義文へのかぶりだけなら描いたうえで知らせる。ただし Linear の領域ラベルの重なりは、図を描いたうえで警告する（LP-D68）。そのうち、Linear の領域ラベルの文字が先に置いたほかの領域ラベルの文字に重なり、フィーチャーラベルを動かしても消えない重なりは、その領域ラベルを重なる文字の先まで動かし、図をその分だけ大きくして消す（RGN-PAST-RGN）。領域ラベル同士の重なりも、フィーチャーラベルを動かすときと同じく、動かすラベルの重なりが消え、ほかの重なり、交差、定義文へのかぶりのどれも増えないときに自動で動かし（LP-D77）、そうできないときも、ほかのどれも増やさずに領域ラベルの重なりを減らす図があればその図を描くので、位置を手で直すのは、この手順で消えない重なりだけになる。配置が「軸上」（Linear）か「アンカーにオーバーレイ」（Circular）で、「アンカーを覆う」も「延長先」も使わない領域のラベルは、アンカーのフィーチャートラックの図形に重ねない。Linear では、マークの、フィーチャーと反対の側に置く。マークがフィーチャーに重なるとき、つまりフィーチャーのトラックが軸上にあるとき（既定のトラックレイアウト「フィーチャーを軸上に」、CLI の middle）は、アノテーションレイヤーによらず、フィーチャーの外の下に置く。上の側には、ふつうフィーチャーラベルが並ぶからである。Linear で「アンカーを覆う」を使う領域も、フィーチャーのトラックが軸上にあるときは、アノテーションレイヤーによらず、ラベルをフィーチャーの下に置く（自動のハイライトの行も同じ。OV-3223）。Circular では、「アンカーを覆う」を使う領域と同じく、フィーチャーのレーンの外側に置く（OVL-LBL-SIDE、OV-3078、OV-3219、OV-3220）。Circular の領域ラベルが、自分の範囲の中のどこに動かしてもフィーチャーラベルの文字に重なるときは、Linear と同じく、フィーチャーラベルのほうがよける（CIR-RGN-YIELD、OV-3017）。よけても重なるときと、ほかのラベルやリーダー線に重なるときは、図を描いたうえで警告する（OV-3008）。Circular の領域ラベルの文字の後ろを通るのがフィーチャーラベルのリーダー線だけのときは、Linear と同じく、文字の後ろに白い背景（不透明度 0.7、文字の外 0.18 em。マークの側は文字とマークの間で止める）を敷いて、リーダー線の上に描く（CIR-RGN-FRONT、OV-3156）。背景がほかのラベルの文字や白い背景にかかるときは敷かず、図を描いたうえで警告する。Circular の領域ラベルが円に収まらないときは、収まる分を曲線で描いたうえで警告する（LP-D87）。文字が 1 つも収まらないラベルは「…」だけを描かず、ラベルごと描かないで、その数を警告で知らせる（OV-2804）。Linear のフィーチャーラベルは、後ろを通るリーダー線から守る。文字の後ろに白い背景（不透明度 0.8、文字の外 0.18 em）を敷く（LP-D98、LP-D106）。リーダー線なしでフィーチャーの上に置いた斜めのラベルにも敷き、フィーチャー側は文字の所で止める（LP-D119）。Linear の above_feature の水平のラベルは、auto と同じく 1 段目の間をフィーチャーから取り、リーダー線・下線・白い背景を auto と同じに描く。2 段目から上も auto と同じ段の間隔（いちばん高いラベルの高さ＋labels.spacing.linear）で、フィーチャーから数えた段に置く（AF-ROW-PITCH）。斜めのラベルは今まで通りフィーチャーの上に置く（LP-D120）。ラベルは定義文を、ほかのラベルと同じく段を上げてよける（OV-1395）。Circular は既定では守らない。文字の形の白いハロー（0.08 em）は黒い背景で汚く見えるので、選んだときだけ描く（LP-D110）。Linear は下線をリーダー線につなぎ、下線に白い縁を付けて、ほかのラベルのリーダー線を下線の所で途切れさせる。下線の両端は 0.12 em ずつ短くする。Circular は下線を引かない。斜めのラベル（Linear で回したラベル、Circular の放射ラベル）には下線を引かず、リーダー線は下線がないときと同じに引く。Linear のリーダー線は、水平のラベルと同じく常に垂直にする（LP-D112、LP-D113）。文字の上から来て下線につながるリーダー線は、文字の 0.20 em 上で止める。リーダー線と下線は同じ太さ max(1.0 px, 0.07 × 文字の大きさ) で描く。下線（label_line）と守り（label_protection：なし、ハロー、白い背景）はモードごとに選べる（LP-D98、LP-D100、LP-D103）。Linear の下線と白い背景はラベルの段の高さに数えず、領域ラベルだけがそれをよける（LP-D102）。Linear の同じ段のラベルは 0.25 em 以上離す（LP-D104）。Circular で半径を明示した結果、領域ラベルを置く場所がなくなるときは、明示した半径のまま描いたうえで警告する（LP-D86）。Circular のラベル（外側も内側も）は、原点をまたぐ所でもフィーチャーの角度の順に並べる（OV-1366）。Circular の中央の定義文が内側のトラックの描画に触れるときは、図はそのまま描いたうえで警告し、定義文の文字を小さくする直し方を示す（OV-1606）。Circular の中央の定義文が描いたトラックの線や面に触れるときは、図をそのまま描いて警告し、直し方として、定義文の文字を小さくする（1 行がトラックに触れない大きさ）、内側のトラックを縮める（1 行の定義文の帯の半径を center_reserved_radius に書く。自動の縮小の下限より細くなることがある）、Species と Strain を書き直す（ボタンで入力欄を開くだけで、Apply はしない）を示す。Cancel ボタンは「Keep as drawn」と呼び、描いた図を残す（DF-D14、DF-D16、DF-D25、DF-D36）。ただし Circular の外側・内側の水平ラベルが、地図のまわりの場所の 1.5 倍を超えて要り、しかも 1 つの値を変える直し方（文字を 6 pt まで小さくする、Outer の X と Y の Offset を 2 まで広げる、内側のラベルを外側へ出す）のどれでも場所が足りないと見積もれるときは、ラベルを置くことも直し方を探すこともせず、すぐに描かずに止める。ラベルの数、文字の大きさ、場所の何倍が要るかと、場所を空ける方法（ラベルを減らす、ラベルの文字を短くする、文字を小さくする、Linear で描く）を示す（CAPACITY-STOP、D-03）。場所の 0.8 倍以上が要るほかの図は、置く前に「収まらないかもしれない。置くのに数分かかることがある」と知らせ、今と同じに置いて、今と同じ直し方を示す（CAPACITY-WARN）。放射ラベルと埋め込みラベルは数えない。置いて探したあとで、どの直し方の行でも収まらないとわかったときは、止めたときと同じ場所を空ける方法（ラベルを減らす、ラベルの文字を短くする、文字を小さくする、Linear で描く。文字が 6 pt のときは文字を小さくするを除く）も示す（NO-ROW-WAYS）。止めたときに示す方法には、今と同じく文字を小さくするを含める（FONT-LISTED）。直し方の行は、その行が動かすラベルだけで判定する（ラベルの行が定義文のトラックへのかぶりを数えないのと同じ）。ただし数えないのは図のレコードごとにもともとあった領域ラベルの警告だけで、レコードと種類ごとにその数までとし、領域ラベルの警告を増やす値（ほかのレコードへ移す値を含む）は収まらないとして今と同じく次の値へ進む（D-112、D-115）。動かすラベルが収まっても領域ラベルの警告が残る図になる値では、今と同じく同じ行の次の値へ進み、図全体が収まる最初の値があればそれを収まる行として示す（OV-3110、D-117）。組み合わせの行の文字の大きさは、今と同じく、文字を小さくする行が警告なしで収まる値を示すときはその値から、そうでなければ 6 pt から決める。警告付きで示す行の値は、今と同じく、ほかの行が値を探す範囲を決めない（D-118）。行の上限まで進んでもなければ、動かすラベルが収まる最初の値を警告付きで描く行として示し、描いた図に出る領域ラベルの警告を、図の警告を数える言葉で種類ごとに行に書く（例「the figure is drawn with 1 region label overlap」。図にもともとあった警告にも、行の値が加えた警告にも同じ言葉を使う）。Web は、警告なしで収まる行があれば、警告付きで描く行より先にそれを選ぶ（RGN-ROW-NOTE、OV-3105）。Linear でフィーチャーの中に描くラベルは、文字が矢印の線にかからない位置に描く。文字の黒い部分の左右に 0.125 em ずつ足した箱が矢印の輪郭の内側に収まるかを見る（矢じりの部分では、細くなった分だけ使える高さが減る。余白の 0.25 em は、全長ではなく矢印の形に対して取る）。真ん中で収まればそこに描き、収まらなければ収まる位置のうち真ん中にいちばん近い位置まで左右にずらして描き、どこにも収まらないときだけ外に出す。同じ段で後から描くフィーチャーの線が箱を通る位置も避ける。判定には、描くときと同じ矢印の形を使う（EMB-OUTLINE-SLIDE、OV-3380、OV-3397）。Circular の外側・内側の水平ラベルが今の置き方で重なるか交差するときは、ゲノムの順を保ったままラベルの楕円に沿って詰め直す置き方を試し、重なりも交差もなくなるときだけ、その置き方で描く（PACK-IF-UNFIT）。まず、すべてのラベルを自分のフィーチャーと同じゲノムの半分の側に置く形を試し、それで収まらないときだけ、12 時か 6 時の端のラベルの列を反対側へ移す形を、ラベルの移動が少ない順に試す（PACK-HALF-FIRST）。どれでも収まらないときは、今の置き方のまま、今と同じに知らせるか止める。
+Must preserve: 今まで重ならずに描けていた図は今まで通り描く（rev 2 の『今まで描けてたものは今まで通り描けるべき』）。重なりも交差もない図は 0.13.0 と同じ位置にラベルを描く。ただし文字が 1 つも収まらない Circular の領域ラベルは描かない（OV-2804）。ただし Linear の above_feature の水平のラベルは、auto と同じ段に置く：1 段目はフィーチャーから auto の 1 段目と同じ間を取り、2 段目から上も auto と同じ段の間隔で積む（LP-D120、AF-ROW-PITCH）。斜めのラベルの積み方は変えない。ただし Circular でラベルがフィーチャーの角度の順と違う所は、角度の順に並べ直す（OV-1366）。ただし Linear で同じ段の隣のラベルとの間が 0.25 em に満たないときは、そのラベルを別の段に移す。Linear の領域ラベルは、フィーチャーラベルの下線と白い背景を文字と同じによける。よけられないときは、文字にかかるときと同じく、そのフィーチャーラベルを同じ側の別の段へ移す（RGN-YIELD-ROW）。移しても解消しないときは、そのまま描いて警告する。領域ラベルの背景は、リーダー線の上には出るが、下線と白い背景は覆わない（RGN-FRONT）。Linear の領域ラベルの文字が、先に置いたほかの領域ラベルの文字（背景を敷くときは背景）に重なり、フィーチャーラベルを動かしても消えないときは、2 つのマークが重なっていても離れていても、その領域ラベルを、自分のマークから離れる向き（トラックのラベルがマークの上に立つときは上、ほかは下）に、重なる文字の先まで、ラベルどうしの間を空けて（背景を敷けるトラックでは、自分の背景も重ならない所まで）動かす（RGN-PAST-RGN）。動かすたびに、ラベルを自分の範囲の中に置き直し（ラベルの中心は自分のマークのどれかの上）、まだほかの領域ラベルの文字に重なれば、同じ向きにさらに動かす。先に置いた領域ラベルとは、次の図で描く所で比べる：この規則で動くラベルはその動いた先で、次の図で背景を敷くことがあるラベルはその背景で比べ、その先まで動かす。一度越えた領域ラベルとはもう比べないので、ラベルどうしの間（labels.spacing.linear）がいくつでも、動かす手順は必ず終わる。labels.spacing.linear の受け付ける範囲は今と同じにし、0 以下の値を受け付ける入り口では、その値でも図を描く。大きさを決めてはみ出しを切る（clip）トラックのラベルは動かさない。動かす先は、フィーチャーラベルを新しい段へ移すとき（RGN-YIELD-ROW）と同じく、図を組み立てて決め、その分の場所を取って図を組み立て直す。動かした先で、そのラベル（背景を敷けるトラックでは背景）がフィーチャーラベルの文字に重なるときは、そのフィーチャーラベルも RGN-YIELD-ROW と同じくほかの段へ移す分を求める。フィーチャーラベルを移す段は、前に置いた領域ラベルが求めた移し先とも比べて決める：前の領域ラベルが移すフィーチャーラベルとは、その移し先の段で比べ、さらに移すときはその段から先へ移すので、組み立て直す図ごとに、1 つのフィーチャーラベルの段は 1 つに決まる。ほかの領域ラベルの先まで動かす分を除き、フィーチャーラベルを新しい段へ移さずに、領域ラベルが引き出し線にだけかかる場所を求めるのは、次の図でそこに敷く背景が引き出し線のほかに何も覆わないときだけにする。ほかの領域ラベルの先まで動かす分は、動かした先で重なるものをフィーチャーラベルを移しても除けないときや、そこに敷く背景が引き出し線のほかも覆うときも求め、そのときはラベルを動かす分だけを求める（その図を採るかは、ほかの図と同じ条件で決める）。組み立て直した図は、段や場所を求めた領域ラベルの重なりがすべて消え、そのほかの領域ラベルの重なり、ラベルの重なり、引き出し線の交差、定義文へのかぶりのどれも最初の図（動かさずに組み立てた図）より増えず、図の高さを指定したときはその高さに収まるときだけ採る。採らないときは、組み立て直した図でまだほかのラベルや線に重なる領域ラベルごとに、その重なりの片側の分を 1 つだけ外す：その領域ラベルが段や場所を求めていれば、その分（フィーチャーラベルを移す分と自分を動かす分）を、何も求めていなければ、重なる相手の領域ラベルが求めた分と、重なる相手のフィーチャーラベルを移した分のうち、最後に置いた領域ラベルの分を外す。ほかの領域ラベルは、求める分を決め直す：外した分の領域ラベルは段も場所も求めず、ほかのラベルは、前に置いた領域ラベルと、次の図でそれを描く所で比べる。決め直した分で組み立て直した図を同じ条件で試すことを、採れる図ができるまで繰り返す。一度外した分の領域ラベルはそのあと何も求めないので、試すたびに外す領域ラベルは 1 つ以上増え、この繰り返しは必ず終わる。この規則で外す分が 1 つもないとき、または決め直して求める分が 1 つもないときは、そこで試すのをやめる。どの図も採らなかったときは、試した図のうち、図の高さを指定したときはその高さに収まり、ラベルの重なり、引き出し線の交差、定義文へのかぶりのどれも最初の図より多くない図で、領域ラベルの重なりがいちばん少ないもの（同じ数なら先に試した図）を描き、最初の図より少ない図がなければ最初の図を描いて、残る重なりを今と同じに警告する。警告と帯は、描いた図に残る重なりだけを数え、直し方の行は今と同じく出さない。フィーチャーラベルの守りは、Linear は白い背景、Circular はなしを既定とする（LP-D106、LP-D110）。下線とその白い縁、リーダー線の太さと止め方は LP-D98 と LP-D106 の既定で描く。ただし斜めのラベルには下線を引かず、Linear のリーダー線は常に垂直に引く（LP-D113）。Linear の白い背景は、ほかのラベルの文字と下線を覆わない。ダイアログでの選択は History の 1 ステップ、Cancel は記録しない、適用中は操作を受け付けない（PD-OI-088）。定義文がトラックに触れるかどうかは、描いたトラックの線と面で判断する。定義文の警告は図を変えず、利用者が決めた文字の大きさは変えずに小さい値を示すだけにする。トラックを縮める直し方は、すでにある center_reserved_radius だけを書き、Session に新しい項目を作らない。止める境は、今描ける図と、今 1 つの値を変える直し方が見つかる図が、どれも止まらない値にする（調べた 195 件の描ける図で、場所の見積もりは最大 0.87 倍、直し方を入れた見積もりは最大 0.36 倍。直し方が見つかる図では最大 0.63 倍）。知らせが出る図も、知らせのほかは今と同じに置き、同じ直し方を示す。直し方の行、探す時間、描く図、Session、History、書き出しは変えない（NO-ROW-WAYS）。Circular の領域ラベルの重なりを警告するときも、図は今と同じに描く（OV-3008）。ただし Circular の領域ラベルが自分の範囲のどこでもフィーチャーラベルの文字に重なるときは、領域ラベルはその場所に置いたまま、そこに重なるフィーチャーラベルが、側と並びの順を変えずに動いてよける。動くのは重なるラベルとそのまわりのラベルだけで、文字は 24 px に領域ラベルの高さ（ラベルどうしの間隔を含む）を足した分まで動く。よけるとほかの重なりや交差が増えるときは動かさない（CIR-RGN-YIELD、OV-3017）。領域ラベルがフィーチャーラベルの文字に重ならない図は今と同じに描く。ただし文字の後ろをリーダー線が通る Circular の領域ラベルには背景を敷く。背景を敷いても、図の大きさは変えない。背景を敷けばリーダー線にしか重ならない領域ラベルのためには、フィーチャーラベルはよけず、領域ラベルは自分の範囲の中のその場所に背景つきで描く（CIR-RGN-FRONT）。リーダー線が文字の後ろを通らない図は今と同じに描く。ラベルがフィーチャーの図形に重ならない、配置が「軸上」か「アンカーにオーバーレイ」の領域の図（Linear で軸の下のフィーチャーに「アンダーレイ」、軸の上のフィーチャーに「前景」。Circular でフィーチャーのレーンが軸の円の内側にある、既定のトラックプリセット「Tuckin」（CLI の tuckin）。両方のモードで「延長先」を使う領域。Circular で「アンカーを覆う」を使う領域と、Linear でフィーチャーのトラックが軸上にないときに「アンカーを覆う」を使う領域。Linear で「アンカーを覆う」を使う「前景」の領域）は、フィーチャーラベルを描く図も含めて、今と同じに描く。ただし Linear で「アンカーを覆う」も「延長先」も使わない領域のラベルは、重なりのない図でも（フィーチャーのないレコードでも）、OVL-LBL-SIDE で決まる側に置く。Linear でフィーチャーのトラックが軸上にあるときに「アンカーを覆う」を使う「アンダーレイ」の領域（自動のハイライトを含む）のラベルも、重なりのない図でもフィーチャーの下の側に置く（OV-3223）。直した図でも、領域ラベルとフィーチャーラベルが重なるときは、RGN-YIELD-ROW、RGN-FRONT、CIR-RGN-YIELD、CIR-RGN-FRONT と警告の規則を今と同じに使う。直し方の行の値は、今と同じ順で、その行が動かすラベルが収まる値を探す。どの行も、今の行が警告なしで収まる値を示す図では、同じ値を示す。ただし CLI では、5 秒の中でどの行も探し終えたときに限る（Web は行ごとに探す）。CLI は、警告なしで収まる行を警告付きで描く行より前に並べる。Web は行を報告の順のまま並べ、警告なしで収まる行を先に選ぶ。Web は残りの行を 1 つずつ計算するので、警告付きで描く行を選んでいるときに警告なしで収まる行が来れば、その行に選び直す。ただし利用者が選んだ行と、Apply や Cancel が計算中の行を待っている間の選択は変えない（RGN-ROW-NOTE）。Linear で、矢印の線に触れていない中のラベルは、今と同じ位置に中に描く。今の判定（文字の幅＋0.25 em が全長より短い）で外に描くラベルを、中に入れることはしない（EMB-OUTLINE-SLIDE）。今の置き方で重なりも交差もない図は、今とまったく同じに描く。直し方を探すときの試し置きは今の置き方で行う。ただし、交差だけが残って描いていた Circular の図も、詰め直して重なりも交差もなくなるときは、その置き方で描く。
+May retire: ラベルが重なったまま図を出す動作。（領域ラベルの重なりを除く）0.13.0 のフィーチャーラベルの見た目（細いリーダー線、守りと下線なし）を既定で出すこと。labels.stroke_width の設定（Python の config_overrides で指定するとエラーになる）。Linear で同じ段のラベルをすき間なしで並べること。Linear の above_feature で、水平のラベルをフィーチャーのすぐ上に、リーダー線・下線・白い背景なしで置くこと。Linear の above_feature で、水平のラベルを、よけるラベルのすぐ上（いちばん高いラベルの高さの 5%、最低 1 px の間）の段の途中に積むこと。場所が明らかに足りない Circular の図で、ラベルを置いて直し方を探してから止めること（AP027078 で CLI 60〜78 秒・Web 170〜185 秒、MG1655 と NC_010162 は 20 分を超えても終わらない）。どの直し方の行でも収まらないときに、閉じる以外の次の手を示さないダイアログ。文字が 1 つも収まらない Circular の領域ラベルを「…」だけで描くこと（OV-2804）。Circular の領域ラベルが重なったまま、警告なしで図を出すこと（OV-3008）。Circular の領域ラベルを、フィーチャーラベルがよければ空けられる所でも、その文字に重ねたまま描くこと（OV-3017）。Circular の領域ラベルを、文字の間からリーダー線が見えるまま描き、警告すること（OV-3156）。Linear と Circular の、「アンカーを覆う」も「延長先」も使わない、配置が「軸上」か「アンカーにオーバーレイ」の領域のラベルを、アンカーのフィーチャートラックの図形の上に重ねたまま、または図形の下に隠したまま、警告なしで描くこと（OV-3078、OV-3219、OV-3220）。Linear でフィーチャーのトラックが軸上にあるときに、「アンカーを覆う」を使う「アンダーレイ」の領域（自動のハイライトを含む）のラベルをフィーチャーの上に置くこと。領域ラベルの警告だけが残る直し方の行を、「Does not fit up to … offset 2」のように収まらない行として示し、直し方を示さないこと（OV-3105）。領域ラベルの警告だけが残る図で、CLI が 5 秒を先の行の探索に使い切り、ほかの行を「Not searched within 5 s」と示すこと（組み合わせの行は、文字を小さくする行が次の値へ進むときは今と同じくその後に探すので、5 秒の中で探せないことがある）。警告付きで描く行が、図に出る領域ラベルの警告を書かずに示されること（何も描かなかった Circular の図の行と、Linear の重なったフィーチャーを分ける行。これらの行では、行の値が加えた警告も書く。OV-3108）。Linear で、文字の幅だけを矢じりを含むフィーチャーの全長と比べ、高さを見ずに、中に描くラベルをいつも真ん中に置くこと（OV-3380）。順を保って詰め直せば重なりも交差もなく描ける Circular の図を、交差を知らせて描くこと、または描かずに止めること（P1 の 14 pt は止まり、13 pt とタバコ葉緑体の 12 pt は交差を知らせて描いていた）。Linear で、領域ラベルの文字がほかの領域ラベルの文字に重なり、RGN-PAST-RGN の手順で動かせば消えるのに、重なったまま描いて警告し、位置を手で直させること。
+Accepted residual risk: 微調整で全部直る重なり・交差・定義文へのかぶり（欠陥 100 組まで）は、自動で直して描く。直しきれないもの（極の内側ラベルの積み重なり、長い線のもつれ、MjeNMV など）は、重なりなら描かずに直し方を選ばせ、交差やかぶりだけなら描いて帯で知らせる。直し方の候補は、帯のボタンを押したときに計算する。この結果は Session に保存しない。CLI と Python は、描けた図なら 5 秒まで探す。すぐに止める図（CAPACITY-STOP）は探さないので、直し方の候補を示さない。描けない図は、外側ラベルだけの重なりなら値が出るまで探し、内側・埋め込み・放射ラベルの重なりなら 30 秒まで探す。間に合わない候補は『未計算』と示す。Web の候補は 1 つ 30 秒まで探し、見つからなければそう示す。Circular の既定では、後ろを通るリーダー線がラベルの文字にかかることがある（0.13.0 と同じ）。Circular でハローを選ぶと、PDF と EPS はその分だけ大きくなる（タバコ葉緑体の PDF は 56 KB から 235 KB、EPS は 1.32 MB から 1.59 MB）。Linear の白い背景では PDF はほとんど変わらず（lambda Linear 24 pt で 17.6 KB から 27 KB）、EPS は半透明の背景を画像で描くので大きくなる（65 KB から 664 KB）。Web の PDF には Circular のハローを描かない（Linear の白い背景、下線とその白い縁は描く。LP-D102）。Web の PDF は文字をカーニングせずに描くので、ラベルが SVG より最大 0.1 em ほど広くなることがある（中心の位置は同じ）。保存済みの Session は次の Generate で新しい見た目になる（それまでは保存した図のまま）。Linear の詰まった段では、ラベルが別の段に移る（lambda 24 pt で 73 のうち 21、タバコ IR 5 pt で 143 のうち 22）。Linear のリーダー線がいくつものラベルの後ろを通ると、ラベルの中だけ薄くなり、点線のように見える（OV-1361）。Linear の above_feature で水平のラベルの図は、1 段目の間の分だけ高くなる（lambda 24 pt で 747 px から 763 px、--separate_strands では 1135 px から 1167 px）。2 段目から上も auto の段の間隔になるので、段の多い図は高くなる（lambda 24 pt で 770 px から 772 px、12 pt で 329 px から 338 px、--separate_strands では 1167 px から 1225 px）。段の途中に止まるラベルがなくなるので、低い段に入るラベルが増え、図が低くなることもある（HmmtDNA で 394 px から 378 px）。定義文がトラックに触れる図では、直し方を探す分だけ CLI と Python で描く時間が延びる（AP027131 で約 0.2 秒）。知らせが出る図は、調べた 175 件の描画で 2 件（自動の縮小の下限が 30 px のとき）で、同じ方法で数えた今の 8 件より減る（今出ている AP027131 の CLI と Web、MG1655 の Web は名前の 2 行の分け方で、残りの 3 件は定義文の帯を文字の箱の角から測るので出なくなる）。既定の設定では MERS-CoV（CLI と Web）にだけ出る（今も出ている）。定義文の帯と知らせは同じ文字の箱の角から測るので、自動で縮めた図に知らせは出ない（OV-1854）。トラックを縮める直し方も同じ角から帯を測るので、ふつうは知らせが残らない。残るときは、通知が残る候補として示す。Multi-Record Canvas では center_reserved_radius が全レコード共通なので、ほかのレコードのトラックも縮む。場所の見積もりは、ラベルが楕円の上にあるとしたときの下限で、直しでラベルが楕円の外へ動く分（調べた図で最大 1.2 倍）を 1.5 倍の境で見込む。0.8 倍以上の知らせは、描ける図にも出ることがある（調べた 195 件のうち 4 件：plasmid153 の 9 pt と 14 pt でずらした図、T5 14 pt の Outer Y Offset 1.65）。止めない図のうち、直し方が見つからない図（AP027078 の 4 pt から 6 pt など）は、今と同じく置いて探してから止まる（数分かかる）。止まったあとは、場所を空ける方法を示す。内側のラベルを放射にする直し方は見積もれないので、すぐに止めた内側のラベルにはその候補を示さない（調べた図では、どれも放射でも収まらない）。0.8 倍未満で重なる図（極の近くだけが混む図など）は、知らせなしに今と同じく止まる。Circular の領域ラベルの重なりには直し方の行を出さず、帯だけで知らせる（Linear と同じ）。中央の定義文にかかる領域ラベルは、これまで通り定義文がトラックに重なる行として数える。Circular でフィーチャーラベルが領域ラベルをよける図では、まわりのラベルも動き、図の大きさが少し変わる（lambda --labels out で高さ 911 px から 918 px）。よけたあとも、ほかのラベルのリーダー線が領域ラベルの文字の後ろを通ることがある。そのときは領域ラベルに背景を敷いてリーダー線の上に描き、警告に数えない（警告に残っていた重なりが、lambda --labels out で 7 件から 0 件、--labels both で 4 件から 0 件になる。--labels both の Lysis は、今の場所では背景がフィーチャーラベルの文字にかかるので、自分の範囲の中を 5 px 進めて、背景を敷ける場所に描く）。背景の下のリーダー線は薄く見え、背景の端で線の濃さが変わる（Linear と同じ）。背景は白なので、暗い色の上に置いた図では、文字の後ろに白い箱が見える（Linear と同じ）。Gallery の Circular の図（E. coli O157 Sakai rings、タバコ葉緑体）と参照出力は変わらない。描く時間は変わらない（5 回の CPU 時間の中央値：lambda --labels out で 3.74 秒と 3.80 秒、--labels both で 16.06 秒と 16.33 秒。混んだ計算機で dev と交互に測った）。よけるときに、同じ所のフィーチャーラベルの引き出し線の交差が減ることがある（lambda --labels both で外側の交差 8 組が 0 組）。よけたフィーチャーラベルを、そのあとでもう一度動かして場所を空けることはしない。よけきれない領域ラベルは、今と同じに描いて警告する。よける図は、よける分だけ CLI と Python で描く時間が延びる（lambda --labels out で約 0.4 秒が約 1.2 秒。--labels both では約 7 秒が約 10 秒で、その差は測るたびに 0〜7 秒と大きく変わる）。「アンカーを覆う」も「延長先」も使わない、配置が「軸上」か「アンカーにオーバーレイ」の領域のラベルを直した図は、ラベルの分だけ大きくなることがある（Linear では、lambda に 20 pt の領域ラベルを付けた図で、高さが、軸の下のフィーチャーに「前景」のとき 155 px から 174 px、軸の上のフィーチャーに「アンダーレイ」のとき 153 px から 171 px、トラックレイアウトが「フィーチャーを軸上に」のとき 136 px から 156 px（「前景」）と 137 px から 156 px（「アンダーレイ」）。Circular では、同じ lambda の図で、幅と高さが、トラックプリセットが「Spreadout」（CLI の spreadout）のとき 1116×901 px から 1151×919 px、「Middle」（CLI の middle）のとき 1074×857 px から 1107×874 px）。Circular で、配置が「アンカーにオーバーレイ」で「アンカーを覆う」も「延長先」も使わない領域のラベルは、「アンカーを覆う」を使う領域のラベルと同じく、フィーチャーのレーンの縁から label_offset 離れる。Circular では、図形の線はレーンの縁から線の太さの半分だけはみ出すので、線とのすき間はその分狭い（lambda で約 1 px）。Linear でフィーチャーのトラックが軸上にあるとき、「アンカーを覆う」を使う「アンダーレイ」の領域（自動のハイライトを含む）は、ラベルがフィーチャーの上から下に移る（lambda に 20 pt のラベルの付いたハイライトを既定の設定で描いた図で、高さが 159 px から 157 px。フィーチャーラベルを描く図では、警告する重なりが 5 件から 0 件、高さが 768 px から 756 px）。Linear でフィーチャーのトラックが軸上にあるとき、「延長先」を使う「アンダーレイ」の領域は、今と同じくラベルをフィーチャーの上に置くので、「延長先」を使わない領域と側が違う。Linear でフィーチャーのトラックが軸上にないときに「アンカーを覆う」を使う領域は、フィーチャーのないレコードでも今と同じ側にラベルを置くので、そこでは「アンカーを覆う」も「延長先」も使わない領域と側が違うことがある。フィーチャーラベルを描く図では、フィーチャーから離した領域ラベルが、フィーチャーラベルの引き出し線や文字にかかることがある。そのときは今の規則（RGN-YIELD-ROW、RGN-FRONT、CIR-RGN-YIELD、CIR-RGN-FRONT）でよけるか背景を敷き、それでも残る重なりは、今「アンカーを覆う」を使う領域と同じく、図を描いたうえで警告する（lambda の 20 pt の領域ラベルで警告する重なりは、Linear でトラックレイアウトが「フィーチャーを軸上に」のとき、「アンダーレイ」で 12 件から 0 件、「前景」で 0 件のまま。Circular でトラックプリセットが「Spreadout」（CLI の spreadout）のとき、「前景」と「アンダーレイ」で、--labels out でどちらも 0 件から 3 件、--labels both で 0 件のまま。Circular で「Middle」（CLI の middle）のとき、「前景」と「アンダーレイ」で、--labels out と --labels both でどれも 2 件から 1 件。残る 1 件は、フィーチャーラベルの引き出し線が領域ラベル（--labels out では Integration、--labels both では Lysis）の文字の後ろを通るもので、白い背景を敷くとフィーチャーラベルの文字（--labels out では、その引き出し線の先の integrase）にかかるので、背景は敷かない（CIR-RGN-FRONT）。Circular で「Spreadout」のとき、「アンカーを覆う」を使う領域は、今も --labels out で 3 件。今はこれに加えて、これらの図（「アンカーを覆う」を使う領域を除く）では、フィーチャーラベルを描かなくても、7 つの領域ラベルがすべて警告なしでフィーチャーの図形に重なっている。Linear で、フィーチャーラベルをフィーチャーの上と下に並べる図（above_feature と --separate_strands）のうち、トラックレイアウトが「フィーチャーを軸上に」のときは、「前景」で 0 件から 4 件、「アンダーレイ」で 0 件から 4 件（今は、7 つの領域ラベルのうちそれぞれ 3 つと 5 つが、警告なしでフィーチャーの図形に重なっている））。参照出力（0 件）、例（57 件のうち 0 件。入力がなくて比べなかった 4 件は、領域のアノテーションを使わない）、Gallery の図（0 件）は変わらない。描く時間は変わらない（5 回の CPU 時間の中央値を「dev、この変更」の順に：Linear の lambda で 0.86 秒、0.83 秒、MG1655 で 1.49 秒、1.51 秒、Circular の lambda で 0.76 秒、0.75 秒、MG1655 で 1.48 秒、1.44 秒。混んだ計算機で dev と交互に測った）。領域ラベルの警告が残ると書いた行を選ぶと、描いた図に領域ラベルの警告の帯が残る。警告が残る行は今と同じく行の上限まで図を組み立て直して探すので、どの値でも領域ラベルの警告が消えない図（円に収まらない領域ラベルや、半径を明示してほかのトラックに乗る領域ラベルがある図）では、直し方の行をすべて計算するのに今と同じだけ時間がかかる（lambda 17 pt。円に収まらない領域ラベルの図は組み立て 120 回、Web で今 29.8 秒、変更後 30.5 秒（1 回ずつ）。Python で今と変更後を混んだ計算機で交互に 2 回ずつ測り、円に収まらない図は今 17.3〜18.9 秒、変更後 17.7〜20.4 秒、ほかのトラックに乗る図は組み立て 175 回、今 32.0〜33.3 秒、変更後 31.6 秒）。今はそれらの図で、外へ広げる行（ほかのトラックに乗る図では、文字を小さくする行と組み合わせの行も）を収まらない行として示すが、変更後はそれらを警告付きで描く行として示す（行間を詰める行は、どちらの図でも今と同じく収まらない）。CLI は 5 秒の中で、まずどの行も最初の値を確かめ、時間が残れば警告が残る行の次の値へ進む。ただし文字を小さくする行が次の値へ進むときは、組み合わせの行をその後に探す。5 秒の中で進み終わらない行は、最初の値のまま警告付きで示す（例「--label_font_size 14 (smaller font; the figure is drawn with 2 region label overlaps)」。同じ図で時間が足りれば 12.5 pt を警告なしで示す）。文字を小さくする行が 5 秒の中で進み終わらないときは、組み合わせの行は今と同じく「Not searched within 5 s」と示す。どの行も最初の値を先に確かめるので、5 秒の中で探し終えない行があると、今は警告なしで収まる値を示した行が最初の値を警告付きで示すことがある。警告なしで収まる行がないときは、Web は警告付きで描く最初の行を選ぶ。行の理由と残る警告の文は、ほかの行の理由と同じく英語のまま（OV-3109）。Linear で、真ん中で線に触れる中のラベルは、フィーチャーの真ん中から左右にずれる（docs の lambda の図で最大 8.5 px）。どこにも収まらないラベルは外に出るので、外側の段が増える図がある。ラベルの配置が「フィーチャーの中だけ」のときは、どこにも収まらないラベルは描かない。reference outputs 3 件と docs の画像 4 件を描き直す（EMB-OUTLINE-SLIDE）。詰め直した図は、交差が 1 組だけの図でも地図全体のラベルが動く（P1 13 pt）。12 時と 6 時の近くのラベルが、自分のフィーチャーと反対の側に置かれることがある（P1 13 pt の SimB、SimA、ImcB、ImcA）。今の置き方のまま描く図では、12 時と 6 時の近くで横に並んだ 2 つのラベルが 1 行に読めることがある（詰め直した図では、1 行に並ぶ 2 つのラベルの間を文字 1 つ分以上空ける）。12 時か 6 時の端の列を移す形は、移動が少ない順に作った形のうち、交差がいちばん少ない最初の 1 つだけを重なりと交差の確かめにかける（それが収まらなかった 6 例では、ほかの形もどれも収まらなかった）。T5 のように詰め直しても重なりか交差が残る図は今のまま。収まらない図は、詰め直しを試す分だけ描く時間が延びる（T5 Auto で CPU 約 1.6 秒）。幅か高さを指定した図が今の置き方で収まらないときは、図の大きさを決める計算を詰め直した置き方でもう一度行うので、描く時間が 2 倍ほどになることがある（P1 13 pt を幅 1500 px で描くとき）。直し方の候補は全体を描き直して確かめるので、今収まらない図では、候補が今より 1 段ゆるくなることがある。RGN-PAST-RGN で動いた領域ラベルは自分のマークから離れ、図はその分だけ高くなる（隣り合う 2 つのハイライトに 24 px の長いラベルを付けた図で、高さが 182.161 px から 194.398 px、lambda に 24 px の領域ラベルを付けた図で 800.006 px から 820.951 px）。ラベルは向きを変えずに動くので、ほかのマークの側に来ることがある（HmmtDNA の同じ範囲 4470..5511 に、+ 鎖の「hit ND2」と - 鎖の「antisense hit」のハイライトを 16 px のラベルで置いた図では、「hit ND2」が - 鎖のマークの下、「antisense hit」の 1 段下に、自分の範囲の中で描かれる。高さは 443.68 px から 458.399 px）。比べた 73 の CLI の図のうち変わるのは 5 つで、どれも重なっていた領域ラベルが離れて、領域ラベルの重なりの警告が消え、図は 7.955 px から 26.371 px 高くなる。どの図も採らなかったときに描く図は、領域ラベルの重なりが減る代わりに、最初の図より段が増えて高くなり、警告が残ることがある。
+Owner: satoshikawato
+Decision date: 2026-12-15
+```
+
+```json
+{
+  "concern": "product.circular-outer-label-fit",
+  "scenarioRevision": 31,
+  "choice": "DEF-CROSS ; DO-ASK ; TIGHT-FIX-FIRST ; SHOW-ALL ; REL-0140 ; CROSS-WARN ; ROWS-OPEN ; WARN-NOTICE ; SEARCH-BOUNDED-5S ; SCOPE-ALL-LABELS ; INNER-3 ; SAME-RULES ; SWITCHES-FIRST ; RADIAL-JOIN ; DEF-WARN ; E-ROW ; REPAIR-100 ; CROSS-LEFT-ROW ; YIELD-REPAIRED-ONLY ; REGION-WARN ; RGN-FRONT ; RGN-YIELD-ROW ; RGN-CUT-WARN ; RGN-CUT-EMPTY-OMIT ; LBL-HALO ; LIN-UNDER ; CIR-NO-UNDER ; GAP-STOP ; LEADER-007 ; LBL-OPTS-2 ; LBL-0140 ; HALO-008 ; OPT-NAMES ; SESS-NEXT-GEN ; WEBPDF-NO-HALO ; UNDER-NOT-IN-ROW ; UNDER-CASING ; UNDER-TRIM ; ROW-GAP-025 ; LIN-BOX-080 ; RGN-ROOM-WARN ; CIR-NO-HALO ; TURNED-NO-UNDER ; CIR-ANGLE-ORDER ; LEADERLESS-BOX ; AF-AUTO-ROW ; AF-ROW-PITCH ; DEF-TRACK-WARN ; DEF-TRIGGER-INK ; DEF-ROW-NARROW-CRR ; DEF-EDIT-TEXT-BUTTON ; DEF-KEEP-AS-DRAWN ; CAPACITY-STOP ; CAPACITY-WARN ; NO-ROW-WAYS ; FONT-LISTED ; CIR-REGION-WARN ; CIR-RGN-YIELD ; CIR-RGN-FRONT ; OVL-LBL-SIDE ; RGN-ROW-NOTE ; EMB-OUTLINE-SLIDE ; PACK-IF-UNFIT ; PACK-HALF-FIRST ; RGN-PAST-RGN",
+  "rationale": "ラベルが重なった図を黙って出さない。重なるときは描かずに直し方を選ばせ、引き出し線の交差や定義文へのかぶりだけなら描いたうえで知らせる。ただし Linear の領域ラベルの重なりは、図を描いたうえで警告する（LP-D68）。そのうち、Linear の領域ラベルの文字が先に置いたほかの領域ラベルの文字に重なり、フィーチャーラベルを動かしても消えない重なりは、その領域ラベルを重なる文字の先まで動かし、図をその分だけ大きくして消す（RGN-PAST-RGN）。領域ラベル同士の重なりも、フィーチャーラベルを動かすときと同じく、動かすラベルの重なりが消え、ほかの重なり、交差、定義文へのかぶりのどれも増えないときに自動で動かし（LP-D77）、そうできないときも、ほかのどれも増やさずに領域ラベルの重なりを減らす図があればその図を描くので、位置を手で直すのは、この手順で消えない重なりだけになる。配置が「軸上」（Linear）か「アンカーにオーバーレイ」（Circular）で、「アンカーを覆う」も「延長先」も使わない領域のラベルは、アンカーのフィーチャートラックの図形に重ねない。Linear では、マークの、フィーチャーと反対の側に置く。マークがフィーチャーに重なるとき、つまりフィーチャーのトラックが軸上にあるとき（既定のトラックレイアウト「フィーチャーを軸上に」、CLI の middle）は、アノテーションレイヤーによらず、フィーチャーの外の下に置く。上の側には、ふつうフィーチャーラベルが並ぶからである。Linear で「アンカーを覆う」を使う領域も、フィーチャーのトラックが軸上にあるときは、アノテーションレイヤーによらず、ラベルをフィーチャーの下に置く（自動のハイライトの行も同じ。OV-3223）。Circular では、「アンカーを覆う」を使う領域と同じく、フィーチャーのレーンの外側に置く（OVL-LBL-SIDE、OV-3078、OV-3219、OV-3220）。Circular の領域ラベルが、自分の範囲の中のどこに動かしてもフィーチャーラベルの文字に重なるときは、Linear と同じく、フィーチャーラベルのほうがよける（CIR-RGN-YIELD、OV-3017）。よけても重なるときと、ほかのラベルやリーダー線に重なるときは、図を描いたうえで警告する（OV-3008）。Circular の領域ラベルの文字の後ろを通るのがフィーチャーラベルのリーダー線だけのときは、Linear と同じく、文字の後ろに白い背景（不透明度 0.7、文字の外 0.18 em。マークの側は文字とマークの間で止める）を敷いて、リーダー線の上に描く（CIR-RGN-FRONT、OV-3156）。背景がほかのラベルの文字や白い背景にかかるときは敷かず、図を描いたうえで警告する。Circular の領域ラベルが円に収まらないときは、収まる分を曲線で描いたうえで警告する（LP-D87）。文字が 1 つも収まらないラベルは「…」だけを描かず、ラベルごと描かないで、その数を警告で知らせる（OV-2804）。Linear のフィーチャーラベルは、後ろを通るリーダー線から守る。文字の後ろに白い背景（不透明度 0.8、文字の外 0.18 em）を敷く（LP-D98、LP-D106）。リーダー線なしでフィーチャーの上に置いた斜めのラベルにも敷き、フィーチャー側は文字の所で止める（LP-D119）。Linear の above_feature の水平のラベルは、auto と同じく 1 段目の間をフィーチャーから取り、リーダー線・下線・白い背景を auto と同じに描く。2 段目から上も auto と同じ段の間隔（いちばん高いラベルの高さ＋labels.spacing.linear）で、フィーチャーから数えた段に置く（AF-ROW-PITCH）。斜めのラベルは今まで通りフィーチャーの上に置く（LP-D120）。ラベルは定義文を、ほかのラベルと同じく段を上げてよける（OV-1395）。Circular は既定では守らない。文字の形の白いハロー（0.08 em）は黒い背景で汚く見えるので、選んだときだけ描く（LP-D110）。Linear は下線をリーダー線につなぎ、下線に白い縁を付けて、ほかのラベルのリーダー線を下線の所で途切れさせる。下線の両端は 0.12 em ずつ短くする。Circular は下線を引かない。斜めのラベル（Linear で回したラベル、Circular の放射ラベル）には下線を引かず、リーダー線は下線がないときと同じに引く。Linear のリーダー線は、水平のラベルと同じく常に垂直にする（LP-D112、LP-D113）。文字の上から来て下線につながるリーダー線は、文字の 0.20 em 上で止める。リーダー線と下線は同じ太さ max(1.0 px, 0.07 × 文字の大きさ) で描く。下線（label_line）と守り（label_protection：なし、ハロー、白い背景）はモードごとに選べる（LP-D98、LP-D100、LP-D103）。Linear の下線と白い背景はラベルの段の高さに数えず、領域ラベルだけがそれをよける（LP-D102）。Linear の同じ段のラベルは 0.25 em 以上離す（LP-D104）。Circular で半径を明示した結果、領域ラベルを置く場所がなくなるときは、明示した半径のまま描いたうえで警告する（LP-D86）。Circular のラベル（外側も内側も）は、原点をまたぐ所でもフィーチャーの角度の順に並べる（OV-1366）。Circular の中央の定義文が内側のトラックの描画に触れるときは、図はそのまま描いたうえで警告し、定義文の文字を小さくする直し方を示す（OV-1606）。Circular の中央の定義文が描いたトラックの線や面に触れるときは、図をそのまま描いて警告し、直し方として、定義文の文字を小さくする（1 行がトラックに触れない大きさ）、内側のトラックを縮める（1 行の定義文の帯の半径を center_reserved_radius に書く。自動の縮小の下限より細くなることがある）、Species と Strain を書き直す（ボタンで入力欄を開くだけで、Apply はしない）を示す。Cancel ボタンは「Keep as drawn」と呼び、描いた図を残す（DF-D14、DF-D16、DF-D25、DF-D36）。ただし Circular の外側・内側の水平ラベルが、地図のまわりの場所の 1.5 倍を超えて要り、しかも 1 つの値を変える直し方（文字を 6 pt まで小さくする、Outer の X と Y の Offset を 2 まで広げる、内側のラベルを外側へ出す）のどれでも場所が足りないと見積もれるときは、ラベルを置くことも直し方を探すこともせず、すぐに描かずに止める。ラベルの数、文字の大きさ、場所の何倍が要るかと、場所を空ける方法（ラベルを減らす、ラベルの文字を短くする、文字を小さくする、Linear で描く）を示す（CAPACITY-STOP、D-03）。場所の 0.8 倍以上が要るほかの図は、置く前に「収まらないかもしれない。置くのに数分かかることがある」と知らせ、今と同じに置いて、今と同じ直し方を示す（CAPACITY-WARN）。放射ラベルと埋め込みラベルは数えない。置いて探したあとで、どの直し方の行でも収まらないとわかったときは、止めたときと同じ場所を空ける方法（ラベルを減らす、ラベルの文字を短くする、文字を小さくする、Linear で描く。文字が 6 pt のときは文字を小さくするを除く）も示す（NO-ROW-WAYS）。止めたときに示す方法には、今と同じく文字を小さくするを含める（FONT-LISTED）。直し方の行は、その行が動かすラベルだけで判定する（ラベルの行が定義文のトラックへのかぶりを数えないのと同じ）。ただし数えないのは図のレコードごとにもともとあった領域ラベルの警告だけで、レコードと種類ごとにその数までとし、領域ラベルの警告を増やす値（ほかのレコードへ移す値を含む）は収まらないとして今と同じく次の値へ進む（D-112、D-115）。動かすラベルが収まっても領域ラベルの警告が残る図になる値では、今と同じく同じ行の次の値へ進み、図全体が収まる最初の値があればそれを収まる行として示す（OV-3110、D-117）。組み合わせの行の文字の大きさは、今と同じく、文字を小さくする行が警告なしで収まる値を示すときはその値から、そうでなければ 6 pt から決める。警告付きで示す行の値は、今と同じく、ほかの行が値を探す範囲を決めない（D-118）。行の上限まで進んでもなければ、動かすラベルが収まる最初の値を警告付きで描く行として示し、描いた図に出る領域ラベルの警告を、図の警告を数える言葉で種類ごとに行に書く（例「the figure is drawn with 1 region label overlap」。図にもともとあった警告にも、行の値が加えた警告にも同じ言葉を使う）。Web は、警告なしで収まる行があれば、警告付きで描く行より先にそれを選ぶ（RGN-ROW-NOTE、OV-3105）。Linear でフィーチャーの中に描くラベルは、文字が矢印の線にかからない位置に描く。文字の黒い部分の左右に 0.125 em ずつ足した箱が矢印の輪郭の内側に収まるかを見る（矢じりの部分では、細くなった分だけ使える高さが減る。余白の 0.25 em は、全長ではなく矢印の形に対して取る）。真ん中で収まればそこに描き、収まらなければ収まる位置のうち真ん中にいちばん近い位置まで左右にずらして描き、どこにも収まらないときだけ外に出す。同じ段で後から描くフィーチャーの線が箱を通る位置も避ける。判定には、描くときと同じ矢印の形を使う（EMB-OUTLINE-SLIDE、OV-3380、OV-3397）。Circular の外側・内側の水平ラベルが今の置き方で重なるか交差するときは、ゲノムの順を保ったままラベルの楕円に沿って詰め直す置き方を試し、重なりも交差もなくなるときだけ、その置き方で描く（PACK-IF-UNFIT）。まず、すべてのラベルを自分のフィーチャーと同じゲノムの半分の側に置く形を試し、それで収まらないときだけ、12 時か 6 時の端のラベルの列を反対側へ移す形を、ラベルの移動が少ない順に試す（PACK-HALF-FIRST）。どれでも収まらないときは、今の置き方のまま、今と同じに知らせるか止める。",
+  "mustPreserve": "今まで重ならずに描けていた図は今まで通り描く（rev 2 の『今まで描けてたものは今まで通り描けるべき』）。重なりも交差もない図は 0.13.0 と同じ位置にラベルを描く。ただし文字が 1 つも収まらない Circular の領域ラベルは描かない（OV-2804）。ただし Linear の above_feature の水平のラベルは、auto と同じ段に置く：1 段目はフィーチャーから auto の 1 段目と同じ間を取り、2 段目から上も auto と同じ段の間隔で積む（LP-D120、AF-ROW-PITCH）。斜めのラベルの積み方は変えない。ただし Circular でラベルがフィーチャーの角度の順と違う所は、角度の順に並べ直す（OV-1366）。ただし Linear で同じ段の隣のラベルとの間が 0.25 em に満たないときは、そのラベルを別の段に移す。Linear の領域ラベルは、フィーチャーラベルの下線と白い背景を文字と同じによける。よけられないときは、文字にかかるときと同じく、そのフィーチャーラベルを同じ側の別の段へ移す（RGN-YIELD-ROW）。移しても解消しないときは、そのまま描いて警告する。領域ラベルの背景は、リーダー線の上には出るが、下線と白い背景は覆わない（RGN-FRONT）。Linear の領域ラベルの文字が、先に置いたほかの領域ラベルの文字（背景を敷くときは背景）に重なり、フィーチャーラベルを動かしても消えないときは、2 つのマークが重なっていても離れていても、その領域ラベルを、自分のマークから離れる向き（トラックのラベルがマークの上に立つときは上、ほかは下）に、重なる文字の先まで、ラベルどうしの間を空けて（背景を敷けるトラックでは、自分の背景も重ならない所まで）動かす（RGN-PAST-RGN）。動かすたびに、ラベルを自分の範囲の中に置き直し（ラベルの中心は自分のマークのどれかの上）、まだほかの領域ラベルの文字に重なれば、同じ向きにさらに動かす。先に置いた領域ラベルとは、次の図で描く所で比べる：この規則で動くラベルはその動いた先で、次の図で背景を敷くことがあるラベルはその背景で比べ、その先まで動かす。一度越えた領域ラベルとはもう比べないので、ラベルどうしの間（labels.spacing.linear）がいくつでも、動かす手順は必ず終わる。labels.spacing.linear の受け付ける範囲は今と同じにし、0 以下の値を受け付ける入り口では、その値でも図を描く。大きさを決めてはみ出しを切る（clip）トラックのラベルは動かさない。動かす先は、フィーチャーラベルを新しい段へ移すとき（RGN-YIELD-ROW）と同じく、図を組み立てて決め、その分の場所を取って図を組み立て直す。動かした先で、そのラベル（背景を敷けるトラックでは背景）がフィーチャーラベルの文字に重なるときは、そのフィーチャーラベルも RGN-YIELD-ROW と同じくほかの段へ移す分を求める。フィーチャーラベルを移す段は、前に置いた領域ラベルが求めた移し先とも比べて決める：前の領域ラベルが移すフィーチャーラベルとは、その移し先の段で比べ、さらに移すときはその段から先へ移すので、組み立て直す図ごとに、1 つのフィーチャーラベルの段は 1 つに決まる。ほかの領域ラベルの先まで動かす分を除き、フィーチャーラベルを新しい段へ移さずに、領域ラベルが引き出し線にだけかかる場所を求めるのは、次の図でそこに敷く背景が引き出し線のほかに何も覆わないときだけにする。ほかの領域ラベルの先まで動かす分は、動かした先で重なるものをフィーチャーラベルを移しても除けないときや、そこに敷く背景が引き出し線のほかも覆うときも求め、そのときはラベルを動かす分だけを求める（その図を採るかは、ほかの図と同じ条件で決める）。組み立て直した図は、段や場所を求めた領域ラベルの重なりがすべて消え、そのほかの領域ラベルの重なり、ラベルの重なり、引き出し線の交差、定義文へのかぶりのどれも最初の図（動かさずに組み立てた図）より増えず、図の高さを指定したときはその高さに収まるときだけ採る。採らないときは、組み立て直した図でまだほかのラベルや線に重なる領域ラベルごとに、その重なりの片側の分を 1 つだけ外す：その領域ラベルが段や場所を求めていれば、その分（フィーチャーラベルを移す分と自分を動かす分）を、何も求めていなければ、重なる相手の領域ラベルが求めた分と、重なる相手のフィーチャーラベルを移した分のうち、最後に置いた領域ラベルの分を外す。ほかの領域ラベルは、求める分を決め直す：外した分の領域ラベルは段も場所も求めず、ほかのラベルは、前に置いた領域ラベルと、次の図でそれを描く所で比べる。決め直した分で組み立て直した図を同じ条件で試すことを、採れる図ができるまで繰り返す。一度外した分の領域ラベルはそのあと何も求めないので、試すたびに外す領域ラベルは 1 つ以上増え、この繰り返しは必ず終わる。この規則で外す分が 1 つもないとき、または決め直して求める分が 1 つもないときは、そこで試すのをやめる。どの図も採らなかったときは、試した図のうち、図の高さを指定したときはその高さに収まり、ラベルの重なり、引き出し線の交差、定義文へのかぶりのどれも最初の図より多くない図で、領域ラベルの重なりがいちばん少ないもの（同じ数なら先に試した図）を描き、最初の図より少ない図がなければ最初の図を描いて、残る重なりを今と同じに警告する。警告と帯は、描いた図に残る重なりだけを数え、直し方の行は今と同じく出さない。フィーチャーラベルの守りは、Linear は白い背景、Circular はなしを既定とする（LP-D106、LP-D110）。下線とその白い縁、リーダー線の太さと止め方は LP-D98 と LP-D106 の既定で描く。ただし斜めのラベルには下線を引かず、Linear のリーダー線は常に垂直に引く（LP-D113）。Linear の白い背景は、ほかのラベルの文字と下線を覆わない。ダイアログでの選択は History の 1 ステップ、Cancel は記録しない、適用中は操作を受け付けない（PD-OI-088）。定義文がトラックに触れるかどうかは、描いたトラックの線と面で判断する。定義文の警告は図を変えず、利用者が決めた文字の大きさは変えずに小さい値を示すだけにする。トラックを縮める直し方は、すでにある center_reserved_radius だけを書き、Session に新しい項目を作らない。止める境は、今描ける図と、今 1 つの値を変える直し方が見つかる図が、どれも止まらない値にする（調べた 195 件の描ける図で、場所の見積もりは最大 0.87 倍、直し方を入れた見積もりは最大 0.36 倍。直し方が見つかる図では最大 0.63 倍）。知らせが出る図も、知らせのほかは今と同じに置き、同じ直し方を示す。直し方の行、探す時間、描く図、Session、History、書き出しは変えない（NO-ROW-WAYS）。Circular の領域ラベルの重なりを警告するときも、図は今と同じに描く（OV-3008）。ただし Circular の領域ラベルが自分の範囲のどこでもフィーチャーラベルの文字に重なるときは、領域ラベルはその場所に置いたまま、そこに重なるフィーチャーラベルが、側と並びの順を変えずに動いてよける。動くのは重なるラベルとそのまわりのラベルだけで、文字は 24 px に領域ラベルの高さ（ラベルどうしの間隔を含む）を足した分まで動く。よけるとほかの重なりや交差が増えるときは動かさない（CIR-RGN-YIELD、OV-3017）。領域ラベルがフィーチャーラベルの文字に重ならない図は今と同じに描く。ただし文字の後ろをリーダー線が通る Circular の領域ラベルには背景を敷く。背景を敷いても、図の大きさは変えない。背景を敷けばリーダー線にしか重ならない領域ラベルのためには、フィーチャーラベルはよけず、領域ラベルは自分の範囲の中のその場所に背景つきで描く（CIR-RGN-FRONT）。リーダー線が文字の後ろを通らない図は今と同じに描く。ラベルがフィーチャーの図形に重ならない、配置が「軸上」か「アンカーにオーバーレイ」の領域の図（Linear で軸の下のフィーチャーに「アンダーレイ」、軸の上のフィーチャーに「前景」。Circular でフィーチャーのレーンが軸の円の内側にある、既定のトラックプリセット「Tuckin」（CLI の tuckin）。両方のモードで「延長先」を使う領域。Circular で「アンカーを覆う」を使う領域と、Linear でフィーチャーのトラックが軸上にないときに「アンカーを覆う」を使う領域。Linear で「アンカーを覆う」を使う「前景」の領域）は、フィーチャーラベルを描く図も含めて、今と同じに描く。ただし Linear で「アンカーを覆う」も「延長先」も使わない領域のラベルは、重なりのない図でも（フィーチャーのないレコードでも）、OVL-LBL-SIDE で決まる側に置く。Linear でフィーチャーのトラックが軸上にあるときに「アンカーを覆う」を使う「アンダーレイ」の領域（自動のハイライトを含む）のラベルも、重なりのない図でもフィーチャーの下の側に置く（OV-3223）。直した図でも、領域ラベルとフィーチャーラベルが重なるときは、RGN-YIELD-ROW、RGN-FRONT、CIR-RGN-YIELD、CIR-RGN-FRONT と警告の規則を今と同じに使う。直し方の行の値は、今と同じ順で、その行が動かすラベルが収まる値を探す。どの行も、今の行が警告なしで収まる値を示す図では、同じ値を示す。ただし CLI では、5 秒の中でどの行も探し終えたときに限る（Web は行ごとに探す）。CLI は、警告なしで収まる行を警告付きで描く行より前に並べる。Web は行を報告の順のまま並べ、警告なしで収まる行を先に選ぶ。Web は残りの行を 1 つずつ計算するので、警告付きで描く行を選んでいるときに警告なしで収まる行が来れば、その行に選び直す。ただし利用者が選んだ行と、Apply や Cancel が計算中の行を待っている間の選択は変えない（RGN-ROW-NOTE）。Linear で、矢印の線に触れていない中のラベルは、今と同じ位置に中に描く。今の判定（文字の幅＋0.25 em が全長より短い）で外に描くラベルを、中に入れることはしない（EMB-OUTLINE-SLIDE）。今の置き方で重なりも交差もない図は、今とまったく同じに描く。直し方を探すときの試し置きは今の置き方で行う。ただし、交差だけが残って描いていた Circular の図も、詰め直して重なりも交差もなくなるときは、その置き方で描く。",
+  "mayRetire": "ラベルが重なったまま図を出す動作。（領域ラベルの重なりを除く）0.13.0 のフィーチャーラベルの見た目（細いリーダー線、守りと下線なし）を既定で出すこと。labels.stroke_width の設定（Python の config_overrides で指定するとエラーになる）。Linear で同じ段のラベルをすき間なしで並べること。Linear の above_feature で、水平のラベルをフィーチャーのすぐ上に、リーダー線・下線・白い背景なしで置くこと。Linear の above_feature で、水平のラベルを、よけるラベルのすぐ上（いちばん高いラベルの高さの 5%、最低 1 px の間）の段の途中に積むこと。場所が明らかに足りない Circular の図で、ラベルを置いて直し方を探してから止めること（AP027078 で CLI 60〜78 秒・Web 170〜185 秒、MG1655 と NC_010162 は 20 分を超えても終わらない）。どの直し方の行でも収まらないときに、閉じる以外の次の手を示さないダイアログ。文字が 1 つも収まらない Circular の領域ラベルを「…」だけで描くこと（OV-2804）。Circular の領域ラベルが重なったまま、警告なしで図を出すこと（OV-3008）。Circular の領域ラベルを、フィーチャーラベルがよければ空けられる所でも、その文字に重ねたまま描くこと（OV-3017）。Circular の領域ラベルを、文字の間からリーダー線が見えるまま描き、警告すること（OV-3156）。Linear と Circular の、「アンカーを覆う」も「延長先」も使わない、配置が「軸上」か「アンカーにオーバーレイ」の領域のラベルを、アンカーのフィーチャートラックの図形の上に重ねたまま、または図形の下に隠したまま、警告なしで描くこと（OV-3078、OV-3219、OV-3220）。Linear でフィーチャーのトラックが軸上にあるときに、「アンカーを覆う」を使う「アンダーレイ」の領域（自動のハイライトを含む）のラベルをフィーチャーの上に置くこと。領域ラベルの警告だけが残る直し方の行を、「Does not fit up to … offset 2」のように収まらない行として示し、直し方を示さないこと（OV-3105）。領域ラベルの警告だけが残る図で、CLI が 5 秒を先の行の探索に使い切り、ほかの行を「Not searched within 5 s」と示すこと（組み合わせの行は、文字を小さくする行が次の値へ進むときは今と同じくその後に探すので、5 秒の中で探せないことがある）。警告付きで描く行が、図に出る領域ラベルの警告を書かずに示されること（何も描かなかった Circular の図の行と、Linear の重なったフィーチャーを分ける行。これらの行では、行の値が加えた警告も書く。OV-3108）。Linear で、文字の幅だけを矢じりを含むフィーチャーの全長と比べ、高さを見ずに、中に描くラベルをいつも真ん中に置くこと（OV-3380）。順を保って詰め直せば重なりも交差もなく描ける Circular の図を、交差を知らせて描くこと、または描かずに止めること（P1 の 14 pt は止まり、13 pt とタバコ葉緑体の 12 pt は交差を知らせて描いていた）。Linear で、領域ラベルの文字がほかの領域ラベルの文字に重なり、RGN-PAST-RGN の手順で動かせば消えるのに、重なったまま描いて警告し、位置を手で直させること。",
+  "acceptedResidualRisk": "微調整で全部直る重なり・交差・定義文へのかぶり（欠陥 100 組まで）は、自動で直して描く。直しきれないもの（極の内側ラベルの積み重なり、長い線のもつれ、MjeNMV など）は、重なりなら描かずに直し方を選ばせ、交差やかぶりだけなら描いて帯で知らせる。直し方の候補は、帯のボタンを押したときに計算する。この結果は Session に保存しない。CLI と Python は、描けた図なら 5 秒まで探す。すぐに止める図（CAPACITY-STOP）は探さないので、直し方の候補を示さない。描けない図は、外側ラベルだけの重なりなら値が出るまで探し、内側・埋め込み・放射ラベルの重なりなら 30 秒まで探す。間に合わない候補は『未計算』と示す。Web の候補は 1 つ 30 秒まで探し、見つからなければそう示す。Circular の既定では、後ろを通るリーダー線がラベルの文字にかかることがある（0.13.0 と同じ）。Circular でハローを選ぶと、PDF と EPS はその分だけ大きくなる（タバコ葉緑体の PDF は 56 KB から 235 KB、EPS は 1.32 MB から 1.59 MB）。Linear の白い背景では PDF はほとんど変わらず（lambda Linear 24 pt で 17.6 KB から 27 KB）、EPS は半透明の背景を画像で描くので大きくなる（65 KB から 664 KB）。Web の PDF には Circular のハローを描かない（Linear の白い背景、下線とその白い縁は描く。LP-D102）。Web の PDF は文字をカーニングせずに描くので、ラベルが SVG より最大 0.1 em ほど広くなることがある（中心の位置は同じ）。保存済みの Session は次の Generate で新しい見た目になる（それまでは保存した図のまま）。Linear の詰まった段では、ラベルが別の段に移る（lambda 24 pt で 73 のうち 21、タバコ IR 5 pt で 143 のうち 22）。Linear のリーダー線がいくつものラベルの後ろを通ると、ラベルの中だけ薄くなり、点線のように見える（OV-1361）。Linear の above_feature で水平のラベルの図は、1 段目の間の分だけ高くなる（lambda 24 pt で 747 px から 763 px、--separate_strands では 1135 px から 1167 px）。2 段目から上も auto の段の間隔になるので、段の多い図は高くなる（lambda 24 pt で 770 px から 772 px、12 pt で 329 px から 338 px、--separate_strands では 1167 px から 1225 px）。段の途中に止まるラベルがなくなるので、低い段に入るラベルが増え、図が低くなることもある（HmmtDNA で 394 px から 378 px）。定義文がトラックに触れる図では、直し方を探す分だけ CLI と Python で描く時間が延びる（AP027131 で約 0.2 秒）。知らせが出る図は、調べた 175 件の描画で 2 件（自動の縮小の下限が 30 px のとき）で、同じ方法で数えた今の 8 件より減る（今出ている AP027131 の CLI と Web、MG1655 の Web は名前の 2 行の分け方で、残りの 3 件は定義文の帯を文字の箱の角から測るので出なくなる）。既定の設定では MERS-CoV（CLI と Web）にだけ出る（今も出ている）。定義文の帯と知らせは同じ文字の箱の角から測るので、自動で縮めた図に知らせは出ない（OV-1854）。トラックを縮める直し方も同じ角から帯を測るので、ふつうは知らせが残らない。残るときは、通知が残る候補として示す。Multi-Record Canvas では center_reserved_radius が全レコード共通なので、ほかのレコードのトラックも縮む。場所の見積もりは、ラベルが楕円の上にあるとしたときの下限で、直しでラベルが楕円の外へ動く分（調べた図で最大 1.2 倍）を 1.5 倍の境で見込む。0.8 倍以上の知らせは、描ける図にも出ることがある（調べた 195 件のうち 4 件：plasmid153 の 9 pt と 14 pt でずらした図、T5 14 pt の Outer Y Offset 1.65）。止めない図のうち、直し方が見つからない図（AP027078 の 4 pt から 6 pt など）は、今と同じく置いて探してから止まる（数分かかる）。止まったあとは、場所を空ける方法を示す。内側のラベルを放射にする直し方は見積もれないので、すぐに止めた内側のラベルにはその候補を示さない（調べた図では、どれも放射でも収まらない）。0.8 倍未満で重なる図（極の近くだけが混む図など）は、知らせなしに今と同じく止まる。Circular の領域ラベルの重なりには直し方の行を出さず、帯だけで知らせる（Linear と同じ）。中央の定義文にかかる領域ラベルは、これまで通り定義文がトラックに重なる行として数える。Circular でフィーチャーラベルが領域ラベルをよける図では、まわりのラベルも動き、図の大きさが少し変わる（lambda --labels out で高さ 911 px から 918 px）。よけたあとも、ほかのラベルのリーダー線が領域ラベルの文字の後ろを通ることがある。そのときは領域ラベルに背景を敷いてリーダー線の上に描き、警告に数えない（警告に残っていた重なりが、lambda --labels out で 7 件から 0 件、--labels both で 4 件から 0 件になる。--labels both の Lysis は、今の場所では背景がフィーチャーラベルの文字にかかるので、自分の範囲の中を 5 px 進めて、背景を敷ける場所に描く）。背景の下のリーダー線は薄く見え、背景の端で線の濃さが変わる（Linear と同じ）。背景は白なので、暗い色の上に置いた図では、文字の後ろに白い箱が見える（Linear と同じ）。Gallery の Circular の図（E. coli O157 Sakai rings、タバコ葉緑体）と参照出力は変わらない。描く時間は変わらない（5 回の CPU 時間の中央値：lambda --labels out で 3.74 秒と 3.80 秒、--labels both で 16.06 秒と 16.33 秒。混んだ計算機で dev と交互に測った）。よけるときに、同じ所のフィーチャーラベルの引き出し線の交差が減ることがある（lambda --labels both で外側の交差 8 組が 0 組）。よけたフィーチャーラベルを、そのあとでもう一度動かして場所を空けることはしない。よけきれない領域ラベルは、今と同じに描いて警告する。よける図は、よける分だけ CLI と Python で描く時間が延びる（lambda --labels out で約 0.4 秒が約 1.2 秒。--labels both では約 7 秒が約 10 秒で、その差は測るたびに 0〜7 秒と大きく変わる）。「アンカーを覆う」も「延長先」も使わない、配置が「軸上」か「アンカーにオーバーレイ」の領域のラベルを直した図は、ラベルの分だけ大きくなることがある（Linear では、lambda に 20 pt の領域ラベルを付けた図で、高さが、軸の下のフィーチャーに「前景」のとき 155 px から 174 px、軸の上のフィーチャーに「アンダーレイ」のとき 153 px から 171 px、トラックレイアウトが「フィーチャーを軸上に」のとき 136 px から 156 px（「前景」）と 137 px から 156 px（「アンダーレイ」）。Circular では、同じ lambda の図で、幅と高さが、トラックプリセットが「Spreadout」（CLI の spreadout）のとき 1116×901 px から 1151×919 px、「Middle」（CLI の middle）のとき 1074×857 px から 1107×874 px）。Circular で、配置が「アンカーにオーバーレイ」で「アンカーを覆う」も「延長先」も使わない領域のラベルは、「アンカーを覆う」を使う領域のラベルと同じく、フィーチャーのレーンの縁から label_offset 離れる。Circular では、図形の線はレーンの縁から線の太さの半分だけはみ出すので、線とのすき間はその分狭い（lambda で約 1 px）。Linear でフィーチャーのトラックが軸上にあるとき、「アンカーを覆う」を使う「アンダーレイ」の領域（自動のハイライトを含む）は、ラベルがフィーチャーの上から下に移る（lambda に 20 pt のラベルの付いたハイライトを既定の設定で描いた図で、高さが 159 px から 157 px。フィーチャーラベルを描く図では、警告する重なりが 5 件から 0 件、高さが 768 px から 756 px）。Linear でフィーチャーのトラックが軸上にあるとき、「延長先」を使う「アンダーレイ」の領域は、今と同じくラベルをフィーチャーの上に置くので、「延長先」を使わない領域と側が違う。Linear でフィーチャーのトラックが軸上にないときに「アンカーを覆う」を使う領域は、フィーチャーのないレコードでも今と同じ側にラベルを置くので、そこでは「アンカーを覆う」も「延長先」も使わない領域と側が違うことがある。フィーチャーラベルを描く図では、フィーチャーから離した領域ラベルが、フィーチャーラベルの引き出し線や文字にかかることがある。そのときは今の規則（RGN-YIELD-ROW、RGN-FRONT、CIR-RGN-YIELD、CIR-RGN-FRONT）でよけるか背景を敷き、それでも残る重なりは、今「アンカーを覆う」を使う領域と同じく、図を描いたうえで警告する（lambda の 20 pt の領域ラベルで警告する重なりは、Linear でトラックレイアウトが「フィーチャーを軸上に」のとき、「アンダーレイ」で 12 件から 0 件、「前景」で 0 件のまま。Circular でトラックプリセットが「Spreadout」（CLI の spreadout）のとき、「前景」と「アンダーレイ」で、--labels out でどちらも 0 件から 3 件、--labels both で 0 件のまま。Circular で「Middle」（CLI の middle）のとき、「前景」と「アンダーレイ」で、--labels out と --labels both でどれも 2 件から 1 件。残る 1 件は、フィーチャーラベルの引き出し線が領域ラベル（--labels out では Integration、--labels both では Lysis）の文字の後ろを通るもので、白い背景を敷くとフィーチャーラベルの文字（--labels out では、その引き出し線の先の integrase）にかかるので、背景は敷かない（CIR-RGN-FRONT）。Circular で「Spreadout」のとき、「アンカーを覆う」を使う領域は、今も --labels out で 3 件。今はこれに加えて、これらの図（「アンカーを覆う」を使う領域を除く）では、フィーチャーラベルを描かなくても、7 つの領域ラベルがすべて警告なしでフィーチャーの図形に重なっている。Linear で、フィーチャーラベルをフィーチャーの上と下に並べる図（above_feature と --separate_strands）のうち、トラックレイアウトが「フィーチャーを軸上に」のときは、「前景」で 0 件から 4 件、「アンダーレイ」で 0 件から 4 件（今は、7 つの領域ラベルのうちそれぞれ 3 つと 5 つが、警告なしでフィーチャーの図形に重なっている））。参照出力（0 件）、例（57 件のうち 0 件。入力がなくて比べなかった 4 件は、領域のアノテーションを使わない）、Gallery の図（0 件）は変わらない。描く時間は変わらない（5 回の CPU 時間の中央値を「dev、この変更」の順に：Linear の lambda で 0.86 秒、0.83 秒、MG1655 で 1.49 秒、1.51 秒、Circular の lambda で 0.76 秒、0.75 秒、MG1655 で 1.48 秒、1.44 秒。混んだ計算機で dev と交互に測った）。領域ラベルの警告が残ると書いた行を選ぶと、描いた図に領域ラベルの警告の帯が残る。警告が残る行は今と同じく行の上限まで図を組み立て直して探すので、どの値でも領域ラベルの警告が消えない図（円に収まらない領域ラベルや、半径を明示してほかのトラックに乗る領域ラベルがある図）では、直し方の行をすべて計算するのに今と同じだけ時間がかかる（lambda 17 pt。円に収まらない領域ラベルの図は組み立て 120 回、Web で今 29.8 秒、変更後 30.5 秒（1 回ずつ）。Python で今と変更後を混んだ計算機で交互に 2 回ずつ測り、円に収まらない図は今 17.3〜18.9 秒、変更後 17.7〜20.4 秒、ほかのトラックに乗る図は組み立て 175 回、今 32.0〜33.3 秒、変更後 31.6 秒）。今はそれらの図で、外へ広げる行（ほかのトラックに乗る図では、文字を小さくする行と組み合わせの行も）を収まらない行として示すが、変更後はそれらを警告付きで描く行として示す（行間を詰める行は、どちらの図でも今と同じく収まらない）。CLI は 5 秒の中で、まずどの行も最初の値を確かめ、時間が残れば警告が残る行の次の値へ進む。ただし文字を小さくする行が次の値へ進むときは、組み合わせの行をその後に探す。5 秒の中で進み終わらない行は、最初の値のまま警告付きで示す（例「--label_font_size 14 (smaller font; the figure is drawn with 2 region label overlaps)」。同じ図で時間が足りれば 12.5 pt を警告なしで示す）。文字を小さくする行が 5 秒の中で進み終わらないときは、組み合わせの行は今と同じく「Not searched within 5 s」と示す。どの行も最初の値を先に確かめるので、5 秒の中で探し終えない行があると、今は警告なしで収まる値を示した行が最初の値を警告付きで示すことがある。警告なしで収まる行がないときは、Web は警告付きで描く最初の行を選ぶ。行の理由と残る警告の文は、ほかの行の理由と同じく英語のまま（OV-3109）。Linear で、真ん中で線に触れる中のラベルは、フィーチャーの真ん中から左右にずれる（docs の lambda の図で最大 8.5 px）。どこにも収まらないラベルは外に出るので、外側の段が増える図がある。ラベルの配置が「フィーチャーの中だけ」のときは、どこにも収まらないラベルは描かない。reference outputs 3 件と docs の画像 4 件を描き直す（EMB-OUTLINE-SLIDE）。詰め直した図は、交差が 1 組だけの図でも地図全体のラベルが動く（P1 13 pt）。12 時と 6 時の近くのラベルが、自分のフィーチャーと反対の側に置かれることがある（P1 13 pt の SimB、SimA、ImcB、ImcA）。今の置き方のまま描く図では、12 時と 6 時の近くで横に並んだ 2 つのラベルが 1 行に読めることがある（詰め直した図では、1 行に並ぶ 2 つのラベルの間を文字 1 つ分以上空ける）。12 時か 6 時の端の列を移す形は、移動が少ない順に作った形のうち、交差がいちばん少ない最初の 1 つだけを重なりと交差の確かめにかける（それが収まらなかった 6 例では、ほかの形もどれも収まらなかった）。T5 のように詰め直しても重なりか交差が残る図は今のまま。収まらない図は、詰め直しを試す分だけ描く時間が延びる（T5 Auto で CPU 約 1.6 秒）。幅か高さを指定した図が今の置き方で収まらないときは、図の大きさを決める計算を詰め直した置き方でもう一度行うので、描く時間が 2 倍ほどになることがある（P1 13 pt を幅 1500 px で描くとき）。直し方の候補は全体を描き直して確かめるので、今収まらない図では、候補が今より 1 段ゆるくなることがある。RGN-PAST-RGN で動いた領域ラベルは自分のマークから離れ、図はその分だけ高くなる（隣り合う 2 つのハイライトに 24 px の長いラベルを付けた図で、高さが 182.161 px から 194.398 px、lambda に 24 px の領域ラベルを付けた図で 800.006 px から 820.951 px）。ラベルは向きを変えずに動くので、ほかのマークの側に来ることがある（HmmtDNA の同じ範囲 4470..5511 に、+ 鎖の「hit ND2」と - 鎖の「antisense hit」のハイライトを 16 px のラベルで置いた図では、「hit ND2」が - 鎖のマークの下、「antisense hit」の 1 段下に、自分の範囲の中で描かれる。高さは 443.68 px から 458.399 px）。比べた 73 の CLI の図のうち変わるのは 5 つで、どれも重なっていた領域ラベルが離れて、領域ラベルの重なりの警告が消え、図は 7.955 px から 26.371 px 高くなる。どの図も採らなかったときに描く図は、領域ラベルの重なりが減る代わりに、最初の図より段が増えて高くなり、警告が残ることがある。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-15"
+}
+```
+
 #### Revision #2170
 
 `PD-OI-097` gains scenario revision `30` (concern
@@ -12383,7 +12614,7 @@ Code conversation `gbdraw-work` to the campaign `euk-feasibility-20261108`
   A (UNIT-WORD-PX). The Owner typed 「euk-feasibility-20261108 Q-C=A 確認文=承認」
   (`2026-12-12`, 00:08 JST), approving the confirmation text below as shown.
   The shown text's last line was the placeholder
-  `Decision date: <approval date>`. The serialized confirmation fills it with
+  `Decision date: 2026-12-15`. The serialized confirmation fills it with
   the date of the approval, `2026-12-12`, and changes nothing else (shown text
   SHA-256 `c4f24ecd72fdb3a625ece8f9bd361cedeabca35ab5631f422db0abb605bdeea7`).
 
@@ -12411,6 +12642,84 @@ Decision date: 2026-12-12
 - This change is a static Product Contract co-change: the runtime, tests, and
   documentation that implement it are in the same pull request, and the Review
   is `REQUIRED`.
+
+#### Revision #2278
+
+`PD-OI-097` gains scenario revision `31` (concern
+`product.circular-outer-label-fit`; it adds `RGN-PAST-RGN`). In a Linear
+figure, a region label whose letters meet the letters of a region label placed
+before it (its backing, where the next figure may back that label), where no
+feature label can make way, moves away from its own mark (up where its track's
+labels stand above their marks, else down) until its letters are past those
+letters and, in a track that may back it, its own backing is clear of them,
+placed again along its own span each time, and the figure makes room for it.
+Each label is measured against the labels before it where the next figure
+draws them. The feature labels its new place meets move to other rows as for
+any request; a feature label that an earlier request moves is met in the row
+asked for and moved on from there, so each feature label has one row per
+figure. A request that does not move the label past other region labels,
+moves no feature label to a new row and leaves the label on leader lines is
+made only where the label's backing would cover nothing there but those
+leaders. A move past other region labels is requested also where the feature
+labels cannot clear what the label meets at its new place, or where its
+backing there would cover more than leader lines; the request then moves the
+label only, and the figure is kept or refused by the same conditions. The
+figure is kept only when every label that
+asked for room clears, no other count is larger than in the first figure (drawn
+without the moves), and
+it fits a set figure height. Otherwise, for each region label still over
+other labels or lines, at most one request is left out: that label's request
+or, when that label requested nothing, the last placed of the requests of the
+region labels it meets and of those that moved a feature label it meets. The
+other labels propose their room again, past the labels before them where these
+are now drawn, and that figure is tried the same way. Each try leaves out at
+least one more request, so the tries end when no request can be left out or
+none is proposed. When no try is kept, the try with the fewest region label
+overlaps among those that fit a set figure height and make no other count
+larger than the first figure's is drawn (the earliest on a tie), or the first
+figure when none has fewer, and the figure warns about the overlaps that
+remain. The move always ends, whatever the label spacing, whose accepted range
+is unchanged. Labels of clipped tracks do not move.
+This narrows Reply 21 of the Revision 66 entry (「領域ラベル同士の重なりは位置を手で直す」):
+region labels over each other's letters are moved automatically when the move
+clears the label's overlaps and makes no other count larger, as feature labels
+are (LP-D77); when no move does, a try with fewer region label overlaps, no
+other count larger and within a set figure height is drawn if there is one;
+only the overlaps this procedure does not clear
+are left to be fixed by hand. It
+comes from the
+Product Decision Owner `satoshikawato`'s replies to the campaign
+`function-size-20261110` (`DECISIONS.md` `D-120` and `D-161`).
+
+- D-120 (`2026-12-13`). The session board showed today's figures and
+  options A (move a region label past any region label's letters), B (only
+  past those of a region label whose mark overlaps its own in x), and C (keep
+  drawing them over each other and warn) on three figures, and the Owner
+  chose A there (relayed to the campaign).
+- D-161 (`2026-12-15`). Because the choice of `D-120` came through another
+  session, the Claude Code session `d347643c` showed the complete receipt
+  below on a private page, with its differences from scenario revision `30`,
+  and asked Q1 again with the options 承認 (recommended:
+  「A を確定し、改訂 31 の全文を承認」), 修正, and A 以外, with the answer
+  template 「Q1=承認 Q2=承認」. The Owner sent 「Q1=承認 Q2=承認」 from the
+  session board to the campaign's next session `ba24a706` (message
+  `867e7b19-6ea1-4c4f-96f3-eaec718ddb22`), which answers Q1 with 承認. The
+  shown text's last line was `Decision date: <approval date>`. The
+  serialized receipt fills it with the date of the approval, `2026-12-15`,
+  and changes nothing else (shown text SHA-256
+  `14e88c42d64925cde31f1c3080258c9fac61288281f9b487689c853c34662946`).
+- The receipt and JSON reproduce the approved fields without translation or
+  additional terms. The `PD-OI-097` scenario revision `7` to `30` receipts and
+  JSON are kept as they were approved.
+- New receipt SHA-256: `PD-OI-097` scenario revision `31`
+  `612b644ac65accdf29a27bd6aac8e8dc45827053fa57c6e1cf8afc4326430af4`.
+- `PD-OI-097` scenario revision `31` keeps every outcome of scenario revision
+  `30` except the Linear region label overlaps that `RGN-PAST-RGN` clears, and
+  adds `RGN-PAST-RGN`; its May retire names what is retired. No other record
+  is amended or retired.
+- This change is a static Product Contract co-change: the runtime, tests, and
+  documentation that implement it are in the same pull request, and the
+  Review is `REQUIRED`.
 
 ### PD-OI-098: Font of the diagram text
 
@@ -12562,6 +12871,33 @@ for Sessions 46-50, whose Load dropped the data with no line; Sessions 27-44
 showed the frame instead. A Session 51 is unchanged. The receipt above keeps
 its text and its SHA-256; its other terms and `OIC-031` are unchanged. The
 approval is quoted in the Revision #2193 entry of `PD-OI-2193`.
+
+#### Revision #2299
+
+The dialog of the receipt above lists what Load cannot use in plain words,
+and no line of its list shows a place in the file. The saved values that
+cannot be used (codes `setting-replaced` and `setting-entries-dropped`) are
+grouped: one line for each kind of value and what Load does with it, with
+the count, or with the stored value when the line stands for one value
+("Feature stroke colors: 16 saved values cannot be used; the defaults are
+used instead."). A kind is the setting's on-screen name, or a kind of edit
+(feature stroke colors, feature colors, canvas padding, Legend). The other
+lines keep their meaning without the place. Under the list, a closed
+"Details (places in the file, for a bug report)" lists one line for each
+value: its place in the file and its stored value. The list and Details
+each show at most 12 lines and then how many more.
+
+This changes two terms of the receipt: the 〔確認〕 parenthesis
+「設定の値の行はファイルの中の場所も示す」 is met by the Details lines,
+not by the list; and the Accepted residual risk sentence that lines of the
+list show the place as is (modes.circular.config.adv.depth_tracks[0].height)
+now describes the Details lines. The line the Revision #2193 entry quotes
+now reads "Comparisons: the saved Circular diagram holds Linear comparison
+data, which a Circular diagram does not draw; it was dropped."; its place
+(renderRequest.comparisons) is under Details. The receipt above keeps its
+text and its SHA-256; its other terms and `OIC-031` are unchanged. The
+approval is quoted in this entry: 「すべて推奨通り」 (the Owner, 2026-12-15
+21:12 JST, answering the design page for this change: Q1=A, Q2=N).
 
 ### PD-OI-100: Rich Feature Popup outside Undo
 
@@ -15176,6 +15512,23 @@ when off). The list of fields in this record's Choice reads with that
 checkbox added; every other term of this record stays, and none is retired.
 The approval is quoted in the Revision #2194 entry of `PD-OI-2194`.
 
+#### Revision #2203
+
+`PD-OI-2203` (concern `web.track-stack.rebuild-untouched-stack`) retires one
+part of the fourth item of this record's Choice. With Use custom stack Off,
+that item treated a track stack that a Session saved as saved even when
+nobody had changed a row: Add and Duplicate put the track's row into it, and
+turning Use custom stack On did not rebuild it. Now only whether the user
+touched the track stack decides, as the receipt of `PD-OI-2203` defines it.
+With Use custom stack Off, Add and Duplicate put no row into an untouched
+track stack, and turning Use custom stack On rebuilds it from the simple
+settings with a row for every track; this holds for a track stack loaded
+from a Session too, except one saved by a Web before #2144, as the Accepted
+residual risk of `PD-OI-2203` says. A track stack the user touched is used
+as it is, as before. This record's Accepted residual risk stays, every
+other term of this record stays, and nothing else is retired. The approval
+is quoted in the Revision #2203 entry of `PD-OI-2203`.
+
 ### PD-OI-127: Session file container
 
 - Concern key: `session.file-container`
@@ -15370,6 +15723,17 @@ Owner `satoshikawato`'s replies to the campaign `ci-review-20261110/D`
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
 
+#### Revision #2201
+
+`PD-OI-2201` (concern `styles.specific-color-type-color-value`) narrows the
+preservation term 「Session の形式」 of this record: the color value that
+Reset fill color writes now follows that decision (the value `palette`
+instead of the palette color's hex with the name `other <type>s`), and the
+Session version number does not change. The dialog's choices and their
+results, the counting by the feature's Legend row, and one History step per
+choice stay as this record says. The approval is quoted in the Revision #2201
+entry of `PD-OI-2201`. No other part of this record is amended.
+
 ### PD-OI-2173: Record captions that would overlap in a Linear row
 
 - Concern key: `diagram-generation.linear-row-record-captions`
@@ -15534,6 +15898,15 @@ Decision Owner `satoshikawato`'s replies:
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
 
+#### Revision #2299
+
+The dialog line this receipt adds no longer shows the place in the file
+(renderRequest.comparisons): the place is under the dialog's Details, as
+the Revision #2299 entry of `PD-OI-099` says. The Accepted residual risk
+sentence 「dialog の行は、ファイルの中の場所（renderRequest.comparisons など）をそのまま示す。」
+now describes the Details line. The receipt above keeps its text and its
+SHA-256; its other terms are unchanged.
+
 ### PD-OI-2194: Leave out a feature density track that no feature matches
 
 - Concern key: `diagram-generation.feature-density-empty-track`
@@ -15613,6 +15986,430 @@ Decision Owner `satoshikawato`'s replies to the campaign
 - The receipt's SHA-256 is `69790015d35a2bd0f73922f1da7d6318c9b4581a78e2fa0f2eaed56b3d28b586`. It adds one control to the Feature
   density section of `PD-OI-126`, as the Revision #2194 entry of that record
   says. No other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2201: The type's palette color is a value of the color column
+
+- Concern key: `styles.specific-color-type-color-value`
+- Scenario revision: `1`
+- Supersedes: none. It narrows one preservation term of `PD-OI-2108` (the
+  Session format) as its receipt's May retire says; the Revision #2201 entry
+  of `PD-OI-2108` records this.
+- Status: `ACCEPTED`
+- Selected outcome: `A / PALETTE-KEYWORD`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below, with one placement the Owner
+  decided later (`2026-12-13`, its Revision #2201 entry): when the edit of a
+  row that a named `*` palette rule draws joins that row to another listed
+  Legend row that a rule draws (a Merge, or a new name and color that are that
+  row's), the rule for the row's type goes just before that row's first rule,
+  wherever the `*` rule is, so the joined row keeps its place in the Legend.
+  The colors are the same either way.
+- Decision source: its Revision #2201 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `3c2b4fdc027241a511c4f1e3202fe2485580e0fbf36d6bcd88d1c07e9cb65bd4`.
+
+```text
+PRODUCT_DECISION
+Concern: styles.specific-color-type-color-value
+Scenario revision: 1
+Choice: A / PALETTE-KEYWORD。色ルール（Specific colors）の色の欄に、色の代わりに palette と書ける（大文字小文字は問わず、書き出しは小文字）。palette のルールが当たる feature は、その feature type の色（選んだパレットに利用者の Default colors を重ねた色）で描き、パレットや Default colors を変えるとその色に従う。type が * のルールでは feature ごとにその type の色。type が * の名前のある palette のルールが描く、ある type の行で凡例の色や名前を変えると、その type だけのルール（* のルールを写して type をその行の type にし、新しい色か名前にしたもの）をその * のルールの前に書き、ほかの type の行と feature は変わらない。凡例名を変えても（凡例の行でも feature のポップアップでも）、palette のルールの色は palette のままで、ルールに当たらない feature に名前のルールを書くときもその色は palette。凡例名のない palette のルールの feature は、ルールに当たらない feature と同じ凡例行（その type の行。名前のあるルールがその type を描くときはその type の other 行）に入り、ルール自身の行はない。凡例名のある palette のルールは、その名前の行をその type の色で描く。Reset fill color では、ほかのルールがまだその feature を塗るとき、This feature only は凡例名のない palette のルールを、This only + add legend entry はその行の名前の palette のルールを書き、パレットの色の hex と名前 other <type>s を書かない。SPECIFIC RULES の表では、palette のルールの見本にその type の色を示し、名前の横に Palette color と表示する。見本で色を選ぶとその色のルールになり、パレットに従わなくなる。Default colors には palette を書けない。CLI の色表（-t）、Python API、Web で同じ規則。
+Rationale: 「パレットの色に戻す」という意図を色の値として保存し、色と名前から推測し直さない。パレットや Default colors を変えても、リセットした feature はその type の色に従い、凡例の行が分かれない。利用者が自分で other <type>s と名付けたルールを、Reset が書いたものと取り違えない。
+Must preserve: Reset fill color の 3 つの選択肢と Cancel、各選択の結果と 1 回の選択が History の 1 ステップであること（PD-OI-2108）。ルールに当たらない feature の凡例行（05A4-04 の L-C1..L-C4）。同じ名前と見本の行は 1 つにまとめ、見本の違う同じ名前には番号を付け、名前のないルールは凡例行を持たず、使った色をすべて凡例に示すこと（PD-OI-042）。利用者が編集した Default colors がパレットに勝つこと（PD-OI-089）。Session の版番号。Undo/Redo、Session と Generate での保持。
+May retire: Reset fill color がパレットの色を hex で、名前 other <type>s を付けて書くこと。凡例名が other <type>s で色がその type のパレットの色と同じルールを、Reset が書いたものとみなしてその type の行に入れること（v0.15.0 の開発版だけの動き。0.14.5 はそのルールの行を描いた）。PD-OI-2108 が保つ「Session の形式」は、Reset が書く色の値がこの決定に従う範囲で変わる（版番号は変えない）。
+Accepted residual risk: 0.14.5 以前に書き出した色表の TSV ファイルにある Reset の行（パレットの色の hex と名前 other <type>s）は書かれたとおりに読むので、other <type>s の行として描かれ、パレットを変えても色は変わらない。その行の色を palette に書き換えれば従う。保存済みの Session では、名前が other <type>s（CDS では other proteins）で、色がその type の色（その Session が保存した色、または 0.14.5 のそのパレットが持っていた色。misc_feature と一覧にない type の色はその後の版で変わった）と同じ hash のルールを、読み込むとき（Web の Load と gbdraw render --session）に名前のない palette のルールとして読む。利用者が This feature only でその名前とその色を自分で選んでいた場合もそう読まれ、その feature は凡例でその type の行に入り、後のパレットの変更に従う。palette を含む色表や Session は 0.14.5 以前では読めない。
+Owner: satoshikawato
+Decision date: 2026-11-19
+```
+
+```json
+{
+  "concern": "styles.specific-color-type-color-value",
+  "scenarioRevision": 1,
+  "choice": "A / PALETTE-KEYWORD。色ルール（Specific colors）の色の欄に、色の代わりに palette と書ける（大文字小文字は問わず、書き出しは小文字）。palette のルールが当たる feature は、その feature type の色（選んだパレットに利用者の Default colors を重ねた色）で描き、パレットや Default colors を変えるとその色に従う。type が * のルールでは feature ごとにその type の色。type が * の名前のある palette のルールが描く、ある type の行で凡例の色や名前を変えると、その type だけのルール（* のルールを写して type をその行の type にし、新しい色か名前にしたもの）をその * のルールの前に書き、ほかの type の行と feature は変わらない。凡例名を変えても（凡例の行でも feature のポップアップでも）、palette のルールの色は palette のままで、ルールに当たらない feature に名前のルールを書くときもその色は palette。凡例名のない palette のルールの feature は、ルールに当たらない feature と同じ凡例行（その type の行。名前のあるルールがその type を描くときはその type の other 行）に入り、ルール自身の行はない。凡例名のある palette のルールは、その名前の行をその type の色で描く。Reset fill color では、ほかのルールがまだその feature を塗るとき、This feature only は凡例名のない palette のルールを、This only + add legend entry はその行の名前の palette のルールを書き、パレットの色の hex と名前 other <type>s を書かない。SPECIFIC RULES の表では、palette のルールの見本にその type の色を示し、名前の横に Palette color と表示する。見本で色を選ぶとその色のルールになり、パレットに従わなくなる。Default colors には palette を書けない。CLI の色表（-t）、Python API、Web で同じ規則。",
+  "rationale": "「パレットの色に戻す」という意図を色の値として保存し、色と名前から推測し直さない。パレットや Default colors を変えても、リセットした feature はその type の色に従い、凡例の行が分かれない。利用者が自分で other <type>s と名付けたルールを、Reset が書いたものと取り違えない。",
+  "mustPreserve": "Reset fill color の 3 つの選択肢と Cancel、各選択の結果と 1 回の選択が History の 1 ステップであること（PD-OI-2108）。ルールに当たらない feature の凡例行（05A4-04 の L-C1..L-C4）。同じ名前と見本の行は 1 つにまとめ、見本の違う同じ名前には番号を付け、名前のないルールは凡例行を持たず、使った色をすべて凡例に示すこと（PD-OI-042）。利用者が編集した Default colors がパレットに勝つこと（PD-OI-089）。Session の版番号。Undo/Redo、Session と Generate での保持。",
+  "mayRetire": "Reset fill color がパレットの色を hex で、名前 other <type>s を付けて書くこと。凡例名が other <type>s で色がその type のパレットの色と同じルールを、Reset が書いたものとみなしてその type の行に入れること（v0.15.0 の開発版だけの動き。0.14.5 はそのルールの行を描いた）。PD-OI-2108 が保つ「Session の形式」は、Reset が書く色の値がこの決定に従う範囲で変わる（版番号は変えない）。",
+  "acceptedResidualRisk": "0.14.5 以前に書き出した色表の TSV ファイルにある Reset の行（パレットの色の hex と名前 other <type>s）は書かれたとおりに読むので、other <type>s の行として描かれ、パレットを変えても色は変わらない。その行の色を palette に書き換えれば従う。保存済みの Session では、名前が other <type>s（CDS では other proteins）で、色がその type の色（その Session が保存した色、または 0.14.5 のそのパレットが持っていた色。misc_feature と一覧にない type の色はその後の版で変わった）と同じ hash のルールを、読み込むとき（Web の Load と gbdraw render --session）に名前のない palette のルールとして読む。利用者が This feature only でその名前とその色を自分で選んでいた場合もそう読まれ、その feature は凡例でその type の行に入り、後のパレットの変更に従う。palette を含む色表や Session は 0.14.5 以前では読めない。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-11-19"
+}
+```
+
+#### Revision #2201
+
+`PD-OI-2201` is added (`A / PALETTE-KEYWORD`, concern
+`styles.specific-color-type-color-value`). It comes from the Product Decision
+Owner `satoshikawato`'s replies to the campaign `legend-row-identity-20261117`
+(`DECISIONS.md` `D-15`).
+
+- Q4 to Q8 (`2026-11-19`). The Claude Code session `c6b93fb6` showed one page
+  of questions for several campaigns, with images of each state and the
+  complete text of the receipt below. Its questions Q4 to Q8 were
+  「色ルールの新しい値の名前（palette / default）」,
+  「ルール表での表示（文字のタグ / アイコン）」,
+  「「パレットの色」を色ルールの値にする変更の受領文（Q4=A、Q5=A、Q8=i のときの全文）」,
+  「tools/twins.json の登録（権限の変更）」 and
+  「type が * の palette ルールが描く 1 行だけを、凡例で編集したとき」.
+  The Owner answered
+  「Q1=B Q2=承認 Q3=A Q4=A Q5=A Q6=承認 Q7=承認 Q8=i Q9=A Q10=OK Q11=OK Q12=A Q13=A Q14=A」
+  (20:04 JST, typed in that session), which chose A for Q4 (the value
+  `palette`), A for Q5 (the text tag "Palette color"), approved the receipt
+  in Q6, and chose i for Q8 (a rule for the row's type before the `*` rule).
+  Q7 approves a later change to `tools/twins.json`, outside this record; the
+  other answers concern other changes.
+- Q8 and Q8b (`2026-12-13`). The receipt's 「その * のルールの前に」 did not
+  settle where the rule for the row's type goes when the edit joins the row to
+  another listed Legend row; the runtime places it just before the joined
+  row's first rule. The Claude Code session `1c2dafdd` showed one page of
+  questions for several campaigns, with images of the color rule table in both
+  orders. Its Q8 was
+  「凡例の Merge で作る CDS の色ルールを、色ルール表のどこに置くか（D-24）」,
+  with b 「「Other」の行（CDS · gene = ^ND1$）のすぐ隣に置く。今の実装のまま。」
+  and a 「* ルールの前に置く。受領文の言葉どおり。」; Q8b asked whether the
+  pull request may merge by itself once its conflict is fixed and its checks
+  pass. The Owner answered
+  「Q1=C Q1b=1本 Q2=A Q3=A Q4=ハローなしでも文字の背景を半透明の塗りつぶしにすればよくね？てか前そうだったよね？ Q5=A 受領文1=承認 Q6=A Q7=Aというか、リネームする選択肢を設けて。 Q8=b Q8b=A Q9=B 受領文2=承認 受領文3=承認 Q10=B Q11=A Q12=A Q13=A」
+  (12:22 JST, typed in that session), which chose b for Q8 and A for Q8b
+  (`DECISIONS.md` `D-34`, `D-35`); the Normative outcome line above records
+  Q8. The approved receipt and its SHA-256 are unchanged; the other answers
+  concern other changes.
+- The receipt's SHA-256 is `3c2b4fdc027241a511c4f1e3202fe2485580e0fbf36d6bcd88d1c07e9cb65bd4`. It narrows one preservation term of
+  `PD-OI-2108`, as the Revision #2201 entry of that record says. No other
+  record is amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2203: Use custom stack rebuilds a track stack nobody touched, a loaded one included
+
+- Concern key: `web.track-stack.rebuild-untouched-stack`
+- Scenario revision: `1`
+- Supersedes: none. It retires one part of the fourth item of the Choice of
+  `PD-OI-126` (with Use custom stack Off, a track stack that a Session saved
+  counts as saved even when nobody changed a row), as its receipt's May
+  retire says; the Revision #2203 entry of that record records this.
+  `PD-OI-058` and the other terms of `PD-OI-126` stay.
+- Status: `ACCEPTED`
+- Selected outcome: `B / REBUILD-UNTOUCHED-SESSION-STACK`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2203 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `58f8be2c3b298c7dadbfe7129f08ad38171cfef9d9af5f589ea566ff25574ea0`.
+
+```text
+PRODUCT_DECISION
+Concern: web.track-stack.rebuild-untouched-stack
+Scenario revision: 1
+Choice: B / REBUILD-UNTOUCHED-SESSION-STACK
+  - Use custom stack を On にしたとき、利用者が手を加えていない track stack は、Session から読み込んだものでも（#2144 より前の Web で保存したものは除く。Accepted residual risk を参照）、すべてのトラックの行（Depth とフィーチャー密度の行を含む）を含めて簡易の設定から作り直す。手を加えたとは、Use custom stack を On にしたことがある、track stack の行を 1 つでも変えた、または track stack の Reset かテンプレート（Tuckin、Middle、Spreadout）を押したことをいう。行を変えると、その track stack の Axis index が未設定なら、そのときの行の並びから決まる値に設定され（行の並びも Axis のどちら側かも変わらない）、Save Session はそれを書く。
+  - 手を加えた track stack は、Session から読み込んだものも、今の文書で手を加えたものも、今までどおり On でそのまま使う。ただし、どの行のどの欄も、どの Session も保存していない既定の track stack と同じ track stack は、今までどおり作り直す（PD-OI-126 の Accepted residual risk）。
+  - Feature density の Add と複製も同じ規則を読む。Use custom stack が Off で、手を加えていない track stack には行を加えない（On にしたとき作り直す track stack に、そのトラックの行が入る）。
+Rationale: Use custom stack が Off のまま Depth ファイルを加えると、track stack にその行が加わり、既定の形でなくなる（そのあとに加えたフィーチャー密度トラックの行も加わる）。今の Web は既定の形でない track stack を作り直さないため、On にすると簡易の設定が描いていた図と違う図になる（Linear では Features が軸に重なり Track layout の Above が効かず、簡易の設定で描いていた GC content と GC skew の行がない。Circular ではフィーチャー密度の行がない）。読み込んだ track stack と、今の文書で手を加えていない track stack はデータが同じで見分けられない。Session から読み込んだ track stack だけを今までどおり残すには、図ごとに「Session から読み込んだ」という印を History、Load、Save、図の複製に通す新しい状態が要る。B はその状態を加えずに、Save Session と Load の前後で同じ操作が同じ図になる。作り直した track stack は、Off のとき簡易の設定が描いていた図と同じ図を描く。
+Must preserve: Load と Generate は変えない（読み込んだ Session のトラック、その id と track stack の行は読み込んだとおりに描く。#1836）。手を加えた track stack は、On にしたとき今までどおりに使い、作り直さない。Use custom stack が On の間の Add と複製は、今までどおり行を加える。利用者が削除した行や Off にした行を Add が戻さないこと（PD-OI-058）。描かれていた track stack を Off にして On に戻したとき（Save Session と Load をはさんでも）、行の並びと Axis のどちら側かは Off にする前と同じであること。行を変える操作は、Axis index が決まることも含めて 1 回の Undo で戻ること。新しい文書と Reset Settings の既定（トラックなし）。
+May retire: PD-OI-126 の Choice の 4 つめで、Use custom stack が Off のとき、Session が保存した track stack を、行を変えていなくても保存したものとして扱い、Add と複製で行を加え、On にしたとき作り直さない部分（この判断では、利用者が手を加えたかどうかだけで決める）。
+Accepted residual risk: #2144（2026-11-19）より前の Web（gbdraw.app で公開している 0.14.5 の Web を含む）は、Depth ファイルを加えたときや Session を読み込んだときにも Axis index を設定した。その Web で保存した Session の track stack は、利用者が手を加えていなくても手を加えたものと読み、既定の形でない（Depth の行がある）ときは、On にしても今までどおりそのまま使う（Linear では Features が軸に重なり、簡易の設定で描いていた GC content と GC skew の行がないまま。Gallery と試験用の Session に 11 個ある）。また、この変更より前に dev から作った開発中の Web（gbdraw.app で公開している 0.14.5 の Web ではない）は、行の色、Legend label、ID、Show labels、大きさなどの欄を変えても Axis index を設定しなかった。その Web で Use custom stack が Off のまま欄だけを変えて保存した Session では、track stack を手を加えていないものと読み、On にすると簡易の設定から作り直して、その欄の変更は図から消える（元のファイルには残る）。
+Owner: satoshikawato
+Decision date: 2026-12-13
+```
+
+```json
+{
+  "concern": "web.track-stack.rebuild-untouched-stack",
+  "scenarioRevision": 1,
+  "choice": "B / REBUILD-UNTOUCHED-SESSION-STACK\n  - Use custom stack を On にしたとき、利用者が手を加えていない track stack は、Session から読み込んだものでも（#2144 より前の Web で保存したものは除く。Accepted residual risk を参照）、すべてのトラックの行（Depth とフィーチャー密度の行を含む）を含めて簡易の設定から作り直す。手を加えたとは、Use custom stack を On にしたことがある、track stack の行を 1 つでも変えた、または track stack の Reset かテンプレート（Tuckin、Middle、Spreadout）を押したことをいう。行を変えると、その track stack の Axis index が未設定なら、そのときの行の並びから決まる値に設定され（行の並びも Axis のどちら側かも変わらない）、Save Session はそれを書く。\n  - 手を加えた track stack は、Session から読み込んだものも、今の文書で手を加えたものも、今までどおり On でそのまま使う。ただし、どの行のどの欄も、どの Session も保存していない既定の track stack と同じ track stack は、今までどおり作り直す（PD-OI-126 の Accepted residual risk）。\n  - Feature density の Add と複製も同じ規則を読む。Use custom stack が Off で、手を加えていない track stack には行を加えない（On にしたとき作り直す track stack に、そのトラックの行が入る）。",
+  "rationale": "Use custom stack が Off のまま Depth ファイルを加えると、track stack にその行が加わり、既定の形でなくなる（そのあとに加えたフィーチャー密度トラックの行も加わる）。今の Web は既定の形でない track stack を作り直さないため、On にすると簡易の設定が描いていた図と違う図になる（Linear では Features が軸に重なり Track layout の Above が効かず、簡易の設定で描いていた GC content と GC skew の行がない。Circular ではフィーチャー密度の行がない）。読み込んだ track stack と、今の文書で手を加えていない track stack はデータが同じで見分けられない。Session から読み込んだ track stack だけを今までどおり残すには、図ごとに「Session から読み込んだ」という印を History、Load、Save、図の複製に通す新しい状態が要る。B はその状態を加えずに、Save Session と Load の前後で同じ操作が同じ図になる。作り直した track stack は、Off のとき簡易の設定が描いていた図と同じ図を描く。",
+  "mustPreserve": "Load と Generate は変えない（読み込んだ Session のトラック、その id と track stack の行は読み込んだとおりに描く。#1836）。手を加えた track stack は、On にしたとき今までどおりに使い、作り直さない。Use custom stack が On の間の Add と複製は、今までどおり行を加える。利用者が削除した行や Off にした行を Add が戻さないこと（PD-OI-058）。描かれていた track stack を Off にして On に戻したとき（Save Session と Load をはさんでも）、行の並びと Axis のどちら側かは Off にする前と同じであること。行を変える操作は、Axis index が決まることも含めて 1 回の Undo で戻ること。新しい文書と Reset Settings の既定（トラックなし）。",
+  "mayRetire": "PD-OI-126 の Choice の 4 つめで、Use custom stack が Off のとき、Session が保存した track stack を、行を変えていなくても保存したものとして扱い、Add と複製で行を加え、On にしたとき作り直さない部分（この判断では、利用者が手を加えたかどうかだけで決める）。",
+  "acceptedResidualRisk": "#2144（2026-11-19）より前の Web（gbdraw.app で公開している 0.14.5 の Web を含む）は、Depth ファイルを加えたときや Session を読み込んだときにも Axis index を設定した。その Web で保存した Session の track stack は、利用者が手を加えていなくても手を加えたものと読み、既定の形でない（Depth の行がある）ときは、On にしても今までどおりそのまま使う（Linear では Features が軸に重なり、簡易の設定で描いていた GC content と GC skew の行がないまま。Gallery と試験用の Session に 11 個ある）。また、この変更より前に dev から作った開発中の Web（gbdraw.app で公開している 0.14.5 の Web ではない）は、行の色、Legend label、ID、Show labels、大きさなどの欄を変えても Axis index を設定しなかった。その Web で Use custom stack が Off のまま欄だけを変えて保存した Session では、track stack を手を加えていないものと読み、On にすると簡易の設定から作り直して、その欄の変更は図から消える（元のファイルには残る）。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-13"
+}
+```
+
+#### Revision #2203
+
+`PD-OI-2203` is added (`B / REBUILD-UNTOUCHED-SESSION-STACK`, concern
+`web.track-stack.rebuild-untouched-stack`). It comes from the Product
+Decision Owner `satoshikawato`'s reply of `2026-12-13`:
+
+- Question. A Claude Code session asked, as Q9 of a page of questions to the
+  Owner,
+  「Use custom stack を On にしたとき、手を加えていない track stack を、Session から読み込んだものも作り直すか（OV-3926）」,
+  with two options: A keeps a track stack loaded from a Session as before,
+  which needs a new "loaded from a Session" state carried through History,
+  Load, Save and the duplication of a drawing; B rebuilds a loaded track
+  stack too when nobody touched it (recommended). Under the options, the
+  page showed the complete text of the receipt above as
+  「受領文 2（Q9 が B のとき）」. Its answer template for this question was
+  「Q9=B 受領文2=承認」 or 「Q9=A」.
+- Reply. The Owner answered
+  「Q1=C Q1b=1本 Q2=A Q3=A Q4=ハローなしでも文字の背景を半透明の塗りつぶしにすればよくね？てか前そうだったよね？ Q5=A 受領文1=承認 Q6=A Q7=Aというか、リネームする選択肢を設けて。 Q8=b Q8b=A Q9=B 受領文2=承認 受領文3=承認 Q10=B Q11=A Q12=A Q13=A」
+  (Claude Code session `1c2dafdd`, 12:22 JST). 「Q9=B 受領文2=承認」 chose B
+  and approved the receipt; the other keys answer other questions of the
+  page.
+- The receipt's SHA-256 is `58f8be2c3b298c7dadbfe7129f08ad38171cfef9d9af5f589ea566ff25574ea0`. It
+  retires one part of the fourth item of the Choice of `PD-OI-126`, as the
+  Revision #2203 entry of that record says. No other record is amended or
+  retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2189: Feature edits move to the same feature of a record's new version
+
+- Concern key: `web.feature-edits.record-version-continuation`
+- Scenario revision: `1`
+- Supersedes: none. It stands beside `PD-OI-065`: a record replaced by a
+  record of another accession keeps that record's outcome, as the receipt
+  says, and no term of `PD-OI-065` changes.
+- Status: `ACCEPTED`
+- Selected outcome: `A / MOVE_EDITS_TO_THE_SAME_FEATURE_OF_THE_NEW_VERSION`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2189 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `5ca70aa293ec05fd749215daab41ec0470d1b9fa59ec8855eaf3eed854ea9c12`.
+
+```text
+PRODUCT_DECISION
+Concern: web.feature-edits.record-version-continuation
+Scenario revision: 1
+Choice: A / MOVE_EDITS_TO_THE_SAME_FEATURE_OF_THE_NEW_VERSION. In the Web app, when a record is replaced by a new version of itself (the same accession with another version, for example BGC0000708.1 by BGC0000708.2) and Generate runs, each edit of one of its features moves to the new version's feature of the same type, location and strand, when exactly one feature on each side has them; otherwise the edit is removed as before.
+  - The edits are a feature's label text, its feature and label visibility, its own fill colour ("This feature only", a colour rule written for that one feature), its stroke, its Feature placement, and an annotation that targets it.
+  - An edit of a feature whose type, location or strand changed in the new version, or that shares them with another feature on either side, is removed as before.
+  - A record replaced by a record of another accession keeps PD-OI-065: edits of features with the same identity stay, the others are removed.
+  - Saved Session files and their feature IDs do not change.
+Rationale: レコードを新しい版に Replace して Generate すると、その前に付けた feature の編集（ラベル名の変更・個別の色など）がすべて消える。版を除いた feature の鍵（種類・位置・向き）が新旧で一つに決まるときだけ、編集を新しい版の同じ feature に移し、決まらない feature の編集は今どおり消す。版を上げても作業が残る。
+Must preserve: 別のアクセッションのレコードへの置き換えでは PD-OI-065 のとおり、同じ identity の feature への編集を保ち、ほかは外すこと。表示の変化（Result 選択、mount、record 選択、mode、非表示、reflow）では編集を作成・削除しないこと。bulk の label override（matcher として残す）。Undo による復元。Session の往復と Session 形式（保存済みの feature ID と SESSION_VERSION は変わらない）。reference outputs と Gallery の図。Depth ファイルが新しい版に付いて行くこと。
+May retire: レコードを新しい版に Replace して Generate したとき、その feature の編集をすべて消す動作。
+Accepted residual risk: 新しい版で種類・位置・向きが同じで注釈だけ変わった feature にも編集が移る。位置が変わった feature や、種類・位置・向きが同じ feature が新旧どちらかに複数ある feature の編集は、今どおり消える。
+Owner: satoshikawato
+Decision date: 2026-12-11
+```
+
+```json
+{
+  "concern": "web.feature-edits.record-version-continuation",
+  "scenarioRevision": 1,
+  "choice": "A / MOVE_EDITS_TO_THE_SAME_FEATURE_OF_THE_NEW_VERSION. In the Web app, when a record is replaced by a new version of itself (the same accession with another version, for example BGC0000708.1 by BGC0000708.2) and Generate runs, each edit of one of its features moves to the new version's feature of the same type, location and strand, when exactly one feature on each side has them; otherwise the edit is removed as before.\n  - The edits are a feature's label text, its feature and label visibility, its own fill colour (\"This feature only\", a colour rule written for that one feature), its stroke, its Feature placement, and an annotation that targets it.\n  - An edit of a feature whose type, location or strand changed in the new version, or that shares them with another feature on either side, is removed as before.\n  - A record replaced by a record of another accession keeps PD-OI-065: edits of features with the same identity stay, the others are removed.\n  - Saved Session files and their feature IDs do not change.",
+  "rationale": "レコードを新しい版に Replace して Generate すると、その前に付けた feature の編集（ラベル名の変更・個別の色など）がすべて消える。版を除いた feature の鍵（種類・位置・向き）が新旧で一つに決まるときだけ、編集を新しい版の同じ feature に移し、決まらない feature の編集は今どおり消す。版を上げても作業が残る。",
+  "mustPreserve": "別のアクセッションのレコードへの置き換えでは PD-OI-065 のとおり、同じ identity の feature への編集を保ち、ほかは外すこと。表示の変化（Result 選択、mount、record 選択、mode、非表示、reflow）では編集を作成・削除しないこと。bulk の label override（matcher として残す）。Undo による復元。Session の往復と Session 形式（保存済みの feature ID と SESSION_VERSION は変わらない）。reference outputs と Gallery の図。Depth ファイルが新しい版に付いて行くこと。",
+  "mayRetire": "レコードを新しい版に Replace して Generate したとき、その feature の編集をすべて消す動作。",
+  "acceptedResidualRisk": "新しい版で種類・位置・向きが同じで注釈だけ変わった feature にも編集が移る。位置が変わった feature や、種類・位置・向きが同じ feature が新旧どちらかに複数ある feature の編集は、今どおり消える。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-11"
+}
+```
+
+#### Revision #2189
+
+`PD-OI-2189` is added
+(`A / MOVE_EDITS_TO_THE_SAME_FEATURE_OF_THE_NEW_VERSION`, concern
+`web.feature-edits.record-version-continuation`). It comes from the Product
+Decision Owner `satoshikawato`'s replies to the campaign
+`carried-known-issues-20261117` (`DECISIONS.md` `D-42` and `D-52`):
+
+- Choice (`2026-12-11`). The Claude Code session `13196519` asked, as Q6 of a
+  page of questions to the Owner,
+  「Web で record を新しい版に Replace すると、それまでの feature の編集が消える件を、どうするか（OV-4034）」,
+  with three options: A moves each edit to the new version's feature when the
+  feature's type, location and strand pick one feature on each side, and
+  removes the other edits as before (recommended); B builds feature IDs from
+  the accession without its version, which changes every saved feature ID; C
+  keeps removing the edits. The Owner answered 「すべて推奨通り」 in that session,
+  the reply that the Revision #2193 entry of `PD-OI-2193` quotes, which chose A.
+  Before the receipt was written, the campaign limited A to a record replaced
+  by a new version of the same accession (`D-44`), as the receipt says.
+- Receipt (`2026-12-13`). The Claude Code session `1c2dafdd` showed the
+  complete text of the receipt above, on a page of questions, as
+  「受領文 3」, titled
+  「レコードを新しい版に Replace したとき、feature の編集を新しい版の同じ feature に移す（OV-4034）の受領文」, with the
+  recommended answer 「承認」. The Owner answered
+  「Q1=C Q1b=1本 Q2=A Q3=A Q4=ハローなしでも文字の背景を半透明の塗りつぶしにすればよくね？てか前そうだったよね？ Q5=A 受領文1=承認 Q6=A Q7=Aというか、リネームする選択肢を設けて。 Q8=b Q8b=A Q9=B 受領文2=承認 受領文3=承認 Q10=B Q11=A Q12=A Q13=A」
+  in that session (12:22 JST), which approved it. Its Decision date,
+  `2026-12-11`, is the date of the Choice reply.
+- The receipt's SHA-256 is `5ca70aa293ec05fd749215daab41ec0470d1b9fa59ec8855eaf3eed854ea9c12`. It
+  stands beside `PD-OI-065`, which still decides a record replaced by a record
+  of another accession. No other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2242: Order and orient the records of a Circular figure by length or by a reference genome, resolved once
+
+- Concern key: `diagram-generation.circular-record-order`
+- Scenario revision: `1`
+- Supersedes: none. It extends the One circle record of `PD-OI-019` without
+  amending it, and its receipt's May retire retires the One circle INFO line
+  that ignores `--multi_record_position`.
+- Status: `ACCEPTED`
+- Selected outcome: `A ORDER-RESOLVED-ONCE`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2242 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `70fdfaebb4b22525d74dfeb8a9c451b791d250b93ef40d466c2348f89a26ac4b`.
+
+```text
+PRODUCT_DECISION
+Concern: diagram-generation.circular-record-order（Circular の複数レコードの描く順と向きを、長さか参照ゲノムで決める）
+Scenario revision: 1
+Choice: A ORDER-RESOLVED-ONCE
+  - コマンドに --record_order（file、length、reference。既定は file）、--order_reference（参照ゲノムのファイル）、--order_reference_hits（BLAST の表形式 6/7 の表）を加える。Python では CircularDiagramOptions の record_order。One circle と Multi-Record Canvas のどちらにも効く。
+  - length は描く長さの長い順、同じ長さはファイルの順。
+  - reference は各レコードを、そのヒットの整列長の合計が最も大きい参照レコードへ、その上のヒットの整列長で重みをつけた中央の位置に置き、参照レコードの順、位置、ファイルの順に並べる。ヒットのないレコードは最後にファイルの順で置く。ヒットは比較のしきい値を通ったものだけを数える。
+  - reference は、そのレコードの逆向きのヒットが整列長の半分を超えるときにレコードを裏返す（逆相補）。ちょうど半分かヒットがなければ向きを変えない。利用者が裏返したレコードはそのまま。
+  - ヒットの表がなければ gbdraw が LOSATN で描くレコードと参照ゲノムを比べる。検索に失敗したら図を描かずに検索のメッセージを示す。表に描くレコードにも参照にもないレコードの名前があれば、その名前を示して止める。
+  - 決まった順と向きは、描くレコードの位置（multiRecordPositions）と各レコードの Reverse に書き込み、Session はそれを保存する。Session を開いても検索はしない。
+  - --record_order が file 以外のとき、--multi_record_position か records table の行が順を示していれば止める。
+  - Web では One circle でも Record Order の一覧を行の選択なしで出し、各行に Reverse のチェックを置く。一覧の上の「Order by length」と「Order by reference…」は一覧とチェックを書き換え、1 回の Undo で戻る。そのあとは手で変えられ、自動では並べ直さない。
+  - 裏返したレコードはレコードの帯で名前の後に（−）を付ける。目盛りの数字はそのレコードのファイル上の位置で、裏返したレコードでは時計回りに減る。
+  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。
+Rationale: D-12（2026-11-08）で 1 つの円は既定でファイルの順、参照ゲノムの順を設定で選べると決まり、D-15 で参照の入力は Linear の比較と同じ入力と決まった。順と向きを一度決めて既存の位置と Reverse に書けば、Session の形式を変えずに結果を手で直せる。
+Must preserve: 既定（ファイルの順、元の向き）の図と Session。1 レコードの図と Multi-Record Canvas の既存の図。Record Order と Reverse の既存の操作。PD-OI-019 の One circle の選択と三つの設定。
+May retire: One circle で --multi_record_position を無視するという INFO 行（以後は順として読む）。
+Accepted residual risk: コマンドでは規則に逆らって元の向きを強制できない（順と向きを records table で明示して --record_order を使わない）。レコードを足したあとはボタンを押し直すまで新しいレコードは最後に描かれる。
+Owner: satoshikawato
+Decision date: 2026-12-13
+```
+
+```json
+{
+  "concern": "diagram-generation.circular-record-order（Circular の複数レコードの描く順と向きを、長さか参照ゲノムで決める）",
+  "scenarioRevision": 1,
+  "choice": "A ORDER-RESOLVED-ONCE\n  - コマンドに --record_order（file、length、reference。既定は file）、--order_reference（参照ゲノムのファイル）、--order_reference_hits（BLAST の表形式 6/7 の表）を加える。Python では CircularDiagramOptions の record_order。One circle と Multi-Record Canvas のどちらにも効く。\n  - length は描く長さの長い順、同じ長さはファイルの順。\n  - reference は各レコードを、そのヒットの整列長の合計が最も大きい参照レコードへ、その上のヒットの整列長で重みをつけた中央の位置に置き、参照レコードの順、位置、ファイルの順に並べる。ヒットのないレコードは最後にファイルの順で置く。ヒットは比較のしきい値を通ったものだけを数える。\n  - reference は、そのレコードの逆向きのヒットが整列長の半分を超えるときにレコードを裏返す（逆相補）。ちょうど半分かヒットがなければ向きを変えない。利用者が裏返したレコードはそのまま。\n  - ヒットの表がなければ gbdraw が LOSATN で描くレコードと参照ゲノムを比べる。検索に失敗したら図を描かずに検索のメッセージを示す。表に描くレコードにも参照にもないレコードの名前があれば、その名前を示して止める。\n  - 決まった順と向きは、描くレコードの位置（multiRecordPositions）と各レコードの Reverse に書き込み、Session はそれを保存する。Session を開いても検索はしない。\n  - --record_order が file 以外のとき、--multi_record_position か records table の行が順を示していれば止める。\n  - Web では One circle でも Record Order の一覧を行の選択なしで出し、各行に Reverse のチェックを置く。一覧の上の「Order by length」と「Order by reference…」は一覧とチェックを書き換え、1 回の Undo で戻る。そのあとは手で変えられ、自動では並べ直さない。\n  - 裏返したレコードはレコードの帯で名前の後に（−）を付ける。目盛りの数字はそのレコードのファイル上の位置で、裏返したレコードでは時計回りに減る。\n  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。",
+  "rationale": "D-12（2026-11-08）で 1 つの円は既定でファイルの順、参照ゲノムの順を設定で選べると決まり、D-15 で参照の入力は Linear の比較と同じ入力と決まった。順と向きを一度決めて既存の位置と Reverse に書けば、Session の形式を変えずに結果を手で直せる。",
+  "mustPreserve": "既定（ファイルの順、元の向き）の図と Session。1 レコードの図と Multi-Record Canvas の既存の図。Record Order と Reverse の既存の操作。PD-OI-019 の One circle の選択と三つの設定。",
+  "mayRetire": "One circle で --multi_record_position を無視するという INFO 行（以後は順として読む）。",
+  "acceptedResidualRisk": "コマンドでは規則に逆らって元の向きを強制できない（順と向きを records table で明示して --record_order を使わない）。レコードを足したあとはボタンを押し直すまで新しいレコードは最後に描かれる。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-13"
+}
+```
+
+#### Revision #2242
+
+`PD-OI-2242` is added (`A ORDER-RESOLVED-ONCE`, concern
+`diagram-generation.circular-record-order`). It comes from the Product
+Decision Owner `satoshikawato`'s reply:
+
+- Choice and receipt (`2026-12-13`). A Claude Code session (`qbatch-20261213`)
+  asked, as Q5 of a page of questions to the Owner,
+  「1 つの円（One circle）に描く複数レコードを、長い順や参照ゲノムの順に並べる設定の形（Q-C4）」,
+  with three options: A resolves the order and orientation once and writes
+  them to the record positions and each record's Reverse (recommended); B
+  keeps Record order as a setting in the Session and re-orders at every
+  Generate; C adds length order now and reference order and flipping later.
+  The page showed the complete receipt as
+  「受領文 1（Q5 が A のとき。決定日は承認の日を入れます）」. The Owner answered
+  「Q1=C Q1b=1本 Q2=A Q3=A Q4=ハローなしでも文字の背景を半透明の塗りつぶしにすればよくね？てか前そうだったよね？ Q5=A 受領文1=承認 Q6=A Q7=Aというか、リネームする選択肢を設けて。 Q8=b Q8b=A Q9=B 受領文2=承認 受領文3=承認 Q10=B Q11=A Q12=A Q13=A」
+  (Claude Code session `1c2dafdd`, 2026-12-13 12:22 JST), which chose A and
+  approved the receipt.
+- The shown text's SHA-256 (of the file as shown, with its final newline) is `7a7e342f0e1e44ec766b5fbfbd330d264ded721f4170feac409854e01e6c2252`; the recorded text, with the approval
+  date `2026-12-13` filled in, has `70fdfaebb4b22525d74dfeb8a9c451b791d250b93ef40d466c2348f89a26ac4b`. It extends the One circle record
+  of `PD-OI-019` without amending it. No other record is amended.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2266: Leave out the Legend rows of a GC content or GC skew track that draws nothing
+
+- Concern key: `diagram-generation.gc-flat-track-legend`
+- Scenario revision: `1`
+- Supersedes: none. Its receipt keeps the GC track switches and track stack
+  rules of `PD-OI-104` and the empty=omit rule of `PD-OI-2194` as they are.
+- Status: `ACCEPTED`
+- Selected outcome: `B / FLAT-OMIT-LEGEND`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2266 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `37faf6c57cee5311b3d22af56a687bb4991129e5b157f1470bd637eabba17f1b`.
+
+```text
+PRODUCT_DECISION
+Concern: diagram-generation.gc-flat-track-legend（何も描かない GC content と GC skew のトラックの Legend の行を描かないこと）
+Scenario revision: 1
+Choice: B / FLAT-OMIT-LEGEND
+  - GC content と GC skew のトラックが、1 つの図が描くどの record でも何も描かないとき、その図の Legend にそのトラックの行（GC content、GC skew (+)、GC skew (-)。track stack の行に Legend label があればその名前の行）を描かない。何も描かないとは、record ごとに窓が 1 つしかない（Window が record の長さ以上）か、すべての窓の値が同じで、平均からのずれがない（D-13、D-107）ことをいう。One circle では、GC skew と、平均からのずれで描く GC content の基線と目盛りを円に描くすべての record の窓から 1 つ決める（OV-4408）ので、record の窓の値がすべてその円全体の平均と同じときだけ、その record では何も描かない。ただし、線（stroke）の色と幅を設定して線が見えるトラックは、平らでもその線を描くので行を残す。GC content を割合で描くとき（--gc_content_mode percent）は、値のある窓が 1 つもない（N などの不明な塩基だけの）record でだけ何も描かない。窓が 1 つでも、すべての窓の値が同じでも、割合の帯を描くので行を残す。GC 以外の dinucleotide のトラック（AT skew など）も、その dinucleotide の値で同じ規則で決める。
+  - 1 つの図に複数の record を描くとき（One circle、Multi-Record Canvas、Linear の図）は、どれか 1 つの record でトラックが描かれれば行を残す。record ごとに別の図を描くときは図ごとに決める。入力の差し替え、record の選択、region の切り出し、別の入力での Session の描き直しのあとも、描くときの record で同じように決める。
+  - Legend を描く図では、行を描かなかったトラックごとに、コマンドラインと Python は INFO を 1 行書く："GC content track is left out of the Legend: in each drawn record its windows have one value (or none), so it draws nothing."（GC skew は "GC skew track ..."、ほかの dinucleotide はその名前で始まる）
+  - 輪そのものは今のまま残す。トラックの場所（半径方向の幅と track stack の行）は変えず、ほかの輪、feature、目盛り、円の大きさと位置は今と同じ。輪は今と同じく基線だけで、線（stroke）が見えないときは何も描かない。Legend が短く、または狭くなるので、canvas の幅や高さは小さくなることがある（酵母のミトコンドリア 85,779 bp を -w 100000 -s 8000 で描いた図では 2993 px から 2872 px）。
+  - Web は今と同じく Python が描いた行を Legend の編集画面に並べるので、描かなかった行は編集画面にも並ばない。その行の名前や色の編集は消さずに残し、トラックが描かれる図ではその行に戻る（Hide GC Content などで隠したトラックの行と同じ）。
+  - 設定は加えない。描くかどうかは図を描くときに Python が 1 か所で決め、コマンドライン、Python、Web は同じ図を描く。
+Rationale: D-112（2026-12-14）で B（行を描かない）を選んだ。酵母のミトコンドリアを 1 つの窓で描くと（OV-4259 の画像 mt_w100k_s8k_fix_small.png）、GC content と GC skew の輪は平らで何も描かないのに、Legend には GC content、GC skew (+)、GC skew (-) の 3 行が残り、図にない色を示していた。図にないものを Legend に示さないことは、当てはまる feature のないフィーチャー密度トラックを描かない PD-OI-2194 と同じ考え方である。輪の場所を残すのは、何も描かない図のほかの部分と、ほかのすべての図を今と同じにするためである。輪の場所を詰めると、同じ設定でも入力によって輪と feature の位置が変わり、配置を決める前に GC の値を読む 2 つめの経路が要る。
+Must preserve: GC content と GC skew が描かれる図（reference outputs、examples、Gallery の図、One circle と Multi-Record Canvas でどれか 1 つの record が描く図）が今と同じであること。何も描かない輪の場所と、ほかの輪、feature、目盛りの位置。Legend の行の名前や色の編集を消さないこと。Hide GC Content、Hide GC Skew、Show GC Content、Show GC Skew と track stack の規則（PD-OI-104）。フィーチャー密度トラックの empty=omit（PD-OI-2194）。
+May retire: なし
+Accepted residual risk: 何も描かない輪の場所は空いたまま残るので、図の中に輪 1 つ分の空白が残る。record ごとの別の図を並べると、Legend の行の数と canvas の大きさが図によって違うことがある。窓が 2 つ以上でもすべての窓の値が同じ入力（同じ並びを繰り返す人工の配列など）も何も描かないので、その行は描かない。
+Owner: satoshikawato
+Decision date: 2026-12-15
+```
+
+```json
+{
+  "concern": "diagram-generation.gc-flat-track-legend（何も描かない GC content と GC skew のトラックの Legend の行を描かないこと）",
+  "scenarioRevision": 1,
+  "choice": "B / FLAT-OMIT-LEGEND\n  - GC content と GC skew のトラックが、1 つの図が描くどの record でも何も描かないとき、その図の Legend にそのトラックの行（GC content、GC skew (+)、GC skew (-)。track stack の行に Legend label があればその名前の行）を描かない。何も描かないとは、record ごとに窓が 1 つしかない（Window が record の長さ以上）か、すべての窓の値が同じで、平均からのずれがない（D-13、D-107）ことをいう。One circle では、GC skew と、平均からのずれで描く GC content の基線と目盛りを円に描くすべての record の窓から 1 つ決める（OV-4408）ので、record の窓の値がすべてその円全体の平均と同じときだけ、その record では何も描かない。ただし、線（stroke）の色と幅を設定して線が見えるトラックは、平らでもその線を描くので行を残す。GC content を割合で描くとき（--gc_content_mode percent）は、値のある窓が 1 つもない（N などの不明な塩基だけの）record でだけ何も描かない。窓が 1 つでも、すべての窓の値が同じでも、割合の帯を描くので行を残す。GC 以外の dinucleotide のトラック（AT skew など）も、その dinucleotide の値で同じ規則で決める。\n  - 1 つの図に複数の record を描くとき（One circle、Multi-Record Canvas、Linear の図）は、どれか 1 つの record でトラックが描かれれば行を残す。record ごとに別の図を描くときは図ごとに決める。入力の差し替え、record の選択、region の切り出し、別の入力での Session の描き直しのあとも、描くときの record で同じように決める。\n  - Legend を描く図では、行を描かなかったトラックごとに、コマンドラインと Python は INFO を 1 行書く：\"GC content track is left out of the Legend: in each drawn record its windows have one value (or none), so it draws nothing.\"（GC skew は \"GC skew track ...\"、ほかの dinucleotide はその名前で始まる）\n  - 輪そのものは今のまま残す。トラックの場所（半径方向の幅と track stack の行）は変えず、ほかの輪、feature、目盛り、円の大きさと位置は今と同じ。輪は今と同じく基線だけで、線（stroke）が見えないときは何も描かない。Legend が短く、または狭くなるので、canvas の幅や高さは小さくなることがある（酵母のミトコンドリア 85,779 bp を -w 100000 -s 8000 で描いた図では 2993 px から 2872 px）。\n  - Web は今と同じく Python が描いた行を Legend の編集画面に並べるので、描かなかった行は編集画面にも並ばない。その行の名前や色の編集は消さずに残し、トラックが描かれる図ではその行に戻る（Hide GC Content などで隠したトラックの行と同じ）。\n  - 設定は加えない。描くかどうかは図を描くときに Python が 1 か所で決め、コマンドライン、Python、Web は同じ図を描く。",
+  "rationale": "D-112（2026-12-14）で B（行を描かない）を選んだ。酵母のミトコンドリアを 1 つの窓で描くと（OV-4259 の画像 mt_w100k_s8k_fix_small.png）、GC content と GC skew の輪は平らで何も描かないのに、Legend には GC content、GC skew (+)、GC skew (-) の 3 行が残り、図にない色を示していた。図にないものを Legend に示さないことは、当てはまる feature のないフィーチャー密度トラックを描かない PD-OI-2194 と同じ考え方である。輪の場所を残すのは、何も描かない図のほかの部分と、ほかのすべての図を今と同じにするためである。輪の場所を詰めると、同じ設定でも入力によって輪と feature の位置が変わり、配置を決める前に GC の値を読む 2 つめの経路が要る。",
+  "mustPreserve": "GC content と GC skew が描かれる図（reference outputs、examples、Gallery の図、One circle と Multi-Record Canvas でどれか 1 つの record が描く図）が今と同じであること。何も描かない輪の場所と、ほかの輪、feature、目盛りの位置。Legend の行の名前や色の編集を消さないこと。Hide GC Content、Hide GC Skew、Show GC Content、Show GC Skew と track stack の規則（PD-OI-104）。フィーチャー密度トラックの empty=omit（PD-OI-2194）。",
+  "mayRetire": "なし",
+  "acceptedResidualRisk": "何も描かない輪の場所は空いたまま残るので、図の中に輪 1 つ分の空白が残る。record ごとの別の図を並べると、Legend の行の数と canvas の大きさが図によって違うことがある。窓が 2 つ以上でもすべての窓の値が同じ入力（同じ並びを繰り返す人工の配列など）も何も描かないので、その行は描かない。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-15"
+}
+```
+
+#### Revision #2266
+
+`PD-OI-2266` is added (`B / FLAT-OMIT-LEGEND`, concern
+`diagram-generation.gc-flat-track-legend`). It comes from two replies of the
+Product Decision Owner `satoshikawato`:
+
+- Choice (`2026-12-14`). A Claude Code session (`qbatch-20261214`) asked, as
+  question C of a page of questions to the Owner,
+  「C. 何も描かれない GC content・GC skew が凡例に残る（OV-4259）」, with two
+  options: 「A 今のまま凡例に 3 行を残します。描かれていないものの凡例が残ります。」
+  and, recommended, 「B 何も描かれないときは、その行を凡例から外し、描かなかったことを INFO の 1 行で知らせます。12/11 に、中身のないフィーチャー密度トラックについて同じ B（外す）をお選びいただいたので、それに揃えます。」
+  The page's answer template was 「A1=C A2=A A3=A B=A C=B」, which it said
+  「すべて推奨通り」 also means. The Owner answered 「すべて推奨通り」 (Claude
+  Code session `c95c06de`, 2026-12-14 12:37 JST), which chose B.
+- Receipt (`2026-12-15`). A Claude Code session (`3bc6d629`) asked, as Q1 of a
+  page of questions to the Owner, 「OV-4259 の受領文を承認しますか（PR #2266）」,
+  showed the complete receipt as 「受領文の全文（このまま Contract に書きます）」
+  with 「Decision date は承認の日付を入れます。」, and recommended approval. The
+  page's answer template was 「OV-4259 受領文=承認 F2=A OV-4408=異論なし」, which
+  it said 「すべて推奨通り」 also means. The Owner answered 「すべて推奨通り」
+  (Claude Code session `3bc6d629`, 2026-12-15 16:58 JST), which approved the
+  receipt.
+- The shown text's SHA-256 (excluding the final newline) is
+  `6b2ed33cbb352df5acb98d0c3545470246cbc641287bd7d354ec8ae44509eafd`; the recorded text, with the approval
+  date `2026-12-15` filled in, has
+  `37faf6c57cee5311b3d22af56a687bb4991129e5b157f1470bd637eabba17f1b`. No other record is amended or
+  retired.
 - This change is a static Product Contract co-change: the runtime and tests
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.

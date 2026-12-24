@@ -15,6 +15,7 @@ from ..core.numeric import parse_ascii_integer
 from ..exceptions import ValidationError
 from ..io.input_text import GZIP_ERRORS, open_input_text
 from ..io.regions import parse_region_spec
+from ..io.table_text import table_invalid_diagnostic as _table_invalid
 from ..tracks import (
     normalize_listed_circular_track_slots,
     parse_circular_track_slots,
@@ -206,7 +207,7 @@ def _group_records_table_rows(
                     table_path, row.row_number, "region",
                     f"value is required in a row with {RECORD_GROUP_COLUMN} {row.record_group!r}",
                 ),
-                diagnostic={"code": "TABLE_INVALID", "field": "region", "row": row.row_number},
+                diagnostic=_table_invalid(row.row_number, "region"),
             )
         if row.record_group in grouped:
             grouped[row.record_group].append(row)
@@ -221,7 +222,7 @@ def _group_records_table_rows(
                 raise ValidationError(
                     f"{table_path}: rows {', '.join(str(row.row_number) for row in group)} share "
                     f"{RECORD_GROUP_COLUMN} {first.record_group!r} and must name the same {name}.",
-                    diagnostic={"code": "TABLE_INVALID", "field": name, "row": group[1].row_number},
+                    diagnostic=_table_invalid(group[1].row_number, name),
                 )
         for name in _RECORD_GROUP_RECORD_FIELDS:
             values = {getattr(row, name) for row in group} - {"", None}
@@ -229,7 +230,7 @@ def _group_records_table_rows(
                 raise ValidationError(
                     f"{table_path}: rows {', '.join(str(row.row_number) for row in group)} share "
                     f"{RECORD_GROUP_COLUMN} {first.record_group!r}, one record, and give different {name} values.",
-                    diagnostic={"code": "TABLE_INVALID", "field": name, "row": group[1].row_number},
+                    diagnostic=_table_invalid(group[1].row_number, name),
                 )
     return tuple(RecordsTableRecord(tuple(group)) for group in groups)
 
@@ -400,7 +401,7 @@ def read_conservation_table(path: str, *, losat: bool = False) -> ConservationTa
             raise ValidationError(
                 f"{table_path}: conservation table column {retired} was retired; "
                 f"use {replacement} (FASTA, GenBank, or DDBJ).",
-                diagnostic={"code": "TABLE_INVALID", "field": retired},
+                diagnostic=_table_invalid(field=retired),
             )
     if losat:
         if "blast" in header:
@@ -415,9 +416,12 @@ def read_conservation_table(path: str, *, losat: bool = False) -> ConservationTa
             )
         _require_columns(table_path, header, ("comparison_sequence",))
     else:
-        _require_columns(table_path, header, ("blast",))
+        _require_columns(
+            table_path, header, ("blast",),
+            hint="; to build each ring from comparison_sequence instead, run with --losat",
+        )
     if not rows:
-        raise ValidationError(f"{table_path}: conservation table has no data rows.")
+        raise ValidationError(f"{table_path}: conservation table has no data rows.", diagnostic=_table_invalid())
 
     parsed_rows: list[ConservationTableRow] = []
     dependencies: list[TablePathDependency] = []
@@ -426,10 +430,10 @@ def read_conservation_table(path: str, *, losat: bool = False) -> ConservationTa
         if not row.values.get(required, "").strip():
             raise ValidationError(
                 _cell_error(table_path, row.row_number, required, "value is required"),
-                diagnostic={"code": "TABLE_INVALID", "reason": "REQUIRED", "field": required, "row": row.row_number},
+                diagnostic=_table_invalid(row.row_number, required, "REQUIRED"),
             )
         blast_raw = row.values.get("blast", "").strip()
-        blast_path = _resolve_table_path(table_path, blast_raw) if blast_raw else ""
+        blast_path = resolve_table_path(table_path, blast_raw) if blast_raw else ""
         gencode_raw = row.values.get("losat_gencode", "").strip()
         losat_gencode: int | None = None
         if gencode_raw:
@@ -440,12 +444,7 @@ def read_conservation_table(path: str, *, losat: bool = False) -> ConservationTa
                         table_path, row.row_number, "losat_gencode",
                         "must be a positive integer",
                     ),
-                    diagnostic={
-                        "code": "TABLE_INVALID",
-                        "reason": "POSITIVE_INTEGER",
-                        "field": "losat_gencode",
-                        "row": row.row_number,
-                    },
+                    diagnostic=_table_invalid(row.row_number, "losat_gencode", "POSITIVE_INTEGER"),
                 )
         comparison_sequence_raw = row.values.get("comparison_sequence", "").strip()
         comparison_sequence_parts = _comparison_sequence_cell_parts(table_path, comparison_sequence_raw)
@@ -456,15 +455,10 @@ def read_conservation_table(path: str, *, losat: bool = False) -> ConservationTa
                     f"lists an empty path; separate the files of one genome with "
                     f"{COMPARISON_SEQUENCE_SEPARATOR!r}",
                 ),
-                diagnostic={
-                    "code": "TABLE_INVALID",
-                    "reason": "REQUIRED",
-                    "field": "comparison_sequence",
-                    "row": row.row_number,
-                },
+                diagnostic=_table_invalid(row.row_number, "comparison_sequence", "REQUIRED"),
             )
         comparison_sequence_paths = tuple(
-            _resolve_table_path(table_path, part) for part in comparison_sequence_parts
+            resolve_table_path(table_path, part) for part in comparison_sequence_parts
         )
         parsed_rows.append(
             ConservationTableRow(
@@ -518,7 +512,7 @@ def read_circular_track_table(
     )
     _require_columns(table_path, header, ("id", "renderer"))
     if not rows:
-        raise ValidationError(f"{table_path}: circular track table has no data rows.")
+        raise ValidationError(f"{table_path}: circular track table has no data rows.", diagnostic=_table_invalid())
 
     track_rows: list[_TrackRow] = []
     for row in rows:
@@ -526,11 +520,13 @@ def read_circular_track_table(
         renderer = row.values.get("renderer", "").strip()
         if not slot_id:
             raise ValidationError(
-                _cell_error(table_path, row.row_number, "id", "value is required")
+                _cell_error(table_path, row.row_number, "id", "value is required"),
+                diagnostic=_table_invalid(row.row_number, reason="REQUIRED"),
             )
         if not renderer:
             raise ValidationError(
-                _cell_error(table_path, row.row_number, "renderer", "value is required")
+                _cell_error(table_path, row.row_number, "renderer", "value is required"),
+                diagnostic=_table_invalid(row.row_number, "renderer", "REQUIRED"),
             )
         side = _normalize_track_table_side(
             table_path,
@@ -560,7 +556,8 @@ def read_circular_track_table(
     if len(explicit_axis_rows) > 1:
         row_numbers = ", ".join(str(row.row_number) for row in explicit_axis_rows[:2])
         raise ValidationError(
-            f"{table_path}: circular track table allows only one side=axis row; found rows {row_numbers}."
+            f"{table_path}: circular track table allows only one side=axis row; found rows {row_numbers}.",
+            diagnostic=_table_invalid(explicit_axis_rows[1].row_number, "side"),
         )
     axis_row_index: int | None = None
     if explicit_axis_rows:
@@ -606,7 +603,9 @@ def read_circular_track_table(
         )
         normalize_listed_circular_track_slots(slots, axis_index)
     except Exception as exc:
-        raise ValidationError(f"{table_path}: invalid circular track table: {exc}") from exc
+        raise ValidationError(
+            f"{table_path}: invalid circular track table: {exc}", diagnostic=_table_invalid()
+        ) from exc
     return CircularTrackTable(
         table_path=str(table_path),
         slot_specs=tuple(specs),
@@ -621,7 +620,7 @@ def read_records_table(path: str) -> RecordsTable:
         table_name="records table",
     )
     if not rows:
-        raise ValidationError(f"{table_path}: records table has no data rows.")
+        raise ValidationError(f"{table_path}: records table has no data rows.", diagnostic=_table_invalid())
 
     parsed_rows: list[RecordsTableRow] = []
     dependencies: list[TablePathDependency] = []
@@ -634,21 +633,24 @@ def read_records_table(path: str) -> RecordsTable:
         fasta_raw = values.get("fasta", "").strip()
         if gbk_raw and (gff_raw or fasta_raw):
             raise ValidationError(
-                f"{table_path}: row {row.row_number} cannot mix gbk with gff/fasta."
+                f"{table_path}: row {row.row_number} cannot mix gbk with gff/fasta.",
+                diagnostic=_table_invalid(row.row_number),
             )
         if not (gbk_raw or gff_raw or fasta_raw):
             raise ValidationError(
-                f"{table_path}: row {row.row_number} must provide gbk, fasta, or both gff and fasta."
+                f"{table_path}: row {row.row_number} must provide gbk, fasta, or both gff and fasta.",
+                diagnostic=_table_invalid(row.row_number),
             )
         if gff_raw and not fasta_raw:
             raise ValidationError(
-                _cell_error(table_path, row.row_number, "fasta", "value is required for GFF3/FASTA rows")
+                _cell_error(table_path, row.row_number, "fasta", "value is required for GFF3/FASTA rows"),
+                diagnostic=_table_invalid(row.row_number, "fasta", "REQUIRED"),
             )
         row_kinds.setdefault("gbk" if gbk_raw else "gff_fasta" if gff_raw else "fasta")
 
-        gbk_path = _resolve_table_path(table_path, gbk_raw) if gbk_raw else ""
-        gff_path = _resolve_table_path(table_path, gff_raw) if gff_raw else ""
-        fasta_path = _resolve_table_path(table_path, fasta_raw) if fasta_raw else ""
+        gbk_path = resolve_table_path(table_path, gbk_raw) if gbk_raw else ""
+        gff_path = resolve_table_path(table_path, gff_raw) if gff_raw else ""
+        fasta_path = resolve_table_path(table_path, fasta_raw) if fasta_raw else ""
         for dependency_column, resolved_path in (
             ("gbk", gbk_path),
             ("gff", gff_path),
@@ -671,22 +673,27 @@ def read_records_table(path: str) -> RecordsTable:
             key = (grid_row, column)
             if key in seen_grid_cells:
                 raise ValidationError(
-                    f"{table_path}: duplicate records table placement row={grid_row}, column={column}."
+                    f"{table_path}: duplicate records table placement row={grid_row}, column={column}.",
+                    diagnostic=_table_invalid(row.row_number),
                 )
             seen_grid_cells.add(key)
         region = values.get("region", "").strip()
         _validate_records_table_region(table_path, row.row_number, region, values.get("record_id", "").strip())
         topology = values.get("topology", "").strip().lower()
         if topology not in {"", "auto", "circular", "linear"}:
-            raise ValidationError(_cell_error(
-                table_path, row.row_number, "topology", "expected auto, circular, or linear"
-            ))
+            raise ValidationError(
+                _cell_error(table_path, row.row_number, "topology", "expected auto, circular, or linear"),
+                diagnostic=_table_invalid(row.row_number),
+            )
         display_start = _parse_optional_positive_int(table_path, row, "display_start")
         if display_start is not None and (topology == "linear" or region):
-            raise ValidationError(_cell_error(
-                table_path, row.row_number, "display_start",
-                "cannot be combined with linear topology or a region crop",
-            ))
+            raise ValidationError(
+                _cell_error(
+                    table_path, row.row_number, "display_start",
+                    "cannot be combined with linear topology or a region crop",
+                ),
+                diagnostic=_table_invalid(row.row_number),
+            )
         parsed_rows.append(
             RecordsTableRow(
                 row_index=row.row_index,
@@ -712,7 +719,8 @@ def read_records_table(path: str) -> RecordsTable:
     if len(row_kinds) > 1:
         raise ValidationError(
             f"{table_path}: records table cannot mix "
-            + " with ".join(rows for kind, rows in _INPUT_KIND_ROWS.items() if kind in row_kinds) + "."
+            + " with ".join(rows for kind, rows in _INPUT_KIND_ROWS.items() if kind in row_kinds) + ".",
+            diagnostic=_table_invalid(),
         )
     _validate_records_table_placement(table_path, parsed_rows)
     ordered_rows = tuple(
@@ -741,15 +749,9 @@ def read_comparisons_table(path: str) -> ComparisonTable:
         allowed_columns=_COMPARISON_COLUMNS,
         table_name="comparisons table",
     )
-    required = {"blast", "query", "subject"}
-    missing = required - set(header)
-    if missing:
-        raise ValidationError(
-            f"{table_path}: comparisons table is missing required column(s): "
-            f"{', '.join(sorted(missing))}."
-        )
+    _require_columns(table_path, header, ("blast", "query", "subject"))
     if not rows:
-        raise ValidationError(f"{table_path}: comparisons table has no data rows.")
+        raise ValidationError(f"{table_path}: comparisons table has no data rows.", diagnostic=_table_invalid())
 
     parsed: list[ComparisonTableRow] = []
     dependencies: list[TablePathDependency] = []
@@ -762,7 +764,7 @@ def read_comparisons_table(path: str) -> ComparisonTable:
         if source not in _COMPARISON_SOURCES:
             raise ValidationError(
                 _cell_error(table_path, row.row_number, "source", "expected table or losat"),
-                diagnostic={"code": "TABLE_INVALID", "field": "source", "row": row.row_number},
+                diagnostic=_table_invalid(row.row_number, "source"),
             )
         required_cells: tuple[tuple[str, str], ...] = (("query", query), ("subject", subject))
         if source == "table":
@@ -778,12 +780,14 @@ def read_comparisons_table(path: str) -> ComparisonTable:
         for column, value in required_cells:
             if not value:
                 raise ValidationError(
-                    _cell_error(table_path, row.row_number, column, "value is required")
+                    _cell_error(table_path, row.row_number, column, "value is required"),
+                    diagnostic=_table_invalid(row.row_number, column, "REQUIRED"),
                 )
-        blast = _resolve_table_path(table_path, blast_raw) if blast_raw else ""
+        blast = resolve_table_path(table_path, blast_raw) if blast_raw else ""
         if blast and not Path(blast).is_file():
             raise ValidationError(
-                _cell_error(table_path, row.row_number, "blast", f"file does not exist: {blast}")
+                _cell_error(table_path, row.row_number, "blast", f"file does not exist: {blast}"),
+                diagnostic=_table_invalid(row.row_number, "blast"),
             )
         if query == subject:
             raise ValidationError(
@@ -792,7 +796,8 @@ def read_comparisons_table(path: str) -> ComparisonTable:
                     row.row_number,
                     "subject",
                     "query and subject must identify different records",
-                )
+                ),
+                diagnostic=_table_invalid(row.row_number),
             )
         if blast:
             dependencies.append(
@@ -830,8 +835,14 @@ def _read_tsv_table(
     try:
         with open_input_text(table_path, encoding="utf-8-sig", newline="") as handle:
             rows = list(enumerate(csv.reader(handle, delimiter="\t"), start=1))
-    except (OSError, *GZIP_ERRORS) as exc:  # Also a gzip table cut off or damaged.
-        raise ValidationError(f"Could not read {table_name}: {table_path}") from exc
+    except (OSError, UnicodeError, *GZIP_ERRORS) as exc:  # Also not UTF-8 text, or a gzip table cut off or damaged.
+        raise ValidationError(
+            f"Could not read {table_name}: {table_path}: {exc}", diagnostic={"code": "INPUT_UNREADABLE"}
+        ) from exc
+    except csv.Error as exc:  # A cell longer than the csv module's field limit.
+        raise ValidationError(
+            f"Could not read {table_name}: {table_path}: {exc}", diagnostic=_table_invalid()
+        ) from exc
 
     header: tuple[str, ...] | None = None
     raw_rows: list[_RawRow] = []
@@ -844,7 +855,8 @@ def _read_tsv_table(
             continue
         if len(cells) > len(header) and any(cell.strip() for cell in cells[len(header):]):
             raise ValidationError(
-                f"{table_path}: row {line_number} has more columns than the header."
+                f"{table_path}: row {line_number} has more columns than the header.",
+                diagnostic=_table_invalid(line_number),
             )
         values = {
             column: (cells[index].strip() if index < len(cells) else "")
@@ -860,7 +872,7 @@ def _read_tsv_table(
             )
         )
     if header is None:
-        raise ValidationError(f"{table_path}: {table_name} is empty or has no header row.")
+        raise ValidationError(f"{table_path}: {table_name} is empty or has no header row.", diagnostic=_table_invalid())
     return table_path, header, raw_rows
 
 
@@ -870,23 +882,30 @@ def _validate_header(
     allowed_columns: frozenset[str],
 ) -> None:
     if not header or all(not column for column in header):
-        raise ValidationError(f"{table_path}: table header is empty.")
+        raise ValidationError(f"{table_path}: table header is empty.", diagnostic=_table_invalid())
     seen: set[str] = set()
     for column in header:
         if not column:
-            raise ValidationError(f"{table_path}: table header contains an empty column name.")
+            raise ValidationError(
+                f"{table_path}: table header contains an empty column name.", diagnostic=_table_invalid()
+            )
         if column in seen:
-            raise ValidationError(f"{table_path}: duplicate table column {column!r}.")
+            raise ValidationError(f"{table_path}: duplicate table column {column!r}.", diagnostic=_table_invalid())
         seen.add(column)
         if column not in allowed_columns:
-            raise ValidationError(f"{table_path}: unknown table column {column!r}.")
+            raise ValidationError(f"{table_path}: unknown table column {column!r}.", diagnostic=_table_invalid())
 
 
-def _require_columns(table_path: Path, header: Sequence[str], required: Sequence[str]) -> None:
+def _require_columns(table_path: Path, header: Sequence[str], required: Sequence[str], *, hint: str = "") -> None:
+    """Refuse a header without the ``required`` columns; ``hint`` says what else the reader would accept."""
+
     missing = [column for column in required if column not in header]
     if missing:
         joined = ", ".join(missing)
-        raise ValidationError(f"{table_path}: missing required column(s): {joined}.")
+        raise ValidationError(
+            f"{table_path}: missing required column(s): {joined}{hint}.",
+            diagnostic=_table_invalid(reason="FIELDS"),
+        )
 
 
 def _cells_are_blank(cells: Sequence[str]) -> bool:
@@ -899,12 +918,19 @@ def _comparison_sequence_cell_parts(table_path: Path, raw: str) -> list[str]:
 
     if not raw:
         return []
-    if COMPARISON_SEQUENCE_SEPARATOR not in raw or Path(_resolve_table_path(table_path, raw)).is_file():
+    if COMPARISON_SEQUENCE_SEPARATOR not in raw or Path(resolve_table_path(table_path, raw)).is_file():
         return [raw]
     return [part.strip() for part in raw.split(COMPARISON_SEQUENCE_SEPARATOR)]
 
 
-def _resolve_table_path(table_path: Path, raw_value: str) -> str:
+def resolve_table_path(table_path: Path, raw_value: str) -> str:
+    """The path a table cell names: an absolute path as written, else the cell under the table's folder, resolved."""
+
+    if "\x00" in raw_value:  # No file system path holds one; Path.resolve and open raise ValueError.
+        raise ValidationError(
+            f"{table_path}: the path {raw_value!r} contains a NUL character.", diagnostic=_table_invalid()
+        )
+
     candidate = Path(str(raw_value))
     if candidate.is_absolute():
         return str(candidate)
@@ -922,7 +948,8 @@ def _parse_optional_positive_int(
     parsed = parse_ascii_integer(raw)
     if parsed is None or parsed <= 0:
         raise ValidationError(
-            _cell_error(table_path, row.row_number, column, f"expected a positive integer, got {raw!r}")
+            _cell_error(table_path, row.row_number, column, f"expected a positive integer, got {raw!r}"),
+            diagnostic=_table_invalid(row.row_number, column, "POSITIVE_INTEGER"),
         )
     return parsed
 
@@ -940,7 +967,8 @@ def _parse_table_bool(table_path: Path, row: _RawRow, column: str) -> bool:
             row.row_number,
             column,
             f"expected a boolean value, got {raw!r}",
-        )
+        ),
+        diagnostic=_table_invalid(row.row_number, column, "BOOLEAN"),
     )
 
 
@@ -959,7 +987,8 @@ def _normalize_track_table_side(
                 row_number,
                 "side",
                 "expected one of outside, axis, inside",
-            )
+            ),
+            diagnostic=_table_invalid(row_number, "side"),
         )
     return raw
 
@@ -973,7 +1002,8 @@ def _circular_track_row_to_spec(table_path: Path, row: _TrackRow) -> str:
                     row.row_number,
                     "side",
                     "side=axis is only supported for renderer=features",
-                )
+                ),
+                diagnostic=_table_invalid(row.row_number, "side"),
             )
     options: list[str] = []
     for column, option in (
@@ -1010,7 +1040,8 @@ def _parse_circular_track_table_params(
         parsed_params = split_kv_list(params)
     except ValueError as exc:
         raise ValidationError(
-            _cell_error(table_path, row_number, "params", str(exc))
+            _cell_error(table_path, row_number, "params", str(exc)),
+            diagnostic=_table_invalid(row_number),
         ) from exc
     reserved_keys = set(_CIRCULAR_TRACK_STRUCTURAL_PARAM_KEYS)
     if renderer.strip().lower() == "features":
@@ -1027,7 +1058,8 @@ def _parse_circular_track_table_params(
                     row_number,
                     "params",
                     f"private key {key!r} is not allowed",
-                )
+                ),
+                diagnostic=_table_invalid(row_number),
             )
         if normalized_key in reserved_keys:
             raise ValidationError(
@@ -1036,7 +1068,8 @@ def _parse_circular_track_table_params(
                     row_number,
                     "params",
                     f"structural key {key!r} is not allowed; use the dedicated table columns",
-                )
+                ),
+                diagnostic=_table_invalid(row_number),
             )
     return tuple(parsed_params)
 
@@ -1072,7 +1105,8 @@ def _validate_records_table_region(
                 row_number,
                 "region",
                 "value must not include a record or file selector",
-            )
+            ),
+            diagnostic=_table_invalid(row_number, "region"),
         )
 
 
@@ -1084,13 +1118,15 @@ def _validate_records_table_placement(
     has_column = any(row.column is not None for row in rows)
     if has_row and any(row.row is None for row in rows):
         raise ValidationError(
-            f"{table_path}: if any records table row value is present, every row must provide row."
+            f"{table_path}: if any records table row value is present, every row must provide row.",
+            diagnostic=_table_invalid(),
         )
     if has_column and not has_row:
-        raise ValidationError(f"{table_path}: column requires row.")
+        raise ValidationError(f"{table_path}: column requires row.", diagnostic=_table_invalid())
     if has_column and any(row.column is None for row in rows if row.row is not None):
         raise ValidationError(
-            f"{table_path}: if any records table column value is present, every placed row must provide column."
+            f"{table_path}: if any records table column value is present, every placed row must provide column.",
+            diagnostic=_table_invalid(),
         )
 
 
@@ -1248,4 +1284,5 @@ __all__ = [
     "read_records_table",
     "records_table_text",
     "require_listable_comparison_sequences",
+    "resolve_table_path",
 ]

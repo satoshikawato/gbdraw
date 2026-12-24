@@ -162,6 +162,65 @@ test('a Linear record turned OFF leaves the request, its pairs, and its row, and
   await expect.poll(() => unplaced.locator('option').allTextContents()).toEqual(['From #1', 'From #3']);
 });
 
+test('OV-4225: a pair names its records by their card numbers when a card before them is OFF', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openLinear(page);
+  await uploadLinear(page, 'three.gb', genbank(['R1', 'R2', 'R3']));
+  await expect.poll(() => linearState(page)).toEqual([
+    { id: 'R1', drawn: true }, { id: 'R2', drawn: true }, { id: 'R3', drawn: true }
+  ]);
+  await openRecords(page);
+  await (await drawCheckbox(page, 'R1')).uncheck();
+  await page.evaluate(async () => {
+    const app = window.__GBDRAW_APP__;
+    await app.setLinearRecordLayoutEnabled(true);
+    app.linearSeqs.forEach((seq, index) => app.setLinearRecordRow(seq.uid, index + 1));
+    const [, b, c] = app.linearSeqs.map((seq) => seq.uid);
+    Object.assign(app.linearComparisonPlan, { mode: 'selected', defaultSource: 'upload', edges: [{
+      id: 'bc', queryUid: b, subjectUid: c, included: true, fileActive: false,
+      losatFilenameActive: false, source: 'upload', file: null, losatFilename: ''
+    }] });
+  });
+  // The pair row: its group name and its record prefixes say #2 and #3, as the card badges do.
+  const pairRow = page.locator('[data-linear-comparison-pair-row]');
+  await expect(pairRow).toHaveCount(1);
+  await expect(pairRow.locator(':scope > legend')).toHaveText(/^#2 → #3 /);
+  await expect(pairRow.locator('[data-linear-comparison-pair-names]')).toHaveText(/^#2.*→ #3/);
+
+  // Generate asks about the pair without a BLAST TSV and names it the same way.
+  const result = await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.runAnalysis());
+  expect(result).toEqual({ status: 'blocked', reason: 'missing-blast-tsv' });
+  const dialog = page.getByRole('dialog', { name: 'BLAST TSV missing' });
+  const row = dialog.locator('[data-missing-blast-tsv-row]');
+  await expect(row).toHaveText([/^#2 → #3\s*#2.*→ #3/]);
+  await expect(dialog.getByRole('button', { name: 'Choose BLAST TSV for #2 → #3' })).toBeVisible();
+});
+
+test('OV-4225: a Generate error names its pair by the card numbers when a card before it is OFF', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openLinear(page);
+  await uploadLinear(page, 'four.gb', genbank(['R1', 'R2', 'R3', 'R4']));
+  await expect.poll(() => linearState(page)).toHaveLength(4);
+  await openRecords(page);
+  await (await drawCheckbox(page, 'R1')).uncheck();
+  // The plan issue of the pair R3 → R4 (Upload under Collinear blocks), raised before the unit search.
+  const reason = await evaluateWithRetainedPromise(page, async () => {
+    const app = window.__GBDRAW_APP__;
+    await app.setLinearRecordLayoutEnabled(true);
+    app.linearSeqs.forEach((seq, index) => app.setLinearRecordRow(seq.uid, index + 1));
+    await app.setLinearComparisonGlobalAction('losat');
+    app.setLinearComparisonLosatMode('blastp');
+    app.setLinearComparisonLosatpMode('collinear');
+    const [losatEdgeKey, uploadEdgeKey] = app.linearComparisonResolution.edges.map((edge) => edge.edgeKey);
+    app.setLinearComparisonGapAction(losatEdgeKey, 'losat');
+    app.setLinearComparisonGapAction(uploadEdgeKey, 'upload');
+    await app.runAnalysis();
+    return app.errorLog?.context?.reason;
+  });
+  expect(reason).toBe('SELECTED_PAIRS_NEED_PAIRWISE');
+  await expect(page.getByRole('alert', { name: 'Generation Error' })).toContainText('Pair: #3 to #4. ');
+});
+
 test('an upload with 25 records opens its list; search, sort, bulk OFF, and the D-06 question', async ({ page, browser }) => {
   test.setTimeout(300_000);
   await openLinear(page);
@@ -171,7 +230,8 @@ test('an upload with 25 records opens its list; search, sort, bulk OFF, and the 
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('[data-record-list-count]')).toHaveText('25 of 25 records drawn');
   const rowIds = () => dialog.locator('[data-record-list-row]').evaluateAll((inputs) => inputs.map(
-    (input) => input.closest('li').querySelector('span[title]').getAttribute('title')
+    // The record ID the row's checkbox labels (whole in its text; the house tooltip shows it while it is cut).
+    (input) => input.labels[0].querySelector('[data-cut-text]').textContent.trim()
   ));
 
   await dialog.getByRole('combobox', { name: 'Sort', exact: true }).selectOption('id-asc');
@@ -363,6 +423,19 @@ test('Circular draws the ON records in the canvas and as separate diagrams', asy
   const card = await page.evaluate(async () => (await import('./js/state.js')).state.activeDrawing().circularSources[0].uid);
   expect((await lastRequest(page)).records.map((entry) => entry.recordKey)).toEqual([`${card}:2`, `${card}:4`]);
   expect(await drawnRecordIds(page)).toEqual([['C2', 'C4']]);
+  // OV-4371: a warning of the shown Result names its record as the Record Order row does ("#4 (C4)"), not by its
+  // place among the drawn records (Python's request index 1).
+  const warnOn = (recordIndex, recordId) => page.evaluate(async ([index, id]) => {
+    const { state } = await import('./js/state.js');
+    const [result] = window.__GBDRAW_APP__.currentResults();
+    state.annotationWarnings.value = [{
+      code: 'feature_selector_unmatched', setId: 'regions', annotationId: 'row-1', recordIndex: index, recordId: id,
+      missingCount: 1, message: 'no feature matches gene=MISSING', resultIndex: 0, resultName: result.name
+    }];
+  }, [recordIndex, recordId]);
+  const notice = page.getByTestId('annotation-resolution-notice').locator('p').nth(1);
+  await warnOn(1, 'C4');
+  await expect(notice).toHaveText('regions/row-1 · record #4 (C4): no feature matches gene=MISSING');
 
   await page.locator('[data-record-list-open="circular"]').click();
   await list.locator('[data-record-list-row$=":2"]').uncheck();
@@ -371,6 +444,8 @@ test('Circular draws the ON records in the canvas and as separate diagrams', asy
   await generateAndWaitForResult(page);
   // All records stays separate diagrams with one ON record (PD-OI-044).
   expect(await drawnRecordIds(page)).toEqual([['C4']]);
+  await warnOn(0, 'C4');
+  await expect(notice).toHaveText('regions/row-1 · record #4 (C4): no feature matches gene=MISSING');
 });
 
 // Review F1: a record's OFF state belongs to the file it was read from.
@@ -434,11 +509,9 @@ test('a Legend rename waits while its record is OFF, also across a source replac
   expect(rows.map(({ caption }) => caption)).not.toContain('tRNA');
 });
 
-// The Auto note of Label Font Size in the sidebar, and the label font sizes
-// each Result draws.
-const labelFontNote = (page) => page.locator(
-  '.auto-value-field:has(> input[aria-label="Label Font Size"]) > .auto-value-placeholder'
-);
+// The Auto note of Label Font Size in the sidebar (the field's hint), and the
+// label font sizes each Result draws.
+const labelFontField = (page) => page.locator('input[aria-label="Label Font Size"]');
 const drawnLabelFontSizes = (page) => page.evaluate(() => window.__GBDRAW_APP__.currentResults().map((result) => {
   const svg = new DOMParser().parseFromString(String(result.content || ''), 'image/svg+xml');
   return [...new Set([...svg.querySelectorAll('text[data-label-feature-id]')]
@@ -469,12 +542,12 @@ test('the Circular Auto notes and slot estimates show the sizes Generate draws f
   };
 
   // One canvas of both records: every record takes the long sizes.
-  await expect(labelFontNote(page)).toHaveText('8 px (auto)');
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', '8 px (auto)');
   expect(await featureWidthNote()).toBe('≈ 18.5 px (estimate)');
 
   // The long record OFF: the canvas draws the short record alone.
   await setLongRecordDrawn(false);
-  await expect(labelFontNote(page)).toHaveText('14 px (auto)');
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', '14 px (auto)');
   expect(await featureWidthNote()).toBe('≈ 37 px (estimate)');
   await generateAndWaitForResult(page);
   expect(await drawnLabelFontSizes(page)).toEqual([[14]]);
@@ -483,12 +556,12 @@ test('the Circular Auto notes and slot estimates show the sizes Generate draws f
   // Separate diagrams of both records: each takes the sizes of its own length.
   await setLongRecordDrawn(true);
   await page.evaluate(() => { window.__GBDRAW_APP__.form.multi_record_canvas = false; });
-  await expect(labelFontNote(page)).toHaveText('Auto (by genome size)');
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', 'by length (auto)');
   await generateAndWaitForResult(page);
   expect(await drawnLabelFontSizes(page)).toEqual([[14], [8]]);
 
   await page.evaluate(() => { window.__GBDRAW_APP__.form.multi_record_canvas = true; });
-  await expect(labelFontNote(page)).toHaveText('8 px (auto)');
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', '8 px (auto)');
   await generateAndWaitForResult(page);
   expect(await drawnLabelFontSizes(page)).toEqual([[8]]);
 });
@@ -511,7 +584,7 @@ test('a Circular record cropped to a region shows the sizes Generate draws for t
     const index = app.adv.circular_track_slots.findIndex((slot) => slot.renderer === 'features');
     return app.circularTrackSlotGeometryAutoText(app.adv.circular_track_slots[index], index, 'width');
   });
-  await expect(labelFontNote(page)).toHaveText('14 px (auto)');
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', '14 px (auto)');
   expect(await featureWidthNote()).toBe('≈ 37 px (estimate)');
   await generateAndWaitForResult(page);
   expect(await drawnLabelFontSizes(page)).toEqual([[14]]);
@@ -528,12 +601,12 @@ test('the Linear Label Font Size note shows the size Generate draws for the labe
   await expect.poll(() => linearState(page)).toHaveLength(2);
 
   await page.evaluate(() => { window.__GBDRAW_APP__.form.show_labels_linear = 'first'; });
-  await expect(labelFontNote(page)).toHaveText('24 px (auto)');
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', '24 px (auto)');
   await generateAndWaitForResult(page);
   expect(await drawnLabelFontSizes(page)).toEqual([[24]]);
 
   await page.evaluate(() => { window.__GBDRAW_APP__.form.show_labels_linear = 'all'; });
-  await expect(labelFontNote(page)).toHaveText('5 px (auto)');
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', '5 px (auto)');
   await generateAndWaitForResult(page);
   expect(await drawnLabelFontSizes(page)).toEqual([[5]]);
 });

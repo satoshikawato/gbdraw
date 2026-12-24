@@ -7,7 +7,7 @@ import math
 from numbers import Integral, Real
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Callable, Literal, Mapping, Sequence, TypeAlias, cast
+from typing import Annotated, Any, Callable, Literal, Mapping, Sequence, TypeAlias, TypedDict, cast, get_type_hints
 
 from pandas import DataFrame
 
@@ -28,6 +28,15 @@ from gbdraw.analysis.collinearity import (
 from gbdraw.analysis.collinearity_units import (
     CollinearityUnitMode,
     normalize_collinearity_unit_mode,
+)
+from gbdraw.analysis.depth import (
+    DEFAULT_DEPTH_AGGREGATION,
+    DEPTH_AGGREGATIONS,
+    DEPTH_FILE_FORMATS,
+    DepthAggregation,
+    DepthFileFormat,
+    check_depth_range,
+    depth_file_format_of_names,
 )
 from gbdraw.analysis.feature_density import FeatureDensityTrack, unique_feature_density_tracks
 from gbdraw.analysis.conservation import (
@@ -52,17 +61,29 @@ from gbdraw.config.models.objects import (
     normalize_pairwise_match_style,
 )
 from gbdraw.config.modify import checked_config_overrides
-from gbdraw.exceptions import ValidationError
+from gbdraw.exceptions import ValidationError, stated_diagnostic
 from gbdraw.io.colors import current_palette_name
+from gbdraw.io.filenames import given_file_name, source_path_key
 from gbdraw.features.shapes import (
     normalize_feature_shape_overrides,
 )
 from gbdraw.layout.composition import LegendPlacement
+from gbdraw.layout.series_style import (
+    DEFAULT_SERIES_BASELINE,
+    DEFAULT_SERIES_STYLE,
+    DEPTH_UNIT,
+    SERIES_STYLES,
+    SeriesBaseline,
+    SeriesBound,
+    SeriesStyle,
+)
 from gbdraw.linear_comparison import LinearComparison
 from gbdraw.mode_profiles import (
     linear_wrap_default_overrides,
     ComparisonThresholds,
     DiagramMode,
+    OneCircleOmission,
+    OneCircleRefusedInput,
     get_mode_profile,
     resolve_mode_profile_overrides,
     validate_dinucleotide,
@@ -76,7 +97,8 @@ from gbdraw.tracks import (
     parse_linear_track_slots,
 )
 from gbdraw.annotations import AnnotationOptions
-from gbdraw.annotations.models import FeatureSelector, parse_feature_selector
+from gbdraw.annotations.models import FeatureSelector, ResolvedAnnotationBundle, parse_feature_selector
+from gbdraw.annotations.planning import annotation_sets_with_annotations
 
 
 # Paths not listed here are shared by both renderers.
@@ -173,7 +195,7 @@ class ColorOptions:
 
 
 _DepthTrackSource: TypeAlias = str | Path | DataFrame
-# The compatibility depth inputs, which ``depth_tracks`` replaces (``canonical_depth_tracks`` projects them onto it).
+# The compatibility depth inputs, which ``depth_tracks`` replaces (``depth_track_inputs`` projects them onto it).
 DEPTH_COMPATIBILITY_FIELDS: tuple[str, ...] = (
     "depth_table",
     "depth_file",
@@ -188,6 +210,18 @@ DEPTH_COMPATIBILITY_FIELDS: tuple[str, ...] = (
     "depth_track_small_tick_intervals",
     "depth_track_tick_font_sizes",
 )
+# The DepthTrackInput fields of how a series is read and drawn; each has a default that draws as a depth track
+# drew before it existed, and a request writes it only when it differs from that default.
+DEPTH_TRACK_SERIES_FIELDS: tuple[str, ...] = (
+    "format",
+    "agg",
+    "style",
+    "negative_color",
+    "baseline",
+    "min_value",
+    "max_value",
+    "unit",
+)
 # The DepthTrackInput fields that hold a finite number > 0 or None.
 DEPTH_TRACK_POSITIVE_FIELDS: tuple[str, ...] = (
     "height",
@@ -199,7 +233,25 @@ DEPTH_TRACK_POSITIVE_FIELDS: tuple[str, ...] = (
 
 @dataclass(frozen=True)
 class DepthTrackInput:
-    """Data and styling for one logical depth track in a typed request."""
+    """Data and styling for one logical depth track (a numeric series) in a typed request.
+
+    ``format`` is how its files are read as the caller stated it (``DEPTH_FILE_FORMATS``; ``auto`` reads a file
+    named ``.bed`` or ``.bed.gz`` as ``bed`` and tells the other forms apart by their columns; :attr:`read_format` is
+    the format the files are read in),
+    ``agg`` the value of a window (``DEPTH_AGGREGATIONS``), ``style`` how it draws (``SERIES_STYLES``),
+    ``negative_color`` the colour below its baseline (None: its colour), ``baseline`` the value it is drawn from
+    (``auto``, ``mean`` or a number), ``min_value``/``max_value`` its value range (a number or ``auto``; None: the
+    global depth range) and ``unit`` the text after each axis number (empty for none). Every default draws as a
+    depth track drew before these fields existed.
+
+    ``file_names`` gives, by path, the name a ``source`` file was given as, when that file is a copy named otherwise
+    (the request decoder passes them for a Session replay's or the Web's copies); a path it does not name is read by
+    its own name. The name rule of ``auto`` reads these names (:attr:`read_format`), and the track keeps them by
+    path: a copy made with ``dataclasses.replace`` that keeps a path reads that file by the same name (a region
+    drawing, a paste), so a copy's name never decides the format, while a new path is read by its own name; a writer
+    names each file by it (:meth:`file_name`). They are not part of the request and do not make two tracks compare
+    unequal.
+    """
 
     source: _DepthTrackSource | Sequence[_DepthTrackSource | None]
     label: str | None = None
@@ -208,6 +260,15 @@ class DepthTrackInput:
     large_tick_interval: float | None = None
     small_tick_interval: float | None = None
     tick_font_size: float | None = None
+    format: DepthFileFormat = "auto"
+    agg: DepthAggregation = DEFAULT_DEPTH_AGGREGATION
+    style: SeriesStyle = DEFAULT_SERIES_STYLE
+    negative_color: str | None = None
+    baseline: SeriesBaseline = DEFAULT_SERIES_BASELINE
+    min_value: SeriesBound = None
+    max_value: SeriesBound = None
+    unit: str = DEPTH_UNIT
+    file_names: Mapping[str, str] | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         source = self.source
@@ -244,7 +305,7 @@ class DepthTrackInput:
                 "of per-record sources."
             )
 
-        for field_name in ("label", "color"):
+        for field_name in ("label", "color", "negative_color"):
             value = getattr(self, field_name)
             if value is None:
                 continue
@@ -263,6 +324,137 @@ class DepthTrackInput:
                     field_name=f"DepthTrackInput.{field_name}",
                 ),
             )
+        self._check_series_settings()
+        given_by_key = checked_file_names(self.file_names, where="DepthTrackInput.file_names")
+        sources = self.source if isinstance(self.source, tuple) else (self.source,)
+        names = {
+            key: given_by_key.get(key, Path(item).name)
+            for item in sources if isinstance(item, (str, Path))
+            for key in (source_path_key(item),)
+        }
+        # Every surface makes the track with the names it has (D-36), and every copy of the track (dataclasses.replace)
+        # carries them by path, so read_format reads a kept file by the same name again (D-48) and a new file by its
+        # own (D-51). ``format`` stays as stated: a copy given a new file keeps no format an old name gave (D-52).
+        object.__setattr__(self, "file_names", names)
+
+    @property
+    def read_format(self) -> DepthFileFormat:
+        """The format this track's files are read in: the stated ``format``, or under ``auto`` the one the names its
+        files were given as state (``depth_file_format_of_names``, the one name rule, D-36). Every reader reads it; a
+        writer writes the stated ``format`` and each file under its name (:meth:`file_name`), which give it back."""
+
+        assert self.file_names is not None
+        return depth_file_format_of_names(self.format, self.file_names.values())
+
+    def file_name(self, path: str | Path) -> str:
+        """The name the ``source`` file ``path`` was given as, which its format was read from (D-51): a writer stores
+        the file under it, so the saved request reads as this track does."""
+
+        assert self.file_names is not None
+        return self.file_names[source_path_key(path)]
+
+    def _check_series_settings(self) -> None:
+        """Refuse a format, aggregate or style that is not one of its kind, a baseline or range bound that is not
+        a finite number (or its word), a range whose minimum is above its maximum, and a unit that is not text."""
+
+        _checked_word(self.format, DEPTH_FILE_FORMATS, "DepthTrackInput.format")
+        _checked_word(self.agg, DEPTH_AGGREGATIONS, "DepthTrackInput.agg")
+        _checked_word(self.style, SERIES_STYLES, "DepthTrackInput.style")
+        object.__setattr__(
+            self, "baseline", _finite_or_word(self.baseline, ("auto", "mean"), "DepthTrackInput.baseline")
+        )
+        for field_name in ("min_value", "max_value"):
+            bound = getattr(self, field_name)
+            if bound is not None:
+                object.__setattr__(self, field_name, _finite_or_word(bound, ("auto",), f"DepthTrackInput.{field_name}"))
+        if isinstance(self.min_value, float) and isinstance(self.max_value, float):
+            check_depth_range(self.min_value, self.max_value, log_scale=False, fields=("min_value", "max_value"))
+        if not isinstance(self.unit, str):
+            raise ValidationError("DepthTrackInput.unit must be a string (empty for no unit).")
+
+
+def checked_file_names(given: object, *, where: str) -> dict[str, str]:
+    """``given``, a ``file_names`` map (None: empty) of source path to the name that file was given as, by
+    :func:`source_path_key`; anything else is refused with a message naming ``where``.
+
+    A name is kept as given (a folder, a control character, spaces: D-72); an empty name, which names no file, and
+    two names for one file are refused here, where the map enters. A path the request does not read
+    names nothing."""
+
+    if given is None:
+        return {}
+    if not isinstance(given, Mapping) or not all(
+        isinstance(path, str) and isinstance(name, str) for path, name in given.items()
+    ):
+        raise ValidationError(f"{where} must map source paths to file names.", diagnostic=_invalid_input(where, "FIELDS"))
+    keyed: dict[str, str] = {}
+    for path, name in given.items():
+        if not name:
+            raise ValidationError(
+                f"{where}: the name of {path} must not be empty.", diagnostic=_invalid_input(where, "REQUIRED")
+            )
+        key = source_path_key(path)
+        if keyed.setdefault(key, name) != name:
+            raise ValidationError(
+                f"{where} gives {key} two names, {keyed[key]!r} and {name!r}.", diagnostic=_invalid_input(where, "FIELDS")
+            )
+    return keyed
+
+
+class DepthSeriesSettings(TypedDict, total=False):
+    """The series settings of a :class:`DepthTrackInput` that a surface was given; one left out is the input's
+    default, so the CLI and the beginner API hold no copy of it."""
+
+    format: DepthFileFormat
+    agg: DepthAggregation
+    style: SeriesStyle
+    negative_color: str
+    baseline: SeriesBaseline
+    min_value: SeriesBound
+    max_value: SeriesBound
+    unit: str
+
+
+def given_depth_series_settings(
+    *,
+    format: DepthFileFormat | None = None,
+    agg: DepthAggregation | None = None,
+    style: SeriesStyle | None = None,
+    negative_color: str | None = None,
+    baseline: SeriesBaseline | None = None,
+    min_value: SeriesBound = None,
+    max_value: SeriesBound = None,
+    unit: str | None = None,
+) -> DepthSeriesSettings:
+    """The settings that were given (not None), for ``DepthTrackInput(..., **settings)``."""
+
+    given = {
+        "format": format, "agg": agg, "style": style, "negative_color": negative_color, "baseline": baseline,
+        "min_value": min_value, "max_value": max_value, "unit": unit,
+    }
+    return cast(DepthSeriesSettings, {name: value for name, value in given.items() if value is not None})
+
+
+def _checked_word(value: object, words: Sequence[str], field_name: str) -> None:
+    if not isinstance(value, str) or value not in words:
+        raise ValidationError(
+            f"{field_name} must be one of: {', '.join(words)}; got {value!r}.",
+            diagnostic=_invalid_input(field_name, "CHOICE"),
+        )
+
+
+def _finite_or_word(value: object, words: Sequence[str], field_name: str) -> float | str:
+    """``value`` as one of ``words`` or a finite number (a float); anything else is refused."""
+
+    if isinstance(value, str) and value in words:
+        return value
+    if not isinstance(value, bool) and isinstance(value, Real) and math.isfinite(float(value)):
+        return float(value)
+    allowed = " or ".join(f'"{word}"' for word in words)
+    raise ValidationError(
+        f"{field_name} must be a finite number or {allowed}; got {value!r}.",
+        diagnostic=_invalid_input(field_name, "FINITE"),
+    )
 
 
 def _validate_track_configuration(
@@ -274,15 +466,24 @@ def _validate_track_configuration(
     slots_field_name: str,
     axis_field_name: str,
 ) -> int | None:
+    """Parse a mode's track slots and check its axis index against them.
+
+    Every refusal is a ``ValidationError`` with a diagnostic, whichever surface
+    built the options (Python API, Session replay, the Web Worker's request):
+    ``TRACK_INVALID``, except that a refusal whose cause already states a
+    diagnostic (the Dinucleotide check, an annotation number) keeps that one.
+    """
+
     if isinstance(values, (str, bytes)) or not isinstance(values, Sequence):
         if values is not None:
-            raise ValidationError(f"{slots_field_name} must be a sequence.")
+            raise ValidationError(f"{slots_field_name} must be a sequence.", diagnostic={"code": "TRACK_INVALID"})
         parsed_slots = None
     else:
         if not all(isinstance(value, (str, expected_type)) for value in values):
             raise ValidationError(
                 f"{slots_field_name} must contain strings or "
-                f"{expected_type.__name__} values."
+                f"{expected_type.__name__} values.",
+                diagnostic={"code": "TRACK_INVALID"},
             )
         parser: Callable[[Sequence[Any]], Sequence[Any]] = (
             parse_circular_track_slots
@@ -292,14 +493,22 @@ def _validate_track_configuration(
         try:
             parsed_slots = parser(values)
         except (TypeError, ValueError) as exc:
-            raise ValidationError(f"{slots_field_name}: {exc}") from exc
+            raise ValidationError(
+                f"{slots_field_name}: {exc}", diagnostic=stated_diagnostic(exc) or {"code": "TRACK_INVALID"}
+            ) from exc
 
     if axis_index is None:
         return None
     if isinstance(axis_index, bool) or not isinstance(axis_index, Integral):
-        raise ValidationError(f"{axis_field_name} must be an integer.")
+        raise ValidationError(
+            f"{axis_field_name} must be an integer.",
+            diagnostic={"code": "TRACK_INVALID", "reason": "INTEGER", "field": "axis"},
+        )
     if parsed_slots is None:
-        raise ValidationError(f"{axis_field_name} requires {slots_field_name}.")
+        raise ValidationError(
+            f"{axis_field_name} requires {slots_field_name}.",
+            diagnostic={"code": "TRACK_INVALID", "reason": "REQUIRED"},
+        )
     normalized_axis_index = int(axis_index)
     normalizer: Callable[[Sequence[Any], int], object] = (
         normalize_listed_circular_track_slots
@@ -309,7 +518,10 @@ def _validate_track_configuration(
     try:
         normalizer(parsed_slots, normalized_axis_index)
     except (TypeError, ValueError) as exc:
-        raise ValidationError(f"{axis_field_name}: {exc}") from exc
+        raise ValidationError(
+            f"{axis_field_name}: {exc}",
+            diagnostic=stated_diagnostic(exc) or {"code": "TRACK_INVALID", "field": "axis"},
+        ) from exc
     return normalized_axis_index
 
 
@@ -1239,6 +1451,35 @@ class _ModeDiagramOptions:
                 )
 
 
+CircularRecordOrder: TypeAlias = Literal["file", "length"]
+_CIRCULAR_RECORD_ORDERS: tuple[CircularRecordOrder, ...] = ("file", "length")
+
+
+@dataclass(frozen=True)
+class CircularRecordOrderOptions:
+    """How the records of one Circular figure (one circle or a Multi-Record Canvas) are ordered.
+
+    ``by="file"`` keeps the file order; ``by="length"`` draws the longest record first (its drawn length, so a
+    cropped record counts its crop), records of the same length in file order. The planner resolves it once into
+    the layout's ``multi_record_positions``; the planned request and its Session carry the positions, not this.
+    ``input_ordered`` says the input already gave the records their order (a records table's ``order`` column,
+    which the table reader consumes into the record order); the planner then refuses ``by="length"`` as it refuses
+    record positions or grid rows.
+    """
+
+    by: CircularRecordOrder = "file"
+    input_ordered: bool = False
+
+    def __post_init__(self) -> None:
+        if self.by not in _CIRCULAR_RECORD_ORDERS:
+            raise ValidationError(
+                f"record_order must be one of {', '.join(_CIRCULAR_RECORD_ORDERS)}.",
+                diagnostic={"code": "INPUT_INVALID"},
+            )
+        if not isinstance(self.input_ordered, bool):
+            raise ValidationError("record_order input_ordered must be a boolean.", diagnostic={"code": "INPUT_INVALID"})
+
+
 @dataclass(frozen=True)
 class CircularDiagramOptions(_ModeDiagramOptions):
     """Options accepted by a Circular typed request.
@@ -1251,7 +1492,9 @@ class CircularDiagramOptions(_ModeDiagramOptions):
     ``RecordDisplayOptions.start_coordinate``
     (:func:`gbdraw.api.record_planning.project_origin_feature_starts`). A
     record without the feature keeps its start. The planned request carries
-    the starts, not the option.
+    the starts, not the option. ``record_order`` orders the records of one
+    figure (:class:`CircularRecordOrderOptions`); the planned request carries
+    the record positions it resolves to.
     """
 
     tracks: CircularRequestTrackOptions | None = None
@@ -1272,9 +1515,14 @@ class CircularDiagramOptions(_ModeDiagramOptions):
     conservation_losat_gencodes: Sequence[int] | None = None
     conservation_search_results: Sequence[ConservationSearchResult] | None = None
     origin_feature: FeatureSelector | str | None = None
+    record_order: CircularRecordOrderOptions | None = None
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        if self.record_order is not None and not isinstance(self.record_order, CircularRecordOrderOptions):
+            raise ValidationError(
+                "record_order must be CircularRecordOrderOptions or None.", diagnostic={"code": "INPUT_INVALID"}
+            )
         if self.origin_feature is not None:
             if not isinstance(self.origin_feature, (FeatureSelector, str)):
                 raise ValidationError(
@@ -1457,7 +1705,7 @@ class CircularDiagramOptions(_ModeDiagramOptions):
             raise ValidationError(
                 "A Circular ring search takes one reference translation table "
                 f"(losat_search.record_gencodes); got {len(tuple(search.record_gencodes))}.",
-                diagnostic={"code": "COMPARISON_INPUT", "field": "record_gencodes"},
+                diagnostic={"code": "COMPARISON_INPUT", "field": "reference_gencode"},
             )
         if gencodes is not None and search.program != "tlosatx":
             raise ValidationError(
@@ -1790,6 +2038,151 @@ def resolve_circular_diagram_options(
     )
 
 
+# Each input of the options several records on one circle do not draw, by field: its kind and how
+# :func:`one_circle_omissions` names it, in this order ("each": every source it gives; "rings without a table": the
+# sequences of each ring that no table draws; None: a setting of those inputs, or the region annotations, which are
+# named by their resolved sets). :func:`drawn_on_one_circle` clears them all, :func:`without_depth_inputs` those of
+# depth. A depth, conservation or annotation field not here is a setting one circle keeps.
+_OneCircleNaming = Literal["each", "rings without a table"]
+
+
+class _OneCircleInputs(TypedDict, total=False):
+    """Each such field, annotated with (its kind, how it is named); set to None it clears the input, and mypy checks
+    in :func:`dataclasses.replace` that each field takes None."""
+
+    annotations: Annotated[None, ("regions", None)]
+    depth_tracks: Annotated[None, ("depth", "each")]
+    depth_table: Annotated[None, ("depth", "each")]
+    depth_file: Annotated[None, ("depth", "each")]
+    depth_tables: Annotated[None, ("depth", "each")]
+    depth_files: Annotated[None, ("depth", "each")]
+    depth_track_tables: Annotated[None, ("depth", "each")]
+    depth_track_files: Annotated[None, ("depth", "each")]
+    depth_track_labels: Annotated[None, ("depth", None)]
+    depth_track_colors: Annotated[None, ("depth", None)]
+    depth_track_large_tick_intervals: Annotated[None, ("depth", None)]
+    depth_track_small_tick_intervals: Annotated[None, ("depth", None)]
+    depth_track_tick_font_sizes: Annotated[None, ("depth", None)]
+    conservation_blast_files: Annotated[None, ("conservation", "each")]
+    conservation_dataframes: Annotated[None, ("conservation", "each")]
+    conservation_sequence_files: Annotated[None, ("conservation", "rings without a table")]
+    conservation_table_file: Annotated[None, ("conservation", "each")]
+    conservation_search_results: Annotated[None, ("conservation", "each")]
+    conservation_labels: Annotated[None, ("conservation", None)]
+    conservation_colors: Annotated[None, ("conservation", None)]
+    losat_search: Annotated[None, ("conservation", None)]
+    conservation_losat_gencodes: Annotated[None, ("conservation", None)]
+
+
+_ONE_CIRCLE_INPUT_FIELDS: Mapping[str, tuple[OneCircleRefusedInput, _OneCircleNaming | None]] = MappingProxyType({
+    name: hint.__metadata__[0] for name, hint in get_type_hints(_OneCircleInputs, include_extras=True).items()
+})
+
+
+def _cleared(kinds: frozenset[OneCircleRefusedInput]) -> _OneCircleInputs:
+    """The fields of ``_ONE_CIRCLE_INPUT_FIELDS`` of ``kinds``, each set to None, for :func:`dataclasses.replace`."""
+
+    cleared = {name: None for name, (kind, _naming) in _ONE_CIRCLE_INPUT_FIELDS.items() if kind in kinds}
+    return cast(_OneCircleInputs, cleared)
+
+
+def without_depth_inputs(options: CircularDiagramOptions) -> CircularDiagramOptions:
+    """``options`` without depth sources: a batch plan normalized them once, or one circle does not draw them."""
+
+    return replace(options, **_cleared(frozenset({"depth"})))
+
+
+# The slot renderer that draws each input several records on one circle do not draw (``ONE_CIRCLE_REFUSALS``).
+_ONE_CIRCLE_LEFT_OUT_RENDERERS: Mapping[str, OneCircleRefusedInput] = MappingProxyType({
+    "depth": "depth", "sequence_conservation": "conservation", "annotations": "regions",
+})
+
+
+def _one_circle_drawn_tracks(tracks: CircularRequestTrackOptions | None) -> CircularRequestTrackOptions | None:
+    """``tracks`` without the slots one circle does not draw, the Axis kept between the same slots."""
+
+    if tracks is None or tracks.circular_track_slots is None:
+        return tracks
+    given = list(tracks.circular_track_slots)
+    left_out = [
+        slot.renderer in _ONE_CIRCLE_LEFT_OUT_RENDERERS for slot in parse_circular_track_slots(given)
+    ]
+    if not any(left_out):
+        return tracks
+    axis = tracks.circular_track_axis_index
+    return replace(
+        tracks,
+        circular_track_slots=[slot for slot, out in zip(given, left_out, strict=True) if not out],
+        circular_track_axis_index=None if axis is None else axis - sum(left_out[:axis]),
+    )
+
+
+def drawn_on_one_circle(options: CircularDiagramOptions) -> CircularDiagramOptions:
+    """What several records on one circle draw of ``options``: no depth, conservation ring or region annotation, nor
+    the slots that would draw them. :func:`one_circle_omissions` names what this leaves out."""
+
+    return replace(
+        options,
+        **_cleared(frozenset({"depth", "conservation", "regions"})),
+        tracks=_one_circle_drawn_tracks(options.tracks),
+    )
+
+
+def _given_sources(given: object) -> list[object]:
+    """Each source ``given`` holds: a table or a file, every one of a list (of lists), a depth track's, and a search
+    result's name."""
+
+    if isinstance(given, DepthTrackInput):
+        return _given_sources(given.source)
+    if isinstance(given, ConservationSearchResult):
+        return [given.name]
+    if isinstance(given, Sequence) and not isinstance(given, (str, bytes, DataFrame)):
+        return [source for item in given for source in _given_sources(item)]
+    return [given]
+
+
+def _named_sources(sources: Sequence[object], table_noun: str, file_names: Mapping[str, str]) -> list[str]:
+    """The name of each source: the name a file was given as (:func:`given_file_name` of ``file_names``), or
+    ``"<table_noun> N"`` for the Nth table given in memory."""
+
+    names: list[str] = []
+    tables = 0
+    for source in sources:
+        if isinstance(source, DataFrame):
+            tables += 1
+            names.append(f"{table_noun} {tables}")
+        elif source is not None:
+            names.append(given_file_name(file_names, str(source)))
+    return names
+
+
+def one_circle_omissions(
+    options: CircularDiagramOptions,
+    annotations: ResolvedAnnotationBundle | None,
+    file_names: Mapping[str, str] | None = None,
+) -> tuple[OneCircleOmission, ...]:
+    """The inputs of ``options`` that several records on one circle do not draw (:func:`drawn_on_one_circle`): each
+    region annotation set of ``annotations`` that holds annotations, and each depth and conservation source, once,
+    in the order of ``_ONE_CIRCLE_INPUT_FIELDS``; a file is named by the name the request's ``file_names`` give it."""
+
+    # The Nth sequence list belongs to the Nth ring: a ring with a table is named by it alone.
+    rings_with_a_table = len(options.conservation_blast_files or ()) + len(options.conservation_dataframes or ())
+    sources: dict[OneCircleRefusedInput, list[object]] = {"depth": [], "conservation": []}
+    for name, (kind, naming) in _ONE_CIRCLE_INPUT_FIELDS.items():
+        given = getattr(options, name)
+        if naming == "rings without a table":
+            given = list(given or ())[rings_with_a_table:]
+        if naming is not None:
+            sources[kind].extend(_given_sources(given))
+    named: dict[tuple[OneCircleRefusedInput, str], None] = {}
+    for set_id in annotation_sets_with_annotations(annotations) if annotations is not None else ():
+        named[("regions", set_id)] = None
+    for kind, table_noun in (("depth", "depth table"), ("conservation", "conservation table")):
+        for source_name in _named_sources(sources[kind], table_noun, file_names or {}):
+            named[(kind, source_name)] = None
+    return tuple(OneCircleOmission(kind, name) for kind, name in named)
+
+
 def resolve_linear_diagram_options(
     options: LinearDiagramOptions,
 ) -> LinearDiagramOptions:
@@ -1812,6 +2205,8 @@ __all__ = [
     "CircularDiagramOptions",
     "CircularMultiRecordOptions",
     "CircularOutputOptions",
+    "CircularRecordOrder",
+    "CircularRecordOrderOptions",
     "CircularRequestTrackOptions",
     "CircularTrackOptions",
     "LinearMultiRecordOptions",

@@ -8,13 +8,16 @@
 // English text. Templates
 // reach it through `app.config.globalProperties` (app.js).
 import { renderErrorText } from './error-normalization.js';
-import { sentenceSeparator, tm } from './i18n.js';
+import { sentenceSeparator, tm, tmx } from './i18n.js';
 
-/** @import { ErrorTextPart } from './error-normalization.js' */
+/** @import { ErrorTextPart, PartText } from './error-normalization.js' */
+
+/** @type {PartText} */
+const shownText = (text, params, context) => (context === undefined ? tm(text, params) : tmx(context, text, params));
 
 /**
  * The shown text of error text parts.
  * @param {readonly ErrorTextPart[]} parts
  * @returns {string}
  */
-export const errorText = (parts) => renderErrorText(parts, tm, sentenceSeparator());
+export const errorText = (parts) => renderErrorText(parts, shownText, sentenceSeparator());

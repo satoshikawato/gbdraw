@@ -379,11 +379,13 @@ test('same-length adopted, alternate-encoded and new candidates decode/hash at m
   const alternate = { ...resources.alpha, data: 'Q U E =\n' };
   const table = adoptCurrentSessionResources({ differentId: alternate });
   const file = createSessionResourceFileView(table, 'differentId', { name: 'display.gb' });
-  const committed = adoptRuntimeCanonicalSession({ renderRequest: { schema: CANONICAL_REQUEST_SCHEMA, records: [] }, resources });
+  // Every file has one name: equal bytes share a resource only under one name (OV-4123), so all are candidates.
+  const committed = adoptRuntimeCanonicalSession({ renderRequest: { schema: CANONICAL_REQUEST_SCHEMA, records: [] }, resources,
+    webFiles: { resourceOriginalNames: { alpha: 'display.gb', beta: 'display.gb' } } });
   resetMetrics();
   const result = await buildSessionResources({
     circularSources: [{ uid: 'record-1', gb: file, gff: null, fasta: null }],
-    files: { c_depth: [file, new File(['AA'], 'other.txt'), new File(['CC'], 'new.txt')] }
+    files: { c_depth: [file, new File(['AA'], 'display.gb'), new File(['CC'], 'display.gb')] }
   }, committed);
   assert.equal(result.webFiles.bindings.circularSources[0].gb.resourceId, 'alpha');
   assert.equal(result.webFiles.bindings.c_depth[0].resourceId, 'alpha');

@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path, PureWindowsPath
-from typing import Literal, NamedTuple, Sequence, TypeAlias, cast
+from typing import Literal, Mapping, NamedTuple, Sequence, TypeAlias, cast
 
 from Bio.SeqRecord import SeqRecord
 
@@ -32,9 +32,25 @@ from .options import (
     CircularMultiRecordOptions,
     LinearDiagramOptions,
     LinearMultiRecordOptions,
+    checked_file_names,
     resolve_circular_diagram_options,
     resolve_linear_diagram_options,
 )
+
+
+def _request_file_names(request: DiagramRequest, where: str) -> None:
+    """Check and key the ``file_names`` of ``request`` (:func:`checked_file_names`).
+
+    A request's ``file_names`` give, by source path, the name a file of the request was given as when the path is a
+    copy named otherwise: the request decoder gives the name Web Load gives each file of a Session replay (or the
+    name the Web page gave a file the Worker staged), so a writer stores and matches every file of the request under
+    that name, never its copy's (OV-4124). A path it does not name was given as its own name. They are not part of
+    the request (not written, not compared); a copy of the request with ``dataclasses.replace`` keeps them, and a
+    new path is read by its own name. A depth track keeps its own files' names (:attr:`DepthTrackInput.file_names`),
+    which its format rule reads.
+    """
+
+    object.__setattr__(request, "file_names", checked_file_names(request.file_names, where=where))
 
 
 @dataclass(frozen=True)
@@ -854,8 +870,11 @@ class CircularDiagramRequest:
     record_options: RecordCollectionOptions = field(
         default_factory=RecordCollectionOptions
     )
+    # By source path, the name each file was given as (:func:`_request_file_names`).
+    file_names: Mapping[str, str] | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
+        _request_file_names(self, "CircularDiagramRequest.file_names")
         records = _circular_request_records(self.records)
         object.__setattr__(self, "records", records)
         object.__setattr__(
@@ -919,8 +938,11 @@ class CircularBatchRequest:
     record_options: RecordCollectionOptions = field(
         default_factory=RecordCollectionOptions
     )
+    # By source path, the name each file was given as (:func:`_request_file_names`).
+    file_names: Mapping[str, str] | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
+        _request_file_names(self, "CircularBatchRequest.file_names")
         records = _circular_request_records(self.records)
         object.__setattr__(self, "records", records)
         object.__setattr__(
@@ -1003,6 +1025,8 @@ class LinearDiagramRequest:
     record_options: RecordCollectionOptions = field(
         default_factory=RecordCollectionOptions
     )
+    # By source path, the name each file was given as (:func:`_request_file_names`).
+    file_names: Mapping[str, str] | None = field(default=None, compare=False, repr=False)
     _legacy_similarity_alignment: _LegacySimilarityAlignment | None = field(
         default=None,
         init=False,
@@ -1010,6 +1034,7 @@ class LinearDiagramRequest:
     )
 
     def __post_init__(self) -> None:
+        _request_file_names(self, "LinearDiagramRequest.file_names")
         records = _request_records(self.records)
         object.__setattr__(self, "records", records)
         if not isinstance(self.options, LinearDiagramOptions):

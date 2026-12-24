@@ -8,6 +8,8 @@ import {
   colorSwatchView,
   colorValueForMode,
   colorValueMode,
+  isTypeColorValue,
+  ruleFill,
   toNativeColorInputValue
 } from './utils/color-utils.js';
 
@@ -19,6 +21,7 @@ import { limitedList, moreLine } from './utils/limited-list.js';
 import { placeTooltip } from './utils/tooltip-placement.js';
 import { detectedTopologyNote } from './services/record-display-model.js';
 import { specificRuleHasQualifier } from './services/specific-color-rules.js';
+
 import { getLinearSourceDefaultDefinition, getLinearSourceDefaultSubtitle, resolveLinearRecordEffectiveDefinition } from './services/linear-sources.js';
 import { SETTINGS_SECTIONS, settingsEntriesOf, settingsEntryOf, settingsSectionElement, settingsScrollOwner, settingsShortText, settingsView } from './services/settings-sections.js';
 import { SETTING_NOTE_APPLIES, SETTING_NOTE_ONE_CIRCLE_CHANGE, settingApplicationNote, settingClassNote, settingClockLabel } from './services/setting-application.js';
@@ -43,6 +46,60 @@ const { h, ref, reactive, computed, inject, nextTick, watch, useId, onMounted, o
 /** @type {FocusScope[]} */
 const focusScopes = [];
 
+// A dialog taller than the window scrolls inside it (OV-4500). Focus a control
+// of the dialog `root` without moving the page, then scroll the dialog's own
+// scrolling boxes, inside their scroll padding (which keeps clear of the rows
+// that stick to their edges), until the control is in view, so Enter never acts
+// on a control the user cannot see.
+/** @param {HTMLElement} root @param {HTMLElement} target */
+const focusInDialog = (root, target) => {
+  target.focus({ preventScroll: true });
+  for (let box = target.parentElement; box && root.contains(box); box = box.parentElement) {
+    const style = getComputedStyle(box);
+    if (box.scrollHeight <= box.clientHeight || !/auto|scroll/.test(style.overflowY)) continue;
+    const view = box.getBoundingClientRect();
+    const shown = target.getBoundingClientRect();
+    const below = shown.bottom - (view.bottom - (parseFloat(style.scrollPaddingBottom) || 0));
+    const above = (view.top + (parseFloat(style.scrollPaddingTop) || 0)) - shown.top;
+    if (below > 0) box.scrollTop += below;
+    else if (above > 0) box.scrollTop -= above;
+  }
+};
+
+// A choice dialog's use marks the rows that stick to the panel's edges over its
+// padding, `data-dialog-sticky="top"` (its title) and `="bottom"` (its answer
+// row); they cover the text scrolling under them (OV-4500). The panel's scroll
+// padding on that side is the row's height, so a control that takes focus
+// (focusInDialog, Tab) and the lines Page Down brings in stop clear of it; a
+// side without a marked row keeps the panel's class value. A row's height
+// changes when its text wraps (the window's width, the UI language), and a
+// later question in the same dialog can swap its rows, so the panel is
+// measured again on both. Vue runs the panel's `mounted` before the one of
+// v-dialog-focus on its overlay, so the first focus sees the measured padding.
+/** @type {WeakMap<HTMLElement, ResizeObserver>} */
+const stickyRowObservers = new WeakMap();
+/** @param {HTMLElement} panel */
+const fitScrollPaddingToStickyRows = (panel) => {
+  for (const side of ['top', 'bottom']) {
+    const row = panel.querySelector(`[data-dialog-sticky="${side}"]`);
+    panel.style.setProperty(`scroll-padding-${side}`, row ? `${row.getBoundingClientRect().height}px` : '');
+  }
+};
+/** @param {HTMLElement} panel */
+const observeStickyRows = (panel) => {
+  const observer = stickyRowObservers.get(panel) || new ResizeObserver(() => fitScrollPaddingToStickyRows(panel));
+  stickyRowObservers.set(panel, observer);
+  observer.disconnect();
+  panel.querySelectorAll('[data-dialog-sticky]').forEach((row) => observer.observe(row));
+  fitScrollPaddingToStickyRows(panel);
+};
+const stickyScrollPadding = {
+  mounted: observeStickyRows,
+  updated: observeStickyRows,
+  /** @param {HTMLElement} panel */
+  unmounted: (panel) => stickyRowObservers.get(panel)?.disconnect()
+};
+
 // UI-02, UI-03: a dialog takes focus when it mounts (its element marked
 // data-dialog-initial-focus, else its first enabled button, else the dialog)
 // and, when it unmounts with focus inside it or lost, returns focus to the
@@ -61,7 +118,7 @@ export const dialogFocus = {
     const dialog = element.matches('[role="dialog"]') ? element : element.querySelector('[role="dialog"]');
     const target = element.querySelector('[data-dialog-initial-focus]')
       || dialog?.querySelector('button:not(:disabled)') || dialog;
-    if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+    if (target instanceof HTMLElement) focusInDialog(element, target);
     // A text field that starts with text has it selected, so typing replaces it.
     if (target instanceof HTMLInputElement) target.select();
   },
@@ -76,46 +133,6 @@ export const dialogFocus = {
     const active = document.activeElement;
     if (active && active !== document.body && !element.contains(active)) return;
     if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
-  }
-};
-
-// UI-02: a modal choice. The panel is the dialog, named by the heading and
-// described by the text that `labelledby` and `describedby` name. Escape and a
-// backdrop click emit `cancel`, which a use binds to its Cancel handler; a use
-// binds Tab to `trapDialogFocus`. While `busy` (a choice still applying), its
-// controls are disabled and it says so (D-12), or says `busyStatus` when a use
-// is busy with something else (the label fit dialog finishing a row, LP-D60). Focus stays in it: the panel
-// takes focus before the controls are disabled, so Escape still reaches the
-// dialog, and the first enabled control gets it back if the dialog stays open.
-export const ChoiceDialog = {
-  template: '#choice-dialog-template',
-  props: {
-    labelledby: { type: String, required: true },
-    describedby: { type: String, default: null },
-    busy: { type: Boolean, default: false },
-    busyStatus: { type: String, default: null },
-    // A wide panel, for a dialog that shows a table (Find in other files) instead of a few choices.
-    wide: { type: Boolean, default: false }
-  },
-  emits: ['cancel'],
-  /** @param {{ busy: boolean }} props */
-  setup(props) {
-    /** @type {{ value: HTMLElement | null }} */
-    const panel = ref(null);
-    const focusLost = () => !document.activeElement || document.activeElement === document.body;
-    watch(() => props.busy, async (/** @type {boolean} */ busy) => {
-      const element = panel.value;
-      if (!element) return;
-      if (busy) {
-        if (focusLost() || element.contains(document.activeElement)) element.focus({ preventScroll: true });
-        return;
-      }
-      await nextTick();
-      if (element.isConnected && (focusLost() || document.activeElement === element)) {
-        /** @type {HTMLElement | null} */ (element.querySelector('button:not(:disabled)'))?.focus({ preventScroll: true });
-      }
-    });
-    return { panel };
   }
 };
 
@@ -202,9 +219,9 @@ export const HelpTip = {
     // Centred on the icon, above it or below it (utils/tooltip-placement.js).
     const position = () => {
       if (!trigger.value) return;
-      Object.assign(style, placeTooltip(trigger.value.getBoundingClientRect(), tooltip.value ? tooltip.value.offsetHeight : 0, window.innerWidth));
+      Object.assign(style, placeTooltip(trigger.value.getBoundingClientRect(), tooltip.value, window.innerWidth));
     };
-    // Again once the tooltip is shown, with its height.
+    // Again once the tooltip is shown, with its size.
     watch(visible, (/** @type {boolean} */ open) => { if (open) { position(); void nextTick(position); } });
     // A touch tap also reports pointerenter; only a hovering pointer shows it.
     const onEnter = (/** @type {PointerEvent} */ event) => { hovered.value = event.pointerType !== 'touch'; };
@@ -614,16 +631,6 @@ export const SettingsSectionIndex = {
   }
 };
 
-export const AutoValueField = {
-  props: ['visible', 'text'],
-  template: `
-    <div class="auto-value-field">
-      <span v-if="visible" class="auto-value-placeholder truncate">{{ text }}</span>
-      <slot></slot>
-    </div>
-  `
-};
-
 /**
  * One item of an action menu. `live` announces a label that changes after the
  * action (Copied!, Copy failed); `tone: 'danger'` marks an item that removes work.
@@ -656,8 +663,9 @@ export const ActionMenu = {
     icon: { type: String, default: '' },
     title: { type: String, default: '' },
     ariaLabel: { type: String, default: '' },
-    // A class for the label, such as `truncate` where the label shrinks with an ellipsis.
-    labelClass: { type: String, default: '' },
+    // The label shrinks with an ellipsis (`truncate`), and the house tooltip (app/field-hint.js) shows it whole on
+    // pointer and on the summary's keyboard focus, so no title repeats it.
+    cutLabel: { type: Boolean, default: false },
     closeOnRun: { type: Boolean, default: false },
     /** @type {{ type: ArrayConstructor, default: () => (ActionMenuItem | ActionMenuSection)[] }} */
     items: { type: Array, default: () => [] }
@@ -715,8 +723,8 @@ export const ActionMenu = {
   },
   template: `
     <details ref="root" class="action-menu" data-nodrag="true" :aria-label="ariaLabel || null" @keydown="onKeydown">
-      <summary class="action-menu-toggle" :title="title || label" :aria-label="ariaLabel || null">
-        <i v-if="icon" :class="['ph', icon]" aria-hidden="true"></i><span :class="labelClass || null">{{ label }}</span>
+      <summary class="action-menu-toggle" :title="title || (cutLabel ? null : label)" :aria-label="ariaLabel || null">
+        <i v-if="icon" :class="['ph', icon]" aria-hidden="true"></i><span :class="cutLabel ? 'truncate' : null" :data-cut-text="cutLabel ? '' : null">{{ label }}</span>
         <i class="ph ph-caret-down action-menu-caret" aria-hidden="true"></i>
       </summary>
       <div class="action-menu-items">
@@ -815,25 +823,26 @@ export const ColorValueControl = {
     return { mode, pickerValue, updateMode, updateColor, controlAvailable };
   },
   template: `
-    <div class="grid grid-cols-[minmax(0,1fr)_2.25rem] gap-1 items-center">
-      <select
+    <div class="flex flex-wrap gap-1 items-center">
+      <span class="hint-width-field flex-grow"><span data-hint-width aria-hidden="true"></span><select
         :value="mode"
+        v-hint-width
         :disabled="!controlAvailable"
         @change="updateMode"
-        class="form-input form-input-compact min-w-0"
+        class="form-input form-input-compact"
         :aria-label="t('{name} mode', { name: ariaLabel || t('Color value') })"
         :aria-describedby="ariaDescribedby"
       >
         <option value="auto">{{ t('Auto') }}</option>
         <option v-if="allowNone" value="none">{{ t('None') }}</option>
         <option value="color">{{ t('Color') }}</option>
-      </select>
+      </select></span>
       <input
         type="color"
         v-committed-value="pickerValue"
         @input="updateColor"
         :disabled="!controlAvailable || mode !== 'color'"
-        class="h-8 w-full p-0 border rounded disabled:opacity-40"
+        class="h-8 w-9 shrink-0 p-0 border rounded disabled:opacity-40"
         :aria-label="ariaLabel || t('Color value')"
         :aria-describedby="ariaDescribedby"
       >
@@ -866,6 +875,8 @@ export const ColorValueControl = {
  *   Circular Add files zone)
  * @property {boolean} [parentStep] the parent's `update:modelValue` handler records the History step itself
  *   (the Circular Add files writer's "Add File"): the uploader opens none
+ * @property {string} [addOff] why no file can be chosen now, shown under the zone ('' or absent: files can be chosen); a
+ *   chosen file can still be removed (one circle, OV-4086)
  */
 
 /**
@@ -938,10 +949,20 @@ const startChosenFileWork = (props, chosen) => {
 // `inspectionFailed` is the slot's existing inspection status, passed by the
 // parent that shows its message (for example "No records were found"): a
 // selected file whose inspection failed is not shown as ready (UI-08).
+/**
+ * When a FileUploader takes a file: a choice, a Replace and a drop need no Session operation running and no `addOff`;
+ * Remove needs the first only.
+ * @param {FileUploaderProps} props
+ */
+const fileUploaderAvailability = (props) => {
+  const removeAvailable = computed(() => !state.sessionOperationAvailability());
+  return { removeAvailable, uploadAvailable: computed(() => removeAvailable.value && !props.addOff) };
+};
+
 export const FileUploader = {
   template: '#file-uploader-template',
   components: { HelpTip },
-  props: ['label', 'accept', 'modelValue', 'small', 'multiple', 'testId', 'afterChange', 'requestClear', 'importStep', 'inspectionFailed', 'fileKind', 'help', 'replace', 'drop', 'parentStep'],
+  props: ['label', 'accept', 'modelValue', 'small', 'multiple', 'testId', 'afterChange', 'requestClear', 'importStep', 'inspectionFailed', 'fileKind', 'help', 'replace', 'drop', 'parentStep', 'addOff'],
   emits: ['update:modelValue', 'clearRequest'],
   /**
    * @param {FileUploaderProps} props
@@ -950,7 +971,7 @@ export const FileUploader = {
   setup(props, { emit }) {
     const input = ref(null);
     const helpId = `file-help-${useId()}`;
-    const uploadAvailable = computed(() => !state.sessionOperationAvailability());
+    const { removeAvailable, uploadAvailable } = fileUploaderAvailability(props);
     const selectedFiles = computed(() => {
       if (Array.isArray(props.modelValue)) return props.modelValue.filter(Boolean);
       return props.modelValue ? [props.modelValue] : [];
@@ -1083,7 +1104,7 @@ export const FileUploader = {
       }
     };
     return {
-      input, root, zone, helpId, handleFile, chooseSessionFile, clearFile, hasSelection, selectedLabel, sessionFiles, uploadAvailable,
+      input, root, zone, helpId, handleFile, chooseSessionFile, clearFile, hasSelection, selectedLabel, sessionFiles, uploadAvailable, removeAvailable,
       dragging, dragOver, dropFiles, dropHintId
     };
   }
@@ -1103,41 +1124,45 @@ export const RunBlockedReason = {
 };
 
 /**
- * The lines a preview notice shows at most, its "and {count} more" line included (OV-3495: one LOSATP run of a
- * record against 60 contigs warned of 56 record pairs without a match, and the notice pushed the figure out of view).
+ * The lines a notice shows at most, its "and {count} more" line included (OV-3495: one LOSATP run of a record against
+ * 60 contigs warned of 56 record pairs without a match, and the notice pushed the figure out of view; OV-4420: a preset
+ * listed 78 color rules in the app notice).
  */
 export const NOTICE_LINE_LIMIT = 4;
 
-// The lines of a preview notice (OV-3495, OV-3562): the input summary's warnings, the skipped annotation rows, the
-// comparison rows placed by position. It shows the first lines through its default slot (`{ line }`) and "and
-// {count} more", which opens the rest in a box of its own height. The notice is an atomic live region: lines added
-// inside it read the whole notice again, so the box of the rest, which enters the accessibility tree when it opens,
-// is a region of its own with aria-live off. The summary stays in the notice's live region.
+// The lines of a notice (OV-3495, OV-3562, OV-4420): the preview's notices (the input summary's warnings, the skipped
+// annotation rows, the comparison rows placed by position) and the app notice's items. It shows the first lines
+// through its default slot (`{ line }`) and "and {count} more", which opens the rest in a box of its own height. With
+// `list`, the first lines and the rest are each a bulleted list, whose items the slot writes as `<li>`. The notice is
+// an atomic live region: lines added inside it read the whole notice again, so the box of the rest, which enters the
+// accessibility tree when it opens, is a region of its own with aria-live off. The summary stays in the notice's live
+// region.
 export const NoticeLines = {
-  props: { lines: { type: Array, required: true } },
-  /** @param {{ lines: readonly unknown[] }} props */
+  props: { lines: { type: Array, required: true }, list: { type: Boolean, default: false } },
+  /** @param {{ lines: readonly unknown[], list: boolean }} props */
   setup(props) {
-    const list = computed(() => limitedList(props.lines, NOTICE_LINE_LIMIT));
-    return { list, moreLine };
+    const parts = computed(() => limitedList(props.lines, NOTICE_LINE_LIMIT));
+    const group = computed(() => (props.list ? { tag: 'ul', class: 'mt-1 list-disc space-y-0.5 ps-4' } : { tag: 'div', class: '' }));
+    return { parts, group, moreLine };
   },
-  template: `<template v-for="(line, index) in list.shown" :key="index"><slot :line="line"></slot></template>
-<details v-if="list.rest.length" data-notice-lines-rest>
-  <summary class="cursor-pointer font-medium">{{ moreLine(list.rest.length) }}</summary>
-  <div class="max-h-40 overflow-y-auto" data-notice-lines-box aria-live="off"><template v-for="(line, index) in list.rest" :key="index"><slot :line="line"></slot></template></div>
+  template: `<component :is="group.tag" :class="group.class"><template v-for="(line, index) in parts.shown" :key="index"><slot :line="line"></slot></template></component>
+<details v-if="parts.rest.length" data-notice-lines-rest>
+  <summary class="cursor-pointer font-medium">{{ moreLine(parts.rest.length) }}</summary>
+  <component :is="group.tag" :class="['max-h-40 overflow-y-auto', group.class]" data-notice-lines-box aria-live="off"><template v-for="(line, index) in parts.rest" :key="index"><slot :line="line"></slot></template></component>
 </details>`
 };
 
 // A record's name in a narrow row: the name shrinks with an ellipsis and its
 // detail (the accession) never does, so records of one File stay distinct
-// (OV-436). The tooltip and the text hold the whole name.
+// (OV-436). The name is user content (`data-cut-text`): while it is cut, the
+// house tooltip shows it whole on pointer, and on keyboard focus of the row's
+// control that names `cutId` in its aria-describedby (app/field-hint.js).
 export const RecordName = {
-  props: { prefix: { type: String, default: '' }, name: { type: String, default: '' }, detail: { type: String, default: '' } },
-  /** @param {{ prefix: string, name: string, detail: string }} props */
-  setup(props) {
-    const title = computed(() => [props.prefix, [props.name, props.detail].filter(Boolean).join(' · ')].filter(Boolean).join(' '));
-    return { title };
+  props: {
+    prefix: { type: String, default: '' }, name: { type: String, default: '' }, detail: { type: String, default: '' },
+    cutId: { type: String, default: '' }
   },
-  template: `<span class="record-name" :title="title"><span v-if="prefix" class="record-name-part">{{ prefix + ' ' }}</span><span class="record-name-main truncate">{{ name }}</span><span v-if="detail" class="record-name-part" data-record-name-detail>{{ ' · ' + detail }}</span></span>`
+  template: `<span class="record-name"><span v-if="prefix" class="record-name-part">{{ prefix + ' ' }}</span><span :id="cutId || null" class="record-name-main truncate" data-cut-text>{{ name }}</span><span v-if="detail" class="record-name-part" data-record-name-detail>{{ ' · ' + detail }}</span></span>`
 };
 
 /**
@@ -1172,7 +1197,10 @@ export const RecordDisplayControl = {
     // The field shows the model's start once the change has settled (`v-committed-value`): a
     // rejected value goes back, and a cleared field shows the current start (OV-421).
     const setStart = (/** @type {Event & { target: HTMLInputElement }} */ event) => settleCommittedField(event.target, commitStart(event.target));
-    return { error, setStart, detectedTopologyNote, controlAvailable: computed(() => !state.sessionOperationAvailability()), draft: computed(() => props.controller.draftFor(props.row)),
+    // The ids of the record's name and place, which the topology checkbox names
+    // (`aria-describedby`), so its focus shows them whole when they are cut (app/field-hint.js).
+    const cutTextId = `record-display-${useId()}`;
+    return { error, setStart, detectedTopologyNote, cutTextId, controlAvailable: computed(() => !state.sessionOperationAvailability()), draft: computed(() => props.controller.draftFor(props.row)),
       surface: computed(() => props.controller.surfaceFor(props.row)) };
   }
 };
@@ -1221,6 +1249,58 @@ export const OperationError = {
   }
 };
 
+// UI-02: a modal choice. The panel is the dialog, named by the heading and
+// described by the text that `labelledby` and `describedby` name. The panel
+// stays inside the window and a taller one scrolls, with the focused control
+// in view (OV-4500). Escape and a backdrop click emit `cancel`, which a use
+// binds to its Cancel handler; a use binds Tab to `trapDialogFocus`. While
+// `busy` (a choice still applying), its controls are disabled and it says so
+// (D-12), or says `busyStatus` when a use is busy with something else (the
+// label fit dialog finishing a row, LP-D60). Focus stays in it: the panel
+// takes focus before the controls are disabled, so Escape still reaches the
+// dialog, and the first enabled control gets it back if the dialog stays open.
+// A use that stays open when its choice fails passes the error shown (`error`):
+// the dialog shows, under its choices, an error that came after it opened and
+// while no choice applies, the compact operation error (OV-4139). An error it
+// opened over belongs to something else and stays in the page's error card.
+export const ChoiceDialog = {
+  template: '#choice-dialog-template',
+  props: {
+    labelledby: { type: String, required: true },
+    describedby: { type: String, default: null },
+    busy: { type: Boolean, default: false },
+    busyStatus: { type: String, default: null },
+    // A wide panel, for a dialog that shows a table (Find in other files) instead of a few choices.
+    wide: { type: Boolean, default: false },
+    error: { type: null, default: null }
+  },
+  emits: ['cancel'],
+  components: { OperationError },
+  directives: { stickyScrollPadding },
+  /** @param {{ busy: boolean, error: unknown }} props */
+  setup(props) {
+    const openedOver = props.error;
+    const choiceError = computed(() => (props.error && props.error !== openedOver && !props.busy ? props.error : null));
+    /** @type {{ value: HTMLElement | null }} */
+    const panel = ref(null);
+    const focusLost = () => !document.activeElement || document.activeElement === document.body;
+    watch(() => props.busy, async (/** @type {boolean} */ busy) => {
+      const element = panel.value;
+      if (!element) return;
+      if (busy) {
+        if (focusLost() || element.contains(document.activeElement)) element.focus({ preventScroll: true });
+        return;
+      }
+      await nextTick();
+      if (element.isConnected && (focusLost() || document.activeElement === element)) {
+        const control = /** @type {HTMLElement | null} */ (element.querySelector('button:not(:disabled)'));
+        if (control) focusInDialog(element, control);
+      }
+    });
+    return { panel, choiceError };
+  }
+};
+
 // The read of a popup's sequence action (`SequenceReadState` of services/catalog-sequences.js, written by
 // app/sequence-reads.js): "Reading the sequence…" while Python reads, "No sequence available", or the failure with
 // Details, Copy diagnostics and Retry. One view for every popup and panel that reads sequences.
@@ -1233,14 +1313,21 @@ export const SequenceReadLine = {
 // The Specific color rules rows: a child of the root, so a root update that
 // leaves the rules unchanged renders no row (OV-251). The root keeps the
 // actions; a row emits them with the arguments it passed before.
+// A rule of the type color value (Reset fill color writes one) shows its
+// type's color in the swatch and a "Palette color" tag beside its caption;
+// picking a color in the swatch writes that color (`typeColors`: the
+// drawing's type colors, `currentColors`).
 export const SpecificRuleRows = {
   template: '#specific-rule-rows-template',
   components: { OperationError, HelpTip },
-  props: ['rules', 'featureKeys', 'available', 'patternText', 'patternDraft', 'fieldId'],
+  props: ['rules', 'featureKeys', 'available', 'patternText', 'patternDraft', 'fieldId', 'typeColors'],
   emits: ['set-field', 'move-up', 'move-down', 'remove', 'edit-pattern', 'retry-pattern', 'revert-pattern'],
   // OV-2435: a row without a qualifier shows the reason the Add form gives, by the same check.
-  setup() {
-    return { specificRuleHasQualifier };
+  /** @param {{ typeColors?: Readonly<Record<string, string>> | null }} props */
+  setup(props) {
+    /** @param {{ feat?: unknown, color?: unknown }} rule @returns {string} */
+    const ruleSwatch = (rule) => toNativeColorInputValue(ruleFill(rule.color, rule.feat, props.typeColors || {}));
+    return { specificRuleHasQualifier, ruleSwatch, followsTypeColor: (/** @type {{ color?: unknown }} */ rule) => isTypeColorValue(rule.color) };
   }
 };
 

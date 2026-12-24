@@ -105,6 +105,9 @@ _CONSTANTS: tuple[tuple[str, str, str], ...] = (
     ("LEGACY_PROTEIN_CANDIDATE_SCHEMA", "gbdraw.session_io", "LEGACY_PROTEIN_CANDIDATE_SCHEMA"),
     ("DEPTH_FILE_SCHEMA", "gbdraw.session_io", "DEPTH_FILE_SCHEMA"),
     ("DEPTH_FILE_ENCODING", "gbdraw.session_io", "DEPTH_FILE_ENCODING"),
+    # The names Load gives a stored file that holds none (`stored_file_name`).
+    ("DEPTH_FILE_DEFAULT_NAME", "gbdraw.session_io", "DEPTH_FILE_DEFAULT_NAME"),
+    ("STORED_FILE_DEFAULT_NAME", "gbdraw.session_io", "STORED_FILE_DEFAULT_NAME"),
     ("GALLERY_SESSION_DRAWN_DRAWINGS", "gbdraw.session_contract", "GALLERY_SESSION_DRAWN_DRAWINGS"),
     # The Session file's entries and its refusals (the twin's vectors pin the rest).
     ("SESSION_DOCUMENT_ENTRY", "gbdraw.session_container", "SESSION_DOCUMENT_ENTRY"),
@@ -121,6 +124,10 @@ _CONSTANTS: tuple[tuple[str, str, str], ...] = (
     # A "This feature only" color rule names a feature instance; the Source
     # recipe names the CLI record of its record key.
     ("FEATURE_INSTANCE_SEPARATOR", "gbdraw.features.ids", "FEATURE_INSTANCE_SEPARATOR"),
+    # The color of a color rule that draws its features in their type's color (Reset fill color writes it).
+    ("TYPE_COLOR_VALUE", "gbdraw.features.colors", "TYPE_COLOR_VALUE"),
+    # The color such a rule draws a type in when the palette has neither the type nor a `default`.
+    ("FALLBACK_TYPE_COLOR", "gbdraw.features.colors", "FALLBACK_TYPE_COLOR"),
     ("CLI_RECORD_KEY_PREFIX", "gbdraw.api.record_planning", "CLI_RECORD_KEY_PREFIX"),
     ("EXPANDED_RECORD_KEY_SEPARATOR", "gbdraw.api.requests", "EXPANDED_RECORD_KEY_SEPARATOR"),
     ("CONFIG_UNSET_NUMBER_SPELLINGS", "gbdraw.core.numeric", "UNSET_NUMBER_SPELLINGS"),
@@ -185,9 +192,14 @@ _CONSTANTS: tuple[tuple[str, str, str], ...] = (
     ("AUTOMATIC_ANNOTATION_LANE_SIDES", "gbdraw.annotations.planning", "AUTOMATIC_ANNOTATION_LANE_SIDES"),
     # Input summary warnings of an input drawn in full (OV-2954): no "not drawn" heading.
     ("INPUT_WARNINGS_OF_DRAWN_INPUT", "gbdraw.api.input_summary", "INPUT_WARNINGS_OF_DRAWN_INPUT"),
+    # The warning of an input one circle leaves out: the one-circle notice names those inputs (OV-4086).
+    ("ONE_CIRCLE_INPUT_NOT_DRAWN", "gbdraw.api.input_summary", "ONE_CIRCLE_INPUT_NOT_DRAWN"),
     # The genetic codes LOSAT reads, and how a refusal names them: Generate refuses any other before a search (OV-3326).
     ("LOSAT_GENETIC_CODES", "gbdraw.comparisons.losat_runtime", "LOSAT_GENETIC_CODES"),
     ("LOSAT_GENETIC_CODE_TEXT", "gbdraw.comparisons.losat_runtime", "LOSAT_GENETIC_CODE_TEXT"),
+    # The words a GC content or GC skew baseline takes besides a number, and the baseline when none is set.
+    ("SERIES_BASELINE_WORDS", "gbdraw.config.models.objects", "SERIES_BASELINE_WORDS"),
+    ("DEFAULT_SERIES_BASELINE", "gbdraw.config.models.objects", "DEFAULT_SERIES_BASELINE"),
 )
 # (Web name, Python module, function): values a Python function derives from
 # its owner, written in this order after the constants.
@@ -212,6 +224,13 @@ _DERIVED: tuple[tuple[str, str, str], ...] = (
     ("DRAFT_ANNOTATION_STYLE", "gbdraw.session_request_codec", "describe_draft_annotation_style"),
     # The command line of a protein comparison: the Source recipe writes each setting that differs from its default.
     ("PROTEIN_COMPARISON_FLAGS", "gbdraw.linear", "describe_protein_comparison_flags"),
+    # The option of each depth track series setting: the Source recipe writes a series' settings with them.
+    ("DEPTH_SERIES_FLAGS", "gbdraw.cli_utils.common", "describe_depth_series_flags"),
+    # The option of each GC content and GC skew config leaf a value option sets: the Source recipe writes the leaves
+    # of a request with them.
+    ("GC_SERIES_FLAGS", "gbdraw.cli_utils.common", "describe_gc_series_flags"),
+    # The numbers a GC content and a GC skew baseline may be: the Web's baseline number fields carry them.
+    ("SERIES_BASELINE_BOUNDS", "gbdraw.config.models.objects", "describe_series_baseline_bounds"),
 )
 # (Web name, Python module, dataclass, field): the values of a field typed as a
 # string Literal (typing.get_args, in the owner's order) and the field's
@@ -222,6 +241,8 @@ _LITERAL_FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("ORTHOGROUP_MEMBER_CONFIDENCE", "gbdraw.analysis.protein_colinearity", "OrthogroupMember", "confidence"),
     # How a depth or GC Percent axis is labelled (Web: the Numbered Ticks checkboxes).
     ("SCALAR_AXIS_LABELS", "gbdraw.config.models.objects", "ObjectsDepthConfig", "axis_labels"),
+    # How a GC content or GC skew track draws its values (Web: the GC Content Style and GC Skew Style menus).
+    ("SERIES_STYLES", "gbdraw.config.models.objects", "ObjectsGcContentConfig", "style"),
 )
 # (Web name, Python module, name): the regular expression a Python reader reads
 # a text with, as an ECMA-262 pattern that matches the same texts
@@ -455,16 +476,16 @@ def render_request_typedefs_module() -> str:
 
 
 def render_rule_synthesis_typedefs_module() -> str:
-    from gbdraw.web_support.rule_matching import describe_rule_helpers
+    from gbdraw.web_support.catalog_sequences import describe_catalog_rule_helpers
 
     return (
         "// @ts-check\n"
-        "// Generated by tools/generate_web_contracts.py from describe_rule_helpers()\n"
-        "// in gbdraw/web_support/rule_matching.py; do not edit manually.\n"
-        "// The diagram helpers `synthesizeColorRules` and `evaluateRules`: what they read\n"
+        "// Generated by tools/generate_web_contracts.py from describe_catalog_rule_helpers()\n"
+        "// in gbdraw/web_support/catalog_sequences.py; do not edit manually.\n"
+        "// The diagram helpers `synthesizeColorRules` and `evaluateCatalogRules`: what they read\n"
         "// and answer (not persisted).\n"
         "\n"
-        + _typedefs(describe_rule_helpers()["types"])
+        + _typedefs(describe_catalog_rule_helpers()["types"])
         + "export {};\n"
     )
 

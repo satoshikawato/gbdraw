@@ -1,6 +1,6 @@
 // @ts-check
 /** @import { DrawingState } from '../state.js' */
-/** @import { ChangeTrackLayout, ChangeTrackVisibility } from './track-slot-edits.js' */
+/** @import { ChangeTrackLayout, ChangeTrackVisibility, RowEditedStack } from './track-slot-edits.js' */
 import {
   DEPTH_FILES_CHANGE,
   activeDepthTrackIndices,
@@ -16,18 +16,19 @@ import {
 } from '../services/depth-track-state.js';
 import { resolveTrackSlotSkewColorValue } from './track-slot-colors.js';
 import {
+  featuresReservedHeightPx,
   findTrackSlotGeometry,
   formatPxAuto,
   isManualSlotValue,
   normalizeOptionalText,
   overlayFollowsNote
 } from '../services/track-slot-display.js';
-import { featureSlotEdits, trackLayoutWithVisibility } from './track-slot-edits.js';
+import { featureSlotEdits, placingRowSetters, stackRowEdits, trackLayoutWithVisibility } from './track-slot-edits.js';
 import { draftDrawsDepth } from '../services/track-legend-rows.js';
 import { msg, t, tm } from '../utils/i18n.js';
 import { errorText } from '../utils/error-text.js';
 import { featureDensityTrackIds, nextFeatureDensitySlotTrack } from '../services/feature-density-tracks.js';
-import { OVERLAY_ANNOTATION_PARAMS, annotationSetForNewRow, annotationSetIdsOf, automaticAnnotationTrackSlots, axisIndexAfterReconcile, axisIndexAfterRowRemoval, axisIndexAfterRowsLeave, clampTrackAxisIndex, isUnsavedDefaultStack, nextCopyId, nextNumberedId, overlayAnnotationZ, paramsKeptOnRendererChange, parseOptionalPixel, placesTrackStack, prependMissingAnnotationTrackSlots, setOverlayAnnotationParam, trackAddBlockReason, validateCustomTrackPlan } from '../services/track-slot-validation.js';
+import { OVERLAY_ANNOTATION_PARAMS, annotationSetForNewRow, annotationSetIdsOf, automaticAnnotationTrackSlots, axisIndexAfterReconcile, axisIndexAfterRowRemoval, axisIndexAfterRowsLeave, buildsTrackStackFromSimpleControls, clampTrackAxisIndex, nextCopyId, nextNumberedId, overlayAnnotationZ, paramsKeptOnRendererChange, parseOptionalPixel, placesTrackStack, prependMissingAnnotationTrackSlots, setOverlayAnnotationParam, trackAddBlockReason, turnedOffTrackStack, validateCustomTrackPlan } from '../services/track-slot-validation.js';
 /** @import { OverlaySlotReference } from '../services/track-slot-validation.js' */
 
 import {
@@ -220,6 +221,12 @@ const replaceObjectContents = (target, source) => {
 const currentLinearAxisIndex = (drawing, slots) => (
   clampTrackAxisIndex(drawing.adv.linear_track_slots_axis_index, slots.length) ?? inferLinearTrackAxisIndexFromSlots(slots)
 );
+/** The Linear stack as an edit of its rows places it (`stackRowEdits`, OV-3926). @type {RowEditedStack} */
+const ROW_EDITED_STACK = {
+  key: 'linear',
+  readsAs: (drawing) => currentLinearAxisIndex(drawing, drawing.adv.linear_track_slots),
+  place: (drawing, placed) => Object.assign(drawing.adv, placed)
+};
 
 // An edit of the stack pins the index it reads, which places the stack.
 /** @param {DrawingState} drawing @param {LinearSlotPlacementInput[]} slots */
@@ -369,6 +376,9 @@ export const createLinearTrackSlotEditor = ({
     const drawing = state.activeDrawing();
     return drawing.mode === 'linear' ? drawing : null;
   };
+  const { rowEdited: linearTrackRowEdited, rowGroupEvent: linearTrackRowGroupEvent } = stackRowEdits(
+    trackLayoutWithVisibility(changeTrackLayout, changeTrackVisibility), shownLinearDrawing, ROW_EDITED_STACK
+  );
 
   /** @param {OptionalLinearSlot} slot @param {unknown} [index] */
   const linearTrackSlotIssue = (slot, index = null) => {
@@ -536,13 +546,12 @@ export const createLinearTrackSlotEditor = ({
     if (sessionBusy) return sessionBusy;
     if (!slot || normalizeRenderer(slot.renderer) !== 'annotations') return;
     slot.params = cloneParams(slot.params);
-    if (value === null || value === undefined || value === '') {
-      delete slot.params[field];
-      return;
-    }
     const numeric = Number(value);
-    if (Number.isFinite(numeric) && numeric === defaultValue) delete slot.params[field];
-    else slot.params[field] = numeric;
+    if (value === null || value === undefined || value === '' || (Number.isFinite(numeric) && numeric === defaultValue)) {
+      delete slot.params[field];
+    } else {
+      slot.params[field] = numeric;
+    }
   };
 
   /** @param {OptionalLinearSlot} slot */
@@ -586,13 +595,17 @@ export const createLinearTrackSlotEditor = ({
     const drawing = state.activeDrawing();
     const sessionBusy = state.sessionOperationAvailability?.();
     if (sessionBusy) return sessionBusy;
-    drawing.adv.linear_track_slots_enabled = Boolean(enabled);
-    if (!drawing.adv.linear_track_slots_enabled) return;
-    const rows = drawing.adv.linear_track_slots;
-    // A stack no Session saved is built from the simple controls, with the feature density rows (OV-3174).
-    if (isUnsavedDefaultStack(rows, linearStacksNoSessionSaved(drawing.adv.nt, drawing.form.linear_track_layout))) return resetLinearTrackSlotsFromSimpleControls();
+    // Turned off, a stack the request drew stays placed about the index Generate placed it about (OV-3926).
+    if (!enabled) return void Object.assign(drawing.adv, turnedOffTrackStack(drawing.adv, 'linear',
+      linearTrackAxisIndexOf(drawing.adv.linear_track_slots, drawing.adv.linear_track_slots_axis_index)));
+    const rebuild = buildsTrackStackFromSimpleControls(drawing.adv, 'linear',
+      linearStacksNoSessionSaved(drawing.adv.nt, drawing.form.linear_track_layout));
+    drawing.adv.linear_track_slots_enabled = true;
+    // A stack nobody arranged is built from the simple controls (OV-3174, OV-3926).
+    if (rebuild) return resetLinearTrackSlotsFromSimpleControls();
     // The stack it turns on holds the rows of the Region Annotation sets it does not name (D-35).
-    drawing.adv.linear_track_slots_axis_index = prependMissingAnnotationTrackSlots(rows, axisIndexForCurrentLinearSlots(drawing, rows),
+    drawing.adv.linear_track_slots_axis_index = prependMissingAnnotationTrackSlots(drawing.adv.linear_track_slots,
+      axisIndexForCurrentLinearSlots(drawing, drawing.adv.linear_track_slots),
       drawing.annotationSets, 'linear', (added) => normalizeLinearTrackSlots(added, drawing.adv.nt, drawing.form.linear_track_layout));
   };
 
@@ -1137,8 +1150,7 @@ export const createLinearTrackSlotEditor = ({
     const renderer = normalizeRenderer(slot?.renderer);
     const configuredHeight = parsePositivePxNumber(slot?.height);
     let heightPx = configuredHeight ?? ESTIMATED_LINEAR_GC_HEIGHT_PX;
-    if (renderer === 'features') heightPx = 0;
-    else if (renderer === 'spacer') heightPx = configuredHeight ?? 0;
+    if (renderer === 'spacer') heightPx = configuredHeight ?? 0;
     else if (renderer === 'depth') {
       heightPx = parsePositivePxNumber(drawing.adv.depth_height) ?? ESTIMATED_LINEAR_DEPTH_HEIGHT_PX;
     } else if (renderer === 'dinucleotide_content' || renderer === 'dinucleotide_skew') {
@@ -1159,24 +1171,34 @@ export const createLinearTrackSlotEditor = ({
     slot?.enabled !== false ? resolvedLinearSlotGeometry(slot?.id) : null
   );
 
-  // The row index is part of the shared template call; Linear geometry is
-  // found by slot ID alone.
+  // The text of a row's height or spacing as the drawing resolves it (or its estimate), also while the field holds a
+  // value: the field's hidden width copy measures it (`v-hint-width`), so typing a value does not move the row. The
+  // row index is part of the shared template call; Linear geometry is found by slot ID alone.
   /** @param {OptionalLinearSlot} slot @param {unknown} _slotIndex @param {string} field */
-  const linearTrackSlotGeometryAutoText = (slot, _slotIndex, field) => {
+  const linearTrackSlotGeometryValueText = (slot, _slotIndex, field) => {
     const drawing = shownLinearDrawing();
-    if (drawing === null || isManualSlotValue(linearSlotManualValue(drawing, slot, field))) return '';
+    if (drawing === null) return '';
     const resolved = linearResolvedSlotGeometry(slot);
     const follows = !resolved && field === 'height' ? overlayFollowsNote(slot) : '';
     if (follows) return follows;
+    // Only a features slot's height varies by record; its spacing is the configured clearance.
+    const variesByRecord = field === 'height' && normalizeRenderer(slot?.renderer) === 'features';
     const geometry = resolved || estimateLinearSlotGeometry(drawing, slot);
-    const value = field === 'height'
-      ? geometry.heightPx
-      : (field === 'spacing' ? geometry.spacingAfterPx : null);
-    const variesByRecord = normalizeRenderer(slot?.renderer) === 'features';
+    const value = variesByRecord
+      ? featuresReservedHeightPx(resolved)
+      : (field === 'height' ? geometry.heightPx : (field === 'spacing' ? geometry.spacingAfterPx : null));
     const autoText = formatPxAuto(value, { variesByRecord });
     if (variesByRecord) return autoText || t('record-specific (auto)');
-    if (field === 'height' || field === 'spacing') return autoText;
-    return '';
+    return field === 'height' || field === 'spacing' ? autoText : '';
+  };
+
+  // The automatic value an empty height or spacing field shows over itself; none while it holds a value.
+  /** @param {OptionalLinearSlot} slot @param {unknown} slotIndex @param {string} field */
+  const linearTrackSlotGeometryAutoText = (slot, slotIndex, field) => {
+    const drawing = shownLinearDrawing();
+    return drawing === null || isManualSlotValue(linearSlotManualValue(drawing, slot, field))
+      ? ''
+      : linearTrackSlotGeometryValueText(slot, slotIndex, field);
   };
 
   /** @param {OptionalLinearSlot} slot @param {string} field */
@@ -1270,7 +1292,6 @@ export const createLinearTrackSlotEditor = ({
       addLinearTrackSlot,
       duplicateLinearTrackSlot,
       removeLinearTrackSlot,
-      setLinearTrackSlotEnabled,
       moveLinearTrackSlot,
       moveLinearTrackSlotAbove,
       moveLinearTrackSlotBelow,
@@ -1278,6 +1299,18 @@ export const createLinearTrackSlotEditor = ({
       updateLinearTrackSlotRenderer,
       updateLinearTrackSlotPlacement
     }),
+    linearTrackRowGroupEvent,
+    ...placingRowSetters(linearTrackRowEdited, {
+      ...featureSlotEdits(trackLayoutWithVisibility(changeTrackLayout, changeTrackVisibility), { setLinearTrackSlotEnabled }),
+      clearLinearTrackSlotSkewColor
+    }),
+    setLinearAnnotationMarkSelected,
+    setLinearAnnotationCoverAnchor,
+    setLinearOverlayAnnotationParam,
+    setLinearTrackSlotHeight,
+    setLinearTrackSlotSkewColor,
+    setLinearAnnotationLaneGap: (/** @type {OptionalLinearSlot} */ slot, /** @type {unknown} */ value) => setLinearAnnotationNumber(slot, 'lane_gap_px', value, 3),
+    setLinearAnnotationPadding: (/** @type {OptionalLinearSlot} */ slot, /** @type {unknown} */ value) => setLinearAnnotationNumber(slot, 'padding_px', value, 2),
     canAddLinearTrackRenderer,
     linearTrackAddBlockReason,
     canDuplicateLinearTrackSlot,
@@ -1291,23 +1324,16 @@ export const createLinearTrackSlotEditor = ({
     linearAnnotationAnchorIsKnown,
     annotationTrackMarkOptions: ANNOTATION_MARK_OPTIONS,
     linearAnnotationMarkSelected,
-    setLinearAnnotationMarkSelected,
     linearAnnotationLaneGapValue: (/** @type {OptionalLinearSlot} */ slot) => linearAnnotationNumberValue(slot, 'lane_gap_px', 3),
-    setLinearAnnotationLaneGap: (/** @type {OptionalLinearSlot} */ slot, /** @type {unknown} */ value) => setLinearAnnotationNumber(slot, 'lane_gap_px', value, 3),
     linearAnnotationPaddingValue: (/** @type {OptionalLinearSlot} */ slot) => linearAnnotationNumberValue(slot, 'padding_px', 2),
-    setLinearAnnotationPadding: (/** @type {OptionalLinearSlot} */ slot, /** @type {unknown} */ value) => setLinearAnnotationNumber(slot, 'padding_px', value, 2),
     linearAnnotationCoverAnchor,
-    setLinearAnnotationCoverAnchor,
-    setLinearOverlayAnnotationParam,
     linearTrackSlotHeightValue,
     linearTrackSlotGeometryAutoText,
+    linearTrackSlotGeometryValueText,
     linearTrackSlotGeometryHasManual,
     linearTrackSlotGeometryUnitSuffix,
-    setLinearTrackSlotHeight,
     linearTrackSlotHasSkewColorOverride,
     linearTrackSlotSkewColorValue,
-    setLinearTrackSlotSkewColor,
-    clearLinearTrackSlotSkewColor,
     syncLinearDepthSlotHeightsFromDepthTracks,
     linearTrackSlots: () => {
       const drawing = shownLinearDrawing();

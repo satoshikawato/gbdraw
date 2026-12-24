@@ -345,9 +345,10 @@ export const tm = (text, params) => substitute(lookup(text, text), params);
  * lists its keys, which the catalog check reads.
  * @param {string} context
  * @param {string} text
+ * @param {TranslationParams} [params]
  * @returns {string}
  */
-export const tmx = (context, text) => lookup(context + CONTEXT_SEPARATOR + text, text);
+export const tmx = (context, text, params) => substitute(lookup(context + CONTEXT_SEPARATOR + text, text), params);
 
 /**
  * What separates two sentences shown one after the other in the shown locale:

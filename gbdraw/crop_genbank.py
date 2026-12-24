@@ -9,9 +9,10 @@ from Bio import SeqIO
 from Bio.SeqRecord import SeqRecord
 from Bio.SeqFeature import (
     SeqFeature, FeatureLocation, CompoundLocation,
-    BeforePosition, AfterPosition, ExactPosition
+    BeforePosition, AfterPosition, ExactPosition, Location
 )
 from gbdraw.core.numeric import argparse_integer
+from gbdraw.core.sequence import FivePrimeCut, cds_qualifiers_after_five_prime_cut
 from gbdraw.core.record_metadata import (
     location_over_origin,
     _copy_source_feature_identity,
@@ -117,6 +118,22 @@ def _crop_and_shift_location(loc_before, loc_current, loc_next, crop_start_0, cr
         strand=loc_current.strand,
     )
 
+def five_prime_cut(location: Location, start_0: int, end_0: int, *, record_length: int | None) -> FivePrimeCut | None:
+    """How a crop to ``start_0``..``end_0`` cuts ``location`` (its parts in biological order); ``None`` when it keeps
+    none of its parts. With ``record_length``, a part past the record's end that fits it is read as the span over its
+    origin it is (``location_over_origin``), as the crop places it."""
+
+    if record_length is not None:
+        location = location_over_origin(location, record_length)
+    parts = location.parts
+    kept = tuple(n for n, part in enumerate(parts) if _part_in_window(part, start_0, end_0))
+    if not kept:
+        return None
+    first = parts[kept[0]]
+    cut = int(first.end) - end_0 if first.strand == -1 else start_0 - int(first.start)
+    return FivePrimeCut(location, sum(len(part) for part in parts[:kept[0]]) + max(0, cut), kept)
+
+
 def crop_and_shift_features(
     original_features,
     start_0,
@@ -144,48 +161,26 @@ def crop_and_shift_features(
         else _source_indexes
     )
     for old_feature in original_features:
-
-        old_loc = (
-            location_over_origin(old_feature.location, record_length)
-            if record_length is not None else old_feature.location
-        )
-        if not (old_loc.start < end_0 and old_loc.end > start_0):
+        found = five_prime_cut(old_feature.location, start_0, end_0, record_length=record_length)
+        if found is None:
             continue
-
-        new_location = None
-
-        if isinstance(old_loc, CompoundLocation):
-            new_parts = []
-            num_parts = len(old_loc.parts)
-            for n in range(num_parts):
-                part = old_loc.parts[n]
-
-                if not _part_in_window(part, start_0, end_0):
-                    continue
-
-                part_before = old_loc.parts[n - 1] if n > 0 else None
-                part_next = old_loc.parts[n + 1] if n < (num_parts - 1) else None
-
-                new_part = _crop_and_shift_location(part_before, part, part_next, start_0, end_0)
-                new_parts.append(new_part)
-
-            if not new_parts:
-                continue
-
-            if len(new_parts) == 1:
-                new_location = new_parts[0]
-            else:
-                new_location = CompoundLocation(new_parts, operator=old_loc.operator)
-
-        else:
-            part_before = None
-            part_next = None
-            new_location = _crop_and_shift_location(part_before, old_loc, part_next, start_0, end_0)
-
+        parts = found.location.parts
+        new_parts = [
+            _crop_and_shift_location(
+                parts[n - 1] if n > 0 else None, parts[n], parts[n + 1] if n + 1 < len(parts) else None, start_0, end_0,
+            )
+            for n in found.kept_parts
+        ]
+        new_location = (
+            new_parts[0] if len(new_parts) == 1 else CompoundLocation(new_parts, operator=getattr(found.location, "operator", "join"))
+        )
+        qualifiers = old_feature.qualifiers
+        if old_feature.type == "CDS":
+            qualifiers = cds_qualifiers_after_five_prime_cut(qualifiers, found)
         new_feature = SeqFeature(
             location=new_location,
             type=old_feature.type,
-            qualifiers=old_feature.qualifiers,
+            qualifiers=qualifiers,
             id=old_feature.id
         )
         _copy_source_feature_identity(

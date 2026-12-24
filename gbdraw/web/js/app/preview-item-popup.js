@@ -1,5 +1,5 @@
 // @ts-check
-/** @import { DrawingState, LinearSeq, WebState } from '../state.js' */
+/** @import { DefaultColorChange, DrawingState, LinearSeq, WebState } from '../state.js' */
 /** @import { LegendRow } from '../services/drawing/paint.js' */
 /** @import { DrawnTrack } from '../services/track-legend-rows.js' */
 /** @import { SettingApplicationId } from '../services/setting-application.js' */
@@ -89,10 +89,9 @@ import { msg, numberText, t, tn, tm, tx } from '../utils/i18n.js';
  *   The number of features whose legend entry is `caption`.
  * @property {(entry: LegendRow) => DrawnTrack['kind'] | null} readLegendTrackKind
  *   The kind of the track whose row this is in the displayed Result (`trackLegendRows`); null: a feature row.
- * @property {(entry: LegendRow) => string | null} readLegendRowDefaultColorType
- *   The type whose default color draws the row and its Color sets (OV-1281), once the matches are ready.
- * @property {(type: string) => string | null} readUserDefaultColor
- *   The user default color of a feature type, or null when the user set none.
+ * @property {(entry: LegendRow) => readonly DefaultColorChange[]} readLegendRowDefaultColorChanges
+ *   The default colors the row's Color sets, one per type whose default color draws the row (OV-1281), once the
+ *   matches are ready.
  * @property {() => { records?: readonly RequestRecordLike[] } | null} getCommittedRequest
  *   The request of the displayed Result.
  * @property {() => { records?: readonly AlignmentDecisionLike[] } | null} readAlignmentInspector
@@ -146,33 +145,33 @@ const TRACK_ROW_COLOR_SOURCE = msg('Changes the legend swatch only.');
 
 /**
  * OIC-029: what the Legend item choice of the scope dialog and the Legend popup's Color do to a type's default
- * color. The one owner of that line; `DefaultColorScopeLine` draws it.
+ * color, one line per type they set. The one owner of that line; `DefaultColorScopeLine` draws it.
  * @typedef {{ kind: 'sets' | 'replaces', type: string, color: string | null }} DefaultColorScopeLine
- * @param {string | null | undefined} type
- * @param {string | null | undefined} replacedColor the user default color of `type`, if the user set one
- * @returns {DefaultColorScopeLine | null}
+ * @param {DefaultColorChange} change
+ * @returns {DefaultColorScopeLine}
  */
-export const defaultColorScopeLine = (type, replacedColor) => (
-  type ? { kind: replacedColor ? 'replaces' : 'sets', type, color: replacedColor || null } : null
+export const defaultColorScopeLine = ({ type, replacedColor }) => (
+  { kind: replacedColor ? 'replaces' : 'sets', type, color: replacedColor || null }
 );
 
 /**
  * The legend-entry popup view.
  * @param {{ entry: LegendRow, name: string, index: number, color: string, rules: readonly ColorRuleLike[],
  *   featureCount: number | null, featureTypes: ReadonlySet<string>, trackKind: DrawnTrack['kind'] | null,
- *   defaultColorType: string | null, replacedDefaultColor: string | null, pickerFallback: string }} input
+ *   defaultColorChanges: readonly DefaultColorChange[], pickerFallback: string }} input
  *   `name`: the name the Legend draws. `trackKind`: the kind of the track whose row it is; null: a feature row.
  *   `pickerFallback`: where the Color input starts on a row of color none.
  */
 const buildLegendEntryView = ({
-  entry, name, index, color, rules, featureCount, featureTypes, trackKind, defaultColorType, replacedDefaultColor, pickerFallback
+  entry, name, index, color, rules, featureCount, featureTypes, trackKind, defaultColorChanges, pickerFallback
 }) => {
   const key = rowKey(entry);
   const ruleLines = trackKind ? [] : rules.map(colorRuleText);
-  const defaultColorLine = trackKind || ruleLines.length ? null : defaultColorScopeLine(defaultColorType, replacedDefaultColor);
-  // OV-1336: the OIC-029 line, once shown, says where the color comes from by itself; the caption gives way.
+  // OV-4213: a default color the Color sets is said beside the rule lines of the row's rules it revises too.
+  const defaultColorLines = trackKind ? [] : defaultColorChanges.map(defaultColorScopeLine);
+  // OV-1336: the OIC-029 lines, once shown, say where the color comes from by themselves; the caption gives way.
   // One rule line says where the color comes from by itself too; several get their count.
-  const colorSource = defaultColorLine
+  const colorSource = defaultColorLines.length
     ? null
     : trackKind
       ? tm(TRACK_ROW_COLOR_SOURCE)
@@ -196,7 +195,7 @@ const buildLegendEntryView = ({
         ? t('Counting features…')
         : tn(featureCount, '{count} feature', '{count} features', { count: numberText(featureCount) }),
     colorSource,
-    defaultColorLine,
+    defaultColorLines,
     ruleLines
   };
 };
@@ -360,25 +359,26 @@ const CIRCULAR_EDIT_HINTS = {
 /**
  * What a Legend row's popup says about its color and features.
  * @typedef {{ trackKind: DrawnTrack['kind'] | null, rules: readonly ColorRuleLike[], featureCount: number | null,
- *   defaultColorType: string | null, replacedDefaultColor: string | null }} LegendRowFacts
+ *   defaultColorChanges: readonly DefaultColorChange[] }} LegendRowFacts
  */
 
 /**
  * The rules, feature count and default color behind a Legend row; a track row has none to read.
  * @param {Pick<PreviewItemPopupOptions, 'readLegendTrackKind' | 'readLegendRowRules' | 'countLegendCaptionFeatures'
- *   | 'readLegendRowDefaultColorType' | 'readUserDefaultColor'>} ports
+ *   | 'readLegendRowDefaultColorChanges'>} ports
  * @param {LegendRow} entry @param {boolean} matchesReady
  * @returns {LegendRowFacts}
  */
 const legendRowFacts = (ports, entry, matchesReady) => {
   const trackKind = ports.readLegendTrackKind(entry);
   /** @type {LegendRowFacts} */
-  const facts = { trackKind, rules: [], featureCount: null, defaultColorType: null, replacedDefaultColor: null };
+  const facts = { trackKind, rules: [], featureCount: null, defaultColorChanges: [] };
   if (trackKind) return facts;
   try {
     facts.rules = ports.readLegendRowRules(entry);
-    if (matchesReady) [facts.featureCount, facts.defaultColorType] = [ports.countLegendCaptionFeatures(rowKey(entry)), ports.readLegendRowDefaultColorType(entry)];
-    if (facts.defaultColorType) facts.replacedDefaultColor = ports.readUserDefaultColor(facts.defaultColorType);
+    if (matchesReady) {
+      [facts.featureCount, facts.defaultColorChanges] = [ports.countLegendCaptionFeatures(rowKey(entry)), ports.readLegendRowDefaultColorChanges(entry)];
+    }
   } catch {
     // The rule matches are still preparing: the popup shows the color alone.
   }
@@ -509,7 +509,7 @@ export const createPreviewItemPopup = (options) => {
       entry, name: readShownLegendName(rowKey(entry)), index, color: readLegendEntryColor(entry), ...facts, featureTypes,
       // OV-1386: a row of color none opens the Color input at its type's palette color, as the Palette pane does.
       pickerFallback: appliedFeatureColorOf(
-        { paletteDefinitions: state.paletteDefinitions, appliedPaletteName: state.appliedPaletteName }, facts.defaultColorType ?? undefined
+        { paletteDefinitions: state.paletteDefinitions, appliedPaletteName: state.appliedPaletteName }, facts.defaultColorChanges[0]?.type
       ) || '#cccccc'
     });
   };

@@ -8,7 +8,7 @@ import {
 import { uniqueOrthogroupMemberResolver } from '../../services/feature-identity.js';
 import { featureSequenceIdentity, featureSequenceKey } from '../../services/catalog-sequences.js';
 import { msg, t, tm } from '../../utils/i18n.js';
-/** @import { FeatureLike } from '../../services/feature-utils.js' */
+/** @import { FeatureLike, SearchMatchDetail } from '../../services/feature-utils.js' */
 /** @import { FeatureSequencesOf } from '../../services/diagram-worker-protocol.js' */
 
 /**
@@ -44,13 +44,6 @@ import { msg, t, tm } from '../../utils/i18n.js';
  * @property {string} value
  * @property {string} normalizedValue Empty for a sequence, which a pattern matches.
  * @property {string} alphabet
- */
-
-/**
- * @typedef {object} SearchMatchDetail
- * @property {string} label
- * @property {string} value
- * @property {string} match
  */
 
 /**
@@ -451,7 +444,8 @@ const getOrthogroupSearchItems = (feature, orthogroupsById) => {
  * @param {unknown} field
  * @param {unknown} qualifierKey
  * @param {{ popupMode?: unknown, orthogroupsById?: Map<string, SearchOrthogroup>,
- *   sequences?: FeatureSearchSequences | null }} [options]
+ *   sequences?: FeatureSearchSequences | null, recordLabels?: readonly string[] }} [options]
+ *   `recordLabels`: the name the Features list gives each drawn record, by `record_idx` (`featureRecordLabels`).
  * @returns {SearchItem[]}
  */
 const featureSearchItems = (
@@ -461,13 +455,17 @@ const featureSearchItems = (
   {
     popupMode = 'rich',
     orthogroupsById = new Map(),
-    sequences = null
+    sequences = null,
+    recordLabels = []
   } = {}
 ) => {
   /** @type {SearchItem[]} */
   const items = [];
   const selectedField = normalizeFeatureSearchField(field, { popupMode });
   const qualifiers = getFeatureQualifiers(feature);
+  // A record is found by its ID and by the name the Features list gives it (OV-4400).
+  const recordIndex = feature?.record_idx;
+  const recordLabel = typeof recordIndex === 'number' ? recordLabels[recordIndex] : undefined;
 
   if (selectedField === 'label') return getLabelSearchItems(feature);
   if (selectedField === 'type') {
@@ -477,7 +475,7 @@ const featureSearchItems = (
   if (selectedField === 'record-id') {
     appendSearchItems(items, t('Record ID'), feature?.record_id);
     appendSearchItems(items, t('Record ID'), feature?.recordId);
-    appendSearchItems(items, t('Record ID'), feature?.displayRecordId);
+    appendSearchItems(items, t('Record ID'), recordLabel);
     return items;
   }
   if (selectedField === 'location') {
@@ -512,7 +510,7 @@ const featureSearchItems = (
   items.push(...getLabelSearchItems(feature));
   appendSearchItems(items, t('Record ID'), feature?.record_id);
   appendSearchItems(items, t('Record ID'), feature?.recordId);
-  appendSearchItems(items, t('Record ID'), feature?.displayRecordId);
+  appendSearchItems(items, t('Record ID'), recordLabel);
   appendSearchItems(items, t('Feature type'), feature?.type);
   appendSearchItems(items, t('Location'), formatFeatureLocation(feature));
   appendSearchItems(items, t('Strand'), feature?.strand);
@@ -607,9 +605,10 @@ const compileFeatureSearchMatcher = (query, useRegex) => {
 /**
  * @param {FeatureLike | null | undefined} feature @param {string} field @param {unknown} popupMode
  * @param {Map<string, SearchOrthogroup>} orthogroupsById @param {FeatureSearchSequences | null} sequences
+ * @param {readonly string[]} recordLabels
  */
-const preparedItemsForField = (feature, field, popupMode, orthogroupsById, sequences) => (
-  featureSearchItems(feature, field, '', { popupMode, orthogroupsById, sequences }).map(prepareSearchItem)
+const preparedItemsForField = (feature, field, popupMode, orthogroupsById, sequences, recordLabels) => (
+  featureSearchItems(feature, field, '', { popupMode, orthogroupsById, sequences, recordLabels }).map(prepareSearchItem)
 );
 
 /**
@@ -639,6 +638,7 @@ const preparedItemsForField = (feature, field, popupMode, orthogroupsById, seque
  * @property {string} [popupMode]
  * @property {SearchOrthogroup[]} [orthogroups]
  * @property {FeatureSearchSequences | null} [sequences] What Python read for the sequence fields, or null.
+ * @property {readonly string[]} [recordLabels] The name the Features list gives each drawn record, by `record_idx`.
  */
 
 /**
@@ -649,7 +649,8 @@ export const buildFeatureSearchIndex = ({
   features = [],
   popupMode = 'rich',
   orthogroups = [],
-  sequences = null
+  sequences = null,
+  recordLabels = []
 } = {}) => {
   const normalizedPopupMode = normalizeFeatureSearchPopupMode(popupMode);
   const orthogroupsById = buildOrthogroupMap(orthogroups);
@@ -688,11 +689,11 @@ export const buildFeatureSearchIndex = ({
     ['label', 'type', 'record-id', 'location', 'strand', 'orthogroup', 'nucleotide', 'amino-acid']
       .forEach((field) => {
         if (normalizedPopupMode === 'simple' && isRichFeatureSearchField(field)) return;
-        itemsByField.set(field, preparedItemsForField(feature, field, normalizedPopupMode, orthogroupsById, sequences));
+        itemsByField.set(field, preparedItemsForField(feature, field, normalizedPopupMode, orthogroupsById, sequences, recordLabels));
       });
     itemsByField.set('qualifier-key', qualifierKeys);
     itemsByField.set('qualifier-value', Array.from(qualifierValuesByKey.values()).flat());
-    itemsByField.set('all', preparedItemsForField(feature, 'all', normalizedPopupMode, orthogroupsById, null));
+    itemsByField.set('all', preparedItemsForField(feature, 'all', normalizedPopupMode, orthogroupsById, null, recordLabels));
 
     featureOrder.push(svgId);
     byId.set(svgId, { feature, itemsByField, qualifierValuesByKey });
@@ -743,6 +744,7 @@ const preparedFeatureSearchMatches = (document, matcher, field, qualifierKey) =>
  * @property {string} [popupMode]
  * @property {SearchOrthogroup[]} [orthogroups]
  * @property {FeatureSearchSequences | null} [sequences] What Python read for the sequence fields, or null.
+ * @property {readonly string[]} [recordLabels] The name the Features list gives each drawn record, by `record_idx`.
  * @property {FeatureSearchIndex | null} [searchIndex]
  * @property {string} [previousActiveId]
  */
@@ -760,6 +762,7 @@ export const runFeatureSearch = ({
   popupMode = 'rich',
   orthogroups = [],
   sequences = null,
+  recordLabels = [],
   searchIndex = null,
   previousActiveId = ''
 } = {}) => {
@@ -784,7 +787,7 @@ export const runFeatureSearch = ({
 
   const preparedIndex = searchIndex?.byId instanceof Map
     ? searchIndex
-    : buildFeatureSearchIndex({ features, popupMode: normalizedPopupMode, orthogroups, sequences });
+    : buildFeatureSearchIndex({ features, popupMode: normalizedPopupMode, orthogroups, sequences, recordLabels });
   /** @type {string[]} */
   const matches = [];
   /** @type {Record<string, SearchMatchDetail[]>} */

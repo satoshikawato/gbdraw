@@ -548,6 +548,29 @@ for (const mode of ['circular', 'linear']) {
   });
 }
 
+// R12 for the Annotation lane field of an annotation's style row (OV-4511): a
+// <label> shows its caption beside the field, as Line color does, and the
+// field's name is that caption. Its placeholder Auto is a value, not a name;
+// its help tip stays outside the <label> and describes the field, which a
+// Highlight disables.
+test('the Annotation lane field shows its caption and is named by it', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await loadMode(page, 'circular');
+  const style = page.locator('[data-annotation-style]').first();
+  // loadMode adds the annotation after it opens every <details>, so its style row is still folded.
+  if (!await style.evaluate((details) => details.open)) await style.locator(':scope > summary').click();
+  const field = style.getByRole('spinbutton', { name: 'Annotation lane', exact: true });
+  await expect(field).toBeVisible();
+  expect(await field.evaluate((input) => [...input.labels].map((label) => label.innerText.trim()))).toEqual(['Annotation lane']);
+  await expect(field).toHaveAttribute('placeholder', 'Auto');
+  await expect(field).toHaveAccessibleDescription(/^Collision-avoidance row for Line, Bracket, and Band\./);
+  await expect(style.locator('label .help-tip')).toHaveCount(0);
+  await style.getByRole('combobox', { name: 'Annotation mark', exact: true }).selectOption('highlight');
+  await expect(field).toBeDisabled();
+  await expect(field.locator('xpath=ancestor::label[1]')).toBeVisible();
+});
+
 // UI-12 (Owner decision 2026-10-07): Generate Diagram is the last stop of the
 // settings panel in Tab order, and the bar stays fixed at the bottom, in the
 // stacked settings, in the icon rail with a docked section, and in the rail alone.

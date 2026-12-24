@@ -37,7 +37,8 @@ import { reactive } from '../../utils/reactivity.js';
 /**
  * @typedef {object} PreviewFeatureSearchOptions
  * @property {Pick<WebState, 'activeDrawing' | 'canvasContainerRef' | 'canvasPan' | 'clickedFeature'
- *   | 'editableLabels' | 'extractedFeatures' | 'featureCatalog' | 'featureList' | 'featureListState' | 'orthogroups'
+ *   | 'editableLabels' | 'extractedFeatures' | 'featureCatalog' | 'featureList' | 'featureListState'
+ *   | 'featureRecordLabels' | 'orthogroups'
  *   | 'previewFeatureSearchActiveIndex' | 'previewFeatureSearchError' | 'previewFeatureSearchField'
  *   | 'previewFeatureSearchInput' | 'previewFeatureSearchMatchDetails' | 'previewFeatureSearchMatches'
  *   | 'previewFeatureSearchQualifierKey' | 'previewFeatureSearchQuery' | 'previewFeatureSearchRenderedCount'
@@ -227,7 +228,7 @@ export const createPreviewFeatureSearch = ({
   const getPopupMode = () => (state.richFeaturePopup.value === false ? 'simple' : 'rich');
   let refreshRequestId = 0;
   let appliedSearchField = normalizeFeatureSearchField(previewFeatureSearchField.value, { popupMode: getPopupMode() });
-  let appliedQualifierKey = String(previewFeatureSearchQualifierKey.value || '');
+  let appliedQualifierKey = previewFeatureSearchQualifierKey.value;
   let appliedUseRegex = Boolean(previewFeatureSearchUseRegex.value);
   /** @type {FeatureSearchIndex | null} */
   let searchIndex = null;
@@ -239,10 +240,10 @@ export const createPreviewFeatureSearch = ({
   const getSvg = () => resolvePreviewSvg(svgContainer.value);
   const getActiveMatchId = () => (
     previewFeatureSearchActiveIndex.value >= 0
-      ? String(previewFeatureSearchMatches.value?.[previewFeatureSearchActiveIndex.value] || '')
+      ? previewFeatureSearchMatches.value[previewFeatureSearchActiveIndex.value] || ''
       : ''
   );
-  const queryIsActive = () => Boolean(String(previewFeatureSearchQuery.value || '').trim()) && !previewFeatureSearchError.value;
+  const queryIsActive = () => Boolean(previewFeatureSearchQuery.value.trim()) && !previewFeatureSearchError.value;
   const invalidateSearchIndex = () => {
     searchIndex = null;
   };
@@ -285,7 +286,8 @@ export const createPreviewFeatureSearch = ({
         }),
         popupMode: getPopupMode(),
         orthogroups: resolveOrthogroups(),
-        sequences: searchSequences.current()
+        sequences: searchSequences.current(),
+        recordLabels: state.featureRecordLabels.value
       });
       recordStructuralMetric('featureSearchIndexBuildCount', 1, { phase: 'feature-search' });
     }
@@ -314,13 +316,13 @@ export const createPreviewFeatureSearch = ({
     previewFeatureSearchHasMatches.value && previewFeatureSearchActiveIndex.value >= 0
   ));
   const previewFeatureSearchCanSearch = computed(() => (
-    Boolean(String(previewFeatureSearchInput.value || '').trim()) ||
-    Boolean(String(previewFeatureSearchQuery.value || '').trim())
+    Boolean(previewFeatureSearchInput.value.trim()) ||
+    Boolean(previewFeatureSearchQuery.value.trim())
   ));
   const previewFeatureSearchStatusText = computed(() => {
     if (previewFeatureSearchError.value) return previewFeatureSearchError.value;
     // No count before a search; after one, the active match of all.
-    if (!String(previewFeatureSearchQuery.value || '').trim()) return '';
+    if (!previewFeatureSearchQuery.value.trim()) return '';
     if (searchSequences.statusText() !== null) return searchSequences.statusText();
     const total = previewFeatureSearchMatches.value.length;
     if (!total) return t('No matches');
@@ -331,7 +333,7 @@ export const createPreviewFeatureSearch = ({
   });
   const previewFeatureSearchActiveDetail = computed(() => {
     const activeId = getActiveMatchId();
-    const details = activeId ? previewFeatureSearchMatchDetails.value?.[activeId] || [] : [];
+    const details = activeId ? previewFeatureSearchMatchDetails.value[activeId] || [] : [];
     return formatSearchMatchLine(getActiveMatchFeature(), details);
   });
 
@@ -347,7 +349,7 @@ export const createPreviewFeatureSearch = ({
     const previousActiveId = preserveActive ? getActiveMatchId() : '';
     const svg = getSvg();
     // A search of a sequence field waits for the sequences Python reads, then runs again (D5).
-    if (!String(previewFeatureSearchQuery.value || '').trim() || !searchSequences.ready(normalizedField,
+    if (!previewFeatureSearchQuery.value.trim() || !searchSequences.ready(normalizedField,
       featureList.value.rows, scheduleRefreshSearch, { preserveActive, center })) {
       updateRenderedCount();
       previewFeatureSearchError.value = '';
@@ -422,9 +424,9 @@ export const createPreviewFeatureSearch = ({
       previewFeatureSearchField.value = normalizedField;
     }
     appliedSearchField = normalizedField;
-    appliedQualifierKey = String(previewFeatureSearchQualifierKey.value || '');
+    appliedQualifierKey = previewFeatureSearchQualifierKey.value;
     appliedUseRegex = Boolean(previewFeatureSearchUseRegex.value);
-    previewFeatureSearchQuery.value = String(previewFeatureSearchInput.value || '');
+    previewFeatureSearchQuery.value = previewFeatureSearchInput.value;
     scheduleRefreshSearch({ preserveActive: false });
   };
 
@@ -514,10 +516,10 @@ export const createPreviewFeatureSearch = ({
 
   /** @returns {SearchDraft} */
   const captureSearch = () => ({
-    input: String(previewFeatureSearchInput.value || ''),
-    query: String(previewFeatureSearchQuery.value || ''),
+    input: previewFeatureSearchInput.value,
+    query: previewFeatureSearchQuery.value,
     field: String(previewFeatureSearchField.value || 'all'),
-    qualifierKey: String(previewFeatureSearchQualifierKey.value || ''),
+    qualifierKey: previewFeatureSearchQualifierKey.value,
     useRegex: Boolean(previewFeatureSearchUseRegex.value),
     appliedField: appliedSearchField,
     appliedQualifierKey,
@@ -609,7 +611,9 @@ export const createPreviewFeatureSearch = ({
     () => Object.values(state.activeDrawing().featureOverrides || {}).map((row) => [row.recordKey, row.biologicalFeatureId, row.labelText]),
     () => state.activeDrawing().labelTextBulkOverrides,
     () => state.activeDrawing().orthogroupNameOverrides,
-    () => state.activeDrawing().orthogroupDescriptionOverrides
+    () => state.activeDrawing().orthogroupDescriptionOverrides,
+    // A record's name follows its card and the UI language (OV-4400).
+    state.featureRecordLabels
   ], reindexSearch, { deep: true });
 
   updateRenderedCount();

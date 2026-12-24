@@ -1025,7 +1025,7 @@ const captureFixture = (fixture, canonical = continuityCanonical(), keys = ['a']
 {
   const diagnostic = normalizeUserFacingError({ code: 'DECORATION_CONTINUITY', stage: 'result-admission',
     message: 'PRIVATE GENOME', context: { field: 'scale', reason: 'DECORATION_TARGET', inputOrdinal: 2, raw: 'PRIVATE GENOME' } });
-  assert.match(diagnostic.summary, /Reset Layout.*Result 2.*scale.*missing/);
+  assert.match(diagnostic.summary, /Reset Layout.*Result 2.*Field: Show Coordinate Scale.*missing/);
   assert.doesNotMatch(JSON.stringify(diagnostic), /PRIVATE GENOME/);
 }
 

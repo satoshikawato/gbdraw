@@ -562,7 +562,7 @@ test('a pair issue names its pair once in the list and marks the pair row', () =
   const projection = projectLinearComparisonUi({
     plan: { mode: 'selected', defaultSource: 'upload', edges: [createLinearComparisonEdge({ id: 'p', queryUid: 'a', subjectUid: 'b', source: 'upload' })] },
     resolution: {
-      edges: [{ id: 'p', edgeKey: 'a->b', queryIndex: 0, subjectIndex: 1, source: 'upload' }],
+      edges: [{ id: 'p', edgeKey: 'a->b', queryIndex: 0, subjectIndex: 1, queryCard: 0, subjectCard: 1, source: 'upload' }],
       errors: [{ code: 'missing-upload', edgeId: 'p', edgeKey: 'a->b', message: 'Every selected uploaded comparison requires an active BLAST TSV file.' }]
     },
     filters: linearDefaults
@@ -574,6 +574,15 @@ test('a pair issue names its pair once in the list and marks the pair row', () =
     [['Choose file', 'Choose file for #1 → #2']]);
 });
 
+// OV-4225: with the first card turned off, the issue names the pair by its cards' places among all cards, as the
+// card badges do (#2 and #3), not by their places among the drawn records.
+test('OV-4225: a pair issue names the cards by their badges when a card before them is off', () => {
+  const plan = { mode: 'selected', defaultSource: 'upload', edges: [createLinearComparisonEdge({ id: 'p', queryUid: 'b', subjectUid: 'c', source: 'upload' })] };
+  const projection = project(plan, { recordsOff: ['a'] });
+  assert.equal(projection.issues[0].text, '#2 → #3: No BLAST file.');
+  assert.deepEqual(projection.issues[0].actions.map(({ ariaLabel }) => ariaLabel), ['Choose file for #2 → #3']);
+});
+
 // OV-2782: the pair template ends the sentence with the locale's own mark; the
 // message inside it loses its full stop first, so the mark shows once (。 was
 // doubled, only a doubled ASCII period was collapsed).
@@ -581,7 +590,7 @@ test('OV-2782: a pair issue ends with one full stop in English and Japanese', as
   const issueOf = () => projectLinearComparisonUi({
     plan: { mode: 'selected', defaultSource: 'losat', edges: [createLinearComparisonEdge({ id: 'p', queryUid: 'a', subjectUid: 'b', source: 'losat' })] },
     resolution: {
-      edges: [{ id: 'p', edgeKey: 'a->b', queryIndex: 0, subjectIndex: 1, source: 'losat' }],
+      edges: [{ id: 'p', edgeKey: 'a->b', queryIndex: 0, subjectIndex: 1, queryCard: 0, subjectCard: 1, source: 'losat' }],
       errors: [{ code: 'self', edgeId: 'p', edgeKey: 'a->b', message: 'A pair compares a record with itself.' }]
     },
     filters: linearDefaults
@@ -600,8 +609,8 @@ test('the LOSATP-mode issue names the pairs set to Upload BLAST TSV', () => {
     plan: { mode: 'selected', defaultSource: 'losat', edges: [] },
     resolution: {
       edges: [
-        { id: 'p', edgeKey: 'a->b', queryIndex: 0, subjectIndex: 1, source: 'upload' },
-        { id: 'q', edgeKey: 'b->c', queryIndex: 1, subjectIndex: 2, source: 'losat' }
+        { id: 'p', edgeKey: 'a->b', queryIndex: 0, subjectIndex: 1, queryCard: 0, subjectCard: 1, source: 'upload' },
+        { id: 'q', edgeKey: 'b->c', queryIndex: 1, subjectIndex: 2, queryCard: 1, subjectCard: 2, source: 'losat' }
       ],
       errors: [
         { code: 'selected-losat-requires-pairwise', edgeId: '', edgeKey: '', message: 'unused' },
@@ -625,8 +634,8 @@ test('the LOSATP-mode issue of a Selected plan whose pairs all run LOSAT states 
     plan: { mode: 'selected', defaultSource: 'losat', edges: [] },
     resolution: {
       edges: [
-        { id: 'p', edgeKey: 'a->b', queryIndex: 0, subjectIndex: 1, source: 'losat' },
-        { id: 'q', edgeKey: 'b->c', queryIndex: 1, subjectIndex: 2, source: 'losat' }
+        { id: 'p', edgeKey: 'a->b', queryIndex: 0, subjectIndex: 1, queryCard: 0, subjectCard: 1, source: 'losat' },
+        { id: 'q', edgeKey: 'b->c', queryIndex: 1, subjectIndex: 2, queryCard: 1, subjectCard: 2, source: 'losat' }
       ],
       errors: [{ code: 'selected-losat-requires-pairwise', edgeId: '', edgeKey: '', message: 'unused' }]
     },

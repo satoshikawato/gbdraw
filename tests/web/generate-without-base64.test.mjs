@@ -210,12 +210,13 @@ test('Save reads no file-backed input whole: a committed request\'s inputs and s
   const tokens = [];
   const loaded = (id, text) => {
     const bytes = new TextEncoder().encode(text);
-    return backing.fileBackedDescriptor({ kind: 'genbank', name: `${id}.gb`, type: '', size: bytes.byteLength, lastModified: 0 },
+    return backing.fileBackedDescriptor({ kind: 'genbank', name: 'same.gb', type: '', size: bytes.byteLength, lastModified: 0 },
       async () => { reads.push(id); return bytes.slice(); },
       { size: bytes.byteLength, open: async () => { opened.push(id); return new Blob([bytes]).stream(); },
         token: async () => { tokens.push(id); return `token-${text}`; } });
   };
-  // Two inputs of one size (a Load's copies), in a request that is not adopted: a later drawing's request.
+  // Two inputs of one size and one name (a Load's copies), in a request that is not adopted: a later drawing's request.
+  // Files of other names never share a resource, so only these compare by token.
   const committed = { renderRequest: { ...request('a'), records: [
     { recordKey: 'r1', source: { kind: 'genbank', resourceId: 'a' }, presentation: { label: 'x' } },
     { recordKey: 'r2', source: { kind: 'genbank', resourceId: 'b' }, presentation: { label: 'y' } }

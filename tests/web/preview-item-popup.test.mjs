@@ -110,8 +110,8 @@ const createPopup = ({
     readLegendRowRules: () => rules,
     countLegendCaptionFeatures,
     readLegendTrackKind,
-    readLegendRowDefaultColorType: (entry) => defaultColorTypes[entry.originalCaption || entry.caption] ?? null,
-    readUserDefaultColor: (type) => userDefaultColors[type] ?? null,
+    readLegendRowDefaultColorChanges: (entry) => [defaultColorTypes[entry.originalCaption || entry.caption] ?? []].flat()
+      .map((type) => ({ type, replacedColor: userDefaultColors[type] ?? null })),
     getCommittedRequest: () => ({ records: requestRecords }),
     readCommittedRecordRows: () => recordRows,
     readAlignmentInspector: () => alignment && { records: [alignment] },
@@ -361,17 +361,16 @@ test('the legend-entry view names the rule behind the color and the feature coun
   assert.equal(byType.subtitle, 'Counting features…');
   assert.equal(byType.colorSource, 'Default color of tRNA features');
   // OV-1281 / OIC-029: once the matches are ready, the view carries the one line of what Color sets; the owner shapes it.
-  assert.deepEqual(defaultColorScopeLine('tRNA', null), { kind: 'sets', type: 'tRNA', color: null });
-  assert.deepEqual(defaultColorScopeLine('tRNA', '#112233'), { kind: 'replaces', type: 'tRNA', color: '#112233' });
-  assert.equal(defaultColorScopeLine(null, '#112233'), null);
+  assert.deepEqual(defaultColorScopeLine({ type: 'tRNA', replacedColor: null }), { kind: 'sets', type: 'tRNA', color: null });
+  assert.deepEqual(defaultColorScopeLine({ type: 'tRNA', replacedColor: '#112233' }), { kind: 'replaces', type: 'tRNA', color: '#112233' });
   const drawn = openView(createPopup({ defaultColorTypes: { tRNA: 'tRNA' } }), { kind: 'legend-entry', key: 'tRNA' });
   // OV-1336: once the line is shown it is the only text; the caption does not repeat it.
-  assert.deepEqual([drawn.colorSource, drawn.defaultColorLine], [null, { kind: 'sets', type: 'tRNA', color: null }]);
+  assert.deepEqual([drawn.colorSource, drawn.defaultColorLines], [null, [{ kind: 'sets', type: 'tRNA', color: null }]]);
   // N-2: a type that already has a user default color says it replaces it.
   assert.deepEqual(openView(createPopup({ defaultColorTypes: { tRNA: 'tRNA' }, userDefaultColors: { tRNA: '#112233' } }),
-    { kind: 'legend-entry', key: 'tRNA' }).defaultColorLine, { kind: 'replaces', type: 'tRNA', color: '#112233' });
+    { kind: 'legend-entry', key: 'tRNA' }).defaultColorLines, [{ kind: 'replaces', type: 'tRNA', color: '#112233' }]);
   const early = openView(createPopup({ defaultColorTypes: { tRNA: 'tRNA' } }), { kind: 'legend-entry', key: 'tRNA' }, false);
-  assert.deepEqual([early.colorSource, early.defaultColorLine], ['Default color of tRNA features', null],
+  assert.deepEqual([early.colorSource, early.defaultColorLines], ['Default color of tRNA features', []],
     'before the matches are ready the popup does not say what Color sets');
   const single = openView(createPopup({ entries: [{ caption: 'x', color: '#000000' }], featureTypes: [], featureCount: 1 }),
     { kind: 'legend-entry', key: 'x' });
@@ -381,6 +380,22 @@ test('the legend-entry view names the rule behind the color and the feature coun
 
 // OV-1466: a rule for any feature is one sentence, so a locale can write the
 // words for "any feature" where and how its sentence needs them.
+// OIC-029: the popup says each default color its Color sets, one line per type, beside the row's rule lines
+// (OV-4211: a row rRNA is merged into; OV-4213: a type row a rule shares).
+test('the legend-entry view names every default color its Color sets, beside the rule lines (OV-4211, OV-4213)', () => {
+  const merged = openView(createPopup({ defaultColorTypes: { tRNA: ['tRNA', 'rRNA'] }, userDefaultColors: { rRNA: '#e8b441' } }),
+    { kind: 'legend-entry', key: 'tRNA' });
+  assert.deepEqual([merged.colorSource, merged.defaultColorLines], [null, [
+    { kind: 'sets', type: 'tRNA', color: null }, { kind: 'replaces', type: 'rRNA', color: '#e8b441' }
+  ]]);
+  const shared = openView(createPopup({
+    defaultColorTypes: { tRNA: 'tRNA' }, userDefaultColors: { tRNA: '#aa0000' },
+    rules: [{ feat: 'CDS', qual: 'gene', val: '^ND1$', color: '#aa0000', cap: 'tRNA' }]
+  }), { kind: 'legend-entry', key: 'tRNA' });
+  assert.deepEqual([shared.colorSource, shared.defaultColorLines, shared.ruleLines],
+    [null, [{ kind: 'replaces', type: 'tRNA', color: '#aa0000' }], ['CDS where gene matches “^ND1$”']]);
+});
+
 // While the rule matches are still preparing, the popup keeps the rules it read and shows no count.
 test('the legend-entry view keeps its rules when the feature count is not ready', () => {
   const view = openView(createPopup({

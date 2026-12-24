@@ -27,6 +27,7 @@ from gbdraw.api.options import (
     CircularOutputOptions,
     CircularTrackOptions,
     ColorOptions,
+    DEPTH_COMPATIBILITY_FIELDS,
     LinearDiagramOptions,
     LinearOutputOptions,
     LinearTrackOptions,
@@ -600,7 +601,8 @@ def _capture_build(
         read.update(kwargs)
         return _FEATURE_INPUTS_READ
 
-    def fake_normalize_depth(_records, **kwargs):
+    def fake_normalize_depth(_records, given, **kwargs):
+        read.update({name: getattr(given, name, None) for name in ("depth_tracks", *DEPTH_COMPATIBILITY_FIELDS)})
         read.update(kwargs)
         return _DEPTH_SPECS_READ
 
@@ -752,12 +754,8 @@ def test_plural_depth_options_forward_with_mode_specific_shape(
         _mode_options(builder_name, **{field_name: value}),
     )
 
-    if builder_name == "circular":
-        singular_name = "depth_table" if field_name == "depth_tables" else "depth_file"
-        singular_value = expected[0]
-        _assert_forwarded_value(_forwarded(assembled, read, singular_name), singular_value)
-    else:
-        _assert_forwarded_value(_forwarded(assembled, read, assembler_name), expected)
+    # A one-record Circular diagram reads its one entry through the same projection (``depth_track_inputs``).
+    _assert_forwarded_value(_forwarded(assembled, read, assembler_name), expected)
 
 
 _CIRCULAR_ONLY_FORWARDING_CASES = [

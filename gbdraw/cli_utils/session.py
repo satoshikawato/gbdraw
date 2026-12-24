@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Mapping, Sequence, TypedDict, TypeVar
 
-from gbdraw.api.record_planning import CLI_RECORD_KEY_PREFIX
+from gbdraw.api.record_planning import cli_input_record_key
 from gbdraw.cli_utils.common import add_dpi_arg, add_font_file_args, png_dpi, register_font_files, setup_logging
 from gbdraw.config.models.root import read_stored_font_size
 from gbdraw.core.fonts import custom_font_families
@@ -1019,9 +1019,6 @@ class CliLinearSeqFiles(TypedDict):
     uid: str
     # The File card of the row: each --gbk value, or --gff/--fasta pair, is a card of its own (OV-3703).
     fileUid: str
-    # The key of the request records this row's input draws (the planner's ``record-<n>`` of a CLI input): the row's
-    # files bind to the resources those records read (OV-3708). The Session does not store it.
-    recordKey: str
     gb: SessionResourceFile | None
     gff: SessionResourceFile | None
     fasta: SessionResourceFile | None
@@ -1389,7 +1386,7 @@ def _set_circular_source_slot(files: CliSessionFiles, slot: str, entry: SessionR
     index = int(index_text)
     cards = files["circularSources"]
     while len(cards) <= index:
-        cards.append(CircularSourceCard(uid=f"{CLI_RECORD_KEY_PREFIX}{len(cards) + 1}", gb=None, gff=None, fasta=None))
+        cards.append(CircularSourceCard(uid=cli_input_record_key(len(cards)), gb=None, gff=None, fasta=None))
     card = cards[index]
     if suffix == ".gb":
         card["gb"] = entry
@@ -1412,7 +1409,6 @@ def _ensure_linear_seq(files: CliSessionFiles, index: int) -> None:
             {
                 "uid": f"cli-seq-{ordinal}",
                 "fileUid": f"cli-seq-{ordinal}",
-                "recordKey": f"{CLI_RECORD_KEY_PREFIX}{ordinal}",
                 "gb": None,
                 "gff": None,
                 "fasta": None,

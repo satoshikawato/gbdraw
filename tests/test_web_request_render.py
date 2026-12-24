@@ -736,6 +736,101 @@ def test_web_warning_metadata_reuses_one_resolution_and_one_load_per_source(
     )
 
 
+def test_a_linear_annotation_warning_counts_the_drawn_units_the_result_catalog_names(tmp_path) -> None:
+    """OV-4225, OV-4172: a Linear warning's ``recordIndex`` is the place of its unit among the drawn units, the list
+    the Result's catalog names in ``recordKeys``: the Web reads it there (``catalogUnitSides``) to name the record as
+    its card does. A record drawn in two windows before the warned record moves it to unit 3 of 2 request records."""
+
+    from gbdraw.annotations import AnnotationOptions, AnnotationSet, FeatureSpan, RegionAnnotation
+    from gbdraw.io.record_select import parse_record_selector
+    from gbdraw.io.regions import RecordWindow
+
+    first, warned = (
+        SeqRecord(Seq("ACGT" * 300), id=record_id, annotations={"molecule_type": "DNA", "topology": "linear"})
+        for record_id in ("WINDOWED", "WARNED")
+    )
+    request = LinearDiagramRequest(
+        records=(
+            RecordInput(
+                InMemoryRecordSource(first),
+                windows=(RecordWindow(1, 400), RecordWindow(600, 1000)),
+                record_key="windowed",
+            ),
+            RecordInput(InMemoryRecordSource(warned), record_key="warned"),
+        ),
+        options=LinearDiagramOptions(annotations=AnnotationOptions(sets=(AnnotationSet("s", (
+            RegionAnnotation("missing", FeatureSpan(parse_record_selector("WARNED"), ("gene=MISSING",))),
+        )),))),
+        output=RenderOutputRequest(output_prefix="unit-warning", formats=("interactive_svg",)),
+    )
+    document = drawing_view(_embedded_document(build_session_document(request)))
+    result = render_embedded_canonical_web_request(
+        document["renderRequest"], resources=document["resources"], workspace=tmp_path / "render",
+    )
+    [warning] = result["metadata"]["annotationWarnings"]
+    [item] = result["featureCatalog"]["items"]
+    assert item["recordKeys"] == ["windowed~w1", "windowed~w2", "warned"]
+    assert item["windowOf"] == {"windowed~w1": "windowed", "windowed~w2": "windowed"}
+    assert (warning["recordIndex"], warning["recordId"]) == (2, "WARNED")
+    assert item["recordKeys"][warning["recordIndex"]] == "warned"
+
+
+@pytest.mark.parametrize("grouping", ["batch", "grid"])
+def test_a_circular_annotation_warning_counts_the_records_of_the_request_across_results(grouping, tmp_path) -> None:
+    """OV-4371: a Circular warning's ``recordIndex`` is the place of its record among the records the request draws,
+    whatever the grouping; the Results' catalog items list those records in turn (separate diagrams: one each, in
+    Result order). The Web reads the record there (``requestRecordKeyOf`` in app/circular-record-panel.js)."""
+
+    from dataclasses import replace
+
+    from gbdraw.annotations import AnnotationOptions, AnnotationSet, FeatureSpan, RegionAnnotation
+    from gbdraw.api import CircularDiagramOptions, CircularMultiRecordOptions
+    from gbdraw.io.record_select import parse_record_selector
+
+    inputs = tuple(
+        RecordInput(
+            InMemoryRecordSource(
+                SeqRecord(Seq("ACGT" * 100), id=record_id, annotations={"molecule_type": "DNA", "topology": "circular"})
+            ),
+            record_key=f"key-{record_id}",
+        )
+        for record_id in ("A", "B", "C")
+    )
+    options = CircularDiagramOptions(annotations=AnnotationOptions(sets=(AnnotationSet("s", tuple(
+        RegionAnnotation(f"missing-{record_id}", FeatureSpan(parse_record_selector(record_id), ("gene=MISSING",)))
+        for record_id in ("B", "C")
+    )),)))
+    output = RenderOutputRequest(output_prefix="circular-warning", formats=("interactive_svg",))
+    request = (
+        CircularBatchRequest(
+            records=inputs, options=options,
+            outputs=tuple(replace(output, output_prefix=f"circular-warning-{i}") for i in range(3)),
+        )
+        if grouping == "batch"
+        else CircularDiagramRequest(
+            records=inputs, options=options, output=output, layout=CircularMultiRecordOptions(), grouping="grid"
+        )
+    )
+    document = drawing_view(_embedded_document(build_session_document(request)))
+    result = render_embedded_canonical_web_request(
+        document["renderRequest"], resources=document["resources"], workspace=tmp_path / "render",
+    )
+    items = result["featureCatalog"]["items"]
+    assert [item["resultIndex"] for item in items] == list(range(len(result["results"])))
+    request_keys = [key for item in items for key in item["recordKeys"]]
+    assert request_keys == ["key-A", "key-B", "key-C"]
+    warnings = sorted(
+        (warning["recordId"], warning["resultIndex"], warning["recordIndex"])
+        for warning in result["metadata"]["annotationWarnings"]
+    )
+    assert warnings == (
+        [("B", 1, 1), ("C", 2, 2)] if grouping == "batch" else [("B", 0, 1), ("C", 0, 2)]
+    )
+    for record_id, result_index, record_index in warnings:
+        assert request_keys[record_index] == f"key-{record_id}"
+        assert request_keys[record_index] in items[result_index]["recordKeys"]
+
+
 _RECORDED_PROTEIN_REPLY_DIGESTS = {
     # Recorded at the base (a86dd2d74), where the Web build still built the
     # derived LOSAT entries: the reply does not change when it stops. Updated
@@ -784,8 +879,12 @@ _RECORDED_PROTEIN_REPLY_DIGESTS = {
     # qualifier, and the item's sequenceSources put back, the reply has the earlier digest.
     # Updated again when a block at a record's first base started at that base (OV-3527): each record's CDS at
     # 1..120 is drawn one base wider to the left; nothing else in the reply moves.
-    "similarity_groups": "65da567581763e2811b667d5733a4649c9a29dc222606cc9b9e921b1d346f5ac",
-    "collinear": "83d6ddd4141aadede4b0a66a4526f0461e9ba296228c786cfe50468a6f240f58",
+    # Updated again when each input summary took the inputs one circle does not draw (`oneCircleOmitted`, OV-4086):
+    # with that key removed, the reply has the earlier digest.
+    # Updated again when the reply took the rule rows revision (`ruleRowsRevision`, null here: this render has no
+    # prepared input cache): with that key removed, the reply has the earlier digest.
+    "similarity_groups": "96ca52deb0ac8faa2329b42e62727ce851fd11947b795ac81d09e504cef49c89",
+    "collinear": "7e45fa71e24729a8b6467ed066c3b05615f886d1ef380c6beb03e1edf5997b8f",
 }
 
 

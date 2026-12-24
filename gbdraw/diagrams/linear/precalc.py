@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from gbdraw.features.placement import FeaturePlacementSlot
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 import math
 from typing import TYPE_CHECKING, Sequence
 
@@ -166,7 +166,7 @@ def _precalculate_label_dimensions(
     render_context: LinearRecordRenderContext,
     *,
     sequence_widths: Sequence[float],
-    precomputed_feature_dicts: list[FeatureDict] | None = None,
+    precomputed_feature_dicts: Sequence[Mapping[str, FeatureObject]] | None = None,
     orthogroup_label_eligibility: OrthogroupLabelEligibility | None = None,
     feature_lane_geometries: Sequence[LinearFeatureLaneGeometry] | None = None,
     record_transforms: Sequence[RecordDisplayTransform] | None = None,
@@ -178,7 +178,8 @@ def _precalculate_label_dimensions(
     The labels of the records in one row (``label_frames``; each record alone in its row without them)
     are stacked together (OV-1188). ``label_keep_clear`` are each record's boxes its labels keep
     clear of, in their coordinates (``LinearRecordLabels.keep_clear``). ``sequence_widths`` are the
-    records' drawn axis widths (their placements' ``sequence_width``).
+    records' drawn axis widths (their placements' ``sequence_width``). ``precomputed_feature_dicts``
+    are the features as the labels read them, label edits included (``with_label_edits``).
     """
 
     profile = render_context.profile

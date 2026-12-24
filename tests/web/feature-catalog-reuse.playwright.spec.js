@@ -547,7 +547,10 @@ const admitHostileReply = (page) => evaluateWithRetainedPromise(page, async () =
   const response = normalizeGenerationResponse({
     results: [{ name: featureCatalog.items[0].resultName, document: { head: '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(9)">', tail: '</svg>', pieces }, segments }],
     metadata: {},
-    featureCatalog
+    featureCatalog,
+    // Every drawn Worker reply names its rule rows; a reply without a name is
+    // malformed (RESULT_INVALID) before its pieces reach DOMPurify.
+    ruleRowsRevision: 'a'.repeat(64)
   });
   const catalogAdmission = admitFeatureCatalog(featureCatalog, response.results, { adopt: true, mode: window.__GBDRAW_APP__.mode });
   const [committed] = admitCurrentGeneratedResults(response, { catalogAdmission, mutationPlan: createEmptySvgMutationPlan(1) });

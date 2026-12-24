@@ -94,6 +94,13 @@ test('subsystem paths classify without making unknown production paths selective
     ['.github/workflows/test.yml', 'ci-only'],
     ['playwright.config.js', 'ci-only'],
     ['tests/web/playwright/functional.config.js', 'ci-only'],
+    // The workflow that prunes the Gallery Release.
+    ['.github/workflows/gallery-assets.yml', 'ci-only'],
+    // The fetch owner of the files kept in Releases and the Playwright setup that runs it.
+    ['tools/test_data.py', 'full'],
+    ['tests/web/playwright/fetch-release-files.cjs', 'web-runtime'],
+    // A Gallery output regenerated and uploaded changes only the manifest in git.
+    ['gbdraw/web/gallery/artifact-manifest.json', 'gallery'],
     ['playwright.functional.config.js', 'full'],
     ['docs/internal/PRODUCT_IMPACT_RATCHET.md', 'policy-documentation'],
     ['pyproject.toml', 'packaging'],

@@ -3,15 +3,15 @@
 
 import math
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from gbdraw.exceptions import ValidationError
 from gbdraw.svg.elements import Path, Text, TextPath
 from gbdraw.svg.circular_arcs import circle_arc, circle_point, position_angle, position_turn_angle, span_angle
-from gbdraw.svg.path_data import path_point
+from gbdraw.svg.path_data import PATH_DECIMALS, path_point
 
 from ..auto_sizes import circular_tick_intervals, determine_length_parameter
-from ..core.numeric import scaled_tick_text
+from ..core.numeric import scale_mark_interval, scaled_tick_text
 from ..core.text import drawn_text_box
 from .ids import stable_svg_id
 
@@ -20,6 +20,8 @@ from gbdraw.layout.record_coordinates import RecordDisplayTransform
 
 _TICK_LABEL_MIN_MARGIN_PX = 2.0
 _TICK_LABEL_MARGIN_FONT_FACTOR = 0.15
+# How far path data's rounding (``PATH_DECIMALS``) may bring the facing corners of two drawn marks together.
+_MARK_ROUNDING_PX = 2 * 10.0**-PATH_DECIMALS
 
 
 @dataclass(frozen=True)
@@ -31,11 +33,13 @@ class CircularTickLabelGeometry:
     bbox_height_px: float
     text_anchor: str = "middle"
     dominant_baseline: str = "middle"
+    # Drawn anticlockwise, its letters' tops toward the centre (the lower half of the circle).
+    reverse_path: bool = False
 
 
 def circular_tick_label_margin_px(font_size: float, tick_width: float) -> float:
-    """The room a Circular tick label keeps from its tick marks, and from a neighbouring track that paints the edge
-    facing it (OV-3116)."""
+    """The room a Circular tick label keeps from its tick marks, and from the paint of the track beside it: from its
+    letters, and from the band of a track whose paint may fill it (the radial layout's tick-label clearances)."""
 
     return max(_TICK_LABEL_MIN_MARGIN_PX, float(font_size) * _TICK_LABEL_MARGIN_FONT_FACTOR) + (
         max(0.0, float(tick_width)) / 2.0
@@ -50,6 +54,80 @@ def get_circular_tick_intervals(total_len: int, manual_interval: int | None = No
         return tick_large, tick_small
 
     return circular_tick_intervals(total_len)
+
+
+class CircularScaleMarks(NamedTuple):
+    """The large scale marks a ring draws: the interval drawn and the end of the bases they run over (marks stand at
+    the drawn interval before ``end``)."""
+
+    interval: int
+    end: int
+
+
+def _radial_mark_gap_px(inner_radius_px: float, width_px: float, step: float, total_len: int) -> float:
+    """The gap between two radial butt-capped marks ``width_px`` wide, ``step`` of ``total_len`` bases apart round
+    their circle, from ``inner_radius_px`` out: between their facing corners nearest the centre, less path rounding."""
+
+    half_angle = min(math.pi, 2.0 * math.pi * float(step) / float(total_len)) / 2.0
+    return 2.0 * inner_radius_px * math.sin(half_angle) - width_px * math.cos(half_angle) - _MARK_ROUNDING_PX
+
+
+@dataclass(frozen=True)
+class CircularMarkRing:
+    """The ring a Circular scale draws its large marks on: where they stand (the arguments of
+    ``get_circular_tick_path_radius_bounds``) and how wide they are."""
+
+    center_radius_px: float
+    total_len: int
+    track_type: str
+    strandedness: bool
+    tick_side: str
+    tick_length_px: float | None
+    tick_width: float
+    length_reference_radius_px: float | None
+    length_threshold: int
+
+
+def circular_scale_marks(
+    ring: CircularMarkRing,
+    manual_interval: int | None,
+    *,
+    scale_length: int,
+    extent: int,
+    closes: bool,
+) -> CircularScaleMarks:
+    """The one owner of the large scale marks a Circular ring draws, for its layout and its drawing alike.
+
+    The interval is the one asked at ``scale_length`` (``get_circular_tick_intervals``), stepped by
+    ``scale_mark_interval`` until neighbouring marks keep a gap of one mark width at the marks' inner radius
+    (OV-4102). On a circle the record has alone (``closes``), the last mark before ``extent`` is left out when it
+    stands closer than one mark width to the mark at the origin, where the circle closes (OV-4116). A ring without
+    marks (``tick_side`` none) keeps the interval asked."""
+
+    asked, _ = get_circular_tick_intervals(scale_length, manual_interval=manual_interval)
+    width = max(0.0, float(ring.tick_width))
+    if asked <= 0 or width <= 0.0 or str(ring.tick_side or "legacy").strip().lower() in {"none", ""}:
+        return CircularScaleMarks(asked, extent)
+    inner_px, _ = get_circular_tick_path_radius_bounds(
+        ring.center_radius_px,
+        ring.total_len,
+        "large",
+        ring.track_type,
+        ring.strandedness,
+        tick_side=ring.tick_side,
+        tick_length_px=ring.tick_length_px,
+        length_reference_radius_px=ring.length_reference_radius_px,
+        length_threshold=ring.length_threshold,
+    )
+
+    def gap_px(step: int) -> float:
+        return _radial_mark_gap_px(inner_px, width, step, ring.total_len)
+
+    interval = scale_mark_interval(asked, scale_length, gap_px, width)
+    last = (max(0, extent - 1) // interval) * interval
+    if closes and last > 0 and gap_px(ring.total_len - last) < width:
+        return CircularScaleMarks(interval, last)
+    return CircularScaleMarks(interval, extent)
 
 
 def _format_tick_label_text(tick: int, total_len: int, tick_interval: int | None) -> str:
@@ -237,11 +315,23 @@ def get_circular_tick_label_radius_bounds(
     """Return (inner, outer) radial bounds occupied by large circular tick labels."""
     if str(label_side or "legacy").strip().lower() in {"none", ""}:
         return None
-    tick_large, _ = get_circular_tick_intervals(total_len, manual_interval=manual_interval)
+    ring = CircularMarkRing(
+        center_radius_px,
+        total_len,
+        track_type,
+        strandedness,
+        tick_side,
+        tick_length_px,
+        tick_width,
+        length_reference_radius_px,
+        length_threshold,
+    )
+    marks = circular_scale_marks(ring, manual_interval, scale_length=total_len, extent=total_len, closes=True)
+    tick_large = marks.interval
     if tick_large <= 0:
         return None
 
-    ticks_large_nonzero = [tick for tick in range(0, total_len, tick_large) if tick != 0]
+    ticks_large_nonzero = [tick for tick in range(0, marks.end, tick_large) if tick != 0]
     if not ticks_large_nonzero:
         return None
 
@@ -447,6 +537,7 @@ def resolve_circular_tick_label_geometry(
         bbox_height_px=float(bbox_height_px),
         text_anchor=anchor_value,
         dominant_baseline=dominant_baseline,
+        reverse_path=reverse_path,
     )
 
 
@@ -674,14 +765,12 @@ def generate_circular_tick_labels(
             length_threshold=length_threshold,
         )
     ):
-        angle = position_turn_angle(tick, total_len)
         path_radius = geometry.path_radius_px
         label_as_feature_length = _tick_label_path_length(label_text, geometry, total_len)
-        reverse_path = 90 <= angle < 270
         label_start, label_end, start_offset = _tick_label_path_range(
             tick=tick,
             label_as_feature_length=label_as_feature_length,
-            reverse_path=reverse_path,
+            reverse_path=geometry.reverse_path,
             text_anchor=geometry.text_anchor,
         )
         # Clockwise from label_start to label_end, or anticlockwise on a reversed (lower-half) path.
@@ -738,6 +827,9 @@ __all__ = [
     "circular_tick_labels",
     "circular_tick_marks",
     "get_circular_tick_intervals",
+    "CircularMarkRing",
+    "CircularScaleMarks",
+    "circular_scale_marks",
     "get_circular_tick_label_radius_bounds",
     "text_along_circle",
     "get_circular_tick_path_radius_bounds",

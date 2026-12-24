@@ -48,7 +48,7 @@ from gbdraw.api.requests import RecordPresentation
 from gbdraw.config.models import GbdrawConfig
 from gbdraw.features.placement import ResolvedRecordFeatureInputs
 from gbdraw.labels.circular import DrawnLabelPass
-from gbdraw.labels.linear import FeatureLabelRows
+from gbdraw.labels.linear import FeatureLabelRows, LabelRoomProposal
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.record_units import CircleUnits
 from gbdraw.layout.record_placement import FeatureAnchorPlacement
@@ -173,7 +173,7 @@ class LinearAssemblyInputs(DiagramAssemblyInputs):
     alignment_length: int = LINEAR_MODE_PROFILE.comparison.alignment_length
     _alignment_anchor_centers: Sequence[float | None] | None = None
     _feature_anchor: FeatureAnchorPlacement | None = None
-    _feature_label_rows: FeatureLabelRows | None = None
+    _label_rooms: LabelRoomProposal | FeatureLabelRows = LabelRoomProposal()
 
 
 @dataclass(frozen=True)
@@ -207,6 +207,9 @@ class CircularRecordContext:
     # The record's feature density layers, on the scale of the canvas's shared legend; None: the record's own.
     feature_density: Mapping[str, FeatureDensityLayer] | None = None
     precomputed_conservation_tracks: Sequence[ConservationTrack] | None = None
+    # The record's GC frames (the figure's dinucleotide's, then every requested one's) that a Multi-Record Canvas
+    # computed for its shared Legend; None: the record computes its own.
+    precomputed_gc_frames: tuple[DataFrame, dict[str, DataFrame]] | None = None
     # Each ring's Legend name by ``track_index`` (``LegendTable.ring_names`` of a Multi-Record Canvas's shared
     # Legend); None: the record names its rings from its own Legend.
     conservation_ring_names: Mapping[int, str] | None = None

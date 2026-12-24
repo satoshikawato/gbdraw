@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 import logging
 import re
 from pathlib import PurePath, PureWindowsPath
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from Bio.SeqFeature import CompoundLocation, Location, SeqFeature, SimpleLocation
 from Bio.SeqRecord import SeqRecord
@@ -25,8 +25,10 @@ from ..core.record_metadata import (
     _write_coord_map,
 )
 from ..exceptions import ValidationError
-from ..crop_genbank import check_start_end_coords, crop_and_shift_features
+from ..core.sequence import FivePrimeCut
+from ..crop_genbank import check_start_end_coords, crop_and_shift_features, five_prime_cut
 from ..layout.record_transform import detected_topology, drawn_circular
+from .filenames import given_file_name
 from .record_select import RecordSelector, record_index_number, reverse_records
 from .record_sequences import sequence_view, two_turns
 
@@ -39,6 +41,14 @@ _REGION_COORD_RE = re.compile(
 )
 
 _REGION_APPLIED_KEY = "gbdraw_region_applied"
+
+
+class RegionSpecError(ValidationError, ValueError):
+    """A region spec that does not parse (``REGION_INVALID``); remains catchable as ``ValueError``, which callers
+    that test whether a text is a region spec catch."""
+
+    def __init__(self, message: str, reason: str) -> None:
+        super().__init__(message, diagnostic={"code": "REGION_INVALID", "reason": reason})
 
 
 def region_text(start: int, end: int, reverse_complement: bool) -> str:
@@ -152,10 +162,10 @@ def _extract_parenthetical(selector: str) -> str | None:
 
 def parse_region_spec(spec: str) -> RegionSpec:
     if spec is None:
-        raise ValueError("Region spec is missing.")
+        raise RegionSpecError("Region spec is missing.", "REQUIRED")
     text = str(spec).strip()
     if not text:
-        raise ValueError("Region spec is empty.")
+        raise RegionSpecError("Region spec is empty.", "REQUIRED")
 
     match = _REGION_COORD_RE.search(text)
     start = end = None
@@ -163,14 +173,15 @@ def parse_region_spec(spec: str) -> RegionSpec:
         start = parse_ascii_nonnegative_integer(match.group("start"))
         end = parse_ascii_nonnegative_integer(match.group("end"))
     if match is None or start is None or end is None:
-        raise ValueError(
+        raise RegionSpecError(
             "Invalid region spec: '{0}'. Expected format: record_id:start-end[:origin][:rc], "
             "#index:start-end[:origin][:rc], or file:record_selector:start-end[:origin][:rc]; "
-            ":origin marks a span across the origin of a circular record.".format(text)
+            ":origin marks a span across the origin of a circular record.".format(text),
+            "REGION_FORMAT",
         )
 
     if start < 1 or end < 1:
-        raise ValueError(f"Region coordinates must be >= 1: '{text}'.")
+        raise RegionSpecError(f"Region coordinates must be >= 1: '{text}'.", "POSITIVE_INTEGER")
 
     reverse = False
     strand_raw = match.group("strand")
@@ -186,8 +197,8 @@ def parse_region_spec(spec: str) -> RegionSpec:
             file_part = file_part.strip()
             record_part = record_part.strip()
             if not record_part:
-                raise ValueError(
-                    f"File-scoped region spec '{text}' is missing a record selector."
+                raise RegionSpecError(
+                    f"File-scoped region spec '{text}' is missing a record selector.", "SELECTOR_FORMAT"
                 )
             file_selector = file_part or None
             record_selector = record_part
@@ -200,13 +211,13 @@ def parse_region_spec(spec: str) -> RegionSpec:
         if record_selector.startswith("#"):
             number = record_index_number(record_selector)
             if number is None:
-                raise ValueError(
-                    f"Invalid record index in region spec '{text}'. Use #<number>:start-end."
+                raise RegionSpecError(
+                    f"Invalid record index in region spec '{text}'. Use #<number>:start-end.", "SELECTOR_FORMAT"
                 )
             record_index = number - 1
             if record_index < 0:
-                raise ValueError(
-                    f"Record index must be >= 1 in region spec '{text}'."
+                raise RegionSpecError(
+                    f"Record index must be >= 1 in region spec '{text}'.", "SELECTOR_FORMAT"
                 )
         else:
             record_id = _extract_parenthetical(record_selector) or record_selector
@@ -214,9 +225,10 @@ def parse_region_spec(spec: str) -> RegionSpec:
     if match.group("origin"):
         # A span across the origin keeps its start after its end (D-28); the crop checks the record is circular.
         if start <= end:
-            raise ValueError(
+            raise RegionSpecError(
                 f"Region '{text}' is marked :origin, but its start ({start}) is not greater than its end ({end}); "
-                "a span across the origin starts after it ends."
+                "a span across the origin starts after it ends.",
+                "ORIGIN_ORDER",
             )
     elif start > end:
         # Without :origin the larger number first is the reversed span, as in v0.14.5.
@@ -387,6 +399,31 @@ def _two_turns(location: Location, length: int, window: tuple[int, int]) -> Loca
     return joined[0] if len(joined) == 1 else CompoundLocation(joined, operator=getattr(location, "operator", "join"))
 
 
+def _cropped_view(record: SeqRecord, spec: RegionSpec, *, circular: bool) -> tuple[SeqRecord, int, int]:
+    """The record a crop to ``spec`` cuts its features from, and the 0-based bounds of the crop on it: the record
+    itself, or for a span across the origin the record read twice round (``_origin_crossing_view``)."""
+
+    if spec.start > spec.end:
+        return _origin_crossing_view(record, spec, circular=circular)
+    return (record, *region_slice(len(record.seq), spec.start, spec.end, str(record.id)))
+
+
+def five_prime_cut_of_feature(
+    record: SeqRecord, spec: RegionSpec, feature_index: int, *, circular: bool = False,
+) -> FivePrimeCut:
+    """How the crop of ``record`` to ``spec`` cuts the feature whose source feature index is ``feature_index``, a
+    feature the crop keeps (``five_prime_cut``, as ``crop_record_to_region`` cuts it)."""
+
+    source, start_0, end_0 = _cropped_view(record, spec, circular=circular)
+    indexes = _feature_source_index_map(source.features)
+    for feature in source.features:
+        if indexes[id(feature)] == feature_index:
+            found = five_prime_cut(feature.location, start_0, end_0, record_length=len(source.seq))
+            if found is not None:
+                return found
+    raise ValueError(f"the crop {spec.raw} of {record.id} keeps no feature with source feature index {feature_index}")
+
+
 def _crop_record_to_region(
     record: SeqRecord,
     spec: RegionSpec,
@@ -396,11 +433,7 @@ def _crop_record_to_region(
 ) -> SeqRecord:
     source_length = len(record.seq)
     crosses_origin = spec.start > spec.end
-    source = record
-    if crosses_origin:
-        source, start_0, end_0 = _origin_crossing_view(record, spec, circular=circular)
-    else:
-        start_0, end_0 = region_slice(len(record.seq), spec.start, spec.end, str(record.id))
+    source, start_0, end_0 = _cropped_view(record, spec, circular=circular)
     coord_base, coord_step = _read_coord_map(record)
 
     if not crosses_origin and (start_0 != spec.start - 1 or end_0 != spec.end):
@@ -476,10 +509,13 @@ def _crop_record_to_region(
 def assign_region_specs(
     records: Sequence[SeqRecord],
     specs: Sequence[RegionSpec],
+    file_names: Mapping[str, str] | None = None,
 ) -> dict[int, tuple[RegionSpec, ...]]:
     """Return the region specs that apply to each record index, in the order given.
 
-    Several specs that select one record are its windows (D-01).
+    Several specs that select one record are its windows (D-01). A file selector names a record's file
+    (``gbdraw_source_file``) by its path, by the path's own name, or by the name the file was given as
+    (:func:`given_file_name` of ``file_names``, a request's: a Session replay reads its files from copies, OV-4162).
     """
 
     total = len(records)
@@ -516,9 +552,7 @@ def assign_region_specs(
                 raw = rec.annotations.get("gbdraw_source_file")
                 if raw:
                     aliases.add(str(raw))
-                raw_base = rec.annotations.get("gbdraw_source_basename")
-                if raw_base:
-                    aliases.add(str(raw_base))
+                    aliases.add(given_file_name(file_names or {}, str(raw)))
             expanded: set[str] = set()
             for alias in aliases:
                 expanded.add(alias)

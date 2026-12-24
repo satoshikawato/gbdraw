@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 
 import { compileDirectEditorMutationPlan, namedLegendCaption } from '../../gbdraw/web/js/app/candidate-render.js';
-import { legendRowFeatureIds } from '../../gbdraw/web/js/services/legend-svg.js';
+import { legendRowFeatureIds, legendRowsFeatureStrokes, orderLegendEntries, ownStrokeFieldsOf } from '../../gbdraw/web/js/services/legend-svg.js';
+import { editedLegendRowOrder } from '../../gbdraw/web/js/services/legend-draft-rows.js';
 import { biologicalFeatureKey } from '../../gbdraw/web/js/services/feature-catalog.js';
 
 const stableKey = biologicalFeatureKey('record-a', 'feature-a');
@@ -210,10 +212,12 @@ test('an edited Legend order compiles to one order operation; the default order 
   // The live Legend may draw the renamed row elsewhere (a longer caption wraps).
   const gc = { caption: 'GC percent', originalCaption: 'GC content', color: '#222222', xPos: 140, yPos: 7 };
   const manual = { caption: 'Manual', originalCaption: 'Manual', color: '#333333', xPos: 22, yPos: 55 };
-  const compile = (legendEntries) => compileDirectEditorMutationPlan({
+  // The order acts record whether the order is the user's own (`legendOrderEdited`).
+  const compile = (legendEntries, legendOrderEdited = false) => compileDirectEditorMutationPlan({
     catalogAdmission: admission(),
     legendEntries,
-    originalLegendOrder: ['CDS', 'GC content']
+    originalLegendOrder: ['CDS', 'GC content'],
+    legendOrderEdited
   }).operationsByResult[0];
 
   const defaultOrder = compile([cds, gc, manual]);
@@ -222,7 +226,7 @@ test('an edited Legend order compiles to one order operation; the default order 
   // layout places it (OV-156).
   assert.deepEqual(defaultOrder.legendRenames, [{ from: 'GC content', to: 'GC percent', allowMissing: false }]);
 
-  const reordered = compile([gc, manual, cds]);
+  const reordered = compile([gc, manual, cds], true);
   // The order names each row by its key (PR 3, D-25).
   assert.deepEqual(reordered.legendOrder.map(({ captions }) => [...captions]), [['GC content', 'Manual', 'CDS']]);
   assert.deepEqual(reordered.legendRenames, [{ from: 'GC content', to: 'GC percent', allowMissing: false }]);
@@ -412,6 +416,78 @@ test('a listed row of a caption written in two colors is its rule\'s row by its 
   }
 });
 
+// OV-3803: the rows of a rule of the type color value are keyed in the type
+// colors and the drawn types, live and at Generate (where the features each
+// Result renders and the type colors it was drawn in give them), as Python
+// keys them (tests/fixtures/legend_rule_keys.json): a rule for every type
+// draws a row per drawn type, and a caption also written in a literal color
+// takes the type's color in its key. The compile adds none of them.
+test('the rows of a rule of the type color value are its rule\'s rows by their keys, live and at Generate', () => {
+  const palette = { rRNA: '#71ee7d', CDS: '#54bcf8', default: '#d3d3d3' };
+  const rendered = new Map([['f0001', { type: 'rRNA', fill_color: '#71ee7d' }], ['f0002', { type: 'CDS', fill_color: '#54bcf8' }]]);
+  for (const [shape, rules, keys] of [
+    ['a rule for every type', [{ feat: '*', qual: 'product', val: 'x', color: 'palette', cap: 'Ribosomal' }],
+      ['Ribosomal [#71ee7d]', 'Ribosomal [#54bcf8]']],
+    ['a caption also written in a literal color', [
+      { feat: 'rRNA', qual: 'product', val: 'x', color: 'palette', cap: 'small rRNA' },
+      { feat: 'rRNA', qual: 'product', val: 'x', color: '#ff00ff', cap: 'small rRNA' }
+    ], ['small rRNA [#71ee7d]', 'small rRNA [#ff00ff]']]
+  ]) {
+    const options = {
+      catalogAdmission: { ...admission(), renderedFeaturesByResult: [rendered] },
+      manualSpecificRules: rules,
+      paletteColors: palette,
+      legendEntries: [
+        ...keys.map((key) => ({ caption: key, originalCaption: key, color: '#000000' })),
+        { caption: 'Mine', originalCaption: 'Mine', color: '#778899' }
+      ],
+      originalLegendOrder: ['CDS']
+    };
+    const live = {
+      drawnTracks: [], domains: ['legendRenames', 'legendDeletes', 'legendAdds', 'legendOrder'], paletteColors: palette,
+      features: [...rendered.values()], drawnContext: null
+    };
+    for (const livePreview of [null, live]) {
+      const { legendAdds } = compileDirectEditorMutationPlan({ ...options, livePreview }).operationsByResult[0];
+      assert.deepEqual(legendAdds.map(({ caption }) => caption), ['Mine'],
+        `${shape}, ${livePreview ? 'live' : 'at Generate'}: only the editor row is added`);
+    }
+  }
+});
+
+// A batch is keyed per Result at Generate, as Python keys each Result of
+// `gbdraw circular` with several records: a rule for every type of the type
+// color value draws `Ribosomal [#54bcf8]` and `Ribosomal [#71ee7d]` in the
+// Result that draws CDS and rRNA, and `Ribosomal` in the Result that draws
+// only CDS (tests/fixtures/legend_rule_keys.json, which Python checks). Every
+// one of them is a rule row, whichever Result is shown; the compile adds none
+// of them.
+test('a batch keys the rows of a rule for every type of the type color value in each Result alone at Generate', () => {
+  const { cases } = JSON.parse(readFileSync(new URL('../fixtures/legend_rule_keys.json', import.meta.url), 'utf8'));
+  const [twoTypes, oneType] = ['a palette rule for every type over two drawn types, a key per type',
+    'a palette rule for every type over one drawn type, keyed by its caption'].map((name) => cases.find((each) => each.name === name));
+  const { palette } = twoTypes;
+  /** @param {string} result @param {string[]} types */
+  const renderedOf = (result, types) => new Map(types.map((type, index) => [`${result}${index}`, { type, fill_color: palette[type] }]));
+  const options = {
+    catalogAdmission: {
+      ...admission(), resultNames: ['a.svg', 'b.svg'],
+      renderedFeaturesByResult: [renderedOf('a', twoTypes.types), renderedOf('b', oneType.types)]
+    },
+    manualSpecificRules: [{ feat: '*', qual: 'translation', val: '.', color: 'palette', cap: 'Ribosomal' }],
+    paletteColors: palette,
+    originalLegendOrder: ['CDS']
+  };
+  for (const shown of [twoTypes.keys[0], oneType.keys[0]]) {
+    const plan = compileDirectEditorMutationPlan({ ...options, legendEntries: [
+      ...shown.map((key) => ({ caption: key, originalCaption: key, color: '#000000' })),
+      { caption: 'Mine', originalCaption: 'Mine', color: '#778899' }
+    ] });
+    assert.deepEqual(plan.operationsByResult.map(({ legendAdds }) => legendAdds.map(({ caption }) => caption)), [['Mine'], ['Mine']],
+      `shown: ${shown.join(', ')}`);
+  }
+});
+
 // OV-46, OV-63: a Legend row with no known features is required by the plan in each
 // Result. Admission lets Python's Legend row facts excuse the absence (suppressed by
 // the draft, or drawn by another Result), so the plan carries no guess of its own.
@@ -428,10 +504,10 @@ test('a Legend row with no known features stays required in each Result of a bat
     [{ caption: 'other proteins', color: '#00aa00', allowMissing: false }]
   ]);
   assert.deepEqual(plan.operationsByResult.map(({ legendStrokes }) => legendStrokes.map(
-    ({ allowMissing, reach: { listedIds, namedIds, ownStrokeIds } }) => ({ allowMissing, listedIds, namedIds, ownStrokeIds })
+    ({ allowMissing, reach: { listedIds, namedIds, ownStrokes } }) => ({ allowMissing, listedIds, namedIds, ownStrokes: [...ownStrokes] })
   )), [
-    [{ allowMissing: false, listedIds: [], namedIds: [], ownStrokeIds: [] }],
-    [{ allowMissing: false, listedIds: [], namedIds: [], ownStrokeIds: [] }]
+    [{ allowMissing: false, listedIds: [], namedIds: [], ownStrokes: [] }],
+    [{ allowMissing: false, listedIds: [], namedIds: [], ownStrokes: [] }]
   ]);
 });
 
@@ -517,18 +593,71 @@ test('a renamed Depth row the request left out may miss its row, rename and styl
 // features a Legend row's stroke reaches: the listed ones, else the named ones
 // and those in the row, by the key of the row each feature is in, never by a
 // color; a feature whose row is not known yet is pending.
-test('a Legend row stroke reaches the listed, named, and own-row features without their own stroke', () => {
+test('a Legend row stroke reaches the listed, named, and own-row features', () => {
   const featureRows = [['f1', 'CDS'], ['f1', 'CDS'], ['f2', 'Complex I'], ['f3', 'CDS'], ['f4', null], ['f5', undefined]];
-  const reach = (fields = {}) => ({ listedIds: [], namedIds: [], ownStrokeIds: [], ...fields });
+  const reach = (fields = {}) => ({ listedIds: [], namedIds: [], ...fields });
   assert.deepEqual(legendRowFeatureIds(reach(), 'CDS', featureRows), { reached: ['f1', 'f3'], pending: ['f5'] });
-  assert.deepEqual(legendRowFeatureIds(reach({ namedIds: ['f4'], ownStrokeIds: ['f3', 'f5'] }), 'CDS', featureRows),
-    { reached: ['f1', 'f4'], pending: [] });
+  assert.deepEqual(legendRowFeatureIds(reach({ namedIds: ['f4'] }), 'CDS', featureRows), { reached: ['f1', 'f3', 'f4'], pending: ['f5'] });
   assert.deepEqual(legendRowFeatureIds(reach({ listedIds: ['f2', 'f5', 'f9'] }), 'CDS', featureRows), { reached: ['f2', 'f5'], pending: [] });
   assert.deepEqual(legendRowFeatureIds(reach(), 'Complex I', featureRows), { reached: ['f2'], pending: ['f5'] });
   assert.deepEqual(legendRowFeatureIds(reach({ namedIds: ['f2'] }), null, featureRows), { reached: ['f2'], pending: [] });
   // A row the Result does not draw reaches no feature by its row, as Generate
   // draws it (OV-1987), and leaves none pending.
   assert.deepEqual(legendRowFeatureIds(reach(), null, featureRows), { reached: [], pending: [] });
+});
+
+// D-62 (OV-4370): a feature's own stroke edit wins over its Legend row's field
+// by field: the row gives each feature it reaches the fields the feature's own
+// edits leave unset, and none to a feature whose edits set every field the row
+// sets. A row width under a popup color edit stays; so does a row color under
+// a popup width edit.
+test('a Legend row stroke gives each feature the fields its own stroke edit leaves unset', () => {
+  const featureRows = [['f1', 'CDS'], ['f2', 'CDS'], ['f3', 'CDS'], ['f4', 'CDS'], ['f5', undefined]];
+  const ownStrokes = ownStrokeFieldsOf([
+    ['f1', { strokeColor: '', strokeWidth: 4 }], ['f2', { strokeColor: '#2a9d8f', strokeWidth: null }],
+    ['f3', { strokeColor: '#111111' }], ['f3', { strokeWidth: 5 }], ['f5', { strokeColor: '#222222' }]
+  ]);
+  const reach = { listedIds: [], namedIds: [], ownStrokes };
+  /** @param {{ strokeColor: string, strokeWidth: number | null }} stroke */
+  const legendRowFeatureStrokes = (stroke) => legendRowsFeatureStrokes([{ reach, stroke, rowKey: 'CDS', featureRows }]);
+  assert.deepEqual(legendRowFeatureStrokes({ strokeColor: '#e63946', strokeWidth: 3 }), {
+    reached: [
+      { renderedId: 'f1', strokeColor: '#e63946', strokeWidth: null },
+      { renderedId: 'f2', strokeColor: '', strokeWidth: 3 },
+      { renderedId: 'f4', strokeColor: '#e63946', strokeWidth: 3 }
+    ],
+    pending: [{ renderedId: 'f5', strokeColor: '', strokeWidth: 3 }]
+  }, 'f3\'s two edits set both fields');
+  assert.deepEqual(legendRowFeatureStrokes({ strokeColor: '', strokeWidth: 3 }).reached
+    .map(({ renderedId, strokeWidth }) => [renderedId, strokeWidth]), [['f2', 3], ['f4', 3]], 'a row width under a popup color edit stays');
+  assert.deepEqual(legendRowFeatureStrokes({ strokeColor: '#e63946', strokeWidth: null }).reached
+    .map(({ renderedId, strokeColor }) => [renderedId, strokeColor]), [['f1', '#e63946'], ['f4', '#e63946']], 'a row color under a popup width edit stays');
+  assert.deepEqual(legendRowsFeatureStrokes([{ reach: { listedIds: [], namedIds: [], ownStrokes: new Map() }, stroke: { strokeColor: '#e63946', strokeWidth: 3 }, rowKey: 'CDS', featureRows: [['f4', 'CDS']] }]).reached,
+    [{ renderedId: 'f4', strokeColor: '#e63946', strokeWidth: 3 }]);
+});
+
+// OV-4370 review r1 (D-67): one rule gives a feature the stroke of several
+// Legend rows together with its own fields: the rows in the compile's order,
+// a later row's field winning, then the feature's own fields kept. The
+// executor, Load and the feature popup read it (`legendRowsFeatureStrokes`).
+test('several Legend rows give a feature their layered stroke beside the fields its own edit sets', () => {
+  const ownStrokes = ownStrokeFieldsOf([['f1', { strokeColor: '#2a9d8f' }]]);
+  /** @param {string} rowKey @param {{ strokeColor: string, strokeWidth: number | null }} stroke */
+  const row = (rowKey, stroke) => ({ reach: { listedIds: [], namedIds: [], ownStrokes }, stroke, rowKey, featureRows: [['f1', rowKey === 'CDS' ? 'CDS' : undefined], ['f2', 'CDS']] });
+  const cds = row('CDS', { strokeColor: '#e63946', strokeWidth: 3 });
+  const rrna = { ...row('rRNA', { strokeColor: '', strokeWidth: 5 }), reach: { listedIds: ['f1', 'f2'], namedIds: [], ownStrokes } };
+  assert.deepEqual(legendRowsFeatureStrokes([cds, rrna]), {
+    reached: [{ renderedId: 'f1', strokeColor: '', strokeWidth: 5 }, { renderedId: 'f2', strokeColor: '#e63946', strokeWidth: 5 }],
+    pending: []
+  }, 'rRNA after CDS: its width wins; f1 keeps its own color');
+  assert.deepEqual(legendRowsFeatureStrokes([rrna, cds]), {
+    reached: [{ renderedId: 'f1', strokeColor: '', strokeWidth: 3 }, { renderedId: 'f2', strokeColor: '#e63946', strokeWidth: 3 }],
+    pending: []
+  }, 'CDS after rRNA: its width wins');
+  assert.deepEqual(legendRowsFeatureStrokes([row('Ghost', { strokeColor: '#111111', strokeWidth: 2 }), rrna]), {
+    reached: [{ renderedId: 'f1', strokeColor: '', strokeWidth: 5 }, { renderedId: 'f2', strokeColor: '', strokeWidth: 5 }],
+    pending: [{ renderedId: 'f1', strokeColor: '', strokeWidth: 2 }]
+  }, 'a row a feature may be in leaves it pending beside the row that reaches it');
 });
 
 test('a stroke on a generated Legend row gives each Result the features that keep their own stroke', () => {
@@ -558,10 +687,10 @@ test('a stroke on a generated Legend row gives each Result the features that kee
   // each of its catalog features is in.
   const pythonRows = new Map([['CDS', { key: 'CDS', color: '#54bcf8' }], ['tRNA', { key: 'tRNA', color: '#54bcf8' }]]);
   assert.deepEqual(plan.operationsByResult.map(({ legendStrokes }) => legendStrokes.map(
-    ({ caption, allowMissing, reach }) => ({ caption, allowMissing, ownStrokeIds: reach.ownStrokeIds, rows: [...reach.featureRows(pythonRows)] })
+    ({ caption, allowMissing, reach }) => ({ caption, allowMissing, ownStrokes: [...reach.ownStrokes], rows: [...reach.featureRows(pythonRows)] })
   )), [
-    [{ caption: 'CDS', allowMissing: false, ownStrokeIds: ['f0001'], rows: [['f0001', 'CDS'], ['f0003', 'CDS'], ['f0004', 'CDS']] }],
-    [{ caption: 'CDS', allowMissing: false, ownStrokeIds: [], rows: [['f0002', 'CDS'], ['f0005', 'tRNA']] }]
+    [{ caption: 'CDS', allowMissing: false, ownStrokes: [['f0001', { color: true, width: false }]], rows: [['f0001', 'CDS'], ['f0003', 'CDS'], ['f0004', 'CDS']] }],
+    [{ caption: 'CDS', allowMissing: false, ownStrokes: [], rows: [['f0002', 'CDS'], ['f0005', 'tRNA']] }]
   ]);
 });
 
@@ -690,6 +819,40 @@ test('the live compile deletes no Legend row of a drawn track: the live redraw l
   assert.deepEqual(live.legendDeletes, generated.legendDeletes);
 });
 
+// OV-4482: a Generate while Result 1 of a batch is shown replays the edited order on every Result. A row only
+// Result 0 draws, which the user moved to the top there, keeps that place: the replay is the order the request sends
+// Python (`editedLegendRowOrder`), not Result 1's list with Result 0's own rows last.
+test('OV-4482: the replayed order keeps the place of a row only another Result of a batch draws', async () => {
+  const listed = ['CDS', 'tRNA', 'GC content'];
+  const intent = {
+    catalogAdmission: { ...admission(), resultNames: ['a.svg', 'b.svg'], renderedFeaturesByResult: [new Map(), new Map()] },
+    legendEntries: listed.map((key) => ({ caption: key, originalCaption: key, color: '#aaaaaa' })),
+    originalLegendOrder: listed,
+    legendOrderEdited: true
+  };
+  const pythonRowKeys = ['other proteins', 'codon start two', ...listed];
+  const plan = compileDirectEditorMutationPlan({ ...intent, pythonRowKeys });
+  const replayed = ['other proteins', 'codon start two', ...listed];
+  assert.deepEqual(plan.operationsByResult.map(({ legendOrder }) => legendOrder.map(({ captions }) => [...captions])),
+    [[replayed], [replayed]], 'each Result replays the order the request sends');
+  assert.deepEqual(replayed, editedLegendRowOrder(listed, { pythonRowKeys, originalLegendOrder: listed }));
+
+  const { installFakeSvgDom } = await import('./fake-svg-dom.mjs');
+  installFakeSvgDom();
+  const entry = (key, y) => `<g data-legend-key="${key}" transform="translate(0, ${y})"><path/><text/></g>`;
+  // Result 0 as Python drew it from the request's order: the moved row first.
+  const drawn = ['other proteins', 'codon start two', 'tRNA', 'GC content'];
+  const svg = new DOMParser().parseFromString(
+    `<svg viewBox="0 0 100 100"><g id="legend"><g id="feature_legend">${drawn.map((key, row) => entry(key, row * 20)).join('')}</g></g></svg>`
+  ).documentElement;
+  orderLegendEntries(svg.querySelector('#feature_legend'), plan.operationsByResult[0].legendOrder[0].captions);
+  assert.deepEqual(svg.querySelectorAll('g[data-legend-key]').map((row) => [row.getAttribute('data-legend-key'), row.getAttribute('transform')]),
+    drawn.map((key, row) => [key, `translate(0, ${row * 20})`]), 'Result 0 keeps the order Python drew');
+
+  // A single Result, or a drawing without the keys of other Results, replays its list as before.
+  assert.deepEqual(compileDirectEditorMutationPlan(intent).operationsByResult[0].legendOrder.map(({ captions }) => [...captions]), [listed]);
+});
+
 // PR 3 (D-25): the Legend stores, an editor row's addition, and the order
 // address each row by its key, never by the name it shows, so two rows of one
 // name keep their own edits, live and at Generate.
@@ -703,6 +866,7 @@ test('two rows of one name keep their own Legend edits: fills, strokes, addition
     catalogAdmission: admission(),
     legendEntries,
     originalLegendOrder: ['GC skew', 'GC content'],
+    legendOrderEdited: true,
     legendColorOverrides: { 'GC content': '#ff0000', 'GC skew': '#0000ff', Mine: '#00ff00' },
     legendStrokeOverrides: { 'GC content': { strokeColor: '#123456' } }
   }).operationsByResult[0];

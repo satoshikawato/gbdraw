@@ -7,6 +7,7 @@ import { drawnRecordIdentities } from '../services/record-draw-selection.js';
 import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
 import { copyRefusalLine } from './region-drawing/copy-text.js';
 import { createLastTarget, pasteLinesOf, pastePayloadOf, pasteTargetsOf } from './region-drawing/paste.js';
+import { committedResourceReadNameMap } from '../services/loaded-resource-names.js';
 
 /** @import { DrawingId } from '../services/drawing-view.js' */
 /** @import { ProjectedDraftRequest, RegionDerivation } from '../services/config.js' */
@@ -380,11 +381,12 @@ const deriveCopy = async (ports, regions, adaptSizes, choice) => {
   const { shownDrawingId, projectShownRequest, deriveRegion, newDrawingFromRegion, pasteTargets } = ports;
   const sourceId = shownDrawingId();
   const sent = await projectShownRequest();
-  const resources = /** @type {RegionDrawingHelperPayload['resources']} */ (sent.envelope.resources);
+  const staged = { resources: /** @type {RegionDrawingHelperPayload['resources']} */ (sent.envelope.resources),
+    resourceNames: committedResourceReadNameMap(sent.envelope) };
   const into = choice.into === 'existing' ? { choice, targetSent: await pasteTargets.projectDrawing(choice.drawingId) } : null;
   const payload = into
-    ? pastePayloadOf(resources, into.targetSent, { edits: into.choice.edits, duplicates: into.choice.duplicates })
-    : { resources, copy: /** @type {NewDrawingCopy} */ (choice) };
+    ? pastePayloadOf(staged, into.targetSent, { edits: into.choice.edits, duplicates: into.choice.duplicates })
+    : { ...staged, copy: /** @type {NewDrawingCopy} */ (choice) };
   const reply = readRegionDrawingReply((await deriveRegion({ canonicalRequest: sent.envelope.renderRequest, regions, adaptSizes, ...payload })).result);
   if (reply.status === 'refused') return reply;
   if (reply.status !== 'pasted') return { ...reply, create: () => newDrawingFromRegion(sourceId, { derived: reply, sent }) };

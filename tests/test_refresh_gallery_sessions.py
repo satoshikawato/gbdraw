@@ -1277,7 +1277,8 @@ def test_declared_circular_command_refresh_keeps_one_file_as_one_resource(
 
     The command names its input by file name, so it runs in the directory that
     holds the input; the published Session binds both records of the file by
-    record ID and draws the figure of the declared command.
+    record ID and draws the figure of the declared command. The qualifier
+    priority table the command reads keeps the name of its file.
     """
 
     from tools.prepare_interactive_gallery_assets import VNIG_COMMAND
@@ -1291,6 +1292,9 @@ def test_declared_circular_command_refresh_keeps_one_file_as_one_resource(
     for position in ("#3@2", "#4@2", "#5@2", "#6@2"):
         index = argv.index(position)
         del argv[index - 1 : index + 1]
+    qualifier_priority = tmp_path / "qp.tsv"
+    qualifier_priority.write_text("CDS\tgene,old_locus_tag\n", encoding="utf-8")
+    argv += ["--qualifier_priority", str(qualifier_priority)]
     command = shlex.join(argv)
     declared = tmp_path / "stage" / "declared.gbdraw"
     declared.parent.mkdir()
@@ -1320,6 +1324,8 @@ def test_declared_circular_command_refresh_keeps_one_file_as_one_resource(
         for resource_id, resource in session["resources"].items()
         if resource["kind"] == "genbank"
     ] == ["record-1-genbank"]
+    table_id = session["renderRequest"]["diagramOptions"]["qualifierPriorityTable"]["resourceId"]
+    assert session["webFiles"]["resourceOriginalNames"][table_id] == "qp.tsv"
 
 
 def test_gallery_refresh_refuses_a_session_27_44(
@@ -1491,7 +1497,7 @@ def test_prepare_gallery_assets_preserves_existing_source_svgs() -> None:
     assert "existing_source = (" in source
     assert "elif existing_source is not None:" in source
     assert "if migrated != existing_source:" in source
-    assert "example.source_svg_path.write_text(migrated" in source
+    assert "test_data.replace_file(example.source_svg_path, migrated" in source
     assert "_validate_source_feature_ids(example, session, migrated)" in source
     assert "def _sync_session_result_svg(" in source
     assert "_gallery_document(document, session, _gallery_view(document)[1])" in source

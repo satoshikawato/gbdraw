@@ -3,6 +3,8 @@ import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { makeTempDir } from './helpers/temp-dir.cjs';
+import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
+import { copyImportClosure } from './helpers/module-closure.mjs';
 
 const repoRoot = process.cwd();
 const sourcePath = join(repoRoot, 'gbdraw', 'web', 'js', 'app', 'preview-runtime.js');
@@ -21,14 +23,21 @@ const serviceNames = [
   // legend-svg.js reads a caption's italic runs with the Legend layout's rule.
   'legend-layout.js',
   'legend-svg.js',
+  // legend-svg.js reads a stroke width with the style overrides' rule.
+  'style-overrides.js',
   'result-paint-bases.js',
   'result-records.generated.js',
   'rule-matchers.js',
+  // rule-matchers reads a feature's instance key with the selector owner.
+  'feature-selector.js',
   'runtime-test-hooks.js',
   'session-feature-metadata.js',
   'specific-color-rules.js',
   'svg-result-normalization.js',
   'svg-result-ingestion.js',
+  // svg-result-ingestion.js finds an override key's rendered features with feature-identity.js.
+  'feature-identity.js',
+  'input-types.js',
   'svg-sanitization.js',
   'svg-serialization.js',
   'preview-affordances.js',
@@ -53,11 +62,15 @@ await mkdir(join(tempDir, 'contracts'), { recursive: true });
 // svg-sanitization.js and svg-result-normalization.js read the legacy attribute table.
 await writeFile(join(tempDir, 'contracts', 'schema.generated.js'), await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'contracts', 'schema.generated.js'), 'utf8'), 'utf8');
 await mkdir(join(tempDir, 'utils'), { recursive: true });
-await Promise.all(['color-utils.js', 'contract-shape.js', 'error-normalization.js', 'font-family-rules.generated.js', 'i18n.js', 'named-colors.js', 'own-entry.js', 'reactivity.js', 'tsv-cell.js', 'vue-raw.js'].map(async (name) => {
+await Promise.all(['color-utils.js', 'contract-shape.js', 'error-normalization.js', 'field-reading.js', 'font-family-rules.generated.js', 'i18n.js', 'named-colors.js', 'own-entry.js', 'reactivity.js', 'tsv-cell.js', 'vue-raw.js'].map(async (name) => {
   await writeFile(join(tempDir, 'utils', name), await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', name), 'utf8'), 'utf8');
 }));
 // error-normalization.js reads Python's figure length units from the generated mode profiles.
 await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-profiles.generated.js'), join(tempDir, 'mode-profiles.generated.js'));
+// specific-color-rules.js reads the earlier palette rows a saved reset rule may be written in.
+await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-slice-defaults.generated.js'), join(tempDir, 'mode-slice-defaults.generated.js'));
+// rule-matchers.js keys its results by the row identity that feature-catalog.js owns.
+await copyImportClosure(tempDir, ['services/rule-matchers.js']);
 
 const { createPreviewRuntime } = await import(pathToFileURL(join(tempDir, 'app', 'preview-runtime.js')));
 
@@ -94,6 +107,14 @@ const makeSvg = (elements) => ({
   querySelector: () => null,
   getElementById: (id) => elements.find((element) => element.id === id) || null
 });
+
+// The released-root check alone, in its own process (end of this file).
+const RELEASED_ROOT_CHECK = 'released root';
+if (isSingleThreadedCheck(RELEASED_ROOT_CHECK)) {
+  await checkReleasedRootIsDropped();
+  console.log('released root check passed');
+  process.exit(0);
+}
 
 const featureA = new FakeFeatureElement('feature-a');
 const featureBBlock = new FakeFeatureElement('feature-b__part1', {
@@ -673,6 +694,54 @@ assert.equal(keptRuntime.isActiveResultReady(), true);
   keptRuntime.selectResult(1);
   assert.equal(keptBindCount, switchedBefore + 1);
   assert.equal(await settleWithin(keptRuntime.pendingReadiness()), 'unsettled');
+}
+
+// OV-3737: a root released with its Result is kept only while it is the mounted
+// root. Once the binder adopts the next render's root, nothing holds the
+// released one. The check runs in a single-threaded process
+// (helpers/single-threaded-check.mjs), started at the end of this file, where
+// one turn and one full collection free whatever no JavaScript reference holds.
+async function checkReleasedRootIsDropped() {
+  assert.equal(typeof globalThis.gc, 'function', 'the check runs with --expose-gc');
+  const ownResults = { value: [{ name: 'first.svg', content: '<svg id="first"></svg>' }] };
+  let mounted = null;
+  const ownState = {
+    results: ownResults,
+    selectedResultIndex: ref(0),
+    skipCaptureBaseConfig: ref(false),
+    featureCatalog: ref(null),
+    sessionOperationAvailability: () => null,
+    svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? mounted : null) })
+  };
+  const own = createPreviewRuntime({ state: ownState, serializeSvg: () => '<svg></svg>' });
+  own.configureMountedResultBinder({});
+  const releasedRoot = (() => {
+    const root = makeSvg([new FakeFeatureElement('feature-r')]);
+    mounted = root;
+    own.mountResultSvg(0, root);
+    // A Session reset or a mode switch releases the displayed Result.
+    own.clearActiveRuntime();
+    return new WeakRef(root);
+  })();
+  // The next render mounts its own root, which the binder adopts.
+  const next = { name: 'next.svg', content: '<svg id="next"></svg>' };
+  ownResults.value = [next];
+  mounted = makeSvg([]);
+  own.registerReadinessExpectation({
+    result: next, resultIndex: 0, artifactIdentity: 'artifact-next', generationToken: 'generation-next',
+    catalogState: null, phase: 'generate', isCurrent: () => true
+  });
+  await own.bindMountedResult(own.createMountedResultContext({ root: mounted, result: next, resultIndex: 0 }));
+  assert.equal(own.getActiveRuntime().svg, mounted);
+  // A new WeakRef keeps its target until the turn ends; then one collection.
+  await new Promise((resolve) => { setImmediate(resolve); });
+  globalThis.gc();
+  assert.equal(releasedRoot.deref(), undefined, 'the released root is not held after the next root is adopted');
+}
+{
+  const check = runSingleThreadedCheck(import.meta.url, RELEASED_ROOT_CHECK);
+  assert.equal(check.status, 0, check.output);
+  assert.match(check.output, /^released root check passed$/m, check.output);
 }
 
 console.log('preview runtime tests passed');

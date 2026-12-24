@@ -167,7 +167,6 @@ def test_comment_track_and_header_lines_before_the_rows_are_skipped(
         ("chr\t5\t5\t3\n", {"code": "DEPTH_INVALID", "reason": "INTERVAL"}),
         ("chr\t5\t4\t3\n", {"code": "DEPTH_INVALID", "reason": "INTERVAL"}),
         ("chr\t0\t5\t3\nchr\tx\t5\t3\n", {"code": "DEPTH_INVALID", "reason": "DEPTH_VALUES"}),
-        ("chr\t1\t5\t-3\n", {"code": "DEPTH_INVALID", "reason": "NONNEGATIVE"}),
         ("\t1\t5\t3\n", {"code": "DEPTH_INVALID", "reason": "REFERENCE_REQUIRED"}),
         ("0\t3\n", {"code": "DEPTH_INVALID", "reason": "POSITIVE_INTEGER"}),
         # bedGraph rows of a reference come in increasing order without overlapping.
@@ -204,6 +203,35 @@ def test_a_file_that_does_not_read_is_refused_with_its_reason(
         parse_depth_tsv(str(path))
 
     assert caught.value.diagnostic == diagnostic
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        # Cut off inside a character, on the first line the form is read from.
+        b"\xc3",
+        # A byte that is not UTF-8 after the first rows, where the rows are read.
+        b"chr\t1\t5\n" * 20_000 + b"chr\t2\t\xe9\n",
+    ],
+)
+@pytest.mark.parametrize("file_format", ["auto", "position_value"])
+def test_a_file_that_is_not_utf8_is_refused_as_unreadable(data: bytes, file_format: str, tmp_path: Path) -> None:
+    path = tmp_path / "depth.tsv"
+    path.write_bytes(data)
+
+    with pytest.raises(GbdrawError) as caught:
+        parse_depth_tsv(str(path), file_format)
+
+    assert caught.value.diagnostic == {"code": "INPUT_UNREADABLE"}
+
+
+@pytest.mark.parametrize("file_format", ["auto", "samtools", "bedgraph", "bed", "position_value"])
+@pytest.mark.parametrize("text", ["", "track type=bedGraph\n"])
+def test_a_file_without_rows_reads_as_no_references(text: str, file_format: str, tmp_path: Path) -> None:
+    parsed = parse_depth_tsv(str(_write(tmp_path / "depth.tsv", text)), file_format)
+
+    assert dict(parsed.depths) == {}
+    assert dict(parsed.extents) == {}
 
 
 @pytest.mark.parametrize("text", ["chr\t0\t5\t3\nchr\t5\t9\t2\nchr\t3\t4\t1\n", "chr\t0\t5\t3\nchr\t0\t5\t3\n"])

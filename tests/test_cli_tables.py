@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -18,9 +19,11 @@ from gbdraw.api import (
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.cli_tables import (
     read_circular_track_table,
+    read_comparisons_table,
     read_conservation_table,
     read_records_table,
 )
+from gbdraw.web_support.error_adapter import serialize_web_error
 
 
 def test_public_table_readers_share_cli_models_and_validation(tmp_path: Path) -> None:
@@ -438,3 +441,134 @@ def test_conservation_table_losat_gencode_refuses_non_ascii_digits(tmp_path: Pat
     bad.write_text(f"comparison_sequence\tlosat_gencode\nref.gb\t{digit}\n", encoding="utf-8")
     with pytest.raises(ValidationError, match="must be a positive integer"):
         read_conservation_table(str(bad), losat=True)
+
+
+def test_a_table_cell_over_the_csv_field_limit_is_refused_as_an_invalid_table(tmp_path: Path) -> None:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    table = tmp_path / "records.tsv"
+    table.write_bytes(b"gbk\n" + b"a" * 131_073 + b"\n")
+
+    with pytest.raises(ValidationError) as caught:
+        read_records_table(str(table))
+
+    assert serialize_web_error(caught.value, operation="generate", stage="request-validation")["code"] == "TABLE_INVALID"
+
+
+@pytest.mark.parametrize("cell", ["a\x00b.gbk", "/a\x00b.gbk"])
+def test_a_path_cell_with_a_nul_character_is_refused_as_an_invalid_table(tmp_path: Path, cell: str) -> None:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    table = tmp_path / "records.tsv"
+    table.write_text(f"gbk\n{cell}\n", encoding="utf-8")
+
+    with pytest.raises(ValidationError, match="NUL") as caught:
+        read_records_table(str(table))
+
+    assert serialize_web_error(caught.value, operation="generate", stage="request-validation")["code"] == "TABLE_INVALID"
+
+
+@pytest.mark.parametrize("content", [b"gbk\nrecord\xff.gbk\n", None], ids=["not-utf8", "missing"])
+def test_a_records_table_that_cannot_be_read_is_refused_as_unreadable(tmp_path: Path, content: bytes | None) -> None:
+    table = tmp_path / "records.tsv"
+    if content is not None:
+        table.write_bytes(content)
+
+    with pytest.raises(ValidationError, match=f"^Could not read records table: {re.escape(str(table))}: ") as caught:
+        read_records_table(str(table))
+
+    assert serialize_web_error(caught.value, operation="generate", stage="request-validation")["code"] == "INPUT_UNREADABLE"
+
+
+def _read_conservation_with_losat(path: str) -> ConservationTable:
+    return read_conservation_table(path, losat=True)
+
+
+# Each refusal of the CLI table readers: (reader, table text, the Web context it carries).
+_TABLE_REFUSALS = {
+    "header-missing": (read_records_table, "", {}),
+    "header-empty-column": (read_records_table, "\tgbk\n", {}),
+    "header-duplicate-column": (read_records_table, "gbk\tgbk\n", {}),
+    "header-unknown-column": (read_records_table, "gbk\tbogus\n", {}),
+    "row-longer-than-header": (read_records_table, "gbk\na.gb\textra\n", {"row": 2}),
+    "records-no-rows": (read_records_table, "gbk\n", {}),
+    "records-gbk-with-fasta": (read_records_table, "gbk\tfasta\na.gb\tb.fa\n", {"row": 2}),
+    "records-no-input": (read_records_table, "gbk\trecord_label\n\tX\n", {"row": 2}),
+    "records-gff-without-fasta": (
+        read_records_table, "gff\tfasta\na.gff\t\n", {"row": 2, "field": "fasta", "reason": "REQUIRED"},
+    ),
+    "records-mixed-kinds": (read_records_table, "gbk\tfasta\na.gb\t\n\tb.fa\n", {}),
+    "records-duplicate-cell": (read_records_table, "gbk\trow\tcolumn\na\t1\t1\nb\t1\t1\n", {"row": 3}),
+    "records-topology": (read_records_table, "gbk\ttopology\na\tc\n", {"row": 2}),
+    "records-display-start-with-region": (
+        read_records_table, "gbk\tdisplay_start\tregion\na\t8\t1-9\n", {"row": 2},
+    ),
+    "records-positive-integer": (
+        read_records_table, "gbk\tdisplay_start\na\t0\n", {"row": 2, "reason": "POSITIVE_INTEGER"},
+    ),
+    "records-boolean": (
+        read_records_table, "gbk\treverse_complement\na\tmaybe\n", {"row": 2, "reason": "BOOLEAN"},
+    ),
+    "records-region-selector": (read_records_table, "gbk\tregion\na\t#1:1-9\n", {"row": 2, "field": "region"}),
+    "records-row-on-some": (read_records_table, "gbk\trow\na\t1\nb\t\n", {}),
+    "records-column-without-row": (read_records_table, "gbk\tcolumn\na\t1\n", {}),
+    "records-row-without-column": (read_records_table, "gbk\trow\tcolumn\na\t1\t1\nb\t2\t\n", {}),
+    "comparisons-missing-columns": (read_comparisons_table, "query\n", {"reason": "FIELDS"}),
+    "comparisons-no-rows": (read_comparisons_table, "query\tsubject\tblast\n", {}),
+    "comparisons-required-cell": (
+        read_comparisons_table, "query\tsubject\tblast\n1\t2\t\n",
+        {"row": 2, "field": "blast", "reason": "REQUIRED"},
+    ),
+    "comparisons-missing-file": (
+        read_comparisons_table, "query\tsubject\tblast\n1\t2\tmissing.tsv\n", {"row": 2, "field": "blast"},
+    ),
+    "comparisons-same-record": (read_comparisons_table, "query\tsubject\tblast\n1\t1\thits.tsv\n", {"row": 2}),
+    "conservation-no-rows": (read_conservation_table, "blast\n", {}),
+    "conservation-losat-table-without-losat": (
+        read_conservation_table, "comparison_sequence\nx.fa\n", {"reason": "FIELDS"},
+    ),
+    "conservation-losat-without-sequence-column": (_read_conservation_with_losat, "label\nx\n", {"reason": "FIELDS"}),
+    "tracks-missing-columns": (read_circular_track_table, "z\n", {"reason": "FIELDS"}),
+    "tracks-no-rows": (read_circular_track_table, "id\trenderer\n", {}),
+    "tracks-id-required": (
+        read_circular_track_table, "id\trenderer\n\tfeatures\n", {"row": 2, "reason": "REQUIRED"},
+    ),
+    "tracks-renderer-required": (
+        read_circular_track_table, "id\trenderer\nx\t\n", {"row": 2, "field": "renderer", "reason": "REQUIRED"},
+    ),
+    "tracks-two-axis-rows": (
+        read_circular_track_table, "id\trenderer\tside\nf\tfeatures\taxis\ng\tfeatures\taxis\n",
+        {"row": 3, "field": "side"},
+    ),
+    "tracks-unknown-renderer": (read_circular_track_table, "id\trenderer\nx\tbogus\n", {}),
+    "tracks-side": (read_circular_track_table, "id\trenderer\tside\nx\tfeatures\tup\n", {"row": 2, "field": "side"}),
+    "tracks-axis-not-features": (
+        read_circular_track_table, "id\trenderer\tside\nx\tgc_content\taxis\n", {"row": 2, "field": "side"},
+    ),
+    "tracks-params-syntax": (read_circular_track_table, "id\trenderer\tparams\nx\tfeatures\tn\n", {"row": 2}),
+    "tracks-params-private": (read_circular_track_table, "id\trenderer\tparams\nx\tfeatures\t_k=1\n", {"row": 2}),
+    "tracks-params-structural": (read_circular_track_table, "id\trenderer\tparams\nx\tfeatures\tr=1\n", {"row": 2}),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_TABLE_REFUSALS))
+def test_cli_table_refusals_carry_a_table_diagnostic(tmp_path: Path, case: str) -> None:
+    reader, text, context = _TABLE_REFUSALS[case]
+    (tmp_path / "hits.tsv").write_text("", encoding="utf-8")
+    table = tmp_path / "table.tsv"
+    table.write_text(text, encoding="utf-8")
+
+    with pytest.raises(ValidationError) as caught:
+        reader(str(table))
+
+    payload = serialize_web_error(caught.value, operation="generate", stage="request-validation")
+    assert payload["code"] == "TABLE_INVALID", str(caught.value)
+    assert payload["context"] == context, str(caught.value)
+
+
+def test_conservation_table_without_losat_names_the_option_a_search_table_needs(tmp_path: Path) -> None:
+    table = tmp_path / "conservation.tsv"
+    table.write_text("comparison_sequence\tlabel\ncomparison.fna\tReference A\n", encoding="utf-8")
+
+    with pytest.raises(ValidationError, match=r"missing required column\(s\): blast; .*--losat"):
+        read_conservation_table(str(table))

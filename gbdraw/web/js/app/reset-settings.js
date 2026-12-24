@@ -16,6 +16,7 @@ import { buildDefaultCircularRecordPositions } from './circular-record-panel.js'
 import { ensureDepthTrackConfigCount, nameDepthSeriesAfterFiles } from './depth-tracks.js';
 import { paletteColorsEqual } from './svg-styles.js';
 import { resetLayoutState, resetProject, resetSettings as resetDrawingSettings } from '../services/reset.js';
+import { legendEntryKey } from '../services/drawing/paint.js';
 import { msg, t } from '../utils/i18n.js';
 import { wholeRecordCardWindows } from '../services/record-draw-selection.js';
 /** @import { DiagramMode, DrawingState, SessionBusy, WebState } from '../state.js' */
@@ -191,9 +192,8 @@ export const createResetSettings = ({
       const palette = { ...appliedPaletteColors.value };
       // The deleted rows Generate drew return (a row added in the editor and
       // deleted stays gone).
-      const returning = state.activeDrawing().deletedLegendEntries.value
-        .map((/** @type {{ caption?: string, originalCaption?: string }} */ entry) => String(entry.originalCaption || entry.caption || ''))
-        .filter((/** @type {string} */ key) => originalLegendOrder.value.includes(key));
+      const returning = state.activeDrawing().deletedLegendEntries.value.map(legendEntryKey)
+        .filter((key) => originalLegendOrder.value.includes(key));
       resetDrawings();
       if (shown) {
         // The canvas padding the reset returned to a new drawing's (OV-3707), on the displayed Result; the reset

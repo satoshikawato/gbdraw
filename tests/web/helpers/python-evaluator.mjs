@@ -5,6 +5,9 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makeTempDirSync } from './temp-dir.cjs';
 import { joinedLegendRow, synthesizedRuleTable } from '../../../gbdraw/web/js/app/rule-matching.js';
+import { stableFeatureOverrideKey } from '../../../gbdraw/web/js/services/feature-catalog.js';
+import { normalizeFeatureSelectorMetadata } from '../../../gbdraw/web/js/services/feature-selector.js';
+import { getFeatureColorRuleHash, getRenderedFeatureHash } from '../../../gbdraw/web/js/services/feature-utils.js';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const STDERR_TAIL_BYTES = 16 * 1024;
@@ -104,12 +107,118 @@ export const evaluatePython = (code, payload = null) => {
   });
 };
 
-/** @param {{ features: unknown, rules: unknown, kind: string }} payload */
-export const evaluatePythonRules = async (payload) => JSON.parse(await evaluatePython(`
+/**
+ * A rule preparation's `committedRequest` port: its own request, the same object every time (matches are kept per
+ * request, so two preparations never share one). `evaluate` never reads it (`catalogRulesOver` answers over the
+ * test's features).
+ * @returns {() => { renderRequest: any, resources: any }}
+ */
+export const ownCommittedRequest = () => {
+  const request = { renderRequest: {}, resources: {} };
+  return () => request;
+};
+
+// A feature of a catalog before schema 5 has no drawn selector values. Where its rendered ID carries its source hash,
+// its record was drawn with the source's coordinates and the source values are the drawn ones; otherwise (a cropped,
+// reverse-complemented, or rotated record) the drawn values are unknown to the catalog.
+/** @param {any} feature */
+const drawnSelectorUnknown = (feature) => !feature?.drawnSelector
+  && Object.prototype.hasOwnProperty.call(feature || {}, 'drawnSelector')
+  && getRenderedFeatureHash(feature) !== String(feature?.selector?.hash || '');
+
+/**
+ * The rule row a test's catalog feature stands for (the fixture dict of tests/utils/rule_rows.py): its type, record,
+ * qualifiers and selector, with the drawn values where the catalog has them. The page sends Python no rows (it names
+ * them by identity); a test that has no committed request builds the rows Python would read from its features.
+ * @param {any} feature
+ * @param {string} [label]
+ */
+export const fixtureRuleRow = (feature, label = '') => {
+  const metadata = normalizeFeatureSelectorMetadata(feature);
+  const qualifiers = Object.fromEntries(Object.entries(feature.selector?.qualifiers || feature.qualifiers || metadata.qualifiers)
+    .map(([key, values]) => [key, (Array.isArray(values) ? values : [values]).filter((value) => value != null).map(String)]));
+  const drawn = feature?.drawnSelector;
+  const text = (/** @type {unknown} */ value) => (typeof value === 'string' && value ? value : null);
+  const identity = { record_key: text(feature.record_key), feature_id: text(feature.biological_feature_id) };
+  const hash = getFeatureColorRuleHash(feature);
+  const selector = drawn
+    ? { hash: hash || null, ...identity, location: drawn.location, record_location: drawn.recordLocation }
+    : drawnSelectorUnknown(feature)
+      ? { hash: hash || null, ...identity, location: null, record_location: null }
+      : { hash: hash || metadata.stableFeatureId, ...identity, location: metadata.location,
+          record_location: metadata.recordLocation || `${metadata.record}:${metadata.position}` };
+  return { type: metadata.featureType, record: metadata.record, qualifiers, selector, label };
+};
+
+/**
+ * The rows of the test's features by identity, each identity once: a feature without both identity fields has no
+ * row (it matches nothing).
+ * @param {readonly object[]} features
+ */
+const identityRows = (features) => {
+  const seen = new Set();
+  return features.flatMap((feature) => {
+    const row = /** @type {any} */ (feature);
+    const recordKey = row.record_key ?? row.recordKey;
+    const biologicalFeatureId = row.biological_feature_id ?? row.biologicalFeatureId;
+    const identity = stableFeatureOverrideKey(row);
+    if (!recordKey || !biologicalFeatureId || seen.has(identity)) return [];
+    seen.add(identity);
+    return [{ recordKey, biologicalFeatureId, row: fixtureRuleRow(row) }];
+  });
+};
+
+/**
+ * The Worker's `evaluateCatalogRules` over the test's features, for a rule preparation's `evaluate`: Python's
+ * `match_rule_rows` (catalog_sequences.py, the owner the Worker's helper calls) over the rows of `getFeatures()`.
+ * `options` and the request of the payload are not read. With `webErrors`, a Python error rejects with the error
+ * model the Worker sends the page (`serialize_web_error`, operation `evaluateCatalogRules`), as the helper does.
+ * @param {() => readonly object[]} getFeatures
+ * @param {{ webErrors?: boolean }} [options]
+ * @returns {(payload: { kind: string, rules: readonly unknown[], labels?: readonly unknown[] }, options?: unknown) => Promise<import('../../../gbdraw/web/js/contracts/rule-synthesis.generated.js').CatalogRuleMatches>}
+ */
+export const catalogRulesOver = (getFeatures, { webErrors = false } = {}) => async ({ kind, rules, labels }) => {
+  const reply = /** @type {{ result?: string, error?: unknown }} */ (await evaluatePython(`
 import json
-from gbdraw.web_support.rule_matching import evaluate_rules_json
-result = evaluate_rules_json(json.dumps(payload['features']), json.dumps(payload['rules']), payload['kind'])
-`, payload));
+from gbdraw.web_support.error_adapter import private_web_execution, serialize_web_error
+from tests.utils.rule_rows import match_identity_rows_json
+if payload['webErrors']:
+    try:
+        with private_web_execution():
+            result = {'result': match_identity_rows_json(json.dumps(payload))}
+    except Exception as error:
+        result = {'error': serialize_web_error(error, operation='evaluateCatalogRules', stage='rule-validation')}
+else:
+    result = {'result': match_identity_rows_json(json.dumps(payload))}
+`, { rows: identityRows(getFeatures()), kind, rules, labels: labels ?? null, webErrors }));
+  if (reply.error !== undefined) throw reply.error;
+  return JSON.parse(/** @type {string} */ (reply.result));
+};
+
+/**
+ * The Worker's `evaluateCatalogRules` for a Result without its request (`canonicalRequest` null), for a rule
+ * preparation's `evaluate`: `evaluate_catalog_rules_json` over the stored rows the page sends (none: the rules are
+ * only checked), nothing staged.
+ * @param {{ rules: readonly unknown[], kind: string, labels?: readonly unknown[], storedRows?: readonly unknown[] }} payload
+ * @returns {Promise<import('../../../gbdraw/web/js/contracts/rule-synthesis.generated.js').CatalogRuleMatches>}
+ */
+export const storedRowRulesOver = async ({ rules, kind, labels, storedRows }) => JSON.parse(await evaluatePython(`
+import json, tempfile
+from gbdraw.web_support.catalog_sequences import evaluate_catalog_rules_json
+result = evaluate_catalog_rules_json('null', '{}', tempfile.mkdtemp(), *payload)
+`, [JSON.stringify(rules), kind, kind === 'label' ? JSON.stringify(labels ?? []) : 'null', JSON.stringify(storedRows ?? null)]));
+
+/**
+ * The Worker's `synthesizeColorRules` over the test's features (OV-244), for a rule preparation's `synthesize`:
+ * Python's `synthesize_rule_rows` over the rows of `getFeatures()`, with the edit by identity.
+ * @param {() => readonly object[]} getFeatures
+ * @returns {(payload: { edit: unknown }) => Promise<import('../../../gbdraw/web/js/contracts/rule-synthesis.generated.js').SynthesizedColorRules>}
+ */
+export const synthesisOver = (getFeatures) => async ({ edit }) => JSON.parse(await evaluatePython(`
+import json
+from tests.utils.rule_rows import synthesize_identity_rows_json
+result = synthesize_identity_rows_json(json.dumps(payload))
+`, { rows: identityRows(getFeatures()), edit }));
 
 /**
  * The Worker's typed override check, for `setUnmanagedConfigOverrideValidator`.
@@ -141,26 +250,6 @@ result = json.dumps(split_draft_into_modes(
     palette_colors=context['paletteColors'] if 'paletteColors' in context else mode_split_palette_colors(payload['input'].get('config')),
 ))
 `, { input, context }));
-
-/**
- * The Worker's `synthesizeColorRules` helper (OV-244), for a rule preparation's `synthesize`.
- * @param {unknown} request
- */
-export const synthesizePythonColorRules = async (request) => JSON.parse(await evaluatePython(`
-import json
-from gbdraw.web_support.rule_matching import synthesize_color_rules_json
-result = synthesize_color_rules_json(json.dumps(payload))
-`, request));
-
-/**
- * The Worker's `synthesisQualifiers` helper (D5), for a rule preparation's `synthesisQualifiers`.
- * @param {unknown} request
- */
-export const synthesisPythonQualifiers = async (request) => JSON.parse(await evaluatePython(`
-import json
-from gbdraw.web_support.rule_matching import synthesis_qualifiers_json
-result = synthesis_qualifiers_json(json.dumps(payload))
-`, request));
 
 /**
  * The rule owner's `groupColorRules` (app/feature-editor/rule-actions.js) over
@@ -206,8 +295,8 @@ result = legacy_session_to_drawings_json(json.dumps(request["document"]), json.d
  * @param {{ synthesizeGroup: Function }} preparation
  * @param {(key: string) => readonly unknown[]} rowRules
  */
-export const reviseColorRulesOver = (preparation, rowRules) => (rows, patch, joins) => async (current, revise) => {
-  const next = current.map((rule) => (rows.includes(rule) ? revise(rule, patch) : rule));
+export const reviseColorRulesOver = (preparation, rowRules) => (rows, patch, joins, keepsColors = false) => async (current, revise) => {
+  const next = current.map((rule) => (rows.includes(rule) ? revise(rule, keepsColors ? { cap: patch.cap } : patch) : rule));
   const joined = joins === null ? null : joinedLegendRow(rowRules(joins), current, rows);
   if (!joined || !joined.rows.some((index) => index < joined.at)) return next;
   const { table } = await preparation.synthesizeGroup({

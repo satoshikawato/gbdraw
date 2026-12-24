@@ -667,3 +667,33 @@ def test_session_catalog_of_cropped_same_coordinate_features_beside_another_reco
     )
     assert [biological_id for _, biological_id in twins] == ["f3ccacda4~1", "f3ccacda4~2"]
     assert all(re.fullmatch(r"f3ccacda4_record_1__instance_[12]_[0-9a-f]{16}", svg_id) for svg_id, _ in twins)
+
+
+@pytest.mark.parametrize(("rule_value", "colored"), [("^fb97a00d7~2@record-1$", True), ("^fb97a00d7@record-1$", False)])
+def test_crop_keeping_one_of_two_hash_colliding_features_names_it_by_the_source_catalog(tmp_path, rule_value, colored):
+    """CDS T_A and T_B of PROBE1 share the feature hash fb97a00d7; the crop keeps T_A alone. Its feature ID is the
+    one the whole record's source catalog gives it (`fb97a00d7~2`, by its source index), not the bare hash that
+    naming the features of the drawn crop alone gave it before, so a `hash` rule naming the bare hash colors
+    nothing (D-96)."""
+    from gbdraw.linear import linear_main
+
+    def cds(start: int, end: int, tag: str) -> SeqFeature:
+        return SeqFeature(SimpleLocation(start, end, strand=1), type="CDS", qualifiers={"locus_tag": [tag]})
+
+    record = SeqRecord(Seq("A" * 200_000), id="PROBE1", name="PROBE1", description="OV-4099 probe.", features=[
+        SeqFeature(SimpleLocation(0, 200_000, strand=1), type="source"),
+        cds(10_000, 10_300, "T_C"), cds(163_968, 164_268, "T_A"), cds(185_307, 185_607, "T_B"),
+    ], annotations={"molecule_type": "DNA"})
+    SeqIO.write(record, tmp_path / "probe.gb", "genbank")
+    (tmp_path / "rule.tsv").write_text(f"CDS\thash\t{rule_value}\t#ff0000\tmine\n")
+    linear_main([
+        "--gbk", str(tmp_path / "probe.gb"), "--region", "PROBE1:160001-170000", "-t", str(tmp_path / "rule.tsv"),
+        "-o", str(tmp_path / "out"), "-f", "svg",
+    ])
+
+    fills = {
+        element.get("id"): element.get("fill")
+        for element in ET.parse(tmp_path / "out.svg").iter("{http://www.w3.org/2000/svg}path")
+        if element.get("data-gbdraw-feature-id")
+    }
+    assert fills == {"fb97a00d7": "#ff0000" if colored else "#54bcf8"}

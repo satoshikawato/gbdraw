@@ -84,6 +84,8 @@ def test_the_web_data_lists_each_table_with_its_rows_as_python_reads_them() -> N
         ({"db_xref": ["COG:COG0001", "COG:KL"]}, "Transcription"),
         # Bakta --compliant moves non-INSDC cross-references to /note.
         ({"note": ["COG:COG0001", "COG:J", "hypothetical protein"]}, "Translation, ribosomal structure and biogenesis"),
+        # A GFF3 `Note` attribute is the GenBank /note: the table's `note` rows read it as well.
+        ({"Note": ["COG:J"]}, "Translation, ribosomal structure and biogenesis"),
         # Bakta GFF3 writes Dbxref.
         ({"Dbxref": ["COG:COG0001", "COG:S"]}, "Function unknown"),
         # A cluster ID alone names no category.

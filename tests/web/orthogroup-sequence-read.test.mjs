@@ -45,7 +45,7 @@ const setup = (answer) => {
     orthogroupNameOverrides: reactive({}), orthogroupDescriptionOverrides: reactive({}),
     selectedOrthogroupId: ref('og_1'), orthogroupSearch: ref(''), orthogroupSortMode: ref('id'),
     clickedFeature: ref(null), showRightDrawer: ref(false), rightDrawerTab: ref('features'),
-    svgContainer: ref(null), linearSeqs: reactive([]), extractedFeatures: ref([]),
+    svgContainer: ref(null), linearSeqs: reactive([]), extractedFeatures: ref([]), featureWholeRecordLabels: ref([]),
     biologicalFeatures: ref([alpha, beta])
   };
   const sequenceReads = createSequenceReads({

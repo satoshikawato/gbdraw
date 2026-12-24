@@ -20,8 +20,9 @@ from gbdraw.layout.composition import CompositionPlacement, CompositionPlan
 from gbdraw.layout.spatial import Aabb, union_aabbs
 
 Built = TypeVar("Built")
-# Each step aims this far under the target, and a pass this close under it is accepted: the planner centres the
-# rest in the requested canvas, so the canvas stays exact. A pass over the target is never accepted.
+# Each step aims this far under the target, and a pass this close under it that kept its content is accepted: the
+# planner centres the rest in the requested canvas, so the canvas stays exact. A pass over the target is never
+# accepted, and a pass that left content out is not accepted at once: a larger base may keep that content.
 _AIM_UNDER_PX = 2.0
 _ACCEPT_UNDER_PX = 3.0
 _MAX_PASSES = 8
@@ -238,7 +239,8 @@ def fit_base_length(
     ``measure(base)`` returns how far the content drawn at ``base`` is over the box (``excess_px``, negative when
     under), what it assembled, and whether it left content out (``MeasuredBase``), or None when ``base`` is too small
     to draw. ``first_base`` must be drawable; the mode supplies it and ``slope``, the px of content per px of base of
-    the first step. Each step aims 2 px under: later ones with the secant of the last two drawn passes. Once one pass
+    the first step. Each step aims 2 px under: later ones with the secant of the last two drawn passes. A pass within
+    3 px under is kept at once unless it left content out; such a pass is searched past like any other. Once one pass
     is under and one over, the next base is the secant between them, kept strictly inside, until no base lies
     between them; then the widest pass under is kept. When the widest pass under left content out (``left_out``) and
     the pass over and another pass above it kept it, the line through those two sets the step instead, and the
@@ -274,7 +276,7 @@ def fit_base_length(
             current = _Pass(
                 BaseLengthFit(base, excess, result.built, fits=excess <= 0.0), result.parts_px, result.left_out, caught
             )
-            if current.fit.fits and excess >= -_ACCEPT_UNDER_PX:
+            if current.fit.fits and excess >= -_ACCEPT_UNDER_PX and not current.left_out:
                 return _kept(current)
             drawn[base] = current
             order.append(base)
@@ -401,13 +403,19 @@ def figure_too_short(
     )
 
 
+def fits_figure_height(plan: CompositionPlan, size: RequestedFigureSize) -> bool:
+    """Whether the padded content of ``plan`` fits a requested height; any figure fits an auto height."""
+
+    return size.height is None or plan.content_bounds.height <= size.height.px
+
+
 def check_figure_height(plan: CompositionPlan, size: RequestedFigureSize, *, primary: FigurePrimaryItem) -> None:
-    """Refuse a drawn figure whose padded content is taller than a requested height.
+    """Refuse a drawn figure that does not fit a requested height (``fits_figure_height``).
 
     A requested width is the base-length fit's: the figure drawn is the one that fit it.
     """
 
-    if size.height is not None and plan.content_bounds.height > size.height.px:
+    if size.height is not None and not fits_figure_height(plan, size):
         raise figure_too_short(plan, size.height, size.width, primary=primary)
 
 
@@ -564,6 +572,7 @@ __all__ = [
     "figure_size_refusal",
     "figure_too_narrow",
     "figure_too_short",
+    "fits_figure_height",
     "emit_caught_warnings",
     "fit_base_length",
     "larger_figure",

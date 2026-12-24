@@ -1,13 +1,15 @@
 // @ts-check
 import {
   SOURCE_FEATURE_INDEX_KEYS,
-  nonnegativeIntegerAliasStatus
+  nonnegativeIntegerAliasStatus,
+  overrideKeyTargets
 } from './feature-identity.js';
 import {
   createOrthogroupFeatureProjection
 } from './orthogroup-feature-metadata.js';
 import { locationPartBound } from './feature-utils.js';
-import { catalogUnitRecords } from './linear-units.js';
+import { catalogUnitPlaces, catalogUnitRecords } from './linear-units.js';
+/** @import { LinearUnitPlace } from './linear-units.js' */
 import { toRaw } from '../utils/vue-raw.js';
 import {
   recordSessionLifecycleEvent,
@@ -23,6 +25,8 @@ import {
 /** @import { OrthogroupFeatureIndex } from './orthogroup-feature-metadata.js' */
 /** @import { RenderedFeatureId } from './legend-svg.js' */
 /** @import { RenderedIdentityCollection } from './session-feature-metadata.js' */
+/** @import { RenderedTargetAddressing } from './feature-identity.js' */
+/** @import { ExtractedFeature, FeatureLabelFields } from './feature-metadata-extraction.js' */
 
 const FEATURE_CATALOG_RELOAD_MESSAGE =
   'The diagram engine returned incompatible feature metadata. Reload the page and Generate again.';
@@ -33,11 +37,85 @@ const FEATURE_CATALOG_RELOAD_MESSAGE =
 // the Result was made from (D5, `catalog-sequences.js`).
 export { FEATURE_CATALOG_SCHEMA };
 
+// The catalog rows the Python engine writes, one type per kind. Python owns the
+// row fields (R7); a row type declares a field with a type only where
+// admission checks it (or sets it), and leaves the fields it reads as text
+// (`text`) or does not read to the index signature.
+
 /**
- * One catalog row the Python engine writes (a biological feature, a rendered
- * feature, an orthogroup, a comparison match, an annotation, a sequence
- * source). Python owns the row fields (R7); admission validates what it reads.
- * @typedef {Record<string, any>} FeatureCatalogRow
+ * A biological feature's source-anchor profile (Python's `_source_anchor_profile`), as `validAnchorProfile`
+ * checks it.
+ * @typedef {object} CatalogAnchorProfile
+ * @property {'exact' | 'fuzzy' | 'unavailable'} precision
+ * @property {'single' | 'join' | 'order' | 'unknown'} operator
+ * @property {'biological' | 'source-forward' | 'ambiguous'} partOrder
+ * @property {'+' | '-' | 'unstranded' | 'mixed'} strand
+ */
+
+/**
+ * The values a rendered feature was drawn with (Python's `_drawn_selector`), as `validDrawnSelector` checks them.
+ * @typedef {{ hash: string | null, location: string | null, recordLocation: string | null }} CatalogDrawnSelector
+ */
+
+/**
+ * A biological feature row (Python's `_normalized_biological_features`): the extracted source feature with its
+ * empty values dropped, named by `recordKey` and `biologicalFeatureId` (and `stableFeatureId` when it differs),
+ * which admission reads as text. Admission checks its anchor profile and its source feature index
+ * (`isCatalogBiologicalRow`); its label fields are text because every writer writes them as text or leaves them
+ * out (`FeatureLabelFields`).
+ * @typedef {Record<string, unknown> & FeatureLabelFields & {
+ *   anchorProfile: CatalogAnchorProfile, sourceFeatureIndex?: number
+ * }} CatalogBiologicalFeatureRow
+ */
+
+/**
+ * A rendered feature row (Python's `_normalized_rendered_features`): its rendered ID `svgId`, its biological
+ * feature (`recordKey`, `biologicalFeatureId`) and its `fillColor`, which admission reads as text; the drawn unit
+ * of a row of a record drawn in windows (`recordIndex`, `renderedRowUnit`); its drawn selector values, null in a
+ * promoted schema 3 or 4 catalog, which admission checks (`isCatalogRenderedRow`).
+ * @typedef {Record<string, unknown> & { recordIndex?: number, drawnSelector: CatalogDrawnSelector | null }} CatalogRenderedFeatureRow
+ */
+
+/**
+ * An orthogroup member (Python's `_normalized_orthogroups`): the biological feature it names (`recordKey`,
+ * `biologicalFeatureId`, read as text) and its own fields (`representative`, `role`, `confidence`,
+ * `assignmentReason`). The admission's projection adds its feature's fields (`expandOrthogroup`).
+ * @typedef {Record<string, unknown>} CatalogOrthogroupMemberRow
+ */
+
+/**
+ * An orthogroup row (Python's `_normalized_orthogroups`): its `id` and presentation fields (`presentationScope`,
+ * `collinearGroupScope`, `groupKind`), read as text, and its members, each an object.
+ * @typedef {Record<string, unknown> & { members: CatalogOrthogroupMemberRow[] }} CatalogOrthogroupRow
+ */
+
+/**
+ * A comparison match row (Python's `_normalized_matches`): its ID, its orthogroup IDs, its presentation fields and
+ * the query and subject biological features it names, which admission reads as text and checks against the
+ * item's rows.
+ * @typedef {Record<string, unknown>} CatalogComparisonMatchRow
+ */
+
+/**
+ * An annotation row (Python's `_normalized_annotations`); admission checks only that the item's list is a list.
+ * @typedef {Record<string, unknown>} CatalogAnnotationRow
+ */
+
+/**
+ * A catalog or feature row of any kind, for a reader that takes several kinds and reads each field as `unknown`.
+ * Held readers still name it (app/run-analysis.js); a reader of one kind takes that kind's type.
+ * @typedef {Record<string, unknown>} FeatureCatalogRow
+ */
+
+/**
+ * A feature row the admission projects for the editors (`extractedFeatures`, `biologicalFeatures`): a biological
+ * row with the identity fields admission sets (`expandBiologicalFeature`), and for a rendered feature its rendered
+ * row's fields over them. Its label fields are its biological row's: a rendered row holds none (Python's
+ * `_normalized_rendered_features` writes none), so the rendered fields laid over them leave them as they are.
+ * @typedef {ExtractedFeature & CatalogBiologicalFeatureRow & {
+ *   id: string, record_key: string, biological_feature_id: string, stable_override_key: string,
+ *   stable_feature_id: string, stable_svg_id: string, svg_id: string
+ * }} CatalogFeatureProjection
  */
 
 /**
@@ -48,12 +126,12 @@ export { FEATURE_CATALOG_SCHEMA };
  * @property {string[]} recordKeys The drawn records (units), in drawing order.
  * @property {Record<string, string>} [windowOf] Each unit that is a window of a record, by unit key, to the key of
  *   that record, which the item's rows name (OV-2717); written only when a record is drawn in windows.
- * @property {FeatureCatalogRow[]} biologicalFeatures
- * @property {FeatureCatalogRow[]} features Rendered features, each with `drawnSelector`; a row of a record drawn in
- *   windows names its unit (`recordIndex`).
- * @property {FeatureCatalogRow[]} orthogroups
- * @property {FeatureCatalogRow[]} comparisonMatches
- * @property {FeatureCatalogRow[]} annotations
+ * @property {CatalogBiologicalFeatureRow[]} biologicalFeatures
+ * @property {CatalogRenderedFeatureRow[]} features Rendered features, each with `drawnSelector`; a row of a record
+ *   drawn in windows names its unit (`recordIndex`).
+ * @property {CatalogOrthogroupRow[]} orthogroups
+ * @property {CatalogComparisonMatchRow[]} comparisonMatches
+ * @property {CatalogAnnotationRow[]} annotations
  */
 
 /**
@@ -65,8 +143,8 @@ export { FEATURE_CATALOG_SCHEMA };
  */
 
 /**
- * A Result as the catalog admission reads it.
- * @typedef {Record<string, any>} FeatureCatalogResult
+ * A Result as the catalog admission reads it: its name, read as text.
+ * @typedef {{ name?: unknown }} FeatureCatalogResult
  */
 
 /**
@@ -91,19 +169,23 @@ export { FEATURE_CATALOG_SCHEMA };
 /**
  * The editor projections of one admission, derived from the catalog rows.
  * @typedef {object} FeatureCatalogFeatureState
- * @property {FeatureCatalogRow[]} extractedFeatures
- * @property {FeatureCatalogRow[]} biologicalFeatures
- * @property {string[]} featureRecordIds
+ * @property {CatalogFeatureProjection[]} extractedFeatures
+ * @property {CatalogFeatureProjection[]} biologicalFeatures
+ * @property {string[]} featureRecordIds Each drawn record's ID, by drawn record index (`record_idx`).
+ * @property {LinearUnitPlace[]} featureRecordPlaces Where each drawn record index lies: the request record key it
+ *   draws, and its window number when the record is drawn in several windows (`catalogUnitPlaces`). The Features list
+ *   names a Linear record by it (OV-4400).
  * @property {number} selectedFeatureRecordIdx
- * @property {FeatureCatalogRow[]} orthogroups
- * @property {FeatureCatalogRow[]} collinearGroups
+ * @property {CatalogOrthogroupRow[]} orthogroups
+ * @property {CatalogOrthogroupRow[]} collinearGroups
  * @property {OrthogroupFeatureIndex} featureOrthogroupIndex
- * @property {FeatureCatalogRow[]} annotations
- * @property {FeatureCatalogRow[]} comparisonMatches
+ * @property {CatalogAnnotationRow[]} annotations
+ * @property {CatalogComparisonMatchRow[]} comparisonMatches
  * @property {RenderedIdentityCollection[]} renderedIdentitiesByResult
- * @property {Map<string, FeatureCatalogRow>[]} renderedFeaturesByResult Each Result's rendered features by rendered ID.
- * @property {FeatureCatalogRow[][]} biologicalFeaturesByResult
- * @property {Map<string, FeatureCatalogRow>[]} renderedByIdentityByResult
+ * @property {Map<string, CatalogFeatureProjection>[]} renderedFeaturesByResult Each Result's rendered features by
+ *   rendered ID.
+ * @property {CatalogFeatureProjection[][]} biologicalFeaturesByResult
+ * @property {Map<string, CatalogFeatureProjection>[]} renderedByIdentityByResult
  * @property {Map<string, { resultIndex: number, renderedId: RenderedFeatureId }[]>} renderedTargetsByOverrideKey
  * @property {Map<string, Set<number>>} resultIndexesByRenderedId
  * @property {Readonly<CatalogScalarMetrics>} scalarMetrics
@@ -128,22 +210,24 @@ export { FEATURE_CATALOG_SCHEMA };
  * it in that admission's `nameIndex` cell (CW-06 row M2).
  * @typedef {object} CatalogNameIndex
  * @property {object} catalog The raw catalog object the rows are from.
- * @property {readonly FeatureCatalogRow[]} rows Every item's biological features, in item order.
- * @property {(anchor: { recordKey?: unknown, biologicalFeatureId?: unknown }) => FeatureCatalogRow | undefined} featureOf
+ * @property {readonly CatalogBiologicalFeatureRow[]} rows Every item's biological features, in item order.
+ * @property {(anchor: { recordKey?: unknown, biologicalFeatureId?: unknown }) => CatalogBiologicalFeatureRow | undefined} featureOf
  *   The first row of the anchor's record key and biological feature ID.
- * @property {ReadonlyMap<string, readonly FeatureCatalogRow[]>} rowsByRecord Each record key's rows, in item order.
+ * @property {ReadonlyMap<string, readonly CatalogBiologicalFeatureRow[]>} rowsByRecord Each record key's rows, in item
+ *   order.
  */
 
 /**
  * The state one admission traversal builds up while it walks the catalog items.
- * @typedef {Omit<FeatureCatalogFeatureState, 'featureRecordIds' | 'selectedFeatureRecordIdx' | 'featureOrthogroupIndex'> & {
+ * @typedef {Omit<FeatureCatalogFeatureState, 'featureRecordIds' | 'featureRecordPlaces' | 'selectedFeatureRecordIdx' | 'featureOrthogroupIndex'> & {
  *   mode: string,
  *   recordKeys: string[],
+ *   recordPlaceOfUnit: Map<string, LinearUnitPlace>,
  *   recordIndexByKey: Map<string, number>,
  *   publicRecordIdByKey: Map<string, string>,
  *   orthogroupProjection: {
- *     registerFeature: (feature: FeatureCatalogRow) => void,
- *     addGroup: (group: FeatureCatalogRow) => void,
+ *     registerFeature: (feature: CatalogFeatureProjection) => void,
+ *     addGroup: (group: CatalogOrthogroupRow) => void,
  *     index: OrthogroupFeatureIndex
  *   },
  *   scalarMetrics: CatalogScalarMetrics
@@ -154,7 +238,7 @@ const featureCatalogAdmissions = new WeakMap();
 
 /**
  * @param {unknown} value
- * @returns {value is FeatureCatalogRow}
+ * @returns {value is Record<string, unknown>}
  */
 const isObject = (value) => (
   value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -162,6 +246,13 @@ const isObject = (value) => (
 
 /** @param {unknown} value */
 const text = (value) => String(value ?? '').trim();
+
+/**
+ * Whether a value is one of the given values.
+ * @param {readonly unknown[]} values
+ * @param {unknown} value
+ */
+const oneOf = (values, value) => values.includes(value);
 
 /**
  * @template T
@@ -176,8 +267,8 @@ const cloneJson = (value) => {
 const catalogError = () => new Error(FEATURE_CATALOG_RELOAD_MESSAGE);
 
 /**
- * @param {FeatureCatalogRow | null | undefined} feature
- * @param {(FeatureCatalogRow | null | undefined)[]} parts
+ * @param {Record<string, unknown> | null | undefined} feature
+ * @param {readonly (Record<string, unknown> | null | undefined)[]} parts
  */
 const normalizedFeatureStrand = (feature, parts) => {
   const strands = new Set((parts.length ? parts : [feature])
@@ -192,7 +283,7 @@ const normalizedFeatureStrand = (feature, parts) => {
   return 'unstranded';
 };
 
-/** @param {FeatureCatalogRow | null | undefined} feature */
+/** @param {Record<string, unknown> | null | undefined} feature */
 const legacyAnchorProfile = (feature) => {
   const rawParts = feature?.location_parts ?? feature?.locationParts;
   const parts = Array.isArray(rawParts) && rawParts.length ? rawParts : [feature];
@@ -219,7 +310,7 @@ const legacyAnchorProfile = (feature) => {
 
 /**
  * The amino acid sequence a row stored, by the alias the writer used.
- * @param {FeatureCatalogRow} feature
+ * @param {Record<string, unknown>} feature
  */
 const storedAminoAcidSequence = (feature) => (
   Object.prototype.hasOwnProperty.call(feature, 'amino_acid_sequence')
@@ -235,7 +326,7 @@ const storedAminoAcidSequence = (feature) => (
  * sequence and no `/translation` qualifier, and a `sequenceSourceIndex`
  * gives a non-empty sequence from a source of its record (no inline sequence
  * beside it). Python's validator (`select_feature_catalog_item`) checks the same.
- * @param {FeatureCatalogRow} item
+ * @param {Record<string, unknown>} item An older catalog item.
  */
 const checkStoredSequences = (item) => {
   const sequenceSources = item.sequenceSources === undefined ? [] : requireArray(item.sequenceSources);
@@ -272,7 +363,7 @@ const checkStoredSequences = (item) => {
  * Drop what an older catalog item stored of the sequences, giving back the
  * `/translation` qualifier that a `translationFromAminoAcidSequence` mark
  * stood for (Python's `_without_stored_sequences`).
- * @param {FeatureCatalogRow} item
+ * @param {Record<string, unknown>} item An older catalog item that `checkStoredSequences` checked.
  */
 const dropStoredSequences = (item) => {
   delete item.sequenceSources;
@@ -299,13 +390,13 @@ const dropStoredSequences = (item) => {
 // their drawn values are unknown until the next Generate, so live rule
 // matching declines them.
 /**
- * @param {Record<string, any>} catalog An unvalidated schema 3, 4 or 5 catalog.
+ * @param {unknown} catalog An unvalidated schema 3, 4 or 5 catalog.
  * @returns {FeatureCatalog}
  */
 export const migrateLegacyFeatureCatalog = (catalog) => {
-  if (!isObject(catalog) || ![
+  if (!isObject(catalog) || !oneOf([
     LEGACY_FEATURE_CATALOG_SCHEMA, ANCHOR_FEATURE_CATALOG_SCHEMA, SEQUENCE_FEATURE_CATALOG_SCHEMA
-  ].includes(catalog.schema)) {
+  ], catalog.schema)) {
     throw catalogError();
   }
   const sourceSchema = catalog.schema;
@@ -347,13 +438,31 @@ export const migrateLegacyFeatureCatalog = (catalog) => {
   return /** @type {FeatureCatalog} */ (migrated);
 };
 
-/** @param {unknown} profile */
+/**
+ * @param {unknown} profile
+ * @returns {profile is CatalogAnchorProfile}
+ */
 const validAnchorProfile = (profile) => isObject(profile)
   && Object.keys(profile).sort().join(',') === 'operator,partOrder,precision,strand'
-  && ['exact', 'fuzzy', 'unavailable'].includes(profile.precision)
-  && ['single', 'join', 'order', 'unknown'].includes(profile.operator)
-  && ['biological', 'source-forward', 'ambiguous'].includes(profile.partOrder)
-  && ['+', '-', 'unstranded', 'mixed'].includes(profile.strand);
+  && oneOf(['exact', 'fuzzy', 'unavailable'], profile.precision)
+  && oneOf(['single', 'join', 'order', 'unknown'], profile.operator)
+  && oneOf(['biological', 'source-forward', 'ambiguous'], profile.partOrder)
+  && oneOf(['+', '-', 'unstranded', 'mixed'], profile.strand);
+
+/**
+ * Whether a biological feature row holds what admission checks of its fields: a valid anchor profile, no stored
+ * sequence (schema 6) and a non-negative safe integer `sourceFeatureIndex` when it has one. Its label fields are
+ * typed by their writers (`FeatureLabelFields`), not checked here.
+ * @param {Record<string, unknown>} feature
+ * @returns {feature is CatalogBiologicalFeatureRow}
+ */
+const isCatalogBiologicalRow = (feature) => validAnchorProfile(feature.anchorProfile)
+  && !STORED_SEQUENCE_KEYS.some((key) => Object.prototype.hasOwnProperty.call(feature, key))
+  && (
+    !Object.prototype.hasOwnProperty.call(feature, 'sourceFeatureIndex')
+    || (typeof feature.sourceFeatureIndex === 'number' && Number.isSafeInteger(feature.sourceFeatureIndex)
+      && feature.sourceFeatureIndex >= 0)
+  );
 
 /** @param {unknown} value */
 const requireArray = (value) => {
@@ -361,10 +470,21 @@ const requireArray = (value) => {
   return value;
 };
 
-/** @param {unknown} value */
+/**
+ * @param {unknown} value
+ * @returns {value is CatalogDrawnSelector | null}
+ */
 const validDrawnSelector = (value) => value === null || (isObject(value)
   && Object.keys(value).sort().join(',') === 'hash,location,recordLocation'
   && Object.values(value).every((entry) => entry === null || (typeof entry === 'string' && entry)));
+
+/**
+ * Whether a rendered feature row holds what admission checks of its fields: valid drawn selector values (null in a
+ * promoted schema 3 or 4 catalog). `renderedRowUnit` checks its `recordIndex`.
+ * @param {Record<string, unknown>} feature
+ * @returns {feature is CatalogRenderedFeatureRow}
+ */
+const isCatalogRenderedRow = (feature) => validDrawnSelector(feature.drawnSelector);
 
 /** @param {unknown} value */
 const normalizeRenderedId = (value) => text(value).replace(/__(?:part|line)\d+$/, '');
@@ -430,22 +550,6 @@ export const biologicalFeatureKey = (recordKey, biologicalFeatureId) => {
 };
 
 /**
- * What an admission gives the lookup of a feature's rendered features: a
- * catalog's admission, or the features read from a Result without a catalog
- * (services/feature-override-identity.js displayedFeatureAddressing).
- * @typedef {{ readonly renderedTargetsByOverrideKey: ReadonlyMap<string, readonly { resultIndex: number, renderedId: string }[]> }} RenderedTargetAddressing
- */
-
-/**
- * The rendered features of an override key in each Result of an admission:
- * the one lookup of a key (design Q4 6.2, R2).
- * @param {RenderedTargetAddressing} addressing
- * @param {string} key
- * @returns {readonly { resultIndex: number, renderedId: string }[]}
- */
-export const overrideKeyTargets = (addressing, key) => addressing.renderedTargetsByOverrideKey.get(key) || [];
-
-/**
  * The rendered features of a per-feature row's source identity in each Result
  * of an admission.
  * @param {RenderedTargetAddressing} addressing
@@ -455,7 +559,7 @@ export const featureRowTargets = (addressing, row) => (
   overrideKeyTargets(addressing, biologicalFeatureKey(row?.recordKey, row?.biologicalFeatureId))
 );
 
-/** @param {FeatureCatalogRow | null | undefined} feature */
+/** @param {Record<string, unknown> | null | undefined} feature */
 export const stableFeatureOverrideKey = (feature) => biologicalFeatureKey(
   feature?.record_key ?? feature?.recordKey,
   feature?.biological_feature_id ?? feature?.biologicalFeatureId
@@ -539,14 +643,20 @@ const catalogRecordUnits = (item, recordKeys) => {
 
 /**
  * The record index of each record a catalog item's rows name: the index of its first drawn unit in the item, as
- * Python writes its rows. A record drawn in windows enters the catalog's record index under that unit's index there.
+ * Python writes its rows. A record drawn in windows enters the catalog's record index under that unit's index there,
+ * and each of its units names its place in `recordPlaceOfUnit` (the record a drawn index draws, OV-4400, and its
+ * window, `catalogUnitPlaces`).
  * @param {Map<string, number[]>} recordUnits `catalogRecordUnits`
  * @param {readonly string[]} recordKeys
- * @param {Pick<CatalogAdmissionContext, 'recordIndexByKey'>} context
+ * @param {unknown} windowOf The item's `windowOf`, which `catalogRecordUnits` validated.
+ * @param {Pick<CatalogAdmissionContext, 'recordIndexByKey' | 'recordPlaceOfUnit'>} context
  * @returns {Map<string, number>}
  */
-const itemRecordIndexes = (recordUnits, recordKeys, context) => {
+const itemRecordIndexes = (recordUnits, recordKeys, windowOf, context) => {
   const indexes = new Map([...recordUnits].map(([recordKey, units]) => [recordKey, units[0]]));
+  catalogUnitPlaces({ items: [{ recordKeys, windowOf }] }).forEach((place, unitKey) => {
+    if (!context.recordPlaceOfUnit.has(unitKey)) context.recordPlaceOfUnit.set(unitKey, place);
+  });
   indexes.forEach((unitIndex, recordKey) => {
     if (!context.recordIndexByKey.has(recordKey)) {
       context.recordIndexByKey.set(recordKey, /** @type {number} */ (context.recordIndexByKey.get(recordKeys[unitIndex])));
@@ -575,16 +685,6 @@ const renderedRowUnit = (feature, recordUnits, recordKeys) => {
 };
 
 /**
- * @param {Pick<CatalogAdmissionContext, 'mode' | 'recordIndexByKey' | 'publicRecordIdByKey'>} context
- * @param {string} recordKey
- */
-const displayRecordId = (context, recordKey) => {
-  const recordIndex = context.recordIndexByKey.get(recordKey) ?? 0;
-  const recordId = context.publicRecordIdByKey.get(recordKey) || recordKey;
-  return context.mode === 'linear' ? `File ${recordIndex + 1}: ${recordId}` : recordId;
-};
-
-/**
  * @param {unknown} item
  * @param {FeatureCatalogResult | null | undefined} result
  * @param {number} resultIndex
@@ -610,7 +710,7 @@ function* validateAndProjectCatalogItem(item, result, resultIndex, context) {
     }
   });
   const recordUnits = catalogRecordUnits(item, recordKeys);
-  itemRecordIndexes(recordUnits, recordKeys, context);
+  itemRecordIndexes(recordUnits, recordKeys, item.windowOf, context);
   // Schema 6 stores no sequence (a promoted older catalog dropped them), nor what an export's match spans read.
   if (Object.prototype.hasOwnProperty.call(item, 'sequenceSources') || Object.prototype.hasOwnProperty.call(item, 'matchSpanReads')) {
     throw catalogError();
@@ -619,26 +719,17 @@ function* validateAndProjectCatalogItem(item, result, resultIndex, context) {
   const knownFeatures = new Set();
   /** @type {Map<string, (number | null)[]>} */
   const sourceIndexesByStableIdentity = new Map();
+  /** @type {Map<string, CatalogFeatureProjection>} */
   const biologicalByKey = new Map();
+  /** @type {CatalogFeatureProjection[]} */
   const expandedBiological = [];
   for (const feature of biologicalFeatures) {
-    if (!isObject(feature)) throw catalogError();
-    if (!validAnchorProfile(feature.anchorProfile)) throw catalogError();
-    if (STORED_SEQUENCE_KEYS.some((key) => Object.prototype.hasOwnProperty.call(feature, key))) throw catalogError();
+    if (!isObject(feature) || !isCatalogBiologicalRow(feature)) throw catalogError();
     const sourceFeatureIndex = nonnegativeIntegerAliasStatus(
       feature,
       SOURCE_FEATURE_INDEX_KEYS
     );
-    if (
-      !sourceFeatureIndex.valid
-      || (
-        Object.prototype.hasOwnProperty.call(feature, 'sourceFeatureIndex')
-        && (
-          !Number.isSafeInteger(feature.sourceFeatureIndex)
-          || feature.sourceFeatureIndex < 0
-        )
-      )
-    ) throw catalogError();
+    if (!sourceFeatureIndex.valid) throw catalogError();
     const recordKey = text(feature.recordKey);
     const featureId = text(feature.biologicalFeatureId);
     const key = biologicalFeatureKey(recordKey, featureId);
@@ -662,11 +753,7 @@ function* validateAndProjectCatalogItem(item, result, resultIndex, context) {
     if (recordId && !context.publicRecordIdByKey.has(recordKey)) {
       context.publicRecordIdByKey.set(recordKey, recordId);
     }
-    const expanded = expandBiologicalFeature(
-      feature,
-      context.recordIndexByKey.get(recordKey) ?? 0,
-      recordKey
-    );
+    const expanded = expandBiologicalFeature(feature, context.recordIndexByKey.get(recordKey) ?? 0);
     context.orthogroupProjection.registerFeature(expanded);
     biologicalByKey.set(key, expanded);
     expandedBiological.push(expanded);
@@ -684,7 +771,6 @@ function* validateAndProjectCatalogItem(item, result, resultIndex, context) {
     }
   });
   expandedBiological.forEach((feature) => {
-    feature.displayRecordId = displayRecordId(context, text(feature.recordKey));
     // Record keys belong to the request's mode; per-feature edits name it (R2).
     feature.scope = context.mode;
   });
@@ -694,8 +780,11 @@ function* validateAndProjectCatalogItem(item, result, resultIndex, context) {
 
   const svgIds = new Set();
   const features = requireArray(item.features);
+  /** @type {Map<string, CatalogRenderedFeatureRow[]>} */
   const renderedByKey = new Map();
+  /** @type {Map<string, CatalogFeatureProjection>} */
   const renderedFeatures = new Map();
+  /** @type {Map<string, CatalogFeatureProjection>} */
   const renderedByIdentity = new Map();
   const renderedIdentities = createCatalogRenderedIdentityCollection();
   for (const feature of features) {
@@ -708,12 +797,11 @@ function* validateAndProjectCatalogItem(item, result, resultIndex, context) {
     const { recordIndex: namedUnit, ...row } = feature;
     const recordIndex = renderedRowUnit(feature, recordUnits, recordKeys);
     if (!svgId || svgIds.has(svgId) || !knownFeatures.has(key) || recordIndex === null
-      || !validDrawnSelector(feature.drawnSelector)) {
+      || !isCatalogRenderedRow(feature)) {
       throw catalogError();
     }
     svgIds.add(svgId);
-    if (!renderedByKey.has(key)) renderedByKey.set(key, []);
-    renderedByKey.get(key).push(feature);
+    rememberRenderedTarget(renderedByKey, key, feature);
     const biological = biologicalByKey.get(key);
     if (!biological) throw catalogError();
     // Catalog rows are not mutated after admission, so projections share
@@ -788,7 +876,8 @@ function* validateAndProjectCatalogItem(item, result, resultIndex, context) {
       }
     }
     const knownMembers = new Set();
-    requireArray(group.members).forEach((member) => {
+    const members = requireArray(group.members);
+    members.forEach((member) => {
       if (!isObject(member)) throw catalogError();
       const key = biologicalFeatureKey(
         member.recordKey,
@@ -800,11 +889,11 @@ function* validateAndProjectCatalogItem(item, result, resultIndex, context) {
       knownMembers.add(key);
     });
     validateReferences(
-      group.members,
+      members,
       knownFeatures,
       [['recordKey', 'biologicalFeatureId']]
     );
-    const expanded = expandOrthogroup(group, biologicalByKey, renderedByKey);
+    const expanded = expandOrthogroup(group, members, biologicalByKey, renderedByKey);
     context.orthogroupProjection.addGroup(expanded);
     context.orthogroups.push(expanded);
     if (text(expanded.scope) === 'cross_record' && text(expanded.presentationScope)) {
@@ -945,9 +1034,9 @@ function* catalogAdmissionSteps(
   catalog, results, { adopt = false, mode = '' } = {}
 ) {
   const logicalResults = requireArray(results);
-  if (!isObject(catalog) || ![
+  if (!isObject(catalog) || !oneOf([
     LEGACY_FEATURE_CATALOG_SCHEMA, ANCHOR_FEATURE_CATALOG_SCHEMA, SEQUENCE_FEATURE_CATALOG_SCHEMA, FEATURE_CATALOG_SCHEMA
-  ].includes(catalog.schema)) {
+  ], catalog.schema)) {
     throw catalogError();
   }
   const cached = featureCatalogAdmissions.get(catalog);
@@ -969,6 +1058,7 @@ function* catalogAdmissionSteps(
   const context = {
     mode: normalizedMode,
     recordKeys: [],
+    recordPlaceOfUnit: new Map(),
     recordIndexByKey: new Map(),
     publicRecordIdByKey: new Map(),
     extractedFeatures: [],
@@ -1004,15 +1094,16 @@ function* catalogAdmissionSteps(
   }
 
   context.scalarMetrics.recordCount = context.recordKeys.length;
-  const featureRecordIds = context.recordKeys.map((recordKey) => (
-    displayRecordId(context, recordKey)
-  ));
+  const featureRecordPlaces = context.recordKeys.map((unitKey) => context.recordPlaceOfUnit.get(unitKey)
+    ?? { recordKey: unitKey, window: null });
+  const featureRecordIds = featureRecordPlaces.map(({ recordKey }) => context.publicRecordIdByKey.get(recordKey) || recordKey);
   const featureOrthogroupIndex = orthogroupProjection.index;
   const scalarMetrics = Object.freeze({ ...context.scalarMetrics });
   const featureState = {
     extractedFeatures: context.extractedFeatures,
     biologicalFeatures: context.biologicalFeatures,
     featureRecordIds,
+    featureRecordPlaces,
     selectedFeatureRecordIdx: 0,
     orthogroups: context.orthogroups,
     collinearGroups: context.collinearGroups,
@@ -1106,7 +1197,7 @@ export const isAdoptedFeatureCatalog = (catalog) => (
 );
 
 /**
- * @param {FeatureCatalogRow} feature
+ * @param {CatalogBiologicalFeatureRow} feature
  * @param {string} stableId
  */
 const selectorForFeature = (feature, stableId) => {
@@ -1129,7 +1220,7 @@ const selectorForFeature = (feature, stableId) => {
  */
 
 /**
- * @param {FeatureCatalogRow | null | undefined} feature
+ * @param {Record<string, unknown> | null | undefined} feature An older catalog's biological row.
  * @param {readonly unknown[] | null | undefined} sequenceSources
  * @param {readonly string[] | null | undefined} sourceSequences
  * @param {number | undefined} expectedRecordIndex
@@ -1142,10 +1233,10 @@ const catalogNucleotideSlices = (
   expectedRecordIndex
 ) => {
   const sourceIndex = feature?.sequenceSourceIndex;
+  if (typeof sourceIndex !== 'number' || !Number.isInteger(sourceIndex)) return null;
   const source = sequenceSources?.[sourceIndex];
   if (
-    !Number.isInteger(sourceIndex)
-    || !isObject(source)
+    !isObject(source)
     || typeof sourceSequences?.[sourceIndex] !== 'string'
     || !['linear-record', 'circular-reference'].includes(text(source.origin))
     || !Number.isInteger(source.recordIndex)
@@ -1194,7 +1285,10 @@ const firstQualifierValue = (value) => {
   return selected === undefined ? '' : String(selected);
 };
 
-/** @param {FeatureCatalogRow} feature */
+/**
+ * @param {CatalogFeatureProjection} feature
+ * @returns {CatalogFeatureProjection}
+ */
 const restoreCompactBiologicalDefaults = (feature) => {
   const restored = feature;
   const qualifiers = isObject(restored.qualifiers)
@@ -1236,15 +1330,11 @@ const restoreCompactBiologicalDefaults = (feature) => {
 };
 
 /**
- * @param {FeatureCatalogRow} feature
+ * @param {CatalogBiologicalFeatureRow} feature
  * @param {number} recordIndex
- * @param {string} displayRecordId
+ * @returns {CatalogFeatureProjection}
  */
-const expandBiologicalFeature = (
-  feature,
-  recordIndex,
-  displayRecordId
-) => {
+const expandBiologicalFeature = (feature, recordIndex) => {
   const recordKey = text(feature.recordKey);
   const biologicalFeatureId = text(feature.biologicalFeatureId);
   const stableId = text(feature.stableFeatureId) || biologicalFeatureId;
@@ -1267,10 +1357,9 @@ const expandBiologicalFeature = (
     svg_id: stableId,
     fileIdx: recordIndex,
     record_idx: recordIndex,
-    displayRecordId,
     selector: selectorForFeature(feature, stableId)
   });
-  if (sourceFeatureIndex.supplied) {
+  if (sourceFeatureIndex.value !== null) {
     expanded.sourceFeatureIndex = sourceFeatureIndex.value;
     expanded.source_feature_index = sourceFeatureIndex.value;
     expanded.featureIndex = sourceFeatureIndex.value;
@@ -1280,23 +1369,24 @@ const expandBiologicalFeature = (
 };
 
 /**
- * @param {FeatureCatalogRow} group
- * @param {Map<string, FeatureCatalogRow>} biologicalByKey
- * @param {Map<string, FeatureCatalogRow[]>} renderedByKey
- * @returns {FeatureCatalogRow}
+ * @param {Record<string, unknown>} group An orthogroup row whose members admission checked.
+ * @param {readonly CatalogOrthogroupMemberRow[]} members Its members.
+ * @param {Map<string, CatalogFeatureProjection>} biologicalByKey
+ * @param {Map<string, CatalogRenderedFeatureRow[]>} renderedByKey
+ * @returns {CatalogOrthogroupRow}
  */
-const expandOrthogroup = (group, biologicalByKey, renderedByKey) => ({
+const expandOrthogroup = (group, members, biologicalByKey, renderedByKey) => ({
   ...cloneJson(group),
-  members: group.members.map((/** @type {FeatureCatalogRow} */ member) => {
+  members: members.map((member) => {
     const key = biologicalFeatureKey(
       member.recordKey,
       member.biologicalFeatureId
     );
-    const biological = biologicalByKey.get(key) || {};
+    const biological = biologicalByKey.get(key);
     const renderedReferences = renderedByKey.get(key) || [];
     const rendered = renderedReferences.length === 1 ? renderedReferences[0] : null;
-    const recordIndex = Number(biological.record_idx);
-    const stableId = text(biological.stable_feature_id);
+    const recordIndex = Number(biological?.record_idx);
+    const stableId = text(biological?.stable_feature_id);
     return {
       ...cloneJson(member),
       record_key: text(member.recordKey),
@@ -1304,26 +1394,26 @@ const expandOrthogroup = (group, biologicalByKey, renderedByKey) => ({
       recordKey: text(member.recordKey),
       biologicalFeatureId: text(member.biologicalFeatureId),
       recordIndex: Number.isInteger(recordIndex) ? recordIndex : null,
-      record_id: text(biological.record_id),
-      featureIndex: Number.isInteger(Number(biological.feature_index))
-        ? Number(biological.feature_index)
+      record_id: text(biological?.record_id),
+      featureIndex: Number.isInteger(Number(biological?.feature_index))
+        ? Number(biological?.feature_index)
         : null,
       stableFeatureSvgId: stableId,
       featureSvgId: stableId,
       renderedFeatureSvgId: text(rendered?.svgId),
-      proteinId: text(biological.protein_id),
+      proteinId: text(biological?.protein_id),
       sourceProteinId: text(
-        biological.source_protein_id || biological.protein_id
+        biological?.source_protein_id || biological?.protein_id
       ),
-      start: biological.start ?? null,
-      end: biological.end ?? null,
-      strand: biological.strand ?? null,
-      gene: text(biological.gene),
-      locusTag: text(biological.locus_tag),
-      geneId: text(biological.gene_id),
-      oldLocusTag: text(biological.old_locus_tag),
-      product: text(biological.product),
-      note: text(biological.note)
+      start: biological?.start ?? null,
+      end: biological?.end ?? null,
+      strand: biological?.strand ?? null,
+      gene: text(biological?.gene),
+      locusTag: text(biological?.locus_tag),
+      geneId: text(biological?.gene_id),
+      oldLocusTag: text(biological?.old_locus_tag),
+      product: text(biological?.product),
+      note: text(biological?.note)
     };
   })
 });
@@ -1352,17 +1442,17 @@ export const featureStateFromCatalog = (catalog, { mode = '' } = {}) => {
  */
 const buildCatalogNameIndex = (catalog) => {
   const items = /** @type {Partial<FeatureCatalog>} */ (catalog).items;
-  /** @type {FeatureCatalogRow[]} */
+  /** @type {CatalogBiologicalFeatureRow[]} */
   const rows = (Array.isArray(items) ? items : [])
     .flatMap((item) => {
       const features = item?.biologicalFeatures;
       return Array.isArray(features) ? features : [];
     });
-  /** @param {{ recordKey?: unknown, biologicalFeatureId?: unknown } | null | undefined} row */
+  /** @param {Record<string, unknown> | null | undefined} row */
   const keyOf = (row) => `${row?.recordKey}\0${row?.biologicalFeatureId}`;
-  /** @type {Map<string, FeatureCatalogRow>} */
+  /** @type {Map<string, CatalogBiologicalFeatureRow>} */
   const byKey = new Map();
-  /** @type {Map<string, FeatureCatalogRow[]>} */
+  /** @type {Map<string, CatalogBiologicalFeatureRow[]>} */
   const rowsByRecord = new Map();
   rows.forEach((row) => {
     const key = keyOf(row);
@@ -1414,7 +1504,8 @@ export const catalogNameIndex = (catalog) => {
 // rendered feature of each source identity the Result draws. `results` is the
 // Result list the admission matches by name (the state's by default). `mode`
 // is the mode of the drawing that owns the Result, given by the caller that
-// holds that drawing; it names the catalog's records ("File N:" in Linear).
+// holds that drawing; it scopes the catalog's rows to it. `recordPlaces` is the
+// admission's `featureRecordPlaces`: where each drawn record index lies.
 /**
  * The state fields this module reads; the app state and a drawing satisfy it.
  * @typedef {object} CatalogStateView
@@ -1440,7 +1531,8 @@ export const resultCatalogFeatures = (state, mode, resultIndex = state?.selected
     return rendered ? {
       biological: admission.biologicalFeaturesByResult[index] || [],
       rendered,
-      renderedByIdentity: admission.renderedByIdentityByResult[index] || new Map()
+      renderedByIdentity: admission.renderedByIdentityByResult[index] || new Map(),
+      recordPlaces: admission.featureRecordPlaces
     } : null;
   } catch {
     return null;

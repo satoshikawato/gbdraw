@@ -38,7 +38,8 @@ const RULE_WRITE_BUSY = Object.freeze({ status: 'busy', reason: 'A color rule ed
  * @property {{ readonly value: SvgResultEntry[] }} results The displayed drawing's Results.
  * @property {{ readonly value: number | string }} selectedResultIndex
  * @property {WebState['errorLog']} errorLog The operation error shown, or null.
- * @property {{ value: boolean }} failedGeneratePreservedResult Whether "Showing the last successful result" shows.
+ * @property {{ value: boolean | 'current' }} failedGeneratePreservedResult Whether "Showing the last successful result" shows;
+ *   `'current'` when that result matches the current settings.
  * @property {(operation?: string) => SessionBusy | null} sessionOperationAvailability
  * @property {() => HistoryBusy | null} historyAvailability Why History's open step owns the state, or null.
  * @property {() => boolean} historyRestoring Whether the shown drawing's History restores a step now.

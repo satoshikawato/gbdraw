@@ -449,8 +449,10 @@ test('A feature density track left out when no feature matches draws no track or
 // OV-3007 option A (Owner D-35, 2026-11-09): turning Use custom stack on gives each Region Annotation set the rows
 // Python's automatic placement draws it in, so the live Result and the next Generate draw the set as before.
 // The drawn figure: the whole Result SVG. Both modes name and tag every slot group from its slot, with or without a
-// written stack (OV-3012, OV-3084), so the figure compares with its group ids and slot tags.
-const figure = (page) => page.evaluate(() => window.__GBDRAW_APP__.svgContainer.querySelector('svg').outerHTML);
+// written stack (OV-3012, OV-3084), so the figure compares with its group ids and slot tags. Its attributes are in
+// name order (figure-markup.mjs says why).
+const figure = (page) => page.evaluate(async () => (await import('/tests/web/helpers/figure-markup.mjs'))
+  .figureMarkup(window.__GBDRAW_APP__.svgContainer.querySelector('svg')));
 for (const mode of ['circular', 'linear']) {
   test(`Use custom stack turned on draws the Region Annotation sets where Generate drew them (${mode})`, async ({ page }) => {
     test.setTimeout(240_000);
@@ -816,7 +818,7 @@ const RETIRING_CASES = [
     name: 'editing the legend title of a Depth series',
     caption: async (page) => depthCaption(page),
     setup: colorDepthRow(),
-    change: (page) => typeIntoLabel(page, 'Depth TSV tracks', 'Depth legend title', 'Coverage'),
+    change: (page) => typeIntoLabel(page, 'Numeric series tracks', 'Depth legend title', 'Coverage'),
     restored: (page) => page.evaluate(() => window.__GBDRAW_APP__.adv.depth_tracks[0]?.label === 'depth'),
     drawn: ['Coverage']
   },

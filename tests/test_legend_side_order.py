@@ -32,7 +32,8 @@ _SETS = {"a": "Alpha set", "b": "Beta set", "r": "Rho set"}
 
 
 def _record(length: int) -> SeqRecord:
-    record = SeqRecord(Seq("ACGGT" * (length // 5)), id="r1", name="r1")
+    # Two halves of different GC, so the GC content and GC skew tracks draw (a flat track draws no Legend row).
+    record = SeqRecord(Seq("ACGGT" * (length // 10) + "AATTG" * (length // 10)), id="r1", name="r1")
     record.features = [SeqFeature(FeatureLocation(100, 900, strand=1), type="CDS")]
     return record
 

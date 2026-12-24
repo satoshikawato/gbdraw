@@ -133,6 +133,14 @@ usage: gbdraw circular [-h] [--feature_placement_table TSV]
               --no-gc] [--skew | --no-skew] [--depth_track DEPTH [DEPTH ...]]
               [--depth_track_label LABEL [LABEL ...]]
               [--depth_track_color COLOR [COLOR ...]]
+              [--depth_track_format FORMAT [FORMAT ...]]
+              [--depth_track_agg AGG [AGG ...]]
+              [--depth_track_style STYLE [STYLE ...]]
+              [--depth_track_negative_color COLOR [COLOR ...]]
+              [--depth_track_baseline VALUE [VALUE ...]]
+              [--depth_track_min VALUE [VALUE ...]]
+              [--depth_track_max VALUE [VALUE ...]]
+              [--depth_track_unit TEXT [TEXT ...]]
               [--depth_track_large_tick_interval VALUE [VALUE ...]]
               [--depth_track_small_tick_interval VALUE [VALUE ...]]
               [--depth_track_tick_font_size VALUE [VALUE ...]]
@@ -168,6 +176,7 @@ usage: gbdraw circular [-h] [--feature_placement_table TSV]
               [--multi_record_canvas] [--one_circle]
               [--one_circle_gap_degrees ONE_CIRCLE_GAP_DEGREES]
               [--one_circle_min_length BP] [--one_circle_no_record_band]
+              [--record_order {file,length}]
               [--multi_record_size_mode {auto,linear,equal}]
               [--multi_record_min_radius_ratio MULTI_RECORD_MIN_RADIUS_RATIO]
               [--multi_record_column_gap_ratio MULTI_RECORD_COLUMN_GAP_RATIO]
@@ -210,7 +219,9 @@ usage: gbdraw circular [-h] [--feature_placement_table TSV]
               [--show_gc_content_axis] [--hide_gc_content_axis]
               [--show_gc_content_ticks] [--hide_gc_content_ticks]
               [--gc_content_axis_labels {range,numbered}]
-              [--gc_skew_width GC_SKEW_WIDTH]
+              [--gc_content_style STYLE] [--gc_content_negative_color COLOR]
+              [--gc_content_baseline VALUE] [--gc_skew_style STYLE]
+              [--gc_skew_baseline VALUE] [--gc_skew_width GC_SKEW_WIDTH]
               [--gc_skew_radius GC_SKEW_RADIUS] [--legend_rows FILE]
               [--legend_box_size LEGEND_BOX_SIZE]
               [--legend_font_size LEGEND_FONT_SIZE]
@@ -375,14 +386,59 @@ options:
   --skew                Show the GC skew track.
   --no-skew             Hide the GC skew track.
   --depth_track DEPTH [DEPTH ...]
-                        Repeatable logical depth track. Provide one file for
-                        all records or one file per record.
+                        Repeatable numeric series (depth) track. Provide one
+                        file for all records or one file per record. A file
+                        may be samtools depth output, a bedGraph, a BED file
+                        (each row adds its score, or 1, to the bases it
+                        covers), or position-value rows, optionally gzip-
+                        compressed; values may be negative.
+                        --depth_track_format names the form when its columns
+                        do not.
   --depth_track_label LABEL [LABEL ...]
                         Depth track label(s). Provide one label or one per
                         --depth_track.
   --depth_track_color COLOR [COLOR ...]
                         Depth track fill color(s). Provide one color or one
                         per --depth_track.
+  --depth_track_format FORMAT [FORMAT ...]
+                        How each depth track file is read: auto, samtools,
+                        bedgraph, bed, or position_value. auto reads a file
+                        named .bed or .bed.gz as bed and any other by its
+                        columns, so a three-column BED file named otherwise
+                        reads as samtools depth unless bed is given. samtools
+                        reads the first sample of a file of several. Default:
+                        auto. Provide one value or one per --depth_track.
+  --depth_track_agg AGG [AGG ...]
+                        The value of each window: mean, max (the largest base
+                        value), or sum. Default: mean. Provide one value or
+                        one per --depth_track.
+  --depth_track_style STYLE [STYLE ...]
+                        Draw each depth track as a filled area or as a line.
+                        Default: area. Provide one value or one per
+                        --depth_track.
+  --depth_track_negative_color COLOR [COLOR ...]
+                        Color of each depth track below its baseline. Default:
+                        the track color. Provide one value or one per
+                        --depth_track.
+  --depth_track_baseline VALUE [VALUE ...]
+                        The value each depth track is drawn from: auto (0, or
+                        the bottom of a range above 0), mean, or a number.
+                        Default: auto. Provide one value or one per
+                        --depth_track.
+  --depth_track_min VALUE [VALUE ...]
+                        Bottom of each depth track's value range: a number, or
+                        auto for its own smallest value; - for --depth_min.
+                        Default: --depth_min. Provide one value or one per
+                        --depth_track.
+  --depth_track_max VALUE [VALUE ...]
+                        Top of each depth track's value range: a number, or
+                        auto for its own largest value; - for --depth_max.
+                        Default: --depth_max. Provide one value or one per
+                        --depth_track.
+  --depth_track_unit TEXT [TEXT ...]
+                        Text after the axis numbers of a depth track; "" for
+                        none. Default: x. Provide one value or one per
+                        --depth_track.
   --depth_track_large_tick_interval VALUE [VALUE ...]
                         Depth track large tick interval(s). Provide one value
                         or one per --depth_track.
@@ -523,10 +579,10 @@ options:
   --share_depth_axis    Use one depth y-axis scale across records.
   --depth_min DEPTH_MIN
                         Minimum depth for clipping/normalization (optional;
-                        must be >= 0).
+                        may be negative, except with --depth_log_scale).
   --depth_max DEPTH_MAX
                         Maximum depth for clipping/normalization (optional;
-                        must be >= 0).
+                        may be negative, except with --depth_log_scale).
   --depth_log_scale     Render depth coverage on a log10 scale (IGV-style).
   --no_depth_log_scale  Render depth coverage on a linear scale.
   --show_depth_axis     Show depth coverage axis line, ticks, and labels.
@@ -566,6 +622,11 @@ options:
   --one_circle_no_record_band
                         Leave out the band that names each record on one
                         circle.
+  --record_order {file,length}
+                        Order of the records on one circle or on the multi-
+                        record canvas: file (as read) or length (longest
+                        first, records of the same length as read). The
+                        Session stores the order drawn (default: file).
   --multi_record_size_mode {auto,linear,equal}
                         Size mode for multi-record circular canvas ("auto",
                         "linear", "equal"; default: "auto").
@@ -580,9 +641,10 @@ options:
                         Additional gap ratio between multi-record row content
                         bounds (>= 0; default: 0.05).
   --multi_record_position MULTI_RECORD_POSITION
-                        Record placement for multi-record canvas (repeatable):
-                        <selector>@<row> where selector is #index or record_id
-                        and row starts at 1.
+                        Record placement for multi-record canvas, or record
+                        order on one circle (repeatable): <selector>@<row>
+                        where selector is #index or record_id and row starts
+                        at 1.
   --plot_title_position {none,top,bottom}
                         Plot title position in circular mode ("none", "top",
                         "bottom"; default: "none").
@@ -727,6 +789,24 @@ options:
                         GC content percent-mode axis labels: range (one [min-
                         max] label for the axis; default) or numbered (a
                         number on each large tick).
+  --gc_content_style STYLE
+                        Draw the GC content track as a filled area or as a
+                        line. Default: area.
+  --gc_content_negative_color COLOR
+                        Color of the GC content track below its baseline.
+                        Default: the track color.
+  --gc_content_baseline VALUE
+                        The value the GC content track is drawn from: auto
+                        (the mean GC content; in percent mode 0, or the bottom
+                        of a range above 0), mean, or a GC percent from 0 to
+                        100, such as 50. Default: auto.
+  --gc_skew_style STYLE
+                        Draw the GC skew track as a filled area or as a line.
+                        Default: area.
+  --gc_skew_baseline VALUE
+                        The value the GC skew track is drawn from: auto (the
+                        mean GC skew), mean, or a skew value from -1 to 1,
+                        such as 0. Default: auto.
   --gc_skew_width GC_SKEW_WIDTH
                         GC skew track width for circular mode (in px; must be
                         > 0).
@@ -853,6 +933,34 @@ ASCII control characters, and Windows-reserved device, stream, or wildcard names
 are rejected. Pass an
 explicit `--output` path or prefix for such records.
 Session replay keeps its saved prefix unless an output override is supplied.
+
+`--one_circle` draws no region tracks, depth tracks, or conservation rings. When
+the command, a typed Python request (`gbdraw.api.render_request` with
+`CircularMultiRecordOptions(record_layout="one_circle")`), or a replayed Session
+also names region tables
+(`--annotation_table`), depth tracks (`--depth_track`), or
+comparisons (`--conservation_blast`, `--conservation_sequence`,
+`--conservation_genome`, `--conservation_table`), it draws the figure without
+them, runs no ring search, and writes one warning for each set or file it left
+out, such as `cover.depth.tsv: Depth tracks are not drawn when several records
+share one circle.` A Session saved from that command keeps them.
+
+With `--one_circle` or `--multi_record_canvas`, records are drawn in file order
+unless you choose another order. `--record_order length` draws the longest
+record first (its drawn length, so a record cropped with `--region` counts its
+crop); records of the same length keep their file order. On the canvas, each
+row then holds as many records as the default grid gives it. To set the order
+yourself, repeat `--multi_record_position SELECTOR@ROW` once for every record;
+on one circle, records are drawn clockwise in the order the rows and then the
+options give. `--record_order length` cannot be combined with
+`--multi_record_position` or with a records table that gives any row an
+`order`, `row`, or `column` value, which already give the order; a records
+table without those columns lists its records in table order, and length
+orders them. Several records also need one of the two layouts, as records
+drawn as separate figures have no order to change. With one record drawn and
+nothing else giving the order, `--record_order length` changes nothing. A Session saved from
+the command stores the order drawn as record positions, so its replay and the
+web app draw the same order.
 
 Circular BLAST similarity rings use one ring per `--conservation_blast` source and a shared identity gradient legend. The rings display raw HSPs rather than an inferred measure of evolutionary conservation. Without `--conservation_labels`, a ring is labelled with its table's file name without the last extension (`danio-human.tlosatx.tsv` gives `danio-human.tlosatx`), as in the web app. BLAST tables must be outfmt 6 or 7. Coordinates on the selected reference side are in the search frame of the drawn record (after its crop, on its source strand, 1-based; a row outside it is skipped with a warning) and are normalized from BLAST 1-based inclusive coordinates to drawing spans; `start > end` marks reverse orientation and is not interpreted as a circular-origin-spanning hit.
 
@@ -1261,6 +1369,9 @@ gbdraw circular \
 
 Depth tracks use repeatable `--depth_track` groups. Each group is one logical
 track; provide one file to reuse it for every record, or one file per record.
+Each `--depth_track_*` option takes one value for every track or one value per
+track, in the order of the `--depth_track` groups. The file forms and how each
+is read are in [Comparison and numeric tables](./REFERENCE/input-formats-and-tsv-schemas.md#comparison-and-numeric-tables).
 Semantic SVG track hooks identify the renderer and logical slot; internal ID
 spelling is deterministic but is not a cross-version selector contract.
 
@@ -1313,9 +1424,19 @@ usage: gbdraw linear [-h] [--feature_placement_table TSV]
               [--show_gc_content_axis] [--hide_gc_content_axis]
               [--show_gc_content_ticks] [--hide_gc_content_ticks]
               [--gc_content_axis_labels {range,numbered}]
-              [--depth_track DEPTH [DEPTH ...]]
+              [--gc_content_style STYLE] [--gc_content_negative_color COLOR]
+              [--gc_content_baseline VALUE] [--gc_skew_style STYLE]
+              [--gc_skew_baseline VALUE] [--depth_track DEPTH [DEPTH ...]]
               [--depth_track_label LABEL [LABEL ...]]
               [--depth_track_color COLOR [COLOR ...]]
+              [--depth_track_format FORMAT [FORMAT ...]]
+              [--depth_track_agg AGG [AGG ...]]
+              [--depth_track_style STYLE [STYLE ...]]
+              [--depth_track_negative_color COLOR [COLOR ...]]
+              [--depth_track_baseline VALUE [VALUE ...]]
+              [--depth_track_min VALUE [VALUE ...]]
+              [--depth_track_max VALUE [VALUE ...]]
+              [--depth_track_unit TEXT [TEXT ...]]
               [--depth_track_height PX [PX ...]]
               [--depth_track_large_tick_interval VALUE [VALUE ...]]
               [--depth_track_small_tick_interval VALUE [VALUE ...]]
@@ -1622,15 +1743,78 @@ options:
                         GC content percent-mode axis labels: range (one [min-
                         max] label for the axis; default) or numbered (a
                         number on each large tick).
+  --gc_content_style STYLE
+                        Draw the GC content track as a filled area or as a
+                        line. Default: area.
+  --gc_content_negative_color COLOR
+                        Color of the GC content track below its baseline.
+                        Default: the track color.
+  --gc_content_baseline VALUE
+                        The value the GC content track is drawn from: auto
+                        (the mean GC content; in percent mode 0, or the bottom
+                        of a range above 0), mean, or a GC percent from 0 to
+                        100, such as 50. Default: auto.
+  --gc_skew_style STYLE
+                        Draw the GC skew track as a filled area or as a line.
+                        Default: area.
+  --gc_skew_baseline VALUE
+                        The value the GC skew track is drawn from: auto (the
+                        mean GC skew), mean, or a skew value from -1 to 1,
+                        such as 0. Default: auto.
   --depth_track DEPTH [DEPTH ...]
-                        Repeatable logical depth track. Provide one file for
-                        all records or one file per input record.
+                        Repeatable numeric series (depth) track. Provide one
+                        file for all records or one file per input record. A
+                        file may be samtools depth output, a bedGraph, a BED
+                        file (each row adds its score, or 1, to the bases it
+                        covers), or position-value rows, optionally gzip-
+                        compressed; values may be negative.
+                        --depth_track_format names the form when its columns
+                        do not.
   --depth_track_label LABEL [LABEL ...]
                         Depth track label(s). Provide one label or one per
                         --depth_track.
   --depth_track_color COLOR [COLOR ...]
                         Depth track fill color(s). Provide one color or one
                         per --depth_track.
+  --depth_track_format FORMAT [FORMAT ...]
+                        How each depth track file is read: auto, samtools,
+                        bedgraph, bed, or position_value. auto reads a file
+                        named .bed or .bed.gz as bed and any other by its
+                        columns, so a three-column BED file named otherwise
+                        reads as samtools depth unless bed is given. samtools
+                        reads the first sample of a file of several. Default:
+                        auto. Provide one value or one per --depth_track.
+  --depth_track_agg AGG [AGG ...]
+                        The value of each window: mean, max (the largest base
+                        value), or sum. Default: mean. Provide one value or
+                        one per --depth_track.
+  --depth_track_style STYLE [STYLE ...]
+                        Draw each depth track as a filled area or as a line.
+                        Default: area. Provide one value or one per
+                        --depth_track.
+  --depth_track_negative_color COLOR [COLOR ...]
+                        Color of each depth track below its baseline. Default:
+                        the track color. Provide one value or one per
+                        --depth_track.
+  --depth_track_baseline VALUE [VALUE ...]
+                        The value each depth track is drawn from: auto (0, or
+                        the bottom of a range above 0), mean, or a number.
+                        Default: auto. Provide one value or one per
+                        --depth_track.
+  --depth_track_min VALUE [VALUE ...]
+                        Bottom of each depth track's value range: a number, or
+                        auto for its own smallest value; - for --depth_min.
+                        Default: --depth_min. Provide one value or one per
+                        --depth_track.
+  --depth_track_max VALUE [VALUE ...]
+                        Top of each depth track's value range: a number, or
+                        auto for its own largest value; - for --depth_max.
+                        Default: --depth_max. Provide one value or one per
+                        --depth_track.
+  --depth_track_unit TEXT [TEXT ...]
+                        Text after the axis numbers of a depth track; "" for
+                        none. Default: x. Provide one value or one per
+                        --depth_track.
   --depth_track_height PX [PX ...]
                         Linear depth track height(s) in px. Provide one value
                         or one per --depth_track.
@@ -1679,10 +1863,10 @@ options:
   --share_depth_axis    Use one depth y-axis scale across records.
   --depth_min DEPTH_MIN
                         Minimum depth for clipping/normalization (optional;
-                        must be >= 0).
+                        may be negative, except with --depth_log_scale).
   --depth_max DEPTH_MAX
                         Maximum depth for clipping/normalization (optional;
-                        must be >= 0).
+                        may be negative, except with --depth_log_scale).
   --depth_log_scale     Render depth coverage on a log10 scale (IGV-style).
   --no_depth_log_scale  Render depth coverage on a linear scale.
   --show_depth_axis     Show depth coverage axis line, ticks, and labels.

@@ -10,6 +10,10 @@ from ..layout.text_geometry import AabbTuple, Point
 from .label_style import LabelFontStyle
 
 CircularLabelPlacement: TypeAlias = Literal["horizontal", "radial"]
+# What a record's drawn placement left that a pass with more packing would pack (CP-D11): defects the packer may clear
+# so that the labels fit ("fit"), or movable defects beside an overlap among embedded labels, which stops the figure
+# whatever the packer does, so packing them changes only what the refusal names ("refusal", OV-4449).
+PackerSkip: TypeAlias = Literal["fit", "refusal"]
 # The margins of a horizontal label's box in the fit count, in px: the box is this much wider and taller than the
 # label (half on each side). The capacity check reads the same box.
 LABEL_FIT_X_MARGIN_PX = 1.0

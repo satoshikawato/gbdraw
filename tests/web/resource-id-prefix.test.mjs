@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 
-import { withoutResourceIdPrefix } from '../../gbdraw/web/js/services/session-request.js';
+import { withoutResourceIdPrefix } from '../../gbdraw/web/js/services/loaded-resource-names.js';
 
 /** @type {{ cases: { case: string, resourceId: string, name: string, shown: string }[] }} */
 const VECTORS = JSON.parse(readFileSync(new URL('../fixtures/resource-id-prefix-vectors.json', import.meta.url), 'utf8'));

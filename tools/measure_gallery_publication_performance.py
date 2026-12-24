@@ -78,6 +78,14 @@ def _run_trial(operation: str, revision: str, index: int) -> MeasuredTrial:
             stdout=subprocess.DEVNULL,
         )
         try:
+            # The Gallery outputs and large inputs are kept in GitHub Releases;
+            # place them before the command that reads them, outside the timer.
+            subprocess.run(
+                [sys.executable, "tools/test_data.py", "fetch", "--require"],
+                cwd=worktree,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
             command = _operation_command(operation, worktree)
             started = time.perf_counter()
             result = subprocess.run(

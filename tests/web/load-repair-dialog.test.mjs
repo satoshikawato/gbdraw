@@ -127,6 +127,7 @@ test('a lossy Load asks once before it changes anything, and Cancel leaves every
     title: 'Load this file?',
     description: 'Some parts of this file cannot be fully restored:',
     items: ['1 feature edit from an older Session could not be matched to a feature of its saved diagram and was dropped.'],
+    details: ['features'],
     breakPaths: ['features'],
     note: 'Save Session afterwards writes the current format. The file itself is not changed.'
   }]);
@@ -151,12 +152,14 @@ test('a legend position outside its mode is listed at Load (OV-652)', async () =
     circular: { single: { legend: ' Upper_Left ' }, multi: { legend: null } }, linear: { legend: 'banana' }
   };
   const dialogs = [];
-  const loaded = await importSession(await input(session), { confirmLoadRepairs: async ({ items }) => { dialogs.push(items); return true; } });
+  const details = [];
+  const loaded = await importSession(await input(session), { confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); details.push(dialog.details); return true; } });
   assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
   assert.deepEqual(dialogs, [[
-    'Legend: the position "upper_left" (ui.generatedLegendPosition) is not one of its mode\'s positions; bottom is used.',
-    'Legend: the position "banana" (ui.layoutPreferences.linear.legend) is not one of its mode\'s positions; bottom is used.'
+    'Legend: the position "upper_left" is not one of its mode\'s positions; bottom is used.',
+    'Legend: the position "banana" is not one of its mode\'s positions; bottom is used.'
   ]]);
+  assert.deepEqual(details, [['ui.generatedLegendPosition = "upper_left"', 'ui.layoutPreferences.linear.legend = "banana"']]);
   assert.equal(state.generatedLegendPosition.value, 'bottom');
   assert.equal(modeDrawing(state, 'linear').form.legend, 'bottom');
   assert.equal(modeDrawing(state, 'circular').layoutPreferences.circular.single.legend, 'upper_left');
@@ -172,11 +175,13 @@ test('a Session 27-44 layout kept in legacy ui fields reaches its drawings (OV-1
   session.ui.legend = 'top';
   session.ui.linearLegendPosition = 'banana';
   const dialogs = [];
-  const loaded = await importSession(await input(session), { confirmLoadRepairs: async ({ items }) => { dialogs.push(items); return true; } });
+  const details = [];
+  const loaded = await importSession(await input(session), { confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); details.push(dialog.details); return true; } });
   assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
   assert.deepEqual(dialogs, [[
-    'Legend: the position "banana" (ui.linearLegendPosition) is not one of its mode\'s positions; it is not used.'
+    'Legend: the position "banana" is not one of its mode\'s positions; it is not used.'
   ]]);
+  assert.deepEqual(details, [['ui.linearLegendPosition = "banana"']]);
   assert.equal(modeDrawing(state, 'linear').layoutPreferences.linear.legend, 'top');
 });
 
@@ -411,12 +416,18 @@ test('a priority rule, a form value of another kind and an annotation mark or la
   session.modes.linear.config.annotationSets = [{
     id: 'a', annotations: [{ id: 'r', target: { kind: 'coordinateSpan', start: 1, end: 10 }, label: 'x', mark: 'circle', lane: 'top' }]
   }];
-  const { items } = await loadAnswering(session);
+  const { items, details } = await loadAnswering(session);
   assert.deepEqual(items, [
-    'Settings: the value of modes.circular.config.form.plot_title cannot be used; its default is used.',
-    'Settings: the value "circle" (modes.linear.config.annotationSets[0].annotations[0].mark) cannot be used; bracket is used.',
-    'Settings: the value "top" (modes.linear.config.annotationSets[0].annotations[0].lane) cannot be used; 0 is used.',
-    'Settings: 2 entries of modes.circular.config.qualifierPriorityRules could not be read and were dropped.'
+    'Plot Title: 1 saved value cannot be used; the default is used instead.',
+    'Settings: the saved value "circle" cannot be used; bracket is used instead.',
+    'Settings: the saved value "top" cannot be used; 0 is used instead.',
+    'Settings: 2 saved entries could not be read; they are left out.'
+  ]);
+  assert.deepEqual(details, [
+    'modes.circular.config.form.plot_title',
+    'modes.circular.config.qualifierPriorityRules (2)',
+    'modes.linear.config.annotationSets[0].annotations[0].mark = "circle"',
+    'modes.linear.config.annotationSets[0].annotations[0].lane = "top"'
   ]);
   assert.deepEqual([...modeDrawing(state, 'circular').manualPriorityRules], [{ feat: 'CDS', order: 'gene' }]);
   assert.deepEqual(modeDrawing(state, 'linear').annotationSets[0].annotations.map(({ mark, lane }) => [mark, lane]), [['bracket', 0]]);
@@ -435,8 +446,9 @@ test('a legacy configuration with malformed record display settings loads with t
   assert.equal(canceled.status, 'canceled');
   assert.equal(JSON.stringify(drawing.form), formBefore);
   assert.deepEqual(dialogs.map(({ items }) => items), [
-    ['Settings: 3 entries of recordDisplayDrafts could not be read and were dropped.']
+    ['Settings: 3 saved entries could not be read; they are left out.']
   ]);
+  assert.deepEqual(dialogs.map(({ details }) => details), [['recordDisplayDrafts (3)']]);
   const loaded = await importSession(await input(legacy), { confirmLoadRepairs: async () => true });
   assert.equal(loaded.status, 'legacy', JSON.stringify(loaded.error));
   assert.deepEqual(loaded.repairs.map(({ code, path }) => [code, path]), [['setting-entries-dropped', 'recordDisplayDrafts']]);
@@ -481,6 +493,12 @@ test('the dialog words each code once, in area order, at most 12 lines (12.3)', 
     .map((code) => loadRepair({ code, path, effect: 'dropped', line: 1 }))));
   assert.equal(many.items.length, 12);
   assert.equal(many.items[11], 'and 7 more');
+  // OV-4501: the places are under a closed Details, one line per record, at most 12 lines with the same more-line.
+  assert.deepEqual(many.details.slice(0, 4), ['default-colors:1', 'default-colors:1', 'default-colors:1', 'specific-colors:1']);
+  assert.equal(many.details.length, 12);
+  assert.equal(many.details[11], 'and 7 more');
+  assert.deepEqual(dialog.details, ['specific-colors:3', ...[1, 2, 3, 4, 5, 6, 7].map((line) => `label-whitelist:${line}`), 'features (2)',
+    'editorState.legend.entries ("X")', 'editorState.legend.deletedEntries ("W")', 'modes.linear.editorState.legend.entries ("X")']);
   const long = loadRepair({ code: 'legend-color-dropped', path: `p${'.x'.repeat(150)}`, effect: 'dropped', label: 'c'.repeat(80), stored: 's'.repeat(80) });
   assert.equal(long.path.length, 200);
   assert.equal(long.label.length, 60);
@@ -521,12 +539,15 @@ test('no module outside utils/load-repairs.js words what Load could not restore 
   assert.deepEqual(owners, ['utils/load-repairs.js']);
 });
 
-/** Load `session`, answering [Load]; returns the result and the dialogs' items. */
+/** Load `session`, answering [Load]; returns the result and the dialogs' items and Details lines. */
 const loadAnswering = async (session) => {
   const dialogs = [];
-  const loaded = await importSession(await input(session), { confirmLoadRepairs: async ({ items }) => { dialogs.push(items); return true; } });
+  const details = [];
+  const loaded = await importSession(await input(session), {
+    confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); details.push(dialog.details); return true; }
+  });
   assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
-  return { loaded, items: dialogs.flat() };
+  return { loaded, items: dialogs.flat(), details: details.flat() };
 };
 const codes = (loaded) => loaded.repairs.map(({ code }) => code);
 
@@ -538,9 +559,10 @@ test('a Legend edit a later edit of its row overwrites is listed for a Session 2
   older.editorState.legend = {
     entries: [{ caption: 'X', originalCaption: 'K', color: '#aaaaaa' }], colorOverrides: { X: '#111111', K: '#222222' }
   };
-  const { loaded, items } = await loadAnswering(older);
-  assert.deepEqual(items, ['Legend: the color edit stored under "X" (editorState.legend.colorOverrides) sets the row "K",'
+  const { loaded, items, details } = await loadAnswering(older);
+  assert.deepEqual(items, ['Legend: the color edit stored under "X" sets the row "K",'
     + ' which a later edit also sets; the later edit is used and this one was dropped.']);
+  assert.deepEqual(details, ['editorState.legend.colorOverrides ("X")']);
   assert.deepEqual(modeDrawing(state, 'linear').legendColorOverrides, { K: '#222222' });
   assert.deepEqual(codes(loaded), ['legend-edit-overwritten']);
 
@@ -558,10 +580,11 @@ test('a Legend edit the rule row re-key cannot move is listed (B39)', async () =
   const session = JSON.parse(JSON.stringify(fixture('rule-captions-with-color-id.v46.gbdraw-session.json.gz'))
     .split('Complex IV [#1f77b4]').join('Complex III'));
   session.modes.circular.editorState.legend.strokeOverrides['Complex IV'] = { strokeColor: '#123456', strokeWidth: 1 };
-  const { loaded, items } = await loadAnswering(session);
+  const { loaded, items, details } = await loadAnswering(session);
   assert.deepEqual(items, ['Legend: the stroke edit stored under "Complex IV [#ffe700]"'
-    + ' (modes.circular.editorState.legend.strokeOverrides) moves to the row "Complex IV", which has an edit of its own;'
+    + ' moves to the row "Complex IV", which has an edit of its own;'
     + ' that edit is used and this one was dropped.']);
+  assert.deepEqual(details, ['modes.circular.editorState.legend.strokeOverrides ("Complex IV [#ffe700]")']);
   assert.deepEqual(codes(loaded), ['legend-edit-rekey-dropped']);
   assert.deepEqual(modeDrawing(state, 'circular').legendStrokeOverrides['Complex IV'], { strokeColor: '#123456', strokeWidth: 1 });
 });
@@ -601,7 +624,8 @@ test('a track slot value Load cannot use is listed; a slot that cannot be read r
   let session = v46();
   session.modes.circular.config.adv.circular_track_slots_axis_index = 9;
   let read = await loadAnswering(session);
-  assert.deepEqual(read.items, ['Settings: the value "9" (modes.circular.config.adv.circular_track_slots_axis_index) cannot be used; 4 is used.']);
+  assert.deepEqual(read.items, ['Custom Track Slots: the saved value "9" cannot be used; 4 is used instead.']);
+  assert.deepEqual(read.details, ['modes.circular.config.adv.circular_track_slots_axis_index = "9"']);
   assert.equal(modeDrawing(state, 'circular').adv.circular_track_slots_axis_index, 4);
 
   session = v46();
@@ -611,12 +635,13 @@ test('a track slot value Load cannot use is listed; a slot that cannot be read r
   slots[3].params = 5;
   session.modes.linear.config.adv.linear_track_slots[0].height = -7.5;
   read = await loadAnswering(session);
-  assert.deepEqual(read.items, [
-    'Settings: the value "wide" (modes.circular.config.adv.circular_track_slots[1].width) cannot be used; it is left unset.',
-    'Settings: the value "top" (modes.circular.config.adv.circular_track_slots[1].z) cannot be used; it is left unset.',
-    'Settings: the value "zigzag" (modes.circular.config.adv.circular_track_slots[2].side) cannot be used; it is left unset.',
-    'Settings: the value "5" (modes.circular.config.adv.circular_track_slots[3].params) cannot be used; its default is used.',
-    'Settings: the value "-7.5" (modes.linear.config.adv.linear_track_slots[0].height) cannot be used; it is left unset.'
+  assert.deepEqual(read.items, ['Custom Track Slots: 5 saved values cannot be used; the defaults are used instead.']);
+  assert.deepEqual(read.details, [
+    'modes.circular.config.adv.circular_track_slots[1].width = "wide"',
+    'modes.circular.config.adv.circular_track_slots[1].z = "top"',
+    'modes.circular.config.adv.circular_track_slots[2].side = "zigzag"',
+    'modes.circular.config.adv.circular_track_slots[3].params = "5"',
+    'modes.linear.config.adv.linear_track_slots[0].height = "-7.5"'
   ]);
   const circularSlots = modeDrawing(state, 'circular').adv.circular_track_slots;
   assert.deepEqual([circularSlots[1].width, circularSlots[1].z, circularSlots[3].params], [null, 0, {}]);
@@ -626,9 +651,10 @@ test('a track slot value Load cannot use is listed; a slot that cannot be read r
   session.modes.circular.config.adv.circular_track_slots[1] = 5;
   session.modes.circular.config.adv.circular_track_slots_axis_index = 2;
   read = await loadAnswering(session);
-  assert.deepEqual(read.items, [
-    'Settings: the value "2" (modes.circular.config.adv.circular_track_slots_axis_index) cannot be used; its default is used.',
-    'Settings: the value of modes.circular.config.adv.circular_track_slots cannot be used; its default is used.'
+  assert.deepEqual(read.items, ['Custom Track Slots: 2 saved values cannot be used; the defaults are used instead.']);
+  assert.deepEqual(read.details, [
+    'modes.circular.config.adv.circular_track_slots_axis_index = "2"',
+    'modes.circular.config.adv.circular_track_slots'
   ]);
   const ids = (stack) => stack.map(({ id }) => id);
   assert.deepEqual(ids(modeDrawing(state, 'circular').adv.circular_track_slots), ids(createDefaultCircularTrackSlots()));
@@ -637,7 +663,8 @@ test('a track slot value Load cannot use is listed; a slot that cannot be read r
     session = fixture('lambda_basic_linear.v44-schema8.gbdraw-session.json.gz');
     session.config.adv.linear_track_slots = stack;
     read = await loadAnswering(session);
-    assert.deepEqual(read.items, ['Settings: the value of config.adv.linear_track_slots cannot be used; its default is used.'], JSON.stringify(stack));
+    assert.deepEqual(read.items, ['Custom Track Slots: 1 saved value cannot be used; the default is used instead.'], JSON.stringify(stack));
+    assert.deepEqual(read.details, ['config.adv.linear_track_slots'], JSON.stringify(stack));
     assert.deepEqual(ids(modeDrawing(state, 'linear').adv.linear_track_slots), ids(createDefaultLinearTrackSlots()));
   }
 
@@ -663,18 +690,47 @@ test('a Legend entry, color or stroke edit, order or original stroke Load cannot
     featureStrokes: { overrides: { f1: { strokeColor: 'bad' } } },
     originalSvgStroke: { color: 'bad', width: -2 }
   };
-  const { items } = await loadAnswering(session);
+  const { items, details } = await loadAnswering(session);
   assert.deepEqual(items, [
-    'Settings: the value "w" (editorState.legend.strokeOverrides.Z.strokeWidth) cannot be used; it is left unset.',
-    'Settings: the value "bad" (editorState.originalSvgStroke.color) cannot be used; its default is used.',
-    'Settings: the value "-2" (editorState.originalSvgStroke.width) cannot be used; its default is used.',
-    'Settings: 1 entry of editorState.legend.strokeOverrides could not be read and was dropped.',
-    'Settings: 2 entries of editorState.legend.entries could not be read and were dropped.',
-    'Settings: 1 entry of editorState.legend.originalOrder could not be read and was dropped.',
-    'Settings: 1 entry of editorState.featureStrokes.overrides could not be read and was dropped.',
+    'Legend: the saved value "w" cannot be used; the default is used instead.',
+    'Other saved values: 2 saved values cannot be used; the defaults are used instead.',
+    'Legend: 4 saved entries could not be read; they are left out.',
+    'Other saved values: 1 saved entry could not be read; it is left out.',
     'Legend: entry "X" had a color the app does not accept and was dropped.'
   ]);
+  assert.deepEqual(details, [
+    'editorState.legend.strokeOverrides.Z.strokeWidth = "w"',
+    'editorState.legend.strokeOverrides',
+    'editorState.legend.colorOverrides ("X")',
+    'editorState.legend.entries (2)',
+    'editorState.legend.originalOrder',
+    'editorState.featureStrokes.overrides',
+    'editorState.originalSvgStroke.color = "bad"',
+    'editorState.originalSvgStroke.width = "-2"'
+  ]);
   assert.deepEqual(modeDrawing(state, 'linear').legendStrokeOverrides, { Z: { strokeColor: '#00aa00' } });
+});
+
+// OV-4495: the stroke controls offer None, which v0.14.5 and later save as the
+// stroke color `none` of a feature's or a Legend row's stroke edit (with the
+// popup's width in v0.14.5). Load reads it as that choice: it lists nothing
+// and the stroke stays off.
+test('a stroke color None saved for features and a Legend row loads as None and lists nothing (OV-4495)', async () => {
+  const session = fixture('HmmtDNA-wrap-5kb.v50-web0145.gbdraw-session.json.gz');
+  const { editorState } = session.modes.linear;
+  const saved = {
+    'linear-seq-a\u0000f1': { strokeColor: 'none', strokeWidth: 0.5, originalStrokeColor: '#808080', originalStrokeWidth: 0.5 },
+    'linear-seq-a\u0000f2': { strokeColor: 'None', originalStrokeColor: null, originalStrokeWidth: 0 }
+  };
+  editorState.featureStrokes.overrides = saved;
+  editorState.legend.strokeOverrides = { CDS: { strokeColor: 'none', originalStrokeColor: '#808080', originalStrokeWidth: 0.5 } };
+  const { items } = await loadAnswering(session);
+  assert.deepEqual(items, []);
+  const linear = modeDrawing(state, 'linear');
+  assert.deepEqual(linear.featureStrokeOverrides, {
+    ...saved, 'linear-seq-a\u0000f2': { ...saved['linear-seq-a\u0000f2'], strokeColor: 'none' }
+  });
+  assert.deepEqual(linear.legendStrokeOverrides, editorState.legend.strokeOverrides);
 });
 
 // Inventory B50: an older Session whose feature information cannot be
@@ -826,13 +882,20 @@ test('a stored setting its reader cannot restore is listed before the Load (B37,
   });
   session.config.losat = { ...session.config.losat, totalThreadBudget: 'auto', executionMode: 'turbo' };
   const dialogs = [];
-  const loaded = await importSession(await input(session), { confirmLoadRepairs: async ({ items }) => { dialogs.push(items); return true; } });
+  const details = [];
+  const loaded = await importSession(await input(session), { confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); details.push(dialog.details); return true; } });
   assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
   assert.deepEqual(dialogs, [[
-    'Settings: the value "sideways" (config.adv.label_rendering) cannot be used; auto is used.',
-    'Settings: the value "5" (config.adv.multi_record_min_radius_ratio) cannot be used; 0.55 is used.',
-    'Settings: the value "turbo" (config.losat.executionMode) cannot be used; auto is used.',
-    'Settings: 1 entry of config.adv.multi_record_positions could not be read and was dropped.'
+    'Label Rendering: the saved value "sideways" cannot be used; auto is used instead.',
+    'Min Radius Ratio: the saved value "5" cannot be used; 0.55 is used instead.',
+    'LOSAT execution: the saved value "turbo" cannot be used; auto is used instead.',
+    'Record Order: 1 saved entry could not be read; it is left out.'
+  ]]);
+  assert.deepEqual(details, [[
+    'config.adv.label_rendering = "sideways"',
+    'config.adv.multi_record_min_radius_ratio = "5"',
+    'config.adv.multi_record_positions',
+    'config.losat.executionMode = "turbo"'
   ]]);
   assert.equal(modeDrawing(state, 'linear').adv.label_rendering, 'auto');
   // The circular settings are the Circular drawing's (the split, plan 4.2).
@@ -852,10 +915,10 @@ test('a value both drawings of a Session 27-44 read is one row; a Session 46 lis
   const load = async (session, name) => {
     const dialogs = [];
     const loaded = await importSession(await input(session), {
-      transformLegacyResultSvg, confirmLoadRepairs: async ({ items }) => { dialogs.push(items); return true; }
+      transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(dialog); return true; }
     });
     assert.equal(loaded.status, 'ok', `${name}: ${JSON.stringify(loaded.error)}`);
-    return { loaded, items: dialogs.flat() };
+    return { loaded, items: dialogs.flatMap(({ items }) => items), details: dialogs.flatMap(({ details }) => details) };
   };
   const lossy = (config) => {
     config.adv = { ...config.adv, label_rendering: 'sideways', feature_shapes: { gene: 'bogus' } };
@@ -864,13 +927,17 @@ test('a value both drawings of a Session 27-44 read is one row; a Session 46 lis
     'HmmtDNA_basic_circular.v44-schema8.gbdraw-session.json.gz']) {
     const session = fixture(name);
     lossy(session.config);
-    const { loaded, items } = await load(session, name);
+    const { loaded, items, details } = await load(session, name);
     // The text '0.5' reads as its number (no row).
     assert.deepEqual(rowsOf(loaded), [
       'setting-replaced config.adv.label_rendering sideways -> auto',
       'setting-replaced config.adv.feature_shapes.gene bogus -> undefined'
     ], name);
-    assert.equal(items.length, 2, name);
+    assert.deepEqual(items, [
+      'Label Rendering: the saved value "sideways" cannot be used; auto is used instead.',
+      'Feature rendering: the saved value "bogus" cannot be used; the default is used instead.'
+    ], name);
+    assert.deepEqual(details, ['config.adv.label_rendering = "sideways"', 'config.adv.feature_shapes.gene = "bogus"'], name);
   }
   const session46 = fixture('legend-renamed-rows.v46.gbdraw-session.json.gz');
   const MODES = ['circular', 'linear'];
@@ -879,12 +946,19 @@ test('a value both drawings of a Session 27-44 read is one row; a Session 46 lis
   // unused part would take nothing of the file (D-15-120).
   const linearConfig = session46.modes.linear.config;
   linearConfig.form = { ...linearConfig.form, linear_track_layout: 'above' };
-  const { loaded, items } = await load(session46, 'Session 46');
+  const { loaded, items, details } = await load(session46, 'Session 46');
   assert.deepEqual(rowsOf(loaded), MODES.flatMap((mode) => [
     `setting-replaced modes.${mode}.config.adv.label_rendering sideways -> auto`,
     `setting-replaced modes.${mode}.config.adv.feature_shapes.gene bogus -> undefined`
   ]));
-  assert.equal(items.length, 4);
+  // The two drawings' values of one kind are one counted list line; Details keeps each drawing's place (OV-765).
+  assert.deepEqual(items, [
+    'Label Rendering: 2 saved values cannot be used; auto is used instead.',
+    'Feature rendering: 2 saved values cannot be used; the defaults are used instead.'
+  ]);
+  assert.deepEqual(details, MODES.flatMap((mode) => [
+    `modes.${mode}.config.adv.label_rendering = "sideways"`, `modes.${mode}.config.adv.feature_shapes.gene = "bogus"`
+  ]));
 });
 
 // A Session 27-33 drew its repeat regions as rectangles whatever its shape
@@ -903,11 +977,13 @@ test('a Session 27-33 shape map that is no object reads as the repeat-region sha
   const drawing = modeDrawing(state, state.mode.value);
   const shapes = JSON.stringify(drawing.adv.feature_shapes);
   const asked = [];
+  const askedDetails = [];
   const fromFile = await importSession(await input({ adv: { feature_shapes: ['arrow'] } }), {
-    confirmLoadRepairs: async ({ items }) => { asked.push(...items); return true; }
+    confirmLoadRepairs: async (dialog) => { asked.push(...dialog.items); askedDetails.push(...dialog.details); return true; }
   });
   assert.equal(fromFile.status, 'legacy', JSON.stringify(fromFile.error));
-  assert.deepEqual(asked, ['Settings: the value "[\"arrow\"]" (adv.feature_shapes) cannot be used; the drawing keeps its current value.']);
+  assert.deepEqual(asked, ['Feature rendering: the saved value "[\"arrow\"]" cannot be used; the current value stays.']);
+  assert.deepEqual(askedDetails, ['adv.feature_shapes = "[\"arrow\"]"']);
   assert.equal(JSON.stringify(modeDrawing(state, state.mode.value).adv.feature_shapes), shapes);
 });
 
@@ -926,13 +1002,19 @@ test('a row names the leaf and the value used, never free text, and a value anot
     { uid: 'a', row: 1 }, { uid: 'b', row: 3, canonicalRow: 4, canonicalColumn: 1 }, { uid: 'c', row: 2, canonicalRow: '2', canonicalColumn: 1 }
   ] };
   session.ui = { ...session.ui, generatedCircularPlotTitlePosition: 5, circularPlotTitlePosition: 'top' };
-  const { items } = await loadAnswering(session);
+  const { items, details } = await loadAnswering(session);
   assert.deepEqual(items, [
-    'Settings: the value "true" (modes.circular.config.adv.multi_record_row_gap_ratio) cannot be used; 0.05 is used.',
-    'Settings: the value "-1" (modes.circular.config.adv.depth_tracks[0].height) cannot be used; its default is used.',
-    'Settings: the value "4" (modes.linear.config.linearRecordLayout.rows[1].canonicalRow) cannot be used; it is left unset.',
-    'Settings: the value "1" (modes.linear.config.linearRecordLayout.rows[1].canonicalColumn) cannot be used; it is left unset.',
-    'Settings: the value of modes.linear.config.annotationSets[0].annotations[1].id cannot be used; it is changed.'
+    'Row Gap Ratio: the saved value "true" cannot be used; 0.05 is used instead.',
+    'Depth track settings: the saved value "-1" cannot be used; the default is used instead.',
+    'Settings: 2 saved values cannot be used; the defaults are used instead.',
+    'Settings: 1 saved value cannot be used; it is changed.'
+  ]);
+  assert.deepEqual(details, [
+    'modes.circular.config.adv.multi_record_row_gap_ratio = "true"',
+    'modes.circular.config.adv.depth_tracks[0].height = "-1"',
+    'modes.linear.config.linearRecordLayout.rows[1].canonicalRow = "4"',
+    'modes.linear.config.linearRecordLayout.rows[1].canonicalColumn = "1"',
+    'modes.linear.config.annotationSets[0].annotations[1].id'
   ]);
   assert.equal(state.generatedCircularPlotTitlePosition.value, 'top');
   assert.equal(modeDrawing(state, 'linear').linearRecordLayoutEnabled.value, true);
@@ -940,9 +1022,8 @@ test('a row names the leaf and the value used, never free text, and a value anot
   const other = fixture('legend-renamed-rows.v46.gbdraw-session.json.gz');
   other.modes.linear.config.linearRecordLayout = { enabled: true, recordGap: 24, rows: { 0: { uid: 'a', row: 1 } } };
   const listed = await loadAnswering(other);
-  assert.deepEqual(listed.items, [
-    'Settings: the value "{"0":{"uid":"a","row":1}}" (modes.linear.config.linearRecordLayout.rows) cannot be used; its default is used.'
-  ]);
+  assert.deepEqual(listed.items, ['Settings: the saved value "{"0":{"uid":"a","row":1}}" cannot be used; the default is used instead.']);
+  assert.deepEqual(listed.details, ['modes.linear.config.linearRecordLayout.rows = "{"0":{"uid":"a","row":1}}"']);
 });
 
 // B36, B43: the app settings of `ui` are listed. B44: a pending palette that
@@ -951,16 +1032,24 @@ test('a Session 46 app setting Load cannot restore is listed; a pending palette 
   const session = fixture('legend-renamed-rows.v46.gbdraw-session.json.gz');
   session.ui = {
     ...session.ui, featurePanelTab: 'banana', paletteInstantPreviewEnabled: true,
-    losatExecution: { ...session.ui?.losatExecution, threadsPerJob: '-2' }
+    losatExecution: { ...session.ui?.losatExecution, threadsPerJob: '-2' }, richFeaturePopup: 'no'
   };
-  session.modes.linear.ui = { ...session.modes.linear.ui, pendingPaletteName: 'Pastel' };
+  session.modes.linear.ui = { ...session.modes.linear.ui, pendingPaletteName: 'Pastel', linearTypographyLinked: 'yes' };
   const dialogs = [];
-  const loaded = await importSession(await input(session), { confirmLoadRepairs: async ({ items }) => { dialogs.push(items); return true; } });
+  const details = [];
+  const loaded = await importSession(await input(session), {
+    confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); details.push(dialog.details); return true; }
+  });
   assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  // A setting stored outside `config` is named as the page names it; the Feature panel's tab is no setting (D-22).
   assert.deepEqual(dialogs, [[
-    'Settings: the value "banana" (ui.featurePanelTab) cannot be used; colors is used.',
-    'Settings: the value "-2" (ui.losatExecution.threadsPerJob) cannot be used; auto is used.'
+    'Link Scale and Ruler Label Font Sizes: the saved value "yes" cannot be used; false is used instead.',
+    'Other saved values: the saved value "banana" cannot be used; colors is used instead.',
+    'LOSAT threads per run: the saved value "-2" cannot be used; auto is used instead.',
+    'Rich Feature Popup: the saved value "no" cannot be used; true is used instead.'
   ]]);
+  assert.deepEqual(details, [['modes.linear.ui.linearTypographyLinked = "yes"', 'ui.featurePanelTab = "banana"',
+    'ui.losatExecution.threadsPerJob = "-2"', 'ui.richFeaturePopup = "no"']]);
   assert.deepEqual(loaded.repairs.filter(({ code }) => code === 'pending-palette-dropped').map(({ path }) => path),
     ['modes.linear.ui.pendingPaletteName']);
   assert.equal(state.featurePanelTab.value, 'colors');
@@ -1174,16 +1263,15 @@ test('a configuration file or a Session drops and lists a rule or whitelist entr
   const file = { form: { plot_title: 'Rules' }, rules: [null, rule, 5], whitelist: [null, { feat: 'CDS', qual: 'gene', key: 'dnaA' }] };
   let committed = false;
   const asked = [];
+  const askedDetails = [];
   const loaded = await importSession(await input(file), {
-    confirmLoadRepairs: async ({ items }) => { asked.push(items); return true; },
+    confirmLoadRepairs: async (dialog) => { asked.push(dialog.items); askedDetails.push(dialog.details); return true; },
     rollbackState: spyOnPort(() => { committed = true; })
   });
   assert.equal(loaded.status, 'legacy', JSON.stringify(loaded.error));
   assert.ok(committed);
-  assert.deepEqual(asked, [[
-    'Settings: 2 entries of rules could not be read and were dropped.',
-    'Settings: 1 entry of whitelist could not be read and was dropped.'
-  ]]);
+  assert.deepEqual(asked, [['Settings: 3 saved entries could not be read; they are left out.']]);
+  assert.deepEqual(askedDetails, [['rules (2)', 'whitelist']]);
   const drawing = modeDrawing(state, state.mode.value);
   assert.deepEqual(JSON.parse(JSON.stringify(drawing.manualSpecificRules)), [{ ...rule, color: '#FF0000' }]);
   assert.deepEqual(JSON.parse(JSON.stringify(drawing.manualWhitelist)), [{ feat: 'CDS', qual: 'gene', key: 'dnaA' }]);
@@ -1191,8 +1279,11 @@ test('a configuration file or a Session drops and lists a rule or whitelist entr
     const session = fixture('legend-renamed-rows.v46.gbdraw-session.json.gz');
     session.modes.circular.config[list] = [null];
     const dialogs = [];
-    const read = await importSession(await input(session), { confirmLoadRepairs: async ({ items }) => { dialogs.push(items); return true; } });
-    assert.deepEqual([read.status, dialogs], ['ok', [[`Settings: 1 entry of modes.circular.config.${list} could not be read and was dropped.`]]], list);
+    const details = [];
+    const read = await importSession(await input(session), {
+      confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); details.push(dialog.details); return true; }
+    });
+    assert.deepEqual([read.status, dialogs, details], ['ok', [['Settings: 1 saved entry could not be read; it is left out.']], [[`modes.circular.config.${list}`]]], list);
   }
 });
 
@@ -1219,27 +1310,28 @@ test('a configuration file group or list Load does not use keeps the drawing\'s 
   // whose `adv` does not hold them gives their defaults, the arrow an older file was drawn with.
   const ratios = (drawing) => [drawing.adv.arrow_shaft_width_ratio, drawing.adv.arrow_head_length_ratio];
   const ratiosAfter = (file) => (file.adv === undefined || (typeof file.adv === 'object' && !Array.isArray(file.adv)) ? [1, null] : [0.5, 0.3]);
-  const kept = 'the drawing keeps its current value.';
+  const kept = 'the current value stays.';
   const cases = [
-    [{ form: 5 }, `Settings: the value "5" (form) cannot be used; ${kept}`],
-    [{ adv: 'x' }, `Settings: the value "x" (adv) cannot be used; ${kept}`],
-    [{ adv: 5 }, `Settings: the value "5" (adv) cannot be used; ${kept}`],
-    [{ adv: [] }, `Settings: the value "[]" (adv) cannot be used; ${kept}`],
-    [{ losat: 5 }, `Settings: the value "5" (losat) cannot be used; ${kept}`],
-    [{ losat: 'x' }, `Settings: the value "x" (losat) cannot be used; ${kept}`],
-    [{ losat: { blastp: 5 } }, `Settings: the value "5" (losat.blastp) cannot be used; ${kept}`, 'linear'],
-    [{ losat: { blastp: [] } }, `Settings: the value "[]" (losat.blastp) cannot be used; ${kept}`, 'linear'],
-    [{ losat: { blastp: { collinearInferOrthogroups: true, hitLimitsByMode: 5 } } }, `Settings: the value "5" (losat.blastp.hitLimitsByMode) cannot be used; ${kept}`, 'linear'],
-    [{ circularConservation: 5 }, `Settings: the value "5" (circularConservation) cannot be used; ${kept}`],
-    [{ rules: 'x' }, `Settings: the value "x" (rules) cannot be used; ${kept}`],
-    [{ whitelist: 5 }, `Settings: the value "5" (whitelist) cannot be used; ${kept}`],
-    [{ adv: { feature_shapes: 5 } }, `Settings: the value "5" (adv.feature_shapes) cannot be used; ${kept}`],
-    [{ form: { plot_title: {} } }, `Settings: the value of form.plot_title cannot be used; ${kept}`]
+    [{ form: 5 }, `Settings: the saved value "5" cannot be used; ${kept}`, 'form = "5"'],
+    [{ adv: 'x' }, `Settings: the saved value "x" cannot be used; ${kept}`, 'adv = "x"'],
+    [{ adv: 5 }, `Settings: the saved value "5" cannot be used; ${kept}`, 'adv = "5"'],
+    [{ adv: [] }, `Settings: the saved value "[]" cannot be used; ${kept}`, 'adv = "[]"'],
+    [{ losat: 5 }, `Settings: the saved value "5" cannot be used; ${kept}`, 'losat = "5"'],
+    [{ losat: 'x' }, `Settings: the saved value "x" cannot be used; ${kept}`, 'losat = "x"'],
+    [{ losat: { blastp: 5 } }, `Comparison Settings: the saved value "5" cannot be used; ${kept}`, 'losat.blastp = "5"', 'linear'],
+    [{ losat: { blastp: [] } }, `Comparison Settings: the saved value "[]" cannot be used; ${kept}`, 'losat.blastp = "[]"', 'linear'],
+    [{ losat: { blastp: { collinearInferOrthogroups: true, hitLimitsByMode: 5 } } }, `Comparison Settings: the saved value "5" cannot be used; ${kept}`,
+      'losat.blastp.hitLimitsByMode = "5"', 'linear'],
+    [{ circularConservation: 5 }, `Settings: the saved value "5" cannot be used; ${kept}`, 'circularConservation = "5"'],
+    [{ rules: 'x' }, `Settings: the saved value "x" cannot be used; ${kept}`, 'rules = "x"'],
+    [{ whitelist: 5 }, `Settings: the saved value "5" cannot be used; ${kept}`, 'whitelist = "5"'],
+    [{ adv: { feature_shapes: 5 } }, `Feature rendering: the saved value "5" cannot be used; ${kept}`, 'adv.feature_shapes = "5"'],
+    [{ form: { plot_title: {} } }, `Plot Title: 1 saved value cannot be used; ${kept}`, 'form.plot_title']
   ];
   const outcomes = [];
   // `losat.blastp` is a Linear setting and `circularConservation` a Circular one: each row is its mode's.
   const shownMode = state.mode.value;
-  for (const [file, , mode = 'circular'] of cases) {
+  for (const [file, , , mode = 'circular'] of cases) {
     addPairDrawings();
     installShownDrawing(mode);
     assert.equal((await importSession(await input(first), { confirmLoadRepairs: async () => true })).status, 'legacy');
@@ -1247,14 +1339,17 @@ test('a configuration file group or list Load does not use keeps the drawing\'s 
     assert.deepEqual([held(drawing), ratios(drawing)], [firstHeld, [0.5, 0.3]]);
     const shapes = JSON.stringify(drawing.adv.feature_shapes);
     const asked = [];
-    const loaded = await importSession(await input(file), { confirmLoadRepairs: async ({ items }) => { asked.push(...items); return true; } });
+    const askedDetails = [];
+    const loaded = await importSession(await input(file), {
+      confirmLoadRepairs: async (dialog) => { asked.push(...dialog.items); askedDetails.push(...dialog.details); return true; }
+    });
     // The Load commits a new drawing state (D-15-112): read the shown one.
     const loadedDrawing = modeDrawing(state, state.mode.value);
-    outcomes.push([JSON.stringify(file), loaded.status, asked, loaded.repairs.map(({ effect }) => effect),
+    outcomes.push([JSON.stringify(file), loaded.status, asked, askedDetails, loaded.repairs.map(({ effect }) => effect),
       held(loadedDrawing), ratios(loadedDrawing), JSON.stringify(loadedDrawing.adv.feature_shapes) === shapes]);
   }
   installShownDrawing(shownMode);
-  assert.deepEqual(outcomes, cases.map(([file, line]) => [JSON.stringify(file), 'legacy', [line], ['kept'], firstHeld, ratiosAfter(file), true]));
+  assert.deepEqual(outcomes, cases.map(([file, line, detail]) => [JSON.stringify(file), 'legacy', [line], [detail], ['kept'], firstHeld, ratiosAfter(file), true]));
   // A Session's drawing is reset first: the same values are its default.
   for (const [field, value] of [['feature_shapes', 5], ['plot_title', {}]]) {
     const session = fixture('legend-renamed-rows.v46.gbdraw-session.json.gz');
@@ -1314,9 +1409,13 @@ test('a value the app writes into a setting of another kind loads with no row, i
     return [parts.slice(0, -1).reduce((container, key) => container[key], config), parts.at(-1)];
   };
   /** Loads `file`; returns its status and the rows the dialog listed. */
+  let lastDetails = [];
   const load = async (file) => {
     const items = [];
-    const loaded = await importSession(await input(file), { confirmLoadRepairs: async (prompt) => { items.push(...prompt.items); return true; } });
+    lastDetails = [];
+    const loaded = await importSession(await input(file), {
+      confirmLoadRepairs: async (prompt) => { items.push(...prompt.items); lastDetails.push(...prompt.details); return true; }
+    });
     return [loaded.status, items];
   };
   // A blank reads as '' or as unset (null).
@@ -1378,15 +1477,16 @@ test('a value the app writes into a setting of another kind loads with no row, i
   const drawing = modeDrawing(state, shown);
   const kept = drawing.adv.min_bitscore;
   const [status, rows] = await load({ adv: { min_bitscore: 'abc', evalue: 'abc' } });
-  assert.deepEqual([status, rows.length, rows[0]?.startsWith('Settings: the value "abc" (adv.min_bitscore) cannot be used;')], ['legacy', 1, true], rows.join('\n'));
+  assert.deepEqual([status, rows], ['legacy', [`Bitscore: the saved value "abc" cannot be used; ${kept} is used instead.`]]);
+  assert.deepEqual(lastDetails, ['adv.min_bitscore = "abc"']);
   // Each Load commits a new drawing state (D-15-112): read the shown one.
   assert.deepEqual([modeDrawing(state, shown).adv.min_bitscore, modeDrawing(state, shown).adv.evalue], [kept, 'abc']);
   // A number filter reads text as `resolveComparisonThresholds` does
   // (`DECIMAL_NUMBER_PATTERN`): a hexadecimal text, which Number() reads as 16,
   // is no number of the filter, so it is listed and not used (BA-OD113 N1).
   const [hexStatus, hexRows] = await load({ adv: { min_bitscore: '0x10' } });
-  assert.deepEqual([hexStatus, hexRows.length, hexRows[0]?.startsWith('Settings: the value "0x10" (adv.min_bitscore) cannot be used;')],
-    ['legacy', 1, true], hexRows.join('\n'));
+  assert.deepEqual([hexStatus, hexRows], ['legacy', [`Bitscore: the saved value "0x10" cannot be used; ${kept} is used instead.`]]);
+  assert.deepEqual(lastDetails, ['adv.min_bitscore = "0x10"']);
   assert.equal(modeDrawing(state, shown).adv.min_bitscore, kept);
 });
 
@@ -1459,12 +1559,14 @@ test('a Session 44 font override adopted into an adv that is no object lists the
   session.config.adv = 5;
   session.config.unmanagedConfigOverrides = { 'objects.text.font_family': "'Pres Font'" };
   const dialogs = [];
+  const details = [];
   const loaded = await importSession(await input(session), {
-    confirmLoadRepairs: async ({ items }) => { dialogs.push(items); return true; },
+    confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); details.push(dialog.details); return true; },
     confirmSessionFonts: async () => true
   });
   assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
-  assert.deepEqual(dialogs, [['Settings: the value "5" (config.adv) cannot be used; its default is used.']]);
+  assert.deepEqual(dialogs, [['Settings: the saved value "5" cannot be used; the default is used instead.']]);
+  assert.deepEqual(details, [['config.adv = "5"']]);
   // Only the Linear drawing (the request mode's) carries the font: the
   // Contract's migration rule d keeps the other mode's drawing only when a
   // registry row differs from its default, and the font override is no
@@ -1544,10 +1646,12 @@ test('a stored label style outside its list reads as its mode\'s default and is 
     const { label_line: line } = labelStyleForMode(mode);
     const protection = mode === 'circular' ? 'none' : labelStyleForMode(mode).label_protection;
     assert.deepEqual([targets.adv.label_line, targets.adv.label_protection], [line, protection], mode);
-    assert.deepEqual(describeLoadRepairs(repairs)?.items, [
-      `Settings: the value "over" (config.adv.label_line) cannot be used; ${line} is used.`,
-      `Settings: the value "bogus" (config.adv.label_protection) cannot be used; ${protection} is used.`
+    const dialog = describeLoadRepairs(repairs);
+    assert.deepEqual(dialog?.items, [
+      `Label Line: the saved value "over" cannot be used; ${line} is used instead.`,
+      `Label Protection: the saved value "bogus" cannot be used; ${protection} is used instead.`
     ], mode);
+    assert.deepEqual(dialog?.details, ['config.adv.label_line = "over"', 'config.adv.label_protection = "bogus"'], mode);
   }
 });
 
@@ -1574,15 +1678,19 @@ test('a retired field that holds the value its writers always wrote is not liste
 // absent, as the apply reads it.
 test('a group name that is no text is dropped and listed; priorityRules is read only without qualifierPriorityRules', async () => {
   const { configFieldRepairs, defaultSettingsContainers, readStringMap } = await import('../../gbdraw/web/js/services/config-field-readers.js');
-  const itemsOf = (config) => describeLoadRepairs(configFieldRepairs(defaultSettingsContainers('linear'), config, 'config', { mode: 'linear' }))?.items ?? [];
+  const dialogOf = (config) => describeLoadRepairs(configFieldRepairs(defaultSettingsContainers('linear'), config, 'config', { mode: 'linear' }));
+  const itemsOf = (config) => dialogOf(config)?.items ?? [];
+  const detailsOf = (config) => dialogOf(config)?.details ?? [];
   const names = { og1: { x: 1 }, og2: true, og3: 5, og4: 'Kept' };
   assert.deepEqual(readStringMap(names).value, { og3: '5', og4: 'Kept' });
   assert.deepEqual(itemsOf({ webEdits: { orthogroupNameOverrides: names } }),
-    ['Settings: 2 entries of config.webEdits.orthogroupNameOverrides could not be read and were dropped.']);
+    ['Settings: 2 saved entries could not be read; they are left out.']);
+  assert.deepEqual(detailsOf({ webEdits: { orthogroupNameOverrides: names } }), ['config.webEdits.orthogroupNameOverrides (2)']);
   const unreadable = [{ feat: '', order: 'x' }];
   assert.deepEqual(itemsOf({ qualifierPriorityRules: [{ feat: 'CDS', order: 'gene' }], priorityRules: unreadable }), []);
   assert.deepEqual(itemsOf({ priorityRules: unreadable }),
-    ['Settings: 1 entry of config.priorityRules could not be read and was dropped.']);
+    ['Settings: 1 saved entry could not be read; it is left out.']);
+  assert.deepEqual(detailsOf({ priorityRules: unreadable }), ['config.priorityRules']);
 });
 
 // B47: a group name edit of a group the Session does not hold names nothing
@@ -1626,11 +1734,12 @@ const depthEdits = (session, mode) => {
   return session;
 };
 test('a Depth row that names no series of its drawing is listed before the Load; one without a Depth file is not (B45, BA-OD94)', async () => {
-  const { loaded, items } = await loadAnswering(depthEdits(fixture('legend-renamed-rows.v46.gbdraw-session.json.gz'), 'circular'));
+  const { loaded, items, details } = await loadAnswering(depthEdits(fixture('legend-renamed-rows.v46.gbdraw-session.json.gz'), 'circular'));
   assert.deepEqual(items, [
-    ...['lost_on', 'lost_named'].map((id) => `Track stack: the Depth row "${id}" (modes.circular.config.adv.circular_track_slots)`
+    ...['lost_on', 'lost_named'].map((id) => `Track stack: the Depth row "${id}"`
       + ' names a Depth series its drawing does not have; the row is turned off and no longer names that series.')
   ]);
+  assert.deepEqual(details, ['lost_on', 'lost_named'].map((id) => `modes.circular.config.adv.circular_track_slots ("${id}")`));
   assert.deepEqual(codes(loaded), ['depth-row-disabled', 'depth-row-disabled']);
   const { adv } = modeDrawing(state, 'circular');
   assert.deepEqual(adv.depth_tracks.map(({ label }) => label), ['Depth', 'Coverage B']);
@@ -1779,13 +1888,15 @@ test('a schema 1/2 request lists an invalid comparison height of its full config
     const session = fixture(name);
     session.renderRequest.diagramOptions.config.canvas.linear.comparison_height = 0;
     const dialogs = [];
+    const details = [];
     const loaded = await importSession(await input(session), {
-      transformLegacyResultSvg, confirmLoadRepairs: async ({ items }) => { dialogs.push(items); return true; }
+      transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(dialog.items); details.push(dialog.details); return true; }
     });
     assert.equal(loaded.status, 'ok', `${name}: ${JSON.stringify(loaded.error)}`);
     assert.deepEqual(loaded.repairs.filter(({ code }) => code === 'setting-replaced').map(({ path, effect, stored }) => [path, effect, stored]),
       [['renderRequest.diagramOptions.config.canvas.linear.comparison_height', 'defaulted', '0']], name);
-    assert.ok(dialogs.flat().some((line) => line.includes('comparison_height') && line.includes('its default is used')), name);
+    assert.ok(dialogs.flat().includes('Match height: the saved value "0" cannot be used; the default is used instead.'), name);
+    assert.ok(details.flat().includes('renderRequest.diagramOptions.config.canvas.linear.comparison_height = "0"'), name);
     assert.equal(modeDrawing(state, 'linear').adv.comparison_height, 60, name);
   }
 });
@@ -1983,7 +2094,8 @@ test('a table repair line shows the table label in the UI language', async () =>
     const dialog = describeLoadRepairs([loadRepair({ code: 'table-row-joined', path: 'specific-colors', effect: 'changed', line: 3 }),
       loadRepair({ code: 'table-row-dropped', path: 'unknown-table', effect: 'dropped', line: 2 })]);
     assert.deepEqual(dialog.items, ['«Specific colors»: line 3 had extra cells, joined into the last column with one space.',
-      'unknown-table: line 2 lacked a required column and was dropped.']);
+      'Other saved values: line 2 lacked a required column and was dropped.']);
+    assert.deepEqual(dialog.details, ['specific-colors:3', 'unknown-table:2']);
   } finally {
     await setUiLocale(SOURCE_LOCALE);
   }

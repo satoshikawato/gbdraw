@@ -277,7 +277,9 @@ export const createPreviewRuntime = ({ state, serializeSvg, editRevision = { val
   // A root released with its Result (a mode switch, a Session reset) stays in
   // the container until the next render replaces it. An edit made before that
   // render must not commit it into another Result selected now (E1); the same
-  // Result selected again (a Load rolled back) takes the root back.
+  // Result selected again (a Load rolled back) takes the root back. A render
+  // mounts a new root, so a released root that is no longer the mounted root
+  // is never shown again: it is dropped then, not held (OV-3737).
   /** @type {{ root: SVGSVGElement, resultIdentity: string } | null} */
   let released = null;
   const selectedResultIdentity = () => resultRuntimeIdentity(
@@ -749,6 +751,8 @@ export const createPreviewRuntime = ({ state, serializeSvg, editRevision = { val
         activeRuntime = null;
       }
       if (!activeRuntime) {
+        // The bound root is the mounted one (assertBindContextCurrent).
+        if (released?.root !== context.root) released = null;
         activeRuntime = makeRuntime({
           resultIndex: context.resultIndex,
           svg: context.root,

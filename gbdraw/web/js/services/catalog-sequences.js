@@ -9,7 +9,8 @@
 // A reply that arrives after the shown Result changed (Generate, Undo, Redo, a drawing switch, a Load) is discarded:
 // the read resolves to `null` and its caller shows nothing of it.
 /** @import { UserFacingError } from '../utils/error-normalization.js' */
-/** @import { FeatureSequenceInput, FeatureSequencesOf, FeatureSequencesPayload, MatchSpanInput, MatchSpanSequence, MatchSequencesPayload, EmbedSequencesPayload, EmbedPartText, EmbedItemPart, EmbedItemFile, EmbedPartInput } from './diagram-worker-protocol.js' */
+/** @import { FeatureSequenceInput } from '../contracts/rule-synthesis.generated.js' */
+/** @import { FeatureSequencesOf, FeatureSequencesPayload, MatchSpanInput, MatchSpanSequence, MatchSequencesPayload, EmbedSequencesPayload, EmbedPartText, EmbedItemPart, EmbedItemFile, EmbedPartInput } from './diagram-worker-protocol.js' */
 /** @import { CommittedCanonicalSession } from './session-request.js' */
 /** @import { FeatureLike } from './feature-utils.js' */
 /** @import { FeatureCatalogItem } from './feature-catalog.js' */
@@ -345,7 +346,7 @@ const keptOf = (owner, kind) => /** @type {Map<string, Promise<unknown>>} */ (ki
 /**
  * Python's encoding of one catalog item with its sequences, read part by part.
  * @param {CatalogSequenceHelpers['readEmbedSequences']} readEmbedSequences
- * @param {Pick<EmbedSequencesPayload, 'canonicalRequest' | 'resources'>} request
+ * @param {Pick<EmbedSequencesPayload, 'canonicalRequest' | 'resources' | 'resourceNames'>} request
  * @param {Readonly<Record<string, unknown>>} item
  * @param {number} featureReadBases
  * @param {() => boolean} stillShown Whether the Result the read began for is still shown.
@@ -392,11 +393,15 @@ const encodeEmbed = async (readEmbedSequences, request, item, featureReadBases, 
 
 /**
  * @param {{ getCommittedSession: () => CommittedCanonicalSession | null, helpers: CatalogSequenceHelpers,
- *   keptCharacters?: number, featureReadBases?: number }} ports
+ *   resourceNamesOf: (committed: CommittedCanonicalSession) => Readonly<Record<string, string>>,
+ *   keptCharacters?: number, featureReadBases?: number }} ports `resourceNamesOf` gives the name each resource of a
+ *   committed request is read by (`committedResourceReadNameMap` of loaded-resource-names.js, passed in: this module
+ *   does not import that one).
  * @returns {CatalogSequences}
  */
 export const createCatalogSequences = ({
-  getCommittedSession, helpers, keptCharacters = KEPT_SEQUENCE_CHARACTERS, featureReadBases = FEATURE_READ_BASES
+  getCommittedSession, helpers, resourceNamesOf, keptCharacters = KEPT_SEQUENCE_CHARACTERS,
+  featureReadBases = FEATURE_READ_BASES
 }) => {
   let kept = fresh(null);
   /** The replies of the shown Result: a Result of another request drops them. */
@@ -457,7 +462,8 @@ export const createCatalogSequences = ({
   const committedOf = (operation) => {
     const owner = shown();
     if (!owner.committed) throw diagnosticError('SEQUENCE_REQUIRES_GENERATE', {}, failure(operation));
-    return { owner, request: { canonicalRequest: owner.committed.renderRequest, resources: owner.committed.resources } };
+    return { owner, request: { canonicalRequest: owner.committed.renderRequest, resources: owner.committed.resources,
+      resourceNames: resourceNamesOf(owner.committed) } };
   };
 
   /** @type {CatalogSequences['readFeatures']} */

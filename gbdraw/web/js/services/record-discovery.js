@@ -4,7 +4,7 @@ import {
   runDiagramHelperOperation
 } from './diagram-generation.js';
 import { genbankHeaderIds, pythonStrip, scanGenBankHeader } from './genbank-header.js';
-import { ORGANISM_NAME_RULE } from '../contracts/schema.generated.js';
+import { ORGANISM_NAME_RULE, STORED_FILE_DEFAULT_NAME } from '../contracts/schema.generated.js';
 import { sha256Hex, textToBytes } from './byte-utils.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { readRingScales } from './linear-units.js';
@@ -12,7 +12,8 @@ import {
   circularInputComplete, circularSourceInputs, inputSourceFiles, inputTypeOfSourceKind, inputTypeSpec, storedRecordSourceResourceIds
 } from './input-types.js';
 import {
-  drawnRecordIdentities, recordIdentity, recordSelectorNumber, requestRecordCard, resliceCardRows
+  continuedRecordPairs, drawnRecordIdentities, recordIdentity, recordKeyMoves, recordSelectorNumber, requestRecordCard,
+  resliceCardRows
 } from './record-draw-selection.js';
 import { storedOneRecordIdKey, storedRecordIdOf } from './stored-leaf-readings.js';
 import { buildDisambiguatedRecordEntries, recordOrderSelector } from './record-options.js';
@@ -30,6 +31,7 @@ import {
 } from './file-content-cache.js';
 
 import { isInputExpansionRefusal } from './session-resource-backing.js';
+import { committedResourceReadNameMap } from './loaded-resource-names.js';
 import { recordStructuralMetric } from './runtime-test-hooks.js';
 /** @import { FileLike, RawSessionResourceDescriptor, SessionResourceTable } from './session-resource-backing.js' */
 /** @import { IdentityRequestRecord, RecordIdentitySources, RecordSourceEntry } from './record-draw-selection.js' */
@@ -1091,7 +1093,7 @@ export const planRingScales = (reference, rings, program) => {
     /** @type {RingGenomeInput[]} */
     const ringInputs = await Promise.all(rings.map(async ({ files: ringFiles }) => ({
       // A File without a name is named as Generate's descriptor names it (`serializeFile`).
-      names: ringFiles.map((file) => String(file.name || 'file')),
+      names: ringFiles.map((file) => String(file.name || STORED_FILE_DEFAULT_NAME)),
       files: (await readComparisonSequence({ files: ringFiles })).genomeFiles.map(({ length, recordLengths }) => ({
         length, recordLengths: [...recordLengths]
       }))
@@ -1101,6 +1103,8 @@ export const planRingScales = (reference, rings, program) => {
       referenceSources: reference.sources,
       // The transport validates each descriptor when it stages it.
       resources: /** @type {NonNullable<GenerationPayload['resources']>} */ (reference.resources),
+      // A draft built from Files has no Web file bindings: a resource is read by its File's name, else its descriptor's.
+      resourceNames: committedResourceReadNameMap({ resources: reference.resources }),
       rings: ringInputs
     });
     return readRingScales(result, rings.length);
@@ -1299,6 +1303,17 @@ const listCommittedRecords = ({ table, lists }, ids, kind) => {
 };
 
 /**
+ * The files a drawing's card holds now, in the order its input type reads them (a missing one null or undefined).
+ * @param {Pick<Parameters<typeof committedRecordIdentitySources>[0], 'cards' | 'inputType' | 'inputFiles'>} drawing
+ * @param {string} uid
+ */
+const cardFilesNow = ({ cards, inputType, inputFiles }, uid) => {
+  const card = cards.find((entry) => String(entry.uid) === uid);
+  const { primaryFile, pairedFile } = inputSourceFiles(inputType, card ?? {});
+  return [primaryFile, pairedFile].map((ref) => inputFiles.fileOf(ref));
+};
+
+/**
  * The record lists the records of a committed request were drawn from, for its identities when none are kept with it
  * (a Session Load; `drawnRecordIdentities`): each card a record of the request names lists the records of the file the
  * request names for it. That is the card's list now (`sources`) while the card holds that file, else the records of the
@@ -1317,12 +1332,7 @@ const listCommittedRecords = ({ table, lists }, ids, kind) => {
  * @returns {Promise<CommittedRecordSources>}
  */
 export const committedRecordIdentitySources = async ({ records, resources, sources, cards: drawingCards, inputType, inputFiles }) => {
-  /** @param {string} uid the files the card holds now, in the order its input type reads them */
-  const filesOf = (uid) => {
-    const card = drawingCards.find((entry) => String(entry.uid) === uid);
-    const { primaryFile, pairedFile } = inputSourceFiles(inputType, card ?? {});
-    return [primaryFile, pairedFile].map((ref) => inputFiles.fileOf(ref));
-  };
+  const filesOf = (/** @type {string} */ uid) => cardFilesNow({ cards: drawingCards, inputType, inputFiles }, uid);
   const cards = new Map(sources.cards);
   const read = new Set();
   /** @type {Set<string>} */
@@ -1370,6 +1380,93 @@ export const committedRequestIdentities = async ({ kept, ...committed }) => {
   if (kept) return { identities: kept, unread: new Set() };
   const sources = await committedRecordIdentitySources(committed);
   return { identities: drawnRecordIdentities(committed.records, sources), unread: sources.unread };
+};
+
+/**
+ * The Worker's `continuedFeatureIds` request: the files of a card's record source then (`previous`, the committed
+ * request's) and now (`next`), each in the order its kind reads them, and the records that continue one another by
+ * their places (`pairs`, [then, now]).
+ * @typedef {{ previousKind: string, nextKind: string, pairs: [number, number][], files: WorkerInputFile[] }}
+ *   ContinuedFeatureIdsPayload
+ */
+/**
+ * Its reply, as `continued_feature_ids_json` writes it (gbdraw/web_support/continued_features.py): for each pair, the
+ * new ID of each feature ID of the record then that continues.
+ * @typedef {{ maps: Record<string, string>[] }} ContinuedFeatureIdsReply
+ */
+/** @param {unknown} reply @param {number} count @returns {reply is ContinuedFeatureIdsReply} */
+const isContinuedFeatureIdsReply = (reply, count) => {
+  const maps = typeof reply === 'object' && reply !== null ? /** @type {{ maps?: unknown }} */ (reply).maps : null;
+  return Array.isArray(maps) && maps.length === count && maps.every((map) => typeof map === 'object' && map !== null
+    && Object.values(map).every((id) => typeof id === 'string'));
+};
+
+/**
+ * The feature IDs a Generate moves feature edits between (OV-4034, PD-OI-2189): for each record that continues a
+ * committed record as a new version of its accession (`continuedRecordPairs`), by the record key its rows move to, each
+ * feature ID of the committed record with the ID of the same feature in the new record. Python reads the file the
+ * committed request drew (its Session resource, `committedReadsOf`) and the card's file now with the render's loader,
+ * and names a feature only when its type and location name one feature in each record (`continued_feature_ids`); the
+ * edits of any other feature are pruned at the Generate, as before. A card whose files cannot be read moves no feature
+ * edit and is counted (`continuedFeatureReadFailureCount`).
+ * @param {Omit<Parameters<typeof committedRecordIdentitySources>[0], 'sources'> & {
+ *   pairs: readonly import('./record-draw-selection.js').ContinuedRecordPair[],
+ *   sources: Pick<RecordIdentitySources, 'cards'>,
+ *   runHelperOperation?: (operation: string, payload: ContinuedFeatureIdsPayload) => Promise<{ result?: unknown }>
+ * }} committed `records` and `resources`: the committed request's; `cards`: the drawing's cards now.
+ * @returns {Promise<import('./record-draw-selection.js').FeatureIdMoves>}
+ */
+export const continuedFeatureMoves = async ({ pairs, records, resources, sources, runHelperOperation = runDiagramHelperOperation, ...drawing }) => {
+  /** @type {Map<string, Map<string, string>>} */
+  const moves = new Map();
+  for (const card of new Set(pairs.map((pair) => pair.card))) {
+    const cardPairs = pairs.filter((pair) => pair.card === card);
+    const record = records.find((entry) => requestRecordCard(String(entry.recordKey), sources.cards) === card);
+    const ids = storedRecordSourceResourceIds(record?.source);
+    const next = cardFilesNow(drawing, card).filter((file) => file);
+    try {
+      if (!record?.source || ids.length === 0 || next.length === 0) throw new Error('The card names no file to read.');
+      const { table } = committedReadsOf(resources);
+      const files = await Promise.all([
+        ...ids.map((id) => helperInputFile('previous', createSessionResourceFileView(table, id))),
+        ...next.map((file) => helperInputFile('next', /** @type {FileLike} */ (file)))
+      ]);
+      const { result } = await runHelperOperation(DIAGRAM_HELPER_OPERATIONS.CONTINUED_FEATURE_IDS, {
+        previousKind: String(record.source.kind), nextKind: inputTypeSpec(drawing.inputType).sourceKind,
+        pairs: cardPairs.map(({ previous, next: place }) => [previous, place]), files
+      });
+      if (!isContinuedFeatureIdsReply(result, cardPairs.length)) throw result;
+      cardPairs.forEach(({ recordKey }, index) => moves.set(recordKey,
+        new Map([...(moves.get(recordKey) ?? []), ...Object.entries(result.maps[index])])));
+    } catch (error) {
+      recordStructuralMetric('continuedFeatureReadFailureCount', 1, { card, error: String(error) });
+    }
+  }
+  return moves;
+};
+
+/**
+ * Where one Generate moves the per-feature edits (OV-1949, OV-4034): the record key moves (`recordKeyMoves`) from the
+ * records the committed request drew (`committedRequestIdentities`) to those it draws (`next`), and the feature ID
+ * moves of the records among them that continue as a new version of their accession (`continuedRecordPairs`,
+ * `continuedFeatureMoves`), asked only when the drawing holds an edit of one feature (`featureEdited`,
+ * `editsNameFeatures`). Every edit kind applies both (`movedRecordEdits`, `moveInstanceRuleRecords`,
+ * `pruneUnmatchedFeatureOverrides`). A committed request whose identities the Generate did not keep (a Session Load)
+ * reads them again and is counted (`recordIdentityFallbackCount`, OV-3846).
+ * @param {Parameters<typeof committedRequestIdentities>[0] & {
+ *   next: readonly import('./record-draw-selection.js').DrawnRecordIdentity[], unbound: ReadonlySet<string>,
+ *   featureEdited: boolean, runHelperOperation?: Parameters<typeof continuedFeatureMoves>[0]['runHelperOperation']
+ * }} generate `unbound`: the keys whose source the Generate replaces.
+ * @returns {Promise<import('./record-draw-selection.js').EditMoves>}
+ */
+export const generateEditMoves = async ({ next, unbound, featureEdited, runHelperOperation, kept, ...committed }) => {
+  if (!kept && committed.records.length > 0) recordStructuralMetric('recordIdentityFallbackCount');
+  const { identities } = await committedRequestIdentities({ ...committed, kept });
+  const pairs = featureEdited ? continuedRecordPairs(identities, next) : [];
+  return {
+    recordMoves: recordKeyMoves(identities, next, unbound),
+    featureMoves: pairs.length > 0 ? await continuedFeatureMoves({ ...committed, pairs, runHelperOperation }) : new Map()
+  };
 };
 
 /** @param {Readonly<InputTypeSpec>} spec The helper operation a failed read of this input names. */

@@ -4,11 +4,12 @@
 // summary, the records the next Linear Generate draws and those a loaded
 // Result drew, the wait for a deferred Linear record read, the Web-only moves
 // of the canvas, the committed request of the Result a drawing shows, the
-// record IDs that Result names its records by, and Wrap Rows as that Result
-// drew it. The composition root passes the state, the
+// record IDs that Result names its records by, Wrap Rows as that Result
+// drew it, and what the drawing says while it draws one circle. The composition root passes the state, the
 // shown drawing of a mode, the Linear record selector's members, and the
 // committed request and its Linear record cards as ports.
-import { inputSummaryOf } from '../services/input-summary.js';
+import { inputSummaryOf, oneCircleOmittedText } from '../services/input-summary.js';
+import { oneCircleRefusalText, oneCircleShowRefusalText } from '../services/one-circle-layout.js';
 import { readRegionAxisRecords } from '../services/region-axis.js';
 import { cardHoldsRecordKey } from '../services/record-draw-selection.js';
 import { requestLinearWrapLeaf, shownLinearWrap, wrapFormValue } from '../services/linear-wrap-form.js';
@@ -19,6 +20,7 @@ import { createLinearCardWindowReaders } from './linear-card-window-readers.js';
 import { cardDrawnRecords, cardFileRecordFacts } from '../services/linear-card-windows.js';
 /** @import { DiagramMode, DrawingState, LinearSeq, SessionBusy, WebState } from '../state.js' */
 /** @import { CanonicalRenderRequest } from '../contracts/request.generated.js' */
+/** @import { OneCircleRefusedInput } from '../mode-profiles.js' */
 /** @import { LinearDraftRecord } from '../services/linear-wrap-form.js' */
 /** @import { SequenceRecord } from '../services/record-discovery.js' */
 /** @import { RecordSelectorStatus, RefreshOutcome } from './linear-record-selector.js' */
@@ -92,6 +94,21 @@ const recordIdsOfResult = (request, trackSlotGeometry, resultCount) => {
   }
   return ids;
 };
+
+/**
+ * What the shown drawing says while it draws one circle: why an add of an input of `kind`, or its Show switch, is
+ * off, and which inputs the shown Result left out (Python's `oneCircleOmitted`, read here and nowhere else).
+ * @param {WebState} state
+ * @param {{ readonly value: import('../services/input-summary.js').DrawnInputSummary | null }} shownInputSummary
+ */
+const oneCircleNotices = (state, shownInputSummary) => ({
+  /** @param {OneCircleRefusedInput} kind */
+  oneCircleAddRefusal: (kind) => oneCircleRefusalText(state.activeDrawing(), kind),
+  /** @param {OneCircleRefusedInput} kind */
+  oneCircleShowRefusal: (kind) => oneCircleShowRefusalText(state.activeDrawing(), kind),
+  /** @param {OneCircleRefusedInput} [kind] Only the inputs of this kind (a settings section); all when absent. */
+  oneCircleOmitted: (kind) => oneCircleOmittedText(shownInputSummary.value, kind)
+});
 
 /**
  * Registers the computeds (`circularRegionNote`, `circularWindowRows`, `shownInputSummary`,
@@ -245,6 +262,6 @@ export const createShownDrawingReaders = ({
   return {
     linearRegionNote, linearCardWindowView, linearLayoutCellRows, linearUnitPlacesOf, linearCardRecord, circularRegionNote,
     circularWindowRows, shownInputSummary, drawnLinearRecordLengths, committedLinearRecordsOf, awaitLinearRecordDiscovery, decorationsMoved, canvasPadded, shownCommittedRequest, shownRecordIds,
-    shownLinearWrapLeaf, shownLinearWrapReading
+    shownLinearWrapLeaf, shownLinearWrapReading, ...oneCircleNotices(state, shownInputSummary)
   };
 };

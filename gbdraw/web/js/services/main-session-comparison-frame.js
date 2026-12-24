@@ -11,6 +11,7 @@ import { storedRecordSourceResourceIds } from './input-types.js';
 import { isResourceBackedCanonicalComparison } from './canonical-comparisons.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { storedRegionWindows } from './record-display-model.js';
+import { committedResourceReadNameMap } from './loaded-resource-names.js';
 import { DRAWN_FRAME_PROTEIN_RESULT_SESSION_VERSION } from '../contracts/schema.generated.js';
 
 /** @import { ResourceBackedComparison } from './canonical-comparisons.js' */
@@ -31,10 +32,14 @@ import { DRAWN_FRAME_PROTEIN_RESULT_SESSION_VERSION } from '../contracts/schema.
 /** @typedef {Readonly<Record<string, Partial<ResourceDescriptor> | null | undefined>>} DrawingResources */
 /**
  * One drawing's committed request and the resources it names, as the Worker
- * stages them (`convertStoredProteinResultFrames`).
- * @typedef {{ version: number, canonicalRequest: unknown, resources: DrawingResources }} ProteinResultConversion
+ * stages them (`convertStoredProteinResultFrames`), read by the names Load gave their files (`resourceNames`).
+ * @typedef {{ version: number, canonicalRequest: unknown, resources: DrawingResources,
+ *   resourceNames: Readonly<Record<string, string>> }} ProteinResultConversion
  */
-/** @typedef {{ renderRequest?: unknown, resources?: DrawingResources }} StoredDrawing A committed drawing. */
+/**
+ * A committed drawing, with the Web file bindings its Session stored.
+ * @typedef {{ renderRequest?: unknown, resources?: DrawingResources, webFiles?: Readonly<Record<string, unknown>> | null }} StoredDrawing
+ */
 /** @typedef {{ data: string, size: number }} ConvertedResource The base64 bytes and size Python returned. */
 // The app injects the Worker protein result conversion (OV-1145), like the configuration validator.
 /** @type {((request: ProteinResultConversion) => Promise<unknown>) | null} */
@@ -152,7 +157,8 @@ export const convertStoredProteinResultFrames = async ({ version, inDrawnFrame }
     const resources = drawing?.resources ?? {};
     if (!drawing || !storesReversedProteinResult(drawing.renderRequest, resources)) continue;
     if (!convert) throw diagnosticError('HELPER_PROTOCOL', {}, PROTEIN_RESULT_CONVERSION);
-    const response = await convert({ version, canonicalRequest: drawing.renderRequest, resources });
+    const response = await convert({ version, canonicalRequest: drawing.renderRequest, resources,
+      resourceNames: committedResourceReadNameMap({ webFiles: drawing.webFiles, resources }) });
     for (const [resourceId, item] of readConvertedResources(response, PROTEIN_RESULT_CONVERSION)) {
       const previous = converted.get(resourceId);
       if (previous && previous.data !== item.data) throw diagnosticError('RESULT_INVALID', {}, PROTEIN_RESULT_CONVERSION);

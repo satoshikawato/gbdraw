@@ -394,7 +394,8 @@ def _stop_walk(stop: int, without_labels, with_labels, *, first_base: int):
 
 def test_a_pass_without_labels_over_the_box_is_not_measured_again() -> None:
     """Without labels the map reaches the box at radius 190, below the stop at 200, so passes without labels can be
-    over the box too. The walk keeps the widest of them under the box and measures no radius twice."""
+    over the box too. The walk keeps the widest of them under the box (190, not 189 2 px under: a pass without labels
+    is not kept at once) and measures no radius twice."""
 
     fit, bases = _stop_walk(
         200,
@@ -402,7 +403,7 @@ def test_a_pass_without_labels_over_the_box_is_not_measured_again() -> None:
         lambda base: 20 + 0.8 * (base - 200) if base <= 260 else 68 + 2.0 * (base - 260),
         first_base=300,
     )
-    assert fit.fits and fit.base == 189
+    assert fit.fits and fit.base == 190
     assert len(set(bases)) == len(bases)
 
 
@@ -431,6 +432,24 @@ def test_a_size_that_shrinks_faster_near_the_stop_still_fits_with_labels() -> No
         first_base=390,
     )
     assert fit.fits and fit.base >= 150 and -3.0 <= fit.excess_px <= 0.0
+
+
+def test_a_pass_without_labels_close_under_the_box_is_not_kept_at_once() -> None:
+    """Without labels radius 149 lands 2 px under the box, but radius 150 places them 1 px under: the walk does not
+    keep the pass without labels at once (OV-4480) and goes on to the radius with labels."""
+
+    fit, bases = _stop_walk(150, lambda base: 2.0 * (base - 150), lambda base: -1.0 + 2.0 * (base - 150), first_base=300)
+    assert fit.fits and (fit.base, fit.excess_px) == (150, -1.0)
+    assert bases == [300, 149, 150]
+
+
+def test_a_pass_without_labels_close_under_the_box_is_kept_when_no_radius_with_labels_fits() -> None:
+    """When radius 150 with labels is over the box, the walk keeps the pass without labels 2 px under, as it did
+    before it went on to measure the radius above."""
+
+    fit, bases = _stop_walk(150, lambda base: 2.0 * (base - 150), lambda base: 4.0 + 2.0 * (base - 150), first_base=300)
+    assert fit.fits and (fit.base, fit.excess_px) == (149, -2.0)
+    assert len(set(bases)) == len(bases) and bases[-1] == 150
 
 
 def test_only_the_kept_pass_warns_once() -> None:
@@ -469,21 +488,22 @@ def test_the_width_fit_measures_the_figure_drawn_with_region_label_rows() -> Non
     from gbdraw.api.diagram import _checked_linear_build, _linear_label_fit
     from gbdraw.core.figure_length import RequestedFigureSize
     from gbdraw.labels.linear import (
-        LINEAR_LABEL_FIT_ATTR, FeatureLabelRow, FeatureLabelRows, RecordRegionLabels, linear_label_fit,
+        LINEAR_LABEL_FIT_ATTR, FeatureLabelRow, FeatureLabelRows, LabelRoomRequest, RecordRegionLabels, RegionLabelConflict,
+        linear_label_fit,
     )
     from gbdraw.render.composition import apply_composition_plan
 
-    rows = FeatureLabelRows((FeatureLabelRow(0, 3, 4),), overlaps=1, region_labels=((0, 0),))
-    asking = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 2, conflicted=(0, 1))], rows)
-    cleared = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicted=(1,))])
+    rows = FeatureLabelRows((), (LabelRoomRequest((0, 0), 1, (FeatureLabelRow(0, 3, 4),)),))
+    asking = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 2, conflicts=(RegionLabelConflict((0, 0), frozenset(), frozenset()), RegionLabelConflict((0, 1), frozenset(), frozenset())))], rows)
+    cleared = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicts=(RegionLabelConflict((0, 1), frozenset(), frozenset()),))])
 
-    def assemble(overrides, feature_label_rows):
+    def assemble(overrides, label_rooms):
         base = float(overrides["canvas.linear.width"])
-        width = base + (100.0 if feature_label_rows is None else 150.0)
+        width = base + (150.0 if isinstance(label_rooms, FeatureLabelRows) else 100.0)
         plan = plan_composition(CompositionRequest(primary=CompositionItem("primary", Aabb(0.0, 0.0, width, 50.0))))
         drawing = Drawing(debug=False)
         apply_composition_plan(drawing, plan, primary_targets=[Group()])
-        setattr(drawing, LINEAR_LABEL_FIT_ATTR, asking if feature_label_rows is None else cleared)
+        setattr(drawing, LINEAR_LABEL_FIT_ATTR, cleared if isinstance(label_rooms, FeatureLabelRows) else asking)
         return drawing
 
     size = RequestedFigureSize(FigureLength(500.0, "px"))

@@ -238,7 +238,7 @@ test('a one-part location in the Features list reads whole, strand sign included
   for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
     await scroller.evaluate((element, f) => { element.scrollTop = (element.scrollHeight - element.clientHeight) * f; }, fraction);
     await settle(page);
-    const cells = await page.locator('.right-drawer [data-feature-list-row] .font-mono[title]').evaluateAll((nodes) => nodes
+    const cells = await page.locator('.right-drawer [data-feature-list-row] [id^="cut-feature-location-"]').evaluateAll((nodes) => nodes
       .filter((node) => node.getClientRects().length > 0 && !node.textContent.includes('join') && !node.textContent.includes(','))
       .map((node) => ({ text: node.textContent.trim(), cut: node.scrollWidth > node.clientWidth })));
     for (const cell of cells) {

@@ -6,9 +6,13 @@ import {
   colorValueForMode,
   colorValueMode,
   interpolateColor,
+  normalizeDefaultColor,
   normalizePaletteColors,
+  opaqueColorHex,
   resolveCollinearMatchColor,
   resolvePairwiseLegendGradientColorKeys,
+  ruleFill,
+  samePaint,
   toNativeColorInputValue
 } from '../../gbdraw/web/js/utils/color-utils.js';
 
@@ -22,6 +26,104 @@ assert.equal(toNativeColorInputValue('none', '#aabbcc'), '#aabbcc');
 assert.equal(toNativeColorInputValue('#AbC'), '#aabbcc');
 assert.equal(toNativeColorInputValue('invalid', 'invalid'), '#000000');
 
+// OV-3951: two spellings of one color are the same paint: a name and its hex,
+// any letter case, #RGB and #RRGGBB.
+assert.equal(samePaint('gray', '#808080'), true);
+assert.equal(samePaint('#FFF', '#ffffff'), true);
+assert.equal(samePaint(' Black ', '#000'), true);
+assert.equal(samePaint('none', 'NONE'), true);
+assert.equal(samePaint('#fff', '#fffffe'), false);
+assert.equal(samePaint('none', '#000000'), false);
+
+// OV-4038: an opaque CSS color function, and #RGBA or #RRGGBBAA with full
+// alpha, are the #rrggbb they name; a color with alpha below 1 names none.
+assert.equal(samePaint('rgb(128, 128, 128)', '#808080'), true);
+assert.equal(samePaint('rgb(50% 50% 50%)', '#808080'), true);
+assert.equal(samePaint('rgba(128, 128, 128, 1)', 'gray'), true);
+assert.equal(samePaint('rgb(128 128 128 / 100%)', '#808080'), true);
+assert.equal(samePaint('hsl(0 0% 50%)', 'gray'), true);
+assert.equal(samePaint('hsla(120deg, 100%, 25%, 1)', 'green'), true);
+assert.equal(samePaint('hsl(0.5turn 100% 50%)', 'cyan'), true);
+assert.equal(samePaint('#808080ff', '#808080'), true);
+assert.equal(samePaint('#FFFF', 'white'), true);
+assert.equal(samePaint('rgb(128 128 128 / 0.5)', '#808080'), false);
+assert.equal(samePaint('#80808080', '#808080'), false);
+assert.equal(samePaint('#000a', '#000'), false);
+assert.equal(samePaint('rgb(128 128 128 / 0.5)', 'rgba(128, 128, 128, 0.5)'), false);
+assert.equal(samePaint('rgb(128 128 128 / 0.5)', 'RGB(128 128 128 / 0.5)'), true);
+assert.equal(samePaint('rgb(1, 2)', '#010200'), false);
+
+// OV-4170: a color picker shows the color an opaque function or alpha spelling
+// names, not black; a color with alpha below 1 shows the fallback.
+assert.equal(toNativeColorInputValue('rgb(128, 128, 128)'), '#808080');
+assert.equal(toNativeColorInputValue('rgba(255, 0, 0, 100%)'), '#ff0000');
+assert.equal(toNativeColorInputValue('hsl(0 0% 50%)'), '#808080');
+assert.equal(toNativeColorInputValue('HSL(240, 100%, 50%)'), '#0000ff');
+assert.equal(toNativeColorInputValue('#808080FF'), '#808080');
+assert.equal(toNativeColorInputValue('#abcf'), '#aabbcc');
+assert.equal(toNativeColorInputValue('rgb(128 128 128 / 0.5)', '#aabbcc'), '#aabbcc');
+assert.equal(toNativeColorInputValue('#80808080', '#aabbcc'), '#aabbcc');
+assert.equal(toNativeColorInputValue('nonsense', 'rgb(128, 128, 128)'), '#808080');
+assert.equal(toNativeColorInputValue('hsl(-120 100% 50%)'), '#0000ff');
+assert.equal(toNativeColorInputValue('hsl(400grad 100% 50%)'), '#ff0000');
+assert.equal(toNativeColorInputValue('hsl(3.14159265rad 100% 50%)'), '#00ffff');
+assert.equal(toNativeColorInputValue('rgb(300 -5 127.5)'), '#ff0080');
+assert.equal(toNativeColorInputValue('rgba(0, 0, 255, 2)'), '#0000ff');
+
+// A spelling CSS does not read names no color, though Default colors keep it
+// (OV-4173): the browser draws the inherited fill, so it is not the same paint
+// as the color its numbers name, and a picker falls back. CSS reads a
+// comma-separated rgb() only with channels all numbers or all percentages, and
+// a comma-separated hsl() only with saturation and lightness in percent.
+assert.equal(samePaint('rgb(50%, 128, 128)', '#808080'), false);
+assert.equal(samePaint('hsl(0, 0, 50)', 'gray'), false);
+assert.equal(toNativeColorInputValue('rgb(50%, 128, 128)', '#aabbcc'), '#aabbcc');
+assert.equal(toNativeColorInputValue('hsl(0, 0, 50)', '#aabbcc'), '#aabbcc');
+// The reader alone is stricter: Default colors keep both as written, as
+// Python's is_user_color does, until OV-4173 decides that domain.
+assert.equal(normalizeDefaultColor('rgb(50%, 128, 128)'), 'rgb(50%, 128, 128)');
+assert.equal(normalizeDefaultColor('hsl(0, 0, 50)'), 'hsl(0, 0, 50)');
+// Each spelling with the color Chromium 159 paints for it as an SVG fill and on
+// a canvas: the reader answers that color. Without commas CSS reads channels
+// of both kinds, and hsl() saturation and lightness without %.
+for (const [spelling, painted] of Object.entries({
+  'rgb(50% 128 128)': '#808080', 'rgb(128 50% 128)': '#808080', 'hsl(0 0 50)': '#808080', 'hsl(0 0% 50)': '#808080',
+  'hsl(0 0 50%)': '#808080', 'hsl(0 0% 50%)': '#808080', 'rgb(128 128 128)': '#808080', 'rgb(128, 128, 128)': '#808080',
+  'rgb(50%, 50%, 50%)': '#808080', 'rgb(50%, 50%, 50%, 1)': '#808080', 'rgba(128, 128, 128, 1)': '#808080',
+  'rgba(128, 128, 128, 100%)': '#808080', 'rgb(128 128 128 / 100%)': '#808080', 'hsl(0deg, 0%, 50%)': '#808080',
+  'hsl(0grad, 0%, 50%)': '#808080', 'hsl(0turn 0% 50%)': '#808080', 'hsl(0, 0%, 50%, 100%)': '#808080',
+  'rgb(128.4, 128.5, 128.6)': '#808181', 'RGB(128,128,128)': '#808080', 'rgb(128, 128, 128 , 1)': '#808080',
+  'rgb(+128, 128, 128)': '#808080', 'rgb(1.28e2, 128, 128)': '#808080', 'rgb(.5e3, 0, 0)': '#ff0000',
+  'hsl(1e1 0% 50%)': '#808080', 'hsl(0E0 0% 50%)': '#808080', 'hsl(0 -10% 50%)': '#808080', 'hsl(0 150% 50%)': '#ff0000',
+  // CSS whitespace (space, tab, line feed, carriage return, form feed) separates arguments and surrounds a value.
+  'rgb(128\n128\t128)': '#808080', 'rgb(128\r128\f128)': '#808080', 'rgb(\n128,128,128\t)': '#808080',
+  '\t#808080\n': '#808080', ' gray\r': '#808080', '\frgb(128 128 128) ': '#808080', 'rgb(128.0, 128, 128)': '#808080'
+})) assert.equal(opaqueColorHex(spelling), painted, JSON.stringify(spelling));
+// Chromium ignores these (the element keeps its inherited fill): no color. The
+// reader also answers none for an alpha below 1, `none` and an infinite
+// channel, which Chromium paints, so no two such paints compare as one color.
+for (const spelling of [
+  'rgb(50%, 128, 128)', 'rgb(128, 50%, 128)', 'rgb(128, 128, 50%)', 'rgb(50%, 50%, 128)', 'hsl(0, 0, 50)',
+  'hsl(0, 0%, 50)', 'hsl(0, 0, 50%)', 'rgb(128, 128, 128 / 1)', 'rgb(128 128, 128)', 'rgb(128,128,128,)',
+  'rgb(,128,128,128)', 'rgb(128,128,128,0.999)', 'rgb(none 128 128)', 'hsl(none 0% 50%)', 'rgb(1e400, 0, 0)',
+  // A number that ends in "." is no CSS number, and only CSS whitespace
+  // separates arguments or surrounds a value (not U+00A0, U+3000 the
+  // full-width space, U+2003, U+000B, U+FEFF or U+2028, which JavaScript's
+  // trim() and \s read as spaces).
+  'rgb(128., 128, 128)', 'rgb(128 128. 128)', 'hsl(0. 0% 50%)', 'hsl(0, 0%, 50.%)', 'rgb(128.e0, 128, 128)',
+  'rgb(128 128 128 / 1.)', 'hsl(0.deg 0% 50%)', 'rgb(128\u00a0128\u00a0128)', 'rgb(128,\u00a0128,\u00a0128)',
+  'rgb(128\u3000128\u3000128)', 'rgb(128,\u3000128,\u3000128)', 'rgb(128\u2003128\u2003128)',
+  'rgb(128\u000b128\u000b128)', 'rgb(128\ufeff128\ufeff128)', 'rgb(128\u2028128\u2028128)',
+  'rgb(\u3000128 128 128)', '\u00a0#808080', '#808080\u00a0', '\u3000#808080', '\u00a0gray', 'gray\u3000',
+  '\u3000rgb(128,128,128)', 'rgb(128,128,128)\u3000', '\u00a0rgb(128 128 128)', '\ufeff#808080', ' \u00a0#808080'
+]) {
+  assert.equal(opaqueColorHex(spelling), null, JSON.stringify(spelling));
+  assert.equal(samePaint(spelling, '#808080'), false, JSON.stringify(spelling));
+}
+// A value that is saved or sent keeps its spelling: the reader only compares and shows.
+assert.equal(colorSwatchView('rgb(128, 128, 128)', '#54bcf8').fill, 'rgb(128, 128, 128)');
+assert.equal(colorSwatchView('rgb(128, 128, 128)', '#54bcf8').picker, '#808080');
+
 // OV-1386: a color of none shows an empty swatch and None, never a stale fill or a
 // black picker; its picker starts at the fallback. Any other color shows itself.
 assert.deepEqual(colorSwatchView('none', '#54bcf8'), { none: true, fill: 'transparent', picker: '#54bcf8', label: 'None' });
@@ -32,6 +134,16 @@ assert.deepEqual(colorSwatchView('red'), { none: false, fill: 'red', picker: '#f
 assert.equal(colorValueForMode('auto', '#123456'), null);
 assert.equal(colorValueForMode('none', '#123456'), 'none');
 assert.equal(colorValueForMode('color', '#000080'), '#000080');
+// OV-4170: a control switched from Auto or None to Color writes the color of
+// its fallback, also of a fallback written as a function (the feature popup's
+// stroke control falls back to the stroke Python drew), where it wrote black
+// before; a fallback with alpha below 1 still gives black.
+assert.equal(colorValueForMode('color', null, 'rgb(128, 128, 128)'), '#808080');
+assert.equal(colorValueForMode('color', 'none', 'rgb(128, 128, 128)'), '#808080');
+assert.equal(colorValueForMode('color', null, 'rgb(128 128 128 / 0.5)'), '#000000');
+// A value already in mode Color is read as itself, as the picker shows it.
+assert.equal(colorValueForMode('color', 'rgb(128, 128, 128)', '#54bcf8'), '#808080');
+assert.equal(colorValueForMode('color', 'rgb(128 128 128 / 0.5)', '#54bcf8'), '#54bcf8');
 
 const colors = {
   pairwise_match_min: '#ffffff',
@@ -127,3 +239,12 @@ for (const [low, high, factor, expected] of [
 ]) {
   assert.equal(interpolateColor(low, high, factor), expected, `${low} to ${high} at ${factor}`);
 }
+
+// Review finding 10: a rule of the type color value draws its type's color,
+// else the palette's `default`, else Python's fallback (gbdraw/features/colors.py
+// `feature_type_color`); never the value itself, which is no paint.
+assert.equal(ruleFill('palette', 'CDS', { CDS: '#54bcf8', default: '#d3d3d3' }), '#54bcf8');
+assert.equal(ruleFill('Palette', 'gap', { CDS: '#54bcf8', default: '#aaaaaa' }), '#aaaaaa');
+assert.equal(ruleFill('palette', 'gap', { CDS: '#54bcf8' }), '#d3d3d3');
+assert.equal(ruleFill('palette', 'constructor', {}), '#d3d3d3');
+assert.equal(ruleFill('#123456', 'gap', {}), '#123456');

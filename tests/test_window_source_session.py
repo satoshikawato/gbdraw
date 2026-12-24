@@ -1076,4 +1076,267 @@ def test_a_file_qualified_region_selects_an_in_memory_record_read_from_that_file
     resolved = resolve_request(request)
     drawn = resolved.records[0].source.record  # type: ignore[union-attr]
     assert len(drawn.seq) == 4001
-    assert drawn.annotations.get("gbdraw_source_basename") == "HmmtDNA.gbk"
+    assert Path(drawn.annotations["gbdraw_source_file"]).name == "HmmtDNA.gbk"
+
+
+def test_a_file_qualified_region_selects_a_copy_by_the_name_its_file_was_given_as(tmp_path: Path) -> None:
+    """A request read from a copy of a file named otherwise (a Session replay's 'arg1-HmmtDNA.gbk') selects the
+    record by the name the request's ``file_names`` give it (OV-4162); the prepared collection is keyed by that name,
+    so a collection resolved under another name never answers."""
+
+    from gbdraw.api.request_render import _record_collection_preparation_key
+
+    copy_path = tmp_path / "arg1-HmmtDNA.gbk"
+    copy_path.write_bytes((Path(__file__).parent / "test_inputs" / "HmmtDNA.gbk").read_bytes())
+
+    def request(name: str, region: str = "HmmtDNA.gbk:NC_012920.1:1000-5000") -> LinearDiagramRequest:
+        return LinearDiagramRequest(
+            records=(RecordInput(GenBankInputSource(copy_path)),),
+            options=LinearDiagramOptions(), layout=LinearMultiRecordOptions(), output=_output(tmp_path),
+            record_options=RecordCollectionOptions(regions=tuple(parse_region_specs([region]))),
+            file_names={str(copy_path): name},
+        )
+
+    drawn = resolve_request(request("HmmtDNA.gbk")).records[0].source.record  # type: ignore[union-attr]
+    assert len(drawn.seq) == 4001
+    # The copy's own name still selects it, as any path's name does.
+    assert len(resolve_request(request("other.gbk", "arg1-HmmtDNA.gbk:NC_012920.1:1000-5000")).records[0].source.record.seq) == 4001  # type: ignore[union-attr]
+    assert _record_collection_preparation_key(request("HmmtDNA.gbk")) != _record_collection_preparation_key(request("other.gbk"))
+
+
+@pytest.mark.parametrize("spec", ["src:20001-40000", "src:20001-40000:rc"], ids=["forward", "reversed"])
+def test_an_edited_crop_saves_the_source_frame_of_a_cds_it_cut_at_its_5_prime_end(spec: str, tmp_path: Path) -> None:
+    """The crop moves the frame of a CDS it cuts at its 5' end (its /codon_start, OV-4295); an edit of another
+    qualifier of that CDS is saved on the whole source CDS with the source's frame, not the crop's."""
+
+    crop = apply_region_specs([_flanked_source()], parse_region_specs([spec]))[0]
+    cut = next(feature for feature in crop.features if _locus(feature) == "S1")
+    assert cut.qualifiers["codon_start"] == ["3"]  # 1,000 bases cut from its 5' end
+    cut.qualifiers = {**cut.qualifiers, "product": ["edited"]}
+    record = RecordInput(source=InMemoryRecordSource(crop), record_key="r")
+    live, replay = _replayed(
+        LinearDiagramRequest(records=(record,), options=LinearDiagramOptions(config_overrides=_TRACKS),
+                             output=_output(tmp_path)),
+        tmp_path,
+    )
+    assert replay == live
+    source = next(feature for feature in _saved_source(tmp_path).features if _locus(feature) == "S1")
+    assert str(source.location) == "[19000:21000](+)"
+    assert source.qualifiers == {"locus_tag": ["S1"], "product": ["edited"]}
+
+
+def _frame_edit_replayed(spec: str, edit, source: SeqRecord | None = None) -> tuple[SeqFeature, SeqFeature | None]:
+    """The cut S1 of the crop through ``spec`` after ``edit``, and S1 as the saved Session crops it again (``None``
+    when the crop is saved as its own bytes, which replay as they are)."""
+
+    from gbdraw.io.regions import crop_record_to_region
+    from gbdraw.session_request_codec import _crop_in_source
+
+    crop = apply_region_specs([source or _flanked_source()], parse_region_specs([spec]))[0]
+    cut = next(feature for feature in crop.features if _locus(feature) == "S1")
+    edit(cut)
+    found = _crop_in_source(crop)
+    if found is None:
+        return cut, None
+    recut = crop_record_to_region(found[0], parse_region_specs([spec])[0])
+    return cut, next(feature for feature in recut.features if _locus(feature) == "S1")
+
+
+def _set_qualifier(key: str, value: list[str] | None):
+    def edit(feature: SeqFeature) -> None:
+        qualifiers = {name: values for name, values in feature.qualifiers.items() if name != key}
+        feature.qualifiers = qualifiers if value is None else {**feature.qualifiers, key: value}
+    return edit
+
+
+@pytest.mark.parametrize("spec", ["src:20001-40000", "src:20001-40000:rc"], ids=["forward", "reversed"])
+@pytest.mark.parametrize(
+    "value,replayed",
+    [(["1"], ["1"]), (["2"], ["2"]), (None, ["1"])],
+    ids=["set-1", "set-2", "deleted"],
+)
+def test_an_edited_frame_of_a_cut_cds_replays_as_edited(spec: str, value: list[str] | None, replayed: list[str]) -> None:
+    """An edit of the /codon_start of a CDS the crop cut at its 5' end is moved back through the cut onto the source
+    CDS, so the replay's crop reads the edited frame (OV-4295 review). A deleted /codon_start is frame 1 (the GenBank
+    default); the replay's crop writes it as /codon_start=1, the way the crop writes every frame it moves."""
+
+    from gbdraw.core.sequence import _cds_reading_frame
+
+    cut, replay = _frame_edit_replayed(spec, _set_qualifier("codon_start", value))
+    assert replay is not None
+    assert replay.qualifiers.get("codon_start") == replayed
+    assert _cds_reading_frame(replay.qualifiers) == _cds_reading_frame(cut.qualifiers)
+    assert {key: values for key, values in replay.qualifiers.items() if key != "codon_start"} == {
+        key: values for key, values in cut.qualifiers.items() if key != "codon_start"
+    }
+
+
+@pytest.mark.parametrize("spec", ["src:20001-40000", "src:20001-40000:rc"], ids=["forward", "reversed"])
+def test_a_session_replays_an_edited_frame_of_a_cut_cds(spec: str, tmp_path: Path) -> None:
+    """The Session of a crop whose cut CDS's /codon_start was edited saves the source frame that the cut moves to the
+    edited one, and replays the live figure."""
+
+    crop = apply_region_specs([_flanked_source()], parse_region_specs([spec]))[0]
+    cut = next(feature for feature in crop.features if _locus(feature) == "S1")
+    cut.qualifiers = {**cut.qualifiers, "codon_start": ["1"]}
+    record = RecordInput(source=InMemoryRecordSource(crop), record_key="r")
+    live, replay = _replayed(
+        LinearDiagramRequest(records=(record,), options=LinearDiagramOptions(config_overrides=_TRACKS),
+                             output=_output(tmp_path)),
+        tmp_path,
+    )
+    assert replay == live
+    source = next(feature for feature in _saved_source(tmp_path).features if _locus(feature) == "S1")
+    assert source.qualifiers["codon_start"] == ["2"]  # 1,000 bases (1 mod 3) cut: frame 2 moves to 1
+
+
+def _source_with_s1(location, feature_type: str, qualifiers: dict[str, list[str]]) -> SeqRecord:
+    source = _flanked_source()
+    source.features[1] = SeqFeature(location, type=feature_type, qualifiers={"locus_tag": ["S1"], **qualifiers})
+    return source
+
+
+def test_an_edited_gff3_phase_of_a_cut_cds_replays_as_edited() -> None:
+    """A GFF3 CDS without /codon_start keeps its frame as the phase of its 5'-most part; an edit of that phase on the
+    crop is moved back through the cut onto the source as well."""
+
+    source = _source_with_s1(FeatureLocation(19_000, 21_000, 1), "CDS", {"phase": ["0"]})
+    cut, replay = _frame_edit_replayed("src:20001-40000", _set_qualifier("phase", ["0"]), source)
+    assert replay is not None
+    assert replay.qualifiers["phase"] == cut.qualifiers["phase"] == ["0"]
+
+
+def test_an_edited_later_gff3_phase_of_a_cut_cds_replays_as_edited() -> None:
+    """An edit of the phase of a later part of a cut GFF3 CDS is written on the source part the cut kept there."""
+
+    location = CompoundLocation([FeatureLocation(19_000, 19_500, 1), FeatureLocation(19_600, 21_000, 1)])
+    source = _source_with_s1(location, "CDS", {"phase": ["0", "1"]})
+
+    def edit(feature: SeqFeature) -> None:
+        feature.qualifiers = {**feature.qualifiers, "phase": [feature.qualifiers["phase"][0], "2"]}
+
+    cut, replay = _frame_edit_replayed("src:19201-40000", edit, source)
+    assert replay is not None
+    assert replay.qualifiers["phase"] == cut.qualifiers["phase"] == ["1", "2"]  # 200 bases cut: frame 1 moves to 2
+
+
+def _later_phase(feature: SeqFeature) -> None:
+    feature.qualifiers = {**feature.qualifiers, "phase": [feature.qualifiers["phase"][0], "2"]}
+
+
+def _into_cds(feature: SeqFeature) -> None:
+    feature.type = "CDS"
+
+
+_THREE_PARTS = CompoundLocation(
+    [FeatureLocation(18_000, 18_500, 1), FeatureLocation(19_000, 19_500, 1), FeatureLocation(19_600, 21_000, 1)]
+)
+_TWO_PARTS = CompoundLocation([FeatureLocation(18_000, 19_700, 1), FeatureLocation(20_200, 21_000, 1)])
+# GFF3 phase edits that no source phase list replayed before the source list was padded: the crop was saved as its own
+# bytes, which replay with another width, subtitle, source span and feature IDs (OV-4295 review round 2, N1).
+_PHASE_EDITS = {
+    # (a) A later part kept past the end of the source's phase list, its phase edited.
+    "later-part-past-the-list": ("src:19201-40000", "CDS", _THREE_PARTS, ["0"], _later_phase, ["2", "2"]),
+    # (b) A feature with a phase list for both its parts, cut to its second part and edited into a CDS.
+    "phase-list-into-cds": ("src:20001-40000", "misc_feature", _TWO_PARTS, ["2", "1"], _into_cds, ["2", "1"]),
+    # (c) A phase typed on the crop for the part it cut away.
+    "phase-of-a-part-cut-away": ("src:20001-40000", "CDS", _TWO_PARTS, ["0", "1"], _later_phase, ["1", "2"]),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_PHASE_EDITS))
+def test_an_edited_gff3_phase_list_of_a_cut_feature_replays_as_edited(case: str) -> None:
+    """An edited GFF3 phase list of a cut feature is written on the source so that the cut gives it back as edited:
+    each phase at the source part the cut keeps there, a phase for no kept part past the source's parts, and a source
+    part the cut never reads with no phase of its own as phase 0."""
+
+    from gbdraw.core.sequence import _cds_reading_frame
+
+    spec, feature_type, location, phases, edit, edited = _PHASE_EDITS[case]
+    source = _source_with_s1(location, feature_type, {"phase": phases})
+    cut, replay = _frame_edit_replayed(spec, edit, source)
+    assert cut.qualifiers["phase"] == edited
+    assert replay is not None and replay.type == cut.type == "CDS"
+    assert replay.qualifiers == cut.qualifiers
+    assert _cds_reading_frame(replay.qualifiers) == _cds_reading_frame(cut.qualifiers)
+
+
+@pytest.mark.parametrize("mode", ["linear", "circular"])
+@pytest.mark.parametrize("case", sorted(_PHASE_EDITS))
+def test_a_session_replays_an_edited_gff3_phase_list_of_a_cut_feature(mode: str, case: str, tmp_path: Path) -> None:
+    """The Session of a crop with such an edit keeps the crop's window: its replay is the live figure."""
+
+    spec, feature_type, location, phases, edit, _ = _PHASE_EDITS[case]
+    crop = apply_region_specs([_source_with_s1(location, feature_type, {"phase": phases})], parse_region_specs([spec]))[0]
+    edit(next(feature for feature in crop.features if _locus(feature) == "S1"))
+    live, replay = _replayed(_request(mode, crop, tmp_path), tmp_path)
+    assert replay == live
+
+
+def test_a_cut_feature_without_a_frame_edited_into_a_cds_replays_as_codon_start_1() -> None:
+    """A feature with no frame qualifier, cut where the cut moves the frame and edited into a CDS, reads frame 1 on the
+    crop; the replay's crop writes that frame as /codon_start=1, as for a deleted /codon_start (D-22)."""
+
+    from gbdraw.core.sequence import _cds_reading_frame
+
+    source = _source_with_s1(FeatureLocation(19_000, 21_000, 1), "misc_feature", {})
+    cut, replay = _frame_edit_replayed("src:20001-40000", _into_cds, source)
+    assert "codon_start" not in cut.qualifiers
+    assert replay is not None and replay.type == "CDS"
+    assert replay.qualifiers == {**cut.qualifiers, "codon_start": ["1"]}
+    assert _cds_reading_frame(replay.qualifiers) == _cds_reading_frame(cut.qualifiers) == 1
+
+
+def test_a_cut_cds_edited_into_another_type_replays_its_frame_as_the_crop_wrote_it() -> None:
+    """A cut CDS edited into another feature type is not cut as a CDS on replay, so the frame the crop wrote is saved
+    on the source as it is."""
+
+    def edit(feature: SeqFeature) -> None:
+        feature.type = "misc_feature"
+
+    cut, replay = _frame_edit_replayed("src:20001-40000", edit)
+    assert replay is not None and replay.type == "misc_feature"
+    assert replay.qualifiers["codon_start"] == cut.qualifiers["codon_start"] == ["3"]
+
+
+@pytest.mark.parametrize("spec", ["src:20001-40000", "src:20001-40000:rc"], ids=["forward", "reversed"])
+def test_a_cut_feature_edited_into_a_cds_replays_its_frame_as_edited(spec: str) -> None:
+    """A feature the crop cut, edited into a CDS, is cut as a CDS on replay: its frame is moved back through the cut
+    the crop made, which did not move it."""
+
+    source = _source_with_s1(FeatureLocation(19_000, 21_000, 1), "misc_feature", {"codon_start": ["1"]})
+
+    def edit(feature: SeqFeature) -> None:
+        feature.type = "CDS"
+
+    cut, replay = _frame_edit_replayed(spec, edit, source)
+    assert replay is not None and replay.type == "CDS"
+    assert replay.qualifiers["codon_start"] == cut.qualifiers["codon_start"] == ["1"]
+
+
+def test_an_edited_frame_of_a_cut_cds_whose_source_frame_does_not_parse_replays_as_edited() -> None:
+    """A source /codon_start that does not parse is left as it is by the cut; an edit of it on the crop is moved back
+    through the cut like any other."""
+
+    source = _source_with_s1(FeatureLocation(19_000, 21_000, 1), "CDS", {"codon_start": ["x"]})
+    cut, replay = _frame_edit_replayed("src:20001-40000", _set_qualifier("codon_start", ["1"]), source)
+    assert replay is not None
+    assert replay.qualifiers["codon_start"] == cut.qualifiers["codon_start"] == ["1"]
+
+
+def test_an_edited_frame_of_a_cds_across_the_origin_replays_as_edited() -> None:
+    """A crop across the origin cuts its features from the record read twice round; an edited frame of a CDS it cut
+    is moved back through that cut too."""
+
+    from gbdraw.io.regions import crop_record_to_region
+    from gbdraw.session_request_codec import _crop_in_source
+
+    spec = parse_region_specs(["src:59201-300:origin"])[0]
+    crop = crop_record_to_region(_flanked_source(), spec, circular=True)
+    cut = next(feature for feature in crop.features if _locus(feature) == "ORI")
+    assert cut.qualifiers["codon_start"] == ["2"]  # 200 bases cut from its 5' end
+    cut.qualifiers = {**cut.qualifiers, "codon_start": ["1"]}
+    found = _crop_in_source(crop)
+    assert found is not None
+    recut = crop_record_to_region(found[0], spec, circular=True)
+    assert next(feature for feature in recut.features if _locus(feature) == "ORI").qualifiers["codon_start"] == ["1"]

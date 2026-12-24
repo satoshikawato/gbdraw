@@ -7,11 +7,25 @@ from __future__ import annotations
 
 from gbdraw.config.models import RenderProfile
 from gbdraw.config.models.objects import ScalarAxisLabelStyle
-from gbdraw.layout.series_style import ScalarAxisStyle, SeriesPaint
+from gbdraw.layout.series_style import (
+    DEFAULT_SERIES_BASELINE,
+    DEFAULT_SERIES_STYLE,
+    DEPTH_UNIT,
+    ScalarAxisStyle,
+    SeriesBaseline,
+    SeriesPaint,
+    SeriesStyle,
+    series_negative_color,
+)
 
 
 class DepthConfigurator:
-    """Collect drawing and normalization options for depth coverage tracks."""
+    """Collect drawing and normalization options for depth coverage tracks.
+
+    One series' own values (``depth_track_config``) replace the colour, the value range (``min_depth``,
+    ``max_depth``), the ticks, and set ``series_style``, ``negative_color``, ``baseline`` and ``unit``; the defaults draw as
+    every depth track drew before they existed.
+    """
 
     def __init__(
         self,
@@ -59,12 +73,34 @@ class DepthConfigurator:
         # The axis labels are measured and drawn in the figure's font (OV-2757).
         self.font_family: str = str(cfg.objects.text.font_family)
         self.axis_labels: ScalarAxisLabelStyle = cfg.objects.depth.axis_labels
+        self.series_style: SeriesStyle = DEFAULT_SERIES_STYLE
+        # The paint of the part below the baseline; None: the series colour.
+        self.negative_color: str | None = None
+        self.baseline: SeriesBaseline = DEFAULT_SERIES_BASELINE
+        # The text after each axis number and in the range label; empty for none.
+        self.unit: str = DEPTH_UNIT
 
     @property
     def series_paint(self) -> SeriesPaint:
-        """How the track's path is painted, as drawn and as its Legend row shows it."""
+        """How the track's path is painted (``SeriesPaint.of_style``): an ``area`` filled in the series colour, a
+        ``line`` stroked in it at the Depth stroke width; the part below the baseline in the negative colour when it
+        is another colour."""
 
-        return SeriesPaint(self.fill_color, self.stroke_color, self.stroke_width, self.fill_opacity, None)
+        below = series_negative_color(self.negative_color, self.fill_color)
+        return SeriesPaint.of_style(
+            self.series_style, self.fill_color, below,
+            stroke=self.stroke_color, stroke_width=self.stroke_width, fill_opacity=self.fill_opacity,
+        )
+
+    @property
+    def legend_paint(self) -> SeriesPaint:
+        """The paint of the track's one Legend row: its colour as an area, whatever its style and negative colour
+        (one row per series)."""
+
+        return SeriesPaint.of_style(
+            "area", self.fill_color, None,
+            stroke=self.stroke_color, stroke_width=self.stroke_width, fill_opacity=self.fill_opacity,
+        )
 
     @property
     def axis_style(self) -> ScalarAxisStyle:

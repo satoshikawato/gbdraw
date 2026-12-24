@@ -105,3 +105,32 @@ test('each preview notice renders its lines through notice-lines', () => {
   }
   assert.doesNotMatch(html, /moreLine\(/, 'the page does not write "and {count} more" itself');
 });
+
+// OV-4420: the app notice (Load and Save Session, a table import or export, the color rules a preset brings that
+// color no drawn feature) lists its items through the same component, so a long list never covers the figure. Its
+// items stay a bulleted list: the first lines and the rest each form one list, the rest behind "and {count} more".
+test('the app notice lists its items through notice-lines, as lists of its first lines and of the rest', () => {
+  const html = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
+  const start = html.indexOf('data-app-notice\n');
+  assert.ok(start > 0);
+  const markup = html.slice(start, html.indexOf('data-app-notice-link', start));
+  assert.match(markup, /<notice-lines v-if="notice\.items\.length" list :lines="notice\.items"/);
+  assert.doesNotMatch(markup, /<details|moreLine\(|v-for="\(item/);
+
+  const root = element('div');
+  const { createRenderer, h } = Vue;
+  const lines = Array.from({ length: 9 }, (_, index) => `Item ${index + 1}`);
+  const app = createRenderer(nodeOps).createApp({
+    render: () => h(NoticeLines, { lines, list: true }, { default: ({ line }) => h('li', null, line) })
+  });
+  app.mount(root);
+  const lists = [...all(root)].filter((node) => node.tag === 'ul');
+  const details = [...all(root)].find((node) => node.tag === 'details');
+  assert.equal(lists.length, 2, 'one list of the first lines, one of the rest');
+  assert.deepEqual(lists[0].children.filter((node) => node.tag === 'li').map(textOf), lines.slice(0, NOTICE_LINE_LIMIT - 1));
+  assert.ok(!details || ![...all(details)].includes(lists[0]), 'the first lines are outside the disclosure');
+  assert.deepEqual(lists[1].children.filter((node) => node.tag === 'li').map(textOf), lines.slice(NOTICE_LINE_LIMIT - 1));
+  assert.ok([...all(details)].includes(lists[1]), 'the rest is behind the disclosure');
+  assert.ok([...all(root)].every((node) => node.tag !== 'li' || node.parent.tag === 'ul'), 'every item is in a list');
+  app.unmount();
+});

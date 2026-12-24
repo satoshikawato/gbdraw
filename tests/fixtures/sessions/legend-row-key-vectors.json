@@ -873,6 +873,100 @@
         "deletedEntries": []
       },
       "outcomes": []
+    },
+    {
+      "name": "a stroke color is read as the live drawing reads it: none (any case, with spaces), the None choice of the stroke controls, and transparent in lowercase, #RRGGBBAA as written; a value it does not draw is left out (OV-4495)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "X",
+            "originalCaption": "K",
+            "color": "#aaaaaa"
+          },
+          {
+            "caption": "tRNA",
+            "color": "#0000ff"
+          },
+          {
+            "caption": "rRNA",
+            "color": "#00ff00"
+          },
+          {
+            "caption": "ncRNA",
+            "color": "#ff00ff"
+          },
+          {
+            "caption": "tmRNA",
+            "color": "#00ffff"
+          }
+        ],
+        "strokeOverrides": {
+          "X": {
+            "strokeColor": "none"
+          },
+          "tRNA": {
+            "strokeColor": " None ",
+            "strokeWidth": 2
+          },
+          "rRNA": {
+            "strokeColor": "#FF000080"
+          },
+          "ncRNA": {
+            "strokeColor": " Transparent "
+          },
+          "tmRNA": {
+            "strokeColor": "not-a-color"
+          }
+        }
+      },
+      "expected": {
+        "entries": [
+          {
+            "caption": "X",
+            "originalCaption": "K",
+            "color": "#aaaaaa"
+          },
+          {
+            "caption": "tRNA",
+            "color": "#0000ff"
+          },
+          {
+            "caption": "rRNA",
+            "color": "#00ff00"
+          },
+          {
+            "caption": "ncRNA",
+            "color": "#ff00ff"
+          },
+          {
+            "caption": "tmRNA",
+            "color": "#00ffff"
+          }
+        ],
+        "strokeOverrides": {
+          "K": {
+            "strokeColor": "none"
+          },
+          "tRNA": {
+            "strokeColor": "none",
+            "strokeWidth": 2
+          },
+          "rRNA": {
+            "strokeColor": "#FF000080"
+          },
+          "ncRNA": {
+            "strokeColor": "transparent"
+          }
+        }
+      },
+      "outcomes": [
+        {
+          "store": "strokeOverrides",
+          "fromKey": "X",
+          "toKey": "K",
+          "outcome": "moved"
+        }
+      ]
     }
   ],
   "outcomes": {

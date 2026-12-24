@@ -16,7 +16,7 @@ import {
 } from '../services/linear-comparisons.js';
 import { linearRecordPositionTokens } from '../services/linear-record-layout.js';
 import { linearRecordNames } from '../services/linear-sources.js';
-import { catalogUnitPlaces, isDrawnWindowPairRow, linearWindowPairsByCardEdge } from '../services/linear-units.js';
+import { catalogUnitPlaces, catalogUnitSides, isDrawnWindowPairRow, linearWindowPairsByCardEdge } from '../services/linear-units.js';
 import { inputSourceFiles } from '../services/input-types.js';
 import {
   comparisonCauseRepeats, diagnosticError, losatFailureRepeats, normalizeUserFacingError
@@ -29,14 +29,14 @@ import { projectLinearComparisonUi } from './comparison-ui.js';
 /** @import { LinearComparisonPair, LinearComparisonResolvedEdge } from '../services/linear-comparisons.js' */
 /** @import { LinearRecordRow } from '../services/linear-record-layout.js' */
 /** @import { LinearWindowPair } from '../services/linear-units.js' */
-/** @import { EditLosatRows, LosatCacheInfoEntry } from '../services/losat-cache.js' */
+/** @import { EditLosatRows, LosatCacheInfoEntry, LosatEvidence } from '../services/losat-cache.js' */
 /** @import { UserFacingError } from '../utils/error-normalization.js' */
 /** @import { RevealSettingsSection } from './settings-pane.js' */
 
 const { computed, nextTick, watch } = window.Vue;
 
 /** @typedef {(drawingMode: DiagramMode) => DrawingState | null} ShownDrawingOfMode The shown drawing when it is of that mode. */
-/** @typedef {{ readonly value: unknown }} LosatCacheInfoRows The shown drawing's LOSAT result rows. */
+/** @typedef {{ readonly value: LosatEvidence['losatCacheInfo'] }} LosatCacheInfoRows The shown drawing's LOSAT result rows. */
 /**
  * The control of the Comparison card that an issue names, and the pair it is about.
  * @typedef {{ disclosureKey: string, focusTargetKey: string, edgeKey?: string, edgeId?: string }} LinearComparisonFocusTarget
@@ -359,11 +359,11 @@ export const createLinearLayoutReaders = ({ state, shownDrawingOfMode, losatCach
     );
   });
   // The shown Linear drawing's rows, its own (D-221, OV-3210).
-  /** @returns {LosatCacheInfoEntry[]} */
-  const cacheInfoRows = () => (shownDrawingOfMode('linear') === null || !Array.isArray(losatCacheInfo.value) ? [] : losatCacheInfo.value);
+  /** @returns {readonly LosatCacheInfoEntry[]} */
+  const cacheInfoRows = () => (shownDrawingOfMode('linear') === null ? [] : losatCacheInfo.value);
   const linearLosatCacheInfoByEdgeKey = computed(() => Object.fromEntries(
     cacheInfoRows()
-      .filter((entry) => String(entry?.edgeKey || ''))
+      .filter((entry) => String(entry.edgeKey || ''))
       .map((entry) => [String(entry.edgeKey), entry])
   ));
   // The window pairs of each card pair, by its edge key: one row each, with its own Save Raw LOSAT TSV and file name
@@ -375,13 +375,30 @@ export const createLinearLayoutReaders = ({ state, shownDrawingOfMode, losatCach
   /**
    * A side of a window pair as its row names it after `#`: the card's number, and the window's when the card draws
    * several ("1 window 2").
-   * @param {number} cardIndex @param {number | null} window
+   * @param {number} cardIndex The card's place among all cards, OFF cards counted (a pair's `queryCard` or
+   *   `subjectCard`), as its badge shows it less one.
+   * @param {number | null} window
    */
   const linearWindowPairSide = (cardIndex, window) => (
     window === null ? String(cardIndex + 1) : t('{n} window {window}', { n: cardIndex + 1, window })
   );
+  /**
+   * The number after `#` of a record a warning of the shown Result names by its request index (Python's): in Linear,
+   * as a pair row names its card ("2", "2 window 1"), read through the units of the Result's catalog (OV-4225,
+   * OV-4172), or null when the catalog does not name the unit or its card is gone: the warning then names the record
+   * by its ID only, never by another card's number. Null outside Linear mode: a Circular record is named as its
+   * Record Order row names it (`shownResultRecordLabel`, OV-4371), never by its place among the drawn records.
+   * @param {number} unit
+   * @returns {string | null}
+   */
+  const resultRecordNumber = (unit) => {
+    const drawing = shownDrawingOfMode('linear');
+    if (drawing === null) return null;
+    const side = catalogUnitSides(state.featureCatalog.value, drawing.linearSeqs)(unit);
+    return side === null ? null : linearWindowPairSide(side.card, side.window);
+  };
   return {
     shownLinearRecordRowFor, linearLayoutTokens, linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs,
-    linearWindowPairSide
+    linearWindowPairSide, resultRecordNumber
   };
 };

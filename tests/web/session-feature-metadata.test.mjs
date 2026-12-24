@@ -4,6 +4,7 @@ import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { makeTempDir } from './helpers/temp-dir.cjs';
+import { copyImportClosure } from './helpers/module-closure.mjs';
 
 const repoRoot = process.cwd();
 const tempDir = await makeTempDir('gbdraw-session-feature-metadata-');
@@ -41,6 +42,8 @@ await copyModule('gbdraw/web/js/services/feature-dom.js', 'services/feature-dom.
 await copyModule('gbdraw/web/js/services/legend-svg.js', 'services/legend-svg.js');
 // legend-svg.js reads a caption's italic runs with the Legend layout's rule.
 await copyModule('gbdraw/web/js/services/legend-layout.js', 'services/legend-layout.js');
+// legend-svg.js reads a stroke width with the style overrides' rule.
+await copyModule('gbdraw/web/js/services/style-overrides.js', 'services/style-overrides.js');
 await copyModule('gbdraw/web/js/services/result-paint-bases.js', 'services/result-paint-bases.js');
 await copyModule('gbdraw/web/js/services/result-records.generated.js', 'services/result-records.generated.js');
 await copyModule('gbdraw/web/js/services/svg-transform.js', 'services/svg-transform.js');
@@ -74,6 +77,7 @@ await copyModule('gbdraw/web/js/services/diagram-worker-protocol.js', 'services/
 await copyModule('gbdraw/web/js/utils/error-normalization.js', 'utils/error-normalization.js');
 // error-normalization.js reads Python's figure length units from the generated mode profiles.
 await copyModule('gbdraw/web/js/mode-profiles.generated.js', 'mode-profiles.generated.js');
+await copyModule('gbdraw/web/js/mode-slice-defaults.generated.js', 'mode-slice-defaults.generated.js');
 await copyModule('gbdraw/web/js/services/byte-utils.js', 'services/byte-utils.js');
 await copyModule('gbdraw/web/js/services/file-content-cache.js', 'services/file-content-cache.js');
 await copyModule('gbdraw/web/js/services/depth-file-codec.js', 'services/depth-file-codec.js');
@@ -103,9 +107,11 @@ await copyModule('gbdraw/web/js/services/preview-affordances.js', 'services/prev
 await copyModule('gbdraw/web/js/config.js', 'config.js');
 // The Legend naming rule and the key mirror of the color rules, which the Legend reader and the admission import.
 for (const name of ['services/legend-row-names.js', 'services/specific-color-rules.js', 'services/file-imports.js', 'services/card-row-marks.js',
-  'services/rule-matchers.js', 'utils/color-utils.js', 'utils/i18n.js', 'utils/named-colors.js', 'utils/tsv-cell.js']) {
+  'services/rule-matchers.js', 'services/feature-selector.js', 'utils/color-utils.js', 'utils/i18n.js', 'utils/named-colors.js', 'utils/tsv-cell.js']) {
   await copyModule(`gbdraw/web/js/${name}`, name);
 }
+// rule-matchers.js keys its results by the row identity that feature-catalog.js owns.
+await copyImportClosure(tempDir, ['services/rule-matchers.js']);
 
 const {
   alignRecoveredFeatureIdsToRenderedSvg,
@@ -201,23 +207,35 @@ const {
   assert.deepEqual(normalizeGenerationResponse(legacyResults), {
     results: legacyResults,
     metadata: {},
-    artifactIdentity: null
+    artifactIdentity: null,
+    ruleRowsRevision: null
   });
   const metadata = { trackSlotGeometry: { schema: 1, mode: 'linear', records: [] }, annotationWarnings: [{ code: 'feature_selector_unmatched', setId: 's', annotationId: 'a', recordId: 'r', recordIndex: 0, missingCount: 1, message: 'Skipped annotation: 1 feature selector(s) unmatched.', resultIndex: 0, resultName: 'out.svg' }] };
   // The feature catalog travels beside the metadata (step 3a).
   const featureCatalog = { schema: 4, items: [] };
+  // Python names the rows of every drawn reply (`rule_rows_revision`): a drawn reply without one is malformed.
+  const ruleRowsRevision = 'a'.repeat(64);
   assert.deepEqual(
-    normalizeGenerationResponse({ results: legacyResults, metadata, featureCatalog }),
-    { results: legacyResults, metadata: { ...metadata, featureCatalog }, artifactIdentity: null }
+    normalizeGenerationResponse({ results: legacyResults, metadata, featureCatalog, ruleRowsRevision }),
+    { results: legacyResults, metadata: { ...metadata, featureCatalog }, artifactIdentity: null, ruleRowsRevision }
   );
+  for (const unnamed of [undefined, null, '', 'rows']) {
+    assert.throws(
+      () => normalizeGenerationResponse({ results: legacyResults, metadata, featureCatalog, ruleRowsRevision: unnamed }),
+      (error) => error.code === 'RESULT_INVALID' && error.stage === 'result-admission'
+    );
+  }
   // A catalog inside the metadata is the removed shape.
   assert.throws(
-    () => normalizeGenerationResponse({ results: legacyResults, metadata: { ...metadata, featureCatalog }, featureCatalog }),
+    () => normalizeGenerationResponse({
+      results: legacyResults, metadata: { ...metadata, featureCatalog }, featureCatalog, ruleRowsRevision
+    }),
     (error) => error.code === 'RESULT_INVALID' && error.stage === 'result-admission'
   );
   assert.throws(
     () => normalizeGenerationResponse({
-      results: legacyResults, metadata, featureCatalog, featureCatalogRevision: { revision: 'e:1', sha256: 'x', bytes: 1 }
+      results: legacyResults, metadata, featureCatalog, featureCatalogRevision: { revision: 'e:1', sha256: 'x', bytes: 1 },
+      ruleRowsRevision
     }),
     (error) => error.code === 'RESULT_INVALID' && error.stage === 'result-admission'
   );
@@ -225,7 +243,8 @@ const {
   assert.deepEqual(normalizeGenerationResponse(errorPayload), {
     results: errorPayload,
     metadata: {},
-    artifactIdentity: null
+    artifactIdentity: null,
+    ruleRowsRevision: null
   });
   // Step 3b S: a Result is its document pieces; the children texts arrive in
   // one UTF-8 buffer and are decoded once each.
@@ -243,7 +262,8 @@ const {
       segments: children
     }],
     metadata: new TextEncoder().encode(JSON.stringify(metadata)),
-    featureCatalog: new TextEncoder().encode(JSON.stringify(featureCatalog)).buffer
+    featureCatalog: new TextEncoder().encode(JSON.stringify(featureCatalog)).buffer,
+    ruleRowsRevision
   };
   const decoded = normalizeGenerationResponse(reply);
   // The reply lets go of each buffer as it is decoded: the buffers it holds are detached.
@@ -261,7 +281,8 @@ const {
       [SEGMENTS]: new Map()
     }],
     metadata: { ...metadata, featureCatalog },
-    artifactIdentity: null
+    artifactIdentity: null,
+    ruleRowsRevision
   });
 }
 
@@ -1069,6 +1090,42 @@ for (const invalidRecordIndex of [
     assert.equal(kept.recoveredFeatureState, undefined);
     assert.ok(kept.warning);
   }
+}
+
+// OV-4434: a Linear Session 27-39 whose rows' indexes agree but name their File and record within it, not their drawn
+// record: File 2 drew R0 (no rows) and R1, whose rows were saved as fileIdx 1, record_idx 1 (drawn record 2). Only the
+// record list places them; the same rule that places them sends Load to the sources, as for disagreeing indexes.
+{
+  const svg = `<svg>
+    <path id="a_record_1" data-gbdraw-feature-id="a_record_1" data-gbdraw-stable-feature-id="a" data-gbdraw-record-index="0" data-gbdraw-record-id="RA" />
+    <path id="b_record_3" data-gbdraw-feature-id="b_record_3" data-gbdraw-stable-feature-id="b" data-gbdraw-record-index="2" data-gbdraw-record-id="R1" />
+  </svg>`;
+  const saved = [
+    { id: 'f0', svg_id: 'a_record_1', stable_svg_id: 'a', fileIdx: 0, record_idx: 0, record_id: 'RA', type: 'CDS',
+      nucleotide_sequence: 'ATGTAA' },
+    { id: 'f1', svg_id: 'b_record_3', stable_svg_id: 'b', fileIdx: 1, record_idx: 1, record_id: 'R1', type: 'CDS',
+      nucleotide_sequence: 'ATGTGA' }
+  ];
+  const extracted = {
+    '/seq_0.gb': { features: [{ id: 'f0', svg_id: 'a', stable_svg_id: 'a', rendered_feature_svg_id: 'a', record_idx: 0,
+      record_id: 'RA', type: 'CDS' }], record_ids: ['RA'] },
+    '/seq_1.gb': { features: [{ id: 'f0', svg_id: 'b', stable_svg_id: 'b', rendered_feature_svg_id: 'b', record_idx: 1,
+      record_id: 'R1', type: 'CDS' }], record_ids: ['R0', 'R1'] }
+  };
+  const reads = [];
+  const plan = await buildSessionFeatureRecoveryPlan({
+    snapshot: {
+      mode: 'linear', lInputType: 'gb', linearSeqs: [{ gb: { name: 'a.gb' } }, { gb: { name: 'b.gb' } }],
+      selectedResultIndex: 0, results: committedResults(svg),
+      featureState: { extractedFeatures: saved, biologicalFeatures: saved, featureRecordIds: ['File 1: RA', 'File 2: R0', 'File 2: R1'] },
+      editorState: {}
+    },
+    featureVisibilityTsv: '',
+    readFeatureExtractionDataImpl: async ({ path }) => { reads.push(path); return extracted[path]; }
+  });
+  assert.equal(plan.status, 'recovered', plan.reason);
+  assert.deepEqual(reads, ['/seq_0.gb', '/seq_1.gb']);
+  assert.deepEqual(plan.recoveredFeatureState.extractedFeatures.map((feature) => [feature.fileIdx, feature.record_idx]), [[0, 0], [2, 2]]);
 }
 
 // OV-751: two features of one record that share a hash (a 0.13.0

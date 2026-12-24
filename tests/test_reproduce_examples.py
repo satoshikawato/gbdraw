@@ -25,6 +25,7 @@ from tools.reproduce_examples import (
 )
 from tools.reproduce_examples_manifest import (
     MANUALLY_MANAGED_FIGURES,
+    RECIPE_ONLY_FIGURES,
     UNREFERENCED_FIGURE_RETENTION,
     CliRecipe,
     CompositeRecipe,
@@ -345,10 +346,25 @@ def test_public_figures_have_reproduction_inventory_coverage() -> None:
 
     assert references - manifest_paths - scenario_paths - gallery_paths - manual_paths == set()
     assert retained_unreferenced <= manifest_paths - references
+    assert RECIPE_ONLY_FIGURES <= manifest_paths - references - retained_unreferenced - manual_paths
     assert all(reason.strip() for reason in MANUALLY_MANAGED_FIGURES.values())
     assert all(reason.strip() for reason in UNREFERENCED_FIGURE_RETENTION.values())
     assert all((PROJECT_ROOT / path).exists() for path in manual_paths)
     assert "examples/gbdraw_social_preview.png" in manual_paths
+
+
+def test_the_repository_keeps_no_file_of_a_recipe_only_figure_and_ignores_no_other() -> None:
+    paths = sorted(RECIPE_ONLY_FIGURES)
+    others = sorted({spec.output_path for spec in _figure_specs().values()} - RECIPE_ONLY_FIGURES)
+
+    def git(*args: str) -> tuple[int, list[str]]:
+        result = subprocess.run(["git", "-C", str(PROJECT_ROOT), *args], capture_output=True, text=True)
+        return result.returncode, sorted(result.stdout.splitlines())
+
+    assert git("ls-files", "--", *paths) == (0, [])
+    # .gitignore keeps an in-place render (--output-root .) out of commits, and only of these figures.
+    assert git("check-ignore", "--no-index", "--", *paths) == (0, paths)
+    assert git("check-ignore", "--no-index", "--", *others) == (1, [])
 
 
 def test_alias_resolution_and_support_asset_materialization(tmp_path: Path) -> None:
@@ -687,6 +703,45 @@ def test_a_cli_png_records_what_cairosvg_draws_not_the_written_svg(tmp_path: Pat
     assert outputs["plain"][0] == outputs["marked"][0]
     assert [len(outputs[name][1].splitlines()) for name in outputs] == [1, 1]
     assert outputs["plain"][1] != outputs["marked"][1]
+
+
+def test_check_draws_a_figure_without_a_committed_file_and_compares_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A figure no page shows keeps its recipe, not its file: the check draws it and compares
+    nothing, not even a stale copy an earlier in-place render left in the working tree."""
+    figures = _figure_specs()
+    figure_id = "tutorial_5_records_table"
+    output_path = figures[figure_id].output_path
+    assert output_path in RECIPE_ONLY_FIGURES
+    rendered = tmp_path / "out" / output_path
+    rendered.parent.mkdir(parents=True)
+    rendered.write_bytes(b"<svg>now</svg>")
+    rendered_before = tmp_path / "rendered-before" / output_path
+    rendered_before.parent.mkdir(parents=True)
+    rendered_before.write_bytes(b"<svg>earlier</svg>")
+    for tracked_root in (tmp_path / "fresh-clone", tmp_path / "rendered-before"):
+        reproducer = Reproducer(project_root=PROJECT_ROOT, output_root=tmp_path / "out", figures=figures)
+        reproducer.generated.append(figure_id)
+        try:
+            assert check_outputs(
+                figures, [figure_id], tmp_path / "out", reproducer, {}, tracked_root=tracked_root
+            )
+        finally:
+            reproducer.close()
+        out = capsys.readouterr().out
+        assert "0 match, 0 differ, 0 failed; 1 drawn with no committed file to compare." in out
+        assert output_path not in out
+
+    # It still has to draw.
+    reproducer = Reproducer(project_root=PROJECT_ROOT, output_root=tmp_path / "out", figures=figures)
+    try:
+        assert not check_outputs(
+            figures, [figure_id], tmp_path / "out", reproducer, {figure_id: "boom"}, tracked_root=tmp_path
+        )
+    finally:
+        reproducer.close()
+    assert f"  {figure_id}: rendering failed: boom" in capsys.readouterr().out
 
 
 def test_check_fails_on_a_missing_input(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

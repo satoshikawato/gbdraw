@@ -429,7 +429,7 @@ for (const invalid of [
 assert.doesNotThrow(() => validateAnnotationWarnings([{ ...warning, code: 'empty_span', missingCount: 0 }], warningResults));
 
 // PD-OI-074: unmatched comparison table IDs reach the Web as Result metadata.
-const { validateComparisonWarnings } = await import(pathToFileURL(join(repoRoot, 'gbdraw/web/js/services/comparison-warnings.js')));
+const { comparisonWarningText, validateComparisonWarnings } = await import(pathToFileURL(join(repoRoot, 'gbdraw/web/js/services/comparison-warnings.js')));
 const comparisonWarning = { code: 'comparison_record_id_unmatched', queryRecordIndex: 0, subjectRecordIndex: 1,
   queryRecordId: 'R2', subjectRecordId: 'R3', rowCount: 2, exampleIds: ['contig_A', 'contig_B'],
   message: 'Comparison between query record #1 \'R2\' and subject record #2 \'R3\': 2 row(s) use sequence IDs that match no displayed record (\'contig_A\', \'contig_B\'); these rows are drawn on the records assigned by position.',
@@ -446,6 +446,35 @@ for (const invalid of [
   [{ ...comparisonWarning, exampleIds: 'contig_A' }], [{ ...comparisonWarning, exampleIds: [1] }],
   [{ ...comparisonWarning, message: '' }], [{ ...comparisonWarning, message: {} }]
 ]) assert.throws(() => validateComparisonWarnings(invalid, warningResults), /Result metadata schema/);
+// OV-4225, OV-4172: the notice line is worded from the warning's fields, each record named as its card's pair rows
+// name it. With every card drawn and no windows it is the sentence the command line logs, its "row(s)" worded as the
+// count's plural (OV-1475).
+assert.equal(comparisonWarningText(comparisonWarning, (unit) => String(unit + 1)),
+  comparisonWarning.message.replace('row(s) use', 'rows use'));
+assert.equal(comparisonWarningText(comparisonWarning, (unit) => ['2 window 1', '3'][unit]),
+  'Comparison between query record #2 window 1 \'R2\' and subject record #3 \'R3\': 2 rows use sequence IDs that match no displayed record (\'contig_A\', \'contig_B\'); these rows are drawn on the records assigned by position.');
+assert.equal(comparisonWarningText({ ...comparisonWarning, rowCount: 1, exampleIds: ['contig_A'] }, (unit) => String(unit + 1)),
+  'Comparison between query record #1 \'R2\' and subject record #2 \'R3\': 1 row uses sequence IDs that match no displayed record (\'contig_A\'); this row is drawn on the records assigned by position.');
+// D-63: IDs are quoted as Python's repr quotes them (python3 -c "print(repr(...))" gives each expected form), so an
+// ID with a quote or a backslash reads as the command line logs it.
+const quotedIds = { ...comparisonWarning, queryRecordId: "seq'1", subjectRecordId: 'a"b',
+  exampleIds: ['x\'y"z', 'back\\slash'] };
+assert.equal(comparisonWarningText(quotedIds, (unit) => String(unit + 1)),
+  'Comparison between query record #1 "seq\'1" and subject record #2 \'a"b\': 2 rows use sequence IDs that match no displayed record (\'x\\\'y"z\', \'back\\\\slash\'); these rows are drawn on the records assigned by position.');
+// A record whose card cannot be read (removed since the Result, or no catalog): both records by their IDs only,
+// never by another card's number.
+assert.equal(comparisonWarningText(comparisonWarning, (unit) => (unit === 0 ? '1' : null)),
+  'Comparison between query record \'R2\' and subject record \'R3\': 2 rows use sequence IDs that match no displayed record (\'contig_A\', \'contig_B\'); these rows are drawn on the records assigned by position.');
+assert.equal(comparisonWarningText({ ...comparisonWarning, rowCount: 1 }, () => null),
+  'Comparison between query record \'R2\' and subject record \'R3\': 1 row uses sequence IDs that match no displayed record (\'contig_A\', \'contig_B\'); this row is drawn on the records assigned by position.');
+const { annotationWarningText } = await import(pathToFileURL(join(repoRoot, 'gbdraw/web/js/services/annotation-warnings.js')));
+const annotationLine = { ...warning, setId: 'set1', annotationId: 'ann1', recordId: 'B', message: 'no feature matched' };
+assert.equal(annotationWarningText(annotationLine, (unit) => (unit === annotationLine.recordIndex ? '2 window 1' : null), () => null), 'set1/ann1 · record #2 window 1 (B): no feature matched');
+assert.equal(annotationWarningText(annotationLine, () => null, () => null), 'set1/ann1 · record B: no feature matched');
+// A Circular record by its Record Order name (OV-4371), which replaces its number and ID: with several files the
+// whole name, with one file its Record Order number and its ID.
+assert.equal(annotationWarningText(annotationLine, () => '9', () => ({ n: null, record: 'abc.gb: B [#2]' })), 'set1/ann1 · record abc.gb: B [#2]: no feature matched');
+assert.equal(annotationWarningText(annotationLine, () => '9', () => ({ n: '3', record: 'B' })), 'set1/ann1 · record #3 (B): no feature matched');
 // The Session validator checks a saved warning against the saved Results.
 assert.throws(() => validateSessionAuthorityInventory({
   ...frozen, runMetadata: { comparisonWarnings: [comparisonWarning] }

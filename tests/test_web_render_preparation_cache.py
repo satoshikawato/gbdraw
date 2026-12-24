@@ -5,8 +5,9 @@ import copy
 import hashlib
 import json
 from collections import OrderedDict
+from dataclasses import replace
 from pathlib import Path
-from typing import Callable
+from typing import Callable, cast
 
 from Bio import SeqIO
 from Bio.Seq import Seq
@@ -20,7 +21,7 @@ from tests.utils.session_drawing_view import drawing_view
 from tests.utils.web_render_result import web_result_svg
 
 from gbdraw.analysis.protein_colinearity import OrthogroupMember, OrthogroupResult
-from gbdraw.analysis.depth import DEPTH_COLUMNS, DepthCoverage, _read_depth_tsv_cached, clear_depth_tsv_cache
+from gbdraw.analysis.depth import DEPTH_COLUMNS, DepthCoverage, DepthFileFormat, _read_depth_tsv_cached, clear_depth_tsv_cache
 import gbdraw.analysis.depth as depth_module
 from gbdraw.api import (
     CircularBatchRequest,
@@ -37,6 +38,7 @@ from gbdraw.api import (
     RecordPresentation,
     RenderOutputRequest,
 )
+from gbdraw.api.options import CircularMultiRecordOptions
 from gbdraw.api.prepared import (
     PreparedBiologicalInputCache,
     PreparedInputRetention,
@@ -58,7 +60,7 @@ import gbdraw.api.prepared as prepared_module
 from gbdraw.io import record_sequences
 import gbdraw.api.request_render as request_render_module
 import gbdraw.web_support.request_render as web_request_render_module
-from gbdraw.api.request_render import normalize_request_records, plan_request
+from gbdraw.api.request_render import normalize_request_records, plan_request, resolve_request_records
 from gbdraw.features.overrides import FeatureOverride
 from gbdraw.io.regions import parse_region_spec
 from gbdraw.io.record_select import parse_record_selector
@@ -805,7 +807,7 @@ def test_comparison_fasta_cache_reuses_only_nonempty_sources(tmp_path: Path) -> 
         diagnostics=diagnostics,
     ):
         assert request_render_module._ComparisonSequenceSources(
-            ((str(fasta_path),),)
+            ((str(fasta_path),),), {}
         ).load()[0][0].id == "comparison"
     warm_diagnostics: dict[str, object] = {"metrics": {}}
     with cache.transaction(
@@ -813,7 +815,7 @@ def test_comparison_fasta_cache_reuses_only_nonempty_sources(tmp_path: Path) -> 
         diagnostics=warm_diagnostics,
     ):
         assert request_render_module._ComparisonSequenceSources(
-            ((str(fasta_path),),)
+            ((str(fasta_path),),), {}
         ).load()[0][0].id == "comparison"
     assert _metrics(warm_diagnostics)["parsedSourceCacheHitCount"] == 1
     assert _metrics(warm_diagnostics)["parsedSourceParseCount"] == 0
@@ -832,7 +834,7 @@ def test_comparison_fasta_cache_reuses_only_nonempty_sources(tmp_path: Path) -> 
             diagnostics=empty_diagnostics,
         ):
             assert request_render_module._ComparisonSequenceSources(
-                ((str(empty_path),),)
+                ((str(empty_path),),), {}
             ).load() == ((),)
         assert _metrics(empty_diagnostics)["parsedSourceCacheMissCount"] == 1
         assert _metrics(empty_diagnostics)["parsedSourceParseCount"] == 1
@@ -2443,11 +2445,12 @@ def test_cw04_each_generate_leaves_the_catalog_a_fresh_cache_gives(tmp_path: Pat
     tRNA-Phe feature of ``record-1`` (the feature popup); then only
     ``label_text="CW_BULK_LABEL"`` on that feature (the Label TSV import
     replaces the label edits, so the visibility row goes, and its
-    ``* * label`` row reaches the one label shown). Outcome on this code: each
-    edit builds the catalog item again (a new revision; the catalog is sent),
+    ``* * label`` row reaches the one label shown). Outcome on this code: the
+    catalog reads no label edit, so no edit builds the catalog item again (one
+    revision throughout; a page that holds it is not sent the catalog again),
     and every catalog equals a fresh cache's. In the browser each edit's
-    automatic label reflow is that render, so the Generate after it reuses the
-    build; the CW-04 loop pins that.
+    automatic label reflow is that render; the CW-04 loop pins that it and the
+    Generates after it keep the catalog.
     """
 
     source = Path(__file__).parent / "test_inputs" / "HmmtDNA.gbk"
@@ -2482,13 +2485,299 @@ def test_cw04_each_generate_leaves_the_catalog_a_fresh_cache_gives(tmp_path: Pat
             assert later["featureCatalog"] == earlier["featureCatalog"]
     # The outcome recorded above, which the CW-04 loop pins.
     revisions = [reply["featureCatalogRevision"] for reply in replies]
-    assert None not in revisions and len(set(revisions)) == 3
+    assert None not in revisions and len(set(revisions)) == 1
     # Holding the latest revision, a repeat of the last request keeps the catalog.
     repeat, _ = _render(
         tmp_path, cache, _cw04_document(source, steps[-1]), request_id=4, held_revision=revisions[-1]
     )
     assert repeat["featureCatalog"] is None
     assert repeat["featureCatalogRevision"] == revisions[-1]
+
+
+# What the features read and what the labels read (OV-3733): a label text or
+# Label visibility edit rebuilds only the stages that read labels.
+# Each is looked up and hit; ``catalog_normalization`` runs only inside a
+# ``catalog_item`` build, so it is not built and not looked up.
+_FEATURE_STAGES = ("feature_layers", "interactive_context", "catalog_item", "legend_table")
+_UNBUILT_STAGES = frozenset((*_FEATURE_STAGES, "catalog_normalization"))
+
+
+def _label_edit_documents(
+    mode: str, source: Path, feature_id: str
+) -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
+    """The documents of a Generate, a text edit of one shown label, and that label's hide.
+
+    Circular shows every outer label (other labels stay after the hide);
+    Linear is the Web default, Show Labels None, on two records, where the
+    Generate shows the label of ``feature_id`` on the first record only.
+    """
+
+    def document(*edits: FeatureOverride) -> dict[str, object]:
+        if mode == "linear":
+            return _cw04_document(source, edits)
+        request = CircularDiagramRequest(
+            records=(RecordInput(source=GenBankInputSource(source), record_key="record-1"),),
+            options=CircularDiagramOptions(
+                config_overrides={"labels.circular.scope": "outer"}, feature_overrides=edits
+            ),
+            output=RenderOutputRequest(output_prefix="label-edit", formats=("svg",)),
+        )
+        return drawing_view(_embedded(build_session_document(request)))
+
+    shown = "on" if mode == "linear" else None
+    return (
+        document(*([FeatureOverride("record-1", feature_id, label_visibility="on")] if shown else [])),
+        document(FeatureOverride("record-1", feature_id, label_visibility=shown, label_text="EDITED_LABEL")),
+        document(FeatureOverride("record-1", feature_id, label_visibility="off")),
+    )
+
+
+@pytest.mark.parametrize("mode", ["circular", "linear"])
+def test_a_label_edit_rebuilds_no_feature_stage_and_keeps_the_catalog(tmp_path: Path, mode: str) -> None:
+    """A label text edit and a label hide, in one cache: no feature, interactive
+    context, catalog or legend stage is built again (each is looked up and hit),
+    the held catalog is not sent again, and each drawing equals a fresh cache's.
+    Linear draws two records, so the other record's feature stages hit too."""
+
+    source = Path(__file__).parent / "test_inputs" / "HmmtDNA.gbk"
+    shown, edited, hidden = _label_edit_documents(mode, source, _feature_ids(source, "tRNA")[0])
+    cache = PreparedBiologicalInputCache()
+    generated, _ = _render(tmp_path, cache, shown, request_id=1)
+    revision = generated["featureCatalogRevision"]
+    assert isinstance(revision, str)
+    previous = generated
+    for request_id, document in ((2, edited), (3, hidden)):
+        reply, diagnostics = _render(tmp_path, cache, document, request_id=request_id, held_revision=revision)
+        metrics = _metrics(diagnostics)
+        built = {name.removeprefix("renderStageBuild:") for name in metrics if name.startswith("renderStageBuild:")}
+        assert built, "the edit draws again"
+        assert not built & _UNBUILT_STAGES, sorted(built & _UNBUILT_STAGES)
+        for stage in _FEATURE_STAGES:
+            assert metrics.get(f"renderStageHit:{stage}", 0) >= 1, stage
+        if mode == "linear":
+            assert metrics["renderStageHit:feature_layers"] >= 2
+        assert reply["featureCatalog"] is None
+        assert reply["featureCatalogRevision"] == revision
+        fresh, _ = _render(tmp_path, PreparedBiologicalInputCache(), document, request_id=10 + request_id)
+        # The page keeps its catalog, and the rule matches it holds on its features: that catalog
+        # is the one a fresh render of the edit builds.
+        assert fresh["featureCatalog"] == generated["featureCatalog"]
+        assert _drawings(reply) == _drawings(fresh)
+        assert _drawings(reply) != _drawings(previous)
+        previous = reply
+
+
+def _feature_ids(source: Path, feature_type: str) -> list[str]:
+    plan = plan_request(LinearDiagramRequest(
+        records=(RecordInput(source=GenBankInputSource(source), record_key="record"),),
+        output=RenderOutputRequest(output_prefix="ids", formats=("svg",)),
+    ))
+    return [
+        entry.biological_feature_id
+        for entry in plan.provenance[0].source_feature_catalog or ()
+        if entry.feature_type == feature_type
+    ]
+
+
+@pytest.mark.parametrize("mode", ["circular", "linear"])
+def test_each_records_label_edits_are_drawn_on_its_own_record(tmp_path: Path, mode: str) -> None:
+    """Two different records, a label edit on each: each record's labels read
+    that record's edits. Circular draws them on one circle, from merged feature
+    layers built from the feature part; Linear gives each record's label
+    placement its own record's edits, found by drawing position."""
+
+    inputs = Path(__file__).parent / "test_inputs"
+    first, second = inputs / "HmmtDNA.gbk", inputs / "NZ_CP065372.1.gbk"
+    edits = (
+        FeatureOverride("record-1", _feature_ids(first, "tRNA")[0], label_visibility="on", label_text="FIRST_EDIT"),
+        FeatureOverride("record-2", _feature_ids(second, "CDS")[5], label_visibility="on", label_text="SECOND_EDIT"),
+    )
+    records = (
+        RecordInput(source=GenBankInputSource(first), record_key="record-1"),
+        RecordInput(source=GenBankInputSource(second), record_key="record-2"),
+    )
+    output = RenderOutputRequest(output_prefix="record-labels", formats=("svg",))
+    request: CircularDiagramRequest | LinearDiagramRequest
+    if mode == "circular":
+        request = CircularDiagramRequest(
+            records=records,
+            layout=CircularMultiRecordOptions(record_layout="one_circle"),
+            options=CircularDiagramOptions(config_overrides={"labels.circular.scope": "both"}, feature_overrides=edits),
+            output=output,
+        )
+    else:
+        request = LinearDiagramRequest(
+            records=records, options=LinearDiagramOptions(feature_overrides=edits), output=output
+        )
+    reply, _ = _render(
+        tmp_path, PreparedBiologicalInputCache(), drawing_view(_embedded(build_session_document(request))), request_id=1
+    )
+    (drawing,) = _drawings(reply)
+    assert "FIRST_EDIT" in drawing
+    assert "SECOND_EDIT" in drawing
+
+
+def test_a_stage_key_is_walked_once_and_a_key_that_takes_its_result_reads_its_walk() -> None:
+    """The key walk (resource identities, whether a record is taken) runs once
+    per key; a key that takes another stage's result reads that key's walk
+    instead of walking it again."""
+
+    resource = PreparedResourceIdentity("record-1", "render-resource-1", 3)
+    record = ("identity", (prepared_module.RECORD_IDENTITY_TAG, resource))
+    inner = prepared_module.RenderStageKey(("render-stage", "inner", (record,)))
+    outer = prepared_module.RenderStageKey(("render-stage", "outer", ("identity", ("field", inner, "rows"))))
+    assert prepared_module.key_names_record(inner) and inner.facts is not None
+    assert not prepared_module.key_names_record(outer)
+    assert prepared_module._key_resource_identities(outer) == {resource}
+    # Reached outside an identity, a nested key's own record counts, as a plain tuple's would.
+    plain = prepared_module.RenderStageKey(("render-stage", "plain", (inner,)))
+    assert prepared_module.key_names_record(plain)
+    assert prepared_module.key_names_record(("render-stage", "plain", (tuple(inner),)))
+    # A kept walk is read, never repeated: a stand-in set shows it.
+    marker = PreparedResourceIdentity("marker", "render-resource-2", 1)
+    inner.facts = replace(inner.facts, resource_identities=frozenset({marker}))
+    assert prepared_module._key_resource_identities(inner) == {marker}
+    taker = prepared_module.RenderStageKey(("render-stage", "taker", ("identity", inner)))
+    assert prepared_module._key_resource_identities(taker) == {marker}
+
+
+def test_a_stage_key_that_hits_is_never_walked_and_a_built_one_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Over a Generate and a label edit in one cache, each built stage's key is
+    walked once, and a key that hits is not walked: it takes its walk from the
+    stored entry, which a later key that takes its result reads, and what it
+    takes equals a walk of an equal fresh key."""
+
+    source = Path(__file__).parent / "test_inputs" / "HmmtDNA.gbk"
+    shown, edited, _hidden = _label_edit_documents("circular", source, _feature_ids(source, "tRNA")[0])
+    hits: list[object] = []
+    walked: list[object] = []
+    lookup, walk = prepared_module.lookup_render_stage, prepared_module._key_facts
+
+    def counted_lookup(transaction, key):
+        entry = lookup(transaction, key)
+        if entry is not None:
+            hits.append(key)
+        return entry
+
+    def counted_walk(key):
+        if type(key) is prepared_module.RenderStageKey and key.facts is None:
+            walked.append(key)
+        return walk(key)
+
+    monkeypatch.setattr(prepared_module, "lookup_render_stage", counted_lookup)
+    monkeypatch.setattr(prepared_module, "_key_facts", counted_walk)
+    cache = PreparedBiologicalInputCache()
+    for request_id, document in ((1, shown), (2, edited)):
+        hits.clear()
+        walked.clear()
+        _reply, diagnostics = _render(tmp_path, cache, document, request_id=request_id)
+        metrics = _metrics(diagnostics)
+        builds = sum(count for name, count in metrics.items() if name.startswith("renderStageBuild:"))
+        assert len(walked) == len({id(key) for key in walked}) == builds
+        assert not {id(key) for key in hits} & {id(key) for key in walked}
+        # What the hit took from the entry is what a walk of an equal key finds.
+        for key in hits:
+            assert type(key) is prepared_module.RenderStageKey and key.facts is not None
+            assert key.facts == walk(prepared_module.RenderStageKey(key)), key[:2]
+        assert any(key.facts.names_record for key in hits)
+        assert any(key.facts.resource_identities for key in hits)
+    assert hits and builds, "the edit hits some stages and builds others"
+
+
+def _drawings(reply: dict[str, object]) -> list[str]:
+    results = reply["results"]
+    assert isinstance(results, list)
+    return [web_result_svg(result) for result in results]
+
+
+# The rule rows revision: the rows the page's color, visibility and label rules
+# are matched over (catalog_sequences.evaluate_catalog_rules) stay the rows of
+# the reply's revision while the request draws the same records.
+
+
+def _rows_request(
+    source: Path,
+    *,
+    overrides: tuple[FeatureOverride, ...] = (),
+    selector: str | None = None,
+    region: str | None = None,
+    reverse: bool = False,
+) -> LinearDiagramRequest:
+    return LinearDiagramRequest(
+        records=(
+            RecordInput(
+                source=GenBankInputSource(source),
+                selector=parse_record_selector(selector) if selector else None,
+                region=parse_region_spec(region) if region else None,
+                presentation=RecordPresentation(reverse_complement=reverse),
+                record_key="record-1",
+            ),
+        ),
+        options=LinearDiagramOptions(config_overrides={"labels.linear.scope": "all"}, feature_overrides=overrides),
+        output=RenderOutputRequest(output_prefix="rule-rows", formats=("svg",)),
+    )
+
+
+def test_the_rule_rows_revision_names_the_rows_rules_are_matched_over(tmp_path: Path) -> None:
+    """D-103: a label text edit or a Feature Edits table that changes no record keeps the revision (the
+    rows are equal); another record, crop, orientation or source file gives another (the rows differ)."""
+
+    from gbdraw.web_support.catalog_sequences import _rule_rows
+
+    source = tmp_path / "records.gbk"
+    other = tmp_path / "other.gbk"
+    _write_genbank(source, (_record("rows-a"), _record("rows-b")))
+    _write_genbank(other, (_record("rows-a", product="another product"), _record("rows-b")))
+
+    def rows_of(request: LinearDiagramRequest) -> object:
+        return _rule_rows(resolve_request_records(request))
+
+    base = _rows_request(source, selector="#1")
+    cds, rrna = list(cast("dict[tuple[str, str], object]", rows_of(base)))
+    label_text = (FeatureOverride(*cds, label_text="Renamed CDS"),)
+    feature_table = (
+        FeatureOverride(*cds, label_visibility="on", label_text="Table label"),
+        FeatureOverride(*rrna, feature_visibility="off"),
+    )
+    same = {
+        "base": base,
+        "label text": _rows_request(source, selector="#1", overrides=label_text),
+        "feature edits table": _rows_request(source, selector="#1", overrides=feature_table),
+    }
+    changed = {
+        "record selection": _rows_request(source, selector="#2"),
+        "crop": _rows_request(source, region="rows-a:1-300"),
+        "orientation": _rows_request(source, selector="#1", reverse=True),
+    }
+    cache = PreparedBiologicalInputCache()
+    revisions: dict[str, object] = {}
+    for index, (name, request) in enumerate({**same, **changed}.items(), start=1):
+        reply, _ = _render(
+            tmp_path, cache, drawing_view(_embedded(build_session_document(request))), request_id=index
+        )
+        revisions[name] = reply["ruleRowsRevision"]
+    other_reply, _ = _render(
+        tmp_path, cache, drawing_view(_embedded(build_session_document(_rows_request(other, selector="#1")))),
+        request_id=20, token_generation=2,
+    )
+    revisions["resource"] = other_reply["ruleRowsRevision"]
+
+    assert all(isinstance(revision, str) for revision in revisions.values()), revisions
+    assert {revisions[name] for name in same} == {revisions["base"]}
+    assert len({revisions["base"], *(revisions[name] for name in (*changed, "resource"))}) == 5
+    # The claim the revision makes: equal revisions, equal rows; the changed inputs change the rows.
+    assert all(rows_of(request) == rows_of(base) for request in same.values())
+    assert all(rows_of(request) != rows_of(base) for request in changed.values())
+    assert rows_of(_rows_request(other, selector="#1")) != rows_of(base)
+
+
+def test_a_render_without_a_prepared_cache_names_no_rule_rows_revision(tmp_path: Path) -> None:
+    source = tmp_path / "records.gbk"
+    _write_genbank(source, (_record("rows-uncached"),))
+    reply, _ = _render(tmp_path, None, _document(source), request_id=1)
+    assert reply["ruleRowsRevision"] is None
 
 
 # Document pieces (STEP3B stage S): the reply names every children text and
@@ -3074,8 +3363,8 @@ def test_hiding_depth_releases_its_parsed_table(
     parsed: list[weakref.ref[DepthCoverage]] = []
     real_parse = depth_module._parse_depth_file
 
-    def recording_parse(resolved_path: str) -> DepthCoverage:
-        coverage = real_parse(resolved_path)
+    def recording_parse(resolved_path: str, file_format: DepthFileFormat = "auto") -> DepthCoverage:
+        coverage = real_parse(resolved_path, file_format)
         parsed.append(weakref.ref(coverage))
         return coverage
 
@@ -3177,9 +3466,9 @@ def _depth_parse_counter(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
     counts = {"parse": 0}
     real_parse = depth_module._parse_depth_file
 
-    def counting_parse(resolved_path: str) -> DepthCoverage:
+    def counting_parse(resolved_path: str, file_format: DepthFileFormat = "auto") -> DepthCoverage:
         counts["parse"] += 1
-        return real_parse(resolved_path)
+        return real_parse(resolved_path, file_format)
 
     monkeypatch.setattr(depth_module, "_parse_depth_file", counting_parse)
     return counts
@@ -3255,6 +3544,43 @@ def test_show_depth_after_a_hidden_edit_matches_a_fresh_generate(
     assert _metrics(diagnostics).get("renderStageBuild:depth_frame", 0) == 0
     assert hashlib.sha256(_svg(reply).encode()).hexdigest() == hashlib.sha256(_svg(fresh).encode()).hexdigest()
     assert _catalog_bytes(reply) == _catalog_bytes(fresh)
+
+
+def test_a_format_change_reads_the_depth_file_in_the_new_format_in_one_page(
+    tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
+    """Format Auto, then BED, then Auto again in one page draws what three fresh Generates draw (review r6a M-1).
+
+    One file read in two formats is two decoded values; a stage that takes one is not a hit for the other. A Generate
+    with the Format unchanged still reuses every ``depth_frame`` of the last.
+    """
+
+    clear_depth_tsv_cache()
+    request.addfinalizer(clear_depth_tsv_cache)
+    source = tmp_path / "record.gb"
+    _write_genbank(source, (_record("record-1"),))
+    # Three columns: Auto reads them as position and depth, BED as intervals; the name says neither.
+    depth = tmp_path / "depth.txt"
+    depth.write_text("".join(f"record-1\t{start}\t{start + 60}\n" for start in range(20, 660, 20)), encoding="utf-8")
+    auto = drawing_view(_embedded(build_session_document(CircularDiagramRequest(
+        records=(RecordInput(source=GenBankInputSource(source), record_key="record-1"),),
+        options=CircularDiagramOptions(depth_tracks=(DepthTrackInput(source=str(depth), label="Depth"),)),
+        output=RenderOutputRequest(output_prefix="depth-format", formats=("svg",)),
+    ))))
+    bed = copy.deepcopy(auto)
+    bed["renderRequest"]["diagramOptions"]["depthTracks"][0]["format"] = "bed"
+    cache = PreparedBiologicalInputCache()
+
+    in_page = [_svg(_render(tmp_path, cache, document, request_id=index)[0])
+               for index, document in enumerate((auto, bed, auto), start=1)]
+    fresh = [_svg(_render(tmp_path, None, document, request_id=index)[0])
+             for index, document in enumerate((auto, bed, auto), start=4)]
+    _, unchanged = _render(tmp_path, cache, auto, request_id=7)
+
+    assert fresh[0] != fresh[1]
+    assert in_page == fresh
+    metrics = _metrics(unchanged)
+    assert (metrics.get("renderStageBuild:depth_frame", 0), metrics["renderStageHit:depth_frame"]) == (0, 1)
 
 
 def test_held_entries_are_bounded_by_the_last_render_that_used_them(tmp_path: Path) -> None:

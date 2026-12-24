@@ -300,6 +300,61 @@ def test_a_render_with_the_same_leaders_tests_no_leader_against_the_numbers_agai
     assert same == backed
 
 
+@pytest.mark.circular
+@pytest.mark.parametrize("gbk", [ZEBRAFISH, HUMAN], ids=["NC_002333.2", "HmmtDNA"])
+def test_a_leader_is_tested_against_a_number_only_when_its_radii_reach_the_numbers_band(
+    tmp_path, monkeypatch, gbk
+) -> None:
+    """OV-3736: the exact leader-to-number test runs only for a pair whose leader's radii (``stroke_radial_reach``)
+    reach the number's band, and the backed numbers are those the exact test of every pair gives."""
+
+    from gbdraw.diagrams.circular import builders
+    from gbdraw.layout.circular_ink import stroke_meets_ink, stroke_radial_reach
+    from gbdraw.render.groups.circular import ticks
+
+    calls = []
+    real = builders.backed_tick_numbers
+
+    def recording(layout, feature_leaders):
+        calls.append((layout, tuple(feature_leaders)))
+        return real(layout, feature_leaders)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(builders, "backed_tick_numbers", recording)
+        _draw(tmp_path, gbk, "--labels", "both")
+    assert calls
+    tests = [0]
+
+    def counted(*args, **kwargs):
+        tests[0] += 1
+        return stroke_meets_ink(*args, **kwargs)
+
+    monkeypatch.setattr(ticks, "stroke_meets_ink", counted)
+    pairs = reaching = 0
+    for layout, leaders in calls:
+        every_pair = tuple(
+            index
+            for index, number in enumerate(layout.numbers)
+            if any(
+                stroke_meets_ink(leader.start, leader.end, leader.half_width + layout.pad_px, number.letters)
+                for leader in leaders
+            )
+        )
+        assert real(layout, leaders) == every_pair
+        reach = [stroke_radial_reach(leader.start, leader.end, leader.half_width + layout.pad_px) for leader in leaders]
+        pairs += len(layout.numbers) * len(leaders)
+        reaching += sum(
+            1
+            for number in layout.numbers
+            for nearest, farthest in reach
+            if nearest - ticks._REACH_SLACK_PX <= number.letters.band.outer_px
+            and farthest + ticks._REACH_SLACK_PX >= number.letters.band.inner_px
+        )
+    # Each number stops at the first leader that backs it, so a pair after it is not tested.
+    # Here 113 and 125 of 768 pairs; without the radii check, 671 and 740.
+    assert 0 < tests[0] <= reaching < pairs
+
+
 def _painted_outer_radius(svg: str, slot_id: str) -> float:
     """The farthest point from the centre that the paths of track slot ``slot_id`` draw (their M and L points)."""
 

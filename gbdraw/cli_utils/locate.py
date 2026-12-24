@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 from gbdraw.api.input_summary import _threshold_text
-from gbdraw.api.record_planning import CLI_RECORD_KEY_PREFIX, DrawnUnitName, comparison_selector_units
+from gbdraw.api.record_planning import DrawnUnitName, cli_input_record_key, comparison_selector_units
 from gbdraw.cli_utils.common import setup_logging
 from gbdraw.cli_utils.losat_output import parse_positive_int, write_losat_output_files
 from gbdraw.comparisons.locate import (
@@ -53,7 +53,7 @@ from gbdraw.io.cli_tables import (
     comparisons_table_text,
     records_table_text,
 )
-from gbdraw.io.regions import RecordWindow, parse_region_spec, region_text
+from gbdraw.io.regions import RecordWindow, RegionSpecError, parse_region_spec, region_text
 from gbdraw.mode_profiles import ComparisonThresholds
 from gbdraw.render.output_paths import commit_staged_outputs, preflight_output_paths, staged_output_files
 
@@ -138,8 +138,8 @@ def _reference_windows(regions: Sequence[str]) -> list[RecordWindow]:
     for column, text in enumerate(regions, start=1):
         try:
             spec = parse_region_spec(text)
-        except ValueError as exc:
-            raise ValidationError(f"--reference_region {text!r}: {exc}", diagnostic={"code": "REGION_INVALID"}) from exc
+        except RegionSpecError as exc:  # It states the reason; the option name is added to its message.
+            raise ValidationError(f"--reference_region {text!r}: {exc}", diagnostic=exc.diagnostic) from exc
         if spec.record_id is not None or spec.record_index is not None or spec.file_selector is not None:
             raise ValidationError(
                 f"--reference_region {text!r} names a record; choose the record with --reference_record.",
@@ -325,7 +325,7 @@ def locate_main(cmd_args: Sequence[str]) -> None:
     search = prepare_locate_search(
         reference, targets, record=args.reference_record,
         # The key `gbdraw linear` gives the record of its first input.
-        record_key=f"{CLI_RECORD_KEY_PREFIX}1",
+        record_key=cli_input_record_key(0),
         windows=_reference_windows(args.reference_region), program=program,
     )
     require_losat_program(

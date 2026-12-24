@@ -4,7 +4,7 @@
 // Hide GC Skew reaches only the GC rows, Reset follows the loaded Depth
 // series, and Duplicate is unavailable while a Session operation runs.
 import assert from 'node:assert/strict';
-import { cp, writeFile } from 'node:fs/promises';
+import { cp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -43,7 +43,7 @@ const { paramsKeptOnRendererChange } = await import(pathToFileURL(join(tempRoot,
 const { askTrackSourceRemoval, askingAnnotationTrackAdd, askingTrackRowRemoval, askingTrackRowSwitch } = await import(pathToFileURL(join(tempRoot, 'app', 'track-slot-edits.js')));
 const { depthSeriesRemovalLoss, depthSourceLoss, dropInvalidManagedDepthSlots, isDefaultManagedDepthSlot, reconcileManagedDepthSlots } = await import(pathToFileURL(join(tempRoot, 'services', 'depth-track-state.js')));
 const { applyLinearTrackOrderPlacements, normalizeLinearTrackSlots, placeLinearStackForGenerate, resolveLinearTrackAxisIndex } = await import(pathToFileURL(join(tempRoot, 'services', 'linear-track-slot-model.js')));
-const { placeCircularTrackStack } = await import(pathToFileURL(join(tempRoot, 'services', 'circular-track-slot-model.js')));
+const { placeCircularStackForGenerate, placeCircularTrackStack } = await import(pathToFileURL(join(tempRoot, 'services', 'circular-track-slot-model.js')));
 const { createDefaultAdv } = await import('../../gbdraw/web/js/services/session-active-config-contract.js');
 
 const depthFile = { name: 'a.depth.tsv', size: 1, lastModified: 1 };
@@ -1343,9 +1343,9 @@ test('a row changed from or to Feature density drops or picks its track, in both
   }
 });
 
-// #1836 review r1 finding 4: Use custom stack builds a stack no Session saved (the mode's stack of an empty list) from
-// the simple controls, with a row per feature density track; it adds no row to a stack the user changed, so density
-// rows the user deleted do not come back (as PD-OI-058 decides for Depth rows).
+// #1836 review r1 finding 4: Use custom stack builds a stack nobody placed (here the mode's stack of an empty list) from
+// the simple controls, with a row per feature density track; it adds no row to a stack the user changed (an edit placed
+// it), so density rows the user deleted do not come back (as PD-OI-058 decides for Depth rows).
 test('Use custom stack adds feature density rows only to the stack no Session saved, in both modes', () => {
   for (const [mode, open] of Object.entries(MODES)) {
     const row = mode === 'circular' ? circularRow : linearRow;
@@ -1513,3 +1513,560 @@ test('the stack panel checks a drawn stack with an unset Axis index about the in
   }
   assert.deepEqual(differences, []);
 });
+
+// OV-3926: Use custom stack builds a stack nobody placed (`placesTrackStack` false) from the simple controls, so the
+// custom stack draws what the simple layout drew, also after a Depth file added its row to the stack: the features row
+// where the Track layout draws it (Linear), the GC rows the simple controls draw, and a row per feature density track
+// (here one added before the Depth file, when the stack still was a new drawing's). Its rows, order and sides are those
+// Reset builds. A stack an edit placed keeps its rows and sides. In both modes.
+const PRESETS = { circular: ['tuckin', 'middle', 'spreadout'], linear: ['above', 'middle', 'below'] };
+const presetOf = (mode, preset) => (mode === 'circular' ? { track_type: preset } : { linear_track_layout: preset });
+const addDepthFile = (opened, mode) => {
+  const drawing = opened.state.activeDrawing();
+  if (mode === 'circular') opened.editor.changeCircularDepthSources(drawing, () => { drawing.files.c_depth = [depthFile]; });
+  else opened.editor.changeLinearDepthSources(drawing, () => { opened.state.linearSeqs[0].depth = [depthFile]; });
+};
+const stackShape = (opened, mode) => ({
+  axis: opened.state.activeDrawing().adv[`${mode}_track_slots_axis_index`],
+  rows: opened.slots().map(({ id, renderer, enabled, side, params }) => [id, renderer, enabled, side ?? null, params?.lane_direction ?? null])
+});
+/** A new drawing's stack in `preset`, Use custom stack off, with a feature density track and then a Depth file. */
+const unplacedWithDepth = (mode, preset) => {
+  const opened = MODES[mode](createDefaultAdv(mode)[`${mode}_track_slots`]);
+  const drawing = opened.state.activeDrawing();
+  Object.assign(drawing.form, presetOf(mode, preset));
+  drawing.adv[`${mode}_track_slots_enabled`] = false;
+  drawing.adv[`${mode}_track_slots_axis_index`] = null;
+  drawing.adv.feature_density_tracks = [{ id: 'genes' }];
+  addDepthFile(opened, mode);
+  return opened;
+};
+for (const mode of ['circular', 'linear']) {
+  for (const preset of PRESETS[mode]) {
+    test(`${mode} ${preset}: Use custom stack builds a stack nobody placed from the simple controls, with its Depth row (OV-3926)`, () => {
+      const opened = unplacedWithDepth(mode, preset);
+      assert.equal(opened.state.activeDrawing().adv[`${mode}_track_slots_axis_index`], null, 'the Depth file places no stack');
+      const depthParams = () => opened.slots().find(({ renderer }) => renderer === 'depth')?.params;
+      assert.deepEqual(depthParams(), { track_index: 0 }, 'the Depth file adds its row');
+      opened.turnOn(true);
+      assert.deepEqual(depthParams(), { track_index: 0 }, 'the built Depth row stores the series it draws, as the row the file added');
+      const turnedOn = stackShape(opened, mode);
+      const renderers = turnedOn.rows.map(([, renderer]) => renderer);
+      if (mode === 'linear') {
+        const features = turnedOn.rows.find(([, renderer]) => renderer === 'features');
+        assert.equal(features[3], preset === 'middle' ? 'overlay' : preset, 'the features row is where the Track layout draws it');
+        assert.deepEqual(renderers.filter((renderer) => renderer.startsWith('dinucleotide')), ['dinucleotide_content', 'dinucleotide_skew'],
+          'the GC rows Show GC content and skew draw');
+      }
+      assert.equal(renderers.includes('depth'), true, 'the Depth row stays');
+      assert.equal(renderers.includes('feature_density'), true, 'the feature density track the simple stack drew');
+      opened.reset();
+      assert.deepEqual(turnedOn, stackShape(opened, mode), 'the stack Reset builds from the simple controls');
+    });
+  }
+  test(`${mode}: Use custom stack keeps a placed stack as it is (OV-3926)`, () => {
+    const opened = unplacedWithDepth(mode, PRESETS[mode][0]);
+    opened.duplicate(0);
+    opened.turnOn(false);
+    const placed = stackShape(opened, mode);
+    assert.notEqual(placed.axis, null, 'the Duplicate placed the stack');
+    opened.turnOn(true);
+    assert.deepEqual(stackShape(opened, mode), placed);
+  });
+  // A stack the request drew with an unset Axis index (a Load keeps it unset) holds the user's rows; turned off, it
+  // stays placed, so turned on again it keeps them instead of being built from the simple controls.
+  test(`${mode}: Use custom stack off and on keeps a drawn stack whose Axis index is unset (OV-3926)`, () => {
+    const opened = MODES[mode](ROWS[mode]());
+    const drawing = opened.state.activeDrawing();
+    drawing.adv[`${mode}_track_slots_axis_index`] = null;
+    const drawn = stackShape(opened, mode);
+    opened.turnOn(false);
+    // Circular: the features row lies outside, so the Axis follows it; Linear: the features row is on the Axis.
+    const readsAs = { circular: 1, linear: 0 }[mode];
+    assert.equal(drawing.adv[`${mode}_track_slots_axis_index`], readsAs, 'turned off, the stack keeps the index its rows read as');
+    opened.turnOn(true);
+    assert.deepEqual(stackShape(opened, mode).rows, drawn.rows);
+  });
+}
+// OV-3926: the stack Use custom stack builds stores the series of its one Depth row, so the readers that give a row
+// with no series one by its place (Generate's placement, Add Depth) read the row as the editor shows it.
+const depthRowsOf = (opened) => opened.slots().filter(({ renderer }) => renderer === 'depth');
+const twoDepthFiles = (opened) => {
+  const drawing = opened.state.activeDrawing();
+  opened.editor.changeCircularDepthSources(drawing, () => {
+    drawing.files.c_depth = [depthFile, { name: 'b.depth.tsv', size: 1, lastModified: 2 }];
+  });
+};
+test('circular: a second Depth file whose row is moved above the built Depth row draws both series (OV-3926)', () => {
+  const opened = unplacedWithDepth('circular', 'tuckin');
+  opened.turnOn(true);
+  twoDepthFiles(opened);
+  const ids = opened.slots().map(({ id }) => id);
+  const [first, second] = depthRowsOf(opened);
+  opened.editor.moveCircularTrackSlot(ids.indexOf(second.id), ids.indexOf(first.id));
+  const drawing = opened.state.activeDrawing();
+  const placed = placeCircularStackForGenerate({ slots: opened.slots(), nt: drawing.adv.nt, trackType: drawing.form.track_type,
+    axisIndex: drawing.adv.circular_track_slots_axis_index, form: drawing.form });
+  const drawnSeries = placed.slots.filter(({ renderer, enabled }) => renderer === 'depth' && enabled !== false)
+    .map(({ params }) => params?.track_index);
+  assert.deepEqual(drawnSeries, [1, 0]);
+});
+test('circular: Add Depth beside the built Depth row takes the series no row draws (OV-3926)', () => {
+  const opened = unplacedWithDepth('circular', 'tuckin');
+  opened.turnOn(true);
+  twoDepthFiles(opened);
+  const secondSeries = depthRowsOf(opened).find(({ params }) => params?.track_index === 1);
+  secondSeries.enabled = false;
+  opened.editor.addCircularTrackSlot('depth');
+  assert.deepEqual(depthRowsOf(opened).map(({ params }) => params?.track_index), [0, 1, 1]);
+});
+
+// OV-3926: an edit of a row of a stack nobody placed places it (`trackStackPlacedByRowEdit`): its Axis index is set to
+// the index the rows read as, so Use custom stack turned on keeps the edit instead of building the stack again from
+// the simple controls. A field of a row places it through the row group's listener (`<mode>TrackRowGroupEvent`,
+// index.html) when the edit changed the rows, whether the template writes the field (`v-model`) or a row setter does; a
+// write no `change` follows (a clear-color button) places it from its setter. A placed stack is left as it is.
+const offAndUnplaced = (mode) => {
+  const opened = MODES[mode](createDefaultAdv(mode)[`${mode}_track_slots`]);
+  const drawing = opened.state.activeDrawing();
+  drawing.adv[`${mode}_track_slots_enabled`] = false;
+  drawing.adv[`${mode}_track_slots_axis_index`] = null;
+  return opened;
+};
+const rowOf = (opened, renderer) => opened.slots().find((slot) => slot.renderer === renderer);
+/** A stack of `rows` with Use custom stack off that nobody placed. */
+const offWith = (mode, rows) => {
+  const opened = MODES[mode](rows);
+  const adv = opened.state.activeDrawing().adv;
+  adv[`${mode}_track_slots_enabled`] = false;
+  adv[`${mode}_track_slots_axis_index`] = null;
+  return opened;
+};
+/**
+ * A field whose own handler writes the row on each `input` (a row setter): focus, one `input` per value, the `change`
+ * the browser fires only when the value differs from the one at focus (`changed`), then the focus leaves.
+ */
+const typeInto = async (fire, values, write, changed) => {
+  const field = controlElement('INPUT', 'text');
+  fire('focusin', field);
+  await settle();
+  for (const value of values) fire('input', field, () => write(value));
+  if (changed) fire('change', field);
+  fire('focusout', field);
+};
+/** The Legend label setter of a Depth row, as the composition root builds it (app/depth-tracks.js). */
+const depthLegendLabel = async (opened, mode) => {
+  globalThis.window ??= { Vue: loadPageVue() };
+  const { createDepthSeriesEdits } = await import(pathToFileURL(join(repoRoot, 'gbdraw', 'web', 'js', 'app', 'depth-tracks.js')));
+  const { setDepthTrackLegendLabelForSlot } = createDepthSeriesEdits({
+    state: opened.state, mode: { value: mode }, sessionOperationAvailability: () => null,
+    retireLegendStylesOfUnnamedCaptions: (_drawing, change) => change()
+  });
+  return (value) => setDepthTrackLegendLabelForSlot(rowOf(opened, 'depth'), value);
+};
+const withDepthFile = (mode) => {
+  const opened = offAndUnplaced(mode);
+  addDepthFile(opened, mode);
+  return opened;
+};
+const indexHtml = await readFile(join(repoRoot, 'gbdraw', 'web', 'index.html'), 'utf8');
+/**
+ * The row group of a mode's stack panel in index.html: where its element starts and ends, and the listeners its open
+ * tag declares (`@type[.capture]="name($event)"`), each calling the editor function of that name as Vue would.
+ */
+const rowGroupOf = (mode) => {
+  const at = indexHtml.indexOf(`v-for="entry in ${mode}TrackStackEntries()"`);
+  assert.notEqual(at, -1, `${mode}: the row group`);
+  const start = indexHtml.lastIndexOf('<div', at);
+  const openTag = indexHtml.slice(start, indexHtml.indexOf('>', at) + 1);
+  const listeners = [...openTag.matchAll(/@([a-z]+)((?:\.[a-z]+)*)="([A-Za-z]+)\(\$event\)"/g)]
+    .map(([, type, modifiers, name]) => ({ type, capture: modifiers.split('.').includes('capture'), name }));
+  const tags = /<div\b|<\/div>/g;
+  tags.lastIndex = start;
+  let depth = 0;
+  for (let tag = tags.exec(indexHtml); tag; tag = tags.exec(indexHtml)) {
+    depth += tag[0] === '</div>' ? -1 : 1;
+    if (depth === 0) return { start, end: tags.lastIndex, listeners };
+  }
+  return assert.fail(`${mode}: the row group is not closed`);
+};
+/** A control element as the History input adapter reads it: its tag, type and name; `closest` finds only itself. */
+const controlElement = (tagName, type = '') => {
+  const element = {
+    tagName, type, disabled: false, checked: false, value: '', ownerDocument: { activeElement: null },
+    getAttribute: (name) => (name === 'aria-label' ? `${tagName} ${type}`.trim() : null),
+    closest: (selector) => (selector.split(',').map((part) => part.trim()).includes(tagName.toLowerCase()) ? element : null)
+  };
+  return element;
+};
+/**
+ * One row group of the shown stack under the app root. `fire` dispatches an event at a control inside it as a browser
+ * does: the root's and the group's capture listeners, the control's own handler (`act`: what the template binds on the
+ * control), then the group's and the root's bubbling listeners. `history` attaches the History input adapter to the
+ * root (app/history-inputs.js), as the page does.
+ */
+const rowPage = async (opened, mode, history = null) => {
+  const { setupHistoryInputs } = await import(pathToFileURL(join(tempRoot, 'app', 'history-inputs.js')));
+  const root = { tagName: 'DIV', listeners: [] };
+  root.addEventListener = (type, run, capture = false) => root.listeners.push({ type, capture, run });
+  root.removeEventListener = () => {};
+  if (history) setupHistoryInputs({ root, history, nextTick: () => Promise.resolve() });
+  const group = { tagName: 'DIV' };
+  const listeners = rowGroupOf(mode).listeners.map(({ type, capture, name }) => ({ type, capture, run: (event) => opened.editor[name](event) }));
+  const fire = (type, control, act = () => {}) => {
+    const event = { type, target: control, currentTarget: null, eventPhase: 0 };
+    const call = (list, capture, currentTarget, phase) => list.filter((listener) => listener.type === type && listener.capture === capture)
+      .forEach((listener) => { Object.assign(event, { currentTarget, eventPhase: phase }); listener.run(event); });
+    call(root.listeners, true, root, 1);
+    call(listeners, true, group, 1);
+    Object.assign(event, { currentTarget: control, eventPhase: 2 });
+    act(event);
+    call(listeners, false, group, 3);
+    call(root.listeners, false, root, 3);
+  };
+  return { fire };
+};
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+/** A write of a row field in the `change` the row group hears: the template's own (`v-model` on a select or checkbox) or a row setter's. */
+const templateWrite = async (opened, mode, renderer, write) => {
+  const { fire } = await rowPage(opened, mode);
+  fire('change', controlElement('SELECT'), () => write(rowOf(opened, renderer)));
+};
+const ROW_EDITS = [
+  ['circular', 'the GC skew row\'s positive color', (opened) => templateWrite(opened, 'circular', 'dinucleotide_skew', (row) => opened.editor.setCircularTrackSlotSkewColor(row, 'positive_color', '#123456')),
+    (opened) => rowOf(opened, 'dinucleotide_skew')?.params?.positive_color, '#123456'],
+  ['circular', 'the GC content row\'s Legend label', (opened) => templateWrite(opened, 'circular', 'dinucleotide_content', (row) => { row.params = { ...row.params, legend_label: 'My GC' }; }),
+    (opened) => rowOf(opened, 'dinucleotide_content')?.params?.legend_label, 'My GC'],
+  ['circular', 'the GC skew row\'s ID', (opened) => templateWrite(opened, 'circular', 'dinucleotide_skew', (row) => { row.id = 'my_skew'; }),
+    (opened) => rowOf(opened, 'dinucleotide_skew')?.id, 'my_skew'],
+  ['linear', 'the features row\'s Show labels', (opened) => templateWrite(opened, 'linear', 'features', (row) => { row.params = { ...row.params, show_labels: false }; }),
+    (opened) => rowOf(opened, 'features')?.params?.show_labels, false],
+  ['linear', 'the features row\'s ID', (opened) => templateWrite(opened, 'linear', 'features', (row) => { row.id = 'genes'; }),
+    (opened) => rowOf(opened, 'features')?.id, 'genes'],
+  // A size field is the row's only change from the stack a new drawing holds (OV-4065).
+  ['circular', 'the features row\'s Width', (opened) => templateWrite(opened, 'circular', 'features', (row) => opened.editor.updateCircularTrackSlotMeasure(row, 'width', 30)),
+    (opened) => rowOf(opened, 'features')?.width, 30],
+  ['circular', 'the GC content row\'s Inner gap', (opened) => templateWrite(opened, 'circular', 'dinucleotide_content', (row) => opened.editor.updateCircularTrackSlotGap(row, 'inner_gap_px', '4')),
+    (opened) => rowOf(opened, 'dinucleotide_content')?.inner_gap_px, '4'],
+  ['linear', 'the features row\'s Height', (opened) => templateWrite(opened, 'linear', 'features', (row) => opened.editor.setLinearTrackSlotHeight(row, '30')),
+    (opened) => rowOf(opened, 'features')?.height, '30'],
+  ['linear', 'the features row\'s Spacing', (opened) => templateWrite(opened, 'linear', 'features', (row) => { row.spacing = '6'; }),
+    (opened) => rowOf(opened, 'features')?.spacing, '6']
+];
+for (const [mode, field, edit, read, expected] of ROW_EDITS) {
+  test(`${mode}: an edit of ${field} while Use custom stack is off places the stack, and Use custom stack keeps it (OV-3926)`, async () => {
+    const opened = offAndUnplaced(mode);
+    await edit(opened);
+    const axis = opened.state.activeDrawing().adv[`${mode}_track_slots_axis_index`];
+    assert.equal(Number.isInteger(axis), true, `the edit sets the Axis index the rows read as: ${axis}`);
+    opened.turnOn(true);
+    assert.deepEqual(read(opened), expected);
+  });
+}
+for (const mode of ['circular', 'linear']) {
+  test(`${mode}: the Legend label of a Depth row a Depth file added places the stack; Use custom stack keeps it (OV-3926)`, async () => {
+    const opened = withDepthFile(mode);
+    assert.equal(opened.state.activeDrawing().adv[`${mode}_track_slots_axis_index`], null, 'the Depth file places no stack');
+    const write = await depthLegendLabel(opened, mode);
+    await templateWrite(opened, mode, 'depth', () => write('Reads'));
+    assert.equal(Number.isInteger(opened.state.activeDrawing().adv[`${mode}_track_slots_axis_index`]), true, 'the edit places the stack');
+    opened.turnOn(true);
+    assert.equal(rowOf(opened, 'depth')?.params?.legend_label, 'Reads');
+  });
+  test(`${mode}: an edit of a row leaves a placed stack as it is (OV-3926)`, async () => {
+    const opened = MODES[mode](ROWS[mode]());
+    const drawing = opened.state.activeDrawing();
+    drawing.adv[`${mode}_track_slots_axis_index`] = null;
+    await templateWrite(opened, mode, 'dinucleotide_skew', (row) => { row.params = { ...row.params, nt: 'AT' }; });
+    opened.editor[mode === 'circular' ? 'clearCircularTrackSlotSkewColor' : 'clearLinearTrackSlotSkewColor'](rowOf(opened, 'dinucleotide_skew'), 'positive_color');
+    assert.deepEqual([rowOf(opened, 'dinucleotide_skew')?.params, drawing.adv[`${mode}_track_slots_axis_index`]], [{ nt: 'AT' }, null],
+      'a drawn stack keeps its unset index');
+  });
+  test(`${mode}: Feature density Add after a row edit while Use custom stack is off puts its row; Use custom stack keeps both (OV-3926)`, async () => {
+    const { createFeatureDensityTrackEditor } = await import(pathToFileURL(join(tempRoot, 'app', 'feature-density-tracks.js')));
+    const { createAskingStackPorts } = await import(pathToFileURL(join(tempRoot, 'app', 'track-slot-edits.js')));
+    const opened = offAndUnplaced(mode);
+    const drawing = opened.state.activeDrawing();
+    drawing.adv.features = ['CDS'];
+    await templateWrite(opened, mode, 'features', (row) => { row.params = { ...row.params, show_labels: false }; });
+    const { askingStackPorts } = createAskingStackPorts({
+      askChoice: async () => 'hide', runUndoable: (_label, fn) => fn(), busy: () => null, shownDrawing: () => drawing
+    });
+    const densityEditor = createFeatureDensityTrackEditor({
+      shownDrawing: () => drawing, busy: () => null, askingStackPorts, changeTrackLayout: (apply) => apply(),
+      normalizeStack: (each) => (mode === 'circular' ? opened.editor.normalizeCircularTrackSlots(each) : opened.editor.normalizeLinearTrackSlots())
+    });
+    densityEditor.addFeatureDensityTrack();
+    assert.equal(rowOf(opened, 'feature_density')?.params?.track, 'track', 'the edited stack gets the track\'s row');
+    opened.turnOn(true);
+    assert.equal(rowOf(opened, 'features')?.params?.show_labels, false, 'the edit is kept');
+    assert.equal(rowOf(opened, 'feature_density')?.params?.track, 'track');
+  });
+}
+// Every field of a stack row that the template writes itself (`v-model` on `entry.slot`) sits inside the row group,
+// whose listener places the stack when such a field changed the rows (`stackRowEdits`; OV-3926).
+test('index.html: every v-model of a stack row lies inside a row group whose listener places the stack (OV-3926)', () => {
+  const groups = ['linear', 'circular'].map((mode) => {
+    const group = rowGroupOf(mode);
+    const listener = `${mode}TrackRowGroupEvent`;
+    assert.deepEqual(group.listeners, [
+      { type: 'input', capture: true, name: listener }, { type: 'change', capture: true, name: listener },
+      { type: 'change', capture: false, name: listener }, { type: 'focusout', capture: false, name: listener }
+    ], `${mode}: the row group's listeners`);
+    return group;
+  });
+  const writes = [...indexHtml.matchAll(/v-model(?:\.[a-z]+)*="entry\.slot\b[^"]*"/g)];
+  assert.ok(writes.length >= 2, 'the row fields the template writes');
+  const outside = writes.filter(({ index }) => !groups.some(({ start, end }) => index > start && index < end)).map(([write]) => write);
+  assert.deepEqual(outside, []);
+});
+
+// OV-3926: the row group places a stack nobody placed only when an edit changed the stack's rows: an entry the field
+// refuses, a typed value that writes the row as it was, and a row switch that asks first place nothing at their
+// change. A confirmed asked switch places the stack inside its own History step; Cancel changes nothing.
+/** A History over the shown stack's rows and its Axis index, at its baseline. */
+const stackHistory = async (opened, mode) => {
+  const { createHistoryManager } = await import('../../gbdraw/web/js/services/history.js');
+  const adv = () => opened.state.activeDrawing().adv;
+  const history = createHistoryManager({
+    buildIntent: () => structuredClone({ slots: opened.slots(), axis: adv()[`${mode}_track_slots_axis_index`] }),
+    applyIntent: (intent) => {
+      opened.slots().splice(0, Infinity, ...structuredClone(intent.slots));
+      adv()[`${mode}_track_slots_axis_index`] = intent.axis;
+    },
+    buildCheckpoint: () => ({}), applyCheckpoint: () => {}
+  });
+  await history.initializeIntentBaseline();
+  return history;
+};
+const axisOf = (opened, mode) => opened.state.activeDrawing().adv[`${mode}_track_slots_axis_index`];
+/** A stack whose GC content row another row reaches, Use custom stack off and nobody placed it, with History. */
+const unplacedReaching = async (mode) => {
+  const opened = MODES[mode](REACH_ROWS[mode](), { showDepth: true, depthFiles: [depthFile] });
+  const adv = opened.state.activeDrawing().adv;
+  adv[`${mode}_track_slots_enabled`] = false;
+  adv[`${mode}_track_slots_axis_index`] = null;
+  return { opened, history: await stackHistory(opened, mode) };
+};
+/** The row switch of the GC content row turned off through the row group, as the composition root wraps it. */
+const askedSwitchOff = async (opened, mode, history) => {
+  const { createChoicePrompt } = await import(pathToFileURL(join(tempRoot, 'app', 'app-messages.js')));
+  const { ask, resolve } = createChoicePrompt({ reactive: (value) => value });
+  const setEnabled = askingTrackRowSwitch({ askChoice: ask, runUndoable: history.runUndoable, busy: () => null, rows: opened.slots, mode },
+    opened.editor[mode === 'circular' ? 'setCircularTrackSlotEnabled' : 'setLinearTrackSlotEnabled']);
+  const { fire } = await rowPage(opened, mode, history);
+  let pending = null;
+  fire('change', controlElement('INPUT', 'checkbox'), (event) => { pending = setEnabled(opened.slots().find((slot) => slot.id === 'gc_content'), false, event); });
+  await settle();
+  return async (choice) => {
+    resolve(choice);
+    await pending;
+    await settle();
+  };
+};
+const switched = (opened) => opened.slots().filter((slot) => ['gc_content', 'tint'].includes(slot.id)).map((slot) => slot.enabled);
+for (const mode of ['circular', 'linear']) {
+  test(`${mode}: Cancel of an asked row switch while Use custom stack is off changes nothing, not the Axis index either (OV-3926)`, async () => {
+    const { opened, history } = await unplacedReaching(mode);
+    const answer = await askedSwitchOff(opened, mode, history);
+    await answer('cancel');
+    assert.deepEqual([switched(opened), axisOf(opened, mode), history.getUndoCount()], [[true, true], null, 0]);
+  });
+  test(`${mode}: a confirmed asked row switch while Use custom stack is off is one History step with the Axis index it places (OV-3926)`, async () => {
+    const { opened, history } = await unplacedReaching(mode);
+    const answer = await askedSwitchOff(opened, mode, history);
+    assert.deepEqual([axisOf(opened, mode), history.getUndoCount()], [null, 0], 'nothing is written before the answer');
+    await answer('hide');
+    const placed = axisOf(opened, mode);
+    assert.deepEqual([switched(opened), Number.isInteger(placed), history.getUndoCount()], [[false, false], true, 1]);
+    await history.undo();
+    assert.deepEqual([switched(opened), axisOf(opened, mode)], [[true, true], null], 'one Undo turns both rows on and unplaces the stack');
+    await history.redo();
+    assert.deepEqual([switched(opened), axisOf(opened, mode)], [[false, false], placed], 'Redo applies both again');
+  });
+}
+test('circular: a refused Depth track index or size entry while Use custom stack is off places nothing; Use custom stack keeps the feature density row (OV-3926)', async () => {
+  const opened = unplacedWithDepth('circular', 'tuckin');
+  const { fire } = await rowPage(opened, 'circular');
+  // "abc" in the Depth row's track index: the field keeps the row as it was, the native events still bubble.
+  const trackIndex = controlElement('INPUT', 'text');
+  for (const type of ['focusin', 'input', 'change', 'focusout']) fire(type, trackIndex);
+  // A size field refuses its entry the same way.
+  const width = controlElement('INPUT', 'text');
+  for (const type of ['focusin', 'input', 'change', 'focusout']) fire(type, width);
+  assert.equal(axisOf(opened, 'circular'), null, 'the refused entries place no stack');
+  opened.turnOn(true);
+  assert.equal(opened.slots().some(({ renderer }) => renderer === 'feature_density'), true, 'the stack is built from the simple controls');
+});
+test('linear: an ID typed with a trailing space while Use custom stack is off places nothing; Use custom stack builds the stack (OV-3926)', async () => {
+  const opened = unplacedWithDepth('linear', 'above');
+  const { fire } = await rowPage(opened, 'linear');
+  const id = controlElement('INPUT', 'text');
+  fire('focusin', id);
+  // v-model.trim writes the ID the row already has.
+  fire('input', id, () => { rowOf(opened, 'features').id = 'features '.trim(); });
+  fire('change', id);
+  fire('focusout', id);
+  assert.equal(axisOf(opened, 'linear'), null, 'the row is as it was, so the stack stays unplaced');
+  opened.turnOn(true);
+  assert.equal(opened.slots().some(({ renderer }) => renderer === 'feature_density'), true, 'the stack is built from the simple controls');
+});
+
+/**
+ * The fields whose handler is a row setter called on `input` (index.html): the mode, the field, the stack it edits, its
+ * writer, a typed value and the value the field showed, and the reader of the field.
+ */
+const SETTER_FIELDS = [
+  ['linear', 'the features row\'s Height', () => offAndUnplaced('linear'),
+    async (opened) => (value) => opened.editor.setLinearTrackSlotHeight(rowOf(opened, 'features'), value), ['30', ''],
+    (opened) => rowOf(opened, 'features')?.height],
+  ...['circular', 'linear'].map((mode) => [mode, 'the GC skew row\'s positive color', () => offWith(mode, ROWS[mode]()),
+    async (opened) => (value) => opened.editor[mode === 'circular' ? 'setCircularTrackSlotSkewColor' : 'setLinearTrackSlotSkewColor'](
+      rowOf(opened, 'dinucleotide_skew'), 'positive_color', value), ['#123456', '#ff0000'],
+    (opened) => rowOf(opened, 'dinucleotide_skew')?.params?.positive_color]),
+  ['circular', 'the features row\'s Width', () => offAndUnplaced('circular'),
+    async (opened) => (value) => opened.editor.updateCircularTrackSlotMeasure(rowOf(opened, 'features'), 'width', value), [30, null],
+    (opened) => rowOf(opened, 'features')?.width],
+  ['circular', 'the GC skew row\'s dinucleotide', () => offWith('circular', ROWS.circular()),
+    async (opened) => (value) => opened.editor.setCircularTrackSlotNt(rowOf(opened, 'dinucleotide_skew'), value), ['AT', 'GC'],
+    (opened) => rowOf(opened, 'dinucleotide_skew')?.params?.nt],
+  ['linear', 'the annotations row\'s Lane gap', () => offWith('linear', [...ROWS.linear(), linearRow('annotations_1', 'annotations')]),
+    async (opened) => (value) => opened.editor.setLinearAnnotationLaneGap(rowOf(opened, 'annotations'), value), ['5', ''],
+    (opened) => rowOf(opened, 'annotations')?.params?.lane_gap_px],
+  ...['circular', 'linear'].map((mode) => [mode, 'a Depth row\'s Legend label', () => withDepthFile(mode),
+    (opened) => depthLegendLabel(opened, mode), ['Reads', ''], (opened) => rowOf(opened, 'depth')?.params?.legend_label])
+];
+for (const [mode, field, open, writer, [typed, shown]] of SETTER_FIELDS) {
+  test(`${mode}: ${field} typed and typed back while Use custom stack is off leaves the rows, the Axis index and History as they were (OV-3926)`, async () => {
+    const opened = open();
+    const history = await stackHistory(opened, mode);
+    const rows = JSON.stringify(opened.slots());
+    const write = await writer(opened);
+    const { fire } = await rowPage(opened, mode, history);
+    await typeInto(fire, [typed, shown], write, false);
+    await settle();
+    await settle();
+    assert.deepEqual([JSON.stringify(opened.slots()), axisOf(opened, mode), history.getUndoCount()], [rows, null, 0]);
+  });
+}
+
+/** An edit of a row of a stack nobody placed, through the row group with History attached; `read` reads the field. */
+const ONE_STEP_EDITS = [
+  // A field whose handler is a row setter, typed and kept.
+  ...SETTER_FIELDS.map(([mode, field, open, writer, [typed], read]) => [mode, `${field} (typed)`, open,
+    async (opened, fire) => typeInto(fire, [typed], await writer(opened), true), read]),
+  // A field whose handler is a row setter on `change` (the gap fields write on commit).
+  ['circular', 'the GC content row\'s Inner gap', () => offAndUnplaced('circular'), async (opened, fire) => {
+    const field = controlElement('INPUT', 'text');
+    fire('focusin', field);
+    await settle();
+    fire('input', field);
+    fire('change', field, () => opened.editor.updateCircularTrackSlotGap(rowOf(opened, 'dinucleotide_content'), 'inner_gap_px', '4'));
+    fire('focusout', field);
+  }, (opened) => rowOf(opened, 'dinucleotide_content')?.inner_gap_px],
+  ['circular', 'a text field (the GC skew row\'s ID)', () => offAndUnplaced('circular'), async (opened, fire) => {
+    const field = controlElement('INPUT', 'text');
+    fire('focusin', field);
+    await settle();
+    fire('input', field, () => { rowOf(opened, 'dinucleotide_skew').id = 'my_skew'; });
+    fire('change', field);
+    fire('focusout', field);
+  }, (opened) => rowOf(opened, 'dinucleotide_skew')?.id],
+  ['linear', 'a text field (the features row\'s Spacing)', () => offAndUnplaced('linear'), async (opened, fire) => {
+    const field = controlElement('INPUT', 'text');
+    fire('focusin', field);
+    await settle();
+    fire('input', field, () => { rowOf(opened, 'features').spacing = '6'; });
+    fire('change', field);
+    fire('focusout', field);
+  }, (opened) => rowOf(opened, 'features')?.spacing],
+  ['circular', 'a select (the ticks row\'s label layout)', () => offAndUnplaced('circular'), async (opened, fire) => {
+    fire('change', controlElement('SELECT'), () => { rowOf(opened, 'ticks').params.tick_label_layout = 'label_out_tick_in'; });
+  }, (opened) => rowOf(opened, 'ticks')?.params?.tick_label_layout],
+  ['linear', 'a checkbox (the features row\'s Show labels)', () => offAndUnplaced('linear'), async (opened, fire) => {
+    fire('change', controlElement('INPUT', 'checkbox'), () => { const row = rowOf(opened, 'features'); row.params = { ...row.params, show_labels: false }; });
+  }, (opened) => rowOf(opened, 'features')?.params?.show_labels],
+  ...['circular', 'linear'].map((mode) => [mode, 'a clear-color button (the GC skew row\'s positive color)', () => offWith(mode, ROWS[mode]()), async (opened, fire) => {
+    const clear = opened.editor[mode === 'circular' ? 'clearCircularTrackSlotSkewColor' : 'clearLinearTrackSlotSkewColor'];
+    fire('click', controlElement('BUTTON'), () => clear(rowOf(opened, 'dinucleotide_skew'), 'positive_color'));
+  }, (opened) => rowOf(opened, 'dinucleotide_skew')?.params?.positive_color])
+];
+for (const [mode, control, open, edit, read] of ONE_STEP_EDITS) {
+  test(`${mode}: one Undo reverts ${control} edited while Use custom stack is off together with the Axis index it placed; Redo applies both (OV-3926)`, async () => {
+    const opened = open();
+    const history = await stackHistory(opened, mode);
+    const before = read(opened);
+    const { fire } = await rowPage(opened, mode, history);
+    await edit(opened, fire);
+    await settle();
+    await settle();
+    const edited = read(opened);
+    const placed = axisOf(opened, mode);
+    assert.notDeepEqual(edited, before, 'the edit changed the field');
+    assert.deepEqual([Number.isInteger(placed), history.getUndoCount()], [true, 1], 'one step holds the edit and the Axis index');
+    await history.undo();
+    assert.deepEqual([read(opened), axisOf(opened, mode)], [before, null]);
+    await history.redo();
+    assert.deepEqual([read(opened), axisOf(opened, mode)], [edited, placed]);
+  });
+}
+
+// OV-3926: a picker in a window of its own takes the focus from the page while the field keeps it, so the field hears
+// a `focusout` between its `input` and its `change`. The rows kept at the first `input` still decide the `change`.
+for (const mode of ['circular', 'linear']) {
+  const setColor = (opened, value) => opened.editor[mode === 'circular' ? 'setCircularTrackSlotSkewColor' : 'setLinearTrackSlotSkewColor'](
+    rowOf(opened, 'dinucleotide_skew'), 'positive_color', value);
+  const readColor = (opened) => rowOf(opened, 'dinucleotide_skew')?.params?.positive_color;
+  /** A color field and its page, the field focused; the window losing focus leaves the field the page's focus. */
+  const colorField = () => {
+    const field = controlElement('INPUT', 'color');
+    const page = { activeElement: field };
+    field.ownerDocument = page;
+    return { field, page };
+  };
+  const pickWith = async (opened, steps) => {
+    const history = await stackHistory(opened, mode);
+    const { fire } = await rowPage(opened, mode, history);
+    const { field, page } = colorField();
+    fire('focusin', field);
+    await settle();
+    steps({ fire, field, page });
+    await settle();
+    await settle();
+    return history;
+  };
+  test(`${mode}: a color picked while the picker's window holds the focus places the stack in one step, and Use custom stack keeps it (OV-3926)`, async () => {
+    const opened = offWith(mode, ROWS[mode]());
+    const history = await pickWith(opened, ({ fire, field }) => {
+      fire('input', field, () => setColor(opened, '#123456'));
+      fire('focusout', field);
+      fire('change', field);
+    });
+    assert.deepEqual([Number.isInteger(axisOf(opened, mode)), history.getUndoCount()], [true, 1]);
+    opened.turnOn(true);
+    assert.equal(readColor(opened), '#123456');
+  });
+  test(`${mode}: a color picked back while the picker's window holds the focus leaves the rows, the Axis index and History as they were (OV-3926)`, async () => {
+    const opened = offWith(mode, ROWS[mode]());
+    const rows = JSON.stringify(opened.slots());
+    const original = readColor(opened);
+    const history = await pickWith(opened, ({ fire, field }) => {
+      fire('input', field, () => setColor(opened, '#123456'));
+      fire('focusout', field);
+      fire('input', field, () => setColor(opened, original));
+      fire('change', field);
+    });
+    assert.deepEqual([JSON.stringify(opened.slots()), axisOf(opened, mode), history.getUndoCount()], [rows, null, 0]);
+  });
+  test(`${mode}: a color picked after the focus left the field places the stack in one step (OV-3926)`, async () => {
+    const opened = offWith(mode, ROWS[mode]());
+    const history = await pickWith(opened, ({ fire, field, page }) => {
+      page.activeElement = null;
+      fire('focusout', field);
+      fire('input', field, () => setColor(opened, '#111111'));
+      fire('input', field, () => setColor(opened, '#123456'));
+      fire('change', field);
+    });
+    assert.deepEqual([readColor(opened), Number.isInteger(axisOf(opened, mode)), history.getUndoCount()], ['#123456', true, 1]);
+  });
+}

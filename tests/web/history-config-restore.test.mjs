@@ -504,3 +504,41 @@ console.log('History restores nullable config values and preserves key guards.')
   drawing.form.labels_mode = 'out';
   console.log('The Rich Feature Popup preference stays outside History.');
 }
+
+// The record of a user Legend order goes with the rows in History: a Move is
+// an intent step whose Undo clears the record and whose Redo sets it again, and
+// a checkpoint step (a group edit) captures and restores it too.
+{
+  const config = await import('../../gbdraw/web/js/services/config.js');
+  const { createLegendSortActions } = await import('../../gbdraw/web/js/app/legend/sort-actions.js');
+  installShownDrawing('circular');
+  const drawing = state.activeDrawing();
+  const rows = ['CDS', 'tRNA', 'rRNA'].map((caption) => ({ caption, originalCaption: caption, color: '#112233' }));
+  state.results.value = [];
+  state.originalLegendOrder.value = ['CDS', 'tRNA', 'rRNA'];
+  drawing.legendEntries.value = rows;
+  const orderSnapshots = createHistorySnapshotService({
+    state, registerFile: createInputFileStore().registerFile, currentResults: () => state.results.value, buildConfigData,
+    applyConfigData: applyCapturedConfigData,
+    buildEditorStateData: config.buildEditorStateData, applyEditorStateData: config.applyEditorStateData
+  });
+  const orderHistory = routerOver(orderSnapshots);
+  const sort = createLegendSortActions({ state, showLegendStructure: () => {} });
+  const shown = () => [drawing.legendEntries.value.map((entry) => entry.caption), drawing.legendOrderEdited?.value];
+  await orderHistory.initializeIntentBaseline();
+  await orderHistory.runUndoable('Move legend entry', () => sort.moveLegendEntry(0, 2));
+  assert.deepEqual(shown(), [['tRNA', 'rRNA', 'CDS'], true], 'Move records the user order');
+  await orderHistory.undo();
+  assert.deepEqual(shown(), [['CDS', 'tRNA', 'rRNA'], false], 'Undo of the Move clears the record');
+  await orderHistory.redo();
+  assert.deepEqual(shown(), [['tRNA', 'rRNA', 'CDS'], true], 'Redo of the Move records it again');
+  await orderHistory.runUndoableCheckpoint('Group edit', () => sort.sortLegendEntriesByDefault());
+  assert.deepEqual(shown(), [['CDS', 'tRNA', 'rRNA'], false]);
+  await orderHistory.undo();
+  assert.deepEqual(shown(), [['tRNA', 'rRNA', 'CDS'], true], 'a checkpoint step restores the record with the rows');
+  await orderHistory.redo();
+  assert.deepEqual(shown(), [['CDS', 'tRNA', 'rRNA'], false]);
+  drawing.legendEntries.value = [];
+  state.originalLegendOrder.value = [];
+  console.log('History keeps the record of a user Legend order with the rows.');
+}

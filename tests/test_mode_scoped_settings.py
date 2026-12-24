@@ -93,11 +93,14 @@ def test_slice_containers_of_a_version_hold_the_rows_that_version_wrote() -> Non
         ("config.adv", "one_circle_gap_degrees"), ("config.adv", "one_circle_min_length"),
         ("config.adv", "one_circle_record_band"), ("config.adv", "one_circle_left"),
         ("config.form", "circular_record_ranges"), ("config.form", "circular_range_fields_record"),
+        ("editorState.legend", "orderEdited"),
+        ("config.adv", "gc_content_style"), ("config.adv", "gc_content_negative_color"),
+        ("config.adv", "gc_content_baseline"), ("config.adv", "gc_skew_style"), ("config.adv", "gc_skew_baseline"),
     }
     assert {row.since for row in MODE_SCOPED_SETTINGS} == {46, 51}
     assert slice_containers(CURRENT_SESSION_VERSION) == SLICE_CONTAINERS
     for version in range(46, 51):
-        for container in ("config.form", "config.adv"):
+        for container in ("config.form", "config.adv", "editorState.legend"):
             assert slice_containers(version)[container] == SLICE_CONTAINERS[container] - {
                 path for domain, path in session_51_rows if domain == container
             }
@@ -110,7 +113,7 @@ def test_registry_rows_match_the_phase_e_registry_table() -> None:
     assert MODE_SCOPED_SETTINGS_REVISION == 5
     with (FIXTURES / "mode-scoped-settings-registry-v46.tsv").open(encoding="utf-8", newline="") as handle:
         table = list(csv.DictReader(handle, delimiter="\t"))
-    assert len(table) == 297
+    assert len(table) == 303
     rows = set()
     for row in table:
         if row["migrate"] == "-":
@@ -424,6 +427,8 @@ def test_session_46_reads_two_mode_slices_and_rejects_session_45(session_46: dic
          "modes.linear.config.form cannot contain figure_width"),
         (lambda s: s["modes"]["circular"]["config"]["form"].update(figure_height=None),
          "modes.circular.config.form cannot contain figure_height"),
+        (lambda s: s["modes"]["circular"].setdefault("editorState", {}).setdefault("legend", {}).update(orderEdited=True),
+         "modes.circular.editorState.legend cannot contain orderEdited"),
     ],
 )
 def test_session_46_rejects_draft_fields_outside_the_mode_slices(

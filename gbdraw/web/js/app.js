@@ -6,7 +6,6 @@ import {
   RecordDisplayControl,
   SpecificRuleRows,
   ActionMenu,
-  AutoValueField,
   ColorSwatch,
   ColorValueControl,
   DefaultColorScopeLine,
@@ -53,7 +52,7 @@ import { comparisonPairLabel } from './services/linear-comparisons.js';
 const { createApp } = window.Vue;
 
 const app = createApp({
-  components: { ActionMenu, ChoiceDialog, OperationError, SequenceReadLine, SpecificRuleRows, CircularMeasureInput, DepthTrackIndexInput, FileCard, RecordDisplayControl, AutoValueField, ColorSwatch, ColorValueControl, DefaultColorScopeLine, FileUploader, GbdrawLoader, HelpTip, LinearRecordNames, MarkupPreview, NoticeLines, PreviewZoomPercent, RecordName, RunBlockedReason, SettingNote, SettingsSectionIndex, SettingsSectionTitle },
+  components: { ActionMenu, ChoiceDialog, OperationError, SequenceReadLine, SpecificRuleRows, CircularMeasureInput, DepthTrackIndexInput, FileCard, RecordDisplayControl, ColorSwatch, ColorValueControl, DefaultColorScopeLine, FileUploader, GbdrawLoader, HelpTip, LinearRecordNames, MarkupPreview, NoticeLines, PreviewZoomPercent, RecordName, RunBlockedReason, SettingNote, SettingsSectionIndex, SettingsSectionTitle },
   methods: { chooseUiLanguage, formatFeatureLocation, settingApplicationHelp, settingApplicationSentence, translationFeedbackUrl },
   setup: createAppSetup
 });

@@ -167,7 +167,7 @@ def test_depth_track_values_refuse_non_ascii_text(
     assert get_args(["--gbk", "dummy.gb", option, "8", "auto"]).depth_track_tick_font_size == ["8", "auto"]
     with pytest.raises(SystemExit):
         get_args(["--gbk", "dummy.gb", option, text])
-    assert f"{option} values must be numbers or auto" in capsys.readouterr().err
+    assert f"{option} values must be finite numbers > 0 or auto" in capsys.readouterr().err
 
 
 def _outcome(read: Callable[[str], object], text: str) -> tuple[str, object]:
@@ -180,10 +180,9 @@ def _outcome(read: Callable[[str], object], text: str) -> tuple[str, object]:
 
 
 def _readers() -> dict[str, Callable[[str], object]]:
-    from gbdraw.analysis.depth_tracks import _expand_track_float_metadata
+    from gbdraw.analysis.depth_tracks import _expand_track_float_metadata, depth_track_number
     from gbdraw.annotations.io import _number
     from gbdraw.annotations.models import _finite
-    from gbdraw.api.record_planning import _optional_positive_float
     from gbdraw.cli_utils.common import parse_arrow_head_length_ratio_arg, parse_arrow_shaft_width_ratio_arg
     from gbdraw.config.models.canvas import _positive_finite_float
     from gbdraw.config.models.objects import (
@@ -197,7 +196,6 @@ def _readers() -> dict[str, Callable[[str], object]]:
         normalize_definition_line_font_size,
         normalize_definition_line_font_weight,
     )
-    from gbdraw.session_request_codec import _expanded_depth_numeric_metadata
     from gbdraw.tracks.scalars import ScalarSpec
     from gbdraw.web_support.feature_catalog import _integer_or_none
     from gbdraw.web_support.orthogroup_metadata import _float_value
@@ -213,9 +211,11 @@ def _readers() -> dict[str, Callable[[str], object]]:
         "definition line font size": normalize_definition_line_font_size,
         "definition line font weight": normalize_definition_line_font_weight,
         "font weight": _css_weight,
-        "depth track metadata": lambda text: _expand_track_float_metadata([text], track_count=1, field_name="f"),
-        "request depth metadata": lambda text: _expanded_depth_numeric_metadata([text], track_count=1, field_name="f"),
-        "depth track option": lambda text: _optional_positive_float(text, field_name="f"),
+        # The request encoder reads each per-track number here too (depth_track_inputs).
+        "depth track metadata": lambda text: _expand_track_float_metadata(
+            [text], track_count=1, field_name="depth_track_heights"
+        ),
+        "depth track option": lambda text: depth_track_number(text, field_name="depth_track_heights"),
         "annotation table number": lambda text: _number(text, row_number=1, column="c"),
         "annotation number": lambda text: _finite(text, "n"),
         "track slot scalar": ScalarSpec.parse,
@@ -258,7 +258,7 @@ def test_annotation_table_integer_coordinates_refuse_non_ascii_digits() -> None:
 
     assert _number(" +12 ", row_number=1, column="start", integer=True) == 12
     for text in ("١٢", "1_2", "1.0"):
-        with pytest.raises(ValidationError, match="expected a integer"):
+        with pytest.raises(ValidationError, match="expected an integer"):
             _number(text, row_number=1, column="start", integer=True)
 
 
@@ -365,8 +365,8 @@ def test_every_cli_float_option_refuses_non_finite_values(mode: str, capsys: pyt
         ("linear", ["--track_axis_gap=nan"], "track axis gap must be a non-negative number or 'auto'"),
         ("linear", ["--track_axis_gap=inf"], "track axis gap must be a non-negative number or 'auto'"),
         ("circular", ["--arrow_head_length_ratio=nan"], "arrow head length ratio must be 'auto'"),
-        ("circular", ["--depth_track_tick_font_size", "nan"], "values must be numbers or auto"),
-        ("linear", ["--depth_track_height", "inf"], "values must be numbers or auto"),
+        ("circular", ["--depth_track_tick_font_size", "nan"], "values must be finite numbers > 0 or auto"),
+        ("linear", ["--depth_track_height", "inf"], "values must be finite numbers > 0 or auto"),
         # A slot scalar read nan and failed later with an unrelated overlap error.
         ("circular", ["--circular_track_slot", "features:features@r=nan"], "must be a finite number"),
         ("circular", ["--circular_track_slot", "features:features@w=infpx"], "must be a finite number"),

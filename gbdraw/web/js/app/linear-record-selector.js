@@ -12,7 +12,9 @@ import { errorText } from '../utils/error-text.js';
 /** @import { SequenceRecord } from '../services/record-discovery.js' */
 /** @import { UserFacingError } from '../utils/error-normalization.js' */
 
-export const AUTOMATIC_RECORD_OPTION_LABEL = msg('Automatic (no explicit selector)');
+// The automatic option reads the short catalog word "Auto" in every language: a
+// select's shown option cannot wrap, and a longer text was cut in several languages.
+export const AUTOMATIC_RECORD_OPTION_LABEL = msg('Auto');
 export const RECORDS_LOADING_LABEL = msg('Loading records...');
 // OV-379: a File whose records no read has started for (a loaded Session
 // defers discovery) is not inspected; it is not loading.

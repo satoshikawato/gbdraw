@@ -1,10 +1,12 @@
 // @ts-check
 /** @import { DrawingState, WebState } from '../../state.js' */
 /** @import { LegendRow } from '../../services/drawing/paint.js' */
-import { legendEntryKey, replaceLegendRows } from '../../services/drawing/paint.js';
+import { legendEntryKey, orderLegendRows } from '../../services/drawing/paint.js';
+import { isLegendOrderEdited } from '../../services/legend-svg.js';
 // Sort and Move compute the requested row order, write it into the
-// drawing's Legend intent, and show it through the root's port once (R1, R3,
-// R13): the executor orders the displayed Result's rows.
+// drawing's Legend intent with whether it is the user's own order, and show
+// it through the root's port once (R1, R3, R13): the executor orders the
+// displayed Result's rows.
 /**
  * @typedef {object} LegendSortActionsOptions
  * @property {Pick<WebState, 'activeDrawing' | 'sessionOperationAvailability' | 'originalLegendOrder'>} state
@@ -16,15 +18,27 @@ export const createLegendSortActions = ({ state, showLegendStructure }) => {
   const { originalLegendOrder } = state;
 
   // Each row is moved as itself, never by its name: two rows may show one name.
-  /** @param {DrawingState} drawing @param {readonly LegendRow[]} ordered The listed rows in their new order. */
-  const applyLegendEntryOrder = (drawing, ordered) => {
+  // The act records whether the order is the user's own even when the rows
+  // keep their places (Default order on a list in the default order).
+  /**
+   * @param {DrawingState} drawing
+   * @param {readonly LegendRow[]} ordered The listed rows in their new order.
+   * @param {boolean} edited Whether the order is the user's own (Move, Sort), not the default order.
+   */
+  const applyLegendEntryOrder = (drawing, ordered, edited) => {
     const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
     const entries = drawing.legendEntries.value;
-    if (ordered.every((entry, index) => entry === entries[index])) return;
-    replaceLegendRows(drawing.slices.paint, ordered);
+    const unchanged = ordered.every((entry, index) => entry === entries[index]);
+    if (unchanged && drawing.legendOrderEdited.value === edited) return;
+    orderLegendRows(drawing.slices.paint, unchanged ? null : ordered, edited);
     showLegendStructure();
   };
+  // Move and Sort: an order equal to the default order (a row moved back) is no edit.
+  /** @param {DrawingState} drawing @param {readonly LegendRow[]} ordered */
+  const applyUserOrder = (drawing, ordered) => applyLegendEntryOrder(
+    drawing, ordered, isLegendOrderEdited(ordered, originalLegendOrder.value)
+  );
 
   /** @param {DrawingState} drawing @returns {LegendRow[]} */
   const listedRows = (drawing) => drawing.legendEntries.value.filter((entry) => entry.caption);
@@ -40,7 +54,7 @@ export const createLegendSortActions = ({ state, showLegendStructure }) => {
     if (from === to || from < 0 || to < 0 || from >= current.length || to >= current.length) return;
     const next = [...current];
     next.splice(to, 0, ...next.splice(from, 1));
-    applyLegendEntryOrder(drawing, next);
+    applyUserOrder(drawing, next);
   };
 
   /** @param {LegendRow[]} rows @param {(left: LegendRow, right: LegendRow) => number} compare */
@@ -55,7 +69,7 @@ export const createLegendSortActions = ({ state, showLegendStructure }) => {
     const current = listedRows(drawing);
     if (current.length < 2) return;
     const sign = direction === 'asc' ? 1 : -1;
-    applyLegendEntryOrder(drawing, stableSorted(current, (left, right) => (
+    applyUserOrder(drawing, stableSorted(current, (left, right) => (
       sign * String(left.caption).localeCompare(String(right.caption), undefined, { sensitivity: 'base' })
     )));
   };
@@ -76,7 +90,7 @@ export const createLegendSortActions = ({ state, showLegendStructure }) => {
       if (leftRank !== -1) return -1;
       if (rightRank !== -1) return 1;
       return String(left.caption).localeCompare(String(right.caption), undefined, { sensitivity: 'base' });
-    }));
+    }), false);
   };
 
   return {

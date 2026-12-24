@@ -16,6 +16,8 @@ module.exports = defineConfig({
   testDir: resolve(__dirname, 'tests', 'web'),
   outputDir: resolve(__dirname, 'test-results'),
   testMatch: /.*\.playwright\.spec\.js/,
+  // Places the files kept in GitHub Releases (tools/test_data.py) before any spec reads them.
+  globalSetup: resolve(__dirname, 'tests', 'web', 'playwright', 'fetch-release-files.cjs'),
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,

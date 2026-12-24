@@ -42,6 +42,7 @@ import { catalogNameIndex } from '../services/feature-catalog.js';
 import { labelCapacityNoticeText, labelFitNoticeText } from '../services/label-fit.js';
 import { prefetchPyodideBootAssets } from '../services/pyodide-assets.js';
 import { PNG_DPI_CHOICES } from '../services/session-active-config-contract.js';
+import { committedResourceReadNameMap } from '../services/loaded-resource-names.js';
 import { createSettingsPaneController } from './settings-pane.js';
 import {
   createLinearComparisonFocus, createLinearComparisonTimeline, createLinearComparisonView, createLinearLayoutReaders,
@@ -83,6 +84,8 @@ import { createRegionSelect } from './region-select.js';
 import { readRegionAxisRecords, shownAxisRecords as shownAxisRecordsOf } from '../services/region-axis.js';
 import { requestRecordSpanSequences } from '../services/record-span-sequences.js';
 import { catalogSequenceHelpers, createCatalogSequences } from '../services/catalog-sequences.js';
+import { comparisonWarningText } from '../services/comparison-warnings.js';
+import { annotationWarningText } from '../services/annotation-warnings.js';
 import { createSequenceReads } from './sequence-reads.js';
 import { downloadTextFile } from '../services/text-download.js';
 import {
@@ -160,7 +163,7 @@ import {
   resolveLinearRecordEffectiveSubtitle,
   losatGencodeProblem
 } from '../services/linear-sources.js';
-import { LOSAT_GENETIC_CODE_TEXT } from '../contracts/schema.generated.js';
+import { LOSAT_GENETIC_CODE_TEXT, SERIES_BASELINE_BOUNDS } from '../contracts/schema.generated.js';
 import { captureSvgExport, serializeCleanSvg } from '../services/svg-serialization.js';
 import { copyPendingTextToClipboard, copyTextToClipboard } from '../utils/clipboard.js';
 import { toRaw } from '../utils/vue-raw.js';
@@ -200,7 +203,7 @@ import {
   activeDepthTrackCount, circularDepthRepresentatives, circularDepthRows, circularDepthSources, createDepthFiles,
   createDepthSeriesEdits, createDepthTrackPanels, depthTrackCountLabel, ensureDepthTrackConfigCount, getLinearDepthFile,
   hasLinearDepthFiles, linearDepthLogicalWidth, linearDepthRows, linearDepthSources, normalizeDepthSlotTrackIndex,
-  refreshDepthTrackLabelsAfterRemoval, syncDepthTrackSlotLabelsForTrack
+  refreshDepthTrackLabelsAfterRemoval, seriesBaselineFromControl, syncDepthTrackSlotLabelsForTrack
 } from './depth-tracks.js';
 import { createLinearRecordLabels, definitionLineStyleRows } from './linear-record-labels.js';
 import {
@@ -487,9 +490,10 @@ const planLinearUnits = (payload) => runDiagramHelperOperation(DIAGRAM_HELPER_OP
  * @param {GenomeScaleRequest & { readOfDrawing: ArtifactSlotStore['readOfDrawing'] }} request
  */
 const planDraftGenomeScales = async (drawing, { program, ...facts }) => {
-  const { envelope: { renderRequest, resources } } = await projectDraftRequest(state, drawing, { ...facts, planLinearUnits });
+  const { envelope } = await projectDraftRequest(state, drawing, { ...facts, planLinearUnits });
   return (await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.PLAN_GENOME_SCALES, {
-    canonicalRequest: renderRequest, resources: /** @type {GenerationPayload['resources']} */ (resources), program
+    canonicalRequest: envelope.renderRequest, resources: /** @type {GenerationPayload['resources']} */ (envelope.resources),
+    resourceNames: committedResourceReadNameMap(envelope), program
   })).result;
 };
 /**
@@ -532,14 +536,25 @@ const readShownRecordSpans = (spans) => requestRecordSpanSequences(
   (payload) => runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.READ_RECORD_SPAN_SEQUENCES, { ...payload,
     resources: /** @type {GenerationPayload['resources']} */ (payload.resources) })
 );
-/** A rule synthesis helper of the diagram Worker: the `result` it answers for one `request`. @param {string} operation */
-const ruleSynthesisHelper = (operation) => async (/** @type {object} */ request) => (await runDiagramHelperOperation(operation, { request })).result;
+// Python's rule evaluation (R7) over the rows of the committed request: the rule preparation's and the Label TSV
+// import's. The committed Session's resource table holds the descriptors its writer wrote. Without a request nothing
+// is staged: the rows are the Result's stored rows, sent as they are, or none.
+/** @type {RulePreparationOptions['evaluate']} */
+const evaluateCatalogRules = async (payload, options) => (
+  await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES, payload.canonicalRequest === null
+    ? payload : { ...payload, resources: /** @type {GenerationPayload['resources']} */ (payload.resources) }, options)).result;
+/** @type {RulePreparationOptions['synthesize']} The rules of a color edit, written by Python over the same rows. */
+const synthesizeColorRules = async (payload) => (
+  await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.SYNTHESIZE_COLOR_RULES, payload.canonicalRequest === null
+    ? payload : { ...payload, resources: /** @type {GenerationPayload['resources']} */ (payload.resources) })).result;
 // The sequences the catalog does not store, read by Python from the committed request the shown Result was made from
 // (D5): the Sequence tab, member Copy and Download, the sequence fields of Feature search, the match popup's Copy and
 // FASTA, and Interactive SVG export. The one door keeps each reply while the same Result is shown.
 /** @type {Parameters<typeof catalogSequenceHelpers>[0]} */
 const runCatalogSequenceHelper = (operation, payload) => runDiagramHelperOperation(operation, { ...payload, resources: /** @type {GenerationPayload['resources']} */ (payload.resources) });
-const catalogSequences = createCatalogSequences({ getCommittedSession: getCommittedCanonicalSession, helpers: catalogSequenceHelpers(runCatalogSequenceHelper, DIAGRAM_HELPER_OPERATIONS) });
+const catalogSequences = createCatalogSequences({ getCommittedSession: getCommittedCanonicalSession,
+  helpers: catalogSequenceHelpers(runCatalogSequenceHelper, DIAGRAM_HELPER_OPERATIONS),
+  resourceNamesOf: committedResourceReadNameMap });
 const sequenceReads = createSequenceReads({ readFeatures: catalogSequences.readFeatures, readSpans: catalogSequences.readSpans,
   copyPending: copyPendingTextToClipboard, downloadText: downloadTextFile, isShown: (popup) => state.clickedFeature.value === popup });
 // The annotation sets of the committed request the shown Result was made from (Sequence search names a new set apart).
@@ -724,7 +739,8 @@ export const createAppSetup = () => {
     featureEditorStatus,
     featureEditorStatusText,
     featureExtractionPending,
-    featureRecordIds,
+    featureRecordNames,
+    featureRecordLabels,
     selectedFeatureRecordIdx,
     featurePanelTab,
     featureSearchInput,
@@ -855,7 +871,10 @@ export const createAppSetup = () => {
   // view: every "show this setting" path below ends in `revealSetting`, so a
   // setting of a section the icon rail does not show is docked first.
   const settingsPaneActions = createSettingsPaneController({ state });
-  const { shownLinearRecordRowFor, linearLayoutTokens, linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide } = createLinearLayoutReaders({
+  const {
+    shownLinearRecordRowFor, linearLayoutTokens, linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide,
+    resultRecordNumber
+  } = createLinearLayoutReaders({
     state, shownDrawingOfMode, losatCacheInfo
   });
 
@@ -1201,16 +1220,13 @@ export const createAppSetup = () => {
   const { ruleMatchingPending } = state;
   // An edit's rule preparation: Save and Load wait for it, not for a popup's (OV-377).
   const ruleMatchingBlocking = ref(false);
-  // Python's rule evaluation (R7): the rule preparation's, and the Label TSV
-  // import's own stateless one (`evaluateLabelRules`).
-  /** @type {RulePreparationOptions['evaluate']} */
-  const evaluateRules = async (payload, options) => (await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES, payload, options)).result;
   const rulePreparation = createRulePreparation({
     state,
     pending: ruleMatchingPending,
     blocking: ruleMatchingBlocking,
-    evaluate: evaluateRules,
-    synthesize: ruleSynthesisHelper(DIAGRAM_HELPER_OPERATIONS.SYNTHESIZE_COLOR_RULES), synthesisQualifiers: ruleSynthesisHelper(DIAGRAM_HELPER_OPERATIONS.SYNTHESIS_QUALIFIERS),
+    evaluate: evaluateCatalogRules,
+    committedRequest: getCommittedCanonicalSession,
+    synthesize: synthesizeColorRules,
     visibilityRules: () => requestFeatureVisibilityRules(state.activeDrawing().featureVisibilityManualRules)
   });
   specificRuleRestorePorts.retainRulesForRestore = rulePreparation.retain;
@@ -1368,7 +1384,6 @@ export const createAppSetup = () => {
     state,
     previewPopupsHeld, shownAxisRecords,
     rulePreparation,
-    evaluateLabelRules: evaluateRules,
     runUndoable: history.runUndoable,
     runUndoableCheckpoint: history.runUndoableCheckpoint,
     closeAfterDialogChoice: dialogChoice.closeAfterChoice,
@@ -1376,9 +1391,8 @@ export const createAppSetup = () => {
     readDrawnTracks,
     getCommittedSession: getCommittedCanonicalSession,
     readResourceRecordCount: readCommittedResourceRecordCount,
-    readFeatureOverrideTable: (payload) => runDiagramHelperOperation(
-      DIAGRAM_HELPER_OPERATIONS.READ_FEATURE_OVERRIDE_TABLE, payload
-    ),
+    readFeatureOverrideTable: (payload) => runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.READ_FEATURE_OVERRIDE_TABLE,
+      { ...payload, resources: /** @type {GenerationPayload['resources']} */ (payload.resources) }),
     isCurrentFeature: isCurrentResultFeature,
     isPatternEditAvailable: () => !sessionImportPending.value,
     nextTick,
@@ -1444,7 +1458,7 @@ export const createAppSetup = () => {
       }));
     },
     openFeatureEditorForFeature: featureActions.openFeatureEditorForFeature, readFeatureSequences: catalogSequences.readFeatures,
-    focusSearchQuery: () => /** @type {HTMLElement | null} */ (document.querySelector('.preview-feature-search .gfs-query'))?.focus(),
+    focusSearchQuery: () => /** @type {HTMLElement | null} */ (document.querySelector('[data-preview-search-query]'))?.focus(),
     focusSearchToggle: () => /** @type {HTMLElement | null} */ (document.querySelector('[data-preview-search-toggle]'))?.focus()
   });
 
@@ -1613,10 +1627,10 @@ export const createAppSetup = () => {
   });
   // The Show Depth, and Linear Show GC Content and Show GC Skew, checkboxes:
   // the drawn tracks and their Legend rows leave and return together through
-  // the Legend port (OV-1198, OV-1215, R10).
+  // the Legend port (OV-1198, OV-1215, R10). Show Depth is off on one circle, which draws no Depth track.
   /** @param {'show_depth' | 'show_gc' | 'show_skew'} key @param {unknown} checked */
   const setTrackShown = (key, checked) => {
-    const sessionBusy = sessionOperationAvailability();
+    const sessionBusy = sessionOperationAvailability() || (key === 'show_depth' ? oneCircleShowRefusal('depth') : null);
     if (sessionBusy) return sessionBusy;
     const drawing = state.activeDrawing();
     const shown = Boolean(checked);
@@ -1628,7 +1642,8 @@ export const createAppSetup = () => {
   };
   const {
     linearRegionNote, linearCardWindowView, linearLayoutCellRows, linearUnitPlacesOf, linearCardRecord, circularRegionNote, circularWindowRows, shownInputSummary,
-    drawnLinearRecordLengths, committedLinearRecordsOf, awaitLinearRecordDiscovery, decorationsMoved, canvasPadded, shownCommittedRequest, shownRecordIds, shownLinearWrapLeaf, shownLinearWrapReading
+    drawnLinearRecordLengths, committedLinearRecordsOf, awaitLinearRecordDiscovery, decorationsMoved, canvasPadded, shownCommittedRequest, shownRecordIds, shownLinearWrapLeaf, shownLinearWrapReading,
+    oneCircleAddRefusal, oneCircleShowRefusal, oneCircleOmitted
   } = createShownDrawingReaders({
     state, shownDrawingOfMode, linearRecordsFor: linearRecordSelector.recordsFor,
     linearRecordStatusFor: linearRecordSelector.statusFor, refreshLinearRecords: linearRecordSelector.refresh,
@@ -1652,12 +1667,12 @@ export const createAppSetup = () => {
     hasCircularDepthFiles, canShowDepthTrack, circularDepthTrackRows, linearDepthTrackRows, linearSourceDepthRows,
     linearSourceDepthSummary, depthTrackRows, linearDepthTrackCoverageLabel, linearDepthTrackIndexOptions,
     getDepthTrackLabel, depthSeriesDefaultName, depthSeriesName, getDepthTrackColor, getDepthTrackLegendLabelForSlot,
-    getCircularDepthFile
+    getCircularDepthFile, depthSeriesChoices, depthSeriesMenuValue
   } = createDepthTrackPanels({ state, shownDrawingOfMode });
   const enabledOptionClass = 'text-slate-700 cursor-pointer';
   const disabledOptionClass = 'text-slate-400 cursor-not-allowed opacity-60';
   const depthToggleOptionClass = computed(() => (
-    canShowDepthTrack.value
+    canShowDepthTrack.value && !oneCircleShowRefusal('depth')
       ? enabledOptionClass
       : disabledOptionClass
   ));
@@ -1712,7 +1727,7 @@ export const createAppSetup = () => {
     none: t('None')
   })[String(position || '').trim().toLowerCase()] || t('None');
   const {
-    setDepthTrackColor, setDepthTrackLabel, setDepthTrackLegendLabelForSlot, syncDepthTrackSlotLabel
+    setDepthTrackColor, setDepthTrackLabel, setDepthSeriesSetting, setDepthTrackLegendLabelForSlot, syncDepthTrackSlotLabel
   } = createDepthSeriesEdits({
     state, mode, sessionOperationAvailability, retireLegendStylesOfUnnamedCaptions
   });
@@ -2062,7 +2077,7 @@ export const createAppSetup = () => {
     if (undrawn && !direction) return;
     if (!stepRefitsDrawnLegend(changes, direction, {
       legendEntries: drawing.legendEntries.value, deletedLegendEntries: drawing.deletedLegendEntries.value,
-      dormantLegendEntries: drawing.dormantLegendEntries.value,
+      dormantLegendEntries: drawing.dormantLegendEntries.value, legendOrderEdited: drawing.legendOrderEdited.value,
       rules: drawing.manualSpecificRules, canvasPadding: drawing.canvasPadding, originalLegendOrder: originalLegendOrder.value,
       // The rows the request names (`requestLegendEditLeaves`): those Python drew in every Result of the drawing.
       pythonRowKeys: pythonLegendRowKeys(originalLegendOrder.value, results.value)
@@ -2792,8 +2807,8 @@ export const createAppSetup = () => {
     LEGEND_FILL_DOMAINS, STROKE_DOMAINS, addFeatureVisibilityRule, moveFeatureVisibilityRuleDown, moveFeatureVisibilityRuleUp,
     removeFeatureVisibilityRule, setFeatureVisibilityRuleField, setFeatureVisibility, updateClickedFeatureVisibility,
     handleFeatureVisibilityScopeChoice, requestFeatureColorChange, setFeatureColorValue, updateClickedFeatureColor,
-    updateLegendEntryColor, legendRowHasRules, setLegendRowDefaultColor: featureActions.setLegendRowDefaultColor,
-    preparedLegendRowDefaultColorType: featureActions.preparedLegendRowDefaultColorType, setLegendEntryStrokeColorValue,
+    updateLegendEntryColor, legendRowHasRules, setLegendRowColor: featureActions.setLegendRowColor,
+    preparedLegendRowDefaultColorTypes: featureActions.preparedLegendRowDefaultColorTypes, setLegendEntryStrokeColorValue,
     cancelFeatureStyleScope, handleColorScopeChoice, handleFeatureStyleScopeChoice
   });
   const {
@@ -3126,7 +3141,7 @@ export const createAppSetup = () => {
   });
 
   const {
-    normalizeSessionTitle, errorDisplay, sessionSaveNeedsGenerate, reloadAfterOperationError, sessionTitleLabel
+    normalizeSessionTitle, errorDisplay, sessionSaveNeedsGenerate, reloadAfterOperationError, sessionTitleShown
   } = createSessionStatus({ state });
   const { canUseLinearRulerOnAxis, canUseCircularScaleStyling } = createScaleStyleAvailability({
     state, circularTrackSlotEffectiveEnabled: circularTrackSlotEditor.circularTrackSlotEffectiveEnabled
@@ -3256,9 +3271,9 @@ export const createAppSetup = () => {
   };
 
   const {
-    getCircularRecordOrderLabel, circularRecordDiscoveryState, circularRecordInspectionEnabled, inspectCircularSourceRecords,
-    circularDrawnRecordCount, circularRecordPresentationOptions, circularRecordPresentationError, circularOwnRecordBlock,
-    circularSingleRecordPresentationEnabled, circularRecordLayout
+    getCircularRecordOrderLabel, shownResultRecordLabel, circularRecordDiscoveryState, circularRecordInspectionEnabled,
+    inspectCircularSourceRecords, circularDrawnRecordCount, circularRecordPresentationOptions, circularRecordPresentationError,
+    circularOwnRecordBlock, circularSingleRecordPresentationEnabled, circularRecordLayout
   } = createCircularRecordPresentation({
     state, mode, semanticMutationAvailable, sessionOperationAvailability, shownDrawingOfMode, refreshCircularRecordOrder, shownRecordIds
   });
@@ -3275,8 +3290,7 @@ export const createAppSetup = () => {
     readLegendRowRules: (entry) => legendRowRules(legendEntryKey(entry), displayedLegendRowContext(state, state.activeDrawing())),
     countLegendCaptionFeatures: featureActions.countLegendCaptionFeatures,
     readLegendTrackKind: (entry) => displayedTrackLegendRows(state.activeDrawing()).get(legendEntryKey(entry))?.kind ?? null,
-    readLegendRowDefaultColorType: (entry) => featureActions.legendRowDefaultColorType(legendEntryKey(entry)),
-    readUserDefaultColor: (type) => resultsManager.readUserDefaultColor(state.activeDrawing(), type),
+    readLegendRowDefaultColorChanges: (entry) => featureActions.legendRowDefaultColorChanges(legendEntryKey(entry)),
     getCommittedRequest: getCommittedCanonicalRenderRequest,
     readAlignmentInspector: () => similarityAlignmentActions.activePlanInspector.value,
     readCommittedRecordRows: recordDisplayControls.committedRecordRows,
@@ -3481,7 +3495,7 @@ export const createAppSetup = () => {
     clearAlignmentForMutation: similarityAlignmentActions.clearForMutation
   });
 
-  const { labelSettingsShown, drawingMember, defaultColorGroups } = createShownDrawingMembers({
+  const { labelSettingsShown, drawingMember, defaultColorGroups, gcContentNegativeColorValue } = createShownDrawingMembers({
     state, linearComparisonGlobalAction, userDefaultColorRows: resultsManager.userDefaultColorRows
   });
 
@@ -3599,6 +3613,7 @@ export const createAppSetup = () => {
     hostedBuild: readHostedBuild(document),
     fontSettings,
     defaultColorGroups,
+    gcContentNegativeColorValue,
     recordDisplayControls,
     featureRecordRotationDraft: featureRecordRotation.draft,
     recordActionsExpanded,
@@ -3633,6 +3648,9 @@ export const createAppSetup = () => {
     labelFitNoticeText,
     labelFitNotice,
     shownInputSummary,
+    oneCircleAddRefusal,
+    oneCircleShowRefusal,
+    oneCircleOmitted,
     shownInputSummaryStale,
     openLabelFitNotice,
     sessionSaveAvailable,
@@ -3664,7 +3682,7 @@ export const createAppSetup = () => {
     retrySpecificRuleFailure: featureActions.retrySpecificRuleFailure,
     editSpecificRuleFailure: featureActions.editSpecificRuleFailure,
     sessionTitle,
-    sessionTitleLabel,
+    sessionTitleShown,
     results,
     // The Results with the displayed Result's edits written (R1); the test hooks read them.
     currentResults: previewRuntime.currentResults,
@@ -3726,6 +3744,7 @@ export const createAppSetup = () => {
     annotationSets: drawingMember('annotationSets'),
     selectedAnnotation,
     ...featureDensityTrackEditor,
+    annotationAddRefusal: annotationEditor.addRefusal,
     addAnnotationSet: annotationEditor.addAnnotationSet,
     renameAnnotationSet: annotationEditor.renameAnnotationSet,
     duplicateAnnotationSet: annotationEditor.duplicateAnnotationSet,
@@ -3776,6 +3795,9 @@ export const createAppSetup = () => {
     setDepthTrackLabel,
     getDepthTrackColor,
     setDepthTrackColor,
+    depthSeriesChoices,
+    depthSeriesMenuValue,
+    setDepthSeriesSetting,
     getDepthTrackLegendLabelForSlot,
     setDepthTrackLegendLabelForSlot,
     syncDepthTrackSlotLabel,
@@ -3817,7 +3839,8 @@ export const createAppSetup = () => {
     linearComparisonTimeline,
     linearComparisonRecordLabel,
     linearComparisonRecordName,
-    linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide,
+    linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide, resultRecordNumber, shownResultRecordLabel,
+    comparisonWarningText, annotationWarningText,
     linearLayoutTokens,
     syncLinearRecordLayout,
     setLinearRecordLayoutEnabled,
@@ -3896,11 +3919,12 @@ export const createAppSetup = () => {
       const drawing = state.activeDrawing();
       drawing.adv.identity_scale = identityScaleWithEnd(drawing.adv.identity_scale, end, text);
     },
+    seriesBaselineFromControl,
+    SERIES_BASELINE_BOUNDS,
     comparisonHeightValidationError,
     optionalNumberInputValue,
     setOptionalNumberInputValue,
     autoValueText: autoValueDisplay.autoValueText,
-    autoValueVisible: autoValueDisplay.autoValueVisible,
     canUseLinearRulerOnAxis,
     ...linearWrapField,
     ...figureSizeField,
@@ -3919,6 +3943,7 @@ export const createAppSetup = () => {
     circularDrawingDinucleotide: circularTrackSlotEditor.circularDrawingDinucleotide,
     updateCircularTrackSlotMeasure: circularTrackSlotEditor.updateCircularTrackSlotMeasure,
     updateCircularTrackSlotGap: circularTrackSlotEditor.updateCircularTrackSlotGap,
+    circularTrackRowGroupEvent: circularTrackSlotEditor.circularTrackRowGroupEvent,
     circularTrackRendererLabel: circularTrackSlotEditor.circularTrackRendererLabel,
     resetCircularTrackSlotsFromSimpleControls: circularTrackSlotEditor.resetCircularTrackSlotsFromSimpleControls,
     resetCircularTrackSlotsToPreset: circularTrackSlotEditor.resetCircularTrackSlotsToPreset,
@@ -3974,6 +3999,7 @@ export const createAppSetup = () => {
     circularTrackSlotHasSkewColorOverride: circularTrackSlotEditor.circularTrackSlotHasSkewColorOverride,
     circularTrackSlotSkewColorValue: circularTrackSlotEditor.circularTrackSlotSkewColorValue,
     circularTrackSlotGeometryAutoText: circularTrackSlotEditor.circularTrackSlotGeometryAutoText,
+    circularTrackSlotGeometryValueText: circularTrackSlotEditor.circularTrackSlotGeometryValueText,
     circularTrackSlotGeometryHasManual: circularTrackSlotEditor.circularTrackSlotGeometryHasManual,
     circularTrackSlotGeometryUnitSuffix: circularTrackSlotEditor.circularTrackSlotGeometryUnitSuffix,
     setCircularTrackSlotSkewColor: circularTrackSlotEditor.setCircularTrackSlotSkewColor,
@@ -4002,6 +4028,7 @@ export const createAppSetup = () => {
     canMoveLinearTrackSlotToAxis: linearTrackSlotEditor.canMoveLinearTrackSlotToAxis,
     updateLinearTrackSlotRenderer: linearTrackSlotEditor.updateLinearTrackSlotRenderer,
     updateLinearTrackSlotPlacement: linearTrackSlotEditor.updateLinearTrackSlotPlacement,
+    linearTrackRowGroupEvent: linearTrackSlotEditor.linearTrackRowGroupEvent,
     linearTrackSlotIssue: linearTrackSlotEditor.linearTrackSlotIssue,
     linearTrackGlobalIssues: linearTrackSlotEditor.linearTrackGlobalIssues,
     linearAnnotationAnchorOptions: linearTrackSlotEditor.linearAnnotationAnchorOptions,
@@ -4017,6 +4044,7 @@ export const createAppSetup = () => {
     setLinearOverlayAnnotationParam: linearTrackSlotEditor.setLinearOverlayAnnotationParam,
     linearTrackSlotHeightValue: linearTrackSlotEditor.linearTrackSlotHeightValue,
     linearTrackSlotGeometryAutoText: linearTrackSlotEditor.linearTrackSlotGeometryAutoText,
+    linearTrackSlotGeometryValueText: linearTrackSlotEditor.linearTrackSlotGeometryValueText,
     linearTrackSlotGeometryHasManual: linearTrackSlotEditor.linearTrackSlotGeometryHasManual,
     linearTrackSlotGeometryUnitSuffix: linearTrackSlotEditor.linearTrackSlotGeometryUnitSuffix,
     setLinearTrackSlotHeight: linearTrackSlotEditor.setLinearTrackSlotHeight,
@@ -4238,7 +4266,8 @@ export const createAppSetup = () => {
     featureEditorStatus,
     featureEditorStatusText,
     featureExtractionPending,
-    featureRecordIds,
+    featureRecordNames,
+    featureRecordLabels,
     selectedFeatureRecordIdx,
     featurePanelTab,
     featureSearchInput,

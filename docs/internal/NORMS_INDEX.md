@@ -135,6 +135,7 @@ Source: `tools/web-design-rule-guards.json`. A rule links to its heading.
 | [R9](../../gbdraw/web/CLAUDE.md#r9-one-reader-per-input-format) | `tools/twins.json` | `twins` | json-ids |
 | [R10](../../gbdraw/web/CLAUDE.md#r10-a-watcher-does-not-repair-state) | `tests/web/track-layout-transition.test.mjs` | `RECONCILE` | set |
 | [R10](../../gbdraw/web/CLAUDE.md#r10-a-watcher-does-not-repair-state) | `tests/web/track-layout-transition.test.mjs` | `WRITERS` | writer-map |
+| [R10](../../gbdraw/web/CLAUDE.md#r10-a-watcher-does-not-repair-state) | `tests/web/track-layout-transition.test.mjs` | `PENDING_WRITERS` | set |
 | [R10](../../gbdraw/web/CLAUDE.md#r10-a-watcher-does-not-repair-state) | `tests/web/feature-visibility-rule-writers.test.mjs` | `RULE_WRITERS` | set-map |
 | [R13](../../gbdraw/web/CLAUDE.md#r13-owner-layering-and-ports) | `tests/web/owner-graph-baseline.test.mjs` | `OWNER_GRAPH_BASELINE` | count-map |
 | [R13](../../gbdraw/web/CLAUDE.md#r13-owner-layering-and-ports) | `tests/web/owner-graph-baseline.test.mjs` | `PROJECTION_SHAPE_BASELINE` | count-map |
@@ -237,7 +238,7 @@ under "Cited ids without a record".
   - `tests/web/run-analysis-simple-path.test.mjs`
   - `tests/web/run-info.test.mjs`
 
-- [PD-OI-019](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-019-fresh-web-multi-record-layout-defaults): Fresh Web multi-record layout defaults. ACCEPTED, concern `diagram-generation.web-multi-record-layout-defaults`, scenario revision 2, supersedes scenario revision 1.
+- [PD-OI-019](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-019-fresh-web-multi-record-layout-defaults): Fresh Web multi-record layout defaults. ACCEPTED, concern `diagram-generation.web-multi-record-layout-defaults`, scenario revision 3, supersedes scenario revision 2.
   - `tests/web/live-setting-application.test.mjs`
   - `tests/web/one-circle-layout.test.mjs`
   - `tests/web/session-cli-compatibility.test.mjs`
@@ -427,16 +428,18 @@ under "Cited ids without a record".
   - `tests/web/history-generated-authority.playwright.spec.js`
   - `tests/web/preview-bind-coalescing.playwright.spec.js`
 
-- [PD-OI-061](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-061-legend-rename-collisions-for-every-entry): Legend rename collisions for every entry. ACCEPTED, concern `web.legend.rename-collision`, scenario revision 5, supersedes scenario revision 4.
+- [PD-OI-061](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-061-legend-rename-collisions-for-every-entry): Legend rename collisions for every entry. ACCEPTED, concern `web.legend.rename-collision`, scenario revision 6, supersedes scenario revision 5.
   - `tests/web/color-captions.playwright.spec.js`
   - `tests/web/feature-color-actions.test.mjs`
   - `tests/web/feature-identity-overrides.playwright.spec.js`
   - `tests/web/legend-row-names.test.mjs`
+  - `tests/web/legend-sync.test.mjs`
   - `tests/web/legend-zero-shift.playwright.spec.js`
   - `tests/web/live-generate-parity-legend.playwright.spec.js`
   - `tests/web/mode-scoped-session.test.mjs`
   - `tests/web/preview-item-popup.test.mjs`
   - `tests/web/source-legend-reconciliation.playwright.spec.js`
+  - `tests/web/specific-color-actions.test.mjs`
   - `tests/web/svg-result-ingestion.test.mjs`
 
 - [PD-OI-062](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-062-batch-live-edits-projected-on-result-mount): Batch live edits projected on Result mount. ACCEPTED, concern `web.batch.live-edit-projection`, scenario revision 1.
@@ -460,6 +463,7 @@ under "Cited ids without a record".
 
 - [PD-OI-066](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-066-live-edit-and-regeneration-parity): Live-edit and regeneration parity. ACCEPTED, concern `web.live-edit.regeneration-parity`, scenario revision 3, supersedes scenario revision 2.
   - `tests/web/candidate-render.test.mjs`
+  - `tests/web/color-captions.playwright.spec.js`
   - `tests/web/contracts/live-generate-parity-allowed.json`
   - `tests/web/feature-visibility-actions.test.mjs`
   - `tests/web/feature-visibility-rule-writers.test.mjs`
@@ -562,6 +566,7 @@ under "Cited ids without a record".
   - `tests/test_dinucleotide_domain.py`
 
 - [PD-OI-081](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-081-validated-font-sizes-and-stroke-widths): Validated font sizes and stroke widths. ACCEPTED, concern `options.nonnegative-style-values`, scenario revision 1.
+  - `tests/test_linear_annotation_tracks.py`
   - `tests/test_stored_font_size.py`
   - `tests/web/definition-line-style-state.test.mjs`
   - `tests/web/linear-typography.playwright.spec.js`
@@ -673,16 +678,20 @@ under "Cited ids without a record".
 - [PD-OI-094](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-094-linear-file-cards-fold-to-one-line): Linear File cards fold to one line. ACCEPTED, concern `web.linear.file-card-fold`, scenario revision 1.
 
 - [PD-OI-095](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-095-one-naming-rule-for-legend-rows-that-share-a-name): One naming rule for Legend rows that share a name. ACCEPTED, concern `legend.row-name-multiplicity`, scenario revision 1.
+  - `tests/fixtures/legend_generated_rows.json`
   - `tests/fixtures/legend_names.json`
+  - `tests/test_legend_row_facts.py`
   - `tests/test_legend_row_names.py`
+  - `tests/web/legend-feature-rows.test.mjs`
   - `tests/web/legend-row-names.test.mjs`
+  - `tests/web/legend-sync.test.mjs`
   - `tests/web/live-generate-parity-legend.playwright.spec.js`
   - `tests/web/live-generate-parity-track-data.playwright.spec.js`
 
 - [PD-OI-096](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-096-legend-position-of-a-diagram-mode-at-load): Legend position of a diagram mode at Load. ACCEPTED, concern `web.legend.position-of-mode`, scenario revision 3, supersedes scenario revision 2.
   - `tests/web/legend-drawn-side.test.mjs`
 
-- [PD-OI-097](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-097-labels-that-do-not-fit): Labels that do not fit. ACCEPTED, concern `product.circular-outer-label-fit`, scenario revision 30, supersedes scenario revision 29.
+- [PD-OI-097](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-097-labels-that-do-not-fit): Labels that do not fit. ACCEPTED, concern `product.circular-outer-label-fit`, scenario revision 31, supersedes scenario revision 30.
   - `tests/test_annotation_lane_room.py`
   - `tests/test_circular_definition_over_track.py`
   - `tests/test_circular_label_capacity.py`
@@ -866,6 +875,7 @@ under "Cited ids without a record".
   - `tests/web/sequence-search-programs.test.mjs`
 
 - [PD-OI-117](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-117-sequence-search): Sequence search. ACCEPTED, concern `web.sequence-search`, scenario revision 1.
+  - `tests/test_linear_annotation_tracks.py`
   - `tests/test_sequence_search_hits.py`
   - `tests/web/helpers/live-setting-rows.mjs`
   - `tests/web/helpers/live-work-allowlist.mjs`
@@ -972,9 +982,25 @@ under "Cited ids without a record".
 - [PD-OI-2173](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2173-record-captions-that-would-overlap-in-a-linear-row): Record captions that would overlap in a Linear row. ACCEPTED, concern `diagram-generation.linear-row-record-captions`, scenario revision 1.
   - `tests/test_linear_row_record_captions.py`
 
+- [PD-OI-2189](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2189-feature-edits-move-to-the-same-feature-of-a-records-new-version): Feature edits move to the same feature of a record's new version. ACCEPTED, concern `web.feature-edits.record-version-continuation`, scenario revision 1.
+  - `tests/test_continued_feature_ids.py`
+  - `tests/web/record-identity-moves.test.mjs`
+  - `tests/web/replace-follows-record-id.playwright.spec.js`
+  - `tests/web/stored-record-id-places.test.mjs`
+
 - [PD-OI-2193](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2193-load-drops-a-session-27-50-circular-requests-linear-comparisons-with-one-dialog-line): Load drops a Session 27-50 Circular request's Linear comparisons with one dialog line. ACCEPTED, concern `web.session.legacy-circular-linear-comparisons`, scenario revision 1.
 
 - [PD-OI-2194](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2194-leave-out-a-feature-density-track-that-no-feature-matches): Leave out a feature density track that no feature matches. ACCEPTED, concern `diagram-generation.feature-density-empty-track`, scenario revision 1.
+
+- [PD-OI-2201](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2201-the-types-palette-color-is-a-value-of-the-color-column): The type's palette color is a value of the color column. ACCEPTED, concern `styles.specific-color-type-color-value`, scenario revision 1.
+  - `tests/web/linear-multi-record.playwright.spec.js`
+  - `tests/web/specific-color-actions.test.mjs`
+
+- [PD-OI-2203](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2203-use-custom-stack-rebuilds-a-track-stack-nobody-touched-a-loaded-one-included): Use custom stack rebuilds a track stack nobody touched, a loaded one included. ACCEPTED, concern `web.track-stack.rebuild-untouched-stack`, scenario revision 1.
+
+- [PD-OI-2242](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2242-order-and-orient-the-records-of-a-circular-figure-by-length-or-by-a-reference-genome-resolved-once): Order and orient the records of a Circular figure by length or by a reference genome, resolved once. ACCEPTED, concern `diagram-generation.circular-record-order`, scenario revision 1.
+
+- [PD-OI-2266](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2266-leave-out-the-legend-rows-of-a-gc-content-or-gc-skew-track-that-draws-nothing): Leave out the Legend rows of a GC content or GC skew track that draws nothing. ACCEPTED, concern `diagram-generation.gc-flat-track-legend`, scenario revision 1.
 
 ### Cited ids without a record
 

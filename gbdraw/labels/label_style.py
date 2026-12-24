@@ -35,6 +35,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Final, Literal, TypeAlias, cast, get_args
 
+from ..core.numeric import first_round_multiple
 from ..exceptions import ValidationError
 
 LabelStyleMode: TypeAlias = Literal["circular", "linear"]
@@ -147,13 +148,12 @@ def scale_label_stride(closest_gap_px: Callable[[int], float | None], font_size:
     every n-th tick keeps its label, or None when fewer than two labels remain."""
 
     min_gap_px = ROW_LABEL_GAP_EM * float(font_size)
-    scale = 1
-    while True:
-        for stride in (scale, 2 * scale, 5 * scale):
-            gap_px = closest_gap_px(stride)
-            if gap_px is None or gap_px >= min_gap_px:
-                return stride
-        scale *= 10
+
+    def fits(stride: int) -> bool:
+        gap_px = closest_gap_px(stride)
+        return gap_px is None or gap_px >= min_gap_px
+
+    return first_round_multiple(fits)
 
 
 def label_leader_width_px(label: Mapping[str, object]) -> float:

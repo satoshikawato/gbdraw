@@ -8,6 +8,7 @@ import { resolveDisambiguatedRecordSelection } from './record-options.js';
 import { plainTextLinearRecordLabel } from './linear-comparisons.js';
 import { LOSAT_GENETIC_CODES, LOSAT_GENETIC_CODE_TEXT } from '../contracts/schema.generated.js';
 import { diagnosticError } from '../utils/error-normalization.js';
+import { t } from '../utils/i18n.js';
 import { losatRecordGencode } from './drawing/inputs.js';
 
 // A ref's File is its `sourceId` (`sessionResourceSourceKey`): the views of one stored resource are one File, except
@@ -303,6 +304,11 @@ export const resolveLinearRecordEffectiveDefinition = (sequence, source = null) 
   return fileDef || String(sequence?.inferred_definition ?? '').trim();
 };
 
+// A record's label in panels and lists: its name, then its accession when it
+// has one; '' when it has neither, so each caller's translated fallback names it.
+/** @param {string} name @param {string} accession */
+export const recordNameLabel = (name, accession) => [name, accession].filter(Boolean).join(' · ');
+
 // How panels and lists name each record (OV-436): its drawn Definition as
 // plain text, else the Definition another record of its File draws, else its
 // accession or file name. A File that supplies several records adds each
@@ -323,10 +329,36 @@ export const linearRecordNames = (sequences) => {
       const definition = definitions[position] || fileDefinition;
       const name = definition || recordId || plain(sequence?.gb?.name || sequence?.gff?.name || sequence?.fasta?.name);
       const accession = source.records.length > 1 && recordId !== name ? recordId : '';
-      names.set(String(sequence?.uid ?? ''), { definition, name, accession, label: [name, accession].filter(Boolean).join(' · ') || 'Record' });
+      names.set(String(sequence?.uid ?? ''), { definition, name, accession, label: recordNameLabel(name, accession) });
     });
   });
   return names;
+};
+
+/**
+ * The name and accession of a record as <record-name> shows them (the name shrinks, the accession stays whole).
+ * @typedef {object} RecordNameParts
+ * @property {string} name
+ * @property {string} detail The accession, or ''.
+ */
+
+/**
+ * The name of one drawn record of a Linear card in panels and lists (`linearRecordNames`): the card's own name and
+ * accession, and for a record of a card that draws several records of its File (a request record `<card uid>:<k>`),
+ * the card's name with that record's ID as its accession, as the records of one File in several cards are named
+ * (OV-4400). A record drawn in several windows adds the window's number to the accession, so each window is named
+ * apart. null when no card has that uid.
+ * @param {ReturnType<typeof linearRecordNames>} names
+ * @param {string} cardUid The card that draws the record.
+ * @param {{ member: boolean, recordId: string, window: number | null }} record `member`: the card draws several
+ *   records and this is one; `window`: the window's number among the record's windows (`LinearUnitPlace`), or null.
+ * @returns {RecordNameParts | null}
+ */
+export const linearDrawnRecordName = (names, cardUid, { member, recordId, window }) => {
+  const entry = names.get(cardUid);
+  if (!entry) return null;
+  const accession = member ? (recordId === entry.name ? '' : recordId) : entry.accession;
+  return { name: entry.name, detail: recordNameLabel(accession, window === null ? '' : t('Window {n}', { n: window })) };
 };
 
 // The definition inferred from the record a row selects; an automatic selector

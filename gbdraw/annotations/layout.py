@@ -231,6 +231,17 @@ class LabelSizing:
     across_centre: LabelsAcrossCentre | None = None
 
 
+class RegionLabelShift(NamedTuple):
+    """A Linear region label drawn ``dy_px`` (slot-local y) away from its normal place beside its mark, past the
+    letters of another region label that take that place: the label placement proposes it, and the next assembly of
+    the figure draws the label there and makes room for it (``ResolvedAnnotationTrack.label_shifts``)."""
+
+    slot_id: str
+    record_index: int
+    annotation_id: str
+    dy_px: float
+
+
 @dataclass(frozen=True)
 class ResolvedAnnotationTrack:
     slot_id: str
@@ -266,6 +277,15 @@ class ResolvedAnnotationTrack:
     # where their text would put their mark (RGN-CUT-EMPTY-OMIT, OV-2805; ``layout_annotation_track``): their marks
     # stand where they stand without that text. The drawer counts them with the labels whose cut keeps no letter.
     without_letters: tuple[tuple[int, str], ...] = ()
+    # Linear: the labels drawn away from their normal places (``RegionLabelShift``); the drawer's label places and the
+    # label room a slot reserves read them (``label_shift``).
+    label_shifts: tuple[RegionLabelShift, ...] = ()
+
+    def label_shift(self, annotation: ResolvedRegionAnnotation) -> float:
+        """How far the annotation's label is drawn from its normal place (``label_shifts``; 0 for none)."""
+
+        key = (annotation.record_index, annotation.id)
+        return sum((shift.dy_px for shift in self.label_shifts if (shift.record_index, shift.annotation_id) == key), 0.0)
 
     def labels_without_room(self, record_index: int) -> int:
         """How many of the record's labels the track leaves out (``without_room``)."""
@@ -1405,6 +1425,7 @@ __all__ = [
     "LettersInLane",
     "MarkReachMeasure",
     "PlacedRegionAnnotation",
+    "RegionLabelShift",
     "ResolvedAnnotationTrack",
     "RoomBounds",
     "RoomStop",

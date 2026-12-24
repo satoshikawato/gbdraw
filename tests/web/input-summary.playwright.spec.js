@@ -1,7 +1,9 @@
 // The input summary (gbdraw/api/input_summary.py): a record with no feature to draw still draws, and the status
 // area shows the warning the command line prints; Run Info lists the summary lines. Python owns every word.
+const { execFile } = require('node:child_process');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
+const { promisify } = require('node:util');
 const { test, expect } = require('@playwright/test');
 const { evaluateWithRetainedPromise, generateAndWaitForResult, openApp } = require('./helpers/app-lifecycle.cjs');
 const { circularFileInput } = require('./helpers/circular-inputs.cjs');
@@ -28,9 +30,9 @@ test('a record with no feature to draw: the status area says so and Run Info lis
     const { drawnInputSummaries } = await import(new URL('js/services/input-summary.js', document.baseURI).href);
     const { state } = await import(new URL('js/state.js', document.baseURI).href);
     const repeated = { code: 'comparison_record_id_repeated', message: 'Comparison sequence file a.fna: record ID X names more than one record.' };
+    // The Result's own summary with one more warning: every field Python sent stays (a summary lists each as required).
     state.inputSummaries.value = state.inputSummaries.value.map((entry) => drawnInputSummaries([{
-      resultIndex: entry.resultIndex, resultName: entry.resultName, lines: entry.lines,
-      warnings: [...entry.warnings, repeated], records: entry.records, linearWrap: entry.linearWrap
+      ...entry, warnings: [...entry.warnings, repeated]
     }])[0]);
   });
   await expect(notice.locator('[data-input-warnings="left-out"] p')).toHaveText([
@@ -51,10 +53,7 @@ test('a record with no feature to draw: the status area says so and Run Info lis
       code: 'comparison_table_empty',
       message: `Comparison of record #1 NZ_CP065372.1 and record #${index + 2} C${index}.1 has no rows, so no match is drawn.`
     }));
-    state.inputSummaries.value = state.inputSummaries.value.map((entry) => drawnInputSummaries([{
-      resultIndex: entry.resultIndex, resultName: entry.resultName, lines: entry.lines,
-      warnings: pairs, records: entry.records, linearWrap: entry.linearWrap
-    }])[0]);
+    state.inputSummaries.value = state.inputSummaries.value.map((entry) => drawnInputSummaries([{ ...entry, warnings: pairs }])[0]);
   });
   const leftOut = notice.locator('[data-input-warnings="left-out"]');
   await expect(leftOut.locator('[data-input-warning]:visible')).toHaveCount(3);
@@ -95,13 +94,14 @@ test('a record with no feature to draw: the status area says so and Run Info lis
     state.comparisonWarnings.value = Array.from({ length: 6 }, (_, index) => ({
       code: 'comparison_record_id_unmatched', queryRecordIndex: index, subjectRecordIndex: index + 1,
       queryRecordId: `Q${index}`, subjectRecordId: `S${index}`, rowCount: 1, exampleIds: ['contig_A'],
-      message: `Comparison between query record #${index + 1} and subject record #${index + 2}: 1 row(s) use sequence IDs that match no displayed record.`,
+      message: `Comparison between query record #${index + 1} 'Q${index}' and subject record #${index + 2} 'S${index}': 1 row(s) use sequence IDs that match no displayed record ('contig_A'); these rows are drawn on the records assigned by position.`,
       resultIndex: 0, resultName: result.name
     }));
   });
   for (const [testId, count, first] of [
     ['annotation-resolution-notice', 12, 'regions/row-1 · record #1 (EMPTY001.1): no feature matches gene=MISSING'],
-    ['comparison-id-notice', 6, 'Comparison between query record #1 and subject record #2: 1 row(s) use sequence IDs that match no displayed record.']
+    // Only a Linear Result has comparison warnings: in this Circular drawing they name their records by ID (OV-4371).
+    ['comparison-id-notice', 6, "Comparison between query record 'Q0' and subject record 'S0': 1 row uses sequence IDs that match no displayed record ('contig_A'); this row is drawn on the records assigned by position."]
   ]) {
     const shown = page.getByTestId(testId);
     await expect(shown).toHaveAttribute('aria-atomic', 'true');
@@ -269,4 +269,39 @@ test('a batch Result switch shows each Result\'s own summary', async ({ page }) 
   expect(second.notice).toBeNull();
   expect(second.runInfo).toEqual([expect.stringMatching(/^Record VIS1\.1 \(batch\.gb\), record 2 of 2, 600 bp: drew 2 features/)]);
   expect(await select(0)).toEqual(first);
+});
+
+// The page names each file by the name the user chose, read from the request's own file names, the same rule the
+// command line's replay of a saved Session uses. A second Generate of the same bytes under another name reads its
+// records from the Worker's content-keyed caches, filled by the first Generate; its summary still names the file
+// of this Generate, and the replay of the Session saved after it prints the same lines.
+test('a second Generate of the same bytes under another name: the summary names the chosen file, as the CLI replay does', async ({ page }, testInfo) => {
+  test.setTimeout(600_000);
+  const records = [genbankRecord('VIS1', ['VA', 'VB'])];
+  await openRecords(page, genbankFile('first.gb', records));
+  await generateAndWaitForResult(page);
+  expect((await summaryShown(page)).runInfo).toEqual([expect.stringMatching(/^Record VIS1\.1 \(first\.gb\), record 1 of 1/)]);
+
+  // Replace the file with one of the same records: no question, the card takes the new name.
+  await circularFileInput(page, 'gb').setInputFiles(genbankFile('second.gb', records));
+  await expect.poll(() => page.locator('[data-circular-source-card] .file-card-chip').allTextContents()).toEqual(['second.gb']);
+  await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.circularRecordDiscoveryState.status),
+    { timeout: 60_000 }).toBe('ready');
+  await generateAndWaitForResult(page);
+  const second = await summaryShown(page);
+  expect(second.runInfo).toEqual([expect.stringMatching(/^Record VIS1\.1 \(second\.gb\), record 1 of 1/)]);
+
+  const download = page.waitForEvent('download', { timeout: 120_000 });
+  await evaluateWithRetainedPromise(page, async () => {
+    const app = window.__GBDRAW_APP__;
+    app.sessionTitle = 'chosen-names';
+    await app.saveSessionWithTitle();
+  });
+  const saved = testInfo.outputPath('chosen-names.gbdraw');
+  await (await download).saveAs(saved);
+  const { stderr } = await promisify(execFile)('python', [
+    '-m', 'gbdraw.cli', 'circular', '--session', saved, '-o', testInfo.outputPath('replayed'), '-f', 'svg'
+  ], { cwd: testInfo.outputDir, env: { ...process.env, PYTHONPATH: process.cwd() }, timeout: 300_000 });
+  const replayed = stderr.split('\n').filter((line) => line.startsWith('INFO: Record ')).map((line) => line.slice('INFO: '.length));
+  expect(replayed).toEqual(second.runInfo);
 });

@@ -387,7 +387,7 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     const accepted = helperPayloadKeys(operation);
     for (const key of stagedKeys) assert.ok(accepted?.includes(key), `${operation} accepts ${key}`);
   }
-  assert.equal(helperPayloadKeys(DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES)?.includes('stagedResources'), false);
+  assert.equal(helperPayloadKeys(DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT)?.includes('stagedResources'), false);
   assert.equal(helperPayloadKeys('notAHelper'), null);
   // Load of a Session 27-44: the one Worker call takes the document, whose
   // resources travel inside it, and the schema of the request the file
@@ -466,6 +466,7 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     // A booted runtime: the buffer reaches Pyodide once, at boot.
     replies.length = 0;
     const helperCalls = [];
+    const settleCalls = [];
     let interruptBuffer = null;
     let helperReply = () => 'null';
     let wrapperNotice = null;
@@ -491,6 +492,11 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
         get: (name) => ({
           call_web_json_helper: (name, ...args) => {
             helperCalls.push(name);
+            // Each heap settle, with the replies the Worker had posted before it.
+            if (name === 'settle_web_worker_heap') {
+              settleCalls.push(replies.map(({ type, requestId, ok }) => [type, requestId, ok]));
+              return 'null';
+            }
             return helperReply(name, ...args);
           },
           // CAPACITY-WARN: Python calls its notice argument (the one before the reply buffer
@@ -510,6 +516,11 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     await settle();
     assert.equal(replies.find(({ type }) => type === 'init')?.ok, true);
     assert.equal(interruptBuffer, booted);
+    // The heap settle (gbdraw/web_support/worker_heap.py) runs after the init reply, never inside the boot,
+    // so a memory snapshot of the booted runtime holds no frozen objects.
+    assert.equal(settleCalls.length, 1);
+    assert.ok(settleCalls[0].some(([type]) => type === 'init'));
+    assert.equal(helperCalls.at(-1), 'settle_web_worker_heap');
 
     // A run that is not canceled posts its result; a canceled one posts nothing.
     replies.length = 0;
@@ -519,6 +530,26 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     run(10);
     await settle();
     assert.deepEqual(replies.filter(({ type }) => type === 'run').map(({ requestId, ok }) => [requestId, ok]), [[10, true]]);
+    // After the run's reply is posted, the Worker settles the heap once, before any later message.
+    assert.equal(settleCalls.length, 2);
+    assert.ok(settleCalls[1].some(([type, requestId]) => type === 'run' && requestId === 10));
+    // A helper message settles once, after its whole reply; the part acknowledgements it waits for settle nothing.
+    replies.length = 0;
+    helperReply = () => JSON.stringify({ rows: Array.from({ length: 3000 }, (_, index) => `${index}`.padEnd(100, 'x')) });
+    self.onmessage({ data: { type: 'helper', requestId: 16, operation: 'checkExportLimit', payload: {} } });
+    await settle();
+    let acknowledgedParts = 0;
+    while (!replies.some(({ type, ok }) => type === 'helper' && ok === true)) {
+      assert.equal(replies.at(-1).status, 'part');
+      assert.equal(settleCalls.length, 2);
+      self.onmessage({ data: { type: 'auxiliary-ack', requestId: 16 } });
+      acknowledgedParts += 1;
+      await settle();
+    }
+    assert.ok(acknowledgedParts > 1);
+    assert.equal(settleCalls.length, 3);
+    assert.ok(settleCalls[2].some(([type, requestId, ok]) => type === 'helper' && requestId === 16 && ok === true));
+    helperReply = () => 'null';
     // A notice Python sends while it renders goes out as a progress message of that run, before its result.
     replies.length = 0;
     wrapperNotice = JSON.stringify({ recordId: 'NC_1', labelKind: 'circular_outer', labelCount: 195, fontSize: 14, capacityRatio: 1.4 });
@@ -565,6 +596,7 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     assert.deepEqual([failedRun.ok, failedRun.error.code, failedRun.error.stage], [false, 'UNKNOWN', 'result-admission']);
     wrapperReply = null;
     replies.length = 0;
+    const settlesBeforeCancel = settleCalls.length;
     run(11);
     booted[0] = 2;
     self.onmessage({ data: { type: 'cancel', id: 'cancel-run', through: 11 } });
@@ -573,18 +605,44 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     assert.deepEqual(replies.filter(({ type }) => type !== 'progress').map(({ type, id }) => [type, id]),
       [['cancel', 'cancel-run']]);
     assert.equal(booted[0], 0);
-    assert.equal(helperCalls.at(-1), 'clear_web_cancel');
+    // The canceled run's settle, then the drain; the Cancel itself settles nothing.
+    assert.equal(settleCalls.length, settlesBeforeCancel + 1);
+    assert.deepEqual(helperCalls.slice(-2), ['settle_web_worker_heap', 'clear_web_cancel']);
 
     // A bounded reply waiting for its part acknowledgement: the Cancel releases it, and the rest is dropped.
     replies.length = 0;
     helperReply = () => JSON.stringify({ rows: Array.from({ length: 3000 }, (_, index) => `${index}`.padEnd(100, 'x')) });
-    self.onmessage({ data: { type: 'helper', requestId: 12, operation: 'evaluateRules', payload: { rules: [] } } });
+    self.onmessage({ data: { type: 'helper', requestId: 12, operation: 'checkExportLimit', payload: {} } });
     await settle();
     assert.deepEqual(replies.map(({ type, status }) => [type, status]), [['helper', 'part']]);
     self.onmessage({ data: { type: 'cancel', id: 'cancel-helper', through: 12 } });
     await settle();
     assert.deepEqual(replies.map(({ type, status, id }) => [type, status, id]),
       [['helper', 'part', undefined], ['cancel', undefined, 'cancel-helper']]);
+
+    // A Result without its request: the rules go to Python over no rows, with nothing staged.
+    replies.length = 0;
+    let ruleArgs = null;
+    helperReply = (name, ...args) => {
+      if (name === 'evaluate_catalog_rules_json' || name === 'synthesize_catalog_color_rules_json') ruleArgs = args;
+      return '{"records":[]}';
+    };
+    self.onmessage({ data: { type: 'helper', requestId: 15, operation: 'evaluateCatalogRules', payload: {
+      canonicalRequest: null, rules: [{ feat: 'CDS', qual: 'product', val: 'x' }], kind: 'color'
+    } } });
+    await settle();
+    assert.deepEqual(replies.filter(({ type }) => type === 'helper').map(({ ok, error }) => [ok, error]), [[true, undefined]]);
+    assert.deepEqual([ruleArgs[0], ruleArgs[1], ruleArgs.at(-2), ruleArgs.at(-1)], ['null', '{}', 'null', '{}']);
+    // With its stored rows (F4): they go to Python as stored, before the identity map, and nothing is staged.
+    const storedRows = [{ recordKey: 'stored-row', biologicalFeatureId: '0', feature: { type: 'CDS' } }];
+    for (const [requestId, operation, rest] of [[16, 'evaluateCatalogRules', { rules: [], kind: 'visibility' }],
+      [17, 'synthesizeColorRules', { edit: { scope: 'group' } }]]) {
+      ruleArgs = null;
+      self.onmessage({ data: { type: 'helper', requestId, operation, payload: { canonicalRequest: null, storedRows, ...rest } } });
+      await settle();
+      assert.deepEqual([ruleArgs[0], ruleArgs[1], ruleArgs.at(-2), ruleArgs.at(-1)],
+        ['null', '{}', JSON.stringify(storedRows), '{}'], operation);
+    }
   } finally {
     globalThis.fetch = originalFetch;
     delete globalThis.__FAKE_LOAD_PYODIDE__;

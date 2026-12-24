@@ -112,11 +112,15 @@ export const placePopupWithin = ({ x, y, width, height, bounds, margin = 12 }) =
 /**
  * OV-371: the placement of a popup opened at a clicked point. The popup lies
  * fully inside the bounds and beside the point (right, then left), else below
- * or above it, so it does not cover what was clicked. When no side has room
- * for most of it, it covers the point. `height` is the popup's expected
- * height (its content, at most the bounds); `maxHeight` keeps a popup placed
- * above the point from growing over it. Without a point it is centred. With
- * `point.avoid`, the popup stays beside, below, or above that whole rectangle.
+ * or above it, so it does not cover what was clicked. Below or above, it takes
+ * the side with more room; when that side is shorter than the popup, the popup
+ * is cut to it and scrolls, as long as the side holds `minHeight` (the least
+ * height the popup is useful at; by default two thirds of the bounds, and at
+ * least 180 px). When no side holds that, it covers the point. `height` is the
+ * popup's expected height (its content, at most the bounds); `maxHeight` keeps
+ * a popup placed above the point from growing over it. Without a point it is
+ * centred. With `point.avoid`, the popup stays beside, below, or above that
+ * whole rectangle.
  * With `point.panel`, it lies beside the panel when the bounds have room there;
  * without that room the panel changes nothing. With `point.obstacles`, that
  * placement stands only when it keeps `gap` clear of them and of the point
@@ -150,7 +154,7 @@ export const placePopupNearPoint = (request) => {
  * @param {Parameters<typeof placePopupNearPoint>[0]} request
  * @returns {PopupPlacement}
  */
-const placeBesidePoint = ({ point, width, height, bounds, minHeight = 180, margin = 12, gap = 12 }) => {
+const placeBesidePoint = ({ point, width, height, bounds, minHeight, margin = 12, gap = 12 }) => {
   const top = bounds.top + margin;
   const bottom = bounds.bottom - margin;
   const left = bounds.left + margin;
@@ -177,9 +181,10 @@ const placeBesidePoint = ({ point, width, height, bounds, minHeight = 180, margi
   const below = bottom - belowY;
   const above = aboveEnd - top;
   const useBelow = below >= h || (above < h && below >= above);
-  // A side shorter than two thirds of the bounds would leave too little of the
-  // popup: it then covers the point at full height (a phone screen).
-  if ((useBelow ? below : above) < Math.min(h, Math.max(minHeight, (2 / 3) * (bottom - top)))) return at(x, besideY);
+  // A side shorter than the popup's least useful height would leave too little
+  // of it: it then covers the point at full height (a feature popup on a phone).
+  const least = minHeight ?? Math.max(180, (2 / 3) * (bottom - top));
+  if ((useBelow ? below : above) < Math.min(h, least)) return at(x, besideY);
   if (useBelow) return at(x, belowY);
   return at(x, Math.max(top, aboveEnd - h), aboveEnd);
 };

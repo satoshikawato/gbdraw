@@ -7,7 +7,7 @@ import { classifyOptionalNumber } from '../utils/optional-positive-number.js';
 import { readLinearSeqWindows, readStoredCardGencode } from './drawing/inputs.js';
 import { readCanonicalRecordTranslations, readCanonicalSimilarityAlignmentPlan } from './linear-record-layout.js';
 import {
-  changedLeaves, exactChoice, isNonNegativeInteger, isPositiveInteger, isUnsetValue, keepsMeaning, nonNegativeNumberOrNull, numberOr, onlyTrue,
+  changedLeaves, exactChoice, isNonNegativeInteger, isPositiveInteger, isUnsetValue, keepsMeaning, finiteNumberOrNull, nonNegativeNumberOrNull, numberOr, onlyTrue,
   positiveNumberOrNull, textChoice, trueUnlessFalse, truthy
 } from '../utils/field-reading.js';
 import { loadRepair } from '../utils/load-repairs.js';
@@ -32,7 +32,10 @@ import {
   readCollinearAnchorMode, readCollinearColorMode, readCollinearMergeOrientation, readCollinearSearchScope, readCollinearUnitMode, readOrthogroupMembershipMode
 } from './losat-normalization.js';
 import { normalizeOrthogroupDormantOverrides } from './orthogroup-feature-metadata.js';
-import { DEFAULT_PNG_DPI, LEGACY_CIRCULAR_LABEL_PROTECTION, LEGACY_SCALAR_AXIS_LABELS, SCALAR_AXIS_LABELS } from '../contracts/schema.generated.js';
+import {
+  DEFAULT_PNG_DPI, DEFAULT_SERIES_BASELINE, LEGACY_CIRCULAR_LABEL_PROTECTION, LEGACY_SCALAR_AXIS_LABELS, SCALAR_AXIS_LABELS,
+  SERIES_BASELINE_WORDS, SERIES_STYLES
+} from '../contracts/schema.generated.js';
 import {
   CIRCULAR_TRACK_SLOT_SCHEMA_VERSION, DEFAULT_FEATURE_OVERLAP_TOLERANCE_BP, PNG_DPI_CHOICES, RETIRED_STORED_FIELDS,
   SESSION_INPUT_TYPES, STORED_CONFIG_DOMAINS, STORED_ROW_FIELDS, createDefaultAdv, createDefaultCircularConservation, createDefaultForm,
@@ -65,7 +68,7 @@ import { isCardRow, markedRows } from './file-imports.js';
 /** @import { FieldLeaf, FieldReader, FieldReading } from '../utils/field-reading.js' */
 /** @import { CanonicalLinearRecordTranslation, CanonicalSimilarityAlignmentPlan } from '../contracts/request.generated.js' */
 /** @import { CardMarkedRow, FileImports, PriorityRuleRow, WhitelistRuleRow } from './file-imports.js' */
-/** @import { LoadRepair } from '../utils/load-repairs.js' */
+/** @import { LoadRepair, SettingKey } from '../utils/load-repairs.js' */
 /** @import { CircularRecordRange } from './record-options.js' */
 
 // The readers of the stored settings of a configuration (a drawing's draft, a
@@ -81,29 +84,32 @@ import { isCardRow, markedRows } from './file-imports.js';
  * One stored field and its reader. A reader may read fields its table read
  * before it (`container`). `inPlace`: the list is replaced in its array.
  * `retired`: the field is no longer read and is deleted. `fileOnly`: only a
- * file's value is read; captured settings keep the value the app wrote (R11).
+ * file's value is read; captured settings keep the value the app wrote (R11). `setting`: the setting the field
+ * stores, when its place does not name it (a setting stored outside `config`); its losses carry it.
  * @typedef {object} FieldRow
  * @property {string} field
  * @property {(value: unknown, container: Record<string, unknown>) => FieldReading<unknown>} read
  * @property {boolean} [inPlace]
  * @property {boolean} [retired]
  * @property {boolean} [fileOnly]
+ * @property {SettingKey} [setting]
  */
 /** @typedef {{ at: string, rows: readonly FieldRow[] }} FieldTable */
 /**
  * A stored value a reading did not restore: `at` is its place in the read
  * value (`adv.depth_tracks[0].height`); `dropped` counts the entries of a list
  * it dropped; `kept`: the stored value is not used, and the target keeps the
- * value it holds.
- * @typedef {{ at: string, stored: unknown, used: unknown, dropped?: number, kept?: boolean }} SettingLoss
+ * value it holds; `setting`: the setting the value is stored for, when its place does not name it.
+ * @typedef {{ at: string, stored: unknown, used: unknown, dropped?: number, kept?: boolean, setting?: SettingKey }} SettingLoss
  */
 
 /**
  * @param {string} field
  * @param {FieldReader<unknown>} read
+ * @param {SettingKey} [setting]
  * @returns {FieldRow}
  */
-const row = (field, read) => ({ field, read: (value) => read(value) });
+const row = (field, read, setting) => ({ field, read: (value) => read(value), ...(setting ? { setting } : {}) });
 
 /**
  * The ranges a drawing or a Session stores, read as `CircularRecordRange`s: a row that names no card or no window,
@@ -128,6 +134,30 @@ export const readCircularRecordRanges = (value) => (Array.isArray(value) ? value
  * @type {(value: unknown) => { value: string, lost: boolean }}
  */
 export const readScalarAxisLabels = textChoice(SCALAR_AXIS_LABELS.values, LEGACY_SCALAR_AXIS_LABELS);
+
+/** @typedef {(typeof SERIES_STYLES.values)[number]} SeriesStyle How a GC content or GC skew track draws its values. */
+/** @typedef {(typeof SERIES_BASELINE_WORDS)[number] | number} SeriesBaseline The value a GC series is drawn from. */
+/** How a GC content or GC skew track draws, in any case, as Python reads it. */
+export const readSeriesStyle = textChoice(SERIES_STYLES.values, SERIES_STYLES.default);
+/** @type {FieldReader<SeriesBaseline>} */
+const readSeriesBaselineWord = textChoice(SERIES_BASELINE_WORDS, /** @type {SeriesBaseline} */ (DEFAULT_SERIES_BASELINE));
+/**
+ * A GC content or GC skew baseline as Python's `parse_series_baseline` reads it: a word in any case, a finite number,
+ * or the text of one; anything else (true or false included) reads as the default, lost. Unset is the default.
+ * @type {FieldReader<SeriesBaseline>}
+ */
+export const readSeriesBaseline = (value) => {
+  if (isUnsetValue(value)) return { value: DEFAULT_SERIES_BASELINE, lost: false };
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? { value, lost: false } : { value: DEFAULT_SERIES_BASELINE, lost: true };
+  }
+  if (typeof value !== 'string') return { value: DEFAULT_SERIES_BASELINE, lost: true };
+  const word = readSeriesBaselineWord(value);
+  if (!word.lost) return word;
+  const text = value.trim();
+  const numeric = DECIMAL_NUMBER_PATTERN.test(text) ? Number(text) : Number.NaN;
+  return Number.isFinite(numeric) ? { value: numeric, lost: false } : { value: DEFAULT_SERIES_BASELINE, lost: true };
+};
 
 /**
  * A fixed identity colour scale `[MIN, MAX]` (two finite numbers), or null:
@@ -218,12 +248,12 @@ const listReading = (read, stored, dropped, leaves) => {
 };
 
 /**
- * A ring's own colour (PD-OI-110): a colour reads as hand-set, so a Session up to 50, whose Web writer filled every
- * ring, opens with the colours it was saved with; unset or '' (a CLI or Python ring without a colour) is null, the
- * scheme's colour. A value that is no colour reads as null.
+ * A colour that may be unset, as hex: a ring's own colour (PD-OI-110; a Session up to 50, whose Web writer filled
+ * every ring, opens with the colours it was saved with; unset is the scheme's colour) and the GC content colour below
+ * its baseline (unset: the track colour). Unset or '' is null; a value that is no colour reads as null, lost.
  * @type {FieldReader<string | null>}
  */
-const readRingColor = (value) => {
+export const readOptionalColor = (value) => {
   const color = normalizeOptionalHexColor(value);
   return { value: color, lost: color === null && !isUnsetValue(value) };
 };
@@ -238,7 +268,7 @@ export const readConservationSeries = (value) => {
   const series = [];
   entries.forEach((entry, index) => {
     if (!isPlainObject(entry)) return;
-    const color = readRingColor(entry.color);
+    const color = readOptionalColor(entry.color);
     const gencode = readGencode(entry.losat_gencode);
     // A ring without its scheme index (unset: before the Ring colors setting) takes its place in the list.
     const schemeIndex = numberOr((index) => Number.isInteger(index) && index >= 0, series.length)(entry.schemeIndex);
@@ -289,13 +319,16 @@ const readCardWindows = (value) => (Array.isArray(value)
   ? { value, lost: false } : { value: [], lost: !isUnsetValue(value) });
 /** A Linear card's genetic code, crop, windows and texts. @type {readonly FieldRow[]} */
 const LINEAR_SEQ_ROWS = Object.freeze([
-  row('losat_gencode', readStoredCardGencode),
-  row('region_start', readRegionEndpoint),
-  row('region_end', readRegionEndpoint),
-  row('region_reverse', readRegionReverse),
-  row('windows', readCardWindows),
-  ...['definition', 'record_subtitle', 'file_definition', 'file_subtitle', 'inferred_definition', 'region_record_id']
-    .map((field) => row(field, readCardText))
+  row('losat_gencode', readStoredCardGencode, 'linearSeqs.losat_gencode'),
+  row('region_start', readRegionEndpoint, 'linearSeqs.region'),
+  row('region_end', readRegionEndpoint, 'linearSeqs.region'),
+  row('region_reverse', readRegionReverse, 'linearSeqs.region'),
+  row('windows', readCardWindows, 'linearSeqs.windows'),
+  row('definition', readCardText, 'linearSeqs.definition'),
+  row('record_subtitle', readCardText, 'linearSeqs.record_subtitle'),
+  // The file's own texts, kept to show its defaults: no setting.
+  ...['file_definition', 'file_subtitle', 'inferred_definition'].map((field) => row(field, readCardText)),
+  row('region_record_id', readCardText, 'linearSeqs.region')
 ]);
 /** The Linear card fields the Files read (`readLinearSeqFields`); a binding copies them as stored. */
 export const LINEAR_SEQ_READ_FIELDS = Object.freeze(LINEAR_SEQ_ROWS.map(({ field }) => field));
@@ -667,13 +700,19 @@ const advRows = (mode) => Object.freeze([
   row('gc_content_tick_interval', positiveNumberOrNull),
   row('gc_content_small_tick_interval', positiveNumberOrNull),
   row('gc_content_tick_font_size', positiveNumberOrNull),
+  row('gc_content_style', readSeriesStyle),
+  row('gc_content_negative_color', readOptionalColor),
+  row('gc_content_baseline', readSeriesBaseline),
+  row('gc_skew_style', readSeriesStyle),
+  row('gc_skew_baseline', readSeriesBaseline),
   row('center_reserved_radius', readNonNegativeNumberOrNull),
-  row('depth_min', readNonNegativeNumberOrNull),
+  // Any finite number (a signed series' range may be negative); Python's `check_depth_range` owns the range rule.
+  row('depth_min', finiteNumberOrNull),
   {
     field: 'depth_max',
     // Below the minimum: unset.
     read: (value, adv) => {
-      const reading = readNonNegativeNumberOrNull(value);
+      const reading = finiteNumberOrNull(value);
       return typeof adv.depth_min === 'number' && reading.value !== null && adv.depth_min > reading.value
         ? { value: null, lost: true } : reading;
     }
@@ -765,14 +804,14 @@ export const LOSAT_EXECUTION_ROWS = Object.freeze([
   row('parallelWorkers', (value) => {
     const reading = executionWord([], '', isPositiveInteger)(value);
     return { value: reading.value || undefined, lost: reading.lost };
-  }),
-  row('executionMode', textChoice(['auto', 'serial', 'threaded'], 'auto')),
-  row('threadsPerJob', executionWord(['auto'], 'auto', isPositiveInteger)),
+  }, 'ui.losatExecution.parallelWorkers'),
+  row('executionMode', textChoice(['auto', 'serial', 'threaded'], 'auto'), 'ui.losatExecution.executionMode'),
+  row('threadsPerJob', executionWord(['auto'], 'auto', isPositiveInteger), 'ui.losatExecution.threadsPerJob'),
   // `auto` is an older name of `safe` (`resolveLosatThreadPlan` reads both alike).
   row('totalThreadBudget', (value) => {
     const reading = readThreadBudget(value);
     return { ...reading, value: reading.value === 'auto' ? 'safe' : reading.value };
-  })
+  }, 'ui.losatExecution.totalThreadBudget')
 ]);
 
 /** `circularConservation`. @type {readonly FieldRow[]} */
@@ -1080,7 +1119,7 @@ export const readSessionInputType = exactChoice(SESSION_INPUT_TYPES, 'gb');
  * the default (OV-595). The command line's replay reads the same choices
  * (`read_session_png_dpi` in gbdraw/session.py) and draws an unset or other
  * value at the same default.
- * @type {FieldReader<unknown>}
+ * @type {FieldReader<number | string>}
  */
 export const readDownloadDpi = (value) => {
   if (isUnsetValue(value)) return { value: DEFAULT_PNG_DPI, lost: false };
@@ -1093,16 +1132,18 @@ const SESSION_UI_TABLE = Object.freeze([
   {
     at: '',
     rows: [
+      // The drawing the app shows, the Feature panel's tab, and what the Result was drawn with (`generated*`,
+      // `appliedPaletteColors`) are no setting.
       row('mode', readSessionUiMode),
       row('featurePanelTab', readFeaturePanelTab),
-      row('autoLabelReflow', truthy),
-      row('paletteInstantPreviewEnabled', truthy),
+      row('autoLabelReflow', truthy, 'ui.autoLabelReflow'),
+      row('paletteInstantPreviewEnabled', truthy, 'ui.paletteInstantPreviewEnabled'),
       row('generatedMultiRecordCanvas', truthy),
-      row('cInputType', readSessionInputType),
-      row('lInputType', readSessionInputType),
-      row('downloadDpi', readDownloadDpi),
+      row('cInputType', readSessionInputType, 'ui.inputType'),
+      row('lInputType', readSessionInputType, 'ui.inputType'),
+      row('downloadDpi', readDownloadDpi, 'ui.downloadDpi'),
       { field: 'circularPlotTitlePosition', read: (value, ui) => (storedText(ui.generatedCircularPlotTitlePosition)
-        ? { value, lost: false } : readCircularPlotTitlePosition(value)) },
+        ? { value, lost: false } : readCircularPlotTitlePosition(value)), setting: 'ui.plotTitlePosition' },
       { field: 'generatedCircularPlotTitlePosition', read: readGeneratedCircularPlotTitlePosition },
       row('appliedPaletteColors', readPaletteColors)
     ]
@@ -1142,7 +1183,7 @@ const SLICE_TABLES = Object.freeze([
     at: 'ui',
     rows: [
       row('canvasPadding', readCanvasPadding),
-      row('linearTypographyLinked', readLinearTypographyLinked)
+      row('linearTypographyLinked', readLinearTypographyLinked, 'ui.linearTypographyLinked')
     ]
   },
   {
@@ -1186,7 +1227,7 @@ const valueAt = (value, at) => {
  * @param {Record<string, unknown> | null} [stored]
  * @returns {SettingLoss[]}
  */
-const readRows = (container, rows, at, stored = container) => rows.flatMap(({ field, read, inPlace, retired }) => {
+const readRows = (container, rows, at, stored = container) => rows.flatMap(({ field, read, inPlace, retired, setting }) => {
   const fieldAt = [at, field].filter(Boolean).join('.');
   if (retired) {
     const storedValue = stored?.[field];
@@ -1197,7 +1238,8 @@ const readRows = (container, rows, at, stored = container) => rows.flatMap(({ fi
   const reading = read(before, container);
   if (inPlace && Array.isArray(before) && Array.isArray(reading.value)) before.splice(0, before.length, ...reading.value);
   else container[field] = reading.value;
-  return readingLosses(reading, fieldAt, before);
+  const losses = readingLosses(reading, fieldAt, before);
+  return setting ? losses.map((loss) => ({ ...loss, setting })) : losses;
 });
 
 /**
@@ -1223,10 +1265,11 @@ const readingLosses = (reading, at, stored) => {
  * The comparison filters, whose writers store a number or its text
  * (`resolveComparisonThresholds` reads both): the e-value input is text, so any
  * text or number is its kind; the other filters are number inputs, so a number,
- * a text that reads as one, or a blank is theirs.
+ * a text that reads as one, or a blank is theirs. A GC series baseline is a word
+ * or a number (`readSeriesBaseline` reads both), so any text or number is its kind.
  * @type {readonly string[]}
  */
-const TEXT_OR_NUMBER_FIELDS = Object.freeze(['adv.evalue']);
+const TEXT_OR_NUMBER_FIELDS = Object.freeze(['adv.evalue', 'adv.gc_content_baseline', 'adv.gc_skew_baseline']);
 /** @type {readonly string[]} */
 const NUMBER_OR_ITS_TEXT_FIELDS = Object.freeze(['adv.min_bitscore', 'adv.identity', 'adv.alignment_length']);
 /**
@@ -1685,9 +1728,10 @@ const holds = (value, at) => {
 const lossRepairs = (losses, path, stored, { mode = null, root = '', targets = 'default' } = {}) => losses
   .filter(({ at, stored: storedValue, used }) => holds(stored, at) && drawnByMode(mode, root, at)
     && !keepsMeaning(storedValue, used))
-  .map(({ at, stored: storedValue, used, dropped, kept }) => {
+  .map(({ at, stored: storedValue, used, dropped, kept, setting }) => {
     const fieldPath = [path, at].filter(Boolean).join('.');
-    if (dropped) return loadRepair({ code: 'setting-entries-dropped', path: fieldPath, effect: 'dropped', count: dropped });
+    const settingOf = setting === undefined ? {} : { setting };
+    if (dropped) return loadRepair({ code: 'setting-entries-dropped', path: fieldPath, effect: 'dropped', count: dropped, ...settingOf });
     // A kept value: the drawing's current one or its default; else nothing
     // used: the value is dropped; an unset value, a list or an object used:
     // the default is used. Free text is named by its place.
@@ -1696,12 +1740,12 @@ const lossRepairs = (losses, path, stored, { mode = null, root = '', targets = '
     if (isFreeText(at)) {
       return loadRepair({
         code: 'setting-replaced', path: fieldPath,
-        effect: keptEffect ?? (used === undefined ? 'dropped' : named ? 'changed' : 'defaulted')
+        effect: keptEffect ?? (used === undefined ? 'dropped' : named ? 'changed' : 'defaulted'), ...settingOf
       });
     }
     return loadRepair({
       code: 'setting-replaced', path: fieldPath, effect: keptEffect ?? (used === undefined ? 'dropped' : 'defaulted'),
-      stored: excerpt(storedValue), ...(named ? { used: excerpt(used) } : {})
+      stored: excerpt(storedValue), ...(named ? { used: excerpt(used) } : {}), ...settingOf
     });
   });
 
@@ -1859,10 +1903,11 @@ export const sliceFieldRepairs = (slice, path, mode) => lossRepairs(readValueTab
  * @param {FieldReader<unknown>} read
  * @param {unknown} value
  * @param {string} path
+ * @param {SettingKey} [setting] The setting the value stores, when its place does not name it.
  */
-export const valueRepairs = (read, value, path) => {
+export const valueRepairs = (read, value, path, setting) => {
   const reading = read(value);
-  return reading.lost ? lossRepairs([{ at: '', stored: value, used: reading.value }], path, value) : [];
+  return reading.lost ? lossRepairs([{ at: '', stored: value, used: reading.value, ...(setting ? { setting } : {}) }], path, value) : [];
 };
 
 /**
@@ -1875,6 +1920,8 @@ export const notedLossRepairs = (losses, path) => losses.flatMap((loss) => lossR
   [{ ...loss, at: '' }], [path, loss.at].filter(Boolean).join('.'), loss.stored
 ));
 
+/** The LOSAT execution settings as one: a container or a key that names none of them. @type {SettingKey} */
+const EXECUTION = 'ui.losatExecution';
 /**
  * The same for the LOSAT execution settings (`ui.losatExecution` of a Session
  * 46, `config.losat` of an older draft). `own`: the settings are a container
@@ -1885,8 +1932,8 @@ export const notedLossRepairs = (losses, path) => losses.flatMap((loss) => lossR
  * @param {{ own?: boolean }} [options]
  */
 export const losatExecutionRepairs = (execution, path, { own = false } = {}) => lossRepairs([
-  ...(own && !isPlainObject(execution) && !isUnsetValue(execution) ? [{ at: '', stored: execution, used: undefined }] : []),
+  ...(own && !isPlainObject(execution) && !isUnsetValue(execution) ? [{ at: '', stored: execution, used: undefined, setting: EXECUTION }] : []),
   ...(own && isPlainObject(execution) ? Object.keys(execution).filter((field) => !LOSAT_EXECUTION_ROWS.some((row) => row.field === field))
-    .map((field) => ({ at: field, stored: execution[field], used: undefined })) : []),
+    .map((field) => ({ at: field, stored: execution[field], used: undefined, setting: EXECUTION })) : []),
   ...readValueTables([{ at: '', rows: LOSAT_EXECUTION_ROWS }], execution)
 ], path, execution);

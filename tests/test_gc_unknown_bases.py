@@ -2,8 +2,8 @@
 
 N and the other IUPAC codes are unknown bases. A window's content is the share of G and C among its known bases and
 its skew their difference over their sum; a window with no known base has no value, so its tracks break there (they
-lie on the baseline), the cumulative skew adds nothing for it, and the deviation baseline and scale read only the
-windows with a value. A record of unknown bases only draws no GC track.
+lie on the baseline), and the deviation baseline and scale read only the windows with a value. A record of unknown
+bases only draws no GC track.
 """
 
 from __future__ import annotations
@@ -21,11 +21,12 @@ from Bio.Seq import Seq
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.analysis.gc import calculate_gc_percent, gc_content_percent_df
-from gbdraw.analysis.skew import skew_df
+from gbdraw.analysis.skew import deviation_spread, skew_df
 from gbdraw.api.config import apply_config_overrides
 from gbdraw.api.options import CircularDiagramOptions, LinearDiagramOptions
 from gbdraw.api.request_render import plan_request
 from gbdraw.api.requests import CircularDiagramRequest, InMemoryRecordSource, LinearDiagramRequest, RecordInput
+from gbdraw.io.regions import RegionSpec, crop_record_to_region
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.scalar_axis import band_samples, deviation_samples
 from gbdraw.svg.circular_tracks import CircularTrackPlace, circular_series_line
@@ -53,20 +54,28 @@ def _record(sequence: str, topology: str = "circular") -> SeqRecord:
     return SeqRecord(Seq(sequence), id="gap", annotations={"topology": topology, "molecule_type": "DNA"})
 
 
-def _expected(sequence: str, *, circular: bool) -> pd.DataFrame:
-    """Content and skew of each sample's window, counted base by base over the known bases."""
+def _expected(
+    sequence: str, *, circular: bool, pair: str = "GC", first_base: int = 0, length: int | None = None
+) -> pd.DataFrame:
+    """Content and skew of each sample's window, counted base by base over the known bases (A, C, G, T; U as T), as
+    the track reference states them. The drawn bases are ``length`` bases of ``sequence`` from ``first_base`` (a
+    region of it; by default the whole of it): a window reads the bases beyond them from ``sequence``, and only the
+    ends of ``sequence`` wrap (circular) or clip (linear)."""
 
+    letters = set(pair.replace("U", "T"))  # A pair of one letter counts that letter once.
+    first, second = pair.replace("U", "T")
     rows = {}
-    length = len(sequence)
-    for p in range(0, length, STEP):
-        indices = range(p - WINDOW // 2, p - WINDOW // 2 + WINDOW)
-        bases = "".join(sequence[i % length] for i in indices if circular or 0 <= i < length).upper()
-        g, c = bases.count("G"), bases.count("C")
-        known = sum(bases.count(base) for base in "ACGTU")
-        content = math.nan if known == 0 else (g + c) / known
-        skew = math.nan if known == 0 else 0.0 if g + c == 0 else (g - c) / (g + c)
+    size = len(sequence)
+    for p in range(0, size if length is None else length, STEP):
+        indices = range(first_base + p - WINDOW // 2, first_base + p - WINDOW // 2 + WINDOW)
+        bases = "".join(sequence[i % size] for i in indices if circular or 0 <= i < size).upper().replace("U", "T")
+        n1, n2 = bases.count(first), bases.count(second)
+        paired = sum(bases.count(letter) for letter in letters)
+        known = sum(bases.count(base) for base in "ACGT")
+        content = math.nan if known == 0 else paired / known
+        skew = math.nan if known == 0 else 0.0 if paired == 0 else (n1 - n2) / paired
         rows[p] = (content, skew)
-    return pd.DataFrame.from_dict(rows, orient="index", columns=["GC content", "GC skew"])
+    return pd.DataFrame.from_dict(rows, orient="index", columns=[f"{pair} content", f"{pair} skew"])
 
 
 @pytest.mark.parametrize("topology", ["circular", "linear"])
@@ -76,10 +85,58 @@ def test_a_window_counts_only_its_known_bases(topology: str, unknown: str) -> No
     frame = skew_df(_record(sequence, topology), WINDOW, STEP, "GC", circular=topology == "circular")
     expected = _expected(sequence, circular=topology == "circular")
 
-    pd.testing.assert_frame_equal(frame[["GC content", "GC skew"]], expected, check_exact=False, rtol=1e-12)
+    pd.testing.assert_frame_equal(frame, expected, check_exact=False, rtol=1e-12)
     no_value = frame.index[frame["GC content"].isna()]
     assert list(no_value) == list(range(3_500, 5_501, STEP))
     assert frame.loc[no_value].isna().all().all()
+
+
+@pytest.mark.parametrize("topology", ["circular", "linear"])
+@pytest.mark.parametrize("pair", ["GC", "CG", "AT", "TA", "AU", "gc"])
+def test_content_and_skew_of_each_pair_match_the_base_by_base_count(topology: str, pair: str) -> None:
+    # Soft-masked bases, U and unknown codes in one record; each pair follows the same formulas, and a reversed pair
+    # reverses the skew and keeps the content.
+    sequence = _gapped_sequence().replace("T", "U", 400).lower()[:6_000] + _known(4_000, 5).replace("T", "U")
+    circular = topology == "circular"
+    frame = skew_df(_record(sequence, topology), WINDOW, STEP, pair, circular=circular)
+    expected = _expected(sequence, circular=circular, pair=pair.upper())
+    expected.columns = frame.columns
+
+    pd.testing.assert_frame_equal(frame, expected, check_exact=False, rtol=1e-12)
+    if pair in ("GC", "AT"):
+        reversed_frame = skew_df(_record(sequence, topology), WINDOW, STEP, pair[::-1], circular=circular)
+        np.testing.assert_allclose(reversed_frame.iloc[:, 0], frame.iloc[:, 0], rtol=1e-12)
+        np.testing.assert_allclose(reversed_frame.iloc[:, 1], -frame.iloc[:, 1], rtol=1e-12)
+
+
+@pytest.mark.parametrize("topology", ["circular", "linear"])
+@pytest.mark.parametrize("pair", ["GG", "AA", "TU", "UT"])
+def test_a_pair_of_one_letter_counts_that_letter_once(topology: str, pair: str) -> None:
+    # 40 % G, 60 % A, with T for some A and U for some of those: a one-letter pair's content is that letter's share
+    # of the known bases (at most 1) and its skew is 0.
+    sequence = ("GGGGAAAAAA" * 1_000).replace("A", "T", 2_000).replace("T", "U", 1_000)
+    circular = topology == "circular"
+    frame = skew_df(_record(sequence, topology), WINDOW, STEP, pair, circular=circular)
+    expected = _expected(sequence, circular=circular, pair=pair)
+
+    pd.testing.assert_frame_equal(frame, expected, check_exact=False, rtol=1e-12)
+    assert frame[f"{pair} content"].between(0.0, 1.0).all()
+    assert (frame[f"{pair} skew"] == 0.0).all()
+
+
+def test_a_linear_region_reads_the_bases_beyond_its_ends_from_its_record() -> None:
+    # Bases 5,001-10,000 of G x 5,000, C x 5,000, A x 5,000: the first windows read G before the region, so they
+    # are not clipped at the region's start; only the record's own ends clip.
+    sequence = "G" * 5_000 + "C" * 5_000 + "A" * 5_000
+    region = crop_record_to_region(
+        _record(sequence, "linear"), RegionSpec("gap:5001-10000", None, "gap", None, 5_001, 10_000, False), circular=False
+    )
+    frame = skew_df(region, WINDOW, STEP, "GC", circular=False)
+    expected = _expected(sequence, circular=False, first_base=5_000, length=5_000)
+
+    pd.testing.assert_frame_equal(frame, expected, check_exact=False, rtol=1e-12)
+    assert (frame.loc[0, "GC content"], frame.loc[0, "GC skew"]) == (1.0, 0.0)
+    assert frame.loc[4_900, "GC content"] == pytest.approx(0.6)
 
 
 def test_a_window_of_known_bases_without_g_or_c_has_skew_zero() -> None:
@@ -88,16 +145,6 @@ def test_a_window_of_known_bases_without_g_or_c_has_skew_zero() -> None:
     assert frame.loc[1_000, "GC content"] == 0.0
     assert frame.loc[1_000, "GC skew"] == 0.0
     assert math.isnan(frame.loc[5_000, "GC skew"])
-
-
-def test_the_cumulative_skew_adds_nothing_for_a_window_without_value() -> None:
-    frame = skew_df(_record(_gapped_sequence()), WINDOW, STEP, "GC", circular=True)
-    valued = frame["GC skew"].notna()
-    cumulative = frame["GC skew"][valued].cumsum()
-    factor = frame["GC skew"][valued].abs().max() / cumulative.abs().max()
-
-    np.testing.assert_allclose(frame["Cumulative GC skew, normalized"][valued], cumulative * factor, rtol=1e-12)
-    assert frame["Cumulative GC skew, normalized"][~valued].isna().all()
 
 
 def _transform(length: int) -> RecordDisplayTransform:
@@ -109,7 +156,9 @@ _CLOSES = {"GC content": True, "GC skew": False}
 
 
 def _linear_desc(frame, column: str, record_len: int) -> str:
-    samples = deviation_samples(frame[column], closes_at_record_end=_CLOSES[column])
+    samples = deviation_samples(
+        frame[column], closes_at_record_end=_CLOSES[column], spread=deviation_spread(frame[column])
+    )
     assert samples is not None
     return linear_series_path_desc(samples, LinearTrackFrame(0.0, 0.0, record_len, 1_000.0, 100.0))
 
@@ -122,7 +171,9 @@ def test_the_circular_deviation_scale_reads_only_windows_with_a_value(column: st
     valued = frame[column].notna()
 
     def line(df):
-        samples = deviation_samples(df[column], closes_at_record_end=_CLOSES[column])
+        samples = deviation_samples(
+            df[column], closes_at_record_end=_CLOSES[column], spread=deviation_spread(df[column])
+        )
         assert samples is not None
         return circular_series_line(samples, CircularTrackPlace(100.0, 10_000, 20.0, 1.0, _transform(10_000)))
 
@@ -160,7 +211,9 @@ def test_a_record_of_unknown_bases_only_draws_no_gc_track() -> None:
         assert frame.isna().all().all() and len(frame) == 50
         for column in ("GC content", "GC skew"):
             # No samples: neither drawer writes a path (``test_a_diagram_of_unknown_bases_only_draws_no_gc_track``).
-            assert deviation_samples(frame[column], closes_at_record_end=_CLOSES[column]) is None
+            spread = deviation_spread(frame[column])
+            assert spread is None
+            assert deviation_samples(frame[column], closes_at_record_end=_CLOSES[column], spread=spread) is None
         percent = gc_content_percent_df(frame, dinucleotide="GC")
         assert percent.empty
         assert band_samples(percent, "value_normalized", closes_at_record_end=True) is None
@@ -176,9 +229,26 @@ def test_the_percent_track_draws_a_window_without_value_on_its_axis_minimum() ->
     assert percent["value_normalized"][~no_value].between(0.0, 1.0).all()
 
 
-@pytest.mark.parametrize(("sequence", "expected"), [("GCNN", 100.0), ("gcatRYNN", 50.0), ("NNNN", 0.0)])
+@pytest.mark.parametrize(
+    ("sequence", "expected"),
+    [("GCNN", 100.0), ("gcatRYNN", 50.0), ("NNNN", 0.0), ("GCAUUUN", 33.33), ("GAT" * 3, 33.33)],
+)
 def test_the_record_gc_percent_reads_its_known_bases(sequence: str, expected: float) -> None:
     assert calculate_gc_percent(Seq(sequence)) == expected
+
+
+@pytest.mark.parametrize("pair", ["GC", "AT"])
+def test_the_circular_definition_line_counts_g_and_c_whatever_pair_the_tracks_use(pair: str) -> None:
+    # 40 % G and C (soft-masked and N included); the definition line is drawn through the whole writer.
+    record = _record(("GGcCAAtTaA" * 1_000) + "N" * 500)
+    request = CircularDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(record)),),
+        options=CircularDiagramOptions(dinucleotide=pair, window=WINDOW, step=STEP),
+    )
+    root = ET.fromstring(plan_request(request).build().tostring())
+    texts = ["".join(node.itertext()) for node in root.iter() if node.tag.endswith("text")]
+
+    assert [text for text in texts if text.endswith("% GC")] == ["40.0% GC"]
 
 
 def _drawn_tracks(mode: str, record: SeqRecord) -> dict[str, list[str]]:

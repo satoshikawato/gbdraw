@@ -204,8 +204,28 @@ const maskSnapshotDeclarationBodies = (code) => {
   return masked.join('');
 };
 
+// A module may import a reactivity function of utils/reactivity.js under another name (state.js imports
+// `ref as typedRef`): a declaration through the alias is new reactive state of that kind.
+const REACTIVE_KINDS = ['ref', 'shallowRef', 'reactive', 'computed'];
+const REACTIVITY_MODULE = /(?:^|\/)utils\/reactivity\.js$/;
+const reactiveKindsByName = (source, code) => {
+  const kinds = new Map(REACTIVE_KINDS.map((kind) => [kind, kind]));
+  if (!/\bimport\s*\{[^}]*\sas\s/.test(code)) return kinds;
+  const commentsMasked = maskJavaScript(source, { strings: false });
+  for (const match of commentsMasked.matchAll(/(?:^|\n)\s*import\s*\{([^}]*)\}\s*from\s*(['"])([^'"]+)\2/g)) {
+    const keywordIndex = match.index + match[0].search(/\bimport\b/);
+    if (!/^import\b/.test(code.slice(keywordIndex)) || !REACTIVITY_MODULE.test(match[3])) continue;
+    for (const entry of match[1].split(',')) {
+      const alias = entry.trim().match(/^([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)$/);
+      if (alias && REACTIVE_KINDS.includes(alias[1])) kinds.set(alias[2], alias[1]);
+    }
+  }
+  return kinds;
+};
+
 export const detectReportOnlySourceFacts = (source = '') => {
   const code = maskJavaScript(source);
+  const reactiveKinds = reactiveKindsByName(source, code);
   const objectKeyCode = maskSnapshotDeclarationBodies(code);
   const exportedNames = new Set();
   for (const match of code.matchAll(
@@ -230,9 +250,11 @@ export const detectReportOnlySourceFacts = (source = '') => {
       [...code.matchAll(/\b(?:const|let|var|function|class)\s+([A-Za-z_$][\w$]*)/g)]
         .map((match) => match[1])
     )),
+    // A JSDoc cast (`/** @type {T} */ (ref(null))`) is masked to spaces, leaving one parenthesis before the call.
     reactiveDeclarations: Object.freeze(unique(
-      [...code.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:[A-Za-z_$][\w$]*\.)?(ref|shallowRef|reactive|computed)\s*\(/g)]
-        .map((match) => `${match[1]} (${match[2]})`)
+      [...code.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:\(\s*)?(?:[A-Za-z_$][\w$]*\.)?([A-Za-z_$][\w$]*)\s*\(/g)]
+        .filter((match) => reactiveKinds.has(match[2]))
+        .map((match) => `${match[1]} (${reactiveKinds.get(match[2])})`)
     )),
     watcherCount: matches(code, /\bwatch(?:Effect)?\s*\(/g).length,
     objectKeys: Object.freeze(unique(

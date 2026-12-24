@@ -102,6 +102,12 @@ def record_units(
     return tuple(units)
 
 
+def units_longest_first(units: Sequence[RecordUnit]) -> tuple[RecordUnit, ...]:
+    """``units`` by the bases each shows, longest first; units of the same length keep their order."""
+
+    return tuple(sorted(units, key=lambda unit: -unit.length))
+
+
 @dataclass(frozen=True)
 class CircleUnits:
     """Records drawn one after another on one circle, in drawing order, with a gap between neighbours.
@@ -191,4 +197,4 @@ def circle_units(units: Sequence[RecordUnit], *, gap_degrees: float, min_length_
     return CircleUnits(placed, hidden, gap_bp, lengths)
 
 
-__all__ = ["CircleUnits", "RecordUnit", "circle_lengths", "circle_units", "left_off_circle", "record_units"]
+__all__ = ["CircleUnits", "RecordUnit", "circle_lengths", "circle_units", "left_off_circle", "record_units", "units_longest_first"]

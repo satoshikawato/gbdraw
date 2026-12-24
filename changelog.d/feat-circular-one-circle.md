@@ -7,8 +7,8 @@
   the circle and counts them in the centre text, also when the definition is
   hidden (default 1000 bp), and
   `--one_circle_no_record_band` leaves the band out. GC skew is off unless
-  `--skew` is given. Depth, conservation and region tracks are refused on one
-  circle. The Python API (`CircularMultiRecordOptions(record_layout=
+  `--skew` is given. Depth, conservation and region tracks are not drawn on
+  one circle. The Python API (`CircularMultiRecordOptions(record_layout=
   "one_circle")`) and the render request (schema 10) carry the same layout.
   The centre text names an organism only when every drawn record shares it.
   In the Web app, **One circle** sits beside **Multi-Record Canvas** with the

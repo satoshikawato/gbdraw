@@ -35,6 +35,7 @@ from gbdraw.mode_profiles import ComparisonThresholds
 from gbdraw.session_request_codec import (
     CANONICAL_REQUEST_SCHEMA,
     _decode_comparisons,
+    _resource_file_names,
     decode_canonical_request,
 )
 from gbdraw.web_support.error_adapter import serialize_web_error
@@ -78,6 +79,7 @@ def _read_with_blast_option(path: Path) -> pd.DataFrame:
 
 
 def _read_with_canonical_codec(path: Path) -> pd.DataFrame:
+    resource_paths = {"comparison-nucleotide-1": path}
     decoded = _decode_comparisons(
         [
             {
@@ -89,8 +91,9 @@ def _read_with_canonical_codec(path: Path) -> pd.DataFrame:
         ],
         mode="linear",
         schema=CANONICAL_REQUEST_SCHEMA,
-        resource_paths={"comparison-nucleotide-1": path},
-        resource_names={},
+        resource_paths=resource_paths,
+        # As _decode_canonical_request gives it: the name of the file each resource was given as.
+        resource_names=_resource_file_names(resource_paths, {}),
     )
     return decoded["linear_comparisons"][0].matches
 
@@ -712,15 +715,29 @@ def test_losatp_outfmt6_keeps_its_strict_grammar_errors() -> None:
     from gbdraw.exceptions import ParseError
 
     good = "q1\ts1\t91.5\t42\t1\t0\t1\t42\t2\t43\t1e-20\t150"
+    columns = "LOSATP blastp output does not match outfmt 6 columns."
+    numeric = "LOSATP blastp output contains non-numeric outfmt 6 fields."
+    fields = {"code": "COMPARISON_INPUT", "reason": "FIELDS", "columnCount": 12}
     cases = {
-        good.replace("\t150", ""): "LOSATP blastp output does not match outfmt 6 columns.",
-        good.replace("\t42\t1\t", "\t42.0\t1\t", 1): "LOSATP blastp output contains non-numeric outfmt 6 fields.",
-        good.replace("1e-20", "1e999"): "LOSATP blastp output contains non-numeric outfmt 6 fields.",
+        good.replace("\t150", ""): (columns, fields),
+        "\x00": (columns, fields),
+        good.replace("\t42\t1\t", "\t42.0\t1\t", 1): (
+            numeric,
+            {"code": "COMPARISON_INPUT", "reason": "INTEGER", "column": 4},
+        ),
+        good.replace("1e-20", "1e999"): (numeric, {"code": "COMPARISON_INPUT", "reason": "FINITE", "column": 11}),
+        "\t" * 10 + "1\t": (numeric, {"code": "COMPARISON_INPUT", "reason": "FINITE", "column": 3}),
     }
-    for line, message in cases.items():
+    for line, (message, diagnostic) in cases.items():
         with pytest.raises(ParseError) as raised:
             parse_losatp_outfmt6(f"{good}\n{line}\n")
         assert str(raised.value) == message
+        # The Web reads the same code and reason as for a BLAST table; the line
+        # number is left out, as comment lines are dropped before the check.
+        assert raised.value.diagnostic == diagnostic
+        assert serialize_web_error(raised.value, operation="generate", stage="request-validation")["code"] == (
+            "COMPARISON_INPUT"
+        )
     assert len(parse_losatp_outfmt6(f"{good}\n{good}\n")) == 2
 
 

@@ -362,9 +362,10 @@ export const withoutConservationSeries = ({ blasts, fastas, sequenceSources, ser
  * @param {unknown} index
  */
 export const defaultConservationSeriesLabel = (file, index) => {
-  const raw = String(file?.name || `Series ${Number(index) + 1}`).trim();
-  const withoutExtension = raw.replace(/\.[^.]+$/, '').trim();
-  return withoutExtension || `Series ${Number(index) + 1}`;
+  // D-03, the rule of Python's comparison_default_label: a name with an empty or blank stem ('.fasta') keeps the
+  // whole name (OV-4452); only a blank name is numbered.
+  const name = String(file?.name || '').trim();
+  return name.replace(/\.[^.]+$/, '').trim() || name || `Series ${Number(index) + 1}`;
 };
 
 /**
@@ -493,14 +494,19 @@ export const NO_RING_KEY_CHANGES = new Map();
  */
 export const ringKeyAfter = (keyChanges, key) => (keyChanges.has(key) ? String(keyChanges.get(key)) : key);
 /**
- * The key changes of two changes made in turn: a row's key goes through `first`, then through `second`.
+ * The key changes of two changes made in turn: a row's key goes through `first`, then through `second`. A key `first`
+ * gives a ring, which no row carried before the two changes, names no row of the result (OV-4032: the ring list would
+ * carry a row key from it).
  * @param {RingKeyChanges} first @param {RingKeyChanges} second
  * @returns {RingKeyChanges}
  */
-export const thenRingKeyChanges = (first, second) => new Map([
-  ...second,
-  ...[...first].map(([before, between]) => /** @type {[string, string]} */ ([before, ringKeyAfter(second, between)]))
-]);
+export const thenRingKeyChanges = (first, second) => {
+  const between = new Set(first.values());
+  return new Map([
+    ...[...second].filter(([key]) => !between.has(key)),
+    ...[...first].map(([before, after]) => /** @type {[string, string]} */ ([before, ringKeyAfter(second, after)]))
+  ]);
+};
 /**
  * The key changes of a change that keeps the series entries in their order, less the one at `removed`: the key of each
  * entry's source before to the key of the source of the entry it becomes, `''` for the removed entry and for one left

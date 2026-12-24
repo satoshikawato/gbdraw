@@ -13,7 +13,7 @@ import pandas as pd
 from pandas import DataFrame
 
 from ..exceptions import InputFileError, ParseError, ValidationError
-from ..io.table_text import read_literal_table, read_table_lines, table_text_stream
+from ..io.table_text import read_literal_table, read_table_lines, refuse_missing_values, table_text_stream
 from .query import FeatureQuery
 from .selector_values import (
     _matches_constraint,
@@ -73,17 +73,7 @@ def read_feature_visibility_file(filepath: str) -> Optional[DataFrame]:
     except Exception as e:
         raise ParseError(f"Failed to read '{filepath}': {e}") from e
 
-    null_rows = df[df.isnull().any(axis=1)]
-    if not null_rows.empty:
-        for idx, row in null_rows.iterrows():
-            missing = [c for c in required_cols if pd.isna(row[c])]
-            logger.error(
-                f"Missing values in '{filepath}' at line {idx+1}. "
-                f"Missing columns: {missing}. Row data: {row.to_dict()}"
-            )
-        raise ValidationError(
-            f"Missing values in '{filepath}'. See log for details."
-        )
+    refuse_missing_values(df, required_cols, filepath)
 
     logger.info(f"Successfully loaded feature visibility table from {filepath}")
     return df

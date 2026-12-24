@@ -57,7 +57,8 @@ from gbdraw.analysis.collinearity import (
     LosslessCollinearityParameters,
 )
 from gbdraw.analysis.collinearity_units import _COLLINEARITY_UNIT_MODES, COLLINEARITY_UNIT_MODE_SPELLINGS
-from gbdraw.analysis.conservation import _default_label as _default_conservation_label
+from gbdraw.analysis.conservation import default_conservation_label
+from gbdraw.analysis.depth_tracks import depth_track_inputs
 from gbdraw.analysis.feature_density import (
     FEATURE_DENSITY_TRACK_FIELD_ATTRIBUTES,
     FEATURE_DENSITY_TRACK_FIELDS,
@@ -86,8 +87,8 @@ from gbdraw.config.models.objects import DEFAULT_SCALAR_AXIS_LABELS
 from gbdraw.labels.label_style import DEFAULT_LABEL_PROTECTION
 from gbdraw.config.models.root import read_stored_font_size, style_leaf_domain
 from gbdraw.config.toml import load_config_toml
-from gbdraw.api.record_planning import _source_details
-from gbdraw.core.numeric import ascii_float
+from gbdraw.api.record_planning import _source_details, cli_input_record_key
+from gbdraw.core.sequence import CDS_FRAME_QUALIFIERS, FivePrimeCut, cds_frame_qualifiers_before_five_prime_cut
 from gbdraw.io.input_text import GZIP_ERRORS, is_gzip_file, open_input_text, read_input_bytes
 from gbdraw.session_legacy_values import (
     CIRCULAR_LABEL_PROTECTION_PATH,
@@ -121,7 +122,7 @@ from gbdraw.io.record_select import (
     reverse_records,
 )
 from gbdraw.io.record_sequences import same_bases, sequence_view, two_turns
-from gbdraw.io.regions import RecordWindow, RegionSpec, crop_record_to_region, region_text
+from gbdraw.io.regions import RecordWindow, RegionSpec, crop_record_to_region, five_prime_cut_of_feature, region_text
 from gbdraw.io.comparisons import comparison_table_text, read_comparison_table
 from gbdraw.io.table_text import EXACT_FLOAT_READ_OPTIONS
 from gbdraw.core.record_metadata import (
@@ -168,6 +169,7 @@ from gbdraw.annotations.models import DEFAULT_HIGHLIGHT_FILL
 from .api.options import (
     CIRCULAR_DEFAULT_PLOT_TITLE_POSITION,
     DEPTH_TRACK_POSITIVE_FIELDS,
+    DEPTH_TRACK_SERIES_FIELDS,
     LINEAR_DEFAULT_PLOT_TITLE_POSITION,
     CircularDiagramOptions,
     CircularMultiRecordOptions,
@@ -188,6 +190,7 @@ from .api.options import (
     _invalid_input,
     losatp_analysis_mode,
 )
+from .io.filenames import given_file_name, given_input_names, source_path_key
 from .comparisons.losat_runtime import AUTOMATIC_LOSAT_BIN
 from .api.requests import (
     CircularBatchRequest,
@@ -748,10 +751,12 @@ class CanonicalRequestResource:
 
 @dataclass(frozen=True)
 class EncodedCanonicalRequest:
-    """JSON-compatible request payload plus the resources it added."""
+    """JSON-compatible request payload plus the resources it added, and the name of the file each path input was
+    given as, by resource ID (a Session stores the file under its safe name; the writer keeps this one with it)."""
 
     payload: dict[str, Any]
     resources: tuple[CanonicalRequestResource, ...]
+    file_names: Mapping[str, str]
 
 
 def encode_canonical_request(
@@ -807,6 +812,8 @@ def _encode_canonical_request(
             unresolved_reasons.append(f"{ring_search.program} ring search")
         if request.options.origin_feature is not None:
             unresolved_reasons.append("origin_feature record rotation")
+        if request.options.record_order is not None:
+            unresolved_reasons.append("record_order record order")
     if isinstance(request, LinearDiagramRequest):
         if request.output.resolve_prefix_from_first_record:
             unresolved_reasons.append("record-derived output prefix")
@@ -848,7 +855,7 @@ def _encode_canonical_request(
 
     from gbdraw.session_resources import SessionResourceTable
 
-    resources = (table if table is not None else SessionResourceTable()).request()
+    resources = (table if table is not None else SessionResourceTable()).request(file_names=request.file_names)
     mode: Literal["circular", "linear"] = (
         "circular"
         if isinstance(request, (CircularDiagramRequest, CircularBatchRequest))
@@ -875,6 +882,7 @@ def _encode_canonical_request(
             request.options,
             record_count=len(request.records),
             resources=resources,
+            file_names=request.file_names or {},
         ),
         "layout": _encode_layout(request),
         "comparisons": _encode_comparisons(
@@ -889,7 +897,7 @@ def _encode_canonical_request(
             else _encode_output(request.output)
         ),
     }
-    return EncodedCanonicalRequest(payload=payload, resources=resources.added())
+    return EncodedCanonicalRequest(payload=payload, resources=resources.added(), file_names=resources.file_names())
 
 
 def decode_canonical_request(
@@ -912,12 +920,14 @@ def decode_canonical_request(
 
     try:
         problems = _undescribed_parts(payload)
-        request = _decode_canonical_request(
-            payload,
-            resource_paths=resource_paths,
-            output_directory=output_directory,
-            resource_names=resource_names,
-        )
+        # A table the decoder reads (a -b table) is refused by the name its file was given.
+        with given_input_names(request_file_names(resource_paths, resource_names)):
+            request = _decode_canonical_request(
+                payload,
+                resource_paths=resource_paths,
+                output_directory=output_directory,
+                resource_names=resource_names,
+            )
     except CanonicalRequestCodecError:
         raise
     except (TypeError, ValueError, ValidationError) as exc:
@@ -933,14 +943,14 @@ def decode_canonical_request(
     return request
 
 
-def _decode_canonical_request(
+def _decode_request_header(
     payload: Mapping[str, Any],
-    *,
-    resource_paths: Mapping[str, str | Path],
-    output_directory: str | Path,
-    resource_names: Mapping[str, str] | None,
-) -> DiagramRequest:
-    """Decode a supported schema using caller-owned materialized resources."""
+) -> tuple[Mapping[str, Any], int, Literal["circular", "linear"]]:
+    """The request object with its schema and mode, after the checks every schema shares.
+
+    The schema is a supported integer, the request holds exactly that schema's top-level fields, and the mode is
+    Circular or Linear.
+    """
 
     top = _object(
         payload,
@@ -969,6 +979,19 @@ def _decode_canonical_request(
         raise CanonicalRequestDecodingError(
             f"Unsupported canonical request mode: {mode!r}."
         )
+    return top, schema, mode
+
+
+def _decode_canonical_request(
+    payload: Mapping[str, Any],
+    *,
+    resource_paths: Mapping[str, str | Path],
+    output_directory: str | Path,
+    resource_names: Mapping[str, str] | None,
+) -> DiagramRequest:
+    """Decode a supported schema using caller-owned materialized resources."""
+
+    top, schema, mode = _decode_request_header(payload)
     if output_directory is None or not isinstance(output_directory, (str, Path)):
         raise CanonicalRequestDecodingError(
             "A replay output directory must be supplied by the caller."
@@ -978,6 +1001,9 @@ def _decode_canonical_request(
             "A replay output directory must be supplied by the caller."
         )
 
+    names = _resource_file_names(resource_paths, resource_names or {})
+    # Every path input of the request keeps the name its file was given as (the request's file_names, OV-4124).
+    file_names = request_file_names(resource_paths, resource_names)
     raw_records = top["records"]
     if not isinstance(raw_records, list) or not raw_records:
         raise CanonicalRequestDecodingError(
@@ -994,10 +1020,12 @@ def _decode_canonical_request(
         mode=mode,
         schema=schema,
         resource_paths=resource_paths,
+        resource_names=names,
+        file_names=file_names,
     )
     comparison_kwargs = _decode_comparisons(
         top["comparisons"], mode=mode, schema=schema, resource_paths=resource_paths,
-        resource_names=resource_names or {},
+        resource_names=names,
     )
     legacy_similarity_alignment = comparison_kwargs.pop(
         "_legacy_similarity_alignment",
@@ -1056,6 +1084,7 @@ def _decode_canonical_request(
             layout=linear_layout,
             similarity_alignment=similarity_alignment,
             output=output,
+            file_names=file_names,
         )
         if legacy_similarity_alignment is not None:
             _with_legacy_similarity_alignment(
@@ -1081,6 +1110,7 @@ def _decode_canonical_request(
                 output_directory=output_directory,
                 record_count=len(records),
             ),
+            file_names=file_names,
         )
     output = _decode_output(top["output"], output_directory=output_directory)
     return CircularDiagramRequest(
@@ -1089,6 +1119,7 @@ def _decode_canonical_request(
         layout=layout,
         output=output,
         grouping=grouping,
+        file_names=file_names,
     )
 
 
@@ -1198,6 +1229,34 @@ def _crop_in_source(record: SeqRecord) -> tuple[SeqRecord, RecordWindow] | None:
     return None if edited is None else (edited, window)
 
 
+def _qualifiers_with_crop_edits(
+    source: SeqFeature, cut: SeqFeature, edited: SeqFeature, five_prime_cut: Callable[[], FivePrimeCut],
+) -> dict[str, object]:
+    """The qualifiers of a source feature with only what an edit of its cut changed, added or removed.
+
+    The frame of a CDS cut at its 5' end is the qualifier the cut writes as the crop reads it (OV-4295). An edited CDS
+    keeps the source's frame unless the edit changed the frame or the type; else its frame is moved back through the
+    cut (``cds_frame_qualifiers_before_five_prime_cut``, with ``five_prime_cut``, how the crop cut the source feature).
+    A feature edited into another type is not cut as a CDS on replay, so its frame is written as the crop has it.
+    """
+
+    kept = {key: value for key, value in source.qualifiers.items()
+            if key not in cut.qualifiers or key in edited.qualifiers}
+    qualifiers = {**kept, **{key: value for key, value in edited.qualifiers.items() if cut.qualifiers.get(key) != value}}
+    frame: Mapping[str, object] = edited.qualifiers
+    if edited.type == "CDS":
+        if cut.type == "CDS" and all(edited.qualifiers.get(key) == cut.qualifiers.get(key) for key in CDS_FRAME_QUALIFIERS):
+            frame = source.qualifiers
+        else:
+            frame = cds_frame_qualifiers_before_five_prime_cut(source.qualifiers, edited.qualifiers, five_prime_cut())
+    for key in CDS_FRAME_QUALIFIERS:
+        if key in frame:
+            qualifiers[key] = frame[key]
+        else:
+            qualifiers.pop(key, None)
+    return deepcopy(qualifiers)
+
+
 def _with_crop_edits(source: SeqRecord, crop: SeqRecord, window: RecordWindow) -> SeqRecord | None:
     """``source`` with the edits of ``crop``, its crop through ``window`` edited since the cut (OV-3034, D-84).
 
@@ -1271,7 +1330,8 @@ def _with_crop_edits(source: SeqRecord, crop: SeqRecord, window: RecordWindow) -
                 feature = in_source(edited)
             elif (edited.type, edited.qualifiers, edited.id) != (original.type, original.qualifiers, original.id):
                 feature = SeqFeature(feature.location, type=edited.type, id=edited.id,
-                                     qualifiers=deepcopy(edited.qualifiers))
+                                     qualifiers=_qualifiers_with_crop_edits(feature, original, edited, partial(
+                                         five_prime_cut_of_feature, source, spec, index, circular=across_origin)))
         elif index in cut:
             continue
         features.append(feature)
@@ -1413,9 +1473,11 @@ def _encode_records(
                 source_payload[field] = resources.add_bytes(
                     f"record-{first}-{kind}",
                     kind=kind,
-                    name=Path(path).name,
+                    name=resources.given_name(path),
                     # As the file holds them: a gzip input stays gzip in the Session file.
                     content=Path(path).read_bytes(),
+                    # The file's own bytes, read by its name (D-47).
+                    file_name=resources.given_name(path),
                 )
             ids = [origins[position].source_record_id for position in members]
             record_indexes = [origins[position].source_record_index for position in members]
@@ -1493,7 +1555,7 @@ def _genbank_resource(
 ) -> dict[str, Any]:
     """A GenBank resource of in-memory records, named after their one source file when they have one."""
 
-    name = Path(paths[0]).name if len(paths) == 1 and Path(paths[0]).name else f"record-{index}.gbk"
+    name = resources.given_name(paths[0]) if len(paths) == 1 and Path(paths[0]).name else f"record-{index}.gbk"
     return {"kind": "genbank", "resourceId": resources.add_bytes(
         f"record-{index}-genbank", kind="genbank", name=name, content=_genbank_bytes(records, index=index),
     )}
@@ -1608,7 +1670,7 @@ def _encode_record(
         raise CanonicalRequestEncodingError(f"Unsupported record source at index {index}.")
 
     return {
-        "recordKey": record.record_key or f"record-{index}",
+        "recordKey": record.record_key or cli_input_record_key(index - 1),
         "cardinality": record.cardinality.value,
         "display": _encode_record_display(record.display),
         "source": source_payload,
@@ -1757,7 +1819,7 @@ def _decode_record(
         record_key=(
             _required_string(item["recordKey"], f"{path}.recordKey")
             if schema >= 2
-            else f"record-{index}"
+            else cli_input_record_key(index - 1)
         ),
     )
 
@@ -2211,8 +2273,9 @@ def _stored_record_gap(value: object, *, schema: int) -> float | None:
 # The planner consumes it: a Session stores what the figure drew with
 # (origin_feature: the record display starts it resolves to; auto_orient: the
 # reverse flags of the records it reverses; anchor_feature: the record
-# translations it resolves to, with_anchor_feature_translations).
-_PLANNER_ONLY_FIELDS = frozenset({"wrap_defaults", "origin_feature", "auto_orient", "anchor_feature"})
+# translations it resolves to, with_anchor_feature_translations; record_order:
+# the layout's record positions it resolves to).
+_PLANNER_ONLY_FIELDS = frozenset({"wrap_defaults", "origin_feature", "auto_orient", "anchor_feature", "record_order"})
 
 _PLACEMENT_INPUT_FIELDS = frozenset({
     "feature_placements", "feature_placement_table", "feature_placement_table_file",
@@ -2225,7 +2288,10 @@ def _encode_diagram_options(
     *,
     record_count: int,
     resources: RequestResources,
+    file_names: Mapping[str, str],
 ) -> dict[str, Any]:
+    """``file_names`` are the request's names of the files it reads copies of (an unlabeled ring's label)."""
+
     default_options: CircularDiagramOptions | LinearDiagramOptions
     if isinstance(options, CircularDiagramOptions):
         default_options = _DEFAULT_CIRCULAR_OPTIONS
@@ -2309,7 +2375,7 @@ def _encode_diagram_options(
                 else config.get("labels", {}).get("circular", {}).get("protection", LEGACY_CIRCULAR_LABEL_PROTECTION)
             ))
         result["configOverrides"] = stated
-    labels = _precomputed_ring_labels(options)
+    labels = _precomputed_ring_labels(options, file_names)
     if labels is not None:
         result["conservationLabels"] = _encode_option_value(
             "conservation_labels", labels, resources=resources
@@ -2323,9 +2389,10 @@ def _encode_diagram_options(
 
 
 def _precomputed_ring_labels(
-    options: CircularDiagramOptions | LinearDiagramOptions,
+    options: CircularDiagramOptions | LinearDiagramOptions, file_names: Mapping[str, str]
 ) -> tuple[str, ...] | None:
-    """The drawn label of every precomputed ring, stored so a replay never derives one.
+    """The drawn label of every precomputed ring, stored so a replay never derives one; a ring with no label takes
+    the name its file was given as (``file_names``, :func:`given_file_name`).
 
     A Session without them predates D-03 and drew the full file name
     (``_decode_diagram_options``); a renamed resource would also change it.
@@ -2339,9 +2406,31 @@ def _precomputed_ring_labels(
     labels = []
     for index in range(count):
         label = str(given[index]) if given is not None and index < len(given) else ""
-        path = files[index] if index < len(files) else None
-        labels.append(label if label.strip() else _default_conservation_label(index, path))
+        given_name = given_file_name(file_names, files[index]) if index < len(files) else None
+        labels.append(label if label.strip() else default_conservation_label(index, given_name))
     return tuple(labels)
+
+
+def request_file_names(
+    resource_paths: Mapping[str, str | Path], resource_names: Mapping[str, str] | None
+) -> dict[str, str]:
+    """The ``file_names`` of a request read from ``resource_paths``: by source path (:func:`source_path_key`), the
+    name each resource's file was given as (``_resource_file_names``). The one builder of them: the decoder, a Web
+    helper that reads staged resources without decoding a request (``resource_names``, the page's names), and the CLI
+    replay of a Session's arguments (:attr:`gbdraw.session_io.SessionRunSpec.file_names`)."""
+
+    names = _resource_file_names(resource_paths, resource_names or {})
+    return {source_path_key(path): names[resource_id] for resource_id, path in resource_paths.items()}
+
+
+def _resource_file_names(
+    resource_paths: Mapping[str, str | Path], resource_names: Mapping[str, str]
+) -> dict[str, str]:
+    """The name of the file each resource was given as, by resource ID: the name the caller gives it (the Web Worker
+    stages a resource under its content token and gives the name the page read; a Session replay gives the name Web
+    Load gives each file, not the name of its copy), else the name of the file it is read from."""
+
+    return {resource_id: resource_names.get(resource_id) or Path(path).name for resource_id, path in resource_paths.items()}
 
 
 def _decode_diagram_options(
@@ -2350,7 +2439,11 @@ def _decode_diagram_options(
     mode: Literal["circular", "linear"],
     schema: int,
     resource_paths: Mapping[str, str | Path],
+    resource_names: Mapping[str, str],
+    file_names: Mapping[str, str],
 ) -> dict[str, Any]:
+    """``file_names`` are the request's names of the files it reads copies of, by path (an unlabeled ring's label)."""
+
     payload = _object(value, path="renderRequest.diagramOptions")
     if schema in {1, 2}:
         payload = _migrate_legacy_feature_visibility_fields(payload)
@@ -2399,17 +2492,18 @@ def _decode_diagram_options(
             mode=mode,
             schema=schema,
             resource_paths=resource_paths,
+            resource_names=resource_names,
         )
         for key, raw in payload.items()
     }
     decoded["feature_placements"] = placements
     decoded["feature_overrides"] = overrides
     if "conservationBlastFiles" in payload and "conservationLabels" not in payload:
-        # Writers before D-03 stored no label for a precomputed ring and drew its file name.
+        # Writers before D-03 stored no label for a precomputed ring and drew the name its file was given as.
         files = decoded.get("conservation_blast_files") or ()
         count = max(len(files), len(decoded.get("conservation_dataframes") or ()))
         decoded["conservation_labels"] = tuple(
-            Path(files[index]).name if index < len(files) else f"Conservation {index + 1}"
+            given_file_name(file_names, files[index]) if index < len(files) else f"Conservation {index + 1}"
             for index in range(count)
         )
     if decoded.get("config_overrides") is not None:
@@ -2911,70 +3005,17 @@ def _encode_depth_source(
     *,
     name: str,
     resources: RequestResources,
+    track: DepthTrackInput,
 ) -> dict[str, str]:
     if isinstance(value, DataFrame):
         return _table_ref(name, value, resources=resources)
     if isinstance(value, (str, Path)):
-        return _file_ref(name, value, resources=resources)
+        # Under the name the track read the file's format from, not its copy's (a replay's or a region drawing's
+        # request saved again, D-51): the saved request reads the file as the track does.
+        return _file_ref(name, value, resources=resources, file_name=track.file_name(value))
     raise CanonicalRequestEncodingError(
         f"{name} must be a path or pandas DataFrame."
     )
-
-
-def _expanded_depth_text_metadata(
-    values: Sequence[object] | None,
-    *,
-    track_count: int,
-    field_name: str,
-) -> list[str | None]:
-    if values is None:
-        return [None] * track_count
-    items = [str(value).strip() or None for value in values]
-    if len(items) == 1:
-        return items * track_count
-    if len(items) != track_count:
-        raise CanonicalRequestEncodingError(
-            f"{field_name} count must be one or equal to the number of depth "
-            f"tracks ({track_count})."
-        )
-    return items
-
-
-def _expanded_depth_numeric_metadata(
-    values: Sequence[float | str | None] | None,
-    *,
-    track_count: int,
-    field_name: str,
-) -> list[float | None]:
-    if values is None:
-        return [None] * track_count
-    items: list[float | None] = []
-    for value in values:
-        if value is None or (
-            isinstance(value, str)
-            and value.strip().lower() in {"", "auto", "none", "null", "-"}
-        ):
-            items.append(None)
-            continue
-        try:
-            numeric = ascii_float(value)
-        except (TypeError, ValueError, OverflowError) as exc:
-            raise CanonicalRequestEncodingError(
-                f"{field_name} values must be finite numbers > 0 or None."
-            ) from exc
-        if not math.isfinite(numeric) or numeric <= 0:
-            raise CanonicalRequestEncodingError(
-                f"{field_name} values must be finite numbers > 0 or None."
-            )
-        items.append(numeric)
-    if len(items) == 1:
-        return items * track_count
-    if len(items) != track_count:
-        raise CanonicalRequestEncodingError(
-            f"{field_name} count must be one or equal to the number of depth "
-            f"tracks ({track_count})."
-        )
-    return items
 
 
 def canonical_depth_tracks(
@@ -2982,151 +3023,24 @@ def canonical_depth_tracks(
     *,
     record_count: int,
 ) -> tuple[DepthTrackInput, ...] | None:
-    """Project compatibility depth inputs onto the canonical logical-track form."""
+    """The logical tracks the request draws, as the renderer reads them (``depth_track_inputs``, one projection of
+    the compatibility depth inputs)."""
 
-    if options.depth_tracks is not None:
-        return tuple(options.depth_tracks)
+    try:
+        return depth_track_inputs(
+            options,
+            record_count=record_count,
+            heights=options.depth_track_heights if isinstance(options, LinearDiagramOptions) else None,
+        )
+    except ValidationError as exc:
+        raise CanonicalRequestEncodingError(str(exc), diagnostic=exc.diagnostic) from exc
 
-    singular_plural_present = any(
-        getattr(options, name) is not None
-        for name in ("depth_table", "depth_file", "depth_tables", "depth_files")
-    )
-    matrix_present = any(
-        getattr(options, name, None) is not None
-        for name in (
-            "depth_track_tables",
-            "depth_track_files",
-            "depth_track_labels",
-            "depth_track_colors",
-            "depth_track_heights",
-            "depth_track_large_tick_intervals",
-            "depth_track_small_tick_intervals",
-            "depth_track_tick_font_sizes",
-        )
-    )
-    if singular_plural_present and matrix_present:
-        raise CanonicalRequestEncodingError(
-            "Singular/plural depth inputs cannot be combined with depth_track_* "
-            "compatibility inputs."
-        )
-    if not singular_plural_present and not matrix_present:
-        return None
 
-    if singular_plural_present:
-        if options.depth_table is not None and options.depth_file is not None:
-            raise CanonicalRequestEncodingError(
-                "Pass either depth_table or depth_file, not both."
-            )
-        singular = (
-            options.depth_table
-            if options.depth_table is not None
-            else options.depth_file
-        )
-        plural = (
-            options.depth_tables
-            if options.depth_tables is not None
-            else options.depth_files
-        )
-        if singular is not None and plural is not None:
-            raise CanonicalRequestEncodingError(
-                "Use depth_table/depth_file or depth_tables/depth_files, not both."
-            )
-        if options.depth_tables is not None and options.depth_files is not None:
-            raise CanonicalRequestEncodingError(
-                "Pass either depth_tables or depth_files, not both."
-            )
-        if singular is not None:
-            return (DepthTrackInput(source=singular),)
-        sources = tuple(plural or ())
-        if not sources:
-            raise CanonicalRequestEncodingError(
-                "depth_tables/depth_files must include at least one source."
-            )
-        if len(sources) not in {1, record_count}:
-            raise CanonicalRequestEncodingError(
-                "depth_tables/depth_files must contain one shared source or one "
-                f"source per displayed record ({record_count}); got {len(sources)}."
-            )
-        source: object = sources[0] if len(sources) == 1 else sources
-        return (DepthTrackInput(source=source),)
-
-    table_rows = options.depth_track_tables
-    file_rows = options.depth_track_files
-    if table_rows is not None and file_rows is not None:
-        raise CanonicalRequestEncodingError(
-            "Pass either depth_track_tables or depth_track_files, not both."
-        )
-    raw_rows = table_rows if table_rows is not None else file_rows
-    if raw_rows is None:
-        raise CanonicalRequestEncodingError(
-            "depth_track metadata requires depth_track_tables or depth_track_files."
-        )
-    rows = [tuple(row) for row in raw_rows]
-    if not rows:
-        raise CanonicalRequestEncodingError(
-            "depth_track_tables/depth_track_files must include at least one row."
-        )
-    if len(rows) not in {1, record_count}:
-        raise CanonicalRequestEncodingError(
-            "depth_track_tables/depth_track_files must contain one shared row or "
-            f"one row per displayed record ({record_count}); got {len(rows)}."
-        )
-    track_count = max((len(row) for row in rows), default=0)
-    if track_count <= 0:
-        raise CanonicalRequestEncodingError(
-            "depth_track_tables/depth_track_files must include at least one track."
-        )
-
-    labels = _expanded_depth_text_metadata(
-        options.depth_track_labels,
-        track_count=track_count,
-        field_name="depth_track_labels",
-    )
-    colors = _expanded_depth_text_metadata(
-        options.depth_track_colors,
-        track_count=track_count,
-        field_name="depth_track_colors",
-    )
-    heights = _expanded_depth_numeric_metadata(
-        getattr(options, "depth_track_heights", None),
-        track_count=track_count,
-        field_name="depth_track_heights",
-    )
-    large_ticks = _expanded_depth_numeric_metadata(
-        options.depth_track_large_tick_intervals,
-        track_count=track_count,
-        field_name="depth_track_large_tick_intervals",
-    )
-    small_ticks = _expanded_depth_numeric_metadata(
-        options.depth_track_small_tick_intervals,
-        track_count=track_count,
-        field_name="depth_track_small_tick_intervals",
-    )
-    tick_fonts = _expanded_depth_numeric_metadata(
-        options.depth_track_tick_font_sizes,
-        track_count=track_count,
-        field_name="depth_track_tick_font_sizes",
-    )
-
-    tracks: list[DepthTrackInput] = []
-    for track_index in range(track_count):
-        per_record = tuple(
-            row[track_index] if track_index < len(row) else None
-            for row in rows
-        )
-        source = per_record[0] if len(rows) == 1 else per_record
-        tracks.append(
-            DepthTrackInput(
-                source=source,
-                label=labels[track_index],
-                color=colors[track_index],
-                height=heights[track_index],
-                large_tick_interval=large_ticks[track_index],
-                small_tick_interval=small_ticks[track_index],
-                tick_font_size=tick_fonts[track_index],
-            )
-        )
-    return tuple(tracks)
+# A series setting's default (DepthTrackInput's), which the request leaves out: a track without settings encodes as
+# before they existed, and a request written before reads with them.
+_DEPTH_TRACK_SERIES_DEFAULTS: Mapping[str, object] = {
+    item.name: item.default for item in fields(DepthTrackInput) if item.name in DEPTH_TRACK_SERIES_FIELDS
+}
 
 
 def _encode_depth_tracks(
@@ -3153,6 +3067,7 @@ def _encode_depth_tracks(
                         item,
                         name=f"{source_name}-record-{record_index}",
                         resources=resources,
+                        track=track,
                     )
                     if item is not None
                     else None
@@ -3164,7 +3079,12 @@ def _encode_depth_tracks(
                 source,
                 name=source_name,
                 resources=resources,
+                track=track,
             )
+        # The stated format, as the Web writes it: each file is stored under the name the track read it by
+        # (_encode_depth_source), so the request reads it in the same format, and a copy given a new file reads that
+        # file by its own name.
+        series = {name: getattr(track, name) for name in _DEPTH_TRACK_SERIES_DEFAULTS}
         encoded.append(
             {
                 "source": encoded_source,
@@ -3174,6 +3094,11 @@ def _encode_depth_tracks(
                 "largeTickInterval": track.large_tick_interval,
                 "smallTickInterval": track.small_tick_interval,
                 "tickFontSize": track.tick_font_size,
+                **{
+                    _camel(name): setting
+                    for name, default in _DEPTH_TRACK_SERIES_DEFAULTS.items()
+                    if (setting := series[name]) != default
+                },
             }
         )
     return encoded
@@ -3214,6 +3139,7 @@ def _decode_depth_tracks(
     value: object,
     *,
     resource_paths: Mapping[str, str | Path],
+    resource_names: Mapping[str, str],
 ) -> tuple[DepthTrackInput, ...]:
     raw_tracks = _array(
         value,
@@ -3229,11 +3155,15 @@ def _decode_depth_tracks(
         "smallTickInterval",
         "tickFontSize",
     }
+    series_keys = {_camel(name): name for name in DEPTH_TRACK_SERIES_FIELDS}
     for track_index, raw_track in enumerate(raw_tracks, start=1):
         path = f"renderRequest.diagramOptions.depthTracks[{track_index - 1}]"
-        track = _object(raw_track, path=path, required=required)
+        track = _object(raw_track, path=path)
+        _require_exact_fields(track, path=path, required=required, optional=set(series_keys))
+        series = {name: track.get(key, _DEPTH_TRACK_SERIES_DEFAULTS[name]) for key, name in series_keys.items()}
         raw_source = track["source"]
         source_name = f"depth-tracks-{track_index}-source"
+        refs = raw_source if isinstance(raw_source, list) else [raw_source]
         if isinstance(raw_source, list):
             source: object = tuple(
                 (
@@ -3262,9 +3192,32 @@ def _decode_depth_tracks(
                 large_tick_interval=track["largeTickInterval"],
                 small_tick_interval=track["smallTickInterval"],
                 tick_font_size=track["tickFontSize"],
+                format=series["format"],
+                # The names the series' files were given as (D-36), by the path of the copy the reader sees, which is
+                # named otherwise.
+                file_names={
+                    item: resource_names[ref["resourceId"]]
+                    for ref, item in zip(refs, source if isinstance(source, tuple) else (source,), strict=True)
+                    if isinstance(item, str)
+                },
+                agg=series["agg"],
+                style=series["style"],
+                negative_color=_optional_string(series["negative_color"], f"{path}.negativeColor"),
+                baseline=series["baseline"],
+                min_value=series["min_value"],
+                max_value=series["max_value"],
+                unit=_series_unit(series["unit"], f"{path}.unit"),
             )
         )
     return tuple(decoded)
+
+
+def _series_unit(value: object, path: str) -> str:
+    """A series' unit: any text, empty for none (not null)."""
+
+    if not isinstance(value, str):
+        raise CanonicalRequestDecodingError(f"{path} must be a string.", diagnostic=_REQUEST_FIELDS_INVALID)
+    return value
 
 
 def _encode_feature_density_tracks(value: object) -> list[dict[str, object]]:
@@ -3341,6 +3294,11 @@ _CONFIG_FIELDS_WRITTEN_WHEN_SET: tuple[tuple[str, ...], ...] = (
     ("objects", "legends", "row_names"),
     ("objects", "legends", "hidden_rows"),
     ("objects", "legends", "row_order"),
+    ("objects", "gc_content", "style"),
+    ("objects", "gc_content", "negative_color"),
+    ("objects", "gc_content", "baseline"),
+    ("objects", "gc_skew", "style"),
+    ("objects", "gc_skew", "baseline"),
 )
 
 
@@ -3433,6 +3391,7 @@ def _decode_option_value(
     mode: Literal["circular", "linear"],
     schema: int,
     resource_paths: Mapping[str, str | Path],
+    resource_names: Mapping[str, str],
 ) -> Any:
     if schema < DISPLAY_PLACEMENT_SCHEMA:
         value = _without_unwritten_feature_tolerance(name, value, CanonicalRequestDecodingError)
@@ -3451,7 +3410,7 @@ def _decode_option_value(
     if name == "output":
         return _decode_assembly_output(value, mode=mode, schema=schema)
     if name == "depth_tracks":
-        return _decode_depth_tracks(value, resource_paths=resource_paths)
+        return _decode_depth_tracks(value, resource_paths=resource_paths, resource_names=resource_names)
     if name == "feature_density_tracks" and value is not None:
         return _decode_feature_density_tracks(value)
     if name in _TABLE_FIELDS:
@@ -4613,8 +4572,8 @@ def _encode_comparisons(
                 "resourceId": resource_id,
                 "queryRecordIndex": index - 1,
                 "subjectRecordIndex": index,
-                # The name the fresh render shows (``Path(path).name``, linear_comparison_rows).
-                "sourceName": Path(str(path)).name,
+                # The name the file was given as (a replay reads a copy, OV-4161), as its resource is named.
+                "sourceName": resources.given_name(str(path)),
             }
         )
     for index, table in enumerate(options.protein_comparisons or (), start=1):
@@ -4730,7 +4689,7 @@ def _nucleotide_blast_resource(
         ) from exc
     content = reverse_endpoint_table_text(text, frames[0], frames[1])
     return resources.add_bytes(
-        resource_id, kind="nucleotide-blast", name=source.name, content=content.encode("utf-8")
+        resource_id, kind="nucleotide-blast", name=resources.given_name(source), content=content.encode("utf-8")
     )
 
 
@@ -4797,6 +4756,55 @@ def _stored_protein_matches(item: Mapping[str, object], table: DataFrame, *, sch
     return "proteinMatches" not in item
 
 
+def _decode_blast_edge(
+    item: Mapping[str, Any],
+    *,
+    path: str,
+    resource_path: Path,
+    resource_names: Mapping[str, str],
+) -> LinearComparison:
+    """One stored nucleotide BLAST edge (schema 2 and later): its record pair, table and source name.
+
+    The table is read once per resource and registered under its decoder; a file that cannot be read is refused with
+    the reader's diagnostic and the record pair the Web names (CI-04).
+    """
+
+    query_index = _non_negative_index(
+        item["queryRecordIndex"], f"{path}.queryRecordIndex"
+    )
+    subject_index = _non_negative_index(
+        item["subjectRecordIndex"], f"{path}.subjectRecordIndex"
+    )
+    from gbdraw.api.prepared import (
+        get_or_build_decoded_resource,
+        register_prepared_resource_value,
+    )
+
+    edge_decoder = ("nucleotide-blast-edge-v2",)
+    try:
+        text, stored, table = get_or_build_decoded_resource(
+            resource_path,
+            edge_decoder,
+            partial(_read_blast_edge, resource_path, f"BLAST resource {item['resourceId']!r}"),
+        )
+    except (OSError, UnicodeError, ValidationError, *GZIP_ERRORS) as exc:
+        cause = getattr(exc, "diagnostic", None) or (
+            None if isinstance(exc, ValidationError) else {"code": "INPUT_UNREADABLE", "field": "comparison"}
+        )
+        raise CanonicalRequestDecodingError(
+            f"Could not decode {path}: {exc}",
+            diagnostic=cause and {**cause, "queryRecordIndex": query_index, "subjectRecordIndex": subject_index},
+        ) from exc
+    return LinearComparison(
+        query_index,
+        subject_index,
+        register_prepared_resource_value(table, resource_path, (*edge_decoder, "table")),
+        search_frame_text=text,
+        search_frame_gzip=stored,
+        source_name=stored_comparison_name(item, resource_names[item["resourceId"]]),
+    )
+
+
 def _decode_comparisons(
     value: object,
     *,
@@ -4832,43 +4840,8 @@ def _decode_comparisons(
                 resource_paths=resource_paths,
             )
             if schema >= 2:
-                query_index = _non_negative_index(
-                    item["queryRecordIndex"], f"{path}.queryRecordIndex"
-                )
-                subject_index = _non_negative_index(
-                    item["subjectRecordIndex"], f"{path}.subjectRecordIndex"
-                )
-                from gbdraw.api.prepared import (
-                    get_or_build_decoded_resource,
-                    register_prepared_resource_value,
-                )
-
-                try:
-                    text, stored, table = get_or_build_decoded_resource(
-                        resource_path,
-                        ("nucleotide-blast-edge-v2",),
-                        partial(_read_blast_edge, resource_path, f"BLAST resource {item['resourceId']!r}"),
-                    )
-                except (OSError, UnicodeError, ValidationError, *GZIP_ERRORS) as exc:
-                    # The reader's diagnostic plus the record pair the Web names (CI-04).
-                    cause = getattr(exc, "diagnostic", None) or (
-                        None if isinstance(exc, ValidationError) else {"code": "INPUT_UNREADABLE", "field": "comparison"}
-                    )
-                    raise CanonicalRequestDecodingError(
-                        f"Could not decode {path}: {exc}",
-                        diagnostic=cause and {**cause, "queryRecordIndex": query_index, "subjectRecordIndex": subject_index},
-                    ) from exc
                 explicit_comparisons.append(
-                    LinearComparison(
-                        query_index,
-                        subject_index,
-                        register_prepared_resource_value(table, resource_path),
-                        search_frame_text=text,
-                        search_frame_gzip=stored,
-                        source_name=stored_comparison_name(
-                            item, resource_names.get(item["resourceId"]) or resource_path.name
-                        ),
-                    )
+                    _decode_blast_edge(item, path=path, resource_path=resource_path, resource_names=resource_names)
                 )
             else:
                 blast_files.append(str(resource_path))
@@ -5253,9 +5226,10 @@ def _file_ref(
     value: object,
     *,
     resources: RequestResources,
+    file_name: str | None = None,
 ) -> dict[str, str]:
     preferred_id = _resource_id(name)
-    resource_id = resources.add_path(preferred_id, kind=preferred_id, value=value)
+    resource_id = resources.add_path(preferred_id, kind=preferred_id, value=value, file_name=file_name)
     return {"resourceId": resource_id, "representation": "file"}
 
 
@@ -5267,14 +5241,17 @@ def _decode_table_ref(
     text_cells: bool = False,
 ) -> DataFrame:
     ref = _resource_ref(value, path=f"resource reference {name}", representation="canonicalTsv")
-    return _read_canonical_table(
-        _resolve_resource(
-            ref["resourceId"],
-            path=f"resource reference {name}.resourceId",
-            resource_paths=resource_paths,
-        ),
-        context=name,
-        text_cells=text_cells,
+    file_path = _resolve_resource(
+        ref["resourceId"],
+        path=f"resource reference {name}.resourceId",
+        resource_paths=resource_paths,
+    )
+    from gbdraw.api.prepared import register_prepared_resource_value
+
+    return register_prepared_resource_value(
+        _read_canonical_table(file_path, context=name, text_cells=text_cells),
+        file_path,
+        ("canonical-tsv", text_cells),
     )
 
 
@@ -5311,6 +5288,9 @@ def _resource_ref(
 def _read_canonical_table(
     file_path: Path, *, context: str, text_cells: bool = False
 ) -> DataFrame:
+    # The read only: its caller registers the table under the decoder that
+    # names it (a protein comparison is read once per Worker resource), so one
+    # table has one identity in every render.
     # A text table keeps every cell as written (an empty label text stays "");
     # the numeric tables (depth, comparisons) take pandas' inferred dtypes and
     # read floats exactly, so an encoded table survives a read unchanged.
@@ -5325,9 +5305,7 @@ def _read_canonical_table(
         raise CanonicalRequestDecodingError(
             f"Could not decode canonical TSV resource for {context}."
         ) from exc
-    from gbdraw.api.prepared import register_prepared_resource_value
-
-    return register_prepared_resource_value(table, file_path)
+    return table
 
 
 def _typed_json_resource(
@@ -6413,6 +6391,18 @@ def describe_legacy_request_tables() -> dict[str, Any]:
     }
 
 
+def _option_decoder_refuses_null(name: str, mode: Literal["circular", "linear"]) -> bool:
+    """Whether the current schema's decoder refuses null for the diagram option ``name`` in ``mode``."""
+
+    try:
+        _decode_option_value(
+            name, None, mode=mode, schema=CANONICAL_REQUEST_SCHEMA, resource_paths={}, resource_names={}
+        )
+    except CanonicalRequestDecodingError:
+        return True
+    return False
+
+
 def _describe_feature_density(data: Callable[..., Shape], of: Callable[[object], Shape], color: Shape) -> None:
     """Describe a feature query and a density track with ``data``, bounding the fields their ``__post_init__`` bounds.
 
@@ -6507,17 +6497,21 @@ def describe_canonical_request() -> dict[str, Any]:
         kind: str | None = None,
         defaults: Mapping[str, object] | None = None,
         optional: frozenset[str] = frozenset(),
+        unwritten: frozenset[str] = frozenset(),
     ) -> Shape:
         """The object the encoder writes for a dataclass: one camelCase key per field.
 
         ``files`` are the fields written as resource references, ``replace`` the fields the encoder writes its own
         way, ``extra`` the keys it adds, ``kind`` the tag it adds, ``defaults`` the values a repair of a stored
-        request puts at a field (the encoder's form of the default), and ``optional`` the fields written when set.
+        request puts at a field (the encoder's form of the default), ``optional`` the fields written when set, and
+        ``unwritten`` the fields it never writes.
         """
 
         hints = _class_type_hints(cls)
         members: dict[str, Shape] = {"kind": literal(kind)} if kind is not None else {}
         for item in fields(cls):
+            if item.name in unwritten:
+                continue
             members[_camel(item.name)] = (replace or {}).get(item.name) or (
                 resource if item.name in files else of
             )(hints[item.name])
@@ -6660,13 +6654,7 @@ def describe_canonical_request() -> dict[str, Any]:
         """The hint's shape, without null where the option's decoder refuses null."""
 
         shape = (resource if name in option_files else of)(hint)
-        try:
-            _decode_option_value(
-                name, None, mode=mode, schema=CANONICAL_REQUEST_SCHEMA, resource_paths={}
-            )
-        except CanonicalRequestDecodingError:
-            return non_null(shape)
-        return shape
+        return non_null(shape) if _option_decoder_refuses_null(name, mode) else shape
 
     _describe_feature_density(data, of, color)
     diagram_options: dict[str, Shape] = {}
@@ -6676,7 +6664,12 @@ def describe_canonical_request() -> dict[str, Any]:
         # (CircularDiagramOptions.__post_init__).
         # DepthTrackInput.__post_init__: at least one source, and positive numbers.
         depth_hints = _class_type_hints(DepthTrackInput)
-        data(DepthTrackInput, f"{title}DepthTrack", files=frozenset({"source"}), replace={
+        # _encode_depth_tracks writes a series setting only when it differs from its default, which a reader takes
+        # for one the request leaves out (the Web's series controls show it), ``format`` as stated, and no file
+        # names: a reader is given each resource's name (resource_names), the name the track read each file by.
+        data(DepthTrackInput, f"{title}DepthTrack", files=frozenset({"source"}), optional=frozenset(DEPTH_TRACK_SERIES_FIELDS), unwritten=frozenset({"file_names"}), defaults={
+            _camel(name): default for name, default in _DEPTH_TRACK_SERIES_DEFAULTS.items()
+        }, replace={
             "source": bounded(resource(depth_hints["source"]), minItems=1),
             **{name: bounded(of(depth_hints[name]), exclusiveMinimum=0) for name in DEPTH_TRACK_POSITIVE_FIELDS},
             **({"height": NULL} if mode == "circular" else {}),
@@ -6842,7 +6835,7 @@ def describe_canonical_request() -> dict[str, Any]:
         options_class = modes[mode][0]
         requests.append(named(f"{mode.capitalize()}RenderRequest", obj(top, defaults={
             "diagramOptions": _encode_diagram_options(
-                options_class(), record_count=1, resources=SessionResourceTable().request()
+                options_class(), record_count=1, resources=SessionResourceTable().request(), file_names={}
             ),
             "output": _encode_output(RenderOutputRequest()),
         })))
@@ -6916,6 +6909,7 @@ __all__ = [
     "encode_record_translations",
     "migrate_flat_config_overrides",
     "migrate_legacy_full_config",
+    "request_file_names",
     "with_automatic_scale_interval",
     "with_stored_font_sizes_as_auto",
 ]

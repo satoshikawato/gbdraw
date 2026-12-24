@@ -919,42 +919,93 @@ test('Gallery alone owns PR parity without expanding dev or release execution', 
   assert.match(smoke, /Upload Playwright PR smoke traces/);
 });
 
-test('every job that runs pytest caches the test inputs and gives each pytest step the workflow token', () => {
-  // conftest.py fetches the Release inputs at the start of every pytest run. The cache keeps a run
-  // off the network for them, and the token authenticates the API fallback when a download fails.
+test('every job that installs gbdraw from the checkout fetches the files kept in Releases through one action', () => {
+  // tests/test_data.json and the Gallery manifest keep large test inputs and Gallery outputs in
+  // GitHub Releases. Any step after the gbdraw install may read them (pytest, node tests,
+  // Playwright, the Gallery tools), so the action restores both caches and places every file
+  // right after the managed LOSAT runtime, under the same condition. Only a push to dev or main
+  // saves a Gallery cache it missed, so PR runs do not fill the cache quota with one entry each;
+  // main is the default branch, whose caches every branch can restore. Right before that save,
+  // under the same condition, it deletes the entries the manifest does not name: a restored entry
+  // looks freshly used, so fetch's 14-day rule never deletes one in CI and each key would carry
+  // every older output.
   const action = readFileSync(resolve(REPOSITORY_ROOT, '.github/actions/test-data-cache/action.yml'), 'utf8');
-  assert.match(action, /uses: actions\/cache@[0-9a-f]{40} # v\d+\.\d+\.\d+\n {6}with:\n {8}path: ~\/\.cache\/gbdraw\/test-data\n {8}key: test-data-v1-\$\{\{ hashFiles\('tests\/test_data\.json'\) \}\}\n/);
+  const testData = action.search(/uses: actions\/cache@[0-9a-f]{40} # v\d+\.\d+\.\d+\n {6}with:\n {8}path: ~\/\.cache\/gbdraw\/test-data\n {8}key: test-data-v1-\$\{\{ hashFiles\('tests\/test_data\.json'\) \}\}\n/);
+  const gallery = action.match(/\n {6}id: ([a-z-]+)\n {6}uses: actions\/cache\/restore@[0-9a-f]{40} # v\d+\.\d+\.\d+\n {6}with:\n {8}path: ~\/\.cache\/gbdraw\/gallery\n {8}key: gallery-v1-\$\{\{ hashFiles\('gbdraw\/web\/gallery\/artifact-manifest\.json'\) \}\}\n {8}restore-keys: gallery-v1-\n/);
+  assert.ok(testData > 0, 'the action restores and saves the test inputs keyed by their manifest');
+  assert.ok(gallery, 'the action restores the Gallery cache keyed by the Gallery manifest, with a prefix fallback');
+  const id = gallery[1];
+  const fetch = action.search(/\n {6}shell: bash\n {6}env:\n {8}GITHUB_TOKEN: \$\{\{ github\.token \}\}\n {6}run: python tools\/test_data\.py fetch --require\n/);
+  const saveCondition = `\n      if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') && steps.${id}.outputs.cache-hit != 'true'\n`;
+  const save = action.indexOf(`${saveCondition}      uses: actions/cache/save@`);
+  const trim = action.indexOf(`${saveCondition}      shell: bash\n      run: python tools/test_data.py trim-gallery-cache\n`);
+  assert.ok(fetch > 0, 'the action fetches every file with the workflow token and fails when one is missing');
+  assert.ok(save > 0, 'only a push to dev or main that missed the Gallery cache saves it');
+  assert.ok(trim > fetch, 'the run that saves the Gallery cache first deletes the entries the manifest does not name');
+  assert.equal(action.slice(trim, save).split('\n    - name: ').length, 2, 'the trim step comes right before the save');
+  assert.match(action.slice(save), new RegExp(`with:\\n {8}path: ~/\\.cache/gbdraw/gallery\\n {8}key: \\$\\{\\{ steps\\.${id}\\.outputs\\.cache-primary-key \\}\\}\\n`));
+  assert.ok(testData < gallery.index && gallery.index < fetch && fetch < save, 'restore both caches, fetch, then save');
+  assert.equal((action.match(/uses: /g) || []).length, 3);
+  // The action sets up every gbdraw job, so a change to it runs the full plan.
+  assert.equal(classifyPath('.github/actions/test-data-cache/action.yml').impact, 'full');
+
   const workflowsDir = resolve(REPOSITORY_ROOT, '.github/workflows');
+  const managedThenFetch = /\n      - name: Install the managed LOSAT runtime\n((?:        (?:id|if): [^\n]+\n)*)        uses: \.\/\.github\/actions\/managed-losat\n(?:        with:\n(?:          [^\n]*\n)+)?\n?      - name: Fetch the files kept in Releases\n((?:        if: [^\n]+\n)?)        uses: \.\/\.github\/actions\/test-data-cache\n/;
+  const condition = (lines) => lines.match(/        if: ([^\n]+)\n/)?.[1] || '';
   const users = [];
   for (const name of readdirSync(workflowsDir).filter((file) => file.endsWith('.yml')).sort()) {
     const workflow = readFileSync(resolve(workflowsDir, name), 'utf8');
+    assert.ok(!workflow.includes('.cache/gbdraw/gallery') && !workflow.includes('test_data.py fetch'),
+      `${name} fetches the files kept in Releases only through the action`);
     const jobIds = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/\n  ([a-z0-9-]+):\n/g)].map(([, id]) => id);
     for (const id of jobIds) {
       const source = workflowJobOf(workflow, id);
-      const steps = source.split('\n      - name: ').slice(1);
-      const pytestSteps = steps.filter((step) => /python -m pytest /.test(step));
-      if (!pytestSteps.length) continue;
+      const uses = source.split('uses: ./.github/actions/test-data-cache\n').length - 1;
+      const pytestSteps = source.split('\n      - name: ').slice(1).filter((step) => /python -m pytest /.test(step));
+      if (!source.includes('uses: ./.github/actions/managed-losat\n')) {
+        assert.equal(uses, 0, `${name}:${id} installs gbdraw before the action`);
+        assert.equal(pytestSteps.length, 0, `${name}:${id} runs pytest only after the action`);
+        continue;
+      }
       users.push(`${name}:${id}`);
-      assert.equal(source.split('uses: ./.github/actions/test-data-cache\n').length - 1, 1, `${name}:${id} caches the test inputs once`);
-      assert.ok(source.indexOf('uses: ./.github/actions/test-data-cache') < source.indexOf('python -m pytest '),
-        `${name}:${id} restores the cache before pytest`);
-      for (const step of pytestSteps) {
-        assert.ok(step.includes('\n          GITHUB_TOKEN: ${{ github.token }}\n'), `${name}:${id} gives pytest the token: ${step.split('\n')[0]}`);
+      assert.equal(uses, 1, `${name}:${id} fetches the files kept in Releases once`);
+      const step = source.match(managedThenFetch);
+      assert.ok(step, `${name}:${id} fetches the files kept in Releases right after the managed LOSAT runtime`);
+      assert.equal(condition(step[2]), condition(step[1]),
+        `${name}:${id} fetches under the condition of its managed LOSAT runtime`);
+      // conftest.py fetches again at the start of every pytest run; the token authenticates the
+      // API fallback when a download fails there.
+      for (const pytestStep of pytestSteps) {
+        assert.ok(source.indexOf(pytestStep) > step.index, `${name}:${id} fetches before pytest`);
+        assert.ok(pytestStep.includes('\n          GITHUB_TOKEN: ${{ github.token }}\n'),
+          `${name}:${id} gives pytest the token: ${pytestStep.split('\n')[0]}`);
       }
     }
   }
   assert.deepEqual(users, [
     'ci-inventory.yml:gff3-biopython-head',
     'deploy_web.yml:gallery-publication-browser',
+    'gallery-publication.yml:browser',
+    'gallery-publication.yml:performance',
     'test.yml:core',
     'test.yml:core-pr',
     'test.yml:recipes-standard',
     'test.yml:gallery',
+    'test.yml:examples',
     'test.yml:browser',
     'test.yml:web-contracts-pr',
+    'test.yml:web-pr-smoke',
+    'test.yml:playwright-functional',
+    'test.yml:playwright-performance',
     'test.yml:acceptance-supported-main',
     'test.yml:slow-main',
-    'test.yml:render-stage-universe-release'
+    'test.yml:vibrio-generate-release',
+    'test.yml:render-stage-universe-release',
+    'test.yml:losat-cache-browser-acceptance',
+    'test.yml:promotion-audit-recipes',
+    'test.yml:promotion-audit-sweeps',
+    'test.yml:promotion-audit-journeys',
+    'test.yml:promotion-audit-random-walk'
   ]);
 });
 
@@ -1092,6 +1143,11 @@ test('browser jobs seed apt from one verified cache and bound their test steps',
   assert.match(
     installAction,
     /sudo cp -t \/var\/cache\/apt\/archives\/ ~\/\.cache\/playwright-apt\/\*\.deb [^\n]*\n[\s\S]*npx playwright install --with-deps chromium[^\n]*\n[\s\S]*python -m playwright install --with-deps chromium[^\n]*\n/
+  );
+  // Before the install, only the Ubuntu archive stays in apt's sources: another source failing `apt-get update` fails the install.
+  assert.match(
+    installAction,
+    /sudo find \/etc\/apt\/sources\.list\.d [^\n]*! -name ubuntu\.sources [^\n]*\|\| true\n[\s\S]*case "\$PLAYWRIGHT_RUNNER" in/
   );
   // A missing or misspelled runner fails the step; the accepted values are the ones the workflows pass.
   assert.match(installAction, /\*\) echo "unknown runner: \$PLAYWRIGHT_RUNNER" >&2; exit 2 ;;/);

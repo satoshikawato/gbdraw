@@ -25,6 +25,7 @@ import { COLLINEARITY_BLOCK_KINDS } from './collinearity-words.generated.mjs';
 import { LABEL_FIT_WORDS } from './label-fit-words.generated.mjs';
 import { GENOME_SCALE_WARNING_TEXT } from '../../gbdraw/web/js/contracts/card-windows.generated.js';
 import { MATCH_SPAN_REASON_TEXTS } from '../../gbdraw/web/js/services/drawn-attributes.generated.js';
+import { MODE_PROFILE_DATA } from '../../gbdraw/web/js/mode-profiles.generated.js';
 
 export const REPOSITORY_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const WEB_ROOT = join(REPOSITORY_ROOT, 'gbdraw', 'web');
@@ -482,7 +483,10 @@ export const sourceKeys = async () => {
       add(call.key, call.english, context, site, call.plural);
     }
   }
-  for (const key of await errorTextKeys()) add(key, key, null, { ...derivedSite('js/utils/error-normalization.js', key), role: 'notice' }, null);
+  for (const key of await errorTextKeys()) {
+    const [context, english] = key.includes(CONTEXT_SEPARATOR) ? key.split(CONTEXT_SEPARATOR) : [null, key];
+    add(key, english, context, { ...derivedSite('js/utils/error-normalization.js', english), role: 'notice' }, null);
+  }
   for (const { context, english } of memberValueLabelKeys()) {
     add(context + CONTEXT_SEPARATOR + english, english, context, { ...derivedSite('js/services/pairwise-match-popup.js', english), role: 'label' }, null);
   }
@@ -492,6 +496,7 @@ export const sourceKeys = async () => {
   for (const word of LABEL_FIT_WORDS) add(word, word, null, { ...derivedSite('js/app/label-fit-dialog.js', word), role: 'label' }, null);
   add(GENOME_SCALE_WARNING_TEXT, GENOME_SCALE_WARNING_TEXT, null, { ...derivedSite('js/services/linear-units.js', GENOME_SCALE_WARNING_TEXT), role: 'notice' }, null);
   for (const text of Object.values(MATCH_SPAN_REASON_TEXTS)) add(text, text, null, { ...derivedSite('js/services/pairwise-match-popup.js', text), role: 'notice' }, null);
+  for (const text of Object.values(MODE_PROFILE_DATA.oneCircleRefusals)) add(text, text, null, { ...derivedSite('js/services/one-circle-layout.js', text), role: 'notice' }, null);
   for (const { context, english } of settingsShortKeys()) {
     add(context + CONTEXT_SEPARATOR + english, english, context, { ...derivedSite('js/services/settings-sections.js', english), role: 'label' }, null);
   }

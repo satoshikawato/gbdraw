@@ -152,49 +152,118 @@ Non-SVG export also needs system Cairo/Pango libraries; see
 [Installation](./docs/INSTALL.md#4-source-installation-for-development) for
 platform-specific package names.
 
-### Large test inputs
+<a id="large-test-inputs"></a>
 
-Input files of 2 MiB or more under `tests/test_inputs/` and `examples/` are
-not in git. They are assets of a test-data GitHub Release, listed with their
-size and sha256 in `tests/test_data.json`. pytest places them at the start of
-a run, from your cache (`~/.cache/gbdraw/test-data`, or the folder that
-`GBDRAW_TEST_DATA_CACHE` names), from git history, or from the Release. Tools
-that read them outside pytest need one run of:
+### Files kept in Releases
+
+Two kinds of files are not in git. They are assets of GitHub Releases, listed
+with their size and sha256 in a manifest, and `tools/test_data.py` is the one
+tool that places, uploads, and deletes them:
+
+- Input files of 2 MiB or more under `tests/test_inputs/` and `examples/`,
+  listed in `tests/test_data.json` and kept in a test-data Release.
+- Gallery outputs: the Sessions, source and example SVGs, and tutorial media
+  under `gbdraw/web/gallery/`, listed (rows with an `asset`) in
+  `gbdraw/web/gallery/artifact-manifest.json` and kept in the
+  `gallery-assets` Release.
+
+One command puts every listed file at its path:
 
 ```bash
 python tools/test_data.py fetch
 ```
 
-When an input cannot be placed, a pytest run in CI (where the `CI`
+It takes each file from your cache (`~/.cache/gbdraw/test-data` and
+`~/.cache/gbdraw/gallery`, or the folders that `GBDRAW_TEST_DATA_CACHE` and
+`GBDRAW_GALLERY_CACHE` name), from git history, or from the Release. pytest
+and every Playwright configuration run it at start; a plain `node --test` run
+and other tools do not, so run it once after you clone, and again after each
+rebase or merge of `dev` that changes either manifest.
+
+A Playwright spec reads these files, and the four Gallery output folders,
+inside a test, never at module load: `playwright test --list` loads the specs
+without the global setup, and the CI impact job lists them in a checkout that
+lacks the files. `tests/ci/release-files.test.mjs` lists every Playwright
+configuration with the files and folders absent, on every machine, so a spec
+that reads one at load fails there.
+
+When a file cannot be placed, a pytest or Playwright run in CI (where the `CI`
 environment variable is set) stops before any test runs and names the missing
-files. A local run continues but skips each test module whose source names a
-missing file; a test that reaches a missing file in another way fails.
-`python tools/test_data.py fetch --require` exits with status 1 while an input
+files, as every CI job that installs gbdraw does in its "Fetch the files kept
+in Releases" step. A local pytest run continues but skips each test module
+whose source names a missing file; a local Playwright run warns and goes on.
+`python tools/test_data.py fetch --require` exits with status 1 while a file
 is missing.
 
-To add or change such an input, put it at its path and run
-`python tools/test_data.py add <path>` (it uploads to the Release, so it
-needs write access), then commit `tests/test_data.json` and `.gitignore`.
-If you do not have write access, say in the issue where the file can be
-downloaded; the maintainer uploads it. Generated figures and Sessions stay in
-git.
+Placed files are hard links to read-only cache entries: a tool that rewrites
+one replaces the file instead of writing into it.
 
-The test-data Release follows these rules:
+`fetch` replaces a file that differs from the manifest, or removes a file
+under the four Gallery output folders that the manifest no longer names, only
+when your cache holds the file's bytes, and lists the files it removed. An
+unchanged copy of a Gallery output saved there under a new name is removed
+too: to start a new example from a copy, edit the copy elsewhere and move it
+in, since pytest and every Gallery tool run `fetch` first. The Gallery
+tools add their outputs to the cache when they rewrite the manifest, so only a
+file you saved by hand, such as a Session saved from the Web app, is kept;
+`fetch` lists it. To discard it, delete it and run `fetch` again.
 
-- `tests/test_data.json` is the authority. A copy from the cache, git history,
-  or a download is used only when its size and sha256 match the manifest.
+#### Changing a test input
+
+Put the file at its path and run `python tools/test_data.py add <path>` (it
+uploads to the Release, so it needs write access), then commit
+`tests/test_data.json` and `.gitignore`. If you do not have write access, say
+in the issue where the file can be downloaded; the maintainer uploads it.
+
+#### Regenerating the Gallery
+
+The Gallery tools (`tools/refresh_gallery_sessions.py`,
+`tools/prepare_interactive_gallery_assets.py`, and
+`tools/capture_gallery_tutorial_screenshots.py`) fetch first and rewrite the
+Gallery manifest last, even when they fail, so the manifest always names the
+files on disk. Before you push, upload the new outputs, then commit the
+manifest with the rest of the change:
+
+```bash
+python tools/test_data.py upload
+```
+
+`upload` sends only the files the Release lacks and needs write access. CI
+only reads: a pull request whose outputs were not uploaded fails at its first
+fetch with the missing paths. A pull request from a fork cannot upload, so
+the maintainer regenerates the Gallery on a branch of the repository and
+uploads from there.
+
+#### What the Releases keep
+
+- `tests/test_data.json` and the Gallery manifest are the authority. A copy
+  from the cache, git history, or a download is used only when its size and
+  sha256 match the manifest.
 - The bytes of an asset never change. An asset's name starts with the first 12
-  hexadecimal digits of its sha256, so `add` uploads a changed input as a new
+  hexadecimal digits of its sha256, so a changed file is uploaded as a new
   asset, and older commits still fetch the asset their manifest names.
-- Never delete a test-data Release, or one of its assets, that
-  `tests/test_data.json` names in a commit of `dev` or `main`.
-- Only the maintainer creates a test-data Release. Its tag is
+- Test inputs are never deleted. Never delete a test-data Release, or one of
+  its assets.
+- Gallery outputs are deleted when nothing keeps them. The
+  `.github/workflows/gallery-assets.yml` workflow runs
+  `python tools/test_data.py prune --apply` after each push to `dev` and
+  daily. An asset stays while any branch head or tag names it, for 3 days
+  after a first-parent commit of `dev` that names it, for 60 days after such a
+  commit of `main`, and for 72 hours after its upload. Release tags keep
+  theirs forever.
+- On an older commit whose Gallery outputs were deleted, `fetch` cannot place
+  them and the Gallery tools stop at their first fetch. Such a commit's Gallery
+  cannot be restored exactly: 11 of the 14 Gallery Sessions are refreshed from
+  their previous revision, not built from declared inputs. Use the nearest
+  kept revision instead: a release tag, or `main` within 60 days.
+- Only the maintainer creates a Release. A test-data Release's tag is
   `test-data-YYYY-MM`, the year and month it was created (for example
   `test-data-2026-11`), and `RELEASE_TAG` in `tools/test_data.py` names the
-  Release that `add` uploads to. The tag points at a commit that holds no
-  workflow files, because publishing a Release starts the release workflow of
-  the tagged commit. The Release is a prerelease and is not marked as the
-  latest release, so the newest gbdraw release stays the latest.
+  Release that `add` uploads to. The Gallery manifest names its own Release.
+  Each tag points at a commit that holds no workflow files, because
+  publishing a Release starts the release workflow of the tagged commit. These
+  Releases are prereleases and are not marked as the latest release, so the
+  newest gbdraw release stays the latest.
 
 ## Running the checks CI runs
 
@@ -276,6 +345,12 @@ git diff --stat -- examples/
 
 When the CI job fails, its `examples-<run>` artifact holds the figures CI
 rendered.
+
+The figures in `RECIPE_ONLY_FIGURES` of `tools/reproduce_examples_manifest.py`,
+which no page shows, are not committed (`.gitignore` lists the same paths): the
+check only makes sure they still render, and
+`python tools/reproduce_examples.py --figure <id>` draws one into
+`_reproduced/`.
 
 ## Changing documentation
 

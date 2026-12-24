@@ -557,6 +557,46 @@ def test_the_circular_conservation_flow_has_one_python_owner() -> None:
 
 
 @pytest.mark.browser
+def test_the_name_of_a_stored_file_without_one_has_one_python_owner() -> None:
+    """Load names a stored file that holds no name ('depth.tsv' for a Depth payload, else 'file') by the names the
+    Python replay gives it, read from the generator; no reader of a stored file holds the names as literals."""
+    from gbdraw.session_io import (
+        DEPTH_FILE_DEFAULT_NAME,
+        DEPTH_FILE_ENCODING,
+        STORED_FILE_DEFAULT_NAME,
+        stored_file_name,
+    )
+
+    assert stored_file_name({"encoding": DEPTH_FILE_ENCODING, "name": ""}) == DEPTH_FILE_DEFAULT_NAME == "depth.tsv"
+    assert stored_file_name({"encoding": "base64"}) == STORED_FILE_DEFAULT_NAME == "file"
+    assert stored_file_name({"encoding": DEPTH_FILE_ENCODING, "name": "cov.tsv"}) == "cov.tsv"
+    generated = (REPO_ROOT / "gbdraw/web/js/contracts/schema.generated.js").read_text(encoding="utf-8")
+    assert f"export const DEPTH_FILE_DEFAULT_NAME = '{DEPTH_FILE_DEFAULT_NAME}';" in generated
+    assert f"export const STORED_FILE_DEFAULT_NAME = '{STORED_FILE_DEFAULT_NAME}';" in generated
+    services = REPO_ROOT / "gbdraw/web/js/services"
+    reader = (services / "config.js").read_text(encoding="utf-8")
+    assert "String(entry.name || DEPTH_FILE_DEFAULT_NAME)" in reader
+    assert "String(entry.name || STORED_FILE_DEFAULT_NAME)" in reader
+    # The Web's readers and writers of a stored file's descriptor (Save's sources of a File included), the Web's
+    # names of a File as Generate's descriptor names it, and the Python Session readers.
+    holders = sorted(
+        str(path.relative_to(REPO_ROOT))
+        for path in (
+            services / "config.js",
+            services / "session-file.js",
+            services / "session-resource-backing.js",
+            services / "session-resources.js",
+            services / "record-discovery.js",
+            REPO_ROOT / "gbdraw/session_io.py",
+        )
+        if re.search(
+            r"""(?:\|\||\?\?) '(?:file|depth\.tsv)'|(?:or|else) "(?:file|depth\.tsv)"(?!\w)""", path.read_text("utf-8")
+        )
+    )
+    assert holders == []
+
+
+@pytest.mark.browser
 def test_the_gallery_drawn_drawing_count_has_one_python_owner() -> None:
     """The Web publication reads how many drawn drawings a Gallery Session shows from the generator."""
     from gbdraw.session_contract import GALLERY_SESSION_DRAWN_DRAWINGS
@@ -868,8 +908,10 @@ def test_the_web_places_record_order_windows_and_counts_circular_records_as_the_
         ]
         assert cells == case["cells"], case
     for case in _RECORD_ORDER_CIRCULAR_COUNTS:
-        request = CircularDiagramRequest(records=_vector_record_inputs(case),
-                                         layout=CircularMultiRecordOptions(multi_record_positions=tuple(case["tokens"])))
+        # One circle (`recordLayout`) draws its records in the order the tokens give, as the canvas does.
+        layout = CircularMultiRecordOptions(multi_record_positions=tuple(case["tokens"]),
+                                            record_layout=case.get("recordLayout", "grid"))
+        request = CircularDiagramRequest(records=_vector_record_inputs(case), layout=layout)
         if case["refused"]:
             with pytest.raises(ValidationError, match=r"multi_record_position (selector|must include)"):
                 build_request_diagram(request)

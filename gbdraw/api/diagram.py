@@ -56,7 +56,7 @@ from gbdraw.analysis.conservation import (
     normalize_conservation_tracks_for_record,
     resolve_drawn_conservation_rings,
 )
-from gbdraw.analysis.depth import depth_df as build_depth_df
+from gbdraw.analysis.depth import check_depth_range, depth_df as build_depth_df
 from gbdraw.analysis.depth_tracks import (
     DepthTrackData,
     DepthTrackSpec,
@@ -86,7 +86,7 @@ from gbdraw.analysis.protein_colinearity import (
     build_rbh_orthogroup_protein_blastp_comparisons,
     normalize_orthogroup_membership_mode,
 )
-from gbdraw.analysis.skew import skew_df
+from gbdraw.analysis.skew import shared_deviation_spreads, skew_df
 from gbdraw.annotations import (
     ResolvedAnnotationBundle,
     read_annotation_options,
@@ -108,6 +108,7 @@ from gbdraw.api.options import (
     LOSATP_MODE_WIRE,
     LOSATP_NO_SEARCH_MODE,
     LosatSearchOptions,
+    drawn_on_one_circle,
     losatp_analysis_mode,
     resolve_circular_diagram_options,
     resolve_linear_diagram_options,
@@ -145,7 +146,6 @@ from gbdraw.configurators import (
 )
 from gbdraw.configurators.bundle import DiagramConfigurators
 from gbdraw.configurators.legend import LegendMeasurement, measure_legend
-from gbdraw.core.color import normalize_hex_color
 from gbdraw.core.figure_length import RequestedFigureSize
 from gbdraw.core.fonts import resolve_font_family
 from gbdraw.core.numeric import compensated_sum
@@ -176,20 +176,22 @@ from gbdraw.diagrams.linear.parts import (
     LinearTrackInputs,
 )
 from gbdraw.exceptions import LabelLayoutError, LabelsDoNotFitError, ValidationError
-from gbdraw.features.colors import build_default_color_map, build_specific_color_rules
-from gbdraw.features.placement import ResolvedRecordFeatureInputs
+from gbdraw.features.colors import build_default_color_map, build_specific_color_rules, is_type_color_value
+from gbdraw.features.placement import ResolvedRecordFeatureInputs, feature_parts
 from gbdraw.features.visibility import (
     compile_feature_visibility_rules,
     read_feature_visibility_file,
 )
 from gbdraw.io.colors import (
+    COLOR_TABLE_COLOR_FORMS,
     check_user_color,
+    is_color_table_color,
     merge_default_colors,
     read_default_color_overrides,
     read_color_table,
-    resolve_color_to_hex,
 )
-from gbdraw.labels.circular import DrawnLabelPass
+from gbdraw.labels.circular import PACKED_SKIPS, DrawnLabelPass
+from gbdraw.labels.circular_types import PackerSkip
 from gbdraw.labels.circular_capacity import label_capacity_unchecked
 from gbdraw.labels.circular_fit import (
     CircularLabelFitSearch,
@@ -218,8 +220,10 @@ from gbdraw.labels.fit import (
 from gbdraw.labels.linear import (
     LINEAR_LABEL_FIT_ATTR,
     FeatureLabelRows,
+    LabelRoomProposal,
     LinearLabelFit,
     check_linear_label_fit,
+    draws_refused_figure,
     keeps_feature_label_rows,
 )
 from gbdraw.layout.composition import (
@@ -235,6 +239,7 @@ from gbdraw.layout.figure_size import (
     BaseLengthFit,
     check_figure_height,
     emit_caught_warnings,
+    fits_figure_height,
     figure_size_excess,
     figure_size_parts,
     figure_size_refusal,
@@ -264,7 +269,7 @@ from gbdraw.layout.record_units import circle_units, record_units
 from gbdraw.layout.similarity_alignment import SimilarityAlignmentPlan
 from gbdraw.layout.spatial import Aabb
 from gbdraw.legend.row_facts import LegendRowFacts, attach_legend_row_facts
-from gbdraw.legend.sources import LegendSources
+from gbdraw.legend.sources import LegendSources, drawn_dinucleotide_series
 from gbdraw.legend.table import (
     DrawnLegendName,
     LegendTable,
@@ -310,6 +315,7 @@ from gbdraw.render.groups.circular.definition import (
 )
 from gbdraw.render.groups.circular.legend import circular_legend_content
 from gbdraw.render.groups.linear.plot_title import plot_title_content as linear_plot_title_content
+from gbdraw.render.numeric_series import RecordSeriesFrames, left_out_dinucleotide_series
 from gbdraw.render.track_slot_metadata import CircularTrackSlotRecord, attach_track_slot_geometry
 from gbdraw.render_stages import render_stage
 from gbdraw.svg.elements import Group
@@ -334,7 +340,6 @@ from gbdraw.diagrams.feature_density import (
 )
 from gbdraw.tracks.parsing import (
     feature_density_slot_id,
-    slot_dinucleotide,
     with_feature_density_slots,
 )
 
@@ -407,9 +412,10 @@ _CIRCULAR_PLOT_TITLE_POSITIONS = {"none", "top", "bottom"}
 _MULTI_RECORD_GRID_GAP_PX = 16.0
 _PLOT_TITLE_DEFAULT_FONT_SIZE = 32.0
 
-def _resolve_single_circular_depth_options(
-    options: CircularDiagramOptions,
-) -> tuple[DataFrame | None, str | None]:
+def _check_single_circular_depth_options(options: CircularDiagramOptions) -> None:
+    """Refuse depth inputs a one-record Circular diagram cannot draw as given: both the singular and the plural form,
+    both a table and a file, or a plural form without exactly one entry."""
+
     singular_present = options.depth_table is not None or options.depth_file is not None
     plural_present = options.depth_tables is not None or options.depth_files is not None
     if singular_present and plural_present:
@@ -420,15 +426,10 @@ def _resolve_single_circular_depth_options(
         raise ValidationError("Pass either the depth table form or depth file form, not both.")
     if options.depth_tables is not None and options.depth_files is not None:
         raise ValidationError("Pass either the depth table form or depth file form, not both.")
-    if options.depth_tables is not None:
-        if len(options.depth_tables) != 1:
-            raise ValidationError("Expected one depth table for one circular record.")
-        return options.depth_tables[0], None
-    if options.depth_files is not None:
-        if len(options.depth_files) != 1:
-            raise ValidationError("Expected one depth file for one circular record.")
-        return None, options.depth_files[0]
-    return options.depth_table, options.depth_file
+    if options.depth_tables is not None and len(options.depth_tables) != 1:
+        raise ValidationError("Expected one depth table for one circular record.")
+    if options.depth_files is not None and len(options.depth_files) != 1:
+        raise ValidationError("Expected one depth file for one circular record.")
 
 
 def _resolve_optional_table(
@@ -596,17 +597,17 @@ def _circular_slots_define_renderer(
     return any(str(slot.renderer) == renderer for slot in (slots or []))
 
 
-def _dinucleotides_from_circular_slots(
-    slots: Sequence[CircularTrackSlot] | None,
-    *,
-    default_nt: str,
+def _requested_dinucleotides(
+    slots: Sequence[CircularTrackSlot] | None, cfg: GbdrawConfig, dinucleotide: str
 ) -> set[str]:
-    nts: set[str] = set()
-    for slot in slots or []:
-        if not slot.enabled or str(slot.renderer) not in {"dinucleotide_content", "dinucleotide_skew"}:
-            continue
-        nts.add(slot_dinucleotide(slot.params, default_nt))
-    return nts
+    """The dinucleotides a Circular record's GC frames are computed for: those of the series its tracks draw
+    (``drawn_dinucleotide_series``, the rule the Legend reads), with GC content and GC skew switched on as
+    configured."""
+
+    series = drawn_dinucleotide_series(
+        slots, show_gc=bool(cfg.canvas.show_gc), show_skew=bool(cfg.canvas.show_skew), dinucleotide=str(dinucleotide)
+    )
+    return {nt for _kind, nt in series}
 
 
 def _parse_linear_track_slot_inputs(
@@ -889,17 +890,9 @@ def _resolve_circular_window_step(
     )
 
 
-def _validate_depth_bounds(min_depth: float | None, max_depth: float | None) -> None:
-    if min_depth is not None and float(min_depth) < 0:
-        raise ValidationError("depth_min must be >= 0")
-    if max_depth is not None and float(max_depth) < 0:
-        raise ValidationError("depth_max must be >= 0")
-    if min_depth is not None and max_depth is not None and float(min_depth) > float(max_depth):
-        raise ValidationError("depth_min must be <= depth_max")
-
-
 def _validate_depth_config(depth_config) -> None:
-    _validate_depth_bounds(depth_config.min_depth, depth_config.max_depth)
+    # The range's order; a log-scaled axis refuses a negative bound where it draws a series (depth_df).
+    check_depth_range(depth_config.min_depth, depth_config.max_depth, log_scale=False)
     if (
         depth_config.large_tick_interval is not None
         and float(depth_config.large_tick_interval) <= 0
@@ -1474,9 +1467,10 @@ def merge_circular_record_part(
 
     The copy drops the single-record composition roles and suffixes the fixed
     top-level ids; its ids must then be ``planned_ids``, which the record's id
-    plan named (``renames``, ``renamed``). The stored content is not changed:
-    its children are copies (``copy_element_tree``; perf-0140 D-07 keeps the
-    copy).
+    plan named (``renames``, ``renamed``). It keeps the content's scale marks
+    fact (``scale_marks_thinned``) for the input summary. The stored content is
+    not changed: its children are copies (``copy_element_tree``; perf-0140 D-07
+    keeps the copy).
     """
 
     group = Group(debug=False)
@@ -1491,7 +1485,7 @@ def merge_circular_record_part(
     _apply_record_ids(
         copied, renames, request_index=request_index, renamed=renamed, bind_record_identity=bind_record_identity
     )
-    return GroupContent.of(copied)
+    return GroupContent.of(copied, scale_marks_thinned=content.scale_marks_thinned)
 
 
 def merge_circular_record(
@@ -1801,43 +1795,43 @@ def _scale_circular_cfg(cfg: GbdrawConfig, *, scale: float) -> GbdrawConfig:
     return replace(cfg, canvas=scaled_canvas)
 
 
-def _check_feature_colors(table: DataFrame | None, label: str, *, by_row: bool) -> None:
-    """Check every color of a -t/-d table once, whether it came from a file or a DataFrame.
+def _check_default_colors(table: DataFrame) -> None:
+    """Check every color of the default colors once, whether it came from a file or a DataFrame.
 
-    Rows of the specific color table carry their position; default colors are
-    named by feature type (their rows merge the palette with the user's file).
+    They are named by feature type (their rows merge the palette with the user's file).
     """
 
-    if table is None or table.empty:
-        return
-    for row, (feature_type, color) in enumerate(zip(table["feature_type"], table["color"]), start=1):
+    for feature_type, color in zip(table["feature_type"], table["color"]):
         check_user_color(
             color,
-            where=f"for feature type {feature_type!r} in the {label}" + (f" (row {row})" if by_row else ""),
-            diagnostic={"code": "TABLE_INVALID", "field": "color", "reason": "COLOR", **({"row": row} if by_row else {})},
+            where=f"for feature type {feature_type!r} in the default colors",
+            diagnostic={"code": "TABLE_INVALID", "field": "color", "reason": "COLOR"},
         )
 
 
-def _check_caption_colors(color_table: DataFrame | None) -> None:
-    """Check the colors of a color table with captions.
+def _check_color_table_colors(color_table: DataFrame | None) -> None:
+    """Check the colors of a color table (a file read by ``read_color_table``, or a DataFrame).
 
-    A caption groups legend rows by color (``gbdraw.legend.table``), so every
-    color of such a table is none, an SVG color name, #RGB, or #RRGGBB.
+    A table with captions takes the color table domain (``is_color_table_color``):
+    a caption groups legend rows by color (``gbdraw.legend.table``). A table
+    without captions takes any user color (``check_user_color``) or
+    ``TYPE_COLOR_VALUE``.
     """
 
-    if color_table is None or color_table.empty or "caption" not in color_table:
+    if color_table is None or color_table.empty:
         return
-    for row, color in enumerate((str(value).strip() for value in color_table["color"]), start=1):
-        if color.lower() == "none":
-            continue
-        try:
-            normalize_hex_color(resolve_color_to_hex(color))
-        except (ValueError, ValidationError) as exc:
+    captioned = "caption" in color_table
+    for row, (feature_type, color) in enumerate(zip(color_table["feature_type"], color_table["color"]), start=1):
+        diagnostic = {"code": "TABLE_INVALID", "field": "color", "reason": "COLOR", "row": row}
+        if not captioned and not is_type_color_value(color):
+            check_user_color(color, where=f"for feature type {feature_type!r} in the color table (row {row})",
+                             diagnostic=diagnostic)
+        elif captioned and not is_color_table_color(color):
             raise ValidationError(
                 f"Invalid color {color!r} in the color table (row {row}). "
-                "A color table with captions uses none, an SVG color name, #RGB, or #RRGGBB.",
-                diagnostic={"code": "TABLE_INVALID", "field": "color", "reason": "COLOR", "row": row},
-            ) from exc
+                f"A color table with captions uses {COLOR_TABLE_COLOR_FORMS}.",
+                diagnostic=diagnostic,
+            )
 
 
 def resolve_default_colors(
@@ -1886,9 +1880,8 @@ def resolve_feature_inputs(
         default_colors_palette,
         load_comparison_colors,
     )
-    _check_feature_colors(color_table, "color table", by_row=True)
-    _check_feature_colors(default_colors, "default colors", by_row=False)
-    _check_caption_colors(color_table)
+    _check_color_table_colors(color_table)
+    _check_default_colors(default_colors)
     specific_color_rules = render_stage("color_rules", build_specific_color_rules, color_table)
     return ResolvedFeatureInputs(
         color_table=color_table,
@@ -2276,20 +2269,7 @@ def _assembly_depth_tracks(
     """
 
     return thaw_depth_tracks(inputs._resolved_depth_tracks) or normalize_depth_tracks(
-        records,
-        depth_tracks=inputs.depth_tracks,
-        depth_table=inputs.depth_table,
-        depth_file=inputs.depth_file,
-        depth_tables=inputs.depth_tables,
-        depth_files=inputs.depth_files,
-        depth_track_tables=inputs.depth_track_tables,
-        depth_track_files=inputs.depth_track_files,
-        depth_track_labels=inputs.depth_track_labels,
-        depth_track_colors=inputs.depth_track_colors,
-        depth_track_heights=depth_track_heights,
-        depth_track_large_tick_intervals=inputs.depth_track_large_tick_intervals,
-        depth_track_small_tick_intervals=inputs.depth_track_small_tick_intervals,
-        depth_track_tick_font_sizes=inputs.depth_track_tick_font_sizes,
+        records, inputs, depth_track_heights=depth_track_heights
     )
 
 
@@ -2357,7 +2337,11 @@ def _feature_configurator(
     canvas_config: CircularCanvasConfigurator | LinearCanvasConfigurator,
     record_features: tuple[ResolvedRecordFeatureInputs, ...],
 ) -> FeatureDrawingConfigurator:
-    """The feature configurator of an assembly, from its resolved colors and feature visibility."""
+    """The feature configurator of an assembly, from its resolved colors and feature visibility.
+
+    It holds the feature part of ``record_features`` only: a stage keyed by it
+    is not rebuilt for a label edit.
+    """
 
     return FeatureDrawingConfigurator(
         color_table=features.color_table,
@@ -2370,7 +2354,7 @@ def _feature_configurator(
         specific_color_rules=features.specific_color_rules,
         default_color_map=features.default_color_map,
         canvas_config=canvas_config,
-        record_features=record_features,
+        record_features=feature_parts(record_features),
     )
 
 
@@ -2864,6 +2848,7 @@ def _linear_drawing_config(
     configurators = DiagramConfigurators(
         feature=feature_config, gc=gc_config, skew=skew_config, depth=depth_config,
         legend=LegendDrawingConfigurator(profile=profile, canvas_config=canvas_config),
+        record_features=inputs._resolved_record_features,
     )
     return _LinearDrawingConfig(canvas_config, configurators, blast_config, protein_identity_legend)
 
@@ -2916,7 +2901,7 @@ def _draw_linear_records(
         composition=_composition_inputs(
             cfg, _linear_plot_title_content(cfg, normalized_plot_title, resolved_plot_title_font_size), normalized_plot_title_position
         ),
-        feature_label_rows=inputs._feature_label_rows,
+        label_rooms=inputs._label_rooms,
     )
 
 
@@ -3327,18 +3312,11 @@ def _circular_record_frames(
 
     cfg, context, tracks = stack.cfg, checked.context, stack.tracks
     window, step = windows.window, windows.step
-    # Circular drawing expects precomputed dinucleotide dataframes, but only when needed.
-    if tracks.slots is not None:
-        requested_nts = _dinucleotides_from_circular_slots(
-            tracks.slots,
-            default_nt=inputs.dinucleotide,
-        )
-    else:
-        requested_nts = {str(inputs.dinucleotide).upper()} if (cfg.canvas.show_gc or cfg.canvas.show_skew) else set()
+    requested_nts = _requested_dinucleotides(tracks.slots, cfg, inputs.dinucleotide)
     record_transform = bind_record_transforms(
         [gb_record], None if context.record_transform is None else [context.record_transform]
     )[0]
-    gc_df, dinucleotide_dataframes = _circular_gc_frames(
+    gc_df, dinucleotide_dataframes = context.precomputed_gc_frames or _circular_gc_frames(
         gb_record,
         dinucleotide=str(inputs.dinucleotide),
         window=int(window),
@@ -3425,7 +3403,8 @@ def _compose_circular_record(
     return _assemble_circular_diagram_result(
         canvas_config,
         DiagramConfigurators(
-            feature=feature_config, gc=windows.gc, skew=windows.skew, legend=legend_config, depth=windows.depth
+            feature=feature_config, gc=windows.gc, skew=windows.skew, legend=legend_config, depth=windows.depth,
+            record_features=inputs._resolved_record_features,
         ),
         CircularRecordData(
             gb_record=gb_record,
@@ -3544,34 +3523,6 @@ def _canvas_legend_table_and_ring_names(
     return legend_table, ring_names
 
 
-def _has_depth_input(inputs: CircularAssemblyInputs) -> bool:
-    """Whether any depth input reaches the figure: a table or file, a track, a cell of a track table, or a track
-    resolved before (the Web)."""
-
-    cells = (*(inputs.depth_track_tables or ()), *(inputs.depth_track_files or ()))
-    return (
-        inputs.depth_table is not None or bool(inputs.depth_file) or bool(inputs.depth_tracks)
-        or bool(inputs.depth_tables) or bool(inputs.depth_files)
-        or any(cell is not None for row in cells for cell in row)
-        or any(inputs._resolved_depth_tracks or ())
-    )
-
-
-def _refuse_one_circle_tables(inputs: CircularAssemblyInputs) -> None:
-    """Refuse the track tables several records on one circle do not draw yet: depth and conservation."""
-
-    if _has_depth_input(inputs):
-        raise ValidationError(
-            "Depth tracks are not drawn when several records share one circle.",
-            diagnostic={"code": "TRACK_INVALID", "reason": "ONE_CIRCLE_DEPTH"},
-        )
-    if inputs.conservation_blast_files or inputs.conservation_dataframes:
-        raise ValidationError(
-            "Conservation rings are not drawn when several records share one circle.",
-            diagnostic={"code": "TRACK_INVALID", "reason": "ONE_CIRCLE_CONSERVATION"},
-        )
-
-
 def _record_feature_density(
     context: CircularRecordContext,
     one_circle: CircularOneCircle | None,
@@ -3605,8 +3556,9 @@ def _one_circle_drawing(
     feature_density_tracks: Sequence[FeatureDensityTrack] | None,
 ) -> CircularOneCircle | None:
     """The records of one circle as the drawing reads them: each drawn record's GC frames at the circle's window
-    and step, its feature density layers on the scale the drawn records share, and its transform placed on the
-    circle. None when the record has its circle to itself (no ``one_circle_inputs``)."""
+    and step, its GC content and skew deviation and its feature density layers on the scales the drawn records
+    share, and its transform placed on the circle. None when the record has its circle to itself (no
+    ``one_circle_inputs``)."""
 
     if one_circle_inputs is None:
         return None
@@ -3617,19 +3569,26 @@ def _one_circle_drawing(
         windows=[(window, step)] * len(drawn),
         transforms=[one_circle_inputs.transforms[index] for index in drawn],
     ), strict=True))
+    gc_frames = {
+        index: _circular_gc_frames(
+            one_circle_inputs.records[index], dinucleotide=dinucleotide, window=window, step=step, nts=nts,
+            circular=one_circle_inputs.transforms[index].is_circular,
+        )
+        for index in drawn
+    }
+    deviation_spreads = shared_deviation_spreads(
+        frame for _gc_df, frames in gc_frames.values() for frame in frames.values()
+    )
 
     def unit_data(record_index: int) -> CircularRecordData:
-        unit_record = one_circle_inputs.records[record_index]
-        gc_df, frames = _circular_gc_frames(
-            unit_record, dinucleotide=dinucleotide, window=window, step=step, nts=nts,
-            circular=one_circle_inputs.transforms[record_index].is_circular,
-        )
+        gc_df, frames = gc_frames[record_index]
         return CircularRecordData(
-            gb_record=unit_record,
+            gb_record=one_circle_inputs.records[record_index],
             gc_df=gc_df,
             dinucleotide_dataframes=frames,
             conservation_min_identity=conservation_min_identity,
             feature_density=density[record_index],
+            deviation_spreads=deviation_spreads,
         )
 
     circle_layout = one_circle_inputs.layout
@@ -3656,12 +3615,15 @@ def _assemble_one_circle(
     record_transforms: Sequence[RecordDisplayTransform] | None,
     record_presentations: Sequence[RecordPresentation] | None,
 ) -> Drawing:
-    """Draw ``records`` one after another on one circle: the one-record assembly of the first drawn record, with
-    the others on the same circle (``CircularRecordContext.one_circle``)."""
+    """Draw ``records`` one after another on one circle, in the drawn order the layout's positions give
+    (``_circular_drawn_order``, as the grid reads it): the one-record assembly of the first drawn record, with the
+    others on the same circle (``CircularRecordContext.one_circle``)."""
 
     transforms = tuple(bind_record_transforms(records, record_transforms))
+    units = record_units(records, transforms)
+    ordered_indices, _row_counts = _circular_drawn_order(records, layout.multi_record_positions)
     circle_layout = circle_units(
-        record_units(records, transforms),
+        [units[index] for index in ordered_indices],
         gap_degrees=layout.one_circle_gap_degrees,
         min_length_bp=layout.one_circle_min_length,
     )
@@ -3670,7 +3632,6 @@ def _assemble_one_circle(
             "One circle: %s of %s records are under %s bp and not drawn.",
             f"{len(circle_layout.hidden):,}", f"{len(records):,}", f"{layout.one_circle_min_length:,}",
         )
-    _refuse_one_circle_tables(inputs)
     first = circle_layout.placed[0][0].record_index
     drawn_indexes = [unit.record_index for unit, _place in circle_layout.placed]
     record_features = inputs._resolved_record_features
@@ -3755,12 +3716,14 @@ class _CircularGrid(NamedTuple):
 
 
 class _CircularGridLegend(NamedTuple):
-    """The shared Legend of a Multi-Record Canvas, and the name it gives each similarity ring."""
+    """The shared Legend of a Multi-Record Canvas, the name it gives each similarity ring, and each record's GC
+    frames, which it reads to leave out the GC series that draw nothing and each record then draws with."""
 
     canvas_config: CircularCanvasConfigurator
     sources: LegendSources
     table: LegendTable
     ring_names: dict[int, DrawnLegendName]
+    gc_frames: tuple[tuple[DataFrame, dict[str, DataFrame]], ...]
 
 
 class _CircularGridDrawings(NamedTuple):
@@ -3991,11 +3954,22 @@ def _circular_grid_legend(grid: _CircularGrid) -> _CircularGridLegend:
     feature_config = _feature_configurator(
         inputs, grid.features, profile, legend_canvas_config, grid.records.record_features
     )
+    gc_frames = _circular_grid_gc_frames(grid)
     legend_sources = LegendSources.of(
         feature_config,
         gc_config,
         skew_config,
         feature_density_legend(grid.feature_density[0] if grid.feature_density else None, profile),
+        left_out=left_out_dinucleotide_series(
+            circular_legend_slot_sources(tracks.slots, tracks.axis_index),
+            # Each record of a Multi-Record Canvas draws about its own windows.
+            [RecordSeriesFrames(frames, None) for _gc_df, frames in gc_frames],
+            show_gc=profile.show_gc,
+            show_skew=profile.show_skew,
+            gc_config=gc_config,
+            skew_config=skew_config,
+            legend_position=legend_canvas_config.legend_position,
+        ),
     )
     legend_table, ring_names = _canvas_legend_table_and_ring_names(
         grid.records.records,
@@ -4009,12 +3983,33 @@ def _circular_grid_legend(grid: _CircularGrid) -> _CircularGridLegend:
         conservation_legend=grid.conservation.legend,
         conservation_min_identity=float(grid.thresholds.identity),
     )
-    return _CircularGridLegend(legend_canvas_config, legend_sources, legend_table, ring_names)
+    return _CircularGridLegend(legend_canvas_config, legend_sources, legend_table, ring_names, gc_frames)
+
+
+def _circular_grid_gc_frames(grid: _CircularGrid) -> tuple[tuple[DataFrame, dict[str, DataFrame]], ...]:
+    """Each record's GC frames (``_circular_gc_frames``) at its own window, computed once: the shared Legend reads
+    them, and each record draws with them (``CircularRecordContext.precomputed_gc_frames``)."""
+
+    inputs = grid.inputs
+    requested_nts = _requested_dinucleotides(grid.tracks.slots, grid.cfg, inputs.dinucleotide)
+    transforms = bind_record_transforms(grid.records.records, grid.records.transforms)
+    return tuple(
+        _circular_gc_frames(
+            record,
+            dinucleotide=str(inputs.dinucleotide),
+            window=window,
+            step=step,
+            nts=requested_nts,
+            circular=transform.is_circular,
+        )
+        for record, transform in zip(grid.records.records, transforms)
+        for window, step in [_resolve_circular_window_step(record, grid.cfg, window=inputs.window, step=inputs.step)]
+    )
 
 
 def _grid_record_drawing(
     grid: _CircularGrid,
-    ring_names: Mapping[int, DrawnLegendName],
+    legend: _CircularGridLegend,
     record_index: int,
     scaled_cfg: GbdrawConfig,
     definition_group_id: str | None,
@@ -4077,7 +4072,8 @@ def _grid_record_drawing(
                 tracks.available_depth_track_count if grid.depth_data is not None else None
             ),
             precomputed_conservation_tracks=record_conservation_tracks,
-            conservation_ring_names=ring_names,
+            precomputed_gc_frames=legend.gc_frames[record_index],
+            conservation_ring_names=legend.ring_names,
             feature_density=grid.feature_density[record_index],
             record_transform=(records.transforms[record_index] if records.transforms is not None else None),
             record_presentation=(
@@ -4087,7 +4083,7 @@ def _grid_record_drawing(
     )
 
 
-def _assemble_grid_records(grid: _CircularGrid, ring_names: Mapping[int, DrawnLegendName]) -> _CircularGridDrawings:
+def _assemble_grid_records(grid: _CircularGrid, legend: _CircularGridLegend) -> _CircularGridDrawings:
     """Assemble each record of the canvas; a record ID that several records share names their definitions apart."""
 
     records = grid.records.records
@@ -4111,7 +4107,7 @@ def _assemble_grid_records(grid: _CircularGrid, ring_names: Mapping[int, DrawnLe
             else None
         )
         result = _require_circular_assembly_result(
-            _grid_record_drawing(grid, ring_names, record_index, scaled_cfg, definition_group_id)
+            _grid_record_drawing(grid, legend, record_index, scaled_cfg, definition_group_id)
         )
         record_results.append(result)
         for record_payload in result.track_slot_geometry["records"]:
@@ -4315,7 +4311,7 @@ def assemble_circular_diagram_from_records(
         return _assemble_one_circle(records, inputs, layout, _record_transforms, _record_presentations)
     grid = _plan_circular_grid(cfg, records, inputs, layout, _record_transforms, _record_presentations)
     legend = _circular_grid_legend(grid)
-    return _compose_circular_grid(grid, legend, _assemble_grid_records(grid, legend.ring_names))
+    return _compose_circular_grid(grid, legend, _assemble_grid_records(grid, legend))
 
 
 _CIRCULAR_LABEL_LAYOUTS_ATTR = "_gbdraw_circular_label_layouts"
@@ -4372,10 +4368,10 @@ def _circular_pass(assemble: _CircularAssemble, cfg: GbdrawConfig, label_pass: D
     return _CircularPass(cfg, assemble(cfg, {}, label_pass))
 
 
-def _packer_skipped(measured: MeasuredBase[_CircularPass] | None) -> bool:
-    """Whether a pass drawn with today's placement left labels it did not try the packer on (CP-D11)."""
+def _packer_skipped(built: _CircularPass, skipped: Sequence[PackerSkip]) -> bool:
+    """Whether a pass left labels the packer was not tried on for one of ``skipped`` (CP-D11, OV-4449)."""
 
-    return measured is not None and any(layout.packer_skipped for layout in _circular_label_layouts(measured.built.drawing))
+    return any(layout.packer_skipped in skipped for layout in _circular_label_layouts(built.drawing))
 
 
 def _fitted_circular_pass(
@@ -4391,9 +4387,15 @@ def _fitted_circular_pass(
 
     The search draws its passes with today's label placement first (``"todays"``), as the probes place them, so a
     figure whose search ends in labels that fit today is drawn as today (CP-D11). Only when its kept pass does not
-    fit (the box or the labels) and a pass skipped the packer (its label layout says so), the search runs again with
-    the packer (``"packed"``). That figure is kept when it fits the box and its labels fit; otherwise today's figure
-    (or refusal) stands. Only the kept search's warnings reach the caller.
+    fit (the box or the labels) and a pass skipped the packer where it may make labels fit (its label layout says
+    "fit"), the search runs again with the packer there (``"packed_to_fit"``); at a radius whose today's pass did not
+    skip it that way it keeps that pass, the same drawing, with its warnings. That figure is kept when it fits the box
+    and its labels fit; otherwise today's figure (or refusal) stands. Only the kept search's warnings reach the caller.
+
+    A kept pass that skipped the packer beside an overlap among embedded labels ("refusal") stops at the label fit
+    check whatever the packer does, so no search packs such labels; its radius is drawn again with the packer
+    (``"packed"``), with that pass's warnings only, so the refusal names the labels the packer leaves, as a figure
+    without a requested size does (OV-4449).
     """
 
     radius = float(cfg.canvas.circular.radius)
@@ -4415,14 +4417,23 @@ def _fitted_circular_pass(
             left_out=labels_not_placed(_circular_label_layouts(built.drawing)),
         )
 
-    todays: dict[int, MeasuredBase[_CircularPass] | None] = {}
+    # Today's passes, each with the Python warnings it raised, which the search keeps with the pass.
+    todays: dict[int, tuple[MeasuredBase[_CircularPass] | None, tuple[warnings.WarningMessage, ...]]] = {}
 
     def today(base: int) -> MeasuredBase[_CircularPass] | None:
-        todays[base] = measure(base, "todays")
-        return todays[base]
+        with warnings.catch_warnings(record=True) as caught:
+            measured = measure(base, "todays")
+        todays[base] = (measured, tuple(caught))
+        emit_caught_warnings(caught)
+        return measured
 
     def packed(base: int) -> MeasuredBase[_CircularPass] | None:
-        return measure(base, "packed")
+        # A pass today's placement drew without a skip "packed_to_fit" packs is that pass (``PlacedCircularLabels``).
+        measured, caught = todays.get(base, (None, ()))
+        if measured is not None and not _packer_skipped(measured.built, PACKED_SKIPS["packed_to_fit"]):
+            emit_caught_warnings(caught)
+            return measured
+        return measure(base, "packed_to_fit")
 
     def search(
         measured: Callable[[int], MeasuredBase[_CircularPass] | None],
@@ -4435,10 +4446,16 @@ def _fitted_circular_pass(
         return fit.fits and circular_label_outcome(_circular_label_layouts(fit.built.drawing)) == "fits"
 
     fit, caught = search(today)
-    if not fits_with_labels(fit) and any(_packer_skipped(measured) for measured in todays.values()):
+    if not fits_with_labels(fit) and any(
+        measured is not None and _packer_skipped(measured.built, PACKED_SKIPS["packed_to_fit"])
+        for measured, _caught in todays.values()
+    ):
         packed_fit, packed_caught = search(packed)
         if fits_with_labels(packed_fit):
             fit, caught = packed_fit, packed_caught
+    # Only a "refusal" skip is drawn again: packing a kept pass's "fit" skip would change the figure the search chose.
+    if fit.fits and _packer_skipped(fit.built, ("refusal",)):
+        return _circular_pass(assemble, fit.built.cfg, "packed")
     emit_caught_warnings(caught)
     if not fit.fits:
         raise figure_size_refusal(applied_composition_plan(fit.built.drawing), size, primary=map_item)
@@ -4579,27 +4596,30 @@ def build_circular_diagram(
     gb_record: SeqRecord,
     *,
     options: CircularDiagramOptions | None = None,
-    _precomputed_depth_track_specs: Sequence[DepthTrackSpec] | None = None,
-    _precomputed_depth_track_count: int | None = None,
     _resolved_feature_inputs: ResolvedFeatureInputs | None = None,
     _resolved_record_features: tuple[ResolvedRecordFeatureInputs, ...] = (),
-    _record_transform: RecordDisplayTransform | None = None,
-    _record_presentation: RecordPresentation | None = None,
+    _record_context: CircularRecordContext | None = None,
     _resolved_annotations: ResolvedAnnotationBundle | None = None,
+    _file_names: Mapping[str, str] | None = None,
     _label_fit_warn_search_seconds: float = WARN_SEARCH_SECONDS,
 ) -> Drawing:
-    """Build a circular diagram using mode-specific typed options."""
+    """Build a circular diagram using mode-specific typed options.
+
+    ``_record_context`` carries what the request planned for the record (its display transform and presentation,
+    precomputed depth tracks); ``_file_names`` are the request's names of the files it reads copies of.
+    """
 
     options = _circular_builder_options(options)
-    depth_table, depth_file = _resolve_single_circular_depth_options(options)
+    _check_single_circular_depth_options(options)
     output = options.output
     tracks = options.tracks
 
     cfg = _resolve_diagram_options_config(options)
+    record_context = CircularRecordContext() if _record_context is None else _record_context
     # Read every file once: the label fit rows reassemble the figure, on the
     # Web after its staged files are deleted (OV-720, OV-732).
     conservation_inputs = read_conservation_inputs(
-        options.conservation_search_results or options.conservation_blast_files
+        options.conservation_search_results or options.conservation_blast_files, _file_names
     )
     feature_inputs = _feature_inputs_read_once(
         options, load_comparison_colors=False, resolved_inputs=_resolved_feature_inputs
@@ -4607,21 +4627,9 @@ def build_circular_diagram(
     annotations = read_annotation_options(options.annotations, mode="circular")
     depth_tracks = (
         None
-        if _precomputed_depth_track_specs is not None
+        if record_context.precomputed_depth_track_specs is not None
         else freeze_depth_tracks(
-            normalize_depth_tracks(
-                [gb_record],
-                depth_tracks=options.depth_tracks,
-                depth_table=depth_table,
-                depth_file=depth_file,
-                depth_track_tables=options.depth_track_tables,
-                depth_track_files=options.depth_track_files,
-                depth_track_labels=options.depth_track_labels,
-                depth_track_colors=options.depth_track_colors,
-                depth_track_large_tick_intervals=options.depth_track_large_tick_intervals,
-                depth_track_small_tick_intervals=options.depth_track_small_tick_intervals,
-                depth_track_tick_font_sizes=options.depth_track_tick_font_sizes,
-            )
+            normalize_depth_tracks([gb_record], options)
         )
     )
 
@@ -4680,12 +4688,7 @@ def build_circular_diagram(
             _resolved_record_features=_resolved_record_features,
             _label_pass=label_pass,
             ),
-            _record_context=CircularRecordContext(
-                precomputed_depth_track_specs=_precomputed_depth_track_specs,
-                precomputed_depth_track_count=_precomputed_depth_track_count,
-                record_transform=_record_transform,
-                record_presentation=_record_presentation,
-            ),
+            _record_context=record_context,
         )
 
     return _checked_circular_drawing(
@@ -4738,26 +4741,11 @@ def _build_linear_diagram(
     )
     annotations = read_annotation_options(options.annotations, mode="linear")
     depth_tracks = freeze_depth_tracks(
-        normalize_depth_tracks(
-            records,
-            depth_tracks=options.depth_tracks,
-            depth_table=options.depth_table,
-            depth_file=options.depth_file,
-            depth_tables=options.depth_tables,
-            depth_files=options.depth_files,
-            depth_track_tables=options.depth_track_tables,
-            depth_track_files=options.depth_track_files,
-            depth_track_labels=options.depth_track_labels,
-            depth_track_colors=options.depth_track_colors,
-            depth_track_heights=options.depth_track_heights,
-            depth_track_large_tick_intervals=options.depth_track_large_tick_intervals,
-            depth_track_small_tick_intervals=options.depth_track_small_tick_intervals,
-            depth_track_tick_font_sizes=options.depth_track_tick_font_sizes,
-        )
+        normalize_depth_tracks(records, options, depth_track_heights=options.depth_track_heights)
     )
 
     def assemble(
-        overrides: Mapping[str, LabelFitValue], feature_label_rows: FeatureLabelRows | None
+        overrides: Mapping[str, LabelFitValue], label_rooms: LabelRoomProposal | FeatureLabelRows
     ) -> Drawing | LinearDiagramBuildResult:
         return assemble_linear_diagram_from_records(
             records,
@@ -4812,7 +4800,7 @@ def _build_linear_diagram(
             _resolved_record_features=_resolved_record_features,
             _alignment_anchor_centers=_alignment_anchor_centers,
             _feature_anchor=_feature_anchor,
-            _feature_label_rows=feature_label_rows,
+            _label_rooms=label_rooms,
             ),
             layout=layout,
             _record_transforms=_record_transforms,
@@ -4855,7 +4843,7 @@ def _linear_label_fit(drawing: Drawing) -> LinearLabelFit:
 
 
 _LinearAssemble: TypeAlias = Callable[
-    [Mapping[str, LabelFitValue], FeatureLabelRows | None], Drawing | LinearDiagramBuildResult
+    [Mapping[str, LabelFitValue], LabelRoomProposal | FeatureLabelRows], Drawing | LinearDiagramBuildResult
 ]
 
 
@@ -4867,22 +4855,56 @@ def _checked_linear_build(
 ) -> Drawing | LinearDiagramBuildResult:
     """Assemble a Linear figure and apply the figure size and label fit checks to it.
 
-    A figure whose region labels need feature labels in a new row (LP-D82
-    ``RGN-YIELD-ROW``) is assembled once more with those rows, and that figure
-    is kept when ``keeps_feature_label_rows`` accepts it. A requested figure
-    width sets the sequence width (D-09) by measuring that kept figure, which
-    is then the drawn one; label fit rows draw at the same sequence width. The
-    figure kept must fit a requested height. A figure drawn with labels that do
-    not fit keeps its report (the Web notice).
+    A figure whose region labels request room (feature labels in a new row,
+    LP-D82 ``RGN-YIELD-ROW``, a region label moved past the letters of
+    another, or both), each request measured past the moves the requests before it ask
+    for (a feature label they move is met, and moved on, only in the row they
+    ask for), is assembled once more with it, and that figure is kept when
+    ``keeps_feature_label_rows`` accepts it and it fits a requested height
+    (``fits_figure_height``). Otherwise, for each region label that figure
+    still has over another label or line, the request of at most one label
+    is left out (``FeatureLabelRows.left_out_by``: the label's own request,
+    or, when it requested nothing, that of the last placed of the labels that
+    requested room and that it meets or that moved a feature label it meets), the other labels propose their
+    requests again past the labels before them where these are drawn
+    (``LabelRoomProposal``), and those are tried the same way. Each try
+    leaves out the request of at least one more label, and the tries end when a refused
+    figure names none or no label requests room. When no label
+    requests room, the first figure is drawn; when no try is kept, the refused
+    try with the fewest region label overlaps among those that fit a requested
+    height and have no count the keep rule checks larger than the first
+    figure's (``draws_refused_figure``; the earliest on a tie), or the first
+    figure when none has fewer. A try that does not fit a requested height is
+    never drawn, kept or not. A requested figure width sets the sequence width
+    (D-09) by measuring the figure ``build`` draws (kept, refused and drawn, or
+    the first); label fit rows draw at the same sequence width. That figure
+    must fit a requested height (``check_figure_height``): only the first
+    figure can be refused, as before the tries. A figure drawn with labels that
+    do not fit keeps its report (the Web notice).
     """
 
     def build(overrides: Mapping[str, LabelFitValue]) -> Drawing | LinearDiagramBuildResult:
-        first = assemble(overrides, None)
+        first = assemble(overrides, LabelRoomProposal())
         label_fit = _linear_label_fit(_linear_drawing(first))
-        if label_fit.new_rows is None:
-            return first
-        second = assemble(overrides, label_fit.new_rows)
-        return second if keeps_feature_label_rows(label_fit, _linear_label_fit(_linear_drawing(second))) else first
+        rows = label_fit.new_rows
+        left_out: frozenset[tuple[int, int]] = frozenset()
+        drawn, drawn_fit = first, label_fit.fit
+        while rows is not None:
+            second = assemble(overrides, rows)
+            after = _linear_label_fit(_linear_drawing(second))
+            # A try that does not fit a requested height is never drawn; its conflicts still lead to the next try.
+            if fits_figure_height(applied_composition_plan(_linear_drawing(second)), figure_size):
+                if keeps_feature_label_rows(replace(label_fit, new_rows=rows), after):
+                    return second
+                if draws_refused_figure(label_fit.fit, drawn_fit, after.fit):
+                    drawn, drawn_fit = second, after.fit
+            named = rows.left_out_by(after.region_conflicts)
+            if not named:
+                break
+            # The labels left out request nothing, so each try leaves out more of them, and the tries end.
+            left_out |= named
+            rows = _linear_label_fit(_linear_drawing(assemble(overrides, LabelRoomProposal(left_out)))).new_rows
+        return drawn
 
     fitted: dict[str, LabelFitValue] = {}
     if figure_size.width is None:
@@ -5006,9 +5028,10 @@ def build_linear_diagram_result(
 def _one_circle_config(cfg: GbdrawConfig, set_paths: frozenset[str]) -> GbdrawConfig:
     """The geometry several records on one circle take where the caller's config overrides leave it: the GC
     content track half as wide (``one_circle_track_ratio_factors``, D-12); the profile sets their GC defaults
-    (``ONE_CIRCLE_CONFIG_OVERRIDES``). A value the caller sets is kept."""
+    (``ONE_CIRCLE_CONFIG_OVERRIDES``). A value the caller sets is kept, but for the depth track, which one circle
+    does not draw (``drawn_on_one_circle``)."""
 
-    canvas = cfg.canvas
+    canvas = replace(cfg.canvas, show_depth=False)
     if not any(path.startswith("canvas.circular.track_ratio_factors") for path in set_paths):
         factors = one_circle_track_ratio_factors(canvas.circular.track_ratio_factors)
         canvas = replace(canvas, circular=replace(canvas.circular, track_ratio_factors=factors))
@@ -5025,43 +5048,36 @@ def build_circular_multi_diagram(
     _record_transforms: Sequence[RecordDisplayTransform] | None = None,
     _record_presentations: Sequence[RecordPresentation] | None = None,
     _resolved_annotations: ResolvedAnnotationBundle | None = None,
+    _file_names: Mapping[str, str] | None = None,
     _label_fit_warn_search_seconds: float = WARN_SEARCH_SECONDS,
 ) -> Drawing:
     """Build a circular grid, or records on one circle (``layout.record_layout``), using mode-specific typed
-    options."""
+    options; ``_file_names`` are the request's names of the files it reads copies of."""
 
     layout = _multi_record_layout(layout)
-    options = _circular_builder_options(options, one_circle=layout.record_layout == "one_circle")
+    one_circle = layout.record_layout == "one_circle"
+    options = _circular_builder_options(options, one_circle=one_circle)
+    if one_circle:
+        # One circle draws no depth, conservation ring or region annotation; the plan names what it left out
+        # (``one_circle_omissions``).
+        options = drawn_on_one_circle(options)
+        _resolved_annotations = None
     output = options.output
     tracks = options.tracks
     cfg = _resolve_diagram_options_config(options)
-    if layout.record_layout == "one_circle":
+    if one_circle:
         cfg = _one_circle_config(cfg, _set_config_paths(options))
     # Read every file once: the label fit rows reassemble the figure, on the
     # Web after its staged files are deleted (OV-720, OV-732).
     conservation_inputs = read_conservation_inputs(
-        options.conservation_search_results or options.conservation_blast_files
+        options.conservation_search_results or options.conservation_blast_files, _file_names
     )
     feature_inputs = _feature_inputs_read_once(
         options, load_comparison_colors=False, resolved_inputs=_resolved_feature_inputs
     )
     annotations = read_annotation_options(options.annotations, mode="circular")
     depth_tracks = freeze_depth_tracks(
-        normalize_depth_tracks(
-            records,
-            depth_tracks=options.depth_tracks,
-            depth_table=options.depth_table,
-            depth_file=options.depth_file,
-            depth_tables=options.depth_tables,
-            depth_files=options.depth_files,
-            depth_track_tables=options.depth_track_tables,
-            depth_track_files=options.depth_track_files,
-            depth_track_labels=options.depth_track_labels,
-            depth_track_colors=options.depth_track_colors,
-            depth_track_large_tick_intervals=options.depth_track_large_tick_intervals,
-            depth_track_small_tick_intervals=options.depth_track_small_tick_intervals,
-            depth_track_tick_font_sizes=options.depth_track_tick_font_sizes,
-        )
+        normalize_depth_tracks(records, options)
     )
 
     def assemble(

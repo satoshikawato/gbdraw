@@ -274,7 +274,8 @@ test('member FASTA reads the members when pressed and copies the kind asked', as
 test('a row without an identity in an older Session shows the reason to Generate, not "No sequence"', async () => {
   // A Session 27-39 that kept only its Results has no request to read from; its rows may lack the identity a read
   // names. The door, not the row, says why nothing can be read.
-  const door = createCatalogSequences({ getCommittedSession: () => null, helpers: /** @type {never} */ ({}) });
+  const door = createCatalogSequences({
+    getCommittedSession: () => null, helpers: /** @type {never} */ ({}), resourceNamesOf: () => ({}) });
   const { reads, copied } = harness({ readFeatures: door.readFeatures, readSpans: door.readSpans });
   const popup = buildFeaturePopup({ ...feat, biologicalFeatureId: undefined }, {
     svgId: 'svg-kinase', legendName: 'CDS', color: '#000000', strokeColor: '#000000', strokeWidth: 0.5,

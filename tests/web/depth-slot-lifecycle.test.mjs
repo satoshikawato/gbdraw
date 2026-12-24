@@ -53,6 +53,9 @@ for (const leaf of ['depth-track-state.js', 'track-slot-display.js', 'one-circle
 
 const { createCircularTrackSlotEditor } = await import(pathToFileURL(join(tempRoot, 'app', 'circular-track-slots.js')));
 const { createLinearTrackSlotEditor } = await import(pathToFileURL(join(tempRoot, 'app', 'linear-track-slots.js')));
+const { depthSlotTrackIndex } = await import(pathToFileURL(join(tempRoot, 'services', 'depth-track-state.js')));
+const { placeCircularStackForGenerate } = await import(pathToFileURL(join(tempRoot, 'services', 'circular-track-slot-model.js')));
+const { placeLinearStackForGenerate } = await import(pathToFileURL(join(tempRoot, 'services', 'linear-track-slot-model.js')));
 
 const file = (trackIndex) => ({ name: `series-${trackIndex}.depth.tsv`, size: 1, lastModified: trackIndex });
 // One record; `sourced` lists the logical series indexes that have a file.
@@ -109,7 +112,8 @@ const MODES = {
           state.files.c_depth = sourceRow(nextSourced, nextWidth);
         }, change),
         issue: (index) => editor.circularTrackSlotIssue(state.adv.circular_track_slots[index], index),
-        duplicate: (index) => editor.duplicateCircularTrackSlot(index)
+        duplicate: (index) => editor.duplicateCircularTrackSlot(index),
+        editor
       };
     }
   },
@@ -361,4 +365,79 @@ test('linear: a Depth row height edit gives a series without settings the owner 
     editor.state.adv.depth_tracks.map(({ label, color, height }) => ({ label, color, height })),
     [{ label: '', color: '#4A90E2', height: null }, { label: '', color: '#E45756', height: 40 }]
   );
+});
+
+// OV-4250: a Depth row that stores no track_index (a row switched to Depth in the stack's renderer menu, a copy of one,
+// or a `depth_<n>` row the command line wrote) draws series 0, as Python reads it, in the editor, at Add Depth and at
+// Generate (`depthSlotTrackIndex`); neither its position nor its ID selects a series. On the base, Generate gave it its
+// ordinal among the enabled Depth rows, so with a second series' row moved above it both rows drew the second series,
+// and Add Depth read it as claiming no series and added a second row of series 0.
+const seriesOf = (slots) => slots.filter((slot) => slot.renderer === 'depth' && slot.enabled !== false)
+  .map((slot) => [slot.id, depthSlotTrackIndex(slot)]);
+const twoSeriesFromRowWithoutSeries = () => {
+  const opened = MODES.circular.create([{ id: 'depth' }], [0]);
+  assert.deepEqual(opened.slots().filter((slot) => slot.renderer === 'depth').map(({ params }) => params), [{}]);
+  opened.change([0, 1]);
+  return opened;
+};
+test('circular: Generate keeps the series the editor shows for a Depth row without track_index moved below another (OV-4250)', () => {
+  const opened = twoSeriesFromRowWithoutSeries();
+  const ids = opened.slots().map(({ id }) => id);
+  opened.editor.moveCircularTrackSlot(ids.indexOf('depth_2'), ids.indexOf('depth'));
+  const shown = seriesOf(opened.slots());
+  assert.deepEqual(shown, [['depth_2', 1], ['depth', 0]]);
+  const { state } = opened;
+  const placed = placeCircularStackForGenerate({ slots: opened.slots(), nt: state.adv.nt, trackType: state.form.track_type,
+    axisIndex: state.adv.circular_track_slots_axis_index, form: state.form });
+  assert.deepEqual(seriesOf(placed.slots), shown);
+});
+test('circular: Add Depth counts a Depth row without track_index as drawing series 0 (OV-4250)', () => {
+  const opened = twoSeriesFromRowWithoutSeries();
+  opened.state.adv.feature_density_tracks = []; // Add track reads them.
+  opened.slots().find((slot) => slot.id === 'depth_2').enabled = false;
+  opened.editor.addCircularTrackSlot('depth');
+  assert.deepEqual(seriesOf(opened.slots()), [['depth', 0], ['depth_3', 1]]);
+});
+test('a Depth row without track_index names series 0 whatever its ID, as the command reads it (OV-4250)', () => {
+  const opened = MODES.circular.create([{ id: 'depth_2' }, { id: 'depth_3', track: 1 }], [0, 1]);
+  assert.deepEqual(seriesOf(opened.slots()), [['depth_2', 0], ['depth_3', 1]]);
+  assert.equal(depthSlotTrackIndex({ id: 'depth_5', renderer: 'depth', params: {} }), 0);
+});
+test('linear: Generate reads a turned-off Depth row without track_index as series 0, not the previous row\'s + 1 (OV-4250)', () => {
+  const placed = placeLinearStackForGenerate({
+    slots: [
+      { id: 'features', renderer: 'features', enabled: true, side: 'overlay', params: {} },
+      { id: 'depth', renderer: 'depth', enabled: true, side: 'below', params: { track_index: 1 } },
+      { id: 'my_depth', renderer: 'depth', enabled: false, side: 'below', params: {} }
+    ],
+    nt: 'GC', trackLayout: 'middle', axisIndex: 0, depthTracks: [], depthSeriesCount: 2
+  });
+  assert.deepEqual(placed.slots.filter((slot) => slot.renderer === 'depth').map((slot) => [slot.id, depthSlotTrackIndex(slot)]),
+    [['depth', 1], ['my_depth', 0]]);
+});
+// OV-4250: the stack's renderer menu switches a row to Depth without a track_index, and Circular Generate places the
+// rows before its label sync, so the placement alone decides the row's series. The editor, the Legend and Add Depth
+// read the row as series 0; on the base, Generate gave it its ordinal among the enabled Depth rows (series 1 next to
+// an enabled `depth` row, which with one Depth file names no series).
+for (const sourced of [[0, 1], [0]]) {
+  test(`circular: a row switched to Depth in the renderer menu draws series 0 at Generate, with ${sourced.length} Depth file(s) (OV-4250)`, () => {
+    const rows = [{ id: 'depth', track: 0 }, ...(sourced.length > 1 ? [{ id: 'depth_2', track: 1, enabled: false }] : [])];
+    const opened = MODES.circular.create(rows, sourced);
+    opened.editor.updateCircularTrackSlotRenderer(opened.slots().find((slot) => slot.id === 'gc_content'), 'depth');
+    const shown = seriesOf(opened.slots());
+    assert.deepEqual(shown, [['depth', 0], ['gc_content', 0]]);
+    const { state } = opened;
+    const placed = placeCircularStackForGenerate({ slots: opened.slots(), nt: state.adv.nt, trackType: state.form.track_type,
+      axisIndex: state.adv.circular_track_slots_axis_index, form: state.form });
+    assert.deepEqual(seriesOf(placed.slots), shown);
+  });
+}
+// OV-4251: a comparison ring's `track_index` counts rings from 1 and a Depth row's counts series from 0, so the renderer
+// menu keeps none when a ring row becomes a Depth row: it draws the first series, as any row switched to Depth does. On
+// the base it kept the ring's place 2 and drew the third Depth series (index 2).
+test('circular: a comparison ring row switched to Depth in the renderer menu draws series 0 (OV-4251)', () => {
+  const opened = MODES.circular.create([{ id: 'depth', track: 0 }], [0, 1, 2]);
+  opened.slots().push({ id: 'ring_2', renderer: 'sequence_conservation', enabled: true, side: 'inside', z: 0, params: { track_index: 2 } });
+  opened.editor.updateCircularTrackSlotRenderer(opened.slots().find((slot) => slot.id === 'ring_2'), 'depth');
+  assert.deepEqual(seriesOf(opened.slots()).filter(([id]) => id === 'ring_2'), [['ring_2', 0]]);
 });

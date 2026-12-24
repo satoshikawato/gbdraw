@@ -40,7 +40,9 @@ const applyToAllOnPaletteRow = (page, type, color) => evaluateWithRetainedPromis
   await app.openFeatureEditorFromList(app.filteredFeatures.find((item) => item.type === featureType), null);
   await window.Vue.nextTick();
   await app.updateClickedFeatureColor(value);
-  if (app.featureStyleScopeDialog.defaultColorType !== featureType) throw new Error(`${featureType} is no palette row`);
+  if (app.featureStyleScopeDialog.defaultColorChanges.map((change) => change.type).join() !== featureType) {
+    throw new Error(`${featureType} is no palette row`);
+  }
   await app.handleFeatureStyleScopeChoice('caption');
   app.clickedFeature = null;
 }, { featureType: type, value: color }).then(() => settleLive(page));
@@ -83,8 +85,11 @@ export const WORK_ALLOWLIST = [
   // OV-1986). A feature's row is read from its rule matches, and Python draws
   // no Legend row stroke: each rerender below prepares the matches of the
   // rules it draws on the features of the catalog it admits, before its
-  // commit strokes them (one `evaluateRules`), so the edit after a rerender
-  // finds them prepared and asks for none.
+  // commit strokes them, so the edit after a rerender finds them prepared and
+  // asks for none. Rule matches are kept by the revision Python names the
+  // drawn rows by (`ruleRowsRevision`); no edit below changes the records, so
+  // a rerender's rows read the matches an earlier step prepared and ask for
+  // none, whatever catalog the rerender sends.
   { kind: 'Legend row color (no rule)', stages: ['legendFills'], compiles: 1, requests: [], run: (page) => legendRowColor(page, 'tRNA', '#7b2cbf') },
   // The step restores the user's Legend color of a row of Python's, which only the color overrides
   // hold (the row's record holds none): Legend fills.
@@ -96,7 +101,7 @@ export const WORK_ALLOWLIST = [
     // adds no rule; the palette watcher shows it in one compile. The choice
     // first prepares the matches of the rules that could draw the row
     // (`withTargetRules`), one rule request.
-    kind: 'Apply to all on a palette row', stages: ['fills', 'rules', 'legendFills', 'strokes'], compiles: 1, requests: ['evaluateRules'],
+    kind: 'Apply to all on a palette row', stages: ['fills', 'rules', 'legendFills', 'strokes'], compiles: 1, requests: ['evaluateCatalogRules'],
     run: (page) => applyToAllOnPaletteRow(page, 'tRNA', '#5e60ce')
   },
   {
@@ -113,20 +118,19 @@ export const WORK_ALLOWLIST = [
     // One compile for the field set that changes the rules Generate reads (the
     // value); the other steps of the add leave them as they were. The rule's
     // matches are one request; it hides features, so no rerender.
-    kind: 'Feature visibility rule add', stages: ['visibility'], compiles: 1, requests: ['evaluateRules'],
+    kind: 'Feature visibility rule add', stages: ['visibility'], compiles: 1, requests: ['evaluateCatalogRules'],
     run: (page) => addVisibilityRule(page, BATCH_0004_OFF)
   },
   {
     // The rule's caption CDS gets a second color, so Python splits the CDS
     // row in two and the automatic rerender draws the Result again (OV-43);
     // its compile is Generate's plan, and the commit's own compile shows the
-    // rows it adds. Requests: the commit's rule matches, the rerender, and
-    // the rerender's matches on the catalog it admits (the held Legend row
-    // stroke). A caption written in two colors stays as written (the Legend
-    // numbers the names it draws), so no caption normalization request
-    // precedes the matches.
+    // rows it adds. Requests: the commit's rule matches and the rerender,
+    // whose rows (the same rows) read them. A caption written in two colors
+    // stays as written (the Legend numbers the names it draws), so no caption
+    // normalization request precedes the matches.
     kind: 'color rule commit', stages: ['fills', 'rules', 'legendFills', 'legend', 'strokes'], compiles: 1,
-    requests: ['evaluateRules', 'evaluateRules', 'render'],
+    requests: ['evaluateCatalogRules', 'render'],
     run: (page) => addColorRule(page, { feat: 'CDS', qual: 'locus_tag', val: '_0002$', color: '#2266aa', cap: 'CDS' })
   },
   {
@@ -158,12 +162,11 @@ export const WORK_ALLOWLIST = [
     // OV-200 (U2BFIX2 review M1): only Python decides whether the label text
     // fits, so the table asks for the rerender; its one label follow places
     // the labels too, so one reflow runs (Auto Reflow on). Requests: the
-    // table and the visibility rule's matches on the catalog Generate drew;
-    // the rerender's rules are Python's captions already (OV-238), and it
-    // prepares their matches on the catalog it admits (the held Legend row
-    // stroke).
+    // table and the rerender. The Generate before it drew the same rows, so
+    // the visibility rule's matches are known; the rerender's rules are
+    // Python's captions already (OV-238), and its rows read their matches.
     kind: 'Feature Edits TSV load (Embedded Only)', stages: ['visibility'], compiles: 1,
-    requests: ['readFeatureOverrideTable', 'evaluateRules', 'evaluateRules', 'render'],
+    requests: ['readFeatureOverrideTable', 'render'],
     before: async (page) => {
       await generateEmbeddedOnly(page);
       await page.evaluate(() => { window.__GBDRAW_APP__.autoLabelReflowEnabled = true; });
@@ -173,18 +176,19 @@ export const WORK_ALLOWLIST = [
   {
     // A label a table hides needs no fit decision: no rerender (Auto Reflow
     // off). The table keeps the label text it loaded before. Requests: the
-    // table, and the visibility rule matches on the catalog the rerender
-    // drew; the rerender prepared the color rule matches there.
+    // table only. The rerender above drew the same rows, so the features of
+    // its catalog read the color and visibility matches known before.
     kind: 'Feature Edits TSV load, label Off (Embedded Only)', stages: ['visibility'], compiles: 1,
-    requests: ['readFeatureOverrideTable', 'evaluateRules'],
+    requests: ['readFeatureOverrideTable'],
     before: (page) => page.evaluate(() => { window.__GBDRAW_APP__.autoLabelReflowEnabled = false; }),
     run: (page) => loadFeatureEdits(page, [[embeddedLabelFeatures[0], '', 'dup edited'], [embeddedLabelFeatures[1], 'off', '']])
   },
   {
     // The rerender decides the fit; its rules are Python's captions already
-    // (OV-238). It prepares their matches on the catalog it admits, which the
-    // held Legend row stroke reads to stroke the features of its row.
-    kind: 'popup label text (Embedded Only)', stages: [], compiles: 0, requests: ['evaluateRules', 'render'],
+    // (OV-238). A label text shapes no row, so the catalog it admits reads the
+    // matches known before, which the held Legend row stroke reads to stroke
+    // the features of its row.
+    kind: 'popup label text (Embedded Only)', stages: [], compiles: 0, requests: ['render'],
     run: (page) => popupEdit(page, embeddedLabelFeatures[0], { labelText: 'dup' })
   },
   // U3a (R14-8): the Legend edits. A row's edits show live in one compile; a
@@ -203,10 +207,10 @@ export const WORK_ALLOWLIST = [
   },
   {
     // The rule takes one feature of the "other proteins" row of Result 1: a
-    // split. Requests: the commit's rule matches, the rerender, and the
-    // rerender's matches on the catalog it admits.
+    // split. Requests: the commit's rule matches and the rerender, whose rows
+    // read them.
     kind: 'color rule commit that splits a row', stages: ['fills', 'rules', 'legendFills', 'legend', 'strokes'], compiles: 1,
-    requests: ['evaluateRules', 'evaluateRules', 'render'],
+    requests: ['evaluateCatalogRules', 'render'],
     run: (page) => addColorRule(page, { feat: 'CDS', qual: 'locus_tag', val: '^TESTA_0005$', color: '#2a9d8f', cap: 'Five' })
   },
   {
@@ -232,9 +236,9 @@ export const WORK_ALLOWLIST = [
   },
   {
     // Result 2 draws the row too: Python draws it again there, and the
-    // rerender prepares the rule matches on the catalog it admits.
+    // catalog the rerender admits reads the rule matches known before.
     kind: 'Legend rename, rule row both Results draw', stages: ['fills', 'rules', 'legendFills', 'legend', 'strokes'], compiles: 1,
-    requests: ['evaluateRules', 'render'], run: (page) => renameLegendRow(page, 'CDS [#2266aa]', 'Two')
+    requests: ['render'], run: (page) => renameLegendRow(page, 'CDS [#2266aa]', 'Two')
   },
   {
     // OV-244 (c): a whole palette row's rename names the row only (Python's
@@ -305,20 +309,21 @@ export const WORK_ALLOWLIST = [
     // the Restore (which shows the row) and then the merge's rule commit, in
     // one History checkpoint. Each shows once: two compiles. The merge's
     // rule commit reads its candidate rules' matches and, as a join, asks
-    // Python where the joined rows go (synthesisQualifiers names the
-    // qualifiers it reads, synthesizeColorRules writes the rows); the rows
-    // stay on the displayed Result. It runs after the Load, so it leaves the
+    // Python where the joined rows go (synthesizeColorRules writes the rows
+    // over the committed request's rows); the rows stay on the displayed
+    // Result. It runs after the Load, so it leaves the
     // rule preparation of the rows above as they were (OV-286). A Result
     // admitted at Load carries no Legend row facts, so before the Restore
     // reads them it asks Python to draw the drawing once (OV-2412); its
     // compile of Generate's plan is not a live compile. The features the Load
     // admitted have no rule matches yet, so the Legend delete before this row
-    // shows the held Legend row stroke and asks for them once; the rerender
-    // prepares the matches on the catalog it admits (one `evaluateRules`)
-    // before its commit strokes them, and the merge's rule commit finds them
-    // prepared.
+    // shows the held Legend row stroke and asks for them once. The Load
+    // admitted no render, and the render admitted last (before the Load) drew
+    // other rows, so the rerender's rows have no results: it prepares their
+    // matches on the catalog it admits (one `evaluateCatalogRules`) before its
+    // commit strokes them, and the merge's rule commit finds them prepared.
     kind: 'Legend rename onto a deleted row (Restore and merge)', stages: ['fills', 'legend', 'legendFills', 'rules', 'strokes'],
-    compiles: 2, requests: ['evaluateRules', 'render', 'synthesisQualifiers', 'synthesizeColorRules'],
+    compiles: 2, requests: ['evaluateCatalogRules', 'render', 'synthesizeColorRules'],
     before: (page) => deleteLegendRow(page, 'Two'),
     run: async (page) => {
       await renameRow(page, 'Fifth', 'Two');

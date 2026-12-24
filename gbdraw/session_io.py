@@ -9,11 +9,14 @@ import base64
 import binascii
 import copy
 import csv
+import dataclasses
 import hashlib
 import json
+import logging
 import math
 import os
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -32,6 +35,7 @@ from typing import (
     cast,
 )
 
+from .analysis.conservation import CONSERVATION_COLOR_SCHEMES
 from .analysis.collinearity import (
     COLLINEARITY_MERGE_ORIENTATION_SPELLINGS,
     COLLINEARITY_MERGE_ORIENTATIONS,
@@ -62,9 +66,11 @@ from .config.models.root import read_stored_font_size
 from .io.input_text import GZIP_ERRORS, open_input_text
 from .definition_line_styles import DEFINITION_LINE_KINDS
 from .exceptions import GbdrawError, ValidationError
-from .io.cli_tables import COMPARISON_SEQUENCE_SEPARATOR
+from .features.ids import indexed_feature_id
+from .io.cli_tables import COMPARISON_SEQUENCE_SEPARATOR, resolve_table_path
+from .io.comparison_sequences import comparison_default_label
 from .io.colors import current_palette_name, is_user_color, named_color_hex, packaged_color_palettes
-from .io.filenames import _SAFE_FILENAME_RE, safe_embedded_filename, unique_filenames
+from .io.filenames import _SAFE_FILENAME_RE, safe_embedded_filename, source_path_key, unique_filenames
 from .io.regions import region_text
 from .render.formats import normalize_format_token
 from .session_container import (
@@ -118,6 +124,8 @@ from .web_support.mode_scoped_settings import (
     slice_containers,
     unmanaged_config_override_modes,
 )
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from .analysis.protein_colinearity import ProteinIdentityManifest
@@ -280,6 +288,10 @@ FEATURE_OVERRIDE_DRAFT_FIELDS = keys_of(FeatureOverrideDraftRow)
 _SESSION_FIELDS_INVALID = {"code": "INPUT_INVALID", "field": "schema", "reason": "FIELDS"}
 DEPTH_FILE_ENCODING = "gbdraw-depth-table-v1"
 DEPTH_FILE_SCHEMA = 1
+# The names a stored file entry that holds no name is read by (:func:`stored_file_name`): a Depth payload's, and
+# any other's. The Web reads them from the generated contracts.
+DEPTH_FILE_DEFAULT_NAME = "depth.tsv"
+STORED_FILE_DEFAULT_NAME = "file"
 
 _DEPTH_COLUMNS = ("reference_name", "position", "depth")
 _SLOT_PART_RE = re.compile(rf"([^\[\]]+)|\[({ASCII_NONNEGATIVE_INTEGER_PATTERN})\]")
@@ -323,6 +335,29 @@ class SessionRunSpec:
     warnings: tuple[str, ...] = ()
     cli_invocation_args: tuple[str, ...] = ()
     file_bindings: tuple[SessionFileBinding, ...] = ()
+    # By the path a restored CLI table's cell names (:func:`resolve_table_path`), the name the Session gave the file
+    # the replay copied there (:func:`_restore_cli_table_paths`).
+    table_file_names: Mapping[str, str] = dataclasses.field(default_factory=dict)
+
+    @property
+    def file_names(self) -> dict[str, str]:
+        """By the path of the copy the replay reads (``args``, or a cell of a restored CLI table), the name the
+        Session gave that file, for a request's ``file_names``: the copy is named '<role>-<file>' (OV-202, OV-4161,
+        OV-4438). The name is its slot entry's (:func:`stored_file_name`), not its binding's, which is sanitized for a
+        file path ('pair hits.tsv' -> 'pair_hits.tsv'). Every slot entry of a binding is a file object: the replay
+        materialized it. Built by the one builder of a request's ``file_names``
+        (:func:`gbdraw.session_request_codec.request_file_names`), each copy's path standing as its resource id."""
+
+        from .session_request_codec import request_file_names
+
+        names = {
+            **{
+                self.args[binding.argIndex]: stored_file_name(get_session_slot(self.source_session, binding.slot))
+                for binding in self.file_bindings
+            },
+            **self.table_file_names,
+        }
+        return request_file_names({path: path for path in names}, names)
 
 
 @dataclass(frozen=True)
@@ -2620,7 +2655,7 @@ def _legacy_feature_index(legacy: object, mode: object) -> list[_IndexedFeature]
         if duplicated and source_index is None:
             continue
         key = _feature_identity_key(
-            mode, record_key, f"{source_hash}~{source_index}" if duplicated else source_hash
+            mode, record_key, indexed_feature_id(source_hash, source_index) if duplicated else source_hash
         )
         record_ordinal = (
             offsets.get(input_index, 0) + record_index + 1 if linear else record_index + 1
@@ -3623,6 +3658,26 @@ def _optional_hex_color(value: object) -> str | None:
     return text.lower() if _LONG_HEX_COLOR.fullmatch(text) else None
 
 
+def _stroke_color(value: object) -> str | None:
+    """``readStrokeColor`` of the Web ``services/style-overrides.js``.
+
+    A hex code or color name as :func:`_optional_hex_color` reads it; else a
+    color the Web live drawing accepts (``readCommittedPaint``, the domain of
+    :func:`is_user_color`) as written, with ``none`` and ``transparent`` in
+    lowercase; ``none`` is the None choice of the stroke controls. Anything
+    else is ``None``.
+    """
+
+    color = _optional_hex_color(value)
+    if color is not None:
+        return color
+    text = _js_text(value)
+    if not is_user_color(text):
+        return None
+    keyword = text.lower()
+    return keyword if keyword in ("none", "transparent") else text
+
+
 def _stroke_width(value: object) -> int | float | None:
     """``normalizeStrokeWidth`` of the Web ``services/config.js``."""
 
@@ -3644,7 +3699,7 @@ def _stroke_override_map(source: object) -> dict[str, Any]:
         if not name or not isinstance(value, Mapping):
             continue
         override: dict[str, Any] = {}
-        color = _optional_hex_color(value.get("strokeColor"))
+        color = _stroke_color(value.get("strokeColor"))
         width = _stroke_width(value.get("strokeWidth"))
         if color is not None:
             override["strokeColor"] = color
@@ -3814,7 +3869,7 @@ def legend_edits_by_row_key(legend: Mapping[str, Any]) -> tuple[dict[str, Any], 
     value Session 46 applied to that row (the Web compile at 9839de8e,
     ``app/candidate-render.js``):
 
-    - the stores are read as Session 46 Load read them
+    - the stores are read as Load reads them
       (:func:`_legend_color_overrides`, :func:`_stroke_override_map`);
     - an edit reaches the row whose caption it is stored under
       (:func:`_session_46_legend_rows`; ``moved`` when the key differs), else
@@ -3929,7 +3984,8 @@ def split_draft_into_modes(
     ``cliOptions``. ``config.colorsAreOverrides`` is resolved into ``colors``
     over ``palette_colors`` (``mode_split_palette_colors``) and dropped. The
     Legend and feature stroke and color edits are read as Web Load reads them
-    (hex colors, color names through the shared table, else ``None``), and the
+    (hex colors and color names through the shared table; for a stroke also
+    the other colors the live drawing accepts, such as ``none``), and the
     Legend rows lose ``showStroke`` (OV-157).
 
     ``committed_mode`` is the saved Result's mode (``renderRequest.mode``, else
@@ -5078,7 +5134,7 @@ def file_resource_entry(path: str | Path) -> SessionResourceFile:
         stat = file_path.stat()
     except OSError as exc:
         raise ValidationError(f"Could not read file for the Session: {file_path}") from exc
-    name = file_path.name or "file"
+    name = file_path.name or STORED_FILE_DEFAULT_NAME
     metadata = written_file_metadata()
     descriptor: SessionContainerResource = {
         "kind": "web-file",
@@ -5095,6 +5151,18 @@ def file_resource_entry(path: str | Path) -> SessionResourceFile:
         "type": descriptor["type"],
         "lastModified": descriptor["lastModified"],
     }
+
+
+def stored_file_name(entry: Mapping[str, object]) -> str:
+    """The name a stored file entry (a Session 27-30 slot, a Web file binding's file) was given: its ``name``, else
+    ``DEPTH_FILE_DEFAULT_NAME`` for a depth payload and ``STORED_FILE_DEFAULT_NAME`` for any other, the names Web Load
+    reads from the generated contracts. The replay's request and the Session writer both name the file by it, so the
+    file is one resource under one name."""
+
+    name = entry.get("name")
+    if name:
+        return str(name)
+    return DEPTH_FILE_DEFAULT_NAME if entry.get("encoding") == DEPTH_FILE_ENCODING else STORED_FILE_DEFAULT_NAME
 
 
 def materialize_embedded_file(
@@ -5984,7 +6052,7 @@ def _project_web_file_binding(
         "resourceId": resource_id,
         "descriptor": resource,
         "source": resources.source(resource_id),
-        "name": binding["name"] if schema == 2 else str(binding.get("name") or resource.get("name") or "file"),
+        "name": binding["name"] if schema == 2 else str(binding.get("name") or resource.get("name") or STORED_FILE_DEFAULT_NAME),
         "type": binding["type"] if schema == 2 else str(binding.get("type") or resource.get("type") or ""),
         "lastModified": (
             binding["lastModified"] if schema == 2
@@ -6024,41 +6092,13 @@ class WebLinearRowBinding(_WebLinearRowFields, total=False):
     fileUid: str
 
 
-# The source field of a request record that names the file of each Linear row slot, by the record's source kind.
+# The source field of a request record that names the file of each record file slot (a Linear row's or a File
+# card's "gb", "gff", "fasta"), by the record's source kind.
 RECORD_SOURCE_SLOT_FIELDS: Mapping[str, Mapping[str, str]] = {
     "genbank": {"gb": "resourceId"},
     "gffFasta": {"gff": "gffResourceId", "fasta": "fastaResourceId"},
     "fasta": {"fasta": "fastaResourceId"},
 }
-
-
-def _row_with_record_resources(sequence: Mapping[str, object], records: object) -> Mapping[str, object]:
-    """A CLI row (one with a ``recordKey``) whose files prefer the resources its records read.
-
-    The request keeps a resource per input, so two inputs of equal bytes have two; the row's binding names its
-    own records' resource, which Load matches its File card by (OV-3708). A file already bound keeps its id.
-    """
-
-    from .api.requests import EXPANDED_RECORD_KEY_SEPARATOR
-
-    key = sequence.get("recordKey")
-    if not isinstance(key, str) or not key:
-        return sequence
-    preferred: dict[str, str] = {}
-    for record in _mapping_list(records):
-        if str(record.get("recordKey") or "").split(EXPANDED_RECORD_KEY_SEPARATOR)[0] != key:
-            continue
-        source = record.get("source")
-        source = source if isinstance(source, Mapping) else {}
-        for slot, field in RECORD_SOURCE_SLOT_FIELDS.get(str(source.get("kind")), {}).items():
-            if isinstance(source.get(field), str):
-                preferred.setdefault(slot, str(source[field]))
-    row = dict(sequence)
-    for slot, resource_id in preferred.items():
-        file = row.get(slot)
-        if isinstance(file, Mapping) and "descriptor" in file and file.get("resourceId") == "":
-            row[slot] = {**file, "resourceId": resource_id}
-    return row
 
 
 def _web_card_binding(
@@ -6138,11 +6178,22 @@ def _attach_current_web_file_bindings(
     payload: dict[str, object],
     files: Mapping[str, object],
     sources: dict[str, SessionResourceSource],
+    *,
+    named_by: Sequence[Mapping[str, object]] = (),
+    drawing_id: str | None = None,
 ) -> None:
-    """Bind the Web files ``files`` to resources of ``payload``.
+    """Bind the Web files ``files`` to resources of ``payload``, the view of the drawing ``drawing_id``.
 
     ``sources`` holds the bytes' source of each resource of ``payload``; the
-    sources of the resources the bindings add go to it.
+    sources of the resources the bindings add go to it. A file whose entry
+    names a resource (``resourceId``: the binding it was read from, or the
+    resource its own record or track took in a CLI run) keeps that resource
+    by its ID while the bytes are equal, whatever its name
+    (:meth:`gbdraw.session_resources.SessionResourceTable.bind_resource`).
+    Else it shares a resource of equal bytes only under the name Web Load
+    gives that drawing's reference to it in ``payload`` and the Sessions
+    ``named_by`` (a Session saved again)
+    (:func:`gbdraw.session_migration.held_resource_names`, D-44, D-48, D-53).
     """
 
     from .session_resources import SessionResourceTable
@@ -6154,7 +6205,7 @@ def _attach_current_web_file_bindings(
     for resource_id in resources:
         if not isinstance(resource_id, str) or resource_id != resource_id.strip() or not resource_id:
             raise ValidationError("Canonical resource IDs must be unique non-empty strings.")
-    table = SessionResourceTable(SessionResources(resources, sources))
+    table = SessionResourceTable(SessionResources(resources, sources), (payload, *named_by), drawing_id=drawing_id)
 
     def metadata_of(resource_id: str, metadata: Mapping[str, object]) -> BoundWebFile:
         return {
@@ -6181,7 +6232,9 @@ def _attach_current_web_file_bindings(
             # The descriptor of a checked document (:func:`_project_web_file_binding`).
             descriptor = cast(SessionContainerResource, value["descriptor"])
             return metadata_of(
-                table.bind_resource(descriptor, value["source"], preferred_id=value["resourceId"]),
+                table.bind_resource(
+                    descriptor, value["source"], preferred_id=value["resourceId"], name=str(value["name"]),
+                ),
                 value,
             )
         if "resourceId" in value:
@@ -6205,10 +6258,8 @@ def _attach_current_web_file_bindings(
     linear_sequences = (
         linear_sequences_value if isinstance(linear_sequences_value, list) else []
     )
-    request = payload.get("renderRequest")
-    records = request.get("records") if isinstance(request, Mapping) else None
     sequence_bindings = [
-        _web_card_binding(_row_with_record_resources(sequence, records), add_file, add_value)
+        _web_card_binding(sequence, add_file, add_value)
         for sequence in linear_sequences
         if isinstance(sequence, Mapping)
     ]
@@ -6251,7 +6302,23 @@ def _attach_current_web_file_bindings(
     bound = table.resources()
     resources.update(bound.descriptors)
     sources.update(bound.sources)
-    payload["webFiles"] = _rebound_web_files(payload.get("webFiles"), bindings, files, resources)
+    payload["webFiles"] = _with_cli_table_names(
+        _rebound_web_files(payload.get("webFiles"), bindings, files, resources), payload
+    )
+
+
+def _with_cli_table_names(web_files: dict[str, object], payload: Mapping[str, object]) -> dict[str, object]:
+    """``web_files`` with the name of the file each table option of the payload's command read stored for the table
+    the request reads from it (:func:`gbdraw.session_migration.cli_table_file_names`), as Web Generate stores a card
+    file's name: a Web Save that binds the File card to another file keeps it. Each is named as its File card in
+    ``web_files`` names the file this run read. The file of this run wins."""
+
+    from .session_migration import cli_table_file_names
+
+    if table_names := cli_table_file_names({**payload, "webFiles": web_files}):
+        stored = web_files.get("resourceOriginalNames")
+        web_files["resourceOriginalNames"] = {**(stored if isinstance(stored, Mapping) else {}), **table_names}
+    return web_files
 
 
 def _rebound_web_files(
@@ -6335,6 +6402,54 @@ def _canonical_session_document(
         canonical_request, resolved=resolved, created_at=created_at
     )
     return document.to_dict(), dict(document.resources.sources)
+
+
+def _bind_run_files_to_their_inputs(files: Mapping[str, object], request: object) -> None:
+    """Give each input file of a CLI run (:func:`file_resource_entry`, no ``resourceId`` yet) in a record slot or a
+    depth track slot of ``files`` the ID of the resource its record or track took in ``request`` (the run's canonical
+    request): :func:`_attach_current_web_file_bindings` binds it to that resource by ID, never to another of equal
+    name and bytes (review r5b B-1). A File card (``circularSources``) holds the files of the records keyed by its uid,
+    and Linear sequence ``i`` those of CLI input ``i`` (:func:`gbdraw.api.record_planning.cli_input_record_key`), by
+    record key, as a file of several records expands into one record each (review r6b N-1); ``c_depth[j]`` and
+    ``linearSeqs[i].depth[j]`` hold the file of depth track ``j`` (of its record ``i``)."""
+
+    from .api.record_planning import cli_input_record_key
+    from .session_migration import record_file_resource_id
+
+    records = request.get("records") if isinstance(request, Mapping) else None
+    options = request.get("diagramOptions") if isinstance(request, Mapping) else None
+    tracks_value = options.get("depthTracks") if isinstance(options, Mapping) else None
+    tracks = tracks_value if isinstance(tracks_value, list) else []
+
+    def track_file(track_index: int, record_index: int) -> str:
+        track = tracks[track_index] if track_index < len(tracks) else None
+        source = track.get("source") if isinstance(track, Mapping) else None
+        if isinstance(source, list):
+            source = source[record_index] if record_index < len(source) else None
+        resource_id = source.get("resourceId") if isinstance(source, Mapping) else None
+        return resource_id if isinstance(resource_id, str) else ""
+
+    def take(entry: object, resource_id: str) -> None:
+        if isinstance(entry, dict) and "descriptor" in entry and entry.get("resourceId") == "" and resource_id:
+            entry["resourceId"] = resource_id
+
+    def entries(value: object) -> list[object]:
+        return value if isinstance(value, list) else []
+
+    for card in entries(files.get("circularSources")):
+        if not isinstance(card, Mapping) or not isinstance(card.get("uid"), str):
+            continue
+        for key in ("gb", "gff", "fasta"):
+            take(card.get(key), record_file_resource_id(records, card["uid"], key))
+    for track_index, entry in enumerate(entries(files.get("c_depth"))):
+        take(entry, track_file(track_index, 0))
+    for index, sequence in enumerate(entries(files.get("linearSeqs"))):
+        if not isinstance(sequence, Mapping):
+            continue
+        for key in ("gb", "gff", "fasta"):
+            take(sequence.get(key), record_file_resource_id(records, cli_input_record_key(index), key))
+        for track_index, entry in enumerate(entries(sequence.get("depth"))):
+            take(entry, track_file(track_index, index))
 
 
 def build_session_json(
@@ -6483,7 +6598,9 @@ def build_session_json(
         )
     if source_version is not None and source_version < ROW_KEYED_LEGEND_SESSION_MIN_VERSION:
         payload, _outcomes = session_legend_edits_by_row_key(payload)
-    _attach_current_web_file_bindings(payload, files_for_web, sources)
+    # The names the run's files were given as, where they are stored under others; the bindings name the files.
+    _bind_run_files_to_their_inputs(files_for_web, canonical["renderRequest"])
+    _attach_current_web_file_bindings(payload, files_for_web, sources, named_by=(canonical,))
     payload.pop("files", None)
     normalize_current_session_artifacts(
         payload,
@@ -6903,7 +7020,7 @@ def _session_cli_invocation_to_args(
 
     session_version = int(session.get("version", 0))
     migrate_legacy_cli = session_version < CURRENT_AUTHORITY_SESSION_MIN_VERSION
-    _restore_cli_table_paths(
+    table_file_names = _restore_cli_table_paths(
         session,
         run_args,
         temp_dir=temp_dir,
@@ -6938,6 +7055,7 @@ def _session_cli_invocation_to_args(
         source_session=session,
         cli_invocation_args=tuple(invocation_args),
         file_bindings=tuple(file_bindings),
+        table_file_names=table_file_names,
     )
 
 
@@ -7028,13 +7146,20 @@ def _restore_cli_table_paths(
     *,
     temp_dir: Path,
     migrate_legacy_cli: bool = False,
-) -> None:
+) -> dict[str, str]:
+    """Materialize the files each of ``files.cliTables`` names and rewrite its cells to them.
+
+    Returns, by the path the table reader resolves each rewritten cell to, the name the Session gave the file
+    (OV-4438): the copy is named '<slot>-<file>'.
+    """
+
+    names: dict[str, str] = {}
     files = session.get("files")
     if not isinstance(files, Mapping):
-        return
+        return names
     cli_tables = files.get("cliTables")
     if not isinstance(cli_tables, list):
-        return
+        return names
 
     for table_entry in cli_tables:
         if not isinstance(table_entry, Mapping):
@@ -7095,11 +7220,12 @@ def _restore_cli_table_paths(
                 temp_dir=temp_dir,
                 role=slot.replace(".", "_").replace("[", "_").replace("]", ""),
             )
-            replacements.setdefault((row_index, column), []).append(
-                _relative_path_for_table(materialized, table_path.parent)
-            )
+            cell = _relative_path_for_table(materialized, table_path.parent)
+            replacements.setdefault((row_index, column), []).append(cell)
+            names[source_path_key(resolve_table_path(table_path, cell))] = stored_file_name(dependency_entry)
         if replacements:
             _rewrite_tsv_path_cells(table_path, replacements)
+    return names
 
 
 def _relative_path_for_table(path: Path, table_dir: Path) -> str:
@@ -7480,19 +7606,323 @@ def _append_circular_gui_args(
         show_depth=bool(form.get("show_depth")),
     )
 
-    conservation_blasts = files.get("c_conservation_blasts")
-    if isinstance(conservation_blasts, list) and conservation_blasts:
-        _append_flag(run_args, invocation_args, "--conservation_blast")
-        for index, entry in enumerate(conservation_blasts):
-            if entry:
-                _append_materialized_value(
-                    run_args,
-                    invocation_args,
-                    bindings,
-                    session=session,
-                    slot=f"files.c_conservation_blasts[{index}]",
-                    temp_dir=temp_dir,
-                )
+    _append_circular_gui_ring_args(
+        run_args, invocation_args, bindings, session=session, files=files, adv=adv, temp_dir=temp_dir
+    )
+
+
+class _RingSource(NamedTuple):
+    """One comparison file of a Session 27-30 Circular drawing, as ``conservationSourceDescriptors`` of the Web
+    ``conservation-series.js`` reads it: its place, its order among the files, its source key (name, size and date,
+    then the count of earlier files of those three), its name and its default label."""
+
+    place: int
+    order: int
+    key: str
+    name: str
+    default_label: str
+
+
+class _SessionRing(NamedTuple):
+    """A ring of a Session 27-30 Circular drawing: its file's place, its label, its colour (``None``: the colour the
+    command line gives a ring without one) and its TLOSATX genetic code."""
+
+    place: int
+    label: str
+    color: str | None
+    losat_gencode: int
+
+
+def _ring_sources(places: Sequence[object]) -> list[_RingSource]:
+    """The files of a Session's ring list, one per place (what 0.12.x and 0.13.0 wrote); a place without one is left
+    out."""
+
+    sources: list[_RingSource] = []
+    for place, file in enumerate(places):
+        if not isinstance(file, Mapping):
+            continue
+        index = len(sources)
+        name = _js_text(file["name"]) if _js_truthy(file.get("name")) else f"source_{index + 1}"
+        numbers = (_js_number(file.get(field)) for field in ("size", "lastModified"))
+        signature = "|".join([name, *(_js_string(value if math.isfinite(value) else 0.0) for value in numbers)])
+        earlier = sum(_source_key_files(source.key) == signature for source in sources)
+        given = _js_text(file["name"]) if _js_truthy(file.get("name")) else ""
+        default_label = comparison_default_label(given) or f"Series {index + 1}"
+        sources.append(_RingSource(place, index, f"{signature}|{earlier}", name, default_label))
+    return sources
+
+
+def _source_key_files(key: str) -> str:
+    """A source key less its count of earlier files of the same name, size and date."""
+
+    return re.sub(r"\|\d+$", "", key)
+
+
+def _stored_ring_place(entry: Mapping[str, object], position: int) -> int:
+    """The place a series entry stored (``sourceIndex``), else its own position in the series."""
+
+    value = _js_number(entry["sourceIndex"]) if "sourceIndex" in entry else math.nan
+    return int(value) if value.is_integer() else position
+
+
+def _claim_ring_sources(
+    matched: list[_RingSource | None],
+    entries: Sequence[Mapping[str, object] | None],
+    sources: Sequence[_RingSource],
+    fits: Callable[[int, _RingSource], bool],
+) -> None:
+    """One pass over the series: each entry without a file yet takes the first file no entry took that ``fits``."""
+
+    for position, entry in enumerate(entries):
+        if entry is None or matched[position] is not None:
+            continue
+        taken = {source.key for source in matched if source is not None}
+        matched[position] = next(
+            (source for source in sources if source.key not in taken and fits(position, source)), None
+        )
+
+
+def _matched_ring_sources(
+    entries: Sequence[Mapping[str, object] | None], sources: Sequence[_RingSource]
+) -> list[_RingSource | None]:
+    """Each series entry's file as the Web's Load reconciles a Session's series (``conservationSourcesOfSeries`` with
+    ``storedPlace: 'same name'``), in three passes over every entry: the file of its source key when one file and one
+    entry carry those files, then the file of its file name when one file left and one entry left carry that name,
+    then the file at the place it stored when that file has its file name."""
+
+    matched: list[_RingSource | None] = [None] * len(entries)
+    keys = [_clean_id(entry.get("sourceKey"), "") if entry is not None else "" for entry in entries]
+    source_files = Counter(_source_key_files(source.key) for source in sources)
+    entry_files = Counter(_source_key_files(key) for key in keys if key)
+
+    def same_key(position: int, source: _RingSource) -> bool:
+        files = _source_key_files(keys[position])
+        return keys[position] == source.key and source_files[files] == 1 and entry_files[files] == 1
+
+    _claim_ring_sources(matched, entries, sources, same_key)
+    names = [_clean_id(entry.get("fileName"), "") if entry is not None else "" for entry in entries]
+    taken = {source.key for source in matched if source is not None}
+    source_names = Counter(source.name for source in sources if source.key not in taken)
+    entry_names = Counter(name for name, entry, source in zip(names, entries, matched) if entry and source is None)
+
+    def same_name(position: int, source: _RingSource) -> bool:
+        name = names[position]
+        return name != "" and source.name == name and source_names[name] == 1 and entry_names[name] == 1
+
+    _claim_ring_sources(matched, entries, sources, same_name)
+    places = [_stored_ring_place(entry, position) if entry is not None else -1 for position, entry in enumerate(entries)]
+    _claim_ring_sources(
+        matched, entries, sources, lambda position, source: source.place == places[position] and source.name == names[position]
+    )
+    return matched
+
+
+def _ring_scheme_index(value: object, fallback: int) -> int:
+    """``readSchemeIndex`` of the Web: a stored integer from 0, else ``fallback``."""
+
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return fallback
+    return int(value) if float(value).is_integer() and value >= 0 else fallback
+
+
+def _session_ring_series(
+    conservation: Mapping[str, object], places: Sequence[object]
+) -> tuple[list[_SessionRing], list[int]]:
+    """The rings of a Session 27-30 Circular drawing in the order they draw, and the series entries left without a
+    file: the Web's Load reconciles the series with the files (``reconcileConservationSeries`` of
+    ``conservation-series.js``), then its Generate orders them (``orderedConservationSources``); a twin,
+    ``tools/twins.json``, vector ``tests/fixtures/conservation_series_order_vectors.json``, for a list of one file per
+    place.
+
+    The matched entries draw in series order with their own label (else their stored name, else ``labels`` at their
+    file's place, else their file's default label), colour (else the colour of their scheme index in the stored colour
+    scheme) and genetic code; the files no entry took follow, labelled from ``labels`` past the series, else by their
+    default label, each with the first scheme index left. A scheme the Session does not name is left to the command
+    line's default, which is the Web's too.
+    """
+
+    stored = conservation.get("series")
+    entries = [entry if isinstance(entry, Mapping) else None for entry in (stored if isinstance(stored, list) else [])]
+    sources = _ring_sources(places)
+    matched = _matched_ring_sources(entries, sources)
+    scheme = conservation.get("colorScheme")
+    cycle = next((colors for name, colors in CONSERVATION_COLOR_SCHEMES.items() if name == scheme), ())
+    listed = [part.strip(JS_WHITESPACE) for part in re.split(r"[\n,]+", _clean_id(conservation.get("labels"), ""))]
+    listed = [part for part in listed if part]
+    rings: list[_SessionRing] = []
+    indexes: list[int] = []
+    for entry, source in [*zip(entries, matched), *((None, source) for source in sources if source not in matched)]:
+        if source is None:
+            continue
+        index = _ring_scheme_index(entry.get("schemeIndex"), len(rings)) if entry is not None else next(
+            index for index in range(len(indexes) + 1) if index not in indexes
+        )
+        listed_label = listed[source.order] if source.order < len(listed) else None
+        if entry is None:
+            stored_label = listed_label if len(entries) <= source.order else None
+        else:
+            stored_label = next((entry[key] for key in ("label", "name") if entry.get(key) is not None), listed_label)
+        label = _clean_id(stored_label, source.default_label)
+        own = _optional_hex_color(entry.get("color")) if entry is not None else None
+        gencode = _positive_integer_or(entry.get("losat_gencode"), 1) if entry is not None else 1
+        rings.append(_SessionRing(source.place, label, own or (cycle[index % len(cycle)] if cycle else None), gencode))
+        indexes.append(index)
+    return rings, [position for position, entry in enumerate(entries) if entry is not None and matched[position] is None]
+
+
+def _positive_integer_or(value: object, fallback: int) -> int:
+    """``normalizePositiveInteger`` of the Web."""
+
+    number = _js_number(value)
+    return int(number) if number.is_integer() and number > 0 else fallback
+
+
+def _append_gui_blast_filter_args(run_args: list[str], invocation_args: list[str], adv: Mapping[str, object]) -> None:
+    """The BLAST filters a Session stores in its advanced settings, for Circular rings and Linear comparisons. As the
+    Web's ``resolveComparisonThresholds``, only a blank field (none, or text that trims to nothing) takes the mode
+    default: a stored 0 is passed (the 0.12 and 0.13 Web stored identity 0 by default)."""
+
+    for key, option in (
+        ("min_bitscore", "--bitscore"),
+        ("evalue", "--evalue"),
+        ("identity", "--identity"),
+        ("alignment_length", "--alignment_length"),
+    ):
+        value = adv.get(key)
+        if value is not None and not (isinstance(value, str) and value.strip(JS_WHITESPACE) == ""):
+            _append_pair(run_args, invocation_args, option, str(value))
+
+
+def _append_circular_gui_ring_args(
+    run_args: list[str],
+    invocation_args: list[str],
+    bindings: list[SessionFileBinding],
+    *,
+    session: Mapping[str, object],
+    files: Mapping[str, object],
+    adv: Mapping[str, object],
+    temp_dir: Path,
+) -> None:
+    """The comparison rings of a Session 27-30 Circular drawing, as the Web's Generate passes them after Load (OV-4435,
+    OV-4436): the uploaded tables, or a LOSAT search of the stored comparison sequences (the Web searches a Session
+    before 44 again, OV-2377, so its cached rows are not read), in ring order with each ring's label, colour and
+    genetic code, the BLAST side, the ring width and gap, and the BLAST filters. A series entry left without a file
+    draws no ring and is named in a warning."""
+
+    config = session.get("config")
+    stored = config.get("circularConservation") if isinstance(config, Mapping) else None
+    conservation: Mapping[str, object] = stored if isinstance(stored, Mapping) else {}
+    upload = _js_text(conservation.get("source")).lower() == "upload"
+    slot = "c_conservation_blasts" if upload else "c_conservation_fastas"
+    listed = _as_list(files.get(slot))
+    # The Web drops an empty place from the uploaded tables (normalizeFileList), and keeps it among ring genomes.
+    kept = [place for place, file in enumerate(listed) if not upload or _js_truthy(file)]
+    rings, without_file = _session_ring_series(conservation, [listed[place] for place in kept])
+    series = cast("list[object]", conservation.get("series"))
+    for position in without_file:
+        entry = cast("Mapping[str, object]", series[position])
+        name = _clean_id(entry.get("label"), "") or _clean_id(entry.get("fileName"), "") or f"#{position + 1}"
+        logger.warning("Comparison ring %r of the Session matches no stored file; the replay draws no ring for it.", name)
+    if not rings:
+        return
+    _append_circular_gui_ring_files(
+        run_args, invocation_args, bindings, session=session, slots=[f"files.{slot}[{kept[ring.place]}]" for ring in rings],
+        upload=upload, temp_dir=temp_dir,
+    )
+    if upload:
+        reference = _js_text(conservation.get("reference")).lower()
+        if reference in ("query", "subject"):
+            _append_pair(run_args, invocation_args, "--conservation_reference", reference)
+    else:
+        _append_circular_gui_losat_args(run_args, invocation_args, conservation, rings, config)
+    _append_circular_gui_ring_labels(run_args, invocation_args, [ring.label for ring in rings])
+    if any(ring.color for ring in rings):
+        _append_option_values(
+            run_args, invocation_args, "--conservation_colors", [ring.color or "auto" for ring in rings]
+        )
+    for key, option in (("ring_width", "--conservation_ring_width"), ("ring_gap", "--conservation_ring_gap")):
+        value = _js_number(conservation[key]) if conservation.get(key) is not None else math.nan
+        if math.isfinite(value) and value > 0:
+            _append_pair(run_args, invocation_args, option, _js_string(value))
+    _append_gui_blast_filter_args(run_args, invocation_args, adv)
+
+
+def _append_circular_gui_ring_labels(run_args: list[str], invocation_args: list[str], labels: Sequence[str]) -> None:
+    """The rings' labels. Among several values of ``--conservation_labels`` the command line reads a label that starts
+    with "-", is longer than one character and is not a negative number (or has a space) as an option, and no form of
+    the option takes it there: the rings then draw with the labels the command line gives them, as the replay before
+    OV-4436 drew them, and a warning names the labels left out."""
+
+    # argparse reads a "-5" or "-.5" value as a value when the parser has no option that looks like a negative number.
+    dashed = [
+        label
+        for label in labels
+        if label.startswith("-")
+        and len(label) > 1
+        and (" " in label or not re.fullmatch(r"-\d+|-\d*\.\d+", label))
+    ]
+    if len(labels) > 1 and dashed:
+        logger.warning(
+            "The command line cannot pass the comparison ring labels %s among several rings; the replay draws the "
+            "rings with the labels the command line gives them.",
+            ", ".join(repr(label) for label in dashed),
+        )
+        return
+    _append_option_values(run_args, invocation_args, "--conservation_labels", labels)
+
+
+def _append_circular_gui_ring_files(
+    run_args: list[str],
+    invocation_args: list[str],
+    bindings: list[SessionFileBinding],
+    *,
+    session: Mapping[str, object],
+    slots: Sequence[str],
+    upload: bool,
+    temp_dir: Path,
+) -> None:
+    """The ring files in ring order: the uploaded tables, or the comparison sequences a LOSAT search reads."""
+
+    _append_flag(run_args, invocation_args, "--conservation_blast" if upload else "--conservation_sequence")
+    for slot in slots:
+        _append_materialized_value(run_args, invocation_args, bindings, session=session, slot=slot, temp_dir=temp_dir)
+
+
+def _append_circular_gui_losat_args(
+    run_args: list[str],
+    invocation_args: list[str],
+    conservation: Mapping[str, object],
+    rings: Sequence[_SessionRing],
+    config: object,
+) -> None:
+    """The LOSAT search of the rings: TLOSATX with the reference's and each ring's genetic code, else LOSATN with
+    the stored task."""
+
+    if _js_text(conservation.get("losat_program")).lower() == "tblastx":
+        _append_pair(run_args, invocation_args, "--losat", "tlosatx")
+        _append_pair(
+            run_args, invocation_args, "--losat_gencode", _positive_integer_or(conservation.get("subject_gencode"), 1)
+        )
+        _append_option_values(
+            run_args, invocation_args, "--conservation_losat_gencode", [ring.losat_gencode for ring in rings]
+        )
+        return
+    losat = config.get("losat") if isinstance(config, Mapping) else None
+    blastn = losat.get("blastn") if isinstance(losat, Mapping) else None
+    task = _clean_id(blastn.get("task"), "") if isinstance(blastn, Mapping) else ""
+    _append_pair(run_args, invocation_args, "--losat", "losatn")
+    _append_pair(run_args, invocation_args, "--losatn_task", task or "megablast")
+
+
+def _append_option_values(run_args: list[str], invocation_args: list[str], option: str, values: Sequence[object]) -> None:
+    """``option`` with its values; one value is written as ``_append_pair`` writes it."""
+
+    if len(values) == 1:
+        _append_pair(run_args, invocation_args, option, values[0])
+        return
+    _append_flag(run_args, invocation_args, option)
+    for value in values:
+        _append_value(run_args, invocation_args, value)
 
 
 def _append_linear_gui_args(
@@ -7701,7 +8131,7 @@ def _name_record_files_apart(
         zip(record_files, unique_filenames([binding.name for binding in record_files])), start=first
     ):
         if name != binding.name:
-            invocation_args[binding.argIndex] = name
+            invocation_args[binding.argIndex] = _shown_file_token(name)
             bindings[at] = SessionFileBinding(argIndex=binding.argIndex, slot=binding.slot, name=name)
 
 
@@ -7816,7 +8246,7 @@ def _append_linear_gui_sequence_options(
             _append_pair(run_args, invocation_args, "--reverse_complement", "1" if flag else "0")
     for run_spec, shown_spec in region_specs:
         run_args.extend(["--region", run_spec])
-        invocation_args.extend(["--region", shown_spec])
+        invocation_args.extend(_pair_tokens("--region", shown_spec))
 
 
 def _card_window_span(index: int, window: Mapping[str, object]) -> str:
@@ -7879,15 +8309,7 @@ def _append_linear_gui_blastp_args(
     if mode != "pairwise" and candidate_limit not in (None, "", False):
         _append_pair(run_args, invocation_args, "--losatp_max_target_seqs", str(candidate_limit))
 
-    for key, option in (
-        ("min_bitscore", "--bitscore"),
-        ("evalue", "--evalue"),
-        ("identity", "--identity"),
-        ("alignment_length", "--alignment_length"),
-    ):
-        value = adv.get(key)
-        if value not in (None, "", False):
-            _append_pair(run_args, invocation_args, option, str(value))
+    _append_gui_blast_filter_args(run_args, invocation_args, adv)
 
     if mode == "orthogroup":
         orthogroup_state = session.get("orthogroupState")
@@ -8010,7 +8432,7 @@ def _append_materialized_value(
     arg_index = len(run_args)
     name = safe_embedded_filename(entry.get("name") if isinstance(entry, Mapping) else "")
     run_args.append(str(path))
-    invocation_args.append(name)
+    invocation_args.append(_shown_file_token(name))
     bindings.append(SessionFileBinding(argIndex=arg_index, slot=slot, name=name))
 
 
@@ -8025,8 +8447,25 @@ def _append_pair(
     option: str,
     value: object,
 ) -> None:
-    run_args.extend([str(option), str(value)])
-    invocation_args.extend([str(option), str(value)])
+    """``option`` with its one ``value``. argparse reads a token that starts with "-" as an option, so such a value
+    is written as one token ``option=value`` (OV-4121), as Run Info writes it; every caller gives one value."""
+
+    tokens = _pair_tokens(option, str(value))
+    run_args.extend(tokens)
+    invocation_args.extend(tokens)
+
+
+def _pair_tokens(option: str, text: str) -> list[str]:
+    """``option`` and its one value ``text``: one token ``option=text`` when ``text`` starts with "-"."""
+
+    return [f"{option}={text}"] if text.startswith("-") else [option, text]
+
+
+def _shown_file_token(name: str) -> str:
+    """A file name as the stored invocation shows it: ``./name`` when it starts with "-", which argparse would read
+    as an option (OV-4120), as Run Info writes it."""
+
+    return f"./{name}" if name.startswith("-") else name
 
 
 def _append_value(run_args: list[str], invocation_args: list[str], value: object) -> None:
@@ -8170,7 +8609,11 @@ def migrate_legacy_repeat_feature_shape_args(
     *,
     session_version: int,
 ) -> list[str]:
-    """Preserve the old repeat rectangle for non-canonical v27-30 replay."""
+    """Preserve the old repeat rectangle for non-canonical v27-30 replay.
+
+    The shape options go after the recorded arguments, so no recorded argument moves: a file binding keeps pointing
+    at its file's argument by its ``argIndex`` (OV-4425).
+    """
 
     migrated = [str(arg) for arg in args]
     if int(session_version) > 30:
@@ -8188,15 +8631,7 @@ def migrate_legacy_repeat_feature_shape_args(
         if feature_type in effective_features and feature_type not in recorded_shapes
     ]
     for legacy_shape in legacy_shapes:
-        insertion_index = next(
-            (
-                index
-                for index, token in enumerate(migrated)
-                if token in {"-f", "--format"} or token.startswith("--format=")
-            ),
-            len(migrated),
-        )
-        migrated[insertion_index:insertion_index] = ["--feature_shape", legacy_shape]
+        migrated.extend(["--feature_shape", legacy_shape])
     return migrated
 
 
@@ -8307,6 +8742,7 @@ __all__ = [
     "legend_edits_by_row_key",
     "safe_embedded_filename",
     "session_legend_edits_by_row_key",
+    "stored_file_name",
     "file_resource_entry",
     "session_depth_source_widths",
     "session_mode",

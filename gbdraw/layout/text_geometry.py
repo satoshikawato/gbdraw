@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import functools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Iterable, Literal, NamedTuple, Sequence, TypeAlias, cast
 
 import numpy as np
@@ -192,6 +192,38 @@ def convex_polygons_intersect(
     return True
 
 
+def _doubled_area(points: Sequence[Point]) -> float:
+    """Twice a polygon's signed area (shoelace): positive when its corners turn counter-clockwise in x-right, y-up."""
+
+    return sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(points, [*points[1:], *points[:1]]))
+
+
+def convex_polygons_overlap_area(first: Sequence[Point], second: Sequence[Point]) -> float:
+    """The area two convex polygons share: ``first`` clipped by each edge of ``second`` in turn
+    (Sutherland-Hodgman). Zero when either has no area."""
+
+    turn = _doubled_area(second)
+    if len(first) < 3 or len(second) < 3 or abs(turn) <= GEOMETRY_EPSILON:
+        return 0.0
+    sign = 1.0 if turn > 0.0 else -1.0
+    clipped = list(first)
+    for (ax, ay), (bx, by) in zip(second, [*second[1:], *second[:1]]):
+        # How far each corner lies on the inner side of the edge from ``a`` to ``b`` (scaled by its length).
+        sides = [sign * ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) for x, y in clipped]
+        kept: list[Point] = []
+        for at, (x, y) in enumerate(clipped):
+            following = (at + 1) % len(clipped)
+            if sides[at] >= 0.0:
+                kept.append((x, y))
+            if (sides[at] >= 0.0) != (sides[following] >= 0.0):
+                t = sides[at] / (sides[at] - sides[following])
+                kept.append((x + t * (clipped[following][0] - x), y + t * (clipped[following][1] - y)))
+        if len(kept) < 3:
+            return 0.0
+        clipped = kept
+    return 0.5 * abs(_doubled_area(clipped))
+
+
 def oriented_boxes_intersect(
     first: OrientedTextBox,
     second: OrientedTextBox,
@@ -312,7 +344,7 @@ def grown_convex_polygon(polygon: Sequence[Point], by: float) -> tuple[Point, ..
     """
 
     points = [point for index, point in enumerate(polygon) if point != polygon[index - 1]]
-    area = sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]))
+    area = _doubled_area(points)
     if len(points) < 3 or abs(area) <= GEOMETRY_EPSILON:
         left, top, right, bottom = aabb_from_points(polygon)
         return ((left - by, top - by), (right + by, top - by), (right + by, bottom + by), (left - by, bottom + by))
@@ -417,6 +449,17 @@ class _GlyphPairs:
 _GLYPH_PAIRS = _GlyphPairs()
 
 
+class GlyphReach(NamedTuple):
+    """How far each glyph of a text along a circle reaches (``GlyphsAlongCircle.reach``), one entry per glyph: the
+    nearest and the farthest radius of its outline from the centre, and the least and the greatest turn (radians,
+    clockwise) of its outline about the centre from the ray through its middle."""
+
+    nearest: NDArray[np.float64]
+    farthest: NDArray[np.float64]
+    least_turn: NDArray[np.float64]
+    greatest_turn: NDArray[np.float64]
+
+
 @dataclass(frozen=True, eq=False)
 class GlyphsAlongCircle:
     """One text's glyphs (``text_runs_glyph_outlines``) standing along a circle of ``radius``, its baseline, as an SVG
@@ -435,6 +478,10 @@ class GlyphsAlongCircle:
         """Whether the ink of two of the glyphs overlaps. Letters that stand apart on a line close up at their tops on
         the inner side of a circle."""
 
+        return self._meet
+
+    @functools.cached_property
+    def _meet(self) -> bool:
         outlines, radius = self.outlines, self.radius
         if not outlines.glyph_count:
             return False
@@ -470,11 +517,28 @@ class GlyphsAlongCircle:
 
         return any(_outlines_overlap(glyph(int(earlier[pair])), glyph(int(later[pair]))) for pair in pairs)
 
+    def reach(self) -> GlyphReach:
+        """How far each glyph's ink reaches from the centre and about it (``GlyphReach``), over its outline points.
+        The text has at least one glyph."""
+
+        starts = list(self.outlines.glyph_starts[:-1])
+        radii = np.hypot(self.x, self.out)
+        return GlyphReach(
+            np.minimum.reduceat(radii, starts),
+            np.maximum.reduceat(radii, starts),
+            np.minimum.reduceat(self.own_turns, starts),
+            np.maximum.reduceat(self.own_turns, starts),
+        )
+
     def half_turn(self) -> float | None:
         """How far (radians) the ink reaches about the centre each way from the middle of its ink along the baseline,
         at most: its widest turn, which its letters take where they come nearest the centre, since a glyph does not
         bend to the circle (OV-2851). None when no glyph paints."""
 
+        return self._half_turn
+
+    @functools.cached_property
+    def _half_turn(self) -> float | None:
         outlines = self.outlines
         if not outlines.glyph_count:
             return None
@@ -484,9 +548,11 @@ class GlyphsAlongCircle:
         return max(-float(angles.min()), float(angles.max()))
 
 
+@functools.lru_cache(maxsize=1024)
 def glyphs_along_circle(outlines: GlyphOutlines, radius: float, *, tops_in: bool) -> GlyphsAlongCircle:
     """``GlyphsAlongCircle`` of ``outlines`` on a baseline circle of ``radius``, tops toward the centre when
-    ``tops_in``."""
+    ``tops_in``: one for each, as a label tried at many places along the circle stands on the same few circles
+    (``_curved_shape``)."""
 
     x = outlines.points[:, 0]
     out = radius + (-1.0 if tops_in else 1.0) * outlines.points[:, 1]
@@ -549,6 +615,14 @@ class GlyphsAcrossCircle:
     hull: NDArray[np.float64]
     tops_out: _EdgesNearBaseline
     tops_in: _EdgesNearBaseline
+    # Each answer of ``radii`` and ``radius_reaching``, kept: a label tried at many places along the circle asks the
+    # same few questions of its text again and again (``_curved_shape``), and the answers depend on nothing else.
+    _radii_kept: dict[tuple[float, bool], tuple[float, float]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+    _reaching_kept: dict[tuple[float, bool, bool], float] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     def radii(self, radius: float, *, tops_in: bool) -> tuple[float, float]:
         """How near the centre and how far from it the ink comes on a baseline circle of ``radius`` that keeps it off
@@ -557,6 +631,12 @@ class GlyphsAcrossCircle:
         No point of an edge that stays farther from the baseline along the ray than the point nearest it is from the
         centre, past the radius, comes nearer the centre than that point: such edges are not measured."""
 
+        key = (radius, tops_in)
+        if key not in self._radii_kept:
+            self._radii_kept[key] = self._radii(radius, tops_in=tops_in)
+        return self._radii_kept[key]
+
+    def _radii(self, radius: float, *, tops_in: bool) -> tuple[float, float]:
         side = -1.0 if tops_in else 1.0
         out = radius + side * self.hull[:, 1]
         far = math.sqrt(float((self.hull[:, 0] ** 2 + out * out).max()))
@@ -579,6 +659,12 @@ class GlyphsAcrossCircle:
         point that holds the ink off stands at most ``target`` less that radius beyond the baseline, and the radius is
         at least the one the point nearest the baseline asks for: edges beyond are not measured."""
 
+        key = (target, tops_in, nearest)
+        if key not in self._reaching_kept:
+            self._reaching_kept[key] = self._radius_reaching(target, tops_in=tops_in, nearest=nearest)
+        return self._reaching_kept[key]
+
+    def _radius_reaching(self, target: float, *, tops_in: bool, nearest: bool) -> float:
         side = -1.0 if tops_in else 1.0
         if not nearest:
             x, u = self.hull[:, 0], side * self.hull[:, 1]
@@ -642,6 +728,7 @@ __all__ = [
     "AabbTuple",
     "GEOMETRY_EPSILON",
     "GlyphsAcrossCircle",
+    "GlyphReach",
     "GlyphsAlongCircle",
     "OrientedTextBox",
     "Point",

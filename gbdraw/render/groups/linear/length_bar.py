@@ -2,15 +2,23 @@
 # coding: utf-8
 
 import math
+from collections.abc import Iterable
+from typing import NamedTuple
+
+from Bio.SeqRecord import SeqRecord
 
 from gbdraw.svg.elements import Group, Line, Text
 
 from ....auto_sizes import SizeClass, linear_tick_interval
-from ....core.numeric import scaled_tick_text
+from ....core.numeric import scale_mark_interval, scaled_tick_text
 from ....core.text import drawn_text_box
 from ....config.models.objects import ObjectsScaleConfig
 from ....labels.label_style import ROW_LABEL_GAP_EM, scale_label_stride
+from ....layout.record_coordinates import RecordDisplayTransform
+from ....layout.linear_wrap import drawn_axis_length
+from ....layout.record_labels import coordinate_map_ticks, source_ruler_ticks
 from ....layout.spatial import Aabb
+from ...group_content import ScaleMarksThinned
 
 RULER_TICK_LENGTH = 10.0 * (2.0 / 3.0)
 RULER_LABEL_OFFSET = 15.0
@@ -56,6 +64,119 @@ def _closest_bounds_gap_px(bounds: list[tuple[float, float]]) -> float | None:
     if len(bounds) < 2:
         return None
     return min(right[0] - left[1] for left, right in zip(bounds, bounds[1:]))
+
+
+def ruler_label_stride(rows: Iterable[Iterable[tuple[int, tuple[float, float]]]], font_size: float) -> int:
+    """Which ticks of a Linear ruler keep their number (``scale_label_stride``, OV-3020, OV-4117): every n-th counted
+    from the ruler's 0. ``rows`` holds, per row of the ruler, each tick's count of intervals from 0 and its number's
+    bounds, left to right; numbers are neighbours only within one row."""
+
+    numbered = [list(row) for row in rows]
+
+    def closest_gap_px(every: int) -> float | None:
+        gaps = [
+            gap
+            for row in numbered
+            for gap in [_closest_bounds_gap_px([bounds for count, bounds in row if count % every == 0])]
+            if gap is not None
+        ]
+        return min(gaps, default=None)
+
+    return scale_label_stride(closest_gap_px, font_size)
+
+
+class AxisRulerTick(NamedTuple):
+    """A mark of the ruler on a Linear record's axis: its x along the record's bar (0 at the axis start), its wrap row
+    (None: the record has one row), and its number with the number's drawn width (None and 0 where the mark is drawn
+    without a number)."""
+
+    x: float
+    row: int | None
+    number: str | None
+    number_width: float
+
+
+class RulerNumberFont(NamedTuple):
+    """The font the numbers of a ruler are written and measured in."""
+
+    family: str
+    size: float
+    weight: str
+
+
+class AxisRulerMarks(NamedTuple):
+    """The marks of the ruler on a Linear record's axis (``axis_ruler_marks``), and the fact of a typed interval they
+    are drawn wider apart than (``ScaleMarksThinned.of``)."""
+
+    ticks: tuple[AxisRulerTick, ...]
+    thinned: ScaleMarksThinned | None
+
+
+def axis_ruler_marks(
+    record: SeqRecord,
+    record_transform: RecordDisplayTransform | None,
+    *,
+    typed_interval: int | None,
+    longest_genome: int,
+    bar_length: float,
+    mark_width: float,
+    record_local: bool,
+    wrapped: bool,
+    font: RulerNumberFont,
+) -> AxisRulerMarks | None:
+    """The one owner of the ruler on a Linear record's axis, for the drawing and the figure's room alike; None when
+    the record draws no ruler.
+
+    The interval asked is the typed one, else the automatic one of the longest record; it is drawn at the first round
+    step whose neighbouring marks keep a gap of one mark width along the record's line (``scale_mark_interval``).
+    The marks stand at the multiples of the drawn interval (each on its wrap row when ``wrapped``), and every n-th
+    counted from 0 keeps its number, judged per row (``ruler_label_stride``), as the ruler under the records does.
+    """
+
+    context_length = max(1, int(longest_genome))
+    record_length = drawn_axis_length(record, record_transform)
+    asked = (
+        int(typed_interval) if typed_interval is not None and int(typed_interval) > 0
+        else linear_tick_interval(context_length)
+    )
+    if bar_length <= 0 or record_length <= 0 or asked <= 0:
+        return None
+    width = float(mark_width)
+    interval = asked if width <= 0.0 else scale_mark_interval(
+        asked, record_length, lambda step: bar_length * step / record_length - width, width
+    )
+    # Each mark: the base its number names, its x on the bar, and its wrap row.
+    marks: list[tuple[int, float, int | None]]
+    if record_transform is not None and record_transform.projects:
+        marks = [
+            (tick.base, bar_length * tick.offset / record_length, tick.row if wrapped else None)
+            for tick in source_ruler_ticks(record_transform, interval)
+        ]
+    else:
+        marks = [
+            (tick.base, bar_length * tick.position, None)
+            for tick in coordinate_map_ticks(record, record_length, interval, record_local=record_local)
+        ]
+    marks = [(base, min(max(x, 0.0), bar_length), row) for base, x, row in marks]
+    numbers = [
+        format_linear_tick_label(int(base), context_length=context_length, tick_interval=interval)
+        for base, _x, _row in marks
+    ]
+    widths = [drawn_text_box(number, font.family, font.size, font.weight)[0] for number in numbers]
+    rows: dict[int | None, list[tuple[float, int, tuple[float, float]]]] = {}
+    for (base, x, row), width_px in zip(marks, widths):
+        rows.setdefault(row, []).append((x, int(base) // interval, (x - 0.5 * width_px, x + 0.5 * width_px)))
+    stride = ruler_label_stride(
+        ([(count, bounds) for _x, count, bounds in sorted(row)] for row in rows.values()), font.size
+    )
+    return AxisRulerMarks(
+        tuple(
+            AxisRulerTick(x, row, None, 0.0) if int(base) // interval % stride
+            else AxisRulerTick(x, row, number, width_px)
+            for (base, x, row), number, width_px in zip(marks, numbers, widths)
+        ),
+        ScaleMarksThinned.of(typed_interval, interval, record_length),
+    )
 
 
 def _label_bounds_overlap(
@@ -107,6 +228,8 @@ class LengthBarGroup:
         self.label_stride: int = 1
         self.scale_group_height: float = 0
         self.local_bounds = Aabb(0.0, 0.0, 0.0, 0.0)
+        # Set by ``setup_scale_ruler`` when the ruler's marks are drawn wider apart than asked.
+        self.scale_marks_thinned: ScaleMarksThinned | None = None
         # --- 2. Set other properties ---
         self.longest_genome: int = longest_genome
         self.longest_record_width: float = longest_record_width
@@ -153,14 +276,10 @@ class LengthBarGroup:
         Uses manual_interval if provided, otherwise falls back to an automatic interval.
         """
         ruler_length_bp = self._ruler_length_bp()
-        # Determine the tick interval
-        if self.manual_interval is not None and self.manual_interval > 0:
-            tick_interval = self.manual_interval
-        else:
-            tick_interval = linear_tick_interval(ruler_length_bp)
-
-        if tick_interval <= 0 or ruler_length_bp <= 0 or self.ruler_width <= 0:
+        tick_interval = self._ruler_tick_interval(ruler_length_bp)
+        if tick_interval <= 0:
             return
+        width = float(self.stroke_width)
 
         # Draw the main axis line
         main_axis = Line(
@@ -200,9 +319,7 @@ class LengthBarGroup:
             _label_bounds(x_pos, bbox_width)
             for x_pos, _text, bbox_width, _height in labels[: len(labels) - int(terminal_tick_is_extra)]
         ]
-        self.label_stride = stride = scale_label_stride(
-            lambda every: _closest_bounds_gap_px(interval_bounds[::every]), self.ruler_label_font_size
-        )
+        self.label_stride = stride = ruler_label_stride([enumerate(interval_bounds)], self.ruler_label_font_size)
         label_bounds: list[tuple[float, float]] = []
         first_tick_bbox_width = 0.0
         last_tick_bbox_width = 0.0
@@ -210,8 +327,13 @@ class LengthBarGroup:
         for index, (x_pos, label_text, bbox_width, bbox_height) in enumerate(labels):
             current_bounds = _label_bounds(x_pos, bbox_width)
             is_terminal_extra_tick = terminal_tick_is_extra and index == len(tick_positions) - 1
-            if is_terminal_extra_tick and label_bounds and _label_bounds_overlap(
-                label_bounds[-1], current_bounds, padding=ROW_LABEL_GAP_EM * self.ruler_label_font_size
+            # The end mark off the interval is left out where its number would overlap the last number, or where it
+            # would stand within one mark width of the last mark (OV-4116).
+            if is_terminal_extra_tick and (
+                (label_bounds and _label_bounds_overlap(
+                    label_bounds[-1], current_bounds, padding=ROW_LABEL_GAP_EM * self.ruler_label_font_size
+                ))
+                or x_pos - labels[index - 1][0] - width < width
             ):
                 continue
 
@@ -265,6 +387,26 @@ class LengthBarGroup:
                 RULER_LABEL_OFFSET + float(max_tick_bbox_height),
             ),
         )
+
+    def _ruler_tick_interval(self, ruler_length_bp: int) -> int:
+        """The interval the ruler draws its marks at, or 0 when there is no ruler to draw.
+
+        The asked interval (the manual one, else the automatic one) is thinned so neighbouring marks keep a gap of
+        one mark width (``scale_mark_interval``, OV-4102); a thinned typed interval is recorded in ``scale_marks_thinned``.
+        """
+        if self.manual_interval is not None and self.manual_interval > 0:
+            asked = self.manual_interval
+        else:
+            asked = linear_tick_interval(ruler_length_bp)
+        if asked <= 0 or ruler_length_bp <= 0 or self.ruler_width <= 0:
+            return 0
+        width = float(self.stroke_width)
+        if width <= 0.0:
+            return asked
+        px_per_bp = self.longest_record_width / self.longest_genome
+        drawn = scale_mark_interval(asked, ruler_length_bp, lambda step: px_per_bp * step - width, width)
+        self.scale_marks_thinned = ScaleMarksThinned.of(self.manual_interval, drawn, ruler_length_bp)
+        return drawn
 
     def _ruler_length_bp(self) -> int:
         if self.longest_record_width <= 0 or self.longest_genome <= 0:
@@ -348,10 +490,15 @@ class LengthBarGroup:
 
 
 __all__ = [
+    "AxisRulerMarks",
+    "AxisRulerTick",
     "LengthBarGroup",
     "RULER_LABEL_OFFSET",
     "RULER_TICK_LENGTH",
+    "RulerNumberFont",
+    "axis_ruler_marks",
     "format_linear_tick_label",
+    "ruler_label_stride",
 ]
 
 

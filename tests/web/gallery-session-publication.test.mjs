@@ -733,6 +733,70 @@ assert.rejects(
   assert.deepEqual(session.renderRequest.records.map((record) => record.selector), cardRows.map(() => null));
 }
 
+// The table the request reads at each table slot (`-d`, `-t`, `--label_whitelist`, `--qualifier_priority`).
+const requestTableRefs = (session) => {
+  const options = session.renderRequest.diagramOptions;
+  return {
+    d_color: options.colors.defaultColorsFile || options.colors.defaultColors,
+    t_color: options.colors.colorTableFile || options.colors.colorTable,
+    whitelist: options.labelWhitelistTable || options.labelWhitelistFile,
+    qualifier_priority: options.qualifierPriorityTable || options.qualifierPriorityFile
+  };
+};
+
+// Each table the CLI command `args` read is named by the user's file, the name its File card shows, not by the
+// resource ID of the table the request reads (the CLI writer stores the file's name for the table): in the Load
+// of the CLI Session `source` (null: not checked) and in its Gallery publication `published`, stored and as Load
+// shows it.
+const assertCliTablesNamedByFile = (source, published, args, label) => {
+  const tableFiles = (session) => projectCanonicalSessionRequest({
+    renderRequest: session.renderRequest, resources: session.resources, webFiles: session.webFiles,
+    initializeCliInputs: session === source
+  }).requestTableFiles;
+  const [loaded, reloaded, refs] = [source && tableFiles(source), tableFiles(published), requestTableRefs(published)];
+  for (const [option, slot] of [
+    ['-d', 'd_color'], ['-t', 't_color'], ['--label_whitelist', 'whitelist'], ['--qualifier_priority', 'qualifier_priority']
+  ]) {
+    if (!args.includes(option)) continue;
+    const name = path.basename(args[args.indexOf(option) + 1]);
+    assert.equal(published.webFiles.resourceOriginalNames[refs[slot].resourceId], name, `${label} ${option} published`);
+    assert.equal(reloaded[slot].name, name, `${label} ${option} published, loaded`);
+    if (loaded) assert.equal(loaded[slot].name, name, `${label} ${option} loaded`);
+  }
+};
+
+// A Web Save whose File card at `slot` holds B.tsv, a file picked after the last Generate, binds the card to B.tsv,
+// a file the request has not read. The request's table keeps the name it stored, `stored` (Generate stored the card
+// file of that time, A.tsv), or, when it stores none (`stored` null, as a table the Web wrote from the editor's
+// rules), its own name `own`, as Python's `loaded_resource_display_names` names it: in the Load and in the Gallery
+// publication, while the File card shows B.tsv.
+const assertPendingCardNamesFileCardOnly = async (cliSource, label, slot, stored, own) => {
+  const source = structuredClone(cliSource);
+  const tableId = requestTableRefs(source)[slot].resourceId;
+  const { checksum: _checksum, ...table } = source.resources[tableId];
+  source.resources['resource-pending-b'] = { ...table, name: 'B.tsv', data: Buffer.from('product\tgene\n').toString('base64') };
+  const { [tableId]: _stored, ...names } = source.webFiles.resourceOriginalNames || {};
+  source.webFiles = {
+    ...source.webFiles,
+    resourceOriginalNames: stored ? { ...names, [tableId]: stored } : names,
+    bindings: {
+      ...source.webFiles.bindings,
+      [slot]: { resourceId: 'resource-pending-b', name: 'B.tsv', type: 'text/tab-separated-values', lastModified: 1 }
+    }
+  };
+  const named = `${label} ${slot} pending card, ${stored ? 'stored name' : 'no stored name'}`;
+  const loaded = projectCanonicalSessionRequest({
+    renderRequest: source.renderRequest, resources: source.resources, webFiles: source.webFiles
+  });
+  assert.equal(loaded.requestTableFiles[slot].name, stored || own, `${named}: request table`);
+  assert.equal(loaded.files[slot].name, 'B.tsv', `${named}: File card`);
+  const { session } = await prepareGallerySessionForPublication(source);
+  const published = projectCanonicalSessionRequest({
+    renderRequest: session.renderRequest, resources: session.resources, webFiles: session.webFiles
+  });
+  assert.equal(published.requestTableFiles[slot].name, stored || own, `${named}: published`);
+};
+
 // A Session the CLI writes publishes as the Gallery entry of its command: a
 // Circular request of one record is the single drawing the command saves
 // (OV-3297) with its one output (OV-267), the resolved
@@ -761,6 +825,12 @@ assert.rejects(
     const { features } = session.modes[mode];
     assert.equal(features.featureVisibilityManualRules.length, await rows('--feature_visibility_table'), id);
     assert.equal(features.labelOverrideRows.length, await rows('--label_table'), id);
+    assertCliTablesNamedByFile(source, session, args, id);
+    if (id === 'linear_tables') {
+      await assertPendingCardNamesFileCardOnly(source, id, 'qualifier_priority', 'A.tsv');
+      await assertPendingCardNamesFileCardOnly(source, id, 'qualifier_priority', null, 'qualifier-priority-table.tsv');
+      await assertPendingCardNamesFileCardOnly(source, id, 't_color', null, 'colors-color-table.tsv');
+    }
     if (mode === 'circular') {
       assert.deepEqual([source.renderRequest.grouping, session.renderRequest.grouping], ['single', 'single'], id);
       assert.equal(session.renderRequest.output.interactiveMetadataPolicy,
@@ -818,6 +888,19 @@ assert.rejects(
   });
   await assert.rejects(recolored.prepareGallerySessionForPublication(await loadSessionFile(stated)),
     /depthTracks\[0\]\.color/);
+}
+
+// A Session the v0.14.5 CLI wrote (Session 50, request schema 9) stores no name for its tables. Published from its
+// file by the publication bridge itself, it names them by the user's files, as v0.14.5's Web did: the bridge's
+// Python reads a Session 46-50 with the names Web Load stores (`_read_session_file`).
+{
+  const { cases } = JSON.parse(await readFile('tests/fixtures/cli_session_cross_surface/cases.json', 'utf8'));
+  const fixture = 'tests/fixtures/sessions/cli-linear-tables.v50-cli0145.gbdraw-session.json.gz';
+  assert.equal((await loadReleasedSession(path.basename(fixture))).webFiles.resourceOriginalNames, undefined);
+  const output = path.join(await makeTempDir('gbdraw-gallery-v50-'), 'published.gbdraw');
+  execFileSync(process.execPath, ['tools/publish_gallery_session.mjs', 'prepare', fixture, output], { stdio: 'pipe' });
+  const published = await loadSessionFile(output);
+  assertCliTablesNamedByFile(null, published, cases.find((entry) => entry.id === 'linear_tables').args, 'v0.14.5 CLI');
 }
 
 // A CLI Session's wrap length publishes in the Web's request and the drawing's

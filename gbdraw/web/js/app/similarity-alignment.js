@@ -12,12 +12,12 @@ import { errorText } from '../utils/error-text.js';
 /** @import { Wording } from '../utils/i18n.js' */
 /** @import { DrawnFeatureIdsOf } from './legend-layout/composition-actions.js' */
 import { msg, numberText, t, tm, tn } from '../utils/i18n.js';
-import { plainTextLinearRecordLabel } from '../services/linear-comparisons.js';
-import { linearRecordNames } from '../services/linear-sources.js';
+import { recordNameLabel } from '../services/linear-sources.js';
 import { recordTranslationsFor } from '../services/linear-record-layout.js';
 import { canonicalRecordReverseComplement, cropFormReverseComplement, linearCardCropForm } from '../services/record-display-model.js';
-/** @import { LinearSeq, WebState } from '../state.js' */
+/** @import { LinearSeq, RecordKeyName, WebState } from '../state.js' */
 /** @import { DrawingId } from '../services/drawing-view.js' */
+/** @import { GenerationPayload } from '../services/diagram-generation.js' */
 /**
  * The ports through which the drawer, the preview binder, the result watchers, the drawing switch and the drawing list
  * reach the Similarity alignment owner and its review (R13); the root assigns them from this owner.
@@ -48,6 +48,7 @@ import { cloneJsonData as cloneJson } from '../services/json-clone.js';
 import { SIMILARITY_ALIGNMENT_PLAN_SCHEMA } from '../contracts/schema.generated.js';
 import { ownEntry } from '../utils/own-entry.js';
 import { catalogNameIndex } from '../services/feature-catalog.js';
+import { committedResourceReadNameMap } from '../services/loaded-resource-names.js';
 
 /**
  * @import { FeatureCatalog } from '../services/feature-catalog.js'
@@ -153,6 +154,12 @@ const { computed, ref, watch } = window.Vue;
  * }} AlignmentHelperProjection The committed request a helper call places every candidate on (Python's
  *   `AlignmentHelperProjection`): `orientations` are the directions the projection geometry is drawn after (null:
  *   every record flipped); `geometry: false` asks for the decisions only, and the reply's projection is null.
+ * @typedef {{
+ *   request: AlignmentHelperRequest, projection: AlignmentHelperProjection,
+ *   resources: GenerationPayload['resources'], resourceNames: Readonly<Record<string, string>>
+ * }} AlignmentHelperPayload What a helper call sends: the request, its projection, and the resources of the
+ *   baseline's canonical Session the page stages, each read by the name `resourceNames` gives
+ *   (`committedResourceReadNameMap`).
  */
 
 /** @type {Set<string | null>} */
@@ -364,44 +371,21 @@ const featureView = (anchor, displayFacts, fallback = '') => {
   return { feature, ids: feature.ids.join(' · ') };
 };
 
-// Presentation label or definition plus accession; the display position is
-// appended only to tell otherwise identical records apart. The position stays a number,
-// worded by `alignmentRecordName` where the name shows (OV-3676).
+// Each record as every panel names it, without a window (state.js `featureRecordKeyNames`, OV-4490), with the ID of
+// the record it draws beside the name as this panel's short name, where the name holds none. The display position is
+// appended only to tell otherwise identical records apart. The position stays a number, worded by
+// `alignmentRecordName` where the name shows (OV-3676).
 /**
- * @param {{
- *   recordKeys: string[],
- *   request?: Record<string, any> | null,
- *   linearSeqs?: readonly LinearSeq[],
- *   catalog?: FeatureCatalog | null
- * }} options
+ * @param {readonly string[]} recordKeys
+ * @param {ReadonlyMap<string, RecordKeyName>} keyNames
  * @returns {Map<string, RecordNameEntry>}
  */
-const recordNames = ({ recordKeys, request = null, linearSeqs = [], catalog = null }) => {
-  const { rowsByRecord } = catalogNameIndex(catalog);
-  // A record's accession: the first of its catalog features that names one.
-  /** @param {string} recordKey */
-  const catalogAccession = (recordKey) => {
-    for (const feature of rowsByRecord.get(recordKey) || []) {
-      const id = displayText(feature?.record_id, feature?.recordId);
-      if (id) return id;
-    }
-    return '';
-  };
-  // A record without its own Definition takes its File's (OV-436). The accession and
-  // the label stay this panel's own: the accession is always added and is the short name.
-  const fileNames = linearRecordNames(Array.isArray(linearSeqs) ? linearSeqs : []);
+const recordNames = (recordKeys, keyNames) => {
   const parts = recordKeys.map((recordKey) => {
-    const record = request?.records?.find((/** @type {{ recordKey?: unknown, presentation?: { label?: unknown } | null } | null} */ entry) => entry?.recordKey === recordKey);
-    const sequence = (Array.isArray(linearSeqs) ? linearSeqs : [])
-      .find((entry) => String(entry?.uid || '') === recordKey);
-    const definition = displayText(record?.presentation?.label, fileNames.get(recordKey)?.definition);
-    const name = definition ? plainTextLinearRecordLabel(definition) : '';
-    // The catalog is read only for a record whose File names no accession.
-    const accession = displayText(sequence?.accession) || catalogAccession(recordKey);
-    const fileName = displayText(sequence?.gb?.name, sequence?.gff?.name);
-    const label = [...new Set([name, accession].filter(Boolean))].join(' · ')
-      || (fileName ? plainTextLinearRecordLabel(fileName) : '');
-    return { label, name: name || accession || label, accession: name && accession !== name ? accession : '' };
+    const { name, detail, recordId } = keyNames.get(recordKey) ?? { name: '', detail: '', recordId: '' };
+    const accession = detail || (recordId === name ? '' : recordId);
+    const label = recordNameLabel(name, accession);
+    return { label, name: name || label, accession: name ? accession : '' };
   });
   /** @type {Map<string, number>} */
   const counts = new Map();
@@ -533,10 +517,10 @@ const baseReverseComplement = canonicalRecordReverseComplement;
  * @param {{
  *   linearSeqs?: LinearSeq[],
  *   catalog?: FeatureCatalog | null,
- *   request?: Record<string, any> | null
+ *   keyNames?: ReadonlyMap<string, RecordKeyName>
  * }} [options]
  */
-const inspectActivePlan = (plan, { linearSeqs = [], catalog = null, request = null } = {}) => {
+const inspectActivePlan = (plan, { linearSeqs = [], catalog = null, keyNames = new Map() } = {}) => {
   if (!plan || plan.schema !== SIMILARITY_ALIGNMENT_PLAN_SCHEMA || !Array.isArray(plan.records)) return null;
   const records = new Map(
     (Array.isArray(linearSeqs) ? linearSeqs : [])
@@ -544,8 +528,7 @@ const inspectActivePlan = (plan, { linearSeqs = [], catalog = null, request = nu
   );
   const factsOf = catalogNameIndex(catalog).featureOf;
   const nameOf = (/** @type {{ recordKey?: string, biologicalFeatureId?: string }} */ anchor) => alignmentFeatureName(featureNameParts(anchor, factsOf(anchor) || {}));
-  const names = recordNames({ recordKeys: plan.records.map(({ recordKey }) => recordKey),
-    request, linearSeqs, catalog });
+  const names = recordNames(plan.records.map(({ recordKey }) => recordKey), keyNames);
   const reference = nameOf(plan.reference);
   const referenceRecord = names.get(plan.reference.recordKey);
   return deepFreeze({
@@ -932,6 +915,14 @@ export const projectSimilarityAlignmentDirections = ({ resolution, intent, expec
  * @returns {AlignmentHelperProjection}
  */
 const decisionsOnlyProjection = (canonicalRequest) => ({ canonicalRequest, orientations: null, geometry: false });
+/**
+ * The resources of a baseline's canonical Session the resolver's Worker stages, with the name each is read by.
+ * @param {AlignmentBaseline['canonical']} canonical
+ */
+const stagedResourcesOf = (canonical) => ({
+  resources: canonical.resources,
+  resourceNames: committedResourceReadNameMap({ webFiles: canonical.webFiles, resources: canonical.resources })
+});
 
 /**
  * The fields of a helper reply.
@@ -1225,7 +1216,7 @@ const replacementTranslations = (state, recordKeys) => recordTranslationsFor(
  * types; the shapes of requests and helper payloads belong to their owners
  * (the committed request to Python, R7) and stay `Record<string, any>`.
  * @typedef {object} SimilarityAlignmentActionsOptions
- * @property {Pick<WebState, 'activeDrawing' | 'activeDrawingId' | 'featureCatalog' | 'linearRecordTranslations' | 'mode'
+ * @property {Pick<WebState, 'activeDrawing' | 'activeDrawingId' | 'featureCatalog' | 'featureRecordKeyNames' | 'linearRecordTranslations' | 'mode'
  *   | 'selectedOrthogroupId' | 'similarityAlignmentPlan' | 'similarityAlignmentResetReceipt'
  *   | 'sessionOperationAvailability'>} state
  *   the Web state members the alignment actions read and write: the shown drawing's alignment
@@ -1244,7 +1235,7 @@ const replacementTranslations = (state, recordKeys) => recordTranslationsFor(
  * @property {(args: Record<string, any>) => Record<string, any>} projectCommittedAlignment
  * @property {(run: AlignmentCandidateRun) => Promise<Record<string, any>>} runRecordAlignment
  * @property {(() => void) | null} [cancelRunAnalysis]
- * @property {(operation: string, payload: Record<string, any>) => Promise<Record<string, any>>} runHelperOperation
+ * @property {(operation: string, payload: AlignmentHelperPayload) => Promise<Record<string, any>>} runHelperOperation
  * @property {string} resolveOperation
  * @property {(() => SVGSVGElement | null) | null} [getCurrentSvg]
  * @property {((anchor: Record<string, any>) => any) | null} [previewCandidate]
@@ -1820,7 +1811,7 @@ export const createSimilarityAlignmentActions = ({
         projection: { canonicalRequest: /** @type {AlignmentBaseline} */ (activeBaseline).request,
           orientations: Object.fromEntries(
             request.records.map(record => [record.recordKey, baseReverseComplement(record)])) },
-        resources: /** @type {AlignmentBaseline} */ (activeBaseline).canonical.resources });
+        ...stagedResourcesOf(/** @type {AlignmentBaseline} */ (activeBaseline).canonical) });
       if (expectedActionId !== actionId) return { status: 'stale' };
       response = validateSimilarityAlignmentResolution(helper?.result, request);
       if (!artifactIsCurrent()) return rejectStaleDraft();
@@ -1872,7 +1863,7 @@ export const createSimilarityAlignmentActions = ({
         request: activeBaseline.request,
         choices: []
       });
-      setReviewNames(request, members, activeBaseline.request);
+      setReviewNames(request, members);
       activeRequest = request;
       artifactStamp = captureArtifact(request.groupId);
       // Awaited, so a failure of the automatic Apply reaches the catch below (OV-3849).
@@ -1937,7 +1928,7 @@ export const createSimilarityAlignmentActions = ({
       // An open draft (`activeRequest`, checked above) always has its baseline (see `applyPlan`).
       const helper = await runHelperOperation(resolveOperation, { request,
         projection: { canonicalRequest: /** @type {AlignmentBaseline} */ (activeBaseline).request, orientations },
-        resources: /** @type {AlignmentBaseline} */ (activeBaseline).canonical.resources });
+        ...stagedResourcesOf(/** @type {AlignmentBaseline} */ (activeBaseline).canonical) });
       if (expectedActionId !== actionId) return { status: 'stale' };
       const response = validateSimilarityAlignmentResolution(helper?.result, request);
       if (!artifactIsCurrent()) return rejectStaleDraft();
@@ -2001,8 +1992,8 @@ export const createSimilarityAlignmentActions = ({
     const request = currentRequest();
     const catalog = state.featureCatalog.value;
     return {
-      records: recordNames({ recordKeys: (request?.records || []).map((/** @type {CommittedRecord} */ { recordKey }) => recordKey),
-        request, linearSeqs: shownLinearCards(), catalog }),
+      records: recordNames((request?.records || []).map((/** @type {CommittedRecord} */ { recordKey }) => recordKey),
+        state.featureRecordKeyNames.value),
       factsOf: catalogNameIndex(catalog).featureOf
     };
   });
@@ -2079,7 +2070,7 @@ export const createSimilarityAlignmentActions = ({
   const activePlanInspector = computed(() => {
     try {
       return inspectActivePlan(state.similarityAlignmentPlan.value, { linearSeqs: shownLinearCards(),
-        catalog: state.featureCatalog.value, request: currentRequest() });
+        catalog: state.featureCatalog.value, keyNames: state.featureRecordKeyNames.value });
     } catch (_error) {
       return null;
     }
@@ -2116,7 +2107,7 @@ export const createSimilarityAlignmentActions = ({
           reference:plan.reference, request:current.request, choices:planChoices(plan)});
         const vector = Object.fromEntries(orientations.map(direction => [direction.recordKey,direction.reverseComplement]));
         const helper = await runHelperOperation(resolveOperation, {request,
-          projection:{canonicalRequest:current.request,orientations:vector},resources:current.canonical.resources});
+          projection:{canonicalRequest:current.request,orientations:vector},...stagedResourcesOf(current.canonical)});
         if (expectedActionId !== actionId) return {status:'stale'};
         translations = restoredAxisTranslations({ translations, vector,
           projection: validateSimilarityAlignmentResolution(helper?.result,request).projection });
@@ -2145,14 +2136,12 @@ export const createSimilarityAlignmentActions = ({
   /**
    * @param {AlignmentHelperRequest} request
    * @param {OrthogroupMemberFacts[]} members
-   * @param {CommittedAlignmentRequest} canonicalRequest
    */
-  const setReviewNames = (request, members, canonicalRequest) => {
+  const setReviewNames = (request, members) => {
     displayFacts = new Map(members.flatMap((member) => {
       try { return [[anchorKey(anchorFromSource(member, 'Alignment member')), member]]; } catch (_error) { return []; }
     }));
-    recordLabels = recordNames({ recordKeys: request.records.map(({ recordKey }) => recordKey),
-      request: canonicalRequest, linearSeqs: shownLinearCards(), catalog: state.featureCatalog.value });
+    recordLabels = recordNames(request.records.map(({ recordKey }) => recordKey), state.featureRecordKeyNames.value);
   };
 
   // The shown drawing's plan has a stale reference: its own review ends, another drawing's stays.
@@ -2201,7 +2190,7 @@ export const createSimilarityAlignmentActions = ({
       publishNotice(() => t('Finish or cancel the alignment review in {name}, then Generate this drawing again.', { name }));
       return { status: 'blocked', reason: 'stale-target' };
     }
-    setReviewNames(request, members, currentRequest());
+    setReviewNames(request, members);
     const repairRequest = deepFreeze({
       ...cloneJson(request),
       choices: planChoices(plan, staleRecordKeys)
@@ -2210,7 +2199,7 @@ export const createSimilarityAlignmentActions = ({
     activeBaseline = repairBaseline(baseline);
     try {
       const helper = await runHelperOperation(resolveOperation, { request: repairRequest,
-        projection:{canonicalRequest:activeBaseline.request, orientations:null}, resources:activeBaseline.canonical.resources });
+        projection:{canonicalRequest:activeBaseline.request, orientations:null}, ...stagedResourcesOf(activeBaseline.canonical) });
       if (expectedActionId !== actionId) return { status: 'stale' };
       response = validateSimilarityAlignmentResolution(helper?.result, repairRequest);
     } catch (cause) {
@@ -2274,7 +2263,7 @@ export const createSimilarityAlignmentActions = ({
       // reads no placement off the shown Result (one an older gbdraw drew has no record keys to read it by).
       const committed = baseline({ materializePlan: true, fromResult: false });
       const helper = await runHelperOperation(resolveOperation, { request,
-        projection: decisionsOnlyProjection(committed.request), resources: committed.canonical.resources });
+        projection: decisionsOnlyProjection(committed.request), ...stagedResourcesOf(committed.canonical) });
       if (expectedActionId !== actionId) return { status: 'stale' };
       validateSimilarityAlignmentCheck(helper?.result, request);
     } catch (_cause) {

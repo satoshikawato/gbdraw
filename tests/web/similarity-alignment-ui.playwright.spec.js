@@ -2062,7 +2062,7 @@ test('Gallery explicit directions own receipts, Reset scopes, fresh Load and rib
   // A receipt that no longer binds the request is dropped with a row before
   // anything changes (receipt 〔確認〕, BA-D25); Cancel keeps the restored receipt.
   const pendingCorrupt=evaluateWithRetainedPromise(freshPage,async raw=>window.__GBDRAW_APP__.importSession({target:{files:[new File([Uint8Array.from(atob(raw),c=>c.charCodeAt(0))],'corrupted.gbdraw')],value:'selected'}}),(await sessionBytesOf(corrupt)).toString('base64'));
-  await answerLoadRepairs(freshPage,[`Session file: the field drawings[${corrupt.drawings.indexOf(shownSavedDrawing(corrupt))}].editorState.alignmentResetReceipt could not be read and was left out.`],'cancel');
+  await answerLoadRepairs(freshPage,['Session file: 1 field could not be read and was left out.'],'cancel',{details:[`drawings[${corrupt.drawings.indexOf(shownSavedDrawing(corrupt))}].editorState.alignmentResetReceipt`]});
   expect((await pendingCorrupt).status).toBe('canceled');expect((await recordState(freshPage)).receipt).toEqual(saved.receipt);
   // Re-render the restored Session and compare the complete SVG tree.
   const regenerated = await evaluateWithRetainedPromise(freshPage, () => window.__GBDRAW_APP__.runAnalysis());
@@ -2260,8 +2260,16 @@ test('minority reference, source strands and Reset scopes have truthful accessib
   // UX-A01: the targets and their disclosure appear with the directions scope only.
   await expect(reset.getByRole('list', { name: 'Alignment direction restoration targets' })).toHaveCount(0);
   await expect(resetPositions).toBeVisible();
-  await positions.focus(); await page.keyboard.press('ArrowDown');
-  await expect(combined).toBeChecked(); await expect(positions).not.toBeChecked();
+  // The radio names each listed record's shown name, which may end with an ellipsis, so keyboard focus on the radio
+  // shows the name whole (OV-4016). The arrow key focuses the radio before its change renders the list, so the
+  // tooltip reads the description it gains then. A narrow name cell stands in for a long record name.
+  const narrowName = await page.addStyleTag({ content: '[data-similarity-alignment-reset-dialog] li > strong { max-width: 1.5ch }' });
+  await page.keyboard.press('Tab'); await expect(positions).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(combined).toBeChecked(); await expect(positions).not.toBeChecked(); await expect(combined).toBeFocused();
+  await expect(combined).toHaveAccessibleDescription(/^ref/);
+  await expect(page.locator('.ui-tooltip')).toHaveText('ref:');
+  await narrowName.evaluate(e => e.remove());
   await expect(reset.getByRole('list', { name: 'Alignment direction restoration targets' })).toContainText('ref');
   await expect(reset.getByRole('list')).toContainText('reverse → forward');
   await expect(reset).toContainText('Direction changes you made after Align on these records are replaced.');

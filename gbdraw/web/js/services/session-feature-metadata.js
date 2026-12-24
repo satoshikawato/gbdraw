@@ -1,6 +1,6 @@
 // @ts-check
 import { ANNOTATION_WARNING_CODES, ANNOTATION_WARNING_FIELDS } from '../contracts/schema.generated.js';
-/** @import { FeatureCatalogItem, FeatureCatalogRow } from './feature-catalog.js' */
+/** @import { CatalogBiologicalFeatureRow, FeatureCatalogItem } from './feature-catalog.js' */
 /** @import { SessionAnnotationWarning } from '../contracts/session.generated.js' */
 
 /**
@@ -195,7 +195,7 @@ export const collectRenderedFeatureIdentitiesFromCatalogItem = (item) => {
       (recordKey, recordIndex) => /** @type {[string, number]} */ ([String(recordKey || '').trim(), recordIndex])
     )
   );
-  /** @type {Map<string, FeatureCatalogRow>} */
+  /** @type {Map<string, CatalogBiologicalFeatureRow>} */
   const biologicalByKey = new Map();
   (Array.isArray(item?.biologicalFeatures) ? item.biologicalFeatures : []).forEach(
     (feature) => {
@@ -207,7 +207,7 @@ export const collectRenderedFeatureIdentitiesFromCatalogItem = (item) => {
   (Array.isArray(item?.features) ? item.features : []).forEach((feature) => {
     const recordKey = String(feature?.recordKey || '').trim();
     const featureId = String(feature?.biologicalFeatureId || '').trim();
-    /** @type {FeatureCatalogRow} */
+    /** @type {Partial<CatalogBiologicalFeatureRow>} */
     const biological = biologicalByKey.get(`${recordKey}\u0000${featureId}`) || {};
     const renderedId = String(feature?.svgId || '').trim();
     addRenderedIdentity(collection, {

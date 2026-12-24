@@ -1565,10 +1565,11 @@ def _catalog_entry(request: DiagramRequest, record_key: str, locus_tag: str) -> 
     return next(entry for entry in item.source_feature_catalog if entry.biological_feature_id == identity)
 
 
-def _colored_canvas(rules_file: Path | None = None) -> CircularDiagramRequest:
+def _colored_canvas(rules_file: Path | None = None, hash_key: str = "hash") -> CircularDiagramRequest:
     """The canvas with a color of its own on three features of TESTB and a rule for every CDS: two features inside
     1..1000 (one by its instance, one by an older row naming its stable hash), one outside. With ``rules_file``
-    the rules are a file, as the Web sends its rule list."""
+    the rules are a file, as the Web sends its rule list; ``hash_key`` is the key of the rows naming a feature, as
+    the user wrote it."""
     from pandas import DataFrame
 
     from gbdraw.api import ColorOptions
@@ -1578,9 +1579,9 @@ def _colored_canvas(rules_file: Path | None = None) -> CircularDiagramRequest:
     first, second, outside = (_catalog_entry(plain, "pair:2", tag) for tag in ("TESTB_0001", "TESTB_0002", "TESTB_0005"))
     rows = [
         ("CDS", "product", ".*", "#999999", "every CDS"),
-        ("CDS", "hash", exact_value_pattern(feature_instance(first.biological_feature_id, "pair:2")), "#ff0000", "mine"),
-        ("CDS", "hash", str(second.stable_feature_id), "#00ff00", "older"),
-        ("CDS", "hash", exact_value_pattern(feature_instance(outside.biological_feature_id, "pair:2")), "#0000ff", ""),
+        ("CDS", hash_key, exact_value_pattern(feature_instance(first.biological_feature_id, "pair:2")), "#ff0000", "mine"),
+        ("CDS", hash_key, str(second.stable_feature_id), "#00ff00", "older"),
+        ("CDS", hash_key, exact_value_pattern(feature_instance(outside.biological_feature_id, "pair:2")), "#0000ff", ""),
     ]
     if rules_file is not None:
         rules_file.write_text("".join("\t".join(row) + "\n" for row in rows), encoding="utf-8")
@@ -1634,6 +1635,19 @@ def test_a_paste_brings_the_colors_of_the_features_inside_its_regions() -> None:
     assert only.request.options.colors == target.options.colors
     elsewhere = paste_region_request(_colored_canvas(), [RegionSelection("pair:2", 3000, 3500)], target)
     assert elsewhere.request.options.colors == target.options.colors
+
+
+@pytest.mark.parametrize("hash_key", ["Hash", " HASH "])
+def test_a_paste_brings_the_colors_of_rows_whose_key_is_written_in_another_letter_case(hash_key: str) -> None:
+    from gbdraw.api.region_drawing import paste_region_request
+
+    pasted = paste_region_request(
+        _colored_canvas(hash_key=hash_key), [RegionSelection("pair:2", 1, 1000)], _linear_target()
+    )
+    table = pasted.request.options.colors.color_table
+    assert table[["qualifier_key", "color", "caption"]].values.tolist() == [
+        ["hash", "#ff0000", "mine"], ["hash", "#00ff00", "older"]
+    ]
 
 
 def _blast_pair() -> LinearDiagramRequest:

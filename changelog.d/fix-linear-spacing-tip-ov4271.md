@@ -1,0 +1,1 @@
+- Fixed: The help text of the Linear features track's spacing no longer calls the automatic spacing record-specific; it is the configured spacing, as for the other tracks.

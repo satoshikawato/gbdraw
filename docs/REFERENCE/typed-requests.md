@@ -105,7 +105,23 @@ example](python-api.md#typed-linear-similarity-group-alignment) and the
 
 One `DepthTrackInput` represents one logical series. `source` accepts a path or `DataFrame` shared by all displayed records, or one path, `DataFrame`, or `None` per record. Linear entries may set `height`.
 
-The legacy `depth_table`, `depth_file`, `depth_tables`, `depth_files`, and `depth_track_*` inputs remain compatibility inputs. Do not combine them with `depth_tracks`; normalization rejects mixed forms. Current request and session writers serialize an accepted form as `depthTracks`.
+Its other fields say how the series is read and drawn. Each default draws as a depth track drew before the field existed, and a request writes a field only when it differs from its default:
+
+| Field | Values | Default |
+|---|---|---|
+| `format` | `"auto"`, `"samtools"`, `"bedgraph"`, `"bed"`, `"position_value"` ([depth file formats](input-formats-and-tsv-schemas.md#comparison-and-numeric-tables)) | `"auto"` |
+| `agg` | `"mean"`, `"max"`, `"sum"`: the value of each window | `"mean"` |
+| `style` | `"area"` (filled between the baseline and the value) or `"line"` (the value line only, at the Depth stroke width, 1 px when that is 0) | `"area"` |
+| `negative_color` | a color for the part below the baseline | `None`: the track color |
+| `baseline` | `"auto"` (0 when the range holds 0, else its lower end), `"mean"` (the series mean), or a number | `"auto"` |
+| `min_value`, `max_value` | a number, or `"auto"` for the series' own smallest or largest value | `None`: the global `depth_min` and `depth_max` |
+| `unit` | the text after the axis numbers; `""` for none | `"x"` |
+
+`DepthTrackInput` refuses a value outside these, a `min_value` above `max_value`, and, on a log-scaled track, a negative range. `gbdraw.DepthTrackOptions` takes the same fields.
+
+Under `format="auto"` a file named `.bed` or `.bed.gz` reads as BED. `format` holds the format you state; the track's `read_format` property gives the format its files are read in (the stated one, or under `"auto"` the one their names give). When `source` holds copies of the files under other names, pass `file_names`, a mapping from each copy's path to the name its file was given as (it is not a field of the request): the name rule reads those names instead of the copies' names, and a path the mapping leaves out is read by its own name. The request decoder does this for the copies a Session replay or the web app reads. The track keeps these names by path: a copy made with `dataclasses.replace` that keeps its paths (a region drawing, a paste) reads its files the same way, while a new path given as `source` is read by its own name, as in a track made from that path. Saving the request writes the stated `format` and stores each file under the name it was read by, so the saved Session reads it the same way, and a copy of the replayed track given a new file reads that file by its own name.
+
+The legacy `depth_table`, `depth_file`, `depth_tables`, `depth_files`, and `depth_track_*` inputs remain compatibility inputs. Do not combine them with `depth_tracks`; normalization rejects mixed forms. Each is drawn as the `DepthTrackInput` values that request and session writers save it as (`depthTracks`), so a file named `.bed` reads as BED under the auto format whether the request is drawn directly or from its saved Session.
 
 ## Current analysis artifacts
 

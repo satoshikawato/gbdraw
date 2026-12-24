@@ -24,8 +24,11 @@ from gbdraw.exceptions import LabelLeadersCrossWarning, LabelsDoNotFitError
 from gbdraw.labels.linear import (
     FeatureLabelRow,
     FeatureLabelRows,
+    LabelRoomRequest,
     RecordRegionLabels,
+    RegionLabelConflict,
     check_linear_label_fit,
+    draws_refused_figure,
     keeps_feature_label_rows,
     linear_label_fit,
 )
@@ -564,12 +567,10 @@ def test_one_budget_covers_the_switches_then_the_font_scan(monkeypatch: pytest.M
     assert row is not None and row.values == {path: 12.0 for path in FONT_SIZE_PATHS}
 
 
-def test_the_first_verification_starts_while_any_time_is_left_and_the_next_waits_for_its_measure(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_first_verification_starts_while_any_time_is_left(monkeypatch: pytest.MonkeyPatch) -> None:
     """OV-2527: no estimate before a verification is measured, so the first starts with 1 s left, even if it then
-    takes 5 s (a row passes its bound by at most one verification); the next would end after the deadline and does
-    not start."""
+    takes 5 s (a row passes its bound by at most one verification). The wait of a later verification of the same
+    search for that measure is pinned by the test below."""
 
     clock = [0.0]
     monkeypatch.setattr(circular_fit_module.time, "monotonic", lambda: clock[0])
@@ -583,8 +584,32 @@ def test_the_first_verification_starts_while_any_time_is_left_and_the_next_waits
     clock[0] = 29.0
 
     assert search.row("labels_out", deadline=30.0).status == "not_found"
-    assert search.row("radial", deadline=30.0).status == "not_computed"
     assert calls == [{SCOPE_PATH: "outer"}]
+
+
+def test_a_long_verification_bounds_the_rest_of_its_call_and_not_a_later_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    """OV-4474: within one search, the next verification starts only if one as long as the last ends before the
+    deadline (the CLI's bound is unchanged); a later call with a deadline of its own starts its first value while any
+    of its time is left, however long the last verification took."""
+
+    clock = [0.0]
+    monkeypatch.setattr(circular_fit_module.time, "monotonic", lambda: clock[0])
+    verify, calls = _assembly(_p1_inner)
+
+    def slow(values: Mapping[str, object]) -> LabelFitVerification:
+        clock[0] += 20.0
+        return verify(values)
+
+    search = CircularLabelFitSearch([_inner_layout()], slow, offer_notice_rows=True)
+
+    # One call: labels_out takes 20 s of 30 s; radial (20 s more) would end after the deadline and does not start.
+    rows = {row.kind: row.status for row in search.rows(deadline=30.0)}
+    assert calls == [{SCOPE_PATH: "outer"}]
+    assert rows["labels_out"] == "not_found" and rows["radial"] == "not_computed"
+
+    # A later call with 10 s left of its own deadline starts radial, though the last verification took 20 s.
+    assert search.row("radial", deadline=clock[0] + 10.0).status == "not_found"
+    assert calls == [{SCOPE_PATH: "outer"}, {PLACEMENT_PATH: "radial"}]
 
 
 def test_the_outer_error_path_computes_every_row_past_the_budget(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1327,12 +1352,81 @@ def test_feature_label_rows_are_kept_only_when_the_region_label_that_asked_for_t
     """LP-D77, LP-D82 RGN-YIELD-ROW: region label 0 asks for a new row; a second figure that clears
     region label 1 instead, with the same total, is not kept. One that clears label 0 is."""
 
-    rows = FeatureLabelRows((FeatureLabelRow(0, 3, 4),), overlaps=1, region_labels=((0, 0),))
-    before = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 2, conflicted=(0, 1))], rows)
-    still_asking = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicted=(0,))])
-    cleared = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicted=(1,))])
+    rows = FeatureLabelRows((), (LabelRoomRequest((0, 0), 1, (FeatureLabelRow(0, 3, 4),)),))
+    before = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 2, conflicts=(RegionLabelConflict((0, 0), frozenset(), frozenset()), RegionLabelConflict((0, 1), frozenset(), frozenset())))], rows)
+    still_asking = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicts=(RegionLabelConflict((0, 0), frozenset(), frozenset()),))])
+    cleared = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicts=(RegionLabelConflict((0, 1), frozenset(), frozenset()),))])
     assert not keeps_feature_label_rows(before, still_asking)
     assert keeps_feature_label_rows(before, cleared)
+
+
+def test_a_refused_figure_leaves_out_at_most_one_label_per_conflict() -> None:
+    """A region label in conflict names the region labels and feature labels it meets. At most one request is left
+    out for each conflict: the label's own; for a label that requested nothing, the last placed of the requests of the
+    region labels it meets and of those that moved a feature label it meets, so the requests placed before it are
+    proposed again. Other requests are kept: none is named for a region label met that requested nothing or a
+    feature label met that no request moved."""
+
+    from gbdraw.annotations.layout import RegionLabelShift
+
+    def shift(record_index: int) -> RegionLabelShift:
+        return RegionLabelShift("regions", record_index, "a", -12.0)
+
+    rows = FeatureLabelRows(
+        (),
+        (
+            LabelRoomRequest((0, 0), 1, (FeatureLabelRow(0, 3, 4),)),
+            LabelRoomRequest((0, 1), 1, shift=shift(0)),
+            LabelRoomRequest((0, 2), 1, shift=shift(0)),
+            LabelRoomRequest((1, 0), 1, shift=shift(1)),
+            LabelRoomRequest((1, 1), 1, (FeatureLabelRow(1, 5, 2),)),
+        ),
+    )
+    conflicts = (
+        # Requested nothing: of the feature label row and the shift that put letters over it, the shift, placed
+        # last, is left out.
+        RegionLabelConflict((0, 4), frozenset({(0, 1)}), frozenset({(0, 3)})),
+        # Requested a shift: its own request is left out, not that of the moved label it meets.
+        RegionLabelConflict((1, 0), frozenset({(0, 2)}), frozenset()),
+        # Requested nothing; it meets a region label whose request moved only feature labels, which may draw that
+        # label backed where it was not: that request is left out.
+        RegionLabelConflict((1, 2), frozenset({(1, 1)}), frozenset()),
+        # Requested nothing; it meets a region label that requested nothing and a feature label no request moved.
+        RegionLabelConflict((1, 3), frozenset({(0, 4)}), frozenset({(0, 5)})),
+    )
+
+    assert rows.left_out_by(conflicts) == {(0, 1), (1, 0), (1, 1)}
+    assert rows.left_out_by(()) == frozenset()
+
+
+_FIRST = LabelFit(1, 1, definition_overlaps=1, region_overlaps=5)
+
+
+@pytest.mark.parametrize(
+    ("drawn", "refused", "draws"),
+    [
+        # Fewer region label overlaps and no other count larger than the first figure's: drawn.
+        (_FIRST, LabelFit(1, 1, definition_overlaps=1, region_overlaps=1), True),
+        # Fewer region label overlaps, but one more label overlap, crossing or definition line overlap: not drawn.
+        (_FIRST, LabelFit(2, 1, definition_overlaps=1, region_overlaps=1), False),
+        (_FIRST, LabelFit(1, 2, definition_overlaps=1, region_overlaps=1), False),
+        (_FIRST, LabelFit(1, 1, definition_overlaps=2, region_overlaps=1), False),
+        # The other counts are the first figure's to keep, not those of a refused figure drawn so far.
+        (LabelFit(0, 0, region_overlaps=3), LabelFit(1, 1, definition_overlaps=1, region_overlaps=2), True),
+        # Equal region label overlaps: the earlier figure stays drawn, the first or a refused one.
+        (_FIRST, LabelFit(1, 1, definition_overlaps=1, region_overlaps=5), False),
+        (LabelFit(1, 1, definition_overlaps=1, region_overlaps=2), LabelFit(0, 0, region_overlaps=2), False),
+    ],
+)
+def test_a_refused_linear_figure_is_drawn_only_with_fewer_region_label_overlaps_and_no_other_count_larger(
+    drawn: LabelFit, refused: LabelFit, draws: bool
+) -> None:
+    """When no try is kept, a refused figure replaces the figure drawn so far (the first, or a refused one before
+    it) only when it has fewer region label overlaps than that figure and no count the keep rule checks (label
+    overlaps, leader line crossings, label overlaps with the definition line) larger than the first figure's; on a
+    tie the earlier figure stays."""
+
+    assert draws_refused_figure(_FIRST, drawn, refused) is draws
 
 
 def test_overlapping_feature_labels_stop_and_name_the_region_count_too() -> None:

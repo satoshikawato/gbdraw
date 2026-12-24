@@ -162,9 +162,11 @@ Session 51 also adds two keys to each record of a drawing's `runMetadata.trackSl
 row each with `xStartPx`, `xEndPx`, `yPx`, `bandTopPx`, `bandBottomPx`, `displayStart`, `displayEnd`) and which
 source base each drawn base shows (`source`: `anchorBase`, `recordBase`, `step`, `sourceLength`, `drawnLength`, and
 `isCircular`, whether a selected span may cross the record's origin: the record is circular and has no region
-applied, the annotation resolver's rule).
-Python writes them (`gbdraw/render/track_slot_metadata.py`); the Web app's Select region reads them
-(`services/region-axis.js`). The Session shape keeps each geometry record opaque (`Record<string, unknown>`), so
+applied, the annotation resolver's rule). A Circular `axis` may also hold `originJoins`, the sorted stable feature
+IDs of the features the record's drawing draws as one block over its origin, written only when there is one (OV-3865).
+Python writes them (`gbdraw/render/track_slot_metadata.py`); the Web app's Select region and its range selection
+read them (`services/region-axis.js`). A saved Result without `originJoins` orders a range selection by the written
+parts until the next Generate. The Session shape keeps each geometry record opaque (`Record<string, unknown>`), so
 the version does not change. A saved Result without them loads as before, and Select region stays off until the next
 Generate; no reader adds them. Fixture: `tests/fixtures/sessions/HmmtDNA-region-axis.v51-web.*`.
 
@@ -435,6 +437,21 @@ Session 46-50 writer wrote them, so a Session 46-50 slice that holds one is refu
 a `setting-replaced` row. Python's step of a Session 27-44 through the Session 50 layout writes none of them
 (`mode_slice_of_version`), so the drawing takes their defaults. The rows Sessions 48-50 added carry no `since` yet.
 
+Session 51 also records whether the user put a drawing's Legend rows in an order of their own, in
+`editorState.legend.orderEdited` of the drawing's slice (a boolean; registry row `since` 51). The Web's order acts
+write it: Move and Sort A-Z or Z-A write whether the new order differs from the Result's default order, and Default
+order writes `false`. Keep both, which lists the row a feature's new Legend name splits off right after the row of
+that name, writes `true`: that place is the user's even where the default order lists the row there too, as Python
+draws a new rule row first (OV-4244). Before, the Web read this from the rows each time it needed it, comparing them
+with the Result's Legend inventory, so a rule commit that added a row away from its default place read as an edited order (OV-4134), and
+a Move followed by a rule commit could read as none (OV-4136). A Session without the key (Sessions 27-50, a Session 51
+written before this change, and every command line and Python API Session) reads it once at Load from its rows as
+before: whether the listed rows differ from the default order of the saved inventory (`savedResultEdits` in
+`services/config.js`). A Session 46-50 slice that holds it is refused by Python and loaded by the Web without it, with
+a `session-field-dropped` row (the Session contract's band of those versions has no such field). A value that is not a
+boolean is read as absent and listed in the Load dialog. Python reads nothing of it. The version does not change
+(Session 51 has not reached `main`). Fixture: `tests/fixtures/sessions/HmmtDNA-legend-order-edited.v51-web.gbdraw`.
+
 Session 51 also stops saving a color with the rows Python draws in `editorState.legend.entries`: an entry keeps
 `color` only for an editor row (a row not in `originalOrder`); a row of Python's has none, since `originalColors`
 holds its swatch and `colorOverrides` its user Legend color. Load reads an entry without `color`, and discards the
@@ -525,6 +542,27 @@ mode's packaged protection unstated); positive fixture
 `tests/fixtures/sessions/tobacco-chloroplast.v50-web0145.gbdraw-session.json.gz` (the Gallery Session the tag
 published, a Circular drawing with inner labels), read by `tests/test_circular_inner_labels_tick_numbers.py`.
 
+## Unreleased: request schema 10 stores the series settings of depth tracks
+
+Request schema 10 and Session 51 (neither on `main` yet, so their numbers
+stay) let each `diagramOptions.depthTracks` entry hold the optional keys
+`format` (`auto`, `samtools`, `bedgraph`, `bed`, `position_value`), `agg`
+(`mean`, `max`, `sum`), `style` (`area`, `line`), `negativeColor` (a colour or
+`null`), `baseline` (`auto`, `mean`, or a number), `minValue` and `maxValue` (a
+number, `auto`, or `null`), and `unit` (text, `""` for none). The writer is
+`_encode_depth_tracks` in `gbdraw/session_request_codec.py`; the typed owner is
+`DepthTrackInput` (`gbdraw/api/options.py`, `DEPTH_TRACK_SERIES_FIELDS`), whose
+defaults are the values a track drew with before the keys existed (`auto`,
+`mean`, `area`, `null`, `auto`, `null`, `null`, `x`). The writer writes a key
+only when its value differs from that default, so a request whose tracks keep
+the defaults has the bytes it had before, and no stored Session or Gallery
+Session changes. The decoder reads an absent key as its default, so every
+request and Session written before reads and draws as it did; a key outside
+the declared set is refused, as before. The request description declares the
+keys optional (`request-shape.generated.js`), so the Web app's Load reads a
+stored entry without them as unchanged. Fixture:
+`tests/fixtures/sessions/HmmtDNA-depth-series-settings.v51-cli.gbdraw`.
+
 ## Unreleased: depth and GC Percent axis label styles
 
 No Session or request version changes. The config leaves `objects.depth.axis_labels` and
@@ -543,6 +581,23 @@ the style); positive fixtures `tests/fixtures/sessions/REGEX-scalar-axes.v50-cli
 full config the v0.14.5 CLI wrote) and `HmmtDNA-wrap-5kb.v50-web0145.gbdraw-session.json.gz` (overrides and a
 draft a v0.14.5 Web Save wrote), read by `tests/test_scalar_axis_tick_labels.py`; the Web Load records of the
 legacy fixtures (`legacy-request-load.expected.json`) hold the numbered drafts.
+
+## Unreleased: GC content and GC skew style, baseline, and negative colour
+
+No Session or request version changes. Five config leaves say how the GC content and GC skew tracks are
+drawn: `objects.gc_content.style` and `objects.gc_skew.style` (`"area"` or `"line"`), `objects.gc_content.baseline`
+(`"auto"`, `"mean"`, or a GC percent) and `objects.gc_skew.baseline` (`"auto"`, `"mean"`, or a skew value), and
+`objects.gc_content.negative_color` (the paint below the baseline; null: the track colour). Each Session 51
+drawing's draft holds them as `config.adv.gc_content_style`, `gc_content_baseline`, `gc_content_negative_color`,
+`gc_skew_style`, and `gc_skew_baseline` (both modes, `copy` in `gbdraw/web_support/mode_scoped_settings.py`, since
+51). The Web writes a leaf to `configOverrides` only when its reading differs from the reading of an unset value
+(`statedSeriesSetting` in `gbdraw/web/js/services/session-request.js`), so a request at the defaults keeps its
+bytes, and Load reads the draft back from the request's overrides (`projectQuantitativeTrackDraft`). The readers
+(`readSeriesStyle`, `readSeriesBaseline`, `readOptionalColor` in `gbdraw/web/js/services/config-field-readers.js`)
+read an absent key as the default, so an older Session, request, or stored config draws as before (except that a GC content percent axis whose minimum is below 0 now closes its area at 0 % instead of at the axis bottom); no migration
+is needed. Python's writer leaves the five leaves out of a stored full config while they hold their defaults
+(`_drop_unset_config_fields` in `gbdraw/session_request_codec.py`), so a config Python writes at the defaults is
+byte for byte the one it wrote before.
 
 ## Unreleased: unset collinearity parameters are written as their defaults
 
@@ -1114,8 +1169,8 @@ belongs to the GC content row in Session 46 and would name the GC skew row in
 Session 47. Every reader of a Session older than 47 therefore gives each row
 key the value Session 46 applied to that row (the Web compile of first-parent
 `main` 9839de8e: `draftLegendRows` and `compileDirectEditorMutationPlan` in
-`app/candidate-render.js`). It reads the stores as Session 46 Load read them
-(keys trimmed, a value without a usable color or width left out) and the rows
+`app/candidate-render.js`). It reads the stores as Load reads them (keys
+trimmed, a value without a usable color or width left out) and the rows
 as Session 46 Load kept them (an entry with a caption and a usable color, the
 first of each caption in its list). An edit reaches the row whose caption it
 is stored under, a listed row before a dormant one and a deleted row as its

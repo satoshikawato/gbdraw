@@ -141,6 +141,33 @@ test('a Session 30 Load without inputs reads the stored feature rows of its figu
   assert.deepEqual(state.featureEditorStatus.value.error, null);
 });
 
+// OV-4434: a Linear Session 27-39 saved each feature row with its File (`fileIdx`) and its record within that File
+// (`record_idx`). The Features list's record picker keeps a drawn record's rows by the drawn record index; a Load that
+// does not read the sources again (the Worker fails, as in node, or the Session lost its inputs) places each saved row
+// under its drawn record, so each pick lists that record's rows.
+const pickedRecords = () => state.featureRecordIds.value.map((_, index) => {
+  state.selectedFeatureRecordIdx.value = index;
+  return [...new Set(state.filteredFeatures.value.map((row) => row.displayRecordId))].map((name) => [name, state.filteredFeatures.value.length]);
+});
+const SESSION29_RECORDS = [
+  [['File 1: BGC0000708', 79]], [['File 2: BGC0000709', 68]], [['File 3: BGC0000711', 28]], [['File 4: BGC0000712', 111]],
+  [['File 5: BGC0000713', 61]]
+];
+test('a Linear Session 29 Load whose features are not read again lists each record\'s own rows under the record picker', async () => {
+  for (const withoutInputs of [false, true]) {
+    const session = fixture('BGC0000708-BGC0000713.v29');
+    if (withoutInputs) session.files.linearSeqs = session.files.linearSeqs.map(({ gb, ...card }) => ({ ...card, gb: { ...gb, data: null } }));
+    const { loaded, featureReads, repairs } = await loadCountingFeatureReads(session);
+    assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+    // The read fails (no diagram Worker in node) and says so; a Session without its inputs reads nothing.
+    if (withoutInputs) assert.deepEqual(featureReads, []);
+    else assert.ok(repairs.some((line) => line.startsWith('Features:')), repairs.join('\n'));
+    assert.equal(state.featureRecordPickerVisible.value, true);
+    assert.deepEqual(pickedRecords(), SESSION29_RECORDS, withoutInputs ? 'without its inputs' : 'the read fails');
+    state.selectedFeatureRecordIdx.value = 0;
+  }
+});
+
 // OV-2072: Python's conversion counts the hash= annotation targets it moved
 // to their source feature (feature_1 of the Session main saved), and the
 // notice after Load names them, as the Load before the Worker route did.

@@ -663,6 +663,72 @@ def test_resolve_linear_track_layout_does_not_clear_depth_after_same_side_featur
     assert depth.y_offset == pytest.approx(0.0)
 
 
+def _axis_features_slot_geometry(features_spec: str) -> dict[str, object]:
+    canvas = assemble_linear_diagram_from_records(
+        [_record("r1")],
+        LinearAssemblyInputs(
+            cfg=apply_config_overrides(None, None),
+            legend="none",
+            linear_track_slots=[features_spec, "gc_content:dinucleotide_content"],
+            linear_track_axis_index=0,
+        ),
+    )
+    return _resolved_slot_geometry(canvas, "features")
+
+
+def _band_height(band: object) -> float:
+    assert isinstance(band, dict)
+    return float(band["bottomPx"]) - float(band["topPx"])
+
+
+def test_features_on_the_axis_reserve_at_least_their_typed_height() -> None:
+    """A features slot on the Axis (side overlay) reserves max(measured, h), centred on its lanes, as below or above
+    the Axis does (OV-4268); a blank h keeps the measured band, and the features are drawn where they were."""
+
+    blank = _axis_features_slot_geometry("features:features@side=overlay")
+    typed = _axis_features_slot_geometry("features:features@side=overlay,h=80px")
+    measured = _band_height(blank["reserveBand"])
+    assert measured < 80.0
+    assert blank["heightPx"] == pytest.approx(0.0)
+    assert _band_height(blank["reserveBand"]) == pytest.approx(_band_height(blank["paintBand"]))
+
+    assert typed["heightPx"] == pytest.approx(80.0)
+    assert _band_height(typed["reserveBand"]) == pytest.approx(80.0)
+    assert typed["paintBand"] == blank["paintBand"]
+    paint, reserve = typed["paintBand"], typed["reserveBand"]
+    assert isinstance(paint, dict) and isinstance(reserve, dict)
+    assert float(reserve["topPx"]) + float(reserve["bottomPx"]) == pytest.approx(
+        float(paint["topPx"]) + float(paint["bottomPx"])
+    )
+
+
+def test_resolve_linear_track_layout_keeps_features_on_the_axis_at_the_axis() -> None:
+    layout, _canvas_config = _resolve_layout(["features:features@side=overlay,h=80px"])
+    features = _layout_track(layout, "features")
+
+    assert features.height == pytest.approx(80.0)
+    assert (features.y_offset, features.top_extent, features.bottom_extent) == pytest.approx((0.0, 0.0, 0.0))
+
+
+def test_resolve_linear_track_layout_keeps_stack_extents_with_a_track_on_the_axis() -> None:
+    """A track on the Axis leaves the extents of the stacks above and below the Axis as they are."""
+
+    layout, _canvas_config = _resolve_layout(
+        [
+            "gc_skew:gc_skew@side=above,h=28px",
+            "features:features@side=overlay,h=80px",
+            "gc_content:gc_content@side=below,h=30px",
+        ]
+    )
+
+    assert (
+        layout.top_extent,
+        layout.bottom_extent,
+        layout.plot_tracks_height,
+        layout.plot_tracks_visual_bottom,
+    ) == pytest.approx((36.0, 38.0, 38.0, 38.0))
+
+
 def test_resolve_linear_track_layout_clears_numeric_track_below_axis() -> None:
     layout, canvas_config = _resolve_layout(["gc_skew:gc_skew@side=below,h=20px"])
     gc_skew = _layout_track(layout, "gc_skew")
@@ -697,8 +763,11 @@ def test_assemble_linear_custom_slots_places_tracks_above_and_below_axis() -> No
 
 def test_assemble_linear_dinucleotide_skew_slot_uses_custom_colors_and_legend() -> None:
     default_colors = load_default_colors("", palette="default")
+    record = _record()
+    # Two halves of different GC and AT skew, so both skew tracks draw (a flat track draws no Legend row).
+    record.seq = Seq("ATGCGC" * 100 + "AAAGGC" * 100)
     svg = assemble_linear_diagram_from_records(
-        [_record()],
+        [record],
         LinearAssemblyInputs(
             cfg=apply_config_overrides(
                 None,

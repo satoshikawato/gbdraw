@@ -26,6 +26,7 @@ from .api.options import (
     LosatSearchOptions,
     CircularMultiRecordOptions,
     CircularOutputOptions,
+    CircularRecordOrderOptions,
     ONE_CIRCLE_GAP_DEGREES_RANGE,
     CircularRequestTrackOptions,
     DepthTrackInput,
@@ -58,6 +59,7 @@ from .config.modify import modify_config_dict
 from .layout.record_placement import parse_record_row_position
 from .features.shapes import FeatureShape, parse_feature_shape_overrides
 from .exceptions import ValidationError
+from .io.filenames import given_file_name
 from .mode_profiles import CIRCULAR_MODE_PROFILE, resolve_mode_profile_overrides
 from .tracks import (
     CircularTrackSlot,
@@ -122,7 +124,7 @@ from .cli_utils.common import (
 from .cli_utils.diagram_run import (
     cli_output_formats,
     depth_overrides,
-    gc_content_overrides,
+    gc_series_overrides,
     label_filtering_override,
     label_style_overrides,
     legend_size_overrides,
@@ -302,6 +304,14 @@ def _add_record_layout_args(parser: argparse.ArgumentParser) -> None:
         '--one_circle_no_record_band',
         help='Leave out the band that names each record on one circle.',
         action='store_true')
+    parser.add_argument(
+        '--record_order',
+        choices=['file', 'length'],
+        help=(
+            'Order of the records on one circle or on the multi-record canvas: file (as read) or length (longest '
+            'first, records of the same length as read). The Session stores the order drawn (default: file).'
+        ),
+        default='file')
 
 
 class _OneCircleLayoutFields(TypedDict):
@@ -588,7 +598,7 @@ def _add_multi_record_canvas_args(parser: argparse.ArgumentParser) -> None:
         default=0.05)
     parser.add_argument(
         '--multi_record_position',
-        help="Record placement for multi-record canvas (repeatable): <selector>@<row> where selector is #index or record_id and row starts at 1.",
+        help="Record placement for multi-record canvas, or record order on one circle (repeatable): <selector>@<row> where selector is #index or record_id and row starts at 1.",
         type=_parse_multi_record_position_arg,
         action='append',
         default=[])
@@ -972,8 +982,8 @@ def replay_legacy_session(
         if args.conservation_blast and not args.losat and not args.conservation_labels:
             # D-03, OV-202: an unlabelled ring keeps the file name its original run
             # drew, which the Session binds; the replay reads a temporary copy.
-            names = {run_spec.args[binding.argIndex]: binding.name for binding in run_spec.file_bindings}
-            args.conservation_labels = [names.get(path, Path(path).name) for path in args.conservation_blast]
+            names = run_spec.file_names
+            args.conservation_labels = [given_file_name(names, path) for path in args.conservation_blast]
         args.overwrite = session_request.overwrite
         args.embed_fonts = session_request.embed_fonts
         png = legacy_replay_png_dpi(document, session_request, args.format)
@@ -986,7 +996,7 @@ def replay_legacy_session(
             or session_request.session_output
         )
         with noting_session_png_dpi(png):
-            run_result = run_circular_from_namespace(args)
+            run_result = run_circular_from_namespace(args, file_names=run_spec.file_names)
         save_session_sidecar_if_requested(
             save_session=session_request.save_session,
             session_output=session_request.session_output,
@@ -1206,6 +1216,7 @@ def _drawn_request(request: DiagramRequest) -> DiagramRequest:
         output=request.outputs[0],
         grouping="single",
         record_options=request.record_options,
+        file_names=request.file_names,
     )
 
 
@@ -1253,8 +1264,9 @@ class _CircularInputs(NamedTuple):
     depth_tracks: tuple[DepthTrackInput, ...] | None
 
 
-def _read_circular_inputs(args: argparse.Namespace) -> _CircularInputs:
-    """The feature shapes, the records, the track list and the depth tracks, read in this order."""
+def _read_circular_inputs(args: argparse.Namespace, file_names: Mapping[str, str] | None) -> _CircularInputs:
+    """The feature shapes, the records, the track list and the depth tracks, read in this order; ``file_names`` as
+    :func:`_circular_request`."""
 
     feature_shapes = parse_feature_shape_overrides(args.feature_shape)
     record_manifest = apply_record_display_cli_options(
@@ -1276,10 +1288,10 @@ def _read_circular_inputs(args: argparse.Namespace) -> _CircularInputs:
     show_skew = _shown_skew(args)
     tracks = _circular_track_input(args)
     gc_content_mode = cast("str | None", _profile_values(args).get("objects.gc_content.mode"))
-    depth_tracks = depth_track_inputs_from_args(args)
-    if not args.multi_record_canvas and multi_record_positions:
+    depth_tracks = depth_track_inputs_from_args(args, file_names=file_names)
+    if not (args.multi_record_canvas or args.one_circle) and multi_record_positions:
         logger.info(
-            "Ignoring --multi_record_position because --multi_record_canvas is disabled."
+            "Ignoring --multi_record_position because neither --multi_record_canvas nor --one_circle is given."
         )
     return _CircularInputs(
         feature_shapes,
@@ -1310,7 +1322,7 @@ def _circular_config(args: argparse.Namespace, inputs: _CircularInputs) -> dict:
         "canvas.resolve_overlaps": args.resolve_overlaps,
         "canvas.feature_overlap_tolerance_bp": args.feature_overlap_tolerance_bp,
         "canvas.show_gc": args.show_gc,
-        **gc_content_overrides(args, gc_content_mode=inputs.gc_content_mode),
+        **gc_series_overrides(args, gc_content_mode=inputs.gc_content_mode),
         "canvas.show_skew": inputs.show_skew,
         "canvas.show_depth": bool(args.depth_track),
         "objects.depth.fill_color": args.depth_color,
@@ -1464,6 +1476,13 @@ def _circular_request_options(
         species=args.species or None,
         strain=args.strain or None,
         origin_feature=args.origin_feature,
+        record_order=(
+            None
+            if args.record_order == "file"
+            else CircularRecordOrderOptions(
+                by=args.record_order, input_ordered=inputs.record_manifest.input_ordered
+            )
+        ),
     )
 
 
@@ -1473,8 +1492,12 @@ def _circular_request(
     options: CircularDiagramOptions,
     out_formats: list[str],
     dpi: int | None,
+    file_names: Mapping[str, str] | None = None,
 ) -> CircularDiagramRequest | CircularBatchRequest:
-    """One diagram of every record (a grid canvas or one circle), else a batch of one diagram per record."""
+    """One diagram of every record (a grid canvas or one circle), else a batch of one diagram per record.
+
+    ``file_names`` names, by path, the files a Session replay reads from copies
+    (:attr:`gbdraw.session_io.SessionRunSpec.file_names`)."""
 
     record_manifest = inputs.record_manifest
     if not (args.multi_record_canvas or args.one_circle):
@@ -1489,6 +1512,7 @@ def _circular_request(
                 dpi=dpi,
             ),
             record_options=record_manifest.record_options,
+            file_names=file_names,
         )
     layout = CircularMultiRecordOptions(
         # argparse restricts --multi_record_size_mode to these choices.
@@ -1516,6 +1540,7 @@ def _circular_request(
         output=output,
         record_options=record_manifest.record_options,
         grouping="grid",
+        file_names=file_names,
     )
 
 
@@ -1609,10 +1634,12 @@ def _circular_run_result(
     )
 
 
-def run_circular_from_namespace(args: argparse.Namespace) -> DiagramRunResult:
-    """Run circular rendering from an already parsed argparse namespace."""
+def run_circular_from_namespace(
+    args: argparse.Namespace, *, file_names: Mapping[str, str] | None = None
+) -> DiagramRunResult:
+    """Run circular rendering from an already parsed argparse namespace; ``file_names`` as :func:`_circular_request`."""
 
-    inputs = _read_circular_inputs(args)
+    inputs = _read_circular_inputs(args, file_names)
     config = _circular_config(args, inputs)
     out_formats = cli_output_formats(args.format)
     dpi = png_dpi(args.dpi, out_formats)
@@ -1623,7 +1650,7 @@ def run_circular_from_namespace(args: argparse.Namespace) -> DiagramRunResult:
         depth_track_count=len(inputs.depth_tracks or ()),
     )
     options = _circular_request_options(args, inputs, config, track_slots)
-    request = _circular_request(args, inputs, options, out_formats, dpi)
+    request = _circular_request(args, inputs, options, out_formats, dpi, file_names)
     return _circular_run_result(_render_circular(args, request), out_formats)
 
 

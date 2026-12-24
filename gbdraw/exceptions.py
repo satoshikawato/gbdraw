@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import TYPE_CHECKING, Mapping
 
 if TYPE_CHECKING:
@@ -26,6 +27,51 @@ class GbdrawError(Exception):
         super().__init__(*args)
         if diagnostic is not None:
             self.diagnostic = dict(diagnostic)
+
+
+def explicit_causes(error: BaseException) -> Iterator[BaseException]:
+    """``error``, then each error it was raised from (``raise ... from``), at most eight, without cycles.
+
+    Implicit context (an error raised while another was handled) is not
+    followed: only an explicit cause carries the outer error's meaning.
+    """
+
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen and len(seen) < 8:
+        seen.add(id(current))
+        yield current
+        current = current.__cause__
+
+
+def stated_diagnostic(error: BaseException) -> Mapping[str, object] | None:
+    """The diagnostic of the outermost error in ``explicit_causes(error)`` that states one."""
+
+    return next(
+        (
+            cause.diagnostic
+            for cause in explicit_causes(error)
+            if isinstance(cause, GbdrawError) and cause.diagnostic is not None
+        ),
+        None,
+    )
+
+
+class CopiedInputError(GbdrawError):
+    """A refusal that names one input file, read from ``source_path``.
+
+    A Session replay and a Web render read copies of the files; the request's ``file_names`` name each copy by the
+    name its file was given, and :func:`gbdraw.io.filenames.given_input_names` names the refusal by it
+    (``with_name``). A refusal of a file read under its own name keeps its name. A reader that wraps its other
+    failures re-raises this one as it is, so the refusal reaches that owner typed.
+    """
+
+    source_path: str | None = None
+
+    def with_name(self, name: str) -> CopiedInputError:
+        """This refusal naming its file ``name``, with the same diagnostic and source path."""
+
+        raise NotImplementedError
 
 
 class ConfigError(GbdrawError):
@@ -155,6 +201,7 @@ class LabelsMayNotFitWarning(UserWarning):
 __all__ = [
     "ComparisonIdentityError",
     "ConfigError",
+    "CopiedInputError",
     "ExportError",
     "GbdrawError",
     "InputFileError",

@@ -1,9 +1,7 @@
 // @ts-check
 /** @import { DrawingState } from '../state.js' */
-/** @import { KeptLegendRow } from '../services/drawing/paint.js' */
 /** @import { SpecificColorRule } from '../services/specific-color-rules.js' */
 /** @import { SvgResultEntry } from '../services/svg-result-ingestion.js' */
-import { isLegendOrderEdited } from '../services/legend-svg.js';
 import { legendEntryKey } from '../services/drawing/paint.js';
 import { toRaw } from '../utils/vue-raw.js';
 import { featureVisibilityRows } from '../services/feature-visibility.js';
@@ -30,7 +28,7 @@ import { paletteColorsEqual } from './svg-styles.js';
 
 /**
  * What the paint state reads of the application state besides the drawing.
- * @typedef {{ appliedPaletteColors: { value: unknown }, originalLegendOrder: { value: string[] } }} PaintStateSource
+ * @typedef {{ appliedPaletteColors: { value: unknown } }} PaintStateSource
  */
 
 /**
@@ -58,7 +56,7 @@ export const editorPaintState = (state, drawing) => ({
   // A deleted row strokes no feature (OV-293).
   strokes: JSON.stringify([
     drawing.featureStrokeOverrides, drawing.legendStrokeOverrides,
-    drawing.deletedLegendEntries.value.map((/** @type {KeptLegendRow} */ entry) => entry.originalCaption || entry.caption)
+    drawing.deletedLegendEntries.value.map(legendEntryKey)
   ]),
   labels: JSON.stringify([
     Object.values(drawing.featureOverrides).map((row) => [
@@ -66,8 +64,8 @@ export const editorPaintState = (state, drawing) => ({
     ]),
     drawing.labelTextBulkOverrides
   ]),
-  // An edited Legend order of row keys, or '' for the default order (D-08).
-  legendOrder: isLegendOrderEdited(drawing.legendEntries.value, state.originalLegendOrder.value)
+  // The user's Legend order of row keys, as the order acts recorded it, or '' for the default order (D-08).
+  legendOrder: drawing.legendOrderEdited.value
     ? JSON.stringify(drawing.legendEntries.value.map(legendEntryKey))
     : ''
 });
@@ -78,11 +76,10 @@ export const editorPaintState = (state, drawing) => ({
  * starts, and `of` reads a drawing whose rows the request moved (OV-1949) with the same palette.
  * @param {DrawingState} drawing
  * @param {Readonly<{ name: string, colors: Record<string, string> }>} palette
- * @param {PaintStateSource['originalLegendOrder']} originalLegendOrder
  */
-export const requestPaintOf = (drawing, palette, originalLegendOrder) => {
+export const requestPaintOf = (drawing, palette) => {
   /** @param {DrawingState} read */
-  const of = (read) => editorPaintState({ appliedPaletteColors: { value: palette.colors }, originalLegendOrder }, read);
+  const of = (read) => editorPaintState({ appliedPaletteColors: { value: palette.colors } }, read);
   return { palette, bound: of(drawing), of };
 };
 

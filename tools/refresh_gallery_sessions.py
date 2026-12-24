@@ -41,6 +41,7 @@ from gbdraw.session_io import (  # noqa: E402
     CURRENT_SESSION_VERSION,
     DRAWINGS_SESSION_MIN_VERSION,
     LOSAT_DERIVED_CACHE_SCHEMA,
+    MODE_SCOPED_SESSION_VERSIONS,
     PROTEIN_IDENTITY_MANIFEST_SCHEMA,
     SessionFileBinding,
     _write_validated_session_file,
@@ -54,7 +55,7 @@ from gbdraw.session_io import (  # noqa: E402
     written_file_metadata,
 )
 from gbdraw.session_container import is_session_container, read_session_container, write_session_container  # noqa: E402
-from gbdraw.session import _keep_resources, _resource_original_names  # noqa: E402
+from gbdraw.session import _keep_resources, _resource_original_names, mode_scoped_file_names  # noqa: E402
 from gbdraw.session_drawings import (  # noqa: E402
     _drawing_view,
     active_session_drawing,
@@ -76,6 +77,7 @@ from gbdraw.tracks.circular import (  # noqa: E402
 )
 from gbdraw.tracks.scalars import ScalarSpec  # noqa: E402
 from tools import test_data  # noqa: E402
+from tools.gallery_artifact_manifest import regenerating_gallery_outputs  # noqa: E402
 
 if TYPE_CHECKING:
     from gbdraw.session import SessionDocument
@@ -196,7 +198,6 @@ def _gallery_mutation_targets(
                 }
             )
         targets.add(ASSET_GALLERY_ROOT / "examples.json")
-        targets.add(ASSET_GALLERY_ROOT / "artifact-manifest.json")
         for root, pattern in (
             (EXAMPLE_ROOT, "*.svg"),
             (SOURCE_ROOT, "*.svg"),
@@ -229,8 +230,8 @@ def _gallery_file_transaction(paths: tuple[Path, ...]):
                     if path.is_file():
                         path.unlink()
                     continue
-                path.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(backup_path, path)
+                # Replace, never write into: a placed file is a read-only link into the fetch cache.
+                test_data.replace_file(path, backup_path.read_bytes())
             raise
 
 
@@ -1228,14 +1229,15 @@ def _canonicalize_recorded_cli_invocation(
 def _read_session_file(session_path: Path) -> dict[str, Any]:
     """A Session file, or an older JSON Session, as one JSON payload whose
     resources hold their bytes (base64), the form this tool and the
-    publication bridge (``tools/publish_gallery_session.mjs``) edit.
+    publication bridge (``tools/publish_gallery_session.mjs``) edit. A
+    Session 46-50 stores the names Web Load stores (:func:`_with_mode_scoped_file_names`).
     """
 
     with session_path.open("rb") as session_file:
         head = session_file.read(4)
     if not is_session_container(head):
         payload = session_path.read_bytes()
-        return json.loads(gzip.decompress(payload) if payload[:2] == b"\x1f\x8b" else payload)
+        return _with_mode_scoped_file_names(json.loads(gzip.decompress(payload) if payload[:2] == b"\x1f\x8b" else payload))
     container = read_session_container(session_path)
     document = dict(container.document)
     resources = {}
@@ -1243,6 +1245,20 @@ def _read_session_file(session_path: Path) -> dict[str, Any]:
         with container.resource(resource_id).open_bytes() as stream:
             resources[resource_id] = _embedded_descriptor(descriptor, stream.read())
     return {**document, "resources": resources}
+
+
+def _with_mode_scoped_file_names(payload: dict[str, Any]) -> dict[str, Any]:
+    """``payload`` (a JSON Session) storing, if it is a Session 46-50 that stores no file name (every CLI Session 46-50;
+    a Web one without stored names gets the names the Web shows it by), the name each file is shown by, as Web Load stores it: the file the command read for each table
+    (:func:`gbdraw.session.mode_scoped_file_names`)."""
+
+    if payload.get("version") not in MODE_SCOPED_SESSION_VERSIONS:
+        return payload
+    names = mode_scoped_file_names(_session_document(payload))
+    if not names:
+        return payload
+    web_files = payload.get("webFiles")
+    return {**payload, "webFiles": {**(web_files if isinstance(web_files, Mapping) else {}), "resourceOriginalNames": names}}
 
 
 def _embedded_descriptor(descriptor: Mapping[str, Any], data: bytes) -> dict[str, Any]:
@@ -2083,9 +2099,6 @@ def refresh_gallery_sessions(
             raise FileNotFoundError(
                 f"Missing gallery session: {session_path.relative_to(REPO_ROOT)}"
             )
-    if any(_declared_session_example(path) for path in session_paths):
-        # Declared commands read large inputs that live in the test-data Release.
-        test_data.fetch(require=True)
 
     # Render every requested session successfully before replacing any tracked session.
     # A failed promotion therefore cannot leave a half-refreshed gallery behind.
@@ -2141,9 +2154,6 @@ def prepare_gallery_assets() -> None:
     )
 
     prepare_assets(refresh_sources=True)
-    from tools.gallery_artifact_manifest import write_gallery_artifact_manifest
-
-    write_gallery_artifact_manifest()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2184,16 +2194,20 @@ def main(argv: list[str] | None = None) -> int:
 
     session_names = tuple(args.session) if args.session else None
     if args.check:
+        test_data.fetch(require=True)
         return 1 if check_stored_protein_results(session_names) else 0
-    targets = _gallery_mutation_targets(
-        () if args.skip_session_refresh else session_names,
-        include_assets=not args.no_assets,
-    )
-    with _gallery_file_transaction(targets):
-        if not args.skip_session_refresh:
-            refresh_gallery_sessions(session_names)
-        if not args.no_assets:
-            prepare_gallery_assets()
+    # The Gallery Sessions and the large inputs that declared commands read live
+    # in GitHub Releases: fetch places them before the transaction backs them up.
+    with regenerating_gallery_outputs():
+        targets = _gallery_mutation_targets(
+            () if args.skip_session_refresh else session_names,
+            include_assets=not args.no_assets,
+        )
+        with _gallery_file_transaction(targets):
+            if not args.skip_session_refresh:
+                refresh_gallery_sessions(session_names)
+            if not args.no_assets:
+                prepare_gallery_assets()
     return 0
 
 

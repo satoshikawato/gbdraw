@@ -13,7 +13,7 @@ import {
 } from '../../gbdraw/web/js/services/feature-catalog.js';
 import { SEQUENCE_FEATURE_CATALOG_SCHEMA, STORED_SEQUENCE_KEYS } from '../../gbdraw/web/js/contracts/schema.generated.js';
 import { resolveFeatureAnchor } from '../../gbdraw/web/js/app/record-display/feature-anchor.js';
-import { ruleFeaturePayload } from '../../gbdraw/web/js/app/rule-matching.js';
+import { featureIdentityKey, featureIdentityKeyOf } from '../../gbdraw/web/js/services/feature-placement.js';
 
 const results = [{ name: 'diagram.svg', content: '<svg />' }];
 const featureCatalogSource = await readFile(
@@ -164,15 +164,14 @@ test('a schema-6 catalog is admitted as written and refused when it stores a seq
   }
 });
 
-// PD-OI-069 revision 2: a stored catalog holds no feature instance. Python
-// composes it from the catalog identity the live rule payload sends, so a
-// catalog saved before rules named instances colors one instance too.
-test('an admitted stored catalog feature sends its record key and biological feature ID to the rule matcher', () => {
+// PD-OI-069 revision 2: a stored catalog holds no feature instance. The rule
+// matcher names the row of the committed request by the catalog identity
+// (record key and biological feature ID), so a catalog saved before rules
+// named instances colors one instance too.
+test('an admitted stored catalog feature carries the identity the rule matcher names its row by', () => {
   const state = featureStateFromCatalog(validateFeatureCatalog(structuredClone(catalog), results));
-  const { selector } = ruleFeaturePayload(state.extractedFeatures[0]);
-  assert.equal(selector.record_key, 'record-instance-a');
-  assert.equal(selector.feature_id, 'source-feature-a');
-  assert.equal('instance' in selector, false);
+  assert.equal(featureIdentityKeyOf(state.extractedFeatures[0]), featureIdentityKey('record-instance-a', 'source-feature-a'));
+  assert.equal('instance' in state.extractedFeatures[0], false);
 });
 
 // OV-269: a schema 3 writer named a duplicated stable identity
@@ -758,7 +757,7 @@ test('schema-3 compact defaults restore stable IDs and record indexes', () => {
   assert.equal(state.orthogroups[0].members[0].recordIndex, 0);
 });
 
-test('linear catalog state uses global record indexes and matching display labels', () => {
+test('linear catalog state uses global record indexes and lists each record by its ID and record key', () => {
   const multiRecordCatalog = structuredClone(catalog);
   multiRecordCatalog.items[0].recordKeys.push('record-instance-b');
   multiRecordCatalog.items[0].features.push({
@@ -785,25 +784,17 @@ test('linear catalog state uses global record indexes and matching display label
     { mode: 'linear' }
   );
 
-  assert.deepEqual(state.featureRecordIds, [
-    'File 1: duplicated-accession',
-    'File 2: second-accession'
-  ]);
+  // The Features list names the records (`featureRecordLabels` in state.js, OV-4400); the catalog gives their IDs
+  // and places (record key and window) by drawn record index, and no row carries a display name.
+  assert.deepEqual(state.featureRecordIds, ['duplicated-accession', 'second-accession']);
+  assert.deepEqual(state.featureRecordPlaces, [{ recordKey: 'record-instance-a', window: null }, { recordKey: 'record-instance-b', window: null }]);
   assert.deepEqual(
     state.extractedFeatures.map((feature) => ({
       recordIdx: feature.record_idx,
       fileIdx: feature.fileIdx,
-      displayRecordId: feature.displayRecordId
+      named: 'displayRecordId' in feature
     })),
-    [{
-      recordIdx: 0,
-      fileIdx: 0,
-      displayRecordId: 'File 1: duplicated-accession'
-    }, {
-      recordIdx: 1,
-      fileIdx: 1,
-      displayRecordId: 'File 2: second-accession'
-    }]
+    [{ recordIdx: 0, fileIdx: 0, named: false }, { recordIdx: 1, fileIdx: 1, named: false }]
   );
 });
 
@@ -853,10 +844,7 @@ test('circular batch catalog state rebases item-local record indexes globally', 
     state.extractedFeatures.map((feature) => feature.record_idx),
     [0, 1]
   );
-  assert.deepEqual(
-    state.extractedFeatures.map((feature) => feature.displayRecordId),
-    ['duplicated-accession', 'second-accession']
-  );
+  assert.deepEqual(state.featureRecordPlaces, [{ recordKey: 'record-instance-a', window: null }, { recordKey: 'record-instance-b', window: null }]);
 });
 
 test('one catalog admission produces identities, indexes, scalar footprint, and zero secondary traversal', () => {

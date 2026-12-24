@@ -9,6 +9,7 @@ import { LOSAT_WASM_BUILD } from '../../gbdraw/web/js/services/losat-build.gener
 import { installFakeSvgDom } from './fake-svg-dom.mjs';
 import { savedDrawingView } from './helpers/saved-drawing-view.mjs';
 import { pythonLinearUnitPlan } from './helpers/linear-unit-plan.mjs';
+import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
 
 globalThis.window = {
   location: { href: 'https://audit.invalid/' },
@@ -157,16 +158,20 @@ const assertDownloadedFilesMatchCommands = (runInfo, entries) => {
 // (step 3a); the fixtures below keep the catalog in `metadata` for the
 // generationExecutor seam. A fixture without a catalog stands for one the page
 // cannot admit, as a missing catalog was before. A payload that names its own
-// `featureCatalogRevision` is sent as written (the "unchanged" cases).
+// `featureCatalogRevision` is sent as written (the "unchanged" cases). Each drawn reply names its rows by a revision
+// of its own (Python's `ruleRowsRevision`), so no two fixtures share rule results.
 let fakeCatalogBuilds = 0;
+let fakeRowsRevisions = 0;
 const fakeCatalogRevision = (revision) => ({ revision, sha256: '0'.repeat(64), bytes: 1 });
 const asWorkerReply = (payload) => {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || payload.error
-    || Object.hasOwn(payload, 'featureCatalogRevision')) return payload;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || payload.error) return payload;
+  fakeRowsRevisions += 1;
+  const named = { ruleRowsRevision: String(fakeRowsRevisions).padStart(64, '0'), ...payload };
+  if (Object.hasOwn(payload, 'featureCatalogRevision')) return named;
   const { featureCatalog = {}, ...metadata } = payload.metadata || {};
   fakeCatalogBuilds += 1;
   return {
-    ...payload,
+    ...named,
     metadata,
     featureCatalog,
     featureCatalogRevision: fakeCatalogRevision(`fake:${fakeCatalogBuilds}`)
@@ -662,6 +667,20 @@ test('the processing overlay keeps each label notice Python sends while it rende
   assert.match(markup, /<div v-if="labelCapacityNotices\.length"[^>]*data-generation-notice[^>]*>\s*<p[^>]*>\{\{ t\('Labels may not fit'\) \}\}<\/p>\s*<p v-for="\(notice, index\) in labelCapacityNotices" :key="index">\{\{ labelCapacityNoticeText\(notice\) \}\}<\/p>/);
 });
 
+// OV-4034 (review r1 LOW-2): a Generate that waits for the records it draws (`readDrawingRecordIdentities`) or for
+// the moves of its edits (`generateEditMoves`, which may ask Python) stops right there when it was canceled or a newer
+// Generate started meanwhile, before it builds a request from the moved edits.
+test('a Generate stops after each wait for record identities or edit moves when canceled or superseded', async () => {
+  const source = readFileSync(new URL('../../gbdraw/web/js/app/run-analysis.js', import.meta.url), 'utf8');
+  for (const wait of ['identitySources = await readDrawingRecordIdentities(drawing)', 'editMoves = await generateEditMoves({']) {
+    const at = source.indexOf(wait);
+    assert.ok(at > 0, wait);
+    const after = source.slice(source.indexOf(';\n', at) + 2);
+    assert.ok(/^\s*throwIfGenerationCanceled\(\);\n\s*if \(generationToken !== latestGenerationToken\) return \{ status: 'stale' \};/.test(after),
+      `${wait} is followed by the cancel and stale checks`);
+  }
+});
+
 test('afterFrame crosses one post-bind frame before resolving', async () => {
   const frames = [];
   let resolved = false;
@@ -694,6 +713,8 @@ test('superseded canonical execution stops before catalog and SVG admission', as
 // matches decide: a render whose drawing holds one prepares the matches on the
 // catalog it admits before its commit reads them, and is superseded when the
 // run went stale meanwhile.
+// The feature state of a stubbed admission without features (`admitFeatureCatalog` always returns one).
+const NO_FEATURES = { extractedFeatures: [], biologicalFeatures: [] };
 test('a render prepares the admitted catalog\'s matches before its commit, and is superseded when stale after it', async () => {
   const order = [];
   const run = (prepareAdmittedMatches, shouldAdmit = () => true) => executeCanonicalRenderCandidate({
@@ -701,7 +722,7 @@ test('a render prepares the admitted catalog\'s matches before its commit, and i
     mode: 'linear',
     generationExecutor: async () => ({ results: [{ name: 'out.svg', content: '<svg/>' }], metadata: {} }),
     shouldAdmit,
-    catalogAdmission: () => { order.push('admit'); return { catalog: null, featureState: {} }; },
+    catalogAdmission: () => { order.push('admit'); return { catalog: null, featureState: NO_FEATURES }; },
     prepareAdmittedMatches,
     prepareCommit: () => { order.push('commit'); return {}; }
   });
@@ -750,7 +771,7 @@ test('canonical execution carries the Worker comparison table ID warnings to the
     canonical: { renderRequest: { schema: CANONICAL_REQUEST_SCHEMA }, resources: {} },
     mode: 'linear',
     generationExecutor: async () => ({ results: [{ name: 'out.svg', content: '<svg/>' }], metadata }),
-    catalogAdmission: () => ({ catalog: null }),
+    catalogAdmission: () => ({ catalog: null, featureState: NO_FEATURES }),
     prepareCommit: () => ({})
   });
   const carried = await run({ comparisonWarnings: [warning] });
@@ -761,6 +782,36 @@ test('canonical execution carries the Worker comparison table ID warnings to the
     run({ comparisonWarnings: [{ ...warning, resultName: 'stale.svg' }] }),
     /Result metadata schema/
   );
+});
+
+// A run of a Loaded committed request (the automatic rerender after Load): its resources have no File, so each is
+// staged under the name Load gave its file (binding, else original name, else stored name without "<ID>-"), which the
+// depth reader reads the format from; never under the stored name ('x.bed' for a CLI sidecar's 'x.bed~').
+test('a run of a committed request names each resource as Load named its file', async () => {
+  /** @type {unknown} */
+  let staged = null;
+  await executeCanonicalRenderCandidate({
+    canonical: {
+      renderRequest: { schema: CANONICAL_REQUEST_SCHEMA },
+      resources: {
+        'depth-tracks-1-source': { name: 'x.bed' },
+        'resource-0002': { name: 'resource-0002-y.bed' },
+        'resource-0003': { name: 'resource-0003-z.tsv' }
+      },
+      webFiles: {
+        bindings: { schema: 2, c_depth: [[{ resourceId: 'depth-tracks-1-source', name: 'x.bed~' }]] },
+        resourceOriginalNames: { 'resource-0002': 'y.bed~' }
+      }
+    },
+    mode: 'circular',
+    kind: 'reflow',
+    generationExecutor: async (payload) => {
+      staged = payload.resourceNames;
+      return { results: [], metadata: {} };
+    },
+    shouldAdmit: () => false
+  });
+  assert.deepEqual(staged, { 'depth-tracks-1-source': 'x.bed~', 'resource-0002': 'y.bed~', 'resource-0003': 'z.tsv' });
 });
 
 test('a rerender admits the Results it draws again under their kept names (OV-136)', async () => {
@@ -782,7 +833,7 @@ test('a rerender admits the Results it draws again under their kept names (OV-13
     }),
     catalogAdmission: (catalog, results) => {
       admitted.push({ items: catalog.items, names: results.map((result) => result.name) });
-      return { catalog };
+      return { catalog, featureState: NO_FEATURES };
     },
     prepareCommit: ({ generationResponse }) => ({ results: generationResponse.results })
   });
@@ -813,7 +864,7 @@ test('a rerender continues the lines of the Results it replaces only when it dra
         results: Array.from({ length: count }, (_, index) => ({ name: `out_${index + 1}.svg`, content: '<svg/>' })),
         metadata: {}
       }),
-      catalogAdmission: (catalog) => ({ catalog }),
+      catalogAdmission: (catalog) => ({ catalog, featureState: NO_FEATURES }),
       prepareCommit: (input) => { replaced = input.replacedResults; return { results: [] }; }
     });
     return replaced;
@@ -1275,7 +1326,7 @@ test('audit-5 owner: direct simple createRunAnalysis path is worker-only and cat
   failDecorationCorrespondence = false;
   assert.equal(unmatched.status, 'error');
   assert.equal(unmatched.error.code, 'DECORATION_CONTINUITY');
-  assert.match(unmatched.error.summary, /Reset Layout.*Result 1.*title.*missing/);
+  assert.match(unmatched.error.summary, /Reset Layout.*Result 1.*Field: Plot Title.*missing/);
   assert.deepEqual(committedFeatureState(), decorationFailureState);
   assert.equal(lastAdoptedCanonical, decorationRequest);
   assert.equal(generationHistory.getUndoCount(), decorationHistoryCount);
@@ -1807,6 +1858,19 @@ test('Save Raw LOSAT TSV and both Clear buttons read the shown drawing\'s result
   assert.equal(html.includes(':aria-describedby="losatResultRows'), false);
 });
 
+// OV-4086 review r1: Save writes a drawing a conservation entry only when the entry's pair is one its request names,
+// and a one-circle Generate keeps the rows of those pairs (`conservationRowsOfPairs`). Both turn an entry into its pair
+// through one owner, `conservationPairOfEntry`. The filters agree on every entry today (an entry without two string
+// hashes names no pair a request records), so this guards the source: Save derives no pair itself.
+test('Save turns a conservation entry into its pair through the owner a one-circle Generate keeps rows by', () => {
+  const config = readFileSync(new URL('../../gbdraw/web/js/services/config.js', import.meta.url), 'utf8');
+  const keys = readFileSync(new URL('../../gbdraw/web/js/services/circular-conservation-keys.js', import.meta.url), 'utf8');
+  assert.match(keys, /^export const conservationPairOfEntry = /m);
+  const save = config.slice(config.indexOf('const losatEntriesOfDrawing = '));
+  assert.match(save.slice(0, save.indexOf('\n};\n')), /conservationPairs\.has\(conservationPairOfEntry\(entry\)/);
+  assert.equal(config.includes('conservationPairKey'), false, 'config.js builds no conservation pair key itself');
+});
+
 test('neutral conservation replay delegates lazy resources to the shared reader', async () => {
   const resourceMetrics = [];
   const previousTestHooks = globalThis.__GBDRAW_TEST_HOOKS__;
@@ -1961,6 +2025,8 @@ test('neutral conservation replay delegates lazy resources to the shared reader'
   let failLateArtifactAdoption = false;
   let committedRenderRequest = null;
   let committedCanonicalSession = null;
+  // The conservation hash pairs the last Generate gave the request it installed, which Save reads (D-15-124).
+  let committedConservationPairs = null;
   const recordDisplayRows = { value: [] };
   // The record selector's reads (OV-3227): a card with a selector reads the record it names, a card without one every
   // record of its file (`wholeFileRecords`); a card in `unreadCards` (a loaded Session's) is read by
@@ -1977,12 +2043,13 @@ test('neutral conservation replay delegates lazy resources to the shared reader'
     recordDisplayRows,
     writeSessionDocumentFile,
     serializeCanonicalFiles: (_snapshot, _catalog, drawing) => serializeActiveRenderFiles(state, drawing),
-    adoptCanonicalRenderArtifacts: (canonical) => {
+    adoptCanonicalRenderArtifacts: (canonical, { conservationPairs }) => {
       if (failLateArtifactAdoption) {
         throw new Error('injected LOSAT late artifact adoption failure');
       }
       committedRenderRequest = canonical.renderRequest;
       committedCanonicalSession = canonical;
+      committedConservationPairs = conservationPairs;
     },
     getCommittedCanonicalSession: () => (committedCanonicalSession
       ? { ...committedCanonicalSession, renderRequest: committedRenderRequest }
@@ -2076,6 +2143,34 @@ test('neutral conservation replay delegates lazy resources to the shared reader'
     state.losatCacheInfo.value = [...generatedRows, { ...generatedRows.at(-1), filename: 'same-genome-again.tsv' }];
     assert.deepEqual(await panelOf('circular'), { keys: ringKeys, downloads: ringFiles }, 'one row per cache key');
     state.losatCacheInfo.value = generatedRows;
+    // OV-4084: a Generate on one circle searches no ring and draws none, yet keeps the drawing's results of the rings
+    // its request names: the panel lists and saves all 3, the request names their pairs for Save, and a row of a
+    // search no ring of the request names goes.
+    {
+      const { conservationPairKey } = await import('../../gbdraw/web/js/services/circular-conservation-keys.js');
+      const drawing = modeDrawing(state, 'circular');
+      const layout = { multi: drawing.form.multi_record_canvas, layout: drawing.adv.circular_record_layout };
+      drawing.form.multi_record_canvas = true;
+      drawing.adv.circular_record_layout = 'one_circle';
+      try {
+        state.losatCacheInfo.value = [...generatedRows, { key: 'stale-ring', filename: 'old.tsv', display: true }];
+        const oneCircleResult = result('lazy-circular-one-circle.svg', 'lazy-circular-one-circle');
+        workerResponses.push(response(oneCircleResult, validCatalog(oneCircleResult.name)));
+        assert.deepEqual(await runner.runAnalysis(), { status: 'ok' }, JSON.stringify(state.errorLog.value));
+        assert.equal(losatCalls, 0, 'one circle searches no ring');
+        assert.deepEqual(await panelOf('circular'), { keys: ringKeys, downloads: ringFiles },
+          'the panel of a one-circle Result lists and saves its 3 ring results');
+        assert.deepEqual([...state.losatNamedKeys.value].sort(), [...ringKeys].sort());
+        assert.deepEqual([...committedConservationPairs].sort(), cacheEntries
+          .map(([, { subjectCanonicalHash, queryCanonicalHash }]) => conservationPairKey(subjectCanonicalHash, queryCanonicalHash)).sort(),
+          'Save writes the 3 ring results of the one-circle request');
+        assert.equal(committedRenderRequest.diagramOptions.conservationFastaFiles.length, 3, 'the request names the 3 rings');
+      } finally {
+        drawing.form.multi_record_canvas = layout.multi;
+        drawing.adv.circular_record_layout = layout.layout;
+        state.losatCacheInfo.value = generatedRows;
+      }
+    }
     // A copy of the drawing, Generated: its panel says 3 and saves its 3 files once. The harness keeps no artifact
     // slots, so the state's evidence is the copy's, as a Duplicate shares its source's.
     const copy = createDrawingState('circular-copy', 'circular');
@@ -4582,13 +4677,24 @@ test('a Generate with a Legend row stroke prepares the rule matches of the catal
     region_record_id: '', region_start: null, region_end: null, region_reverse: false, windows: []
   });
   Object.assign(drawing.adv, { linear_track_slots_enabled: false, linear_track_slots: [] });
-  /** @type {number[]} */
+  /** @type {string[]} */
   const evaluated = [];
+  // The committed request: the commit installs the request a Generate rendered (`adoptCanonicalRenderArtifacts`).
+  // Python matches the rules over the rows of a request: here the row matches only while its request is the
+  // committed one, so a row read with the results of another request than its own reads another answer.
+  let committed = { renderRequest: {}, resources: {} };
+  /** @type {unknown[]} What the page reads of the admitted rows between their activation and the commit. */
+  const windowReads = [];
+  let windowRule = null;
   const rulePreparation = createRulePreparation({
+    committedRequest: () => committed,
     state,
-    evaluate: async ({ features }) => {
-      evaluated.push(features.length);
-      return { matches: features.map(() => [0]), priorities: features.map(() => [0]) };
+    evaluate: async ({ canonicalRequest }) => {
+      const page = canonicalRequest === committed.renderRequest;
+      evaluated.push(page ? 'page' : 'render');
+      return { records: [{
+        recordKey: 'record-1', matches: [page ? ['biological-feature-1'] : []], priorities: [page ? [0] : []]
+      }] };
     }
   });
   const admitted = [];
@@ -4602,7 +4708,10 @@ test('a Generate with a Legend row stroke prepares the rule matches of the catal
       serializeActiveRenderFiles(state, activeDrawing, snapshot)
     ),
     prepareLinearRecordCatalog: async () => ({ catalog: { mode: 'linear', status: 'ready', records: [] }, error: '' }),
-    adoptCanonicalRenderArtifacts: () => {},
+    adoptCanonicalRenderArtifacts: (canonical) => {
+      if (windowRule) windowReads.push(ruleMatcher([windowRule]).firstIfKnown(state.extractedFeatures.value[0]));
+      committed = canonical;
+    },
     validateAnnotationTargets: () => '',
     prepareCandidateCommit: ({ generationResponse, catalogAdmission, featureColorOverrides }) => {
       admitted.push(catalogAdmission.featureState);
@@ -4627,20 +4736,87 @@ test('a Generate with a Legend row stroke prepares the rule matches of the catal
     drawing.manualSpecificRules.splice(0, drawing.manualSpecificRules.length, rule);
     drawing.legendStrokeOverrides['Audit row'] = { strokeColor: '#e63946', strokeWidth: 2 };
     evaluated.splice(0);
+    windowRule = rule;
     await generate('row-stroke-2');
     const rendered = [...admitted.at(-1).renderedFeaturesByResult[0].values()];
     assert.equal(rendered.length, 1);
     assert.ok(rendered.every((feature) => !previous.includes(feature)), 'the admitted catalog holds new objects');
+    assert.ok(rendered.includes(state.extractedFeatures.value[0]), 'the page shows the admitted rows');
     const matcher = ruleMatcher([rule]);
     assert.ok(
       rendered.every((feature) => matcher.firstIfKnown(feature) !== undefined),
       'the commit reads the matches of the admitted features'
     );
-    // The page's features first (the request's rules), then the admitted ones (the commit's row strokes):
-    // each time the rendered feature and its biological feature.
-    assert.deepEqual(evaluated, [2, 2]);
+    // Before the commit, the admitted rows read the results of the request they were rendered from, never those of
+    // the request the page still commits.
+    assert.deepEqual(windowReads, [null]);
+    // The shown request's rules first, then the admitted catalog's request (the commit's row strokes); the commit
+    // installs that request, so the page finds its rows prepared and evaluates nothing more.
+    assert.equal(rulePreparation.isPrepared([rule]), true);
+    assert.equal(rulePreparation.prepare([rule]), true);
+    assert.deepEqual(evaluated, ['page', 'render']);
   } finally {
     drawing.manualSpecificRules.splice(0);
     delete drawing.legendStrokeOverrides['Audit row'];
   }
+});
+
+// OV-3737: the shown-draft check of a Cancel (UJ-10) compares the Results a
+// successful Generate showed only by identity, so it does not keep them alive:
+// once nothing else holds them, the Generate owner does not either. The check
+// runs in a single-threaded process (helpers/single-threaded-check.mjs), where
+// one turn and one full collection free whatever no JavaScript reference holds.
+const SHOWN_RESULTS_CHECK = 'the Results a Generate showed are not held after an edit replaces them (OV-3737)';
+const checkShownResultsAreFreed = async () => {
+  assert.equal(typeof globalThis.gc, 'function', 'the check runs with --expose-gc');
+  installSimpleCircularInput(
+    new AuditFile(['LOCUS       audit\nORIGIN\n//\n'], 'shown.gb', { type: 'text/plain', lastModified: 11 }),
+    new AuditInactiveFile(['unused'], 'inactive.dat')
+  );
+  const runner = wireGeneratedArtifactRuntimeOwner(createRunAnalysis({
+    ...generatedArtifactHandleOptions,
+    state,
+    previewRuntime: createImmediatePreviewRuntime(),
+    readDraftSignature: () => 'draft-1',
+    writeSessionDocumentFile,
+    serializeCanonicalFiles: (_snapshot, _catalog, drawing) => serializeActiveRenderFiles(state, drawing),
+    adoptCanonicalRenderArtifacts: () => {},
+    prepareCandidateCommit: ({ generationResponse, catalogAdmission, featureColorOverrides }) => ({
+      results: structuredClone(generationResponse.results),
+      featureState: featureStateFromCatalog(catalogAdmission.catalog),
+      featureColorOverrides: structuredClone(featureColorOverrides)
+    }),
+    resetPreviewViewport: () => {}
+  }));
+  const shown = result('shown.svg', 'shown');
+  workerResponses.push(response(shown, validCatalog(shown.name)));
+  assert.deepEqual(await runner.runAnalysis(), { status: 'ok' }, JSON.stringify(state.errorLog.value));
+  // An edit commits Results of its own in place of the shown ones, and the
+  // runtime state moves to another artifact (a step back past the Generate and
+  // a new edit, or a History that no longer keeps the step), so the Run Info
+  // replay file of the Generate, which holds its Results, is let go too. The
+  // edit runs in a function of its own, so that no temporary of this suspended
+  // frame refers to the shown array.
+  const shownResults = (() => {
+    const shownArray = new WeakRef(state.results.value);
+    state.results.value = state.results.value.map((entry) => ({ ...entry }));
+    runner.restoreGeneratedArtifactRuntimeState({});
+    return shownArray;
+  })();
+  // A new WeakRef keeps its target until the turn ends; then one collection.
+  await new Promise((resolve) => { setImmediate(resolve); });
+  globalThis.gc();
+  assert.equal(shownResults.deref(), undefined, 'the shown Generate\'s Results are not held after an edit');
+};
+test(SHOWN_RESULTS_CHECK, async () => {
+  if (isSingleThreadedCheck(SHOWN_RESULTS_CHECK)) {
+    await checkShownResultsAreFreed();
+    return;
+  }
+  const pattern = `^${SHOWN_RESULTS_CHECK.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
+  const check = runSingleThreadedCheck(import.meta.url, SHOWN_RESULTS_CHECK, [
+    '--test-reporter=tap', `--test-name-pattern=${pattern}`
+  ]);
+  assert.equal(check.status, 0, check.output);
+  assert.match(check.output, /^# pass 1$/m, check.output);
 });

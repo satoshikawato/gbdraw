@@ -1,5 +1,5 @@
 // @ts-check
-import { defaultDepthSeriesLabel } from '../../services/depth-track-state.js';
+import { defaultDepthSeriesLabel, depthSlotTrackIndex } from '../../services/depth-track-state.js';
 import {
   legendEntryKey, paintOf, replaceDormantLegendRows, retireLegendPaint
 } from '../../services/drawing/paint.js';
@@ -45,7 +45,8 @@ export const trackDataLegendCaptions = ({
   const seriesCount = Math.max(Array.isArray(depthTracks) ? depthTracks.length : 0, ...[...sourced].map((index) => index + 1));
   sourced.forEach((index) => add(depthTracks?.[index]?.label || defaultDepthSeriesLabel(index, seriesCount)));
   (Array.isArray(depthSlots) ? depthSlots : []).forEach((slot) => {
-    if (slot?.renderer === 'depth' && sourced.has(Number(slot?.params?.track_index ?? 0))) {
+    const trackIndex = slot?.renderer === 'depth' ? depthSlotTrackIndex(slot) : null;
+    if (trackIndex !== null && sourced.has(trackIndex)) {
       add(slot.params?.legend_label);
     }
   });

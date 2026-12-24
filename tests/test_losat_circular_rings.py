@@ -31,6 +31,7 @@ from gbdraw.api.requests import GenBankInputSource
 from gbdraw.circular import circular_main
 from gbdraw.comparisons.losat_runtime import resolve_losat_runtime
 from gbdraw.exceptions import ValidationError
+from gbdraw.session_io import _session_ring_series, session_to_cli_args
 from gbdraw.session_request_codec import CanonicalRequestEncodingError, encode_canonical_request
 from tests.test_comparison_sequences import ddbj_flat_file
 from tests.test_losat_linear_nucleotide import _fake_losat, _fresh_probe_caches, _searches  # noqa: F401
@@ -361,6 +362,16 @@ def test_typed_ring_options_reject_linear_only_search_fields() -> None:
     assert _diagnostic(excinfo)["reason"] == "RING_LOSAT_INPUT"
 
 
+def test_a_ring_search_with_two_translation_tables_names_the_reference_gencode() -> None:
+    # The Web error text names this field 'Reference gencode', the ring's control (OV-4535).
+    with pytest.raises(ValidationError, match="one reference translation table") as excinfo:
+        CircularDiagramOptions(
+            losat_search=LosatSearchOptions(program="tlosatx", record_gencodes=(2, 5)),
+            conservation_sequence_files=[str(FASTAS[0])],
+        )
+    assert _diagnostic(excinfo) == {"code": "COMPARISON_INPUT", "field": "reference_gencode"}
+
+
 # Typed and introductory APIs.
 
 
@@ -513,6 +524,92 @@ def test_a_session_without_a_precomputed_ring_label_keeps_the_file_name(
         svgs[variant] = (tmp_path / f"{variant}.svg").read_bytes()
     assert _ring_label_texts(svgs["stored"]) == {drawn_label}
     assert svgs["stored"] == svgs["labelled"]
+
+
+def _ring_label_list(svg: bytes) -> list[str]:
+    return re.findall(r'data-track-label="([^"]*)"', svg.decode("utf-8"))
+
+
+def _ring_files(tmp_path: Path, given: tuple[str, ...]) -> list[Path]:
+    paths = []
+    for index, name in enumerate(given):
+        path = tmp_path / "given" / str(index) / name
+        path.parent.mkdir(parents=True)
+        path.write_bytes(PRECOMPUTED_TSV.read_bytes())
+        paths.append(path)
+    return paths
+
+
+def _worker_staged_request(tmp_path: Path, paths: list[Path], labels: str) -> CircularDiagramRequest:
+    """The request the Web Worker renders: each resource staged as ``NNNN.bin`` and named by the name it was read
+    by (``resource_names``), its ring labels stored null or, before D-03, not at all."""
+
+    from gbdraw.session_request_codec import decode_canonical_request
+
+    encoded = encode_canonical_request(
+        CircularDiagramRequest(
+            records=(RecordInput(source=GenBankInputSource(path=str(HUMAN))),),
+            options=CircularDiagramOptions(
+                conservation_blast_files=[str(path) for path in paths], conservation_reference="subject"
+            ),
+            output=RenderOutputRequest(output_prefix="web", formats=("svg",)),
+        )
+    )
+    payload = json.loads(json.dumps(encoded.payload))
+    options = payload["diagramOptions"]
+    if labels == "absent":
+        del options["conservationLabels"]
+    else:
+        options["conservationLabels"] = None
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    resource_paths = {}
+    for index, resource in enumerate(encoded.resources, start=1):
+        path = staged / f"{index:04d}.bin"
+        path.write_bytes(resource.content if resource.content is not None else Path(resource.source_path).read_bytes())
+        resource_paths[resource.resource_id] = str(path)
+    return decode_canonical_request(
+        payload,
+        resource_paths=resource_paths,
+        output_directory=tmp_path / "web-out",
+        resource_names=encoded.file_names,
+    )
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize(
+    ("given", "labels", "drawn"),
+    [
+        (("Ring A.tsv", "Ring B.tsv"), "null", ["Ring A", "Ring B"]),
+        # Writers before D-03 stored no label and drew the file's whole name.
+        (("Ring A.tsv", "Ring B.tsv"), "absent", ["Ring A.tsv", "Ring B.tsv"]),
+        # Two files read by one name: each side draws that name twice.
+        (("hits.tsv", "hits.tsv"), "null", ["hits", "hits"]),
+        (("hits.tsv", "hits.tsv"), "absent", ["hits.tsv", "hits.tsv"]),
+    ],
+)
+def test_a_web_staged_ring_without_a_label_takes_the_name_its_file_was_given(
+    tmp_path: Path, given: tuple[str, ...], labels: str, drawn: list[str]
+) -> None:
+    """OV-4437: a ring with no label is labeled by the name its file was given as, not by its staged copy
+    (``0002.bin``): the Web draws what the CLI draws for the same files, and the request written again stores it."""
+
+    paths = _ring_files(tmp_path, given)
+    request = _worker_staged_request(tmp_path, paths, labels)
+    render_request(request)
+    web = _ring_label_list((tmp_path / "web-out" / "web.svg").read_bytes())
+
+    cli_prefix = tmp_path / "cli"
+    cli_args = ["--gbk", str(HUMAN), "--conservation_blast", *map(str, paths), "--conservation_reference", "subject"]
+    if labels == "absent":
+        # The CLI before D-03, which these Sessions come from, drew the file name; a label states it now.
+        cli_args += ["--conservation_labels", *given]
+    circular_main([*cli_args, "-o", str(cli_prefix), "-f", "svg"])
+    cli = _ring_label_list(cli_prefix.with_suffix(".svg").read_bytes())
+
+    assert web == cli
+    assert sorted(set(web)) == sorted(set(drawn))
+    assert encode_canonical_request(request).payload["diagramOptions"]["conservationLabels"] == drawn
 
 
 # The subject database is the whole subject-side source file (Owner D-25, OV-1682).
@@ -1019,3 +1116,357 @@ def test_interactive_ring_popup_reference_span_of_a_crop_slices_the_hit_bases(
     assert len(reference) == 300
     # The interactive runtime slices the embedded reference at sstart..send (buildEmbeddedMatchEntry).
     assert reference[start - 1:end] == sequence[620:700]
+
+
+# A replay of a Session 27-30 (cliInvocation, no canonical request) reads each file from a copy named
+# "arg<N>-<name>"; a ring and its messages name the file by the name it was given (OV-4427, OV-4428).
+
+
+LEGACY_V30_SESSIONS = {
+    "circular": UNLABELLED_RING_SESSIONS["release-v30"][0],
+    "linear": REPO_ROOT / "tests" / "fixtures" / "sessions" / "cli-linear-protein.v30.gbdraw-session.json.gz",
+}
+
+
+def _legacy_v30_session(
+    tmp_path: Path, args: list[str], bindings: list[tuple[int, str, Path]], *, mode: str = "circular"
+) -> Path:
+    """A Session 30 that replays ``args`` with each ``(argIndex, slot, file)`` embedded under the file's name.
+
+    ``slot`` is the Session 30 file slot (``files.c_gb``, ``files.c_conservation_blasts[0]``,
+    ``files.linearSeqs[1].blast``); the comparison lists of a Circular Session start empty.
+    """
+
+    import gzip
+
+    document = json.loads(gzip.decompress(LEGACY_V30_SESSIONS[mode].read_bytes()))
+    if mode == "circular":
+        document["files"]["c_conservation_blasts"] = []
+        document["files"]["c_conservation_fastas"] = []
+    file_bindings = []
+    for arg_index, slot, path in bindings:
+        data = path.read_bytes()
+        entry = {
+            "name": path.name, "type": "text/plain", "size": len(data), "lastModified": 0,
+            "data": base64.b64encode(data).decode("ascii"),
+        }
+        parent, key = document, None
+        for part in slot.split("."):
+            if key is not None:
+                parent = parent[key]
+            name, _, index = part.partition("[")
+            key = name
+            if index:
+                parent, key = parent[name], int(index.rstrip("]"))
+                if key == len(parent):
+                    parent.append(None)
+        parent[key] = entry
+        file_bindings.append({"argIndex": arg_index, "slot": slot, "name": path.name})
+    document["cliInvocation"] = {
+        "schema": 1, "mode": mode, "args": args, "renderFormats": ["svg"],
+        "fileBindings": file_bindings, "generatedBy": "gbdraw",
+    }
+    document["results"] = []
+    session = tmp_path / "legacy.v30.gbdraw-session.json"
+    session.write_text(json.dumps(document), encoding="utf-8")
+    return session
+
+
+@pytest.mark.circular
+def test_a_legacy_replay_labels_an_unlabelled_losat_ring_as_a_fresh_run_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    losat, _log = _fake_losat(tmp_path)
+    danio = tmp_path / "danio.fna"
+    danio.write_bytes(FASTAS[0].read_bytes())
+    circular_main([
+        "--gbk", str(HUMAN), "--losat", "tlosatx", "--losat_bin", losat,
+        "--conservation_sequence", str(danio), "-o", "fresh", "-f", "svg",
+    ])
+    assert _ring_label_texts((tmp_path / "fresh.svg").read_bytes()) == {"danio"}
+    session = _legacy_v30_session(
+        tmp_path,
+        ["--gbk", "HmmtDNA.gbk", "--losat", "tlosatx", "--losat_bin", losat,
+         "--conservation_sequence", "danio.fna", "-o", "x", "-f", "svg"],
+        [(1, "files.c_gb", HUMAN), (7, "files.c_conservation_fastas[0]", danio)],
+    )
+    circular_main(["--session", str(session), "-o", "replay", "-f", "svg"])
+    assert _ring_label_texts((tmp_path / "replay.svg").read_bytes()) == {"danio"}
+
+
+@pytest.mark.circular
+def test_a_legacy_replay_names_an_unreadable_comparison_sequence_by_its_given_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    losat, log = _fake_losat(tmp_path)
+    broken = tmp_path / "broken.fna"
+    broken.write_text("this is not a sequence file\n", encoding="utf-8")
+    session = _legacy_v30_session(
+        tmp_path,
+        ["--gbk", "HmmtDNA.gbk", "--losat", "tlosatx", "--losat_bin", losat,
+         "--conservation_sequence", "broken.fna", "-o", "x", "-f", "svg"],
+        [(1, "files.c_gb", HUMAN), (7, "files.c_conservation_fastas[0]", broken)],
+    )
+    with pytest.raises(ValidationError) as excinfo:
+        circular_main(["--session", str(session), "-o", "replay", "-f", "svg"])
+    assert str(excinfo.value).startswith("Comparison sequence file broken.fna is not FASTA")
+    assert _searches(log) == []
+
+
+def _broken_table(tmp_path: Path) -> Path:
+    broken = tmp_path / "in" / "broken.tsv"
+    broken.parent.mkdir()
+    broken.write_text("q\ts\t1\n", encoding="utf-8")
+    return broken
+
+
+@pytest.mark.circular
+def test_a_legacy_replay_names_a_skipped_conservation_table_by_its_given_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # OV-4429: the ring of an unreadable table is skipped with a warning; a replay names the table as the run that
+    # wrote the Session did ("broken.tsv"), not by its copy; a fresh run keeps the path the user typed.
+    monkeypatch.chdir(tmp_path)
+    broken = _broken_table(tmp_path)
+    caplog.set_level("WARNING", logger="gbdraw")
+    circular_main(["--gbk", str(HUMAN), "--conservation_blast", "in/broken.tsv", "-o", "fresh", "-f", "svg"])
+    fresh = [record.getMessage() for record in caplog.records if "Skipping conservation" in record.getMessage()]
+    assert fresh and fresh[0].startswith("Skipping conservation source 0 file: in/broken.tsv: line 1:")
+    caplog.clear()
+    session = _legacy_v30_session(
+        tmp_path,
+        ["--gbk", "HmmtDNA.gbk", "--conservation_blast", "broken.tsv", "-o", "x", "-f", "svg"],
+        [(1, "files.c_gb", HUMAN), (3, "files.c_conservation_blasts[0]", broken)],
+    )
+    circular_main(["--session", str(session), "-o", "replay", "-f", "svg"])
+    replay = [record.getMessage() for record in caplog.records if "Skipping conservation" in record.getMessage()]
+    assert replay and replay[0].startswith("Skipping conservation source 0 file: broken.tsv: line 1:")
+
+
+@pytest.mark.linear
+def test_a_legacy_replay_names_an_unreadable_comparison_table_by_its_given_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # OV-4429: a refused -b table is named as the run that wrote the Session named it, with and without
+    # --auto_orient (which reads the tables before the drawing does); a fresh run keeps the path the user typed.
+    from gbdraw.io.comparisons import ComparisonFileError
+    from gbdraw.linear import linear_main
+
+    monkeypatch.chdir(tmp_path)
+    broken = _broken_table(tmp_path)
+    genomes = [tmp_path / "in" / name for name in ("A.gbk", "B.gbk")]
+    for genome in genomes:
+        genome.write_bytes(HUMAN.read_bytes())
+    with pytest.raises(ComparisonFileError) as fresh:
+        linear_main(["--gbk", "in/A.gbk", "in/B.gbk", "-b", "in/broken.tsv", "-o", "fresh", "-f", "svg"])
+    assert str(fresh.value).startswith("in/broken.tsv: line 1:")
+    for extra in ([], ["--auto_orient"]):
+        session = _legacy_v30_session(
+            tmp_path,
+            ["--gbk", "A.gbk", "B.gbk", "-b", "broken.tsv", *extra, "-o", "x", "-f", "svg"],
+            [(1, "files.linearSeqs[0].gb", genomes[0]), (2, "files.linearSeqs[1].gb", genomes[1]),
+             (4, "files.linearSeqs[0].blast", broken)],
+            mode="linear",
+        )
+        with pytest.raises(ValidationError) as replay:
+            linear_main(["--session", str(session), "-o", "replay", "-f", "svg"])
+        assert str(replay.value).startswith("broken.tsv: line 1:"), extra
+
+
+# OV-4435: a Session 27-30 that the Web saved after a Circular LOSAT ring run holds no command line; its ring tables
+# are generated files the Session does not bind. The replay searches the rings again from the stored comparison
+# sequences, as the Web's Generate of the same Session does (it does not reuse LOSATN or TLOSATX rows of a Session
+# before 44, OV-2377), with the label, colour and genetic codes the Session stores; the cached rows are not read.
+# See tests/fixtures/sessions/web-losat-ring.v30.provenance.json.
+WEB_LOSAT_RING_V30 = REPO_ROOT / "tests" / "fixtures" / "sessions" / "web-losat-ring.v30.gbdraw-session.json.gz"
+
+
+def _web_ring_session(tmp_path: Path, edit=None) -> Path:
+    import gzip
+
+    document = json.loads(gzip.decompress(WEB_LOSAT_RING_V30.read_bytes()))
+    assert "cliInvocation" not in document
+    if edit is not None:
+        edit(document)
+    session = tmp_path / "web-ring.v30.gbdraw-session.json"
+    session.write_text(json.dumps(document), encoding="utf-8")
+    return session
+
+
+def _ring_attributes(svg: bytes) -> list[tuple[str, str]]:
+    return re.findall(
+        r'data-gbdraw-slot-renderer="sequence_conservation" [^>]*data-ring-legend-name="([^"]*)"[^>]*'
+        r'data-track-color="([^"]*)"',
+        svg.decode("utf-8"),
+    )
+
+
+def _fake_losat_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The replay's LOSAT runs are the fake's: the replay names no LOSAT, so the runtime the shared order resolves
+    is replaced."""
+
+    losat, log = _fake_losat(tmp_path)
+    monkeypatch.setattr(
+        runtime_module, "resolve_losat_runtime", lambda *_args, **_kwargs: runtime_module.LosatRuntime(
+            "losat", losat, "explicit"
+        )
+    )
+    return log
+
+
+@pytest.mark.circular
+def test_a_web_session_with_a_losat_ring_replays_its_ring_search(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    log = _fake_losat_runtime(tmp_path, monkeypatch)
+    circular_main(["--session", str(_web_ring_session(tmp_path)), "-o", "replay", "-f", "svg"])
+    assert _ring_attributes((tmp_path / "replay.svg").read_bytes()) == [("Danio rerio", "#d62728")]
+    searches = _searches(log)
+    assert len(searches) == 1
+    search = searches[0]
+    assert search[0] == "tblastx"
+    assert search[search.index("-query_gencode") + 1] == "1"
+    assert search[search.index("-db_gencode") + 1] == "1"
+
+
+@pytest.mark.circular
+def test_a_web_session_ring_without_its_sequence_is_named_in_a_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def add_missing_ring(document: dict) -> None:
+        document["config"]["circularConservation"]["series"].append({
+            "sourceKey": "lost.fna|10|1767225600000|0", "fileName": "lost.fna", "sourceIndex": 1,
+            "label": "Lost genome", "color": "#1f77b4", "losat_gencode": 1,
+        })
+
+    monkeypatch.chdir(tmp_path)
+    _fake_losat_runtime(tmp_path, monkeypatch)
+    caplog.set_level("WARNING", logger="gbdraw")
+    circular_main(["--session", str(_web_ring_session(tmp_path, add_missing_ring)), "-o", "replay", "-f", "svg"])
+    assert _ring_attributes((tmp_path / "replay.svg").read_bytes()) == [("Danio rerio", "#d62728")]
+    warnings = [record.getMessage() for record in caplog.records if "Lost genome" in record.getMessage()]
+    assert len(warnings) == 1
+
+
+@pytest.mark.circular
+def test_a_web_session_with_an_uploaded_ring_replays_its_label_colour_and_width(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # OV-4436: the replay of an uploaded ring (files.c_conservation_blasts) passed only the table: the ring lost the
+    # label, colour, BLAST side and width the Session stores, which the Web's Generate passes.
+    table = COMPARISON / "danio-human.tlosatx.tsv"
+
+    def upload_ring(document: dict) -> None:
+        data = table.read_bytes()
+        conservation = document["config"]["circularConservation"]
+        conservation.update({"source": "upload", "reference": "subject", "ring_width": 30})
+        conservation["series"] = [{
+            "sourceKey": f"{table.name}|{len(data)}|1767225600000|0", "fileName": table.name, "sourceIndex": 0,
+            "label": "Danio rerio", "color": "#d62728", "losat_gencode": 1,
+        }]
+        document["files"]["c_conservation_fastas"] = []
+        document["files"]["c_conservation_blasts"] = [{
+            "name": table.name, "type": "", "size": len(data), "lastModified": 1767225600000,
+            "data": base64.b64encode(data).decode("ascii"),
+        }]
+        document.pop("losatCache")
+
+    monkeypatch.chdir(tmp_path)
+    circular_main(["--session", str(_web_ring_session(tmp_path, upload_ring)), "-o", "replay", "-f", "svg"])
+    svg = (tmp_path / "replay.svg").read_bytes()
+    assert _ring_attributes(svg) == [("Danio rerio", "#d62728")]
+    inner, outer = (
+        float(value) for value in re.search(
+            r'data-ring-inner-radius="([^"]*)" data-ring-legend-name="Danio rerio" data-ring-outer-radius="([^"]*)"',
+            svg.decode("utf-8"),
+        ).groups()
+    )
+    assert outer - inner == pytest.approx(30)
+
+
+def test_the_replay_reads_a_web_session_ring_order_as_the_web_does() -> None:
+    # OV-4435, OV-4436: tests/web/conservation-series.test.mjs runs the Web's orderedConservationSources on the
+    # same cases (a twin, tools/twins.json).
+    vectors = json.loads((REPO_ROOT / "tests" / "fixtures" / "conservation_series_order_vectors.json").read_text())
+    for case in vectors["cases"]:
+        rings, without_file = _session_ring_series(case["circularConservation"], case["sourceFiles"])
+        assert {
+            "rings": [
+                {"placeIndex": ring.place, "label": ring.label, "color": ring.color or "", "losat_gencode": ring.losat_gencode}
+                for ring in rings
+            ],
+            "withoutFile": without_file,
+        } == case["expected"], case["name"]
+
+
+@pytest.mark.circular
+def test_a_web_session_ring_replay_passes_a_stored_filter_of_zero(tmp_path: Path) -> None:
+    # The 0.12 and 0.13 Web stored identity 0 by default, and its Generate, like the current one, sent a raw 0: only a
+    # blank field takes the mode default (resolveComparisonThresholds). The replay dropped a 0, so the ring kept only
+    # hits of the Circular defaults (identity 70, bitscore 50).
+    import gzip
+
+    document = json.loads(gzip.decompress(WEB_LOSAT_RING_V30.read_bytes()))
+    document["config"]["adv"].update({"identity": 0, "min_bitscore": 0, "alignment_length": " "})
+    args = list(session_to_cli_args(
+        document, mode="circular", temp_dir=tmp_path, output_override="replay", format_override=None
+    ).args)
+    assert args[args.index("--identity") + 1] == "0"
+    assert args[args.index("--bitscore") + 1] == "0"
+    assert "--alignment_length" not in args
+
+
+def _replay_two_uploaded_rings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, labels: list[str]
+) -> list[tuple[str, str]]:
+    data = (COMPARISON / "danio-human.tlosatx.tsv").read_bytes()
+
+    def upload_rings(document: dict) -> None:
+        conservation = document["config"]["circularConservation"]
+        conservation["source"] = "upload"
+        conservation["series"] = [
+            {"sourceKey": f"t{place}.tsv|{len(data)}|{1767225600000 + place}|0", "fileName": f"t{place}.tsv",
+             "sourceIndex": place, "label": label, "color": "#d62728", "losat_gencode": 1}
+            for place, label in enumerate(labels)
+        ]
+        document["files"]["c_conservation_fastas"] = []
+        document["files"]["c_conservation_blasts"] = [
+            {"name": f"t{place}.tsv", "type": "", "size": len(data), "lastModified": 1767225600000 + place,
+             "data": base64.b64encode(data).decode("ascii")}
+            for place in range(len(labels))
+        ]
+        document.pop("losatCache")
+
+    monkeypatch.chdir(tmp_path)
+    circular_main(["--session", str(_web_ring_session(tmp_path, upload_rings)), "-o", "replay", "-f", "svg"])
+    return _ring_attributes((tmp_path / "replay.svg").read_bytes())
+
+
+@pytest.mark.circular
+def test_a_web_session_with_a_ring_label_starting_with_a_dash_among_several_still_draws_its_rings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The command line reads a label that starts with "-" among several values of --conservation_labels as an option.
+    # The replay draws the rings without their stored labels and names the label in a warning, as the replay before
+    # OV-4436 drew them, rather than stop.
+    caplog.set_level("WARNING", logger="gbdraw")
+    rings = _replay_two_uploaded_rings(tmp_path, monkeypatch, ["-x", "B"])
+    assert [color for _name, color in rings] == ["#d62728", "#d62728"]
+    assert "-x" not in [name for name, _color in rings]
+    warnings = [record.getMessage() for record in caplog.records if "'-x'" in record.getMessage()]
+    assert len(warnings) == 1
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize("labels", [["-5", "B"], ["-", "B"]])
+def test_a_ring_label_the_command_line_reads_as_a_value_replays_among_several_rings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, labels: list[str]
+) -> None:
+    # A bare "-" or a negative number is a value of --conservation_labels, so the rings keep their stored labels.
+    caplog.set_level("WARNING", logger="gbdraw")
+    rings = _replay_two_uploaded_rings(tmp_path, monkeypatch, labels)
+    assert [name for name, _color in rings] == labels
+    assert not [record for record in caplog.records if "comparison ring labels" in record.getMessage()]

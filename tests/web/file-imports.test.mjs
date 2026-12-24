@@ -3,6 +3,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { makeTempDir } from './helpers/temp-dir.cjs';
+import { copyImportClosure } from './helpers/module-closure.mjs';
 
 const repoRoot = process.cwd();
 const sourceDir = join(repoRoot, 'gbdraw', 'web', 'js', 'services');
@@ -25,6 +26,12 @@ await writeFile(
 await writeFile(
   join(tempRoot, 'utils', 'error-normalization.js'),
   await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', 'error-normalization.js'), 'utf8'),
+  'utf8'
+);
+// specific-color-rules.js reads the earlier palette rows a saved reset rule may be written in.
+await writeFile(
+  join(tempRoot, 'mode-slice-defaults.generated.js'),
+  await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-slice-defaults.generated.js'), 'utf8'),
   'utf8'
 );
 // error-normalization.js reads Python's figure length units from the generated mode profiles.
@@ -80,11 +87,19 @@ await writeFile(
   await readFile(join(sourceDir, 'rule-matchers.js'), 'utf8'),
   'utf8'
 );
+// rule-matchers reads a feature's instance key with the selector owner.
+await writeFile(
+  join(tempDir, 'feature-selector.js'),
+  await readFile(join(sourceDir, 'feature-selector.js'), 'utf8'),
+  'utf8'
+);
 await writeFile(
   join(tempDir, 'legend-row-names.js'),
   await readFile(join(sourceDir, 'legend-row-names.js'), 'utf8'),
   'utf8'
 );
+// rule-matchers.js keys its results by the row identity that feature-catalog.js owns.
+await copyImportClosure(tempRoot, ['services/rule-matchers.js']);
 
 const { parseColorTable, parsePriorityRules, parseSpecificRules, parseWhitelistRules, serializeSpecificRules } = await import(
   pathToFileURL(join(tempDir, 'file-imports.js'))
@@ -210,7 +225,7 @@ assert.equal(applySpecificRuleProvenance(canonicalRules, [
 assert.equal(applySpecificRuleProvenance(canonicalRules, [
   { ...canonicalRules[0], color: '#ffffff', fromFile: true }
 ])[0].fromFile, undefined);
-assert.deepEqual(buildLegendIntents(canonicalRules).intents, [
+assert.deepEqual(buildLegendIntents(canonicalRules, { palette: {}, types: [] }).intents, [
   { caption: 'Alpha', color: '#112233' }
 ]);
 

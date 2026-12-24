@@ -903,7 +903,7 @@ const EXACT_BASELINES = {
     // The Gallery Session uploads the pinned NZ_CP006932.1 revision (tutorial-data), whose WP_025208444.1 product
     // is "GGDEF domain-containing protein"; the earlier Session's copy read "DHH family phosphoesterase".
     // D5: the payload names the reads of the spans and the members' sequences, and holds no FASTA text.
-    digest: 'ced4e768e946a7c4b144b0e491aaf2bd760513dab3123bd19f8dac6def3e1919',
+    digest: '763182fdea2bf208320d11881610c56bc628dbdce2f47943dd27b4fdceda4894',
     hoverRows: [
       { id: 'Kind', label: 'Kind', value: 'Collinear block' },
       { id: 'Identity', label: 'Identity', value: '43.9684414414' },
@@ -930,7 +930,7 @@ const EXACT_BASELINES = {
       blockId: 'block_0155',
       orthogroupIds: 'og_274;og_275;og_276;og_277;og_278;og_279;og_280;og_281;og_282;og_283;og_284;og_285;og_286;og_287;og_288;og_289;og_290;og_291;og_292;og_293'
     },
-    digest: '8ac71b136226e4e16bdf84059dfcf98f10114cd2361cc6d59dea55c42ad42436',
+    digest: '17a82ff52ee339479c0ba9ba315311c697024d7285384cc8daf463e3081722d7',
     hoverRows: [
       { id: 'Kind', label: 'Kind', value: 'Collinear block' },
       { id: 'Identity', label: 'Identity', value: '64.1326369725' },

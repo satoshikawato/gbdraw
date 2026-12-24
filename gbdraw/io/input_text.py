@@ -33,7 +33,7 @@ from typing import IO, TYPE_CHECKING, Literal, NamedTuple, TextIO, TypeVar
 
 from Bio.SeqFeature import SeqFeature
 
-from gbdraw.exceptions import InputFileError
+from gbdraw.exceptions import CopiedInputError, InputFileError
 
 if TYPE_CHECKING:
     from _typeshed import WriteableBuffer
@@ -114,18 +114,29 @@ class GzipPoint(NamedTuple):
 GZIP_START = GzipPoint(0, 0, None, 0, 0)
 
 
-def _expanded_size_error(path: str, limit: int) -> InputFileError:
-    return InputFileError(
-        f"{path}: this gzip file expands to more than {limit / _MIB:g} MiB "
-        f"({limit:,} bytes), the most gbdraw reads. Decompress it and give the plain file.",
-        diagnostic={
-            "code": "INPUT_UNREADABLE", "reason": "GZIP_EXPANDED_SIZE", "limit": limit // _MIB,
-            # The file's name, as the Web names it (PD-OI-116); the Worker's render names
-            # the file the user chose in place of the one it staged (request_render), and
-            # the Web error context cuts it (error_adapter.INPUT_NAME_CHARACTERS).
-            "inputName": os.path.basename(path),
-        },
-    )
+class ExpandedSizeError(InputFileError, CopiedInputError):
+    """A gzip input file refused because it expands past ``limit`` bytes; the message names it ``name`` (the path
+    given), ``inputName`` by its file name, as the Web names it (PD-OI-116; the Web error context cuts it,
+    ``error_adapter.INPUT_NAME_CHARACTERS``). A copy is named by the name it was given (``given_input_names``)."""
+
+    source_path: str
+
+    def __init__(self, name: str, limit: int, *, source_path: str) -> None:
+        super().__init__(
+            f"{name}: this gzip file expands to more than {limit / _MIB:g} MiB "
+            f"({limit:,} bytes), the most gbdraw reads. Decompress it and give the plain file.",
+            diagnostic={
+                "code": "INPUT_UNREADABLE", "reason": "GZIP_EXPANDED_SIZE", "limit": limit // _MIB,
+                "inputName": os.path.basename(name),
+            },
+        )
+        self.limit = limit
+        self.source_path = source_path
+
+    def with_name(self, name: str) -> ExpandedSizeError:
+        named = ExpandedSizeError(name, self.limit, source_path=self.source_path)
+        named.diagnostic = {**(self.diagnostic or {}), "inputName": os.path.basename(name)}
+        return named
 
 
 class GzipExpansion:
@@ -136,7 +147,7 @@ class GzipExpansion:
     off raises ``EOFError``, a damaged stream ``zlib.error``, a wrong check or a member
     that is not gzip ``gzip.BadGzipFile``, with the module's messages. ``limit``
     (``MAX_EXPANDED_INPUT_BYTES``, or ``None``) refuses only a byte past it that a reader
-    asks for (``_expanded_size_error``). ``verify`` False skips the trailer checks, for a
+    asks for (``ExpandedSizeError``). ``verify`` False skips the trailer checks, for a
     read of bytes an earlier expansion of the same file checked.
     """
 
@@ -173,7 +184,7 @@ class GzipExpansion:
             room = self._limit - self.expanded
             if room <= 0:  # a read at the limit asks for one more byte and refuses when it exists
                 if self._next(1):
-                    raise _expanded_size_error(self._path, self._limit)
+                    raise ExpandedSizeError(self._path, self._limit, source_path=self._path)
                 return b""
             size = min(size, room)
         return self._next(size)
@@ -554,6 +565,7 @@ def gff3_stream(lines: Iterator[str]) -> LineStream:
 
 
 __all__ = [
+    "ExpandedSizeError",
     "FLAT_FILE_FORMAT_NAMES",
     "FlatFileFormat",
     "GZIP_ERRORS",

@@ -133,7 +133,10 @@ Capture standards:
 - Use device scale factor 2 or higher; use 3 for dense forms and popup/detail screenshots. Treat requests such as "150 dpi" as a demand for a higher-density source bitmap: increase device scale factor or crop tighter, never upscale an existing low-resolution image.
 - When the request is only to improve resolution, preserve the same semantic crop. Increase device scale factor, capture density, or source viewport as needed, but do not include extra sibling slots, following sections, or unrelated context. For stack/list panels, compute the clip bottom from the same last visible row rather than from the whole container.
 - Before overwriting an existing tutorial image, preserve or render the previous image for a same-size side-by-side review. Do not accept the new capture until the action remains at least as easy to identify, the crop is no less compact without a documented reason, and any clicked feature or ribbon remains visibly associated with its popup.
-- Save temporary PNGs under `$TMPDIR` (the task folder) and commit WebP only.
+- Save temporary PNGs under `$TMPDIR` (the task folder) and keep WebP only.
+  The WebP files are Gallery outputs kept in the `gallery-assets` Release: run
+  `python tools/test_data.py upload` and commit `artifact-manifest.json` with
+  the batch.
 - Use WebP quality 92-95 for UI controls and dense forms.
 - Do not upscale a crop. Recapture at higher scale instead.
 - Keep labels and selected values readable at the rendered Gallery size.

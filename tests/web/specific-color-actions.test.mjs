@@ -1,21 +1,35 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createFeatureRuleActions } from '../../gbdraw/web/js/app/feature-editor/rule-actions.js';
-import { createRulePreparation, qualifiersRead, ruleFeaturePayload, ruleFeaturePayloadReading } from '../../gbdraw/web/js/app/rule-matching.js';
+import { createRulePreparation } from '../../gbdraw/web/js/app/rule-matching.js';
 import { createLegendManager } from '../../gbdraw/web/js/app/legend.js';
 import { createFeatureColorActions } from '../../gbdraw/web/js/app/feature-editor/color-actions.js';
 import { createHistoryManager } from '../../gbdraw/web/js/services/history.js';
 import { compileDirectEditorMutationPlan, displayedLegendRowColors } from '../../gbdraw/web/js/app/candidate-render.js';
 import { readFileSync } from 'node:fs';
 import {
-  createRuleLegendCaptions, diffLegendIntents, legendRowRules, prepareSpecificColorImport,
-  rekeyedRuleRows, ruleCommitLegendRows, ruleLegendCaptions, savedRuleCaption, savedSpecificRules, specificRuleHasQualifier
+  colorRuleLegendGroups, createRuleLegendCaptions, diffLegendIntents, joinedGroupColor, joinedRuleColor, legendRowRules, listedRuleRowRemoval,
+  prepareSpecificColorImport, rekeyedRuleRows, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleLegendCaptions, savedResetTypeColors,
+  savedRuleCaption, savedRuleRowRekeys, savedSpecificRules, specificRuleHasQualifier, captionedRuleRows
 } from '../../gbdraw/web/js/services/specific-color-rules.js';
+import { isTypeColorValue } from '../../gbdraw/web/js/utils/color-utils.js';
+import { displayedLegendRowContext, legendRuleOrder } from '../../gbdraw/web/js/services/feature-visibility.js';
+import { TYPE_COLOR_VALUE } from '../../gbdraw/web/js/contracts/schema.generated.js';
+
+// No type colors and no drawn types: rules of literal colors only.
+const NO_FILLS = Object.freeze({ palette: Object.freeze({}), types: Object.freeze([]) });
 import { legendColorIdentity, sameLegendLine } from '../../gbdraw/web/js/services/legend-row-names.js';
-import { recordRuleMatches, recordVisibilityMatch, ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
+import { ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
+import { recordColorMatches, recordVisibilityMatchesOf } from './helpers/rule-matches.mjs';
 import { setFeatureVisibilityOverride } from '../../gbdraw/web/js/services/feature-visibility.js';
 import { isLegendOrderEdited } from '../../gbdraw/web/js/services/legend-svg.js';
-import { evaluatePythonRules, synthesisPythonQualifiers, synthesizePythonColorRules } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, ownCommittedRequest, synthesisOver } from './helpers/python-evaluator.mjs';
+
+// The rows the preparation of the latest `setup` matches: the catalog and biological features of its state, by
+// identity (Python answers `CatalogRuleMatches`; a feature without identity has no row).
+let catalogRows = () => [];
+const evaluatePythonRules = (payload) => catalogRulesOver(catalogRows)(payload);
+const synthesizePythonColorRules = (payload) => synthesisOver(catalogRows)(payload);
 import { withDrawings, withModeDrawings } from './helpers/drawing-state.mjs';
 import { FEATURE_EDITS_SLICE } from '../../gbdraw/web/js/services/drawing/feature-edits.js';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
@@ -35,9 +49,12 @@ const recordLegendRowColor = (...write) => { legendRowColorWrites.push(write); }
  * @param {{ createHistory?: ((state: Record<string, any>) => Record<string, any>) | null } & Record<string, any>} [options]
  *   `createHistory`: the History manager the rule owner commits through (a recorder of its steps by default);
  *   `synthesize`: the rule preparation's synthesis helper (Python's by default);
+ *   `committedRequest`: the rule preparation's committed-request port (its own request by default; a test that Loads a
+ *   Session passes one whose request it swaps);
  *   the other options go to the rule owner (`askChoice`).
  */
-const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = null, synthesize = synthesizePythonColorRules, ...options } = {}) => {
+const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = null, synthesize = synthesizePythonColorRules,
+  committedRequest = ownCommittedRequest(), ...options } = {}) => {
   const state = {
     manualSpecificRules: [], extractedFeatures: { value: [
       // Catalog features, each with its catalog identity.
@@ -65,13 +82,16 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   const transactions = [], transactionScopes = [];
   // `linear`: a second drawing; `state.mode.value` picks the shown one.
   const view = linear ? withModeDrawings(Object.assign(state, { mode: { value: 'circular' } }), { circular: state, linear }) : withDrawings(state);
-  const preparation = createRulePreparation({state: view, evaluate, synthesize, synthesisQualifiers: synthesisPythonQualifiers});
+  catalogRows = () => [...state.extractedFeatures.value, ...state.biologicalFeatures.value];
+  const preparation = createRulePreparation({committedRequest, state: view, evaluate, synthesize});
   let prepareLegend = async () => {};
   /** @type {ReadonlySet<string>} */
   let ownedKeys = new Set();
   let lastRekeyed = null;
   let lastTypeRowsTakenOver = null;
+  let lastRowSources = null;
   let lastDefaultRowOf = null;
+  let lastLegendOrder = null;
   let openTransaction = null;
   const legendApplies = [];
   let rerenders = 0;
@@ -88,10 +108,12 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   const actions = createFeatureRuleActions({ref:value=>({value}),computed:get=>({get value(){return get();}}),state: view, ...ruleOwnerPorts(preparation),
     runUndoableCheckpoint: history?.runUndoableCheckpoint || transact('checkpoint'),
     runUndoable: history?.runUndoable || transact('intent'),
-    prepareFileLegendEntries: async (intents, {isCurrent,ownedKeys: owned,rekeyed,typeRowsTakenOver,defaultRowOf}) => {
+    prepareFileLegendEntries: async (intents, {isCurrent,ownedKeys: owned,rekeyed,typeRowsTakenOver,rowSources,defaultRowOf,legendOrder}) => {
     ownedKeys=owned;
+    lastLegendOrder=legendOrder ?? null;
     lastRekeyed=rekeyed;
     lastTypeRowsTakenOver=typeRowsTakenOver;
+    lastRowSources=rowSources;
     lastDefaultRowOf=defaultRowOf;
     await prepareLegend(intents);
     if (!isCurrent()) return false;
@@ -105,7 +127,7 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   // `state` already has its drawing store, which a test may have made per mode.
   moveLegendRecords: (...args) => createLegendManager({ state, commitLegendRowRules: () => true }).moveLegendRecords(...args),
   projectPaletteAndRules:()=>true, ports:{requestAutomaticRerender:()=>{rerenders+=1;return true;}}, nextTick:async()=>{}, watch, ...options});
-  return {state,view,actions,history,preparation,transactions,transactionScopes,legendApplies, setLegendPreparation: fn => {prepareLegend=fn;}, ownedKeys:()=>ownedKeys, rekeyed:()=>lastRekeyed, typeRowsTakenOver:()=>lastTypeRowsTakenOver, defaultRowOf:()=>lastDefaultRowOf, rerenders:()=>rerenders, setRerendering};
+  return {request:committedRequest(),state,view,actions,history,preparation,transactions,transactionScopes,legendApplies, setLegendPreparation: fn => {prepareLegend=fn;}, ownedKeys:()=>ownedKeys, rekeyed:()=>lastRekeyed, typeRowsTakenOver:()=>lastTypeRowsTakenOver, rowSources:()=>lastRowSources, defaultRowOf:()=>lastDefaultRowOf, legendOrder:()=>lastLegendOrder, rerenders:()=>rerenders, setRerendering};
 };
 // Waits until a held Legend preparation has started (`ready`). A commit that
 // ends or throws before its Legend step fails the test at once instead of
@@ -312,7 +334,7 @@ test('complete caption recolor uses bounded intent while caption replacement ret
 // holds, or a hidden feature.
 test('biological safety rows and hidden rendered features do not create unused legends', async () => {
   const s = setup();
-  s.state.biologicalFeatures = { value: [{ type: 'CDS', svg_id: 'unrendered', qualifiers: { gene: ['c'] } }] };
+  s.state.biologicalFeatures = { value: [{ type: 'CDS', svg_id: 'unrendered', record_key: 'record-1', biological_feature_id: 'unrendered', qualifiers: { gene: ['c'] } }] };
   // Per-feature visibility is the feature's identity row (design Q4).
   Object.assign(s.state.extractedFeatures.value[1], { scope: 'circular', record_key: 'record-1', biological_feature_id: 'bio-b' });
   s.state.featureOverrides[JSON.stringify(['record-1', 'bio-b'])] = {
@@ -338,7 +360,7 @@ test('biological safety rows and hidden rendered features do not create unused l
 test('a This feature only rule on a cropped record paints its feature live as Generate does', async () => {
   const s = setup();
   const cropped = {
-    type: 'CDS', svg_id: 'f3ccacda4_record_1', stable_feature_id: 'f3ccacda4', record_id: 'TESTA',
+    type: 'CDS', svg_id: 'f3ccacda4_record_1', record_key: 'record-1', biological_feature_id: 'f3ccacda4_record_1', stable_feature_id: 'f3ccacda4', record_id: 'TESTA',
     selector: { type: 'CDS', start: 300, end: 600, strand: '+', hash: 'f3ccacda4', qualifiers: { locus_tag: ['TESTA_0001'] } },
     qualifiers: { locus_tag: ['TESTA_0001'] }
   };
@@ -383,19 +405,20 @@ const mounted = (rows) => {
 // feature type's row.
 test('the rules a Legend row draws follow Python\'s rows, also after a live recolor of a rule', () => {
   const rows = (entries) => new Map(entries.map(([key, color]) => [key, { key, color }]));
-  const fl2 = { type: 'CDS', svg_id: 'fl2', fill_color: '#2266aa', qualifiers: {} };
+  const request = ownCommittedRequest()();
+  const fl2 = { type: 'CDS', svg_id: 'fl2', record_key: 'record-1', biological_feature_id: 'fl2', fill_color: '#2266aa', qualifiers: {} };
   const named = { feat: 'CDS', qual: 'locus_tag', val: '^FL2$', color: '#2266aa', cap: 'repeat_region' };
   const palette = { CDS: '#54bcf8', default: '#d3d3d3' };
   const generated = {
     rules: [named], features: [fl2], palette, originalLegendOrder: ['CDS', 'repeat_region', 'repeat_region [#2266aa]'],
     pythonRows: rows([['CDS', '#54bcf8'], ['repeat_region', '#d3d3d3'], ['repeat_region [#2266aa]', '#2266aa']])
   };
-  recordRuleMatches([fl2], [ruleKey(named)], () => ({ matched: [0], priorities: [0], declined: [] }));
+  recordColorMatches(request, [fl2], [ruleKey(named)], () => ({ matched: [0], priorities: [0] }));
   assert.deepEqual(legendRowRules('repeat_region', generated), [], 'the row the caption names is no rule row');
   assert.deepEqual(legendRowRules('repeat_region [#2266aa]', generated), [named]);
 
   const recolored = { ...named, cap: 'Group', color: '#11aa55' };
-  recordRuleMatches([fl2], [ruleKey(recolored)], () => ({ matched: [0], priorities: [0], declined: [] }));
+  recordColorMatches(request, [fl2], [ruleKey(recolored)], () => ({ matched: [0], priorities: [0] }));
   const group = {
     rules: [recolored], features: [fl2], palette, originalLegendOrder: ['CDS', 'Group'],
     pythonRows: rows([['CDS', '#54bcf8'], ['Group', '#2266aa']])
@@ -403,7 +426,7 @@ test('the rules a Legend row draws follow Python\'s rows, also after a live reco
   assert.deepEqual(legendRowRules('Group', group), [recolored], 'Python drew the row for the rule');
   // A caption naming a feature type's row is compared with that row, whatever its fill.
   const other = { ...recolored, cap: 'other proteins' };
-  recordRuleMatches([fl2], [ruleKey(other)], () => ({ matched: [0], priorities: [0], declined: [] }));
+  recordColorMatches(request, [fl2], [ruleKey(other)], () => ({ matched: [0], priorities: [0] }));
   const otherRows = { ...group, rules: [other], pythonRows: rows([['CDS', '#54bcf8'], ['other proteins', '#2266aa']]),
     originalLegendOrder: ['CDS', 'other proteins'] };
   assert.deepEqual(legendRowRules('other proteins', otherRows), []);
@@ -412,8 +435,8 @@ test('the rules a Legend row draws follow Python\'s rows, also after a live reco
 
 test('a rule captioned like a generated row commits, and is edited through, its suffixed row', async () => {
   const s = setup();
-  const trna = { type: 'tRNA', svg_id: 'trna', qualifiers: { product: ['tRNA-Phe'] } };
-  s.state.extractedFeatures.value = [{ type: 'CDS', svg_id: 'cds', qualifiers: { gene: ['a'] } }, trna];
+  const trna = { type: 'tRNA', svg_id: 'trna', record_key: 'record-1', biological_feature_id: 'trna', qualifiers: { product: ['tRNA-Phe'] } };
+  s.state.extractedFeatures.value = [{ type: 'CDS', svg_id: 'cds', record_key: 'record-1', biological_feature_id: 'cds', qualifiers: { gene: ['a'] } }, trna];
   s.state.originalLegendOrder = { value: ['CDS', 'tRNA'] };
   s.state.legendEntries.value = [
     { caption: 'CDS', originalCaption: 'CDS', color: '#54bcf8' },
@@ -436,8 +459,14 @@ test('a rule captioned like a generated row commits, and is edited through, its 
   ];
   s.state.svgContainer = mounted([['CDS', '#54bcf8'], ['CDS [#ff0000]', '#ff0000']]);
   assert.equal(s.actions.getEffectiveLegendCaption(trna), 'CDS [#ff0000]');
-  assert.deepEqual(s.actions.getLegendRowRules('CDS'), []);
-  assert.deepEqual(s.actions.getLegendRowRules('CDS [#ff0000]'), s.state.manualSpecificRules);
+  assert.deepEqual(s.actions.getLegendRowRules(s.view.activeDrawing(), 'CDS'), []);
+  assert.deepEqual(s.actions.getLegendRowRules(s.view.activeDrawing(), 'CDS [#ff0000]'), s.state.manualSpecificRules);
+  // OV-3804 (R15): the rules of a row are those of the drawing the action resolved, never a second read of the
+  // shown drawing.
+  const resolved = { ...s.view.activeDrawing(), manualSpecificRules: [...s.state.manualSpecificRules] };
+  const shownRules = s.state.manualSpecificRules.splice(0);
+  assert.deepEqual(s.actions.getLegendRowRules(resolved, 'CDS [#ff0000]'), resolved.manualSpecificRules, 'the resolved drawing\'s rules');
+  s.state.manualSpecificRules.push(...shownRules);
 
   // Recoloring the rule retires the drawn row and adds the row for the new color.
   assert.equal(await s.actions.commitSpecificRules(() => [{ ...rule, color: '#00ff00' }]), true);
@@ -452,12 +481,12 @@ test('a feature of a caption written in two colors belongs to the row of its col
   const s = setup();
   s.state.manualSpecificRules.push(...rules.map((rule) => ({ ...rule })));
   const [a, b] = s.state.extractedFeatures.value;
-  const edited = { type: 'CDS', svg_id: 'c', qualifiers: { gene: ['c'] } };
+  const edited = { type: 'CDS', svg_id: 'c', record_key: 'record-1', biological_feature_id: 'c', qualifiers: { gene: ['c'] } };
   s.state.extractedFeatures.value.push(edited);
   const keys = s.state.manualSpecificRules.map(ruleKey);
   const matches = [[0], [1], []];
-  recordRuleMatches([a, b, edited], keys, (index) => ({ matched: matches[index], priorities: matches[index].map(() => 0), declined: [] }));
-  s.state.featureColorOverrides.c = { color: '#445566', caption: 'Shared' };
+  recordColorMatches(s.request, [a, b, edited], keys, (index) => ({ matched: matches[index], priorities: matches[index].map(() => 0) }));
+  s.state.featureColorOverrides['record-1\u0000c'] = { color: '#445566', caption: 'Shared' };
   s.state.originalLegendOrder = { value: ['Shared [#112233]', 'Shared [#445566]'] };
   s.state.svgContainer = mounted([['Shared [#112233]', '#112233'], ['Shared [#445566]', '#445566']]);
   const captionOf = s.actions.effectiveLegendCaptions();
@@ -473,7 +502,7 @@ test('a feature of a caption written in two colors belongs to the row of its col
 test('a color edit over a matching captioned rule puts its feature in the row Python draws it in', async () => {
   const s = setup();
   const feature = {
-    type: 'CDS', svg_id: 'f1_record_1', stable_feature_id: 'f1', record_id: 'TESTA',
+    type: 'CDS', svg_id: 'f1_record_1', record_key: 'record-1', biological_feature_id: 'f1_record_1', stable_feature_id: 'f1', record_id: 'TESTA',
     selector: { type: 'CDS', start: 300, end: 600, strand: '+', hash: 'f1', qualifiers: { product: ['ribosomal protein L2'] } },
     qualifiers: { product: ['ribosomal protein L2'] }
   };
@@ -672,8 +701,8 @@ test('Restore gives a deleted palette row the palette color it shows after a pal
 // another batch Result, or a feature hidden since, takes no row of this one.
 test('a rule commit owns no type row of the displayed Result for a feature it does not draw', async () => {
   const s = setup();
-  const a1 = { type: 'CDS', svg_id: 'a1', fill_color: '#54bcf8', qualifiers: { locus_tag: ['A1'] } };
-  const fl2 = { type: 'CDS', svg_id: 'fl2', fill_color: '#54bcf8', qualifiers: { locus_tag: ['FL2'] } };
+  const a1 = { type: 'CDS', svg_id: 'a1', record_key: 'record-1', biological_feature_id: 'a1', fill_color: '#54bcf8', qualifiers: { locus_tag: ['A1'] } };
+  const fl2 = { type: 'CDS', svg_id: 'fl2', record_key: 'record-1', biological_feature_id: 'fl2', fill_color: '#54bcf8', qualifiers: { locus_tag: ['FL2'] } };
   const hidden = { type: 'CDS', svg_id: 'a2', fill_color: '#54bcf8', qualifiers: { locus_tag: ['A2'] }, record_key: 'A', biological_feature_id: 'a2' };
   s.state.extractedFeatures.value = [a1, hidden, fl2];
   s.state.results.value = [{ name: 'A', content: 'a' }, { name: 'B', content: 'b' }];
@@ -694,9 +723,10 @@ test('a rule commit owns no type row of the displayed Result for a feature it do
 // commit still takes the rule's caption out of the Legend editor's record of
 // added rows (`addedLegendCaptions`), as before.
 test('a rule edit on a Result the rule does not color owns no row there and still clears its added caption (OV-2187)', async () => {
-  const s = setup();
-  const a1 = { type: 'CDS', svg_id: 'a1', fill_color: '#54bcf8', qualifiers: { locus_tag: ['A1'] } };
-  const a2 = { type: 'CDS', svg_id: 'a2', fill_color: '#54bcf8', qualifiers: { locus_tag: ['A2'] } };
+  // The rule colors no drawn feature, so the edit asks Color Rule Not Shown: applied anyway (OV-4245).
+  const s = setup(undefined, { askChoice: async () => 'anyway' });
+  const a1 = { type: 'CDS', svg_id: 'a1', record_key: 'record-1', biological_feature_id: 'a1', fill_color: '#54bcf8', qualifiers: { locus_tag: ['A1'] } };
+  const a2 = { type: 'CDS', svg_id: 'a2', record_key: 'record-1', biological_feature_id: 'a2', fill_color: '#54bcf8', qualifiers: { locus_tag: ['A2'] } };
   s.state.extractedFeatures.value = [a1, a2];
   s.state.results.value = [{ name: 'A', content: 'a' }, { name: 'B', content: 'b' }];
   Object.assign(s.state, {
@@ -720,9 +750,9 @@ test('a rule edit on a Result the rule does not color owns no row there and stil
 const paletteNamedRule = (s, rows) => {
   const ref = (value) => ({ value });
   s.state.extractedFeatures.value = [
-    { type: 'CDS', svg_id: 'a', fill_color: '#ff0000', qualifiers: { gene: ['a'] } },
-    { type: 'CDS', svg_id: 'b', fill_color: '#54bcf8', qualifiers: { gene: ['b'] } },
-    { type: 'tRNA', svg_id: 't', fill_color: '#e6194b', qualifiers: { gene: ['t'] } }
+    { type: 'CDS', svg_id: 'a', record_key: 'record-1', biological_feature_id: 'a', fill_color: '#ff0000', qualifiers: { gene: ['a'] } },
+    { type: 'CDS', svg_id: 'b', record_key: 'record-1', biological_feature_id: 'b', fill_color: '#54bcf8', qualifiers: { gene: ['b'] } },
+    { type: 'tRNA', svg_id: 't', record_key: 'record-1', biological_feature_id: 't', fill_color: '#e6194b', qualifiers: { gene: ['t'] } }
   ];
   Object.assign(s.state, {
     originalLegendOrder: ref(rows.map(([key]) => key)), deletedLegendEntries: ref([]), dormantLegendEntries: ref([]),
@@ -781,47 +811,55 @@ test('a rule added in a palette row\'s color beside a rule named like that row k
 // rows by Python's order (a type's captioned rules, then its own row). These cases commit through the real Legend
 // preparation and compare the live Legend keys with the keys `gbdraw circular` draws for the same rules (the CLI,
 // since Generate runs it). `rows` are the keys and colors before the commit.
-const ft = { type: 'tRNA', svg_id: 't', fill_color: '#e6194b', qualifiers: { gene: ['t'] } };
-const fa = { type: 'CDS', svg_id: 'a', fill_color: '#ff0000', qualifiers: { gene: ['a'] } };
-const fb = { type: 'CDS', svg_id: 'b', fill_color: '#54bcf8', qualifiers: { gene: ['b'] } };
+const ft = { type: 'tRNA', svg_id: 't', record_key: 'record-1', biological_feature_id: 't', fill_color: '#e6194b', qualifiers: { gene: ['t'] } };
+const fa = { type: 'CDS', svg_id: 'a', record_key: 'record-1', biological_feature_id: 'a', fill_color: '#ff0000', qualifiers: { gene: ['a'] } };
+const fb = { type: 'CDS', svg_id: 'b', record_key: 'record-1', biological_feature_id: 'b', fill_color: '#54bcf8', qualifiers: { gene: ['b'] } };
 const ruleA = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'tRNA' };
 const ruleB = { ...ruleA, val: '^b$', color: '#e6194b' };
 const STROKE = { strokeColor: '#111111', strokeWidth: 3 };
-const typeRowCommit = async ({ rows, listed = rows.map(([key]) => key), features, rules, edit, strokeOn, strokes = {}, colors = {}, commit = [] }) => {
-  const s = setup();
+// `deleted`: the rows the user deleted, [key, color]; the displayed Result's inventory has them after `rows`, and
+// the Result draws them hidden, as Python draws a deleted row.
+// The displayed Result and the Legend of `s`, and the Legend owner over them.
+const typeRowState = async (s, { rows, features, rules, strokeOn, strokes = {}, colors = {}, deleted = [], listed = rows.map(([key]) => key), palette = { CDS: '#54bcf8', tRNA: '#e6194b' }, commitLegendRowRules = () => true }) => {
   const ref = (value) => ({ value });
   s.state.extractedFeatures.value = features;
   Object.assign(s.state, {
-    appliedPaletteColors: ref({ CDS: '#54bcf8', tRNA: '#e6194b' }),
-    originalLegendOrder: ref(rows.map(([key]) => key)), deletedLegendEntries: ref([]), dormantLegendEntries: ref([]),
-    originalLegendColors: ref(Object.fromEntries(rows)), legendStrokeOverrides: { ...strokes, [strokeOn]: { ...STROKE } },
-    legendColorOverrides: { ...colors }, adv: {}, selectedResultIndex: ref(0), svgContainer: mounted(rows), svgContent: ref('<svg/>')
+    appliedPaletteColors: ref({ ...palette }),
+    originalLegendOrder: ref([...rows, ...deleted].map(([key]) => key)),
+    deletedLegendEntries: ref(deleted.map(([key, color]) => ({ caption: key, originalCaption: key, color }))), dormantLegendEntries: ref([]),
+    originalLegendColors: ref(Object.fromEntries([...rows, ...deleted])), legendStrokeOverrides: { ...strokes, [strokeOn]: { ...STROKE } },
+    legendColorOverrides: { ...colors }, adv: {}, selectedResultIndex: ref(0), svgContainer: mounted([...rows, ...deleted.map(([key, color]) => [key, color, { display: 'none' }])]), svgContent: ref('<svg/>')
   });
   s.state.manualSpecificRules.push(...rules.map((rule) => ({ ...rule })));
   // The displayed Result was drawn from the current rules, so their matches are known.
   assert.equal(await s.preparation.prepare(s.state.manualSpecificRules), true);
   s.state.legendEntries.value = listed.map((key) => ({ caption: key, originalCaption: key }));
-  const legend = createLegendManager({
-    state: s.view, commitLegendRowRules: () => true, readLegendRowColors: (drawing) => displayedLegendRowColors(s.view, drawing, [])
+  return createLegendManager({
+    state: s.view, commitLegendRowRules, readLegendRowColors: (drawing) => displayedLegendRowColors(s.view, drawing, [])
   });
+};
+const typeRowCommit = async ({ edit, commit = [], ...result }) => {
+  const s = setup();
+  const legend = await typeRowState(s, result);
   let live = null;
   // The first preparation is the commit's; applying it changes the Legend rows the commit's input reads, which
   // makes the commit prepare once more, and that second answer is not the one to read.
   s.setLegendPreparation(async (intents) => {
     if (live) return;
-    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), defaultRowOf: s.defaultRowOf() });
+    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), rowSources: s.rowSources(), defaultRowOf: s.defaultRowOf(), legendOrder: s.legendOrder() });
     prepared.apply();
     const drawing = s.view.activeDrawing();
     live = {
       keys: drawing.legendEntries.value.map(legendEntryKey), strokes: { ...drawing.legendStrokeOverrides },
       colors: { ...drawing.legendColorOverrides }, rekeyed: [...s.rekeyed()], owned: [...s.ownedKeys()],
-      takenOver: [...(s.typeRowsTakenOver() || [])]
+      takenOver: [...(s.typeRowsTakenOver() || [])], deleted: drawing.deletedLegendEntries.value.map(legendEntryKey),
+      intents: intents.map((intent) => ({ ...intent }))
     };
   });
   assert.equal(await s.actions.commitSpecificRules(edit, ...commit), true);
   return live;
 };
-const BEFORE_A = [['other proteins', '#54bcf8'], ['tRNA [#ff0000]', '#ff0000'], ['tRNA', '#e6194b']];
+const BEFORE_A = [['tRNA [#ff0000]', '#ff0000'], ['other proteins', '#54bcf8'], ['tRNA', '#e6194b']];
 const JOINED = [['tRNA [#ff0000]', '#ff0000'], ['tRNA [#e6194b]', '#e6194b']];
 // OV-4040: Generate draws the new rule in the palette tRNA row's color as "tRNA [#e6194b]" and retires the
 // row "tRNA"; the records of that row go to the new key.
@@ -835,6 +873,22 @@ for (const [name, added, keys] of [
     assert.deepEqual({ ...live.strokes['tRNA [#e6194b]'] }, STROKE, 'the row\'s stroke record moved to the rule\'s key');
   });
 }
+// OV-4040 with the rule in the type row's name and color written as the type color value: a tRNA rule of `palette`
+// draws in the tRNA palette color, as the same rule written in that hex does, so the commit reads the same Legend
+// rows, taken and re-keyed keys, and intents (the rule row "tRNA [#e6194b]" in the applied color, never "palette").
+// (A rule of `palette` colors only its own type, so it meets its type row by taking the type's features.)
+test('a rule of the type color value in its type row\'s name commits as the same rule in that hex does (OV-4040)', async () => {
+  const joining = { feat: 'tRNA', qual: 'gene', val: '^t$', cap: 'tRNA' };
+  const read = (color) => typeRowCommit({ rows: BEFORE_A, features: [fa, fb, ft], rules: [ruleA], edit: (current) => [...current, { ...joining, color }], strokeOn: 'tRNA' });
+  const byHex = await read('#e6194b');
+  const byPalette = await read(TYPE_COLOR_VALUE);
+  assert.deepEqual(byPalette, byHex);
+  // Feature b takes no rule here, so "other proteins" stays; the rule takes every tRNA feature, so the commit takes
+  // the type row "tRNA" and lists the rule's row "tRNA [#e6194b]" in its place.
+  assert.deepEqual(byHex.keys, ['tRNA [#ff0000]', 'other proteins', 'tRNA [#e6194b]']);
+  assert.deepEqual(byHex.intents.map((intent) => [intent.caption, intent.color]), [['tRNA [#ff0000]', '#ff0000'], ['tRNA [#e6194b]', '#e6194b']]);
+  assert.equal(byPalette.intents.some((intent) => intent.color === TYPE_COLOR_VALUE), false, 'an intent is in the applied color');
+});
 // OV-4042: with the tRNA feature first, Python draws the type row before the rule rows, so the new rule joins
 // "tRNA" and no row "tRNA [#e6194b]" appears.
 test('a rule in a type row\'s name and color joins a type row Python draws first under that row\'s key (OV-4042)', async () => {
@@ -899,24 +953,141 @@ test('adding a rule that takes a type row\'s features re-keys another rule\'s ro
 });
 // OV-1486 (PD-OI-063): removing the only captioned CDS rule from a sorted Legend gives the CDS type its own row back
 // ("other proteins" becomes "CDS"). The type still draws a row, so the commit does not take its listed row: the row
-// keeps its place in the sorted order, with its records, and the rerender draws it as "CDS" there.
-test('removing a rule keeps the place of the type row it gives back in a sorted Legend (OV-1486)', async () => {
+// stays listed in its sorted place with its records. The commit leaves the record of the user's order as the Sort
+// wrote it (this case starts without one; the browser case of OV-1486 sorts first). The returning "CDS" row follows the
+// listed rows, as Python ignores a listed key it does not draw.
+test('removing a rule keeps the listed row of the type it gives back in a sorted Legend (OV-1486)', async () => {
   const alphaRule = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'alpha' };
   const live = await typeRowCommit({
     rows: [['alpha', '#ff0000'], ['other proteins', '#54bcf8'], ['tRNA', '#e6194b']], listed: ['tRNA', 'other proteins', 'alpha'],
     features: [fa, fb, ft], rules: [alphaRule], edit: (current) => current.filter((rule) => rule.cap !== 'alpha'), strokeOn: 'other proteins'
   });
   assert.equal(live.owned.includes('other proteins'), false, 'the commit does not take the CDS type\'s row');
-  assert.deepEqual(live.keys, ['tRNA', 'other proteins'], 'the CDS type\'s row keeps its place in the sorted order');
+  assert.deepEqual(live.keys, ['tRNA', 'other proteins'], 'the CDS type\'s row stays listed in its sorted place');
   assert.deepEqual({ ...live.strokes['other proteins'] }, STROKE, 'and its records');
+});
+// OV-4130: a deletion hides a row by its key. With the type row "tRNA" deleted, adding rule H gives rule G's row
+// (listed as "tRNA [#ff0000]") the key "tRNA" of the deleted row, which Generate no longer draws: the commit drops
+// that deletion with the row's other records, so G's row, which the user never deleted, stays listed.
+test('adding a rule that takes a deleted type row\'s features keeps the rule row that takes its key listed (OV-4130)', async () => {
+  const live = await typeRowCommit({
+    rows: [['tRNA [#ff0000]', '#ff0000'], ['other proteins', '#54bcf8']], deleted: [['tRNA', '#e6194b']], features: [fa, fb, ft],
+    rules: [ruleA], edit: (current) => [...current, ruleH], strokeOn: 'tRNA [#ff0000]'
+  });
+  assert.deepEqual(live.rekeyed, [['tRNA [#ff0000]', 'tRNA']], 'rule G\'s row takes the key `gbdraw circular` draws it under');
+  assert.deepEqual(live.keys, ['tRNA', 'other proteins', 'x'], 'rule G\'s row stays listed under that key');
+  assert.deepEqual({ ...live.strokes.tRNA }, STROKE, 'with its stroke record');
+  assert.deepEqual(live.deleted, [], 'and the deleted type row\'s deletion goes, as its other records do');
+});
+// A deleted rule row that a commit re-keys stays deleted under its new key.
+test('adding a rule that takes a type row\'s features keeps a deleted rule row deleted under its new key (OV-4130)', async () => {
+  const live = await typeRowCommit({
+    rows: [['other proteins', '#54bcf8'], ['tRNA', '#e6194b']], deleted: [['tRNA [#ff0000]', '#ff0000']], features: [fa, fb, ft],
+    rules: [ruleA], edit: (current) => [...current, ruleH], strokeOn: 'tRNA [#ff0000]'
+  });
+  assert.deepEqual(live.rekeyed, [['tRNA [#ff0000]', 'tRNA']]);
+  assert.deepEqual(live.deleted, ['tRNA'], 'the deletion follows rule G\'s row to its new key');
+  assert.deepEqual(live.keys, ['other proteins', 'x'], 'rule G\'s row is not listed, and the type row it takes over goes');
+  assert.deepEqual({ ...live.strokes.tRNA }, STROKE, 'rule G\'s stroke record follows its row');
+});
+// The commit writes the deletions in its History step: Undo deletes the type row again and lists rule G's row under
+// its old key.
+test('Undo of a commit that drops a deleted type row\'s deletion deletes that row again (OV-4130)', () => withDocument(async () => {
+  let legend = null;
+  /** @param {Record<string, any>} state */
+  const snapshot = (state) => () => structuredClone({
+    rules: state.manualSpecificRules, entries: state.legendEntries.value, deleted: state.deletedLegendEntries.value
+  });
+  /** @param {Record<string, any>} state */
+  const restore = (state) => ({ rules, entries, deleted }) => {
+    state.manualSpecificRules.splice(0, Infinity, ...structuredClone(rules));
+    state.legendEntries.value = structuredClone(entries);
+    state.deletedLegendEntries.value = structuredClone(deleted);
+  };
+  const s = setup(undefined, {
+    createHistory: (state) => createHistoryManager({
+      buildIntent: snapshot(state), applyIntent: restore(state), buildCheckpoint: snapshot(state), applyCheckpoint: restore(state)
+    }),
+    prepareFileLegendEntries: (...args) => legend.prepareFileLegendEntries(...args)
+  });
+  legend = await typeRowState(s, {
+    rows: [['tRNA [#ff0000]', '#ff0000'], ['other proteins', '#54bcf8']], deleted: [['tRNA', '#e6194b']], features: [fa, fb, ft],
+    rules: [ruleA], strokeOn: 'tRNA [#ff0000]'
+  });
+  await s.history.initializeIntentBaseline();
+  assert.equal(await s.actions.commitSpecificRules((current) => [...current, ruleH]), true);
+  assert.deepEqual(s.state.legendEntries.value.map(legendEntryKey), ['tRNA', 'other proteins', 'x']);
+  assert.deepEqual(s.state.deletedLegendEntries.value.map(legendEntryKey), [], 'the commit drops the deletion');
+  await s.history.undo();
+  assert.deepEqual(s.state.manualSpecificRules.map((rule) => rule.cap), ['tRNA']);
+  assert.deepEqual(s.state.legendEntries.value.map(legendEntryKey), ['tRNA [#ff0000]', 'other proteins']);
+  assert.deepEqual(s.state.deletedLegendEntries.value.map(legendEntryKey), ['tRNA'], 'Undo deletes the type row again');
+}));
+// A deleted rule row whose rules join a listed rule row under one key: the row of that key draws features the user
+// did not delete, so the deletion goes instead of hiding them. Rules a ("alpha" red, its row deleted) and b ("alpha"
+// blue, listed); recoloring b to red makes one row "alpha" of both.
+const alphaRed = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'alpha' };
+const alphaBlue = { ...alphaRed, val: '^b$', color: '#0000ff' };
+const ALPHA_JOIN = {
+  rows: [['alpha [#0000ff]', '#0000ff'], ['tRNA', '#e6194b']], deleted: [['alpha [#ff0000]', '#ff0000']],
+  features: [fa, fb, ft], rules: [alphaRed, alphaBlue], strokeOn: 'alpha [#0000ff]'
+};
+/** @param {readonly Record<string, string>[]} current */
+const recolorBlueRed = (current) => current.map((rule) => (rule.color === '#0000ff' ? { ...rule, color: '#ff0000' } : rule));
+test('a rule edit that joins a deleted rule row and a listed one keeps the joined row listed', async () => {
+  const live = await typeRowCommit({ ...ALPHA_JOIN, edit: recolorBlueRed });
+  assert.deepEqual(live.rekeyed, [['alpha [#ff0000]', 'alpha']], 'the deleted row\'s rules are drawn under "alpha"');
+  assert.deepEqual(live.keys, ['alpha', 'tRNA'], 'the Legend keys of `gbdraw circular`: the joined row is listed');
+  assert.deepEqual(live.deleted, [], 'and the deletion of the row it joined goes');
+});
+test('Undo of a rule edit that joins a deleted rule row and a listed one deletes the row again', () => withDocument(async () => {
+  let legend = null;
+  /** @param {Record<string, any>} state */
+  const snapshot = (state) => () => structuredClone({
+    rules: state.manualSpecificRules, entries: state.legendEntries.value, deleted: state.deletedLegendEntries.value
+  });
+  /** @param {Record<string, any>} state */
+  const restore = (state) => ({ rules, entries, deleted }) => {
+    state.manualSpecificRules.splice(0, Infinity, ...structuredClone(rules));
+    state.legendEntries.value = structuredClone(entries);
+    state.deletedLegendEntries.value = structuredClone(deleted);
+  };
+  const s = setup(undefined, {
+    createHistory: (state) => createHistoryManager({
+      buildIntent: snapshot(state), applyIntent: restore(state), buildCheckpoint: snapshot(state), applyCheckpoint: restore(state)
+    }),
+    prepareFileLegendEntries: (...args) => legend.prepareFileLegendEntries(...args)
+  });
+  legend = await typeRowState(s, ALPHA_JOIN);
+  await s.history.initializeIntentBaseline();
+  assert.equal(await s.actions.commitSpecificRules(recolorBlueRed), true);
+  // In the default order the joined row takes the place Generate draws it in (OV-4137).
+  assert.deepEqual(s.state.legendEntries.value.map(legendEntryKey), ['alpha', 'tRNA']);
+  assert.deepEqual(s.state.deletedLegendEntries.value.map(legendEntryKey), []);
+  await s.history.undo();
+  assert.deepEqual(s.state.manualSpecificRules.map((rule) => rule.color), ['#ff0000', '#0000ff']);
+  assert.deepEqual(s.state.legendEntries.value.map(legendEntryKey), ['alpha [#0000ff]', 'tRNA']);
+  assert.deepEqual(s.state.deletedLegendEntries.value.map(legendEntryKey), ['alpha [#ff0000]'], 'Undo deletes the row again');
+}));
+// The same join onto the key of a type row a rule takes over: rule G's row "tRNA [#ff0000]" is deleted, rule G2's
+// "tRNA [#0000ff]" is listed; adding rule H and recoloring G2 to red draws one row "tRNA" of both rules.
+test('a rule edit that joins a deleted rule row and a listed one on a taken-over type row\'s key keeps the row listed', async () => {
+  const ruleG2 = { ...ruleA, val: '^b$', color: '#0000ff' };
+  const live = await typeRowCommit({
+    rows: [['tRNA [#0000ff]', '#0000ff'], ['tRNA', '#e6194b']], deleted: [['tRNA [#ff0000]', '#ff0000']], features: [fa, fb, ft],
+    rules: [ruleA, ruleG2], edit: (current) => [...recolorBlueRed(current), ruleH], strokeOn: 'tRNA [#0000ff]'
+  });
+  assert.deepEqual(live.rekeyed, [['tRNA [#ff0000]', 'tRNA']]);
+  assert.deepEqual(live.keys, ['tRNA', 'x'], 'the Legend keys of `gbdraw circular`: the joined row is listed in the type row\'s place');
+  assert.deepEqual(live.deleted, [], 'and no deletion hides it');
 });
 // OV-2193: renaming a whole row into another listed rule row of its color joins the two rows. The joined row is no
 // type row a re-keyed rule row takes over, so it keeps its place and its records, and the renamed row's records do
 // not move onto it.
 test('a rename that joins another listed row keeps that row and its records (OV-2193)', async () => {
-  const fbeta = { type: 'CDS', svg_id: 'b1', fill_color: '#2a9d8f', qualifiers: { gene: ['b1'] } };
-  const fdelta = { type: 'CDS', svg_id: 'd', fill_color: '#e9c46a', qualifiers: { gene: ['d'] } };
-  const falpha = { type: 'CDS', svg_id: 'al', fill_color: '#2a9d8f', qualifiers: { gene: ['al'] } };
+  const fbeta = { type: 'CDS', svg_id: 'b1', record_key: 'record-1', biological_feature_id: 'b1', fill_color: '#2a9d8f', qualifiers: { gene: ['b1'] } };
+  const fdelta = { type: 'CDS', svg_id: 'd', record_key: 'record-1', biological_feature_id: 'd', fill_color: '#e9c46a', qualifiers: { gene: ['d'] } };
+  const falpha = { type: 'CDS', svg_id: 'al', record_key: 'record-1', biological_feature_id: 'al', fill_color: '#2a9d8f', qualifiers: { gene: ['al'] } };
   const beta = { feat: 'CDS', qual: 'gene', val: '^b1$', color: '#2a9d8f', cap: 'beta' };
   const delta = { feat: 'CDS', qual: 'gene', val: '^d$', color: '#e9c46a', cap: 'delta' };
   const alpha = { feat: 'CDS', qual: 'gene', val: '^al$', color: '#2a9d8f', cap: 'alpha' };
@@ -937,20 +1108,42 @@ test('a rename that joins another listed row keeps that row and its records (OV-
   assert.deepEqual(live.colors, { alpha: '#123456' }, 'and its Legend color');
 });
 
+// OV-4132 (PD-OI-061 scenario revision 5): Keep both renames rule row "beta" (CDS, in the palette's old tRNA color)
+// to "tRNA" after the Legend item popup gave the type tRNA the default color #123456 (the applied palette colors),
+// before any Generate: the displayed Result still draws both rows in #e6194b. The tRNA feature is first, as in the
+// app. `gbdraw circular` draws two rows, the type row "tRNA" and "tRNA [#e6194b]" in beta's place; the Legend
+// numbers them "tRNA (1)" and "tRNA (2)". The commit is the one Keep both makes for a row renamed whole
+// (color-actions.js); the defect refused it with LEGEND_ROW_CONFLICT.
+test('Keep both onto a type row given another default color draws two rows (OV-4132)', async () => {
+  const live = await typeRowCommit({
+    rows: [['tRNA', '#e6194b'], ['beta', '#e6194b'], ['other proteins', '#54bcf8']],
+    features: [ft, { ...fa, fill_color: '#e6194b' }, fb],
+    rules: [{ ...ruleB, val: '^a$', cap: 'beta' }], edit: (current) => [{ ...current[0], cap: 'tRNA' }], strokeOn: 'beta',
+    palette: { CDS: '#54bcf8', tRNA: '#123456' },
+    commit: ['rename', {
+      previousLegendIntents: [{ caption: 'beta', color: '#e6194b' }],
+      legendPlacement: { name: 'tRNA', color: '#e6194b', at: 'beta', replaces: true }
+    }]
+  });
+  assert.deepEqual(live.keys, ['tRNA', 'tRNA [#e6194b]', 'other proteins'], 'the Legend keys of `gbdraw circular`, beta\'s row in its place');
+  assert.deepEqual({ ...live.strokes['tRNA [#e6194b]'] }, STROKE, 'beta\'s stroke record follows its row');
+  assert.deepEqual(live.takenOver, [], 'the type row stays a row of its own');
+});
+
 // OV-344: the rows a rule commit draws are those of the displayed Result. A
 // rule whose features only another batch Result draws, or that a Feature
 // visibility rule hides, draws no row on it, as Generate draws none.
 test('a rule commit draws no row for a rule that only features the displayed Result does not draw match (OV-344)', async () => {
   const s = setup();
-  const shown = { type: 'CDS', svg_id: 'b1', qualifiers: { locus_tag: ['B1'] } };
-  const ruleHidden = { type: 'CDS', svg_id: 'b2', qualifiers: { locus_tag: ['B2'] } };
-  const otherResult = { type: 'CDS', svg_id: 'a2', qualifiers: { locus_tag: ['A2'] } };
+  const shown = { type: 'CDS', svg_id: 'b1', record_key: 'record-1', biological_feature_id: 'b1', qualifiers: { locus_tag: ['B1'] } };
+  const ruleHidden = { type: 'CDS', svg_id: 'b2', record_key: 'record-1', biological_feature_id: 'b2', qualifiers: { locus_tag: ['B2'] } };
+  const otherResult = { type: 'CDS', svg_id: 'a2', record_key: 'record-1', biological_feature_id: 'a2', qualifiers: { locus_tag: ['A2'] } };
   s.state.extractedFeatures.value = [otherResult, shown, ruleHidden];
   s.state.results.value = [{ name: 'A', content: 'a' }, { name: 'B', content: 'b' }];
   const hideB2 = { recordId: '*', featureType: 'CDS', qualifier: 'locus_tag', value: '^B2$', action: 'off' };
   s.state.featureVisibilityManualRules = [hideB2];
   // Python's matches of the visibility rule (R4).
-  [shown, ruleHidden, otherResult].forEach((feature) => recordVisibilityMatch(feature, hideB2, { matches: feature === ruleHidden }));
+  recordVisibilityMatchesOf(s.request, [shown, ruleHidden, otherResult], hideB2, [ruleHidden]);
   s.state.displayedResultMetadata = () => ({ renderedFeatureIdentities: { renderedIds: new Set(['b1', 'b2']) } });
   let intents = null;
   s.setLegendPreparation(async (next) => { intents = next; });
@@ -967,10 +1160,11 @@ test('a rule commit draws no row for a rule that only features the displayed Res
 // color: Python draws it in "<caption> [<hex>]" and keeps the track's row.
 test('a rule captioned with a track row draws its own row, and the commit leaves the track row alone', () => {
   const rows = (entries) => new Map(entries.map(([key, color]) => [key, { key, color }]));
-  const fl2 = { type: 'CDS', svg_id: 'fl2', fill_color: '#a0a0a0', qualifiers: {} };
+  const request = ownCommittedRequest()();
+  const fl2 = { type: 'CDS', svg_id: 'fl2', record_key: 'record-1', biological_feature_id: 'fl2', fill_color: '#a0a0a0', qualifiers: {} };
   const live = { feat: 'CDS', qual: 'locus_tag', val: '^FL2$', color: '#ff0000', cap: 'GC content' };
   const next = { ...live, color: '#00ff00' };
-  recordRuleMatches([fl2], [ruleKey(live), ruleKey(next)], () => ({ matched: [0, 1], priorities: [0, 0], declined: [] }));
+  recordColorMatches(request, [fl2], [ruleKey(live), ruleKey(next)], () => ({ matched: [0, 1], priorities: [0, 0] }));
   const context = {
     rules: [live], features: [fl2], originalLegendOrder: ['other proteins', 'GC content'],
     pythonRows: rows([['other proteins', '#54bcf8'], ['GC content', '#a0a0a0']])
@@ -1005,6 +1199,114 @@ test('the Legend editor recolors the rule of a suffixed row, and only that row',
   assert.equal(legend.updateLegendEntryColor(0, '#123456'), true, 'the generated CDS row is no rule row');
   assert.equal(committed.length, 1);
   assert.deepEqual(state.legendColorOverrides, { CDS: '#123456' }, 'a Legend-only color');
+});
+
+// The Legend editor's color edit of row `index` of the Legend Python drew (`rows`: key, caption, color) for `rules`
+// over `features` in the type colors `palette`, through the rule owner's write port as the app wires it: no rule
+// match is recorded first, as after a Session Load or a Gallery example open, so the owner prepares the matches the
+// edit reads. The rule table it commits, and the History steps.
+async function legendRowColorEdit({ rules, features, palette, rows }, index, color) {
+  const s = setup();
+  const ref = (value) => ({ value });
+  // Every catalog row has its identity (a record key and a biological feature ID), by which Python's matches name it.
+  const catalog = features.map((feature) => ({ record_key: 'record-1', biological_feature_id: feature.svg_id, ...feature }));
+  Object.assign(s.state, {
+    manualSpecificRules: [...rules], extractedFeatures: ref(catalog), appliedPaletteColors: ref(palette),
+    svgContainer: mounted(rows.map(({ key, color: fill }) => [key, fill])),
+    legendEntries: ref(rows.map(({ key, caption, color: fill }) => ({ caption, originalCaption: key, color: fill }))),
+    originalLegendOrder: ref(rows.map(({ key }) => key)), adv: {}
+  });
+  const legend = createLegendManager({ state: s.view, commitLegendRowRules: s.actions.commitSpecificRules,
+    readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+  assert.equal(await legend.updateLegendEntryColor(index, color), true);
+  return { rules: s.state.manualSpecificRules, steps: s.transactions };
+}
+
+// Q5 (i) (Owner 2026-11-19): a Legend color of one type's row that a named `*` rule of the type color value draws
+// writes, just before the `*` rule, a rule for that type only in the new color; the `*` rule stays as written, so the
+// tRNA row and feature keep the type color. The row's type is read from the Legend state (its drawn features and
+// type colors), by the row's key. With no rule match recorded (a Session just loaded), the rule owner prepares
+// the matches before the edit reads them, so the edit is not dropped.
+test('the Legend editor recolors one type\'s row of a named `*` rule of the type color value with a rule for that type (Q5 (i))', async () => {
+  const star = { feat: '*', qual: 'product', val: 'tRNA|COX', color: TYPE_COLOR_VALUE, cap: 'Highlighted' };
+  const { rules, steps } = await legendRowColorEdit({
+    rules: [star], palette: { tRNA: '#e8b441', CDS: '#54bcf8' },
+    features: [
+      { id: 't1', svg_id: 't1', type: 'tRNA', qualifiers: { product: ['tRNA-Leu'] } },
+      { id: 'h1', svg_id: 'h1', type: 'CDS', qualifiers: { product: ['COX1'] } }
+    ],
+    rows: [
+      { key: 'Highlighted [#e8b441]', caption: 'Highlighted', color: '#e8b441' },
+      { key: 'Highlighted [#54bcf8]', caption: 'Highlighted', color: '#54bcf8' }
+    ]
+  }, 1, '#e63946');
+  assert.deepEqual(rules, [{ ...star, feat: 'CDS', color: '#e63946' }, star]);
+  assert.equal(rules[1], star, 'the `*` rule is the same row');
+  assert.deepEqual(steps, ['Change legend color'], 'one History step');
+});
+
+// Q5 (i) copies a named `*` rule of the type color value only for the types whose features it colors in the edited
+// row (the Legend state's rule matches), never for a type whose row only shares the fill: here the CDS copy takes
+// the CDS feature, so a later edit of the CDS row revises that copy and leaves the `*` rule as written (no second
+// copy), and a tRNA row in the CDS color that the `*` rule does not draw gets no rule.
+test('a Legend color of one type\'s row of a named `*` rule of the type color value copies it only for the types it colors there (Q5 (i))', async () => {
+  const star = { feat: '*', qual: 'product', val: 'tRNA|COX', color: TYPE_COLOR_VALUE, cap: 'Highlighted' };
+  const palette = { tRNA: '#e8b441', CDS: '#54bcf8' };
+  const features = [
+    { id: 't1', svg_id: 't1', type: 'tRNA', qualifiers: { product: ['tRNA-Leu'] } },
+    { id: 'h1', svg_id: 'h1', type: 'CDS', qualifiers: { product: ['COX1'] } }
+  ];
+  const rowsIn = (cds) => [
+    { key: 'Highlighted [#e8b441]', caption: 'Highlighted', color: '#e8b441' },
+    { key: `Highlighted [${cds}]`, caption: 'Highlighted', color: cds }
+  ];
+  let rules = [star];
+  let cds = '#54bcf8';
+  const cdsRule = (color) => ({ ...star, feat: 'CDS', color });
+  for (const color of ['#e63946', '#54bcf8', '#ff0000']) {
+    ({ rules } = await legendRowColorEdit({ rules, features, palette, rows: rowsIn(cds) }, 1, color));
+    cds = color;
+    assert.deepEqual(rules, [cdsRule(color), star], `CDS row to ${color}: one CDS rule, revised`);
+    assert.equal(rules[1], star, 'the `*` rule is the same row');
+  }
+});
+
+test('a Legend color of one type\'s row of a named `*` rule of the type color value writes no rule for another type of that fill (Q5 (i))', async () => {
+  const shared = { feat: '*', qual: 'product', val: 'rRNA|cytochrome', color: TYPE_COLOR_VALUE, cap: 'Highlighted' };
+  const { rules: next } = await legendRowColorEdit({
+    rules: [shared], palette: { CDS: '#54bcf8', tRNA: '#54bcf8', rRNA: '#6a3d9a' },
+    features: [
+      { id: 'c1', svg_id: 'c1', type: 'CDS', qualifiers: { product: ['cytochrome b'] } },
+      { id: 't2', svg_id: 't2', type: 'tRNA', qualifiers: { product: ['tRNA-Leu'] } },
+      { id: 'r1', svg_id: 'r1', type: 'rRNA', qualifiers: { product: ['16S rRNA'] } }
+    ],
+    rows: [
+      { key: 'Highlighted [#54bcf8]', caption: 'Highlighted', color: '#54bcf8' },
+      { key: 'Highlighted [#6a3d9a]', caption: 'Highlighted', color: '#6a3d9a' },
+      { key: 'tRNA', caption: 'tRNA', color: '#54bcf8' }
+    ]
+  }, 0, '#e63946');
+  assert.deepEqual(next, [{ ...shared, feat: 'CDS', color: '#e63946' }, shared], 'no rule for the tRNA row the `*` rule does not draw');
+});
+
+// Q5 (i) leaves every other rule of an edited row to its revision: a named `*` rule of a literal color, an unnamed
+// `*` rule of the type color value (it draws no row of its own), a rule for one type, and an edit for no row.
+test('only a named `*` rule of the type color value gives an edited row\'s type a rule of its own (Q5 (i))', () => {
+  const context = { rules: [], features: [{ type: 'tRNA' }, { type: 'CDS' }], palette: { tRNA: '#e8b441', CDS: '#54bcf8' } };
+  const revise = (row, patch) => ({ ...row, ...patch, revised: true });
+  for (const rule of [
+    { feat: '*', qual: 'product', val: 'COX', color: '#54BCF8', cap: 'Highlighted' },
+    { feat: '*', qual: 'product', val: 'COX', color: TYPE_COLOR_VALUE, cap: '' },
+    { feat: 'CDS', qual: 'product', val: 'COX', color: TYPE_COLOR_VALUE, cap: 'Highlighted' }
+  ]) {
+    const rows = [rule];
+    const read = () => ({ ...context, rules: rows });
+    assert.deepEqual(reviseLegendRowRules(rows, rows, ['Highlighted', 'Highlighted [#54bcf8]'], read, { color: '#ff0000' }, revise),
+      [{ ...rule, color: '#ff0000', revised: true }], JSON.stringify(rule));
+  }
+  const star = { feat: '*', qual: 'product', val: 'COX', color: TYPE_COLOR_VALUE, cap: 'Highlighted' };
+  assert.deepEqual(reviseLegendRowRules([star], [star], [], () => assert.fail('no Legend state read without a row'), { cap: 'X' }, revise),
+    [{ ...star, cap: 'X', revised: true }], 'the rule scope: the rule whole');
 });
 
 // D-35: a Legend color edit of a row that merges a rule's row (one name, one
@@ -1045,9 +1347,11 @@ test('the Legend editor recolors every row a merged row stands for, a rule row t
 // for, through the Legend owner's writers, and the row stays one row.
 test('the popup\'s Legend item scope recolors and restrokes every row a merged row stands for (D-35, review N-1)', async () => {
   const ref = (value) => ({ value });
-  const cds = { id: 'c1', svg_id: 'c1', type: 'CDS', qualifiers: {} };
-  // CDS renamed `Shared` in the color of the tRNA rule row `Shared`: one row.
+  // CDS renamed `Shared` in the color of the tRNA rule row `Shared`: one row. With `defaultColorType`, CDS's
+  // default color draws the row of `key` beside the rule (OV-4213); without, the row's feature is of no type the row
+  // names, so no default color draws it.
   const fixture = (defaultColorType, key = 'CDS') => {
+    const cds = { id: 'c1', svg_id: 'c1', record_key: 'record-1', biological_feature_id: 'c1', type: defaultColorType ? 'CDS' : 'gene', qualifiers: {} };
     const rule = { feat: 'tRNA', qual: 'product', val: '.*', color: '#445566', cap: 'Shared' };
     const state = {
       manualSpecificRules: [rule],
@@ -1055,7 +1359,8 @@ test('the popup\'s Legend item scope recolors and restrokes every row a merged r
       results: ref([]), selectedResultIndex: ref(0), appliedPaletteColors: ref({ CDS: '#445566' }),
       extractedFeatures: ref([cds]), biologicalFeatures: ref([cds]), clickedFeature: ref(null),
       featureStyleScopeDialog: { show: true, kind: 'fill', feat: cds, color: '#ff0000', strokeColor: null, strokeWidth: null,
-        legendName: key, matchingRule: null, siblingCount: 1, ruleMatchCount: 0, defaultColorType },
+        legendName: key, matchingRule: null, siblingCount: 1, ruleMatchCount: 0,
+        defaultColorChanges: defaultColorType ? [{ type: defaultColorType, replacedColor: null }] : [] },
       resetColorDialog: {}, legendRenameDialog: {},
       legendEntries: ref([
         { caption: 'Shared', originalCaption: key, color: '#445566' },
@@ -1079,8 +1384,8 @@ test('the popup\'s Legend item scope recolors and restrokes every row a merged r
         options.afterCommit?.([]);
         return true;
       },
-      getLegendRowRules: (key) => (key === 'Shared' ? state.manualSpecificRules : []),
-      otherLegendRowType: () => null,
+      getLegendRowRules: (_drawing, key) => (key === 'Shared' ? state.manualSpecificRules : []),
+      otherLegendRowType: (caption) => (caption === 'other proteins' ? 'CDS' : null),
       effectiveLegendCaptions: () => () => key,
       findFeaturesWithSameLegendItem: () => [], findFeaturesWithSameDisplayedLabel: () => [],
       findFeaturesWithSameIndividualLabel: () => [], getDisplayedFeatureLabel: () => '', getIndividualFeatureLabel: () => '',
@@ -1098,7 +1403,7 @@ test('the popup\'s Legend item scope recolors and restrokes every row a merged r
     if (defaultColorType) assert.deepEqual(defaults, [['CDS', '#ff0000']], 'the palette row\'s default color');
     else assert.deepEqual(state.legendColorOverrides, { CDS: '#ff0000' }, 'the other key\'s Legend color, in the rule commit');
   }
-  // One route sets a type's default color: the Legend popup (`setLegendRowDefaultColor`) ends where the scope choice
+  // One route sets a type's default color: the Legend popup (`setLegendRowColor`) ends where the scope choice
   // does, the row's own Legend color released through the Legend owner by the row's key: a type's own row, or its
   // "other" row, whose type's default color draws it too (OV-3497).
   for (const key of ['CDS', 'other proteins']) {
@@ -1107,7 +1412,7 @@ test('the popup\'s Legend item scope recolors and restrokes every row a merged r
     assert.equal(key in viaScope.state.legendColorOverrides, false, `${key}: the row follows its type's default color again`);
     assert.deepEqual(viaScope.defaults, [['CDS', '#ff0000']], `${key}: the CDS default color`);
     const viaPopup = fixture('CDS', key);
-    await viaPopup.popup.setLegendRowDefaultColor(key, 'CDS', '#ff0000');
+    await viaPopup.popup.setLegendRowColor(key, '#ff0000');
     const outcome = ({ state, committed, defaults }) => ({
       rules: state.manualSpecificRules, overrides: { ...state.legendColorOverrides }, committed, defaults
     });
@@ -1241,7 +1546,7 @@ test('a whole-row Legend rename asks no rerender, an appended or partial one ask
   const rekeys = [];
   const actions = createFeatureRuleActions({
     ref: value => ({ value }), computed: get => ({ get value() { return get(); } }), state: drawingState,
-    ...ruleOwnerPorts(createRulePreparation({ state: drawingState, evaluate: evaluatePythonRules, synthesize: synthesizePythonColorRules, synthesisQualifiers: synthesisPythonQualifiers })),
+    ...ruleOwnerPorts(createRulePreparation({ committedRequest: ownCommittedRequest(), state: drawingState, evaluate: (payload) => catalogRulesOver(() => [...drawingState.extractedFeatures.value, ...drawingState.biologicalFeatures.value])(payload), synthesize: synthesisOver(() => [...drawingState.extractedFeatures.value, ...drawingState.biologicalFeatures.value]) })),
     runUndoableCheckpoint: async (_label, commit) => commit(), runUndoable: async (_label, commit) => commit(),
     prepareFileLegendEntries: async (intents, options = {}) => {
       orders.push(options.legendOrder ?? null);
@@ -1288,11 +1593,14 @@ test('a whole-row Legend rename asks no rerender, an appended or partial one ask
   // renderer row by its key. A row Keep both places takes no order (D-29),
   // and a build without an answer gives none.
   const trnaRule = { feat: 'tRNA', qual: 'product', val: '^tRNA-Gly$', color: '#112233', cap: 'delta' };
+  // A rule row of the answer: its rule's index and the type it is drawn for.
+  const ruleRow = (rule, type = 'CDS') => ({ rule, type });
   for (const [name, next, legend, order, legendPlacement] of [
-    ['one type', [tagRule('A', 'delta'), tagRule('B', 'beta')], [1, 0, 'other proteins'], ['beta', 'delta', 'other proteins'], null],
-    ['two types', [trnaRule, tagRule('B', 'beta')], [1, 0], ['beta', 'delta'], null],
-    ['Keep both', [tagRule('A', 'delta'), tagRule('B', 'beta')], [0, 1], null, { name: 'delta', color: '#112233', at: 'beta' }],
-    ['no answer', [tagRule('A', 'delta'), tagRule('B', 'beta')], null, null, null]
+    ['one type', [tagRule('A', 'delta'), tagRule('B', 'beta')], [ruleRow(1), ruleRow(0), 'other proteins'], ['beta', 'delta', 'other proteins'], null],
+    ['two types', [trnaRule, tagRule('B', 'beta')], [ruleRow(1), ruleRow(0, 'tRNA')], ['beta', 'delta'], null],
+    ['Keep both', [tagRule('A', 'delta'), tagRule('B', 'beta')], [ruleRow(0), ruleRow(1)], null, { name: 'delta', color: '#112233', at: 'beta' }],
+    // With no answer, in the default order, the rows Generate draws from the next table (OV-4137).
+    ['no answer', [tagRule('A', 'delta'), tagRule('B', 'beta')], null, ['delta', 'beta'], null]
   ]) {
     state.manualSpecificRules.splice(0, state.manualSpecificRules.length, tagRule('A', 'beta'), tagRule('B', 'beta'));
     state.legendEntries.value = [{ caption: 'beta', color: '#112233' }];
@@ -1313,7 +1621,7 @@ test('a whole-row Legend rename asks no rerender, an appended or partial one ask
   const shownOrder = state.originalLegendOrder;
   state.originalLegendOrder = { value: ['beta', 'other proteins'] };
   state.svgContainer = mounted([['beta', '#112233'], ['other proteins', '#808080']]);
-  assert.equal(await actions.commitSpecificRules(() => ({ rules: [tagRule('Y', 'beta'), redOther, tagRule('A', 'delta')], legend: [0, 1, 2, 'other proteins'] }),
+  assert.equal(await actions.commitSpecificRules(() => ({ rules: [tagRule('Y', 'beta'), redOther, tagRule('A', 'delta')], legend: [ruleRow(0), ruleRow(1), ruleRow(2), 'other proteins'] }),
     'Rename legend item'), true, 'renderer row');
   assert.deepEqual(orders.at(-1), ['beta', 'other proteins [#ff0000]', 'delta', 'other proteins'], 'a rule row keyed apart from the renderer row');
   state.svgContainer = shownSvg;
@@ -1324,6 +1632,8 @@ test('a whole-row Legend rename asks no rerender, an appended or partial one ask
   // leaves them in place, and Python's answer gives the old order (OV-2248,
   // Owner 2026-10-29).
   const revise = (row, patch) => ({ ...row, ...patch });
+  // The build reads the Legend state of the drawing whose table it builds, which the write passes.
+  const shownLegendRows = () => displayedLegendRowContext(state, state.activeDrawing());
   for (const [name, delta, table, legend] of [
     ['moved', '^(B)$', [['^(B)$', 'delta'], ['^(A)$', 'alpha'], ['^(Z)$', 'alpha']], ['delta', 'alpha']],
     ['kept in place (OV-2248)', '^(A|B)$', [['^(A)$', 'alpha'], ['^(A|B)$', 'delta'], ['^(Z)$', 'alpha']], ['alpha', 'delta']]
@@ -1331,21 +1641,21 @@ test('a whole-row Legend rename asks no rerender, an appended or partial one ask
     const rows = [tagRule('A', 'beta'), { ...tagRule('B', 'delta'), val: delta, color: '#445566' }, tagRule('Z', 'alpha')];
     state.manualSpecificRules.splice(0, state.manualSpecificRules.length, ...rows);
     const next = await actions.reviseColorRules([rows[0]], { cap: 'alpha', color: '#112233' }, 'alpha')([...rows], revise,
-      () => state.extractedFeatures.value);
+      () => state.extractedFeatures.value, shownLegendRows);
     assert.ok(next && !Array.isArray(next), name);
     assert.deepEqual(next.rules.map(({ val, cap }) => [val, cap]), table, name);
     // Python's Legend order of the table, by caption: the kept table keeps alpha first (OV-2248).
-    assert.deepEqual(next.legend?.map((row) => (typeof row === 'number' ? next.rules[row].cap : row)), legend, name);
+    assert.deepEqual(next.legend?.map((row) => (typeof row === 'string' ? row : next.rules[row.rule].cap)), legend, name);
   }
   // A join that moves no rule (the renamed rules stand after the joined row's
   // first rule) gets Python's answer too, so its rows go where Generate draws them.
   const after = [tagRule('Z', 'alpha'), { ...tagRule('B', 'delta'), color: '#445566' }, tagRule('A', 'beta')];
   state.manualSpecificRules.splice(0, state.manualSpecificRules.length, ...after);
   const unmoved = await actions.reviseColorRules([after[2]], { cap: 'alpha', color: '#112233' }, 'alpha')([...after], revise,
-    () => state.extractedFeatures.value);
+    () => state.extractedFeatures.value, shownLegendRows);
   assert.ok(unmoved && !Array.isArray(unmoved), 'a join that moves no rule');
   assert.deepEqual(unmoved.rules.map(({ val, cap }) => [val, cap]), [['^(Z)$', 'alpha'], ['^(B)$', 'delta'], ['^(A)$', 'alpha']]);
-  assert.deepEqual(unmoved.legend?.map((row) => (typeof row === 'number' ? unmoved.rules[row].cap : row)), ['alpha', 'delta']);
+  assert.deepEqual(unmoved.legend?.map((row) => (typeof row === 'string' ? row : unmoved.rules[row.rule].cap)), ['alpha', 'delta']);
   // OV-2264: a revision that joins no row but takes part of a row (the popup's
   // "rule" scope recolors one of the row's rules) gets Python's answer as well,
   // so the row it splits or re-keys goes where Generate draws it. A revision
@@ -1353,13 +1663,13 @@ test('a whole-row Legend rename asks no rerender, an appended or partial one ask
   const recolored = [tagRule('A', 'alpha'), { ...tagRule('B', 'delta'), color: '#445566' }, tagRule('Z', 'alpha')];
   state.manualSpecificRules.splice(0, state.manualSpecificRules.length, ...recolored);
   const recolor = await actions.reviseColorRules([recolored[0]], { cap: 'alpha', color: '#abcdef' }, null)([...recolored], revise,
-    () => state.extractedFeatures.value);
+    () => state.extractedFeatures.value, shownLegendRows);
   assert.ok(recolor && !Array.isArray(recolor), 'a revision that splits a row');
   assert.deepEqual(recolor.rules.map(({ val, color }) => [val, color]), [['^(A)$', '#abcdef'], ['^(B)$', '#445566'], ['^(Z)$', '#112233']]);
-  assert.deepEqual(recolor.legend?.map((row) => (typeof row === 'number' ? `${recolor.rules[row].cap} ${recolor.rules[row].color}` : row)),
+  assert.deepEqual(recolor.legend?.map((row) => (typeof row === 'string' ? row : `${recolor.rules[row.rule].cap} ${recolor.rules[row.rule].color}`)),
     ['alpha #abcdef', 'delta #445566'], 'Python\'s order of the rows the drawn features take (no feature has tag Z)');
   const whole = await actions.reviseColorRules([recolored[0], recolored[2]], { cap: 'alpha', color: '#abcdef' }, null)([...recolored],
-    revise, () => state.extractedFeatures.value);
+    revise, () => state.extractedFeatures.value, shownLegendRows);
   assert.ok(Array.isArray(whole), 'a revision of whole rows is a plain table');
   // OV-158: a row renamed whole onto the name of a rule group that draws no
   // row here (its rule colors no feature of the displayed Result) keeps its
@@ -1424,9 +1734,11 @@ test('a commit whose answer moves a listed row is a checkpoint step, so Undo kee
 // commit supersedes a pending one. An Add is never dropped that way: a second
 // Add, or an edit made while an Add is pending, waits for it and applies to
 // the table that holds its rule; an Add waits for a pending edit the same way.
-// Each write is its own History step (R11).
+// Each write is its own History step (R11). The `zz` row colors no feature, so
+// an edit or a move of it asks Color Rule Not Shown, answered "anyway" (OV-4245).
+const ADD_ANYWAY = { askChoice: async () => 'anyway' };
 /** @param {Parameters<typeof setup>[1]} [options] */
-const queuedRuleWrites = (options) => {
+const queuedRuleWrites = (options = ADD_ANYWAY) => {
   const s=setup(undefined, options);
   s.state.errorLog={value:null};
   s.state.manualSpecificRules.push(
@@ -1456,9 +1768,11 @@ const ruleEdits={
   move:{run:s=>s.actions.moveSpecificRuleUp(1),label:'Move specific color rule',table:['zz #778899 ','b #445566 ']},
   remove:{run:s=>s.actions.removeSpecificRule(0),label:'Remove specific color rule',table:['zz #778899 ']}
 };
+// The second rule is shadowed by an earlier one of its pattern, which colors its feature: it asks, and is added
+// anyway (OV-4245).
 for (const second of ['a', 'b']) {
   test(`a second Add while the first is pending adds both rules, one History step each (OV-445, pattern ${second})`, () => withDocument(async () => {
-    const {s,held,table}=queuedRuleWrites();
+    const {s,held,table}=queuedRuleWrites(ADD_ANYWAY);
     const [first,release]=await held(s.actions.addSpecificRule());
     s.state.newSpecRule.val=second;
     const next=s.actions.addSpecificRule();
@@ -1473,7 +1787,9 @@ for (const second of ['a', 'b']) {
 // at the answer, so it also applies to the table an earlier Add wrote.
 test('an Add that asks about a slow pattern applies after a pending Add, to the table with its rule', () => withDocument(async () => {
   let answer;
-  const {s,held,table}=queuedRuleWrites({askChoice:()=>new Promise(resolve=>{answer=resolve;})});
+  // The Add's rule is shadowed by the pending one (OV-4245): it is added anyway.
+  const {s,held,table}=queuedRuleWrites({askChoice:(request)=>(request.title==='Color Rule Not Shown'
+    ? ADD_ANYWAY.askChoice() : new Promise(resolve=>{answer=resolve;}))});
   const [first,release]=await held(s.actions.addSpecificRule());
   s.state.newSpecRule.val='(a+)+';
   const asked=s.actions.addSpecificRule();
@@ -1664,7 +1980,7 @@ for (const [kind, cancel] of [
 
 // The key of the row a rule draws (PD-OI-042 scenario revision 2): Python's answer is
 // gbdraw/legend/table.py::rule_legend_keys (tests/test_specific_color_captions.py).
-for (const { name, rules, renderer_rows: rendererRows, rule_stroke: ruleStroke = [], keys } of JSON.parse(
+for (const { name, rules, renderer_rows: rendererRows, rule_stroke: ruleStroke = [], palette = {}, types = [], keys } of JSON.parse(
   readFileSync(new URL('../fixtures/legend_rule_keys.json', import.meta.url), 'utf8')
 ).cases) {
   test(`rule row keys: ${name}`, () => {
@@ -1672,15 +1988,204 @@ for (const { name, rules, renderer_rows: rendererRows, rule_stroke: ruleStroke =
     const rows = rendererRows.map(([caption, color, stroke, width]) => ({
       caption, color: legendColorIdentity(color), ruleLine: sameLegendLine({ stroke, width }, { stroke: ruleStroke[0], width: ruleStroke[1] })
     }));
-    const keyOf = createRuleLegendCaptions(rules, rows);
-    assert.deepEqual(rules.map(keyOf), keys);
-    assert.deepEqual(rules.map(createRuleLegendCaptions([...rules].reverse(), rows)), keys);
+    // A rule for every type of the type color value has a key per drawn type, in `types` order.
+    const keysOf = (/** @type {(rule: object, type?: string) => string} */ keyOf) => rules.map((rule) => (
+      rule.feat === '*' && isTypeColorValue(rule.color) ? types.map((type) => keyOf(rule, type)) : keyOf(rule)));
+    const fills = { palette, types };
+    assert.deepEqual(keysOf(createRuleLegendCaptions(rules, fills, rows)), keys);
+    assert.deepEqual(keysOf(createRuleLegendCaptions([...rules].reverse(), fills, rows)), keys);
     // The lazy reader of a Result's rows allocates the same keys.
     const pythonRows = new Map(rows.map((row) => [row.caption, { key: row.caption, color: row.color, ruleLine: row.ruleLine }]));
-    const lazy = ruleLegendCaptions({ rules, pythonRows, features: [], originalLegendOrder: rows.map((row) => row.caption) });
-    assert.deepEqual(rules.map(lazy), keys);
+    const lazy = ruleLegendCaptions({
+      rules, pythonRows, features: types.map((type) => ({ type })), palette, originalLegendOrder: rows.map((row) => row.caption)
+    });
+    assert.deepEqual(keysOf(lazy), keys);
+    // THE rows of the table (OV-3803): every row each captioned rule draws, by Python's key.
+    const context = { rules, pythonRows, features: types.map((type) => ({ type })), palette, originalLegendOrder: rows.map((row) => row.caption) };
+    assert.deepEqual(captionedRuleRows(context).map((row) => row.key), keys.filter((_, index) => rules[index].cap).flat());
   });
 }
+
+// OV-3801: every reader of a rule row's key reads a rule of the type color
+// value in its type's color, as Python keys it (tests/fixtures/legend_rule_keys.json):
+// a caption shared by such a rule and a literal rule is written in two fills,
+// and a rule for every type draws a row per drawn type.
+const TYPE_COLORS = Object.freeze({ rRNA: '#71ee7d', CDS: '#54bcf8', default: '#d3d3d3' });
+const smallPalette = { feat: 'rRNA', qual: 'hash', val: '^f1@record-1$', color: TYPE_COLOR_VALUE, cap: 'small rRNA' };
+const smallLiteral = { feat: 'rRNA', qual: 'product', val: '^s-rRNA$', color: '#ff00ff', cap: 'small rRNA' };
+const everyPalette = { feat: '*', qual: 'product', val: 'x', color: TYPE_COLOR_VALUE, cap: 'Ribosomal' };
+test('a removed palette rule takes the row of its type color with it (OV-3801)', () => {
+  const fills = { palette: TYPE_COLORS, types: ['rRNA'] };
+  const listed = ['small rRNA [#71ee7d]', 'small rRNA [#ff00ff]'];
+  const { gone, rekeyed } = listedRuleRowRemoval([smallPalette, smallLiteral], [smallLiteral], listed, fills);
+  assert.deepEqual(gone, [{ caption: 'small rRNA [#71ee7d]', color: '#71ee7d' }]);
+  assert.deepEqual([...rekeyed], [['small rRNA [#ff00ff]', 'small rRNA']]);
+});
+test('a rule table change re-keys a row a palette rule shares a caption with (OV-3801)', () => {
+  const fills = { palette: TYPE_COLORS, types: ['rRNA'] };
+  assert.deepEqual([...rekeyedRuleRows([smallPalette, smallLiteral], [smallLiteral], fills)], [['small rRNA [#ff00ff]', 'small rRNA']]);
+  assert.deepEqual([...rekeyedRuleRows([smallLiteral], [smallPalette, smallLiteral], fills)], [['small rRNA', 'small rRNA [#ff00ff]']]);
+});
+test('a palette rule\'s Legend group is in its type\'s color, one per drawn type for every type (OV-3801)', () => {
+  const fills = { palette: TYPE_COLORS, types: ['rRNA', 'CDS'] };
+  assert.deepEqual(colorRuleLegendGroups([smallPalette, smallLiteral], fills, 'rRNA'),
+    [{ name: 'small rRNA', color: '#71ee7d', types: ['rRNA'] }, { name: 'small rRNA', color: '#ff00ff', types: ['rRNA'] }]);
+  assert.deepEqual(colorRuleLegendGroups([everyPalette], fills),
+    [{ name: 'Ribosomal', color: '#71ee7d', types: ['rRNA'] }, { name: 'Ribosomal', color: '#54bcf8', types: ['CDS'] }]);
+  assert.deepEqual(colorRuleLegendGroups([everyPalette], fills, 'CDS'), [{ name: 'Ribosomal', color: '#54bcf8', types: ['CDS'] }],
+    'a feature of a type joins the row of its type only');
+});
+test('a row of a palette rule for every type has its place by the key of each drawn type (OV-3801)', () => {
+  const fills = { palette: TYPE_COLORS, types: ['rRNA', 'CDS'] };
+  const first = legendRuleOrder([{ ...smallLiteral, cap: 'Ribosomal' }, everyPalette], fills);
+  assert.deepEqual(['Ribosomal [#71ee7d]', 'Ribosomal [#54bcf8]', 'Ribosomal [#ff00ff]', 'Ribosomal'].map(first), [1, 1, 0, -1]);
+});
+// Review finding 5 (OV-3801): the commit reads Python's Legend order of its
+// next table as rule rows named by rule and type (`LegendOrderRuleRow`), so a
+// rule for every type of the type color value gives the row of each type its
+// key in that type's color.
+test('a commit orders the rows of a palette rule for every type by the key of each type (OV-3801)', async () => {
+  const { resultCatalogFeatures } = await import('../../gbdraw/web/js/services/feature-catalog.js');
+  const anchorProfile = { precision: 'exact', operator: 'single', partOrder: 'biological', strand: '+' };
+  const features = [['A', 'rRNA'], ['B', 'CDS']];
+  const catalog = { schema: 5, items: [{
+    resultIndex: 0, resultName: 'result-0.svg', recordKeys: ['REC1'],
+    biologicalFeatures: features.map(([id, type], index) => ({
+      recordKey: 'REC1', biologicalFeatureId: id, record_id: 'REC1', type, start: index * 100, end: index * 100 + 30,
+      strand: 1, anchorProfile, qualifiers: { product: ['x'] }
+    })),
+    features: features.map(([id]) => ({ svgId: `svg-${id}`, recordKey: 'REC1', biologicalFeatureId: id, fillColor: '#000000',
+      drawnSelector: { hash: `svg-${id}`, location: null, recordLocation: null } })),
+    orthogroups: [], annotations: [], comparisonMatches: []
+  }] };
+  const group = { querySelectorAll: () => [] };
+  const svg = { getElementById: (id) => (id === 'legend' ? { querySelector: (selector) => (selector === '#feature_legend' ? group : null) } : null) };
+  const state = {
+    featureCatalog: { value: catalog }, selectedResultIndex: { value: 0 },
+    results: { value: [{ name: 'result-0.svg', content: '<svg />' }] }, svgContainer: { value: { querySelector: () => svg } },
+    displayedResultMetadata: () => null, legendKeyIsStale: () => false, originalLegendOrder: { value: [] }, originalLegendColors: { value: {} },
+    manualSpecificRules: [], featureColorOverrides: {}, featureOverrides: {}, featureVisibilityManualRules: [],
+    svgResultIdentity: { value: 'result' }, addedLegendCaptions: { value: new Set() },
+    legendEntries: { value: [] }, deletedLegendEntries: { value: [] }, files: { t_color: null }, legendColorOverrides: {},
+    extractedFeatures: { value: [] }, labelReflowProcessing: { value: false }, errorLog: { value: null },
+    paletteDefinitions: { value: { default: TYPE_COLORS } }, appliedPaletteName: { value: 'default' }, appliedPaletteColors: { value: {} },
+    biologicalFeatures: { value: [] }, mode: 'circular', svgContent: { value: null }
+  };
+  state.extractedFeatures.value = [...resultCatalogFeatures(state, 'circular').renderedByIdentity.values()];
+  const drawingState = withDrawings(state);
+  const rows = () => [...drawingState.extractedFeatures.value, ...drawingState.biologicalFeatures.value];
+  /** @type {unknown[]} The Legend order each commit gives the Legend owner. */
+  const orders = [];
+  const actions = createFeatureRuleActions({
+    ref: value => ({ value }), computed: get => ({ get value() { return get(); } }), state: drawingState,
+    ...ruleOwnerPorts(createRulePreparation({ committedRequest: ownCommittedRequest(), state: drawingState, evaluate: catalogRulesOver(rows), synthesize: synthesisOver(rows) })),
+    runUndoableCheckpoint: async (_label, commit) => commit(), runUndoable: async (_label, commit) => commit(),
+    prepareFileLegendEntries: async (intents, options = {}) => {
+      orders.push(options.legendOrder ?? null);
+      const diff = diffLegendIntents(state.legendEntries.value, intents);
+      return { diff, isCurrent: () => true, apply: () => {
+        state.legendEntries.value = intents;
+        return { add: diff.add.map(({ caption, color }) => ({ caption, color })), retire: diff.remove.map(({ caption }) => caption) };
+      } };
+    },
+    readLegendRowColors: (drawing) => displayedLegendRowColors(drawingState, drawing, []),
+    projectPaletteAndRules: () => true, ports: { requestAutomaticRerender: () => true }
+  });
+  assert.equal(await actions.commitSpecificRules(() => ({
+    rules: [everyPalette], legend: [{ rule: 0, type: 'rRNA' }, { rule: 0, type: 'CDS' }]
+  }), 'Change specific color rules'), true);
+  assert.deepEqual(orders.at(-1), ['Ribosomal [#71ee7d]', 'Ribosomal [#54bcf8]']);
+});
+// OV-3803: a rule for every type of the type color value has a row per drawn
+// type and none without one: its key is never read without the type.
+test('a palette rule for every type is keyed only for a type (OV-3803)', () => {
+  const fills = { palette: TYPE_COLORS, types: ['rRNA', 'CDS'] };
+  const keyOf = createRuleLegendCaptions([everyPalette], fills);
+  assert.equal(keyOf(everyPalette, 'CDS'), 'Ribosomal [#54bcf8]');
+  assert.throws(() => keyOf(everyPalette), /keyed per feature type/);
+  const context = { rules: [everyPalette], pythonRows: new Map(), features: [{ type: 'rRNA' }, { type: 'CDS' }], palette: TYPE_COLORS, originalLegendOrder: [] };
+  assert.deepEqual(captionedRuleRows(context), [{ key: 'Ribosomal [#71ee7d]', name: 'Ribosomal' }, { key: 'Ribosomal [#54bcf8]', name: 'Ribosomal' }]);
+  assert.deepEqual(captionedRuleRows({ ...context, features: [] }), [], 'a rule for every type draws no row while no type is drawn');
+});
+// Review finding 5: a revision keeps its rows whole only when no other rule
+// draws a row of a revised rule, each read in the fill it draws (D-28: a
+// palette rule whose type color is a literal rule's color draws one row with it).
+test('revising one of two rules a palette rule and a literal rule share a row with is not whole (OV-3801)', () => {
+  const fills = { palette: TYPE_COLORS, types: ['rRNA', 'CDS'] };
+  const palette = { feat: 'rRNA', qual: 'product', val: 'x', color: TYPE_COLOR_VALUE, cap: 'Shared' };
+  const literal = { feat: 'CDS', qual: 'product', val: 'x', color: '#71ee7d', cap: 'Shared' };
+  const recolored = { ...literal, color: '#000000' };
+  assert.equal(revisesWholeRuleRows([palette, literal], [palette, recolored], [literal], fills), false);
+  const other = { feat: 'CDS', qual: 'product', val: 'y', color: '#123456', cap: 'Other' };
+  assert.equal(revisesWholeRuleRows([palette, other], [palette, { ...other, color: '#000000' }], [other], fills), true,
+    'a rule alone in its row is revised whole');
+});
+// OV-3803: the reading of saved captions pairs each row a rule draws with the
+// same row of its reading, so a rule for every type re-keys its row of each type.
+test('the saved captions re-key the row of each type a palette rule for every type draws (OV-3803)', () => {
+  const savedLiteral = { feat: 'CDS', qual: 'product', val: 'y', color: '#54bcf8', cap: 'Ribosomal [#54bcf8]' };
+  const context = {
+    rules: [everyPalette, savedLiteral], pythonRows: new Map(), features: [{ type: 'rRNA' }, { type: 'CDS' }], palette: TYPE_COLORS,
+    originalLegendOrder: []
+  };
+  assert.deepEqual([...savedRuleRowRekeys(context)], [['Ribosomal [#54bcf8] (2)', 'Ribosomal [#54bcf8]']]);
+});
+// Bug C (review finding 5) and finding 4: the color "Use existing" shows and
+// writes for a feature joining the row of a rule of the caption it is named
+// into (color-actions.js `findExistingCaptionColor`, its `useExisting` choice).
+test('Use existing gives a palette rule\'s row color, and keeps the palette value for a feature of its type', () => {
+  const ribosomal = { feat: 'rRNA', qual: 'product', val: 'x', color: TYPE_COLOR_VALUE, cap: 'Ribosomal' };
+  // (a) a CDS feature joins the rRNA rule's row: its color, never the value or the CDS color, and it cannot follow it.
+  assert.deepEqual(joinedRuleColor(ribosomal, 'CDS', TYPE_COLORS), { shown: '#71ee7d', written: '#71ee7d' });
+  // Finding 4: an rRNA feature keeps the value, so the row stays one row after a palette change.
+  assert.deepEqual(joinedRuleColor(ribosomal, 'rRNA', TYPE_COLORS), { shown: '#71ee7d', written: TYPE_COLOR_VALUE });
+  // (b) a rule for every type: the joining feature's own type color, and the value.
+  assert.deepEqual(joinedRuleColor(everyPalette, 'CDS', TYPE_COLORS), { shown: '#54bcf8', written: TYPE_COLOR_VALUE });
+  // (c) after a palette switch, the new rRNA color.
+  assert.deepEqual(joinedRuleColor(ribosomal, 'CDS', { ...TYPE_COLORS, rRNA: '#ff8800' }), { shown: '#ff8800', written: '#ff8800' });
+  // (d) the `hash` palette rule the caption's finder takes first is read by its own type, not the joining feature's.
+  assert.deepEqual(joinedRuleColor({ ...ribosomal, qual: 'hash' }, 'CDS', TYPE_COLORS)?.shown, '#71ee7d');
+  // (e) a literal rule gives its literal.
+  assert.deepEqual(joinedRuleColor({ ...ribosomal, color: '#123456' }, 'rRNA', TYPE_COLORS), { shown: '#123456', written: '#123456' });
+  // Finding 10: a palette without the type or a `default` draws Python's fallback, never the value.
+  assert.deepEqual(joinedRuleColor(ribosomal, 'CDS', {})?.shown, '#d3d3d3');
+  // No rule of the caption: the caption's Legend row gives the color.
+  assert.equal(joinedRuleColor(null, 'CDS', TYPE_COLORS), null);
+});
+// A join into a type's own row or its "other" row, which no rule draws (the
+// random walk's "Use existing" on an unmatched CDS of the "other proteins"
+// row), writes the type color value while the row shows the type's color, so
+// the joined feature stays in the row after a palette change, and Save -> Load
+// gives the rule back as written: Load reads a `hash` rule named like the
+// "other" row in the type's hex as a reset rule (`savedSpecificRules`).
+test('a join into a type\'s own row or "other" row writes the type color value, and Load reads it back as written', () => {
+  const joined = (name, color, type = 'CDS', palette = TYPE_COLORS) => joinedGroupColor([], { name, color }, type, palette);
+  assert.equal(joined('other proteins', '#54bcf8'), TYPE_COLOR_VALUE, 'the "other" row in the type color');
+  assert.equal(joined('CDS', '#54BCF8'), TYPE_COLOR_VALUE, 'the type\'s own row in the type color');
+  assert.equal(joined('other rRNAs', '#ff8800', 'rRNA', { ...TYPE_COLORS, rRNA: '#ff8800' }), TYPE_COLOR_VALUE, 'after a palette switch');
+  assert.equal(joined('other proteins', '#123456'), '#123456', 'a row recolored in the Legend keeps its hex');
+  assert.equal(joined('other proteins', '#54bcf8', 'rRNA'), '#54bcf8', 'a feature of another type takes the row\'s hex');
+  assert.equal(joined('Walk group', '#54bcf8'), '#54bcf8', 'a named row no rule of the value draws keeps its hex');
+  const written = [{ feat: 'CDS', qual: 'hash', val: '^fd6a65bce@circular-source-1:2$', color: joined('other proteins', '#54bcf8'), cap: 'other proteins' }];
+  assert.deepEqual(savedSpecificRules(written, () => [TYPE_COLORS]), written, 'Save -> Load gives the joined rule back');
+});
+// A type's own row or "other" row that a rule of a hex color draws is that
+// rule's row: it keeps the hex after a palette change, so a join into it
+// writes the hex and the row stays one row (OV-3810, review F1).
+test('a join into a type\'s own or "other" row that a hex rule draws writes the hex', () => {
+  const hexRule = (cap) => ({ feat: 'CDS', qual: 'product', val: 'cytochrome b', color: '#54bcf8', cap });
+  const joined = (rules, name, color = '#54bcf8') => joinedGroupColor(rules, { name, color }, 'CDS', TYPE_COLORS);
+  assert.equal(joined([hexRule('CDS')], 'CDS'), '#54bcf8', 'the type\'s own row drawn by a hex rule');
+  assert.equal(joined([hexRule('other proteins')], 'other proteins'), '#54bcf8', 'the "other" row drawn by a hex rule');
+  assert.equal(joined([hexRule('Walk group')], 'CDS'), TYPE_COLOR_VALUE, 'a hex rule of another row');
+  assert.equal(joined([{ ...hexRule('CDS'), color: TYPE_COLOR_VALUE }], 'CDS'), TYPE_COLOR_VALUE, 'a rule of the type color value');
+  assert.equal(joined([], 'other proteins'), TYPE_COLOR_VALUE, 'a row no rule draws');
+});
+test('a 0.14.5 palette row is a color a saved reset rule may have been written in (finding 3)', () => {
+  assert.deepEqual(savedResetTypeColors({ misc_feature: '#e3cfab' }, 'default'),
+    [{ misc_feature: '#e3cfab' }, { misc_feature: '#d3d3d3', default: '#d3d3d3' }]);
+  assert.deepEqual(savedResetTypeColors({ CDS: '#54bcf8' }, 'no such palette'), [{ CDS: '#54bcf8' }]);
+});
 
 // OV-645: the rules of one caption and one fill draw one Legend row, and its key
 // changes when the caption starts or stops being written in several colors.
@@ -1689,7 +2194,7 @@ for (const { name, rules, renderer_rows: rendererRows, rule_stroke: ruleStroke =
 test('rule row keys: a rule table change re-keys the rows whose caption starts or stops being shared (OV-645)', () => {
   const red = { feat: 'CDS', qual: 'gene', val: 'a', color: '#e63946', cap: 'alpha' };
   const teal = { feat: 'CDS', qual: 'gene', val: 'b', color: '#2a9d8f', cap: 'alpha' };
-  const rekeyed = (before, after, rows) => [...rekeyedRuleRows(before, after, rows)];
+  const rekeyed = (before, after, rows) => [...rekeyedRuleRows(before, after, NO_FILLS, rows)];
   assert.deepEqual(rekeyed([red, teal], [red, { ...teal, cap: 'gamma' }]), [['alpha [#e63946]', 'alpha']], 'a name stops being shared');
   assert.deepEqual(rekeyed([red, { ...teal, cap: 'beta' }], [red, teal]), [['alpha', 'alpha [#e63946]']], 'a name becomes shared');
   assert.deepEqual(rekeyed([red, teal], [red]), [['alpha [#e63946]', 'alpha']], 'the other rule of the name is removed');
@@ -1710,7 +2215,7 @@ const twoColorPopup=()=>{
   s.state.errorLog={value:null};
   s.state.manualSpecificRules.push(...rules.map(rule=>({...rule})));
   const [a,b]=s.state.extractedFeatures.value;
-  recordRuleMatches([a,b],s.state.manualSpecificRules.map(ruleKey),index=>({matched:[index],priorities:[0],declined:[]}));
+  recordColorMatches(s.request,[a,b],s.state.manualSpecificRules.map(ruleKey),index=>({matched:[index],priorities:[0]}));
   s.setLegendPreparation(async()=>{});
   const popup=popupFor(s,{legendRowName:caption=>(/^Shared \[#[0-9a-f]{6}\]$/.test(caption)?'Shared':caption)});
   const table=()=>s.state.manualSpecificRules.map(rule=>`${rule.qual} ${rule.color} ${rule.cap}`);
@@ -1754,6 +2259,24 @@ for (const { name, caption, color, read } of savedCaptions) {
     assert.equal(savedRuleCaption(caption, color), read);
   });
 }
+// A saved Session's rule as Load reads it with its drawing's type colors: an
+// older Reset fill color rule reads as the type color value (Python's
+// `saved_rule_captions`, the same vector); without type colors, as written.
+const savedRules = JSON.parse(
+  readFileSync(new URL('../fixtures/saved_rule_captions.json', import.meta.url), 'utf8')
+).rules;
+for (const { name, rule, type_colors: typeColors, palette, draft, read } of savedRules) {
+  test(`saved rule: ${name}`, () => {
+    const [loaded] = savedSpecificRules([rule], () => savedResetTypeColors(typeColors, palette));
+    assert.deepEqual([loaded.color, loaded.cap], [read.color, read.cap]);
+    // A queued palette's draft reads no rule: by it the answer would differ.
+    if (draft) {
+      const [byDraft] = savedSpecificRules([rule], () => savedResetTypeColors(draft.type_colors, draft.palette));
+      assert.notDeepEqual([byDraft.color, byDraft.cap], [read.color, read.cap], 'the case tells the applied palette from the draft');
+    }
+    assert.deepEqual(savedSpecificRules([rule])[0].color, rule.color, 'a file is read without type colors');
+  });
+}
 
 test('saved rules and an imported color table are read without the color IDs of their own rules', () => {
   const saved = [
@@ -1766,7 +2289,7 @@ test('saved rules and an imported color table are read without the color IDs of 
     { ...saved[0], cap: 'Complex IV' }, { ...saved[1], cap: 'Complex IV' }, saved[2]
   ]);
   // The rows are the keys the older build drew as text, so Legend edits saved under them stay on their rows.
-  assert.deepEqual(read.map(createRuleLegendCaptions(read)), ['Complex IV [#ffe700]', 'Complex IV [#1f77b4]', 'Complex I [#ffe700]']);
+  assert.deepEqual(read.map((rule) => createRuleLegendCaptions(read, NO_FILLS)(rule)), ['Complex IV [#ffe700]', 'Complex IV [#1f77b4]', 'Complex I [#ffe700]']);
   const text = saved.map((rule) => [rule.feat, rule.qual, rule.val, rule.color, rule.cap].join('\t')).join('\n');
   assert.deepEqual(prepareSpecificColorImport(text).nextRules.map((rule) => rule.cap), ['Complex IV', 'Complex IV', 'Complex I [#ffe700]']);
 });
@@ -1892,8 +2415,8 @@ test('a group edit whose catalog changed during the synthesis is synthesized aga
   assert.equal(await pending, true);
   assert.equal(held.calls(), 2);
   assert.deepEqual(s.state.manualSpecificRules.map((rule) => [rule.qual, rule.color]), [['hash', '#ff0000']]);
-  const { winners } = await evaluatePythonRules({ kind: 'color', features: [feature, other, added].map((item) => ruleFeaturePayload(item)), rules: s.state.manualSpecificRules });
-  assert.deepEqual(winners, [0, -1, -1]);
+  const [{ winners }] = (await evaluatePythonRules({ kind: 'color', rules: s.state.manualSpecificRules })).records;
+  assert.deepEqual(winners, [['a']]);
 });
 
 test('a group edit whose rows a Generate reinstalled as equal clones during the synthesis is synthesized again and written', async () => {
@@ -1951,45 +2474,6 @@ test('a row edit that gives a rule without a qualifier one is applied (OV-2435)'
   assert.deepEqual([s.state.manualSpecificRules[0].qual,s.transactions],['gene',['Edit specific color rule']]);
 });
 
-// D5-16: the payload carries the names and values of the qualifiers the rules read only, so a long `/translation`
-// goes to Python only for a rule that reads it; every other key keeps its place under a short name no rule reads,
-// since Generate ranks a color rule by its key's place among the feature's keys. The matches and their ranks are
-// those of the whole payload.
-test('rule evaluation sends only the qualifier values the rules read and matches as the whole payload does', async () => {
-  const sent = [];
-  const capture = async (payload, options) => { sent.push(payload); return evaluatePythonRules(payload, options); };
-  const s = setup(capture);
-  const translated = {
-    type: 'CDS', svg_id: 't', record_key: 'record-1', biological_feature_id: 't',
-    qualifiers: { locus_tag: ['T_1'], translation: ['MKVLAAGIVAL'], product: ['kinase'] }
-  };
-  s.state.extractedFeatures.value = [translated];
-  const rules = [
-    { feat: 'CDS', qual: 'product', val: 'kinase' },
-    { feat: 'CDS', qual: 'translation', val: '^MKV' },
-    { feat: 'CDS', qual: 'locus_tag', val: 'T_' }
-  ];
-  assert.equal(await s.preparation.prepare([rules[0]]), true);
-  assert.deepEqual(Object.entries(sent.at(-1).features[0].qualifiers), [['-0', []], ['-1', []], ['product', ['kinase']]]);
-  assert.equal(await s.preparation.prepare(rules), true);
-  assert.deepEqual(Object.entries(sent.at(-1).features[0].qualifiers),
-    [['locus_tag', ['T_1']], ['translation', ['MKVLAAGIVAL']], ['-0', []]]);
-  // The rank of each rule a feature matches, by its qualifier.
-  const ranks = ({ matches, priorities }, asked) => Object.fromEntries(
-    matches[0].map((index, position) => [asked[index].qual, priorities[0][position]]));
-  const asked = rules.slice(1);
-  const whole = await evaluatePythonRules({ kind: 'color', features: [ruleFeaturePayload(translated)], rules: asked });
-  const read = await evaluatePythonRules({ kind: 'color', features: sent.at(-1).features, rules: asked });
-  assert.deepEqual(ranks(read, asked), ranks(whole, asked));
-  assert.deepEqual(Object.keys(ranks(whole, asked)).sort(), ['locus_tag', 'translation']);
-  // A placeholder skips a name a rule reads.
-  assert.deepEqual(Object.keys(ruleFeaturePayloadReading(translated, qualifiersRead([{ qual: '-0' }, { qual: 'product' }], 'qual'))
-    .qualifiers), ['-1', '-2', 'product']);
-  // A visibility or label rule reads its key in any case.
-  assert.deepEqual(ruleFeaturePayloadReading(translated, qualifiersRead([{ qualifier: ' Translation ' }], 'qualifier'))
-    .qualifiers.translation, ['MKVLAAGIVAL']);
-});
-
 // OV-3461: a feature of no captioned rule is in the row Generate draws for it:
 // its type's "other" row while a captioned rule of its type is used, no row
 // for a feature of an uncaptioned rule then, and its type's row otherwise.
@@ -1997,12 +2481,12 @@ test('the popup reads a feature of no captioned rule in the row Generate draws f
   const s=setup();
   s.state.manualSpecificRules.push({feat:'CDS',qual:'gene',val:'a',color:'#112233',cap:'Alpha'});
   const [a,b]=s.state.extractedFeatures.value;
-  recordRuleMatches([a,b],s.state.manualSpecificRules.map(ruleKey),index=>({matched:index===0?[0]:[],priorities:index===0?[0]:[],declined:[]}));
+  recordColorMatches(s.request,[a,b],s.state.manualSpecificRules.map(ruleKey),index=>({matched:index===0?[0]:[],priorities:index===0?[0]:[]}));
   const captionOf=s.actions.effectiveLegendCaptions();
   assert.equal(captionOf(a),'Alpha');
   assert.equal(captionOf(b),'other proteins','the default CDS is in the "other proteins" row');
   s.state.manualSpecificRules.push({feat:'CDS',qual:'gene',val:'b',color:'#445566',cap:''});
-  recordRuleMatches([a,b],s.state.manualSpecificRules.map(ruleKey),index=>({matched:[index],priorities:[0],declined:[]}));
+  recordColorMatches(s.request,[a,b],s.state.manualSpecificRules.map(ruleKey),index=>({matched:[index],priorities:[0]}));
   assert.equal(s.actions.effectiveLegendCaptions()(b),'','a feature of an uncaptioned rule is in no row');
   s.state.manualSpecificRules.splice(0,1);
   assert.equal(s.actions.effectiveLegendCaptions()(b),'CDS','without a used captioned rule the type keeps its row');
@@ -2035,7 +2519,7 @@ test('a rule commit keeps a shown rule row while another rule\'s match is not kn
   let live = null;
   s.setLegendPreparation(async (intents) => {
     if (live) return;
-    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), defaultRowOf: s.defaultRowOf() });
+    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), rowSources: s.rowSources(), defaultRowOf: s.defaultRowOf(), legendOrder: s.legendOrder() });
     prepared.apply();
     const drawing = s.view.activeDrawing();
     live = {
@@ -2049,3 +2533,781 @@ test('a rule commit keeps a shown rule row while another rule\'s match is not kn
   assert.deepEqual({ ...live.strokes.foo }, STROKE);
   assert.deepEqual(live.dormant, []);
 });
+
+// OV-4211, OV-4213: a Legend row's color edit recolors every drawer of the row: each type whose default
+// color draws the row takes the color as its default color, and each rule of the row is revised, so the row stays
+// one row in the new color. The edit goes through the app's History wrappers (app/history-wrappers.js) over the real
+// rule owner, Legend preparation and color owner; a type's default color is its applied palette color here. Each
+// route is one History step, and Undo restores every drawer.
+// The wrappers' module reads Vue from `window` once, when it loads.
+const loadFeatureEditHistory = async () => {
+  const vue = { computed: (get) => ({ get value() { return get(); } }), reactive: (value) => value, ref: (value) => ({ value }) };
+  globalThis.window = { Vue: vue };
+  try { return (await import('../../gbdraw/web/js/app/history-wrappers.js')).createFeatureEditHistory; } finally { delete globalThis.window; }
+};
+const rowDrawerEdit = async (route, fixture) => {
+  let outcome = null;
+  await withDocument(async () => { outcome = await rowDrawerEditOutcome(route, fixture); });
+  return outcome;
+};
+// The app's color and Legend owners over a drawing of `rows`, and its History wrappers. `userDefaults`: the user
+// default colors the user set.
+const rowDrawerState = async ({ rows, listed, features, rules = [], palette, key = 'tRNA', userDefaults = {}, deleted = [] }) => {
+  const createFeatureEditHistory = await loadFeatureEditHistory();
+  let legend = null;
+  /** @param {Record<string, any>} state */
+  const snapshot = (state) => () => structuredClone({
+    rules: state.manualSpecificRules, entries: state.legendEntries.value, colors: state.legendColorOverrides,
+    palette: state.appliedPaletteColors.value
+  });
+  /** @param {Record<string, any>} state */
+  const restore = (state) => ({ rules, entries, colors, palette: restored }) => {
+    state.manualSpecificRules.splice(0, Infinity, ...structuredClone(rules));
+    state.legendEntries.value = structuredClone(entries);
+    Object.keys(state.legendColorOverrides).forEach((each) => { delete state.legendColorOverrides[each]; });
+    Object.assign(state.legendColorOverrides, structuredClone(colors));
+    state.appliedPaletteColors.value = structuredClone(restored);
+  };
+  const s = setup(undefined, {
+    createHistory: (state) => createHistoryManager({
+      buildIntent: snapshot(state), applyIntent: restore(state), buildCheckpoint: snapshot(state), applyCheckpoint: restore(state)
+    }),
+    prepareFileLegendEntries: (...args) => legend.prepareFileLegendEntries(...args)
+  });
+  // The Legend owner's rule rows commit through the rule owner, as app-setup.js wires them.
+  legend = await typeRowState(s, { rows, features, rules, strokeOn: key, palette, deleted, commitLegendRowRules: s.actions.commitSpecificRules });
+  s.state.legendEntries.value = listed.map(([caption, originalCaption]) => ({ caption, originalCaption }));
+  Object.assign(s.state, { biologicalFeatures: { value: features }, clickedFeature: { value: null }, featureStyleScopeDialog: {},
+    resetColorDialog: {}, legendRenameDialog: {}, featureStrokeOverrides: {} });
+  const popup = createFeatureColorActions({ state: s.view, ...colorRulePorts(s.actions), otherLegendRowType: s.actions.otherLegendRowType,
+    getFeatureElements: () => [], getFeatureFillElements: () => [], readUserDefaultColor: (_drawing, type) => userDefaults[type] ?? null,
+    readDrawnTracks: () => [],
+    setDefaultColor: (_drawing, type, value) => { s.state.appliedPaletteColors.value = { ...s.state.appliedPaletteColors.value, [type]: value }; },
+    writeLegendRowColor: legend.writeLegendRowColor, findLegendRowNamed: legend.findLegendRowNamed });
+  const wrappers = createFeatureEditHistory({
+    state: s.view, runUndoable: s.history.runUndoable, LEGEND_FILL_DOMAINS: [], STROKE_DOMAINS: [],
+    withHistory: (label, handler) => (choice) => s.history.runUndoable(label(), () => handler(choice)),
+    editEditorIntent: () => () => assert.fail('no Legend-only color'), showingEditorIntent: (fn) => fn,
+    updateLegendEntryColor: legend.updateLegendEntryColor, legendRowHasRules: legend.legendRowHasRules,
+    setLegendRowColor: popup.setLegendRowColor, preparedLegendRowDefaultColorTypes: popup.preparedLegendRowDefaultColorTypes,
+    handleColorScopeChoice: popup.handleColorScopeChoice, cancelFeatureStyleScope: () => {}
+  });
+  return { s, popup, wrappers };
+};
+const rowDrawerEditOutcome = async (route, { clicked, key = 'tRNA', color = '#123456', ...fixture }) => {
+  const { s, popup, wrappers } = await rowDrawerState({ key, ...fixture });
+  await s.history.initializeIntentBaseline();
+  const read = () => ({
+    rules: s.state.manualSpecificRules.map(({ val, color: value, cap }) => [val, value, cap]),
+    palette: { ...s.state.appliedPaletteColors.value }, colors: { ...s.state.legendColorOverrides },
+    keys: s.state.legendEntries.value.map(legendEntryKey)
+  });
+  const before = read();
+  const index = s.state.legendEntries.value.findIndex((entry) => legendEntryKey(entry) === key);
+  // app/history-inputs.js: the color input, or the dialog's choice, begins the step the edit runs on.
+  await s.history.begin('Change color', { source: 'input-adapter', owner: { tagName: 'INPUT' } });
+  if (route === 'popup') await wrappers.updateLegendEntryColorInPopup(index, color);
+  else if (route === 'legend') await wrappers.updateLegendEntryColorShown(index, color);
+  else {
+    Object.assign(s.state.featureStyleScopeDialog, { show: true, kind: 'fill', feat: clicked, color, strokeColor: null, strokeWidth: null,
+      legendName: key, matchingRule: null, siblingCount: 1, ruleMatchCount: 0, defaultColorChanges: popup.legendRowDefaultColorChanges(key) });
+    await wrappers.handleColorScopeChoiceWithHistory('caption');
+  }
+  const after = read();
+  const steps = s.history.getUndoCount();
+  await s.history.undo();
+  return { before, after, steps, undone: read() };
+};
+const trnaF = { type: 'tRNA', svg_id: 't1', record_key: 'record-1', biological_feature_id: 't1', qualifiers: { gene: ['trnF'] } };
+const trnaV = { type: 'tRNA', svg_id: 't2', record_key: 'record-1', biological_feature_id: 't2', qualifiers: { gene: ['trnV'] } };
+const rnr1 = { type: 'rRNA', svg_id: 'r1', record_key: 'record-1', biological_feature_id: 'r1', qualifiers: { gene: ['RNR1'] } };
+const nd1 = { type: 'CDS', svg_id: 'nd1', record_key: 'record-1', biological_feature_id: 'nd1', qualifiers: { gene: ['ND1'] } };
+const cox1 = { type: 'CDS', svg_id: 'cox1', record_key: 'record-1', biological_feature_id: 'cox1', qualifiers: { gene: ['COX1'] } };
+// OV-4211: the rRNA row merged into the "tRNA" row (D-35: one name, one swatch). Its color edit gives both types the
+// new default color and leaves no Legend color on rRNA's key, so the Legend shows the rRNA features' color.
+for (const route of ['popup', 'scope']) {
+  test(`a Legend row's color edit gives every type the merged row draws the new default color (OV-4211, ${route})`, async () => {
+    const { before, after, steps, undone } = await rowDrawerEdit(route, {
+      rows: [['tRNA', '#e8b441'], ['rRNA', '#e8b441', { display: 'none', 'data-legend-merged': 'tRNA' }]],
+      listed: [['tRNA', 'tRNA'], ['tRNA', 'rRNA']], features: [trnaF, rnr1], palette: { tRNA: '#e8b441', rRNA: '#e8b441' }, clicked: trnaF
+    });
+    assert.deepEqual(after.palette, { tRNA: '#123456', rRNA: '#123456' }, 'both types\' default colors');
+    assert.deepEqual(after.colors, {}, 'no Legend color on either key');
+    assert.equal(steps, 1, 'one History step');
+    assert.deepEqual(undone, before, 'Undo restores both default colors');
+  });
+}
+// OV-4213: a rule (CDS ND1) captioned "tRNA" in tRNA's color shares the "tRNA" row with the tRNA features. Its
+// color edit gives tRNA the new default color and revises the rule, so `gbdraw circular` draws one row "tRNA"
+// (Python probe k_2b).
+for (const route of ['popup', 'scope', 'legend']) {
+  test(`a Legend row's color edit of a type row a rule shares recolors the type and the rule (OV-4213, ${route})`, async () => {
+    const keys = ['tRNA', 'rRNA', 'other proteins'];
+    const { before, after, steps, undone } = await rowDrawerEdit(route, {
+      rows: [['tRNA', '#e8b441'], ['rRNA', '#71ee7d'], ['other proteins', '#54bcf8']], listed: keys.map((key) => [key, key]),
+      features: [trnaF, trnaV, rnr1, nd1, cox1], rules: [{ feat: 'CDS', qual: 'gene', val: '^ND1$', color: '#e8b441', cap: 'tRNA' }],
+      palette: { tRNA: '#e8b441', rRNA: '#71ee7d', CDS: '#54bcf8' }, clicked: trnaF
+    });
+    assert.deepEqual(after.rules, [['^ND1$', '#123456', 'tRNA']], 'the rule takes the color');
+    assert.equal(after.palette.tRNA, '#123456', 'and tRNA\'s default color');
+    assert.deepEqual(after.colors, {}, 'no Legend color');
+    assert.deepEqual(after.keys, keys, 'one "tRNA" row, live');
+    assert.equal(steps, 1, 'one History step');
+    assert.deepEqual(undone, before, 'Undo restores the rule and tRNA\'s default color');
+  });
+}
+// A rule of the type color value without a caption draws its features in their type's own row (PD-OI-2201). A color
+// edit of that row sets the type's default color and leaves the rule's value, so its features follow the new color:
+// with a feature the default color draws beside it, and with the rule drawing every feature of the row.
+const paletteTrnaV = { feat: 'tRNA', qual: 'gene', val: '^trnV$', color: TYPE_COLOR_VALUE, cap: '' };
+const paletteTrna = { feat: 'tRNA', qual: 'gene', val: '^trn', color: TYPE_COLOR_VALUE, cap: '' };
+for (const [name, rule] of [['beside the default color', paletteTrnaV], ['alone', paletteTrna]]) {
+  for (const route of ['popup', 'scope']) {
+    test(`a Legend row's color edit of a type row a palette rule draws ${name} keeps the rule's palette value (${route})`, async () => {
+      const keys = ['tRNA', 'other proteins'];
+      const { before, after, steps, undone } = await rowDrawerEdit(route, {
+        rows: [['tRNA', '#e8b441'], ['other proteins', '#54bcf8']], listed: keys.map((key) => [key, key]),
+        features: [trnaF, trnaV, nd1], rules: [rule], palette: { tRNA: '#e8b441', CDS: '#54bcf8' }, clicked: trnaV
+      });
+      assert.deepEqual(after.rules, [[rule.val, TYPE_COLOR_VALUE, '']], 'the rule keeps the type color value');
+      assert.equal(after.palette.tRNA, '#123456', 'tRNA\'s default color');
+      assert.deepEqual(after.colors, {}, 'no Legend color');
+      assert.deepEqual(after.keys, keys, 'one "tRNA" row, live');
+      assert.equal(steps, 1, 'one History step');
+      assert.deepEqual(undone, before, 'Undo restores tRNA\'s default color');
+    });
+  }
+}
+// OIC-029: the scope dialog's "Legend item" choice and the Legend item popup's Color say, for each type whose default
+// color the edit sets, that it sets it or replaces the user's default color: the list `setLegendRowColor` sets.
+const shownDefaultColors = async (fixture, clicked) => {
+  let shown = null;
+  await withDocument(async () => {
+    const { s, popup } = await rowDrawerState(fixture);
+    await popup.requestFeatureColorChange(clicked, '#123456');
+    shown = { dialog: s.state.featureStyleScopeDialog.defaultColorChanges, legendItem: popup.legendRowDefaultColorChanges('tRNA') };
+  });
+  return shown;
+};
+// OV-4211: rRNA, given tRNA's color as its user default color and renamed "tRNA", merged into the "tRNA" row.
+test('the scope dialog and the Legend item popup name every default color a merged row\'s color edit sets (OV-4211)', async () => {
+  const shown = await shownDefaultColors({
+    rows: [['tRNA', '#e8b441'], ['rRNA', '#e8b441', { display: 'none', 'data-legend-merged': 'tRNA' }]],
+    listed: [['tRNA', 'tRNA'], ['tRNA', 'rRNA']], features: [trnaF, trnaV, rnr1], palette: { tRNA: '#e8b441', rRNA: '#e8b441' },
+    userDefaults: { rRNA: '#e8b441' }
+  }, trnaF);
+  const expected = [{ type: 'tRNA', replacedColor: null }, { type: 'rRNA', replacedColor: '#e8b441' }];
+  assert.deepEqual(shown, { dialog: expected, legendItem: expected });
+});
+// OV-4213: the "tRNA" row of tRNA's user default color and a rule captioned "tRNA": the Legend item popup's Color
+// replaces that default color too (the popup shows the line beside the rule's, preview-item-popup.test.mjs).
+test('the Legend item popup of a type row a rule shares names the default color its Color replaces (OV-4213)', async () => {
+  const shown = await shownDefaultColors({
+    rows: [['tRNA', '#aa0000'], ['rRNA', '#71ee7d'], ['other proteins', '#54bcf8']],
+    listed: ['tRNA', 'rRNA', 'other proteins'].map((key) => [key, key]), features: [trnaF, trnaV, rnr1, nd1, cox1],
+    rules: [{ feat: 'CDS', qual: 'gene', val: '^ND1$', color: '#aa0000', cap: 'tRNA' }],
+    palette: { tRNA: '#aa0000', rRNA: '#71ee7d', CDS: '#54bcf8' }, userDefaults: { tRNA: '#aa0000' }
+  }, trnaF);
+  assert.deepEqual(shown, { dialog: [{ type: 'tRNA', replacedColor: '#aa0000' }], legendItem: [{ type: 'tRNA', replacedColor: '#aa0000' }] });
+});
+// The rows of one drawer keep their result: a type's own row sets the type's default color, a rule row and a row of
+// several rules revise their rules; no Legend color, one History step, and Undo restores every drawer. (The Legend
+// panel's color of a row without rules stays a Legend color of the row, as before.) The rows are listed in the
+// default order, the order Generate draws them in.
+const alphaND1 = { feat: 'CDS', qual: 'gene', val: '^ND1$', color: '#ff0000', cap: 'alpha' };
+const ONE_DRAWER_ROWS = [
+  ['a type\'s own row', { rows: [['tRNA', '#e8b441'], ['other proteins', '#54bcf8']], features: [trnaF, nd1], clicked: trnaF },
+    { palette: { tRNA: '#123456', CDS: '#54bcf8' }, rules: [] }],
+  ['a rule row', { rows: [['tRNA', '#e8b441'], ['alpha', '#ff0000'], ['other proteins', '#54bcf8']], features: [trnaF, nd1, cox1],
+    rules: [alphaND1], clicked: nd1, key: 'alpha' }, { palette: { tRNA: '#e8b441', CDS: '#54bcf8' }, rules: [['^ND1$', '#123456', 'alpha']] }],
+  ['a row of several rules', { rows: [['tRNA', '#e8b441'], ['alpha', '#ff0000']], features: [trnaF, nd1, cox1],
+    rules: [alphaND1, { ...alphaND1, val: '^COX1$' }], clicked: nd1, key: 'alpha' },
+  { palette: { tRNA: '#e8b441', CDS: '#54bcf8' }, rules: [['^ND1$', '#123456', 'alpha'], ['^COX1$', '#123456', 'alpha']] }]
+];
+for (const [name, fixture, expected] of ONE_DRAWER_ROWS) {
+  for (const route of fixture.rules ? ['popup', 'scope', 'legend'] : ['popup', 'scope']) {
+    test(`a Legend row's color edit of ${name} recolors its one drawer (${route})`, async () => {
+      const { before, after, steps, undone } = await rowDrawerEdit(route, {
+        listed: fixture.rows.map(([key]) => [key, key]), palette: { tRNA: '#e8b441', CDS: '#54bcf8' }, ...fixture
+      });
+      assert.deepEqual({ palette: after.palette, rules: after.rules }, expected);
+      assert.deepEqual(after.colors, {}, 'no Legend color');
+      assert.deepEqual(after.keys, before.keys, 'the row stays one row');
+      assert.equal(steps, 1, 'one History step');
+      assert.deepEqual(undone, before, 'Undo restores the drawer');
+    });
+  }
+}
+// OV-4214: the rule ND1 captioned "tRNA" in tRNA's color only joins the "tRNA" row, which the tRNA type draws first.
+// A commit that keeps the rule on that row (here a pattern edit) does not own the row: the Legend keeps "tRNA", as
+// `gbdraw circular` draws it for the same rules.
+test('a rule edit that keeps a rule on the type row it joins keeps that row listed (OV-4214)', async () => {
+  const keys = ['tRNA', 'rRNA', 'other proteins'];
+  const live = await typeRowCommit({
+    rows: [['tRNA', '#e8b441'], ['rRNA', '#71ee7d'], ['other proteins', '#54bcf8']], features: [trnaF, trnaV, rnr1, nd1, cox1],
+    rules: [{ feat: 'CDS', qual: 'gene', val: '^ND1$', color: '#e8b441', cap: 'tRNA' }], palette: { tRNA: '#e8b441', rRNA: '#71ee7d', CDS: '#54bcf8' },
+    edit: (current, revise) => current.map((rule) => revise(rule, { val: '^ND[1]$' })), strokeOn: 'tRNA'
+  });
+  assert.equal(live.owned.includes('tRNA'), false, 'the type row is not the commit\'s');
+  assert.deepEqual(live.keys, keys, 'the Legend keys of `gbdraw circular` for the same rules');
+  assert.deepEqual({ ...live.strokes.tRNA }, STROKE, 'the type row keeps its stroke record');
+});
+// Reset fill color over the app's color and Legend owners: the clicked feature's rule table, the listed rows and the
+// deleted ones after the reset.
+const resetOutcome = async ({ clicked, ...fixture }) => {
+  let outcome = null;
+  await withDocument(async () => {
+    const { s, popup } = await rowDrawerState(fixture);
+    s.state.clickedFeature.value = { feat: clicked, svg_id: clicked.svg_id };
+    await popup.resetClickedFeatureFillColor();
+    outcome = {
+      rules: s.state.manualSpecificRules.map(({ qual, val, color, cap }) => [qual, val, color, cap]),
+      listed: s.state.legendEntries.value.map(({ caption, originalCaption }) => [caption, originalCaption]),
+      deleted: s.state.deletedLegendEntries.value.map(legendEntryKey)
+    };
+  });
+  return outcome;
+};
+const smallTrnV = { feat: 'tRNA', qual: 'gene', val: '^trnV$', color: '#ff00ff', cap: 'small' };
+const trnaVReset = ['hash', '^t2@record-1$', TYPE_COLOR_VALUE, ''];
+// Reset fill color writes the type color value without a caption (PD-OI-2201), so the feature joins its type's row as
+// a feature of no rule, as removing its rule does. With the type row "tRNA" deleted, the commit reads the same rows
+// as that removal: the row "small" goes, and the deletion of "tRNA", a row the commit does not re-key, stays.
+test('Reset fill color of a feature whose type row is deleted reads the rows its rule\'s removal reads', async () => {
+  const fixture = { rows: [['small', '#ff00ff'], ['other proteins', '#54bcf8']], deleted: [['tRNA', '#e8b441']],
+    features: [trnaF, trnaV, nd1], rules: [smallTrnV], palette: { tRNA: '#e8b441', CDS: '#54bcf8' }, key: 'small' };
+  const reset = await resetOutcome({ ...fixture, listed: fixture.rows.map(([key]) => [key, key]), clicked: trnaV });
+  assert.deepEqual(reset.rules, [['gene', '^trnV$', '#ff00ff', 'small'], trnaVReset], 'the feature takes the type color value');
+  const removal = await typeRowCommit({ ...fixture, edit: () => [], strokeOn: 'small' });
+  assert.deepEqual(reset.listed.map(([, key]) => key), removal.keys, 'the listed rows of the removal');
+  assert.deepEqual(reset.deleted, removal.deleted, 'and its deletions');
+  assert.deepEqual(reset.deleted, ['tRNA']);
+});
+// The type row renamed "transfer RNAs" keeps its key "tRNA"; the reset feature joins it, so the Legend lists it once,
+// under the user's name, as Generate does for the key "tRNA".
+test('Reset fill color of a feature whose type row is renamed lists that row once under its name', async () => {
+  const reset = await resetOutcome({
+    rows: [['tRNA', '#e8b441'], ['small', '#ff00ff'], ['other proteins', '#54bcf8']],
+    listed: [['transfer RNAs', 'tRNA'], ['small', 'small'], ['other proteins', 'other proteins']],
+    features: [trnaF, trnaV, nd1], rules: [smallTrnV], palette: { tRNA: '#e8b441', CDS: '#54bcf8' }, clicked: trnaV, key: 'small'
+  });
+  assert.deepEqual(reset.rules, [['gene', '^trnV$', '#ff00ff', 'small'], trnaVReset]);
+  assert.deepEqual(reset.listed, [['transfer RNAs', 'tRNA'], ['other proteins', 'other proteins']]);
+  assert.deepEqual(reset.deleted, []);
+});
+// A rule of the type color value named like the type row "tRNA" draws CDS a in the CDS color, under the key
+// "tRNA [#54bcf8]" beside the type row. Adding rule H, which takes every tRNA feature, hands it the key "tRNA"
+// (OV-4043; with "tRNA" deleted, OV-4130), and removing H takes it back: the commit reads the same rows, keys,
+// deletions and intents as for the same rule written in the hex it draws, so an intent is never "palette".
+const paletteTrnaCaption = { feat: 'CDS', qual: 'gene', val: '^a$', color: TYPE_COLOR_VALUE, cap: 'tRNA' };
+const PALETTE_HANDOVERS = [
+  ['handed the type row\'s key', { rows: [['tRNA [#54bcf8]', '#54bcf8'], ['other proteins', '#54bcf8'], ['tRNA', '#e6194b']],
+    features: [{ ...fa, fill_color: '#54bcf8' }, fb, ft], rules: [], edit: (current) => [...current, ruleH], strokeOn: 'tRNA [#54bcf8]' },
+  ['tRNA', 'other proteins', 'x']],
+  ['handed a deleted type row\'s key', { rows: [['tRNA [#54bcf8]', '#54bcf8'], ['other proteins', '#54bcf8']], deleted: [['tRNA', '#e6194b']],
+    features: [{ ...fa, fill_color: '#54bcf8' }, fb, ft], rules: [], edit: (current) => [...current, ruleH], strokeOn: 'tRNA [#54bcf8]' },
+  ['tRNA', 'other proteins', 'x']],
+  ['given its own key back', { rows: [['tRNA', '#54bcf8'], ['other proteins', '#54bcf8'], ['x', '#00aa00']],
+    features: [{ ...fa, fill_color: '#54bcf8' }, fb, { ...ft, fill_color: '#00aa00' }], rules: [ruleH],
+    edit: (current) => current.filter((rule) => rule.cap !== 'x'), strokeOn: 'tRNA' },
+  ['tRNA [#54bcf8]', 'other proteins']]
+];
+for (const [name, { rules, ...fixture }, keys] of PALETTE_HANDOVERS) {
+  test(`a rule of the type color value ${name} keeps one row, as the same rule in its hex does`, async () => {
+    const read = (color) => typeRowCommit({ ...fixture, rules: [{ ...paletteTrnaCaption, color }, ...rules] });
+    const byPalette = await read(TYPE_COLOR_VALUE);
+    assert.deepEqual(byPalette, await read('#54bcf8'));
+    assert.deepEqual(byPalette.keys, keys, 'the Legend keys of `gbdraw circular`');
+    assert.deepEqual(byPalette.deleted, [], 'no deletion hides the rule\'s row');
+    assert.equal(byPalette.intents.some((intent) => intent.color === TYPE_COLOR_VALUE), false, 'an intent is in the applied color');
+  });
+}
+// A rule of the type color value with a caption draws a row of its own (PD-OI-2201): a color edit of that row is the
+// user's choice of a color, so the rule takes the color picked (reviseLegendRowRules), the type's default color stays,
+// and the type's "other" row stays listed; for a named `*` rule, the edited type's row gets a rule of its own before
+// the `*` rule, which keeps its value (Q5 (i)). The popup, the scope dialog's "Legend item" and the Legend panel.
+const highlightedTrnV = { feat: 'tRNA', qual: 'gene', val: '^trnV$', color: TYPE_COLOR_VALUE, cap: 'Highlighted' };
+const highlightedEvery = { feat: '*', qual: 'gene', val: '^(trnV|ND1)$', color: TYPE_COLOR_VALUE, cap: 'Highlighted' };
+for (const route of ['popup', 'scope', 'legend']) {
+  test(`a Legend row's color edit of a named rule of the type color value gives the rule the color (${route})`, async () => {
+    const keys = ['Highlighted', 'other tRNAs', 'other proteins'];
+    const { before, after, steps, undone } = await rowDrawerEdit(route, {
+      rows: [['Highlighted', '#e8b441'], ['other tRNAs', '#e8b441'], ['other proteins', '#54bcf8']], listed: keys.map((key) => [key, key]),
+      features: [trnaF, trnaV, nd1], rules: [highlightedTrnV], palette: { tRNA: '#e8b441', CDS: '#54bcf8' }, clicked: trnaV, key: 'Highlighted'
+    });
+    assert.deepEqual(after.rules, [['^trnV$', '#123456', 'Highlighted']], 'the color picked replaces the type color value');
+    assert.deepEqual(after.palette, before.palette, 'no default color changes');
+    assert.deepEqual(after.colors, {}, 'no Legend color');
+    assert.deepEqual(after.keys, keys, 'one "Highlighted" row; the "other" row stays');
+    assert.equal(steps, 1, 'one History step');
+    assert.deepEqual(undone, before, 'Undo restores the rule');
+  });
+  test(`a Legend row's color edit of one type's row of a named \`*\` rule of the type color value gives that type a rule (${route})`, async () => {
+    const { before, after, steps, undone } = await rowDrawerEdit(route, {
+      rows: [['other tRNAs', '#e8b441'], ['Highlighted [#e8b441]', '#e8b441'], ['Highlighted [#54bcf8]', '#54bcf8'], ['other proteins', '#54bcf8']],
+      listed: [['other tRNAs', 'other tRNAs'], ['Highlighted', 'Highlighted [#e8b441]'], ['Highlighted', 'Highlighted [#54bcf8]'], ['other proteins', 'other proteins']],
+      features: [trnaF, trnaV, nd1, cox1], rules: [highlightedEvery], palette: { tRNA: '#e8b441', CDS: '#54bcf8' }, clicked: nd1, key: 'Highlighted [#54bcf8]'
+    });
+    assert.deepEqual(after.rules, [['^(trnV|ND1)$', '#123456', 'Highlighted'], ['^(trnV|ND1)$', TYPE_COLOR_VALUE, 'Highlighted']],
+      'a CDS rule in the color picked, before the `*` rule, which keeps its value');
+    assert.deepEqual(after.palette, before.palette, 'no default color changes');
+    assert.deepEqual(after.colors, {}, 'no Legend color');
+    // The row's place after the commit is the Legend order's (remaining work, OV-4134); its rows are these.
+    assert.deepEqual([...after.keys].sort(), ['Highlighted [#123456]', 'Highlighted [#e8b441]', 'other proteins', 'other tRNAs']);
+    assert.equal(steps, 1, 'one History step');
+    assert.deepEqual(undone, before, 'Undo restores the rules');
+  });
+}
+
+// ---- OV-4134, OV-4136, OV-4137: the Legend order a rule commit leaves, and the row order Generate sends ----
+// The user's order is the recorded flag the order acts write (`legendOrderEdited`); a commit with no answer from
+// Python places its added rows, in the default order, where Python's rows of the next rule table put them.
+const { legendEditConfigLeaves } = await import('../../gbdraw/web/js/services/legend-draft-rows.js');
+const fr = { type: 'rRNA', svg_id: 'r', fill_color: '#2ca02c', qualifiers: { gene: ['r'] } };
+const ORDER_PALETTE = { CDS: '#54bcf8', tRNA: '#e6194b', rRNA: '#2ca02c' };
+const ROWS3 = [['tRNA', '#e6194b'], ['rRNA', '#2ca02c'], ['CDS', '#54bcf8']];
+const NO_PAD = { top: 0, right: 0, bottom: 0, left: 0 };
+// No rules reach the leaves below, so no Result's features are read.
+const NO_RESULTS = { renderedFeaturesByResult: [[]], palette: {} };
+// The Legend `listed` in the order an order act left (`edited`, the flag it wrote), a rule commit `edit` with no
+// answer from Python, and what the commit leaves: the list, the flag, and the row order a request then sends.
+const orderCommit = async ({ rows, features, listed, edited, edit, inventory = null, palette = ORDER_PALETTE }) => {
+  const s = setup();
+  const legend = await typeRowState(s, { rows, features, rules: [], listed, palette, strokeOn: rows[0][0] });
+  if (inventory) s.state.originalLegendOrder.value = [...inventory];
+  s.view.activeDrawing().legendOrderEdited.value = edited;
+  let live = null;
+  s.setLegendPreparation(async (intents) => {
+    if (live) return;
+    const prepared = await legend.prepareFileLegendEntries(intents, {
+      ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), rowSources: s.rowSources(),
+      defaultRowOf: s.defaultRowOf(), legendOrder: s.legendOrder()
+    });
+    prepared.apply();
+    const drawing = s.view.activeDrawing();
+    const entries = drawing.legendEntries.value;
+    const listedAfter = entries.map(legendEntryKey);
+    live = {
+      listed: listedAfter, edited: drawing.legendOrderEdited.value,
+      // The request after the redraw, which draws every listed row: Python's rows are the listed ones.
+      rowOrder: legendEditConfigLeaves({
+        rules: [], results: NO_RESULTS, canvasPadding: NO_PAD, pythonRowKeys: listedAfter, orderEdited: drawing.legendOrderEdited.value,
+        legendEntries: entries, deletedLegendEntries: drawing.deletedLegendEntries.value,
+        dormantLegendEntries: drawing.dormantLegendEntries.value, originalLegendOrder: [...s.state.originalLegendOrder.value]
+      })['objects.legends.row_order'] ?? null
+    };
+  });
+  assert.equal(await s.actions.commitSpecificRules(edit), true);
+  return live;
+};
+const alphaOnA = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'alpha' };
+const xOnTrna = { feat: 'tRNA', qual: 'gene', val: '^t$', color: '#00aa00', cap: 'x' };
+for (const [name, input, expected] of [
+  ['P-A (OV-4136): after a Move of CDS to the top, a rule on one CDS keeps the user\'s order',
+    { rows: ROWS3, features: [ft, fr, fa, fb], listed: ['CDS', 'tRNA', 'rRNA'], edited: true, edit: (c) => [...c, alphaOnA] },
+    { listed: ['tRNA', 'rRNA', 'alpha'], edited: true, rowOrder: ['tRNA', 'rRNA', 'alpha'] }],
+  ['P-B (OV-4136): after a Move of tRNA to the bottom, a rule on every tRNA adds its row last, and Generate keeps it there',
+    { rows: ROWS3, features: [ft, fr, fa, fb], listed: ['rRNA', 'CDS', 'tRNA'], edited: true, edit: (c) => [...c, xOnTrna] },
+    { listed: ['rRNA', 'CDS', 'x'], edited: true, rowOrder: ['rRNA', 'CDS', 'x'] }],
+  ['P-C (OV-4136): a Sort Z to A stays the user\'s order when a rule takes one of its rows',
+    { rows: [['CDS', '#54bcf8'], ['tRNA', '#e6194b']], features: [fa, fb, ft], listed: ['tRNA', 'CDS'], edited: true, edit: (c) => [...c, alphaOnA] },
+    { listed: ['tRNA', 'alpha'], edited: true, rowOrder: ['tRNA', 'alpha'] }],
+  ['P-D (OV-4137): in the default order a rule\'s row takes the place Generate draws it in',
+    { rows: ROWS3, features: [ft, fr, fa, fb], listed: ['tRNA', 'rRNA', 'CDS'], edited: false, edit: (c) => [...c, xOnTrna] },
+    { listed: ['x', 'rRNA', 'CDS'], edited: false, rowOrder: null }],
+  ['P-E: in the default order a row Generate draws last is added last',
+    { rows: ROWS3, features: [ft, fr, fa, fb], listed: ['tRNA', 'rRNA', 'CDS'], edited: false, edit: (c) => [...c, alphaOnA] },
+    { listed: ['tRNA', 'rRNA', 'alpha'], edited: false, rowOrder: null }],
+  ['OV-4134: a rule committed again after Clear All, with no Move, goes before the GC rows and sends no row order',
+    { rows: [...ROWS3, ['GC content', '#888888']], features: [ft, fr, fa, fb], listed: ['tRNA', 'rRNA', 'CDS', 'GC content'],
+      inventory: ['tRNA', 'rRNA', 'CDS', 'alpha', 'GC content'], edited: false, edit: (c) => [...c, alphaOnA] },
+    { listed: ['tRNA', 'rRNA', 'alpha', 'GC content'], edited: false, rowOrder: null }]
+]) {
+  test(`the Legend order a rule commit leaves: ${name}`, async () => {
+    assert.deepEqual(await orderCommit(input), expected);
+  });
+}
+// Owner 2026-10-30: a Keep both row stays right after its target row, the row of its new name. That place is the
+// user's order: the commit records it in its History step, so the automatic redraw replays it, Generate sends it as
+// the row order, and Undo and Redo keep it. This holds when the target is the last ranked row too (OV-4244), where
+// "right after it" is also last in the default order but Python draws a new rule row first.
+for (const [name, target] of [
+  ['a row Keep both splits off stays right after its target row in the request, after Undo and after Redo', 'rRNA'],
+  ['OV-4244: a row Keep both splits off the last ranked row stays right after it in the request, after Undo and after Redo', 'CDS']
+]) test(name, () => withDocument(async () => {
+  const fu = { type: 'tRNA', svg_id: 'u', fill_color: '#e6194b', qualifiers: { gene: ['u'] } };
+  let legend = null;
+  /** @param {Record<string, any>} state */
+  const snapshot = (state) => () => structuredClone({
+    rules: state.manualSpecificRules, entries: state.legendEntries.value, edited: state.legendOrderEdited.value
+  });
+  /** @param {Record<string, any>} state */
+  const restore = (state) => ({ rules, entries, edited }) => {
+    state.manualSpecificRules.splice(0, Infinity, ...structuredClone(rules));
+    state.legendEntries.value = structuredClone(entries);
+    state.legendOrderEdited.value = edited;
+  };
+  const s = setup(undefined, {
+    createHistory: (state) => createHistoryManager({
+      buildIntent: snapshot(state), applyIntent: restore(state), buildCheckpoint: snapshot(state), applyCheckpoint: restore(state)
+    }),
+    prepareFileLegendEntries: (...args) => legend.prepareFileLegendEntries(...args)
+  });
+  legend = await typeRowState(s, { rows: ROWS3, features: [ft, fu, fr, fa, fb], rules: [], strokeOn: 'tRNA', palette: ORDER_PALETTE });
+  await s.history.initializeIntentBaseline();
+  const drawing = s.view.activeDrawing();
+  // What the Legend name edit of one tRNA feature named `target`, with Keep both, passes (color-actions.js).
+  const keepBoth = { feat: 'tRNA', qual: 'gene', val: '^t$', color: '#e6194b', cap: target };
+  assert.equal(await s.actions.commitSpecificRules((current) => [...current, keepBoth], 'Rename legend item',
+    { legendPlacement: { name: target, color: '#e6194b', at: target } }), true);
+  const live = () => {
+    const listed = drawing.legendEntries.value.map(legendEntryKey);
+    return {
+      listed, edited: drawing.legendOrderEdited.value,
+      rowOrder: legendEditConfigLeaves({
+        rules: [], results: NO_RESULTS, canvasPadding: NO_PAD, pythonRowKeys: listed, orderEdited: drawing.legendOrderEdited.value,
+        legendEntries: drawing.legendEntries.value, deletedLegendEntries: drawing.deletedLegendEntries.value,
+        dormantLegendEntries: drawing.dormantLegendEntries.value, originalLegendOrder: [...s.state.originalLegendOrder.value]
+      })['objects.legends.row_order'] ?? null
+    };
+  };
+  const placed = live();
+  assert.equal(placed.listed.indexOf(`${target} [#e6194b]`), placed.listed.indexOf(target) + 1, `the split row goes right after "${target}"`);
+  assert.deepEqual(placed, { listed: placed.listed, edited: true, rowOrder: placed.listed },
+    'the commit records the order as the user\'s own, and a request sends it');
+  await s.history.undo();
+  assert.deepEqual(live(), { listed: ['tRNA', 'rRNA', 'CDS'], edited: false, rowOrder: null }, 'Undo gives back the default order');
+  await s.history.redo();
+  assert.deepEqual(live(), placed, 'Redo gives back the split row after its target, recorded as the user\'s order');
+}));
+
+// OV-4245 (Owner D-429, 2026-12-14): an Add whose rule would color no drawn
+// feature asks first (Color Rule Not Shown), through the root's choice dialog
+// and the real History manager. Feature a has its own color ("This feature
+// only": a `hash` row naming its instance), here twice.
+const OWN_A = { feat: 'CDS', qual: 'hash', val: '^a@record-1$', color: '#ff0000', cap: '' };
+const OWN_A_AGAIN = { ...OWN_A, val: 'a@record-1', color: '#00ff00' };
+/** @param {string[]} answers The dialog's answers, in order; Cancel once they run out. */
+// The shown Result was drawn with these feature types (`getCommittedRequest`), whatever Settings now hold.
+/** @param {string[]} types */
+const committedTypes = (types) => () => ({ diagramOptions: { selectedFeaturesSet: types } });
+const unseenAdd = (answers = [], { evaluate = evaluatePythonRules, rules = [OWN_A, OWN_A_AGAIN],
+  getCommittedRequest = committedTypes(['CDS', 'tRNA', 'rRNA']), ...options } = {}) => {
+  /** @type {import('../../gbdraw/web/js/app/app-messages.js').ChoiceRequest[]} */
+  const asked = [];
+  /** @param {Record<string, any>} state */
+  const sides = (state) => ({
+    build: () => structuredClone({ rules: state.manualSpecificRules }),
+    apply: ({ rules: restored }) => { state.manualSpecificRules.splice(0, Infinity, ...structuredClone(restored)); }
+  });
+  const s = setup(evaluate, { askChoice: async (request) => { asked.push(request); return answers.shift() ?? 'cancel'; },
+    getCommittedRequest, createHistory: (state) => {
+      const { build, apply } = sides(state);
+      return createHistoryManager({ buildIntent: build, applyIntent: apply, buildCheckpoint: build, applyCheckpoint: apply });
+    }, ...options });
+  s.state.errorLog = { value: null };
+  s.state.manualSpecificRules.push(...structuredClone(rules));
+  // The state after a Generate: its rule table is prepared (`afterGenerate`), so the drawn features are known.
+  const ready = async () => {
+    await s.preparation.prepare();
+    await s.history.initializeIntentBaseline();
+  };
+  /** @param {string} val @param {string} [qual] */
+  const add = async (val, qual = 'gene') => {
+    Object.assign(s.state.newSpecRule, { qual, val, cap: 'Shared' });
+    await ready();
+    return s.actions.addSpecificRule();
+  };
+  const table = () => s.state.manualSpecificRules.map((rule) => `${rule.qual} ${rule.val}`);
+  const steps = () => [s.history.getUndoCount(), s.history.stackEntries('undo').at(-1)?.label];
+  const question = (request = asked.at(-1)) => request && [request.title, request.description, request.items,
+    request.actions.map(({ id, label, detail, tone }) => [id, label, detail, tone])];
+  return { s, asked, add, ready, table, steps, question };
+};
+const OWN_COLOR_QUESTION = ['Color Rule Not Shown', 'The rule "Shared" colors no drawn feature:',
+  ['1 feature has its own color, which wins over every color rule.'],
+  [['reset', 'Reset its own color (1)', 'This rule then colors it.', 'primary'], ['anyway', 'Add the rule anyway', 'Nothing changes now.', undefined]]];
+const OWN_ROWS = ['hash ^a@record-1$', 'hash a@record-1'];
+test('an Add over features with their own colors asks; Cancel writes nothing and keeps the form (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd(['cancel']);
+  assert.equal(await u.add('^a$'), false);
+  assert.deepEqual(u.question(), OWN_COLOR_QUESTION);
+  assert.deepEqual([u.table(), u.steps()[0], u.s.state.newSpecRule.val], [OWN_ROWS, 0, '^a$']);
+}));
+test('Add the rule anyway writes the rule only, in one step (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd(['anyway']);
+  assert.equal(await u.add('^a$'), true);
+  assert.deepEqual([u.asked.length, u.table(), u.steps()], [1, [...OWN_ROWS, 'gene ^a$'], [1, 'Add specific color rule']]);
+}));
+test('Reset its own color writes the rule and removes every own color row of the feature in one step; Undo restores them (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd(['reset'], { rules: [OWN_A, { ...OWN_A, val: '^b@record-1$' }, OWN_A_AGAIN] });
+  assert.equal(await u.add('^a$'), true);
+  assert.deepEqual([u.table(), u.steps()], [['hash ^b@record-1$', 'gene ^a$'], [1, 'Add specific color rule']]);
+  await u.s.history.undo();
+  assert.deepEqual(u.table(), ['hash ^a@record-1$', 'hash ^b@record-1$', 'hash a@record-1']);
+}));
+test('an Add that colors some of its features asks nothing (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd();
+  assert.equal(await u.add('.'), true);
+  assert.deepEqual([u.asked, u.table()], [[], [...OWN_ROWS, 'gene .']]);
+}));
+test('an Add that matches no drawn feature asks without Reset (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd(['anyway']);
+  assert.equal(await u.add('^z$'), true);
+  assert.deepEqual(u.question(), ['Color Rule Not Shown', 'The rule "Shared" colors no drawn feature:',
+    ['No drawn feature matches it.'], [['anyway', 'Add the rule anyway', 'Nothing changes now.', undefined]]]);
+  assert.deepEqual(u.table(), [...OWN_ROWS, 'gene ^z$']);
+}));
+test('an Add shadowed by an earlier rule of the same qualifier asks without Reset (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd(['cancel'], { rules: [{ feat: 'CDS', qual: 'gene', val: '^b$', color: '#445566', cap: 'First' }] });
+  assert.equal(await u.add('b'), false);
+  assert.deepEqual(u.question(), ['Color Rule Not Shown', 'The rule "Shared" colors no drawn feature:',
+    ['1 feature is colored first by the rule "First".'], [['anyway', 'Add the rule anyway', 'Nothing changes now.', undefined]]]);
+  assert.deepEqual(u.table(), ['gene ^b$']);
+}));
+test('a failed match shows the Rule error without the question; Retry asks then, and a Retry after an answer does not ask again (OV-4245)', () => withDocument(async () => {
+  let failing = true;
+  const u = unseenAdd(['anyway'], { evaluate: async (payload) => {
+    if (failing && payload.rules.some((rule) => rule.val === '^z$')) throw new Error('worker failed');
+    return evaluatePythonRules(payload);
+  } });
+  assert.equal(await u.add('^z$'), false);
+  assert.deepEqual([u.asked.length, u.table(), u.steps()[0], Boolean(u.s.state.errorLog.value)], [0, OWN_ROWS, 0, true]);
+  failing = false;
+  // The answered question, then a Legend step that fails once.
+  let legendFails = true;
+  u.s.setLegendPreparation(async () => { if (legendFails) { legendFails = false; throw new Error('legend failed'); } });
+  assert.equal(await u.s.actions.retrySpecificRuleFailure(), false);
+  assert.deepEqual([u.asked.length, u.table()], [1, OWN_ROWS]);
+  assert.equal(await u.s.actions.retrySpecificRuleFailure(), true);
+  assert.deepEqual([u.asked.length, u.table(), u.steps()], [1, [...OWN_ROWS, 'gene ^z$'], [1, 'Add specific color rule']]);
+}));
+// A match Python declines is unknown (`unseenRule` answers null: rule-matching-identity.test.mjs, feature-color-rule-hash.test.mjs);
+// Python reads every row of the request, a `location` rule over an undrawn feature included, so only a Result without
+// rows declines.
+test('no question while no Result is shown, or for a batch of Results (OV-4245)', () => withDocument(async () => {
+  for (const results of [[], [{ name: 'one', content: 'a' }, { name: 'two', content: 'b' }]]) {
+    const u = unseenAdd();
+    u.s.state.results.value = results;
+    assert.equal(await u.add('^z$'), true);
+    assert.deepEqual([u.asked, u.table()], [[], [...OWN_ROWS, 'gene ^z$']]);
+  }
+}));
+// The shown table's rule matches may not be prepared: right after a Session Load, or after This feature only, whose
+// own color row Python has not matched yet (OV-4248). An Add keeps every row of that table, so the request its own
+// commit sends prepares them too: it asks then, and sends only that request (OV-4245).
+test('an Add while the shown table is not prepared asks once its own request has prepared it, and sends that request only (OV-4245, OV-4248)', () => withDocument(async () => {
+  /** @type {string[][]} */
+  const sent = [];
+  const u = unseenAdd(['anyway'], { evaluate: async (payload) => {
+    if (payload.kind === 'color') sent.push(payload.rules.map((rule) => rule.val));
+    return evaluatePythonRules(payload);
+  } });
+  Object.assign(u.s.state.newSpecRule, { qual: 'gene', val: '^a$', cap: 'Shared' });
+  await u.s.history.initializeIntentBaseline();
+  assert.equal(await u.s.actions.addSpecificRule(), true);
+  assert.deepEqual([u.asked.map((request) => u.question(request)), u.table().at(-1), sent.length], [[OWN_COLOR_QUESTION], 'gene ^a$', 1]);
+}));
+// A rule that matches a feature of a type the drawing does not select draws
+// it (Python's should_render_feature): it is seen, so nothing asks, while a
+// selected-type feature with its own color still asks (OV-4245, review 1).
+const GENE_ND1 = { type: 'gene', svg_id: 'g1', record_key: 'record-1', biological_feature_id: 'g1', qualifiers: { gene: ['ND1'] } };
+test('an Add that draws a feature of an unselected type asks nothing; one over an own color still asks (OV-4245)', () => withDocument(async () => {
+  const drawsGene = unseenAdd();
+  drawsGene.s.state.biologicalFeatures.value = [GENE_ND1];
+  drawsGene.s.state.newSpecRule.feat = 'gene';
+  assert.equal(await drawsGene.add('^ND1$'), true);
+  assert.deepEqual([drawsGene.asked, drawsGene.table().at(-1)], [[], 'gene ^ND1$']);
+  const ownColor = unseenAdd(['cancel']);
+  ownColor.s.state.biologicalFeatures.value = [GENE_ND1];
+  assert.equal(await ownColor.add('^a$'), false);
+  assert.deepEqual(ownColor.question(), OWN_COLOR_QUESTION);
+}));
+// The feature types apply on Generate: while Settings hold `gene` and the shown
+// Result was drawn without it, the rerender after the Add draws gene ND1 with the
+// rule (the types the shown Result was drawn with decide, as for its Legend rows),
+// so nothing asks (OV-4245, review 2).
+test('an Add for a type Settings hold but the shown Result was drawn without asks nothing: the rerender draws it (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd();
+  Object.assign(u.s.state, { adv: { features: ['CDS', 'tRNA', 'rRNA', 'gene'] } });
+  u.s.state.biologicalFeatures.value = [GENE_ND1];
+  u.s.state.newSpecRule.feat = 'gene';
+  assert.equal(await u.add('^ND1$'), true);
+  assert.deepEqual([u.asked, u.table().at(-1)], [[], 'gene ^ND1$']);
+}));
+// Design cases 5 and 6 (OV-4245): an edit, a pattern edit, and a Move of a
+// rule that colors no drawn feature before and after the write ask; Cancel
+// leaves the row (and reverts a pattern draft), and each choice is one step.
+const COVERED = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#112233', cap: 'Shared' };
+const COVERED_TABLE = [OWN_A, OWN_A_AGAIN, COVERED];
+const editAnswers = (write) => [...OWN_COLOR_QUESTION.slice(0, 3), [OWN_COLOR_QUESTION[3][0],
+  ['anyway', write, 'Nothing changes now.', undefined]]];
+test('a color edit of a rule over own colors asks; Cancel leaves the row, Apply the edit anyway writes it in one step (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd(['cancel', 'anyway'], { rules: COVERED_TABLE });
+  await u.ready();
+  assert.equal(await u.s.actions.setSpecificRuleField(2, 'color', '#445566'), false);
+  assert.deepEqual(u.question(), editAnswers('Apply the edit anyway'));
+  assert.deepEqual([u.s.state.manualSpecificRules[2].color, u.steps()[0]], ['#112233', 0]);
+  assert.equal(await u.s.actions.setSpecificRuleField(2, 'color', '#445566'), true);
+  assert.deepEqual([u.asked.length, u.s.state.manualSpecificRules[2].color, u.steps()], [2, '#445566', [1, 'Edit specific color rule']]);
+  // A type edit that the user cancels: the select shows the stored type again.
+  const select = { isConnected: true, value: 'tRNA' };
+  assert.equal(await u.s.actions.setSpecificRuleField(2, 'feat', 'tRNA', select), false);
+  assert.deepEqual([u.asked.length, u.s.state.manualSpecificRules[2].feat, select.value, u.steps()[0]], [3, 'CDS', 'CDS', 1]);
+}));
+test('Reset on a table edit writes the edit and removes the own color rows in one step (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd(['reset'], { rules: COVERED_TABLE });
+  await u.ready();
+  assert.equal(await u.s.actions.setSpecificRuleField(2, 'cap', 'Renamed'), true);
+  assert.deepEqual([u.table(), u.s.state.manualSpecificRules[0].cap, u.steps()], [['gene ^a$'], 'Renamed', [1, 'Edit specific color rule']]);
+  await u.s.history.undo();
+  assert.deepEqual(u.table(), [...OWN_ROWS, 'gene ^a$']);
+}));
+test('a pattern edit that leaves a rule unseen asks; Cancel reverts the draft; one that colors a feature asks nothing (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd(['cancel'], { rules: COVERED_TABLE });
+  await u.ready();
+  const row = u.s.state.manualSpecificRules[2];
+  assert.equal(await u.s.actions.setSpecificRuleField(2, 'val', 'a'), false);
+  assert.deepEqual(u.question(), editAnswers('Apply the edit anyway'));
+  assert.deepEqual([row.val, u.s.actions.specificRulePatternDraft(row), u.steps()[0]], ['^a$', null, 0]);
+  assert.equal(await u.s.actions.setSpecificRuleField(2, 'val', '.'), true);
+  assert.deepEqual([u.asked.length, u.table().at(-1), u.steps()], [1, 'gene .', [1, 'Edit specific color rule']]);
+}));
+test('a Move of a rule that colors nothing asks; a Move of a rule that colors a feature does not (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd(['cancel', 'anyway'], { rules: [...COVERED_TABLE, { ...COVERED, val: '^b$', cap: 'B' }] });
+  await u.ready();
+  assert.equal(await u.s.actions.moveSpecificRuleUp(2), false);
+  assert.deepEqual(u.question(), editAnswers('Move the rule anyway'));
+  assert.deepEqual([u.table(), u.steps()[0]], [[...OWN_ROWS, 'gene ^a$', 'gene ^b$'], 0]);
+  assert.equal(await u.s.actions.moveSpecificRuleUp(3), true);
+  assert.deepEqual([u.asked.length, u.table(), u.steps()], [1, [...OWN_ROWS, 'gene ^b$', 'gene ^a$'], [1, 'Move specific color rule']]);
+  assert.equal(await u.s.actions.moveSpecificRuleUp(3), true);
+  assert.deepEqual([u.asked.length, u.table(), u.steps()[0]], [2, [...OWN_ROWS, 'gene ^a$', 'gene ^b$'], 2]);
+}));
+test('an edit that takes the color off the features a rule colored is visible and asks nothing (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd([], { rules: [{ ...COVERED, val: '^b$', cap: 'B' }] });
+  await u.ready();
+  assert.equal(await u.s.actions.setSpecificRuleField(0, 'val', '^z$'), true);
+  assert.deepEqual([u.asked, u.table(), u.steps()], [[], ['gene ^z$'], [1, 'Edit specific color rule']]);
+}));
+// Owner D-429 Q1 = C (OV-4245): a rules TSV import or a preset asks nothing; once it is written, one warning notice
+// lists each rule it brought that colors no drawn feature, with the reasons the dialog gives (`unseenRule`).
+/** @param {Parameters<typeof unseenAdd>[1]} [options] */
+const unseenBulk = (options = {}) => {
+  /** @type {import('../../gbdraw/web/js/app/app-messages.js').NoticeRequest[]} */
+  const notices = [];
+  /** @type {string[][]} */
+  const sent = [];
+  const u = unseenAdd([], { showNotice: (notice) => { notices.push(notice); }, evaluate: async (payload) => {
+    if (payload.kind === 'color') sent.push(payload.rules.map((rule) => rule.val));
+    return evaluatePythonRules(payload);
+  }, ...options });
+  const shown = () => notices.map(({ text, items = [], tone }) => [text(), items.map((item) => item()), tone]);
+  return { ...u, notices, sent, shown };
+};
+const BULK_TSV = 'CDS\tgene\t^a$\t#123456\tOwn\nCDS\tgene\t^z$\t#123456\tTypo\nCDS\tgene\t^b$\t#654321\tSeen\n';
+test('a rules TSV import shows one notice listing each imported rule that colors no drawn feature, with its reasons (OV-4245)', () => withDocument(async () => {
+  const u = unseenBulk();
+  await u.ready();
+  const before = u.sent.length;
+  assert.equal(await u.s.actions.importSpecificRules(BULK_TSV), 3);
+  assert.deepEqual(u.shown(), [['2 new color rules color no drawn feature:', [
+    'The rule "Own": 1 feature has its own color, which wins over every color rule.',
+    'The rule "Typo": No drawn feature matches it.'
+  ], 'warning']]);
+  assert.deepEqual([u.asked, u.table(), u.steps(), u.sent.length - before],
+    [[], [...OWN_ROWS, 'gene ^a$', 'gene ^z$', 'gene ^b$'], [1, 'Import specific color rules'], 1]);
+}));
+test('a preset shows the notice for its rules that color no drawn feature, and none when every rule colors one (OV-4245)', () => withDocument(async () => {
+  const u = unseenBulk();
+  await u.ready();
+  await withPreset(u.s, 'CDS\tgene\t^z$\t#123456\tTypo\n');
+  assert.deepEqual(u.shown(), [['1 new color rule colors no drawn feature:', ['The rule "Typo": No drawn feature matches it.'], 'warning']]);
+  assert.deepEqual([u.asked, u.table(), u.steps()], [[], ['gene ^z$'], [1, 'Apply specific color preset']]);
+  await withPreset(u.s, 'CDS\tgene\t^b$\t#123456\tSeen\n');
+  assert.equal(u.notices.length, 1);
+  assert.equal(await u.s.actions.importSpecificRules('CDS\tgene\t.\t#123456\tAll\n'), 1);
+  assert.equal(u.notices.length, 1, 'an import whose rules all color a feature shows no notice');
+}));
+// OV-4421: a preset may write several rows under one Legend name (COG writes a db_xref, a Dbxref and a note row per
+// category). Rows whose line would read the same, the same name and the same reasons, are one line with their count,
+// as the Legend draws one row per name; the notice still counts every rule. A row of that name with other reasons
+// keeps a line of its own.
+test('rows of one name and the same reasons are one notice line with their count; other reasons stay apart (OV-4421)', () => withDocument(async () => {
+  const u = unseenBulk();
+  await u.ready();
+  assert.equal(await u.s.actions.importSpecificRules('CDS\tgene\t^z$\t#123456\tTypo\nCDS\tgene\t^a$\t#123456\tTypo\n'
+    + 'CDS\tproduct\t^z$\t#123456\tTypo\nCDS\tnote\t^z$\t#123456\tTypo\nCDS\tgene\t^y$\t#123456\tOther\n'), 5);
+  assert.deepEqual(u.shown(), [['5 new color rules color no drawn feature:', [
+    'Each of the 3 rules "Typo": No drawn feature matches it.',
+    'The rule "Typo": 1 feature has its own color, which wins over every color rule.',
+    'The rule "Other": No drawn feature matches it.'
+  ], 'warning']]);
+}));
+test('no notice after an import while no Result is shown, for a batch, or while the shown table is not prepared (OV-4245)', () => withDocument(async () => {
+  for (const results of [[], [{ name: 'one', content: 'a' }, { name: 'two', content: 'b' }]]) {
+    const u = unseenBulk();
+    await u.ready();
+    u.s.state.results.value = results;
+    assert.equal(await u.s.actions.importSpecificRules(BULK_TSV), 3);
+    assert.deepEqual(u.notices, []);
+  }
+  // A preset replaces a table whose matches are not prepared (a Session just loaded): the drawn features stay unknown,
+  // so it shows nothing, and only the commit's request is sent.
+  const loaded = unseenBulk();
+  await loaded.s.history.initializeIntentBaseline();
+  await withPreset(loaded.s, 'CDS\tgene\t^z$\t#123456\tTypo\n');
+  assert.deepEqual([loaded.notices, loaded.sent.length, loaded.table()], [[], 1, ['gene ^z$']]);
+}));
+// An import keeps the rows of a table whose matches are not prepared, so its own request prepares them (OV-4248).
+test('an import into a table whose matches are not prepared shows the notice from its own request (OV-4245, OV-4248)', () => withDocument(async () => {
+  const u = unseenBulk();
+  await u.s.history.initializeIntentBaseline();
+  assert.equal(await u.s.actions.importSpecificRules(BULK_TSV), 3);
+  assert.deepEqual([u.shown().map(([text]) => text), u.sent.length], [['2 new color rules color no drawn feature:'], 1]);
+}));
+// The rerender after a write replaces the feature objects, but the shown rows' matches belong to the request they are
+// rows of, so they stay known: a preset shows its notice with no request of its own. (Where the shown rows are unknown
+// on the committed request, the preset's own request matches them too: the next test.) A shown row Python never
+// accepted (a Session-loaded pattern) is not sent: the preset that replaces it is written, and with the drawn features
+// unknown it shows nothing (OV-4249).
+test('a preset after the rerender of an import shows its notice with no request of its own; a row never accepted is not sent (OV-4245, OV-4249)', () => withDocument(async () => {
+  const PRESET = 'CDS\tgene\t^z$\t#123456\tTypo\n';
+  const rerendered = async () => {
+    const u = unseenBulk();
+    await u.ready();
+    assert.equal(await u.s.actions.importSpecificRules(BULK_TSV), 3);
+    u.s.state.extractedFeatures.value = u.s.state.extractedFeatures.value.map((feature) => ({ ...feature }));
+    return u;
+  };
+  const u = await rerendered();
+  const before = u.sent.length;
+  await withPreset(u.s, PRESET);
+  assert.deepEqual([u.shown().at(-1), u.table(), u.sent.length - before],
+    [['1 new color rule colors no drawn feature:', ['The rule "Typo": No drawn feature matches it.'], 'warning'], ['gene ^z$'], 0]);
+  const loaded = await rerendered();
+  loaded.s.state.manualSpecificRules.push({ feat: 'CDS', qual: 'gene', val: '(', color: '#123456', cap: 'Broken' });
+  const notices = loaded.notices.length;
+  const sentBefore = loaded.sent.length;
+  await withPreset(loaded.s, PRESET);
+  assert.deepEqual([loaded.notices.length - notices, loaded.table(), loaded.sent.slice(sentBefore).flat().includes('(')],
+    [0, ['gene ^z$'], false]);
+}));
+// A Load after an import commits a new request, on which the imported rows are unknown, while Python has accepted them
+// in this page. The preset that replaces them sends them along with its own rows (`alsoMatch`), so its one request
+// also prepares the drawn features the shown rows decide, and its notice shows (OV-4249).
+test('a preset after a Load of an imported table matches the shown rows in its own request and shows its notice (OV-4245, OV-4249)', () => withDocument(async () => {
+  let request = { renderRequest: {}, resources: {} };
+  const u = unseenBulk({ committedRequest: () => request });
+  await u.ready();
+  assert.equal(await u.s.actions.importSpecificRules(BULK_TSV), 3);
+  // The Load: a new committed request and new feature objects.
+  request = { renderRequest: {}, resources: {} };
+  u.s.state.extractedFeatures.value = u.s.state.extractedFeatures.value.map((feature) => ({ ...feature }));
+  const before = u.sent.length;
+  await withPreset(u.s, 'CDS\tgene\t^z$\t#123456\tTypo\n');
+  const sent = u.sent.slice(before);
+  assert.deepEqual([u.shown().at(-1), u.table(), sent.length],
+    [['1 new color rule colors no drawn feature:', ['The rule "Typo": No drawn feature matches it.'], 'warning'], ['gene ^z$'], 1]);
+  assert.deepEqual(['^a$', '^z$', '^b$'].filter((val) => !sent[0].includes(val)), [], 'the one request matches the shown rows');
+}));

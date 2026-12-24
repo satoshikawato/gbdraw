@@ -4,6 +4,7 @@
 /** @import { DrawingId } from '../services/drawing-view.js' */
 /** @import { SpecificColorRule } from '../services/specific-color-rules.js' */
 /** @import { RulePreparation, RulePreparationTargets } from './rule-matching.js' */
+/** @import { RuleRowsRequest } from '../services/rule-matchers.js' */
 /** @import { PreviousResultRestoreOptions, ReadinessExpectation, ReadinessExpectationOptions, ReadyReceipt } from './preview-runtime.js' */
 /** @import { AskChoice, NoticeRequest, ShowNotice } from './app-messages.js' */
 /** @import { ParsedSequenceRecord } from '../services/record-discovery.js' */
@@ -11,15 +12,17 @@
 /** @import { LosatSourceBatch } from '../services/linear-sources.js' */
 /** @import { LinearCardPlacesOf, LinearUnitPlace, LinearUnitPlanPayload, LinearUnitSearch, LinearUnitWindow } from '../services/linear-units.js' */
 /** @import { CommittedCanonicalSession, DescribeInputFile, RequestRecordDisplayRow, ResourceTexts } from '../services/session-request.js' */
+/** @import { ResourceEnvelope } from '../services/loaded-resource-names.js' */
 /** @import { LiveRedrawLegend } from './legend/entry-actions.js' */
 /** @import { LabelCapacityNotice } from '../services/label-fit.js' */
 /** @import { ConvertedResource } from '../services/main-session-comparison-frame.js' */
 /** @import { RedrawnArtifact } from '../services/history-snapshot.js' */
-/** @import { GenerationPayload, RequestProgress } from '../services/diagram-generation.js' */
+/** @import { GenerationPayload, HelperResources, RequestProgress } from '../services/diagram-generation.js' */
 import { validateAnnotationWarnings } from '../services/session-feature-metadata.js';
 import { msg, numberText, t, tm, tn } from '../utils/i18n.js';
 import { validateComparisonWarnings } from '../services/comparison-warnings.js';
 import { drawnInputSummaries, validateInputSummaries } from '../services/input-summary.js';
+import { drawsOneCircle } from '../services/one-circle-layout.js';
 import { draftDrawsDepth } from '../services/track-legend-rows.js';
 import { trackHidesOn } from '../services/setting-application.js';
 import { normalizeResultLabelFits } from '../services/label-fit.js';
@@ -48,10 +51,10 @@ import {
   splitLosatSourceResult
 } from '../services/linear-sources.js';
 import {
-  committedCardRecords, drawnRecordIdentities, linearSeqRecordKey, offRecordRequestRecords, recordKeyMoves,
+  committedCardRecords, drawnRecordIdentities, linearSeqRecordKey, offRecordRequestRecords,
   recordSelectorNumber
 } from '../services/record-draw-selection.js';
-/** @import { CommittedCardRecords, DrawnRecordIdentity, RecordIdentitySources } from '../services/record-draw-selection.js' */
+/** @import { CommittedCardRecords, DrawnRecordIdentity, EditMoves, RecordIdentitySources } from '../services/record-draw-selection.js' */
 import { moveInstanceRuleRecords } from '../services/feature-selector.js';
 import {
   cancelDiagramGeneration,
@@ -92,6 +95,8 @@ import {
   savedPipelineSearchDrawing,
   cardNamesRequestRecord
 } from '../services/session-request.js';
+import { committedResourceReadNameMap } from '../services/loaded-resource-names.js';
+import { pythonLegendRowKeys } from '../services/legend-draft-rows.js';
 /** @import { RawSessionResourceDescriptor } from '../services/session-resource-backing.js' */
 /** @import { LinearComparisonResolution } from '../services/linear-comparisons.js' */
 import { labelDrawingBlocker } from './feature-editor/label-actions.js';
@@ -126,8 +131,11 @@ import {
   resolveLinearComparisonPlan
 } from '../services/linear-comparisons.js';
 import { windowLosatFilenamesOf } from '../services/linear-comparison-retained.js';
-import { catalogUnitPlaces, generateUnitSearch, perFileWarningNotice, readGenomeScales, searchUnitPlaces } from '../services/linear-units.js';
 import {
+  catalogUnitPlaces, generateUnitSearch, linearUnitSides, perFileWarningNotice, readGenomeScales, searchUnitPlaces
+} from '../services/linear-units.js';
+import {
+  editsNameFeatures,
   movedIdentityValues,
   movedRecordEdits,
   pruneUnmatchedFeatureOverrides,
@@ -182,6 +190,7 @@ import {
   readParsedSequenceRecords,
   circularDepthRowsAfterRead,
   committedRequestIdentities,
+  generateEditMoves,
   planRingScales
 } from '../services/record-discovery.js';
 import {
@@ -189,7 +198,8 @@ import {
 } from '../services/drawing/inputs.js';
 import { circularInputComplete, circularSourceInputs, inputTypeSpec } from '../services/input-types.js';
 import {
-  NO_CONSERVATION_PAIRS, buildFastaText, circularConservationKeys, conservationHashPairs, losatRequestRings
+  NO_CONSERVATION_PAIRS, buildFastaText, circularConservationKeys, conservationHashPairs, conservationRowsOfPairs,
+  losatRequestRings
 } from '../services/circular-conservation-keys.js';
 import {
   classifyRawLosatCacheEntry,
@@ -233,6 +243,7 @@ import {
 } from './candidate-render.js';
 import { editorPaintState, requestPaintOf, withKeptFills } from './result-paint-record.js';
 import { ruleTargets } from './rule-matching.js';
+import { admitRuleRows } from '../services/rule-matchers.js';
 import { appliedFeatureColors } from '../utils/color-utils.js';
 import {
   recordSessionLifecycleEvent,
@@ -270,7 +281,7 @@ import {
 /** @import { RecipeGeneratedFile, RecipeHelperFile, RecordPlacePlanner } from './run-info.js' */
 /** @import { WorkerInputFile } from '../services/diagram-worker-protocol.js' */
 /** @import { DepthSlotRow } from '../services/depth-track-state.js' */
-/** @import { UserFacingError } from '../utils/error-normalization.js' */
+/** @import { ComparisonUnitSides, UserFacingError } from '../utils/error-normalization.js' */
 /** @import { HistoryArtifactHandle, HistoryStepOptions } from '../services/history.js' */
 /** @import { FeaturePlacementDraft } from '../services/feature-placement.js' */
 /** @import { AnnotationSetsData } from '../services/drawing/annotation-sets.js' */
@@ -600,11 +611,12 @@ const RING_TABLE_CONVERSION = /** @type {const} */ ({ stage: 'helper', operation
  * so another list of cards converts again.
  * @param {readonly (readonly [FileLike] | readonly [FileLike, FileLike])[]} referenceFiles The Files of each source
  *   card the request's records read, in card order.
- * @param {{ renderRequest: unknown, records: readonly unknown[], resources: GenerationPayload['resources'] }} request
+ * @param {{ renderRequest: unknown, records: readonly unknown[], resources: GenerationPayload['resources'],
+ *   resourceNames: Readonly<Record<string, string>> }} request The request, its resources and the name each is read by.
  * @param {readonly { resourceId: string, cacheKey: string | null }[]} rings
  * @returns {Promise<Map<string, ConvertedResource>>}
  */
-const convertRingTablesOncePerFrame = async (referenceFiles, { renderRequest, records, resources }, rings) => {
+const convertRingTablesOncePerFrame = async (referenceFiles, { renderRequest, records, resources, resourceNames }, rings) => {
   const frameKey = `${JSON.stringify(records)}\n${referenceFiles.flat().map(fileReadToken).join(',')}`;
   /** @type {string[]} */
   const missing = [];
@@ -614,7 +626,7 @@ const convertRingTablesOncePerFrame = async (referenceFiles, { renderRequest, re
     /** @param {string[]} resourceIds */
     async (resourceIds) => (resourceIds.length === 0 ? new Map() : readConvertedResources(
       await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.CONVERT_RING_TABLES_TO_SEARCH_FRAME, {
-        resourceIds, canonicalRequest: renderRequest, resources
+        resourceIds, canonicalRequest: renderRequest, resources, resourceNames
       }),
       RING_TABLE_CONVERSION
     ))
@@ -1486,24 +1498,29 @@ const logPostGbdrawTimings = (entries) => {
   console.groupEnd();
 };
 /**
- * The source of a Linear record as a request names it, with its resources, when the request draws these files
- * (a GenBank file, or a GFF3 file and its FASTA file); otherwise null.
- * @param {Readonly<Record<string, unknown>> | null | undefined} resources The committed Session's resources, or
- *   those the next Generate's request names (`requestRecordSources`).
+ * The source of a Linear record as a request names it, with its resources and the name each is read by, when the
+ * request draws these files (a GenBank file, or a GFF3 file and its FASTA file); otherwise null.
+ * @param {ResourceEnvelope | null | undefined} envelope The committed Session, or the resources the next Generate's
+ *   request names (`requestRecordSources`).
  * @param {CanonicalRecordSource['kind']} sourceKind
  * @param {FileLike} sourceFile
  * @param {FileLike | null} fastaFile
- * @returns {{ recordSource: CanonicalRecordSource, resources: NonNullable<GenerationPayload['resources']> } | null}
+ * @returns {{ recordSource: CanonicalRecordSource, resources: NonNullable<GenerationPayload['resources']>,
+ *   resourceNames: Readonly<Record<string, string>> } | null}
  */
-const requestRecordSource = (resources, sourceKind, sourceFile, fastaFile) => {
-  if (!resources) return null;
+const requestRecordSource = (envelope, sourceKind, sourceFile, fastaFile) => {
+  if (!envelope) return null;
+  const { resources } = envelope;
   const recordSource = recordSourceOwnedBy(resources, sourceKind, sourceFile, fastaFile);
   if (!recordSource) return null;
   const ids = recordSourceResourceIds(recordSource);
   // The transport validates each descriptor when it stages it.
+  /** @type {NonNullable<GenerationPayload['resources']>} */
+  const sourceResources = Object.fromEntries(ids.map((id) => [id, /** @type {NonNullable<GenerationPayload['resources']>[string]} */ (resources[id])]));
   return {
     recordSource,
-    resources: Object.fromEntries(ids.map((id) => [id, /** @type {NonNullable<GenerationPayload['resources']>[string]} */ (resources[id])]))
+    resources: sourceResources,
+    resourceNames: committedResourceReadNameMap({ webFiles: envelope.webFiles, resources: sourceResources })
   };
 };
 /**
@@ -1712,7 +1729,9 @@ const mergeCircularRecordPositions = (records, currentPositions) => {
  * @property {((payload: Record<string, any>, options?: { onProgress?: ((progress: any) => void) | null, held?: ReturnType<typeof selectHeldRenderState> }) => Promise<any>) | null} [generationExecutor] Test seam.
  * @property {typeof admitFeatureCatalog} [catalogAdmission]
  * @property {typeof prepareCandidateRenderCommit} [prepareCommit]
- * @property {Record<string, any>} [prepareCommitInput]
+ * @property {Omit<import('./candidate-render.js').EditorPlanOptions, 'catalogAdmission'>
+ *   & { manualSpecificRules?: readonly SpecificColorRule[] }} prepareCommitInput The editor state the
+ *   commit compiles onto the new Results, with the type colors they are drawn in.
  * @property {((canonical: Record<string, any>, catalogState: any) => any) | null} [decorationContinuity]
  * @property {any[]} [timingEntries]
  * @property {readonly string[] | null} [resultNames] The names of the Results a rerender draws again,
@@ -1738,8 +1757,9 @@ const withoutArtifactCandidate = (outcome) => {
 };
 
 /**
- * Prepares the rule matches of the features a render admits; false when the run went stale meanwhile.
- * @typedef {(catalogState: { featureState: Parameters<typeof ruleTargets>[0] }) => Promise<boolean>} AdmittedMatchesPort
+ * Prepares the rule matches of the features a render admits, rows of the request it rendered (`canonical`); false
+ * when the run went stale meanwhile.
+ * @typedef {(catalogState: { featureState: Parameters<typeof ruleTargets>[0] }, canonical: RulePreparationTargets['request']) => Promise<boolean>} AdmittedMatchesPort
  */
 
 /**
@@ -1750,7 +1770,7 @@ const withoutArtifactCandidate = (outcome) => {
  */
 
 // A Legend row stroke reaches the features in the row (candidate-render.js),
-// and a feature's row is read from its rule match, by object identity: a
+// and a feature's row is read from its rule match, by row identity, over the rows of the request it was drawn from: a
 // render whose drawing holds a Legend row stroke prepares the matches of the
 // rules it draws on the features of the catalog it admits, before the commit
 // reads them; after the commit they are the page's features
@@ -1765,8 +1785,8 @@ const withoutArtifactCandidate = (outcome) => {
  * @returns {AdmittedMatchesPort | null}
  */
 export const legendRowMatchesPort = (prepare, drawing, { legendStrokeOverrides = {}, manualSpecificRules = [] }) => (
-  Object.keys(legendStrokeOverrides).length === 0 ? null : async (catalogState) => Boolean(await prepare(drawing, () => true, {}, {
-    rules: manualSpecificRules, asGiven: true, targets: ruleTargets(catalogState.featureState)
+  Object.keys(legendStrokeOverrides).length === 0 ? null : async (catalogState, request) => Boolean(await prepare(drawing, () => true, {}, {
+    rules: manualSpecificRules, asGiven: true, targets: ruleTargets(catalogState.featureState), request
   }))
 );
 
@@ -1780,7 +1800,7 @@ export const executeCanonicalRenderCandidate = async ({
   generationExecutor = null,
   catalogAdmission = admitFeatureCatalog,
   prepareCommit = prepareCandidateRenderCommit,
-  prepareCommitInput = {},
+  prepareCommitInput,
   decorationContinuity = null,
   timingEntries = [],
   resultNames = null,
@@ -1797,14 +1817,18 @@ export const executeCanonicalRenderCandidate = async ({
   recordStructuralMetric('canonicalCandidateExecutionCount', 1, { kind });
   const startedAt = getNow();
   const held = selectHeldRenderState(heldFeatureCatalog, heldResults, resultNames);
+  // A resource without a File (a Loaded drawing's committed request) is staged under the name Load gave its file,
+  // as the depth reader reads a file's format from it (OV-4149).
   const generationResponse = generationExecutor
     ? await generationExecutor({
         request: canonical.renderRequest,
-        resources: canonical.resources
+        resources: canonical.resources,
+        resourceNames: committedResourceReadNameMap({ webFiles: canonical.webFiles, resources: canonical.resources })
       }, { onProgress, held })
     : await runDiagramGeneration({
         request: canonical.renderRequest,
-        resources: canonical.resources
+        resources: canonical.resources,
+        resourceNames: committedResourceReadNameMap({ webFiles: canonical.webFiles, resources: canonical.resources })
       }, { onProgress: onProgress, held, drawingId });
   const results = generationResponse.results;
   // Each admission check reads the page once the verdicts it reads are reached.
@@ -1850,7 +1874,12 @@ export const executeCanonicalRenderCandidate = async ({
     mode
   });
   recordSessionLifecycleEvent('candidate-result-validation-end');
-  if (prepareAdmittedMatches && (!await prepareAdmittedMatches(catalogState) || !await admits())) {
+  // The rows of the admitted catalog are rows of this request, the object the commit installs as the committed one:
+  // they read its rule results from now on, also before the commit, kept by the revision Python names the rows by
+  // (`admitRuleRows`). The guard above checked its request and resources.
+  const rowsRequest = /** @type {RuleRowsRequest} */ (canonical);
+  admitRuleRows(rowsRequest, ruleTargets(catalogState.featureState), generationResponse.ruleRowsRevision);
+  if (prepareAdmittedMatches && (!await prepareAdmittedMatches(catalogState, rowsRequest) || !await admits())) {
     return { status: /** @type {const} */ ('superseded'), generationResponse, elapsedMs: getNow() - startedAt };
   }
   recordSessionLifecycleEvent('result-admission-start');
@@ -2454,10 +2483,12 @@ export const createRunAnalysis = ({
    * @param {unknown} cause A caught value or a diagnostic.
    * @param {string} [operation]
    * @param {string} [stage]
+   * @param {ComparisonUnitSides | null} [unitSides] The run's units, which name the records of a pair that the
+   *   failure gives by request indexes (none: no pair is named, D-57).
    */
-  const formatError = (cause, operation = 'generate', stage = 'request-validation') =>
+  const formatError = (cause, operation = 'generate', stage = 'request-validation', unitSides = null) =>
     // The argument is truthy (`cause || {...}`), so the model is not null.
-    /** @type {UserFacingError} */ (normalizeUserFacingError(cause || { code: 'UNKNOWN' }, { operation, stage }));
+    /** @type {UserFacingError} */ (normalizeUserFacingError(cause || { code: 'UNKNOWN' }, { operation, stage, unitSides }));
   // UJ-08: the shown Generate failure about the source inputs, and its mode.
   /** @type {{ error: any, mode: string } | null} */
   let sourceInputFailure = null;
@@ -2484,12 +2515,13 @@ export const createRunAnalysis = ({
   /**
    * @param {any} cause
    * @param {{ handle?: Record<string, any> | null, restore?: (() => any) | null, operation?: string, stage?: string,
-   *   isCurrent?: () => boolean, isCurrentOperation?: () => boolean, recovery?: string | null }} [options]
+   *   isCurrent?: () => boolean, isCurrentOperation?: () => boolean, recovery?: string | null,
+   *   unitSides?: ComparisonUnitSides | null }} [options]
    */
   const failOperation = async (cause, { handle, restore = null, operation = 'generate',
-    stage = 'render', isCurrent = () => true, isCurrentOperation = () => true, recovery = null } = {}) => {
+    stage = 'render', isCurrent = () => true, isCurrentOperation = () => true, recovery = null, unitSides = null } = {}) => {
     if (!isCurrentOperation()) return { status: 'stale' };
-    const error = formatError(cause, operation, stage);
+    const error = formatError(cause, operation, stage, unitSides);
     const previousResults = handle?.ownerSet?.results || [];
     if (!recovery) {
       try {
@@ -2804,8 +2836,8 @@ export const createRunAnalysis = ({
     }
     if (!rows.some((row) => row.some(Boolean))) {
       return linear
-        ? 'Please upload at least one Depth TSV file or disable Show depth track.'
-        : 'Please upload a Depth TSV file or disable Show depth track.';
+        ? 'Please upload at least one numeric series file or disable Show depth track.'
+        : 'Please upload a numeric series file or disable Show depth track.';
     }
     const logicalWidth = depthTrackMatrixWidth(rows);
     for (let trackIndex = 0; trackIndex < logicalWidth; trackIndex += 1) {
@@ -3007,15 +3039,14 @@ export const createRunAnalysis = ({
   };
 
   /**
-   * The identities of the records `committed` drew (OV-1949, OV-3846): those its Generate kept with it, else (a
-   * Session Load) read from the files it was drawn from (`committedRequestIdentities`). The one reading of the
-   * records a Replace's rows continue from: the feature edits a Generate moves (`recordKeyMoves`) and the Depth rows a
-   * card edit moves (`committedCardRecordsOf`), with the cards whose request file could not be read (`unread`).
+   * What the records `committed` drew (OV-1949, OV-3846) are read from: the identities its Generate kept with it, else
+   * (a Session Load) its records and files, with `drawing`'s cards and files now; none for a request of the other mode.
+   * The one reading of the records a Replace's rows continue from: the feature edits a Generate moves
+   * (`generateEditMoves`) and the Depth rows a card edit moves (`committedCardRecordsOf`, `committedRequestIdentities`).
    * @param {CommittedCanonicalSession | null | undefined} committed @param {DrawingState} drawing
    * @param {RecordIdentitySources} sources the drawing's record lists now
-   * @returns {Promise<import('../services/record-discovery.js').CommittedIdentities>}
    */
-  const committedIdentitiesOf = (committed, drawing, sources) => committedRequestIdentities({
+  const committedReadOf = (committed, drawing, sources) => ({
     records: committed && committed.renderRequest.mode === drawing.mode ? committed.renderRequest.records || [] : [],
     kept: committed ? committedRecordIdentities.get(committed.resources) : undefined,
     resources: committed ? committed.resources : {}, sources, inputType: drawing.inputType.value, inputFiles,
@@ -3034,7 +3065,7 @@ export const createRunAnalysis = ({
     const committed = readOfDrawing(drawing.id, state.activeDrawingId.value, () => getCommittedCanonicalSession?.() ?? null,
       (slot) => slot.runtimeState?.canonical?.committedCanonicalSession ?? null);
     const lists = committed ? sources ?? await readDrawingRecordIdentities(drawing) : null;
-    return lists ? committedCardRecords(await committedIdentitiesOf(committed, drawing, lists)) : new Map();
+    return lists ? committedCardRecords(await committedRequestIdentities(committedReadOf(committed, drawing, lists))) : new Map();
   };
 
   // R13: Generate and the label reflow prepare the specific-color rules they
@@ -3052,9 +3083,9 @@ export const createRunAnalysis = ({
    *   The rules to prepare (the drawing's unless given), as given or as `normalizeSpecificRule` writes them, and the
    *   features to match (the page's unless given).
    */
-  const prepareAndAdmitCandidate = async (drawing, isCurrent, options, { rules = drawing.manualSpecificRules, asGiven = false, targets } = {}) => {
+  const prepareAndAdmitCandidate = async (drawing, isCurrent, options, { rules = drawing.manualSpecificRules, asGiven = false, targets, request } = {}) => {
     if (!rulePreparation) return { rules, shouldAdmit: isCurrent };
-    const candidate = await rulePreparation.prepareCandidate(rules, { ...options, asGiven, targets });
+    const candidate = await rulePreparation.prepareCandidate(rules, { ...options, asGiven, targets, request });
     if (!candidate || !isCurrent()) return null;
     // Without `asGiven`, the preparation wrote each rule as `normalizeSpecificRule` does.
     return { rules: /** @type {readonly SpecificColorRule[]} */ (candidate.rules), shouldAdmit: () => rulePreparation.isCurrent(candidate.snapshot) && isCurrent() };
@@ -3122,9 +3153,10 @@ export const createRunAnalysis = ({
     let requestDrawing = drawing;
     /** @type {ReturnType<typeof requestLabelProjection> | null} */
     let generatedLabelProjection = null;
-    // The record key moves of this run (OV-1949), and the record lists its identities are read from.
-    /** @type {ReadonlyMap<string, string>} */
-    let recordMoves = new Map();
+    // The record key moves of this run (OV-1949) with its feature ID moves (OV-4034), and the record lists its
+    // identities are read from.
+    /** @type {EditMoves} */
+    let editMoves = { recordMoves: new Map(), featureMoves: new Map() };
     /** @type {RecordIdentitySources | null} */
     let identitySources = null;
     let failureStage = 'request-validation';
@@ -3205,7 +3237,7 @@ export const createRunAnalysis = ({
     const replacedRecordKeys = new Set(replacedFeatures
       .filter((/** @type {FeatureCatalogRow} */ feature) => feature.scope === mode.value)
       .map((/** @type {FeatureCatalogRow} */ feature) => String(feature.record_key)));
-    // The committed Session, whose records this run's records continue (`committedIdentitiesOf`).
+    // The committed Session, whose records this run's records continue (`committedReadOf`).
     const previousCommitted = typeof getCommittedCanonicalSession === 'function' ? getCommittedCanonicalSession() : null;
     const previousCommittedRequest = previousCommitted?.renderRequest;
     const previousRequestRecords = previousCommittedRequest && previousCommittedRequest.mode === mode.value
@@ -3376,6 +3408,10 @@ export const createRunAnalysis = ({
     window._origPairwiseMin = activeRunColors.pairwise_match_min || '#FFE7E7';
     window._origPairwiseMax = activeRunColors.pairwise_match_max || '#FF7272';
     clearLabelBuildNotices();
+    // The units this Linear Generate's request draws, which its comparison indexes count, and their cards, which a
+    // failure's pair names (OV-4225, OV-4172).
+    let requestDrawnUnits = /** @type {LinearUnitSearch | null} */ (null),
+      requestUnitSides = /** @type {ComparisonUnitSides | null} */ (null);
 
     try {
       colorCandidate = await prepareAndAdmitCandidate(
@@ -3394,7 +3430,7 @@ export const createRunAnalysis = ({
       // its Results are drawn from and bind with (OV-1983, OV-3950).
       const requestPaint = requestPaintOf(requestDrawing, Object.freeze({
         name: String(drawing.selectedPalette?.value || appliedPaletteName.value || 'default'), colors: { ...drawing.currentColors.value }
-      }), originalLegendOrder);
+      }));
       // OV-1949 (DESIGN 2-3, A1, A4): the records this run draws are matched by identity with the
       // committed request's records, and the rows of each record whose key changes move to its new key.
       // The request reads the moved rows; the drawing takes them with its Result, before the Result mounts
@@ -3409,18 +3445,28 @@ export const createRunAnalysis = ({
       }) : null;
       if (identitySources && nextRecordPlan) {
         // A committed request without kept identities (a Session Load) reads them again: the records it was drawn from
-        // are its own files' where a card no longer holds them (OV-3846).
-        if (previousRequestRecords.length > 0 && !committedRecordIdentities.has(previousCommitted?.resources ?? {})) {
-          recordStructuralMetric('recordIdentityFallbackCount');
-        }
-        recordMoves = recordKeyMoves(
-          (await committedIdentitiesOf(previousCommitted, drawing, identitySources)).identities,
-          drawnRecordIdentities(nextRecordPlan, identitySources),
-          replacedRecordKeys
-        );
+        // are its own files' where a card no longer holds them (OV-3846). OV-4034 (PD-OI-2189): the features of
+        // a record that continues as a new version take new IDs; their edits move to them where Python names one
+        // feature on each side.
+        editMoves = await generateEditMoves({
+          ...committedReadOf(previousCommitted, drawing, identitySources),
+          next: drawnRecordIdentities(nextRecordPlan, identitySources), unbound: replacedRecordKeys,
+          featureEdited: editsNameFeatures({
+            featureOverrides: drawing.featureOverrides,
+            featurePlacementOverrides: drawing.featurePlacementOverrides || {},
+            featureStrokeOverrides: drawing.featureStrokeOverrides,
+            featureColorOverrides: drawing.featureColorOverrides,
+            annotationSets: drawing.annotationSets,
+            rules: candidateRules,
+            labelTextBulkOverrides: drawing.labelTextBulkOverrides || {}
+          })
+        });
+        throwIfGenerationCanceled();
+        if (generationToken !== latestGenerationToken) return { status: 'stale' };
       }
-      if (recordMoves.size > 0) {
-        candidateRules = moveInstanceRuleRecords(candidateRules, recordMoves);
+      const { recordMoves, featureMoves } = editMoves;
+      if (recordMoves.size + featureMoves.size > 0) {
+        candidateRules = moveInstanceRuleRecords(candidateRules, recordMoves, featureMoves);
         requestDrawing = {
           ...requestDrawing,
           ...movedRecordEdits({
@@ -3429,11 +3475,11 @@ export const createRunAnalysis = ({
             featureStrokeOverrides: drawing.featureStrokeOverrides,
             featureColorOverrides: drawing.featureColorOverrides,
             annotationSets: drawing.annotationSets
-          }, recordMoves),
+          }, recordMoves, featureMoves),
           manualSpecificRules: candidateRules
         };
       }
-      const movedPaint = recordMoves.size > 0 ? requestPaint.of(requestDrawing) : requestPaint.bound;
+      const movedPaint = recordMoves.size + featureMoves.size > 0 ? requestPaint.of(requestDrawing) : requestPaint.bound;
       if (mode.value === 'linear') {
         requireLinearComparisonPlanSnapshot(activeComparisonPlanSnapshot);
       }
@@ -3449,7 +3495,6 @@ export const createRunAnalysis = ({
       const resolvedComparisons = [];
       // The comparison plan the request writes: over drawn units in Linear mode (OV-2738).
       let requestComparisonPlan = activeComparisonPlanSnapshot;
-      let requestDrawnUnits = /** @type {LinearUnitSearch | null} */ (null); // The units its comparison indexes count.
       /** @type {InheritedPipelineSearch | null} */
       let searchedSavedPipeline = null; // The saved pipeline Inherit runs, when it searched it (OV-3003).
       // The rings the ring searches read and their tables, in ring order (`losatRequestRings`); none without a search.
@@ -3526,8 +3571,8 @@ export const createRunAnalysis = ({
       // Generate serves the request (CW-02).
       // The bulk label projection reads the displayed Result's labels, under the keys before the moves.
       const labelProjection = requestLabelProjection(state, drawing);
-      generatedLabelProjection = recordMoves.size > 0
-        ? { ...labelProjection, bulkLabelText: movedIdentityValues(labelProjection.bulkLabelText, recordMoves) }
+      generatedLabelProjection = recordMoves.size + featureMoves.size > 0
+        ? { ...labelProjection, bulkLabelText: movedIdentityValues(labelProjection.bulkLabelText, recordMoves, featureMoves) }
         : labelProjection;
       // Per-feature Feature visibility decides LOSATP's proteins as the rules do;
       // the helper resolves one record's rows as Generate does (R4).
@@ -3613,7 +3658,7 @@ export const createRunAnalysis = ({
         const normalizedPlotTitlePosition = normalizeCircularPlotTitlePosition(drawing.adv.plot_title_position);
         const useCircularTrackSlots = drawing.adv.circular_track_slots_enabled === true;
         // The rows' sides follow one Axis index, and Generate stores that index
-        // (OV-1263); the Depth rows take their series (one placement owner).
+        // (OV-1263); one placement owner.
         const placedCircularTrackStack = useCircularTrackSlots
           ? placeCircularStackForGenerate({
               slots: drawing.adv.circular_track_slots,
@@ -3679,7 +3724,7 @@ export const createRunAnalysis = ({
         }
         const hasCircularDepthFile = circularDepthEntries.length > 0;
         if (draftDrawsDepth('circular', drawing)) {
-          if (!hasCircularDepthFile) throw new Error('Please upload a Depth TSV file or disable Show depth track.');
+          if (!hasCircularDepthFile) throw new Error('Please upload a numeric series file or disable Show depth track.');
           for (let depthIndex = 0; depthIndex < circularDepthEntries.length; depthIndex += 1) {
             const entry = circularDepthEntries[depthIndex];
             if (!entry.file) {
@@ -3885,19 +3930,25 @@ export const createRunAnalysis = ({
               ? rawReference
               : 'auto';
           } else {
-            const comparisonFiles = circularConservationSourceFiles;
-            if (comparisonFiles.length === 0) {
-              throw new Error('Please upload at least one comparison sequence file for Pairwise Comparisons.');
-            }
             // The ring keys, in ring order (the one builder, D-15-123); their
             // pairs go with the request it installs, for Save (D-15-124).
             const conservationKeys = await circularConservationKeys(drawing, inputFiles.fileOf, throwIfGenerationCanceled);
             conservationPairs = conservationHashPairs(conservationKeys);
-            // Each ring's source with its label, color and genetic code, as the ring keys matched it (`searchedRingSources`).
-            searchedRings = conservationKeys.rings.map(({ source }) => source);
-            const conservationResults = await runCircularLosatConservation(conservationKeys);
-            drawing.circularConservation.reference = 'subject';
-            searchedRingTables = conservationResults.map((result) => ({ name: result.name || getPayloadName(result.path), text: result.text }));
+            if (drawsOneCircle(drawing)) {
+              // One circle draws no ring, so it searches none: the request names the rings' sequences, Python names
+              // each ring it leaves out (`buildCanonicalRenderRequest`), and the drawing keeps its rings' results (OV-4084).
+              [workingLosatCacheInfo, workingLosatNamedKeys] = conservationRowsOfPairs({ losatCacheInfo: losatCacheInfo.value,
+                losatCache: losatCache.value, losatNamedKeys: losatNamedKeys.value }, conservationPairs);
+            } else {
+              if (circularConservationSourceFiles.length === 0) {
+                throw new Error('Please upload at least one comparison sequence file for Pairwise Comparisons.');
+              }
+              // Each ring's source with its label, color and genetic code, as the ring keys matched it (`searchedRingSources`).
+              searchedRings = conservationKeys.rings.map(({ source }) => source);
+              const conservationResults = await runCircularLosatConservation(conservationKeys);
+              drawing.circularConservation.reference = 'subject';
+              searchedRingTables = conservationResults.map((result) => ({ name: result.name || getPayloadName(result.path), text: result.text }));
+            }
           }
         }
       } else {
@@ -3940,6 +3991,7 @@ export const createRunAnalysis = ({
         const hasLosatIntent = unitResolution.hasLosatIntent === true;
         requestComparisonPlan = unitResolution;
         requestDrawnUnits = unitSearch;
+        requestUnitSides = linearUnitSides(unitSearch, drawing.linearSeqs);
         const useProteinBlastp = hasLosatIntent && searchDrawing.losatProgram.value === 'blastp';
         const blastpMode = useProteinBlastp
           ? requireCurrentProteinBlastpMode(searchDrawing.losat.blastp?.mode)
@@ -4304,9 +4356,10 @@ export const createRunAnalysis = ({
               // Worker already holds its bytes and the records the last Generate parsed (OV-1555). Only when the
               // request cannot be named (a card lacks a file) are the committed drawing's ids used. Another file
               // (of a record turned off only) is sent.
+              const requestResources = await nextRecordResources();
               const committed = requestRecordSource(
-                await nextRecordResources() ?? (
-                  typeof getCommittedCanonicalSession === 'function' ? getCommittedCanonicalSession()?.resources : null
+                requestResources ? { resources: requestResources } : (
+                  typeof getCommittedCanonicalSession === 'function' ? getCommittedCanonicalSession() : null
                 ),
                 inputSpec.sourceKind, sourceFile, pairedFastaFile ?? null
               );
@@ -4328,7 +4381,8 @@ export const createRunAnalysis = ({
                 DIAGRAM_HELPER_OPERATIONS.EXTRACT_CDS_PROTEIN_FASTA,
                 {
                   files: helperFiles,
-                  ...committed,
+                  // A source the request does not name stages nothing: its files travel in `files`.
+                  ...(committed ?? /** @type {HelperResources} */ ({})),
                   format: fmt,
                   regionSpec,
                   recordSelector,
@@ -5305,7 +5359,7 @@ export const createRunAnalysis = ({
           const depthRows = linearSeqs.map((seq) => depthFileSlotsFromValue(seq.depth));
           const totalDepthFiles = depthRows.reduce((sum, row) => sum + row.filter(Boolean).length, 0);
           if (totalDepthFiles === 0) {
-            throw new Error('Please upload at least one Depth TSV file or disable the depth track.');
+            throw new Error('Please upload at least one numeric series file or disable the depth track.');
           }
           const maxDepthTracks = depthTrackMatrixWidth(depthRows);
           for (let depthTrackIndex = 0; depthTrackIndex < maxDepthTracks; depthTrackIndex += 1) {
@@ -5386,7 +5440,8 @@ export const createRunAnalysis = ({
             records: canonical.renderRequest.records.map(({ source, selector, windows, presentation }) => (
               [source, selector, windows, presentation.reverseComplement]
             )),
-            resources: canonical.resources
+            resources: canonical.resources,
+            resourceNames: committedResourceReadNameMap({ webFiles: canonical.webFiles, resources: canonical.resources })
           },
           ringTables.map(({ resourceId }, index) => ({ resourceId, cacheKey: circularRingSearches[index].cacheKey }))
         );
@@ -5502,13 +5557,18 @@ export const createRunAnalysis = ({
           deletedLegendEntries: drawing.deletedLegendEntries.value,
           dormantLegendEntries: drawing.dormantLegendEntries.value,
           originalLegendOrder: originalLegendOrder.value,
+          legendOrderEdited: drawing.legendOrderEdited.value,
+          // The rows the request names (`requestLegendEditLeaves`): its edited order is replayed as it was sent.
+          pythonRowKeys: pythonLegendRowKeys(originalLegendOrder.value, results.value),
           addedLegendCaptions: drawing.addedLegendCaptions.value,
           unrequestedDepthCaptions: unrequestedDepthCaptions(drawing, canonical.renderRequest),
           legendColorOverrides: drawing.legendColorOverrides,
           legendStrokeOverrides: drawing.legendStrokeOverrides,
           manualSpecificRules: candidateRules,
+          // The type colors the request draws in, which its commit applies.
           paletteColors: appliedFeatureColors({
-            paletteDefinitions: state.paletteDefinitions, appliedPaletteName: { value: requestPaint.palette.name },
+            paletteDefinitions: state.paletteDefinitions,
+            appliedPaletteName: { value: requestPaint.palette.name },
             appliedPaletteColors: { value: requestPaint.palette.colors }
           })
         },
@@ -5531,7 +5591,7 @@ export const createRunAnalysis = ({
         // R6: Python names the failed placement row; the Result still shows its feature.
         const failure = await failOperation(nameFeaturePlacementFailure(canonicalExecution.engineError,
           canonical.renderRequest, extractedFeatures.value), { handle: committedArtifactHandle,
-          restore: restoreCommittedArtifact, isCurrent: isCurrentAlert, isCurrentOperation });
+          restore: restoreCommittedArtifact, isCurrent: isCurrentAlert, isCurrentOperation, unitSides: requestUnitSides });
         // The composition root asks how to make the labels fit (LP-D43).
         return failure.status === 'error' && canonicalExecution.labelFit
           ? { ...failure, labelFit: canonicalExecution.labelFit } : failure;
@@ -5719,7 +5779,8 @@ export const createRunAnalysis = ({
         currentRecords: canonical.renderRequest.records || [],
         retainedRecords: offRecordRequestRecords(drawing.recordsOff),
         biologicalFeatures: candidateBiologicalFeatures,
-        moves: recordMoves
+        moves: editMoves.recordMoves,
+        featureMoves: editMoves.featureMoves
       });
       if (resultGenerationKey) resultGenerationKey.value += 1;
       selectedFeatureRecordIdx.value = 0;
@@ -5816,7 +5877,7 @@ export const createRunAnalysis = ({
         return { status: 'stale' };
       }
       return await failOperation(e, { handle: committedArtifactHandle, stage: failureStage,
-        restore: restoreCommittedArtifact, isCurrent: isCurrentAlert, isCurrentOperation });
+        restore: restoreCommittedArtifact, isCurrent: isCurrentAlert, isCurrentOperation, unitSides: requestUnitSides });
     } finally {
       if (activeLosatAbortController === generationAbortController) {
         activeLosatAbortController = null;
@@ -5827,8 +5888,10 @@ export const createRunAnalysis = ({
     }
   };
 
-  // UJ-10: the Results a successful Generate showed and the draft it read.
-  /** @type {{ results: any, signature: string } | null} */
+  // UJ-10: the Results a successful Generate showed and the draft it read. The
+  // Results are held weakly, since only their identity is compared: this check
+  // keeps no replaced figure alive (OV-3737).
+  /** @type {{ results: WeakRef<typeof results.value>, signature: string } | null} */
   let shownGenerateDraft = null;
   /**
    * @param {Record<string, any> | null} [comparisonPlanSnapshot]
@@ -5864,7 +5927,7 @@ export const createRunAnalysis = ({
     const readRunDraftIsShown = () => {
       const signature = readDraftSignature?.() || '';
       return Boolean(signature) && shownGenerateDraft?.signature === signature
-        && shownGenerateDraft.results === results.value;
+        && shownGenerateDraft.results.deref() === results.value;
     };
     /** @param {boolean} draftIsShown */
     const preserveCanceledResult = (draftIsShown) => {
@@ -5991,7 +6054,9 @@ export const createRunAnalysis = ({
         if (generationFailureRecovery) generationFailureRecovery.value = null;
       }
       await afterGenerate?.(outcome, drawing);
-      if (outcome?.status === 'ok') shownGenerateDraft = { results: results.value, signature: readDraftSignature?.() || '' };
+      if (outcome?.status === 'ok') {
+        shownGenerateDraft = { results: new WeakRef(results.value), signature: readDraftSignature?.() || '' };
+      }
       return outcome;
     } catch (cause) {
       outcome = await failOperation(cause, { handle: beforeHandle, isCurrent: isCurrentAlert, isCurrentOperation,
@@ -6098,11 +6163,15 @@ export const createRunAnalysis = ({
           deletedLegendEntries: drawing.deletedLegendEntries.value,
           dormantLegendEntries: drawing.dormantLegendEntries.value,
           originalLegendOrder: originalLegendOrder.value,
+          legendOrderEdited: drawing.legendOrderEdited.value,
+          // The rows the request names (`requestLegendEditLeaves`): its edited order is replayed as it was sent.
+          pythonRowKeys: pythonLegendRowKeys(originalLegendOrder.value, results.value),
           addedLegendCaptions: drawing.addedLegendCaptions.value,
           unrequestedDepthCaptions: unrequestedDepthCaptions(drawing, canonical.renderRequest),
           legendColorOverrides: drawing.legendColorOverrides,
           legendStrokeOverrides: drawing.legendStrokeOverrides,
           manualSpecificRules: paint.rules,
+          // A render of the committed Session draws in the applied palette (`prepareCommittedPaintCandidate`).
           paletteColors: appliedFeatureColors(state)
         },
         timingEntries
@@ -6492,11 +6561,15 @@ export const createRunAnalysis = ({
           deletedLegendEntries: drawing.deletedLegendEntries.value,
           dormantLegendEntries: drawing.dormantLegendEntries.value,
           originalLegendOrder: originalLegendOrder.value,
+          legendOrderEdited: drawing.legendOrderEdited.value,
+          // The rows the request names (`requestLegendEditLeaves`): its edited order is replayed as it was sent.
+          pythonRowKeys: pythonLegendRowKeys(originalLegendOrder.value, results.value),
           addedLegendCaptions: drawing.addedLegendCaptions.value,
           unrequestedDepthCaptions: unrequestedDepthCaptions(drawing, canonical.renderRequest),
           legendColorOverrides: drawing.legendColorOverrides,
           legendStrokeOverrides: drawing.legendStrokeOverrides,
           manualSpecificRules: candidateRules,
+          // A render of the committed Session draws in the applied palette (`prepareCommittedPaintCandidate`).
           paletteColors: appliedFeatureColors(state)
         },
         timingEntries,

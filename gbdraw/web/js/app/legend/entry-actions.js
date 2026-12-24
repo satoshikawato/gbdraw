@@ -1,7 +1,8 @@
 // @ts-check
 /** @import { DrawingState, WebState } from '../../state.js' */
 /** @import { LegendRowName } from '../../services/legend-row-names.js' */
-/** @import { PythonLegendKey, ResultLegendRow, SwatchColor } from '../../services/legend-svg.js' */
+/** @import { PythonLegendKey, ResultLegendRow, ShownLegendRowNames, SwatchColor } from '../../services/legend-svg.js' */
+/** @import { KeepBothNames, KeepBothNamesPort } from '../feature-editor/color-actions.js' */
 /** @import { LegendRowContext, RuleRowColor } from '../../services/specific-color-rules.js' */
 /**
  * A Legend row record as the editor lists, restores, and compares it.
@@ -31,7 +32,6 @@ import {
   defaultLegendKeyOrder,
   drawnBlockStroke,
   getAllFeatureLegendGroups,
-  isLegendOrderEdited,
   legendRowKeys,
   ownLegendColor,
   recordedLegendOrder,
@@ -43,6 +43,7 @@ import {
 import {
   deleteLegendRow,
   legendEntryKey,
+  orderLegendRows,
   recolorLegendRows,
   rekeyLegendPaint,
   replaceDormantLegendRows,
@@ -51,9 +52,10 @@ import {
   setLegendColor
 } from '../../services/drawing/paint.js';
 /** @import { KeptLegendRow, LegendRow } from '../../services/drawing/paint.js' */
-import { diffLegendIntents, legendColorCopies, legendRowRules, otherFeatureRowKey } from '../../services/specific-color-rules.js';
+import { diffLegendIntents, legendColorCopies, legendRowRules, legendRowRulesByKey, otherFeatureRowKey, rulesOfLegendRow } from '../../services/specific-color-rules.js';
 import { rekeyLegendRowIds } from '../../services/legend-draft-rows.js';
 import { displayedLegendRowContext } from '../../services/feature-visibility.js';
+import { computed } from '../../utils/reactivity.js';
 
 /** @param {unknown} value */
 const normalizedColor = (value) => {
@@ -167,7 +169,7 @@ const placeByInventory = (placed, unplaced, inventory, keyOf) => {
  * @typedef {object} LegendEntryActionsOptions
  * @property {Pick<WebState, 'activeDrawing' | 'sessionOperationAvailability' | 'svgContainer' | 'results'
  *   | 'originalLegendOrder' | 'originalLegendColors' | 'legendStrokeOptionsOpen' | 'extractedFeatures'
- *   | 'displayedResultMetadata' | 'legendKeyIsStale'>} state
+ *   | 'displayedResultMetadata' | 'legendKeyIsStale' | 'ruleMatchingPending'>} state
  * @property {(() => string | undefined) | null} [readActiveResultIdentity]
  *   The preview owner's runtime identity of the mounted Result.
  * @property {import('../candidate-render.js').ReadLegendRowColorsPort} readLegendRowColors
@@ -221,6 +223,8 @@ const NO_DEFAULT_ROW = () => null;
 const NO_OWNED_KEYS = Object.freeze(new Set());
 /** @type {ReadonlySet<PythonLegendKey>} A commit whose re-keyed rule rows take over no type row. */
 const NO_TYPE_ROWS_TAKEN_OVER = Object.freeze(new Set());
+/** @type {ReadonlyMap<PythonLegendKey, ReadonlySet<PythonLegendKey>>} A commit that names no row's sources. */
+const NO_ROW_SOURCES = Object.freeze(new Map());
 /**
  * The type whose row a listed row is before a rule commit: K for K's own row and for K's "other" row (the rule owner's
  * `featureLegendRows(...).otherRowType` of the current rule table), else the row's key.
@@ -263,23 +267,76 @@ const outside = (keys) => (key) => !keys.has(key);
  */
 const recordOutside = (record, keys) => Object.fromEntries(Object.entries(record).filter(([key]) => !keys.has(key)));
 
+/**
+ * The rows a rule commit moves to their new keys, old key to new key, and the keys of the rows the moved rows replace.
+ * @typedef {{ moves: Map<PythonLegendKey, PythonLegendKey>, replaced: Set<PythonLegendKey> }} RowMoves
+ */
+
+// A deletion hides a row by its key (OV-4130). What a rule commit does to the deletions, from the rule owner's
+// `rekeyed` (old key to new key), `typeRowsTakenOver` (the type rows a re-keyed rule row takes over, OV-4043) and
+// `rowSources` (the rows whose features each row of the commit draws), before the commit's rows are diffed: a deleted
+// row the commit re-keys stays deleted under its new key (`moves`) when every row whose features that key draws is
+// deleted and the key is no other listed row the commit keeps; otherwise it joins a row the user did not delete, and
+// goes with every record (`replaced`), so its deletion hides none of that row. The type row of a key a moved deleted
+// row, or a listed re-keyed row, takes over, listed and owned or deleted, goes with every record (`replaced`), so its
+// deletion no longer hides the rule row that takes its key. `deletedKeys` are the keys deleted after the commit, which
+// the commit lists no row of.
+/**
+ * @param {ReadonlyMap<PythonLegendKey, PythonLegendKey>} rekeyed
+ * @param {{ deleted: ReadonlySet<PythonLegendKey>, listed: ReadonlySet<PythonLegendKey>, owned: ReadonlySet<PythonLegendKey> }} rows
+ * @param {ReadonlySet<PythonLegendKey>} typeRowsTakenOver
+ * @param {ReadonlyMap<PythonLegendKey, ReadonlySet<PythonLegendKey>>} rowSources
+ * @returns {RowMoves & { deletedKeys: Set<PythonLegendKey> }}
+ */
+const deletionHandover = (rekeyed, { deleted, listed, owned }, typeRowsTakenOver, rowSources) => {
+  /** @param {PythonLegendKey} to */
+  const takesOver = (to) => typeRowsTakenOver.has(to) && (deleted.has(to) || owned.has(to));
+  /** @param {PythonLegendKey} to */
+  const staysDeleted = (to) => (takesOver(to) || !listed.has(to)) && [...(rowSources.get(to) ?? [])].every((key) => deleted.has(key));
+  const deletedRows = [...rekeyed].filter(([from]) => deleted.has(from));
+  const moves = new Map(deletedRows.filter(([, to]) => staysDeleted(to)));
+  const joined = deletedRows.filter(([from]) => !moves.has(from)).map(([from]) => from);
+  const replaced = new Set([...[...rekeyed].filter(([from, to]) => (deleted.has(from) ? moves.has(from) : deleted.has(to)) && takesOver(to))
+    .map(([, to]) => to), ...joined]);
+  const kept = [...deleted].filter((key) => !moves.has(key) && !replaced.has(key));
+  return { moves, replaced, deletedKeys: new Set([...kept, ...moves.values()]) };
+};
+
+// The rows a rule commit reads: the listed rows the rules own (`ownedKeys`), the deletions it hands over
+// (`deletionHandover`), and the rows it draws (`ruleIntents`) without the keys deleted after it.
+/**
+ * @template {EntryRecord} Intent
+ * @param {readonly Intent[]} ruleIntents @param {readonly { caption: PythonLegendKey, color: string }[]} listed
+ * @param {ReadonlySet<PythonLegendKey>} deleted The keys of the drawing's deleted rows.
+ * @param {{ ownedKeys: ReadonlySet<PythonLegendKey>, rekeyed: ReadonlyMap<PythonLegendKey, PythonLegendKey>,
+ *   typeRowsTakenOver: ReadonlySet<PythonLegendKey>, rowSources: ReadonlyMap<PythonLegendKey, ReadonlySet<PythonLegendKey>> }} commit
+ */
+const ruleCommitRows = (ruleIntents, listed, deleted, { ownedKeys, rekeyed, typeRowsTakenOver, rowSources }) => {
+  const owned = listed.filter((entry) => ownedKeys.has(entry.caption));
+  const handover = deletionHandover(rekeyed, {
+    deleted, listed: new Set(listed.map(({ caption }) => caption)), owned: new Set(owned.map(({ caption }) => caption))
+  }, typeRowsTakenOver, rowSources);
+  return { owned, handover, intents: ruleIntents.filter((intent) => !handover.deletedKeys.has(legendEntryKey(intent))) };
+};
+
 // The rows a rule commit moves to their new keys (`rekeyed`, old key to new key): a row it removes whose new key it
 // adds, or whose new key is a listed type row it owns and keeps that the rule owner says a re-keyed rule row takes
 // over (`typeRowsTakenOver`: a rule that takes every feature of a type gives another rule's row the type row's key,
 // OV-4043); that row replaces the type row (`replaced`). Any other listed row a pair names, such as the row a
-// rename joins (OV-2193), stays with its records.
+// rename joins (OV-2193), stays with its records. The deleted rows `handover` moves and replaces join them.
 /**
  * @param {ReadonlyMap<PythonLegendKey, PythonLegendKey>} rekeyed @param {ReadonlySet<string>} removed
  * @param {ReadonlyMap<string, unknown>} added @param {readonly { caption: PythonLegendKey }[]} owned
- * @param {ReadonlySet<PythonLegendKey>} typeRowsTakenOver
- * @returns {{ moves: Map<PythonLegendKey, PythonLegendKey>, replaced: Set<PythonLegendKey> }}
+ * @param {ReadonlySet<PythonLegendKey>} typeRowsTakenOver @param {RowMoves} handover
+ * @returns {RowMoves}
  */
-const rekeyedRowMoves = (rekeyed, removed, added, owned, typeRowsTakenOver) => {
+const rekeyedRowMoves = (rekeyed, removed, added, owned, typeRowsTakenOver, handover) => {
   const ownedKeys = new Set(owned.map(({ caption }) => caption));
   const replaced = new Set([...rekeyed].filter(([from, to]) => (
     removed.has(from) && !added.has(to) && !removed.has(to) && ownedKeys.has(to) && typeRowsTakenOver.has(to)
   )).map(([, to]) => to));
-  return { moves: new Map([...rekeyed].filter(([from, to]) => removed.has(from) && (added.has(to) || replaced.has(to)))), replaced };
+  const moves = [...rekeyed].filter(([from, to]) => removed.has(from) && (added.has(to) || replaced.has(to)));
+  return { moves: new Map([...moves, ...handover.moves]), replaced: new Set([...replaced, ...handover.replaced]) };
 };
 
 // OV-2194, OV-2247, OV-2248 (Owner 2026-10-29): `items` (listed rows, or the
@@ -326,6 +383,74 @@ const inAnsweredLegendOrder = (items, added, legendOrder, keyOf, reorder) => {
   return { items: rows, placed };
 };
 
+/**
+ * What Keep both gives over the Legend row names `rowNames` (the Legend owner's `keepBothNamesOf`): the
+ * names, whether it restores the deleted target first, and `joinsTarget` (PD-OI-061 scenario revision 6):
+ * after Keep both the renamed row and the target are one Legend item, as they have one name and one swatch:
+ * a drawn target whose drawn name the renamed row takes, a deleted one restored as having its swatch and
+ * name, or the color rule `rule` whose name no row draws, whose row would be drawn in its color with the
+ * block stroke.
+ * @param {ReadonlyMap<PythonLegendKey, ShownLegendRowNames>} rowNames
+ * @param {(fill: string) => ReturnType<typeof legendSwatch>} blockSwatch The swatch of a row drawn in `fill`
+ *   with the drawn block stroke; read only when needed.
+ * @param {Parameters<KeepBothNamesPort>[0]} rename
+ * @returns {KeepBothNames}
+ */
+const keepBothOutcome = (rowNames, blockSwatch, { name, renamedKey, targetKey, color, deletedKey = null, rule = null }) => {
+  const rows = [...rowNames].filter(([, names]) => names.shown)
+    .map(([key, names]) => ({ key, name: names.name, swatch: names.swatch }));
+  const renamed = rows.find((row) => row.key === renamedKey);
+  const swatch = renamed?.swatch ?? blockSwatch(color);
+  const names = keepBothNames(rows, { name: /** @type {LegendRowName} */ (name), swatch, renamedKey: renamed ? renamed.key : null, targetKey });
+  const target = targetKey === null ? undefined : rowNames.get(targetKey);
+  const deleted = deletedKey === null ? undefined : rowNames.get(deletedKey);
+  const restores = deleted?.swatch === swatch;
+  const joinsTarget = target?.shown ? (names.targetNameAfter ?? target.drawnName) === names.keepBothName
+    : deleted ? restores && deleted.name === name
+      : rule !== null && rule.name === name && blockSwatch(rule.color) === swatch;
+  return { ...names, restores, joinsTarget };
+};
+
+// The rules of each row of the displayed Legend state (`legendRowRulesByKey`), read once per state: the Legend
+// tab names its rows on every render (OV-4201). Vue tracks the drawing's rules and settings, the features and
+// the displayed Result; two inputs it does not track have a signal. The mounted root's Legend rows are read
+// again at each reading of them (`readLegendRowNames`, which sets `legendRowNames`: when the drawing's Legend
+// list is read, after an editor change the Legend reconciles, and for "Keep both"), and the rule matches are
+// recorded while `ruleMatchingPending` holds. A root mounted or removed since is not yet read (its Legend is read
+// once it is bound): the state is read again once for that root, and that
+// reading holds while the tracked inputs and the root stay.
+/**
+ * The rules of each row of one reading of the displayed Legend state, and the root whose Legend rows it read.
+ * @typedef {{ root: Element | null, rulesByKey: ReturnType<typeof legendRowRulesByKey> }} ShownRowRules
+ */
+/**
+ * @param {LegendEntryActionsOptions['state']} state
+ * @param {NonNullable<LegendEntryActionsOptions['legendRowNames']>} legendRowNames The Legend owner's names of
+ *   the mounted root's rows; a new value follows each reading of them.
+ * @param {() => SVGSVGElement | null} mountedRoot The root the displayed Result is mounted at.
+ * @returns {(key: PythonLegendKey) => ReturnType<typeof rulesOfLegendRow>} The rules of a row of the shown state.
+ */
+const shownLegendRowRules = (state, legendRowNames, mountedRoot) => {
+  /** @returns {ShownRowRules} */
+  const read = () => ({
+    root: mountedRoot(), rulesByKey: legendRowRulesByKey(displayedLegendRowContext(state, state.activeDrawing()))
+  });
+  const tracked = computed(() => {
+    void legendRowNames.value;
+    void state.ruleMatchingPending.value;
+    return read();
+  });
+  /** @type {ShownRowRules | null} The reading of a root the tracked one did not read. */
+  let remounted = null;
+  return (key) => {
+    const reading = tracked.value;
+    const root = mountedRoot();
+    if (reading.root === root) return rulesOfLegendRow(reading.rulesByKey, key);
+    if (remounted?.root !== root) remounted = read();
+    return rulesOfLegendRow(remounted.rulesByKey, key);
+  };
+};
+
 // The Legend entry owner (U3a, R1): its writers edit the drawing's Legend
 // intent (`legendEntries`, `deletedLegendEntries`, the override stores) and
 // write no row; the editor intent shows the intent on the displayed Result
@@ -368,9 +493,12 @@ export const createLegendEntryActions = ({
   // The names the displayed Result shows for its Legend rows, by each row's
   // key: read when the rows are listed and after the executor named them. A
   // row's key is never shown; every surface shows `shownLegendName` of it.
+  /** @returns {SVGSVGElement | null} The root the displayed Result is mounted at. */
+  const mountedRoot = () => svgContainer.value?.querySelector?.('svg') || null;
   const readLegendRowNames = () => {
-    legendRowNames.value = shownLegendRowNames(svgContainer.value?.querySelector?.('svg') || null);
+    legendRowNames.value = shownLegendRowNames(mountedRoot());
   };
+  const shownRulesOf = shownLegendRowRules(state, legendRowNames, mountedRoot);
   // The name a caption stands for (D-15): the name of the row it is the key
   // of, as the displayed Result shows it, else as the color rules that draw the
   // row are captioned (a deleted or dormant row the Result does not hold),
@@ -380,7 +508,7 @@ export const createLegendEntryActions = ({
   const legendRowName = (caption) => {
     const key = /** @type {PythonLegendKey} */ (String(caption ?? ''));
     return /** @type {LegendRowName} */ (legendRowNames.value.get(key)?.name
-      ?? legendRowRules(key, displayedLegendRowContext(state, state.activeDrawing()))[0]?.cap
+      ?? shownRulesOf(key)[0]?.cap
       ?? key);
   };
   /** @param {unknown} caption A row's key. @returns {string} The name the Legend draws for it. */
@@ -450,16 +578,17 @@ export const createLegendEntryActions = ({
   // right after the target row (D-29), drawn in `color` with the Result's
   // block stroke, as Python draws a color rule's row. A deleted target
   // (`deletedKey`) is restored first when the two would be one row (D-28):
-  // the swatch its hidden row holds is the renamed row's (review L-1).
-  /** @type {import('../feature-editor/color-actions.js').KeepBothNamesPort} */
-  const keepBothNamesOf = ({ name, renamedKey, targetKey, color, deletedKey = null }) => {
-    const rows = [...legendRowNames.value].filter(([, names]) => names.shown)
-      .map(([key, names]) => ({ key, name: names.name, swatch: names.swatch }));
-    const renamed = rows.find((row) => row.key === renamedKey);
-    const block = renamed ? null : drawnBlockStroke(svgContainer.value?.querySelector?.('svg') || null);
-    const swatch = renamed?.swatch ?? legendSwatch({ fill: color, stroke: block?.color, width: block?.width });
-    const names = keepBothNames(rows, { name: /** @type {LegendRowName} */ (name), swatch, renamedKey: renamed ? renamed.key : null, targetKey });
-    return { ...names, restores: deletedKey !== null && legendRowNames.value.get(deletedKey)?.swatch === swatch };
+  // the swatch its hidden row holds is the renamed row's (review L-1). The
+  // swatches are those the Result shows now: a palette recolor changes them
+  // and no Legend row, so the names read at the last row change may hold
+  // older ones (OV-4135). `joinsTarget`: `keepBothOutcome`.
+  /** @type {KeepBothNamesPort} */
+  const keepBothNamesOf = (rename) => {
+    readLegendRowNames();
+    return keepBothOutcome(legendRowNames.value, (fill) => {
+      const block = drawnBlockStroke(mountedRoot());
+      return legendSwatch({ fill, stroke: block?.color, width: block?.width });
+    }, rename);
   };
 
   /** @param {(options?: { commit?: boolean }) => unknown} handler The root's refresh of the Legend geometry. */
@@ -531,8 +660,7 @@ export const createLegendEntryActions = ({
     const generatedEntries = restored.filter((entry) => !editorRow(entry));
     const restoresDefault = [...inventoryByResult.values()].some((inventory) => (
       generatedEntries.every((entry) => inventory.includes(legendEntryKey(entry)))
-      && !isLegendOrderEdited(restored, inventory)
-    ));
+    )) && !drawing.legendOrderEdited.value;
     if (orderChanged || returning.length > 0) {
       const order = originalLegendOrder.value.length > 0 && restoresDefault
         ? defaultLegendKeyOrder(entries, [...originalLegendOrder.value])
@@ -553,7 +681,8 @@ export const createLegendEntryActions = ({
     if (identity) inventoryByResult.set(identity, [...inventory]);
   };
 
-  // The Legend rows the specific-color rules draw, computed on the listed rows
+  // The Legend rows the specific-color rules draw (`ruleIntents`, without the
+  // keys deleted after the commit, `deletionHandover`), computed on the listed rows
   // (R1, R13): the rows the rules own (by key, `ownedKeys`, which the rule
   // owner names) and the listed rows of a wanted key and the color they show
   // are diffed with the wanted rows; a listed row the rules do not own with a
@@ -573,15 +702,16 @@ export const createLegendEntryActions = ({
   // while `defaultRowOf` gives its type (`rowTypeOf`) a default row (V-OD27). Resolves to
   // false when the Result or the caller became stale.
   /**
-   * @param {(EntryRecord & { name?: string })[]} intents
+   * @param {(EntryRecord & { name?: string })[]} ruleIntents
    * @param {{ drawing?: DrawingState, ownedKeys?: ReadonlySet<PythonLegendKey>, isCurrent?: () => boolean,
    *   placement?: LegendRowPlacement | null, rekeyed?: ReadonlyMap<PythonLegendKey, PythonLegendKey>,
-   *   typeRowsTakenOver?: ReadonlySet<PythonLegendKey>,
+   *   typeRowsTakenOver?: ReadonlySet<PythonLegendKey>, rowSources?: ReadonlyMap<PythonLegendKey, ReadonlySet<PythonLegendKey>>,
    *   legendOrder?: readonly PythonLegendKey[] | null, defaultRowOf?: DefaultRowOf, rowTypeOf?: RowTypeOf }} [options]
    */
-  const prepareFileLegendEntries = async (intents, {
+  const prepareFileLegendEntries = async (ruleIntents, {
     drawing = state.activeDrawing(), ownedKeys = NO_OWNED_KEYS, isCurrent = () => true, placement = null, rekeyed = new Map(),
-    typeRowsTakenOver = NO_TYPE_ROWS_TAKEN_OVER, legendOrder = null, defaultRowOf = NO_DEFAULT_ROW, rowTypeOf = OWN_ROW_TYPE
+    typeRowsTakenOver = NO_TYPE_ROWS_TAKEN_OVER, rowSources = NO_ROW_SOURCES, legendOrder = null, defaultRowOf = NO_DEFAULT_ROW,
+    rowTypeOf = OWN_ROW_TYPE
   } = {}) => {
     const mountedSvg = svgContainer.value?.querySelector('svg');
     if (getAllFeatureLegendGroups(mountedSvg).length === 0) {
@@ -593,7 +723,9 @@ export const createLegendEntryActions = ({
     /** @type {{ caption: PythonLegendKey, color: string }[]} */
     const listed = drawing.legendEntries.value
       .map((/** @type {EntryRecord} */ entry) => ({ caption: legendEntryKey(entry), color: normalizedColor(shown.listed(entry)) }));
-    const owned = listed.filter((entry) => ownedKeys.has(entry.caption));
+    const { owned, handover, intents } = ruleCommitRows(ruleIntents, listed, new Set(drawing.deletedLegendEntries.value.map(legendEntryKey)), {
+      ownedKeys, rekeyed, typeRowsTakenOver, rowSources
+    });
     const desiredByCaption = new Map(intents.map((intent) => [intent.caption, normalizedColor(intent.color)]));
     for (const intent of intents) {
       const existing = listed.find((entry) => entry.caption === intent.caption);
@@ -606,18 +738,23 @@ export const createLegendEntryActions = ({
     const diff = diffLegendIntents([...owned, ...reusable], intents);
     if (!isCurrent() || svgContainer.value?.querySelector('svg') !== mountedSvg) return false;
     const removedKeys = new Set(diff.remove.map(({ caption }) => caption));
-    const inDefaultOrder = () => !isLegendOrderEdited(drawing.legendEntries.value, originalLegendOrder.value);
+    const inDefaultOrder = () => !drawing.legendOrderEdited.value;
     /** @param {EntryRecord} entry */
     const keyOf = (entry) => legendEntryKey(entry);
     // Whether Python's answer, in the default order, moves a listed row the
     // commit keeps: the displayed Result shows the answer's order at once
     // (`order`), which no later live compile keeps, so the commit asks for
     // the automatic rerender (`reorders`).
-    /** @param {readonly EntryRecord[]} kept @param {readonly EntryRecord[]} answered */
+    /** @template T @param {readonly T[]} kept @param {readonly T[]} answered */
     const movesKeptRow = (kept, answered) => answered.filter((entry) => kept.includes(entry)).some((entry, index) => entry !== kept[index]);
-    const listedKept = drawing.legendEntries.value.filter((/** @type {EntryRecord} */ entry) => !removedKeys.has(keyOf(entry)));
+    // The re-keyed rows the commit keeps in place under their new keys (`rekeyedRowMoves`): a kept row too, so a
+    // re-keyed row the answer moves (its first drawing rule changes, OV-2264) is shown and recorded there (OV-4375).
+    const { moves, replaced } = rekeyedRowMoves(rekeyed, removedKeys, new Map(diff.add.map((row) => [row.caption, row])), owned, typeRowsTakenOver, handover);
+    /** @type {PythonLegendKey[]} */
+    const listedKept = drawing.legendEntries.value.map(keyOf).flatMap((/** @type {PythonLegendKey} */ key) => (
+      moves.has(key) ? [/** @type {PythonLegendKey} */ (moves.get(key))] : removedKeys.has(key) || replaced.has(key) ? [] : [key]));
     const reorders = Boolean(legendOrder) && inDefaultOrder()
-      && movesKeptRow(listedKept, inAnsweredLegendOrder(listedKept, new Map(), legendOrder || [], keyOf, true).items);
+      && movesKeptRow(listedKept, inAnsweredLegendOrder(listedKept, new Map(), legendOrder || [], String, true).items);
     return {
       diff,
       reorders,
@@ -644,11 +781,11 @@ export const createLegendEntryActions = ({
         // replaces. A row re-keyed to the key of a listed type row it takes
         // over (`replaced`: a rule that takes every feature of a type gives
         // another rule's row the type row's key, OV-4043) replaces that row,
-        // whose records go.
-        const { moves, replaced } = rekeyedRowMoves(rekeyed, removed, added, owned, typeRowsTakenOver);
+        // whose records go; so does a deleted row whose rules join a row the
+        // user did not delete (`deletionHandover`).
         /** @type {Map<string, string>} A row the commit adds, and the row it is shown before. */
         const before = new Map([...moves].map(([from, to]) => [to, from]));
-        if (moves.size > 0) {
+        if (moves.size > 0 || replaced.size > 0) {
           // The moved row is the added one: it shows the name of its rules.
           const movedTo = new Set(moves.values());
           entries = moveLegendRecords(drawing, entries, moves, null, replaced).map((entry) => (
@@ -657,8 +794,9 @@ export const createLegendEntryActions = ({
           moves.forEach((to) => added.delete(to));
         }
         // D-29: a row a commit splits off a row goes right after the row of
-        // its name, so the editor list records the edited order Generate
-        // replays (PD-OI-063), and the Result shows it there.
+        // its name, and the Result shows it there. That place is the user's
+        // order: the commit records it as a Move does (`orderLegendRows`), in
+        // its History step, so the redraw and Generate replay it (PD-OI-063).
         /** @type {PythonLegendKey[]} The added rows placed in the list. */
         const placed = [];
         const split = placement && added.get(placement.caption);
@@ -693,7 +831,13 @@ export const createLegendEntryActions = ({
           const next = entries[entries.findIndex((entry) => legendEntryKey(entry) === key) + 1];
           if (next) before.set(key, legendEntryKey(next));
         }
-        replaceLegendRows(drawing.slices.paint, listedRowsOf([...entries, ...added.values()]));
+        // The record of the user's order (as a Move writes it): a split row
+        // placed right after its target row makes the order the user's own
+        // (Owner 2026-10-30: a Keep both row stays right after its target
+        // row), even where that place is last, which the default order also
+        // puts last but Python draws a new rule row first (OV-4244); an
+        // edited order stays edited, and a commit that places none keeps it.
+        orderLegendRows(drawing.slices.paint, listedRowsOf([...entries, ...added.values()]), !inDefault || target >= 0);
         const rows = {
           add: diff.add.map(({ caption, color }) => ({
             caption, color, ...(names.get(caption) ? { name: names.get(caption) } : {}),
@@ -1043,9 +1187,10 @@ export const createLegendEntryActions = ({
     }
     const visuallySortedEntries = mounted.entries;
 
-    // The entries shown before this extraction decide, as in Generate, whether
-    // the displayed Result replays an edited order (D-08).
-    const orderEdited = isLegendOrderEdited(drawing.legendEntries.value, originalLegendOrder.value);
+    // The recorded order (`legendOrderEdited`, written by the order acts)
+    // decides, as in Generate, whether the displayed Result replays an edited
+    // order (D-08).
+    const orderEdited = drawing.legendOrderEdited.value;
     replaceLegendRows(drawing.slices.paint, listedRowsOf(visuallySortedEntries));
     // OV-120: a draw keeps the rename of each row it does not draw; the rename
     // applies again when a later Generate draws the row.

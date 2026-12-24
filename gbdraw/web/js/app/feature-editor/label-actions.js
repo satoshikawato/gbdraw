@@ -354,24 +354,45 @@ const setLabelText = (textEl, value) => {
 /** @param {Element} textEl */
 const hasExcludedAncestor = (textEl) => Boolean(textEl.closest(EXCLUDED_GROUP_SELECTOR));
 
-/** @param {Element} svg @param {SVGTextElement} textEl @returns {SVGLineElement | null} */
-const getPhasedCircularFeatureLine = (svg, textEl) => {
+// The leader lines of the Circular label layers drawn outside the map, read
+// once per binding: each label text group's leader group (the group at the same
+// position among the leader groups), and that group's lines by the feature id
+// they carry, in document order (OV-3735).
+/** @typedef {ReadonlyMap<Element, ReadonlyMap<string, readonly SVGLineElement[]>>} PhasedLeaderIndex */
+/** @param {Element} svg @returns {PhasedLeaderIndex} */
+const indexPhasedLeaderLines = (svg) => {
+  const leaderGroups = svg.querySelectorAll('g[id="label_leaders"], g[id^="label_leaders_"]');
+  /** @type {Map<Element, Map<string, SVGLineElement[]>>} */
+  const index = new Map();
+  svg.querySelectorAll('g[id="label_text"], g[id^="label_text_"]').forEach((textGroup, groupIndex) => {
+    if (groupIndex >= leaderGroups.length) return;
+    /** @type {Map<string, SVGLineElement[]>} */
+    const linesByFeature = new Map();
+    /** @type {NodeListOf<SVGLineElement>} */ (leaderGroups[groupIndex].querySelectorAll(`line[${LABEL_FEATURE_ID_ATTRIBUTE}]`))
+      .forEach((line) => {
+        const featureId = String(line.getAttribute(LABEL_FEATURE_ID_ATTRIBUTE));
+        const lines = linesByFeature.get(featureId);
+        if (lines) lines.push(line);
+        else linesByFeature.set(featureId, [line]);
+      });
+    index.set(textGroup, linesByFeature);
+  });
+  return index;
+};
+
+/** @param {SVGTextElement} textEl @param {() => PhasedLeaderIndex} leaderIndex @returns {SVGLineElement | null} */
+const getPhasedCircularFeatureLine = (textEl, leaderIndex) => {
   const textGroup = textEl.closest('g[id="label_text"], g[id^="label_text_"]');
   if (!textGroup) return null;
-  const textGroups = Array.from(svg.querySelectorAll('g[id="label_text"], g[id^="label_text_"]'));
-  const leaderGroups = Array.from(svg.querySelectorAll('g[id="label_leaders"], g[id^="label_leaders_"]'));
-  const groupIndex = textGroups.indexOf(textGroup);
-  if (groupIndex < 0 || groupIndex >= leaderGroups.length) return null;
   const featureId = String(textEl.getAttribute(LABEL_FEATURE_ID_ATTRIBUTE) || '').trim();
   if (!featureId) return null;
   // The leader layer draws two parts per label, both bound to its feature:
   // bend to letters, then bend to feature.
-  const leaderLines = leaderGroups[groupIndex].querySelectorAll(`line[${LABEL_FEATURE_ID_ATTRIBUTE}="${CSS.escape(featureId)}"]`);
-  return /** @type {SVGLineElement | undefined} */ (leaderLines[1]) || null;
+  return leaderIndex().get(textGroup)?.get(featureId)?.[1] || null;
 };
 
-/** @param {SVGSVGElement} svg @param {SVGTextElement} textEl */
-const getCircularFeatureAnchor = (svg, textEl) => {
+/** @param {SVGSVGElement} svg @param {SVGTextElement} textEl @param {() => PhasedLeaderIndex} leaderIndex */
+const getCircularFeatureAnchor = (svg, textEl, leaderIndex) => {
   const inLabelsGroup = Boolean(textEl.closest('g[id="labels"], g[id^="labels_"]'));
   /** @type {SVGGraphicsElement | null} */
   let featureLine = null;
@@ -384,7 +405,7 @@ const getCircularFeatureAnchor = (svg, textEl) => {
     // The filter above keeps only `line` elements.
     featureLine = /** @type {SVGLineElement | undefined} */ (lines[0]) || null;
   } else {
-    featureLine = getPhasedCircularFeatureLine(svg, textEl);
+    featureLine = getPhasedCircularFeatureLine(textEl, leaderIndex);
   }
   if (!featureLine) return null;
 
@@ -394,10 +415,13 @@ const getCircularFeatureAnchor = (svg, textEl) => {
   return getSvgPoint(svg, featureLine, x2, y2);
 };
 
-/** @param {SVGSVGElement} svg @param {SVGTextElement} textEl @param {DiagramMode} mode @returns {LabelPoint | null} */
-const getLabelReferencePoint = (svg, textEl, mode) => {
+/**
+ * @param {SVGSVGElement} svg @param {SVGTextElement} textEl @param {DiagramMode} mode
+ * @param {() => PhasedLeaderIndex} leaderIndex @returns {LabelPoint | null}
+ */
+const getLabelReferencePoint = (svg, textEl, mode, leaderIndex) => {
   if (mode === 'circular') {
-    const circularAnchor = getCircularFeatureAnchor(svg, textEl);
+    const circularAnchor = getCircularFeatureAnchor(svg, textEl, leaderIndex);
     if (isFinitePoint(circularAnchor)) return circularAnchor;
   }
   const embeddedAnchor = getEmbeddedLabelAnchor(svg, textEl);
@@ -406,7 +430,16 @@ const getLabelReferencePoint = (svg, textEl, mode) => {
   return isFinitePoint(center) ? center : null;
 };
 
-/** @param {SVGSVGElement} svg @param {DiagramMode} mode @returns {SVGTextElement[]} */
+/**
+ * The editable labels of a mounted root in key order, and each label's
+ * reference point, which orders the labels and places them for the feature
+ * assignment: measured once per label per binding (OV-3735).
+ * @typedef {{
+ *   labels: SVGTextElement[],
+ *   referencePoints: ReadonlyMap<SVGTextElement, LabelPoint | null>
+ * }} EditableLabels
+ */
+/** @param {SVGSVGElement} svg @param {DiagramMode} mode @returns {EditableLabels} */
 const collectEditableLabelElements = (svg, mode) => {
   /** @type {Set<SVGTextElement>} */
   const labels = new Set();
@@ -437,12 +470,20 @@ const collectEditableLabelElements = (svg, mode) => {
     });
   }
 
-  return Array.from(labels).sort((a, b) => {
-    const aCenter = getLabelReferencePoint(svg, a, mode) || { x: 0, y: 0 };
-    const bCenter = getLabelReferencePoint(svg, b, mode) || { x: 0, y: 0 };
+  /** @type {PhasedLeaderIndex | null} */
+  let leaders = null;
+  const leaderIndex = () => (leaders ||= indexPhasedLeaderLines(svg));
+  const referencePoints = new Map(Array.from(labels, (textEl) => [
+    textEl, getLabelReferencePoint(svg, textEl, mode, leaderIndex)
+  ]));
+  const origin = { x: 0, y: 0 };
+  const sorted = Array.from(labels).sort((a, b) => {
+    const aCenter = referencePoints.get(a) || origin;
+    const bCenter = referencePoints.get(b) || origin;
     if (Math.abs(aCenter.y - bCenter.y) > 1) return aCenter.y - bCenter.y;
     return aCenter.x - bCenter.x;
   });
+  return { labels: sorted, referencePoints };
 };
 
 // OV-923: what the label binding reads of a mounted root besides its text
@@ -564,12 +605,11 @@ const computeCandidateDistance = (referencePoint, candidate, mode) => {
 };
 
 /**
- * @param {SVGSVGElement} svg
- * @param {SVGTextElement[]} labelElements
+ * @param {EditableLabels} editableLabels
  * @param {FeatureGeometry | null | undefined} featureGeometry
  * @param {DiagramMode} mode
  */
-const assignFeatureIdsToLabels = (svg, labelElements, featureGeometry, mode) => {
+const assignFeatureIdsToLabels = ({ labels: labelElements, referencePoints }, featureGeometry, mode) => {
   /** @type {Map<SVGTextElement, string>} */
   const assignments = new Map();
   if (!featureGeometry || featureGeometry.all.length === 0) return assignments;
@@ -592,7 +632,7 @@ const assignFeatureIdsToLabels = (svg, labelElements, featureGeometry, mode) => 
   // `filter(Boolean)` drops the nulls the callback returns.
   const labelMeta = /** @type {LabelMeta[]} */ (labelElements
     .map((textEl) => {
-      const referencePoint = getLabelReferencePoint(svg, textEl, mode);
+      const referencePoint = referencePoints.get(textEl);
       if (!isFinitePoint(referencePoint)) return null;
       const candidates = getFeatureCandidatesForLabel(featureGeometry, textEl, mode);
       return {
@@ -682,9 +722,9 @@ const resolveCompleteLabelVisualUnit = (svg, textEl, index = null) => {
 
 // The feature each editable label names: the binder's assignment of the
 // labels to the drawn features' geometry.
-/** @param {SVGSVGElement} svg @param {SVGTextElement[]} labelElements @param {DiagramMode} mode */
-const labelFeatureAssignments = (svg, labelElements, mode) => assignFeatureIdsToLabels(
-  svg, labelElements, collectFeatureGeometry(svg), mode
+/** @param {SVGSVGElement} svg @param {EditableLabels} editableLabels @param {DiagramMode} mode */
+const labelFeatureAssignments = (svg, editableLabels, mode) => assignFeatureIdsToLabels(
+  editableLabels, collectFeatureGeometry(svg), mode
 );
 // A label's source text, by the rule the Result's admission shares
 // (services/preview-affordances.js): its feature row's, else the label's record,
@@ -1113,8 +1153,8 @@ export const createFeatureLabelActions = ({
   const refreshEditableList = (svg) => {
     // Text typed in the Features list and not committed stays through a rerender.
     const typed = new Map(editableLabels.value
-      .filter((/** @type {EditableLabelEntry} */ entry) => entry.featureId && entry.draftText !== entry.text)
-      .map((/** @type {EditableLabelEntry} */ entry) => [entry.featureId, entry.draftText]));
+      .filter((entry) => entry.featureId && entry.draftText !== entry.text)
+      .map((entry) => [entry.featureId, entry.draftText]));
     /** @type {EditableLabelEntry[]} */
     const nextEntries = [];
     svg.querySelectorAll(EDITABLE_LABEL_SELECTOR).forEach((textEl, index) => {
@@ -1250,14 +1290,15 @@ export const createFeatureLabelActions = ({
     // Label intent is keyed by feature identity, not by the mounted view: a
     // Result switch, record selection, hide, or reflow changes which labels
     // this SVG shows, never which overrides exist (FE-01, R2).
-    const labelElements = collectEditableLabelElements(svg, mode.value);
+    const editableLabels = collectEditableLabelElements(svg, mode.value);
+    const labelElements = editableLabels.labels;
     const features = extractedFeatures.value;
     requireUniqueEditableLabelBindings(
       labelElements,
       [...requiredFeatureIds, ...optionalFeatureIds],
       { allowMissing: true, features }
     );
-    const featureAssignments = labelFeatureAssignments(svg, labelElements, mode.value);
+    const featureAssignments = labelFeatureAssignments(svg, editableLabels, mode.value);
     labelElements.forEach((textEl, index) => {
       textEl.style.cursor = 'text';
       textEl.setAttribute(LABEL_EDITABLE_ATTRIBUTE, 'true');
@@ -1829,8 +1870,9 @@ export const createFeatureLabelActions = ({
   // labels of the other Results. The label table owner reads them (R13).
   /** @param {DrawingState} drawing @param {SVGSVGElement} svg @returns {LabelImportTarget[]} */
   const labelTargetsOf = (drawing, svg) => {
-    const elements = collectEditableLabelElements(svg, mode.value);
-    const assignments = labelFeatureAssignments(svg, elements, mode.value);
+    const editableLabels = collectEditableLabelElements(svg, mode.value);
+    const elements = editableLabels.labels;
+    const assignments = labelFeatureAssignments(svg, editableLabels, mode.value);
     const displayed = displayedFeatures(drawing);
     return withBatchLabelTargets(state, drawing, elements.map((element) => {
       const featureId = assignments.get(element) || '';

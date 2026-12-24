@@ -47,9 +47,6 @@ test('each outcome of a load names its row count and why it applied or not (OV-1
   assert.deepEqual(notice(1, { declined: 'no-diagram' }), {
     text: 'Loaded 1 row. No diagram is shown, so nothing was applied.', tone: 'warning'
   });
-  const undecided = notice(1, { undecided: 2 });
-  assert.equal(undecided.text, 'Loaded 1 row. Not applied.');
-  assert.match(undecided.items[0], /^location and record_location rows cannot be matched to 2 labels/);
   assert.deepEqual(notice(1, plan([])), {
     text: 'Loaded 1 row. Not applied; the existing label edits were kept.', items: ['No row matched a label of the diagram.']
   });

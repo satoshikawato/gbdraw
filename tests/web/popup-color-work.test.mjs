@@ -13,7 +13,8 @@ import { createDialogChoice } from '../../gbdraw/web/js/app/history-inputs.js';
 import { createResultsManager } from '../../gbdraw/web/js/app/results.js';
 import { createLegendManager } from '../../gbdraw/web/js/app/legend.js';
 import { withDrawings } from './helpers/drawing-state.mjs';
-import { groupColorRulesOver, synthesisPythonQualifiers, synthesizePythonColorRules } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, groupColorRulesOver, ownCommittedRequest, synthesisOver } from './helpers/python-evaluator.mjs';
+import { TYPE_COLOR_VALUE } from '../../gbdraw/web/js/contracts/schema.generated.js';
 
 const ref = (value) => ({ value });
 
@@ -24,18 +25,9 @@ const featuresOf = (products) => products.map((product, index) => ({
 }));
 const savedRule = { feat: 'CDS', qual: 'product', val: '^p3$', color: '#111111', cap: 'p3' };
 
-// Python's answer for `hash` and `product` rules (gbdraw/web_support/rule_matching.py).
-const evaluateRules = async ({ features: payloads, rules, kind }) => {
-  const matches = payloads.map((payload) => rules.flatMap((rule, index) => {
-    const values = rule.qual === 'hash' ? [payload.selector.hash] : payload.qualifiers[rule.qual] || [];
-    return values.some((value) => new RegExp(rule.val).test(value)) ? [index] : [];
-  }));
-  return { matches, priorities: matches.map((row) => row.map(() => 0)) };
-};
-
 const setup = ({
   siblings, features = featuresOf(['p', 'p', 'p', 'p']), savedRules = [savedRule], commit = async () => true,
-  userColors = {}, queued = false, appliedColors = { CDS: '#cccccc' }
+  userColors = {}, queued = false, appliedColors = { CDS: '#cccccc' }, existing = null
 }) => {
   /** @type {string[]} */
   const stages = [];
@@ -82,12 +74,12 @@ const setup = ({
     currentColors: ref({ CDS: queued ? '#228b22' : '#cccccc', ...userColors }), hasPendingPaletteDraft: ref(queued)
   });
   const preparation = createRulePreparation({
+    committedRequest: ownCommittedRequest(),
     state,
-    synthesize: synthesizePythonColorRules,
-    synthesisQualifiers: synthesisPythonQualifiers,
+    synthesize: synthesisOver(() => features),
     evaluate: (payload) => {
       stages.push(`worker:evaluateRules:${payload.kind}:${payload.rules.map((rule) => rule.qual).join('+')}`);
-      return evaluateRules(payload);
+      return catalogRulesOver(() => features)(payload);
     }
   });
   const history = createHistoryManager({
@@ -121,7 +113,7 @@ const setup = ({
       manualSpecificRules.splice(0, manualSpecificRules.length, ...await built);
       return true;
     },
-    countFeaturesMatchingRule: () => 0, findExistingColorForCaption: () => null,
+    countFeaturesMatchingRule: () => 0, findExistingColorForCaption: () => existing,
     findFeaturesWithSameDisplayedLabel: () => [], findFeaturesWithSameIndividualLabel: () => [],
     findFeaturesWithSameLegendItem: (feature) => (siblings ? features.filter((other) => other !== feature) : []),
     findMatchingRegexRule: () => null, getDisplayedFeatureLabel: () => '',
@@ -187,6 +179,26 @@ test('Use existing color offers the palette color a palette row shows after a pa
   assert.deepEqual(setup_.state.legendEntries.value, [{ caption: 'CDS', color: '#cccccc' }], 'the row keeps its record');
 });
 
+// Review finding 4 and bug C: "Use existing" into the row a rule of the type
+// color value draws shows the row's color; a feature of the rule's type keeps
+// the value, so it stays in that row after a palette change, and a feature of
+// another type takes the color the row shows.
+for (const [name, ruleType, shown, written] of [
+  ['of its type keeps the palette value', 'CDS', '#cccccc', TYPE_COLOR_VALUE],
+  ['of every type keeps the palette value', '*', '#cccccc', TYPE_COLOR_VALUE],
+  ['of another type takes the row\'s color', 'rRNA', '#71ee7d', '#71ee7d']
+]) {
+  test(`Use existing into a palette rule's row: a feature ${name}`, async () => {
+    const rule = { feat: ruleType, qual: 'product', val: '^p9$', color: TYPE_COLOR_VALUE, cap: 'Ribosomal' };
+    const setup_ = setup({ siblings: true, savedRules: [rule], appliedColors: { CDS: '#cccccc', rRNA: '#71ee7d' }, existing: { rule, color: rule.color } });
+    assert.equal(await setup_.preparation.prepare([rule]), true);
+    await setup_.pick('#123456');
+    assert.equal(setup_.featureStyleScopeDialog.existingCaptionColor, shown, 'the swatch is the row\'s color, never the value');
+    await setup_.choices.scope('useExisting');
+    assert.deepEqual(setup_.manualSpecificRules.filter((row) => row.qual === 'hash').map(({ color }) => color), [written]);
+  });
+}
+
 test('a popup color pick without a dialog prepares the rules it commits', async () => {
   const { stages, preparation, pick, dialogStages } = setup({ siblings: false });
   assert.equal(await preparation.prepare([savedRule]), true);
@@ -241,8 +253,9 @@ for (const [name, open, dialogOf, choice, savedRules] of [
     gated = true;
     setup_.stages.length = 0;
     const first = setup_.choices[name](choice);
-    for (let turn = 0; turn < 1000 && !setup_.stages.includes('commitSpecificRules'); turn += 1) {
-      await new Promise((resolve) => setImmediate(resolve));
+    // The choice prepares its rules through Python (a child process), so wait by time, not by event-loop turns.
+    for (let waited = 0; waited < 20000 && !setup_.stages.includes('commitSpecificRules'); waited += 5) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
     }
     assert.ok(setup_.stages.includes('commitSpecificRules'), `the choice commits its rules: ${setup_.stages.join(', ')}`);
     assert.equal(setup_.history.mutationPending(), true);
@@ -299,8 +312,7 @@ for (const queued of [false, true]) test(`Apply to all on a palette row sets the
   setup_.state.legendColorOverrides.CDS = '#999999';
   assert.equal(await setup_.preparation.prepare([]), true);
   await setup_.pick('#123456');
-  assert.equal(setup_.featureStyleScopeDialog.defaultColorType, 'CDS');
-  assert.equal(setup_.featureStyleScopeDialog.replacedDefaultColor, null);
+  assert.deepEqual(setup_.featureStyleScopeDialog.defaultColorChanges, [{ type: 'CDS', replacedColor: null }]);
   const undoCount = setup_.history.getUndoCount();
   setup_.stages.length = 0;
   await setup_.choices.scope('caption');
@@ -330,8 +342,7 @@ test('the scope dialog of a palette row names the user default color it replaces
   const setup_ = setup({ siblings: true, savedRules: [], userColors: { CDS: '#aaaaaa' } });
   assert.equal(await setup_.preparation.prepare([]), true);
   await setup_.pick('#123456');
-  assert.equal(setup_.featureStyleScopeDialog.defaultColorType, 'CDS');
-  assert.equal(setup_.featureStyleScopeDialog.replacedDefaultColor, '#aaaaaa');
+  assert.deepEqual(setup_.featureStyleScopeDialog.defaultColorChanges, [{ type: 'CDS', replacedColor: '#aaaaaa' }]);
 });
 
 // A rule draws one of the row's features (p3): "Apply to all" writes
@@ -340,7 +351,7 @@ test('Apply to all on a row a rule draws a feature of keeps writing rules', asyn
   const setup_ = setup({ siblings: true, savedRules: [savedRule] });
   assert.equal(await setup_.preparation.prepare([savedRule]), true);
   await setup_.pick('#123456');
-  assert.equal(setup_.featureStyleScopeDialog.defaultColorType, null);
+  assert.deepEqual(setup_.featureStyleScopeDialog.defaultColorChanges, []);
   await setup_.choices.scope('caption');
   assert.equal(setup_.stages.includes('setDefaultColor'), false);
   assert.equal(setup_.stages.includes('commitSpecificRules'), true);
@@ -355,7 +366,7 @@ test('Apply to all follows the dialog: no default-color line at open keeps the r
   const setup_ = setup({ siblings: true, savedRules: [savedRule] });
   await setup_.pick('#123456');
   assert.equal(setup_.featureStyleScopeDialog.show, true);
-  assert.equal(setup_.featureStyleScopeDialog.defaultColorType, null);
+  assert.deepEqual(setup_.featureStyleScopeDialog.defaultColorChanges, []);
   setup_.manualSpecificRules.splice(0);
   setup_.stages.length = 0;
   await setup_.choices.scope('caption');
@@ -390,6 +401,7 @@ test('the popup Reset fill color after Auto resets to the applied palette color'
   setup_.stages.length = 0;
   await setup_.choices.reset('this_with_legend');
   assert.equal(setup_.stages.includes('commitSpecificRules'), true);
-  assert.ok(setup_.manualSpecificRules.some((rule) => rule.qual === 'hash' && rule.val === '^f0@record-1$' && rule.color === '#cccccc'),
+  // The reset writes the type color value, which draws the applied palette color (#cccccc).
+  assert.ok(setup_.manualSpecificRules.some((rule) => rule.qual === 'hash' && rule.val === '^f0@record-1$' && rule.color === TYPE_COLOR_VALUE),
     JSON.stringify(setup_.manualSpecificRules));
 });

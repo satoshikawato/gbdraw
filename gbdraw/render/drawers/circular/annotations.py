@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import math
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import Literal, NamedTuple, TypeAlias, TypeVar
+from typing import Literal, NamedTuple, Protocol, TypeAlias, TypeVar
 
 from svgwrite.base import BaseElement
 
@@ -34,13 +34,21 @@ from gbdraw.annotations.layout import (
 )
 from gbdraw.annotations.models import RegionAnnotationStyle, ResolvedRegionAnnotation, annotation_solid_fill
 from gbdraw.core.text import GlyphOutlines, TextRun, italic_markup_runs, text_runs_glyph_outlines
-from gbdraw.layout.circular import RadialBand
-from gbdraw.layout.circular_ink import CircularInk, CircularInkPolygon, CircularInkRing, stroke_pad_px
+from gbdraw.layout.circular import LAYOUT_EPSILON, RadialBand
+from gbdraw.layout.circular_ink import (
+    CircularInk,
+    CircularInkPolygon,
+    CircularInkRing,
+    InkArcs,
+    ink_meeting_band,
+    stroke_pad_px,
+)
 from gbdraw.layout.spatial import Aabb, BoxedLetters, BoxedPart, boxed_parts_meet, union_aabbs
 from gbdraw.layout.text_geometry import (
     Point,
     annular_sector_parts,
     convex_polygons_intersect,
+    convex_polygons_overlap_area,
     GlyphsAlongCircle,
     glyphs_across_circle,
     glyphs_along_circle,
@@ -213,6 +221,16 @@ class RegionLabelPlace(NamedTuple):
     place_bp: float
 
 
+class RegionLabelOtherPlace(NamedTuple):
+    """Another place along its region where a label drawn over a feature label's letters meets as few labels
+    (``_TrackLabelPlacing._other_places``), and its letters there with their height, grown by the obstacles' clearance
+    (``_kept_letters``, as ``CircularAnnotationLabels.letters`` holds them): the feature labels may make way for it
+    there (CIR-RGN-YIELD, OV-2041)."""
+
+    place: RegionLabelPlace
+    letters: BoxedLetters
+
+
 @dataclass(frozen=True)
 class CircularAnnotationLabels:
     """The labels of one record's annotation track (``circular_annotation_labels``): those drawn, and those left
@@ -225,13 +243,15 @@ class CircularAnnotationLabels:
     their index, that its letters meet with no clearance kept (REGION-WARN, OV-3015); and its letters and their
     height grown by the obstacles' clearance (``letters``), which the feature labels keep clear when they make way
     (CIR-RGN-YIELD). Both are keyed by annotation id. ``over_feature_letters`` are the places of the drawn labels whose
-    letters meet a feature label's letters (OV-3017)."""
+    letters meet a feature label's letters (OV-3017), and ``other_places`` the other places of each of those labels
+    with as few conflicts, nearest its default first, one for each set of labels met, by annotation id (OV-2041)."""
 
     drawn: tuple[CircularAnnotationLabel, ...]
     without_letters: tuple[CircularAnnotationLabel, ...]
     overlapped: Mapping[str, frozenset[int]] = field(default_factory=dict)
     letters: Mapping[str, BoxedLetters] = field(default_factory=dict)
     over_feature_letters: tuple[RegionLabelPlace, ...] = ()
+    other_places: Mapping[str, tuple[RegionLabelOtherPlace, ...]] = field(default_factory=dict)
 
     @property
     def overlaps(self) -> int:
@@ -439,14 +459,22 @@ def _grown_label_parts(parts: Sequence[Sequence[Point]], by: float) -> list[Boxe
     return [(_box(part), part) for part in (grown_convex_polygon(part, by) for part in parts)]
 
 
+def _kept_letters(label: CircularAnnotationLabel, clearance: float) -> BoxedLetters:
+    """A region label's letters and their height, grown by the obstacles' clearance: what the feature labels keep
+    clear when they make way for it (CIR-RGN-YIELD)."""
+
+    return BoxedLetters(tuple(_grown_label_parts(label.parts, clearance)), label.height + 2.0 * clearance)
+
+
 class _IndexedLabel(NamedTuple):
     """An obstacle label with its boxes: the box around its parts (``None`` without parts), each part with its box,
-    and each leader segment with its box and half width."""
+    each leader segment with its box and half width, and the box around all of them (``None`` without any)."""
 
     box: Aabb | None
     parts: list[tuple[Aabb, Polygon]]
     segments: list[tuple[Aabb, tuple[Point, Point], float]]
     feature: bool
+    extent: Aabb | None
 
 
 class _Overlaps(NamedTuple):
@@ -487,16 +515,14 @@ class _ObstacleIndex:
 
     def _add(self, label: CircularObstacleLabel) -> None:
         points = [point for part in label.parts for point in part]
+        box = _box(points) if points else None
+        segments = [
+            (_box((segment.start, segment.end)), (segment.start, segment.end), segment.half_width)
+            for segment in label.leader
+        ]
+        extent = union_aabbs([*([box] if box is not None else []), *(segment_box for segment_box, _, _ in segments)])
         self._labels.append(
-            _IndexedLabel(
-                _box(points) if points else None,
-                [(_box(part), part) for part in label.parts],
-                [
-                    (_box((segment.start, segment.end)), (segment.start, segment.end), segment.half_width)
-                    for segment in label.leader
-                ],
-                label.feature,
-            )
+            _IndexedLabel(box, [(_box(part), part) for part in label.parts], segments, label.feature, extent)
         )
 
     def add(self, label: CircularAnnotationLabel) -> None:
@@ -504,11 +530,44 @@ class _ObstacleIndex:
 
         self._add(CircularObstacleLabel(label.footprint))
 
-    def conflicts(self, label: CircularAnnotationLabel) -> int:
-        return sum(int(parts) + segments for parts, segments in self._hits(label, self._obstacles.clearance))
+    def put(self, at: int, label: CircularAnnotationLabel) -> None:
+        """Count ``label`` in place of the obstacle at index ``at`` (one ``add`` placed)."""
 
-    def overlaps(self, label: CircularAnnotationLabel) -> _Overlaps:
-        hits = list(zip(self._labels, self._hits(label, 0.0)))
+        self._add(CircularObstacleLabel(label.footprint))
+        self._labels[at] = self._labels.pop()
+
+    def conflicts(self, label: CircularAnnotationLabel, skip: int | None = None, *, most: int | None = None) -> int:
+        """The placer's cost of ``label`` (see the class); the obstacle at index ``skip`` is not counted. With
+        ``most``, counting stops once the cost is above it: a result above ``most`` is only known to be at least that."""
+
+        total = 0
+        for parts, segments in self._hits(label, self._obstacles.clearance, skip):
+            total += int(parts) + segments
+            if most is not None and total > most:
+                break
+        return total
+
+    def covered(self, label: CircularAnnotationLabel, skip: int | None = None) -> float:
+        """How much of ``label``'s letters the region labels among the obstacles cover (``label_ink_covered``); the
+        obstacle at index ``skip`` is not counted. Feature labels make way for a region label over their letters
+        (CIR-RGN-YIELD), so their letters do not rank its places."""
+
+        box = label.ink_bounds
+        return label_ink_covered(
+            label.parts,
+            (
+                part
+                for at, obstacle in enumerate(self._labels)
+                if at != skip and not obstacle.feature and obstacle.box is not None and obstacle.box.intersects(box)
+                for part_box, part in obstacle.parts
+                if part_box.intersects(box)
+            ),
+        )
+
+    def overlaps(self, label: CircularAnnotationLabel, skip: int | None = None) -> _Overlaps:
+        """What ``label``'s letters overlap (see the class); the obstacle at index ``skip`` is not counted."""
+
+        hits = list(zip(self._labels, self._hits(label, 0.0, skip)))
         return _Overlaps(
             frozenset(at for at, (_obstacle, (parts, segments)) in enumerate(hits) if parts or segments),
             any(obstacle.feature and parts for obstacle, (parts, _segments) in hits),
@@ -516,22 +575,26 @@ class _ObstacleIndex:
             any(obstacle.feature and segments > 0 for obstacle, (_parts, segments) in hits),
         )
 
-    def _hits(self, label: CircularAnnotationLabel, kept: float) -> list[tuple[bool, int]]:
+    def _hits(self, label: CircularAnnotationLabel, kept: float, skip: int | None) -> Iterator[tuple[bool, int]]:
         """For each obstacle label, whether the letters grown by ``kept`` meet its parts, and how many of its leader
-        segments they meet within ``kept`` plus the segment's half width."""
+        segments they meet within ``kept`` plus the segment's half width; none for the one at index ``skip``."""
 
         # An obstacle whose box misses the box around all the grown letters misses each part's box: it is skipped
         # before the parts are paired with it.
         near = _grown_label_parts(label.parts, kept)
         reach = union_aabbs(box for box, _ in near)
         if reach is None:
-            return []
+            return iter(())
         # The letters grown by each distinct segment clearance (one per leader width), made once per call.
         line_near = {
             distance: _grown_label_parts(label.parts, distance)
             for distance in {kept + half_width for half_width in self._half_widths}
         }
         line_reach = {distance: union_aabbs(box for box, _ in parts) for distance, parts in line_near.items()}
+        # An obstacle whose parts and segments all lie outside every box the letters reach meets none of them: it is
+        # skipped before either is paired with the letters.
+        anywhere = union_aabbs([reach, *(box for box in line_reach.values() if box is not None)])
+        assert anywhere is not None
 
         def meets_parts(obstacle: _IndexedLabel) -> bool:
             return obstacle.box is not None and reach.intersects(obstacle.box) and boxed_parts_meet(near, obstacle.parts)
@@ -548,7 +611,12 @@ class _ObstacleIndex:
                 )
             )
 
-        return [(meets_parts(obstacle), segments_met(obstacle)) for obstacle in self._labels]
+        return (
+            (False, 0)
+            if at == skip or obstacle.extent is None or not anywhere.intersects(obstacle.extent)
+            else (meets_parts(obstacle), segments_met(obstacle))
+            for at, obstacle in enumerate(self._labels)
+        )
 
 
 def _origin_distance(polygon: Sequence[Point]) -> float:
@@ -561,6 +629,85 @@ def _origin_distance(polygon: Sequence[Point]) -> float:
         return math.hypot(a[0] + t * dx, a[1] + t * dy)
 
     return min(to_segment(polygon[at], polygon[(at + 1) % len(polygon)]) for at in range(len(polygon)))
+
+
+class _RingLetters(NamedTuple):
+    """A label's letters (convex parts around the circle centre) as ``region_labels_close_on_one_ring`` reads them:
+    the parts, each with its box, the box around them all, and how near the centre and how far from it they come.
+    Measured once for each label (``_ring_letters``)."""
+
+    parts: Sequence[Polygon]
+    boxed: list[BoxedPart]
+    box: Aabb
+    near: float
+    far: float
+
+
+def _ring_letters(parts: Sequence[Polygon]) -> _RingLetters:
+    return _RingLetters(
+        parts,
+        [(_box(part), part) for part in parts],
+        _box([point for part in parts for point in part]),
+        min(_origin_distance(part) for part in parts),
+        max(math.hypot(x, y) for part in parts for x, y in part),
+    )
+
+
+def _close_on_one_ring(first: _RingLetters, second: _RingLetters, em: float) -> bool:
+    """``region_labels_close_on_one_ring`` of two labels' letters measured once each (``_ring_letters``)."""
+
+    if not first.box.intersects(second.box, em):
+        return False
+    shared = min(first.far, second.far) - max(first.near, second.near)
+    if shared < 0.5 * min(first.far - first.near, second.far - second.near):
+        return False
+    return boxed_parts_meet(_grown_label_parts(first.parts, em), second.boxed)
+
+
+def region_labels_close_on_one_ring(first: Sequence[Polygon], second: Sequence[Polygon], em: float) -> bool:
+    """Whether two region labels' letters, convex parts around the circle centre, stand end to end closer than a
+    reading gap: on one ring (how near the centre and how far from it they come overlap by at least half the narrower
+    of the two) and within ``em``, one em of the larger font, of each other. Two such labels read as one phrase. The
+    one test of it: the placer ranks a place by how many labels it is close to (``_fewest``), and the tests read drawn
+    figures with it."""
+
+    return _close_on_one_ring(_ring_letters(first), _ring_letters(second), em)
+
+
+def label_ink_covered(parts: Sequence[Polygon], others: Iterable[Polygon]) -> float:
+    """How much of a label's letters (``parts``, convex shapes that do not overlap each other) the convex parts
+    ``others`` of other labels cover, in square pixels; ink under two of them counts twice. A label hidden under
+    another reads as one label, or with it as a false one: of places that overlap as many labels, the placer takes
+    the less covered (``_fewest``), and the tests read drawn figures with it. In thousandths of a square pixel, so
+    that places covered alike rank alike rather than by the rounding of their outlines."""
+
+    boxed = [(_box(part), part) for part in parts]
+    total = 0.0
+    for other in others:
+        other_box = _box(other)
+        total += sum(convex_polygons_overlap_area(part, other) for box, part in boxed if box.intersects(other_box))
+    return round(total, 3)
+
+
+def _close_labels(
+    label: CircularAnnotationLabel,
+    others: Iterable[tuple[CircularAnnotationLabel, _RingLetters]],
+    *,
+    most: int | None = None,
+) -> int:
+    """How many of ``others`` (each with its letters, ``_ring_letters``) stand close beside ``label`` on its ring
+    (``region_labels_close_on_one_ring``). With ``most``, counting stops once the count is above it."""
+
+    if not label.parts:
+        return 0
+    letters = _ring_letters(label.parts)
+    total = 0
+    for other, other_letters in others:
+        if other.parts and _close_on_one_ring(letters, other_letters, max(label.font_size, other.font_size)):
+            total += 1
+            if most is not None and total > most:
+                break
+    return total
 
 
 def _backed(label: CircularAnnotationLabel, *, outward: bool) -> CircularAnnotationLabel:
@@ -605,6 +752,17 @@ def _reach(label: CircularAnnotationLabel, inner_radius_px: float, outer_radius_
     return far + label.label_offset - outer_radius_px if outward else inner_radius_px - near + label.label_offset
 
 
+def _labels_reach(
+    labels: Iterable[CircularAnnotationLabel], inner_radius_px: float, outer_radius_px: float, outward: bool
+) -> float:
+    """How far the farthest of ``labels`` reaches past its slot's band (``_reach``): negative when all end inside it,
+    ``-inf`` when there is none. The one label room: the slot reserves it (``circular_annotation_label_room``, at
+    least its band in ``_centred_bands``, up to the letters for a span's holder) and a label moved along its region
+    stays within it (``circular_annotation_labels``)."""
+
+    return max((_reach(label, inner_radius_px, outer_radius_px, outward) for label in labels), default=-math.inf)
+
+
 def _label_centre_bp(annotation: ResolvedRegionAnnotation, *, join_origin: bool, record_length: int) -> float:
     """Where a region's centred label stands on its record's circle: ``label_place``, which gives it in the frame of
     the part it stands on (past the record's end on a part joined across the origin or the display cut), turned
@@ -613,45 +771,265 @@ def _label_centre_bp(annotation: ResolvedRegionAnnotation, *, join_origin: bool,
     return annotation.label_midpoint_bp(join_origin=join_origin) % max(1, record_length)
 
 
+class _Cleared(NamedTuple):
+    """A label at one place as ``_clear_of_marks`` clears it off the other marks of its track, one step of that
+    clearing, and how many other marks its letters still meet there."""
+
+    label: CircularAnnotationLabel
+    marks: int
+
+
+class _Conflicts(Protocol):
+    """A placer's count for a label (its cost, ``_ObstacleIndex.conflicts``; the labels it stands close beside,
+    ``_close_labels``), counted no further than above ``most``."""
+
+    def __call__(self, label: CircularAnnotationLabel, *, most: int | None = None) -> int: ...
+
+
+# A place's counts, ranked in order (``_fewest``): conflicts, other marks met, letters covered (px^2), close labels.
+_Counts: TypeAlias = tuple[int, int, float, int]
+
+
+class _Ranks(NamedTuple):
+    """What ranks a label's places, in order (``_fewest``): its ``conflicts`` (other labels and their leaders), then
+    the other marks met, then how much of its letters other labels cover (``label_ink_covered``), then how many region
+    labels it stands ``close`` beside on its ring (``region_labels_close_on_one_ring``)."""
+
+    conflicts: _Conflicts
+    covered: Callable[[CircularAnnotationLabel], float]
+    close: _Conflicts
+
+
+def _fewest(
+    steps: Sequence[_Cleared], ranks: _Ranks, below: _Counts | None = None
+) -> tuple[_Counts, _Cleared]:
+    """The step of a label's clearing (``_clear_of_marks``) whose letters meet the fewest ``ranks.conflicts`` (other
+    labels and their leaders), then meet the fewest other marks, then have the least ink covered by other labels,
+    then stand close beside the fewest region labels on their ring, the most cleared on a tie: clearing a mark is
+    never bought with a label overlap, nor a label hidden less or standing apart with either; of places as clear, the
+    one less hidden under labels it overlaps is taken before one beside fewer labels. With its counts, in that
+    order.
+
+    With ``below``, the counts are exact only when they are below it; else they are any counts not below it (the
+    search keeps a place only with fewer than every place before, ``nearest_fewest_conflicts``): a step is counted
+    only as far as it could still come below ``below`` and every step before it."""
+
+    best: tuple[_Counts, _Cleared] | None = None
+    for step in reversed(steps):
+        beat = below if best is None else best[0] if below is None else min(below, best[0])
+        # Fewer than ``beat``: as many conflicts while a later count could still come below it (fewer marks, or as
+        # many and less covered or fewer close labels); else one fewer.
+        tie = beat is None or step.marks < beat[1] or (step.marks == beat[1] and (beat[2] > 0.0 or beat[3] > 0))
+        most = None if beat is None else beat[0] - (not tie)
+        if most is not None and most < 0:
+            continue
+        met = ranks.conflicts(step.label, most=most)
+        # As many conflicts and marks as ``beat`` with no later count that could come below it: not counted further.
+        if beat is not None and ((met, step.marks) > beat[:2] or (not tie and (met, step.marks) == beat[:2])):
+            continue
+        # Letters that meet no label, within the clearance, are covered by none.
+        covered = ranks.covered(step.label) if met else 0.0
+        if beat is not None and (met, step.marks, covered) > beat[:3]:
+            continue
+        # As many conflicts, marks and as covered as ``beat``: the close labels are counted only as far as they could
+        # come below it.
+        close_most = None if beat is None or (met, step.marks, covered) < beat[:3] else beat[3] - 1
+        if close_most is not None and close_most < 0:
+            continue
+        count = (met, step.marks, covered, ranks.close(step.label, most=close_most))
+        if best is None or count < best[0]:
+            best = (count, step)
+        if not any(count):
+            break
+    if best is None:
+        assert below is not None
+        return below, steps[-1]
+    return best
+
+
+def _region_places(
+    annotation: ResolvedRegionAnnotation, default: CircularAnnotationLabel, *, record_length: int, join_origin: bool
+) -> tuple[float, set[float]]:
+    """The places a label may take along its own region (``_along_region``): its default, the region's label midpoint,
+    and a place every pixel of arc at the default label's radius over each of the region's segments, unwrapped around
+    the default so that "nearest" is measured along the circle."""
+
+    length = max(1, record_length)
+    centre = _label_centre_bp(annotation, join_origin=join_origin, record_length=record_length)
+    step = max(1e-9, length / (2.0 * math.pi * max(1.0, math.hypot(default.x, default.y))))
+    candidates: set[float] = {centre}
+    for start, end in annotation.geometry_segments:
+        steps = max(1, math.ceil((float(end) - float(start)) / step))
+        for index in range(steps + 1):
+            position = float(start) + (float(end) - float(start)) * index / steps
+            candidates.add(centre + ((position - centre + 0.5 * length) % length - 0.5 * length))
+    return centre, candidates
+
+
 def _along_region(
     annotation: ResolvedRegionAnnotation,
     default: CircularAnnotationLabel,
-    label_at: Callable[[float], CircularAnnotationLabel],
+    label_at: Callable[[float], Sequence[_Cleared]],
     *,
     record_length: int,
     fits: Callable[[CircularAnnotationLabel], bool],
-    conflicts: Callable[[CircularAnnotationLabel], int],
+    ranks: _Ranks,
     join_origin: bool,
-) -> tuple[float, CircularAnnotationLabel]:
+) -> tuple[float, _Cleared]:
     """The label moved along its own region to the clear place nearest its default (OV-1173, the Linear rule), and
     that place.
 
     Its centre stays over one of the region's segments, sampled every pixel of
     arc at the label's radius; a place whose letters would reach past the
-    slot's label room (``fits``) is not taken. With no clear place the label
-    takes the place with the fewest conflicts, nearest its default.
+    slot's label room (``fits``) is not taken. At each place the label is
+    cleared off other marks only as far as that meets no more conflicts
+    (``_fewest``). A place is clear when its letters meet no conflict and no
+    other mark and stand close beside no region label on their ring
+    (``region_labels_close_on_one_ring``). With no clear place the label takes
+    the place with the fewest conflicts, then the fewest other marks met, then
+    the least of its letters covered by other labels, then the fewest close
+    labels, nearest its default.
     """
 
     length = max(1, record_length)
-    centre = _label_centre_bp(annotation, join_origin=join_origin, record_length=record_length)
-    step = max(1e-9, length / (2.0 * math.pi * max(1.0, math.hypot(default.x, default.y))))
-    candidates: set[float] = set()
-    for start, end in annotation.geometry_segments:
-        steps = max(1, math.ceil((float(end) - float(start)) / step))
-        for index in range(steps + 1):
-            position = float(start) + (float(end) - float(start)) * index / steps
-            # Positions are unwrapped around the default so that "nearest" is measured along the circle.
-            candidates.add(centre + ((position - centre + 0.5 * length) % length - 0.5 * length))
-    labels: dict[float, CircularAnnotationLabel] = {centre: default}
+    centre, candidates = _region_places(annotation, default, record_length=record_length, join_origin=join_origin)
+    labels: dict[float, _Cleared] = {}
+    # The search keeps a place only with fewer than every place it tried before: the fewest so far bound the count
+    # (``_fewest``).
+    fewest: _Counts | None = None
+    fitting = ranks._replace(
+        conflicts=lambda label, most=None: ranks.conflicts(label, most=most) if fits(label) else sys.maxsize
+    )
 
-    def count(position: float) -> int:
-        if position not in labels:
-            labels[position] = label_at(position % length)
-        label = labels[position]
-        return conflicts(label) if fits(label) else sys.maxsize
+    def count(position: float) -> _Counts:
+        nonlocal fewest
+        counts, labels[position] = _fewest(label_at(position % length), fitting, fewest)
+        fewest = counts if fewest is None else min(fewest, counts)
+        return counts
 
     place = nearest_fewest_conflicts(centre, candidates, count)
     return place, labels[place]
+
+
+class _TrackMarks(NamedTuple):
+    """The paint of a track's marks that labels keep off (``_mark_ink``), an outlined band's whole area included (a
+    label inside its outline reads as its label), not a highlight's, a tint letters may lie on: each ink with the arc
+    it paints on, and the id of the annotation whose mark it is."""
+
+    inks: InkArcs
+    owners: tuple[str, ...]
+
+
+def _track_marks(
+    track: ResolvedAnnotationTrack,
+    placements: Sequence[PlacedRegionAnnotation],
+    lane_width: float,
+    *,
+    record_length: int,
+    ring: AnnotationRing,
+    params: AnnotationTrackParams,
+) -> _TrackMarks:
+    owned = [
+        (placement.annotation.id, ink)
+        for placement in placements
+        if placement.annotation.mark != "highlight"
+        for ink in _mark_ink(
+            track, placement, lane_width, {}, record_length=record_length, ring=ring, params=params, area=True
+        )
+    ]
+    return _TrackMarks(InkArcs([ink for _owner, ink in owned]), tuple(owner for owner, _ink in owned))
+
+
+class _FirstStep(NamedTuple):
+    """The first step of a label's clearing at one place (``_first_clearing_step``): the label ``label_at`` places
+    there with the other marks it meets, and those marks' bands by index (none where it is not cleared further)."""
+
+    cleared: _Cleared
+    met: Mapping[int, RadialBand]
+
+
+def _marks_met(
+    label: CircularAnnotationLabel, marks: _TrackMarks, annotation_id: str, met: Mapping[int, RadialBand]
+) -> dict[int, RadialBand]:
+    """The marks of ``marks`` but its own (``annotation_id``) and those already ``met`` whose paint ``label``'s
+    letters, grown by ``label_offset``, meet: the band of each by index."""
+
+    if not label.parts:
+        return {}
+    middle = math.atan2(label.y, label.x)
+    turns = [(math.atan2(y, x) - middle + math.pi) % (2.0 * math.pi) - math.pi for part in label.parts for x, y in part]
+    # Display turns run clockwise from the top; screen angles from 3 o'clock.
+    start = (middle + min(turns) + 0.5 * math.pi) / (2.0 * math.pi) % 1.0
+    end = start + (max(turns) - min(turns)) / (2.0 * math.pi)
+    near, far = label.ink_radii
+    reach = RadialBand(near - label.label_offset, far + label.label_offset)
+    return {
+        index: band
+        for index in marks.inks.near(start, end)
+        if index not in met
+        and marks.owners[index] != annotation_id
+        and (band := ink_meeting_band(marks.inks.inks[index], start, end, reach)) is not None
+    }
+
+
+def _first_clearing_step(
+    position_bp: float,
+    *,
+    label_at: Callable[..., CircularAnnotationLabel],
+    marks: _TrackMarks,
+    annotation_id: str,
+    anchor_bp: float,
+    mark_edge: float,
+    outward: bool,
+) -> _FirstStep:
+    """The first step of ``_clear_of_marks`` at ``position_bp``: the label ``label_at`` places there, and the other
+    marks of ``marks`` (but its own, ``annotation_id``) it meets.
+
+    A label at its anchor (``anchor_bp``, ``_label_centre_bp``) whose letters keep just ``label_offset`` from its
+    own ``mark_edge`` stands where the lane rooms measured it (``label_anchor``), clear of the marks of the lanes it
+    would cross (``_lane_rooms``): it meets none and is not cleared again. A label moved along its region, or pushed
+    past its mark by a ring, stands where no room was measured, and clears the marks it meets."""
+
+    label = label_at(position_bp)
+    near, far = label.ink_radii
+    pushed = (
+        near > mark_edge + label.label_offset + LAYOUT_EPSILON
+        if outward
+        else far < mark_edge - label.label_offset - LAYOUT_EPSILON
+    )
+    if position_bp == anchor_bp and not pushed:
+        return _FirstStep(_Cleared(label, 0), {})
+    met = _marks_met(label, marks, annotation_id, {})
+    return _FirstStep(_Cleared(label, len(met)), met)
+
+
+def _clear_of_marks(
+    position_bp: float,
+    *,
+    first: Callable[[float], _FirstStep],
+    label_at: Callable[..., CircularAnnotationLabel],
+    marks: _TrackMarks,
+    annotation_id: str,
+    rings: Sequence[RadialBand],
+) -> tuple[_Cleared, ...]:
+    """The label at ``position_bp`` as its ``first`` clearing step leaves it (``_first_clearing_step``), then with
+    its letters ``label_offset`` beyond the paint of every mark of ``marks`` but its own (``annotation_id``) they
+    meet, cleared as the rings are (``_cleared_radius``), again until they meet no other (OV-4109): each step, the
+    last clear of every other mark."""
+
+    step, first_met = first(position_bp)
+    if not first_met:
+        return (step,)
+    met = dict(first_met)
+    steps = [step]
+    while True:
+        label = label_at(position_bp, rings=(*rings, *met.values()))
+        more = _marks_met(label, marks, annotation_id, met)
+        if not more:
+            break
+        steps.append(_Cleared(label, len(more)))
+        met.update(more)
+    return (*steps, _Cleared(label, 0))
 
 
 def circular_annotation_labels(
@@ -685,9 +1063,14 @@ def circular_annotation_labels(
     a place where it keeps a letter. A label whose letters meet only leader
     lines there is drawn in front of them on a backing (``_backed``,
     CIR-RGN-FRONT) unless the backing would cover another label's letters or
-    backing. A label whose letters still meet a feature label's letters there
+    backing. A label that still overlaps an earlier label of this track has
+    that earlier label re-placed once along its own region, the later one an
+    obstacle, kept where it overlaps less (``_TrackLabelPlacing.placed``,
+    OV-4108). A label whose letters still meet a feature label's letters there
     is reported
-    (``CircularAnnotationLabels.over_feature_letters``); a label the feature
+    (``CircularAnnotationLabels.over_feature_letters``), with its other places
+    where the feature labels may make way instead
+    (``CircularAnnotationLabels.other_places``); a label the feature
     labels then made way for is drawn at that place
     (``CircularLabelObstacles.made_way``, CIR-RGN-YIELD). A label whose cut
     at its midpoint keeps no letter, or that the track leaves out for want of
@@ -700,7 +1083,17 @@ def circular_annotation_labels(
         track, record_index=record_index, inner_radius_px=inner_radius_px, outer_radius_px=outer_radius_px, params=params
     )
     outward = side != "inside"
-    entries: list[tuple[ResolvedRegionAnnotation, Callable[[float], CircularAnnotationLabel]]] = []
+    marks = _track_marks(
+        track,
+        placements,
+        lane_width,
+        record_length=record_length,
+        ring=AnnotationRing(inner_radius_px, outer_radius_px, side),
+        params=params,
+    )
+    entries: list[
+        tuple[ResolvedRegionAnnotation, Callable[[float], _FirstStep], Callable[[float], tuple[_Cleared, ...]]]
+    ] = []
     for placement in placements:
         annotation = placement.annotation
         # A label the track leaves out (no room, or cut by its clip) is not drawn, placed or given room; one it leaves
@@ -726,84 +1119,322 @@ def circular_annotation_labels(
             centre = 0.5 * (lane_inner + lane_outer)
             mark_edge = centre + reach.from_centre if outward else centre - reach.from_centre
         size = annotation_label_font_size(style, track.label_font_size)
+        label_at = partial(
+            _label_at,
+            annotation_id=annotation.id,
+            runs=italic_markup_runs(annotation.label),
+            record_length=record_length,
+            mark_edge=mark_edge,
+            outward=outward,
+            gap=float(style.label_offset),
+            font=_label_font(font_family, size, style.label_orientation),
+            color=style.label_color,
+            rings=rings,
+        )
+        # Each place's first clearing step is measured once and read alone by the first pass; the later steps,
+        # continued from it, only where they are read.
+        first = _once_each(partial(
+            _first_clearing_step,
+            label_at=label_at,
+            marks=marks,
+            annotation_id=annotation.id,
+            anchor_bp=_label_centre_bp(annotation, join_origin=track.join_origin, record_length=record_length),
+            mark_edge=mark_edge,
+            outward=outward,
+        ))
         entries.append(
             (
                 annotation,
-                partial(
-                    _label_at,
-                    annotation_id=annotation.id,
-                    runs=italic_markup_runs(annotation.label),
-                    record_length=record_length,
-                    mark_edge=mark_edge,
-                    outward=outward,
-                    gap=float(style.label_offset),
-                    font_size=size,
-                    color=style.label_color,
-                    orientation=style.label_orientation,
-                    font_family=font_family,
-                    rings=rings,
-                ),
+                first,
+                _once_each(partial(
+                    _clear_of_marks, first=first, label_at=label_at, marks=marks, annotation_id=annotation.id, rings=rings
+                )),
             )
         )
+    # A label's default place is cleared off every other mark: the room the track takes.
     defaults = [
-        label_at(_label_centre_bp(annotation, join_origin=track.join_origin, record_length=record_length))
-        for annotation, label_at in entries
+        cleared(_label_centre_bp(annotation, join_origin=track.join_origin, record_length=record_length))[-1].label
+        for annotation, _first, cleared in entries
     ]
     letterless = [label.keeps_no_letter or track.leaves_out_letters(entry[0]) for entry, label in zip(entries, defaults)]
     without_letters = tuple(label for label, left_out in zip(defaults, letterless) if left_out)
     kept = [(entry, label) for entry, label, left_out in zip(entries, defaults, letterless) if not left_out]
     if obstacles is None:
         return CircularAnnotationLabels(tuple(label for _entry, label in kept), without_letters)
-    room = max((_reach(label, inner_radius_px, outer_radius_px, outward) for _entry, label in kept), default=0.0)
-    placed: list[CircularAnnotationLabel] = []
-    index = _ObstacleIndex(obstacles)
-    overlapped: dict[str, frozenset[int]] = {}
-    over_letters: list[RegionLabelPlace] = []
-    made_way = {place.annotation_id: place.place_bp for place in obstacles.made_way}
-    for (annotation, label_at), default in kept:
-        # A place the feature labels made way at is kept while its letters still meet neither theirs nor an earlier
-        # region label's (a legend may have moved feature labels since); else the label moves along its region.
-        pinned = label_at(made_way[annotation.id] % max(1, record_length)) if annotation.id in made_way else None
-        # What the placed letters still overlap, without the clearance the places keep (OV-3015).
-        met = index.overlaps(pinned) if pinned is not None else None
-        if pinned is not None and met is not None and not (met.feature_letters or met.region_letters):
-            place, label = made_way[annotation.id], pinned
-        else:
-            place, label = _along_region(
-                annotation,
-                default,
-                label_at,
-                record_length=record_length,
-                fits=lambda label: not label.keeps_no_letter
-                and _reach(label, inner_radius_px, outer_radius_px, outward) <= room + 1e-9,
-                conflicts=index.conflicts,
-                join_origin=track.join_origin,
-            )
-            met = index.overlaps(label)
-        if met.only_leaders:
-            # Only leader lines run behind the letters: the label is drawn in front of them on a backing that covers
-            # no other label's letters or backing (CIR-RGN-FRONT), and a leader behind it is no conflict.
-            backed = _backed(label, outward=outward)
-            behind = index.overlaps(replace(label, parts=backed.backing))
-            if not (behind.feature_letters or behind.region_letters):
-                label, met = backed, met._replace(met=frozenset())
-        overlapped[annotation.id] = met.met
-        if met.feature_letters:
-            over_letters.append(RegionLabelPlace(annotation.id, place))
-        placed.append(label)
-        index.add(label)
-    return CircularAnnotationLabels(
-        tuple(placed),
-        without_letters,
-        overlapped,
-        {
-            label.annotation_id: BoxedLetters(
-                tuple(_grown_label_parts(label.parts, obstacles.clearance)), label.height + 2.0 * obstacles.clearance
-            )
-            for label in placed
-        },
-        tuple(over_letters),
+    room = _labels_reach((label for _entry, label in kept), inner_radius_px, outer_radius_px, outward)
+    placing = _TrackLabelPlacing(
+        tuple(_TrackLabelEntry(*entry, default) for entry, default in kept),
+        obstacles,
+        lambda label: not label.keeps_no_letter and _reach(label, inner_radius_px, outer_radius_px, outward) <= room + 1e-9,
+        record_length=record_length,
+        join_origin=track.join_origin,
+        outward=outward,
     )
+    track_labels = placing.placed()
+    return CircularAnnotationLabels(
+        track_labels.drawn,
+        without_letters,
+        track_labels.overlapped,
+        {label.annotation_id: _kept_letters(label, obstacles.clearance) for label in track_labels.drawn},
+        track_labels.over_feature_letters,
+        track_labels.other_places,
+    )
+
+
+class _TrackLabelEntry(NamedTuple):
+    """One label of a track to place: its annotation, its letters at a place along the circle with the first step
+    of their clearing off other marks (``_first_clearing_step``), and each step of that clearing
+    (``_clear_of_marks``), and those letters at its midpoint, cleared."""
+
+    annotation: ResolvedRegionAnnotation
+    first_at: Callable[[float], _FirstStep]
+    label_at: Callable[[float], tuple[_Cleared, ...]]
+    default: CircularAnnotationLabel
+
+
+class _TrackLabelPlacement(NamedTuple):
+    """A track's labels as ``_TrackLabelPlacing.placed`` places them, in the track's order: the drawn
+    labels, what each still overlaps by annotation id (``CircularAnnotationLabels.overlapped``), and the places of
+    those whose letters meet a feature label's letters, with the other places of each of those
+    (``CircularAnnotationLabels.other_places``)."""
+
+    drawn: tuple[CircularAnnotationLabel, ...]
+    overlapped: dict[str, frozenset[int]]
+    over_feature_letters: tuple[RegionLabelPlace, ...]
+    other_places: dict[str, tuple[RegionLabelOtherPlace, ...]]
+
+
+@dataclass
+class _DrawnRing:
+    """The labels of a track drawn so far (``drawn``, which the placer changes in place), with each one's letters as
+    ``_close_labels`` reads them, measured once for each label drawn at an index."""
+
+    drawn: list[CircularAnnotationLabel]
+    _letters: dict[int, tuple[CircularAnnotationLabel, _RingLetters]] = field(default_factory=dict)
+
+    def _drawn_letters(self, at: int) -> tuple[CircularAnnotationLabel, _RingLetters]:
+        kept = self._letters.get(at)
+        if kept is None or kept[0] is not self.drawn[at]:
+            kept = self._letters[at] = (self.drawn[at], _ring_letters(self.drawn[at].parts))
+        return kept
+
+    def close(self, label: CircularAnnotationLabel, skip: int | None = None, *, most: int | None = None) -> int:
+        """How many of the labels drawn so far (but the one at ``skip``) ``label`` stands close beside on its ring."""
+
+        return _close_labels(
+            label,
+            (self._drawn_letters(at) for at in range(len(self.drawn)) if at != skip and self.drawn[at].parts),
+            most=most,
+        )
+
+
+@dataclass(frozen=True)
+class _TrackLabelPlacing:
+    """How one record's track labels are placed off ``obstacles`` (``circular_annotation_labels``): each label in
+    the track's order moves along its own region (``_along_region``) to a place that ``fits`` its room, clear of the
+    obstacles and of the labels placed before it (OV-1173)."""
+
+    entries: tuple[_TrackLabelEntry, ...]
+    obstacles: CircularLabelObstacles
+    fits: Callable[[CircularAnnotationLabel], bool]
+    record_length: int
+    join_origin: bool
+    outward: bool
+
+    def _along(
+        self,
+        entry: _TrackLabelEntry,
+        ranks: _Ranks,
+        *,
+        cleared: bool,
+    ) -> tuple[float, _Cleared]:
+        """``entry``'s label moved along its region (``_along_region``); ``cleared`` off the other marks it meets or
+        not (``_clear_of_marks``, its first step)."""
+
+        return _along_region(
+            entry.annotation,
+            entry.default,
+            entry.label_at if cleared else lambda position: (entry.first_at(position).cleared,),
+            record_length=self.record_length,
+            fits=self.fits,
+            ranks=ranks,
+            join_origin=self.join_origin,
+        )
+
+    def _settled(
+        self, label: CircularAnnotationLabel, met: _Overlaps, index: _ObstacleIndex, skip: int | None = None
+    ) -> tuple[CircularAnnotationLabel, _Overlaps, frozenset[int]]:
+        """``label`` as drawn where its letters overlap ``met`` of ``index`` (but the obstacle at ``skip``): where only
+        leader lines run behind them, in front of them on a backing that covers no other label's letters or backing
+        (CIR-RGN-FRONT), a leader behind it no conflict; and the labels of ``index`` whose letters or backing keep
+        that backing off (by index; none when it is backed or needs none)."""
+
+        if met.only_leaders:
+            backed = _backed(label, outward=self.outward)
+            behind = index.overlaps(replace(label, parts=backed.backing), skip)
+            if not (behind.feature_letters or behind.region_letters):
+                return backed, met._replace(met=frozenset()), frozenset()
+            return label, met, behind.met
+        return label, met, frozenset()
+
+    def _resettled(
+        self, at: int, drawn: CircularAnnotationLabel, index: _ObstacleIndex
+    ) -> tuple[CircularAnnotationLabel, frozenset[int], frozenset[int]]:
+        """The drawn label at index ``at`` of ``index`` settled again (``_settled``) where it stands, against every
+        other label of ``index``: as drawn, what its letters overlap of the obstacles and the labels before it, and
+        what keeps its backing off."""
+
+        label, met, blockers = self._settled(
+            replace(drawn, backing_shape=None), index.overlaps(replace(drawn, backing_shape=None), at), index, at
+        )
+        return label, frozenset(other for other in met.met if other < at), blockers
+
+    def _first(
+        self, entry: _TrackLabelEntry, ranks: _Ranks, index: _ObstacleIndex, made_way: dict[str, float]
+    ) -> tuple[float, int, CircularAnnotationLabel, _Overlaps, frozenset[int]]:
+        """``entry``'s label placed in the first pass, not cleared off other marks: its place, the other marks it
+        meets, and the label settled there (``_settled``). A place the feature labels made way at is kept while its
+        letters still meet neither theirs nor an earlier region label's (a legend may have moved feature labels
+        since); else the label moves along its region."""
+
+        annotation = entry.annotation
+        if annotation.id in made_way:
+            pinned = _fewest(entry.label_at(made_way[annotation.id] % max(1, self.record_length)), ranks)[1]
+            met = index.overlaps(pinned.label)
+            if not (met.feature_letters or met.region_letters):
+                return (made_way[annotation.id], pinned.marks, *self._settled(pinned.label, met, index))
+        place, step = self._along(entry, ranks, cleared=False)
+        return (place, step.marks, *self._settled(step.label, index.overlaps(step.label), index))
+
+    def _other_places(
+        self, entry: _TrackLabelEntry, place: float, drawn: CircularAnnotationLabel, index: _ObstacleIndex, at: int
+    ) -> tuple[RegionLabelOtherPlace, ...]:
+        """The other places along its region (``_region_places``) of ``entry``'s label, drawn at ``place`` over a
+        feature label's letters (``drawn``, at index ``at`` of ``index``, which holds every label drawn), nearest its
+        default first: where its letters, cleared off every other mark (``_clear_of_marks``, its last step), fit its
+        room, meet no more conflicts than where it is drawn, meet a feature label's letters and no other region
+        label's letters (the feature labels cannot clear those), and meet another set of labels than where it is drawn
+        and at every place before, so each is a different way for the feature labels to make (OV-2041)."""
+
+        most = index.conflicts(drawn, at)
+        centre, candidates = _region_places(
+            entry.annotation, entry.default, record_length=self.record_length, join_origin=self.join_origin
+        )
+        seen = {index.overlaps(drawn, at).met}
+        found: list[RegionLabelOtherPlace] = []
+        for position in sorted(candidates - {place}, key=lambda position: (abs(position - centre), position)):
+            label = entry.label_at(position % max(1, self.record_length))[-1].label
+            if not self.fits(label) or index.conflicts(label, at, most=most) > most:
+                continue
+            met = index.overlaps(label, at)
+            if not met.feature_letters or met.region_letters or met.met in seen:
+                continue
+            seen.add(met.met)
+            found.append(
+                RegionLabelOtherPlace(
+                    RegionLabelPlace(entry.annotation.id, position), _kept_letters(label, self.obstacles.clearance)
+                )
+            )
+        return tuple(found)
+
+    def placed(self) -> _TrackLabelPlacement:
+        """The labels placed in the track's order, not cleared off other marks; then each label that a later one
+        still overlaps or that meets another mark, in that order, re-placed once along its own region with every
+        other drawn label an obstacle, cleared off other marks (``_clear_of_marks``), kept where it overlaps fewer of
+        them and of the obstacles than before, or just what it overlapped before, no more covered, and meets fewer
+        other marks, close beside no more labels on its ring (OV-4108, OV-4109): clearing a mark is never bought with
+        a label overlap, even with a label placed after it, nor with a label hidden further, nor with two labels read
+        as one phrase. Each label's letters at a place
+        are measured once (``_once_each``), and the obstacles and labels are boxed once, the moved label boxed again
+        in its place."""
+
+        index = _ObstacleIndex(self.obstacles)
+        drawn: list[CircularAnnotationLabel] = []
+        places: list[float] = []
+        # What each label's letters overlap, without the clearance the places keep (OV-3015): the obstacles and the
+        # labels before it, by index; and whether a feature label's letters are among them.
+        overlapped: list[frozenset[int]] = []
+        over_letters: list[bool] = []
+        # What keeps each label's backing off, by index (``_settled``).
+        blocked: list[frozenset[int]] = []
+        # How many other marks each label's letters meet (``_Cleared.marks``).
+        marks: list[int] = []
+        made_way = {place.annotation_id: place.place_bp for place in self.obstacles.made_way}
+        close = _DrawnRing(drawn).close
+        ranks = _Ranks(index.conflicts, index.covered, close)
+
+        for entry in self.entries:
+            place, met_marks, label, met, blockers = self._first(entry, ranks, index, made_way)
+            blocked.append(blockers)
+            marks.append(met_marks)
+            drawn.append(label)
+            places.append(place)
+            overlapped.append(met.met)
+            over_letters.append(met.feature_letters)
+            index.add(label)
+        first = len(self.obstacles.labels)
+        for at, entry in enumerate(self.entries):
+            later = [other for other in range(at + 1, len(drawn)) if first + at in overlapped[other]]
+            # The later labels whose backing this one keeps off: where it moves, they are settled again.
+            backs = [other for other in range(at + 1, len(drawn)) if first + at in blocked[other]]
+            if not (later or backs or marks[at]) or entry.annotation.id in made_way:
+                continue
+            # The label looks for a place clear of their backings as well as of their letters.
+            for other in backs:
+                index.put(first + other, _backed(drawn[other], outward=self.outward))
+            skipped = _Ranks(
+                partial(index.conflicts, skip=first + at), partial(index.covered, skip=first + at), partial(close, skip=at)
+            )
+            place, step = self._along(entry, skipped, cleared=True)
+            for other in backs:
+                index.put(first + other, drawn[other])
+            label, met, blockers = self._settled(step.label, index.overlaps(step.label, first + at), index, first + at)
+            before = drawn[at]
+            index.put(first + at, label)
+            settled = {other: self._resettled(first + other, drawn[other], index) for other in backs}
+            # What the label and the labels settled again overlap, each pair counted once as ``overlapped`` counts
+            # it, before and after the move. The move is kept where that falls; or, where the label meets fewer other
+            # marks, where they overlap just what they overlapped before and it stands close beside no more labels
+            # on its ring: clearing a mark moves no overlap onto another label and sets no two labels end to end.
+            was = overlapped[at] | {first + other for other in later if other not in backs}
+            now = frozenset(met_at for met_at in met.met if met_at - first not in settled)
+            pairs_was = len(was) + sum(len(overlapped[other]) for other in backs)
+            pairs_now = len(now) + sum(len(again) for _label, again, _blockers in settled.values())
+            clears = (
+                step.marks < marks[at]
+                and now == was
+                and all(again == overlapped[other] for other, (_label, again, _blockers) in settled.items())
+                and skipped.covered(label) <= skipped.covered(before)
+                and close(label, at) <= close(before, at)
+            )
+            if not (pairs_now < pairs_was or clears):
+                index.put(first + at, before)
+                continue
+            drawn[at], places[at], over_letters[at], blocked[at], marks[at] = (
+                label, place, met.feature_letters, blockers, step.marks
+            )
+            overlapped[at] = frozenset(other for other in met.met if other < first + at)
+            for other in range(at + 1, len(drawn)):
+                overlapped[other] = (
+                    overlapped[other] | {first + at} if first + other in met.met else overlapped[other] - {first + at}
+                )
+            for other, (again, met_again, blockers_again) in settled.items():
+                drawn[other], overlapped[other], blocked[other] = again, met_again, blockers_again
+                index.put(first + other, again)
+        return _TrackLabelPlacement(
+            tuple(drawn),
+            {entry.annotation.id: met for entry, met in zip(self.entries, overlapped)},
+            tuple(
+                RegionLabelPlace(entry.annotation.id, place)
+                for entry, place, over in zip(self.entries, places, over_letters)
+                if over
+            ),
+            {
+                entry.annotation.id: self._other_places(entry, places[at], drawn[at], index, first + at)
+                for at, entry in enumerate(self.entries)
+                if over_letters[at]
+            },
+        )
 
 
 class CircularLaneLabels(NamedTuple):
@@ -1008,10 +1639,8 @@ def circular_annotation_label_extent(
         mark_edge=max(1.0, edge),
         outward=outward,
         gap=float(style.label_offset),
-        font_size=font_size,
+        font=_label_font(font_family, font_size, style.label_orientation),
         color="",
-        orientation=style.label_orientation,
-        font_family=font_family,
         rings=(),
     )
     centre = 360.0 * place_bp / max(1, record_length) - 90.0
@@ -1036,18 +1665,20 @@ _CUT_ONLY: tuple[TextRun, ...] = ((_CUT_MARK, "normal"),)
 
 LabelInk: TypeAlias = Callable[[Sequence[TextRun]], tuple[float, float, float, float]]
 
+_Key = TypeVar("_Key", bound=Hashable)
 _Measured = TypeVar("_Measured")
 
 
-def _once_per_text(measure: Callable[[tuple[TextRun, ...]], _Measured]) -> Callable[[tuple[TextRun, ...]], _Measured]:
-    """``measure``, run once for each text one curved label tries (``_curved_label``)."""
+def _once_each(measure: Callable[[_Key], _Measured]) -> Callable[[_Key], _Measured]:
+    """``measure``, run once for each argument: each text one curved label tries (``_curved_label``), each place
+    along the circle one region label is tried at (``circular_annotation_labels``)."""
 
-    kept: dict[tuple[TextRun, ...], _Measured] = {}
+    kept: dict[_Key, _Measured] = {}
 
-    def measured(shown: tuple[TextRun, ...]) -> _Measured:
-        if shown not in kept:
-            kept[shown] = measure(shown)
-        return kept[shown]
+    def measured(key: _Key) -> _Measured:
+        if key not in kept:
+            kept[key] = measure(key)
+        return kept[key]
 
     return measured
 
@@ -1090,10 +1721,8 @@ def _label_at(
     mark_edge: float,
     outward: bool,
     gap: float,
-    font_size: float,
+    font: _LabelFont,
     color: str,
-    orientation: str,
-    font_family: str,
     rings: Sequence[RadialBand],
 ) -> CircularAnnotationLabel:
     """One label with its centre on the ray through ``position_bp``, ``gap`` beyond ``mark_edge`` (and any ring).
@@ -1101,21 +1730,29 @@ def _label_at(
     Its ink box is measured around its anchor (``_label_ink``): on the central
     baseline for straight text, on the alphabetic baseline for curved text
     (``CURVED_LABEL_ORIENTATIONS``), whose glyphs are also measured one by one
-    (``text_runs_glyph_outlines``).
+    (``text_runs_glyph_outlines``), and whose shape is measured once for each
+    half of the circle (``_LabelFont.shapes``).
     """
 
     angle = 360.0 * position_bp / max(1, record_length) - 90.0
     clear = partial(_cleared_radius, mark_edge=mark_edge, outward=outward, gap=gap, rings=rings)
     label = partial(
-        CircularAnnotationLabel, annotation_id=annotation_id, font_size=font_size, color=color, label_offset=gap
+        CircularAnnotationLabel, annotation_id=annotation_id, font_size=font.size, color=color, label_offset=gap
     )
-    ink = _label_ink(font_family, font_size, orientation)
-    if orientation in CURVED_LABEL_ORIENTATIONS:
-        glyphs = partial(text_runs_glyph_outlines, font_family=font_family, font_size=font_size)
-        return _curved_label(label, runs, angle, ink, glyphs, clear, outward=outward, font_size=font_size)
+    ink = _label_ink(font.family, font.size, font.orientation)
+    if font.orientation in CURVED_LABEL_ORIENTATIONS:
+        # Text in the lower half reads anticlockwise with its tops toward the centre; elsewhere its tops face out.
+        flipped = 0.0 < angle % 360.0 < 180.0
+        key = (runs, mark_edge, gap, outward, flipped, tuple(rings))
+        if key not in font.shapes:
+            glyphs = partial(text_runs_glyph_outlines, font_family=font.family, font_size=font.size)
+            font.shapes[key] = _curved_shape(
+                runs, ink, glyphs, clear, flipped=flipped, outward=outward, font_size=font.size
+            )
+        return _curved_label(label, runs, angle, font.shapes[key], flipped=flipped, font_size=font.size)
     offsets = ink(runs)
     theta = math.radians(angle)
-    rotation = _label_rotation(orientation, angle)
+    rotation = _label_rotation(font.orientation, angle)
     turn = math.radians(rotation)
     # The ray's direction in the text's frame: the screen direction turned back by the label's rotation.
     direction = (math.cos(theta - turn), math.sin(theta - turn))
@@ -1142,31 +1779,66 @@ def _label_at(
     )
 
 
-def _curved_label(
-    label: Callable[..., CircularAnnotationLabel],
+class _CurvedShape(NamedTuple):
+    """A curved label's letters as they stand on either half of the circle (``_curved_shape``), wherever along it:
+    the text shown (cut to fit its circle or whole), its ink along the baseline from its anchor (left, right), how
+    near the centre and how far from it its letters come, its baseline radius, and how far each way its standing
+    glyphs turn (``GlyphsAlongCircle.half_turn``; None where no glyph is known)."""
+
+    shown: tuple[TextRun, ...]
+    left: float
+    right: float
+    near: float
+    far: float
+    radius: float
+    ink_turn: float | None
+
+
+_ShapeKey: TypeAlias = tuple[tuple[TextRun, ...], float, float, bool, bool, tuple[RadialBand, ...]]
+
+
+class _LabelFont(NamedTuple):
+    """How a label's letters are measured (``_label_at``): their font family, size and orientation; and, for a curved
+    label, each shape they take (``_curved_shape``), measured once for each text, mark edge, gap, side, half of the
+    circle and rings it is measured for: curved letters take one shape wherever they stand along the circle on one
+    half of it, so a label tried at many places is measured once for each half (one per label, not per module: a
+    custom font may take a family's name between renders)."""
+
+    family: str
+    size: float
+    orientation: str
+    shapes: dict[_ShapeKey, _CurvedShape]
+
+
+def _label_font(family: str, size: float, orientation: str) -> _LabelFont:
+    """A label's font (``_LabelFont``), with no shape measured yet."""
+
+    return _LabelFont(family, size, orientation, {})
+
+
+def _curved_shape(
     runs: tuple[TextRun, ...],
-    angle: float,
     ink: LabelInk,
     glyphs: Callable[[tuple[TextRun, ...]], GlyphOutlines],
     clear: Callable[[Callable[[float], tuple[float, float]], Callable[[float], float]], tuple[float, tuple[float, float]]],
     *,
+    flipped: bool,
     outward: bool,
     font_size: float,
-) -> CircularAnnotationLabel:
-    """A label drawn along the circle through its anchor at ``angle``, upright (OV-1210).
+) -> _CurvedShape:
+    """The shape of a label drawn along the circle, upright (OV-1210), on the half of the circle where it reads
+    anticlockwise with its tops toward the centre (``flipped``) or on the other (``_CurvedShape``).
 
     The text keeps one em clear of each end of a path just short of a whole
     circle, measured on the circle its letters come nearest the centre on, and
     no two of its letters' ink overlap where they stand (``glyphs``, one by
     one); a text that does not is cut: it keeps its start and ends with an
-    ellipsis, centred on the label like a whole one, and the label is ``cut``.
+    ellipsis, centred on the label like a whole one.
     """
 
-    # Text in the lower half reads anticlockwise with its tops toward the centre; elsewhere its tops face out.
-    flipped = 0.0 < angle % 360.0 < 180.0
-    glyphs = _once_per_text(glyphs)
+    glyphs = _once_each(glyphs)
 
-    @_once_per_text
+    @_once_each
     def placed(shown: tuple[TextRun, ...]) -> tuple[float, float, float, float, float]:
         """The ink of ``shown`` along its baseline (left, right), how near the centre and how far from it its
         letters come, and its baseline radius, cleared of its mark (and rings): measured once for each text tried."""
@@ -1193,7 +1865,7 @@ def _curved_label(
         radius, (near, far) = clear(extent, radius_for)
         return left, right, near, far, radius
 
-    @_once_per_text
+    @_once_each
     def standing(shown: tuple[TextRun, ...]) -> GlyphsAlongCircle:
         """The glyphs of ``shown`` standing along their baseline circle (``placed``)."""
 
@@ -1208,13 +1880,27 @@ def _curved_label(
         return max(-left, right) <= math.radians(_MAX_HALF_PATH_DEG) * near - font_size and not standing(shown).meet()
 
     shown = runs if fits(runs) else _cut_to(runs, fits)
-    left, right, near, far, radius = placed(shown)
+    return _CurvedShape(shown, *placed(shown), standing(shown).half_turn())
+
+
+def _curved_label(
+    label: Callable[..., CircularAnnotationLabel],
+    runs: tuple[TextRun, ...],
+    angle: float,
+    shape: _CurvedShape,
+    *,
+    flipped: bool,
+    font_size: float,
+) -> CircularAnnotationLabel:
+    """A label drawn along the circle through its anchor at ``angle`` in its ``shape`` there (``_curved_shape``); the
+    label is ``cut`` where the shape shows less than ``runs``."""
+
+    shown, left, right, near, far, radius, ink_turn = shape
     # The letters' shape turns as far each way as their ink box along the baseline; nearer the centre than the
     # baseline it turns as far as their ink does where that is further: a glyph does not bend to the circle, so there
     # it spans a wider turn than its arc on the baseline (OV-2851). Where no glyph is known, the ink box is measured
     # at the circle the letters come nearest the centre on.
     half_turn = 0.5 * (right - left) / radius
-    ink_turn = standing(shown).half_turn()
     inner_turn = 0.5 * (right - left) / near if ink_turn is None else ink_turn
     # Along the reading direction an offset is an arc length on the baseline; anticlockwise when flipped.
     sign = -1.0 if flipped else 1.0
@@ -1278,8 +1964,9 @@ def _cut_to(runs: tuple[TextRun, ...], fits: Callable[[tuple[TextRun, ...]], boo
 
 class CircularLabelRoom(NamedTuple):
     """What a slot's labels take at a band (``circular_annotation_label_room``): how far they reach beyond it on their
-    side (``px``), and whether the band leaves out, for want of a letter, a label the track draws where its lanes were
-    packed (``drops_labels``; OV-2848): the slot may not stand there, or moving it would free room by losing labels."""
+    side (``px``; negative when they end inside it, ``-inf`` when none is drawn), and whether the band leaves out, for
+    want of a letter, a label the track draws where its lanes were packed (``drops_labels``; OV-2848): the slot may not
+    stand there, or moving it would free room by losing labels."""
 
     px: float
     drops_labels: bool
@@ -1298,7 +1985,9 @@ def circular_annotation_label_room(
     covers_slots: bool = False,
 ) -> CircularLabelRoom:
     """How far the record's labels reach beyond the slot's ``band`` on their side (outward, or inward on an
-    ``inside`` slot), ``label_offset`` beyond the letters included, so the next ring keeps that gap (OV-1192);
+    ``inside`` slot), ``label_offset`` beyond the letters included, so the next ring keeps that gap (OV-1192):
+    negative when they stay inside the band, ``-inf`` when none is drawn. A slot reserves at least the band it draws
+    (OV-4107); a span overlay's holder reserves up to the letters even inside the span's own band (OV-4109);
     for a span overlay, ``band`` is the stretched span band and ``covers_slots`` is set. Also whether the band leaves
     out a label the track draws (``ResolvedAnnotationTrack.draws_label``) because no letter of it fits its circle
     there (``CircularLabelRoom.drops_labels``).
@@ -1319,7 +2008,7 @@ def circular_annotation_label_room(
         covers_slots=covers_slots,
     )
     return CircularLabelRoom(
-        max((_reach(label, band.inner_px, band.outer_px, outward) for label in labels.drawn), default=0.0),
+        _labels_reach(labels.drawn, band.inner_px, band.outer_px, outward),
         any((record_index, label.annotation_id) not in track.without_letters for label in labels.without_letters),
     )
 
@@ -1408,10 +2097,12 @@ def _mark_ink(
     ring: AnnotationRing,
     params: AnnotationTrackParams,
     fills: bool = True,
+    area: bool = False,
 ) -> list[CircularInk]:
     """What ``circular_annotation_track_content`` paints for one placement's mark: its band or highlight (its area
     when filled and ``fills`` or when hatched, whose hatch is drawn lines, else its outline), or its line with its end
-    caps."""
+    caps. With ``area``, an outlined band or highlight gives the whole area its outline holds, as labels keep off it
+    (``_track_marks``)."""
 
     annotation = placement.annotation
     inks: list[CircularInk] = []
@@ -1425,13 +2116,16 @@ def _mark_ink(
             start_turn, end_turn = _turn(start, record_length), _turn(end, record_length)
             ends = _piece_ends(start, end, part)
             if annotation.mark in {"band", "highlight"}:
-                if (fills or style.hatch is not None) and _band_fill(annotation.mark, style) != "none":
+                filled = (fills or style.hatch is not None) and _band_fill(annotation.mark, style) != "none"
+                if filled or (area and pad > 0):
                     inks.append(CircularInkRing(RadialBand(lane_inner - pad, lane_outer + pad), start_turn, end_turn))
                 elif pad > 0:
                     inks.extend(
                         CircularInkRing(RadialBand(edge - pad, edge + pad), start_turn, end_turn)
                         for edge in (lane_inner, lane_outer)
                     )
+                # The stroke of a drawn end reaches half the stroke past it, filled or not.
+                if pad > 0:
                     inks.extend(
                         CircularInkPolygon.segment(
                             _point(position, record_length, lane_inner),
@@ -1676,6 +2370,7 @@ __all__ = [
     "CircularAnnotationLabels",
     "CircularLabelArc",
     "CircularLabelObstacles",
+    "RegionLabelOtherPlace",
     "RegionLabelPlace",
     "CircularObstacleLabel",
     "CircularLabelRoom",

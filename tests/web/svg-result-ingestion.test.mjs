@@ -10,6 +10,8 @@ import {
 } from '../../gbdraw/web/js/app/feature-editor/label-actions.js';
 import { buildMatchPopupPayload } from '../../gbdraw/web/js/services/pairwise-match-popup.js';
 import { normalizeGenerationResponse, selectHeldRenderState } from '../../gbdraw/web/js/services/diagram-generation.js';
+// The rows revision Python names a drawn reply's rows by (`rule_rows_revision`).
+const ROWS_REVISION = 'a'.repeat(64);
 import { SEGMENTS } from '../../gbdraw/web/js/services/current-worker-result-source.js';
 import {
   FEATURE_CATALOG_SCHEMA,
@@ -38,13 +40,15 @@ import {
   reconcileMountedResult
 } from '../../gbdraw/web/js/services/svg-result-ingestion.js';
 import { PAINT_SLICE } from '../../gbdraw/web/js/services/drawing/paint.js';
+import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
 import { sessionSourceFactsOf } from '../../gbdraw/web/js/services/session-drawings-upgrade.js';
 import { LEGEND_ORDER_RECORD, stripResultBaseAttributes } from '../../gbdraw/web/js/services/result-paint-bases.js';
 import {
   getLegendEntrySwatch as legendSwatch, legendEntryAnchor, legendRowKeys, legendRowTakesPlace, legendStrokeRowKey, pythonLegendRows,
   shownPythonLegendRow
 } from '../../gbdraw/web/js/services/legend-svg.js';
-import { recordRuleMatches, ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
+import { ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
+import { recordColorMatches, recordDeclinedColorRules, requestWithoutResources } from './helpers/rule-matches.mjs';
 import { displayedFeatureAddressing, featureOverrideKey } from '../../gbdraw/web/js/services/feature-override-identity.js';
 // The root's reader without a displayed Result or its inventory: a row shows the color it holds.
 const NO_DISPLAYED_RESULT = { svgContent: { value: null }, originalLegendOrder: { value: [] }, originalLegendColors: { value: {} } };
@@ -55,6 +59,9 @@ globalThis.window = { Vue: {
   computed: (getter) => ({ get value() { return getter(); } }), nextTick: async () => {}
 } };
 const { savedResultEdits } = await import('../../gbdraw/web/js/services/config.js');
+// A saved Result that draws no feature, in no type color: its rule rows are keyed as written.
+// One Result that draws no feature (`SavedDrawnResults`).
+const NONE_DRAWN = Object.freeze({ renderedFeaturesByResult: [[]], palette: {} });
 
 class FakeElement {
   constructor(tagName, attributes = {}, children = []) {
@@ -240,7 +247,8 @@ const currentFixture = (content = '<svg><path id="f0001"/></svg>') => {
   const response = normalizeGenerationResponse({
     results: [{ name: 'diagram.svg', content }],
     metadata: {},
-    featureCatalog
+    featureCatalog,
+    ruleRowsRevision: ROWS_REVISION
   });
   const admission = admitFeatureCatalog(featureCatalog, response.results, {
     adopt: true,
@@ -349,7 +357,7 @@ const joinedDocument = (children, starts = []) => `${DOCUMENT_HEAD}<defs><clipPa
   children.map((text, index) => `${starts[index] ?? `<g id="g${index}">`}${text}</g>`).join('')}</svg>`;
 const admitDocument = (reply, held, fakeSanitizer, mutationPlan = createEmptySvgMutationPlan(1)) => {
   const featureCatalog = catalog();
-  const response = normalizeGenerationResponse({ results: [reply], metadata: {}, featureCatalog }, held);
+  const response = normalizeGenerationResponse({ results: [reply], metadata: {}, featureCatalog, ruleRowsRevision: ROWS_REVISION }, held);
   const catalogAdmission = admitFeatureCatalog(featureCatalog, response.results, { adopt: true, mode: 'linear' });
   return captureMetrics(() => admitCurrentGeneratedResults(response, {
     catalogAdmission, mutationPlan, sanitizer: fakeSanitizer, parser: FakeDomParser, selectedFeatureTypes: null
@@ -400,6 +408,166 @@ test('current-worker EMPTY admission of a document reply sanitizes each new piec
   assert.deepEqual(JSON.parse(JSON.stringify(committed)), { name: 'diagram.svg', content: committed.content });
 });
 
+// OV-3737: a committed Result holds its text once. Its segments are slices of
+// its content, not a second copy of the same characters: the heap a Result
+// keeps after admission is about its text's length, not twice it. After an R1
+// write (the mounted root's text written into the Result, as the preview
+// runtime's writeResultContent does) the mounted Result holds the written text
+// and, once more, the text it was admitted with: the preview shows that markup
+// until its next render, and the segments a later Generate reuses are slices
+// of it, so they add nothing. The app's release unmounts the entry it mounted
+// (releaseActiveResult unmounts its runtime's Result), whose text is still the
+// admitted one, so the runtime keeps that text after the unmount too, until
+// the written Result is mounted again; the checks below measure that and the
+// states after it.
+test('a committed document Result holds its text once, not again in its segments, also after an R1 write', async () => {
+  const { setFlagsFromString } = await import('node:v8');
+  const { runInNewContext } = await import('node:vm');
+  setFlagsFromString('--expose-gc');
+  const collectGarbage = runInNewContext('gc');
+  // Three groups of 4 MiB of ASCII each: one byte per character in the heap.
+  const children = ['a', 'b', 'c'].map((letter) => `<text>${letter.repeat(4 * 1024 * 1024)}</text>`);
+  const textLength = joinedDocument(children).length;
+  // The text the R1 write puts in, a flat string made before the first reading.
+  const written = [joinedDocument(children), '<!-- edited -->'].join('');
+  const settledHeap = () => {
+    // The engine keeps the subject of the last RegExp match (the admitted
+    // text, after the admission's checks); a match on a short string lets it go.
+    /reset/.exec('reset');
+    collectGarbage();
+    collectGarbage();
+    return process.memoryUsage().heapUsed;
+  };
+  const before = settledHeap();
+  let entry = admitDocument(documentReply(children), undefined, { sanitize: (value) => value }).value[0];
+  const afterAdmission = settledHeap() - before;
+  assert.equal(entry.content.length, textLength);
+  assert.equal(entry[SEGMENTS].size, 3);
+  assert.ok(afterAdmission < 1.2 * textLength, `a Result of ${textLength} characters holds ${afterAdmission} bytes`);
+
+  const mounted = entry;
+  assert.equal(markCommittedSvgResultMounted(mounted), true);
+  entry = { ...entry, content: written };
+  const afterWrite = settledHeap() - before;
+  assert.equal(getCommittedSvgContent(entry).length, textLength, 'the preview keeps the markup it shows');
+  assert.equal(entry[SEGMENTS].size, 3);
+  assert.ok(afterWrite < 1.2 * textLength, `mounted, besides the written text, the Result holds ${afterWrite} bytes`);
+
+  assert.equal(markCommittedSvgResultUnmounted(mounted), true);
+  const afterUnmount = settledHeap() - before;
+  assert.equal(getCommittedSvgContent(entry), written);
+  assert.ok(afterUnmount < 1.2 * textLength, `unmounted, besides the written text, the Result holds ${afterUnmount} bytes`);
+});
+
+// The heap a Result's admitted text keeps once nothing but its segments holds
+// it, read in a single-threaded process (helpers/single-threaded-check.mjs).
+// Two documents: three groups of 4 MiB of ASCII (one byte per character in the
+// heap), all segments; and the same with a raw <defs> piece of 4 MiB, which no
+// segment holds (the segments are 0.75 of the text). Each step runs in a
+// function of its own on one holder, so no temporary of a test frame keeps a
+// text alive. A reading is the memory held besides the inputs and the written
+// text, as a multiple of the text: the heap and the external strings (Node
+// keeps a string decoded from bytes outside the heap); dev's form, whose segments were copies of
+// their own, held the segments there. The bound is the segments plus 0.1 of
+// the text: above the engine's own share (under 0.01 here) and below the 0.25
+// that slices of the whole text add on the second document.
+const RAW_DEFS_LENGTH = 4 * 1024 * 1024;
+const HELD_TEXT_MARGIN = 0.1;
+const mutatingPlan = () => ({
+  kind: 'MUTATING',
+  operationsByResult: [{ ...createEmptySvgMutationPlan(1).operationsByResult[0], callerTransforms: [() => true] }]
+});
+// The app's order of calls (app/preview-runtime.js): the preview mounts the
+// shown entry; an R1 write replaces the entry while History keeps the one
+// before it; the release unmounts the entry it mounted.
+const HELD_TEXT_STEPS = {
+  admit: (h) => { h.shown = admitDocument(h.reply(), undefined, { sanitize: (value) => value }).value[0]; },
+  admitMutated: (h) => {
+    h.shown = admitDocument(h.reply(), undefined, { sanitize: (value) => value }, mutatingPlan()).value[0];
+  },
+  mount: (h) => { h.mounted = h.shown; markCommittedSvgResultMounted(h.mounted); },
+  write: (h) => { h.history = h.shown; h.shown = { ...h.shown, content: h.written }; },
+  unmount: (h) => { markCommittedSvgResultUnmounted(h.mounted); h.mounted = null; },
+  releaseHistory: (h) => { h.history = null; },
+  duplicate: (h) => { [h.copy] = admitResultCopies([h.shown]); },
+  releaseSource: (h) => { h.shown = null; h.history = null; },
+  mountCopy: (h) => { h.mounted = h.copy; markCommittedSvgResultMounted(h.mounted); }
+};
+const heldTextReadings = async (rawLength, steps) => {
+  const h = { shown: null, mounted: null, history: null, copy: null, segments: 0 };
+  ((holder) => {
+    const children = ['a', 'b', 'c'].map((letter) => `<text>${letter.repeat(4 * 1024 * 1024)}</text>`);
+    const rawText = rawLength ? `<defs><style>${'x'.repeat(rawLength)}</style></defs>` : '<defs><clipPath id="c"/></defs>';
+    holder.reply = () => {
+      const reply = documentReply(children);
+      reply.document.pieces[0] = { kind: 'raw', text: rawText };
+      return reply;
+    };
+    // The engine makes a joined string flat at its first read: a first reply
+    // does that to the children texts before the readings.
+    holder.reply();
+    holder.written = [joinedDocument(children), rawText, '<!-- edited -->'].join('');
+  })(h);
+  const settledHeap = () => {
+    /reset/.exec('reset');
+    globalThis.gc();
+    globalThis.gc();
+    const { heapUsed, external } = process.memoryUsage();
+    return heapUsed + external;
+  };
+  await new Promise((resolve) => { setImmediate(resolve); });
+  const before = settledHeap();
+  const readings = [];
+  for (const step of steps) {
+    HELD_TEXT_STEPS[step](h);
+    if (step.startsWith('admit')) {
+      h.segments = [...h.shown[SEGMENTS].values()].reduce((sum, segment) => sum + segment.sanitized.length, 0) / h.written.length;
+    }
+    readings.push({ step, held: (settledHeap() - before) / h.written.length });
+  }
+  return { segments: h.segments, readings };
+};
+const heldTextCheck = (name, check) => test(name, async () => {
+  if (isSingleThreadedCheck(name)) {
+    await check();
+    return;
+  }
+  const child = runSingleThreadedCheck(import.meta.url, name, [
+    '--test-reporter=tap', `--test-name-pattern=^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`
+  ]);
+  assert.equal(child.status, 0, child.output);
+  assert.match(child.output, /^# pass 1$/m, child.output);
+});
+
+// A Generate whose plan applies editor operations commits the serialized root;
+// nothing else holds the sanitized text, so its segments are texts of their own.
+heldTextCheck('a Generate that applies editor operations holds its segments, not the sanitized text besides them', async () => {
+  for (const rawLength of [0, RAW_DEFS_LENGTH]) {
+    const { segments, readings } = await heldTextReadings(rawLength, ['admitMutated', 'mount', 'unmount']);
+    for (const { step, held } of readings) {
+      assert.ok(held < segments + HELD_TEXT_MARGIN, `raw ${rawLength}, after ${step}: ${held.toFixed(3)} of the text held, segments ${segments.toFixed(3)}`);
+    }
+  }
+});
+
+// After a write, once the written Result is mounted again (a Result switch away
+// and back) or a Duplicate of it outlives its source, and History has let go
+// of the step before the write, the admitted text has no holder but the segments.
+heldTextCheck('a written Result mounted again or duplicated keeps no more of its admitted text than its segments', async () => {
+  const scenarios = [
+    ['admit', 'mount', 'write', 'unmount', 'releaseHistory', 'mount', 'unmount'],
+    ['admit', 'mount', 'write', 'unmount', 'mount', 'releaseHistory', 'unmount'],
+    ['admit', 'mount', 'write', 'unmount', 'duplicate', 'releaseSource', 'mountCopy']
+  ];
+  for (const rawLength of [0, RAW_DEFS_LENGTH]) {
+    for (const steps of scenarios) {
+      const { segments, readings } = await heldTextReadings(rawLength, steps);
+      const { held } = readings.at(-1);
+      assert.ok(held < segments + HELD_TEXT_MARGIN, `raw ${rawLength}, ${steps.join(' ')}: ${held.toFixed(3)} of the text held, segments ${segments.toFixed(3)}`);
+    }
+  }
+});
+
 test('a warm Generate sanitizes only the children texts the page does not hold', () => {
   const calls = { calls: 0 };
   const fake = sanitizer(calls);
@@ -418,8 +586,12 @@ test('a warm Generate sanitizes only the children texts the page does not hold',
   assert.equal(metricTotal(metrics, 'svgSanitizedPieceCount'), 1);
   assert.equal(metricTotal(metrics, 'svgMemoHitCount'), 1);
   assert.equal(warm.content, fake.sanitize(joinedDocument(retitled)));
-  // The unchanged segment is the same object in both Results; the old title's is gone.
-  assert.equal(warm[SEGMENTS].get(revisionOf(COLD_CHILDREN[0])), cold[SEGMENTS].get(revisionOf(COLD_CHILDREN[0])));
+  // The unchanged segment keeps its sanitized text (it was not sanitized again)
+  // and is the warm Result's own slice, so it keeps nothing of the cold Result
+  // alive (OV-3737); the old title's is gone.
+  const unchanged = warm[SEGMENTS].get(revisionOf(COLD_CHILDREN[0]));
+  assert.equal(unchanged.sanitized, cold[SEGMENTS].get(revisionOf(COLD_CHILDREN[0])).sanitized);
+  assert.notEqual(unchanged, cold[SEGMENTS].get(revisionOf(COLD_CHILDREN[0])));
   assert.deepEqual([...warm[SEGMENTS].keys()], retitled.map(revisionOf));
 
   // A start-tag-only edit (a moved group) holds every children text.
@@ -446,6 +618,23 @@ test('a mutated document Result keeps the segments of what Python wrote', () => 
   );
   assert.equal(committed.content.startsWith('<svg'), true);
   assert.equal(committed[SEGMENTS].get(revisionOf(COLD_CHILDREN[1])).sanitized, '<text>title µ</text>');
+});
+
+// The segments of a mutated Result are texts of their own, decoded from their
+// bytes: each is the sanitized text it was, a leading U+FEFF and characters
+// outside the BMP included.
+test('a mutated document Result keeps each segment text as the sanitizer gave it', () => {
+  const children = [...COLD_CHILDREN, '<text>𝔤 é 😀</text>'];
+  // Each segment text the sanitizer gives starts with U+FEFF.
+  const marked = { sanitize: (value) => sanitizer({ calls: 0 }).sanitize(value).replace(/<(path|text)\b/g, '\uFEFF<$1') };
+  const { value: [sliced] } = admitDocument(documentReply(children), undefined, marked);
+  const { value: [owned] } = admitDocument(documentReply(children), undefined, marked, mutatingPlan());
+  assert.notEqual(owned.content, sliced.content);
+  assert.deepEqual(
+    [...owned[SEGMENTS].values()].map((segment) => segment.sanitized),
+    children.map((child) => marked.sanitize(child))
+  );
+  assert.deepEqual([...owned[SEGMENTS].values()], [...sliced[SEGMENTS].values()]);
 });
 
 test('a document reply that does not match the held snapshot or its wrapper fails at result admission', () => {
@@ -859,7 +1048,7 @@ test('the Legend owner shows a row by its drawn name and reads which typed names
   const owner = createLegendEntryActions({
     state: {
       results: { value: [] }, svgContainer: { value: { querySelector: () => mounted } },
-      displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] },
+      displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] }, ruleMatchingPending: { value: false },
       originalLegendOrder: { value: [] }, originalLegendColors: { value: {} },
       activeDrawing: () => ({ manualSpecificRules: ['#112233', '#445566'].map((color) => ({ feat: 'CDS', qual: 'gene', val: color, color, cap: 'Shared' })) })
     },
@@ -897,7 +1086,7 @@ test('the Legend owner finds the row a typed name names, by its key', async () =
   const owner = createLegendEntryActions({
     state: {
       results: { value: [] }, svgContainer: { value: { querySelector: () => mounted } },
-      displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] },
+      displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] }, ruleMatchingPending: { value: false },
       originalLegendOrder: { value: [] }, originalLegendColors: { value: {} },
       activeDrawing: () => ({ manualSpecificRules: [], legendEntries, deletedLegendEntries: { value: [] }, legendColorOverrides: {} })
     },
@@ -1034,6 +1223,112 @@ test('a mounted Result shown again after its edits were removed returns to what 
   assert.match(serializeNode(mounted), /data-gbdraw-base-stroke="" stroke="#223344"/);
   reconcileMountedResult(mounted, createEmptySvgMutationPlan(1).operationsByResult[0]);
   assert.equal(serializeNode(mounted), python);
+});
+
+// OV-3951: an attribute set back to Python's value keeps no record, so a Result
+// whose color changed and changed back is the Result Python drew, byte for byte.
+test('a Legend color changed and changed back leaves the Result as Python drew it', () => {
+  const { admission } = currentFixture();
+  const mounted = buildSvgRoot();
+  const python = serializeNode(mounted);
+  /** @param {string} color */
+  const legendColor = (color) => compileDirectEditorMutationPlan({
+    catalogAdmission: admission,
+    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color }],
+    legendColorOverrides: { CDS: color },
+    originalLegendOrder: ['CDS']
+  }).operationsByResult[0];
+  reconcileMountedResult(mounted, legendColor('#334455'));
+  assert.match(serializeNode(mounted), /<path fill="#334455" data-gbdraw-base-fill="#aaaaaa"><\/path>/);
+  reconcileMountedResult(mounted, legendColor('#aaaaaa'));
+  assert.equal(serializeNode(mounted), python);
+});
+
+// OV-4038: a paint Python drew as a CSS color function or with an opaque alpha
+// (Default colors keep them as written) and set back through the color picker,
+// which gives #rrggbb, keeps no record and gets Python's spelling back.
+test('a Legend color Python drew as rgb(), hsl() or #RRGGBBAA, changed and set back by the picker, leaves the Result as Python drew it', () => {
+  const { admission } = currentFixture();
+  for (const drawn of ['rgb(128, 128, 128)', 'hsl(0 0% 50%)', '#808080ff']) {
+    const mounted = buildSvgRoot();
+    mounted.querySelector('g[data-legend-key]').children[0].setAttribute('fill', drawn);
+    const python = serializeNode(mounted);
+    /** @param {string} color */
+    const legendColor = (color) => compileDirectEditorMutationPlan({
+      catalogAdmission: admission,
+      legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color }],
+      legendColorOverrides: { CDS: color },
+      originalLegendOrder: ['CDS']
+    }).operationsByResult[0];
+    reconcileMountedResult(mounted, legendColor('#ff0000'));
+    assert.ok(serializeNode(mounted).includes(`<path fill="#ff0000" data-gbdraw-base-fill="${drawn}"></path>`), drawn);
+    reconcileMountedResult(mounted, legendColor('#808080'));
+    assert.equal(serializeNode(mounted), python, drawn);
+  }
+});
+
+// OV-4038: a paint Python drew in a spelling CSS does not read (Default colors
+// keep it as written) draws no color, so #808080 set through the picker is a
+// change from it: the record of Python's value stays.
+test('a Legend color Python drew as rgb() that CSS does not read, changed and set to the color its numbers name, keeps its record', () => {
+  const { admission } = currentFixture();
+  const mounted = buildSvgRoot();
+  mounted.querySelector('g[data-legend-key]').children[0].setAttribute('fill', 'rgb(50%, 128, 128)');
+  /** @param {string} color */
+  const legendColor = (color) => compileDirectEditorMutationPlan({
+    catalogAdmission: admission,
+    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color }],
+    legendColorOverrides: { CDS: color },
+    originalLegendOrder: ['CDS']
+  }).operationsByResult[0];
+  reconcileMountedResult(mounted, legendColor('#ff0000'));
+  reconcileMountedResult(mounted, legendColor('#808080'));
+  assert.ok(serializeNode(mounted).includes('<path fill="#808080" data-gbdraw-base-fill="rgb(50%, 128, 128)"></path>'));
+});
+
+// OV-3951: a stroke color set back to Python's color in another spelling (a
+// hex for its name) keeps no record and gets Python's spelling back, so the
+// Result is the one Python drew.
+test('a stroke set back to Python\'s color in another spelling leaves the Result as Python drew it', () => {
+  const { admission } = currentFixture();
+  const mounted = buildSvgRoot();
+  const part = mounted.querySelector('[data-gbdraw-feature-id]');
+  part.setAttribute('stroke', 'gray');
+  part.setAttribute('stroke-width', '2');
+  const python = serializeNode(mounted);
+  /** @param {string} strokeColor @param {number} strokeWidth */
+  const stroke = (strokeColor, strokeWidth) => compileDirectEditorMutationPlan({
+    catalogAdmission: admission,
+    featureStrokeOverrides: { [biologicalFeatureKey('record-a', 'feature-a')]: { strokeColor, strokeWidth } }
+  }).operationsByResult[0];
+  // The color Python drew, spelled as the picker spells it: no change.
+  reconcileMountedResult(mounted, stroke('#808080', 2));
+  assert.equal(serializeNode(mounted), python);
+  reconcileMountedResult(mounted, stroke('#123456', 3));
+  assert.match(serializeNode(mounted), /stroke="#123456" stroke-width="3" data-gbdraw-base-stroke="gray" data-gbdraw-base-stroke-width="2"/);
+  reconcileMountedResult(mounted, stroke('#808080', 2));
+  assert.equal(serializeNode(mounted), python);
+});
+
+// A stroke width keeps the spelling of the edit that set it. Python draws its
+// block stroke width as "2.0"; the executor writes the edit's "2" over it, live
+// and at Generate, and keeps it through every later reconcile.
+test('a stroke width edit keeps its own spelling over the one Python drew for it', () => {
+  const { admission } = currentFixture();
+  const mounted = buildSvgRoot();
+  const part = mounted.querySelector('[data-gbdraw-feature-id]');
+  part.setAttribute('stroke', '#e63946');
+  part.setAttribute('stroke-width', '2.0');
+  const edit = compileDirectEditorMutationPlan({
+    catalogAdmission: admission,
+    featureStrokeOverrides: { [biologicalFeatureKey('record-a', 'feature-a')]: { strokeColor: '#e63946', strokeWidth: 2 } }
+  }).operationsByResult[0];
+  const shown = /stroke="#e63946" stroke-width="2" data-gbdraw-base-stroke-width="2.0"/;
+  reconcileMountedResult(mounted, edit);
+  assert.match(serializeNode(mounted), shown);
+  const once = serializeNode(mounted);
+  reconcileMountedResult(mounted, edit);
+  assert.equal(serializeNode(mounted), once);
 });
 
 test('a reconcile returns only the listed paint domains to Python and applies every operation', () => {
@@ -1226,6 +1521,7 @@ const legendRowsFixture = ({ contents, legendRows, withFacts = true, rename = fa
   const response = normalizeGenerationResponse({
     results: contents.map((content, index) => ({ name: names[index], content })),
     featureCatalog,
+    ruleRowsRevision: ROWS_REVISION,
     metadata: {
       ...(withFacts ? {
         legendRows: legendRows.map(({ drawn = [], suppressed = [] }, index) => ({
@@ -1509,7 +1805,7 @@ const loadSavedResults = (session, {
   featureCatalog = session.editorState.featureCatalog, patch = () => {}
 } = {}) => {
   const admission = admitFeatureCatalog(featureCatalog, results, { adopt: true, mode });
-  const plan = createSavedResultPlan(results, admission, savedResultEdits(session, mode, session.editorState, session.version, sessionSourceFactsOf(session.version, false)));
+  const plan = createSavedResultPlan(results, admission, savedResultEdits(session, mode, session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN));
   return results.map((result, index) => {
     const svg = parseSvgText(result.content);
     patch(svg, index);
@@ -1540,7 +1836,7 @@ test('Load records Python\'s paint on a Session 44 Result saved without records'
   assert.equal(session.version, 44);
   const results = normalizeLogicalResults(session.results);
   const admission = admitFeatureCatalog(session.editorState.featureCatalog, results, { adopt: true, mode: 'circular' });
-  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false));
+  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN);
   const svg = parseSvgText(results[0].content);
   const paint = () => Object.fromEntries([
     ...svg.querySelectorAll('[data-gbdraw-feature-id]').filter((element) => element.getAttribute('data-gbdraw-feature-part') === 'block')
@@ -1639,10 +1935,10 @@ test('Load records Python\'s paint only on the Result of a Session older than 46
   const session = sessionFixture(FORCED_STROKES);
   const results = normalizeLogicalResults(session.results);
   const admission = admitFeatureCatalog(session.editorState.featureCatalog, results, { adopt: true, mode: 'circular' });
-  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false));
+  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN);
   assert.equal(edits.resultsRecordPythonPaint, false);
   assert.equal(createSavedResultPlan(results, admission, edits).kind, 'MUTATING');
-  const edits46 = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(46, false));
+  const edits46 = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(46, false), NONE_DRAWN);
   // The Result also holds the label binder's marks, which Load drops (OV-3848): one transform, not the records.
   assert.equal(createSavedResultPlan(results, admission, edits46).operationsByResult[0].callerTransforms.length, 1);
   const unmarked = results.map((result) => ({ ...result, content: String(result.content).replace(/ data-label-(?:editable|key)="[^"]*"/g, '') }));
@@ -1681,7 +1977,7 @@ test('Load names the color-rule rows of a Result an older build saved, by the lo
   const session = sessionFixture(RULE_CAPTIONS);
   const results = normalizeLogicalResults(session.results);
   const admission = admitFeatureCatalog(session.editorState.featureCatalog, results, { adopt: true, mode: 'circular' });
-  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), session.modes.circular.config.rules);
+  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN, session.modes.circular.config.rules);
   const svg = parseSvgText(results[0].content);
   const ruleRows = () => savedLegendRows(svg).filter(([key]) => key.startsWith('Complex'));
   const stroke = () => svg.querySelectorAll('g[data-legend-key]')
@@ -1706,6 +2002,24 @@ test('Load names the color-rule rows of a Result an older build saved, by the lo
   assert.deepEqual(createSavedResultPlan([{ ...results[0], content: '<svg/>' }], admission, edits), createEmptySvgMutationPlan(1));
 });
 
+// OV-3803: Load keys the loaded rules in the type colors of the drawing and
+// the types the Result draws, as Python keyed the saved rows: a rule of the
+// type color value of a caption also written in a literal color is the row
+// of its type's color.
+test('Load names a saved row of a rule of the type color value by its type\'s color (OV-3803)', () => {
+  const session = sessionFixture(RULE_CAPTIONS);
+  const results = normalizeLogicalResults(session.results);
+  const admission = admitFeatureCatalog(session.editorState.featureCatalog, results, { adopt: true, mode: 'circular' });
+  const saved = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN, session.modes.circular.config.rules);
+  const [cox1, cox2] = saved.rules;
+  const edits = { ...saved, rules: [{ ...cox1, color: 'palette' }, cox2], palette: { CDS: '#ffe700', default: '#d3d3d3' } };
+  const svg = parseSvgText(results[0].content);
+  const { callerTransforms } = createSavedResultPlan(results, admission, edits).operationsByResult[0];
+  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [true]);
+  assert.deepEqual(savedLegendRows(svg).filter(([key]) => key.startsWith('Complex IV')).map(([key, name]) => [key, name]),
+    [['Complex IV [#ffe700]', 'Complex IV'], ['Complex IV [#1f77b4]', 'Complex IV']]);
+});
+
 // The other allocated key: a rule named like a renderer row of another swatch
 // (`tRNA` in red beside the tRNA type row). A row this build named, a row a
 // rename shows under another key, and a row no loaded rule draws stay as saved.
@@ -1724,11 +2038,13 @@ test('Load names a saved rule row keyed for a renderer row of another swatch, an
   const edits = {
     featureColorOverrides: {}, featureStrokeOverrides: {}, legendEntries: [], legendColorOverrides: {}, legendStrokeOverrides: {},
     originalLegendColors: {}, originalLegendOrder: ['tRNA', 'tRNA [#ff0000]', 'rRNA [#ff0000]'], mode: 'circular', resultsRecordPythonPaint: true,
-    rules: [{ feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'tRNA' }]
+    rules: [{ feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'tRNA' }], palette: {}
   };
+  // A Result whose catalog renders no feature (the rows read no type color).
+  const admission = { renderedFeaturesByResult: [new Map()] };
   const name = (svg) => {
     const results = [{ name: 'figure.svg', content: serializeNode(svg) }];
-    const { callerTransforms } = createSavedResultPlan(results, null, edits).operationsByResult[0];
+    const { callerTransforms } = createSavedResultPlan(results, admission, edits).operationsByResult[0];
     return callerTransforms.map((transform) => transform(svg));
   };
   const older = savedFigure(legendRow('tRNA', 7), ruleRow('tRNA [#ff0000]', 31), ruleRow('rRNA [#ff0000]', 55));
@@ -1756,12 +2072,12 @@ test('Load names a saved rule row keyed for a renderer row of another swatch, an
 const ONE_COLOR_CAPTION = (session) => JSON.parse(JSON.stringify(session).split('Complex IV [#1f77b4]').join('Complex III'));
 test('Load moves a one-color rule row saved under its color ID, with its stored Legend edits, to the key of the read caption (F2)', () => {
   const full = sessionFixture(RULE_CAPTIONS);
-  assert.equal(savedResultEdits(full, 'circular', full.editorState, full.version, sessionSourceFactsOf(full.version, false), full.modes.circular.config.rules).legendRekeys.size, 0,
+  assert.equal(savedResultEdits(full, 'circular', full.editorState, full.version, sessionSourceFactsOf(full.version, false), NONE_DRAWN, full.modes.circular.config.rules).legendRekeys.size, 0,
     'a caption in two colors keeps its keys');
   const session = ONE_COLOR_CAPTION(full);
   const results = normalizeLogicalResults(session.results);
   const admission = admitFeatureCatalog(session.editorState.featureCatalog, results, { adopt: true, mode: 'circular' });
-  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), session.modes.circular.config.rules);
+  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN, session.modes.circular.config.rules);
   assert.deepEqual([...edits.legendRekeys], [['Complex IV [#ffe700]', 'Complex IV']]);
   assert.deepEqual(edits.rules.map((rule) => rule.cap), ['Complex IV', 'Complex III', 'Complex I']);
   assert.deepEqual(Object.keys(edits.legendStrokeOverrides), ['Complex IV'], 'the stroke moves to the new key');
@@ -1777,6 +2093,28 @@ test('Load moves a one-color rule row saved under its color ID, with its stored 
   const row = svg.querySelectorAll('g[data-legend-key]').find((each) => each.getAttribute('data-legend-key') === 'Complex IV');
   assert.equal(row.querySelector('path').getAttribute('stroke'), '#d62728', 'the saved stroke stays on its row');
   assert.equal(reconcileMountedResult(svg, createEmptySvgMutationPlan(1).operationsByResult[0]).legendChanged, false);
+});
+
+// Load re-keys the rule rows of a batch's saved Results in each Result alone, in what it renders
+// (`SavedDrawnResults`), as Python keys each Result: a rule for every type of the type color value draws
+// `Ribosomal [#54bcf8]` in a Result that draws rRNA and CDS, and `Ribosomal` in one that draws only CDS, so a caption
+// saved as `Ribosomal [#54bcf8]` re-keys a row of each Result, and the re-keys of every Result reach the Legend records.
+test('Load re-keys the saved rule rows of each Result of a batch in what that Result renders', async () => {
+  const { savedRuleRowRekeys } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
+  const session = sessionFixture(RULE_CAPTIONS);
+  const palette = { rRNA: '#71ee7d', CDS: '#54bcf8', default: '#d3d3d3' };
+  const rules = [
+    { feat: '*', qual: 'product', val: 'x', color: 'palette', cap: 'Ribosomal' },
+    { feat: 'CDS', qual: 'product', val: 'y', color: '#54bcf8', cap: 'Ribosomal [#54bcf8]' }
+  ];
+  const typesByResult = [['rRNA', 'CDS'], ['CDS']];
+  const rekeysOf = (types) => [...savedRuleRowRekeys({ rules, pythonRows: new Map(), originalLegendOrder: [], palette, features: types.map((type) => ({ type })) })];
+  const [twoTypes, oneType] = typesByResult.map(rekeysOf);
+  assert.deepEqual(twoTypes, [['Ribosomal [#54bcf8] (2)', 'Ribosomal [#54bcf8]']]);
+  assert.deepEqual(oneType, [['Ribosomal [#54bcf8]', 'Ribosomal']]);
+  const drawn = { renderedFeaturesByResult: typesByResult.map((types) => new Map(types.map((type, index) => [`f${index}`, { type }]))), palette };
+  const edits = savedResultEdits(session, 'circular', {}, session.version, sessionSourceFactsOf(session.version, false), drawn, rules);
+  assert.deepEqual([...edits.legendRekeys], [...twoTypes, ...oneType], 'the re-keys of each Result, the first Result first');
 });
 
 // OV-288 (R15-4): the stroked repeat_region row has a Legend color of its
@@ -1852,7 +2190,7 @@ test('Load records no stroke Python is not known to have drawn', () => {
 // Python's paint on it the same way.
 test('Load records Python\'s paint on a Session 44 Result', () => {
   const session = sessionFixture('two-mode-project.v44.gbdraw-session.json.gz');
-  const edits = savedResultEdits(session, 'linear', session.editorState, session.version, sessionSourceFactsOf(session.version, false));
+  const edits = savedResultEdits(session, 'linear', session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN);
   assert.deepEqual(Object.keys(edits.legendStrokeOverrides), ['tRNA_RENAMED']);
   assert.deepEqual(edits.legendColorOverrides, { CDS: '#112233' });
   assert.equal(Object.keys(edits.featureColorOverrides).length, 2);
@@ -1899,7 +2237,7 @@ test('live fills follow override > rule > palette > what Python drew', () => {
   assert.deepEqual(fills({ paletteColors: { CDS: '#00ff00' } }), ['#00ff00']);
   assert.deepEqual(fills({ paletteColors: { CDS: '#00ff00' }, manualSpecificRules: [rule] }), [null],
     'a feature whose rule match is not known keeps the fill the Result shows');
-  recordRuleMatches([previewFeature(admission)], [ruleKey(rule)], () => ({ matched: [0], priorities: [0], declined: [] }));
+  recordColorMatches(requestWithoutResources(), [previewFeature(admission)], [ruleKey(rule)], () => ({ matched: [0], priorities: [0] }));
   assert.deepEqual(fills({ paletteColors: { CDS: '#00ff00' }, manualSpecificRules: [rule] }), ['#ff0000']);
   assert.deepEqual(fills({
     paletteColors: { CDS: '#00ff00' }, manualSpecificRules: [rule],
@@ -1953,7 +2291,7 @@ test('a rule captioned with its type that colors a feature draws the type row', 
   const { admission } = currentFixture();
   const mounted = buildSvgRoot();
   const rule = { feat: 'CDS', qual: 'gene', val: 'y', cap: 'CDS', color: '#ff0000' };
-  recordRuleMatches([previewFeature(admission)], [ruleKey(rule)], () => ({ matched: [0], priorities: [0], declined: [] }));
+  recordColorMatches(requestWithoutResources(), [previewFeature(admission)], [ruleKey(rule)], () => ({ matched: [0], priorities: [0] }));
   reconcileMountedResult(mounted, previewPlan(admission, { manualSpecificRules: [rule] }), { domains: ['legendFills'] });
   assert.equal(swatchFill(mounted), '#ff0000');
   reconcileMountedResult(mounted, previewPlan(admission, { manualSpecificRules: [rule], domains: ['legendFills'] }), { domains: ['legendFills'] });
@@ -1996,7 +2334,7 @@ test('a feature fill reconcile keeps the shown palette paint while a rule match 
   reconcileMountedResult(mounted, previewPlan(admission, { paletteColors: { CDS: '#00ff00' } }), { domains: ['featureFills'] });
   assert.equal(featureFill(mounted), '#00ff00');
   const declined = { feat: 'CDS', qual: 'location', val: '1..9', cap: 'Declined', color: '#ff0000' };
-  recordRuleMatches([previewFeature(admission)], [ruleKey(declined)], () => ({ matched: [], priorities: [], declined: [0] }));
+  recordDeclinedColorRules(requestWithoutResources(), [previewFeature(admission)], [ruleKey(declined)]);
   reconcileMountedResult(mounted, previewPlan(admission, { paletteColors: { CDS: '#00ff00' }, manualSpecificRules: [declined] }), { domains: ['featureFills'] });
   assert.equal(featureFill(mounted), '#00ff00', 'the palette paint stays');
 });
@@ -2043,7 +2381,7 @@ test('each edit kind runs exactly the compile stages of its allowlist', () => {
   const { admission } = currentFixture();
   const feature = previewFeature(admission);
   const rule = { feat: 'CDS', qual: 'gene', val: 'x', cap: 'Rule row', color: '#ff0000' };
-  recordRuleMatches([feature], [ruleKey(rule)], () => ({ matched: [], priorities: [], declined: [] }));
+  recordColorMatches(requestWithoutResources(), [feature], [ruleKey(rule)], () => ({ matched: [], priorities: [] }));
   // A feature's rule match results are read through its raw object
   // (services/rule-matchers.js), so a read of this feature's results counts.
   let ruleReads = 0;
@@ -2133,7 +2471,7 @@ test('a Legend row stroke reaches the features in the row, whatever color the ro
     legendFills: [{ caption: 'CDS', color: '#7b2cbf' }],
     legendStrokes: [{
       caption: 'CDS', strokeColor: '#e63946', strokeWidth: null,
-      reach: { listedIds: [], namedIds: [], ownStrokeIds: [], featureRows: () => [['f0001', key]] }
+      reach: { listedIds: [], namedIds: [], ownStrokes: new Map(), featureRows: () => [['f0001', key]] }
     }]
   });
   reconcileMountedResult(mounted, operations({ key: 'CDS' }), { domains });
@@ -2202,7 +2540,9 @@ test('a Legend row stroke reaches in each Result of a batch the features of Pyth
 test('the Load normalizer records no fill Python is not known to have drawn', () => {
   const featureCatalog = catalog();
   featureCatalog.items[0].features[0].fillColor = '';
-  const response = normalizeGenerationResponse({ results: [{ name: 'diagram.svg', content: '<svg/>' }], metadata: {}, featureCatalog });
+  const response = normalizeGenerationResponse({
+    results: [{ name: 'diagram.svg', content: '<svg/>' }], metadata: {}, featureCatalog, ruleRowsRevision: ROWS_REVISION
+  });
   const admission = admitFeatureCatalog(featureCatalog, response.results, { mode: 'linear' });
   const svg = buildSvgRoot();
   svg.querySelector('[data-gbdraw-feature-id]').setAttribute('fill', '#112233');
@@ -2404,7 +2744,7 @@ test('a Legend swatch of fill none is still the row\'s swatch, and live fills af
   reconcileMountedResult(svg, legendOperations({
     legendStrokes: [{
       caption: 'CDS', strokeColor: '#e63946', strokeWidth: 2,
-      reach: { listedIds: [], namedIds: [], ownStrokeIds: [], featureRows: () => [] }
+      reach: { listedIds: [], namedIds: [], ownStrokes: new Map(), featureRows: () => [] }
     }]
   }), { domains });
   assert.equal(legendSwatch(cds()).getAttribute('stroke'), '#e63946', 'a live stroke after none reaches the swatch');
@@ -2600,11 +2940,11 @@ const geneRule = (val, cap, color) => ({ feat: 'CDS', qual: 'gene', val, color, 
 // Records each rule's match on the admitted features, as the rule preparation does.
 const recordGeneMatches = (admission, rules) => {
   const features = [...admission.renderedFeaturesByResult[0].values()];
-  recordRuleMatches(features, rules.map(ruleKey), (index) => {
+  recordColorMatches(requestWithoutResources(), features, rules.map(ruleKey), (index) => {
     const matched = rules.flatMap((rule, ruleIndex) => (
       rule.feat === features[index].type && new RegExp(rule.val).test(features[index].gene) ? [ruleIndex] : []
     ));
-    return { matched, priorities: matched.map(() => 0), declined: [] };
+    return { matched, priorities: matched.map(() => 0) };
   });
   return features;
 };
@@ -2629,7 +2969,7 @@ const strokeOwnRow = ({ figure, rows, rules, strokedRow }) => {
     livePreview: { domains, paletteColors: {}, drawnTracks: [], drawnContext: null, features }
   }).operationsByResult[0], { domains });
   const [admitted] = admitCurrentGeneratedResults(normalizeGenerationResponse({
-    results: figure.results, metadata: {}, featureCatalog: figure.catalog
+    results: figure.results, metadata: {}, featureCatalog: figure.catalog, ruleRowsRevision: ROWS_REVISION
   }), {
     catalogAdmission: admission,
     mutationPlan: compileDirectEditorMutationPlan({ catalogAdmission: admission, ...ownRowEdits(rows, rules, strokedRow) }),
@@ -2755,4 +3095,126 @@ test('a stroke on a rule row committed live reaches its features, and the popup 
   show({});
   assert.deepEqual(strokedIds(live), ['n1', 'n2'], 'without its own stroke, n1 shows the row\'s');
   assert.equal(legendStrokeRowKey(pythonLegendRows(live), 'Complex I'), 'Complex I', 'the popup reads the row the executor strokes by');
+});
+
+// D-62 (OV-4370): a feature's own stroke edit wins over its Legend row's
+// stroke field by field: the row gives each feature the fields its own edit
+// does not set. a1 sets only a width, a2 only a color, a3 both, a4 none; a5
+// is in no stroked row (Load reads Python's block stroke from it). The live
+// preview, Generate's admission and a Load of the saved Result agree, and Load
+// records Python's value of every field the Result shows edited.
+test('a feature\'s own stroke edit wins over its Legend row\'s field by field, live, at Generate and after Load', () => {
+  const figure = ownRowFigure('#54bcf8', ['CDS'], [
+    ['a1', 'CDS', 'g1'], ['a2', 'CDS', 'g2'], ['a3', 'CDS', 'g3'], ['a4', 'CDS', 'g4'], ['a5', 'rRNA', 'r1', '#7cecd5']
+  ]);
+  const admission = figure.admit();
+  const features = recordGeneMatches(admission, []);
+  const keyOf = (id) => featureOverrideKey(features.find((feature) => feature.svg_id === id));
+  const featureStrokeOverrides = {
+    [keyOf('a1')]: { strokeWidth: 4 },
+    [keyOf('a2')]: { strokeColor: '#2a9d8f' },
+    [keyOf('a3')]: { strokeColor: '#111111', strokeWidth: 5 }
+  };
+  const edits = {
+    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color: '#54bcf8' }], originalLegendOrder: ['CDS'],
+    legendStrokeOverrides: { CDS: { strokeColor: '#e63946', strokeWidth: 3 } }, featureStrokeOverrides
+  };
+  const domains = ['featureStrokes', 'legendStrokes'];
+  const strokes = (svg) => svg.querySelectorAll('[data-gbdraw-feature-id]')
+    .map((element) => [element.id, element.getAttribute('stroke'), Number(element.getAttribute('stroke-width'))]);
+  const expected = [['a1', '#e63946', 4], ['a2', '#2a9d8f', 3], ['a3', '#111111', 5], ['a4', '#e63946', 3], ['a5', 'gray', 0.5]];
+  const live = parseSvgText(figure.content);
+  const livePreview = { domains, paletteColors: {}, drawnTracks: [], drawnContext: null, features };
+  reconcileMountedResult(live, compileDirectEditorMutationPlan({ catalogAdmission: admission, ...edits, livePreview }).operationsByResult[0], { domains });
+  assert.deepEqual(strokes(live), expected, 'live');
+  const [admitted] = admitCurrentGeneratedResults(normalizeGenerationResponse({
+    results: figure.results, metadata: {}, featureCatalog: figure.catalog, ruleRowsRevision: ROWS_REVISION
+  }), {
+    catalogAdmission: admission,
+    mutationPlan: compileDirectEditorMutationPlan({ catalogAdmission: admission, ...edits }),
+    sanitizer: { sanitize: (value) => value },
+    parser: SVG_TEXT_PARSER
+  });
+  assert.deepEqual(strokes(parseSvgText(getCommittedSvgContent(admitted))), expected, 'Generate');
+  // A Load of the saved Result, then the edits removed: every field returns to Python's.
+  const saved = serializeNode(live).replace(/ data-gbdraw-base-[a-z-]+="[^"]*"/g, '');
+  const results = [{ name: 'diagram.svg', content: saved }];
+  const loaded = admitFeatureCatalog(figure.catalog, results, { adopt: true, mode: 'linear' });
+  const plan = createSavedResultPlan(results, loaded, {
+    featureColorOverrides: {}, featureStrokeOverrides, legendEntries: edits.legendEntries, legendColorOverrides: {},
+    legendStrokeOverrides: edits.legendStrokeOverrides, originalLegendColors: {}, originalLegendOrder: ['CDS'],
+    rules: [], mode: 'linear', resultsRecordPythonPaint: false
+  });
+  const svg = parseSvgText(saved);
+  plan.operationsByResult[0].callerTransforms.forEach((transform) => transform(svg));
+  assert.deepEqual(strokes(svg), expected, 'as saved');
+  reconcileMountedResult(svg, compileDirectEditorMutationPlan({
+    catalogAdmission: loaded, legendEntries: edits.legendEntries, originalLegendOrder: ['CDS'], livePreview
+  }).operationsByResult[0], { domains });
+  assert.deepEqual(strokes(svg), ['a1', 'a2', 'a3', 'a4', 'a5'].map((id) => [id, 'gray', 0.5]), 'Load recorded each shown field');
+});
+
+// Two Legend rows that both reach a feature (each lists it, as an older
+// Session's rows can) stroke it in the compile's order of styled rows, a row
+// with a Legend color first: each later row's field wins. The feature popup
+// shows the same (tests/web/feature-color-actions.test.mjs).
+test('two Legend rows that reach one feature stroke it in the compile\'s row order, field by field', () => {
+  const figure = ownRowFigure('#54bcf8', ['CDS', 'rRNA'], [['a1', 'CDS', 'g1'], ['r1', 'rRNA', 'r1', '#7cecd5']]);
+  const admission = figure.admit();
+  const features = recordGeneMatches(admission, []);
+  const domains = ['legendFills', 'featureStrokes', 'legendStrokes'];
+  const strokeOf = (svg) => {
+    const element = svg.querySelectorAll('[data-gbdraw-feature-id]').find((each) => each.id === 'a1');
+    return [element.getAttribute('stroke'), Number(element.getAttribute('stroke-width'))];
+  };
+  const legendEntries = ['CDS', 'rRNA'].map((key) => ({ caption: key, originalCaption: key, color: '#54bcf8', featureIds: ['a1'] }));
+  const legendStrokeOverrides = { rRNA: { strokeWidth: 5 }, CDS: { strokeColor: '#e63946', strokeWidth: 3 } };
+  for (const [legendColorOverrides, expected, order] of [
+    [{}, ['#e63946', 3], 'rRNA, then CDS'],
+    [{ CDS: '#54bcf8' }, ['#e63946', 5], 'CDS (its Legend color first), then rRNA']
+  ]) {
+    const live = parseSvgText(figure.content);
+    reconcileMountedResult(live, compileDirectEditorMutationPlan({
+      catalogAdmission: admission, legendEntries, originalLegendOrder: ['CDS', 'rRNA'], legendStrokeOverrides, legendColorOverrides,
+      livePreview: { domains, paletteColors: {}, drawnTracks: [], drawnContext: null, features }
+    }).operationsByResult[0], { domains });
+    assert.deepEqual(strokeOf(live), expected, order);
+  }
+  // An own stroke width on a1 together with two rows that both set a color
+  // (D-67): a1 keeps its width and takes the color of the later row, live, at
+  // Generate and after a Load, which records the color it shows in the same
+  // row order. The feature popup shows the same
+  // (feature-color-actions.test.mjs, 'an own width and two rows').
+  const featureStrokeOverrides = { [featureOverrideKey(features.find((feature) => feature.svg_id === 'a1'))]: { strokeWidth: 4 } };
+  const coloredRows = { rRNA: { strokeColor: '#7b2cbf', strokeWidth: 5 }, CDS: { strokeColor: '#e63946', strokeWidth: 3 } };
+  for (const [legendColorOverrides, expected, order] of [
+    [{}, ['#e63946', 4], 'own width, rRNA, then CDS'],
+    [{ CDS: '#54bcf8' }, ['#7b2cbf', 4], 'own width, CDS, then rRNA']
+  ]) {
+    const edits = { legendEntries, originalLegendOrder: ['CDS', 'rRNA'], legendStrokeOverrides: coloredRows, legendColorOverrides, featureStrokeOverrides };
+    const live = parseSvgText(figure.content);
+    const livePreview = { domains, paletteColors: {}, drawnTracks: [], drawnContext: null, features };
+    reconcileMountedResult(live, compileDirectEditorMutationPlan({ catalogAdmission: admission, ...edits, livePreview }).operationsByResult[0], { domains });
+    assert.deepEqual(strokeOf(live), expected, `${order}: live`);
+    const [admitted] = admitCurrentGeneratedResults(normalizeGenerationResponse({
+      results: figure.results, metadata: {}, featureCatalog: figure.catalog, ruleRowsRevision: ROWS_REVISION
+    }), {
+      catalogAdmission: admission,
+      mutationPlan: compileDirectEditorMutationPlan({ catalogAdmission: admission, ...edits }),
+      sanitizer: { sanitize: (value) => value },
+      parser: SVG_TEXT_PARSER
+    });
+    assert.deepEqual(strokeOf(parseSvgText(getCommittedSvgContent(admitted))), expected, `${order}: Generate`);
+    const results = [{ name: 'diagram.svg', content: serializeNode(live).replace(/ data-gbdraw-base-[a-z-]+="[^"]*"/g, '') }];
+    const loaded = admitFeatureCatalog(figure.catalog, results, { adopt: true, mode: 'linear' });
+    const svg = parseSvgText(results[0].content);
+    createSavedResultPlan(results, loaded, {
+      featureColorOverrides: {}, featureStrokeOverrides, legendEntries, legendColorOverrides, legendStrokeOverrides: coloredRows,
+      originalLegendColors: {}, originalLegendOrder: ['CDS', 'rRNA'], rules: [], mode: 'linear', resultsRecordPythonPaint: false
+    }).operationsByResult[0].callerTransforms.forEach((transform) => transform(svg));
+    reconcileMountedResult(svg, compileDirectEditorMutationPlan({
+      catalogAdmission: loaded, legendEntries, originalLegendOrder: ['CDS', 'rRNA'], livePreview
+    }).operationsByResult[0], { domains });
+    assert.deepEqual(strokeOf(svg), ['gray', 0.5], `${order}: Load recorded each shown field`);
+  }
 });

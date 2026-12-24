@@ -427,6 +427,7 @@ def test_losat_with_blast_files_is_a_plan_error() -> None:
             ),
             records=records,
             rows_by_record=(0, 1),
+            file_names={},
         )
     assert _diagnostic(excinfo)["reason"] == "LOSAT_PLAN"
 

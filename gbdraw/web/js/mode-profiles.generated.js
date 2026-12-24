@@ -527,6 +527,11 @@ export const MODE_PROFILE_DATA = deepFreeze({
     "canvas.show_skew": false,
     "objects.gc_content.mode": "percent"
   },
+  "oneCircleRefusals": {
+    "conservation": "Conservation rings are not drawn when several records share one circle.",
+    "depth": "Depth tracks are not drawn when several records share one circle.",
+    "regions": "Region tracks are not drawn when several records share one circle."
+  },
   "regionDrawing": {
     "copyRefusalReasons": [
       "CIRCULAR_WHOLE_RECORDS",

@@ -2,9 +2,11 @@
 // Load of a Session 27-44 (DESIGN §4.3): Python moves it to a Session 51 in
 // one Worker call (`legacy_session_to_drawings_json`,
 // gbdraw/web_support/legacy_session.py); the Web has no converter of its own.
-// Load of a Session 46-50 whose Linear request holds a LOSATP search: Python
-// gives the request the results of the LOSAT rows the file saved, as it does
-// in a Session 27-44's move (`saved_protein_results_json`, OV-3545).
+// Load of a Session 46-50 whose Linear request holds a LOSATP search, or that
+// a CLI wrote: Python gives the request the results of the LOSAT rows the file
+// saved, as it does in a Session 27-44's move (OV-3545), and names each file
+// the Session stores no name for, by the file the command read
+// (`saved_protein_results_json`).
 // This module holds the port the composition root sets, which runs the
 // operation each step names, and reads the replies.
 import { diagnosticError } from '../utils/error-normalization.js';
@@ -108,10 +110,13 @@ export const upgradeLegacySession = async (document, { storedRequestSchema = nul
  * gbdraw/web_support/legacy_session.py): each committed request that took the
  * results of the file's saved LOSAT rows, by drawing ID (a Session 46-50
  * names a drawing by its mode), and the resources they add (the result
- * tables), by ID, each with its bytes in base64 as a JSON Session holds them.
+ * tables), by ID, each with its bytes in base64 as a JSON Session holds them,
+ * and the name each file of the Session is shown by where it stores none, by
+ * resource ID (Python's `loaded_resource_display_names`).
  * @typedef {object} SavedProteinResultRequests
  * @property {Readonly<Record<string, Record<string, unknown>>>} requests
  * @property {Readonly<Record<string, Record<string, unknown>>>} resources
+ * @property {Readonly<Record<string, string>>} resourceOriginalNames
  */
 
 const SAVED_PROTEIN_RESULTS = /** @type {const} */ ({ stage: 'helper', operation: 'storeSavedProteinResults' });
@@ -127,12 +132,15 @@ const refusedByPython = (error) => isRecord(error) && error.operation === SAVED_
   && !PROTOCOL_FAILURES.has(String(error.code)) && error.canceled !== true;
 
 /**
- * The requests of a Session 46-50 that take the results of its saved LOSAT
- * rows, from Python, once (OV-3545); Load replaces them in their drawings.
- * null when Python refuses the file: Load then reads it as before, with its
- * search. Another Worker failure throws its own diagnostic; a reply of
- * another shape, or one that adds a resource the file holds, throws
- * RESULT_INVALID of this operation; without the port, HELPER_PROTOCOL.
+ * What Load of a Session 46-50 reads from Python, once: the requests that take
+ * the results of its saved LOSAT rows (OV-3545), which Load replaces in their
+ * drawings, and the names of the files it stores no name for, which Load
+ * stores (`withShownResourceNames`). null when Python refuses the file: Load
+ * then reads it as before, with its search and the names the Web gives.
+ * Another Worker failure throws its own diagnostic; a reply of another shape,
+ * one that adds a resource the file holds, or one that names a resource the
+ * file does not hold, throws RESULT_INVALID of this operation; without the
+ * port, HELPER_PROTOCOL.
  * @param {SessionEnvelope} document The file's document as the file holds it.
  * @param {{ upgrade?: LegacySessionUpgrader | null }} [options]
  * @returns {Promise<SavedProteinResultRequests | null>}
@@ -151,8 +159,25 @@ export const readSavedProteinResults = async (document, { upgrade = legacySessio
   const held = isRecord(document.resources) ? document.resources : {};
   if (!isRecord(reply) || !isRecord(reply.requests) || !isRecord(reply.resources)
     || !Object.values(reply.requests).every(isRecord)
-    || !Object.entries(reply.resources).every(([id, resource]) => isRecord(resource) && !Object.hasOwn(held, id))) {
+    || !Object.entries(reply.resources).every(([id, resource]) => isRecord(resource) && !Object.hasOwn(held, id))
+    || !isRecord(reply.resourceOriginalNames)
+    || !Object.entries(reply.resourceOriginalNames).every(([id, name]) => typeof name === 'string' && Object.hasOwn(held, id))) {
     throw diagnosticError('RESULT_INVALID', {}, SAVED_PROTEIN_RESULTS);
   }
   return /** @type {SavedProteinResultRequests} */ (reply);
+};
+
+/**
+ * `document` storing `names` (`SavedProteinResultRequests.resourceOriginalNames`) in
+ * `webFiles.resourceOriginalNames`: a name the file stores wins. The same document when `names` is empty.
+ * @template {SessionEnvelope} T
+ * @param {T} document The file's document as the file holds it.
+ * @param {Readonly<Record<string, string>>} names
+ * @returns {T}
+ */
+export const withShownResourceNames = (document, names) => {
+  if (Object.keys(names).length === 0) return document;
+  const webFiles = isRecord(document.webFiles) ? document.webFiles : {};
+  const stored = isRecord(webFiles.resourceOriginalNames) ? webFiles.resourceOriginalNames : {};
+  return { ...document, webFiles: { ...webFiles, resourceOriginalNames: { ...names, ...stored } } };
 };

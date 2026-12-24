@@ -104,6 +104,11 @@ Save keep the crops, and `config.form.circular_range_fields_record` names the re
 fields hold. A Session without these keys reads as no such crops.
 These five form fields are Session 51's: a Session 46-50 that holds one in a drawing's slice is refused by the
 command line and the Python API, and the Web app loads it without that field, listed in the Load dialog.
+A Session 51 drawing records whether the user reordered its Legend (Move, Sort A-Z or Z-A, or Keep both, which
+lists the new row right after the row whose name a feature takes) in `editorState.legend.orderEdited`; Default order
+clears it. A Session without the key reads its Legend rows as before:
+their order is the user's when it differs from the default order of the saved Legend. The key is Session 51's, like
+the five form fields above.
 A Session 51 Linear drawing keeps the raw LOSAT file names typed on the window pairs of a pair of records (a record
 drawn in several windows) in that pair's `config.linearComparisonPlan` edge, as `windowLosatFilenames`, keyed by the
 window pair. A Session without the key reads as no typed names: each window pair takes its default name, the pair's
@@ -116,6 +121,10 @@ Each record of a Session 51 drawing's saved track-slot geometry
 record's origin), which the Web app's **Select region** reads. A saved Result without them
 (written before they existed) loads as before; Select region stays off with the
 reason "Generate to enable region selection" until the next Generate.
+A Circular record's `axis` may also list, in `originJoins`, the features its drawing
+draws as one block over the record's origin; a click and Shift+click range selection
+orders such a feature by the middle of that block. A saved Result without the list
+orders it by its parts as written until the next Generate.
 A region annotation's style in a Session 51 request may hold a **gradient**
 (`style.gradient`: `startColor`, `endColor`, `direction`, `forward` or
 `reverse`, and, for a region over a part of its query, `queryStart` and
@@ -132,6 +141,14 @@ A Session 51 drawing also stores how its depth and GC Percent axes are labelled
 request's `configOverrides` state the leaves `objects.depth.axis_labels` and `objects.gc_content.axis_labels`. A
 Session, request, or stored config without them was written before the setting existed and drew a number on each
 large tick, so it loads and replays with **Numbered Ticks** on.
+A Session 51 drawing also stores how its GC content and GC skew tracks are drawn
+(`config.adv.gc_content_style`, `gc_content_baseline`, `gc_content_negative_color`, `gc_skew_style`, and
+`gc_skew_baseline`; Web: **GC Content Style**, **GC Content Baseline**, **GC Content Negative Color**, **GC Skew
+Style**, and **GC Skew Baseline**). Its request's `configOverrides` state the leaves `objects.gc_content.style`,
+`objects.gc_content.baseline`, `objects.gc_content.negative_color`, `objects.gc_skew.style`, and
+`objects.gc_skew.baseline` only when they differ from the defaults, so a request at the defaults is written as before.
+A Session, request, or stored config without them reads as the defaults (**Area**, an **Auto** baseline, the track color)
+and draws as before, except that a GC content percent axis whose minimum is below 0 now closes its area at 0 % instead of at the axis bottom. The Session and request versions do not change.
 
 Session 49 stores the Circular **Show Definition** setting in each Circular
 slice (`modes.circular.config.adv.show_definition`). Off is saved in the
@@ -224,6 +241,15 @@ a stack you changed. Its Feature density section edits the tracks, and the
 track switches show how many the drawing has. Each track of the request holds
 `empty` (`draw` or `omit`); a Session saved by a development build before
 `empty` existed does not load (no released version wrote these tracks).
+
+Each `diagramOptions.depthTracks` entry of request schema 10 may also hold
+how its series is read and drawn: `format`, `agg`, `style`, `negativeColor`,
+`baseline`, `minValue`, `maxValue`, and `unit`, the fields of
+`DepthTrackInput` ([Typed requests](typed-requests.md#depth-tracks)) and the
+`--depth_track_*` options of the same names. A writer writes each key only when
+it differs from its default, so a track drawn as before is written as before;
+a request or Session without them reads each track with the defaults and draws
+as it did. An entry with any other key is refused.
 
 Request schema 10 also writes `diagramOptions.conservationFastaFiles` as one
 list of file references per similarity ring: the files of the ring's

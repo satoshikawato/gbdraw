@@ -2,7 +2,7 @@
 /** @import { FeatureCatalogAdmission } from './feature-catalog.js' */
 /** @import { FeatureRowKeys, LegendRowReach, PythonLegendKey, PythonLegendRow, RenderedFeatureId } from './legend-svg.js' */
 /** @import { RenderedIdentityCollection } from './session-feature-metadata.js' */
-/** @import { LegendRowFeature, SpecificColorRule } from './specific-color-rules.js' */
+/** @import { FeatureTypeColors, LegendRowFeature, ResultRenderedFeatures, SpecificColorRule } from './specific-color-rules.js' */
 /** @import { SvgSanitizer } from './svg-sanitization.js' */
 /** @import { LabelSourceRow } from './preview-affordances.js' */
 /** @import { DecodedSvgDocument, HeldSegment } from './current-worker-result-source.js' */
@@ -20,7 +20,7 @@ import {
   drawnLegendRowName,
   getAllFeatureLegendGroups,
   getLegendEntrySwatch as legendSwatch,
-  legendRowFeatureIds,
+  legendRowsFeatureStrokes,
   legendRowName,
   legendRowShown,
   legendRowSwatch,
@@ -29,9 +29,12 @@ import {
   namedLegends,
   moveLegendEntryToAnchor,
   orderLegendEntries,
+  ownStrokeFieldsOf,
   pythonLegendKey,
   pythonLegendRows,
   pythonOrderedLegendRows,
+  savedRowStroke,
+  styledLegendCaptions,
   recordedGroupOrder,
   setsFeatureStroke,
   SPECIFIC_COLOR_FILE_OWNER,
@@ -41,13 +44,16 @@ import { legendEntryKey } from './drawing/paint.js';
 import { isCurrentWorkerGenerationResponse, SEGMENTS } from './current-worker-result-source.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { drawnLegendNames } from './legend-row-names.js';
-import { NO_DRAWN_FEATURES, drawnFeatureRowKeys, otherFeatureRowKey, ruleLegendCaptions } from './specific-color-rules.js';
+import { captionedRuleRows, drawnFeatureRowKeys, otherFeatureRowKey, resultLegendRowContexts } from './specific-color-rules.js';
 import { sanitizeSvgContent, unwrapSvgFragment, wrapSvgFragment } from './svg-sanitization.js';
 import { LEGEND_ORDER_RECORD, RESULT_BASE_SELECTOR, resultBaseAttribute } from './result-paint-bases.js';
 import { serializeCleanSvg } from './svg-serialization.js';
 import { LABEL_EDITABLE_ATTRIBUTE, recordLabelSourceTexts } from './preview-affordances.js';
 import { ownEntry } from '../utils/own-entry.js';
+import { samePaint } from '../utils/color-utils.js';
+import { toRaw } from '../utils/vue-raw.js';
 import { collectRenderedFeatureIdentitiesFromSvgRoot } from './session-feature-metadata.js';
+import { overrideKeyTargets } from './feature-identity.js';
 import { normalizeSvgResultIds } from './svg-result-normalization.js';
 import {
   recordSessionLifecycleEvent,
@@ -516,6 +522,14 @@ const withoutSuffix = (text, suffix) => {
  * the Generate that first admitted it. The app page has none of those named
  * elements, so the page part does not change while the page lives (pinned by
  * the stage S browser case); lifetime, the Result that keeps the text.
+ *
+ * The Result holds its text once: each segment's sanitized text is a slice of
+ * the joined `content` (the engine shares a slice's characters with the text it
+ * comes from), never a second copy beside it, and a segment held from an
+ * earlier Result is sliced again from this one, so it keeps no other Result's
+ * text alive (OV-3737). Once the Result stops holding that text (editor
+ * operations replace it at admission; a write replaces it and its runtime lets
+ * go of it), the segments get texts of their own (`ownSegmentTexts`).
  * @param {Readonly<DecodedSvgDocument>} document
  * @param {ReadonlyMap<string, Readonly<HeldSegment>>} held
  * @param {SvgSanitizer | undefined} sanitizer
@@ -524,17 +538,27 @@ const withoutSuffix = (text, suffix) => {
  */
 const sanitizeDocumentPieces = (document, held, sanitizer, { phase, resultIndex }) => {
   /** @type {Map<string, Readonly<HeldSegment>>} */
-  const segments = new Map();
-  const parts = [withoutSuffix(sanitizeText(`${document.head}</svg>`, sanitizer), '</svg>')];
+  const sanitizedSegments = new Map();
+  /** @type {Map<string, number>} Where each revision's text starts in the joined content. */
+  const starts = new Map();
+  /** @type {string[]} */
+  const parts = [];
+  let length = 0;
+  /** @param {string} text */
+  const append = (text) => {
+    parts.push(text);
+    length += text.length;
+  };
+  append(withoutSuffix(sanitizeText(`${document.head}</svg>`, sanitizer), '</svg>'));
   let sanitizedPieces = 0;
   let memoHits = 0;
   for (const piece of document.pieces) {
     if (piece.kind === 'raw') {
-      parts.push(sanitizeFragment(piece.text, sanitizer));
+      append(sanitizeFragment(piece.text, sanitizer));
       continue;
     }
-    parts.push(withoutSuffix(sanitizeFragment(`${piece.start}</g>`, sanitizer), '</g>'));
-    let segment = segments.get(piece.revision) ?? held.get(piece.revision);
+    append(withoutSuffix(sanitizeFragment(`${piece.start}</g>`, sanitizer), '</g>'));
+    let segment = sanitizedSegments.get(piece.revision) ?? held.get(piece.revision);
     if (segment) {
       memoHits += 1;
     } else {
@@ -546,13 +570,22 @@ const sanitizeDocumentPieces = (document, held, sanitizer, { phase, resultIndex 
       });
       sanitizedPieces += 1;
     }
-    segments.set(piece.revision, segment);
-    parts.push(segment.sanitized, '</g>');
+    sanitizedSegments.set(piece.revision, segment);
+    if (!starts.has(piece.revision)) starts.set(piece.revision, length);
+    append(segment.sanitized);
+    append('</g>');
   }
-  parts.push('</svg>');
+  append('</svg>');
   recordStructuralMetric('svgSanitizedPieceCount', sanitizedPieces, { phase, resultIndex });
   recordStructuralMetric('svgMemoHitCount', memoHits, { phase, resultIndex });
-  return { content: parts.join(''), segments };
+  const content = parts.join('');
+  /** @type {Map<string, Readonly<HeldSegment>>} */
+  const segments = new Map();
+  sanitizedSegments.forEach(({ revision, bytes, sanitized }) => {
+    const start = /** @type {number} */ (starts.get(revision));
+    segments.set(revision, Object.freeze({ revision, bytes, sanitized: content.slice(start, start + sanitized.length) }));
+  });
+  return { content, segments };
 };
 
 /**
@@ -685,6 +718,37 @@ export const getCommittedSvgResultRuntimeIdentity = (result) => (
  */
 export const getCommittedSvgResultRuntimeKey = (result) => committedState(result) ?? result;
 
+const SEGMENT_TEXT_ENCODER = new TextEncoder();
+const SEGMENT_TEXT_DECODER = new TextDecoder('utf-8', { ignoreBOM: true });
+
+/**
+ * Gives the segments of Result `result` texts of their own in place of slices
+ * of the text they were admitted with, for a Result that no longer holds that
+ * text: every entry that shares the segments (a History step's too) lets go
+ * of it. The segments are the Map this module made at admission, behind any
+ * Vue proxy of the Result.
+ *
+ * A text of its own is decoded from the segment's UTF-8 bytes: a decode makes
+ * a new string from bytes on every engine, with no link to the text the slice
+ * came from. A copy of the string itself need not be one: `structuredClone`
+ * of a string returns the same slice on Node 26.13.1, which kept the whole
+ * admitted text alive. The text was decoded from UTF-8 (the reply's bytes),
+ * so it is well-formed and the round trip gives it back; `ignoreBOM` keeps a
+ * leading U+FEFF.
+ * @param {SvgResultEntry} result
+ * @returns {SvgResultEntry} `result`
+ */
+const ownSegmentTexts = (result) => {
+  const held = result[SEGMENTS];
+  if (!held) return result;
+  const segments = /** @type {Map<string, Readonly<HeldSegment>>} */ (toRaw(held));
+  segments.forEach((segment, revision) => {
+    const sanitized = SEGMENT_TEXT_DECODER.decode(SEGMENT_TEXT_ENCODER.encode(segment.sanitized));
+    segments.set(revision, Object.freeze({ ...segment, sanitized }));
+  });
+  return result;
+};
+
 /**
  * Duplicate (OV-3732): the copy of a drawing shows copies of its source's
  * Results, each a Result of its own (its own identity and line, not mounted)
@@ -696,6 +760,9 @@ export const getCommittedSvgResultRuntimeKey = (result) => committedState(result
  */
 export const admitResultCopies = (results) => results.map((result) => {
   const runtime = committedState(result);
+  // A copy outlives its source: once the source's text is not the one its
+  // runtime holds, the segments it shares stop slicing that text.
+  if (runtime && runtime.mountedContent !== result.content) ownSegmentTexts(result);
   // Its source was admitted with its catalog facts, which the copy shares.
   return runtime ? commitCatalogBackedResult({ ...result }, runtime.metadata) : { ...result };
 });
@@ -705,23 +772,28 @@ export const getCommittedSvgResultLineage = (result) => (
   committedState(result)?.lineage ?? null
 );
 
-/** @param {SvgResultEntry} result */
-export const markCommittedSvgResultMounted = (result) => {
+/**
+ * Records whether the preview of Result `result` is mounted; from now on its
+ * runtime holds the Result's text. When it held another text (the one an R1
+ * write replaced, which the segments slice), the segments get texts of their
+ * own first, so that text is let go once History lets go of it too.
+ * @param {SvgResultEntry} result
+ * @param {boolean} mounted
+ */
+const markCommittedSvgResult = (result, mounted) => {
   const runtime = committedState(result);
   if (!runtime) return false;
-  runtime.mounted = true;
+  if (runtime.mountedContent !== result.content) ownSegmentTexts(result);
+  runtime.mounted = mounted;
   runtime.mountedContent = result.content;
   return true;
 };
 
 /** @param {SvgResultEntry} result */
-export const markCommittedSvgResultUnmounted = (result) => {
-  const runtime = committedState(result);
-  if (!runtime) return false;
-  runtime.mounted = false;
-  runtime.mountedContent = result.content;
-  return true;
-};
+export const markCommittedSvgResultMounted = (result) => markCommittedSvgResult(result, true);
+
+/** @param {SvgResultEntry} result */
+export const markCommittedSvgResultUnmounted = (result) => markCommittedSvgResult(result, false);
 
 /**
  * @param {SvgMutationPlan} plan
@@ -856,8 +928,31 @@ const keepPaintAttribute = (index, element, name) => {
   index.painted.set(element, (index.painted.get(element) || new Set()).add(name));
 };
 
+// Two values the executor writes as one: a color in any spelling of it, as
+// the picker cannot give Python's spelling back (OV-4038); any other value, a
+// stroke width included, as written. Python never receives a stroke edit: it
+// draws its block stroke width (such as "2.0") and the executor writes the
+// edit's width in the edit's spelling, live and after Generate.
+/** @param {string} name @param {string} left @param {string} right */
+const sameWrittenValue = (name, left, right) => (name === 'fill' || name === 'stroke' ? samePaint(left, right) : left === right);
+
+// Two values of one attribute that draw the same: a color in any spelling of
+// it (`samePaint`), a stroke width as a number ("2" and Python's "2.0"), any
+// other attribute (a Legend key, `display`) as written. Load reads with it
+// whether a saved element shows Python's value or the edit.
+/** @param {string} name @param {unknown} left @param {unknown} right */
+const sameAttributeValue = (name, left, right) => {
+  const a = text(left);
+  const b = text(right);
+  if (name === 'stroke-width' && a && b) return Number(a) === Number(b);
+  return sameWrittenValue(name, a, b);
+};
+
 // A paint attribute the executor changes keeps Python's value beside it
-// (`resultBaseAttribute`), recorded on the first change. The index notes
+// (`resultBaseAttribute`), recorded on the first change. A value back at the
+// recorded one (`sameWrittenValue`) writes Python's spelling and drops the
+// record, so an element at Python's value is as Python drew it (OV-3951); any
+// other value the executor writes as the element's changes nothing. The index notes
 // each attribute an operation sets, so a reconcile leaves it alone, and
 // whether the pass changed the Result.
 /**
@@ -868,11 +963,18 @@ const keepPaintAttribute = (index, element, name) => {
  */
 const setPaintAttribute = (index, element, name, value) => {
   keepPaintAttribute(index, element, name);
-  const current = element.getAttribute(name);
-  const next = value === null ? null : String(value);
-  if (current === next) return false;
   const base = resultBaseAttribute(name);
-  if (!element.hasAttribute(base)) element.setAttribute(base, current ?? '');
+  const recorded = element.getAttribute(base);
+  const current = element.getAttribute(name);
+  const requested = value === null ? null : String(value);
+  // '' records that Python drew no attribute.
+  const back = recorded !== null && (recorded === '' || requested === null
+    ? (recorded || null) === requested
+    : sameWrittenValue(name, recorded, requested));
+  const next = back ? recorded || null : requested;
+  if (!back && (current === null || next === null ? current === next : sameWrittenValue(name, current, next))) return false;
+  if (back) element.removeAttribute(base);
+  else if (recorded === null) element.setAttribute(base, current ?? '');
   if (next === null) element.removeAttribute(name);
   else element.setAttribute(name, next);
   index.changed = true;
@@ -1261,20 +1363,7 @@ const applyLegendOperations = (index, operations, {
     });
   });
   // Read after this pass added its rows, as the feature popup reads the displayed Result.
-  const strokeRows = legendStrokeRowsOf(index, operations.legendStrokes.length > 0);
-  operations.legendStrokes.forEach((/** @type {LegendStrokeOperation} */ operation) => {
-    const { strokeColor, strokeWidth, reach } = operation;
-    const rows = requireRow(operation);
-    const { reached, pending } = legendRowFeatureIds(reach, strokeRows.rowKey(operation.caption), strokeRows.featureRows(reach));
-    reached.forEach((renderedId) => strokeFeature(index, { renderedId, strokeColor, strokeWidth }));
-    pending.forEach((renderedId) => strokeFeature(index, { renderedId, strokeColor, strokeWidth }, true));
-    rows.forEach((entry) => {
-      const swatch = legendSwatch(entry);
-      if (!swatch) throw new Error('Sanitized SVG content is missing a Legend swatch.');
-      if (strokeColor) setPaintAttribute(index, swatch, 'stroke', strokeColor);
-      if (strokeWidth !== null) setPaintAttribute(index, swatch, 'stroke-width', strokeWidth);
-    });
-  });
+  applyLegendStrokes(index, operations.legendStrokes, requireRow);
   // A rename keeps the row in place and Python's key as a record; the Legend
   // layout then places every row in the Legend's order, as Python does (OV-156).
   operations.legendRenames.forEach(({ from, to, allowMissing }) => {
@@ -1300,6 +1389,30 @@ const applyLegendOperations = (index, operations, {
     index.legends().groups.forEach((group) => { changed = orderLegendGroup(group, captions, displayed) || changed; });
   });
   return changed;
+};
+
+// The Legend row strokes of one pass, in the compile's order: every row is
+// found first, then each feature takes once the stroke its rows give it
+// (`legendRowsFeatureStrokes`), then each row's swatch takes the row's stroke.
+/**
+ * @param {LazyMutationIndex} index
+ * @param {readonly LegendStrokeOperation[]} strokes
+ * @param {(operation: LegendStrokeOperation) => Element[]} requireRow
+ */
+const applyLegendStrokes = (index, strokes, requireRow) => {
+  const strokeRows = legendStrokeRowsOf(index, strokes.length > 0);
+  const strokedRows = strokes.map((operation) => /** @type {const} */ ([operation, requireRow(operation)]));
+  const { reached, pending } = legendRowsFeatureStrokes(strokedRows.map(([{ caption, strokeColor, strokeWidth, reach }]) => ({
+    reach, stroke: { strokeColor, strokeWidth }, rowKey: strokeRows.rowKey(caption), featureRows: strokeRows.featureRows(reach)
+  })));
+  reached.forEach((stroke) => strokeFeature(index, stroke));
+  pending.forEach((stroke) => strokeFeature(index, stroke, true));
+  strokedRows.forEach(([{ strokeColor, strokeWidth }, rows]) => rows.forEach((entry) => {
+    const swatch = legendSwatch(entry);
+    if (!swatch) throw new Error('Sanitized SVG content is missing a Legend swatch.');
+    if (strokeColor) setPaintAttribute(index, swatch, 'stroke', strokeColor);
+    if (strokeWidth !== null) setPaintAttribute(index, swatch, 'stroke-width', strokeWidth);
+  }));
 };
 
 // What the Legend row strokes of one pass read of the Result: its rows
@@ -1455,11 +1568,14 @@ export const reconcileMountedResult = (svg, operations, { resultIndex = 0, domai
  * @property {Record<string, unknown>} featureColorOverrides Unvalidated: each a `SavedFeatureColorEdit` or anything else.
  * @property {Record<string, SavedStrokeEdit>} featureStrokeOverrides
  * @property {SavedLegendEntry[]} legendEntries
+ * @property {boolean} listedOrderEdited Whether the saved listed rows stand in an order of the user's own against
+ *   the saved inventory (`isLegendOrderEdited`): the record of a Session that holds no `orderEdited`.
  * @property {Record<string, string>} legendColorOverrides
  * @property {Record<string, SavedStrokeEdit>} legendStrokeOverrides
  * @property {Record<string, string>} originalLegendColors
  * @property {string[]} originalLegendOrder The captions of the rows Python drew (the Legend inventory).
  * @property {readonly Partial<SpecificColorRule>[]} rules The color rules the mode's drawing loads, read as saved rules.
+ * @property {FeatureTypeColors} palette The drawing's type colors, in which its Results' rule rows are keyed.
  * @property {ReadonlyMap<PythonLegendKey, PythonLegendKey>} [legendRekeys] The rule rows whose key that reading
  *   changes (`savedRuleRowRekeys`, F2), old key to new; the other fields are already under the new keys.
  * @property {'circular' | 'linear'} mode
@@ -1469,14 +1585,6 @@ export const reconcileMountedResult = (svg, operations, { resultIndex = 0, domai
  *   The drawing's saved feature rows, whose label source texts the Results record (OV-3848,
  *   `createSavedResultPlan`'s `labelSources`).
  */
-
-/** @param {string} name @param {unknown} left @param {unknown} right */
-const samePaint = (name, left, right) => {
-  const a = text(left).toLowerCase();
-  const b = text(right).toLowerCase();
-  if (name !== 'stroke-width' || !a || !b) return a === b;
-  return Number(a) === Number(b);
-};
 
 // Python strokes the feature parts of one kind alike within one size class
 // (a Circular record; a whole Linear canvas): a block and its outline with
@@ -1496,6 +1604,33 @@ const strokeKinds = (parts, perRecord) => {
     if (getFeaturePart(element) === FEATURE_PART_CONNECTOR) return [element, `${record}|connector`];
     return [element, `${record}|${shown.has(element) ? 'block' : 'outlined'}`];
   });
+};
+
+// Python's stroke of each kind of feature part (`strokeKinds`): the one every
+// part of that kind shows that no saved stroke edit reached; null where those
+// parts disagree. Load records a stroke edit's base by it
+// (`recordSavedEditBases`).
+/**
+ * @param {LazyMutationIndex} index
+ * @param {ReadonlySet<string>} edited The rendered features a saved stroke edit reached.
+ * @param {boolean} perRecord
+ * @returns {Map<string, { color: unknown, width: unknown } | null>}
+ */
+const pythonStrokesByKind = (index, edited, perRecord) => {
+  /** @type {Map<string, { color: unknown, width: unknown } | null>} */
+  const drawnStrokes = new Map();
+  index.features().forEach((parts, renderedId) => {
+    if (edited.has(renderedId)) return;
+    strokeKinds(parts, perRecord).filter(([element]) => !isAutoFeatureUnderlay(element)).forEach(([element, kind]) => {
+      const drawn = { color: element.getAttribute('stroke'), width: element.getAttribute('stroke-width') };
+      const known = drawnStrokes.get(kind);
+      if (known === undefined) drawnStrokes.set(kind, drawn);
+      else if (known && !(sameAttributeValue('stroke', known.color, drawn.color) && sameAttributeValue('stroke-width', known.width, drawn.width))) {
+        drawnStrokes.set(kind, null);
+      }
+    });
+  });
+  return drawnStrokes;
 };
 
 // Sessions older than 46 (main writes 44) saved a Result with its stroke and
@@ -1523,8 +1658,8 @@ const recordSavedEditBases = (svg, { resultIndex, catalogAdmission, edits }) => 
     if (name === 'fill' && !text(original)) return;
     // A value read from the drawing returns as written; one the Session kept
     // as a number is as good as any spelling of it.
-    const drawn = typeof original === 'number' ? samePaint(name, current, original) : text(current) === text(original);
-    if (drawn || !samePaint(name, current, edited) || element.hasAttribute(resultBaseAttribute(name))) return;
+    const drawn = typeof original === 'number' ? sameAttributeValue(name, current, original) : text(current) === text(original);
+    if (drawn || !sameAttributeValue(name, current, edited) || element.hasAttribute(resultBaseAttribute(name))) return;
     element.setAttribute(resultBaseAttribute(name), text(original));
     recorded = true;
   };
@@ -1532,8 +1667,8 @@ const recordSavedEditBases = (svg, { resultIndex, catalogAdmission, edits }) => 
    * @param {string} key
    * @returns {RenderedFeatureId[]}
    */
-  const renderedIdsOf = (key) => (catalogAdmission.renderedTargetsByOverrideKey.get(key) || [])
-    .filter((/** @type {{ resultIndex: number }} */ target) => target.resultIndex === resultIndex).map((/** @type {{ renderedId: RenderedFeatureId }} */ target) => target.renderedId);
+  const renderedIdsOf = (key) => overrideKeyTargets(catalogAdmission, key)
+    .filter((target) => target.resultIndex === resultIndex).map((target) => /** @type {RenderedFeatureId} */ (target.renderedId));
   const elementsOf = (/** @type {string} */ renderedId) => index.features().get(renderedId) || [];
 
   /** @type {Map<string, RenderedFeatureId[]>} */
@@ -1552,12 +1687,12 @@ const recordSavedEditBases = (svg, { resultIndex, catalogAdmission, edits }) => 
       ));
     });
   });
-  /** @type {Array<[string, SavedStrokeEdit]>} The rendered features each stroke edit reaches. */
+  /** @type {Array<[RenderedFeatureId, SavedStrokeEdit]>} The rendered features each stroke edit reaches. */
   const stroked = [];
   Object.entries(edits.featureStrokeOverrides).forEach(([key, edit]) => {
     if (setsFeatureStroke(edit)) renderedIdsOf(key).forEach((renderedId) => stroked.push([renderedId, edit]));
   });
-  const ownStrokeIds = /** @type {RenderedFeatureId[]} */ (stroked.map(([renderedId]) => renderedId));
+  const ownStrokes = ownStrokeFieldsOf(stroked);
   const rows = index.legends().entries;
   // A swatch shows its Legend color; its record keeps Python's. Both stores
   // are keyed by the row's key.
@@ -1570,41 +1705,34 @@ const recordSavedEditBases = (svg, { resultIndex, catalogAdmission, edits }) => 
       if (swatch) record(swatch, 'fill', color, original);
     });
   });
-  /** @type {Array<[string, SavedStrokeEdit]>} */
-  const strokedRows = Object.entries(edits.legendStrokeOverrides).filter(([, edit]) => setsFeatureStroke(edit));
+  // The saved row strokes by row key: own entries only (OV-982).
+  const rowStrokeEdits = new Map(Object.entries(edits.legendStrokeOverrides));
+  /** @type {Array<[string, SavedStrokeEdit]>} The stroked rows, in the compile's order (`styledLegendCaptions`). */
+  const strokedRows = [...styledLegendCaptions(Object.keys(edits.legendColorOverrides), [...rowStrokeEdits.keys()])]
+    .flatMap((key) => {
+      const edit = rowStrokeEdits.get(key);
+      return setsFeatureStroke(edit) ? [/** @type {[string, SavedStrokeEdit]} */ ([key, edit])] : [];
+    });
   // A row's stroke reaches the features in the row, and those that may be in
   // it while their rule matches are not known (at a Load, none is): a record
   // is written only where an element shows the edit, so the first compile with
   // known matches returns the others to Python's stroke.
   const featureRows = strokedRows.length > 0 ? savedFeatureRows(svg, edits, renderedFeatures) : [];
-  strokedRows.forEach(([key, edit]) => {
+  const { reached: rowReached, pending: rowPending } = legendRowsFeatureStrokes(strokedRows.map(([key, edit]) => {
     const entry = edits.legendEntries.find((row) => legendEntryKey(row) === key);
     /** @type {LegendRowReach} */
     const reach = {
       listedIds: /** @type {RenderedFeatureId[]} */ ((Array.isArray(entry?.featureIds) ? entry.featureIds : []).map(text).filter(Boolean)),
       namedIds: namedIdsByCaption.get(key) || [],
-      ownStrokeIds
+      ownStrokes
     };
-    const { reached, pending } = legendRowFeatureIds(reach, (rows.get(key) || []).length > 0 ? /** @type {PythonLegendKey} */ (key) : null, featureRows);
-    [...reached, ...pending].forEach((renderedId) => stroked.push([renderedId, edit]));
-  });
+    const rowKey = (rows.get(key) || []).length > 0 ? /** @type {PythonLegendKey} */ (key) : null;
+    return { reach, stroke: savedRowStroke(edit), rowKey, featureRows };
+  }));
+  [...rowReached, ...rowPending].forEach(({ renderedId, ...shown }) => stroked.push([renderedId, shown]));
 
-  // Python's stroke of each kind: the one every unedited part of it shows.
   const perRecord = edits.mode === 'circular';
-  const reached = new Set(stroked.map(([renderedId]) => renderedId));
-  /** @type {Map<string, { color: unknown, width: unknown } | null>} null: the parts disagree. */
-  const drawnStrokes = new Map();
-  index.features().forEach((parts, renderedId) => {
-    if (reached.has(renderedId)) return;
-    strokeKinds(parts, perRecord).filter(([element]) => !isAutoFeatureUnderlay(element)).forEach(([element, kind]) => {
-      const drawn = { color: element.getAttribute('stroke'), width: element.getAttribute('stroke-width') };
-      const known = drawnStrokes.get(kind);
-      if (known === undefined) drawnStrokes.set(kind, drawn);
-      else if (known && !(samePaint('stroke', known.color, drawn.color) && samePaint('stroke-width', known.width, drawn.width))) {
-        drawnStrokes.set(kind, null);
-      }
-    });
-  });
+  const drawnStrokes = pythonStrokesByKind(index, new Set(stroked.map(([renderedId]) => renderedId)), perRecord);
   const firstPart = [...index.features().values()].flat().find((element) => !isAutoFeatureUnderlay(element));
   const firstBlocks = `${perRecord ? text(firstPart?.getAttribute('data-gbdraw-record-index')) : ''}|block`;
   /** @param {Element} element @param {{ color: unknown, width: unknown } | null | undefined} drawn @param {SavedStrokeEdit} edit */
@@ -1631,19 +1759,18 @@ const recordSavedEditBases = (svg, { resultIndex, catalogAdmission, edits }) => 
 };
 
 // The row key of each feature a loaded Result draws (`drawnFeatureRowKeys`),
-// by the saved rules and Python's rows of the Result. The palette is not
-// read: at a Load no rule match is known yet, and a feature of a type no rule
-// names is in its type's own row whatever the palette.
+// by the saved rules and Python's rows of the Result, its rule rows keyed in
+// the drawing's type colors (a rule of the type color value draws its type's).
 /**
  * @param {SvgResultRoot} svg
- * @param {Pick<SavedResultEdits, 'rules' | 'originalLegendOrder'>} edits
+ * @param {Pick<SavedResultEdits, 'rules' | 'originalLegendOrder' | 'palette'>} edits
  * @param {ReadonlyMap<string, LegendRowFeature>} renderedFeatures The Result's catalog features, by rendered id.
  * @returns {FeatureRowKeys}
  */
-const savedFeatureRows = (svg, { rules, originalLegendOrder }, renderedFeatures) => {
-  const rowKeys = drawnFeatureRowKeys({
-    rules, pythonRows: pythonLegendRows(svg), features: renderedFeatures.values(), palette: NO_DRAWN_FEATURES.palette, originalLegendOrder
-  });
+const savedFeatureRows = (svg, { rules, originalLegendOrder, palette }, renderedFeatures) => {
+  const [context] = resultLegendRowContexts({ rules, originalLegendOrder },
+    { renderedFeaturesByResult: [renderedFeatures], palette, pythonRowsByResult: [pythonLegendRows(svg)] });
+  const rowKeys = drawnFeatureRowKeys(context);
   return [...renderedFeatures].map(([renderedId, feature]) => /** @type {const} */ ([/** @type {RenderedFeatureId} */ (renderedId), rowKeys.keyOf(feature)]));
 };
 
@@ -1720,16 +1847,21 @@ const rekeySavedRuleRows = (svg, rekeyed) => {
 // once, as Python names it now: the row whose key the key mirror allocates to
 // a loaded rule takes that rule's caption as its name, and the naming pass
 // draws the names. The key stays, so the edits saved under it stay on the row.
-// A row that has a name, or shows a rename, keeps it. Returns whether it
-// named a row.
+// A row that has a name, or shows a rename, keeps it. The rows are keyed in
+// what the Result draws: its Legend state (`resultLegendRowContexts`) of its
+// rendered features, the saved type colors, and its own rows. Returns whether
+// it named a row.
 const SAVED_COLOR_ID = / \[(?:#[0-9a-f]{6}|none)\]/;
-/** @param {SvgResultRoot} svg @param {SavedResultEdits} edits @returns {boolean} */
-const nameSavedRuleRows = (svg, edits) => {
-  const keyOf = ruleLegendCaptions({
-    rules: edits.rules, pythonRows: pythonLegendRows(svg), ...NO_DRAWN_FEATURES, originalLegendOrder: edits.originalLegendOrder
-  });
+/**
+ * @param {SvgResultRoot} svg @param {SavedResultEdits} edits
+ * @param {ResultRenderedFeatures | undefined} rendered The Result's rendered features (none without a catalog).
+ * @returns {boolean}
+ */
+const nameSavedRuleRows = (svg, edits, rendered) => {
+  const [context] = resultLegendRowContexts({ rules: edits.rules, originalLegendOrder: edits.originalLegendOrder },
+    { renderedFeaturesByResult: [rendered], palette: edits.palette, pythonRowsByResult: [pythonLegendRows(svg)] });
   /** @type {Map<string, string>} */
-  const names = new Map(edits.rules.filter((rule) => text(rule.cap)).map((rule) => [keyOf(rule), text(rule.cap)]));
+  const names = new Map(captionedRuleRows(context).map((row) => [row.key, row.name]));
   const keyRecord = resultBaseAttribute('data-legend-key');
   let named = false;
   namedLegends(svg).flatMap((legend) => Array.from(legend.querySelectorAll('g[data-legend-key]'))).forEach((row) => {
@@ -1804,7 +1936,9 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
           ? [(/** @type {SvgResultRoot} */ svg) => recordSavedEditBases(svg, { resultIndex, catalogAdmission, edits: savedEdits })]
           : []),
         ...(renames.size > 0 ? [(/** @type {SvgResultRoot} */ svg) => recordSavedLegendKeys(svg, renames)] : []),
-        ...(namesRuleRows(result) ? [(/** @type {SvgResultRoot} */ svg) => nameSavedRuleRows(svg, savedEdits)] : []),
+        ...(namesRuleRows(result)
+          ? [(/** @type {SvgResultRoot} */ svg) => nameSavedRuleRows(svg, savedEdits, catalogAdmission.renderedFeaturesByResult[resultIndex])]
+          : []),
         ...(recordsLabels(result, resultIndex)
           ? [(/** @type {SvgResultRoot} */ svg) => recordLabelSourceTexts(svg, labelSources.get(resultIndex) ?? new Map())]
           : [])
@@ -1863,7 +1997,9 @@ const admitCurrentResult = (
     return commitCatalogBackedResult(admitted, metadata, replaced);
   }
   const content = serializeAdmittedSvg(svg, { phase, resultIndex });
-  return commitCatalogBackedResult({ ...admitted, content }, metadata, replaced);
+  // The serialized root is the Result's text; nothing else holds the sanitized
+  // text the segments slice.
+  return commitCatalogBackedResult(ownSegmentTexts({ ...admitted, content }), metadata, replaced);
 };
 
 /**

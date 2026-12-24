@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
-const { readFileSync } = require('node:fs');
+const { mkdirSync, readFileSync, writeFileSync } = require('node:fs');
+const { spawnSync } = require('node:child_process');
 const { join, resolve } = require('node:path');
 const { showDrawing, showPhonePane, newDrawingFromMenu, drawingTab, shownDrawing } = require('./helpers/drawing-bar.cjs');
 const { savedDrawing, shownSavedDrawing } = require('./helpers/saved-session.cjs');
@@ -73,12 +74,12 @@ test('diagram Worker startup leaves no main-thread Python runtime', { tag: '@pr-
       runDiagramHelperOperation
     } = await import('/gbdraw/web/js/services/diagram-generation.js');
     const response = await runDiagramHelperOperation(
-      DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES,
-      { features: [], rules: [], kind: 'color' }
+      DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT,
+      { format: 'pdf', width: 100, height: 100 }
     );
     return response.result;
   });
-  expect(Array.isArray(helperResult.matches)).toBe(true);
+  expect(helperResult.ok).toBe(true);
   const helperOnlyActivity = await getDiagramWorkerActivity(page);
   expect({
     constructions: helperOnlyActivity.constructions,
@@ -777,13 +778,13 @@ test('Linear File-level Depth assignment preserves history, sessions, and regene
   await expect(firstSourceSummary).toHaveText('No depth track attached');
   expect(await firstSourceRecords.evaluate((element) => element.open)).toBe(false);
   await expect(page.locator('[data-linear-depth-settings]')).toHaveCount(0);
-  await expect(page.locator('[data-linear-source-records]').nth(1).getByText('Per-record Depth TSV')).toHaveCount(0);
+  await expect(page.locator('[data-linear-source-records]').nth(1).getByText('Per-record numeric series')).toHaveCount(0);
 
   const closedHeight = await firstSource.evaluate((element) => element.getBoundingClientRect().height);
   await firstSourceSummary.press('Enter');
   await expect(firstSource).toHaveAttribute('open', '');
   expect(await firstSource.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThan(closedHeight);
-  await expect(page.getByRole('button', { name: /Add Depth TSV series to all files/ })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /Add numeric series to all files/ })).toHaveCount(1);
 
   await page.getByTestId('linear-source-depth-1-1').setInputFiles({
     name: 'common.tsv',
@@ -800,7 +801,7 @@ test('Linear File-level Depth assignment preserves history, sessions, and regene
   await expect(page.locator('[data-linear-source-depth]').nth(1).locator('[data-linear-source-depth-state="empty"]')).toBeVisible();
 
   await page.getByRole('button', {
-    name: 'Add Depth TSV series to all files (file 1)', exact: true
+    name: 'Add numeric series to all files (file 1)', exact: true
   }).click();
   await expect(firstSourceSummary).toHaveText('1 depth track attached');
   expect(await page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.map((sequence) => ({
@@ -1838,7 +1839,7 @@ ORIGIN
   });
   // An unknown top-level field is not a refusal class (receipt 〔拒否〕): Load
   // lists it before it changes anything (BA-D25), and Cancel keeps the work.
-  await answerLoadRepairs(page, ['Session file: the field unknownSemanticState could not be read and was left out.'], 'cancel');
+  await answerLoadRepairs(page, ['Session file: 1 field could not be read and was left out.'], 'cancel', { details: ['unknownSemanticState'] });
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.sessionImportPending)).toBe(false);
   expect(await page.evaluate(() => window.__SESSION_REJECTIONS__)).toBe(2);
   expect(await snapshot()).toEqual(before);
@@ -1890,8 +1891,8 @@ ORIGIN
   // A Session 31 to 33 drew an invalid comparison height; Load lists it
   // before it leaves the height unset (B17, D-OD05).
   await answerLoadRepairs(page, [
-    'Settings: the value "-2" (renderRequest.diagramOptions.configOverrides.comparison_height) cannot be used; it is left unset.'
-  ]);
+    'Match height: the saved value "-2" cannot be used; the default is used instead.'
+  ], 'load', { details: ['renderRequest.diagramOptions.configOverrides.comparison_height = "-2"'] });
   await expect(page.locator('[data-app-notice]')).toContainText('Session loaded: repaired-canonical.gbdraw-session.json', { timeout: 120_000 });
   await expect(page.locator('[data-app-notice] li')).toHaveCount(0);
   expect(dialogs).toEqual([]);
@@ -2072,7 +2073,9 @@ ORIGIN
   expect(linearDrawing.webFiles.bindings.linearSeqs[0].gb.name).toBe(
     'inactive-linear-layout.gbk'
   );
-  expect(circularDrawing.webFiles.bindings.circularSources[0].gb.resourceId).toBe(
+  // Equal bytes under two names are two resources: a resource is shared only between files of one name, the name the
+  // readers read (a depth file's format comes from it).
+  expect(circularDrawing.webFiles.bindings.circularSources[0].gb.resourceId).not.toBe(
     linearDrawing.webFiles.bindings.linearSeqs[0].gb.resourceId
   );
   expect(circularDrawing.editorState).toEqual(expect.any(Object));
@@ -2173,9 +2176,8 @@ test('a Session legend position outside its mode loads as the mode default and g
   });
   // The file is lossy on purpose: Load lists the position and the one it uses (BA-D25).
   await answerLoadRepairs(page, [
-    'Legend: the position "Upper_Left" (drawings[0].ui.layoutPreferences.legend) is not one of its mode\'s positions;'
-      + ' bottom is used.'
-  ], 'load', { timeout: 180000 });
+    'Legend: the position "Upper_Left" is not one of its mode\'s positions; bottom is used.'
+  ], 'load', { timeout: 180000, details: ['drawings[0].ui.layoutPreferences.legend = "Upper_Left"'] });
   await expectSessionLoadedWithoutWarnings(page, { timeout: 180000 });
   expect(await page.evaluate(() => window.__GBDRAW_APP__.mode)).toBe('linear');
   await expect.soft(await reveal(page.locator('#legend-position'))).toHaveValue('bottom');
@@ -3517,6 +3519,247 @@ test('a bedGraph and a two-column Depth file draw as the per-base file of the sa
   expect(depthGroups.perBase.group).toContain('<path');
   expect(depthGroups.bedGraph.group).toBe(depthGroups.perBase.group);
   expect(depthGroups.twoColumns.group).toBe(depthGroups.perBase.group);
+});
+
+// Numeric series settings: a series' Format, Style, Negative color, Baseline,
+// Max and Unit, set in its controls, reach Python in the request (a staged file
+// has no name to tell its format by). The file is a samtools depth file of two
+// signed samples without a header: Auto reads its four columns as bedGraph and
+// refuses it, so the Format reaches the reader or nothing draws (review r1 I1).
+// The global Depth Min is negative (review r1 H1) and the series' Max is Auto
+// (its own top, above the global Depth Max; review r1 M2). The Source recipe of
+// that Generate gives them as CLI flags and the CLI draws the Result; the CLI's
+// own flags write the same request fields. Save then Load keeps every setting
+// and draws the same series.
+test('a signed samtools depth file set as a line with a negative color, a baseline, its own Max and no unit draws as the CLI draws it', async ({ page }, testInfo) => {
+  test.setTimeout(600000);
+  const genbank = readFileSync(sparseGenbankAPath, 'utf8');
+  const rows = [];
+  for (let start = 0, index = 0; start < 40579; index += 1) {
+    const end = Math.min(40579, start + 1 + ((index * 37) % 400));
+    const value = (((index * 13) % 90) - 45) / 10;
+    for (let position = start + 1; position <= end; position += 1) rows.push(`BGC0000708\t${position}\t${value}\t99`);
+    start = end;
+  }
+  const samples = `${rows.join('\n')}\n`;
+  const directory = testInfo.outputPath('numeric-series');
+  mkdirSync(directory, { recursive: true });
+  const inputs = [join(directory, 'BGC0000708.gbk'), join(directory, 'samples.depth.tsv')];
+  writeFileSync(inputs[0], genbank);
+  writeFileSync(inputs[1], samples);
+  const replayEnv = { ...process.env };
+  delete replayEnv.PYTHONPATH;
+  delete replayEnv.PYTHONHOME;
+  const settingsOf = (track) => Object.fromEntries(['format', 'agg', 'style', 'negativeColor', 'baseline', 'minValue', 'maxValue', 'unit']
+    .filter((key) => Object.hasOwn(track, key)).map((key) => [key, track[key]]));
+  const expectedSettings = { format: 'samtools', style: 'line', negativeColor: '#d62728', baseline: 0.5, maxValue: 'auto', unit: '' };
+  const cli = spawnSync(process.env.GBDRAW_PYTHON || 'python', [
+    '-m', 'gbdraw.cli', 'circular', '--gbk', 'BGC0000708.gbk', '--depth_track', 'samples.depth.tsv',
+    '--depth_track_format', 'samtools', '--depth_track_style', 'line', '--depth_track_negative_color', '#d62728',
+    '--depth_track_baseline', '0.5', '--depth_track_max', 'auto', '--depth_track_unit', '', '--depth_min', '-3',
+    '--depth_max', '2', '-f', 'svg', '-o', 'cli', '--save_session'
+  ], { cwd: directory, encoding: 'utf8', env: { ...process.env, PYTHONPATH: repoRoot } });
+  expect(cli.status, cli.stderr).toBe(0);
+  const cliRequest = (await readSessionFile(join(directory, 'cli.gbdraw'))).drawings[0].renderRequest;
+  expect(settingsOf(cliRequest.diagramOptions.depthTracks[0])).toEqual(expectedSettings);
+
+  await openApp(page, { waitForPalette: false });
+  await evaluateWithRetainedPromise(page, async ({ genbankText, signalText }) => {
+    const app = window.__GBDRAW_APP__;
+    app.selectDrawing('circular');
+    app.setCircularInputType('gb');
+    await (async (file) => { const inputs = await import('./js/services/drawing/inputs.js'); const { state: cardState } = await import('./js/state.js'); const slice = cardState.activeDrawing().slices.inputs; const card = inputs.createCircularSource(); inputs.addCircularSource(slice, card); inputs.bindCircularSourceFile(cardState.inputFiles, slice, card.uid, 'gb', file); })(new File([genbankText], 'BGC0000708.gbk', { type: 'text/plain', lastModified: 1 }));
+    app.setCircularDepthFile(0, new File([signalText], 'samples.depth.tsv', { type: 'text/plain', lastModified: 2 }));
+    await window.Vue.nextTick();
+  }, { genbankText: genbank, signalText: samples });
+  const control = async (name) => reveal(page.getByLabel(name, { exact: true }));
+  await (await control('Depth format')).selectOption('samtools');
+  const generated = async (name) => {
+    await generateAndWaitForResult(page);
+    const result = await page.evaluate(() => {
+      const app = window.__GBDRAW_APP__;
+      const source = app.lastRunInfo?.sourceRecipe || {};
+      const svg = app.currentResults()[0].content;
+      return {
+        svg,
+        groups: [...new DOMParser().parseFromString(svg, 'image/svg+xml').querySelectorAll('g[data-gbdraw-slot-renderer="depth"]')].map((group) => group.outerHTML),
+        recipe: { available: source.available, command: source.command || '', reason: source.unavailableReason || '' },
+        draft: { ...app.adv.depth_tracks[0] }
+      };
+    });
+    const file = join(directory, `${name}.gui.svg`);
+    writeFileSync(file, result.svg);
+    return { ...result, file };
+  };
+  const before = await generated('samtools');
+
+  // The series' own controls and the global range, as a user sets them.
+  await (await control('Depth style')).selectOption('line');
+  await (await control('Depth baseline')).selectOption('value');
+  const baselineValue = await control('Depth baseline value');
+  await expect(baselineValue).toHaveValue('0');
+  await baselineValue.fill('0.5');
+  await baselineValue.press('Enter');
+  await (await control('Depth negative color')).fill('#d62728');
+  const unit = await control('Depth unit');
+  await expect(unit).toHaveValue('x');
+  await unit.fill('');
+  await unit.press('Enter');
+  await expect(page.getByRole('button', { name: 'Use the series color below the Depth baseline', exact: true })).toBeEnabled();
+  const seriesMax = await control('Depth series max');
+  await expect(seriesMax).toHaveValue('shared');
+  await seriesMax.selectOption('auto');
+  for (const [name, value] of [['Depth Min', '-3'], ['Depth Max', '2']]) {
+    const field = await reveal(page.getByRole('spinbutton', { name, exact: true }));
+    await field.fill(value);
+    await field.press('Enter');
+  }
+
+  const web = await generated('settings');
+  expect(web.draft).toMatchObject({ format: 'samtools', style: 'line', negative_color: '#d62728', baseline: 0.5, max_value: 'auto', unit: '' });
+  expect(web.groups).toHaveLength(1);
+  expect(web.groups[0]).toContain('#d62728');
+  expect(web.recipe.available, web.recipe.reason).toBe(true);
+  for (const flag of ['--depth_track_format samtools', '--depth_track_style line', "--depth_track_negative_color '#d62728'",
+    '--depth_track_baseline 0.5', '--depth_track_max auto', "--depth_track_unit ''", '--depth_min -3', '--depth_max 2']) {
+    expect(web.recipe.command).toContain(flag);
+  }
+  const replay = spawnSync(process.env.GBDRAW_PYTHON || 'python', [
+    join(repoRoot, 'tests/web/helpers/source-recipe-replay.py'), join(directory, 'replay'), web.recipe.command,
+    web.file, before.file, '-', ...inputs
+  ], { encoding: 'utf8', env: replayEnv });
+  expect(replay.status, `${web.recipe.command}\n${replay.stdout}${replay.stderr}`).toBe(0);
+
+  // Save, then Load in a fresh page: the request, the draft and the controls keep every setting, and Generate draws the same series.
+  const downloadPromise = page.waitForEvent('download', { timeout: 60000 });
+  await evaluateWithRetainedPromise(page, async () => {
+    const app = window.__GBDRAW_APP__;
+    app.sessionTitle = 'numeric-series';
+    await app.saveSessionWithTitle();
+  });
+  const savedSessionPath = await (await downloadPromise).path();
+  const saved = await readSessionFile(savedSessionPath);
+  expect(settingsOf(saved.drawings.find((drawing) => drawing.mode === 'circular').renderRequest.diagramOptions.depthTracks[0]))
+    .toEqual(settingsOf(cliRequest.diagramOptions.depthTracks[0]));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await waitForAppShell(page, { waitForPalette: false });
+  await page.locator('input[accept*=".gbdraw"]').first().setInputFiles(savedSessionPath);
+  await expectSessionLoadedWithoutWarnings(page);
+  await showDrawing(page, { kind: 'circular' });
+  await expect(await control('Depth format')).toHaveValue('samtools');
+  await expect(await control('Depth style')).toHaveValue('line');
+  await expect(await control('Depth series min')).toHaveValue('shared');
+  await expect(await control('Depth series max')).toHaveValue('auto');
+  await expect(await reveal(page.getByRole('spinbutton', { name: 'Depth Min', exact: true }))).toHaveValue('-3');
+  await expect(await reveal(page.getByRole('spinbutton', { name: 'Depth Max', exact: true }))).toHaveValue('2');
+  await expect(await control('Depth baseline')).toHaveValue('value');
+  await expect(await control('Depth baseline value')).toHaveValue('0.5');
+  await expect(await control('Depth negative color')).toHaveValue('#d62728');
+  await expect(await control('Depth unit')).toHaveValue('');
+  const reloaded = await generated('reloaded');
+  expect(reloaded.draft).toMatchObject({ format: 'samtools', style: 'line', negative_color: '#d62728', baseline: 0.5, max_value: 'auto', unit: '' });
+  expect(reloaded.groups).toEqual(web.groups);
+});
+
+// OV-3885, OV-3886 and the words of the series controls: at the desktop sidebar each
+// Depth setting shows its words whole and on one line, inside its box.
+test('the Depth settings show their words whole in both modes (OV-3885)', async ({ page }) => {
+  test.setTimeout(300000);
+  const genbank = readFileSync(sparseGenbankAPath, 'utf8');
+  const bedGraph = 'BGC0000708\t0\t20000\t-1.5\nBGC0000708\t20000\t40579\t2\n';
+  await openApp(page, { waitForPalette: false });
+  // The lines of an element's text (a flex item has one client rect however
+  // many lines its text takes, so count the line boxes of the text itself),
+  // whether an ellipsis cuts it (its text is wider than the room inside its
+  // padding; its scroll width leaves the end padding out, so it misses a text
+  // that runs into that padding), and whether it or the help tip after it ends
+  // past the bordered box that holds it.
+  const cutByEllipsis = (element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const style = getComputedStyle(element);
+    const room = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    return range.getBoundingClientRect().width > room + 0.5;
+  };
+  await page.evaluate(`window.cutByEllipsis = ${cutByEllipsis.toString()};`);
+  const shownWhole = (locator) => locator.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const tops = new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top)));
+    const tip = element.closest('label')?.nextElementSibling;
+    const right = Math.max(element.getBoundingClientRect().right, tip ? tip.getBoundingClientRect().right : 0);
+    return {
+      text: element.textContent.trim(),
+      lines: tops.size,
+      cut: window.cutByEllipsis(element),
+      outside: right > element.parentElement.closest('.rounded').getBoundingClientRect().right + 0.5
+    };
+  });
+  for (const mode of ['circular', 'linear']) {
+    if (mode === 'circular') {
+      await evaluateWithRetainedPromise(page, async ({ genbankText, signalText }) => {
+        const app = window.__GBDRAW_APP__;
+        app.selectDrawing('circular');
+        app.setCircularInputType('gb');
+        const inputs = await import('./js/services/drawing/inputs.js');
+        const { state: cardState } = await import('./js/state.js');
+        const slice = cardState.activeDrawing().slices.inputs;
+        const card = inputs.createCircularSource();
+        inputs.addCircularSource(slice, card);
+        inputs.bindCircularSourceFile(cardState.inputFiles, slice, card.uid, 'gb', new File([genbankText], 'BGC0000708.gbk', { type: 'text/plain', lastModified: 1 }));
+        app.setCircularDepthFile(0, new File([signalText], 'signal.bedgraph', { type: 'text/plain', lastModified: 2 }));
+        await window.Vue.nextTick();
+      }, { genbankText: genbank, signalText: bedGraph });
+    } else {
+      await showDrawing(page, { kind: 'linear' });
+      await evaluateWithRetainedPromise(page, async ({ genbankText, signalText }) => {
+        const app = window.__GBDRAW_APP__;
+        app.setLinearSeqPrimaryFile(0, 'gb', new File([genbankText], 'BGC0000708.gbk', { type: 'text/plain', lastModified: 1 }));
+        app.setLinearDepthFile(app.linearSeqs[0], 0, new File([signalText], 'signal.bedgraph', { type: 'text/plain', lastModified: 2 }));
+        await window.Vue.nextTick();
+      }, { genbankText: genbank, signalText: bedGraph });
+    }
+    const sharedAxis = await reveal(page.getByRole('checkbox', { name: 'Shared Y-axis', exact: true, includeHidden: true }));
+    await expect(sharedAxis).toBeVisible();
+    expect(await shownWhole(sharedAxis.locator('xpath=following-sibling::span[1]')), mode)
+      .toEqual({ text: 'Shared Y-axis', lines: 1, cut: false, outside: false });
+    // An empty field's automatic value is its hint (OV-4014), cut or not by textFit of app/field-hint.js.
+    const depthMin = page.getByRole('spinbutton', { name: 'Depth Min', exact: true });
+    expect(await depthMin.evaluate(async (field) => {
+      const { textFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
+      return {
+        text: field.placeholder,
+        cut: textFit(field)?.cut,
+        outside: field.getBoundingClientRect().right > field.parentElement.closest('.rounded').getBoundingClientRect().right + 0.5
+      };
+    }), mode).toEqual({ text: '0 or below (auto)', cut: false, outside: false });
+    const negativeColor = await reveal(page.getByLabel('Depth negative color', { exact: true }));
+    const negativeState = negativeColor.locator('xpath=following-sibling::span[1]');
+    expect(await shownWhole(negativeState), mode).toEqual({ text: 'Default', lines: 1, cut: false, outside: false });
+    await negativeColor.fill('#d62728');
+    await expect(negativeState).toHaveText('Custom');
+    expect(await shownWhole(negativeState), mode).toEqual({ text: 'Custom', lines: 1, cut: false, outside: false });
+    // OV-3886: every auto text of the Depth settings box and of the series row shows whole, without an ellipsis.
+    const autoTexts = await page.evaluate(async (shownMode) => {
+      await document.fonts.ready;
+      const { textFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
+      const box = document.querySelector(`input[type=checkbox][aria-describedby="help-${shownMode}-shared-y-axis"]`).closest('div.rounded');
+      const series = document.querySelector(`select[aria-describedby^="help-${shownMode}-depth-format-"]`).closest('.rounded.border');
+      return [box, series].flatMap((root) => Array.from(root.querySelectorAll('.auto-value-input:placeholder-shown'), (field) => ({
+        field: field.getAttribute('aria-label'),
+        text: field.placeholder,
+        cut: textFit(field)?.cut
+      })));
+    }, mode);
+    expect(autoTexts.filter((row) => row.cut), mode).toEqual([]);
+    expect(autoTexts, mode).toEqual(expect.arrayContaining([
+      { field: 'Depth Max', text: 'from data (auto)', cut: false },
+      { field: 'Depth large tick', text: 'ends (auto)', cut: false },
+      ...(mode === 'circular'
+        ? [{ field: 'Depth Window', text: 'by length (auto)', cut: false }]
+        : [{ field: 'Depth height', text: '10 px (auto)', cut: false }])
+    ]));
+  }
 });
 
 test('BGC session keeps restored feature metadata selectable in the preview', async ({ page }) => {

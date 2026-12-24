@@ -46,6 +46,8 @@ import { msg, t } from '../utils/i18n.js';
 import { askTrackSourceRemoval } from './track-slot-edits.js';
 import { ringRowsSwapCrossesAxis } from './circular-track-slots.js';
 import { searchedRingSources } from '../services/circular-conservation-keys.js';
+import { oneCircleRefusalText, oneCircleShowRefusalText } from '../services/one-circle-layout.js';
+import { toRaw } from '../utils/vue-raw.js';
 /** @import { SavedTrackLayout } from './feature-editor/placement-actions.js' */
 /** @import { DiagramMode, DrawingState, SessionBusy, WebState } from '../state.js' */
 /** @import { AskingStackPorts, SwitchedTrackRow } from './track-slot-edits.js' */
@@ -81,6 +83,7 @@ const { computed } = window.Vue;
 const DURING_RUN_REFUSED = /** @type {const} */ ('not-during-run');
 /** @typedef {(drawingMode: DiagramMode) => DrawingState | null} ShownDrawingOfMode The shown drawing when it is of that mode. */
 /** @typedef {(drawing: DrawingState) => void} DrawingRingStep A ring transition of one drawing. */
+/** @typedef {string} RingRowKey A ring row's key in the ring list, which stays the ring's (`carryRingRowKeys`). */
 /**
  * The series a change of the comparison sources leaves and how it moves the rings' keys (`RingKeyChanges`).
  * @typedef {{ series: readonly RawConservationSeriesEntry[], keyChanges: RingKeyChanges }} RingSeriesChange
@@ -207,6 +210,80 @@ const isDerivedCircularConservationReplay = (drawing) => (
 const ringRowFiles = (drawing) => {
   const { lists, places } = ringGenomePlaces(drawing);
   return places.map((place) => (place === null ? [] : [...(lists[place] || [])]));
+};
+/**
+ * The ring list's row keys of a drawing (OV-4032): the row key of each ring key (`sourceKey`) a ring of the drawing has
+ * held (`rows`), and the ring key that holds each row key now (`holders`).
+ * @typedef {{ rows: Map<string, RingRowKey>, holders: Map<RingRowKey, string> }} RingRowKeys
+ */
+/**
+ * The rings' reconcile, the one move of the rings to their new keys (`RingKeyChanges`), carries each ring's row key to
+ * its new key, as it moves the ring's managed stack row (`carryRingRowKeys`). A ring no reconcile has named yet (a new
+ * ring, a ring of a Duplicate's copy or of a Load) is listed by its ring key (`ringRowKey`) and keeps that row key. A
+ * ring's earlier keys keep naming its row, so a History restore of them (it calls no reconcile) shows the ring's row
+ * again, unless another ring has taken the key since: after a Remove of the first of two copies of one file, the
+ * restored first copy shows the second copy's row (OV-4039; telling them apart needs an id of the ring itself). The keys
+ * live as long as their drawing (R15).
+ * @type {WeakMap<DrawingState, RingRowKeys>}
+ */
+const ringRowKeysOfDrawing = new WeakMap();
+let nextRingRowKey = 1;
+/**
+ * The row key a ring key names (`RingRowKeys`): the one stored, else, for a ring no reconcile has named yet, one made
+ * of the ring key.
+ * @param {Map<string, RingRowKey>} rows @param {string} key
+ * @returns {RingRowKey}
+ */
+const ringRowKey = (rows, key) => rows.get(key) ?? `ring-key:${key}`;
+/**
+ * Carries the drawing's ring row keys through a change of the rings' keys; the series is the one the change left.
+ * A ring keeps the row key its key held before the change (`keyChanges`) or, when its key did not move, the row key its
+ * key holds (`ringRowKey`; a row key no ring holds yet is its own); a row key another ring took since (a key a ring
+ * left and a new ring takes) is not reused.
+ * @param {DrawingState} drawing @param {RingKeyChanges} keyChanges
+ */
+const carryRingRowKeys = (drawing, keyChanges) => {
+  const { rows, holders } = ringRowKeysOfDrawing.get(toRaw(drawing)) ?? { rows: new Map(), holders: new Map() };
+  /** @type {Map<string, RingRowKey>} */
+  const moved = new Map();
+  keyChanges.forEach((key, previous) => {
+    if (key) moved.set(key, ringRowKey(rows, previous));
+  });
+  /** @type {Set<RingRowKey>} */
+  const taken = new Set();
+  drawing.circularConservation.series.forEach((/** @type {RawConservationSeriesEntry} */ entry) => {
+    const key = String(entry.sourceKey || '');
+    const held = keyChanges.has(key) ? undefined : ringRowKey(rows, key);
+    const kept = moved.get(key) ?? (held !== undefined && (holders.get(held) ?? key) === key ? held : undefined);
+    let rowKey = kept;
+    if (rowKey === undefined || taken.has(rowKey)) {
+      rowKey = `ring-row-${nextRingRowKey}`;
+      nextRingRowKey += 1;
+    }
+    taken.add(rowKey);
+    rows.set(key, rowKey);
+    holders.set(rowKey, key);
+  });
+  ringRowKeysOfDrawing.set(toRaw(drawing), { rows, holders });
+};
+/**
+ * Each ring row's key in the ring list, in series order (`carryRingRowKeys`, `ringRowKey`). Two rows of one key (two
+ * entries of one ring key) count their occurrence.
+ * @param {DrawingState} drawing
+ * @returns {RingRowKey[]}
+ */
+const ringRowKeys = (drawing) => {
+  const known = ringRowKeysOfDrawing.get(toRaw(drawing))?.rows ?? new Map();
+  /** @type {Set<RingRowKey>} */
+  const shown = new Set();
+  return drawing.circularConservation.series.map((/** @type {RawConservationSeriesEntry} */ entry) => {
+    const key = String(entry.sourceKey || '');
+    const rowKey = ringRowKey(known, key);
+    let unique = rowKey;
+    for (let count = 1; shown.has(unique); count += 1) unique = `${rowKey}#${count}`;
+    shown.add(unique);
+    return unique;
+  });
 };
 /**
  * The source index a series entry names (its place among the sources), else its place in the series.
@@ -455,8 +532,9 @@ export const createCircularConservationSources = ({
   // Session Load (`afterImport`). It leaves Show Comparison Rings as it is: a
   // change of the files sets it first (`changeRingSourceFiles`). A History
   // restore and the Load rollback install what they captured.
-  // The managed ring rows move to their rings' new keys here, once per
-  // transition (`rekeyCircularConservationRows`): `keyChanges` are those the
+  // The managed ring rows and the ring list's row keys move to their rings'
+  // new keys here, once per transition (`rekeyCircularConservationRows`,
+  // `carryRingRowKeys`): `keyChanges` are those the
   // transition made before (a removed ring's row, a ring row's file edit),
   // followed by those of the series the one matcher leaves.
   // It ends each transition with the rings' identity invariant
@@ -503,6 +581,7 @@ export const createCircularConservationSources = ({
     // OV-3200 in a replay).
     drawing.circularConservation.labels = '';
     rekeyCircularConservationRows(drawing, reconciled.keyChanges);
+    carryRingRowKeys(drawing, reconciled.keyChanges);
     refreshCircularConservationSlots(drawing);
   };
   // Reset Settings: the kept comparison files keep a ring row each, with the
@@ -593,6 +672,8 @@ export const createCircularConservationSeriesPanel = ({
    */
   const setCircularConservationUploadFiles = (nextFiles) => shownAction('circular', (drawing) => {
     const sourceFiles = normalizeFileList(nextFiles);
+    // On one circle the tables can be removed, not chosen (the uploader's choice is off there).
+    if (sourceFiles.length > 0 && oneCircleRefusalText(drawing, 'conservation')) return oneCircleRefusalText(drawing, 'conservation');
     /** @param {() => void} [turnOffReaching] */
     const apply = (turnOffReaching) => {
       changeRingSourceFiles(state, drawing, sourceFiles.length > 0 ? RING_FILE_ADDED : RING_FILE_REMOVED, () => {
@@ -609,8 +690,11 @@ export const createCircularConservationSeriesPanel = ({
   const circularConservationSeriesRows = computed(() => {
     const drawing = state.activeDrawing();
     const rowFiles = ringRowFiles(drawing);
+    const keys = ringRowKeys(drawing);
     return (Array.isArray(drawing.circularConservation.series) ? drawing.circularConservation.series : []).map((/** @type {RawConservationSeriesEntry} */ entry, /** @type {number} */ index) => ({
       index,
+      // The row's identity, its `v-for` key: a row keeps its fields (and their focus) while the ring is the same ring.
+      key: keys[index],
       filename: String(entry?.fileName || `source_${Number(index) + 1}`).trim(),
       sourceLabel: isCircularConservationUploadSource(drawing)
         ? t('BLAST {n}', { n: Number(index) + 1 })
@@ -697,11 +781,15 @@ export const createCircularConservationSeriesPanel = ({
   // Comparison Rings, and a ring row's name or color.
   /** @param {'losat' | 'upload'} source */
   const changeCircularConservationSource = (source) => shownAction('circular', (drawing) => {
+    // Run LOSAT is off on one circle, which draws no ring; Upload BLAST TSV keeps the tables as they are.
+    if (source === 'losat' && oneCircleRefusalText(drawing, 'conservation')) return oneCircleRefusalText(drawing, 'conservation');
     changeRingSourceFiles(state, drawing, RING_SOURCE_CHANGED, () => { drawing.circularConservation.source = source; });
     reconcileCircularConservation(drawing);
   }, DURING_RUN_REFUSED);
-  /** @param {boolean} shown */
+  /** @param {boolean} shown Off on one circle: the switch keeps its value. */
   const setCircularConservationShown = (shown) => shownAction('circular', (drawing) => {
+    const off = oneCircleShowRefusalText(drawing, 'conservation');
+    if (off) return off;
     drawing.circularConservation.enabled = shown;
     refreshCircularConservationSlots(drawing);
   });
@@ -793,6 +881,7 @@ const createRingRowFileEdits = ({ state, shownAction, setRingGenomeLists }) => {
     const picked = Array.from(event?.target?.files || []).filter(Boolean);
     if (event?.target) event.target.value = '';
     if (picked.length === 0) return;
+    if (oneCircleRefusalText(drawing, 'conservation')) return oneCircleRefusalText(drawing, 'conservation');
     const added = picked.map((file) => /** @type {InputFileRef} */ (registerChosenComparisonFile(state, file)));
     setRingRowFiles(drawing, Number(rowIndex), [...(ringRowFiles(drawing)[Number(rowIndex)] || []), ...added], RING_FILE_REPLACED);
   }, DURING_RUN_REFUSED);
@@ -831,6 +920,7 @@ export const createCircularConservationComparisonFiles = ({
     const target = event?.target || null;
     const selectedFile = Array.from(target?.files || []).filter(Boolean)[0] || null;
     if (!selectedFile) return;
+    if (oneCircleRefusalText(drawing, 'conservation')) return oneCircleRefusalText(drawing, 'conservation');
     const selectedRef = /** @type {InputFileRef} */ (state.inputFiles.registerFile(selectedFile));
     // D12: the Python ring reader names a GenBank or DDBJ row after it is added
     // (`keepRecordLabelDefault` ends a failed read). Generate waits for these reads before it reads the row labels.

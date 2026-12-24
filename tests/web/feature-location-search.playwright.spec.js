@@ -40,12 +40,16 @@ test('feature list, popup, hover, and Location search use 1-based INSDC location
   const ids = await page.evaluate(() => Object.fromEntries(window.__GBDRAW_APP__.extractedFeatures
     .filter((feature) => feature.locus_tag)
     .map((feature) => [feature.locus_tag, feature.svg_id])));
+  const rowIds = await page.evaluate(() => Object.fromEntries(window.__GBDRAW_APP__.extractedFeatures
+    .filter((feature) => feature.locus_tag)
+    .map((feature) => [feature.locus_tag, feature.id])));
 
   const drawer = page.locator('.right-drawer');
   await page.locator('.drawer-toggle').click();
   await expect(drawer.getByText(/^Features \(\d+\)$/)).toBeVisible();
-  for (const location of ['301..600 (+)', SPLIT, MINUS]) {
-    await expect(drawer.getByTitle(location, { exact: true })).toHaveText(location);
+  // Each Features list row shows its feature's location in the cell named by the feature's id.
+  for (const [locusTag, location] of [['LOC_0001', '301..600 (+)'], ['LOC_0002', SPLIT], ['LOC_0003', MINUS]]) {
+    await expect(drawer.locator(`[id="cut-feature-location-${encodeURIComponent(rowIds[locusTag])}"]`)).toHaveText(location);
   }
   await evaluateWithRetainedPromise(page, async (id) => {
     const app = window.__GBDRAW_APP__;

@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 const { join } = require('node:path');
 const { readFileSync, writeFileSync } = require('node:fs');
 const { readSessionFile, writeGallerySessionFile } = require('./helpers/session-file.cjs');
-const { evaluateWithRetainedPromise, openApp, reveal, generateAndWaitForResult, getDiagramWorkerActivity } = require('./helpers/app-lifecycle.cjs');
+const { answerChoicePrompt, evaluateWithRetainedPromise, openApp, reveal, generateAndWaitForResult, getDiagramWorkerActivity } = require('./helpers/app-lifecycle.cjs');
 const { inspectSafeDetails } = require('./helpers/operation-error.cjs');
 const { showDrawing, showPhonePane } = require('./helpers/drawing-bar.cjs');
 const { shownSavedDrawing } = require('./helpers/saved-session.cjs');
@@ -20,11 +20,15 @@ const setup = async (page, mode = 'circular') => {
   await openApp(page);
   await load(page, fixture(mode));
   await page.waitForFunction(() => window.__GBDRAW_APP__.extractedFeatures.length);
-  await evaluateWithRetainedPromise(page, async () => {
+  const adding = evaluateWithRetainedPromise(page, async () => {
     const a = window.__GBDRAW_APP__;
     Object.assign(a.newSpecRule, { feat: 'CDS', qual: 'product', val: '(?i)protein', color: '#f01234', cap: '' });
     await a.addSpecificRule();
   });
+  // No product of the circular Session names a protein: the rule colors no drawn feature, so Color Rule Not Shown
+  // asks (OV-4245), as does each edit below that leaves the unseen rule unseen.
+  if (mode === 'circular') await answerChoicePrompt(page, 'Color Rule Not Shown', 'anyway');
+  await adding;
   await reveal(page.getByLabel('Color rule 1 pattern', { exact: true }));
 };
 const snapshot = page => page.evaluate(async () => {
@@ -100,6 +104,7 @@ for (const mode of ['circular', 'linear']) for (const width of [1600, 390]) {
     await reject(page);
     await field.fill('(?P<enzyme>protein)');
     await field.dispatchEvent('change'); // retain input focus while the real asynchronous live edit commits
+    if (mode === 'circular') await answerChoicePrompt(page, 'Color Rule Not Shown', 'anyway');
     await expect.poll(async () => (await draft(page))?.draft).toBe(null);
     await expect(field).toBeFocused();
     expect((await snapshot(page)).undo).toBe(before.undo + 1);
@@ -203,7 +208,7 @@ test('native runtime initialization and transport preparation failures retain th
   await page.evaluate(() => {
     const send = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message, ...args) {
-      if (message.operation === 'evaluateRules') {
+      if (message.operation === 'evaluateCatalogRules') {
         Worker.prototype.postMessage = send;
         throw { code: 'RESOURCE_INVALID', operation: 'evaluateRules', stage: 'resource-staging', message: 'PRIVATE_PREPARATION_SENTINEL' };
       }
@@ -322,7 +327,7 @@ for (const boundary of ['drawer', 'mode cycle', 'remove', 'reorder', 'Session', 
       const a = window.__GBDRAW_APP__;
       const send = Worker.prototype.postMessage;
       Worker.prototype.postMessage = function (message, ...args) {
-        if (message.operation === 'evaluateRules') {
+        if (message.operation === 'evaluateCatalogRules') {
           Worker.prototype.postMessage = send;
           window.__heldKind = message.payload?.kind;
           window.__releasePattern = () => send.call(this, message, ...args);
@@ -340,9 +345,26 @@ for (const boundary of ['drawer', 'mode cycle', 'remove', 'reorder', 'Session', 
     // The drawing switch waits while the rule edit is matched (OV-1100, PD-OI-090 scenario revision 2).
     if (boundary === 'mode cycle') expect(await page.evaluate(() => { const a = window.__GBDRAW_APP__; return [a.selectDrawing('linear').status, a.mode]; })).toEqual(['busy', 'circular']);
     if (boundary === 'remove') await page.evaluate(() => window.__GBDRAW_APP__.removeSpecificRule(0));
-    if (boundary === 'reorder') await evaluateWithRetainedPromise(page, async () => { const a = window.__GBDRAW_APP__; Object.assign(a.newSpecRule, { feat: 'CDS', qual: 'product', val: 'other', color: '#abcdef', cap: '' }); await a.addSpecificRule(); await a.moveSpecificRuleDown(0); });
+    // The Session's products name no "other" and no protein, so the add and the move of the unseen rule each ask
+    // Color Rule Not Shown (OV-4245); the move asks once the add has written its row.
+    if (boundary === 'reorder') {
+      await Promise.all([
+        evaluateWithRetainedPromise(page, async () => { const a = window.__GBDRAW_APP__; Object.assign(a.newSpecRule, { feat: 'CDS', qual: 'product', val: 'other', color: '#abcdef', cap: '' }); await a.addSpecificRule(); await a.moveSpecificRuleDown(0); }),
+        (async () => {
+          await answerChoicePrompt(page, 'Color Rule Not Shown', 'anyway');
+          await page.waitForFunction(() => window.__GBDRAW_APP__.manualSpecificRules.length === 2);
+          await answerChoicePrompt(page, 'Color Rule Not Shown', 'anyway');
+        })()
+      ]);
+    }
     if (boundary === 'Session') expect(await page.evaluate(() => window.__GBDRAW_APP__.sessionLoadAvailable)).toBe(false);
-    if (boundary === 'new edit') await page.evaluate(() => window.__GBDRAW_APP__.setSpecificRuleField(0, 'val', '(?P<enzyme>protein)'));
+    // The stored rule `(?i)protein` and the new pattern both color no drawn feature: this edit asks too.
+    if (boundary === 'new edit') {
+      await Promise.all([
+        page.evaluate(() => window.__GBDRAW_APP__.setSpecificRuleField(0, 'val', '(?P<enzyme>protein)')),
+        answerChoicePrompt(page, 'Color Rule Not Shown', 'anyway')
+      ]);
+    }
     if (boundary === 'new keystroke') await page.getByLabel('Color rule 1 pattern', { exact: true }).fill('[new');
     if (boundary === 'Worker cancellation') await page.evaluate(async () => { const { cancelDiagramGeneration } = await import('/gbdraw/web/js/services/diagram-generation.js'); cancelDiagramGeneration(); await window.__pendingPattern; });
     const current = await snapshot(page);

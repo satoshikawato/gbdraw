@@ -151,11 +151,11 @@ test('the field writes each side, keeps its unit as view state, and shows a valu
   // (review S3, D-60).
   shown = { first: '190 × 143.2 mm', second: '718 × 541 px', larger: { sides: [{ side: 'width', length: '180 mm' }], causes: ['legend-edits', 'canvas-padding'] } };
   assert.equal(field.figureSizeLine.value, 'Figure: 190 × 143.2 mm (718 × 541 px)');
-  assert.equal(field.figureSizeLarger.value, 'Larger than the requested 180 mm width: the edit could not be fitted (see the note above the preview).');
+  assert.equal(field.figureSizeLarger.value, 'Larger than the requested 180 mm width: the figure could not be fitted to it after the edit (see the note above the preview).');
   shown = { ...shown, larger: { sides: [{ side: 'width', length: '180 mm' }], causes: ['canvas-padding'] } };
-  assert.equal(field.figureSizeLarger.value, 'Larger than the requested 180 mm width: the edit could not be fitted (see the note above the preview).');
+  assert.equal(field.figureSizeLarger.value, 'Larger than the requested 180 mm width: the figure could not be fitted to it after the edit (see the note above the preview).');
   shown = { ...shown, larger: { sides: [{ side: 'width', length: '180 mm' }], causes: ['legend-edits', 'moved-items'] } };
-  assert.equal(field.figureSizeLarger.value, 'Larger than the requested 180 mm width: the edit could not be fitted (see the note above the preview).');
+  assert.equal(field.figureSizeLarger.value, 'Larger than the requested 180 mm width: the figure could not be fitted to it after the edit (see the note above the preview).');
   // A move is never fitted: the sentence names it.
   shown = { ...shown, larger: { sides: [{ side: 'height', length: '120 mm' }], causes: ['moved-items'] } };
   assert.equal(field.figureSizeLarger.value, 'Larger than the requested 120 mm height after moves of the Legend, title, or scale, which the fit does not include.');
