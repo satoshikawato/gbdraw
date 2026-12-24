@@ -2,7 +2,7 @@
 /** @import { DrawingState, WebState } from '../../state.js' */
 /** @import { LegendRow } from '../../services/drawing/paint.js' */
 /** @import { PythonLegendKey } from '../../services/legend-svg.js' */
-/** @import { FeatureLegendRows, RuleLegendIntent, RuleRowColor, SpecificColorRule, SpecificRuleBuild, SpecificRuleInput } from '../../services/specific-color-rules.js' */
+/** @import { FeatureLegendRows, FeatureTypeColors, RuleLegendIntent, RuleRowColor, SpecificColorRule, SpecificRuleBuild, SpecificRuleInput } from '../../services/specific-color-rules.js' */
 /** @import { AskChoice, ChoiceRequest, NoticeRequest, ShowNotice } from '../app-messages.js' */
 /** @import { UnseenRule } from '../../services/rule-matchers.js' */
 /** @import { FeatureDrawnContext } from '../../services/feature-visibility.js' */
@@ -14,7 +14,8 @@ import { normalizeUserFacingError } from '../../utils/error-normalization.js';
 import { joinedLegendRow, runWhenPrepared, synthesizedRuleTable } from '../rule-matching.js';
 import { settleCommittedField } from '../committed-value.js';
 import { isHashSpecificRule, ruleMatcher, ruleMatchesFeature, unseenRule } from '../../services/rule-matchers.js';
-import { appliedFeatureColorOf, appliedFeatureColors, isTypeColorValue, resolveColorToHex } from '../../utils/color-utils.js';
+import { appliedFeatureColorOf, appliedFeatureColors, isTypeColorValue, resolveColorToHex, ruleFill } from '../../utils/color-utils.js';
+import { legendColorIdentity } from '../../services/legend-row-names.js';
 import { isCardRow, serializeSpecificRules, withoutImportedRows } from '../../services/file-imports.js';
 import { formatFeatureRange, getFeatureColorRuleHash } from '../../services/feature-utils.js';
 import {
@@ -198,20 +199,68 @@ const buildOnPreparedMatches = async (prepared, build, drawnFeatures, legendRows
 const UNSEEN_RULE_ANYWAY = Object.freeze({
   add: msg('Add the rule anyway'), edit: msg('Apply the edit anyway'), move: msg('Move the rule anyway')
 });
-/** @param {Partial<SpecificColorRule>} rule A rule's name: its Legend name, else its pattern. */
-const ruleName = (rule) => String(rule.cap || rule.val || '');
-// Color Rule Not Shown (OV-4245, Owner D-429 2026-12-14): why the rule colors no drawn feature, one line per reason.
+/** @param {Partial<SpecificColorRule>} rule A rule's name: its Legend name as the Result writes it, else its pattern. */
+const ruleName = (rule) => writtenLegendCaption(rule.cap) || String(rule.val || '');
 /**
- * @param {UnseenRule<Partial<SpecificColorRule>>} unseen
+ * A rule of the next table that colors no drawn feature, why, the table as the commit prepares it, and the type
+ * colors the rules table's swatches fill a Palette color rule in (the drawing's colors).
+ * @typedef {{ unseen: UnseenRule<Partial<SpecificColorRule>>, rule: Partial<SpecificColorRule>, rules: readonly Partial<SpecificColorRule>[], palette: FeatureTypeColors }} UnseenRow
+ */
+/** The fields of a rule row in the rules table's order, by which a rule is told from another of its name. */
+const RULE_ROW_FIELDS = /** @type {const} */ (['feat', 'qual', 'val', 'color']);
+/**
+ * What tells a rule from the other rows of its name: the values of the fields in which it differs from them, or,
+ * when one of them differs in none, its row number in the rules table.
+ * @typedef {{ values: string } | { row: number }} RuleDetail
+ */
+// A rule's name as a question, a notice line or a reason line reads it (OV-4609): its name and, when another row of
+// the table `rules` has that name, what tells it from those rows (`detail`; null when no other row has it). `leftOut`
+// are rows it need not be told from: the rows the same notice line counts with it. A field reads
+// as the rules table shows it: the color as the row's swatch fills (`ruleFill`, in the type colors `palette`), compared
+// as the Legend compares swatches (`legendColorIdentity`). The rows are found by identity; the number is only shown.
+/**
+ * @param {Partial<SpecificColorRule>} rule
+ * @param {Pick<UnseenRow, 'rules' | 'palette'>} table
+ * @param {ReadonlySet<Partial<SpecificColorRule>>} [leftOut]
+ * @returns {{ name: string, detail: RuleDetail | null }}
+ */
+const ruleNaming = (rule, { rules, palette }, leftOut = new Set()) => {
+  const name = ruleName(rule);
+  /** @param {Partial<SpecificColorRule>} row @param {typeof RULE_ROW_FIELDS[number]} field */
+  const shown = (row, field) => (field === 'color' ? ruleFill(row.color, String(row.feat ?? ''), palette) : String(row[field] ?? ''));
+  /** @param {Partial<SpecificColorRule>} row @param {typeof RULE_ROW_FIELDS[number]} field */
+  const compared = (row, field) => (field === 'color' ? legendColorIdentity(shown(row, field)) : shown(row, field));
+  const differing = rules.filter((row) => row !== rule && !leftOut.has(row) && ruleName(row) === name)
+    .map((row) => RULE_ROW_FIELDS.filter((field) => compared(rule, field) !== compared(row, field)));
+  if (!differing.length) return { name, detail: null };
+  if (differing.some((fields) => !fields.length)) return { name, detail: { row: rules.indexOf(rule) + 1 } };
+  const values = RULE_ROW_FIELDS.filter((field) => differing.some((fields) => fields.includes(field)))
+    .map((field) => shown(rule, field)).join(', ');
+  return { name, detail: { values } };
+};
+// Color Rule Not Shown (OV-4245, Owner D-429 2026-12-14): why the rule colors no drawn feature, one line per reason.
+// The one rule that colors its features first is named apart from the rows of its name (`ruleNaming`).
+/**
+ * @param {UnseenRow} found
  * @returns {Wording[]}
  */
-const unseenRuleReasons = ({ ownColored, otherRules, noMatch }) => {
+const unseenRuleReasons = (found) => {
+  const { ownColored, otherRules, noMatch } = found.unseen;
   const colored = otherRules.reduce((sum, { count }) => sum + count, 0);
   /** @type {Wording} */
-  const otherLine = () => (otherRules.length === 1
-    ? tn(colored, '{count} feature is colored first by the rule "{other}".', '{count} features are colored first by the rule "{other}".',
-      { other: ruleName(otherRules[0].rule) })
-    : t('{count} features are colored first by other rules.', { count: colored }));
+  const otherLine = () => {
+    if (otherRules.length !== 1) return t('{count} features are colored first by other rules.', { count: colored });
+    const { name: other, detail } = ruleNaming(otherRules[0].rule, found);
+    if (!detail) {
+      return tn(colored, '{count} feature is colored first by the rule "{other}".', '{count} features are colored first by the rule "{other}".',
+        { other });
+    }
+    return 'row' in detail
+      ? tn(colored, '{count} feature is colored first by the rule "{other}" (row {n}).',
+        '{count} features are colored first by the rule "{other}" (row {n}).', { other, n: detail.row })
+      : tn(colored, '{count} feature is colored first by the rule "{other}" ({detail}).',
+        '{count} features are colored first by the rule "{other}" ({detail}).', { other, detail: detail.values });
+  };
   return [
     ...(ownColored ? [() => tn(ownColored, '{count} feature has its own color, which wins over every color rule.',
       '{count} features have their own colors, which win over every color rule.')] : []),
@@ -222,17 +271,19 @@ const unseenRuleReasons = ({ ownColored, otherRules, noMatch }) => {
 // The question of a write whose rule colors no drawn feature: its reasons, and the choices. Reset is offered for
 // the features whose own color wins over the rule.
 /**
- * @param {UnseenRule<Partial<SpecificColorRule>>} unseen
- * @param {Partial<SpecificColorRule>} rule
+ * @param {UnseenRow} found
  * @param {UnseenRuleWrite} write
  * @returns {ChoiceRequest}
  */
-const unseenRuleQuestion = (unseen, rule, write) => {
-  const { ownColored } = unseen;
+const unseenRuleQuestion = (found, write) => {
+  const { ownColored } = found.unseen;
+  const { name, detail } = ruleNaming(found.rule, found);
   return {
     title: t('Color Rule Not Shown'),
-    description: t('The rule "{name}" colors no drawn feature:', { name: ruleName(rule) }),
-    items: unseenRuleReasons(unseen).map((reason) => reason()),
+    description: !detail ? t('The rule "{name}" colors no drawn feature:', { name })
+      : 'row' in detail ? t('The rule "{name}" (row {n}) colors no drawn feature:', { name, n: detail.row })
+        : t('The rule "{name}" ({detail}) colors no drawn feature:', { name, detail: detail.values }),
+    items: unseenRuleReasons(found).map((reason) => reason()),
     actions: [
       ...(ownColored ? [{ id: 'reset', tone: /** @type {const} */ ('primary'),
         label: tn(ownColored, 'Reset its own color ({count})', 'Reset their own colors ({count})'),
@@ -244,31 +295,44 @@ const unseenRuleQuestion = (unseen, rule, write) => {
 // The notice after a rules TSV import or a preset (Owner D-429 Q1 = C): each rule it brought that colors no drawn
 // feature, with its reasons. Rules whose lines would read the same, one name and the same reasons, are one line with
 // their count (OV-4421: COG writes a db_xref, a Dbxref and a note row per category), as the Legend draws one row per
-// name; the heading counts every rule.
+// name; the heading counts every rule. A line's rules are told from every row of their name that is not on the line
+// (`ruleNaming`, OV-4609); rows of one name and reasons that those rows tell apart differently are told from each
+// other too, each then on a line of its own.
 /**
- * @param {{ unseen: UnseenRule<Partial<SpecificColorRule>>, rule: Partial<SpecificColorRule> }[]} found
+ * @param {readonly UnseenRow[]} found
  * @returns {NoticeRequest}
  */
 const unseenRulesNotice = (found) => {
-  /** @type {Map<string, { name: string, reasons: Wording, count: number }>} The lines by what they read, in order. */
-  const lines = new Map();
-  for (const { unseen, rule } of found) {
-    const name = ruleName(rule);
+  /** @type {Map<string, { name: string, reasons: Wording, rows: UnseenRow[] }>} The rows by name and reasons, in order. */
+  const groups = new Map();
+  for (const row of found) {
+    const name = ruleName(row.rule);
     /** @type {Wording} */
-    const reasons = () => joinSentences(...unseenRuleReasons(unseen).map((reason) => reason()));
-    const key = `${name}\u0000${reasons()}`;
-    const line = lines.get(key);
-    if (line) line.count += 1;
-    else lines.set(key, { name, reasons, count: 1 });
+    const reasons = () => joinSentences(...unseenRuleReasons(row).map((reason) => reason()));
+    const key = JSON.stringify([name, reasons()]);
+    const group = groups.get(key);
+    if (group) group.rows.push(row);
+    else groups.set(key, { name, reasons, rows: [row] });
   }
+  const lines = [...groups.values()].flatMap(({ name, reasons, rows }) => {
+    /** @param {ReadonlySet<Partial<SpecificColorRule>>} [leftOut] */
+    const details = (leftOut) => rows.map((row) => ruleNaming(row.rule, row, leftOut).detail);
+    const shared = details(new Set(rows.map(({ rule }) => rule)));
+    if (new Set(shared.map((detail) => JSON.stringify(detail))).size === 1) return [{ name, reasons, detail: shared[0], count: rows.length }];
+    return details().map((detail) => ({ name, reasons, detail, count: 1 }));
+  });
   return {
     text: () => tn(found.length, '{count} new color rule colors no drawn feature:', '{count} new color rules color no drawn feature:'),
-    items: [...lines.values()].map(({ name, reasons, count }) => () => tn(count, 'The rule "{name}": {reasons}',
-      'Each of the {count} rules "{name}": {reasons}', { name, reasons: reasons() })),
+    items: lines.map(({ name, detail, reasons, count }) => () => {
+      if (!detail) return tn(count, 'The rule "{name}": {reasons}', 'Each of the {count} rules "{name}": {reasons}', { name, reasons: reasons() });
+      // A row number names one row, so its line is never one of several rows.
+      return 'row' in detail ? t('The rule "{name}" (row {n}): {reasons}', { name, n: detail.row, reasons: reasons() })
+        : tn(count, 'The rule "{name}" ({detail}): {reasons}', 'Each of the {count} rules "{name}" ({detail}): {reasons}',
+          { name, detail: detail.values, reasons: reasons() });
+    }),
     tone: 'warning'
   };
 };
-
 /**
  * What a write that asks or tells when its rule is not shown reads (`unseenRowReader`).
  * @typedef {object} UnseenRulePorts
@@ -296,10 +360,6 @@ const drawnIfKnown = (drawnFeatures) => {
     throw error;
   }
 };
-/**
- * A rule of the next table that colors no drawn feature, why, and the table as the commit prepares it.
- * @typedef {{ unseen: UnseenRule<Partial<SpecificColorRule>>, rule: Partial<SpecificColorRule>, rules: readonly Partial<SpecificColorRule>[] }} UnseenRow
- */
 // The one reader of both the question and the notice: the next table prepared (the request its commit sends anyway,
 // so the commit finds it prepared), then the drawn features, which that request has prepared: it matches the shown rows
 // with the next table's, those the next table keeps (an Add, a Move, an import; OV-4248) and those Python has accepted
@@ -325,7 +385,7 @@ const unseenRowReader = ({ prepareRules, shownResults, catalogFeatures, drawnCon
   return (at, before) => {
     const rule = rules[at];
     const unseen = unseenRule({ rules, rule }, before ? { rules: current, rule: before } : null, drawn);
-    return unseen && ruleWriteDrawsFeature({ ...contexts, rule }, catalogFeatures()) === false ? { unseen, rule, rules } : null;
+    return unseen && ruleWriteDrawsFeature({ ...contexts, rule }, catalogFeatures()) === false ? { unseen, rule, rules, palette: drawing.currentColors.value } : null;
   };
 };
 // OV-4245 (Owner D-429, 2026-12-14): a rule write's `build`, asking first when the rule it names (`row`: added or
@@ -348,7 +408,7 @@ const askingWhenUnseen = (readUnseen, askChoice) => (
       const read = await readUnseen(drawing, current, next, drawnFeatures);
       const found = read && read(next.includes(row) ? next.indexOf(row) : current.indexOf(row), current.includes(row) ? row : null);
       if (!found) return next;
-      answer ??= await askChoice(unseenRuleQuestion(found.unseen, found.rule, write));
+      answer ??= await askChoice(unseenRuleQuestion(found, write));
       const reset = new Set(answer === 'reset' ? found.unseen.ownColorRows.map((own) => found.rules.indexOf(own)) : []);
       if (answer !== 'cancel') return next.filter((_, index) => !reset.has(index));
       onCancel();

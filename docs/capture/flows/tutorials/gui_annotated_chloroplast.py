@@ -284,6 +284,7 @@ def _configure_gallery_presentation(page: Page) -> None:
         "(count) => window.__GBDRAW_APP__?.manualSpecificRules?.length === count",
         arg=PLASTID_RULE_COUNT,
     )
+    _dismiss_unseen_rules_notice(page)
     toggle_disclosure(colors)
 
     labels = page.get_by_label("Labels", exact=True)
@@ -435,6 +436,27 @@ def _configure_region_tint_slot(page: Page) -> tuple[dict[str, Any], ...]:
     if z != -1:
         raise AssertionError(f"The plastome_tint Underlay must sit below the features (z {z!r})")
     return slots
+
+
+# The rows of the plastid preset that color no feature of this record: no gene of this record is named orf<number>,
+# so the ORFs gene row matches none, and its rRNA features carry no /gene, so the ribosomal RNAs gene row matches
+# none. The transfer RNAs product row, whose features the gene row colors first in its color and Legend name, is not
+# listed (OV-4609).
+UNSEEN_PRESET_RULES = (
+    'The rule "ORFs": No drawn feature matches it.',
+    'The rule "ribosomal RNAs": No drawn feature matches it.',
+)
+
+
+def _dismiss_unseen_rules_notice(page: Page) -> None:
+    """Check the notice the plastid preset raises for its rows that color no drawn feature, then keep it out of the
+    captures."""
+
+    notice = page.locator("[data-app-notice]").filter(has_text="color no drawn feature")
+    expect(notice).to_have_count(1)
+    expect(notice.locator("li")).to_have_text(list(UNSEEN_PRESET_RULES))
+    notice.get_by_role("button", name="Dismiss notice").click()
+    expect(notice).to_have_count(0)
 
 
 def _dismiss_history_limit_notice(page: Page) -> None:
