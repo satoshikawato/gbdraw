@@ -6403,7 +6403,7 @@
    ],
    "python": "accept",
    "web": "loaded",
-   "note": "A drawing's ui may hold another view key (Python keeps it): Load keeps it with no row."
+   "note": "A drawing's ui may hold another view key (Python keeps it): Load accepts it with no row."
   },
   {
    "id": "s51-drawing-ui-active-drawing-id",

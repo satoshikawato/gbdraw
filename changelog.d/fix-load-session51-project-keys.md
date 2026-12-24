@@ -5,8 +5,9 @@
 - Fixed: Loading a Session 51 file in which a drawing's settings or file
   details hold a value the app never writes there (such as the diagram mode
   in a drawing's view settings, or a Linear drawing's record details in a
-  Circular drawing) no longer keeps the value silently; Load leaves the value
-  out, says so, and loads the rest of the drawing.
+  Circular drawing) no longer keeps the value silently, replaces a project
+  setting with it, or makes the next Save fail; Load leaves the value out, says
+  so, and loads the rest of the drawing.
 - Fixed: When Load drops a saved comparison of a Linear drawing whose table
   file is missing from the Session, the Load dialog now counts it as one saved
   entry, not two.
