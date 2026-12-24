@@ -15,6 +15,7 @@ const { evaluateWithRetainedPromise, generateAndWaitForResult, reveal } = requir
 const { BATCH_FIXTURE, loadSessionFile, openFresh, settle } = require('./helpers/audit-browser.cjs');
 const { showDrawing } = require('./helpers/drawing-bar.cjs');
 const { circularFileInput } = require('./helpers/circular-inputs.cjs');
+const { linearFileAdd } = require('./helpers/linear-inputs.cjs');
 
 test.describe.configure({ retries: 0 });
 
@@ -160,8 +161,7 @@ const MODES = [
       await showDrawing(page, { kind: 'linear' });
       await page.waitForFunction(() => window.__GBDRAW_APP__?.mode === 'linear');
       await page.getByTestId('linear-genbank-1').setInputFiles(inputs[0]);
-      await page.evaluate(() => window.__GBDRAW_APP__.addLinearSeq());
-      await page.getByTestId('linear-genbank-2').setInputFiles(inputs[1]);
+      await linearFileAdd(page).setInputFiles(inputs[1]);
       await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.map((seq) => seq.gb?.name)))
         .toEqual(['record-0.gb', 'record-1.gb']);
       return inputs;
@@ -303,8 +303,7 @@ test('a LOSATP Pairwise Linear Result has a Source recipe that the CLI replays t
   await showDrawing(page, { kind: 'linear' });
   await page.waitForFunction(() => window.__GBDRAW_APP__?.mode === 'linear');
   await page.getByTestId('linear-genbank-1').setInputFiles(inputs[0]);
-  await page.evaluate(() => window.__GBDRAW_APP__.addLinearSeq());
-  await page.getByTestId('linear-genbank-2').setInputFiles(inputs[1]);
+  await linearFileAdd(page).setInputFiles(inputs[1]);
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.map((seq) => seq.gb?.name)))
     .toEqual(['BGC0000708.gbk', 'BGC0000709.gbk']);
   const previous = await generated(page, testInfo, 'linear without comparison');
@@ -341,8 +340,7 @@ test('a BLAST table beside a LOSATP Pairwise pair has a Source recipe that the C
   await showDrawing(page, { kind: 'linear' });
   await page.waitForFunction(() => window.__GBDRAW_APP__?.mode === 'linear');
   for (const [index, input] of inputs.entries()) {
-    if (index > 0) await page.evaluate(() => window.__GBDRAW_APP__.addLinearSeq());
-    await page.getByTestId(`linear-genbank-${index + 1}`).setInputFiles(input);
+    await (index > 0 ? linearFileAdd(page) : page.getByTestId('linear-genbank-1')).setInputFiles(input);
   }
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.map((seq) => seq.gb?.name)))
     .toEqual(['BGC0000708.gbk', 'BGC0000709.gbk', 'BGC0000711.gbk']);

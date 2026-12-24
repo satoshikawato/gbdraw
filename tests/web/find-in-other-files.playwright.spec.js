@@ -7,6 +7,7 @@ const { test, expect } = require('@playwright/test');
 const { generateAndWaitForResult, evaluateWithRetainedPromise, routeCrossOriginIsolated } = require('./helpers/app-lifecycle.cjs');
 const { loadSessionFile, openFresh } = require('./helpers/audit-browser.cjs');
 const { drawingIds, drawingTab, showDrawing, shownDrawing } = require('./helpers/drawing-bar.cjs');
+const { linearFileAdd } = require('./helpers/linear-inputs.cjs');
 
 test.describe.configure({ retries: 0 });
 
@@ -226,10 +227,7 @@ const findWholePlasmid = async (page, { reference, other, start, end }) => {
   await showDrawing(page, { kind: 'linear' });
   await page.getByTestId('linear-genbank-1').setInputFiles(VIBRIO[reference].file);
   await generateAndWaitForResult(page);
-  for (const [index, file] of [[2, VIBRIO[other].file], [3, VIBRIO.contigs]]) {
-    await page.evaluate(() => window.__GBDRAW_APP__.addLinearSeq());
-    await page.getByTestId(`linear-genbank-${index}`).setInputFiles(file);
-  }
+  for (const file of [VIBRIO[other].file, VIBRIO.contigs]) await linearFileAdd(page).setInputFiles(file);
   await page.getByRole('button', { name: 'Fit to preview', exact: true }).click();
   let last = '';
   await expect.poll(async () => {

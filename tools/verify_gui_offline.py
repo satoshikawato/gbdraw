@@ -529,19 +529,13 @@ def _verify_linear_losat(page, left_gbk: str, right_gbk: str) -> None:
         async ({ leftText, rightText }) => {
           const app = window.__GBDRAW_APP__;
           app.selectDrawing('linear');
-          if (app.linearSeqs.length < 2) {
-            app.addLinearSeq();
-          }
-          app.setLinearSeqPrimaryFile(
-            0,
-            'gb',
-            new File([leftText], 'MERS-CoV.gbk', { type: 'text/plain' })
-          );
-          app.setLinearSeqPrimaryFile(
-            1,
-            'gb',
+          await app.addLinearSourceFiles([
+            new File([leftText], 'MERS-CoV.gbk', { type: 'text/plain' }),
             new File([rightText], 'SARS-CoV-1.gbk', { type: 'text/plain' })
-          );
+          ]);
+          if (app.linearSeqs.length !== 2) {
+            throw new Error('Add files did not make two Linear Files.');
+          }
           await app.setLinearComparisonGlobalAction('losat');
           if (!app.setLinearComparisonLosatMode('blastn')) {
             throw new Error('Could not select the current Linear LOSAT nucleotide mode.');
