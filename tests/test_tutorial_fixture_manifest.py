@@ -459,11 +459,8 @@ def test_lambda_de3_comparison_fixture_uses_complete_sources_and_fixed_evidence(
     tlosatx = files["lambda-de3-tlosatx"]
     assert losatn["derivation"]["sourceFileIds"] == ["lambda-genbank", "de3-genbank"]
     assert tlosatx["derivation"]["sourceFileIds"] == ["lambda-genbank", "de3-genbank"]
-    assert losatn["expectedSemantics"]["rawRowCount"] == 6
-    assert losatn["expectedSemantics"]["defaultRetainedRowCount"] == 6
-    assert tlosatx["expectedSemantics"]["rawRowCount"] == 397
-    assert tlosatx["expectedSemantics"]["defaultRetainedRowCount"] == 266
-    assert tlosatx["expectedSemantics"]["tutorialRetainedRowCount"] == 7
+    # The tables' bytes and row counts are what tools/qualify_lambda_de3_comparison_fixture.py records; its check mode
+    # (tests/test_lambda_de3_comparison_fixture.py) holds them to the frozen TSVs.
 
 
 def test_metazoan_mtdna_comparison_uses_complete_sources_and_fixed_evidence() -> None:

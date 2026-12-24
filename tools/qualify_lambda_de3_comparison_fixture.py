@@ -29,13 +29,13 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from Bio import SeqIO
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from tools.json_in_place import update_json_in_place  # noqa: E402
+from tools.tutorial_source_records import SourceRecord, fasta_text, load_source_record  # noqa: E402
 
 WEB_ROOT = REPO_ROOT / "gbdraw" / "web"
 FIXTURE_ROOT = WEB_ROOT / "tutorial-data"
@@ -61,35 +61,13 @@ DISPLAY_THRESHOLDS = {
 
 
 @dataclass(frozen=True)
-class RecordSpec:
-    """A source record of the searches, from its tutorial fixture manifest entry (``derivation.sourceFileIds``)."""
-
-    record_id: str
-    path: Path
-    length: int
-    file_sha256: str
-    sequence_sha256: str
-
-    @classmethod
-    def from_entry(cls, entry: dict[str, Any]) -> RecordSpec:
-        (record,) = entry["records"]
-        return cls(
-            record_id=str(record["id"]),
-            path=FIXTURE_ROOT / entry["relativePath"],
-            length=int(record["length"]),
-            file_sha256=str(entry["sha256"]),
-            sequence_sha256=str(record["sequenceSha256"]),
-        )
-
-
-@dataclass(frozen=True)
 class Evidence:
     """One frozen TSV and its tutorial fixture manifest entry."""
 
     file_id: str
     entry: dict[str, Any]
     # The query and the subject record, in the order of the entry's ``derivation.sourceFileIds``.
-    sources: tuple[RecordSpec, RecordSpec]
+    sources: tuple[SourceRecord, SourceRecord]
 
     @property
     def output_path(self) -> Path:
@@ -118,27 +96,10 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _load_record(spec: RecordSpec):
-    payload = spec.path.read_bytes()
-    if _sha256(payload) != spec.file_sha256:
-        raise ValueError(f"source checksum mismatch: {spec.path.relative_to(REPO_ROOT)}")
-    record = SeqIO.read(spec.path, "genbank")
-    sequence = str(record.seq).upper().encode("ascii")
-    if record.id != spec.record_id or len(record) != spec.length:
-        raise ValueError(f"source record identity mismatch: {spec.record_id}")
-    if _sha256(sequence) != spec.sequence_sha256:
-        raise ValueError(f"source sequence checksum mismatch: {spec.record_id}")
-    return record
-
-
-def _browser_fasta(spec: RecordSpec) -> str:
-    record = _load_record(spec)
-    sequence = str(record.seq).upper()
-    lines = [f">{record.id}"]
-    lines.extend(sequence[index : index + 60] for index in range(0, len(sequence), 60))
-    fasta = "\n".join(lines) + "\n"
-    if _sha256(fasta.encode("ascii")) != BROWSER_FASTA_SHA256[spec.record_id]:
-        raise ValueError(f"browser FASTA checksum mismatch: {spec.record_id}")
+def _browser_fasta(source: SourceRecord) -> str:
+    fasta = fasta_text(load_source_record(source))
+    if _sha256(fasta.encode("ascii")) != BROWSER_FASTA_SHA256[source.record_id]:
+        raise ValueError(f"browser FASTA checksum mismatch: {source.record_id}")
     return fasta
 
 
@@ -246,14 +207,13 @@ def _write_manifest(evidence: list[Evidence], build: dict[str, Any], runs: int) 
     update_json_in_place(FIXTURE_MANIFEST_PATH, record)
 
 
-def _sources(manifest: dict[str, Any], file_id: str, derivation: dict[str, Any]) -> tuple[RecordSpec, RecordSpec]:
+def _sources(manifest: dict[str, Any], file_id: str, derivation: dict[str, Any]) -> tuple[SourceRecord, SourceRecord]:
     """The query and the subject record an evidence entry names (``derivation.sourceFileIds``)."""
 
-    query_id, subject_id = derivation["sourceFileIds"]
-    entries = [manifest["files"][query_id], manifest["files"][subject_id]]
-    if derivation["sourceChecksums"] != [entry["sha256"] for entry in entries]:
+    query, subject = (SourceRecord.from_manifest(manifest, source_id, FIXTURE_ROOT)
+                      for source_id in derivation["sourceFileIds"])
+    if derivation["sourceChecksums"] != [query.sha256, subject.sha256]:
         raise ValueError(f"{file_id} records source checksums that are not its source files' sha256")
-    query, subject = (RecordSpec.from_entry(entry) for entry in entries)
     return query, subject
 
 
