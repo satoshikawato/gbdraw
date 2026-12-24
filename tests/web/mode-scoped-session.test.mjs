@@ -1255,6 +1255,37 @@ test('a v0.14.5 Session with a Reset fill color rule loads it as a palette rule 
   assert.deepEqual({ ...state.activeDrawing().featureColorOverrides }, {}, 'the reset rule\'s edit is read with its rule');
 });
 
+// OV-4603: v0.14.5 keyed the row of that reset rule by its caption, the type's "other" row `other rRNAs`; Load reads
+// the rule without a caption, so the next Generate draws the features in the type's row `rRNA`. Load moves the row's
+// Legend records and the saved Result's row to the type's key with the rule rows' move (`legendRuleRowRekeys`, D-58):
+// the saved figure still shows the name it was drawn with until Generate, and a Legend-tab rename made before Generate
+// is the name of the row Generate draws (it was keyed by `other rRNAs`, a row Generate no longer draws, and lost).
+test('OV-4603: Load keys the row of a v0.14.5 reset rule by the type row Generate draws, so a rename before Generate lands', async () => {
+  const fixture = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/HmmtDNA-reset-fill-color.v50-web0145.gbdraw-session.json.gz', import.meta.url))));
+  const { requestLegendEditLeaves } = await import('../../gbdraw/web/js/services/session-request.js');
+  const { DOMParser: parser, XMLSerializer: serializer } = globalThis;
+  installFakeSvgDom();
+  globalThis.XMLSerializer = class { serializeToString(node) { return serializeFakeSvgTree(node); } };
+  try {
+    resetDrawings();
+    const loaded = await load(fixture);
+    assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+    const drawing = state.activeDrawing();
+    const row = drawing.legendEntries.value.find((entry) => legendEntryKey(entry) === 'rRNA');
+    assert.ok(row, JSON.stringify(drawing.legendEntries.value.map(legendEntryKey)));
+    assert.equal(drawing.legendEntries.value.some((entry) => legendEntryKey(entry) === 'other rRNAs'), false);
+    const shown = String(state.results.value[0].content);
+    assert.match(shown, /data-legend-key="rRNA"[^>]*data-legend-name="other rRNAs"|data-legend-name="other rRNAs"[^>]*data-legend-key="rRNA"/,
+      'the saved row, under the type\'s key, keeps the name it was drawn with');
+    assert.deepEqual(requestLegendEditLeaves(state, drawing), {}, 'no edit before the rename: Generate draws the row `rRNA`');
+    row.caption = 'Ribosomal RNA';
+    assert.deepEqual(requestLegendEditLeaves(state, drawing)['objects.legends.row_names'], [['rRNA', 'Ribosomal RNA']]);
+  } finally {
+    globalThis.DOMParser = parser;
+    globalThis.XMLSerializer = serializer;
+  }
+});
+
 // The same Session saved while a palette was queued (Instant Preview off: the draft palette is mint, the Result and
 // the committed request were drawn with the applied default palette). Load reads the reset rule by the applied
 // palette, as `gbdraw render --session` reads it by the committed request's (tests/fixtures/saved_rule_captions.json,
