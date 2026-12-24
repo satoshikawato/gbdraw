@@ -3,10 +3,16 @@
   its features track, and the tick label layout as the drawing uses them, as a
   Session saved by the Web app does. The figure is unchanged.
 - Fixed: A Session saved by `gbdraw circular` with `--circular_track_slot` and
-  no `--circular_track_axis_index` now records the side of each track and the
-  lane of its features track as the drawing uses them (for example the split
-  lane of the Middle track type), so the Web app opens it with the tracks where
-  the command drew them. The figure is unchanged.
+  no `--circular_track_axis_index` now records the lane of its features track
+  and the side of its other tracks as the drawing uses them (for example the
+  split lane of the Middle track type), so the Web app opens it with the tracks
+  where the command drew them. An annotations track with no `side=`, and a
+  second track of a kind the track type already draws (such as a second GC skew
+  track) with no `side=`, are still saved without a side. The figure is
+  unchanged.
+- Fixed: A Session saved from the Python API with Circular tracks given as text
+  (for example `"features:features"`) records the side and lane of each track
+  as a Session saved by `gbdraw circular` does.
 - Fixed: `gbdraw circular` with `--circular_track_axis_index` accepts a features
   track at the Axis index that states `side=overlay` without
   `lane_direction=split`, and draws it as with `lane_direction=split`.
