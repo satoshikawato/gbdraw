@@ -826,21 +826,6 @@
       "source": "inventory C section B (colour precedence; OV-199, OV-281, OV-282)"
     },
     {
-      "id": "concern:editor-table-readers",
-      "concern": "Editor table readers (key forms, comments, blank lines)",
-      "pythonOwner": [
-        "gbdraw/io/table_text.py:read_table_lines",
-        "gbdraw/io/table_text.py:read_literal_table"
-      ],
-      "jsOwner": [
-        "gbdraw/web/js/services/file-imports.js:EDITOR_TABLE_OPTIONS"
-      ],
-      "vector": null,
-      "reason": "The editor reads a table the user types; the D-01 matrix and one JavaScript key list pin the forms.",
-      "retireWhen": "the Web calls the Python owner (Worker) instead of its own copy",
-      "source": "inventory C section B (editor table key forms, readers; OV-221, OV-265, OV-266)"
-    },
-    {
       "id": "concern:gallery-publication",
       "concern": "Gallery Session publication",
       "pythonOwner": [
@@ -1682,12 +1667,15 @@
       "concern": "Which lines of a text table hold a row, and the key cells of each row, for every table the command line reads from a file and the Web reads from an import or a Session (Default colors, Specific colors, Qualifier priority, Label whitelist, Feature visibility, Label override, annotations): every U+FEFF at the start of the text goes, a line ends at \\r\\n, \\r or \\n, a line is blank or a comment once the spaces Python's str.strip() takes and the U+FEFF at both ends are gone, line numbers count every line, and a key cell loses those spaces and U+FEFF around it; also the tables of a Session 31-39 (OV-4571, OV-4572, OV-4573, OV-4574, OV-4620)",
       "pythonOwner": [
         "gbdraw/io/table_text.py:read_table_lines",
+        "gbdraw/io/table_text.py:table_text_lines",
         "gbdraw/io/table_text.py:strip_table_cell",
+        "gbdraw/io/table_text.py:read_literal_table",
         "gbdraw/io/table_text.py:legacy_table_rows",
         "gbdraw/io/colors.py:read_default_color_overrides",
         "gbdraw/io/colors.py:read_color_table",
         "gbdraw/labels/filtering.py:read_qualifier_priority_file",
         "gbdraw/labels/filtering.py:read_filter_list_file",
+        "gbdraw/labels/filtering.py:read_filter_list_text",
         "gbdraw/labels/filtering.py:_build_whitelist_map",
         "gbdraw/labels/filtering.py:read_label_override_file",
         "gbdraw/labels/filtering.py:_build_label_override_rules",
@@ -1713,8 +1701,7 @@
       "whyNotAskPython": "Session Load reads the stored tables into the editors without Python (a Load that needs no Python leaves the Worker unconstructed), and building a request reads the rows synchronously from the page; the command line cannot run the Web's code.",
       "whyNotGenerate": "The rule is a parse of text, not a value. Its one value, the set of spaces Python's str.strip() takes, is already generated (PYTHON_SPACE_PATTERN, tools/generate_web_contracts.py); what remains is code in each language.",
       "retireBy": "2027-06-30",
-      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. That fix also retires the row concern:editor-table-readers, the same twin (the Python and Web readers of the editor tables, their comments and blank lines), which this vector now pins, so the registry does not grow once both pull requests have merged.",
-      "pending": true
+      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. That fix also retires the row concern:editor-table-readers, the same twin (the Python and Web readers of the editor tables, their comments and blank lines), which this vector now pins, so the registry does not grow once both pull requests have merged."
     }
   ]
 }

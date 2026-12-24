@@ -21,7 +21,7 @@ from gbdraw.exceptions import GbdrawError
 from gbdraw.features.colors import build_specific_color_rules
 from gbdraw.features.visibility import compile_feature_visibility_rules, read_feature_visibility_file
 from gbdraw.io.colors import read_color_table, read_default_color_overrides
-from gbdraw.io.table_text import legacy_table_rows
+from gbdraw.io.table_text import legacy_table_rows, read_table_lines, table_text_lines
 from gbdraw.labels.filtering import (
     _build_label_override_rules,
     _build_whitelist_map,
@@ -116,6 +116,16 @@ def test_python_reads_the_table_lines_of_each_vector(vector: dict[str, object], 
         str(vector["table"]), str(path), legacy_rows=bool(vector.get("legacyRows")), cells="cells" in vector
     )
     assert outcome == expected
+
+
+@pytest.mark.parametrize(
+    "vector", VECTORS["cases"] + VECTORS["regexCases"], ids=lambda vector: f"{vector['table']}: {vector['name']}"
+)
+def test_a_table_text_has_the_lines_of_a_file_holding_it(vector: dict[str, object], tmp_path: Path) -> None:
+    # The Web's Label whitelist check reads the text (read_filter_list_text), the command line the file.
+    path = tmp_path / "table.tsv"
+    path.write_bytes(str(vector["text"]).encode("utf-8"))
+    assert table_text_lines(str(vector["text"])) == read_table_lines(str(path))
 
 
 @pytest.mark.parametrize("vector", VECTORS["regexCases"], ids=lambda vector: f"{vector['table']}: {vector['name']}")
