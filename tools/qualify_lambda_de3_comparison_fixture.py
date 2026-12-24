@@ -16,11 +16,11 @@ counts, coordinate ranges and orientations).
 from __future__ import annotations
 
 import argparse
-import copy
 import dataclasses
 import gzip
 import hashlib
 import json
+import sys
 import threading
 from collections import Counter
 from dataclasses import dataclass
@@ -31,8 +31,12 @@ from typing import Any
 
 from Bio import SeqIO
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tools.json_in_place import update_json_in_place  # noqa: E402
+
 WEB_ROOT = REPO_ROOT / "gbdraw" / "web"
 FIXTURE_ROOT = WEB_ROOT / "tutorial-data"
 # The shipped serial module, stored gzip-compressed, and its build (tools/record_losat_wasm_build.py), which names
@@ -230,69 +234,16 @@ def _validate(evidence: Evidence, data: bytes, *, frozen: bool) -> dict[str, Any
     return summary
 
 
-def _value_spans(text: str) -> dict[tuple[str | int, ...], tuple[int, int]]:
-    """Where each value of a JSON text starts and ends, by its path of keys and indexes."""
-
-    decoder = json.JSONDecoder()
-    spans: dict[tuple[str | int, ...], tuple[int, int]] = {}
-
-    def skip(index: int) -> int:
-        while text[index] in " \t\r\n":
-            index += 1
-        return index
-
-    def value(index: int, path: tuple[str | int, ...]) -> int:
-        start = index = skip(index)
-        if text[index] in "{[":
-            closing, position = ("}" if text[index] == "{" else "]"), 0
-            index = skip(index + 1)
-            while text[index] != closing:
-                key: str | int = position
-                if closing == "}":
-                    key, index = decoder.raw_decode(text, index)
-                    index = skip(index) + 1  # the colon
-                index = skip(value(index, (*path, key)))
-                position += 1
-                if text[index] == ",":
-                    index = skip(index + 1)
-            index += 1
-        else:
-            index = decoder.raw_decode(text, index)[1]
-        spans[path] = (start, index)
-        return index
-
-    value(0, ())
-    return spans
-
-
-def _changed_values(old: Any, new: Any, path: tuple[str | int, ...] = ()) -> list[tuple[tuple[str | int, ...], Any]]:
-    """The values that differ between two JSON documents of one shape, each at its deepest path that still exists in
-    both."""
-
-    if isinstance(old, dict) and isinstance(new, dict) and old.keys() == new.keys():
-        return [change for key in old for change in _changed_values(old[key], new[key], (*path, key))]
-    if isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
-        return [change for index, item in enumerate(old) for change in _changed_values(item, new[index], (*path, index))]
-    return [] if old == new else [(path, new)]
-
-
 def _write_manifest(evidence: list[Evidence], build: dict[str, Any], runs: int) -> None:
-    """Record each evidence TSV as written into its manifest entry, changing only the values that differ, so the
-    manifest keeps its own layout."""
+    """Record each evidence TSV as written into its manifest entry (the shared in-place writer keeps the manifest's
+    layout)."""
 
-    text = FIXTURE_MANIFEST_PATH.read_text(encoding="utf-8")
-    old = json.loads(text)
-    new = copy.deepcopy(old)
-    for item in evidence:
-        written = dataclasses.replace(item, entry=new["files"][item.file_id])
-        _record(written, _summarize(item.output_path.read_bytes(), written), build, runs)
-    spans = _value_spans(text)
-    for path, value in sorted(_changed_values(old, new), key=lambda change: spans[change[0]][0], reverse=True):
-        start, end = spans[path]
-        text = text[:start] + json.dumps(value) + text[end:]
-    if json.loads(text) != new:
-        raise ValueError(f"{FIXTURE_MANIFEST_PATH.name} could not be updated in place")
-    FIXTURE_MANIFEST_PATH.write_text(text, encoding="utf-8")
+    def record(manifest: dict[str, Any]) -> None:
+        for item in evidence:
+            written = dataclasses.replace(item, entry=manifest["files"][item.file_id])
+            _record(written, _summarize(item.output_path.read_bytes(), written), build, runs)
+
+    update_json_in_place(FIXTURE_MANIFEST_PATH, record)
 
 
 def _sources(manifest: dict[str, Any], file_id: str, derivation: dict[str, Any]) -> tuple[RecordSpec, RecordSpec]:
