@@ -60,7 +60,6 @@ __all__ = [
 ]
 
 Qualifiers = dict[str, list[str]]
-ParsedQualifiers = list[tuple[str, "str | None"]]
 
 # Strand codes of ``part_strand``: a strand of None is kept apart from 0, since the two print differently.
 _STRAND_CODES: dict[int | None, int] = {1: 1, -1: -1, 0: 0, None: 2}
@@ -178,7 +177,8 @@ class _Columns:
         self.rare: dict[int, Location] = {}
 
     def add(self, type_name: str, location: Location | None, block_offset: int = -1, block_size: int = 0) -> None:
-        """Write one row: the one place a location becomes columns."""
+        """Write one row: the one place a location becomes columns. A location the columns cannot rebuild is kept as
+        a copy (the caller's object may be changed)."""
 
         row = len(self.operator)
         self.type_index.append(self.type_names.setdefault(type_name, len(self.type_names)))
@@ -207,7 +207,7 @@ class _Columns:
         self.operator.append(operator)
         self.first_part.append(len(self.part_start))
         if not rebuilt:
-            self.rare[row] = location
+            self.rare[row] = copy.deepcopy(location)
 
     def finish(self, *, ids: tuple[str, ...] | None, qualifiers: tuple[Qualifiers, ...] | None,
                fmt: FlatFileFormat | None, source: FeatureBlockSource | None) -> FeatureTable:
@@ -237,8 +237,8 @@ def _frozen(column: NDArray[np.generic]) -> NDArray[np.generic]:
 
 
 def from_seq_features(features: Sequence[SeqFeature]) -> FeatureTable:
-    """The table of ``features`` (a caller's own features). It keeps their qualifier dicts and rare locations
-    without copying them; ``seq_feature`` hands out copies."""
+    """The table of ``features`` (a caller's own features). It keeps their qualifier dicts without copying them;
+    ``seq_feature`` hands out copies."""
 
     columns = _Columns()
     for feature in features:
@@ -253,14 +253,6 @@ def from_seq_features(features: Sequence[SeqFeature]) -> FeatureTable:
 
 # --- Reading a feature region through Biopython's own feature-table loop -----------------------------------------
 
-class _Block(NamedTuple):
-    """Where a feature's block is in the input."""
-
-    offset: int  # its first byte
-    size: int  # its length, in bytes
-
-
-FeatureSink = Callable[[str, str, ParsedQualifiers, _Block], None]
 _SCANNERS: dict[FlatFileFormat, type[GenBankScanner] | type[EmblScanner]] = {
     "genbank": GenBankScanner, "embl": EmblScanner}
 
@@ -306,34 +298,14 @@ class _RegionHandle:
         self._count = 0
         return self._end
 
-    def take_block(self, count: int) -> _Block:
-        """Where the block of ``count`` lines the loop has just read is; it has read one line past it, unless that
-        was the end of the region."""
+    def take_block(self, count: int) -> tuple[int, int]:
+        """Where the block of ``count`` lines the loop has just read is (its first byte and its length in bytes); the
+        loop has read one line past it, unless that was the end of the region."""
 
         stop = self._base + self._count - operator.length_hint(self._lines) - (0 if self.ended else 1)
         first, self._next = stop - count - self._first, stop
         start = self._starts[first]
-        return _Block(start, self._starts[stop - self._first] - start)
-
-
-def _scan_region(pieces: Iterable[RegionPiece], fmt: FlatFileFormat, sink: FeatureSink) -> None:
-    """Split a feature region into features with Biopython's loop; ``sink`` gets each feature's key, location
-    text, qualifiers (Biopython's ``parse_feature``) and block, in file order. Biopython warns as it reads."""
-
-    scanner = _SCANNERS[fmt](debug=0)
-    handle = _RegionHandle(pieces, scanner.SEQUENCE_HEADERS[0] + "\n")
-    parse_feature = scanner.parse_feature
-
-    def take(feature_key: str, feature_lines: list[str]) -> None:
-        key, location, qualifiers = parse_feature(feature_key, feature_lines)
-        sink(key, location, qualifiers, handle.take_block(len(feature_lines)))
-
-    scanner.parse_feature = take
-    scanner.set_handle(handle)
-    scanner.line = scanner.FEATURE_START_MARKERS[0]
-    scanner.parse_features(skip=False)
-    if not handle.ended:
-        raise ValueError("a feature region holds a line that ends the feature table")
+        return start, self._starts[stop - self._first] - start
 
 
 def _consumer(context: LocationContext) -> _FeatureConsumer:
@@ -345,14 +317,6 @@ def _consumer(context: LocationContext) -> _FeatureConsumer:
         consumer.data.annotations["topology"] = context.topology
     consumer._seq_type = context.seq_type
     return consumer
-
-
-def _feed_qualifiers(consumer: _FeatureConsumer, feature: SeqFeature, qualifiers: ParsedQualifiers) -> None:
-    """Give ``feature`` its qualifiers as ``InsdcScanner._feed_feature_table`` does."""
-
-    consumer._cur_feature = feature
-    for key, value in qualifiers:
-        consumer.feature_qualifier(key, value if value is None else value.replace("\n", " "))
 
 
 class FlatRegion(NamedTuple):
@@ -371,19 +335,30 @@ def from_flat_region(pieces: Iterable[RegionPiece], fmt: FlatFileFormat, context
     columns = _Columns()
     consumer = _consumer(context)
     features: list[SeqFeature] = []
+    scanner = _SCANNERS[fmt](debug=0)
+    handle = _RegionHandle(pieces, scanner.SEQUENCE_HEADERS[0] + "\n")
+    parse_feature, take_block = scanner.parse_feature, handle.take_block
+    parse_location, feature_qualifier, add_row = consumer.location, consumer.feature_qualifier, columns.add
+    type_names: dict[str, str] = {}  # each key as written: its INSDC spelling
 
-    def add(key: str, location: str, qualifiers: ParsedQualifiers, block: _Block) -> None:
-        feature = SeqFeature(type=canonical_feature_type(key))
-        consumer._cur_feature = feature
-        consumer.location(location)
-        _feed_qualifiers(consumer, feature, qualifiers)
-        row = len(columns.operator)
-        columns.add(feature.type, feature.location, block.offset, block.size)
-        if row in columns.rare:  # the table keeps its own copy: the feature handed out may be changed
-            columns.rare[row] = copy.deepcopy(feature.location)
+    def take(feature_key: str, feature_lines: list[str]) -> None:
+        # Biopython's loop hands each feature's lines here in place of ``parse_feature``; the feature is built as
+        # ``InsdcScanner._feed_feature_table`` builds it.
+        key, location, qualifiers = parse_feature(feature_key, feature_lines)
+        type_name = type_names.get(key) or type_names.setdefault(key, canonical_feature_type(key))
+        consumer._cur_feature = feature = SeqFeature(type=type_name)
+        parse_location(location)
+        for name, value in qualifiers:
+            feature_qualifier(name, value if value is None else value.replace("\n", " "))
+        add_row(type_name, feature.location, *take_block(len(feature_lines)))
         features.append(feature)
 
-    _scan_region(pieces, fmt, add)
+    scanner.parse_feature = take
+    scanner.set_handle(handle)
+    scanner.line = scanner.FEATURE_START_MARKERS[0]
+    scanner.parse_features(skip=False)  # Biopython warns as it reads
+    if not handle.ended:
+        raise ValueError("a feature region holds a line that ends the feature table")
     return FlatRegion(columns.finish(ids=None, qualifiers=None, fmt=fmt, source=source), features)
 
 
