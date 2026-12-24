@@ -128,8 +128,11 @@ _TICK_LABEL_LAYOUT_VALUES = {
     "label_only",
 }
 DEFAULT_TICK_LABEL_LAYOUT = "label_out_tick_in"
-_FEATURE_LANE_VALUES = {"inside", "outside", "split"}
 _SIDE_VALUES = {"inside", "outside", "overlay"}
+# The side a features row draws on for each lane direction; a split row lies on the Axis.
+_FEATURE_SIDE_BY_LANE: Mapping[str, str] = MappingProxyType({"inside": "inside", "outside": "outside", "split": "overlay"})
+_FEATURE_LANE_BY_SIDE: Mapping[str, str] = MappingProxyType({side: lane for lane, side in _FEATURE_SIDE_BY_LANE.items()})
+_FEATURE_LANE_VALUES = set(_FEATURE_SIDE_BY_LANE)
 
 # The params keys each non-annotation Circular renderer reads (OV-477).
 _CIRCULAR_SLOT_READ_PARAM_KEYS: Mapping[str, frozenset[str]] = MappingProxyType({
@@ -309,6 +312,38 @@ def _normalize_feature_lane(raw: object) -> str:
     if lane not in _FEATURE_LANE_VALUES:
         raise ValueError("lane_direction must be one of inside, outside, split")
     return lane
+
+
+def circular_feature_side_for_lane(raw_lane: object) -> str | None:
+    """The side a features row with lane direction ``raw_lane`` draws on, or None for no or an unknown lane."""
+
+    if raw_lane is None:
+        return None
+    return _FEATURE_SIDE_BY_LANE.get(str(raw_lane).strip().lower())
+
+
+def circular_feature_placement_as_stated(
+    side: str | None,
+    params: Mapping[str, object],
+) -> tuple[str | None, dict[str, object]]:
+    """The side and params a features row is stored with: a row that states its lane or its side states both.
+
+    The lane is ``lane_direction`` (or its alias ``lanes``, stored as ``lane_direction``). The one not stated is
+    the one the stated one implies, as the row is drawn (``_normalized_feature_side_and_params``). A row that
+    states neither keeps neither, since the track type and the Axis index place it when it is drawn; an unknown
+    or conflicting value is kept for the drawing's check to refuse.
+    """
+
+    stored = dict(params)
+    raw_lane = stored.get("lane_direction", stored.get("lanes"))
+    lane = None if raw_lane is None else str(raw_lane).strip().lower()
+    if lane is not None and lane in _FEATURE_SIDE_BY_LANE:
+        stored.pop("lanes", None)
+        stored["lane_direction"] = lane
+        return (_FEATURE_SIDE_BY_LANE[lane] if side is None else side), stored
+    if raw_lane is None and side is not None and side in _FEATURE_LANE_BY_SIDE:
+        stored["lane_direction"] = _FEATURE_LANE_BY_SIDE[side]
+    return side, stored
 
 
 def _migrate_legacy_circular_track_slot_spec(spec: str) -> str:
@@ -548,7 +583,6 @@ def parse_circular_track_slots(
 def _normalized_feature_side_and_params(slot: CircularTrackSlot, params: dict[str, Any]) -> tuple[str, bool, dict[str, Any]]:
     raw_lane = params.get("lane_direction", params.get("lanes"))
     raw_side = slot.side
-    reserve = False
 
     lane: str | None = _normalize_feature_lane(raw_lane) if raw_lane is not None else None
     side: str | None = _normalize_side_value(raw_side) if raw_side is not None else None
@@ -557,33 +591,17 @@ def _normalized_feature_side_and_params(slot: CircularTrackSlot, params: dict[st
         lane = "inside"
         side = "inside"
     elif lane is None:
-        if side == "inside":
-            lane = "inside"
-        elif side == "outside":
-            lane = "outside"
-        else:
-            lane = "split"
-            reserve = True
+        lane = _FEATURE_LANE_BY_SIDE[str(side)]
     elif side is None:
-        if lane == "inside":
-            side = "inside"
-        elif lane == "outside":
-            side = "outside"
-        else:
-            side = "overlay"
-            reserve = True
-    else:
-        expected = "overlay" if lane == "split" else lane
-        if side != expected:
-            raise ValueError(
-                f"features slot '{slot.id}' has conflicting side={side!r} and lane_direction={lane!r}"
-            )
-        if side == "overlay":
-            reserve = True
+        side = _FEATURE_SIDE_BY_LANE[lane]
+    elif side != _FEATURE_SIDE_BY_LANE[lane]:
+        raise ValueError(
+            f"features slot '{slot.id}' has conflicting side={side!r} and lane_direction={lane!r}"
+        )
 
     params.pop("lanes", None)
     params["lane_direction"] = lane
-    return str(side), reserve, params
+    return str(side), side == "overlay", params
 
 
 def _axis_derived_side(slot_index: int, axis_index: int) -> str:
@@ -975,6 +993,8 @@ __all__ = [
     "NormalizedCircularTrackSlot",
     "CONSERVATION_CIRCULAR_TRACK_RENDERERS",
     "SUPPORTED_CIRCULAR_TRACK_RENDERERS",
+    "circular_feature_placement_as_stated",
+    "circular_feature_side_for_lane",
     "circular_track_slots_with_axis_side",
     "circular_track_slots_from_order",
     "default_circular_track_slots",

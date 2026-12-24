@@ -145,6 +145,7 @@ from gbdraw.tracks.circular import (
     _migrate_legacy_circular_track_slot_spec,
     _internal_circular_track_slot,
     _normalize_renderer as _circular_renderer_name,
+    circular_feature_placement_as_stated,
     parse_circular_track_slot,
 )
 from gbdraw.tracks.linear import _normalize_renderer as _linear_renderer_name
@@ -4169,10 +4170,15 @@ def _encode_track_slot(
     renderer_name = (
         _circular_renderer_name if isinstance(slot, CircularTrackSlot) else _linear_renderer_name
     )
-    names = {
+    names: dict[str, object] = {
         "renderer": renderer_name(str(slot.renderer)),
         "side": None if slot.side is None else str(slot.side).strip().lower(),
     }
+    if isinstance(slot, CircularTrackSlot) and names["renderer"] == "features":
+        # A features row states its side and its lane together, as the Web writes it.
+        names["side"], names["params"] = circular_feature_placement_as_stated(
+            None if slot.side is None else str(names["side"]), slot.params or {}
+        )
     for item in slot_fields:
         raw = names[item.name] if item.name in names else getattr(slot, item.name)
         if isinstance(raw, ScalarSpec):

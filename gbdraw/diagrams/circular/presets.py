@@ -18,6 +18,7 @@ from ...tracks.circular import (
     NUMERIC_CIRCULAR_TRACK_RENDERERS,
     SUPPORTED_CIRCULAR_TRACK_RENDERERS,
     _internal_circular_track_slot,
+    circular_feature_side_for_lane,
     circular_track_slots_with_axis_side,
     tick_label_layout_from_sides,
     tick_sides_for_tick_label_layout,
@@ -301,7 +302,7 @@ def circular_track_slots_for_preset(
             CircularTrackSlot(
                 id="features",
                 renderer="features",
-                side="overlay" if feature_defaults.lane_direction == "split" else feature_defaults.lane_direction,
+                side=circular_feature_side_for_lane(feature_defaults.lane_direction),
                 radius=feature_defaults.radius,
                 width=feature_defaults.width,
                 inner_gap_px=max(1.0, 0.01 * float(context.geometry.radius)),
@@ -466,25 +467,12 @@ def _slot_is_blank_unmatched_numeric_duplicate(slot: CircularTrackSlot, renderer
     )
 
 
-def _feature_side_from_params(params: dict[str, object]) -> str | None:
-    raw_lane = params.get("lane_direction", params.get("lanes"))
-    if raw_lane is None:
-        return None
-    lane = str(raw_lane).strip().lower()
-    if lane == "inside":
-        return "inside"
-    if lane == "outside":
-        return "outside"
-    if lane == "split":
-        return "overlay"
-    return None
-
-
 def _requested_slot_side(slot: CircularTrackSlot, renderer: str) -> str | None:
     if slot.side is not None:
         return str(slot.side).strip().lower()
     if renderer == "features":
-        return _feature_side_from_params(dict(slot.params or {}))
+        params = dict(slot.params or {})
+        return circular_feature_side_for_lane(params.get("lane_direction", params.get("lanes")))
     return None
 
 

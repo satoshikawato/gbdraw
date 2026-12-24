@@ -1796,6 +1796,44 @@ def test_current_circular_writer_uses_only_canonical_layout_fields() -> None:
     assert {"spacing", "strict", "compress", "reserve"}.isdisjoint(slot)
 
 
+@pytest.mark.parametrize(
+    ("side", "params", "expected_side", "expected_params"),
+    [
+        (None, {"lane_direction": "split"}, "overlay", {"lane_direction": "split"}),
+        (None, {"lane_direction": "Inside"}, "inside", {"lane_direction": "inside"}),
+        (None, {"lanes": "outside"}, "outside", {"lane_direction": "outside"}),
+        ("overlay", {}, "overlay", {"lane_direction": "split"}),
+        ("outside", {"lane_direction": "outside"}, "outside", {"lane_direction": "outside"}),
+        # Neither stated: the track type and the Axis index place the row when it is drawn.
+        (None, {}, None, {}),
+    ],
+)
+def test_circular_features_slot_states_side_and_lane_together(
+    side: str | None,
+    params: dict[str, str],
+    expected_side: str | None,
+    expected_params: dict[str, str],
+) -> None:
+    # A features row that states its lane or its side is written with both, as the Web writes it, so the
+    # request of a command and the Web's request of the same drawing are one request.
+    record = SeqRecord(Seq("ATGC"), id="record", annotations={"molecule_type": "DNA"})
+    encoded = encode_canonical_request(
+        CircularDiagramRequest(
+            records=(RecordInput(source=InMemoryRecordSource(record)),),
+            options=CircularDiagramOptions(
+                tracks=CircularTrackOptions(
+                    circular_track_slots=(
+                        CircularTrackSlot(id="features", renderer="features", side=side, params=params),
+                    ),
+                ),
+            ),
+        )
+    )
+
+    slot = encoded.payload["diagramOptions"]["tracks"]["circularTrackSlots"][0]
+    assert (slot["side"], slot["params"]) == (expected_side, expected_params)
+
+
 @pytest.mark.parametrize("mode", ["circular", "linear"])
 def test_spanning_annotation_slot_round_trips_with_to_slot(tmp_path: Path, mode: str) -> None:
     record = SeqRecord(Seq("ATGC"), id="record", annotations={"molecule_type": "DNA"})
