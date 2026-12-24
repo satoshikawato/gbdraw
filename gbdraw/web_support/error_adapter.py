@@ -58,7 +58,7 @@ min_value max_value negativeColor baseline format agg style unit
 # Producer ``diagnostic=`` vocabulary: bounded identifiers that the Web wording
 # owner (utils/error-normalization.js) defines, never document values.
 # tests/test_web_error_producer_coverage.py keeps it aligned with producers.
-DIAGNOSTIC_CODES = frozenset("INPUT_INVALID INPUT_UNREADABLE NO_RECORDS REGION_INVALID DEPTH_INVALID TABLE_INVALID COMPARISON_INPUT TRACK_INVALID TRACK_LAYOUT LABEL_LAYOUT LOSAT_RUNTIME FEATURE_PLACEMENT FEATURE_IDENTITY MODE_SETTING HELPER_PROTOCOL EXPORT_LIMIT".split())
+DIAGNOSTIC_CODES = frozenset("INPUT_INVALID INPUT_UNREADABLE NO_RECORDS REGION_INVALID DEPTH_INVALID TABLE_INVALID REGEX_SYNTAX COMPARISON_INPUT TRACK_INVALID TRACK_LAYOUT LABEL_LAYOUT LOSAT_RUNTIME FEATURE_PLACEMENT FEATURE_IDENTITY MODE_SETTING HELPER_PROTOCOL EXPORT_LIMIT".split())
 DIAGNOSTIC_REASONS = frozenset("""BOOLEAN INTEGER FINITE CHOICE LOG_SCALE_NEGATIVE BED_INTERVAL POSITIVE NONNEGATIVE POSITIVE_INTEGER REQUIRED FIELDS POSITIVE_UNIT_INTERVAL
 POSITIVE_OR_AUTO POSITIVE_INTEGER_OR_AUTO NONNEGATIVE_INTEGER PERCENT INCREASING UNKNOWN_CONFIG_PATH
 DINUCLEOTIDE CANNOT_FIT CENTER_RESERVED THREE_COLUMNS DEPTH_COLUMNS INTERVAL DEPTH_VALUES FILENAME FILENAME_LENGTH
@@ -210,6 +210,18 @@ def _regex_reason(error: re.error) -> str:
     return "SYNTAX_ERROR"
 
 
+def _regex_refusal(cause: re.error | None, context: dict) -> tuple[str, dict, str]:
+    """A pattern Python could not compile, refused at the rule-validation stage: ``context`` is what the producer's
+    diagnostic says (the row of a rule table), and the reason and the position come from the chained ``re.error``."""
+
+    refusal: dict[str, str | int] = {**context, "positionUnit": "python-character"}
+    if cause is not None:
+        refusal["reason"] = _regex_reason(cause)
+        if isinstance(cause.pos, int) and not isinstance(cause.pos, bool) and 0 <= cause.pos <= 10_000_000:
+            refusal["position"] = cause.pos
+    return "REGEX_SYNTAX", refusal, "rule-validation"
+
+
 def _config_path(value: object) -> str | None:
     if not isinstance(value, str) or len(value) > 80:
         return None
@@ -297,9 +309,6 @@ def _validation(error: BaseException) -> tuple[str, dict]:
             if reason == "SELECT_ONE":
                 context.update(inputOrdinal=int(match[1]), recordCount=int(match[2]))
             return code, context
-    missing = re.fullmatch(r"Missing (record_id|feature_type|qualifier|value regex) token in (?:label override|feature visibility) table at row ([0-9]+)\.", message)
-    if missing:
-        return "TABLE_INVALID", {"field": "pattern" if missing[1] == "value regex" else missing[1], "row": int(missing[2]), "reason": "REQUIRED"}
     # Native field paths contain document IDs elsewhere. Only known final fields
     # and fixed constraint clauses are retained; no arbitrary path is public.
     for clause, reason in _CONSTRAINTS.items():
@@ -320,16 +329,7 @@ def _classify_native(error: BaseException, chain: list[BaseException], stage: st
         if isinstance(cause, ComparisonIdentityError):
             return "COMPARISON_IDENTITY", {"reason": cause.reason}, "render"
         if isinstance(cause, re.error):
-            context: dict[str, str | int] = {"reason": _regex_reason(cause), "positionUnit": "python-character"}
-            if isinstance(cause.pos, int) and not isinstance(cause.pos, bool) and 0 <= cause.pos <= 10_000_000:
-                context["position"] = cause.pos
-            for parent in chain:
-                if isinstance(parent, ParseError):
-                    row = re.match(r"Invalid regex in (?:label override|label whitelist|feature visibility|specific color) table at row ([0-9]+):", str(parent))
-                    if row:
-                        context["row"] = int(row[1])
-                        break
-            return "REGEX_SYNTAX", context, "rule-validation"
+            return _regex_refusal(cause, {})
     for cause in chain:
         code, context = _validation(cause)
         if code != "VALIDATION_UNCLASSIFIED":
@@ -360,6 +360,8 @@ def serialize_web_error(error: BaseException, *, operation: str, stage: str) -> 
     diagnosed = next((found for found in map(_diagnostic, chain) if found is not None), None)
     if diagnosed is not None:
         code, context = diagnosed
+        if code == "REGEX_SYNTAX":
+            code, context, stage = _regex_refusal(next((c for c in chain if isinstance(c, re.error)), None), context)
     else:
         code, context, stage = _classify_native(error, chain, stage)
     if isinstance(error, json.JSONDecodeError):

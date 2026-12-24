@@ -136,6 +136,31 @@ def table_invalid_diagnostic(
     return diagnostic
 
 
+def require_rule_tokens(table: str, row: int, tokens: Sequence[tuple[str, str]]) -> None:
+    """Refuse row ``row`` (1-based) of a rule ``table`` at its first empty token, in the order of ``tokens``
+    (the token's name and value): the message names the token and the row, and the diagnostic carries the row,
+    the token's field (``pattern`` for the value regex) and the reason ``REQUIRED``."""
+
+    for token, value in tokens:
+        if not value:
+            raise ValidationError(
+                f"Missing {token} token in {table} table at row {row}.",
+                diagnostic=table_invalid_diagnostic(row, "pattern" if token == "value regex" else token, "REQUIRED"),
+            )
+
+
+def invalid_table_regex(table: str, row: int | None, pattern: str, error: re.error) -> ParseError:
+    """The refusal of a ``table`` pattern Python cannot compile, for the caller to raise from ``error``: the message
+    and the diagnostic name the row's 1-based line ``row`` (no line when it is None); the Web adapter reads the
+    reason and the position from ``error``."""
+
+    diagnostic: dict[str, object] = {"code": "REGEX_SYNTAX"}
+    if row is not None:
+        diagnostic["row"] = row
+    at = "" if row is None else f" at row {row}"
+    return ParseError(f"Invalid regex in {table} table{at}: '{pattern}' ({error})", diagnostic=diagnostic)
+
+
 class LegacyRows(NamedTuple):
     """How a Session 31-39 table reads a row: the cells it requires, and which complete rows
     hold valid values (``None``: every one)."""

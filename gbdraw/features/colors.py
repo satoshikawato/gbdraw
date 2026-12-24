@@ -9,9 +9,9 @@ from Bio.SeqFeature import SeqFeature
 
 from gbdraw.core.color import normalize_hex_color
 from gbdraw.core.text import XML_FORBIDDEN_CHARACTER_PATTERN
-from gbdraw.exceptions import ParseError, ValidationError
+from gbdraw.exceptions import ValidationError
 from gbdraw.io.colors import browser_color_spelling
-from gbdraw.io.table_text import numbered_rows
+from gbdraw.io.table_text import invalid_table_regex, numbered_rows
 
 from .ids import compute_feature_hash as compute_feature_hash
 from .selector_values import (
@@ -44,8 +44,7 @@ def build_specific_color_rules(
             try:
                 pattern = re.compile(row.value, re.IGNORECASE)
             except re.error as e:
-                at = "" if line is None else f" at row {line}"
-                raise ParseError(f"Invalid regex in specific color table{at}: '{row.value}' ({e})") from e
+                raise invalid_table_regex("specific color", line, row.value, e) from e
             qualifier_rules = rows.setdefault(row.feature_type, {})
             rule_list = qualifier_rules.setdefault(fold_qualifier_key(row.qualifier_key), [])
             # Include caption for legend tracking

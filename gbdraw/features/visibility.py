@@ -14,10 +14,12 @@ from pandas import DataFrame
 
 from ..exceptions import InputFileError, ParseError, ValidationError
 from ..io.table_text import (
+    invalid_table_regex,
     numbered_rows,
     read_literal_table,
     read_table_lines,
     refuse_missing_values,
+    require_rule_tokens,
     strip_table_cell,
     table_text_stream,
 )
@@ -157,29 +159,14 @@ def compile_feature_visibility_rules(
         ):
             continue
 
-        if not record_id:
-            raise ValidationError(
-                f"Missing record_id token in feature visibility table at row {idx}."
-            )
-        if not feature_type:
-            raise ValidationError(
-                f"Missing feature_type token in feature visibility table at row {idx}."
-            )
-        if not qualifier:
-            raise ValidationError(
-                f"Missing qualifier token in feature visibility table at row {idx}."
-            )
-        if not value_pattern:
-            raise ValidationError(
-                f"Missing value regex token in feature visibility table at row {idx}."
-            )
-
+        require_rule_tokens("feature visibility", idx, (
+            ("record_id", record_id), ("feature_type", feature_type),
+            ("qualifier", qualifier), ("value regex", value_pattern),
+        ))
         try:
             re.compile(value_pattern, re.IGNORECASE)
         except re.error as e:
-            raise ParseError(
-                f"Invalid regex in feature visibility table at row {idx}: '{value_pattern}' ({e})"
-            ) from e
+            raise invalid_table_regex("feature visibility", idx, value_pattern, e) from e
 
         normalized_action = _normalize_visibility_action(action, idx)
 

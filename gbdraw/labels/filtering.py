@@ -10,13 +10,15 @@ import pandas as pd
 from pandas import DataFrame
 
 from ..core.text import xml_safe_text
-from ..exceptions import CopiedInputError, InputFileError, ParseError, ValidationError
+from ..exceptions import CopiedInputError, InputFileError, ParseError
 from ..io.table_text import (
     LEGACY_TABLE_ROWS,
+    invalid_table_regex,
     numbered_rows,
     read_literal_table,
     read_table_lines,
     refuse_missing_values,
+    require_rule_tokens,
     strip_table_cell,
     table_text_stream,
 )
@@ -237,29 +239,14 @@ def _build_label_override_rules(label_override_df: Optional[DataFrame]) -> Optio
         ):
             continue
 
-        if not record_id:
-            raise ValidationError(
-                f"Missing record_id token in label override table at row {idx}."
-            )
-        if not feature_type:
-            raise ValidationError(
-                f"Missing feature_type token in label override table at row {idx}."
-            )
-        if not qualifier:
-            raise ValidationError(
-                f"Missing qualifier token in label override table at row {idx}."
-            )
-        if not value_pattern:
-            raise ValidationError(
-                f"Missing value regex token in label override table at row {idx}."
-            )
-
+        require_rule_tokens("label override", idx, (
+            ("record_id", record_id), ("feature_type", feature_type),
+            ("qualifier", qualifier), ("value regex", value_pattern),
+        ))
         try:
             pattern = re.compile(value_pattern, re.IGNORECASE)
         except re.error as e:
-            raise ParseError(
-                f"Invalid regex in label override table at row {idx}: '{value_pattern}' ({e})"
-            ) from e
+            raise invalid_table_regex("label override", idx, value_pattern, e) from e
 
         compiled_rules.append(
             {
@@ -290,9 +277,7 @@ def _build_whitelist_map(whitelist_df: Optional[DataFrame]) -> Optional[dict[str
         try:
             pattern = re.compile(value_pattern, re.IGNORECASE)
         except re.error as e:
-            raise ParseError(
-                f"Invalid regex in label whitelist table at row {idx}: '{value_pattern}' ({e})"
-            ) from e
+            raise invalid_table_regex("label whitelist", idx, value_pattern, e) from e
 
         whitelist_map.setdefault(feature_type, {}).setdefault(qualifier, []).append(pattern)
 
