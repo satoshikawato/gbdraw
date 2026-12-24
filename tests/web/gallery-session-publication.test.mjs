@@ -962,18 +962,21 @@ const assertPendingCardNamesFileCardOnly = async (cliSource, label, slot, stored
   }
 }
 
-// A command with an Axis index publishes as its Gallery entry: the CLI writes each row with the side and the tick
-// layout it is drawn with, as the Web writes it, so the rebuilt request is the committed one.
+// A command's track rows publish as its Gallery entry: the CLI writes each row with the side, the lane and the tick
+// layout it is drawn with (by the Axis index when the command states one), as the Web writes it, so the rebuilt
+// request is the committed one.
 {
   const directory = await makeTempDir('gbdraw-gallery-cli-axis-placement-');
-  for (const [name, slots, side, lane] of [
-    ['split', ['features:features@lane_direction=split', 'gc_content:gc_content', 'ticks:ticks'], 'overlay', 'split'],
-    ['inside', ['features:features@lane_direction=inside', 'ticks:ticks'], 'inside', 'inside']
+  for (const [name, axis, slots, side, lane] of [
+    ['split', ['0'], ['features:features@lane_direction=split', 'gc_content:gc_content', 'ticks:ticks'], 'overlay', 'split'],
+    ['inside', ['0'], ['features:features@lane_direction=inside', 'ticks:ticks'], 'inside', 'inside'],
+    ['side only', [], ['features:features@side=overlay'], 'overlay', 'split']
   ]) {
-    const file = path.join(directory, `${name}.gbdraw`);
+    const file = path.join(directory, `${name.replace(' ', '-')}.gbdraw`);
     execFileSync('python', ['-m', 'gbdraw.cli', 'circular', '--gbk', 'tests/test_inputs/NC_001416.gb',
-      '--circular_track_axis_index', '0', ...slots.flatMap((slot) => ['--circular_track_slot', slot]),
-      '-o', path.join(directory, name), '-f', 'interactive_svg', '--session_output', file],
+      ...axis.flatMap((index) => ['--circular_track_axis_index', index]),
+      ...slots.flatMap((slot) => ['--circular_track_slot', slot]),
+      '-o', file.replace(/\.gbdraw$/, ''), '-f', 'interactive_svg', '--session_output', file],
     { env: { ...process.env, PYTHONPATH: process.cwd() }, stdio: 'pipe', timeout: 1_800_000 });
     const source = await loadSessionFile(file);
     const [features] = source.renderRequest.diagramOptions.tracks.circularTrackSlots;
