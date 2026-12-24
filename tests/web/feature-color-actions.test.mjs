@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { withDrawings } from './helpers/drawing-state.mjs';
 import { makeTempDir } from './helpers/temp-dir.cjs';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
+import { installFakeSvgDom } from './fake-svg-dom.mjs';
 
 // No type colors and no drawn types: rules of literal colors only (`RuleFills`).
 const NO_FILLS = Object.freeze({ palette: Object.freeze({}), types: Object.freeze([]) });
@@ -2574,20 +2575,24 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
 // the row.
 {
   const strokedFeature = (deleted, {
-    other = false, legendStrokeOverrides = { CDS: { strokeColor: '#e63946', strokeWidth: 3 } }, legendColorOverrides = {}
+    other = false, legendStrokeOverrides = { CDS: { strokeColor: '#e63946', strokeWidth: 3 } }, legendColorOverrides = {},
+    svg = legendSvg(), split = null
   } = {}) => {
-    const feature = { id: 'fs1', svg_id: 'fs1-svg', type: 'CDS', product: 'FS1', start: 1, end: 10 };
+    const feature = {
+      id: 'fs1', svg_id: 'fs1-svg', type: 'CDS', product: 'FS1', start: 1, end: 10,
+      ...(split ? { record_key: 'record-1', biological_feature_id: 'fs1-svg', qualifiers: { product: 'FS1' } } : {})
+    };
     const attributes = new Map([['fill', '#cccccc'], ['stroke', '#000000'], ['stroke-width', '1']]);
     const element = { getAttribute: (name) => attributes.get(name) ?? null, setAttribute: () => {}, removeAttribute: () => {} };
-    const svg = legendSvg();
     const strokeOverrides = {};
     const clicked = ref(null);
-    const features = ref([feature]);
-    const rules = [];
+    const features = ref([feature, ...(split ? [split.taken] : [])]);
+    const rules = split ? [{ ...split.rule }] : [];
     const row = { caption: 'CDS', originalCaption: 'CDS', color: '#cccccc', featureIds: [feature.svg_id] };
     const gc = { caption: 'GC content', originalCaption: 'GC content', color: '#a1a1a1', featureIds: [] };
     const rRna = { caption: 'rRNA', originalCaption: 'rRNA', color: '#7cecd5', featureIds: [feature.svg_id] };
     const preparationState = { ...preparationMembers(), extractedFeatures: features, biologicalFeatures: features, manualSpecificRules: rules };
+    const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(preparationState), evaluate: catalogOf(preparationState) });
     const actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: noRowNamed,
       state: withDrawings({
         results: ref([]), svgContent: ref(null), selectedResultIndex: ref(0), appliedPaletteColors: ref({ CDS: '#cccccc' }),
@@ -2595,15 +2600,16 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
         featureColorOverrides: {}, svgContainer: ref({ querySelector: (selector) => selector === 'svg' ? svg : null }),
         displayedResultMetadata: () => null,
         clickedFeature: clicked, featureStyleScopeDialog: {}, resetColorDialog: {}, legendRenameDialog: {},
-        legendEntries: ref([...(deleted ? [] : [row]), ...(other ? [rRna] : []), gc]), deletedLegendEntries: ref(deleted ? [row] : []), dormantLegendEntries: ref([]),
+        legendEntries: ref(split ? split.entries(feature.svg_id) : [...(deleted ? [] : [row]), ...(other ? [rRna] : []), gc]),
+        deletedLegendEntries: ref(deleted ? [row] : []), dormantLegendEntries: ref([]),
         legendStrokeOverrides, legendColorOverrides,
-        originalLegendOrder: ref(['CDS', ...(other ? ['rRNA'] : []), 'GC content']), originalLegendColors: ref({}),
+        originalLegendOrder: ref(split ? split.order : ['CDS', ...(other ? ['rRNA'] : []), 'GC content']), originalLegendColors: ref({}),
         featureStrokeOverrides: strokeOverrides, skipCaptureBaseConfig: ref(false), skipExtractOnSvgChange: ref(false),
         addedLegendCaptions: ref(new Set())
       }),
       nextTick: async () => {},
       showEditorIntent: () => {},
-      runWithRuleMatches: runWithRuleMatchesOf(createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(preparationState), evaluate: catalogOf(preparationState) }), preparationState),
+      runWithRuleMatches: runWithRuleMatchesOf(preparation, preparationState),
       commitSpecificRules: async () => true,
       countFeaturesMatchingRule: () => 0,
       effectiveLegendCaptions: () => () => 'CDS',
@@ -2618,7 +2624,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
       getFeatureFillElements: () => [element]
     });
     clicked.value = { svg_id: feature.svg_id, feat: feature, color: '#cccccc', strokeColor: '#000000', strokeWidth: 1 };
-    return { actions, clicked, strokeOverrides, key: featureOverrideKey(feature) || feature.svg_id };
+    return { actions, clicked, strokeOverrides, key: featureOverrideKey(feature) || feature.svg_id, prepared: () => preparation.prepare(rules) };
   };
   for (const [deleted, shown] of [[false, '#e63946'], [true, '#000000']]) {
     const { actions, clicked, strokeOverrides, key } = strokedFeature(deleted);
@@ -2650,6 +2656,41 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     assert.equal(await actions.setClickedFeatureStrokeColorValue(null), true);
     assert.deepEqual([clicked.value.strokeColor, clicked.value.strokeWidth], shown,
       `an own width and two rows: the later row's color (${Object.keys(legendColorOverrides).length ? 'CDS first' : 'rRNA first'})`);
+  }
+  // RW2 F5 (OV-4651, D-73, D-77): over a Result a captioned CDS rule splits, a stroke on the type key `CDS` lands on
+  // the "other proteins" row, so a feature in that row shows it, as the executor draws it. The figure is the
+  // vector the executor's case lands the same stroke on (tests/fixtures/legend_row_edit_vectors.json,
+  // 'circular-type-name-other-row'; tests/web/legend-row-edit-vectors.test.mjs, 'OV-4651'), which draws no row `CDS`.
+  const splitResult = JSON.parse(await readFile(join(repoRoot, 'tests', 'fixtures', 'legend_row_edit_vectors.json'), 'utf8'))
+    .cases.find(({ id }) => id === 'circular-type-name-other-row').unedited;
+  const { DOMParser: hostParser, XMLSerializer: hostSerializer } = globalThis;
+  installFakeSvgDom();
+  const splitSvg = new globalThis.DOMParser().parseFromString(splitResult, 'image/svg+xml').documentElement;
+  Object.assign(globalThis, { DOMParser: hostParser, XMLSerializer: hostSerializer });
+  // The captioned rule the vector's Result draws: it takes the CDS of product p0 (fs0), so the clicked feature (FS1)
+  // is in the "other proteins" row.
+  const ruleKey = 'rule:["CDS","product","p0"]';
+  const split = {
+    rule: { feat: 'CDS', qual: 'product', val: 'p0', color: '#e63946', cap: 'Marker' },
+    taken: { id: 'fs0', svg_id: 'fs0-svg', type: 'CDS', record_key: 'record-1', biological_feature_id: 'fs0-svg', qualifiers: { product: 'p0' }, start: 11, end: 20 },
+    order: [ruleKey, 'other proteins', 'GC content'],
+    entries: (featureId) => [
+      { caption: 'Marker', originalCaption: ruleKey, color: '#e63946', featureIds: ['fs0-svg'] },
+      { caption: 'other proteins', originalCaption: 'other proteins', color: '#54bcf8', featureIds: [featureId] },
+      { caption: 'GC content', originalCaption: 'GC content', color: '#a1a1a1', featureIds: [] }
+    ]
+  };
+  for (const [legendStrokeOverrides, shown, why] of [
+    [{ CDS: { strokeColor: '#e63946', strokeWidth: 3 } }, ['#e63946', 4], 'the type key\'s stroke on its "other" row'],
+    [{ CDS: { strokeColor: '#e63946', strokeWidth: 3 }, 'other proteins': { strokeColor: '#2a9d8f' } }, ['#2a9d8f', 4],
+      'the "other" row\'s own stroke wins: the type key lands on no row']
+  ]) {
+    const { actions, clicked, prepared } = strokedFeature(false, { svg: splitSvg, split, legendStrokeOverrides });
+    // The rule's matches are known, as after the Generate that drew the Result: the feature is in "other proteins".
+    assert.equal(await prepared(), true);
+    assert.equal(await actions.updateClickedFeatureStroke('#123456', 4), true);
+    assert.equal(await actions.setClickedFeatureStrokeColorValue(null), true);
+    assert.deepEqual([clicked.value.strokeColor, clicked.value.strokeWidth], shown, `split Result: ${why}`);
   }
 }
 
