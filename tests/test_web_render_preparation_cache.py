@@ -401,6 +401,88 @@ def test_a_record_left_out_names_its_rows_from_the_cached_parse(
     assert metrics["preparedInputCacheMutationViolationCount"] == 0
 
 
+# OV-4679: record BROKEN has a byte that is not UTF-8 in a feature qualifier; record CHOSEN reads.
+_SEQUENCE_LINES = b"ORIGIN\n        1 acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt\n//\n"
+_ONE_RECORD_UNREADABLE = (
+    b"LOCUS       BROKEN                 60 bp    DNA     linear   UNK 01-JAN-2020\n"
+    b"FEATURES             Location/Qualifiers\n"
+    b"     tRNA            1..10\n"
+    b'                     /note="caf\xe9"\n' + _SEQUENCE_LINES
+    + b"LOCUS       CHOSEN                 60 bp    DNA     linear   UNK 01-JAN-2020\n"
+    b"FEATURES             Location/Qualifiers\n"
+    b"     CDS             5..40\n"
+    b'                     /locus_tag="B1"\n' + _SEQUENCE_LINES
+)
+
+
+def test_a_record_left_out_whose_features_cannot_be_read_names_no_row_and_warns(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The Web draws the record a selection keeps; the record it leaves out, whose features cannot be read,
+    names no Legend row (it cannot be drawn either) and a warning says so (OV-4679)."""
+
+    source = tmp_path / "two.gb"
+    source.write_bytes(_ONE_RECORD_UNREADABLE)
+    request = CircularDiagramRequest(
+        records=(RecordInput(
+            source=GenBankInputSource(source), selector=parse_record_selector("#2"), record_key="record-1",
+        ),),
+        output=RenderOutputRequest(output_prefix="left-out-unreadable", formats=("svg",)),
+    )
+    document = drawing_view(_embedded(build_session_document(request)))
+
+    with caplog.at_level("WARNING", logger="gbdraw.api.request_render"):
+        result, _diagnostics = _render(tmp_path, PreparedBiologicalInputCache(), document, request_id=1)
+
+    [rows] = result["metadata"]["legendRows"]
+    assert "CDS" in rows["drawn"]
+    assert "tRNA" not in rows["suppressed"]
+    assert [
+        message.split(":")[0]
+        for record in caplog.records
+        if record.name == "gbdraw.api.request_render" and "cannot be read" in (message := record.getMessage())
+    ] == [
+        "Record BROKEN (#1 of its file) is not drawn and its features cannot be read, so its Legend rows are not listed"
+    ]
+
+
+def test_a_record_selected_later_from_the_cached_parse_is_built_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Generate that selects another record of the same file reuses the cached parse, and each record's features
+    are built once across both Generates (the left-out record's rows built the second record's in the first)."""
+
+    _write_genbank(tmp_path / "two-records.gbk", (_record("first-record"), _record("second-record")))
+    source = GenBankInputSource(tmp_path / "two-records.gbk")
+    documents = [
+        drawing_view(_embedded(build_session_document(CircularDiagramRequest(
+            records=(RecordInput(source=source, selector=parse_record_selector(selector), record_key="record-1"),),
+            output=RenderOutputRequest(output_prefix="selected-later", formats=("svg",)),
+        ))))
+        for selector in ("#1", "#2")
+    ]
+    built: list[str] = []
+    original = record_sequences._read_features
+
+    def counted(source, fmt, record, *args, **kwargs):
+        built.append(str(record.id))
+        return original(source, fmt, record, *args, **kwargs)
+
+    monkeypatch.setattr(record_sequences, "_read_features", counted)
+    cache = PreparedBiologicalInputCache()
+    first, _first_diagnostics = _render(tmp_path, cache, documents[0], request_id=1)
+    built_by_first = sorted(built)
+    later, later_diagnostics = _render(tmp_path, cache, documents[1], request_id=2)
+
+    assert built_by_first == ["first-record", "second-record"]
+    assert sorted(built) == built_by_first
+    metrics = _metrics(later_diagnostics)
+    assert metrics["parsedSourceParseCount"] == 0
+    assert metrics["parsedSourceCacheHitCount"] == 1
+    assert metrics["preparedInputCacheMutationViolationCount"] == 0
+    assert later["results"] != first["results"]
+
+
 def _linear_document(source: Path, *, title: str) -> dict[str, object]:
     request = LinearDiagramRequest(
         records=(RecordInput(source=GenBankInputSource(source), record_key="record-1"),),
@@ -1760,10 +1842,15 @@ def test_a_request_compares_each_cached_feature_once_only_when_a_record_stage_bu
         if prepared_module._records_from_value(entry.value) is not None
     ]
     assert metrics["preparedInputCacheFullCheckCount"] == len(record_entries) > 0
+    # A parse holds its records' features in the records it built (its headers hold none).
     cached_features = [
         id(feature)
         for entry in record_entries
-        for record in prepared_module._records_from_value(entry.value) or ()
+        for record in (
+            tuple(built.record for built in entry.value._built.values())
+            if isinstance(entry.value, prepared_module.ParsedRecordInputs)
+            else prepared_module._records_from_value(entry.value) or ()
+        )
         for feature in record.features
     ]
     assert len(cached_features) > len(set(cached_features)) > 0

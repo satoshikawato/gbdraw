@@ -1577,11 +1577,19 @@ def _with_records_left_out(
 
 
 def _left_out_record(parsed: ParsedRecordInputs, index: int) -> SeqRecord | None:
-    """A record left out with its features, or None when they cannot be read (it cannot be drawn either)."""
+    """A record left out with its features, or None when they cannot be read (it cannot be drawn either; the warning
+    says so, as its rows go unlisted)."""
 
     try:
         return parsed.record(index)
-    except ParseError:
+    except ParseError as error:
+        logger.warning(
+            "Record %s (#%d of its file) is not drawn and its features cannot be read, so its Legend rows are not "
+            "listed: %s",
+            parsed.headers[index].id,
+            index + 1,
+            error,
+        )
         return None
 
 
