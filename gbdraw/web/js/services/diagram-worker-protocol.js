@@ -4,7 +4,7 @@
 /** @import { CommittedCanonicalSession } from './session-request.js' */
 /** @import { CanonicalRecord, CanonicalRenderRequest } from '../contracts/request.generated.js' */
 /** @import { MATCH_SPAN_REASONS } from '../contracts/schema.generated.js' */
-/** @import { CatalogColorEdit, CatalogRuleLabel, ColorRuleCondition, FeatureSequenceInput, LabelRuleRow, StoredRuleRow, VisibilityRuleRow, WhitelistFileRow } from '../contracts/rule-synthesis.generated.js' */
+/** @import { CatalogColorEdit, CatalogRuleLabel, ColorRuleInput, FeatureSequenceInput, LabelRuleRow, StoredRuleRow, VisibilityRuleRow, WhitelistFileRow } from '../contracts/rule-synthesis.generated.js' */
 
 /**
  * A font file the page sends a Worker (init `fonts`, and each font it
@@ -355,7 +355,7 @@ const STAGED_HELPER_REFERENCES = Object.freeze({
  * them as Generate compiles them and matches nothing. Its reply is `CatalogRuleMatches`: by record, for each rule, the
  * biological feature IDs of the rows it matches.
  * @typedef {(CatalogRuleRows | { canonicalRequest: null }) & (
- *   { kind: 'color', rules: readonly ColorRuleCondition[] } | { kind: 'visibility', rules: readonly VisibilityRuleRow[] }
+ *   { kind: 'color', rules: readonly ColorRuleInput[] } | { kind: 'visibility', rules: readonly VisibilityRuleRow[] }
  *   | { kind: 'label', rules: readonly LabelRuleRow[], labels: readonly CatalogRuleLabel[] }
  *   | { kind: 'whitelist', rules: readonly WhitelistFileRow[] }
  * )} CatalogRulesPayload

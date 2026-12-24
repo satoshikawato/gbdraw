@@ -16,7 +16,7 @@ import {
 /** @import { RequestProgress } from '../services/diagram-generation.js' */
 /** @import { FeatureVisibilityRule } from '../services/feature-visibility.js' */
 /** @import { CatalogRuleRows, CatalogRulesPayload, ColorSynthesisPayload } from '../services/diagram-worker-protocol.js' */
-/** @import { CatalogColorEdit, CatalogRuleLabel, CatalogRuleMatches, ColorRuleCondition, FeatureSequenceInput, JoinedLegendRow, LabelRuleRow, SynthesizedColorRules, WhitelistFileRow } from '../contracts/rule-synthesis.generated.js' */
+/** @import { CatalogColorEdit, CatalogRuleLabel, CatalogRuleMatches, ColorRuleCondition, ColorRuleInput, FeatureSequenceInput, JoinedLegendRow, LabelRuleRow, SynthesizedColorRules, WhitelistFileRow } from '../contracts/rule-synthesis.generated.js' */
 
 /**
  * The values a feature of feature catalog 5 was drawn with (`null` once unknown).
@@ -179,7 +179,7 @@ export const runWhenPrepared = (state, preparations, commit, stale = () => undef
  * The color rows of keyed conditions (`colorRuleConditions`), each with the file line `lines` holds for its key,
  * which Python names when it refuses the row (OV-4624).
  * @param {readonly (readonly [string, ColorRuleCondition])[]} conditions @param {RuleFileLines['lines']} lines
- * @returns {ColorRuleCondition[]}
+ * @returns {ColorRuleInput[]}
  */
 const withFileLines = (conditions, lines) => conditions.map(([key, rule]) => {
   const line = lines?.get(key);

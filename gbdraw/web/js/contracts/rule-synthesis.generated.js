@@ -21,7 +21,6 @@
  * @property {string} feat
  * @property {string} qual
  * @property {string} val
- * @property {number} [line]
  * @property {string} color
  * @property {string} cap
  */
@@ -47,6 +46,12 @@
  */
 /**
  * @typedef {object} ColorRuleCondition
+ * @property {string} feat
+ * @property {string} qual
+ * @property {string} val
+ */
+/**
+ * @typedef {object} ColorRuleInput
  * @property {string} feat
  * @property {string} qual
  * @property {string} val

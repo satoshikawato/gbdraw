@@ -64,7 +64,7 @@ from gbdraw.web_support.feature_catalog import (
 )
 from gbdraw.web_support.feature_metadata import feature_selector_values, feature_sequence_payload
 from gbdraw.web_support.rule_matching import (
-    ColorRuleCondition,
+    ColorRuleInput,
     ColorRuleRow,
     JoinedLegendRow,
     LabelRuleRow,
@@ -660,7 +660,7 @@ def evaluate_catalog_rules(
     request_payload: Mapping[str, object] | None,
     resource_paths: Mapping[str, str],
     output_directory: str,
-    rules: Sequence[ColorRuleCondition] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow] | Sequence[WhitelistFileRow],
+    rules: Sequence[ColorRuleInput] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow] | Sequence[WhitelistFileRow],
     kind: RuleKind,
     labels: Sequence[CatalogRuleLabel] | None = None,
     stored_rows: Sequence[StoredRuleRow] | None = None,
@@ -679,7 +679,7 @@ def evaluate_catalog_rules(
 def match_rule_rows(
     rows: Mapping[RowIdentity, MatchFeature],
     record_keys: Sequence[str],
-    rules: Sequence[ColorRuleCondition] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow] | Sequence[WhitelistFileRow],
+    rules: Sequence[ColorRuleInput] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow] | Sequence[WhitelistFileRow],
     kind: RuleKind,
     labels: Sequence[CatalogRuleLabel] | None = None,
     *,

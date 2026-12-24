@@ -138,23 +138,25 @@ def match_feature(
                                 record_location=selector.get("record_location")))
 
 
-class _ColorRuleMatch(TypedDict):
+class ColorRuleCondition(TypedDict):
+    """What a Specific color rule matches: a feature type, a qualifier, and a pattern."""
+
     feat: str
     qual: str
     val: str
 
 
-class ColorRuleCondition(_ColorRuleMatch, total=False):
-    """What a Specific color rule matches: a feature type, a qualifier, and a
-    pattern; `line`, the 1-based file line of a row read from a Specific colors
-    file, which a refusal names as the command line names it (a row without one,
-    such as an editor row, is refused without a line)."""
+class ColorRuleInput(ColorRuleCondition, total=False):
+    """A Specific color rule as the Web sends it to the rule check (kind
+    `color`): its condition and `line`, the 1-based file line of a row read from
+    a Specific colors file, which a refusal names as the command line names it
+    (a row without one, such as an editor row, is refused without a line)."""
 
     line: int
 
 
 class ColorRuleRow(ColorRuleCondition):
-    """A Specific color rule row as the Web's rule table holds it (a table row carries no `line`)."""
+    """A Specific color rule row as the Web's rule table holds it."""
 
     color: str
     cap: str
@@ -254,8 +256,8 @@ def describe_rule_helpers(*replies: type) -> dict[str, dict[str, Shape]]:
             return ref(hint.__name__)
         return None
 
-    for root in (ColorEdit, SynthesizedColorRules, ColorRuleCondition, VisibilityRuleRow, LabelRuleRow, WhitelistFileRow,
-                 *replies):
+    for root in (ColorEdit, SynthesizedColorRules, ColorRuleCondition, ColorRuleInput, VisibilityRuleRow, LabelRuleRow,
+                 WhitelistFileRow, *replies):
         special(root)
     return {"types": types_}
 
@@ -263,13 +265,14 @@ def describe_rule_helpers(*replies: type) -> dict[str, dict[str, Shape]]:
 IndexedColorRules = dict[str, dict[str, ColorRuleList]]
 
 
-def _indexed_color_rules(rules: Sequence[ColorRuleCondition]) -> IndexedColorRules:
+def _indexed_color_rules(rules: Sequence[ColorRuleCondition],
+                         lines: Sequence[int | None] | None = None) -> IndexedColorRules:
     """The rules compiled as Generate compiles the color table, each colored by its index; a
-    refusal names the file line of a row that carries one."""
+    refusal names a rule's file line in ``lines`` (aligned with ``rules``) when it has one, else no line."""
     return build_specific_color_rules(DataFrame([
         dict(feature_type=r["feat"], qualifier_key=r["qual"], value=r["val"], color=str(i), caption="")
         for i, r in enumerate(rules)
-    ]), [r.get("line") for r in rules])
+    ]), [None] * len(rules) if lines is None else lines)
 
 
 def _color_rule_ranks(item: MatchFeature, color_rules: IndexedColorRules) -> dict[int, int]:
@@ -293,7 +296,8 @@ def evaluate_rules(features: Sequence[MatchFeature], rules: object, kind: str = 
     """The rules of one ``kind`` (in table order) each feature matches, as Generate matches them
     (:class:`RuleEvaluationResult`, in the order of ``features``): the one owner of rule matching."""
     if kind == "color":
-        color_rules = _indexed_color_rules(cast(list[ColorRuleCondition], rules))
+        color_input = cast(list[ColorRuleInput], rules)
+        color_rules = _indexed_color_rules(color_input, [r.get("line") for r in color_input])
     elif kind == "visibility":
         visibility_rules = _compile_visibility_rows(cast(list[VisibilityRuleRow], rules))
     elif kind == "whitelist":
