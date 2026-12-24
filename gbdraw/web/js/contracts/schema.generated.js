@@ -1018,10 +1018,6 @@ export const LOSAT_OUTFMT_COLUMN_COUNTS = Object.freeze({
   "6 std btop": 13
 });
 
-// gbdraw/session_migration.py: cli_definition_font_spellings()
-/** @type {readonly string[]} */
-export const CLI_DEFINITION_FONT_SPELLINGS = Object.freeze(['--defi', '--defin', '--defini', '--definit', '--definiti', '--definitio', '--definition', '--definition_', '--definition_f', '--definition_fo', '--definition_fon', '--definition_font', '--definition_font_', '--definition_font_s', '--definition_font_si', '--definition_font_siz', '--definition_font_size']);
-
 // gbdraw/analysis/protein_colinearity.py: OrthogroupMember.role
 /** @type {Readonly<{ values: readonly ('anchor' | 'coortholog' | 'inparalog' | 'low_confidence' | 'local_paralog')[], default: 'anchor' }>} */
 export const ORTHOGROUP_MEMBER_ROLE = Object.freeze({

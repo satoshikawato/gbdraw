@@ -1132,11 +1132,9 @@ _DEFINITION_FONT_OPTION = "--definition_font_size"
 _DEFINITION_FONT_OPTION_RIVALS = ("--default_colors",)
 
 
-def cli_definition_font_spellings() -> frozenset[str]:
+def _cli_definition_font_spellings() -> frozenset[str]:
     """Each spelling of ``--definition_font_size`` that ``gbdraw circular``
-    takes: the full name and each prefix of it that names no other option. Web
-    Load asks Python to read a CLI Session's definition font only for a command
-    that holds one (generated into the Web's contracts)."""
+    takes: the full name and each prefix of it that names no other option."""
 
     return frozenset(
         _DEFINITION_FONT_OPTION[:end]
@@ -1147,10 +1145,10 @@ def cli_definition_font_spellings() -> frozenset[str]:
 
 def _definition_font_values(args: Sequence[object]) -> list[str]:
     """The values that ``args`` gives ``--definition_font_size``, as argparse
-    reads them: one of its spellings (``cli_definition_font_spellings``),
+    reads them: one of its spellings (``_cli_definition_font_spellings``),
     followed by its value or ``=value``."""
 
-    spellings = cli_definition_font_spellings()
+    spellings = _cli_definition_font_spellings()
     values: list[str] = []
     for index, token in enumerate(args):
         name, equals, value = str(token).partition("=")
@@ -1293,7 +1291,6 @@ __all__ = [
     "loaded_resource_file_name",
     "log_session_draft_migration",
     "project_session_adjunct_for_current_write",
-    "cli_definition_font_spellings",
     "session_with_cli_definition_fonts",
     "session_with_current_anchor_modes",
     "read_legacy_source_features",
