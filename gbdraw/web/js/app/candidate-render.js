@@ -531,7 +531,7 @@ export const displayedLegendRowColors = (state, drawing, drawnTracks) => {
 /**
  * The Legend inventory of the Result a drawing shows or keeps, and Python's swatch of each of its rows
  * (`ShownSetLegend` of services/artifact-slot.js, as the shown drawing's refs or its kept slot hold it).
- * @typedef {{ inventory: readonly string[], swatches: Readonly<Record<string, SwatchColor>> }} LegendRowResult
+ * @typedef {{ inventory: readonly PythonLegendKey[], swatches: Readonly<Record<string, SwatchColor>> }} LegendRowResult
  */
 /**
  * @param {Readonly<ShownSetLegend> | null} legend The shown or kept Result set's; null: none.

@@ -97,8 +97,8 @@ test('the Legend panel color of a row follows the first color edit of that row (
     followed(paletteColored, 'CDS', '#ff0000', '#00ff00'),
     ['#112233', 'the row\'s own color', 'the row\'s own color', '#112233']
   );
+  // The drawing always holds its table (`DrawingState.legendColorOverrides`, the one caller's): no null case.
   assert.equal(paletteColored({}), '#112233');
-  assert.equal(paletteColored(null), '#112233');
 });
 
 test('the rendering of a feature type follows the first write of its entry (OV-556)', () => {
