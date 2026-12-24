@@ -37,7 +37,7 @@ SCREENSHOT_NAMES = {
     "H-GUI-03": ("record-layout.png", "orientation-result.png"),
     "H-GUI-04": ("comparison-plan.png", "comparison-result.png"),
     "H-GUI-05": ("tlosatx-settings.png", "tlosatx-result.png"),
-    "H-GUI-06": ("ring-settings.png", "ring-result.png", "hsp-popup.png"),
+    "H-GUI-06": ("ring-settings.png", "ring-sources.png", "ring-result.png", "hsp-popup.png"),
 }
 
 

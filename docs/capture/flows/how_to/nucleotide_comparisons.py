@@ -50,6 +50,7 @@ from flows.web_capture import (
     assert_fixture_identity,
     assert_output_paths,
     capture_screenshot,
+    scroll_settings_pane_to,
     show_drawing,
     center_preview_diagram,
     fit_complete_preview,
@@ -962,9 +963,17 @@ def capture_gui_circular_rings(
         toggle_disclosure(page.get_by_label("Legend settings", exact=True))
         page.get_by_label("Legend position", exact=True).select_option("right")
 
-        page.get_by_label("Comparison ring label 1", exact=True).scroll_into_view_if_needed()
+        scroll_settings_pane_to(
+            page.get_by_label("Circular comparison minimum bitscore", exact=True)
+        )
         screenshot_bytes["ring-settings.png"] = capture_screenshot(
             page, output_paths["ring-settings.png"]
+        )
+        scroll_settings_pane_to(
+            page.get_by_label("Comparison ring label 1", exact=True), lead_px=40
+        )
+        screenshot_bytes["ring-sources.png"] = capture_screenshot(
+            page, output_paths["ring-sources.png"]
         )
 
         final_report = generate_and_inspect(
