@@ -4748,7 +4748,7 @@ const linearRuleGenerateRunner = (evaluate, beforeAdopt = () => {}, { committedS
   const generate = async (name) => {
     assert.deepEqual(await startGenerate(name), { status: 'ok' }, JSON.stringify(state.errorLog.value));
   };
-  return { drawing, admitted, rulePreparation, runner, startGenerate, generate };
+  return { drawing, admitted, rulePreparation, runner, startGenerate, generate, committed: () => committed };
 };
 
 test('a Generate with a Legend row stroke prepares the rule matches of the catalog it admits', async () => {
@@ -5081,57 +5081,76 @@ for (const worker of ['warm', 'booting']) {
 // D-81 (REVIEW-S25-RV1 NEW-1): Cancel while Generate waits in its entry for a label rerender already running stops
 // that rerender's own Worker request alone: the page names it in a stop (`stop`, its requestId), the rerender ends at
 // once, stale, installing nothing, and an edit's rule evaluation queued behind it in the Worker (a held helper
-// request) is neither rejected nor stopped, so it lands. No Cancel of all Worker work is sent.
-test('Cancel while Generate waits for a running label rerender stops that rerender\'s Worker request alone (D-81)', async () => {
-  const { drawing, runner, generate } = linearRuleGenerateRunner(async ({ rules }) => ({ records: [{
-    recordKey: 'record-1', matches: rules.map(() => ['biological-feature-1']), priorities: rules.map(() => [0])
-  }] }), () => {}, { committedSession: true });
-  await generate('rerender-1');
-  const shownBefore = state.results.value;
-  const turns = async (count) => { for (let t = 0; t < count; t += 1) await new Promise((r) => { setImmediate(r); }); };
-  drawing.labelTextBulkOverrides.rerenderLabel = 'label';
-  let releaseRender = () => {};
-  const held = result('rerender-2.svg', 'rerender-2');
-  workerResponses.push(new Promise((resolve) => { releaseRender = () => resolve(response(held, validCatalog(held.name))); }));
-  const runs = () => workerMessages.filter(({ type }) => type === 'run');
-  const runsBefore = runs().length;
-  const rerender = runner.runLabelReflow();
-  // The page's resource preparation (sha256) takes a varying number of turns: wait for the render, bounded.
-  for (let t = 0; runs().length === runsBefore && t < 2000; t += 1) await new Promise((r) => { (t < 50 ? setImmediate : setTimeout)(r); });
-  const rerenderRun = runs().at(-1);
-  assert.equal(runs().length, runsBefore + 1, 'the rerender sent its render');
-  assert.equal(state.labelReflowProcessing.value, true);
-  // An edit's rule evaluation, queued in the Worker behind the rerender's render.
-  let releaseMatches = () => {};
-  workerHelperResponses.push(new Promise((resolve) => { releaseMatches = () => resolve({ ok: true, result: { records: [] } }); }));
-  const evaluation = runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES, {})
-    .then(() => 'landed', (error) => `rejected: ${error?.name || error}`);
-  const messagesBefore = workerMessages.length;
-  const run = runner.runAnalysis();
-  await turns(30);
-  assert.equal(state.processing.value, true, 'Generate waits in its entry for the rerender');
-  try {
-    assert.equal(runner.cancelRunAnalysis(), true);
-    assert.deepEqual(await run, { status: 'canceled' });
-    const ended = await Promise.race([rerender.then(() => 'ended'), new Promise((r) => { setTimeout(() => r('running'), 1000); })]);
-    assert.equal(ended, 'ended', 'the rerender ends at Cancel, before its render replies');
-    assert.equal(state.labelReflowProcessing.value, false);
-    const stops = workerMessages.slice(messagesBefore).filter(({ type }) => type === 'stop' || type === 'cancel')
-      .map(({ type, requestId }) => [type, requestId]);
-    assert.deepEqual(stops, [['stop', rerenderRun.requestId]], 'only the rerender\'s own request is stopped');
-    releaseMatches();
-    assert.equal(await evaluation, 'landed', 'the edit\'s queued evaluation is neither rejected nor stopped');
-    releaseRender();
+// request) is neither rejected nor stopped, so it lands. No Cancel of all Worker work is sent. REVIEW-S25-RV1 NEW-2: a
+// committed-candidate run (a record rotation, an alignment Apply) waits for the rerender in the same entry, so a
+// Cancel there does the same; the run then ends canceled before it prepares the rules of an edit made meanwhile.
+for (const [runName, startRun] of [
+  ['Generate', (runner) => runner.runAnalysis()],
+  ['a record rotation', (runner, committed) => runner.runCommittedCanonicalCandidate({ canonical: committed() })]
+]) {
+  test(`Cancel while ${runName} waits for a running label rerender stops that rerender's Worker request alone (D-81)`, async () => {
+    let evaluations = 0;
+    const { drawing, runner, generate, committed } = linearRuleGenerateRunner(async ({ rules }) => {
+      evaluations += 1;
+      return { records: [{
+        recordKey: 'record-1', matches: rules.map(() => ['biological-feature-1']), priorities: rules.map(() => [0])
+      }] };
+    }, () => {}, { committedSession: true });
+    await generate('rerender-1');
+    const shownBefore = state.results.value;
+    const turns = async (count) => { for (let t = 0; t < count; t += 1) await new Promise((r) => { setImmediate(r); }); };
+    drawing.labelTextBulkOverrides.rerenderLabel = 'label';
+    let releaseRender = () => {};
+    const held = result('rerender-2.svg', 'rerender-2');
+    workerResponses.push(new Promise((resolve) => { releaseRender = () => resolve(response(held, validCatalog(held.name))); }));
+    const runs = () => workerMessages.filter(({ type }) => type === 'run');
+    const runsBefore = runs().length;
+    const rerender = runner.runLabelReflow();
+    // The page's resource preparation (sha256) takes a varying number of turns: wait for the render, bounded.
+    for (let t = 0; runs().length === runsBefore && t < 2000; t += 1) await new Promise((r) => { (t < 50 ? setImmediate : setTimeout)(r); });
+    const rerenderRun = runs().at(-1);
+    assert.equal(runs().length, runsBefore + 1, 'the rerender sent its render');
+    assert.equal(state.labelReflowProcessing.value, true);
+    // An edit's rule evaluation, queued in the Worker behind the rerender's render; the edit's rule is not prepared yet.
+    let releaseMatches = () => {};
+    workerHelperResponses.push(new Promise((resolve) => { releaseMatches = () => resolve({ ok: true, result: { records: [] } }); }));
+    const evaluation = runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES, {})
+      .then(() => 'landed', (error) => `rejected: ${error?.name || error}`);
+    const rulesBefore = drawing.manualSpecificRules.slice();
+    drawing.manualSpecificRules.splice(0, drawing.manualSpecificRules.length,
+      { feat: 'CDS', qual: 'product', val: 'pending', color: '#2266aa', cap: 'Pending row' });
+    const messagesBefore = workerMessages.length;
+    const run = startRun(runner, committed);
     await turns(30);
-    assert.equal(state.results.value, shownBefore, 'the stopped rerender installs nothing');
-  } finally {
-    releaseMatches();
-    releaseRender();
-    await Promise.race([rerender, new Promise((r) => { setTimeout(r, 2000); })]);
-    workerResponses.splice(0);
-    delete drawing.labelTextBulkOverrides.rerenderLabel;
-  }
-});
+    assert.equal(state.processing.value, true, `${runName} waits in its entry for the rerender`);
+    try {
+      const evaluationsAtCancel = evaluations;
+      assert.equal(runner.cancelRunAnalysis(), true);
+      assert.deepEqual(await run, { status: 'canceled' });
+      assert.equal(state.processingStatus.value, 'Canceled.');
+      const ended = await Promise.race([rerender.then(() => 'ended'), new Promise((r) => { setTimeout(() => r('running'), 1000); })]);
+      assert.equal(ended, 'ended', 'the rerender ends at Cancel, before its render replies');
+      assert.equal(state.labelReflowProcessing.value, false);
+      const stops = workerMessages.slice(messagesBefore).filter(({ type }) => type === 'stop' || type === 'cancel')
+        .map(({ type, requestId }) => [type, requestId]);
+      assert.deepEqual(stops, [['stop', rerenderRun.requestId]], 'only the rerender\'s own request is stopped');
+      assert.deepEqual(workerMessages.slice(messagesBefore).filter(({ type }) => type === 'run'), [], 'the run sent no render');
+      assert.equal(evaluations, evaluationsAtCancel, 'the canceled run prepares no rules');
+      releaseMatches();
+      assert.equal(await evaluation, 'landed', 'the edit\'s queued evaluation is neither rejected nor stopped');
+      releaseRender();
+      await turns(30);
+      assert.equal(state.results.value, shownBefore, 'the stopped rerender installs nothing');
+    } finally {
+      releaseMatches();
+      releaseRender();
+      await Promise.race([rerender, new Promise((r) => { setTimeout(r, 2000); })]);
+      workerResponses.splice(0);
+      drawing.manualSpecificRules.splice(0, drawing.manualSpecificRules.length, ...rulesBefore);
+      delete drawing.labelTextBulkOverrides.rerenderLabel;
+    }
+  });
+}
 
 // REVIEW-S25-RV1 "Checks", mutation 3: Cancel of a normal Generate (after it left its entry) stops Generate's own
 // Worker work. This page is not cross-origin isolated, so the Worker is terminated; the held render never replies.

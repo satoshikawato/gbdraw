@@ -348,8 +348,10 @@ const stopCanceledWorkerWork = (entryWait, rerenderStop) => {
  * them Generate sends nothing to the diagram Worker; it waits for the work of others: a label rerender running, the
  * input reads still applying (`settlePendingInputs`) and an edit still applying (`untilEditLanded`). The Worker work in
  * flight then is theirs (an edit's rule evaluation, a ring row's read, a rerender's render), so a Cancel while any
- * entry is open stops no Worker work: `cancel` ends the entry's waits (`until`) at once and tells whether one was open.
- * A Generate leaves its entry before it starts its own work, and in its `finally`.
+ * entry is open stops only the running rerender's render, which is stale then (D-81, `stopCanceledWorkerWork`):
+ * `cancel` ends the entry's waits (`until`) at once and tells whether one was open. A Generate leaves its entry before
+ * it starts its own work, and in its `finally`. A committed-candidate run waits for a running rerender in an entry too
+ * (`awaitCandidateTurn`).
  * @typedef {{ until: (work: Promise<unknown>) => Promise<void>, leave: () => void }} GenerateEntry
  * @typedef {{ enter: () => GenerateEntry, cancel: () => boolean }} GenerateEntryWait
  * @returns {GenerateEntryWait}
@@ -387,6 +389,22 @@ const awaitGenerateTurn = async ({ entry, nextTick, waitForAfterPaint, runningRe
   const rerender = runningRerender();
   if (rerender) await entry.until(rerender);
   return rerender !== null;
+};
+/**
+ * A committed-candidate run's entry (a record rotation, an alignment Apply): Generate's first waits
+ * (`awaitGenerateTurn`), in an entry of its own that it leaves before its own Worker work, so a Cancel there stops
+ * what a Cancel in Generate's entry stops (D-79, D-81). Tells whether a rerender ran.
+ * @param {GenerateEntryWait} entryWait
+ * @param {Omit<Parameters<typeof awaitGenerateTurn>[0], 'entry'>} ports
+ * @returns {Promise<boolean>}
+ */
+const awaitCandidateTurn = async (entryWait, ports) => {
+  const entry = entryWait.enter();
+  try {
+    return await awaitGenerateTurn({ ...ports, entry });
+  } finally {
+    entry.leave();
+  }
 };
 /**
  * The last waits of Generate's entry: the input reads still applying, then an edit still applying (D-72). Cancel ends
@@ -1910,6 +1928,8 @@ const prepareRenderCandidate = async (owners, drawing, isCurrent, options, prepa
   const { rulePreparation, state } = owners;
   const { rules = drawing.manualSpecificRules, asGiven = false, targets, request } = preparation;
   if (!rulePreparation) return { rules, shouldAdmit: isCurrent };
+  // A run canceled or superseded before it prepares asks the Worker for nothing (a Cancel in its entry, D-79).
+  if (!isCurrent()) return null;
   const candidate = await rulePreparation.prepareCandidate(rules, { ...options, asGiven, targets, request });
   if (!isCurrent()) return null;
   if (!candidate) {
@@ -2493,7 +2513,9 @@ export const createRunAnalysis = ({
   /** @type {WeakMap<object, DrawnRecordIdentity[]>} */
   const committedRecordIdentities = new WeakMap();
   let latestOperationId = 0;
-  // Generate's wait for an edit still applying, which Cancel ends without stopping the edit's Worker work (D-79).
+  // The entry of Generate and of a committed-candidate run: their waits before Worker work of their own (a label
+  // rerender running; Generate's input reads and an edit still applying), which Cancel ends without stopping the Worker
+  // work of others (D-79, D-81).
   const entryWait = createGenerateEntryWait();
   // Each drawing's Circular discovery: its read generation, the read still
   // running, and the generation of a settled read whose Record Order is not
@@ -6513,11 +6535,8 @@ export const createRunAnalysis = ({
     generationCancelRequested.value = false;
     try {
       const decorationContinuity = captureDecorationContinuity(getCommittedCanonicalSession?.(), projectCompositionRecordIdentity, drawing);
-      await nextTick();
-      await waitForAfterPaint();
       // A rerender this run waited for may commit a Result; a failure keeps that one.
-      if (activeReflowRun) {
-        await activeReflowRun;
+      if (await awaitCandidateTurn(entryWait, { nextTick, waitForAfterPaint, runningRerender: () => activeReflowRun })) {
         initialResults = results.value;
       }
       if (!isCurrentOperation()) return { status: 'stale' };
