@@ -1294,7 +1294,7 @@ test('OV-4603: Load keys the row of a v0.14.5 reset rule by the type row Generat
 });
 
 // OV-4651 (D-73): a Legend color or stroke on a type key reaches the type's "other" row while a captioned rule splits
-// the type and the drawing draws no row of the type key, as the key's name does (`typeEditRowKey`). The figures are
+// the type and the drawing draws no row of the type key, as the key's name does (`landedLegendRowKeys`). The figures are
 // Python's: the saved request of the v0.14.5 Session above, redrawn with its rule table as the Web writes it after Load
 // (the reset rule in the type color, no caption) and, with `split`, a captioned rule that takes l-rRNA, so Python
 // draws the rest of rRNA in the row `other rRNAs`.

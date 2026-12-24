@@ -161,6 +161,11 @@ const text = (value) => String(value ?? '').trim();
  */
 
 /**
+ * The Legend rows' order: the captions of the rows, in the order they draw in.
+ * @typedef {{ captions: readonly string[] }} LegendOrderOperation
+ */
+
+/**
  * A stroke on a Legend row: its swatch, and the features the row reaches in
  * the Result, which the executor finds by the row each feature is in (OV-288).
  * @typedef {object} LegendStrokeOperation
@@ -192,7 +197,7 @@ const text = (value) => String(value ?? '').trim();
  *   readonly Record<string, any>[]
  * > & {
  *   featureStrokes: readonly FeatureStrokeEdit[], legendStrokes: readonly LegendStrokeOperation[],
- *   legendOrder: readonly import('../app/candidate-render.js').LegendOrderOperation[],
+ *   legendOrder: readonly LegendOrderOperation[],
  *   callerTransforms: readonly SvgResultTransform[]
  * }} SvgMutationOperations
  */

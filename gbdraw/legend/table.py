@@ -424,7 +424,7 @@ def _landed_legend_rows(
     legend_table: LegendTable, keys: Sequence[LegendRowKey], drawn: Collection[LegendRowKey]
 ) -> list[tuple[LegendRowKey, ...]]:
     """THE rows each Legend edit of one kind (the names, the hidden rows, the order) lands on, by the edits' keys in
-    their order (the Web's ``typeEditRowKey``; D-73, D-76): the rows the key names (``resolve_legend_row_key``);
+    their order (the Web's ``landedLegendRowKeys``; D-73, D-76): the rows the key names (``resolve_legend_row_key``);
     else, while the drawing has no row of the key (a captioned rule draws some of the type's features), the "other"
     row of the key read as a feature type (``_other_feature_legend_key``) among ``drawn``, unless an edit of the same
     kind names that row itself. A key that is no feature type's has no "other" row in a drawing, so it lands on

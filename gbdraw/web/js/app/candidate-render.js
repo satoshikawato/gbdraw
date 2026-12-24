@@ -1,7 +1,7 @@
 // @ts-check
 /** @import { FeatureCatalogAdmission } from '../services/feature-catalog.js' */
 /** @import { GenerationResponse } from '../services/diagram-generation.js' */
-/** @import { LegendStrokeOperation, LegendStrokeReach, SavedFeatureColorEdit, SavedStrokeEdit, SvgAdmissionRuntime, SvgResultEntry, SvgResultTransform } from '../services/svg-result-ingestion.js' */
+/** @import { LegendOrderOperation, LegendStrokeOperation, LegendStrokeReach, SavedFeatureColorEdit, SavedStrokeEdit, SvgAdmissionRuntime, SvgResultEntry, SvgResultTransform } from '../services/svg-result-ingestion.js' */
 /** @import { FeatureRowKeys, PythonLegendKey, PythonLegendRow, RenderedFeatureId, SwatchColor } from '../services/legend-svg.js' */
 /** @import { FeatureLegendRow, FeatureTypeColors, LegendRowContext, LegendRowFeature, SpecificColorRule } from '../services/specific-color-rules.js' */
 /** @import { DrawnTrack, TrackLegendRows } from '../services/track-legend-rows.js' */
@@ -165,7 +165,6 @@ const normalizeStrokeWidth = (value) => {
  * @typedef {{ caption: string, allowMissing: boolean, retire?: boolean }} LegendDeleteOperation
  * @typedef {{ caption: string, name?: string, color: string, xPos: number | null, yPos: number | null, ifAbsent?: boolean, before?: string }} LegendAddOperation
  *   `caption`: the row's key. `name`: its name where that is not the key (a rule's row: the rule's caption).
- * @typedef {{ captions: readonly string[] }} LegendOrderOperation
  */
 
 /**

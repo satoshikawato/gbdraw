@@ -2576,7 +2576,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
 {
   const strokedFeature = (deleted, {
     other = false, legendStrokeOverrides = { CDS: { strokeColor: '#e63946', strokeWidth: 3 } }, legendColorOverrides = {},
-    svg = legendSvg(), split = null
+    svg = legendSvg(), split = null, deletedEntry = null
   } = {}) => {
     const feature = {
       id: 'fs1', svg_id: 'fs1-svg', type: 'CDS', product: 'FS1', start: 1, end: 10,
@@ -2600,8 +2600,8 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
         featureColorOverrides: {}, svgContainer: ref({ querySelector: (selector) => selector === 'svg' ? svg : null }),
         displayedResultMetadata: () => null,
         clickedFeature: clicked, featureStyleScopeDialog: {}, resetColorDialog: {}, legendRenameDialog: {},
-        legendEntries: ref(split ? split.entries(feature.svg_id) : [...(deleted ? [] : [row]), ...(other ? [rRna] : []), gc]),
-        deletedLegendEntries: ref(deleted ? [row] : []), dormantLegendEntries: ref([]),
+        legendEntries: ref(split ? split.entries(feature.svg_id).filter(({ caption }) => caption !== deletedEntry?.caption) : [...(deleted ? [] : [row]), ...(other ? [rRna] : []), gc]),
+        deletedLegendEntries: ref(deletedEntry ? [deletedEntry] : deleted ? [row] : []), dormantLegendEntries: ref([]),
         legendStrokeOverrides, legendColorOverrides,
         originalLegendOrder: ref(split ? split.order : ['CDS', ...(other ? ['rRNA'] : []), 'GC content']), originalLegendColors: ref({}),
         featureStrokeOverrides: strokeOverrides, skipCaptureBaseConfig: ref(false), skipExtractOnSvgChange: ref(false),
@@ -2691,6 +2691,17 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     assert.equal(await actions.updateClickedFeatureStroke('#123456', 4), true);
     assert.equal(await actions.setClickedFeatureStrokeColorValue(null), true);
     assert.deepEqual([clicked.value.strokeColor, clicked.value.strokeWidth], shown, `split Result: ${why}`);
+  }
+  // OV-4670 (D-73, D-77): the type key lands on the "other proteins" row; deleted, that row strokes nothing, so the
+  // feature in it shows the stroke Python drew, not the type key's.
+  {
+    const deletedEntry = split.entries('fs1-svg')[1];
+    const { actions, clicked, prepared } = strokedFeature(false, { svg: splitSvg, split, deletedEntry });
+    assert.equal(await prepared(), true);
+    assert.equal(await actions.updateClickedFeatureStroke('#123456', 4), true);
+    assert.equal(await actions.setClickedFeatureStrokeColorValue(null), true);
+    assert.deepEqual([clicked.value.strokeColor, clicked.value.strokeWidth], ['#000000', 4],
+      'split Result: a type key landing on a deleted row strokes nothing');
   }
 }
 
