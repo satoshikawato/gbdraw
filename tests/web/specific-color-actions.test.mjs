@@ -480,18 +480,14 @@ test('a rule captioned like a generated row commits, and is edited through, its 
 });
 
 // A caption written in two colors is two rows, each under its own key. A
-// feature belongs to the row of its rule, and a feature with only a color edit
-// of that caption and color (its rule match not known) to the same row.
+// feature belongs to the row of its rule; the next test covers a feature with only a color edit.
 test('a feature of a caption written in two colors belongs to the row of its color', () => {
   const s = setup();
   s.state.manualSpecificRules.push(...rules.map((rule) => ({ ...rule })));
   const [a, b] = s.state.extractedFeatures.value;
-  const edited = { type: 'CDS', svg_id: 'c', record_key: 'record-1', biological_feature_id: 'c', qualifiers: { gene: ['c'] } };
-  s.state.extractedFeatures.value.push(edited);
   const keys = s.state.manualSpecificRules.map(ruleKey);
-  const matches = [[0], [1], []];
-  recordColorMatches(s.request, [a, b, edited], keys, (index) => ({ matched: matches[index], priorities: matches[index].map(() => 0) }));
-  s.state.featureColorOverrides['record-1\u0000c'] = { color: '#445566', caption: 'Shared' };
+  const matches = [[0], [1]];
+  recordColorMatches(s.request, [a, b], keys, (index) => ({ matched: matches[index], priorities: matches[index].map(() => 0) }));
   const rowA = 'rule:["CDS","gene","a"]', rowB = 'rule:["CDS","gene","b"]';
   s.state.originalLegendOrder = { value: [rowA, rowB] };
   s.state.svgContainer = mounted([[rowA, '#112233'], [rowB, '#445566']]);
