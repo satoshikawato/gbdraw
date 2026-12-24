@@ -60,13 +60,10 @@ from gbdraw.analysis.protein_artifacts import (
     validate_current_derived_protein_artifacts,
 )
 from gbdraw.analysis.protein_colinearity import (
-    PROTEIN_BLASTP_MODES,
-    PROTEIN_RESULT_MODES,
     LosatpCacheManager,
     OrthogroupGraphResult,
     OrthogroupMember,
     OrthogroupResult,
-    ProteinBlastpMode,
     ProteinExtractionResult,
     ProteinIdentityManifest,
     extract_web_stable_cds_proteins,
@@ -647,7 +644,6 @@ class CurrentRequestArtifacts:
     losat_cache_entries: tuple[Mapping[str, Any], ...] = ()
     losat_derived_cache_entries: tuple[Mapping[str, Any], ...] = ()
     protein_identity_manifest: Mapping[str, Any] | None = None
-    protein_source_mode: ProteinBlastpMode | None = None
 
     def __post_init__(self) -> None:
         with _request_render_diagnostic_phase("artifactCopy"):
@@ -753,10 +749,6 @@ class CurrentRequestArtifacts:
                 validate_current_derived_protein_artifacts(
                     derived_entries,
                     authority,
-                )
-            if self.protein_source_mode is not None and self.protein_source_mode not in PROTEIN_BLASTP_MODES:
-                raise ValidationError(
-                    f"Unsupported protein_source_mode: {self.protein_source_mode!r}."
                 )
 
         object.__setattr__(self, "losat_cache_entries", raw_entries)
@@ -3128,28 +3120,15 @@ def with_anchor_feature_translations(
     )
 
 
-def _source_protein_mode(
-    request: LinearDiagramRequest,
-    artifacts: CurrentRequestArtifacts,
-) -> str:
-    """The wire mode of a Linear request's protein results: its LOSATP search's, else the mode of the Similarity
-    groups or collinear blocks it stores (:func:`stored_protein_result_mode`), else the Web draft's, else a derived
-    entry's, else Pairwise. A Web draft mode changed after Generate is the next search's, not the stored result's
-    (OV-4518)."""
+def _source_protein_mode(request: LinearDiagramRequest) -> str:
+    """The wire mode of a Linear request's protein results: its LOSATP search's, else the mode of the results it
+    stores (:func:`stored_protein_result_mode`: collinear blocks, Similarity groups, else Pairwise). A Web draft mode
+    changed after Generate is the next search's, not the stored result's (OV-4518)."""
 
     requested = losatp_analysis_mode(request.options.losat_search)
     if requested != LOSATP_NO_SEARCH_MODE:
         return requested
-    stored = LOSATP_MODE_WIRE[stored_protein_result_mode(request.options)]
-    if stored != LOSATP_MODE_WIRE["pairwise"]:
-        return stored
-    if artifacts.protein_source_mode in PROTEIN_RESULT_MODES:
-        return str(artifacts.protein_source_mode)
-    for entry in artifacts.losat_derived_cache_entries:
-        mode = str(entry.get("mode") or "")
-        if mode in PROTEIN_RESULT_MODES:
-            return mode
-    return stored
+    return LOSATP_MODE_WIRE[stored_protein_result_mode(request.options)]
 
 
 def _record_analysis_selector(item: ResolvedRecordProvenance) -> str | None:
@@ -3267,7 +3246,7 @@ def _prepare_linear_artifacts(
         extraction=extraction,
         nucleotide_entries=nucleotide_entries,
         passthrough_derived_entries=(),
-        source_mode=_source_protein_mode(request, artifacts),
+        source_mode=_source_protein_mode(request),
     )
 
 

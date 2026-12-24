@@ -1723,7 +1723,6 @@ def _adapt_session_plan(
         losat_cache_entries=tuple(current_raw),
         losat_derived_cache_entries=source.current_derived_entries,
         protein_identity_manifest=manifest,
-        protein_source_mode=source.protein_source_mode,
     )
     unresolved, evidence = written_legacy_protein_artifacts(
         source.legacy_candidates,
