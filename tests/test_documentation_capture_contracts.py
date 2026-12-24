@@ -308,12 +308,14 @@ def test_gui_losatn_capture_uses_only_the_qualified_complete_record_pair() -> No
     assert hashlib.sha256(de3_bytes).hexdigest() == (
         "288eb87480f8fe6eab6246fe1fc4af78c85a6cb7e591c47fd7d7f0170c932e09"
     )
-    assert len(reference_bytes) == 436
-    assert hashlib.sha256(reference_bytes).hexdigest() == (
-        "703b0ac749669152a8e6d5fa6fb246cf5973cb1a3e0ca9db2f346ee33628317c"
-    )
+    # The reference TSV is the one the tutorial fixture manifest records (tools/qualify_lambda_de3_comparison_fixture.py).
+    reference = json.loads((REPO_ROOT / "gbdraw/web/tutorial-data/manifest.json").read_text(encoding="utf-8"))[
+        "files"
+    ]["lambda-de3-losatn"]
+    assert len(reference_bytes) == reference["sizeBytes"]
+    assert hashlib.sha256(reference_bytes).hexdigest() == reference["sha256"]
     rows = [line.split(b"\t") for line in reference_bytes.splitlines()]
-    assert len(rows) == 6
+    assert len(rows) == reference["expectedSemantics"]["rawRowCount"]
     assert all(len(row) == 12 for row in rows)
     assert {(row[0], row[1]) for row in rows} == {
         (b"NC_001416.1", b"NC_042057.1")

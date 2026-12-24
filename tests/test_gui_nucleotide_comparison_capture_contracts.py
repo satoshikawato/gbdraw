@@ -90,20 +90,21 @@ def test_linear_evidence_uses_whole_lambda_and_de3_records_only() -> None:
     assert "NC_001416_part" not in flow_source
 
 
-def test_frozen_tlosatx_evidence_has_397_rows_and_seven_qualified_links() -> None:
+def test_frozen_tlosatx_evidence_has_the_manifest_rows_and_qualified_links() -> None:
     path = DATA_ROOT / "lambda-de3-comparison" / "lambda-de3.tlosatx.tsv"
     # The tutorial data manifest owns the frozen bytes (tools/qualify_lambda_de3_comparison_fixture.py).
     frozen = json.loads((DATA_ROOT / "manifest.json").read_text(encoding="utf-8"))["files"]["lambda-de3-tlosatx"]
     assert path.stat().st_size == frozen["sizeBytes"]
     assert _sha256(path) == frozen["sha256"]
+    semantics = frozen["expectedSemantics"]
     rows = _blast_rows(path)
-    assert len(rows) == 397
+    assert len(rows) == semantics["rawRowCount"]
     assert {len(row) for row in rows} == {12}
     assert {(row[0], row[1]) for row in rows} == {
         ("NC_001416.1", "NC_042057.1")
     }
-    qualified = [row for row in rows if int(row[3]) >= 1_000]
-    assert len(qualified) == 7
+    qualified = [row for row in rows if int(row[3]) >= semantics["tutorialMinimumAlignmentLength"]]
+    assert len(qualified) == semantics["tutorialRetainedRowCount"]
     assert min(int(row[3]) for row in qualified) == 1_016
     assert max(int(row[3]) for row in qualified) == 1_647
 
