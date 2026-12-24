@@ -113,7 +113,7 @@
     /* A chip's names on one line: each name's start shortens with an ellipsis, its end and the " + " between two
        names never shrink (D-16). Spaces are kept as written, also where a name is split. A chip with less room than
        its ends clips them at its edge rather than drawing them over the header's buttons. */
-    .file-card-chip-names { @apply flex min-w-0 overflow-hidden; white-space: pre; }
+    .file-card-chip-names { @apply flex min-w-0 overflow-hidden; white-space: pre; font-variant-numeric: tabular-nums; }
     .file-card-chip-names > * { flex-shrink: 0; }
     .file-card-chip-names > .file-card-chip-start { @apply min-w-0 overflow-hidden text-ellipsis; flex-shrink: 1; }
     /* One marker for settings that the next Generate applies. It keeps one line where its box allows and wraps

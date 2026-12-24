@@ -352,7 +352,12 @@ const expectChipEnds = async (page, mode, names) => {
     const chipGap = (start) => {
       const text = start.firstChild;
       const probe = Object.assign(document.createElement('span'), { textContent: '\u2026' });
-      Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre', font: getComputedStyle(start).font });
+      // The `font` shorthand reads as '' once a font-variant longhand such as tabular-nums is set, so copy the
+      // longhands that set the ellipsis's width.
+      const { fontFamily, fontSize, fontWeight, fontStyle, fontStretch, letterSpacing } = getComputedStyle(start);
+      Object.assign(probe.style, {
+        position: 'absolute', visibility: 'hidden', whiteSpace: 'pre', fontFamily, fontSize, fontWeight, fontStyle, fontStretch, letterSpacing
+      });
       document.body.append(probe);
       const ellipsis = probe.getBoundingClientRect().width;
       probe.remove();
