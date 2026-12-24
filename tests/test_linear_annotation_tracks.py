@@ -2123,15 +2123,6 @@ _REGION_CASES = {
     # The tRNA-Pro letters and the tRNA-Leu leader meet the 20 px label.
     "combo20": (((150, 170, "tRNA-Leu", 1), (420, 440, "tRNA-Pro", 1), (3000, 3300, "photosystem II protein D1", 1)),
                 ((1, 500, "Mitochondrial control region"),), 20.0),
-    # The "adjacent" pair with a short label between them, drawn higher (its ``label_offset``) so that it stands
-    # clear of both, where the second label's move would put it; and a pair far from them whose labels meet.
-    "pair_short_label_far_pair": (((3000, 3300, "photosystem II protein D1", 1),),
-                                  ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label"),
-                                   (1150, 1200, "Short label L", {"label_offset": 16.32}),
-                                   (4000, 4100, "Third region with a long label"), (4120, 4220, "Fourth region with a long label")), 10.0),
-    "pair_short_label": (((3000, 3300, "photosystem II protein D1", 1),),
-                         ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label"),
-                          (1150, 1200, "Short label L", {"label_offset": 16.32})), 10.0),
     # The "adjacent_feature" pair and a third label whose letters meet the second's.
     "adjacent_feature_third": (((1000, 1015, "tRNA-Leu with a long product name", 1), (3000, 3300, "photosystem II protein D1", 1)),
                                ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label"),
@@ -2264,16 +2255,6 @@ _REGION_CASES = {
                              (1750, 1770, "Rc1", {"label_offset": 24}), (1780, 1800, "Ra label2", {"label_offset": 45}),
                              (1580, 1600, "Region B with a very long label3", {"label_offset": 6}),
                              (1890, 1910, "A long region label here4", {"label_offset": 60})), 10.0),
-    # Five region labels around 2090-2510; one that requests nothing meets a label whose request only moves feature labels.
-    "met_by_a_row_request": (((550, 565, "cytochrome b 0", 1), (575, 590, "tRNA-Ser long name 1", 1),
-                              (1075, 1090, "cytochrome b 2", 1), (1500, 1515, "NADH dehydrogenase subunit 4L 3", 1),
-                              (1725, 1740, "cytochrome b 4", 1), (2375, 2390, "NADH dehydrogenase subunit 4L 5", 1),
-                              (2475, 2490, "cytochrome b 6", 1), (3000, 3300, "photosystem II protein D1", 1)),
-                             ((2280, 2300, "Ra label0", {"label_offset": 36}),
-                              (2090, 2110, "A long region label here1", {"label_offset": 12}),
-                              (2370, 2390, "Ra label2", {"label_offset": 45}),
-                              (2490, 2510, "Region B with a very long label3", {"label_offset": 12}),
-                              (2180, 2200, "Ra label4", {"label_offset": 0})), 10.0),
     # Two region labels around 1790-2070 on the "cytochrome b 2" leader whose backings overlap about 1 px while
     # neither backing reaches the other's letters.
     "backing_on_backing": (((1400, 1415, "cytochrome b 0", 1), (1575, 1590, "tRNA-Pro with a long product name 1", 1),
@@ -2733,36 +2714,28 @@ def test_region_label_moves_of_two_pairs_are_kept_together() -> None:
 
 
 def test_a_region_label_move_that_puts_its_letters_over_another_label_is_left_out_and_the_others_are_kept() -> None:
-    """The second label of the pair at 1000 can move past the first label's letters, but there it stands over
-    the short label, which the first figure draws clear. That move is left out, and the far pair's move, which
-    clears alone, is kept: the far labels stand apart, the labels at 1000 are drawn as without the far pair (no
-    move), and the warning counts only the overlap left there."""
+    """A region label that requested nothing and is left over the letters of a region label that moved past other
+    letters names that label's request to leave out, and the other requests are kept. This is a direct test of
+    ``FeatureLabelRows.left_out_by``: each request is measured in the view the next figure draws, so no generated
+    figure reaches this rule any more, but the receipt for region label room states it, and it stays pinned here.
+    A label met that requested nothing names no request."""
 
-    from gbdraw.api.diagram import label_fit_report
+    from gbdraw.annotations.layout import RegionLabelShift
+    from gbdraw.labels.linear import FeatureLabelRows, LabelRoomRequest, RegionLabelConflict
 
-    drawing, messages = _region_case("pair_short_label_far_pair")
-    near, near_messages = _region_case("pair_short_label")
-    labels = _region_labels_with_their_marks(drawing)
-    report = label_fit_report(drawing)
+    rows = FeatureLabelRows(
+        (),
+        (
+            # The label placed second moves past the first label's letters; the fifth moves past the fourth's.
+            LabelRoomRequest((0, 1), 1, shift=RegionLabelShift("regions", 0, "r1", -12.0)),
+            LabelRoomRequest((0, 4), 1, shift=RegionLabelShift("regions", 0, "r4", -12.0)),
+        ),
+    )
 
-    assert labels["r4"][0][3] <= labels["r3"][0][1]
-    (left, _top, right, _bottom), spans = labels["r4"]
-    assert any(left < end and right > start for start, end in spans)
-    near_labels = _region_labels_with_their_marks(near)
-
-    def from_mark(found, name: str) -> tuple[float, ...]:
-        # The record names differ in width, so the bars start at different x.
-        (left, top, right, bottom), spans = found[name]
-        return tuple(round(value, 6) for value in (left - spans[0][0], top, right - spans[0][0], bottom))
-
-    assert [from_mark(labels, name) for name in ("r0", "r1", "r2")] == [from_mark(near_labels, name) for name in ("r0", "r1", "r2")]
-    assert report is not None and report.drawn and report.region_overlaps == 1
-    assert near_messages == [
-        "pair_short_label: 3 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
-    ]
-    assert messages == [
-        "pair_short_label_far_pair: 5 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
-    ]
+    # The label placed third now meets the moved label's letters: that move is left out, the other kept.
+    assert rows.left_out_by((RegionLabelConflict((0, 2), frozenset({(0, 1)}), frozenset()),)) == {(0, 1)}
+    # Met by a label that requested nothing: no request is left out.
+    assert rows.left_out_by((RegionLabelConflict((0, 2), frozenset({(0, 0)}), frozenset()),)) == frozenset()
 
 
 def test_a_third_region_label_moves_past_the_places_the_next_figure_draws_the_two_before_it() -> None:
@@ -3238,20 +3211,31 @@ def test_a_move_past_region_labels_places_the_label_along_its_span_from_its_own_
 
 
 def test_a_refused_figure_leaves_out_the_request_of_a_region_label_met_that_moved_only_feature_labels() -> None:
-    """A label that requested nothing and is left over a region label in the next figure names that label's
-    request to leave out, though the request moved only feature labels: those moves let the next figure draw the
-    label backed where the first drew it unbacked, and its backing is what the other label now meets. Here the
-    retry leaves that request out, and the figure it keeps has one region label overlap instead of three, one row
-    taller (280.6705). Before, only a request that moved its label past other letters was named, none was left
-    out, and the first figure was drawn with three overlaps."""
+    """A region label that requested nothing and is left over a region label in the next figure names that label's
+    request to leave out, though the request moved only feature labels (no move of its own): those moves let the
+    next figure draw the label backed where the first drew it unbacked, and its backing is what the other label now
+    meets. This is a direct test of ``FeatureLabelRows.left_out_by``: each request is measured in the view the next
+    figure draws, so no generated figure reaches this rule any more, but the receipt for region label room states it,
+    and it stays pinned here. Met through feature labels alone, the last placed of the requests that moved them is
+    named."""
 
-    drawing, messages = _region_case("met_by_a_row_request", style=RegionAnnotationStyle())
+    from gbdraw.annotations.layout import RegionLabelShift
+    from gbdraw.labels.linear import FeatureLabelRow, FeatureLabelRows, LabelRoomRequest, RegionLabelConflict
 
-    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
-    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(280.6705, abs=0.01)
-    assert messages == [
-        "met_by_a_row_request: 5 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
-    ]
+    rows = FeatureLabelRows(
+        (),
+        (
+            # The label placed second moves feature label 3 to another row and does not move itself.
+            LabelRoomRequest((0, 1), 1, (FeatureLabelRow(0, 3, 4),)),
+            LabelRoomRequest((0, 3), 1, shift=RegionLabelShift("regions", 0, "r3", -12.0)),
+            LabelRoomRequest((0, 4), 1, (FeatureLabelRow(0, 6, 2),)),
+        ),
+    )
+
+    # The label placed third meets the second region label (its backing), not the feature label it moved.
+    assert rows.left_out_by((RegionLabelConflict((0, 2), frozenset({(0, 1)}), frozenset()),)) == {(0, 1)}
+    # Met through the feature labels the second and the fifth labels moved: the fifth, placed last, is named.
+    assert rows.left_out_by((RegionLabelConflict((0, 2), frozenset(), frozenset({(0, 3), (0, 6)})),)) == {(0, 4)}
 
 
 def test_a_figure_that_keeps_no_try_draws_the_refused_try_with_fewer_region_label_overlaps() -> None:
