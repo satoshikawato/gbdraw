@@ -2769,10 +2769,10 @@
                             <label class="flex items-center gap-1 cursor-pointer hover:text-blue-600"><input type="radio" :checked="inputType === 'fasta'" @change="setCircularInputType('fasta')" value="fasta" class="text-blue-600 focus:ring-blue-500" :disabled="!semanticMutationAvailable"> FASTA</label>
                         </div>
                         <!-- Add files: a pick or a drop of several files at once; each file (or GFF3 + FASTA pair by file-name stem) becomes a File card,
-                             whose inspection shows a read failure under Source records (no second report). -->
+                             whose card and Source records line show its read failure (no second report). -->
                         <file-uploader data-circular-file-add :label="circularFileCards.addZone.value.label" :model-value="[]" :multiple="true" :drop="true" :parent-step="true"
-                                       :inspection-failed="circularRecordDiscoveryState.status === 'error'"
-                                       :file-kind="circularFileCards.addZone.value.fileKinds" :accept="circularFileCards.addZone.value.accept" :folder-names="circularFileCards.addZone.value.folderNames"
+                                       :inspection-failed="false" :target="circularFileCards.addTarget.value"
+                                       :file-kind="circularFileCards.addZone.value.fileKinds" :accept="circularFileCards.addZone.value.accept" :folder-names="circularFileCards.addZone.value.fileNames"
                                        @update:model-value="circularFileCards.addFiles($event)"></file-uploader>
                         <p v-if="inputType === 'fasta'" class="ui-hint">{{ t('Records are drawn without features.') }}</p>
                         <!-- The source files: one File card per file (or GFF3 + FASTA pair), in drawing order, in the Linear File card shell. -->

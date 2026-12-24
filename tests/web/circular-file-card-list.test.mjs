@@ -15,7 +15,7 @@ const Vue = loadPageVue();
 globalThis.window = { Vue };
 const { reactive } = Vue;
 const { createCircularFileCards } = await import('../../gbdraw/web/js/app/circular-file-cards.js');
-const { fileCardLine } = await import('../../gbdraw/web/js/app/file-card.js');
+const { addFilesZone, fileCardLine } = await import('../../gbdraw/web/js/app/file-card.js');
 const { pickedFileCards } = await import('../../gbdraw/web/js/services/input-types.js');
 const { createRecordSelection } = await import('../../gbdraw/web/js/app/record-selection.js');
 
@@ -26,6 +26,7 @@ const record = (uid, k, recordId, length, identity = uid) => ({
 
 const makeCards = ({ inputType = 'gb', sources, records = [], status = 'ready', failedSources = [], error = '' }) => {
   const drawing = reactive({
+    id: 'circular-a',
     inputType: { value: inputType },
     circularSources: sources,
     circularRecordList: { value: records }
@@ -176,15 +177,29 @@ test('Add files: one call of the writer for every file of a pick; a card still w
 
 test('the Add files zone names, accepts and offers the files of the input type', () => {
   const zoneOf = (inputType) => {
-    const { cards } = makeCards({ inputType, sources: [] });
-    const { label, fileKinds, accept } = cards.addZone.value;
-    return [label, fileKinds, accept.split(',').filter((entry) => entry.startsWith('.')).join(' ')];
+    const { label, fileKinds, accept, fileNames } = addFilesZone(inputType);
+    const names = accept.split(',').filter((entry) => entry.startsWith('.'));
+    // The picker filter lists the folder file names, then plain text and gzip.
+    assert.deepEqual(names.slice(0, fileNames.length), [...fileNames]);
+    return [label, fileKinds, names.join(' ')];
   };
   assert.deepEqual(zoneOf('gb'), ['GenBank/DDBJ files', ['genbank'], '.gb .gbk .gbff .genbank .ddbj .embl .emb .txt .gz']);
-  assert.deepEqual(zoneOf('gff'), ['GFF3 and FASTA files', ['gff', 'fasta'], '.gff .gff3 .fa .fas .fasta .fna .ffn .faa .txt .gz']);
+  // No protein FASTA in the GFF3 + FASTA filter, as in the FASTA one (D-08).
+  assert.deepEqual(zoneOf('gff'), ['GFF3 and FASTA files', ['gff', 'fasta'], '.gff .gff3 .fa .fas .fasta .fna .ffn .txt .gz']);
   assert.deepEqual(zoneOf('fasta'), ['FASTA files', ['fasta'], '.fa .fas .fasta .fna .ffn .txt .gz']);
-  // Once a card shows, the zone offers no Session file: the cards' own uploaders do.
-  assert.deepEqual(makeCards({ sources: SAKAI() }).cards.addZone.value.fileKinds, []);
+  // An unknown input type reads as GenBank, as the input type does.
+  assert.deepEqual(addFilesZone('unknown'), addFilesZone('gb'));
+  // The Circular zone is the shown drawing's, and offers this Session's files also while cards show (D-07).
+  assert.deepEqual(makeCards({ inputType: 'gff', sources: [] }).cards.addZone.value, addFilesZone('gff'));
+  assert.deepEqual(makeCards({ sources: SAKAI() }).cards.addZone.value, addFilesZone('gb'));
+  // It adds to the shown drawing, named by id for a folder drop's read (D-14); with none shown, to none.
+  assert.equal(makeCards({ sources: [] }).cards.addTarget.value, 'circular-a');
+  const none = createCircularFileCards({
+    shownDrawingOfMode: () => null, circularRecordDiscoveryState: { value: { status: 'idle', error: '', failedSources: [] } },
+    addCircularSourceFiles: async () => {}, removeCircularSourceCard: async () => {}
+  });
+  assert.equal(none.addTarget.value, '');
+  assert.deepEqual(none.addZone.value, addFilesZone('gb'));
 });
 
 test('Remove asks first: the dialog names the card and its records, Cancel removes nothing, Remove file removes that card', async () => {

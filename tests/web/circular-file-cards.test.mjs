@@ -597,8 +597,11 @@ await test('a Session file chosen in the empty Add files zone goes to the slot o
   assert.deepEqual(drawing.circularSources.map((card) => [card.gff?.name ?? null, card.fasta?.name ?? null]),
     [['annotation.txt', null], [null, 'genome.fna']]);
   assert.equal(drawing.circularSources[0].gff.fileId, gff.fileId, 'the chosen ref itself is bound; no file is stored twice');
-  // Once a card shows, the zone offers none: the cards' own uploaders do (D-156).
-  assert.deepEqual(cards.addZone.value.fileKinds, []);
+  // Once cards show, the zone still offers them all, and a choice is a new card (D-07).
+  assert.deepEqual(cards.addZone.value.fileKinds, ['gff', 'fasta']);
+  await cards.addFiles([gff]);
+  assert.deepEqual(drawing.circularSources.map((card) => [card.gff?.name ?? null, card.fasta?.name ?? null]),
+    [['annotation.txt', null], [null, 'genome.fna'], ['annotation.txt', null]]);
 });
 
 await test('rows an older Session left under record-<n> move to their record on the first Generate', () => {

@@ -11,6 +11,7 @@
 // The File cards are in app/linear-file-cards.js.
 import { createLinearSeq, normalizeLinearSeqList, replaceLinearSeqs, sessionSlotOf } from '../services/drawing/inputs.js';
 import { padDepthFileSlots } from '../services/depth-track-state.js';
+import { isInputFileRef } from '../services/history-files.js';
 import { inputSourceFiles, inputTypeSlots, pickedFileCards } from '../services/input-types.js';
 import { reconcileLinearComparisonPlan, setWindowLosatFilenames } from '../services/linear-comparisons.js';
 import { windowLosatFilenamesOf } from '../services/linear-comparison-retained.js';
@@ -25,6 +26,7 @@ import {
   planLinearSourceRemoval
 } from '../services/linear-sources.js';
 import { linearSeqRecordKey, pruneRecordsOff, wholeRecordCardWindows } from '../services/record-draw-selection.js';
+import { newLinearFileCardFile } from '../services/session-resource-backing.js';
 import { msg, t } from '../utils/i18n.js';
 import { linearDepthLogicalWidth, linearDepthSources } from './depth-tracks.js';
 import { askTrackSourceRemoval } from './track-slot-edits.js';
@@ -338,6 +340,23 @@ const RETIRED_LINEAR_RECORD_PRESENTATION = Object.freeze({ region_record_id: '',
 const RETIRED_LINEAR_RECORD_REFERENCE = Object.freeze({ region_record_id: '' });
 
 /**
+ * The file a new File of `seqs` binds for a chosen file: the file itself, or
+ * for a Session file the list already reads, a new file of its bytes
+ * (`newLinearFileCardFile`), since the rows of one file are one File card
+ * (`groupLinearSourceRecords`) and the chosen file is a new File (OV-4587).
+ * @param {WebState['inputFiles']} inputFiles
+ * @param {readonly LinearSeq[]} seqs The list's rows.
+ * @returns {(file: InputFileCandidate | InputFileRef) => InputFileRef | null}
+ */
+const newFileOfList = (inputFiles, seqs) => {
+  const read = new Set(seqs.flatMap((seq) => [seq.gb, seq.gff, seq.fasta].flatMap((ref) => (ref ? [ref.sourceId] : []))));
+  return (file) => {
+    const held = isInputFileRef(file) && read.has(file.sourceId) ? inputFiles.fileOf(file) : null;
+    return inputFiles.registerFile(held ? newLinearFileCardFile(held) : file);
+  };
+};
+
+/**
  * @typedef {object} LinearSourceFileReplacementPorts
  * @property {WebState} state
  * @property {ShownAction} shownAction
@@ -417,16 +436,18 @@ export const createLinearSourceFileReplacement = ({
    * pick, drop or Session-file choice, in their order, as the drawing's input
    * type makes cards of them (`pickedFileCards`: one per file; GFF3 + FASTA
    * pairs by file-name stem; a file of this Session goes to the slot of the
-   * kind it is bound as, `sessionSlotOf`): one History step for every file.
-   * When the list is only the blank File 1, the new Files take its place.
-   * Each new File waits for its records, as an upload into a File does.
+   * kind it is bound as, `sessionSlotOf`, and is a File of its own,
+   * `newFileOfList`): one History step for every file. When the list is only
+   * the blank File 1, the new Files take its place. Each new File waits for
+   * its records, as an upload into a File does.
    * @param {readonly (InputFileCandidate | InputFileRef)[]} files
    */
   const addLinearSourceFiles = (files) => shownAction('linear', (drawing) => (files.length === 0 ? undefined
     : runUndoable(msg('Add File'), () => {
       const inputType = drawing.inputType.value;
+      const fileOf = newFileOfList(state.inputFiles, drawing.linearSeqs);
       const added = pickedFileCards(inputType, files, sessionSlotOf(state, inputTypeSlots(inputType))).map((slots) => createLinearSeq(
-        Object.fromEntries(Object.entries(slots).map(([slot, file]) => [slot, state.inputFiles.registerFile(file)]))
+        Object.fromEntries(Object.entries(slots).map(([slot, file]) => [slot, fileOf(file)]))
       ));
       const groups = groupLinearSourceRecords(drawing.linearSeqs);
       const kept = groups.length === 1 && isPristineLinearSource(groups[0]) ? [] : drawing.linearSeqs;

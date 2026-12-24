@@ -12,7 +12,7 @@ import test from 'node:test';
 const {
   SLOT_FILE_NAMES, inputTypeFileNames, inputTypeSlots, matchesFileNames, pickedFileCards
 } = await import('../../gbdraw/web/js/services/input-types.js');
-const { circularSlotFileKind, sessionSlotOf, slotFileKinds } = await import('../../gbdraw/web/js/services/drawing/inputs.js');
+const { slotFileKind, sessionSlotOf, slotFileKinds } = await import('../../gbdraw/web/js/services/drawing/inputs.js');
 const { droppedItems, filesOfDrop } = await import('../../gbdraw/web/js/services/dropped-files.js');
 
 const file = (name) => new File([`content of ${name}`], name, { type: 'text/plain' });
@@ -50,7 +50,7 @@ test('each input type reads its slots, and its zone the file names of those slot
   assert.ok(!inputTypeFileNames('gff').includes('.faa'));
   assert.ok(Object.isFrozen(SLOT_FILE_NAMES) && Object.values(SLOT_FILE_NAMES).every(Object.isFrozen));
   // The Session files a zone offers are of the kinds its slots bind.
-  assert.deepEqual(slotFileKinds(inputTypeSlots('gff')), [circularSlotFileKind('gff'), circularSlotFileKind('fasta')]);
+  assert.deepEqual(slotFileKinds(inputTypeSlots('gff')), [slotFileKind('gff'), slotFileKind('fasta')]);
 });
 
 test('a file name matches by its end, also before .gz, in any letter case', () => {

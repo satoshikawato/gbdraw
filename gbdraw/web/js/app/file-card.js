@@ -1,15 +1,45 @@
 // @ts-check
-// The File card shell that the Linear and the Circular input lists share: the
+// The File card shell and the Add files zone both input lists share: the
 // card, its fold to one header line ("File N", the file chip, the moves and,
-// in Circular, Remove), and what the header line says of a card's files. Each
+// in Circular, Remove), what the header line says of a card's files, and what
+// the zone above the cards names, takes and offers (`addFilesZone`). Each
 // mode's list owner (app/linear-file-cards.js, app/circular-file-cards.js)
-// feeds it a card's uid, place, line and state, and shows its own body in the
+// feeds the card a uid, place, line and state, and shows its own body in the
 // default slot; the shell writes nothing and emits the user's presses.
+import { slotFileKinds } from '../services/drawing/inputs.js';
+import { inputTypeFileNames, inputTypeSlots, normalizeInputType } from '../services/input-types.js';
 import { linearCardFileFields } from '../services/linear-sources.js';
 import { t } from '../utils/i18n.js';
-/** @import { InputSlot } from '../services/input-types.js' */
+/** @import { InputFileKind } from '../services/drawing/inputs.js' */
+/** @import { InputSlot, InputType } from '../services/input-types.js' */
 
 const FILE_SLOT_NAMES = Object.freeze({ gb: 'GenBank', gff: 'GFF3', fasta: 'FASTA' });
+
+/**
+ * What an Add files zone names, takes and offers from this Session, for the input type of the list it adds to.
+ * @typedef {object} AddFilesZone
+ * @property {string} label The files it takes ("GenBank/DDBJ files"); the zone reads "Add {label}".
+ * @property {string} accept The picker filter: the slots' file names (`SLOT_FILE_NAMES`) and plain text or gzip.
+ * @property {readonly string[]} fileNames The file name ends a dropped folder's files are added by
+ *   (`inputTypeFileNames`).
+ * @property {readonly InputFileKind[]} fileKinds The kinds of the Session files it offers, those of every slot the
+ *   input type reads; a chosen one becomes a new File, also while the list has Files (D-07).
+ */
+const COMMON_ACCEPT = '.txt,text/plain,text/*,.gz,application/gzip';
+/** @type {Readonly<Record<InputType, () => string>>} */
+const ADD_FILES_LABELS = Object.freeze({
+  gb: () => t('GenBank/DDBJ files'), gff: () => t('GFF3 and FASTA files'), fasta: () => t('FASTA files')
+});
+/** @param {unknown} inputType @returns {AddFilesZone} the Add files zone of a list of this input type */
+export const addFilesZone = (inputType) => {
+  const fileNames = inputTypeFileNames(inputType);
+  return {
+    label: ADD_FILES_LABELS[normalizeInputType(inputType)](),
+    accept: [...fileNames, COMMON_ACCEPT].join(','),
+    fileNames,
+    fileKinds: slotFileKinds(inputTypeSlots(inputType))
+  };
+};
 
 /** @param {{ name?: string } | null} file */
 export const chosenFileName = (file) => String(file?.name || t('Unnamed file'));
