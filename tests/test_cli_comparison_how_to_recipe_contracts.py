@@ -6,8 +6,11 @@ from pathlib import Path
 
 import pytest
 
+from docs.recipes import _scenario_support as scenario_support
+from docs.recipes import run_cli_scenarios
 from docs.recipes._scenario_support import (
     PUBLISHED_IMAGE_ROOT,
+    RecipeContractError,
     extract_executable_block,
     load_chapter,
 )
@@ -120,27 +123,30 @@ def test_precomputed_recipe_uses_linear_phages_and_circular_complete_mtdna() -> 
     assert losatn["expectedSemantics"]["subjectRecordId"] == "NC_042057.1"
     assert losatn["expectedSemantics"]["rawRowCount"] == 6
     assert losatn["expectedSemantics"]["defaultRetainedRowCount"] == 6
+    # The metazoan mtDNA tables' values are the manifest's, checked against the frozen files by
+    # tests/test_tutorial_fixture_manifest.py.
 
-    comparison = manifest["fixtures"]["metazoan-mitochondria-comparison"]
-    semantics = comparison["expectedSemantics"]
-    assert semantics["referenceRecordId"] == "NC_012920.1"
-    assert semantics["referenceSide"] == "subject"
-    assert semantics["sourceTopologies"] == ["circular"] * 4
-    assert semantics["recordsAreWholeCanonicalSources"] is True
-    assert semantics["totalRawRows"] == 437
-    assert semantics["retainedRows"] == 106
-    assert semantics["retainedUnionCoverageBp"] == 10280
-    expected_queries = {
-        "danio-human-tlosatx": ("NC_002333.2", 277, 66),
-        "drosophila-human-tlosatx": ("NC_024511.2", 96, 25),
-        "caenorhabditis-human-tlosatx": ("NC_001328.1", 64, 15),
-    }
-    for file_id, (query_id, raw_rows, retained_rows) in expected_queries.items():
-        evidence = files[file_id]["expectedSemantics"]
-        assert evidence["queryRecordId"] == query_id
-        assert evidence["subjectRecordId"] == "NC_012920.1"
-        assert evidence["rawRowCount"] == raw_rows
-        assert evidence["retainedRowCount"] == retained_rows
+
+def test_the_mtdna_conservation_check_reads_its_expectations_from_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    published = PUBLISHED_IMAGE_ROOT / "t-cli-09" / "precomputed_circular_rings.svg"
+    title = "Precomputed TLOSATX rings around Homo sapiens mtDNA"
+    run_cli_scenarios._assert_complete_metazoan_mtdna_conservation(published, title=title)
+
+    manifest = _fixture_manifest()
+    semantics = manifest["fixtures"]["metazoan-mitochondria-comparison"]["expectedSemantics"]
+    semantics["retainedUnionCoverageBp"] += 1
+    edited = tmp_path / "manifest.json"
+    edited.write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setattr(scenario_support, "FIXTURE_MANIFEST_PATH", edited)
+    with pytest.raises(RecipeContractError, match="coverage changed"):
+        run_cli_scenarios._assert_complete_metazoan_mtdna_conservation(published, title=title)
+
+    manifest["files"]["drosophila-human-tlosatx"]["expectedSemantics"]["retainedRowCount"] += 1
+    edited.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(RecipeContractError, match="hit count changed"):
+        run_cli_scenarios._assert_complete_metazoan_mtdna_conservation(published, title=title)
 
 
 def test_losatp_recipes_use_five_whole_records_and_distinct_modes() -> None:
