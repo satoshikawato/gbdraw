@@ -111,8 +111,8 @@ test('a label rule is matched over the committed request\'s row of each label, b
   const first = cds(extractedFeatures, 'first protein');
   const second = cds(extractedFeatures, 'second protein');
   const rows = [
-    { recordId: '*', featureType: 'CDS', qualifier: 'pseudo', valueRegex: '.*', labelText: 'pseudo' },
-    { recordId: '*', featureType: 'CDS', qualifier: 'label', valueRegex: '^abc$', labelText: 'shown' }
+    { recordId: '*', featureType: 'CDS', qualifier: 'pseudo', valueRegex: '.*', labelText: 'pseudo', line: 1 },
+    { recordId: '*', featureType: 'CDS', qualifier: 'label', valueRegex: '^abc$', labelText: 'shown', line: 2 }
   ];
   const targets = [
     { feature: first, sourceText: 'abc' }, { feature: second, sourceText: 'def' },
@@ -178,8 +178,8 @@ test('a Result without its request matches color and visibility rules over its s
 test('a Result without its request picks the Label TSV winners over its stored rows', async () => {
   const { preparation, extractedFeatures, cds } = await setup({ withRequest: false });
   const rows = [
-    { recordId: '*', featureType: 'CDS', qualifier: 'product', valueRegex: '^second protein$', labelText: 'second' },
-    { recordId: '*', featureType: 'CDS', qualifier: 'label', valueRegex: '^abc$', labelText: 'shown' }
+    { recordId: '*', featureType: 'CDS', qualifier: 'product', valueRegex: '^second protein$', labelText: 'second', line: 1 },
+    { recordId: '*', featureType: 'CDS', qualifier: 'label', valueRegex: '^abc$', labelText: 'shown', line: 2 }
   ];
   const targets = [
     { feature: cds(extractedFeatures, 'first protein'), sourceText: 'abc' },
