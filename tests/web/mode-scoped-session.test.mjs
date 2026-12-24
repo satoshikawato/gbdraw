@@ -1325,9 +1325,9 @@ result = json.dumps(reply)
   ...LOADED_RESET_FILL_RULES.map((rule) => Object.values(rule).join('\t')), ...(split ? [Object.values(LARGE_RRNA).join('\t')] : [])
 ].join('\n') + '\n'])));
 // The compile and executor over one figure, with the drawing's edits: the admitted Results, as Generate commits them.
-// `live` compiles the Legend styles alone over the figure without the displayed Result's rows; the live preview's own
-// compile (`compileDisplayedResultOperations`) is the case after these two.
-const commitWithDrawingEdits = async (drawing, reply, { live = false } = {}) => {
+// `live` compiles the Legend styles alone (or the edit domains `domains` names) over the figure without the displayed
+// Result's rows; the live preview's own compile (`compileDisplayedResultOperations`) is the case after these two.
+const commitWithDrawingEdits = async (drawing, reply, { live = false, domains = ['legendFills', 'legendStrokes'] } = {}) => {
   const { normalizeGenerationResponse } = await import('../../gbdraw/web/js/services/diagram-generation.js');
   const { admitFeatureCatalog } = await import('../../gbdraw/web/js/services/feature-catalog.js');
   const { prepareCandidateRenderCommit } = await import('../../gbdraw/web/js/app/candidate-render.js');
@@ -1349,7 +1349,7 @@ const commitWithDrawingEdits = async (drawing, reply, { live = false } = {}) => 
     legendColorOverrides: drawing.legendColorOverrides,
     legendStrokeOverrides: drawing.legendStrokeOverrides,
     manualSpecificRules: drawing.manualSpecificRules,
-    livePreview: live ? { domains: ['legendFills', 'legendStrokes'], drawnTracks: [], paletteColors: {} } : null
+    livePreview: live ? { domains, drawnTracks: [], paletteColors: {} } : null
   });
   return results;
 };
@@ -1473,6 +1473,92 @@ test('OV-4651: the live preview over a split displayed Result keeps a Legend col
     assert.deepEqual(shown, atGenerate, 'live = Generate: every row as the committed Result draws it');
   });
 });
+
+// The figure of the first Result `commitWithDrawingEdits` commits.
+const admittedFigure = async (drawing, reply, options) => parseResult((await commitWithDrawingEdits(drawing, reply, options))[0]);
+// REVIEW-S24-RW2 F1 (D-76, D-77): a CLI Session whose `--legend_rows` hides or renames `CDS` while a captioned rule
+// draws some CDS: Python draws the type's "other" row `other proteins` hidden or renamed (the key lands on it,
+// `_landed_legend_rows`). Load gives the Web editor the edit under the key it was written with, read by the same
+// landing (`landedLegendRowKeys`): the next Generate sends Python the same leaf, and Python and the executor draw the
+// row Python drew, live and at Generate. Before, Load kept a key only on a row of exactly that key, so the next
+// Generate drew the hidden row shown and lost the name.
+const CLI_LEGEND_ROWS_RULES = 'CDS\tproduct\tcytochrome\t#ff0000\tCytochromes\n';
+// The CLI's Session file, as base64.
+const cliLegendRowsSession = (legendRows) => evaluatePython(`
+import base64, sys, tempfile
+from pathlib import Path
+from gbdraw.cli import main
+rules, rows = payload
+directory = Path(tempfile.mkdtemp())
+(directory / 'rules.tsv').write_text(rules, encoding='utf-8')
+(directory / 'rows.tsv').write_text(rows, encoding='utf-8')
+sys.argv = ['gbdraw', 'circular', '--gbk', 'tests/test_inputs/HmmtDNA.gbk', '-t', str(directory / 'rules.tsv'), '--legend_rows',
+      str(directory / 'rows.tsv'), '-o', str(directory / 'out'), '-f', 'svg', '--session_output', str(directory / 'cli.gbdraw')]
+main()
+result = base64.b64encode((directory / 'cli.gbdraw').read_bytes()).decode()
+`, [CLI_LEGEND_ROWS_RULES, `key\tname\thidden\tposition\n${legendRows}\n`]);
+// Python's figure of the Session's request with the Legend row leaves the Web's next Generate sends.
+const pythonRedrawWithLeaves = async (session, leaves) => generatedReply(JSON.parse(await evaluatePython(`
+import base64, io, json, tempfile, zipfile
+from pathlib import Path
+from gbdraw.web_support.request_render import render_canonical_web_request
+from tests.utils.web_render_result import web_session_results
+session, leaves = payload
+directory = Path(tempfile.mkdtemp())
+with zipfile.ZipFile(io.BytesIO(base64.b64decode(session))) as archive:
+    archive.extractall(directory)
+request = json.loads((directory / 'gbdraw-session.json').read_text(encoding='utf-8'))['drawings'][0]['renderRequest']
+legends = request['diagramOptions']['config']['objects']['legends']
+for leaf in ('hidden_rows', 'row_names'):
+    legends.pop(leaf, None)
+for path, value in leaves.items():
+    legends[path.removeprefix('objects.legends.')] = value
+paths = {path.name: str(path) for path in (directory / 'resources').iterdir()}
+reply = render_canonical_web_request(request, resource_paths=paths, output_directory=directory / 'out')
+reply['results'] = web_session_results(reply)
+result = json.dumps(reply)
+`, [session, leaves])));
+
+for (const [edit, legendRows, leaf] of [
+  ['hidden', 'CDS\t\ttrue\t', { 'objects.legends.hidden_rows': ['CDS'] }],
+  ['renamed', 'CDS\tCoding\t\t', { 'objects.legends.row_names': [['CDS', 'Coding']] }]
+]) {
+  test(`RW2 F1: a CLI Session's ${edit} type row is the row Python drew after a Web Load, live and at Generate`, async () => {
+    const { requestLegendEditLeaves } = await import('../../gbdraw/web/js/services/session-request.js');
+    const { resultLegendRows } = await import('../../gbdraw/web/js/services/legend-svg.js');
+    const file = await cliLegendRowsSession(legendRows);
+    const session = await readSavedSession(new Blob([Buffer.from(file, 'base64')]));
+    await withSvgDom(async () => {
+      resetDrawings();
+      const loaded = await load(session);
+      assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+      const drawing = state.activeDrawing();
+      /** @param {SVGSVGElement} svg */
+      const otherRow = (svg) => resultLegendRows(svg).find((row) => row.key === 'other proteins');
+      const drawn = (/** @type {SVGSVGElement} */ svg) => { const row = otherRow(svg); return [row.shown, row.drawnName]; };
+      const saved = drawn(new globalThis.DOMParser().parseFromString(String(state.results.value[0].content), 'image/svg+xml').documentElement);
+      assert.deepEqual(saved, edit === 'hidden' ? [false, 'other proteins'] : [true, 'Coding'],
+        'Python drew the type\'s "other" row hidden or renamed');
+      const sent = requestLegendEditLeaves(state, drawing);
+      const generated = await pythonRedrawWithLeaves(file, sent);
+      for (const [run, reply, options] of [
+        ['Generate', generated, {}],
+        ['live', shownReply(), { live: true, domains: ['legendRenames', 'legendDeletes', 'legendAdds', 'legendOrder', 'legendFills'] }]
+      ]) {
+        assert.deepEqual(drawn(await admittedFigure(drawing, reply, options)), saved, `${run}: the row Python drew`);
+      }
+      assert.deepEqual(sent, leaf, 'the next Generate sends Python the leaf the CLI drew');
+      const kept = {
+        deleted: drawing.deletedLegendEntries.value.map(legendEntryKey),
+        dormant: drawing.dormantLegendEntries.value.map((entry) => [legendEntryKey(entry), entry.caption]),
+        listed: drawing.legendEntries.value.some((entry) => legendEntryKey(entry) === 'other proteins')
+      };
+      assert.deepEqual(kept, edit === 'hidden'
+        ? { deleted: ['CDS'], dormant: [], listed: false }
+        : { deleted: [], dormant: [['CDS', 'Coding']], listed: true }, 'the editor keeps the edit under its key');
+    });
+  });
+}
 
 // The same Session saved while a palette was queued (Instant Preview off: the draft palette is mint, the Result and
 // the committed request were drawn with the applied default palette). Load reads the reset rule by the applied

@@ -9,10 +9,10 @@
 import {
   getVisibleFeatureLegendGroup, pythonLegendKey, pythonLegendRows, pythonOrderedLegendRows, resultLegendRows
 } from './legend-svg.js';
-import { resultLegendRowContexts, resultsRuleRowKeys } from './specific-color-rules.js';
+import { landedLegendRowKeys, resultLegendRowContexts, resultsRuleRowKeys } from './specific-color-rules.js';
 import { legendEntryKey } from './drawing/paint.js';
 import { refitFieldsBeforeStep } from './setting-application.js';
-/** @import { PythonLegendKey, PythonLegendRow } from './legend-svg.js' */
+/** @import { PythonLegendKey, PythonLegendRow, ResultLegendRow } from './legend-svg.js' */
 /** @import { DrawingResults, SpecificColorRule } from './specific-color-rules.js' */
 /** @import { CanvasPadding } from './drawing/canvas.js' */
 /** @import { HistoryChangeLike, RefitField } from './setting-application.js' */
@@ -434,16 +434,23 @@ export const readLegendEditLeaves = (renderRequest) => {
 
 /**
  * A row of Python's as a Session's `editorState.legend` lists it: no color, since the Result owns its
- * swatch (`LegendEntry` of services/drawing/paint.js, OV-282).
- * @typedef {{ caption: string, originalCaption: PythonLegendKey, xPos: number, yPos: number, featureIds: string[] }} LeafLegendEntry
+ * swatch (`LegendEntry` of services/drawing/paint.js, OV-282); `dormant` marks a rename of a row by another key, as
+ * Save writes it (`buildModeSliceData`).
+ * @typedef {{ caption: string, originalCaption: PythonLegendKey, xPos: number, yPos: number, featureIds: string[],
+ *   dormant?: true }} LeafLegendEntry
  */
 
 /**
  * The Web editor state of a drawing whose Session holds its Legend row edits and canvas padding only as request
  * leaves (a CLI or Python Session): the Legend lists (`editorState.legend`: the rows Python shows, in their order,
- * with their names; the hidden rows; Python's order of its rows) when a Legend leaf is set and the shown Result has
- * a Legend, and the padding (`ui.canvasPadding`) when it is set. Python drew the leaves into the Result, so the
- * rows and order are read from it, and the names and hidden rows from the leaves.
+ * with their names, then the renames of rows by another key; the hidden rows; Python's order of its rows) when a Legend
+ * leaf is set and the shown Result has a Legend, and the padding (`ui.canvasPadding`) when it is set. Python drew the
+ * leaves into the Result, so the rows and order are read from it, and the names and hidden rows from the leaves.
+ * Each name and hidden row is kept under the key it was written with, as the editor keeps a Web edit, and lands on
+ * the rows Python's reading of that key lands on (`landedLegendRowKeys`, D-76, D-77): a key of no drawn row (a type
+ * key while a captioned rule draws some of its features) hides or names the rows it lands on, so the next Generate
+ * sends Python the same leaf and the executor draws what Python drew. A key that lands on no row is dropped, as
+ * Python ignores it.
  * @typedef {object} LeafEditorState
  * @property {{ entries: LeafLegendEntry[], deletedEntries: LeafLegendEntry[], originalOrder: PythonLegendKey[] } | null} legend
  * @property {CanvasPadding | null} canvasPadding
@@ -458,24 +465,44 @@ export const editorStateOfLegendEditLeaves = (leaves, svg) => {
   const sides = leaves[LEGEND_EDIT_CONFIG_PATHS.canvasPadding];
   const canvasPadding = sides ? { top: sides[0], right: sides[1], bottom: sides[2], left: sides[3] } : null;
   const names = new Map(leaves[LEGEND_EDIT_CONFIG_PATHS.rowNames] ?? []);
-  const hidden = leaves[LEGEND_EDIT_CONFIG_PATHS.hiddenRows] ?? [];
+  const hidden = [...new Set(leaves[LEGEND_EDIT_CONFIG_PATHS.hiddenRows] ?? [])];
   const group = getVisibleFeatureLegendGroup(svg);
   const rows = (resultLegendRows(svg) ?? []).filter((row) => !row.editor);
   if (!group || rows.length === 0 || (names.size === 0 && hidden.length === 0 && !leaves[LEGEND_EDIT_CONFIG_PATHS.rowOrder])) {
     return { legend: null, canvasPadding };
   }
-  const hiddenKeys = new Set(hidden);
-  /** @param {typeof rows[number]} row @returns {LeafLegendEntry} */
-  const entryOf = (row) => ({
-    caption: names.get(row.key) ?? row.key, originalCaption: row.key, xPos: row.xPos, yPos: row.yPos, featureIds: []
+  const landed = landedLeafRows(pythonLegendRows(svg), rows);
+  const deleted = landed(hidden);
+  const hiddenKeys = new Set(deleted.flatMap(({ keys }) => keys));
+  /** @param {ResultLegendRow} row @param {PythonLegendKey} key @returns {LeafLegendEntry} */
+  const entryOf = (row, key = row.key) => ({
+    caption: names.get(key) ?? key, originalCaption: key, xPos: row.xPos, yPos: row.yPos, featureIds: []
   });
-  const rowOf = new Map(rows.map((row) => [row.key, row]));
+  // A name of a key that is not a drawn row's, nor hidden, is a dormant rename (OV-120) on the rows it lands on.
+  const dormant = landed([...names.keys()].filter((key) => !rows.some((row) => row.key === key) && !hidden.includes(key)));
   return {
     legend: {
-      entries: rows.filter((row) => row.pythonShown && !hiddenKeys.has(row.key)).map(entryOf),
-      deletedEntries: [...hiddenKeys].flatMap((key) => { const row = rowOf.get(key); return row ? [entryOf(row)] : []; }),
-      originalOrder: [...new Set(pythonOrderedLegendRows(group).map(pythonLegendKey))]
+      entries: [
+        ...rows.filter((row) => row.pythonShown && !hiddenKeys.has(row.key)).map((row) => entryOf(row)),
+        ...dormant.map(({ key, row }) => ({ ...entryOf(row, key), dormant: /** @type {const} */ (true) }))
+      ],
+      deletedEntries: deleted.map(({ key, row }) => entryOf(row, key)),
+      // A hidden key on the rows of another key keeps its place in Python's order, before the first row it hides, as
+      // a Web delete keeps its place in the inventory (`drawnInventory`), so the next request sends it.
+      originalOrder: [...new Set(pythonOrderedLegendRows(group).map(pythonLegendKey).flatMap((rowKey) => [
+        ...deleted.filter(({ key, row }) => row.key === rowKey && key !== rowKey).map(({ key }) => key), rowKey
+      ]))]
     },
     canvasPadding
   };
 };
+
+// The leaf keys of a Legend edit read by Python's landing (`landedLegendRowKeys`, D-76, D-77), each with the rows it
+// lands on and the first of them the shown Result draws; a key that lands on no drawn row is dropped, as Python
+// ignores it.
+/** @param {Map<PythonLegendKey, PythonLegendRow>} pythonRows @param {readonly ResultLegendRow[]} rows */
+const landedLeafRows = (pythonRows, rows) => (/** @type {readonly PythonLegendKey[]} */ keys) => landedLegendRowKeys(pythonRows, keys)
+  .flatMap((rowKeys, at) => {
+    const row = rows.find((each) => rowKeys.includes(each.key));
+    return row ? [{ key: keys[at], keys: rowKeys, row }] : [];
+  });
