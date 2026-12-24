@@ -33,6 +33,8 @@ const serviceNames = [
   'runtime-test-hooks.js',
   'session-feature-metadata.js',
   'specific-color-rules.js',
+  // specific-color-rules.js strips a caption as Python strips it.
+  'genbank-header.js',
   'svg-result-normalization.js',
   'svg-result-ingestion.js',
   // svg-result-ingestion.js finds an override key's rendered features with feature-identity.js.
@@ -62,7 +64,7 @@ await mkdir(join(tempDir, 'contracts'), { recursive: true });
 // svg-sanitization.js and svg-result-normalization.js read the legacy attribute table.
 await writeFile(join(tempDir, 'contracts', 'schema.generated.js'), await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'contracts', 'schema.generated.js'), 'utf8'), 'utf8');
 await mkdir(join(tempDir, 'utils'), { recursive: true });
-await Promise.all(['color-utils.js', 'contract-shape.js', 'error-normalization.js', 'field-reading.js', 'font-family-rules.generated.js', 'i18n.js', 'named-colors.js', 'own-entry.js', 'python-spaces.js', 'reactivity.js', 'tsv-cell.js', 'vue-raw.js'].map(async (name) => {
+await Promise.all(['color-utils.js', 'contract-shape.js', 'error-normalization.js', 'field-reading.js', 'font-family-rules.generated.js', 'i18n.js', 'named-colors.js', 'own-entry.js', 'python-spaces.js', 'reactivity.js', 'tsv-cell.js', 'vue-raw.js', 'xml-text.js'].map(async (name) => {
   await writeFile(join(tempDir, 'utils', name), await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', name), 'utf8'), 'utf8');
 }));
 // error-normalization.js reads Python's figure length units from the generated mode profiles.

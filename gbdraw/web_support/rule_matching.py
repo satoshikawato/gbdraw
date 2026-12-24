@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from pandas import DataFrame
 
 from gbdraw.contract_shapes import Shape, ref, typed_dict_shape, violations
+from gbdraw.core.text import xml_safe_text
 from gbdraw.features.colors import build_specific_color_rules, color_identity, feature_type_color
 from gbdraw.features.ids import exact_value_pattern, feature_instance
 from gbdraw.features.selector_values import ColorRuleList, iter_specific_color_rules
@@ -327,11 +328,13 @@ def _candidate_conditions(request: ColorEdit, features: Sequence[MatchFeature]) 
     found: dict[Condition, tuple[int, int]] = {}
     for position, (index, labels) in enumerate(zip(request["selected"], request["labels"])):
         item = features[index]
-        texts = {text.strip() for text in labels} - {""}
+        # Both sides as drawn (OV-4561): the Web sends the label it shows and the raw individual label.
+        texts = {xml_safe_text(text).strip() for text in labels} - {""}
         for qualifier, values in item["qualifiers"].items():
             key = qualifier.lower()
             for value in values:
-                if key != "hash" and value.strip() and (key in _CONDITION_QUALIFIERS or value.strip() in texts):
+                # The condition matches the value as it is (color rules read raw values on both surfaces).
+                if key != "hash" and value.strip() and (key in _CONDITION_QUALIFIERS or xml_safe_text(value).strip() in texts):
                     found.setdefault((item["type"], key, exact_value_pattern(value)), (_qualifier_rank(key), position))
     return sorted(found, key=found.__getitem__)
 
@@ -514,7 +517,7 @@ def _legend_order(rules: Sequence[ColorRuleRow], features: Sequence[MatchFeature
         if isinstance(row, LegendRuleRow):
             entry: LegendOrderRuleRow | str = LegendOrderRuleRow(
                 rule=first[(rules[row.rule]["feat"], str(row.caption), rules[row.rule]["color"])], type=row.feature_type)
-            name, fill = str(row.caption), row.fill
+            name, fill = xml_safe_text(str(row.caption)), row.fill  # rows drawn alike are one (``LegendTable``)
         else:
             entry, name, fill = row, row, feature_type_color(palette, renderer_type[row])
         order.setdefault((name, color_identity(fill)), entry)

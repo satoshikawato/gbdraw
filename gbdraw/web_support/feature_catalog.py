@@ -17,6 +17,7 @@ from svgwrite import Drawing
 
 from gbdraw.api.record_planning import cli_input_record_key
 from gbdraw.core.numeric import JS_MAX_SAFE_INTEGER, ascii_float, parse_ascii_nonnegative_integer
+from gbdraw.core.text import xml_safe_json
 from gbdraw.render.document import DocumentParts
 from gbdraw.render.drawers.annotation_marks import ANNOTATION_ID_ATTRIBUTE, ANNOTATION_SET_ID_ATTRIBUTE
 from gbdraw.render.group_content import GroupContent, GroupKind, held_group, leaf_groups
@@ -2807,10 +2808,11 @@ def _row_with_sequences(row: Mapping[str, object], sequences: FeatureSequences |
 
 
 def embed_json_text(value: object) -> str:
-    """The text of the export encoding (D5-02): compact JSON with characters as they are. The CLI export writes its
+    """The text of the export encoding (D5-02): compact JSON with characters as they are, but each character XML
+    forbids as its JSON escape (``xml_safe_json``), so the Result that embeds it parses. The CLI export writes its
     metadata with it, and the Web export writes the parts Python returns as this text."""
 
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return xml_safe_json(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
 
 
 class EmbeddedSequenceSource(TypedDict):

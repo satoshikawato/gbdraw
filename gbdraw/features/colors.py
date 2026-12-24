@@ -8,6 +8,7 @@ from pandas import DataFrame
 from Bio.SeqFeature import SeqFeature
 
 from gbdraw.core.color import normalize_hex_color
+from gbdraw.core.text import XML_FORBIDDEN_CHARACTER_PATTERN
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.colors import browser_color_spelling
 
@@ -36,7 +37,7 @@ def build_specific_color_rules(color_table: Optional[DataFrame]) -> dict[str, di
             qualifier_rules = rows.setdefault(row.feature_type, {})
             rule_list = qualifier_rules.setdefault(fold_qualifier_key(row.qualifier_key), [])
             # Include caption for legend tracking
-            caption = getattr(row, 'caption', '') or ''
+            caption = rule_caption(getattr(row, 'caption', ''))
             rule_list.append((pattern, browser_color_spelling(row.color), caption))
     return {
         feature_type: {key: ColorRuleList(rule_list) for key, rule_list in qualifier_rules.items()}
@@ -117,6 +118,42 @@ def other_feature_row_name(feature_type: str) -> str:
     return "other proteins" if feature_type == "CDS" else f"other {feature_type}s"
 
 
+# The characters a renderer draws as nothing: those Unicode names Default_Ignorable_Code_Point (DerivedCoreProperties.txt,
+# unchanged from Unicode 15.1 to 17.0), written out as ranges. They are the format characters (Cf: soft hyphen,
+# zero-width space, joiners, direction marks, U+FEFF, tag characters ...) but those that draw a sign (U+0600-U+0605 and
+# the other prepended concatenation marks, U+FFF9-U+FFFB, the Egyptian hieroglyph format controls); and the variation
+# selectors, U+034F, the Hangul fillers and the code points Unicode reserves for such characters.
+# tests/test_xml_forbidden_characters.py pins the list.
+_DRAWS_NOTHING_PATTERN = (
+    r"[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164"
+    r"\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
+)
+# A blank caption, the one rule for Python and the Web (OV-4615, OV-4561): a caption that draws nothing. It holds only
+# spaces as Python's ``str.strip`` removes them (``\s``, the characters ``str.isspace`` names: U+0085 is one),
+# characters XML forbids, each drawn as a space (``xml_safe_text``), and characters a renderer draws as nothing (U+FEFF,
+# U+200B ...). The Web reads it from the generated contracts (``BLANK_CAPTION_PATTERN``, ``readRuleCaption`` in
+# services/file-imports.js).
+BLANK_CAPTION_PATTERN = rf"(?:\s|{XML_FORBIDDEN_CHARACTER_PATTERN}|{_DRAWS_NOTHING_PATTERN})*"
+_BLANK_CAPTION = re.compile(BLANK_CAPTION_PATTERN)
+
+
+def is_blank_caption(caption: object) -> bool:
+    """Whether a color rule's caption is blank (``BLANK_CAPTION_PATTERN``), so a caption of U+0001 or U+200B is no
+    caption, as an empty one. THE blank check of a caption: a blank caption names no Legend row. Both languages answer
+    tests/fixtures/legend_generated_rows.json."""
+
+    return _BLANK_CAPTION.fullmatch(str(caption or "")) is not None
+
+
+def rule_caption(caption: object) -> str:
+    """A color rule's caption as gbdraw reads it from a color table: stripped as ``str.strip`` strips, and ``""`` when
+    it is blank (``is_blank_caption``). THE reading of a caption cell; the Web's is ``readRuleCaption``
+    (services/file-imports.js). Both answer ``color_table_file`` of tests/fixtures/saved_rule_captions.json."""
+
+    text = str(caption or "")
+    return "" if is_blank_caption(text) else text.strip()
+
+
 # A color rule as a Legend reads the feature that takes it: its caption ("" for
 # none) and its color.
 RuleUse = tuple[str, str]
@@ -132,7 +169,7 @@ def rule_use(feature_type: str, caption: Optional[str], color: str, palette: Map
     caption: the feature is drawn as no rule would draw it, so it counts as a
     feature of no rule (its type's own or "other" row, Legend contract 05A4-04)."""
 
-    if is_type_color_value(color) and not str(caption or "").strip():
+    if is_type_color_value(color) and is_blank_caption(caption):
         return None
     return str(caption or ""), rule_color(feature_type, color, palette)
 
@@ -210,7 +247,7 @@ def legend_rule_use(
     for feature_type, winner in drawn:
         if winner is None:
             default_types.add(feature_type)
-        elif winner[0]:
+        elif not is_blank_caption(winner[0]):
             used.add((feature_type, *winner))
     return used, default_types
 
@@ -289,6 +326,9 @@ __all__ = [
     "build_specific_color_rules",
     "color_identity",
     "feature_type_color",
+    "BLANK_CAPTION_PATTERN",
+    "is_blank_caption",
+    "rule_caption",
     "is_type_color_value",
     "other_feature_row_name",
     "preprocess_color_tables",
