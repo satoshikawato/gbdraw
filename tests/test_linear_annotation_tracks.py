@@ -2038,13 +2038,34 @@ def test_linear_label_without_a_clear_place_moves_the_feature_label_off_it_and_c
     left, top, right, bottom = _text_ink_box(text, parents)
     assert text.text == "Mitochondrial control region" and text.attrib["font-size"] == "18.0"
     assert right <= name[0] or left >= name[2] or bottom <= name[1] or top >= name[3]
-    # Without an underline or a box (OV-1357) the label keeps its default place and its counted conflict, and
-    # tRNA-Leu its row.
-    plain = _six_kb_drawing(
-        region, ((190, 210, "tRNA-Leu"),), {"labels.linear.line": "none", "labels.linear.protection": "halo"}
+    # tRNA-Leu took a row above the one it has with the region far from it.
+    far = _six_kb_drawing(
+        RegionAnnotation(
+            "control",
+            CoordinateSpan(None, 4000, 4300),
+            label="Mitochondrial control region",
+            mark="highlight",
+            style=RegionAnnotationStyle(label_font_size=18.0),
+        ),
+        ((190, 210, "tRNA-Leu"),),
     )
+    assert _leader_rise(svg, "tRNA-Leu") > _leader_rise(far.tostring(), "tRNA-Leu")
+    # Without an underline or a box (OV-1357) a label keeps its default place and its counted conflict, and the
+    # feature labels their rows: where the default figure moves tRNA-Ser long name 3 up and draws "Ra label1" in
+    # front, the plain figure keeps both and counts its one conflict.
+    default, messages = _region_case("no_clear_place_without_a_box", style=RegionAnnotationStyle())
+    plain, plain_messages = _region_case(
+        "no_clear_place_without_a_box",
+        {"labels.linear.line": "none", "labels.linear.protection": "halo"},
+        style=RegionAnnotationStyle(),
+    )
+    assert messages == [] and [text.text for _target, _rect, text in _front_labels(default.tostring())] == ["Ra label1"]
     assert [record.fit.region_overlaps for record in plain._gbdraw_linear_label_fit.records] == [1]
-    assert _leader_rise(svg, "tRNA-Leu") > _leader_rise(plain.tostring(), "tRNA-Leu")
+    assert plain_messages == [
+        "no_clear_place_without_a_box: 2 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
+    ]
+    assert _front_labels(plain.tostring()) == []
+    assert _leader_rise(default.tostring(), "tRNA-Ser long name 3") > _leader_rise(plain.tostring(), "tRNA-Ser long name 3")
     assert (rect.attrib["fill"], rect.attrib["fill-opacity"]) == ("#ffffff", "0.7")
     assert float(rect.attrib["rx"]) == pytest.approx(0.18 * 18.0)
     # The annotation's own group keeps its box and draws no second copy of the letters.
@@ -2061,9 +2082,22 @@ def test_linear_label_without_a_clear_place_moves_the_feature_label_off_it_and_c
 _REGION_STYLE = RegionAnnotationStyle(stroke="#7b68b5", stroke_width=0.6, fill="#7b68b5", fill_opacity=0.2)
 # OV-1155 cases (Step 0, LP-D80 study): (start, end, product, strand) features and (start, end, label) regions.
 _REGION_CASES = {
-    # A label wider than its region; only the tRNA-Leu leader runs through its letters.
-    "left_end": (((190, 210, "tRNA-Leu", 1), (3000, 3300, "photosystem II protein D1", -1)),
-                 ((1, 300, "Mitochondrial control region"),), 10.0),
+    # Two region labels around 1230-1260; only the cytochrome b 2 leader runs through the letters of "Ra label0", just
+    # under the cytochrome b 0 underline.
+    "backing_over_an_underline": (((1250, 1265, "cytochrome b 0", 1), (1750, 1765, "NADH dehydrogenase subunit 4L 1", 1),
+                                   (1775, 1790, "cytochrome b 2", 1), (2525, 2540, "NADH dehydrogenase subunit 4L 3", 1),
+                                   (3000, 3300, "photosystem II protein D1", 1)),
+                                  ((1230, 1250, "Ra label0", {"label_offset": 6}),
+                                   (1240, 1260, "Region B with a very long label1", {"label_offset": 60})), 10.0),
+    # Two region labels around 1550-1860; with an underline, feature labels move to other rows and "Ra label1" comes
+    # in front; without one or a box, a label keeps its conflict.
+    "no_clear_place_without_a_box": (((875, 890, "tRNA-Ser long name 0", 1), (1125, 1140, "tRNA-Ser long name 1", 1),
+                                      (1275, 1290, "tRNA-Leu with a long product name 2", 1),
+                                      (1525, 1540, "tRNA-Ser long name 3", 1),
+                                      (2225, 2240, "tRNA-Leu with a long product name 4", 1), (2350, 2365, "cytochrome b 5", 1),
+                                      (3000, 3300, "photosystem II protein D1", 1)),
+                                     ((1840, 1860, "Region B with a very long label0", {"label_offset": 36}),
+                                      (1550, 1570, "Ra label1", {"label_offset": 60})), 10.0),
     # Two close regions with long labels: they overlap each other.
     "adjacent": (((3000, 3300, "photosystem II protein D1", 1),),
                  ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label")), 10.0),
@@ -2424,22 +2458,24 @@ def _front_labels(svg: str) -> list[tuple[str, ElementTree.Element, ElementTree.
 
 
 def test_a_region_label_whose_backing_would_cover_an_underline_keeps_its_place_and_warns() -> None:
-    """The left_end label meets only the tRNA-Leu leader, but a backing there would cover the tRNA-Leu
-    underline, which belongs to its letters (only leader lines may be behind a backing): the label keeps its
-    place, and the leader through its letters is counted and warned about. Without an underline it is drawn
-    in front on its backing (LP-D82 (e'))."""
+    """The letters of "Ra label0" meet only the cytochrome b 2 leader, but a backing there would cover the
+    cytochrome b 0 underline just above them, which belongs to its letters (only leader lines may be behind a
+    backing): the label keeps its place, and the leader through its letters is counted and warned about. Without
+    an underline it is drawn in front on its backing (LP-D82 (e'))."""
 
     from gbdraw.api.diagram import label_fit_report
 
-    drawing, messages = _region_case("left_end")
+    drawing, messages = _region_case("backing_over_an_underline")
     report = label_fit_report(drawing)
 
-    assert messages == ["left_end: 1 region label does not fit at 10 px (1 region label overlap). The figure is drawn."]
+    assert messages == [
+        "backing_over_an_underline: 2 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
+    ]
     assert report is not None and report.region_overlaps == 1
     assert _front_labels(drawing.tostring()) == [] and _region_label_crossings(drawing.tostring()) == []
-    plain, messages = _region_case("left_end", {"labels.linear.line": "none"})
+    plain, messages = _region_case("backing_over_an_underline", {"labels.linear.line": "none"})
     assert messages == [] and label_fit_report(plain) is None
-    assert [text.text for _target, _rect, text in _front_labels(plain.tostring())] == ["Mitochondrial control region"]
+    assert [text.text for _target, _rect, text in _front_labels(plain.tostring())] == ["Ra label0"]
 
 
 def test_feature_labels_that_a_region_label_meets_move_to_another_row_and_both_ways_combine() -> None:
