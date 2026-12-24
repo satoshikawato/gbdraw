@@ -2,10 +2,11 @@
 
 import { spawn } from 'node:child_process';
 import { webcrypto } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
+import { LOSAT_SEARCH_FLAGS } from '../gbdraw/web/js/contracts/schema.generated.js';
 import { resolveLinearComparisonPlan } from '../gbdraw/web/js/services/linear-comparisons.js';
 import { LOSAT_WASM_BUILD } from '../gbdraw/web/js/services/losat-build.generated.js';
 import { webLosatRuntimeRecord } from '../gbdraw/web/js/services/losat-cache.js';
@@ -180,12 +181,17 @@ const staleLosatResults = async (entriesPath, outputPath) => {
   await writeFile(outputPath, JSON.stringify(entries.map((entry) => !madeByShippedLosat(entry))), 'utf8');
 };
 
-// Search each job with the serial LOSAT Wasm the Web app ships, as its LOSAT worker does, and record that runtime
-// as Generate records it beside the rows.
-const searchWithShippedLosat = async (jobsPath, outputPath) => {
+// The serial LOSAT Wasm the Web app ships, compiled as its LOSAT worker compiles it, with the WASI shim it runs under.
+const shippedLosat = async () => {
   const web = new URL('../gbdraw/web/', import.meta.url);
   const wasiShim = await import(new URL('vendor/browser_wasi_shim/dist/index.js', web).href);
   const wasmModule = await WebAssembly.compile(gunzipSync(await readFile(new URL(`wasm/losat/${LOSAT_WASM_BUILD.files['losat.wasm'].stored}`, web))));
+  return { wasiShim, wasmModule };
+};
+
+// Search each job with the shipped LOSAT, and record that runtime as Generate records it beside the rows.
+const searchWithShippedLosat = async (jobsPath, outputPath) => {
+  const { wasiShim, wasmModule } = await shippedLosat();
   /** @type {LosatSearchJob[]} */
   const jobs = JSON.parse(await readFile(jobsPath, 'utf8'));
   const results = [];
@@ -199,12 +205,63 @@ const searchWithShippedLosat = async (jobsPath, outputPath) => {
   await writeFile(outputPath, JSON.stringify(results), 'utf8');
 };
 
+/**
+ * The shipped LOSAT as a LOSAT command line, the executable Python's protein planner runs in the refresh's replay
+ * (it plans, batches and splits the searches). It answers `--version`, `<program> -help` (the search options Generate
+ * passes LOSAT, from the generated contract) and `<program> -query Q -subject S -outfmt F [option value]...
+ * [-num_threads N]` (serial: the thread count is not passed on), whose rows it prints; each search appends to
+ * `runtimeLogPath` the program and the runtime record Generate writes beside its rows.
+ * @param {string} runtimeLogPath
+ * @param {string[]} argv
+ */
+const shippedLosatCommandLine = async (runtimeLogPath, argv) => {
+  // Standard output holds the rows only; the shim's log lines go to standard error.
+  console.log = console.error;
+  if (argv.length === 1 && argv[0] === '--version') {
+    process.stdout.write(`losat ${LOSAT_WASM_BUILD.version}\n`);
+    return;
+  }
+  const [program, ...words] = argv;
+  if (words.length === 1 && words[0] === '-help') {
+    process.stdout.write(Object.values(LOSAT_SEARCH_FLAGS).map((flag) => `  ${flag}\n`).join(''));
+    return;
+  }
+  /** @type {Record<string, string>} */
+  const named = {};
+  /** @type {string[]} */
+  const extraArgs = [];
+  for (let index = 0; index < words.length; index += 1) {
+    if (['-query', '-subject', '-outfmt', '-num_threads'].includes(words[index]) && index + 1 < words.length) {
+      named[words[index]] = words[index + 1];
+      index += 1;
+    } else {
+      extraArgs.push(words[index]);
+    }
+  }
+  if (!program || !named['-query'] || !named['-subject'] || !named['-outfmt']) {
+    throw new Error('Usage: publish_gallery_session.mjs shipped-losat LOG PROGRAM -query Q -subject S -outfmt F [ARGS]');
+  }
+  const { wasiShim, wasmModule } = await shippedLosat();
+  const [queryFasta, subjectFasta] = await Promise.all([readFile(named['-query'], 'utf8'), readFile(named['-subject'], 'utf8')]);
+  const text = await runLosatPairDirect({
+    program, queryFasta, subjectFasta, outfmt: named['-outfmt'], extraArgs, wasiShim, wasmModule
+  });
+  process.stdout.write(text);
+  await appendFile(runtimeLogPath, `${JSON.stringify({ program, runtime: webLosatRuntimeRecord(program) })}\n`, 'utf8');
+};
+
 const main = async () => {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'stale-losat' || command === 'search-losat') {
     const [inputPath, outputPath] = args;
     if (!inputPath || !outputPath) throw new Error(`Usage: publish_gallery_session.mjs ${command} INPUT OUTPUT`);
     await (command === 'stale-losat' ? staleLosatResults : searchWithShippedLosat)(inputPath, outputPath);
+    return;
+  }
+  if (command === 'shipped-losat') {
+    const [runtimeLogPath, ...argv] = args;
+    if (!runtimeLogPath) throw new Error('Usage: publish_gallery_session.mjs shipped-losat LOG ARGS...');
+    await shippedLosatCommandLine(runtimeLogPath, argv);
     return;
   }
   if (command === 'prepare') {
@@ -244,7 +301,7 @@ const main = async () => {
     await writeReport(reportPath, safeReport(session, result.equivalence));
     return;
   }
-  throw new Error('Expected command: prepare, finalize, verify, stale-losat, or search-losat.');
+  throw new Error('Expected command: prepare, finalize, verify, stale-losat, search-losat, or shipped-losat.');
 };
 
 main().catch((error) => {
