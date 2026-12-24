@@ -207,7 +207,7 @@ const FEATURES_NEED_DIAGRAM_WORKER = new Set([
   'mode-switch-circular-result-linear-shown.v30.gbdraw-session.json.gz', 'mode-switch-linear-result-circular-shown.v30.gbdraw-session.json.gz',
   'legacy-font-size-zero-circular-cli.v30.gbdraw-session.json.gz', 'legacy-font-size-zero-linear-cli.v30.gbdraw-session.json.gz',
   'feature-edits-linear-crop-rc.v33.gbdraw-session.json.gz', 'hash-color-rule-linear-rc.v30.gbdraw-session.json.gz',
-  'cli-web-mito-circular.v28-cli.gbdraw-session.json.gz',
+  'cli-web-mito-circular.v28-cli.gbdraw-session.json.gz', 'cli-linear-tables.v39.gbdraw-session.json.gz',
   // gui-audit-20260930-comparisons loads it in the browser (OV-1181).
   'BGC0000708-BGC0000709-rc.v39.gbdraw-session.json.gz'
 ]);

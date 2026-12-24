@@ -139,7 +139,7 @@ const FUNCTION_STATEMENTS = {
   'services/session-feature-recovery.js::alignRecoveredFeatureIdsToRenderedSvg': 98,
   'services/session-request.js::buildComparisons': 113,
   'services/session-request.js::projectCanonicalRenderInput': 119,
-  'services/session-request.js::projectCanonicalSessionRequest': 332,
+  'services/session-request.js::projectCanonicalSessionRequest': 331,
   'services/session-request.js::trackPlanProjection': 145,
   'services/session-resources.js::buildSessionDrawingResources': 205,
   'services/track-slot-validation.js::collectCustomTrackIssues': 190,

@@ -6302,7 +6302,23 @@ def _attach_current_web_file_bindings(
     bound = table.resources()
     resources.update(bound.descriptors)
     sources.update(bound.sources)
-    payload["webFiles"] = _rebound_web_files(payload.get("webFiles"), bindings, files, resources)
+    payload["webFiles"] = _with_cli_table_names(
+        _rebound_web_files(payload.get("webFiles"), bindings, files, resources), payload
+    )
+
+
+def _with_cli_table_names(web_files: dict[str, object], payload: Mapping[str, object]) -> dict[str, object]:
+    """``web_files`` with the name of the file each table option of the payload's command read stored for the table
+    the request reads from it (:func:`gbdraw.session_migration.cli_table_file_names`), as Web Generate stores a card
+    file's name: a Web Save that binds the File card to another file keeps it. Each is named as its File card in
+    ``web_files`` names the file this run read. The file of this run wins."""
+
+    from .session_migration import cli_table_file_names
+
+    if table_names := cli_table_file_names({**payload, "webFiles": web_files}):
+        stored = web_files.get("resourceOriginalNames")
+        web_files["resourceOriginalNames"] = {**(stored if isinstance(stored, Mapping) else {}), **table_names}
+    return web_files
 
 
 def _rebound_web_files(
