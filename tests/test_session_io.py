@@ -4358,14 +4358,16 @@ def test_circular_cli_grid_and_batch_sessions_save_crops_as_source_and_range(
 @pytest.mark.parametrize(
     ("mode", "drawn", "file_kept", "written"),
     [
-        # A Circular grid embeds only the records it draws (PD-OI-044 scenario revision 5).
-        ("circular", (2, 3), True, ["rec1", "rec2", "rec3"]),
+        # Without the file, a Circular grid embeds only the records it draws (PD-OI-044 scenario revision 5).
+        ("circular", (2, 3), False, ["rec1", "rec2", "rec3"]),
         ("linear", (2,), False, ["rec1", "rec2", "rec3"]),
-        # The Session holds every record of the file: as the file itself, or embedded.
+        # The Session holds every record of the file: as the file itself, or embedded. A Circular grid of some
+        # records of a file it can read writes the file, its File card drawing the records the request names.
         ("circular", (1, 2, 3), False, None),
         ("linear", (2,), True, None),
+        ("circular", (2, 3), True, None),
     ],
-    ids=["grid-of-some", "file-gone", "all-embedded", "file-itself"],
+    ids=["grid-of-some", "file-gone", "all-embedded", "file-itself", "grid-file-itself"],
 )
 def test_an_embedded_record_keeps_the_record_ids_of_its_file(
     tmp_path: Path, mode: str, drawn: tuple[int, ...], file_kept: bool, written: list[str] | None
