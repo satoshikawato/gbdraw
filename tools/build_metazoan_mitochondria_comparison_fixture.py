@@ -70,10 +70,10 @@ COMPARISONS = (
             2,
         ),
         "danio-human.tlosatx.tsv",
-        19_284,
-        "4135025ba9fc6f346551757ad3d842b30c2f813bb2a412882d571997ff95c597",
-        276,
-        68,
+        19_357,
+        "d811934769d7ec3546224e1b8bc619fb460cd8c9932bb2d6f514eca3bc484bfb",
+        277,
+        66,
     ),
     ComparisonSpec(
         RecordSpec(
@@ -84,10 +84,10 @@ COMPARISONS = (
             5,
         ),
         "drosophila-human.tlosatx.tsv",
-        6_587,
-        "1d9287499564e24bc52063625be977c71976c2e5f2bad236ec08733584358117",
-        93,
-        24,
+        6_818,
+        "0f197fbedca78a9cf77cebfe878644847543ee071e46ae8960d1b7a242ef55a6",
+        96,
+        25,
     ),
     ComparisonSpec(
         RecordSpec(
@@ -98,10 +98,10 @@ COMPARISONS = (
             5,
         ),
         "caenorhabditis-human.tlosatx.tsv",
-        4_681,
-        "b7244a0154965935d60694549a8d2e779c8f0788737b2a1f4f1f96ebc57bd416",
-        66,
-        14,
+        4_551,
+        "0539b0bf19d9f197f654be3bc86aeccbd442d5089c44e672fcd9955acc9448f4",
+        64,
+        15,
     ),
 )
 COMPARISON_FASTA_FILENAMES = {

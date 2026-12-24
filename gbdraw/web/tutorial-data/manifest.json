@@ -308,11 +308,11 @@
         "recordsAreWholeCanonicalSources": true,
         "comparisonEvidence": true,
         "program": "TLOSATX",
-        "runtime": "LOSAT 0.1.0 native linux-x86_64",
+        "runtime": "LOSAT 0.2.0 native linux-x86_64",
         "scheduling": "serial-one-thread",
-        "totalRawRows": 435,
+        "totalRawRows": 437,
         "retainedRows": 106,
-        "retainedUnionCoverageBp": 9813,
+        "retainedUnionCoverageBp": 10280,
         "thresholds": {
           "evalueMaximum": 1e-5,
           "bitscoreMinimum": 50,
@@ -700,8 +700,8 @@
       "role": "derived",
       "mediaType": "text/tab-separated-values",
       "inputType": "blast-outfmt6",
-      "sizeBytes": 19284,
-      "sha256": "4135025ba9fc6f346551757ad3d842b30c2f813bb2a412882d571997ff95c597",
+      "sizeBytes": 19357,
+      "sha256": "d811934769d7ec3546224e1b8bc619fb460cd8c9932bb2d6f514eca3bc484bfb",
       "packageTier": "extended",
       "records": [],
       "expectedSemantics": {
@@ -710,11 +710,11 @@
         "subjectRecordId": "NC_012920.1",
         "referenceSide": "subject",
         "columnCount": 12,
-        "rawRowCount": 276,
-        "retainedRowCount": 68,
+        "rawRowCount": 277,
+        "retainedRowCount": 66,
         "queryCoordinateRange": [356, 16462],
-        "subjectCoordinateRange": [378, 16525],
-        "orientationCounts": {"++": 132, "+-": 3, "-+": 4, "--": 137}
+        "subjectCoordinateRange": [598, 16531],
+        "orientationCounts": {"++": 134, "+-": 3, "-+": 4, "--": 136}
       },
       "provenance": {
         "sourceName": "Derived from packaged complete human and zebrafish mitochondrial RefSeq records",
@@ -735,8 +735,8 @@
           "7530d659e7174272372814edfecb2ece1f87a444395a861fcdf1b977c4aa5c1f"
         ],
         "tool": "LOSAT native linux-x86_64",
-        "toolVersion": "0.1.0",
-        "toolSha256": "3d357ae9062d5ed4b2fa591e0316c2dd67fb7b3b986a079902bfa078ee18d3dd",
+        "toolVersion": "0.2.0",
+        "toolSha256": "f637ef0afb78e89e69f95a98138c10fda3e573bae40571e989bac2ca324c7da9",
         "arguments": {
           "program": "tblastx",
           "queryGeneticCode": 2,
@@ -747,8 +747,8 @@
           "runs": 2
         },
         "outputStatistics": {
-          "rawRowCount": 276,
-          "retainedRowCount": 68,
+          "rawRowCount": 277,
+          "retainedRowCount": 66,
           "byteIdenticalRuns": true
         }
       },
@@ -760,8 +760,8 @@
       "role": "derived",
       "mediaType": "text/tab-separated-values",
       "inputType": "blast-outfmt6",
-      "sizeBytes": 6587,
-      "sha256": "1d9287499564e24bc52063625be977c71976c2e5f2bad236ec08733584358117",
+      "sizeBytes": 6818,
+      "sha256": "0f197fbedca78a9cf77cebfe878644847543ee071e46ae8960d1b7a242ef55a6",
       "packageTier": "extended",
       "records": [],
       "expectedSemantics": {
@@ -770,11 +770,11 @@
         "subjectRecordId": "NC_012920.1",
         "referenceSide": "subject",
         "columnCount": 12,
-        "rawRowCount": 93,
-        "retainedRowCount": 24,
+        "rawRowCount": 96,
+        "retainedRowCount": 25,
         "queryCoordinateRange": [174, 14488],
-        "subjectCoordinateRange": [1192, 15838],
-        "orientationCounts": {"++": 26, "+-": 20, "-+": 27, "--": 20}
+        "subjectCoordinateRange": [964, 15838],
+        "orientationCounts": {"++": 23, "+-": 23, "-+": 27, "--": 23}
       },
       "provenance": {
         "sourceName": "Derived from packaged complete human and fruit-fly mitochondrial RefSeq records",
@@ -795,8 +795,8 @@
           "7530d659e7174272372814edfecb2ece1f87a444395a861fcdf1b977c4aa5c1f"
         ],
         "tool": "LOSAT native linux-x86_64",
-        "toolVersion": "0.1.0",
-        "toolSha256": "3d357ae9062d5ed4b2fa591e0316c2dd67fb7b3b986a079902bfa078ee18d3dd",
+        "toolVersion": "0.2.0",
+        "toolSha256": "f637ef0afb78e89e69f95a98138c10fda3e573bae40571e989bac2ca324c7da9",
         "arguments": {
           "program": "tblastx",
           "queryGeneticCode": 5,
@@ -807,8 +807,8 @@
           "runs": 2
         },
         "outputStatistics": {
-          "rawRowCount": 93,
-          "retainedRowCount": 24,
+          "rawRowCount": 96,
+          "retainedRowCount": 25,
           "byteIdenticalRuns": true
         }
       },
@@ -820,8 +820,8 @@
       "role": "derived",
       "mediaType": "text/tab-separated-values",
       "inputType": "blast-outfmt6",
-      "sizeBytes": 4681,
-      "sha256": "b7244a0154965935d60694549a8d2e779c8f0788737b2a1f4f1f96ebc57bd416",
+      "sizeBytes": 4551,
+      "sha256": "0539b0bf19d9f197f654be3bc86aeccbd442d5089c44e672fcd9955acc9448f4",
       "packageTier": "extended",
       "records": [],
       "expectedSemantics": {
@@ -830,11 +830,11 @@
         "subjectRecordId": "NC_012920.1",
         "referenceSide": "subject",
         "columnCount": 12,
-        "rawRowCount": 66,
-        "retainedRowCount": 14,
-        "queryCoordinateRange": [635, 12937],
-        "subjectCoordinateRange": [112, 15823],
-        "orientationCounts": {"++": 36, "+-": 8, "-+": 4, "--": 18}
+        "rawRowCount": 64,
+        "retainedRowCount": 15,
+        "queryCoordinateRange": [564, 12937],
+        "subjectCoordinateRange": [112, 15844],
+        "orientationCounts": {"++": 35, "+-": 6, "-+": 3, "--": 20}
       },
       "provenance": {
         "sourceName": "Derived from packaged complete human and nematode mitochondrial RefSeq records",
@@ -855,8 +855,8 @@
           "7530d659e7174272372814edfecb2ece1f87a444395a861fcdf1b977c4aa5c1f"
         ],
         "tool": "LOSAT native linux-x86_64",
-        "toolVersion": "0.1.0",
-        "toolSha256": "3d357ae9062d5ed4b2fa591e0316c2dd67fb7b3b986a079902bfa078ee18d3dd",
+        "toolVersion": "0.2.0",
+        "toolSha256": "f637ef0afb78e89e69f95a98138c10fda3e573bae40571e989bac2ca324c7da9",
         "arguments": {
           "program": "tblastx",
           "queryGeneticCode": 5,
@@ -867,8 +867,8 @@
           "runs": 2
         },
         "outputStatistics": {
-          "rawRowCount": 66,
-          "retainedRowCount": 14,
+          "rawRowCount": 64,
+          "retainedRowCount": 15,
           "byteIdenticalRuns": true
         }
       },
