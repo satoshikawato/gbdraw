@@ -33,14 +33,14 @@ const OTHER = 'other proteins';
 const RED = '#ff0000';
 const splitRows = () => [row(RULE, RED, 0, { 'data-legend-name': 'Marker' }), row(OTHER, '#84b9ec', 20)];
 
-const editorOf = ({ deleted = [], colors = {}, strokes = {} } = {}) => {
+const editorOf = ({ deleted = [], colors = {}, strokes = {}, inventory = ['CDS'], listedEntries = [], dormant = [] } = {}) => {
   const svg = svgOf(splitRows());
   const state = withDrawings({
     results: ref([{ name: 'r.svg', content: 'unchanged' }]), selectedResultIndex: ref(0),
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? svg : null) }),
     displayedResultMetadata: () => null, extractedFeatures: ref([]), adv: {},
-    legendEntries: ref([]), deletedLegendEntries: ref(deleted.map((key) => ({ caption: key, originalCaption: key }))),
-    dormantLegendEntries: ref([]), originalLegendOrder: ref(['CDS']), originalLegendColors: ref({}),
+    legendEntries: ref(listedEntries), deletedLegendEntries: ref(deleted.map((key) => ({ caption: key, originalCaption: key }))),
+    dormantLegendEntries: ref(dormant), originalLegendOrder: ref(inventory), originalLegendColors: ref({}),
     legendStrokeOverrides: { ...strokes }, legendColorOverrides: { ...colors }, manualSpecificRules: [],
     skipCaptureBaseConfig: ref(false), svgContent: ref(null),
     sessionOperationAvailability: () => null, legendKeyIsStale: () => false, legendStrokeOptionsOpen: new Set()
@@ -56,6 +56,31 @@ test('a hidden type key hides its "other" row in the Legend tab while a captione
   const { listed, drawing } = editorOf({ deleted: ['CDS'] });
   assert.deepEqual(listed(), [RULE], `the tab lists ${OTHER} hidden, as the figure draws it`);
   assert.deepEqual(drawing.deletedLegendEntries.value.map((entry) => entry.originalCaption), ['CDS'], 'Restore returns the edit under its key');
+});
+
+// The tab reads the deletes the compile sends (`draftLegendRows`' `deletedCaptions`, over the inventory and Python's
+// rows), also when the inventory no longer holds the type key (OV-4672): it lists no row the figure hides.
+test('a hidden type key hides its "other" row in the Legend tab when the inventory does not list the key (OV-4672)', () => {
+  const { listed } = editorOf({ deleted: ['CDS'], inventory: [RULE, OTHER] });
+  assert.deepEqual(listed(), [RULE], `the tab lists ${OTHER} hidden, as live and Generate draw it`);
+});
+
+// The tab names a row by the rename the executor lands on it (the compile's renames, `legendRowEditKeys`): a type
+// key's dormant name lands on its "other" row while a captioned rule splits the type, so the tab shows the name the
+// figure draws.
+test('the Legend tab shows a type key\'s dormant name on its "other" row while a captioned rule splits the type (D-76)', () => {
+  const { drawing } = editorOf({ inventory: [RULE, OTHER, 'CDS'], dormant: [{ caption: 'Coding', originalCaption: 'CDS' }] });
+  const other = drawing.legendEntries.value.find((entry) => entry.originalCaption === OTHER);
+  assert.equal(other?.caption, 'Coding', 'the name field shows the name the figure draws');
+});
+
+test('a rename of the "other" row itself wins over its type key\'s dormant name in the Legend tab (D-76)', () => {
+  const { drawing } = editorOf({
+    inventory: [RULE, OTHER, 'CDS'], listedEntries: [{ caption: 'Rest', originalCaption: OTHER }],
+    dormant: [{ caption: 'Coding', originalCaption: 'CDS' }]
+  });
+  const other = drawing.legendEntries.value.find((entry) => entry.originalCaption === OTHER);
+  assert.equal(other?.caption, 'Rest', 'the row\'s own rename lands on it, so the type key\'s does not');
 });
 
 test('the Legend tab records no user color of a type key as Python\'s swatch of its "other" row (D-73)', () => {

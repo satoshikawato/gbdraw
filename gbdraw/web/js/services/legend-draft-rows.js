@@ -148,6 +148,12 @@ export const draftLegendRows = ({
   const dormantEntries = normalizedLegendEntries(dormantLegendEntries)
     .filter((entry) => !shownOriginals.has(entry.originalCaption) && !deletedCaptions.has(entry.originalCaption));
   const dormantOriginals = new Set(dormantEntries.map((entry) => entry.originalCaption));
+  // The renames the compile sends, in the order the executor lands them (`legendEditRows`): a listed row of the
+  // inventory under another name, then the dormant renames. The Legend tab names a row by the one that lands on it.
+  const nameEdits = Object.freeze([
+    ...currentEntries.filter((entry) => originalCaptions.has(entry.originalCaption) && entry.caption !== entry.originalCaption),
+    ...dormantEntries
+  ]);
   const entriesByKey = new Map([...dormantEntries, ...currentEntries].map(entry => [entry.originalCaption, entry]));
   /** @param {string} key */
   const styledRow = (key) => {
@@ -157,7 +163,7 @@ export const draftLegendRows = ({
       entry: entriesByKey.get(key), dormant, isOriginal: dormant || originalCaptions.has(key), targetCaption: /** @type {PythonLegendKey} */ (key)
     };
   };
-  return { currentEntries, originalCaptions, deletedCaptions, deletedKeys, dormantEntries, styledRow };
+  return { currentEntries, originalCaptions, deletedCaptions, deletedKeys, dormantEntries, nameEdits, styledRow };
 };
 
 // The keys of the deleted rows that land on a row the drawing draws, read by Python's landing (`landedLegendRowKeys`,
@@ -339,7 +345,7 @@ export const legendEditConfigLeaves = ({ rules, results, canvasPadding, pythonRo
   const key = (/** @type {NormalizedLegendEntry} */ entry) => /** @type {PythonLegendKey} */ (entry.originalCaption);
   // A dormant rename (OV-120) is sent too: Python names the row when it draws it, and a type's name names its
   // "other" row while a captioned rule draws some of its features (`apply_legend_row_edits`).
-  const names = [...pythonRows.filter((entry) => entry.caption !== entry.originalCaption), ...rows.dormantEntries]
+  const names = rows.nameEdits
     .filter((entry) => !ruleRowKeys.has(key(entry)))
     .map((entry) => /** @type {[PythonLegendKey, string]} */ ([key(entry), entry.caption]));
   const hidden = /** @type {PythonLegendKey[]} */ ([...rows.deletedCaptions]);

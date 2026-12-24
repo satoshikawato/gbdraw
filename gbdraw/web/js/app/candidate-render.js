@@ -932,25 +932,23 @@ const compilePlanBundle = ({
       });
     }
 
+    // The renames the draft sends (`nameEdits`): a listed row's, then the dormant ones, which a Result may not draw.
+    const dormantNames = new Set(dormantEntries);
+    legendRows.nameEdits.forEach((entry) => {
+      // A rule that replaced the source row leaves nothing to rename.
+      const from = entry.originalCaption;
+      const allowMissing = dormantNames.has(entry) || sourceReplaced || unrequestedDepth.has(from);
+      const legacy = legacyRuleCaption(from);
+      operationsByResult.forEach((operations, resultIndex) => operations.legendRenames.push({
+        from,
+        to: entry.caption,
+        allowMissing: allowMissing || (legacy && featureRowsIn(resultIndex).draws(/** @type {PythonLegendKey} */ (from)) !== true)
+      }));
+    });
     currentEntries.forEach((entry) => {
-      const isOriginal = originalCaptions.has(entry.originalCaption);
-      if (
-        isOriginal
-        && entry.caption !== entry.originalCaption
-      ) {
-        // A rule that replaced the source row leaves nothing to rename.
-        const from = entry.originalCaption;
-        const allowMissing = sourceReplaced || unrequestedDepth.has(from);
-        const legacy = legacyRuleCaption(from);
-        operationsByResult.forEach((operations, resultIndex) => operations.legendRenames.push({
-          from,
-          to: entry.caption,
-          allowMissing: allowMissing || (legacy && featureRowsIn(resultIndex).draws(/** @type {PythonLegendKey} */ (from)) !== true)
-        }));
-      }
       if (
         originalCaptions.size > 0
-        && !isOriginal
+        && !originalCaptions.has(entry.originalCaption)
         && !isRuleRow(entry)
         && !rendererDerivedCaptions.has(entry.originalCaption)
       ) {
@@ -966,12 +964,6 @@ const compilePlanBundle = ({
           });
         }
       }
-    });
-
-    dormantEntries.forEach((entry) => {
-      addToResults(operationsByResult, allResultIndexes, 'legendRenames', {
-        from: entry.originalCaption, to: entry.caption, allowMissing: true
-      });
     });
 
     deletedCaptions.forEach((caption) => {
