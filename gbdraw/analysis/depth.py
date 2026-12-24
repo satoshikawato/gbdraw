@@ -95,6 +95,11 @@ _WRITE_ROWS = 1 << 15
 # where it saves more than this many values: the runs stay fewer than two per this many positions, and the values
 # never more than one per position from the first row to the last.
 _RUN_BASES = 4096
+# Positions per block of summed rows (``_SummedBlocks``): 2**_BLOCK_BITS. Larger blocks mean fewer directory entries,
+# lookups and slots per row, smaller ones less memory where rows are sparse (a block holds 12 bytes per position
+# however few rows it has). Of 2**10 to 2**12, 2**12 took the fewest instructions on dense out-of-order per-base
+# rows, and a sparse out-of-order file still held half the memory of the dense sums it replaced.
+_BLOCK_BITS = 12
 # What a position (or a start or end) must be: the reader holds positions as int64.
 _POSITION_RANGE = f"a whole number from {np.iinfo(np.int64).min} to {np.iinfo(np.int64).max}"
 # The 0-based column pandas names in a value it cannot read as the column's type.
@@ -496,120 +501,283 @@ class _StoredRuns:
         return DepthRuns(starts, ends, offsets, self.values), (self.first, self.end)
 
 
-def _integer_runs(values: NDArray[np.int64]) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
-    """The runs of consecutive integers of sorted unique ``values``: their first and last values."""
+def _expanded(lengths: NDArray[np.int64]) -> tuple[NDArray[np.intp], NDArray[np.int64]]:
+    """``_spread`` in one batch: for lengths that count pieces, not positions."""
 
-    breaks = np.flatnonzero(np.diff(values) != 1) + 1
-    return values[np.append(0, breaks)], values[np.append(breaks - 1, values.size - 1)]
+    spread = list(_spread(lengths))
+    if not spread:
+        return np.zeros(0, dtype=np.intp), np.zeros(0, dtype=np.int64)
+    rows, within = zip(*spread, strict=True)
+    return np.concatenate(rows), np.concatenate(within)
 
 
-class _SummedRuns:
+class _SummedBlocks:
     """One reference's rows in any order: sums in row order and counts, divided at the end unless the rows stack
     (``bed``: the sum is the value).
 
-    The rows' starts and ends (bounds) cut the reference into pieces that every
-    row covers whole or not at all; piece ``i`` lies between bound ``i`` and
-    bound ``i + 1`` and takes the sum of the rows that cover it, added in row
-    order as each of its positions would take them, so a long row adds once, not
-    once per position. The bounds are kept as runs of consecutive integers: rows
-    of single positions over a stretch take one run, and the sums one value per
-    position, as a value per position would.
+    The positions are cut into blocks of ``2**_BLOCK_BITS``. A block that a row
+    covers in part holds a sum and a count per position, in the slot of a pool
+    that the directory gives it (``blocks``, sorted, and their ``slots``); every
+    row of the batch it enters with, and of each later batch, adds to its
+    positions. Whole blocks that no row has covered in part are pieces: runs of
+    blocks with one sum and count for all their positions (``piece_*``, in order
+    and apart, none in the directory), cut where a row's whole blocks start or
+    end, and handed to a block's positions when the block enters the directory.
+    Each position so adds the rows that cover it in row order, the store holds a
+    sum and a count per position only in the blocks rows cover in part, and a row
+    to position 2^31 costs two blocks and a piece, not its positions.
     """
 
     def __init__(self, stacks: bool) -> None:
         self.stacks = stacks
-        # Bound runs: firsts[r] .. lasts[r]; before[r] bounds lie in the runs before run r, before[-1] in all.
-        self.firsts: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
-        self.lasts: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
-        self.before: NDArray[np.int64] = np.zeros(1, dtype=np.int64)
+        self.blocks: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
+        self.slots: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
         self.sums: NDArray[np.float64] = np.zeros(0, dtype=np.float64)
         self.counts: NDArray[np.uint32] = np.zeros(0, dtype=np.uint32)
-
-    def _ranks(self, bounds: NDArray[np.int64]) -> NDArray[np.int64]:
-        """The rank of the largest bound at or below each of ``bounds`` (each at or above the least bound)."""
-
-        run = np.searchsorted(self.firsts, bounds, side="right") - 1
-        return self.before[run] + np.minimum(bounds, self.lasts[run]) - self.firsts[run]
-
-    def _bounds(self, ranks: NDArray[np.int64]) -> NDArray[np.int64]:
-        run = np.searchsorted(self.before, ranks, side="right") - 1
-        return self.firsts[run] + ranks - self.before[run]
-
-    def _set_bounds(self, firsts: NDArray[np.int64], lasts: NDArray[np.int64]) -> None:
-        """Take the bound runs ``firsts`` .. ``lasts`` (any order, overlapping or not) beside the bounds so far; a
-        piece that new bounds cut keeps its sum and count in each part."""
-
-        firsts, lasts = np.concatenate((self.firsts, firsts)), np.concatenate((self.lasts, lasts))
-        order = np.argsort(firsts, kind="stable")
-        firsts, lasts = firsts[order], lasts[order]
-        reach = np.maximum.accumulate(lasts)
-        # A run starts anew past the reach of those before it (``first - 1``: an end may be the largest int64).
-        merged = np.flatnonzero(np.append(True, firsts[1:] - 1 > reach[:-1]))
-        old = (self.firsts, self.lasts, self.before)
-        self.firsts, self.lasts = firsts[merged], np.maximum.reduceat(lasts, merged)
-        self.before = np.append(0, np.cumsum(self.lasts - self.firsts + 1))
-        pieces, laid = max(int(self.before[-1]) - 1, 0), self.sums.size
-        if pieces == laid:
-            return
-        # Re-laid in place, from the last piece down: a piece's rank only rises as bounds are added, so each step
-        # reads ranks no step before it has written, and the old and the new sums are never held at once.
-        self.sums.resize(pieces, refcheck=False)
-        self.counts.resize(pieces, refcheck=False)
-        if not laid:
-            return
-        new = (self.firsts, self.lasts, self.before)
-        for high in range(pieces, 0, -_SPREAD_BASES):
-            low = max(high - _SPREAD_BASES, 0)
-            ranks = np.arange(low, high, dtype=np.int64)
-            bounds = self._bounds(ranks)
-            self.firsts, self.lasts, self.before = old
-            # The old piece each new piece lies in, if any; a piece in none holds nothing yet.
-            inside = (bounds >= self.firsts[0]) & (bounds < self.lasts[-1])
-            within = self._ranks(bounds[inside])
-            self.firsts, self.lasts, self.before = new
-            sums, counts = self.sums[within], self.counts[within]
-            self.sums[low:high], self.counts[low:high] = 0.0, 0
-            self.sums[ranks[inside]], self.counts[ranks[inside]] = sums, counts
-
-    def _unknown(self, bounds: NDArray[np.int64]) -> NDArray[np.int64]:
-        """Those of ``bounds`` that are not bounds yet."""
-
-        if not self.firsts.size:
-            return bounds
-        run = np.searchsorted(self.firsts, bounds, side="right") - 1
-        return bounds[(run < 0) | (bounds > self.lasts[np.maximum(run, 0)])]
+        # Piece ``p`` covers the blocks ``piece_firsts[p]`` to ``piece_ends[p] - 1``.
+        self.piece_firsts: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
+        self.piece_ends: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
+        self.piece_sums: NDArray[np.float64] = np.zeros(0, dtype=np.float64)
+        self.piece_counts: NDArray[np.uint32] = np.zeros(0, dtype=np.uint32)
+        # The blocks below the last one rows have reached: no more can enter the directory until a row reaches
+        # further, so the pool grows no larger (a store of a sum and a count per position up to the last row's end
+        # holds no less).
+        self.reach = 0
 
     def add(self, starts: NDArray[np.int64], ends: NDArray[np.int64], depths: NDArray[np.float64]) -> None:
-        unknown = np.concatenate((self._unknown(starts), self._unknown(ends)))
-        if unknown.size:
-            self._set_bounds(*_integer_runs(np.unique(unknown)))
-        first_piece = self._ranks(starts)
-        lengths = self._ranks(ends) - first_piece
-        if bool((lengths == 1).all()):
-            # Each row covers one piece: the spread is the rows themselves.
-            np.add.at(self.sums, first_piece, depths)
-            np.add.at(self.counts, first_piece, np.uint32(1))
+        self.reach = max(self.reach, ((int(ends.max()) - 1) >> _BLOCK_BITS) + 1)
+        # ``_WRITE_ROWS`` rows at a time: their index arrays stay small beside the store.
+        for low in range(0, starts.size, _WRITE_ROWS):
+            high = low + _WRITE_ROWS
+            self._add(starts[low:high], ends[low:high], depths[low:high])
+
+    def _add(self, starts: NDArray[np.int64], ends: NDArray[np.int64], depths: NDArray[np.float64]) -> None:
+        bits = _BLOCK_BITS
+        first_blocks, last_blocks = starts >> bits, (ends - 1) >> bits
+        # A row covers the blocks ``whole_firsts`` to ``whole_ends - 1`` whole (none when the first is not below
+        # the end), its first and last blocks in part otherwise: those enter the directory.
+        whole_firsts = first_blocks + ((starts & ((1 << bits) - 1)) != 0)
+        whole_ends = ends >> bits
+        first_in_part = (whole_firsts != first_blocks) | (first_blocks >= whole_ends)
+        # The directory's blocks a row touches are ``lows`` to ``highs - 1``: one lookup per row, a second for a
+        # row past its first block. A row's last block in part, when it is not its first, enters too.
+        lows = np.searchsorted(self.blocks, first_blocks)
+        known = self._known(first_blocks, lows)
+        beyond = np.flatnonzero(last_blocks != first_blocks)
+        last_highs = np.searchsorted(self.blocks, last_blocks[beyond], side="right")
+        known_lasts = self._known(last_blocks[beyond], last_highs - 1)
+        entered = np.unique(
+            np.concatenate(
+                (
+                    first_blocks[first_in_part & ~known],
+                    last_blocks[beyond][(last_blocks[beyond] >= whole_ends[beyond]) & ~known_lasts],
+                )
+            )
+        )
+        # A row within one block touches it when it is in the directory.
+        highs = lows + known
+        if entered.size:
+            self._enter(entered)
+            # The entered blocks before a row's blocks move them along the directory; those among them join them.
+            lows += np.searchsorted(entered, first_blocks)
+            highs += np.searchsorted(entered, first_blocks, side="right")
+            last_highs += np.searchsorted(entered, last_blocks[beyond], side="right")
+        highs[beyond] = last_highs
+        del known, beyond, last_highs, known_lasts, first_in_part, first_blocks, last_blocks
+        self._add_to_pieces(whole_firsts, whole_ends, depths, entered)
+        self._add_to_blocks(starts, ends, lows, highs, depths)
+
+    def _known(self, blocks: NDArray[np.int64], at: NDArray[np.intp]) -> NDArray[np.bool_]:
+        """Whether each of ``blocks`` is the directory's block ``at`` (any index: out of range is not)."""
+
+        if not self.blocks.size:
+            return np.zeros(blocks.size, dtype=bool)
+        return (at >= 0) & (at < self.blocks.size) & (self.blocks[np.clip(at, 0, self.blocks.size - 1)] == blocks)
+
+    def _enter(self, entered: NDArray[np.int64]) -> None:
+        """Give each of ``entered`` (sorted, none in the directory) a slot, its positions the sum and count of the
+        piece over it (0 where none is)."""
+
+        bits = _BLOCK_BITS
+        at = np.searchsorted(self.blocks, entered)
+        slots = np.arange(self.blocks.size, self.blocks.size + entered.size, dtype=np.int64)
+        size = int(slots[-1] + 1) << bits
+        if size > self.sums.size:
+            # Grow in place where the allocator can, as the store of values does, but not past the blocks rows have
+            # reached; new slots hold 0.
+            size = max(size, min(self.sums.size * 3 // 2, self.reach << bits) >> bits << bits)
+            self.sums.resize(size, refcheck=False)
+            self.counts.resize(size, refcheck=False)
+        self.blocks, self.slots = np.insert(self.blocks, at, entered), np.insert(self.slots, at, slots)
+        piece = np.searchsorted(self.piece_firsts, entered, side="right") - 1
+        inside = piece >= 0
+        inside[inside] = entered[inside] < self.piece_ends[piece[inside]]
+        self.sums.reshape(-1, 1 << bits)[slots[inside]] = self.piece_sums[piece[inside], None]
+        self.counts.reshape(-1, 1 << bits)[slots[inside]] = self.piece_counts[piece[inside], None]
+
+    def _add_to_pieces(
+        self,
+        whole_firsts: NDArray[np.int64],
+        whole_ends: NDArray[np.int64],
+        depths: NDArray[np.float64],
+        entered: NDArray[np.int64],
+    ) -> None:
+        """Add each row, in row order, to the pieces over its whole blocks outside the directory, cut where they
+        start and end; take the blocks that ``entered`` the directory out of the pieces.
+
+        Every piece is cut and laid out again at each call (``_WRITE_ROWS`` rows), not only those the rows touch:
+        pieces lie only over whole blocks that no row covers in part, so there are at most two per row that covers
+        a block whole and no more than the blocks those rows span. Such a row covers ``2**_BLOCK_BITS`` positions
+        or more, which a sum per position would add one by one; a piece costs a few steps per call, shared by the
+        call's rows, so the pieces stay cheaper than the positions they stand for. Per-base rows make no pieces."""
+
+        rows = np.flatnonzero(whole_firsts < whole_ends)
+        firsts, ends = whole_firsts[rows], whole_ends[rows]
+        # The directory's blocks in a row's whole blocks cut them into gaps: before, between and after them.
+        low = np.searchsorted(self.blocks, firsts)
+        inner = np.searchsorted(self.blocks, ends) - low
+        gap_rows, nth = _expanded(inner + 1)
+        gap_firsts, gap_ends = firsts[gap_rows], ends[gap_rows]
+        after = nth > 0
+        gap_firsts[after] = self.blocks[low[gap_rows[after]] + nth[after] - 1] + 1
+        before = nth < inner[gap_rows]
+        gap_ends[before] = self.blocks[low[gap_rows[before]] + nth[before]]
+        gaps = np.flatnonzero(gap_firsts < gap_ends)
+        gap_firsts, gap_ends, gap_depths = gap_firsts[gaps], gap_ends[gaps], depths[rows[gap_rows[gaps]]]
+        del firsts, ends, low, inner, gap_rows, nth, after, before, gaps
+        if not gap_firsts.size and not (entered.size and self.piece_firsts.size):
             return
-        for rows, within in _spread(lengths):
-            pieces = first_piece[rows] + within
-            np.add.at(self.sums, pieces, depths[rows])
-            np.add.at(self.counts, pieces, np.uint32(1))
+        # The pieces and the gaps, cut at every bound of either and around each entered block.
+        cuts = np.unique(
+            np.concatenate((self.piece_firsts, self.piece_ends, entered, entered + 1, gap_firsts, gap_ends))
+        )
+        piece = np.searchsorted(self.piece_firsts, cuts[:-1], side="right") - 1
+        inside = piece >= 0
+        inside[inside] = cuts[:-1][inside] < self.piece_ends[piece[inside]]
+        sums = np.zeros(cuts.size - 1, dtype=np.float64)
+        counts = np.zeros(cuts.size - 1, dtype=np.uint32)
+        sums[inside], counts[inside] = self.piece_sums[piece[inside]], self.piece_counts[piece[inside]]
+        # An entered block's positions took its piece's sum and count: it leaves the pieces.
+        counts[np.searchsorted(cuts, entered)] = 0
+        low = np.searchsorted(cuts, gap_firsts)
+        for gap, within in _spread(np.searchsorted(cuts, gap_ends) - low):
+            np.add.at(sums, low[gap] + within, gap_depths[gap])
+            np.add.at(counts, low[gap] + within, np.uint32(1))
+        kept = np.flatnonzero(counts)
+        self.piece_firsts, self.piece_ends = cuts[:-1][kept], cuts[1:][kept]
+        self.piece_sums, self.piece_counts = sums[kept], counts[kept]
+
+    def _add_to_blocks(
+        self,
+        starts: NDArray[np.int64],
+        ends: NDArray[np.int64],
+        lows: NDArray[np.intp],
+        highs: NDArray[np.intp],
+        depths: NDArray[np.float64],
+    ) -> None:
+        """Add each row, in row order, to its positions in the directory's blocks ``lows`` to ``highs - 1``."""
+
+        bits = _BLOCK_BITS
+        for rows, nth in _spread(highs - lows):
+            at = lows[rows] + nth
+            block_starts = self.blocks[at] << bits
+            firsts = np.maximum(starts[rows], block_starts)
+            slot_firsts = (self.slots[at] << bits) + (firsts - block_starts)
+            lengths = np.minimum(ends[rows] - block_starts, 1 << bits) - (firsts - block_starts)
+            for taken, within in _spread(lengths):
+                index = slot_firsts[taken] + within
+                np.add.at(self.sums, index, depths[rows[taken]])
+                np.add.at(self.counts, index, np.uint32(1))
 
     def finish(self) -> tuple[DepthRuns, tuple[int, int]]:
-        # The means in place and which pieces a row covers: the counts are not held beside the stored values.
-        present = self.counts > 0
-        if not self.stacks:
-            np.divide(self.sums, self.counts, out=self.sums, where=present)
-        self.counts = np.zeros(0, dtype=np.uint32)
-        stored = _StoredRuns()
-        for low in range(0, self.sums.size, _SPREAD_BASES):
-            high = min(low + _SPREAD_BASES, self.sums.size)
-            # The bounds of pieces low .. high - 1, and the end of the last.
-            bounds = self._bounds(np.arange(low, high + 1, dtype=np.int64))
-            kept = np.flatnonzero(present[low:high])
-            if kept.size:
-                stored.add(bounds[kept], bounds[kept + 1], self.sums[low + kept])
+        bits = _BLOCK_BITS
+        used = self.blocks.size << bits
+        counts = self.counts[:used].reshape(-1, 1 << bits)
+        piece_values = self.piece_sums if self.stacks else self.piece_sums / self.piece_counts
+        stored = _JoinedRows(_StoredRuns())
+        # The blocks ``_SPREAD_BASES`` positions at a time, each batch with the pieces before its last block.
+        per = max(_SPREAD_BASES >> bits, 1)
+        piece_bounds = np.searchsorted(self.piece_firsts, self.blocks[per::per])
+        piece_lows = np.append(0, piece_bounds)
+        piece_highs = np.append(piece_bounds, self.piece_firsts.size)
+        for batch, (piece_low, piece_high) in enumerate(zip(piece_lows.tolist(), piece_highs.tolist())):
+            blocks, slots = self.blocks[batch * per : (batch + 1) * per], self.slots[batch * per : (batch + 1) * per]
+            # The positions rows reached, in position order, found once: only their sums and counts are read (and
+            # their means divided), however few of a block's positions they are.
+            present = np.flatnonzero(counts[slots])
+            rows = present >> bits
+            present &= (1 << bits) - 1
+            at = slots[rows] << bits
+            at += present
+            positions = blocks[rows] << bits
+            positions += present
+            del rows, present
+            values = self.sums[at]
+            if not self.stacks:
+                values /= self.counts[at]
+            del at
+            piece_starts = self.piece_firsts[piece_low:piece_high] << bits
+            at = np.searchsorted(positions, piece_starts)
+            starts = np.insert(positions, at, piece_starts)
+            ends = np.insert(positions + 1, at, self.piece_ends[piece_low:piece_high] << bits)
+            values = np.insert(values, at, piece_values[piece_low:piece_high])
+            del positions, at, piece_starts
+            # ``_WRITE_ROWS`` rows at a time: the joins and index arrays made for them stay small beside the pool.
+            for low in range(0, starts.size, _WRITE_ROWS):
+                high = low + _WRITE_ROWS
+                stored.add(starts[low:high], ends[low:high], values[low:high])
         return stored.finish()
+
+
+class _JoinedRows:
+    """Rows in position order, given to a store with each run of equal values over adjacent positions longer
+    than ``_RUN_BASES`` as one row: what the store keeps as one value (``_StoredRuns``) arrives as one row,
+    however the positions came (a block's per position, a piece's as one row). Shorter runs keep their rows; the
+    store keeps a value per position of those either way."""
+
+    def __init__(self, stored: _StoredRuns) -> None:
+        self.stored = stored
+        # The last run, held until a row that does not continue it: as one row.
+        self.held: tuple[NDArray[np.int64], NDArray[np.int64], NDArray[np.float64]] = (
+            np.zeros(0, dtype=np.int64),
+            np.zeros(0, dtype=np.int64),
+            np.zeros(0, dtype=np.float64),
+        )
+
+    def add(self, starts: NDArray[np.int64], ends: NDArray[np.int64], values: NDArray[np.float64]) -> None:
+        starts, ends, values = (np.concatenate((held, new)) for held, new in zip(self.held, (starts, ends, values)))
+        if not starts.size:
+            return
+        heads = np.ones(starts.size, dtype=bool)
+        np.not_equal(starts[1:], ends[:-1], out=heads[1:])
+        heads[1:] |= values[1:] != values[:-1]
+        firsts = np.flatnonzero(heads)
+        last = int(firsts[-1])
+        self.held = (starts[last : last + 1], ends[-1:], values[-1:])
+        starts, ends, values, heads, firsts = starts[:last], ends[:last], values[:last], heads[:last], firsts[:-1]
+        self._store(starts, ends, values, heads, firsts)
+
+    def _store(
+        self,
+        starts: NDArray[np.int64],
+        ends: NDArray[np.int64],
+        values: NDArray[np.float64],
+        heads: NDArray[np.bool_],
+        firsts: NDArray[np.intp],
+    ) -> None:
+        if not starts.size:
+            return
+        lasts = np.append(firsts[1:] - 1, starts.size - 1)
+        joined = ends[lasts] - starts[firsts] > _RUN_BASES
+        ends[firsts[joined]] = ends[lasts[joined]]
+        # The rows after the first of a joined run go.
+        kept = heads | ~np.repeat(joined, np.diff(np.append(firsts, starts.size)).astype(np.intp))
+        self.stored.add(starts[kept], ends[kept], values[kept])
+
+    def finish(self) -> tuple[DepthRuns, tuple[int, int]]:
+        starts, ends, values = self.held
+        self._store(starts, ends, values, np.ones(starts.size, dtype=bool), np.zeros(starts.size, dtype=np.intp))
+        return self.stored.finish()
 
 
 def _reference_rows(
@@ -655,14 +823,14 @@ def _store_rows(stored: dict[str, _StoredRuns], chunk: DataFrame) -> bool:
     )
 
 
-def _sum_rows(summed: dict[str, _SummedRuns], chunk: DataFrame, stacks: bool) -> None:
+def _sum_rows(summed: dict[str, _SummedBlocks], chunk: DataFrame, stacks: bool) -> None:
     for reference, starts, ends, depths in _reference_rows(chunk):
-        summed.setdefault(reference, _SummedRuns(stacks)).add(starts, ends, depths)
+        summed.setdefault(reference, _SummedBlocks(stacks)).add(starts, ends, depths)
 
 
 def _rows_coverage(read: Callable[[], Generator[DataFrame, None, None]], *, stacks: bool = False) -> DepthCoverage:
     """The coverage of the depth rows ``read`` gives: stored while each reference's rows come in increasing
-    positions without overlapping, else read again from the first row and summed (``_SummedRuns``). Not summed
+    positions without overlapping, else read again from the first row and summed (``_SummedBlocks``). Not summed
     from what was stored: the store writes 0 between rows, which would count as a row of depth 0."""
 
     stored: dict[str, _StoredRuns] = {}
@@ -673,7 +841,7 @@ def _rows_coverage(read: Callable[[], Generator[DataFrame, None, None]], *, stac
     finally:
         chunks.close()
     stored.clear()
-    summed: dict[str, _SummedRuns] = {}
+    summed: dict[str, _SummedBlocks] = {}
     chunks = read()
     try:
         for chunk in chunks:
