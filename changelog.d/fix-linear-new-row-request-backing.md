@@ -1,10 +1,10 @@
-- Fixed: In Linear diagrams, a region annotation label that moves feature
-  labels to a new row and stays over one of their leader lines now also makes
-  room for the white backing drawn behind it there: the feature labels that
-  backing meets move too, so the label can be drawn clear instead of over the
-  leader line with a warning. Where that backing would meet another region
-  annotation label, the label can move past that label instead. The figure
-  can grow by the rows those moves add.
+- Fixed: In Linear diagrams, a region annotation label that stays over the
+  leader line of a feature label now also makes room for the white backing
+  drawn behind it there: the feature labels that backing meets move too, so
+  the label can be drawn clear instead of over the leader line with a
+  warning. Where that backing would meet another region annotation label,
+  the label can move past that label instead. The figure can grow by the
+  rows those moves add.
 - Fixed: In Linear diagrams, a region annotation label drawn over feature
   leader lines keeps its white backing when that backing meets only the
   backing of another region annotation label; before, it was drawn without a
