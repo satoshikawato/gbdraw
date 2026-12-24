@@ -20,7 +20,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any
@@ -1877,7 +1877,9 @@ def _search_stale_losat_results(session: dict[str, Any], directory: Path, *, env
     Rows that a Session resource holds as a file (a Circular conservation
     ring's table, which only the Web writes) must stay, and so must rows of
     a result the same LOSAT version made: a difference there is a defect.
-    Returns the number of results searched.
+    A protein result that no plan of the Session reads is left out
+    (:func:`_leave_out_unread_losat_results`). Returns the number of results
+    searched.
     """
 
     stale = _losat_results_to_search(session, directory, env=env)
@@ -1885,10 +1887,10 @@ def _search_stale_losat_results(session: dict[str, Any], directory: Path, *, env
         return 0
     nucleotide = [entry for entry in stale if classify_raw_losat_cache_entry(entry) == "nucleotide-current"]
     protein = [entry for entry in stale if classify_raw_losat_cache_entry(entry) != "nucleotide-current"]
-    results = {
-        **_search_nucleotide_results_again(session, nucleotide, directory, env=env),
-        **_search_protein_results_again(session, protein, directory),
-    }
+    protein_results, unread = _search_protein_results_again(session, protein, directory)
+    _leave_out_unread_losat_results(session, unread)
+    results = {**_search_nucleotide_results_again(session, nucleotide, directory, env=env), **protein_results}
+    stale = [entry for entry in stale if str(entry["key"]) in results]
     for entry in stale:
         result = results[str(entry["key"])]
         if result["text"] != entry["text"]:
@@ -1943,20 +1945,64 @@ def _shipped_losat_executable(directory: Path) -> tuple[Path, Path]:
     return executable, log
 
 
+@contextmanager
+def _raw_losat_lookups() -> Iterator[set[str]]:
+    """The raw keys looked up in a LOSAT raw cache while the block runs: each search a planner plans asks
+    the store's one lookup (``LosatRawCache._cached_entry``) for its key before it searches."""
+
+    from gbdraw.comparisons.losat_runtime import LosatRawCache
+
+    lookup = LosatRawCache._cached_entry
+    keys: set[str] = set()
+
+    def recording_lookup(cache: LosatRawCache, key: str) -> dict[str, object] | None:
+        keys.add(key)
+        return lookup(cache, key)
+
+    setattr(LosatRawCache, "_cached_entry", recording_lookup)
+    try:
+        yield keys
+    finally:
+        setattr(LosatRawCache, "_cached_entry", lookup)
+
+
+def _leave_out_unread_losat_results(session: Mapping[str, Any], unread: list[dict[str, Any]]) -> None:
+    """Leave out of the Session each stored protein result that no plan of it reads, and print it (D-274).
+
+    Such an entry is another setting's search (other args beside the same
+    pairs): it draws nothing, and a Generate under that setting refuses its
+    build and searches again, before and after the refresh alike.
+    """
+
+    keys = {str(entry["key"]) for entry in unread}
+    if not keys:
+        return
+    cache = session["losatCache"]
+    cache["entries"] = [entry for entry in cache["entries"] if str(entry.get("key")) not in keys]
+    for entry in unread:
+        print(
+            f"left out LOSAT result {entry['key']} ({entry.get('filename') or 'no file name'}, "
+            f"args {entry.get('args')}): no plan reads it"
+        )
+
+
 def _search_protein_results_again(
     session: Mapping[str, Any], stale: list[dict[str, Any]], directory: Path
-) -> dict[str, dict[str, Any]]:
-    """The shipped LOSAT's rows and runtime record for each protein result, by raw key (D-273).
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """The shipped LOSAT's rows and runtime record for each protein result the Session's plan reads, by raw
+    key (D-273), and the results it does not read (D-274).
 
     Python's protein planner searches them in a replay of the Session without
     them, as Generate does: it batches the records of each side, splits the
-    batch output and names each pair's rows by its raw key. The replay's LOSAT
-    is the shipped one (``_shipped_losat_executable``), so a stored key the
-    replay does not search again, or a search it does not record, is refused.
+    batch output and names each pair's rows by its raw key. Which keys the
+    plan reads comes from its cache lookups (:func:`_raw_losat_lookups`), not
+    from the rows that come back. The replay's LOSAT is the shipped one
+    (``_shipped_losat_executable``), so a key the replay looks up but stores
+    no result under, or a search it does not record, is refused.
     """
 
     if not stale:
-        return {}
+        return {}, []
     from gbdraw.session import materialize_session, render_session
 
     keys = {str(entry["key"]) for entry in stale}
@@ -1971,19 +2017,20 @@ def _search_protein_results_again(
         "renderRequest": request,
         "losatCache": {**cache, "entries": [entry for entry in cache["entries"] if str(entry.get("key")) not in keys]},
     }
-    with tempfile.TemporaryDirectory(prefix="gbdraw-gallery-search-") as output_dir:
+    with tempfile.TemporaryDirectory(prefix="gbdraw-gallery-search-") as output_dir, _raw_losat_lookups() as looked_up:
         with materialize_session(_session_document(_one_drawing_document(replay)), output_directory=output_dir) as materialized:
             rendered = render_session(materialized)
     searched = {
         str(entry.get("key")): entry
         for entry in getattr(rendered, "losat_cache_entries", ())
-        if str(entry.get("key")) in keys
+        if str(entry.get("key")) in keys & looked_up
     }
-    lost = sorted(_losat_result_name(entry) for entry in stale if str(entry["key"]) not in searched)
+    lost = sorted(
+        _losat_result_name(entry) for entry in stale if str(entry["key"]) in looked_up and str(entry["key"]) not in searched
+    )
     if lost:
         raise ValueError(
-            f"the protein comparison of the Session no longer searches {', '.join(lost)}; "
-            "save the Session again from a Web Generate"
+            f"the protein comparison of the Session looks up {', '.join(lost)} but stores no result under it"
         )
     runtimes = {
         str(line["program"]): line["runtime"]
@@ -1997,7 +2044,7 @@ def _search_protein_results_again(
                 f"LOSAT result {_losat_result_name(entry)} was not searched with the LOSAT the Web app ships"
             )
         results[key] = {"text": entry["text"], "runtime": runtime}
-    return results
+    return results, [entry for entry in stale if str(entry["key"]) not in looked_up]
 
 
 def _refuse_changed_losat_rows(session: Mapping[str, Any], entry: Mapping[str, Any], runtime: Mapping[str, Any]) -> None:
@@ -2016,7 +2063,8 @@ def _refuse_changed_losat_rows(session: Mapping[str, Any], entry: Mapping[str, A
     )
     if held:
         raise ValueError(
-            f"LOSAT {runtime['version']} gives other rows than {old.get('version')} for {name}, and the Session "
+            f"LOSAT {runtime['version']} gives other rows than "
+            f"{old.get('version') or 'the stored rows (no LOSAT version recorded)'} for {name}, and the Session "
             f"draws {', '.join(held)} from the old rows; save the Session again from a Web Generate"
         )
 
