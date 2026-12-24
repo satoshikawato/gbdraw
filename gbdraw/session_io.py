@@ -7849,7 +7849,16 @@ def _append_circular_gui_ring_args(
         if reference in ("query", "subject"):
             _append_pair(run_args, invocation_args, "--conservation_reference", reference)
     else:
-        _append_circular_gui_losat_args(run_args, invocation_args, conservation, rings, config)
+        _append_gui_nucleotide_losat_args(
+            run_args,
+            invocation_args,
+            config,
+            tblastx=_js_text(conservation.get("losat_program")).lower() == "tblastx",
+            gencodes=(
+                ("--losat_gencode", [_positive_integer_or(conservation.get("subject_gencode"), 1)]),
+                ("--conservation_losat_gencode", [ring.losat_gencode for ring in rings]),
+            ),
+        )
     _append_circular_gui_ring_labels(run_args, invocation_args, [ring.label for ring in rings])
     if any(ring.color for ring in rings):
         _append_option_values(
@@ -7903,24 +7912,22 @@ def _append_circular_gui_ring_files(
         _append_materialized_value(run_args, invocation_args, bindings, session=session, slot=slot, temp_dir=temp_dir)
 
 
-def _append_circular_gui_losat_args(
+def _append_gui_nucleotide_losat_args(
     run_args: list[str],
     invocation_args: list[str],
-    conservation: Mapping[str, object],
-    rings: Sequence[_SessionRing],
     config: object,
+    *,
+    tblastx: bool,
+    gencodes: Sequence[tuple[str, Sequence[object]]],
 ) -> None:
-    """The LOSAT search of the rings: TLOSATX with the reference's and each ring's genetic code, else LOSATN with
-    the stored task."""
+    """The LOSAT search a Session 27-30 ran in the Web, for Circular rings and Linear comparisons: TLOSATX with the
+    genetic codes each option takes (``gencodes``), else LOSATN with the stored task. The command line refuses a code
+    LOSAT does not read before any search."""
 
-    if _js_text(conservation.get("losat_program")).lower() == "tblastx":
+    if tblastx:
         _append_pair(run_args, invocation_args, "--losat", "tlosatx")
-        _append_pair(
-            run_args, invocation_args, "--losat_gencode", _positive_integer_or(conservation.get("subject_gencode"), 1)
-        )
-        _append_option_values(
-            run_args, invocation_args, "--conservation_losat_gencode", [ring.losat_gencode for ring in rings]
-        )
+        for option, values in gencodes:
+            _append_option_values(run_args, invocation_args, option, values)
         return
     losat = config.get("losat") if isinstance(config, Mapping) else None
     blastn = losat.get("blastn") if isinstance(losat, Mapping) else None
@@ -8037,7 +8044,7 @@ def _append_linear_gui_args(
                 slot=f"files.linearSeqs[{index}].blast",
                 temp_dir=temp_dir,
             )
-    elif _gui_linear_losat_program(config, adv) == "blastp":
+    elif (program := _gui_linear_losat_program(config, adv)) == "blastp":
         _append_linear_gui_blastp_args(
             run_args,
             invocation_args,
@@ -8045,6 +8052,21 @@ def _append_linear_gui_args(
             config=config,
             adv=adv,
         )
+    elif program and len(linear_seqs) > 1:
+        # OV-4662: the comparisons of a browser LOSATN or TLOSATX search, searched again, with each card's genetic
+        # code as Load reads it. The Web compares adjacent cards, so one card has no comparison to search.
+        _append_gui_nucleotide_losat_args(
+            run_args,
+            invocation_args,
+            config,
+            tblastx=program == "tblastx",
+            gencodes=((
+                "--losat_gencode",
+                [_positive_integer_or(seq.get("losat_gencode") if isinstance(seq, Mapping) else None, 1)
+                 for seq in linear_seqs],
+            ),),
+        )
+        _append_gui_blast_filter_args(run_args, invocation_args, adv)
     _append_linear_gui_sequence_options(
         run_args,
         invocation_args,
@@ -8275,11 +8297,14 @@ def _card_window_span(index: int, window: Mapping[str, object]) -> str:
 
 
 def _gui_linear_losat_program(config: Mapping[str, Any], adv: Mapping[str, Any]) -> str:
+    """The LOSAT program of a Linear Session 27-30's comparisons, "" when they are not searched; a program the Web
+    does not know reads as blastn, as its ``VALID_LOSAT_PROGRAMS`` reads it."""
+
     blast_source = str(config.get("blastSource") or adv.get("blastSource") or "").strip().lower()
     losat_program = str(config.get("losatProgram") or adv.get("losatProgram") or "").strip().lower()
     if blast_source != "losat":
         return ""
-    return losat_program
+    return losat_program if losat_program in ("blastn", "tblastx", "blastp") else "blastn"
 
 
 def _append_linear_gui_blastp_args(

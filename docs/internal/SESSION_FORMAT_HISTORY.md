@@ -536,10 +536,11 @@ command line reads, 1–6, 9–16, 21–31 and 33 (NCBI's `blast_args.cpp` list;
 gbdraw 0.14.5 and `main` admitted any positive integer as `record_gencodes` and the ring and Reference codes. For
 a stored code outside the list, `_validate_genetic_code` in `gbdraw/api/options.py` (CLI options and tables,
 Python API, and the CLI replay of a Session 27–30 by `gbdraw render --session`, `gbdraw circular --session` or
-`gbdraw linear --session`, which runs its searches again: its recorded command, or for a Circular GUI Session's
-rings the `--losat tlosatx`, `--losat_gencode` and `--conservation_losat_gencode` that `gbdraw/session_io.py`
-builds; a Linear GUI Session 27–30 builds no LOSATN or TLOSATX search there) and `losatReadsGeneticCode` in
-`gbdraw/web/js/services/linear-sources.js` (Web Generate) refuse it before any search, and the Web refusal comes
+`gbdraw linear --session`, which runs its searches again: its recorded command, or the arguments that
+`gbdraw/session_io.py` builds, `--losat tlosatx` with `--losat_gencode` and `--conservation_losat_gencode` for a
+Circular GUI Session's rings and with each card's `--losat_gencode` for a Linear GUI Session's comparisons) and
+`losatReadsGeneticCode` in `gbdraw/web/js/services/linear-sources.js` (Web Generate) refuse it before any search,
+and the Web refusal comes
 before the stored-result lookup, whose cache key carries the code in the search args. The canonical request
 (`renderRequest`) holds no TLOSATX code, so on a Session 31 or later `gbdraw render --session`, `render_session()`,
 and `--session` run no search and draw the saved rows. Every code the current writers store is one `main`
