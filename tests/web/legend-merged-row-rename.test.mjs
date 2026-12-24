@@ -83,7 +83,8 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
     extractedFeatures: featureList, biologicalFeatures: featureList, manualSpecificRules: rules };
   const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(prepState),
     evaluate: catalogRulesOver(() => featureList.value), synthesize: synthesisOver(() => featureList.value) });
-  const legendRows = () => ({ rules, originalLegendOrder: order, features: featureList.value, palette: { tRNA: '#e8b441', CDS: BLUE },
+  const palette = fixture.palette ?? { tRNA: '#e8b441', CDS: BLUE };
+  const legendRows = () => ({ rules, originalLegendOrder: order, features: featureList.value, palette,
     pythonRows: new Map(fixture.colors.map(([key, color]) => [key, { key, color }])) });
   const ruleOwner = createFeatureRuleActions({
     state: withDrawings({ ...prepState, errorLog: ref(null), newSpecRule: {}, specificRulePresets: [], selectedSpecificPreset: ref(''),
@@ -101,7 +102,7 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
   const dormantLegendEntries = ref(fixture.dormant ?? []);
   const legendEntries = ref(entries.map((entry) => ({ featureIds: [], ...entry })));
   const state = Object.assign(withDrawings({
-    results: ref([{ name: 'r.svg', content: 'unchanged' }]), adv: {}, selectedResultIndex: ref(0), appliedPaletteColors: ref({ tRNA: '#e8b441', CDS: BLUE }),
+    results: ref([{ name: 'r.svg', content: 'unchanged' }]), adv: {}, selectedResultIndex: ref(0), appliedPaletteColors: ref(palette),
     manualSpecificRules: rules, extractedFeatures: featureList, biologicalFeatures: featureList, featureColorOverrides: {},
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? svg : null) }), displayedResultMetadata: () => null,
     clickedFeature: ref(clicked), featureStyleScopeDialog, resetColorDialog: {}, legendRenameDialog,
@@ -488,4 +489,36 @@ test('a rename onto a merged row whose shown row is the "other" row offers the M
   assert.equal(editor.errorLog.value, null);
   assert.deepEqual(await drawnBy(editor), [[TRNA, 'tRNA'], [TRNA, 'tRNA'], [TRNA, 'tRNA'], null, null], 'the "Leucine" feature joins "tRNA"');
   assert.deepEqual(editor.steps.map(({ outcome, rulesChanged }) => [outcome, rulesChanged]), [[true, true]], 'one History step of the Merge');
+});
+
+// OV-4650 (HmmtDNA, the v0.14.5 Reset fill Session after Load, D-71): rules `rRNA product ^s-rRNA$ #ff00ff "small rRNA"`
+// and the Reset fill rule read as `rRNA hash <s-rRNA> palette ""`, which draws s-rRNA as a feature of no rule
+// (`drawsAsTypeColor`), in the type's row `rRNA`; l-rRNA no rule draws. The Load keeps the saved figure, whose `rRNA` row
+// shows the name it was drawn with, "other rRNAs". A Legend-tab rename of that row names the type's row only (D-23): no
+// rule is written or retired (no rule `rRNA product ^l-rRNA$`, the s-rRNA feature stays on its Reset rule), and the
+// row's features take the new name.
+const RRNA = '#71ee7d';
+const SMALL = { feat: 'rRNA', qual: 'product', val: '^s-rRNA$', color: '#ff00ff', cap: 'small rRNA' };
+const RESET = { feat: 'rRNA', qual: 'hash', val: '^f24a47546@record-1$', color: 'palette', cap: '' };
+const rrna = (id, product) => ({ id, svg_id: id, record_key: 'record-1', biological_feature_id: id, type: 'rRNA', product,
+  legendCaption: 'rRNA', qualifiers: { product: [product] }, start: 1, end: 900 });
+const RESET_LOADED = {
+  rules: [SMALL, RESET],
+  rows: [row('rRNA', RRNA, 0, { 'data-legend-name': 'other rRNAs' })],
+  entries: [{ caption: 'rRNA', originalCaption: 'rRNA', color: RRNA }],
+  features: () => [rrna('f24a47546', 's-rRNA'), rrna('f9c0d1e2a', 'l-rRNA')],
+  order: ['rRNA'],
+  colors: [['rRNA', RRNA]],
+  palette: { rRNA: RRNA, tRNA: TRNA, CDS: BLUE }
+};
+
+test('OV-4650: a Legend-tab rename of a type row a Reset fill rule draws in names the row and writes no rule', async () => {
+  const editor = editorOf({ fixture: RESET_LOADED, realCommit: true });
+  assert.deepEqual(await drawnBy(editor), [['palette', ''], null], 'the Reset rule draws s-rRNA, no rule draws l-rRNA');
+  await editor.actions.renameLegendEntry(0, 'Ribosomal RNA');
+  if (editor.legendRenameDialog.mode === 'scope') await editor.actions.handleLegendRenameChoice('group');
+  assert.equal(editor.errorLog.value, null);
+  assert.deepEqual(editor.state.activeDrawing().manualSpecificRules, [SMALL, RESET], 'no rule is written or retired');
+  assert.equal(namesOf(editor).get('rRNA'), 'Ribosomal RNA', 'the type row takes the name');
+  assert.deepEqual(editor.legendEntries.value.map((entry) => entry.originalCaption), ['rRNA'], 'the row stays listed in its place');
 });

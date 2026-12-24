@@ -516,20 +516,17 @@ const rowNamed = (row, caption) => (row && captionsMatch(row.caption, caption) ?
 /** @param {Readonly<Record<string, unknown>> | null | undefined} object @param {string} key */
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object || {}, key);
 
-// D-15: the features of `features` that a default color draws, none of them drawn by a per-feature edit: `byNoRule`,
-// those no Specific color rule draws; `byTypeColor`, those too and those the rule that takes them draws in their type's
-// color as features of no rule (`drawsAsTypeColor`).
+// D-15: the features of `features` that a default color draws, none of them drawn by a per-feature edit: those no
+// Specific color rule draws and those the rule that takes them draws in their type's color as features of no rule
+// (`drawsAsTypeColor`).
 /**
  * @template {{ type?: unknown }} Feature @param {DrawingState} drawing @param {ReadonlyArray<Feature>} features
- * @returns {{ byNoRule: Feature[], byTypeColor: Feature[] }}
+ * @returns {{ byTypeColor: Feature[] }}
  */
 const drawnByDefault = (drawing, features) => {
   const matches = ruleMatcher(drawing.manualSpecificRules);
   const unedited = features.filter((feature) => !getFeatureOverride(drawing.featureColorOverrides, feature));
-  return {
-    byNoRule: unedited.filter((feature) => matches.matchesAny(feature) === false),
-    byTypeColor: unedited.filter((feature) => matches.matchesAny(feature) === false || drawsAsTypeColor(matches.firstIfKnown(feature)))
-  };
+  return { byTypeColor: unedited.filter((feature) => matches.matchesAny(feature) === false || drawsAsTypeColor(matches.firstIfKnown(feature))) };
 };
 
 // Whether `typed` names the renamed row itself other than by its key: its name or the name the Legend draws for it
@@ -1413,12 +1410,13 @@ export const createFeatureColorActions = ({
     type: otherLegendRowType(/** @type {PythonLegendKey} */ (normalizeCaption(caption))) ?? normalizeCaption(caption),
     ...drawnByDefault(drawing, features)
   });
-  // A row that no rule or per-feature edit draws at all is its type's palette row: a rename of it names the row
-  // only. Null for any other row.
+  // A row whose features no rule draws, or a rule draws as features of no rule (`drawsAsTypeColor`: an uncaptioned
+  // rule of the type color value, such as an older Session's Reset fill rule), and no per-feature edit draws, is its
+  // type's palette row: a rename of it names the row only (D-23, OV-4650). Null for any other row.
   /** @param {DrawingState} drawing @param {string} caption @param {ReadonlyArray<{ type?: unknown }>} features */
   const paletteRowType = (drawing, caption, features) => {
-    const { type, byNoRule } = defaultColorDraws(drawing, caption, features);
-    return byNoRule.length === features.length && features.every((feature) => feature?.type === type)
+    const { type, byTypeColor } = defaultColorDraws(drawing, caption, features);
+    return byTypeColor.length === features.length && features.every((feature) => feature?.type === type)
       && getLegendRowRules(drawing, /** @type {PythonLegendKey} */ (normalizeCaption(caption))).length === 0 ? type : null;
   };
   // The type whose default color draws some of a row's features while the row's own rules (`rowRules`) draw the
