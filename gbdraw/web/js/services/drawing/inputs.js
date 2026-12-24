@@ -554,11 +554,12 @@ export const sessionFilesOfKind = (bindings, kind) => {
 };
 
 /**
- * The kind of the files a Circular source card's slot binds.
+ * The kind of the files a record slot binds: a Circular source card's, and a
+ * Linear row's of the same name.
  * @param {'gb' | 'gff' | 'fasta'} slot
  * @returns {InputFileKind}
  */
-export const circularSlotFileKind = (slot) => FILE_KIND_OF_SLOT[`source.${slot}`];
+export const slotFileKind = (slot) => FILE_KIND_OF_SLOT[`source.${slot}`];
 
 /**
  * The kinds of the files that the slots of an input type bind (`inputTypeSlots`
@@ -568,7 +569,7 @@ export const circularSlotFileKind = (slot) => FILE_KIND_OF_SLOT[`source.${slot}`
  * @param {readonly ('gb' | 'gff' | 'fasta')[]} slots
  * @returns {InputFileKind[]}
  */
-export const slotFileKinds = (slots) => slots.map(circularSlotFileKind);
+export const slotFileKinds = (slots) => slots.map(slotFileKind);
 
 /**
  * The slot that a file of this Session fills among `slots` (`inputTypeSlots`):
@@ -581,7 +582,7 @@ export const slotFileKinds = (slots) => slots.map(circularSlotFileKind);
  */
 export const sessionSlotOf = (bindings, slots) => (file) => {
   if (!isInputFileRef(file)) return null;
-  return slots.find((slot) => sessionFilesOfKind(bindings, circularSlotFileKind(slot)).some((ref) => ref.fileId === file.fileId)) ?? null;
+  return slots.find((slot) => sessionFilesOfKind(bindings, slotFileKind(slot)).some((ref) => ref.fileId === file.fileId)) ?? null;
 };
 
 /**

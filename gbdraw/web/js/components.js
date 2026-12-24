@@ -880,6 +880,8 @@ export const ColorValueControl = {
  *   (the Add files zone)
  * @property {readonly string[]} [folderNames] with `drop`: the file name ends a dropped folder's files are added by
  *   (`inputTypeFileNames` in services/input-types.js); its other files are skipped and counted in the drop's line
+ * @property {string} [target] with `drop`: what the zone adds to (the id of the drawing it shows); a drop that adds
+ *   after a folder read adds only while the zone still shows the drop's target, else nothing, and its line says so
  * @property {boolean} [parentStep] the parent's `update:modelValue` handler records the History step itself
  *   (the Circular Add files writer's "Add File"): the uploader opens none
  * @property {string} [addOff] why no file can be chosen now, shown under the zone ('' or absent: files can be chosen); a
@@ -921,7 +923,9 @@ const dropNoteText = (found, name) => [
  * folder adds its files of the zone's kind (`folderNames`, services/dropped-files.js)
  * once they are read, and its line (`dropNote`) says what it skipped. A drop
  * that holds no folder, with no walk running, is one selection at once, as a
- * pick; else it adds after the drops before it, so drops add in drop order.
+ * pick; else it adds after the drops before it, so drops add in drop order,
+ * and only while the zone still shows the `target` it was dropped on: one
+ * dropped on another drawing adds nothing, and the line says so.
  * Every selection goes through its `select`, which clears the line.
  * @param {FileUploaderProps} props
  * @param {{ readonly value: boolean }} uploadAvailable
@@ -931,16 +935,23 @@ const useFileDrop = (props, uploadAvailable, store) => {
   const dragging = ref(false);
   const dropHintId = `file-drop-hint-${useId()}`;
   const dropNoteId = `file-drop-note-${useId()}`;
-  /** @type {Ref<DroppedFiles | null>} the counts of the last walked drop, until the next selection */
+  /**
+   * The counts of the last walked drop, or that it was dropped on another drawing than the one shown when it was
+   * read (`target`), until the next selection.
+   * @type {Ref<DroppedFiles | 'elsewhere' | null>}
+   */
   const dropNote = ref(null);
-  const dropNoteLine = computed(() => (dropNote.value ? dropNoteText(dropNote.value, props.label ?? '') : ''));
+  const dropNoteLine = computed(() => {
+    if (dropNote.value === 'elsewhere') return t('Nothing was added: the drop was on another drawing.');
+    return dropNote.value ? dropNoteText(dropNote.value, props.label ?? '') : '';
+  });
   // The walk of the last walked drop, and how many walked drops have not added yet.
   let lastWalk = Promise.resolve();
   let walking = 0;
   let unmounted = false;
   onBeforeUnmount(() => { unmounted = true; });
-  // Another input type's zone: the line named the files of the one before.
-  watch(() => props.label, () => { dropNote.value = null; });
+  // Another input type's or another drawing's zone: the line named the drop on the one before.
+  watch([() => props.label, () => props.target], () => { dropNote.value = null; });
   /** @param {(File | InputFileRef)[]} files @param {number | null} pickTop */
   const select = (files, pickTop) => {
     dropNote.value = null;
@@ -967,10 +978,15 @@ const useFileDrop = (props, uploadAvailable, store) => {
       return undefined;
     }
     const folderNames = props.folderNames ?? [];
+    const { target } = props;
     const walk = async () => {
       try {
         const found = await filesOfDrop(items, (name) => matchesFileNames(name, folderNames));
         if (unmounted || !uploadAvailable.value || state.sessionOperationAvailability()) return;
+        if (props.target !== target) {
+          dropNote.value = 'elsewhere';
+          return;
+        }
         if (found.files.length) select(found.files, null);
         dropNote.value = found;
       } finally {
@@ -1022,7 +1038,7 @@ const fileUploaderAvailability = (props) => {
 export const FileUploader = {
   template: '#file-uploader-template',
   components: { HelpTip },
-  props: ['label', 'accept', 'modelValue', 'small', 'multiple', 'testId', 'afterChange', 'requestClear', 'importStep', 'inspectionFailed', 'fileKind', 'help', 'replace', 'drop', 'folderNames', 'parentStep', 'addOff'],
+  props: ['label', 'accept', 'modelValue', 'small', 'multiple', 'testId', 'afterChange', 'requestClear', 'importStep', 'inspectionFailed', 'fileKind', 'help', 'replace', 'drop', 'folderNames', 'parentStep', 'addOff', 'target'],
   emits: ['update:modelValue', 'clearRequest'],
   /**
    * @param {FileUploaderProps} props

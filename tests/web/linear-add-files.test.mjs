@@ -35,6 +35,9 @@ const { state, createDrawingState } = await import('../../gbdraw/web/js/state.js
 const { bindLinearSeqFile } = await import('../../gbdraw/web/js/services/drawing/inputs.js');
 const { groupLinearSourceRecords } = await import('../../gbdraw/web/js/services/linear-sources.js');
 const {
+  adoptCurrentSessionResources, createSessionResourceFileView
+} = await import('../../gbdraw/web/js/services/session-resource-backing.js');
+const {
   createLinearSourceEdits, createLinearSourceFileReplacement, createLinearSourceRemovalDialog
 } = await import('../../gbdraw/web/js/app/linear-source-edits.js');
 
@@ -144,6 +147,34 @@ test('a Session file goes to the slot of the kind it is bound as, not by its nam
   assert.deepEqual(rowsOf(shown.linearSeqs), [{ gff: 'annotation.txt' }, { fasta: 'genome.fna' }]);
   assert.equal(shown.linearSeqs[0].gff.fileId, gff.fileId);
   assert.equal(shown.linearSeqs[1].fasta.fileId, fasta.fileId);
+});
+
+test('a file the list already reads, chosen again, is a new File of its own (OV-4587)', async () => {
+  const { drawing, steps, addLinearSourceFiles, groups } = linearEdits('linear-add-again');
+  await addLinearSourceFiles([file('a.gb')]);
+  const first = drawing.linearSeqs[0].gb;
+  // Its ref, as the zone's "Files in this Session" offers it: a second File card, not a record row of File 1.
+  await addLinearSourceFiles([first]);
+  assert.deepEqual(rowsOf(drawing.linearSeqs), [{ gb: 'a.gb' }, { gb: 'a.gb' }]);
+  assert.equal(groups().length, 2);
+  assert.notEqual(drawing.linearSeqs[1].gb.sourceId, first.sourceId);
+  assert.equal(drawing.linearSeqs[0].gb.fileId, first.fileId);
+  assert.equal(await state.inputFiles.fileOf(drawing.linearSeqs[1].gb).text(), 'content of a.gb');
+  assert.deepEqual(steps.map((step) => step.label), ['Add File', 'Add File']);
+});
+
+test('a Session file the list already reads, chosen again, is a new File of its own (OV-4587)', async () => {
+  const { drawing, addLinearSourceFiles, groups } = linearEdits('linear-add-again-session');
+  const table = adoptCurrentSessionResources({
+    source: { kind: 'web-file', name: 'session.gb', type: 'text/plain', encoding: 'base64', data: '', size: 0, lastModified: 0 }
+  });
+  const ref = state.inputFiles.registerFile(createSessionResourceFileView(table, 'source'));
+  await addLinearSourceFiles([ref]);
+  assert.equal(drawing.linearSeqs[0].gb.fileId, ref.fileId);
+  await addLinearSourceFiles([ref]);
+  assert.deepEqual(rowsOf(drawing.linearSeqs), [{ gb: 'session.gb' }, { gb: 'session.gb' }]);
+  assert.equal(groups().length, 2);
+  assert.notEqual(drawing.linearSeqs[1].gb.sourceId, ref.sourceId);
 });
 
 test('a blank File\'s Remove takes it at once unless it is the only File; any other File\'s Remove asks', async () => {

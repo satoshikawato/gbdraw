@@ -2,24 +2,22 @@
 // The Circular File cards of the shown drawing (one card per source file, or
 // per GFF3 + FASTA pair, in drawing order): each card's header line, state and
 // records line, its fold, the place a record's Topology card names, the Add
-// files zone (several files of one pick or drop become cards), the read error
+// files zone (`addFilesZone`; several files of one pick or drop become cards), the read error
 // that names its card, and the File removal dialog's target. The cards show in the shell the Linear
 // File cards use (app/file-card.js). The edits are the source card writers'
 // (app/circular-record-controls.js), passed as ports; this owner writes no
 // drawing.
-import { circularSlotFileKind } from '../services/drawing/inputs.js';
-import { circularSourceInputs, inputTypeFileNames, inputTypeSpec } from '../services/input-types.js';
+import { circularSourceInputs } from '../services/input-types.js';
 import { formatRecordLength } from '../services/record-options.js';
 import { errorText } from '../utils/error-text.js';
 import { t, tm, tn } from '../utils/i18n.js';
-import { fileCardFilesName, fileCardLine, fileCardNeedLine } from './file-card.js';
+import { addFilesZone, fileCardFilesName, fileCardLine, fileCardNeedLine } from './file-card.js';
 import { RECORDS_NOT_INSPECTED_LABEL } from './linear-record-selector.js';
 /** @import { DiagramMode, DrawingState, SessionBusy } from '../state.js' */
 /** @import { CircularSource } from '../services/drawing/inputs.js' */
 /** @import { InputFileCandidate, InputFileRef } from '../services/history-files.js' */
-/** @import { InputType } from '../services/input-types.js' */
 /** @import { CircularListRecord } from '../services/record-discovery.js' */
-/** @import { InputFileKind } from '../services/drawing/inputs.js' */
+/** @import { AddFilesZone } from './file-card.js' */
 /** @import { UserFacingError } from '../utils/error-normalization.js' */
 
 const { computed, reactive } = window.Vue;
@@ -50,30 +48,6 @@ const { computed, reactive } = window.Vue;
  *   waits (a Load that shows no Result reads none; discovery waits only when every card holds its files), else ''.
  */
 
-/**
- * What the Add files zone names, takes and offers from this Session.
- * @typedef {object} CircularAddZone
- * @property {string} label
- * @property {readonly InputFileKind[]} fileKinds The kinds of the Session files it offers while the list is empty:
- *   those of every slot the input type reads (a GFF3 + FASTA zone offers both, and a chosen one goes to the slot of
- *   its kind, as the empty list's two uploaders offered them); none once a card shows, whose own uploaders offer
- *   them, so the zone lists no file already in the list.
- * @property {string} accept
- * @property {readonly string[]} folderNames The file name ends a dropped folder's files are added by.
- */
-const COMMON_ACCEPT = '.txt,text/plain,text/*,.gz,application/gzip';
-/** @type {Readonly<Record<InputType, { label: () => string, accept: string }>>} */
-const ADD_ZONES = Object.freeze({
-  gb: { label: () => t('GenBank/DDBJ files'), accept: `.gb,.gbk,.gbff,.genbank,.ddbj,.embl,.emb,${COMMON_ACCEPT}` },
-  gff: { label: () => t('GFF3 and FASTA files'), accept: `.gff,.gff3,.fa,.fas,.fasta,.fna,.ffn,.faa,${COMMON_ACCEPT}` },
-  fasta: { label: () => t('FASTA files'), accept: `.fa,.fas,.fasta,.fna,.ffn,${COMMON_ACCEPT}` }
-});
-/** @param {InputType} inputType @returns {InputFileKind[]} the kinds of the slots the input type reads */
-const fileKindsOf = (inputType) => {
-  const { primary, paired } = inputTypeSpec(inputType);
-  return (paired ? [primary, paired] : [primary]).map(circularSlotFileKind);
-};
-
 /** @param {readonly CircularListRecord[]} records */
 const recordsLineOf = (records) => {
   if (records.length === 0) return '';
@@ -90,15 +64,19 @@ const recordsLineOf = (records) => {
 export const createCircularFileCards = ({
   shownDrawingOfMode, circularRecordDiscoveryState, addCircularSourceFiles, removeCircularSourceCard
 }) => {
-  /** @type {{ readonly value: CircularAddZone }} */
+  /** @type {{ readonly value: AddFilesZone }} The zone of the shown drawing's input type. */
   const addZone = computed(() => {
     const drawing = shownDrawingOfMode('circular');
-    const inputType = drawing ? drawing.inputType.value : 'gb';
-    const zone = ADD_ZONES[inputType];
-    return {
-      label: zone.label(), accept: zone.accept, folderNames: inputTypeFileNames(inputType),
-      fileKinds: drawing && drawing.circularSources.length ? [] : fileKindsOf(inputType)
-    };
+    return addFilesZone(drawing ? drawing.inputType.value : 'gb');
+  });
+  /**
+   * The drawing the zone adds to, by id (the uploader's `target`): a dropped folder read after another drawing
+   * shows adds nothing (D-14).
+   * @type {{ readonly value: string }}
+   */
+  const addTarget = computed(() => {
+    const drawing = shownDrawingOfMode('circular');
+    return drawing ? drawing.id : '';
   });
   /** @type {{ readonly value: CircularFileCardView[] }} */
   const cards = computed(() => {
@@ -203,7 +181,7 @@ export const createCircularFileCards = ({
   };
 
   return {
-    addZone, cards, isFolded, setFolded, addFiles, readError, waitingLine, recordPlace, removal, removalTarget, removalName,
-    requestRemoval, cancelRemoval, applyRemoval
+    addZone, addTarget, cards, isFolded, setFolded, addFiles, readError, waitingLine, recordPlace, removal, removalTarget,
+    removalName, requestRemoval, cancelRemoval, applyRemoval
   };
 };

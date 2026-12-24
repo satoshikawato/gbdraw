@@ -15,7 +15,7 @@ const { test, expect } = require('@playwright/test');
 const path = require('node:path');
 const { readFile } = require('node:fs/promises');
 const { openApp, evaluateWithRetainedPromise } = require('./helpers/app-lifecycle.cjs');
-const { showDrawing } = require('./helpers/drawing-bar.cjs');
+const { newDrawingFromMenu, showDrawing, shownDrawing } = require('./helpers/drawing-bar.cjs');
 
 const INPUTS = path.resolve('tests/test_inputs');
 const BGC = ['BGC0000711.gbk', 'BGC0000708.gbk', 'BGC0000709.gbk'].map((name) => path.join(INPUTS, name));
@@ -218,4 +218,73 @@ test('circular Add files: an unread or empty folder says so; drops add in drop o
   }, { genbank, loose: looseText });
   await expect.poll(() => cardNames(page, 'circular')).toEqual(['File 1: isolate1.gbk', 'File 2: feature_location_search.gb']);
   await expect(line).toHaveCount(0);
+});
+
+// A drop belongs to the drawing whose zone received it (D-14): a folder still being read when another drawing of the
+// same mode shows adds nothing to either drawing, and the zone's one line says so; showing the first drawing again
+// clears it.
+test('circular Add files: a folder dropped on one drawing and read after another shows adds nothing and says so', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openApp(page);
+  const first = (await shownDrawing(page)).id;
+  const zone = addZone(page);
+  await expect(zone).toBeVisible();
+  const genbank = await readFile(BGC[1], 'utf8');
+  await zone.evaluate((element, folderText) => {
+    const file = new File([folderText], 'isolate1.gbk', { type: 'text/plain' });
+    const entry = { isFile: true, isDirectory: false, name: file.name, file: (resolve) => resolve(file) };
+    // The folder's list comes only when the test lets it, after the second drawing shows.
+    const folder = {
+      isFile: false,
+      isDirectory: true,
+      name: 'strains',
+      createReader() {
+        let read = false;
+        return {
+          readEntries: (resolve) => {
+            if (read) { resolve([]); return; }
+            read = true;
+            window.__releaseFolder = () => resolve([entry]);
+          }
+        };
+      }
+    };
+    const pseudoFile = new File([], 'strains');
+    const event = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'dataTransfer', {
+      value: { types: ['Files'], files: [pseudoFile], items: [{ kind: 'file', type: '', getAsFile: () => pseudoFile, webkitGetAsEntry: () => folder }] }
+    });
+    element.dispatchEvent(event);
+  }, genbank);
+  await expect.poll(() => page.evaluate(() => typeof window.__releaseFolder)).toBe('function');
+  const undoBefore = await undoCount(page);
+  const second = await newDrawingFromMenu(page, 'circular');
+  expect(second).not.toBe(first);
+  await expect(zone).toBeVisible();
+  await page.evaluate(() => window.__releaseFolder());
+  const line = page.locator('[data-setting=inputs] [data-file-drop-skipped]');
+  await expect(line).toHaveText('Nothing was added: the drop was on another drawing.');
+  await expect(line).toHaveAttribute('role', 'status');
+  await expect(cards(page, 'circular')).toHaveCount(0);
+  expect(await undoCount(page)).toBe(undoBefore);
+  await showDrawing(page, { id: first });
+  await expect(line).toHaveCount(0);
+  await expect(cards(page, 'circular')).toHaveCount(0);
+});
+
+// The zone offers this Session's files of its kind also while cards show, and a choice is a new card (D-07).
+test('circular Add files: the zone offers this Session\'s files while cards show; a choice is a new card', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openApp(page);
+  const zone = addZone(page);
+  await zone.locator('input[type=file]').setInputFiles(small);
+  await expect.poll(() => cardNames(page, 'circular')).toEqual(['File 1: feature_location_search.gb']);
+  const picker = page.locator('[data-setting=inputs] [data-circular-file-add] [data-session-file-picker]');
+  await expect(picker.locator('option')).toHaveText(['Files in this Session', 'feature_location_search.gb']);
+  const undoBefore = await undoCount(page);
+  await picker.selectOption({ label: 'feature_location_search.gb' });
+  await expect.poll(() => cardNames(page, 'circular')).toEqual([
+    'File 1: feature_location_search.gb', 'File 2: feature_location_search.gb'
+  ]);
+  expect(await undoCount(page)).toBe(undoBefore + 1);
 });
