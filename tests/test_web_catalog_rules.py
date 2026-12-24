@@ -216,7 +216,7 @@ def test_a_label_rule_reads_the_label_as_generate_names_it(tmp_path: Path) -> No
                if row["type"] == "CDS"]
 
         def winners(value_regex: str, *texts: str) -> list[bool]:
-            rules = [{"recordId": "*", "featureType": "CDS", "qualifier": "label", "valueRegex": value_regex}]
+            rules = [{"recordId": "*", "featureType": "CDS", "qualifier": "label", "valueRegex": value_regex, "line": 1}]
             labels = [{"recordKey": "key-0", "biologicalFeatureId": feature_id, "text": text}
                       for feature_id, text in zip(ids, texts, strict=True)]
             reply = evaluate_catalog_rules(request, paths, output, rules, "label", labels)  # type: ignore[arg-type]

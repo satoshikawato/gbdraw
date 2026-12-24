@@ -135,7 +135,7 @@ test('a Label TSV label row spelled with a character XML forbids picks the label
   const [first, second] = extractedFeatures.filter((feature) => feature.type === 'CDS');
   const targets = [{ feature: first, sourceText: 'foo bar' }, { feature: second, sourceText: 'foo baz' }];
   /** @param {string} valueRegex */
-  const row = (valueRegex) => ({ recordId: '*', featureType: 'CDS', qualifier: 'label', valueRegex, labelText: 'renamed' });
+  const row = (valueRegex) => ({ recordId: '*', featureType: 'CDS', qualifier: 'label', valueRegex, labelText: 'renamed', line: 1 });
   const cases = { '^foo\\vbar$': [0, -1], '^foo\u000bbar$': [0, -1], '^foo bar$': [0, -1], '^foo\\vbaz$': [-1, 0], '^foo baz$': [-1, 0] };
   /** @type {Record<string, number[] | null>} */
   const winners = {};
