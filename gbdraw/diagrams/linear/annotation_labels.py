@@ -608,14 +608,13 @@ class _Record(NamedTuple):
 
 
 class _Way(NamedTuple):
-    """The other labels making way for a region label (LP-D82), drawn in this figure or, as a ``request``, asked
-    of the next assembly."""
+    """The other labels making way for a region label (LP-D82), drawn in this figure or, as a request
+    (``_request``), asked of the next assembly."""
 
     label: LinearAnnotationLabel
     labels: list[LinearLabel]
     obstacles: list[LabelObstacle]
     rows: tuple[FeatureLabelRow, ...]
-    request: bool
 
 
 def _owners_met(boxes: Sequence[LabelObstacle], owner: ObstacleOwner, others: Sequence[LabelObstacle]) -> set[ObstacleOwner]:
@@ -712,7 +711,6 @@ def _make_way(
     hard: Sequence[Aabb],
     record: _Record,
     gap: float,
-    next_view: Sequence[LabelObstacle] | None,
     may_back: bool,
     own_x: float,
     past_requests: bool = False,
@@ -724,11 +722,10 @@ def _make_way(
     backing, for a ``backed`` label) moves to another row (``RGN-YIELD-ROW``); then ``label`` may meet only the record's
     leader lines, and is backed (``RGN-FRONT``) where its backing covers
     nothing but those leaders and no other ink (another region label's backing
-    is no ink: ``LabelObstacle.meets``). A move to a new row, which only
-    a label that may request room makes (``next_view`` given), makes the way a
-    request, found again in ``next_view``, the other labels where the next
-    assembly draws them
-    (``past_requests``: the feature labels the requests before it moved in the
+    is no ink: ``LabelObstacle.meets``). A way the figure draws now
+    moves feature labels only to rows it draws. A request (``past_requests``, ``_request``) may also move them to a
+    new row, and is found in ``obstacles`` as the next assembly draws them
+    (the feature labels the requests before it moved in the
     rows asked for, the region labels at their next places): it meets such a
     label only where its letters meet the place asked for, and moves a feature
     label on from there, so a feature label has one row in a proposal. A
@@ -740,14 +737,14 @@ def _make_way(
     The feature labels whose letters that backing meets make way for it too,
     each once; where it meets anything else (a region label's letters, a
     feature label moved before, other ink) the next assembly refuses that backing and this
-    returns ``None``, as for a way without a new row, so the label may move
+    returns ``None``, so the label may move
     past the other region labels instead (``_past_way``). A
-    way found here that moves no feature label to a new row and leaves ``label``
+    request that moves no feature label to a new row and leaves ``label``
     on leader lines there is a request only where the next assembly's backing
-    test passes in ``next_view`` (its backing covers nothing there but those
+    test passes in ``obstacles`` (its backing covers nothing there but those
     leaders), as that assembly backs it only then; else this returns ``None``.
     For a move past other region labels (``_past_way``) that test reads
-    ``next_view`` only, with no ``hard`` boxes (the feature glyphs, the axis and
+    ``obstacles`` only, with no ``hard`` boxes (the feature glyphs, the axis and
     the other tracks are left to the next assembly, which places the label
     again), and where it fails ``_past_way`` still requests the move, of the
     label only. A way with a new row skips that final backing test: the next
@@ -771,7 +768,7 @@ def _make_way(
             if owner[:2] != (record.record_index, "feature") or owner in made_way:
                 return None
             found = _another_row(
-                owner, covered, record, (labels, proposed), obstacles, gap=gap, new_rows=next_view is not None,
+                owner, covered, record, (labels, proposed), obstacles, gap=gap, new_rows=past_requests,
                 past_requests=past_requests,
             )
             if found is None:
@@ -802,17 +799,10 @@ def _make_way(
         ):
             return None
         backing_measured = True
-    if new_row and next_view is not None and not past_requests:
-        # The second search starts where the next assembly places the label: from its own x in ``next_view``.
-        return _make_way(
-            _choose_candidate(replace(label, backed=False).moved_to(own_x), origin_y=origin_y, obstacles=next_view, hard=hard, gap=gap),
-            origin_y=origin_y, obstacles=next_view, hard=hard, record=record, gap=gap,
-            next_view=next_view, may_back=may_back, own_x=own_x, past_requests=True,
-        )
-    # From here a way with a new row is one of the second search (``past_requests``), a request: the next
-    # assembly's plan makes that row's room and places the label there again.
+    # A way with a new row is a request (``past_requests``): the next assembly's plan makes that row's room and
+    # places the label there again.
     if new_row or not _hits(ink, label_letters, obstacles):
-        return _Way(label, proposed if past_requests else labels, obstacles, tuple(rows), past_requests)
+        return _Way(label, proposed if past_requests else labels, obstacles, tuple(rows))
     if not (may_back and _on_leaders(label, origin_y, obstacles, record.record_index)):
         return None
     # The backing is wider than the letters: it keeps clear of what is not behind it, as the letters do.
@@ -821,7 +811,7 @@ def _make_way(
         box.intersects(backing) for box in hard
     ):
         return None
-    return _Way(backed, proposed if past_requests else labels, obstacles, tuple(rows), past_requests)
+    return _Way(backed, proposed if past_requests else labels, obstacles, tuple(rows))
 
 
 def _past_way(
@@ -853,9 +843,47 @@ def _past_way(
     # A request draws no backing: the next assembly places the label again, and may back it there.
     way = _make_way(
         replace(past, backed=may_back), origin_y=origin_y, obstacles=obstacles, hard=(), record=record, gap=gap,
-        next_view=obstacles, may_back=may_back, own_x=own_x, past_requests=True,
+        may_back=may_back, own_x=own_x, past_requests=True,
     )
-    return way if way is not None else _Way(past, record.proposed(), list(obstacles), (), True)
+    return way if way is not None else _Way(past, record.proposed(), list(obstacles), ())
+
+
+def _request(
+    label: LinearAnnotationLabel,
+    *,
+    origin_y: float,
+    next_view: Sequence[LabelObstacle],
+    hard: Sequence[Aabb],
+    record: _Record,
+    gap: float,
+    track: ResolvedAnnotationTrack,
+    clear: bool,
+) -> tuple[_Way | None, LinearAnnotationLabel]:
+    """The request of ``label`` and the place the next assembly draws it at, both measured in ``next_view`` (the
+    other labels where that assembly draws them), where that assembly places it, from its own x: the record's
+    feature labels make way for it there (``_make_way`` with ``past_requests``), else it moves past the region
+    labels it meets (``_past_way``, not in a clipped track, whose letters past its room would be cut). A label in
+    conflict in this figure requests whatever way is found, also where the figure could not clear it without a
+    new row. A label this figure draws ``clear`` requests only where the next assembly places it in conflict (the
+    requests before it moved what it is placed against) and must move something to clear it there; where that
+    assembly places it clear, or backs it on leader lines with nothing moved, it requests nothing."""
+
+    may_back = not track.clipped
+    start = _choose_candidate(label, origin_y=origin_y, obstacles=next_view, hard=hard, gap=gap)
+    if clear and not _conflicts(start, origin_y, next_view):
+        return None, start
+    way = _make_way(
+        start, origin_y=origin_y, obstacles=next_view, hard=hard, record=record, gap=gap,
+        may_back=may_back, own_x=label.x, past_requests=True,
+    )
+    if way is None and not track.clipped:
+        way = _past_way(
+            start, origin_y=origin_y, obstacles=next_view, record=record, gap=gap,
+            above=track.labels_above, may_back=may_back, own_x=label.x,
+        )
+    if way is None or (clear and not way.rows and way.label.y == start.y):
+        return None, start if way is None else way.label
+    return way, way.label
 
 
 def _moved_on(requests: Sequence[LabelRoomRequest], rows: Sequence[FeatureLabelRow]) -> list[LabelRoomRequest]:
@@ -923,7 +951,7 @@ def place_linear_annotation_labels(
     # Each region label placed so far at the place the next assembly draws it at (moved past other region labels
     # where a request shifts it), which the later labels' moves pass (the counts of this figure stay at the places
     # it draws); what it covers there is read when they are measured (``_next_view``), by every way a later
-    # label requests (``next_view``: ``_make_way``'s second search and ``_past_way``).
+    # label requests (``_request``).
     next_labels: dict[ObstacleOwner, _NextLabel] = {}
     conflicts_left: list[RegionLabelConflict] = []
     overlaps = 0
@@ -958,47 +986,50 @@ def place_linear_annotation_labels(
             requests_room = proposal is not None and key not in proposal.left_out
             moved = _choose_candidate(label, origin_y=origin_y, obstacles=obstacles, hard=hard, gap=gap)
             conflicts = _conflicts(moved, origin_y, obstacles)
-            next_view = _next_view(obstacles, record, next_labels) if conflicts and requests_room else None
+            # A way the figure draws now, measured in it only.
             way = (
                 _make_way(
-                    moved,
-                    origin_y=origin_y,
-                    obstacles=obstacles,
-                    hard=hard,
-                    record=record,
-                    gap=gap,
-                    next_view=next_view,
-                    may_back=may_back,
-                    own_x=label.x,
+                    moved, origin_y=origin_y, obstacles=obstacles, hard=hard, record=record, gap=gap,
+                    may_back=may_back, own_x=label.x,
                 )
                 if conflicts
                 else None
             )
-            # A clipped track's letters past its room would be cut.
-            if way is None and next_view is not None and not track.clipped:
-                way = _past_way(
-                    moved, origin_y=origin_y, obstacles=next_view, record=record, gap=gap,
-                    above=track.labels_above, may_back=may_back, own_x=label.x,
-                )
-            if way is not None and not way.request:
+            if way is not None:
                 moved, conflicts = way.label, 0
                 record = record._replace(labels=way.labels)
                 obstacles = way.obstacles
                 rows.update((row.source_feature_index, row) for row in way.rows)
-            elif way is not None:
+            # A request is measured where the next assembly draws the labels: for a label in conflict here, and for one
+            # drawn clear here once the requests before it moved what that assembly places it against.
+            request, next_place = (
+                _request(
+                    label, origin_y=origin_y, next_view=_next_view(obstacles, record, next_labels), hard=hard,
+                    record=record, gap=gap, track=track, clear=not conflicts,
+                )
+                if requests_room and (conflicts or requests)
+                else (None, moved)
+            )
+            if request is not None:
                 # The next assembly places them, and the figure keeps it when it is better (``keeps_feature_label_rows``).
                 # A way found past other region labels (``_past_way``) moves the label there too.
-                shift = None if way.label.y == moved.y else RegionLabelShift(slot.id, record_index, moved.annotation_id, way.label.y - moved.y)
-                requests.append(LabelRoomRequest(key, conflicts, way.rows, shift))
-                requests[:-1] = _moved_on(requests[:-1], way.rows)
+                shift = (
+                    None
+                    if request.label.y == moved.y
+                    else RegionLabelShift(slot.id, record_index, moved.annotation_id, request.label.y - moved.y)
+                )
+                requests.append(LabelRoomRequest(key, conflicts, request.rows, shift))
+                requests[:-1] = _moved_on(requests[:-1], request.rows)
                 # The later requests' rows are measured with these labels where the next assembly draws them.
                 record = record._replace(
-                    requested={index: item for index, (item, drawn) in enumerate(zip(way.labels, record.labels)) if item is not drawn}
+                    requested={
+                        index: item for index, (item, drawn) in enumerate(zip(request.labels, record.labels)) if item is not drawn
+                    }
                 )
             overlaps += conflicts
             if conflicts:
                 conflicts_left.append(_conflict(moved, key, origin_y, obstacles, may_back=may_back))
-            next_labels[owner] = _NextLabel(way.label if way is not None else moved, origin_y, may_back)
+            next_labels[owner] = _NextLabel(next_place, origin_y, may_back)
             obstacles.append(_region_obstacle(moved, origin_y, owner))
             slot_labels.append(moved)
             font_sizes.append(moved.font_size)

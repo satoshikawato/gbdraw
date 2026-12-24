@@ -2240,6 +2240,35 @@ _REGION_CASES = {
                             (3000, 3300, "photosystem II protein D1", 1)),
                            ((2050, 2070, "A long region label here0", {"label_offset": 0}),
                             (1790, 1810, "A long region label here1", {"label_offset": 12})), 10.0),
+    # This figure draws "Ra label0" clear, backed on leader lines; the request of "Region B with a very long
+    # label1", placed before it, moves that label up onto it where the next figure draws them.
+    "clear_here_request_lands_on_it": (((500, 515, "NADH dehydrogenase subunit 4L 0", 1),
+                                        (550, 565, "tRNA-Leu with a long product name 1", -1),
+                                        (650, 665, "tRNA-Leu with a long product name 2", 1),
+                                        (825, 840, "tRNA-Leu with a long product name 3", 1),
+                                        (1075, 1090, "tRNA-Pro with a long product name 4", -1),
+                                        (1200, 1215, "tRNA-Ser long name 5", 1),
+                                        (1725, 1740, "tRNA-Pro with a long product name 6", 1),
+                                        (1950, 1965, "NADH dehydrogenase subunit 4L 7", 1),
+                                        (2175, 2190, "NADH dehydrogenase subunit 4L 8", 1),
+                                        (2375, 2390, "tRNA-Pro with a long product name 9", -1),
+                                        (3000, 3300, "photosystem II protein D1", 1)),
+                                       ((1920, 1940, "Ra label0", {"label_offset": 24}),
+                                        (1740, 1760, "Region B with a very long label1", {"label_offset": 12}),
+                                        (1660, 1680, "Region B with a very long label2", {"label_offset": 12}),
+                                        (2010, 2030, "Rc3", {"label_offset": 12}),
+                                        (2070, 2090, "Ra label4", {"label_offset": 12})), 10.0),
+    # "A long region label here1" meets only leader lines, but its backing would meet a feature label's letters.
+    "backing_meets_feature_letters": (((500, 515, "NADH dehydrogenase subunit 4L 0", 1),
+                                       (1400, 1415, "tRNA-Pro with a long product name 1", 1),
+                                       (1475, 1490, "tRNA-Pro with a long product name 2", 1),
+                                       (1750, 1765, "cytochrome b 3", 1),
+                                       (2025, 2040, "tRNA-Pro with a long product name 4", -1),
+                                       (2150, 2165, "cytochrome b 5", -1),
+                                       (3000, 3300, "photosystem II protein D1", 1)),
+                                      ((1540, 1560, "A long region label here0", {"label_offset": 24}),
+                                       (1630, 1650, "A long region label here1", {"label_offset": 36}),
+                                       (1290, 1310, "Region B with a very long label2", {"label_offset": 0})), 10.0),
     # Five region labels around 1830-2180 beside the "cytochrome b 2" leader: "A long region label here0" is placed
     # right of "A long region label here1" in this figure, and back at its own x in the next, on here1's backing.
     "next_place_from_own_x": (((1300, 1315, "NADH dehydrogenase subunit 4L 0", 1),
@@ -3049,6 +3078,26 @@ def test_a_region_label_request_is_measured_where_the_next_figure_places_it_from
     from gbdraw.api.diagram import label_fit_report
 
     drawing, messages = _region_case("next_place_from_own_x", style=RegionAnnotationStyle())
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+@pytest.mark.parametrize(
+    ("case", "height"), [("clear_here_request_lands_on_it", 346.3435), ("backing_meets_feature_letters", 346.3435)]
+)
+def test_a_region_label_requests_room_where_the_next_figure_places_it_in_conflict(case: str, height: float) -> None:
+    """A region label that may request room is measured where the next figure places it, also where this figure
+    clears it. In "clear_here_request_lands_on_it" this figure draws "Ra label0" clear, backed on leader lines,
+    and the request of "Region B with a very long label1", placed before it, moves that label up onto it: it
+    requested nothing, and the figure drew two region label overlaps. In "backing_meets_feature_letters" the
+    letters of "A long region label here1" meet only leader lines, and the backing behind them would meet a
+    feature label's letters: this figure cannot clear it without moving that feature label for the backing, which
+    only a request does, so it requested nothing and the figure drew two overlaps."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case(case, style=RegionAnnotationStyle())
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(height, abs=0.01)
     assert messages == [] and label_fit_report(drawing) is None
 
 
