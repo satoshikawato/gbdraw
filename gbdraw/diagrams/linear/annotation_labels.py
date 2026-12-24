@@ -641,18 +641,19 @@ def _another_row(
     ``new_rows``, a new row beyond them, the nearest first, up to one beyond the rows the requests placed before
     asked for (``_Record.requested``) and those this request asked for so far: a row this request asked for is
     new to the next assembly, whose plan makes its room, however many of its feature labels move there.
-    ``views`` are the record's labels as this figure draws them and as the next assembly draws them (with the
-    rows the requests placed before asked for), each with the moves made for the region label so far. A move into an existing row makes no new overlap with the ink and
-    obstacles; no move makes the label fit's count of the row's feature labels larger, counted
-    where and as the label fit counts them (``_Record.label_fit``): it covers no more of the definition
-    text either (the packer's keep-clear rule, OV-1436). A move to a new row, and with ``past_requests`` every
-    move (those of a request, which moves the label from the place the next assembly draws it at), is also
-    counted in the next assembly's view, as a region label's move passes the places proposed before it: two
-    requests never put two feature labels over each other. A new row's room is made by the next assembly's plan,
-    which moves a slot stacked beyond the feature labels out with their room and keeps the region labels placed
-    before in the feature labels' room where they are (``_Record.in_room``, at their places in ``obstacles``): a
-    move to a new row puts the letters under none of those that they are not under already, else the label goes on
-    to the next new row."""
+    ``views`` are the record's labels as this figure draws them and as the next assembly draws them (with the rows the
+    requests placed before asked for), each with the moves made for the region label so far. A move into an existing row
+    makes no new overlap with the ink and obstacles, and puts the letters over or under nothing they were not over or
+    under before (a leader that ran under an earlier region label's backing lets no letters there); no move makes the
+    label fit's count of the row's feature labels larger, counted where and as the label fit counts them
+    (``_Record.label_fit``): it covers no more of the definition text either (the packer's keep-clear rule, OV-1436).
+    Every move is also counted in the next assembly's view, which draws it too, as a region label's move passes the
+    places proposed before it: two requests, or a request and a move of this figure, never put two feature labels over
+    each other. With ``past_requests`` (the moves of a request) the label moves from the place the next assembly draws
+    it at. A new row's room is made by the next assembly's plan, which moves a slot stacked beyond the feature labels
+    out with their room and keeps the region labels placed before in the feature labels' room where they are
+    (``_Record.in_room``, at their places in ``obstacles``): a move to a new row puts the letters under none of those
+    that they are not under already, else the label goes on to the next new row."""
 
     labels, proposed = views
     label = (proposed if past_requests else labels)[owner[2]]
@@ -665,10 +666,15 @@ def _another_row(
     )
     rows = sorted((row for row in range(1, top + 1) if row != current), key=lambda row: (abs(row - current), -row))
     others = [*(item for item in obstacles if item.owner != owner), *record.inks]
-    before_boxes = [item for item in obstacles if item.owner == owner]
-    before = _owners_met(before_boxes, owner, others)
-    regions = [item for item in others if item.owner in record.in_room]
-    under = _owners_met([item for item in before_boxes if not item.leader], owner, regions)
+
+    def met(boxes: Sequence[LabelObstacle]) -> tuple[set[ObstacleOwner], set[ObstacleOwner]]:
+        # What the letters (with what is drawn with them) meet, and what the letters and the leader meet: a leader
+        # that ran under an obstacle does not let the letters go under it (``RGN-FRONT``: a backing may cover a
+        # leader, never the letters, their underline or their white box).
+        letters = [item for item in boxes if not item.leader]
+        return _owners_met(letters, owner, others), _owners_met(boxes, owner, others)
+
+    letters_before, before = met([item for item in obstacles if item.owner == owner])
     drawn = [(labels, record.label_fit(labels))]
     asked = [(proposed, record.label_fit(proposed))] if record.requested else []
     for row in [*rows, *(row for row in range(top + 1, beyond + 2) if row != current and new_rows)]:
@@ -677,13 +683,14 @@ def _another_row(
             moved, owner, record.origin_y, label_style=record.label_style
         )
         room = row > top
+        letters, after = met(boxes)
         # A new row is placed by the next assembly, whose plan makes its room there and keeps the region labels
         # placed before in the feature labels' room in place: only the letters' place under those is checked here.
-        if not room and (boxes[0].box.intersects(region, gap) or not _owners_met(boxes, owner, others) <= before):
+        if not room and (boxes[0].box.intersects(region, gap) or not (letters <= letters_before and after <= before)):
             continue
-        if room and not _owners_met([item for item in boxes if not item.leader], owner, regions) <= under:
+        if room and not letters & record.in_room <= letters_before:
             continue
-        if any(_fit_grows(record, view, fit, owner[2], moved) for view, fit in [*drawn, *(asked if room or past_requests else [])]):
+        if any(_fit_grows(record, view, fit, owner[2], moved) for view, fit in [*drawn, *asked]):
             continue
         return row, room, moved, boxes
     return None

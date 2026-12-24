@@ -2082,13 +2082,20 @@ def test_linear_label_without_a_clear_place_moves_the_feature_label_off_it_and_c
 _REGION_STYLE = RegionAnnotationStyle(stroke="#7b68b5", stroke_width=0.6, fill="#7b68b5", fill_opacity=0.2)
 # OV-1155 cases (Step 0, LP-D80 study): (start, end, product, strand) features and (start, end, label) regions.
 _REGION_CASES = {
-    # Two region labels around 1230-1260; only the cytochrome b 2 leader runs through the letters of "Ra label0", just
-    # under the cytochrome b 0 underline.
+    # Two region labels around 1230-1260: drawn with the plain region style, "Ra label0" comes in front over the
+    # cytochrome b 0 leader only, and cytochrome b 0, which "Region B with a very long label1" meets, moves to a new
+    # row on top, not under that backing.
     "backing_over_an_underline": (((1250, 1265, "cytochrome b 0", 1), (1750, 1765, "NADH dehydrogenase subunit 4L 1", 1),
                                    (1775, 1790, "cytochrome b 2", 1), (2525, 2540, "NADH dehydrogenase subunit 4L 3", 1),
                                    (3000, 3300, "photosystem II protein D1", 1)),
                                   ((1230, 1250, "Ra label0", {"label_offset": 6}),
                                    (1240, 1260, "Region B with a very long label1", {"label_offset": 60})), 10.0),
+    # Two region labels around 1550-1900; only the cytochrome b 2 leader runs through the letters of "Region B with a
+    # very long label1", whose backing would reach the top of the cytochrome b 0 white box just under them.
+    "backing_over_a_box": (((1125, 1140, "cytochrome b 0", 1), (1275, 1290, "NADH dehydrogenase subunit 4L 1", 1),
+                            (1700, 1715, "cytochrome b 2", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                           ((1880, 1900, "Rc0", {"label_offset": 24}),
+                            (1550, 1570, "Region B with a very long label1", {"label_offset": 45})), 10.0),
     # Two region labels around 1550-1860; with an underline, feature labels move to other rows and "Ra label1" comes
     # in front; without one or a box, a label keeps its conflict.
     "no_clear_place_without_a_box": (((875, 890, "tRNA-Ser long name 0", 1), (1125, 1140, "tRNA-Ser long name 1", 1),
@@ -2457,25 +2464,43 @@ def _front_labels(svg: str) -> list[tuple[str, ElementTree.Element, ElementTree.
     return found
 
 
-def test_a_region_label_whose_backing_would_cover_an_underline_keeps_its_place_and_warns() -> None:
-    """The letters of "Ra label0" meet only the cytochrome b 2 leader, but a backing there would cover the
-    cytochrome b 0 underline just above them, which belongs to its letters (only leader lines may be behind a
-    backing): the label keeps its place, and the leader through its letters is counted and warned about. Without
-    an underline it is drawn in front on its backing (LP-D82 (e'))."""
+def test_a_region_label_whose_backing_would_cover_a_white_box_keeps_its_place_and_warns() -> None:
+    """The letters of "Region B with a very long label1" meet only the cytochrome b 2 leader, but a backing there
+    would cover the top of the cytochrome b 0 white box just under them, which belongs to its letters (only leader
+    lines may be behind a backing): the label keeps its place, and the leader through its letters is counted and
+    warned about. Without an underline or a white box it is drawn in front on its backing (LP-D82 (e'))."""
 
     from gbdraw.api.diagram import label_fit_report
 
-    drawing, messages = _region_case("backing_over_an_underline")
+    drawing, messages = _region_case("backing_over_a_box")
     report = label_fit_report(drawing)
 
     assert messages == [
-        "backing_over_an_underline: 2 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
+        "backing_over_a_box: 2 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
     ]
     assert report is not None and report.region_overlaps == 1
     assert _front_labels(drawing.tostring()) == [] and _region_label_crossings(drawing.tostring()) == []
-    plain, messages = _region_case("backing_over_an_underline", {"labels.linear.line": "none"})
+    plain, messages = _region_case("backing_over_a_box", {"labels.linear.line": "none", "labels.linear.protection": "none"})
     assert messages == [] and label_fit_report(plain) is None
-    assert [text.text for _target, _rect, text in _front_labels(plain.tostring())] == ["Ra label0"]
+    assert [text.text for _target, _rect, text in _front_labels(plain.tostring())] == ["Region B with a very long label1"]
+
+
+def test_a_feature_label_moved_for_a_later_region_label_keeps_its_letters_off_an_earlier_backing() -> None:
+    """With the default region style, cytochrome b 0 moves up a row for "Ra label0", which then comes in front on
+    its backing, over the cytochrome b 0 leader only. "Region B with a very long label1" meets cytochrome b 0 there;
+    the row below is under that backing, where only the leader ran before. A backing never covers a feature label's
+    letters or underline, so the letters do not move there: the later label asks for a new row on top instead, and
+    the figure is drawn with no backing over an underline and no message."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("backing_over_an_underline", style=RegionAnnotationStyle())
+    svg = drawing.tostring()
+    ys = _feature_label_ys(svg)
+
+    assert _region_label_crossings(svg) == []
+    assert messages == [] and label_fit_report(drawing) is None
+    assert ys["cytochrome b 0"] < min(y for name, y in ys.items() if name != "cytochrome b 0")
 
 
 def test_feature_labels_that_a_region_label_meets_move_to_another_row_and_both_ways_combine() -> None:

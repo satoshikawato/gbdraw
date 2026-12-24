@@ -19,3 +19,9 @@
   moves) has fewer region annotation label overlaps; otherwise the earlier
   try with the fewest is drawn, and the figure warns about the overlaps that
   remain.
+- Fixed: In Linear diagrams, a feature label that moves out of the way of a
+  region annotation label no longer moves under the white backing of another
+  region annotation label, where that backing covered its letters or its
+  underline without a warning; it moves to another row instead. Each such
+  move is also checked against the layout drawn next, so fewer region
+  annotation labels are left over feature labels with a warning.
