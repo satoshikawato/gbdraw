@@ -49,3 +49,35 @@ def test_python_draws_the_stored_legend_rows(case, tmp_path: Path) -> None:
     assert drawn["edited"] == stored["edited"]
     assert drawn == stored
 
+
+
+def _drawn_rows(case_id: str, tmp_path: Path) -> list[tuple[str, bool]]:
+    """Python's edited feature rows of a case: each row's Python key and whether it is shown, in document order."""
+
+    case = next(case for case in GENERATOR_MODULE.CASES if case.id == case_id)
+    rows = [row for group in GENERATOR_MODULE.vector(case, tmp_path)["expected"] for row in group["rows"]]
+    return [
+        (
+            row["attributes"].get("data-gbdraw-base-data-legend-key", row["attributes"]["data-legend-key"]),
+            row["attributes"].get("display") != "none",
+        )
+        for row in rows
+    ]
+
+
+OTHER_ROW_CASES = {
+    # D-76: a type key's hidden row and place land on the type's "other" row while the drawing has no row of the key.
+    "circular-type-hidden-other-row": lambda rows: dict(rows)["other proteins"] is False,
+    "linear-type-hidden-other-row": lambda rows: dict(rows)["other proteins"] is False,
+    "circular-type-hidden-own-row": lambda rows: dict(rows)["CDS"] is False,
+    "circular-type-order-other-row": lambda rows: [key for key, _ in rows][:2] == ["tRNA", "other proteins"],
+    "linear-type-order-other-row": lambda rows: [key for key, _ in rows][:2] == ["tRNA", "other proteins"],
+    # The "other" row listed in the order itself keeps its own place.
+    "circular-type-order-own-other-place": lambda rows: [key for key, _ in rows][:2] == ["tRNA", "other proteins"],
+}
+
+
+@pytest.mark.parametrize("case_id", sorted(OTHER_ROW_CASES))
+def test_a_type_keys_hidden_row_and_place_land_on_its_other_row(case_id: str, tmp_path: Path) -> None:
+    rows = _drawn_rows(case_id, tmp_path)
+    assert OTHER_ROW_CASES[case_id](rows), rows

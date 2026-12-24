@@ -1267,8 +1267,8 @@ const applyFeatureOperations = (index, operations) => {
   });
 };
 
-// Each edit of one kind (the renames, the fills, the strokes) on the key it lands on in the Result
-// (`typeEditRowKey`, V-OD26, D-73): its own row's, or its type's "other" row's.
+// Each edit of one kind (the renames, the fills, the strokes, the deletes, the keys of one order) on the key it
+// lands on in the Result (`typeEditRowKey`, V-OD26, D-73, D-76): its own row's, or its type's "other" row's.
 /**
  * @template T
  * @param {LazyMutationIndex} index @param {readonly T[]} edits
@@ -1305,7 +1305,7 @@ const applyLegendRowEdits = (index, operations, mayBeAbsent) => {
   // without the delete shows it in its place.
   // A rule commit's retired row (`retire`) stays hidden, with no record, until
   // Python draws the Legend again; it alone leaves the row it was merged into.
-  operations.legendDeletes.forEach(({ caption, allowMissing, retire = false }) => {
+  landedLegendEdits(index, operations.legendDeletes, ({ caption }) => caption, (deletion, caption) => ({ ...deletion, caption })).forEach(({ caption, allowMissing, retire = false }) => {
     requireLegendEntries(index, caption, { allowMissing }).forEach((entry) => {
       unmergeLegendRow(entry);
       changed = (retire ? setAttributeIfDifferent(entry, 'display', 'none') : setPaintAttribute(index, entry, 'display', 'none'))
@@ -1409,7 +1409,8 @@ const applyLegendOperations = (index, operations, {
   // A displayed batch Result that already follows it keeps its order, so the
   // entries only that Result draws keep their places (B18).
   operations.legendOrder.forEach(({ captions }) => {
-    index.legends().groups.forEach((group) => { changed = orderLegendGroup(group, captions, displayed) || changed; });
+    const landed = landedLegendEdits(index, captions.map((caption) => caption.trim()), (caption) => caption, (_, caption) => caption);
+    index.legends().groups.forEach((group) => { changed = orderLegendGroup(group, landed, displayed) || changed; });
   });
   return changed;
 };

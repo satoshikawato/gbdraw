@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import functools
 import json
-from collections.abc import Callable, Hashable, Iterator, Mapping, MutableMapping
+from collections.abc import Callable, Collection, Hashable, Iterator, Mapping, MutableMapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Iterable, List, NamedTuple, NewType, Optional, Sequence, Set, TypeVar
 
@@ -420,19 +420,22 @@ class LegendRowEdits:
         return bool(self.names or self.hidden or self.order)
 
 
-def _type_names_of_other_rows(
-    names: Mapping[LegendRowKey, LegendRowName], keys: Iterable[LegendRowKey]
-) -> dict[LegendRowKey, LegendRowName]:
-    """The names that name a type's "other" row in ``keys``: each name of a key the drawing has no row of, given to
-    the "other" row of that key read as a feature type (``_other_feature_legend_key``). A key that is no feature
-    type's has no "other" row in a drawing, so its name names none."""
+def _landed_legend_rows(
+    legend_table: LegendTable, keys: Sequence[LegendRowKey], drawn: Collection[LegendRowKey]
+) -> list[tuple[LegendRowKey, ...]]:
+    """THE rows each Legend edit of one kind (the names, the hidden rows, the order) lands on, by the edits' keys in
+    their order (the Web's ``typeEditRowKey``; D-73, D-76): the rows the key names (``resolve_legend_row_key``);
+    else, while the drawing has no row of the key (a captioned rule draws some of the type's features), the "other"
+    row of the key read as a feature type (``_other_feature_legend_key``) among ``drawn``, unless an edit of the same
+    kind names that row itself. A key that is no feature type's has no "other" row in a drawing, so it lands on
+    none."""
 
-    drawn = set(keys)
-    return {
-        _other_feature_legend_key(key): name
-        for key, name in names.items()
-        if key not in drawn and _other_feature_legend_key(key) in drawn
-    }
+    resolved = [resolve_legend_row_key(legend_table, key) for key in keys]
+    named = {row for rows in resolved for row in rows}
+    return [
+        rows or tuple(other for other in (_other_feature_legend_key(key),) if other in drawn and other not in named)
+        for key, rows in zip(keys, resolved)
+    ]
 
 
 def resolve_legend_row_key(legend_table: LegendTable, key: LegendRowKey) -> tuple[LegendRowKey, ...]:
@@ -464,18 +467,18 @@ def apply_legend_row_edits(legend_table: LegendTable, edits: LegendRowEdits) -> 
     ``tests/fixtures/legend_row_edit_vectors.json``):
 
     1. A rename gives the row of a key its name; the row shows that name as its key and keeps Python's key as a
-       record. The name of a feature type's row names the type's default row whichever key Python gives it: while
-       the drawing has no row of the type's key (a captioned rule draws some of its features), the type's "other"
-       row (``other_feature_row_name``), unless that row is given a name of its own. The drawn names then follow
-       the naming rule (``drawn_legend_names``).
+       record. The drawn names then follow the naming rule (``drawn_legend_names``).
     2. A hidden row stays in the drawing, hidden, with a record that Python drew it shown; it is not measured.
     3. The order puts the rows of the listed keys first, in the listed order, then the other rows in their order;
        the feature Legend group records Python's order when the rows move.
     4. Then the shown rows of one name and one swatch are one row (D-28): a later one is hidden and names the
        earlier one's key. A hidden row keeps the text it had before the edits.
 
-    Each key is read once (``resolve_legend_row_key``); a key no row has is ignored. Step 4 runs without edits too:
-    rule rows are never joined by name before it.
+    Each key of each edit kind is read once, by one rule (``_landed_legend_rows``): the edit of a feature type's
+    row reaches the type's default row whichever key Python gives it, so while the drawing has no row of the type's
+    key (a captioned rule draws some of its features) its name, hidden row and place are the type's "other" row's
+    (``other_feature_row_name``), unless an edit of the same kind names that row itself; a key no row has is
+    ignored. Step 4 runs without edits too: rule rows are never joined by name before it.
     """
 
     solid = [key for key, row in legend_table._rows.items() if row.swatch[0] == "solid"]
@@ -487,8 +490,8 @@ def apply_legend_row_edits(legend_table: LegendTable, edits: LegendRowEdits) -> 
     # The executor ranks a row by its key among the listed keys, trimmed; an unlisted row comes after the listed
     # ones, in its place.
     rank: dict[str, int] = {}
-    for key in edits.order:
-        for row in resolve_legend_row_key(legend_table, LegendRowKey(key.strip())):
+    for landed in _landed_legend_rows(legend_table, [LegendRowKey(key.strip()) for key in edits.order], solid):
+        for row in landed:
             rank.setdefault(row, len(rank))
     ordered = sorted(solid, key=lambda key: rank.get(key, len(rank)))
     rows = dict(legend_table._rows)
@@ -499,17 +502,12 @@ def apply_legend_row_edits(legend_table: LegendTable, edits: LegendRowEdits) -> 
     edited._rows = rows
     edited._unedited_texts = {key: names.drawn for key, names in legend_table.names().items()}
     names: dict[LegendRowKey, LegendRowName] = {}
-    unresolved: dict[LegendRowKey, LegendRowName] = {}
-    for key, name in edits.names:
-        resolved = resolve_legend_row_key(legend_table, key)
-        names.update(dict.fromkeys(resolved, name))
-        if not resolved:
-            unresolved[key] = name
-    edited._renamed = {
-        key: name for key, name in {**_type_names_of_other_rows(unresolved, solid), **names}.items()
-        if key in solid and name != key
+    for (_, name), landed in zip(edits.names, _landed_legend_rows(legend_table, [key for key, _ in edits.names], solid)):
+        names.update(dict.fromkeys(landed, name))
+    edited._renamed = {key: name for key, name in names.items() if key in solid and name != key}
+    edited._hidden = {
+        row: None for rows in _landed_legend_rows(legend_table, edits.hidden, solid) for row in rows if row in solid
     }
-    edited._hidden = {row: None for key in edits.hidden for row in resolve_legend_row_key(legend_table, key) if row in solid}
     seen: dict[tuple[LegendRowName, tuple[object, ...]], LegendRowKey] = {}
     for key in ordered:
         if key in edited._hidden:
