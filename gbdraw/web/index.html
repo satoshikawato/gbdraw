@@ -6831,6 +6831,47 @@
                                 </select>
                             </div>
 
+                            <div class="grid grid-cols-2 gap-1.5 items-start">
+                                <div class="min-w-0">
+                                    <span class="input-label text-[10px]">{{ t('GC Content Style') }} <help-tip id="help-gc-content-style" :text="t('Area fills the GC content track between its baseline and its values; Line draws its values as a line.')"></help-tip></span>
+                                    <select v-model="adv.gc_content_style" :aria-label="t('GC Content Style')" aria-describedby="help-gc-content-style" class="form-select form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                        <option v-for="choice in depthSeriesChoices('style')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                    </select>
+                                </div>
+                                <div class="min-w-0">
+                                    <span class="input-label text-[10px]">{{ t('GC Content Baseline') }} <help-tip id="help-gc-content-baseline" :text="t('The value the GC content track is drawn from. Auto: the mean GC content; in Percent mode 0, or the bottom of a range above 0. Mean: the mean GC content. Value: a GC percent, such as 50.')"></help-tip></span>
+                                    <select :value="depthSeriesMenuValue(adv.gc_content_baseline)" @change="adv.gc_content_baseline = seriesBaselineFromControl($event.target.value, adv.gc_content_baseline)" :aria-label="t('GC Content Baseline')" aria-describedby="help-gc-content-baseline" class="form-select form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                        <option v-for="choice in depthSeriesChoices('baseline')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                    </select>
+                                    <input v-if="typeof adv.gc_content_baseline === 'number'" type="number" :min="SERIES_BASELINE_BOUNDS['objects.gc_content.baseline'].min" :max="SERIES_BASELINE_BOUNDS['objects.gc_content.baseline'].max" step="any" v-committed-value="adv.gc_content_baseline" @change="adv.gc_content_baseline = seriesBaselineFromControl($event.target.value, adv.gc_content_baseline)" :aria-label="t('GC Content Baseline value')" aria-describedby="help-gc-content-baseline" class="form-input form-input-compact mt-1" :disabled="!semanticMutationAvailable">
+                                </div>
+                                <div class="min-w-0 col-span-2">
+                                    <span class="input-label text-[10px]">{{ t('GC Content Negative Color') }} <help-tip id="help-gc-content-negative-color" :text="t('Color of the GC content track below its baseline. Default: the track color.')"></help-tip></span>
+                                    <div class="flex items-center gap-1">
+                                        <input v-if="gcContentNegativeColorValue" type="color" v-committed-value="gcContentNegativeColorValue" @input="adv.gc_content_negative_color = $event.target.value" :aria-label="t('GC Content Negative Color')" aria-describedby="help-gc-content-negative-color" class="h-6 w-8 shrink-0 p-0 border rounded" :disabled="!semanticMutationAvailable">
+                                        <span v-else class="h-6 w-8 shrink-0 border rounded" aria-hidden="true"></span>
+                                        <span class="flex-1 text-[9px] text-slate-500">{{ adv.gc_content_negative_color ? t('Custom') : t('Default') }}</span>
+                                        <button type="button" @click="adv.gc_content_negative_color = null" :aria-label="t('Use the track color below the GC content baseline')" :title="t('Use the track color')" class="btn btn-secondary h-6 w-6 shrink-0 p-0 text-[10px]" :disabled="!semanticMutationAvailable || !adv.gc_content_negative_color"><i class="ph ph-x" aria-hidden="true"></i></button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-1.5 items-start">
+                                <div class="min-w-0">
+                                    <span class="input-label text-[10px]">{{ t('GC Skew Style') }} <help-tip id="help-gc-skew-style" :text="t('Area fills the GC skew track between its baseline and its values; Line draws its values as a line. Applies to every GC skew track; set each track\'s colors in its track slot.')"></help-tip></span>
+                                    <select v-model="adv.gc_skew_style" :aria-label="t('GC Skew Style')" aria-describedby="help-gc-skew-style" class="form-select form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                        <option v-for="choice in depthSeriesChoices('style')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                    </select>
+                                </div>
+                                <div class="min-w-0">
+                                    <span class="input-label text-[10px]">{{ t('GC Skew Baseline') }} <help-tip id="help-gc-skew-baseline" :text="t('The value the GC skew track is drawn from. Auto and Mean: the mean GC skew. Value: a skew value, such as 0.')"></help-tip></span>
+                                    <select :value="depthSeriesMenuValue(adv.gc_skew_baseline)" @change="adv.gc_skew_baseline = seriesBaselineFromControl($event.target.value, adv.gc_skew_baseline)" :aria-label="t('GC Skew Baseline')" aria-describedby="help-gc-skew-baseline" class="form-select form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                        <option v-for="choice in depthSeriesChoices('baseline')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                    </select>
+                                    <input v-if="typeof adv.gc_skew_baseline === 'number'" type="number" :min="SERIES_BASELINE_BOUNDS['objects.gc_skew.baseline'].min" :max="SERIES_BASELINE_BOUNDS['objects.gc_skew.baseline'].max" step="any" v-committed-value="adv.gc_skew_baseline" @change="adv.gc_skew_baseline = seriesBaselineFromControl($event.target.value, adv.gc_skew_baseline)" :aria-label="t('GC Skew Baseline value')" aria-describedby="help-gc-skew-baseline" class="form-input form-input-compact mt-1" :disabled="!semanticMutationAvailable">
+                                </div>
+                            </div>
+
                             <div v-if="adv.gc_content_mode === 'percent'" class="space-y-2">
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <div>

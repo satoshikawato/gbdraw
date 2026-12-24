@@ -11,7 +11,7 @@ from Bio.Seq import Seq
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.analysis.gc import gc_content_percent_df
-from gbdraw.analysis.skew import skew_df
+from gbdraw.analysis.skew import deviation_spread, skew_df
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.scalar_axis import ScalarRow, ScalarRows, band_samples, deviation_samples
 from gbdraw.svg.linear_tracks import LinearTrackFrame, linear_series_path_desc
@@ -40,8 +40,10 @@ def _path_points(desc: str) -> list[tuple[float, float]]:
 def _paths(record_len: int, width: float, row: ScalarRow | None) -> dict[str, str]:
     gc = _gc_df()
     samples = {
-        "gc content": deviation_samples(gc["GC content"], closes_at_record_end=True),
-        "gc skew": deviation_samples(gc["GC skew"], closes_at_record_end=False),
+        "gc content": deviation_samples(
+            gc["GC content"], closes_at_record_end=True, spread=deviation_spread(gc["GC content"])
+        ),
+        "gc skew": deviation_samples(gc["GC skew"], closes_at_record_end=False, spread=deviation_spread(gc["GC skew"])),
         "gc percent": band_samples(
             gc_content_percent_df(gc, dinucleotide="GC"), "value_normalized", closes_at_record_end=True
         ),

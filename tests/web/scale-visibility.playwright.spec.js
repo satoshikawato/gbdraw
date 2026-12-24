@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { readFileSync } = require('node:fs');
 const { join, resolve } = require('node:path');
-const { evaluateWithRetainedPromise, openApp, expectSessionLoadedWithoutWarnings, reveal } = require('./helpers/app-lifecycle.cjs');
+const { evaluateWithRetainedPromise, generateAndWaitForResult, openApp, expectSessionLoadedWithoutWarnings, reveal, settleLive } = require('./helpers/app-lifecycle.cjs');
 const { showDrawing } = require('./helpers/drawing-bar.cjs');
 
 const repoRoot = resolve(process.env.GBDRAW_REPO || process.cwd());
@@ -199,6 +199,148 @@ test('Numbered Ticks in the GC Percent settings draws a number on each large tic
   const labels = await percentLabels();
   expect(labels.length).toBeGreaterThan(1);
   expect(labels.every((text) => /^\d+%$/.test(text))).toBe(true);
+});
+
+// The Dinucleotide content/skew card sets the style and the baseline of the GC
+// content and GC skew tracks and the GC content colour below its baseline. A request at defaults states
+// none of them; a set value reaches the request, the Source recipe and the drawn figure, and a live edit
+// of another setting (Window) draws what the next Generate draws.
+const GC_SERIES_LEAVES = [
+  'objects.gc_content.style', 'objects.gc_content.baseline', 'objects.gc_content.negative_color',
+  'objects.gc_skew.style', 'objects.gc_skew.baseline'
+];
+const committedOverrides = (page) => page.evaluate(async () => {
+  const { getCommittedCanonicalSession } = await import('./js/services/config.js');
+  return JSON.parse(JSON.stringify(getCommittedCanonicalSession().renderRequest.diagramOptions.configOverrides || {}));
+});
+// The GC content and GC skew tracks of the displayed Result: per track, its paths in drawing order with
+// their paint, and how many of 400 points along each path lie inside the clip of the part below the
+// baseline (the clipped copy's clip; null for a track drawn in one paint).
+const drawnGcSeries = (page) => page.evaluate(() => {
+  const svg = window.__GBDRAW_APP__.svgContainer.querySelector('svg');
+  return Object.fromEntries(['gc_content', 'gc_skew'].map((slot) => {
+    const group = svg.querySelector(`g[data-gbdraw-slot-id="${slot}"]`);
+    if (!group) return [slot, null];
+    const paths = [...group.querySelectorAll(':scope > path')];
+    const clipId = paths.map((path) => path.getAttribute('clip-path')).find(Boolean)?.match(/#([^)]+)/)?.[1];
+    const clip = clipId ? group.querySelector(`clipPath[id="${clipId}"] > path`) : null;
+    const pointsInClip = (path) => {
+      if (!clip) return null;
+      const length = path.getTotalLength();
+      let inside = 0;
+      for (let step = 0; step < 400; step += 1) {
+        const point = path.getPointAtLength((length * step) / 399);
+        if (clip.isPointInFill(new DOMPoint(point.x, point.y))) inside += 1;
+      }
+      return inside;
+    };
+    return [slot, paths.map((path) => ({
+      fill: path.getAttribute('fill'),
+      stroke: path.getAttribute('stroke'),
+      clipped: path.hasAttribute('clip-path'),
+      pointsInClip: pointsInClip(path),
+      d: path.getAttribute('d')
+    }))];
+  }));
+});
+
+const gcSeriesLineCase = async (page, mode) => {
+  test.setTimeout(300000);
+  const genbank = readFileSync(genbankPath, 'utf8');
+  await openApp(page);
+  await showDrawing(page, { kind: mode });
+  await page.evaluate(async ({ genbankText, kind }) => {
+    const file = new File([genbankText], 'HmmtDNA.gbk', { type: 'text/plain', lastModified: 1 });
+    const app = window.__GBDRAW_APP__;
+    if (kind === 'circular') {
+      const bound = (await import('./js/services/drawing/inputs.js')).registerInputFileTree.bind(null, (await import('./js/state.js')).state.inputFiles);
+      app.setCircularInputType('gb');
+      await app.addCircularSourceFiles([bound(file)]);
+      app.form.labels_mode = 'none';
+    } else {
+      app.setLinearInputType('gb');
+      app.setLinearSeqPrimaryFile(0, 'gb', file);
+      Object.assign(app.form, { show_gc: true, show_skew: true, show_labels_linear: 'none' });
+    }
+    await window.Vue.nextTick();
+  }, { genbankText: genbank, kind: mode });
+
+  await generateAndWaitForResult(page);
+  const defaults = await committedOverrides(page);
+  expect(GC_SERIES_LEAVES.filter((leaf) => leaf in defaults), 'a request at defaults states no GC series leaf').toEqual([]);
+  const areaFigure = await drawnGcSeries(page);
+  expect(areaFigure.gc_content[0].fill, 'the default GC content track is an area').not.toBe('none');
+
+  const contentStyle = await reveal(page.locator('select[aria-label="GC Content Style"]'));
+  await contentStyle.selectOption('line');
+  // HmmtDNA's 1 kb windows all hold under 50 % GC (mean 44 %), and its GC skew is below 0 in every window:
+  // a GC content baseline of 44 % and the mean GC skew have each line on both sides of its baseline.
+  await page.locator('select[aria-label="GC Content Baseline"]').selectOption('value');
+  await page.locator('input[aria-label="GC Content Baseline value"]').fill('44');
+  await page.locator('input[aria-label="GC Content Baseline value"]').press('Tab');
+  const negativeColor = page.locator('input[type="color"][aria-label="GC Content Negative Color"]');
+  await expect(negativeColor, 'unset, the field shows the color the track draws').toHaveValue(areaFigure.gc_content[0].fill.toLowerCase());
+  await negativeColor.fill('#ff0000');
+  await page.locator('select[aria-label="GC Skew Style"]').selectOption('line');
+  await page.locator('select[aria-label="GC Skew Baseline"]').selectOption('mean');
+
+  await generateAndWaitForResult(page);
+  const overrides = await committedOverrides(page);
+  expect(Object.fromEntries(GC_SERIES_LEAVES.map((leaf) => [leaf, overrides[leaf]]))).toEqual({
+    'objects.gc_content.style': 'line',
+    'objects.gc_content.baseline': 44,
+    'objects.gc_content.negative_color': '#ff0000',
+    'objects.gc_skew.style': 'line',
+    'objects.gc_skew.baseline': 'mean'
+  });
+  const recipe = await page.evaluate(() => {
+    const args = window.__GBDRAW_APP__.lastRunInfo.sourceRecipe.invocation.args;
+    return Object.fromEntries(['--gc_content_style', '--gc_content_baseline', '--gc_content_negative_color',
+      '--gc_skew_style', '--gc_skew_baseline'].map((flag) => [flag, args[args.indexOf(flag) + 1] ?? null]));
+  });
+  expect(recipe).toEqual({
+    '--gc_content_style': 'line',
+    '--gc_content_baseline': '44',
+    '--gc_content_negative_color': '#ff0000',
+    '--gc_skew_style': 'line',
+    '--gc_skew_baseline': 'mean'
+  });
+
+  const colors = await page.evaluate(() => {
+    const { gc_content: content, skew_high: high, skew_low: low } = window.__GBDRAW_APP__.currentColors;
+    return { content, high, low };
+  });
+  const lineFigure = await drawnGcSeries(page);
+  // Each track: the line in its colour (part of it above the baseline), then a copy clipped to the part
+  // below the baseline in the negative colour (part of it below).
+  for (const [slot, above, below] of [['gc_content', colors.content, '#ff0000'], ['gc_skew', colors.high, colors.low]]) {
+    const [line, low] = lineFigure[slot];
+    expect(lineFigure[slot].length, slot).toBe(2);
+    expect({ fill: line.fill, stroke: line.stroke, clipped: line.clipped }, slot).toEqual({ fill: 'none', stroke: above, clipped: false });
+    expect({ fill: low.fill, stroke: low.stroke, clipped: low.clipped, d: low.d }, slot).toEqual({ fill: 'none', stroke: below, clipped: true, d: line.d });
+    expect(line.pointsInClip, `${slot}: the line rises above its baseline`).toBeLessThan(400);
+    expect(low.pointsInClip, `${slot}: the line falls below its baseline`).toBeGreaterThan(0);
+  }
+
+  // Window is a live setting: the automatic rerender redraws the shown Result from the draft, which
+  // keeps the line, its baseline and its negative colour; Generate then draws the same.
+  const windowSize = page.getByRole('spinbutton', { name: 'Window', exact: true });
+  await windowSize.fill('300');
+  await windowSize.press('Tab');
+  await settleLive(page);
+  const live = await drawnGcSeries(page);
+  expect(live.gc_content[0].d, 'the live edit redrew the GC content track').not.toBe(lineFigure.gc_content[0].d);
+  await generateAndWaitForResult(page);
+  await settleLive(page);
+  expect(await drawnGcSeries(page), 'live preview and Generate draw the same GC tracks').toEqual(live);
+};
+
+test('GC Content Style and GC Skew Style draw a line with a set baseline and negative colour (Circular)', async ({ page }) => {
+  await gcSeriesLineCase(page, 'circular');
+});
+
+test('GC Content Style and GC Skew Style draw a line with a set baseline and negative colour (Linear)', async ({ page }) => {
+  await gcSeriesLineCase(page, 'linear');
 });
 
 // D-03 (ui-copy-diet 2026-11-02): with Custom Track Slots on, the coordinate scale follows the Ticks

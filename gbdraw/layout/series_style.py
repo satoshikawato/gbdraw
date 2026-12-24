@@ -7,7 +7,15 @@ Legend, which reads the paint, import nothing that imports them back.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, get_args
+from typing import TYPE_CHECKING, Literal
+
+from gbdraw.config.models.objects import (
+    DEFAULT_SERIES_BASELINE,
+    DEFAULT_SERIES_STYLE,
+    SERIES_STYLES,
+    SeriesBaseline,
+    SeriesStyle,
+)
 
 if TYPE_CHECKING:
     from gbdraw.config.models.objects import ScalarAxisLabelStyle
@@ -15,20 +23,20 @@ if TYPE_CHECKING:
     from .scalar_axis import ScalarAxisSource
 
 
-# How a numeric series draws its values: the area between its line and its baseline, or the line alone.
-SeriesStyle = Literal["area", "line"]
-SERIES_STYLES: tuple[SeriesStyle, ...] = get_args(SeriesStyle)
-# Where a series' area closes: ``auto`` (0 when the axis holds it, else the axis' lower end), the series' mean, or a
-# value (held within the axis).
-SeriesBaseline = Literal["auto", "mean"] | float
 # A bound of one series' value range: a number, ``auto`` (from its values, whatever the global setting), or None (the
 # global range).
 SeriesBound = float | Literal["auto"] | None
 # The text after the axis numbers of a depth series that names no unit of its own.
 DEPTH_UNIT = "x"
-# How a series draws and the value it is drawn from when it does not say (gbdraw.api.DepthTrackInput's defaults).
-DEFAULT_SERIES_STYLE: SeriesStyle = "area"
-DEFAULT_SERIES_BASELINE: SeriesBaseline = "auto"
+# The stroke of a ``line`` series when its stroke width is 0, which would draw nothing.
+LINE_SERIES_MIN_STROKE_PX = 1.0
+
+
+def series_negative_color(negative_color: str | None, colour: str) -> str | None:
+    """The paint of the part below a series' baseline: its negative colour when that is another colour than the
+    series colour, else none (the series is one paint)."""
+
+    return None if negative_color in (None, colour) else negative_color
 
 
 @dataclass(frozen=True)
@@ -44,6 +52,19 @@ class SeriesPaint:
     fill_opacity: float
     below_fill: str | None
     below_stroke: str | None
+
+    @classmethod
+    def of_style(
+        cls, style: SeriesStyle, colour: str, below: str | None, *, stroke: str, stroke_width: float, fill_opacity: float
+    ) -> SeriesPaint:
+        """A series in ``colour`` drawn as ``style``: an ``area`` filled in it and stroked in ``stroke``, or a
+        ``line`` stroked in it at ``stroke_width`` (1 px when that is 0); the part below the baseline in ``below``
+        (None: in ``colour``). The one paint rule of every series track and of its Legend rows."""
+
+        if style == "line":
+            width = stroke_width if stroke_width > 0 else LINE_SERIES_MIN_STROKE_PX
+            return cls("none", colour, width, fill_opacity, None, below)
+        return cls(colour, stroke, stroke_width, fill_opacity, below, None)
 
     @property
     def writes_stroke_width(self) -> bool:
@@ -109,4 +130,14 @@ class ScalarAxisStyle:
         return self.show_axis and self.show_ticks and self.axis_labels == "numbered"
 
 
-__all__ = ["DEFAULT_SERIES_BASELINE", "DEFAULT_SERIES_STYLE", "SERIES_STYLES", "ScalarAxisStyle", "SeriesBaseline", "SeriesPaint", "SeriesStyle"]
+__all__ = [
+    "DEFAULT_SERIES_BASELINE",
+    "DEFAULT_SERIES_STYLE",
+    "LINE_SERIES_MIN_STROKE_PX",
+    "SERIES_STYLES",
+    "ScalarAxisStyle",
+    "SeriesBaseline",
+    "SeriesPaint",
+    "SeriesStyle",
+    "series_negative_color",
+]
