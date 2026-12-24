@@ -3,7 +3,8 @@
 A record no longer than its GC window has one value in every window, so its deviation track lies flat on its
 baseline and paints nothing (OV-4256). The figure's Legend then leaves out the track's rows and one INFO line says
 so. When another record of the same figure draws the track (One circle, Multi-Record Canvas, a Linear figure), or
-the track paints its baseline with a visible stroke, or it is drawn in percent, the rows stay. The ring keeps its
+the track paints its baseline with a visible stroke, or it is drawn about a set baseline other than its one value, or
+it is drawn in percent, the rows stay. The ring keeps its
 place, so the figure changes only in its Legend.
 """
 
@@ -114,6 +115,30 @@ def test_a_flat_track_with_a_visible_stroke_draws_its_baseline_and_keeps_its_row
         )
     assert _gc_rows(drawing) == ["GC content"]
     assert _left_out_lines(caplog) == [SKEW_OUT]
+
+
+@pytest.mark.parametrize(
+    ("override", "kept", "left_out"),
+    [
+        ({"objects.gc_skew.baseline": 0.5}, ["GC skew (+)", "GC skew (-)"], [CONTENT_OUT]),
+        ({"objects.gc_skew.baseline": "auto"}, [], [CONTENT_OUT, SKEW_OUT]),
+        ({"objects.gc_skew.baseline": "mean"}, [], [CONTENT_OUT, SKEW_OUT]),
+        ({"objects.gc_content.baseline": 90}, ["GC content"], [SKEW_OUT]),
+        ({"objects.gc_content.baseline": "auto"}, [], [CONTENT_OUT, SKEW_OUT]),
+        ({"objects.gc_content.baseline": "mean"}, [], [CONTENT_OUT, SKEW_OUT]),
+    ],
+)
+def test_a_flat_track_drawn_about_a_set_baseline_draws_its_band_and_keeps_its_rows(
+    override: dict[str, object], kept: list[str], left_out: list[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    """A set baseline other than a flat track's one value draws the whole band (its scale is the distance between
+    them), so its rows stay; drawn about its mean (``auto``, ``mean``) the track lies on its baseline and draws
+    nothing."""
+
+    with caplog.at_level(logging.INFO):
+        drawing = _circular(_record("short", SHORT, 1), **override)
+    assert _gc_rows(drawing) == kept
+    assert _left_out_lines(caplog) == left_out
 
 
 def test_gc_content_in_percent_draws_its_band_and_keeps_its_row() -> None:

@@ -228,7 +228,7 @@ def circular_series_line(samples: SeriesSamples, place: CircularTrackPlace) -> C
         if place.record_len <= 0:
             return None
         norm_radius: float = circular_series_baseline_radius(samples, place)
-        diff = (samples.values - scale.mean).fillna(0.0)
+        diff = (samples.values - scale.centre).fillna(0.0)
         if scale.max_diff == 0:
             radii = np.full(len(samples.values), norm_radius)
         else:

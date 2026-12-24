@@ -7,6 +7,7 @@
 /** @import { CanonicalProteinComparisonSettings } from '../contracts/request.generated.js' */
 /** @import { CanonicalFeatureDensityTrack, CanonicalLinearLayout, CanonicalLinearRenderRequest, CanonicalSimilarityAlignmentPlan } from '../contracts/request.generated.js' */
 /** @import { FieldLeaf, FieldReading } from '../utils/field-reading.js' */
+/** @import { SeriesBaseline, SeriesStyle } from './config-field-readers.js' */
 /** @import { LinearWrapFormValue } from './linear-wrap-form.js' */
 /** @import { FigureLengthFormValue } from './figure-size-form.js' */
 import { adoptCurrentSessionResources, createSessionResourceFileView, readSessionResourceBytes } from './session-resource-backing.js';
@@ -29,7 +30,7 @@ import { isRecordDrawKey, sameSelectedRecord } from './record-draw-selection.js'
 /** @import { CanonicalRecord } from '../contracts/request.generated.js' */
 import { canonicalFeaturePlacements } from './feature-placement.js';
 import { validateScopedFeaturePlacements } from './feature-edit-migration.js';
-import { FRESH_PROTEIN_COMPARISON_DEFAULTS, ORTHOGROUP_INFERENCE_VERSION, SCALAR_AXIS_LABELS, SESSION_PNG_DPI_CHOICES } from '../contracts/schema.generated.js';
+import { DEFAULT_SERIES_BASELINE, FRESH_PROTEIN_COMPARISON_DEFAULTS, ORTHOGROUP_INFERENCE_VERSION, SCALAR_AXIS_LABELS, SERIES_STYLES, SESSION_PNG_DPI_CHOICES } from '../contracts/schema.generated.js';
 import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.generated.js';
 import { ONE_CIRCLE_ADV_DEFAULTS } from './one-circle-layout.js';
 /** @import { ObjectShape } from '../utils/contract-shape.js' */
@@ -132,7 +133,12 @@ export const createDefaultAdv = (mode = 'circular') => ({
   feature_density_tracks: /** @type {CanonicalFeatureDensityTrack[]} */ ([]), linear_track_slots_enabled: false, linear_track_slots_schema_version: LINEAR_TRACK_SLOT_SCHEMA_VERSION,
   linear_track_slots_axis_index: null, linear_track_slots: createDefaultLinearTrackSlots(), gc_content_mode: 'deviation', gc_content_min_percent: 0,
   gc_content_max_percent: 100, gc_content_show_axis: true, gc_content_show_ticks: true, gc_content_axis_labels: SCALAR_AXIS_LABELS.default, gc_content_tick_interval: 20, gc_content_small_tick_interval: null,
-  gc_content_tick_font_size: null, comparison_height: null, pairwise_match_style: mode === 'linear' ? 'curve' : 'ribbon', ...comparisonStateForMode(mode), identity_scale: null, scale_interval: null,
+  gc_content_tick_font_size: null,
+  // How the GC content and GC skew tracks draw: Python's style and baseline; no negative colour is
+  // the track colour. A request states each only when it differs (services/session-request.js).
+  gc_content_style: /** @type {SeriesStyle} */ (SERIES_STYLES.default), gc_content_negative_color: /** @type {string | null} */ (null),
+  gc_content_baseline: /** @type {SeriesBaseline} */ (DEFAULT_SERIES_BASELINE), gc_skew_style: /** @type {SeriesStyle} */ (SERIES_STYLES.default),
+  gc_skew_baseline: /** @type {SeriesBaseline} */ (DEFAULT_SERIES_BASELINE), comparison_height: null, pairwise_match_style: mode === 'linear' ? 'curve' : 'ribbon', ...comparisonStateForMode(mode), identity_scale: null, scale_interval: null,
   scale_font_size: null, ruler_label_font_size: null, scale_stroke_width: null, scale_stroke_color: null, ruler_label_color: null, circular_grouping_intent: 'auto',
   multi_record_size_mode: 'auto', multi_record_min_radius_ratio: 0.55, multi_record_column_gap_ratio: 0.10, multi_record_row_gap_ratio: 0.05,
   multi_record_positions: [], ...ONE_CIRCLE_ADV_DEFAULTS, tick_label_font_size: null, plot_title_font_size: null, keep_full_definition_with_plot_title: false, show_definition: true,

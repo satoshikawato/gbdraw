@@ -141,6 +141,14 @@ A Session 51 drawing also stores how its depth and GC Percent axes are labelled
 request's `configOverrides` state the leaves `objects.depth.axis_labels` and `objects.gc_content.axis_labels`. A
 Session, request, or stored config without them was written before the setting existed and drew a number on each
 large tick, so it loads and replays with **Numbered Ticks** on.
+A Session 51 drawing also stores how its GC content and GC skew tracks are drawn
+(`config.adv.gc_content_style`, `gc_content_baseline`, `gc_content_negative_color`, `gc_skew_style`, and
+`gc_skew_baseline`; Web: **GC Content Style**, **GC Content Baseline**, **GC Content Negative Color**, **GC Skew
+Style**, and **GC Skew Baseline**). Its request's `configOverrides` state the leaves `objects.gc_content.style`,
+`objects.gc_content.baseline`, `objects.gc_content.negative_color`, `objects.gc_skew.style`, and
+`objects.gc_skew.baseline` only when they differ from the defaults, so a request at the defaults is written as before.
+A Session, request, or stored config without them reads as the defaults (**Area**, an **Auto** baseline, the track color)
+and draws as before, except that a GC content percent axis whose minimum is below 0 now closes its area at 0 % instead of at the axis bottom. The Session and request versions do not change.
 
 Session 49 stores the Circular **Show Definition** setting in each Circular
 slice (`modes.circular.config.adv.show_definition`). Off is saved in the

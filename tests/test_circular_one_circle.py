@@ -780,9 +780,13 @@ def _skewed_record(record_id: str, length: int, motifs: tuple[str, ...]) -> SeqR
 
 
 def _series_radii(group: ET.Element) -> tuple[float, list[float]]:
-    """A deviation series group's baseline radius (its arcs') and the radius of every point its area path draws."""
+    """A series group's baseline radius (its area's arcs) and the radius of every point its area path draws: the
+    filled path that no clip path cuts (a deviation series' low colour is clipped, a percent band frame unfilled)."""
 
-    (path,) = [item for item in group if item.tag.endswith("path") and item.get("clip-path") is None]
+    (path,) = [
+        item for item in group
+        if item.tag.endswith("path") and item.get("clip-path") is None and item.get("fill") != "none"
+    ]
     baselines: set[float] = set()
     radii: list[float] = []
     for command, arguments in re.findall(r"([MLAz])([^MLAz]*)", path.get("d", "")):
@@ -847,3 +851,73 @@ def test_one_circle_draws_every_record_from_one_deviation_baseline_and_scale(ren
         inner, outer = _series_ink_extent(track_ink, calls, record_id, renderer)
         below, above = min(radii) - inner, outer - max(radii)
         assert below == pytest.approx(above, abs=0.01) and below > -0.01, (record_id, inner, outer)
+
+
+def _skewed_circle(monkeypatch, overrides: dict[str, object]) -> tuple[str, list]:
+    """The one-circle SVG of the two skewed records of the deviation tests drawn with ``overrides``, and each
+    record's ``skew_df`` frame at the window and step the circle reads."""
+
+    import gbdraw.api.diagram as diagram_module
+    from gbdraw.analysis.skew import skew_df
+
+    windows: list[tuple[int, int]] = []
+    drawing = diagram_module._one_circle_drawing
+
+    def capture(inputs, dinucleotide, window, step, *rest):
+        windows.append((window, step))
+        return drawing(inputs, dinucleotide, window, step, *rest)
+
+    monkeypatch.setattr(diagram_module, "_one_circle_drawing", capture)
+    records = [
+        _skewed_record("alpha", 120_000, ("GGGGCCATAT", "GGGGGCCATA", "GGGGCCCATA")),
+        _skewed_record("beta", 80_000, ("CATATATATA", "CCGATATATA", "CCCGATATAT")),
+    ]
+    svg = build_circular_multi_diagram(
+        records,
+        options=CircularDiagramOptions(config_overrides={"canvas.show_skew": True, **overrides}),
+        layout=CircularMultiRecordOptions(record_layout="one_circle"),
+    ).tostring()
+    ((window, step),) = set(windows)
+    return svg, [skew_df(record, window, step, "GC", circular=False) for record in records]
+
+
+@pytest.mark.parametrize(
+    ("renderer", "column", "baseline"), [("dinucleotide_skew", "GC skew", 0.0), ("dinucleotide_content", "GC content", 0.5)]
+)
+def test_one_circle_draws_every_record_about_a_set_baseline_on_one_scale(
+    renderer: str, column: str, baseline: float, monkeypatch
+) -> None:
+    # D-99: a set baseline (skew 0, content 50 %) is common to the circle, and so is the scale: alpha's windows lie
+    # wholly above it and beta's wholly below, and each record's farthest window lies as far from the baseline,
+    # against the other's, as its value does. With each record's own scale both would reach the band's edge.
+    svg, frames = _skewed_circle(
+        monkeypatch,
+        {"objects.gc_content.mode": "deviation", "objects.gc_skew.baseline": 0, "objects.gc_content.baseline": 50},
+    )
+    alpha, beta = _slot_groups(svg, renderer)
+    (alpha_base, alpha_radii), (beta_base, beta_radii) = _series_radii(alpha), _series_radii(beta)
+    assert alpha_base == pytest.approx(beta_base)
+    tolerance = 1e-3
+    assert min(alpha_radii) >= alpha_base - tolerance and max(beta_radii) <= beta_base + tolerance
+    farthest = [float((frame[column] - baseline).abs().max()) for frame in frames]
+    drawn = [max(alpha_radii) - alpha_base, beta_base - min(beta_radii)]
+    assert farthest[0] < farthest[1]
+    assert drawn[0] / drawn[1] == pytest.approx(farthest[0] / farthest[1], abs=1e-3)
+
+
+def test_one_circle_closes_every_gc_content_percent_area_on_the_mean_of_all_drawn_windows(monkeypatch) -> None:
+    # D-99: in percent mode the baseline ``mean`` is the mean of the windows of every record on the circle, so alpha
+    # (content 0.6 to 0.7) and beta (0.1 to 0.4) close on one radius, where that mean lies between the lowest and
+    # the highest window drawn; each record's own mean put each area's foot at its own height.
+    import pandas as pd
+
+    svg, frames = _skewed_circle(
+        monkeypatch, {"objects.gc_content.mode": "percent", "objects.gc_content.baseline": "mean"}
+    )
+    alpha, beta = _slot_groups(svg, "dinucleotide_content")
+    (alpha_base, alpha_radii), (beta_base, beta_radii) = _series_radii(alpha), _series_radii(beta)
+    content = pd.concat([frame["GC content"] for frame in frames], ignore_index=True)
+    lowest, highest = min(beta_radii), max(alpha_radii)
+    expected = lowest + (content.mean() - content.min()) / (content.max() - content.min()) * (highest - lowest)
+    assert alpha_base == pytest.approx(beta_base)
+    assert alpha_base == pytest.approx(expected, abs=0.01)

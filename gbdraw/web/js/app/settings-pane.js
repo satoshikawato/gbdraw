@@ -26,6 +26,9 @@ const { computed, nextTick, onMounted, onUnmounted, ref, watch } = window.Vue;
 // it in a narrow window); its height is its content's, read once it is shown.
 const POPUP_WIDTH = 320;
 const POPUP_EXPECTED_HEIGHT = 360;
+// The popup edits what was clicked, so it keeps that in view: below or above it
+// the popup scrolls in any room that shows its heading and a row of fields (OV-4454).
+const POPUP_MIN_HEIGHT = 120;
 
 /**
  * What the pane shows now. In the phone layout it is the stacked settings
@@ -233,12 +236,13 @@ export const createSettingsPaneController = ({ state }) => {
       void revealSettingsSection(entry);
       return true;
     }
-    // Clear of the clicked item when the popup fits beside, below, or above it; a placement
-    // that lies over the item (a ring fills the Result) gives way to one beside the point.
+    // Clear of the clicked item when the popup fits beside it, or its least height fits below or
+    // above it; a placement that lies over the item (a ring fills the Result) gives way to one
+    // beside the point.
     /** @param {number} width @param {number} height */
     const place = (width, height) => {
       /** @param {PopupAnchor} point */
-      const near = (point) => placePopupNearPoint({ point, width, height, bounds });
+      const near = (point) => placePopupNearPoint({ point, width, height, bounds, minHeight: POPUP_MIN_HEIGHT });
       const placed = near(anchor);
       const over = anchor.avoid && placed.x < anchor.avoid.right && placed.x + width > anchor.avoid.left
         && placed.y < anchor.avoid.bottom && placed.y + Math.min(height, placed.maxHeight) > anchor.avoid.top;
