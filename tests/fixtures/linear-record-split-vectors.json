@@ -1,0 +1,806 @@
+{
+  "description": "How a Linear drawing's cards, as a Session 27-30 stores them (files.linearSeqs; file references by name), become the record inputs the drawing draws (OV-4710, D-281 (a)). Empty cards are left out first when there are two or more cards. A card whose file holds two or more records and no chosen record (region_record_id) becomes one input per record, in its file's order and in the card's row; each keeps the card's File-level values (losat_gencode; the card's definition and record_subtitle become the file's definition and subtitle). For origin \"load\" (a loaded or edited card split at Generate) every record takes the card's region_reverse and the first record takes the card's crop (region_start, region_end) and windows. For origin \"upload\" (the file was just uploaded into a card that held no file) the records keep File-level values only (IN-04). A card with a chosen record or one record is one input with its own values. Fields of expect: card = 0-based index into cards; record = the record's 1-based number within its file; row = 1-based row; regionStart/regionEnd null without a crop; windows as the card stores them. fileRecords maps a card's primary file (gb, or gff for a GFF3 card) to its record IDs in order. The Web test (tests/web/linear-record-split-vectors.test.mjs) runs every case through splitLinearCardRecords; the Python replay test runs only the \"load\" cases.",
+  "cases": [
+    {
+      "id": "plain-split-card-and-single-record-card",
+      "origin": "load",
+      "inputType": "gb",
+      "cards": [
+        {
+          "uid": "linear-seq-a",
+          "gb": "two.gb",
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "Pair",
+          "record_subtitle": "strain A",
+          "region_record_id": "",
+          "region_start": null,
+          "region_end": null,
+          "region_reverse": false
+        },
+        {
+          "uid": "linear-seq-b",
+          "gb": "one.gb",
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": null,
+          "region_end": null,
+          "region_reverse": false
+        }
+      ],
+      "fileRecords": {
+        "two.gb": [
+          "TESTA",
+          "TESTB"
+        ],
+        "one.gb": [
+          "TESTC"
+        ]
+      },
+      "expect": [
+        {
+          "card": 0,
+          "record": 1,
+          "row": 1,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "Pair",
+          "fileSubtitle": "strain A"
+        },
+        {
+          "card": 0,
+          "record": 2,
+          "row": 1,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "Pair",
+          "fileSubtitle": "strain A"
+        },
+        {
+          "card": 1,
+          "record": 1,
+          "row": 2,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        }
+      ]
+    },
+    {
+      "id": "split-card-reverse",
+      "origin": "load",
+      "inputType": "gb",
+      "cards": [
+        {
+          "uid": "linear-seq-a",
+          "gb": "two.gb",
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": null,
+          "region_end": null,
+          "region_reverse": true
+        },
+        {
+          "uid": "linear-seq-b",
+          "gb": "one.gb",
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": null,
+          "region_end": null,
+          "region_reverse": false
+        }
+      ],
+      "fileRecords": {
+        "two.gb": [
+          "TESTA",
+          "TESTB"
+        ],
+        "one.gb": [
+          "TESTC"
+        ]
+      },
+      "expect": [
+        {
+          "card": 0,
+          "record": 1,
+          "row": 1,
+          "reverse": true,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        },
+        {
+          "card": 0,
+          "record": 2,
+          "row": 1,
+          "reverse": true,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        },
+        {
+          "card": 1,
+          "record": 1,
+          "row": 2,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        }
+      ]
+    },
+    {
+      "id": "split-card-crop-reverse",
+      "origin": "load",
+      "inputType": "gb",
+      "cards": [
+        {
+          "uid": "linear-seq-a",
+          "gb": "two.gb",
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": 100,
+          "region_end": 1200,
+          "region_reverse": true
+        },
+        {
+          "uid": "linear-seq-b",
+          "gb": "one.gb",
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": null,
+          "region_end": null,
+          "region_reverse": true
+        }
+      ],
+      "fileRecords": {
+        "two.gb": [
+          "TESTA",
+          "TESTB"
+        ],
+        "one.gb": [
+          "TESTC"
+        ]
+      },
+      "expect": [
+        {
+          "card": 0,
+          "record": 1,
+          "row": 1,
+          "reverse": true,
+          "regionStart": 100,
+          "regionEnd": 1200,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        },
+        {
+          "card": 0,
+          "record": 2,
+          "row": 1,
+          "reverse": true,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        },
+        {
+          "card": 1,
+          "record": 1,
+          "row": 2,
+          "reverse": true,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        }
+      ]
+    },
+    {
+      "id": "split-card-windows",
+      "origin": "load",
+      "inputType": "gb",
+      "cards": [
+        {
+          "uid": "linear-seq-a",
+          "gb": "two.gb",
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": null,
+          "region_end": null,
+          "region_reverse": false,
+          "windows": [
+            {
+              "start": 1,
+              "end": 800,
+              "reverseComplement": false
+            },
+            {
+              "start": 1000,
+              "end": 2000,
+              "reverseComplement": true
+            }
+          ]
+        },
+        {
+          "uid": "linear-seq-b",
+          "gb": "one.gb",
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": null,
+          "region_end": null,
+          "region_reverse": false
+        }
+      ],
+      "fileRecords": {
+        "two.gb": [
+          "TESTA",
+          "TESTB"
+        ],
+        "one.gb": [
+          "TESTC"
+        ]
+      },
+      "expect": [
+        {
+          "card": 0,
+          "record": 1,
+          "row": 1,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [
+            {
+              "start": 1,
+              "end": 800,
+              "reverseComplement": false
+            },
+            {
+              "start": 1000,
+              "end": 2000,
+              "reverseComplement": true
+            }
+          ],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        },
+        {
+          "card": 0,
+          "record": 2,
+          "row": 1,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        },
+        {
+          "card": 1,
+          "record": 1,
+          "row": 2,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        }
+      ]
+    },
+    {
+      "id": "chosen-record-crop",
+      "origin": "load",
+      "inputType": "gb",
+      "cards": [
+        {
+          "uid": "linear-seq-a",
+          "gb": "two.gb",
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "TESTB",
+          "region_start": 10,
+          "region_end": 500,
+          "region_reverse": false
+        },
+        {
+          "uid": "linear-seq-b",
+          "gb": "one.gb",
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": null,
+          "region_end": null,
+          "region_reverse": false
+        }
+      ],
+      "fileRecords": {
+        "two.gb": [
+          "TESTA",
+          "TESTB"
+        ],
+        "one.gb": [
+          "TESTC"
+        ]
+      },
+      "expect": [
+        {
+          "card": 0,
+          "record": 2,
+          "row": 1,
+          "reverse": false,
+          "regionStart": 10,
+          "regionEnd": 500,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        },
+        {
+          "card": 1,
+          "record": 1,
+          "row": 2,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        }
+      ]
+    },
+    {
+      "id": "empty-card-between",
+      "origin": "load",
+      "inputType": "gb",
+      "cards": [
+        {
+          "uid": "linear-seq-a",
+          "gb": "one.gb",
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": null,
+          "region_end": null,
+          "region_reverse": false
+        },
+        {
+          "uid": "linear-seq-e",
+          "gb": null,
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": null,
+          "region_end": null,
+          "region_reverse": false
+        },
+        {
+          "uid": "linear-seq-b",
+          "gb": "two.gb",
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": null,
+          "region_end": null,
+          "region_reverse": true
+        }
+      ],
+      "fileRecords": {
+        "two.gb": [
+          "TESTA",
+          "TESTB"
+        ],
+        "one.gb": [
+          "TESTC"
+        ]
+      },
+      "expect": [
+        {
+          "card": 0,
+          "record": 1,
+          "row": 1,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        },
+        {
+          "card": 2,
+          "record": 1,
+          "row": 2,
+          "reverse": true,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        },
+        {
+          "card": 2,
+          "record": 2,
+          "row": 2,
+          "reverse": true,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        }
+      ]
+    },
+    {
+      "id": "gff-card-two-records",
+      "origin": "load",
+      "inputType": "gff",
+      "cards": [
+        {
+          "uid": "linear-seq-a",
+          "gb": null,
+          "gff": "pair.gff",
+          "fasta": "pair.fasta",
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": 5,
+          "region_end": 900,
+          "region_reverse": false
+        },
+        {
+          "uid": "linear-seq-b",
+          "gb": null,
+          "gff": "one.gff",
+          "fasta": "one.fasta",
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": null,
+          "region_end": null,
+          "region_reverse": false
+        }
+      ],
+      "fileRecords": {
+        "pair.gff": [
+          "CONTIG1",
+          "CONTIG2"
+        ],
+        "one.gff": [
+          "CONTIG3"
+        ]
+      },
+      "expect": [
+        {
+          "card": 0,
+          "record": 1,
+          "row": 1,
+          "reverse": false,
+          "regionStart": 5,
+          "regionEnd": 900,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        },
+        {
+          "card": 0,
+          "record": 2,
+          "row": 1,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        },
+        {
+          "card": 1,
+          "record": 1,
+          "row": 2,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        }
+      ]
+    },
+    {
+      "id": "split-card-gencode",
+      "origin": "load",
+      "inputType": "gb",
+      "cards": [
+        {
+          "uid": "linear-seq-a",
+          "gb": "two.gb",
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 11,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": null,
+          "region_end": null,
+          "region_reverse": false
+        },
+        {
+          "uid": "linear-seq-b",
+          "gb": "one.gb",
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 4,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": null,
+          "region_end": null,
+          "region_reverse": false
+        }
+      ],
+      "fileRecords": {
+        "two.gb": [
+          "TESTA",
+          "TESTB"
+        ],
+        "one.gb": [
+          "TESTC"
+        ]
+      },
+      "expect": [
+        {
+          "card": 0,
+          "record": 1,
+          "row": 1,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 11,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        },
+        {
+          "card": 0,
+          "record": 2,
+          "row": 1,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 11,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        },
+        {
+          "card": 1,
+          "record": 1,
+          "row": 2,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 4,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        }
+      ]
+    },
+    {
+      "id": "upload-crop-reverse",
+      "origin": "upload",
+      "inputType": "gb",
+      "cards": [
+        {
+          "uid": "linear-seq-a",
+          "gb": "two.gb",
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": 100,
+          "region_end": 1200,
+          "region_reverse": true
+        },
+        {
+          "uid": "linear-seq-b",
+          "gb": "one.gb",
+          "gff": null,
+          "fasta": null,
+          "depth": null,
+          "blast": null,
+          "losat_gencode": 1,
+          "losat_filename": "",
+          "definition": "",
+          "record_subtitle": "",
+          "region_record_id": "",
+          "region_start": null,
+          "region_end": null,
+          "region_reverse": false
+        }
+      ],
+      "fileRecords": {
+        "two.gb": [
+          "TESTA",
+          "TESTB"
+        ],
+        "one.gb": [
+          "TESTC"
+        ]
+      },
+      "expect": [
+        {
+          "card": 0,
+          "record": 1,
+          "row": 1,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        },
+        {
+          "card": 0,
+          "record": 2,
+          "row": 1,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        },
+        {
+          "card": 1,
+          "record": 1,
+          "row": 2,
+          "reverse": false,
+          "regionStart": null,
+          "regionEnd": null,
+          "windows": [],
+          "losatGencode": 1,
+          "fileDefinition": "",
+          "fileSubtitle": ""
+        }
+      ]
+    }
+  ]
+}
