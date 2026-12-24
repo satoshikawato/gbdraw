@@ -328,51 +328,78 @@ const diagramProgressMessage = ({ stage = '', step, total, label } = {}) => {
     : tm(message);
 };
 /**
- * The entry waits of Generate (`untilEditLanded`) that Cancel ends (D-79). While Generate waits there it has sent
- * nothing to the diagram Worker: the Worker work in flight is the edit's own rule evaluation, which Cancel leaves
- * running, so the edit lands as its own History step. `cancel` ends every open wait and tells whether one was open;
- * the caller then stops no Worker work.
- * @typedef {{ until: (landed: Promise<void>) => Promise<void>, cancel: () => boolean }} GenerateEntryWait
+ * Generate's entry (D-79, OV-4652): its steps from setting `processing` until it starts Worker work of its own. In
+ * them Generate sends nothing to the diagram Worker; it waits for the work of others: a label rerender running, the
+ * input reads still applying (`settlePendingInputs`) and an edit still applying (`untilEditLanded`). The Worker work in
+ * flight then is theirs (an edit's rule evaluation, a ring row's read, a rerender's render), so a Cancel while any
+ * entry is open stops no Worker work: `cancel` ends the entry's waits (`until`) at once and tells whether one was open.
+ * A Generate leaves its entry before it starts its own work, and in its `finally`.
+ * @typedef {{ until: (work: Promise<unknown>) => Promise<void>, leave: () => void }} GenerateEntry
+ * @typedef {{ enter: () => GenerateEntry, cancel: () => boolean }} GenerateEntryWait
  * @returns {GenerateEntryWait}
  */
 const createGenerateEntryWait = () => {
-  /** @type {Set<() => void>} */
+  /** @type {Set<() => void>} The end of each open entry's waits. */
   const open = new Set();
   return {
-    until: async (landed) => {
+    enter: () => {
       let end = () => {};
       const ended = new Promise((resolve) => { end = () => resolve(undefined); });
       open.add(end);
-      try {
-        await Promise.race([landed, ended]);
-      } finally {
-        open.delete(end);
-      }
+      return {
+        until: async (work) => { await Promise.race([work, ended]); },
+        leave: () => { open.delete(end); }
+      };
     },
     cancel: () => {
-      const waiting = open.size > 0;
+      const entered = open.size > 0;
       open.forEach((end) => end());
-      return waiting;
+      return entered;
     }
   };
 };
 /**
+ * The first waits of Generate's entry: Vue's update and a paint of the busy overlay, then a label rerender still
+ * running after them (Cancel ends that wait, `entry`). Tells whether a rerender ran, which may have committed a Result.
+ * @param {{ entry: GenerateEntry, nextTick: () => Promise<unknown>, waitForAfterPaint: () => Promise<unknown>,
+ *   runningRerender: () => Promise<unknown> | null }} ports
+ * @returns {Promise<boolean>}
+ */
+const awaitGenerateTurn = async ({ entry, nextTick, waitForAfterPaint, runningRerender }) => {
+  await nextTick();
+  await waitForAfterPaint();
+  const rerender = runningRerender();
+  if (rerender) await entry.until(rerender);
+  return rerender !== null;
+};
+/**
+ * The last waits of Generate's entry: the input reads still applying, then an edit still applying (D-72). Cancel ends
+ * either wait (`entry`); Generate then leaves its entry, before any Worker work of its own.
+ * @param {{ entry: GenerateEntry, settlePendingInputs: () => Promise<void> } & Omit<Parameters<typeof untilEditLanded>[0], 'entry'>} ports
+ * @returns {Promise<void>}
+ */
+const settleGenerateEntry = async ({ entry, settlePendingInputs, ...editWait }) => {
+  await entry.until(settlePendingInputs());
+  if (editWait.editApplying.value) await untilEditLanded({ ...editWait, entry });
+  entry.leave();
+};
+/**
  * D-72: Generate lets an edit still applying land before it begins its History step. Its busy overlay says what it
  * waits for meanwhile and shows its own status again once the edit landed, unless Cancel changed it. Called only while
- * an edit applies, so a Generate with none takes no extra turn. Cancel ends the wait (`entryWait`, D-79).
+ * an edit applies, so a Generate with none takes no extra turn. Cancel ends the wait (`entry`, D-79).
  * @param {{
  *   editApplying: { readonly value: boolean },
  *   watch: import('./feature-editor/label-actions.js').FeatureLabelActionsOptions['watch'],
  *   processingStatus: { value: string },
- *   entryWait: GenerateEntryWait
+ *   entry: GenerateEntry
  * }} ports
  * @returns {Promise<void>}
  */
-const untilEditLanded = async ({ editApplying, watch, processingStatus, entryWait }) => {
+const untilEditLanded = async ({ editApplying, watch, processingStatus, entry }) => {
   const status = processingStatus.value;
   const waiting = t('Applying an edit…');
   processingStatus.value = waiting;
-  await entryWait.until(untilIdle(watch, editApplying));
+  await entry.until(untilIdle(watch, editApplying));
   if (processingStatus.value === waiting) processingStatus.value = status;
 };
 /**
@@ -6046,13 +6073,11 @@ export const createRunAnalysis = ({
     generationCancelRequested.value = false;
     recordSessionLifecycleEvent('generate.processing-published');
     const releaseReads = holdReadBytes(); // Record counts, LOSAT and staging share one read of each input File.
+    const entry = entryWait.enter();
     try {
       const decorationContinuity = captureDecorationContinuity(getCommittedCanonicalSession?.(), projectCompositionRecordIdentity, drawing);
-      await nextTick();
-      await waitForAfterPaint();
       // A rerender this run waited for may commit a Result; a failure keeps that one.
-      if (activeReflowRun) {
-        await activeReflowRun;
+      if (await awaitGenerateTurn({ entry, nextTick, waitForAfterPaint, runningRerender: () => activeReflowRun })) {
         initialResults = results.value;
       }
       if (!isCurrentOperation()) return { status: 'stale' };
@@ -6075,8 +6100,7 @@ export const createRunAnalysis = ({
           isCurrent: isCurrentAlert, isCurrentOperation, recovery: results.value.length ? 'preserved' : 'no-result' });
         return outcome;
       }
-      await settlePendingInputs();
-      if (editApplying.value) await untilEditLanded({ editApplying, watch, processingStatus, entryWait });
+      await settleGenerateEntry({ entry, settlePendingInputs, editApplying, watch, processingStatus });
       if (!isCurrentOperation()) return { status: 'stale' };
       if (cancelBeforeRender()) return outcome;
       if (prepareGenerate) {
@@ -6155,6 +6179,7 @@ export const createRunAnalysis = ({
       return outcome;
     } finally {
       releaseReads();
+      entry.leave();
       if (isCurrentOperation()) {
         if (outcome?.status !== 'canceled') processingStatus.value = '';
         generationCancelRequested.value = false;
@@ -6517,7 +6542,7 @@ export const createRunAnalysis = ({
     if (processing.value) {
       processingStatus.value = t('Canceling generation...');
     }
-    // A run in its entry wait owns no Worker work yet (D-79).
+    // A run in its entry owns no Worker work yet (D-79, OV-4652).
     return entryWait.cancel() || cancelDiagramGeneration();
   };
 

@@ -101,6 +101,8 @@ const { EXPECTED_WEB_RUNTIME_CAPABILITIES } = await import(
 
 const workerResponses = [];
 const workerHelperResponses = [];
+/** While set, a new Worker answers its `init` only once this promise settles (a cold Worker still booting). */
+let workerInitHeld = null;
 /** The last `planLinearUnits` reply, Python's. @type {{ units: { recordKey: string }[] } | null} */
 let lastLinearUnitPlan = null;
 const workerMessages = [];
@@ -202,12 +204,14 @@ class AuditSimplePathWorker {
   postMessage(message) {
     workerMessages.push(structuredClone(message));
     if (message.type === 'init') {
-      queueMicrotask(() => this.emit('message', {
+      const reply = () => queueMicrotask(() => this.emit('message', {
         type: 'init',
         id: message.id,
         ok: true,
         capabilities: structuredClone(EXPECTED_WEB_RUNTIME_CAPABILITIES)
       }));
+      if (workerInitHeld) workerInitHeld.then(reply);
+      else reply();
       return;
     }
     if (message.type === 'run') {
@@ -294,7 +298,7 @@ const { createInputFileStore } = await import(
   '../../gbdraw/web/js/services/history-files.js'
 );
 const { createHistoryManager } = await import('../../gbdraw/web/js/services/history.js');
-const { DIAGRAM_HELPER_OPERATIONS, runDiagramHelperOperation } = await import(
+const { DIAGRAM_HELPER_OPERATIONS, runDiagramHelperOperation, disposeDiagramGenerationWorker } = await import(
   '../../gbdraw/web/js/services/diagram-generation.js'
 );
 const { createHistorySnapshotService } = await import(
@@ -3899,7 +3903,8 @@ test('Linear mode none ignores dormant comparison state while active depth and a
     recordKey: uid, reverseComplement: Boolean(region_reverse)
   }));
   const canceledRun = runner.runAnalysis(comparisonPlanSnapshot);
-  for (let turn = 0; turn < 4 && typeof releaseRecordCatalog !== 'function'; turn += 1) {
+  // The microtasks until Generate asks for the record catalog: those of its entry (its waits, which Cancel can end).
+  for (let turn = 0; turn < 16 && typeof releaseRecordCatalog !== 'function'; turn += 1) {
     await Promise.resolve();
   }
   await runner.cancelRunAnalysis();
@@ -4829,7 +4834,7 @@ test('a Generate whose rule preparation an earlier edit lands during prepares ag
 
 // The OV-4604 cases' harness: the real History manager, a Vue-like watch the test drives turn by turn (`turn`), and a
 // Generate whose render is held until the test lets it finish (`finishRender`), so its step lands after the edit's.
-const editLandingGenerate = async () => {
+const editLandingGenerate = async ({ settlePendingInputs = async () => {} } = {}) => {
   const intent = { rowName: 'other rRNAs' };
   const generated = (id) => ({ id, identity: { fingerprint: id.repeat(64).slice(0, 64), compactSignature: id },
     retainedBytes: 1, fileIds: new Set() });
@@ -4866,6 +4871,7 @@ const editLandingGenerate = async () => {
     writeSessionDocumentFile,
     resetPreviewViewport: () => {},
     watch,
+    settlePendingInputs,
     editApplying: { get value() { return history.mutationPending(); } },
     // The render itself is not this case: Generate's step replaces the artifact once the render is let finish.
     runGeneratedArtifactReplacement: (label, _execute, options) => history.runUndoableArtifactReplacement(label, async () => {
@@ -5017,6 +5023,56 @@ test('Cancel while Generate waits for an edit still applying cancels Generate on
   assert.equal(intent.rowName, 'Ribosomal RNA');
   assert.deepEqual(history.stackEntries('undo').map((entry) => entry.label), ['Rename legend item']);
 });
+
+// OV-4652 (D-79): Generate owns no Worker work before it leaves its entry: the input reads it waits for
+// (`settlePendingInputs`: ring row names, auxiliary file imports) and an edit still applying are the user's. A Cancel
+// while Generate waits for its inputs, before its wait for the edit, ends Generate only: the edit's rule evaluation (a
+// real diagram Worker helper request, held) is neither rejected nor its Worker terminated, also while that Worker
+// still boots (its `init` held), so the edit lands as its own History step.
+for (const worker of ['warm', 'booting']) {
+  test(`Cancel while Generate waits for its input reads leaves an edit's Worker work running (${worker} Worker, OV-4652)`, async () => {
+    let releaseInputs = () => {};
+    const inputs = new Promise((resolve) => { releaseInputs = () => resolve(undefined); });
+    const { intent, history, turn, runner } = await editLandingGenerate({ settlePendingInputs: () => inputs });
+    let releaseInit = () => {};
+    if (worker === 'booting') {
+      disposeDiagramGenerationWorker();
+      workerInitHeld = new Promise((resolve) => { releaseInit = () => resolve(undefined); });
+    }
+    let releaseMatches = () => {};
+    workerHelperResponses.push(new Promise((resolve) => {
+      releaseMatches = () => resolve({ ok: true, result: { records: [] } });
+    }));
+    try {
+      const rename = history.runUndoable('Rename legend item', async () => {
+        await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES, {});
+        intent.rowName = 'Ribosomal RNA';
+      });
+      const renamed = rename.then(() => 'landed', (error) => `rejected: ${error?.name || error}`);
+      await turn();
+      const run = runner.runAnalysis();
+      await turn();
+      assert.equal(state.processing.value, true);
+      assert.equal(state.processingStatus.value, 'Preparing input files...', 'Generate waits for its input reads');
+      runner.cancelRunAnalysis();
+      await turn();
+      releaseInit();
+      await turn();
+      releaseMatches();
+      assert.equal(await renamed, 'landed', 'the edit\'s Worker request was neither rejected nor its Worker terminated');
+      assert.equal(intent.rowName, 'Ribosomal RNA');
+      assert.equal(state.processing.value, false, 'Cancel ends Generate\'s wait for its input reads at once');
+      assert.equal(state.processingStatus.value, 'Canceled.');
+      releaseInputs();
+      assert.deepEqual(await run, { status: 'canceled' });
+      assert.deepEqual(history.stackEntries('undo').map((entry) => entry.label), ['Rename legend item']);
+    } finally {
+      workerInitHeld = null;
+      releaseInit();
+      releaseInputs();
+    }
+  });
+}
 
 // OV-3737: the shown-draft check of a Cancel (UJ-10) compares the Results a
 // successful Generate showed only by identity, so it does not keep them alive:
