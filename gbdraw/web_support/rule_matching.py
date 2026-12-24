@@ -24,6 +24,7 @@ from gbdraw.labels.filtering import (
     _resolve_label_override,
     read_filter_list_text,
 )
+from gbdraw.io.colors import _is_specific_colors_header
 from gbdraw.io.table_text import is_comment_row
 from gbdraw.legend.table import FeatureLegendRows, LegendRuleRow
 
@@ -270,11 +271,12 @@ def _indexed_color_rules(rules: Sequence[ColorRuleCondition],
                          lines: Sequence[int | None] | None = None) -> IndexedColorRules:
     """The rules compiled as Generate compiles the color table, each colored by its index; a
     refusal names a rule's file line in ``lines`` (aligned with ``rules``) when it has one, else no line.
-    A rule Generate's writer writes as a line its reader takes for a comment compiles to no rule (OV-4648):
-    the writer writes only rules whose type, qualifier, pattern and color are not blank, so the line starts as
-    these three cells do."""
+    A rule Generate's writer writes as a line its reader takes for a comment (OV-4648) or for the header (OV-4649)
+    compiles to no rule: the writer writes only rules whose type, qualifier, pattern and color are not blank, so
+    the line starts as these three cells do."""
     read = [(i, r, None if lines is None else lines[i]) for i, r in enumerate(rules)
-            if not is_comment_row([r["feat"], r["qual"], r["val"]])]
+            if not (is_comment_row(cells := [r["feat"], r["qual"], r["val"]])
+                    or _is_specific_colors_header("\t".join(cells)))]
     return build_specific_color_rules(DataFrame([
         dict(feature_type=r["feat"], qualifier_key=r["qual"], value=r["val"], color=str(i), caption="")
         for i, r, _ in read

@@ -2427,6 +2427,31 @@ except Exception as exc:
 `, serializeSpecificRules(s.state.manualSpecificRules)));
   assert.ok(generated === null || generated === 0, `Generate draws no rule and refuses nothing either (${generated})`);
 }));
+// OV-4649: Generate's reader skips a line whose first two cells are `feature_type` and `qualifier_key` as the header,
+// so it draws no rule from a rule written as that line and refuses nothing; the editor check judges that row the same
+// way, also when its pattern is one Python refuses.
+test('a rule written as the header line is no rule to the editor check, as to Generate (OV-4649)', () => withDocument(async () => {
+  const asked = [];
+  const s = setup(catalogRulesAsWorker, { askChoice: async (request) => { asked.push(request.title); return 'anyway'; } });
+  Object.assign(s.state.newSpecRule, { feat: 'feature_type', qual: 'qualifier_key', val: '(', color: '#ff0000', cap: '' });
+  await s.actions.addSpecificRule();
+  assert.deepEqual([s.state.errorLog.value?.code ?? null, asked, s.state.manualSpecificRules.map((rule) => rule.feat)],
+    [null, ['Color Rule Not Shown'], ['feature_type']], 'the editor check refuses nothing, the rule colors nothing, and the row is added');
+  const generated = JSON.parse(await evaluatePython(`
+import json, os, tempfile
+from gbdraw.features.colors import build_specific_color_rules
+from gbdraw.io.colors import read_color_table
+handle, path = tempfile.mkstemp(suffix='.tsv')
+with os.fdopen(handle, 'w', encoding='utf-8') as out:
+    out.write(payload)
+try:
+    table = read_color_table(path)
+    result = json.dumps(None if table is None else len(build_specific_color_rules(table)))
+except Exception as exc:
+    result = json.dumps(str(exc))
+`, serializeSpecificRules(s.state.manualSpecificRules)));
+  assert.ok(generated === null || generated === 0, `Generate draws no rule and refuses nothing either (${generated})`);
+}));
 
 test('a rules file after a preset adds its rows after the preset rows, and Remove gives the preset rows back (D-21)', async () => {
   const s = setup();

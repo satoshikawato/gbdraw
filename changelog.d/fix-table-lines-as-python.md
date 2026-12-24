@@ -68,6 +68,11 @@
   reads it: the editor shows no error for its value and applies no rule from it. Before,
   the editor refused a value the CLI cannot read as a regular expression, or applied the
   rule, while Generate ignored the row.
+- Fixed: In the Web app, a Specific colors rule whose type is `feature_type` and whose
+  qualifier is `qualifier_key` is no rule to the editor, as Generate skips its line as the
+  header: the editor shows no error for its value and applies no rule from it. Before,
+  the editor refused a value the CLI cannot read as a regular expression while Generate
+  ignored the row.
 - Fixed: When a Feature visibility table in the Web app has an incomplete row above a row
   whose value is a regular expression the CLI cannot read, the editor and Generate name
   the row the table shows; before, both counted only the complete rows.
