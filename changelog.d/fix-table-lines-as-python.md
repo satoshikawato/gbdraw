@@ -61,5 +61,10 @@
 - Fixed: The Feature visibility rule editor checks a value the CLI cannot read as a
   regular expression also while no feature is loaded; before, only Generate refused it.
 - Fixed: A Label whitelist row you type or edit in the Web app is checked as the CLI reads
-  it, and an error names the row; before, the editor took the row and only Generate
-  failed.
+  it, and an error names its row at once; before, no error showed until Generate failed.
+- Fixed: In the Web app, a Label whitelist row whose type starts with `#` is read in the
+  editor as Generate reads it, as a comment line, so its keyword shows no error; before,
+  the editor showed an error for its keyword while Generate drew the figure.
+- Fixed: When a Feature visibility table in the Web app has an incomplete row above a row
+  whose value is a regular expression the CLI cannot read, the editor and Generate name
+  the row the table shows; before, both counted only the complete rows.
