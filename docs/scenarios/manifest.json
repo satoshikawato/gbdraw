@@ -931,7 +931,8 @@
       "settings": {"mode": "circular", "comparison_source": "browser-losat", "program": "tlosatx", "reference_record": "NC_012920.1", "reference_side": "subject", "track_preset": "middle", "separate_strands": false, "labels": "out", "cds_label_qualifier": "gene"},
       "execution": {"kind": "playwright", "path": "docs/capture/flows/how_to/comparisons.py", "tier": "extended", "expected_outputs": ["circular_similarity_rings.svg", "comparison_spans.fasta"], "assertions": ["ring_count=3", "all_source_topologies=circular", "all_records_are_complete=true", "record_ids_and_organisms_visible=true", "reference_side=subject", "separate_strands=false", "retained_hsps=106", "union_coverage_bp=10280", "cds_labels_use_gene=true", "cds_product_labels_absent=true", "span_fasta.records=2"]},
       "screenshots": [
-        {"path": "docs/images/h-gui-06/ring-settings.png", "reason": "Show three complete mtDNA comparison sources, genetic codes, filters, and ring order.", "alt": "Circular TLOSATX settings for three complete mitochondrial comparison genomes"},
+        {"path": "docs/images/h-gui-06/ring-settings.png", "reason": "Show the LOSAT filters, ring width and gap, and ring colors.", "alt": "Circular TLOSATX filter and ring settings"},
+        {"path": "docs/images/h-gui-06/ring-sources.png", "reason": "Show three complete mtDNA comparison sources, their genetic codes, and ring order.", "alt": "Three complete mitochondrial comparison genomes with their genetic codes"},
         {"path": "docs/images/h-gui-06/ring-result.png", "reason": "Verify the complete human reference, gene labels, and three accession-labeled rings.", "alt": "Complete human mitochondrial genome with gene labels and three sequence-similarity rings"},
         {"path": "docs/images/h-gui-06/hsp-popup.png", "reason": "Show the details available for one retained HSP.", "alt": "Similarity-ring HSP details popup"}
       ],

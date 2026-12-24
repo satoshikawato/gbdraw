@@ -813,6 +813,29 @@ def show_drawing(page: Page, kind: Literal["circular", "linear"]) -> None:
     )
 
 
+def scroll_settings_pane_to(control: Locator, *, lead_px: int = 50) -> None:
+    """Scroll the settings pane holding ``control`` until it sits ``lead_px`` below the pane top.
+
+    The lead keeps the control's label and section heading in the screenshot.
+    """
+
+    control.evaluate(
+        """
+        (element, leadPx) => {
+          let pane = element.parentElement;
+          while (pane && !(pane.scrollHeight > pane.clientHeight
+              && /(auto|scroll)/.test(getComputedStyle(pane).overflowY))) {
+            pane = pane.parentElement;
+          }
+          if (!pane) throw new Error('No scrollable settings pane around the control');
+          const offset = element.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+          pane.scrollTop += offset - leadPx;
+        }
+        """,
+        lead_px,
+    )
+
+
 def capture_screenshot(page: Page, path: Path) -> int:
     """Write one pinned full-viewport PNG and enforce its size contract."""
 
