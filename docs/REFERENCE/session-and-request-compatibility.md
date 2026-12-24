@@ -1245,12 +1245,15 @@ of the NCBI tables LOSAT reads: 1–6, 9–16, 21–31, or 33. gbdraw 0.14.5 and
 older stored any positive integer. Every entry that starts a search refuses
 another code before the search, naming the field: the command-line options
 and records or conservation tables, the Python API, the CLI replay of a
-Session 27–30 (which has no `renderRequest`, so `gbdraw circular --session`
-and `gbdraw linear --session` run its searches again), and Web Generate,
-before it reuses a saved result. The Web app loads such a Session. A
-`renderRequest` holds no TLOSATX code, so `gbdraw render --session`,
-`render_session()`, and `--session` on a Session that has one run no search
-and draw the saved rows. Change the code and run the comparison again.
+Session 27–30 (which has no `renderRequest`) by `gbdraw render --session`,
+`gbdraw circular --session`, or `gbdraw linear --session`, which runs the
+searches of its recorded command or of a Circular Web Session's rings again,
+and Web Generate, before it reuses a saved result. A Linear Web Session 27–30
+starts no LOSATN or TLOSATX search in that replay, so it is not refused. The
+Web app loads such a Session. A `renderRequest` holds no TLOSATX code, so on a
+Session 31 or later `gbdraw render --session`, `gbdraw circular --session`,
+`gbdraw linear --session`, and `render_session()` run no search and draw the
+saved rows. Change the code and run the comparison again.
 
 Pairwise hit limits, Similarity-group member limits, and Collinear block
 settings are derived options. Changing one recomputes the affected derived
