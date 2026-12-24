@@ -33,6 +33,7 @@ from config import (
     GUI_LOSATN_SCREENSHOT_NAMES,
 )
 from flows.web_capture import (
+    linear_file_add_input,
     assert_fixture_identity,
     assert_output_paths,
     capture_screenshot,
@@ -120,16 +121,8 @@ def capture_gui_losatn(
             page.get_by_role("button", name="Set no comparison", exact=True)
         ).to_have_attribute("aria-pressed", "true")
 
-        add_sequence = page.get_by_role(
-            "button", name="Add sequence", exact=True
-        )
-        expect(add_sequence).to_have_count(1)
-        add_sequence.click()
-        page.get_by_test_id("linear-genbank-1").set_input_files(
-            FIRST_LINEAR_FIXTURE_PATH
-        )
-        page.get_by_test_id("linear-genbank-2").set_input_files(
-            GUI_LOSATN_DE3_FIXTURE_PATH
+        linear_file_add_input(page).set_input_files(
+            [FIRST_LINEAR_FIXTURE_PATH, GUI_LOSATN_DE3_FIXTURE_PATH]
         )
         selected_files = page.get_by_role(
             "group", name="GenBank / DDBJ File selection", exact=True
