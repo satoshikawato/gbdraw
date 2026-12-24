@@ -579,7 +579,9 @@ class _Record(NamedTuple):
     (``row_position``; its own entry gives its start), the record's definition text boxes
     (label coordinates), which no label may newly cover (OV-1395, OV-1436), and the labels that the requests
     placed before moved to other rows (``requested``: by index in ``labels``, each in its requested row), where
-    the next assembly draws them."""
+    the next assembly draws them, and the region labels placed so far in the feature labels' room (``in_room``: in a
+    slot whose band meets the features slot's, an overlay over it), which the next assembly's plan keeps in place
+    when a request adds a row, as it moves a slot stacked beyond the feature labels out with their room."""
 
     record_index: int
     labels: list[LinearLabel]
@@ -590,6 +592,7 @@ class _Record(NamedTuple):
     row_position: int
     definition_boxes: tuple[Aabb, ...]
     requested: Mapping[int, LinearLabel]
+    in_room: frozenset[ObstacleOwner]
 
     def proposed(self) -> list[LinearLabel]:
         """The record's feature labels where the next assembly draws them: each one the requests placed before
@@ -646,8 +649,10 @@ def _another_row(
     move (those of a request, which moves the label from the place the next assembly draws it at), is also
     counted in the next assembly's view, as a region label's move passes the places proposed before it: two
     requests never put two feature labels over each other. A new row's room is made by the next assembly's plan,
-    which keeps the region labels placed before where they are (``obstacles``): a move to a new row puts the
-    letters under none of them that they are not under already, else the label goes on to the next new row."""
+    which moves a slot stacked beyond the feature labels out with their room and keeps the region labels placed
+    before in the feature labels' room where they are (``_Record.in_room``, at their places in ``obstacles``): a
+    move to a new row puts the letters under none of those that they are not under already, else the label goes on
+    to the next new row."""
 
     labels, proposed = views
     label = (proposed if past_requests else labels)[owner[2]]
@@ -662,7 +667,7 @@ def _another_row(
     others = [*(item for item in obstacles if item.owner != owner), *record.inks]
     before_boxes = [item for item in obstacles if item.owner == owner]
     before = _owners_met(before_boxes, owner, others)
-    regions = [item for item in others if item.owner[1] == "region"]
+    regions = [item for item in others if item.owner in record.in_room]
     under = _owners_met([item for item in before_boxes if not item.leader], owner, regions)
     drawn = [(labels, record.label_fit(labels))]
     asked = [(proposed, record.label_fit(proposed))] if record.requested else []
@@ -673,7 +678,7 @@ def _another_row(
         )
         room = row > top
         # A new row is placed by the next assembly, whose plan makes its room there and keeps the region labels
-        # placed before in place: only the letters' place under those is checked here.
+        # placed before in the feature labels' room in place: only the letters' place under those is checked here.
         if not room and (boxes[0].box.intersects(region, gap) or not _owners_met(boxes, owner, others) <= before):
             continue
         if room and not _owners_met([item for item in boxes if not item.leader], owner, regions) <= under:
@@ -949,7 +954,9 @@ def place_linear_annotation_labels(
         row_position,
         tuple(definition_boxes),
         {},
+        frozenset(),
     )
+    features_band = next((slot.reserve_band for slot in plan.slots if slot.renderer == "features"), None)
     placed: dict[str, tuple[LinearAnnotationLabel, ...]] = {}
     font_sizes: list[float] = []
     # One row per feature label, by source feature: a later move moves it on from the row an earlier one gave it.
@@ -987,6 +994,7 @@ def place_linear_annotation_labels(
         hard = _track_inks(plan, slot.id, glyphs, sequence_width)
         # A clipped track's letters are clipped with it, so they cannot come in front on a backing.
         may_back = not track.clipped
+        in_room = features_band is not None and slot.reserve_band.intersects(features_band)
         for label in labels:
             key = (record_index, len(font_sizes))
             owner: ObstacleOwner = (record_index, "region", len(font_sizes))
@@ -1038,6 +1046,8 @@ def place_linear_annotation_labels(
                 conflicts_left.append(_conflict(moved, key, origin_y, obstacles, may_back=may_back))
             next_labels[owner] = _NextLabel(next_place, origin_y, may_back)
             obstacles.append(_region_obstacle(moved, origin_y, owner))
+            if in_room:
+                record = record._replace(in_room=record.in_room | {owner})
             slot_labels.append(moved)
             font_sizes.append(moved.font_size)
         placed[slot.id] = tuple(slot_labels)

@@ -2823,6 +2823,33 @@ def test_a_feature_label_a_request_moves_to_a_new_row_lands_clear_of_the_region_
     assert messages == [] and label_fit_report(drawing) is None
 
 
+def test_cli_a_new_row_lands_clear_of_a_region_label_whose_slot_the_next_figure_moves_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Lambda (``above``, both strands): the highlight label's request moves the "ea8.5" label to a new row 19. Where
+    this figure draws it, "No cap bracket" (a slot stacked above the feature labels) covers that row; the next figure's
+    plan moves that slot out with the feature labels' room, so the move stands and no region label overlap is left."""
+
+    from gbdraw import cli
+
+    table = tmp_path / "regions.tsv"
+    table.write_text(
+        "set_id\tid\tmark\tstart\tend\tlabel\n"
+        "regions\th1\thighlight\t27000\t31000\tHighlight label\n"
+        "regions\tk3\tbracket\t25000\t33000\tNo cap bracket\n"
+    )
+    proposals = _proposed_rows(monkeypatch)
+    monkeypatch.setattr(sys, "argv", [
+        "gbdraw", "linear", "--gbk", str(Path(__file__).parent / "test_inputs" / "NC_001416.gb"),
+        "--annotation_table", str(table), "--track_layout", "above", "--separate_strands", "--show_labels", "all",
+        "-o", str(tmp_path / "lambda"), "-f", "svg",
+    ])
+    cli.main()
+
+    assert "region label" not in capsys.readouterr().err
+    assert proposals and proposals[0][(0, 95)] == [19]
+
+
 def test_a_request_moves_a_feature_label_on_from_the_row_another_label_moved_it_to(monkeypatch: pytest.MonkeyPatch) -> None:
     """The second label moves the first feature label to another row of the figure, and the third label's request
     moves it on from there: the next figure is asked for one row of that feature label, the request's."""
