@@ -409,3 +409,37 @@ test('a full Cancel before the answer to a stop drains every request and waits f
   assert.equal(listenerCount(worker), 0);
   interruptBuffer[0] = 0;
 });
+
+// A stop's drain has no timeout: the stopped render may run to its end (a page without an interrupt buffer, or a long
+// call the interrupt cannot reach), and the requests queued behind it in the Worker (an edit's evaluation) still land.
+// The user is never stuck behind it: a Cancel of the Generate that waits is a full Cancel, whose timeout replaces an
+// engine that never answers, and the next Generate draws on a new one.
+test('a Cancel of a Generate that waits for a stopped render that never ends replaces the engine after the timeout', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const worker = await warmWorker();
+  const stop = new AbortController();
+  const render = runDiagramGeneration(payload('AAAA'), { signal: stop.signal });
+  await runsSent(worker, 2);
+  const rejected = assert.rejects(render, /canceled/);
+  stop.abort();
+  await rejected;
+  const waiting = runDiagramGeneration(payload('AAAA'));
+  t.mock.timers.tick(10 * DIAGRAM_WORKER_CANCEL_TIMEOUT_MS);
+  await flush();
+  assert.equal(worker.terminated, undefined, 'a stop alone never terminates the engine');
+  assert.equal(worker.sent('run').length, 2, 'the Generate waits for the answer to the stop');
+  const waitingRejected = assert.rejects(waiting, /canceled/);
+  assert.equal(cancelDiagramGeneration(), true);
+  await waitingRejected;
+  t.mock.timers.tick(DIAGRAM_WORKER_CANCEL_TIMEOUT_MS);
+  await flush();
+  assert.equal(worker.terminated, true, 'the full Cancel\'s timeout ends an engine that never answers');
+  assert.deepEqual(drainOutcomes(), ['terminated']);
+  const next = runDiagramGeneration(payload('AAAA'));
+  const replacement = ControlledWorker.instances.at(-1);
+  assert.notEqual(replacement, worker);
+  replacement.initialize();
+  await runsSent(replacement, 1);
+  replacement.emit({ type: 'run', requestId: latestRun(replacement).requestId, ok: true, results: [] });
+  assert.deepEqual((await next).results, []);
+});
