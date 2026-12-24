@@ -115,6 +115,8 @@ import {
   readStoredBlastTables,
   withStoredTablesWithoutProteinMatches,
   readStoredRenderRequest,
+  requestRingLabel,
+  withoutDroppedRingPlaces,
   linearDrawingUnitPlaces,
   linearDrawingWindowsOf,
   linearCardWindowPlanRecords,
@@ -2719,7 +2721,9 @@ const readResultSetRequest = ({ at, set }, project, version) => {
  * @param {LoadRepair[]} repairs
  * @param {ReadonlyMap<string, unknown>} [readings] The record IDs tokens name (`readTokenRecordIdsBeforeRequests`).
  * @returns {{ data: T, storedSchemas: StoredRequestSchemas, settingsOnly: boolean,
- *   comparisonClassification: ImportedComparisonIntent | null }}
+ *   comparisonClassification: ImportedComparisonIntent | null, droppedRings: readonly number[] }} `droppedRings`: the
+ *   places of the conservation rings the projected request's reader dropped (`readStoredRenderRequest`), none when it
+ *   read none.
  */
 const readSessionRequests = (rawData, version, repairs, readings) => {
   const sets = storedResultSets(rawData);
@@ -2758,11 +2762,16 @@ const readSessionRequests = (rawData, version, repairs, readings) => {
   // reads none (OV-862).
   const settingsOnlyForm = hasSettingsOnlyForm(/** @type {SessionEnvelope} */ (rawData));
   if (version < CANONICAL_SESSION_MIN_VERSION || (rawData.renderRequest === null && settingsOnlyForm)) {
-    return { data: rawData, storedSchemas, settingsOnly: false, comparisonClassification: null };
+    return { data: rawData, storedSchemas, settingsOnly: false, comparisonClassification: null, droppedRings: [] };
   }
   /** @type {StoredSetProject} */
   const project = { resources: rawData.resources, orthogroupState: rawData.orthogroupState, ...(readings ? { readings } : {}) };
-  if (!projected) return { data: readStoredSetRequests(rawData, stored, project, repairs, version), storedSchemas, settingsOnly: false, comparisonClassification: null };
+  if (!projected) {
+    return {
+      data: readStoredSetRequests(rawData, stored, project, repairs, version), storedSchemas, settingsOnly: false,
+      comparisonClassification: null, droppedRings: []
+    };
+  }
   const { read: projectedRead, classification: comparisonClassification } = readResultSetRequest(projected, project, version);
   if ('kind' in projectedRead) {
     const envelope = /** @type {SessionEnvelope} */ (rawData);
@@ -2774,22 +2783,30 @@ const readSessionRequests = (rawData, version, repairs, readings) => {
     // set, as a stored drawing's does (`readStoredSetRequests`).
     if (projected.at !== '') {
       const kept = withStoredResultSet(rawData, projected.at, null);
-      return { data: readStoredSetRequests(kept, stored, project, repairs, version), storedSchemas, settingsOnly: false, comparisonClassification: null };
+      return {
+        data: readStoredSetRequests(kept, stored, project, repairs, version), storedSchemas, settingsOnly: false,
+        comparisonClassification: null, droppedRings: []
+      };
     }
     // Without a settings-only form, an unread request is never committed
     // (C-OD25): the row alone restores nothing, and so does a settings-only
     // reading that keeps no settings (a CLI or Python API Session 42, 44 or
     // 47). R4 refuses both (`restoresNothing`, E-OD22).
-    if (!settingsOnlyForm) return { data: rawData, storedSchemas, settingsOnly: false, comparisonClassification: null };
+    if (!settingsOnlyForm) {
+      return { data: rawData, storedSchemas, settingsOnly: false, comparisonClassification: null, droppedRings: [] };
+    }
     return {
       data: /** @type {T} */ (settingsOnlySessionCandidate(envelope)), storedSchemas, settingsOnly: true,
-      comparisonClassification: null
+      comparisonClassification: null, droppedRings: []
     };
   }
   repairs.push(...projectedRead.repairs);
   const data = projectedRead.value === projected.set.renderRequest
     ? rawData : withStoredResultSet(rawData, projected.at, { ...projected.set, renderRequest: projectedRead.value });
-  return { data: readStoredSetRequests(data, stored, project, repairs, version), storedSchemas, settingsOnly: false, comparisonClassification };
+  return {
+    data: readStoredSetRequests(data, stored, project, repairs, version), storedSchemas, settingsOnly: false, comparisonClassification,
+    droppedRings: projectedRead.droppedRings
+  };
 };
 
 /**
@@ -3297,6 +3314,20 @@ const readCommittedRequestProjection = (read, sessionData, repairs) => {
     upgrade, data, storedRequest, comparisonClassification, modeScopedSession, hasStoredDraft, runtimeStoredConfig,
     settingsOnly, canonicalProjectionInput, canonicalProjection
   };
+};
+
+/**
+ * The parts `readSessionImportParts` read, with the places of the rings the request's reader dropped
+ * (`readStoredRenderRequest`) left out of the bindings, as the writer pairs the request's rings and the table places by
+ * position (OV-4610, OV-4612): what a Session 31-39's draft is read over.
+ * @param {Awaited<ReturnType<typeof readSessionImportParts>>} read
+ * @returns {Awaited<ReturnType<typeof readSessionImportParts>>}
+ */
+const withRequestRingBindings = (read) => {
+  const { data, requestRead: { droppedRings } } = read;
+  const { webFiles } = /** @type {{ webFiles?: unknown }} */ (data);
+  if (droppedRings.length === 0 || !isPlainObject(webFiles) || !isPlainObject(webFiles.bindings)) return read;
+  return { ...read, data: { ...data, webFiles: { ...webFiles, bindings: withoutDroppedRingPlaces(webFiles.bindings, droppedRings) } } };
 };
 
 /**
@@ -5352,6 +5383,38 @@ const convertDetachedProteinResultFrames = async (source, committed, projectionI
 };
 
 /**
+ * The rows of the comparison series a Session 31-44 saved without a draft, or a Session 31-39 whose draft Load reads
+ * over its request, loses (OV-4538, OV-4610, OV-4612). Their series are the request's, one per ring; a ring loses its
+ * series when the reading left its table's place in the bindings empty or the request's reader dropped it
+ * (`readStoredRenderRequest`). Each is named at that place in the file by the ring's own label there
+ * (`requestRingLabel`): the writer pairs the stored request's rings and the bindings' table places by position. Load
+ * reads the request without a dropped ring, whose label is no longer in it.
+ * @param {{ renderRequest?: unknown, webFiles?: unknown }} file The Session as stored.
+ * @param {unknown} kept The bindings' table list as the reading kept it, whose empty places are named; none for a
+ *   Session 31-39's draft, whose series name them (`withoutUnreadConservationSeries`).
+ * @param {readonly number[]} droppedRings The places of the rings the request's reader dropped, named in every case.
+ * @param {LegacySessionRead['filesAt']} filesAt Where the file holds its input files.
+ * @returns {LoadRepair[]}
+ */
+const unreadProjectedRingRows = (file, kept, droppedRings, filesAt) => {
+  const empty = (Array.isArray(kept) ? kept : []).flatMap((entry, place) => (entry ? [] : [place]));
+  const lost = [...new Set([...empty, ...droppedRings])].sort((left, right) => left - right);
+  if (lost.length === 0) return [];
+  const { renderRequest, webFiles } = file;
+  const options = isPlainObject(renderRequest) && isPlainObject(renderRequest.diagramOptions) ? renderRequest.diagramOptions : {};
+  const bindings = isPlainObject(webFiles) && isPlainObject(webFiles.bindings) ? webFiles.bindings.c_conservation_blasts : undefined;
+  const stored = Array.isArray(bindings) ? bindings : [];
+  return lost.map((place) => {
+    const binding = stored[place];
+    const fileName = String((isPlainObject(binding) && binding.name) || `comparison-${place + 1}.tsv`);
+    return loadRepair({
+      code: 'comparison-series-dropped', path: `${filesAt}.c_conservation_blasts[${place}]`, effect: 'dropped',
+      label: requestRingLabel(options.conservationLabels, place, fileName)
+    });
+  });
+};
+
+/**
  * OV-893 (E-OD30): a Circular comparison series whose BLAST table Load could
  * not read (an empty place of `c_conservation_blasts`) is left out with its
  * files, as Remove leaves a series out (`withoutConservationSeries`), and
@@ -5369,10 +5432,13 @@ const convertDetachedProteinResultFrames = async (source, committed, projectionI
  * @param {Record<string, unknown>} config The Circular draft Load installs.
  * @param {Record<string, unknown>} files The candidate's file slots (`applyFiles`),
  *   or the stored entries a first reading kept.
- * @param {{ seriesAt: string, filesAt: string, stored: unknown }} where Where the
+ * @param {{ seriesAt: string | null, filesAt: string, stored: unknown }} where Where the
  *   draft's series and the input files are in the file, and the stored table
  *   list there (`files.c_conservation_blasts` of a Session 27-30; a dropped
- *   binding of a later one is already listed).
+ *   binding of a later one is already listed). `seriesAt` is null when the
+ *   file holds no draft of the series (Python projected them for a Session
+ *   31-44 without one): such a series was named by the file's first reading
+ *   (`unreadProjectedRingRows`) and is left out here without a row.
  * @param {LoadRepair[]} repairs
  * @returns {Record<string, unknown>}
  */
@@ -5408,10 +5474,12 @@ const withoutUnreadConservationSeries = (config, files, { seriesAt, filesAt, sto
     const place = storedPlaces[index];
     if (index < series.length) {
       keptSeries -= 1;
-      repairs.push(loadRepair({
-        code: 'comparison-series-dropped', path: `${seriesAt}[${index}]`, effect: 'dropped',
-        ...(typeof label === 'string' ? { label } : {})
-      }));
+      if (seriesAt !== null) {
+        repairs.push(loadRepair({
+          code: 'comparison-series-dropped', path: `${seriesAt}[${index}]`, effect: 'dropped',
+          ...(typeof label === 'string' ? { label } : {})
+        }));
+      }
     } else if (typeof label === 'string' || (place !== null && !holdsNothing(storedTables[place]))) {
       repairs.push(loadRepair({
         code: 'comparison-series-dropped', path: `${filesAt}.c_conservation_blasts[${place ?? index}]`, effect: 'dropped',
@@ -7236,8 +7304,9 @@ const RESULT_FEATURE_METADATA_FIELDS = Object.freeze([
  * rows and Python's, and Python's conversion of the read document.
  * @typedef {{ upgrade: LegacySessionUpgrade, repairs: readonly LoadRepair[], sourceFacts: SourceFacts,
  *   orthogroups: readonly unknown[], featureMetadata: Readonly<Record<string, unknown>>,
- *   layoutRepairs: readonly LoadRepair[], drawnWith: ResultDrawnWith | null }}
- *   LegacySessionRead `orthogroups`: the similarity groups of the file's `orthogroupState` (a Session 27-39's,
+ *   layoutRepairs: readonly LoadRepair[], drawnWith: ResultDrawnWith | null, filesAt: 'files' | 'webFiles.bindings' }}
+ *   LegacySessionRead `filesAt`: where the file holds its input files, the place every row of them names (OV-4538);
+ *   `orthogroups`: the similarity groups of the file's `orthogroupState` (a Session 27-39's,
  *   members by record key), which its set-aside Results draw; `featureMetadata`: the file's feature metadata
  *   of those Results (`RESULT_FEATURE_METADATA_FIELDS` of a Session 27-39's `features`), which Load checks
  *   against them (OV-1958); `layoutRepairs`: the rows of the file's `ui`
@@ -7402,6 +7471,8 @@ const liveFileStateOf = ({ target, linearSeqs, circularSources }) => /** @type {
  * @property {number | undefined} sourceSessionVersion The version of the file it is in.
  * @property {number} sliceVersion The version of the document that holds its slice: the file's, or for a Session
  *   27-44 the version of Python's conversion of it.
+ * @property {boolean} converted Its slice is Python's conversion of a Session 27-44, whose first reading read the
+ *   draft the file held at the file's own paths.
  */
 /**
  * One stored drawing's draft as Load installs it, and the settings its
@@ -7470,8 +7541,11 @@ const readStoredDrawingDraft = async (view, repairs) => {
   // A Linear drawing's files hold its record rows, a Circular drawing's its conservation rows.
   if (mode === 'linear') config = withBoundLinearRecordsOff(config, files.linearSeqs);
   else {
+    // A Session 27-44's first reading left out each series of its draft whose table it could not read: a series
+    // Python's conversion still holds with no table is one it projected for a file without a draft, which that
+    // reading named by the ring's own label in the file (OV-4538, OV-4610).
     config = withoutUnreadConservationSeries(config, files.target.files, {
-      seriesAt: `${pathIn(at, 'config')}.circularConservation.series`,
+      seriesAt: view.converted ? null : `${pathIn(at, 'config')}.circularConservation.series`,
       filesAt: files.at,
       stored: view.storedConservationBlasts
     }, repairs);
@@ -7591,7 +7665,7 @@ export const prepareStoredDrawing = async ({ mode, renderRequest, resources, sou
     // A drawing that holds a request and no Result draws no feature.
     legendRekeys: savedLegendRekeys(config.rules, { originalOrder: [], originalColors: {} }, { renderedFeaturesByResult: NO_RESULT_FEATURES, palette: storedFeatureColors(config, null) }),
     listedOrderEdited: false, resultUi: null, files, storedConservationBlasts: null, resolveTrackPlacements: true, validatedConfig: null,
-    sourceSessionVersion: SESSION_VERSION, sliceVersion: SESSION_VERSION
+    sourceSessionVersion: SESSION_VERSION, sliceVersion: SESSION_VERSION, converted: false
   }, repairs);
   return {
     mode,
@@ -8420,7 +8494,7 @@ const importSessionDocument = async (e, options = {}) => {
       // (OV-2042), the others repeat rows of the readers above.
       const committedRead = isPlainObject(storedDraft) && fileDocument.version >= CANONICAL_SESSION_MIN_VERSION
         && fileDocument.version < CURRENT_AUTHORITY_SESSION_MIN_VERSION
-        ? readCommittedRequestProjection(fileParts, fileRead.value, []) : null;
+        ? readCommittedRequestProjection(withRequestRingBindings(fileParts), fileRead.value, []) : null;
       const requestProjection = committedRead?.canonicalProjection && !committedRead.settingsOnly
         ? committedRead.canonicalProjection : null;
       if (requestProjection) fileRepairs.push(...(requestProjection.legacyTableRepairs || []));
@@ -8487,12 +8561,26 @@ const importSessionDocument = async (e, options = {}) => {
       /** @type {Record<string, unknown> | null} */
       let readFiles = null;
       // Where they are, and the stored table list (a dropped binding is already listed).
+      /** @type {LegacySessionRead['filesAt']} */
       let filesAt = 'files';
       /** @type {unknown} */
       let storedTables = null;
       if (isPlainObject(storedWebFiles) && isPlainObject(storedWebFiles.bindings)) {
         filesAt = 'webFiles.bindings';
         readFiles = readStoredFiles(storedWebFiles.bindings, filesAt, isKeptBinding, fileRepairs);
+        // Where the series are the request's (a Session 31-44 without a draft,
+        // whose series Python projects, and a Session 31-39's draft read over
+        // its request), a ring the request's reader dropped leaves the
+        // bindings at its place too, as the projection above read them: the
+        // writer pairs the request's rings and the table places by position.
+        // It is named here, at that place, and so is each ring Python projects
+        // at a table place the reading left empty (OV-4538, OV-4610, OV-4612).
+        if (!isPlainObject(readData.config) || requestProjection !== null) {
+          const { droppedRings } = fileParts.requestRead;
+          const unread = requestProjection ? [] : readFiles.c_conservation_blasts;
+          fileRepairs.push(...unreadProjectedRingRows(fileDocument, unread, droppedRings, filesAt));
+          readFiles = withoutDroppedRingPlaces(readFiles, droppedRings);
+        }
         readData.webFiles = { ...storedWebFiles, bindings: readFiles };
       } else if (isPlainObject(storedFiles)) {
         storedTables = storedFiles.c_conservation_blasts;
@@ -8500,8 +8588,7 @@ const importSessionDocument = async (e, options = {}) => {
         readData.files = readFiles;
       }
       // A comparison series whose table was not kept is left out with its
-      // files here, at the file's own paths (OV-893, OV-898). A Session 31-44
-      // without a draft holds no series to read; Python projects them.
+      // files here, at the file's own paths (OV-893, OV-898).
       if (readFiles && isPlainObject(readData.config)) {
         readData.config = withoutUnreadConservationSeries(readData.config, readFiles, {
           seriesAt: 'config.circularConservation.series', filesAt, stored: storedTables
@@ -8522,7 +8609,8 @@ const importSessionDocument = async (e, options = {}) => {
         orthogroups,
         featureMetadata,
         layoutRepairs: layoutRead ? layoutRead.repairs : [],
-        drawnWith: legacyResult ? fileDrawnWith : null
+        drawnWith: legacyResult ? fileDrawnWith : null,
+        filesAt
       };
     }
     // The document as the file holds it (R4 reads it); a Session 46-50's Linear LOSATP search takes the results of
@@ -8761,8 +8849,8 @@ const importSessionDocument = async (e, options = {}) => {
     const inputTypeOf = (field) => drawingInputTypeOf(ui[field],
       field === requestInputField ? /** @type {string} */ (canonicalProjection?.inputType) : null);
     const inputTypes = { cInputType: inputTypeOf('cInputType'), lInputType: inputTypeOf('lInputType') };
-    // Where the input files are in the file.
-    const filesAt = canonicalSession ? `${openedDrawingAt}webFiles.bindings` : 'files';
+    // Where the input files are in the file: a Session 27-44's are where its first reading read them (OV-4538).
+    const filesAt = legacyRead ? legacyRead.filesAt : canonicalSession ? `${openedDrawingAt}webFiles.bindings` : 'files';
     // A Session 27-44's files were read with their rows before Python
     // converted them (D-15-139); its Session 51's are read with none.
     /** @type {LoadRepair[]} */
@@ -9069,7 +9157,7 @@ const importSessionDocument = async (e, options = {}) => {
         storedConservationBlasts: canonicalSession ? null : /** @type {UnvalidatedFields<'c_conservation_blasts'>} */ (data.files)?.c_conservation_blasts,
         resolveTrackPlacements: !settingsOnly && !isStoredSlice(id),
         validatedConfig: unmanagedConfigValidation ? restoredConfig : null,
-        sourceSessionVersion, sliceVersion: storedDocument.version
+        sourceSessionVersion, sliceVersion: storedDocument.version, converted: legacyRead !== null
       }, repairs);
       installedSettings.set(id, settings);
       drafts.set(id, draft);

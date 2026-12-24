@@ -528,7 +528,7 @@ export const webFileBindingFaults = (webFiles, resources = {}, inputSlot = 'c_gb
       value(row?.file, [slot, index, 'file'])));
   });
   if (Object.hasOwn(bindings, 'linearCanonicalComparisons')) {
-    faults.push(...adoptedComparisonFaults(bindings, modeScoped && current, modeScoped, request));
+    faults.push(...adoptedComparisonFaults(bindings, modeScoped, request));
   }
   return faults;
 };
@@ -538,18 +538,19 @@ export const webFileBindingFaults = (webFiles, resources = {}, inputSlot = 'c_gb
  * (`linearCanonicalComparisons`, OV-3826), as `_validate_adopted_comparisons` in gbdraw/session_io.py admits them (the
  * admission vectors pin the two): a list of entries of a `kind`, each with a `file` naming the resource that a
  * committed comparison of its kind names; an entry with no file (a generated protein pipeline) names none. A Session
- * 41-50 inventory binds none: its drafts are projected from the committed request. An older one's is left to its move
- * to the current writer, which drops it (`project_session_adjunct_for_current_write`).
+ * 50 or older binds none: its drafts are projected from the committed request. A Session 40-50's list is left to its
+ * comparison check (`comparisonAuthorityFaults` in session-authority.js), which alone states the rule, as Python's
+ * authority check alone calls `_validate_adopted_comparisons`; an older one's to its move to the current writer,
+ * which drops it (`project_session_adjunct_for_current_write`).
  * @param {Readonly<Record<string, unknown>>} bindings An object inventory that holds the list.
- * @param {boolean} unwritten The inventory is a Session 41-50's of schema 2, which no writer gave the list.
  * @param {boolean} modeScoped The inventory is a Session 50's or older.
  * @param {unknown} request The drawing's committed request, unvalidated.
  * @returns {WebFileBindingFault[]}
  */
-const adoptedComparisonFaults = (bindings, unwritten, modeScoped, request) => {
+const adoptedComparisonFaults = (bindings, modeScoped, request) => {
   const entries = bindings.linearCanonicalComparisons;
-  if (!unwritten && modeScoped) return [];
-  if (unwritten || !Array.isArray(entries)) return [{ at: ['linearCanonicalComparisons'], field: true }];
+  if (modeScoped) return [];
+  if (!Array.isArray(entries)) return [{ at: ['linearCanonicalComparisons'], field: true }];
   const committed = committedComparisonKeys(request);
   return entries.flatMap((/** @type {unknown} */ entry, index) => (
     !isPlainObject(entry) || typeof entry.kind !== 'string' || (isPlainObject(entry.file)
