@@ -1,6 +1,6 @@
 # Web UI translation style: ja, zh-Hans, zh-Hant, ko, es, fr, pt, id, vi, th, de, it, pl, tr, ru, uk, hi, bn
 
-Revision 12, 2026-11-14 (Hindi and Bengali: §18, §19; their menu entries, menu label, plural objects and separator in §1.1 and §1.3). Revision 11 was the 2026-10-31 revision (German, Italian, Polish, Turkish, Russian and Ukrainian: §12–§17; plural objects for few/many locales and the de, it, pl, tr plural and separator lists: §1.3; the cited Auto option in de: §12.2; tr dialog titles and singular `one` forms: §15.2, §15.5; ru and uk time abbreviations: §1.2, §16.3, §17.3; ru tab names: §16.2; uk Load / Download / Upload sources and plural worked pair 5: §17.1, §17.5; ru and uk in the separator and plural lists: §1.3). Revision 10 was the 2026-10-22 revision (cross-locale fixes: the drawing mode versus topology and dimension words with their track in every
+Revision 12, 2026-11-14 (Hindi and Bengali: §18, §19; their menu entries, menu label, plural objects and separator in §1.1 and §1.3; a size spelled out in bytes is a word in every locale: §1.2). Revision 11 was the 2026-10-31 revision (German, Italian, Polish, Turkish, Russian and Ukrainian: §12–§17; plural objects for few/many locales and the de, it, pl, tr plural and separator lists: §1.3; the cited Auto option in de: §12.2; tr dialog titles and singular `one` forms: §15.2, §15.5; ru and uk time abbreviations: §1.2, §16.3, §17.3; ru tab names: §16.2; uk Load / Download / Upload sources and plural worked pair 5: §17.1, §17.5; ru and uk in the separator and plural lists: §1.3). Revision 10 was the 2026-10-22 revision (cross-locale fixes: the drawing mode versus topology and dimension words with their track in every
 locale, rail names wrap only between words in every locale, ja/zh comparative-genomics terms with no established use stay English,
 ja Attach, zh Either and axis line, es/fr/pt counts and exact matches, fr stroke and Linear scale, id/vi/th record selector
 and feature wording: §1.5, §2, §3, §4, §5.1, §6, §7, §8, §9, §10, §11. Revision 9: counted sentences are `tn` pairs, and
@@ -77,6 +77,9 @@ nothing states that they are reviewed.
   stay in every locale; `fr` writes byte units in French, §7.3).
   Time words are words, not units: 30 seconds is 30秒 in `ja`, `zh-Hans` and `zh-Hant`,
   and `ru` and `uk` write мс, с and мин / хв (§16.3, §17.3).
+  A size the English spells out in bytes is a word too: every locale writes it in its own
+  language and script (200 Byte, 200 octets, 200 байт, 200バイト, 200 বাইট), while the
+  symbols MB and GB stay Latin outside `fr`.
 - Keep `→ ← · × + − %` and the en dash of ranges (`Rows 3–4`) as written.
 - Ellipsis is one `…` (U+2026) whether the source writes `...` or `…`, both
   for "more input follows" (Choose records…) and for progress (Saving
