@@ -409,7 +409,8 @@ def test_reads_in_order_expand_each_byte_of_a_gzip_input_once(tmp_path: Path, mo
     assert counted[0] <= expanded + record_sequences._BLOCK_BYTES
 
 
-def test_the_parse_pass_reads_each_file_once_in_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_parse_pass_reads_each_file_once_and_feature_regions_again(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """One sequential read names the format and indexes the file; a flat file's feature region alone is read again,
     at its offset, to build the feature table."""
 
