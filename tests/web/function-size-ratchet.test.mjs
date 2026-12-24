@@ -74,7 +74,7 @@ const FUNCTION_STATEMENTS = {
   'app/align-at-feature.js::createFeatureAnchorAction': 94,
   'app/annotations.js::createAnnotationEditor': 216,
   'app/app-setup.js::createAppSetup': 1071,
-  'app/candidate-render.js::compilePlanBundle': 203,
+  'app/candidate-render.js::compilePlanBundle': 197,
   'app/circular-record-controls.js::createCircularSourceEdits': 86,
   'app/circular-track-slots.js::createCircularTrackSlotEditor': 807,
   'app/drawing-list.js::createDrawingList': 105,

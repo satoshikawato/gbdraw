@@ -19,7 +19,7 @@ import { featureRowTargets } from '../services/feature-catalog.js';
 import { overrideKeyTargets } from '../services/feature-identity.js';
 import { labelSourceTextsByResult, recordLabelSourceTexts } from '../services/preview-affordances.js';
 import { ruleMatcher } from '../services/rule-matchers.js';
-import { drawnFeatureRowKeys, drawnRuleMatches, featureColorEditColor, inRuleGroup, isTrackLegendKey, legendRowType, resultLegendRowContexts, resultsRuleRows, ruleLegendCaptions, ruleRowFills } from '../services/specific-color-rules.js';
+import { drawnFeatureRowKeys, drawnRuleMatches, featureColorEditColor, inRuleGroup, isTrackLegendKey, landedLegendRowKeys, legendRowType, resultLegendRowContexts, resultsRuleRows, ruleLegendCaptions, ruleRowFills } from '../services/specific-color-rules.js';
 import { trackLegendRows, trackRowColor } from '../services/track-legend-rows.js';
 import { recordStructuralMetric } from '../services/runtime-test-hooks.js';
 import { displayedLegendRowContext, resolveFeatureDrawn } from '../services/feature-visibility.js';
@@ -419,6 +419,28 @@ export const draftLegendRowColors = ({ rules, pythonRows = new Map(), features =
       return color ? /** @type {SwatchColor} */ (color) : null;
     }
   };
+};
+
+// The live compile's fills of the rows without a Legend color of their own:
+// each shows the color the draft gives its features (OV-146: every swatch fill
+// is an operation, so a reconcile never returns a rule or palette row to an
+// older fill). A Result may not draw the row. A row a Legend color lands on
+// keeps the edit's color, also where the displayed rows read the edit's key by
+// a name or as the type's "other" row (`landedLegendRowKeys`, as the executor
+// reads it, OV-4651).
+/**
+ * @param {ReturnType<typeof draftLegendRowColors>} draft
+ * @param {{ pythonRows: ReadonlyMap<PythonLegendKey, PythonLegendRow>, filledCaptions: ReadonlySet<string>,
+ *   originalCaptions: ReadonlySet<string>, deletedCaptions: ReadonlySet<string> }} rows
+ *   `filledCaptions`: the keys the Legend color edits name.
+ * @returns {{ caption: PythonLegendKey, color: SwatchColor, allowMissing: true }[]}
+ */
+const draftLegendRowFills = (draft, { pythonRows, filledCaptions, originalCaptions, deletedCaptions }) => {
+  const landed = new Set(landedLegendRowKeys(pythonRows, [...filledCaptions]).flat());
+  return [...new Set([.../** @type {ReadonlySet<PythonLegendKey>} */ (originalCaptions), ...draft.ruleCaptions])].flatMap((caption) => {
+    const color = filledCaptions.has(caption) || landed.has(caption) || deletedCaptions.has(caption) ? null : draft.colorOf(caption);
+    return color ? [{ caption, color, allowMissing: /** @type {const} */ (true) }] : [];
+  });
 };
 
 // OV-276, OV-282 (D-26): the swatch color of each Legend panel row that the
@@ -854,8 +876,6 @@ const compilePlanBundle = ({
     drawnTracks: livePreview.drawnTracks,
     sharedLegendKeys: livePreview.sharedLegendKeys
   });
-  /** @param {PythonLegendKey} key */
-  const draftRowColor = (key) => (draftRowColors ? draftRowColors.colorOf(key) : null);
   // The Legend state of each Result its rule rows are keyed in; a Legend row stroke reads it too.
   const ruleRowContexts = compiledRuleRowContexts(rules, originalCaptions, livePreview, catalogAdmission, paletteColors);
 
@@ -1005,16 +1025,10 @@ const compilePlanBundle = ({
         operations.legendFills.push({ caption: row.targetCaption, color, allowMissing: row.allowMissingIn(resultIndex) });
       });
     });
-    // A row without a Legend color of its own shows the color the draft gives
-    // its features (OV-146: every swatch fill is an operation, so a reconcile
-    // never returns a rule or palette row to an older fill). A Result may not
-    // draw the row.
     if (!draftRowColors) return;
-    new Set([.../** @type {Set<PythonLegendKey>} */ (originalCaptions), ...draftRowColors.ruleCaptions]).forEach((caption) => {
-      if (filledCaptions.has(caption) || deletedCaptions.has(caption)) return;
-      const color = draftRowColor(caption);
-      if (color) addToResults(operationsByResult, allResultIndexes, 'legendFills', { caption, color, allowMissing: true });
-    });
+    draftLegendRowFills(draftRowColors, {
+      pythonRows: livePreview.pythonRows ?? new Map(), filledCaptions, originalCaptions, deletedCaptions
+    }).forEach((fill) => addToResults(operationsByResult, allResultIndexes, 'legendFills', fill));
   });
 
   runStage('strokes', () => {
