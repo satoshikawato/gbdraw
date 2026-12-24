@@ -756,3 +756,43 @@ def test_a_reset_rule_of_a_0_14_5_session_replays_as_the_type_color(tmp_path, pa
     rows = legend_rows(result.output_paths[0])
     assert [key for key in rows if "rRNA" in key] == ["rRNA"]
     assert rows["rRNA"][2].lower() == rrna
+
+
+def test_a_hidden_other_row_of_a_0_14_5_session_stays_hidden_after_load_and_generate(tmp_path):
+    """D-76: v0.14.5 hid the `other rRNAs` row of this Session (its Legend delete) while a captioned rule drew
+    l-rRNA. Load keys the hidden row by its type (D-71: `rRNA`), and Generate sends that key as the hidden row
+    (`legendEditConfigLeaves` in services/legend-draft-rows.js), so the type's "other" row that still draws s-rRNA
+    stays hidden, as v0.14.5 drew it; the Web executor lands it the same way (the type-hidden vector cases)."""
+    import base64
+    import gzip
+
+    from gbdraw.config.models.objects import LEGEND_HIDDEN_ROWS_PATH
+    from gbdraw.session import upgrade_session_document
+
+    source = json.loads(gzip.decompress(RESET_SESSION.read_bytes()))
+    circular = source["modes"]["circular"]
+    legend = circular["editorState"]["legend"]
+    (other,) = [entry for entry in legend["entries"] if entry["originalCaption"] == "other rRNAs"]
+    legend["entries"].remove(other)
+    legend["deletedEntries"].append(other)
+    large = {"feat": "rRNA", "qual": "product", "val": "^l-rRNA$", "color": "#0000ff", "cap": "large rRNA"}
+    circular["config"]["rules"].append(large)
+    table = source["resources"]["colors-color-table-file"]
+    rows = base64.b64decode(table["data"]) + b"rRNA\tproduct\t^l-rRNA$\t#0000ff\tlarge rRNA\n"
+    table.update(data=base64.b64encode(rows).decode("ascii"), size=len(rows))
+
+    document = upgrade_session_document(source).document
+    (drawing, *_others) = document.to_dict()["drawings"]
+    hidden = [entry["originalCaption"] for entry in drawing["editorState"]["legend"]["deletedEntries"]]
+    assert hidden == ["rRNA"]
+    with materialize_session(document, output_directory=tmp_path) as materialized:
+        request = session_to_request(materialized, drawing=drawing["id"])
+        options = replace(request.options, config_overrides={**(request.options.config_overrides or {}),
+                                                            LEGEND_HIDDEN_ROWS_PATH: hidden})
+        output = RenderOutputRequest(formats=("interactive_svg",), output_directory=tmp_path, output_prefix="hidden",
+                                     overwrite=True)
+        result = render_request(replace(request, options=options, output=output))
+    shown = legend_rows(result.output_paths[0], shown_only=True)
+    assert "large rRNA" in {name for name, _text, _fill in shown.values()}
+    assert not [key for key, (name, _text, _fill) in shown.items() if name == "other rRNAs"]
+    assert [name for name, _text, _fill in legend_rows(result.output_paths[0]).values() if name == "other rRNAs"]
