@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -143,6 +144,33 @@ def test_the_mtdna_conservation_check_reads_its_expectations_from_the_manifest(
     edited.write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(RecipeContractError, match="hit count changed"):
         run_cli_scenarios._assert_complete_metazoan_mtdna_conservation(published, title=title)
+
+
+# The sentences of the T-GUI-06 tutorial that state how many HSPs the filters retain ("106 HSPs", "106-HSP",
+# "106 retained HSPs"), and the scenario declarations of that count: (scenario id, kind, runner, assertion key).
+METAZOAN_RINGS_TUTORIAL = REPO_ROOT / "docs/TUTORIALS/add-precomputed-circular-comparison-rings.md"
+_RETAINED_HSP_SENTENCE = re.compile(r"\b(\d[\d,]*)(?:[ -]+retained)?[ -]+HSPs?\b")
+_RETAINED_HSP_DECLARATIONS = (
+    ("T-CLI-09", "cli-recipe", RUNNER, "svg.hits"),
+    ("T-PY-06", "python-recipe", "docs/recipes/run_python_scenarios.py", "svg.hits"),
+    ("H-GUI-06", "playwright", "docs/capture/flows/how_to/comparisons.py", "retained_hsps"),
+)
+
+
+def test_documented_retained_hsp_counts_are_the_manifest_retained_rows() -> None:
+    retained = scenario_support.load_fixture_manifest()["fixtures"]["metazoan-mitochondria-comparison"][
+        "expectedSemantics"
+    ]["retainedRows"]
+    text = " ".join(METAZOAN_RINGS_TUTORIAL.read_text(encoding="utf-8").split())
+    sentences = [(match.group(0), int(match.group(1).replace(",", ""))) for match in _RETAINED_HSP_SENTENCE.finditer(text)]
+    assert sentences, "the tutorial no longer states the retained HSP count"
+    declared = []
+    for scenario_id, kind, runner, key in _RETAINED_HSP_DECLARATIONS:
+        chapter = load_chapter(scenario_id, expected_kind=kind, runner_path=runner)
+        (value,) = [item.split("=", 1)[1] for item in chapter["execution"]["assertions"] if item.startswith(f"{key}=")]
+        declared.append((f"{scenario_id} {key}={value}", int(value)))
+
+    assert [where for where, count in (*sentences, *declared) if count != retained] == []
 
 
 def test_losatp_recipes_use_five_whole_records_and_distinct_modes() -> None:

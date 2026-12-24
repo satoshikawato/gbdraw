@@ -318,6 +318,51 @@ def load_fixture_manifest() -> dict[str, Any]:
     return json.loads(FIXTURE_MANIFEST_PATH.read_text(encoding="utf-8"))
 
 
+# The recipes' conservation rings, by tutorial fixture file id. Each ring's label and color are the recipe's; its
+# table, query record and retained HSP count are the tutorial fixture manifest's (metazoan_conservation_rings).
+METAZOAN_RING_STYLES = (
+    ("danio-human-tlosatx", "Danio rerio (NC_002333.2)", "#4e79a7"),
+    ("drosophila-human-tlosatx", "Drosophila melanogaster (NC_024511.2)", "#f28e2b"),
+    ("caenorhabditis-human-tlosatx", "Caenorhabditis elegans (NC_001328.1)", "#59a14f"),
+)
+METAZOAN_COMPARISON_FIXTURE = "metazoan-mitochondria-comparison"
+
+
+@dataclass(frozen=True)
+class ConservationRing:
+    """One ring of the metazoan mtDNA conservation recipes."""
+
+    filename: str
+    query_id: str
+    label: str
+    color: str
+    retained_rows: int
+
+
+def metazoan_conservation_rings() -> tuple[tuple[ConservationRing, ...], int]:
+    """The rings, and the bases of the human subject their retained HSPs cover, as the tutorial fixture manifest
+    records them."""
+
+    manifest = load_fixture_manifest()
+    rings = []
+    for file_id, label, color in METAZOAN_RING_STYLES:
+        entry = manifest["files"][file_id]
+        semantics = entry["expectedSemantics"]
+        rings.append(
+            ConservationRing(
+                filename=Path(entry["relativePath"]).name,
+                query_id=str(semantics["queryRecordId"]),
+                label=label,
+                color=color,
+                retained_rows=int(semantics["retainedRowCount"]),
+            )
+        )
+    coverage = manifest["fixtures"][METAZOAN_COMPARISON_FIXTURE]["expectedSemantics"][
+        "retainedUnionCoverageBp"
+    ]
+    return tuple(rings), int(coverage)
+
+
 def copy_declared_inputs(
     chapter: dict[str, Any],
     *,
