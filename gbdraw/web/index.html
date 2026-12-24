@@ -10746,7 +10746,7 @@
 
 <!-- The File card shell of the Linear and the Circular input lists (app/file-card.js): it folds to its header line. -->
 <script type="text/x-template" id="file-card-template">
-    <section v-bind="dataOf('card')" class="file-card min-w-0 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm" :aria-label="label">
+    <section v-bind="dataOf('card')" v-file-card-fit class="file-card min-w-0 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm" :aria-label="label">
     <details class="file-card-fold min-w-0" v-bind="dataOf('fold')" :open="!folded" @toggle="$emit('fold', !$event.currentTarget.open)">
         <summary class="min-w-0 text-[10px] font-semibold text-slate-500" :aria-label="t('File {n}: {line}', { n: index + 1, line: lineText() })" :aria-describedby="describedIds()">
             <span class="shrink-0">{{ t('File {n}', { n: index + 1 }) }}</span>
@@ -10772,7 +10772,8 @@
         </summary>
         <slot></slot>
     </details>
-    <!-- The header's buttons follow the disclosure, outside its summary; tailwind.input.css lays them over the header line. -->
+    <!-- The header's buttons follow the disclosure, outside its summary; tailwind.input.css lays them over the header line,
+         or over its second line on a narrow card (v-file-card-fit, app/file-card.js). -->
     <div v-if="count > 1 || removable" class="file-card-actions">
         <template v-if="count > 1">
             <button type="button" class="btn btn-secondary p-0 text-xs" @click="$emit('move', -1)" :disabled="disabled || !canMoveUp"

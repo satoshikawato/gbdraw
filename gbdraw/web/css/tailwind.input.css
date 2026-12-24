@@ -97,6 +97,14 @@
     .file-card-actions { @apply absolute flex items-center; inset-inline-end: 2.25rem; top: 0.75rem; height: 1.25rem; gap: var(--file-card-action-gap); }
     .file-card:has(> .file-card-fold:not([open])) > .file-card-actions { top: 6px; bottom: 6px; height: auto; }
     .file-card-actions > button { width: var(--file-card-action-width); height: 1.125rem; }
+    /* A folded header whose line would leave the names less than their basis takes two lines (D-17, OV-4588;
+       v-file-card-fit in app/file-card.js marks the card): File N, the names and the caret on the first; the room for
+       the buttons on the second, at the end, where the buttons lie, as they lie over it on one line. */
+    .file-card[data-file-card-wrapped] > .file-card-fold:not([open]) > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 0.25rem; }
+    .file-card[data-file-card-wrapped] > .file-card-fold:not([open]) > summary > .file-card-fold-line { grid-column: 2; grid-row: 1; }
+    .file-card[data-file-card-wrapped] > .file-card-fold:not([open]) > summary::before { grid-column: 3; grid-row: 1; }
+    .file-card[data-file-card-wrapped] > .file-card-fold:not([open]) > summary::after { grid-column: 2; grid-row: 2; justify-self: end; height: 1.25rem; }
+    .file-card[data-file-card-wrapped]:has(> .file-card-fold:not([open])) > .file-card-actions { top: auto; bottom: 6px; height: 1.25rem; }
     .file-card-fold > summary:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; border-radius: 4px; }
     .file-card-fold-line { @apply flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1; flex: 1 1 0; }
     .file-card-fold[open] > summary > .file-card-fold-line > * { display: none; }

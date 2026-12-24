@@ -104,19 +104,20 @@ test('a loaded Session shows its File cards folded to one line each, and the hea
   }), 'the chip has the border and background of a ready uploader').toBe(true);
   await expect(first.getByRole('button', { name: 'Move File 1 up', exact: true })).toBeDisabled();
   await expect(first.getByRole('button', { name: 'Move File 1 down', exact: true })).toBeEnabled();
-  // The content of a folded card is neither shown, nor a Tab stop, nor in the accessibility tree.
+  // The content of a folded card is neither shown, nor a Tab stop, nor in the accessibility tree. The header's own
+  // buttons are: the moves and Remove, which each File of a list of several has.
   const snapshot = await first.ariaSnapshot();
   expect(snapshot).not.toMatch(/GenBank \/ DDBJ File|Organism \/ strain for sequence|Depth tracks|Record options/);
   expect(await first.evaluate((card) => Array.from(card.querySelectorAll('input, select, button, summary, [tabindex]'))
     .filter((element) => element.checkVisibility() && element.tabIndex >= 0 && !element.disabled)
-    .map((element) => element.getAttribute('aria-label')))).toEqual(['File 1: BGC0000708.gbk', 'Move File 1 down']);
+    .map((element) => element.getAttribute('aria-label')))).toEqual(['File 1: BGC0000708.gbk', 'Move File 1 down', 'Remove File 1']);
   await header(first).focus();
   const stops = [];
-  for (let index = 0; index < 4; index += 1) {
+  for (let index = 0; index < 5; index += 1) {
     await page.keyboard.press('Tab');
     stops.push(await page.evaluate(() => document.activeElement.getAttribute('aria-label')));
   }
-  expect(stops).toEqual(['Move File 1 down', 'File 2: BGC0000709.gbk', 'Move File 2 up', 'Move File 2 down']);
+  expect(stops).toEqual(['Move File 1 down', 'Remove File 1', 'File 2: BGC0000709.gbk', 'Move File 2 up', 'Move File 2 down']);
 
   // A press on the header line opens the card and begins no History step.
   const steps = await undoCount(page);
@@ -472,7 +473,12 @@ test('the folded line names both files of a GFF3 + FASTA card, cuts a long name,
     await page.evaluate((value) => { window.__GBDRAW_APP__.sidebarWidth = value; }, width);
     await expect.poll(() => paneWidth(page)).toBe(width);
     expect(await noSidewaysScroll(page), `pane width ${width}`).toEqual({ area: true, page: true, wideCards: 0 });
-    expect((await foldState(page)).map((entry) => entry.height <= 40), `one line at ${width}`).toEqual([true, true]);
+    // At 240 px the moves and Remove leave the names less than their room, so each header puts its buttons on a
+    // second line (OV-4588); wider panes keep one line.
+    const lines = width === 240 ? 2 : 1;
+    expect((await foldState(page)).map((entry) => entry.height <= (lines === 1 ? 40 : 64)), `${lines} line(s) at ${width}`).toEqual([true, true]);
+    expect(await cards(page).evaluateAll((all) => all.map((element) => element.hasAttribute('data-file-card-wrapped'))), `wrapped at ${width}`)
+      .toEqual([lines === 2, lines === 2]);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => paneWidth(page)).toBeLessThanOrEqual(390);
@@ -544,11 +550,19 @@ test('a folded card that TLOSATX cannot search says Gencode required, as its ope
   expect(await mark.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   expect(await chips(card).evaluate((chip) => chip.getBoundingClientRect().width), 'the name keeps its room').toBeGreaterThan(90);
   expect((await foldState(page))[0].height).toBeLessThanOrEqual(56);
-  // On the narrowest pane the mark wraps inside the line and stays clear of the move buttons (OV-602).
+  // On the narrowest pane the mark wraps inside the line and stays clear of the header's buttons (OV-602): the
+  // buttons go to a second line of the header, so the mark and the names keep their room above them (OV-4588). The
+  // mark's box meets no button's box; on two lines it may reach past a button's left edge, above it.
   const paneWidth = await page.evaluate(() => window.__GBDRAW_APP__.sidebarWidth);
   await page.evaluate(() => { window.__GBDRAW_APP__.sidebarWidth = 240; });
-  await expect.poll(() => card.evaluate((element) => element.querySelector('summary [id^="linear-file-gencode-"]').getBoundingClientRect().right
-    <= element.querySelector('.file-card-actions > [data-linear-source-move]').getBoundingClientRect().left)).toBe(true);
+  await expect.poll(() => card.evaluate((element) => {
+    const mark = element.querySelector('summary [id^="linear-file-gencode-"]').getBoundingClientRect();
+    const names = element.querySelector('summary .file-card-fold-names');
+    const buttons = Array.from(element.querySelectorAll('.file-card-actions > button'), (button) => button.getBoundingClientRect());
+    const meets = (box) => mark.left < box.right && box.left < mark.right && mark.top < box.bottom && box.top < mark.bottom;
+    return { buttons: buttons.length, clear: !buttons.some(meets), markWhole: mark.right <= names.parentElement.getBoundingClientRect().right,
+      namesRoom: names.getBoundingClientRect().width >= parseFloat(getComputedStyle(names).flexBasis) };
+  })).toEqual({ buttons: 3, clear: true, markWhole: true, namesRoom: true });
   await page.evaluate((value) => { window.__GBDRAW_APP__.sidebarWidth = value; }, paneWidth);
   // The open card says it on its record options, from the same predicate, and the header line no longer does.
   await header(card).click();

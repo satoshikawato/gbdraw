@@ -15,7 +15,7 @@ const Vue = loadPageVue();
 globalThis.window = { Vue };
 const { reactive } = Vue;
 const { createCircularFileCards } = await import('../../gbdraw/web/js/app/circular-file-cards.js');
-const { addFilesZone, fileCardLine, fileCardLineParts, fileNameEnd } = await import('../../gbdraw/web/js/app/file-card.js');
+const { addFilesZone, fileCardLine, fileCardLineParts, fileNameEnd, fittedStartWidth } = await import('../../gbdraw/web/js/app/file-card.js');
 const { pickedFileCards } = await import('../../gbdraw/web/js/services/input-types.js');
 const { createRecordSelection } = await import('../../gbdraw/web/js/app/record-selection.js');
 
@@ -86,6 +86,20 @@ test('a file chip keeps the end of each name: the last four characters of the st
     const { start, end } = fileNameEnd(name);
     assert.equal(start + end, name);
   }
+});
+
+test('a cut start keeps whole characters and the ellipsis, so its end follows the ellipsis with no gap (D-17)', () => {
+  const unit = 1 / 64;
+  // Characters 6 px wide, an ellipsis 9 px wide: a room of 40 px keeps five characters (30 + 9 <= 40), not 40.
+  const widths = [6, 12, 18, 24, 30, 36, 42];
+  assert.equal(fittedStartWidth(widths, 9, 40), 39 + unit);
+  // A room at a character's edge keeps that character.
+  assert.equal(fittedStartWidth(widths, 9, 33), 33 + unit);
+  // A start that fits shows as it is; a room narrower than the ellipsis is left to the chip's clip.
+  assert.equal(fittedStartWidth(widths, 9, 42), null);
+  assert.equal(fittedStartWidth(widths, 9, 8), null);
+  // Room for the ellipsis alone keeps no character.
+  assert.equal(fittedStartWidth(widths, 9, 10), 9 + unit);
 });
 
 test('one card per file in drawing order, each with its own records line, folded at first', () => {
