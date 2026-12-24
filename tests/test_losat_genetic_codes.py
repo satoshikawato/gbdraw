@@ -186,3 +186,40 @@ def test_cli_help_lists_the_tables(main: str, flags: list[str], capsys: pytest.C
     for flag in flags:
         (entry,) = [item for item in entries if item.lstrip().startswith(f"{flag} ")]
         assert TABLE_TEXT in " ".join(entry.split()), (flag, entry)
+
+
+@pytest.mark.parametrize("command", ["linear", "render"])
+def test_linear_session_replay_refuses_gencode_32_before_any_search(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    # OV-4662: a Linear Web Session 27-30 whose comparisons came from a TLOSATX search searches again on replay, so a
+    # card that saved code 32 is refused there with gbdraw's message, as the Circular ring replay refuses it.
+    import gzip
+    import json
+
+    from gbdraw.cli_utils.session import render_main
+
+    document = json.loads(gzip.decompress(
+        (REPO_ROOT / "tests" / "fixtures" / "sessions" / "hash-color-rule-linear-rc.v30.gbdraw-session.json.gz")
+        .read_bytes()
+    ))
+    document["config"]["blastSource"] = "losat"
+    document["config"]["losatProgram"] = "tblastx"
+    for card in document["files"]["linearSeqs"]:
+        card["losat_gencode"] = 32
+    session = tmp_path / "linear-tlosatx.gbdraw-session.json"
+    session.write_text(json.dumps(document), encoding="utf-8")
+    losat, log = _never_searched(tmp_path)
+    monkeypatch.setenv("PATH", f"{Path(losat).parent}:{__import__('os').environ.get('PATH', '')}")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "no-managed-losat"))
+    out = str(tmp_path / "out")
+    with pytest.raises(ValidationError) as caught:
+        if command == "linear":
+            linear_main(["--session", str(session), "-o", out, "-f", "svg"])
+        else:
+            render_main(["--session", str(session), "-o", out, "-f", "svg"])
+    assert caught.value.diagnostic["reason"] == "GENETIC_CODE"
+    assert "--losat_gencode" in str(caught.value)
+    assert TABLE_TEXT in str(caught.value)
+    searched = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    assert all(line in {"--version", "-version"} for line in searched), searched
