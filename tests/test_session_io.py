@@ -3631,6 +3631,79 @@ def test_gui_only_linear_session_searches_its_nucleotide_comparisons_again(
     assert "--losat" not in spec.args
 
 
+def _linear_replay(session: dict, tmp_path: Path):
+    spec = session_to_cli_args(session, mode="linear", temp_dir=tmp_path, output_override=None, format_override=None)
+    return spec, get_linear_args(list(spec.args), _legacy_session=True)
+
+
+def _linear_losat_session(cards: list[dict], program: str) -> dict:
+    session = _minimal_session({"linearSeqs": cards}, mode="linear")
+    if program:
+        session["config"]["blastSource"] = "losat"
+        session["config"]["losatProgram"] = program
+    return session
+
+
+@pytest.mark.parametrize("program", ["blastn", "tblastx", "blastp", ""])
+def test_gui_only_linear_session_draws_each_record_of_a_card_with_no_record_chosen_in_its_row(
+    tmp_path: Path, program: str
+) -> None:
+    # OV-4663: the Web splits a card whose file holds several records, none chosen, into one card per record in the
+    # card's row and compares each with the next row's records. The replay reads each record as its own input there.
+    two = _circular_genbank(("TESTA", "a", "41..125"), ("TESTB", "b", "41..125")).encode()
+    one = _circular_genbank(("TESTB", "b", "41..125")).encode()
+    session = _linear_losat_session([
+        {"gb": _file_entry("two.gb", two), "losat_gencode": 11, "definition": "Pair", "record_subtitle": "sub"},
+        {"gb": _file_entry("one.gb", one), "losat_gencode": 4, "region_reverse": True},
+    ], program)
+    if program == "blastp":
+        session["config"]["losat"] = {"blastp": {"mode": "pairwise"}}
+
+    spec, args = _linear_replay(session, tmp_path)
+
+    assert [Path(path).name for path in args.gbk] == ["files_linearSeqs_0_gb-two.gb"] * 2 + ["files_linearSeqs_1_gb-one.gb"]
+    assert args.record_id == ["#1", "#2", ""]
+    assert args.multi_record_position == ["#1@1", "#2@1", "#3@2"]
+    assert args.reverse_complement == ["0", "0", "1"]
+    assert (args.record_label, args.record_subtitle) == (["Pair", "Pair", ""], ["sub", "sub", ""])
+    assert args.losat_gencode == ([11, 11, 4] if program == "tblastx" else None)
+    # The shown command names the card's file once, however many records it reads from it.
+    shown = list(spec.cli_invocation_args)
+    assert shown[shown.index("--gbk") + 1:shown.index("--gbk") + 4] == ["two.gb", "two.gb", "one.gb"]
+
+
+def test_gui_only_linear_session_leaves_out_a_card_without_a_record_file(tmp_path: Path) -> None:
+    # Review r3 F1: Web Load drops a card that holds no file, so the replay does not count it, give it a genetic code,
+    # or read its reverse flag.
+    a = _file_entry("a.gb", b"LOCUS       A\n")
+    b = _file_entry("b.gb", b"LOCUS       B\n")
+    _, args = _linear_replay(_linear_losat_session([{"gb": a}, {"gb": None, "losat_gencode": 4}], "blastn"), tmp_path)
+    assert (len(args.gbk), args.losat) == (1, None)
+    _, args = _linear_replay(_linear_losat_session(
+        [{"gb": a, "losat_gencode": 11}, {"gb": None, "losat_gencode": 4, "region_reverse": True},
+         {"gb": b, "losat_gencode": 2, "region_reverse": True}], "tblastx"), tmp_path)
+    assert (len(args.gbk), args.losat_gencode, args.reverse_complement) == (2, [11, 2], ["0", "1"])
+
+
+@pytest.mark.parametrize(
+    ("card", "message"),
+    [
+        ({"blast": _file_entry("t.tsv", b"TESTB\tTESTB\n")}, "comparison table"),
+        ({"region_start": 10, "region_end": 50}, "crop"),
+        ({"region_reverse": True}, "crop"),
+    ],
+)
+def test_gui_only_linear_session_refuses_what_it_cannot_apply_to_each_record_of_a_split_card(
+    tmp_path: Path, card: dict, message: str
+) -> None:
+    two = _circular_genbank(("TESTA", "a", "41..125"), ("TESTB", "b", "41..125")).encode()
+    session = _linear_losat_session(
+        [{"gb": _file_entry("two.gb", two), **card}, {"gb": _file_entry("b.gb", b"LOCUS       B\n")}], "blastn"
+    )
+    with pytest.raises(ValidationError, match=rf"Linear sequence #1 holds 2 records.*{message}"):
+        session_to_cli_args(session, mode="linear", temp_dir=tmp_path, output_override=None, format_override=None)
+
+
 @pytest.mark.parametrize("mode", ["circular", "linear"])
 def test_cli_session_keeps_hidden_scale_in_canonical_request(
     mode: str,
