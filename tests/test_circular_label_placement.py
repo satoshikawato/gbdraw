@@ -4568,3 +4568,84 @@ def test_corner_legend_that_slides_leaves_the_labels_where_they_are(tmp_path: Pa
             and legend_box[1] < obstacle["y"] + obstacle["height"]
             and legend_box[3] > obstacle["y"]
         ), obstacle
+
+
+def test_labels_stay_put_for_a_corner_legend_taller_than_the_circle_figure(tmp_path: Path) -> None:
+    """OV-4584: a corner Legend taller than the circle figure never stays at its corner.
+
+    With one Legend row per gene the Legend is taller than the circle figure,
+    so the final plan places it beside the figure at its corner's height. The
+    label pass predicts it from the same rule and moves no label: the labels
+    are those of the figure with the Legend on the right, and no leader runs
+    through another label's text.
+    """
+    import colorsys
+    import xml.etree.ElementTree as ET
+
+    import gbdraw.circular as circular_cli_module
+    from gbdraw.core.text import calculate_svg_bbox_dimensions
+
+    record = SeqIO.read("tests/test_inputs/HmmtDNA.gbk", "genbank")
+    genes = list(
+        dict.fromkeys(
+            feature.qualifiers["gene"][0]
+            for feature in record.features
+            if feature.type in {"CDS", "tRNA", "rRNA"} and "gene" in feature.qualifiers
+        )
+    )
+    rows = []
+    for index, gene in enumerate(genes):
+        red, green, blue = colorsys.hsv_to_rgb(index / len(genes), 0.55, 0.85)
+        color = f"#{round(red * 255):02x}{round(green * 255):02x}{round(blue * 255):02x}"
+        rows.extend(f"{kind}\tgene\t^{gene}$\t{color}\t{gene}" for kind in ("CDS", "tRNA", "rRNA"))
+    table = tmp_path / "per_gene.tsv"
+    table.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    svg = "{http://www.w3.org/2000/svg}"
+
+    def render(legend: str) -> tuple[list[tuple[str, ...]], ET.Element]:
+        output = tmp_path / f"mt_middle_{legend}"
+        circular_cli_module.circular_main(
+            [
+                "--gbk", "tests/test_inputs/HmmtDNA.gbk", "--track_type", "middle", "--labels", "out",
+                "-l", legend, "-t", str(table), "-f", "svg", "-o", str(output),
+            ]
+        )
+        root = ET.parse(f"{output}.svg").getroot()
+        group = root.find(f".//{svg}g[@id='label_text']")
+        assert group is not None
+        labels = [
+            (str(element.text), *(element.attrib.get(name, "") for name in ("x", "y")))
+            for element in group.iter(f"{svg}text")
+        ]
+        return labels, root
+
+    corner_labels, root = render("upper_left")
+    side_labels, _ = render("right")
+    assert len(genes) > 30
+    assert corner_labels == side_labels
+
+    texts = root.find(f".//{svg}g[@id='label_text']")
+    leaders = root.find(f".//{svg}g[@id='label_leaders']")
+    assert texts is not None and leaders is not None
+    boxes = []
+    for element in texts.iter(f"{svg}text"):
+        width, height = calculate_svg_bbox_dimensions(
+            str(element.text), element.attrib["font-family"], float(element.attrib["font-size"])
+        )
+        x, y = float(element.attrib["x"]), float(element.attrib["y"])
+        anchor = element.attrib.get("text-anchor", "start")
+        min_x = x if anchor == "start" else x - width if anchor == "end" else x - 0.5 * width
+        boxes.append(
+            (element.attrib["data-label-feature-id"], (min_x, y - 0.5 * height, min_x + width, y + 0.5 * height))
+        )
+    lines = list(leaders.iter(f"{svg}line"))
+    assert lines
+    for line in lines:
+        start = (float(line.attrib["x1"]), float(line.attrib["y1"]))
+        end = (float(line.attrib["x2"]), float(line.attrib["y2"]))
+        for feature_id, box in boxes:
+            if feature_id != line.attrib["data-label-feature-id"]:
+                assert not circular_labels_module._segment_intersects_rect_interior(start, end, box), (
+                    feature_id,
+                    line.attrib["data-label-feature-id"],
+                )

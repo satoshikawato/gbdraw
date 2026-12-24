@@ -273,6 +273,17 @@ def main() -> None:
             ),
         ),
         _case(
+            # A Legend taller than the primary with its corner clear goes beside the primary, never at its corner
+            # (OV-4584).
+            "canvas_growth_oversize",
+            CompositionRequest(
+                primary=CompositionItem("primary", Aabb(0.0, 0.0, 100.0, 100.0)),
+                legend=CompositionItem("legend", Aabb(0.0, 0.0, 20.0, 150.0)),
+                legend_placement=LegendPlacement.UPPER_LEFT,
+                overlay_obstacles=(Aabb(40.0, 0.0, 100.0, 100.0),),
+            ),
+        ),
+        _case(
             # A figure drawn to a requested size: the metadata carries the requested sides, and the replan keeps the
             # canvas at them with the content centred (issue #1427).
             "requested_canvas",

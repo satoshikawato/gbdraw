@@ -67,7 +67,7 @@ assert.deepEqual(
     'dock', 'overlay', 'title_stack', 'no_legend', 'canvas_growth',
     // Corner Legends that keep their corner's height (PD-OI-2224, OV-4183, OV-4445).
     'canvas_growth_partial', 'canvas_growth_fractional_edge', 'shifted_rounding_edge',
-    'canvas_growth_title', 'requested_canvas',
+    'canvas_growth_title', 'canvas_growth_oversize', 'requested_canvas',
     // Corner Legends among obstacles with non-integer edges (OV-4186).
     'shifted_obstacle_edge',
     ...Array.from({ length: 40 }, (_, index) => `obstacle_edges_${index}`),

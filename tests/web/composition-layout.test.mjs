@@ -326,6 +326,32 @@ const partialGrowth = planComposition({
 });
 assert.deepEqual(partialGrowth.placements.legend.finalBounds, { x: 194, y: 16, width: 50, height: 30 });
 assert.equal(partialGrowth.width, 260);
+// OV-4584: only a Legend that fits inside the primary stays at its corner, as before PD-OI-2224; a larger one with its
+// corner clear goes 8 px beside the primary at its corner's height (Python's
+// test_corner_legend_larger_than_the_primary_never_stays_at_its_corner).
+for (const [legendBounds, overlayObstacles] of [
+  [{ x: 0, y: 0, width: 20, height: 150 }, [{ x: 40, y: 0, width: 60, height: 100 }]],
+  [{ x: 0, y: 0, width: 150, height: 20 }, [{ x: 0, y: 40, width: 100, height: 60 }]],
+  [{ x: 0, y: 0, width: 20, height: 150 }, []]
+]) {
+  for (const legendSide of ['upper_left', 'upper_right', 'lower_left', 'lower_right']) {
+    const plan = planComposition({
+      primaryBounds: { x: 0, y: 0, width: 100, height: 100 },
+      legendBounds,
+      legendSide,
+      overlayObstacles,
+      spacing: compositionSpacing,
+      overlayPolicy
+    });
+    const legend = plan.placements.legend.finalBounds;
+    const primary = plan.placements.primary.finalBounds;
+    const label = `${legendSide} ${legendBounds.width}x${legendBounds.height}`;
+    if (legendSide.startsWith('upper')) assert.equal(legend.y, primary.y, label);
+    else assert.equal(legend.y + legend.height, primary.y + primary.height, label);
+    if (legendSide.endsWith('left')) assert.equal(primary.x - (legend.x + legend.width), 8, label);
+    else assert.equal(legend.x - (primary.x + primary.width), 8, label);
+  }
+}
 
 {
   const { svg, primaryA, primaryB, legend, title } = schemaOneSvg();

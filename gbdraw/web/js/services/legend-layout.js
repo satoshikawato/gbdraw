@@ -1346,8 +1346,10 @@ const overlayValueBeside = (limit, localMin, localMax, before) => {
 
 /**
  * Python's `_place_overlay_legend`: a corner Legend clear of `obstacles` at its corner's height (Product Contract
- * PD-OI-2224). It stays at its corner when that is clear; else it takes the free spot nearest the corner at that
- * height in its half of the primary; else it moves outward only as far as the obstacles in its row need.
+ * PD-OI-2224). It stays at its corner when that is clear and the Legend fits inside the primary on both axes; else it
+ * takes the free spot nearest the corner at that height in its half of the primary; else it moves outward only as far
+ * as the obstacles in its row need. A Legend larger than the primary whose corner is clear goes just beside the primary
+ * (OV-4584).
  * @param {LayoutBox} primary
  * @param {LayoutBox} legend
  * @param {string} side
@@ -1367,7 +1369,16 @@ const placeOverlayLegend = (primary, legend, side, obstacles, spacing, policy) =
   const initialConflicts = obstacles
     .map((obstacle, index) => (boxesIntersect(anchor.bounds, obstacle, clearance) ? index : -1))
     .filter((index) => index >= 0);
-  if (initialConflicts.length === 0) return { placement: anchor, conflicts: [], resolution: 'anchored' };
+  const xRange = overlayAxisRange(primary.minX, primary.maxX, width, left, policy.quadrantBoundaryRatio);
+  const yRange = overlayAxisRange(primary.minY, primary.maxY, boxHeight(legend), upper, policy.quadrantBoundaryRatio);
+  /** @type {(limit: number, before: boolean) => number} */
+  const beside = (limit, before) => overlayValueBeside(limit, legend.minX, legend.maxX, before);
+  if (initialConflicts.length === 0) {
+    // Only a Legend that fits inside the primary stays at its corner, as before PD-OI-2224 (OV-4584).
+    if (xRange && yRange) return { placement: anchor, conflicts: [], resolution: 'anchored' };
+    const outside = left ? beside(primary.minX - clearance, true) : beside(primary.maxX + clearance, false);
+    return { placement: alignMin('legend', legend, outside, anchorY), conflicts: [], resolution: 'canvas_growth' };
+  }
 
   // Every candidate has the corner's height, so only the obstacles in the Legend's row can meet it.
   const row = anchor.bounds;
@@ -1381,15 +1392,12 @@ const placeOverlayLegend = (primary, legend, side, obstacles, spacing, policy) =
     const rightEdge = legend.maxX + dx;
     return !inRow.some((obstacle) => leftEdge < obstacle.maxX + clearance && rightEdge > obstacle.minX - clearance);
   };
-  /** @type {(limit: number, before: boolean) => number} */
-  const beside = (limit, before) => overlayValueBeside(limit, legend.minX, legend.maxX, before);
   // The free spot nearest the corner in a row lies just beside an obstacle: past its inner edge when the Legend
   // slides inward, before its outer edge when it moves outward. Obstacles lie inside the primary, so outward of the
   // corner only their outer edges count.
   const afterObstacles = [...new Set(inRow.map((obstacle) => beside(obstacle.maxX + clearance, false)))];
   const beforeObstacles = [...new Set(inRow.map((obstacle) => beside(obstacle.minX - clearance, true)))];
   const [inward, outward] = left ? [afterObstacles, beforeObstacles] : [beforeObstacles, afterObstacles];
-  const xRange = overlayAxisRange(primary.minX, primary.maxX, width, left, policy.quadrantBoundaryRatio);
   if (xRange) {
     const shifted = inward
       .filter((value) => xRange[0] <= value && value <= xRange[1])

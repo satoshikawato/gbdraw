@@ -512,9 +512,11 @@ def _place_overlay_legend(
     The corner's height puts an upper corner's Legend top on the primary's top
     and a lower corner's Legend bottom on the primary's bottom; the Legend never
     leaves it (Product Contract PD-OI-2224). It stays at its corner when that is
-    clear; else it takes the free spot nearest the corner at that height in its
-    half of the primary; else it moves outward only as far as the obstacles in
-    its row need, and the canvas grows sideways (OV-3905).
+    clear and the Legend fits inside the primary on both axes; else it takes
+    the free spot nearest the corner at that height in its half of the
+    primary; else it moves outward only as far as the obstacles in its row
+    need, and the canvas grows sideways (OV-3905). A Legend larger than the
+    primary whose corner is clear goes just beside the primary (OV-4584).
     """
     clearance = spacing.overlay_clearance_px
     left = placement in {LegendPlacement.UPPER_LEFT, LegendPlacement.LOWER_LEFT}
@@ -525,13 +527,38 @@ def _place_overlay_legend(
     anchor_y = primary.min_y if upper else primary.max_y - local.height
     anchor = _align_min(legend, min_x=anchor_x, min_y=anchor_y)
     initial_conflicts = _conflict_indices(anchor.bounds, obstacles, clearance)
+    x_range = _overlay_axis_range(
+        primary_min=primary.min_x,
+        primary_max=primary.max_x,
+        item_size=width,
+        near_min=left,
+        boundary_ratio=OVERLAY_QUADRANT_BOUNDARY_RATIO,
+    )
+    y_range = _overlay_axis_range(
+        primary_min=primary.min_y,
+        primary_max=primary.max_y,
+        item_size=local.height,
+        near_min=upper,
+        boundary_ratio=OVERLAY_QUADRANT_BOUNDARY_RATIO,
+    )
+    padding = _validate_padding(clearance)
+
+    def beside(limit: float, *, before: bool) -> float:
+        return _overlay_value_beside(limit=limit, local_min=local.min_x, local_max=local.max_x, before=before)
+
     if not initial_conflicts:
-        return anchor, (), OverlayResolution.ANCHORED
+        # Only a Legend that fits inside the primary stays at its corner, as
+        # before PD-OI-2224: a larger one overhangs the primary, so the label
+        # pass, which predicts the Legend from the record alone, would move
+        # labels off a corner the final plan cannot take (OV-4584).
+        if x_range is not None and y_range is not None:
+            return anchor, (), OverlayResolution.ANCHORED
+        outside = beside(primary.min_x - padding, before=True) if left else beside(primary.max_x + padding, before=False)
+        return _align_min(legend, min_x=outside, min_y=anchor_y), (), OverlayResolution.CANVAS_GROWTH
 
     # Every candidate has the corner's height, so only the obstacles in the
     # Legend's row can meet it; each is compared as Aabb.intersects compares,
     # with the clearance applied once.
-    padding = _validate_padding(clearance)
     row = anchor.bounds
     in_row = tuple(
         obstacle
@@ -546,9 +573,6 @@ def _place_overlay_legend(
         right_edge = local.max_x + dx
         return not any(left_edge < right_limit and right_edge > left_limit for right_limit, left_limit in row_limits)
 
-    def beside(limit: float, *, before: bool) -> float:
-        return _overlay_value_beside(limit=limit, local_min=local.min_x, local_max=local.max_x, before=before)
-
     # The free spot nearest the corner in a row lies just beside an obstacle:
     # past its inner edge when the Legend slides inward, before its outer edge
     # when it moves outward. Obstacles lie inside the primary, so outward of
@@ -556,13 +580,6 @@ def _place_overlay_legend(
     after_obstacles = {beside(obstacle.max_x + padding, before=False) for obstacle in in_row}
     before_obstacles = {beside(obstacle.min_x - padding, before=True) for obstacle in in_row}
     inward, outward = (after_obstacles, before_obstacles) if left else (before_obstacles, after_obstacles)
-    x_range = _overlay_axis_range(
-        primary_min=primary.min_x,
-        primary_max=primary.max_x,
-        item_size=width,
-        near_min=left,
-        boundary_ratio=OVERLAY_QUADRANT_BOUNDARY_RATIO,
-    )
     if x_range is not None:
         inside = sorted((value for value in inward if x_range[0] <= value <= x_range[1]), reverse=not left)
         shifted = next((value for value in inside if clear_at(value)), None)

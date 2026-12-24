@@ -781,3 +781,41 @@ def test_request_rejects_an_overlay_obstacle_outside_the_primary(obstacle: Aabb)
     assembler guarantees (its primary box is the union of the record and its obstacles)."""
     with pytest.raises(ValueError, match="inside the primary"):
         _request(overlay_obstacles=(Aabb(20.0, 30.0, 40.0, 50.0), obstacle))
+
+
+@pytest.mark.parametrize(
+    ("legend_bounds", "obstacles"),
+    [
+        # Taller than the primary, with its column clear: dev put it 8 px beside the primary at its corner's height.
+        (Aabb(0, 0, 20, 150), (Aabb(40, 0, 100, 100),)),
+        # Wider than the primary, with its row clear: dev grew the canvas vertically, which PD-OI-2224 retires.
+        (Aabb(0, 0, 150, 20), (Aabb(0, 40, 100, 100),)),
+        (Aabb(0, 0, 20, 150), ()),
+    ],
+)
+@pytest.mark.parametrize("placement", _OVERLAY_PLACEMENTS)
+def test_corner_legend_larger_than_the_primary_never_stays_at_its_corner(
+    legend_bounds: Aabb, obstacles: tuple[Aabb, ...], placement: LegendPlacement
+) -> None:
+    """OV-4584: a corner Legend stays at its corner only when it fits inside the primary on both axes, as before
+    PD-OI-2224; a larger one grows the canvas beside the primary at its corner's height. The label pass predicts
+    the Legend from this rule, so labels never move off a Legend the final plan draws outside."""
+    plan = plan_composition(
+        CompositionRequest(
+            primary=_item("primary", Aabb(0, 0, 100, 100)),
+            legend=_item("legend", legend_bounds),
+            legend_placement=placement,
+            overlay_obstacles=obstacles,
+        )
+    )
+    legend = _bounds(plan, "legend")
+    primary = plan.primary_bounds
+    assert plan.overlay_resolution is OverlayResolution.CANVAS_GROWTH
+    if placement in {LegendPlacement.UPPER_LEFT, LegendPlacement.UPPER_RIGHT}:
+        assert legend.min_y == primary.min_y
+    else:
+        assert legend.max_y == primary.max_y
+    if placement in {LegendPlacement.UPPER_LEFT, LegendPlacement.LOWER_LEFT}:
+        assert primary.min_x - legend.max_x == 8.0
+    else:
+        assert legend.min_x - primary.max_x == 8.0
