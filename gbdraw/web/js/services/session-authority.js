@@ -306,7 +306,9 @@ const SESSION_READ_TYPES = Object.freeze(Object.fromEntries(Object.entries(SESSI
 /** @type {RepairPolicy} */
 const SESSION_REPAIR_POLICY = Object.freeze({
   positionalArrays: SESSION_PART_RULES.positionalArrays,
-  partBoundary: (/** @type {string} */ pattern) => !pattern.includes('.') || SESSION_PART_RULES.slices.includes(pattern)
+  partBoundary: (/** @type {string} */ pattern) => !pattern.includes('.') || SESSION_PART_RULES.slices.includes(pattern),
+  // A Session 51 drawing is read as the drawing of its mode (one shape per mode).
+  discriminator: (/** @type {string} */ pattern) => (pattern === 'drawings[*]' ? 'mode' : null)
 });
 
 /** @param {string} path @returns {string} */
