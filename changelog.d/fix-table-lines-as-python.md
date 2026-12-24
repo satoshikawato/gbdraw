@@ -50,9 +50,9 @@
   Before, the Web app took the file and only Generate failed.
 - Fixed: A Specific colors table whose value is a regular expression the CLI cannot read
   is refused naming the line of the file, in the CLI and when you load it in the Web app.
-  Before, the CLI stopped with a Python traceback (`re.PatternError`), and the Web app's
-  refusal named no line. The Python API now raises `ParseError`, a `GbdrawError`, where it
-  raised `re.error`.
+  Before, the CLI stopped with a Python traceback (`re.error`; `re.PatternError` from
+  Python 3.13), and the Web app's refusal named no line. The Python API now raises
+  `ParseError`, a `GbdrawError`, where it raised `re.error`.
 - Fixed: When a Label whitelist row in the Web app has an empty type or qualifier, an
   error in a later row names the same row at Generate as in the editor, the row the
   table shows; before, Generate counted only the complete rows.
@@ -61,10 +61,13 @@
 - Fixed: The Feature visibility rule editor checks a value the CLI cannot read as a
   regular expression also while no feature is loaded; before, only Generate refused it.
 - Fixed: A Label whitelist row you type or edit in the Web app is checked as the CLI reads
-  it, and an error names its row at once; before, no error showed until Generate failed.
-- Fixed: In the Web app, a Label whitelist row whose type starts with `#` is read in the
-  editor as Generate reads it, as a comment line, so its keyword shows no error; before,
-  the editor showed an error for its keyword while Generate drew the figure.
+  it, and an error names its row at once; a row whose type starts with `#` is a comment,
+  as Generate reads it. Before, no error showed until Generate failed.
+- Fixed: In the Web app, a Feature visibility rule whose record ID starts with `#`, or a
+  Specific colors rule whose type starts with `#`, is a comment to the editor, as Generate
+  reads it: the editor shows no error for its value and applies no rule from it. Before,
+  the editor refused a value the CLI cannot read as a regular expression, or applied the
+  rule, while Generate ignored the row.
 - Fixed: When a Feature visibility table in the Web app has an incomplete row above a row
   whose value is a regular expression the CLI cannot read, the editor and Generate name
   the row the table shows; before, both counted only the complete rows.
