@@ -25,7 +25,7 @@ import { artifactSlotShowing, createArtifactSlot } from '../services/artifact-sl
 const { computed } = window.Vue;
 
 const HISTORY_RESTORE_BUSY = Object.freeze({ status: 'busy', reason: msg('Undo or Redo in progress. Retry after it finishes.') });
-const RULE_WRITE_BUSY = Object.freeze({ status: 'busy', reason: 'A color rule edit is being matched. Retry after it finishes.' });
+const EDIT_APPLYING_BUSY = Object.freeze({ status: 'busy', reason: msg('Applying an edit. Retry after the edit finishes.') });
 
 /**
  * Why History cannot take a step now, as History words it, or null.
@@ -47,7 +47,9 @@ const RULE_WRITE_BUSY = Object.freeze({ status: 'busy', reason: 'A color rule ed
  * @property {() => Promise<unknown>} settlePendingIntent Ends the open History step of the shown drawing.
  * @property {() => Promise<unknown>} refreshCurrentIntent History's capture of the shown drawing's intent.
  * @property {(reset: () => void) => void} adoptSessionReset Resets Session-level transient values without a step.
- * @property {() => boolean} ruleWritePending Whether a color rule table edit is being matched.
+ * @property {() => boolean} editRuleWorkPending Whether an edit's rule work runs outside History: a color rule table
+ *   edit on the rule write line, or an edit's rule preparation (the root's predicate of an edit still applying, less
+ *   History's part, which the switch reads through `historyAvailability`).
  * @property {() => unknown} suspendSpecificRulePatternDrafts
  * @property {(options?: { clearStatus?: boolean, syncDom?: boolean }) => unknown} clearFeatureSelection
  * @property {(drawing: DrawingState) => void} rememberDepartingResultProjection
@@ -85,7 +87,7 @@ const RULE_WRITE_BUSY = Object.freeze({ status: 'busy', reason: 'A color rule ed
 export const createDrawingSwitch = ({
   state, results, selectedResultIndex, errorLog, failedGeneratePreservedResult, sessionOperationAvailability,
   historyAvailability, historyRestoring, traversalPending, settlePendingIntent, refreshCurrentIntent, adoptSessionReset,
-  ruleWritePending, suspendSpecificRulePatternDrafts, clearFeatureSelection, rememberDepartingResultProjection,
+  editRuleWorkPending, suspendSpecificRulePatternDrafts, clearFeatureSelection, rememberDepartingResultProjection,
   auxiliaryImportFailureOnArrival, resetModeTransientUi, alignment, installShownDrawing, dismissNotice, switchDrawingSearch,
   rebindAnnotationRecords, clearActiveRuntime, getResultIdentity, presentSelectedResult, showArrivingFigure,
   rememberResultInventory, artifactSlotsSwap, captureArtifactSlot, installArtifactSlot
@@ -155,13 +157,14 @@ export const createDrawingSwitch = ({
   // A switch waits for Generate, a label rerender, Save and Load, so each
   // Result lands in its own drawing's slot (OIPC-C07), and for a History
   // restore or an open History transaction.
-  // OIC-030: also while a color rule table edit is matched, so that edit is
-  // one step of its drawing. D-40: also while Similarity alignment work runs
+  // OIC-030: also while a color rule table edit is matched, or an edit's rule
+  // preparation runs, so that edit is one step of its drawing and lands on
+  // it. D-40: also while Similarity alignment work runs
   // (a review resolving, Apply, Reset), which ends on the drawing it began on.
   // Those two are the work outside History (`switchWorkBusy`): an Undo or Redo
   // of a drawing list step, which switches the shown drawing inside History's
   // traversal, waits for them too (D-41).
-  const switchWorkBusy = () => (ruleWritePending() ? RULE_WRITE_BUSY : null) || alignment.busy();
+  const switchWorkBusy = () => (editRuleWorkPending() ? EDIT_APPLYING_BUSY : null) || alignment.busy();
   const drawingSwitchBusy = () => sessionOperationAvailability('history')
     || historyAvailability()
     || (historyRestoring() || traversalPending() ? HISTORY_RESTORE_BUSY : null)

@@ -546,7 +546,7 @@ const legendSwitch = ({ switchDrawingSearch = () => {} } = {}) => {
     failedGeneratePreservedResult: { value: false }, sessionOperationAvailability: () => null,
     historyAvailability: () => null, historyRestoring: () => false, traversalPending: () => false,
     settlePendingIntent: async () => {}, refreshCurrentIntent: async () => {}, adoptSessionReset: (reset) => reset(),
-    ruleWritePending: () => false, suspendSpecificRulePatternDrafts: () => {}, clearFeatureSelection: () => {},
+    editRuleWorkPending: () => false, suspendSpecificRulePatternDrafts: () => {}, clearFeatureSelection: () => {},
     rememberDepartingResultProjection: () => {}, auxiliaryImportFailureOnArrival: () => null,
     resetModeTransientUi: () => {}, alignment: { arriveAtDrawing: () => {}, refreshCanvas: () => {}, busy: () => null }, installShownDrawing, dismissNotice: () => {},
     switchDrawingSearch,

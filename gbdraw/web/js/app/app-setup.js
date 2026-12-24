@@ -471,6 +471,30 @@ export const transformLegacyResultSvg = Object.assign((/** @type {SVGSVGElement}
 // The shown Result as the region tools (Select region, Copy to another drawing) and Sequence search read it.
 /** The mounted root of the shown Result, which the band of Select region and the outline of search hits follow. */
 const shownResultRoot = () => state.svgContainer.value?.querySelector('svg') ?? null;
+/**
+ * An edit still applying, the one predicate Generate, Save and Load, and the drawing switch read (R13), composed from
+ * its owners, which exist only in the root: History's action on the open step, with a restore or capture
+ * (`historyMutationPending`), or the edit's rule work outside History (`editRuleWorkPending`): a color rule table edit
+ * on the rule write line (`ruleWritePending`, OIC-030) or an edit's rule preparation (`ruleMatchingBlocking`; a
+ * popup's is none, OV-377). Generate lets it land before it begins its step (D-72). The drawing switch reads History's
+ * part through History's availability, since a drawing list step's Undo reads the switch's wait inside History's
+ * traversal (D-41), so it takes the rule work only. Save and Load also wait for an auxiliary file import: their busy
+ * reason, English marked with `msg`, is translated where it is shown.
+ * @param {{
+ *   historyMutationPending: () => boolean,
+ *   ruleWritePending: () => boolean,
+ *   ruleMatchingBlocking: { readonly value: boolean },
+ *   importPending: () => boolean
+ * }} owners
+ */
+const editApplyingPredicates = ({ historyMutationPending, ruleWritePending, ruleMatchingBlocking, importPending }) => {
+  const editRuleWorkPending = () => ruleWritePending() || ruleMatchingBlocking.value;
+  const editApplying = computed(() => historyMutationPending() || editRuleWorkPending());
+  const sessionPreparationBusyReason = () => (
+    editApplying.value || importPending() ? msg('Applying an edit. Retry after the edit finishes.') : ''
+  );
+  return { editRuleWorkPending, editApplying, sessionPreparationBusyReason };
+};
 // The Worker helper that plans a Linear request's drawn units (`planLinearUnitSearch`).
 /** @param {LinearUnitPlanPayload} payload */
 const planLinearUnits = (payload) => runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.PLAN_LINEAR_UNITS, payload);
@@ -1915,6 +1939,11 @@ export const createAppSetup = () => {
       cards: new Map(drawing.linearSeqs.map((seq) => [String(seq.uid), buildDisambiguatedRecordEntries(linearRecordSelector.recordsFor(drawing, seq))]))
     };
   };
+  // An edit still applying: the one predicate, and the busy reason of Save and Load on top of it.
+  const { editRuleWorkPending, editApplying, sessionPreparationBusyReason } = editApplyingPredicates({
+    historyMutationPending: history.mutationPending, ruleWritePending: featureActions.ruleWritePending,
+    ruleMatchingBlocking, importPending: auxiliaryFileImports.isPending
+  });
   const {
     runInLosatOverlay, runLosatJobsInOverlay,
     runAnalysis: runGeneratedDiagramAnalysis,
@@ -1944,10 +1973,8 @@ export const createAppSetup = () => {
       await settleComparisonRecordLabels();
       await auxiliaryFileImports.settle();
     },
-    // D-72: an edit still applying (an action holding History's open step while its rule matches are prepared, or
-    // a color rule table edit being matched), the pair the drawing switch waits for (R15): Generate lets it land
-    // before it begins its own step.
-    editApplying: computed(() => history.mutationPending() || featureActions.ruleWritePending()),
+    // D-72: Generate lets an edit still applying land before it begins its own step.
+    editApplying,
     watch,
     isCurrentFeature: isCurrentResultFeature, writeSessionDocumentFile, serializeInputFile: serializeFile,
     serializeCanonicalFiles: (comparisonPlanSnapshot, linearRecordCatalog, drawing) => (
@@ -2214,14 +2241,9 @@ export const createAppSetup = () => {
     }
   });
 
-  // Save and Load also wait for an edit still applying. Its owners exist only
-  // here, so the root composes the availability that Save, Load, and their
-  // controls read (R13).
-  const sessionPreparationBusyReason = () => (
-    history.mutationPending() || ruleMatchingBlocking.value || auxiliaryFileImports.isPending()
-      ? msg('Applying an edit. Retry after the edit finishes.')
-      : ''
-  );
+  // Save and Load also wait for an edit still applying and for an auxiliary
+  // file import (`sessionPreparationBusyReason`); the root composes the
+  // availability that Save, Load, and their controls read (R13).
   /** @param {string} operation */
   const sessionSaveLoadAvailability = (operation) => (
     sessionOperationAvailability(operation, sessionPreparationBusyReason)
@@ -2699,7 +2721,7 @@ export const createAppSetup = () => {
     historyAvailability: history.historyAvailability, historyRestoring: () => history.restoring.value,
     traversalPending: history.traversalPending, settlePendingIntent: history.settlePendingIntent,
     refreshCurrentIntent: history.refreshCurrentIntent, adoptSessionReset: history.adoptSessionReset,
-    ruleWritePending: featureActions.ruleWritePending,
+    editRuleWorkPending,
     suspendSpecificRulePatternDrafts: featureActions.suspendSpecificRulePatternDrafts,
     clearFeatureSelection, rememberDepartingResultProjection,
     auxiliaryImportFailureOnArrival, resetModeTransientUi, alignment: similarityAlignmentPorts,

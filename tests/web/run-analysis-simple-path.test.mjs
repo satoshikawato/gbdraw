@@ -4879,8 +4879,13 @@ test('a Generate pressed while an edit still applies waits for it, and each is i
   await turn();
   const run = runner.runAnalysis();
   await turn();
+  // While Generate waits, its busy overlay says what for; once the edit lands it shows its own statuses again.
+  assert.equal(state.processingStatus.value, 'Applying an edit…');
   releaseMatches();
   await turn();
+  assert.equal(state.processing.value, true, 'Generate goes on after the edit lands');
+  assert.notEqual(state.processingStatus.value, 'Applying an edit…');
+  assert.notEqual(state.processingStatus.value, '');
   finishRender();
   await rename;
   assert.deepEqual(await run, { status: 'ok' }, JSON.stringify(state.errorLog.value));
@@ -4893,10 +4898,24 @@ test('a Generate pressed while an edit still applies waits for it, and each is i
   assert.deepEqual([artifact.id, intent.rowName], ['l', 'Ribosomal RNA']);
   await history.redo();
   assert.deepEqual([artifact.id, intent.rowName], ['g', 'Ribosomal RNA']);
-  // The page's Generate reads the pair the drawing switch waits for: History's action on the open step (with a
-  // restore or capture, `mutationPending`) and the color rule table edit being matched (`ruleWritePending`).
+  // One root predicate for an edit still applying, read by Generate, by Save and Load, and by the drawing switch:
+  // the edit's rule work outside History (a color rule table edit on the rule write line, `ruleWritePending`, or an
+  // edit's rule preparation, `ruleMatchingBlocking`) and History's action on the open step with a restore or capture
+  // (`mutationPending`). The switch reads History's part through History's availability, so it takes the rule work
+  // only; Save and Load add an auxiliary file import on top. One module-level helper composes them from the owners,
+  // which the root passes; no reader composes the condition again.
   const root = readFileSync(new URL('../../gbdraw/web/js/app/app-setup.js', import.meta.url), 'utf8');
-  assert.match(root, /editApplying: computed\(\(\) => history\.mutationPending\(\) \|\| featureActions\.ruleWritePending\(\)\),\n\s*watch,/);
+  const predicates = root.slice(root.indexOf('\nconst editApplyingPredicates = '));
+  assert.match(predicates, /^\nconst editApplyingPredicates = \(\{ historyMutationPending, ruleWritePending, ruleMatchingBlocking, importPending \}\) => \{\n {2}const editRuleWorkPending = \(\) => ruleWritePending\(\) \|\| ruleMatchingBlocking\.value;\n {2}const editApplying = computed\(\(\) => historyMutationPending\(\) \|\| editRuleWorkPending\(\)\);\n {2}const sessionPreparationBusyReason = \(\) => \(\n {4}editApplying\.value \|\| importPending\(\) \?/);
+  assert.match(root, /\n {2}const \{ editRuleWorkPending, editApplying, sessionPreparationBusyReason \} = editApplyingPredicates\(\{\n {4}historyMutationPending: history\.mutationPending, ruleWritePending: featureActions\.ruleWritePending,\n {4}ruleMatchingBlocking, importPending: auxiliaryFileImports\.isPending\n {2}\}\);\n/);
+  assert.match(root, /createRunAnalysis\(\{[^]*?\n {4}editApplying,\n {4}watch,/);
+  assert.match(root, /sessionOperationAvailability\(operation, sessionPreparationBusyReason\)/);
+  assert.match(root, /createDrawingSwitch\(\{[^]*?\n {4}editRuleWorkPending,\n/);
+  // No reader composes the condition again: each owner is read once, in the predicate's composition.
+  assert.equal(root.split('history.mutationPending()').length - 1, 0);
+  assert.equal(root.split('featureActions.ruleWritePending').length - 1, 1);
+  assert.equal(root.split('ruleMatchingBlocking.value').length - 2, 1,
+    'besides the predicate, an edit\'s rule preparation is read only for the popup\'s wording (OV-378)');
 });
 
 // OV-3737: the shown-draft check of a Cancel (UJ-10) compares the Results a

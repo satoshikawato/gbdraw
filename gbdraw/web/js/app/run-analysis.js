@@ -328,6 +328,24 @@ const diagramProgressMessage = ({ stage = '', step, total, label } = {}) => {
     : tm(message);
 };
 /**
+ * D-72: Generate lets an edit still applying land before it begins its History step. Its busy overlay says what it
+ * waits for meanwhile and shows its own status again once the edit landed, unless Cancel changed it. Called only while
+ * an edit applies, so a Generate with none takes no extra turn.
+ * @param {{
+ *   editApplying: { readonly value: boolean },
+ *   watch: import('./feature-editor/label-actions.js').FeatureLabelActionsOptions['watch'],
+ *   processingStatus: { value: string }
+ * }} ports
+ * @returns {Promise<void>}
+ */
+const untilEditLanded = async ({ editApplying, watch, processingStatus }) => {
+  const status = processingStatus.value;
+  const waiting = t('Applying an edit…');
+  processingStatus.value = waiting;
+  await untilIdle(watch, editApplying);
+  if (processingStatus.value === waiting) processingStatus.value = status;
+};
+/**
  * The one owner of a diagram Worker progress report in the processing
  * overlay: the status line, and each notice Python sends about labels that
  * may not fit (CAPACITY-WARN), kept under it until the run ends.
@@ -2091,9 +2109,9 @@ const materializeCliHelperFiles = (files) => Promise.all(files.map(async (file) 
  *   The draft record display rows the request reads (`recordDisplayControls.allRows`, R13).
  * @property {() => Promise<void>} [settlePendingInputs] The input reads Generate waits for before it reads the drawing:
  *   ring row names (D12) and auxiliary file imports still applying (OV-1193).
- * @property {{ readonly value: boolean }} [editApplying] Whether an edit still applies: an action holds History's open
- *   step while its rule matches are prepared, or a color rule table edit is being matched, what the drawing switch waits
- *   for (R15). Generate waits for it to land before it begins its History step, so the edit is a step of its own (D-72).
+ * @property {{ readonly value: boolean }} [editApplying] Whether an edit still applies, the root's one predicate, which
+ *   Save, Load and the drawing switch read too (R13, R15). Generate waits for it to land before it begins its History
+ *   step, so the edit is a step of its own (D-72).
  * @property {import('./feature-editor/label-actions.js').FeatureLabelActionsOptions['watch']} [watch] Vue's `watch`,
  *   with which Generate waits for `editApplying`.
  * @property {((drawing: DrawingState) => void) | null} [assertDrawingInputs]
@@ -6023,8 +6041,7 @@ export const createRunAnalysis = ({
         return outcome;
       }
       await settlePendingInputs();
-      // D-72: an edit still applying lands first (no extra turn when none applies).
-      if (editApplying.value) await untilIdle(watch, editApplying);
+      if (editApplying.value) await untilEditLanded({ editApplying, watch, processingStatus });
       if (!isCurrentOperation()) return { status: 'stale' };
       if (cancelBeforeRender()) return outcome;
       if (prepareGenerate) {
