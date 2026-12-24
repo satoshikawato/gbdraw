@@ -24,7 +24,7 @@ from Bio.SeqFeature import FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.api import LinearDiagramOptions
-from gbdraw.exceptions import ValidationError
+from gbdraw.exceptions import ParseError, ValidationError
 from gbdraw.web_support.catalog_sequences import (
     CatalogRuleMatches,
     evaluate_catalog_rules,
@@ -138,8 +138,8 @@ VISIBILITY_RULES = [
     {"recordId": "*", "featureType": "*", "qualifier": "record_location", "value": ":-$", "action": "show"},
 ]
 LABEL_RULES = [
-    {"recordId": "*", "featureType": "CDS", "qualifier": "product", "valueRegex": "(?i)protein"},
-    {"recordId": "*", "featureType": "*", "qualifier": "label", "valueRegex": "^[a-m]"},
+    {"recordId": "*", "featureType": "CDS", "qualifier": "product", "valueRegex": "(?i)protein", "line": 1},
+    {"recordId": "*", "featureType": "*", "qualifier": "label", "valueRegex": "^[a-m]", "line": 2},
 ]
 
 
@@ -350,8 +350,9 @@ def test_without_a_request_the_rules_are_read_over_no_rows(tmp_path: Path) -> No
         return json.loads(evaluate_catalog_rules_json("null", "{}", str(tmp_path), rules, "color", "null", "null"))
 
     assert read("NADH") == {"records": []}
-    with pytest.raises(re.error):
+    with pytest.raises(ParseError) as refused:
         read("(?<enzyme>NADH)")
+    assert isinstance(refused.value.__cause__, re.error)
 
 
 # Rows of a Result without its request, as a Session stores them, and the rule row dev's page built of each
