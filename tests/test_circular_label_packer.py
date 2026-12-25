@@ -17,6 +17,7 @@ from Bio import SeqIO
 
 import gbdraw.api.diagram as diagram_module
 import gbdraw.diagrams.circular.assemble as assemble_module
+import gbdraw.labels.circular_fit as circular_fit_module
 import gbdraw.labels.circular_packer as packer_module
 import gbdraw.labels.fit as fit_module
 from gbdraw.api import (
@@ -575,6 +576,9 @@ def test_a_size_search_stopped_by_embedded_labels_searches_as_today_and_names_th
         return real_pass(assemble, cfg, label_pass)
 
     monkeypatch.setattr(diagram_module, "_circular_pass", recorded_pass)
+    # The refusal's rows are searched to the end, as on an idle machine: a loaded host would reach the 30 s bound
+    # first and name a row "Not searched" (the bound has its own tests).
+    monkeypatch.setattr(circular_fit_module, "SWITCH_SEARCH_SECONDS", math.inf)
     args = ["--gbk", str(TEST_INPUTS / "SARS-CoV-2.gbk"), "--separate_strands", "--labels", "out", "--label_blacklist", ""]
     with pytest.raises(LabelsDoNotFitError) as stopped:
         _draw(tmp_path, [*args, "--figure_width", width])
