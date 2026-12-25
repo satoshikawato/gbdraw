@@ -19,8 +19,14 @@ const BUTTONS = { number: 15, search: 12 };
 // field's clear button grows with it (12 px at 10 px, 1 px more for each px more), as
 // in Chromium; spin buttons do not.
 let pageFontSize = 10;
+// The page's font family: a language's font rules (`:root:lang(…)`) change it. A clear
+// button is 2 px wider in the wide family than in the page's own at one size.
+const PAGE_FAMILY = 'sans-serif';
+const WIDE_FAMILY = 'wide-sans';
+let pageFontFamily = PAGE_FAMILY;
 /** @param {string} font a probe's `font` @returns {number} */
-const clearButton = (font) => BUTTONS.search + (parseFloat(font.split(' ').find((part) => part.endsWith('px')) ?? '10') - 10);
+const clearButton = (font) => BUTTONS.search + (parseFloat(font.split(' ').find((part) => part.endsWith('px')) ?? '10') - 10)
+  + (font.endsWith(WIDE_FAMILY) ? 2 : 0);
 // While a test records them (an array), the computed-style reads ('read'), the probes put
 // in the page ('append') and taken out ('remove') and the writes to hint copies ('write'), in order.
 /** @type {string[] | null} */
@@ -172,14 +178,38 @@ globalThis.getComputedStyle = (element) => {
   record('read');
   return {
     position: element?.position ?? 'static',
-    font: `500 ${pageFontSize}px sans-serif`, fontStyle: 'normal', fontWeight: '500', fontSize: `${pageFontSize}px`, fontFamily: 'sans-serif',
+    font: `500 ${pageFontSize}px ${pageFontFamily}`, fontStyle: 'normal', fontWeight: '500', fontSize: `${pageFontSize}px`, fontFamily: pageFontFamily,
     borderLeftWidth: '1px', borderRightWidth: '1px', paddingLeft: '4px', paddingRight: '4px',
   };
+};
+// A hint copy's text node, and the observers of a field's inherited font: the tests deliver
+// their notifications (`notifyFontSize`, `notifyRootFont`), as the browser does after a change.
+globalThis.Text = class FakeTextNode {
+  /** @param {string} data */
+  constructor(data) { this._data = data; }
+  get data() { return this._data; }
+  set data(value) { record('write'); this._data = value; }
+};
+/** @type {{ callback: (entries: { target: object }[]) => void, observed: Set<object> }[]} */
+const resizeObservers = [];
+globalThis.ResizeObserver = class {
+  /** @param {(entries: { target: object }[]) => void} callback */
+  constructor(callback) { this.callback = callback; this.observed = new Set(); resizeObservers.push(this); }
+  observe(target) { this.observed.add(target); }
+  unobserve(target) { this.observed.delete(target); }
+};
+/** @type {{ callback: () => void, target: object | null, options: { attributeFilter?: string[] } | null }[]} */
+const mutationObservers = [];
+globalThis.MutationObserver = class {
+  /** @param {() => void} callback */
+  constructor(callback) { this.callback = callback; this.target = null; this.options = null; mutationObservers.push(this); }
+  observe(target, options) { this.target = target; this.options = options; }
 };
 /** The tooltip elements shown so far (`document.body.append` also receives the button-room probes). */
 const appended = [];
 globalThis.window = { innerWidth: 1000 };
 globalThis.document = {
+  documentElement: {},
   getElementById: (id) => texts.get(id) ?? null,
   createRange: () => ({
     node: null,
@@ -204,11 +234,12 @@ globalThis.document = {
     }
     if (tag === 'select') return new FakeSelect();
     if (tag === 'option') return { textContent: '' };
+    if (tag === 'span') return { style: {} };
     return new FakeInput({ type: 'text', offsetWidth: 64, paddingInClientWidth: true });
   },
 };
 
-const { FIELD_HINT_LISTENERS, KEYBOARD_CONTROL, hintWidth } = await import('../../gbdraw/web/js/app/field-hint.js');
+const { FIELD_HINT_LISTENERS, KEYBOARD_CONTROL, ROOT_FONT_ATTRIBUTES, hintWidth } = await import('../../gbdraw/web/js/app/field-hint.js');
 const listener = (type) => FIELD_HINT_LISTENERS.find(([name]) => name === type)[1];
 
 /** The text of the tooltip a focus on the field shows, or null; the focus then leaves. */
@@ -246,16 +277,42 @@ test("a search field's hint is judged without its clear button's room", () => {
 });
 
 /**
+ * A field's hidden hint copy as the DOM gives it: its classes, its custom properties and
+ * its child nodes (the hint's text node and the probe of its font size, a span); its
+ * writes are recorded ('write'), as is setting its whole text (the base writes it so).
+ */
+const fakeCopy = () => {
+  /** @type {Map<string, string>} */
+  const properties = new Map();
+  /** @type {object[]} */
+  const children = [];
+  let copyClass = '';
+  const copy = {
+    dataset: {},
+    children,
+    get className() { return copyClass; },
+    set className(value) { record('write'); copyClass = value; },
+    get firstChild() { return children[0] ?? null; },
+    /** @param {string} text */
+    prepend(text) { record('write'); children.unshift(new Text(text)); },
+    /** @param {object} node */
+    append(node) { record('write'); children.push(node); },
+    get textContent() { return children.map((node) => (node instanceof Text ? node.data : '')).join(''); },
+    set textContent(value) { record('write'); children.splice(0, children.length, new Text(value)); },
+    style: {
+      getPropertyValue: (name) => properties.get(name) ?? '',
+      setProperty: (name, value) => { record('write'); properties.set(name, value); }
+    },
+  };
+  return { copy, properties };
+};
+
+/**
  * The hidden copy `v-hint-width` writes for a field: its classes, its hint, and the
  * room its buttons take, which the copy reserves (`--hint-button-room`).
  */
 const hintCopyOf = (field, className = 'gfs-input gfs-query', value = undefined) => {
-  /** @type {Map<string, string>} */
-  const properties = new Map();
-  const copy = {
-    dataset: {}, className: '', textContent: '',
-    style: { getPropertyValue: (name) => properties.get(name) ?? '', setProperty: (name, value) => { properties.set(name, value); } }
-  };
+  const { copy, properties } = fakeCopy();
   field.parentElement = { classList: { contains: (name) => name === 'hint-width-field' }, querySelector: () => copy };
   field.className = className;
   // As Vue mounts a field: `beforeMount` while it patches, `mounted` after, with one binding
@@ -343,26 +400,12 @@ test("a field's hidden copy takes the wider of its own hint and the text the dir
 // `v-hint-width` hook, as it comes first on the element.
 
 /**
- * A field's cell with the hidden copy `v-hint-width` writes; its writes are recorded ('write').
+ * A field's cell with the hidden copy `v-hint-width` writes (`fakeCopy`).
  * @param {FakeInput | FakeSelect} field
  * @param {string} className
  */
 const pageCopy = (field, className) => {
-  /** @type {Map<string, string>} */
-  const properties = new Map();
-  let copyClass = '';
-  let copyText = '';
-  const copy = {
-    dataset: {},
-    get className() { return copyClass; },
-    set className(value) { record('write'); copyClass = value; },
-    get textContent() { return copyText; },
-    set textContent(value) { record('write'); copyText = value; },
-    style: {
-      getPropertyValue: (name) => properties.get(name) ?? '',
-      setProperty: (name, value) => { record('write'); properties.set(name, value); }
-    },
-  };
+  const { copy, properties } = fakeCopy();
   field.parentElement = { classList: { contains: (name) => name === 'hint-width-field' }, querySelector: () => copy };
   field.className = className;
   return () => ({ className: copy.className, hint: copy.textContent, buttonRoom: properties.get('--hint-button-room') });
@@ -380,7 +423,7 @@ const expectedCopy = (field, given) => {
   const text = typeof given === 'string' && given.length > own.length ? given : own;
   const offers = !select && (field.list?.options.some((option) => !option.disabled && option.value !== '') ?? false);
   const spin = field.className.split(' ').includes(NO_SPIN_CLASS) ? 0
-    : ({ number: BUTTONS.number, search: clearButton(`500 ${pageFontSize}px sans-serif`) })[field.type] ?? 0;
+    : ({ number: BUTTONS.number, search: clearButton(`500 ${pageFontSize}px ${pageFontFamily}`) })[field.type] ?? 0;
   const room = select ? ARROW : spin + (offers ? SUGGESTIONS_ARROW : 0);
   return { className: field.className, hint: text, buttonRoom: `${room}px` };
 };
@@ -422,6 +465,85 @@ const readAfterWrite = (events) => {
 };
 
 const inputField = (type) => new FakeInput({ type, offsetWidth: 64, paddingInClientWidth: false });
+
+/** The probe of its font size in a field's copy (its one child that is not text), or undefined. */
+const probeOf = (field) => field.parentElement.querySelector().children.find((node) => !(node instanceof Text));
+
+/**
+ * The browser's notification of a font-size change that reaches the fields: the
+ * ResizeObserver's callback, with an entry for each field's probe it observes (a probe one
+ * em high changes its box with the font size).
+ * @param {Array<FakeInput | FakeSelect>} fields
+ */
+const notifyFontSize = (fields) => {
+  const [observer] = resizeObservers;
+  observer.callback(fields.map(probeOf).filter((probe) => observer.observed.has(probe)).map((target) => ({ target })));
+};
+
+/** The browser's notification of a change of the root element's font attributes (a language switch). */
+const notifyRootFont = () => mutationObservers[0].callback();
+
+/** A declaration that sets a font, its letter spacing or case, or the page's smallest text size. */
+const FONT_DECLARATION = /(^|[\s;{])(font(-[a-z]+)?|letter-spacing|text-transform|--ui-text-[\w-]+)\s*:/;
+
+/**
+ * The page's own style sheets: the `<style>` blocks of index.html, css/tailwind.input.css
+ * and the css/tailwind.css generated from it.
+ * @param {(url: URL, encoding: 'utf8') => string} read
+ */
+const pageStyles = (read) => {
+  const page = read(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
+  return [
+    ...[...page.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(([, css]) => css),
+    read(new URL('../../gbdraw/web/css/tailwind.input.css', import.meta.url), 'utf8'),
+    read(new URL('../../gbdraw/web/css/tailwind.css', import.meta.url), 'utf8'),
+  ];
+};
+
+/**
+ * The rules of style sheets: each block's selector (or at-rule), its own text up to its first
+ * nested block or its end, and the at-rules around it.
+ * @param {string[]} sheets
+ * @returns {{ selector: string, body: string, atRules: string[] }[]}
+ */
+const cssRules = (sheets) => sheets.flatMap((sheet) => {
+  const css = sheet.replace(/\/\*[\s\S]*?\*\//g, '');
+  /** @type {{ selector: string, body: string, atRules: string[] }[]} */
+  const rules = [];
+  /** @type {string[]} */
+  const heads = [];
+  let last = 0;
+  for (const { 0: brace, index } of css.matchAll(/[{}]/g)) {
+    const text = css.slice(last, index);
+    if (brace === '{') {
+      if (heads.length) rules.push({ selector: heads[heads.length - 1], body: text, atRules: heads.filter((head) => head.startsWith('@')) });
+      heads.push(text.split(';').pop().trim());
+    } else {
+      const head = heads.pop();
+      if (head !== undefined) rules.push({ selector: head, body: text, atRules: heads.filter((parent) => parent.startsWith('@')) });
+    }
+    last = index + 1;
+  }
+  return rules;
+});
+
+/**
+ * The compound selectors of the root element in a selector: from each `:root` or `html` to the
+ * first combinator outside parentheses.
+ * @param {string} selector
+ * @returns {string[]}
+ */
+const rootCompounds = (selector) => [...selector.matchAll(/(?:^|[\s,>+~(])(:root|html)(?![\w-])/g)].map((match) => {
+  let depth = 0;
+  let end = match.index + match[0].length;
+  for (; end < selector.length; end += 1) {
+    const character = selector[end];
+    if (character === '(') depth += 1;
+    else if (character === ')') { if (depth === 0) break; depth -= 1; }
+    else if (depth === 0 && /[\s,>+~]/.test(character)) break;
+  }
+  return selector.slice(match.index, end);
+});
 
 test('a mount flush reads every field before it writes any copy and puts probes in the page once', () => {
   const offering = datalist('ff-mount-offers', [{ value: 'gene' }]);
@@ -553,7 +675,14 @@ test("every copy of a flush ends as the base's per-field write gives it, whateve
     ['given text', () => { entries[5].given = '45 px (auto; varies by record)'; }],
     ['datalist gains', () => { datalists.get(list).options.push({ value: 'gene', disabled: false }); }],
     ['datalist loses', () => { datalists.get(list).options.length = 0; }],
-    ['font alone', () => { pageFontSize = 12; }],
+  ];
+  // A font the fields inherit changes without a change of their classes or kind, so a flush
+  // keeps the fonts it read; the change reaches them by its own signal, which writes their
+  // copies before any flush: a font size through the probe in each copy, a font family (a
+  // language's font rules) through the root element's attributes.
+  const inherited = [
+    ['font size', () => { pageFontSize = 12; notifyFontSize(entries.map(({ field }) => field)); }],
+    ['font family', () => { pageFontFamily = WIDE_FAMILY; notifyRootFont(); }],
   ];
   try {
     for (const [step, change] of changes) {
@@ -561,8 +690,16 @@ test("every copy of a flush ends as the base's per-field write gives it, whateve
       flush(entries, 'update');
       check(step);
     }
+    for (const [step, change] of inherited) {
+      change();
+      check(`${step}, notified`);
+      flush(entries, 'update');
+      check(`${step}, then a flush`);
+    }
   } finally {
     pageFontSize = 10;
+    pageFontFamily = PAGE_FAMILY;
+    notifyRootFont();
   }
 });
 
@@ -587,19 +724,124 @@ test('a field taken out of the page before its hooks is skipped and not held', (
   assert.deepEqual(goneCopy(), { className: '', hint: '', buttonRoom: undefined });
 });
 
-test('a field whose hook runs alone is written, and a later flush reads its font again', () => {
+test('a field keeps its font over later flushes, and its probe\'s font-size notification reads it again', () => {
   const search = inputField('search');
   const copy = pageCopy(search, 'ff-alone form-input');
   flush([{ field: search }], 'mount');
   assert.equal(copy().buttonRoom, '12px');
   pageFontSize = 12;
   try {
+    // No signal yet: the flush keeps the font it read (in the browser the probe's
+    // notification follows any font-size change).
     flush([{ field: search }], 'update');
+    assert.equal(copy().buttonRoom, '12px');
+    const events = traced(() => notifyFontSize([search]));
     assert.equal(copy().buttonRoom, '14px');
+    assert.equal(readAfterWrite(events), false, events.join(' '));
   } finally {
     pageFontSize = 10;
+    notifyFontSize([search]);
   }
 });
+
+test('an update flush in which nothing changed reads no style and writes nothing', () => {
+  // Vue patches every field of a component each time it renders it (a label edit): the
+  // fonts read at the mount serve until the field's classes or kind change or an inherited
+  // font change is notified, and each copy's room, classes and text are written only where
+  // they differ.
+  const suggesting = inputField('text');
+  suggesting.setAttribute('list', datalist('ff-unchanged-offers', [{ value: 'gene' }]));
+  const select = new FakeSelect();
+  select.selectedOptions = [{ textContent: 'Auto (default)' }];
+  const entries = [
+    { field: inputField('number') }, { field: inputField('search') }, { field: suggesting },
+    { field: select, model: 'Auto (default)' }, { field: inputField('text'), given: LONG_GIVEN },
+  ];
+  const copies = entries.map(({ field }, index) => pageCopy(field, `ff-unchanged-${index} form-input`));
+  flush(entries, 'mount');
+  const written = copies.map((copy) => copy());
+  assert.deepEqual(traced(() => flush(entries, 'update')), []);
+  assert.deepEqual(copies.map((copy) => copy()), written);
+});
+
+test("a field's copy holds one probe of its font size beside its text, out of the copy's flow", () => {
+  const number = inputField('number');
+  const copy = pageCopy(number, 'ff-probe form-input');
+  flush([{ field: number }], 'mount');
+  const probe = probeOf(number);
+  // One em high (it follows the copy's font size), no width and out of the flow: the copy's
+  // width and text stay the hint's.
+  assert.deepEqual(probe.style, { position: 'absolute', width: '0', height: '1em' });
+  assert.equal(resizeObservers.length, 1);
+  assert.equal(resizeObservers[0].observed.has(probe), true);
+  assert.equal(copy().hint, 'Standard');
+  // A later text goes into the copy's text node; the probe stays, alone.
+  number.placeholder = 'Standard width';
+  flush([{ field: number }], 'update');
+  const { children } = number.parentElement.querySelector();
+  assert.deepEqual(children.map((node) => (node instanceof Text ? node.data : node)), ['Standard width', probe]);
+  // Every field shares one observer of each signal.
+  const other = inputField('search');
+  pageCopy(other, 'ff-probe-other form-input');
+  flush([{ field: other }], 'mount');
+  assert.equal(resizeObservers.length, 1);
+  assert.equal(mutationObservers.length, 1);
+});
+
+test('an unmounted field is no longer watched: an inherited font change leaves its copy alone', () => {
+  const gone = inputField('search');
+  const stays = inputField('search');
+  const goneCopy = pageCopy(gone, 'ff-unmount-0 form-input');
+  const staysCopy = pageCopy(stays, 'ff-unmount-1 form-input');
+  flush([{ field: gone }, { field: stays }], 'mount');
+  const probe = probeOf(gone);
+  hintWidth.unmounted(gone);
+  assert.equal(resizeObservers[0].observed.has(probe), false);
+  pageFontFamily = WIDE_FAMILY;
+  try {
+    notifyRootFont();
+    // The field still in the page is written in the wide family; the unmounted one is not.
+    assert.equal(staysCopy().buttonRoom, '14px');
+    assert.equal(goneCopy().buttonRoom, '12px');
+  } finally {
+    pageFontFamily = PAGE_FAMILY;
+    notifyRootFont();
+  }
+});
+
+test("the root element's font attributes are watched, and they are every attribute a root font rule keys on", async () => {
+  // The observer watches only the root element's own attributes (no subtree, so no
+  // record of the figure's SVG), filtered to those the page's font rules depend on.
+  assert.equal(mutationObservers[0].target, document.documentElement);
+  assert.deepEqual(mutationObservers[0].options, { attributes: true, attributeFilter: [...ROOT_FONT_ATTRIBUTES] });
+  const { readFileSync } = await import('node:fs');
+  /** The attributes the root element's own compound selector keys on in a font rule. */
+  const keyed = new Set();
+  for (const { selector, body } of cssRules(pageStyles(readFileSync))) {
+    if (!FONT_DECLARATION.test(body)) continue;
+    for (const compound of rootCompounds(selector)) {
+      for (const [, pseudo, attribute] of compound.matchAll(/:(lang|dir)\(|\[\s*([\w-]+)/g)) keyed.add(pseudo ?? attribute);
+    }
+  }
+  assert.ok(keyed.has('lang'), [...keyed].join(' '));
+  for (const attribute of keyed) {
+    assert.ok(ROOT_FONT_ATTRIBUTES.includes(attribute),
+      `a root font rule keys on "${attribute}": add it to ROOT_FONT_ATTRIBUTES in app/field-hint.js`);
+  }
+});
+
+test('no media, container or supports query sets a font family', async () => {
+  // A field's kept font is read again on a font-size change (its probe) and on a change of the
+  // root element's font attributes; a query that set a font family would change it with
+  // neither.
+  const { readFileSync } = await import('node:fs');
+  const queried = cssRules(pageStyles(readFileSync))
+    .filter(({ atRules, body }) => atRules.some((head) => /^@(media|container|supports)\b/.test(head))
+      && /(^|[\s;{])font(-family)?\s*:/.test(body));
+  assert.deepEqual(queried.map(({ atRules, selector }) => `${atRules.join(' ')} ${selector}`), [],
+    'such a query needs its own signal in app/field-hint.js');
+});
+
 
 /** The text of the tooltip a hovering pointer on the field shows, or null; the pointer then leaves. */
 const pointerTooltip = (field) => {

@@ -31,7 +31,19 @@
 //   room not yet measured with one set of probes, then writes every copy's
 //   classes and room, so no style read follows a write and the page restyles
 //   once for them all. Each field's own hook then writes its copy's text,
-//   measured in the font read before (`writeHintCopy`).
+//   measured in the font read before (`writeHintCopy`). Vue patches every
+//   field of a component each time it renders, so a pass also runs when
+//   nothing of a copy changed (a label edit): a pass reads a field's font
+//   only while it has none for the field's classes and kind (`fieldFonts`),
+//   and writes only what differs. A font the field inherits reaches it by its
+//   own signal: a font size through a probe in the copy, a box one em high
+//   that a ResizeObserver watches (it also sees a field shown after it was
+//   hidden); a font family through the root element's attributes that the
+//   page's font rules depend on (`ROOT_FONT_ATTRIBUTES`: the language and the
+//   text style), which a MutationObserver watches. Either drops the fonts
+//   kept and writes the copies again before the page is painted
+//   (`rewriteHints`). No media or container query sets a font family
+//   (tests/web/field-hint.test.mjs).
 // - `textFit` is the one judge of a cut text: the tooltip uses
 //   it, and a browser check can import this module from the page to read the
 //   same judgement.
@@ -262,15 +274,57 @@ const fieldText = (field) => (field instanceof HTMLSelectElement
  */
 const pendingCopies = new Map();
 
+/** @typedef {HTMLInputElement | HTMLSelectElement} HintField */
+
+/**
+ * A field the directive keeps while it is mounted beside its copy: the binding
+ * of its latest pass (`rewriteHints` writes its text from it), the probe in
+ * its copy whose box follows the copy's font size, and the fonts last read for
+ * the classes and kind in `fontKey` (null until a pass needs them, and after
+ * an inherited font change).
+ * @typedef {{ binding: HintWidthBinding, probe: HTMLElement, fonts: FieldFonts | null, fontKey: string }} MountedHint
+ */
+
+/** @type {Map<HintField, MountedHint>} */
+const mountedHints = new Map();
+/** @type {WeakMap<Element, HintField>} */
+const fieldOfProbe = new WeakMap();
+
+/**
+ * The attributes of the root element that the page's font rules depend on
+ * (`:root:lang(…)` sets a font family, `:root[data-ui-text-style]` the
+ * smallest font size and the letter spacing); a change of one drops every
+ * kept font.
+ */
+export const ROOT_FONT_ATTRIBUTES = Object.freeze(['lang', 'data-ui-text-style']);
+
+/** @param {HintField} field */
+const fontKeyOf = (field) => `${field.type} ${field.className}`;
+
+/**
+ * A field's fonts: those kept for its classes and kind, else read from its
+ * computed style and kept.
+ * @param {HintField} field
+ * @returns {FieldFonts}
+ */
+const fieldFonts = (field) => {
+  const mounted = mountedHints.get(field);
+  const fontKey = fontKeyOf(field);
+  if (mounted && mounted.fonts && mounted.fontKey === fontKey) return mounted.fonts;
+  const fonts = fontsOf(getComputedStyle(field));
+  if (mounted) Object.assign(mounted, { fonts, fontKey });
+  return fonts;
+};
+
 /**
  * What a field's hidden copy is to hold, read before any copy is written: its
- * classes, the button room it needs (`roomRequest`) and the canvas font of its
- * texts (null where it needs none: no buttons, no given text).
- * @typedef {{ copy: HTMLElement, className: string, room: RoomRequest | null, canvasFont: string | null }} HintCopyRead
+ * classes, the button room it needs (`roomRequest`) and the fonts of its texts
+ * (null where it needs none: no buttons, no given text).
+ * @typedef {{ copy: HTMLElement, className: string, room: RoomRequest | null, fonts: FieldFonts | null }} HintCopyRead
  */
 
 /**
- * @param {HTMLInputElement | HTMLSelectElement} field
+ * @param {HintField} field
  * @param {HintWidthBinding} binding
  * @returns {HintCopyRead | null} null for a field that is not beside a copy
  */
@@ -279,8 +333,113 @@ const readHintCopy = (field, binding) => {
   const copy = cell && cell.classList.contains('hint-width-field') ? cell.querySelector(':scope > [data-hint-width]') : null;
   if (!(copy instanceof HTMLElement)) return null;
   const list = offeredList(field);
-  const fonts = typeof binding.value === 'string' && binding.value || hasButtons(field, list) ? fontsOf(getComputedStyle(field)) : null;
-  return { copy, className: field.className, room: fonts && roomRequest(field, list, fonts.font), canvasFont: fonts && fonts.canvasFont };
+  const fonts = typeof binding.value === 'string' && binding.value || hasButtons(field, list) ? fieldFonts(field) : null;
+  return { copy, className: field.className, room: fonts && roomRequest(field, list, fonts.font), fonts };
+};
+
+/**
+ * Write a copy's text, the copy's first child, before its probe.
+ * @param {HintField} field
+ * @param {HintCopyRead} read
+ * @param {HintWidthBinding} binding
+ */
+const writeHintText = (field, read, binding) => {
+  const own = fieldText(field);
+  const given = typeof binding.value === 'string' ? binding.value : '';
+  // A given text had its font read with the room (`readHintCopy`).
+  const text = given && read.fonts !== null && textWidth(read.fonts.canvasFont, given) > textWidth(read.fonts.canvasFont, own) ? given : own;
+  const node = read.copy.firstChild;
+  if (!(node instanceof Text)) read.copy.prepend(text);
+  else if (node.data !== text) node.data = text;
+};
+
+/** @type {{ size: ResizeObserver, root: MutationObserver } | null} */
+let fontObservers = null;
+
+/**
+ * Drop the kept fonts of the fields in the page and write their copies again
+ * as a pass does: read all, then write. It runs where an inherited font
+ * changed: in a ResizeObserver callback (after layout, before paint) or a
+ * MutationObserver callback (before the page renders).
+ * @param {ReadonlyArray<HintField>} fields
+ */
+const rewriteHints = (fields) => {
+  /** @type {Array<[HintField, HintWidthBinding]>} */
+  const shown = [];
+  for (const field of fields) {
+    const mounted = mountedHints.get(field);
+    if (!mounted || !field.isConnected) continue;
+    mounted.fonts = null;
+    shown.push([field, mounted.binding]);
+  }
+  writeCopyRooms(shown).forEach((read, index) => { if (read) writeHintText(shown[index][0], read, shown[index][1]); });
+};
+
+/** The observers of the inherited font, made with the first mounted field. */
+const observeFonts = () => {
+  if (fontObservers) return fontObservers;
+  const size = new ResizeObserver((entries) => rewriteHints(entries.flatMap(({ target }) => {
+    const field = fieldOfProbe.get(target);
+    return field ? [field] : [];
+  })));
+  const root = new MutationObserver(() => rewriteHints([...mountedHints.keys()]));
+  root.observe(document.documentElement, { attributes: true, attributeFilter: [...ROOT_FONT_ATTRIBUTES] });
+  fontObservers = { size, root };
+  return fontObservers;
+};
+
+/**
+ * Keep a field beside its copy with its latest binding; the first time, put
+ * the probe of its font size in its copy (one em high, no width, out of the
+ * copy's flow, so the copy's width and text stay as they are) and watch it.
+ * @param {HintField} field
+ * @param {HintCopyRead} read
+ * @param {HintWidthBinding} binding
+ */
+const keepHint = (field, read, binding) => {
+  const mounted = mountedHints.get(field);
+  if (mounted) {
+    mounted.binding = binding;
+    return;
+  }
+  const probe = document.createElement('span');
+  Object.assign(probe.style, { position: 'absolute', width: '0', height: '1em' });
+  read.copy.append(probe);
+  fieldOfProbe.set(probe, field);
+  mountedHints.set(field, { binding, probe, fonts: read.fonts, fontKey: fontKeyOf(field) });
+  observeFonts().size.observe(probe);
+};
+
+/**
+ * A field's `unmounted` hook: stop watching its probe and drop what is kept.
+ * @param {HintField} field
+ */
+const forgetHint = (field) => {
+  const mounted = mountedHints.get(field);
+  if (!mounted) return;
+  observeFonts().size.unobserve(mounted.probe);
+  mountedHints.delete(field);
+};
+
+/**
+ * Read the copies of fields with their bindings (`readHintCopy`), measure the
+ * rooms they need (`buttonRoomsOf`), then write each copy's room and classes
+ * where they differ and keep the field (`keepHint`).
+ * @param {ReadonlyArray<[HintField, HintWidthBinding]>} fields
+ * @returns {Array<HintCopyRead | null>}
+ */
+const writeCopyRooms = (fields) => {
+  const reads = fields.map(([field, binding]) => readHintCopy(field, binding));
+  const rooms = buttonRoomsOf(reads.map((read) => read && read.room));
+  reads.forEach((read, index) => {
+    if (!read) return;
+    const { copy, className } = read;
+    const room = `${rooms[index]}px`;
+    if (copy.style.getPropertyValue(HINT_BUTTON_ROOM_PROPERTY) !== room) copy.style.setProperty(HINT_BUTTON_ROOM_PROPERTY, room);
+    if (copy.className !== className) copy.className = className;
+    keepHint(fields[index][0], read, fields[index][1]);
+  });
+  return reads;
 };
 
 /**
@@ -298,28 +457,18 @@ const pendingTexts = new Map();
 
 /**
  * Write the classes and button rooms of the copies of the flush's fields that
- * are in the page (`pendingCopies`): read them all with their latest bindings
- * (`readHintCopy`), measure the rooms they need (`buttonRoomsOf`), then write
- * each copy's room and classes where they differ, and leave each field's read
- * with its number of hooks in `pendingTexts`. A field that is not in the page
- * is left in `pendingCopies` for its own first hook, which drops it.
- * @param {HTMLInputElement | HTMLSelectElement} field the field of the hook that calls it
+ * are in the page (`pendingCopies`) with their latest bindings
+ * (`writeCopyRooms`), and leave each field's read with its number of hooks in
+ * `pendingTexts`. A field that is not in the page is left in `pendingCopies`
+ * for its own first hook, which drops it.
+ * @param {HintField} field the field of the hook that calls it
  */
 const writePendingRooms = (field) => {
   const fields = [...pendingCopies].filter(([pending]) => pending.isConnected);
   pendingCopies.delete(field);
   for (const [pending] of fields) pendingCopies.delete(pending);
-  const reads = fields.map(([pending, { binding }]) => readHintCopy(pending, binding));
-  const rooms = buttonRoomsOf(reads.map((read) => read && read.room));
-  reads.forEach((read, index) => {
-    const [pending, { hooks }] = fields[index];
-    pendingTexts.set(pending, { read, hooks });
-    if (!read) return;
-    const { copy, className } = read;
-    const room = `${rooms[index]}px`;
-    if (copy.style.getPropertyValue(HINT_BUTTON_ROOM_PROPERTY) !== room) copy.style.setProperty(HINT_BUTTON_ROOM_PROPERTY, room);
-    if (copy.className !== className) copy.className = className;
-  });
+  const reads = writeCopyRooms(fields.map(([pending, { binding }]) => [pending, binding]));
+  reads.forEach((read, index) => { pendingTexts.set(fields[index][0], { read, hooks: fields[index][1].hooks }); });
 };
 
 /**
@@ -343,11 +492,7 @@ const writeHintCopy = (field, binding) => {
   if (!pending.hooks) pendingTexts.delete(field);
   const { read } = pending;
   if (!read) throw new Error('v-hint-width needs its field in a .hint-width-field beside a [data-hint-width] copy.');
-  const own = fieldText(field);
-  const given = typeof binding.value === 'string' ? binding.value : '';
-  // A given text had its font read with the room (`readHintCopy`).
-  const text = given && read.canvasFont !== null && textWidth(read.canvasFont, given) > textWidth(read.canvasFont, own) ? given : own;
-  if (read.copy.textContent !== text) read.copy.textContent = text;
+  writeHintText(field, read, binding);
 };
 
 /**
@@ -367,6 +512,7 @@ const collectCopy = (field, binding) => {
 export const hintWidth = {
   beforeMount: collectCopy,
   beforeUpdate: collectCopy,
+  unmounted: forgetHint,
   mounted: writeHintCopy,
   updated: writeHintCopy
 };
