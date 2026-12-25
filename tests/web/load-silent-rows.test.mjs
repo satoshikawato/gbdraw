@@ -1246,8 +1246,9 @@ test('OV-4772: each drawing whose saved request Load cannot read has a row of it
 });
 
 // OV-4564 (review): a shown drawing whose feature catalog cannot be read takes the legacy admission of its saved
-// Results (feature-recovery-failed). That admission runs the display's checks too, so a Result with malformed
-// composition metadata drops its set with a row instead of failing the Load.
+// Results. That admission runs the display's checks too, so a Result with malformed composition metadata drops its
+// set with a row instead of failing the Load. The set keeps no Result, so no Features row says its preview stays
+// (OV-4770).
 test('OV-4564: a Result with malformed composition metadata in a drawing whose feature catalog cannot be read drops its set', async () => {
   const session = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))]));
   const circular = session.drawings.findIndex((drawing) => drawing.id === 'circular');
@@ -1259,8 +1260,28 @@ test('OV-4564: a Result with malformed composition metadata in a drawing whose f
   const loaded = await importSession(await input(session), { transformLegacyResultSvg, confirmLoadRepairs: async () => true });
   assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
   const rows = loaded.repairs.map(({ code, path }) => `${code} ${path}`);
-  assert.deepEqual([...rows].sort(), [
-    `feature-recovery-failed drawings[${circular}].editorState.featureCatalog`,
-    `session-part-dropped drawings[${circular}].results`
-  ]);
+  assert.deepEqual(rows, [`session-part-dropped drawings[${circular}].results`]);
+});
+
+// OV-4770: the Features row says the drawing's SVG preview stays, so Load lists it only beside Results it keeps. A
+// shown drawing whose Results cannot be read and whose feature catalog cannot be read has the one row of its Results;
+// the catalog alone gives the Features row, and the preview stays.
+test('OV-4770: a feature catalog that cannot be read is listed only for a drawing that keeps its saved Results', async () => {
+  const base = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))]));
+  const circular = base.drawings.findIndex((drawing) => drawing.id === 'circular');
+  /** @param {boolean} unreadResults */
+  const loaded = async (unreadResults) => {
+    const session = structuredClone(base);
+    session.ui.activeDrawingId = 'circular';
+    const drawing = session.drawings[circular];
+    drawing.editorState = { ...drawing.editorState, featureCatalog: { ...drawing.editorState.featureCatalog, schema: 1 } };
+    if (unreadResults) drawing.results[0].content = 42;
+    const result = await importSession(await input(session), { transformLegacyResultSvg, confirmLoadRepairs: async () => true });
+    assert.equal(result.status, 'ok', JSON.stringify(result.error));
+    return { rows: result.repairs.map(({ code, path }) => `${code} ${path}`), shown: state.results.value.length };
+  };
+  assert.deepEqual(await loaded(true), { rows: [`session-part-dropped drawings[${circular}].results`], shown: 0 });
+  assert.deepEqual(await loaded(false), {
+    rows: [`feature-recovery-failed drawings[${circular}].editorState.featureCatalog`], shown: base.drawings[circular].results.length
+  });
 });

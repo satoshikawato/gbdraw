@@ -1386,7 +1386,7 @@ const committedResultSetFaults = (set, version, storedSchema = storedRequestSche
   const expectedCatalogSchema = FEATURE_CATALOG_SCHEMA_BY_SESSION_VERSION[Number(version)] ?? 3;
   if (featureCatalog !== null && (!isPlainObject(featureCatalog) || featureCatalog.schema !== expectedCatalogSchema)) {
     faults.push({ kind: 'catalog' });
-  } else if (Array.isArray(results) && results.length > 0 && featureCatalog === null && faults[0]?.kind !== 'results') {
+  } else if (Array.isArray(results) && results.length > 0 && featureCatalog === null) {
     faults.push({ kind: 'catalog-null' });
   }
   return faults;
@@ -1497,7 +1497,9 @@ export const drawingRequestFault = (set, at) => {
  * A20). Results that cannot be read are dropped with the members that name
  * them (positional: rule 6); an absent editor state reads as an empty one; a
  * stale receipt reads as none, with a row; a catalog that cannot be read is
- * dropped, and the Results stay without one (`feature-recovery-failed`).
+ * dropped, and the Results stay without one (`feature-recovery-failed`). A
+ * set that loses its Results lists no catalog: no Result is left for one to
+ * describe, and no preview stays (OV-4770).
  * @param {SessionInput} set
  * @param {readonly ResultSetFault[]} faults Of `set` (`committedResultSetFaults`).
  * @param {ResultSetPath} at
@@ -1521,7 +1523,9 @@ const readCommittedResultSet = (set, faults, at, repairs) => {
     editorState.alignmentResetReceipt = null;
   }
   if (kinds.has('catalog') || kinds.has('catalog-null')) {
-    repairs.push(loadRepair({ code: 'feature-recovery-failed', path: `${at}editorState.featureCatalog`, effect: 'dropped' }));
+    if (!kinds.has('results')) {
+      repairs.push(loadRepair({ code: 'feature-recovery-failed', path: `${at}editorState.featureCatalog`, effect: 'dropped' }));
+    }
     editorState.featureCatalog = null;
   }
   if (!kinds.has('results')) return { ...set, editorState };
@@ -1541,8 +1545,8 @@ const readCommittedResultSet = (set, faults, at, repairs) => {
  * out, with what names them, as `readCommittedResultSet` leaves out the
  * opened drawing's unreadable Results. The drawing keeps its request, which
  * names its input files and the settings its draft does not hold: it loads
- * them as it does with its Results (OV-4629). No catalog fault is listed: no
- * Result is left for a catalog to describe.
+ * them as it does with its Results (OV-4629). Its catalog is not listed
+ * (`readCommittedResultSet`).
  * @param {SessionInput} set
  * @param {readonly ResultSetFault[]} faults Of `set` (`committedResultSetFaults`).
  * @param {ResultSetPath} at
@@ -1550,7 +1554,7 @@ const readCommittedResultSet = (set, faults, at, repairs) => {
  * @returns {SessionInput}
  */
 export const readDrawingSetWithoutResults = (set, faults, at, repairs) => readCommittedResultSet(set, [
-  ...faults.filter(({ kind }) => !['results', 'catalog', 'catalog-null'].includes(kind)), { kind: 'results' }
+  ...faults, { kind: 'results' }
 ], at, repairs);
 
 /**
