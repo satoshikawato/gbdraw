@@ -3936,11 +3936,13 @@ test('CLI per-record rows keep File order available and move whole File blocks',
   expect(drawnOrder).toEqual(['TESTA', 'TESTB', 'REGEX.1']);
 });
 
-// OV-3324: a Session whose Linear card draws a whole multi-record File, with a saved comparison that names the File's
-// records one by one (a hand-edited or older Session), asks for a decision on Load. After Replace, Generate splits the
-// card as it does for an editable comparison, so LOSATP searches every record of the File and the figure draws.
-test('Replace on a loaded whole multi-record card splits it on Generate and searches every record', async ({ page }, testInfo) => {
-  test.setTimeout(300000);
+/**
+ * A Session whose Linear card draws a whole multi-record File (two-records.gb, cardinality all, no record chosen) beside
+ * regex_rules.gb, with a saved comparison that names the File's records one by one (a hand-edited or older Session), so
+ * Load asks for a decision on it.
+ * @param {import('@playwright/test').TestInfo} testInfo
+ */
+const writeWholeCardSession = async (testInfo) => {
   const blast = testInfo.outputPath('testb-regex.tsv');
   writeFileSync(blast, 'TESTB\tREGEX.1\t100\t300\t0\t0\t1\t300\t1\t300\t1e-30\t500\n');
   const cliSession = testInfo.outputPath('whole-card-cli.gbdraw');
@@ -3960,7 +3962,15 @@ test('Replace on a loaded whole multi-record card splits it on Generate and sear
     { queryRecordIndex: 1, subjectRecordIndex: 2 });
   const wholeSession = testInfo.outputPath('whole-card.gbdraw');
   writeFileSync(wholeSession, Buffer.from(await (await sessionFileOf(session)).arrayBuffer()));
+  return wholeSession;
+};
 
+// OV-3324: a Session whose Linear card draws a whole multi-record File, with a saved comparison that names the File's
+// records one by one (a hand-edited or older Session), asks for a decision on Load. After Replace, Generate splits the
+// card as it does for an editable comparison, so LOSATP searches every record of the File and the figure draws.
+test('Replace on a loaded whole multi-record card splits it on Generate and searches every record', async ({ page }, testInfo) => {
+  test.setTimeout(300000);
+  const wholeSession = await writeWholeCardSession(testInfo);
   await page.addInitScript(() => {
     window.__WHOLE_CARD_SEARCHED__ = [];
     // Each protein matches the subject's protein of the same place over their whole length.
@@ -4002,6 +4012,38 @@ test('Replace on a loaded whole multi-record card splits it on Generate and sear
       ribbon.getAttribute('data-query-record-index'), ribbon.getAttribute('data-subject-record-index')]))].sort();
   });
   expect(ribbonRecords).toEqual(['0', '1', '2']);
+});
+
+// OV-4713: Clear keeps no saved comparison, so Generate splits the same card as Replace does, and a crop set on the
+// whole card goes to its first record (as for an editable comparison) instead of being refused.
+test('Clear on a loaded whole multi-record card splits it on Generate and crops its first record', async ({ page }, testInfo) => {
+  test.setTimeout(300000);
+  const wholeSession = await writeWholeCardSession(testInfo);
+  await openApp(page);
+  await loadDefinitionSession(page, wholeSession);
+  const cards = () => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.map(
+    (seq) => [seq.region_record_id, seq.region_start, seq.region_end]));
+  // The crop fields' own handler.
+  await page.evaluate(() => {
+    const app = window.__GBDRAW_APP__;
+    app.setLinearCardWindow(app.linearSeqs[0], 0, 'start', '100');
+    app.setLinearCardWindow(app.linearSeqs[0], 0, 'end', '1200');
+  });
+  const resolution = page.locator('[data-imported-comparison-resolution]');
+  await expect(resolution).toContainText('Saved comparison needs a decision');
+  await resolution.getByRole('button', { name: 'Clear comparison' }).click();
+
+  expect(await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.runAnalysis())).toEqual({ status: 'ok' });
+  expect(await cards()).toEqual([['TESTA', 100, 1200], ['TESTB', null, null], ['', null, null]]);
+  const drawn = await page.evaluate(() => {
+    const svg = new DOMParser().parseFromString(window.__GBDRAW_APP__.currentResults()[0].content, 'image/svg+xml');
+    return {
+      records: [...new Set([...svg.querySelectorAll('[data-gbdraw-record-id]')].map(
+        (node) => node.getAttribute('data-gbdraw-record-id')))],
+      ribbons: svg.querySelectorAll('[data-pairwise-match-style]').length
+    };
+  });
+  expect(drawn).toEqual({ records: ['TESTA', 'TESTB', 'REGEX.1'], ribbons: 0 });
 });
 
 test('@comparison-contract source order survives pending multi-record discovery', async ({ page }) => {
