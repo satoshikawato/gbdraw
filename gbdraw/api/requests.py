@@ -6,6 +6,7 @@ They intentionally do not parse session documents or expose CLI argument names.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -636,18 +637,21 @@ def drawn_record_identity(record_input: RecordInput) -> str | None:
     held = (_HELD_DRAWN_RECORD_KEYS.get() or {}).get(id(record_input))
     if held is not None and held[0] is record_input:
         return held[1]
+    source = record_input.source
+    return drawn_identity_of(
+        record_input, lambda: held_window_of(source.record) if isinstance(source, InMemoryRecordSource) else None
+    )
+
+
+def drawn_identity_of(record_input: RecordInput, window_of: Callable[[], str | None]) -> str | None:
+    """:func:`drawn_record_identity` of ``record_input`` without the answer a planning holds: ``window_of`` reads the
+    record its held origin names it a window of (``None``: none), for a caller that read the held origin once itself.
+    It is asked only for an input without windows of its own: one with windows is a record of its own."""
+
     if record_input.windows:
         return record_input.record_key
-    source = record_input.source
-    window_of = held_window_of(source.record) if isinstance(source, InMemoryRecordSource) else None
-    return drawn_identity_of(record_input, window_of)
-
-
-def drawn_identity_of(record_input: RecordInput, window_of: str | None) -> str | None:
-    """:func:`drawn_record_identity` of ``record_input`` whose held origin names ``window_of`` as the record it draws a
-    window of (``None``: no held origin names one), for a caller that read the held origin once itself."""
-
-    return window_of if window_of is not None else record_input.record_key
+    record_key = window_of()
+    return record_key if record_key is not None else record_input.record_key
 
 
 @contextmanager

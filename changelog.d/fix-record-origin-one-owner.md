@@ -1,18 +1,25 @@
-- Fixed: In the Python API, the windows of a Linear record given again to a new
-  request unchanged, each under a key of its own, are still drawn as windows of
-  that record: record translations and a Similarity alignment plan that name
-  the record now cover them, as they cover the windows when first planned. Such
-  a request was refused for missing translation keys. A window that was edited
-  before it was given again is a record of its own: it takes a translation
-  under its own key, and a request that has a translation only for the record
-  it was cut from is refused when it is built, with the missing key named.
-- Fixed: A Session saved from a Linear request that gives one window of a
-  record again, with record translations or a Similarity alignment plan for
-  that record, now opens and draws the figure of the request. The Session
-  wrote the window as a record of its own but kept the record's key in the
-  translations and the plan, so it could not be opened.
-- Fixed: A Session saved from a Linear request that gives back two windows of
-  one record, each taken from a separate request that planned that record, now
-  draws the record once with both windows, as the request does. The Session wrote each
-  window as a record of its own, so it drew two rows, and with record
-  translations or a Similarity alignment plan it could not be saved.
+- Fixed: In the Python API, a Similarity alignment plan that names a Linear
+  record now applies to the windows of that record given again unchanged in a
+  new request, each under a key of its own, as record translations for that
+  record already did. Such a request was refused.
+- Fixed: In the Python API, a window of a Linear record that was edited before
+  it was given again, or that is given again with a window of its own, is
+  drawn as a record of its own and takes a record translation under its own
+  key. A request that gave it one was refused. A request that gives it none,
+  only a translation for the record it was cut from, is still refused, and the
+  message names the missing key.
+- Fixed: A Session saved from a Linear request that gives back windows of a
+  record taken from earlier requests now draws the figure of the request.
+  Such a Session could draw two windows from separate requests in two rows
+  where the request drew them side by side as one record, or draw windows
+  given in rows of their own as one row. It could fail to open or draw when
+  one window was given back with record translations for its record, when
+  windows in rows of their own had a comparison between them, or when a
+  region annotation named the record by its ID or as the only record. A
+  region annotation that named a record by its number (`#2`) could land on
+  another record or on none.
+- Changed: When a Session cannot hold such a drawing, for example two windows
+  of a record drawn side by side with a different label each, or a region
+  annotation that covers both windows of a record written as two records,
+  saving it is refused with a message, instead of writing a Session that draws
+  another figure.

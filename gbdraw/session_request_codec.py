@@ -120,6 +120,7 @@ from gbdraw.io.record_select import (
     in_draw_order,
     parse_record_selector,
     reverse_complemented_records,
+    select_record_units,
 )
 from gbdraw.io.record_sequences import same_bases, sequence_view, two_turns
 from gbdraw.io.regions import RecordWindow, RegionSpec, crop_record_to_region, five_prime_cut_of_feature, region_text
@@ -168,6 +169,7 @@ from gbdraw.annotations import (
     annotation_track_params_from_mapping,
 )
 from gbdraw.annotations.models import DEFAULT_HIGHLIGHT_FILL
+from gbdraw.annotations.resolve import materialize_annotation_sets, resolve_annotations
 
 from .api.options import (
     CIRCULAR_DEFAULT_PLOT_TITLE_POSITION,
@@ -876,17 +878,8 @@ def _encode_canonical_request(
     # revision 5) and Reverse (PD-OI-2242).
     from gbdraw.api.request_render import linear_record_rows
 
-    # Where the planner read each record, while the record is unchanged since (OV-2923): read once per save.
-    origins = {
-        position: origin
-        for position, record in enumerate(request.records)
-        if isinstance(record.source, InMemoryRecordSource) and (origin := held_record_origin(record.source.record)) is not None
-    }
-    identities = [
-        drawn_identity_of(record, origin.window_of if (origin := origins.get(position)) is not None else None)
-        for position, record in enumerate(request.records)
-    ]
-    records, frames, renamed = _encode_records(
+    origins, identities = _held_origins_and_identities(request.records)
+    records, frames, renamed, written = _encode_records(
         request.records,
         resources=resources,
         per_record=mode == "linear" or grouping == "single",
@@ -906,7 +899,7 @@ def _encode_canonical_request(
         "grouping": grouping,
         "records": records,
         "diagramOptions": _encode_diagram_options(
-            _with_written_keys(request.options, renamed),
+            _with_written_keys(_with_written_record_selectors(request, written, renamed), renamed),
             record_count=len(request.records),
             resources=resources,
             file_names=request.file_names or {},
@@ -1450,7 +1443,7 @@ def _encode_records(
     identities: Sequence[str | None],
     rows: tuple[tuple[int, ...], ...] | None,
     named: frozenset[str],
-) -> tuple[list[dict[str, Any]], tuple[tuple[int, bool], ...], WrittenKeys]:
+) -> tuple[list[dict[str, Any]], tuple[tuple[int, bool], ...], WrittenKeys, tuple[int, ...]]:
     """Encode records; the in-memory records of one source file share a resource.
 
     The planner projects each displayed record to an in-memory record. When
@@ -1479,7 +1472,8 @@ def _encode_records(
     displayed search frame, so comparison rows that touch it are written in
     that frame; a source file with a reverse complement keeps its rows. And
     the keys each record is written with where they differ from the key the
-    request names it by (``WrittenKeys``).
+    request names it by (``WrittenKeys``), and the place among the written
+    records of the record each request record is written in.
 
     Given-back units of a record with windows (their held origin names the
     record) are written as that record with one window each only where the
@@ -1612,7 +1606,25 @@ def _encode_records(
         else (0, False)
         for position, record in enumerate(records)
     )
-    return list(payloads.values()), frames, renamed
+    return list(payloads.values()), frames, renamed, _written_places(payloads, unit_groups, len(records))
+
+
+def _held_origins_and_identities(
+    records: Sequence[RecordInput],
+) -> tuple[dict[int, RecordOrigin], list[str | None]]:
+    """By position, where the planner read each record, while the record is unchanged since (OV-2923), read once per
+    save; and the key of the record each draws (``drawn_identity_of``), read from those origins."""
+
+    origins = {
+        position: origin
+        for position, record in enumerate(records)
+        if isinstance(record.source, InMemoryRecordSource) and (origin := held_record_origin(record.source.record)) is not None
+    }
+    identities = [
+        drawn_identity_of(record, lambda: origins[position].window_of if position in origins else None)
+        for position, record in enumerate(records)
+    ]
+    return origins, identities
 
 
 def _record_ids_left_out(
@@ -1747,6 +1759,18 @@ def _written_keys(payloads: Mapping[int, Mapping[str, Any]], identities: Sequenc
         if (identity := identities[position]) is not None:
             by_identity.setdefault(identity, []).append(str(payload["recordKey"]))
     return {identity: tuple(names) for identity, names in by_identity.items() if names != [identity]}
+
+
+def _written_places(
+    payloads: Mapping[int, object], unit_groups: Mapping[int, tuple[int, ...]], count: int
+) -> tuple[int, ...]:
+    """By request position, the place among the written records (``payloads``, by position) of the record each of
+    ``count`` request records is written in: a unit of a record written with windows is written in its first unit's
+    record (``unit_groups``, by the first's position)."""
+
+    place = {position: index for index, position in enumerate(payloads)}
+    first_of = {member: first for first, members in unit_groups.items() for member in members}
+    return tuple(place[first_of.get(position, position)] for position in range(count))
 
 
 def _unit_fields(record: RecordInput) -> tuple[object, ...]:
@@ -1918,6 +1942,62 @@ def _with_written_keys(
     if [row["value"] for row in rows] == list(table["value"]):
         return options
     return replace(options, colors=replace(colors, color_table=DataFrame(rows, columns=table.columns)))
+
+
+def _with_written_record_selectors(
+    request: DiagramRequest, written: Sequence[int], renamed: WrittenKeys
+) -> CircularDiagramOptions | LinearDiagramOptions:
+    """``request``'s options with every annotation that selects a record (by ``#index``, by ID, or as the only record)
+    selecting the record the Session writes it on, when a record is written as several records (``WrittenKeys``).
+    ``written`` is the place among the written records of each request record's record.
+
+    ``#index`` counts the records drawn, so the records after one written as several move. An annotation on a record
+    written as several selects the one it lands on in the live figure, by ``#index``; one that lands on several of
+    them is refused, as is an annotation table that would need a change."""
+
+    options = request.options
+    annotations = options.annotations
+    if annotations is None or all(len(keys) == 1 for keys in renamed.values()):
+        return options
+    mode: Literal["circular", "linear"] = "linear" if isinstance(request, LinearDiagramRequest) else "circular"
+    sets = materialize_annotation_sets(annotations, mode=mode)
+    if not any(isinstance(item.target, (CoordinateSpan, FeatureSpan)) for each in sets for item in each.annotations):
+        return options
+    from gbdraw.api.request_render import resolve_request_records
+
+    # The records the live figure draws, and where each annotation lands on them (as the plan resolves it).
+    drawn = resolve_request_records(request)
+    record_of = [written[provenance.input_index] for provenance in drawn.provenance]
+    landed: dict[tuple[str, str], set[int]] = {}
+    for piece in resolve_annotations(sets, drawn.records, mode=mode, record_transforms=drawn.transforms).annotations:
+        landed.setdefault((piece.set_id, piece.id), set()).add(record_of[piece.record_index])
+
+    def selector(set_id: str, annotation: RegionAnnotation) -> RegionAnnotation:
+        target = annotation.target
+        if not isinstance(target, (CoordinateSpan, FeatureSpan)):
+            return annotation
+        try:
+            places = sorted({record_of[unit] for unit in select_record_units(drawn.records, target.record)})
+        except ValueError:  # the live figure refuses it too
+            return annotation
+        if len(places) > 1:
+            on = landed.get((set_id, annotation.id), set())
+            if len(on) > 1:
+                _refuse_unwritable(f"Annotation {set_id}/{annotation.id} lands on a record written as several records.")
+            places = sorted(on) or places[:1]
+        elif target.record is None or target.record.record_index is None:
+            return annotation
+        chosen = RecordSelector(raw=f"#{places[0] + 1}", record_id=None, record_index=places[0])
+        return annotation if chosen == target.record else replace(annotation, target=replace(target, record=chosen))
+
+    selected = tuple(
+        replace(each, annotations=tuple(selector(each.id, item) for item in each.annotations)) for each in sets
+    )
+    if selected == sets:
+        return options
+    if not annotations.sets:
+        _refuse_unwritable("Its annotation table selects records by a place or name the written records change.")
+    return replace(options, annotations=replace(annotations, sets=selected))
 
 
 def _in_memory_crop(record: RecordInput) -> tuple[SeqRecord, RecordInput] | None:

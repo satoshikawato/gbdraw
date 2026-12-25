@@ -1430,6 +1430,72 @@ def test_a_session_of_given_back_window_units_replays_the_live_figure_or_is_refu
     assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "records"}
 
 
+def _selected(units: list[SeqRecord], tmp_path: Path, selector: str | None, span: tuple[int, int],
+              table: bool = False) -> LinearDiagramRequest:
+    """``units`` (``a``, ``b``, and ``r`` when there are three) in rows of their own, with a band on ``span`` (in
+    source coordinates) of the record ``selector`` names: given as a set, or as a table."""
+
+    import pandas as pd
+
+    from gbdraw.annotations import AnnotationOptions, AnnotationSet, CoordinateSpan, RegionAnnotation
+    from gbdraw.io.record_select import parse_record_selector
+
+    if table:
+        annotations = AnnotationOptions(table=pd.DataFrame([{
+            "set_id": "s1", "id": "a1", "mark": "band", "label": "BAND", "record": selector,
+            "start": span[0], "end": span[1],
+        }]))
+    else:
+        annotations = AnnotationOptions(sets=(AnnotationSet("s1", (RegionAnnotation(
+            "a1", CoordinateSpan(parse_record_selector(selector), *span), label="BAND", mark="band"
+        ),)),))
+    rows = [(row, None) for row in range(1, len(units) + 1)]
+    return _units_request(
+        units, tmp_path, *rows, options=LinearDiagramOptions(config_overrides=_TRACKS, annotations=annotations)
+    )
+
+
+# Each case: the request, and what its Session does, as in ``_WRITTEN_UNITS``. Units of record ``w`` written as two
+# records ``a`` and ``b``, and a record ``r``. ``#2`` names ``r`` live (``#index`` counts records) and ``#3`` in the
+# Session; ``#1`` and ``src`` name ``w``, whose band lies in one window (near: the first; far: the second) or both.
+_NEAR, _FAR, _BOTH = (6001, 8000), (41001, 43000), (6001, 45000)
+_SELECTED_UNITS = {
+    "apart-#1-near": (lambda d: _selected(_between(_apart(d)), d, "#1", _NEAR), "replay"),
+    "apart-#1-far": (lambda d: _selected(_between(_apart(d)), d, "#1", _FAR), "replay"),
+    "apart-#1-both": (lambda d: _selected(_between(_apart(d)), d, "#1", _BOTH), "refuse"),
+    "apart-#2": (lambda d: _selected(_between(_apart(d)), d, "#2", _FAR), "replay"),
+    "apart-id-far": (lambda d: _selected(_between(_apart(d)), d, "src", _FAR), "replay"),
+    "apart-id-other": (lambda d: _selected(_between(_apart(d)), d, "other", _FAR), "replay"),
+    "apart-only-far": (lambda d: _selected(_apart(d), d, None, _FAR), "replay"),
+    "one-#2": (lambda d: _selected(_between(_given_units(d)), d, "#2", _NEAR), "replay"),
+    "apart-#2-table": (lambda d: _selected(_between(_apart(d)), d, "#2", _FAR, table=True), "refuse"),
+    "apart-#1-near-table": (lambda d: _selected(_between(_apart(d)), d, "#1", _NEAR, table=True), "replay"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_SELECTED_UNITS))
+def test_an_annotation_on_a_record_written_as_several_records_lands_where_it_did_live(case: str, tmp_path: Path) -> None:
+    """An annotation selects a record by ``#index`` (which counts records), by ID or as the only record. When the
+    units of one record are written as records of their own, the Session selects the record the annotation lands on
+    live: the record it named, moved, or the one unit of it the annotation lands on. One landing on several units, or
+    given in a table that would need a change, is refused at save with a code."""
+
+    from gbdraw.exceptions import stated_diagnostic
+    from gbdraw.session import SessionConversionError
+
+    make, expected = _SELECTED_UNITS[case]
+    request = make(tmp_path)
+    if expected == "replay":
+        live, replay = _replayed(request, tmp_path)
+        assert "BAND" in live
+        assert _without_record_keys(replay) == _without_record_keys(live)
+        return
+    render_request(request)
+    with pytest.raises(SessionConversionError, match="cannot hold this drawing") as caught:
+        save_session_document(tmp_path / "saved.gbdraw", request)
+    assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "records"}
+
+
 @pytest.mark.parametrize("mode", ["none", "translations", "plan", "aligned"])
 def test_two_windows_of_one_record_planned_apart_are_saved_as_that_record(mode: str, tmp_path: Path) -> None:
     """OV-4836: the two windows of ``w`` planned in two separate plannings, one unit from each, given back together.

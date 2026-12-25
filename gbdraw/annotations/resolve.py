@@ -453,7 +453,9 @@ def resolve_annotation_set(
     )
 
 
-def _materialize_sets(options: AnnotationOptions, *, mode: str) -> tuple[AnnotationSet, ...]:
+def materialize_annotation_sets(options: AnnotationOptions, *, mode: str) -> tuple[AnnotationSet, ...]:
+    """The annotation sets ``options`` give: its sets, or those its table or table file holds, read for ``mode``."""
+
     if options.sets:
         return options.sets
     # `mode` is checked by the resolver; the table readers accept the same two values.
@@ -472,7 +474,7 @@ def read_annotation_options(
 
     if options is None or not options.table_file:
         return options
-    return AnnotationOptions(sets=_materialize_sets(options, mode=mode))
+    return AnnotationOptions(sets=materialize_annotation_sets(options, mode=mode))
 
 
 def resolve_annotations(
@@ -492,7 +494,7 @@ def resolve_annotations(
     if annotations is None:
         return ResolvedAnnotationBundle(())
     sets = (
-        _materialize_sets(annotations, mode=mode)
+        materialize_annotation_sets(annotations, mode=mode)
         if isinstance(annotations, AnnotationOptions)
         else tuple(annotations)
     )
@@ -513,6 +515,7 @@ def resolve_annotations(
 
 __all__ = [
     "annotation_midpoint",
+    "materialize_annotation_sets",
     "merge_annotation_segments",
     "read_annotation_options",
     "resolve_annotation_set",
