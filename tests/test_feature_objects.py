@@ -90,7 +90,6 @@ SITES: dict[str, int] = {
     "gbdraw/io/genome.py::parse_gff_fasta::record.features": 1,
     "gbdraw/io/genome.py::read_flat_file_records.parse::SeqIO.parse": 1,
     "gbdraw/io/genome.py::read_flat_file_records::record.features": 1,
-    "gbdraw/io/genome.py::scan_features_recursive::.sub_features": 2,
     "gbdraw/io/genome.py::scan_features_recursive::SeqFeature()": 1,
     "gbdraw/io/record_fit.py::_fit_crop::record.features": 3,
     "gbdraw/io/record_fit.py::_fit_record.carried::.sub_features": 2,
