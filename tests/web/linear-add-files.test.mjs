@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { File } from 'node:buffer';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 
 globalThis.window = {
   Vue: {
@@ -29,7 +29,7 @@ globalThis.document = {
   querySelector: () => null,
   querySelectorAll: () => []
 };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 const { state, createDrawingState } = await import('../../gbdraw/web/js/state.js');
 const { bindLinearSeqFile } = await import('../../gbdraw/web/js/services/drawing/inputs.js');
