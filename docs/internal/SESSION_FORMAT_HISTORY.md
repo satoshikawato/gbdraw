@@ -228,7 +228,9 @@ stored there a BLAST table that the writer held without its file's text: a
 `--comparisons_table` row, or a Python `LinearComparison` (gbdraw 0.14.0 to
 0.14.5 wrote them so). The schema-10 writer (`_encode_comparisons` in
 `gbdraw/session_request_codec.py`) stores such a table as `nucleotideBlast`:
-its rows as BLAST outfmt 6 text, in a resource named after the table's file
+a `--comparisons_table` row's file as it was given, as it stores a `-b` file
+(`LinearComparison.source_path`), and a Python table's rows as BLAST outfmt 6
+text, in a resource named after the table's file
 (`comparison-table-<n>.tsv` when it has none). It chooses the kind from
 `LinearComparison.protein_matches`, which the protein analysis sets. A table
 with columns beyond the 12 BLAST columns (rows bound to features) keeps

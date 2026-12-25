@@ -4605,20 +4605,16 @@ def _encode_comparisons(
                 "Session up to 40; write it with gbdraw.session.save_session_document, "
                 "which moves it to the search frame (OV-1183)."
             )
-        comparison = reverse_unbound_endpoint_rows(comparison, *endpoint_frames)
-        text = None if comparison.protein_matches else comparison_table_text(comparison.matches)
-        if text is not None:
-            # A BLAST table given without its file's text keeps its rows, under its file's name (OV-3512).
-            resource_id = resources.add_bytes(
-                _resource_id(f"comparison-table-{index}"),
-                kind="nucleotide-blast",
-                name=comparison.source_name or f"comparison-table-{index}.tsv",
-                content=text.encode("utf-8"),
-            )
+        if comparison.source_path is None or comparison.protein_matches:
+            comparison = reverse_unbound_endpoint_rows(comparison, *endpoint_frames)
+        given_resource = None if comparison.protein_matches else _given_table_resource(
+            index, comparison, frames=endpoint_frames, resources=resources
+        )
+        if given_resource is not None:
             result.append(
                 {
                     "kind": "nucleotideBlast",
-                    "resourceId": resource_id,
+                    "resourceId": given_resource,
                     "queryRecordIndex": comparison.query_record_index,
                     "subjectRecordIndex": comparison.subject_record_index,
                     "sourceName": comparison.source_name,
@@ -4746,6 +4742,34 @@ def _encode_protein_settings(options: LinearDiagramOptions) -> dict[str, Any]:
             continue
         settings[key] = encoded
     return settings
+
+
+def _given_table_resource(
+    index: int,
+    comparison: LinearComparison,
+    *,
+    frames: tuple[tuple[int, bool], tuple[int, bool]],
+    resources: RequestResources,
+) -> str | None:
+    """The resource of a BLAST table a render was given, or None when its rows have no BLAST text.
+
+    The file a ``--comparisons_table`` row read is stored as it was given, by the owner of a ``-b`` file; rows given
+    without a file (a Python caller's, mapped to the persisted frame by the caller) keep their rows, under their file's name
+    (OV-3512).
+    """
+
+    resource_id = _resource_id(f"comparison-table-{index}")
+    if comparison.source_path is not None:
+        return _nucleotide_blast_resource(resource_id, comparison.source_path, frames=frames, resources=resources)
+    text = comparison_table_text(comparison.matches)
+    if text is None:
+        return None
+    return resources.add_bytes(
+        resource_id,
+        kind="nucleotide-blast",
+        name=comparison.source_name or f"comparison-table-{index}.tsv",
+        content=text.encode("utf-8"),
+    )
 
 
 def _nucleotide_blast_resource(

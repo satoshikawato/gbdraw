@@ -895,6 +895,41 @@ def test_a_cli_session_stores_a_comparison_table_as_a_nucleotide_table_and_repla
     assert (tmp_path / "replay.svg").read_bytes() == (tmp_path / "table.svg").read_bytes()
 
 
+def test_a_cli_session_stores_a_comparison_table_file_as_it_was_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `--comparisons_table` row's file is stored as the file the user gave (its comment line, number format and
+    gzip kept), under the name it was given as, as a `-b` file is: a Session holds one item per input file
+    (PD-OI-127). Its replay draws the same figure."""
+
+    import gzip
+
+    from tests.test_render_stage_protein_analysis import _request
+
+    request, _identities = _request("pairwise", tmp_path)
+    blast = tmp_path / "pair hits.tsv.gz"
+    blast.write_bytes(gzip.compress(
+        b"# BLASTN 2.15.0+\nrec0\trec1\t90.000\t40\t0\t0\t1\t40\t1\t40\t1e-20\t200.0\n", mtime=0
+    ))
+    table = tmp_path / "comparisons.tsv"
+    table.write_text("blast\tquery\tsubject\npair hits.tsv.gz\t#1\t#2\n", encoding="utf-8")
+    sidecar = tmp_path / "table.gbdraw"
+    _cli(monkeypatch, "linear", "--gbk", *(str(record.source.path) for record in request.records[:2]),
+         "--comparisons_table", str(table), "-o", str(tmp_path / "table"), "-f", "svg",
+         "--session_output", str(sidecar))
+
+    payload = read_session_payload(sidecar)
+    (stored,) = [
+        item for item in drawing_view(payload, mode="linear")["renderRequest"]["comparisons"] if "resourceId" in item
+    ]
+    assert (stored["kind"], stored["resourceId"], stored["sourceName"]) == (
+        "nucleotideBlast", "comparison-table-1", "pair hits.tsv.gz"
+    )
+    assert base64.b64decode(payload["resources"]["comparison-table-1"]["data"]) == blast.read_bytes()
+    _cli(monkeypatch, "render", "--session", str(sidecar), "-o", str(tmp_path / "replay"), "-f", "svg")
+    assert (tmp_path / "replay.svg").read_bytes() == (tmp_path / "table.svg").read_bytes()
+
+
 def test_a_cli_session_replay_words_a_protein_pair_without_a_match_as_its_fresh_render(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

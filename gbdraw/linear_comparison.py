@@ -101,6 +101,9 @@ class LinearComparison:
 
     ``source_name`` is the name of the file the decoder read the rows from.
 
+    ``source_path`` is the file a ``--comparisons_table`` row read the rows from: a Session stores that file as it
+    was given, as it stores a ``-b`` file.
+
     ``protein_matches`` marks the rows of a LOSATP protein comparison: the
     protein analysis that made them sets it, and the input summary words the
     comparison by it. A Session stores it as the comparison's kind: a protein
@@ -120,6 +123,7 @@ class LinearComparison:
     drawn_feature_ids: bool = field(default=False, repr=False, compare=False)
     # The file the rows were read from, when they were (the input summary names it).
     source_name: str | None = field(default=None, repr=False, compare=False)
+    source_path: str | None = field(default=None, repr=False, compare=False)
     protein_matches: bool = field(default=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
