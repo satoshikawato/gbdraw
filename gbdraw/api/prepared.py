@@ -44,6 +44,8 @@ class _BuiltRecord(NamedTuple):
     # The record's owner and structure stamps, taken when it was built in a transaction (D-05); None outside one,
     # and for a header that held its features already (the entry's own stamp covers it).
     stamps: tuple[Hashable, Hashable] | None
+    # What building it added to the parse's retained bytes (:func:`_built_record_bytes`).
+    retained_bytes: int
 
 
 @dataclass(frozen=True, eq=False)
@@ -94,7 +96,9 @@ class ParsedRecordInputs:
                     _owner_stamp((record,), walk_features=True),
                     _owner_stamp((record,), walk_features=False),
                 )
-            built = self._built[index] = _BuiltRecord(record, catalog, stamps)
+            built = self._built[index] = _BuiltRecord(
+                record, catalog, stamps, _built_record_bytes(record, catalog, header=self.headers[index]),
+            )
         return built
 
     def built_mismatch(self, *, walk_features: bool, memo: dict[int, bytes]) -> str | None:
@@ -164,6 +168,9 @@ class _PreparedCacheEntry:
     owner_stamp: Hashable
     structure_stamp: Hashable
     retained_bytes: int
+    # A parsed source only: how many of its built records ``retained_bytes``
+    # counts; a commit adds those built since (:func:`_with_built_records`).
+    counted_builds: int = 0
     # Render stages only: the keys of the stages its build called, kept when
     # this entry is reused (design 2.3, M10).
     inner_keys: frozenset[Hashable] = frozenset()
@@ -678,24 +685,48 @@ def _retained_bytes(value: object, source_bytes: int) -> int:
     if isinstance(value, tuple) and records is None:
         # A nucleotide edge holds its text beside its frame.
         return sum(_retained_bytes(item, source_bytes) for item in value)
-    if records is not None:
-        total = 0
-        for record in records:
-            features = getattr(record, "features", ())
-            total += len(record.seq) + len(features) * 512
-            total += sum(
-                len(getattr(feature, "qualifiers", None) or {}) * 64
-                for feature in features
-            )
-        catalogs: tuple[SourceFeatureCatalog, ...] = (
-            tuple(built.source_features for built in value._built.values()) if isinstance(value, ParsedRecordInputs)
-            else tuple(item.source_features for item in getattr(value, "provenance", ()))
+    if isinstance(value, ParsedRecordInputs):
+        # Its headers, and each record a reader built (counted when it is built).
+        return sum(len(record.seq) + _feature_bytes(record) for record in value.headers) + sum(
+            built.retained_bytes for built in value._built.values()
         )
-        # A catalog holds its captured features; entries are built on demand.
-        for catalog in catalogs:
-            total += sum(128 + len(item.location_parts) * 96 for item in catalog.captured)
-        return total
+    if records is not None:
+        return sum(len(record.seq) + _feature_bytes(record) for record in records) + sum(
+            _catalog_bytes(item.source_features) for item in getattr(value, "provenance", ())
+        )
     return source_bytes
+
+
+def _feature_bytes(record: SeqRecord) -> int:
+    # The estimate's read of the features, as before it counted built records (moved here, not a new reader).
+    features = getattr(record, "features", ())
+    return len(features) * 512 + sum(len(getattr(feature, "qualifiers", None) or {}) * 64 for feature in features)
+
+
+def _catalog_bytes(catalog: SourceFeatureCatalog) -> int:
+    # A catalog holds its captured features; entries are built on demand.
+    return sum(128 + len(item.location_parts) * 96 for item in catalog.captured)
+
+
+def _built_record_bytes(record: SeqRecord, catalog: SourceFeatureCatalog, *, header: SeqRecord) -> int:
+    """What a record built from ``header`` adds to its parse: its catalog, and the features of a flat file's
+    record, built beside its header (which shares the sequence); a header that held its features counts them."""
+
+    return _catalog_bytes(catalog) + (0 if record is header else _feature_bytes(record))
+
+
+def _with_built_records(entry: _PreparedCacheEntry) -> _PreparedCacheEntry:
+    """``entry`` with the bytes of the records its parse built since it was counted (a parse only adds records)."""
+
+    value = entry.value
+    if not isinstance(value, ParsedRecordInputs) or len(value._built) == entry.counted_builds:
+        return entry
+    added = tuple(value._built.values())[entry.counted_builds:]
+    return dataclasses.replace(
+        entry,
+        retained_bytes=entry.retained_bytes + sum(built.retained_bytes for built in added),
+        counted_builds=len(value._built),
+    )
 
 
 class PreparedBiologicalInputCache:
@@ -1043,6 +1074,7 @@ class PreparedBiologicalInputCache:
             retained_bytes=_retained_bytes(
                 value, sum(identity.size for identity in resource_identities)
             ),
+            counted_builds=len(value._built) if isinstance(value, ParsedRecordInputs) else 0,
         )
         transaction.pending[layer][key] = entry
         transaction.used[layer].add(key)
@@ -1167,6 +1199,7 @@ class PreparedBiologicalInputCache:
                         # error stays the one it raises.
                         continue
                 previous = current.pop(key, None)
+                entry = _with_built_records(entry)
                 self._retained_total += entry.retained_bytes - (
                     previous.retained_bytes if previous is not None else 0
                 )
@@ -1199,7 +1232,6 @@ class PreparedBiologicalInputCache:
                 for key in inputs.get(layer, ()):
                     if key in current and key not in retained and key not in transaction.used[layer]:
                         retained[key] = current[key]
-                        retained_total += current[key].retained_bytes
                         held.update(current[key].resource_identities)
                         kept += 1
             # A hidden file's entries of its last render, for this drawing only:
@@ -1215,16 +1247,18 @@ class PreparedBiologicalInputCache:
                         for identity in entry.resource_identities
                     ):
                         retained[key] = entry
-                        retained_total += entry.retained_bytes
                         held.update(entry.resource_identities)
                         kept += 1
             for key, entry in self._used_entries(layer, transaction):
                 retained[key] = entry
-                retained_total += entry.retained_bytes
                 held.update(entry.resource_identities)
                 # A pending key is a new entry, not one kept from the layer.
                 if key in current:
                     kept += 1
+            # A kept parse counts the records a reader built since it was counted.
+            for key, entry in retained.items():
+                retained[key] = entry = _with_built_records(entry)
+                retained_total += entry.retained_bytes
             replacements[layer] = (retained, kept)
         for layer, (replacement, kept) in replacements.items():
             evicted = len(self._layers[layer]) - kept

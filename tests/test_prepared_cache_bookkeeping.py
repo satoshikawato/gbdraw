@@ -209,3 +209,77 @@ def test_a_cached_record_names_the_resource_where_the_worker_keeps_it(tmp_path: 
     named |= {record.annotations["gbdraw_source_file"] for record in (*collection.records, *parsed)}
     assert named and named <= kept
     assert all(Path(path).is_file() for path in named)
+
+
+def _dev_estimate(records: list[SeqRecord], catalogs: list[object]) -> int:
+    """The estimate of a parse that holds every record with its features and every catalog (dev bf282d320)."""
+
+    total = sum(
+        len(record.seq) + len(record.features) * 512 + sum(len(feature.qualifiers) * 64 for feature in record.features)
+        for record in records
+    )
+    return total + sum(
+        128 + len(item.location_parts) * 96 for catalog in catalogs for item in catalog.captured  # type: ignore[attr-defined]
+    )
+
+
+def _write_flat_and_gff3(tmp_path: Path) -> tuple[Path, Path, Path]:
+    from Bio import SeqIO
+
+    records = []
+    for name in ("ONE", "TWO"):
+        record = SeqRecord(Seq("ACGT" * 50), id=name, name=name, annotations={"molecule_type": "DNA"})
+        record.features = [
+            SeqFeature(FeatureLocation(start, start + 30, strand=1), type="CDS",
+                       qualifiers={"locus_tag": [f"{name}_{start}"], "product": ["p"]})
+            for start in range(0, 150, 40)
+        ]
+        records.append(record)
+    genbank = tmp_path / "two.gb"
+    SeqIO.write(records, genbank, "genbank")
+    fasta = tmp_path / "two.fasta"
+    SeqIO.write(records, fasta, "fasta")
+    gff = tmp_path / "two.gff3"
+    gff.write_text("##gff-version 3\n" + "".join(
+        f"{record.id}\tsrc\tCDS\t{int(feature.location.start) + 1}\t{int(feature.location.end)}\t.\t+\t0\t"
+        f"ID={feature.qualifiers['locus_tag'][0]};product=p\n"
+        for record in records for feature in record.features
+    ), encoding="ascii")
+    return genbank, gff, fasta
+
+
+@pytest.mark.parametrize("kind", ["genbank", "gff3"])
+def test_retained_bytes_count_a_record_when_it_is_built(tmp_path: Path, kind: str) -> None:
+    """A parsed source counts each record's features and catalog once a reader builds it, also after the put."""
+
+    from gbdraw.api.request_render import load_render_source_records
+    from gbdraw.api.requests import GenBankInputSource, GffFastaInputSource
+
+    genbank, gff, fasta = _write_flat_and_gff3(tmp_path)
+    source = GenBankInputSource(genbank) if kind == "genbank" else GffFastaInputSource(gff, fasta)
+    parsed = load_render_source_records(source)
+    path, identity = _resource(tmp_path)
+    cache = PreparedBiologicalInputCache()
+    with cache.transaction(resource_paths={path: identity}, diagnostics=None):
+        cache.get_or_build("parsed", ("parsed",), frozenset({identity}), lambda: parsed)
+    before = cache._layers["parsed"][("parsed",)].retained_bytes
+
+    diagnostics: dict[str, dict[str, int]] = {"metrics": {}}
+    with cache.transaction(resource_paths={path: identity}, diagnostics=diagnostics):
+        assert cache.get_or_build("parsed", ("parsed",), frozenset({identity}), object) is parsed
+        built = parsed.record(1)
+    after = cache._layers["parsed"][("parsed",)].retained_bytes
+
+    # A flat file's header holds no features: building the record adds them and its catalog. A GFF3 header holds
+    # its features already (counted when the parse was put): building it adds its catalog.
+    assert after >= before + (len(built.features) * 512 if kind == "genbank" else 128 * len(built.features)) > before
+    _assert_bookkeeping_matches_a_recount(cache)
+    assert diagnostics["metrics"]["preparedInputCacheRetainedBytes"] == cache._retained_total
+    # Every record built: what dev counted for the parse that held them all.
+    with cache.transaction(resource_paths={path: identity}, diagnostics=None):
+        cache.get_or_build("parsed", ("parsed",), frozenset({identity}), object)
+        parsed.record(0)
+    assert cache._layers["parsed"][("parsed",)].retained_bytes == _dev_estimate(
+        list(parsed.all_records()), [parsed.source_features(index) for index in range(len(parsed.headers))]
+    )
+    _assert_bookkeeping_matches_a_recount(cache)
