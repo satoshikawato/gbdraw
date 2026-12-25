@@ -3783,6 +3783,79 @@ def test_gui_only_linear_session_keeps_b_for_uploaded_tables_when_no_card_is_spl
 
 
 @pytest.mark.parametrize(
+    ("records", "table_card", "pair"),
+    [
+        # A split card's table, and a table after a card without one: both go through the written comparisons table.
+        ([("TESTA", "TESTB"), ("TESTC",)], 0, "record #1 TESTA and record #3 TESTC"),
+        ([("TESTA",), ("TESTB",), ("TESTC",)], 1, "record #2 TESTB and record #3 TESTC"),
+    ],
+)
+def test_gui_only_linear_session_names_each_uploaded_table_by_its_stored_name_in_the_log_and_the_session_it_writes(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, records: list[tuple[str, ...]], table_card: int, pair: str
+) -> None:
+    # Review r5b N1 (the OV-4438 class): the replay reads each table from a copy ('files_linearSeqs_1_blast-pair
+    # hits.tsv'); the log, the request's file names and the Session it writes name the file the Session stored.
+    query, subject = pair.split(" and ")
+    hits = f"{query.split()[-1]}\t{subject.split()[-1]}\t95.0\t100\t5\t0\t1\t100\t1\t100\t1e-30\t180\n".encode()
+    cards = [
+        {"gb": _file_entry(f"card{index}.gb", _circular_genbank(*((record_id, "g", "41..125") for record_id in ids))
+                           .encode())}
+        | ({"blast": _file_entry("pair hits.tsv", hits)} if index == table_card else {})
+        for index, ids in enumerate(records)
+    ]
+    session_path = tmp_path / "gui.json"
+    session_path.write_text(json.dumps(_linear_losat_session(cards, "")), encoding="utf-8")
+    spec = session_to_cli_args(
+        json.loads(session_path.read_text(encoding="utf-8")), mode="linear", temp_dir=tmp_path / "args",
+        output_override=None, format_override=None,
+    )
+    assert sorted(spec.file_names.values()) == sorted(["pair hits.tsv", *(f"card{index}.gb" for index in range(len(records)))])
+    caplog.clear()
+    with caplog.at_level("INFO"):
+        linear_main(["--session", str(session_path), "--output", str(tmp_path / "out"), "--format", "svg",
+                     "--session_output", str(tmp_path / "out.gbdraw")])
+    assert [message for message in caplog.messages if message.startswith("Comparison table")] == [
+        f"Comparison table pair hits.tsv ({pair}): kept 1 of 1 row."
+    ]
+    saved = load_session_document(tmp_path / "out.gbdraw")
+    request = drawing_view(saved.to_dict(), mode="linear")["renderRequest"]
+    assert [item.get("sourceName") for item in request["comparisons"] if item["kind"] == "nucleotideBlast"] == [
+        "pair hits.tsv"
+    ]
+    # The table's bytes are one resource, under the safe form of its stored name, as a fresh '-b "pair hits.tsv"' run
+    # stores it.
+    assert sorted(descriptor["name"] for descriptor in saved.resources.descriptors.values()) == sorted(
+        ["pair_hits.tsv", *(f"card{index}.gb" for index in range(len(records)))]
+    )
+
+
+def test_gui_only_linear_session_writes_each_cards_file_once_for_all_its_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Review r5b N2: a split card's records read its one file; the replay wrote (decoded and saved) that file, and its
+    # depth file, again for each record.
+    written: list[str] = []
+    materialize = session_io_module.materialize_embedded_file
+    monkeypatch.setattr(
+        session_io_module, "materialize_embedded_file",
+        lambda entry, **kwargs: written.append(kwargs["role"]) or materialize(entry, **kwargs),
+    )
+    three = _circular_genbank(("TESTA", "a", "41..125"), ("TESTB", "b", "41..125"), ("TESTC", "c", "41..125")).encode()
+    depth = _file_entry("d.tsv", b"TESTA\t1\t5\n")
+    session = _linear_losat_session(
+        [{"gb": _file_entry("three.gb", three), "depth": [depth]}, {"gb": _file_entry("b.gb", _two_records())}], ""
+    )
+    session["config"]["form"]["show_depth"] = True
+    _, args = _linear_replay(session, tmp_path)
+    assert [Path(path).name for path in args.gbk] == ["files_linearSeqs_0_gb-three.gb"] * 3 + ["files_linearSeqs_1_gb-b.gb"] * 2
+    assert [[Path(path).name for path in track] for track in args.depth_track] == [
+        ["files_linearSeqs_0_depth_0-d.tsv"] * 3 + ["none"] * 2
+    ]
+    # Each record file once for its record count and once for the command line; the depth file once.
+    assert sorted(written) == sorted(["files_linearSeqs_0_gb"] * 2 + ["files_linearSeqs_1_gb"] * 2 + ["files_linearSeqs_0_depth_0"])
+
+
+@pytest.mark.parametrize(
     ("card", "message"),
     [
         ({"gff": None, "fasta": "a.fa"}, "Linear sequence #1 has a FASTA file and no GFF3 file"),
@@ -3807,6 +3880,34 @@ def test_gui_only_linear_gff_session_refuses_a_card_with_one_of_its_two_files(
     session["files"]["linearSeqs"][0] = {"gff": None, "fasta": None}
     _, args = _linear_replay(session, tmp_path)
     assert (len(args.gff), len(args.fasta)) == (1, 1)
+
+
+@pytest.mark.parametrize(
+    ("input_type", "card", "message"),
+    [
+        ("gff", {"fasta": "a.fa"}, "Linear sequence #1 has a FASTA file and no GFF3 file"),
+        ("gb", {"gb": "a.gb", "region_start": 10}, "Linear sequence #1 has an incomplete region start/end"),
+        ("gb", {"gb": "a.gb", "windows": [{"start": 10}]}, "Linear sequence #1 has a window without a valid start"),
+    ],
+)
+def test_gui_only_linear_session_names_a_card_by_the_number_web_load_shows(
+    tmp_path: Path, input_type: str, card: dict, message: str
+) -> None:
+    # Review r5b N3: Web Load drops a card with none of its files (collapseEmptyLinearSeqList), so the card after it is
+    # sequence 1 there; the replay counted the saved list and named it #2.
+    entries = {
+        "a.fa": _file_entry("a.fa", b">TESTA\n" + b"ACGT" * 10 + b"\n"),
+        "a.gb": _file_entry("a.gb", _circular_genbank(("TESTA", "a", "41..125")).encode()),
+    }
+    gff = _file_entry("b.gff3", b"##gff-version 3\nTESTA\t.\tgene\t1\t10\t.\t+\t.\tID=g1\n")
+    session = _linear_losat_session([
+        {},
+        {key: entries.get(value, value) if isinstance(value, str) else value for key, value in card.items()},
+        {"gff": gff, "fasta": entries["a.fa"]} if input_type == "gff" else {"gb": entries["a.gb"]},
+    ], "")
+    session["ui"]["lInputType"] = input_type
+    with pytest.raises(ValidationError, match=rf"^{message}"):
+        session_to_cli_args(session, mode="linear", temp_dir=tmp_path, output_override=None, format_override=None)
 
 
 @pytest.mark.parametrize("mode", ["circular", "linear"])
