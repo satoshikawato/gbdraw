@@ -19,6 +19,7 @@ import { featureSequenceReads, unreadSequence } from '../services/catalog-sequen
 import { memberFastaFeature } from '../services/feature-sequence-fasta.js';
 import { ownEntry } from '../utils/own-entry.js';
 import { toRaw } from '../utils/vue-raw.js';
+import { HIGHLIGHT_ATTRIBUTES, HIGHLIGHT_RECORD_SELECTOR, highlightRecordAttribute } from '../services/result-paint-bases.js';
 import { clearDormantGroupNames, clearGroupRename, setGroupDescription, setGroupName } from '../services/drawing/group-names.js';
 import {
   ORTHOGROUP_ID_KEYS,
@@ -254,10 +255,8 @@ const getCandidateSearchText = (candidate) => [
 
 /** @param {Element} el */
 const setOriginalStroke = (el) => {
-  if (!el.hasAttribute('data-og-original-stroke')) {
-    el.setAttribute('data-og-original-stroke', el.getAttribute('stroke') || '');
-    el.setAttribute('data-og-original-stroke-width', el.getAttribute('stroke-width') || '');
-  }
+  if (el.hasAttribute(highlightRecordAttribute('stroke'))) return;
+  HIGHLIGHT_ATTRIBUTES.forEach((attribute) => el.setAttribute(highlightRecordAttribute(attribute), el.getAttribute(attribute) || ''));
 };
 
 /** @param {Element | null | undefined} element @param {FeatureIdentity} candidate */
@@ -889,15 +888,13 @@ export const createOrthogroupEditor = ({ state, getCommittedRequest = () => null
     if (!svgContainer.value) return;
     const svg = svgContainer.value.querySelector('svg');
     if (!svg) return;
-    svg.querySelectorAll('[data-og-original-stroke], [data-og-original-stroke-width]').forEach((el) => {
-      const stroke = el.getAttribute('data-og-original-stroke');
-      const strokeWidth = el.getAttribute('data-og-original-stroke-width');
-      if (stroke) el.setAttribute('stroke', stroke);
-      else el.removeAttribute('stroke');
-      if (strokeWidth) el.setAttribute('stroke-width', strokeWidth);
-      else el.removeAttribute('stroke-width');
-      el.removeAttribute('data-og-original-stroke');
-      el.removeAttribute('data-og-original-stroke-width');
+    svg.querySelectorAll(HIGHLIGHT_RECORD_SELECTOR).forEach((el) => {
+      HIGHLIGHT_ATTRIBUTES.forEach((attribute) => {
+        const original = el.getAttribute(highlightRecordAttribute(attribute));
+        if (original) el.setAttribute(attribute, original);
+        else el.removeAttribute(attribute);
+        el.removeAttribute(highlightRecordAttribute(attribute));
+      });
     });
   };
 
