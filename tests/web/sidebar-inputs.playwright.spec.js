@@ -355,7 +355,7 @@ test('a one-record File shows its record names on the File card', async ({ page 
   await showDrawing(page, { kind: 'linear' });
   const card = page.locator('[data-linear-source-card]').first();
   const fileNames = card.locator('[data-linear-source-defaults]');
-  const definition = page.getByLabel('Definition for sequence 1', { exact: true });
+  const definition = page.getByLabel('Organism / strain for sequence 1', { exact: true });
   const subtitle = page.getByLabel('Subtitle / title for sequence 1', { exact: true });
   const recordOptions = card.locator('[data-linear-record-options]');
 
@@ -436,10 +436,10 @@ test('a one-record File that holds a File names value keeps the File names block
 
   const card = page.locator('[data-linear-source-card]').first();
   const fileNames = card.locator('[data-linear-source-defaults]');
-  const fileDefinition = page.getByLabel('Default definition for file 1', { exact: true });
+  const fileDefinition = page.getByLabel('Organism / strain for file 1', { exact: true });
   const cardNames = card.locator(':scope > details > [data-linear-record-names]');
   const names = card.locator('[data-linear-record-options] [data-linear-record-names]');
-  const definition = page.getByLabel('Definition for sequence 1', { exact: true });
+  const definition = page.getByLabel('Organism / strain for sequence 1', { exact: true });
   await expect(fileNames).toBeVisible();
   await expect(fileNames).toContainText('Names for all records in this file');
   await expect(fileDefinition).toHaveValue('File organism');
@@ -513,7 +513,7 @@ for (const { kind, files, gff = false, names } of typedFirstUploads) {
     await showDrawing(page, { kind: 'linear' });
     if (gff) await page.locator('input[type="radio"][value="gff"]:visible').check();
     const card = page.locator('[data-linear-source-card]').first();
-    await page.getByLabel('Definition for sequence 1', { exact: true }).fill('Typed first');
+    await page.getByLabel('Organism / strain for sequence 1', { exact: true }).fill('Typed first');
     await page.getByLabel('Subtitle / title for sequence 1', { exact: true }).fill('Typed subtitle');
     await page.getByLabel('Subtitle / title for sequence 1', { exact: true }).press('Tab');
     await chooseFiles(card, files);
@@ -525,8 +525,8 @@ for (const { kind, files, gff = false, names } of typedFirstUploads) {
     expect(await page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.map((seq) => (
       [seq.definition, seq.record_subtitle, seq.file_definition, seq.file_subtitle])))).toEqual(names);
     // The card shows the name where it now lives, and Generate draws it.
-    await expect(names.length > 1 ? page.getByLabel('Default definition for file 1', { exact: true })
-      : page.getByLabel('Definition for sequence 1', { exact: true })).toHaveValue('Typed first');
+    await expect(names.length > 1 ? page.getByLabel('Organism / strain for file 1', { exact: true })
+      : page.getByLabel('Organism / strain for sequence 1', { exact: true })).toHaveValue('Typed first');
     await page.evaluate(() => Object.assign(window.__GBDRAW_APP__.form, {
       legend: 'none', show_gc: false, show_skew: false, show_labels_linear: 'none'
     }));
@@ -554,7 +554,7 @@ for (const { kind, first, second, drawnId, gff = false } of oneRecordReplacement
     await showDrawing(page, { kind: 'linear' });
     if (gff) await page.locator('input[type="radio"][value="gff"]:visible').check();
     const card = page.locator('[data-linear-source-card]').first();
-    const definition = page.getByLabel('Definition for sequence 1', { exact: true });
+    const definition = page.getByLabel('Organism / strain for sequence 1', { exact: true });
     await chooseFiles(card, first);
     await definition.fill('Typed first');
     await definition.press('Tab');
@@ -577,12 +577,12 @@ test('a File with two records keeps its File names block and per-record names', 
     namedGenbank('TWO_A', 'Aeromonas hydrophila') + namedGenbank('TWO_B', 'Aeromonas hydrophila'), 2);
   const card = page.locator('[data-linear-source-card]').first();
   const fileNames = card.locator('[data-linear-source-defaults]');
-  const fileDefinition = page.getByLabel('Default definition for file 1', { exact: true });
+  const fileDefinition = page.getByLabel('Organism / strain for file 1', { exact: true });
   const expectTwoRecordCard = async () => {
     await expect(fileNames).toBeVisible();
     await expect(card.locator(':scope > details > [data-linear-record-names]')).toHaveCount(0);
-    await expect(card.locator('[data-linear-record-options]').getByLabel(/^Definition for sequence [12]$/)).toHaveCount(2);
-    await expect(page.getByLabel('Definition for sequence 1', { exact: true })).toBeHidden();
+    await expect(card.locator('[data-linear-record-options]').getByLabel(/^Organism \/ strain for sequence [12]$/)).toHaveCount(2);
+    await expect(page.getByLabel('Organism / strain for sequence 1', { exact: true })).toBeHidden();
   };
   await expectTwoRecordCard();
   await expect(fileDefinition).toHaveValue('');

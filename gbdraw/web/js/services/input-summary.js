@@ -14,7 +14,7 @@
 import { INPUT_WARNINGS_OF_DRAWN_INPUT, ONE_CIRCLE_INPUT_NOT_DRAWN } from '../contracts/schema.generated.js';
 import { ONE_CIRCLE_REFUSALS } from '../mode-profiles.js';
 import { diagnosticError } from '../utils/error-normalization.js';
-import { t } from '../utils/i18n.js';
+import { itemListText, t } from '../utils/i18n.js';
 
 /**
  * @typedef {object} InputWarning
@@ -184,6 +184,6 @@ const omissionName = ({ kind, name }) => (
 export const oneCircleOmittedText = (summary, kind) => {
   const omitted = (summary === null ? [] : summary.oneCircleOmitted).filter((omission) => kind === undefined || omission.kind === kind);
   return omitted.length ? t('Not drawn on one circle: {names}. They stay in this drawing and are drawn again when One circle is off.', {
-    names: omitted.map(omissionName).join(', ')
+    names: itemListText(omitted.map(omissionName))
   }) : '';
 };

@@ -97,12 +97,12 @@ test('Record Layout has one cell per window with the drawing\'s circled number; 
     await type(windows.getByLabel('Window 2 end for sequence 1', { exact: true }), '12000');
 
     await page.getByLabel('Advanced comparison and layout', { exact: true }).click();
-    await page.getByLabel('Arrange linear records in rows', { exact: true }).check();
+    await page.getByLabel('Arrange in rows', { exact: true }).check();
     const cells = page.locator('[data-linear-record-layout-cell]');
     await expect(cells).toHaveCount(2);
     // Each cell shows the record's "#1" and the window's circled number in the drawing, from Python's plan.
     await expect(cells.locator('[data-linear-record-layout-window]')).toHaveText(['1', '2']);
-    await expect(page.getByLabel('Linear record row for sequence 1, window 2', { exact: true })).toHaveValue('1');
+    await expect(page.getByLabel(/^Linear record row for #1 .*, window 2$/)).toHaveValue('1');
 
     // Up on the second window puts it first in the row: the drawing draws it first and numbers it 1.
     await cells.nth(1).getByRole('button', { name: 'Up' }).click();

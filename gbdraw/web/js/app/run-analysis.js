@@ -322,15 +322,13 @@ const DIAGRAM_PROGRESS_MESSAGES = Object.freeze({
   finalizing: msg('Finalizing diagram results...')
 });
 // The status line of a diagram Worker stage, shown in the processing overlay
-// while it runs. The first-use runtime preparation names its real step:
-// "step 2 of 5, loading the package installer" (the Worker marks the step
-// names with `msg`).
+// while it runs. The first-use runtime preparation names its real step: the
+// Worker sends the whole line of the step, marked with `msg`, with {step} and
+// {total} to fill ("…: step 2 of 5, loading the package installer...").
 /** @param {{ stage?: string, step?: number, total?: number, label?: string }} progress */
 const diagramProgressMessage = ({ stage = '', step, total, label } = {}) => {
   const message = DIAGRAM_PROGRESS_MESSAGES[/** @type {keyof typeof DIAGRAM_PROGRESS_MESSAGES} */ (stage)] || '';
-  return stage === 'preparing-runtime' && step && total && label
-    ? t('Preparing diagram runtime (first use): step {step} of {total}, {label}...', { step, total, label: tm(label) })
-    : tm(message);
+  return stage === 'preparing-runtime' && step && total && label ? tm(label, { step, total }) : tm(message);
 };
 /**
  * The one owner of a diagram Worker progress report in the processing
@@ -398,7 +396,7 @@ const forcedLabelFeatureIds = (operations, { features, diagramOptions }) => {
 
 const getNow = () => (typeof globalThis.performance?.now === 'function' ? performance.now() : Date.now());
 /** @param {number} ms */
-const formatDuration = (ms) => `${(ms / 1000).toFixed(2)}s`;
+const formatDuration = (ms) => `${numberText(ms / 1000, 2)}s`;
 
 /** @param {DrawingState} drawing @param {WebState['featureEditRemovalCount']} removalCount @returns {GenerateDraftIntent} */
 const captureGenerateIntent = (drawing, removalCount) => ({
@@ -2494,7 +2492,7 @@ export const createRunAnalysis = ({
     );
     if (totalChars > 50 * 1024 * 1024 && !await askBeforeLargeDownload(askChoice, {
       title: t('Download large reproducibility files?'),
-      description: t('The ZIP holds about {size} MB of input and helper files.', { size: (totalChars / (1024 * 1024)).toFixed(1) })
+      description: t('The ZIP holds about {size} MB of input and helper files.', { size: numberText(totalChars / (1024 * 1024), 1) })
     })) return;
     downloadBlob(createZipBlob(materializedFiles), latestCliHelperArchiveName);
   };
@@ -6853,7 +6851,7 @@ export const createRunAnalysis = ({
 
     if (losatExportBytesExceedLimit(totalBytes) && !await askBeforeLargeDownload(askChoice, {
       title: t('Download large LOSAT tables?'),
-      description: t('The raw LOSAT TSV files total about {size} MB.', { size: (totalBytes / (1024 * 1024)).toFixed(1) })
+      description: t('The raw LOSAT TSV files total about {size} MB.', { size: numberText(totalBytes / (1024 * 1024), 1) })
     })) return;
 
     for (const { entry, idx, hydrated } of hydratedEntries) {

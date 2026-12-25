@@ -278,11 +278,13 @@ def _configure_gallery_presentation(page: Page) -> None:
     toggle_disclosure(colors)
     preset = page.get_by_label("Preset scheme", exact=True)
     preset.select_option(PLASTID_PRESET_ID)
-    preset.locator("xpath=..").get_by_role("button", name="Apply preset", exact=True).click()
+    # The page has one Apply preset button; the select sits in its own width wrapper (OV-4618).
+    page.get_by_role("button", name="Apply preset", exact=True).click()
     page.wait_for_function(
         "(count) => window.__GBDRAW_APP__?.manualSpecificRules?.length === count",
         arg=PLASTID_RULE_COUNT,
     )
+    _dismiss_unseen_rules_notice(page)
     toggle_disclosure(colors)
 
     labels = page.get_by_label("Labels", exact=True)
@@ -312,7 +314,7 @@ def _configure_gallery_presentation(page: Page) -> None:
 
     title = page.get_by_label("Titles and Record Labels", exact=True)
     toggle_disclosure(title)
-    page.get_by_role("textbox", name="Plot Title", exact=True).fill("")
+    page.get_by_role("textbox", name="Plot Title text", exact=True).fill("")
     page.get_by_label("Plot Title Position", exact=True).select_option("none")
     page.get_by_label("Default font size", exact=True).fill("28")
     toggle_disclosure(title)
@@ -434,6 +436,28 @@ def _configure_region_tint_slot(page: Page) -> tuple[dict[str, Any], ...]:
     if z != -1:
         raise AssertionError(f"The plastome_tint Underlay must sit below the features (z {z!r})")
     return slots
+
+
+# The rows of the plastid preset that color no feature of this record, each told from the preset's other row of its
+# name by what differs (OV-4609): no gene of this record is named orf<number>, so the ORFs /gene row matches none; the
+# transfer RNAs /gene row colors the tRNAs first, before the /product row; and the rRNA features carry no /gene, so the
+# ribosomal RNAs /gene row matches none.
+UNSEEN_PRESET_RULES = (
+    'The rule "ORFs" (gene, ^orf[0-9]+): No drawn feature matches it.',
+    'The rule "transfer RNAs" (product): 37 features are colored first by the rule "transfer RNAs" (gene).',
+    'The rule "ribosomal RNAs" (gene): No drawn feature matches it.',
+)
+
+
+def _dismiss_unseen_rules_notice(page: Page) -> None:
+    """Check the notice the plastid preset raises for its rows that color no drawn feature, then keep it out of the
+    captures."""
+
+    notice = page.locator("[data-app-notice]").filter(has_text="color no drawn feature")
+    expect(notice).to_have_count(1)
+    expect(notice.locator("li")).to_have_text(list(UNSEEN_PRESET_RULES))
+    notice.get_by_role("button", name="Dismiss notice").click()
+    expect(notice).to_have_count(0)
 
 
 def _dismiss_history_limit_notice(page: Page) -> None:

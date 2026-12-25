@@ -2,8 +2,8 @@
 
 import { SESSION_TABLE_LABELS, settingName } from './error-normalization.js';
 import { errorText } from './error-text.js';
-import { listText, msg, t, tm, tn } from './i18n.js';
-import { limitedList, moreLine } from './limited-list.js';
+import { msg, t, tm, tn } from './i18n.js';
+import { limitedList, listWithMoreText, moreLine } from './limited-list.js';
 
 /** @import { ErrorTextPart } from './error-normalization.js' */
 
@@ -50,8 +50,10 @@ import { limitedList, moreLine } from './limited-list.js';
  */
 /**
  * One thing Load could not restore as stored. The producer owns the meaning
- * (a code and bounded fields); this module owns the wording. `stored` is shown
- * in the dialog only: it never reaches the error log, a diagnostic, or the console.
+ * (a code and fields that `loadRepair` bounds: `path` and each of `names` at
+ * most 200 characters, `stored`, `used` and `label` at most 60); this module
+ * owns the wording. `stored` is shown in the dialog only: it never reaches the
+ * error log, a diagnostic, or the console.
  * @typedef {object} LoadRepair
  * @property {LoadRepairCode} code
  * @property {string} path Where in the file: dotted, with [i]; at most 200 characters.
@@ -60,6 +62,9 @@ import { limitedList, moreLine } from './limited-list.js';
  * @property {string} [used] The value used instead.
  * @property {number} [count] When one record stands for several values.
  * @property {string} [label] The name the app shows for the place (a Legend caption), bounded.
+ * @property {readonly string[]} [names] The names of what the place held, each whole up to 200 characters, as `path`
+ *   (the input files of a dropped legacy `files`, `session-field-dropped`); the dialog lists them as the UI language
+ *   lists items, the first five and then how many more, and never breaks a name inside (`breakPaths`).
  * @property {'circular' | 'linear'} [mode] The drawing a record names (`other-result-set-dropped`).
  * @property {true} [drawingStays] `request-dropped`: the request is a Session 51 drawing's, which stays without it, with
  *   its settings and the input files its settings name (`withStoredResultSet`); absent: the file loads as settings
@@ -159,17 +164,17 @@ export const loadRepair = (repair) => ({
   path: bounded(repair.path, PATH_LIMIT),
   ...(repair.stored === undefined ? {} : { stored: bounded(repair.stored, EXCERPT_LIMIT) }),
   ...(repair.used === undefined ? {} : { used: bounded(repair.used, EXCERPT_LIMIT) }),
-  ...(repair.label === undefined ? {} : { label: bounded(repair.label, EXCERPT_LIMIT) })
+  ...(repair.label === undefined ? {} : { label: bounded(repair.label, EXCERPT_LIMIT) }),
+  ...(repair.names === undefined ? {} : { names: repair.names.map((name) => bounded(name, PATH_LIMIT)) })
 });
 
+// How many items of a list the dialog shows before "and N more".
+const SHOWN_ITEMS = 5;
 /**
- * The first five items, then how many more, as one list (`listText`).
+ * The first five items, then how many more, as one list (`listWithMoreText`).
  * @param {readonly unknown[]} items
  */
-const cappedList = (items) => {
-  const head = items.slice(0, 5).map(String);
-  return listText(items.length > 5 ? [...head, tn(items.length - 5, 'one more', '{count} more')] : head);
-};
+const cappedList = (items) => listWithMoreText(items.slice(0, SHOWN_ITEMS).map(String), items.length - SHOWN_ITEMS);
 /** @param {readonly LoadRepair[]} repairs */
 const total = (repairs) => repairs.reduce((sum, repair) => sum + (repair.count ?? 1), 0);
 /**
@@ -331,10 +336,10 @@ const WORDING = {
   // A field that holds input files (the legacy `files` of a Session 40+, which load from no other place) is named
   // with them, one line per field so that each field's names stay together; the other fields are counted.
   'session-field-dropped': (repairs) => {
-    const counted = repairs.filter(({ label }) => label === undefined);
+    const counted = repairs.filter(({ names }) => names === undefined);
     return [
-      ...repairs.flatMap(({ label }) => (label === undefined ? [] : [
-        t('Session file: a field that holds input files ({label}) could not be read and was left out with those files.', { label })
+      ...repairs.flatMap(({ names }) => (names === undefined ? [] : [
+        t('Session file: a field that holds input files ({label}) could not be read and was left out with those files.', { label: cappedList(names) })
       ])),
       ...(counted.length ? [tn(total(counted),
         'Session file: {count} field could not be read and was left out.',
@@ -450,7 +455,7 @@ const WORDING = {
  * @returns {LoadRepair[]}
  */
 export const distinctLoadRepairs = (repairs) => [...new Map(repairs.map((repair) => [
-  JSON.stringify([repair.code, repair.path, repair.effect, repair.stored, repair.used, repair.count, repair.label, repair.mode, repair.line]), repair
+  JSON.stringify([repair.code, repair.path, repair.effect, repair.stored, repair.used, repair.count, repair.label, repair.names, repair.mode, repair.line]), repair
 ])).values()];
 
 /** @type {ReadonlySet<unknown>} */
@@ -482,7 +487,7 @@ export const listedLoadRepairs = (repairs) => repairs.filter((repair) => !UNLIST
  * each when it has one (`path:line ("label") = "stored" (count)`).
  * @param {LoadRepair} repair
  */
-const detailLine = ({ path, line, label, stored, count = 1 }) => [
+const detailLine = ({ path, line, names, label = names?.join(', '), stored, count = 1 }) => [
   path, line === undefined ? '' : `:${line}`, label === undefined ? '' : ` ("${label}")`,
   stored === undefined ? '' : ` = "${stored}"`, count > 1 ? ` (${count})` : ''
 ].join('');

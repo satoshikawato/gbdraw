@@ -90,7 +90,7 @@ test('overlapping labels: the dialog shows every row; Cancel writes nothing; App
   const separate = dialog.locator('[data-label-fit-row="separate_features"]');
   await expect(separate).toContainText('separate overlapping features');
   await expect(separate).toContainText('Resolve Overlaps On');
-  await expect(separate).toContainText(/\d+ × \d+ px/);
+  await expect(separate).toContainText(/\d[\d,]* × \d[\d,]* px/);
   await expect(separate.locator('[data-label-fit-note]')).toHaveCount(0);
   await shot(dialog.getByRole('dialog'), 'label-fit-dialog-separate-row.png');
 
@@ -146,7 +146,7 @@ test('crossing leaders: the notice bar opens the dialog, which computes the rows
   await generateAndWaitForResult(page);
   const notice = page.getByTestId('label-fit-notice');
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText(/Leader lines cross \(\d+ pairs\)\./);
+  await expect(notice).toContainText(/Leader lines cross \([\d,]+ pairs\)\./);
   // OD-F14: Generate searched no row.
   expect(await page.evaluate(async () => {
     const { state } = await import('./js/state.js');
@@ -166,7 +166,7 @@ test('crossing leaders: the notice bar opens the dialog, which computes the rows
   // reason (a row a newer render released, say) counts as settled.
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.labelFitDialog.rows.every((row) => (
     row.status === 'found' || row.status === 'not_found'
-      || (row.status === 'not_computed' && /^No value found within \d+ seconds?\.$/.test(row.reason ?? ''))
+      || (row.status === 'not_computed' && /^No value found within [\d,]+ seconds?\.$/.test(row.reason?.() ?? ''))
   ))), { timeout: 420000 }).toBe(true);
   expect((await rowStatuses(dialog)).map(([kind]) => kind)).toEqual(ROW_KINDS);
   await shot(dialog.getByRole('dialog'), 'label-fit-dialog-crossing.png');
