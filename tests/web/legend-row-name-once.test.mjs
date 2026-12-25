@@ -12,6 +12,7 @@ import { loadPageVue } from './helpers/vue-runtime.mjs';
 import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { row, svgOf } from './helpers/legend-result-svg.mjs';
+import { withDrawings } from './helpers/drawing-state.mjs';
 
 const Vue = loadPageVue();
 globalThis.window = { Vue, DOMPurify: { sanitize: (value) => value } };
@@ -113,8 +114,9 @@ test('a new Result renames the rows it changes once its Legend is read', () => {
   assert.equal(owner.freshName('CDS [#ff0000]'), 'CDS [#ff0000]');
 });
 
-// The mounted root's rows change in place (no new root): the names follow
-// once its Legend is read again (`legendRowNames`, the signal of that read).
+// The mounted root's rows change in place (no new root): the rules follow the
+// commit of the edit (`resultEditRevision`, which Python's rows of the root
+// follow), and the names its Legend is read again for (`readLegendRowNames`).
 test('rows changed in place on the same root rename the rows they change once its Legend is read', () => {
   const svg = svgOf([row('CDS', '#84b9ec', 0)]);
   const owner = legendOwner({ rules: [typedRule()], svg, order: ['CDS'] });
@@ -163,4 +165,50 @@ test('the rule matches recorded while the preparation runs name the rows once it
   owner.state.ruleMatchingPending.value = false;
   assert.equal(owner.actions.legendRowName('Group [#11aa55]'), 'Group [#11aa55]');
   assert.equal(owner.freshName('Group [#11aa55]'), 'Group [#11aa55]');
+});
+
+// OV-3738 review 2 N1: the similarity-group highlight strokes the mounted feature paths blue until it is cleared
+// (app/orthogroups.js). It is no value of the drawing: a rule row's line is compared with the block stroke Python
+// drew, read through the highlight, so its rules stay those before the highlight while it is on, after an edit
+// committed during it, and after it is cleared.
+test('a similarity-group highlight changes neither the rows read from the Result nor their rules', async () => {
+  const { createOrthogroupEditor } = await import('../../gbdraw/web/js/app/orthogroups.js');
+  const block = (id, stable, fill) => `<path id="${id}" data-gbdraw-feature-id="${id}" data-gbdraw-record-index="0"`
+    + ` data-gbdraw-stable-feature-id="${stable}" fill="${fill}" stroke="#000000" stroke-width="0.5" d="M0 0h1"/>`;
+  const legendRow = (key, fill, y) => `<g data-legend-key="${key}" transform="translate(0,${y})">`
+    + `<path fill="${fill}" stroke="#000000" stroke-width="0.5" d="M0 0h1"/><text>${key}</text></g>`;
+  const svg = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg"><g id="features">${block('f1', 's1', '#ff0000')}`
+    + `${block('f2', 's2', '#84b9ec')}</g><g id="legend"><g id="feature_legend">${legendRow('CDS', '#84b9ec', 0)}`
+    + `${legendRow('Mine', '#ff0000', 20)}</g></g></svg>`, 'image/svg+xml').documentElement;
+  const feature = (id, stable, gene) => ({ type: 'CDS', svg_id: id, record_idx: 0, stable_feature_id: stable, qualifiers: { gene: [gene] } });
+  const rule = { feat: 'CDS', qual: 'gene', val: '^b$', color: '#ff0000', cap: 'Mine' };
+  const owner = legendOwner({ rules: [rule], svg, features: [feature('f1', 's1', 'b'), feature('f2', 's2', 'a')], order: ['CDS', 'Mine'] });
+  const editor = createOrthogroupEditor({
+    state: withDrawings({
+      mode: 'linear', orthogroups: Vue.ref([{ id: 'og_1', members: [{ recordIndex: 0, stableFeatureId: 's1' }] }]),
+      selectedOrthogroupId: Vue.ref('og_1'), orthogroupSearch: Vue.ref(''), orthogroupSortMode: Vue.ref('id'),
+      clickedFeature: Vue.ref(null), showRightDrawer: Vue.ref(false), rightDrawerTab: Vue.ref('features'),
+      svgContainer: owner.state.svgContainer, linearSeqs: Vue.reactive([]),
+      extractedFeatures: owner.state.extractedFeatures, biologicalFeatures: Vue.ref([])
+    }),
+    memberAction: () => null
+  });
+  const read = () => ({
+    ruleLine: Object.fromEntries([...owner.state.displayedPythonLegendRows.value].map(([key, row]) => [key, row.ruleLine])),
+    rules: ['CDS', 'Mine'].map((key) => legendRowRules(key, displayedLegendRowContext(owner.state, owner.drawing)).length)
+  });
+  const before = read();
+  assert.deepEqual(before, { ruleLine: { CDS: true, Mine: true }, rules: [0, 1] });
+  const firstBlock = svg.getElementById('f1');
+  editor.highlightOrthogroupById('og_1');
+  assert.equal(firstBlock.getAttribute('stroke'), '#2563eb', 'the first drawn block is highlighted');
+  assert.deepEqual(read(), before, 'highlighted');
+  // An edit of the mounted root committed while the group is highlighted (`commitActiveResultEdit`).
+  owner.state.resultEditRevision.value += 1;
+  assert.deepEqual(read(), before, 'an edit committed while highlighted');
+  editor.clearOrthogroupHighlight();
+  assert.equal(firstBlock.getAttribute('stroke'), '#000000', 'the highlight is cleared');
+  assert.deepEqual(read(), before, 'highlight cleared');
+  owner.state.resultEditRevision.value += 1;
+  assert.deepEqual(read(), before, 'the next edit committed');
 });

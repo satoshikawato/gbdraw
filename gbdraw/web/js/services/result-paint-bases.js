@@ -16,16 +16,30 @@ export const resultBaseAttribute = (attribute) => `${RESULT_BASE_ATTRIBUTE_PREFI
 export const RESULT_BASE_SELECTOR = RESULT_BASE_ATTRIBUTES
   .map((attribute) => `[${resultBaseAttribute(attribute)}]`).join(', ');
 
+// The similarity-group highlight (app/orthogroups.js) strokes a mounted
+// Result's feature paths until it is cleared, and keeps the value each path
+// showed before it in `data-og-original-<attribute>` ('' : none), which the
+// clear puts back. The highlight is no value of the drawing: the reader of
+// drawn values below reads through its record, and the highlight moves no
+// revision.
+export const HIGHLIGHT_ATTRIBUTES = Object.freeze(['stroke', 'stroke-width']);
+/** @param {string} attribute */
+export const highlightRecordAttribute = (attribute) => `data-og-original-${attribute}`;
+export const HIGHLIGHT_RECORD_SELECTOR = HIGHLIGHT_ATTRIBUTES
+  .map((attribute) => `[${highlightRecordAttribute(attribute)}]`).join(', ');
+
 // The value Python drew for `attribute` on an element: its record, else the
-// attribute as it is (null: none).
+// value it showed before a similarity-group highlight, else the attribute as
+// it is (null: none).
 /**
  * @param {Element | null | undefined} element
  * @param {string} attribute
  * @returns {string | null}
  */
 export const pythonDrawnAttribute = (element, attribute) => {
-  const base = element?.getAttribute?.(resultBaseAttribute(attribute));
-  if (base !== null && base !== undefined) return base === '' ? null : base;
+  const record = [resultBaseAttribute(attribute), highlightRecordAttribute(attribute)]
+    .map((name) => element?.getAttribute?.(name) ?? null).find((value) => value !== null);
+  if (record !== undefined) return record === '' ? null : record;
   return element?.getAttribute?.(attribute) ?? null;
 };
 

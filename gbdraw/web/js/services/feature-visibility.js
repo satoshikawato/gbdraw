@@ -1018,6 +1018,8 @@ export const displayedLegendRowContext = (state, drawing) => ({
 // surface, an edit of the mounted root in place (the executor adds, converts, recolors and removes Legend
 // rows: `editRevision`, which every commit of such an edit bumps) or a root the binder made ready
 // (`mountedRevision`); the rows read before are kept when equal, so their readers derive nothing again.
+// A similarity-group highlight, which strokes the feature paths and moves no revision, changes no row: the
+// rows read Python's strokes through it (`pythonDrawnAttribute`).
 /**
  * @param {{ surface: { readonly value: HTMLElement | null }, editRevision: { readonly value: number },
  *   mountedRevision: { readonly value: number } }} sources
