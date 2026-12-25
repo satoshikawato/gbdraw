@@ -646,12 +646,27 @@ test('OV-4763: a Merge into a group row with no stroke leaves the joining row\'s
 // row keeps its key, its rule's selector) and adds or retires no row; its commit shows the Legend structure at once,
 // as every other Legend edit does, so the shared compile names the row by the caption before Generate. It used to show
 // the fills alone, and the row kept Python's written name until the next Legend edit or Generate.
+const ONE = { rules: [literal], rows: [row(LITERAL, BLUE, 0, { 'data-legend-name': 'Highlighted' })],
+  entries: [{ caption: 'Highlighted', originalCaption: LITERAL, color: BLUE }], features: () => [cds('n1', 'ND1', LITERAL)],
+  order: [LITERAL], colors: [[LITERAL, BLUE]] };
 test('a Legend-tab rename of a drawn rule row shows the Legend structure at once (D-106)', async () => {
-  const ONE = { rules: [literal], rows: [row(LITERAL, BLUE, 0, { 'data-legend-name': 'Highlighted' })],
-    entries: [{ caption: 'Highlighted', originalCaption: LITERAL, color: BLUE }], features: () => [cds('n1', 'ND1', LITERAL)],
-    order: [LITERAL], colors: [[LITERAL, BLUE]] };
   const editor = editorOf({ fixture: ONE, realCommit: true });
   await editor.actions.renameLegendEntry(0, 'Renamed');
+  if (editor.legendRenameDialog.mode === 'scope') await editor.actions.handleLegendRenameChoice('group');
+  assert.equal(editor.errorLog.value, null);
+  assert.deepEqual(editor.state.activeDrawing().manualSpecificRules.map(({ val, cap }) => [val, cap]), [['^ND1$', 'Renamed']]);
+  assert.deepEqual(editor.shows.map(({ prepareRules, legendRows }) => [prepareRules, legendRows]),
+    [[false, { add: [], retire: [] }]], 'one show, with the Legend structure and no row added or retired');
+});
+
+// OV-4870: a Legend name typed in the feature popup on the only feature of a rule row recaptions that rule (the build
+// returns a new rule of the same selector), and its commit shows the Legend structure at once, as the Legend-tab rename
+// above does, so the live preview names the row before Generate. It used to show the fills alone: the commit found
+// the revised rule by its index among the rows the build revised, and a build Python answers revises none.
+test('OV-4870: a popup Legend name on a rule row\'s only feature shows the Legend structure at once', async () => {
+  const editor = editorOf({ fixture: ONE, realCommit: true,
+    clicked: { svg_id: 'n1', color: BLUE, legendName: 'Renamed', appliedLegendName: LITERAL } });
+  await editor.actions.handleLegendNameCommit();
   if (editor.legendRenameDialog.mode === 'scope') await editor.actions.handleLegendRenameChoice('group');
   assert.equal(editor.errorLog.value, null);
   assert.deepEqual(editor.state.activeDrawing().manualSpecificRules.map(({ val, cap }) => [val, cap]), [['^ND1$', 'Renamed']]);
