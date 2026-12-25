@@ -112,8 +112,9 @@
        (OV-4015). The copy sets the width only: its height is 0, so the field keeps its own height (a select draws its
        text at the normal line height, while its copy would take the line height of its text classes and grow the cell
        and the select with it). The copy runs no transition: it takes the field's classes, whose transition
-       (.form-input's transition-all) would otherwise grow the copy, and the field with it, from a bare span's size to
-       the field's over 150 ms when its classes are written after the page's style was read (OV-4204). */
+       (.form-input's transition-all) would otherwise run on the copy for 150 ms, from a bare span's style to the
+       field's, with the field's width following it, when the classes are written after the page's style was read
+       (OV-4204). */
     .hint-width-field { display: grid; }
     .hint-width-field > * { grid-area: 1 / 1; }
     .hint-width-field > [data-hint-width] { visibility: hidden; white-space: nowrap; height: 0; transition: none; }

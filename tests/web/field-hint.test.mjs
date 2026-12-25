@@ -743,9 +743,9 @@ test('every automatic-value field in the page takes its hint\'s width', async ()
 // A hint's hidden copy takes its field's classes, and a field's classes may run a transition (`.form-input` is
 // `transition-all`). The copy's own rule in the served stylesheet turns it off, with a class and an attribute, so it
 // outranks any one class: else a copy whose classes are written after the page's style was read (a flush reads every
-// field before it writes a copy) grows from a bare span's size (16 px text, no padding) to the field's over the
-// transition, and its field with it (OV-4204: after Circular, Linear, Circular the track slot gaps were 20-34 % wider
-// at rest).
+// field before it writes a copy) goes from a bare span's style (16 px text, no padding) to the field's over the
+// transition, and its field's width follows it (OV-4204: after Circular, Linear, Circular 17 fields, among them the
+// track slot gaps, were 20-34 % wider while the transition ran, and at their resting width 2 s later).
 test("a field's hidden copy takes its classes without their transition", async () => {
   const { readFileSync } = await import('node:fs');
   const stylesheet = readFileSync(new URL('../../gbdraw/web/css/tailwind.css', import.meta.url), 'utf8')

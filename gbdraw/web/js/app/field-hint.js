@@ -144,7 +144,7 @@ const offeredList = (field) => {
 
 /**
  * The steps of one pixel in the layout unit of CSS boxes (1/64 px):
- * `scrollRoom` reads a button's room to that unit, and `textFit` counts a text
+ * `scrollProbes` reads a button's room to that unit, and `textFit` counts a text
  * as cut when it is wider than its room by more than one unit.
  */
 const LAYOUT_STEPS = 64;
