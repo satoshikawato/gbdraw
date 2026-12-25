@@ -2360,6 +2360,26 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   const twinPick = ruleRows({ rules: twins });
   await twinPick.renameActions.joinLegendGroup(colorRuleJoinableGroups({ ...NO_DRAWN_ROWS, rules: twins }, 'tRNA')[1]);
   assert.deepEqual(committedFor(twinPick, 't1'), [['t1', 'Twin', '#222222']]);
+  // OV-4764 (P4 Q1-D2, D-106): after the Load of a Session that names a rule's row, the rule carries the name and the
+  // row's entry is keyed by the row's id; the list names the group by the name the row shows, and a pick lands in
+  // that row: the committed rule is of the row's group (one name and one color, keyed by the row's id).
+  const shownRule = { ...specialRule, cap: 'Shown' };
+  const loadedNamed = ruleRows({
+    rules: [shownRule, connectorRule, cdsRule],
+    entries: [{ caption: 'tRNA', color: '#e8b441', featureIds: ['t1'] }, { caption: specialKey, originalCaption: specialKey, color: '#ff0000', featureIds: ['t2'] }],
+    findLegendRowNamed: (typed) => ({ tRNA: 'tRNA', Shown: specialKey })[typed] ?? null
+  });
+  const [shown] = colorRuleJoinableGroups({ ...NO_DRAWN_ROWS, rules: [shownRule, connectorRule, cdsRule] }, 'tRNA');
+  assert.deepEqual([shown.name, shown.color, shown.rowKey], ['Shown', '#ff0000', specialKey], 'the list names the row\'s group by its shown name');
+  await loadedNamed.renameActions.joinLegendGroup(shown);
+  assert.notEqual(loadedNamed.legendRenameDialog.show, true, 'the pick asks nothing');
+  assert.deepEqual(committedFor(loadedNamed, 't1'), [['t1', 'Shown', '#ff0000']]);
+  // One name and one color are one Legend row: the row's rule stays as it was and the feature's rule joins its group.
+  const pickedRules = loadedNamed.committed.at(-1);
+  assert.ok(pickedRules.some((rule) => ruleRowId(rule) === specialKey && rule.cap === 'Shown' && rule.color === '#ff0000'), 'the row\'s rule stays');
+  assert.deepEqual(colorRuleLegendGroups({ ...NO_DRAWN_ROWS, rules: pickedRules }, ['tRNA'])
+    .filter(({ name }) => name === 'Shown').map(({ name, color }) => [name, color]),
+  [['Shown', '#ff0000']], 'the picked feature is drawn in the row the list named, not a row of its own');
   // A typed name that two groups carry is the group in the renamed row's
   // color (one name and one color share a Legend row), not the first group of
   // the name: nothing to ask. In a third color it asks, with the first group.

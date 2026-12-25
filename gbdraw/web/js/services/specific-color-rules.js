@@ -61,14 +61,19 @@ export const specificRuleIdentity = (rule) => {
 /** @param {SpecificRuleInput} rule */
 const identityKey = (rule) => JSON.stringify(specificRuleIdentity(rule));
 
+const RULE_ROW_ID_PREFIX = 'rule:';
 // The selector part of a rule's row id (`ruleRowId`): `rule:` and the JSON of its selector, each character XML forbids
 // written as its JSON escape (`xmlSafeJson`), as Python's `rule_selector_id` writes it (OV-4752). A rule for every
 // type in the type color value keys each of its rows `<this>@<type>`.
 /** @param {SpecificRuleInput} rule @returns {string} */
 export const ruleSelectorRowId = (rule) => {
   const normalized = normalizeSpecificRule(rule);
-  return `rule:${xmlSafeJson(JSON.stringify([normalized.feat, normalized.qual, normalized.val]))}`;
+  return `${RULE_ROW_ID_PREFIX}${xmlSafeJson(JSON.stringify([normalized.feat, normalized.qual, normalized.val]))}`;
 };
+// Whether a Legend row key is a rule row's id in the form `ruleSelectorRowId` writes (Python's `rule_selector_id`), read
+// where only the key is known: a Result's row without the rules that drew it (D-106).
+/** @param {PythonLegendKey} key @returns {boolean} */
+export const isRuleRowKey = (key) => key.startsWith(RULE_ROW_ID_PREFIX);
 
 // THE id of the Legend row a rule draws for features of `type` (Python's `rule_row_id`,
 // gbdraw/legend/table.py): `rule:` and the JSON of its selector (feature type, qualifier, pattern), and

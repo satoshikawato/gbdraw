@@ -2158,8 +2158,9 @@ test('Load moves the color-rule rows of a saved Result to the ids of their rules
   const savedStroke = stroke('Complex IV [#ffe700]');
   const saved = keysAndNames(savedLegendRows(svg));
   const { callerTransforms } = createSavedResultPlan(results, admission, edits).operationsByResult[0];
-  // The move of the rows, then the key records of the renames, which find no row shown under a rule's caption.
-  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [true, false]);
+  // The move of the rows; the renames of the rule rows are their rules' captions (D-106), so no key record follows.
+  assert.deepEqual(edits.foldedRuleRowNames, new Set([COX1, COX2, ND1]), 'each rule row\'s name is its rule\'s caption');
+  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [true]);
   assert.deepEqual(ruleRows(), [
     [COX1, 'Complex IV', 'Complex IV (1)'], [COX2, 'Complex IV', 'Complex IV (2)'], [ND1, 'Complex I', 'Complex I']
   ]);
@@ -2167,12 +2168,12 @@ test('Load moves the color-rule rows of a saved Result to the ids of their rules
   assert.deepEqual(savedLegendRows(svg).filter(([key, , drawn]) => !ruleKeys.has(key) && drawn !== key), [], 'every other row is drawn by its key');
   assert.equal(stroke(COX1), savedStroke, 'the stroke saved under the key stays on its row');
   assert.equal(savedStroke, '#d62728');
-  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [false, false], 'a moved Result is moved once');
+  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [false], 'a moved Result is moved once');
   assert.equal(reconcileMountedResult(svg, createEmptySvgMutationPlan(1).operationsByResult[0]).legendChanged, false, 'the naming pass keeps the names');
   // A Result whose text holds none of the moved keys is not re-keyed (nor parsed for it).
   const empty = parseSvgText('<svg/>');
   assert.deepEqual(createSavedResultPlan([{ ...results[0], content: '<svg/>' }], admission, edits).operationsByResult[0].callerTransforms
-    .map((transform) => transform(empty)), [false]);
+    .map((transform) => transform(empty)), []);
 });
 
 // The other allocated key: a rule named like a renderer row of another swatch
@@ -2245,7 +2246,8 @@ test('Load moves a one-color rule row saved under its color ID, with its stored 
   assert.deepEqual(edits.rules.map((rule) => rule.cap), ['Complex IV', 'Complex III', 'Complex I']);
   assert.deepEqual(Object.keys(edits.legendStrokeOverrides), [COX1], 'the stroke moves to the rule\'s id');
   assert.deepEqual(edits.originalLegendOrder.slice(1, 4), ['rRNA', COX1, COX2], 'in its place');
-  assert.deepEqual(edits.legendEntries.slice(2, 3).map(({ caption, originalCaption }) => [caption, originalCaption]), [['Complex IV', COX1]]);
+  // The row's saved name is its rule's caption (D-106): its entry names it by its key.
+  assert.deepEqual(edits.legendEntries.slice(2, 3).map(({ caption, originalCaption }) => [caption, originalCaption]), [[COX1, COX1]]);
   assert.equal(edits.featureColorOverrides['record-1\u0000f48b7bf2f'].caption, 'Complex IV', 'item 3: the feature edit is read like its rule');
   const svg = parseSvgText(results[0].content);
   const { callerTransforms } = createSavedResultPlan(results, admission, edits).operationsByResult[0];

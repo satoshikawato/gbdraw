@@ -1752,8 +1752,12 @@ test('Session 51 keeps the record of a user Legend order; a Session without it r
       ...['1', '2', '3', '4', '4L', '5', '6'].map((n) => `NADH dehydrogenase subunit ${n}`)]
       .map((product) => `rule:${JSON.stringify(['CDS', 'product', `^${product}$`])}`);
     const entries = state.drawingOf('circular').legendEntries.value;
-    const genes = entries.filter((entry) => entry.caption === 'Genes').map(legendEntryKey);
-    assert.deepEqual([genes[0], [...genes.slice(1)].sort()], ['Genes', [...geneRules].sort()], 'the stored keys');
+    // The caption's row keeps its name; each rule's row is named by its rule's caption, its entry by its key (D-106).
+    assert.deepEqual(entries.filter((entry) => entry.caption === 'Genes').map(legendEntryKey), ['Genes'], 'the stored keys');
+    assert.deepEqual(entries.filter((entry) => geneRules.includes(legendEntryKey(entry))).map((entry) => entry.caption).sort(),
+      [...geneRules].sort(), 'each rule\'s row is listed under its id');
+    assert.deepEqual(state.drawingOf('circular').manualSpecificRules.filter((rule) => rule.qual === 'product').map((rule) => rule.cap),
+      geneRules.map(() => 'Genes'), 'each rule carries the name');
     const rows = savedLegendRowsOf(state.results.value[0].content);
     assert.deepEqual(geneRules.map((key) => rows.get(key)), geneRules.map(() => ({ name: 'Genes', merged: 'Genes' })),
       'each rule\'s row is named by the caption and merged into its row');

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
@@ -38,6 +38,8 @@ const sessionConfig = await import('../../gbdraw/web/js/services/config.js');
 sessionConfig.setUnmanagedConfigOverrideValidator(async (payload) => ({ result: await validateWebConfigOverrides(payload) }));
 const { state } = await import('../../gbdraw/web/js/state.js');
 const { importSession } = callerSession(sessionConfig, state, await sessionRollbackPort(state));
+const { requestLegendEditLeaves } = await import('../../gbdraw/web/js/services/session-request.js');
+const { featureTypeLegendGroups } = await import('../../gbdraw/web/js/services/feature-visibility.js');
 
 const V49_SESSIONS = { 'drawings-circular-linear': await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))])) };
 const v49Session = (name) => structuredClone(V49_SESSIONS[name]);
@@ -404,6 +406,40 @@ test('a Session 51 Load gives each drawing the Legend edits its own request carr
   assert.deepEqual(legendOf('circular-2'), {
     entries: [['tRNA', 'Transfer RNA'], ['CDS', 'CDS'], ...drawnRows], deleted: ['rRNA']
   }, 'the drawing Load does not open: its rename and hidden row');
+});
+
+// OV-4832, OV-4764 (D-106): a CLI Session's Legend name of a color rule's row, keyed by the row's id or by the name the
+// rule writes, has one carrier in the Web after Load: the rule's caption, as a rename made in the Web writes it. The
+// editor lists the row under its own name, the next Generate sends no name for it (the request drops rule-row names),
+// and the popup's list of color-rule groups names the group by the name the row shows; a type's name stays a name.
+test('a CLI Session\'s Legend names of color-rule rows load as the rules\' captions', async () => {
+  const directory = await makeTempDir('gbdraw-rule-row-names-');
+  const options = { cwd: process.cwd(), env: { ...process.env, PYTHONPATH: process.cwd() }, stdio: 'pipe', timeout: 600_000 };
+  const ruleA = 'rule:["CDS","product","^NADH dehydrogenase subunit 1$"]';
+  const ruleB = 'rule:["CDS","product","^NADH dehydrogenase subunit 2$"]';
+  const table = path.join(directory, 'rules.tsv');
+  writeFileSync(table, ['CDS\tproduct\t^NADH dehydrogenase subunit 1$\t#ff0000\tX', 'CDS\tproduct\t^NADH dehydrogenase subunit 2$\t#00aa00\tW', ''].join('\n'));
+  const rows = path.join(directory, 'rows.tsv');
+  writeFileSync(rows, ['key\tname\thidden\tposition', `${ruleA}\tY\t\t`, 'W\tZ\t\t', 'CDS\tGenes\t\t', ''].join('\n'));
+  const saved = path.join(directory, 'cli.gbdraw');
+  execFileSync('python', ['-m', 'gbdraw.cli', 'circular', '--gbk', 'tests/test_inputs/HmmtDNA.gbk', '-o', path.join(directory, 'cli'),
+    '-f', 'svg', '-t', table, '--legend_rows', rows, '--session_output', saved], options);
+  const cliRows = [...readFileSync(path.join(directory, 'cli.svg'), 'utf8').matchAll(/data-legend-key="([^"]*)"[^>]*>.*?<text[^>]*>([^<]*)</gs)]
+    .map(([, key, name]) => [key.replaceAll('&quot;', '"'), name]).filter(([key]) => key.startsWith('rule:'));
+  assert.deepEqual(Object.fromEntries(cliRows), { [ruleA]: 'Y', [ruleB]: 'Z' }, 'the CLI draws the rule rows\' names');
+  await load(await readSavedSession(new Blob([readFileSync(saved)])));
+  const drawing = state.activeDrawing();
+  assert.deepEqual(drawing.manualSpecificRules.map(({ val, cap }) => [val, cap]),
+    [['^NADH dehydrogenase subunit 1$', 'Y'], ['^NADH dehydrogenase subunit 2$', 'Z']], 'each name is its rule\'s caption');
+  assert.deepEqual(drawing.legendEntries.value.filter(({ originalCaption }) => originalCaption.startsWith('rule:'))
+    .map(({ originalCaption, caption }) => [originalCaption, caption]), [[ruleA, ruleA], [ruleB, ruleB]],
+  'the editor lists each rule row under its own key');
+  assert.deepEqual(drawing.dormantLegendEntries.value.map(({ originalCaption, caption }) => [originalCaption, caption]), [['CDS', 'Genes']],
+    'the type\'s name stays a name, on its "other proteins" row (D-76)');
+  assert.deepEqual(requestLegendEditLeaves(state, drawing)['objects.legends.row_names'], [['CDS', 'Genes']],
+    'the next Generate sends the type row\'s name only');
+  assert.deepEqual(featureTypeLegendGroups(state, drawing, ['CDS']).map(({ name, rowKey }) => [name, rowKey]),
+    [['Y', ruleA], ['Z', ruleB]], 'the popup\'s list names each group by the name its row shows');
 });
 
 // OV-4560 on a drawing Load does not open: its saved Result set is keyed as the opened drawing's is, over Python's rows

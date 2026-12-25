@@ -226,7 +226,7 @@ import {
   applySpecificRuleProvenance, savedFeatureColorEdits, savedSpecificRules
 } from './specific-color-rules.js';
 import { isLegendOrderEdited } from './legend-svg.js';
-import { editorStateOfLegendEditLeaves, readLegendEditLeaves, resultSvgReader } from './legend-draft-rows.js';
+import { editorStateOfLegendEditLeaves, entriesOfFoldedRuleRows, readLegendEditLeaves, resultSvgReader, ruleRowNamesFolded } from './legend-draft-rows.js';
 /** @import { ResultSvgReader } from './legend-draft-rows.js' */
 import { readStoredLegendRows, readStoredLegendTexts } from './stored-legend-rows.js';
 import { PAINT_SLICE, captureFeatureFills, captureLegendPaint } from './drawing/paint.js';
@@ -3402,16 +3402,20 @@ export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sou
     : { editorState: data.editorState, features: data.features };
   const edits = normalizeEditorStateData(isPlainObject(slice?.editorState) ? slice.editorState : {});
   const kept = normalizeEditorStateData(isPlainObject(setEditorState) ? /** @type {Record<string, any>} */ (setEditorState) : {});
+  const legendEntries = [...edits.legend.entries, ...edits.legend.dormantEntries];
+  // A rule row's name moves to its rule's caption, read once here with the saved Results (D-106).
+  const folded = ruleRowNamesFolded({ rules: savedSpecificRules(rules, typeColors), legendEntries, originalLegendOrder: kept.legend.originalOrder }, drawn);
   return {
     featureColorOverrides: savedFeatureColorEdits(cloneJsonObject(slice?.features?.featureColorOverrides), { rules, typeColors }),
     featureStrokeOverrides: edits.featureStrokes.overrides,
-    legendEntries: [...edits.legend.entries, ...edits.legend.dormantEntries],
+    legendEntries: entriesOfFoldedRuleRows(legendEntries, folded.keys),
     legendColorOverrides: edits.legend.colorOverrides,
     legendStrokeOverrides: edits.legend.strokeOverrides,
     originalLegendColors: kept.legend.originalColors,
     originalLegendOrder: kept.legend.originalOrder,
     listedOrderEdited: isLegendOrderEdited(edits.legend.entries, kept.legend.originalOrder),
-    rules: savedSpecificRules(rules, typeColors),
+    rules: folded.rules,
+    foldedRuleRowNames: folded.keys,
     palette: drawn.palette,
     ruleRowRekeys,
     mode,
@@ -7341,6 +7345,8 @@ const liveFileStateOf = ({ target, linearSeqs, circularSources }) => /** @type {
  * @property {number} sliceVersion The version of the document that holds its slice: the file's, or for a Session
  *   27-44 the version of Python's conversion of it.
  * @property {readonly LegendRuleRowRekey[]} ruleRowRekeys The rows of its Legend the rule-row migration moved.
+ * @property {Pick<SavedResultEdits, 'rules' | 'foldedRuleRowNames'> | null} ruleRowNames Its saved Results' reading of its
+ *   rules with each rule row's name in its rule's caption (`savedResultEdits`), null for a drawing without saved Results.
  * @property {boolean} converted Its slice is Python's conversion of a Session 27-44, whose first reading read the
  *   draft the file held at the file's own paths.
  */
@@ -7382,8 +7388,11 @@ const readStoredDrawingDraft = async (view, repairs) => {
     repairs, path: editorPath, sessionVersion: view.sourceSessionVersion, ruleRowRekeys: view.ruleRowRekeys
   });
   // A Session that recorded no `orderEdited` reads it from its saved rows.
+  // The rule rows whose name Load read into their rules with the saved Results (`savedResultEdits`, D-106).
+  const named = view.ruleRowNames && view.ruleRowNames.foldedRuleRowNames.size > 0 && Array.isArray(view.config.rules) ? view.ruleRowNames : null;
   const loadedEditorState = {
-    ...editorState, legend: { ...editorState.legend, orderEdited: editorState.legend.orderEdited ?? view.listedOrderEdited }
+    ...editorState, legend: { ...editorState.legend, orderEdited: editorState.legend.orderEdited ?? view.listedOrderEdited,
+      entries: named ? entriesOfFoldedRuleRows(editorState.legend.entries, named.foldedRuleRowNames) : editorState.legend.entries }
   };
   // A field the file's version did not write yet is dropped with a row, as any other field no writer wrote.
   const unwritten = unwrittenSliceFields(slice.config, view.sliceVersion);
@@ -7404,7 +7413,7 @@ const readStoredDrawingDraft = async (view, repairs) => {
   // The per-feature color edits are read with the rules as saved (`savedFeatureColorEdits`).
   const typeColors = storedSliceTypeColors({ config, set: view.set });
   const ruleReading = { rules: Array.isArray(config.rules) ? config.rules : [], typeColors };
-  if (Array.isArray(config.rules)) config.rules = savedSpecificRules(config.rules, typeColors);
+  if (Array.isArray(config.rules)) config.rules = named ? [...named.rules] : savedSpecificRules(config.rules, typeColors);
   // A Linear drawing's files hold its record rows, a Circular drawing's its conservation rows.
   if (mode === 'linear') config = withBoundLinearRecordsOff(config, files.linearSeqs);
   else {
@@ -7533,7 +7542,7 @@ export const prepareStoredDrawing = async ({ mode, renderRequest, resources, sou
   const { draft } = await readStoredDrawingDraft({
     id, mode, part, config,
     listedOrderEdited: false, set: null, files, storedConservationBlasts: null, resolveTrackPlacements: true, validatedConfig: null,
-    sourceSessionVersion: SESSION_VERSION, sliceVersion: SESSION_VERSION, ruleRowRekeys: [], converted: false
+    sourceSessionVersion: SESSION_VERSION, sliceVersion: SESSION_VERSION, ruleRowRekeys: [], ruleRowNames: null, converted: false
   }, repairs);
   return {
     mode,
@@ -9044,7 +9053,8 @@ const importSessionDocument = async (e, options = {}) => {
         storedConservationBlasts: canonicalSession ? null : /** @type {UnvalidatedFields<'c_conservation_blasts'>} */ (data.files)?.c_conservation_blasts,
         resolveTrackPlacements: !settingsOnly && !isStoredSlice(id),
         validatedConfig: unmanagedConfigValidation ? restoredConfig : null,
-        sourceSessionVersion, sliceVersion: storedDocument.version, ruleRowRekeys: ruleRowRekeysOf(id), converted: legacyRead !== null
+        sourceSessionVersion, sliceVersion: storedDocument.version, ruleRowRekeys: ruleRowRekeysOf(id),
+        ruleRowNames: savedEditsOf.get(id) ?? null, converted: legacyRead !== null
       }, repairs);
       installedSettings.set(id, settings);
       drafts.set(id, draft);
