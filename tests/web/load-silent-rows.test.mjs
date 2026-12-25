@@ -1181,8 +1181,8 @@ test('OV-4564: each drawing whose saved Results Load leaves out has a row of its
 });
 
 // OV-4772 (review r2 M-A, L-A): the rows of a Session 51 drawing whose saved request Load cannot read name the
-// drawing by its name as loaded, one row per drawing, also for two drawings of one mode. Three Linear drawings, the
-// first opened.
+// drawing by its name as loaded, one row per drawing, also for two drawings of one mode; a drawing's rename row is
+// listed before every row that uses its new name. Three Linear drawings, the first opened.
 test('OV-4772: each drawing whose saved request Load cannot read has a row of its own that names it', async () => {
   const base = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/BGC0000708-BGC0000709-copy-crop.v51-web.gbdraw', import.meta.url))]));
   /** @param {(session: typeof base) => void} edit @param {string[]} [names] */
@@ -1230,6 +1230,14 @@ test('OV-4772: each drawing whose saved request Load cannot read has a row of it
   // (ii) The opened drawing's row names it.
   const opened = 'Saved diagram of the drawing "Linear": the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.';
   assert.deepEqual((await dialogOf(three((session) => circularRequests(session, [0])))).items, [opened]);
+  // (iii) A rename is listed before the row that uses the new name, in the list and under Details.
+  const uncomposed = '<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>';
+  const renamed = await dialogOf(three((session) => { session.drawings[1].results[0].content = uncomposed; }, ['Plot', 'Plot', 'Other']));
+  assert.deepEqual(renamed.items, [
+    'Drawing "Plot": another drawing of this Session has the same name; it was loaded as "Plot copy".',
+    'Saved diagram of the drawing "Plot copy": its saved Results could not be read or shown and are left out; the drawing keeps its settings.'
+  ]);
+  assert.deepEqual(renamed.details, ['drawings[1].name ("Plot")', 'drawings[1].results ("Plot copy")']);
   // (iv) A rename and a request row: the request row quotes the loaded name.
   assert.deepEqual((await dialogOf(three((session) => circularRequests(session, [1]), ['Plot', 'Plot', 'Other']))).items, [
     'Drawing "Plot": another drawing of this Session has the same name; it was loaded as "Plot copy".',

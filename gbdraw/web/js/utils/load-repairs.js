@@ -389,12 +389,20 @@ const tableLines = (repairs, describe) => [...new Set(repairs.map(({ path }) => 
  */
 /** @typedef {(repairs: readonly LoadRepair[], file: LoadedFile) => WordedLine[]} DescribeRepairs */
 /**
- * The wording of each code, in the order the dialog lists them, by area:
- * Request settings, Legend, Feature edits, Tables, Files, Results, Other.
+ * The wording of each code, in the order the dialog lists them: a drawing's
+ * rename first, since the rows that name a drawing use its new name; then by
+ * area: Request settings, Legend, Feature edits, Tables, Files, Results, Other.
  * Every code has an entry (the type requires it).
  * @type {Readonly<Record<LoadRepairCode, DescribeRepairs>>}
  */
 const WORDING = {
+  // A Session 51 drawing whose name is blank or repeats an earlier drawing's (OV-4758), one line per drawing.
+  'drawing-name-replaced': (repairs) => repairs.map(({ path, label, used = '' }) => ({
+    place: path,
+    text: label === undefined
+      ? t('A drawing of this Session has no name; it was loaded as "{used}".', { used })
+      : t('Drawing "{label}": another drawing of this Session has the same name; it was loaded as "{used}".', { label, used })
+  })),
   // A stored request (services/session-request.js `readStoredRenderRequest`); a drawing's names the drawing.
   'request-dropped': (repairs) => repairs.map((repair) => (isDrawingRequestRepair(repair)
     ? {
@@ -427,13 +435,6 @@ const WORDING = {
         'Session file: {count} fields could not be read and were left out.')] : [])
     ];
   },
-  // A Session 51 drawing whose name is blank or repeats an earlier drawing's (OV-4758), one line per drawing.
-  'drawing-name-replaced': (repairs) => repairs.map(({ path, label, used = '' }) => ({
-    place: path,
-    text: label === undefined
-      ? t('A drawing of this Session has no name; it was loaded as "{used}".', { used })
-      : t('Drawing "{label}": another drawing of this Session has the same name; it was loaded as "{used}".', { label, used })
-  })),
   // One line per drawing, named by its name; a Session 46-50's names the diagram, the other one when its mode cannot
   // be read.
   'other-result-set-dropped': (repairs) => repairs.map((repair) => {

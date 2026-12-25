@@ -72,6 +72,19 @@ test('a drawing left without its request is named, and the row says whether its 
   ]);
 });
 
+// A drawing's rename is listed before every row that uses its new name (OV-4772, review r2 L-A).
+test('a drawing rename is listed first', () => {
+  assert.deepEqual(items([
+    { code: 'session-part-dropped', path: 'drawings[1].results', effect: 'dropped', label: 'Plot copy' },
+    { code: 'request-part-dropped', path: PART, effect: 'defaulted' },
+    { code: 'drawing-name-replaced', path: 'drawings[1].name', effect: 'changed', label: 'Plot', used: 'Plot copy' }
+  ]), [
+    'Drawing "Plot": another drawing of this Session has the same name; it was loaded as "Plot copy".',
+    'Saved diagram of the drawing "Plot copy": its saved Results could not be read or shown and are left out; the drawing keeps its settings.',
+    'Settings: a part of the saved settings could not be read; its default is used.'
+  ]);
+});
+
 test('in Japanese, a repair sentence is translated whole, with no English word or fragment inside', async () => {
   await inJapanese(() => {
     assert.deepEqual(items(repairsWithoutName()), [
