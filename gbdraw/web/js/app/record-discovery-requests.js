@@ -119,12 +119,11 @@ export const createRecordDiscoveryRequests = ({ state }) => {
 
 /**
  * The split a Generate wrote into a drawing's cards before it decided to run (OV-4766). Generate takes it back when it
- * commits no Result; the missing-tables dialog holds it while it is open.
+ * commits no Result, unless it stopped to ask for missing BLAST tables: then the split stays, as a committed one does.
  * @typedef {object} LinearGenerateSplit
- * @property {() => void} takeBack Installs the cards as Generate found them, when the drawing still holds the split
- *   this Generate wrote (a card changed since is the user's).
- * @property {() => void} hold Keeps the split: the drawing's next Generate takes its capture over, and the dialog's
- *   Cancel (`takeBackHeldSplit`) takes it back.
+ * @property {() => void} takeBack Installs the cards as this Generate found them, only while the drawing's cards are
+ *   exactly what its split wrote (the inputs slice's capture of them, every field): a card added, removed, moved or
+ *   edited in place since is the user's, and the cards stay.
  */
 
 /**
@@ -153,16 +152,10 @@ export const createRecordDiscoveryRuns = ({
     pending.circularUpload = null;
     requestRecordListAfterUpload(drawing, 'circular', 'circular', card.recordCount);
   };
-  /** @typedef {{ found: LinearCardsCapture, split: string }} HeldSplit */
-  /** @type {WeakMap<DrawingState, HeldSplit>} */
-  const heldSplits = new WeakMap();
   /** @param {readonly LinearSeq[]} cards */
   const cardUids = (cards) => cards.map((seq) => seq.uid).join('\n');
-  // Cards that are no longer the split Generate wrote were changed by the user: they stay.
-  /** @param {DrawingState} drawing @param {HeldSplit} held */
-  const takeBack = (drawing, { found, split }) => {
-    if (cardUids(drawing.linearSeqs) === split) restoreLinearCards(drawing, found);
-  };
+  /** @param {DrawingState} drawing */
+  const capturedCards = (drawing) => INPUTS_SLICE.capture(drawing.slices.inputs).linearSeqs;
   /** @param {DrawingState} drawing */
   const materializeAutomaticLinearRecords = async (drawing) => {
     if (drawing.mode !== 'linear') return;
@@ -191,28 +184,22 @@ export const createRecordDiscoveryRuns = ({
       await refreshLinearRecords(drawing);
       return null;
     }
-    const held = heldSplits.get(drawing);
-    heldSplits.delete(drawing);
-    const found = held?.found ?? {
-      cards: INPUTS_SLICE.capture(drawing.slices.inputs).linearSeqs,
+    /** @type {LinearCardsCapture} */
+    const found = {
+      cards: capturedCards(drawing),
+      // A record row is flat (uid, row and canonical placement numbers): a spread copies it whole.
       rows: drawing.linearRecordRows.map((/** @type {LinearRecordRow} */ row) => ({ ...row }))
     };
     await materializeAutomaticLinearRecords(drawing);
-    const split = cardUids(drawing.linearSeqs);
-    if (split === cardUids(found.cards)) return null;
+    const split = capturedCards(drawing);
+    if (cardUids(split) === cardUids(found.cards)) return null;
+    // The capture holds plain values and file refs, so its JSON is its value (as History compares its captures).
+    const written = JSON.stringify(split);
     return {
-      takeBack: () => takeBack(drawing, { found, split }),
-      hold: () => { heldSplits.set(drawing, { found, split }); }
+      takeBack: () => {
+        if (JSON.stringify(capturedCards(drawing)) === written) restoreLinearCards(drawing, found);
+      }
     };
   };
-  /**
-   * The missing-tables dialog's Cancel: the split its Generate held goes back.
-   * @param {DrawingState} drawing
-   */
-  const takeBackHeldSplit = (drawing) => {
-    const held = heldSplits.get(drawing);
-    heldSplits.delete(drawing);
-    if (held) takeBack(drawing, held);
-  };
-  return { handleCircularRecordsDiscovered, materializeAutomaticLinearRecords, prepareLinearGenerate, takeBackHeldSplit };
+  return { handleCircularRecordsDiscovered, materializeAutomaticLinearRecords, prepareLinearGenerate };
 };

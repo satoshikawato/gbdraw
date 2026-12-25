@@ -104,7 +104,11 @@ const missingBlastHarness = (busy) => {
   const drawing = { linearComparisonResolution: { value: { errors: [{ code: 'missing-upload', edgeKey: 'a|b' }] } } };
   const choice = createMissingBlastTsvChoice({
     state: { activeDrawingId: { value: 'linear' }, drawingOf: () => drawing },
-    withHistory: (label, handler) => async () => { steps.push(label()); return handler(); },
+    withHistory: (label, handler, cancel) => async (option) => {
+      if (option === 'cancel') return cancel();
+      steps.push(label());
+      return handler();
+    },
     closeAfterChoice: (close) => close(),
     choicePending: { value: false },
     omitLinearComparisonPairs: (_drawing, edgeKeys) => omitted.push(...edgeKeys),
@@ -126,4 +130,14 @@ test('the missing-BLAST-pairs choices change nothing and return the reason while
   const { choice, generates } = missingBlastHarness(null);
   assert.deepEqual(await choice.resolveMissingBlastTsv('generate'), { status: 'ok' }, 'with no work, it Generates');
   assert.equal(generates.length, 1);
+});
+
+// OV-4766: the Generate that opened the dialog keeps the record split it wrote, as every Generate that stops to ask
+// for missing tables does, so a table chosen in the dialog stays on its pair; Cancel only closes the dialog (the
+// harness gives no take-back port: the dialog has none).
+test('the missing-BLAST-pairs dialog\'s Cancel closes it and changes nothing', async () => {
+  const { choice, steps, omitted, generates } = missingBlastHarness(BUSY);
+  await choice.resolveMissingBlastTsv('cancel');
+  assert.equal(choice.missingBlastTsvDialog.show, false);
+  assert.deepEqual({ steps, omitted, generates }, { steps: [], omitted: [], generates: [] });
 });

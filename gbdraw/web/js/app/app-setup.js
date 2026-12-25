@@ -942,7 +942,7 @@ export const createAppSetup = () => {
     state, getAnnotationRecordCatalog, sessionOperationAvailability
   });
   const {
-    handleCircularRecordsDiscovered, materializeAutomaticLinearRecords, prepareLinearGenerate, takeBackHeldSplit
+    handleCircularRecordsDiscovered, materializeAutomaticLinearRecords, prepareLinearGenerate
   } = createRecordDiscoveryRuns({
     pendingDiscoveryOf, requestRecordListAfterUpload, listedDrawingOf, rebindAnnotationRecords,
     refreshLinearRecords: linearRecordSelector.refresh,
@@ -2908,11 +2908,12 @@ export const createAppSetup = () => {
         }
       }
     });
-    // A Generate that commits no Result gives back the split its record step wrote (OV-4766); the missing-tables
-    // dialog holds it until its Cancel.
+    // A Generate that commits no Result gives back the split its record step wrote (OV-4766). One that stops to ask
+    // for missing BLAST tables keeps it, as a committed one does: a table chosen in the dialog stays on its pair, and
+    // the dialog's Generate or Skip runs on the split cards.
     return generated.then((outcome) => {
-      if (outcome?.status === 'blocked' && outcome.reason === 'missing-blast-tsv') split?.hold();
-      else if (outcome?.status !== 'ok') split?.takeBack();
+      const askedForTables = outcome?.status === 'blocked' && outcome.reason === 'missing-blast-tsv';
+      if (outcome?.status !== 'ok' && !askedForTables) split?.takeBack();
       return outcome;
     });
   };
@@ -3056,7 +3057,7 @@ export const createAppSetup = () => {
   });
   const { missingBlastTsvDialog, missingBlastTsvRows, resolveMissingBlastTsv } = createMissingBlastTsvChoice({
     state, withHistory: dialogChoice.withHistory, closeAfterChoice: dialogChoice.closeAfterChoice, choicePending: dialogChoice.pending,
-    omitLinearComparisonPairs, linearComparisonPairForEdgeKey, runAnalysis, takeBackHeldSplit, alignment: similarityAlignmentPorts
+    omitLinearComparisonPairs, linearComparisonPairForEdgeKey, runAnalysis, alignment: similarityAlignmentPorts
   });
   const {
     reviewDrawingFigure, dropSimilarityAlignmentView, fitPreviewForSimilarityAlignment, endSimilarityAlignmentTakeover,
