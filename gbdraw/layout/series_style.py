@@ -32,13 +32,6 @@ DEPTH_UNIT = "x"
 LINE_SERIES_MIN_STROKE_PX = 1.0
 
 
-def series_negative_color(negative_color: str | None, colour: str) -> str | None:
-    """The paint of the part below a series' baseline: its negative colour when that is another colour than the
-    series colour, else none (the series is one paint)."""
-
-    return None if negative_color in (None, colour) else negative_color
-
-
 @dataclass(frozen=True)
 class SeriesPaint:
     """How a numeric series track (GC content, GC skew, depth) is painted: the drawers of both modes paint its path
@@ -139,5 +132,4 @@ __all__ = [
     "SeriesBaseline",
     "SeriesPaint",
     "SeriesStyle",
-    "series_negative_color",
 ]

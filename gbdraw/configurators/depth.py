@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from gbdraw.config.models import RenderProfile
 from gbdraw.config.models.objects import ScalarAxisLabelStyle
+from gbdraw.features.colors import series_negative_color
 from gbdraw.layout.series_style import (
     DEFAULT_SERIES_BASELINE,
     DEFAULT_SERIES_STYLE,
@@ -15,7 +16,6 @@ from gbdraw.layout.series_style import (
     SeriesBaseline,
     SeriesPaint,
     SeriesStyle,
-    series_negative_color,
 )
 
 

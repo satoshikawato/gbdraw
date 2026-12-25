@@ -18,6 +18,7 @@ because it owns the row derivation (``prepare_legend_table``) and the track name
 from __future__ import annotations
 
 import copy
+from collections import Counter
 from collections.abc import Sequence
 from functools import cached_property
 from typing import NamedTuple, TypedDict, TypeVar
@@ -32,6 +33,7 @@ from gbdraw.legend.table import (
     LegendTable,
     _key_of_name,
     _other_feature_legend_key,
+    _unique_legend_key,
     prepare_legend_table,
     series_row_names,
 )
@@ -101,13 +103,31 @@ class LegendRowFacts:
 
     @cached_property
     def other_form(self) -> tuple[LegendRowKey, ...]:
-        """The keys a GC content series or Depth track of the drawing can take (its one row, its ``(+)`` and its
-        ``(-)`` row, ``series_row_names``) that it neither drew nor reports as suppressed, whatever the Legend
-        position: with none, every one. GC skew's rows follow its two colours, so it has no other form."""
+        """The keys a GC content series or Depth track of the drawing, or the default GC content row, can take that
+        it neither drew nor reports as suppressed, whatever the Legend position: each form (its one row, its ``(+)``
+        and its ``(-)`` row, ``series_row_names``) under every key the tracks that share its name take
+        (``_source_row_keys``), as one track's form change moves the keys of the others. GC skew's rows follow its two
+        colours, so it has no other form."""
 
         reported = {*self.drawn, *self.suppressed}
-        keys = (_key_of_name(row) for name in self._sources.series_names for row in series_row_names(name))
+        names = Counter(self._sources.series_names) | Counter({self._sources.gc.name: 1})
+        keys = (
+            key
+            for name, count in names.items()
+            for row in series_row_names(name)
+            for key in _source_row_keys(row, count)
+        )
         return tuple(key for key in dict.fromkeys(keys) if key not in reported)
+
+
+def _source_row_keys(name: str, count: int) -> tuple[LegendRowKey, ...]:
+    """The keys ``count`` track sources of one row name take, by the rule of ``LegendTable.add_source``: ``name``,
+    ``name (2)``, ..."""
+
+    keys: list[LegendRowKey] = []
+    for _ in range(count):
+        keys.append(_unique_legend_key(keys, name))
+    return tuple(keys)
 
 
 def producible_drawing_rows(
