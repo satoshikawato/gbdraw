@@ -902,7 +902,9 @@ export const createAppSetup = () => {
     if (index < 0) return;
     const source = drawing.linearSeqs[index];
     const expanded = namesOfThisFile === undefined ? null
-      : splitLinearCardRecords(source, records, { origin, namesOfThisFile, inferDefinitions });
+      : splitLinearCardRecords(source, buildDisambiguatedRecordEntries(records), {
+        origin, namesOfThisFile, inferDefinitions
+      });
     if (!expanded) {
       if (inferDefinitions) {
         source.inferred_definition = inferredDefinitionForRecord(records, source.region_record_id);
