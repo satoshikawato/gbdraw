@@ -257,39 +257,38 @@ const uniqueLegendKey = (reserved, preferred) => {
   return `${preferred} (${suffix})`;
 };
 
-/** `_legend_stored_keys`: every row key a Legend's stores hold. @param {Fields} legend */
-const legendStoredKeys = (legend) => {
-  const keys = new Set(LEGEND_ROW_LISTS.flatMap((store) => legendRowsOf(legend, store).map(legendRecordKey)));
-  for (const store of [...LEGEND_KEY_LISTS, ...LEGEND_KEYED_STORES]) {
-    const values = legend[store];
-    const held = Array.isArray(values) ? values : isObject(values) ? Object.keys(mapping(values)) : [];
-    held.forEach((key) => { if (typeof key === 'string') keys.add(key); });
-  }
-  return keys;
-};
-
 /**
- * `_legend_row_fills`: the fill identity of each row a Legend stores, by row
- * key: the color of its first record that has one (entries, then dormant, then
- * deleted), else its original color when `originalOrder` lists it. A record
- * without a color (Load sends a Session 40-44's entries so) gives none.
- * @param {Fields} legend
+ * `_SavedRuleRowLists`: the row lists of a saved Legend that tell the key a
+ * color rule's row had at Save. `shown`: the rows the drawing's last listing
+ * showed (`entries` without `dormant`), each with its fill identity (its
+ * record's color, else its `originalColors` color; null when neither gives
+ * one, Load sends a Session 40-44's entries without colors); `deleted`: the
+ * `deletedEntries`; `dormant`: the dormant entries and `dormantEntries`;
+ * `order`: `originalOrder`; `original`: the `originalColors` fills by key.
+ * @typedef {{ shown: ReadonlyMap<string, string | null>, deleted: ReadonlySet<string>,
+ *   dormant: ReadonlySet<string>, order: ReadonlySet<string>, original: ReadonlyMap<string, string> }} SavedRuleRowLists
  */
-const legendRowFills = (legend) => {
-  /** @type {Map<string, string>} */
-  const fills = new Map();
-  LEGEND_ROW_LISTS.forEach((store) => legendRowsOf(legend, store).forEach((row) => {
-    const key = legendRecordKey(row);
-    if (row.color != null && !fills.has(key)) fills.set(key, legendColorIdentity(row.color));
-  }));
+/** `_saved_rule_row_lists`. @param {Fields} legend @returns {SavedRuleRowLists} */
+const savedRuleRowLists = (legend) => {
   const colors = legend.originalColors;
+  /** @type {Map<string, string>} */
+  const original = new Map(isObject(colors) ? Object.entries(mapping(colors)).map(([key, color]) => [key, legendColorIdentity(color)]) : []);
+  const entries = legendRowsOf(legend, 'entries');
+  /** @type {Map<string, string | null>} */
+  const shown = new Map();
+  entries.filter((row) => row.dormant !== true).forEach((row) => {
+    const key = legendRecordKey(row);
+    if (!shown.has(key)) shown.set(key, row.color != null ? legendColorIdentity(row.color) : original.get(key) ?? null);
+  });
+  const dormant = [...entries.filter((row) => row.dormant === true), ...legendRowsOf(legend, 'dormantEntries')];
   const order = legend.originalOrder;
-  if (Array.isArray(order) && isObject(colors)) {
-    order.forEach((key) => {
-      if (typeof key === 'string' && Object.hasOwn(mapping(colors), key) && !fills.has(key)) fills.set(key, legendColorIdentity(mapping(colors)[key]));
-    });
-  }
-  return fills;
+  return {
+    shown,
+    deleted: new Set(legendRowsOf(legend, 'deletedEntries').map(legendRecordKey)),
+    dormant: new Set(dormant.map(legendRecordKey)),
+    order: new Set(Array.isArray(order) ? order.filter((key) => typeof key === 'string') : []),
+    original,
+  };
 };
 
 /**
@@ -341,13 +340,71 @@ const ruleRowGroups = (rules, typeColors) => {
 };
 
 /**
+ * `_rule_row_bracket_chain`: the first `caption [fill]` key the allocation
+ * could give (`k1`: not a reserved key, else its `(2)`, `(3)` ...), and the
+ * last key of its chain that `present` holds: a row named exactly `k1` pushed
+ * the rule on to the next key, so each next key counts while the one before
+ * it is present (null when `k1` is not).
+ * @param {ReadonlySet<string>} reserved @param {string} caption @param {string} fill
+ * @param {ReadonlySet<string>} present
+ * @returns {[string, string | null]}
+ */
+const ruleRowBracketChain = (reserved, caption, fill, present) => {
+  const preferred = `${caption} [${fill}]`;
+  const taken = new Set(reserved);
+  const first = uniqueLegendKey(taken, preferred);
+  let key = first;
+  /** @type {string | null} */
+  let found = null;
+  while (present.has(key)) {
+    found = key;
+    taken.add(key);
+    key = uniqueLegendKey(taken, preferred);
+  }
+  return [first, found];
+};
+
+/**
+ * `_rule_row_save_key`: the key the row of one caption and fill had at Save,
+ * read from the saved Legend's row lists first, in this order (the first test
+ * that holds gives the key; the rows of the table the reading was proposed
+ * with):
+ * 1-2. `k1` (`ruleRowBracketChain`) is a shown or deleted row: the last key
+ *      of its chain among the shown and deleted rows together;
+ * 3. one fill, and the caption is a shown row in the rule's fill: the caption;
+ * 4. one fill, and the caption is a deleted row: the caption;
+ * 5-6. `k1` is a dormant row or in `originalOrder`: `k1`;
+ * 7. `k1` is in `originalColors` in the rule's fill: `k1`;
+ * 8. several fills, or the caption is a shown row of another fill: `k1`;
+ * 9. else the caption.
+ * @param {SavedRuleRowLists} lists @param {ReadonlySet<string>} reserved
+ * @param {string} caption @param {string} fill @param {boolean} oneFill
+ */
+const ruleRowSaveKey = (lists, reserved, caption, fill, oneFill) => {
+  const [first, drawn] = ruleRowBracketChain(reserved, caption, fill, new Set([...lists.shown.keys(), ...lists.deleted]));
+  if (drawn !== null) return drawn;
+  const shownFill = lists.shown.get(caption);
+  if (oneFill && lists.shown.has(caption) && (shownFill === null || shownFill === fill)) return caption;
+  if (oneFill && lists.deleted.has(caption)) return caption;
+  if (lists.dormant.has(first) || lists.order.has(first)) return first;
+  if (lists.original.get(first) === fill) return first;
+  if (!oneFill || lists.shown.has(caption)) return first;
+  return caption;
+};
+
+/**
  * The row keys a Session 46-50 Legend gave the rows of its color rules, each
  * with the ids of the rules that draw that row now (an older Reset fill
  * rule's: its type's key, D-71): the twin of
  * `legend_rule_row_rekeys` (gbdraw/session_io.py), which says how v0.14.5
- * allocated them. `legend` is a slice's Legend with its set's `originalOrder`
- * and `originalColors`. `typeColors` are the drawing's type colors, which
- * tell a rule an older Reset fill color wrote (`isSavedResetRule`).
+ * allocated them. Each row's Save-time key is read from the saved row lists
+ * first (`ruleRowSaveKey`, the one ordered reading), then from the inventory
+ * and `originalColors`; the captions and the keys already given are reserved,
+ * the `originalColors` keys are not. `legend` is a slice's Legend with its
+ * set's `originalOrder` and `originalColors`. `typeColors` are the drawing's
+ * type colors, which tell a rule an older Reset fill color wrote
+ * (`isSavedResetRule`). `kept`: the key is the caption, listed in
+ * `originalColors` in the rule's fill (a renderer row the rule row joined).
  * @param {Fields} legend
  * @param {unknown} rules
  * @param {SavedTypeColors} typeColors
@@ -357,15 +414,8 @@ export const legendRuleRowRekeys = (legend, rules, typeColors) => {
   /** @type {readonly FeatureTypeColors[] | null} */
   let colors = null;
   const colorsOnce = () => (colors ||= typeColors());
-  const stored = legendStoredKeys(legend);
-  const rowFills = legendRowFills(legend);
+  const lists = savedRuleRowLists(legend);
   const groups = ruleRowGroups(rules, colorsOnce);
-  const originalColors = mapping(legend.originalColors);
-  // v0.14.5 stepped over the renderer rows of its draw, which `originalColors` lists; when the rules were drawn at
-  // the drawing's first Generate it lists their own rows too: a key listed there in the rule's own fill is that
-  // rule's row, one listed in another fill is a row the allocation stepped over (OV-4751).
-  /** @type {[string, string][]} */
-  const originalFills = Object.entries(originalColors).map(([key, color]) => [key, legendColorIdentity(color)]);
   /** @type {Set<string>} */
   const allocated = new Set();
   /** @type {LegendRuleRowRekey[]} */
@@ -373,15 +423,10 @@ export const legendRuleRowRekeys = (legend, rules, typeColors) => {
   for (const caption of [...groups.keys()].sort(byCodePoint)) {
     const fills = /** @type {Map<string, string[]>} */ (groups.get(caption));
     for (const fill of [...fills.keys()].sort(byCodePoint)) {
-      const steppedOver = originalFills.filter(([, listed]) => listed !== fill).map(([key]) => key);
-      const bracket = uniqueLegendKey(new Set([...groups.keys(), ...allocated, ...steppedOver]), `${caption} [${fill}]`);
-      let key = caption;
-      if (fills.size > 1 || (rowFills.get(caption) ?? fill) !== fill || stored.has(bracket)) {
-        key = bracket;
-        allocated.add(key);
-      }
+      const key = ruleRowSaveKey(lists, new Set([...groups.keys(), ...allocated]), caption, fill, fills.size === 1);
+      if (key !== caption) allocated.add(key);
       const members = /** @type {string[]} */ (fills.get(fill));
-      const kept = key === caption && Object.hasOwn(originalColors, caption) && legendColorIdentity(originalColors[caption]) === fill;
+      const kept = key === caption && lists.original.get(caption) === fill;
       // A row only Reset fill rules drew is its type's row now, named as that row (no rename, D-71); where its key
       // also stays a renderer row (`kept`), that row is the one drawn and nothing moves.
       const name = members.length === 1 && otherFeatureRowKey(members[0]) === caption ? members[0] : caption;
