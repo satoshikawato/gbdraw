@@ -626,10 +626,16 @@ test('a Load keeps a saved rule row named like a track row on the row Python dre
   entry.caption = 'Respiratory chain I';
   const { loaded, items } = await loadAnswering(session);
   assert.deepEqual([items, codes(loaded)], [[], []]);
-  assert.deepEqual(modeDrawing(state, 'circular').legendEntries.value
-    .filter(({ originalCaption }) => originalCaption.startsWith('GC content'))
+  // Load moves the rule row to its rule's id (OV-4762) and the name saved under it is the rule's caption (D-106): the
+  // rule's row keeps the rename, listed under its key; the GC content row keeps its own name.
+  const drawing = modeDrawing(state, 'circular');
+  const ruleId = 'rule:["CDS","gene","^ND1$"]';
+  assert.deepEqual(drawing.manualSpecificRules.filter(({ color }) => color === '#a1a1a1').map(({ val, cap }) => [val, cap]),
+    [['^ND1$', 'Respiratory chain I']]);
+  assert.deepEqual(drawing.legendEntries.value
+    .filter(({ originalCaption }) => originalCaption.startsWith('GC content') || originalCaption === ruleId)
     .map(({ originalCaption, caption }) => [originalCaption, caption]),
-  [[ruleRow, 'Respiratory chain I'], ['GC content', 'GC content']]);
+  [[ruleId, ruleId], ['GC content', 'GC content']]);
 });
 
 // OV-719 (inventory B48): a Session 46 keeps the first Legend entry of a

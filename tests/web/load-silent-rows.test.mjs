@@ -30,7 +30,7 @@ globalThis.alert = () => {};
 installSessionImportWorker();
 // A Session 27-44 moves to a Session 49 in Python, as the composition root's
 // Worker port does it (DESIGN 4.3).
-const { setLegacySessionUpgrader } = await import('../../gbdraw/web/js/services/legacy-session-upgrade.js');
+const { setLegacySessionUpgrader, upgradeLegacySession } = await import('../../gbdraw/web/js/services/legacy-session-upgrade.js');
 setLegacySessionUpgrader(pythonLegacySessionUpgrader());
 
 const sessionConfig = await import('../../gbdraw/web/js/services/config.js');
@@ -787,9 +787,11 @@ test('OV-4610: one table used for two rings keeps each ring\'s label and colour 
     assert.deepEqual(await loadedRings(session), {
       dropped: [], dialogs: [], files: [name, name], series: [['L0', '#111111', 0], ['L1', '#222222', 1]]
     }, `Session 44, bindings ${binds}`);
-    // The Session 51 Python's conversion writes of it holds the same lists, as a current CLI Session 51 does.
-    const converted = await pythonLegacySessionUpgrader()('upgradeLegacySession', { document: session, storedRequestSchema: session.renderRequest.schema });
-    const current = converted.result.document;
+    // The Session 51 Python's conversion writes of it holds the same lists, as a current CLI Session 51 does. The
+    // request goes through Load's own sender, which adds the file's Legend row lists (OV-4762).
+    const { document: current } = await upgradeLegacySession(session, session, {
+      storedRequestSchema: session.renderRequest.schema, upgrade: pythonLegacySessionUpgrader()
+    });
     assert.equal(current.version, 51);
     assert.deepEqual(await loadedRings(current), {
       dropped: [], dialogs: [], files: [name, name], series: [['L0', '#111111', 0], ['L1', '#222222', 1]]
