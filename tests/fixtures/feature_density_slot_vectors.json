@@ -86,6 +86,53 @@
       }
     },
     {
+      "id": "circular-default3-0tracks",
+      "mode": "circular",
+      "kind": "default",
+      "options": {
+        "showFeatures": false
+      },
+      "trackIds": [],
+      "expected": {
+        "rows": [
+          {
+            "id": "ticks",
+            "renderer": "ticks"
+          },
+          {
+            "id": "gc_content",
+            "renderer": "dinucleotide_content"
+          },
+          {
+            "id": "gc_skew",
+            "renderer": "dinucleotide_skew"
+          }
+        ]
+      }
+    },
+    {
+      "id": "circular-default4-0tracks",
+      "mode": "circular",
+      "kind": "default",
+      "options": {
+        "showFeatures": false,
+        "showTicks": false
+      },
+      "trackIds": [],
+      "expected": {
+        "rows": [
+          {
+            "id": "gc_content",
+            "renderer": "dinucleotide_content"
+          },
+          {
+            "id": "gc_skew",
+            "renderer": "dinucleotide_skew"
+          }
+        ]
+      }
+    },
+    {
       "id": "circular-features_first-0tracks",
       "mode": "circular",
       "kind": "stack",
@@ -218,6 +265,70 @@
       }
     },
     {
+      "id": "circular-ticks_without_features-0tracks",
+      "mode": "circular",
+      "kind": "stack",
+      "rows": [
+        {
+          "id": "ticks",
+          "renderer": "ticks"
+        },
+        {
+          "id": "gc_content",
+          "renderer": "dinucleotide_content"
+        }
+      ],
+      "trackIds": [],
+      "expected": {
+        "rows": [
+          {
+            "id": "ticks",
+            "renderer": "ticks"
+          },
+          {
+            "id": "gc_content",
+            "renderer": "dinucleotide_content"
+          }
+        ]
+      }
+    },
+    {
+      "id": "circular-ticks_then_features-0tracks",
+      "mode": "circular",
+      "kind": "stack",
+      "rows": [
+        {
+          "id": "ticks",
+          "renderer": "ticks"
+        },
+        {
+          "id": "features",
+          "renderer": "features"
+        },
+        {
+          "id": "gc_content",
+          "renderer": "dinucleotide_content"
+        }
+      ],
+      "trackIds": [],
+      "expected": {
+        "rows": [
+          {
+            "id": "ticks",
+            "renderer": "ticks"
+          },
+          {
+            "id": "features",
+            "renderer": "features"
+          },
+          {
+            "id": "gc_content",
+            "renderer": "dinucleotide_content"
+          }
+        ]
+      }
+    },
+    {
       "id": "circular-default0-1tracks",
       "mode": "circular",
       "kind": "default",
@@ -321,6 +432,69 @@
             "renderer": "feature_density",
             "track": "genes",
             "side": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "circular-default3-1tracks",
+      "mode": "circular",
+      "kind": "default",
+      "options": {
+        "showFeatures": false
+      },
+      "trackIds": [
+        "genes"
+      ],
+      "expected": {
+        "rows": [
+          {
+            "id": "ticks",
+            "renderer": "ticks"
+          },
+          {
+            "id": "density_genes",
+            "renderer": "feature_density",
+            "track": "genes",
+            "side": null
+          },
+          {
+            "id": "gc_content",
+            "renderer": "dinucleotide_content"
+          },
+          {
+            "id": "gc_skew",
+            "renderer": "dinucleotide_skew"
+          }
+        ]
+      }
+    },
+    {
+      "id": "circular-default4-1tracks",
+      "mode": "circular",
+      "kind": "default",
+      "options": {
+        "showFeatures": false,
+        "showTicks": false
+      },
+      "trackIds": [
+        "genes"
+      ],
+      "expected": {
+        "rows": [
+          {
+            "id": "density_genes",
+            "renderer": "feature_density",
+            "track": "genes",
+            "side": null
+          },
+          {
+            "id": "gc_content",
+            "renderer": "dinucleotide_content"
+          },
+          {
+            "id": "gc_skew",
+            "renderer": "dinucleotide_skew"
           }
         ]
       }
@@ -484,6 +658,86 @@
       }
     },
     {
+      "id": "circular-ticks_without_features-1tracks",
+      "mode": "circular",
+      "kind": "stack",
+      "rows": [
+        {
+          "id": "ticks",
+          "renderer": "ticks"
+        },
+        {
+          "id": "gc_content",
+          "renderer": "dinucleotide_content"
+        }
+      ],
+      "trackIds": [
+        "genes"
+      ],
+      "expected": {
+        "rows": [
+          {
+            "id": "ticks",
+            "renderer": "ticks"
+          },
+          {
+            "id": "density_genes",
+            "renderer": "feature_density",
+            "track": "genes",
+            "side": null
+          },
+          {
+            "id": "gc_content",
+            "renderer": "dinucleotide_content"
+          }
+        ]
+      }
+    },
+    {
+      "id": "circular-ticks_then_features-1tracks",
+      "mode": "circular",
+      "kind": "stack",
+      "rows": [
+        {
+          "id": "ticks",
+          "renderer": "ticks"
+        },
+        {
+          "id": "features",
+          "renderer": "features"
+        },
+        {
+          "id": "gc_content",
+          "renderer": "dinucleotide_content"
+        }
+      ],
+      "trackIds": [
+        "genes"
+      ],
+      "expected": {
+        "rows": [
+          {
+            "id": "ticks",
+            "renderer": "ticks"
+          },
+          {
+            "id": "features",
+            "renderer": "features"
+          },
+          {
+            "id": "density_genes",
+            "renderer": "feature_density",
+            "track": "genes",
+            "side": null
+          },
+          {
+            "id": "gc_content",
+            "renderer": "dinucleotide_content"
+          }
+        ]
+      }
+    },
+    {
       "id": "circular-default0-2tracks",
       "mode": "circular",
       "kind": "default",
@@ -608,6 +862,83 @@
             "renderer": "feature_density",
             "track": "repeats",
             "side": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "circular-default3-2tracks",
+      "mode": "circular",
+      "kind": "default",
+      "options": {
+        "showFeatures": false
+      },
+      "trackIds": [
+        "genes",
+        "repeats"
+      ],
+      "expected": {
+        "rows": [
+          {
+            "id": "ticks",
+            "renderer": "ticks"
+          },
+          {
+            "id": "density_genes",
+            "renderer": "feature_density",
+            "track": "genes",
+            "side": null
+          },
+          {
+            "id": "density_repeats",
+            "renderer": "feature_density",
+            "track": "repeats",
+            "side": null
+          },
+          {
+            "id": "gc_content",
+            "renderer": "dinucleotide_content"
+          },
+          {
+            "id": "gc_skew",
+            "renderer": "dinucleotide_skew"
+          }
+        ]
+      }
+    },
+    {
+      "id": "circular-default4-2tracks",
+      "mode": "circular",
+      "kind": "default",
+      "options": {
+        "showFeatures": false,
+        "showTicks": false
+      },
+      "trackIds": [
+        "genes",
+        "repeats"
+      ],
+      "expected": {
+        "rows": [
+          {
+            "id": "density_genes",
+            "renderer": "feature_density",
+            "track": "genes",
+            "side": null
+          },
+          {
+            "id": "density_repeats",
+            "renderer": "feature_density",
+            "track": "repeats",
+            "side": null
+          },
+          {
+            "id": "gc_content",
+            "renderer": "dinucleotide_content"
+          },
+          {
+            "id": "gc_skew",
+            "renderer": "dinucleotide_skew"
           }
         ]
       }
@@ -793,6 +1124,100 @@
       }
     },
     {
+      "id": "circular-ticks_without_features-2tracks",
+      "mode": "circular",
+      "kind": "stack",
+      "rows": [
+        {
+          "id": "ticks",
+          "renderer": "ticks"
+        },
+        {
+          "id": "gc_content",
+          "renderer": "dinucleotide_content"
+        }
+      ],
+      "trackIds": [
+        "genes",
+        "repeats"
+      ],
+      "expected": {
+        "rows": [
+          {
+            "id": "ticks",
+            "renderer": "ticks"
+          },
+          {
+            "id": "density_genes",
+            "renderer": "feature_density",
+            "track": "genes",
+            "side": null
+          },
+          {
+            "id": "density_repeats",
+            "renderer": "feature_density",
+            "track": "repeats",
+            "side": null
+          },
+          {
+            "id": "gc_content",
+            "renderer": "dinucleotide_content"
+          }
+        ]
+      }
+    },
+    {
+      "id": "circular-ticks_then_features-2tracks",
+      "mode": "circular",
+      "kind": "stack",
+      "rows": [
+        {
+          "id": "ticks",
+          "renderer": "ticks"
+        },
+        {
+          "id": "features",
+          "renderer": "features"
+        },
+        {
+          "id": "gc_content",
+          "renderer": "dinucleotide_content"
+        }
+      ],
+      "trackIds": [
+        "genes",
+        "repeats"
+      ],
+      "expected": {
+        "rows": [
+          {
+            "id": "ticks",
+            "renderer": "ticks"
+          },
+          {
+            "id": "features",
+            "renderer": "features"
+          },
+          {
+            "id": "density_genes",
+            "renderer": "feature_density",
+            "track": "genes",
+            "side": null
+          },
+          {
+            "id": "density_repeats",
+            "renderer": "feature_density",
+            "track": "repeats",
+            "side": null
+          },
+          {
+            "id": "gc_content",
+            "renderer": "dinucleotide_content"
+          }
+        ]
+      }
+    },
+    {
       "id": "linear-default0-0tracks",
       "mode": "linear",
       "kind": "default",
@@ -858,6 +1283,24 @@
             "id": "depth_2",
             "renderer": "depth"
           },
+          {
+            "id": "gc_content",
+            "renderer": "dinucleotide_content"
+          }
+        ]
+      }
+    },
+    {
+      "id": "linear-default3-0tracks",
+      "mode": "linear",
+      "kind": "default",
+      "options": {
+        "showFeatures": false,
+        "showGc": true
+      },
+      "trackIds": [],
+      "expected": {
+        "rows": [
           {
             "id": "gc_content",
             "renderer": "dinucleotide_content"
@@ -1086,6 +1529,32 @@
           {
             "id": "depth_2",
             "renderer": "depth"
+          },
+          {
+            "id": "gc_content",
+            "renderer": "dinucleotide_content"
+          }
+        ]
+      }
+    },
+    {
+      "id": "linear-default3-1tracks",
+      "mode": "linear",
+      "kind": "default",
+      "options": {
+        "showFeatures": false,
+        "showGc": true
+      },
+      "trackIds": [
+        "genes"
+      ],
+      "expected": {
+        "rows": [
+          {
+            "id": "density_genes",
+            "renderer": "feature_density",
+            "track": "genes",
+            "side": "below"
           },
           {
             "id": "gc_content",
@@ -1362,6 +1831,39 @@
           {
             "id": "depth_2",
             "renderer": "depth"
+          },
+          {
+            "id": "gc_content",
+            "renderer": "dinucleotide_content"
+          }
+        ]
+      }
+    },
+    {
+      "id": "linear-default3-2tracks",
+      "mode": "linear",
+      "kind": "default",
+      "options": {
+        "showFeatures": false,
+        "showGc": true
+      },
+      "trackIds": [
+        "genes",
+        "repeats"
+      ],
+      "expected": {
+        "rows": [
+          {
+            "id": "density_genes",
+            "renderer": "feature_density",
+            "track": "genes",
+            "side": "below"
+          },
+          {
+            "id": "density_repeats",
+            "renderer": "feature_density",
+            "track": "repeats",
+            "side": "below"
           },
           {
             "id": "gc_content",

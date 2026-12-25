@@ -23,7 +23,7 @@ test('real Python adapters retain causes through one lazy Worker and successful 
     const rows = { canonicalRequest: drawing.renderRequest, resources: session.resources };
     for (const kind of ['color', 'label']) {
       const rules = kind === 'color' ? [{ feat: 'CDS', qual: 'product', val: pattern }]
-        : [{ recordId: '*', featureType: 'CDS', qualifier: 'product', valueRegex: pattern }];
+        : [{ recordId: '*', featureType: 'CDS', qualifier: 'product', valueRegex: pattern, line: 1 }];
       try {
         await service.runDiagramHelperOperation(service.DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES,
           { ...rows, kind, rules, ...(kind === 'label' ? { labels: [] } : {}) });

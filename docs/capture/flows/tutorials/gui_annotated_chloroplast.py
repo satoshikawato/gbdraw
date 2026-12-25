@@ -278,11 +278,13 @@ def _configure_gallery_presentation(page: Page) -> None:
     toggle_disclosure(colors)
     preset = page.get_by_label("Preset scheme", exact=True)
     preset.select_option(PLASTID_PRESET_ID)
-    preset.locator("xpath=..").get_by_role("button", name="Apply preset", exact=True).click()
+    # The page has one Apply preset button; the select sits in its own width wrapper (OV-4618).
+    page.get_by_role("button", name="Apply preset", exact=True).click()
     page.wait_for_function(
         "(count) => window.__GBDRAW_APP__?.manualSpecificRules?.length === count",
         arg=PLASTID_RULE_COUNT,
     )
+    _dismiss_unseen_rules_notice(page)
     toggle_disclosure(colors)
 
     labels = page.get_by_label("Labels", exact=True)
@@ -436,6 +438,28 @@ def _configure_region_tint_slot(page: Page) -> tuple[dict[str, Any], ...]:
     return slots
 
 
+# The rows of the plastid preset that color no feature of this record, each told from the preset's other row of its
+# name by what differs (OV-4609): no gene of this record is named orf<number>, so the ORFs /gene row matches none; and
+# the rRNA features carry no /gene, so the ribosomal RNAs /gene row matches none. The transfer RNAs /gene row colors the
+# tRNAs first, before the /product row, in its color and Legend name, so they look as the /product row draws them and
+# the notice leaves that row out.
+UNSEEN_PRESET_RULES = (
+    'The rule "ORFs" (gene, ^orf[0-9]+): No drawn feature matches it.',
+    'The rule "ribosomal RNAs" (gene): No drawn feature matches it.',
+)
+
+
+def _dismiss_unseen_rules_notice(page: Page) -> None:
+    """Check the notice the plastid preset raises for its rows that color no drawn feature, then keep it out of the
+    captures."""
+
+    notice = page.locator("[data-app-notice]").filter(has_text="color no drawn feature")
+    expect(notice).to_have_count(1)
+    expect(notice.locator("li")).to_have_text(list(UNSEEN_PRESET_RULES))
+    notice.get_by_role("button", name="Dismiss notice").click()
+    expect(notice).to_have_count(0)
+
+
 def _dismiss_history_limit_notice(page: Page) -> None:
     """Keep the History-limit notice that the long slot edit raises out of the captures."""
 
@@ -506,7 +530,7 @@ def capture_gui_annotated_chloroplast(
         with page.expect_file_chooser() as chooser:
             page.get_by_role("button", name="Import TSV", exact=True).click()
         chooser.value.set_files(SPAN_TABLE_PATH)
-        set_ids = page.get_by_label("Annotation set id", exact=True)
+        set_ids = page.get_by_role("textbox", name="Annotation set id", exact=True)
         expect(set_ids).to_have_count(2)
         expect(set_ids.first).to_have_value("plastome_regions")
         expect(set_ids.last).to_have_value("plastome_tint")
@@ -515,7 +539,9 @@ def capture_gui_annotated_chloroplast(
             "`${set.id}:${set.annotations.map((entry) => entry.id).join(',')}`).join(' ') === "
             "'plastome_regions:lsc,irb,ssc,ira plastome_tint:lsc_tint,irb_tint,ssc_tint,ira_tint'"
         )
-        annotations.scroll_into_view_if_needed()
+        # Start the view at the section, so its first lines show whole under
+        # their captions instead of ending at the bottom of the panel.
+        annotations.evaluate("(section) => section.scrollIntoView({ block: 'start' })")
         expect(page.get_by_role("button", name="Download TSV", exact=True)).to_be_enabled()
         screenshot_bytes[SCREENSHOT_NAMES[2]] = capture_screenshot(
             page, output_paths[SCREENSHOT_NAMES[2]]

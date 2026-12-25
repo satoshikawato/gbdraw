@@ -213,6 +213,17 @@ export const chooseRecordLayout = (drawing, choice) => {
 };
 
 /**
+ * What leaving one circle puts back after a preset wrote `written` while one circle is drawn (the Overview button,
+ * app/overview-preset.js): the preset's GC content mode and Hide GC Skew, so leaving one circle keeps them. Null for a
+ * drawing not on one circle.
+ * @param {OneCircleLeft | null} left The drawing's `one_circle_left`.
+ * @param {{ gc_content_mode: string, suppress_skew: boolean }} written
+ * @returns {OneCircleLeft | null}
+ */
+export const oneCircleLeftAfter = (left, written) => (left
+  ? { ...left, gc_content_mode: readGcContentMode(written.gc_content_mode).value, suppress_skew: written.suppress_skew } : null);
+
+/**
  * What a one-circle request's Load reads one circle as having left: the fresh layout and, for the GC content
  * mode and Hide GC Skew, what the request draws, unless it is the one-circle profile's, which reads as unset
  * (Python's rule: an unset value is the profile's), so leaving one circle draws the fresh value.

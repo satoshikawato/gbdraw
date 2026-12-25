@@ -1109,10 +1109,12 @@ await test('a CLI Session keeps its comparisons under its own visibility rules',
   assert.equal(committedFeatureVisibilityMatches(committed, ''), false);
 });
 
-// OV-273: Load parses and normalizes only a Result without composition
-// metadata (the Session 40 writers of main 8228ffab and 7aad9e3e); a current
-// writer's Results take the EMPTY admission plan and no application parse,
-// and `currentLegacyNormalizationCount` counts the normalized Results.
+// OV-273: Load normalizes only a Result without composition metadata (the
+// Session 40 writers of main 8228ffab and 7aad9e3e); a current writer's
+// Results take the EMPTY admission plan, and `currentLegacyNormalizationCount`
+// counts the normalized Results. Each saved Result is parsed once, for the
+// checks its drawing's display runs on it (OV-4564), and not again for its
+// normalization.
 await test('only a Result without composition metadata takes the legacy composition at Load', async () => {
   const directory = await makeTempDir('gbdraw-cli-composition-');
   const admission = async (bytes) => {
@@ -1136,7 +1138,7 @@ await test('only a Result without composition metadata takes the legacy composit
   const current = path.join(directory, 'current.gbdraw');
   execFileSync('python', ['-m', 'gbdraw.cli', 'linear', '--gbk', lambda, '-o', path.join(directory, 'current'),
     '-f', 'svg', '--session_output', current], { cwd: directory, env: { ...process.env, PYTHONPATH: root }, stdio: 'pipe' });
-  assert.deepEqual(await admission(await readFile(current)), { plan: ['EMPTY'], parses: 0, normalized: 0 });
+  assert.deepEqual(await admission(await readFile(current)), { plan: ['EMPTY'], parses: 1, normalized: 0 });
   const early = await sessionJsonBytes(await readFile('tests/fixtures/sessions/cli-linear-tables.v40-early.gbdraw-session.json.gz'));
   assert.equal(early.toString().includes('data-gbdraw-composition-schema='), false);
   // The fake DOM serializes the parsed text unchanged; the Playwright

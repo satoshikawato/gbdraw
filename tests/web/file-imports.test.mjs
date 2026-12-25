@@ -372,7 +372,9 @@ for (const [name, parse, width, valid] of [
   const shortRow = cells.slice(0, -1).join('\t');
   assert.throws(() => parse(`${valid}\n${longRow}\n`), wrongWidthDiagnostic(2, width), `${name}: extra column`);
   assert.throws(() => parse(`${longRow}\n${valid}\n`), wrongWidthDiagnostic(1, width), `${name}: extra column on the first row`);
-  assert.throws(() => parse(`${valid}\n\n${shortRow}\n`), wrongWidthDiagnostic(3, width), `${name}: short row`);
+  // A Default colors row without its color cell keeps the palette color, as Python keeps the built-in one.
+  if (parse === parseColorTable) assert.deepEqual(Object.keys(parse(`${valid}\n\n${shortRow}\n`).colors), ['CDS'], `${name}: short row`);
+  else assert.throws(() => parse(`${valid}\n\n${shortRow}\n`), wrongWidthDiagnostic(3, width), `${name}: short row`);
   assert.throws(() => parse(`${valid}\r\n${longRow}\r\n`), wrongWidthDiagnostic(2, width), `${name}: CRLF`);
   assert.doesNotThrow(() => parse(`\n${valid}\n\n${valid}\r\n`), `${name}: valid rows and blank lines`);
 }

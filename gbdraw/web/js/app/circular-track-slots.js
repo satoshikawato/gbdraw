@@ -119,7 +119,16 @@ import {
   tickLabelLayoutFromSides,
   normalizeGapText
 } from '../services/circular-track-slot-model.js';
-/** @import { CircularTrackSlot } from '../services/circular-track-slot-model.js' */
+/** @import { CircularTrackSlot, DefaultCircularTrackSlotsOptions } from '../services/circular-track-slot-model.js' */
+/**
+ * What a stack built from a preset draws besides the simple controls: the Overview button's stack draws no features
+ * row and Overview's GC content width (app/overview-preset.js).
+ * @typedef {Pick<DefaultCircularTrackSlotsOptions, 'showFeatures' | 'gcWidth'>} CircularStackControls
+ */
+/**
+ * Builds the stack of a Circular track preset into `drawing` (Reset to preset), with its comparison ring rows.
+ * @typedef {(drawing: DrawingState, preset: unknown, controls?: CircularStackControls) => void} RebuildCircularStack
+ */
 /** @import { FeatureDensityRowEdit } from '../services/feature-density-tracks.js' */
 /** @import { OverlaySlotReference, TrackSlotRow } from '../services/track-slot-validation.js' */
 /**
@@ -691,8 +700,9 @@ const circularGeometryShortcutsForState = (drawing) => ({
  * The rows Reset and Reset to preset build: the Region Annotation sets' rows
  * first, as Python places a set without a stack (D-35), then the preset's.
  * @param {DrawingState} drawing @param {string} preset A normalized preset.
+ * @param {CircularStackControls} [controls] What the stack draws besides the simple controls (Overview's).
  */
-const presetTemplateSlots = (drawing, preset) => {
+const presetTemplateSlots = (drawing, preset, controls = {}) => {
   // One Depth row per loaded Depth series; Show Depth is not an input (TK-10).
   const depthTrackCount = circularAvailableDepthTrackCount(drawing);
   return [
@@ -705,9 +715,20 @@ const presetTemplateSlots = (drawing, preset) => {
       showSkew: !drawing.form.suppress_skew,
       showTicks: drawing.form.show_scale !== false,
       preset,
-      featureDensityTrackIds: featureDensityTrackIds(drawing.adv)
+      featureDensityTrackIds: featureDensityTrackIds(drawing.adv),
+      ...controls
     }), circularGeometryShortcutsForState(drawing))
   ];
+};
+
+/**
+ * The stack Reset to preset builds for `preset` (normalized), placed about the index its rows read as.
+ * @param {DrawingState} drawing @param {string} preset @param {CircularStackControls} [controls]
+ */
+const circularPresetStack = (drawing, preset, controls = {}) => {
+  const templateSlots = presetTemplateSlots(drawing, preset, controls);
+  const axisIndex = inferLegacyAxisIndexFromFeature(normalizeCircularTrackSlots(templateSlots, drawing.adv.nt, preset), preset);
+  return { axisIndex, slots: applyCircularTrackOrderPlacements(templateSlots, drawing.adv.nt, preset, axisIndex) };
 };
 
 /**
@@ -1258,22 +1279,17 @@ export const createCircularTrackSlotEditor = ({
     if (orderSeriesByRingRows(drawing.circularConservation.series, drawing.adv.circular_track_slots)) syncConservationSlots(drawing);
   };
 
-  /** @param {DrawingState} drawing @param {unknown} preset */
-  const resetSlotsToPreset = (drawing, preset) => {
+  /**
+   * Reset to preset: the stack `preset` builds, with the comparison ring rows. The Overview button builds its stack
+   * here with its `controls` (app/overview-preset.js).
+   * @type {RebuildCircularStack}
+   */
+  const resetSlotsToPreset = (drawing, preset, controls = {}) => {
     const normalizedPreset = normalizeCircularTrackPreset(preset);
-    const templateSlots = presetTemplateSlots(drawing, normalizedPreset);
-    drawing.adv.circular_track_slots_axis_index = inferLegacyAxisIndexFromFeature(
-      normalizeCircularTrackSlots(templateSlots, drawing.adv.nt, normalizedPreset),
-      normalizedPreset
-    );
-    const normalized = applyCircularTrackOrderPlacements(
-      templateSlots,
-      drawing.adv.nt,
-      normalizedPreset,
-      drawing.adv.circular_track_slots_axis_index
-    );
+    const { axisIndex, slots } = circularPresetStack(drawing, normalizedPreset, controls);
+    drawing.adv.circular_track_slots_axis_index = axisIndex;
     drawing.form.track_type = normalizedPreset;
-    drawing.adv.circular_track_slots.splice(0, drawing.adv.circular_track_slots.length, ...normalized);
+    drawing.adv.circular_track_slots.splice(0, drawing.adv.circular_track_slots.length, ...slots);
     syncConservationSlots(drawing);
   };
 
@@ -2075,7 +2091,8 @@ export const createCircularTrackSlotEditor = ({
     circularTrackSlotOptionsSummary,
     circularDrawingDinucleotide,
     circularTrackRendererLabel,
-    // The three entries below take the drawing their caller holds.
+    // The four entries below take the drawing their caller holds.
+    resetSlotsToPreset,
     normalizeCircularTrackSlots: refreshSlots,
     syncCircularConservationSlots: syncConservationSlots,
     changeCircularDepthSources,

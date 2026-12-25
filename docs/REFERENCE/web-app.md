@@ -2260,20 +2260,34 @@ would color no feature of the current Result. An edit or a move of a rule that c
 features asks nothing: those features change. It names the reason: the features have
 their own color (set with **This feature only**), which wins over every color
 rule; another rule colors them first; or no drawn feature matches the
-pattern. When features have their own color, **Reset their own colors** writes
-the rule and resets the own colors of the features it would color, so the rule
-colors them; no other feature changes. **Add the rule anyway** (**Apply the edit
-anyway**, **Move the rule anyway**) writes the rule alone; it colors those
+pattern. A rule whose features are all colored first by other rules with the
+same color and **Legend name** is shown: those features look as the rule draws
+them, so nothing asks and no notice lists it (a rule of the **Palette color**
+draws a feature in its type's color; without a **Legend name**, it draws a
+feature alike only with another such rule). A rule with other features is asked
+about and listed for those features alone. When another row of the rules table has the rule's name (its **Legend
+name**, else its pattern), the name is followed by the values in which the rule
+differs from those rows (feature type, qualifier, pattern, or color, as its
+swatch shows it), or by its row number in the rules table when a row differs in
+none of them; the same holds for the rule that colors the features first.
+When features have their own color, **Reset their own colors** writes the rule
+and resets the own colors of the features it would color, so they are drawn as
+the rule draws them (by the rule, or by another rule with the same color and
+**Legend name** that colors them first); no other feature changes.
+**Add the rule anyway** (**Apply the edit anyway**, **Move the rule anyway**)
+writes the rule alone; it colors those
 features once what wins over it is gone. **Cancel** (or Escape) writes nothing:
 an added rule stays in the form, and an edited field shows the rule's value
 again. Each choice is one **Undo** step; **Cancel** records none. A **Specific
 rules file** or a **Preset scheme** is written without asking; then one notice
 lists each of its rules that colors no drawn feature, with the reasons. Rules of
-one name with the same reasons share one line, which gives their number, and a
-long list shows its first lines and opens the rest on request. The
-question and the notice need one shown Result and the features each rule
-matches: with no Result, a batch of Results, or matches not known yet, neither
-appears.
+one name with the same reasons share one line, which gives their number, unless
+the other rows of their name tell them apart differently; then each has a line
+of its own. A line's rules are told from every row of their name that is not on
+the line, listed or not.
+A long list shows its first lines and opens the rest on request. The question and the notice need one
+shown Result and the features each rule matches: with no Result, a batch of
+Results, or matches not known yet, neither appears.
 
 A rejected edit to an existing Color rule's pattern stays visible in that field as **Not applied**, with its cause, a compact **Details** disclosure, **Retry**, and **Revert** under the field. A syntax error names the character position counted from one.
 The displayed text is a temporary draft; the accepted rule, Result and History

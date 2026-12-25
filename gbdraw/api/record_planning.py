@@ -8,7 +8,7 @@ import logging
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable, Hashable, Iterable, Literal, Mapping, MutableMapping, NamedTuple, Sequence, TypeAlias, TypeVar, cast
+from typing import Callable, Hashable, Iterable, Iterator, Literal, Mapping, MutableMapping, NamedTuple, Sequence, TypeAlias, TypeVar, cast
 
 import pandas as pd
 from Bio.Seq import Seq
@@ -58,9 +58,10 @@ from gbdraw.io.cli_tables import (
 from gbdraw.io.comparisons import read_comparison_resource
 from gbdraw.io.filenames import given_file_name
 from gbdraw.io.genome import (
-    feature_types_left_out, filter_features_by_type, load_fasta, load_gbks, parse_gff_fasta, require_record_sequence,
+    feature_types_left_out, filter_features_by_type, has_record_sequence, load_fasta, load_gbks, parse_gff_fasta,
+    require_record_sequence,
 )
-from gbdraw.io.record_fit import FeatureOutsideRecord, SourceFits
+from gbdraw.io.record_fit import FeatureOutsideRecord, FittedRecord, SourceFits
 from gbdraw.io.record_sequences import detached_records
 from gbdraw.io.record_select import (
     RecordSelector,
@@ -147,6 +148,9 @@ class RecordLoaders(NamedTuple):
     genbank: GenBankLoader = load_gbks
     gff_fasta: GffFastaLoader = parse_gff_fasta
     fasta: FastaLoader = load_fasta
+
+# The diagram a plan fits its records to (``resolve_record_inputs``); ``"none"`` reads them for their caller to hold.
+RecordFit: TypeAlias = Literal["circular", "linear", "none"]
 
 # What a record was read from: the planner's name for each record source type.
 
@@ -345,16 +349,24 @@ class ResolvedRecordProvenance:
 
     def origin(self, record: SeqRecord, content: RecordContent | None = None) -> RecordOrigin:
         """The origin of ``record``, this unit's planned record, as the projection carries it; ``content`` is the
-        record's ``RecordContent`` when the caller holds it already."""
+        record's ``RecordContent`` when the caller holds it already.
+
+        The content covers the features when a reader of the origin writes something other than the record itself:
+        a file's bytes (``source_paths``) or a window of a source (``window_of``; the Session writer writes the
+        unit as that window, OV-4327 review r4). Otherwise it is the record's names and sequence: a Session writes
+        such a record as it is, and its readers read no feature (``RecordOrigin``)."""
+        window_of = self.window_of
+        if content is None:
+            content = RecordContent(record, features=bool(self.source_paths) or window_of is not None)
         return RecordOrigin(
-            content=content if content is not None else RecordContent(record),
+            content=content,
             source_kind=self.source_kind,
             source_paths=self.source_paths,
             source_record_index=self.source_record_index,
             source_record_count=self.source_record_count,
             source_record_id=self.source_record_id,
             source_record_id_unique=self.source_record_id_unique,
-            window_of=self.window_of,
+            window_of=window_of,
             source_file_length=self.source_file_length,
             source_record_ids=self.source_record_ids,
         )
@@ -1941,12 +1953,15 @@ def effective_record_presentation(
 def unit_presentation(
     presentation: RecordPresentation,
     options: RecordCollectionOptions,
-    item: ResolvedRecordProvenance,
+    *,
+    place: int,
+    window: ResolvedWindow | None,
 ) -> RecordPresentation:
-    """The presentation a drawn unit is drawn with: its record's, placed by its window's column (D-08)."""
+    """The presentation a drawn unit at ``place`` (``ResolvedRecordProvenance.place``) drawing ``window`` is drawn
+    with: its record's, placed by its window's column (D-08)."""
 
-    effective = effective_record_presentation(presentation, options, item.place)
-    return replace(effective, grid_column=unit_grid_column(effective.grid_column, item.window))
+    effective = effective_record_presentation(presentation, options, place)
+    return replace(effective, grid_column=unit_grid_column(effective.grid_column, window))
 
 
 def unit_grid_column(record_column: int | None, window: ResolvedWindow | None) -> int | None:
@@ -2035,6 +2050,16 @@ def _placed_input(record_input: RecordInput, place: InputPlace) -> tuple[RecordP
     return presentation, windows
 
 
+class _PlannedRecord(NamedTuple):
+    """One record as its input plans it (:func:`_pending_records`): the record read and fitted, with its provenance,
+    before the plan cuts the records it draws from it (:func:`_drawn_units`)."""
+
+    record: SeqRecord
+    provenance: ResolvedRecordProvenance
+    windows: tuple[RecordWindow, ...]
+    reverse: bool
+
+
 @dataclass
 class _PendingRecord:
     """One resolved record before its windows expand: its drawn records so far and how to finish them."""
@@ -2114,9 +2139,7 @@ def _expand_record_windows(
                 region=window.span.region() if window is not None and not specs else None,
                 has_collection_region=bool(specs),
                 window=window,
-            )
-            unit_item = replace(
-                unit_item, presentation=unit_presentation(item.provenance.presentation, options, unit_item)
+                presentation=unit_presentation(item.provenance.presentation, options, place=position, window=window),
             )
             _apply_record_key(unit, record_key=unit_item.record_key)
             _apply_provenance_annotations(unit, unit_item)
@@ -2228,13 +2251,14 @@ def resolve_record_inputs(
     gff_keep_all_features: bool,
     loaders: RecordLoaders = RecordLoaders(),
     parsed_sources: MutableMapping[tuple[object, ...], ParsedRecordInputs] | None = None,
-    circle_diagram: bool = False,
+    fit: RecordFit = "linear",
     file_names: Mapping[str, str] | None = None,
 ) -> ResolvedRecordCollection:
     """Load each unique source once, then apply typed selection and transforms.
 
-    ``circle_diagram`` is true for a Circular diagram, which draws every record as a circle: a feature part that
-    runs past its record's end then reads as a span over the origin (``fit_as_drawn``).
+    ``fit`` is the diagram the records are fitted to (``fit_as_drawn``): a Circular diagram draws every record as a
+    circle, so a feature part that runs past its record's end reads as a span over the origin; ``"none"`` fits them
+    to none (:func:`_pending_records`).
 
     ``parsed_sources`` keeps the parses across calls: a caller that resolves the
     same sources again with other GFF3 candidate types does not parse them again.
@@ -2243,11 +2267,60 @@ def resolve_record_inputs(
     selector names a file by the name it was given as (``assign_region_specs``).
     """
 
-    inputs = tuple(record_inputs)
-    gff_types = _gff_feature_types(gff_candidate_features, gff_keep_all_features)
-    cache = {} if parsed_sources is None else parsed_sources
+    pending = [_drawn_units(planned) for planned in _pending_records(
+        tuple(record_inputs),
+        gff_types=_gff_feature_types(gff_candidate_features, gff_keep_all_features),
+        loaders=loaders,
+        cache={} if parsed_sources is None else parsed_sources,
+        fit=fit,
+    )]
+    return _expand_record_windows(pending, record_options or RecordCollectionOptions(), file_names or {})
+
+
+def _drawn_units(planned: _PlannedRecord) -> _PendingRecord:
+    """The records ``planned`` draws: a copy of its record, or the crops its windows cut, each with its record key
+    and provenance annotations."""
+
+    record = _detached_record(planned.record)
+    provenance = planned.provenance
+    reverse = planned.reverse
+    units: tuple[SeqRecord, ...] = (record,)
+    if planned.windows:
+        try:
+            units = crop_record_windows(
+                record, [window.region() for window in planned.windows], reverse, log=logger,
+                # A record drawn as a circle: its windows may run over its origin.
+                circular=drawn_circular(provenance.display.is_circular, provenance.detected_topology),
+            )
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        reverse = False
+    for unit in units:
+        _apply_record_key(unit, record_key=provenance.record_key)
+        _apply_provenance_annotations(unit, provenance)
+    return _PendingRecord(units, provenance, planned.windows, reverse, bool(planned.windows))
+
+
+def _pending_records(
+    inputs: Sequence[RecordInput],
+    *,
+    gff_types: frozenset[str] | None,
+    loaders: RecordLoaders,
+    cache: MutableMapping[tuple[object, ...], ParsedRecordInputs],
+    fit: RecordFit,
+) -> Iterator[_PlannedRecord]:
+    """Each input's records, loaded once per unique source (``cache``), selected, type-filtered and fitted, one at a
+    time (a caller cuts each before the next is planned), before collection regions and windows expand them
+    (:func:`resolve_record_inputs`).
+
+    ``fit="none"`` plans records a reader hands to its caller (:func:`read_source_records`): the plan of the diagram
+    that draws them fits them, and each is planned as the record held in memory its caller will give (``held``): a
+    record of its own input, as an ``InMemoryRecordSource`` plans one, that keeps the IDs of its file's records.
+    """
+
+    held = fit == "none"
     id_counts: dict[tuple[object, ...], Counter[str]] = {}
-    pending: list[_PendingRecord] = []
+    planned = 0
     # One fit per record that in-memory crops were cut from, so its crops read one fitted record (OV-4051 review r1).
     source_fits = SourceFits()
     selections: list[tuple[tuple[object, ...], ParsedRecordInputs, tuple[int, ...]]] = []
@@ -2256,7 +2329,7 @@ def resolve_record_inputs(
         parsed = cache.get(key)
         if parsed is None:
             parsed = cache[key] = _load_source_records(record_input.source, loaders=loaders)
-        if key not in id_counts:
+        if key not in id_counts and not held:
             id_counts[key] = Counter(str(record.id) for record in parsed.records)
         selections.append((key, parsed, _cardinality_indexes(
             _selected_source_indexes(parsed.records, record_input.selector),
@@ -2269,56 +2342,52 @@ def resolve_record_inputs(
     ])
     for input_index, (record_input, (key, parsed, source_indexes), place) in enumerate(zip(inputs, selections, places)):
         raw_records = parsed.records
-        file_length = sum(_uncropped_length(record) for record in raw_records)
-        file_record_ids = tuple(str(record.id) for record in raw_records)
+        file_length = None if held else sum(_uncropped_length(record) for record in raw_records)
         selector = record_input.selector
         presentation, input_windows = _placed_input(record_input, place)
-        source_kind, source_paths = _source_details(record_input.source)
+        source_kind, source_paths = ("memory", ()) if held else _source_details(record_input.source)
         # A record planned before and unchanged since is still the record of the file it was read from (OV-2923).
         origin = held_record_origin(record_input.source.record) if isinstance(record_input.source, InMemoryRecordSource) else None
+        # A record a Session holds without its file keeps the IDs of the file's records (OV-4329): one tuple per input.
+        source_record_ids = (
+            origin.source_record_ids if origin
+            else record_input.source_record_ids or tuple(str(record.id) for record in raw_records)
+        )
         expands = len(source_indexes) > 1
+        base_key = record_input.record_key or cli_input_record_key(input_index)
         for position, source_record_index in enumerate(source_indexes):
             source_record = raw_records[source_record_index]
-            require_record_sequence(source_record, source_paths[0] if source_paths else "the record input")
+            if not held:  # a reader plans only the records it read with a sequence (``read_source_records``)
+                require_record_sequence(source_record, source_paths[0] if source_paths else "the record input")
             types_left_out: tuple[tuple[str, int], ...] = ()
             if source_kind == "gff_fasta":
                 types_left_out = feature_types_left_out(source_record.features, gff_types)
                 source_record = filter_features_by_type(
                     source_record, gff_types, source_indexes=_feature_source_index_map(source_record.features),
                 )
-            fitted = fit_as_drawn(
-                source_record, circle_diagram=circle_diagram, is_circular=record_input.display.is_circular,
+            fitted = FittedRecord(source_record, ()) if held else fit_as_drawn(
+                source_record, circle_diagram=fit == "circular", is_circular=record_input.display.is_circular,
                 source_kind=source_kind, source_fits=source_fits,
             )
             source_record = fitted.record
             source_cropped = bool(source_record.annotations.get("gbdraw_region_applied"))
-            record = _detached_record(source_record)
-            reverse = record_input.presentation.reverse_complement
-            units: tuple[SeqRecord, ...] = (record,)
-            if input_windows:
-                try:
-                    units = crop_record_windows(
-                        record,
-                        [window.region() for window in input_windows],
-                        reverse,
-                        log=logger,
-                        circular=drawn_circular(record_input.display.is_circular, detected_topology(source_record, source_kind)),
-                    )
-                except ValueError as exc:
-                    raise ValidationError(str(exc)) from exc
-                reverse = False
-            base_key = record_input.record_key or cli_input_record_key(input_index)
             record_key = expanded_record_key(base_key, source_record_index + 1) if expands else base_key
+            length = _uncropped_length(source_record)
+            record_id = str(raw_records[source_record_index].id)
+            # Where in its source the record is: the held record is its own input, of its own length.
+            index_in_source, records_in_source, id_unique, source_file_length = (
+                (0, 1, True, length) if held
+                else (origin.source_record_index, origin.source_record_count, origin.source_record_id_unique,
+                      origin.source_file_length) if origin
+                else (source_record_index, len(raw_records), id_counts[key][record_id] == 1, file_length)
+            )
             item = ResolvedRecordProvenance(
-                resolved_index=len(pending),
+                resolved_index=planned,
                 input_index=input_index,
-                source_record_index=origin.source_record_index if origin else source_record_index,
-                source_record_count=origin.source_record_count if origin else len(raw_records),
-                source_record_id=origin.source_record_id if origin else str(raw_records[source_record_index].id),
-                source_record_id_unique=(
-                    origin.source_record_id_unique if origin
-                    else id_counts[key][str(raw_records[source_record_index].id)] == 1
-                ),
+                source_record_index=index_in_source,
+                source_record_count=records_in_source,
+                source_record_id=origin.source_record_id if origin else record_id,
+                source_record_id_unique=id_unique,
                 source_kind=origin.source_kind if origin else source_kind,
                 source_paths=origin.source_paths if origin else source_paths,
                 origin_window_of=origin.window_of if origin else None,
@@ -2331,21 +2400,52 @@ def resolve_record_inputs(
                     if expands and place.column is not None else presentation
                 ),
                 display=record_input.display,
-                source_length=_uncropped_length(source_record),
-                source_file_length=origin.source_file_length if origin else file_length,
-                # A record a Session holds without its file keeps the IDs of the file's records (OV-4329).
-                source_record_ids=origin.source_record_ids if origin else record_input.source_record_ids or file_record_ids,
+                source_length=length,
+                source_file_length=source_file_length,
+                source_record_ids=source_record_ids,
                 detected_topology=detected_topology(source_record, source_kind),
                 is_cropped=source_cropped,
                 source_features=parsed.source_features[source_record_index],
                 feature_types_left_out_at_load=types_left_out,
                 features_outside_record=fitted.outside,
             )
-            for unit in units:
-                _apply_record_key(unit, record_key=record_key)
-                _apply_provenance_annotations(unit, item)
-            pending.append(_PendingRecord(units, item, input_windows, reverse, bool(input_windows)))
-    return _expand_record_windows(pending, record_options or RecordCollectionOptions(), file_names or {})
+            planned += 1
+            yield _PlannedRecord(source_record, item, input_windows, record_input.presentation.reverse_complement)
+
+
+def read_source_records(files: Sequence[tuple[RecordInputSource, Sequence[SeqRecord]]]) -> list[SeqRecord]:
+    """The records a Python reader read (``gbdraw.read_genbank``, ``read_gff``, ``read_fasta``), given per file as its
+    source and the records the reader loaded from it, in file order, each holding its sequence and keeping where it
+    was read from (its record origin). Each file is planned once, as the CLI plans a file input, and its records keep
+    the IDs of the file's records (one tuple, the origins' ``source_record_ids``): a record drawn without the other
+    records of its file still has them as its input, as the CLI reads the file (OV-4327).
+
+    The reader's records are the file's parse and are returned as read: the reader owns them, so none is copied,
+    and the plan adds only their origins. Each is planned as a record held in memory (``fit="none"``): its origin
+    names no file, so nothing reads the file again; the caller may rewrite or delete it, and a LOSAT search or a
+    Session reads each record as read. A read is of no diagram yet: the plan of the diagram that draws a record fits
+    it and gives it its key. A record without a sequence has no origin; the drawing that takes it refuses it.
+    """
+
+    read: list[SeqRecord] = []
+    for source, loaded in files:
+        records = detached_records(loaded)
+        drawable = tuple(record for record in records if has_record_sequence(record))
+        planned = _pending_records(
+            [RecordInput(
+                source, cardinality=RecordCardinality.ALL,
+                source_record_ids=tuple(str(record.id) for record in records),
+            )],
+            gff_types=None,
+            loaders=RecordLoaders(),
+            # A read draws no feature: the plan of the drawing that takes a record catalogs its features.
+            cache={_source_key(source): ParsedRecordInputs(drawable, (SourceFeatureCatalog("", {}, ()),) * len(drawable))},
+            fit="none",
+        ) if drawable else ()
+        for record, item in zip(drawable, planned, strict=True):
+            _keep_record_origin(record, item.provenance)
+        read.extend(records)
+    return read
 
 
 def _normalized_cli_values(
@@ -2770,7 +2870,8 @@ def resolve_linear_options(
     if multi_record_rows and options.blast_files:
         raise ValidationError(
             "-b/--blast is ambiguous when a Linear row contains multiple records; "
-            "use a comparison table with explicit query and subject selectors."
+            "use a comparison table with explicit query and subject selectors.",
+            diagnostic={"code": "COMPARISON_INPUT"},
         )
     adjacent_pairs = max(len(records) - 1, 0)
     if options.blast_files and len(options.blast_files) > adjacent_pairs:
@@ -2813,10 +2914,13 @@ def resolve_linear_options(
         query_index, subject_index = query_units[0], subject_units[0]
         query_row = int(rows_by_record[query_index])
         subject_row = int(rows_by_record[subject_index])
+        # The row's records cannot be joined: refused as the selectors that name them are.
+        unjoinable = {"code": "COMPARISON_INPUT", "row": row.row_number}
         if query_units == subject_units:
             raise ValidationError(
                 f"{table.table_path}: row {row.row_number}, column 'subject': "
-                "query and subject resolved to the same record."
+                "query and subject resolved to the same record.",
+                diagnostic=unjoinable,
             )
         if query_row == subject_row or abs(query_row - subject_row) != 1:
             topology = (
@@ -2827,7 +2931,8 @@ def resolve_linear_options(
             raise ValidationError(
                 f"{table.table_path}: row {row.row_number}, column 'subject': "
                 f"query row {query_row + 1} and subject row "
-                f"{subject_row + 1} must be in {topology}."
+                f"{subject_row + 1} must be in {topology}.",
+                diagnostic=unjoinable,
             )
         if row.source == "losat":
             # A record drawn in windows is searched window by window against each window of the other (D-01).
@@ -2969,6 +3074,7 @@ __all__ = [
     "resolve_implicit_record_output_prefix",
     "resolve_linear_options",
     "resolve_record_inputs",
+    "read_source_records",
     "records_holding_their_sequences",
     "reverse_resolved_records",
 ]

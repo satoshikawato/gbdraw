@@ -80,7 +80,11 @@ Set the main controls as follows:
 Set the four label offsets while **Circular Label Placement** is Horizontal,
 then change it to Radial. Under **Features**, keep `CDS`, `rRNA`, and `tRNA`; add `tmRNA`, `ncRNA`,
 `misc_RNA`, and `rep_origin`; remove `repeat_region`. Under **Colors**, choose
-Plastid gene classes in **Preset scheme** and select **Apply preset**. Under **Labels**,
+Plastid gene classes in **Preset scheme** and select **Apply preset**. A notice
+lists two preset rows that color no feature of this record: the `/gene` rows
+of "ORFs" and "ribosomal RNAs" match none, since no gene here is named `orf`
+with a number and the rRNAs carry no `/gene`. The preset's `/product` rows of
+those names still draw both groups, so close the notice. Under **Labels**,
 upload `qualifier_priority.tsv` as **Priority File (TSV)**. These settings
 produce one legend entry per functional group and readable radial gene labels.
 

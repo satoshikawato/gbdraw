@@ -8,7 +8,7 @@ from functools import wraps
 from inspect import Parameter, signature
 from os import PathLike, fspath
 from pathlib import Path
-from typing import Literal, Mapping, Sequence, TypeAlias, cast
+from typing import Literal, Mapping, Sequence, TypeAlias, TypeVar, cast
 
 from Bio.SeqRecord import SeqRecord
 from pandas import DataFrame
@@ -31,10 +31,10 @@ from gbdraw.analysis.protein_colinearity import (
 from gbdraw.annotations import AnnotationOptions, ResolutionWarning
 from gbdraw.api.io import load_gbks as _load_gbks, load_gff_fasta as _load_gff_fasta
 from gbdraw.api.input_summary import log_input_warnings as _log_input_warnings
-from gbdraw.api.record_planning import cli_input_record_key
+from gbdraw.api.overview import overview_options as _overview_options, overview_stack_refusal as _overview_stack_refusal
+from gbdraw.api.record_planning import cli_input_record_key, read_source_records as _read_source_records
 from gbdraw.io.comparison_sequences import comparison_genome, read_comparison_sequence_file
 from gbdraw.io.genome import load_fasta as _load_fasta
-from gbdraw.io.record_sequences import detached_records
 from gbdraw.analysis.depth import DepthAggregation, DepthFileFormat
 from gbdraw.analysis.protein_hsp_bands import LosatpMatchExtent
 from gbdraw.analysis.depth_tracks import depth_track_number
@@ -74,6 +74,9 @@ from gbdraw.api.request_render import (
 )
 from gbdraw.api.requests import (
     CircularDiagramRequest as _CircularDiagramRequest,
+    FastaInputSource as _FastaInputSource,
+    GenBankInputSource as _GenBankInputSource,
+    GffFastaInputSource as _GffFastaInputSource,
     InMemoryRecordSource as _InMemoryRecordSource,
     LinearDiagramRequest as _LinearDiagramRequest,
     RecordDisplayOptions,
@@ -103,6 +106,7 @@ from gbdraw.mode_profiles import (
     ComparisonThresholds,
     DEFAULT_FEATURE_TYPES,
     LINEAR_MODE_PROFILE,
+    OVERVIEW_PRESET_NAMES,
 )
 from gbdraw.io.colors import require_palette_name
 from gbdraw.render.formats import INTERACTIVE_SVG_FORMAT, normalize_format_token
@@ -526,6 +530,9 @@ class _CommonOptions:
     # so the positional order of every options class stays as released.
     figure_width: str | None = field(default=None, kw_only=True)
     figure_height: str | None = field(default=None, kw_only=True)
+    # "overview" draws the Overview preset (``gbdraw circular|linear --preset overview``, gbdraw.api.overview_options):
+    # coordinate ticks, feature density tracks and a half-width GC content track, without features.
+    preset: Literal["overview"] | None = field(default=None, kw_only=True)
 
 
 def _common_config_overrides(options: _CommonOptions) -> Mapping[str, object] | None:
@@ -551,6 +558,10 @@ def _validate_common_options(options: _CommonOptions) -> None:
             raise ValidationError(
                 f"{field_name} must be {expected_type.__name__}."
             )
+    if options.preset is not None and options.preset not in OVERVIEW_PRESET_NAMES:
+        raise ValidationError(
+            f"preset must be one of: {', '.join(OVERVIEW_PRESET_NAMES)}; got {options.preset!r}."
+        )
     if (
         isinstance(options.depth_tracks, (str, bytes))
         or not isinstance(options.depth_tracks, Sequence)
@@ -843,7 +854,9 @@ def read_genbank(
 ) -> list[SeqRecord]:
     """Read all records from one or more GenBank files."""
 
-    return _load_gbks(_paths(paths, field_name="paths"))
+    return _read_source_records([
+        (_GenBankInputSource(path), _load_gbks([path])) for path in _paths(paths, field_name="paths")
+    ])
 
 
 def read_fasta(
@@ -855,7 +868,9 @@ def read_fasta(
     sequences are not nucleotide is refused with the record's name.
     """
 
-    return detached_records(_load_fasta(_paths(paths, field_name="paths")))
+    return _read_source_records([
+        (_FastaInputSource(path), _load_fasta([path])) for path in _paths(paths, field_name="paths")
+    ])
 
 
 def read_gff(
@@ -870,11 +885,10 @@ def read_gff(
     normalized_fasta = _paths(fasta_paths, field_name="fasta_paths")
     if len(normalized_gff) != len(normalized_fasta):
         raise ValidationError("GFF3 and FASTA inputs must contain the same number of paths.")
-    return _load_gff_fasta(
-        normalized_gff,
-        normalized_fasta,
-        selected_features_set=features,
-    )
+    return _read_source_records([
+        (_GffFastaInputSource(gff, fasta), _load_gff_fasta([gff], [fasta], selected_features_set=features))
+        for gff, fasta in zip(normalized_gff, normalized_fasta, strict=True)
+    ])
 
 
 def _source(value: TableSource | None, *, name: str) -> tuple[DataFrame | None, str | None]:
@@ -1016,6 +1030,19 @@ def _base_options(options: _CommonOptions, *, record_count: int, mode: Literal["
     return values
 
 
+_CompiledOptions = TypeVar("_CompiledOptions", _CircularDiagramOptions, _LinearDiagramOptions)
+
+
+def _with_preset(options: CircularOptions | LinearOptions, compiled: _CompiledOptions) -> _CompiledOptions:
+    """``compiled`` drawn as ``options.preset`` asks (:func:`gbdraw.api.overview_options`)."""
+
+    if options.preset is None:
+        return compiled
+    if options.tracks.slots is not None:
+        raise _overview_stack_refusal("tracks.slots")
+    return _overview_options(compiled)
+
+
 def _circular_options(
     options: CircularOptions,
     *,
@@ -1086,7 +1113,7 @@ def _circular_options(
         keep_full_definition_with_plot_title=options.keep_full_definition_with_title,
         origin_feature=options.origin_feature,
     )
-    return _CircularDiagramOptions(**values)
+    return _with_preset(options, _CircularDiagramOptions(**values))
 
 
 def _ring_color_values(tracks: Sequence[ComparisonRingTrackOptions]) -> dict[str, object]:
@@ -1263,7 +1290,7 @@ def _linear_options(
         collinear_max_paralog_links_per_orthogroup=comparisons.max_paralog_links,
         anchor_feature=options.anchor_feature,
     )
-    return _LinearDiagramOptions(**values)
+    return _with_preset(options, _LinearDiagramOptions(**values))
 
 
 def _interactive_context(

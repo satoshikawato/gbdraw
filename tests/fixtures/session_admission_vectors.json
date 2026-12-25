@@ -903,6 +903,9 @@
   },
   "web-51-losatp": {
    "fixture": "tests/fixtures/sessions/BGC0000708-BGC0000709-copy-crop.v51-web.gbdraw"
+  },
+  "web-51-two-modes": {
+   "fixture": "tests/fixtures/sessions/drawings-circular-linear.v51.gbdraw"
   }
  },
  "vectors": [
@@ -6726,6 +6729,204 @@
    "note": "A Session 51 Linear drawing field no writer writes: Load drops it with a row.",
    "webRepairs": [
     "session-field-dropped@drawings[0].unknownField"
+   ]
+  },
+  {
+   "id": "s51-drawing-name-repeated",
+   "finding": "OV-4758: each drawing of a Session 51 has an ID and a name of its own (_identity_problem); outside the closed refusal list Load reads the file as far as it can (PD-OI-099)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/1/name",
+     "value": "Linear"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "each drawing needs a name of its own",
+   "web": "repaired",
+   "note": "Two drawings of one name: Load keeps the first drawing's name and gives the second a free name, with a row.",
+   "webRepairs": [
+    "drawing-name-replaced@drawings[1].name"
+   ]
+  },
+  {
+   "id": "s51-drawing-name-repeated-in-another-case",
+   "finding": "OV-4758: each drawing of a Session 51 has an ID and a name of its own (_identity_problem); outside the closed refusal list Load reads the file as far as it can (PD-OI-099)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/1/name",
+     "value": "LINEAR"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "each drawing needs a name of its own",
+   "web": "repaired",
+   "note": "Two names that differ only in case are one name (str.casefold): the second drawing gets a free name, with a row.",
+   "webRepairs": [
+    "drawing-name-replaced@drawings[1].name"
+   ]
+  },
+  {
+   "id": "s51-drawing-name-blank",
+   "finding": "OV-4758: each drawing of a Session 51 has an ID and a name of its own (_identity_problem); outside the closed refusal list Load reads the file as far as it can (PD-OI-099)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/name",
+     "value": "  "
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "each drawing needs a name of its own",
+   "web": "repaired",
+   "note": "A drawing whose name is blank: Load gives it a free name, with a row.",
+   "webRepairs": [
+    "drawing-name-replaced@drawings[0].name"
+   ]
+  },
+  {
+   "id": "s51-drawing-id-repeated",
+   "finding": "OV-4758: each drawing of a Session 51 has an ID and a name of its own (_identity_problem); outside the closed refusal list Load reads the file as far as it can (PD-OI-099)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/1/id",
+     "value": "linear"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "two drawings share an ID",
+   "web": "refused",
+   "webClass": "R2",
+   "note": "Two drawings of one ID leave no drawing to find by its ID: the file is no Session this app reads."
+  },
+  {
+   "id": "s51-opened-drawing-request-other-mode",
+   "finding": "OV-4617: a Session 51 drawing holds no saved request or one of its own mode (_checked_drawing); the Web's Load leaves a request of another mode out, with what depends on it, and keeps the drawing with its settings",
+   "base": "web-51-two-modes",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/1/renderRequest/mode",
+     "value": "circular"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing linear has a request of another mode than",
+   "web": "repaired",
+   "note": "The Linear drawing the file opens holds a Circular request with Linear settings: Load leaves the request and its Results out with a row, and opens the drawing with its settings.",
+   "webRepairs": [
+    "request-dropped@drawings[1].renderRequest.mode"
+   ]
+  },
+  {
+   "id": "s51-opened-drawing-request-other-mode-no-overrides",
+   "finding": "OV-4617: a Session 51 drawing holds no saved request or one of its own mode (_checked_drawing); the Web's Load leaves a request of another mode out, with what depends on it, and keeps the drawing with its settings",
+   "base": "web-51-two-modes",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/1/renderRequest/mode",
+     "value": "circular"
+    },
+    {
+     "op": "set",
+     "path": "/drawings/1/renderRequest/diagramOptions/configOverrides",
+     "value": {}
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing linear has a request of another mode than",
+   "web": "repaired",
+   "note": "The same with no settings in the request, which the request reader would otherwise read as a Circular request.",
+   "webRepairs": [
+    "request-dropped@drawings[1].renderRequest.mode"
+   ]
+  },
+  {
+   "id": "s51-opened-drawing-request-not-object",
+   "finding": "OV-4617: a Session 51 drawing holds no saved request or one of its own mode (_checked_drawing); the Web's Load leaves a request of another mode out, with what depends on it, and keeps the drawing with its settings",
+   "base": "web-51-two-modes",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/1/renderRequest",
+     "value": 5
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing linear has a request of another mode than",
+   "web": "repaired",
+   "note": "A drawing's saved request that is not an object: Load leaves it and its Results out with a row, and opens the drawing with its settings.",
+   "webRepairs": [
+    "request-dropped@drawings[1].renderRequest"
+   ]
+  },
+  {
+   "id": "s51-other-drawing-request-other-mode",
+   "finding": "OV-4617: a Session 51 drawing holds no saved request or one of its own mode (_checked_drawing); the Web's Load leaves a request of another mode out, with what depends on it, and keeps the drawing with its settings",
+   "base": "web-51-two-modes",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/renderRequest/mode",
+     "value": "linear"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing circular has a request of another mode than",
+   "web": "repaired",
+   "note": "The Circular drawing the file does not open holds a Linear request: Load leaves its request and Results out with a row naming the Circular drawing.",
+   "webRepairs": [
+    "other-result-set-dropped@drawings[0].renderRequest.mode"
+   ]
+  },
+  {
+   "id": "s51-other-drawing-request-other-mode-no-overrides",
+   "finding": "OV-4617: a Session 51 drawing holds no saved request or one of its own mode (_checked_drawing); the Web's Load leaves a request of another mode out, with what depends on it, and keeps the drawing with its settings",
+   "base": "web-51-two-modes",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/renderRequest/mode",
+     "value": "linear"
+    },
+    {
+     "op": "set",
+     "path": "/drawings/0/renderRequest/diagramOptions/configOverrides",
+     "value": {}
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing circular has a request of another mode than",
+   "web": "repaired",
+   "note": "The same with no settings in the request.",
+   "webRepairs": [
+    "other-result-set-dropped@drawings[0].renderRequest.mode"
+   ]
+  },
+  {
+   "id": "s51-only-drawing-request-other-mode",
+   "finding": "OV-4617: a Session 51 drawing holds no saved request or one of its own mode (_checked_drawing); the Web's Load leaves a request of another mode out, with what depends on it, and keeps the drawing with its settings",
+   "base": "web-50",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/renderRequest/mode",
+     "value": "linear"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "drawing circular has a request of another mode than",
+   "web": "repaired",
+   "note": "The file's only drawing holds a request of another mode: Load opens it as a settings-only drawing; the file is not one that restores nothing.",
+   "webRepairs": [
+    "request-dropped@drawings[0].renderRequest.mode"
    ]
   }
  ]

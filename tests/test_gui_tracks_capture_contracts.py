@@ -23,6 +23,9 @@ CHLOROPLAST_FLOW_PATH = (
 MITOCHONDRIAL_FLOW_PATH = (
     REPO_ROOT / "docs" / "capture" / "flows" / "tutorials" / "gui_feature_highlight.py"
 )
+QUANTITATIVE_FLOW_PATH = (
+    REPO_ROOT / "docs" / "capture" / "flows" / "tutorials" / "gui_quantitative_map.py"
+)
 INDEX_PATH = REPO_ROOT / "gbdraw" / "web" / "index.html"
 DEPTH_ROOT = REPO_ROOT / "gbdraw" / "web" / "tutorial-data" / "depth-1kb"
 TOBACCO_ROOT = (
@@ -131,7 +134,7 @@ def test_track_flows_use_visible_accessible_controls_without_state_injection() -
         'get_by_label("Region Annotations", exact=True)',
         "page.expect_file_chooser",
         'get_by_role("button", name="Import TSV", exact=True)',
-        'get_by_label("Annotation lane", exact=True)',
+        '"spinbutton", name="Annotation lane", exact=True',
         'name="Circular track slot gc_skew", exact=True',
         '"Circular track slot gc_skew Track dinucleotide", exact=True',
         # Use custom stack gives the set its own row, annotations_1.
@@ -172,6 +175,22 @@ def test_region_flows_edit_the_rows_use_custom_stack_gives_each_set(flow_path: P
     # Use custom stack already gives each region set a row; adding another
     # Annotations row draws that set twice (OV-3151, OV-3216).
     assert re.search(r'select_option\(\s*"annotations"\s*\)', source) is None
+
+
+@pytest.mark.parametrize(
+    "flow_path",
+    (MITOCHONDRIAL_FLOW_PATH, QUANTITATIVE_FLOW_PATH),
+    ids=("T-GUI-10", "T-GUI-12"),
+)
+def test_slot_flows_find_slot_controls_by_name_not_position(flow_path: Path) -> None:
+    source = flow_path.read_text(encoding="utf-8")
+    # A row's last select moved when the tick label layout became a radio
+    # group and the Radius unit select followed it (OV-4607).
+    assert 'locator("select").last' not in source
+    assert '"radio", name="Labels outside / ticks inside", exact=True' in source
+    assert '"combobox", name="Feature lane features", exact=True' in source
+    index = read_english_index(INDEX_PATH)
+    assert ':aria-label="t(\'Feature lane {id}\', { id: entry.slot.id })"' in index
 
 
 def test_track_capture_accessibility_labels_are_part_of_the_public_ui() -> None:

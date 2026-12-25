@@ -45,3 +45,9 @@ for (const { names, valid } of VECTORS.names.identities) {
     assert.equal(drawingNamesProblem(names) === null, valid);
   });
 }
+
+// OV-4771: the Web's rule refuses every list of names Python's refuses, and a few more. A name of U+FEFF only is blank
+// for JavaScript's `trim` and not for Python's `str.strip`, so Python admits it and the shared vectors cannot hold it.
+test('a name of U+FEFF only is blank on the Web, which renames it, though Python admits it (OV-4771)', () => {
+  assert.equal(drawingNamesProblem(['Plot', '\ufeff']), 'BLANK_NAME');
+});

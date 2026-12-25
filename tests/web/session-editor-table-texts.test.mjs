@@ -13,6 +13,8 @@ import { readSavedSession } from './helpers/session-documents.mjs';
 import { savedDrawingView } from './helpers/saved-drawing-view.mjs';
 import { fileBackedDescriptor } from '../../gbdraw/web/js/services/session-resource-backing.js';
 import * as sessionRequest from '../../gbdraw/web/js/services/session-request.js';
+import { EDITOR_TABLE_OPTIONS } from '../../gbdraw/web/js/services/file-imports.js';
+import { CANONICAL_REQUEST_DESCRIPTION } from '../../gbdraw/web/js/contracts/request-shape.generated.js';
 
 const { projectCanonicalSessionRequest, readStoredRenderRequest, committedFeatureVisibilityMatches } = sessionRequest;
 
@@ -72,6 +74,18 @@ const tableValues = (projection) => ({
   priority: projection.config.qualifierPriorityRules,
   visibility: projection.semanticFeatureState.featureVisibilityManualRules,
   labelOverrides: projection.semanticFeatureState.labelOverrideRows
+});
+
+// The request fields the Web reads and writes for each editor table are Python's: the `Table` and `File` fields of
+// each mode's diagram options in describe_canonical_request (request-shape.generated.js, generated with --check).
+test('every editor table names the Table and File request fields Python describes, in both modes', () => {
+  const editorFields = (form) => Object.values(EDITOR_TABLE_OPTIONS).map((pair) => pair[form]).sort();
+  for (const mode of ['CanonicalCircularDiagramOptions', 'CanonicalLinearDiagramOptions']) {
+    const described = (name) => Object.entries(CANONICAL_REQUEST_DESCRIPTION.types[mode].fields)
+      .filter(([, field]) => field.kind === 'ref' && field.name === name).map(([key]) => key).sort();
+    assert.deepEqual(described('CanonicalTableRef'), editorFields(0), mode);
+    assert.deepEqual(described('CanonicalFileRef'), editorFields(1), mode);
+  }
 });
 
 const TABLE_IDS = ['linear-colors-default-colors', ...Object.keys(TABLES)].sort();

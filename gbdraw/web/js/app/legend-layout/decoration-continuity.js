@@ -3,7 +3,7 @@ import {
   applyCanvasToSvg,
   applyCompositionUserDeltas,
   bindCompositionMetadata,
-  compositionUserDeltas
+  readComposition
 } from './composition-actions.js';
 import { hasCanvasPadding, normalizeCanvasPadding } from '../../services/canvas-padding.js';
 import { recordStructuralMetric } from '../../services/runtime-test-hooks.js';
@@ -60,8 +60,7 @@ const nonzero = delta => Array.isArray(delta) && delta.some(value => value !== 0
  * @returns {DecorationDeltas}
  */
 const readDecorations = (svg) => {
-  const binding = bindCompositionMetadata(svg);
-  const deltas = compositionUserDeltas(svg);
+  const { binding, deltas } = readComposition(svg);
   const scaleIndexes = binding.primary.targets.flatMap((target, index) => target.id === LENGTH_BAR_ID ? [index] : []);
   const decorations = { legend: deltas.legend, title: deltas.title,
     scale: scaleIndexes.length === 1 ? deltas.primary[scaleIndexes[0]] : null };

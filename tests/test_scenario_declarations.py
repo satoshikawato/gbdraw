@@ -226,6 +226,9 @@ CLI_OPTION_CAPABILITIES: dict[str, str] = {
     "--session": "program.session-round-trip",
     "--save_session": "program.session-round-trip",
     "--session_output": "program.session-round-trip",
+    # Both commands take it; docs/REFERENCE/command-line.md ("Chromosome-scale
+    # overview") is the page that documents it.
+    "--preset": "entry.circular-cli",
 }
 
 UNDECLARED_CLI_OPTIONS: frozenset[str] = frozenset(

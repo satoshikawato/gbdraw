@@ -64,7 +64,7 @@ from gbdraw.web_support.feature_catalog import (
 )
 from gbdraw.web_support.feature_metadata import feature_selector_values, feature_sequence_payload
 from gbdraw.web_support.rule_matching import (
-    ColorRuleCondition,
+    ColorRuleInput,
     ColorRuleRow,
     JoinedLegendRow,
     LabelRuleRow,
@@ -388,7 +388,10 @@ def read_embed_catalog_part(
     )
 
 
-RuleKind = Literal["color", "visibility", "label"]
+# `whitelist` checks a Label whitelist's table text as Generate reads and compiles it, and matches nothing.
+RuleKind = Literal["color", "visibility", "label", "whitelist"]
+# The rules of one kind, in table order; a Label whitelist is its table text.
+CatalogRules = Sequence[ColorRuleInput] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow] | str
 # A row of the drawn records, by identity: its record key and its biological feature ID.
 RowIdentity = tuple[str, str]
 
@@ -658,7 +661,7 @@ def evaluate_catalog_rules(
     request_payload: Mapping[str, object] | None,
     resource_paths: Mapping[str, str],
     output_directory: str,
-    rules: Sequence[ColorRuleCondition] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow],
+    rules: CatalogRules,
     kind: RuleKind,
     labels: Sequence[CatalogRuleLabel] | None = None,
     stored_rows: Sequence[StoredRuleRow] | None = None,
@@ -677,7 +680,7 @@ def evaluate_catalog_rules(
 def match_rule_rows(
     rows: Mapping[RowIdentity, MatchFeature],
     record_keys: Sequence[str],
-    rules: Sequence[ColorRuleCondition] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow],
+    rules: CatalogRules,
     kind: RuleKind,
     labels: Sequence[CatalogRuleLabel] | None = None,
     *,
@@ -691,7 +694,7 @@ def match_rule_rows(
     Generate matches it (OV-4561: a row written with a character XML forbids, which the drawn text shows as a space,
     still picks it); else, and over stored rows, with the text it shows."""
 
-    if kind not in ("color", "visibility", "label"):
+    if kind not in ("color", "visibility", "label", "whitelist"):
         raise _protocol_error("Unknown rule kind.")
     if (labels is None) != (kind != "label"):
         raise _protocol_error("Label texts go with label rules only.")
@@ -705,8 +708,8 @@ def match_rule_rows(
                     for identity in identities]
     else:
         identities, features = list(rows), list(rows.values())
-    result = evaluate_rules(features, list(rules), kind)
-    count = len(rules)
+    result = evaluate_rules(features, rules, kind)
+    count = 0 if isinstance(rules, str) else len(rules)  # a Label whitelist check names no rule
     by_record: dict[str, RecordRuleMatches] = {}
     for key in record_keys:
         by_record.setdefault(key, RecordRuleMatches(

@@ -124,7 +124,8 @@ test('the Features list reads the selected types the displayed Result was drawn 
     {
       mutationPlan: createEmptySvgMutationPlan(results.length),
       sanitizer: { sanitize: (value) => value },
-      selectedFeatureTypes
+      selectedFeatureTypes,
+      displayChecks: null
     }
   );
   state.featureCatalog.value = catalog;

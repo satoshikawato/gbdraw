@@ -17,29 +17,42 @@ from gbdraw.features.visibility import (
     _first_matching_visibility_rule,
     compile_feature_visibility_rules,
 )
-from gbdraw.labels.filtering import DEFAULT_LABEL_PRIORITY, _build_label_override_rules, _resolve_label_override
+from gbdraw.labels.filtering import (
+    DEFAULT_LABEL_PRIORITY,
+    _build_label_override_rules,
+    _build_whitelist_map,
+    _resolve_label_override,
+    read_filter_list_text,
+)
+from gbdraw.io.colors import _is_specific_colors_header
+from gbdraw.io.table_text import is_comment_row
 from gbdraw.legend.table import FeatureLegendRows, LegendRuleRow
 
 
 class VisibilityRuleRow(TypedDict):
     """A Feature visibility rule row as the Web's rule table holds it, in the
-    fields the visibility rule evaluation reads (`_visibility_table`)."""
+    fields the visibility rule evaluation reads (`_visibility_table`), with its
+    1-based table row, the file line Generate's writer gives it, which a
+    refusal names."""
 
     recordId: str
     featureType: str
     qualifier: str
     value: str
     action: str
+    line: int
 
 
 class LabelRuleRow(TypedDict):
     """A Label TSV row in the fields the label rule evaluation reads; the row's
-    index stands for its label text."""
+    index stands for its label text, and its 1-based file line is the row a
+    refusal names, as the command line names it."""
 
     recordId: str
     featureType: str
     qualifier: str
     valueRegex: str
+    line: int
 
 
 class RuleEvaluationResult(TypedDict):
@@ -48,7 +61,8 @@ class RuleEvaluationResult(TypedDict):
     (color rules in precedence order), `priorities` the rank of each color
     match (aligned with `matches`), and `winners` the index of the color or
     label rule that decides it, -1 for none. A list a kind does not answer is
-    empty."""
+    empty; a `whitelist` rule matches no feature: the kind only checks the
+    table as Generate compiles it."""
 
     matches: list[list[int]]
     winners: list[int]
@@ -56,18 +70,25 @@ class RuleEvaluationResult(TypedDict):
 
 
 def _visibility_table(rules: Sequence[VisibilityRuleRow]) -> DataFrame:
+    """The rows as Generate reads its visibility file: indexed by their file lines, so a refusal names the row."""
     return DataFrame([dict(
         record_id=rule["recordId"], feature_type=rule["featureType"],
         qualifier=rule["qualifier"], value=rule["value"], action=rule["action"],
-    ) for rule in rules])
+    ) for rule in rules], index=[rule["line"] - 1 for rule in rules])
+
+
+def _visibility_comment(rule: VisibilityRuleRow) -> bool:
+    """Whether Generate's writer writes the row as a line its reader takes for a comment (OV-4648)."""
+    return is_comment_row([rule["recordId"], rule["featureType"], rule["qualifier"], rule["value"], rule["action"]])
 
 
 def _compile_visibility_rows(rules: Sequence[VisibilityRuleRow]) -> list[dict | None]:
     """The draft rows as Generate compiles the visibility table, with None for
-    a row that Generate skips as a header. A table Generate rejects raises
-    Generate's error, which names the row."""
-    compile_feature_visibility_rules(_visibility_table(rules))
-    rows = (compile_feature_visibility_rules(_visibility_table([rule])) for rule in rules)
+    a row that Generate skips as a header or reads as a comment. A table
+    Generate rejects raises Generate's error, which names the row."""
+    read = [None if _visibility_comment(rule) else rule for rule in rules]
+    compile_feature_visibility_rules(_visibility_table([rule for rule in read if rule is not None]))
+    rows = (compile_feature_visibility_rules(_visibility_table([rule])) if rule is not None else None for rule in read)
     return [compiled[0] if compiled else None for compiled in rows]
 
 
@@ -125,6 +146,15 @@ class ColorRuleCondition(TypedDict):
     feat: str
     qual: str
     val: str
+
+
+class ColorRuleInput(ColorRuleCondition, total=False):
+    """A Specific color rule as the Web sends it to the rule check (kind
+    `color`): its condition and `line`, the 1-based file line of a row read from
+    a Specific colors file, which a refusal names as the command line names it
+    (a row without one, such as an editor row, is refused without a line)."""
+
+    line: int
 
 
 class ColorRuleRow(ColorRuleCondition):
@@ -228,7 +258,8 @@ def describe_rule_helpers(*replies: type) -> dict[str, dict[str, Shape]]:
             return ref(hint.__name__)
         return None
 
-    for root in (ColorEdit, SynthesizedColorRules, ColorRuleCondition, VisibilityRuleRow, LabelRuleRow, *replies):
+    for root in (ColorEdit, SynthesizedColorRules, ColorRuleCondition, ColorRuleInput, VisibilityRuleRow, LabelRuleRow,
+                 *replies):
         special(root)
     return {"types": types_}
 
@@ -236,12 +267,20 @@ def describe_rule_helpers(*replies: type) -> dict[str, dict[str, Shape]]:
 IndexedColorRules = dict[str, dict[str, ColorRuleList]]
 
 
-def _indexed_color_rules(rules: Sequence[ColorRuleCondition]) -> IndexedColorRules:
-    """The rules compiled as Generate compiles the color table, each colored by its index."""
+def _indexed_color_rules(rules: Sequence[ColorRuleCondition],
+                         lines: Sequence[int | None] | None = None) -> IndexedColorRules:
+    """The rules compiled as Generate compiles the color table, each colored by its index; a
+    refusal names a rule's file line in ``lines`` (aligned with ``rules``) when it has one, else no line.
+    A rule Generate's writer writes as a line its reader takes for a comment (OV-4648) or for the header (OV-4649)
+    compiles to no rule: the writer writes only rules whose type, qualifier, pattern and color are not blank, so
+    the line starts as these three cells do."""
+    read = [(i, r, None if lines is None else lines[i]) for i, r in enumerate(rules)
+            if not (is_comment_row(cells := [r["feat"], r["qual"], r["val"]])
+                    or _is_specific_colors_header("\t".join(cells)))]
     return build_specific_color_rules(DataFrame([
         dict(feature_type=r["feat"], qualifier_key=r["qual"], value=r["val"], color=str(i), caption="")
-        for i, r in enumerate(rules)
-    ]))
+        for i, r, _ in read
+    ]), [line for _, _, line in read])
 
 
 def _color_rule_ranks(item: MatchFeature, color_rules: IndexedColorRules) -> dict[int, int]:
@@ -265,14 +304,26 @@ def evaluate_rules(features: Sequence[MatchFeature], rules: object, kind: str = 
     """The rules of one ``kind`` (in table order) each feature matches, as Generate matches them
     (:class:`RuleEvaluationResult`, in the order of ``features``): the one owner of rule matching."""
     if kind == "color":
-        color_rules = _indexed_color_rules(cast(list[ColorRuleCondition], rules))
+        color_input = cast(list[ColorRuleInput], rules)
+        color_rules = _indexed_color_rules(color_input, [r.get("line") for r in color_input])
     elif kind == "visibility":
         visibility_rules = _compile_visibility_rows(cast(list[VisibilityRuleRow], rules))
+    elif kind == "whitelist":
+        # The table text (Generate's writer's, or an imported file's) is read
+        # with Generate's reader and compiled as Generate compiles it, so a
+        # comment, a blank line and a `#` type are judged once and a refusal
+        # names the file line. Nothing is matched.
+        if not isinstance(rules, str):
+            raise ValueError("A Label whitelist check reads the table text.")
+        _build_whitelist_map(read_filter_list_text(rules, "label whitelist"))
+        return RuleEvaluationResult(matches=[[] for _ in features], winners=[-1 for _ in features], priorities=[])
     elif kind == "label":
+        label_rows = cast(list[LabelRuleRow], rules)
         rows = [dict(record_id=r["recordId"], feature_type=r["featureType"],
                      qualifier=r["qualifier"], value=r["valueRegex"], label_text=str(i))
-                for i, r in enumerate(cast(list[LabelRuleRow], rules))]
-        label_rules = _build_label_override_rules(DataFrame(rows)) or []
+                for i, r in enumerate(label_rows)]
+        # Indexed by the file lines, so a refusal names the line the command line names.
+        label_rules = _build_label_override_rules(DataFrame(rows, index=[r["line"] - 1 for r in label_rows])) or []
     else:
         raise ValueError("Unknown rule kind")
     matches: list[list[int]] = []

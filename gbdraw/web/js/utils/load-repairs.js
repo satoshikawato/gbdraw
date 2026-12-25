@@ -18,6 +18,7 @@ import { limitedList, listWithMoreText, moreLine } from './limited-list.js';
  * @typedef {'request-dropped'
  *   | 'session-part-dropped'
  *   | 'session-field-dropped'
+ *   | 'drawing-name-replaced'
  *   | 'other-result-set-dropped'
  *   | 'request-part-dropped'
  *   | 'request-reference-dropped'
@@ -65,10 +66,10 @@ import { limitedList, listWithMoreText, moreLine } from './limited-list.js';
  * @property {readonly string[]} [names] The names of what the place held, each whole up to 200 characters, as `path`
  *   (the input files of a dropped legacy `files`, `session-field-dropped`); the dialog lists them as the UI language
  *   lists items, the first five and then how many more, and never breaks a name inside (`breakPaths`).
- * @property {'circular' | 'linear'} [mode] The drawing a record names (`other-result-set-dropped`).
- * @property {true} [drawingStays] `request-dropped`: the request is a Session 51 drawing's, which stays without it, with
- *   its settings and the input files its settings name (`withStoredResultSet`); absent: the file loads as settings
- *   only (a Session 27-50).
+ * @property {'circular' | 'linear'} [mode] The diagram a Session 46-50 record names (`other-result-set-dropped`).
+ * @property {true} [inputsLeftOut] A Session 51 drawing's request row (`DrawingRequestRepair`): the drawing saves no
+ *   input files of its own (no `webFiles.bindings`, as the CLI and the Python API write it), so they are left out with
+ *   its request; absent: it keeps its own.
  * @property {number} [line] The line of a table.
  * @property {SettingKey} [setting] The setting the value is stored for, when the producer knows it (a saved diagram's
  *   request stores settings under Python's names; an app setting, a drawing's view setting or a Linear record card's
@@ -168,6 +169,99 @@ export const loadRepair = (repair) => ({
   ...(repair.names === undefined ? {} : { names: repair.names.map((name) => bounded(name, PATH_LIMIT)) })
 });
 
+/**
+ * The field of a Session 51 that holds its drawings (a file path, not the
+ * app's drawing list).
+ */
+export const DRAWING_LIST_FIELD = /** @type {const} */ ('drawings');
+/**
+ * Where a Session 51 holds a drawing's fields, its Result set among them: the prefix of their paths, written as the
+ * description reader writes a list member's (`list[i].`).
+ * @typedef {`${typeof DRAWING_LIST_FIELD}[${number}].`} DrawingSetPath
+ */
+/**
+ * The prefix of the paths of the Session 51 drawing at `index`: the one maker of a drawing's paths.
+ * @param {number} index The drawing's place in the file's `drawings`.
+ * @returns {DrawingSetPath}
+ */
+export const drawingSetPath = (index) => `${DRAWING_LIST_FIELD}[${index}].`;
+/**
+ * The pattern of the prefix `drawingSetPath` makes, with the drawing's index captured: the one source of every
+ * reader of that prefix.
+ */
+const DRAWING_SET_PATH_PATTERN = String.raw`${DRAWING_LIST_FIELD}\[(\d+)\]\.`;
+const DRAWING_SET_PATH = new RegExp(`^${DRAWING_SET_PATH_PATTERN}$`);
+/** The index of the Session 51 drawing whose set is at `at`, else null. @param {string} at */
+export const drawingSetIndex = (at) => {
+  const matched = DRAWING_SET_PATH.exec(at);
+  return matched ? Number(matched[1]) : null;
+};
+// Where a Session 51 holds a drawing's saved Results, for the drawing Load opens and for any other (OV-4629).
+const DRAWING_RESULT_SET_PATH = new RegExp(`^${DRAWING_SET_PATH_PATTERN}results$`);
+/**
+ * The saved Results of a Session 51 drawing that Load leaves out (A20, OV-4564): `path` finds the drawing by its
+ * place in the file; `label` is its name as loaded, which only the dialog shows (each drawing loads with a name of its own, OV-4758).
+ * @typedef {LoadRepair & { code: 'session-part-dropped', path: `${DrawingSetPath}results`, label: string }} DrawingResultsRepair
+ */
+/**
+ * The record of a Session 51 drawing's saved Results that Load leaves out, its name bounded as other labels are.
+ * @param {number} index The drawing's place in the file's `drawings`.
+ * @param {string} name The drawing's name.
+ * @returns {DrawingResultsRepair}
+ */
+export const drawingResultsDropped = (index, name) => {
+  /** @type {`${DrawingSetPath}results`} */
+  const path = `${drawingSetPath(index)}results`;
+  return { code: 'session-part-dropped', path, effect: 'dropped', label: bounded(name, EXCERPT_LIMIT) };
+};
+/**
+ * A Session 51 drawing that Load names otherwise than stored (OV-4758): its name is blank or repeats an earlier
+ * drawing's (`distinctDrawingNames`). `label` is the stored name as the drawing bar would show it, absent for a name
+ * that is blank (`isBlankDrawingName`, services/drawing-view.js); `used` the name it loads with, as the bar shows it.
+ * @typedef {LoadRepair & { code: 'drawing-name-replaced', path: `${DrawingSetPath}name`, effect: 'changed', used: string }} DrawingNameRepair
+ */
+/**
+ * The record of a Session 51 drawing that Load names otherwise than stored, the names bounded as other labels are.
+ * @param {number} index The drawing's place in the file's `drawings`.
+ * @param {string | null} label The drawing's stored name as shown, `null` when the name rule finds it blank: the
+ *   producer decides, so the row has no blank test of its own (OV-4773).
+ * @param {string} used The name it loads with, as shown.
+ * @returns {DrawingNameRepair}
+ */
+export const drawingRenamed = (index, label, used) => {
+  /** @type {`${DrawingSetPath}name`} */
+  const path = `${drawingSetPath(index)}name`;
+  return {
+    code: 'drawing-name-replaced', path, effect: 'changed', used: bounded(used, EXCERPT_LIMIT),
+    ...(label === null ? {} : { label: bounded(label, EXCERPT_LIMIT) })
+  };
+};
+/**
+ * A Session 51 drawing whose saved request Load cannot read (OV-4772): `request-dropped` for the opened drawing, which
+ * stays without it, with its settings (`withStoredResultSet`); `other-result-set-dropped` for another drawing, whose
+ * saved diagram and Results Load leaves out. `path` is the place in the drawing's request; `label` the drawing's name
+ * as loaded, which only the dialog shows. A record of either code without `label` is a Session 27-50's: for
+ * `request-dropped`, the file loads as settings only.
+ * @typedef {LoadRepair & { code: 'request-dropped' | 'other-result-set-dropped', effect: 'dropped', label: string }} DrawingRequestRepair
+ */
+/**
+ * The record of a Session 51 drawing whose saved request Load cannot read, its name bounded as other labels are.
+ * @param {DrawingRequestRepair['code']} code `request-dropped` for the opened drawing.
+ * @param {string} path
+ * @param {string} name The drawing's name.
+ * @param {boolean} inputsLeftOut
+ * @returns {DrawingRequestRepair}
+ */
+export const drawingRequestDropped = (code, path, name, inputsLeftOut) => ({
+  code, path: bounded(path, PATH_LIMIT), effect: 'dropped', label: bounded(name, EXCERPT_LIMIT),
+  ...(inputsLeftOut ? { inputsLeftOut: true } : {})
+});
+/** @param {LoadRepair} repair @returns {repair is DrawingRequestRepair} */
+const isDrawingRequestRepair = (repair) => (repair.code === 'request-dropped' || repair.code === 'other-result-set-dropped')
+  && typeof repair.label === 'string';
+/** @param {LoadRepair} repair @returns {repair is DrawingResultsRepair} */
+const isDrawingResultsRepair = (repair) => DRAWING_RESULT_SET_PATH.test(repair.path) && typeof repair.label === 'string';
+
 // How many items of a list the dialog shows before "and N more".
 const SHOWN_ITEMS = 5;
 /**
@@ -204,7 +298,7 @@ const overwrittenLegendEdits = (repairs) => repairs.map((repair) => {
 });
 
 /** The part of a path that names a drawing of a Session (`modes.<mode>.`, or a `drawings` list entry of a Session 51). */
-const DRAWING_PREFIX = /^(?:modes\.(?:circular|linear)\.|drawings\[\d+\]\.)/;
+const DRAWING_PREFIX = new RegExp(String.raw`^(?:modes\.(?:circular|linear)\.|${DRAWING_SET_PATH_PATTERN})`);
 /** A config setting of the registry, and its key (`config.<section>.<field>`), in a path under the settings. */
 const SETTING_PATH = /^(?:form|adv|losat)\.\w+/;
 /** A saved diagram's request, or the other mode's, after the drawing prefix: its values are settings. */
@@ -319,20 +413,45 @@ const tableLines = (repairs, describe) => [...new Set(repairs.map(({ path }) => 
 });
 
 /**
- * The wording of each code, in the order the dialog lists them, by area:
- * Request settings, Legend, Feature edits, Tables, Files, Results, Other.
+ * A dialog line: a sentence, listed once however many records read it, or a sentence of one place in the file,
+ * listed once per place even when another place reads the same (two drawings of one name).
+ * @typedef {string | { text: string, place: string }} WordedLine
+ */
+/** @typedef {(repairs: readonly LoadRepair[], file: LoadedFile) => WordedLine[]} DescribeRepairs */
+/**
+ * The wording of each code, in the order the dialog lists them: a drawing's
+ * rename first, since the rows that name a drawing use its new name; then by
+ * area: Request settings, Legend, Feature edits, Tables, Files, Results, Other.
  * Every code has an entry (the type requires it).
- * @type {Readonly<Record<LoadRepairCode, (repairs: readonly LoadRepair[], file: LoadedFile) => string[]>>}
+ * @type {Readonly<Record<LoadRepairCode, DescribeRepairs>>}
  */
 const WORDING = {
-  // A stored request (services/session-request.js `readStoredRenderRequest`).
-  'request-dropped': (repairs) => repairs.map(({ drawingStays }) => (drawingStays
-    ? t('Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.')
+  // A Session 51 drawing whose name is blank or repeats an earlier drawing's (OV-4758), one line per drawing.
+  'drawing-name-replaced': (repairs) => repairs.map(({ path, label, used = '' }) => ({
+    place: path,
+    text: label === undefined
+      ? t('A drawing of this Session has no name; it was loaded as "{used}".', { used })
+      : t('Drawing "{label}": another drawing of this Session has the same name; it was loaded as "{used}".', { label, used })
+  })),
+  // A stored request (services/session-request.js `readStoredRenderRequest`); a drawing's names the drawing.
+  'request-dropped': (repairs) => repairs.map((repair) => (isDrawingRequestRepair(repair)
+    ? {
+      place: repair.path,
+      text: repair.inputsLeftOut
+        ? t('Saved diagram of the drawing "{label}": the settings of the saved diagram could not be read. The saved diagram, its Results, the input files it names, the feature list and the run metadata are left out; the drawing keeps any settings saved for it. Choose its input files again to draw it.', { label: repair.label })
+        : t('Saved diagram of the drawing "{label}": the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.', { label: repair.label })
+    }
     : t('Saved diagram: the settings of the saved diagram could not be read. The file loads as settings only; the saved Results, the GenBank, GFF and FASTA inputs, the feature list and the caches are left out.'))),
   // The Session document (services/session-authority.js `readSessionDocument`).
-  'session-part-dropped': (repairs) => repairs.map(({ path }) => (Object.hasOwn(SESSION_PART_WORDING, path)
-    ? tm(SESSION_PART_WORDING[path])
-    : t('Session file: a part of the file could not be read and is left out.'))),
+  'session-part-dropped': (repairs) => repairs.map((repair) => {
+    if (Object.hasOwn(SESSION_PART_WORDING, repair.path)) return tm(SESSION_PART_WORDING[repair.path]);
+    // A drawing's saved Result set that Load could not read or its drawing could not show (A20, OV-4564), one line
+    // per drawing, named by its name.
+    if (isDrawingResultsRepair(repair)) {
+      return { place: repair.path, text: t('Saved diagram of the drawing "{label}": its saved Results could not be read or shown and are left out; the drawing keeps its settings.', { label: repair.label }) };
+    }
+    return t('Session file: a part of the file could not be read and is left out.');
+  }),
   // A field that holds input files (the legacy `files` of a Session 40+, which load from no other place) is named
   // with them, one line per field so that each field's names stay together; the other fields are counted.
   'session-field-dropped': (repairs) => {
@@ -346,8 +465,18 @@ const WORDING = {
         'Session file: {count} fields could not be read and were left out.')] : [])
     ];
   },
-  // One sentence per drawing; a record without a readable mode names the other one.
-  'other-result-set-dropped': (repairs) => repairs.map(({ mode }) => {
+  // One line per drawing, named by its name; a Session 46-50's names the diagram, the other one when its mode cannot
+  // be read.
+  'other-result-set-dropped': (repairs) => repairs.map((repair) => {
+    if (isDrawingRequestRepair(repair)) {
+      return {
+        place: repair.path,
+        text: repair.inputsLeftOut
+          ? t('Saved diagram of the drawing "{label}": its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.', { label: repair.label })
+          : t('Saved diagram of the drawing "{label}": its settings could not be read; that diagram and its Results are left out.', { label: repair.label })
+      };
+    }
+    const { mode } = repair;
     if (mode === 'circular') return t('Saved Circular diagram: its settings could not be read; that diagram and its Results are left out.');
     if (mode === 'linear') return t('Saved Linear diagram: its settings could not be read; that diagram and its Results are left out.');
     return t('Saved other diagram: its settings could not be read; that diagram and its Results are left out.');
@@ -503,7 +632,7 @@ const linesWithin = (lines) => {
 
 /**
  * The dialog for a Load's repairs, or null when it lists none. Lines that read the same are listed once (several
- * unnamed parts say one sentence); Details keeps each record.
+ * unnamed parts say one sentence), except lines of distinct places (`WordedLine`); Details keeps each record.
  * @param {readonly LoadRepair[]} repairs
  * @param {LoadedFile} [file]
  * @returns {LoadRepairDialog | null}
@@ -511,15 +640,18 @@ const linesWithin = (lines) => {
 export const describeLoadRepairs = (repairs, file = 'session') => {
   const listed = listedLoadRepairs(repairs);
   if (!listed.length) return null;
-  const lines = /** @type {[LoadRepairCode, (repairs: readonly LoadRepair[], file: LoadedFile) => string[]][]} */ (Object.entries(WORDING))
+  const lines = /** @type {[LoadRepairCode, DescribeRepairs][]} */ (Object.entries(WORDING))
     .flatMap(([code, describe]) => {
       const ofCode = listed.filter((repair) => repair.code === code);
       return ofCode.length ? describe(ofCode, file) : [];
     });
+  /** @type {Map<string, string>} */
+  const distinctLines = new Map(lines.map((line) => (typeof line === 'string'
+    ? [JSON.stringify(['', line]), line] : [JSON.stringify([line.place, line.text]), line.text])));
   return {
     title: t('Load this file?'),
     description: t('Some parts of this file cannot be fully restored:'),
-    items: linesWithin([...new Set(lines)]),
+    items: linesWithin([...distinctLines.values()]),
     details: linesWithin(listed.map(detailLine)),
     breakPaths: [...new Set(listed.map(({ path }) => path))],
     note: t('Save Session afterwards writes the current format. The file itself is not changed.')
