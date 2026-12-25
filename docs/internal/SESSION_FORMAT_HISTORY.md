@@ -64,6 +64,25 @@ top-level `modes`, `otherModeResult`, `renderRequest`, `results`, `config`,
 `features`, `files`, and `ui.mode` are retired. There is no settings-only form: a
 drawing without a request has no Results.
 
+A drawing's `renderRequest` is null or a request of the drawing's own mode.
+Python already refused any other value (`_checked_drawing` in
+`gbdraw/session_drawings.py`: "has a request of another mode than"); the
+admission description (`drawing(mode)` in `gbdraw/session_contract.py`) now
+states it as `renderRequest`: null, or an object whose `mode` is the drawing's,
+so the generated Web description
+(`gbdraw/web/js/contracts/session-shape.generated.js`) and the published JSON
+schema carry it. No writer changes and the Session version stays 51: a Session
+that gbdraw writes meets the rule. The Web app's Load does not refuse such a
+file (PD-OI-099): it reads the request as one whose settings cannot be read,
+keeps the drawing with the settings and input files the file saves as its
+draft, leaves out its saved diagram, Results, feature list and run metadata,
+and lists it in the Load dialog; the other drawings load unchanged. A drawing
+without `webFiles.bindings` (as the command line and the Python API write it)
+had its input files named by the request alone, so they are left out with it
+and its row says so. The public description is the paragraph "A Session 51
+drawing holds no saved request or a request of its own mode." in the
+[session and request compatibility reference](../REFERENCE/session-and-request-compatibility.md).
+
 The owner of the layout is `gbdraw/session_drawings.py`
 (`read_session_drawings`, `write_session_drawings`); the admission band is
 `SessionChecked51` in `gbdraw/session_contract.py`. Python and the Web app read
