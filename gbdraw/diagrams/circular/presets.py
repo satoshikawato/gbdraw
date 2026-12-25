@@ -517,16 +517,6 @@ def _overlay_slot_on_preset_lane(
         side=side,
         radius=slot.radius,
         width=slot.width if slot.width is not None else _inherited_width_for_renderer(renderer, params_slot, context),
-        inner_gap_px=(
-            slot.inner_gap_px
-            if slot.inner_gap_px is not None
-            else (geometry_slot.inner_gap_px if geometry_slot is not None else None)
-        ),
-        outer_gap_px=(
-            slot.outer_gap_px
-            if slot.outer_gap_px is not None
-            else (geometry_slot.outer_gap_px if geometry_slot is not None else None)
-        ),
         params=params,
     )
     drawn_inside = _drawn_side(overlaid, renderer) == "inside"

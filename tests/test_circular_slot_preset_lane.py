@@ -327,3 +327,95 @@ def test_the_request_writer_states_the_side_of_every_enabled_row() -> None:
         "skew2": "inside",
         "off": None,
     }
+
+
+DENSE_DEPTH_STACK = (
+    "features:features",
+    "ticks:ticks",
+    "gc_content:gc_content",
+    "gc_skew:gc_skew",
+    "depth:depth@track_index=0",
+    "depth_2:depth@track_index=1",
+    "at_skew:gc_skew@nt=AT",
+)
+DENSE_NUMERIC_STACK = (
+    "features:features",
+    "gc_content:gc_content",
+    "gc_skew:gc_skew",
+    "x0:gc_content@nt=AC",
+    "x1:gc_skew@nt=AC",
+    "x2:gc_content@nt=AT",
+    "x3:gc_skew@nt=AT",
+    "x4:gc_skew@nt=AT",
+    "ticks:ticks",
+)
+
+
+def _stated_inside(stack: tuple[str, ...]) -> tuple[str, ...]:
+    # The stack as the Web writes it: every row but the features row states side=inside.
+    return tuple(row if row.startswith("features:") else f"{row}{',' if '@' in row else '@'}side=inside" for row in stack)
+
+
+def _innermost_ring_radius(svg_path: Path) -> float:
+    import math
+    import re
+    import xml.etree.ElementTree as ET
+
+    point = re.compile(r"[ML]\s*(-?\d+(?:\.\d+)?)[ ,](-?\d+(?:\.\d+)?)")
+    radii = [
+        math.hypot(float(x), float(y))
+        for group in ET.parse(svg_path).getroot().iter("{http://www.w3.org/2000/svg}g")
+        if group.get("data-gbdraw-slot-id") and group.get("data-gbdraw-slot-renderer") != "features"
+        for path in group.iter("{http://www.w3.org/2000/svg}path")
+        for x, y in point.findall(path.get("d", ""))
+    ]
+    assert radii
+    return min(radii)
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize("form", ["unstated", "stated"])
+def test_a_dense_stack_with_a_second_depth_and_skew_row_keeps_its_rings_clear_of_the_definition(
+    tmp_path: Path, gbdraw_runner, form: str
+) -> None:
+    # The rows on preset lanes take the Auto gap, which narrows with the stack, so the rings fit between the features
+    # track and the centre text instead of all being drawn towards the centre over the definition.
+    import math
+
+    depth_args: list[str] = []
+    for index, period in enumerate((700.0, 1000.0)):
+        table = tmp_path / f"depth{index}.tsv"
+        table.write_text(
+            "".join(f"NC_012920.1\t{p}\t{100 + int(50 * math.sin(p / period))}\n" for p in range(1, 16570)),
+            encoding="utf-8",
+        )
+        depth_args += ["--depth_track", str(table)]
+    stack = DENSE_DEPTH_STACK if form == "unstated" else _stated_inside(DENSE_DEPTH_STACK)
+    returncode, output, svg_path = gbdraw_runner.run(
+        "circular",
+        [HUMAN],
+        "dense_depth",
+        tmp_path,
+        extra_args=[
+            "--track_type", "tuckin", "--separate_strands", *depth_args,
+            *[arg for row in stack for arg in ("--circular_track_slot", row)],
+        ],
+    )
+    assert returncode == 0, output
+    assert "definition lines do not fit" not in output
+    assert _innermost_ring_radius(svg_path) > 100.0
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize("form", ["unstated", "stated"])
+def test_a_dense_stack_of_seven_gc_rows_draws(tmp_path: Path, gbdraw_runner, form: str) -> None:
+    stack = DENSE_NUMERIC_STACK if form == "unstated" else _stated_inside(DENSE_NUMERIC_STACK)
+    returncode, output, svg_path = gbdraw_runner.run(
+        "circular",
+        [HUMAN],
+        "dense_numeric",
+        tmp_path,
+        extra_args=["--track_type", "middle", *[arg for row in stack for arg in ("--circular_track_slot", row)]],
+    )
+    assert returncode == 0, output
+    assert svg_path.exists()
