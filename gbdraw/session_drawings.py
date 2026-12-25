@@ -782,10 +782,12 @@ class ModeSliceDefault(_ModeSliceDefaultRow, total=False):
 
 
 class EarlierModeSliceDefault(ModeSliceDefault, total=False):
-    """A default a released writer stored; with ``mode``, that mode's default only."""
+    """A default a released writer stored; with ``mode``, that mode's default only; with ``unstated``, also what a
+    Session older than 51 drew where it does not state the row (:func:`_with_unstated_earlier_defaults`)."""
 
     reason: str
     mode: DrawingMode
+    unstated: bool
 
 
 class UnarrangedEntries(TypedDict):
@@ -888,6 +890,34 @@ def _is_earlier_default(mode: DrawingMode, row: ModeScopedSetting, value: object
         and _canonical(earlier.get("value")) == _canonical(value)
         for earlier in _mode_slice_defaults()["earlierDefaults"]
     )
+
+
+def _with_stated(holder: Mapping[str, Any], domain: Sequence[str], path: str, value: object) -> Mapping[str, Any]:
+    """``holder`` with ``value`` at ``domain`` and ``path`` where it states nothing there; a part that is not a
+    mapping is left to the reader that repairs it."""
+
+    if not domain:
+        return holder if path in holder else {**holder, path: value}
+    inner = holder.get(domain[0], {})
+    if not isinstance(inner, Mapping):
+        return holder
+    return {**holder, domain[0]: _with_stated(inner, domain[1:], path, value)}
+
+
+def _with_unstated_earlier_defaults(drawing: Mapping[str, Any]) -> dict[str, Any]:
+    """A drawing that the move of a Session 46-50 made, with each ``unstated`` earlier default of its mode where its
+    draft states nothing (a Circular draft without a label protection drew none: Sessions before 48 had no
+    protection, and later ones wrote none as the default). Every Session older than 51 moves through here, a
+    Session 27-44 after its split. A drawing without a draft gets none: its committed request owns its settings.
+    The Web's twin is ``withUnstatedEarlierDefaults``."""
+
+    if not isinstance(drawing.get("config"), Mapping):
+        return dict(drawing)
+    moved: Mapping[str, Any] = drawing
+    for earlier in _mode_slice_defaults()["earlierDefaults"]:
+        if earlier.get("unstated") and earlier.get("mode", drawing["mode"]) == drawing["mode"]:
+            moved = _with_stated(moved, earlier["domain"].split("."), earlier["path"], earlier.get("value"))
+    return dict(moved)
 
 
 def _row_value(mode_slice: Mapping[str, object], row: ModeScopedSetting) -> object:
@@ -1229,6 +1259,7 @@ def drawings_document_from_mode_scoped(
         project_views=views,
         drop_unreferenced=True,
     )
+    document["drawings"] = [_with_unstated_earlier_defaults(drawing) for drawing in document["drawings"]]
     has_draft = any(isinstance(_mapping(value).get("config"), Mapping) for value in slices.values())
     facts: ModeScopedSourceFacts = {
         "cardRowsAreFileRows": version >= FILE_IMPORT_ORIGIN_SESSION_MIN_VERSION and not has_draft,

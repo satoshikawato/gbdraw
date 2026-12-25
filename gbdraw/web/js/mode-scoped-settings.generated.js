@@ -87,7 +87,7 @@ export const MODE_SCOPED_SETTINGS = deepFreeze({
     {"domain": "config.adv", "key": null, "migrate": "own", "modes": "linear", "path": "linear_label_spacing", "since": 46},
     {"domain": "config.adv", "key": null, "migrate": "copy", "modes": "both", "path": "label_rendering", "since": 46},
     {"domain": "config.adv", "key": null, "migrate": "copy", "modes": "both", "path": "label_line", "since": 46},
-    {"domain": "config.adv", "key": null, "migrate": "copy", "modes": "both", "path": "label_protection", "since": 46},
+    {"domain": "config.adv", "key": null, "migrate": "result-mode", "modes": "both", "path": "label_protection", "since": 46},
     {"domain": "config.adv", "key": null, "migrate": "copy", "modes": "both", "path": "italic_gene_labels", "since": 46},
     {"domain": "config.adv", "key": null, "migrate": "own", "modes": "circular", "path": "circular_label_placement", "since": 46},
     {"domain": "config.adv", "key": null, "migrate": "own", "modes": "linear", "path": "label_placement", "since": 46},

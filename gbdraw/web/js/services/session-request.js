@@ -204,7 +204,6 @@ import {
   CONFIG_UNSET_NUMBER_SPELLINGS,
   EXPANDED_RECORD_KEY_SEPARATOR,
   INPUT_FILE_MEDIA_TYPE,
-  LEGACY_CIRCULAR_LABEL_PROTECTION,
   LEGACY_GIVEN_COMPARISON_PROTEIN_COLUMN,
   LEGACY_GIVEN_COMPARISON_RESOURCE_PREFIX,
   LEGACY_GIVEN_COMPARISON_SCHEMAS,
@@ -8112,11 +8111,9 @@ export const projectCanonicalSessionRequest = ({
     window_size: options.window ?? null,
     step_size: options.step ?? null,
     label_rendering: overrides.label_rendering || 'auto',
-    // A request without a label style drew its mode's default, which Load gives a missing field; a Circular one
-    // without a protection was written before `auto` and drew none (LEGACY_CIRCULAR_LABEL_PROTECTION).
+    // A request without a label style drew its mode's default, which Load gives a missing field.
     ...(Object.hasOwn(overrides, 'label_line') ? { label_line: overrides.label_line } : {}),
-    ...(Object.hasOwn(overrides, 'label_protection') ? { label_protection: overrides.label_protection }
-      : renderRequest.mode === 'circular' ? { label_protection: LEGACY_CIRCULAR_LABEL_PROTECTION } : {}),
+    ...(Object.hasOwn(overrides, 'label_protection') ? { label_protection: overrides.label_protection } : {}),
     ...(Object.hasOwn(overrides, 'italic_gene_labels') ? { italic_gene_labels: overrides.italic_gene_labels === true } : {}),
     identity_scale: Array.isArray(overrides.identity_scale) ? [...overrides.identity_scale] : null,
     circular_label_placement: renderRequest.mode === 'circular'

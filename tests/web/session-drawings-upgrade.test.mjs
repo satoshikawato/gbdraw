@@ -124,6 +124,25 @@ test('an other Circular mode that holds the protection gbdraw 0.14 wrote is not 
   assert.deepEqual(idsOf(other), ['circular', 'linear']);
 });
 
+// Sessions 46 and 47 had no label protection and drew none: a moved Circular
+// drawing that states none reads none, one that states one keeps it, and a
+// Linear drawing is given no Circular value. Python's move agrees
+// (tests/test_session_drawings_vectors.py, the same fixtures).
+test('a moved Circular drawing that states no label protection reads none; a Linear one is given none', () => {
+  /** @param {Record<string, any>} data @param {string} mode */
+  const protectionOf = (data, mode) => {
+    const drawing = upgradeModeScopedSession(structuredClone(data), data.version).document.drawings
+      .find((/** @type {Record<string, any>} */ entry) => entry.mode === mode);
+    return Object.hasOwn(drawing.config?.adv ?? {}, 'label_protection') ? drawing.config.adv.label_protection : 'unstated';
+  };
+  const circular = fixture('font-family-preserved.v46.gbdraw-session.json.gz');
+  assert.equal(Object.hasOwn(circular.modes.circular.config.adv, 'label_protection'), false);
+  assert.equal(protectionOf(circular, 'circular'), 'none');
+  circular.modes.circular.config.adv.label_protection = 'halo';
+  assert.equal(protectionOf(circular, 'circular'), 'halo');
+  assert.equal(protectionOf(fixture('BGC0000708-BGC0000713.v47.gbdraw-session.json.gz'), 'linear'), 'unstated');
+});
+
 // OV-3114: 0.14.5 and earlier wrote repeat_region, misc_feature and default
 // as one gray in the default palette. A Session 46-50's other mode that holds
 // those colors is not used (Python's rule d agrees, the same mutation in

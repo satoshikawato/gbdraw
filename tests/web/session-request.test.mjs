@@ -1030,9 +1030,7 @@ assert.equal(
 // The feature label style of each mode (LP-D102): Save leaves the mode's packaged style (the generated mode
 // profile) unstated, as a request written before the setting does, and states another one; Load projects a stated
 // style into the drawing's settings, and a request without one into no field, so the drawing keeps its mode's
-// default (`createDefaultAdv`). A Circular request states its protection, `auto` included: Load reads one without
-// it as written before `auto`, with none (LEGACY_CIRCULAR_LABEL_PROTECTION). Checked here for Circular and below
-// for Linear.
+// default (`createDefaultAdv`). Checked here for Circular and below for Linear.
 const { LABEL_STYLE_CHOICES, labelStyleForMode } = await import(pathToFileURL(join(tempRoot, 'js', 'mode-profiles.js')));
 /** @param {() => { renderRequest: { diagramOptions: { configOverrides: Record<string, unknown> } } }} build */
 const assertLabelStyleRoundTrip = (build) => {
@@ -1046,9 +1044,6 @@ const assertLabelStyleRoundTrip = (build) => {
   assert.equal(plainOverrides[paths.label_protection], mode === 'circular' ? 'auto' : undefined, `${mode} ${paths.label_protection}`);
   const plainAdv = projectCanonicalSessionRequest(plain).config.adv;
   assert.deepEqual([Object.hasOwn(plainAdv, 'label_line'), plainAdv.label_protection], [false, mode === 'circular' ? 'auto' : undefined], mode);
-  const unstated = structuredClone(plain);
-  delete unstated.renderRequest.diagramOptions.configOverrides[paths.label_protection];
-  assert.equal(projectCanonicalSessionRequest(unstated).config.adv.label_protection, mode === 'circular' ? 'none' : undefined, mode);
   const other = {
     label_line: LABEL_STYLE_CHOICES.line.find((value) => value !== defaults.label_line),
     label_protection: LABEL_STYLE_CHOICES.protection[mode].find((value) => value !== defaults.label_protection)
@@ -2332,17 +2327,9 @@ const roundTripCanonical = buildCanonicalRenderRequest({
   state: stateForCanonicalProjection(projection),
   filesData: projection.files
 });
-// This state holds no label protection, so its Circular request states none: Load reads it as written before
-// `auto`, with none, which the rebuilt request states.
 assert.deepEqual(
   roundTripCanonical.renderRequest,
-  {
-    ...canonical.renderRequest,
-    diagramOptions: {
-      ...canonical.renderRequest.diagramOptions,
-      configOverrides: { ...canonical.renderRequest.diagramOptions.configOverrides, 'labels.circular.protection': 'none' }
-    }
-  },
+  canonical.renderRequest,
   'canonical Session projection rebuilds the same render request'
 );
 // A FASTA given without GFF3 (PD-OI-068 rev 2): the request names its file as a `fasta` source in both modes, and the
@@ -6588,10 +6575,7 @@ assert.equal(createHash('sha256').update(JSON.stringify(characterizedRequests)).
   // ring's list read back as its one reference or null, the four ring requests are the ones recorded before.
   // Re-recorded when the Circular stack built from the simple controls stored the series of a one-series Depth row
   // (OV-3926): one request, Use custom stack off with a Depth width, has Depth row params {track_index: 0} for {}.
-  // Re-recorded when Circular label protection `auto` became the default: a Circular request without a protection
-  // reads as written before it, with none, so the 27 requests rebuilt from such a Load state none; one Linear request
-  // built on this file's shared state after them states none too. Nothing else differs.
-  '8143d2ef3181f5800ca93b0b5925bf29c654bac3da9f2a4109e2096d5e077f8d',
+  '236d063dffb2f5f8a9f902aaa230a8d1a5a57765f041dcacb3026b20046591bd',
   'Extraction preserves the 81 characterized request meanings, including topology, tracks and typed comparisons');
 
 // The Python tests hand this bridge a Session of any version; a 49 is read as the one-drawing view of its shown drawing.

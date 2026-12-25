@@ -157,7 +157,9 @@ _ADV_ROWS = _rows(
     ("linear_label_spacing", "linear", "own"),
     ("label_rendering", "both", "copy"),
     ("label_line", "both", "copy"),
-    ("label_protection", "both", "copy"),
+    # No Session before 48 stored a protection; a Session 31-44 draft holds one only from the projection of the saved
+    # Result's request, which is that mode's value.
+    ("label_protection", "both", "result-mode"),
     ("italic_gene_labels", "both", "copy"),
     ("circular_label_placement", "circular", "own"),
     ("label_placement", "linear", "own"),

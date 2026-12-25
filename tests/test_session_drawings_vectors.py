@@ -209,6 +209,26 @@ def test_an_other_circular_mode_holding_the_protection_gbdraw_0_14_wrote_is_not_
     assert _ids(data) == ["circular", "linear"]
 
 
+def _moved_protection(data: dict[str, object], mode: str) -> object:
+    document, _facts = drawings_document_of_mode_scoped(data)
+    (drawing,) = [drawing for drawing in document["drawings"] if drawing["mode"] == mode]
+    return drawing.get("config", {}).get("adv", {}).get("label_protection", "unstated")
+
+
+def test_a_moved_circular_drawing_that_states_no_label_protection_reads_none() -> None:
+    # Sessions 46 and 47 had no label protection and drew none: a moved
+    # Circular drawing that states none reads none, one that states one keeps
+    # it, and a Linear drawing is given no Circular value. The Web's move
+    # agrees (tests/web/session-drawings-upgrade.test.mjs, the same fixtures).
+    data = _load(FIXTURES / "font-family-preserved.v46.gbdraw-session.json.gz")
+    adv = _slices(data)["circular"]["config"]["adv"]
+    assert "label_protection" not in adv
+    assert _moved_protection(data, "circular") == "none"
+    adv["label_protection"] = "halo"
+    assert _moved_protection(data, "circular") == "halo"
+    assert _moved_protection(_load(FIXTURES / "BGC0000708-BGC0000713.v47.gbdraw-session.json.gz"), "linear") == "unstated"
+
+
 def test_an_other_mode_holding_the_default_depth_series_is_not_used_when_the_shown_mode_has_two() -> None:
     # OV-1901 (D-15-122): 0.14.0 wrote one default Depth series in every mode,
     # so rule d sees it as the mode's default (session-drawings-upgrade.test.mjs).

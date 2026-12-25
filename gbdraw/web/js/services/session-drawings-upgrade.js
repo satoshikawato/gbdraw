@@ -488,6 +488,39 @@ const isEarlierDefault = (mode, row, value) => MODE_SLICE_DEFAULTS.earlierDefaul
 ));
 
 /**
+ * `_with_stated`: `holder` with `value` at `domain` and `path` where it states
+ * nothing there; a part that is not an object is left to the reader that
+ * repairs it.
+ * @param {Fields} holder
+ * @param {readonly string[]} domain
+ * @param {string} path
+ * @param {unknown} value
+ * @returns {Fields}
+ */
+const withStated = (holder, domain, path, value) => {
+  if (!domain.length) return Object.hasOwn(holder, path) ? holder : { ...holder, [path]: value };
+  const inner = Object.hasOwn(holder, domain[0]) ? holder[domain[0]] : {};
+  if (!isObject(inner)) return holder;
+  return { ...holder, [domain[0]]: withStated(/** @type {Fields} */ (inner), domain.slice(1), path, value) };
+};
+
+/**
+ * `_with_unstated_earlier_defaults` (gbdraw/session_drawings.py, which says
+ * the rule): a drawing the move of a Session 46-50 made, with each
+ * `unstated` earlier default of its mode where its draft states nothing; a
+ * drawing without a draft gets none.
+ * @param {SessionDrawing51} drawing
+ * @returns {SessionDrawing51}
+ */
+const withUnstatedEarlierDefaults = (drawing) => (!isObject(drawing.config) ? drawing : /** @type {SessionDrawing51} */ (/** @type {unknown} */ (
+  MODE_SLICE_DEFAULTS.earlierDefaults.reduce((moved, earlier) => (
+    earlier.unstated && (earlier.mode ?? drawing.mode) === drawing.mode
+      ? withStated(moved, earlier.domain.split('.'), earlier.path, earlier.value)
+      : moved
+  ), /** @type {Fields} */ (/** @type {unknown} */ (drawing))))
+));
+
+/**
  * Whether a drawing's slice (as Save writes it, `buildModeSliceData`) holds a
  * registry row that differs from its mode's packaged default: a changed
  * setting or an edit, which makes the drawing one Save writes (DESIGN §4.4).
@@ -845,6 +878,7 @@ export const upgradeRowKeyedModeScopedSession = (checked, version) => {
   const project = sessionDocumentOfViews(views.map((view, index) => ({
     id: order[index], name: LAYOUT.drawingNames[order[index]], view
   })), order[0]);
+  project.drawings = project.drawings.map(withUnstatedEarlierDefaults);
   const migrated = project.drawings;
   const referenced = new Set(migrated.flatMap((drawing) => [...drawingResourceIds(drawing)]));
   project.resources = only(mapping(project.resources), new Set(Object.keys(mapping(project.resources)).filter((id) => referenced.has(id))));

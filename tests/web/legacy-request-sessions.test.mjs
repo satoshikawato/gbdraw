@@ -130,6 +130,20 @@ const unpacked = ({ fixtures, areaSets }) => Object.fromEntries(Object.entries(f
   [name, { ...record, oracle: { ...record.oracle, areas: areaSets[record.oracle.areas] } }]
 )));
 
+// A Session older than the first that stored a label protection (48) drew no box behind a Circular label: its
+// Circular drawing, also the one it did not show, reads none, and its Linear drawing keeps the Linear protection.
+test('Load of a Session older than 48 reads its Circular label protection as none and leaves the Linear one', async () => {
+  const protections = async (name) => {
+    const { state } = await probe(name);
+    return { circular: state['drawings.circular.adv'].label_protection, linear: state['drawings.linear.adv'].label_protection };
+  };
+  assert.deepEqual(await protections('lambda_basic_linear.v31-schema1.gbdraw-session.json.gz'), { circular: 'none', linear: 'box' });
+  assert.deepEqual(await protections('HmmtDNA_basic_circular.v32-schema1.gbdraw-session.json.gz'), { circular: 'none', linear: 'box' });
+  // A Session 31-39 draft is the projection of the saved Circular request, which states none: the split gives it to
+  // the Circular slice only.
+  assert.deepEqual(await protections('feature-edits-circular.v33.gbdraw-session.json.gz'), { circular: 'none', linear: 'box' });
+});
+
 test('Load and Save of each legacy full fixture are what the record holds', async () => {
   const actual = Object.fromEntries(await Promise.all(FULL_FIXTURES.map(async (name) => [name, recorded(await probe(name))])));
   if (process.env.UPDATE_LEGACY_LOAD_EXPECTATIONS === '1') {

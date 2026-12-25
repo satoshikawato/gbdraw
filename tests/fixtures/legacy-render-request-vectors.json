@@ -18905,7 +18905,8 @@
        "show_gc": false,
        "canvas.show_skew": true,
        "objects.depth.axis_labels": "numbered",
-       "objects.gc_content.axis_labels": "numbered"
+       "objects.gc_content.axis_labels": "numbered",
+       "labels.circular.protection": "none"
       }
      ]
     ],
@@ -18947,7 +18948,8 @@
        "canvas.show_gc": false,
        "canvas.show_skew": true,
        "objects.depth.axis_labels": "numbered",
-       "objects.gc_content.axis_labels": "numbered"
+       "objects.gc_content.axis_labels": "numbered",
+       "labels.circular.protection": "none"
       }
      ]
     ],
@@ -19033,7 +19035,8 @@
        "show_skew": false,
        "canvas.show_gc": true,
        "objects.depth.axis_labels": "numbered",
-       "objects.gc_content.axis_labels": "numbered"
+       "objects.gc_content.axis_labels": "numbered",
+       "labels.circular.protection": "none"
       }
      ]
     ],
@@ -19078,7 +19081,8 @@
        "canvas.show_gc": true,
        "canvas.show_skew": true,
        "objects.depth.axis_labels": "numbered",
-       "objects.gc_content.axis_labels": "numbered"
+       "objects.gc_content.axis_labels": "numbered",
+       "labels.circular.protection": "none"
       }
      ]
     ],

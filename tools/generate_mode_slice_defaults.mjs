@@ -47,6 +47,7 @@ const { createDrawingState } = await import('../gbdraw/web/js/state.js');
 const { withNewDrawingDefaults } = await import('../gbdraw/web/js/services/reset.js');
 const { normalizePaletteDefinitions } = await import('../gbdraw/web/js/utils/color-utils.js');
 const { reconcileLinearRecordLayout, withoutUnarrangedEntries } = await import('../gbdraw/web/js/services/linear-record-layout.js');
+const { LEGACY_CIRCULAR_LABEL_PROTECTION } = await import('../gbdraw/web/js/contracts/schema.generated.js');
 
 /** @import { UnarrangedFieldRule } from '../gbdraw/web/js/services/linear-record-layout.js' */
 /** @type {UnarrangedFieldRule[]} */
@@ -63,7 +64,9 @@ const NORMALIZE = [
 // A row's default that a released writer stored and the app has since changed.
 // A saved value equal to one is a default, not a setting: rule d must not read
 // it as a use of the mode (a Session 46-50 of one mode stays one drawing). An
-// entry with a `mode` was that mode's default only.
+// entry with a `mode` was that mode's default only. An entry with `unstated`
+// is also what a Session older than 51 drew where it does not state the row:
+// the move to drawings gives each drawing of its mode that value there.
 const EARLIER_DEFAULTS = [
   {
     domain: 'config.losat',
@@ -99,8 +102,9 @@ const EARLIER_DEFAULTS = [
     domain: 'config.adv',
     path: 'label_protection',
     mode: 'circular',
-    reason: 'gbdraw 0.14.0 to 0.14.5 saved the Circular default label protection none; the default is auto since.',
-    value: 'none'
+    unstated: true,
+    reason: 'gbdraw 0.14.0 to 0.14.5 saved the Circular default label protection none, and earlier Sessions, which had no protection, drew none; the default is auto since.',
+    value: LEGACY_CIRCULAR_LABEL_PROTECTION
   },
   {
     domain: 'config',
@@ -278,7 +282,7 @@ const renderModule = () => `// @ts-check
  * @typedef {{
  *   readonly registryRevision: number,
  *   readonly normalize: readonly UnarrangedFieldRule[],
- *   readonly earlierDefaults: readonly (ModeSliceDefault & { readonly reason: string, readonly mode?: 'circular' | 'linear' })[],
+ *   readonly earlierDefaults: readonly (ModeSliceDefault & { readonly reason: string, readonly mode?: 'circular' | 'linear', readonly unstated?: true })[],
  *   readonly earlierPaletteRows: EarlierPaletteRows,
  *   readonly defaults: Readonly<Record<'circular' | 'linear', readonly ModeSliceDefault[]>>
  * }} ModeSliceDefaults
