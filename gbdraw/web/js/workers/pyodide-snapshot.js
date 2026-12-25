@@ -26,8 +26,9 @@
 // newDSO, mergeLibSymbols, setWasmTableEntry, updateTableMap) and the dlopen
 // handle layout (HANDLE_OFFSETS): a Pyodide upgrade must rebuild and verify it.
 //
-// This module runs no Python and loads no runtime; the Worker and
-// tools/build_pyodide_snapshot.mjs do that and pass the runtime in.
+// This module loads no runtime and has no Python runner of its own; the
+// Worker and tools/build_pyodide_snapshot.mjs load the runtime and pass it in,
+// with the runner finishSnapshotBoot runs the helper source through.
 
 import { sha256Hex } from '../services/byte-utils.js';
 import { diagnosticError } from '../utils/error-normalization.js';
@@ -37,13 +38,13 @@ import { PYODIDE_RUNTIME_WHEELS } from '../config.js';
  * The version of the recipe and of the snapshot files. It is part of the
  * validity key, so an older snapshot cannot restore. Raise it with a change to
  * any step that makes or reads a snapshot: the cold boot before the capture
- * (the Pyodide load with `_makeSnapshot`, installRuntimePackages, then the
- * helpers and a garbage collection: the diagram Worker's initializeRuntime,
- * and main in tools/build_pyodide_snapshot.mjs, which also checks the
- * installed requirements between the helpers and the collection),
- * capturePyodideSnapshot, the kept entry's layout (keepPyodideSnapshot) and
- * the restore. The helper source and the wheels need no change here: the key
- * holds them (pyodideSnapshotKey).
+ * (the Pyodide load with `_makeSnapshot` and installRuntimePackages, which the
+ * diagram Worker's initializeRuntime and main in
+ * tools/build_pyodide_snapshot.mjs both run, then finishSnapshotBoot, the one
+ * place the rest of the recipe lives: the helpers and a garbage collection in
+ * one call, and capturePyodideSnapshot), the kept entry's layout
+ * (keepPyodideSnapshot) and the restore. The helper source and the wheels need
+ * no change here: the key holds them (pyodideSnapshotKey).
  */
 const PYODIDE_SNAPSHOT_FORMAT = 4;
 
@@ -509,6 +510,28 @@ export const capturePyodideSnapshot = (pyodide, key) => {
   };
   assertRestorable(state);
   return { memory, state, files };
+};
+
+/**
+ * The end of a cold boot that makes a snapshot, for the Worker and the
+ * snapshot builder alike: the helper source and a garbage collection in one
+ * call of `runSource` (the caller's Python runner), so the copied memory holds
+ * no garbage the helpers left, then capturePyodideSnapshot. An error of the
+ * helpers is thrown; a failed capture returns no snapshot and its error,
+ * because the runtime is whole either way (the capture only copies memory).
+ * @param {PyodideRuntime} pyodide Loaded with `_makeSnapshot: true`, its packages installed (installRuntimePackages).
+ * @param {string} key See pyodideSnapshotKey; made from `helpers`.
+ * @param {string} helpers
+ * @param {(source: string) => Promise<unknown>} runSource
+ * @returns {Promise<{ snapshot: PyodideSnapshotParts, error: null } | { snapshot: null, error: unknown }>}
+ */
+export const finishSnapshotBoot = async (pyodide, key, helpers, runSource) => {
+  await runSource(`${helpers}\nimport gc\ngc.collect()\n`);
+  try {
+    return { snapshot: capturePyodideSnapshot(pyodide, key), error: null };
+  } catch (error) {
+    return { snapshot: null, error };
+  }
 };
 
 /**

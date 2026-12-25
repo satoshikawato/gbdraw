@@ -16,7 +16,7 @@ import { ORTHOGROUP_INFERENCE_VERSION } from '../contracts/schema.generated.js';
 import { recordSourceFilesOf } from '../services/input-types.js';
 import { createWorkerFontRegistry } from './worker-font-registry.js';
 import {
-  capturePyodideSnapshot, installRuntimePackages, keepPyodideSnapshot, openPyodideSnapshot, pyodideSnapshotFailureDetail,
+  finishSnapshotBoot, installRuntimePackages, keepPyodideSnapshot, openPyodideSnapshot, pyodideSnapshotFailureDetail,
   pyodideSnapshotStep, runtimeWheelDownloads
 } from './pyodide-snapshot.js';
 
@@ -470,22 +470,6 @@ let handledRequests = 0;
 // body from it, and the parts are garbage once that body exists.
 let snapshotToKeep = null;
 
-// The snapshot of a cold boot whose source is `kept`, captured at the end of
-// initializeRuntime (the snapshot builder's point: after the Worker helpers
-// and a garbage collection). No request or font has reached Python then: the
-// page posts init first and every request only after the init reply
-// (services/diagram-generation.js ensureWorkerInitialized), a Worker whose
-// init fails is terminated, so a Worker boots once, and the fonts replay
-// after this boot. Null when the capture fails; the runtime goes on either
-// way (the capture copies memory).
-const makeKeptSnapshot = (pyodide, key) => {
-  try {
-    return capturePyodideSnapshot(pyodide, key);
-  } catch {
-    return null;
-  }
-};
-
 // The queue step after each message's reply and settleHeap: once a request
 // has ended (its figure or answer is returned), it starts the write of the
 // snapshot this Worker made. The write does not hold the queue, so no request
@@ -562,10 +546,18 @@ const initializeRuntime = async ({
       }
     });
     reportStep(4);
-    // A boot that makes a snapshot collects garbage after the helpers, as
-    // tools/build_pyodide_snapshot.mjs does, so the snapshot holds none.
-    await pyodide.runPythonAsync(helpers + (keepKey ? '\nimport gc\ngc.collect()\n' : ''));
-    if (keepKey) snapshotToKeep = makeKeptSnapshot(pyodide, keepKey);
+    /** @param {string} source */
+    const runSource = (source) => pyodide.runPythonAsync(source);
+    // A boot whose source is `kept` ends as the snapshot builder's does
+    // (finishSnapshotBoot: the helpers and a garbage collection, then the
+    // capture). No request or font has reached Python then: the page posts
+    // init first and every request only after the init reply
+    // (services/diagram-generation.js ensureWorkerInitialized), a Worker whose
+    // init fails is terminated, so a Worker boots once, and the fonts replay
+    // after this boot. A failed capture leaves no snapshot to keep; the
+    // runtime goes on either way.
+    if (keepKey) snapshotToKeep = (await finishSnapshotBoot(pyodide, keepKey, helpers, runSource)).snapshot;
+    else await runSource(helpers);
     runtime = bootedRuntime(pyodide, 'cold');
     return runtime;
   })();
