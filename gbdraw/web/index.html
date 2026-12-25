@@ -2821,7 +2821,7 @@
                             </div>
                             <div>
                                 <div class="flex items-center justify-between gap-2">
-                                    <span class="input-label text-[10px]">{{ t('Record') }} <help-tip id="help-circular-record" :text="t('Select the record to draw as one Circular diagram. Leave this on All records to draw each record as its own diagram.')"></help-tip></span>
+                                    <span class="input-label text-[10px]"><label for="circular-record-selector">{{ t('Record') }}</label> <help-tip id="help-circular-record" :text="t('Select the record to draw as one Circular diagram. Leave this on All records to draw each record as its own diagram.')"></help-tip></span>
                                     <button
                                         v-if="circularRecordDiscoveryState.status === 'ready' ? circularRecordDiscoveryState.records.length > 1 : circularRecordDiscoveryState.hasInput && circularRecordDiscoveryState.status === 'deferred'"
                                         type="button"
@@ -2832,6 +2832,7 @@
                                     >{{ t('Choose records…') }}</button>
                                 </div>
                                 <select
+                                    id="circular-record-selector"
                                     :value="form.circular_record_selector"
                                     @change="setCircularRecordPresentationSelector($event.target.value)"
                                     :disabled="!semanticMutationAvailable || (!circularRecordSelectionEnabled)"
@@ -2907,12 +2908,12 @@
                                         </div>
                                         <div v-else class="flex flex-wrap gap-2">
                                             <div class="flex-1">
-                                                <label class="text-[9px] block">{{ t('Start') }}</label>
-                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="number" v-hint-width min="1" step="1" v-model.number="form.circular_region_start" v-blank-null :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled" :aria-label="t('Circular region start')" :aria-describedby="`help-circular-region${circularSingleRecordPresentationEnabled ? '' : ' circular-record-presentation-reason'}`" :placeholder="t('Start (1)')" class="form-input px-1 py-0.5 text-xs"></span>
+                                                <label for="circular-region-start" class="text-[9px] block">{{ t('Start') }}</label>
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input id="circular-region-start" type="number" v-hint-width min="1" step="1" v-model.number="form.circular_region_start" v-blank-null :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled" :aria-label="t('Circular region start')" :aria-describedby="`help-circular-region${circularSingleRecordPresentationEnabled ? '' : ' circular-record-presentation-reason'}`" :placeholder="t('Start (1)')" class="form-input px-1 py-0.5 text-xs"></span>
                                             </div>
                                             <div class="flex-1">
-                                                <label class="text-[9px] block">{{ t('End') }}</label>
-                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="number" v-hint-width min="1" step="1" v-model.number="form.circular_region_end" v-blank-null :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled" :aria-label="t('Circular region end')" :aria-describedby="`help-circular-region${circularSingleRecordPresentationEnabled ? '' : ' circular-record-presentation-reason'}${circularRegionNote ? ' circular-region-note' : ''}`" :placeholder="t('Record end')" class="form-input px-1 py-0.5 text-xs"></span>
+                                                <label for="circular-region-end" class="text-[9px] block">{{ t('End') }}</label>
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input id="circular-region-end" type="number" v-hint-width min="1" step="1" v-model.number="form.circular_region_end" v-blank-null :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled" :aria-label="t('Circular region end')" :aria-describedby="`help-circular-region${circularSingleRecordPresentationEnabled ? '' : ' circular-record-presentation-reason'}${circularRegionNote ? ' circular-region-note' : ''}`" :placeholder="t('Record end')" class="form-input px-1 py-0.5 text-xs"></span>
                                             </div>
                                         </div>
                                         <p v-if="circularRegionNote" id="circular-region-note" data-region-clamp-note class="mt-1 text-[9px] text-amber-700">{{ circularRegionNote }}</p>

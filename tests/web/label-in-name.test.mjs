@@ -93,7 +93,8 @@ const parse = (src) => {
   return root;
 };
 
-const KEY = /\bt\('((?:[^'\\]|\\.)*)'/g;
+// A catalog key of a name: t('...'), or the text of tx('context', '...').
+const KEY = /\b(?:t\(|tx\('(?:[^'\\]|\\.)*',\s*)'((?:[^'\\]|\\.)*)'/g;
 /** @param {HtmlNode} node */
 const elements = (node) => /** @type {HtmlNode[]} */ (node.children.filter((child) => !('text' in child)));
 /** @param {HtmlNode} node */
@@ -295,3 +296,77 @@ test('every element named with aria-label or :aria-label keeps each static text 
   assert.ok(pairs > 160, `the scan pairs the captioned controls of index.html (${pairs})`);
   assert.deepEqual(misses, []);
 });
+
+// Linked captions (OV-4567): in an area that the table below names, every control of a form is linked to its caption,
+// so that its name comes from the caption and not from a second source that can drift from it (an aria-label beside a
+// <span> that only looks like a caption). A control (an input that is not hidden, a select, a textarea, or a component
+// that passes its name to one: a tag with a hyphen that carries aria-label, :aria-label, aria-labelledby or
+// :aria-labelledby) is linked when one of these exists:
+// - a <label> wraps it and shows text;
+// - a <label> whose `for` is its `id`, or whose `:for` is the same expression as its `:id`, shows text;
+// - its aria-labelledby names, by static ids, elements that exist and of which one shows a static text, or its
+//   :aria-labelledby is the same expression as the `:id` of an element that shows a static text.
+// The first test of this file keeps holding on top: a name given by aria-label holds the text its caption shows.
+// An area is found by identity: the `data-setting` value of the control's nearest element that carries one, and, for a
+// card that serves both modes, the mode of the nearest element shown under `mode === 'circular'` or `mode === 'linear'`
+// (mode null: every control of that setting). A static parse cannot see a component's own template (js/components.js),
+// a control built by a module, or the rows a v-for repeats (it reads the template once, which is what is fixed).
+// Coverage grows by one row per area that is fixed; there is no exception list.
+const LINKED_AREAS = [
+  { setting: 'inputs', mode: 'circular' },
+];
+/** @typedef {{ setting: string, mode: 'circular' | 'linear' | null }} LinkedArea */
+const MODE_CONDITION = /\bmode === '(circular|linear)'/;
+/** The area of a control: its nearest `data-setting` value and the mode it is shown in. @param {HtmlNode} control @returns {LinkedArea | null} */
+const areaOf = (control) => {
+  let setting = null;
+  /** @type {'circular' | 'linear' | null} */
+  let mode = null;
+  for (let node = control.parent; node; node = node.parent) {
+    if (setting === null && 'data-setting' in node.attrs) setting = node.attrs['data-setting'];
+    const condition = MODE_CONDITION.exec(node.attrs['v-if'] ?? node.attrs['v-else-if'] ?? '');
+    if (mode === null && condition) mode = /** @type {'circular' | 'linear'} */ (condition[1]);
+  }
+  return setting === null ? null : { setting, mode };
+};
+const NAME_ATTRIBUTES = ['aria-label', ':aria-label', 'aria-labelledby', ':aria-labelledby'];
+/** A control of a form for the linked check. @param {HtmlNode} node */
+const isLinkableControl = (node) => (node.tag === 'input' ? node.attrs.type !== 'hidden'
+  : ['select', 'textarea'].includes(node.tag) || (node.tag.includes('-') && NAME_ATTRIBUTES.some((name) => name in node.attrs)));
+/** Whether an element shows text: a static caption or an interpolation of a value. @param {HtmlNode} node */
+const showsText = (node) => labelCaptions(node).length > 0
+  || node.children.some((child) => ('text' in child ? /\{\{[\s\S]*?\}\}/.test(child.text) : !NOT_CAPTION.has(child.tag) && showsText(child)));
+/** How a control is linked to its caption, or null. @param {HtmlNode} control @returns {string | null} */
+const linkOf = (control) => {
+  for (let node = control.parent; node; node = node.parent) {
+    if (node.tag === 'label') return showsText(node) ? 'wrapping <label>' : null;
+  }
+  const id = control.attrs.id ?? null;
+  const boundId = control.attrs[':id']?.trim() ?? null;
+  const bound = all.find((label) => label.tag === 'label' && ((id !== null && label.attrs.for === id) || (boundId !== null && label.attrs[':for']?.trim() === boundId)));
+  if (bound) return showsText(bound) ? '<label for>' : null;
+  const ids = (control.attrs['aria-labelledby'] ?? '').split(/\s+/).filter(Boolean);
+  if (ids.length) {
+    const named = ids.map((target) => all.find((node) => node.attrs.id === target));
+    return named.every(Boolean) && named.some((node) => node && labelCaptions(node).length > 0) ? 'aria-labelledby' : null;
+  }
+  const boundIds = control.attrs[':aria-labelledby']?.trim();
+  if (boundIds) return all.some((node) => node.attrs[':id']?.trim() === boundIds && labelCaptions(node).length > 0) ? ':aria-labelledby' : null;
+  return null;
+};
+/** @param {LinkedArea} area */
+const areaName = (area) => (area.mode ? `${area.setting} (${area.mode})` : area.setting);
+
+for (const area of LINKED_AREAS) {
+  test(`every control of the ${areaName(area)} area is linked to its caption`, () => {
+    const controls = all.filter((node) => {
+      if (!isLinkableControl(node)) return false;
+      const place = areaOf(node);
+      return place !== null && place.setting === area.setting && (area.mode === null || place.mode === area.mode);
+    });
+    assert.ok(controls.length > 0, `the ${areaName(area)} area holds controls`);
+    const unlinked = controls.filter((control) => linkOf(control) === null)
+      .map((control) => `line ${lineOf(control.at)}: <${control.tag}> ${control.attrs[':aria-label'] ?? control.attrs['aria-label'] ?? ''}`.trim());
+    assert.deepEqual(unlinked, []);
+  });
+}
