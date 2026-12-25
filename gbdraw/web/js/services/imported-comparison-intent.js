@@ -578,13 +578,22 @@ export const resolveImportedComparisonAction = ({
 
 /**
  * Whether the next Generate draws the comparison of the current controls rather than the saved one: an editable
- * comparison, or a saved one the user chose to Replace. Generate then takes the cards from the current controls too,
- * splitting a whole multi-record card into one card per record (OV-3324); a saved comparison it keeps (Inherit) or
- * has not been told what to do with keeps the cards it was saved over, which its record indexes name.
+ * comparison, or a saved one the user chose to Replace.
  * @param {ImportedComparisonIntent} intent
  */
 export const comparisonFollowsCurrentControls = (intent) => (
   intent.disposition === IMPORTED_COMPARISON_DISPOSITIONS.EDITABLE || intent.action === IMPORTED_COMPARISON_ACTIONS.REPLACE
+);
+
+/**
+ * Whether the next Generate takes its cards from the current controls, splitting a whole multi-record card into one
+ * card per record (OV-3324): whenever it does not carry a saved comparison, that is when it draws the current
+ * controls' comparison or the user chose to Clear the saved one (OV-4713). A saved comparison it keeps (Inherit) or
+ * has not been told what to do with keeps the cards it was saved over, which its record indexes name.
+ * @param {ImportedComparisonIntent} intent
+ */
+export const generateTakesCurrentCards = (intent) => (
+  comparisonFollowsCurrentControls(intent) || intent.action === IMPORTED_COMPARISON_ACTIONS.CLEAR
 );
 
 /**

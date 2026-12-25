@@ -47,7 +47,7 @@ test('Generate prepares an editable Linear comparison by splitting every automat
   assert.equal(refreshed.length, 1);
 });
 
-test('Generate splits the automatic cards when it draws the current controls\' comparison, and reads the cards again otherwise', async () => {
+test('Generate splits the automatic cards unless it keeps the saved comparison or awaits its choice', async () => {
   /** @type {Map<string, Map<string, boolean>>} */
   const expansionsOf = new Map();
   /** @type {[string, [string, boolean][]][]} */
@@ -75,23 +75,28 @@ test('Generate splits the automatic cards when it draws the current controls\' c
   );
   for (const disposition of others) await prepareLinearGenerate(drawing(disposition, disposition));
   assert.ok(others.length > 0);
-  // OV-3324: after Replace, Generate draws the current controls' comparison and splits as an editable one does;
-  // Inherit and Clear keep the cards the saved comparison was saved over.
+  // OV-3324: after Replace, Generate draws the current controls' comparison and splits as an editable one does.
+  // OV-4713: Clear drops the saved comparison, so it splits too and a crop on the whole card goes to its first record
+  // as on those paths; only Inherit keeps the cards the saved comparison was saved over, which its record indexes name.
   const replaced = `${IMPORTED_COMPARISON_DISPOSITIONS.DECISION_REQUIRED}:${IMPORTED_COMPARISON_ACTIONS.REPLACE}`;
   await prepareLinearGenerate(drawing(replaced, IMPORTED_COMPARISON_DISPOSITIONS.DECISION_REQUIRED,
     IMPORTED_COMPARISON_ACTIONS.REPLACE));
   const readOnlyReplaced = `${IMPORTED_COMPARISON_DISPOSITIONS.PRESERVED_READ_ONLY}:${IMPORTED_COMPARISON_ACTIONS.REPLACE}`;
   await prepareLinearGenerate(drawing(readOnlyReplaced, IMPORTED_COMPARISON_DISPOSITIONS.PRESERVED_READ_ONLY,
     IMPORTED_COMPARISON_ACTIONS.REPLACE));
-  const kept = [IMPORTED_COMPARISON_ACTIONS.INHERIT, IMPORTED_COMPARISON_ACTIONS.CLEAR];
-  for (const action of kept) {
-    await prepareLinearGenerate(drawing(action, IMPORTED_COMPARISON_DISPOSITIONS.PRESERVED_READ_ONLY, action));
+  const cleared = [IMPORTED_COMPARISON_DISPOSITIONS.DECISION_REQUIRED, IMPORTED_COMPARISON_DISPOSITIONS.PRESERVED_READ_ONLY]
+    .map((disposition) => [`${disposition}:${IMPORTED_COMPARISON_ACTIONS.CLEAR}`, disposition]);
+  for (const [id, disposition] of cleared) {
+    await prepareLinearGenerate(drawing(id, disposition, IMPORTED_COMPARISON_ACTIONS.CLEAR));
   }
+  await prepareLinearGenerate(drawing(IMPORTED_COMPARISON_ACTIONS.INHERIT, IMPORTED_COMPARISON_DISPOSITIONS.PRESERVED_READ_ONLY,
+    IMPORTED_COMPARISON_ACTIONS.INHERIT));
   assert.deepEqual(refreshed, [
     ['editable', [['whole', true]]],
     ...others.map((disposition) => [disposition, []]),
     [replaced, [['whole', true]]],
     [readOnlyReplaced, [['whole', true]]],
-    ...kept.map((action) => [action, []])
+    ...cleared.map(([id]) => [id, [['whole', true]]]),
+    [IMPORTED_COMPARISON_ACTIONS.INHERIT, []]
   ]);
 });

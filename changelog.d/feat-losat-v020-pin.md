@@ -18,6 +18,10 @@
   Generate gives each record its own card, the records keep the card's saved settings as gbdraw 0.13 drew them: its
   reverse complement on every record and its crop on the first record. Before, Generate dropped both without a word.
   A file uploaded into a card still starts its records with no crop and no reverse complement.
+- Fixed: in the Web app, Generate after Clear comparison on a loaded Session's saved Linear comparison gives each
+  record of a card that draws a file of several records, with none chosen, its own card, as Generate does for a
+  comparison set in the controls, so a crop set on that card goes to its first record. Before, Generate refused the
+  crop and asked to choose a record.
 - Changed: the precomputed TLOSATX tables of the metazoan mitochondrial examples (zebrafish, fruit fly and nematode
   against human mtDNA) are now what LOSAT v0.2.0 writes, and the figures drawn from them in the Circular
   comparison-ring tutorial and the conservation-ring guides show slightly different rings: the filters still keep
