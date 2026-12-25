@@ -174,12 +174,32 @@ export const legendRowShown = (row) => Boolean(row) && row?.getAttribute('displa
 /** @param {SVGSVGElement | null | undefined} svg @returns {Element[]} */
 const featureLegendRows = (svg) => getAllFeatureLegendGroups(svg).flatMap((group) => Array.from(group.querySelectorAll('g[data-legend-key]')));
 
+/**
+ * The rows a Result's Legend draws: for the key of each row it shows or merged, the key of the row that draws it.
+ * @typedef {ReadonlyMap<PythonLegendKey, PythonLegendKey>} DrawnLegendRows
+ */
+
+// THE reader of the naming pass's merge record (D-28; Python's last step of
+// `apply_legend_row_edits` writes the same): for each row the Legend shows,
+// its own key; for each row the pass merged, the key of the row it merged it
+// into (after the Legend edits). A row a Legend delete hid draws in no row.
+/** @param {SVGSVGElement | null | undefined} svg @returns {DrawnLegendRows} */
+export const drawnLegendRows = (svg) => {
+  /** @type {Map<PythonLegendKey, PythonLegendKey>} */
+  const drawn = new Map();
+  for (const row of featureLegendRows(svg)) {
+    const into = row.getAttribute(LEGEND_MERGED_ROW);
+    if (into) drawn.set(pythonLegendKey(row), /** @type {PythonLegendKey} */ (into));
+    else if (legendRowShown(row) && !drawn.has(pythonLegendKey(row))) drawn.set(pythonLegendKey(row), pythonLegendKey(row));
+  }
+  return drawn;
+};
+
 // The key of the Legend row that draws the row of `key`: the row the naming
 // pass merged it into (D-28), else its own. A feature of a merged row names
 // its own row's key (its popup), which stands for the drawn row.
 /** @param {SVGSVGElement | null | undefined} svg @param {PythonLegendKey} key @returns {PythonLegendKey} */
-export const drawnLegendRowKey = (svg, key) => /** @type {PythonLegendKey} */ (featureLegendRows(svg)
-  .map((row) => (pythonLegendKey(row) === key ? row.getAttribute(LEGEND_MERGED_ROW) : null)).find(Boolean) || key);
+export const drawnLegendRowKey = (svg, key) => drawnLegendRows(svg).get(key) ?? key;
 
 // D-35: the keys of the rows a Legend row of a Result stands for: its own key,
 // then the keys of the rows the naming pass merged into it. A Legend color,

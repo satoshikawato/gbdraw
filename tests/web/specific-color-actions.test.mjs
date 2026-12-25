@@ -2164,7 +2164,7 @@ test('Delete settings retires a taken-back rule row\'s records as removing the r
 // The Legend state of a displayed Result that draws features of `types` whose rule matches are not recorded: its
 // rules draw no row, so a color-rule group is keyed by its first row in rule order (`colorRuleLegendGroups`).
 /** @param {object[]} rules @param {{ palette: Record<string, string>, types: string[] }} drawnTypes */
-const unmatchedRows = (rules, { palette, types }) => ({ rules, features: types.map((type) => ({ type })), palette, pythonRows: new Map() });
+const unmatchedRows = (rules, { palette, types }) => ({ rules, features: types.map((type) => ({ type })), palette, pythonRows: new Map(), drawnRows: new Map() });
 test('a palette rule\'s Legend group is in its type\'s color, one per drawn type for every type (OV-3801)', () => {
   const fills = { palette: TYPE_COLORS, types: ['rRNA', 'CDS'] };
   assert.deepEqual(colorRuleLegendGroups(unmatchedRows([smallPalette, smallLiteral], fills), 'rRNA'), [

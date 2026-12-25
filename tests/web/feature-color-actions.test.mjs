@@ -11,7 +11,7 @@ import { installSvgDom } from '../../tools/svg-dom.mjs';
 
 // No type colors and no drawn types: rules of literal colors only (`RuleFills`).
 // A displayed Result that draws no feature: its color-rule groups are keyed in rule order (`colorRuleLegendGroups`).
-const NO_DRAWN_ROWS = Object.freeze({ features: Object.freeze([]), palette: Object.freeze({}), pythonRows: new Map() });
+const NO_DRAWN_ROWS = Object.freeze({ features: Object.freeze([]), palette: Object.freeze({}), pythonRows: new Map(), drawnRows: new Map() });
 
 // The Legend owner's writer of a row's own color (app/feature-editor.js wires it); these tests record its calls.
 const legendRowColorWrites = [];

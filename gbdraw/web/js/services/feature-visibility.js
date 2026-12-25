@@ -15,7 +15,7 @@ import {
 import { normalizeTsvCell as normalizeCell } from '../utils/tsv-cell.js';
 import { appliedFeatureColors } from '../utils/color-utils.js';
 import { cloneJsonData } from './json-clone.js';
-import { pythonLegendRows } from './legend-svg.js';
+import { drawnLegendRows, pythonLegendRows } from './legend-svg.js';
 import { featureEditsOf, setFeatureOverrideRow, setFeaturePlacementRow } from './drawing/feature-edits.js';
 import { paintOf, setFeatureStroke } from './drawing/paint.js';
 import { replaceAnnotationTarget } from './drawing/annotation-sets.js';
@@ -32,7 +32,7 @@ import {
 /** @import { FeatureOverrideDraft, FeatureRequestRecord } from './feature-placement.js' */
 /** @import { RuleMatcher } from './rule-matchers.js' */
 /** @import { DrawingResults, DrawnLegendState, LegendRowContext, RuleFills, SpecificColorRule } from './specific-color-rules.js' */
-/** @import { PythonLegendKey, PythonLegendRow } from './legend-svg.js' */
+/** @import { DrawnLegendRows, PythonLegendKey, PythonLegendRow } from './legend-svg.js' */
 /** @import { WebState } from '../state.js' */
 /** @import { FeatureIdMoves } from './record-draw-selection.js' */
 export { escapeRegexLiteral, exactRegexValue } from './feature-selector.js';
@@ -967,7 +967,8 @@ const NO_LEGEND_KEYS = new Set();
 /**
  * The Legend state of the displayed Result, and Python's keys of it that no row draws (its Legend row
  * facts' `suppressed`, which hold the shared keys `trackLegendRows` reads; none for a Result without facts).
- * @typedef {LegendRowContext & { sharedLegendKeys: ReadonlySet<PythonLegendKey> }} DisplayedLegendRowContext
+ * The rows that draw its rows after the Legend edits (`drawnLegendRows`, the naming pass's merge record).
+ * @typedef {LegendRowContext & { sharedLegendKeys: ReadonlySet<PythonLegendKey>, drawnRows: DrawnLegendRows }} DisplayedLegendRowContext
  */
 
 // The Legend state of the displayed Result that every caller of the N-06
@@ -981,6 +982,7 @@ const NO_LEGEND_KEYS = new Set();
 export const displayedLegendRowContext = (state, drawing) => ({
   rules: drawing.manualSpecificRules,
   pythonRows: pythonLegendRows(state.svgContainer.value?.querySelector('svg')),
+  drawnRows: drawnLegendRows(state.svgContainer.value?.querySelector('svg')),
   ...displayedDrawnState(state, drawing),
   originalLegendOrder: state.originalLegendOrder.value,
   sharedLegendKeys: /** @type {ReadonlySet<PythonLegendKey> | undefined} */ (state.displayedResultMetadata()?.legendRowFacts?.suppressed)
