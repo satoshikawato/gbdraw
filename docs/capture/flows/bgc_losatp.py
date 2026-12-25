@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -512,6 +513,16 @@ def _verify_direction_reset(page: Page) -> None:
             svg: window.__GBDRAW_APP__.currentResults()[0].content,
             translations: state.linearRecordTranslations.value};
         }""")
+
+    def undo_to(expected: dict[str, Any]) -> None:
+        # Undo is one awaited History restore: the state fields and the Result switch together a few hundred ms
+        # after the click (OV-4822), so wait for the whole snapshot instead of reading it at once.
+        page.get_by_role("button", name="Undo", exact=True).click()
+        deadline = time.monotonic() + GENERATION_TIMEOUT_MS / 1000
+        while (current := snapshot()) != expected:
+            assert time.monotonic() < deadline, sorted(key for key in expected if current[key] != expected[key])
+            page.wait_for_timeout(50)
+
     before = snapshot()
     popup = _open_orthogroup_alignment_target(page, "og_18")
     popup.get_by_role("button", name="Review alignment options…", exact=True).click()
@@ -542,10 +553,8 @@ def _verify_direction_reset(page: Page) -> None:
         restored = snapshot()
         assert restored["plan"] is None and restored["receipt"] is None
         assert restored["directions"] == (before["directions"] if combined else after["directions"])
-        page.get_by_role("button", name="Undo", exact=True).click()
-        assert snapshot() == after
-    page.get_by_role("button", name="Undo", exact=True).click()
-    assert snapshot() == before
+        undo_to(after)
+    undo_to(before)
     page.locator(".right-drawer").get_by_role("button", name="Close editor", exact=True).click()
 
 
