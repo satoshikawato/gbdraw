@@ -25,7 +25,6 @@ BCBio's tree.
 from __future__ import annotations
 
 import collections
-import io
 import itertools
 import logging
 import operator
@@ -35,13 +34,13 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple, cast
 
-from Bio import SeqIO
 from Bio.Seq import Seq
 from Bio.SeqFeature import CompoundLocation, SeqFeature, SimpleLocation
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.io.feature_table import FeatureColumns, FeatureTable
 from gbdraw.io.input_text import canonical_feature_type
+from gbdraw.io.record_sequences import fasta_header_records
 
 __all__ = ["Gff3Node", "Gff3Nodes", "Gff3Record", "build_features", "gff3_nodes", "read_gff3_records"]
 
@@ -634,7 +633,7 @@ def gff3_nodes(lines: Iterator[str]) -> list[Gff3Nodes]:
     mapped = _MappedLines()
     stream = _lines(_repaired(lines))
     found_seqs = any(_map_line(line, mapped) for line in stream)
-    fasta = list(SeqIO.parse(io.StringIO("".join(stream)), "fasta")) if found_seqs else []
+    fasta = fasta_header_records(stream) if found_seqs else []
     records = _assembled(mapped, fasta)
     for rec in records:
         rec.nodes, merged_count = _normalized(rec.nodes)

@@ -59,7 +59,7 @@ from typing import IO, Literal, NamedTuple, TypeVar
 import numpy as np
 from numpy.typing import NDArray
 
-from Bio import BiopythonParserWarning
+from Bio import BiopythonParserWarning, SeqIO
 from Bio.GenBank.Scanner import EmblScanner, GenBankScanner, InsdcScanner
 from Bio.Seq import MutableSeq, Seq, SequenceDataAbstractBaseClass, _dna_complement_table, _rna_complement_table
 from Bio.SeqRecord import SeqRecord
@@ -100,6 +100,7 @@ from .input_text import (
     FlatLineRepair,
     GzipExpansion,
     GzipPoint,
+    LineStream,
     in_sequence_encoding,
     is_gzip_file,
     open_input_bytes,
@@ -1829,10 +1830,16 @@ def _recorded(blocks: Iterator[bytes], into: list[bytes]) -> Iterator[bytes]:
         yield block
 
 
-def read_fasta_records(
-    path: str | PathLike[str], parse: Callable[[Iterator[str]], list[SeqRecord]],
-) -> list[SeqRecord] | None:
-    """The entries ``parse`` builds from a FASTA file's header lines, each with its sequence, or ``None`` without one."""
+def fasta_header_records(lines: Iterator[str]) -> list[SeqRecord]:
+    """The entries Biopython's FASTA parser builds from FASTA header lines without their sequence lines, each with an
+    empty sequence (the first line starts one); a FASTA file's records get theirs from :func:`read_fasta_records`, a
+    GFF3 file's from the FASTA partner of the pair."""
+
+    return list(SeqIO.parse(LineStream(lines), "fasta"))
+
+
+def read_fasta_records(path: str | PathLike[str]) -> list[SeqRecord] | None:
+    """The entries of a FASTA file (:func:`fasta_header_records`), each with its sequence, or ``None`` without one."""
 
     source = _SequenceFile(path)
 
@@ -1842,7 +1849,7 @@ def read_fasta_records(
         first = next(lines, None)
         if first is None:
             return None
-        records = parse(_prepend(first, lines))
+        records = fasta_header_records(_prepend(first, lines))
         return _attach(records, scan.slots)
 
     return _with_encoding(source, read)
@@ -1945,6 +1952,7 @@ __all__ = [
     "RecordSequence",
     "SequenceFormat",
     "detached_records",
+    "fasta_header_records",
     "first_base_beyond",
     "known_base_counts",
     "known_base_counts_at",

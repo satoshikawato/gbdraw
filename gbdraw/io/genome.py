@@ -10,7 +10,6 @@ from itertools import islice
 import codecs
 from typing import Callable, List, Dict, Literal
 
-from Bio import SeqIO
 from Bio.GenBank import _FeatureConsumer
 from Bio.GenBank.Scanner import EmblScanner, GenBankScanner
 from Bio.Seq import Seq
@@ -611,16 +610,10 @@ def _read_fasta_records(fasta_file: str) -> list[SeqRecord]:
     Biopython 1.88 refuses it. A file without a ">" line has no entry (OV-1257).
     """
 
-    records = read_fasta_records(fasta_file, _fasta_entries)
+    records = read_fasta_records(fasta_file)
     if records is None:
         raise ValidationError(f"FASTA file {fasta_file} has no sequence entry.", diagnostic=_FASTA_WITHOUT_ENTRIES)
     return records
-
-
-def _fasta_entries(lines: Iterator[str]) -> list[SeqRecord]:
-    """The entries of a FASTA file's header lines (the first line starts one); each sequence comes from its file."""
-
-    return list(SeqIO.parse(LineStream(lines), "fasta"))
 
 
 def read_sequence_file_records(path: str, fmt: str) -> list[SeqRecord]:
