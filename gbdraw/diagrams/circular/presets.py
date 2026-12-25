@@ -444,11 +444,9 @@ def _slot_uses_builtin_preset_lane(slot: CircularTrackSlot, renderer: str) -> bo
     return False
 
 
-def _drawn_side(slot: CircularTrackSlot, renderer: str, side: str | None) -> str:
-    """The side a row is drawn at: ``side`` when given, else the side its lane or its renderer's default gives."""
+def _drawn_side(slot: CircularTrackSlot, renderer: str) -> str:
+    """The side a row is drawn at: its side when given, else the side its lane or its renderer's default gives."""
 
-    if side is not None:
-        return str(side).strip().lower()
     return _requested_slot_side(slot, renderer) or circular_slot_default_side(renderer)
 
 
@@ -513,24 +511,6 @@ def _overlay_slot_on_preset_lane(
         and ("lane_direction" in params or "lanes" in params)
     ):
         side = geometry_slot.side if geometry_slot is not None else None
-    drawn_inside = _drawn_side(slot, renderer, side) == "inside"
-    auto_compress = (
-        renderer in NUMERIC_CIRCULAR_TRACK_RENDERERS
-        and slot.radius is None
-        and slot.width is None
-        and drawn_inside
-    )
-    preferred_anchor_radius = (
-        geometry_slot.radius
-        if (
-        renderer in NUMERIC_CIRCULAR_TRACK_RENDERERS
-        and slot.radius is None
-        and geometry_slot is not None
-        and geometry_slot.radius is not None
-        and drawn_inside
-        )
-        else None
-    )
     overlaid = replace(
         slot,
         renderer=renderer,
@@ -548,6 +528,24 @@ def _overlay_slot_on_preset_lane(
             else (geometry_slot.outer_gap_px if geometry_slot is not None else None)
         ),
         params=params,
+    )
+    drawn_inside = _drawn_side(overlaid, renderer) == "inside"
+    auto_compress = (
+        renderer in NUMERIC_CIRCULAR_TRACK_RENDERERS
+        and slot.radius is None
+        and slot.width is None
+        and drawn_inside
+    )
+    preferred_anchor_radius = (
+        geometry_slot.radius
+        if (
+        renderer in NUMERIC_CIRCULAR_TRACK_RENDERERS
+        and slot.radius is None
+        and geometry_slot is not None
+        and geometry_slot.radius is not None
+        and drawn_inside
+        )
+        else None
     )
     if auto_compress or preferred_anchor_radius is not None:
         return _internal_circular_track_slot(
@@ -653,7 +651,7 @@ def circular_track_slots_from_preset_order(
             layout = circular_tick_label_layout_for_place(index, feature_index)
             overlaid = replace(overlaid, params={**overlaid.params, "tick_label_layout": layout})
         layout_slots.append(overlaid)
-        inside = _drawn_side(overlaid, renderer, overlaid.side) == "inside"
+        inside = _drawn_side(overlaid, renderer) == "inside"
         if prefers_numeric_auto_group and inside:
             preferred_ids.add(str(overlaid.id))
         adds_inside_row = adds_inside_row or (
