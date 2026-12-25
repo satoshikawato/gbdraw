@@ -91,6 +91,7 @@ const parse = (src) => {
       current = element;
     }
   }
+  pushText(i);
   return root;
 };
 
@@ -311,18 +312,25 @@ test('every element named with aria-label or :aria-label keeps each static text 
 // - its aria-labelledby names, by static ids each held by exactly one element, elements none of which is shown apart
 //   from it and of which one shows a static text, or its :aria-labelledby is the `:id` expression of exactly one such
 //   element.
-// A label shows text when it shows a static caption, a value ({{ ... }}) or a component whose template shows one; an
-// element shown only under a lone v-if or a v-show (the window badge of a Record Layout row) is no part of it. A
-// component is read through its template (an x-template of index.html or the `template` of its js/components.js
-// export, found by Vue's rule from tag to name); one whose template the parse cannot find counts as labelable (the
-// safe side of the first rule) and shows only what index.html writes inside it.
+// In a row that a v-for repeats, an id is one element's only when it is an `:id` whose expression reads a variable of
+// one of its loops: a static id, or a constant `:id`, is every row's, and a browser links every row to the first row.
+// A label shows text when it shows a static caption, read as the first test reads one (one text per branch of a v-if
+// chain; an element under a lone v-if or a v-show left out), or a value ({{ ... }}) or a component whose template shows
+// one, outside every element shown under a v-if, v-else-if, v-else or v-show (the window badge of a Record Layout row).
+// So a label whose value or component is shown only in the branches of a v-if / v-else chain (`{{ a }}` under v-if,
+// `{{ b }}` under v-else) is refused although it always shows one: the safe side, and no such label exists. A
+// component is read through the `template` of its js/components.js export, found by Vue's rule from tag to name, which
+// may be an x-template of index.html or a string. A component exported by another module (file-card,
+// circular-measure-input, depth-track-index-input) or built by a render function (i18n-text) is not found: it counts as
+// labelable (the safe side of the first rule) and shows only what index.html writes inside it, which for these is
+// nothing (a label whose only caption is an <i18n-text> is refused; none exists).
 // An area is found by identity: the `data-setting` value of the control's nearest element that carries one, and, for a
 // card that serves both modes, the mode of the nearest element shown under `mode === 'circular'` or `mode === 'linear'`
 // (mode null: every control of that setting). Only controls that index.html writes in the area are checked: a
-// component's template is read for its text, but the controls inside it belong to no area, and a component that passes
-// no name is not a control here (file-uploader's Session select in the Circular inputs card has no caption and is not
-// seen). Nor are a control built by a module or the rows a v-for repeats (the template is read once, which is what is
-// fixed). Coverage grows by one row per area that is fixed; there is no exception list.
+// component's template is read for its text, but the controls inside it are in no row of this table, and a component
+// that passes no name is not a control here (file-uploader's Session select in the Circular inputs card has no caption
+// and is not seen). Nor is a control built by a module. A row that a v-for repeats is read once, from its template.
+// Coverage grows by one row per area that is fixed; there is no exception list.
 const LINKED_AREAS = [
   { setting: 'inputs', mode: 'circular' },
   { setting: 'record-names', mode: 'circular' },
@@ -383,10 +391,31 @@ const shownApart = (node, control) => {
   for (let inner = node; inner && !around.has(inner); inner = inner.parent) if (conditional(inner)) return true;
   return false;
 };
-/** The only element of the page whose attribute is this value, or null when none or several have it. @param {string} name @param {string} value */
+/** The variables an element's v-for loops and those around it declare (`{ seq, idx } in ...` declares seq and idx). @param {HtmlNode} node */
+const loopVariables = (node) => {
+  const names = new Set();
+  for (let outer = node; outer; outer = outer.parent) {
+    const alias = outer.attrs['v-for']?.split(/\s(?:in|of)\s/)[0].replace(/[\w$]+\s*:/g, '').replace(/=[^,})\]]*/g, '');
+    for (const name of alias?.match(/[A-Za-z_$][\w$]*/g) ?? []) names.add(name);
+  }
+  return names;
+};
+/** The names an expression reads, outside the text of its string literals (`row-${cell.key}` reads cell). @param {string} expression */
+const namesRead = (expression) => expression
+  .replace(/`((?:[^`\\]|\\.)*)`/g, (_, body) => ` ${[...body.matchAll(/\$\{([^{}]*)\}/g)].map((part) => part[1]).join(' ')} `)
+  .replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, ' ')
+  .match(/(?<![\w$.])[A-Za-z_$][\w$]*/g) ?? [];
+/**
+ * The only element of the page whose attribute is this value, or null when none or several have it. An element in a
+ * v-for is written once in the template but shown once per row: its id is the only one of the page only when it is an
+ * `:id` whose expression reads a variable of one of its loops; a static id, or a constant `:id`, is every row's.
+ * @param {string} name @param {string} value
+ */
 const onlyElementWith = (name, value) => {
   const found = all.filter((node) => node.attrs[name]?.trim() === value);
-  return found.length === 1 ? found[0] : null;
+  if (found.length !== 1) return null;
+  const loop = loopVariables(found[0]);
+  return loop.size === 0 || (name === ':id' && namesRead(value).some((read) => loop.has(read))) ? found[0] : null;
 };
 /** How a control is linked to its caption, or null. @param {HtmlNode} control @returns {string | null} */
 const linkOf = (control) => {
@@ -408,6 +437,13 @@ const linkOf = (control) => {
     && named.some((node) => node !== null && labelCaptions(node).length > 0)) return 'aria-labelledby';
   return null;
 };
+// A component's template may end in text (<settings-section-title>: an icon, then {{ tm(entry.title) }}).
+test('the parse keeps the text after the last tag, so a template that ends in text shows it', () => {
+  const template = parse('<i class="ph"></i> {{ tm(entry.title) }}');
+  assert.deepEqual(template.children.map((child) => ('text' in child ? child.text : child.tag)), ['i', ' {{ tm(entry.title) }}']);
+  assert.equal(showsText(template), true);
+});
+
 /** @param {LinkedArea} area */
 const areaName = (area) => (area.mode ? `${area.setting} (${area.mode})` : area.setting);
 
