@@ -656,20 +656,21 @@ request alone: whether it is the open drawing or another one, Load leaves its
 input files out with that request, and its row says so and asks you to choose
 its input files again to draw it.
 
-A Session 51 drawing has a name of its own: the command line and the Python API
-refuse a file whose drawings repeat a name or have none. A name counts as none
-when it holds only spaces, including separators you cannot see such as U+0085,
-and two names are the same when they are equal after case folding, so "Straẞe"
-and "Strasse" are one name. The drawing bar's rename refuses such a name too,
-and Save then writes a Session that those read. The web app's Load keeps the
-first drawing's name, gives a later drawing of the same name, or a drawing with
-no name, a free name, and lists each one in the Load dialog, before the other
-rows of that drawing, with the row `Drawing "{label}": another
-drawing of this Session has the same name; it was loaded as "{used}".` or `A
-drawing of this Session has no name; it was loaded as "{used}".` The rows
-quote a drawing's name as the drawing bar shows it, so a drawing with a default
-name such as "Linear 3" is quoted in the language of the interface; the name the
-Session stores does not change. A file whose drawings repeat an ID is refused.
+A Session 51 drawing has a name of its own: the command line and the Python
+API refuse a file whose drawings repeat a name or have none. A name counts as
+none when it is empty or holds only spaces, including separators you cannot
+see such as U+0085, and two names are the same when they are equal after case
+folding, so "Straẞe" and "Strasse" are one name. The drawing bar's rename
+refuses such a name too, and Save then writes a Session that those read. The
+web app's Load keeps the first drawing's name, gives a later drawing of the
+same name, or a drawing with no name, a free name, and lists each one in the
+Load dialog, before the other rows of that drawing, with the row `Drawing
+"{label}": another drawing of this Session has the same name; it was loaded as
+"{used}".` or `A drawing of this Session has no name; it was loaded as
+"{used}".` The rows quote a drawing's name as the drawing bar shows it, so a
+drawing with a default name such as "Linear 3" is quoted in the language of
+the interface; the name the Session stores does not change. A file whose
+drawings repeat an ID is refused.
 
 Load checks each drawing's saved Results as the drawing shows them. A saved
 Result that its drawing cannot show, such as one without the layout data of

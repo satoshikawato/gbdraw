@@ -1048,7 +1048,7 @@ test('Load records the Use custom stack switch of the loaded Circular draft besi
   }
 });
 
-// OV-4564 (D-459 A): Load admits a drawing's saved Results with the checks its display runs on them, so a set the
+// OV-4564: Load admits a drawing's saved Results with the checks its display runs on them, so a set the
 // drawing cannot show is dropped and listed in the Load dialog (A20) instead of failing later: a Result without
 // composition metadata in a drawing Load gives no composition (the display's composition binding refuses it), and a
 // Result that holds a Legend row of one key twice (the display's Legend binding refuses it, so no saved Legend edit
@@ -1180,7 +1180,7 @@ test('OV-4564: each drawing whose saved Results Load leaves out has a row of its
   });
 });
 
-// OV-4772 (review r2 M-A, L-A): the rows of a Session 51 drawing whose saved request Load cannot read name the
+// OV-4772: the rows of a Session 51 drawing whose saved request Load cannot read name the
 // drawing by its name as loaded, one row per drawing, also for two drawings of one mode; a drawing's rename row is
 // listed before every row that uses its new name. Three Linear drawings, the first opened.
 test('OV-4772: each drawing whose saved request Load cannot read has a row of its own that names it', async () => {
@@ -1243,7 +1243,7 @@ test('OV-4772: each drawing whose saved request Load cannot read has a row of it
     'Drawing "Plot": another drawing of this Session has the same name; it was loaded as "Plot copy".',
     other('Plot copy')
   ]);
-  // (v) In a non-English UI a row quotes a drawing's name as the drawing bar shows it (review r2 L-C): a default name
+  // (v) In a non-English UI a row quotes a drawing's name as the drawing bar shows it: a default name
   // ("Linear", "Linear 3") in the UI language, as the request rows and the Results row show.
   const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
   try {

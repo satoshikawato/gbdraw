@@ -21,10 +21,10 @@
 - Fixed: Web app: when Load leaves out a drawing's saved Results and the feature information of that drawing cannot be
   read either, the Load dialog no longer adds the row "Features: ... the SVG preview stays, and the next Generate
   restores it." Before, it said so although no preview stayed; it now lists the left-out Results only.
-- Fixed: Web app: the drawing bar's rename and Load now refuse the same drawing names as the command line and the
-  Python API. A name of only invisible separators (U+001C to U+001F or U+0085) counts as no name, and names that are
-  equal after case folding, such as "Straẞe" (with a capital sharp s) and "Strasse", count as one name. Before, the
-  rename admitted them and Save wrote a Session that the command line and the Python API refuse. Load words a name
+- Fixed: Web app: the drawing bar's rename now refuses, and Load renames, every drawing name that the command line and
+  the Python API refuse. A name of only invisible separators (U+001C to U+001F or U+0085) counts as no name, and names
+  that are equal after case folding, such as "Straẞe" (with a capital sharp s) and "Strasse", count as one name. Before,
+  the rename admitted them and Save wrote a Session that the command line and the Python API refuse. Load words a name
   that counts as none with the no-name row, and its rows quote a drawing's name as the drawing bar shows it.
 - Fixed: Web app: in a language other than English, the Copy to another drawing dialog now names an existing drawing
   as the drawing bar does. A drawing with its default name, such as "Linear", was listed and named in the dialog's

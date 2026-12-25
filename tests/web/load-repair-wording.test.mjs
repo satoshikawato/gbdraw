@@ -72,7 +72,7 @@ test('a drawing left without its request is named, and the row says whether its 
   ]);
 });
 
-// A drawing's rename is listed before every row that uses its new name (OV-4772, review r2 L-A).
+// A drawing's rename is listed before every row that uses its new name (OV-4772).
 test('a drawing rename is listed first', () => {
   assert.deepEqual(items([
     { code: 'session-part-dropped', path: 'drawings[1].results', effect: 'dropped', label: 'Plot copy' },

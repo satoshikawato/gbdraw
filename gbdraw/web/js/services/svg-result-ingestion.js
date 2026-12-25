@@ -240,7 +240,7 @@ const text = (value) => String(value ?? '').trim();
  */
 
 /**
- * The checks a drawing's display runs on a saved Result it shows (OV-4564, D-459 A): Load runs them on each Result
+ * The checks a drawing's display runs on a saved Result it shows (OV-4564): Load runs them on each Result
  * it admits, after the plan's transforms (`runDisplayChecks`), so a set its drawing cannot show is dropped and listed
  * before the dialog (A20) instead of failing once the drawing is opened. The display reads the Result's Legend rows
  * by key (the mutation index's `legends()`, which `reconcileMountedResult` reads) and reads its composition
