@@ -47,7 +47,8 @@ test('Tab and Shift+Tab in Rename Session reach the title field and never leave 
 // The trap on a dialog with every kind of stop: a heading that takes focus but
 // is no stop, a radio group with a checked radio (one stop), a text field, a
 // closed details (its summary is a stop, the button inside it is not drawn), a
-// hidden button, a hidden input and a visibility:hidden button (no stops), the
+// hidden button, a hidden input and a visibility:hidden button (no stops), a
+// box that scrolls with no control in it (a stop, as the browser makes it), the
 // last button, and a radio group with none checked (Tab enters it at its first
 // radio, Shift+Tab at its last). Since OV-4697 the trap moves every Tab, so
 // each of these is visited by the trap, not only the two ends.
@@ -69,6 +70,7 @@ test('the dialog focus trap stops at every drawn control, a radio group once, an
         <button type="button" disabled data-stop="disabled">Disabled</button>
         <button type="button" tabindex="-1" data-stop="out-of-order">Out of order</button>
         <button type="button" style="visibility: hidden" data-stop="invisible">Invisible</button>
+        <div style="overflow-y: auto; height: 2em" data-stop="scroller">Line 1<br>Line 2<br>Line 3<br>Line 4</div>
         <button type="button" data-stop="last">Last</button>
         <input type="radio" name="fixture-end" data-stop="end-a">
         <input type="radio" name="fixture-end" data-stop="end-b">
@@ -86,11 +88,11 @@ test('the dialog focus trap stops at every drawn control, a radio group once, an
     return state.name;
   };
   const forward = [];
-  for (let step = 0; step < 5; step += 1) forward.push(await press('Tab'));
-  expect(forward).toEqual(['field', 'summary', 'last', 'end-a', 'start-b']);
+  for (let step = 0; step < 6; step += 1) forward.push(await press('Tab'));
+  expect(forward).toEqual(['field', 'summary', 'scroller', 'last', 'end-a', 'start-b']);
   const backward = [];
-  for (let step = 0; step < 5; step += 1) backward.push(await press('Shift+Tab'));
-  expect(backward).toEqual(['end-b', 'last', 'summary', 'field', 'start-b']);
+  for (let step = 0; step < 6; step += 1) backward.push(await press('Shift+Tab'));
+  expect(backward).toEqual(['end-b', 'last', 'scroller', 'summary', 'field', 'start-b']);
   // From the heading, which is no stop, Shift+Tab wraps to the last stop and Tab goes to the first.
   await page.locator('[data-stop="heading"]').focus();
   expect(await press('Shift+Tab')).toBe('end-b');
@@ -99,10 +101,14 @@ test('the dialog focus trap stops at every drawn control, a radio group once, an
   // From the dialog panel itself the same.
   await page.locator('[data-trap-fixture] [role="dialog"]').focus();
   expect(await press('Shift+Tab')).toBe('end-b');
-  // With no stop left (a busy dialog disables its controls) Tab keeps focus on the panel.
+  // With no stop left (a busy dialog disables its controls) Tab keeps focus on the panel. As a busy choice dialog
+  // does (ChoiceDialog), the panel takes the focus before the controls are disabled: a focused control that is
+  // disabled loses the focus to the page at the browser's next update, and the Tab would then start outside the trap.
   await page.evaluate(() => {
+    document.querySelector('[data-trap-fixture] [role="dialog"]').focus();
     for (const control of document.querySelectorAll('[data-trap-fixture] input, [data-trap-fixture] button')) control.disabled = true;
     document.querySelector('[data-trap-fixture] details').remove();
+    document.querySelector('[data-trap-fixture] [data-stop="scroller"]').remove();
   });
   await page.keyboard.press('Tab');
   expect(await page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('dialog');

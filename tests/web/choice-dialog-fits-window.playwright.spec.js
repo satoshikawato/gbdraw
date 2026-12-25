@@ -550,37 +550,6 @@ test('a window made shorter brings the focused Cancel back into view when the an
   await expect(dialog).toHaveCount(0);
 });
 
-// Tab visits the dialog's stops in the browser's own order (OV-4697 moved every Tab into the dialog's focus trap): a
-// list that scrolls with no control in it is a stop, as the browser makes it. The open Details of a question list
-// more places than their list shows; Tab goes from the Details to the list, then to Cancel, and Shift+Tab back.
-test('Tab in a question stops at the scrolling list of its open Details, as the browser does', async ({ page }) => {
-  test.setTimeout(180_000);
-  await openApp(page);
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await askInPage(page, {
-    title: 'Load this file?',
-    description: 'Some parts of this file cannot be fully restored.',
-    details: Array.from({ length: 20 }, (_, n) => `Place ${n + 1} in the file`),
-    actions: [{ id: 'answer-1', label: 'Load', tone: 'primary' }]
-  });
-  const dialog = page.locator('[data-choice-prompt] [role="dialog"]');
-  await expect(dialog).toBeVisible();
-  const summary = dialog.locator('[data-choice-prompt-details] summary');
-  const list = dialog.locator('[data-choice-prompt-details] ul');
-  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
-  await summary.click();
-  await expect(summary).toBeFocused();
-  // The premise: the list shows fewer places than it holds, and has no control in it.
-  expect(await list.evaluate((element) => element.scrollHeight > element.clientHeight
-    && !element.querySelector('button, input, select, textarea, a[href], [tabindex]')), 'the list scrolls').toBe(true);
-  for (const [key, focused] of [['Tab', list], ['Tab', cancel], ['Shift+Tab', list], ['Shift+Tab', summary]]) {
-    await page.keyboard.press(key);
-    await expect(focused, key).toBeFocused();
-  }
-  await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
-});
-
 // OV-4695: in a short window, a question whose text is taller than the panel and whose answer row (Cancel and one
 // answer) sticks opens at the top of its text, with its title whole in view: the focused Cancel sits in the stuck row,
 // which is always in view, so focusing it scrolls nothing. OV-4697: Tab and Shift+Tab between the row's buttons, and
