@@ -527,9 +527,12 @@ const initializeRuntime = async ({
     // the one this browser keeps or one a test server serves. An error in a
     // step of its restore is a snapshot failure (pyodideSnapshotStep); any
     // other error is an ordinary init error (OV-1021).
+    // The helper source of this boot, read once: the snapshot's key is made
+    // from the string that the cold boot below runs.
+    const helpers = PYTHON_HELPERS;
     const [{ loadPyodide }, { restore, keepKey }] = await Promise.all([
       import(pyodideModuleUrl),
-      openPyodideSnapshot(pyodideSnapshotSource, runtimeInputsUrl, PYTHON_HELPERS)
+      openPyodideSnapshot(pyodideSnapshotSource, runtimeInputsUrl, helpers)
     ]);
     /** @param {Record<string, unknown>} options */
     const load = (options) => loadPyodide({ indexURL: pyodideIndexUrl, packageBaseUrl: pyodideIndexUrl, ...options });
@@ -559,7 +562,7 @@ const initializeRuntime = async ({
     reportStep(4);
     // A boot that makes a snapshot collects garbage after the helpers, as
     // tools/build_pyodide_snapshot.mjs does, so the snapshot holds none.
-    await pyodide.runPythonAsync(PYTHON_HELPERS + (keepKey ? '\nimport gc\ngc.collect()\n' : ''));
+    await pyodide.runPythonAsync(helpers + (keepKey ? '\nimport gc\ngc.collect()\n' : ''));
     if (keepKey) snapshotToKeep = makeKeptSnapshot(pyodide, keepKey);
     runtime = bootedRuntime(pyodide, 'cold');
     return runtime;
