@@ -581,7 +581,7 @@
     },
     {
       "title": "Build a custom track stack",
-      "body": "Only GC is shown so far, and the default rings leave no room for another one. Open Layout, open Custom Track Slots, and check Use custom stack. Click Replace the current custom stack with the Middle template (the button Middle under Reset to preset): the stack becomes features, ticks, gc_content, and gc_skew. Set the Width of gc_content and gc_skew to 0.1, then click Generate Diagram.",
+      "body": "Only GC is shown so far, and the default rings leave no room for another one. Open Layout, open Custom Track Slots, and check Use custom stack. Click Replace the current custom stack with the Middle template (the button Middle under Reset to preset): the stack becomes features, ticks, gc_content, and gc_skew. Set the Width of gc_content and gc_skew to 0.1 with the unit ×R (a Width left at Auto starts in px), then click Generate Diagram.",
       "table": {
         "columns": [
           "Slot",
@@ -638,9 +638,19 @@
           "script": "() => (window.__GBDRAW_APP__?.adv?.circular_track_slots || []).map((slot) => slot.id).join() === 'features,ticks,gc_content,gc_skew'"
         },
         {
+          "type": "select",
+          "selector": "[aria-label=\"Circular track slot gc_content Width unit\"]",
+          "value": "factor"
+        },
+        {
           "type": "fill",
           "selector": "[role=\"group\"][aria-label=\"Circular track slot gc_content\"] [aria-label$='Width value']",
           "value": "0.1"
+        },
+        {
+          "type": "select",
+          "selector": "[aria-label=\"Circular track slot gc_skew Width unit\"]",
+          "value": "factor"
         },
         {
           "type": "fill",
@@ -804,6 +814,11 @@
           "type": "fill",
           "selector": "[aria-label=\"Circular track slot a_skew_2 Track legend label\"]",
           "value": "AT skew"
+        },
+        {
+          "type": "select",
+          "selector": "[aria-label=\"Circular track slot a_skew_2 Width unit\"]",
+          "value": "factor"
         },
         {
           "type": "fill",
