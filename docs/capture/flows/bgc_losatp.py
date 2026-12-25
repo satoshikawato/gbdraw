@@ -152,19 +152,14 @@ def _set_bgc_inputs(page: Page) -> None:
         BGC_RECORD_PRESENTATION,
         start=1,
     ):
-        record_options = page.get_by_role(
-            "button",
-            name=f"Record options for sequence {index}",
-            exact=True,
-        )
         # The cards are folded after a pick. The tutorial text tells the
         # reader to open each File by clicking its header and to fill its
-        # names, so each card is opened here and left open, as the reader has it.
+        # names there; a one-record File shows both fields on its open card.
+        # Record options are opened only in the File that is reversed.
         card_header = page.locator(
             "details.file-card-fold > summary"
         ).nth(index - 1)
         card_header.click()
-        record_options.click()
         definition_input = page.get_by_label(
             f"Organism / strain for sequence {index}",
             exact=True,
@@ -177,16 +172,20 @@ def _set_bgc_inputs(page: Page) -> None:
         )
         subtitle_input.fill(subtitle)
         expect(subtitle_input).to_have_value(subtitle)
-        reverse_control = page.get_by_label(
-            f"Reverse complement for sequence {index}",
-            exact=True,
-        )
         if reverse:
+            record_options = page.get_by_role(
+                "button",
+                name=f"Record options for sequence {index}",
+                exact=True,
+            )
+            record_options.click()
+            reverse_control = page.get_by_label(
+                f"Reverse complement for sequence {index}",
+                exact=True,
+            )
             reverse_control.check()
             expect(reverse_control).to_be_checked()
-        else:
-            expect(reverse_control).not_to_be_checked()
-        record_options.click()
+            record_options.click()
 
 
 def _set_gallery_quality_presentation(
