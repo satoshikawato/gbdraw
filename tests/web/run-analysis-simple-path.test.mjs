@@ -471,10 +471,12 @@ const wireGeneratedArtifactRuntimeOwner = (runner) => {
   return runner;
 };
 
+// The engine writes its SVG in the SVG namespace; a Result whose root is not an SVG-namespace `<svg>` is refused at
+// admission (`resultSvgRoot`), as a label rerender's commit admits it.
 const result = (name, marker) => ({
   name,
   format: 'svg',
-  content: `<svg data-marker="${marker}"></svg>`
+  content: `<svg xmlns="http://www.w3.org/2000/svg" data-marker="${marker}"></svg>`
 });
 
 const validCatalog = (name) => ({

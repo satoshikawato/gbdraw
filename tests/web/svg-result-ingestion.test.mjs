@@ -65,7 +65,7 @@ globalThis.window = { Vue: {
 const { savedResultEdits } = await import('../../gbdraw/web/js/services/config.js');
 // A saved Result that draws no feature, in no type color: its rule rows are keyed as written.
 // One Result that draws no feature (`SavedDrawnResults`).
-const NONE_DRAWN = Object.freeze({ renderedFeaturesByResult: [[]], palette: {} });
+const NONE_DRAWN = Object.freeze({ renderedFeaturesByResult: [[]], palette: {}, pythonRowsByResult: [new Map()] });
 
 class FakeElement {
   constructor(tagName, attributes = {}, children = []) {
@@ -2159,7 +2159,9 @@ test('Load moves the color-rule rows of a saved Result to the ids of their rules
   const saved = keysAndNames(savedLegendRows(svg));
   const { callerTransforms } = createSavedResultPlan(results, admission, edits).operationsByResult[0];
   // The move of the rows; the renames of the rule rows are their rules' captions (D-106), so no key record follows.
-  assert.deepEqual(edits.foldedRuleRowNames, new Set([COX1, COX2, ND1]), 'each rule row\'s name is its rule\'s caption');
+  assert.deepEqual(edits.foldedRuleRowNames.keys, new Set([COX1, COX2, ND1]), 'each rule row\'s name is its rule\'s caption');
+  assert.deepEqual(Object.fromEntries(Object.entries(edits.foldedRuleRowNames.rekeys).map(([kind, byKey]) => [kind, [...byKey]])),
+    { names: [], hidden: [], colors: [], strokes: [] }, 'no other edit is re-keyed');
   assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [true]);
   assert.deepEqual(ruleRows(), [
     [COX1, 'Complex IV', 'Complex IV (1)'], [COX2, 'Complex IV', 'Complex IV (2)'], [ND1, 'Complex I', 'Complex I']

@@ -18,13 +18,14 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from importlib import resources
 from types import MappingProxyType
-from typing import Iterator, Mapping, NamedTuple, Optional
+from typing import Iterator, Mapping, NamedTuple, Optional, TypeVar
 
 import pandas as pd
 from pandas import DataFrame
 
 from ..core.color import normalize_hex_color
 from ..exceptions import CopiedInputError, InputFileError, ParseError, ValidationError
+from .input_text import feature_type_text
 from .table_text import LEGACY_TABLE_ROWS, read_literal_table, refuse_missing_values
 
 logger = logging.getLogger(__name__)
@@ -558,11 +559,27 @@ def require_palette_name(palette: str) -> str:
     return palette
 
 
+# A table, or no table (None), read as one: ``feature_type_cells_read`` gives back what it is given.
+_Table = TypeVar("_Table", DataFrame, None)
+
+
+def feature_type_cells_read(table: _Table) -> _Table:
+    """A color table or a default colors table with its ``feature_type`` cells read as gbdraw reads a feature type
+    (``feature_type_text``), as the Web trims every cell of a table it reads (``normalizeTsvCell``): a row written
+    `` x `` applies to type ``x``, the type a reader gives such a type (D-111). The table itself when no cell changes."""
+
+    if table is None or "feature_type" not in table.columns:
+        return table
+    cells = table["feature_type"].map(lambda cell: feature_type_text(cell) if isinstance(cell, str) else cell)
+    return table if cells.equals(table["feature_type"]) else table.assign(feature_type=cells)
+
+
 def merge_default_colors(overrides: DataFrame | None, palette: str = "default") -> DataFrame:
     """The packaged ``palette`` with the ``overrides`` rows applied.
 
-    Every row stays, as written; ``resolve_default_colors`` gives every default colors table the colors gbdraw
-    draws, one row per feature type.
+    Every row stays, its feature type read as gbdraw reads one (``feature_type_cells_read``), so an override row
+    written `` CDS `` replaces the palette's ``CDS``; ``resolve_default_colors`` gives every default colors table the
+    colors gbdraw draws, one row per feature type.
     """
 
     # ── 1) The packaged palette
@@ -579,7 +596,7 @@ def merge_default_colors(overrides: DataFrame | None, palette: str = "default") 
 
     # ── 2) Apply user overrides
     if overrides is not None:
-        default_colors = overrides.set_index("feature_type").combine_first(default_colors)
+        default_colors = feature_type_cells_read(overrides).set_index("feature_type").combine_first(default_colors)
 
     # ── 3) Return tidy DataFrame (index reset for downstream code)
     return default_colors.reset_index()
@@ -751,6 +768,7 @@ __all__ = [
     "cairosvg_color_spelling",
     "check_user_color",
     "current_palette_name",
+    "feature_type_cells_read",
     "is_color_table_color",
     "is_user_color",
     "load_default_colors",

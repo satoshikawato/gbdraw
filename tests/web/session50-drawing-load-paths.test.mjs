@@ -442,6 +442,299 @@ test('a CLI Session\'s Legend names of color-rule rows load as the rules\' capti
     [['Y', ruleA], ['Z', ruleB]], 'the popup\'s list names each group by the name its row shows');
 });
 
+// D-106 addendum 4 (2): the Load of a CLI Session whose `-t` table holds `rules` and whose `--legend_rows` table holds
+// `rows` ([key, name, hidden, position]) over probe records of [type, product] features (`records`, one Result each).
+/**
+ * @param {string} prefix @param {[string, string][][]} records @param {string[]} rules @param {string[][]} rows
+ */
+const loadCliRuleRowNames = async (prefix, records, rules, rows) => {
+  const directory = await makeTempDir(prefix);
+  const options = { cwd: process.cwd(), env: { ...process.env, PYTHONPATH: process.cwd() }, stdio: 'pipe', timeout: 600_000 };
+  const gbk = path.join(directory, 'records.gb');
+  execFileSync('python', ['-c', [
+    'import json, sys',
+    'from Bio import SeqIO',
+    'from Bio.Seq import Seq',
+    'from Bio.SeqFeature import FeatureLocation, SeqFeature',
+    'from Bio.SeqRecord import SeqRecord',
+    'def record(at, features):',
+    '    rec = SeqRecord(Seq("ATGC" * 1500), id=f"p{at}", name=f"p{at}", description="probe")',
+    '    rec.annotations.update(molecule_type="DNA", topology="circular")',
+    '    for i, (kind, product) in enumerate(features):',
+    '        rec.features.append(SeqFeature(FeatureLocation(100 + 500 * i, 400 + 500 * i, strand=1), type=kind,',
+    '            qualifiers={"product": [product], "locus_tag": [f"p{at}_{i}"]}))',
+    '    return rec',
+    'SeqIO.write([record(at, each) for at, each in enumerate(json.loads(sys.argv[2]))], sys.argv[1], "genbank")'
+  ].join('\n'), gbk, JSON.stringify(records)], options);
+  const table = path.join(directory, 'rules.tsv');
+  writeFileSync(table, rules.map((rule) => `${rule}\n`).join(''));
+  const rowTable = path.join(directory, 'rows.tsv');
+  writeFileSync(rowTable, ['key\tname\thidden\tposition', ...rows.map(([key, name, hidden = '', position = '']) => `${key}\t${name}\t${hidden}\t${position}`), ''].join('\n'));
+  const saved = path.join(directory, 'cli.gbdraw');
+  execFileSync('python', ['-m', 'gbdraw.cli', 'circular', '--gbk', gbk, '-o', path.join(directory, 'cli'), '-f', 'svg', '-t', table,
+    '--legend_rows', rowTable, '--session_output', saved], options);
+  return readSavedSession(new Blob([readFileSync(saved)]));
+};
+/** @param {DrawingState} drawing */
+const ruleRowNameState = (drawing) => ({
+  rules: drawing.manualSpecificRules.map(({ feat, val, color, cap }) => [feat, val, color, cap].join(' ')),
+  listed: drawing.legendEntries.value.map(({ originalCaption, caption }) => [originalCaption, caption]),
+  deleted: drawing.deletedLegendEntries.value.map(({ originalCaption, caption }) => [originalCaption, caption]),
+  dormant: drawing.dormantLegendEntries.value.map(({ originalCaption, caption }) => [originalCaption, caption]),
+  colors: { ...drawing.legendColorOverrides },
+  leaves: requestLegendEditLeaves(state, drawing)
+});
+const ruleRowOf = (feat, val) => `rule:["${feat}","product","${val}"]`;
+
+// RV10e F3: a name keyed by the name rules write lands, in Python, on the rows of those rules in every Result of a
+// batch and on a rule of that name that draws nothing yet; Load reads it into every rule of that written name, so the
+// next Generate draws it in both Results and the request needs no name.
+test('a CLI Session\'s Legend name keyed by a rule\'s written name becomes the caption of every rule of that name, in every Result', async () => {
+  await load(await loadCliRuleRowNames('gbdraw-written-rule-name-', [[['CDS', 'A'], ['CDS', 'C']], [['CDS', 'B'], ['CDS', 'D']]],
+    ['CDS\tproduct\t^A$\t#ff0000\tX', 'CDS\tproduct\t^B$\t#ff0000\tX', 'CDS\tproduct\t^NONE$\t#ff0000\tX'], [['X', 'Y']]));
+  assert.deepEqual(ruleRowNameState(state.activeDrawing()), {
+    rules: ['CDS ^A$ #ff0000 Y', 'CDS ^B$ #ff0000 Y', 'CDS ^NONE$ #ff0000 Y'],
+    listed: [[ruleRowOf('CDS', '^A$'), ruleRowOf('CDS', '^A$')], ['other proteins', 'other proteins']], deleted: [], dormant: [], colors: {}, leaves: {}
+  });
+});
+
+// RV10e F2: a named `*` rule of the type color value draws one row per type. Its name keyed by one row's id is read
+// into a copy of the rule for that row's type, the type the id names (no match is known at Load); its name keyed by the
+// rule's written name covers every row of the rule and is read into the rule itself.
+test('a CLI Session\'s Legend name of a named `*` rule of the type color value is read by its row\'s type or into the rule', async () => {
+  const records = [[['CDS', 'A'], ['CDS', 'B'], ['tRNA', 'A']]];
+  const star = '*\tproduct\t^A$\tpalette\tX';
+  await load(await loadCliRuleRowNames('gbdraw-star-rule-id-', records, [star], [[`${ruleRowOf('*', '^A$')}@CDS`, 'Y']]));
+  const byId = ruleRowNameState(state.activeDrawing());
+  assert.deepEqual([byId.rules, byId.dormant, byId.leaves], [['CDS ^A$ palette Y', '* ^A$ palette X'], [], {}], 'by its id: the CDS row\'s copy');
+  await load(await loadCliRuleRowNames('gbdraw-star-rule-name-', records, [star], [['X', 'Y']]));
+  const byName = ruleRowNameState(state.activeDrawing());
+  assert.deepEqual([byName.rules, byName.dormant, byName.leaves], [['* ^A$ palette Y'], [], {}], 'by its written name: the rule');
+});
+
+// RV10e F4: a hidden rule row's name is its rule's caption too, so Restore all and the next Generate show it.
+test('a CLI Session\'s Legend name of a hidden color-rule row loads as its rule\'s caption', async () => {
+  const ruleA = ruleRowOf('CDS', '^A$');
+  await load(await loadCliRuleRowNames('gbdraw-hidden-rule-name-', [[['CDS', 'A'], ['CDS', 'B']]], ['CDS\tproduct\t^A$\t#ff0000\tX'],
+    [[ruleA, 'Y', 'true']]));
+  assert.deepEqual(ruleRowNameState(state.activeDrawing()), {
+    rules: ['CDS ^A$ #ff0000 Y'], listed: [['other proteins', 'other proteins']], deleted: [[ruleA, ruleA]], dormant: [],
+    colors: {}, leaves: { 'objects.legends.hidden_rows': [ruleA] }
+  });
+});
+
+// RV10e F7: a dormant entry keyed by a rule row's id, as a Session stores it, is folded into its rule's caption once:
+// no dormant name is left beside the caption to hide a later rename of the rule.
+test('a stored dormant Legend name of a color-rule row loads as its rule\'s caption only', async () => {
+  const ruleA = ruleRowOf('CDS', '^A$');
+  const session = await loadCliRuleRowNames('gbdraw-dormant-rule-name-', [[['CDS', 'A'], ['CDS', 'B']]], ['CDS\tproduct\t^A$\t#ff0000\tX'],
+    [['other proteins', 'Rest']]);
+  const [drawing] = session.drawings;
+  drawing.editorState = { ...drawing.editorState, legend: {
+    entries: [{ caption: 'Rest', originalCaption: 'other proteins', xPos: 0, yPos: 0, featureIds: [] },
+      { caption: 'Y', originalCaption: ruleA, xPos: 0, yPos: 0, featureIds: [], dormant: true }],
+    deletedEntries: [], originalOrder: ['other proteins']
+  } };
+  await load(session);
+  const loaded = ruleRowNameState(state.activeDrawing());
+  assert.deepEqual([loaded.rules, loaded.dormant], [['CDS ^A$ #ff0000 Y'], []], 'the name is the caption, and no dormant name is left');
+});
+
+// OV-4834 (D-106 addendum 6): the fold of a name keyed by a rule's written name changes the rule's caption, so every
+// other edit under that written name (a hidden row, an order, a color) is read, in the same pass, under the rows it
+// landed on at Load: the rule's row id. Before, it stayed under the written name, which no row writes after the fold,
+// so the next Generate showed the hidden row, lost the order or dropped the color.
+test('a CLI Session\'s hidden color-rule row named by its rule\'s written name stays hidden under the rule\'s caption', async () => {
+  const ruleA = ruleRowOf('CDS', '^A$');
+  await load(await loadCliRuleRowNames('gbdraw-hidden-written-rule-name-', [[['CDS', 'A'], ['CDS', 'B']]], ['CDS\tproduct\t^A$\t#ff0000\tX'],
+    [['X', 'Y', 'true']]));
+  assert.deepEqual(ruleRowNameState(state.activeDrawing()), {
+    rules: ['CDS ^A$ #ff0000 Y'], listed: [['other proteins', 'other proteins']], deleted: [[ruleA, ruleA]], dormant: [],
+    colors: {}, leaves: { 'objects.legends.hidden_rows': [ruleA] }
+  });
+});
+
+// D-106 addendum 6: the hidden written name kept its place in Python's order before the row it hides (the inventory a
+// Save writes and Restore places rows by); re-keyed in the same pass, the inventory names the rule's row once and no
+// key that no row or edit holds any more.
+test('a CLI Session\'s hidden color-rule row named by its rule\'s written name leaves no written name in the Legend inventory', async () => {
+  const ruleA = ruleRowOf('CDS', '^A$');
+  await load(await loadCliRuleRowNames('gbdraw-hidden-written-rule-order-', [[['CDS', 'A'], ['CDS', 'B']]], ['CDS\tproduct\t^A$\t#ff0000\tX'],
+    [['X', 'Y', 'true']]));
+  assert.deepEqual([...state.originalLegendOrder.value], [ruleA, 'other proteins'], 'the inventory holds the rule row, not X');
+});
+
+test('a CLI Session\'s order edit of a color-rule row by its rule\'s written name keeps its place under the rule\'s caption', async () => {
+  const ruleA = ruleRowOf('CDS', '^A$');
+  await load(await loadCliRuleRowNames('gbdraw-ordered-written-rule-name-', [[['CDS', 'A'], ['CDS', 'B']]], ['CDS\tproduct\t^A$\t#ff0000\tX'],
+    [['other proteins', '', '', '1'], ['X', 'Y', '', '2']]));
+  assert.deepEqual(ruleRowNameState(state.activeDrawing()), {
+    rules: ['CDS ^A$ #ff0000 Y'], listed: [['other proteins', 'other proteins'], [ruleA, ruleA]], deleted: [], dormant: [],
+    colors: {}, leaves: { 'objects.legends.row_order': ['other proteins', ruleA] }
+  });
+});
+
+test('a stored Legend hide and color edit keyed by a rule\'s written name stay on the rule\'s row when its name folds into the caption', async () => {
+  const ruleA = ruleRowOf('CDS', '^A$');
+  const session = await loadCliRuleRowNames('gbdraw-colored-written-rule-name-', [[['CDS', 'A'], ['CDS', 'B']]], ['CDS\tproduct\t^A$\t#ff0000\tX'],
+    [['other proteins', 'Rest']]);
+  const [drawing] = session.drawings;
+  drawing.editorState = { ...drawing.editorState, legend: {
+    entries: [{ caption: 'Rest', originalCaption: 'other proteins', xPos: 0, yPos: 0, featureIds: [] },
+      { caption: 'Y', originalCaption: 'X', xPos: 0, yPos: 0, featureIds: [], dormant: true }],
+    deletedEntries: [{ caption: 'X', originalCaption: 'X', xPos: 0, yPos: 0, featureIds: [] }], colorOverrides: { X: '#00aa00' },
+    originalOrder: ['X', ruleA, 'other proteins']
+  } };
+  await load(session);
+  const loaded = ruleRowNameState(state.activeDrawing());
+  assert.deepEqual([loaded.rules, loaded.dormant, loaded.deleted, loaded.colors, loaded.leaves['objects.legends.hidden_rows']],
+    [['CDS ^A$ #ff0000 Y'], [], [[ruleA, ruleA]], { [ruleA]: '#00aa00' }, [ruleA]],
+    'the name is the caption, and the hide and the color are the rule row\'s');
+  assert.deepEqual([...state.originalLegendOrder.value], [ruleA, 'other proteins'], 'the inventory names the rule row once, and not X');
+});
+
+// RV10e F5 (D-106 addendum 6): rule A named "CDS" by its row id, and the type row named "Genes" by the type's key, which
+// lands on the "other proteins" row (D-76). The fold makes A's caption "CDS", under which Python would read the type's
+// name as A's; the name is read, in the same pass, under the row it landed on at Load, so the next Generate draws A
+// "CDS" and the other row "Genes", as the CLI did.
+test('a CLI Session\'s rule row named like a type keeps the type row\'s name on the row it landed on', async () => {
+  const ruleA = ruleRowOf('CDS', '^A$');
+  await load(await loadCliRuleRowNames('gbdraw-type-named-rule-', [[['CDS', 'A'], ['CDS', 'B'], ['CDS', 'C'], ['CDS', 'D']]],
+    ['CDS\tproduct\t^A$\t#ff0000\tX'], [[ruleA, 'CDS'], ['CDS', 'Genes']]));
+  assert.deepEqual(ruleRowNameState(state.activeDrawing()), {
+    rules: ['CDS ^A$ #ff0000 CDS'], listed: [[ruleA, ruleA], ['other proteins', 'Genes']], deleted: [], dormant: [],
+    colors: {}, leaves: { 'objects.legends.row_names': [['other proteins', 'Genes']] }
+  });
+});
+
+// D-106 addendum 4 (1): after Load, a rule row's name is its rule's caption, and the figure shows it: Python wrote the
+// row with the rule's old caption (`data-legend-name`), and the live compile names a rule row by its rule's caption
+// where Python wrote another name, so a Legend edit of another row, its Undo and the show of another Result of a batch
+// keep the name (it used to return to Python's written name). Each case: the CLI's rules and `--legend_rows`, the
+// figure's rule rows as [key, name, shown] after Load, after a delete of the "other proteins" row and after its Undo.
+const RULE_ND1 = 'rule:["CDS","product","^NADH dehydrogenase subunit 1$"]';
+const RULE_ND2 = 'rule:["CDS","product","^NADH dehydrogenase subunit 2$"]';
+const ruleRowNamesShown = async (name, rules, rows, { batch = false } = {}) => {
+  const directory = await makeTempDir(`gbdraw-rule-row-shown-${name}-`);
+  const options = { cwd: process.cwd(), env: { ...process.env, PYTHONPATH: process.cwd() }, stdio: 'pipe', timeout: 600_000 };
+  const genbank = readFileSync('tests/test_inputs/HmmtDNA.gbk', 'utf8');
+  const records = path.join(directory, 'records.gbk');
+  writeFileSync(records, batch ? genbank + genbank.replaceAll('NC_012920', 'NC_999999') : genbank);
+  const table = path.join(directory, 'rules.tsv');
+  writeFileSync(table, [...rules, ''].join('\n'));
+  const named = path.join(directory, 'rows.tsv');
+  writeFileSync(named, ['key\tname\thidden\tposition', ...rows, ''].join('\n'));
+  const saved = path.join(directory, 'cli.gbdraw');
+  execFileSync('python', ['-m', 'gbdraw.cli', 'circular', '--gbk', records, '-o', path.join(directory, 'cli'), '-f', 'svg', '-t', table,
+    '--legend_rows', named, '--session_output', saved], options);
+  const { displayedLegendRows, withTreeSerializer } = await import('./helpers/displayed-legend-rows.mjs');
+  await withTreeSerializer(async () => load(await readSavedSession(new Blob([readFileSync(saved)]))));
+  const drawing = state.activeDrawing();
+  const ruleRows = async () => (await displayedLegendRows(state, drawing, { withShown: true })).shown
+    .filter(([key]) => key.startsWith('rule:')).map(([key, shownName, , , , shown]) => [key, shownName, shown]);
+  /** @type {Record<string, unknown>} */
+  const seen = { loaded: await ruleRows() };
+  const [listed, deleted] = [drawing.legendEntries.value, drawing.deletedLegendEntries.value];
+  const other = listed.find(({ originalCaption }) => originalCaption === 'other proteins');
+  drawing.legendEntries.value = listed.filter((entry) => entry !== other);
+  drawing.deletedLegendEntries.value = [...deleted, other];
+  seen.deleted = await ruleRows();
+  drawing.legendEntries.value = listed;
+  drawing.deletedLegendEntries.value = deleted;
+  seen.undone = await ruleRows();
+  if (batch) {
+    state.selectedResultIndex.value = 1;
+    seen.second = await ruleRows();
+    state.selectedResultIndex.value = 0;
+  }
+  return { drawing, seen };
+};
+
+test('a CLI Session\'s Legend name of a color-rule row stays in the figure through another row\'s delete and its Undo (D-106)', async () => {
+  const { drawing, seen } = await ruleRowNamesShown('one', ['CDS\tproduct\t^NADH dehydrogenase subunit 1$\t#ff0000\tX'], [`${RULE_ND1}\tY\t\t`]);
+  assert.deepEqual(drawing.manualSpecificRules.map(({ cap }) => cap), ['Y']);
+  const named = [[RULE_ND1, 'Y', true]];
+  assert.deepEqual(seen, { loaded: named, deleted: named, undone: named });
+});
+
+test('a CLI Session\'s Legend name of one of two rule rows of one name and color draws as its rule\'s caption (D-106)', async () => {
+  const { drawing, seen } = await ruleRowNamesShown('a-only', ['CDS\tproduct\t^NADH dehydrogenase subunit 1$\t#ff0000\tX',
+    'CDS\tproduct\t^NADH dehydrogenase subunit 2$\t#ff0000\tX'], [`${RULE_ND1}\tY\t\t`]);
+  // The name lands on the row of its key alone: Generate draws the two rules' rows apart, "Y" and "X", as shown.
+  assert.deepEqual(drawing.manualSpecificRules.map(({ cap }) => cap), ['Y', 'X']);
+  const named = [[RULE_ND1, 'Y', true], [RULE_ND2, 'X', true]];
+  assert.deepEqual(seen, { loaded: named, deleted: named, undone: named });
+});
+
+test('a CLI Session\'s Legend name of a color-rule row shows on the second Result of a batch (D-106)', async () => {
+  const { seen } = await ruleRowNamesShown('batch', ['CDS\tproduct\t^NADH dehydrogenase subunit 1$\t#ff0000\tX',
+    'CDS\tproduct\t^NADH dehydrogenase subunit 2$\t#00aa00\tW'], ['X\tY\t\t'], { batch: true });
+  assert.equal(state.results.value.length, 2, 'the CLI draws a Result per record');
+  const named = [[RULE_ND1, 'Y', true], [RULE_ND2, 'W', true]];
+  assert.deepEqual(seen, { loaded: named, deleted: named, undone: named, second: named });
+});
+
+// D-106 addendum 5: the commit of a whole-row rename of a drawn rule row (its rule's caption only; the row keeps its
+// key) shows the Legend structure with no row added or retired (rule-actions.js `recaptionsRule`), and the shared
+// compile names the row by the caption at once. That show keeps a row an earlier rule commit showed before Python
+// draws it: such a row is the rules' (`SPECIFIC_COLOR_FILE_OWNER`), and the show removes the editor's rows only.
+test('a rule commit that renames a drawn rule row shows the name at once and keeps a rule row not drawn yet (D-106)', async () => {
+  const directory = await makeTempDir('gbdraw-rule-row-recaption-');
+  const options = { cwd: process.cwd(), env: { ...process.env, PYTHONPATH: process.cwd() }, stdio: 'pipe', timeout: 600_000 };
+  const table = path.join(directory, 'rules.tsv');
+  writeFileSync(table, ['CDS\tproduct\t^NADH dehydrogenase subunit 1$\t#ff0000\tX', ''].join('\n'));
+  const saved = path.join(directory, 'cli.gbdraw');
+  execFileSync('python', ['-m', 'gbdraw.cli', 'circular', '--gbk', 'tests/test_inputs/HmmtDNA.gbk', '-o', path.join(directory, 'cli'),
+    '-f', 'svg', '-t', table, '--session_output', saved], options);
+  const { legendRowsOf, showOnResult, shownResultSvg, withTreeSerializer } = await import('./helpers/displayed-legend-rows.mjs');
+  const { LIVE_EDIT_DOMAINS } = await import('../../gbdraw/web/js/app/candidate-render.js');
+  const { replaceColorRules } = await import('../../gbdraw/web/js/services/drawing/color-rules.js');
+  const { SPECIFIC_COLOR_FILE_OWNER } = await import('../../gbdraw/web/js/services/legend-svg.js');
+  await withTreeSerializer(async () => load(await readSavedSession(new Blob([readFileSync(saved)]))));
+  const drawing = state.activeDrawing();
+  const svg = shownResultSvg(state);
+  // The figure's rule rows by key (the test lays out no Legend): [key, name, shown].
+  const ruleRows = async () => (await legendRowsOf(svg, { withShown: true }))
+    .filter(([key]) => key.startsWith('rule:')).map(([key, name, , , , shown]) => [key, name, shown])
+    .sort(([a], [b]) => a.localeCompare(b));
+  const fills = LIVE_EDIT_DOMAINS.fills;
+  const structure = [...fills, ...LIVE_EDIT_DOMAINS.legendStructure];
+  // An earlier rule commit: a rule for ND2, whose row the commit shows before Python draws it.
+  const [nd1] = drawing.manualSpecificRules;
+  replaceColorRules(drawing.slices.colorRules, [nd1, { feat: 'CDS', qual: 'product', val: '^NADH dehydrogenase subunit 2$', color: '#00aa00', cap: 'W' }], [nd1]);
+  await showOnResult(state, drawing, svg, { domains: structure, ruleRows: { add: [{ caption: RULE_ND2, name: 'W', color: '#00aa00' }], retire: [] } });
+  assert.deepEqual(await ruleRows(), [[RULE_ND1, 'X', true], [RULE_ND2, 'W', true]], 'the commit shows the new rule\'s row');
+  assert.equal([...svg.querySelectorAll('g[data-legend-key]')].find((row) => row.getAttribute('data-legend-key') === RULE_ND2)
+    .getAttribute('data-legend-owner'), SPECIFIC_COLOR_FILE_OWNER, 'the rules own the row until Python draws it');
+  // The rename: ND1's rule takes the caption "Renamed" in place, as the commit writes it.
+  replaceColorRules(drawing.slices.colorRules, [{ ...nd1, cap: 'Renamed' }, drawing.manualSpecificRules[1]], drawing.manualSpecificRules);
+  await showOnResult(state, drawing, svg, { domains: fills });
+  assert.deepEqual(await ruleRows(), [[RULE_ND1, 'X', true], [RULE_ND2, 'W', true]], 'a show of the fills alone keeps Python\'s name');
+  await showOnResult(state, drawing, svg, { domains: structure, ruleRows: { add: [], retire: [] } });
+  assert.deepEqual(await ruleRows(), [[RULE_ND1, 'Renamed', true], [RULE_ND2, 'W', true]],
+    'the commit\'s show names the row by its rule\'s caption and keeps the row not drawn yet');
+  // OV-4871 (D-113): the name is the row's `data-legend-name` and its text, and the row keeps its key, the rule's id, as
+  // Generate draws it; Python's name stays as a record, the export strips it, and a show that names the row as Python
+  // did (the caption back at "X") returns Python's name from the record.
+  const { drawnLegendRowName } = await import('../../gbdraw/web/js/services/legend-svg.js');
+  const { stripResultBaseAttributes } = await import('../../gbdraw/web/js/services/result-paint-bases.js');
+  const { serializeSvgTree } = await import('../../tools/svg-dom.mjs');
+  const nd1Row = () => [...svg.querySelectorAll('g[data-legend-key]')]
+    .find((row) => (row.getAttribute('data-gbdraw-base-data-legend-key') ?? row.getAttribute('data-legend-key')) === RULE_ND1);
+  const nd1Facts = () => [...['data-legend-key', 'data-legend-name', 'data-gbdraw-base-data-legend-key', 'data-gbdraw-base-data-legend-name']
+    .map((name) => nd1Row().getAttribute(name)), drawnLegendRowName(nd1Row())];
+  assert.deepEqual(nd1Facts(), [RULE_ND1, 'Renamed', null, 'X', 'Renamed'], 'the row keeps its key and shows the name');
+  await showOnResult(state, drawing, svg, { domains: structure, ruleRows: { add: [], retire: [] } });
+  assert.deepEqual(nd1Facts(), [RULE_ND1, 'Renamed', null, 'X', 'Renamed'], 'a later show reads Python\'s name from its record');
+  // A copy (the SVG DOM's deep clone of a root is the root itself).
+  const exported = new globalThis.DOMParser().parseFromString(serializeSvgTree(svg), 'image/svg+xml').documentElement;
+  stripResultBaseAttributes(exported);
+  assert.doesNotMatch(serializeSvgTree(exported), /data-gbdraw-base-/, 'the exported figure carries no record');
+  replaceColorRules(drawing.slices.colorRules, [{ ...nd1, cap: 'X' }, drawing.manualSpecificRules[1]], drawing.manualSpecificRules);
+  await showOnResult(state, drawing, svg, { domains: structure, ruleRows: { add: [], retire: [] } });
+  assert.deepEqual(nd1Facts(), [RULE_ND1, 'X', null, null, 'X'], 'Python\'s name returns from its record');
+});
+
 // OV-4560 on a drawing Load does not open: its saved Result set is keyed as the opened drawing's is, over Python's rows
 // of each of its Results read from their SVG. A rule saved as "GC content [#a1a1a1]" in the GC content row's fill is
 // drawn in the block stroke, the GC content row without a line, so the rename saved under the rule row's key stays

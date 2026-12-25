@@ -11,6 +11,7 @@ import { callerSession } from './helpers/session-caller.mjs';
 import { sessionRollbackPort } from './helpers/session-rollback-port.mjs';
 import { evaluatePython, pythonLegacySessionUpgrader, validateWebConfigOverrides } from './helpers/python-evaluator.mjs';
 import { sessionLoadEvent, readSavedSession } from './helpers/session-documents.mjs';
+import { displayedLegendRows, withTreeSerializer } from './helpers/displayed-legend-rows.mjs';
 
 globalThis.window = {
   Vue: {
@@ -417,7 +418,7 @@ test('a Session 33 schema-2 Load shows the CLI record labels and subtitles on th
 // caption rules color the features, the 66 saved per-feature fills are not
 // restored, and the Circular drawing has the rules but no Legend entries.
 test('a Linear Session 30 Load keeps its fills and Legend entries on the drawing that opens', async () => {
-  const loaded = await load(fixture('BGC0000708-BGC0000713.v30'));
+  const loaded = await withTreeSerializer(() => load(fixture('BGC0000708-BGC0000713.v30')));
   assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
   assert.equal(state.featureExtractionPending.value, false);
   const shown = Object.fromEntries(state.drawingList().map((drawing) => [drawing.mode, {
@@ -437,18 +438,25 @@ test('a Linear Session 30 Load keeps its fills and Legend entries on the drawing
   // renderer row joined it: it keeps a record under the caption and adds one
   // under the rule id (D-53). The Legend tab lists only the rows the shown
   // Result draws, so neither record is listed twice (checked in a browser at
-  // Load and after a Generate, D-56).
+  // Load and after a Generate, D-56). The name a rule row had is its rule's
+  // caption, its one carrier (D-106): the rules keep their captions and the
+  // record under the rule id is named by its key.
   const ruleId = (qual, val) => `rule:${JSON.stringify(['CDS', qual, val])}`;
   assert.deepEqual(shown, {
     linear: {
       active: true, fills: {}, rules,
       legend: [
-        ...rules.flatMap(([caption, , qual, val]) => [[caption, caption, undefined], [ruleId(qual, val), caption, undefined]]),
+        ...rules.flatMap(([caption, , qual, val]) => [[caption, caption, undefined], [ruleId(qual, val), ruleId(qual, val), undefined]]),
         ['other proteins', 'other proteins', undefined]
       ]
     },
     circular: { active: false, fills: {}, rules, legend: [] }
   });
+  // The figure shown after Load is the one the Session saved: the live preview of the drawing's edits over it changes
+  // no row's name, fill or stroke.
+  const drawn = await displayedLegendRows(state, state.activeDrawing());
+  assert.ok(drawn.stored.length > 0, 'the shown Result draws a Legend');
+  assert.deepEqual(drawn.shown, drawn.stored);
   const { displayedLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
   const colors = displayedLegendRowColors(state, state.activeDrawing(), []);
   assert.deepEqual(state.activeDrawing().legendEntries.value.map((entry) => [entry.originalCaption, colors.listed(entry)]),

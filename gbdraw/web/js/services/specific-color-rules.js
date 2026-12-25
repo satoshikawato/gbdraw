@@ -74,6 +74,17 @@ export const ruleSelectorRowId = (rule) => {
 // where only the key is known: a Result's row without the rules that drew it (D-106).
 /** @param {PythonLegendKey} key @returns {boolean} */
 export const isRuleRowKey = (key) => key.startsWith(RULE_ROW_ID_PREFIX);
+// The rules whose rows Python writes with the name `name` (a Legend edit's key read as a rule's written name,
+// `landedLegendRowKeys`): every row of each such rule, in every Result, and of a rule that draws none yet (D-106).
+/**
+ * @template {Partial<SpecificColorRule>} R
+ * @param {readonly R[]} rules @param {string} name
+ * @returns {R[]}
+ */
+export const rulesWrittenAs = (rules, name) => rules.filter((rule) => {
+  const { cap } = normalizeSpecificRule(rule);
+  return Boolean(cap) && writtenCaption(cap) === name;
+});
 
 // THE id of the Legend row a rule draws for features of `type` (Python's `rule_row_id`,
 // gbdraw/legend/table.py): `rule:` and the JSON of its selector (feature type, qualifier, pattern), and
@@ -1308,8 +1319,8 @@ export const legendRowRules = (key, context) => (normalizeText(key) ? [...rulesO
 // (`feat` that type, then `patch`) goes just before it. Python and the Web take the first matching rule, so the copy
 // draws that type's row and the other types' rows and features keep the rule. Such a rule that colors no feature of
 // those rows (a copy before it took them) stays as written. Any other rule of `rows` takes `patch`. The types come
-// from the Legend state the build reads (`legendRows`): the features the rule takes (`drawnRuleMatches`) and their
-// rows' keys, never a caption or a fill.
+// from the Legend state the build reads (`legendRows`): the features the rule takes (`drawnRuleMatches`), or while
+// a match is not known the types the rows' keys name, and their rows' keys, never a caption or a fill.
 /**
  * @param {readonly SpecificColorRule[]} current
  * @param {readonly Partial<SpecificColorRule>[]} rows
@@ -1327,11 +1338,12 @@ export const reviseLegendRowRules = (current, rows, keys, legendRows, patch, rev
     if (!editedTypes) {
       const context = legendRows();
       const fills = ruleFillsOf(context);
-      const { takenBy } = drawnRuleMatches(context);
+      const { known, takenBy } = drawnRuleMatches(context);
       const edited = new Set(keys.map(normalizeText));
       editedTypes = (each) => {
         const colored = new Set((takenBy.get(each) ?? []).map((feature) => normalizeText(feature.type)));
-        return typedRowFills(each, fills).filter(({ type, row }) => colored.has(type) && edited.has(ruleRowId(row))).map(({ type }) => type);
+        // While a match is not known (a Load, before any is evaluated), the type a row's id names is the edit's.
+        return typedRowFills(each, fills).filter(({ type, row }) => (!known || colored.has(type)) && edited.has(ruleRowId(row))).map(({ type }) => type);
       };
     }
     return editedTypes(rule);

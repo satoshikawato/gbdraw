@@ -19,7 +19,7 @@ import { featureRowTargets } from '../services/feature-catalog.js';
 import { overrideKeyTargets } from '../services/feature-identity.js';
 import { labelSourceTextsByResult, recordLabelSourceTexts } from '../services/preview-affordances.js';
 import { ruleMatcher } from '../services/rule-matchers.js';
-import { drawnFeatureRowKeys, drawnRuleMatches, featureColorEditColor, inRuleGroup, isTrackLegendKey, landedLegendRowKeys, legendRowEditKeys, legendRowType, resultLegendRowContexts, resultsRuleRows, ruleLegendCaptions, ruleRowFills, writtenLegendCaption } from '../services/specific-color-rules.js';
+import { drawnFeatureRowKeys, drawnRuleMatches, featureColorEditColor, inRuleGroup, isTrackLegendKey, landedLegendRowKeys, legendRowEditKeys, legendRowType, resultLegendRowContexts, captionedRuleRows, ruleLegendCaptions, ruleRowFills, writtenLegendCaption } from '../services/specific-color-rules.js';
 import { trackLegendRows, trackRowColor } from '../services/track-legend-rows.js';
 import { recordStructuralMetric } from '../services/runtime-test-hooks.js';
 import { displayedLegendRowContext, resolveFeatureDrawn } from '../services/feature-visibility.js';
@@ -161,7 +161,9 @@ const normalizeStrokeWidth = (value) => {
  * @typedef {{ renderedId: string, value: string }} LabelTextOperation
  * @typedef {{ renderedId: string, mode: 'on' | 'off' }} LabelVisibilityOperation
  * @typedef {{ caption: PythonLegendKey, color: string, allowMissing: boolean }} LegendFillOperation
- * @typedef {{ from: string, to: string, allowMissing: boolean }} LegendRenameOperation
+ * @typedef {{ from: string, to: string, allowMissing: boolean, keepsKey?: boolean }} LegendRenameOperation
+ *   `keepsKey`: the row keeps its key and shows `to` as its name (`data-legend-name`), as Generate draws a rule row
+ *   under its rule's id named by the rule's caption (D-106); else the row shows `to` as its key.
  * @typedef {{ caption: string, allowMissing: boolean, retire?: boolean }} LegendDeleteOperation
  * @typedef {{ caption: string, name?: string, color: string, xPos: number | null, yPos: number | null, ifAbsent?: boolean, before?: string }} LegendAddOperation
  *   `caption`: the row's key. `name`: its name where that is not the key (a rule's row: the rule's caption).
@@ -684,7 +686,7 @@ const compiledRuleRowContexts = (rules, originalCaptions, livePreview, catalogAd
   });
 };
 
-// The keys of the rule rows the Results draw (`resultsRuleRows`), and the
+// The keys of the rule rows the Results draw (`captionedRuleRows`), and the
 // keys v0.14.5 gave such rows, the rules' captions, where the rules now draw
 // their rows under their ids. Load keeps a Session 46-50 rule row's records
 // under the caption as well as under each rule's id (D-53), so each rule row
@@ -693,15 +695,58 @@ const compiledRuleRowContexts = (rules, originalCaptions, livePreview, catalogAd
 // plan only where a Result draws features in it (a type's own or "other" row,
 // a row a color edit names), and is dormant elsewhere (D-60, D-61). It never
 // reaches the rule rows: an edit belongs to its row, not to the row's name.
+// A rule row's name has one carrier, its rule's caption (a whole-row rename
+// and Load write it there, D-106): `unwrittenCaptions` gives, for a Result, the
+// rule rows Python wrote with another name (`data-legend-name`, un-numbered),
+// which a Result shows by their rule's caption until a Generate draws it. A
+// compile without Python's rows (Generate's) gives none.
 /**
  * @param {readonly LegendRowContext[]} contexts One per Result.
- * @returns {{ ruleRowKeys: Set<string>, legacyRuleCaption: (key: string) => boolean }}
+ * @returns {{ ruleRowKeys: Set<string>, legacyRuleCaption: (key: string) => boolean,
+ *   unwrittenCaptions: (resultIndex: number) => { key: PythonLegendKey, name: string }[] }}
  */
 const ruleRowKeysOf = (contexts) => {
-  const rows = resultsRuleRows([...new Set(contexts)]);
+  const rowsOf = new Map([...new Set(contexts)].map((context) => [context, captionedRuleRows(context)]));
+  const rows = [...rowsOf.values()].flat();
   const ruleRowKeys = new Set(rows.map(({ key }) => /** @type {string} */ (key)));
   const captions = new Set(rows.map(({ name }) => name).filter((name) => !ruleRowKeys.has(name) && !isTrackLegendKey(name)));
-  return { ruleRowKeys, legacyRuleCaption: (key) => captions.has(key) };
+  /** @param {number} resultIndex */
+  const unwrittenCaptions = (resultIndex) => {
+    const context = contexts[resultIndex];
+    return (rowsOf.get(context) ?? []).filter(({ key, name }) => {
+      const written = context.pythonRows.get(key)?.name;
+      return typeof written === 'string' && written !== name;
+    });
+  };
+  return { ruleRowKeys, legacyRuleCaption: (key) => captions.has(key), unwrittenCaptions };
+};
+
+// The renames each Result's Legend takes: those the draft sends (`nameEdits`), a listed row's, then the dormant ones,
+// which a Result may not draw; then each rule row with no listed rename of its own shows its rule's caption where
+// Python wrote another name (`unwrittenCaptions`, D-106); Python's numbering of rows of one name stays
+// (`nameLegendRows`).
+/**
+ * @param {MutableOperations[]} operationsByResult
+ * @param {readonly NormalizedLegendEntry[]} nameEdits
+ * @param {{ mayBeMissing: (entry: NormalizedLegendEntry) => boolean, legacyRuleCaption: (key: string) => boolean,
+ *   featureRowsIn: (resultIndex: number) => ResultFeatureRows,
+ *   unwrittenCaptions: (resultIndex: number) => { key: PythonLegendKey, name: string }[] }} reads
+ */
+const addLegendRenames = (operationsByResult, nameEdits, { mayBeMissing, legacyRuleCaption, featureRowsIn, unwrittenCaptions }) => {
+  nameEdits.forEach((entry) => {
+    const from = entry.originalCaption;
+    const allowMissing = mayBeMissing(entry);
+    const legacy = legacyRuleCaption(from);
+    operationsByResult.forEach((operations, resultIndex) => operations.legendRenames.push({
+      from,
+      to: entry.caption,
+      allowMissing: allowMissing || (legacy && featureRowsIn(resultIndex).draws(/** @type {PythonLegendKey} */ (from)) !== true)
+    }));
+  });
+  const listed = new Set(nameEdits.map((entry) => entry.originalCaption));
+  operationsByResult.forEach((operations, resultIndex) => unwrittenCaptions(resultIndex)
+    .filter(({ key }) => !listed.has(key))
+    .forEach(({ key, name }) => operations.legendRenames.push({ from: key, to: name, allowMissing: true, keepsKey: true })));
 };
 
 // The Legend row each feature color edit puts its rendered features in
@@ -912,7 +957,7 @@ const compilePlanBundle = ({
   // A listed row is a rule's row by its key, never by the rule's name: a
   // caption written in several colors is the key of none of its rows
   // (OV-643). A rule draws a row in each fill it draws (OV-3803).
-  const { ruleRowKeys, legacyRuleCaption } = ruleRowKeysOf(ruleRowContexts);
+  const { ruleRowKeys, legacyRuleCaption, unwrittenCaptions } = ruleRowKeysOf(ruleRowContexts);
 
   runStage('legend', () => {
     /** @param {NormalizedLegendEntry} entry */
@@ -935,18 +980,12 @@ const compilePlanBundle = ({
       });
     }
 
-    // The renames the draft sends (`nameEdits`): a listed row's, then the dormant ones, which a Result may not draw.
+    // A rename of a dormant row, or of a row a rule that replaced the source row or an unrequested depth track
+    // leaves out, may find nothing to rename.
     const dormantNames = new Set(dormantEntries);
-    legendRows.nameEdits.forEach((entry) => {
-      // A rule that replaced the source row leaves nothing to rename.
-      const from = entry.originalCaption;
-      const allowMissing = dormantNames.has(entry) || sourceReplaced || unrequestedDepth.has(from);
-      const legacy = legacyRuleCaption(from);
-      operationsByResult.forEach((operations, resultIndex) => operations.legendRenames.push({
-        from,
-        to: entry.caption,
-        allowMissing: allowMissing || (legacy && featureRowsIn(resultIndex).draws(/** @type {PythonLegendKey} */ (from)) !== true)
-      }));
+    addLegendRenames(operationsByResult, legendRows.nameEdits, {
+      mayBeMissing: (entry) => dormantNames.has(entry) || sourceReplaced || unrequestedDepth.has(entry.originalCaption),
+      legacyRuleCaption, featureRowsIn, unwrittenCaptions
     });
     currentEntries.forEach((entry) => {
       if (

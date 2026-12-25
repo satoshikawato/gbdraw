@@ -440,6 +440,24 @@ export const setLegendStroke = (slice, key, stroke) => {
 };
 
 /**
+ * The Legend color and stroke edits of some rows, by key (`keys`), each as the copy `colorOverrides` and
+ * `strokeOverrides` hold under that key, none where they hold none.
+ * @typedef {{ keys: readonly PythonLegendKey[], colorOverrides: Readonly<Record<string, string>>,
+ *   strokeOverrides: Readonly<Record<string, Readonly<StrokeOverride>>> }} LegendRowEdits
+ */
+
+/**
+ * Gives each row of `edits.keys` the color and stroke edits `edits` holds for it, and removes those it holds none
+ * of: the rows a join writes take the records of the row they join, read before the commit moved any (D-110).
+ * @param {PaintSlice} slice
+ * @param {LegendRowEdits} edits
+ */
+export const replaceLegendRowEdits = (slice, { keys, colorOverrides, strokeOverrides }) => keys.forEach((key) => {
+  setLegendColor(slice, key, colorOverrides[key] ?? null);
+  setLegendStroke(slice, key, strokeOverrides[key] ?? null);
+});
+
+/**
  * A feature's color edit, by its feature key; null removes it.
  * @param {PaintSlice} slice
  * @param {string} key

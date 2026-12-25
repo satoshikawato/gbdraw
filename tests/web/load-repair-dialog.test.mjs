@@ -16,6 +16,7 @@ import { drawingViewAt, savedDrawingView, savedModesView, withSavedDrawingView }
 import { callerSession } from './helpers/session-caller.mjs';
 import { sessionRollbackPort } from './helpers/session-rollback-port.mjs';
 import { sessionLoadEvent, readSavedSession } from './helpers/session-documents.mjs';
+import { displayedLegendRows, withTreeSerializer } from './helpers/displayed-legend-rows.mjs';
 import { templateBinding } from './helpers/template-binding.mjs';
 import { makeTempDirSync } from './helpers/temp-dir.cjs';
 
@@ -598,11 +599,40 @@ test('a Legend edit the rule row re-key cannot move is listed (B39)', async () =
 // `Complex IV [#1f77b4]`) is two rows; the move to the rules' ids names both
 // `Complex IV`, and the Session 46 entry check, which keeps one entry per
 // caption, keeps an entry the move placed by its row id: both stay, no row.
+// The name is the rules' caption, its one carrier (D-106): each entry is named
+// by its row id, and the figure shown after Load draws both rows, each in its
+// own rule's fill and stroke, as the Session saved it.
 test('a Session 46 caption of two fills keeps both Legend entries after the rule row move, with no row (OV-4381)', async () => {
-  const { loaded } = await loadAnswering(fixture('rule-captions-with-color-id.v46.gbdraw-session.json.gz'));
+  const { loaded } = await withTreeSerializer(() => loadAnswering(fixture('rule-captions-with-color-id.v46.gbdraw-session.json.gz')));
   assert.deepEqual(codes(loaded).filter((code) => code === 'legend-entry-duplicate'), []);
-  assert.deepEqual(modeDrawing(state, 'circular').legendEntries.value.filter(({ caption }) => caption === 'Complex IV')
-    .map(({ originalCaption }) => originalCaption), ['rule:["CDS","gene","^COX1$"]', 'rule:["CDS","gene","^COX2$"]']);
+  const drawing = modeDrawing(state, 'circular');
+  const [cox1, cox2] = ['rule:["CDS","gene","^COX1$"]', 'rule:["CDS","gene","^COX2$"]'];
+  assert.deepEqual(drawing.manualSpecificRules.filter(({ cap }) => cap === 'Complex IV').map(({ val, color }) => [val, color]),
+    [['^COX1$', '#ffe700'], ['^COX2$', '#1f77b4']], 'both rules keep the caption');
+  assert.deepEqual(drawing.legendEntries.value.filter(({ originalCaption }) => originalCaption === cox1 || originalCaption === cox2)
+    .map(({ originalCaption, caption }) => [originalCaption, caption]), [[cox1, cox1], [cox2, cox2]], 'one entry per rule row');
+  const drawn = await displayedLegendRows(state, drawing);
+  assert.deepEqual(drawn.shown.filter(([key]) => key === cox1 || key === cox2),
+    [[cox1, 'Complex IV (1)', '#ffe700', '#d62728', '2'], [cox2, 'Complex IV (2)', '#1f77b4', 'gray', '2.0']]);
+  assert.deepEqual(drawn.shown, drawn.stored, 'the live preview keeps the figure the Session saved');
+});
+
+// D-106 addendum 4 (1): a Session 46 rename of a rule row loads as its rule's caption, the name's one carrier, and the
+// figure shown after Load draws it, though the saved Result was written with the rule's old caption: the live compile
+// names a rule row by its rule's caption where Python wrote another name, until a Generate draws the caption. The other
+// rows keep the names Python drew, the two rows of "Complex IV" their numbering.
+test('a Session 46 rename of a rule row is drawn after Load as its rule\'s caption (D-106)', async () => {
+  const session = fixture('rule-captions-with-color-id.v46.gbdraw-session.json.gz');
+  session.modes.circular.editorState.legend.entries.find(({ originalCaption }) => originalCaption === 'Complex I').caption = 'Respiratory chain I';
+  const { loaded } = await withTreeSerializer(() => loadAnswering(session));
+  assert.deepEqual(codes(loaded), []);
+  const drawing = modeDrawing(state, 'circular');
+  assert.deepEqual(drawing.manualSpecificRules.map(({ val, cap }) => [val, cap]),
+    [['^COX1$', 'Complex IV'], ['^COX2$', 'Complex IV'], ['^ND1$', 'Respiratory chain I']], 'the rename is the rule\'s caption');
+  const nd1 = 'rule:["CDS","gene","^ND1$"]';
+  const drawn = await displayedLegendRows(state, drawing);
+  assert.deepEqual(drawn.stored.find(([key]) => key === nd1)?.[1], 'Complex I', 'the saved Result was written with the old caption');
+  assert.deepEqual(drawn.shown, drawn.stored.map((row) => (row[0] === nd1 ? [row[0], 'Respiratory chain I', ...row.slice(2)] : row)));
 });
 
 // OV-4560: a rule saved as "GC content [#a1a1a1]", named like a track row in that row's fill. Python drew the rule's

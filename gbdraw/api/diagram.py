@@ -189,6 +189,7 @@ from gbdraw.io.colors import (
     check_user_color,
     is_color_table_color,
     browser_color_spelling,
+    feature_type_cells_read,
     merge_default_colors,
     named_color_hex,
     read_default_color_overrides,
@@ -1879,7 +1880,8 @@ def resolve_default_colors(
     """Return the default-color table and its map.
 
     A given table, otherwise the packaged palette with the override rows
-    applied, with one row per feature type: a repeated feature type takes its
+    applied, its feature types read as gbdraw reads a feature type
+    (``feature_type_cells_read``), with one row per feature type: a repeated feature type takes its
     last row in every mode, as the Web import keeps it (``resolve_feature_inputs``
     checks every row before). The ``default_colors`` render stage owns this, so
     the table's key names the overrides, the palette and ``load_comparison``.
@@ -1887,7 +1889,7 @@ def resolve_default_colors(
 
     if default_colors is None:
         default_colors = merge_default_colors(overrides, palette=palette or "default")
-    default_colors = default_colors.drop_duplicates("feature_type", keep="last")
+    default_colors = feature_type_cells_read(default_colors).drop_duplicates("feature_type", keep="last")
     default_colors = default_colors.assign(
         color=default_colors["color"].map(lambda color: _drawn_default_color(color, load_comparison=load_comparison))
     )
@@ -1935,6 +1937,8 @@ def resolve_feature_inputs(
         load_comparison_colors,
     )
     _check_color_table_colors(color_table)
+    # The one read of the rules' feature types for every reader of the table (the drawn colors, the Legend rows).
+    color_table = feature_type_cells_read(color_table)
     specific_color_rules = render_stage("color_rules", build_specific_color_rules, color_table)
     return ResolvedFeatureInputs(
         color_table=color_table,
