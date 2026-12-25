@@ -76,6 +76,15 @@ test('a blank name whose new drawing\'s name is taken gets the free name of a co
   assert.deepEqual(drawingsOf(withNames(' ', 'Linear')).map(({ name }) => name), ['Linear copy', 'Linear']);
 });
 
+test('a name of a character Python strips and JavaScript\'s trim keeps is blank too (OV-4771)', async () => {
+  // U+001C is white space for Python's `str.strip` (bidirectional class B), not for JavaScript's `trim`.
+  const document = withNames('Plot', '\x1c', 'Other');
+  const drawings = drawingsOf(document);
+  assert.deepEqual(drawings, [{ id: 'linear', name: 'Plot' }, { id: 'linear-2', name: 'Linear 2' }, { id: 'linear-3', name: 'Other' }]);
+  assert.deepEqual(rowsOf(document).map(({ path, used }) => ({ path, used })), [{ path: 'drawings[1].name', used: 'Linear 2' }]);
+  assert.equal(await pythonProblem(drawings), null);
+});
+
 test('drawings of distinct names load with no row (OV-4758)', () => {
   assert.deepEqual(rowsOf(withNames('Plot', 'Other')), []);
 });

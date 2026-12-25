@@ -158,23 +158,57 @@ export const distinctDrawingNames = (drawings) => {
     // names that keep, so a later drawing keeps a name of its own.
     const taken = names.reduce((kept, other, at) => (
       at === index || drawingNamesProblem([...kept, other]) ? kept : [...kept, other]), /** @type {string[]} */ ([]));
-    const base = name.trim() === '' ? defaultDrawingName(mode, id) : name;
+    const base = isBlankDrawingName(name) ? defaultDrawingName(mode, id) : name;
     names[index] = drawingNamesProblem([...taken, base]) ? copyDrawingName(base, taken) : base;
   });
   return names;
 };
 
 /**
+ * Whether `name` is blank for a drawing (OV-4771): it holds only characters
+ * that JavaScript's `trim` or Python's `str.strip` removes. JavaScript's set
+ * (`\s`: white space, line terminators, U+FEFF) misses U+001C-U+001F and
+ * U+0085, which Python's (category Zs and bidirectional classes WS, B and S)
+ * holds; the class is the union, so a name Python finds blank is blank here.
+ * @param {string} name
+ * @returns {boolean}
+ */
+export const isBlankDrawingName = (name) => /^[\s\x1c-\x1f\x85]*$/u.test(name);
+
+/**
+ * A name's case fold for `drawingNamesProblem` (OV-4771): each code point
+ * upper- then lower-cased by itself, repeated until nothing changes. By code
+ * point, so no context (final sigma) changes it and two names that Python's
+ * `str.casefold` makes equal code point by code point fold equal here; to a
+ * fixed point, as U+1E9E folds to "ß" first and "ß" to "ss", as in Python.
+ * @param {string} name
+ * @returns {string}
+ */
+const foldDrawingName = (name) => {
+  const folded = Array.from(name, (character) => character.toUpperCase().toLowerCase()).join('');
+  return folded === name ? name : foldDrawingName(folded);
+};
+
+/**
  * Why `names` cannot name the drawings of a project, if they cannot: a blank
- * name, or two names that differ only in case. Python's
- * `gbdraw.session_drawings._identity_problem` takes the same rule (case
- * folding as `str.casefold`); both read the `names.identities` vectors of
- * `tests/fixtures/sessions/drawings-vectors.json`.
+ * name (`isBlankDrawingName`), or two names that differ only in case
+ * (`foldDrawingName`). Python owns the rule
+ * (`gbdraw.session_drawings._identity_problem`, which Load of a Session in
+ * Python and the command line applies); this twin refuses every list of names
+ * Python refuses and a few more (for example a name of U+FEFF only is blank
+ * here, not in Python), so the drawing bar's rename and Load rename at most
+ * more names than Python would, and a Save is one Python reads. Both read the
+ * `names.identities` vectors of `tests/fixtures/sessions/drawings-vectors.json`
+ * (with U+001C, U+0085 and U+1E9E); the U+FEFF case, which Python admits, is
+ * pinned in `tests/web/drawing-ids.test.mjs` alone. A later Unicode version
+ * keeps the superset for new space separators (Zs is in `\s`) and new case
+ * pairs; a new character of class WS, B or S outside Zs, or one whose case
+ * fold is not its case mapping, would need adding here.
  * @param {readonly string[]} names
  * @returns {'BLANK_NAME' | 'REPEATED_NAME' | null}
  */
 export const drawingNamesProblem = (names) => {
-  if (names.some((name) => name.trim() === '')) return 'BLANK_NAME';
-  const folded = names.map((name) => name.toUpperCase().toLowerCase());
+  if (names.some(isBlankDrawingName)) return 'BLANK_NAME';
+  const folded = names.map(foldDrawingName);
   return new Set(folded).size === folded.length ? null : 'REPEATED_NAME';
 };
