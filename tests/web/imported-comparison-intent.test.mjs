@@ -5,6 +5,7 @@ import {
   IMPORTED_COMPARISON_DISPOSITIONS,
   classifyImportedComparisonIntent,
   comparisonFollowsCurrentControls,
+  generateTakesCurrentCards,
   createImportedComparisonIntentState,
   followCommittedComparison,
   importedComparisonExecution,
@@ -317,6 +318,8 @@ assert.equal(importedComparisonExecution({ intent: decisionState, draftResolutio
 assert.equal(comparisonFollowsCurrentControls(decisionState), true);
 assert.equal(comparisonFollowsCurrentControls(createImportedComparisonIntentState()), true);
 assert.equal(comparisonFollowsCurrentControls(inheritedState), false);
+assert.equal(generateTakesCurrentCards(decisionState), true);
+assert.equal(generateTakesCurrentCards(inheritedState), false);
 
 restoreImportedComparisonIntent(decisionState, decision);
 assert.deepEqual(resolveImportedComparisonAction({
@@ -329,8 +332,11 @@ assert.deepEqual(importedComparisonExecution({
   draftResolution: { valid: false, hasComparisonIntent: false }
 }), { ok: true, mode: 'clear' });
 assert.equal(comparisonFollowsCurrentControls(decisionState), false);
+// OV-4713: Clear keeps no saved comparison, so Generate takes the current cards as Replace does.
+assert.equal(generateTakesCurrentCards(decisionState), true);
 restoreImportedComparisonIntent(decisionState, decision);
 assert.equal(comparisonFollowsCurrentControls(decisionState), false);
+assert.equal(generateTakesCurrentCards(decisionState), false);
 
 const committed = {
   renderRequest: request([{
