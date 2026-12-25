@@ -211,6 +211,20 @@ test('a hidden track\'s row leaves the list, and a renamed one waits as after a 
   assert.equal(port.projections(), 1);
 });
 
+// OV-4616: a row whose caption the Legend reads as blank (`writtenLegendCaption`) is no rename: its hidden row waits
+// with nothing, as after a Generate.
+test('a hidden track\'s row whose caption reads as blank leaves no waiting rename', () => {
+  for (const blank of ['\u0001', '\u200b']) {
+    const port = trackPort({
+      entries: [{ caption: 'CDS', originalCaption: 'CDS' }, { caption: blank, originalCaption: 'depth' }, { caption: 'GC content', originalCaption: 'GC content' }],
+      hidden: false
+    });
+    port.run(() => { port.state.hidden = true; });
+    assert.deepEqual(port.captions(), ['CDS', 'GC content']);
+    assert.deepEqual(port.dormantLegendEntries.value, [], `${JSON.stringify(blank)} is no rename`);
+  }
+});
+
 test('a track shown again returns its renamed row and leaves no dormant copy (review H1)', () => {
   const port = trackPort({
     entries: [

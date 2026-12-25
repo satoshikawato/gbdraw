@@ -3,12 +3,21 @@ import { defaultDepthSeriesLabel, depthSlotTrackIndex } from '../../services/dep
 import {
   legendEntryKey, paintOf, replaceDormantLegendRows, retireLegendPaint
 } from '../../services/drawing/paint.js';
+import { writtenLegendCaption } from '../../services/specific-color-rules.js';
 /** @import { PaintSlice } from '../../services/drawing/paint.js' */
 
 /** @param {unknown} value */
 const text = (value) => String(value ?? '').trim();
 
 /** @typedef {{ caption?: unknown, originalCaption?: unknown }} KeyedLegendRow A Legend list row: its name and its key. */
+
+// Whether a Legend list row is renamed: its caption, read as the Legend reads a caption (`writtenLegendCaption`), is
+// not blank and is not its key, as a Generate keeps a hidden row's rename (OV-4616).
+/** @param {KeyedLegendRow} entry */
+const isRenamed = (entry) => {
+  const caption = writtenLegendCaption(entry.caption);
+  return Boolean(caption) && caption !== legendEntryKey(entry);
+};
 
 /**
  * The Legend captions that a draft's track data names: the legend labels of
@@ -100,8 +109,7 @@ export const buildLegendStyleRetirement = ({ drawing, namedCaptions,
     // A renamed row of a track the change hides waits with its rename. The list
     // owner names a returning row from the list, else from the waiting rename;
     // once listed, the row no longer waits (review H1).
-    const renamed = paint.legendEntries.value
-      .filter((entry) => hiding.has(legendEntryKey(entry)) && String(entry.caption ?? '').trim() !== legendEntryKey(entry));
+    const renamed = paint.legendEntries.value.filter((entry) => hiding.has(legendEntryKey(entry)) && isRenamed(entry));
     if (renamed.length > 0) {
       replaceDormantLegendRows(drawing.slices.paint, [
         ...paint.dormantLegendEntries.value.filter((entry) => !hiding.has(legendEntryKey(entry))), ...renamed
