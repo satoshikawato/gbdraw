@@ -293,8 +293,11 @@ test('a File card update fits its folded header only when its layout key changed
   // Equal inputs in a new array are the same key; each input of the layout changes it.
   assert.equal(keyOf({ lineParts: ['a.gb'] }), key);
   assert.equal(keyOf({ disabled: true, canMoveDown: false, describedby: 'x' }), key);
+  // Three buttons, then none, Remove alone, and the two moves alone: each number of buttons is its own layout.
   for (const changes of [{ lineParts: ['b.gb'] }, { folded: false }, { ready: false }, { failed: true }, { index: 1 },
-    { count: 1, removable: false }]) assert.notEqual(keyOf(changes), key, JSON.stringify(changes));
+    { count: 1, removable: false }, { count: 1 }, { removable: false }]) {
+    assert.notEqual(keyOf(changes), key, JSON.stringify(changes));
+  }
 });
 
 test('Remove asks first: the dialog names the card and its records, Cancel removes nothing, Remove file removes that card', async () => {

@@ -331,9 +331,10 @@ export const FileCard = {
     return {
       failedId,
       lineText: () => fileCardLineText(props.lineParts),
-      // What the folded header's layout depends on (`fileCardFit`): its label, names, fold, state and buttons.
+      // What the folded header's layout depends on (`fileCardFit`): its label, names, fold, state, and which
+      // buttons it has (the two moves, Remove): their number sizes the room the names leave them.
       fitKey: () => JSON.stringify([t('File {n}', { n: props.index + 1 }), props.lineParts, props.folded, props.ready,
-        props.failed, props.count > 1 || props.removable]),
+        props.failed, props.count > 1, props.removable]),
       chipNames: () => props.lineParts.map((name) => ({ name, ...fileNameEnd(name) })),
       /** @param {string} part */
       dataOf: (part) => ({ [`data-${props.mode}-source-${part}`]: props.uid }),

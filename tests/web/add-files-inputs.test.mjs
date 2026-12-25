@@ -73,7 +73,7 @@ test('a file from disk fills no Session slot', () => {
   assert.equal(sessionSlotOf(bindings, inputTypeSlots('gff'))(file('a.gff3')), null);
 });
 
-test('a drop\'s items are the entries the browser gives, else its Files, and say whether a folder is among them', () => {
+test('a drop\'s items are its Files, a folder its entry, and say whether a folder is among them', () => {
   const folder = folderEntry('strains', []);
   const scripted = file('scripted.gb');
   // A loose file is its File, read as a pick reads it, also where its entry could not be read (D-22); its entry only
