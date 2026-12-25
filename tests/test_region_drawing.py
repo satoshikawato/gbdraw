@@ -2114,9 +2114,9 @@ def _sixty_kb_record(record_id: str = "w") -> SeqRecord:
     return record
 
 
-def _given_back_unit(tmp_path: Path) -> SeqRecord:
-    """The first unit ``resolve_request`` gives back for windows 5001-15000 and 40001-52000 of a 60 kb record: still a
-    window of that record, drawing its bases 5001-15000."""
+def _given_back_unit(tmp_path: Path, windows: tuple[RecordWindow, ...] | None = None) -> SeqRecord:
+    """The first unit ``resolve_request`` gives back for windows 5001-15000 and 40001-52000 of a 60 kb record (or for
+    ``windows``): still a window of that record when there are several, drawing its bases 5001-15000."""
 
     import copy
 
@@ -2124,9 +2124,34 @@ def _given_back_unit(tmp_path: Path) -> SeqRecord:
 
     planned = resolve_request(_unit_request(tmp_path, [RecordInput(
         InMemoryRecordSource(_sixty_kb_record()), record_key="w",
-        windows=(RecordWindow(5001, 15000), RecordWindow(40001, 52000)),
+        windows=windows or (RecordWindow(5001, 15000), RecordWindow(40001, 52000)),
     )]))
     return copy.deepcopy(planned.records[0].source.record)  # type: ignore[union-attr]
+
+
+# Records whose axis draws the source bases 5001-15000 of the 60 kb record: a unit given back while it is still one
+# of several windows, that unit edited since, a lone window given back, and ``apply_region_specs`` crops, forward
+# and reverse-complemented (the axis then runs from 15000 down to 5001).
+CUT_RECORDS = ("given-back", "edited", "lone-window", "crop", "reversed-crop")
+
+
+def _record_of_kind(kind: str, tmp_path: Path) -> SeqRecord:
+    from gbdraw.api import apply_region_specs, parse_region_specs
+    from gbdraw.io.record_select import reverse_records
+
+    if kind in ("crop", "reversed-crop"):
+        spec = "w:5001-15000" + (":rc" if kind == "reversed-crop" else "")
+        return apply_region_specs([_sixty_kb_record()], parse_region_specs([spec]))[0]
+    if kind == "lone-window":
+        return _given_back_unit(tmp_path, (RecordWindow(5001, 15000),))
+    if kind == "whole":
+        return _sixty_kb_record()
+    if kind == "reversed-whole":
+        return reverse_records([_sixty_kb_record()], True)[0]
+    unit = _given_back_unit(tmp_path)
+    if kind == "edited":
+        unit.features[0].qualifiers["product"] = ["edited"]
+    return unit
 
 
 def _unit_request(tmp_path: Path, records: list[RecordInput], **options: Any) -> LinearDiagramRequest:
@@ -2152,24 +2177,34 @@ def _drawn_source_spans(request: LinearDiagramRequest, tmp_path: Path) -> set[tu
     return {(int(start), int(end)) for end, start in _SOURCE_SPAN.findall((tmp_path / "live.svg").read_text())}
 
 
-def test_a_region_of_a_given_back_window_unit_is_read_in_the_bases_it_draws(tmp_path: Path) -> None:
-    """A unit given back while still a window names the bases of its source record it draws: region 6001-9000 of the
-    unit drawing 5001-15000 draws 6001-9000, not its own bases 6001-9000 (11001-14000 of the source) (OV-4860)."""
+@pytest.mark.parametrize("kind", [*CUT_RECORDS, "reversed-whole", "whole"])
+def test_a_region_of_a_record_is_read_in_the_source_bases_its_axis_draws(kind: str, tmp_path: Path) -> None:
+    """A record cut from another draws the bases of that record on its axis, and a region of it names those bases:
+    region 6001-8000 of a record drawing 5001-15000 draws 6001-8000, not its own bases 6001-8000 (11001-13000 of the
+    source) (OV-4860, OV-4862). A reversed record keeps its axis running down; a whole record reverse-complemented
+    in memory draws its source bases from 60000 down to 1 and reads them too. A whole record names its own bases
+    (guard)."""
 
-    source = _unit_request(tmp_path, [_held(_given_back_unit(tmp_path), "a")])
-    derived = derive_region_request(source, [RegionSelection("a", 6001, 9000)]).request
-    assert _drawn_source_spans(derived, tmp_path) == {(6001, 9000)}
+    source = _unit_request(tmp_path, [_held(_record_of_kind(kind, tmp_path), "a")])
+    derived = derive_region_request(source, [RegionSelection("a", 6001, 8000)]).request
+    assert _drawn_source_spans(derived, tmp_path) == {(6001, 8000)}
+    reversed_axis = 'data-gbdraw-record-source-step="-1"' in (tmp_path / "live.svg").read_text()
+    assert reversed_axis == kind.startswith("reversed")
 
 
-@pytest.mark.parametrize("aligned", [False, True], ids=["plain", "aligned"])
-def test_a_region_of_a_given_back_window_unit_pastes_the_bases_it_draws(aligned: bool, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("kind", "aligned"),
+    [*((kind, False) for kind in CUT_RECORDS), ("given-back", True)],
+    ids=[*(f"{kind}-plain" for kind in CUT_RECORDS), "given-back-aligned"],
+)
+def test_a_region_of_a_cut_record_pastes_the_bases_its_axis_draws(kind: str, aligned: bool, tmp_path: Path) -> None:
     """Pasted into another drawing, plain or with records placed by hand, the region draws the bases it names in the
-    unit's source record (OV-4860)."""
+    record it was cut from (OV-4860, OV-4862)."""
 
     from gbdraw.api import LinearRecordTranslation
     from gbdraw.api.region_drawing import paste_region_request
 
-    source = _unit_request(tmp_path, [_held(_given_back_unit(tmp_path), "a")])
+    source = _unit_request(tmp_path, [_held(_record_of_kind(kind, tmp_path), "a")])
     others = [_held(_sixty_kb_record("other"), "x")]
     layout = None
     if aligned:
@@ -2178,59 +2213,52 @@ def test_a_region_of_a_given_back_window_unit_pastes_the_bases_it_draws(aligned:
             record_translations=(LinearRecordTranslation("x", x=30.0), LinearRecordTranslation("z", x=0.0))
         )
     target = _unit_request(tmp_path, others, layout=layout)
-    pasted = paste_region_request(source, [RegionSelection("a", 6001, 9000)], target).request
-    assert (6001, 9000) in _drawn_source_spans(pasted, tmp_path)
-    assert (11001, 14000) not in _drawn_source_spans(pasted, tmp_path)
+    pasted = paste_region_request(source, [RegionSelection("a", 6001, 8000)], target).request
+    drawn = _drawn_source_spans(pasted, tmp_path)
+    assert (6001, 8000) in drawn
+    assert (11001, 13000) not in drawn
 
 
-@pytest.mark.parametrize(("start", "end"), [(1001, 4000), (14001, 16000)])
-def test_a_region_of_a_given_back_window_unit_outside_the_bases_it_draws_is_refused(
-    start: int, end: int, tmp_path: Path
+@pytest.mark.parametrize("kind", CUT_RECORDS)
+@pytest.mark.parametrize(("start", "end"), [(1001, 4000), (14001, 16000), (20001, 30000)])
+def test_a_region_of_a_cut_record_outside_the_bases_it_draws_is_refused(
+    start: int, end: int, kind: str, tmp_path: Path
 ) -> None:
-    """A region naming bases the unit does not draw is refused in the coordinates it was given in (OV-4860)."""
+    """A region naming bases the record does not draw is refused when it is chosen, in the coordinates it was given
+    in, not measured against its own 10,000 bases or the 60 kb record it was cut from (OV-4860, OV-4862)."""
 
-    source = _unit_request(tmp_path, [_held(_given_back_unit(tmp_path), "a")])
+    source = _unit_request(tmp_path, [_held(_record_of_kind(kind, tmp_path), "a")])
     with pytest.raises(ValidationError, match=r"is outside 5001\.\.15000") as refusal:
         derive_region_request(source, [RegionSelection("a", start, end)])
     assert refusal.value.diagnostic == {"code": "REGION_INVALID", "field": "region", "reason": "RECORD_BOUNDS"}
 
 
-def test_an_annotation_of_a_given_back_window_unit_is_kept_by_the_region_that_holds_it(tmp_path: Path) -> None:
-    """An annotation span in the bases the unit draws is carried by a region that holds it in those bases
-    (OV-4860)."""
+def test_a_region_across_the_origin_of_a_reversed_whole_record_is_refused_when_chosen(tmp_path: Path) -> None:
+    """A circular record reverse-complemented in memory reads its regions in its source bases, but no window of it
+    crosses the origin: region 58001-2000 is refused when it is chosen, as one that ends before it starts, not after
+    it was accepted, when the window is cut (OV-4862)."""
+
+    from gbdraw.api.region_drawing import StartAfterEndRegion
+
+    record = _record_of_kind("reversed-whole", tmp_path)
+    record.annotations["topology"] = "circular"
+    source = _unit_request(tmp_path, [_held(record, "a")])
+    with pytest.raises(StartAfterEndRegion) as refusal:
+        derive_region_request(source, [RegionSelection("a", 58001, 2000)])
+    assert refusal.value.diagnostic == {"code": "REGION_INVALID", "field": "region", "reason": "START_AFTER_END"}
+
+
+@pytest.mark.parametrize("kind", CUT_RECORDS)
+def test_an_annotation_of_a_cut_record_is_kept_by_the_region_that_holds_it(kind: str, tmp_path: Path) -> None:
+    """An annotation span in the bases the record draws is carried by a region that holds it in those bases
+    (OV-4860, OV-4862)."""
 
     annotations = AnnotationOptions(sets=(AnnotationSet(id="marks", annotations=(
         RegionAnnotation("in-span", CoordinateSpan(None, 11500, 12000)),
         RegionAnnotation("out-span", CoordinateSpan(None, 6000, 7000)),
     )),))
-    source = _unit_request(tmp_path, [_held(_given_back_unit(tmp_path), "a")], annotations=annotations)
+    source = _unit_request(tmp_path, [_held(_record_of_kind(kind, tmp_path), "a")], annotations=annotations)
     derived = derive_region_request(source, [RegionSelection("a", 11001, 14000)])
     [marks] = derived.request.options.annotations.sets
     assert [item.id for item in marks.annotations] == ["in-span"]
     assert _drawn_source_spans(derived.request, tmp_path) == {(11001, 14000)}
-
-
-def test_a_region_of_an_edited_window_unit_is_read_in_its_own_bases(tmp_path: Path) -> None:
-    """A unit edited since it was given back is a record of its own: its regions name its own bases, so region
-    1001-4000 draws the source bases 6001-9000 its own bases 1001-4000 show (guard for OV-4860)."""
-
-    unit = _given_back_unit(tmp_path)
-    unit.features[0].qualifiers["product"] = ["edited"]
-    source = _unit_request(tmp_path, [_held(unit, "a")])
-    derived = derive_region_request(source, [RegionSelection("a", 1001, 4000)]).request
-    assert _drawn_source_spans(derived, tmp_path) == {(6001, 9000)}
-
-
-@pytest.mark.parametrize(("start", "end"), [(9001, 20000), (20001, 30000)])
-def test_a_region_past_the_end_of_an_edited_window_unit_is_refused_in_its_own_bases(
-    start: int, end: int, tmp_path: Path
-) -> None:
-    """An edited unit's regions name its own 10,000 bases, so a region past them is refused when it is chosen, not
-    measured against the 60 kb record it was cut from (observation of OV-4860)."""
-
-    unit = _given_back_unit(tmp_path)
-    unit.features[0].qualifiers["product"] = ["edited"]
-    source = _unit_request(tmp_path, [_held(unit, "a")])
-    with pytest.raises(ValidationError, match=r"is outside 1\.\.10000") as refusal:
-        derive_region_request(source, [RegionSelection("a", start, end)])
-    assert refusal.value.diagnostic == {"code": "REGION_INVALID", "field": "region", "reason": "RECORD_BOUNDS"}
