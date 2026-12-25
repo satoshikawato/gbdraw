@@ -130,7 +130,7 @@ def _circular_cards(document: dict[str, object]) -> list[dict[str, object]]:
 
 @pytest.mark.parametrize("case", VECTORS["upgrades"], ids=lambda case: str(case["name"]))
 def test_session_46_to_50_moves_to_the_vector_drawings(case: dict[str, object]) -> None:
-    document, facts, _rekeys = drawings_document_of_mode_scoped(_vector_input(case))
+    document, facts, _rekeys = drawings_document_of_mode_scoped(_vector_input(case), legend_rows="document")
     load_session_mapping(document)
     assert [
         {"id": drawing["id"], "mode": drawing["mode"], "keys": sorted(drawing)}
@@ -153,7 +153,7 @@ def _slices(data: dict[str, object]) -> dict[str, dict[str, object]]:
 
 
 def _ids(data: dict[str, object]) -> list[str]:
-    document, _facts, _rekeys = drawings_document_of_mode_scoped(data)
+    document, _facts, _rekeys = drawings_document_of_mode_scoped(data, legend_rows="document")
     load_session_mapping(document)
     return [drawing["id"] for drawing in document["drawings"]]
 
@@ -255,7 +255,7 @@ def test_a_shown_mode_without_a_result_opens_the_other_modes_result_first() -> N
     # with the stored Result opens and comes first.
     data = _load(FIXTURES / "legend-renamed-rows.v46.gbdraw-session.json.gz")
     data["ui"]["mode"] = "linear"
-    document, _facts, _rekeys = drawings_document_of_mode_scoped(data)
+    document, _facts, _rekeys = drawings_document_of_mode_scoped(data, legend_rows="document")
     load_session_mapping(document)
     assert [(drawing["id"], drawing["renderRequest"] is None) for drawing in document["drawings"]] == [
         ("circular", False),
@@ -275,7 +275,7 @@ def test_session_46_legend_edits_are_keyed_by_row_key() -> None:
     from gbdraw.session_io import session_legend_edits_by_row_key
 
     data = _load(FIXTURES / "legend-renamed-rows.v46.gbdraw-session.json.gz")
-    document, _facts, _rekeys = drawings_document_from_mode_scoped(data)
+    document, _facts, _rekeys = drawings_document_from_mode_scoped(data, legend_rows="document")
     keyed, _outcomes = session_legend_edits_by_row_key(data)
     expected = keyed["modes"]["circular"]["editorState"]["legend"]
     assert expected != _slices(data)["circular"]["editorState"]["legend"]
@@ -286,7 +286,7 @@ def test_session_46_legend_edits_are_keyed_by_row_key() -> None:
 def test_source_facts_name_a_session_48_without_a_web_draft() -> None:
     data = _settings_only_v48()
     del data["modes"]
-    _document, facts, _rekeys = drawings_document_from_mode_scoped(data)
+    _document, facts, _rekeys = drawings_document_from_mode_scoped(data, legend_rows="document")
     assert facts == {"cardRowsAreFileRows": True, "proteinResultsInDrawnFrame": False}
 
 
@@ -295,7 +295,7 @@ def test_only_sessions_46_to_50_move_to_drawings(version: int) -> None:
     data = _settings_only_v48()
     data["version"] = version
     with pytest.raises(ValidationError, match="moves to drawings"):
-        drawings_document_from_mode_scoped(data)
+        drawings_document_from_mode_scoped(data, legend_rows="document")
 
 
 def test_a_circular_only_session_48_upgrades_to_one_drawing_with_the_packaged_defaults() -> None:

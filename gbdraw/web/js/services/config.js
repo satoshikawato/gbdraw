@@ -8440,8 +8440,11 @@ const importSessionDocument = async (e, options = {}) => {
       }
       if (isPlainObject(readData.config)) readData.config = withStoredComparisonPlan(readData.config, readFiles);
       // Python's conversion reads the schema of the request the file stored
-      // (its schema-2 records take their CLI labels, OV-2052).
-      const upgrade = await upgradeLegacySession(readData, { storedRequestSchema: fileParts.requestRead.storedSchemas[''] });
+      // (its schema-2 records take their CLI labels, OV-2052), and its move of
+      // the rule rows the file's Legend row lists, which `readData` does not
+      // keep as the file holds them (OV-4762).
+      const upgrade = await upgradeLegacySession(readData, fileRead.value,
+        { storedRequestSchema: fileParts.requestRead.storedSchemas[''] });
       if (!options.isCurrent()) return { status: 'canceled' };
       // The file's source facts, which its Session 51 does not say (`sessionSourceFactsOf`).
       // A Session 27-30's Result has no request: what it was drawn with

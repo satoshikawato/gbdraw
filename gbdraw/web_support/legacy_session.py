@@ -33,7 +33,7 @@ from gbdraw.session import (
     mode_scoped_saved_protein_results,
 )
 from gbdraw.session_contract import CanonicalRequestJson, GbdrawSession51
-from gbdraw.session_io import LegendRuleRowRekey, SessionResources
+from gbdraw.session_io import FileLegendRowLists, LegendRuleRowRekey, SessionResources
 from gbdraw.session_migration import DraftMigrationRepair
 from gbdraw.web_support.error_adapter import serialize_web_error
 
@@ -57,7 +57,9 @@ class LegacySessionDrawings(TypedDict):
     ruleRowRekeys: list[LegendRuleRowRekey]
 
 
-def legacy_session_to_drawings_json(document_json: str, stored_request_schema_json: str = "null") -> str:
+def legacy_session_to_drawings_json(
+    document_json: str, stored_request_schema_json: str, legend_row_lists_json: str
+) -> str:
     """``{"document": <Session 51>, "storedResults": {<drawing ID>: [...]},
     "resultSetSources": {<drawing ID>: ""}, "warnings": [...],
     "movedAnnotationTargets": <count>, "ruleRowRekeys": [...]}`` for a Session
@@ -65,7 +67,10 @@ def legacy_session_to_drawings_json(document_json: str, stored_request_schema_js
 
     ``stored_request_schema_json`` is the schema of the request the file
     stored (an integer, or ``null`` to read it from the document's request):
-    Web Load's reader read the request it sends.
+    Web Load's reader read the request it sends. ``legend_row_lists_json``
+    is the row lists of the file's Legend that the mode split moves, as the
+    file holds them (``FileLegendRowLists``, an object of no other key), which
+    only the move of the rule rows reads (OV-4762).
 
     A Session this step cannot move returns ``{"error": ...}`` in the shape
     of :func:`gbdraw.web_support.error_adapter.serialize_web_error`.
@@ -75,8 +80,15 @@ def legacy_session_to_drawings_json(document_json: str, stored_request_schema_js
         stored_request_schema = json.loads(stored_request_schema_json)
         if stored_request_schema is not None and type(stored_request_schema) is not int:
             raise ValueError("The stored request schema must be an integer or null.")
+        legend_rows = json.loads(legend_row_lists_json)
+        if not isinstance(legend_rows, dict) or not legend_rows.keys() <= FileLegendRowLists.__optional_keys__:
+            raise ValueError(
+                "The Legend row lists must be an object of "
+                + ", ".join(sorted(FileLegendRowLists.__optional_keys__)) + "."
+            )
         legacy = drawings_document_from_legacy(
-            json.loads(document_json), stored_request_schema=stored_request_schema
+            json.loads(document_json), stored_request_schema=stored_request_schema,
+            legend_rows=cast(FileLegendRowLists, legend_rows),
         )
     except Exception as exc:
         return json.dumps(

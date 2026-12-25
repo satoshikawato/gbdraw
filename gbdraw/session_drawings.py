@@ -58,6 +58,7 @@ from gbdraw.session_io import (
     CURRENT_SESSION_VERSION,
     DRAWINGS_SESSION_MIN_VERSION,
     FILE_IMPORT_ORIGIN_SESSION_MIN_VERSION,
+    LegendRowSource,
     LegendRuleRowRekey,
     MODE_SCOPED_CIRCULAR_INPUT_SLOTS,
     MODE_SCOPED_SESSION_MAX_VERSION,
@@ -1218,6 +1219,7 @@ def drawings_document_from_mode_scoped(
     *,
     stored_result_modes: frozenset[str] = frozenset(),
     type_colors_of: SliceTypeColors = NO_SAVED_TYPE_COLORS,
+    legend_rows: LegendRowSource,
 ) -> tuple[GbdrawSession51, ModeScopedSourceFacts, list[LegendRuleRowRekey]]:
     """The Session 51 of a validated Session 46-50, what only the source says, and the moves of its rule rows.
 
@@ -1237,8 +1239,9 @@ def drawings_document_from_mode_scoped(
     modes'. A Session 46 gets its Legend edits keyed by row key first
     (:func:`gbdraw.session_io.session_legend_edits_by_row_key`), then every
     Session 46-50 its rule rows' edits keyed by rule id
-    (:func:`gbdraw.session_io.session_legend_edits_by_rule_row_id`), read in
-    the type colors ``type_colors_of`` gives (the caller's: the CLI's are
+    (:func:`gbdraw.session_io.session_legend_edits_by_rule_row_id`), on the
+    Legend row lists ``legend_rows`` names (the document's own, or those of
+    the Session 27-44 file Web Load read), read in the type colors ``type_colors_of`` gives (the caller's: the CLI's are
     ``stored_slice_type_colors``; none by default, as in the Web twin, whose
     Load passes its own before this move). The third item lists those
     moves, each naming its mode slice (``LegendRuleRowRekey``): the stored
@@ -1260,7 +1263,7 @@ def drawings_document_from_mode_scoped(
         source, _outcomes = session_legend_edits_by_row_key(data)
     rule_row_rekeys: list[LegendRuleRowRekey] = []
     if version < RULE_ROW_ID_LEGEND_SESSION_MIN_VERSION:
-        source, rule_row_rekeys = session_legend_edits_by_rule_row_id(source, type_colors_of)
+        source, rule_row_rekeys = session_legend_edits_by_rule_row_id(source, type_colors_of, legend_rows=legend_rows)
     source = circular_sources_of_mode_scoped(source)
     committed = {drawing.mode: dict(drawing.artifacts.fields) for drawing in read_session_drawings(source)}
     if not committed:

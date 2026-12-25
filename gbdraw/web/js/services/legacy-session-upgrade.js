@@ -9,6 +9,7 @@
 // operation each step names, and reads the replies.
 import { diagnosticError } from '../utils/error-normalization.js';
 import { readSentLoadRepair } from '../utils/load-repairs.js';
+import { SLICE_LEGEND_ROW_LISTS } from './session-drawings-upgrade.js';
 
 /** @import { LoadRepair } from '../utils/load-repairs.js' */
 /** @import { SessionEnvelope } from '../contracts/session.generated.js' */
@@ -36,10 +37,21 @@ import { readSentLoadRepair } from '../utils/load-repairs.js';
  */
 
 /**
- * What Load sends Python: the file's document as its readers read it, and
- * the schema of the request the file stored (the reader sends it read), or
- * null for the document's own.
- * @typedef {{ document: unknown, storedRequestSchema: number | null }} LegacySessionUpgradeRequest
+ * The row lists of a Session 27-44's Legend (`editorState.legend`) that the
+ * mode split moves into a slice (`SLICE_LEGEND_ROW_LISTS`), those the file
+ * holds, as it holds them (`FileLegendRowLists`, gbdraw/session_io.py).
+ * Load's read keeps no color of a row of Python's and gives an editor row its
+ * Legend color; Python's move of the rule rows reads each shown row's fill as
+ * the file stored it, as the CLI's read of the file does, and nothing else
+ * reads these (OV-4762).
+ * @typedef {{ entries?: unknown, deletedEntries?: unknown }} FileLegendRowLists
+ */
+/**
+ * What Load sends Python: the file's document as its readers read it, the
+ * schema of the request the file stored (the reader sends it read), or null
+ * for the document's own, and the row lists of the file's Legend.
+ * @typedef {{ document: unknown, storedRequestSchema: number | null, legendRowLists: FileLegendRowLists }}
+ *   LegacySessionUpgradeRequest
  */
 /** What Load sends Python for a Session 46-50: the file's document as the file holds it. @typedef {{ document: SessionEnvelope }} SavedProteinResultsRequest */
 /**
@@ -68,20 +80,32 @@ const isRuleRowRekey = (value) => isRecord(value) && typeof value.fromKey === 's
   && typeof value.kept === 'boolean' && typeof value.slice === 'string'
   && Array.isArray(value.toKeys) && value.toKeys.length > 0 && value.toKeys.every((key) => typeof key === 'string');
 
+/** @param {unknown} file The file's document (`readSessionDocument`). @returns {FileLegendRowLists} */
+const fileLegendRowLists = (file) => {
+  const editorState = isRecord(file) ? file.editorState : null;
+  const legend = isRecord(editorState) ? editorState.legend : null;
+  return isRecord(legend)
+    ? Object.fromEntries(SLICE_LEGEND_ROW_LISTS.filter((store) => Object.hasOwn(legend, store)).map((store) => [store, legend[store]]))
+    : {};
+};
+
 /**
  * The Session 51 of a Session 27-44, from Python, once. A Worker failure
  * throws its own diagnostic; a reply of another shape throws RESULT_INVALID
  * of this operation; without the port, HELPER_PROTOCOL.
- * @param {unknown} document The file's document as the Session input reader admitted it.
+ * @param {unknown} document The file's document as Load's readers read it.
+ * @param {unknown} file The file's document as `readSessionDocument` read it, before any reader: Python's move of
+ *   the rule rows reads its Legend row lists (`FileLegendRowLists`).
  * @param {{ storedRequestSchema?: unknown, upgrade?: LegacySessionUpgrader | null }} [options]
  *   `storedRequestSchema`: the schema of the request the file stored (OV-2052).
  * @returns {Promise<LegacySessionUpgrade>}
  */
-export const upgradeLegacySession = async (document, { storedRequestSchema = null, upgrade = legacySessionUpgrader } = {}) => {
+export const upgradeLegacySession = async (document, file, { storedRequestSchema = null, upgrade = legacySessionUpgrader } = {}) => {
   if (!upgrade) throw diagnosticError('HELPER_PROTOCOL', {}, LEGACY_SESSION_UPGRADE);
   const response = await upgrade(LEGACY_SESSION_UPGRADE.operation, {
     document,
-    storedRequestSchema: Number.isSafeInteger(storedRequestSchema) ? Number(storedRequestSchema) : null
+    storedRequestSchema: Number.isSafeInteger(storedRequestSchema) ? Number(storedRequestSchema) : null,
+    legendRowLists: fileLegendRowLists(file)
   });
   const reply = isRecord(response) ? response.result : null;
   const invalid = () => diagnosticError('RESULT_INVALID', {}, LEGACY_SESSION_UPGRADE);

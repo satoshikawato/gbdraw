@@ -1232,13 +1232,14 @@ const HELPER_OPERATION_SPECS = Object.freeze({
   },
   // Load of a Session 27-44: Python returns its Session 51, the stored Results
   // a Session 51 cannot hold, and the Load repairs (DESIGN 4.3). The resources
-  // travel inside the document, so the call names no file.
+  // travel inside the document, so the call names no file; the file's Legend
+  // row lists travel beside it, for the move of the rule rows (OV-4762).
   [DIAGRAM_HELPER_OPERATIONS.UPGRADE_LEGACY_SESSION]: {
-    keys: ['document', 'storedRequestSchema'],
+    keys: ['document', 'storedRequestSchema', 'legendRowLists'],
     fileRoles: [],
     run: (pyodide, payload) => callJsonHelper(
       pyodide, 'legacy_session_to_drawings_json',
-      [jsonArgument(payload.document, null), jsonArgument(payload.storedRequestSchema, null)]
+      [jsonArgument(payload.document, null), jsonArgument(payload.storedRequestSchema, null), jsonArgument(payload.legendRowLists, null)]
     )
   },
   // Load of a Session 46-50 whose Linear request holds a LOSATP search: Python

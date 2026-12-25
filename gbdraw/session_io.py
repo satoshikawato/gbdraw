@@ -4032,6 +4032,31 @@ class SavedLegend(TypedDict, total=False):
 _LegendRowList = Literal["entries", "dormantEntries", "deletedEntries"]
 _LEGEND_ROW_LISTS: tuple[_LegendRowList, ...] = ("entries", "dormantEntries", "deletedEntries")
 _LEGEND_KEY_LISTS: tuple[Literal["originalOrder", "addedCaptions"], ...] = ("originalOrder", "addedCaptions")
+
+
+class FileLegendRowLists(TypedDict, total=False):
+    """The row lists of a Session 27-44's Legend (``editorState.legend``) that
+    the mode split moves into a slice (``_SLICE_LEGEND_ROW_LISTS``), as the
+    file holds them, which Web Load sends beside the document it read
+    (``legendRowLists``): Load's read keeps no color of a row of Python's and
+    gives an editor row its Legend color, while the rule-row move reads each
+    shown row's fill as the file stored it, as the CLI's read of the file
+    does. Only that move reads them (:func:`session_legend_edits_by_rule_row_id`);
+    no reader has checked them, so each value is ``object``."""
+
+    entries: object
+    deletedEntries: object
+
+
+# Where the rule-row move reads a Legend's row lists: each slice's own Legend
+# (``"document"``: the CLI's read of a file, a Session 46-50), or the file's
+# Legend that Web Load of a Session 27-44 sends (``FileLegendRowLists``).
+LegendRowSource = Literal["document"] | FileLegendRowLists
+# The row lists the mode split moves into a slice's Legend (``MODE_SCOPED_SETTINGS``).
+_SLICE_LEGEND_ROW_LISTS: tuple[_LegendRowList, ...] = tuple(
+    store for store in _LEGEND_ROW_LISTS
+    if any(row.domain == "editorState.legend" and row.path == store for row in MODE_SCOPED_SETTINGS)
+)
 _LEGEND_KEYED_STORES: tuple[Literal["colorOverrides", "strokeOverrides", "originalColors"], ...] = (
     "colorOverrides", "strokeOverrides", "originalColors"
 )
@@ -4049,12 +4074,17 @@ def _legend_rows_of(legend: SavedLegend, store: _LegendRowList) -> list[Mapping[
 class _SavedRuleRowLists(NamedTuple):
     """The row lists of a saved Legend that tell the key a color rule's row had
     at Save. ``shown``: the rows the drawing's last listing showed (``entries``
-    without ``dormant``), each with its fill identity (its record's color, else
-    its ``originalColors`` color; None when neither gives one, the Web's Load
-    sends a Session 40-44's entries without colors); ``deleted``: the
-    ``deletedEntries``; ``dormant``: the dormant entries and ``dormantEntries``;
-    ``order``: ``originalOrder``; ``original``: the ``originalColors`` fills by
-    key."""
+    without ``dormant``), each with its fill identity (the color of the first
+    such record of its key in the Legend read; None when that record has
+    none); ``deleted``: the ``deletedEntries``; ``dormant``: the dormant
+    entries and ``dormantEntries``; ``order``: ``originalOrder``;
+    ``original``: the ``originalColors`` fills by key. The callers of the
+    two twins hand them the saved file's rows, not the rows Load's read
+    keeps: the CLI's read, Web Load of a Session 46-50 and Gallery
+    publication the document's own Legend, Web Load of a Session 27-44 the
+    row lists it sends beside the document it read (``legendRowLists``) for
+    the slice the mode split moved the file's rows to, and its own Legend for
+    the other slice."""
 
     shown: dict[str, str | None]
     deleted: frozenset[str]
@@ -4072,7 +4102,7 @@ def _saved_rule_row_lists(legend: SavedLegend) -> _SavedRuleRowLists:
         if row.get("dormant") is not True:
             key = _legend_record_key(row)
             color = row.get("color")
-            shown.setdefault(key, color_identity(color) if color is not None else original.get(key))
+            shown.setdefault(key, color_identity(color) if color is not None else None)
     dormant = [row for row in entries if row.get("dormant") is True] + _legend_rows_of(legend, "dormantEntries")
     order = legend.get("originalOrder")
     return _SavedRuleRowLists(
@@ -4158,10 +4188,10 @@ def _rule_row_save_key(
     lists: _SavedRuleRowLists, reserved: set[str], caption: str, fill: str, one_fill: bool
 ) -> str:
     """The key the row of one caption and fill had at Save, read from the saved
-    Legend's row lists alone (the rows the last listing showed, deleted and
-    left dormant, and its inventory ``originalOrder``; ``originalColors``, the
-    first draw's record, gives no key), in this order (the first test that
-    holds gives the key):
+    Legend's row lists and its inventory alone (the rows the last listing
+    showed, deleted and left dormant, and ``originalOrder``;
+    ``originalColors``, the first draw's record, gives no key), in this order
+    (the first test that holds gives the key):
 
     1-2. ``k1`` (``_rule_row_bracket_chain``) is a shown or deleted row: the
          last key of its chain among the shown and deleted rows together (a
@@ -4172,7 +4202,8 @@ def _rule_row_save_key(
     5-6. ``k1`` is a dormant row or in ``originalOrder``: ``k1``;
     7. several fills, or the caption is a shown row of another fill: ``k1``;
     8. else the caption, the key the allocation gives the row on its next draw
-       (a row the lists do not hold)."""
+       (the caption is neither a shown nor a deleted row; it may be a dormant
+       row or in ``originalOrder``)."""
 
     first, drawn = _rule_row_bracket_chain(reserved, caption, fill, lists.shown.keys() | lists.deleted)
     if drawn is not None:
@@ -4201,11 +4232,12 @@ def legend_rule_row_rekeys(
     several fills or named a renderer row of another fill, as the release
     ``v0.14.5`` allocated them (``rule_legend_keys`` there), captions in code
     point order, then fills. The saving build writes the rows its last listing
-    showed into the Legend's row lists (``entries``, ``deletedEntries``); the
-    first draw's records (``originalColors``) can be stale. So each row's
-    Save-time key is read from the row lists alone (``_rule_row_save_key``,
-    the one ordered reading); the captions and the keys already given are
-    reserved, the ``originalColors`` keys are not.
+    showed into the Legend's row lists (``entries``, ``deletedEntries``, the
+    dormant rows); the first draw's records (``originalColors``) and the
+    inventory (``originalOrder``) can be stale. So each row's Save-time key is
+    read from the row lists and the inventory alone (``_rule_row_save_key``,
+    the one ordered reading; ``originalColors`` gives no key); the captions and
+    the keys already given are reserved, the ``originalColors`` keys are not.
     ``legend`` is a slice's Legend with its set's ``originalOrder`` and
     ``originalColors``. Rules of every feature type drew no row.
     ``type_colors`` are the drawing's type colors, which tell a rule an older
@@ -4374,6 +4406,8 @@ def session_legend_edits_by_rule_row_id(
     session: Mapping[str, object],
     type_colors_of: SliceTypeColors,
     dropped: list[DroppedRuleRowRecord] | None = None,
+    *,
+    legend_rows: LegendRowSource,
 ) -> tuple[dict[str, object], list[LegendRuleRowRekey]]:
     """The fields of a Session 46-50 with each Legend's rule rows keyed by the
     ids of their rules (:func:`legend_edits_by_rule_row_id`), and the rekeys,
@@ -4384,8 +4418,14 @@ def session_legend_edits_by_rule_row_id(
     (:func:`_committed_set_names`): the ``editorState.legend`` of the top
     level or of ``otherModeResult``; those set Legends move with their slice. ``type_colors_of`` gives each slice's type colors (``SliceTypeColors``).
     Each Legend record the move could not place is added to ``dropped``, with
-    the path of its Legend (``at``). The Web's ``sessionLegendEditsByRuleRowId``
-    is the twin.
+    the path of its Legend (``at``). ``legend_rows`` names where the move
+    reads the row lists (``LegendRowSource``): each slice's own, or the
+    lists of the Session 27-44 file Web Load read, for the slice of the mode
+    the mode split moved the file's rows and Legend edits to
+    (:func:`session_mode`: the request's mode, else ``cliInvocation.mode``,
+    else ``ui.mode``), the other slice keeping its own; the edits move in the
+    Legends of ``session`` either way.
+    The Web's ``sessionLegendEditsByRuleRowId`` is the twin.
     """
 
     changed = dict(session)
@@ -4394,6 +4434,7 @@ def session_legend_edits_by_rule_row_id(
         return changed, []
     other = session.get("otherModeResult")
     set_of = _committed_set_names(session)
+    rows_mode = session_mode(session)
     outcomes: list[LegendRuleRowRekey] = []
     changed_modes = dict(modes)
     for mode, mode_slice in modes.items():
@@ -4403,6 +4444,10 @@ def session_legend_edits_by_rule_row_id(
         set_holder = session if set_name == "top" else other if set_name else None
         set_legend = _editor_legend(set_holder)
         read: SavedLegend = {**(slice_legend or {})}
+        if legend_rows != "document" and mode == rows_mode:
+            for row_list in _SLICE_LEGEND_ROW_LISTS:
+                read.pop(row_list, None)
+            read.update(legend_rows)
         for store in ("originalOrder", "originalColors"):
             if set_legend is not None and store in set_legend:
                 read[store] = set_legend[store]
@@ -4465,7 +4510,7 @@ def split_draft_into_modes(
     Legend rows lose ``showStroke`` (OV-157).
 
     ``committed_mode`` is the saved Result's mode (``renderRequest.mode``, else
-    ``ui.mode``). ``mode_profiles`` defaults to ``config.modeProfiles``, and
+    ``cliInvocation.mode``, else ``ui.mode``: ``session_mode``). ``mode_profiles`` defaults to ``config.modeProfiles``, and
     ``depth_sources`` (each mode's Depth series count) to the counts in
     ``webFiles.bindings``, else in the legacy ``files``. The draft's own mode
     (``_profile_active_mode``) holds the flat values of the mode-profile fields.
@@ -7072,7 +7117,7 @@ def build_session_json(
     )
     # One check, of the Session 51 returned (OV-1815): the mode-scoped payload
     # is this builder's own and moves unchecked.
-    drawings, _source_facts, _rule_row_rekeys = drawings_document_of_mode_scoped(payload)
+    drawings, _source_facts, _rule_row_rekeys = drawings_document_of_mode_scoped(payload, legend_rows="document")
     sources = {resource_id: sources[resource_id] for resource_id in drawings["resources"]}
     validate_session(drawings, resource_sources=sources)
     return dict(drawings), sources
@@ -7083,18 +7128,20 @@ def drawings_document_of_mode_scoped(
     *,
     stored_result_modes: frozenset[str] = frozenset(),
     type_colors_of: SliceTypeColors = NO_SAVED_TYPE_COLORS,
+    legend_rows: LegendRowSource,
 ) -> tuple[GbdrawSession51, ModeScopedSourceFacts, list[LegendRuleRowRekey]]:
     """A Session 46-50 as the current Session: its move to drawings
     (:func:`gbdraw.session_drawings.drawings_document_from_mode_scoped`, which only restructures the document, as its
     Web twin does), then each catalog promoted from schema 5, which stored the sequences, to the current schema, which
     holds none (D5). ``type_colors_of`` gives each slice's drawn type colors to the move's rule-row reading, whose
-    moves come back as the third item."""
+    moves come back as the third item; ``legend_rows`` names where that reading takes the Legend row lists
+    (``LegendRowSource``)."""
 
     from .session_drawings import drawings_document_from_mode_scoped
     from .web_support.feature_catalog import promote_legacy_feature_catalog
 
     document, facts, rule_row_rekeys = drawings_document_from_mode_scoped(
-        data, stored_result_modes=stored_result_modes, type_colors_of=type_colors_of
+        data, stored_result_modes=stored_result_modes, type_colors_of=type_colors_of, legend_rows=legend_rows
     )
     drawings = document.get("drawings")
     for drawing in drawings if isinstance(drawings, list) else ():

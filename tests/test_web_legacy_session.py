@@ -16,9 +16,11 @@ from gbdraw.session import load_session_document, materialize_session, render_se
 from tests.utils.session_files import load_session_mapping
 from gbdraw import session_drawings
 from gbdraw.session_io import (
+    _SLICE_LEGEND_ROW_LISTS,
     CLI_SESSION_ADMISSION,
     DRAWINGS_SESSION_MIN_VERSION,
     WEB_READ_SESSION_ADMISSION,
+    FileLegendRowLists,
     SessionAdmission,
     SessionDraftMigration,
     SessionResources,
@@ -36,6 +38,39 @@ def _text(name: str) -> str:
     return gzip.decompress((SESSIONS / name).read_bytes()).decode("utf-8")
 
 
+def _web_load(document_json: str, stored_request_schema_json: str = "null") -> str:
+    """Web Load's call for a file's document: with the row lists of the
+    file's Legend that the mode split moves, as the document holds them
+    (OV-4762)."""
+
+    try:
+        document = json.loads(document_json)
+    except json.JSONDecodeError:
+        document = None
+    editor = document.get("editorState") if isinstance(document, dict) else None
+    legend = editor.get("legend") if isinstance(editor, dict) else None
+    rows = {store: legend[store] for store in _SLICE_LEGEND_ROW_LISTS if store in legend} \
+        if isinstance(legend, dict) else {}
+    return legacy_session_to_drawings_json(document_json, stored_request_schema_json, json.dumps(rows))
+
+
+def test_web_load_without_the_legend_row_lists_is_refused() -> None:
+    reply = json.loads(legacy_session_to_drawings_json(_text("BGC0000708-BGC0000713.v30.gbdraw-session.json.gz"), "null", "null"))
+    assert reply["error"]["operation"] == "upgradeLegacySession"
+
+
+def test_web_load_legend_row_lists_are_the_ones_the_mode_split_moves() -> None:
+    """RV9e N3: the field carries the row lists the rule-row move reads, those
+    the mode split moves (``_SLICE_LEGEND_ROW_LISTS``, from the registry), and
+    no other: a ``dormantEntries`` list is refused."""
+
+    assert FileLegendRowLists.__optional_keys__ == frozenset(_SLICE_LEGEND_ROW_LISTS) == {"entries", "deletedEntries"}
+    reply = json.loads(legacy_session_to_drawings_json(
+        _text("BGC0000708-BGC0000713.v30.gbdraw-session.json.gz"), "null", json.dumps({"dormantEntries": []})
+    ))
+    assert reply["error"]["operation"] == "upgradeLegacySession"
+
+
 def test_a_legacy_draft_read_with_the_current_form_moves_through_session_50_without_its_51_fields() -> None:
     """Web Load sends a Session 27-44 draft read into the current form, which holds the fields Session 51 added
     (Figure size, the window across the origin) at their defaults; the Session 50 step writes none of them, as a
@@ -43,7 +78,7 @@ def test_a_legacy_draft_read_with_the_current_form_moves_through_session_50_with
 
     source = json.loads(_text("BGC0000708-BGC0000713.v39.gbdraw-session.json.gz"))
     source["config"]["form"].update({"figure_width": None, "figure_height": None, "circular_windows": []})
-    reply = json.loads(legacy_session_to_drawings_json(json.dumps(source)))
+    reply = json.loads(_web_load(json.dumps(source)))
     assert "error" not in reply, reply.get("error")
     form = reply["document"]["drawings"][0]["config"]["form"]
     assert [key for key in ("figure_width", "figure_height", "circular_windows") if key in form] == []
@@ -56,7 +91,7 @@ def test_a_session_39_reply_names_the_rule_rows_its_legend_edits_moved_to_rule_i
 
     source = json.loads(_text("BGC0000708-BGC0000709-rc.v39.gbdraw-session.json.gz"))
     source["editorState"] = {**source.get("editorState", {}), "legend": {"colorOverrides": {"Core biosynthetic genes": "#000000"}}}
-    payload = json.loads(legacy_session_to_drawings_json(json.dumps(source)))
+    payload = json.loads(_web_load(json.dumps(source)))
     assert "error" not in payload, payload.get("error")
     rule_row = 'rule:["CDS","gene_kind","biosynthetic$"]'
     assert {
@@ -81,7 +116,7 @@ def test_a_legacy_session_becomes_session_49_with_its_results_and_replays_as_bef
     name: str, mode: str, tmp_path: Path
 ) -> None:
     source = json.loads(_text(name))
-    payload = json.loads(legacy_session_to_drawings_json(_text(name)))
+    payload = json.loads(_web_load(_text(name)))
     assert set(payload) == REPLY_FIELDS
     assert payload["warnings"] == []
     assert payload["movedAnnotationTargets"] == 0
@@ -113,7 +148,7 @@ def test_a_main_web_session_s_converted_comparison_table_is_one_resource_for_req
     # their stored resource ID, so the Linear comparison card and the request read the same rows.
     source = json.loads(_text(f"{name}.gbdraw-session.json.gz"))
     [stored] = source["renderRequest"]["comparisons"]
-    document = json.loads(legacy_session_to_drawings_json(_text(f"{name}.gbdraw-session.json.gz")))["document"]
+    document = json.loads(_web_load(_text(f"{name}.gbdraw-session.json.gz")))["document"]
     [drawing] = [drawing for drawing in document["drawings"] if drawing.get("renderRequest") is not None]
     [item] = drawing["renderRequest"]["comparisons"]
     assert (item["kind"], item["resourceId"]) == ("nucleotideBlast", stored["resourceId"])
@@ -213,7 +248,7 @@ def test_one_table_shared_by_two_pairs_becomes_each_pair_s_rows_for_its_request_
     reversed_records: set[int], rows: dict[tuple[int, int], tuple[int, int, int, int]]
 ) -> None:
     source = _one_table_for_two_pairs(reversed_records)
-    reply = json.loads(legacy_session_to_drawings_json(json.dumps(source)))
+    reply = json.loads(_web_load(json.dumps(source)))
     assert "error" not in reply
     document = reply["document"]
     [drawing] = [drawing for drawing in document["drawings"] if drawing.get("renderRequest") is not None]
@@ -252,7 +287,7 @@ def test_one_table_shared_by_two_pairs_becomes_each_pair_s_rows_for_its_request_
 )
 def test_stored_results_session_49_cannot_hold_travel_beside_the_document(name: str, mode: str) -> None:
     source = json.loads(_text(name))
-    payload = json.loads(legacy_session_to_drawings_json(_text(name)))
+    payload = json.loads(_web_load(_text(name)))
     assert set(payload) == REPLY_FIELDS, payload.get("error")
     document = payload["document"]
     assert load_session_mapping(document).version == DRAWINGS_SESSION_MIN_VERSION
@@ -290,7 +325,7 @@ def test_a_legacy_session_keeps_its_shown_mode_and_opens_its_stored_result(
     # hold for it (OV-1666).
     if not settings_used:
         monkeypatch.setattr(session_drawings, "_used_by_settings", lambda *_args: False)
-    payload = json.loads(legacy_session_to_drawings_json(_text(name)))
+    payload = json.loads(_web_load(_text(name)))
     assert set(payload) == REPLY_FIELDS, payload.get("error")
     document = payload["document"]
     # The shown mode's drawing took no Result set of the file.
@@ -332,7 +367,7 @@ def test_the_web_entry_does_not_check_again_what_the_web_readers_read() -> None:
     ):
         with pytest.raises(GbdrawError, match=refusal):
             load_session_document(document)
-        payload = json.loads(legacy_session_to_drawings_json(json.dumps(document)))
+        payload = json.loads(_web_load(json.dumps(document)))
         assert set(payload) == REPLY_FIELDS, payload.get("error")
         assert payload["document"]["version"] == DRAWINGS_SESSION_MIN_VERSION
         (drawing_id, stored), = payload["storedResults"].items()
@@ -346,18 +381,18 @@ def test_the_web_admission_skips_only_the_catalog_and_manifest_checks() -> None:
     # Another refusal of the CLI's admission stays a refusal of the Web entry.
     document = _web_read_44_without_catalog()
     document["results"] = {"not": "a list"}
-    payload = json.loads(legacy_session_to_drawings_json(json.dumps(document)))
+    payload = json.loads(_web_load(json.dumps(document)))
     assert set(payload) == {"error"}
 
 
 def test_a_document_that_is_not_json_is_refused_in_the_error_shape() -> None:
-    payload = json.loads(legacy_session_to_drawings_json("{not json"))
+    payload = json.loads(_web_load("{not json"))
     assert payload["error"]["code"] == "HELPER_PROTOCOL"
 
 
 def test_a_session_49_is_not_moved_again() -> None:
-    document = json.loads(legacy_session_to_drawings_json(_text("scale-interval-zero-circular-cli.v44.gbdraw-session.json.gz")))
-    payload = json.loads(legacy_session_to_drawings_json(json.dumps(document["document"])))
+    document = json.loads(_web_load(_text("scale-interval-zero-circular-cli.v44.gbdraw-session.json.gz")))
+    payload = json.loads(_web_load(json.dumps(document["document"])))
     assert set(payload) == {"error"}
 
 
@@ -384,7 +419,7 @@ def test_a_session_27_30_inline_file_takes_its_decoded_size() -> None:
     entry = document["files"]["linearSeqs"][0]["gb"]
     assert entry["size"] != len(replaced)
     entry["data"] = base64.b64encode(replaced).decode("ascii")
-    payload = json.loads(legacy_session_to_drawings_json(json.dumps(document)))
+    payload = json.loads(_web_load(json.dumps(document)))
     assert set(payload) == REPLY_FIELDS, payload.get("error")
     (drawing,) = payload["document"]["drawings"]
     (binding,) = drawing["webFiles"]["bindings"]["linearSeqs"]
@@ -398,7 +433,7 @@ def test_a_session_30_hash_rule_is_named_through_its_cards_read_again() -> None:
     # f2869b912_record_2 (hash-color-rule-linear-rc.provenance.json). The old
     # Web Load read the cards' sources again, so the rule took the source hash
     # fbc76b20f and no repair was listed; the conversion now reads them too.
-    payload = json.loads(legacy_session_to_drawings_json(_text("hash-color-rule-linear-rc.v30.gbdraw-session.json.gz")))
+    payload = json.loads(_web_load(_text("hash-color-rule-linear-rc.v30.gbdraw-session.json.gz")))
     assert set(payload) == REPLY_FIELDS, payload.get("error")
     assert [warning["code"] for warning in payload["warnings"]] == []
     for drawing in payload["document"]["drawings"]:
@@ -414,7 +449,7 @@ def test_a_session_30_shown_circular_names_no_hash_rule_through_its_linear_cards
     document = json.loads(_text("hash-color-rule-linear-rc.v30.gbdraw-session.json.gz"))
     assert "cliInvocation" not in document
     document["ui"]["mode"] = "circular"
-    payload = json.loads(legacy_session_to_drawings_json(json.dumps(document)))
+    payload = json.loads(_web_load(json.dumps(document)))
     assert set(payload) == REPLY_FIELDS, payload.get("error")
     assert [warning["code"] for warning in payload["warnings"]] == []
     for drawing in payload["document"]["drawings"]:
@@ -436,7 +471,7 @@ def test_a_session_30_reads_its_sources_again_only_when_a_hash_rule_needs_drawn_
     document = json.loads(_text("hash-color-rule-linear-rc.v30.gbdraw-session.json.gz"))
     for card in document["files"]["linearSeqs"]:
         card["region_reverse"] = False
-    payload = json.loads(legacy_session_to_drawings_json(json.dumps(document)))
+    payload = json.loads(_web_load(json.dumps(document)))
     assert set(payload) == REPLY_FIELDS, payload.get("error")
 
 
@@ -447,10 +482,10 @@ def test_a_session_40_legacy_alignment_reads_the_catalog_the_web_reader_promoted
     document = json.loads(
         (SESSIONS / "BGC0000708-BGC0000713.v40-schema5.json").read_text(encoding="utf-8")
     )
-    stored = json.loads(legacy_session_to_drawings_json(json.dumps(document)))
+    stored = json.loads(_web_load(json.dumps(document)))
     editor_state = document["editorState"]
     editor_state["featureCatalog"] = promote_legacy_feature_catalog(editor_state["featureCatalog"])
-    promoted = json.loads(legacy_session_to_drawings_json(json.dumps(document)))
+    promoted = json.loads(_web_load(json.dumps(document)))
     assert set(promoted) == REPLY_FIELDS, promoted.get("error")
     (drawing, _) = promoted["document"]["drawings"]
     alignment = drawing["renderRequest"]["layout"]["similarityAlignment"]
@@ -497,7 +532,7 @@ def test_a_cli_written_schema_2_session_keeps_its_cli_record_labels_and_subtitle
     from gbdraw.session import session_to_request, upgrade_session_document
 
     text = _text("BGC0000708-BGC0000713.schema-v2.gbdraw-session.json.gz")
-    web = json.loads(legacy_session_to_drawings_json(text))
+    web = json.loads(_web_load(text))
     assert _linear_record_presentations(web["document"]) == BGC_RECORD_PRESENTATIONS
     cli = upgrade_session_document(json.loads(text)).document.to_dict()
     assert _linear_record_presentations(cast_document(cli)) == BGC_RECORD_PRESENTATIONS
@@ -508,7 +543,7 @@ def test_a_cli_written_schema_2_session_keeps_its_cli_record_labels_and_subtitle
     ] == BGC_RECORD_PRESENTATIONS
     # The Web reader read the request it sends (schema 9 here) and names the
     # schema the file stored; a schema-1 request is not rebuilt.
-    unhydrated = json.loads(legacy_session_to_drawings_json(text, json.dumps(1)))
+    unhydrated = json.loads(_web_load(text, json.dumps(1)))
     assert _linear_record_presentations(unhydrated["document"]) == [(None, None)] * 5
 
 
@@ -522,7 +557,7 @@ def test_the_reply_counts_the_hash_annotation_targets_the_conversion_moved() -> 
     conversion moves the one certain target (feature_1) to its source feature,
     and the reply counts it for Load's notice."""
 
-    payload = json.loads(legacy_session_to_drawings_json(_text("selected-feature-annotations.v44.gbdraw-session.json.gz")))
+    payload = json.loads(_web_load(_text("selected-feature-annotations.v44.gbdraw-session.json.gz")))
     assert set(payload) == REPLY_FIELDS, payload.get("error")
     assert payload["movedAnnotationTargets"] == 1
 
@@ -548,7 +583,7 @@ def test_a_session_39_losatp_search_loads_with_the_results_of_its_saved_rows(
     from gbdraw.web_support.request_render import render_embedded_canonical_web_request
 
     _without_losat_runtime(monkeypatch)
-    document = json.loads(legacy_session_to_drawings_json(_text("BGC0000708-BGC0000713.v39.gbdraw-session.json.gz")))[
+    document = json.loads(_web_load(_text("BGC0000708-BGC0000713.v39.gbdraw-session.json.gz")))[
         "document"
     ]
     [drawing] = [drawing for drawing in document["drawings"] if drawing.get("renderRequest") is not None]
@@ -575,7 +610,7 @@ def test_a_loaded_session_39_losatp_request_draws_what_the_cli_replay_of_the_ses
 
     _without_losat_runtime(monkeypatch)
     name = "BGC0000708-BGC0000713.v39.gbdraw-session.json.gz"
-    document = json.loads(legacy_session_to_drawings_json(_text(name)))["document"]
+    document = json.loads(_web_load(_text(name)))["document"]
     [drawing] = [drawing for drawing in document["drawings"] if drawing.get("renderRequest") is not None]
     reply = render_embedded_canonical_web_request(
         drawing["renderRequest"], resources=document["resources"], workspace=tmp_path / "web"
@@ -598,7 +633,7 @@ def test_a_session_39_losatp_search_without_all_its_rows_loads_with_the_search(m
     _without_losat_runtime(monkeypatch)
     document = json.loads(_text("BGC0000708-BGC0000713.v39.gbdraw-session.json.gz"))
     del document["losatCache"]["entries"][0]
-    reply = json.loads(legacy_session_to_drawings_json(json.dumps(document)))
+    reply = json.loads(_web_load(json.dumps(document)))
     assert "error" not in reply, reply.get("error")
     [drawing] = [drawing for drawing in reply["document"]["drawings"] if drawing.get("renderRequest") is not None]
     assert [(item["kind"], item.get("mode")) for item in drawing["renderRequest"]["comparisons"]] == [

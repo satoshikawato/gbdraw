@@ -33,12 +33,22 @@ const { state } = await import('../../gbdraw/web/js/state.js');
 const { exportSession, importSession } = callerSession(sessionConfig, state, await sessionRollbackPort(state));
 
 const fixture = (name) => JSON.parse(gunzipSync(readFileSync(new URL(`../fixtures/sessions/${name}.gbdraw-session.json.gz`, import.meta.url))));
-const pythonUpgrade = async (document) => JSON.parse(await evaluatePython(`
+// Python's conversion of a file: its document, with the row lists of its Legend that the mode split moves, as it holds
+// them (or those given).
+const pythonUpgrade = async (document, legendRowLists = null) => JSON.parse(await evaluatePython(`
+import json
+from gbdraw.session_io import _SLICE_LEGEND_ROW_LISTS
 from gbdraw.web_support.legacy_session import legacy_session_to_drawings_json
-result = legacy_session_to_drawings_json(payload)
-`, JSON.stringify(document)));
+sent = json.loads(payload)
+legend = ((sent["document"].get("editorState") or {}).get("legend") or {})
+rows = sent["rows"] if sent["rows"] is not None else {
+    store: legend[store] for store in _SLICE_LEGEND_ROW_LISTS if store in legend
+}
+result = legacy_session_to_drawings_json(json.dumps(sent["document"]), "null", json.dumps(rows))
+`, JSON.stringify({ document, rows: legendRowLists })));
 const workerCalls = [];
-setLegacySessionUpgrader(pythonLegacySessionUpgrader(workerCalls));
+const workerRequests = [];
+setLegacySessionUpgrader(pythonLegacySessionUpgrader(workerCalls, [], workerRequests));
 // OV-2703: the pan and zoom owner's port for the stored figure records what the Load asked of
 // it, with the Results shown at that moment.
 const previewEvents = [];
@@ -112,6 +122,168 @@ for (const [name, read, keys, options] of [
     // The keys of the Result's Legend rows, each once (this figure lists its Legend rows twice).
     const rowKeys = new Set(legendKeysOf(state.results.value[0].content));
     assert.deepEqual([...rowKeys].filter((key) => key === RULE_ROW || key === 'Core biosynthetic genes'), keys);
+  });
+}
+
+// OV-4762 (D-101): a Session 44 whose rule `duplicate protein` was recolored after its first Generate
+// (#c83366 to #ff0000) holds the drawn fill in its row's entry and the first draw's in `originalColors`, and a
+// Legend stroke on the row. Python's migration reads the Legend rows as the file holds them on both surfaces:
+// what Web Load sends it re-keys the row as the CLI's read of the file does, to the rule's id, stroke and all.
+// A second rule, added after the last Generate, takes the caption of the renderer row `tRNA` in another fill: the
+// row's stored color tells the CLI that `tRNA` is another fill's row (its key is `tRNA [#00aa00]`), and Load must
+// send that color too, or the re-key would hand the renderer row's key to the rule. A third rule's row, drawn after
+// the first Generate (so not in `originalOrder`, an editor row to Load), carries a Legend color: the re-key reads the
+// row's stored fill, not the Legend color Load's read shows for it, and the Legend color moves to the rule's id.
+const RECOLORED_RULE_STROKE = { originalStrokeColor: 'none', originalStrokeWidth: 0, strokeColor: '#000000', strokeWidth: 2 };
+const recoloredRuleSession = () => {
+  const session = fixture('feature-edits-circular-copies.v44');
+  const [rule] = session.config.rules;
+  assert.deepEqual([rule.cap, rule.color], ['duplicate protein', '#c83366']);
+  session.config.rules = [{ ...rule, color: '#ff0000' }, { feat: 'tRNA', qual: 'product', val: 'tRNA-Leu', color: '#00aa00', cap: 'tRNA' },
+    { feat: 'CDS', qual: 'product', val: 'late', color: '#3366cc', cap: 'late protein' }];
+  const { legend } = session.editorState;
+  legend.entries.splice(1, 0, { ...legend.entries[0], caption: 'duplicate protein', originalCaption: 'duplicate protein', color: '#ff0000' },
+    { ...legend.entries[0], caption: 'late protein', originalCaption: 'late protein', color: '#3366cc' });
+  legend.colorOverrides = { ...legend.colorOverrides, 'late protein': '#000000' };
+  legend.originalOrder.splice(1, 0, 'duplicate protein');
+  legend.originalColors['duplicate protein'] = '#c83366';
+  legend.strokeOverrides = { 'duplicate protein': RECOLORED_RULE_STROKE };
+  return session;
+};
+// The rekeys of the CLI's read of a file (`_upgraded_session`, as `gbdraw/cli_utils/session.py` reads it).
+const cliRuleRowRekeys = async (session) => JSON.parse(await evaluatePython(`
+import json, os, tempfile
+import gbdraw.session_io as session_io
+from gbdraw.session import _upgraded_session, load_session_document
+real = session_io.legend_rule_row_rekeys
+calls = []
+def logged(*args, **kwargs):
+    out = real(*args, **kwargs)
+    calls.extend(out)
+    return out
+session_io.legend_rule_row_rekeys = logged
+try:
+    with tempfile.TemporaryDirectory() as directory:
+        path = os.path.join(directory, "recolored.gbdraw-session.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+        _upgraded_session(load_session_document(path), None, checked=False)
+finally:
+    session_io.legend_rule_row_rekeys = real
+result = json.dumps(calls)
+`, JSON.stringify(session)));
+test('a Session 44 Load re-keys a rule row recolored after its first Generate as the CLI\'s read of the file does', async () => {
+  const session = recoloredRuleSession();
+  const ruleRowRekeys = (rekeys) => rekeys.map(({ fromKey, toKeys, kept }) => ({ fromKey, toKeys, kept }));
+  const cli = ruleRowRekeys(await cliRuleRowRekeys(session));
+  // Three per mode slice of the split file, each to its rule's id: the recolored rule's row and the later rule's
+  // row from their captions; the added rule's from `tRNA [#00aa00]` in the slice whose Legend lists the row `tRNA`,
+  // from `tRNA` in the other mode's slice, whose Legend lists no row.
+  assert.deepEqual(cli.map(({ fromKey }) => fromKey),
+    ['duplicate protein', 'late protein', 'tRNA [#00aa00]', 'duplicate protein', 'late protein', 'tRNA']);
+  assert.ok(cli.every(({ toKeys, kept }) => toKeys.length === 1 && !kept), JSON.stringify(cli));
+  workerCalls.length = 0;
+  const loaded = await load(session);
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  assert.equal(workerCalls.length, 1);
+  // What Load sent Python, read by Python as Load's Worker call reads it.
+  const [sent] = workerRequests.slice(-1);
+  assert.deepEqual(ruleRowRekeys((await pythonUpgrade(sent.document, sent.legendRowLists)).ruleRowRekeys), cli);
+  const [ruleId] = cli[0].toKeys;
+  assert.deepEqual(Object.keys(state.activeDrawing().legendStrokeOverrides), [ruleId]);
+  assert.equal(state.activeDrawing().legendStrokeOverrides[ruleId].strokeWidth, RECOLORED_RULE_STROKE.strokeWidth);
+  const [lateRuleId] = cli[1].toKeys;
+  assert.equal(state.activeDrawing().legendColorOverrides[lateRuleId], '#000000');
+  assert.equal(Object.hasOwn(state.activeDrawing().legendColorOverrides, 'late protein'), false);
+});
+
+// OV-4762 (D-103): Load hands the rule-row re-key the file's Legend row lists in their own field, and nothing else
+// reads them. The Legend colors and strokes each drawing holds after Load, by row key, and those of the drawing that
+// opens in a Session 51 document.
+const legendEditsOf = ({ colorOverrides = {}, strokeOverrides = {} }) => ({
+  colors: { ...colorOverrides }, strokes: Object.keys(strokeOverrides).sort()
+});
+const shownLegendEdits = () => legendEditsOf({
+  colorOverrides: state.activeDrawing().legendColorOverrides, strokeOverrides: state.activeDrawing().legendStrokeOverrides
+});
+const documentLegendEdits = (document, id) => legendEditsOf(document.drawings.find((drawing) => drawing.id === id).editorState.legend);
+// The CLI's read of a file (`_upgraded_session`): its Session 51 document.
+const cliDocument = async (session) => JSON.parse(await evaluatePython(`
+import json, os, tempfile
+from gbdraw.session import _upgraded_session, load_session_document
+with tempfile.TemporaryDirectory() as directory:
+    path = os.path.join(directory, "session.gbdraw-session.json")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(payload)
+    result = json.dumps(_upgraded_session(load_session_document(path), None, checked=False).document.to_dict())
+`, JSON.stringify(session)));
+// RV9d H1: a Session 44 written by fe6861f06 keeps a renamed renderer row's key, so `GC skew (+)` renamed `AT skew`
+// frees the name `GC skew (+)`, which `GC content` then takes; the Legend color and stroke of the row that shows
+// `AT skew` are keyed by that caption. Load keys them by row once, as the CLI does: they stay on `GC skew (+)`.
+test('a Session 44 Load keeps the Legend edits of a row whose name another row took, as the CLI\'s read of the file does', async () => {
+  const session = fixture('feature-edits-circular-copies.v44');
+  const { legend } = session.editorState;
+  const rowAt = (key) => legend.entries.findIndex((entry) => (entry.originalCaption || entry.caption) === key);
+  const skew = rowAt('GC skew (+)');
+  const gc = rowAt('GC content');
+  legend.entries[skew] = { ...legend.entries[skew], caption: 'AT skew', originalCaption: 'GC skew (+)' };
+  legend.entries[gc] = { ...legend.entries[gc], caption: 'GC skew (+)', originalCaption: 'GC content' };
+  legend.colorOverrides = { 'AT skew': '#111111' };
+  legend.strokeOverrides = { 'AT skew': RECOLORED_RULE_STROKE };
+  const cli = await cliDocument(session);
+  const expected = documentLegendEdits(cli, cli.ui.activeDrawingId);
+  assert.deepEqual(expected, { colors: { 'GC skew (+)': '#111111' }, strokes: ['GC skew (+)'] });
+  const loaded = await load(session);
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  assert.equal(state.activeDrawingId.value, cli.ui.activeDrawingId);
+  assert.deepEqual(shownLegendEdits(), expected);
+});
+// RV9d H2: a Session 30 (read by Load through `normalizeSessionData`, which keeps no color of a renderer row) with a
+// rule added after the last Generate, captioned like the renderer row `other proteins` (#dddddd) in another fill.
+// The row's stored color tells the re-key that `other proteins` is the renderer row's, so its Legend color and stroke
+// stay on it, as in Python's conversion of the file (the CLI refuses a Session 27-30).
+test('a Session 30 Load keeps a renderer row\'s Legend edits when a later rule takes its caption, as Python\'s conversion of the file does', async () => {
+  const session = fixture('BGC0000708-BGC0000713.v30');
+  session.config.rules = [...session.config.rules, { feat: 'CDS', qual: 'product', val: 'hypothetical', color: '#00aa00', cap: 'other proteins' }];
+  session.editorState.legend.colorOverrides = { 'other proteins': '#000000' };
+  session.editorState.legend.strokeOverrides = { 'other proteins': RECOLORED_RULE_STROKE };
+  const converted = await pythonUpgrade(session);
+  const expected = documentLegendEdits(converted.document, converted.document.ui.activeDrawingId);
+  assert.deepEqual(expected, { colors: { 'other proteins': '#000000' }, strokes: ['other proteins'] });
+  const loaded = await load(session);
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  assert.equal(state.activeDrawingId.value, converted.document.ui.activeDrawingId);
+  assert.deepEqual(shownLegendEdits(), expected);
+});
+// RV9e N1: a Session 30 that release 0.13.0 saved after a mode switch holds its Result's mode in
+// `cliInvocation.mode` and the mode shown in `ui.mode`; the mode split moves the file's Legend rows and edits to the
+// Result mode's slice. A rule added after the last Generate takes the caption of the renderer row `CDS` in another
+// fill, and the row `CDS` carries a Legend color and a stroke. The re-key reads the file's rows in the slice the split
+// moved them to, so in each drawing the rekeys and the Legend colors and strokes are those of Python's conversion of
+// the file: the edits stay on the renderer row `CDS` of the Result mode's drawing.
+for (const [name, resultMode] of [['mode-switch-circular-result-linear-shown.v30', 'circular'], ['mode-switch-linear-result-circular-shown.v30', 'linear']]) {
+  test(`a Session 30 saved after a mode switch keeps a renderer row's Legend edits in its ${resultMode} Result's drawing at Load, as Python's conversion of the file does`, async () => {
+    const session = fixture(name);
+    assert.notEqual(session.cliInvocation.mode, session.ui.mode);
+    assert.equal(session.cliInvocation.mode, resultMode);
+    session.config.rules = [...(session.config.rules || []), { feat: 'CDS', qual: 'product', val: 'hypothetical', color: '#00aa00', cap: 'CDS' }];
+    session.editorState.legend.colorOverrides = { CDS: '#000000' };
+    session.editorState.legend.strokeOverrides = { CDS: RECOLORED_RULE_STROKE };
+    const converted = await pythonUpgrade(session);
+    const bySlice = (rekeys) => rekeys.map(({ fromKey, toKeys, kept, slice }) => ({ slice, fromKey, toKeys, kept }));
+    const expectedRekeys = bySlice(converted.ruleRowRekeys);
+    assert.deepEqual(expectedRekeys.filter(({ slice }) => slice === resultMode).map(({ fromKey }) => fromKey), ['CDS [#00aa00]']);
+    const expected = Object.fromEntries(converted.document.drawings.map((drawing) => [drawing.mode, legendEditsOf(drawing.editorState.legend)]));
+    assert.deepEqual(expected[resultMode], { colors: { CDS: '#000000' }, strokes: ['CDS'] });
+    workerCalls.length = 0;
+    const loaded = await load(session);
+    assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+    assert.equal(workerCalls.length, 1);
+    const [sent] = workerRequests.slice(-1);
+    assert.deepEqual(bySlice((await pythonUpgrade(sent.document, sent.legendRowLists)).ruleRowRekeys), expectedRekeys);
+    assert.deepEqual(Object.fromEntries(state.drawingList().map((drawing) => [drawing.mode, legendEditsOf({
+      colorOverrides: drawing.legendColorOverrides, strokeOverrides: drawing.legendStrokeOverrides
+    })])), expected);
   });
 }
 
@@ -343,8 +515,8 @@ test('the conversion reply is refused when a repair names a code Load does not w
     result: { document: {}, storedResults: {}, resultSetSources: {}, warnings, movedAnnotationTargets: 0, ruleRowRekeys: [] }
   });
   const sent = { code: 'hash-selector-unmapped', path: 'config.rules', effect: 'changed', count: 2 };
-  assert.deepEqual((await upgradeLegacySession({}, { upgrade: reply([sent]) })).warnings, [sent]);
-  await assert.rejects(upgradeLegacySession({}, { upgrade: reply([{ ...sent, code: 'hash-rule-unread' }]) }),
+  assert.deepEqual((await upgradeLegacySession({}, {}, { upgrade: reply([sent]) })).warnings, [sent]);
+  await assert.rejects(upgradeLegacySession({}, {}, { upgrade: reply([{ ...sent, code: 'hash-rule-unread' }]) }),
     { code: 'RESULT_INVALID' });
 });
 
@@ -359,8 +531,8 @@ test('the conversion reply is refused when a rule row moves to no rule', async (
     }
   });
   const moved = ['rule:["tRNA","product","x"]'];
-  assert.deepEqual((await upgradeLegacySession({}, { upgrade: reply(moved) })).ruleRowRekeys.map(({ toKeys }) => toKeys), [moved]);
-  await assert.rejects(upgradeLegacySession({}, { upgrade: reply([]) }), { code: 'RESULT_INVALID' });
+  assert.deepEqual((await upgradeLegacySession({}, {}, { upgrade: reply(moved) })).ruleRowRekeys.map(({ toKeys }) => toKeys), [moved]);
+  await assert.rejects(upgradeLegacySession({}, {}, { upgrade: reply([]) }), { code: 'RESULT_INVALID' });
 });
 
 test('a Worker failure of a Session 27-44 Load installs nothing, withdraws the stored figure and reports one diagnostic', async () => {

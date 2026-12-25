@@ -390,9 +390,10 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
   assert.equal(helperPayloadKeys(DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT)?.includes('stagedResources'), false);
   assert.equal(helperPayloadKeys('notAHelper'), null);
   // Load of a Session 27-44: the one Worker call takes the document, whose
-  // resources travel inside it, and the schema of the request the file
-  // stored (OV-2052), and stages no file (DESIGN 4.3).
-  assert.deepEqual(helperPayloadKeys(DIAGRAM_HELPER_OPERATIONS.UPGRADE_LEGACY_SESSION), ['document', 'storedRequestSchema']);
+  // resources travel inside it, the schema of the request the file stored
+  // (OV-2052), and the file's Legend row lists, which the rule-row move reads
+  // (OV-4762), and stages no file (DESIGN 4.3).
+  assert.deepEqual(helperPayloadKeys(DIAGRAM_HELPER_OPERATIONS.UPGRADE_LEGACY_SESSION), ['document', 'storedRequestSchema', 'legendRowLists']);
   assert.equal(DIAGRAM_HELPER_STAGING_OPERATIONS.includes(DIAGRAM_HELPER_OPERATIONS.UPGRADE_LEGACY_SESSION), false);
   // New drawing from a region: Python derives the drawing from the source
   // drawing's draft projection, whose resources the page stages.

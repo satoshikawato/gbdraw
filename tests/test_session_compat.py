@@ -64,6 +64,7 @@ from gbdraw.session import (
     upgrade_session_document,
 )
 from gbdraw.session_io import (
+    _SLICE_LEGEND_ROW_LISTS,
     CURRENT_SESSION_VERSION,
     SessionResources,
     split_resource_bytes,
@@ -1954,7 +1955,12 @@ def test_a_request_less_session_30_keeps_its_alignment_target_in_its_drawings(
     assert "renderRequest" not in session
     assert session["orthogroupState"]["selectedOrthogroupAlignmentFeature"] == "og_1"
 
-    converted = drawings_document_from_legacy(session, temporary_directory=tmp_path).document
+    converted = drawings_document_from_legacy(
+        session, temporary_directory=tmp_path, legend_rows={
+            store: rows for store, rows in session.get("editorState", {}).get("legend", {}).items()
+            if store in _SLICE_LEGEND_ROW_LISTS
+        },
+    ).document
 
     assert {
         drawing["id"]: drawing["orthogroupState"].get("selectedOrthogroupAlignmentFeature")
@@ -2760,7 +2766,7 @@ def test_two_mode_session_48_moves_to_drawings_with_no_saved_value_lost() -> Non
 
     with gzip.open(_TWO_MODE_V48_SESSION, "rt", encoding="utf-8") as handle:
         source = json.load(handle)
-    document, facts, _rekeys = drawings_document_of_mode_scoped(source)
+    document, facts, _rekeys = drawings_document_of_mode_scoped(source, legend_rows="document")
     load_session_mapping(document)
 
     linear, circular = document["drawings"]

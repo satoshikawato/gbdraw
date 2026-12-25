@@ -227,7 +227,12 @@ export const sessionLegendEditsByRowKey = (session, version, unread = null) => {
  *   fromKey: string, toKey: string, name: string, at?: string }} DroppedRuleRowRecord
  */
 
+/** The row lists of a Legend (`_LEGEND_ROW_LISTS`). */
 const LEGEND_ROW_LISTS = /** @type {const} */ (['entries', 'dormantEntries', 'deletedEntries']);
+/** The row lists the mode split moves into a slice's Legend (`_SLICE_LEGEND_ROW_LISTS`: those the registry holds). */
+export const SLICE_LEGEND_ROW_LISTS = LEGEND_ROW_LISTS.filter((store) => /** @type {readonly RegistryRow[]} */ (
+  MODE_SCOPED_SETTINGS.rows
+).some((row) => row.domain === 'editorState.legend' && row.path === store));
 const LEGEND_KEY_LISTS = /** @type {const} */ (['originalOrder', 'addedCaptions']);
 const LEGEND_KEYED_STORES = /** @type {const} */ (['colorOverrides', 'strokeOverrides', 'originalColors']);
 
@@ -260,11 +265,16 @@ const uniqueLegendKey = (reserved, preferred) => {
 /**
  * `_SavedRuleRowLists`: the row lists of a saved Legend that tell the key a
  * color rule's row had at Save. `shown`: the rows the drawing's last listing
- * showed (`entries` without `dormant`), each with its fill identity (its
- * record's color, else its `originalColors` color; null when neither gives
- * one, Load sends a Session 40-44's entries without colors); `deleted`: the
- * `deletedEntries`; `dormant`: the dormant entries and `dormantEntries`;
- * `order`: `originalOrder`; `original`: the `originalColors` fills by key.
+ * showed (`entries` without `dormant`), each with its fill identity (the
+ * color of the first such record of its key in the Legend read; null when
+ * that record has none); `deleted`: the `deletedEntries`; `dormant`: the
+ * dormant entries and `dormantEntries`; `order`: `originalOrder`;
+ * `original`: the `originalColors` fills by key. The callers of the two
+ * twins hand them the saved file's rows, not the rows Load's read keeps: the
+ * CLI's read, Web Load of a Session 46-50 and Gallery publication the
+ * document's own Legend, Web Load of a Session 27-44 the row lists it sends
+ * beside the document it read (`legendRowLists`) for the slice the mode split
+ * moved the file's rows to, and its own Legend for the other slice.
  * @typedef {{ shown: ReadonlyMap<string, string | null>, deleted: ReadonlySet<string>,
  *   dormant: ReadonlySet<string>, order: ReadonlySet<string>, original: ReadonlyMap<string, string> }} SavedRuleRowLists
  */
@@ -278,7 +288,7 @@ const savedRuleRowLists = (legend) => {
   const shown = new Map();
   entries.filter((row) => row.dormant !== true).forEach((row) => {
     const key = legendRecordKey(row);
-    if (!shown.has(key)) shown.set(key, row.color != null ? legendColorIdentity(row.color) : original.get(key) ?? null);
+    if (!shown.has(key)) shown.set(key, row.color != null ? legendColorIdentity(row.color) : null);
   });
   const dormant = [...entries.filter((row) => row.dormant === true), ...legendRowsOf(legend, 'dormantEntries')];
   const order = legend.originalOrder;
@@ -366,8 +376,8 @@ const ruleRowBracketChain = (reserved, caption, fill, present) => {
 
 /**
  * `_rule_row_save_key`: the key the row of one caption and fill had at Save,
- * read from the saved Legend's row lists alone (the rows the last listing
- * showed, deleted and left dormant, and its inventory `originalOrder`;
+ * read from the saved Legend's row lists and its inventory alone (the rows
+ * the last listing showed, deleted and left dormant, and `originalOrder`;
  * `originalColors`, the first draw's record, gives no key), in this order
  * (the first test that holds gives the key):
  * 1-2. `k1` (`ruleRowBracketChain`) is a shown or deleted row: the last key
@@ -377,7 +387,8 @@ const ruleRowBracketChain = (reserved, caption, fill, present) => {
  * 5-6. `k1` is a dormant row or in `originalOrder`: `k1`;
  * 7. several fills, or the caption is a shown row of another fill: `k1`;
  * 8. else the caption, the key the allocation gives the row on its next draw
- *    (a row the lists do not hold).
+ *    (the caption is neither a shown nor a deleted row; it may be a dormant
+ *    row or in `originalOrder`).
  * @param {SavedRuleRowLists} lists @param {ReadonlySet<string>} reserved
  * @param {string} caption @param {string} fill @param {boolean} oneFill
  */
@@ -397,12 +408,15 @@ const ruleRowSaveKey = (lists, reserved, caption, fill, oneFill) => {
  * with the ids of the rules that draw that row now (an older Reset fill
  * rule's: its type's key, D-71): the twin of
  * `legend_rule_row_rekeys` (gbdraw/session_io.py), which says how v0.14.5
- * allocated them. Each row's Save-time key is read from the saved row lists
- * alone (`ruleRowSaveKey`, the one ordered reading); the captions and the keys
- * already given are reserved,
- * the `originalColors` keys are not. `legend` is a slice's Legend with its
- * set's `originalOrder` and `originalColors`. `typeColors` are the drawing's
- * type colors, which tell a rule an older Reset fill color wrote
+ * allocated them. The saving build writes the rows its last listing showed
+ * into the Legend's row lists (`entries`, `deletedEntries`, the dormant rows);
+ * the first draw's records (`originalColors`) and the inventory
+ * (`originalOrder`) can be stale. So each row's Save-time key is read from the
+ * row lists and the inventory alone (`ruleRowSaveKey`, the one ordered
+ * reading; `originalColors` gives no key); the captions and the keys already
+ * given are reserved, the `originalColors` keys are not. `legend` is a slice's
+ * Legend with its set's `originalOrder` and `originalColors`. `typeColors` are
+ * the drawing's type colors, which tell a rule an older Reset fill color wrote
  * (`isSavedResetRule`). `kept`: the key is the caption, listed in
  * `originalColors` in the rule's fill (a renderer row the rule row joined).
  * @param {Fields} legend

@@ -41,6 +41,8 @@ from gbdraw.session_io import (
     CANONICAL_SESSION_MIN_VERSION,
     DEPTH_FILE_ENCODING,
     DRAWINGS_SESSION_MIN_VERSION,
+    FileLegendRowLists,
+    LegendRowSource,
     LegendRuleRowRekey,
     MODE_SCOPED_SESSION_MAX_VERSION,
     mode_slice_of_version,
@@ -2042,7 +2044,7 @@ def _upgraded_session(
     # The move reads the document's own data, whose manifest stays sealed
     # (``to_dict`` thaws it), and builds a new document that SessionDocument
     # copies: the manifest is not checked again.
-    current_drawings, rule_row_rekeys = _drawings_of_current(upgrade.document._data)
+    current_drawings, rule_row_rekeys = _drawings_of_current(upgrade.document._data, legend_rows="document")
     # A stored Result keys its rule rows by caption, while this Session keys them by rule; nothing here redraws it,
     # so the Results of each drawing with a color rule that gives one feature type a Legend name (edited or not, matched
     # or not: the rules alone decide; an older Reset fill rule is one, whose row now has its type's key) are dropped.
@@ -2067,16 +2069,19 @@ def _drawings_of_current(
     data: Mapping[str, Any],
     *,
     stored_results: StoredResults | None = None,
+    legend_rows: LegendRowSource,
 ) -> tuple[GbdrawSession51, list[LegendRuleRowRekey]]:
     """A mode-scoped (46-50) document's data moved to drawings, the drawings of
     ``stored_results`` counting as drawings with a Result, its rule rows read in
     each slice's stored type colors (``stored_slice_type_colors``, as Web Load
-    reads them), and the moves of those rows; a refusal is a
+    reads them) on the Legend row lists ``legend_rows`` names, and the moves
+    of those rows; a refusal is a
     :class:`SessionConversionError`."""
 
     try:
         drawings, _source_facts, rule_row_rekeys = drawings_document_of_mode_scoped(
-            data, stored_result_modes=frozenset(stored_results or ()), type_colors_of=stored_slice_type_colors
+            data, stored_result_modes=frozenset(stored_results or ()), type_colors_of=stored_slice_type_colors,
+            legend_rows=legend_rows,
         )
     except SessionError:
         raise
@@ -2090,6 +2095,7 @@ def drawings_document_from_legacy(
     *,
     temporary_directory: str | Path | None = None,
     stored_request_schema: int | None = None,
+    legend_rows: FileLegendRowLists,
 ) -> LegacyDrawings:
     """A Session 27-44 as a Session 51, as Web Load reads it, with its stored
     Results, where each drawing's Result set was in the file, Load repairs, and
@@ -2124,6 +2130,12 @@ def drawings_document_from_legacy(
     versions raise :class:`SessionVersionError`. ``stored_request_schema``
     is the schema of the request the file stored, which Web Load's reader
     read before sending it; None reads it from the request.
+    ``legend_rows`` are the row lists of the file's Legend that the mode
+    split moves, as the file holds them, which Load's read does not keep (it
+    drops the colors of rows of Python's): the move of the rule rows reads
+    those in the slice the mode split moved the file's rows to, as the CLI's
+    read of the file reads that slice's own, and no other step reads them
+    (OV-4762).
     """
 
     loaded = data if isinstance(data, SessionDocument) else _web_read_document(data)
@@ -2149,7 +2161,7 @@ def drawings_document_from_legacy(
             stored_request_schema=stored_request_schema,
         ).document
         current, sources = upgraded.to_dict(), upgraded._resource_sources
-    drawings, rule_row_rekeys = _drawings_of_current(current, stored_results=stored_results)
+    drawings, rule_row_rekeys = _drawings_of_current(current, stored_results=stored_results, legend_rows=legend_rows)
     drawing_ids = {drawing["id"] for drawing in drawings["drawings"]}
     if not stored_results.keys() <= drawing_ids:
         raise SessionConversionError(

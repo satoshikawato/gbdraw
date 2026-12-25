@@ -1351,7 +1351,7 @@
       }
     },
     {
-      "name": "OV-4382: an entry without a color (Load sends a Session 40-44's entries so) takes its row fill from originalColors, so the rule row keeps its caption key and, kept, has its entry under the caption and the rule id (D-53)",
+      "name": "a shown entry without a color (no saved Session writes one; every caller hands the re-key the saved file's rows, on the Web a Session 27-44's in the Load field legendRowLists, for the slice the mode split moved them to) is a shown row of no known fill, which reads as the rule's fill (originalColors gives no fill), so the rule row keeps its caption key and, kept, has its entry under the caption and the rule id (D-53)",
       "legend": {
         "entries": [
           {

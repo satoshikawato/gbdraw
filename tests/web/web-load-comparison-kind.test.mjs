@@ -265,6 +265,6 @@ test('a Session 27-44 with a table bound to features still converts after the pr
   assert.equal(withStoredTablesWithoutProteinMatches(session.renderRequest, session.resources).comparisons
     .find((item) => item.resourceId === given(1)).proteinMatches, false);
   const document = { ...session, renderRequest: read.requests[0], resources: read.resources };
-  const { result } = await pythonLegacySessionUpgrader()('upgradeLegacySession', { document, storedRequestSchema: 5 });
+  const { result } = await pythonLegacySessionUpgrader()('upgradeLegacySession', { document, storedRequestSchema: 5, legendRowLists: {} });
   assert.equal(result.error, undefined);
 });
