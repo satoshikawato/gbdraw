@@ -17,30 +17,35 @@ export const RESULT_BASE_SELECTOR = RESULT_BASE_ATTRIBUTES
   .map((attribute) => `[${resultBaseAttribute(attribute)}]`).join(', ');
 
 // The similarity-group highlight (app/orthogroups.js) strokes a mounted
-// Result's feature paths until it is cleared, and keeps the value each path
-// showed before it in `data-og-original-<attribute>` ('' : none), which the
-// clear puts back. The highlight is no value of the drawing: the reader of
-// drawn values below reads through its record, and the highlight moves no
-// revision.
-export const HIGHLIGHT_ATTRIBUTES = Object.freeze(['stroke', 'stroke-width']);
+// Result's feature paths with these values until it is cleared, and keeps the
+// value each path showed before it in `data-og-original-<attribute>`
+// ('' : none), which the clear puts back. The highlight is no value of the
+// drawing: the reader of drawn values below reads through its record while the
+// path still shows the highlight's value, and the highlight moves no revision.
+/** @type {ReadonlyMap<string, string>} The highlight's value of each attribute it strokes. */
+export const HIGHLIGHT_VALUES = new Map([['stroke', '#2563eb'], ['stroke-width', '2.4']]);
+export const HIGHLIGHT_ATTRIBUTES = Object.freeze([...HIGHLIGHT_VALUES.keys()]);
 /** @param {string} attribute */
 export const highlightRecordAttribute = (attribute) => `data-og-original-${attribute}`;
 export const HIGHLIGHT_RECORD_SELECTOR = HIGHLIGHT_ATTRIBUTES
   .map((attribute) => `[${highlightRecordAttribute(attribute)}]`).join(', ');
 
 // The value Python drew for `attribute` on an element: its record, else the
-// value it showed before a similarity-group highlight, else the attribute as
-// it is (null: none).
+// value it showed before a similarity-group highlight while it still shows the
+// highlight's value (an edit withdrawn during the highlight writes Python's
+// value over it), else the attribute as it is (null: none).
 /**
  * @param {Element | null | undefined} element
  * @param {string} attribute
  * @returns {string | null}
  */
 export const pythonDrawnAttribute = (element, attribute) => {
-  const record = [resultBaseAttribute(attribute), highlightRecordAttribute(attribute)]
-    .map((name) => element?.getAttribute?.(name) ?? null).find((value) => value !== null);
+  const shown = element?.getAttribute?.(attribute) ?? null;
+  const records = [resultBaseAttribute(attribute)];
+  if (shown !== null && shown === HIGHLIGHT_VALUES.get(attribute)) records.push(highlightRecordAttribute(attribute));
+  const record = records.map((name) => element?.getAttribute?.(name) ?? null).find((value) => value !== null);
   if (record !== undefined) return record === '' ? null : record;
-  return element?.getAttribute?.(attribute) ?? null;
+  return shown;
 };
 
 /** @param {Element | null | undefined} root */
