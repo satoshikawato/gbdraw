@@ -309,6 +309,70 @@ test('Load fits a Session 30\'s Depth rows, as 0.14.5 did, and leaves a settings
   }
 });
 
+test('each Session 51 drawing loads settings only by its own request, whichever drawing opens (OV-4854)', async () => {
+  // A Linear drawing that holds a request, with a filled and an empty File card, beside a Circular drawing that holds
+  // none: Load resolves the Linear drawing's record inputs (the empty card is left out) whichever drawing was shown.
+  const session = fixture('BGC0000708-BGC0000713.v30');
+  const [card] = session.files.linearSeqs;
+  assert.equal((await load({ ...session, results: [], files: { ...session.files, linearSeqs: [card] } })).status, 'ok');
+  const saved = await exportSession('cards', { askChoice: async () => 'download' });
+  assert.equal(saved.status, 'saved', JSON.stringify(saved.error));
+  const written = await readSavedSession(saved.blob);
+  assert.deepEqual(written.drawings.map(({ mode, renderRequest }) => [mode, renderRequest !== null]), [['linear', true], ['circular', false]]);
+  for (const active of ['linear', 'circular']) {
+    const copy = structuredClone(written);
+    copy.ui.activeDrawingId = copy.drawings.find(({ mode }) => mode === active).id;
+    const { linearSeqs } = copy.drawings.find(({ mode }) => mode === 'linear').webFiles.bindings;
+    linearSeqs.push({ ...linearSeqs[0], uid: 'linear-seq-empty', gb: null, gff: null, fasta: null, depth: null });
+    assert.equal((await load(copy)).status, 'ok');
+    const linear = state.drawingList().find(({ mode }) => mode === 'linear');
+    assert.deepEqual(linear.linearSeqs.map(({ uid }) => uid), [card.uid], `${active} shown`);
+    assert.deepEqual(linear.linearRecordRows.map(({ uid }) => uid), [card.uid], `${active} shown`);
+  }
+  // With the Linear drawing shown, the Circular drawing, which holds no request, still loads settings only: its Depth
+  // rows are not fitted, so a manual Depth row that names no Depth series stays on and is not listed.
+  const row = { id: 'depth_manual', renderer: 'depth', enabled: true, side: 'inside', z: 0, params: { track_index: 4 } };
+  const copy = structuredClone(written);
+  copy.ui.activeDrawingId = copy.drawings.find(({ mode }) => mode === 'linear').id;
+  const { adv } = copy.drawings.find(({ mode }) => mode === 'circular').config;
+  adv.circular_track_slots = [...adv.circular_track_slots, row];
+  const loaded = await load(copy);
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  const circular = state.drawingList().find(({ mode }) => mode === 'circular');
+  assert.equal(circular.adv.circular_track_slots.find(({ id }) => id === row.id).enabled, true);
+  assert.deepEqual(loaded.repairs.filter(({ code }) => code === 'depth-row-disabled'), []);
+});
+
+test('a Session 51 drawing beside a shown drawing whose request cannot be read loads by its own request (OV-4854)', async () => {
+  // The shown Circular drawing loads settings only; the Linear drawing beside it, which holds its own request, loads its
+  // record row and its track stack as when the Circular request is read.
+  const document = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))]));
+  document.ui.activeDrawingId = document.drawings.find(({ mode }) => mode === 'circular').id;
+  const linearOf = async (copy) => {
+    const loaded = await load(copy);
+    assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+    const linear = state.drawingList().find(({ mode }) => mode === 'linear');
+    return { rows: linear.linearRecordRows.map(({ uid, row }) => [uid, row]), slots: structuredClone(linear.adv.linear_track_slots) };
+  };
+  const read = await linearOf(structuredClone(document));
+  assert.equal(read.rows.length, 1);
+  const unreadable = structuredClone(document);
+  unreadable.drawings.find(({ mode }) => mode === 'circular').renderRequest = { schema: 'x' };
+  assert.deepEqual(await linearOf(unreadable), read);
+});
+
+test('a Session 30 whose Circular axis index lies outside its stack installs the index its Load lists, as 0.14.5 did', async () => {
+  const session = { ...fixture('BGC0000708-BGC0000713.v30'), results: [] };
+  const adv = { ...session.config.adv, circular_track_slots_axis_index: 99 };
+  assert.equal(adv.circular_track_slots.length, 4);
+  const loaded = await load({ ...session, config: { ...session.config, adv } });
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  const listed = loaded.repairs.filter(({ path }) => path.endsWith('circular_track_slots_axis_index'));
+  assert.equal(listed.length, 1, JSON.stringify(loaded.repairs));
+  const circular = state.drawingList().find(({ mode }) => mode === 'circular');
+  assert.equal(circular.adv.circular_track_slots_axis_index, 4, JSON.stringify(listed));
+});
+
 test('a request-less Session 30 shows its alignment target and saves a file Python reads (OV-2006, OV-2047)', async () => {
   // The stored figure is left out: a figure without a catalog is not saved
   // before a Generate (D-25).
