@@ -738,6 +738,18 @@ def _part_fits(start: int, end: int, length: int, over_origin: bool) -> bool:
     return 0 <= start and (end <= length or over_origin and start < length and end - start <= length)
 
 
+def _turn_shift(part: Location, length: int) -> int:
+    """The shift that reads ``part`` of a feature on a circular record of ``length`` bases on the record's own turn
+    when it lies on the next one: ``-length`` for a part that starts past the record's end, as NCBI writes a part
+    of a feature over the origin one turn on so the location stays in increasing order (``121..130`` for ``21..30``
+    on 100 bp; OV-4798), and ``length`` for such a part once reversed, which ends before the origin; else 0. A part
+    of another sequence (``ref``) lies on no turn of this one."""
+
+    if getattr(part, "ref", None):
+        return 0
+    return -length if int(part.start) >= length else length if int(part.end) <= 0 else 0
+
+
 def location_fits_record(parts: Iterable[Location], length: int, *, over_origin: bool) -> bool:
     """Whether a location fits in a record of ``length`` bases (OV-3678, OV-3724).
 
@@ -745,14 +757,37 @@ def location_fits_record(parts: Iterable[Location], length: int, *, over_origin:
     record and run past its end, covering at most all of it: the GFF3 way to write a span over the origin, which
     :func:`location_over_origin` writes as the join it is; or, the location once reversed (a reversal writes
     ``81..110`` on 100 bp as ``[-10:20]``), every part may start before the origin and end in the record, so a
-    reversed record fits as the record it was reversed from (OV-4143). A part that starts outside the record
-    otherwise, is longer than it, or runs past the end of a record not drawn as a circle cannot be drawn on it.
+    reversed record fits as the record it was reversed from (OV-4143). There a part one turn on (or, reversed, one
+    turn before the origin) reads one turn back first (:func:`location_on_record_turn`, OV-4798). A part that starts
+    outside the record otherwise, is longer than it, or runs past the end of a record not drawn as a circle cannot
+    be drawn on it.
     """
 
-    spans = [(int(part.start), int(part.end)) for part in parts]
+    spans = []
+    for part in parts:
+        shift = _turn_shift(part, length) if over_origin else 0
+        spans.append((int(part.start) + shift, int(part.end) + shift))
     return all(_part_fits(start, end, length, over_origin) for start, end in spans) or over_origin and all(
         _part_fits(length - end, length - start, length, True) for start, end in spans
     )
+
+
+def location_on_record_turn(location: Location, length: int) -> Location:
+    """``location`` on a circular record of ``length`` bases with each part that lies on the next turn read on the
+    record's own (:func:`_turn_shift`): ``join(61..80,121..130)`` on 100 bp is ``join(61..80,21..30)``, as the
+    GenBank file writes it (OV-4798). A part that starts in the record and runs past its end stays as written, a
+    span over the origin. The part's ends keep their kind and fuzz. ``location`` itself when no part moves.
+
+    It moves a part one turn whether or not the location fits, so it reads only a feature the fit keeps
+    (``gbdraw.io.record_fit.fit_features_to_record``), which is then a copy at this place."""
+
+    shifts = [_turn_shift(part, length) for part in location.parts]
+    if not any(shifts):
+        return location
+    parts = [part._shift(shift) if shift else part for part, shift in zip(location.parts, shifts)]
+    if len(parts) == 1:
+        return parts[0]
+    return CompoundLocation(parts, operator=getattr(location, "operator", None) or "join")
 
 
 def location_on_one_turn(location: Location, length: int) -> Location:
@@ -791,8 +826,9 @@ def location_over_origin(location: Location, length: int) -> Location:
     """A feature's ``location`` on a circular record of ``length`` bases: a part that starts in the record and runs
     past its end (at most one turn) is split at the origin into the part up to the end and the part from the start,
     in biological order, as a GenBank file writes ``join(81..100,1..10)`` for GFF3's ``81..110`` on 100 bp; once
-    reversed (``[-10:20]``) alike (:func:`location_on_one_turn`). The cut points at the origin are exact; the part's
-    own ends keep their kind and fuzz.
+    reversed (``[-10:20]``) alike (:func:`location_on_one_turn`); a part one turn on reads one turn back first
+    (``101..110`` is ``1..10``, OV-4798). The cut points at the origin are exact; the part's own ends keep their kind
+    and fuzz.
 
     Only a location that fits the record over its origin (:func:`location_fits_record` with ``over_origin``, as
     written or as reversed) is read so; any other location, one that lies in the record or one that does not fit it,
