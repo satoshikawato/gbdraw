@@ -149,3 +149,29 @@ test('label halos, underline casings and boxes keep pointer-events none (LP-D105
   assert.match(sanitized, /<line [^>]*pointer-events="none"/);
   assert.match(sanitized, /<rect [^>]*pointer-events="none"/);
 });
+
+test('sanitized SVG writes a no-break space as a character reference XML reads', () => {
+  // DOMPurify serializes as HTML, which writes U+00A0 as `&nbsp;` in text and
+  // attribute values; a literal "&nbsp;" in the source comes back as `&amp;nbsp;`.
+  const htmlSerialized = [
+    '<svg xmlns="http://www.w3.org/2000/svg">',
+    '<text aria-label="a&nbsp;b">gene&nbsp;A</text>',
+    '<text>&amp;nbsp;</text>',
+    '</svg>'
+  ].join('');
+  const sanitized = sanitizeSvgContent('<svg xmlns="http://www.w3.org/2000/svg"></svg>', {
+    sanitize() {
+      return htmlSerialized;
+    }
+  });
+
+  assert.equal(
+    sanitized,
+    [
+      '<svg xmlns="http://www.w3.org/2000/svg">',
+      '<text aria-label="a&#160;b">gene&#160;A</text>',
+      '<text>&amp;nbsp;</text>',
+      '</svg>'
+    ].join('')
+  );
+});

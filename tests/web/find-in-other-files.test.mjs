@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 const { createFindInOtherFiles } = await import('../../gbdraw/web/js/app/find-in-other-files.js');
-const { referenceWindowOf, locateLosatJobs } = await import('../../gbdraw/web/js/services/find-in-other-files.js');
+const { referenceWindowOf, locateLosatJobs, windowSpanText } = await import('../../gbdraw/web/js/services/find-in-other-files.js');
+const { REVERSE_MARK } = await import('../../gbdraw/web/js/contracts/schema.generated.js');
 const { proposalView, windowDrafts } = await import('../../gbdraw/web/js/app/find-in-other-files/proposal.js');
 
 const record = (recordKey, recordId, length, circular = false) => ({ recordKey, recordId, length, circular });
@@ -227,6 +228,14 @@ test('a reference row reads as the record card reads its Region fields', () => {
   assert.deepEqual(referenceWindowOf({ start: '8100', end: '1501', acrossOrigin: true }), { window: { start: 8100, end: 1501, reverseComplement: false } });
   assert.deepEqual(referenceWindowOf({ start: '100', end: '1501', acrossOrigin: true }), { reason: 'ORIGIN_NEEDS_START_AFTER_END' });
   assert.deepEqual(referenceWindowOf({ start: '1.5', end: '9', acrossOrigin: false }), { reason: 'NOT_WHOLE' });
+});
+
+// The mark after a reversed window is Python's (`gbdraw.layout.record_units.REVERSE_MARK`, as `gbdraw locate`, the
+// one-circle band and a Linear window list write it), carried by the generated contracts.
+test('a reversed window\'s span ends with the mark Python writes', () => {
+  assert.equal(REVERSE_MARK, ' (−)');
+  assert.equal(windowSpanText({ start: 1234, end: 7654, reverse_complement: true }), `1,234–7,654${REVERSE_MARK}`);
+  assert.equal(windowSpanText({ start: 1234, end: 7654, reverse_complement: false }), '1,234–7,654');
 });
 
 test('a cancelled search adds nothing and keeps the dialog on the search', async () => {

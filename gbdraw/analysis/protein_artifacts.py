@@ -537,10 +537,10 @@ def normalize_derived_losatp_settings(
         normalize_collinearity_search_scope,
     )
     from .collinearity_units import normalize_collinearity_unit_mode
-    from .protein_colinearity import normalize_orthogroup_membership_mode
+    from .protein_colinearity import PROTEIN_RESULT_MODES, normalize_orthogroup_membership_mode
 
     normalized_mode = str(mode or "pairwise").strip().lower()
-    if normalized_mode not in {"pairwise", "orthogroup", "collinear"}:
+    if normalized_mode not in PROTEIN_RESULT_MODES:
         raise ValueError(f"Unsupported LOSATP blastp mode: {mode!r}")
     normalized_max_hits = 5
     if normalized_mode == "pairwise":

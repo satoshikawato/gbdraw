@@ -3,12 +3,13 @@
 
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple, Optional
 
 import pandas as pd
 from pandas import DataFrame
 
+from ..core.text import xml_safe_text
 from ..exceptions import CopiedInputError, InputFileError, ParseError, ValidationError
 from ..io.table_text import (
     LEGACY_TABLE_ROWS,
@@ -351,7 +352,10 @@ def _resolve_label_override(
             continue
 
         if qualifier_key == "label":
-            if pattern.search(base_label):
+            # The label as drawn or as it is (OV-4561): the Web writes a row from the drawn text, and a row written
+            # with the character itself, which matched the raw label before, keeps applying.
+            drawn_label = xml_safe_text(base_label)
+            if pattern.search(drawn_label) or (drawn_label != base_label and pattern.search(base_label)):
                 return replacement
             continue
 
@@ -494,6 +498,21 @@ def feature_label(
     return FeatureLabel(text if label and text else label, source)
 
 
+def priority_label(
+    feature_type: str, qualifiers: Mapping[str, object], priority_map: Mapping[str, Sequence[str]]
+) -> tuple[str, Optional[str]]:
+    """The label the qualifier priority names a feature of ``feature_type`` from, before any table or edit: the first
+    value of the first qualifier of its priority (``priority_map``'s, else :data:`DEFAULT_LABEL_PRIORITY`) that has
+    one, as the qualifier holds it, and that key in lower case; ``("", None)`` when no key of the priority has a
+    value. The label every diagram draws and the Web's label rule read (``catalog_sequences``) both start here."""
+
+    for key in priority_map.get(feature_type, DEFAULT_LABEL_PRIORITY):
+        values = _get_qualifier_values(qualifiers, key)
+        if values:
+            return values[0], str(key).lower()
+    return "", None
+
+
 def _label_text(
     feature: Any,
     label_filtering: Mapping,
@@ -515,15 +534,7 @@ def _label_text(
         hash_rules = [rule for rule in label_override_rules if rule.get("qualifier_normalized") == "hash"]
         non_hash_rules = [rule for rule in label_override_rules if rule.get("qualifier_normalized") != "hash"]
 
-    priority_list = priority_map.get(feature_type, DEFAULT_LABEL_PRIORITY)
-    final_label = ""
-    source: Optional[str] = None
-    for key in priority_list:
-        values = _get_qualifier_values(qualifiers, key)
-        if values:
-            final_label = values[0]
-            source = str(key).lower()
-            break
+    final_label, source = priority_label(feature_type, qualifiers, priority_map)
 
     # Hash-based per-feature overrides are highest priority and can bypass whitelist/blacklist filters.
     if hash_rules:
@@ -578,7 +589,11 @@ def _label_text(
         if not is_eligible:
             return "", source
 
-    if not whitelist_map and any(str(bl).lower() in final_label.lower() for bl in blacklist):
+    # Keyword and label both as drawn (OV-4561): a keyword typed as the label appears, or written with the
+    # character itself, hides it.
+    if not whitelist_map and any(
+        xml_safe_text(str(bl)).lower() in xml_safe_text(final_label).lower() for bl in blacklist
+    ):
         return "", source
 
     if non_hash_rules:

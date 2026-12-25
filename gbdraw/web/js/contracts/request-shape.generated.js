@@ -161,9 +161,10 @@ export const CANONICAL_REQUEST_DESCRIPTION = Object.freeze({
         }),
         cardinality: Object.freeze({kind: "literal", values: Object.freeze(["exactly_one", "first", "all"])}),
         display: Object.freeze({kind: "ref", name: "CanonicalRecordDisplayOptions"}),
-        windows: Object.freeze({kind: "array", items: Object.freeze({kind: "ref", name: "CanonicalRecordWindow"})})
+        windows: Object.freeze({kind: "array", items: Object.freeze({kind: "ref", name: "CanonicalRecordWindow"})}),
+        sourceRecordIds: Object.freeze({kind: "array", items: Object.freeze({kind: "string", pattern: "."}), minItems: 1})
       }),
-      optional: Object.freeze([]),
+      optional: Object.freeze(["sourceRecordIds"]),
       open: false,
       defaults: Object.freeze({
         cardinality: "exactly_one",

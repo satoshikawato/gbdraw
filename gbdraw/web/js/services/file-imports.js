@@ -2,6 +2,8 @@
 import { normalizeDefaultColor, normalizeSpecificRuleColor } from '../utils/color-utils.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { normalizeTsvCell } from '../utils/tsv-cell.js';
+import { BLANK_CAPTION_PATTERN } from '../contracts/schema.generated.js';
+import { pythonStrip } from '../utils/python-spaces.js';
 import { CARD_ROW_MARKS } from './card-row-marks.js';
 /** @import { CardRowMarks } from './card-row-marks.js' */
 
@@ -16,6 +18,20 @@ import { CARD_ROW_MARKS } from './card-row-marks.js';
  */
 
 const SPECIFIC_RULE_COLUMNS = Object.freeze(['feature_type', 'qualifier', 'pattern', 'color']);
+
+// A blank caption: one that draws nothing (`BLANK_CAPTION_PATTERN` of gbdraw/features/colors.py: Python's spaces, not
+// JavaScript's `trim`, characters XML forbids, and characters a renderer draws as nothing; OV-4561, OV-4615).
+const BLANK_CAPTION = new RegExp(`^${BLANK_CAPTION_PATTERN}$`, 'u');
+/**
+ * A color rule's caption as gbdraw reads it: stripped as Python strips (`pythonStrip`), '' when it is blank, so a
+ * caption of U+0001 or U+200B is no caption, as an empty one. Python's `rule_caption` (gbdraw/features/colors.py);
+ * both answer the `color_table_file` of tests/fixtures/saved_rule_captions.json and tests/fixtures/legend_generated_rows.json.
+ * @param {unknown} value
+ */
+export const readRuleCaption = (value) => {
+  const caption = String(value ?? '');
+  return BLANK_CAPTION.test(caption) ? '' : pythonStrip(caption);
+};
 
 // The request fields of each editor table: the Web writes the `File` form, and
 // the CLI and the Python API write the canonical `Table` form. Python reads the
@@ -54,6 +70,10 @@ const requireColumnCount = (parts, columnCount, row) => {
 // a line break a short row. For them (`repairs`), a row is read as the current
 // writer writes it: the extra cells join the last field with one space, and a row
 // without its required fields (`complete`) is dropped; `repairs` lists each one.
+// A cell loses the spaces around it that Python's str.strip takes, as Python
+// reads the Default colors cell and a repaired row's cells
+// (gbdraw/io/table_text.py::repair_legacy_table_text): String.trim would also
+// take a U+FEFF that Python keeps, and pass a color Python refuses.
 /**
  * @param {string} line
  * @param {number} columnCount
@@ -66,10 +86,10 @@ const tableCells = (line, columnCount, row, repairs, complete) => {
   const parts = line.split('\t');
   if (!repairs) {
     requireColumnCount(parts, columnCount, row);
-    return parts.map((part) => part.trim());
+    return parts.map(pythonStrip);
   }
   const cells = [...parts.slice(0, columnCount - 1), parts.slice(columnCount - 1).join('\t')]
-    .map(normalizeTsvCell);
+    .map((cell) => pythonStrip(cell.replace(/[\t\r\n]+/g, ' ')));
   if (parts.length < columnCount || !complete(cells)) {
     repairs.push({ row, repair: 'dropped' });
     return null;
@@ -121,16 +141,19 @@ export const parseColorTable = (text, { legacyRows = false } = {}) => {
 export const parseSpecificRules = (text) => {
   /** @type {ParsedSpecificRule[]} */
   const rules = [];
-  /** @type {ParsedSpecificRule[]} */
-  const rulesWithCaptions = [];
   /** @type {Set<string>} */
   const identities = new Set();
-  const lines = String(text ?? '').split(/\r?\n/);
+  // The lines Python reads (gbdraw/io/table_text.py::read_table_lines): every
+  // U+FEFF at the start goes (a text decoder drops only one), universal
+  // newlines end a line at \r\n, \r or \n, and a line is blank or a comment
+  // once the spaces str.strip takes are gone.
+  const lines = String(text ?? '').replace(/^\uFEFF+/, '').split(/\r\n|\r|\n/);
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
     const lineNo = index + 1;
-    if (!line.trim() || line.trim().startsWith('#')) continue;
+    const content = pythonStrip(line);
+    if (!content || content.startsWith('#')) continue;
     const parts = line.split('\t');
     if (
       parts.length >= 2 &&
@@ -142,7 +165,9 @@ export const parseSpecificRules = (text) => {
       throw diagnosticError('TABLE_INVALID', { row: lineNo, reason: 'SPECIFIC_COLUMNS' });
     }
 
-    const [feat, qual, val, colorRaw, captionRaw = ''] = parts.map((part) => part.trim());
+    // The color cell is read as Python's table check reads it (normalizeSpecificRuleColor).
+    const [feat, qual, val] = parts.slice(0, 3).map((part) => part.trim());
+    const colorRaw = pythonStrip(parts[3]);
     const required = [feat, qual, val, colorRaw];
     const missingIndex = required.findIndex((value) => !value);
     if (missingIndex >= 0) {
@@ -159,16 +184,15 @@ export const parseSpecificRules = (text) => {
       qual,
       val,
       color,
-      cap: captionRaw
+      cap: readRuleCaption(parts[4])
     };
     const identity = JSON.stringify([rule.feat, rule.qual, rule.val, rule.color, rule.cap]);
     if (identities.has(identity)) continue;
     identities.add(identity);
     rules.push(rule);
-    if (rule.cap) rulesWithCaptions.push(rule);
   }
 
-  return { rules, rulesWithCaptions, count: rules.length };
+  return { rules, count: rules.length };
 };
 
 /** @param {ReadonlyArray<EditorTableRow | null | undefined> | null | undefined} rules */
@@ -178,7 +202,9 @@ export const serializeSpecificRules = (rules) => {
       normalizeTsvCell(rule?.feat),
       normalizeTsvCell(rule?.qual),
       normalizeTsvCell(rule?.val),
-      normalizeTsvCell(rule?.color),
+      // As Python reads the color cell (`parseSpecificRules`): a rule whose color
+      // only holds spaces gets no row, as in the CLI replay of a Session.
+      pythonStrip(normalizeTsvCell(rule?.color)),
       normalizeTsvCell(rule?.cap)
     ])
     .filter((fields) => fields.slice(0, 4).every(Boolean))

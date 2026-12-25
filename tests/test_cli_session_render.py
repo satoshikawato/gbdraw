@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import os
 import re
 import subprocess
@@ -267,6 +268,126 @@ def test_a_moved_canvas_record_saves_its_session_under_its_own_record(tmp_path: 
 
     saved = drawn_rows(json.loads(read_session_text(session)))
     assert saved and {(row["record_id"], row["record_index"]) for row in saved} == {("moved", 0)}
+
+
+def _turned_back_at_save(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The IDs of the whole reversed records the Session writer turns back, in the order it turns them."""
+
+    from gbdraw import session_request_codec
+
+    turned_back: list[str] = []
+    turned_from = session_request_codec._record_turned_from
+
+    def counted(record: SeqRecord) -> SeqRecord | None:
+        turned = turned_from(record)
+        if turned is not None:
+            turned_back.append(str(record.id))
+        return turned
+
+    monkeypatch.setattr(session_request_codec, "_record_turned_from", counted)
+    return turned_back
+
+
+def _reverse_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [line for line in caplog.messages if line.startswith("Reverse complemented")]
+
+
+@pytest.mark.parametrize("subset", [False, True], ids=["whole-file", "subset"])
+@pytest.mark.parametrize("layout", [["--one_circle"], ["--multi_record_canvas"], []], ids=["one-circle", "grid", "batch"])
+def test_a_circular_session_stores_a_reversed_record_as_its_file_with_reverse_on(
+    tmp_path: Path, layout: list[str], subset: bool, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OV-4394: a record that a records table reverses in a Circular drawing of several records is saved as its file
+    with Reverse on (PD-OI-2242), so the replay numbers its ticks and names its features as the first render did.
+    The same holds when the table draws only some records of the file (review finding F2): the file is bound and
+    each drawn record selected by its ID."""
+
+    from Bio.SeqFeature import FeatureLocation, SeqFeature
+
+    records = []
+    for record_id in ("contig1", "contig2", "contig3") if subset else ("contig1", "contig2"):
+        record = SeqRecord(Seq("ATGCGGCTAA" * 413), id=record_id, name=record_id, annotations={"molecule_type": "DNA"})
+        record.features = [SeqFeature(FeatureLocation(100, 700, strand=1), type="CDS",
+                                      qualifiers={"product": [f"{record_id} protein"]})]
+        records.append(record)
+    source = tmp_path / "contigs.gb"
+    SeqIO.write(records, source, "genbank")
+    drawn = ("contig1", "contig3") if subset else ("contig1", "contig2")
+    table = tmp_path / "records.tsv"
+    table.write_text(
+        f"gbk\trecord_id\treverse_complement\n{source}\t{drawn[0]}\t1\n{source}\t{drawn[1]}\t0\n", encoding="utf-8"
+    )
+    turned_back = _turned_back_at_save(monkeypatch)
+    with caplog.at_level(logging.INFO, logger="gbdraw"):
+        circular_main(["--records_table", str(table), *layout, "-o", str(tmp_path / "first"), "-f", "svg",
+                       "--session_output", str(tmp_path / "first.gbdraw")])
+    # Review R3-1: the file is written with Reverse on, so the Save turns no record back and logs only the
+    # planner's turn.
+    assert turned_back == []
+    assert _reverse_lines(caplog) == ["Reverse complemented 1 record(s)."]
+    request = read_session_payload(tmp_path / "first.gbdraw")["drawings"][0]["renderRequest"]
+    assert [record["presentation"]["reverseComplement"] for record in request["records"]] == [True, False]
+    assert [record["selector"] for record in request["records"]] == [
+        {"kind": "recordId", "value": record_id} for record_id in drawn
+    ]
+    circular_main(["--session", str(tmp_path / "first.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+    first = sorted(tmp_path.glob("first*.svg"))
+    assert first and [path.read_bytes() for path in sorted(tmp_path.glob("replay*.svg"))] == [
+        path.read_bytes() for path in first
+    ]
+
+
+# One circle writes its Session through the same codec rule; the command's Save of a record drawn twice on one circle
+# stops at the feature catalog (OV-4301), so tests/test_api_session.py draws that case through the Python API.
+@pytest.mark.parametrize("layout", [["--multi_record_canvas"], []], ids=["grid", "batch"])
+def test_a_reversed_record_beside_a_record_drawn_twice_is_saved_with_reverse_on(
+    tmp_path: Path, layout: list[str], caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OV-4394, D-123: when a records table draws one record of a file twice (two ranges), a Circular grid, one
+    circle or batch cannot read that file on one File card, so each record is saved as the record it was read as:
+    a crop as that record and its range, a whole reversed record as that record with Reverse on (not as a copy of
+    its drawn bases with Reverse off). The replay draws the same figure and feature IDs."""
+
+    from Bio.SeqFeature import FeatureLocation, SeqFeature
+
+    records = []
+    for record_id in ("AAA", "BBB", "CCC"):
+        record = SeqRecord(Seq("ATGCGGCTAA" * 413), id=record_id, name=record_id, annotations={"molecule_type": "DNA"})
+        record.features = [SeqFeature(FeatureLocation(100, 700, strand=1), type="CDS",
+                                      qualifiers={"product": [f"{record_id} protein"]}),
+                           SeqFeature(FeatureLocation(1600, 2200, strand=-1), type="CDS",
+                                      qualifiers={"product": [f"{record_id} second protein"]})]
+        records.append(record)
+    source = tmp_path / "contigs.gb"
+    SeqIO.write(records, source, "genbank")
+    table = tmp_path / "records.tsv"
+    table.write_text(
+        "gbk\trecord_id\tregion\treverse_complement\n"
+        f"{source}\tAAA\t1-1000\t0\n{source}\tAAA\t1500-2500\t0\n{source}\tCCC\t\t1\n",
+        encoding="utf-8",
+    )
+    turned_back = _turned_back_at_save(monkeypatch)
+    with caplog.at_level(logging.INFO, logger="gbdraw"):
+        circular_main(["--records_table", str(table), *layout, "-o", str(tmp_path / "first"), "-f", "svg",
+                       "--session_output", str(tmp_path / "first.gbdraw")])
+    # Review R3-1: the Save turns CCC back once, to write it, and logs no turn of its own.
+    assert turned_back == ["CCC"]
+    assert _reverse_lines(caplog) == ["Reverse complemented 1 record(s)."]
+    request = read_session_payload(tmp_path / "first.gbdraw")["drawings"][0]["renderRequest"]
+    assert [
+        (record["presentation"]["reverseComplement"], [(window["start"], window["end"]) for window in record["windows"]])
+        for record in request["records"]
+    ] == [(False, [(1, 1000)]), (False, [(1500, 2500)]), (True, [])]
+    circular_main(["--session", str(tmp_path / "first.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+    first = sorted(tmp_path.glob("first*.svg"))
+    replay = sorted(tmp_path.glob("replay*.svg"))
+    assert first and len(replay) == len(first)
+
+    def feature_ids(svg: bytes) -> list[str]:
+        return [element.get("id", "") for element in ET.fromstring(svg).iter() if element.get("id", "").startswith("f")]
+
+    assert [feature_ids(path.read_bytes()) for path in replay] == [feature_ids(path.read_bytes()) for path in first]
+    assert [path.read_bytes() for path in replay] == [path.read_bytes() for path in first]
 
 
 @pytest.mark.parametrize("mode", ["circular", "linear"])
@@ -1103,6 +1224,45 @@ def test_a_python_api_replay_that_builds_derived_entries_drops_the_legacy_eviden
         (api,) = render_session_drawings(materialized, output_prefix="api", overwrite=True).values()
     assert api.losat_derived_cache_entries
     assert api.migration_report.protein_derived_evidence == ()
+
+
+@pytest.mark.parametrize(
+    ("mode", "wire", "result", "draft"),
+    [
+        ("similarity_groups", "orthogroup", "orthogroupResult", None),
+        ("collinear", "collinear", "collinearityResult", None),
+        ("similarity_groups", "orthogroup", "orthogroupResult", "collinear"),
+        ("similarity_groups", "orthogroup", "orthogroupResult", "pairwise"),
+        ("collinear", "collinear", "collinearityResult", "orthogroup"),
+        ("collinear", "collinear", "collinearityResult", "pairwise"),
+    ],
+)
+def test_a_python_api_replay_builds_the_derived_entry_of_the_stored_result_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, wire: str, result: str, draft: str | None
+) -> None:
+    """OV-4517: a CLI Session stores its protein result with no search, no derived entry and no Web draft mode, so
+    the replay reads the mode from the stored result (``stored_protein_result_mode``). A Collinear one holds only
+    its collinear blocks; it used to read as Pairwise and build no derived entry.
+
+    OV-4518: a Web draft mode changed after Generate (then Save) is the next search's, not the stored result's; the
+    replay used to build its derived entry in the draft mode (a Collinear key over Similarity groups, or none)."""
+
+    from gbdraw.session import render_session_drawings
+
+    sidecar = _fresh_protein_session(tmp_path, monkeypatch, mode)
+    assert drawing_view(read_session_payload(sidecar), mode="linear")["losatDerivedCache"] == {"entries": []}
+    if draft is not None:
+        session = read_session_payload(sidecar)
+        (drawing,) = session["drawings"]
+        drawing["config"] = {"losat": {"blastp": {"mode": draft}}}
+        sidecar = tmp_path / "draft.gbdraw"
+        write_session_file(sidecar, session)
+    monkeypatch.chdir(tmp_path)
+    with materialize_session(load_session_document(sidecar), output_directory=tmp_path / "api") as materialized:
+        (api,) = render_session_drawings(materialized, output_prefix="api", overwrite=True).values()
+    assert [entry["mode"] for entry in api.losat_derived_cache_entries] == [wire]
+    (entry,) = api.losat_derived_cache_entries
+    assert result in entry["payload"]
 
 
 def _derived(path: Path) -> list[dict[str, Any]]:

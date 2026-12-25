@@ -21,9 +21,9 @@ import { File } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
-import { pythonLegacySessionUpgrader, validateWebConfigOverrides } from './helpers/python-evaluator.mjs';
+import { evaluatePython, pythonLegacySessionUpgrader, validateWebConfigOverrides } from './helpers/python-evaluator.mjs';
 import { readSavedSession } from './helpers/session-documents.mjs';
 import { drawingSliceTexts } from './helpers/drawing-slice-hashes.mjs';
 import { circularDiscoveryForInput } from '../../gbdraw/web/js/services/record-discovery.js';
@@ -38,7 +38,7 @@ globalThis.window = {
   DOMPurify: { sanitize: (value) => value }
 };
 globalThis.document = { createElement: () => ({ click: () => {} }), querySelector: () => null, documentElement: { setAttribute: () => {} } };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 globalThis.alert = () => {};
 // A Load prefetches the Worker's boot files unless the browser saves data; a node test fetches nothing.
@@ -54,6 +54,8 @@ const { setStoredProteinResultFrameConverter } = await import('../../gbdraw/web/
 const { callerSession } = await import('./helpers/session-caller.mjs');
 const { DRAWING_SLICES } = await import('./helpers/drawing-state.mjs');
 const { storedResourceBytes } = await import('../../gbdraw/web/js/services/session-resource-backing.js');
+const { buildCanonicalRenderRequest } = await import('../../gbdraw/web/js/services/session-request.js');
+const { resolveLinearComparisonPlan } = await import('../../gbdraw/web/js/services/linear-comparisons.js');
 
 const app = createAppSetup();
 // The app runs these ports in its diagram Worker; node runs them in Python.
@@ -347,4 +349,107 @@ test('every Session fixture and Gallery Session loads without a repair (G3), its
   // Sessions 27 and 28 included (the oldest versions Load reads).
   assert.ok(versions.has(27) && versions.has(28), [...versions].sort().join());
   assert.deepEqual(findings, [], 'each fixture loads, saves and loads again to the same drawings');
+});
+
+// A Session the command wrote for some records of a multi-record file holds
+// only those records and stores the ID of every record of the file on each
+// (`sourceRecordIds`, OV-4329), so a replay reads the file's other records as
+// part of the input: a Depth file naming only an undrawn record draws no
+// track. Load gives the stored IDs to the File card's file, and the next Web
+// Generate writes them on the records of that card, so the Python render of
+// the request the Web builds draws what the stored request draws (no Depth
+// track), as the command did.
+test('the next Web Generate after Load of a Session holding some records of a file keeps the IDs of the file\'s records', async () => {
+  const name = 'three-records-last-two.v51-cli.gbdraw';
+  const fixture = new URL(`../fixtures/sessions/${name}`, import.meta.url);
+  const { loaded } = await load(readFileSync(fixture), name);
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error ?? loaded.repairs));
+  assert.deepEqual(await readRecords(), []);
+  const drawing = state.drawingList()[0];
+  const filesData = await config.serializeActiveRenderFiles(state, drawing);
+  const { renderRequest } = buildCanonicalRenderRequest({ state, drawing, filesData });
+  assert.deepEqual(renderRequest.records.map(({ selector, sourceRecordIds }) => [selector, sourceRecordIds]), [
+    [{ kind: 'recordId', value: 'rec2' }, ['rec1', 'rec2', 'rec3']],
+    [{ kind: 'recordId', value: 'rec3' }, ['rec1', 'rec2', 'rec3']]
+  ]);
+  // The request's resources are the stored ones under the same ids; Python renders it with the fixture's bytes.
+  const depthTracks = await evaluatePython(`
+import tempfile, zipfile
+from pathlib import Path
+from gbdraw.api.request_render import render_request
+from gbdraw.session_request_codec import decode_canonical_request
+from tests.utils.svg_figure import read_figure
+with tempfile.TemporaryDirectory() as folder, zipfile.ZipFile(payload['fixture']) as container:
+    paths = {}
+    for entry in container.namelist():
+        if entry.startswith('resources/'):
+            paths[entry.split('/', 1)[1]] = Path(folder, entry.split('/', 1)[1])
+            paths[entry.split('/', 1)[1]].write_bytes(container.read(entry))
+    render_request(decode_canonical_request(payload['request'], resource_paths=paths, output_directory=Path(folder)))
+    result = [sum(1 for track in read_figure(svg).tracks if track.renderer == 'depth' and track.paints)
+              for svg in sorted(Path(folder).glob('*.svg'))]
+`, { fixture: fixture.pathname, request: renderRequest });
+  assert.deepEqual(depthTracks, [0]);
+});
+
+// The same stored file drawn Linear after the Load (a new Linear drawing whose
+// File card picks the stored file and the Depth file from Files) is still the
+// records of three.gb that the Session holds: the card writes the IDs of the
+// file's records too, so the depth rule reads rec1 as a record of the input and
+// neither drawn record takes rec1's rows, as `gbdraw linear` draws the same two
+// records of three.gb. Without the IDs each record would draw rec1's rows.
+test('a Linear drawing of a stored file that holds some records of a file reads the file\'s records as the command does', async () => {
+  const name = 'three-records-last-two.v51-cli.gbdraw';
+  const fixture = new URL(`../fixtures/sessions/${name}`, import.meta.url);
+  const { loaded } = await load(readFileSync(fixture), name);
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error ?? loaded.repairs));
+  const circular = state.drawingList()[0];
+  const made = app.drawingList.newDrawing('linear');
+  assert.equal(made.status, 'ok', JSON.stringify(made));
+  await settle();
+  const linear = state.drawingOf(made.drawingId);
+  linear.linearSeqs[0].gb = circular.circularSources[0].gb;
+  linear.linearSeqs[0].depth = circular.files.c_depth[0];
+  linear.form.show_depth = true;
+  const filesData = await config.serializeActiveRenderFiles(state, linear);
+  // The plan of a drawing without comparisons, as Generate resolves it.
+  const comparisonPlanSnapshot = resolveLinearComparisonPlan({
+    plan: linear.linearComparisonPlan, sequences: filesData.linearSeqs, layout: [],
+    losatProgram: linear.losatProgram.value, blastpMode: linear.losat.blastp.mode
+  });
+  const { renderRequest } = buildCanonicalRenderRequest({ state, drawing: linear, filesData, comparisonPlanSnapshot });
+  assert.deepEqual(renderRequest.records.map(({ cardinality, sourceRecordIds }) => [cardinality, sourceRecordIds]), [
+    ['all', ['rec1', 'rec2', 'rec3']]
+  ]);
+  const drawn = await evaluatePython(`
+import tempfile, zipfile
+from pathlib import Path
+from gbdraw.api.request_render import render_request
+from gbdraw.session_request_codec import decode_canonical_request
+from tests.utils.count_boundaries import record, run_cli, svgs, write_genbank
+from tests.utils.svg_figure import read_figure
+def depth_tracks(folder):
+    return [sum(1 for track in read_figure(svg).tracks if track.renderer == 'depth' and track.paints)
+            for svg in sorted(Path(folder).glob('*.svg'))]
+def web(folder, request):
+    paths = {}
+    with zipfile.ZipFile(payload['fixture']) as container:
+        for entry in container.namelist():
+            if entry.startswith('resources/'):
+                paths[entry.split('/', 1)[1]] = Path(folder, entry.split('/', 1)[1])
+                paths[entry.split('/', 1)[1]].write_bytes(container.read(entry))
+    render_request(decode_canonical_request(request, resource_paths=paths, output_directory=Path(folder)))
+    return depth_tracks(folder)
+without = dict(payload['request'], records=[{k: v for k, v in item.items() if k != 'sourceRecordIds'}
+                                            for item in payload['request']['records']])
+with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b, tempfile.TemporaryDirectory() as c:
+    write_genbank(Path(c, 'three.gb'), [record(index, topology='linear') for index in (1, 2, 3)])
+    Path(c, 'last_two.tsv').write_text('gbk\\trecord_id\\nthree.gb\\t#2\\nthree.gb\\t#3\\n', encoding='utf-8')
+    with zipfile.ZipFile(payload['fixture']) as container:
+        Path(c, 'rec1.tsv').write_bytes(container.read('resources/depth-tracks-1-source'))
+    ran = run_cli(Path(c), 'linear', '--records_table', 'last_two.tsv', '--depth_track', 'rec1.tsv', '-o', 'fig', '-f', 'svg')
+    assert ran.returncode == 0, ran.stderr
+    result = {'web': web(a, payload['request']), 'withoutIds': web(b, without), 'command': depth_tracks(c)}
+`, { fixture: fixture.pathname, request: renderRequest });
+  assert.deepEqual(drawn, { web: [0], withoutIds: [2], command: [0] });
 });

@@ -88,7 +88,6 @@ class FeatureDrawingConfigurator:
         # Only the length parameter of the canvas is kept, so a render stage
         # keys this configurator by its values (M2).
         self.length_param = canvas_config.length_param
-        self.block_fill_color: str = default_colors[default_colors["feature_type"] == "default"]["color"].values[0]
         self.block_stroke_color: str = cfg.objects.features.block_stroke_color
         self.block_stroke_width: float = cfg.objects.features.block_stroke_width.for_length_param(self.length_param)
         self.line_stroke_color: str = cfg.objects.features.line_stroke_color

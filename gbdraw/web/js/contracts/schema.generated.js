@@ -288,6 +288,10 @@ export const PALETTE_NAME_ALIASES = Object.freeze({
   hearbal_garden: 'herbal_garden'
 });
 
+// gbdraw/io/colors.py: DECIMAL_DIGIT_ZEROS
+/** @type {readonly number[]} */
+export const DECIMAL_DIGIT_ZEROS = Object.freeze([48, 1632, 1776, 1984, 2406, 2534, 2662, 2790, 2918, 3046, 3174, 3302, 3430, 3558, 3664, 3792, 3872, 4160, 4240, 6112, 6160, 6470, 6608, 6784, 6800, 6992, 7088, 7232, 7248, 42528, 43216, 43264, 43472, 43504, 43600, 44016, 65296, 66720, 68912, 68928, 69734, 69872, 69942, 70096, 70384, 70736, 70864, 71248, 71360, 71376, 71386, 71472, 71904, 72016, 72688, 72784, 73040, 73120, 73184, 73552, 90416, 92768, 92864, 93008, 93552, 118000, 120782, 120792, 120802, 120812, 120822, 123200, 123632, 124144, 124401, 125264, 130032]);
+
 // gbdraw/session.py: SESSION_PNG_DPI_CHOICES
 /** @type {readonly number[]} */
 export const SESSION_PNG_DPI_CHOICES = Object.freeze([72, 96, 150, 300, 600]);
@@ -409,6 +413,9 @@ export const SERIES_BASELINE_WORDS = Object.freeze(['auto', 'mean']);
 
 // gbdraw/config/models/objects.py: DEFAULT_SERIES_BASELINE
 export const DEFAULT_SERIES_BASELINE = 'auto';
+
+// gbdraw/layout/record_units.py: REVERSE_MARK
+export const REVERSE_MARK = ' (−)';
 
 // gbdraw/web_support/capabilities.py: get_web_runtime_capabilities()
 export const EXPECTED_WEB_RUNTIME_CAPABILITIES = Object.freeze({
@@ -1047,3 +1054,12 @@ export const RECORD_ROW_PATTERN = '[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0
 
 // gbdraw/layout/record_placement.py: PYTHON_SPACE_PATTERN
 export const PYTHON_SPACE_PATTERN = '[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]';
+
+// gbdraw/core/text.py: XML_FORBIDDEN_CHARACTER_PATTERN
+export const XML_FORBIDDEN_CHARACTER_PATTERN = '[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\ud800-\\udfff\\ufffe\\uffff]';
+
+// gbdraw/core/text.py: ITALIC_MARKUP_PATTERN
+export const ITALIC_MARKUP_PATTERN = '[^<>&\\r]*(?:<i>[^<>&\\r]+</i>[^<>&\\r]*)+';
+
+// gbdraw/features/colors.py: BLANK_CAPTION_PATTERN
+export const BLANK_CAPTION_PATTERN = '(?:[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]|[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\ud800-\\udfff\\ufffe\\uffff]|[\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufff8\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e0fff}])*';

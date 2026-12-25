@@ -83,6 +83,9 @@ test('a draft that names its record by ID moves to that record once the rows are
   const draft = (selector, recordId, startCoordinate) => ({ sourceUid: 'card-2', selector, recordId,
     topologyOverride: null, startCoordinate, reverseComplementOverride: null, anchorIntent: null });
   assert.deepEqual(bindRecordDisplayDrafts([draft('#1', 'BBB.1', 11)], shared, 'linear'), [draft('#2', 'BBB.1', 11)]);
+  // OV-4394: the drafts of several records of one file all hold '#1' until then; each moves to its own record.
+  assert.deepEqual(bindRecordDisplayDrafts([draft('#1', 'BBB.1', 11), draft('#1', 'AAA.1', 7)], shared, 'linear'),
+    [draft('#2', 'BBB.1', 11), draft('#1', 'AAA.1', 7)]);
   // Only the drafts' own drawing's rows bind them: another drawing's card of the same uid does not.
   const drafts = [draft('#1', 'BBB.1', 11)];
   assert.equal(bindRecordDisplayDrafts(drafts, shared, 'linear-2'), drafts);
@@ -148,6 +151,10 @@ test('record display drafts use one exact transform and provenance contract', ()
   assert.throws(() => validateRecordDisplayDrafts({}), /^Error: INPUT_INVALID\/FIELDS$/);
   const read = readRecordDisplayDrafts([{ ...draft, selector: ['#1'] }, draft, draft, 'x']);
   assert.deepEqual(read, { value: [draft], lost: true, dropped: 3 });
+  // OV-4394: drafts a request projects for records it selects by ID share '#1' on their File card until their rows
+  // bind them; Load keeps each, told apart by its record ID.
+  const other = { ...draft, recordId: 'other' };
+  assert.deepEqual(readRecordDisplayDrafts([draft, other, other]), { value: [draft, other], lost: true, dropped: 1 });
   assert.deepEqual(readRecordDisplayDrafts({ 0: draft }), { value: [], lost: true });
   assert.deepEqual(readRecordDisplayDrafts(null), { value: [], lost: false });
   assert.deepEqual(readRecordDisplayDrafts(migrated, { scoped: true }), { value: migrated, lost: false });
