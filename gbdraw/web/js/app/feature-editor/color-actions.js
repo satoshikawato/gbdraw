@@ -1077,13 +1077,14 @@ export const createFeatureColorActions = ({
     /** @type {ColorFeature[]} */ (extractedFeatures.value), effectiveLegendCaptions(), rows, except);
 
   // Whether a rename takes every feature of the row of `sourceKey` (also a
-  // row without features): the row is renamed whole, in its place; else the
-  // features split off into a row of their own.
+  // row without features, renamed with none selected): the row is renamed
+  // whole, in its place; else the features split off into a row of their own.
   /** @param {PythonLegendKey} sourceKey @param {readonly ColorFeature[]} features */
   const takesWholeRow = (sourceKey, features) => {
-    const selected = new Set(features.map(feature => feature.svg_id));
-    // A feature of no row (D-26, key '') takes no row: it splits off into a row of its own.
-    return Boolean(sourceKey) && legendRowFeatures(legendRowKeys(getCurrentSvg(), sourceKey)).every(feature => selected.has(feature.svg_id));
+    const [selected, drawn] = [new Set(features.map(feature => feature.svg_id)), legendRowFeatures(legendRowKeys(getCurrentSvg(), sourceKey))];
+    // A feature of no row (D-26, key '') takes no row, and features the row draws none of (hidden, or of a type not
+    // selected) take none either (D-107, OV-4831): they split off into a row of their own.
+    return Boolean(sourceKey) && (drawn.length > 0 || selected.size === 0) && drawn.every(feature => selected.has(feature.svg_id));
   };
 
   // The rename of a Legend row without rules, or of a type's palette row
