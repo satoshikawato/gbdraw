@@ -466,7 +466,7 @@ const featurePopupResize = typedReactive({
 
 // Feature style scope dialog state (app/feature-editor/color-actions.js writes it).
 /** @import { ColorFeature } from './services/feature-utils.js' */
-/** @import { ColorRuleGroupIdentity, SpecificColorRule } from './services/specific-color-rules.js' */
+/** @import { LegendGroupPick, SpecificColorRule } from './services/specific-color-rules.js' */
 /**
  * OIC-029: a feature type's default color that a Legend row's color edit sets, and the user default color of the type
  * it replaces (null: the user set none).
@@ -538,9 +538,10 @@ const resetColorDialog = typedReactive({
  * @property {string} oldCaption
  * @property {PythonLegendKey} sourceKey
  * @property {string} newCaption
- * @property {ColorRuleGroupIdentity} [joinGroup] The identity of the group picked from the popup's list, which the
- *   rename joins: `newCaption` is its name, and its color comes with it (PD-OI-061 revision 4). The commit finds the
- *   group of this identity and its row when it runs (D-99).
+ * @property {LegendGroupPick} [joinGroup] The pick from the popup's list: the identity of the group the rename joins
+ *   (`newCaption` is its name, and its color comes with it, PD-OI-061 revision 4) and the clicked feature's type the
+ *   list derived its groups with. The commit finds the group of this identity and its row when it runs, among the
+ *   groups derived with that type (D-99).
  * @property {string} [currentColor]
  * @property {number} [siblingCount]
  * @property {ColorFeature[]} [features]

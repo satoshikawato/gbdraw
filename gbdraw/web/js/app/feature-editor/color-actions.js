@@ -3,7 +3,7 @@
 /** @import { KeptLegendRow, LegendCaption, LegendRow } from '../../services/drawing/paint.js' */
 /** @import { PythonLegendKey, PythonLegendRow, RenderedFeatureId, RowStroke, StrokeFieldsSet } from '../../services/legend-svg.js' */
 /** @import { LegendRowName } from '../../services/legend-row-names.js' */
-/** @import { ColorRuleGroupIdentity, FeatureTypeColors, RuleLegendIntent, SpecificColorRule, SpecificRuleBuild } from '../../services/specific-color-rules.js' */
+/** @import { ColorRuleGroupIdentity, FeatureTypeColors, LegendGroupPick, RuleLegendIntent, SpecificColorRule, SpecificRuleBuild } from '../../services/specific-color-rules.js' */
 /** @import { DrawnTrack } from '../../services/track-legend-rows.js' */
 /** @typedef {import('../rule-matching.js').GroupColorEdit['scope']} RuleSynthesisScope */
 import { displayedLegendRowColors, editLegendRow, LIVE_EDIT_DOMAINS, namedLegendCaption } from '../candidate-render.js';
@@ -35,7 +35,7 @@ import {
   setLegendColor,
   setLegendStroke
 } from '../../services/drawing/paint.js';
-import { displayedLegendRowContext } from '../../services/feature-visibility.js';
+import { displayedLegendRowContext, featureTypeLegendGroups } from '../../services/feature-visibility.js';
 import {
   colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, drawsAsTypeColor, joinedGroupColor, joinedRuleColor,
   legendEditRows, legendGroupOf, otherFeatureRowKey, reviseLegendRowRules, writtenLegendCaption
@@ -1128,9 +1128,11 @@ export const createFeatureColorActions = ({
     // moves the features into that row's rules, and "This feature only" on a
     // row of several features splits a feature off: both write rules. A rename
     // of a row of one feature takes the whole row, whichever scope it has.
-    const namesRowOnly = !request.joins && takesWholeRow(request.sourceKey, features)
-      && paletteRowType(drawing, request.sourceKey, features) !== null
-      && !colorRuleLegendGroups(displayedLegendRowContext(state, drawing)).some((group) => captionsMatch(group.name, caption) && colorsMatch(group.color, color));
+    // The groups are those of the row's type, as the popup lists them for a feature of that type, also when no drawn
+    // feature has it (RV10b N1): a pick of a group of the row's color joins it.
+    const paletteType = request.joins || !takesWholeRow(request.sourceKey, features) ? null : paletteRowType(drawing, request.sourceKey, features);
+    const namesRowOnly = paletteType !== null
+      && !featureTypeLegendGroups(state, drawing, String(paletteType)).some((group) => captionsMatch(group.name, caption) && colorsMatch(group.color, color));
     if ((sourceRules.length || features.length) && !namesRowOnly) {
       const oldEntry = drawing.legendEntries.value.find((entry) => legendEntryKey(entry) === request.sourceKey);
       // OV-158 (Owner decision 2026-10-07): a renamed row keeps its place
@@ -1282,7 +1284,7 @@ export const createFeatureColorActions = ({
     // built. A group gone by now is the name the pick wrote, read as a typed name. A
     // typed name's row is the one the Legend owner finds by its drawn name, else by its name (PD-OI-061
     // scenario revision 5: a shown numbered name such as `CDS (2)` names that row).
-    const group = request.joinGroup ? legendGroupOf(colorRuleLegendGroups(displayedLegendRowContext(state, drawing)), request.joinGroup) : null;
+    const group = request.joinGroup ? legendGroupOf(featureTypeLegendGroups(state, drawing, request.joinGroup.type), request.joinGroup.group) : null;
     const targetKey = group ? group.rowKey : findLegendRowNamed(newCaption, currentColor);
     /** @template {KeptLegendRow} R @param {readonly R[]} entries @returns {R | null} */
     const rowOf = (entries) => entries.find((entry) => legendEntryKey(entry) === targetKey) || null;
@@ -1591,14 +1593,14 @@ export const createFeatureColorActions = ({
   };
 
   // The popup's Legend name, typed or picked from the list of color-rule groups.
-  /** @param {DrawingState} drawing @param {ColorRuleGroupIdentity} [joinGroup] The picked group's identity. */
+  /** @param {DrawingState} drawing @param {LegendGroupPick} [joinGroup] The pick from the popup's list. */
   const commitLegendName = async (drawing, joinGroup) => {
     const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
     if (!clickedFeature.value) return;
 
+    // The popup's feature is required (`FeaturePopup.feat`): the pick's type is read from it.
     const feat = clickedFeature.value.feat;
-    if (!feat) return;
 
     const requestedCaption = popupLegendCaption();
     const currentCaption =
@@ -1636,7 +1638,7 @@ export const createFeatureColorActions = ({
   const joinLegendGroup = async (drawing, group) => {
     if (!clickedFeature.value || !group) return;
     clickedFeature.value.legendName = group.name;
-    await commitLegendName(drawing, { name: group.name, color: group.color });
+    await commitLegendName(drawing, { group: { name: group.name, color: group.color }, type: String(clickedFeature.value.feat.type) });
   };
 
   /** @param {DrawingState} drawing @param {LegendRenameChoice} choice */

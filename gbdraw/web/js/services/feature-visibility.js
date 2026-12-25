@@ -21,7 +21,7 @@ import { paintOf, setFeatureStroke } from './drawing/paint.js';
 import { replaceAnnotationTarget } from './drawing/annotation-sets.js';
 import { featureOverrideKey } from './feature-override-identity.js';
 import {
-  featureLegendRows, legendRuleCaption, ruleFillsOf, ruleRowFills, ruleRowId
+  colorRuleLegendGroups, featureLegendRows, legendRuleCaption, ruleFillsOf, ruleRowFills, ruleRowId
 } from './specific-color-rules.js';
 /** @import { PaintSlice } from './drawing/paint.js' */
 /** @import { ExtractedFeature } from './feature-metadata-extraction.js' */
@@ -988,6 +988,16 @@ export const displayedLegendRowContext = (state, drawing) => ({
   sharedLegendKeys: /** @type {ReadonlySet<PythonLegendKey> | undefined} */ (state.displayedResultMetadata()?.legendRowFacts?.suppressed)
     ?? NO_LEGEND_KEYS
 });
+
+/**
+ * The color-rule Legend groups of the displayed Result for a feature of `type`: the groups the feature popup lists, and
+ * the groups among which the commit finds a pick from that list (D-99). The type joins the drawn types, so a group
+ * the list offers only for the clicked type (a hidden feature of a type no drawn feature has) is found at the commit.
+ * @param {DisplayedLegendState} state
+ * @param {Parameters<typeof displayedLegendRowContext>[1]} drawing
+ * @param {string} type The clicked feature's type.
+ */
+export const featureTypeLegendGroups = (state, drawing, type) => colorRuleLegendGroups(displayedLegendRowContext(state, drawing), type);
 
 /**
  * What `displayedDrawnState` reads of the app state.

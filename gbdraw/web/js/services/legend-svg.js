@@ -179,10 +179,11 @@ const featureLegendRows = (svg) => getAllFeatureLegendGroups(svg).flatMap((group
  * @typedef {ReadonlyMap<PythonLegendKey, PythonLegendKey>} DrawnLegendRows
  */
 
-// THE reader of the naming pass's merge record (D-28; Python's last step of
-// `apply_legend_row_edits` writes the same): for each row the Legend shows,
-// its own key; for each row the pass merged, the key of the row it merged it
-// into (after the Legend edits). A row a Legend delete hid draws in no row.
+// THE reader of where each row is drawn, from the naming pass's merge record
+// (D-28; Python's last step of `apply_legend_row_edits` writes the same): for
+// each row the Legend shows, its own key; for each row the pass merged, the
+// key of the row it merged it into (after the Legend edits). A row a Legend
+// delete hid draws in no row.
 /** @param {SVGSVGElement | null | undefined} svg @returns {DrawnLegendRows} */
 export const drawnLegendRows = (svg) => {
   /** @type {Map<PythonLegendKey, PythonLegendKey>} */

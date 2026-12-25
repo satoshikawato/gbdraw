@@ -1096,7 +1096,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   };
   const build = ({ entries, order, rules = [], features = [], legendColorOverrides = {}, deleted = [], scopeDialog = {}, clicked = null, legendRowIsNamed,
     legendRowName, legendEntryName, findLegendRowNamed = noRowNamed, keepBothNamesOf, ruleOverrides = {}, otherRows = {}, featureColorOverrides = {}, dormant = [],
-    productionRules = false, appliedPaletteColors = { tRNA: '#e8b441' }, merged = {} }) => {
+    productionRules = false, appliedPaletteColors = { tRNA: '#e8b441' }, merged = {}, displayedResultMetadata = null }) => {
     // Each derivation of the Legend row colors reads the displayed Result once.
     const derivations = { count: 0 };
     // A drawn row carries its key (`data-legend-key`): a rule row's key is its selector id, never its name.
@@ -1158,7 +1158,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
         results: ref([]), selectedResultIndex: ref(0), appliedPaletteColors: ref(appliedPaletteColors),
         manualSpecificRules: rules, extractedFeatures: featureList, biologicalFeatures: featureList,
         featureColorOverrides, svgContainer: ref({ querySelector: (selector) => selector === 'svg' ? svgRoot : null }),
-        displayedResultMetadata: () => null,
+        displayedResultMetadata: () => displayedResultMetadata,
         clickedFeature: ref(clicked), featureStyleScopeDialog: scopeDialog, resetColorDialog: {}, legendRenameDialog,
         legendEntries: stateLegendEntries, deletedLegendEntries: ref(deleted), dormantLegendEntries: stateDormantEntries,
         legendStrokeOverrides: {}, legendColorOverrides,
@@ -2486,6 +2486,43 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     const asked = ({ legendRenameDialog: { mode, targetKey, targetCaption, targetColor, mergeAvailable } }) => [mode, targetKey, targetCaption, targetColor, mergeAvailable];
     assert.deepEqual(asked(gone), asked(typedX), 'a pick of a group gone is the typed name it wrote');
     assert.deepEqual([gone.committed, typedX.committed], [[], []]);
+  }
+
+  // RV10b N1: a pick from the popup's list, for a feature the Result does not draw (a hidden feature, R-5) of a type no
+  // drawn feature has, joins the group the list offered it with no dialog (D-98). The list derives the groups with
+  // the clicked feature's type, which adds that type to the drawn types (a `*` rule of the type color value has a
+  // group in the type's color); the commit finds the picked group among the groups derived with the same type.
+  // In the CDS color the group draws the CDS row, which the pick joins: its rule goes before the row's first rule
+  // (OV-2193). In its own color the group draws no row: the rule is added after the group's rules, and the rename is
+  // no rename of the rRNA type's row alone (the groups of the row's type hold the picked group).
+  // Ribo: a `*` rule of the type color value; the CDS feature b is drawn in its row, the rRNA feature r1 is hidden.
+  {
+    const window = globalThis.window;
+    globalThis.window = { Vue: { computed: (get) => ({ get value() { return get(); } }), isRef: () => false } };
+    const { createFeatureChoiceReaders } = await import(pathToFileURL(join(tempDir, 'app', 'shown-drawing-settings.js')));
+    globalThis.window = window;
+    const ribo = { feat: '*', qual: 'product', val: '^B$', color: TYPE_COLOR_VALUE, cap: 'Ribo' };
+    const riboCds = ruleRowId(ribo, 'CDS');
+    const b = cds('b', 'B', riboCds);
+    const r1 = { id: 'r1', svg_id: 'r1', type: 'rRNA', product: 's-rRNA', qualifiers: { product: ['s-rRNA'] }, start: 300, end: 900, legendCaption: 'rRNA' };
+    const joined = { feat: 'rRNA', qual: 'product', val: '^s-rRNA$', color: TYPE_COLOR_VALUE, cap: 'Ribo' };
+    for (const [label, palette, listed, rules] of [
+      ['rRNA in the CDS color', { CDS: '#54bcf8', rRNA: '#54bcf8', tRNA: '#e8b441' }, [['Ribo', '#54bcf8']], [joined, ribo]],
+      ['rRNA in its own color', { CDS: '#54bcf8', rRNA: '#71ee7d', tRNA: '#e8b441' }, [['Ribo', '#71ee7d']], [ribo, joined]]
+    ]) {
+      const fixture = build({
+        entries: [{ caption: 'Ribo', originalCaption: riboCds, color: '#54bcf8', featureIds: ['b'] }],
+        order: [riboCds], rules: [ribo], features: [b, r1], productionRules: true,
+        clicked: { svg_id: 'r1', feat: r1, legendName: 'rRNA', appliedLegendName: 'rRNA' },
+        findLegendRowNamed: (typed) => ({ Ribo: riboCds })[typed] ?? null, appliedPaletteColors: palette,
+        displayedResultMetadata: { renderedFeatureIdentities: { renderedIds: new Set(['b']) } }
+      });
+      const list = createFeatureChoiceReaders({ state: fixture.state, shownLegendName: (key) => key }).popupLegendGroups.value;
+      assert.deepEqual(list.map(({ group: { name, color } }) => [name, color]), listed, `${label}: the list for the hidden rRNA feature`);
+      await fixture.renameActions.joinLegendGroup(list[0].group);
+      assert.equal(fixture.legendRenameDialog.show === true, false, `${label}: a pick from the list asks nothing`);
+      assert.deepEqual(fixture.committed, [rules], `${label}: the pick joins the listed group`);
+    }
   }
 
   // R15-3 (OV-285): a rename onto a deleted row's caption asks as onto a

@@ -1005,6 +1005,14 @@ export const inRuleGroup = (group, rule) => (
  * @typedef {Pick<ColorRuleLegendGroup, 'name' | 'color'>} ColorRuleGroupIdentity
  */
 /**
+ * A pick from the feature popup's list of color-rule groups: the picked group's identity and the clicked feature's
+ * type, the type the list derived its groups with. The commit derives the groups with the same type, so it finds the
+ * group the list offered (RV10b N1).
+ * @typedef {object} LegendGroupPick
+ * @property {ColorRuleGroupIdentity} group
+ * @property {string} type
+ */
+/**
  * The group of `identity` among `groups`, by the one group-membership rule (`inRuleGroup`: one caption and one fill,
  * `legendGroupKey`), else null: a group gone since the pick (D-99).
  * @param {readonly ColorRuleLegendGroup[]} groups
