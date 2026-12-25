@@ -22,5 +22,5 @@
   in the `--label_blacklist` option of the command line, which reads the same list. `--label_blacklist` now
   also starts a new keyword at a line break, as the Web UI does, and takes a byte order mark (U+FEFF), U+0085
   and U+001C-U+001F off a keyword's ends, as it already did with spaces.
-- Performance: Web UI: a GenBank record header line, such as the organism, strain or definition, with a long
-  run of spaces inside it is read at once; 100,000 spaces took more than 10 seconds.
+- Performance: Web UI: a GenBank record's organism, strain or definition with a long run of spaces inside it
+  is read at once; 100,000 spaces took several seconds.
