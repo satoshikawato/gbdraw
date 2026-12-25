@@ -1,7 +1,7 @@
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { modeDrawing } from './helpers/drawing-state.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
 import { sessionRollbackPort } from './helpers/session-rollback-port.mjs';
@@ -17,7 +17,7 @@ globalThis.window = {
   DOMPurify: { sanitize: (value) => value }
 };
 globalThis.document = {};
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = class File extends Blob {
   constructor(parts, name, options = {}) {
     super(parts, options);
@@ -408,7 +408,9 @@ Object.assign(divergentSlice.config.losat.blastp, {
   collinearAnchorMode: 'all',
   collinearMergeOrientation: 'strand',
   collinearSearchScope: 'adjacent',
-  collinearColorMode: 'orientation_identity'
+  collinearColorMode: 'orientation_identity',
+  // Not the default 'cds', which the Session writer leaves out.
+  matchExtent: 'hsp'
 });
 const dormantComparisonDraft = structuredClone({
   losatProgram: divergentSlice.config.losatProgram,
@@ -439,7 +441,8 @@ const dormantComparisonDraft = structuredClone({
     collinearSearchScope:
       divergentSlice.config.losat.blastp.collinearSearchScope,
     collinearColorMode:
-      divergentSlice.config.losat.blastp.collinearColorMode
+      divergentSlice.config.losat.blastp.collinearColorMode,
+    matchExtent: divergentSlice.config.losat.blastp.matchExtent
   }
 });
 divergentSession.drawings[0].renderRequest.diagramOptions.output.legend = 'right';
@@ -493,7 +496,8 @@ assert.deepEqual({
     collinearAnchorMode: state.activeDrawing().losat.blastp.collinearAnchorMode,
     collinearMergeOrientation: state.activeDrawing().losat.blastp.collinearMergeOrientation,
     collinearSearchScope: state.activeDrawing().losat.blastp.collinearSearchScope,
-    collinearColorMode: state.activeDrawing().losat.blastp.collinearColorMode
+    collinearColorMode: state.activeDrawing().losat.blastp.collinearColorMode,
+    matchExtent: state.activeDrawing().losat.blastp.matchExtent
   }
 }, dormantComparisonDraft);
 assert.deepEqual(
@@ -537,7 +541,7 @@ const legacyLayoutFields = [
 const withoutStoredLayoutPreferences = () => {
   const payload = structuredClone(divergentSession);
   delete payload.drawings[0].ui.layoutPreferences;
-  legacyLayoutFields.forEach((field) => delete payload.ui[field]);
+  legacyLayoutFields.forEach((field) => delete payload.drawings[0].ui[field]);
   return payload;
 };
 const importPayload = async (payload, options = {}) => importSession({
@@ -629,7 +633,6 @@ for (const savedPlan of [{
 }
 
 const absentLayoutSession = withoutStoredLayoutPreferences();
-absentLayoutSession.ui.generatedLegendPosition = 'right';
 const absentLayoutImport = await importPayload(absentLayoutSession);
 assert.equal(absentLayoutImport.status, 'ok');
 assert.equal(state.activeDrawing().form.legend, 'right');
@@ -640,9 +643,8 @@ assert.equal(state.activeDrawing().layoutPreferences.linear.legend, 'right');
 // layout before Session 44 are not read, so the committed request's layout
 // fills the slot.
 const legacyLayoutSession = withoutStoredLayoutPreferences();
-legacyLayoutSession.ui.legend = 'bottom';
-legacyLayoutSession.ui.linearPlotTitlePosition = 'top';
-legacyLayoutSession.ui.generatedLegendPosition = 'right';
+legacyLayoutSession.drawings[0].ui.legend = 'bottom';
+legacyLayoutSession.drawings[0].ui.linearPlotTitlePosition = 'top';
 const legacyLayoutImport = await importPayload(legacyLayoutSession);
 assert.equal(legacyLayoutImport.status, 'ok');
 assert.equal(state.activeDrawing().form.legend, 'right');

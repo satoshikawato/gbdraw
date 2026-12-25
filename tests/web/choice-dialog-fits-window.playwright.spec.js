@@ -157,9 +157,10 @@ test('a Load dialog with its Details open stays inside a short window and scroll
   const detailLines = details.locator('li');
   await expect(detailLines).toHaveCount(12);
   await expect(detailLines.last()).toHaveText('and 5 more');
-  // The panel's last line, below the Details.
-  const lastLine = prompt.locator('#choice-prompt-description > p').last();
-  await expect(lastLine).toContainText('The file itself is not changed.');
+  // The note comes before the Details, so that the places for a bug report, opened, are the panel's last lines.
+  const note = prompt.locator('#choice-prompt-description > p').last();
+  await expect(note).toContainText('The file itself is not changed.');
+  const lastLine = detailLines.last();
   const title = dialog.getByRole('heading', { name: 'Load this file?' });
   const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
   const load = dialog.locator('[data-choice-prompt-action]');
@@ -176,6 +177,8 @@ test('a Load dialog with its Details open stays inside a short window and scroll
   // Opened, the Details make the dialog taller than a window 400 or 300 px tall.
   await details.locator('summary').click();
   await expect(details).toHaveJSProperty('open', true);
+  // At 720 px the opened Details run below the answer row, and the note above them stays in view, clear of it.
+  expect(await clearOfAnswerRow(dialog, note), 'note in view at 720, Details open').toBe(true);
   for (const height of [400, 300]) {
     await page.setViewportSize({ width: 1280, height });
     await dialog.evaluate((panel) => { panel.scrollTop = 0; });
@@ -189,6 +192,8 @@ test('a Load dialog with its Details open stays inside a short window and scroll
     for (const [name, locator] of [['title', title], ['Cancel', cancel], ['Load', load]]) {
       expect(await reachable(locator), `${name} in reach at ${height}`).toBe(true);
     }
+    // The Details list scrolls with the panel, in no box of its own (OV-4642).
+    expect(await details.locator('ul').evaluate((list) => list.scrollHeight > list.clientHeight), `one scroll at ${height}`).toBe(false);
     // The title scrolls with the text; the panel's bottom scroll padding is the sticky answer row.
     expect(await titleScrollsWithText(dialog), `the title scrolls with the text at ${height}`).toBe(true);
     expect(await paddingFollowsAnswerRow(dialog), `scroll padding over the answers at ${height}`).toBe(true);

@@ -29,16 +29,16 @@
       "read_fasta",
       "read_gff"
     ],
-    "contract_sha256": "81b9a526f8124d04a52a6402be8442d45c9276014013e6418538899c0220ef67"
+    "contract_sha256": "4881c15561c5f9e291516489af6d4097e15ec0fb63a94058a436a20ff3db58f1"
   },
   "circular_cli": {
-    "actions_sha256": "beef85412f1324864f9106428c8cfd697117b1db76646a374db5b97f3ac0d204",
-    "defaults_sha256": "82f748d3a8d1750cb544849cb72b9bcb40388025eb4529134599e9500c7173bd",
-    "representative_sha256": "bc714839c14a165ad49da08728d18c86598d565dd85475c8e7e8eca4ebfa0829"
+    "actions_sha256": "46f195244bca3ea0747eae17dff4cc9916bc56c318a4d67579266fff9c749113",
+    "defaults_sha256": "7180786caa4cf5e8e79a75a3f7c99c71c0520b15a4385eaa2ed44630f8c5abea",
+    "representative_sha256": "835b9119e8c278d384d86ebb371501873eff2ee73b232f24c588542413d60964"
   },
   "linear_cli": {
-    "actions_sha256": "bb94d2abcf422a8d7f812551a9cbda18f23eb1b82ba15a39284a56112882e852",
-    "defaults_sha256": "ab3c9ac727d695097f6a6740554b42d6451555d63658252ba6dea7e4857dfc46",
-    "representative_sha256": "1e8ca5a5728e25ea607ac94d138f29278beadadf9519e69a5b434d762aa87d46"
+    "actions_sha256": "aa11c06d961d06c6d8e406fd80d7ea80616abca4d1a47e62f7a6cebd040b7e03",
+    "defaults_sha256": "47d2e4fd2b729b382dc0ce0841739f0caca95fd71defdef38d07b70ce70b11e0",
+    "representative_sha256": "742216cfe348df0d064b1c872072e7960bed7e84aff14db244f1e5e3a3b6b09b"
   }
 }

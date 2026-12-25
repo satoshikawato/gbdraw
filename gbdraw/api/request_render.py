@@ -39,10 +39,11 @@ from gbdraw.analysis.collinearity import (
     CollinearityResult,
     LosslessCollinearityParameters,
 )
+from gbdraw.analysis.depth import depth_tables_converted_once
 from gbdraw.analysis.depth_tracks import (
+    DepthRowsAbsent,
     DepthTrackSpec,
-    depth_track_count,
-    normalize_depth_tracks,
+    depth_track_cells,
 )
 from gbdraw.analysis.protein_artifacts import (
     CURRENT_DERIVED_PROTEIN_ARTIFACT_SCHEMA,
@@ -72,6 +73,7 @@ from gbdraw.analysis.protein_colinearity import (
     validate_protein_identity_manifest,
     validate_protein_raw_entry_references,
 )
+from gbdraw.analysis.record_order import OrderDrawnRecord, OrderReferenceRecord, decide_reference_order
 from gbdraw.analysis.windows import window_source
 from gbdraw.annotations import (
     FeatureIdentitySpan,
@@ -85,6 +87,7 @@ from gbdraw.annotations.planning import annotation_sets_left_out
 from gbdraw.comparisons.circular_losat import (
     resolve_circular_conservation_losat,
     ring_subject_sources,
+    search_record_id,
 )
 from gbdraw.comparisons.linear_losat import (
     NucleotideLosatRecord,
@@ -207,14 +210,17 @@ from .migration_report import SessionMigrationReport
 from .options import (
     CircularDiagramOptions,
     CircularMultiRecordOptions,
+    CircularRecordOrderOptions,
     ColorOptions,
     LinearDiagramOptions,
     LinearMultiRecordOptions,
     LinearRecordTranslation,
+    LOSATP_MODE_WIRE,
     LOSATP_NO_SEARCH_MODE,
     LosatSearchOptions,
     losatp_analysis_mode,
     one_circle_omissions,
+    stored_protein_result_mode,
     without_depth_inputs,
 )
 from .prepared import (
@@ -641,9 +647,6 @@ class CurrentRequestArtifacts:
     losat_cache_entries: tuple[Mapping[str, Any], ...] = ()
     losat_derived_cache_entries: tuple[Mapping[str, Any], ...] = ()
     protein_identity_manifest: Mapping[str, Any] | None = None
-    protein_source_mode: Literal[
-        "none", "pairwise", "orthogroup", "collinear"
-    ] | None = None
 
     def __post_init__(self) -> None:
         with _request_render_diagnostic_phase("artifactCopy"):
@@ -749,16 +752,6 @@ class CurrentRequestArtifacts:
                 validate_current_derived_protein_artifacts(
                     derived_entries,
                     authority,
-                )
-            if self.protein_source_mode not in {
-                None,
-                "none",
-                "pairwise",
-                "orthogroup",
-                "collinear",
-            }:
-                raise ValidationError(
-                    f"Unsupported protein_source_mode: {self.protein_source_mode!r}."
                 )
 
         object.__setattr__(self, "losat_cache_entries", raw_entries)
@@ -933,6 +926,8 @@ class CircularRequestPlan:
     layout: CircularMultiRecordOptions | None
     precomputed_depth_track_specs: tuple[DepthTrackSpec, ...] | None = None
     precomputed_depth_track_count: int | None = None
+    # The batch's records its Depth sources hold no rows of, for a batch item (its record is record 0).
+    precomputed_depth_rows_absent: tuple[DepthRowsAbsent, ...] | None = None
     inputs: PreparedDiagramInputs | None = None
     provenance: tuple[ResolvedRecordProvenance, ...] = ()
     displays: tuple[ResolvedRecordDisplay, ...] = ()
@@ -1061,8 +1056,8 @@ class CircularBatchRequestPlan:
         assert self.resolved_annotations is not None  # filled by __post_init__
         plans: list[CircularRequestPlan] = []
         options = self.request.options
-        normalized_depth = normalize_depth_tracks(self.records, options)
-        logical_depth_count = depth_track_count(normalized_depth)
+        depth_cells = depth_track_cells(self.records, options)
+        normalized_depth = None if depth_cells is None else depth_cells.specs
         item_options = without_depth_inputs(options) if normalized_depth is not None else options
         for index, (record, output) in enumerate(
             zip(self.records, self.request.outputs, strict=True)
@@ -1110,7 +1105,16 @@ class CircularBatchRequestPlan:
                         else None
                     ),
                     precomputed_depth_track_count=(
-                        logical_depth_count if normalized_depth is not None else None
+                        depth_cells.track_count if depth_cells is not None else None
+                    ),
+                    precomputed_depth_rows_absent=(
+                        tuple(
+                            replace(item, record_index=0)
+                            for item in depth_cells.rows_absent
+                            if item.record_index == index
+                        )
+                        if depth_cells is not None
+                        else None
                     ),
                     inputs=(replace(
                         self.inputs,
@@ -2144,19 +2148,81 @@ def _with_origin_feature(
     )
 
 
-def _with_record_order(request: _CircularRequestT, collection: ResolvedRecordCollection) -> _CircularRequestT:
+def _resolved_thresholds(options: CircularDiagramOptions | LinearDiagramOptions) -> ComparisonThresholds:
+    """The comparison thresholds of options the mode profile resolved (every threshold set)."""
+
+    return ComparisonThresholds(
+        evalue=float(cast(float, options.evalue)),
+        bitscore=float(cast(float, options.bitscore)),
+        identity=float(cast(float, options.identity)),
+        alignment_length=int(cast(int, options.alignment_length)),
+    )
+
+
+def _reference_order(
+    options: CircularDiagramOptions, order: CircularRecordOrderOptions, collection: ResolvedRecordCollection
+) -> tuple[tuple[int, ...], ResolvedRecordCollection]:
+    """The drawn order and the collection with the records ``record_order`` "reference" turns reverse-complemented.
+
+    The reference genome is read by the comparison-genome reader; a record is circular unless its file says
+    linear (a FASTA record names no topology). Its hits table is read as a ring table is.
+    """
+
+    if order.reference_hits is None:
+        raise ValidationError(
+            "record_order reference needs a hits table of the drawn records against the order reference "
+            "(order_reference_hits, BLAST outfmt 6/7).",
+            diagnostic={"code": "INPUT_INVALID", "reason": "REQUIRED"},
+        )
+    genome = comparison_genome(tuple(read_comparison_sequence_file(path) for path in order.reference))
+    # As for a ring's comparison genome: an ID that names two records of one file is warned about; its hits are
+    # placed on the first record with it.
+    for repeated in genome.repeated_record_ids():
+        logger.warning("Order reference file %s; hits on it are placed on the first such record.", repeated.named)
+    records = collection.records
+    decision = decide_reference_order(
+        read_comparison_resource(order.reference_hits),
+        drawn=tuple(
+            OrderDrawnRecord(search_record_id(record), len(record.seq), record_is_reverse_complemented(record))
+            for record in records
+        ),
+        references=tuple(
+            OrderReferenceRecord(
+                search_record_id(record), len(record.seq), record.annotations.get("topology") != "linear"
+            )
+            for record in genome.records
+        ),
+        thresholds=_resolved_thresholds(options),
+        table_name=Path(order.reference_hits).name,
+    )
+    logger.info(
+        "Records ordered against %s: %d placed, %d reversed, %d without hits (drawn last in file order).",
+        Path(order.reference[0]).name,
+        len(records) - len(decision.unplaced),
+        len(decision.reversed),
+        len(decision.unplaced),
+    )
+    if not decision.reversed:
+        return decision.order, collection
+    return decision.order, reverse_resolved_records(collection, decision.reversed)
+
+
+def _with_record_order(
+    request: _CircularRequestT, collection: ResolvedRecordCollection
+) -> tuple[_CircularRequestT, ResolvedRecordCollection]:
     """Resolve ``record_order`` once into the layout's record positions, which both Circular layouts read
-    (``_circular_drawn_order``), so a Session stores the order the figure drew. Longest first by drawn length,
-    records of the same length in file order; each row holds as many records as the default grid's. An order the
-    request already gives is refused first; then one drawn record, already in length order, is drawn as without the
-    option."""
+    (``_circular_drawn_order``), and into the records it turns, so a Session stores the order and orientation the
+    figure drew. By length: longest first by drawn length, records of the same length in file order; by a
+    reference: :func:`gbdraw.analysis.record_order.decide_reference_order`. Each row holds as many records as the
+    default grid's. An order the request already gives is refused first; one drawn record is drawn in its place
+    (by a reference, still turned by the rule)."""
 
     order = request.options.record_order
     if order is None:
-        return request
+        return request, collection
     request = replace(request, options=replace(request.options, record_order=None))
     if order.by == "file":
-        return request
+        return request, collection
     layout = request.layout if isinstance(request, CircularDiagramRequest) else None
     # A records table's row and column values arrive as grid rows; its order values only as ``input_ordered``.
     if (
@@ -2170,19 +2236,26 @@ def _with_record_order(request: _CircularRequestT, collection: ResolvedRecordCol
             diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
         )
     records = collection.records
-    if len(records) < 2:
-        return request
-    if layout is None:
+    if len(records) > 1 and layout is None:
         raise ValidationError(
             f"record_order {order.by} orders several records drawn in one figure: draw them on one circle or on a "
             "Multi-Record Canvas.",
             diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
         )
-    drawn = [unit.record_index for unit in units_longest_first(record_units(records, collection.transforms or None))]
+    if order.by == "length":
+        if len(records) < 2:
+            return request, collection
+        drawn = tuple(
+            unit.record_index for unit in units_longest_first(record_units(records, collection.transforms or None))
+        )
+        logger.info("Records ordered by length.")
+    else:
+        drawn, collection = _reference_order(request.options, order, collection)
+    if layout is None or len(records) < 2:
+        return request, collection
     rows = circular_record_rows(records, None)
-    logger.info("Records ordered by length.")
     positions = tuple(f"#{index + 1}@{rows[place] + 1}" for place, index in enumerate(drawn))
-    return replace(request, layout=replace(layout, multi_record_positions=positions))
+    return replace(request, layout=replace(layout, multi_record_positions=positions)), collection
 
 
 @_names_given_inputs
@@ -2211,7 +2284,10 @@ def plan_circular_request(
         inputs = _with_records_left_out(unresolved_request, collection, inputs, parsed_sources)
     with _request_render_diagnostic_phase("preparation"):
         unresolved_request, collection, rotated = _with_origin_feature(unresolved_request, collection)
-        unresolved_request = _with_record_order(unresolved_request, collection)
+        unordered = collection
+        unresolved_request, collection = _with_record_order(unresolved_request, collection)
+        # A record ``record_order`` turned is stored as the planned record, as a rotated one is.
+        rotated = rotated or collection is not unordered
         inputs = _materialize_feature_inputs(unresolved_request, collection, inputs)
         records = collection.records
         projected_request = replace(
@@ -2281,7 +2357,10 @@ def plan_circular_batch_request(
         inputs = _with_records_left_out(unresolved_request, collection, inputs, parsed_sources)
     with _request_render_diagnostic_phase("preparation"):
         unresolved_request, collection, rotated = _with_origin_feature(unresolved_request, collection)
-        unresolved_request = _with_record_order(unresolved_request, collection)
+        unordered = collection
+        unresolved_request, collection = _with_record_order(unresolved_request, collection)
+        # A record ``record_order`` turned is stored as the planned record, as a rotated one is.
+        rotated = rotated or collection is not unordered
         inputs = _materialize_feature_inputs(unresolved_request, collection, inputs)
         records = collection.records
         outputs = (
@@ -2539,12 +2618,7 @@ def _auto_oriented_collection(
         tuple(read_comparison_resource(path) for path in options.blast_files or ()),
         None,
         tuple(options.linear_comparisons or ()),
-        ComparisonThresholds(
-            evalue=float(cast(float, options.evalue)),
-            bitscore=float(cast(float, options.bitscore)),
-            identity=float(cast(float, options.identity)),
-            alignment_length=int(cast(int, options.alignment_length)),
-        ),
+        _resolved_thresholds(options),
         rows_by_record,
         len(set(rows_by_record)) < len(records),
     )
@@ -3046,7 +3120,6 @@ def _resolve_similarity_alignment_reference(
         losat_cache_entries=analysis.losat_cache_entries,
         losat_derived_cache_entries=analysis.losat_derived_cache_entries,
         protein_identity_manifest=analysis.protein_identity_manifest,
-        protein_source_mode="orthogroup",
     )
 
 
@@ -3120,20 +3193,15 @@ def with_anchor_feature_translations(
     )
 
 
-def _source_protein_mode(
-    request: LinearDiagramRequest,
-    artifacts: CurrentRequestArtifacts,
-) -> str:
+def _source_protein_mode(request: LinearDiagramRequest) -> str:
+    """The wire mode of a Linear request's protein results: its LOSATP search's, else the mode of the results it
+    stores (:func:`stored_protein_result_mode`: collinear blocks, Similarity groups, else Pairwise). A Web draft mode
+    changed after Generate is the next search's, not the stored result's (OV-4518)."""
+
     requested = losatp_analysis_mode(request.options.losat_search)
-    if requested != "none":
+    if requested != LOSATP_NO_SEARCH_MODE:
         return requested
-    if artifacts.protein_source_mode in {"pairwise", "orthogroup", "collinear"}:
-        return str(artifacts.protein_source_mode)
-    for entry in artifacts.losat_derived_cache_entries:
-        mode = str(entry.get("mode") or "")
-        if mode in {"pairwise", "orthogroup", "collinear"}:
-            return mode
-    return "orthogroup" if request.options.orthogroups is not None else "pairwise"
+    return LOSATP_MODE_WIRE[stored_protein_result_mode(request.options)]
 
 
 def _record_analysis_selector(item: ResolvedRecordProvenance) -> str | None:
@@ -3251,7 +3319,7 @@ def _prepare_linear_artifacts(
         extraction=extraction,
         nucleotide_entries=nucleotide_entries,
         passthrough_derived_entries=(),
-        source_mode=_source_protein_mode(request, artifacts),
+        source_mode=_source_protein_mode(request),
     )
 
 
@@ -3600,6 +3668,7 @@ def build_request_plan_diagram(
 
 
 @_names_given_inputs
+@depth_tables_converted_once()
 def _build_request_plan_diagram(
     plan: DiagramRequestPlan,
     *,
@@ -3607,7 +3676,8 @@ def _build_request_plan_diagram(
     protein_extraction: ProteinExtractionResult | None = None,
     label_fit_warn_search_seconds: float = WARN_SEARCH_SECONDS,
 ) -> PreparedDiagramRequest | PreparedCircularBatchRequest:
-    """Build ``plan``; ``protein_extraction`` is one its caller already ran on it."""
+    """Build ``plan``; ``protein_extraction`` is one its caller already ran on it. A Depth API table is converted
+    once in the run (its figures, label fit passes and input summary; ``depth_tables_converted_once``)."""
 
     if not isinstance(
         plan,
@@ -3750,7 +3820,8 @@ def _plan_input_summary(
     slots = _plan_track_slots(plan)
     bundle = cast(ResolvedAnnotationBundle, plan.resolved_annotations)
     one_circle = _draws_one_circle(plan.request)
-    # One circle names each input it does not draw (``one_circle_omissions``): a set it leaves out is not for a slot.
+    # One circle names each input it does not draw (``one_circle_omissions``): a set it leaves out is not for a slot,
+    # and a Depth file it leaves out draws nothing for any record, so no record is named for lacking its rows.
     left_out = () if one_circle else annotation_sets_left_out(bundle, slots)
     file_names = plan.request.file_names
     omitted = (
@@ -3783,7 +3854,18 @@ def _plan_input_summary(
         comparisons=comparisons,
         record_captions_left_out=captions_left_out,
         one_circle_omitted=omitted,
+        depth_rows_absent=() if one_circle else _plan_depth_rows_absent(plan),
     )
+
+
+def _plan_depth_rows_absent(plan: CircularRequestPlan | LinearRequestPlan) -> tuple[DepthRowsAbsent, ...]:
+    """The plan's drawn records whose Depth sources hold no rows of them, from the cells its drawing read
+    (``depth_track_cells``; each file comes from the read cache): a batch item's from its batch."""
+
+    if isinstance(plan, CircularRequestPlan) and plan.precomputed_depth_rows_absent is not None:
+        return plan.precomputed_depth_rows_absent
+    cells = depth_track_cells(plan.records, plan.request.options)
+    return () if cells is None else cells.rows_absent
 
 
 def _plan_records_left_off_circle(plan: CircularRequestPlan | LinearRequestPlan) -> dict[int, int]:

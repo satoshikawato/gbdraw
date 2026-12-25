@@ -4,6 +4,7 @@
 /** @import { AliasSource } from './feature-identity.js' */
 import { normalizeStringArray } from './feature-utils.js';
 import { ownEntry } from '../utils/own-entry.js';
+import { xmlSafeJson, xmlSafeText } from '../utils/xml-text.js';
 import { INTERACTIVE_EMBED_SCHEMA } from '../contracts/schema.generated.js';
 import { STANDALONE_INTERACTIVE_SCRIPT, STANDALONE_INTERACTIVE_STYLE } from './standalone-interactivity-assets.js';
 import { ensureSvgDefs } from './svg-serialization.js';
@@ -532,7 +533,8 @@ const applyStandaloneViewportRoot = (svg) => {
  * The JSON text of the item an exported Interactive SVG embeds: `JSON.stringify` of the stored item with the
  * drawing's edits, whose biological rows, whole-record sources and match span reads are the export encoding Python
  * wrote, taken as text (the item Python's `embed_catalog_item` writes: the rows in their place, the sources and then
- * the reads after every stored key).
+ * the reads after every stored key). Each character XML forbids is its JSON escape (`xmlSafeJson`, as Python's
+ * `embed_json_text` writes the CLI's item), so the file stays a well-formed SVG (OV-4561).
  * @param {FeatureCatalogItem} item
  * @param {EmbeddedSequencesJson} sequences
  * @returns {string}
@@ -548,8 +550,8 @@ export const embeddedCatalogItemJson = (item, sequences) => {
     ? sequences.biologicalFeatures
     : key === 'sequenceSources' && sequenceSources !== null ? sequenceSources
       : key === 'matchSpanReads' && matchSpanReads !== null ? matchSpanReads : JSON.stringify(value));
-  return `{${Object.entries(fields).filter(([, value]) => value !== undefined && typeof value !== 'function')
-    .map(([key, value]) => `${JSON.stringify(key)}:${text(key, value)}`).join(',')}}`;
+  return xmlSafeJson(`{${Object.entries(fields).filter(([, value]) => value !== undefined && typeof value !== 'function')
+    .map(([key, value]) => `${JSON.stringify(key)}:${text(key, value)}`).join(',')}}`);
 };
 
 /**
@@ -612,7 +614,7 @@ export const enrichSvgWithStandaloneInteractivity = (svg, options = {}) => {
   // The export profile (D5-02): the embedded catalog's schema, which the CLI writes too, not the stored one.
   metadata.setAttribute('data-schema', String(INTERACTIVE_EMBED_SCHEMA));
   metadata.setAttribute('data-result-index', String(catalogItem.resultIndex));
-  metadata.setAttribute('data-result-name', String(catalogItem.resultName || ''));
+  metadata.setAttribute('data-result-name', xmlSafeText(String(catalogItem.resultName || '')));
   metadata.textContent = `{"schema":${INTERACTIVE_EMBED_SCHEMA},"items":[${embeddedCatalogItemJson(catalogItem, embeddedSequences)}]}`;
 
   const style = document.createElementNS(SVG_NS, 'style');

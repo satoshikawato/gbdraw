@@ -1,5 +1,5 @@
 {
-  "description": "Default colors (-d) color domain shared by the Web Override File (-d) import and Python's user-color check (OV-272, OV-302, D-38). The Web stores a color name as the hex of the table Python uses, with or without a browser, `none` and `transparent` in lower case, and every other valid value as written; both surfaces reject the rest: the Web at its line, Python by feature type or setting. svgwrite paint references, icc-color(), and the empty value are outside the domain (a blank Web cell keeps the palette color).",
+  "description": "Default colors (-d) color domain shared by the Web Override File (-d) import and Python's user-color check (OV-272, OV-302, D-38). The Web stores a color name as the hex of the table Python uses, with or without a browser, `none` and `transparent` in lower case, and every other valid value as written; both surfaces reject the rest: the Web at its line, Python by feature type or setting. svgwrite paint references, icc-color(), and the empty value are outside the domain (a blank Web cell keeps the palette color). A value that some output draws is in the domain, one that none draws is not: a browser draws what CSS reads (CSS numbers and whitespace; with commas, rgb() channels of one kind and hsl() saturation and lightness in percent), CairoSVG (the PNG and PDF export) reads rgb() with three and rgba() with four comma-separated channels through Python's float(); a character no XML document holds breaks every output. Both surfaces keep a value without the spaces Python's str.strip() takes around it. `drawn`: the spelling Python writes into the SVG for a value only CairoSVG reads as written, one a browser and CairoSVG both draw; the Web compares the value as that paint and writes that spelling in the live preview. Python writes every other rgb() or hsl() value as `normalized`. `session`: a color stored in a Session's configuration (`config.colors`), which the Web Load and the CLI replay of a Session 27-30 read as every Session paint is read (`readCommittedPaint`), with JavaScript's trim and then this check; `reads` is the value the check reads, \"\" when the type keeps its palette color (the Web Load reads a value JavaScript calls false as no color, and the replay writes no row), or null when the check refuses it. The Web Generate writes a run of tabs and line breaks inside a value as one space, as the replay does, so a line break inside a value is one cell, and the line breaks around it go with JavaScript's trim.",
   "valid": [
     {
       "value": "none",
@@ -64,6 +64,117 @@
     {
       "value": "hsla(120,50%,50%,0.3)",
       "normalized": "hsla(120,50%,50%,0.3)"
+    },
+    {
+      "value": "rgb(50%, 128, 128)",
+      "normalized": "rgb(50%, 128, 128)",
+      "drawn": "rgb(127.5, 128, 128)"
+    },
+    {
+      "value": " rgb(50%, 128, 128) ",
+      "normalized": "rgb(50%, 128, 128)",
+      "drawn": "rgb(127.5, 128, 128)"
+    },
+    {
+      "value": "rgb(128., 128, 128)",
+      "normalized": "rgb(128., 128, 128)",
+      "drawn": "rgb(128, 128, 128)"
+    },
+    {
+      "value": "rgba(128.e0, 128, 128, 1.)",
+      "normalized": "rgba(128.e0, 128, 128, 1.)",
+      "drawn": "rgba(128, 128, 128, 1)"
+    },
+    {
+      "value": "rgb(128,\u00a0128,\u3000128)",
+      "normalized": "rgb(128,\u00a0128,\u3000128)",
+      "drawn": "rgb(128, 128, 128)"
+    },
+    {
+      "value": "rgb(128,\u0085128,\u2028128)",
+      "normalized": "rgb(128,\u0085128,\u2028128)",
+      "drawn": "rgb(128, 128, 128)"
+    },
+    {
+      "value": "rgb(\u0661\u0662\u0668, 128, 128)",
+      "normalized": "rgb(\u0661\u0662\u0668, 128, 128)",
+      "drawn": "rgb(128, 128, 128)"
+    },
+    {
+      "value": "rgb(\ud803\udd41\ud803\udd42\ud803\udd48, 128, 128)",
+      "normalized": "rgb(\ud803\udd41\ud803\udd42\ud803\udd48, 128, 128)",
+      "drawn": "rgb(128, 128, 128)"
+    },
+    {
+      "value": "rgb(128, \ud807\udf51\ud807\udf52\ud807\udf58, 128)",
+      "normalized": "rgb(128, \ud807\udf51\ud807\udf52\ud807\udf58, 128)",
+      "drawn": "rgb(128, 128, 128)"
+    },
+    {
+      "value": "rgb(128, 128, \ud807\udde1\ud807\udde2\ud807\udde8)",
+      "normalized": "rgb(128, 128, \ud807\udde1\ud807\udde2\ud807\udde8)",
+      "drawn": "rgb(128, 128, 128)"
+    },
+    {
+      "value": "rgba(50%, 128, 128, 50%)",
+      "normalized": "rgba(50%, 128, 128, 50%)",
+      "drawn": "rgba(127.5, 128, 128, 0.5)"
+    },
+    {
+      "value": "rgba(128., 128, 128, 0.00001)",
+      "normalized": "rgba(128., 128, 128, 0.00001)",
+      "drawn": "rgba(128, 128, 128, 1e-05)"
+    },
+    {
+      "value": "rgb(50.%, 50%, 50%)",
+      "normalized": "rgb(50.%, 50%, 50%)",
+      "drawn": "rgb(50%, 50%, 50%)"
+    },
+    {
+      "value": "rgb(1e999, 0, 50%)",
+      "normalized": "rgb(1e999, 0, 50%)",
+      "drawn": "rgb(255, 0, 127.5)"
+    },
+    {
+      "value": "rgb(\u0661\u0662\u0668, \uff150%, 128)",
+      "normalized": "rgb(\u0661\u0662\u0668, \uff150%, 128)",
+      "drawn": "rgb(128, 127.5, 128)"
+    },
+    {
+      "value": "rgb(50% 128 128)",
+      "normalized": "rgb(50% 128 128)"
+    },
+    {
+      "value": "hsl(0 0 50)",
+      "normalized": "hsl(0 0 50)"
+    },
+    {
+      "value": "\u00a0#808080",
+      "normalized": "#808080"
+    },
+    {
+      "value": "\u3000rgb(128 128 128)\u2028",
+      "normalized": "rgb(128 128 128)"
+    },
+    {
+      "value": "\u000b#808080\u0085",
+      "normalized": "#808080"
+    },
+    {
+      "value": "\u0085none",
+      "normalized": "none"
+    },
+    {
+      "value": "none\u001c",
+      "normalized": "none"
+    },
+    {
+      "value": "\u001ftransparent\u0085",
+      "normalized": "transparent"
+    },
+    {
+      "value": "\u001crgb(128, 128, 128)\u0085",
+      "normalized": "rgb(128, 128, 128)"
     }
   ],
   "invalid": [
@@ -113,7 +224,163 @@
       "value": "icc-color(x,1)"
     },
     {
+      "value": "hsl(0, 0, 50)"
+    },
+    {
+      "value": "h\u017fl(0, 0, 50)"
+    },
+    {
+      "value": "hsl(0, 0%, 50)"
+    },
+    {
+      "value": "hsla(0, 0, 50, 1)"
+    },
+    {
+      "value": "rgba(50%, 128, 128)"
+    },
+    {
+      "value": "rgb(50%, 128, 128, 1)"
+    },
+    {
+      "value": "rgb(128 128 128 / 1.)"
+    },
+    {
+      "value": "hsl(0. 0% 50%)"
+    },
+    {
+      "value": "hsl(0., 0%, 50%)"
+    },
+    {
+      "value": "rgb(128. 128 128)"
+    },
+    {
+      "value": "rgb(50.% 50% 50%)"
+    },
+    {
+      "value": "rgb(128\u00a0128\u00a0128)"
+    },
+    {
+      "value": "rgb(128\u3000128\u3000128)"
+    },
+    {
+      "value": "rgb(128\u2003128\u2003128)"
+    },
+    {
+      "value": "rgb(128\u2028128\u2028128)"
+    },
+    {
+      "value": "hsl(0,\u00a00%,\u00a050%)"
+    },
+    {
+      "value": "rgb(128\ufeff128\ufeff128)"
+    },
+    {
+      "value": "rgb(128,\ufeff128,\ufeff128)"
+    },
+    {
+      "value": "\ufeff#808080"
+    },
+    {
+      "value": "\ufeffred"
+    },
+    {
+      "value": "rgb(128, 128, 128)\ufeff"
+    },
+    {
+      "value": "\ufeffnone"
+    },
+    {
+      "value": "none\ufeff"
+    },
+    {
+      "value": "rgb(\ufeff128, 128, 128)"
+    },
+    {
+      "value": "rgb(128\u0085128\u0085128)"
+    },
+    {
+      "value": "rgb(128\u000b128\u000b128)"
+    },
+    {
+      "value": "rgb(128,\u000b128,\u000b128)"
+    },
+    {
+      "value": "rgb(128,\f128,\f128)"
+    },
+    {
+      "value": "rgb(128,\u001c128, 128)"
+    },
+    {
+      "value": "rgb(\u0661\u0662\u0668 128 128)"
+    },
+    {
       "value": ""
+    }
+  ],
+  "session": [
+    {
+      "value": "\ufeffred",
+      "reads": "red"
+    },
+    {
+      "value": "\ufeff#123456",
+      "reads": "#123456"
+    },
+    {
+      "value": "\ufeffnone",
+      "reads": "none"
+    },
+    {
+      "value": "\ufeffrgb(1, 2, 3)",
+      "reads": "rgb(1, 2, 3)"
+    },
+    {
+      "value": "\ufeff\u0085red",
+      "reads": "red"
+    },
+    {
+      "value": "\u0085red\u001c",
+      "reads": "red"
+    },
+    {
+      "value": "\u0085\ufeffred",
+      "reads": null
+    },
+    {
+      "value": "palette",
+      "reads": null
+    },
+    {
+      "value": 0,
+      "reads": ""
+    },
+    {
+      "value": false,
+      "reads": ""
+    },
+    {
+      "value": null,
+      "reads": ""
+    },
+    {
+      "value": "",
+      "reads": ""
+    },
+    {
+      "value": "red\nblue",
+      "reads": null
+    },
+    {
+      "value": "red\r\nblue",
+      "reads": null
+    },
+    {
+      "value": " red\n",
+      "reads": "red"
+    },
+    {
+      "value": "\nred",
+      "reads": "red"
     }
   ]
 }

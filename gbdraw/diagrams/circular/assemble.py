@@ -3991,13 +3991,12 @@ def _add_record_band(
         return
     band_arcs = []
     for unit in units:
-        arc = None if unit.transform is None else circle_unit_arc(unit.transform)
-        if arc is None:
+        transform = unit.transform
+        arc = None if transform is None else circle_unit_arc(transform)
+        if transform is None or arc is None:
             raise ValueError("A record on the record band must lie on a shared circle.")
-        band_arcs.append(RecordBandArc(
-            unit.record_key, str(unit.record.gb_record.id),
-            record_band_names(unit.record.gb_record, unit.record_index + 1), *arc,
-        ))
+        names = record_band_names(unit.record.gb_record, unit.record_index + 1, reverse=transform.source_step == -1)
+        band_arcs.append(RecordBandArc(unit.record_key, str(unit.record.gb_record.id), names, *arc))
     cfg = canvas_config.profile.config
     canvas.add(center_group_on_canvas(record_band_group(
         tuple(band_arcs),

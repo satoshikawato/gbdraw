@@ -35,7 +35,11 @@ from gbdraw.linear import (  # noqa: E402
 from gbdraw.render.export import convert_svg_with_cairosvg, get_cairosvg  # noqa: E402
 from gbdraw.render.interactive_svg import InteractiveSvgContext, enrich_svg  # noqa: E402
 from gbdraw.session import _resource_original_names  # noqa: E402
-from gbdraw.session_request_codec import _PROTEIN_SETTINGS_WIRE, _encode_protein_settings  # noqa: E402
+from gbdraw.session_request_codec import (  # noqa: E402
+    _PROTEIN_SETTINGS_WIRE,
+    _encode_protein_settings,
+    stored_protein_setting,
+)
 from gbdraw.session_resources import canonical_resource_ids  # noqa: E402
 from gbdraw.web_support.feature_catalog import (  # noqa: E402
     ANCHOR_FEATURE_CATALOG_SCHEMA,
@@ -731,9 +735,10 @@ def card_protein_setting_flags() -> list[ProteinSettingFlag]:
 
 
 def protein_setting_value(settings: Mapping[str, object], row: ProteinSettingFlag) -> object:
-    """The value ``row`` names in a ``generatedProteinComparison``'s settings."""
+    """The value ``row`` names in a ``generatedProteinComparison``'s settings; an optional setting they do not hold
+    reads as its absent value."""
 
-    held = settings[row["setting"]]
+    held = stored_protein_setting(settings, row["setting"])
     if row["parameter"] is None:
         return held
     parameters = held.get("parameters") if isinstance(held, Mapping) else None

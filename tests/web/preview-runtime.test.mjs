@@ -33,6 +33,8 @@ const serviceNames = [
   'runtime-test-hooks.js',
   'session-feature-metadata.js',
   'specific-color-rules.js',
+  // specific-color-rules.js strips a caption as Python strips it.
+  'genbank-header.js',
   'svg-result-normalization.js',
   'svg-result-ingestion.js',
   // svg-result-ingestion.js finds an override key's rendered features with feature-identity.js.
@@ -62,7 +64,7 @@ await mkdir(join(tempDir, 'contracts'), { recursive: true });
 // svg-sanitization.js and svg-result-normalization.js read the legacy attribute table.
 await writeFile(join(tempDir, 'contracts', 'schema.generated.js'), await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'contracts', 'schema.generated.js'), 'utf8'), 'utf8');
 await mkdir(join(tempDir, 'utils'), { recursive: true });
-await Promise.all(['color-utils.js', 'contract-shape.js', 'error-normalization.js', 'field-reading.js', 'font-family-rules.generated.js', 'i18n.js', 'named-colors.js', 'own-entry.js', 'reactivity.js', 'tsv-cell.js', 'vue-raw.js'].map(async (name) => {
+await Promise.all(['color-utils.js', 'contract-shape.js', 'error-normalization.js', 'field-reading.js', 'font-family-rules.generated.js', 'i18n.js', 'named-colors.js', 'own-entry.js', 'python-spaces.js', 'reactivity.js', 'tsv-cell.js', 'vue-raw.js', 'xml-text.js'].map(async (name) => {
   await writeFile(join(tempDir, 'utils', name), await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', name), 'utf8'), 'utf8');
 }));
 // error-normalization.js reads Python's figure length units from the generated mode profiles.
@@ -742,6 +744,44 @@ async function checkReleasedRootIsDropped() {
   const check = runSingleThreadedCheck(import.meta.url, RELEASED_ROOT_CHECK);
   assert.equal(check.status, 0, check.output);
   assert.match(check.output, /^released root check passed$/m, check.output);
+}
+
+// OV-4562: an edit of a Result that is not displayed parses its content and edits its root
+// only when the root is a Result root (`resultSvgRoot`): an `svg` root in the SVG namespace, of that letter case, in a
+// well-formed text. Any other root is refused, and the edit does not run on an element without getElementById.
+{
+  const { installSvgDom } = await import(pathToFileURL(join(repoRoot, 'tools', 'svg-dom.mjs')));
+  const parserBefore = globalThis.DOMParser;
+  installSvgDom();
+  try {
+    const shown = { value: [] };
+    const own = createPreviewRuntime({
+      state: {
+        results: shown, selectedResultIndex: ref(0), skipCaptureBaseConfig: ref(false), featureCatalog: ref(null),
+        sessionOperationAvailability: () => null, svgContainer: ref({ querySelector: () => null })
+      },
+      serializeSvg: () => '<svg xmlns="http://www.w3.org/2000/svg" id="edited"></svg>'
+    });
+    /** @param {string} content */
+    const editedAs = (content) => {
+      shown.value = [{ name: 'other.svg', content }];
+      const roots = [];
+      const committed = own.commitResultEdit(0, (root, { mounted }) => { roots.push([root.localName, mounted]); return true; });
+      return { committed, roots, content: shown.value[0].content };
+    };
+    for (const content of [
+      '<svg id="no-namespace"></svg>',
+      '<SVG xmlns="http://www.w3.org/2000/svg"></SVG>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><g></svg>'
+    ]) {
+      assert.deepEqual(editedAs(content), { committed: false, roots: [], content }, content);
+    }
+    assert.deepEqual(editedAs('<svg xmlns="http://www.w3.org/2000/svg" id="kept"></svg>'), {
+      committed: true, roots: [['svg', false]], content: '<svg xmlns="http://www.w3.org/2000/svg" id="edited"></svg>'
+    });
+  } finally {
+    globalThis.DOMParser = parserBefore;
+  }
 }
 
 console.log('preview runtime tests passed');

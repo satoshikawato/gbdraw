@@ -35,7 +35,8 @@ const {
   projectCommittedSimilarityAlignment,
   projectCanonicalSessionRequest,
   readStoredRenderRequest,
-  requestRecordPlan
+  requestRecordPlan,
+  savedPipelineSearchDrawing
 } = await import(
   pathToFileURL(join(tempRoot, 'js', 'services', 'session-request.js'))
 );
@@ -2881,9 +2882,9 @@ assert.equal(
     'DEFINITION  fixture.', `ACCESSION   ${id}`, `VERSION     ${id}.1`, 'FEATURES             Location/Qualifiers',
     'ORIGIN', `        1 ${'atgcatgcat '.repeat(6).trim()}`, '//', ''
   ].join('\n');
-  const text = record('AAA') + record('BBB');
+  const text = record('AAA') + record('BBB') + record('CCC');
   const shared = {
-    kind: 'genbank', name: 'two.gb', type: 'text/plain', size: text.length, lastModified: 0,
+    kind: 'genbank', name: 'three.gb', type: 'text/plain', size: text.length, lastModified: 0,
     encoding: 'base64', data: Buffer.from(text).toString('base64')
   };
   const selected = (recordKey, id, gridRow, startCoordinate) => ({
@@ -2917,6 +2918,61 @@ assert.equal(
     [['AAA.1', 7], ['BBB.1', 11]],
     'OV-278: Load then Generate keeps the display start of a record selected by ID'
   );
+}
+
+// OV-4394: a CLI or Python Session saves a record that a Circular grid or batch reverses as its file with the record's
+// Reverse (PD-OI-2242). Load holds that Reverse as the record's draft, so Generate draws the record reversed again.
+// OV-4407: the draft of a record names the File card the record reads, also for a later record of a multi-record
+// file, so a display start the Session gives that record is drawn again too. The drafts of the records of one file
+// pass Load's reader (`readRecordDisplayDrafts`) by their record IDs: two reversed records and a start on a third.
+{
+  const { readRecordDisplayDrafts } = await import(pathToFileURL(join(tempRoot, 'js', 'services', 'record-display-model.js')));
+  const record = (id) => [
+    `LOCUS       ${id}                  60 bp    DNA     circular UNK 01-JAN-1980`,
+    'DEFINITION  fixture.', `ACCESSION   ${id}`, `VERSION     ${id}.1`, 'FEATURES             Location/Qualifiers',
+    'ORIGIN', `        1 ${'atgcatgcat '.repeat(6).trim()}`, '//', ''
+  ].join('\n');
+  const text = record('AAA') + record('BBB') + record('CCC');
+  const shared = {
+    kind: 'genbank', name: 'three.gb', type: 'text/plain', size: text.length, lastModified: 0,
+    encoding: 'base64', data: Buffer.from(text).toString('base64')
+  };
+  const selected = (recordKey, id, reverseComplement, startCoordinate) => ({
+    recordKey, cardinality: 'exactly_one', source: { kind: 'genbank', resourceId: 'shared' },
+    selector: { kind: 'recordId', value: id }, windows: [],
+    presentation: { label: null, subtitle: null, reverseComplement, gridRow: null, gridColumn: null },
+    display: { isCircular: null, startCoordinate }
+  });
+  for (const grouping of ['grid', 'batch']) {
+    const projected = projectCanonicalSessionRequest({
+      renderRequest: {
+        schema: CANONICAL_REQUEST_SCHEMA, mode: 'circular', grouping,
+        records: [selected('record-1', 'AAA.1', true, null), selected('record-2', 'BBB.1', false, 7),
+          selected('record-3', 'CCC.1', true, null)],
+        diagramOptions: { featurePlacements: [], featureOverrides: [] },
+        output: grouping === 'batch' ? [1, 2, 3].map((n) => ({ prefix: `ov4394_${n}` })) : { prefix: 'ov4394' }
+      },
+      resources: { shared },
+      initializeCliInputs: true
+    });
+    const filesData = { circularSources: projected.files.circularSources, linearSeqs: [] };
+    assert.equal(filesData.circularSources.length, 1, 'the three records read one File card');
+    const [card] = filesData.circularSources;
+    const read = readRecordDisplayDrafts(structuredClone(projected.config.recordDisplayDrafts));
+    assert.deepEqual([read.lost, read.value.map((draft) => [draft.sourceUid, draft.recordId])],
+      [false, [[card.uid, 'AAA.1'], [card.uid, 'BBB.1'], [card.uid, 'CCC.1']]], `${grouping}: Load reads every draft`);
+    const rows = ['AAA.1', 'BBB.1', 'CCC.1'].map((recordId, index) => ({
+      key: JSON.stringify([card.uid, `#${index + 1}`]), scope: 'circular', sourceUid: card.uid,
+      selector: `#${index + 1}`, recordId, recordLength: 60, detectedTopology: 'circular', reverse: false, cropped: false
+    }));
+    const loaded = { ...stateForCanonicalProjection(projected), recordDisplayDrafts: read.value };
+    const generated = buildDrawingRenderRequest({ state: loaded, drawing: loaded, filesData, recordDisplayRows: rows });
+    assert.deepEqual(
+      generated.renderRequest.records.map((entry) => [entry.presentation.reverseComplement, entry.display.startCoordinate]),
+      [[true, null], [false, 7], [true, null]],
+      `OV-4394, OV-4407: Load then Generate of a Circular ${grouping} keeps the Reverse and start of each record`
+    );
+  }
 }
 
 // A comparison search's extraction reads the display topology the request writes for the card's record
@@ -6144,6 +6200,67 @@ const canonicalCandidateLimit = (candidateLimit, { omitted = false } = {}) => {
 assert.equal(canonicalCandidateLimit(undefined, { omitted: true }), null);
 assert.equal(canonicalCandidateLimit(null), null);
 assert.equal(canonicalCandidateLimit(17), 17);
+
+// The LOSATP match extent (issue #2166): the request states `hsp` of a Pairwise search only, so every cds request keeps
+// its bytes, and the projection a Load and an Inherit Generate read (`projectGeneratedProteinPipeline`) gives the
+// drawing the extent back: the request and the controls agree in both directions.
+const canonicalProteinSettings = (blastpOverride, baselineSettings = undefined) => {
+  const extentState = {
+    ...comparisonContractState,
+    losatProgram: ref('blastp'),
+    losat: {
+      ...structuredClone(comparisonContractState.losat),
+      blastp: { ...structuredClone(comparisonContractState.losat.blastp), ...blastpOverride }
+    },
+    linearComparisonPlan: structuredClone(activeProteinPlan)
+  };
+  const request = buildCanonicalRenderRequestRaw({
+    state: extentState,
+    filesData: baselineSettings
+      ? { ...activeProteinFiles, linearCanonicalComparisons: [{ kind: 'generatedProteinComparison', settings: baselineSettings }] }
+      : activeProteinFiles,
+    comparisonPlanSnapshot: resolveLinearComparisonPlan({
+      plan: activeProteinPlan,
+      sequences: comparisonContractSequences,
+      losatProgram: 'blastp',
+      blastpMode: blastpOverride.mode
+    })
+  });
+  return { extentState, generated: request.renderRequest.comparisons.find(
+    (comparison) => comparison.kind === 'generatedProteinComparison'
+  ) };
+};
+{
+  const hsp = canonicalProteinSettings({ mode: 'pairwise', matchExtent: 'hsp' });
+  assert.equal(hsp.generated.settings.proteinBlastpMatchExtent, 'hsp');
+  const cds = canonicalProteinSettings({ mode: 'pairwise', matchExtent: 'cds' });
+  assert.equal(Object.hasOwn(cds.generated.settings, 'proteinBlastpMatchExtent'), false,
+    'a cds request must keep the bytes it had before the extent existed');
+  assert.deepEqual(
+    Object.keys(cds.generated.settings),
+    Object.keys(hsp.generated.settings).filter((key) => key !== 'proteinBlastpMatchExtent')
+  );
+  const staleBaseline = canonicalProteinSettings(
+    { mode: 'pairwise', matchExtent: 'cds' }, { ...hsp.generated.settings }
+  );
+  assert.equal(Object.hasOwn(staleBaseline.generated.settings, 'proteinBlastpMatchExtent'), false,
+    'the controls, not an earlier request, decide the extent');
+  const orthogroup = canonicalProteinSettings({ mode: 'orthogroup', matchExtent: 'hsp' });
+  assert.equal(Object.hasOwn(orthogroup.generated.settings, 'proteinBlastpMatchExtent'), false,
+    'only a Pairwise search states its match extent');
+  assert.throws(
+    () => canonicalProteinSettings({ mode: 'pairwise', matchExtent: 'HSP' }),
+    (error) => error?.context?.field === 'losatp_match_extent' && error.context.reason === 'CHOICE'
+  );
+  for (const { generated, extentState } of [hsp, cds]) {
+    const projected = savedPipelineSearchDrawing(extentState, generated);
+    assert.equal(projected.losat.blastp.matchExtent, extentState.losat.blastp.matchExtent,
+      'the projection a Load reads must give the drawing the extent the request states');
+    const again = canonicalProteinSettings({ ...projected.losat.blastp, mode: 'pairwise' });
+    assert.deepEqual(again.generated.settings, generated.settings,
+      'a Generate from the projected controls must state the same settings');
+  }
+}
 
 for (const blastpOverride of [
   { mode: 'pairwise', candidateLimit: 0 },

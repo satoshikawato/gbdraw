@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { drawnBlockStroke } from '../../gbdraw/web/js/services/legend-svg.js';
 import { createEmptySvgMutationPlan, reconcileMountedResult } from '../../gbdraw/web/js/services/svg-result-ingestion.js';
 
@@ -22,7 +22,7 @@ const FIRST_FEATURE = {
 
 for (const [mode, elements] of Object.entries(FIRST_FEATURE)) {
   test(`the Result's block stroke is a block's, not the first feature's connector line (${mode})`, () => {
-    installFakeSvgDom();
+    installSvgDom();
     const svg = new DOMParser().parseFromString(`<svg><g id="features">${elements.join('')}</g></svg>`).documentElement;
     assert.deepEqual(drawnBlockStroke(svg), { color: 'gray', width: 2 });
   });
@@ -44,7 +44,7 @@ const PARTIAL_FIRST_FEATURE = {
 
 for (const [mode, elements] of Object.entries(PARTIAL_FIRST_FEATURE)) {
   test(`OV-3725: the Result's block stroke of a partial first feature is its outline's (${mode})`, () => {
-    installFakeSvgDom();
+    installSvgDom();
     const svg = new DOMParser().parseFromString(`<svg><g id="features">${elements.join('')}</g></svg>`).documentElement;
     assert.deepEqual(drawnBlockStroke(svg), { color: 'gray', width: 2 });
   });
@@ -87,7 +87,7 @@ const EDITED = {
 
 for (const [mode, elements] of Object.entries(PARTIAL_JOINED_FEATURE)) {
   const mounted = () => {
-    installFakeSvgDom();
+    installSvgDom();
     return new DOMParser().parseFromString(`<svg><g id="features">${elements.join('')}</g>${LEGEND_ROW}</svg>`).documentElement;
   };
 
@@ -117,7 +117,7 @@ for (const [mode, elements] of Object.entries(PARTIAL_JOINED_FEATURE)) {
 // An automatic feature underlay is drawn behind the glyphs, so before them,
 // without a stroke: the Result's block stroke is a glyph block's.
 test('the Result\'s block stroke is not an automatic underlay\'s', () => {
-  installFakeSvgDom();
+  installSvgDom();
   const svg = new DOMParser().parseFromString(`<svg><g id="features">${[
     '<path d="M 0,-30 L 100,-30 L 100,30 L 0,30 z" data-gbdraw-auto-feature-underlay="true" data-gbdraw-feature-id="f0underlay" data-gbdraw-feature-part="block" fill="#808080" id="f0underlay" stroke="none" stroke-width="0" />',
     ...FIRST_FEATURE.linear

@@ -29,7 +29,8 @@ await copyModule('gbdraw/web/js/services/feature-metadata-extraction.js', 'servi
 // lengths through one-circle-layout.js.
 for (const name of ['services/record-options.js', 'services/genbank-header.js', 'services/record-draw-selection.js', 'utils/download-names.js',
   'services/drawing/feature-edits.js', 'services/drawing/paint.js', 'services/drawing/slice-handle.js', 'utils/reactivity.js',
-  'services/one-circle-layout.js', 'mode-profiles.js', 'web-ux-profile.js', 'utils/optional-positive-number.js']) {
+  'services/one-circle-layout.js', 'mode-profiles.js', 'web-ux-profile.js', 'utils/optional-positive-number.js',
+  'utils/python-spaces.js']) {
   await copyModule(`gbdraw/web/js/${name}`, name);
 }
 await copyModule('gbdraw/web/js/services/input-types.js', 'services/input-types.js');
@@ -37,6 +38,7 @@ await copyModule('gbdraw/web/js/services/losat-normalization.js', 'services/losa
 // losat-normalization.js reads the comparison settings from the generated request description.
 await copyModule('gbdraw/web/js/contracts/request-shape.generated.js', 'contracts/request-shape.generated.js');
 await copyModule('gbdraw/web/js/utils/contract-shape.js', 'utils/contract-shape.js');
+await copyModule('gbdraw/web/js/utils/xml-text.js', 'utils/xml-text.js');
 await copyModule('gbdraw/web/js/utils/field-reading.js', 'utils/field-reading.js');
 await copyModule('gbdraw/web/js/services/feature-dom.js', 'services/feature-dom.js');
 await copyModule('gbdraw/web/js/services/legend-svg.js', 'services/legend-svg.js');
@@ -351,6 +353,7 @@ const parsedFeatureRoot = (source) => {
   const parsed = new globalThis.DOMParser().parseFromString(source, 'image/svg+xml');
   return {
     localName: 'svg',
+    namespaceURI: 'http://www.w3.org/2000/svg',
     content: source,
     cloneNode() { return this; },
     getAttribute() { return null; },

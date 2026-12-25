@@ -8,7 +8,7 @@ import { gunzipSync } from 'node:zlib';
 import { File } from 'node:buffer';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { evaluatePython, validateWebConfigOverrides, pythonLegacySessionUpgrader } from './helpers/python-evaluator.mjs';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { modeDrawing } from './helpers/drawing-state.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
 import { sessionRollbackPort } from './helpers/session-rollback-port.mjs';
@@ -24,7 +24,7 @@ globalThis.window = {
   DOMPurify: { sanitize: (value) => value }
 };
 globalThis.document = { createElement: () => ({ click: () => {} }) };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 globalThis.alert = () => {};
 installSessionImportWorker();
@@ -58,6 +58,12 @@ const BASES = {
   v30: () => fixture('BGC0000708-BGC0000713.v30.gbdraw-session.json.gz'),
   v44: () => fixture('HmmtDNA_basic_circular.v44-schema8.gbdraw-session.json.gz'),
   v44L: () => fixture('lambda_basic_linear.v44-schema8.gbdraw-session.json.gz'),
+  // A Linear Web Session 50 of one mode: its Circular slice is left out.
+  v50L: () => {
+    const session = fixture('web-linear-wrap-preserved.v50.gbdraw-session.json.gz');
+    delete session.modes.circular;
+    return session;
+  },
   so46: () => structuredClone(VECTORS.bases['settings-only-46'].document),
   // The bundled Gallery Session is a 49: a leaf is edited in its drawing (`drawings[0]`), and a row names it there.
   g47L: () => gallery('lambda_basic_linear.gbdraw'),
@@ -103,12 +109,15 @@ const CASES = [
   ['g47L', 'ui.downloadDpi', 'abc', ['setting-replaced ui.downloadDpi'], () => assert.equal(Number(state.downloadDpi.value), 300)],
   ['g47L', 'ui.downloadDpi', '600', [], () => assert.equal(Number(state.downloadDpi.value), 600)],
   // OV-594: an input type of no kind; the request's own type wins without a row.
-  ['g47L', 'ui.cInputType', 5, ['setting-replaced ui.cInputType'], () => assert.deepEqual(drawnModes(), ['linear'], 'a Linear Load makes no Circular drawing to hold the type')],
-  ['g47L', 'ui.lInputType', 5, [], () => assert.equal(modeDrawing(state, 'linear').inputType.value, 'gb')],
+  // A Session 51 project ui holds no input type (OV-4613): a Session 50 holds it in its one ui.
+  ['v50L', 'ui.cInputType', 5, ['setting-replaced ui.cInputType'], () => assert.deepEqual(drawnModes(), ['linear'], 'a Linear Load makes no Circular drawing to hold the type')],
+  ['v50L', 'ui.lInputType', 5, [], () => assert.equal(modeDrawing(state, 'linear').inputType.value, 'gb')],
   ['v44', 'ui.cInputType', 'zip', [], () => assert.equal(modeDrawing(state, 'circular').inputType.value, 'gb')],
   // K19: a settings-only Session's mode of no mode (the request's mode wins in a full one).
   ['so46', 'ui.mode', 'zigzag', ['setting-replaced ui.mode'], () => assert.equal(state.mode.value, 'circular')],
-  ['g47L', 'ui.mode', 'zigzag', [], () => assert.equal(state.mode.value, 'linear')],
+  ['v50L', 'ui.mode', 'zigzag', [], () => assert.equal(state.mode.value, 'linear')],
+  // OV-4613: a Session 51 project ui holds no mode; Load drops it with a row, and the drawing's mode wins.
+  ['g47L', 'ui.mode', 'zigzag', ['session-field-dropped ui.mode'], () => assert.equal(state.mode.value, 'linear')],
   // RL-D: a drawing's feature color edits and label rows read per entry.
   ['g47L', 'drawings.0.features.featureColorOverrides', { a: 5, b: 'notacolor', c: { color: '#ff0000', caption: 'x' } },
     ['setting-entries-dropped drawings[0].features.featureColorOverrides'],
@@ -441,6 +450,389 @@ test('a lost table of two of one name drops its own series; the other rings keep
   assert.deepEqual(droppedSeries(await importSession(await input(current), { transformLegacyResultSvg, confirmLoadRepairs: async () => true })),
     [[`drawings[${at}].config.circularConservation.series[0]`, 'comparison-b']], 'Session 51');
   assert.deepEqual(drawn(), kept, 'Session 51');
+});
+
+// OV-4537: only a Session 51 drawing binds the comparisons its draft adopted (`linearCanonicalComparisons`). A Session
+// 40-50 that holds the list, even an empty one, loads without it, listed, as a Session 41-50 inventory of schema 2 does;
+// Load never ends in an error with no recognized cause.
+test('OV-4537: a Session 40-44 with schema 1 bindings that binds adopted comparisons loads without them, listed', async () => {
+  // A Session 40, and a CLI Session 41 whose bindings are schema 1.
+  for (const name of ['synthetic_conservation.gbdraw-session.json.gz', 'cli-linear-tables.v41.gbdraw-session.json.gz']) {
+    for (const entries of [[], [{ kind: 'x' }], [{ kind: 'orthogroupResult', file: null }]]) {
+      const session = fixture(name);
+      assert.equal(session.webFiles.bindings.schema ?? 1, 1, name);
+      session.webFiles.bindings.linearCanonicalComparisons = entries;
+      assert.deepEqual(await load(session), ['session-field-dropped webFiles.bindings.linearCanonicalComparisons'],
+        `${name} ${JSON.stringify(entries)}`);
+    }
+  }
+});
+
+// OV-4611: no released writer gave a Session 40-51 the retired comparison fields or a comparison file binding that
+// Save refuses (`comparisonAuthorityFaults`). Load drops each one it finds with a row, as it drops the adopted
+// comparisons above, and never ends in an error with no recognized cause.
+test('OV-4611: a Session 40-51 that holds a retired comparison field or an unusable comparison binding loads without it, listed', async () => {
+  const field = ['Session file: 1 field could not be read and was left out.'];
+  const entry = ['Input files: 1 saved entry could not be read and was dropped.'];
+  for (const [name, configAt] of [
+    ['cli-linear-tables.v40.gbdraw-session.json.gz', 'config'],
+    ['cli-linear-tables.v41.gbdraw-session.json.gz', 'config'],
+    ['web-losat-ring-copies.v50.gbdraw-session.json.gz', 'modes.linear.config']
+  ]) {
+    const config = (session) => configAt.split('.').reduce((holder, key) => (holder[key] ??= {}), session);
+    for (const [edit, row, lines] of [
+      [(session) => { config(session).blastSource = 'x'; }, `session-field-dropped ${configAt}.blastSource`, field],
+      [(session) => { config(session).adv = { ...config(session).adv, blastSource: 'x' }; }, `session-field-dropped ${configAt}.adv.blastSource`, field],
+      [(session) => { session.ui.blastSource = 'x'; }, 'session-field-dropped ui.blastSource', field],
+      [(session) => { session.webFiles.bindings.linearSeqs[0].blast = null; }, 'session-field-dropped webFiles.bindings.linearSeqs[0].blast', field],
+      [(session) => { session.webFiles.bindings.linearSeqs[0].losat_filename = 'a.tsv'; }, 'session-field-dropped webFiles.bindings.linearSeqs[0].losat_filename', field],
+      [(session) => { session.webFiles.linearRecordMetadata = [{ losatFilename: 'a' }]; }, 'session-field-dropped webFiles.linearRecordMetadata[0].losatFilename', field],
+      [(session) => { session.webFiles.bindings.linearComparisons = {}; }, 'session-field-dropped webFiles.bindings.linearComparisons', field],
+      [(session) => { session.webFiles.bindings.linearComparisons = [{ id: 'e1', file: null }]; }, 'file-entry-dropped webFiles.bindings.linearComparisons[0]', entry]
+    ]) {
+      const session = fixture(name);
+      edit(session);
+      /** @type {string[]} */
+      const dialogs = [];
+      const result = await importSession(await input(session), {
+        transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+      });
+      assert.ok(['ok', 'legacy'].includes(result.status), `${name} ${row}: ${JSON.stringify(result.error)}`);
+      assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`), [row], name);
+      assert.deepEqual(dialogs, lines, `${name} ${row}`);
+    }
+  }
+  // A Session 42's comparison file binding of its plan edge is read as written; an active edge whose binding the file
+  // lacks loads with no file and none active, as a binding Load cannot read leaves it (OV-899).
+  const q42 = () => fixture('q-frame-main-web-upload.v42.gbdraw-session.json.gz');
+  const edges = () => modeDrawing(state, 'linear').linearComparisonPlan.edges.map(({ file, fileActive }) => ({ file: Boolean(file), fileActive }));
+  assert.deepEqual(await load(q42()), []);
+  assert.deepEqual(edges(), [{ file: true, fileActive: true }]);
+  const unbound = q42();
+  unbound.webFiles.bindings.linearComparisons = [];
+  assert.deepEqual(await load(unbound), []);
+  assert.deepEqual(edges(), [{ file: false, fileActive: false }]);
+  // A dropped place holds a file binding Load cannot read: it is listed once, at the place that is dropped.
+  const missing = { resourceId: 'missing-1', name: 'gone.tsv', type: 'text/tab-separated-values', lastModified: 1 };
+  for (const [edit, row, lines] of [
+    [(bindings) => { bindings.linearComparisons[0] = { id: 'zz', file: missing }; },
+      'file-entry-dropped webFiles.bindings.linearComparisons[0]', entry],
+    [(bindings) => { bindings.linearSeqs[0].blast = missing; }, 'session-field-dropped webFiles.bindings.linearSeqs[0].blast', field]
+  ]) {
+    const session = q42();
+    edit(session.webFiles.bindings);
+    /** @type {string[]} */
+    const dialogs = [];
+    const result = await importSession(await input(session), {
+      transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+    });
+    assert.ok(['ok', 'legacy'].includes(result.status), `${row}: ${JSON.stringify(result.error)}`);
+    assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`), [row]);
+    assert.deepEqual(dialogs, lines, row);
+  }
+  // A Session 51 drawing holds its draft and bindings at its own top level: the same values are dropped there.
+  await load(fixture('cli-linear-tables.v41.gbdraw-session.json.gz'));
+  const saved51 = await saved();
+  for (const [edit, row, lines] of [
+    [(drawing) => { drawing.config.blastSource = 'x'; }, 'session-field-dropped drawings[0].config.blastSource', field],
+    [(drawing) => { drawing.ui.blastSource = 'x'; }, 'session-field-dropped drawings[0].ui.blastSource', field],
+    [(drawing) => { drawing.config.linearRecordLayout = { ...drawing.config.linearRecordLayout, comparisons: [] }; },
+      'session-field-dropped drawings[0].config.linearRecordLayout.comparisons', field],
+    [(drawing) => { drawing.webFiles.bindings.linearSeqs[0].losat_filename = 'a.tsv'; },
+      'session-field-dropped drawings[0].webFiles.bindings.linearSeqs[0].losat_filename', field],
+    [(drawing) => { drawing.webFiles.linearRecordMetadata = [{ losat_filename: 'a' }]; },
+      'session-field-dropped drawings[0].webFiles.linearRecordMetadata[0].losat_filename', field],
+    [(drawing) => { drawing.webFiles.bindings.linearComparisons = {}; }, 'session-field-dropped drawings[0].webFiles.bindings.linearComparisons', field],
+    [(drawing) => { drawing.webFiles.bindings.linearComparisons = [{ id: 'e1', file: null }]; },
+      'file-entry-dropped drawings[0].webFiles.bindings.linearComparisons[0]', entry]
+  ]) {
+    const session = structuredClone(saved51);
+    edit(session.drawings[0]);
+    /** @type {string[]} */
+    const dialogs = [];
+    const result = await importSession(await input(session), {
+      transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+    });
+    assert.ok(['ok', 'legacy'].includes(result.status), `${row}: ${JSON.stringify(result.error)}`);
+    assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`), [row]);
+    assert.deepEqual(dialogs, lines, row);
+  }
+});
+
+// OV-4640: an adopted comparison of a Session 51 drawing that Load drops whole is listed once, at the entry, also
+// when its file names a resource the Session does not hold.
+test('OV-4640: a dropped adopted comparison whose file Load cannot read is one row and one saved entry', async () => {
+  await load(fixture('cli-linear-tables.v41.gbdraw-session.json.gz'));
+  const session = await saved();
+  const missing = { resourceId: 'missing-1', name: 'gone.tsv', type: 'text/tab-separated-values', lastModified: 1 };
+  session.drawings[0].webFiles.bindings.linearCanonicalComparisons = [{ kind: 'blast', file: missing }];
+  /** @type {string[]} */
+  const dialogs = [];
+  const result = await importSession(await input(session), {
+    transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+  });
+  assert.ok(['ok', 'legacy'].includes(result.status), JSON.stringify(result.error));
+  assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`),
+    ['file-entry-dropped drawings[0].webFiles.bindings.linearCanonicalComparisons[0]']);
+  assert.deepEqual(dialogs, ['Input files: 1 saved entry could not be read and was dropped.']);
+});
+
+// OV-4641: no writer gave a Session 27-40 (or 43, 45) schema 2 bindings; the first wrote them in a Session 42 and
+// Python refuses them below 41 (`_validate_web_file_bindings`). Load drops such an inventory whole with a row, as it
+// drops one of any other schema no writer wrote, and never ends in an error with no recognized cause.
+test('OV-4641: a Session 39 with schema 2 bindings loads without them, listed', async () => {
+  /** @param {Record<string, unknown> | null} bindings */
+  const loaded = async (bindings) => {
+    const session = fixture('BGC0000708-BGC0000713.v39.gbdraw-session.json.gz');
+    assert.equal(session.version, 39);
+    if (bindings) session.webFiles.bindings = bindings;
+    /** @type {string[]} */
+    const dialogs = [];
+    const result = await importSession(await input(session), {
+      transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+    });
+    assert.ok(['ok', 'legacy'].includes(result.status), `${JSON.stringify(bindings)}: ${JSON.stringify(result.error)}`);
+    return { rows: result.repairs.map(({ code, path }) => `${code} ${path}`), dialogs };
+  };
+  // The rows the file gives without bindings: the edit adds only its own.
+  const unedited = await loaded(null);
+  for (const bindings of [{ schema: 2, c_gb: null }, { schema: 2, c_gb: null, linearCanonicalComparisons: [] }]) {
+    const { rows, dialogs } = await loaded(bindings);
+    const label = JSON.stringify(bindings);
+    assert.deepEqual(rows, ['session-field-dropped webFiles.bindings', ...unedited.rows], label);
+    assert.deepEqual(dialogs, ['Session file: 1 field could not be read and was left out.', ...unedited.dialogs], label);
+  }
+});
+
+// OV-4613: a Session 51 project's ui and webFiles hold only the project fields (SessionProjectUi,
+// SessionProjectWebFiles); no writer writes another. Load drops another key with one row before any drawing's view
+// reads it, on a Linear and on a Circular-only file, and the next Save writes it nowhere.
+test('OV-4613: a Session 51 project ui or webFiles key outside the project fields is dropped with a row', async () => {
+  const v51 = (name) => readSavedSession(new Blob([readFileSync(new URL(`../fixtures/sessions/${name}`, import.meta.url))]));
+  const field = ['Session file: 1 field could not be read and was left out.'];
+  for (const name of ['drawings-circular-linear.v51.gbdraw', 'drawings-circular-only.v51.gbdraw']) {
+    const base = await v51(name);
+    assert.deepEqual(await load(structuredClone(base)), [], `${name} unedited`);
+    const clean = await saved();
+    for (const [home, key, value] of [
+      ['ui', 'blastSource', 'x'],
+      ['webFiles', 'linearRecordMetadata', [{ losatFilename: 'a' }]],
+      ['ui', 'unknownField', 1],
+      ['webFiles', 'unknownField', 1],
+      ['ui', 'cInputType', 'gb'],
+      ['ui', 'mode', 'linear'],
+      // A drawing's input inventory, with the comparisons its draft adopted, at the project level.
+      ['webFiles', 'bindings', { schema: 2, c_gb: null, linearCanonicalComparisons: [] }]
+    ]) {
+      const session = structuredClone(base);
+      session[home] = { ...session[home], [key]: value };
+      const label = `${name} ${home}.${key}`;
+      /** @type {string[]} */
+      const dialogs = [];
+      const result = await importSession(await input(session), {
+        transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+      });
+      assert.ok(['ok', 'legacy'].includes(result.status), `${label}: ${JSON.stringify(result.error)}`);
+      assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`), [`session-field-dropped ${home}.${key}`], label);
+      assert.deepEqual(dialogs, field, label);
+      const written = await saved();
+      assert.equal(Object.hasOwn(written[home] ?? {}, key), false, `${label}: Save writes it at the project level`);
+      written.drawings.forEach((drawing, index) => assert.deepEqual(
+        drawing[home]?.[key], clean.drawings[index][home]?.[key], `${label}: Save writes it into drawing ${index}`
+      ));
+    }
+  }
+});
+
+// OV-4614: a Session 51 drawing's ui holds no project field, no mode and no input type of the one-drawing view
+// (`_checked_drawing`, gbdraw/session_drawings.py), and its webFiles hold only its bindings and its own mode's request
+// metadata. Load drops another key with one row and keeps the drawing with its other values; any other ui key loads
+// with no row, as Python accepts it. The Linear drawing with a Circular key is read as a Linear drawing, by its mode.
+test('OV-4614: a Session 51 drawing ui or webFiles key Python refuses there is dropped with a row', async () => {
+  const v51 = (name) => readSavedSession(new Blob([readFileSync(new URL(`../fixtures/sessions/${name}`, import.meta.url))]));
+  /** @param {Record<string, unknown>} drawing */
+  const kept = (drawing) => ({ id: drawing.id, mode: drawing.mode, ui: drawing.ui, webFiles: drawing.webFiles });
+  for (const name of ['drawings-circular-linear.v51.gbdraw', 'drawings-circular-only.v51.gbdraw']) {
+    const base = await v51(name);
+    assert.deepEqual(await load(structuredClone(base)), [], `${name} unedited`);
+    const clean = (await saved()).drawings.map(kept);
+    const linear = base.drawings.findIndex((drawing) => drawing.mode === 'linear');
+    for (const [index, home, key, value, rows] of [
+      [0, 'ui', 'mode', 'linear', 1],
+      [0, 'ui', 'cInputType', 'gb', 1],
+      [0, 'ui', 'downloadDpi', 300, 1],
+      [0, 'ui', 'activeDrawingId', 'circular', 1],
+      [0, 'webFiles', 'unknownField', 1, 1],
+      [0, 'webFiles', 'resourceOriginalNames', {}, 1],
+      // The other mode's request metadata (drawing 0 is the Circular drawing).
+      [0, 'webFiles', 'linearRecordMetadata', [{}], 1],
+      ...(linear < 0 ? [] : [[linear, 'webFiles', 'circularInputOriginalName', 'a.gb', 1]]),
+      // A drawing's ui may hold another view key: Python keeps it.
+      [0, 'ui', 'unknownField', 1, 0],
+      // A refused ui key that holds nothing is left out with no row.
+      [0, 'ui', 'mode', null, 0]
+    ]) {
+      const session = structuredClone(base);
+      session.drawings[index][home] = { ...session.drawings[index][home], [key]: value };
+      const label = `${name} drawings[${index}].${home}.${key}`;
+      /** @type {string[]} */
+      const dialogs = [];
+      const result = await importSession(await input(session), {
+        transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+      });
+      assert.ok(['ok', 'legacy'].includes(result.status), `${label}: ${JSON.stringify(result.error)}`);
+      assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`),
+        rows ? [`session-field-dropped drawings[${index}].${home}.${key}`] : [], label);
+      assert.deepEqual(dialogs, rows ? ['Session file: 1 field could not be read and was left out.'] : [], label);
+      if (rows) assert.deepEqual((await saved()).drawings.map(kept), clean, `${label}: the drawings and their other values`);
+    }
+  }
+});
+
+// OV-4538: a Session 31-44 without a draft holds no series; Python projects them from its request. A ring whose
+// table Load could not read is named at the file's own place of that table, not at a series place the file lacks,
+// and the dialog keeps its comparison-series line with the ring's own label (its file name; OV-4610).
+test('OV-4538: a draftless Session 44 ring whose table cannot be read is named at the file\'s own table place', async () => {
+  const session = fixture('precomputed-ring-unlabelled-cli.v44.gbdraw-session.json.gz');
+  const [{ resourceId, name }] = session.webFiles.bindings.c_conservation_blasts;
+  session.resources[resourceId] = { nonsense: 1 };
+  const dialogs = [];
+  const result = await importSession(await input(session), {
+    transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+  });
+  assert.deepEqual(result.repairs.map(({ code, path }) => `${code} ${path}`), [
+    `file-entry-dropped resources.${resourceId}`,
+    'file-entry-dropped webFiles.bindings.c_conservation_blasts[0]',
+    'request-reference-dropped renderRequest.diagramOptions.conservationBlastFiles[0]',
+    'comparison-series-dropped webFiles.bindings.c_conservation_blasts[0]'
+  ]);
+  assert.equal(result.repairs.at(-1).label, name);
+  assert.ok(dialogs.some((line) => line.startsWith('Comparison series:') && line.includes(`"${name}"`)), JSON.stringify(dialogs));
+});
+
+// OV-4610: a draftless Session 44 with two rings, one of whose tables cannot be read. Load drops the ring from the
+// request's ring columns and from the bindings' table places together, so the projection still pairs place i with
+// ring i, as the writer stored them: the kept ring keeps its own label in the figure, and the dropped series is named
+// by the lost ring's own label in the file (its stored label, else its file name).
+test('OV-4610: a lost ring of two is named by its own label and the kept ring keeps its label', async () => {
+  const twoRings = (labels) => {
+    const session = fixture('precomputed-ring-unlabelled-cli.v44.gbdraw-session.json.gz');
+    const [binding] = session.webFiles.bindings.c_conservation_blasts;
+    const second = 'conservation-blast-files-2';
+    session.resources[second] = { ...structuredClone(session.resources[binding.resourceId]), kind: second, name: 'second.tsv' };
+    session.webFiles.bindings.c_conservation_blasts.push({ ...binding, resourceId: second, name: 'second.tsv' });
+    session.renderRequest.diagramOptions.conservationBlastFiles.push({ resourceId: second, representation: 'file' });
+    if (labels) session.renderRequest.diagramOptions.conservationLabels = labels;
+    return { session, ids: [binding.resourceId, second], names: [binding.name, 'second.tsv'] };
+  };
+  for (const labels of [null, ['Ring A', 'Ring B']]) {
+    for (const lost of [0, 1]) {
+      const { session, ids, names } = twoRings(labels);
+      const own = labels ?? names;
+      session.resources[ids[lost]] = { nonsense: 1 };
+      const dialogs = [];
+      const result = await importSession(await input(session), {
+        transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+      });
+      const at = `labels ${JSON.stringify(labels)}, lost ${lost}`;
+      const dropped = result.repairs.filter(({ code }) => code === 'comparison-series-dropped');
+      assert.deepEqual(dropped.map(({ path, label }) => `${path} ${label}`),
+        [`webFiles.bindings.c_conservation_blasts[${lost}] ${own[lost]}`], at);
+      assert.ok(dialogs.some((line) => line.startsWith('Comparison series:') && line.includes(`"${own[lost]}"`)), `${at}: ${JSON.stringify(dialogs)}`);
+      const drawing = modeDrawing(state, 'circular');
+      assert.deepEqual(drawing.files.c_conservation_blasts.map((file) => file?.name ?? null), [names[1 - lost]], at);
+      assert.deepEqual(drawing.circularConservation.series.map(({ label }) => label), [own[1 - lost]], at);
+    }
+  }
+});
+
+// OV-4610 review: writers pair a ring's table binding with its request ring by position, not by resource: the CLI
+// gives each ring its own resource and dedupes the bindings by content, so one table used for two rings is stored as
+// refs [files-1, files-2] with bindings [files-1, files-1] (Session 51) or [files-2, files-2] (a Session 44 of the
+// CLI before 0.15). Each ring keeps its own label, colour and scheme place, as `gbdraw circular --session` draws them;
+// a ring Load drops, for a lost table or a faulty binding, leaves the other rings theirs.
+const draftlessRings = (names, { labels = null, colors = null, refs, binds }) => {
+  const session = fixture('precomputed-ring-unlabelled-cli.v44.gbdraw-session.json.gz');
+  const [binding] = session.webFiles.bindings.c_conservation_blasts;
+  const table = session.resources[binding.resourceId];
+  const ids = names.map((_, index) => (index === 0 ? binding.resourceId : `conservation-blast-files-${index + 1}`));
+  names.forEach((name, index) => { if (index > 0) session.resources[ids[index]] = { ...structuredClone(table), kind: ids[index], name }; });
+  session.webFiles.bindings.c_conservation_blasts = binds.map((index) => ({ ...binding, resourceId: ids[index], name: names[index] }));
+  session.renderRequest.diagramOptions.conservationBlastFiles = refs.map((index) => ({ resourceId: ids[index], representation: 'file' }));
+  if (labels) session.renderRequest.diagramOptions.conservationLabels = labels;
+  if (colors) session.renderRequest.diagramOptions.conservationColors = colors;
+  return { session, ids };
+};
+const loadedRings = async (session) => {
+  const dialogs = [];
+  const result = await importSession(await input(session), {
+    transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+  });
+  assert.ok(['ok', 'legacy'].includes(result.status), JSON.stringify(result.error));
+  const drawing = modeDrawing(state, 'circular');
+  return {
+    dropped: result.repairs.filter(({ code }) => code === 'comparison-series-dropped').map(({ path, label }) => `${path} ${label}`),
+    dialogs: dialogs.filter((line) => line.startsWith('Comparison series:')),
+    files: drawing.files.c_conservation_blasts.map((file) => file?.name ?? null),
+    series: drawing.circularConservation.series.map(({ label, color, schemeIndex }) => [label, color, schemeIndex])
+  };
+};
+test('OV-4610: one table used for two rings keeps each ring\'s label and colour (Session 44 and 51 forms)', async () => {
+  const name = 'one.tsv';
+  const labels = ['L0', 'L1'];
+  const colors = ['#111111', '#222222'];
+  // The CLI before 0.15 bound both places to the second resource; the current CLI binds both to the first.
+  for (const binds of [[1, 1], [0, 0]]) {
+    const { session } = draftlessRings([name, name], { labels, colors, refs: [0, 1], binds });
+    assert.deepEqual(await loadedRings(session), {
+      dropped: [], dialogs: [], files: [name, name], series: [['L0', '#111111', 0], ['L1', '#222222', 1]]
+    }, `Session 44, bindings ${binds}`);
+    // The Session 51 Python's conversion writes of it holds the same lists, as a current CLI Session 51 does.
+    const converted = await pythonLegacySessionUpgrader()('upgradeLegacySession', { document: session, storedRequestSchema: session.renderRequest.schema });
+    const current = converted.result.document;
+    assert.equal(current.version, 51);
+    assert.deepEqual(await loadedRings(current), {
+      dropped: [], dialogs: [], files: [name, name], series: [['L0', '#111111', 0], ['L1', '#222222', 1]]
+    }, `Session 51, bindings ${binds}`);
+  }
+});
+
+test('OV-4610: a ring Load drops from rings [A, B, A] leaves the other rings their own labels and colours', async () => {
+  const names = ['first.tsv', 'b.tsv'];
+  const labels = ['L0', 'L1', 'L2'];
+  const colors = ['#111111', '#222222', '#333333'];
+  // Table B cannot be read: ring 1 is dropped, rings 0 and 2 keep L0 and L2.
+  const lostB = draftlessRings(names, { labels, colors, refs: [0, 1, 0], binds: [0, 1, 0] });
+  lostB.session.resources[lostB.ids[1]] = { nonsense: 1 };
+  const afterLostB = await loadedRings(lostB.session);
+  assert.deepEqual(afterLostB.dropped, ['webFiles.bindings.c_conservation_blasts[1] L1']);
+  assert.ok(afterLostB.dialogs.length === 1 && afterLostB.dialogs[0].includes('"L1"'), JSON.stringify(afterLostB.dialogs));
+  assert.deepEqual([afterLostB.files, afterLostB.series],
+    [['first.tsv', 'first.tsv'], [['L0', '#111111', 0], ['L2', '#333333', 1]]]);
+  // Binding 0 is faulty while its table is readable: ring 0 is dropped, the kept place 2 does not take its label.
+  const faulty = draftlessRings(names, { labels, colors, refs: [0, 1, 0], binds: [0, 1, 0] });
+  faulty.session.webFiles.bindings.c_conservation_blasts[0].kind = 'x';
+  const afterFaulty = await loadedRings(faulty.session);
+  assert.deepEqual(afterFaulty.dropped, ['webFiles.bindings.c_conservation_blasts[0] L0']);
+  assert.ok(afterFaulty.dialogs.length === 1 && afterFaulty.dialogs[0].includes('"L0"'), JSON.stringify(afterFaulty.dialogs));
+  assert.deepEqual([afterFaulty.files, afterFaulty.series.map(([label, color]) => [label, color])],
+    [['b.tsv', 'first.tsv'], [['L1', '#222222'], ['L2', '#333333']]]);
+});
+
+// OV-4612: a Session 31-39's draft is read over its committed request's projection, which pairs the request's rings
+// with the bindings' table places by position too. A ring the request's reader drops for a lost table leaves both
+// lists at its place, so the next ring keeps its own label and colour, and the lost ring is named by its own label.
+test('OV-4612: a Session 39 whose draft is read over its request keeps the rings after a lost table theirs', async () => {
+  const session = fixture('synthetic_conservation.gbdraw-session.json.gz');
+  session.version = 39;
+  session.resources[session.webFiles.bindings.c_conservation_blasts[1].resourceId] = { nonsense: 1 };
+  const after = await loadedRings(session);
+  assert.deepEqual(after.dropped, ['webFiles.bindings.c_conservation_blasts[1] comparison-c']);
+  assert.ok(after.dialogs.length === 1 && after.dialogs[0].includes('"comparison-c"'), JSON.stringify(after.dialogs));
+  assert.deepEqual([after.files, after.series], [
+    ['comparison-b.circular_conservation.losatn.tsv', 'comparison-d.circular_conservation.losatn.tsv'],
+    [['comparison-b', '#4e79a7', 0], ['comparison-d', '#59a14f', 1]]
+  ]);
 });
 
 // An older Session (27-30) keeps its comparison files in `files` lists: an

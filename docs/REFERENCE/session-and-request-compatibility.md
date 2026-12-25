@@ -251,6 +251,24 @@ it differs from its default, so a track drawn as before is written as before;
 a request or Session without them reads each track with the defaults and draws
 as it did. An entry with any other key is refused.
 
+The settings of a LOSATP search (`generatedProteinComparison`) in request
+schema 10 may also hold `proteinBlastpMatchExtent`, the match extent of
+`--losatp_match_extent` (Python `losatp_match_extent`): a writer writes it only
+for `hsp`, so a `cds` request is written as before, and a request or Session
+without it draws each Pairwise match over both whole CDSs. A request with any
+other value, or with `hsp` beside Similarity groups or Collinear results, is
+refused.
+
+A record of request schema 10 may also hold `sourceRecordIds`, the ID of every
+record of the file it was read from. The command line writes it when a Session
+holds only the records a Circular grid or batch drew of a multi-record file, so
+a replay reads the file's other records as part of the input, as the command
+did (a Depth file that names only an undrawn record draws no track). The Web
+app keeps it for such a Session: after Load, Generate and Save write it again on
+the records that read the stored file, so the figure reads the same input. A
+request or Session without it reads the records its resources hold as the
+input.
+
 Request schema 10 also writes `diagramOptions.conservationFastaFiles` as one
 list of file references per similarity ring: the files of the ring's
 comparison genome in the listed order, or an empty list for a ring without
@@ -315,14 +333,28 @@ alignment, record transform) show "An input value is invalid"
 
 Session 51 holds a project and its list of drawings. The project keeps
 `format`, `version`, `createdAt`, `title`, `resources`, `ui` (with
-`ui.activeDrawingId`, the drawing that opens), and `legacyArtifacts`. Each entry
-of `drawings` is one drawing in tab order: its `id`, `name`, and `mode`
+`ui.activeDrawingId`, the drawing that opens), and `legacyArtifacts`. The
+project's `ui` holds only `activeDrawingId` and the app-level view
+(`autoLabelReflow`, `downloadDpi`, `featurePanelTab`, `losatExecution`,
+`paletteInstantPreviewEnabled`, `richFeaturePopup`), and its `webFiles` only
+`resourceOriginalNames`. The command line and the Python API refuse another key
+there; the Web app's Load leaves it out and lists it in the Load dialog. Each
+entry of `drawings` is one drawing in tab order: its `id`, `name`, and `mode`
 (`circular` or `linear`), and its own request, Results, settings (`config`),
 per-feature edits (`features`), editor state, view (`ui`), file bindings
-(`webFiles`), and saved LOSAT results. A project may hold several drawings of one
-mode. The top-level `modes`, `otherModeResult`, `renderRequest`, `results`,
-`config`, and `features` of Sessions 46 to 50 are not part of Session 51.
-Reading a Session 46 to 50 moves each mode's part into its own drawing.
+(`webFiles`), and saved LOSAT results. A project may hold several drawings of
+one mode. A drawing's `ui` never holds a project `ui` key, `mode`,
+`cInputType`, or `lInputType`, and may hold any other key; its `webFiles` holds
+`bindings` and its own mode's request metadata only (a Circular drawing never
+holds `linearRecordMetadata`). The command line and the Python API refuse
+another key in a drawing too; the Web app's Load leaves it out, lists it in the
+Load dialog, and loads the rest of the drawing. A refused drawing `ui` key that
+holds nothing (`null`, `[]`, `{}`) is left out without a line in the dialog;
+any other key left out, in a drawing's `webFiles` or the project's `ui` or
+`webFiles`, gets a line whatever it holds. The top-level `modes`,
+`otherModeResult`, `renderRequest`, `results`, `config`, and `features` of
+Sessions 46 to 50 are not part of Session 51. Reading a Session 46 to 50 moves
+each mode's part into its own drawing.
 
 Each record of a drawing's request names its source by `kind`: `genbank` (a
 GenBank/DDBJ file, `resourceId`), `gffFasta` (a GFF3 file and its FASTA,
@@ -436,9 +468,11 @@ the features they name:
   the next Generate. A feature whose rendered ID carries its source hash was
   drawn with its source coordinates, so its source values serve until then.
 
-A CLI Circular batch or grid Session stores a cropped or reverse-complemented
-record as drawn, so its `--session` replay gives those features the hashes of
-the drawn copy, not of the original source record.
+An older CLI Circular batch or grid Session stored a cropped or
+reverse-complemented record as drawn, so its `--session` replay gives those
+features the hashes of the drawn copy, not of the original source record. A
+Session the CLI writes now stores such a record as the record it was read
+from, with its range or Reverse (see [What a session preserves](#what-a-session-preserves)).
 
 In a Session of any version, the Web app reads a Legend entry color with the
 [Default colors](input-formats-and-tsv-schemas.md#styling-tables) forms. An
@@ -772,10 +806,15 @@ Which records Web draws from a CLI session depends on the request:
   coordinates as `region` and its orientation as `region.reverseComplement` or
   `presentation.reverseComplement`, as Web Save does. Each Linear row takes its crop and orientation from the request, so
   **Generate Diagram** draws the record the CLI drew.
-- A cropped or reversed record of a Circular batch or grid, the records of a
-  file that a Circular batch or grid draws only partly, and every record of an
-  older CLI session keep their own drawn copy. Rotating such a record needs
-  **Generate Diagram** first.
+- A record of a Circular batch, grid or one circle, also one that a records
+  table draws among only some records of its file, reads its file and, in a
+  file of several records, is selected by record ID; a crop is stored as its
+  range and a whole reversed record with Reverse on. When a records table draws
+  one record of a file twice (two ranges), the file's card cannot draw it
+  twice, so each record of that file is stored as a copy of the record it was
+  read as: a crop with its range, a whole reversed record with Reverse on.
+  Every record of an older CLI session keeps its own drawn copy; rotating such
+  a record needs **Generate Diagram** first.
 
 A CLI binding uid such as `cli-seq-1` is only an initial value: each Linear
 file takes the record identity of `renderRequest.records[].recordKey`. A

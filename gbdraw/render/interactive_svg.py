@@ -22,6 +22,7 @@ from gbdraw.core.numeric import (
     ascii_float,
     parse_ascii_nonnegative_integer,
 )
+from gbdraw.core.text import xml_safe_text
 from gbdraw.exceptions import GbdrawError
 from gbdraw.features.ids import SourceFeatureHash, parse_source_feature_hash
 from gbdraw.render.drawers.annotation_marks import ANNOTATION_ID_ATTRIBUTE
@@ -1934,7 +1935,7 @@ def _append_interactive_assets(
     metadata.set("data-schema", str(catalog["schema"]))
     metadata.set("data-popup-mode", popup_mode)
     metadata.set("data-result-index", str(result_index))
-    metadata.set("data-result-name", result_name)
+    metadata.set("data-result-name", xml_safe_text(result_name))
     metadata.text = metadata_payload
 
     style = ET.SubElement(root, _svg_tag("style"))

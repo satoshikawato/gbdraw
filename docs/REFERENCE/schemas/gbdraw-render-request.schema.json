@@ -325,6 +325,14 @@
             "$ref": "#/$defs/CanonicalRecordWindow"
           },
           "default": []
+        },
+        "sourceRecordIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "."
+          },
+          "minItems": 1
         }
       },
       "required": [
@@ -3050,6 +3058,13 @@
         },
         "proteinBlastpMaxHits": {
           "type": "integer"
+        },
+        "proteinBlastpMatchExtent": {
+          "enum": [
+            "cds",
+            "hsp"
+          ],
+          "default": "cds"
         },
         "proteinBlastpCandidateLimit": {
           "anyOf": [
