@@ -19,6 +19,10 @@ lines (``read_gff3_text``). For each input:
   "." attribute column, rows that share an ID and hold a child outside each of
   their spans, a row whose start is past its end. The oracle still refuses those
   files; the port loads them with the features their rows describe.
+- the port also repairs three readings of the oracle (``REPAIRED`` too): an ID
+  repeated on two sequences, children of one missing parent on two sequences,
+  and a multipart member under two parents. The port resolves ID and Parent
+  within a sequence first and joins a group of members once.
 
 The corpus files do not reach every assembly rule, so constructed inputs
 (``ASSEMBLY_CASES``) add them: a feature under two parents, multipart groups,
@@ -30,8 +34,11 @@ columns (``GENERATED_COLUMNS``) are compared the same way.
 
 from __future__ import annotations
 
+import os
 import random
 import re
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
@@ -182,26 +189,6 @@ ASSEMBLY_CASES = [
         r1 . exon 10 40 . + . ID=e1;Parent=m
         r1 . exon 60 90 . + . ID=e2;Parent=m
     """),
-    ("shared_group_two_records", """
-        r2 . gene 1 100 . + . ID=a
-        r1 . gene 1 100 . + . ID=b
-        r2 . CDS 50 60 . + 0 ID=c;Parent=a,b
-        r2 . CDS 10 20 . + 0 ID=c;Parent=a,b
-    """),
-    ("shared_member_of_two_groups", """
-        r1 . gene 1 100 . + . ID=a
-        r1 . gene 1 100 . + . ID=b
-        r1 . CDS 50 60 . + 0 ID=c;Parent=a
-        r1 . CDS 10 20 . + 0 ID=c;Parent=a,b
-        r1 . CDS 30 40 . + 2 ID=c;Parent=b
-    """),
-    ("shared_member_across_records", """
-        r2 . gene 1 100 . + . ID=a
-        r1 . gene 1 100 . + . ID=b
-        r2 . CDS 50 60 . + 0 ID=c;Parent=a
-        r2 . CDS 10 20 . + 0 ID=c;Parent=a,b
-        r1 . CDS 30 40 . + 2 ID=c;Parent=b
-    """),
     # b. multipart groups (same type and ID)
     ("group_plus_out_of_file_order", """
         r1 . CDS 50 60 . + 0 ID=c
@@ -288,10 +275,6 @@ ASSEMBLY_CASES = [
     ("orphans_mixed_strands_inferred_parent", """
         r1 . exon 60 90 . - . ID=e2;Parent=missing
         r1 . exon 10 40 . + . ID=e1;Parent=missing
-    """),
-    ("orphans_on_two_records", """
-        r1 . exon 10 40 . + . ID=e1;Parent=missing
-        r2 . exon 60 90 . + . ID=e2;Parent=missing
     """),
     ("orphan_parent_id_on_another_record", """
         r2 . gene 1 100 . + . ID=g
@@ -668,6 +651,181 @@ def test_gff3_and_fasta_pair_with_each_repaired_kind_loads(tmp_path: Path) -> No
     assert len(record.seq) == 2000
     assert [(str(feature.type), str(feature.location)) for feature in record.features] == [
         ("gene", "[1800:1900](+)"), ("gene", "join{[1600:1700](+), [200:300](-)}")]
+
+
+# --- REPAIRED: readings the oracle gets wrong (OV-4793, OV-4791, OV-4794) ------------------------------------------
+# BCBio resolves ID and Parent over the whole file and gbdraw's dev join joined a shared member once per parent. Each
+# test states that the oracle reads the file otherwise, then pins what the port reads from it.
+
+
+def _trees_by_record(records: list[SeqRecord]) -> dict[str, list[_Tree]]:
+    return {str(record.id): [_tree(feature) for feature in record.features] for record in records}
+
+
+def _assert_repaired(path: Path, expected: dict[str, list[_Tree]]) -> list[Gff3Record]:
+    """The port reads ``expected`` from ``path`` (trees and table rows); the oracle reads something else."""
+
+    assert _trees_by_record(oracle_gff3_records(path)) != expected
+    reads = read_gff3_text(path, read_gff3_records)
+    assert _trees_by_record([read.record for read in reads]) == expected
+    for read in reads:
+        assert _table_rows(read.table) == _flat_rows(expected[str(read.record.id)])
+    return reads
+
+
+def _gene_prediction(seqid: str, start: int, end: int) -> list[str]:
+    """One gene of a per-contig prediction: gene g1 > mRNA g1.t1 > CDS, numbered from 1 on each sequence."""
+
+    span = {"seqid": seqid, "start": str(start), "end": str(end)}
+    return [_row("ID=g1;Name=dnaA", **span), _row("ID=g1.t1;Parent=g1", kind="mRNA", **span),
+            _row("Parent=g1.t1;product=replication initiator", kind="CDS", phase="0", **span)]
+
+
+def _gene_prediction_tree(start: int, end: int) -> _Tree:
+    part = [(start - 1, end, 1)]
+    cds = ("CDS", "", part, {"Parent": ["g1.t1"], "product": ["replication initiator"], "phase": ["0"]}, [])
+    mrna = ("mRNA", "g1.t1", part, {"ID": ["g1.t1"], "Parent": ["g1"]}, [cds])
+    return ("gene", "g1", part, {"ID": ["g1"], "Name": ["dnaA"]}, [mrna])
+
+
+@pytest.mark.parametrize(("c_span", "d_span"), [((1, 50), (1, 50)), ((1, 50), (60, 100)), ((1, 100), (20, 40))],
+                         ids=["same_spans", "different_spans", "second_inside_first"])
+def test_ids_repeated_on_two_sequences_resolve_within_each_sequence(
+        tmp_path: Path, c_span: tuple[int, int], d_span: tuple[int, int]) -> None:
+    # OV-4793: concatenated per-contig gene predictions repeat their IDs; each sequence keeps its own gene, mRNA, CDS.
+    path = _raw_gff3(tmp_path, _text(*_gene_prediction("c", *c_span), *_gene_prediction("d", *d_span)))
+    _assert_repaired(path, {"c": [_gene_prediction_tree(*c_span)], "d": [_gene_prediction_tree(*d_span)]})
+
+
+def test_gff3_and_fasta_pair_with_ids_repeated_on_two_sequences_draws_each_sequence_s_own_features(
+        tmp_path: Path) -> None:
+    gff = _raw_gff3(tmp_path, _text(*_gene_prediction("c", 1, 50), *_gene_prediction("d", 60, 100)))
+    fasta = tmp_path / "case.fasta"
+    fasta.write_text(">c\n" + "ACGT" * 30 + "\n>d\n" + "ACGT" * 30 + "\n", encoding="utf-8")
+    records = parse_gff_fasta(str(gff), str(fasta))
+    assert [(record.id, [_tree(feature) for feature in record.features]) for record in records] == [
+        ("c", [_gene_prediction_tree(1, 50)]), ("d", [_gene_prediction_tree(60, 100)])]
+
+
+_ORPHANS_ON_TWO_SEQUENCES = {
+    # the probe of OV-4791: one exon of a missing parent p on each sequence
+    "one_on_each": (_text(_row("Parent=p", seqid="c", kind="exon", end="5"),
+                          _row("Parent=p", seqid="d", kind="exon", end="5"),
+                          _row("ID=g", seqid="c", start="7", end="9")), {
+        "c": [("gene", "g", [(6, 9, 1)], {"ID": ["g"]}, []), ("exon", "", [(0, 5, 1)], {"Parent": ["p"]}, [])],
+        "d": [("exon", "", [(0, 5, 1)], {"Parent": ["p"]}, [])],
+    }),
+    "two_on_one": (_text(_row("ID=e1;Parent=p", seqid="c", kind="exon", start="10", end="40"),
+                         _row("ID=e2;Parent=p", seqid="d", kind="exon", start="60", end="90"),
+                         _row("ID=e3;Parent=p", seqid="c", kind="exon", start="50", end="80")), {
+        "c": [("inferred_parent", "p", [(9, 80, 1)], {"ID": ["p"]}, [
+            ("exon", "e1", [(9, 40, 1)], {"ID": ["e1"], "Parent": ["p"]}, []),
+            ("exon", "e3", [(49, 80, 1)], {"ID": ["e3"], "Parent": ["p"]}, []),
+        ])],
+        "d": [("exon", "e2", [(59, 90, 1)], {"ID": ["e2"], "Parent": ["p"]}, [])],
+    }),
+    # t1 is on c, an orphan alone (BCBio's rule: it stays top-level without its children); the CDS rows of c and d
+    # name it, so they get an inferred t1 on the sequence of the first of them
+    "parent_on_one_sequence": (_text(_row("ID=t1;Parent=gone", seqid="c", kind="mRNA", end="50"),
+                                     _row("Parent=t1", seqid="c", kind="CDS", start="10", end="20", phase="0"),
+                                     _row("Parent=t1", seqid="d", kind="CDS", start="30", end="40", phase="0")), {
+        "c": [("mRNA", "t1", [(0, 50, 1)], {"ID": ["t1"], "Parent": ["gone"]}, []),
+              ("inferred_parent", "t1", [(9, 40, 1)], {"ID": ["t1"]}, [
+                  ("CDS", "", [(9, 20, 1)], {"Parent": ["t1"], "phase": ["0"]}, []),
+                  ("CDS", "", [(29, 40, 1)], {"Parent": ["t1"], "phase": ["0"]}, []),
+              ])],
+    }),  # no record d: none of its rows is a feature of its own
+}
+
+
+@pytest.mark.parametrize("case", ["one_on_each", "two_on_one"])
+def test_children_of_one_missing_parent_stay_on_their_own_sequences(tmp_path: Path, case: str) -> None:
+    # OV-4791: the missing parent is inferred per sequence (one child stays top-level, several get the parent).
+    text, expected = _ORPHANS_ON_TWO_SEQUENCES[case]
+    _assert_repaired(_raw_gff3(tmp_path, text), expected)
+
+
+_READ_IN_SUBPROCESS = """
+import sys
+from gbdraw.io.gff3_records import read_gff3_records
+from gbdraw.io.record_sequences import read_gff3_text
+from tests.test_gff3_feature_table_oracle import _trees_by_record
+for path in sys.argv[1:]:
+    print(repr(_trees_by_record([read.record for read in read_gff3_text(path, read_gff3_records)])))
+"""
+
+
+def test_children_of_one_parent_on_two_sequences_read_alike_under_every_hash_seed(tmp_path: Path) -> None:
+    # OV-4791: dev chose the sequence of an inferred parent by string hash (PYTHONHASHSEED decided the figure).
+    paths = []
+    for case, (text, _) in _ORPHANS_ON_TWO_SEQUENCES.items():
+        (tmp_path / case).mkdir()
+        paths.append(str(_raw_gff3(tmp_path / case, text)))
+    expected = "".join(f"{_ORPHANS_ON_TWO_SEQUENCES[case][1]!r}\n" for case in _ORPHANS_ON_TWO_SEQUENCES)
+    for seed in ("1", "2", "3", "4"):
+        env = {**os.environ, "PYTHONHASHSEED": seed, "PYTHONPATH": str(ROOT)}
+        read = subprocess.run([sys.executable, "-c", _READ_IN_SUBPROCESS, *paths], env=env, cwd=ROOT,
+                              capture_output=True, text=True, timeout=300, check=True)
+        assert read.stdout == expected, f"PYTHONHASHSEED={seed}"
+
+
+def _cds_group(parts: list[tuple[int, int, int | None]], parents: list[str], phases: list[str]) -> _Tree:
+    return ("CDS", "c", parts, {"ID": ["c"], "Parent": parents, "phase": phases}, [])
+
+
+def _gene(gene_id: str, children: list[_Tree]) -> _Tree:
+    return ("gene", gene_id, [(0, 100, 1)], {"ID": [gene_id]}, children)
+
+
+_JOINED = [(9, 20, 1), (49, 60, 1)]
+_SHARED_MEMBERS = {
+    # the rows of CDS c name a and b; the one feature they make is under both, its parts once each
+    "shared_group_two_records": ("""
+        r2 . gene 1 100 . + . ID=a
+        r1 . gene 1 100 . + . ID=b
+        r2 . CDS 50 60 . + 0 ID=c;Parent=a,b
+        r2 . CDS 10 20 . + 0 ID=c;Parent=a,b
+    """, {"r1": [_gene("b", [_cds_group(_JOINED, ["a", "b"], ["0", "0"])])],
+          "r2": [_gene("a", [_cds_group(_JOINED, ["a", "b"], ["0", "0"])])]}),
+    # c 10-20 is a's and b's; each parent's feature c is made of the rows that name it
+    "shared_member_of_two_groups": ("""
+        r1 . gene 1 100 . + . ID=a
+        r1 . gene 1 100 . + . ID=b
+        r1 . CDS 50 60 . + 0 ID=c;Parent=a
+        r1 . CDS 10 20 . + 0 ID=c;Parent=a,b
+        r1 . CDS 30 40 . + 2 ID=c;Parent=b
+    """, {"r1": [_gene("a", [_cds_group(_JOINED, ["a", "b"], ["0", "0"])]),
+                 _gene("b", [_cds_group([(9, 20, 1), (29, 40, 1)], ["a", "b"], ["0", "2"])])]}),
+    "shared_member_across_records": ("""
+        r2 . gene 1 100 . + . ID=a
+        r1 . gene 1 100 . + . ID=b
+        r2 . CDS 50 60 . + 0 ID=c;Parent=a
+        r2 . CDS 10 20 . + 0 ID=c;Parent=a,b
+        r1 . CDS 30 40 . + 2 ID=c;Parent=b
+    """, {"r1": [_gene("b", [_cds_group([(9, 20, 1), (29, 40, 1)], ["a", "b"], ["0", "2"])])],
+          "r2": [_gene("a", [_cds_group(_JOINED, ["a", "b"], ["0", "0"])])]}),
+    # two transcripts that share a coding sequence written once, as isoforms with the same CDS are
+    "two_transcripts_share_a_cds": ("""
+        r1 . gene 1 100 . + . ID=a
+        r1 . mRNA 1 100 . + . ID=t1;Parent=a
+        r1 . mRNA 1 100 . + . ID=t2;Parent=a
+        r1 . CDS 10 20 . + 0 ID=c;Parent=t1,t2
+        r1 . CDS 50 60 . + 0 ID=c;Parent=t1,t2
+    """, {"r1": [_gene("a", [
+        ("mRNA", f"t{n}", [(0, 100, 1)], {"ID": [f"t{n}"], "Parent": ["a"]},
+         [_cds_group(_JOINED, ["t1", "t2"], ["0", "0"])]) for n in (1, 2)])]}),
+}
+
+
+@pytest.mark.parametrize("case", list(_SHARED_MEMBERS))
+def test_multipart_member_of_two_parents_is_joined_once(tmp_path: Path, case: str) -> None:
+    # OV-4794: dev joined the shared first member in place, then joined it again under the second parent.
+    text, expected = _SHARED_MEMBERS[case]
+    reads = _assert_repaired(_gff3(tmp_path, text), expected)
+    if case in ("shared_group_two_records", "two_transcripts_share_a_cds"):
+        under = [child for read in reads for gene in read.record.features for child in gene.sub_features]
+        cds = [feature.sub_features[0] for feature in under] if case == "two_transcripts_share_a_cds" else under
+        assert cds[0] is cds[1]  # one feature under both parents
 
 
 # --- Generated attribute columns ------------------------------------------------------------------------------------

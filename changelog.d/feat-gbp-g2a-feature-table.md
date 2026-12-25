@@ -32,3 +32,10 @@
   such as NCBI writes in plant organelles) goes to the feature of those rows;
   and a row whose start is past its end is left out with a warning that names
   it. The Arabidopsis thaliana TAIR10.1 genome from NCBI now loads (OV-4098).
+- Fixed: a GFF3 file resolves IDs within each sequence first. Gene IDs that
+  repeat on two sequences (per-contig gene predictions concatenated) no
+  longer draw one sequence's CDS on the other and lose features there
+  (OV-4793); children of one missing parent on two sequences stay on their
+  own sequences instead of a sequence chosen anew on each run (OV-4791); and
+  a multipart feature whose rows name two parents is joined once, with each
+  part once and in order, under each parent (OV-4794).
