@@ -510,9 +510,14 @@ const normalizeCaption = (value) => String(value || '').trim();
 const normalizeCaptionKey = (value) => normalizeCaption(value).toLowerCase();
 /** @param {unknown} left @param {unknown} right */
 const captionsMatch = (left, right) => normalizeCaptionKey(left) === normalizeCaptionKey(right);
-// The listed row `row` when its name is `caption`, else null.
-/** @param {LegendRow | null} row @param {string} caption @returns {LegendRow | null} */
-const rowNamed = (row, caption) => (row && captionsMatch(row.caption, caption) ? row : null);
+// The listed row `row` when its name is `caption`, else null. Its name is the one the Legend owner reads for it
+// (`nameOf`, `legendEntryName`: the displayed Result's name of its key first), never the name its entry stores, which
+// differs on an "other" row that shows a type key's name.
+/**
+ * @param {LegendRow | null} row @param {string} caption @param {LegendEntryNamePort} nameOf
+ * @returns {LegendRow | null}
+ */
+const rowNamed = (row, caption, nameOf) => (row && captionsMatch(nameOf(row), caption) ? row : null);
 /** @param {Readonly<Record<string, unknown>> | null | undefined} object @param {string} key */
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object || {}, key);
 
@@ -1402,7 +1407,7 @@ export const createFeatureColorActions = ({
     // `caption` is its name: never the row the name finds, which of two rows of the name in two swatches may be the
     // other. Its features, by its key and the keys it stands for (D-35), never by the name (OV-4389): the commit
     // replaces the row when they are the features colored.
-    const existingEntry = rowNamed(findLegendRow(drawing, drawnLegendRowKey(getCurrentSvg(), effectiveLegendCaptions()(features[0]))), caption);
+    const existingEntry = rowNamed(findLegendRow(drawing, drawnLegendRowKey(getCurrentSvg(), effectiveLegendCaptions()(features[0]))), caption, legendEntryName);
     const contributors = existingEntry ? legendRowFeatures(legendRowKeys(getCurrentSvg(), legendEntryKey(existingEntry))) : [];
     const [selectedIds, contributorIds] = [features, contributors].map((each) => new Set(each.map(feature => feature.svg_id)));
     const replacesExistingGroup = existingEntry && contributors.length > 0

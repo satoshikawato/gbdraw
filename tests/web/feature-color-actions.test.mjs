@@ -1717,6 +1717,17 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   const sameName = s2();
   await sameName.renameActions.renameLegendEntry(1, 'Coding');
   assert.deepEqual(dormantOf(sameName), [['Coding', 'CDS']], 'the drawn name is no rename');
+  // A group color edit of every feature of the "other" row, which shows the type key's name (`Coding`) while the row's
+  // entry keeps its own name: the edit replaces the row, as on a row the Result shows under its entry's name. The row
+  // is the one the features are drawn in, named as the Result names it (the Legend owner's `legendEntryName`), never
+  // by the name its entry stores.
+  {
+    const fixture = s2();
+    assert.equal(fixture.stateLegendEntries.value[1].caption, 'other proteins', 'the entry keeps its own name');
+    await fixture.renameActions.applyColorToSelectedFeatures(s2Features.slice(1), '#123456', 'other proteins');
+    assert.deepEqual(fixture.commitOptions.at(-1)?.previousLegendIntents, [{ caption: 'other proteins' }],
+      'S2: the color edit of all the "other" row\'s features replaces the row');
+  }
   const unnamed = s2({ dormantName: '' });
   await unnamed.renameActions.renameLegendEntry(1, 'Proteins');
   assert.deepEqual([namesOf(unnamed)[1], dormantOf(unnamed)], [['other proteins', 'other proteins'], [['Proteins', 'CDS']]]);

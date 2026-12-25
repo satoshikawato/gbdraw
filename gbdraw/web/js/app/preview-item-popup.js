@@ -3,6 +3,7 @@
 /** @import { LegendRow } from '../services/drawing/paint.js' */
 /** @import { DrawnTrack } from '../services/track-legend-rows.js' */
 /** @import { PythonLegendKey } from '../services/legend-svg.js' */
+/** @import { FindLegendRowNamedPort } from './feature-editor/color-actions.js' */
 /** @import { SettingApplicationId } from '../services/setting-application.js' */
 /** @import { RegionSelection } from '../services/region-axis.js' */
 // The legend-entry and record-definition popups of the preview. A click (or
@@ -84,6 +85,8 @@ import { msg, numberText, t, tn, tm, tx } from '../utils/i18n.js';
  *   The color the Legend panel shows for a row.
  * @property {(caption: string) => string} [readShownLegendName]
  *   The name the Legend draws for the row that shows the key `caption` (never the key).
+ * @property {FindLegendRowNamedPort} findLegendRowNamed
+ *   The key of the row a typed name names (the Legend owner's `findLegendRowNamed`): a Merge's row, by its key.
  * @property {(entry: LegendRow) => readonly ColorRuleLike[]} readLegendRowRules
  *   The color rules that draw a row of the displayed Result.
  * @property {(key: PythonLegendKey) => number} countLegendCaptionFeatures
@@ -470,16 +473,18 @@ const regionView = (item) => ({
 
 /**
  * The key an open Legend popup follows after a rename: the renamed row's when it kept it, else the one key the rename
- * added (a rule row's rename), else the key of the row that has the typed name (Merge); null when none is drawn.
+ * added (a rule row's rename), else the key of the row the typed name names (Merge, `namedKey`); null when none is
+ * listed.
  * @param {readonly LegendRow[]} entries the rows after the rename @param {string} renamedKey
- * @param {ReadonlySet<string>} known the keys before the rename @param {string} caption the typed name
+ * @param {ReadonlySet<string>} known the keys before the rename
+ * @param {PythonLegendKey | null} namedKey the key of the row the typed name names after the rename
  * @returns {string | null}
  */
-const keyFollowedAfterRename = (entries, renamedKey, known, caption) => {
+const keyFollowedAfterRename = (entries, renamedKey, known, namedKey) => {
   const added = entries.filter((entry) => !known.has(rowKey(entry)));
   const entry = entries.find((row) => rowKey(row) === renamedKey)
     || (added.length === 1 ? added[0] : null)
-    || entries.find((row) => text(row.caption) === text(caption));
+    || entries.find((row) => rowKey(row) === namedKey);
   return entry ? rowKey(entry) : null;
 };
 
@@ -491,7 +496,7 @@ const commitField = (event) => { event.target?.dispatchEvent(new Event('change')
 /** @param {PreviewItemPopupOptions} options */
 export const createPreviewItemPopup = (options) => {
   const {
-    state, computed, revealSetting, readLegendEntryColor, readShownLegendName = (caption) => caption, getCommittedRequest,
+    state, computed, revealSetting, readLegendEntryColor, readShownLegendName = (caption) => caption, findLegendRowNamed, getCommittedRequest,
     readCommittedRecordRows, readAlignmentInspector, readCircularOwnRecordBlock, runUndoable, sessionBusy, renameLegendRow,
     legendRenameSettled
   } = options;
@@ -598,8 +603,8 @@ export const createPreviewItemPopup = (options) => {
   // the row's key. Once the choice is answered, the open popup follows the
   // row by its key: it stays on a row that kept its key (Cancel, a Legend-only
   // rename, or Keep both of such a row), else moves to the one key the rename
-  // added (a rule row's rename), else to the row it joined, which has the
-  // typed name (Merge).
+  // added (a rule row's rename), else to the row it joined, the one the typed
+  // name names (Merge), by its key.
   /** @param {number} index @param {string} caption */
   const renameLegendEntry = async (index, caption) => {
     const opened = previewItemPopupOf(state.clickedPairwiseMatch.value);
@@ -610,7 +615,7 @@ export const createPreviewItemPopup = (options) => {
     await legendRenameSettled();
     if (!opened || state.clickedPairwiseMatch.value !== opened || opened.previewItem.kind !== 'legend-entry') return result;
     const entries = legendEntries();
-    const key = keyFollowedAfterRename(entries, renamedKey, known, caption);
+    const key = keyFollowedAfterRename(entries, renamedKey, known, findLegendRowNamed(caption, ''));
     if (key !== null) opened.previewItem = { kind: 'legend-entry', key };
     return result;
   };

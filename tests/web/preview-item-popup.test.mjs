@@ -79,6 +79,7 @@ const createPopup = ({
   mode = 'linear', busy = null, circularBlock = 'not-inspected', recordLabel = '',
   entries = [{ caption: 'tRNA', originalCaption: 'tRNA', color: '#ff0000' }],
   renameLegendRow = null, legendRenameSettled = async () => {}, readShownLegendName = undefined,
+  findLegendRowNamed = (typed) => entries.map(legendEntryKey).find((key) => key === typed) ?? null,
   requestRecords = [{ recordKey: 'uid-1', presentation: { label: 'Old name', reverseComplement: false }, windows: [] }],
   recordRows = [{ scope: 'linear', sourceUid: 'uid-1', recordId: 'R1', canonicalRecordKey: 'uid-1' }],
   rules = [], featureTypes = ['tRNA'], featureCount = 22, definitionGroup = null, alignment = null, trackKinds = {},
@@ -107,6 +108,7 @@ const createPopup = ({
     revealSetting,
     readLegendEntryColor: (entry) => entry.color,
     readShownLegendName,
+    findLegendRowNamed,
     readLegendRowRules: () => rules,
     countLegendCaptionFeatures,
     readLegendTrackKind,
@@ -243,6 +245,32 @@ test('the legend popup follows its row through the name-conflict choice', async 
   assert.equal(await (conflict('cancel'))(), 'Regulatory genes');
   assert.equal(await (conflict('keep both'))(), 'Regulatory genes', 'Keep both stays on the renamed row, by its key');
   assert.equal(await (conflict('merge'))(), 'Core biosynthetic genes');
+});
+
+// A Merge into a row whose entry stores another name than the one the Legend draws (a captioned rule row, keyed by
+// its rule; an "other" row that shows a type key's name; a shown numbered name) follows the row the typed name names,
+// by its key, as the Legend owner finds it (`findLegendRowNamed`: the drawn name, then ignoring case).
+test('the legend popup follows a Merge into a row by the row the typed name names, never by a stored caption', async () => {
+  for (const [label, target, shown, typed] of [
+    ['a captioned rule row', { caption: 'rule:CDS:product:COX1', originalCaption: 'rule:CDS:product:COX1' }, 'Marker', 'Marker'],
+    ['an "other" row that shows a type key\'s name', { caption: 'other proteins', originalCaption: 'other proteins' }, 'Coding', 'Coding'],
+    ['a shown numbered name', { caption: 'Shared', originalCaption: 'Shared [#445566]' }, 'Shared (2)', 'Shared (2)'],
+    ['a typed name of another case', { caption: 'rule:CDS:product:COX1', originalCaption: 'rule:CDS:product:COX1' }, 'Marker', 'marker']
+  ]) {
+    const entries = [{ ...target }, { caption: 'Regulatory genes', originalCaption: 'Regulatory genes' }];
+    const shownOf = (key) => (key === target.originalCaption ? shown : key);
+    const created = createPopup({
+      entries, readShownLegendName: shownOf,
+      // The Legend owner's reading of a typed name, over the rows the rename left.
+      findLegendRowNamed: (text) => entries.map(legendEntryKey).find((key) => shownOf(key) === text)
+        ?? entries.map(legendEntryKey).find((key) => shownOf(key).toLowerCase() === text.toLowerCase()) ?? null,
+      renameLegendRow: async (index) => { entries.splice(index, 1); return true; }
+    });
+    created.state.clickedPairwiseMatch.value = { previewItem: { kind: 'legend-entry', key: 'Regulatory genes' }, matchesReady: true };
+    await created.popup.renameLegendRow(1, typed);
+    assert.deepEqual(created.state.clickedPairwiseMatch.value.previewItem, { kind: 'legend-entry', key: target.originalCaption }, label);
+    assert.equal(created.popup.view.value.title, shown, `${label}: the popup shows the row it joined`);
+  }
 });
 
 // A Circular record with its own Record label draws that label, not Species,

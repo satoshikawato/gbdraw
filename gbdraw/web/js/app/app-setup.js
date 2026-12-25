@@ -3305,6 +3305,7 @@ export const createAppSetup = () => {
     revealSetting: settingsPaneActions.revealSetting,
     readLegendEntryColor: legendEntryColor,
     readShownLegendName: legendActions.shownLegendName,
+    findLegendRowNamed: legendActions.findLegendRowNamed,
     readLegendRowRules: (entry) => legendRowRules(legendEntryKey(entry), displayedLegendRowContext(state, state.activeDrawing())),
     countLegendCaptionFeatures: featureActions.countLegendCaptionFeatures,
     readLegendTrackKind: (entry) => displayedTrackLegendRows(state.activeDrawing()).get(legendEntryKey(entry))?.kind ?? null,

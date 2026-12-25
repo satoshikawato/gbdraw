@@ -761,3 +761,18 @@ test('OV-4370: the feature popup shows a drawn stroke width of 0 as 0, and 1 whe
     assert.equal(preview.state.clickedFeature.value?.strokeWidth, shown, `drawn width ${width}`);
   }
 });
+
+// A click on a Legend row opens the popup of the listed row of its key, never of another row whose name is that key:
+// after Keep both renamed the CDS row `tRNA` (it keeps its key), the drawn tRNA row opens the tRNA row's popup.
+test('a Legend row click opens the popup of the row of its key, not of a row named like the key', () => {
+  const preview = createPreview({ features: [featureRow(0)], bands: [] });
+  preview.state.activeDrawing().legendEntries = ref([
+    { caption: 'tRNA', originalCaption: 'CDS', featureIds: [] }, { caption: 'tRNA', originalCaption: 'tRNA', featureIds: [] }
+  ]);
+  preview.state.richFeaturePopup = ref(true); // The popup's width, which placing it reads.
+  const row = Object.assign(new FakeElement('legend', { 'data-legend-key': 'tRNA' }), { getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10, right: 10, bottom: 10 }) });
+  assert.equal(preview.actions.openPreviewItemPopup({ element: row, item: { kind: 'legend-entry', key: 'tRNA' } }, { clientX: 10, clientY: 10 }), true);
+  assert.deepEqual(preview.state.clickedPairwiseMatch.value?.previewItem, { kind: 'legend-entry', key: 'tRNA' });
+  assert.equal(preview.actions.openPreviewItemPopup({ element: row, item: { kind: 'legend-entry', key: 'Coding' } }, { clientX: 10, clientY: 10 }), false,
+    'a key no listed row has opens nothing');
+});

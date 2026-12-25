@@ -962,12 +962,9 @@ export const createFeatureSvgActions = ({
   const openPreviewItemPopup = ({ element, item }, eventLike) => {
     if (state.layoutRepositionMode.value || previewPopupsHeld()) return false;
     if (item.kind === 'legend-entry') {
-      const entries = state.activeDrawing().legendEntries.value;
-      const { key } = item;
-      const entry = entries.find((row) => legendEntryKey(row) === key || String(row.caption) === key);
-      if (!entry) return false;
-      // The popup follows the row by its key, which a rename keeps.
-      item = { kind: 'legend-entry', key: legendEntryKey(entry) };
+      // The listed row of the drawn row's key, never a row whose name is that key (a row Keep both renamed keeps
+      // its own key). The popup follows the row by its key, which a rename keeps.
+      if (!state.activeDrawing().legendEntries.value.some((row) => legendEntryKey(row) === item.key)) return false;
     }
     const rect = element.getBoundingClientRect();
     const anchor = Number.isFinite(eventLike?.clientX)
