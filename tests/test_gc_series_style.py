@@ -138,8 +138,12 @@ def test_gc_content_fills_below_its_baseline_in_its_negative_colour(mode: str, g
     (below,) = [path for path in paths if path.get("fill") == "#ff0000"]
     assert below.get("clip-path", "").startswith("url(#")
     assert above.get("d") == below.get("d")
-    # One Legend row, in the series colour, whatever the negative colour.
-    assert {row for row in _legend_rows(svg) if row[0].startswith("GC content")} == {("GC content", GC_COLOUR)}
+    # The record's GC content runs from 30 % to 70 %, so the track draws below its baseline in both modes: two
+    # Legend rows, (+) in the series colour and (-) in the negative colour (OV-4541).
+    assert {row for row in _legend_rows(svg) if row[0].startswith("GC content")} == {
+        ("GC content (+)", GC_COLOUR),
+        ("GC content (-)", "#ff0000"),
+    }
 
 
 def test_a_negative_colour_equal_to_the_series_colour_paints_nothing_more() -> None:

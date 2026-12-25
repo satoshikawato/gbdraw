@@ -8,21 +8,24 @@ The Circular and Linear drawers (``render/drawers/{circular,linear}/numeric_seri
 else, so what a track paints, what the Circular label placement reserves for it (its ink), the room both modes keep
 for its axis and its Legend rows come from one owner. A GC content or skew track reads its
 mean and its deviation scale from its own windows, or, on records that share one circle, from the windows of them all
-(``DeviationSpreads``). Whether a track paints anything at all (``draws``) is that owner's answer too: a figure's
-Legend leaves out the GC content and GC skew series that draw nothing on any of its records
-(``left_out_dinucleotide_series``).
+(``DeviationSpreads``). Whether a track paints anything at all (``draws``), and whether it paints a part below its
+baseline in a paint of its own (``draws_below``), are that owner's answers too: a figure's Legend leaves out the GC
+content and GC skew series that draw nothing on any of its records, and shows a ``(+)`` and a ``(-)`` row for a GC
+content series that draws below its baseline in its negative colour on one of them (``dinucleotide_series_sides``)
+and for such a depth track (``depth_tracks_drawing_below``).
 """
 
 from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 from pandas import DataFrame
 
+from ..analysis.depth_tracks import DepthTrackData
 from ..analysis.gc import gc_content_has_values, gc_content_percent_df
 from ..analysis.skew import DeviationSpread, DeviationSpreads, deviation_spread
 from ..configurators import DepthConfigurator, GcContentConfigurator, GcSkewConfigurator
@@ -39,7 +42,7 @@ from ..layout.scalar_axis import (
     series_baseline_fraction,
 )
 from ..layout.series_style import ScalarAxisStyle, SeriesBaseline, SeriesPaint
-from ..legend.sources import DinucleotideSeries, drawn_dinucleotide_series
+from ..legend.sources import DinucleotideSeries, DinucleotideSeriesSides, drawn_dinucleotide_series
 from ..tracks.parsing import SlotView
 
 logger = logging.getLogger(__name__)
@@ -113,6 +116,21 @@ class NumericSeriesPlot:
         values = self.samples.values
         # A window without a value lies on the baseline.
         return bool((values.notna() & (values != scale.centre)).any())
+
+    @property
+    def draws_below(self) -> bool:
+        """Whether the track paints a part below its baseline in a paint of its own (a negative colour, GC skew's low
+        colour): its paint has one (``SeriesPaint.paints_below``) and a sample lies below the baseline the drawers
+        clip that part at, below the centre of a deviation series, below the band fraction ``baseline`` of a band
+        series (where a window without a value draws at the band's bottom). Its own windows decide, as for
+        ``draws``. The Legend shows such a GC content or depth track as a ``(+)`` and a ``(-)`` row (OV-4541)."""
+
+        if self.samples is None or not self.paint.paints_below:
+            return False
+        scale = self.samples.deviation
+        baseline = self.samples.baseline if scale is None else scale.centre
+        # A window without a value (NaN) lies on the baseline of a deviation series.
+        return bool((self.samples.values < baseline).any())
 
 
 def gc_content_band_frame(config: GcContentConfigurator) -> SeriesBandFrame | None:
@@ -282,7 +300,7 @@ class RecordSeriesFrames:
     spreads: DeviationSpreads | None
 
 
-def left_out_dinucleotide_series(
+def dinucleotide_series_sides(
     slots: Sequence[SlotView] | None,
     record_frames: Sequence[RecordSeriesFrames],
     *,
@@ -291,23 +309,30 @@ def left_out_dinucleotide_series(
     gc_config: GcContentConfigurator,
     skew_config: GcSkewConfigurator,
     legend_position: str,
-) -> frozenset[DinucleotideSeries]:
-    """The GC content and GC skew series a figure's tracks draw (``drawn_dinucleotide_series``) that draw nothing
-    (``NumericSeriesPlot.draws``) on any of the records it draws together, ``record_frames`` holding each record's
-    frames and the spreads its tracks read. The figure's Legend leaves out their rows
-    (``LegendSources.left_out``), and when the figure draws a Legend (``legend_position`` other than ``none``) one
-    INFO line says so for each; with none the answer still names the similarity rings as a drawn Legend would. Every
-    Legend of both modes reads this one answer."""
+) -> DinucleotideSeriesSides:
+    """What the GC content and GC skew series a figure's tracks draw (``drawn_dinucleotide_series``) paint on the
+    records it draws together, ``record_frames`` holding each record's frames and the spreads its tracks read: the
+    series that draw nothing (``NumericSeriesPlot.draws``) on any of them, whose rows the figure's Legend leaves out
+    (``LegendSources.left_out``), and the GC content series that paint a part below their baseline in their negative
+    colour (``NumericSeriesPlot.draws_below``) on one of them, whose rows are ``(+)`` and ``(-)``
+    (``GcContentLegendSource.below``). When the figure draws a Legend (``legend_position`` other than ``none``) one
+    INFO line names each series left out; with none the answer still names the similarity rings as a drawn Legend
+    would. Every Legend of both modes reads this one answer."""
 
     series = drawn_dinucleotide_series(
         slots, show_gc=show_gc, show_skew=show_skew, dinucleotide=str(gc_config.dinucleotide)
     )
     left_out: list[DinucleotideSeries] = []
+    below: list[DinucleotideSeries] = []
     for kind, nt in series:
         config: GcContentConfigurator | GcSkewConfigurator = (
             config_with_dinucleotide(gc_config, nt) if kind == "content" else config_with_dinucleotide(skew_config, nt)
         )
-        if any(_frame_draws(config, record.frames.get(nt), record.spreads) for record in record_frames):
+        # GC skew's rows show its two colours whatever its windows: only GC content asks for the part below.
+        draws, draws_below = _series_sides(config, nt, record_frames, asks_below=kind == "content")
+        if draws_below:
+            below.append((kind, nt))
+        if draws:
             continue
         left_out.append((kind, nt))
         if legend_position == "none":
@@ -318,21 +343,60 @@ def left_out_dinucleotide_series(
             nt,
             kind,
         )
-    return frozenset(left_out)
+    return DinucleotideSeriesSides(frozenset(left_out), frozenset(below))
 
 
-def _frame_draws(
-    config: GcContentConfigurator | GcSkewConfigurator, frame: DataFrame | None, spreads: DeviationSpreads | None
-) -> bool:
+def _series_sides(
+    config: GcContentConfigurator | GcSkewConfigurator,
+    nt: str,
+    record_frames: Sequence[RecordSeriesFrames],
+    *,
+    asks_below: bool,
+) -> tuple[bool, bool]:
+    """Whether the series draws on some record, and (when ``asks_below`` and its paint has a part below of its
+    own) whether it paints a part below its baseline on some record; the records are read until both are known."""
+
+    asks_below = asks_below and config.series_paint.paints_below
+    draws = draws_below = False
+    for record in record_frames:
+        record_draws, record_below = _frame_sides(config, record.frames.get(nt), record.spreads, asks_below=asks_below)
+        draws, draws_below = draws or record_draws, draws_below or record_below
+        if draws and (draws_below or not asks_below):
+            break
+    return draws, draws_below
+
+
+def _frame_sides(
+    config: GcContentConfigurator | GcSkewConfigurator,
+    frame: DataFrame | None,
+    spreads: DeviationSpreads | None,
+    *,
+    asks_below: bool,
+) -> tuple[bool, bool]:
     if frame is None or frame.empty:
-        return False
-    if isinstance(config, GcContentConfigurator) and config.mode == "percent":
+        return False, False
+    if isinstance(config, GcContentConfigurator) and config.mode == "percent" and not asks_below:
         # A band draws exactly when it has samples (``NumericSeriesPlot.draws``), which its percent frame has exactly
         # when the frame it is built from has a value (``gc_content_percent_df``): asked of that rule, so the Legend
         # does not build the percent frame a second time. A twin of ``draws`` until each record's series is built once
         # and read by its ink, its drawing and the Legend (Circular already builds it twice: ink and drawing).
-        return gc_content_has_values(frame, dinucleotide=str(config.dinucleotide))
-    return numeric_series_plot(config, frame, spreads).draws
+        return gc_content_has_values(frame, dinucleotide=str(config.dinucleotide)), False
+    plot = numeric_series_plot(config, frame, spreads)
+    return plot.draws, asks_below and plot.draws_below
+
+
+def depth_tracks_drawing_below(record_depth_tracks: Iterable[Iterable[DepthTrackData]]) -> frozenset[int]:
+    """The track indices of the depth tracks that paint a part below their baseline in their negative colour
+    (``NumericSeriesPlot.draws_below`` of the series each drawn record draws, ``depth_series``) on some record of
+    ``record_depth_tracks`` (each drawn record's tracks, with the data and settings it draws them with). Their Legend
+    rows are ``(+)`` and ``(-)`` (``DepthLegendSource``); a track without a negative colour is not built here."""
+
+    return frozenset(
+        track.track_index
+        for tracks in record_depth_tracks
+        for track in tracks
+        if track.config.series_paint.paints_below and depth_series(track.config, track.df).draws_below
+    )
 
 
 def numeric_series_plot(
@@ -357,10 +421,11 @@ __all__ = [
     "SeriesBandFrame",
     "depth_axis",
     "depth_series",
+    "depth_tracks_drawing_below",
+    "dinucleotide_series_sides",
     "gc_content_axis",
     "gc_content_band_frame",
     "gc_content_series",
     "gc_skew_series",
-    "left_out_dinucleotide_series",
     "numeric_series_plot",
 ]

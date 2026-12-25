@@ -342,12 +342,13 @@ def test_an_area_series_fills_below_its_baseline_in_the_negative_colour(mode: st
     above, below = [path for path in paths if path.get("fill") in {"#1f77b4", "#d62728"}]
     assert above.get("fill") == "#1f77b4" and below.get("fill") == "#d62728"
     assert below.get("clip-path", "").startswith("url(#")
-    # One Legend row for the series, in its colour (a Linear figure writes its Legend laid out both ways).
+    # The series draws below its baseline: a (+) row in its colour and a (-) row in the negative colour (OV-4541;
+    # a Linear figure writes its Legend laid out both ways).
     root = ET.fromstring(svg)
     rows = [element for element in root.iter(f"{_SVG}g") if element.get("data-legend-key") is not None]
-    assert {row.get("data-legend-key") for row in rows} == {"Signal"}
-    assert len(rows) == (1 if mode == "circular" else 2)
-    assert {row.find(f"{_SVG}path").get("fill") for row in rows} == {"#1f77b4"}  # type: ignore[union-attr]
+    fills = {(row.get("data-legend-key"), row.find(f"{_SVG}path").get("fill")) for row in rows}  # type: ignore[union-attr]
+    assert fills == {("Signal (+)", "#1f77b4"), ("Signal (-)", "#d62728")}
+    assert len(rows) == (2 if mode == "circular" else 4)
 
 
 @pytest.mark.parametrize("mode", ["circular", "linear"])
