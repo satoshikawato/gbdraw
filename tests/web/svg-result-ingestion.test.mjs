@@ -1527,8 +1527,8 @@ const legendRowsFixture = ({ contents, legendRows, withFacts = true, rename = fa
     ruleRowsRevision: ROWS_REVISION,
     metadata: {
       ...(withFacts ? {
-        legendRows: legendRows.map(({ drawn = [], suppressed = [] }, index) => ({
-          resultIndex: index, resultName: names[index], drawn, suppressed
+        legendRows: legendRows.map(({ drawn = [], suppressed = [], ...rest }, index) => ({
+          resultIndex: index, resultName: names[index], drawn, suppressed, otherForm: [], ...rest
         }))
       } : {})
     }
@@ -1575,15 +1575,24 @@ test('a row neither drawn nor suppressed is a stale operation and is rejected', 
 // OV-4805: a GC content or Depth track draws one row `<label>`, or `<label> (+)` and `<label> (-)` where Python drew
 // it below its baseline in its negative color, so the same track changes form between two Generates. A Legend edit of
 // the form the track no longer draws is kept in the draft for the form's return, and its row may be missing from the
-// Result: Python's facts must report the other form's keys of the track as suppressed (gbdraw/legend/row_facts.py
-// `producible_legend_rows` reads the current form only). Until they do, the Generate is refused.
-test('an edited row of the form a GC content track no longer draws may be missing from its Result', { todo: 'OV-4805: Python reports only the drawn form' }, () => {
-  for (const [key, drawn] of [['GC content (+)', ['GC content']], ['GC content', ['GC content (+)', 'GC content (-)']]]) {
-    for (const rename of [false, true]) {
-      const { admit } = legendRowsFixture({ contents: [NO_ROW], legendRows: [{ drawn, suppressed: ['GC skew (+)'] }], rename, key });
-      assert.doesNotThrow(admit, `${key}${rename ? ' renamed' : ' styled'}`);
+// Result: Python's facts report the keys of the form the track does not draw in `otherForm`, apart from `suppressed`,
+// which tells the track's form (services/track-legend-rows.js).
+test('an edited row of the form a GC content or Depth track no longer draws may be missing from its Result', () => {
+  for (const label of ['GC content', 'Reads']) {
+    const twoRows = [`${label} (+)`, `${label} (-)`];
+    for (const [key, drawn, otherForm] of [[twoRows[0], [label], twoRows], [label, twoRows, [label]]]) {
+      for (const rename of [false, true]) {
+        const { admit } = legendRowsFixture({
+          contents: [NO_ROW], legendRows: [{ drawn, suppressed: ['GC skew (+)'], otherForm }], rename, key
+        });
+        assert.doesNotThrow(admit, `${key}${rename ? ' renamed' : ' styled'}`);
+      }
     }
   }
+  const { admit } = legendRowsFixture({
+    contents: [NO_ROW], legendRows: [{ drawn: ['Reads'], otherForm: ['GC content (+)'] }], key: 'Reads (+)'
+  });
+  assert.throws(admit, { code: 'RESULT_INVALID', stage: 'result-admission' });
 });
 
 test('a row Python says it drew but the SVG lacks is rejected', () => {
@@ -1615,7 +1624,10 @@ test('a row only another Result suppresses may be missing; a row no Result repor
 
 test('malformed Legend row facts are rejected at admission', () => {
   const base = { contents: [NO_ROW] };
-  for (const legendRows of [[], [{ drawn: 'CDS' }], [{ suppressed: [1] }]]) {
+  for (const legendRows of [
+    [], [{ drawn: 'CDS' }], [{ suppressed: [1] }],
+    [{ suppressed: ['CDS'], otherForm: undefined }], [{ suppressed: ['CDS'], otherForm: [1] }]
+  ]) {
     const { admit } = legendRowsFixture({ ...base, legendRows });
     assert.throws(admit, { code: 'RESULT_INVALID', stage: 'result-admission' });
   }

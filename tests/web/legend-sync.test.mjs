@@ -1751,7 +1751,8 @@ const mockLegendEntry = (caption, color, x) => {
   assert.deepEqual(dormant(), []);
 
   // The next Generate draws one content row and no skew row (GC skew hidden). The plan still requires the listed
-  // rows (a Result may lack them only where Python's facts report them suppressed: OV-4805, svg-result-ingestion).
+  // rows (a Result may lack them only where Python's facts report them suppressed or of the form a track did not draw,
+  // `otherForm`: OV-4805, svg-result-ingestion).
   // The extraction keeps both renames waiting, the color, stroke and deletion where they are, and gives the one row
   // none of them.
   assert.deepEqual(generate('CDS', 'GC content').renames, [['GC content (+)', 'High GC', false], ['GC skew (+)', 'Skew up', false]]);

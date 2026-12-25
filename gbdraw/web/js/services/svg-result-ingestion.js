@@ -213,11 +213,13 @@ const text = (value) => String(value ?? '').trim();
  */
 
 /**
- * Python's Legend row facts for one Result: the row keys its Legend drew, and the
- * feature rows the draft removed there.
+ * Python's Legend row facts for one Result: the row keys its Legend drew, the
+ * feature rows the draft removed there, and the other keys its GC content and Depth
+ * tracks can name.
  * @typedef {object} SvgLegendRowFacts
  * @property {ReadonlySet<string>} drawn
  * @property {ReadonlySet<string>} suppressed
+ * @property {ReadonlySet<string>} otherForm The keys of the form a GC content or Depth track of the figure did not draw here (`<name>`, or `<name> (+)` and `<name> (-)`; every form under Legend none).
  */
 
 /**
@@ -338,8 +340,9 @@ const createRuntimeSource = (
 const invalidResult = () => diagnosticError('RESULT_INVALID', {}, { stage: 'result-admission' });
 
 // Python's Legend row facts for each Result (`metadata.legendRows`): the row keys
-// its Legend drew, and the feature rows its records can name that the draft did not
-// draw (hidden or recaptioned features). They are read for one admission and never
+// its Legend drew, the feature rows its records can name that the draft did not
+// draw (hidden or recaptioned features), and the keys of the form its GC content and
+// Depth tracks did not draw (otherForm). They are read for one admission and never
 // persisted. Without them (a replayed Session, a stub) a required row stays required.
 /**
  * @param {unknown} legendRows
@@ -356,23 +359,28 @@ const normalizeLegendRowFacts = (legendRows, results) => {
   return Object.freeze(legendRows.map((row, index) => {
     const drawn = keys(row?.drawn);
     const suppressed = keys(row?.suppressed);
-    if (!drawn || !suppressed || row.resultIndex !== index || row.resultName !== text(results[index]?.name)) {
+    const otherForm = keys(row?.otherForm);
+    if (!drawn || !suppressed || !otherForm || row.resultIndex !== index || row.resultName !== text(results[index]?.name)) {
       throw invalidResult();
     }
-    return Object.freeze({ drawn, suppressed });
+    return Object.freeze({ drawn, suppressed, otherForm });
   }));
 };
 
 // Whether Python reports Legend key `key` in the facts of one of the Results: as a row
-// it drew there, or as a row the draft removed there (suppressed). A key no Result
-// reports is stale: no row of Python's has it any more (a rule removed or recaptioned,
-// a row renamed while it was deleted). Admission and Restore read staleness here only.
+// it drew there, as a row the draft removed there (suppressed), or as a row of the form
+// a GC content or Depth track did not draw there (otherForm). A key no Result reports
+// is stale: no row of Python's has it any more (a rule removed or recaptioned, a row
+// renamed while it was deleted). Admission and Restore read staleness here only.
 /** @param {readonly SvgLegendRowFacts[]} legendRows @param {string} key */
-const legendKeyReported = (legendRows, key) => legendRows.some((row) => row.drawn.has(key) || row.suppressed.has(key));
+const legendKeyReported = (legendRows, key) => legendRows.some(
+  (row) => row.drawn.has(key) || row.suppressed.has(key) || row.otherForm.has(key)
+);
 
 // A required Legend row that Result `resultIndex` does not contain may be absent when
-// Python reports it as removed by the draft there (suppressed), or as belonging to
-// another Result of the batch (drawn or suppressed there). A row Python drew in this
+// Python reports it as removed by the draft there (suppressed), as a row of the form a
+// GC content or Depth track did not draw (otherForm), or as belonging to another Result
+// of the batch (drawn, suppressed, or otherForm there). A row Python drew in this
 // Result must be present, and a stale key stays required (OV-46, OV-63).
 /**
  * @param {readonly SvgLegendRowFacts[] | null | undefined} legendRows
