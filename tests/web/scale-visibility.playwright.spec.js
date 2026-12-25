@@ -271,18 +271,18 @@ const gcSeriesLineCase = async (page, mode) => {
   const areaFigure = await drawnGcSeries(page);
   expect(areaFigure.gc_content[0].fill, 'the default GC content track is an area').not.toBe('none');
 
-  const contentStyle = await reveal(page.locator('select[aria-label="GC Content Style"]'));
+  const contentStyle = await reveal(page.locator('#gc-content-style'));
   await contentStyle.selectOption('line');
   // HmmtDNA's 1 kb windows all hold under 50 % GC (mean 44 %), and its GC skew is below 0 in every window:
   // a GC content baseline of 44 % and the mean GC skew have each line on both sides of its baseline.
-  await page.locator('select[aria-label="GC Content Baseline"]').selectOption('value');
+  await page.locator('#gc-content-baseline').selectOption('value');
   await page.locator('input[aria-label="GC Content Baseline value"]').fill('44');
   await page.locator('input[aria-label="GC Content Baseline value"]').press('Tab');
-  const negativeColor = page.locator('input[type="color"][aria-label="GC Content Negative Color"]');
+  const negativeColor = page.locator('#gc-content-negative-color');
   await expect(negativeColor, 'unset, the field shows the color the track draws').toHaveValue(areaFigure.gc_content[0].fill.toLowerCase());
   await negativeColor.fill('#ff0000');
-  await page.locator('select[aria-label="GC Skew Style"]').selectOption('line');
-  await page.locator('select[aria-label="GC Skew Baseline"]').selectOption('mean');
+  await page.locator('#gc-skew-style').selectOption('line');
+  await page.locator('#gc-skew-baseline').selectOption('mean');
 
   await generateAndWaitForResult(page);
   const overrides = await committedOverrides(page);

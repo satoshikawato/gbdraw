@@ -6170,8 +6170,9 @@
                                 <span class="input-label">{{ t('Feature Types') }} <help-tip id="help-feature-feature-types" :text="t('Select which feature types to draw.')"></help-tip></span>
                                 <div class="flex flex-wrap gap-1.5 mb-1.5 p-1.5 bg-slate-50 rounded border border-slate-200 min-h-[30px]">
                                     <span v-for="f in adv.features" :key="f" class="inline-flex items-center gap-1 text-[10px] bg-white text-blue-700 px-2 py-1 rounded border border-blue-200 shadow-sm">
-                                        <span class="font-medium">{{ f }}</span>
+                                        <label :for="`feature-rendering-${encodeURIComponent(f)}`" class="font-medium">{{ f }}</label>
                                         <select
+                                            :id="`feature-rendering-${encodeURIComponent(f)}`"
                                             :value="getFeatureShape(f)"
                                             @change="setFeatureShape(f, $event.target.value)"
                                             class="border border-blue-200 rounded px-1 py-0 text-[9px] bg-white text-slate-700"
@@ -6201,8 +6202,9 @@
                                 <span class="input-label">{{ t('Arrow Geometry') }} <help-tip id="help-feature-arrow-geometry" :text="t('Head length and shaft width apply to Arrow features and remain available even when no feature currently uses that rendering.')"></help-tip></span>
                                 <div class="grid grid-cols-2 gap-2">
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('Head Length Ratio') }} <help-tip id="help-feature-head-length-ratio" :text="t('Head length divided by the full rendered feature thickness. Leave blank for Auto. Auto starts from the mode-specific default and lengthens the head as the shaft narrows.')"></help-tip></span>
+                                        <span class="input-label text-[10px]"><label for="feature-arrow-head-length-ratio">{{ t('Head Length Ratio') }}</label> <help-tip id="help-feature-head-length-ratio" :text="t('Head length divided by the full rendered feature thickness. Leave blank for Auto. Auto starts from the mode-specific default and lengthens the head as the shaft narrows.')"></help-tip></span>
                                         <input
+                                            id="feature-arrow-head-length-ratio"
                                             type="number"
                                             min="0.05"
                                             step="0.05"
@@ -6214,8 +6216,9 @@
                                          :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('Shaft Width Ratio') }} <help-tip id="help-feature-shaft-width-ratio" :text="t('Shaft thickness divided by the full rendered feature thickness. Enter a value greater than 0 and at most 1: 1 keeps a full-width body, while smaller values narrow the shaft. Short arrows may render as triangles.')"></help-tip></span>
+                                        <span class="input-label text-[10px]"><label for="feature-arrow-shaft-width-ratio">{{ t('Shaft Width Ratio') }}</label> <help-tip id="help-feature-shaft-width-ratio" :text="t('Shaft thickness divided by the full rendered feature thickness. Enter a value greater than 0 and at most 1: 1 keeps a full-width body, while smaller values narrow the shaft. Short arrows may render as triangles.')"></help-tip></span>
                                         <input
+                                            id="feature-arrow-shaft-width-ratio"
                                             type="number"
                                             min="0.05"
                                             max="1"
@@ -6307,16 +6310,16 @@
                                 <div class="bg-slate-50 p-2 rounded border border-slate-200 space-y-2">
                                     <div v-if="mode === 'linear'" class="field-pairs">
                                         <div>
-                                            <span class="input-label text-[10px]">{{ t('Feature Height') }} <help-tip id="help-feature-feature-height" :text="t('Height of the feature blocks.')"></help-tip></span>
+                                            <span class="input-label text-[10px]"><label for="linear-feature-height">{{ t('Feature Height') }}</label> <help-tip id="help-feature-feature-height" :text="t('Height of the feature blocks.')"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                                <input type="number" v-model.number="adv.feature_height" v-blank-null :aria-label="t('Feature Height')" aria-describedby="help-feature-feature-height" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('linearFeatureHeight')">
+                                                <input id="linear-feature-height" type="number" v-model.number="adv.feature_height" v-blank-null aria-describedby="help-feature-feature-height" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('linearFeatureHeight')">
                                             </span>
                                         </div>
                                         <div>
-                                            <span class="input-label text-[10px]">{{ t('Axis Gap') }} <help-tip id="help-feature-axis-gap" :text="t('Gap between axis and nearest feature edge for Above/Below track layouts. Auto derives from feature height.')"></help-tip></span>
+                                            <span class="input-label text-[10px]"><label for="linear-track-axis-gap">{{ t('Axis Gap') }}</label> <help-tip id="help-feature-axis-gap" :text="t('Gap between axis and nearest feature edge for Above/Below track layouts. Auto derives from feature height.')"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                                 <input
-                                                    :aria-label="t('Axis Gap')"
+                                                    id="linear-track-axis-gap"
                                                     aria-describedby="help-feature-axis-gap"
                                                     type="number"
                                                     min="0"
@@ -6328,9 +6331,9 @@
                                         </div>
                                     </div>
                                     <div v-if="mode === 'circular'">
-                                        <span class="input-label text-[10px]">{{ t('Feature Track Width') }} <help-tip id="help-feature-feature-track-width" :text="t('Feature band width in {unit}. When set, circular tracks and label arena auto-relayout around the new feature thickness.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
+                                        <span class="input-label text-[10px]"><label for="circular-feature-track-width">{{ t('Feature Track Width') }}</label> <help-tip id="help-feature-feature-track-width" :text="t('Feature band width in {unit}. When set, circular tracks and label arena auto-relayout around the new feature thickness.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                            <input type="number" min="0.01" step="0.5" v-model.number="adv.feature_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Features row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('Feature Track Width')" aria-describedby="help-feature-feature-track-width" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularFeatureWidth')">
+                                            <input id="circular-feature-track-width" type="number" min="0.01" step="0.5" v-model.number="adv.feature_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Features row width, or Reset to copy this value into the stack.') : ''" aria-describedby="help-feature-feature-track-width" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularFeatureWidth')">
                                         </span>
                                     </div>
                                     <div data-setting="stroke" class="space-y-2">
@@ -6345,9 +6348,9 @@
                                                 </color-value-control>
                                             </div>
                                             <div>
-                                                <span class="input-label text-[10px]">{{ t('Block Stroke Width') }} <help-tip id="help-feature-block-stroke-width" :text="t('Width of the outline for feature blocks.')"></help-tip></span>
+                                                <span class="input-label text-[10px]"><label for="feature-block-stroke-width">{{ t('Block Stroke Width') }}</label> <help-tip id="help-feature-block-stroke-width" :text="t('Width of the outline for feature blocks.')"></help-tip></span>
                                                 <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                                    <input type="number" v-model.number="adv.block_stroke_width" v-blank-null :aria-label="t('Block Stroke Width')" aria-describedby="help-feature-block-stroke-width" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('blockStrokeWidth')">
+                                                    <input id="feature-block-stroke-width" type="number" v-model.number="adv.block_stroke_width" v-blank-null aria-describedby="help-feature-block-stroke-width" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('blockStrokeWidth')">
                                                 </span>
                                             </div>
                                         </div>
@@ -6362,9 +6365,9 @@
                                                 </color-value-control>
                                             </div>
                                             <div>
-                                                <span class="input-label text-[10px]">{{ t('Line Stroke Width') }} <help-tip id="help-feature-line-stroke-width" :text="t('Width of the lines representing introns.')"></help-tip></span>
+                                                <span class="input-label text-[10px]"><label for="feature-line-stroke-width">{{ t('Line Stroke Width') }}</label> <help-tip id="help-feature-line-stroke-width" :text="t('Width of the lines representing introns.')"></help-tip></span>
                                                 <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                                    <input type="number" v-model.number="adv.line_stroke_width" v-blank-null :aria-label="t('Line Stroke Width')" aria-describedby="help-feature-line-stroke-width" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('lineStrokeWidth')">
+                                                    <input id="feature-line-stroke-width" type="number" v-model.number="adv.line_stroke_width" v-blank-null aria-describedby="help-feature-line-stroke-width" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('lineStrokeWidth')">
                                                 </span>
                                             </div>
                                         </div>
@@ -6647,9 +6650,9 @@
                                     </color-value-control>
                                 </div>
                                 <div>
-                                    <span class="input-label text-[10px]">{{ t('Axis Stroke Width') }} <help-tip id="help-linear-axis-axis-stroke-width" :text="t('Width of the main axis line.')"></help-tip></span>
+                                    <span class="input-label text-[10px]"><label for="linear-axis-stroke-width">{{ t('Axis Stroke Width') }}</label> <help-tip id="help-linear-axis-axis-stroke-width" :text="t('Width of the main axis line.')"></help-tip></span>
                                     <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                        <input type="number" v-model.number="adv.axis_stroke_width" v-blank-null :aria-label="t('Axis Stroke Width')" aria-describedby="help-linear-axis-axis-stroke-width" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('axisStrokeWidth')">
+                                        <input id="linear-axis-stroke-width" type="number" v-model.number="adv.axis_stroke_width" v-blank-null aria-describedby="help-linear-axis-axis-stroke-width" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('axisStrokeWidth')">
                                     </span>
                                 </div>
                             </div>
@@ -6659,8 +6662,8 @@
                                 :class="form.show_scale === false ? 'opacity-50' : ''"
                                 class="space-y-3 min-w-0">
                                 <div>
-                                    <span class="input-label text-[10px] mb-1">{{ t('Scale Style') }} <help-tip id="help-linear-axis-scale-style" :text="t('\'Bar\' draws a simple line, \'Ruler\' draws a ruler with ticks and labels.')"></help-tip></span>
-                                    <select v-model="form.scale_style" class="form-input text-xs py-1" :aria-label="t('Linear scale style')" :aria-describedby="linearWrapOn ? 'help-linear-axis-scale-style linear-wrap-fixed-scale-style' : 'help-linear-axis-scale-style'" :disabled="!semanticMutationAvailable">
+                                    <span class="input-label text-[10px] mb-1"><label for="linear-scale-style">{{ t('Scale Style') }}</label> <help-tip id="help-linear-axis-scale-style" :text="t('\'Bar\' draws a simple line, \'Ruler\' draws a ruler with ticks and labels.')"></help-tip></span>
+                                    <select id="linear-scale-style" v-model="form.scale_style" class="form-input text-xs py-1" :aria-label="t('Linear scale style')" :aria-describedby="linearWrapOn ? 'help-linear-axis-scale-style linear-wrap-fixed-scale-style' : 'help-linear-axis-scale-style'" :disabled="!semanticMutationAvailable">
                                         <option value="bar" :disabled="linearWrapOn">{{ t('Bar (Simple)') }}</option>
                                         <option value="ruler">{{ t('Ruler (Ticks)') }}</option>
                                     </select>
@@ -6668,9 +6671,9 @@
                                 </div>
                                 <div class="field-pairs">
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('Line Width') }} <help-tip id="help-linear-axis-line-width" :text="t('Line width of the scale bar or ruler.')"></help-tip></span>
+                                        <span class="input-label text-[10px]"><label for="linear-scale-line-width">{{ t('Line Width') }}</label> <help-tip id="help-linear-axis-line-width" :text="t('Line width of the scale bar or ruler.')"></help-tip></span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                            <input type="number" v-model.number="adv.scale_stroke_width" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Linear scale line width')" aria-describedby="help-linear-axis-line-width" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('scaleStrokeWidth')">
+                                            <input id="linear-scale-line-width" type="number" v-model.number="adv.scale_stroke_width" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Linear scale line width')" aria-describedby="help-linear-axis-line-width" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('scaleStrokeWidth')">
                                         </span>
                                     </div>
                                     <div>
@@ -6717,9 +6720,10 @@
                                 </div>
                                 <div class="field-pairs">
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('Scale Font Size') }} <help-tip id="help-linear-axis-scale-font-size" :text="t('Font size for the simple bar scale label.')"></help-tip></span>
+                                        <span class="input-label text-[10px]"><label for="linear-scale-font-size">{{ t('Scale Font Size') }}</label> <help-tip id="help-linear-axis-scale-font-size" :text="t('Font size for the simple bar scale label.')"></help-tip></span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                             <input
+                                                id="linear-scale-font-size"
                                                 type="number"
                                                 v-committed-value="optionalNumberInputValue(adv.scale_font_size)"
                                                 @input="setLinearScaleFontSize($event.target.value)"
@@ -6728,9 +6732,10 @@
                                         </span>
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('Ruler Label Font Size') }} <help-tip id="help-linear-axis-ruler-label-font-size" :text="t('Font size for ruler tick labels, including rulers drawn on record axes.')"></help-tip></span>
+                                        <span class="input-label text-[10px]"><label for="linear-ruler-label-font-size">{{ t('Ruler Label Font Size') }}</label> <help-tip id="help-linear-axis-ruler-label-font-size" :text="t('Font size for ruler tick labels, including rulers drawn on record axes.')"></help-tip></span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                             <input
+                                                id="linear-ruler-label-font-size"
                                                 type="number"
                                                 v-committed-value="optionalNumberInputValue(adv.ruler_label_font_size)"
                                                 @input="setLinearRulerLabelFontSize($event.target.value)"
@@ -6740,9 +6745,9 @@
                                         </span>
                                     </div>
                                     <div v-if="form.scale_style === 'ruler'">
-                                        <span class="input-label text-[10px]">{{ t('Interval') }} <help-tip id="help-linear-axis-interval" :text="t('Manual tick interval for Ruler scale style in bp (must be > 0). Leave blank to calculate automatically.')"></help-tip></span>
+                                        <span class="input-label text-[10px]"><label for="linear-ruler-interval">{{ t('Interval') }}</label> <help-tip id="help-linear-axis-interval" :text="t('Manual tick interval for Ruler scale style in bp (must be > 0). Leave blank to calculate automatically.')"></help-tip></span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                            <input type="number" min="1" step="1" v-model.number="adv.scale_interval" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Linear ruler interval')" aria-describedby="help-linear-axis-interval" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('scaleInterval')">
+                                            <input id="linear-ruler-interval" type="number" min="1" step="1" v-model.number="adv.scale_interval" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Linear ruler interval')" aria-describedby="help-linear-axis-interval" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('scaleInterval')">
                                         </span>
                                     </div>
                                     <div v-if="form.scale_style === 'ruler'">
@@ -6803,9 +6808,9 @@
                                         </color-value-control>
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('Axis Stroke Width') }} <help-tip id="help-circular-axis-axis-stroke-width" :text="t('Width of the main axis line.')"></help-tip></span>
+                                        <span class="input-label text-[10px]"><label for="circular-axis-stroke-width">{{ t('Axis Stroke Width') }}</label> <help-tip id="help-circular-axis-axis-stroke-width" :text="t('Width of the main axis line.')"></help-tip></span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                            <input type="number" v-model.number="adv.axis_stroke_width" v-blank-null :aria-label="t('Axis Stroke Width')" aria-describedby="help-circular-axis-axis-stroke-width" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('axisStrokeWidth')">
+                                            <input id="circular-axis-stroke-width" type="number" v-model.number="adv.axis_stroke_width" v-blank-null aria-describedby="help-circular-axis-axis-stroke-width" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('axisStrokeWidth')">
                                         </span>
                                     </div>
                                 </div>
@@ -6814,15 +6819,15 @@
                                     :class="canUseCircularScaleStyling ? '' : 'opacity-50'"
                                     class="field-pairs min-w-0">
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('Scale Interval') }} <help-tip id="help-circular-axis-scale-interval" :text="t('Manual scale interval for circular mode (in bp; must be > 0). Overrides automatic calculation.')"></help-tip></span>
+                                        <span class="input-label text-[10px]"><label for="circular-scale-interval">{{ t('Scale Interval') }}</label> <help-tip id="help-circular-axis-scale-interval" :text="t('Manual scale interval for circular mode (in bp; must be > 0). Overrides automatic calculation.')"></help-tip></span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                            <input type="number" min="1" step="1" v-model.number="adv.scale_interval" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Circular scale interval')" aria-describedby="help-circular-axis-scale-interval" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('scaleInterval')">
+                                            <input id="circular-scale-interval" type="number" min="1" step="1" v-model.number="adv.scale_interval" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Circular scale interval')" aria-describedby="help-circular-axis-scale-interval" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('scaleInterval')">
                                         </span>
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('Tick Label Font Size') }} <help-tip id="help-circular-axis-tick-label-font-size" :text="t('Font size for circular tick labels. Leave blank to use the default size.')"></help-tip></span>
+                                        <span class="input-label text-[10px]"><label for="circular-tick-label-font-size">{{ t('Tick Label Font Size') }}</label> <help-tip id="help-circular-axis-tick-label-font-size" :text="t('Font size for circular tick labels. Leave blank to use the default size.')"></help-tip></span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                            <input type="number" v-model.number="adv.tick_label_font_size" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Circular tick label font size')" aria-describedby="help-circular-axis-tick-label-font-size" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('tickLabelFontSize')">
+                                            <input id="circular-tick-label-font-size" type="number" v-model.number="adv.tick_label_font_size" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Circular tick label font size')" aria-describedby="help-circular-axis-tick-label-font-size" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('tickLabelFontSize')">
                                         </span>
                                     </div>
                                 </fieldset>
@@ -6839,26 +6844,26 @@
                         <div class="mt-2 space-y-3 pt-2 border-t border-slate-200">
                             <div class="field-pairs field-pairs-3">
                                 <div data-setting="dinucleotide-window">
-                                    <span class="input-label text-[10px]">{{ t('Window') }} <setting-note id="gc-window-timing" setting="dinucleotide-window"></setting-note> <help-tip id="help-gc-window" :text="t('Window size for GC content/skew. Default: 1 kb (<1 Mb), 10 kb (<10 Mb), 100 kb (<100 Mb), 1 Mb (>=100 Mb), and at most a tenth of the drawn length.')"></help-tip></span>
+                                    <span class="input-label text-[10px]"><label for="gc-window-size">{{ t('Window') }}</label> <setting-note id="gc-window-timing" setting="dinucleotide-window"></setting-note> <help-tip id="help-gc-window" :text="t('Window size for GC content/skew. Default: 1 kb (<1 Mb), 10 kb (<10 Mb), 100 kb (<100 Mb), 1 Mb (>=100 Mb), and at most a tenth of the drawn length.')"></help-tip></span>
                                     <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                        <input type="number" min="1" step="1" v-model.number="adv.window_size" v-blank-null :aria-label="t('Window')" aria-describedby="help-gc-window gc-window-timing" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('dinucleotideWindow')">
+                                        <input id="gc-window-size" type="number" min="1" step="1" v-model.number="adv.window_size" v-blank-null aria-describedby="help-gc-window gc-window-timing" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('dinucleotideWindow')">
                                     </span>
                                 </div>
                                 <div>
-                                    <span class="input-label text-[10px]">{{ t('Step') }} <help-tip id="help-gc-step" :text="t('Step size for GC content/skew. Default: 100 bp (<1 Mb), 1 kb (<10 Mb), 10 kb (<100 Mb), 100 kb (>=100 Mb), and at most a tenth of the Auto window.')"></help-tip></span>
+                                    <span class="input-label text-[10px]"><label for="gc-step-size">{{ t('Step') }}</label> <help-tip id="help-gc-step" :text="t('Step size for GC content/skew. Default: 100 bp (<1 Mb), 1 kb (<10 Mb), 10 kb (<100 Mb), 100 kb (>=100 Mb), and at most a tenth of the Auto window.')"></help-tip></span>
                                     <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                        <input type="number" min="1" step="1" v-model.number="adv.step_size" v-blank-null :aria-label="t('Step')" aria-describedby="help-gc-step" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('dinucleotideStep')">
+                                        <input id="gc-step-size" type="number" min="1" step="1" v-model.number="adv.step_size" v-blank-null aria-describedby="help-gc-step" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('dinucleotideStep')">
                                     </span>
                                 </div>
                                 <div>
-                                    <span class="input-label text-[10px]">{{ t('Dinucleotide') }} <help-tip id="help-gc-dinucleotide" :text="t('Dinucleotide to use (e.g., \'GC\'). Default is \'GC\'.')"></help-tip></span>
-                                    <input type="text" v-committed-value="adv.nt" @input="mode === 'circular' ? setCircularDinucleotide($event.target.value) : (adv.nt = $event.target.value)" :aria-label="t('Dinucleotide')" aria-describedby="help-gc-dinucleotide" class="form-input form-input-compact w-full" placeholder="GC" :disabled="!semanticMutationAvailable">
+                                    <span class="input-label text-[10px]"><label for="gc-dinucleotide">{{ t('Dinucleotide') }}</label> <help-tip id="help-gc-dinucleotide" :text="t('Dinucleotide to use (e.g., \'GC\'). Default is \'GC\'.')"></help-tip></span>
+                                    <input id="gc-dinucleotide" type="text" v-committed-value="adv.nt" @input="mode === 'circular' ? setCircularDinucleotide($event.target.value) : (adv.nt = $event.target.value)" aria-describedby="help-gc-dinucleotide" class="form-input form-input-compact w-full" placeholder="GC" :disabled="!semanticMutationAvailable">
                                 </div>
                             </div>
 
                             <div>
-                                <span class="input-label text-[10px]">{{ t('GC Content Mode') }} <help-tip id="help-gc-gc-content-mode" :text="t('Deviation centers the track around the mean of all windows. Percent draws absolute GC percentage from a baseline.')"></help-tip></span>
-                                <select v-model="adv.gc_content_mode" :aria-label="t('GC Content Mode')" aria-describedby="help-gc-gc-content-mode" class="form-select form-input-compact" :disabled="!semanticMutationAvailable">
+                                <span class="input-label text-[10px]"><label for="gc-content-mode">{{ t('GC Content Mode') }}</label> <help-tip id="help-gc-gc-content-mode" :text="t('Deviation centers the track around the mean of all windows. Percent draws absolute GC percentage from a baseline.')"></help-tip></span>
+                                <select id="gc-content-mode" v-model="adv.gc_content_mode" aria-describedby="help-gc-gc-content-mode" class="form-select form-input-compact" :disabled="!semanticMutationAvailable">
                                     <option value="deviation">{{ t('Deviation') }}</option>
                                     <option value="percent">{{ t('Percent') }}</option>
                                 </select>
@@ -6866,22 +6871,22 @@
 
                             <div class="grid grid-cols-2 gap-1.5 items-start">
                                 <div class="min-w-0">
-                                    <span class="input-label text-[10px]">{{ t('GC Content Style') }} <help-tip id="help-gc-content-style" :text="t('Area fills the GC content track between its baseline and its values; Line draws its values as a line.')"></help-tip></span>
-                                    <select v-model="adv.gc_content_style" :aria-label="t('GC Content Style')" aria-describedby="help-gc-content-style" class="form-select form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                    <span class="input-label text-[10px]"><label for="gc-content-style">{{ t('GC Content Style') }}</label> <help-tip id="help-gc-content-style" :text="t('Area fills the GC content track between its baseline and its values; Line draws its values as a line.')"></help-tip></span>
+                                    <select id="gc-content-style" v-model="adv.gc_content_style" aria-describedby="help-gc-content-style" class="form-select form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
                                         <option v-for="choice in depthSeriesChoices('style')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
                                     </select>
                                 </div>
                                 <div class="min-w-0">
-                                    <span class="input-label text-[10px]">{{ t('GC Content Baseline') }} <help-tip id="help-gc-content-baseline" :text="t('The value the GC content track is drawn from. Auto: the mean GC content; in Percent mode 0, or the bottom of a range above 0. Mean: the mean GC content. Value: a GC percent, such as 50.')"></help-tip></span>
-                                    <select :value="depthSeriesMenuValue(adv.gc_content_baseline)" @change="adv.gc_content_baseline = seriesBaselineFromControl($event.target.value, adv.gc_content_baseline)" :aria-label="t('GC Content Baseline')" aria-describedby="help-gc-content-baseline" class="form-select form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                    <span class="input-label text-[10px]"><label for="gc-content-baseline">{{ t('GC Content Baseline') }}</label> <help-tip id="help-gc-content-baseline" :text="t('The value the GC content track is drawn from. Auto: the mean GC content; in Percent mode 0, or the bottom of a range above 0. Mean: the mean GC content. Value: a GC percent, such as 50.')"></help-tip></span>
+                                    <select id="gc-content-baseline" :value="depthSeriesMenuValue(adv.gc_content_baseline)" @change="adv.gc_content_baseline = seriesBaselineFromControl($event.target.value, adv.gc_content_baseline)" aria-describedby="help-gc-content-baseline" class="form-select form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
                                         <option v-for="choice in depthSeriesChoices('baseline')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
                                     </select>
                                     <input v-if="typeof adv.gc_content_baseline === 'number'" type="number" :min="SERIES_BASELINE_BOUNDS['objects.gc_content.baseline'].min" :max="SERIES_BASELINE_BOUNDS['objects.gc_content.baseline'].max" step="any" v-committed-value="adv.gc_content_baseline" @change="adv.gc_content_baseline = seriesBaselineFromControl($event.target.value, adv.gc_content_baseline)" :aria-label="t('GC Content Baseline value')" aria-describedby="help-gc-content-baseline" class="form-input form-input-compact mt-1" :disabled="!semanticMutationAvailable">
                                 </div>
                                 <div class="min-w-0 col-span-2">
-                                    <span class="input-label text-[10px]">{{ t('GC Content Negative Color') }} <help-tip id="help-gc-content-negative-color" :text="t('Color of the GC content track below its baseline. Default: the track color.')"></help-tip></span>
+                                    <span class="input-label text-[10px]"><label :for="gcContentNegativeColorValue ? 'gc-content-negative-color' : null">{{ t('GC Content Negative Color') }}</label> <help-tip id="help-gc-content-negative-color" :text="t('Color of the GC content track below its baseline. Default: the track color.')"></help-tip></span>
                                     <div class="flex items-center gap-1">
-                                        <input v-if="gcContentNegativeColorValue" type="color" v-committed-value="gcContentNegativeColorValue" @input="adv.gc_content_negative_color = $event.target.value" :aria-label="t('GC Content Negative Color')" aria-describedby="help-gc-content-negative-color" class="h-6 w-8 shrink-0 p-0 border rounded" :disabled="!semanticMutationAvailable">
+                                        <input v-if="gcContentNegativeColorValue" id="gc-content-negative-color" type="color" v-committed-value="gcContentNegativeColorValue" @input="adv.gc_content_negative_color = $event.target.value" aria-describedby="help-gc-content-negative-color" class="h-6 w-8 shrink-0 p-0 border rounded" :disabled="!semanticMutationAvailable">
                                         <span v-else class="h-6 w-8 shrink-0 border rounded" aria-hidden="true"></span>
                                         <span class="flex-1 text-[9px] text-slate-500">{{ adv.gc_content_negative_color ? t('Custom') : t('Default') }}</span>
                                         <button type="button" @click="adv.gc_content_negative_color = null" :aria-label="t('Use the track color below the GC content baseline')" :title="t('Use the track color')" class="btn btn-secondary h-6 w-6 shrink-0 p-0 text-[10px]" :disabled="!semanticMutationAvailable || !adv.gc_content_negative_color"><i class="ph ph-x" aria-hidden="true"></i></button>
@@ -6891,14 +6896,14 @@
 
                             <div class="grid grid-cols-2 gap-1.5 items-start">
                                 <div class="min-w-0">
-                                    <span class="input-label text-[10px]">{{ t('GC Skew Style') }} <help-tip id="help-gc-skew-style" :text="t('Area fills the GC skew track between its baseline and its values; Line draws its values as a line. Applies to every GC skew track; set each track\'s colors in its track slot.')"></help-tip></span>
-                                    <select v-model="adv.gc_skew_style" :aria-label="t('GC Skew Style')" aria-describedby="help-gc-skew-style" class="form-select form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                    <span class="input-label text-[10px]"><label for="gc-skew-style">{{ t('GC Skew Style') }}</label> <help-tip id="help-gc-skew-style" :text="t('Area fills the GC skew track between its baseline and its values; Line draws its values as a line. Applies to every GC skew track; set each track\'s colors in its track slot.')"></help-tip></span>
+                                    <select id="gc-skew-style" v-model="adv.gc_skew_style" aria-describedby="help-gc-skew-style" class="form-select form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
                                         <option v-for="choice in depthSeriesChoices('style')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
                                     </select>
                                 </div>
                                 <div class="min-w-0">
-                                    <span class="input-label text-[10px]">{{ t('GC Skew Baseline') }} <help-tip id="help-gc-skew-baseline" :text="t('The value the GC skew track is drawn from. Auto and Mean: the mean GC skew. Value: a skew value, such as 0.')"></help-tip></span>
-                                    <select :value="depthSeriesMenuValue(adv.gc_skew_baseline)" @change="adv.gc_skew_baseline = seriesBaselineFromControl($event.target.value, adv.gc_skew_baseline)" :aria-label="t('GC Skew Baseline')" aria-describedby="help-gc-skew-baseline" class="form-select form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                    <span class="input-label text-[10px]"><label for="gc-skew-baseline">{{ t('GC Skew Baseline') }}</label> <help-tip id="help-gc-skew-baseline" :text="t('The value the GC skew track is drawn from. Auto and Mean: the mean GC skew. Value: a skew value, such as 0.')"></help-tip></span>
+                                    <select id="gc-skew-baseline" :value="depthSeriesMenuValue(adv.gc_skew_baseline)" @change="adv.gc_skew_baseline = seriesBaselineFromControl($event.target.value, adv.gc_skew_baseline)" aria-describedby="help-gc-skew-baseline" class="form-select form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
                                         <option v-for="choice in depthSeriesChoices('baseline')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
                                     </select>
                                     <input v-if="typeof adv.gc_skew_baseline === 'number'" type="number" :min="SERIES_BASELINE_BOUNDS['objects.gc_skew.baseline'].min" :max="SERIES_BASELINE_BOUNDS['objects.gc_skew.baseline'].max" step="any" v-committed-value="adv.gc_skew_baseline" @change="adv.gc_skew_baseline = seriesBaselineFromControl($event.target.value, adv.gc_skew_baseline)" :aria-label="t('GC Skew Baseline value')" aria-describedby="help-gc-skew-baseline" class="form-input form-input-compact mt-1" :disabled="!semanticMutationAvailable">
@@ -6908,12 +6913,12 @@
                             <div v-if="adv.gc_content_mode === 'percent'" class="space-y-2">
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('GC Min %') }} <help-tip id="help-gc-gc-min-percent" :text="t('Minimum GC percentage for percent-mode clipping and axis scaling.')"></help-tip></span>
-                                        <input type="number" step="0.1" v-model.number="adv.gc_content_min_percent" v-blank-null :aria-label="t('GC Min %')" aria-describedby="help-gc-gc-min-percent" class="form-input form-input-compact" placeholder="0" :disabled="!semanticMutationAvailable">
+                                        <span class="input-label text-[10px]"><label for="gc-min-percent">{{ t('GC Min %') }}</label> <help-tip id="help-gc-gc-min-percent" :text="t('Minimum GC percentage for percent-mode clipping and axis scaling.')"></help-tip></span>
+                                        <input id="gc-min-percent" type="number" step="0.1" v-model.number="adv.gc_content_min_percent" v-blank-null aria-describedby="help-gc-gc-min-percent" class="form-input form-input-compact" placeholder="0" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('GC Max %') }} <help-tip id="help-gc-gc-max-percent" :text="t('Maximum GC percentage for percent-mode clipping and axis scaling.')"></help-tip></span>
-                                        <input type="number" step="0.1" v-model.number="adv.gc_content_max_percent" v-blank-null :aria-label="t('GC Max %')" aria-describedby="help-gc-gc-max-percent" class="form-input form-input-compact" placeholder="100" :disabled="!semanticMutationAvailable">
+                                        <span class="input-label text-[10px]"><label for="gc-max-percent">{{ t('GC Max %') }}</label> <help-tip id="help-gc-gc-max-percent" :text="t('Maximum GC percentage for percent-mode clipping and axis scaling.')"></help-tip></span>
+                                        <input id="gc-max-percent" type="number" step="0.1" v-model.number="adv.gc_content_max_percent" v-blank-null aria-describedby="help-gc-gc-max-percent" class="form-input form-input-compact" placeholder="100" :disabled="!semanticMutationAvailable">
                                     </div>
                                 </div>
                                 <div class="grid grid-cols-2 gap-1.5">
@@ -6941,17 +6946,17 @@
                                 </div>
                                 <div class="field-pairs field-pairs-3">
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('Large Tick') }} <help-tip id="help-gc-large-tick" :text="t('GC content percent-mode large tick interval.')"></help-tip></span>
-                                        <input type="number" min="0.01" step="1" v-model.number="adv.gc_content_tick_interval" v-blank-null :aria-label="t('Large Tick')" aria-describedby="help-gc-large-tick" class="form-input form-input-compact" placeholder="20" :disabled="!semanticMutationAvailable">
+                                        <span class="input-label text-[10px]"><label for="gc-large-tick">{{ t('Large Tick') }}</label> <help-tip id="help-gc-large-tick" :text="t('GC content percent-mode large tick interval.')"></help-tip></span>
+                                        <input id="gc-large-tick" type="number" min="0.01" step="1" v-model.number="adv.gc_content_tick_interval" v-blank-null aria-describedby="help-gc-large-tick" class="form-input form-input-compact" placeholder="20" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('Small Tick') }} <help-tip id="help-gc-small-tick" :text="t('GC content percent-mode small tick interval. Leave blank to hide small ticks.')"></help-tip></span>
-                                        <input type="number" min="0.01" step="1" v-model.number="adv.gc_content_small_tick_interval" v-blank-null :aria-label="t('Small Tick')" aria-describedby="help-gc-small-tick" class="form-input form-input-compact" :placeholder="t('None')" :disabled="!semanticMutationAvailable">
+                                        <span class="input-label text-[10px]"><label for="gc-small-tick">{{ t('Small Tick') }}</label> <help-tip id="help-gc-small-tick" :text="t('GC content percent-mode small tick interval. Leave blank to hide small ticks.')"></help-tip></span>
+                                        <input id="gc-small-tick" type="number" min="0.01" step="1" v-model.number="adv.gc_content_small_tick_interval" v-blank-null aria-describedby="help-gc-small-tick" class="form-input form-input-compact" :placeholder="t('None')" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('Tick Font Size') }} <help-tip id="help-gc-tick-font" :text="t('Font size for GC content percent tick labels. Leave blank for auto.')"></help-tip></span>
+                                        <span class="input-label text-[10px]"><label for="gc-tick-font-size">{{ t('Tick Font Size') }}</label> <help-tip id="help-gc-tick-font" :text="t('Font size for GC content percent tick labels. Leave blank for auto.')"></help-tip></span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                            <input type="number" min="0.01" step="0.5" v-model.number="adv.gc_content_tick_font_size" v-blank-null :aria-label="t('Tick Font Size')" aria-describedby="help-gc-tick-font" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('gcTickFont')">
+                                            <input id="gc-tick-font-size" type="number" min="0.01" step="0.5" v-model.number="adv.gc_content_tick_font_size" v-blank-null aria-describedby="help-gc-tick-font" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('gcTickFont')">
                                         </span>
                                     </div>
                                 </div>
@@ -6959,9 +6964,9 @@
 
                             <template v-if="mode === 'linear'">
                                 <div>
-                                    <span class="input-label text-[10px]">{{ t('GC Height') }} <help-tip id="help-gc-gc-height" :text="t('Height of the linear GC content and GC skew tracks. Applies to whichever of those tracks are enabled when the diagram is generated.')"></help-tip></span>
+                                    <span class="input-label text-[10px]"><label for="linear-gc-height">{{ t('GC Height') }}</label> <help-tip id="help-gc-gc-height" :text="t('Height of the linear GC content and GC skew tracks. Applies to whichever of those tracks are enabled when the diagram is generated.')"></help-tip></span>
                                     <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                        <input type="number" v-model.number="adv.gc_height" v-blank-null :aria-label="t('GC Height')" aria-describedby="help-gc-gc-height" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('linearGcHeight')">
+                                        <input id="linear-gc-height" type="number" v-model.number="adv.gc_height" v-blank-null aria-describedby="help-gc-gc-height" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('linearGcHeight')">
                                     </span>
                                 </div>
                             </template>
@@ -6970,29 +6975,29 @@
                                 <div class="field-pairs">
                                     <template v-if="!form.suppress_gc">
                                         <div>
-                                            <span class="input-label text-[10px]">{{ t('GC Content Width') }} <help-tip id="help-gc-gc-content-width" :text="t('GC content track width in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
+                                            <span class="input-label text-[10px]"><label for="circular-gc-content-width">{{ t('GC Content Width') }}</label> <help-tip id="help-gc-gc-content-width" :text="t('GC content track width in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                                <input type="number" min="0.01" step="0.5" v-model.number="adv.gc_content_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide content row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Content Width')" aria-describedby="help-gc-gc-content-width" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularGcWidth')">
+                                                <input id="circular-gc-content-width" type="number" min="0.01" step="0.5" v-model.number="adv.gc_content_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide content row width, or Reset to copy this value into the stack.') : ''" aria-describedby="help-gc-gc-content-width" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularGcWidth')">
                                             </span>
                                         </div>
                                         <div>
-                                            <span class="input-label text-[10px]">{{ t('GC Content Radius') }} <help-tip id="help-gc-gc-content-radius" :text="t('GC content center radius as a ratio of the base circular radius (1.0 = base radius).')"></help-tip></span>
+                                            <span class="input-label text-[10px]"><label for="circular-gc-content-radius">{{ t('GC Content Radius') }}</label> <help-tip id="help-gc-gc-content-radius" :text="t('GC content center radius as a ratio of the base circular radius (1.0 = base radius).')"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                                <input type="number" min="0.01" step="0.01" v-model.number="adv.gc_content_radius_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide content row radius, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Content Radius')" aria-describedby="help-gc-gc-content-radius" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularGcRadius')">
+                                                <input id="circular-gc-content-radius" type="number" min="0.01" step="0.01" v-model.number="adv.gc_content_radius_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide content row radius, or Reset to copy this value into the stack.') : ''" aria-describedby="help-gc-gc-content-radius" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularGcRadius')">
                                             </span>
                                         </div>
                                     </template>
                                     <template v-if="!form.suppress_skew">
                                         <div>
-                                            <span class="input-label text-[10px]">{{ t('GC Skew Width') }} <help-tip id="help-gc-gc-skew-width" :text="t('GC skew track width in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
+                                            <span class="input-label text-[10px]"><label for="circular-gc-skew-width">{{ t('GC Skew Width') }}</label> <help-tip id="help-gc-gc-skew-width" :text="t('GC skew track width in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                                <input type="number" min="0.01" step="0.5" v-model.number="adv.gc_skew_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide skew row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Skew Width')" aria-describedby="help-gc-gc-skew-width" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularSkewWidth')">
+                                                <input id="circular-gc-skew-width" type="number" min="0.01" step="0.5" v-model.number="adv.gc_skew_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide skew row width, or Reset to copy this value into the stack.') : ''" aria-describedby="help-gc-gc-skew-width" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularSkewWidth')">
                                             </span>
                                         </div>
                                         <div>
-                                            <span class="input-label text-[10px]">{{ t('GC Skew Radius') }} <help-tip id="help-gc-gc-skew-radius" :text="t('GC skew center radius as a ratio of the base circular radius (1.0 = base radius).')"></help-tip></span>
+                                            <span class="input-label text-[10px]"><label for="circular-gc-skew-radius">{{ t('GC Skew Radius') }}</label> <help-tip id="help-gc-gc-skew-radius" :text="t('GC skew center radius as a ratio of the base circular radius (1.0 = base radius).')"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                                <input type="number" min="0.01" step="0.01" v-model.number="adv.gc_skew_radius_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide skew row radius, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Skew Radius')" aria-describedby="help-gc-gc-skew-radius" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularSkewRadius')">
+                                                <input id="circular-gc-skew-radius" type="number" min="0.01" step="0.01" v-model.number="adv.gc_skew_radius_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide skew row radius, or Reset to copy this value into the stack.') : ''" aria-describedby="help-gc-gc-skew-radius" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularSkewRadius')">
                                             </span>
                                         </div>
                                     </template>

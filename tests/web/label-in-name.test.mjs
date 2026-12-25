@@ -458,6 +458,7 @@ const LINKED_AREAS = [
   { setting: 'one-circle-layout', mode: null },
   { setting: 'multi-record-layout', mode: null },
   { setting: 'titles', mode: null },
+  { setting: 'dinucleotide-window', mode: null },
 ];
 /** @typedef {{ setting: string, mode: 'circular' | 'linear' | null }} LinkedArea */
 const MODE_CONDITION = /\bmode === '(circular|linear)'/;
