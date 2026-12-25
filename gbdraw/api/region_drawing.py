@@ -60,6 +60,7 @@ from gbdraw.api.requests import (
     CircularDiagramRequest,
     EXPANDED_RECORD_KEY_SEPARATOR,
     DiagramRequest,
+    InMemoryRecordSource,
     LinearDiagramRequest,
     RecordDisplayOptions,
     RecordInput,
@@ -80,7 +81,7 @@ from gbdraw.auto_sizes import (
     adapt_explicit_settings,
 )
 from gbdraw.config.models import GbdrawConfig
-from gbdraw.core.record_metadata import RecordSourceKind
+from gbdraw.core.record_metadata import RecordSourceFrame, RecordSourceKind, region_frame
 from gbdraw.config.models.render_profiles import CircularRenderProfile
 from gbdraw.configurators.depth import DepthConfigurator
 from gbdraw.exceptions import ValidationError
@@ -308,7 +309,10 @@ class SourceRegion:
     """The spans of one source record a derived drawing draws: one window each, in source order (D-01).
 
     ``index`` is the record's place in the new drawing; ``first_unit`` the drawn index of its first window there.
-    A span whose start is after its end runs across the origin of the circular record of ``length`` bases.
+    A span whose start is after its end runs across the origin of the circular record of ``length`` bases. The
+    spans are bases of the record the source's input holds; ``frame`` is the frame the region was given in when it
+    names other bases (``region_frame``: a unit still a window of another record), and :meth:`shown` reads a span
+    in it.
     """
 
     item: ResolvedRecordProvenance
@@ -317,6 +321,20 @@ class SourceRegion:
     whole: bool
     first_unit: int
     length: int
+    frame: RecordSourceFrame | None = None
+
+    def shown(self, span: tuple[int, int]) -> tuple[int, int]:
+        """``span`` in the coordinates the region was given in: the source bases it shows in ``frame``."""
+        return span if self.frame is None else self.frame.source_span(*span)
+
+    @property
+    def shown_pieces(self) -> tuple[tuple[int, int], ...]:
+        """:attr:`pieces` in the coordinates the region was given in (:meth:`shown`), as ascending runs."""
+        if self.frame is None:
+            return self.pieces
+        return tuple(
+            piece for span in self.spans for piece in _span_pieces(self.shown(span), self.frame.source_length)
+        )
 
     @property
     def pieces(self) -> tuple[tuple[int, int], ...]:
@@ -410,7 +428,7 @@ def derive_region_request(
     to another drawing; the arguments are as there.
     """
     collection = resolve_request_records(source)
-    selected = _resolve_regions(collection, regions, margin=margin)
+    selected = _resolve_regions(source, collection, regions, margin=margin)
     return _derive_selected(
         source,
         collection,
@@ -670,6 +688,7 @@ def derive_from_source(
 
 
 def _resolve_regions(
+    source: DiagramRequest,
     collection: ResolvedRecordCollection,
     selections: Sequence[RegionChoice],
     *,
@@ -688,15 +707,23 @@ def _resolve_regions(
     items: dict[str, ResolvedRecordProvenance] = {}
     for unit in collection.provenance:
         items.setdefault(unit.record_identity_key, unit)
-    resolved: dict[str, tuple[ResolvedRecordProvenance, list[tuple[int, int]], int]] = {}
+    resolved: dict[str, tuple[ResolvedRecordProvenance, list[tuple[int, int]], int, RecordSourceFrame | None]] = {}
     for selection in selections:
         item = items.get(selection.record_key)
         if item is None:
             raise ValidationError(
                 f"The source drawing has no record {selection.record_key!r}.", diagnostic={"code": "INPUT_INVALID"}
             )
-        length = int(item.source_length or len(collection.records[item.resolved_index]))
+        # The windows of the new drawing cut the input's record: an in-memory record's own bases (a crop's, not the
+        # record it was cut from), a file's record whole. A unit still a window of another record names that
+        # record's bases (``region_frame``).
+        given = source.records[item.input_index].source
+        held = given.record if isinstance(given, InMemoryRecordSource) else None
+        frame = None if held is None else region_frame(held)
+        length = len(held) if held is not None else int(item.source_length or len(collection.records[item.resolved_index]))
         start, end = _selected_span(selection, item, length)
+        if frame is not None and isinstance(selection, RegionSelection):
+            start, end = _framed_span(selection, frame, length)
         if start > end and not item.is_circular:
             raise StartAfterEndRegion(selection.record_key, start, end)
         if min(start, end) < 1 or max(start, end) > length:
@@ -704,17 +731,32 @@ def _resolve_regions(
                 f"Region {start}..{end} of {selection.record_key!r} is outside 1..{length}.",
                 diagnostic={"code": "REGION_INVALID", "field": "region", "reason": "RECORD_BOUNDS"},
             )
-        resolved.setdefault(selection.record_key, (item, [], length))[1].append(
+        resolved.setdefault(selection.record_key, (item, [], length, frame))[1].append(
             _with_margin(start, end, margin, length)
         )
     ordered = sorted(resolved.values(), key=lambda value: value[0].resolved_index)
     regions: list[SourceRegion] = []
     first_unit = 0
-    for index, (item, ranges, length) in enumerate(ordered):
+    for index, (item, ranges, length, frame) in enumerate(ordered):
         spans = _merged_spans(ranges, length)
-        regions.append(SourceRegion(item, index, spans, spans == ((1, length),), first_unit, length))
+        regions.append(SourceRegion(item, index, spans, spans == ((1, length),), first_unit, length, frame))
         first_unit += len(spans)
     return tuple(regions)
+
+
+def _framed_span(selection: RegionSelection, frame: RecordSourceFrame, length: int) -> tuple[int, int]:
+    """The bases of a record of ``length`` bases that a region given in ``frame`` names (``region_frame``, OV-4860);
+    a region that names a base the record does not draw, or names its bases out of order, is refused in the
+    coordinates it was given in."""
+    start, end = frame.local_span(selection.start, selection.end)
+    if all(1 <= base <= frame.source_length for base in (selection.start, selection.end)) and 1 <= start <= end <= length:
+        return start, end
+    first, last = frame.source_span(1, length)
+    raise ValidationError(
+        f"Region {selection.start}..{selection.end} of {selection.record_key!r} is outside {first}..{last}, "
+        "the bases it draws.",
+        diagnostic={"code": "REGION_INVALID", "field": "region", "reason": "RECORD_BOUNDS"},
+    )
 
 
 def _with_margin(start: int, end: int, margin: int, length: int) -> tuple[int, int]:
@@ -956,8 +998,8 @@ def _region_annotations(
                 )
                 dropped.append(NotCarried(kind, source_mode, items=(annotation.id,)))
                 return None
-            inside = any(start <= target.start and target.end <= end for start, end in region.pieces)
-            overlaps = any(target.end >= start and target.start <= end for start, end in region.pieces)
+            inside = any(start <= target.start and target.end <= end for start, end in region.shown_pieces)
+            overlaps = any(target.end >= start and target.start <= end for start, end in region.shown_pieces)
             if not overlaps or (target.out_of_bounds == "error" and not inside):
                 outside += 1
                 return None
@@ -1264,7 +1306,7 @@ def paste_region_request(
         raise ValidationError(f"Unknown duplicates choice: {duplicates!r}.", diagnostic={"code": "INPUT_INVALID"})
     target_mode: DrawingMode = "linear" if isinstance(target, LinearDiagramRequest) else "circular"
     collection = resolve_request_records(source)
-    selected = _resolve_regions(collection, regions, margin=margin)
+    selected = _resolve_regions(source, collection, regions, margin=margin)
     target_collection = resolve_request_records(target)
     left_out: tuple[LeftOut, ...] = ()
     if target_mode == "circular":
@@ -1272,11 +1314,12 @@ def paste_region_request(
             raise CopyRefused("CIRCULAR_RANGE_TARGET")
         if not any(region.whole for region in selected):
             raise CopyRefused("CIRCULAR_WHOLE_RECORDS")
+        ranges = [(region, span) for region in selected if not region.whole for span in region.spans]
         left_out = tuple(
-            LeftOut(region.item.record_identity_key, start, end, "CIRCULAR_WHOLE_RECORDS")
-            for region in selected if not region.whole for start, end in region.spans
+            LeftOut(region.item.record_identity_key, *region.shown(span), "CIRCULAR_WHOLE_RECORDS")
+            for region, span in ranges
         )
-        selected = _without_spans(selected, {(item.record_key, (item.start, item.end)) for item in left_out})
+        selected = _without_spans(selected, {(region.item.record_identity_key, span) for region, span in ranges})
     present = _already_present(source, selected, target, target_collection)
     kept = selected if duplicates == "add" else _without_spans(
         selected, {(item.record_key, (item.start, item.end)) for item in present}

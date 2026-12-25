@@ -716,6 +716,20 @@ class RecordSourceFrame(NamedTuple):
 
         return (source_base - self.base) * self.step % self.source_length + 1
 
+    def local_span(self, start: int, end: int) -> tuple[int, int]:
+        """The 1-based bases of the record that show the source bases ``start`` and ``end``, in the record's order
+        (a reversed frame shows ``end`` first)."""
+
+        first, last = self.local_base(start), self.local_base(end)
+        return (first, last) if self.step == 1 else (last, first)
+
+    def source_span(self, start: int, end: int) -> tuple[int, int]:
+        """The source bases that the 1-based bases ``start..end`` of the record show, in source order: the inverse
+        of :meth:`local_span` (start after end runs across the origin of the source)."""
+
+        first, last = (_wrap_source_base(self.base + self.step * (base - 1), self.source_length) for base in (start, end))
+        return (first, last) if self.step == 1 else (last, first)
+
     def reflected(self, length: int) -> RecordSourceFrame:
         """This frame once a record of ``length`` bases in it is reverse complemented."""
 
@@ -731,6 +745,15 @@ def record_source_frame(record: SeqRecord) -> RecordSourceFrame:
     return RecordSourceFrame(
         base, 1 if step > 0 else -1, source_length if isinstance(source_length, int) else len(record)
     )
+
+
+def region_frame(record: SeqRecord) -> RecordSourceFrame | None:
+    """The frame of the coordinates a region of ``record`` names: while ``record`` is still a window of another
+    record (:func:`held_window_of`), the bases of that record it draws, so region 6001-9000 of a unit drawing
+    5001-15000 is its bases 1001-4000 (OV-4860); ``None`` for any other record, whose regions name its own bases,
+    an edited window included (a record of its own, D-01). The one owner of this answer: region drawing reads it."""
+
+    return record_source_frame(record) if held_window_of(record) is not None else None
 
 
 def _part_fits(start: int, end: int, length: int, over_origin: bool) -> bool:
