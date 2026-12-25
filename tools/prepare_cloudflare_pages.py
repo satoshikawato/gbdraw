@@ -256,6 +256,8 @@ def build_cloudflare_pages_bundle(
     # The token hashes the wheel as served: any build-time repack of the wheel
     # must happen before this point.
     served_wheel = output_root / build_support.expected_browser_wheel_name()
+    # The Worker's Pyodide snapshot key is made from the wheel's sidecar.
+    build_support.read_runtime_inputs_digest(served_wheel)
     build_support.write_wheel_cache_bust(
         output_root / "js" / "config.js",
         build_support.browser_wheel_cache_bust_token(served_wheel),

@@ -23,7 +23,7 @@ export const PYODIDE_SNAPSHOT_URL = null;
 // fails when they differ.
 // The gbdraw wheel's sidecar is its file name plus this suffix: the runtime
 // inputs digest the Pyodide snapshot key is made from.
-export const RUNTIME_INPUTS_SIDECAR_SUFFIX = ".inputs.json";
+export const RUNTIME_INPUTS_SIDECAR_SUFFIX = ".inputs.sha256";
 export const PYODIDE_INDEX_URL = "./vendor/pyodide/v0.29.0-gbdraw.1/full/";
 // The files in PYODIDE_INDEX_URL that Pyodide's loader downloads at start.
 export const PYODIDE_RUNTIME_FILES = [

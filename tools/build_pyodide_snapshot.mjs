@@ -5,7 +5,7 @@
 // on the dependency wheels config.js lists and the gbdraw wheel, then the
 // Worker helpers. Its key is the Worker's (pyodideSnapshotKeyOf): from the
 // gbdraw wheel's sidecar, which tools/prepare_browser_wheel.py writes, the
-// engine and the helper file. The build fails when an install fails or an
+// engine and the helper source it runs (PYTHON_HELPERS). The build fails when an install fails or an
 // installed distribution misses a requirement. Run
 // tools/prepare_browser_wheel.py first.
 //
@@ -21,17 +21,14 @@ const importWeb = (path) => import(pathToFileURL(join(web, path)).href);
 
 /**
  * The key of a snapshot built here: the Worker's derivation on the sidecar at
- * `sidecarPath` and the helper file on disk, the two files the Worker fetches.
+ * `sidecarPath`, the file the Worker fetches, and the helper source both run.
  * @param {string} sidecarPath
  * @returns {Promise<string>}
  */
 export const buildPyodideSnapshotKey = async (sidecarPath) => {
-  const { PYTHON_HELPER_FILE, pyodideSnapshotKeyOf } = await importWeb('js/workers/pyodide-snapshot.js');
-  return pyodideSnapshotKeyOf({
-    sidecar: new Uint8Array(readFileSync(sidecarPath)),
-    helperFile: new Uint8Array(readFileSync(PYTHON_HELPER_FILE)),
-    where: sidecarPath
-  });
+  const { pyodideSnapshotKeyOf } = await importWeb('js/workers/pyodide-snapshot.js');
+  const { PYTHON_HELPERS } = await importWeb('js/app/python-helpers.js');
+  return pyodideSnapshotKeyOf({ sidecar: new Uint8Array(readFileSync(sidecarPath)), helpers: PYTHON_HELPERS, where: sidecarPath });
 };
 
 const main = async () => {

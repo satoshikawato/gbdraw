@@ -311,7 +311,7 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
   const init = {
     pyodideIndexUrl: `${offline}/pyodide/`,
     gbdrawWheelUrl: `${offline}/gbdraw.whl`,
-    runtimeInputsUrl: `${offline}/gbdraw.whl.inputs.json`,
+    runtimeInputsUrl: `${offline}/gbdraw.whl.inputs.sha256`,
     pyodideSnapshotSource: { kind: 'served', folderUrl: `${offline}/snapshot/` }
   };
   const originalFetch = globalThis.fetch;
@@ -690,9 +690,8 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
 // request before its boot makes none.
 {
   const { createHash } = await import('node:crypto');
-  const { PYTHON_HELPER_FILE } = await import('../../gbdraw/web/js/workers/pyodide-snapshot.js');
   const offline = 'http://127.0.0.1:9';
-  const runtimeInputsUrl = `${offline}/gbdraw-0.0.0-py3-none-any.whl.inputs.json?v=1`;
+  const runtimeInputsUrl = `${offline}/gbdraw-0.0.0-py3-none-any.whl.inputs.sha256?v=1`;
   const fontBytes = new TextEncoder().encode('a font');
   const font = { identity: createHash('sha256').update(fontBytes).digest('hex'), label: 'A font', bytes: fontBytes };
   const settle = async () => { for (let i = 0; i < 50; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
@@ -704,8 +703,7 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
   const bootFreshWorker = async (instance, before = []) => {
     const events = [];
     globalThis.fetch = async (url) => {
-      if (String(url) === runtimeInputsUrl) return new Response(JSON.stringify({ wheelSha256: 'b'.repeat(64), runtimeInputs: 'a'.repeat(64) }));
-      if (String(url) === PYTHON_HELPER_FILE.href) return new Response('helpers');
+      if (String(url) === runtimeInputsUrl) return new Response(`${'a'.repeat(64)}\n`);
       return new Response('wheel');
     };
     Object.defineProperty(globalThis, 'caches', { configurable: true, writable: true, value: {

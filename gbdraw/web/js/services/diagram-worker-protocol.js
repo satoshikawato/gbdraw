@@ -39,7 +39,7 @@
 /**
  * The diagram Worker's boot manifest (services/pyodide-assets.js
  * buildPyodideAssetManifest): the URLs of the files its cold boot loads, the
- * gbdraw wheel's sidecar (`<wheel>.inputs.json`, with the wheel's `?v=` token),
+ * gbdraw wheel's sidecar (its runtime inputs digest, with the wheel's `?v=` token),
  * from which the Worker keys its snapshot, and the snapshot source.
  * @typedef {object} PyodideAssetManifest
  * @property {string} pyodideIndexUrl

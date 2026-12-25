@@ -43,9 +43,6 @@ const PYODIDE_SNAPSHOT_FORMAT = 4;
 /** How long one snapshot input may take to download before the Worker boots cold. */
 const SNAPSHOT_FETCH_TIMEOUT_MS = 60_000;
 
-/** The Worker helper source, which runs before the snapshot is made. */
-export const PYTHON_HELPER_FILE = new URL('../app/python-helpers.js', import.meta.url);
-
 /**
  * Where a Worker keeps the snapshot it made: one Cache Storage entry, so
  * storage never holds two (keepPyodideSnapshot deletes the cache first) and
@@ -65,15 +62,6 @@ const KEPT_SNAPSHOT = Object.freeze({
 const KEPT_HEADER_WORDS = 4;
 
 /** @import { PyodideSnapshotSource } from '../services/diagram-worker-protocol.js' */
-
-/**
- * The sidecar tools/prepare_browser_wheel.py writes next to the gbdraw wheel
- * (gbdraw/_build_support.py write_runtime_inputs_digest).
- * @typedef {object} RuntimeInputsSidecar
- * @property {string} wheelSha256
- * @property {string} runtimeInputs SHA-256 of the Pyodide folder, the
- *   dependency wheels and the gbdraw wheel, each by name and bytes.
- */
 
 /** The files of one snapshot, by role. */
 export const PYODIDE_SNAPSHOT_FILES = Object.freeze({
@@ -324,19 +312,22 @@ export const snapshotEngine = () => (
  * What a snapshot depends on besides the Pyodide build (whose BUILD_ID
  * makeMemorySnapshot writes into snapshot.bin and Pyodide checks on restore):
  * PYODIDE_SNAPSHOT_FORMAT, the engine (snapshotEngine), the runtime inputs
- * digest of the gbdraw wheel's sidecar (RuntimeInputsSidecar: the Pyodide
+ * digest of the gbdraw wheel's sidecar (runtimeInputsDigestOf: the Pyodide
  * folder, the dependency wheels and the gbdraw wheel, by name and bytes) and
- * the bytes of PYTHON_HELPER_FILE. No wheel is downloaded to compute it.
- * @param {{ runtimeInputs: string, engine: string, helperFile: Uint8Array }} inputs
+ * the helper source the runtime ran before the capture (PYTHON_HELPERS of
+ * app/python-helpers.js, as the caller imported it). No wheel is downloaded
+ * to compute it.
+ * @param {{ runtimeInputs: string, engine: string, helpers: string }} inputs
  * @returns {Promise<string>} Hex SHA-256.
  */
-export const pyodideSnapshotKey = async ({ runtimeInputs, engine, helperFile }) => {
+export const pyodideSnapshotKey = async ({ runtimeInputs, engine, helpers }) => {
+  const helperBytes = textEncoder.encode(helpers);
   const header = textEncoder.encode(`${JSON.stringify({
-    format: PYODIDE_SNAPSHOT_FORMAT, engine, runtimeInputs, helpers: helperFile.length
+    format: PYODIDE_SNAPSHOT_FORMAT, engine, runtimeInputs, helpers: helperBytes.length
   })}\n`);
-  const bytes = new Uint8Array(header.length + helperFile.length);
+  const bytes = new Uint8Array(header.length + helperBytes.length);
   bytes.set(header);
-  bytes.set(helperFile, header.length);
+  bytes.set(helperBytes, header.length);
   return sha256Hex(bytes);
 };
 
@@ -609,39 +600,46 @@ const fetchBytes = async (url) => {
 };
 
 /**
- * The key (pyodideSnapshotKey) of a snapshot of this engine, from the bytes of
- * the gbdraw wheel's sidecar and of PYTHON_HELPER_FILE: the one derivation the
- * Worker and tools/build_pyodide_snapshot.mjs both use. It throws when the
- * sidecar holds no runtime inputs digest.
- * @param {{ sidecar: Uint8Array, helperFile: Uint8Array, where: string }} inputs `where`: the sidecar's URL or path.
- * @returns {Promise<string>}
+ * The runtime inputs digest in the gbdraw wheel's sidecar, whose whole text
+ * is that digest in hex and a newline (gbdraw/_build_support.py
+ * write_runtime_inputs_digest). Any other text, such as an older form of the
+ * sidecar, holds no digest: it throws, and no key is made from it.
+ * @param {Uint8Array} sidecar
+ * @param {string} where The sidecar's URL or path.
+ * @returns {string}
  */
-export const pyodideSnapshotKeyOf = async ({ sidecar, helperFile, where }) => {
-  /** @type {Partial<RuntimeInputsSidecar>} */
-  const inputs = JSON.parse(textDecoder.decode(sidecar));
-  if (typeof inputs.runtimeInputs !== 'string' || !inputs.runtimeInputs) {
-    throw snapshotFailure(`No runtime inputs digest at ${where}`);
-  }
-  return pyodideSnapshotKey({ runtimeInputs: inputs.runtimeInputs, engine: snapshotEngine(), helperFile });
+const runtimeInputsDigestOf = (sidecar, where) => {
+  const match = /^([0-9a-f]{64})\n$/.exec(textDecoder.decode(sidecar));
+  if (!match) throw snapshotFailure(`No runtime inputs digest at ${where}`);
+  return match[1];
 };
 
 /**
- * The key of the snapshot this Worker restores or makes (pyodideSnapshotKeyOf):
- * from the gbdraw wheel's sidecar and the helper source. The sidecar is
- * requested as the gbdraw wheel is, with its `?v=` token and the same HTTP
- * caching, so the key describes the wheel this Worker installs, and the
- * page's boot file prefetch (services/pyodide-assets.js) serves it from the
- * HTTP cache. It throws when either file is missing.
- * @param {string} runtimeInputsUrl
+ * The key (pyodideSnapshotKey) of a snapshot of this engine, from the bytes of
+ * the gbdraw wheel's sidecar and the helper source the runtime ran: the one
+ * derivation the Worker and tools/build_pyodide_snapshot.mjs both use. It
+ * throws when the sidecar holds no runtime inputs digest.
+ * @param {{ sidecar: Uint8Array, helpers: string, where: string }} inputs `where`: the sidecar's URL or path.
  * @returns {Promise<string>}
  */
-export const expectedPyodideSnapshotKey = async (runtimeInputsUrl) => {
-  const [sidecar, helperFile] = await Promise.all([
-    fetchBytes(runtimeInputsUrl),
-    fetchBytes(PYTHON_HELPER_FILE.href)
-  ]);
-  return pyodideSnapshotKeyOf({ sidecar, helperFile, where: runtimeInputsUrl });
-};
+export const pyodideSnapshotKeyOf = async ({ sidecar, helpers, where }) => pyodideSnapshotKey({
+  runtimeInputs: runtimeInputsDigestOf(sidecar, where), engine: snapshotEngine(), helpers
+});
+
+/**
+ * The key of the snapshot this Worker restores or makes (pyodideSnapshotKeyOf):
+ * from the gbdraw wheel's sidecar and the helper source the Worker runs. The
+ * sidecar is requested as the gbdraw wheel is, with its `?v=` token and the
+ * same HTTP caching, so the key describes the wheel this Worker installs, and
+ * the page's boot file prefetch (services/pyodide-assets.js) serves it from
+ * the HTTP cache. It throws when the sidecar is missing or holds no digest.
+ * @param {string} runtimeInputsUrl
+ * @param {string} helpers
+ * @returns {Promise<string>}
+ */
+export const expectedPyodideSnapshotKey = async (runtimeInputsUrl, helpers) => pyodideSnapshotKeyOf({
+  sidecar: await fetchBytes(runtimeInputsUrl), helpers, where: runtimeInputsUrl
+});
 
 /**
  * Why a snapshot whose key is not this Worker's is refused: its recipe
@@ -892,19 +890,20 @@ const pendingSnapshot = (parts, discard) => {
  * a snapshot failure, and the page starts a Worker that boots cold. The kept
  * one may be missing, of another version or damaged: this Worker boots cold.
  * @param {PyodideSnapshotSource} source
- * @param {string} runtimeInputsUrl The gbdraw wheel's sidecar (RuntimeInputsSidecar).
+ * @param {string} runtimeInputsUrl The gbdraw wheel's sidecar (runtimeInputsDigestOf).
+ * @param {string} helpers The helper source the Worker runs before a capture (pyodideSnapshotKey).
  * @returns {Promise<{ restore: PendingPyodideSnapshot | null, keepKey: string | null }>}
  */
-export const openPyodideSnapshot = async (source, runtimeInputsUrl) => {
+export const openPyodideSnapshot = async (source, runtimeInputsUrl, helpers) => {
   if (source.kind === 'served') {
     const { folderUrl } = source;
     return pyodideSnapshotStep(async () => {
-      const key = await expectedPyodideSnapshotKey(runtimeInputsUrl);
+      const key = await expectedPyodideSnapshotKey(runtimeInputsUrl, helpers);
       return { restore: pendingSnapshot(await readServedSnapshot(folderUrl, key), async () => {}), keepKey: null };
     });
   }
   if (source.kind !== 'kept' || !globalThis.caches) return { restore: null, keepKey: null };
-  const key = await expectedPyodideSnapshotKey(runtimeInputsUrl).catch(() => null);
+  const key = await expectedPyodideSnapshotKey(runtimeInputsUrl, helpers).catch(() => null);
   if (key === null) return { restore: null, keepKey: null };
   const kept = await readKeptSnapshot(key);
   if (kept === 'unavailable') return { restore: null, keepKey: null };
