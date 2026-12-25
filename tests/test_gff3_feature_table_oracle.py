@@ -19,11 +19,16 @@ lines (``read_gff3_text``). For each input:
 
 The corpus files do not reach every assembly rule, so constructed inputs
 (``ASSEMBLY_CASES``) add them: a feature under two parents, multipart groups,
-duplicate parent IDs, orphans, a self-parent and children given first.
+duplicate parent IDs, orphans, a self-parent and children given first; and
+(``LINE_CASES``) GFF2/GTF lines, columns, annotation lines, directives,
+attribute values, refusals and the ``##FASTA`` part. Seeded generated attribute
+columns (``GENERATED_COLUMNS``) are compared the same way.
 """
 
 from __future__ import annotations
 
+import random
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
@@ -93,6 +98,7 @@ def _table_rows(table: FeatureTable) -> list[tuple[str, int, list[tuple[int, int
             ],
         )
         for row in range(len(table))
+        if row not in table.rare  # a rare row's location is compared as an object
     ]
 
 
@@ -320,3 +326,268 @@ def test_parent_cycle_under_a_root_is_refused_alike(tmp_path: Path) -> None:
         r1 . mRNA 10 90 . + . ID=a;Parent=g,b
         r1 . mRNA 10 90 . + . ID=b;Parent=a
     """), message=False)
+
+
+# --- Line, attribute, directive and FASTA rules ---------------------------------------------------------------------
+
+
+def _row(attributes: str | None, *, seqid: str = "r1", source: str = ".", kind: str = "gene", start: str = "1",
+         end: str = "100", score: str = ".", strand: str = "+", phase: str = ".") -> str:
+    """One GFF line; ``attributes`` None gives an 8-column line."""
+
+    columns = [seqid, source, kind, start, end, score, strand, phase]
+    return "\t".join(columns if attributes is None else [*columns, attributes])
+
+
+def _text(*lines: str) -> str:
+    return "\n".join(["##gff-version 3", *lines]) + "\n"
+
+
+def _raw_gff3(tmp_path: Path, text: str) -> Path:
+    """A GFF3 file holding exactly ``text`` (blanks, tabs and line ends as given)."""
+
+    path = tmp_path / "case.gff3"
+    path.write_bytes(text.encode("utf-8"))
+    return path
+
+
+_FLAT_BAD = _row("Note=flat", kind="region", start="50", end="5")
+_CHILD_BAD = _row("Parent=p", kind="exon", start="60", end="6")
+_PARENT_BAD = _row("ID=q", kind="gene", start="70", end="7")
+
+# Constructed inputs that reach BCBio-GFF's line map, attribute split, directives, annotation lines and FASTA part,
+# and gbdraw's separator repair; one (id, file text) per case.
+LINE_CASES = [
+    # a. GFF2/GTF lines
+    ("gtf_transcript_id_is_parent", _text(
+        _row('gene_id "g"; transcript_id "t";', kind="exon", start="1", end="50"),
+        _row('gene_id "g"; transcript_id "t";', kind="exon", start="60", end="100"))),
+    ("gtf_transcriptId_is_parent", _text(_row('transcriptId "t"; name "x"', kind="exon"))),
+    ("gtf_proteinId_is_parent", _text(_row('proteinId "p"; name x', kind="CDS"))),
+    ("gtf_transcript_id_before_proteinId", _text(_row('proteinId "p"; transcript_id "t"', kind="CDS"))),
+    ("gtf_quoted_value_with_spaces", _text(_row('gene_id "g"; note "a b  c"; transcript_id "t"', kind="exon"))),
+    ("gtf_unquoted_value_with_spaces", _text(_row("gene_id g; note a b c", kind="exon"))),
+    ("gtf_quoted_value_with_semicolon", _text(_row('gene_id "g"; note "a; b"', kind="exon"))),
+    ("gtf_id_key", _text(_row('ID "t"; note x', kind="mRNA"), _row('transcript_id "t"', kind="exon"))),
+    ("wormbase_transcript_and_exon", _text(
+        _row('Transcript "t1"', kind="Transcript"),
+        _row('Transcript "t1"', kind="exon", start="10", end="40"),
+        _row('Transcript "t1"', kind="mRNA", start="10", end="40"))),
+    ("wormbase_cds_and_coding_exon", _text(
+        _row('CDS "c1"', kind="CDS"),
+        _row('CDS "c1"', kind="coding_exon", start="10", end="40"),
+        _row('CDS "c1"', kind="intron", start="41", end="50"))),
+    ("wormbase_transcript_with_id", _text(_row('ID "x"; Transcript "t1"', kind="Transcript"))),
+    ("wormbase_transcript_id_wins_parent", _text(_row('Transcript "t1"; transcript_id "t2"', kind="exon"))),
+    ("gtf_duplicate_parents_remap_transcript_id", _text(
+        _row("ID t", kind="mRNA", start="1", end="100"),
+        _row("ID t", kind="mRNA", start="200", end="300"),
+        _row('transcript_id "t"', kind="exon", start="10", end="20"),
+        _row('transcript_id "t"', kind="exon", start="210", end="220"))),
+    ("gff3_first_piece_then_gtf_piece", _text(_row('ID=a;note "x y"'))),
+    ("gtf_first_piece_then_gff3_piece", _text(_row('gene_id "g"; ID=x', kind="exon"))),
+    # b. columns
+    ("eight_columns", _text(_row(None), _row(None, kind="exon", start="10", end="20"))),
+    ("source_score_phase_filled", _text(_row("ID=a", source="src", score="1.5", phase="0", strand="-"))),
+    ("dot_source", _text(_row("ID=a", score="2", phase="1"))),
+    ("dot_score", _text(_row("ID=a", source="s", phase="2"))),
+    ("dot_phase", _text(_row("ID=a", source="s", score="3"))),
+    ("dot_strand", _text(_row("ID=a", strand="."))),
+    ("question_strand", _text(_row("ID=a", strand="?"))),
+    ("unknown_strand", _text(_row("ID=a", strand="x"))),
+    ("leading_and_trailing_blanks", _text("  " + _row("ID=a"), "\t" + _row("ID=b") + "\t\t", _row("ID=c") + "  ")),
+    ("blank_lines", _text("", _row("ID=a"), "   ", "\t", _row("ID=b"), "")),
+    ("comments", _text("# a comment", "#!gff-spec-version 1.21", "#\tx\ty", _row("ID=a"), "#")),
+    ("ten_columns", _text(_row("ID=a") + "\textra")),
+    # c. annotation lines and directives
+    ("annotation_line", _text(_row("ID=a;Note=x", start=".", end="."))),
+    ("annotation_line_empty_positions", _text(_row("Note=x", start="", end=""))),
+    ("annotation_line_one_position", _text(_row("Note=x", start="5", end="."), _row("ID=b", end="50"))),
+    ("annotation_lines_extend", _text(
+        _row("Note=x;species=s1", start=".", end="."), _row("Note=y", source="src", start=".", end="."),
+        "##species s2", _row("ID=a"))),
+    ("annotation_line_eight_columns", _text(_row(None, source="src", start=".", end="."))),
+    ("annotation_then_directive_record", _text(
+        _row("Note=x", seqid="r2", start=".", end="."), "##sequence-region r2 1 500", _row("ID=a"))),
+    ("sequence_region_three_values", _text("##sequence-region r1 1 1000", _row("ID=a"))),
+    ("sequence_region_two_values", _text("##sequence-region 5 1000", _row("ID=a"))),
+    ("sequence_region_one_two_char_value", _text("##sequence-region 12", _row("ID=a"))),
+    ("sequence_region_four_values", _text("##sequence-region r1 1 10 20", _row("ID=a"))),
+    ("sequence_region_one_long_value", _text("##sequence-region chr1", _row("ID=a"))),
+    ("refused_sequence_region_one_two_letter_value", _text("##sequence-region r1", _row("ID=a"))),
+    ("species_directive", _text("##species https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id=9606",
+                                _row("ID=a"))),
+    ("unknown_directives", _text("##foo bar baz", "##foo", "##", "##bar  x", _row("ID=a"))),
+    ("repeated_directive", _text("##species a", "##species b", _row("ID=a"), "##species c")),
+    ("directives_several_records", _text(
+        "##sequence-region r1 1 100", "##sequence-region r2 1 200", "##species s",
+        _row("ID=a"), _row("ID=b", seqid="r2"), _row("ID=c", seqid="r3"))),
+    ("gff_version_only_directives", _text("##gff-version 3.1.26", _row("ID=a"))),
+    # d. attribute values
+    ("escapes", _text(_row("ID=a;Note=x%3By%2Cz%3Dw%25v%09u;Name=%3B"))),
+    ("escape_in_id_and_parent", _text(_row("ID=a%2Cb"), _row("ID=c;Parent=a%2Cb", kind="mRNA"))),
+    ("key_without_value", _text(_row("ID=a;flag"))),
+    ("key_with_empty_value", _text(_row("ID=a;Note="))),
+    ("key_with_empty_value_then_semicolon", _text(_row("ID=a;Note=;Name=x"))),
+    ("comma_list", _text(_row("ID=a;Dbxref=x:1,y:2"))),
+    ("comma_list_with_empty_items", _text(_row("ID=a;Dbxref=x,,y,;Alias=,"))),
+    ("quoted_value_with_commas", _text(_row('ID=a;Note="a,b,c"'))),
+    ("quoted_value_empty", _text(_row('ID=a;Note=""'))),
+    ("trailing_semicolon", _text(_row("ID=a;Note=x;"))),
+    ("double_semicolon", _text(_row("ID=a;;Note=x"))),
+    ("semicolon_space_separators", _text(_row("ID=a; Note=x; Name=y"))),
+    ("space_semicolon_space_separators", _text(_row("ID=a ; Note=x ; Name=y"))),
+    ("mixed_separators_repaired", _text(_row("ID=a ; Note=x;Name=y; Alias=z"))),
+    ("space_semicolon_repaired", _text(_row("ID=a ;Note=x"))),
+    ("mixed_separators_gtf_not_repaired", _text(_row('gene_id "g" ; note "x";name y', kind="exon"))),
+    ("repeated_key", _text(_row("ID=a;Note=x;Note=y,z"))),
+    ("repeated_id", _text(_row("ID=a;ID=b"))),
+    ("empty_id_list", _text(_row("ID=,;Note=x"))),
+    ("empty_parent_list", _text(_row("ID=g"), _row("ID=a;Parent=,", kind="mRNA"))),
+    ("quoted_piece_with_semicolon", _text(_row('ID=a;Note="x;y"'))),
+    ("piece_ending_in_quote_dropped", _text(_row('ID=a;b"'))),
+    ("piece_ending_in_quote_after_value", _text(_row('ID=a;Note=x;y"'))),
+    ("is_circular_kept", _text(_row("ID=a;Is_circular=true", kind="region"))),
+    ("value_with_spaces", _text(_row("ID=a;Note=a b  c"))),
+    ("key_with_space", _text(_row("ID=a;my key=v"))),
+    ("first_piece_without_word_key", _text(_row("-x=1;ID=a"))),
+    # e. refusals
+    ("refused_dot_attributes", _text(_row("."))),
+    ("refused_unescaped_equals", _text(_row("ID=a;Note=x=y"))),
+    ("refused_empty_attributes_column", _text(_row("") + "\textra")),
+    ("refused_seven_columns", _text("r1\t.\tgene\t1\t100\t.\t+")),
+    ("refused_non_integer_start", _text(_row("ID=a", start="1.5"))),
+    ("refused_non_integer_end", _text(_row("ID=a", end="x"))),
+    ("refused_end_before_start_flat", _text(_row("ID=g"), _FLAT_BAD)),
+    ("refused_end_before_start_child", _text(_row("ID=p"), _CHILD_BAD)),
+    ("refused_end_before_start_parent", _text(_PARENT_BAD)),
+    ("refused_end_before_start_flat_child_parent", _text(_row("ID=p"), _PARENT_BAD, _CHILD_BAD, _FLAT_BAD)),
+    ("refused_end_before_start_child_parent", _text(_row("ID=p"), _PARENT_BAD, _CHILD_BAD)),
+    ("refused_end_before_start_orphan", _text(_row("Parent=missing", kind="exon", start="60", end="6"))),
+    ("dot_seqid_next_to_named", _text(_row("ID=a", seqid="."), _row("ID=b"))),
+    ("dot_seqids_only", _text(_row("ID=a", seqid="."), _row("ID=b", seqid="."))),
+    # f. FASTA and records
+    ("fasta_matched", _text(_row("ID=a"), "##FASTA", ">r1 desc", "ACGT", "ACGT")),
+    ("fasta_unmatched_added", _text(_row("ID=a"), "##FASTA", ">r1", "ACGT", ">r0 other", "GG")),
+    ("fasta_ncbi_id_matched", _text(_row("ID=a", seqid="NC_1.1"), "##FASTA", ">gi|123|ref|NC_1.1|", "ACGT")),
+    ("fasta_ncbi_feature_id_matched", _text(_row("ID=a", seqid="gi|123|ref|NC_1.1|"), "##FASTA", ">NC_1.1", "AC")),
+    ("fasta_leading_space", _text(_row("ID=a"), " ##FASTA", ">r1", "ACGT", _row("ID=b ; Note=x", seqid="r2"))),
+    ("feature_lines_after_fasta", _text(_row("ID=a"), "##FASTA", ">r1", "ACGT", _row("ID=b", seqid="r2"))),
+    ("fasta_without_features", _text("##FASTA", ">r1", "ACGT")),
+    ("fasta_with_lowercase_directive", _text(_row("ID=a"), "##fasta", ">r1", "ACGT")),
+    ("crlf_line_ends", _text(_row("ID=a"), _row("ID=b;Parent=a", kind="mRNA"), "##FASTA", ">r1", "AC")
+     .replace("\n", "\r\n")),
+    ("lone_cr_inside_a_piece", _text(_row("ID=a ; Note=x") + "\r" + _row("ID=b ; Note=y"))),
+    ("lone_cr_at_end", _text(_row("ID=a") + "\r", _row("ID=b"))),
+    ("no_feature_lines", _text("# nothing")),
+    ("header_only", "##gff-version 3\n"),
+    ("records_sorted_by_id", _text(_row("ID=a", seqid="r2"), _row("ID=b", seqid="b"), _row("ID=c", seqid="A"),
+                                   _row("ID=d", seqid="a10"), _row("ID=e", seqid="a9"))),
+]
+
+
+@pytest.mark.parametrize("text", [text for _, text in LINE_CASES], ids=[case for case, _ in LINE_CASES])
+def test_line_rules_equal_the_oracle(tmp_path: Path, text: str) -> None:
+    _assert_equal_reads(_raw_gff3(tmp_path, text))
+
+
+def _shared_annotations(records: list[SeqRecord]) -> list[tuple[str, int, int]]:
+    """(key, i, j) for each annotation list that records i < j hold as one object."""
+
+    return [
+        (key, i, j)
+        for i, first in enumerate(records)
+        for j, second in enumerate(records)
+        for key, value in first.annotations.items()
+        if i < j and isinstance(value, list) and second.annotations.get(key) is value
+    ]
+
+
+def test_directive_lists_are_shared_alike(tmp_path: Path) -> None:
+    path = _raw_gff3(tmp_path, _text(
+        "##sequence-region r1 1 100", "##species s", _row("Note=x", seqid="r2", start=".", end="."),
+        _row("ID=a"), _row("ID=b", seqid="r2"), _row("ID=c", seqid="r3")))
+    expected = oracle_gff3_records(path)
+    actual = [record.record for record in read_gff3_text(path, read_gff3_records)]
+    shared = _shared_annotations(expected)
+    assert shared and _shared_annotations(actual) == shared
+
+
+def test_position_beyond_int64_goes_to_rare(tmp_path: Path) -> None:
+    path = _raw_gff3(tmp_path, _text(_row("ID=b", start="10", end="20"), _row("ID=a", end=str(2**64))))
+    (expected,) = oracle_gff3_records(path)
+    (actual,) = read_gff3_text(path, read_gff3_records)
+    # len() and repr() refuse a length beyond int64; the undefined sequence's own length is compared.
+    assert getattr(actual.record.seq._data, "_length") == getattr(expected.seq._data, "_length") == 2**64
+    _assert_tree(expected.features, actual.record.features, _Sharing(), "r1")
+    assert list(actual.table.rare) == [1] and _table_rows(actual.table) == _oracle_rows(expected)[:1]
+    assert str(actual.table.rare[1]) == str(expected.features[1].location)
+
+
+# --- Generated attribute columns ------------------------------------------------------------------------------------
+
+_KEYS = ("ID", "Parent", "Note", "Name", "Dbxref", "Is_circular", "gene_id", "transcript_id", "proteinId", "x y")
+_VALUES = ("a", "b c", "x%3By", "%2C", "%3D", "%25", "%09", '"q,r"', '"s', 't"', "1,2", "1,,2", ",", "", "a=b",
+           "true", '"u; v"')
+_SEPARATORS = (";", "; ", " ; ", " ;", ";;")
+
+
+def _generated_piece(rng: random.Random) -> str:
+    key, value = rng.choice(_KEYS), rng.choice(_VALUES)
+    form = rng.randrange(6)
+    if form == 0:
+        return f"{key}={value}"
+    if form == 1:
+        return f"{key} {value}"
+    if form == 2:
+        return f'{key} "{value}"'
+    if form == 3:
+        return key
+    if form == 4:
+        return f"{key}="
+    return value
+
+
+def _generated_column(rng: random.Random) -> str:
+    pieces = [_generated_piece(rng) for _ in range(rng.randint(1, 4))]
+    column = pieces[0]
+    for piece in pieces[1:]:
+        column += rng.choice(_SEPARATORS) + piece
+    return column + rng.choice(("", "", ";", " ;"))
+
+
+def _generated_columns() -> list[tuple[str, str]]:
+    columns: list[tuple[str, str]] = []
+    for seed in (1, 2, 3):
+        rng = random.Random(seed)
+        columns.extend((f"seed{seed}-{index}", _generated_column(rng)) for index in range(100))
+    return columns
+
+
+GENERATED_COLUMNS = _generated_columns()
+
+
+@pytest.mark.parametrize("column", [column for _, column in GENERATED_COLUMNS],
+                         ids=[case for case, _ in GENERATED_COLUMNS])
+def test_generated_attribute_columns_equal_the_oracle(tmp_path: Path, column: str) -> None:
+    _assert_equal_reads(_raw_gff3(tmp_path, _text(_row(column))))
+
+
+def _is_gff2(column: str) -> bool:
+    """BCBio's choice of branch: the GFF3 split when the first piece starts with ``key=``."""
+
+    column = column[:-1] if column.endswith(";") else column
+    parts = column.split(" ; ")
+    if len(parts) == 1:
+        parts = [part.strip() for part in column.split(";")]
+    return re.match(r"\w+=", parts[0]) is None
+
+
+def test_generated_columns_reach_both_outcomes_and_branches(tmp_path: Path) -> None:
+    refused, branches = [], []
+    for _, column in GENERATED_COLUMNS:
+        refused.append(_outcome(lambda: oracle_gff3_records(_raw_gff3(tmp_path, _text(_row(column)))))[1] is not None)
+        branches.append(_is_gff2(column.rstrip()))  # the line strip removes trailing blanks only
+    assert len(GENERATED_COLUMNS) == 300 and len(set(column for _, column in GENERATED_COLUMNS)) > 250
+    assert {True, False} <= set(refused) and {True, False} <= set(branches)
+    assert any(gff2 and not refusal for gff2, refusal in zip(branches, refused))

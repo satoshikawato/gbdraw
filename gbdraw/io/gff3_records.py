@@ -497,8 +497,8 @@ def _add_parent_child_features(base: _Base, parents: list[_Located], children_li
 
 def _add_seqs(base: _Base, fasta: list[SeqRecord]) -> None:
     for rec in base.values():
-        if rec.length is not None and rec.length != len(rec.record.seq):
-            rec.record.seq = Seq(None, length=rec.length)
+        if rec.length is not None:  # BCBio raised the length in place; the seq setter's len() refuses one beyond int64
+            rec.record = SeqRecord(Seq(None, length=rec.length), rec.record.id, annotations=rec.record.annotations)
     for fasta_record in fasta:
         match_id = _matching_record_id(base, fasta_record.id)
         if match_id:
