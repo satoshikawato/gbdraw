@@ -21,6 +21,8 @@
   wrong pair of sequences. A table on the last sequence has no next sequence and is not drawn, as in the Web app.
 - Fixed: such a Linear Session saved with "Run LOSAT" selected and an uploaded comparison table left on a sequence now
   replays as the Web app draws it: the search runs and the leftover table is not drawn.
+- Fixed: a Linear Session with LOSATP selected and a single sequence now replays from the command line as the Web app
+  draws it, the sequence with no comparison, instead of stopping with an error.
 - Fixed: in the Web app, when a Linear card holds a file of several records with none chosen and Generate gives
   each record its own card, the records keep the card's reverse complement on every record and its crop on the first
   record, whether a loaded Session set them or they were typed in the card. Before, Generate dropped both without a
