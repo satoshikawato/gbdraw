@@ -250,9 +250,15 @@ const fieldText = (field) => (field instanceof HTMLSelectElement
 /** @typedef {{ value: unknown }} HintWidthBinding */
 
 /**
- * The fields of the running Vue flush whose copies are not written yet, with
- * their directive bindings (the binding of a field's latest patch).
- * @type {Map<HTMLInputElement | HTMLSelectElement, HintWidthBinding>}
+ * A field of the running flush that the pass has not read yet: the binding of
+ * its latest patch and the number of its patches (Vue patches a field twice in
+ * a flush when its component is queued again; each patch has its own hook).
+ * @typedef {{ binding: HintWidthBinding, hooks: number }} PendingCopy
+ */
+
+/**
+ * The fields of the running Vue flush that the pass has not read yet.
+ * @type {Map<HTMLInputElement | HTMLSelectElement, PendingCopy>}
  */
 const pendingCopies = new Map();
 
@@ -278,28 +284,36 @@ const readHintCopy = (field, binding) => {
 };
 
 /**
- * The fields whose copies have their classes and room but not yet their text,
- * which each field's own hook writes (null for a field not beside a copy).
- * @type {Map<HTMLInputElement | HTMLSelectElement, HintCopyRead | null>}
+ * A field's read from the pass (null for a field not beside a copy) and the
+ * number of its hooks still to come, each of which writes its text.
+ * @typedef {{ read: HintCopyRead | null, hooks: number }} PendingText
+ */
+
+/**
+ * The fields whose copies have their classes and room, with the hooks of the
+ * flush that are still to write their text.
+ * @type {Map<HTMLInputElement | HTMLSelectElement, PendingText>}
  */
 const pendingTexts = new Map();
 
 /**
  * Write the classes and button rooms of the copies of the flush's fields that
- * are in the page (`pendingCopies`): read them all (`readHintCopy`), measure
- * the rooms they need (`buttonRoomsOf`), then write each copy's room and
- * classes where they differ. A field that is not in the page waits for its own
- * hook, which drops it.
+ * are in the page (`pendingCopies`): read them all with their latest bindings
+ * (`readHintCopy`), measure the rooms they need (`buttonRoomsOf`), then write
+ * each copy's room and classes where they differ, and leave each field's read
+ * with its number of hooks in `pendingTexts`. A field that is not in the page
+ * is left in `pendingCopies` for its own first hook, which drops it.
  * @param {HTMLInputElement | HTMLSelectElement} field the field of the hook that calls it
  */
 const writePendingRooms = (field) => {
   const fields = [...pendingCopies].filter(([pending]) => pending.isConnected);
   pendingCopies.delete(field);
   for (const [pending] of fields) pendingCopies.delete(pending);
-  const reads = fields.map(([pending, binding]) => readHintCopy(pending, binding));
+  const reads = fields.map(([pending, { binding }]) => readHintCopy(pending, binding));
   const rooms = buttonRoomsOf(reads.map((read) => read && read.room));
   reads.forEach((read, index) => {
-    pendingTexts.set(fields[index][0], read);
+    const [pending, { hooks }] = fields[index];
+    pendingTexts.set(pending, { read, hooks });
     if (!read) return;
     const { copy, className } = read;
     const room = `${rooms[index]}px`;
@@ -310,20 +324,24 @@ const writePendingRooms = (field) => {
 
 /**
  * A field's `mounted` or `updated` hook: the first of a flush writes the
- * classes and rooms of every pending field (`writePendingRooms`); each writes
- * its own field's text. The text is the field's own (`fieldText`), read here,
- * after the hooks Vue runs before this one on the field (a `v-model` chooses a
- * select's option in its own), or the directive's value (a string), whichever
- * is the wider in the field's font, so the field holds both whole. It needs no
- * style read: the font was read with the room.
+ * classes and rooms of every pending field (`writePendingRooms`); each hook of
+ * a field the pass read writes its text from its own binding, the last
+ * dropping the field's read. The text is the field's own (`fieldText`), read
+ * here, after the hooks Vue runs before this one on the field (a `v-model`
+ * chooses a select's option in its own), or the directive's value (a string),
+ * whichever is the wider in the field's font, so the field holds both whole. It
+ * needs no style read: the font was read with the room. A field patched twice
+ * in a flush has two hooks, the last writing its last patch's text.
  * @param {HTMLInputElement | HTMLSelectElement} field
  * @param {HintWidthBinding} binding
  */
 const writeHintCopy = (field, binding) => {
   if (pendingCopies.has(field)) writePendingRooms(field);
-  if (!pendingTexts.has(field)) return;
-  const read = pendingTexts.get(field);
-  pendingTexts.delete(field);
+  const pending = pendingTexts.get(field);
+  if (!pending) return;
+  pending.hooks -= 1;
+  if (!pending.hooks) pendingTexts.delete(field);
+  const { read } = pending;
   if (!read) throw new Error('v-hint-width needs its field in a .hint-width-field beside a [data-hint-width] copy.');
   const own = fieldText(field);
   const given = typeof binding.value === 'string' ? binding.value : '';
@@ -333,10 +351,14 @@ const writeHintCopy = (field, binding) => {
 };
 
 /**
+ * A field's `beforeMount` or `beforeUpdate` hook: it keeps the patch's binding
+ * and counts the patch.
  * @param {HTMLInputElement | HTMLSelectElement} field
  * @param {HintWidthBinding} binding
  */
-const collectCopy = (field, binding) => { pendingCopies.set(field, binding); };
+const collectCopy = (field, binding) => {
+  pendingCopies.set(field, { binding, hooks: (pendingCopies.get(field)?.hooks ?? 0) + 1 });
+};
 
 // `v-hint-width` on the input or select of a `.hint-width-field`; its value,
 // when given, is a second text the field holds whole beside its own. Vue calls

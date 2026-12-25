@@ -386,8 +386,11 @@ const expectedCopy = (field, given) => {
 };
 
 /**
- * @typedef {{ field: FakeInput | FakeSelect, given?: unknown, model?: string }} FlushEntry
+ * @typedef {{ field: FakeInput | FakeSelect, given?: unknown, model?: string, kind?: 'mount' | 'update' }} FlushEntry
  * `model`: the option text a `v-model` on the select chooses in its own after-hook.
+ * `kind`: the patch's hooks where they are not the flush's. A field may stand in two entries:
+ * Vue patches it twice in one flush (a component queued again by a later job), each patch
+ * with its own binding, and runs its hooks in the order of the patches.
  */
 
 /**
@@ -398,10 +401,11 @@ const expectedCopy = (field, given) => {
  */
 const flush = (entries, kind) => {
   const bindings = entries.map(({ given }) => ({ value: given }));
-  entries.forEach(({ field }, index) => hintWidth[kind === 'mount' ? 'beforeMount' : 'beforeUpdate']?.(field, bindings[index]));
+  const kinds = entries.map((entry) => entry.kind ?? kind);
+  entries.forEach(({ field }, index) => hintWidth[kinds[index] === 'mount' ? 'beforeMount' : 'beforeUpdate']?.(field, bindings[index]));
   entries.forEach(({ field, model }, index) => {
     if (model !== undefined && field instanceof FakeSelect) field.selectedOptions = [{ textContent: model }];
-    hintWidth[kind === 'mount' ? 'mounted' : 'updated'](field, bindings[index]);
+    hintWidth[kinds[index] === 'mount' ? 'mounted' : 'updated'](field, bindings[index]);
   });
 };
 
@@ -461,6 +465,67 @@ test("a select's copy takes the option its v-model chooses after the flush's fir
   entries[1].model = 'Auto';
   flush(entries, 'update');
   entries.forEach(({ field, given }, index) => assert.deepEqual(copies[index](), expectedCopy(field, given), `update ${index}`));
+});
+
+const LONG_GIVEN = '45 px (auto; varies by record)';
+
+test('a select patched twice in one flush ends with the option its last v-model hook chooses', () => {
+  const select = new FakeSelect();
+  select.selectedOptions = [{ textContent: 'Auto' }];
+  const copy = pageCopy(select, 'ff-twice-select form-input');
+  flush([{ field: select }], 'mount');
+  flush([{ field: select, model: 'Short' }, { field: select, model: 'Automatic (per label)' }], 'update');
+  assert.deepEqual(copy(), expectedCopy(select, undefined));
+  assert.equal(copy().hint, 'Automatic (per label)');
+});
+
+test('a field patched twice in one flush ends with its last given text', () => {
+  for (const type of ['text', 'number']) {
+    for (const [first, last] of [['', LONG_GIVEN], [LONG_GIVEN, '']]) {
+      const field = inputField(type);
+      const copy = pageCopy(field, `ff-twice-${type} form-input`);
+      // `beforeMount`, `beforeUpdate`, `mounted`, `updated`.
+      flush([{ field, given: first }, { field, given: last, kind: 'update' }], 'mount');
+      assert.deepEqual(copy(), expectedCopy(field, last), `${type}: '${first}' then '${last}'`);
+    }
+  }
+});
+
+test('after a flush that patches a field twice nothing holds it', () => {
+  const field = inputField('number');
+  const copy = pageCopy(field, 'ff-twice-held form-input');
+  flush([{ field, given: '' }, { field, given: LONG_GIVEN, kind: 'update' }], 'mount');
+  const written = copy();
+  assert.deepEqual(written, expectedCopy(field, LONG_GIVEN));
+  // A hook with no before-hook of its own writes nothing.
+  field.placeholder = 'Standard width, changed later';
+  hintWidth.updated(field, { value: '' });
+  assert.deepEqual(copy(), written);
+  flush([{ field, given: '' }], 'update');
+  assert.deepEqual(copy(), expectedCopy(field, ''));
+});
+
+test('a field out of the page when the pass runs, patched twice, is written by neither hook and not held', () => {
+  const gone = inputField('number');
+  const stays = inputField('search');
+  const goneCopy = pageCopy(gone, 'ff-twice-gone-0 form-input');
+  const staysCopy = pageCopy(stays, 'ff-twice-gone-1 form-input');
+  hintWidth.beforeUpdate?.(gone, { value: '' });
+  hintWidth.beforeUpdate?.(gone, { value: LONG_GIVEN });
+  hintWidth.beforeUpdate?.(stays, { value: undefined });
+  Object.defineProperty(gone, 'isConnected', { configurable: true, get: () => false });
+  // The gone field's first hook runs the flush's pass.
+  hintWidth.updated(gone, { value: '' });
+  hintWidth.updated(gone, { value: LONG_GIVEN });
+  hintWidth.updated(stays, { value: undefined });
+  assert.deepEqual(staysCopy(), expectedCopy(stays, undefined));
+  const untouched = { className: '', hint: '', buttonRoom: undefined };
+  assert.deepEqual(goneCopy(), untouched);
+  // Back in the page, a hook alone and another field's flush write nothing to it.
+  delete gone.isConnected;
+  hintWidth.updated(gone, { value: LONG_GIVEN });
+  flush([{ field: stays }], 'update');
+  assert.deepEqual(goneCopy(), untouched);
 });
 
 test("every copy of a flush ends as the base's per-field write gives it, whatever changed", () => {
