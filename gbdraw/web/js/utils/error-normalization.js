@@ -391,6 +391,10 @@ const OPERATION_DEFINITIONS = Object.freeze({
     CLEANUP_FAILED: ['Temporary resource cleanup failed, so the Session was not saved. Retry; if it fails again, reload the page.', ['retry', 'reload']],
     UNKNOWN: ['The Session was not saved, and the failure gave no recognized diagnostic information. Retry; if it fails again, reload the page.', ['retry', 'reload']]
   })),
+  // A Load that refuses a saved Result: Retry reads the same file and fails the same way (OV-4755).
+  'session-load': Object.freeze(/** @type {Readonly<Record<string, readonly [string, readonly string[], string?]>>} */ ({
+    RESULT_INVALID: ['The Session was not loaded: a Result saved in it could not be read. Choose another Session file, or Generate the diagram again from its input files.', ['select-input']]
+  })),
   readFeatureSequences: Object.freeze(/** @type {Readonly<Record<string, readonly [string, readonly string[], string?]>>} */ ({
     FEATURE_IDENTITY: ['The request of the shown Result does not draw this feature, so its sequence cannot be read. Generate again; if it continues, save a Session for investigation.', ['retry', 'save-session']]
   }))
@@ -1081,7 +1085,9 @@ const nativeValidation = (message) => {
   ])) if (template.test(message)) return { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'schema', reason } };
   if (/^Invalid managed flag for (?:circular|linear)\.[a-z_]+\.$/.test(message)) return { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'config', reason: 'FIELDS' } };
   if (/^Missing canonical resource:/.test(message)) return { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'schema', reason: 'FIELDS' } };
-  if (/^The SVG composition metadata is not valid JSON:/.test(message)) return { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'schema', reason: 'JSON_FORMAT' } };
+  // A diagram whose composition metadata is not JSON (app/legend-layout/composition-actions.js) is a Result that cannot
+  // be read, never a Session file that is not JSON (OV-4755).
+  if (/^The SVG composition metadata is not valid JSON:/.test(message)) return { code: 'RESULT_INVALID', stage: 'result-admission' };
   // has() holds here, and every stored entry is a NativeValidation.
   if (NATIVE_VALIDATIONS.has(message)) return /** @type {NativeValidation} */ (NATIVE_VALIDATIONS.get(message));
   if (/^Invalid region (?:spec|coordinates) for LOSAT FASTA extraction: [\s\S]*$/.test(message)) {

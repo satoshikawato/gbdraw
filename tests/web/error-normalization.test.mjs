@@ -1152,3 +1152,17 @@ test('a numeric series refusal names the series setting, Log Scale and BED rows'
   assert.match(bed, /A BED row is a reference, a 0-based start of 0 or more and an end greater than its start/);
   assert.doesNotMatch(bed, /bedGraph|samtools/);
 });
+
+// OV-4755: a diagram whose composition metadata is not JSON (app/legend-layout/composition-actions.js) is a Result
+// that cannot be read, never a Session file that is not JSON: Load names the saved Result, and an operation in the
+// page keeps the sentence of a Result it cannot accept.
+test('OV-4755: malformed composition metadata is a Result error, not a Session file error', () => {
+  const thrown = new Error('The SVG composition metadata is not valid JSON: Unexpected token } in JSON at position 3');
+  const load = normalizeUserFacingError(thrown, { operation: 'session-load' });
+  assert.deepEqual([load.code, load.stage, load.context], ['RESULT_INVALID', 'result-admission', {}]);
+  assert.equal(load.summary, 'The Session was not loaded: a Result saved in it could not be read. Choose another Session file, or Generate the diagram again from its input files.');
+  assert.deepEqual(load.actions, ['select-input']);
+  assert.doesNotMatch(load.summary, /not a gbdraw Session|valid JSON/);
+  const live = normalizeUserFacingError(thrown, { operation: 'generate' });
+  assert.deepEqual([live.code, live.summary], ['RESULT_INVALID', 'The generated result could not be accepted. Retry the operation.']);
+});
