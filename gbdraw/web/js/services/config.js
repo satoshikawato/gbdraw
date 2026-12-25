@@ -3402,13 +3402,13 @@ export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sou
     : { editorState: data.editorState, features: data.features };
   const edits = normalizeEditorStateData(isPlainObject(slice?.editorState) ? slice.editorState : {});
   const kept = normalizeEditorStateData(isPlainObject(setEditorState) ? /** @type {Record<string, any>} */ (setEditorState) : {});
-  const legendEntries = [...edits.legend.entries, ...edits.legend.dormantEntries];
+  const savedEntries = [...edits.legend.entries, ...edits.legend.dormantEntries];
   // A rule row's name moves to its rule's caption, read once here with the saved Results (D-106).
-  const folded = ruleRowNamesFolded({ rules: savedSpecificRules(rules, typeColors), legendEntries, originalLegendOrder: kept.legend.originalOrder }, drawn);
+  const folded = ruleRowNamesFolded({ rules: savedSpecificRules(rules, typeColors), legendEntries: savedEntries, originalLegendOrder: kept.legend.originalOrder }, drawn);
   return {
     featureColorOverrides: savedFeatureColorEdits(cloneJsonObject(slice?.features?.featureColorOverrides), { rules, typeColors }),
     featureStrokeOverrides: edits.featureStrokes.overrides,
-    legendEntries: entriesOfFoldedRuleRows(legendEntries, folded.keys),
+    legendEntries: entriesOfFoldedRuleRows(savedEntries, folded.keys),
     legendColorOverrides: edits.legend.colorOverrides,
     legendStrokeOverrides: edits.legend.strokeOverrides,
     originalLegendColors: kept.legend.originalColors,

@@ -50,11 +50,12 @@ import {
   legendEntryKey,
   replaceAddedLegendCaptions,
   replaceFeatureFills,
+  replaceLegendRowEdits,
   retireRuleRowRecords,
   setFeatureFill,
-  setLegendColor,
-  setLegendStroke
+  setLegendColor
 } from '../../services/drawing/paint.js';
+/** @import { LegendRowEdits } from '../../services/drawing/paint.js' */
 /** @import { PatternDraft } from './pattern-drafts.js' */
 /** @import { SpecificRulePreset } from '../../state.js' */
 /** @import { ColorFeature, LegendPlacement } from './color-actions.js' */
@@ -458,21 +459,19 @@ const writtenRuleRows = (candidateRules, rules, sourceRows, fills, intents) => {
 // (D-35), copied from the row's key by the one record mover (`rekeyLegendRecords`, copy form), so one name in one
 // swatch draws one row. They replace a written row's own records, also those a row taken whole moved onto it, and a
 // joined row with none leaves none: the records are read before the Legend owner moves the re-keyed rows' records
-// (the joined row's among them), and the returned write runs after it. A rule added in the Color rules table copies
-// nothing.
+// (the joined row's among them), and the rule commit writes them after it (`replaceLegendRowEdits`). A rule added in
+// the Color rules table (no `joined`) copies nothing.
 /**
  * @param {DrawingState} drawing
- * @param {PythonLegendKey} joined
- * @param {readonly PythonLegendKey[]} written
- * @returns {() => void}
+ * @param {PythonLegendKey | undefined} joined
+ * @param {readonly { key: PythonLegendKey }[]} written
+ * @returns {LegendRowEdits}
  */
-const joinedRowRecordsWrite = (drawing, joined, written) => {
-  const copied = written.reduce((records, key) => rekeyLegendRecords(records, new Map([[joined, key]]), { copy: true }),
+const joinedRowRecords = (drawing, joined, written) => {
+  const keys = joined ? written.map((row) => row.key) : [];
+  const copied = keys.reduce((records, key) => rekeyLegendRecords(records, new Map([[/** @type {PythonLegendKey} */ (joined), key]]), { copy: true }),
     { colorOverrides: { ...drawing.legendColorOverrides }, strokeOverrides: { ...drawing.legendStrokeOverrides } });
-  return () => written.forEach((key) => {
-    setLegendColor(drawing.slices.paint, key, copied.colorOverrides[key] ?? null);
-    setLegendStroke(drawing.slices.paint, key, copied.strokeOverrides[key] ?? null);
-  });
+  return { keys, ...copied };
 };
 
 // The places a rule commit gives the rows it adds (OV-2194, OV-2247, OV-2248,
@@ -784,7 +783,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    * call); `isCurrent` is read from the write's turn on. `joinsOpenStep`: the
    * write is part of its caller's open History step and keeps that step's name.
    * `joinedRow`: the key of the Legend row a join the user chose joins (D-105, D-110); each row the write writes
-   * takes that row's Legend-only records (`joinedRowRecordsWrite`).
+   * takes that row's Legend-only records (`joinedRowRecords`).
    * @typedef {{ drawing?: DrawingState, isCurrent?: () => boolean, afterCommit?: (intents: RuleLegendIntent[]) => void, previousLegendIntents?: Parameters<typeof candidateLegendIntents>[2], legendPlacement?: LegendPlacement | null, joinsOpenStep?: boolean, joinedRow?: PythonLegendKey }} CommitSpecificRulesOptions
    */
   /**
@@ -971,11 +970,11 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       refreshFeatureOverrides(drawing, extractedFeatures.value);
       supersededLegendColors(drawing, intents, movedRuleRows).forEach((key) => setLegendColor(drawing.slices.paint, key, null));
       retireRuleRowRecords(drawing.slices.paint, retired);
-      const writeJoinedRecords = joinedRow ? joinedRowRecordsWrite(drawing, joinedRow, written.map((row) => row.key)) : null;
+      const joinedRecords = joinedRowRecords(drawing, joinedRow, written);
       afterCommit(intents);
       applied = true;
       const legendRows = legend.apply();
-      writeJoinedRecords?.();
+      replaceLegendRowEdits(drawing.slices.paint, joinedRecords);
       // The step shows its fills and Legend rows once its rules, feature
       // fills, Legend colors, and rows are written: every feature and row fill
       // is an operation of the one compile (OV-146).

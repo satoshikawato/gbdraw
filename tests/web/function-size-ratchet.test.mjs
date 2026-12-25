@@ -81,7 +81,7 @@ const FUNCTION_STATEMENTS = {
   'app/feature-editor/color-actions.js::createFeatureColorActions': 875,
   'app/feature-editor/label-actions.js::createFeatureLabelActions': 614,
   'app/feature-editor/placement-actions.js::createFeaturePlacementActions': 100,
-  'app/feature-editor/rule-actions.js::createFeatureRuleActions': 622,
+  'app/feature-editor/rule-actions.js::createFeatureRuleActions': 621,
   'app/feature-editor/svg-actions.js::createFeatureSvgActions': 1150,
   'app/feature-editor/svg-actions.js::createFeatureSvgActions.attachSvgFeatureHandlers': 771,
   'app/feature-editor/svg-actions.js::createFeatureSvgActions.attachSvgFeatureHandlers.showAlignmentOverlay': 145,
