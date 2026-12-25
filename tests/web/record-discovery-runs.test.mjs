@@ -187,12 +187,12 @@ test('A splitting Generate that commits no Result gives the cards back as it fou
   assert.deepEqual(uids(moved).map(([uid]) => uid), ['whole', 'split-moved', 'second']);
   // A Generate that stopped at the missing-tables dialog kept its split. A later splitting Generate that commits
   // nothing takes back to the cards it found, not to the cards before the first: a card added since stays.
-  const asked = drawing('asked', IMPORTED_COMPARISON_ACTIONS.CLEAR);
+  const asked = drawing('asked', IMPORTED_COMPARISON_ACTIONS.REPLACE);
   await prepareLinearGenerate(asked);
   asked.importedComparisonIntent = intent(IMPORTED_COMPARISON_ACTIONS.INHERIT);
   assert.equal(await prepareLinearGenerate(asked), null);
   replaceLinearSeqs(asked.slices.inputs, [...asked.linearSeqs, { uid: 'whole-added', region_record_id: '' }]);
-  asked.importedComparisonIntent = intent(IMPORTED_COMPARISON_ACTIONS.CLEAR);
+  asked.importedComparisonIntent = intent(IMPORTED_COMPARISON_ACTIONS.REPLACE);
   const later = await prepareLinearGenerate(asked);
   assert.deepEqual(uids(asked).map(([uid]) => uid), ['whole', 'split-asked', 'second', 'whole-added', 'split-whole-added']);
   later.takeBack();
