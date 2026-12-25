@@ -640,24 +640,40 @@ def test_the_facts_name_the_numbered_keys_of_depth_tracks_that_share_a_label(
         assert {"Signal (+)", "Signal (-)", "Signal (+) (2)", "Signal (-) (2)"} <= sets[2]
 
 
-@pytest.mark.parametrize("mode", MODES)
+@FACT_LAYOUTS
 def test_without_a_legend_a_series_without_a_negative_colour_is_not_read_for_the_legend(
-    mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    mode: str, layout: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Legend position none reads no record's series for the Legend, with or without a negative colour: the row
-    facts name both forms of a GC content track without asking its part below."""
+    """Legend position none reads no record's series for the Legend, with or without a negative colour, on every
+    path: the row facts name both forms of a GC content or Depth track without asking its part below."""
 
+    import gbdraw.api.diagram as api_diagram
+    import gbdraw.diagrams.circular.assemble as circular_assemble
+    import gbdraw.diagrams.linear.assemble as linear_assemble
     import gbdraw.render.numeric_series as numeric_series
 
     read: list[object] = []
     frame_sides = numeric_series._frame_sides
+    drawing_below = numeric_series.depth_tracks_drawing_below
 
     def counted(*args: object, **kwargs: object) -> tuple[bool, bool]:
         read.append(args[0])
         return frame_sides(*args, **kwargs)  # type: ignore[arg-type]
 
+    def counted_depth(record_depth_tracks):  # type: ignore[no-untyped-def]
+        tracks = [list(row) for row in record_depth_tracks]
+        read.extend(track for row in tracks for track in row)
+        return drawing_below(tracks)
+
     monkeypatch.setattr(numeric_series, "_frame_sides", counted)
-    _render(mode, [_record("rec")], tmp_path / "plain", legend="none")
+    for module in (api_diagram, circular_assemble, linear_assemble):
+        monkeypatch.setattr(module, "depth_tracks_drawing_below", counted_depth)
+    records = _fact_records(layout)
+    _render(mode, records, tmp_path / "plain", layout=layout, legend="none")
     assert read == []
-    _render(mode, [_record("rec")], tmp_path / "negative", legend="none", **{"objects.gc_content.negative_color": NEGATIVE})
+    negative = {"objects.gc_content.negative_color": NEGATIVE}
+    _render(mode, records, tmp_path / "negative", layout=layout, legend="none", **negative)  # type: ignore[arg-type]
+    assert read == []
+    depth = (_depth_track(tmp_path / "depth", SIGNED, label=True),)
+    _render(mode, records, tmp_path / "depth", layout=layout, legend="none", depth_tracks=depth)
     assert read == []

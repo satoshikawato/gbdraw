@@ -901,7 +901,7 @@ def _generated_legend_rows(
         if key is not None:
             rows[key] = _solid_legend_entry(feature_type_color(type_colors, feature_type), *block_stroke)
     if show_depth and depth is not None:
-        rows.update(series_legend_rows("Depth", depth.paint))
+        rows.update(series_legend_rows(depth.row_name(1), depth.paint))
     for show, source in ((show_gc, gc), (show_skew, skew)):
         if show:
             rows.update(series_legend_rows(source.name, source.paint))

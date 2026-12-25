@@ -593,7 +593,7 @@ def _add_depth_track_series_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--depth_track_negative_color',
         metavar='COLOR',
-        help=f'Color of each depth track below its baseline. Default: the track color. A track that draws below its baseline gets two Legend rows, <name> (+) and <name> (-). {each}',
+        help=f'Color of each depth track below its baseline. Default: the track color. When the negative color differs from the track color and the track draws below its baseline, the Legend shows two rows, <name> (+) and <name> (-). {each}',
         type=str,
         nargs='+')
     parser.add_argument(
@@ -1020,7 +1020,7 @@ def _add_gc_series_style_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--gc_content_negative_color',
         metavar='COLOR',
-        help='Color of the GC content track below its baseline. Default: the track color. When the track draws below its baseline, the Legend shows two rows, <name> (+) and <name> (-).',
+        help='Color of the GC content track below its baseline. Default: the track color. When the negative color differs from the track color and the track draws below its baseline, the Legend shows two rows, <name> (+) and <name> (-).',
         type=argparse_user_color)
     parser.add_argument(
         '--gc_content_baseline',

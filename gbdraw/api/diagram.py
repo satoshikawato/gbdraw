@@ -275,7 +275,12 @@ from gbdraw.layout.record_units import circle_units, record_units
 from gbdraw.layout.similarity_alignment import SimilarityAlignmentPlan
 from gbdraw.layout.spatial import Aabb
 from gbdraw.legend.row_facts import LegendRowFacts, attach_legend_row_facts
-from gbdraw.legend.sources import LegendSources, drawn_dinucleotide_series, series_track_names
+from gbdraw.legend.sources import (
+    DinucleotideSeriesSides,
+    LegendSources,
+    drawn_dinucleotide_series,
+    series_track_names,
+)
 from gbdraw.legend.table import (
     DrawnLegendName,
     LegendTable,
@@ -4006,23 +4011,30 @@ def _circular_grid_legend(grid: _CircularGrid) -> _CircularGridLegend:
     )
     gc_frames = _circular_grid_gc_frames(grid)
     legend_slots = circular_legend_slot_sources(tracks.slots, tracks.axis_index)
+    # The series are read only for a table that is built: the drawn Legend's, or with none the one that names the
+    # similarity rings (``_canvas_legend_table_and_ring_names``).
+    builds_table = legend_canvas_config.legend_position != "none" or bool(grid.conservation.legend)
     legend_sources = LegendSources.of(
         feature_config,
         gc_config,
         skew_config,
         feature_density_legend(grid.feature_density[0] if grid.feature_density else None, profile),
-        series=dinucleotide_series_sides(
-            legend_slots,
-            # Each record of a Multi-Record Canvas draws about its own windows.
-            [RecordSeriesFrames(frames, None) for _gc_df, frames in gc_frames],
-            show_gc=profile.show_gc,
-            show_skew=profile.show_skew,
-            gc_config=gc_config,
-            skew_config=skew_config,
-            legend_position=legend_canvas_config.legend_position,
+        series=(
+            dinucleotide_series_sides(
+                legend_slots,
+                # Each record of a Multi-Record Canvas draws about its own windows.
+                [RecordSeriesFrames(frames, None) for _gc_df, frames in gc_frames],
+                show_gc=profile.show_gc,
+                show_skew=profile.show_skew,
+                gc_config=gc_config,
+                skew_config=skew_config,
+                legend_position=legend_canvas_config.legend_position,
+            )
+            if builds_table
+            else DinucleotideSeriesSides()
         ),
         # Each record draws its own depth tracks.
-        depth_below=depth_tracks_drawing_below(grid.depth_data or ()),
+        depth_below=depth_tracks_drawing_below(grid.depth_data or ()) if builds_table else frozenset(),
         series_names=series_track_names(
             legend_slots, gc_config, representative_depth_tracks(grid.depth_data), show_gc=profile.show_gc
         ),

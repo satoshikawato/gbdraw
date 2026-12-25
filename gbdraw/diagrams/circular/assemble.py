@@ -2726,7 +2726,10 @@ def _sync_legend_table_for_circular_slots(
         return out
 
     default_nt = str(gc.dinucleotide).upper()
-    removable = {"Depth", *(name for source in (gc, skew) for name in series_row_names(source.row_name(default_nt)))}
+    removable = {
+        DepthLegendSource.lone_row_name(),
+        *(name for source in (gc, skew) for name in series_row_names(source.row_name(default_nt))),
+    }
     for key in removable:
         out.discard_default_track(key)
 
@@ -4933,7 +4936,7 @@ def circular_legend_table(
         show_gc=profile.show_gc,
         show_skew=profile.show_skew,
         show_depth=profile.show_depth,
-        depth=DepthLegendSource.lone(depth_config, below=sources.depth_below) if depth_config is not None else None,
+        depth=DepthLegendSource.lone(depth_config) if depth_config is not None else None,
         has_depth_frame=depth_df is not None,
         depth_tracks=depth_legend_sources(depth_tracks, below=sources.depth_below) if depth_tracks is not None else None,
         depth_track_count_value=depth_track_count_value,

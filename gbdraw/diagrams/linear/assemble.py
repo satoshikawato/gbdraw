@@ -3439,11 +3439,7 @@ def _linear_legend_table(
                 or comparison_inputs.pairwise_identity_legend
                 or PairwiseIdentityLegend()
             ),
-            depth=(
-                DepthLegendSource.lone(depth_config, below=legend_sources.depth_below)
-                if singleton_depth and depth_config is not None
-                else None
-            ),
+            depth=DepthLegendSource.lone(depth_config) if singleton_depth and depth_config is not None else None,
             show_gc=profile.show_gc,
             show_skew=profile.show_skew,
             slots=slots,
