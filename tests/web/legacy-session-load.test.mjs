@@ -281,6 +281,20 @@ test('a settings-only Session 42 still loads settings only: its empty File cards
     cards.map((card) => card.uid));
 });
 
+test('a settings-only Session 42 installs its placed Circular track stack as stored: unset slot sides stay unset (OV-4775)', async () => {
+  // A settings-only Load resolves no track placements (R11), and the file's version decides it, not that of Python's
+  // Session 51 of it: a placed stack (track slots on) with unset sides keeps them unset, where a resolved one is placed
+  // about its features row.
+  const session = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/settings-only.v42.json.gz', import.meta.url))));
+  const adv = { ...session.config.adv, circular_track_slots_enabled: true };
+  assert.deepEqual(adv.circular_track_slots.map((slot) => slot.side), [null, null, null, null]);
+  const loaded = await load({ ...session, config: { ...session.config, adv } });
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  const circular = state.drawingList().find((drawing) => drawing.mode === 'circular');
+  assert.equal(circular.adv.circular_track_slots_enabled, true);
+  assert.deepEqual(circular.adv.circular_track_slots, adv.circular_track_slots);
+});
+
 test('a request-less Session 30 shows its alignment target and saves a file Python reads (OV-2006, OV-2047)', async () => {
   // The stored figure is left out: a figure without a catalog is not saved
   // before a Generate (D-25).
