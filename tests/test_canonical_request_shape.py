@@ -287,10 +287,14 @@ _NAMES_TYPED_STRING: tuple[str, ...] = (
 # position: Python checks that a resource, a record or a slot the value names
 # exists, which the description cannot say (a reader of a stored request
 # checks it against the file). The value domains Python checks, colours
-# included, are bounds of the description.
+# included, are bounds of the description. A Circular Axis index is checked
+# against the rows: each row states the placement of its place by the index
+# (a features row its side and lane, as the Web writes them), so another index
+# places a row against its stated lane.
 _VALUE_CHECKED: dict[str, tuple[str, ...]] = {
     "CanonicalAlignmentAnchorIdentity.recordKey": ("another string",),
     "CanonicalAlignmentRecordDecision.recordKey": ("another string",),
+    "CanonicalCircularTrackOptions.circularTrackAxisIndex": ("another integer",),
     "CanonicalCollinearityResultComparison.resourceId": ("another string",),
     "CanonicalFileRef.resourceId": ("another string",),
     "CanonicalFastaRecordSource.fastaResourceId": ("another string",),
@@ -449,6 +453,12 @@ _SLOT_SPELLINGS: dict[str, tuple[Any, Any, tuple[tuple[str, tuple[str, str], tup
         ("gc_content", ("GC_CONTENT", "dinucleotide_content"), ("BELOW", "below")),
     )),
 }
+# The params the writer adds to a slot: a Circular features row that states
+# its side states its lane too, as the Web writes it (the figure is the same).
+_SLOT_PARAMS_WRITTEN: dict[str, dict[str, dict[str, str]]] = {
+    "circular": {"features": {"lane_direction": "outside"}},
+    "linear": {},
+}
 
 
 @pytest.mark.parametrize("mode", ["circular", "linear"])
@@ -460,7 +470,12 @@ def test_the_encoder_writes_the_name_of_a_slot_renderer_and_side(mode: str, tmp_
     def tracks(index: int) -> Any:
         return tracks_type(**{
             f"{mode}_track_slots": tuple(
-                slot_type(id=slot_id, renderer=renderer[index], side=side[index])
+                slot_type(
+                    id=slot_id,
+                    renderer=renderer[index],
+                    side=side[index],
+                    params=_SLOT_PARAMS_WRITTEN[mode].get(slot_id, {}) if index else {},
+                )
                 for slot_id, renderer, side in spellings
             ),
             f"{mode}_track_axis_index": 1,
