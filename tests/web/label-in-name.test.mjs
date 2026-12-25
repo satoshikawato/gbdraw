@@ -39,7 +39,7 @@
 // without a word ('<' and '>' of the match buttons). A name built in a module, for an element
 // whose shown text the template binds (the settings rail), is checked by that module's own
 // test, and a summary that shows a module's text (the Linear File card's Depth tracks summary)
-// by the second test below. The rule has no exception list.
+// by the last test of this file. The rule has no exception list.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -427,6 +427,8 @@ test('every element named with aria-label, :aria-label or aria-labelledby keeps 
 //   only one of the page with its id, none of which is shown apart from it and one of which shows a static text.
 // In a row that a v-for repeats, an id is one element's only when it is an `:id` whose expression reads a variable of
 // one of its loops: a static id, or a constant `:id`, is every row's, and a browser links every row to the first row.
+// An `:id` that reads a loop variable but has one value in several rows (`${idx}` in Record Layout, which the windows
+// of one record share) is not seen.
 // A label shows text when it shows a static caption, read as the first test reads one (one text per branch of a v-if
 // chain; an element under a lone v-if or a v-show left out), or a value ({{ ... }}) or a component whose template shows
 // one, outside every element shown under a v-if, v-else-if, v-else or v-show (the window badge of a Record Layout row).
@@ -435,8 +437,9 @@ test('every element named with aria-label, :aria-label or aria-labelledby keeps 
 // component is read through the `template` of its js/components.js export, found by Vue's rule from tag to name, which
 // may be an x-template of index.html or a string. A component exported by another module (file-card,
 // circular-measure-input, depth-track-index-input) or built by a render function (i18n-text) is not found: it counts as
-// labelable (the safe side of the first rule) and shows only what index.html writes inside it, which for these is
-// nothing (a label whose only caption is an <i18n-text> is refused; none exists).
+// labelable (the safe side of the first rule) and shows only what index.html writes inside it (a file-card's content,
+// an <i18n-text>'s slots), not the text its attributes give: a label whose only caption is an <i18n-text> without a
+// slot is refused; none exists.
 // An area is found by identity: the `data-setting` value of the control's nearest element that carries one, and, for a
 // card that serves both modes, the mode of the nearest element shown under `mode === 'circular'` or `mode === 'linear'`
 // (mode null: every control of that setting). Only controls that index.html writes in the area are checked: a
@@ -489,7 +492,7 @@ const isLabelable = (node) => {
   const template = templateOf(node);
   return template === undefined || descendants(template).some(isLabelable);
 };
-/** Whether an element shows text: a static caption, or a value or a component's text outside a lone condition. @param {HtmlNode} node @returns {boolean} */
+/** Whether an element shows text: a static caption, or a value or a component's text outside every condition. @param {HtmlNode} node @returns {boolean} */
 const showsText = (node) => {
   const template = templateOf(node);
   if (template) return showsText(template);
@@ -497,10 +500,10 @@ const showsText = (node) => {
     ? /\{\{[\s\S]*?\}\}/.test(child.text)
     : !NOT_CAPTION.has(child.tag) && !conditional(child) && showsText(child)));
 };
-/** Whether an element is shown apart from a control: it, or an element around it that does not hold the control, has a v-if or a v-show. @param {HtmlNode} node @param {HtmlNode} control */
+/** Whether an element is shown apart from a control: it, or an element around it, that is neither the control nor holds it has a v-if or a v-show. @param {HtmlNode} node @param {HtmlNode} control */
 const shownApart = (node, control) => {
   const around = new Set();
-  for (let outer = control.parent; outer; outer = outer.parent) around.add(outer);
+  for (let outer = control; outer; outer = outer.parent) around.add(outer);
   for (let inner = node; inner && !around.has(inner); inner = inner.parent) if (conditional(inner)) return true;
   return false;
 };
