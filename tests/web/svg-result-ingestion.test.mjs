@@ -1777,18 +1777,19 @@ test('current-session and legacy-import remain explicit, incompatible boundaries
 });
 
 // OV-4564 (review): both Load admissions take the display's checks as a required option, so a caller cannot leave
-// them out by omission; null says it has none.
+// them out by omission; null says it has none. Every reader compares the option with null, so an omitted one fails at
+// its first read (a TypeError) and admits nothing: a reader that tested it for falsiness would skip the checks here.
 test('a saved Result admission without the display checks throws', () => {
   const results = [{ name: 'diagram.svg', content: '<svg><path id="f0001"/></svg>' }];
   const currentSource = createCurrentSessionResultSource(results, admitFeatureCatalog(catalog(), results, { mode: 'linear' }));
   const plain = { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser };
   assert.throws(
     () => admitCurrentSessionResults(currentSource, { ...plain, mutationPlan: createEmptySvgMutationPlan(1) }),
-    /Saved SVG Result admission requires the display checks \(null: none\)/
+    { name: 'TypeError', message: /bindsComposition/ }
   );
   assert.throws(
     () => admitLegacyImportedResults(createLegacyImportResultSource([{ name: 'legacy.svg', content: '<svg></svg>' }]), plain),
-    /Legacy SVG Result admission requires the display checks \(null: none\)/
+    { name: 'TypeError', message: /bindsComposition/ }
   );
 });
 
@@ -1796,15 +1797,16 @@ test('a display check port whose bindsComposition is neither a function nor null
   const results = [{ name: 'diagram.svg', content: '<svg><path id="f0001"/></svg>' }];
   const currentSource = createCurrentSessionResultSource(results, admitFeatureCatalog(catalog(), results, { mode: 'linear' }));
   const plain = { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser };
-  const port = { bindsComposition: true };
-  assert.throws(
-    () => admitCurrentSessionResults(currentSource, { ...plain, mutationPlan: createEmptySvgMutationPlan(1), displayChecks: port }),
-    { name: 'TypeError', message: /bindsComposition as a function or null/ }
-  );
-  assert.throws(
-    () => admitLegacyImportedResults(createLegacyImportResultSource([{ name: 'legacy.svg', content: '<svg></svg>' }]), { ...plain, displayChecks: port }),
-    { name: 'TypeError', message: /bindsComposition as a function or null/ }
-  );
+  for (const port of [{ bindsComposition: true }, {}]) {
+    assert.throws(
+      () => admitCurrentSessionResults(currentSource, { ...plain, mutationPlan: createEmptySvgMutationPlan(1), displayChecks: port }),
+      { name: 'TypeError', message: /bindsComposition/ }
+    );
+    assert.throws(
+      () => admitLegacyImportedResults(createLegacyImportResultSource([{ name: 'legacy.svg', content: '<svg></svg>' }]), { ...plain, displayChecks: port }),
+      { name: 'TypeError', message: /bindsComposition/ }
+    );
+  }
 });
 
 // The display mounts the root the plan's transforms leave, so its checks read that root, not the saved text.
