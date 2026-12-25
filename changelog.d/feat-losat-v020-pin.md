@@ -22,6 +22,9 @@
   record of a card that draws a file of several records, with none chosen, its own card, as Generate does for a
   comparison set in the controls, so a crop set on that card goes to its first record. Before, Generate refused the
   crop and asked to choose a record.
+- Fixed: in the Web app, a Generate that is cancelled or fails no longer leaves a Linear card that draws all of a
+  file's records split into one card per record; the card is whole again, as it was before Generate. A Generate that
+  stops to ask for missing BLAST tables keeps the record cards, so a table chosen there stays with its pair.
 - Changed: the precomputed TLOSATX tables of the metazoan mitochondrial examples (zebrafish, fruit fly and nematode
   against human mtDNA) are now what LOSAT v0.2.0 writes, and the figures drawn from them in the Circular
   comparison-ring tutorial and the conservation-ring guides show slightly different rings: the filters still keep

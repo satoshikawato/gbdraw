@@ -110,19 +110,21 @@ test('Generate splits the automatic cards unless it keeps the saved comparison o
 // OV-4766: the split is written before Generate decides to run, so a Generate that commits no Result (Cancel, a
 // refused comparison, a LOSAT or Python error, a busy or blocked alignment) takes it back: the drawing's cards are
 // installed as Generate found them (same uids, same order), and a later Inherit meets the cards its saved comparison
-// names. A committed Generate keeps the split; the missing-tables dialog holds it until its Cancel.
+// names. A committed Generate keeps the split, and so does one that stops to ask for missing BLAST tables (its runner
+// calls no take-back). The take-back runs only while the cards are exactly what the split wrote.
 test('A splitting Generate that commits no Result gives the cards back as it found them', async () => {
   /** @type {[string, string[], unknown[]][]} */
   const restored = [];
-  const { prepareLinearGenerate, takeBackHeldSplit } = createRecordDiscoveryRuns({
+  const runs = createRecordDiscoveryRuns({
     pendingDiscoveryOf: () => ({ expansions: new Map(), circularUpload: null }),
     requestRecordListAfterUpload: () => {},
     listedDrawingOf: () => null,
     rebindAnnotationRecords: () => {},
-    // The record selector's split: the whole card becomes its two records, the second with a new uid.
+    // The record selector's split: a whole card becomes its two records, the second with a new uid.
     refreshLinearRecords: async (drawing) => {
-      const next = drawing.linearSeqs.flatMap((seq) => (seq.uid === 'whole' && !seq.region_record_id
-        ? [{ ...seq, region_record_id: 'TESTA' }, { ...seq, uid: `split-${drawing.id}`, region_record_id: 'TESTB' }]
+      const next = drawing.linearSeqs.flatMap((seq) => (seq.uid.startsWith('whole') && !seq.region_record_id
+        ? [{ ...seq, region_record_id: 'TESTA' },
+          { ...seq, uid: seq.uid === 'whole' ? `split-${drawing.id}` : `split-${seq.uid}`, region_record_id: 'TESTB' }]
         : [seq]));
       replaceLinearSeqs(drawing.slices.inputs, next);
       drawing.linearRecordRows.splice(0, Infinity, ...next.map((seq, index) => ({ uid: seq.uid, row: index + 1 })));
@@ -133,13 +135,17 @@ test('A splitting Generate that commits no Result gives the cards back as it fou
       replaceLinearSeqs(drawing.slices.inputs, cards);
     }
   });
+  const { prepareLinearGenerate } = runs;
+  assert.deepEqual(Object.keys(runs).sort(),
+    ['handleCircularRecordsDiscovered', 'materializeAutomaticLinearRecords', 'prepareLinearGenerate']);
+  const intent = (action) => ({ disposition: IMPORTED_COMPARISON_DISPOSITIONS.PRESERVED_READ_ONLY, action });
   const drawing = (id, action) => {
     const inputs = INPUTS_SLICE.create();
     replaceLinearSeqs(inputs.handle, [{ uid: 'whole', region_record_id: '' }, { uid: 'second', region_record_id: '' }]);
     return {
       id, mode: 'linear', slices: { inputs: inputs.handle }, linearSeqs: inputs.view.linearSeqs,
       linearRecordRows: [{ uid: 'whole', row: 1 }, { uid: 'second', row: 2 }],
-      importedComparisonIntent: { disposition: IMPORTED_COMPARISON_DISPOSITIONS.PRESERVED_READ_ONLY, action }
+      importedComparisonIntent: intent(action)
     };
   };
   const uids = (target) => target.linearSeqs.map((seq) => [seq.uid, seq.region_record_id]);
@@ -147,6 +153,7 @@ test('A splitting Generate that commits no Result gives the cards back as it fou
   for (const [id, action] of [['canceled', IMPORTED_COMPARISON_ACTIONS.REPLACE], ['error', IMPORTED_COMPARISON_ACTIONS.CLEAR]]) {
     const target = drawing(id, action);
     const split = await prepareLinearGenerate(target);
+    assert.deepEqual(Object.keys(split), ['takeBack'], `${id}: the split is only taken back, never held`);
     assert.deepEqual(uids(target), [['whole', 'TESTA'], [`split-${id}`, 'TESTB'], ['second', '']]);
     split.takeBack();
     assert.deepEqual(uids(target), whole, `${id}: the cards as Generate found them`);
@@ -157,26 +164,35 @@ test('A splitting Generate that commits no Result gives the cards back as it fou
   const committed = drawing('committed', IMPORTED_COMPARISON_ACTIONS.REPLACE);
   await prepareLinearGenerate(committed);
   assert.deepEqual(uids(committed).map(([uid]) => uid), ['whole', 'split-committed', 'second']);
-  // A card the user changed after the split is theirs: the take-back leaves it.
+  // A card removed after the split: the cards are the user's, the take-back leaves them.
   const edited = drawing('edited', IMPORTED_COMPARISON_ACTIONS.REPLACE);
   const editedSplit = await prepareLinearGenerate(edited);
   replaceLinearSeqs(edited.slices.inputs, edited.linearSeqs.slice(0, 1));
   editedSplit.takeBack();
   assert.deepEqual(uids(edited), [['whole', 'TESTA']]);
-  // The missing-tables dialog holds the split; its Cancel gives the whole card back, and a Generate it runs again
-  // takes back to the cards the first Generate found.
-  const held = drawing('held', IMPORTED_COMPARISON_ACTIONS.CLEAR);
-  (await prepareLinearGenerate(held)).hold();
-  assert.deepEqual(uids(held).map(([uid]) => uid), ['whole', 'split-held', 'second']);
-  takeBackHeldSplit(held);
-  assert.deepEqual(uids(held), whole);
-  takeBackHeldSplit(held);
-  const again = drawing('again', IMPORTED_COMPARISON_ACTIONS.CLEAR);
-  (await prepareLinearGenerate(again)).hold();
-  (await prepareLinearGenerate(again)).takeBack();
-  assert.deepEqual(uids(again), whole);
+  // A card edited in place after the split (its uid stays: a file replaced, a crop, the reverse or the record set) is
+  // the user's too.
+  const inPlace = drawing('in-place', IMPORTED_COMPARISON_ACTIONS.REPLACE);
+  const inPlaceSplit = await prepareLinearGenerate(inPlace);
+  replaceLinearSeqs(inPlace.slices.inputs, inPlace.linearSeqs.map((seq) => (seq.uid === 'second'
+    ? { ...seq, region_reverse: true } : seq)));
+  inPlaceSplit.takeBack();
+  assert.deepEqual(uids(inPlace).map(([uid]) => uid), ['whole', 'split-in-place', 'second']);
+  assert.equal(inPlace.linearSeqs[2].region_reverse, true);
+  // A Generate that stopped at the missing-tables dialog kept its split. A later splitting Generate that commits
+  // nothing takes back to the cards it found, not to the cards before the first: a card added since stays.
+  const asked = drawing('asked', IMPORTED_COMPARISON_ACTIONS.CLEAR);
+  await prepareLinearGenerate(asked);
+  asked.importedComparisonIntent = intent(IMPORTED_COMPARISON_ACTIONS.INHERIT);
+  assert.equal(await prepareLinearGenerate(asked), null);
+  replaceLinearSeqs(asked.slices.inputs, [...asked.linearSeqs, { uid: 'whole-added', region_record_id: '' }]);
+  asked.importedComparisonIntent = intent(IMPORTED_COMPARISON_ACTIONS.CLEAR);
+  const later = await prepareLinearGenerate(asked);
+  assert.deepEqual(uids(asked).map(([uid]) => uid), ['whole', 'split-asked', 'second', 'whole-added', 'split-whole-added']);
+  later.takeBack();
+  assert.deepEqual(uids(asked), [['whole', 'TESTA'], ['split-asked', 'TESTB'], ['second', ''], ['whole-added', '']]);
   // Nothing split (Inherit reads the records again): nothing to take back.
   const inherit = drawing('inherit', IMPORTED_COMPARISON_ACTIONS.INHERIT);
   assert.equal(await prepareLinearGenerate(inherit), null);
-  assert.equal(restored.length, 4);
+  assert.equal(restored.length, 3);
 });
