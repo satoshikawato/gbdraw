@@ -1162,7 +1162,7 @@
         "gbdraw/web/js/services/drawing-view.js:drawingNamesProblem"
       ],
       "vector": "tests/fixtures/sessions/drawings-vectors.json",
-      "reason": "The Web allocates a new drawing's ID and moves a Session 46-50 to drawings without Python (PD-OI-090); Python reads and re-saves the same files. The Web also checks a drawing name (the drawing bar's rename) without the Python Worker, with the same two Python built-ins as Python (`str.strip`, `str.casefold`), whose tables change with the Unicode version, so the Web copy is neither generated nor asked of Python. The ids, upgrades and names.identities vectors pin both sides.",
+      "reason": "The Web allocates a new drawing's ID and moves a Session 46-50 to drawings without Python (PD-OI-090); Python reads and re-saves the same files. The Web also checks a drawing's name (the drawing bar's rename) without the Python Worker. Python's rule is two built-ins (`str.strip`, `str.casefold`) whose tables change with the Unicode version, so the Web's copy is written by hand: it is neither generated nor asked of Python. The ids, upgrades and names.identities vectors pin both sides.",
       "retireWhen": "Session 46-50 is no longer read and drawing IDs are allocated on one side only",
       "source": "twin.unregistered.v1 on feat/web-drawings-b e83a60a06 (DRAWINGS-B; P0e)"
     },
