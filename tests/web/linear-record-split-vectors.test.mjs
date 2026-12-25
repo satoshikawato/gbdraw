@@ -2,7 +2,7 @@
 // row (OV-4710, D-281 (a)). A loaded card's reverse goes to every record and its crop and windows to its first
 // record; a split that follows an upload keeps File-level values only (IN-04). The shared vector
 // tests/fixtures/linear-record-split-vectors.json pins the records a Session 27-30's cards draw; the Python replay
-// runs its load cases (tests/test_session_io.py). Each case runs Load's collapse of empty cards
+// runs its load cases (tests/test_linear_record_split_vectors.py). Each case runs Load's collapse of empty cards
 // (`collapseEmptyLinearSeqList`) and then `splitLinearCardRecords` on each card, as Load and Generate do, and compares
 // every field of the vector but "row": the Web's rows are written by the app's record discovery and compacted by the
 // drawing, which this test does not run, so the Web side does not pin rows here. The Playwright case "Clear on a
