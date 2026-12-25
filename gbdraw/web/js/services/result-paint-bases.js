@@ -2,7 +2,8 @@
 // The Result executor records Python's value of each paint attribute the
 // first time it changes it on an element, in `data-gbdraw-base-<attribute>`
 // (empty: Python drew none), so a later reconcile can return the element to
-// it; a change back to that value drops the record. A Legend row keeps Python's key the same way when it is renamed and
+// it; a change back to that value drops the record. A Legend row keeps Python's key the same way when it is renamed,
+// Python's name (`data-legend-name`) when a rename keeps its key (a rule row named by its rule's caption), and
 // Python's `display` when it is deleted (hidden), and a feature Legend group
 // keeps Python's row order when it is reordered (`LEGEND_ORDER_RECORD`). The
 // records travel with the Result through History and Sessions; exports strip

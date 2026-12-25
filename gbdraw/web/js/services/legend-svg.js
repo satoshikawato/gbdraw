@@ -592,13 +592,14 @@ export const pythonLegendRow = (row) => {
 const pythonShowsLegendRow = (row) => row.hasAttribute(LEGEND_MERGED_ROW) || pythonDrawnAttribute(row, 'display') !== 'none';
 
 // The names of Python's rows of one feature Legend group as Python wrote and drew them before the Legend edits, by
-// Python's key: each row's written name (`data-legend-name`, else its key), and the naming rule's answer for Python's
+// Python's key: each row's written name (Python's `data-legend-name`, its record where a rename wrote another, else its
+// key), and the naming rule's answer for Python's
 // shown rows in Python's order with the swatches Python drew, the solid rows first (`LegendTable.names`).
 /** @param {Element} group @param {Map<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} names */
 const addPythonLegendRowNames = (group, names) => {
   const rows = pythonOrderedLegendRows(group).filter(pythonShowsLegendRow).map((row) => ({
     key: pythonLegendKey(row),
-    name: /** @type {LegendRowName} */ (row.getAttribute('data-legend-name') ?? pythonLegendKey(row)),
+    name: /** @type {LegendRowName} */ (pythonDrawnAttribute(row, 'data-legend-name') ?? pythonLegendKey(row)),
     swatch: legendRowSwatch(row, pythonDrawnAttribute)
   }));
   const solidFirst = [...rows.filter(({ swatch }) => isSolidSwatch(swatch)), ...rows.filter(({ swatch }) => !isSolidSwatch(swatch))];
@@ -641,8 +642,9 @@ export const pythonLegendRows = (svg) => {
 // The three facts of a Legend row the naming rule reads and writes (D-09,
 // legend-row-names.js), each read from the row at one place. Its name is what
 // the user or Python wrote: the key a rename shows, else `data-legend-name`,
-// which Python and a rule row's addition write where the name is not the key,
-// else the key. Its swatch is what the row shows. Its drawn name is its text,
+// which Python, a rule row's addition and a rename that keeps the key (a rule
+// row named by its rule's caption) write where the name is not the key, else
+// the key. Its swatch is what the row shows. Its drawn name is its text,
 // which the executor writes (services/svg-result-ingestion.js) with
 // `writeDrawnLegendRowName`.
 /** @param {Element} row @returns {LegendRowName} */

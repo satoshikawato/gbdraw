@@ -1003,7 +1003,7 @@ const setPaintAttribute = (index, element, name, value) => {
 
 // The domains a reconcile returns to Python's values, and the attributes
 // each one owns on feature elements, on Legend swatches, and on Legend rows
-// (a rename's key and a delete's hiding). A Legend row stroke also strokes
+// (a rename's key or name, and a delete's hiding). A Legend row stroke also strokes
 // the row's features.
 const PAINT_DOMAIN_ATTRIBUTES = Object.freeze({
   featureFills: { feature: ['fill'], swatch: [], row: [] },
@@ -1011,7 +1011,7 @@ const PAINT_DOMAIN_ATTRIBUTES = Object.freeze({
   featureVisibility: { feature: ['display'], swatch: [], row: [] },
   legendFills: { feature: [], swatch: ['fill'], row: [] },
   legendStrokes: { feature: ['stroke', 'stroke-width'], swatch: ['stroke', 'stroke-width'], row: [] },
-  legendRenames: { feature: [], swatch: [], row: ['data-legend-key'] },
+  legendRenames: { feature: [], swatch: [], row: ['data-legend-key', 'data-legend-name'] },
   legendDeletes: { feature: [], swatch: [], row: ['display'] }
 });
 const RESULT_PAINT_DOMAINS = Object.freeze(
@@ -1308,12 +1308,14 @@ const applyLegendRowEdits = (index, operations, mayBeAbsent) => {
   let changed = false;
   // A rename keeps the row in place and Python's key as a record; the Legend
   // layout then places every row in the Legend's order, as Python does (OV-156).
+  // A rename that keeps the key (a rule row's caption, D-106) writes the name
+  // only, with Python's name as a record, as Generate draws the row.
   // A rename or a delete edits the row of its key only: the rows still of one
   // name and swatch after the edits are drawn as one by `nameLegendRows` (D-64),
   // and an edit of a merged row lists each of its keys (`legendRowKeys`).
-  landedLegendEdits(index, operations.legendRenames, ({ from }) => from, (rename, from) => ({ ...rename, from })).forEach(({ from, to, allowMissing }) => {
+  landedLegendEdits(index, operations.legendRenames, ({ from }) => from, (rename, from) => ({ ...rename, from })).forEach(({ from, to, allowMissing, keepsKey = false }) => {
     requireLegendEntries(index, from, { allowMissing }, mayBeAbsent).forEach((entry) => {
-      changed = setPaintAttribute(index, entry, 'data-legend-key', to) || changed;
+      changed = setPaintAttribute(index, entry, keepsKey ? 'data-legend-name' : 'data-legend-key', to) || changed;
     });
   });
   // A delete hides the row and keeps it with Python's key, so a reconcile

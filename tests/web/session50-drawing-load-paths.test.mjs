@@ -713,6 +713,26 @@ test('a rule commit that renames a drawn rule row shows the name at once and kee
   await showOnResult(state, drawing, svg, { domains: structure, ruleRows: { add: [], retire: [] } });
   assert.deepEqual(await ruleRows(), [[RULE_ND1, 'Renamed', true], [RULE_ND2, 'W', true]],
     'the commit\'s show names the row by its rule\'s caption and keeps the row not drawn yet');
+  // OV-4871 (D-113): the name is the row's `data-legend-name` and its text, and the row keeps its key, the rule's id, as
+  // Generate draws it; Python's name stays as a record, the export strips it, and a show that names the row as Python
+  // did (the caption back at "X") returns Python's name from the record.
+  const { drawnLegendRowName } = await import('../../gbdraw/web/js/services/legend-svg.js');
+  const { stripResultBaseAttributes } = await import('../../gbdraw/web/js/services/result-paint-bases.js');
+  const { serializeSvgTree } = await import('../../tools/svg-dom.mjs');
+  const nd1Row = () => [...svg.querySelectorAll('g[data-legend-key]')]
+    .find((row) => (row.getAttribute('data-gbdraw-base-data-legend-key') ?? row.getAttribute('data-legend-key')) === RULE_ND1);
+  const nd1Facts = () => [...['data-legend-key', 'data-legend-name', 'data-gbdraw-base-data-legend-key', 'data-gbdraw-base-data-legend-name']
+    .map((name) => nd1Row().getAttribute(name)), drawnLegendRowName(nd1Row())];
+  assert.deepEqual(nd1Facts(), [RULE_ND1, 'Renamed', null, 'X', 'Renamed'], 'the row keeps its key and shows the name');
+  await showOnResult(state, drawing, svg, { domains: structure, ruleRows: { add: [], retire: [] } });
+  assert.deepEqual(nd1Facts(), [RULE_ND1, 'Renamed', null, 'X', 'Renamed'], 'a later show reads Python\'s name from its record');
+  // A copy (the SVG DOM's deep clone of a root is the root itself).
+  const exported = new globalThis.DOMParser().parseFromString(serializeSvgTree(svg), 'image/svg+xml').documentElement;
+  stripResultBaseAttributes(exported);
+  assert.doesNotMatch(serializeSvgTree(exported), /data-gbdraw-base-/, 'the exported figure carries no record');
+  replaceColorRules(drawing.slices.colorRules, [{ ...nd1, cap: 'X' }, drawing.manualSpecificRules[1]], drawing.manualSpecificRules);
+  await showOnResult(state, drawing, svg, { domains: structure, ruleRows: { add: [], retire: [] } });
+  assert.deepEqual(nd1Facts(), [RULE_ND1, 'X', null, null, 'X'], 'Python\'s name returns from its record');
 });
 
 // OV-4560 on a drawing Load does not open: its saved Result set is keyed as the opened drawing's is, over Python's rows

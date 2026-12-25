@@ -5,7 +5,7 @@
 export const RESULT_BASE_ATTRIBUTE_PREFIX = 'data-gbdraw-base-';
 /** The attributes whose drawn value a Result records. */
 /** @type {readonly string[]} */
-export const RESULT_BASE_ATTRIBUTES = Object.freeze(['fill', 'stroke', 'stroke-width', 'display', 'data-legend-key']);
+export const RESULT_BASE_ATTRIBUTES = Object.freeze(['fill', 'stroke', 'stroke-width', 'display', 'data-legend-key', 'data-legend-name']);
 /** The record of Python's row order on a feature Legend group (its keys, as JSON). */
 export const LEGEND_ORDER_RECORD = 'data-gbdraw-base-legend-order';
 /** The mark of a hidden Legend row that an earlier row of its name and swatch stands for: that row's key. */

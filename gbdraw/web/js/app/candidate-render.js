@@ -161,7 +161,9 @@ const normalizeStrokeWidth = (value) => {
  * @typedef {{ renderedId: string, value: string }} LabelTextOperation
  * @typedef {{ renderedId: string, mode: 'on' | 'off' }} LabelVisibilityOperation
  * @typedef {{ caption: PythonLegendKey, color: string, allowMissing: boolean }} LegendFillOperation
- * @typedef {{ from: string, to: string, allowMissing: boolean }} LegendRenameOperation
+ * @typedef {{ from: string, to: string, allowMissing: boolean, keepsKey?: boolean }} LegendRenameOperation
+ *   `keepsKey`: the row keeps its key and shows `to` as its name (`data-legend-name`), as Generate draws a rule row
+ *   under its rule's id named by the rule's caption (D-106); else the row shows `to` as its key.
  * @typedef {{ caption: string, allowMissing: boolean, retire?: boolean }} LegendDeleteOperation
  * @typedef {{ caption: string, name?: string, color: string, xPos: number | null, yPos: number | null, ifAbsent?: boolean, before?: string }} LegendAddOperation
  *   `caption`: the row's key. `name`: its name where that is not the key (a rule's row: the rule's caption).
@@ -744,7 +746,7 @@ const addLegendRenames = (operationsByResult, nameEdits, { mayBeMissing, legacyR
   const listed = new Set(nameEdits.map((entry) => entry.originalCaption));
   operationsByResult.forEach((operations, resultIndex) => unwrittenCaptions(resultIndex)
     .filter(({ key }) => !listed.has(key))
-    .forEach(({ key, name }) => operations.legendRenames.push({ from: key, to: name, allowMissing: true })));
+    .forEach(({ key, name }) => operations.legendRenames.push({ from: key, to: name, allowMissing: true, keepsKey: true })));
 };
 
 // The Legend row each feature color edit puts its rendered features in
