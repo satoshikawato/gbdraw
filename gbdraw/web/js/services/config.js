@@ -124,6 +124,8 @@ import {
   requestRunsProteinSearch,
   writtenTextResource
 } from './session-request.js';
+// The request mapping's reverse, a port the composition root passes to the Overview action (R13).
+export { draftSettingsForConfigValues } from './session-request.js';
 import {
   createDefaultLinearComparisonPlan,
   linearComparisonEdgeKey,

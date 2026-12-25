@@ -190,6 +190,7 @@ export const defaultSlot = (renderer, overrides = {}) => {
 
 /**
  * @typedef {object} DefaultLinearTrackSlotsOptions
+ * @property {boolean} [showFeatures]
  * @property {boolean} [showDepth]
  * @property {number} [depthTrackCount]
  * @property {boolean} [showGc]
@@ -197,28 +198,27 @@ export const defaultSlot = (renderer, overrides = {}) => {
  * @property {string} [nt] dinucleotide of the GC tracks
  * @property {unknown} [trackLayout] linear track layout (`above`, `middle`, `below`), checked when the side is read
  * @property {readonly string[]} [featureDensityTrackIds] The drawing's feature density tracks: one row each after
- *   the Features row.
+ *   the Features row (`insertFeatureDensitySlots`).
+ * @property {unknown} [gcHeight] The GC content row's Height draft (px); null for Auto.
  */
 
 /**
+ * The default stack, as Python's `default_linear_track_slots` builds it.
  * @param {DefaultLinearTrackSlotsOptions} [options]
  * @returns {LinearTrackSlot[]}
  */
 export const createDefaultLinearTrackSlots = ({
+  showFeatures = true,
   showDepth = false,
   depthTrackCount = 1,
   showGc = false,
   showSkew = false,
   nt = 'GC',
   trackLayout = 'middle',
-  featureDensityTrackIds = []
+  featureDensityTrackIds = [],
+  gcHeight = null
 } = {}) => {
-  const slots = [
-    defaultSlot('features', {
-      id: 'features',
-      side: sideForLinearTrackLayout(trackLayout)
-    })
-  ];
+  const slots = showFeatures ? [defaultSlot('features', { id: 'features', side: sideForLinearTrackLayout(trackLayout) })] : [];
   if (showDepth) {
     const count = Math.max(1, Number(depthTrackCount) || 1);
     for (let index = 0; index < count; index += 1) {
@@ -233,6 +233,7 @@ export const createDefaultLinearTrackSlots = ({
     slots.push(defaultSlot('dinucleotide_content', {
       id: 'gc_content',
       side: 'below',
+      height: gcHeight,
       params: { nt: normalizeNt(nt) }
     }));
   }

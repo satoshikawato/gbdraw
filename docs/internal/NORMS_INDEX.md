@@ -1014,6 +1014,9 @@ under "Cited ids without a record".
   - `tests/test_gc_flat_legend_rows.py`
   - `tests/test_gc_series_style.py`
 
+- [PD-OI-2272](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2272-the-overview-preset-for-chromosome-scale-figures): The Overview preset for chromosome-scale figures. ACCEPTED, concern `diagram-generation.overview-preset`, scenario revision 1.
+  - `tests/web/overview-preset.test.mjs`
+
 - [PD-OI-2285](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2285-draw-losatp-pairwise-matches-over-both-whole-cdss-or-over-their-aligned-regions-hsp): Draw LOSATP Pairwise matches over both whole CDSs or over their aligned regions (HSP). ACCEPTED, concern `diagram-generation.losatp-pairwise-match-extent`, scenario revision 1.
   - `tests/web/setting-application.test.mjs`
 

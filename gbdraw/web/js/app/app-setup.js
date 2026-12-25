@@ -129,6 +129,7 @@ import {
   setUnmanagedConfigOverrideValidator,
   setPreviewRuntime,
   applyLabelFitValues,
+  draftSettingsForConfigValues,
   setHeldPreviewViewportReader,
   installShownDrawing,
   duplicateDrawingState,
@@ -245,6 +246,7 @@ import { createRightDrawerController } from './right-drawer.js';
 import { createCircularTrackSlotEditor } from './circular-track-slots.js';
 import { createLinearTrackSlotEditor } from './linear-track-slots.js';
 import { askTrackSourceRemoval, askingAnnotationTrackAdd, createAskingStackPorts, depthSeriesOrdinal } from './track-slot-edits.js';
+import { createOverviewPresetAction } from './overview-preset.js';
 import { createFeatureDensityTrackEditor } from './feature-density-tracks.js';
 import { createAnnotationEditor } from './annotations.js';
 import { createDrawingLegendRetirement, trackDataLegendCaptions } from './legend/track-data-styles.js';
@@ -1621,6 +1623,14 @@ export const createAppSetup = () => {
     shownDrawing: () => state.activeDrawing(), busy: sessionOperationAvailability, askingStackPorts, changeTrackLayout,
     normalizeStack: (drawing) => (drawing.mode === 'circular'
       ? circularTrackSlotEditor.normalizeCircularTrackSlots(drawing) : linearTrackSlotEditor.normalizeLinearTrackSlots())
+  });
+  // The Tracks section's Overview button (app/overview-preset.js): its stack changes through the feature placement
+  // transition with the Legend port, as the stack editors' (R10); the action composes them, so its restore of the
+  // other settings after a lane question runs inside the Legend port.
+  const overviewPresetAction = createOverviewPresetAction({
+    shownDrawing: state.activeDrawing, busy: sessionOperationAvailability, askChoice, runUndoable: history.runUndoable, showNotice,
+    changeTrackLayout, changeTrackVisibility: retireShownLegendStyles,
+    rebuildCircularStack: circularTrackSlotEditor.resetSlotsToPreset, draftSettings: draftSettingsForConfigValues
   });
   // The panel notice's wording; the panel shows `annotationImportNotice`, worded in the shown language (OV-3674).
   const annotationNotice = ref(/** @type {Wording | null} */ (null));
@@ -3746,6 +3756,7 @@ export const createAppSetup = () => {
     annotationSets: drawingMember('annotationSets'),
     selectedAnnotation,
     ...featureDensityTrackEditor,
+    ...overviewPresetAction,
     annotationAddRefusal: annotationEditor.addRefusal,
     addAnnotationSet: annotationEditor.addAnnotationSet,
     renameAnnotationSet: annotationEditor.renameAnnotationSet,

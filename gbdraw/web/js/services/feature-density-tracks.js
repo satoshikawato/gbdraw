@@ -95,10 +95,14 @@ export const nextFeatureDensitySlotTrack = (tracks, slots) => {
   return (tracks.find(({ id }) => !drawn.has(id)) ?? tracks[0])?.id ?? '';
 };
 
+// The rows a feature density row goes after when the stack has none: its Features row, else its Ticks row.
+const FEATURE_DENSITY_ROW_ANCHORS = Object.freeze(['features', 'ticks']);
+
 /**
- * Puts `row` after the last feature density row of a stack, else after its Features row, else at the top: where
- * Python puts a track's row in a stack the reader did not write (`insertFeatureDensitySlots`), so the rows stay in
- * track order. Edits `rows` in place and returns the Axis index that keeps every other row on its side of the Axis.
+ * Puts `row` after the last feature density row of a stack, else after its Features row, else after its Ticks row,
+ * else at the top: where Python puts a track's row in a stack the reader did not write (gbdraw/tracks/parsing.py
+ * `with_feature_density_slots`; `insertFeatureDensitySlots`), so the rows stay in track order. Edits `rows` in
+ * place and returns the Axis index that keeps every other row on its side of the Axis.
  * @template {{ renderer?: unknown }} T
  * @param {T[]} rows
  * @param {number | null} axisIndex
@@ -107,14 +111,17 @@ export const nextFeatureDensitySlotTrack = (tracks, slots) => {
  */
 export const insertFeatureDensityRow = (rows, axisIndex, row) => {
   const last = rows.findLastIndex(({ renderer }) => renderer === 'feature_density');
-  const at = (last >= 0 ? last : rows.findIndex(({ renderer }) => renderer === 'features')) + 1;
+  const anchor = last >= 0 ? last : FEATURE_DENSITY_ROW_ANCHORS
+    .map((anchorRenderer) => rows.findIndex(({ renderer }) => renderer === anchorRenderer))
+    .find((index) => index >= 0) ?? -1;
+  const at = anchor + 1;
   rows.splice(at, 0, row);
   return axisIndex !== null && at < axisIndex ? axisIndex + 1 : axisIndex;
 };
 
 /**
- * Puts one row per track (`makeSlot`) after the Features row of a stack that draws no feature density track (at the
- * top without one), as Python does to a stack the reader did not write (gbdraw/tracks/parsing.py
+ * Puts one row per track (`makeSlot`) after the Features row of a stack that draws no feature density track (else
+ * after its Ticks row, else at the top), as Python does to a stack the reader did not write (gbdraw/tracks/parsing.py
  * `with_feature_density_slots`): the stacks the Web builds from the simple settings, and the stack Use custom stack
  * turns on, draw the tracks the simple stack drew. Edits `rows` in place and returns the Axis index that keeps every
  * other row on its side of the Axis.
