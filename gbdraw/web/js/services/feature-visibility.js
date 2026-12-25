@@ -990,14 +990,15 @@ export const displayedLegendRowContext = (state, drawing) => ({
 });
 
 /**
- * The color-rule Legend groups of the displayed Result for a feature of `type`, all of them: the type joins the drawn
+ * The color-rule Legend groups of the displayed Result for features of `types`, all of them: the types join the drawn
  * types, so a group in the color of a type no drawn feature has (a hidden feature's) is there. A typed name is read
- * against these (a group of another type's rules has a name the rename asks about), and the palette-row test too.
+ * against these with every type of the renamed features (a group of another type's rules has a name the rename asks
+ * about), and the palette-row test with its row's one type.
  * @param {DisplayedLegendState} state
  * @param {Parameters<typeof displayedLegendRowContext>[1]} drawing
- * @param {string | undefined} type The renamed feature's type; undefined for a row of no feature (the drawn types).
+ * @param {readonly string[]} types The renamed features' types; an empty list for a row of no feature (the drawn types).
  */
-export const featureTypeLegendGroups = (state, drawing, type) => colorRuleLegendGroups(displayedLegendRowContext(state, drawing), type);
+export const featureTypeLegendGroups = (state, drawing, types) => colorRuleLegendGroups(displayedLegendRowContext(state, drawing), types);
 
 /**
  * Of those groups, the ones that take a feature of `type` (`colorRuleJoinableGroups`): the groups the feature popup

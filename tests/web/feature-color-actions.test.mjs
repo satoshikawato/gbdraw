@@ -2254,14 +2254,14 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   // and color, with the feature types of its rules. The popup lists those of
   // the clicked feature's type.
   assert.deepEqual(colorRuleLegendGroups({ ...NO_DRAWN_ROWS, rules: [specialRule, connectorRule, cdsRule, { ...specialRule, val: '^NOMATCH4$' },
-    { ...cdsRule, feat: 'tRNA' }, { ...cdsRule, cap: '' }] }), [
+    { ...cdsRule, feat: 'tRNA' }, { ...cdsRule, cap: '' }] }, []), [
     { name: 'Special', color: '#ff0000', types: ['tRNA'], rowKey: ruleRowId(specialRule) },
     { name: 'Connector', color: '#5a5a5a', types: ['tRNA'], rowKey: ruleRowId(connectorRule) },
     { name: 'Tail', color: '#00aa00', types: ['CDS', 'tRNA'], rowKey: ruleRowId(cdsRule) }
   ]);
   assert.deepEqual(colorRuleJoinableGroups({ ...NO_DRAWN_ROWS, rules: [specialRule, connectorRule, cdsRule] }, 'tRNA').map(({ name }) => name), ['Special', 'Connector'],
     'a rule of another feature type is not offered');
-  assert.deepEqual(colorRuleLegendGroups({ ...NO_DRAWN_ROWS, rules: [specialRule, connectorRule, cdsRule] }, 'tRNA').map(({ name }) => name), ['Special', 'Connector', 'Tail'],
+  assert.deepEqual(colorRuleLegendGroups({ ...NO_DRAWN_ROWS, rules: [specialRule, connectorRule, cdsRule] }, ['tRNA']).map(({ name }) => name), ['Special', 'Connector', 'Tail'],
     'a typed name is read against every group, also one of another feature type\'s rules (RV10c R-1, B1)');
   assert.deepEqual(colorRuleJoinableGroups({ ...NO_DRAWN_ROWS, rules: [specialRule, { ...specialRule, color: '#F00' }, { ...specialRule, color: '#0000ff' }] }, 'tRNA'),
     [{ name: 'Special', color: '#ff0000', types: ['tRNA'], rowKey: ruleRowId(specialRule) },
@@ -2580,6 +2580,38 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     await typedX(control);
     assert.equal(control.legendRenameDialog.show === true, false, 'R-1 control: a CDS rule\'s name asks nothing');
     assert.deepEqual(control.committed, [[written, yRule]], 'R-1 control: the CDS feature joins the group X by a rule');
+  }
+  // RV10d L-2: a typed name is read against the groups of the drawn types plus EVERY type of the renamed features, not
+  // only the first one's. A literal `*` rule row (Mix, #71ee7d) of a tRNA and an rRNA feature, renamed Ribo for the
+  // whole row: the dialog's target is Ribo in the row's color (#71ee7d, a group of the rRNA type color), a color rule
+  // for another feature type, whether the row is drawn or hidden and whichever feature comes first.
+  {
+    const ribo = { feat: '*', qual: 'product', val: '^B$', color: TYPE_COLOR_VALUE, cap: 'Ribo' };
+    const mixRule = { feat: '*', qual: 'product', val: '^(s-rRNA|leu)$', color: '#71ee7d', cap: 'Mix' };
+    const mixKey = ruleRowId(mixRule);
+    const r1 = { id: 'r1', svg_id: 'r1', type: 'rRNA', product: 's-rRNA', qualifiers: { product: ['s-rRNA'] }, start: 300, end: 900, legendCaption: mixKey };
+    const t9 = { id: 't9', svg_id: 't9', type: 'tRNA', product: 'leu', qualifiers: { product: ['leu'] }, start: 400, end: 470, legendCaption: mixKey };
+    for (const [order, members] of [['tRNA first', [t9, r1]], ['rRNA first', [r1, t9]]]) {
+      for (const [shown, drawn] of [['hidden', false], ['drawn', true]]) {
+        const label = `L-2, the ${shown} row, ${order}`;
+        const fixture = build({
+          entries: [{ caption: 'CDS', color: '#54bcf8', featureIds: ['c'] }, ...(drawn ? [{ caption: 'Mix', originalCaption: mixKey, color: '#71ee7d', featureIds: members.map(({ id }) => id) }] : [])],
+          order: ['CDS', ...(drawn ? [mixKey] : [])], rules: [mixRule, ribo], features: [cds('c', 'C', 'CDS'), ...members], productionRules: true,
+          clicked: { svg_id: 'r1', feat: r1, legendName: 'Mix', appliedLegendName: mixKey },
+          findLegendRowNamed: (typed) => ({ CDS: 'CDS', ...(drawn ? { Mix: mixKey } : {}) })[typed] ?? null,
+          appliedPaletteColors: { CDS: '#54bcf8', rRNA: '#71ee7d', tRNA: '#e8b441' },
+          displayedResultMetadata: { renderedFeatureIdentities: { renderedIds: new Set(drawn ? ['c', 'r1', 't9'] : ['c']) } }
+        });
+        fixture.state.clickedFeature.value.legendName = 'Ribo';
+        await fixture.renameActions.handleLegendNameCommit();
+        assert.equal(fixture.legendRenameDialog.mode, 'scope', `${label}: a row of two features asks the scope first`);
+        await fixture.renameActions.handleLegendRenameChoice('group');
+        const { show, mode, targetCaption, targetColor, mergeAvailable, reason } = fixture.legendRenameDialog;
+        assert.deepEqual([show, mode, targetCaption, targetColor, mergeAvailable], [true, 'target', 'Ribo', '#71ee7d', false],
+          `${label}: the target is Ribo in the row's color, with no Merge`);
+        assert.match(String(reason), /another feature type/, `${label}: Ribo #71ee7d is a color rule for another feature type`);
+      }
+    }
   }
 
   // R15-3 (OV-285): a rename onto a deleted row's caption asks as onto a

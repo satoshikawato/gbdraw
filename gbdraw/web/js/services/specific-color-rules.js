@@ -1030,9 +1030,10 @@ export const legendGroupOf = (groups, identity) => groups.find((group) => (
 export const colorRuleGroupTakes = (group, type) => group.types.includes(type) || group.types.includes('*');
 
 // The color-rule Legend groups of the drawing's rule table, each once, in rule
-// order, for the drawn types plus `type` (a feature of a type no drawn feature
-// has), all of them: a reader that wants the groups that take a feature of the
-// type keeps those (`colorRuleGroupTakes`). The feature popup's list, a pick's
+// order, for the drawn types plus each of `types` (the renamed or clicked
+// features' types, also one no drawn feature has, such as a hidden feature's;
+// an empty list gives the drawn types only), all of them: a reader that wants the groups that take a
+// feature of a type keeps those (`colorRuleGroupTakes`). The feature popup's list, a pick's
 // commit and the target of a typed Legend rename read this one derivation. A
 // group's color is the swatch its rows are drawn in: a rule of the type color
 // value is in its type's color, and one for every type is in a group of each
@@ -1047,10 +1048,10 @@ export const colorRuleGroupTakes = (group, type) => group.types.includes(type) |
  * @param {Pick<LegendRowContext, 'rules'> & ResultLegendState & { drawnRows: DrawnLegendRows }} context The
  *   drawing's rule table and its displayed Result's drawn features, type colors, rows and the rows that draw them
  *   (`displayedLegendRowContext`).
- * @param {string} [type]
+ * @param {readonly string[]} types The types added to the drawn types (every type of the renamed or clicked features).
  * @returns {ColorRuleLegendGroup[]}
  */
-export const colorRuleLegendGroups = (context, type) => {
+export const colorRuleLegendGroups = (context, types) => {
   const fills = ruleFillsOf(context);
   const { rows: drawn } = tableLegendRows(context, context.rules);
   /** @param {SpecificColorRule} row A rule row of the group, in its fill. @returns {PythonLegendKey | null} */
@@ -1060,7 +1061,7 @@ export const colorRuleLegendGroups = (context, type) => {
   };
   /** @type {Map<string, { name: ColorRuleGroupName, color: SwatchColor, types: string[], rowKey: PythonLegendKey }>} */
   const groups = new Map();
-  const typed = type === undefined || fills.types.includes(type) ? fills : { ...fills, types: [...fills.types, type] };
+  const typed = { ...fills, types: [...new Set([...fills.types, ...types])] };
   for (const { type: rowType, row } of context.rules.flatMap((rule) => typedRowFills(rule, typed))) {
     if (!row.cap) continue;
     const key = legendGroupKey(row);
@@ -1075,11 +1076,12 @@ export const colorRuleLegendGroups = (context, type) => {
 /**
  * Of those groups, the ones that take a feature of `type` (`colorRuleGroupTakes`; PD-OI-061 revision 4): the groups
  * the feature popup lists for a feature of that type, and the groups among which a pick's commit finds the picked one
- * (D-99). A typed name and the palette-row test read all the groups (`colorRuleLegendGroups`).
+ * (D-99), derived with that one type added to the drawn types. A typed name and the palette-row test read all the
+ * groups (`colorRuleLegendGroups`).
  * @param {Parameters<typeof colorRuleLegendGroups>[0]} context
  * @param {string} type
  */
-export const colorRuleJoinableGroups = (context, type) => colorRuleLegendGroups(context, type).filter((group) => colorRuleGroupTakes(group, type));
+export const colorRuleJoinableGroups = (context, type) => colorRuleLegendGroups(context, [type]).filter((group) => colorRuleGroupTakes(group, type));
 
 
 // THE move of a rule row's records when a commit changes its rule's selector: a rule at the same place of both

@@ -2171,7 +2171,7 @@ test('a palette rule\'s Legend group is in its type\'s color, one per drawn type
     { name: 'small rRNA', color: '#71ee7d', types: ['rRNA'], rowKey: ruleRowId(smallPalette) },
     { name: 'small rRNA', color: '#ff00ff', types: ['rRNA'], rowKey: ruleRowId(smallLiteral) }
   ]);
-  assert.deepEqual(colorRuleLegendGroups(unmatchedRows([everyPalette], fills)), [
+  assert.deepEqual(colorRuleLegendGroups(unmatchedRows([everyPalette], fills), []), [
     { name: 'Ribosomal', color: '#71ee7d', types: ['rRNA'], rowKey: ruleRowId(everyPalette, 'rRNA') },
     { name: 'Ribosomal', color: '#54bcf8', types: ['CDS'], rowKey: ruleRowId(everyPalette, 'CDS') }
   ]);

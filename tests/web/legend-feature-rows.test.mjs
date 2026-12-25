@@ -147,12 +147,11 @@ test('rows of one name and one swatch are one row, as Python joins them', () => 
     // A color-rule Legend group's row (`colorRuleLegendGroups(...).rowKey`: the row the feature popup's list names and
     // a pick from it joins) is the row Python draws for the group's rules after the Legend row edits (`groups`), read
     // through the naming pass's merge record of the admitted Result, whichever type was clicked (D-97, D-99).
-    for (const type of [undefined, ...legend.present]) {
+    for (const types of [[], ...legend.present.map((type) => [type])]) {
       for (const [caption, fill, key] of groups) {
-        const group = colorRuleLegendGroups(context, type).find((each) => each.name === caption
+        const group = colorRuleLegendGroups(context, types).find((each) => each.name === caption
           && legendSwatch({ type: 'solid', fill: each.color, ...line }) === legendSwatch({ type: 'solid', fill, ...line }));
-        if (type !== undefined && !group) continue;
-        assert.equal(group?.rowKey, key, `${name}: the row of the group ${caption} (${type ?? 'any type'})`);
+        assert.equal(group?.rowKey, key, `${name}: the row of the group ${caption} (${types.join(', ') || 'the drawn types'})`);
       }
     }
     const joinedKey = new Map(drawnRows.map((row) => [row.key, first.get(legendRowIdentity(row))?.key]));

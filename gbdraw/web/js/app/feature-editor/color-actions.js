@@ -1133,7 +1133,7 @@ export const createFeatureColorActions = ({
     // after Keep both, joins it.
     const paletteType = request.joins || !takesWholeRow(request.sourceKey, features) ? null : paletteRowType(drawing, request.sourceKey, features);
     const namesRowOnly = paletteType !== null
-      && !featureTypeLegendGroups(state, drawing, String(paletteType)).some((group) => captionsMatch(group.name, caption) && colorsMatch(group.color, color));
+      && !featureTypeLegendGroups(state, drawing, [String(paletteType)]).some((group) => captionsMatch(group.name, caption) && colorsMatch(group.color, color));
     if ((sourceRules.length || features.length) && !namesRowOnly) {
       const oldEntry = drawing.legendEntries.value.find((entry) => legendEntryKey(entry) === request.sourceKey);
       // OV-158 (Owner decision 2026-10-07): a renamed row keeps its place
@@ -1299,11 +1299,11 @@ export const createFeatureColorActions = ({
     // A typed name that no row shows is a color-rule group's: of the groups
     // of that name, the one in the renamed row's color (one name and one
     // color share a Legend row), else the first. The groups are all those of
-    // the drawn types and the renamed features' type, as the popup's list is
-    // derived for it (a hidden feature's type joins them), whichever types
-    // their rules are for: a typed name of a rule for another type asks.
+    // the drawn types and every type of the renamed features, as the popup's
+    // list is derived for each (a hidden feature's type joins them), whichever
+    // types their rules are for: a typed name of a rule for another type asks.
     const namedGroups = group || targetRow ? []
-      : featureTypeLegendGroups(state, drawing, sourceType === undefined ? undefined : String(sourceType))
+      : featureTypeLegendGroups(state, drawing, [...sourceTypes].filter((type) => type !== undefined).map(String))
         .filter((candidate) => captionsMatch(candidate.name, newCaption));
     const targetGroup = group || namedGroups.find((candidate) => colorsMatch(candidate.color, currentColor)) || namedGroups[0] || null;
     // The name and the color a Merge adopts, and the feature types the target
