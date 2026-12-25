@@ -456,19 +456,39 @@ def _parent_key(top_level: _TopLevel, parent_id: str, line: _Located) -> _Key:
     return line.rec_id, parent_id if same_id is None else _remap_id(parent_id, same_id, line)
 
 
-def _add_children_to_parent(rec_id: str | None, node: Gff3Node, children: _Children, placed: set[Gff3Node]) -> None:
+@dataclass(slots=True)
+class _Placing:
+    """The rows still to place, by the parent each names, and the rows placed so far; and the path being placed (the
+    keys whose children are being put and the nodes they go under), which a cycle of Parent values meets again."""
+
+    children: _Children
+    placed: set[Gff3Node] = field(default_factory=set)
+    open_keys: set[_Key] = field(default_factory=set)
+    path: set[Gff3Node] = field(default_factory=set)
+
+
+def _add_children_to_parent(rec_id: str | None, node: Gff3Node, placing: _Placing) -> None:
     """Put under ``node``, a feature of sequence ``rec_id``, the children that name it (each once: BCBio deletes
-    an ID's children when they are used), each with its own children; ``placed`` gains each child put."""
+    an ID's children when they are used), each with its own children; ``placing.placed`` gains each child put.
+
+    A cycle of Parent values is cut where it meets the path again (BCBio nests it without end): a child that is a
+    node above is not put again, and the children of a key being put are not put under a row of that ID below.
+    """
 
     key = (rec_id, node.id)
-    if key in children:
+    if key in placing.children and key not in placing.open_keys:
+        placing.open_keys.add(key)
+        placing.path.add(node)
         ready: list[Gff3Node] = []
-        for child_rec_id, child in children[key]:
-            _add_children_to_parent(child_rec_id, child, children, placed)
-            ready.append(child)
+        for child_rec_id, child in placing.children[key]:
+            if child not in placing.path:
+                _add_children_to_parent(child_rec_id, child, placing)
+                ready.append(child)
         node.children.extend(ready)
-        placed.update(ready)
-        del children[key]
+        placing.placed.update(ready)
+        del placing.children[key]
+        placing.open_keys.remove(key)
+        placing.path.remove(node)
 
 
 def _prepared_children(lines: list[_Located], top_level: _TopLevel) -> _Children:
@@ -497,14 +517,15 @@ def _add_missing_parent(base: _Base, parent_id: str, cur_children: list[tuple[st
     return _add_toplevel_feature(base, line)
 
 
-def _add_orphans(base: _Base, children: _Children, placed: set[Gff3Node]) -> None:
+def _add_orphans(base: _Base, placing: _Placing) -> None:
     """Children whose parent is not on their sequence: one is a top-level feature, several get an inferred parent.
 
     A child alone under a missing ID becomes top-level only when nothing else holds it (a feature of the file, an
-    inferred parent, or a row under either: ``placed`` holds those placed so far, and gains the children of the
+    inferred parent, or a row under either: ``placing.placed`` holds those placed so far, and gains the children of the
     inferred parents to come) and only once: BCBio placed it once per missing parent it names.
     """
 
+    children, placed = placing.children, placing.placed
     placed.update(child for cur_children in children.values() if len(cur_children) > 1 for _, child in cur_children)
     while len(children) > 0:
         key, cur_children = next(itertools.islice(children.items(), 1))
@@ -515,18 +536,18 @@ def _add_orphans(base: _Base, children: _Children, placed: set[Gff3Node]) -> Non
                 _get_rec(base, rec_id, child.parts[0][1]).nodes.append(child)
             del children[key]
         else:
-            _add_children_to_parent(key[0], _add_missing_parent(base, key[1], cur_children), children, placed)
+            _add_children_to_parent(key[0], _add_missing_parent(base, key[1], cur_children), placing)
 
 
 def _add_parent_child_features(base: _Base, parents: list[_Located], children_lines: list[_Located]) -> None:
     top_level = _top_level(parents)
     children = _prepared_children(children_lines, top_level)
-    placed: set[Gff3Node] = set()
+    placing = _Placing(children)
     for line in parents:
         line.id = _remap_id(line.id, top_level[(line.rec_id, line.id)], line)
-        _add_children_to_parent(line.rec_id, _add_toplevel_feature(base, line), children, placed)
+        _add_children_to_parent(line.rec_id, _add_toplevel_feature(base, line), placing)
     if children:
-        _add_orphans(base, children, placed)
+        _add_orphans(base, placing)
 
 
 def _add_seqs(base: _Base, fasta: list[SeqRecord]) -> None:

@@ -17,7 +17,8 @@ lines (``read_gff3_text``). For each input:
 - an input the oracle refuses, the port refuses with the same exception type and
   message, except the refusals the port repairs (``REPAIRED`` section below): a
   "." attribute column, rows that share an ID and hold a child outside each of
-  their spans, a row whose start is past its end. The oracle still refuses those
+  their spans, a row whose start is past its end, a cycle of Parent values
+  under a feature. The oracle still refuses those
   files; the port loads them with the features their rows describe.
 - the port also repairs four readings of the oracle (``REPAIRED`` too): an ID
   repeated on two sequences, children of one missing parent on two sequences,
@@ -140,8 +141,8 @@ def test_corpus_holds_the_gff3_inputs() -> None:
     assert len(CORPUS) == 17 and all(path.is_file() for path in CORPUS)
 
 
-def _assert_equal_reads(path: Path, *, message: bool = True, placed_once: bool = False) -> None:
-    """The port reads ``path`` as the oracle does, or refuses it with the same exception (and message).
+def _assert_equal_reads(path: Path, *, placed_once: bool = False) -> None:
+    """The port reads ``path`` as the oracle does, or refuses it with the same exception and message.
 
     ``placed_once``: the oracle's top-level features count once each (``REPAIRED``: the oracle places a row once per
     missing parent it names, and the port once).
@@ -154,7 +155,7 @@ def _assert_equal_reads(path: Path, *, message: bool = True, placed_once: bool =
     actual, port_refusal = _outcome(lambda: read_gff3_text(path, read_gff3_records))
     if refusal is not None:
         assert type(port_refusal) is type(refusal), port_refusal
-        assert not message or str(port_refusal) == str(refusal)
+        assert str(port_refusal) == str(refusal)
         return
     assert port_refusal is None, port_refusal
     assert expected is not None and actual is not None
@@ -310,14 +311,6 @@ ASSEMBLY_CASES = [
 def test_assembly_rules_equal_the_oracle(tmp_path: Path, text: str) -> None:
     _assert_equal_reads(_gff3(tmp_path, text))
 
-
-def test_parent_cycle_under_a_root_is_refused_alike(tmp_path: Path) -> None:
-    # a is b's parent and b is a's: nesting never ends; the refusal's message (its depth) is not compared.
-    _assert_equal_reads(_gff3(tmp_path, """
-        r1 . gene 1 100 . + . ID=g
-        r1 . mRNA 10 90 . + . ID=a;Parent=g,b
-        r1 . mRNA 10 90 . + . ID=b;Parent=a
-    """), message=False)
 
 
 # --- Line, attribute, directive and FASTA rules ---------------------------------------------------------------------
@@ -615,6 +608,49 @@ def test_child_outside_two_rows_of_its_parent_id_of_different_types_goes_to_the_
     assert trees == [("gene", "g", [(0, 100, 1)], {"ID": ["g"]}, [
         ("mRNA", "m", [(149, 160, 1)], {"ID": ["m"], "Parent": ["g"]}, [])]),
                      ("region", "g_2", [(199, 300, 1)], {"ID": ["g"]}, [])]
+    assert _table_rows(record.table) == _flat_rows(trees)
+
+
+_CYCLES = {
+    # a is b's parent and b is a's, under g: b stays under a, and a under g
+    "two_rows_name_each_other": ("""
+        r1 . gene 1 100 . + . ID=g
+        r1 . mRNA 10 90 . + . ID=a;Parent=g,b
+        r1 . mRNA 10 90 . + . ID=b;Parent=a
+    """, [("gene", "g", [(0, 100, 1)], {"ID": ["g"]}, [
+        ("mRNA", "a", [(9, 90, 1)], {"ID": ["a"], "Parent": ["g", "b"]}, [
+            ("mRNA", "b", [(9, 90, 1)], {"ID": ["b"], "Parent": ["a"]}, [])])])]),
+    # the same under an inferred parent
+    "under_an_inferred_parent": ("""
+        r1 . mRNA 10 90 . + . ID=n;Parent=gone
+        r1 . mRNA 20 80 . + . ID=a;Parent=gone,b
+        r1 . CDS 31 40 . + 0 ID=b;Parent=a
+    """, [("inferred_parent", "gone", [(9, 90, 1)], {"ID": ["gone"]}, [
+        ("mRNA", "n", [(9, 90, 1)], {"ID": ["n"], "Parent": ["gone"]}, []),
+        ("mRNA", "a", [(19, 80, 1)], {"ID": ["a"], "Parent": ["gone", "b"]}, [
+            ("CDS", "b", [(30, 40, 1)], {"ID": ["b"], "Parent": ["a"], "phase": ["0"]}, [])])])]),
+    # the exon shares its ID with the gene above it: the rows that name c are the gene's, not the exon's again
+    "row_shares_an_id_above_it": ("""
+        r1 . gene 1 100 . + . ID=c
+        r1 . CDS 31 40 . + 0 ID=m;Parent=c
+        r1 . exon 21 50 . + . ID=c;Parent=m
+    """, [("gene", "c", [(0, 100, 1)], {"ID": ["c"]}, [
+        ("CDS", "m", [(30, 40, 1)], {"ID": ["m"], "Parent": ["c"], "phase": ["0"]}, [
+            ("exon", "c", [(20, 50, 1)], {"ID": ["c"], "Parent": ["m"]}, [])])])]),
+}
+
+
+@pytest.mark.parametrize("case", list(_CYCLES))
+def test_cycle_of_parent_values_is_cut_where_it_meets_a_row_above(tmp_path: Path, case: str) -> None:
+    # OV-4869: the oracle nests the rows of a Parent cycle without end (RecursionError); the port places each row once,
+    # under the parents that do not close the cycle.
+    text, expected = _CYCLES[case]
+    path = _gff3(tmp_path, text)
+    with pytest.raises(RecursionError):
+        oracle_gff3_records(path)
+    (record,) = read_gff3_text(path, read_gff3_records)
+    trees = [_tree(feature) for feature in record.record.features]
+    assert trees == expected
     assert _table_rows(record.table) == _flat_rows(trees)
 
 
