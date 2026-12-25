@@ -837,7 +837,7 @@ into the `[Unreleased]` list below.
   now also say to make the figure larger and name the requested size option
   without a value (`make the figure larger: increase --figure_width;`, or
   `--figure_width and --figure_height`). The Web dialog names the field the same
-  way ("Make the figure larger: increase Figure width (Figure size in
+  way ("Make the figure larger: increase Width (Figure size in
   Layout)."). The room the labels need is not known there, so no size is
   estimated. When labels were not placed for lack of room, the remedy still
   names an estimate (`--figure_width about 440.6mm`). Figures without a

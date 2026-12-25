@@ -113,9 +113,10 @@ const ruleRowName = (caption, key) => {
 /** @param {unknown} caption @returns {PythonLegendKey} */
 export const writtenLegendCaption = (caption) => captionRowKey(readRuleCaption(caption));
 // Whether a Legend list row is renamed: its caption, read as the Legend reads a caption (`writtenLegendCaption`), is
-// not blank and is not its key (`legendEntryKey`). The one test of a renamed row, beside the caption reading: paint.js,
-// the key's owner, imports nothing of the Legend, so the test lives here. A Generate keeps a hidden track row's rename
-// (OV-4616), and a draw that leaves a renamed row out keeps it dormant (OV-120).
+// not blank and is not its key (`legendEntryKey`). The test the track-hide retirement and a draw that leaves rows out
+// share, beside the caption reading: paint.js, the key's owner, imports nothing of the Legend, so the test lives here.
+// A Generate keeps a hidden track row's rename (OV-4616), and a draw that leaves a renamed row out keeps it dormant
+// (OV-120). Other readers still compare a caption with the key themselves (OV-4826).
 /** @param {{ readonly caption?: unknown, readonly originalCaption?: unknown }} entry */
 export const isRenamedLegendRow = (entry) => {
   const caption = writtenLegendCaption(entry.caption);
