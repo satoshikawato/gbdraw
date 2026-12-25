@@ -7,13 +7,15 @@
 - Changed: when a record selector picks one record of a GenBank or EMBL
   file, an error in the feature lines of the other records no longer stops
   the read, and an invalid selector is reported before an unreadable file. A
-  Circular LOSATP ring search still reads the proteins of every record of its
-  subject file, so an unreadable record there still stops that search.
+  Linear LOSATP comparison still reads the proteins of every record of each
+  compared file (to size its search), so an unreadable record there still
+  stops that comparison.
 - Changed: accented letters and other non-ASCII text in a record's features
-  read the same whatever the other records of its file hold, with or without
-  a record selector: on a system whose locale encoding is not UTF-8 (such as
-  Windows), a UTF-8 record keeps its text when another record of the file was
-  saved in that locale encoding.
+  read the same whatever the feature lines of the other records of its file
+  hold, with or without a record selector: on a system whose locale encoding
+  is not UTF-8 (such as Windows), a UTF-8 record keeps its text when the
+  feature lines of another record of the file were saved in that locale
+  encoding.
 - Changed: gbdraw keeps the features of GenBank and EMBL files in an
   internal feature table as it reads them, parsing each feature once; the
   features and every figure are the same.

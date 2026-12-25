@@ -27,6 +27,7 @@ from Bio import SeqIO
 import gbdraw
 import gbdraw.api
 from gbdraw.exceptions import InputFileError
+from gbdraw.io.feature_table import FeatureTable, record_feature_table
 from gbdraw.io import record_sequences
 from gbdraw.io.genome import _read_fasta_records, read_flat_file_records
 from gbdraw.io.record_select import parse_record_selector
@@ -636,9 +637,18 @@ def _notes(records: list) -> list[str]:
     return [record.features[0].qualifiers["note"][0] for record in records]
 
 
+def _first_block(table: FeatureTable) -> str:
+    """The text of the first feature's block of ``table``, read again from its file."""
+
+    assert table.source is not None
+    pieces = table.source.feature_block(int(table.block_offset[0]), int(table.block_size[0]))
+    return "".join(line for piece in pieces for line in piece.lines)
+
+
 def test_each_record_s_feature_lines_are_decoded_on_their_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A record's feature text never depends on another record of its file or on the order records are built in:
-    record 1 is UTF-8, record 2 is cp1252 (the locale's encoding), with or without a selector."""
+    """A record's feature text never depends on the feature lines of the other records of its file or on the order
+    records are built in, and a feature's block read again decodes as its record did: record 1 is UTF-8, record 2 is
+    cp1252 (the locale's encoding), with or without a selector."""
 
     from gbdraw.io import input_text
     from gbdraw.io.genome import read_flat_file_headers, record_with_features
@@ -650,6 +660,7 @@ def test_each_record_s_feature_lines_are_decoded_on_their_own(tmp_path: Path, mo
         headers = read_flat_file_headers(str(path))
         built = {index: record_with_features(headers[index]) for index in order}
         assert _notes([built[0], built[1]]) == ["café", "café"], order
+        assert ['/note="café"' in _first_block(record_feature_table(built[n])) for n in (0, 1)] == [True, True], order
     assert _notes(read_flat_file_records(str(path))) == ["café", "café"]
     alone = [read_flat_file_records(str(path), selector=parse_record_selector(f"#{n}"))[0] for n in (1, 2)]
     assert _notes(alone) == ["café", "café"]

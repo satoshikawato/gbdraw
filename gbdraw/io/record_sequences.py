@@ -1750,7 +1750,8 @@ class FlatFeatureRegion:
 
         The region is read in the encoding the file's read ended in; when that is UTF-8 and the region is not, in
         the encoding of every sequence file's second read (:func:`in_sequence_encoding`), for this region only: the
-        file's encoding stays, so a record's features never depend on another record or on the order of builds.
+        file's encoding stays, so a record's features never depend on another record's feature lines or on the order
+        of builds (the header lines of every record, read first, still settle the encoding the regions start from).
         """
 
         built = copy.copy(record)
