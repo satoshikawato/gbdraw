@@ -18,7 +18,7 @@ import math
 import os
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -4046,36 +4046,42 @@ def _legend_rows_of(legend: SavedLegend, store: _LegendRowList) -> list[Mapping[
     return [row for row in rows if isinstance(row, Mapping)] if isinstance(rows, list) else []
 
 
-def _legend_stored_keys(legend: SavedLegend) -> set[str]:
-    """Every row key a Legend's stores hold."""
+class _SavedRuleRowLists(NamedTuple):
+    """The row lists of a saved Legend that tell the key a color rule's row had
+    at Save. ``shown``: the rows the drawing's last listing showed (``entries``
+    without ``dormant``), each with its fill identity (its record's color, else
+    its ``originalColors`` color; None when neither gives one, the Web's Load
+    sends a Session 40-44's entries without colors); ``deleted``: the
+    ``deletedEntries``; ``dormant``: the dormant entries and ``dormantEntries``;
+    ``order``: ``originalOrder``; ``original``: the ``originalColors`` fills by
+    key."""
 
-    keys = {_legend_record_key(row) for store in _LEGEND_ROW_LISTS for row in _legend_rows_of(legend, store)}
-    for store in (*_LEGEND_KEY_LISTS, *_LEGEND_KEYED_STORES):
-        values = legend.get(store)
-        if isinstance(values, (list, Mapping)):
-            keys.update(key for key in values if isinstance(key, str))
-    return keys
+    shown: dict[str, str | None]
+    deleted: frozenset[str]
+    dormant: frozenset[str]
+    order: frozenset[str]
+    original: dict[str, str]
 
 
-def _legend_row_fills(legend: SavedLegend) -> dict[str, str]:
-    """The fill identity of each row a Legend stores, by row key: the color of
-    its first record that has one (entries, then dormant, then deleted), else
-    its original color when ``originalOrder`` lists it. A record without a
-    color (the Web's Load sends a Session 40-44's entries so) gives none."""
-
-    fills: dict[str, str] = {}
-    for store in _LEGEND_ROW_LISTS:
-        for row in _legend_rows_of(legend, store):
-            if row.get("color") is not None:
-                fills.setdefault(_legend_record_key(row), color_identity(row.get("color")))
+def _saved_rule_row_lists(legend: SavedLegend) -> _SavedRuleRowLists:
     colors = legend.get("originalColors")
+    original = {str(key): color_identity(color) for key, color in colors.items()} if isinstance(colors, Mapping) else {}
+    entries = _legend_rows_of(legend, "entries")
+    shown: dict[str, str | None] = {}
+    for row in entries:
+        if row.get("dormant") is not True:
+            key = _legend_record_key(row)
+            color = row.get("color")
+            shown.setdefault(key, color_identity(color) if color is not None else original.get(key))
+    dormant = [row for row in entries if row.get("dormant") is True] + _legend_rows_of(legend, "dormantEntries")
     order = legend.get("originalOrder")
-    if not isinstance(order, list) or not isinstance(colors, Mapping):
-        return fills
-    for key in order:
-        if isinstance(key, str) and key in colors:
-            fills.setdefault(key, color_identity(colors[key]))
-    return fills
+    return _SavedRuleRowLists(
+        shown=shown,
+        deleted=frozenset(_legend_record_key(row) for row in _legend_rows_of(legend, "deletedEntries")),
+        dormant=frozenset(_legend_record_key(row) for row in dormant),
+        order=frozenset(key for key in order if isinstance(key, str)) if isinstance(order, list) else frozenset(),
+        original=original,
+    )
 
 
 # The type colors of each mode slice, given its mode, its ``config`` and its mode's committed set (the Session's top
@@ -4128,6 +4134,60 @@ def _rule_row_groups(rules: object, type_colors: SavedTypeColors) -> dict[str, d
     return groups
 
 
+def _rule_row_bracket_chain(
+    reserved: set[str], caption: str, fill: str, present: Collection[str]
+) -> tuple[str, str | None]:
+    """The first ``caption [fill]`` key the allocation could give (``k1``: not a
+    reserved key, else its ``(2)``, ``(3)`` ...), and the last key of its chain
+    that ``present`` holds: a row named exactly ``k1`` pushed the rule on to
+    the next key, so each next key counts while the one before it is present
+    (None when ``k1`` is not)."""
+
+    preferred = f"{caption} [{fill}]"
+    taken = set(reserved)
+    first = key = str(unique_legend_key(taken, preferred))
+    found: str | None = None
+    while key in present:
+        found = key
+        taken.add(key)
+        key = str(unique_legend_key(taken, preferred))
+    return first, found
+
+
+def _rule_row_save_key(
+    lists: _SavedRuleRowLists, reserved: set[str], caption: str, fill: str, one_fill: bool
+) -> str:
+    """The key the row of one caption and fill had at Save, read from the saved
+    Legend's row lists first, in this order (the first test that holds gives
+    the key; the rows of the table the reading was proposed with):
+
+    1-2. ``k1`` (``_rule_row_bracket_chain``) is a shown or deleted row: the
+         last key of its chain among the shown and deleted rows together (a
+         shown renderer row ``k1`` beside a shown or deleted rule row
+         ``k1 (2)`` reads ``(2)``);
+    3. one fill, and the caption is a shown row in the rule's fill: the caption;
+    4. one fill, and the caption is a deleted row: the caption;
+    5-6. ``k1`` is a dormant row or in ``originalOrder``: ``k1``;
+    7. ``k1`` is in ``originalColors`` in the rule's fill: ``k1``;
+    8. several fills, or the caption is a shown row of another fill: ``k1``;
+    9. else the caption."""
+
+    first, drawn = _rule_row_bracket_chain(reserved, caption, fill, lists.shown.keys() | lists.deleted)
+    if drawn is not None:
+        return drawn
+    if one_fill and caption in lists.shown and lists.shown[caption] in (None, fill):
+        return caption
+    if one_fill and caption in lists.deleted:
+        return caption
+    if first in lists.dormant or first in lists.order:
+        return first
+    if lists.original.get(first) == fill:
+        return first
+    if not one_fill or caption in lists.shown:
+        return first
+    return caption
+
+
 def legend_rule_row_rekeys(
     legend: SavedLegend, rules: object, type_colors: SavedTypeColors
 ) -> list[LegendRuleRowRekey]:
@@ -4135,46 +4195,42 @@ def legend_rule_row_rekeys(
     each with the ids of the rules that draw that row now (an older Reset fill
     rule's: its type's key, D-71).
 
-    Up to Session 50 the row of a caption and fill took the caption as its key;
-    a caption written with several fills, or naming a renderer row of another
-    fill, took ``caption [fill]`` (``(2)``, ``(3)`` against every caption and
-    renderer row), as the release ``v0.14.5`` allocated them over the whole
-    table (``rule_legend_keys`` there). ``originalColors`` lists those
-    renderer rows and, when the rules were drawn at the drawing's first
-    Generate, the rules' own rows too: a key listed there in the rule's own
-    fill is that rule's row, one listed in another fill is a row the
-    allocation stepped over. Here ``legend`` is a slice's Legend with
-    its set's ``originalOrder`` and ``originalColors``: a row of that name is
-    its stored record's fill, else its original color; a ``caption [fill]`` key
-    it stores is also that row's (a renderer row of the same fill drawn with
-    another stroke). Rules of every feature type drew no row. ``type_colors``
-    are the drawing's type colors, which tell a rule an older Reset fill color
-    wrote (``is_saved_reset_rule``).
+    Up to Session 50 the row of a caption and fill took the caption as its key,
+    or ``caption [fill]`` (``(2)``, ``(3)`` against the captions, the keys given
+    to earlier rows and the renderer rows of that draw) when the caption had
+    several fills or named a renderer row of another fill, as the release
+    ``v0.14.5`` allocated them (``rule_legend_keys`` there), captions in code
+    point order, then fills. The saving build writes the rows its last listing
+    showed into the Legend's row lists (``entries``, ``deletedEntries``); the
+    first draw's records (``originalColors``) and the inventory
+    (``originalOrder``) can be stale. So each row's Save-time key is read from
+    the row lists first (``_rule_row_save_key``, the one ordered reading), and
+    only then from the inventory and ``originalColors``; the captions and the
+    keys already given are reserved, the ``originalColors`` keys are not.
+    ``legend`` is a slice's Legend with its set's ``originalOrder`` and
+    ``originalColors``. Rules of every feature type drew no row.
+    ``type_colors`` are the drawing's type colors, which tell a rule an older
+    Reset fill color wrote (``is_saved_reset_rule``). ``kept``: the key is the
+    caption, listed in ``originalColors`` in the rule's fill (a renderer row
+    the rule row joined, D-53).
 
     The twin of ``legendRuleRowRekeys`` in the Web
     ``services/session-drawings-upgrade.js``;
     ``tests/fixtures/sessions/legend-rule-row-id-vectors.json`` pins both.
     """
 
-    stored = _legend_stored_keys(legend)
-    row_fills = _legend_row_fills(legend)
+    lists = _saved_rule_row_lists(legend)
     groups = _rule_row_groups(rules, functools.cache(type_colors))
-    original = legend.get("originalColors")
-    original_colors = original if isinstance(original, Mapping) else {}
-    original_fills = {str(key): color_identity(color) for key, color in original_colors.items()}
     allocated: set[str] = set()
     rekeys: list[LegendRuleRowRekey] = []
     for caption in sorted(groups):
         fills = groups[caption]
         for fill in sorted(fills):
-            stepped_over = (key for key, listed in original_fills.items() if listed != fill)
-            bracket = unique_legend_key({*groups, *allocated, *stepped_over}, f"{caption} [{fill}]")
-            key = caption
-            if len(fills) > 1 or row_fills.get(caption, fill) != fill or bracket in stored:
-                key = bracket
+            key = _rule_row_save_key(lists, {*groups, *allocated}, caption, fill, len(fills) == 1)
+            if key != caption:
                 allocated.add(key)
             members = fills[fill]
-            kept = key == caption and caption in original_colors and color_identity(original_colors[caption]) == fill
+            kept = key == caption and lists.original.get(caption) == fill
             # A row only Reset fill rules drew is its type's row now, named as that row (no rename, D-71); where its
             # key also stays a renderer row (``kept``), that row is the one drawn and nothing moves.
             name = members[0] if len(members) == 1 and other_feature_row_name(members[0]) == caption else caption

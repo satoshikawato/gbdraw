@@ -2101,6 +2101,1413 @@
           "rule:[\"CDS\",\"gene\",\"^ND4$\"]": "#ffe700"
         }
       }
+    },
+    {
+      "name": "D-95 (OV-4751): H5a: the GC content track turned off after a first Generate that drew the rule row as caption [fill]; the last draw lists it under its caption in its fill, so the stroke on that row moves to the rule's id and the stale caption [fill] in originalColors is not its row (table row 3, before originalColors)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          }
+        ],
+        "strokeOverrides": {
+          "GC content": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#a1a1a1]": "#a1a1a1",
+          "GC content": "#a1a1a1"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#a1a1a1",
+          "cap": "GC content"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "GC content",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "GC content",
+          "kept": true
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#a1a1a1"
+          }
+        ],
+        "strokeOverrides": {
+          "GC content": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          },
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "GC content",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#a1a1a1]": "#a1a1a1",
+          "GC content": "#a1a1a1",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": "#a1a1a1"
+        }
+      }
+    },
+    {
+      "name": "D-95 (OV-4751): H7: an OV-1280 Remove left originalOrder and originalColors stale (Hits [#e63946], Hits [#2a9d8f]); the last draw lists the rule row under its caption, so its stroke moves to the rule's id (table row 3)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "Hits",
+            "originalCaption": "Hits",
+            "color": "#e63946"
+          }
+        ],
+        "strokeOverrides": {
+          "Hits": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "Hits [#e63946]",
+          "Hits [#2a9d8f]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "Hits [#e63946]": "#e63946",
+          "Hits [#2a9d8f]": "#2a9d8f"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#e63946",
+          "cap": "Hits"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Hits",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "Hits",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "Hits",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#e63946"
+          }
+        ],
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "Hits [#e63946]",
+          "Hits [#2a9d8f]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "Hits [#e63946]": "#e63946",
+          "Hits [#2a9d8f]": "#2a9d8f"
+        }
+      }
+    },
+    {
+      "name": "D-95 (OV-4751): H7b: the same with the rules added after that drawing's first Generate: originalColors holds no rule row (table row 3)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "Hits",
+            "originalCaption": "Hits",
+            "color": "#e63946"
+          }
+        ],
+        "strokeOverrides": {
+          "Hits": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "Hits [#e63946]",
+          "Hits [#2a9d8f]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#e63946",
+          "cap": "Hits"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Hits",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "Hits",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "Hits",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#e63946"
+          }
+        ],
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "Hits [#e63946]",
+          "Hits [#2a9d8f]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8"
+        }
+      }
+    },
+    {
+      "name": "D-95 (OV-4751): H4a: a renderer row named Coverage [#1f77b4] in the rule's own fill pushed the rule to (2); the chain is walked over the listed rows, so the stroke under (2) moves to the rule's id and the renamed renderer row keeps its key (table row 1)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "Renamed type",
+            "originalCaption": "Coverage [#1f77b4]",
+            "color": "#1f77b4"
+          },
+          {
+            "caption": "Coverage [#1f77b4] (2)",
+            "originalCaption": "Coverage [#1f77b4] (2)",
+            "color": "#1f77b4"
+          },
+          {
+            "caption": "Coverage [#ffe700]",
+            "originalCaption": "Coverage [#ffe700]",
+            "color": "#ffe700"
+          }
+        ],
+        "originalOrder": [
+          "Coverage [#1f77b4]",
+          "Coverage [#1f77b4] (2)",
+          "Coverage [#ffe700]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "Coverage [#1f77b4]": "#1f77b4",
+          "Coverage [#1f77b4] (2)": "#1f77b4",
+          "Coverage [#ffe700]": "#ffe700"
+        },
+        "strokeOverrides": {
+          "Coverage [#1f77b4] (2)": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND4$",
+          "color": "#ffe700",
+          "cap": "Coverage"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND5$",
+          "color": "#1f77b4",
+          "cap": "Coverage"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Coverage [#1f77b4] (2)",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND5$\"]"
+          ],
+          "name": "Coverage",
+          "kept": false
+        },
+        {
+          "fromKey": "Coverage [#ffe700]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND4$\"]"
+          ],
+          "name": "Coverage",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Renamed type",
+            "originalCaption": "Coverage [#1f77b4]",
+            "color": "#1f77b4"
+          },
+          {
+            "caption": "Coverage",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND5$\"]",
+            "color": "#1f77b4"
+          },
+          {
+            "caption": "Coverage",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND4$\"]",
+            "color": "#ffe700"
+          }
+        ],
+        "originalOrder": [
+          "Coverage [#1f77b4]",
+          "rule:[\"CDS\",\"gene\",\"^ND5$\"]",
+          "rule:[\"CDS\",\"gene\",\"^ND4$\"]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "Coverage [#1f77b4]": "#1f77b4",
+          "rule:[\"CDS\",\"gene\",\"^ND5$\"]": "#1f77b4",
+          "rule:[\"CDS\",\"gene\",\"^ND4$\"]": "#ffe700"
+        },
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^ND5$\"]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        }
+      }
+    },
+    {
+      "name": "D-95 (OV-4751): H4b: the same with the rules added after the drawing's first Generate (originalColors without the rule rows): the chain still reads (2) (table row 1)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "Renamed type",
+            "originalCaption": "Coverage [#1f77b4]",
+            "color": "#1f77b4"
+          },
+          {
+            "caption": "Coverage [#1f77b4] (2)",
+            "originalCaption": "Coverage [#1f77b4] (2)",
+            "color": "#1f77b4"
+          },
+          {
+            "caption": "Coverage [#ffe700]",
+            "originalCaption": "Coverage [#ffe700]",
+            "color": "#ffe700"
+          }
+        ],
+        "originalOrder": [
+          "Coverage [#1f77b4]",
+          "Coverage [#1f77b4] (2)",
+          "Coverage [#ffe700]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "Coverage [#1f77b4]": "#1f77b4"
+        },
+        "strokeOverrides": {
+          "Coverage [#1f77b4] (2)": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND4$",
+          "color": "#ffe700",
+          "cap": "Coverage"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND5$",
+          "color": "#1f77b4",
+          "cap": "Coverage"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Coverage [#1f77b4] (2)",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND5$\"]"
+          ],
+          "name": "Coverage",
+          "kept": false
+        },
+        {
+          "fromKey": "Coverage [#ffe700]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND4$\"]"
+          ],
+          "name": "Coverage",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Renamed type",
+            "originalCaption": "Coverage [#1f77b4]",
+            "color": "#1f77b4"
+          },
+          {
+            "caption": "Coverage",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND5$\"]",
+            "color": "#1f77b4"
+          },
+          {
+            "caption": "Coverage",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND4$\"]",
+            "color": "#ffe700"
+          }
+        ],
+        "originalOrder": [
+          "Coverage [#1f77b4]",
+          "rule:[\"CDS\",\"gene\",\"^ND5$\"]",
+          "rule:[\"CDS\",\"gene\",\"^ND4$\"]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "Coverage [#1f77b4]": "#1f77b4"
+        },
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^ND5$\"]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        }
+      }
+    },
+    {
+      "name": "D-95 (OV-4751): b: the rule row hidden (deleted) by the user while the GC content track is on; the deleted caption [fill] is the rule row, so its deleted record moves to the rule's id (table row 2)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          }
+        ],
+        "deletedEntries": [
+          {
+            "caption": "GC content [#a1a1a1]",
+            "originalCaption": "GC content [#a1a1a1]",
+            "color": "#a1a1a1"
+          }
+        ],
+        "originalOrder": [
+          "CDS",
+          "GC content [#a1a1a1]",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#a1a1a1]": "#a1a1a1",
+          "GC content": "#a1a1a1"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#a1a1a1",
+          "cap": "GC content"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "GC content [#a1a1a1]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "GC content",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          }
+        ],
+        "deletedEntries": [
+          {
+            "caption": "GC content",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#a1a1a1"
+          }
+        ],
+        "originalOrder": [
+          "CDS",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": "#a1a1a1",
+          "GC content": "#a1a1a1"
+        }
+      }
+    },
+    {
+      "name": "D-95 (OV-4751): c: a stroke stored under caption [fill] while the GC content track was on, then the track turned off and Generate: the last draw lists the rule row under its caption, which is its Save-time key; the stroke under the other candidate key stays where it is (v0.14.5 did not show it at Save) (table row 3)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          }
+        ],
+        "strokeOverrides": {
+          "GC content [#a1a1a1]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#a1a1a1]": "#a1a1a1",
+          "GC content": "#a1a1a1"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#a1a1a1",
+          "cap": "GC content"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "GC content",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "GC content",
+          "kept": true
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#a1a1a1"
+          }
+        ],
+        "strokeOverrides": {
+          "GC content [#a1a1a1]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "GC content",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#a1a1a1]": "#a1a1a1",
+          "GC content": "#a1a1a1",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": "#a1a1a1"
+        }
+      }
+    },
+    {
+      "name": "D-95 (OV-4751): c+: (c) plus a stroke on the rule row as shown at Save (under its caption): that stroke reaches the rule's id, and the older stroke under caption [fill] does not replace it (table row 3)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          }
+        ],
+        "strokeOverrides": {
+          "GC content [#a1a1a1]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          },
+          "GC content": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#000000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#a1a1a1]": "#a1a1a1",
+          "GC content": "#a1a1a1"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#a1a1a1",
+          "cap": "GC content"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "GC content",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "GC content",
+          "kept": true
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#a1a1a1"
+          }
+        ],
+        "strokeOverrides": {
+          "GC content [#a1a1a1]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          },
+          "GC content": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#000000",
+            "strokeWidth": 3
+          },
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#000000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "GC content",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#a1a1a1]": "#a1a1a1",
+          "GC content": "#a1a1a1",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": "#a1a1a1"
+        }
+      }
+    },
+    {
+      "name": "D-95 (OV-4751): d1: a rule recolored #2ca02c -> #a1a1a1 beside the GC content row, then Generate: the listed caption [fill] is the rule row though originalColors still holds the old fill's key, so its stroke moves to the rule's id (table row 1)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "GC content [#a1a1a1]",
+            "originalCaption": "GC content [#a1a1a1]",
+            "color": "#a1a1a1"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          }
+        ],
+        "originalOrder": [
+          "CDS",
+          "GC content [#a1a1a1]",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#2ca02c]": "#2ca02c",
+          "GC content": "#a1a1a1"
+        },
+        "strokeOverrides": {
+          "GC content [#a1a1a1]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#a1a1a1",
+          "cap": "GC content"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "GC content [#a1a1a1]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "GC content",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#a1a1a1"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          }
+        ],
+        "originalOrder": [
+          "CDS",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#2ca02c]": "#2ca02c",
+          "GC content": "#a1a1a1"
+        },
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        }
+      }
+    },
+    {
+      "name": "D-95 (OV-4751): d2: two fills made one by a recolor (the rule commit moved the caption [fill] row to the caption): the caption listed in the rule's fill is the row, a stale caption [fill] of the old fill in originalColors is not (table row 3)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "Complex IV",
+            "originalCaption": "Complex IV",
+            "color": "#ffe700"
+          }
+        ],
+        "originalOrder": [
+          "CDS",
+          "Complex IV"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "Complex IV": "#ffe700",
+          "Complex IV [#1f77b4]": "#1f77b4"
+        },
+        "strokeOverrides": {
+          "Complex IV": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^COX1$",
+          "color": "#ffe700",
+          "cap": "Complex IV"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^COX2$",
+          "color": "#ffe700",
+          "cap": "Complex IV"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Complex IV",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^COX1$\"]",
+            "rule:[\"CDS\",\"gene\",\"^COX2$\"]"
+          ],
+          "name": "Complex IV",
+          "kept": true
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "Complex IV",
+            "originalCaption": "Complex IV",
+            "color": "#ffe700"
+          },
+          {
+            "caption": "Complex IV",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^COX1$\"]",
+            "color": "#ffe700"
+          },
+          {
+            "caption": "Complex IV",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^COX2$\"]",
+            "color": "#ffe700"
+          }
+        ],
+        "originalOrder": [
+          "CDS",
+          "Complex IV",
+          "rule:[\"CDS\",\"gene\",\"^COX1$\"]",
+          "rule:[\"CDS\",\"gene\",\"^COX2$\"]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "Complex IV": "#ffe700",
+          "rule:[\"CDS\",\"gene\",\"^COX1$\"]": "#ffe700",
+          "rule:[\"CDS\",\"gene\",\"^COX2$\"]": "#ffe700",
+          "Complex IV [#1f77b4]": "#1f77b4"
+        },
+        "strokeOverrides": {
+          "Complex IV": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          },
+          "rule:[\"CDS\",\"gene\",\"^COX1$\"]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          },
+          "rule:[\"CDS\",\"gene\",\"^COX2$\"]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        }
+      }
+    },
+    {
+      "name": "D-95 (OV-4751): e: the rule's features all hidden at Save with a stroke under caption [fill], the GC content track on, and the rule's fill (#2ca02c) not the track's: the listed GC content row is of another fill, so caption [fill] is the rule row and its stroke moves to the rule's id (table row 7)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          }
+        ],
+        "strokeOverrides": {
+          "GC content [#2ca02c]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#2ca02c]": "#2ca02c",
+          "GC content": "#a1a1a1"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#2ca02c",
+          "cap": "GC content"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "GC content [#2ca02c]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "GC content",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          }
+        ],
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": "#2ca02c",
+          "GC content": "#a1a1a1"
+        }
+      }
+    },
+    {
+      "name": "D-95 (OV-4751): H5a, the row deleted: the GC content track turned off after a first Generate that drew the rule row as caption [fill], and the user deleted the row the last draw drew under its caption: the deleted caption is the row, before the stale caption [fill] in originalColors (table row 4)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          }
+        ],
+        "strokeOverrides": {
+          "GC content": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#a1a1a1]": "#a1a1a1",
+          "GC content": "#a1a1a1"
+        },
+        "deletedEntries": [
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          }
+        ]
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#a1a1a1",
+          "cap": "GC content"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "GC content",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "GC content",
+          "kept": true
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          }
+        ],
+        "strokeOverrides": {
+          "GC content": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          },
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "GC content",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#a1a1a1]": "#a1a1a1",
+          "GC content": "#a1a1a1",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": "#a1a1a1"
+        },
+        "deletedEntries": [
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#a1a1a1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "D-95 (OV-4751): H1b, the rules added after the drawing's first Generate and no Legend entries stored: the last draw's originalOrder lists caption [fill], so it is the rule row and its stroke moves to the rule's id (table row 6)",
+      "legend": {
+        "originalOrder": [
+          "CDS",
+          "GC content [#a1a1a1]",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content": "#a1a1a1"
+        },
+        "entries": [],
+        "strokeOverrides": {
+          "GC content [#a1a1a1]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#a1a1a1",
+          "cap": "GC content"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "GC content [#a1a1a1]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "GC content",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "originalOrder": [
+          "CDS",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content": "#a1a1a1"
+        },
+        "entries": [],
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        }
+      }
+    },
+    {
+      "name": "D-95 (OV-4751): not settled by the saved lists (b against b2, byte-identical Legend lists): the rule row of the GC content rule hidden by the user and then the GC content track turned off before Save; D-95 reads the deleted caption [fill] as the row (as in b), so Load hides the row that v0.14.5 showed at Save (table row 2)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          }
+        ],
+        "deletedEntries": [
+          {
+            "caption": "GC content [#a1a1a1]",
+            "originalCaption": "GC content [#a1a1a1]",
+            "color": "#a1a1a1"
+          }
+        ],
+        "originalOrder": [
+          "CDS",
+          "GC content [#a1a1a1]",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#a1a1a1]": "#a1a1a1",
+          "GC content": "#a1a1a1"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#a1a1a1",
+          "cap": "GC content"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "GC content [#a1a1a1]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "GC content",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          }
+        ],
+        "deletedEntries": [
+          {
+            "caption": "GC content",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#a1a1a1"
+          }
+        ],
+        "originalOrder": [
+          "CDS",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": "#a1a1a1",
+          "GC content": "#a1a1a1"
+        }
+      }
+    },
+    {
+      "name": "D-95 (OV-4751): not settled by the saved lists (e against c, byte-identical Legend lists): the GC content rule's features all hidden at Save, the track on, a stroke under caption [fill], the rule's fill the track's (#a1a1a1); D-95 reads the listed caption as the row (as in c), so the stroke stays under caption [fill] and does not return when the features are shown again (table row 3)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          }
+        ],
+        "strokeOverrides": {
+          "GC content [#a1a1a1]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#a1a1a1]": "#a1a1a1",
+          "GC content": "#a1a1a1"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#a1a1a1",
+          "cap": "GC content"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "GC content",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "GC content",
+          "kept": true
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#a1a1a1"
+          }
+        ],
+        "strokeOverrides": {
+          "GC content [#a1a1a1]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "GC content",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#a1a1a1]": "#a1a1a1",
+          "GC content": "#a1a1a1",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": "#a1a1a1"
+        }
+      }
     }
   ],
   "sessionCases": [
