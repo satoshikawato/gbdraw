@@ -28,6 +28,8 @@ const { displayedLegendRowColors } = await import('../../gbdraw/web/js/app/candi
 const { legendEditConfigLeaves } = await import('../../gbdraw/web/js/services/legend-draft-rows.js');
 const { landedLegendRowKeys } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
 const { pythonLegendRows } = await import('../../gbdraw/web/js/services/legend-svg.js');
+const { resultBaseAttribute } = await import('../../gbdraw/web/js/services/result-paint-bases.js');
+const { createLegendSortActions } = await import('../../gbdraw/web/js/app/legend/sort-actions.js');
 
 const ref = (value) => ({ value });
 // `CDS product p0 #ff0000 "Marker"` splits CDS: Python draws the rule row and 'other proteins', no row 'CDS'.
@@ -45,10 +47,15 @@ const resultOf = (rows, named = {}) => {
   return svgOf(rows);
 };
 
-const editorOf = ({ deleted = [], colors = {}, strokes = {}, inventory = ['CDS'], listedEntries = [], dormant = [], result = svgOf(splitRows()) } = {}) => {
+// A row Python renamed: it shows the name as its key and records Python's key (gbdraw/legend/table.py).
+const pythonRenamed = (key, name, fill, y) => row(name, fill, y, { [resultBaseAttribute('data-legend-key')]: key });
+
+const editorOf = ({
+  deleted = [], colors = {}, strokes = {}, inventory = ['CDS'], listedEntries = [], dormant = [], result = svgOf(splitRows()), results = 1
+} = {}) => {
   let svg = result;
   const state = withDrawings({
-    results: ref([{ name: 'r.svg', content: 'unchanged' }]), selectedResultIndex: ref(0),
+    results: ref(Array.from({ length: results }, (_, at) => ({ name: `r${at}.svg`, content: 'unchanged' }))), selectedResultIndex: ref(0),
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? svg : null) }),
     displayedResultMetadata: () => null, extractedFeatures: ref([]), adv: {},
     legendEntries: ref(listedEntries), deletedLegendEntries: ref(deleted.map((key) => ({ caption: key, originalCaption: key }))),
@@ -111,8 +118,7 @@ test('the Legend tab shows a type key\'s dormant name on its "other" row and kee
   assert.equal(drawnNames(drawing, svgOf(splitRows())).drawn.get(OTHER), 'Coding', 'Save writes the name the figure draws');
 });
 
-// REVIEW-S26-RV4 NEW-1: a type key's name the tab had stored as its "other" row's own rename outlived the split and
-// hid the user's later rename of the type key when a captioned rule split the type again.
+// A type key's name the tab had stored as its "other" row's own rename outlived the split and hid the user's later rename of the type key when a captioned rule split the type again.
 test('a rename of a type key made after a split ended is the name its "other" row draws when a rule splits it again', () => {
   const { drawing, draw } = editorOf({
     inventory: [RULE, OTHER], dormant: [{ caption: 'Coding', originalCaption: 'CDS' }], result: resultOf(splitRows(), { [OTHER]: 'Coding' })
@@ -127,6 +133,62 @@ test('a rename of a type key made after a split ended is the name its "other" ro
   assert.equal(drawn.get(OTHER), 'Proteins', `${OTHER} draws the latest name of CDS`);
   assert.deepEqual(names, [['CDS', 'Proteins']], 'the request sends the user\'s latest name alone');
   assert.deepEqual(named(drawing.dormantLegendEntries.value), [], `${OTHER} holds no name of its own`);
+});
+
+// An Undo of a History step made on another batch Result (B19): Result A, shown, is split and its "other" row shows
+// `X`, the name a dormant CDS rename lands there; the step renamed CDS `Coding` -> `X` on Result B, which draws CDS.
+// The Undo restores B's list [CDS=Coding]; A's list is written from the rows A shows. The "other" row keeps its own
+// name (the rename of its own key in the lists A was drawn from, else its key), never the name CDS's edit lands on
+// it, and CDS's restored name stays as a draw keeps the rename of a row it does not draw (OV-120).
+const undoneOnOtherResult = () => {
+  const editor = editorOf({
+    results: 2, inventory: [RULE, OTHER], dormant: [{ caption: 'X', originalCaption: 'CDS' }],
+    result: svgOf([row(RULE, RED, 0, { 'data-legend-name': 'Marker' }), pythonRenamed(OTHER, 'X', '#84b9ec', 20)])
+  });
+  editor.drawing.legendEntries.value = [{ caption: 'Coding', originalCaption: 'CDS' }];
+  editor.drawing.dormantLegendEntries.value = [];
+  assert.equal(editor.actions.adoptRestoredLegend({ from: [{ caption: 'X', originalCaption: 'CDS' }] }), true);
+  return editor;
+};
+
+test('an Undo of a step made on another Result lists the shown Result\'s "other" row under its own name (B19)', () => {
+  const { drawing } = undoneOnOtherResult();
+  assert.deepEqual(named(drawing.legendEntries.value), [`${RULE}=${RULE}`, `${OTHER}=${OTHER}`], `${OTHER} holds no name of CDS's`);
+  assert.deepEqual(named(drawing.dormantLegendEntries.value), ['CDS=Coding'], 'the name the Undo restored stays CDS\'s');
+  const { names, drawn } = drawnNames(drawing, svgOf(splitRows()));
+  assert.deepEqual(names, [['CDS', 'Coding']], 'the request sends no name the Undo took back');
+  assert.equal(drawn.get(OTHER), 'Coding', `${OTHER} draws the name the Undo restored`);
+});
+
+test('after such an Undo a later rename of the type key is the name its "other" row draws when a rule splits it again', () => {
+  const { drawing, draw } = undoneOnOtherResult();
+  draw(svgOf([row(RULE, RED, 0, { 'data-legend-name': 'Marker' }), pythonRenamed(OTHER, 'Coding', '#84b9ec', 20)]));
+  // The rule is removed, CDS is renamed Proteins, the rule is added again.
+  draw(svgOf([pythonRenamed('CDS', 'Coding', '#84b9ec', 0)]));
+  assert.deepEqual(named(drawing.legendEntries.value), ['CDS=Coding']);
+  drawing.legendEntries.value = drawing.legendEntries.value.map((entry) => ({ ...entry, caption: 'Proteins' }));
+  const { names, drawn } = drawnNames(drawing, svgOf(splitRows()));
+  assert.deepEqual(names, [['CDS', 'Proteins']], 'the request sends the user\'s latest name alone');
+  assert.equal(drawn.get(OTHER), 'Proteins', `${OTHER} draws the latest name of CDS`);
+});
+
+// Sort A-Z orders the rows by the name each shows (`shownLegendEntryName`): the "other" row by the type key's name
+// it shows, a captioned rule row by its caption, never by a stored caption or a key the row does not show.
+const sortedAZ = (rows, inventory, dormant = []) => {
+  const { state, actions, drawing } = editorOf({ inventory, dormant, result: svgOf(rows) });
+  createLegendSortActions({ state, showLegendStructure: () => {}, shownLegendEntryName: actions.shownLegendEntryName })
+    .sortLegendEntries('asc');
+  return drawing.legendEntries.value.map((entry) => actions.shownLegendEntryName(entry));
+};
+const markerRow = () => resultOf([row(RULE, RED, 0, { 'data-legend-name': 'Marker' })], { [RULE]: 'Marker' }).querySelector('g[data-legend-key]');
+
+test('Sort A-Z places the "other" row by the type key\'s name it shows', () => {
+  const rows = [markerRow(), pythonRenamed(OTHER, 'Coding', '#84b9ec', 20), row('gene', '#aaaaaa', 40)];
+  assert.deepEqual(sortedAZ(rows, [RULE, OTHER, 'gene'], [{ caption: 'Coding', originalCaption: 'CDS' }]), ['Coding', 'gene', 'Marker']);
+});
+
+test('Sort A-Z places a captioned rule row by its caption, not its key', () => {
+  assert.deepEqual(sortedAZ([row('ncRNA', '#aaaaaa', 0), markerRow()], ['ncRNA', RULE]), ['Marker', 'ncRNA']);
 });
 
 // Two names for one row: the executor and Python draw the last one (`landedLegendEdits`, `names.update`), so the

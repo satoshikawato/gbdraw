@@ -523,7 +523,8 @@ console.log('History restores nullable config values and preserves key guards.')
     buildEditorStateData: config.buildEditorStateData, applyEditorStateData: config.applyEditorStateData
   });
   const orderHistory = routerOver(orderSnapshots);
-  const sort = createLegendSortActions({ state, showLegendStructure: () => {} });
+  // Move and Sort by default read no shown name; the rows show their captions.
+  const sort = createLegendSortActions({ state, showLegendStructure: () => {}, shownLegendEntryName: (entry) => entry.caption });
   const shown = () => [drawing.legendEntries.value.map((entry) => entry.caption), drawing.legendOrderEdited?.value];
   await orderHistory.initializeIntentBaseline();
   await orderHistory.runUndoable('Move legend entry', () => sort.moveLegendEntry(0, 2));

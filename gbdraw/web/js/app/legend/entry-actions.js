@@ -74,7 +74,7 @@ const legendCaption = (entry) => String(entry?.caption || '').trim();
 // lands them (`legendRowEditKeys`, D-73, D-76, D-77). The compile's fills are those of rows not deleted
 // (`styledRow`). A row's name is the last rename the compile sends of its own key, as the executor writes the names
 // in their order; a name that lands on the row from another key (a type key's on its "other" row) stays that key's
-// edit, and the name field shows it as the Result draws it (`shownLegendEntryName`, REVIEW-S26-RV4 NEW-1).
+// edit, and the name field shows it as the Result draws it (`shownLegendEntryName`).
 /**
  * @param {SVGSVGElement} svg
  * @param {{ entries: readonly EntryRecord[], dormant: readonly EntryRecord[], deleted: readonly EntryRecord[],
@@ -288,6 +288,30 @@ const dormantAfterDraw = (drawing, { previous, dormant, drawn }) => {
     return [{ caption, originalCaption, featureIds: [] }];
   };
   return [...previous.flatMap(keptOf(false)), ...dormant.flatMap(keptOf(true))];
+};
+
+// The order of the list B19 writes (`adoptRestoredLegend`): a Result already in
+// the order keeps its own entries' places (B18); a returned entry takes its
+// place in the order, and own entries follow. A step that leaves the default
+// order of the Result it was made on gives this Result its own default order
+// (OV-47).
+/**
+ * @param {EntryRecord[]} entries The displayed Result's adopted entries, returning ones last.
+ * @param {{ before: ReadonlyMap<string, EntryRecord>, after: ReadonlyMap<string, EntryRecord>,
+ *   returning: readonly EntryRecord[], generated: readonly EntryRecord[], inventories: readonly (readonly string[])[],
+ *   inventory: readonly string[], orderEdited: boolean }} step The step's two sides by key (`from`, the restored
+ *   list), its returning entries, the restored list's rows of Python's, each Result's inventory, the displayed
+ *   Result's inventory, and whether the order is the user's own.
+ * @returns {EntryRecord[]}
+ */
+const adoptedEntryOrder = (entries, { before, after, returning, generated, inventories, inventory, orderEdited }) => {
+  const orderChanged = [...before.keys()].join('\u0000') !== [...after.keys()].join('\u0000');
+  if (!orderChanged && returning.length === 0) return entries;
+  const restoresDefault = !orderEdited && inventories.some((each) => (
+    generated.every((entry) => each.includes(legendEntryKey(entry)))
+  ));
+  const order = inventory.length > 0 && restoresDefault ? defaultLegendKeyOrder(entries, [...inventory]) : [...after.keys()];
+  return entriesInOrder(entries, order, { keepFollowed: returning.length === 0 });
 };
 
 /**
@@ -618,11 +642,14 @@ export const createLegendEntryActions = ({
   // restored list describes that Result, so the displayed Result's list is
   // written from the rows it shows and the step's shared Legend intent, from
   // its other side `from` to the restored list: captions, colors, deletions,
-  // returning rows, and the order. An entry only another Result draws is never
-  // listed here and an entry only this Result draws stays; the port then shows
-  // the list. Outside a batch, or when `from` lists the rows this Result shows,
-  // the restored list describes this Result and stays. Returns whether the
-  // list was rewritten.
+  // returning rows, and the order. The rows it shows are listed from `from`,
+  // the list the Result was drawn from: each under its own key's name, never
+  // a name another key's edit lands on it. An entry only another Result draws
+  // is never listed here; its rename stays, as a draw keeps the rename of a
+  // row it does not draw (OV-120), and an entry only this Result draws stays;
+  // the port then shows the list. Outside a batch, or when `from` lists the
+  // rows this Result shows, the restored list describes this Result and
+  // stays. Returns whether the list was rewritten.
   /** @param {{ from?: EntryRecord[] | null }} [options] */
   const adoptRestoredLegend = ({ from = null } = {}) => {
     const drawing = state.activeDrawing();
@@ -631,7 +658,7 @@ export const createLegendEntryActions = ({
     const restored = drawing.legendEntries.value;
     if (!svg || results.value.length < 2 || !Array.isArray(from)) return false;
     const mounted = listLegendRows(svg, {
-      entries: restored, dormant: drawing.dormantLegendEntries.value, overrides: drawing.legendColorOverrides, asShown: true
+      entries: from, dormant: drawing.dormantLegendEntries.value, overrides: drawing.legendColorOverrides, asShown: true
     });
     if (!mounted) return false;
     // A row is its key and the name it shows: two rows may show one name.
@@ -664,24 +691,16 @@ export const createLegendEntryActions = ({
     let entries = mounted.entries.flatMap((entry) => {
       const next = after.get(legendEntryKey(entry));
       if (!next) return before.has(legendEntryKey(entry)) ? [] : [entry];
-      return [{ ...entry, caption: legendCaption(next), color: stepColor(entry, next) }];
+      return [{ ...entry, caption: legendCaption(next), color: stepColor(entry, next), featureIds: next.featureIds || [] }];
     });
     entries = [...entries, ...returning];
-    // A Result already in the order keeps its own entries' places (B18); a
-    // returned entry takes its place in the order, and own entries follow. A
-    // step that leaves the default order of the Result it was made on gives
-    // this Result its own default order (OV-47).
-    const orderChanged = [...before.keys()].join('\u0000') !== [...after.keys()].join('\u0000');
-    const generatedEntries = restored.filter((entry) => !editorRow(entry));
-    const restoresDefault = [...inventoryByResult.values()].some((inventory) => (
-      generatedEntries.every((entry) => inventory.includes(legendEntryKey(entry)))
-    )) && !drawing.legendOrderEdited.value;
-    if (orderChanged || returning.length > 0) {
-      const order = originalLegendOrder.value.length > 0 && restoresDefault
-        ? defaultLegendKeyOrder(entries, [...originalLegendOrder.value])
-        : [...after.keys()];
-      entries = entriesInOrder(entries, order, { keepFollowed: returning.length === 0 });
-    }
+    entries = adoptedEntryOrder(entries, {
+      before, after, returning, generated: restored.filter((entry) => !editorRow(entry)),
+      inventories: [...inventoryByResult.values()], inventory: originalLegendOrder.value, orderEdited: drawing.legendOrderEdited.value
+    });
+    replaceDormantLegendRows(drawing.slices.paint, keptRowsOf(dormantAfterDraw(drawing, {
+      previous: [...restored], dormant: [...drawing.dormantLegendEntries.value], drawn: entries
+    })));
     replaceLegendRows(drawing.slices.paint, listedRowsOf(entries));
     return true;
   };
@@ -928,8 +947,9 @@ export const createLegendEntryActions = ({
    * keeps that entry's feature ids. An editor row is listed when
    * the intent lists it. The Result gives the rows' order and the paint the
    * executor showed from the intent; a row of Python's it does not show takes
-   * its place in the inventory (`placeByInventory`). `asShown` lists the rows the Result shows
-   * under the keys they show (B19 reads the list a Result showed). Also the
+   * its place in the inventory (`placeByInventory`). `asShown` lists the rows the Result shows,
+   * its deleted and hidden rows and editor rows included, each row of Python's
+   * named as a listed one (B19 reads the list a Result showed). Also the
    * generated captions: the keys of the listed rows of Python's. A row of a
    * drawn track the intent hides (`hidden`) is not listed, as the live
    * compile deletes it (OV-1198). A listed row of Python's holds no color: its
@@ -986,7 +1006,7 @@ export const createLegendEntryActions = ({
           generatedCaptions.add(key);
           return;
         }
-        const caption = asShown ? row.shownKey : (nameOf.get(key) || legendCaption(named) || key);
+        const caption = nameOf.get(key) || legendCaption(named) || key;
         const entry = intentEntry((each) => legendEntryKey(each) === key && legendCaption(each) === caption)
           || intentEntry((each) => legendEntryKey(each) === key);
         generatedCaptions.add(key);

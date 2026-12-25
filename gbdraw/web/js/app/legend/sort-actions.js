@@ -11,10 +11,12 @@ import { isLegendOrderEdited } from '../../services/legend-svg.js';
  * @typedef {object} LegendSortActionsOptions
  * @property {Pick<WebState, 'activeDrawing' | 'sessionOperationAvailability' | 'originalLegendOrder'>} state
  * @property {() => unknown} showLegendStructure The root's show of the Legend structure intent.
+ * @property {(entry: LegendRow) => string} shownLegendEntryName The entry owner's name the Legend tab shows for a
+ *   listed row: the name the displayed Result draws for it. Sort A-Z orders the rows by it.
  */
 
 /** @param {LegendSortActionsOptions} options */
-export const createLegendSortActions = ({ state, showLegendStructure }) => {
+export const createLegendSortActions = ({ state, showLegendStructure, shownLegendEntryName }) => {
   const { originalLegendOrder } = state;
 
   // Each row is moved as itself, never by its name: two rows may show one name.
@@ -39,6 +41,11 @@ export const createLegendSortActions = ({ state, showLegendStructure }) => {
   const applyUserOrder = (drawing, ordered) => applyLegendEntryOrder(
     drawing, ordered, isLegendOrderEdited(ordered, originalLegendOrder.value)
   );
+
+  // Sort A-Z compares the names the rows show, never a stored caption or a key the row does not show.
+  /** @param {LegendRow} left @param {LegendRow} right */
+  const compareShownNames = (left, right) => String(shownLegendEntryName(left))
+    .localeCompare(String(shownLegendEntryName(right)), undefined, { sensitivity: 'base' });
 
   /** @param {DrawingState} drawing @returns {LegendRow[]} */
   const listedRows = (drawing) => drawing.legendEntries.value.filter((entry) => entry.caption);
@@ -69,9 +76,7 @@ export const createLegendSortActions = ({ state, showLegendStructure }) => {
     const current = listedRows(drawing);
     if (current.length < 2) return;
     const sign = direction === 'asc' ? 1 : -1;
-    applyUserOrder(drawing, stableSorted(current, (left, right) => (
-      sign * String(left.caption).localeCompare(String(right.caption), undefined, { sensitivity: 'base' })
-    )));
+    applyUserOrder(drawing, stableSorted(current, (left, right) => sign * compareShownNames(left, right)));
   };
 
   const sortLegendEntriesByDefault = () => {
@@ -89,7 +94,7 @@ export const createLegendSortActions = ({ state, showLegendStructure }) => {
       if (leftRank !== -1 && rightRank !== -1) return leftRank - rightRank;
       if (leftRank !== -1) return -1;
       if (rightRank !== -1) return 1;
-      return String(left.caption).localeCompare(String(right.caption), undefined, { sensitivity: 'base' });
+      return compareShownNames(left, right);
     }), false);
   };
 

@@ -443,7 +443,8 @@ const mockLegendEntry = (caption, color, x) => {
     legendStrokeOverrides: {},
     legendColorOverrides: {},
     manualSpecificRules: [],
-    skipCaptureBaseConfig: ref(false)
+    skipCaptureBaseConfig: ref(false),
+    ruleMatchingPending: ref(false)
   };
   const actions = createLegendEntryActions({
     state: withDrawings(state),
@@ -468,7 +469,10 @@ const mockLegendEntry = (caption, color, x) => {
   assert.deepEqual(generate('Core', 'Added', 'Other'), [], 'an unedited Legend order replays no order');
 
   // Sort Z-A, then Generate replays it; a new category follows the edited order.
-  createLegendSortActions({ state: withDrawings(state), showLegendStructure: () => render(...state.legendEntries.value.map((entry) => entry.caption)) })
+  createLegendSortActions({
+    state: withDrawings(state), showLegendStructure: () => render(...state.legendEntries.value.map((entry) => entry.caption)),
+    shownLegendEntryName: actions.shownLegendEntryName
+  })
     .sortLegendEntries('desc');
   assert.equal(state.legendOrderEdited.value, true, 'the Sort records the order as the user\'s own');
   assert.deepEqual(generate('Other', 'Core', 'Added', 'Late'), [['Other', 'Core', 'Added']]);
@@ -521,7 +525,8 @@ const mockLegendEntry = (caption, color, x) => {
     legendStrokeOverrides: {},
     legendColorOverrides: {},
     manualSpecificRules: [],
-    skipCaptureBaseConfig: ref(false)
+    skipCaptureBaseConfig: ref(false),
+    ruleMatchingPending: ref(false)
   };
   let commits = 0;
   const actions = createLegendEntryActions({
@@ -576,7 +581,8 @@ const mockLegendEntry = (caption, color, x) => {
   let shows = 0;
   const sortActions = createLegendSortActions({
     state: withDrawings(state),
-    showLegendStructure: () => { shows += 1; }
+    showLegendStructure: () => { shows += 1; },
+    shownLegendEntryName: actions.shownLegendEntryName
   });
   drawnRows = shownRows();
   sortActions.sortLegendEntries('asc');
@@ -615,7 +621,10 @@ const mockLegendEntry = (caption, color, x) => {
     originalLegendOrder: ref(['CDS', 'tRNA', 'rRNA'])
   });
   let shows = 0;
-  const sortActions = createLegendSortActions({ state: drawing, showLegendStructure: () => { shows += 1; } });
+  // The rows show their captions.
+  const sortActions = createLegendSortActions({
+    state: drawing, showLegendStructure: () => { shows += 1; }, shownLegendEntryName: (entry) => entry.caption
+  });
   const listed = () => drawing.legendEntries.value.map((entry) => entry.caption);
   const edited = () => drawing.legendOrderEdited?.value;
   sortActions.moveLegendEntry(0, 2);

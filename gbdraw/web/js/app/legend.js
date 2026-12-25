@@ -62,7 +62,7 @@ export const createLegendManager = ({
     readRegisteredFontFaces: () => registeredLegendFaces(state.loadedFonts.value)
   });
   const entryActions = createLegendEntryActions({ state, readActiveResultIdentity, readLegendRowColors, legendRowNames, readHiddenTrackRows });
-  const sortActions = createLegendSortActions({ state, showLegendStructure });
+  const sortActions = createLegendSortActions({ state, showLegendStructure, shownLegendEntryName: entryActions.shownLegendEntryName });
   const strokeActions = createLegendStrokeActions({ state });
   // The keys a listed row stands for on the displayed Result (D-35: its own
   // and those of the rows merged into it), each with the rules it draws, by its
