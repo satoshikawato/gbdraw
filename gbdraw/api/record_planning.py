@@ -78,6 +78,7 @@ from gbdraw.io.regions import (
     assign_region_specs,
     crop_record_windows,
     parse_region_spec,
+    region_slice,
     region_text,
 )
 from gbdraw.layout.linear_wrap import refuse_undrawable_wrap, resolve_wrap_length, wrap_blocking_inputs
@@ -2137,7 +2138,7 @@ def _expand_record_windows(
                     "give its windows in one place.",
                     diagnostic={"code": "INPUT_INVALID"},
                 )
-            windows = tuple(RecordWindow.from_region(spec) for spec in specs)
+            windows = tuple(_window_as_cut(RecordWindow.from_region(spec), units[0]) for spec in specs)
             try:
                 units = crop_record_windows(
                     units[0],
@@ -2310,23 +2311,36 @@ def _drawn_units(planned: _PlannedRecord) -> _PendingRecord:
     provenance = planned.provenance
     reverse = planned.reverse
     units: tuple[SeqRecord, ...] = (record,)
-    if planned.windows:
+    windows = planned.windows
+    if windows:
         try:
             units = crop_record_windows(
-                record, [window.region() for window in planned.windows], reverse, log=logger,
+                record, [window.region() for window in windows], reverse, log=logger,
                 # A record drawn as a circle: its windows may run over its origin.
                 circular=drawn_circular(provenance.display.is_circular, provenance.detected_topology),
             )
         except ValueError as exc:
             raise ValidationError(str(exc)) from exc
+        windows = tuple(_window_as_cut(window, record) for window in windows)
         reverse = False
     for unit in units:
         _apply_record_key(unit, record_key=provenance.record_key)
         _apply_provenance_annotations(unit, provenance)
     return _PendingRecord(
-        units, provenance, planned.windows, reverse, bool(planned.windows),
+        units, provenance, windows, reverse, bool(windows),
         content=None if planned.windows or reverse else planned.content,
     )
+
+
+def _window_as_cut(window: RecordWindow, record: SeqRecord) -> RecordWindow:
+    """``window`` as its crop cut it from ``record``: its end clamped to the record as the crop clamps it
+    (``region_slice``), so the unit's span, caption and length read the bases it draws, live and as a Session writes
+    them (OV-4861). A window across the origin is cut as given."""
+
+    if window.crosses_origin:
+        return window
+    start_0, end_0 = region_slice(len(record.seq), window.start, window.end, str(record.id))
+    return replace(window, start=start_0 + 1, end=end_0)
 
 
 def _proven_content(record: SeqRecord, origin: RecordOrigin | None) -> RecordContent | None:

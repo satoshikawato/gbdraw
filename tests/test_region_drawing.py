@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from tests.utils.session_files import embedded_session, load_session_mapping
 from collections.abc import Iterator
 from dataclasses import replace
@@ -2097,3 +2098,139 @@ def test_a_pasted_drawing_is_saved_through_the_public_session_writer(tmp_path: P
     assert loaded.to_dict()["title"] == "Copy"
     with materialize_session(loaded, output_directory=tmp_path / "out2") as materialized:
         assert [record.record_key for record in session_to_request(materialized, drawing="linear").records] == ["m", "pair:1"]
+
+
+_SOURCE_SPAN = re.compile(r'data-gbdraw-record-source-end="(\d+)" data-gbdraw-record-source-start="(\d+)"')
+
+
+def _sixty_kb_record(record_id: str = "w") -> SeqRecord:
+    from Bio.SeqFeature import FeatureLocation, SeqFeature
+
+    record = SeqRecord(Seq("GGCATCGATTAC" * 5000), id=record_id, name=record_id, annotations={"molecule_type": "DNA"})
+    record.features = [
+        SeqFeature(FeatureLocation(start, start + 1000, 1), type="CDS", qualifiers={"locus_tag": [f"X{start}"]})
+        for start in (6000, 12000, 42000)
+    ]
+    return record
+
+
+def _given_back_unit(tmp_path: Path) -> SeqRecord:
+    """The first unit ``resolve_request`` gives back for windows 5001-15000 and 40001-52000 of a 60 kb record: still a
+    window of that record, drawing its bases 5001-15000."""
+
+    import copy
+
+    from gbdraw.api import InMemoryRecordSource, resolve_request
+
+    planned = resolve_request(_unit_request(tmp_path, [RecordInput(
+        InMemoryRecordSource(_sixty_kb_record()), record_key="w",
+        windows=(RecordWindow(5001, 15000), RecordWindow(40001, 52000)),
+    )]))
+    return copy.deepcopy(planned.records[0].source.record)  # type: ignore[union-attr]
+
+
+def _unit_request(tmp_path: Path, records: list[RecordInput], **options: Any) -> LinearDiagramRequest:
+    from gbdraw.api import RenderOutputRequest
+
+    layout = options.pop("layout", None) or LinearMultiRecordOptions()
+    return LinearDiagramRequest(
+        records=tuple(records), options=LinearDiagramOptions(**options), layout=layout,
+        output=RenderOutputRequest(output_prefix="live", output_directory=tmp_path, overwrite=True),
+    )
+
+
+def _held(record: SeqRecord, key: str) -> RecordInput:
+    from gbdraw.api import InMemoryRecordSource
+
+    return RecordInput(InMemoryRecordSource(record), record_key=key)
+
+
+def _drawn_source_spans(request: LinearDiagramRequest, tmp_path: Path) -> set[tuple[int, int]]:
+    """The source bases each record of ``request`` draws, read from the figure."""
+
+    render_request(request)
+    return {(int(start), int(end)) for end, start in _SOURCE_SPAN.findall((tmp_path / "live.svg").read_text())}
+
+
+def test_a_region_of_a_given_back_window_unit_is_read_in_the_bases_it_draws(tmp_path: Path) -> None:
+    """A unit given back while still a window names the bases of its source record it draws: region 6001-9000 of the
+    unit drawing 5001-15000 draws 6001-9000, not its own bases 6001-9000 (11001-14000 of the source) (OV-4860)."""
+
+    source = _unit_request(tmp_path, [_held(_given_back_unit(tmp_path), "a")])
+    derived = derive_region_request(source, [RegionSelection("a", 6001, 9000)]).request
+    assert _drawn_source_spans(derived, tmp_path) == {(6001, 9000)}
+
+
+@pytest.mark.parametrize("aligned", [False, True], ids=["plain", "aligned"])
+def test_a_region_of_a_given_back_window_unit_pastes_the_bases_it_draws(aligned: bool, tmp_path: Path) -> None:
+    """Pasted into another drawing, plain or with records placed by hand, the region draws the bases it names in the
+    unit's source record (OV-4860)."""
+
+    from gbdraw.api import LinearRecordTranslation
+    from gbdraw.api.region_drawing import paste_region_request
+
+    source = _unit_request(tmp_path, [_held(_given_back_unit(tmp_path), "a")])
+    others = [_held(_sixty_kb_record("other"), "x")]
+    layout = None
+    if aligned:
+        others.append(_held(_sixty_kb_record("third"), "z"))
+        layout = LinearMultiRecordOptions(
+            record_translations=(LinearRecordTranslation("x", x=30.0), LinearRecordTranslation("z", x=0.0))
+        )
+    target = _unit_request(tmp_path, others, layout=layout)
+    pasted = paste_region_request(source, [RegionSelection("a", 6001, 9000)], target).request
+    assert (6001, 9000) in _drawn_source_spans(pasted, tmp_path)
+    assert (11001, 14000) not in _drawn_source_spans(pasted, tmp_path)
+
+
+@pytest.mark.parametrize(("start", "end"), [(1001, 4000), (14001, 16000)])
+def test_a_region_of_a_given_back_window_unit_outside_the_bases_it_draws_is_refused(
+    start: int, end: int, tmp_path: Path
+) -> None:
+    """A region naming bases the unit does not draw is refused in the coordinates it was given in (OV-4860)."""
+
+    source = _unit_request(tmp_path, [_held(_given_back_unit(tmp_path), "a")])
+    with pytest.raises(ValidationError, match=r"is outside 5001\.\.15000") as refusal:
+        derive_region_request(source, [RegionSelection("a", start, end)])
+    assert refusal.value.diagnostic == {"code": "REGION_INVALID", "field": "region", "reason": "RECORD_BOUNDS"}
+
+
+def test_an_annotation_of_a_given_back_window_unit_is_kept_by_the_region_that_holds_it(tmp_path: Path) -> None:
+    """An annotation span in the bases the unit draws is carried by a region that holds it in those bases
+    (OV-4860)."""
+
+    annotations = AnnotationOptions(sets=(AnnotationSet(id="marks", annotations=(
+        RegionAnnotation("in-span", CoordinateSpan(None, 11500, 12000)),
+        RegionAnnotation("out-span", CoordinateSpan(None, 6000, 7000)),
+    )),))
+    source = _unit_request(tmp_path, [_held(_given_back_unit(tmp_path), "a")], annotations=annotations)
+    derived = derive_region_request(source, [RegionSelection("a", 11001, 14000)])
+    [marks] = derived.request.options.annotations.sets
+    assert [item.id for item in marks.annotations] == ["in-span"]
+    assert _drawn_source_spans(derived.request, tmp_path) == {(11001, 14000)}
+
+
+def test_a_region_of_an_edited_window_unit_is_read_in_its_own_bases(tmp_path: Path) -> None:
+    """A unit edited since it was given back is a record of its own: its regions name its own bases, so region
+    1001-4000 draws the source bases 6001-9000 its own bases 1001-4000 show (guard for OV-4860)."""
+
+    unit = _given_back_unit(tmp_path)
+    unit.features[0].qualifiers["product"] = ["edited"]
+    source = _unit_request(tmp_path, [_held(unit, "a")])
+    derived = derive_region_request(source, [RegionSelection("a", 1001, 4000)]).request
+    assert _drawn_source_spans(derived, tmp_path) == {(6001, 9000)}
+
+
+@pytest.mark.parametrize(("start", "end"), [(9001, 20000), (20001, 30000)])
+def test_a_region_past_the_end_of_an_edited_window_unit_is_refused_in_its_own_bases(
+    start: int, end: int, tmp_path: Path
+) -> None:
+    """An edited unit's regions name its own 10,000 bases, so a region past them is refused when it is chosen, not
+    measured against the 60 kb record it was cut from (observation of OV-4860)."""
+
+    unit = _given_back_unit(tmp_path)
+    unit.features[0].qualifiers["product"] = ["edited"]
+    source = _unit_request(tmp_path, [_held(unit, "a")])
+    with pytest.raises(ValidationError, match=r"is outside 1\.\.10000") as refusal:
+        derive_region_request(source, [RegionSelection("a", start, end)])
+    assert refusal.value.diagnostic == {"code": "REGION_INVALID", "field": "region", "reason": "RECORD_BOUNDS"}

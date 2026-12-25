@@ -299,6 +299,33 @@ def test_a_session_keeps_the_windows_of_a_record_whose_file_is_gone(second: str,
     assert replay == live
 
 
+@pytest.mark.parametrize("given", ["in-memory", "resolved-units", "file", "collection-region"])
+def test_a_window_past_the_end_of_a_circular_record_is_captioned_and_saved_as_its_crop_cut_it(
+    given: str, tmp_path: Path
+) -> None:
+    """A window past the end of a circular record is cut at the record end, as the crop warns; its unit's caption
+    and length read the cut window, so the live figure says what it draws and its Session replays it (OV-4861)."""
+
+    record = _record("src", "circular")
+    source: InMemoryRecordSource | GenBankInputSource = InMemoryRecordSource(record)
+    if given == "file":
+        path = tmp_path / "one.gb"
+        SeqIO.write([record], path, "genbank")
+        source = GenBankInputSource(str(path))
+    request = _two_windows(source, tmp_path, "src:50001-70000")
+    if given == "resolved-units":
+        request = resolve_request(request)
+    if given == "collection-region":
+        request = replace(
+            request, records=(RecordInput(source=source, record_key="w"),),
+            record_options=RecordCollectionOptions(regions=tuple(parse_region_specs(["src:5001-15000", "src:50001-70000"]))),
+        )
+    live, replay = _replayed(request, tmp_path)
+    captions = re.findall(r">src:([0-9,]+-[0-9,]+)<", live)
+    assert captions == ["5,001-15,000", "50,001-60,000"]
+    assert replay == live
+
+
 def test_a_resolved_request_draws_as_it_did_after_its_caller_writes_its_records_back_over_their_file(
     tmp_path: Path,
 ) -> None:
