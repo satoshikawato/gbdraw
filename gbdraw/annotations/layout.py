@@ -242,6 +242,10 @@ class RegionLabelShift(NamedTuple):
     dy_px: float
 
 
+# A per-record entry of a track (record index first): a label it leaves out, or that label's font size.
+_Entry = TypeVar("_Entry")
+
+
 @dataclass(frozen=True)
 class ResolvedAnnotationTrack:
     slot_id: str
@@ -280,6 +284,36 @@ class ResolvedAnnotationTrack:
     # Linear: the labels drawn away from their normal places (``RegionLabelShift``); the drawer's label places and the
     # label room a slot reserves read them (``label_shift``).
     label_shifts: tuple[RegionLabelShift, ...] = ()
+    # Linear: the records the slot has nothing to draw on, for its anchor slot has no rows there for want of data and
+    # neither has its ``to_slot``, if any (``annotation_ends_beside_absent_slots``): their regions are packed with the
+    # others (the lanes, label room and height of every record stay), but the slot places, draws and reserves
+    # nothing there (``beside_absent_slots``).
+    records_without_anchor: frozenset[int] = frozenset()
+    # Linear: the records where its anchor has no rows but its ``to_slot`` has: there it is the span anchored on
+    # that ``to_slot`` (``annotation_params_from_to_slot``).
+    records_on_to_slot: frozenset[int] = frozenset()
+
+    def beside_absent_slots(
+        self, records_without_anchor: frozenset[int], records_on_to_slot: frozenset[int]
+    ) -> ResolvedAnnotationTrack:
+        """The track with nothing placed, and no label left out, on the records ``records_without_anchor``
+        (``records_without_anchor``, ``records_on_to_slot``). Their rows' label room between lanes stays: the
+        slot's lanes share the room the largest row takes (``lane_room_px``) on every record."""
+
+        def kept(entries: tuple[tuple[int, _Entry], ...]) -> tuple[tuple[int, _Entry], ...]:
+            return tuple(entry for entry in entries if entry[0] not in records_without_anchor)
+
+        return replace(
+            self,
+            placements=tuple(
+                item for item in self.placements if item.annotation.record_index not in records_without_anchor
+            ),
+            without_room=kept(self.without_room),
+            without_room_font_sizes=kept(self.without_room_font_sizes),
+            without_letters=kept(self.without_letters),
+            records_without_anchor=records_without_anchor,
+            records_on_to_slot=records_on_to_slot,
+        )
 
     def label_shift(self, annotation: ResolvedRegionAnnotation) -> float:
         """How far the annotation's label is drawn from its normal place (``label_shifts``; 0 for none)."""
