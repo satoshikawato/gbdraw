@@ -5886,10 +5886,10 @@ section the revision changes:
 - A change to a record: a `#### Revision #<number>` heading at the end of the
   record, after any receipt the change adds.
 - A new record: the record is numbered after its pull request, as
-  `PD-OI-<number>`, goes at the end of the records, and ends with the same
-  heading. It is not added to the approved decision ID lists in Authority
-  metadata; its entry records its approval. Records `PD-OI-001` to
-  `PD-OI-128` keep their numbers.
+  `PD-OI-<number>`, goes directly after the record whose concern is closest to
+  its own, never last among the records, and ends with the same heading. It is
+  not added to the approved decision ID lists in Authority metadata; its entry
+  records its approval. Records `PD-OI-001` to `PD-OI-128` keep their numbers.
 - A change to several records: an entry at the end of each, saying what
   changes in that record. One of them quotes the approval, and the others
   point to it.
@@ -5916,8 +5916,8 @@ adds a record is open names that record by its concern key, such as
 No line of this contract holds the latest revision, and no two pull requests
 can give a new record the same number, so pull requests that change different
 sections change different lines. Two pull requests that each add a record
-meet only at the end of the records; the one that merges second keeps both.
-The Git history of this file lists every revision in order.
+meet only when both add it after the same record; the one that merges second
+keeps both. The Git history of this file lists every revision in order.
 
 ## Cross-surface clauses
 

@@ -988,12 +988,6 @@ under "Cited ids without a record".
 - [PD-OI-2173](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2173-record-captions-that-would-overlap-in-a-linear-row): Record captions that would overlap in a Linear row. ACCEPTED, concern `diagram-generation.linear-row-record-captions`, scenario revision 1.
   - `tests/test_linear_row_record_captions.py`
 
-- [PD-OI-2189](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2189-feature-edits-move-to-the-same-feature-of-a-records-new-version): Feature edits move to the same feature of a record's new version. ACCEPTED, concern `web.feature-edits.record-version-continuation`, scenario revision 1.
-  - `tests/test_continued_feature_ids.py`
-  - `tests/web/record-identity-moves.test.mjs`
-  - `tests/web/replace-follows-record-id.playwright.spec.js`
-  - `tests/web/stored-record-id-places.test.mjs`
-
 - [PD-OI-2193](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2193-load-drops-a-session-27-50-circular-requests-linear-comparisons-with-one-dialog-line): Load drops a Session 27-50 Circular request's Linear comparisons with one dialog line. ACCEPTED, concern `web.session.legacy-circular-linear-comparisons`, scenario revision 1.
 
 - [PD-OI-2194](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2194-leave-out-a-feature-density-track-that-no-feature-matches): Leave out a feature density track that no feature matches. ACCEPTED, concern `diagram-generation.feature-density-empty-track`, scenario revision 1.
@@ -1003,6 +997,12 @@ under "Cited ids without a record".
   - `tests/web/specific-color-actions.test.mjs`
 
 - [PD-OI-2203](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2203-use-custom-stack-rebuilds-a-track-stack-nobody-touched-a-loaded-one-included): Use custom stack rebuilds a track stack nobody touched, a loaded one included. ACCEPTED, concern `web.track-stack.rebuild-untouched-stack`, scenario revision 1.
+
+- [PD-OI-2189](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2189-feature-edits-move-to-the-same-feature-of-a-records-new-version): Feature edits move to the same feature of a record's new version. ACCEPTED, concern `web.feature-edits.record-version-continuation`, scenario revision 1.
+  - `tests/test_continued_feature_ids.py`
+  - `tests/web/record-identity-moves.test.mjs`
+  - `tests/web/replace-follows-record-id.playwright.spec.js`
+  - `tests/web/stored-record-id-places.test.mjs`
 
 - [PD-OI-2242](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2242-order-and-orient-the-records-of-a-circular-figure-by-length-or-by-a-reference-genome-resolved-once): Order and orient the records of a Circular figure by length or by a reference genome, resolved once. ACCEPTED, concern `diagram-generation.circular-record-order`, scenario revision 1.
   - `tests/test_circular_reference_order.py`
@@ -1014,11 +1014,11 @@ under "Cited ids without a record".
   - `tests/test_gc_flat_legend_rows.py`
   - `tests/test_gc_series_style.py`
 
-- [PD-OI-2272](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2272-the-overview-preset-for-chromosome-scale-figures): The Overview preset for chromosome-scale figures. ACCEPTED, concern `diagram-generation.overview-preset`, scenario revision 1.
-  - `tests/web/overview-preset.test.mjs`
-
 - [PD-OI-2285](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2285-draw-losatp-pairwise-matches-over-both-whole-cdss-or-over-their-aligned-regions-hsp): Draw LOSATP Pairwise matches over both whole CDSs or over their aligned regions (HSP). ACCEPTED, concern `diagram-generation.losatp-pairwise-match-extent`, scenario revision 1.
   - `tests/web/setting-application.test.mjs`
+
+- [PD-OI-2272](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2272-the-overview-preset-for-chromosome-scale-figures): The Overview preset for chromosome-scale figures. ACCEPTED, concern `diagram-generation.overview-preset`, scenario revision 1.
+  - `tests/web/overview-preset.test.mjs`
 
 ### Cited ids without a record
 

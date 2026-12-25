@@ -4,13 +4,14 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { headingsOf } from '../../tools/generate_norms_index.mjs';
+import { buildNormsIndex, headingsOf } from '../../tools/generate_norms_index.mjs';
 import { makeTempDirSync } from '../web/helpers/temp-dir.cjs';
 
 // The Product Contract names each revision after its pull request and records it
 // in the section it changes, and numbers each new record after the pull request
-// that adds it, so pull requests that change different sections do not edit the
-// same lines or take the same number. This test keeps the numbered revisions and
+// that adds it, beside the record its concern is closest to, so pull requests
+// that change different sections do not edit the same lines or take the same
+// number. This test keeps the numbered revisions and
 // the approved decision ID lists of Authority metadata where they stopped, keeps
 // the header free of a current revision number, and fails a new record numbered
 // in sequence after the last listed one. The two numbers below never rise.
@@ -24,6 +25,9 @@ const LAST_LISTED_RECORD = 128;
 // Pull request numbers passed this long before records were numbered after them,
 // so a record number between LAST_LISTED_RECORD and this one is a sequential one.
 const FIRST_PULL_REQUEST_RECORD = 1000;
+// Records from this pull request number on are not added last: a common last
+// place makes every two pull requests that add a record conflict.
+const FIRST_PLACED_RECORD = 2338;
 const REVISIONS_FIELD = [
   '- Revisions: Revisions 1 to 151 are recorded in this section and keep their',
   '  numbers. Each later revision is named after the pull request that makes it,',
@@ -80,6 +84,11 @@ const revisionProblems = (source) => {
         + `${RECORD(LAST_LISTED_RECORD)} after its pull request (${RULE})`);
     }
   });
+  const lastRecord = headings.filter(({ level, text }) => level === 3 && RECORD_HEADING.test(text)).at(-1);
+  if (lastRecord && Number(lastRecord.text.slice(RECORD('').length).split(':')[0]) >= FIRST_PLACED_RECORD) {
+    problems.push(`line ${lastRecord.line + 1}: ${lastRecord.text.split(':')[0]} is the last record; `
+      + `put it directly after the record whose concern is closest to its own (${RULE})`);
+  }
   // Two pull requests that add records before the same `##` heading can merge
   // into a second copy of that section; each `##` section appears once.
   const sections = headings.filter(({ level }) => level === 2).map(({ text }) => text);
@@ -112,6 +121,17 @@ const endSection = (source, matches, inserted) => {
   return lines.join('\n');
 };
 const recordHeading = (number) => ({ level, text }) => level === 3 && text.startsWith(`${RECORD(number)}: `);
+// The merge of two changed texts of `base`; it fails when their changes conflict.
+const merge = (ours, base, theirs) => {
+  const directory = makeTempDirSync('contract-revisions-');
+  const files = Object.entries({ ours, base, theirs }).map(([name, text]) => {
+    writeFileSync(join(directory, name), text);
+    return join(directory, name);
+  });
+  const merged = spawnSync('git', ['merge-file', '-p', ...files], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  assert.equal(merged.status, 0, `conflicting hunks: ${merged.status}`);
+  return merged.stdout;
+};
 const entry = (heading) => [heading, '', 'What changes, the approval, and the route.'];
 
 test('the Product Contract records no revision by number after the last numbered one', () => {
@@ -149,12 +169,14 @@ test('a second copy of a `##` section fails', () => {
   ]);
 });
 
+// `source` with a new record after the record numbered `after`.
+const addRecord = (source, number, after) => endSection(source, recordHeading(after), [
+  ...entry(`### ${RECORD(number)}: A new record`), '', ...entry(`#### Revision #${number}`)
+]);
+
 test('a new record is numbered after its pull request, not in sequence', () => {
   const source = read();
-  const records = ({ level, text }) => level === 2 && text === 'Product Decision records';
-  const added = (number) => endSection(source, records, [
-    ...entry(`### ${RECORD(number)}: A new record`), '', ...entry(`#### Revision #${number}`)
-  ]);
+  const added = (number) => addRecord(source, number, '001');
   assert.deepEqual(revisionProblems(added(9001)), []);
   [String(LAST_LISTED_RECORD + 1), `0${LAST_LISTED_RECORD + 1}`].forEach((number) => {
     assert.match(revisionProblems(added(number)).join('\n'), new RegExp(`${RECORD(number)} is numbered in sequence;`));
@@ -173,6 +195,25 @@ test('an entry heading sits one level below the record or section it ends', () =
   ].forEach((changed) => assert.equal(revisionProblems(changed).length, 1, revisionProblems(changed).join('\n')));
 });
 
+test('a new record is not the last one', () => {
+  const source = read();
+  const last = headingsOf(source).filter(({ level, text }) => level === 3 && RECORD_HEADING.test(text)).at(-1);
+  const number = last.text.slice(RECORD('').length).split(':')[0];
+  assert.match(revisionProblems(addRecord(source, FIRST_PLACED_RECORD, number)).join('\n'),
+    new RegExp(`^line \\d+: ${RECORD(FIRST_PLACED_RECORD)} is the last record;`));
+});
+
+test('pull requests that each add a record merge without a conflict, and so does the norms index', () => {
+  const source = read();
+  const indexOf = (contract) => buildNormsIndex({
+    read: (file) => (file === CONTRACT ? contract : readFileSync(join(ROOT, file), 'utf8'))
+  }).text;
+  const [ours, theirs] = [addRecord(source, 9001, '001'), addRecord(source, 9002, '002')];
+  const merged = merge(ours, source, theirs);
+  assert.deepEqual(revisionProblems(merged), []);
+  assert.equal(merge(indexOf(ours), indexOf(source), indexOf(theirs)), indexOf(merged));
+});
+
 test('pull requests that revise two neighbouring records merge without a conflict', () => {
   const source = read();
   const fieldOf = (number) => {
@@ -188,13 +229,7 @@ test('pull requests that revise two neighbouring records merge without a conflic
     lines[index] = `${line} Revised by #${pullRequest}.`;
     return lines.join('\n');
   };
-  const directory = makeTempDirSync('contract-revisions-');
-  const [ours, original, theirs] = ['ours', 'base', 'theirs'].map((name) => join(directory, name));
-  writeFileSync(ours, revise('001', 9001));
-  writeFileSync(original, source);
-  writeFileSync(theirs, revise('002', 9002));
-  const merged = spawnSync('git', ['merge-file', '-p', ours, original, theirs], { encoding: 'utf8', maxBuffer: 1 << 26 });
-  assert.equal(merged.status, 0, `conflicting hunks: ${merged.status}`);
-  assert.deepEqual(revisionProblems(merged.stdout), []);
-  assert.equal(merged.stdout.split('\n#### Revision #900').length, 3);
+  const merged = merge(revise('001', 9001), source, revise('002', 9002));
+  assert.deepEqual(revisionProblems(merged), []);
+  assert.equal(merged.split('\n#### Revision #900').length, 3);
 });
