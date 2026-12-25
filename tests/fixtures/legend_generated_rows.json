@@ -164,6 +164,7 @@
     {"name": "an information separator at an edge of the selector is kept, as the Web's trim does (OV-3813)", "rule": ["CDS", "A", "#ff0000", "product", "\u001fx"], "type": "CDS", "id": "rule:[\"CDS\",\"product\",\"\\u001fx\"]"},
     {"name": "a caption holding characters XML forbids is no part of the id (OV-4561)", "rule": ["CDS", "small\u000bsubunit\u0001", "#112233", "product", "^r0$"], "type": "CDS", "id": "rule:[\"CDS\",\"product\",\"^r0$\"]"},
     {"name": "a character XML forbids inside a pattern, JSON-escaped, so the id is written as it is (OV-4561)", "rule": ["CDS", "A", "#112233", "product", "a\u000bb\u0001c"], "type": "CDS", "id": "rule:[\"CDS\",\"product\",\"a\\u000bb\\u0001c\"]"},
-    {"name": "U+FFFE, U+FFFF and a lone surrogate inside a pattern, JSON-escaped as JSON escapes a control character, so Python and the Web write one id and the Result writes it as it is (OV-4752)", "rule": ["CDS", "A", "#112233", "product", "a\ufffeb\uffffc\ud800d\udfffe"], "type": "CDS", "id": "rule:[\"CDS\",\"product\",\"a\\ufffeb\\uffffc\\ud800d\\udfffe\"]"}
+    {"name": "U+FFFE, U+FFFF and a lone surrogate inside a pattern, JSON-escaped as JSON escapes a control character, so Python and the Web write one id and the Result writes it as it is (OV-4752)", "rule": ["CDS", "A", "#112233", "product", "a\ufffeb\uffffc\ud800d\udfffe"], "type": "CDS", "id": "rule:[\"CDS\",\"product\",\"a\\ufffeb\\uffffc\\ud800d\\udfffe\"]"},
+    {"name": "U+FFFE in the drawn type of a rule for every type in the type color value: its `@<type>` is written as that type's own row key is (a space), so the Result writes the id as it is (D-99)", "rule": ["*", "Hits", "palette", "product", "x"], "type": "tR\ufffeNA", "id": "rule:[\"*\",\"product\",\"x\"]@tR NA"}
   ]
 }

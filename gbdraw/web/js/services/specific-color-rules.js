@@ -71,7 +71,8 @@ export const ruleSelectorRowId = (rule) => {
 
 // THE id of the Legend row a rule draws for features of `type` (Python's `rule_row_id`,
 // gbdraw/legend/table.py): `rule:` and the JSON of its selector (feature type, qualifier, pattern), and
-// `@<type>` for a rule for every type in the type color value, which draws a row per type. It never
+// `@<type>` for a rule for every type in the type color value, which draws a row per type, the type
+// written as its own row key is (`captionRowKey`, D-99). It never
 // depends on the caption, the color or the other rules. A rule row resolved for one type
 // (`ruleInFills`) carries its id as `rowId`.
 /**
@@ -85,7 +86,7 @@ export const ruleRowId = (rule, type) => {
   const id = ruleSelectorRowId(normalized);
   if (normalized.feat !== '*' || !isTypeColorValue(normalized.color)) return /** @type {PythonLegendKey} */ (id);
   if (!normalizeText(type)) throw new Error('A color rule for every feature type in the type color is keyed per feature type: read its rows with captionedRuleRows.');
-  return /** @type {PythonLegendKey} */ (`${id}@${normalizeText(type)}`);
+  return /** @type {PythonLegendKey} */ (`${id}@${captionRowKey(normalizeText(type))}`);
 };
 
 /**

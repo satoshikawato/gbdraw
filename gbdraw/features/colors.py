@@ -9,7 +9,7 @@ from pandas import DataFrame
 from Bio.SeqFeature import SeqFeature
 
 from gbdraw.core.color import normalize_hex_color
-from gbdraw.core.text import XML_FORBIDDEN_CHARACTER_PATTERN, xml_safe_json
+from gbdraw.core.text import XML_FORBIDDEN_CHARACTER_PATTERN, xml_safe_json, xml_safe_text
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.colors import browser_color_spelling
 
@@ -128,10 +128,13 @@ def rule_selector_id(feature_type: object, qualifier: object, pattern: object) -
 def color_rule_row_id(selector_id: str, feature_type: object, color: object, drawn_type: str) -> str:
     """THE id of the Legend row a rule of ``selector_id`` (``rule_selector_id``), written for ``feature_type`` in
     ``color``, draws for features of ``drawn_type``: its selector id, and ``@<type>`` for a rule for every type in
-    the type color value, which draws a row per type. The Legend's rows (``rule_row_id``) and the rules the drawn
-    features take (``legend_rule_use``) read it; the Web's twin is ``ruleRowId``."""
+    the type color value, which draws a row per type. The type is written as the type's own row key is
+    (``xml_safe_text``, what the Legend's ``_key_of_name`` writes), so the Result writes the id as it is (D-99). The
+    Legend's rows (``rule_row_id``) and the rules the drawn features take (``legend_rule_use``) read it; the Web's
+    twin is ``ruleRowId``."""
 
-    return f"{selector_id}@{drawn_type}" if feature_type == "*" and is_type_color_value(color) else selector_id
+    typed = feature_type == "*" and is_type_color_value(color)
+    return f"{selector_id}@{xml_safe_text(drawn_type)}" if typed else selector_id
 
 
 def rule_color(feature_type: str, color: str, palette: Mapping[str, str]) -> str:

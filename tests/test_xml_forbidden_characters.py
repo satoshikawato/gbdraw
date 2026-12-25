@@ -127,6 +127,25 @@ def test_a_rule_row_is_written_under_the_id_it_has_in_memory(tmp_path: Path) -> 
     assert row_id in keys
 
 
+def test_a_rule_row_of_a_type_holding_the_character_is_written_under_its_id(tmp_path: Path) -> None:
+    """D-99: a rule for every type in the type color value draws a row per drawn type, whose id ends in ``@<type>``;
+    for a feature type holding U+FFFE that part is written as the type's own row key is (``xml_safe_text``), so the
+    writer does not change the id and the row's Legend edits bind."""
+
+    feature_type = "tR\ufffeNA"
+    record = HMMT.read_text(encoding="utf-8").replace("     tRNA            ", f"     {feature_type}           ")
+    (tmp_path / "in.gbk").write_text(record, encoding="utf-8")
+    (tmp_path / "table.tsv").write_text("*\tproduct\ttRNA\tpalette\tHits\n", encoding="utf-8")
+    _gbdraw("circular", "--gbk", "in.gbk", "-o", "out", "-t", "table.tsv", "-k", feature_type, "-f", "svg",
+            cwd=tmp_path)
+
+    root = ET.fromstring((tmp_path / "out.svg").read_bytes())
+    keys = [group.get("data-legend-key") for group in root.iter(f"{SVG}g") if group.get("data-legend-key")]
+    row_id = rule_row_id(("*", "Hits", "palette", "product", "tRNA"), feature_type)
+    assert row_id in keys
+    assert row_id == 'rule:["*","product","tRNA"]@tR NA'
+
+
 _SOLID = {"type": "solid", "fill": "#a4d8a7", "stroke": "none", "width": 0}
 
 
