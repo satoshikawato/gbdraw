@@ -1,5 +1,5 @@
 // OV-3189: the label layout of a ticks row that names none follows its place by the features row, and Python owns
-// that rule (gbdraw/diagrams/circular/presets.py `_TICK_LABEL_LAYOUT_BY_FEATURE_PLACE`). The Web orients its ticks
+// that rule (gbdraw/tracks/circular.py `_TICK_LABEL_LAYOUT_BY_FEATURE_PLACE`). The Web orients its ticks
 // rows by the same table, carried by mode-profiles.generated.js, so a CLI Session that Load reads draws what the CLI
 // drew, and the Web keeps no copy of the two layouts.
 import assert from 'node:assert/strict';
