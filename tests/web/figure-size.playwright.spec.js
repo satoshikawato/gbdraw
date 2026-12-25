@@ -151,7 +151,8 @@ test('a Linear 85 mm width with a wide side Legend is refused, naming the parts,
   const outcome = await generateAndWaitForResult(page, { expectedStatus: 'error' });
   expect(outcome.errorSummary).toContain('The figure cannot be 85 mm wide: the parts that do not shrink need');
   expect(outcome.errorSummary).toContain('place the Legend at the top or bottom');
-  expect(outcome.errorSummary, 'the sentence names Figure width; no Setting line').not.toContain('Setting:');
+  expect(outcome.errorSummary, 'the sentence names Width with its place').toContain('Set Width (Figure size in Layout) to at least');
+  expect(outcome.errorSummary, 'the sentence names the field; no Setting line').not.toContain('Setting:');
   expect(await page.evaluate(() => window.__GBDRAW_APP__.currentResults()[0].content), 'the figure is kept').toBe(shown);
 });
 
