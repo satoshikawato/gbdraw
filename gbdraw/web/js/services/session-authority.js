@@ -19,7 +19,8 @@ import { SESSION_ADMISSION_DESCRIPTION } from '../contracts/session-shape.genera
 import { repairByDescription } from '../utils/contract-repair.js';
 import { isPlainObject, shapeViolations } from '../utils/contract-shape.js';
 import {
-  DRAWING_LIST_FIELD, SESSION_PART_PATHS, drawingRenamed, drawingRequestDropped, drawingResultsDropped, drawingSetPath, loadRepair
+  DRAWING_LIST_FIELD, SESSION_PART_PATHS, drawingRenamed, drawingRequestDropped, drawingResultsDropped, drawingSetIndex, drawingSetPath,
+  loadRepair
 } from '../utils/load-repairs.js';
 import { distinctDrawingNames, shownDrawingName } from './drawing-view.js';
 import {
@@ -1418,12 +1419,7 @@ const refuseFirstFault = ([fault]) => {
  * paths).
  * @typedef {'' | 'otherModeResult.' | DrawingSetPath} ResultSetPath
  */
-export { drawingSetPath };
-/** The index of the Session 51 drawing whose set is at `at`, else null. @param {ResultSetPath} at */
-export const drawingSetIndex = (at) => {
-  const matched = /^drawings\[(\d+)\]\.$/.exec(at);
-  return matched ? Number(matched[1]) : null;
-};
+export { drawingSetIndex, drawingSetPath };
 /**
  * The name a Load row of a Session 51 drawing quotes: its name as loaded,
  * which `withDistinctDrawingNames` made a name of its own (OV-4758), as the

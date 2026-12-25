@@ -149,8 +149,6 @@ const SESSION_PART_WORDING = Object.freeze({
   'modes.circular': msg('Session file: the settings of the Circular drawing could not be read and are left out.'),
   'modes.linear': msg('Session file: the settings of the Linear drawing could not be read and are left out.')
 });
-// Where a Session 51 holds a drawing's saved Results, for the drawing Load opens and for any other (OV-4629).
-const DRAWING_RESULT_SET_PATH = /^drawings\[\d+\]\.results$/;
 /** The paths of `SESSION_PART_WORDING`. @type {readonly string[]} */
 export const SESSION_PART_PATHS = Object.freeze(Object.keys(SESSION_PART_WORDING));
 
@@ -170,6 +168,7 @@ export const loadRepair = (repair) => ({
   ...(repair.label === undefined ? {} : { label: bounded(repair.label, EXCERPT_LIMIT) }),
   ...(repair.names === undefined ? {} : { names: repair.names.map((name) => bounded(name, PATH_LIMIT)) })
 });
+
 /**
  * The field of a Session 51 that holds its drawings (a file path, not the
  * app's drawing list).
@@ -186,6 +185,19 @@ export const DRAWING_LIST_FIELD = /** @type {const} */ ('drawings');
  * @returns {DrawingSetPath}
  */
 export const drawingSetPath = (index) => `${DRAWING_LIST_FIELD}[${index}].`;
+/**
+ * The pattern of the prefix `drawingSetPath` makes, with the drawing's index captured: the one source of every
+ * reader of that prefix.
+ */
+const DRAWING_SET_PATH_PATTERN = String.raw`${DRAWING_LIST_FIELD}\[(\d+)\]\.`;
+const DRAWING_SET_PATH = new RegExp(`^${DRAWING_SET_PATH_PATTERN}$`);
+/** The index of the Session 51 drawing whose set is at `at`, else null. @param {string} at */
+export const drawingSetIndex = (at) => {
+  const matched = DRAWING_SET_PATH.exec(at);
+  return matched ? Number(matched[1]) : null;
+};
+// Where a Session 51 holds a drawing's saved Results, for the drawing Load opens and for any other (OV-4629).
+const DRAWING_RESULT_SET_PATH = new RegExp(`^${DRAWING_SET_PATH_PATTERN}results$`);
 /**
  * The saved Results of a Session 51 drawing that Load leaves out (A20, OV-4564): `path` finds the drawing by its
  * place in the file; `label` is its name as loaded, which only the dialog shows (each drawing loads with a name of its own, OV-4758).
@@ -286,7 +298,7 @@ const overwrittenLegendEdits = (repairs) => repairs.map((repair) => {
 });
 
 /** The part of a path that names a drawing of a Session (`modes.<mode>.`, or a `drawings` list entry of a Session 51). */
-const DRAWING_PREFIX = /^(?:modes\.(?:circular|linear)\.|drawings\[\d+\]\.)/;
+const DRAWING_PREFIX = new RegExp(String.raw`^(?:modes\.(?:circular|linear)\.|${DRAWING_SET_PATH_PATTERN})`);
 /** A config setting of the registry, and its key (`config.<section>.<field>`), in a path under the settings. */
 const SETTING_PATH = /^(?:form|adv|losat)\.\w+/;
 /** A saved diagram's request, or the other mode's, after the drawing prefix: its values are settings. */

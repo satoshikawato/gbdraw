@@ -123,7 +123,7 @@ const circularLinearWithNames = (...names) => {
   return document;
 };
 
-test('a rename row quotes the repeated name as the tab of the drawing that keeps it shows it', async () => {
+test('a rename row quotes a repeated name as the tab of the drawing that keeps it shows it, or as the file spells it when it differs from the kept name only in case', async () => {
   const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
   const items = (document) => describeLoadRepairs(readSessionDocument(document).repairs)?.items;
   const repeated = (label, used) => `Drawing "${label}": another drawing of this Session has the same name; it was loaded as "${used}".`;
