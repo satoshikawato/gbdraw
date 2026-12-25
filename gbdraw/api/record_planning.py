@@ -344,9 +344,10 @@ class ResolvedRecordProvenance:
         back under a key of its own keeps that key even while it is still a window of another record
         (``translation_key`` names that record).
 
-        Readers of a drawn record read the other key: ``gbdraw.core.record_metadata.record_identity_key``, despite its
-        name, gives the source record's key while the unit is still a window of it (``translation_key``), and colour
-        rows by feature instance, feature IDs and annotations that name a record by key bind by that."""
+        Feature-identity annotations name a unit by this key too, as feature overrides do. Readers of a drawn record
+        read the other key: ``gbdraw.core.record_metadata.record_identity_key``, despite its name, gives the source
+        record's key while the unit is still a window of it (``translation_key``), and colour rows by feature
+        instance and feature IDs bind by that."""
         return self.window.record_key if self.window is not None else self.record_key
 
     @property

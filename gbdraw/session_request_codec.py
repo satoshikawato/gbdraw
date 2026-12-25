@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping as MappingABC, Sequence as SequenceABC
 from copy import deepcopy
 from dataclasses import MISSING, Field, asdict, dataclass, fields, is_dataclass, replace
-from functools import lru_cache, partial
+from functools import cache, lru_cache, partial
 from io import StringIO
 import json
 import logging
@@ -27,6 +27,7 @@ from typing import (
     NoReturn,
     Sequence,
     TypedDict,
+    TypeVar,
     Union,
     cast,
     get_args,
@@ -87,7 +88,7 @@ from gbdraw.config.models.objects import DEFAULT_SCALAR_AXIS_LABELS
 from gbdraw.config.models.root import read_stored_font_size, style_leaf_domain
 from gbdraw.config.toml import load_config_toml
 from gbdraw.api.config import apply_config_overrides
-from gbdraw.api.record_planning import _source_details, cli_input_record_key
+from gbdraw.api.record_planning import ResolvedRecordCollection, _source_details, cli_input_record_key
 from gbdraw.core.sequence import CDS_FRAME_QUALIFIERS, FivePrimeCut, cds_frame_qualifiers_before_five_prime_cut
 from gbdraw.core.typed_list import split_typed_list
 from gbdraw.io.input_text import GZIP_ERRORS, is_gzip_file, open_input_text, read_input_bytes
@@ -105,6 +106,7 @@ from gbdraw.session_legacy_values import (
 from gbdraw.diagrams.circular.presets import circular_track_slots_with_drawn_sides
 from gbdraw.exceptions import ParseError, ValidationError
 from gbdraw.features.query import FeatureQuery
+from gbdraw.features.selector_values import fold_qualifier_key
 from gbdraw.session_contract import SESSION_ID_RE
 from gbdraw.features.overrides import FeatureOverride
 from gbdraw.features.placement import (
@@ -112,7 +114,7 @@ from gbdraw.features.placement import (
     FeaturePlacementOverride,
     FeaturePlacementTarget,
 )
-from gbdraw.io.colors import color_table_path
+from gbdraw.io.colors import color_table_path, read_color_table
 from gbdraw.io.record_select import (
     RecordSelector,
     complemented_as_rna,
@@ -131,6 +133,7 @@ from gbdraw.core.record_metadata import (
     RecordContent,
     RecordOrigin,
     held_record_origin,
+    record_identity_key,
     _drawn_source_span,
     _feature_source_index_map,
     _read_coord_map,
@@ -217,7 +220,7 @@ from .api.requests import (
     _with_legacy_similarity_alignment,
     drawn_identity_of,
 )
-from .features.ids import FEATURE_INSTANCE_SEPARATOR, exact_value_pattern
+from .features.ids import FEATURE_INSTANCE_SEPARATOR, exact_value_pattern, feature_instances
 from .layout.record_placement import record_row_number
 from .layout.similarity_alignment import (
     SIMILARITY_ALIGNMENT_PLAN_SCHEMA,
@@ -899,7 +902,7 @@ def _encode_canonical_request(
         "grouping": grouping,
         "records": records,
         "diagramOptions": _encode_diagram_options(
-            _with_written_keys(_with_written_record_selectors(request, written, renamed), renamed),
+            _written_options(request, written, renamed, [str(records[place]["recordKey"]) for place in written]),
             record_count=len(request.records),
             resources=resources,
             file_names=request.file_names or {},
@@ -1848,17 +1851,75 @@ def _unit_keyed_records(options: CircularDiagramOptions | LinearDiagramOptions) 
     """The record keys that feature overrides, placements and feature-identity annotations name: they bind to the
     key a unit is given with (``ResolvedRecordProvenance.record_identity_key``)."""
 
+    named: set[str] = set()
+
+    def name(record_key: str) -> str:
+        named.add(record_key)
+        return record_key
+
+    _with_unit_keys(options, name)
+    return frozenset(named)
+
+
+def _with_unit_keys(
+    options: CircularDiagramOptions | LinearDiagramOptions, key: Callable[[str], str]
+) -> CircularDiagramOptions | LinearDiagramOptions:
+    """``options`` with each record key that a feature override, placement or feature-identity annotation names
+    replaced by ``key`` of it: the one list of the fields bound to the key a unit is given with."""
+
+    def keyed(item: _UnitKeyed) -> _UnitKeyed:
+        record_key = key(item.record_key)
+        return item if record_key == item.record_key else replace(item, record_key=record_key)
+
+    def annotation(item: RegionAnnotation) -> RegionAnnotation:
+        target = item.target
+        return replace(item, target=keyed(target)) if isinstance(target, FeatureIdentitySpan) else item
+
     annotations = options.annotations
-    return frozenset((
-        *(override.record_key for override in options.feature_overrides),
-        *(placement.record_key for placement in options.feature_placements),
-        *(
-            annotation.target.record_key
-            for annotation_set in (annotations.sets if annotations is not None else ())
-            for annotation in annotation_set.annotations
-            if isinstance(annotation.target, FeatureIdentitySpan)
-        ),
-    ))
+    overrides = tuple(keyed(item) for item in options.feature_overrides)
+    placements = tuple(keyed(item) for item in options.feature_placements)
+    sets = () if annotations is None else tuple(
+        replace(each, annotations=tuple(annotation(item) for item in each.annotations)) for each in annotations.sets
+    )
+    if (overrides, placements) == (options.feature_overrides, options.feature_placements) and (
+        annotations is None or sets == annotations.sets
+    ):
+        return options
+    return replace(
+        options,
+        feature_overrides=overrides,
+        feature_placements=placements,
+        annotations=None if annotations is None else replace(annotations, sets=sets),
+    )
+
+
+_UnitKeyed = TypeVar("_UnitKeyed", FeatureOverride, FeaturePlacementOverride, FeatureIdentitySpan)
+
+
+def _written_options(
+    request: DiagramRequest, written: Sequence[int], renamed: WrittenKeys, written_keys: Sequence[str]
+) -> CircularDiagramOptions | LinearDiagramOptions:
+    """``request``'s options as the Session writes them: every field that names a record names the record it is
+    written as. ``written`` is the place among the written records of each request record's record, and
+    ``written_keys`` the key that record is written with, by request position; ``renamed`` the keys the records
+    each unit draws are written with (``WrittenKeys``).
+
+    Feature overrides, placements and feature-identity annotations bind to the key each input is given with
+    (``_unit_keyed_records``), so each names the key its input's record is written with. No input written inside
+    another record is named by one: such units are written apart (``_written_unit_groups``)."""
+
+    from gbdraw.api.request_render import resolve_request_records
+
+    # The live records, read once and only by a check that needs them.
+    drawn = cache(partial(resolve_request_records, request))
+    given = {
+        record.record_key or cli_input_record_key(position): written_key
+        for position, (record, written_key) in enumerate(zip(request.records, written_keys, strict=True))
+    }
+    options = _with_unit_keys(
+        _with_written_record_selectors(request, written, renamed, drawn), lambda key: given.get(key, key)
+    )
+    return _with_written_color_rows(options, renamed, written_keys, drawn)
 
 
 def _written_key(record_key: str, renamed: WrittenKeys) -> str:
@@ -1868,24 +1929,6 @@ def _written_key(record_key: str, renamed: WrittenKeys) -> str:
     if len(keys) != 1:
         _refuse_unwritable(f"A plan or edit names record {record_key!r}, which is written as the records {list(keys)}.")
     return keys[0]
-
-
-def _renamed_instance(value: str, renamed: WrittenKeys) -> list[str]:
-    """A ``hash`` color row's value that names a feature instance of a renamed record, once per key it is written
-    with, in the spelling given (the instance or its exact pattern); else ``[value]``."""
-
-    for record_key, keys in renamed.items():
-        for spell in _INSTANCE_SPELLINGS:
-            suffix = spell(record_key)
-            if value.endswith(suffix):
-                return [value[: -len(suffix)] + spell(key) for key in keys]
-    return [value]
-
-
-def _names_instance_of(value: str, record_key: str) -> bool:
-    """Whether a ``hash`` color row's value names a feature instance of the record ``record_key``."""
-
-    return any(value.endswith(spell(record_key)) for spell in _INSTANCE_SPELLINGS)
 
 
 def _instance_suffix(record_key: str) -> str:
@@ -1903,53 +1946,113 @@ def _instance_pattern_suffix(record_key: str) -> str:
 _INSTANCE_SPELLINGS = (_instance_suffix, _instance_pattern_suffix)
 
 
-def _with_written_keys(
-    options: CircularDiagramOptions | LinearDiagramOptions, renamed: WrittenKeys
-) -> CircularDiagramOptions | LinearDiagramOptions:
-    """``options`` with every feature instance a color row names by a renamed record named by the keys it is written
-    with (``WrittenKeys``). A color table file that names one, and a feature-identity annotation, are refused."""
+class _DrawnInstance(NamedTuple):
+    """A feature instance a renamed record draws (``WrittenKeys``): live, and as the Session writes it."""
 
-    if not renamed:
-        return options
-    if any(key in renamed for key in _unit_keyed_records(options)):
-        _refuse_unwritable("An edit names a record by the key of a record with windows it no longer draws as such.")
+    feature_type: str
+    live_key: str  # the key its record is drawn with live
+    written_key: str  # the key its record is written with
+    live: str
+    replayed: str
+
+
+def _renamed_instances(
+    renamed: WrittenKeys, written_keys: Sequence[str], drawn: ResolvedRecordCollection
+) -> list[_DrawnInstance]:
+    """Every feature instance that the records of a renamed record draw (``drawn``), live and as written
+    (``written_keys``, by request position)."""
+
+    found: list[_DrawnInstance] = []
+    for record, provenance in zip(drawn.records, drawn.provenance, strict=True):
+        live = str(record_identity_key(record) or "")
+        if live not in renamed:
+            continue
+        written_key = written_keys[provenance.input_index]
+        instance_of = feature_instances(record)
+        for feature in record.features:
+            if (instance := instance_of(feature)) is not None:
+                found.append(_DrawnInstance(
+                    str(feature.type or ""), live, written_key, instance, instance[: -len(live)] + written_key
+                ))
+    return found
+
+
+def _written_hash_values(row: Mapping[str, object], renamed: WrittenKeys, instances: Sequence[_DrawnInstance]) -> list[str]:
+    """The values a ``hash`` color row is written with, so that it colors on replay the features it colors live
+    (``instances``; a hash row must match a feature's whole instance, ``iter_specific_color_rules``).
+
+    A value that names an instance of a renamed record in an exact spelling (the instance or its exact pattern) is
+    written once for each key whose records hold a feature it colors live, in that spelling; any other value is
+    kept. A row that would still color other features is refused."""
+
+    value = str(row["value"])
+    feature_type = str(row["feature_type"])
+    pattern = re.compile(value, re.IGNORECASE)
+    typed = [item for item in instances if feature_type in ("*", item.feature_type)]
+    colored = {index for index, item in enumerate(typed) if pattern.fullmatch(item.live)}
+    values = [value]
+    spelled = next(
+        ((record_key, spell) for record_key in renamed for spell in _INSTANCE_SPELLINGS
+         if value.endswith(spell(record_key))),
+        None,
+    )
+    if spelled is not None:
+        record_key, spell = spelled
+        holding = {typed[index].written_key for index in colored if typed[index].live_key == record_key}
+        stem = value[: -len(spell(record_key))]
+        values = [stem + spell(key) for key in renamed[record_key] if key in holding] or values
+    written = [re.compile(each, re.IGNORECASE) for each in values]
+    if colored != {index for index, item in enumerate(typed) if any(each.fullmatch(item.replayed) for each in written)}:
+        _refuse_unwritable("Its color table names features by a pattern that the keys of the written records change.")
+    return values
+
+
+def _with_written_color_rows(
+    options: CircularDiagramOptions | LinearDiagramOptions,
+    renamed: WrittenKeys,
+    written_keys: Sequence[str],
+    drawn: Callable[[], ResolvedRecordCollection],
+) -> CircularDiagramOptions | LinearDiagramOptions:
+    """``options`` with every ``hash`` color row written so that it colors on replay the features it colors live
+    when records are written under other keys (``WrittenKeys``, ``_written_hash_values``); a color table file that
+    would need a change is refused. ``written_keys`` are the keys each request record's record is written with, by
+    request position, and ``drawn`` the live records."""
+
     colors = options.colors
-    if colors is None:
+    if not renamed or colors is None:
         return options
-    if colors.color_table_file is not None:
-        text = read_input_bytes(color_table_path(colors.color_table_file)).decode("utf-8", errors="replace")
-        if any(_instance_suffix(key) in text for key in renamed):
-            _refuse_unwritable("Its color table file names features of a record written under other keys.")
     table = colors.color_table
-    if table is None or "value" not in table.columns or "qualifier_key" not in table.columns:
+    if table is None and colors.color_table_file is not None:
+        table = read_color_table(colors.color_table_file)
+    if table is None or not {"value", "qualifier_key", "feature_type"} <= set(table.columns):
         return options
-    given = table.to_dict("records")
-    # A row naming a feature instance by a key a record is written with, which the live figure does not name that
-    # record by, would color it on replay only.
-    written = [key for record_key, keys in renamed.items() for key in keys if key != record_key]
-    if any(
-        str(row["qualifier_key"]) == "hash" and _names_instance_of(str(row["value"]), key)
-        for row in given for key in written
-    ):
-        _refuse_unwritable("Its color table names features by a key the figure does not name their record by.")
-    rows = [
-        {**row, "value": value}
-        for row in given
-        for value in (
-            _renamed_instance(str(row["value"]), renamed) if str(row["qualifier_key"]) == "hash" else [row["value"]]
-        )
-    ]
+    instances: list[_DrawnInstance] | None = None  # read once, when a hash row needs them
+    rows = []
+    for row in table.to_dict("records"):
+        if fold_qualifier_key(row["qualifier_key"]) != "hash":
+            rows.append(row)
+            continue
+        if instances is None:
+            instances = _renamed_instances(renamed, written_keys, drawn())
+        rows.extend({**row, "value": each} for each in _written_hash_values(row, renamed, instances))
     if [row["value"] for row in rows] == list(table["value"]):
         return options
+    if colors.color_table is None:
+        _refuse_unwritable("Its color table file names features of a record written under other keys.")
     return replace(options, colors=replace(colors, color_table=DataFrame(rows, columns=table.columns)))
 
 
 def _with_written_record_selectors(
-    request: DiagramRequest, written: Sequence[int], renamed: WrittenKeys
+    request: DiagramRequest,
+    written: Sequence[int],
+    renamed: WrittenKeys,
+    drawn: Callable[[], ResolvedRecordCollection],
 ) -> CircularDiagramOptions | LinearDiagramOptions:
     """``request``'s options with every annotation that selects a record (by ``#index``, by ID, or as the only record)
     selecting the record the Session writes it on, when a record is written as several records (``WrittenKeys``).
-    ``written`` is the place among the written records of each request record's record.
+    ``written`` is the place among the written records of each request record's record, ``drawn`` the live records.
+    Only coordinate and feature spans select a record so; a feature-identity annotation names its unit by key
+    (``_written_options``).
 
     ``#index`` counts the records drawn, so the records after one written as several move. An annotation on a record
     written as several selects the one it lands on in the live figure, by ``#index``; one that lands on several of
@@ -1961,15 +2064,18 @@ def _with_written_record_selectors(
         return options
     mode: Literal["circular", "linear"] = "linear" if isinstance(request, LinearDiagramRequest) else "circular"
     sets = materialize_annotation_sets(annotations, mode=mode)
-    if not any(isinstance(item.target, (CoordinateSpan, FeatureSpan)) for each in sets for item in each.annotations):
+    selecting = tuple(
+        replace(each, annotations=spans)
+        for each in sets
+        if (spans := tuple(item for item in each.annotations if isinstance(item.target, (CoordinateSpan, FeatureSpan))))
+    )
+    if not selecting:
         return options
-    from gbdraw.api.request_render import resolve_request_records
-
     # The records the live figure draws, and where each annotation lands on them (as the plan resolves it).
-    drawn = resolve_request_records(request)
-    record_of = [written[provenance.input_index] for provenance in drawn.provenance]
+    live = drawn()
+    record_of = [written[provenance.input_index] for provenance in live.provenance]
     landed: dict[tuple[str, str], set[int]] = {}
-    for piece in resolve_annotations(sets, drawn.records, mode=mode, record_transforms=drawn.transforms).annotations:
+    for piece in resolve_annotations(selecting, live.records, mode=mode, record_transforms=live.transforms).annotations:
         landed.setdefault((piece.set_id, piece.id), set()).add(record_of[piece.record_index])
 
     def selector(set_id: str, annotation: RegionAnnotation) -> RegionAnnotation:
@@ -1977,7 +2083,7 @@ def _with_written_record_selectors(
         if not isinstance(target, (CoordinateSpan, FeatureSpan)):
             return annotation
         try:
-            places = sorted({record_of[unit] for unit in select_record_units(drawn.records, target.record)})
+            places = sorted({record_of[unit] for unit in select_record_units(live.records, target.record)})
         except ValueError:  # the live figure refuses it too
             return annotation
         if len(places) > 1:

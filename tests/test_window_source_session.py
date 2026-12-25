@@ -1338,10 +1338,14 @@ def _two_records_under_one_key(tmp_path: Path) -> list[SeqRecord]:
     ]
 
 
-def _colored_lone_unit(tmp_path: Path, record_key: str = "w") -> LinearDiagramRequest:
+def _colored_lone_unit(
+    tmp_path: Path, record_key: str = "w", qualifier: str = "hash", pattern: str | None = None, file: bool = False
+) -> LinearDiagramRequest:
     """One window of ``w`` given back alone, ``a``, with a translation for ``w`` and color rows for the feature
     instance of X1 named by ``record_key``: live, a feature instance names the record by the record's key (``w``),
-    so a row naming it by ``a`` colors nothing, and the Session, which writes the unit as ``a``, cannot say so."""
+    so a row naming it by ``a`` colors nothing, and the Session, which writes the unit as ``a``, cannot say so.
+    ``qualifier`` is the rows' key as written (the reader folds it); ``pattern`` (``{feature}``: X1's ID) a row of its
+    own in place of the instance's two spellings; ``file``: the rows are given as a color table file."""
 
     import pandas as pd
 
@@ -1349,16 +1353,88 @@ def _colored_lone_unit(tmp_path: Path, record_key: str = "w") -> LinearDiagramRe
     from gbdraw.features.ids import exact_value_pattern, feature_instance
 
     unit = _given_units(tmp_path)[0]
-    instance = feature_instance(_anchor_on_x1("w", _units_request([unit], tmp_path)).biological_feature_id, record_key)
+    feature = _anchor_on_x1("w", _units_request([unit], tmp_path)).biological_feature_id
+    instance = feature_instance(feature, record_key)
+    values = [instance, exact_value_pattern(instance)] if pattern is None else [pattern.format(feature=feature)]
     table = pd.DataFrame(
-        [("CDS", "hash", instance, "#ff00ff", "mine"), ("CDS", "hash", exact_value_pattern(instance), "#00ff00", "exact")],
+        [("CDS", qualifier, value, color, f"rule {index}")
+         for index, (value, color) in enumerate(zip(values, ("#ff00ff", "#00ff00")))],
         columns=["feature_type", "qualifier_key", "value", "color", "caption"],
     )
+    path = tmp_path / "colors.tsv"
+    table.to_csv(path, sep="\t", header=False, index=False)
+    colors = ColorOptions(color_table_file=str(path)) if file else ColorOptions(color_table=table)
     return LinearDiagramRequest(
         records=(RecordInput(InMemoryRecordSource(unit), record_key="a"),),
-        options=LinearDiagramOptions(config_overrides=_TRACKS, colors=ColorOptions(color_table=table)),
+        options=LinearDiagramOptions(config_overrides=_TRACKS, colors=colors),
         output=_output(tmp_path), layout=_translations(w=30.0),
     )
+
+
+def _feature_of(request: LinearDiagramRequest | CircularDiagramRequest, record_key: str, qualifier: tuple[str, tuple[str, ...]]) -> str:
+    """The biological feature ID of the feature with ``qualifier`` in the unit ``request`` gives as ``record_key``."""
+
+    from gbdraw.api.request_render import resolve_request_records
+
+    provenance = next(
+        item for item in resolve_request_records(request).provenance if item.record_identity_key == record_key
+    )
+    return next(entry for entry in provenance.source_feature_catalog if qualifier in entry.qualifiers).biological_feature_id
+
+
+_OUTSIDE, _INSIDE = ("product", ("x",)), ("locus_tag", ("X1",))  # CDS 25,001-26,000 and X1 in window 5,001-15,000
+
+
+def _edited(make, kind: str, record_key: str, qualifier: tuple[str, tuple[str, ...]] = _OUTSIDE):
+    """``make``'s request with one edit bound to the unit given as ``record_key`` (feature overrides, placements and
+    feature-identity annotations bind to the key each input is given with): a label override, a placement, or a
+    band on the feature with ``qualifier``."""
+
+    from gbdraw.annotations import AnnotationOptions, AnnotationSet, FeatureIdentitySpan, RegionAnnotation
+    from gbdraw.features.overrides import FeatureOverride
+    from gbdraw.features.placement import FeaturePlacementOverride, FeaturePlacementTarget
+
+    def build(tmp_path: Path):
+        request = make(tmp_path)
+        feature = _feature_of(request, record_key, qualifier)
+        edit = {
+            "override": {"feature_overrides": (FeatureOverride(
+                record_key=record_key, biological_feature_id=feature, label_visibility="on", label_text="EDITED"
+            ),)},
+            "placement": {"feature_placements": (FeaturePlacementOverride(
+                record_key, feature, FeaturePlacementTarget("lane", "above", 1)
+            ),)},
+            "identity": {"annotations": AnnotationOptions(sets=(AnnotationSet("s1", (RegionAnnotation(
+                "a1", FeatureIdentitySpan(record_key, feature), label="IDENT", mark="band"
+            ),)),))},
+        }[kind]
+        return replace(request, options=replace(request.options, **edit))
+
+    return build
+
+
+def _own_window_beside_unit(tmp_path: Path) -> LinearDiagramRequest:
+    """Record ``w`` drawn through one window of its own (20,001-40,000) in row 1, and its first planned window given
+    back as ``a`` in row 2."""
+
+    return LinearDiagramRequest(
+        records=(
+            RecordInput(InMemoryRecordSource(_anchored_record()), windows=(RecordWindow(20001, 40000, False),),
+                        record_key="w", presentation=RecordPresentation(grid_row=1)),
+            RecordInput(InMemoryRecordSource(_given_units(tmp_path)[0]), record_key="a",
+                        presentation=RecordPresentation(grid_row=2)),
+        ),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(tmp_path), layout=LinearMultiRecordOptions(),
+    )
+
+
+def _circular_zoom(tmp_path: Path) -> CircularDiagramRequest:
+    """A Circular grid of the whole record ``w`` and its first planned window given back as ``a``."""
+
+    return _circular_grid_or_batch("grid", (
+        RecordInput(InMemoryRecordSource(_anchored_record()), record_key="w"),
+        RecordInput(InMemoryRecordSource(_given_units(tmp_path)[0]), record_key="a"),
+    ), tmp_path)
 
 
 # Each case: the request, and what its Session does: "replay" draws the live figure, "refuse" is refused at save.
@@ -1402,6 +1478,30 @@ _WRITTEN_UNITS = {
     "edited-between-translated": (lambda d: _units_request(_edited_between(d), d, layout=_translations(w=30.0)), "refuse"),
     "lone-unit-colored": (_colored_lone_unit, "replay"),
     "lone-unit-colored-by-its-own-key": (lambda d: _colored_lone_unit(d, "a"), "refuse"),
+    "lone-unit-colored-by-a-key-spelled-Hash": (lambda d: _colored_lone_unit(d, qualifier="Hash"), "replay"),
+    "lone-unit-colored-by-a-group-pattern": (
+        lambda d: _colored_lone_unit(d, pattern="({feature}|f000)@(w|x)"), "refuse"
+    ),
+    "lone-unit-colored-in-a-file": (lambda d: _colored_lone_unit(d, file=True), "replay"),
+    "lone-unit-colored-by-a-plain-pattern-in-a-file": (
+        lambda d: _colored_lone_unit(d, pattern="{feature}", file=True), "replay"
+    ),
+    # Edits bound to the key each input is given with: on the whole record beside its window, and on a lone unit of a
+    # file, which the Session writes under the record's key (they name the key its record is written with).
+    "zoom-rows-override-w": (_edited(lambda d: _zoom(d, rows=True), "override", "w"), "replay"),
+    "zoom-rows-placement-w": (_edited(lambda d: _zoom(d, rows=True), "placement", "w"), "replay"),
+    "zoom-rows-identity-w-outside": (_edited(lambda d: _zoom(d, rows=True), "identity", "w"), "replay"),
+    "zoom-rows-identity-w-inside": (_edited(lambda d: _zoom(d, rows=True), "identity", "w", _INSIDE), "replay"),
+    "own-window-beside-unit-override-w": (_edited(_own_window_beside_unit, "override", "w"), "replay"),
+    "circular-grid-zoom-override-w": (_edited(_circular_zoom, "override", "w"), "replay"),
+    "file-lone-override-a": (_edited(lambda d: _units_request(_file_units(d)[:1], d), "override", "a", _INSIDE), "replay"),
+    "file-lone-placement-a": (
+        _edited(lambda d: _units_request(_file_units(d)[:1], d), "placement", "a", _INSIDE), "replay"
+    ),
+    "file-lone-identity-a": (_edited(lambda d: _units_request(_file_units(d)[:1], d), "identity", "a", _INSIDE), "replay"),
+    "file-lone-beside-other-override-a": (_edited(
+        lambda d: _units_request([_file_units(d)[0], _record("other", "linear", seed=9)], d), "override", "a", _INSIDE
+    ), "replay"),
 }
 
 
@@ -1429,6 +1529,36 @@ def test_a_session_of_given_back_window_units_replays_the_live_figure_or_is_refu
         save_session_document(tmp_path / "saved.gbdraw", request)
     assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "records"}
 
+
+
+@pytest.mark.parametrize("qualifier,keys", [(_OUTSIDE, ("w",)), (_INSIDE, ("w", "a"))])
+def test_a_color_row_of_a_record_beside_its_window_is_written_for_the_records_that_hold_its_feature(
+    qualifier: tuple[str, tuple[str, ...]], keys: tuple[str, ...], tmp_path: Path
+) -> None:
+    """A ``hash`` row naming a feature instance of ``w``, drawn whole beside its first window given back as ``a``:
+    live it colors the feature wherever ``w``'s records draw it; the Session writes it once for each written record
+    that holds the feature (``w``, and ``a`` only when the feature lies in its window), so a row for a feature
+    outside the window is written as given."""
+
+    import pandas as pd
+
+    from gbdraw.api.options import ColorOptions
+    from gbdraw.features.ids import feature_instance
+
+    request = _zoom(tmp_path, rows=True)
+    feature = _feature_of(request, "w", qualifier)
+    table = pd.DataFrame([("CDS", "hash", feature_instance(feature, "w"), "#ff00ff", "mine")],
+                         columns=["feature_type", "qualifier_key", "value", "color", "caption"])
+    request = replace(request, options=replace(request.options, colors=ColorOptions(color_table=table)))
+    live, replay = _replayed(request, tmp_path)
+    assert _without_record_keys(replay) == _without_record_keys(live)
+    container = read_session_container(tmp_path / "saved.gbdraw")
+    color_table = container.document["drawings"][0]["renderRequest"]["diagramOptions"]["colors"]["colorTable"]
+    with container.resource(color_table["resourceId"]).open_bytes() as stream:
+        written = stream.read().decode("utf-8")
+    assert written == "feature_type\tqualifier_key\tvalue\tcolor\tcaption\n" + "".join(
+        f"CDS\thash\t{feature_instance(feature, key)}\t#ff00ff\tmine\n" for key in keys
+    )
 
 def _selected(units: list[SeqRecord], tmp_path: Path, selector: str | None, span: tuple[int, int],
               table: bool = False) -> LinearDiagramRequest:
@@ -1470,7 +1600,22 @@ _SELECTED_UNITS = {
     "one-#2": (lambda d: _selected(_between(_given_units(d)), d, "#2", _NEAR), "replay"),
     "apart-#2-table": (lambda d: _selected(_between(_apart(d)), d, "#2", _FAR, table=True), "refuse"),
     "apart-#1-near-table": (lambda d: _selected(_between(_apart(d)), d, "#1", _NEAR, table=True), "replay"),
+    # A feature-identity annotation beside them names its unit by key and is saved as given.
+    "apart-#1-near-and-identity": (lambda d: _identified(_selected(_between(_apart(d)), d, "#1", _NEAR)), "replay"),
+    "apart-id-other-and-identity": (lambda d: _identified(_selected(_between(_apart(d)), d, "other", _FAR)), "replay"),
 }
+
+
+def _identified(request: LinearDiagramRequest) -> LinearDiagramRequest:
+    """``request`` with a band on X1 of unit ``a`` by its identity, in the set of its band."""
+
+    from gbdraw.annotations import FeatureIdentitySpan, RegionAnnotation
+
+    annotations = request.options.annotations
+    assert annotations is not None
+    band = RegionAnnotation("a2", FeatureIdentitySpan("a", _feature_of(request, "a", _INSIDE)), label="IDENT", mark="band")
+    sets = (replace(annotations.sets[0], annotations=(*annotations.sets[0].annotations, band)),)
+    return replace(request, options=replace(request.options, annotations=replace(annotations, sets=sets)))
 
 
 @pytest.mark.parametrize("case", sorted(_SELECTED_UNITS))
