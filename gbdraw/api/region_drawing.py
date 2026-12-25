@@ -236,7 +236,8 @@ class StartAfterEndRegion(ValidationError):
     """A region of a linear record whose start is after its end: a linear record has no origin to cross.
 
     On a circular record such a region runs across the origin and is drawn as
-    one window (D-28, D-34).
+    one window (D-28, D-34), unless the record is reversed or cut from another
+    (``_framed_span``), which no window crosses the origin of.
     """
 
     def __init__(self, record_key: str, start: int, end: int) -> None:
@@ -311,8 +312,8 @@ class SourceRegion:
     ``index`` is the record's place in the new drawing; ``first_unit`` the drawn index of its first window there.
     A span whose start is after its end runs across the origin of the circular record of ``length`` bases. The
     spans are bases of the record the source's input holds; ``frame`` is the frame the region was given in when it
-    names other bases (``region_frame``: a unit still a window of another record), and :meth:`shown` reads a span
-    in it.
+    names other bases (``region_frame``: a record cut from another draws that record's bases), and :meth:`shown`
+    reads a span in it.
     """
 
     item: ResolvedRecordProvenance
@@ -715,8 +716,8 @@ def _resolve_regions(
                 f"The source drawing has no record {selection.record_key!r}.", diagnostic={"code": "INPUT_INVALID"}
             )
         # The windows of the new drawing cut the input's record: an in-memory record's own bases (a crop's, not the
-        # record it was cut from), a file's record whole. A unit still a window of another record names that
-        # record's bases (``region_frame``).
+        # record it was cut from), a file's record whole. A region of a record cut from another names the bases of
+        # that record its axis draws (``region_frame``).
         given = source.records[item.input_index].source
         held = given.record if isinstance(given, InMemoryRecordSource) else None
         frame = None if held is None else region_frame(held)
@@ -745,12 +746,16 @@ def _resolve_regions(
 
 
 def _framed_span(selection: RegionSelection, frame: RecordSourceFrame, length: int) -> tuple[int, int]:
-    """The bases of a record of ``length`` bases that a region given in ``frame`` names (``region_frame``, OV-4860);
+    """The bases of a record of ``length`` bases that a region given in ``frame`` names (``region_frame``);
     a region that names a base the record does not draw, or names its bases out of order, is refused in the
-    coordinates it was given in."""
+    coordinates it was given in. A region across the origin of a record that draws all of its source, reversed, is
+    refused as one that ends before it starts: no window of such a record crosses that origin."""
     start, end = frame.local_span(selection.start, selection.end)
-    if all(1 <= base <= frame.source_length for base in (selection.start, selection.end)) and 1 <= start <= end <= length:
-        return start, end
+    if all(1 <= base <= frame.source_length for base in (selection.start, selection.end)):
+        if start <= end <= length:
+            return start, end
+        if selection.start > selection.end and length == frame.source_length:
+            raise StartAfterEndRegion(selection.record_key, selection.start, selection.end)
     first, last = frame.source_span(1, length)
     raise ValidationError(
         f"Region {selection.start}..{selection.end} of {selection.record_key!r} is outside {first}..{last}, "
