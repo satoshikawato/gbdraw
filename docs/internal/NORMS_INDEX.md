@@ -1006,7 +1006,7 @@ under "Cited ids without a record".
   - `tests/test_session_io.py`
   - `tests/web/session-request.test.mjs`
 
-- [PD-OI-2266](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2266-leave-out-the-legend-rows-of-a-gc-content-or-gc-skew-track-that-draws-nothing): Leave out the Legend rows of a GC content or GC skew track that draws nothing. ACCEPTED, concern `diagram-generation.gc-flat-track-legend`, scenario revision 1.
+- [PD-OI-2266](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2266-leave-out-the-legend-rows-of-a-gc-content-or-gc-skew-track-that-draws-nothing): Leave out the Legend rows of a GC content or GC skew track that draws nothing. ACCEPTED, concern `diagram-generation.gc-flat-track-legend`, scenario revision 2.
   - `tests/test_gc_flat_legend_rows.py`
   - `tests/test_gc_series_style.py`
 
