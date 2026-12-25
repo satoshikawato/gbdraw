@@ -140,7 +140,8 @@ schemas](input-formats-and-tsv-schemas.md) for the file format.
 The **Add files** zone adds File cards, and the **Remove** action in each File
 card's header removes one. A blank File among several is removed at once; a File
 that holds a file asks first (**Empty this slot** or **Remove file**); the only
-File has no **Remove** while it is blank. Clearing a populated Linear primary uploader
+File has no **Remove** while it is blank. The only File cannot be removed: its
+dialog offers only **Empty this slot**. Clearing a populated Linear primary uploader
 opens a choice: **Empty this slot** keeps a pristine blank File in the same
 position, while **Remove file**
 removes that File and all records it supplied. Either operation removes its
@@ -159,9 +160,11 @@ check. A file that could not be read is shown in red with a warning icon, and
 files of a pair, are folded; a card with a file still missing stays open. A File added with its
 input complete, from the **Add files** zone or from **Files in this Session**,
 shows folded too: its header reads **File N** with a chip that holds the file
-name, then **Move up**, **Move down**, **Remove**, and a caret. A long name is
+name, then, when the list has several Files, **Move File N up** and **Move File N
+down**, then **Remove File N**, and a caret. A long name is
 shortened in the middle and keeps its end, and on a narrow sidebar the buttons
-move to a second line. Click the header to open the card. Which cards are folded
+move to a second line. Click the header to open the card. Choosing a file in a
+card's own uploader leaves the card as it is. Which cards are folded
 is not saved in a Session and is not an Undo step: Undo and Redo leave every
 card as it is, and a File that Undo brings back after **Remove file** returns
 folded if it was folded.

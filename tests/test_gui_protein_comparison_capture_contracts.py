@@ -786,10 +786,11 @@ def test_protein_comparison_tutorials_and_evidence_record_the_complete_recipe() 
     )
     gallery_input = gallery_chapter["screenshots"][0]
     assert gallery_input["reason"] == (
-        "Confirm the final two uploaders and the end of the five-record input order."
+        "Confirm the five folded File cards and their order."
     )
     assert gallery_input["alt"] == (
-        "Final two Hepatoplasmataceae sequence uploaders"
+        "Five folded File cards for the Hepatoplasmataceae sequences, with the "
+        "Add GenBank/DDBJ files zone below them"
     )
     assert gallery_chapter["screenshots"][2]["alt"] == (
         "LOSATP selected with Collinear blocks and Adjacent pairs evidence"

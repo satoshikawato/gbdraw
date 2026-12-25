@@ -80,7 +80,7 @@ In **File 5**, which is already open, open **Record options** and turn on
 **Reverse complement** only for `BGC0000713`. This changes only its display
 orientation; it does not crop, split, or alter the source record.
 
-![File 5 open with Record options and Reverse complement checked, above the Add GenBank/DDBJ files zone; Files 1 to 4 lie above the visible part](../images/t-gui-04/01-input-ready.png)
+![File 5 open with Record options and Reverse complement checked; Files 1 to 4 lie above the visible part](../images/t-gui-04/01-input-ready.png)
 
 ### Step 2: Draw the records before comparing them
 
@@ -109,7 +109,7 @@ to **Curve**, then enter the filter values and the deterministic
 | Settings / Performance | Execution | Serial |
 | Settings / Performance | Total threads | `1` |
 | Settings / Performance | Parallel runs | `1 parallel run` |
-| Settings / Performance | Threads per run | `1` |
+| Settings / Performance | Threads per run | `Auto (1)`, set by Serial |
 | Layout | Separate Strands | Off |
 | Basic | Output Prefix | `bgc_losatp_groups` |
 

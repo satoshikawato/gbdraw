@@ -1380,7 +1380,7 @@ def test_gui_losatn_tutorial_preserves_the_approved_five_step_journey() -> None:
         "| Settings / Performance | Execution | Serial |",
         "| Settings / Performance | Total threads | 1 |",
         "| Settings / Performance | Parallel runs | 1 parallel run |",
-        "| Settings / Performance | Threads per run | Fixed at 1 |",
+        "| Settings / Performance | Threads per run | Auto (1), set by Serial |",
         "| Settings | LOSAT Mode | LOSATN |",
         "| Settings | LOSATN task | `megablast` |",
         "| Settings / Comparison appearance | Match height | `120` |",

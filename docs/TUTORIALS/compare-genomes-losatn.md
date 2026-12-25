@@ -88,13 +88,13 @@ Finally, open **Selected pairs**, open **File name** in the pair from sequence
 | Settings / Performance | Execution | Serial |
 | Settings / Performance | Total threads | 1 |
 | Settings / Performance | Parallel runs | 1 parallel run |
-| Settings / Performance | Threads per run | Fixed at 1 |
+| Settings / Performance | Threads per run | Auto (1), set by Serial |
 | Selected pairs / File name | Raw LOSAT filename | `lambda-de3.losatn.tsv` |
 
 ![LOSATN selected in LOSAT Mode with megablast and result filters](../images/t-gui-03/03-losatn-settings.png)
 
 *The open Settings disclosure shows **LOSAT Mode: LOSATN**, `megablast`, the
-result filters, and **Match height: 120**.*
+result filters.*
 
 ### Step 4: Run LOSATN and download the evidence
 
