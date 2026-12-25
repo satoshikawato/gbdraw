@@ -114,8 +114,9 @@ class LabelObstacle(NamedTuple):
     # A white part of a feature label drawn over the region labels behind the record: the casing under its
     # underline (LP-D103, ``linear_underline_casing``) or the halo round its letters (``halo_width``). It hides
     # only the letters it lies on. It has no letters of its own, so a backing may cover it (white over white,
-    # ``coverable``) and a feature label's move meets it only over a region label's letters (``lies_under``); a
-    # region label's letters keep the label spacing from its edge, as from letters, since it is drawn as part of them.
+    # ``coverable``), a region label's letters keep no spacing from it (``spacing``), the search for their place
+    # sees it as one obstacle with the letters it is drawn with (``_place_along_span``), and a feature label's move
+    # meets it only over a region label's letters (``lies_under``). A place that overlaps it is a conflict.
     white: bool = False
 
     def meets(self, footprint: Aabb, letters: Aabb) -> bool:
@@ -149,6 +150,12 @@ class LabelObstacle(NamedTuple):
 
         under = None if self.white else self.letters if part.white else self.box
         return under is not None and under.intersects(part.box)
+
+    def spacing(self, gap: float) -> float:
+        """How far a region label's letters keep from this obstacle: the label spacing ``gap``, or nothing from a
+        feature label's white part (``white``), which hides only what lies under it."""
+
+        return 0.0 if self.white else gap
 
     def translated(self, dx: float, dy: float) -> LabelObstacle:
         return self._replace(
@@ -350,20 +357,18 @@ def _place_along_span(label: LinearAnnotationLabel, origin_y: float, obstacles: 
 
     # Per obstacle, the anchor x where the letters come near what it covers or what the label covers comes near its
     # letters: two intervals that overlap where they both apply (the letters over its letters), so one interval.
-    blocked = [
-        (min(low for low, _high in spans), max(high for _low, high in spans))
-        for obstacle in obstacles
-        if (
-            spans := [
-                span
-                for span in (
-                    near(obstacle.box, letters, gap),
-                    near(obstacle.own_letters, ink, gap),
-                )
-                if span is not None
-            ]
+    # A feature label's letters and the white parts drawn on them are one obstacle (their owner; each piece of its
+    # leader is one of its own): the letters keep ``gap`` from its letters and no spacing from its white parts
+    # (``LabelObstacle.spacing``), so whatever the gap and a white part's reach, a place clear of it keeps both,
+    # and no edge of a white part within the spacing of its letters is a place the search tries.
+    spans: dict[ObstacleOwner | int, list[tuple[float, float]]] = {}
+    for index, obstacle in enumerate(obstacles):
+        spans.setdefault(index if obstacle.leader else obstacle.owner, []).extend(
+            span
+            for span in (near(obstacle.box, letters, obstacle.spacing(gap)), near(obstacle.own_letters, ink, gap))
+            if span is not None
         )
-    ]
+    blocked = [(min(low for low, _high in part), max(high for _low, high in part)) for part in spans.values() if part]
     starts = sorted(start for start, _end in blocked)
     ends = sorted(end for _start, end in blocked)
 
@@ -394,27 +399,28 @@ def _place_inside(
 
     ink = label.ink.translated(0.0, origin_y)
     best: tuple[tuple[float, float], float, float] | None = None
-    blockers = [*hard, *(obstacle.box for obstacle in obstacles)]
+    # Each with how far the letters keep from it (``LabelObstacle.spacing``).
+    blockers = [*((item, gap) for item in hard), *((obstacle.box, obstacle.spacing(gap)) for obstacle in obstacles)]
     for box in (item.translated(0.0, origin_y) for item in label.boxes):
         low_x, high_x = box.min_x + gap, box.max_x - gap - ink.width
         low_y, high_y = box.min_y + gap, box.max_y - gap
         if high_x < low_x or high_y - low_y < ink.height:
             continue
-        near = [item for item in blockers if item.intersects(box, gap)]
+        near = [(item, keep) for item, keep in blockers if item.intersects(box, keep)]
         want = min(max(ink.min_x, low_x), high_x)
         lefts = {low_x, high_x, want}
         lefts.update(
             value
-            for item in near
-            for value in (item.max_x + gap, item.min_x - gap - ink.width)
+            for item, keep in near
+            for value in (item.max_x + keep, item.min_x - keep - ink.width)
             if low_x <= value <= high_x
         )
         middle = 0.5 * (box.min_y + box.max_y)
         for left in sorted(lefts):
             column = sorted(
-                (item.min_y - gap, item.max_y + gap)
-                for item in near
-                if item.min_x < left + ink.width + gap and item.max_x > left - gap
+                (item.min_y - keep, item.max_y + keep)
+                for item, keep in near
+                if item.min_x < left + ink.width + keep and item.max_x > left - keep
             )
             cursor, spaces = low_y, []
             for top, bottom in column:
@@ -802,7 +808,7 @@ def _another_row(
         # placed before in the feature labels' room in place: only the letters' place under those is checked here.
         new = set() if room else (letters - letters_before) | (after - before)
         if not room and any(
-            item.box.intersects(region, gap) for region in regions for item in boxes if not item.leader
+            item.box.intersects(region, item.spacing(gap)) for region in regions for item in boxes if not item.leader
         ):
             continue
         if (room and not letters & record.in_room <= letters_before) or not new <= set(record.later if past_requests else ()):

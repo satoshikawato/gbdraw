@@ -2125,6 +2125,12 @@ _REGION_CASES = {
                            (1670, 1690, "Rc2", {"label_offset": 24}),
                            (1380, 1400, "A long region label here3", {"label_offset": 24}),
                            (1470, 1490, "Region B with a very long label4", {"label_offset": 45})), 10.0),
+    # One region label over the first feature label's row, with a halo: "tRNA-Ser long name 0" makes way for "A long
+    # region label here1", and the room in the row above holds it with its letters clear of the label by the label
+    # spacing and only its halo within that spacing.
+    "letters_beside_a_halo": (((625, 640, "tRNA-Ser long name 0", 1), (1925, 1940, "tRNA-Pro with a long product name 2", 1),
+                               (2050, 2065, "tRNA-Ser long name 3", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                              ((1010, 1030, "A long region label here1", {"label_offset": 36}),), 10.0),
     # Two close regions with long labels: they overlap each other.
     "adjacent": (((3000, 3300, "photosystem II protein D1", 1),),
                  ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label")), 10.0),
@@ -2631,6 +2637,44 @@ def test_a_region_label_keeps_the_label_spacing_from_a_feature_label_halo() -> N
 
     assert halos and len(regions) == 5
     assert [region for region in regions for halo in halos if _boxes_overlap(region, halo)] == []
+    assert _region_label_crossings(svg) == []
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_feature_label_makes_way_into_a_row_where_only_its_halo_is_within_the_label_spacing_of_a_region_label() -> None:
+    """With a halo round the feature labels and the default label spacing, "tRNA-Ser long name 0" makes way for "A
+    long region label here1" to the row of tRNA-Pro with a long product name 2: there its letters are the label
+    spacing clear of the region label's letters and only its halo, which the region label does not overlap, is
+    within that spacing. The halo is not an obstacle of the label spacing, so the feature label does not go on to a
+    new row, and the figure is drawn with no message."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    spacing = 3.0
+    overrides = {"labels.linear.line": "none", "labels.linear.protection": "halo", "labels.spacing.linear": spacing}
+    drawing, messages = _region_case("letters_beside_a_halo", overrides, style=RegionAnnotationStyle())
+    svg = drawing.tostring()
+    root = ElementTree.fromstring(svg)
+    parents = {child: parent for parent in root.iter() for child in parent}
+    letters = [
+        _text_ink_box(text, parents) for text in root.iter() if text.tag.endswith("text") and "data-label-feature-id" in text.attrib
+    ]
+    regions = [
+        _text_ink_box(text, parents)
+        for group in root.iter()
+        if group.attrib.get("data-gbdraw-annotation-label")
+        for text in group
+        if text.tag.endswith("text")
+    ]
+
+    assert len(letters) == 4 and len(regions) == 1
+    assert [
+        region
+        for region in regions
+        for left, top, right, bottom in letters
+        if _boxes_overlap(region, (left - spacing, top - spacing, right + spacing, bottom + spacing))
+    ] == []
+    assert _leader_rise(svg, "tRNA-Ser long name 0") <= _leader_rise(svg, "tRNA-Pro with a long product name 2")
     assert _region_label_crossings(svg) == []
     assert messages == [] and label_fit_report(drawing) is None
 
