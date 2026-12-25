@@ -944,9 +944,8 @@
           "selector": "[role=\"group\"][aria-label=\"Circular track slot ticks\"] button[title='Move inward']"
         },
         {
-          "type": "select",
-          "selector": "[role=\"group\"][aria-label=\"Circular track slot ticks\"] select:has(option[value='label_in_tick_out'])",
-          "value": "label_in_tick_out"
+          "type": "check",
+          "selector": "[role=\"group\"][aria-label=\"Circular track slot ticks\"] [data-tick-label-layout] input[type='radio'][value='label_in_tick_out']"
         },
         {
           "type": "generate"
