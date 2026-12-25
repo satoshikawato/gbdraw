@@ -253,6 +253,14 @@ const trackSideFill = (track, side) => {
 };
 
 /**
+ * The keys of the rows of a numeric series track (GC content, GC skew, Depth) labelled `label`: its one row, and
+ * its "(+)" and "(-)" rows where its fill below the baseline is another color (Python's `series_row_names`).
+ * @param {string} label
+ * @returns {[string, string, string]}
+ */
+export const seriesRowKeys = (label) => [label, `${label} (+)`, `${label} (-)`];
+
+/**
  * The Legend rows Python drew for the tracks in a Result, by Python's key.
  *
  * Python gives a track one key under its label when its two fills were equal
@@ -304,22 +312,23 @@ export const trackLegendRows = (tracks, pythonRows, sharedLegendKeys = new Set()
     });
   };
   tracksByLabel.forEach((group, label) => {
+    const [oneKey, plusKey, minusKey] = seriesRowKeys(label);
     // One key more than the tracks could take tells a row of another source.
-    const oneRowKeys = knownAmong(label, group.length + 1);
-    const twoRowKeys = Math.max(knownAmong(`${label} (+)`, group.length + 1), knownAmong(`${label} (-)`, group.length + 1));
+    const oneRowKeys = knownAmong(oneKey, group.length + 1);
+    const twoRowKeys = Math.max(knownAmong(plusKey, group.length + 1), knownAmong(minusKey, group.length + 1));
     // A skew slot with both colors of its own says its form; a content or Depth track draws "(+)" and "(-)"
     // rows only where Python drew it below its baseline, so the Result's keys tell its form (OV-4541).
     const stated = group.map((track) => (track.positiveColor && track.negativeColor
-      ? track.positiveColor === track.negativeColor : null));
+      ? samePaint(track.positiveColor, track.negativeColor) : null));
     const leftOver = (/** @type {number} */ keyCount, /** @type {boolean} */ oneRow) => keyCount - stated.filter((form) => form === oneRow).length;
     const open = leftOver(oneRowKeys, true) <= 0 ? false
       : leftOver(twoRowKeys, false) <= 0 ? true : null;
     const oneRow = stated.map((form) => form ?? open);
     if (oneRow.includes(null)) return;
     const twoRowTracks = group.filter((_, index) => !oneRow[index]);
-    give(label, group.filter((_, index) => oneRow[index]), 'positive');
-    give(`${label} (+)`, twoRowTracks, 'positive');
-    give(`${label} (-)`, twoRowTracks, 'negative');
+    give(oneKey, group.filter((_, index) => oneRow[index]), 'positive');
+    give(plusKey, twoRowTracks, 'positive');
+    give(minusKey, twoRowTracks, 'negative');
   });
   return rows;
 };
