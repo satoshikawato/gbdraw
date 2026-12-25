@@ -10,6 +10,7 @@ import { installFakeSvgDom } from './fake-svg-dom.mjs';
 import { savedDrawingView } from './helpers/saved-drawing-view.mjs';
 import { pythonLinearUnitPlan } from './helpers/linear-unit-plan.mjs';
 import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
+import { dispatchWorkerEvent } from './helpers/worker-events.mjs';
 
 globalThis.window = {
   location: { href: 'https://audit.invalid/' },
@@ -199,9 +200,7 @@ class AuditSimplePathWorker {
   }
 
   emit(type, data) {
-    for (const listener of this.listeners.get(type) || []) {
-      listener({ data });
-    }
+    dispatchWorkerEvent(this.listeners.get(type), { data });
   }
 
   postMessage(message) {

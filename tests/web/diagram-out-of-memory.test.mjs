@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { dispatchWorkerEvent } from './helpers/worker-events.mjs';
 
 // PD-OI-125 in docs/internal/OPTION_INTEGRITY_PRODUCT_CONTRACT.md (OV-3027): when the diagram engine (Python in the Worker) runs out of memory, the page replaces it at
 // once. The Worker's heap never shrinks, so the Worker that raised the MemoryError is terminated by the one owner of
@@ -35,7 +36,7 @@ class EngineWorker {
     }
   }
   dispatch(type, data) {
-    for (const listener of [...(this.listeners.get(type) || [])]) listener({ data });
+    dispatchWorkerEvent(this.listeners.get(type), { data });
   }
   terminate() { this.terminated = true; }
 }

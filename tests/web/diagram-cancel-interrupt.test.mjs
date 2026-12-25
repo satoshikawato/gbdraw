@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { dispatchWorkerEvent } from './helpers/worker-events.mjs';
 
 // D7: on a cross-origin-isolated page, a Cancel stops Python through the
 // Worker's interrupt buffer and keeps the Worker; without an answer in time it
@@ -22,9 +23,8 @@ class ControlledWorker {
   }
   removeEventListener(type, listener) { this.listeners.get(type)?.delete(listener); }
   postMessage(message) { this.messages.push(message); }
-  emit(data) {
-    for (const listener of [...(this.listeners.get('message') || [])]) listener({ data });
-  }
+  dispatch(type, event) { dispatchWorkerEvent(this.listeners.get(type), event); }
+  emit(data) { this.dispatch('message', { data }); }
   initialize() {
     const { id } = this.messages.find(({ type }) => type === 'init');
     this.emit({ type: 'init', id, ok: true, capabilities: EXPECTED_WEB_RUNTIME_CAPABILITIES });
@@ -34,7 +34,10 @@ class ControlledWorker {
     const { id } = this.sent('cancel').at(-1);
     this.emit({ type: 'cancel', id, ok: true });
   }
-  terminate() { this.terminated = true; }
+  terminate() {
+    this.terminated = true;
+    this.terminations = (this.terminations ?? 0) + 1;
+  }
 }
 globalThis.Worker = ControlledWorker;
 const {
@@ -162,7 +165,7 @@ test('a Worker error during the drain terminates it', async () => {
   const rejected = assert.rejects(canceled, /canceled/);
   cancelDiagramGeneration();
   await rejected;
-  for (const listener of [...(worker.listeners.get('error') || [])]) listener({});
+  worker.dispatch('error', {});
   assert.equal(worker.terminated, true);
   assert.deepEqual(drainOutcomes(), ['terminated']);
 });
@@ -689,3 +692,46 @@ test('a render sent again is rejected when the next engine ends too, and no thir
   assert.match(String((await settled(render)).error?.message), /terminated/);
   assert.equal(ControlledWorker.instances.at(-1), replacement, 'no engine boots to send it a third time');
 });
+
+// D-90: a Worker crash event (`error`, `messageerror`) does not say whose request failed. Each posted request fails with
+// its own error, whichever listener the event reaches first; nothing is sent again (D-88); the engine ends once, and
+// the next request boots one new engine.
+for (const kind of ['error', 'messageerror']) {
+  for (const renderFirst of [false, true]) {
+    test(`a Worker ${kind} event fails each posted request with its own error and sends nothing again (${renderFirst ? 'render' : 'helper'} listener first, D-90)`, async () => {
+      const worker = await warmWorker();
+      const helpers = renderFirst ? [] : [runDiagramHelperOperation('checkExportLimit', { kind: 'before' })];
+      openRun();
+      const render = runDiagramGeneration(payload('AAAA'));
+      await runsSent(worker, 2);
+      closeRun();
+      helpers.push(runDiagramHelperOperation('checkExportLimit', { kind: 'after' }));
+      await flush();
+      assert.equal(worker.sent('helper').length, helpers.length);
+      worker.dispatch(kind, {});
+      const code = kind === 'error' ? 'UNKNOWN' : 'RESULT_INVALID';
+      const renderFailure = (await settled(render)).error;
+      assert.deepEqual([renderFailure?.code, renderFailure?.operation], [code, 'generate'],
+        `the render fails with its own error: ${renderFailure?.message}`);
+      for (const helper of helpers) {
+        const failure = (await settled(helper)).error;
+        assert.deepEqual([failure?.code, failure?.operation], [code, 'checkExportLimit'],
+          `each helper fails with its own error: ${failure?.message}`);
+      }
+      assert.equal(worker.terminations, 1, 'the engine ends once');
+      assert.equal(ControlledWorker.instances.at(-1), worker, 'nothing is sent again, so no engine boots');
+      assert.equal(listenerCount(worker), 0);
+      const next = runDiagramHelperOperation('checkExportLimit', {});
+      await flush();
+      const replacement = ControlledWorker.instances.at(-1);
+      assert.notEqual(replacement, worker, 'the next request boots a new engine');
+      replacement.initialize();
+      await flush();
+      const sent = replacement.sent('helper');
+      assert.equal(sent.length, 1, 'only the next request reaches it');
+      replacement.emit({ type: 'helper', requestId: sent[0].requestId, ok: true, result: { ok: true } });
+      assert.deepEqual((await settled(next)).value?.result, { ok: true });
+      assert.equal(replacement.sent('init').length, 1);
+    });
+  }
+}

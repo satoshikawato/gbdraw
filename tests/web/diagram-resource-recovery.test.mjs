@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { dispatchWorkerEvent } from './helpers/worker-events.mjs';
 
 globalThis.location = { href: 'https://example.test/gbdraw/web/' };
 globalThis.self = {};
@@ -48,7 +49,7 @@ class StagingWorker {
     this.listeners.get(type).add(listener);
   }
   removeEventListener(type, listener) { this.listeners.get(type)?.delete(listener); }
-  emit(data) { for (const listener of [...(this.listeners.get('message') || [])]) listener({ data }); }
+  emit(data) { dispatchWorkerEvent(this.listeners.get('message'), { data }); }
   terminate() { this.terminated = true; this.fs.entries.clear(); }
   postMessage(message) {
     const copy = structuredClone(message);

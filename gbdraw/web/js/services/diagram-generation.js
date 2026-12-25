@@ -563,8 +563,9 @@ let activeRequest = null;
  */
 /**
  * Whose requests an engine end rejects (D-86): a run's (its Cancel or its failure), none (an engine replaced: out of
- * memory, a drain unanswered, a helper reply the page cannot take), or every request (`'every'`, dispose). Every
- * other request goes on: one waiting for the drain goes on to the next engine, one posted is sent to it again, once.
+ * memory, a drain unanswered, a helper reply the page cannot take), or every request (`'every'`: dispose, a Worker
+ * crash). Every other request goes on: one waiting for the drain goes on to the next engine, one posted is sent to it
+ * again, once.
  * @typedef {RunWorkerWork | null | 'every'} EndingOwner
  */
 /** @type {RunWorkerWork | null} */
@@ -702,16 +703,49 @@ export const deserializeWorkerError = (
 };
 
 /**
- * Listen to a Worker's messages and failures for one request or initialization; the function returned stops it.
+ * A Worker crash event: `error` (the Worker failed) or `messageerror` (the page cannot receive one of its messages).
+ * @typedef {'error' | 'messageerror'} WorkerCrashKind
+ */
+/**
+ * What each listening request does when its Worker crashes (D-90): it fails itself with its own error for that event,
+ * and sends nothing again; the engine end is the crash's (`endCrashedEngine`).
+ * @typedef {(kind: WorkerCrashKind) => void} WorkerCrashListener
+ */
+/** @type {WeakMap<Worker, Set<WorkerCrashListener>>} */
+const crashListeners = new WeakMap();
+
+/**
+ * A crash event of `target` (D-88, D-90): it does not say whose request failed, so every request listening to that
+ * Worker fails with its own error, nothing is sent again, and the engine ends once, for every request. The first
+ * listener the event reaches does all of it; whichever it is, the outcome is the same, and the listeners the end
+ * removes are not called (a later one would find nothing left).
  * @param {Worker} target
- * @param {{ message: (event: MessageEvent) => void, error: () => void, messageerror: () => void }} listeners
+ * @param {WorkerCrashKind} kind
+ */
+const endCrashedEngine = (target, kind) => {
+  const listening = [...(crashListeners.get(target) ?? [])];
+  crashListeners.delete(target);
+  listening.forEach((failOwn) => failOwn(kind));
+  if (worker === target) terminateWorker(null, 'every');
+};
+
+/**
+ * Listen to a Worker's messages and crashes for one request, initialization, or drain; the function returned stops it.
+ * @param {Worker} target
+ * @param {{ message: (event: MessageEvent) => void, crash: WorkerCrashListener }} listeners
  * @returns {() => void}
  */
-const listenToWorker = (target, { message, error, messageerror }) => {
+const listenToWorker = (target, { message, crash }) => {
+  const listening = crashListeners.get(target) ?? new Set();
+  crashListeners.set(target, listening);
+  listening.add(crash);
+  const error = () => endCrashedEngine(target, 'error');
+  const messageerror = () => endCrashedEngine(target, 'messageerror');
   target.addEventListener('message', message);
   target.addEventListener('error', error);
   target.addEventListener('messageerror', messageerror);
   return () => {
+    listening.delete(crash);
     target.removeEventListener('message', message);
     target.removeEventListener('error', error);
     target.removeEventListener('messageerror', messageerror);
@@ -787,8 +821,8 @@ const rejectWorkerRequests = (error, ending) => {
 
 /**
  * End the Worker (D-86): the requests of the owner that ended it (`ending`: a run's Cancel or failure, every request
- * at dispose) are rejected with `error`; the others did not fail themselves: those posted are sent again, once, to the
- * next engine, and those that wait for the drain or for the boot go on to it.
+ * at dispose or a crash) are rejected with `error`; the others did not fail themselves: those posted are sent again,
+ * once, to the next engine, and those that wait for the drain or for the boot go on to it.
  * @param {unknown} [error]
  * @param {EndingOwner} [ending]
  */
@@ -850,11 +884,12 @@ const openDrain = (currentWorker) => {
   const terminate = () => {
     if (worker === currentWorker) terminateWorker();
   };
+  // A crash during the drain ends the engine (`endCrashedEngine`), and the termination ends the drain.
+  const stopListening = listenToWorker(currentWorker, { message: handleMessage, crash: () => {} });
   /** @param {'drained' | 'terminated'} outcome @param {unknown} [error] @param {EndingOwner} [ending] */
   const finish = (outcome, error = null, ending = null) => {
     if (timer !== null) clearTimeout(timer);
-    currentWorker.removeEventListener('message', handleMessage);
-    currentWorker.removeEventListener('error', terminate);
+    stopListening();
     drainState = null;
     recordStructuralMetric(drain.canceling ? 'workerCancelDrain' : 'workerStopDrain', 1, { outcome });
     for (const waiter of drain.waiters) {
@@ -872,8 +907,6 @@ const openDrain = (currentWorker) => {
     } };
   // The one timeout of a drain: unanswered for this long, a stop's drain is overdue, and a full Cancel's ends the Worker.
   timer = setTimeout(() => { drain.overdue = true; }, DIAGRAM_WORKER_CANCEL_TIMEOUT_MS);
-  currentWorker.addEventListener('message', handleMessage);
-  currentWorker.addEventListener('error', terminate);
   return drain;
 };
 
@@ -1008,15 +1041,14 @@ const ensureWorkerInitialized = (onStep = null) => {
     fail(deserializeWorkerError(data.error, { code: 'WORKER_INIT', stage: 'initialization' }));
   }
 
-  function handleError() {
-    fail(deserializeWorkerError({ code: 'WORKER_INIT', stage: 'initialization' }));
-  }
+  // A crash during the boot (D-90): the boot fails, and the crash ends the engine.
+  const crash = () => {
+    cleanup();
+    initState = null;
+    rejectInit(deserializeWorkerError({ code: 'WORKER_INIT', stage: 'initialization' }));
+  };
 
-  function handleMessageError() {
-    fail(deserializeWorkerError({ code: 'WORKER_INIT', stage: 'initialization' }));
-  }
-
-  const cleanup = listenToWorker(currentWorker, { message: handleMessage, error: handleError, messageerror: handleMessageError });
+  const cleanup = listenToWorker(currentWorker, { message: handleMessage, crash });
   initState = { promise, reject: rejectInit, cleanup, lastStep: null,
     stepListeners: new Set(typeof onStep === 'function' ? [onStep] : []) };
   recordStructuralMetric('workerInitializationCount');
@@ -1229,15 +1261,14 @@ export const runDiagramGeneration = (payload = {}, { onProgress = null, held = N
         failWorker(deserializeWorkerError(data.error, { operation: 'generate' }));
       }
 
-      function handleError() {
-        failWorker(deserializeWorkerError({ code: 'UNKNOWN', operation: 'generate', stage: 'unknown' }));
-      }
+      // A crash fails this render with its own error (D-90); a `messageerror` is a reply the page cannot receive
+      // after the Worker drew the diagram (PD-OI-118).
+      /** @param {WorkerCrashKind} kind */
+      const crash = (kind) => fail(kind === 'error'
+        ? deserializeWorkerError({ code: 'UNKNOWN', operation: 'generate', stage: 'unknown' })
+        : deserializeWorkerError({ code: 'RESULT_INVALID', operation: 'generate', stage: 'result-admission', context: { reason: 'REPLY_TOO_LARGE' } }));
 
-      function handleMessageError() { // The Worker drew the diagram, but the page cannot receive its reply (PD-OI-118).
-        failWorker(deserializeWorkerError({ code: 'RESULT_INVALID', operation: 'generate', stage: 'result-admission', context: { reason: 'REPLY_TOO_LARGE' } }));
-      }
-
-      request.cleanup = listenToWorker(currentWorker, { message: handleMessage, error: handleError, messageerror: handleMessageError });
+      request.cleanup = listenToWorker(currentWorker, { message: handleMessage, crash });
       recordSessionLifecycleEvent('worker-post-start', { requestId });
       // The inputs travel as Blobs, which postMessage passes as handles (OV-2749).
       currentWorker.postMessage({
@@ -1367,10 +1398,6 @@ const runAuxiliaryWorkerRequest = ({
         replaceEngineOutOfMemory(currentWorker, data.error);
       }
 
-      function handleError() {
-        fail(deserializeWorkerError({ code: 'UNKNOWN', operation, stage: 'unknown' }));
-      }
-
       // A reply of this request that the page cannot admit (D-88): this request fails with it, and the engine is
       // replaced; every other request goes on to the next engine, the Generate render too.
       function refuseReply() {
@@ -1378,17 +1405,10 @@ const runAuxiliaryWorkerRequest = ({
         if (worker === currentWorker) terminateWorker();
       }
 
-      // A Worker message the page cannot receive (a crash, D-88): whose it is is unknown, so this request and the
-      // pending Generate fail with this error and the engine ends.
-      function handleMessageError() {
-        const error = deserializeWorkerError({ code: 'RESULT_INVALID', operation, stage: 'result-admission' });
-        fail(error);
-        if (activeRequest) {
-          const pending = activeRequest;
-          settleActiveRequest(pending, () => pending.reject(error));
-        }
-        if (worker === currentWorker) terminateWorker(error);
-      }
+      // A crash fails this request with its own error (D-90); a `messageerror` is a message the page cannot receive.
+      /** @param {WorkerCrashKind} kind */
+      const crash = (kind) => fail(deserializeWorkerError(kind === 'error'
+        ? { code: 'UNKNOWN', operation, stage: 'unknown' } : { code: 'RESULT_INVALID', operation, stage: 'result-admission' }));
 
       if (prepareResources) {
         failureStage = 'resource-staging';
@@ -1398,7 +1418,7 @@ const runAuxiliaryWorkerRequest = ({
           stagedResources: preparedResources.stagedResources,
           retainedResourceTokens: preparedResources.retainedResourceTokens };
       }
-      stopListening = listenToWorker(currentWorker, { message: handleMessage, error: handleError, messageerror: handleMessageError });
+      stopListening = listenToWorker(currentWorker, { message: handleMessage, crash });
       currentWorker.postMessage({
         type,
         requestId,

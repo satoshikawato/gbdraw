@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { dispatchWorkerEvent } from './helpers/worker-events.mjs';
 
 // PD-OI-118 in docs/internal/OPTION_INTEGRITY_PRODUCT_CONTRACT.md: the Worker drew the diagram, but the page
 // cannot receive its reply (the run's `messageerror`). Generate, a committed live redraw and a label reflow all
@@ -28,7 +29,7 @@ class ReplyWorker {
     }
   }
   dispatch(type, data) {
-    for (const listener of [...(this.listeners.get(type) || [])]) listener({ data });
+    dispatchWorkerEvent(this.listeners.get(type), { data });
   }
   terminate() { this.terminated = true; }
 }

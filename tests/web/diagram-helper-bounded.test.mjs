@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sendBoundedJson } from '../../gbdraw/web/js/services/bounded-json-transport.js';
 import { EXPECTED_WEB_RUNTIME_CAPABILITIES } from '../../gbdraw/web/js/services/runtime-capabilities.js';
+import { dispatchWorkerEvent } from './helpers/worker-events.mjs';
 
 globalThis.location = { href: 'https://example.test/gbdraw/web/' };
 class ReplyWorker {
@@ -13,7 +14,7 @@ class ReplyWorker {
     this.listeners.get(type).add(listener);
   }
   removeEventListener(type, listener) { this.listeners.get(type)?.delete(listener); }
-  emit(data) { this.listeners.get('message')?.forEach((listener) => listener({ data })); }
+  emit(data) { dispatchWorkerEvent(this.listeners.get('message'), { data }); }
   terminate() { this.terminated = true; }
   postMessage(message) {
     if (message.type === 'init') {

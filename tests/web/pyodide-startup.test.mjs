@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { withDrawings } from './helpers/drawing-state.mjs';
+import { dispatchWorkerEvent } from './helpers/worker-events.mjs';
 
 globalThis.location = { href: 'https://example.test/gbdraw/web/' };
 delete globalThis.loadPyodide;
@@ -32,7 +33,7 @@ class FakeWorker {
   }
 
   emit(data) {
-    this.listeners.get('message')?.forEach((listener) => listener({ data }));
+    dispatchWorkerEvent(this.listeners.get('message'), { data });
   }
 
   postMessage(message, transfer = []) {

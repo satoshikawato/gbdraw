@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { dispatchWorkerEvent } from './helpers/worker-events.mjs';
 
 // Hold real client boundaries; no clock drives progress.
 globalThis.location = { href: 'https://example.test/gbdraw/web/' };
@@ -20,7 +21,7 @@ class ControlledWorker {
   removeEventListener(type, listener) { this.listeners.get(type)?.delete(listener); }
   postMessage(message) { this.messages.push(message); }
   emit(data) {
-    for (const listener of this.listeners.get('message') || []) listener({ data });
+    dispatchWorkerEvent(this.listeners.get('message'), { data });
   }
   initialize() {
     const { id } = this.messages.find(({ type }) => type === 'init');
@@ -29,7 +30,9 @@ class ControlledWorker {
   terminate() { this.terminated = true; }
 }
 globalThis.Worker = ControlledWorker;
-const { runDiagramGeneration, runDiagramHelperOperation, cancelDiagramGeneration, disposeDiagramGenerationWorker } = await import(
+const {
+  runDiagramGeneration, runDiagramHelperOperation, cancelDiagramGeneration, disposeDiagramGenerationWorker, openRunWorkerWork
+} = await import(
   '../../gbdraw/web/js/services/diagram-generation.js'
 );
 const flush = async () => { for (let i = 0; i < 12; i += 1) await Promise.resolve(); };
@@ -146,6 +149,9 @@ test('Generate helper preparation reports real cold initialization and shares th
   assertClean(worker);
   disposeDiagramGenerationWorker();
 
+  // The helper of a Generate run, which the run's Cancel rejects (D-86); another owner's would wait for the next
+  // engine (D-88).
+  const closeRun = openRunWorkerWork();
   const canceledEvents = [];
   const canceled = runDiagramHelperOperation('checkExportLimit', {}, {
     onProgress: event => canceledEvents.push(event)
@@ -158,6 +164,7 @@ test('Generate helper preparation reports real cold initialization and shares th
   assert.equal(canceledWorker.terminated, true);
   assertClean(canceledWorker);
   assert.equal(canceledEvents.length, 1);
+  closeRun();
 });
 
 // GE-09 (Web GUI audit 2026-09-30): a Cancel while no Worker-side request is

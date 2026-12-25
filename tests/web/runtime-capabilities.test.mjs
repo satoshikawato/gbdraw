@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { dispatchWorkerEvent } from './helpers/worker-events.mjs';
 
 globalThis.location = { href: 'https://example.test/gbdraw/web/' };
 
@@ -121,7 +122,7 @@ class FakeWorker {
   }
 
   emit(type, event) {
-    this.listeners.get(type)?.forEach((listener) => listener(event));
+    dispatchWorkerEvent(this.listeners.get(type), event);
   }
 
   terminate() {
