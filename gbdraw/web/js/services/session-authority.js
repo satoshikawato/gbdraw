@@ -18,7 +18,9 @@ import { isWindowLosatFilenameEntry, normalizeLinearComparisonPlan } from './lin
 import { SESSION_ADMISSION_DESCRIPTION } from '../contracts/session-shape.generated.js';
 import { repairByDescription } from '../utils/contract-repair.js';
 import { isPlainObject, shapeViolations } from '../utils/contract-shape.js';
-import { SESSION_PART_PATHS, drawingRenamed, drawingRequestDropped, drawingResultsDropped, loadRepair } from '../utils/load-repairs.js';
+import {
+  DRAWING_LIST_FIELD, SESSION_PART_PATHS, drawingRenamed, drawingRequestDropped, drawingResultsDropped, drawingSetPath, loadRepair
+} from '../utils/load-repairs.js';
 import { distinctDrawingNames, shownDrawingName } from './drawing-view.js';
 import {
   CANONICAL_SESSION_MIN_VERSION,
@@ -308,11 +310,6 @@ const SESSION_READ_TYPES = Object.freeze(Object.fromEntries(Object.entries(SESSI
   return [name, Object.freeze({ ...shape, fields: Object.freeze(fields), optional: Object.freeze(optional) })];
 })));
 
-/**
- * The field of a Session 51 that holds its drawings (a file path, not the
- * app's drawing list).
- */
-const DRAWING_LIST_FIELD = /** @type {const} */ ('drawings');
 /** @type {RepairPolicy} */
 const SESSION_REPAIR_POLICY = Object.freeze({
   positionalArrays: SESSION_PART_RULES.positionalArrays,
@@ -664,13 +661,14 @@ const withDistinctDrawingNames = (document, repairs) => {
   // A stored ID is the drawing's identity (`drawingIdsAreUnique`).
   const shown = (/** @type {SessionChecked51['drawings'][number]} */ drawing, /** @type {string} */ name) => (
     shownDrawingName({ id: /** @type {DrawingId} */ (drawing.id), name }, drawing.mode));
-  const loaded = distinctDrawingNames(document.drawings.map(({ id, mode, name }) => ({ id: /** @type {DrawingId} */ (id), mode, name })));
-  if (loaded.every(({ name }, index) => name === document.drawings[index].name)) return document;
-  const drawings = document.drawings.map((drawing, index) => {
+  const storedDrawings = document.drawings;
+  const loaded = distinctDrawingNames(storedDrawings.map(({ id, mode, name }) => ({ id: /** @type {DrawingId} */ (id), mode, name })));
+  if (storedDrawings.every((drawing, index) => loaded[index].name === drawing.name)) return document;
+  const drawings = storedDrawings.map((drawing, index) => {
     const { name, keeper } = loaded[index];
     if (name === drawing.name) return drawing;
     const label = keeper === null ? null
-      : loaded[keeper].name === drawing.name ? shown(document.drawings[keeper], drawing.name) : drawing.name;
+      : loaded[keeper].name === drawing.name ? shown(storedDrawings[keeper], drawing.name) : drawing.name;
     repairs.push(drawingRenamed(index, label, shown(drawing, name)));
     return { ...drawing, name };
   });
@@ -1413,19 +1411,14 @@ const refuseFirstFault = ([fault]) => {
   throw diagnosticError('INPUT_INVALID', { field: 'schema', reason: 'FIELDS' });
 };
 
-/**
- * Where a Session 51 holds a drawing's Result set: the prefix of its paths,
- * written as the description reader writes a list member's (`list[i].`).
- * @typedef {`${typeof DRAWING_LIST_FIELD}[${number}].`} DrawingSetPath
- */
+/** @typedef {import('../utils/load-repairs.js').DrawingSetPath} DrawingSetPath */
 /**
  * Where a committed Result set is in a Session: the top level or the other
  * mode's set of a Session 27-50, or a Session 51 drawing's (the prefix of its
  * paths).
  * @typedef {'' | 'otherModeResult.' | DrawingSetPath} ResultSetPath
  */
-/** @param {number} index @returns {DrawingSetPath} */
-export const drawingSetPath = (index) => `${DRAWING_LIST_FIELD}[${index}].`;
+export { drawingSetPath };
 /** The index of the Session 51 drawing whose set is at `at`, else null. @param {ResultSetPath} at */
 export const drawingSetIndex = (at) => {
   const matched = /^drawings\[(\d+)\]\.$/.exec(at);

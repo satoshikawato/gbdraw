@@ -171,9 +171,25 @@ export const loadRepair = (repair) => ({
   ...(repair.names === undefined ? {} : { names: repair.names.map((name) => bounded(name, PATH_LIMIT)) })
 });
 /**
+ * The field of a Session 51 that holds its drawings (a file path, not the
+ * app's drawing list).
+ */
+export const DRAWING_LIST_FIELD = /** @type {const} */ ('drawings');
+/**
+ * Where a Session 51 holds a drawing's fields, its Result set among them: the prefix of their paths, written as the
+ * description reader writes a list member's (`list[i].`).
+ * @typedef {`${typeof DRAWING_LIST_FIELD}[${number}].`} DrawingSetPath
+ */
+/**
+ * The prefix of the paths of the Session 51 drawing at `index`: the one maker of a drawing's paths.
+ * @param {number} index The drawing's place in the file's `drawings`.
+ * @returns {DrawingSetPath}
+ */
+export const drawingSetPath = (index) => `${DRAWING_LIST_FIELD}[${index}].`;
+/**
  * The saved Results of a Session 51 drawing that Load leaves out (A20, OV-4564): `path` finds the drawing by its
  * place in the file; `label` is its name as loaded, which only the dialog shows (each drawing loads with a name of its own, OV-4758).
- * @typedef {LoadRepair & { code: 'session-part-dropped', path: `drawings[${number}].results`, label: string }} DrawingResultsRepair
+ * @typedef {LoadRepair & { code: 'session-part-dropped', path: `${DrawingSetPath}results`, label: string }} DrawingResultsRepair
  */
 /**
  * The record of a Session 51 drawing's saved Results that Load leaves out, its name bounded as other labels are.
@@ -182,15 +198,15 @@ export const loadRepair = (repair) => ({
  * @returns {DrawingResultsRepair}
  */
 export const drawingResultsDropped = (index, name) => {
-  /** @type {`drawings[${number}].results`} */
-  const path = `drawings[${index}].results`;
+  /** @type {`${DrawingSetPath}results`} */
+  const path = `${drawingSetPath(index)}results`;
   return { code: 'session-part-dropped', path, effect: 'dropped', label: bounded(name, EXCERPT_LIMIT) };
 };
 /**
  * A Session 51 drawing that Load names otherwise than stored (OV-4758): its name is blank or repeats an earlier
  * drawing's (`distinctDrawingNames`). `label` is the stored name as the drawing bar would show it, absent for a name
  * that is blank (`isBlankDrawingName`, services/drawing-view.js); `used` the name it loads with, as the bar shows it.
- * @typedef {LoadRepair & { code: 'drawing-name-replaced', path: `drawings[${number}].name`, effect: 'changed', used: string }} DrawingNameRepair
+ * @typedef {LoadRepair & { code: 'drawing-name-replaced', path: `${DrawingSetPath}name`, effect: 'changed', used: string }} DrawingNameRepair
  */
 /**
  * The record of a Session 51 drawing that Load names otherwise than stored, the names bounded as other labels are.
@@ -201,8 +217,8 @@ export const drawingResultsDropped = (index, name) => {
  * @returns {DrawingNameRepair}
  */
 export const drawingRenamed = (index, label, used) => {
-  /** @type {`drawings[${number}].name`} */
-  const path = `drawings[${index}].name`;
+  /** @type {`${DrawingSetPath}name`} */
+  const path = `${drawingSetPath(index)}name`;
   return {
     code: 'drawing-name-replaced', path, effect: 'changed', used: bounded(used, EXCERPT_LIMIT),
     ...(label === null ? {} : { label: bounded(label, EXCERPT_LIMIT) })
