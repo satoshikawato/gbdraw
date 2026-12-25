@@ -219,10 +219,12 @@ class FeatureColumns:
         """Write one row of exact parts ``(start, end, strand)``, no block; ``joined``: a join of the parts, else
         one part. A position beyond the columns' range is written as its location (``add``)."""
 
-        if not all(_INT64[0] <= start <= _INT64[1] and _INT64[0] <= end <= _INT64[1] for start, end, _ in parts):
-            locations = [SimpleLocation(start, end, strand) for start, end, strand in parts]
-            self.add(type_name, CompoundLocation(locations, "join") if joined else locations[0])
-            return
+        low, high = _INT64
+        for start, end, _ in parts:
+            if not (low <= start <= high and low <= end <= high):
+                locations = [SimpleLocation(start, end, strand) for start, end, strand in parts]
+                self.add(type_name, CompoundLocation(locations, "join") if joined else locations[0])
+                return
         self.type_index.append(self.type_names.setdefault(type_name, len(self.type_names)))
         self.block_offset.append(-1)
         self.block_size.append(0)

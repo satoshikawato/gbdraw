@@ -133,7 +133,7 @@ def _repaired(pieces: Iterator[str]) -> Iterator[str]:
             yield piece
             yield from pieces
             return
-        if not piece.startswith("#") and piece.count("\t") >= 8:
+        if " ;" in piece and not piece.startswith("#") and piece.count("\t") >= 8:
             columns = piece.rstrip("\r\n").split("\t")
             attributes = _repaired_attributes(columns[8])
             if attributes != columns[8]:
@@ -163,7 +163,7 @@ class _Located:
     start: int
     end: int
     strand: int | None
-    type: str | None  # as written
+    type: str  # canonical
     id: str  # remapped in place when the ID is a duplicate
     qualifier_id: str | None
     parents: list[str] | None
@@ -182,6 +182,8 @@ class _MappedLines:
     parents: list[_Located] = field(default_factory=list)
     children: list[_Located] = field(default_factory=list)
     directives: list[str] = field(default_factory=list)
+    types: dict[str | None, str] = field(default_factory=dict)  # the canonical type of each type as written
+    names: dict[str | None, str | None] = field(default_factory=dict)  # one object per sequence id and per source
 
 
 def _merge_keyvals(parts: list[list[str]]) -> list[list[str]]:
@@ -198,14 +200,12 @@ def _merge_keyvals(parts: list[list[str]]) -> list[list[str]]:
 
 
 def _gff3_pairs(items: list[list[str]]) -> list[tuple[str, str]]:
-    pairs: list[tuple[str, str]] = []
-    for item in items:
-        if len(item) == 2:
-            pairs.append((item[0], item[1]))
-        else:
-            assert len(item) == 1, item
-            pairs.append((item[0], ""))
-    return pairs
+    return [(item[0], item[1]) if len(item) == 2 else _lone_key(item) for item in items]
+
+
+def _lone_key(item: list[str]) -> tuple[str, str]:
+    assert len(item) == 1, item
+    return item[0], ""
 
 
 def _attribute_items(column: str | None) -> tuple[list[tuple[str, str]], bool]:
@@ -216,11 +216,10 @@ def _attribute_items(column: str | None) -> tuple[list[tuple[str, str]], bool]:
         raise ValueError("not enough values to unpack (expected 2, got 0)")
     if column[-1] == ";":
         column = column[:-1]
-    parts = column.split(" ; ")
-    if len(parts) == 1:
-        parts = [x.strip() for x in column.split(";")]
+    parts = column.split(" ; ") if " ; " in column else [x.strip() for x in column.split(";")]
     if _GFF3_KEY.match(parts[0]):
-        return _gff3_pairs(_merge_keyvals([p.split("=") for p in parts])), False
+        items = [p.split("=") for p in parts]
+        return _gff3_pairs(_merge_keyvals(items) if '"' in column else items), False
     pieces = [(p[1:] if p and p[0] == ";" else p).strip().split(" ") for p in parts]
     return [(p[0], " ".join(p[1:])) for p in pieces], True
 
@@ -229,27 +228,15 @@ def _qualifiers(pairs: Sequence[tuple[str, str]]) -> collections.defaultdict[str
     """The qualifiers of items, as ``_split_keyvals`` builds them: quotes, commas, "true", unquoting."""
 
     quals: collections.defaultdict[str, list[str]] = collections.defaultdict(list)
+    unquote = urllib.parse.unquote
     for key, val in pairs:
-        quoted = False
         if len(val) > 0 and val[0] == '"' and val[-1] == '"':
-            quoted = True
             val = val[1:-1]
-        if val:
-            if quoted:
-                quals[key].append(val)
-            else:
-                quals[key].extend([v for v in val.split(",") if v])
+            values = [val] if val else ["true"]
         else:
-            quals[key].append("true")
-    for key, vals in quals.items():
-        quals[key] = [urllib.parse.unquote(v) for v in vals]
+            values = [v for v in val.split(",") if v] if val else ["true"]
+        quals[key].extend([unquote(v) if "%" in v else v for v in values])  # without "%", unquote returns v
     return quals
-
-
-def _values(pairs: Sequence[tuple[str, str]], key: str) -> list[str] | None:
-    """The values ``key`` has in the qualifiers of ``pairs``; None without the key."""
-
-    return _qualifiers([pair for pair in pairs if pair[0] == key]).get(key)
 
 
 def _full_qualifiers(pairs: Sequence[tuple[str, str]], extra: tuple[str | None, str | None, str | None]) -> Qualifiers:
@@ -293,10 +280,12 @@ def _self_parent(parents: list[str] | None, line_id: str) -> bool:
     return parents is not None and any(p == line_id for p in parents)
 
 
-def _gff3_located(columns: list[str | None], pairs: list[tuple[str, str]], start: int, end: int) -> _Located:
-    ids = _values(pairs, "ID")
+def _gff3_located(columns: list[str | None], pairs: list[tuple[str, str]], start: int, end: int,
+                  feature_type: str) -> _Located:
+    located = _qualifiers([pair for pair in pairs if pair[0] == "ID" or pair[0] == "Parent"])
+    ids = located.get("ID")
     line_id = (ids if ids is not None else [""])[0]
-    parents = _values(pairs, "Parent")
+    parents = located.get("Parent")
     drop_id = _self_parent(parents, line_id)
     if drop_id:
         line_id = ""
@@ -305,11 +294,12 @@ def _gff3_located(columns: list[str | None], pairs: list[tuple[str, str]], start
     extra = (columns[1], columns[5], columns[7])
     source = _LineQualifiers(columns[8] if len(columns) > 8 else None, extra, drop_id, parents)
     qualifier_id = None if drop_id or not ids else ids[0]
-    return _Located(columns[0], start, end, _STRANDS.get(columns[6]), columns[2], line_id, qualifier_id, parents,
+    return _Located(columns[0], start, end, _STRANDS.get(columns[6]), feature_type, line_id, qualifier_id, parents,
                     source)
 
 
-def _gff2_located(columns: list[str | None], pairs: list[tuple[str, str]], start: int, end: int) -> _Located:
+def _gff2_located(columns: list[str | None], pairs: list[tuple[str, str]], start: int, end: int,
+                  feature_type: str) -> _Located:
     quals = _full_qualifiers(pairs, (columns[1], columns[5], columns[7]))
     line_id = quals.get("ID", [""])[0]
     strand = _STRANDS.get(columns[6])
@@ -318,7 +308,7 @@ def _gff2_located(columns: list[str | None], pairs: list[tuple[str, str]], start
         line_id = ""
         del quals["ID"]
     first_ids = quals.get("ID")
-    return _Located(columns[0], start, end, strand, columns[2], line_id, first_ids[0] if first_ids else None,
+    return _Located(columns[0], start, end, strand, feature_type, line_id, first_ids[0] if first_ids else None,
                     quals.get("Parent"), _ReadyQualifiers(quals))
 
 
@@ -326,12 +316,18 @@ def _map_columns(line: str, mapped: _MappedLines) -> None:
     parts = line.split("\t")
     assert len(parts) >= 8, line
     columns: list[str | None] = [None if p == "." else p for p in parts]
+    names = mapped.names
+    columns[0] = names.setdefault(columns[0], columns[0])
+    columns[1] = names.setdefault(columns[1], columns[1])
     pairs, is_gff2 = _attribute_items(columns[8]) if len(parts) > 8 else ([], False)
     first, last = columns[3], columns[4]
     if not (first and last):
         mapped.annotations.append(_Annotation(columns[0], _full_qualifiers(pairs, (columns[1], columns[5], columns[7]))))
         return
-    located = (_gff2_located if is_gff2 else _gff3_located)(columns, pairs, int(first) - 1, int(last))
+    feature_type = mapped.types.get(columns[2])
+    if feature_type is None:
+        feature_type = mapped.types[columns[2]] = canonical_feature_type(str(columns[2]))
+    located = (_gff2_located if is_gff2 else _gff3_located)(columns, pairs, int(first) - 1, int(last), feature_type)
     if located.parents is not None:
         mapped.children.append(located)
     elif located.id:
@@ -408,7 +404,7 @@ def _add_ann_to_rec(record: SeqRecord, key: str, vals: list[str] | list[Directiv
 def _get_feature(line: _Located) -> Gff3Node:
     if line.start > line.end:  # Biopython's SimpleLocation refuses it
         raise ValueError(f"End location ({line.end}) must be greater than or equal to start location ({line.start})")
-    return Gff3Node(canonical_feature_type(str(line.type)), line.id, line.qualifier_id,
+    return Gff3Node(line.type, line.id, line.qualifier_id,
                     [(line.start, line.end, line.strand)], False, line.qualifiers, [])
 
 
@@ -467,8 +463,8 @@ def _add_missing_parent(base: _Base, parent_id: str, cur_children: list[tuple[st
     assert len(base_rec_id) > 0
     start = min([c[1].parts[0][0] for c in cur_children])
     end = max([c[1].parts[0][1] for c in cur_children])
-    line = _Located(base_rec_id[0], start, end, inferred_strand, "inferred_parent", parent_id, parent_id, None,
-                    _ReadyQualifiers({"ID": [parent_id]}))
+    line = _Located(base_rec_id[0], start, end, inferred_strand, canonical_feature_type("inferred_parent"), parent_id,
+                    parent_id, None, _ReadyQualifiers({"ID": [parent_id]}))
     return _add_toplevel_feature(base, line)
 
 
@@ -550,6 +546,8 @@ def _feature_id(node: Gff3Node) -> str | None:
 
 
 def _ordered_group(group: list[Gff3Node]) -> list[Gff3Node]:
+    if len(group) == 1:
+        return group
     strands = {part[2] for node in group for part in node.parts}
     if strands not in ({1}, {-1}):
         return group
@@ -646,10 +644,10 @@ def _merged_qualifiers(members: list[Qualifiers]) -> Qualifiers:
 
 
 def _built_qualifiers(source: QualifierSource) -> Qualifiers:
-    if isinstance(source, _ReadyQualifiers):
-        return source.qualifiers
     if isinstance(source, _LineQualifiers):
         return _line_qualifiers(source)
+    if isinstance(source, _ReadyQualifiers):
+        return source.qualifiers
     return _merged_qualifiers([_built_qualifiers(member) for member in source.members])
 
 
