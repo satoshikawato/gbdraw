@@ -22,7 +22,9 @@ first sequence that has the ID, so that IDs repeated on two sequences (per-conti
 gene predictions concatenated) stay apart, the duplicate-ID remap counts the rows
 of one sequence, and children of a missing parent get it per sequence (BCBio
 resolves IDs over the whole file and chooses the sequence of an inferred parent
-by string hash).
+by string hash); and a row is placed once under each parent it names, and
+top-level once when none holds it (BCBio places it once per Parent value, and
+once more for each missing parent).
 
 bcbio-gff 0.7.1, whose GFF3 parsing rules this module ports, is distributed
 under the Biopython License Agreement; its text is in ``LICENSE_BCBIO_GFF.txt``.
@@ -63,7 +65,6 @@ Qualifiers = dict[str, list[str]]
 Part = tuple[int, int, int | None]  # start (0-based), end, strand
 DirectiveValue = str | tuple[str | int, ...]
 
-_LINE = re.compile(r"[^\n]*\n|[^\n]+\Z")
 _GFF3_KEY = re.compile(r"\w+=")
 _STRANDS: dict[str | None, int | None] = {"+": 1, "-": -1, "?": None, None: None}
 _EXTRA_KEYS = ("source", "score", "phase")
@@ -155,16 +156,6 @@ def _repaired(pieces: Iterator[str]) -> Iterator[str]:
                 columns[8] = attributes
                 piece = "\t".join(columns) + "\n"
         yield piece
-
-
-def _lines(pieces: Iterator[str]) -> Iterator[str]:
-    """The lines BCBio reads from the pieces: a piece of several lines is split, an empty one skipped."""
-
-    for piece in pieces:
-        if piece.count("\n") > 1:
-            yield from _LINE.findall(piece)
-        elif piece:
-            yield piece
 
 
 # --- The line map: BCBio's _gff_line_map and _split_keyvals ---------------------------------------------------------
@@ -315,8 +306,6 @@ def _gff3_located(columns: list[str | None], pairs: list[tuple[str, str]], start
     drop_id = _self_parent(parents, line_id)
     if drop_id:
         line_id = ""
-        if ids is None:
-            raise KeyError("ID")
     extra = (columns[1], columns[5], columns[7])
     source = _LineQualifiers(columns[8] if len(columns) > 8 else None, extra, drop_id, parents)
     qualifier_id = None if drop_id or not ids else ids[0]
@@ -433,10 +422,7 @@ def _get_rec(base: _Base, rec_id: str | None, max_loc: int) -> _Rec:
 def _add_ann_to_rec(record: SeqRecord, key: str, vals: list[str] | list[DirectiveValue]) -> None:
     annotations = record.annotations
     if key in annotations:
-        try:
-            annotations[key].extend(vals)
-        except AttributeError:
-            annotations[key] = [annotations[key]] + vals
+        annotations[key].extend(vals)
     else:
         annotations[key] = vals
 
@@ -512,7 +498,9 @@ def _prepared_children(lines: list[_Located], ids: _Ids) -> _Children:
         for pindex, pid in enumerate(parents):
             key = _parent_key(ids, pid, line)
             parents[pindex] = key[1]  # the remapped ID, as BCBio writes it into the Parent qualifier
-            children_prep[key].append((line.rec_id, node))
+            siblings = children_prep[key]
+            if not siblings or siblings[-1][1] is not node:  # a parent named twice holds the row once
+                siblings.append((line.rec_id, node))
     return dict(children_prep)
 
 
@@ -528,15 +516,23 @@ def _add_missing_parent(base: _Base, parent_id: str, cur_children: list[tuple[st
     return _add_toplevel_feature(base, line)
 
 
-def _add_orphans(base: _Base, children: _Children) -> None:
+def _add_orphans(base: _Base, children: _Children, prepared: _Children) -> None:
     """Children whose parent is not in the file: one is a top-level feature, several get an inferred parent; the
-    children of one missing ID on each sequence count apart."""
+    children of one missing ID on each sequence count apart.
 
+    A child alone under a missing ID becomes top-level only when no other of its parents holds it (a feature of the
+    file, or an inferred parent) and only once: BCBio placed it once per missing parent it names.
+    """
+
+    placed = {child for key, cur_children in prepared.items() if key not in children or len(cur_children) > 1
+              for _, child in cur_children}
     while len(children) > 0:
         key, cur_children = next(itertools.islice(children.items(), 1))
         if len(cur_children) == 1:
             rec_id, child = cur_children[0]
-            _get_rec(base, rec_id, child.parts[0][1]).nodes.append(child)
+            if child not in placed:
+                placed.add(child)
+                _get_rec(base, rec_id, child.parts[0][1]).nodes.append(child)
             del children[key]
         else:
             _add_children_to_parent(key[0], _add_missing_parent(base, key[1], cur_children), children)
@@ -545,10 +541,12 @@ def _add_orphans(base: _Base, children: _Children) -> None:
 def _add_parent_child_features(base: _Base, parents: list[_Located], children_lines: list[_Located]) -> None:
     ids = _ids(parents, children_lines)
     children = _prepared_children(children_lines, ids)
+    prepared = dict(children)
     for line in parents:
         line.id = _remap_id(line.id, ids.top_level[(line.rec_id, line.id)], line)
         _add_children_to_parent(line.rec_id, _add_toplevel_feature(base, line), children)
-    _add_orphans(base, children)
+    if children:
+        _add_orphans(base, children, prepared)
 
 
 def _add_seqs(base: _Base, fasta: list[SeqRecord]) -> None:
@@ -559,7 +557,6 @@ def _add_seqs(base: _Base, fasta: list[SeqRecord]) -> None:
         match_id = _matching_record_id(base, fasta_record.id)
         if match_id:
             base[match_id].record.seq = fasta_record.seq
-            base[match_id].length = None
         else:
             base[fasta_record.id] = _Rec(fasta_record, None, [])
 
@@ -688,7 +685,7 @@ def gff3_nodes(lines: Iterator[str]) -> list[Gff3Nodes]:
     normalized; no ``SeqFeature`` yet."""
 
     mapped = _MappedLines()
-    stream = _lines(_repaired(lines))
+    stream = _repaired(lines)
     found_seqs = any(_map_line(line, mapped) for line in stream)
     fasta = fasta_header_records(stream) if found_seqs else []
     records = _assembled(mapped, fasta)

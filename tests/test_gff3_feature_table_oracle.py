@@ -19,10 +19,12 @@ lines (``read_gff3_text``). For each input:
   "." attribute column, rows that share an ID and hold a child outside each of
   their spans, a row whose start is past its end. The oracle still refuses those
   files; the port loads them with the features their rows describe.
-- the port also repairs three readings of the oracle (``REPAIRED`` too): an ID
+- the port also repairs four readings of the oracle (``REPAIRED`` too): an ID
   repeated on two sequences, children of one missing parent on two sequences,
-  and a multipart member under two parents. The port resolves ID and Parent
-  within a sequence first and joins a group of members once.
+  a multipart member under two parents, and a row placed once per missing
+  parent (or repeated Parent value) it names. The port resolves ID and Parent
+  within a sequence first, joins a group of members once and places a row once
+  under each parent it names (top-level once when no parent holds it).
 
 The corpus files do not reach every assembly rule, so constructed inputs
 (``ASSEMBLY_CASES``) add them: a feature under two parents, multipart groups,
@@ -138,10 +140,17 @@ def test_corpus_holds_the_gff3_inputs() -> None:
     assert len(CORPUS) == 17 and all(path.is_file() for path in CORPUS)
 
 
-def _assert_equal_reads(path: Path, *, message: bool = True) -> None:
-    """The port reads ``path`` as the oracle does, or refuses it with the same exception (and message)."""
+def _assert_equal_reads(path: Path, *, message: bool = True, placed_once: bool = False) -> None:
+    """The port reads ``path`` as the oracle does, or refuses it with the same exception (and message).
+
+    ``placed_once``: the oracle's top-level features count once each (``REPAIRED``: the oracle places a row once per
+    missing parent it names, and the port once).
+    """
 
     expected, refusal = _outcome(lambda: oracle_gff3_records(path))
+    if placed_once and expected is not None:
+        for record in expected:
+            record.features = list({id(feature): feature for feature in record.features}.values())
     actual, port_refusal = _outcome(lambda: read_gff3_text(path, read_gff3_records))
     if refusal is not None:
         assert type(port_refusal) is type(refusal), port_refusal
@@ -234,6 +243,16 @@ ASSEMBLY_CASES = [
         r1 . exon 12 18 . + . ID=e1;Parent=g
         r1 . CDS 55 58 . + 0 ID=c;Parent=g
         r1 . CDS 12 15 . + 0 ID=c;Parent=g
+    """),
+    # rows with equal starts: the shorter first on the plus strand, the longer first on the minus strand
+    ("multipart_equal_starts_plus", """
+        r1 . CDS 10 30 . + . ID=c
+        r1 . CDS 10 20 . + . ID=c
+    """),
+    ("multipart_equal_starts_minus", """
+        r1 . CDS 10 20 . - . ID=c
+        r1 . CDS 5 30 . - . ID=c
+        r1 . CDS 10 30 . - . ID=c
     """),
     # c. duplicate parent IDs
     ("dup_parent_ids_children_in_each_span", """
@@ -364,8 +383,15 @@ LINE_CASES = [
         _row('transcript_id "t"', kind="exon", start="210", end="220"))),
     ("gff3_first_piece_then_gtf_piece", _text(_row('ID=a;note "x y"'))),
     ("gtf_first_piece_then_gff3_piece", _text(_row('gene_id "g"; ID=x', kind="exon"))),
+    ("wormbase_transcript_child_types", _text(
+        _row('Transcript "t1"', kind="Transcript"),
+        *(_row('Transcript "t1"', kind=kind, start="10", end="40") for kind in (
+            "three_prime_UTR", "five_prime_UTR", "CDS", "stop_codon", "start_codon", "three_prime_utr", "gene")))),
+    ("wormbase_row_with_transcript_and_cds", _text(
+        _row('CDS "c1"; Transcript "t1"', kind="CDS"), _row('Transcript "t1"; CDS "c1"', kind="Transcript"))),
     # b. columns
     ("eight_columns", _text(_row(None), _row(None, kind="exon", start="10", end="20"))),
+    ("zero_length_row", _text(_row("ID=a", start="5", end="4"))),
     ("source_score_phase_filled", _text(_row("ID=a", source="src", score="1.5", phase="0", strand="-"))),
     ("dot_source", _text(_row("ID=a", score="2", phase="1"))),
     ("dot_score", _text(_row("ID=a", source="s", phase="2"))),
@@ -442,13 +468,16 @@ LINE_CASES = [
     ("fasta_unmatched_added", _text(_row("ID=a"), "##FASTA", ">r1", "ACGT", ">r0 other", "GG")),
     ("fasta_ncbi_id_matched", _text(_row("ID=a", seqid="NC_1.1"), "##FASTA", ">gi|123|ref|NC_1.1|", "ACGT")),
     ("fasta_ncbi_feature_id_matched", _text(_row("ID=a", seqid="gi|123|ref|NC_1.1|"), "##FASTA", ">NC_1.1", "AC")),
+    ("ncbi_record_id_then_other_seqids", _text(
+        _row("ID=a", seqid="gi|1|ref|NC_1.1|"), _row("ID=b", seqid="NC_2.1"), _row("ID=c", seqid="NC_1.1"),
+        _row("ID=d", seqid="|x"), _row("ID=e", seqid="x"))),
     ("fasta_leading_space", _text(_row("ID=a"), " ##FASTA", ">r1", "ACGT", _row("ID=b ; Note=x", seqid="r2"))),
     ("feature_lines_after_fasta", _text(_row("ID=a"), "##FASTA", ">r1", "ACGT", _row("ID=b", seqid="r2"))),
     ("fasta_without_features", _text("##FASTA", ">r1", "ACGT")),
     ("fasta_with_lowercase_directive", _text(_row("ID=a"), "##fasta", ">r1", "ACGT")),
     ("crlf_line_ends", _text(_row("ID=a"), _row("ID=b;Parent=a", kind="mRNA"), "##FASTA", ">r1", "AC")
      .replace("\n", "\r\n")),
-    ("lone_cr_inside_a_piece", _text(_row("ID=a ; Note=x") + "\r" + _row("ID=b ; Note=y"))),
+    ("lone_cr_ends_a_repaired_row", _text(_row("ID=a ; Note=x") + "\r" + _row("ID=b ; Note=y"))),
     ("lone_cr_at_end", _text(_row("ID=a") + "\r", _row("ID=b"))),
     ("no_feature_lines", _text("# nothing")),
     ("header_only", "##gff-version 3\n"),
@@ -653,9 +682,10 @@ def test_gff3_and_fasta_pair_with_each_repaired_kind_loads(tmp_path: Path) -> No
         ("gene", "[1800:1900](+)"), ("gene", "join{[1600:1700](+), [200:300](-)}")]
 
 
-# --- REPAIRED: readings the oracle gets wrong (OV-4793, OV-4791, OV-4794) ------------------------------------------
-# BCBio resolves ID and Parent over the whole file and gbdraw's dev join joined a shared member once per parent. Each
-# test states that the oracle reads the file otherwise, then pins what the port reads from it.
+# --- REPAIRED: readings the oracle gets wrong (OV-4793, OV-4791, OV-4794, OV-4866) ---------------------------------
+# BCBio resolves ID and Parent over the whole file and places a row once per Parent value; gbdraw's dev join joined a
+# shared member once per parent. Each test states that the oracle reads the file otherwise, then pins what the port
+# reads from it.
 
 
 def _trees_by_record(records: list[SeqRecord]) -> dict[str, list[_Tree]]:
@@ -828,6 +858,50 @@ def test_multipart_member_of_two_parents_is_joined_once(tmp_path: Path, case: st
         assert cds[0] is cds[1]  # one feature under both parents
 
 
+_CDS_C = ("CDS", "c", [(10, 40, 1)], {"ID": ["c"], "Parent": ["missA", "missB"], "phase": ["0"]}, [])
+_EXON_X = ("exon", "", [(10, 40, 1)], {"Parent": ["missA", "missB"]}, [])
+_ONE_PLACE = {
+    # the rows of a file filtered to CDS or exon rows: each names two isoforms that are not in the file
+    "two_missing_parents_with_id": ("r1 . CDS 11 40 . + 0 ID=c;Parent=missA,missB", [_CDS_C]),
+    "two_missing_parents_without_id": ("r1 . exon 11 40 . + . Parent=missA,missB", [_EXON_X]),
+    # a stays the exon's parent; the missing one adds no second, top-level exon
+    "a_feature_and_a_missing_parent": ("""
+        r1 . gene 1 100 . + . ID=a
+        r1 . exon 11 40 . + . Parent=a,miss
+    """, [("gene", "a", [(0, 100, 1)], {"ID": ["a"]}, [("exon", "", [(10, 40, 1)], {"Parent": ["a", "miss"]}, [])])]),
+    # missB has two children and is inferred; missA, with the exon alone, adds no top-level copy of it
+    "a_missing_parent_with_another_child": ("""
+        r1 . exon 11 40 . + . Parent=missA,missB
+        r1 . exon 61 90 . + . Parent=missB
+    """, [("inferred_parent", "missB", [(10, 90, 1)], {"ID": ["missB"]},
+           [_EXON_X, ("exon", "", [(60, 90, 1)], {"Parent": ["missB"]}, [])])]),
+    # a Parent value written twice names one parent once
+    "a_parent_named_twice": ("""
+        r1 . gene 1 100 . + . ID=a
+        r1 . exon 11 40 . + . Parent=a,a
+    """, [("gene", "a", [(0, 100, 1)], {"ID": ["a"]}, [("exon", "", [(10, 40, 1)], {"Parent": ["a", "a"]}, [])])]),
+    "a_missing_parent_named_twice": ("r1 . CDS 11 40 . + 0 ID=c;Parent=x,x",
+                                     [("CDS", "c", [(10, 40, 1)], {"ID": ["c"], "Parent": ["x", "x"], "phase": ["0"]},
+                                       [])]),
+}
+
+
+@pytest.mark.parametrize("case", list(_ONE_PLACE))
+def test_row_naming_a_missing_parent_is_placed_once(tmp_path: Path, case: str) -> None:
+    # OV-4866: dev placed a child once per missing parent it names, on top of the place its other parents give it; a
+    # row with an ID was joined with itself, and one without was drawn twice (the figure refused it).
+    text, expected = _ONE_PLACE[case]
+    _assert_repaired(_gff3(tmp_path, text), {"r1": expected})
+
+
+def test_gff3_and_fasta_pair_with_a_row_of_two_missing_parents_draws_it_once(tmp_path: Path) -> None:
+    gff = _gff3(tmp_path, _ONE_PLACE["two_missing_parents_without_id"][0])
+    fasta = tmp_path / "case.fasta"
+    fasta.write_text(">r1\n" + "ACGT" * 25 + "\n", encoding="utf-8")
+    (record,) = parse_gff_fasta(str(gff), str(fasta))
+    assert [_tree(feature) for feature in record.features] == [_EXON_X]
+
+
 # --- Generated attribute columns ------------------------------------------------------------------------------------
 
 _KEYS = ("ID", "Parent", "Note", "Name", "Dbxref", "Is_circular", "gene_id", "transcript_id", "proteinId", "x y")
@@ -874,7 +948,8 @@ GENERATED_COLUMNS = _generated_columns()
 @pytest.mark.parametrize("column", [column for _, column in GENERATED_COLUMNS],
                          ids=[case for case, _ in GENERATED_COLUMNS])
 def test_generated_attribute_columns_equal_the_oracle(tmp_path: Path, column: str) -> None:
-    _assert_equal_reads(_raw_gff3(tmp_path, _text(_row(column))))
+    # A column with two Parent values names two missing parents: the row is placed once (OV-4866).
+    _assert_equal_reads(_raw_gff3(tmp_path, _text(_row(column))), placed_once=True)
 
 
 def _is_gff2(column: str) -> bool:
@@ -888,10 +963,14 @@ def _is_gff2(column: str) -> bool:
 
 
 def test_generated_columns_reach_both_outcomes_and_branches(tmp_path: Path) -> None:
-    refused, branches = [], []
+    refused, branches, placed_twice = [], [], []
     for _, column in GENERATED_COLUMNS:
-        refused.append(_outcome(lambda: oracle_gff3_records(_raw_gff3(tmp_path, _text(_row(column)))))[1] is not None)
+        records, refusal = _outcome(lambda: oracle_gff3_records(_raw_gff3(tmp_path, _text(_row(column)))))
+        refused.append(refusal is not None)
         branches.append(_is_gff2(column.rstrip()))  # the line strip removes trailing blanks only
+        placed_twice.append(records is not None and len(records[0].features) > 1)
     assert len(GENERATED_COLUMNS) == 300 and len(set(column for _, column in GENERATED_COLUMNS)) > 250
     assert {True, False} <= set(refused) and {True, False} <= set(branches)
     assert any(gff2 and not refusal for gff2, refusal in zip(branches, refused))
+    assert any(gff2 and twice for gff2, twice in zip(branches, placed_twice))
+    assert any(not gff2 and twice for gff2, twice in zip(branches, placed_twice))
