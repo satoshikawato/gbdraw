@@ -89,9 +89,10 @@ test('a name of a character Python strips and JavaScript\'s trim keeps is blank 
 });
 
 // In a non-English UI a rename row quotes both names as the drawing bar shows them (`shownDrawingName`): a default
-// name of a drawing's ID in the UI language, any other name as stored. The repeated name is quoted as the tab of the
-// drawing that keeps it shows it, the loaded name as the renamed drawing's tab shows it. The stored names, which a
-// Save writes and Python reads, stay in English.
+// name of a drawing's ID in the UI language, any other name as stored. A name that repeats the kept one exactly is
+// quoted as the tab of the drawing that keeps it shows it, a name that differs from it only in case as the file spells
+// it; the loaded name as the renamed drawing's tab shows it. The stored names, which a Save writes and Python reads,
+// stay in English.
 test('a rename row in a non-English UI quotes the names as the drawing bar shows them', async () => {
   const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
   const { shownDrawingName } = await import('../../gbdraw/web/js/services/drawing-view.js');
@@ -140,6 +141,9 @@ test('a rename row quotes the repeated name as the tab of the drawing that keeps
     assert.deepEqual(items(withNames('Linear', 'Linear', 'Linear copy')), [repeated('直鎖状', 'Linear copy 2')]);
     // "CIRCULAR" repeats "Circular" under the name rule, but is not the default name of `circular` spelled exactly.
     assert.deepEqual(items(circularLinearWithNames('Circular', 'CIRCULAR')), [repeated('CIRCULAR', 'CIRCULAR copy')]);
+    // "Circular" spells the default name of `circular`, but `circular` keeps "circular", which its tab shows as stored.
+    assert.deepEqual(items(circularLinearWithNames('circular', 'Circular')), [repeated('Circular', 'Circular copy')]);
+    assert.deepEqual(items(withNames('LINEAR', 'Linear')), [repeated('Linear', 'Linear copy')]);
   } finally {
     await setUiLocale(SOURCE_LOCALE);
   }

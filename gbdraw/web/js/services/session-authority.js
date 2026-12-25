@@ -651,8 +651,10 @@ const drawingIdsAreUnique = (document) => {
  * A Session 51 whose drawings each have a name of their own (`_identity_problem`, gbdraw/session_drawings.py): a
  * drawing whose name is blank or repeats an earlier drawing's gets the name `distinctDrawingNames` gives it, with one
  * `drawing-name-replaced` row in `repairs` (OV-4758), which quotes both names as the drawing bar shows them
- * (`shownDrawingName`): the repeated name as the tab of the drawing that keeps it shows it, the loaded name as the
- * renamed drawing's tab shows it; a blank name, which no drawing keeps, gives no stored name (OV-4773).
+ * (`shownDrawingName`): a name that repeats the kept one exactly as the tab of the drawing that keeps it shows it, a
+ * name that differs from it only in case as the file spells it, the loaded name as the renamed drawing's tab shows it;
+ * a blank name, which no drawing keeps, gives no stored name (OV-4773). A keeper keeps its stored name, so its loaded
+ * name is the name its tab is made from.
  * The stored names are what the document holds. A new object where a name changes.
  * @param {SessionChecked51} document
  * @param {LoadRepair[]} repairs
@@ -667,7 +669,9 @@ const withDistinctDrawingNames = (document, repairs) => {
   const drawings = document.drawings.map((drawing, index) => {
     const { name, keeper } = loaded[index];
     if (name === drawing.name) return drawing;
-    repairs.push(drawingRenamed(index, keeper === null ? null : shown(document.drawings[keeper], drawing.name), shown(drawing, name)));
+    const label = keeper === null ? null
+      : loaded[keeper].name === drawing.name ? shown(document.drawings[keeper], drawing.name) : drawing.name;
+    repairs.push(drawingRenamed(index, label, shown(drawing, name)));
     return { ...drawing, name };
   });
   return { ...document, drawings };
