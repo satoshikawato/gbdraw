@@ -155,6 +155,46 @@ def test_linear_comparison_draws_the_last_row_of_a_repeated_default_color(tmp_pa
     assert 'fill="#FF0000"' not in svg
 
 
+# A feature type is read trimmed (``feature_type_text``), so a GFF3 type ` x ` is drawn as type `x` (OV-4833). The
+# type cell of a color table and of a default colors table is read with the same trim, as the Web trims every TSV
+# cell (``normalizeTsvCell``): a rule or a default color written ` x ` still colors those features (D-111). (The
+# ``*`` rule, which no feature takes, makes gbdraw read a GFF3 file's every type, as the build before the trim did.)
+@pytest.mark.parametrize(
+    ("rule", "default", "fill"),
+    [(" x \tproduct\t^Z$\t#ff0000\tRed\n", "", "#ff0000"), ("", " x \t#123456\n", "#123456")],
+    ids=["color table rule", "default color"],
+)
+def test_a_feature_type_cell_with_edge_spaces_still_colors_its_features(
+    rule: str, default: str, fill: str, tmp_path: Path
+) -> None:
+    fasta = _tsv(tmp_path, "edge.fasta", ">edge\n" + "ACGT" * 100 + "\n")
+    gff = _tsv(tmp_path, "edge.gff3", "##gff-version 3\n"
+               "edge\tprobe\tCDS\t1\t60\t.\t+\t0\tID=c1;product=A\n"
+               "edge\tprobe\t x \t100\t160\t.\t+\t0\tID=x1;product=Z\n")
+    _run_cli(
+        "linear", "--gff", gff, "--fasta", fasta, "-k", "CDS, x ",
+        "-t", _tsv(tmp_path, "rules.tsv", rule + "*\tproduct\t^none$\t#00ff00\tGreen\n"),
+        *(("-d", _tsv(tmp_path, "defaults.tsv", default)) if default else ()),
+        "-o", str(tmp_path / "out"), "-f", "svg",
+    )
+    svg = (tmp_path / "out.svg").read_text(encoding="utf-8")
+    blocks = re.findall(r'<path [^>]*data-gbdraw-feature-part="block"[^>]*fill="(#[0-9a-fA-F]+)"', svg)
+    assert blocks == ["#54bcf8", fill]
+    if rule:
+        assert ">Red</text>" in svg
+
+
+@pytest.mark.parametrize("written", [" CDS", "CDS ", "\ufeffCDS\u00a0"])
+def test_a_default_color_row_with_edge_spaces_replaces_the_palette_color_of_its_type(
+    written: str, tmp_path: Path
+) -> None:
+    # As the Web reads the row: its type trimmed, so it overrides the palette's row of that type whatever the
+    # sort order of the written type (D-111).
+    resolved = _resolve_default_color_file(tmp_path, f"{written}\t#123456\n", load_comparison=False)
+    assert resolved.default_color_map["CDS"] == "#123456"
+    assert resolved.default_colors["feature_type"].tolist().count("CDS") == 1
+
+
 def test_invalid_specific_table_color_stays_a_gbdraw_error(tmp_path: Path) -> None:
     table = _tsv(tmp_path, "table.tsv", "CDS\tproduct\tkinase\tnotacolor\n")
     with pytest.raises(ValidationError, match="Invalid color 'notacolor'"):

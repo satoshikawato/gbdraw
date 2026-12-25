@@ -602,6 +602,19 @@ test('OV-4763: a typed name that joins a stroked row of its color gives the row 
   assert.deepEqual(historySteps(editor), [[true, true, true]], 'the rule and the stroke are one History step');
 });
 
+test('OV-4763: a rule row with its own stroke that joins a row with no stroke by a typed name is left with no stroke', async () => {
+  const editor = editorOf({ fixture: { ...STROKED_X_AND_Y, strokes: { [C_ROW]: OWN_LINE } }, realCommit: true,
+    rowNamed: (name) => (name === 'X' ? A_ROW : null) });
+  await editor.actions.renameLegendEntry(1, 'X');
+  assert.equal(editor.legendRenameDialog.show, false, 'one name in one swatch joins with no dialog');
+  assert.equal(editor.errorLog.value, null);
+  assert.deepEqual(editor.state.activeDrawing().manualSpecificRules.map(({ val, cap }) => [val, cap]),
+    [['^A$', 'X'], ['^B$', 'X'], ['^C$', 'X']], 'C\'s rule takes the group\'s name in its place');
+  assert.deepEqual(editor.state.activeDrawing().legendStrokeOverrides, {},
+    'the joined row has no stroke, so the row C\'s rule draws loses its own');
+  assert.deepEqual(historySteps(editor), [[true, true, true]], 'the rule and the stroke are one History step');
+});
+
 test('OV-4763: a Merge of a stroked type row into a stroked group gives its rows the group row\'s stroke', async () => {
   const editor = editorOf({ fixture: { ...STROKED_X, strokes: { ...STROKED_X.strokes, CDS: OWN_LINE } }, realCommit: true,
     rowNamed: (name) => (name === 'X' ? A_ROW : null) });
