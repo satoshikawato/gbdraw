@@ -1047,3 +1047,60 @@ test('Load records the Use custom stack switch of the loaded Circular draft besi
     drawing.adv.circular_track_slots_enabled = true;
   }
 });
+
+// OV-4564 (D-459 A): Load admits a drawing's saved Results with the checks its display runs on them, so a set the
+// drawing cannot show is dropped and listed in the Load dialog (A20) instead of failing later: a Result without
+// composition metadata in a drawing Load gives no composition (the display's composition binding refuses it), and a
+// Result that holds a Legend row of one key twice (the display's Legend binding refuses it, so no saved Legend edit
+// can be shown on it). Chromium's sanitizer writes a malformed Result as a well-formed one, as here.
+test('OV-4564: a saved Result its drawing cannot show drops its set with a row in the Load dialog', async () => {
+  const base = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))]));
+  const circular = base.drawings.findIndex((drawing) => drawing.id === 'circular');
+  /** @param {string} shown @param {(content: string) => string} edit @param {boolean} [renamed] */
+  const variant = (shown, edit, renamed = false) => {
+    const session = structuredClone(base);
+    session.ui.activeDrawingId = shown;
+    const [result] = session.drawings[circular].results;
+    result.content = edit(result.content);
+    if (renamed) {
+      // The Legend editor's rows of the Result, CDS renamed to Genes.
+      const order = ['tRNA', 'rRNA', 'CDS', 'GC content', 'GC skew (+)', 'GC skew (-)'];
+      session.drawings[circular].editorState = { ...session.drawings[circular].editorState, legend: {
+        originalOrder: order,
+        originalColors: { tRNA: '#e8b441', rRNA: '#71ee7d', CDS: '#54bcf8', 'GC content': '#a1a1a1', 'GC skew (+)': '#6dded3', 'GC skew (-)': '#ad72e3' },
+        entries: order.map((caption) => ({ caption: caption === 'CDS' ? 'Genes' : caption, originalCaption: caption, featureIds: [] })),
+        orderEdited: false, deletedEntries: [], colorOverrides: {}, strokeOverrides: {}, addedCaptions: []
+      } };
+    }
+    return session;
+  };
+  const twice = (content) => {
+    const [row] = /<g data-legend-key="CDS">.*?<\/g>/s.exec(content);
+    return content.replace(row, row + row);
+  };
+  const uncomposed = () => '<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>';
+  /** @param {Record<string, unknown>} session */
+  const loaded = async (session) => {
+    /** @type {string[]} */
+    const dialogs = [];
+    const result = await importSession(await input(session), {
+      transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+    });
+    assert.equal(result.status, 'ok', JSON.stringify(result.error));
+    return { rows: result.repairs.map(({ code, path }) => `${code} ${path}`), dialogs };
+  };
+  const other = `session-part-dropped drawings[${circular}]`;
+  const cases = [
+    ['a Result without composition metadata in a drawing not opened', variant('linear', uncomposed), [other]],
+    ['a Legend row twice with a saved rename, drawing not opened', variant('linear', twice, true), [other]],
+    ['a Legend row twice with a saved rename, drawing opened', variant('circular', twice, true), [`session-part-dropped drawings[${circular}].results`]],
+    ['a Legend row twice without an edit, drawing not opened', variant('linear', twice), [other]]
+  ];
+  const seen = [];
+  for (const [label, session] of cases) {
+    const { rows: listed, dialogs } = await loaded(session);
+    seen.push({ label, listed, dialogs });
+  }
+  const row = 'Saved diagram of a drawing: its saved Results could not be read or shown and are left out; the drawing keeps its settings.';
+  assert.deepEqual(seen, cases.map(([label, , listed]) => ({ label, listed, dialogs: [row] })));
+});

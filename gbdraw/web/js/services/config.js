@@ -398,7 +398,7 @@ export const buildLosatExecutionData = () => cloneJsonData(Object.fromEntries(
  *   SettingsOnlyProjectionInput } from './session-request.js' */
 /** @import { ImportedComparisonIntent } from './imported-comparison-intent.js' */
 /** @import { FeatureCatalog, FeatureCatalogFeatureState, FeatureCatalogResult } from './feature-catalog.js' */
-/** @import { CurrentResultsPort, LegacyResultNormalization, SavedResultEdits, SvgResultCandidate } from './svg-result-ingestion.js' */
+/** @import { CurrentResultsPort, LegacyResultNormalization, SavedResultDisplayChecks, SavedResultEdits, SvgResultCandidate } from './svg-result-ingestion.js' */
 /** @import { DroppedLegendRecord, PythonLegendKey } from './legend-svg.js' */
 /** @import { SessionResourceDrawing } from './session-resources.js' */
 /** @import { LoadedTrackSettings } from './track-legend-rows.js' */
@@ -481,9 +481,12 @@ export const buildLosatExecutionData = () => cloneJsonData(Object.fromEntries(
  * changed. `appliesToContent` tells from a Result's text whether it lacks
  * composition metadata (and `composes`, its set has a legacy composition) or
  * stores a side outside `mode`'s positions, so a Session 40+ Result is parsed
- * only when it does (OV-273).
+ * only when it does (OV-273). `bindsComposition` is the display's
+ * composition binding (it throws for a Result the drawing cannot compose),
+ * which Load runs on every saved Result it admits (OV-4564).
  * @typedef {((svg: SVGSVGElement, data: LegacyResultSvgData) => boolean)
- *   & { appliesToContent: (content: unknown, mode: 'circular' | 'linear', composes: boolean) => boolean }} LegacyResultSvgTransform
+ *   & { appliesToContent: (content: unknown, mode: 'circular' | 'linear', composes: boolean) => boolean,
+ *     bindsComposition: (svg: SVGSVGElement) => void }} LegacyResultSvgTransform
  */
 export { SESSION_VERSION };
 const LEGACY_LINEAR_TRACK_SLOT_SESSION_VERSION = 32;
@@ -3515,16 +3518,18 @@ const savedLegendRekeys = (rules, kept, drawn) => {
  * A Result that `legacy.applies` to (no composition metadata: a Session 40
  * Result of main 8228ffab or 7aad9e3e, OV-273) takes `legacy.transform`, the
  * transform of a pre-40 Result; every other Result is admitted as written.
+ * `displayChecks`: the checks the drawing's display runs on its Results; one
+ * that throws drops the set (A20, OV-4564); null for the stored figure.
  * @param {SvgResultCandidate[]} logicalResults
  * @param {{ featureCatalog: FeatureCatalog, mode: 'circular' | 'linear', selectedFeatureTypes: readonly string[] | null | undefined,
- *   savedEdits: SavedResultEdits | null, legacy?: LegacyResultNormalization | null }} set
+ *   savedEdits: SavedResultEdits | null, legacy?: LegacyResultNormalization | null, displayChecks: SavedResultDisplayChecks | null }} set
  */
-const admitLoadedSetResults = (logicalResults, { featureCatalog, mode, selectedFeatureTypes, savedEdits, legacy = null }) => {
+const admitLoadedSetResults = (logicalResults, { featureCatalog, mode, selectedFeatureTypes, savedEdits, legacy = null, displayChecks }) => {
   const catalogAdmission = admitFeatureCatalog(featureCatalog, logicalResults, { adopt: true, mode });
   const labelSources = labelSourceTextsByResult(savedEdits?.featureOverrides, (row) => featureRowTargets(catalogAdmission, row));
   return admitCurrentSessionResults(
     createCurrentSessionResultSource(logicalResults, catalogAdmission),
-    { mutationPlan: createSavedResultPlan(logicalResults, catalogAdmission, savedEdits, legacy, labelSources), selectedFeatureTypes }
+    { mutationPlan: createSavedResultPlan(logicalResults, catalogAdmission, savedEdits, legacy, labelSources), selectedFeatureTypes, displayChecks }
   );
 };
 
@@ -8297,10 +8302,22 @@ const importSessionDocument = async (e, options = {}) => {
       throw new UncomposedResultSet(at, error);
     }
   };
+  // The checks each drawing's display runs on a Result it shows, which Load
+  // runs on every saved Result it admits (OV-4564): the composition root's
+  // composition binding, where Load has that port.
+  /** @type {SavedResultDisplayChecks} */
+  const displayChecks = { bindsComposition: options.transformLegacyResultSvg ? options.transformLegacyResultSvg.bindsComposition : null };
   // A drawing's saved Result set of a current Session, admitted with its
-  // catalog; one Load cannot admit drops the set where the file holds it (A20).
-  /** @param {ResultSetPath} at @param {SvgResultCandidate[]} logicalResults @param {Parameters<typeof admitLoadedSetResults>[1]} set */
-  const admittedSetResults = (at, logicalResults, set) => admittedOrUncomposed(at, () => admitLoadedSetResults(logicalResults, set));
+  // catalog; one Load cannot admit or its drawing cannot show drops the set
+  // where the file holds it (A20).
+  /**
+   * @param {ResultSetPath} at @param {SvgResultCandidate[]} logicalResults
+   * @param {Omit<Parameters<typeof admitLoadedSetResults>[1], 'displayChecks'>} set
+   */
+  const admittedSetResults = (at, logicalResults, set) => admittedOrUncomposed(
+    at,
+    () => admitLoadedSetResults(logicalResults, { ...set, displayChecks })
+  );
   const file = e.target.files[0];
   if (!file) return { status: 'skipped' };
   recordSessionLifecycleEvent('sessionSelection');
@@ -8388,7 +8405,10 @@ const importSessionDocument = async (e, options = {}) => {
               featureCatalog: storedCatalog,
               mode: storedRequest.mode === 'linear' ? 'linear' : 'circular',
               selectedFeatureTypes: storedRequest.diagramOptions?.selectedFeaturesSet,
-              savedEdits: null
+              savedEdits: null,
+              // The stored figure shows only while Python upgrades the file; Load admits its set again, as the
+              // committed set, with the display's checks.
+              displayChecks: null
             })
           : storedLogicalResults(storedResults), storedUi ?? {}));
         // It shows fitted from its first frame (OV-2703); a set Load cannot admit leaves the shown figure as it is.

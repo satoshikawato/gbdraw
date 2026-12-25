@@ -221,6 +221,7 @@ import { createLegendLayout } from './legend-layout.js';
 import { pythonLegendRowKeys, stepRefitsDrawnLegend } from '../services/legend-draft-rows.js';
 /** @import { HistoryChangeLike } from '../services/setting-application.js' */
 import {
+  bindCompositionMetadata,
   COMPOSITION_METADATA_ATTRIBUTE,
   COMPOSITION_SCHEMA_ATTRIBUTE,
   layoutChangesOf,
@@ -449,7 +450,9 @@ const COMPOSITION_ROOT_ATTRIBUTE = new RegExp(`\\s(?:${COMPOSITION_SCHEMA_ATTRIB
 // before it commits (R13 port): a Result without composition metadata gets the
 // legacy composition when its set has one, and a Result with metadata a legend
 // side of its mode (OV-672). The saved bytes carry the saved edits. A Session
-// 40+ Result takes it only when `appliesToContent` (OV-273).
+// 40+ Result takes it only when `appliesToContent` (OV-273). `bindsComposition`
+// is the display's composition binding, which Load runs on each saved Result
+// it admits (OV-4564).
 /** @type {LegacyResultSvgTransform} */
 export const transformLegacyResultSvg = Object.assign((/** @type {SVGSVGElement} */ svg, /** @type {LegacyResultSvgData} */ { composition, mode, repairs, path }) => {
   if (
@@ -466,6 +469,10 @@ export const transformLegacyResultSvg = Object.assign((/** @type {SVGSVGElement}
   appliesToContent: (content, mode, composes) => {
     const rootTag = /<svg\b[^>]*>/i.exec(String(content ?? ''))?.[0] || '';
     return COMPOSITION_ROOT_ATTRIBUTE.test(rootTag) ? !storedLegendSideIsOfMode(rootTag, mode) : composes;
+  },
+  /** @param {SVGSVGElement} svg */
+  bindsComposition: (svg) => {
+    bindCompositionMetadata(svg);
   }
 });
 

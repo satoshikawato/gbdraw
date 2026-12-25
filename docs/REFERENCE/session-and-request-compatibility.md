@@ -636,6 +636,14 @@ in a file without them it marks a settings-only Session. When the settings of th
 other diagram mode's saved result cannot be read, that diagram and its Results
 are left out, with a row.
 
+Load checks each drawing's saved Results as the drawing shows them. A saved
+Result that its drawing cannot show, such as one without the layout data of
+its Legend and title, or one that holds a Legend row twice, leaves out that
+drawing's saved Results, with the row `Saved diagram of a drawing: its saved
+Results could not be read or shown and are left out; the drawing keeps its
+settings.` The same row lists a drawing's saved Results that Load could not
+read.
+
 The five comparison settings (unit, anchor, search scope, color and
 membership) read the same spellings in the web app and in Python in request
 schemas 5–8. In a request of schema 9 or later the web app also reads another spelling of

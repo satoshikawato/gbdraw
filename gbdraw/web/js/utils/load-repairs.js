@@ -148,6 +148,8 @@ const SESSION_PART_WORDING = Object.freeze({
   'modes.circular': msg('Session file: the settings of the Circular drawing could not be read and are left out.'),
   'modes.linear': msg('Session file: the settings of the Linear drawing could not be read and are left out.')
 });
+// Where a Session 51 holds a drawing's saved Result set: the drawing's entry (another drawing's set) or its `results`.
+const DRAWING_RESULT_SET_PATH = /^drawings\[\d+\](?:\.results)?$/;
 /** The paths of `SESSION_PART_WORDING`. @type {readonly string[]} */
 export const SESSION_PART_PATHS = Object.freeze(Object.keys(SESSION_PART_WORDING));
 
@@ -330,9 +332,14 @@ const WORDING = {
     ? t('Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.')
     : t('Saved diagram: the settings of the saved diagram could not be read. The file loads as settings only; the saved Results, the GenBank, GFF and FASTA inputs, the feature list and the caches are left out.'))),
   // The Session document (services/session-authority.js `readSessionDocument`).
-  'session-part-dropped': (repairs) => repairs.map(({ path }) => (Object.hasOwn(SESSION_PART_WORDING, path)
-    ? tm(SESSION_PART_WORDING[path])
-    : t('Session file: a part of the file could not be read and is left out.'))),
+  'session-part-dropped': (repairs) => repairs.map(({ path }) => {
+    if (Object.hasOwn(SESSION_PART_WORDING, path)) return tm(SESSION_PART_WORDING[path]);
+    // A drawing's saved Result set that Load could not read or its drawing could not show (A20, OV-4564).
+    if (DRAWING_RESULT_SET_PATH.test(path)) {
+      return t('Saved diagram of a drawing: its saved Results could not be read or shown and are left out; the drawing keeps its settings.');
+    }
+    return t('Session file: a part of the file could not be read and is left out.');
+  }),
   // A field that holds input files (the legacy `files` of a Session 40+, which load from no other place) is named
   // with them, one line per field so that each field's names stay together; the other fields are counted.
   'session-field-dropped': (repairs) => {

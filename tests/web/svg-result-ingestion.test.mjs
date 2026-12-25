@@ -1186,7 +1186,7 @@ test('Load keeps a saved Result\'s bytes when its records change nothing', () =>
     });
     assert.equal(plan.kind, 'MUTATING');
     return captureMetrics(() => admitCurrentSessionResults(createCurrentSessionResultSource(results, admission), {
-      mutationPlan: plan, sanitizer: sanitizer({ calls: 0 }), parser: FakeDomParser
+      mutationPlan: plan, sanitizer: sanitizer({ calls: 0 }), parser: FakeDomParser, displayChecks: { bindsComposition: null }
     }));
   };
   const drawn = admit('#aaaaaa');
@@ -1755,9 +1755,11 @@ test('current-session and legacy-import remain explicit, incompatible boundaries
   const current = admitCurrentSessionResults(currentSource, {
     mutationPlan: createEmptySvgMutationPlan(1),
     sanitizer: sanitizer(calls),
-    parser: FakeDomParser
+    parser: FakeDomParser,
+    displayChecks: { bindsComposition: null }
   });
-  assert.equal(FakeDomParser.calls, 0);
+  // A saved Result is parsed once, for the checks its drawing's display runs on it (OV-4564).
+  assert.equal(FakeDomParser.calls, 1);
   assert.equal(current[0].content.includes('<script>'), false);
   assert.equal(getCommittedSvgResultMetadata(current[0]).selectedFeatureTypes, null);
   assert.throws(
@@ -1769,7 +1771,7 @@ test('current-session and legacy-import remain explicit, incompatible boundaries
     createLegacyImportResultSource([{ name: 'legacy.svg', content: '<svg></svg>' }]),
     { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser, selectedFeatureTypes: ['CDS'] }
   );
-  assert.equal(FakeDomParser.calls, 1);
+  assert.equal(FakeDomParser.calls, 2);
   assert.equal(getCommittedSvgResultMetadata(legacy[0]).sourceClass, 'legacy-import');
   assert.deepEqual(getCommittedSvgResultMetadata(legacy[0]).selectedFeatureTypes, ['CDS']);
 });
