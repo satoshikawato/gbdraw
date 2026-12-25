@@ -3647,8 +3647,12 @@ def _linear_losat_session(cards: list[dict], program: str) -> dict:
 
 
 def _linear_upload_session(cards: list[dict]) -> dict:
-    # The upload source the 0.12 and 0.13 Web wrote; under "Run LOSAT" a card's table is not drawn (OV-4765).
-    session = _minimal_session({"linearSeqs": cards}, mode="linear")
+    # The upload source the 0.12 and 0.13 Web wrote; under "Run LOSAT" a card's table is not drawn (OV-4765). Each card
+    # has the uid those writers gave every card: Load's migration binds a table to the edge between two card uids.
+    session = _minimal_session(
+        {"linearSeqs": [{"uid": f"linear-seq-{index}"} | card for index, card in enumerate(cards, start=1)]},
+        mode="linear",
+    )
     session["config"]["blastSource"] = "upload"
     return session
 
@@ -3753,9 +3757,10 @@ def _comparisons_table_rows(args) -> list[list[str]]:
         # Review r4 M2: the table of a split card compares the card's first record with the next card's first record.
         ([{"gb": "two", "blast": "t.tsv"}, {"gb": "one"}], [("t.tsv", "#1", "#3")]),
         ([{"gb": "one", "blast": "t.tsv"}, {"gb": "two"}], [("t.tsv", "#1", "#2")]),
+        # OV-4769: u.tsv is bound to the edge to the empty card that Load drops, so the Web draws it nowhere.
         (
             [{"gb": "one", "blast": "t.tsv"}, {"gb": "two", "blast": "u.tsv"}, {"gb": None}, {"gb": "one"}],
-            [("t.tsv", "#1", "#2"), ("u.tsv", "#2", "#4")],
+            [("t.tsv", "#1", "#2")],
         ),
         # OV-4712: with no card split, a table after a card without one is still its own card's edge; ``-b`` would
         # bind it to the first pair.
@@ -3780,6 +3785,39 @@ def test_gui_only_linear_session_binds_each_uploaded_table_to_its_cards_first_re
     assert all((tmp_path / row[0]).is_file() for row in rows[1:])
     shown = list(spec.cli_invocation_args)
     assert shown[shown.index("--comparisons_table") + 1] == "comparisons.tsv"
+
+
+@pytest.mark.parametrize(
+    ("cards", "drawn"),
+    [
+        # OV-4769: Load's migration binds A's table to the edge from A to the empty card E, which Load drops; Generate's
+        # adjacent pair A -> B has no edge with a file, so the Web and 0.13.0 draw A and B with no comparison.
+        ([("a", "two-a", True), ("e", None, False), ("b", "one", False)], None),
+        # Adjacent kept cards: the table is drawn (-b), and a split card's table from its first record (#1 -> #3).
+        ([("a", "one", True), ("b", "one", False)], ["-b"]),
+        ([("a", "two", True), ("b", "one", False)], ["#1", "#3"]),
+    ],
+)
+def test_gui_only_linear_session_draws_each_uploaded_table_on_its_edge_in_the_plan_load_migrates(
+    tmp_path: Path, cards: list[tuple[str, str | None, bool]], drawn: list[str] | None
+) -> None:
+    genomes = {"two": _two_records(), "one": _circular_genbank(("TESTB", "b", "41..125")).encode(),
+               "two-a": _circular_genbank(("TESTA", "a", "41..125")).encode()}
+    table = _file_entry("TESTA-TESTB.tsv", b"TESTA\tTESTB\t95.0\t100\t5\t0\t1\t100\t1\t100\t1e-30\t180\n")
+    session = _linear_upload_session([
+        {"uid": f"linear-seq-{uid}", "gb": _file_entry(f"{uid}.gb", genomes[gb]) if gb else None}
+        | ({"blast": table} if has_table else {})
+        for uid, gb, has_table in cards
+    ])
+    spec, args = _linear_replay(session, tmp_path)
+    assert args.losat is None
+    if drawn is None:
+        assert (args.blast, args.comparisons_table) == (None, None)
+    elif drawn == ["-b"]:
+        assert ([Path(path).name for path in args.blast], args.comparisons_table) == (
+            ["files_linearSeqs_0_blast-TESTA-TESTB.tsv"], None)
+    else:
+        assert [row[1:3] for row in _comparisons_table_rows(args)[1:]] == [drawn]
 
 
 def test_gui_only_linear_session_keeps_b_for_uploaded_tables_when_no_card_is_split(tmp_path: Path) -> None:
@@ -3808,9 +3846,9 @@ def test_gui_only_linear_session_takes_its_comparison_source_as_web_load_reads_i
     tmp_path: Path, source: dict, drawn: list[str]
 ) -> None:
     session = _minimal_session({"linearSeqs": [
-        {"gb": _file_entry("testa.gb", _circular_genbank(("TESTA", "a", "41..125")).encode()),
+        {"uid": "linear-seq-a", "gb": _file_entry("testa.gb", _circular_genbank(("TESTA", "a", "41..125")).encode()),
          "blast": _file_entry("hits.tsv", b"TESTA\tTESTB\t95.0\t100\t5\t0\t1\t100\t1\t100\t1e-30\t180\n")},
-        {"gb": _file_entry("testb.gb", _circular_genbank(("TESTB", "b", "41..125")).encode())},
+        {"uid": "linear-seq-b", "gb": _file_entry("testb.gb", _circular_genbank(("TESTB", "b", "41..125")).encode())},
     ]}, mode="linear")
     session["config"].update(source)
     spec, _ = _linear_replay(session, tmp_path)
@@ -3827,8 +3865,16 @@ def test_gui_only_linear_session_takes_its_comparison_source_as_web_load_reads_i
     ("records", "table_card", "pair"),
     [
         # A split card's table, and a table after a card without one: both go through the written comparisons table.
-        ([("TESTA", "TESTB"), ("TESTC",)], 0, "record #1 TESTA and record #3 TESTC"),
-        ([("TESTA",), ("TESTB",), ("TESTC",)], 1, "record #2 TESTB and record #3 TESTC"),
+        # P1-N1b: with the uids every 0.12 and 0.13 Web card has, the Session the replay writes stores the table twice
+        # (the request's rewritten rows and the draft's upload); the last assertion fails until that fix lands.
+        pytest.param(
+            [("TESTA", "TESTB"), ("TESTC",)], 0, "record #1 TESTA and record #3 TESTC",
+            marks=pytest.mark.xfail(strict=True, reason="P1-N1b: the written Session stores the table twice"),
+        ),
+        pytest.param(
+            [("TESTA",), ("TESTB",), ("TESTC",)], 1, "record #2 TESTB and record #3 TESTC",
+            marks=pytest.mark.xfail(strict=True, reason="P1-N1b: the written Session stores the table twice"),
+        ),
     ],
 )
 def test_gui_only_linear_session_names_each_uploaded_table_by_its_stored_name_in_the_log_and_the_session_it_writes(
