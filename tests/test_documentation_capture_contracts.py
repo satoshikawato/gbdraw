@@ -162,7 +162,7 @@ GUI_LOSATN_SCREENSHOTS = {
         "Linear genome comparison with nucleotide similarity links"
     ),
     "05-match-popup.png": (
-        "LOSATN match details popup showing the Alignment section (identity 99.981, alignment length 21,232, E-value, bit score 39,185, mismatches, gap opens) and the Query section"
+        "LOSATN match details popup showing the Alignment section (identity 99.981, alignment length 21,232, E-value, bit score 39,185, mismatches, gap opens), then the Query and Subject sections with their records and intervals"
     ),
 }
 GUI_CIRCULAR_LAYOUT_SCREENSHOTS = {

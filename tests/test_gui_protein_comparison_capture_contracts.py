@@ -736,7 +736,7 @@ def test_protein_comparison_tutorials_and_evidence_record_the_complete_recipe() 
         "infer_orthogroups=true",
         "max_target_seqs=unbounded",
         "member_hits_per_protein=5",
-        "input_frame.final_two_uploaders_visible=true",
+        "input_frame.five_folded_files_and_add_zone_visible=true",
         "selected_pairs.boundary_4_to_5_verified=true",
         "baseline_definition_zoom=80%",
         "baseline_definition_records_visible=5",

@@ -267,6 +267,25 @@ def capture_gui_losatn(
         first_match.press("Enter")
         popup_report = _assert_match_popup(page)
         popup = page.get_by_role("dialog", name="Pairwise match details", exact=True)
+        # Drag the popup up by its header as a user would; the app stops it
+        # below the app header and raises its maximum height.
+        header_box = popup.locator("[data-popup-header]").bounding_box()
+        assert header_box is not None
+        grab_x = header_box["x"] + header_box["width"] / 2
+        grab_y = header_box["y"] + header_box["height"] / 2
+        page.mouse.move(grab_x, grab_y)
+        page.mouse.down()
+        page.mouse.move(grab_x, grab_y - 400, steps=12)
+        page.mouse.up()
+        app_header_bottom = page.locator("header.app-header").bounding_box()
+        popup_box = popup.bounding_box()
+        assert app_header_bottom is not None and popup_box is not None
+        if popup_box["y"] < app_header_bottom["y"] + app_header_bottom["height"] - 0.5:
+            raise AssertionError(
+                "The match popup lies over the app header: "
+                f"top {popup_box['y']}, header bottom "
+                f"{app_header_bottom['y'] + app_header_bottom['height']}."
+            )
         # Scroll the popup body so the Alignment section starts at its top, and
         # end the body on the last whole section that fits: no row or card is
         # cut at either edge.
@@ -279,7 +298,6 @@ def capture_gui_losatn(
                 section.textContent.trim().startsWith('Alignment')
               );
               if (!start) throw new Error('No Alignment section in the popup.');
-              element.style.top = '12px';
               element.style.height = 'auto';
               body.scrollTop += start.getBoundingClientRect().top - body.getBoundingClientRect().top;
               const top = body.getBoundingClientRect().top;
@@ -291,8 +309,13 @@ def capture_gui_losatn(
                   fit = Math.max(fit, rect.bottom - top);
                 }
               }
-              body.style.height = `${Math.ceil(fit) + 1}px`;
+              // The body cannot scroll past its end, so a tail of the section
+              // before Alignment may stay in view: cut the body to start at
+              // the Alignment section.
+              const offset = start.getBoundingClientRect().top - top;
+              body.style.height = `${Math.ceil(fit - offset) + 1}px`;
               body.style.maxHeight = body.style.height;
+              body.scrollTop += start.getBoundingClientRect().top - body.getBoundingClientRect().top;
             }
             """
         )

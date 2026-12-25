@@ -93,7 +93,7 @@ Finally, open **Selected pairs**, open **File name** in the pair from sequence
 
 ![LOSATN selected in LOSAT Mode with megablast and result filters](../images/t-gui-03/03-losatn-settings.png)
 
-*The open Settings disclosure shows **LOSAT Mode: LOSATN**, `megablast`, the
+*The open Settings disclosure shows **LOSAT Mode: LOSATN**, `megablast`, and the
 result filters.*
 
 ### Step 4: Run LOSATN and download the evidence
@@ -115,9 +115,9 @@ The TSV should contain six tab-separated rows. Every query interval falls within
 
 Select the longest comparison ribbon in the preview. The **Pairwise match** popup identifies both records and reports the intervals, identity, alignment length, E-value, bit score, mismatches, and gap opens.
 
-![LOSATN match details popup showing the Alignment section (identity 99.981, alignment length 21,232, E-value, bit score 39,185, mismatches, gap opens) and the Query section](../images/t-gui-03/05-match-popup.png)
+![LOSATN match details popup showing the Alignment section (identity 99.981, alignment length 21,232, E-value, bit score 39,185, mismatches, gap opens), then the Query and Subject sections with their records and intervals](../images/t-gui-03/05-match-popup.png)
 
-*The first match connects Lambda 1..21231 to DE3 20081..41311; the popup, scrolled to its Alignment section, reports 99.981% identity over 21,232 aligned bases and a bit score of 39,185.*
+*The first match connects Lambda 1..21231 to DE3 20081..41311; the popup, scrolled to its Alignment section and ending with the Query and Subject sections, reports 99.981% identity over 21,232 aligned bases and a bit score of 39,185.*
 
 ## On the command line
 
