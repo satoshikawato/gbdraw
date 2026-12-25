@@ -383,6 +383,22 @@ const WITHOUT_HISTORY = (_label, fn) => fn();
 const normalizeColor = (value) => String(value || '').trim().toLowerCase();
 /** @param {unknown} left @param {unknown} right */
 const colorsMatch = (left, right) => normalizeColor(left) === normalizeColor(right);
+// Whether an element draws this block stroke color or width (null: none), as
+// a stroke edit compares it before it writes.
+/** @param {Element | null | undefined} element @param {string | null} color */
+export const strokeColorAttributeMatches = (element, color) => {
+  const current = element?.getAttribute?.('stroke');
+  return color === null ? current === null : colorsMatch(current, color);
+};
+
+/** @param {Element | null | undefined} element @param {number | null} width */
+export const strokeWidthAttributeMatches = (element, width) => {
+  const current = element?.getAttribute?.('stroke-width');
+  if (width === null) return current === null;
+  const currentNumeric = Number(current);
+  return Number.isFinite(currentNumeric) && currentNumeric === Number(width);
+};
+
 /** @param {Readonly<Record<string, unknown>> | null | undefined} object @param {string} key */
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object || {}, key);
 
@@ -554,19 +570,6 @@ export const createFeatureColorActions = ({
   // A stroke width as an override holds it, read as Load reads it.
   const normalizeStrokeWidthValue = normalizeStrokeWidth;
 
-  /** @param {Element | null | undefined} element @param {string | null} color */
-  const strokeColorAttributeMatches = (element, color) => {
-    const current = element?.getAttribute?.('stroke');
-    return color === null ? current === null : colorsMatch(current, color);
-  };
-
-  /** @param {Element | null | undefined} element @param {number | null} width */
-  const strokeWidthAttributeMatches = (element, width) => {
-    const current = element?.getAttribute?.('stroke-width');
-    if (width === null) return current === null;
-    const currentNumeric = Number(current);
-    return Number.isFinite(currentNumeric) && currentNumeric === Number(width);
-  };
 
   /**
    * @param {ColorFeatureOrPopup | null | undefined} featureLike

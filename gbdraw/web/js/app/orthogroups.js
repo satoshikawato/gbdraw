@@ -1,6 +1,7 @@
 // @ts-check
 import {
   FEATURE_SELECTOR,
+  featureElementSelector,
   getFeatureElements,
   getFeatureIdentity
 } from './feature-editor/svg-actions.js';
@@ -19,7 +20,6 @@ import { featureSequenceReads, unreadSequence } from '../services/catalog-sequen
 import { memberFastaFeature } from '../services/feature-sequence-fasta.js';
 import { ownEntry } from '../utils/own-entry.js';
 import { toRaw } from '../utils/vue-raw.js';
-import { HIGHLIGHT_ATTRIBUTES, HIGHLIGHT_RECORD_SELECTOR, highlightRecordAttribute } from '../services/result-paint-bases.js';
 import { clearDormantGroupNames, clearGroupRename, setGroupDescription, setGroupName } from '../services/drawing/group-names.js';
 import {
   ORTHOGROUP_ID_KEYS,
@@ -253,11 +253,16 @@ const getCandidateSearchText = (candidate) => [
   candidate?.source
 ].map(normalizeLower).join(' ');
 
-/** @param {Element} el */
-const setOriginalStroke = (el) => {
-  if (el.hasAttribute(highlightRecordAttribute('stroke'))) return;
-  HIGHLIGHT_ATTRIBUTES.forEach((attribute) => el.setAttribute(highlightRecordAttribute(attribute), el.getAttribute(attribute) || ''));
-};
+// The similarity-group highlight draws the group's drawn features blue while
+// the preview surface that shows the Result carries HIGHLIGHT_SURFACE_ATTRIBUTE,
+// through one page stylesheet rule keyed on the features' identity
+// (`featureElementSelector`). It writes nothing into the Result, so no reader
+// of drawn values, serializer, Session or export sees it (OV-4840). The rule is
+// not !important: the selection and search marks (index.html) and an inline
+// style still draw over it, as they drew over the highlight's attributes.
+const HIGHLIGHT_SURFACE_ATTRIBUTE = 'data-gbdraw-similarity-highlight';
+const HIGHLIGHT_STYLE_ATTRIBUTE = 'data-gbdraw-similarity-highlight-style';
+const HIGHLIGHT_DECLARATIONS = 'stroke: #2563eb; stroke-width: 2.4px;';
 
 /** @param {Element | null | undefined} element @param {FeatureIdentity} candidate */
 const domIdentityAgrees = (element, candidate) => {
@@ -884,24 +889,31 @@ export const createOrthogroupEditor = ({ state, getCommittedRequest = () => null
     clearDormantGroupNames(drawing.slices.groupNames);
   };
 
+  // The highlight's stylesheet: one app-owned <style> in the page head, made at
+  // the first highlight.
+  /** @type {HTMLStyleElement | null} */
+  let highlightStyle = null;
+  /** @param {string} css */
+  const writeHighlightStyle = (css) => {
+    if (highlightStyle === null) {
+      if (!css) return;
+      highlightStyle = document.createElement('style');
+      highlightStyle.setAttribute(HIGHLIGHT_STYLE_ATTRIBUTE, '');
+      document.head.append(highlightStyle);
+    }
+    highlightStyle.textContent = css;
+  };
+
   const clearOrthogroupHighlight = () => {
-    if (!svgContainer.value) return;
-    const svg = svgContainer.value.querySelector('svg');
-    if (!svg) return;
-    svg.querySelectorAll(HIGHLIGHT_RECORD_SELECTOR).forEach((el) => {
-      HIGHLIGHT_ATTRIBUTES.forEach((attribute) => {
-        const original = el.getAttribute(highlightRecordAttribute(attribute));
-        if (original) el.setAttribute(attribute, original);
-        else el.removeAttribute(attribute);
-        el.removeAttribute(highlightRecordAttribute(attribute));
-      });
-    });
+    if (svgContainer.value) svgContainer.value.removeAttribute(HIGHLIGHT_SURFACE_ATTRIBUTE);
+    writeHighlightStyle('');
   };
 
   const highlightOrthogroupById = (orthogroupId = selectedOrthogroupId.value) => {
     const group = getOrthogroupById(orthogroupId);
-    if (!group || !svgContainer.value) return;
-    const svg = svgContainer.value.querySelector('svg');
+    const surface = svgContainer.value;
+    if (!group || !surface) return;
+    const svg = surface.querySelector('svg');
     if (!svg) return;
     clearOrthogroupHighlight();
     const renderedIndex = buildRenderedFeatureIndex(svg, extractedFeatures.value);
@@ -910,13 +922,11 @@ export const createOrthogroupEditor = ({ state, getCommittedRequest = () => null
         .map((member) => renderedFeatureIdForMember(member, renderedIndex))
         .filter(Boolean)
     );
-    featureIds.forEach((featureId) => {
-      getFeatureElements(svg, featureId).forEach((el) => {
-        setOriginalStroke(el);
-        el.setAttribute('stroke', '#2563eb');
-        el.setAttribute('stroke-width', '2.4');
-      });
-    });
+    const selectors = new Set([...featureIds].flatMap((featureId) => getFeatureElements(svg, featureId)
+      .map(featureElementSelector).filter((selector) => selector !== null)));
+    if (selectors.size === 0) return;
+    writeHighlightStyle(`[${HIGHLIGHT_SURFACE_ATTRIBUTE}] svg :is(${[...selectors].join(', ')}) { ${HIGHLIGHT_DECLARATIONS} }`);
+    surface.setAttribute(HIGHLIGHT_SURFACE_ATTRIBUTE, '');
   };
 
   return {

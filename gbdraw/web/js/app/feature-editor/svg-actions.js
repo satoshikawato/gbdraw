@@ -54,6 +54,7 @@ import {
   buildFeatureElementIndex,
   clearFeatureElementIndex,
   drawnBlockStrokeElement,
+  featureElementSelector,
   filterFeatureFillTargets,
   getFeatureElementIndex,
   getFeatureElements,
@@ -74,7 +75,7 @@ export const HOVER_HIGHLIGHT_DWELL_MS = 70;
 // The width is the one drawn, 0 included (OV-4370); without the attribute,
 // which Python writes on every block, SVG's initial width 1.
 /** @param {Element[]} featureElements @param {Element | null} fillElement */
-const popupBlockStroke = (featureElements, fillElement) => {
+export const popupBlockStroke = (featureElements, fillElement) => {
   const strokeElement = drawnBlockStrokeElement(featureElements) || fillElement;
   const width = parseFloat(strokeElement?.getAttribute('stroke-width') ?? '');
   return {
@@ -88,6 +89,7 @@ export {
   FEATURE_SELECTOR,
   buildFeatureElementIndex,
   clearFeatureElementIndex,
+  featureElementSelector,
   getFeatureElementIndex,
   getFeatureElements,
   getFeatureFillElements,

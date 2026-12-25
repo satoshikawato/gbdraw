@@ -122,7 +122,10 @@ await writeFile(join(tempDir, 'app', 'feature-editor-svg-actions.js'), `
   export const getFeatureElements = (svg, featureId) => (
     svg?.featureElements?.get?.(String(featureId || '')) || []
   );
+  export { featureElementSelector } from '../services/feature-dom.js';
 `, 'utf8');
+// The similarity-group highlight keys its stylesheet rule on the feature elements' identity (feature-dom.js).
+await copyModule('gbdraw/web/js/services/feature-dom.js', 'services/feature-dom.js');
 
 const orthogroupSource = (await readFile(
   join(repoRoot, 'gbdraw/web/js/app/orthogroups.js'),
@@ -132,9 +135,6 @@ const orthogroupSource = (await readFile(
   "from './feature-editor-svg-actions.js';"
 );
 await writeFile(join(tempDir, 'app', 'orthogroups.js'), orthogroupSource, 'utf8');
-// orthogroups.js names its highlight record with the reader of drawn values.
-await copyModule('gbdraw/web/js/services/result-paint-bases.js', 'services/result-paint-bases.js');
-await copyModule('gbdraw/web/js/services/result-records.generated.js', 'services/result-records.generated.js');
 // The member actions read through the one owner of a popup's member read (D5 review r1, MEDIUM-4).
 await copyModule('gbdraw/web/js/app/sequence-reads.js', 'app/sequence-reads.js');
 await copyModule('gbdraw/web/js/services/pairwise-match-popup.js', 'services/pairwise-match-popup.js');
@@ -637,6 +637,7 @@ assert.equal(
 
 const ref = (value) => ({ value });
 const visibleElement = {
+  localName: 'path',
   attrs: new Map([
     ['data-gbdraw-feature-id', 'stable-x_record_1'],
     ['data-gbdraw-stable-feature-id', 'stable-x'],
@@ -653,9 +654,6 @@ const svg = {
   featureElements: new Map([['stable-x_record_1', [visibleElement]]]),
   querySelectorAll(selector) {
     if (selector === '[data-gbdraw-feature-id]') return [visibleElement];
-    if (selector.includes('[data-og-original-stroke]')) {
-      return visibleElement.hasAttribute('data-og-original-stroke') ? [visibleElement] : [];
-    }
     return [];
   }
 };
@@ -1106,7 +1104,12 @@ const state = {
   orthogroupSortMode: ref('id'),
   selectedOrthogroupAlignmentFeature: ref(''),
   clickedFeature: ref(null),
-  svgContainer: ref({ querySelector: () => svg }),
+  svgContainer: ref({
+    attrs: new Set(),
+    querySelector: () => svg,
+    setAttribute(name) { this.attrs.add(name); },
+    removeAttribute(name) { this.attrs.delete(name); }
+  }),
   linearSeqs: [
     { definition: 'record-a' },
     { definition: 'record-b' },
@@ -1602,9 +1605,20 @@ assert.match(
 );
 assert.match(STANDALONE_INTERACTIVE_SCRIPT, /\|\| \/\\s\/\.test\(source\.sequence\)/);
 
+// The highlight draws the visible member from the page's stylesheet while the preview surface is marked, and
+// writes nothing into the Result (OV-4840).
+const pageHead = [];
+globalThis.document = {
+  createElement: () => ({ textContent: '', setAttribute() {} }),
+  head: { append: (node) => pageHead.push(node) }
+};
+globalThis.CSS = { escape: (value) => String(value) };
 editor.highlightOrthogroupById('og_1');
-assert.equal(visibleElement.getAttribute('stroke'), '#2563eb');
-assert.equal(visibleElement.getAttribute('stroke-width'), '2.4');
+assert.equal(state.svgContainer.value.attrs.has('data-gbdraw-similarity-highlight'), true);
+assert.match(pageHead[0].textContent, /^\[data-gbdraw-similarity-highlight\] svg :is\(path\[data-gbdraw-feature-id="stable-x_record_1"\]/);
+assert.match(pageHead[0].textContent, /\{ stroke: #2563eb; stroke-width: 2\.4px; \}$/);
+assert.equal(visibleElement.getAttribute('stroke'), '#111111');
+assert.equal(visibleElement.getAttribute('stroke-width'), '0.5');
 assert.equal(svg.featureElements.has('stable-x_record_2'), false);
 
 state.orthogroups.value = [{
@@ -1614,6 +1628,8 @@ state.orthogroups.value = [{
   ]
 }];
 editor.highlightOrthogroupById('og_hidden_only');
+assert.equal(state.svgContainer.value.attrs.has('data-gbdraw-similarity-highlight'), false);
+assert.equal(pageHead[0].textContent, '');
 assert.equal(visibleElement.getAttribute('stroke'), '#111111');
 assert.equal(visibleElement.getAttribute('stroke-width'), '0.5');
 

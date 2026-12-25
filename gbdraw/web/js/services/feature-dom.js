@@ -35,15 +35,30 @@ const elementDomId = (element) => String(element?.getAttribute?.('id') || elemen
 export const normalizeFeatureIdentity = (value) =>
   String(value || '').trim().replace(FEATURE_ELEMENT_SUFFIX_RE, '');
 
+// The attributes a feature element's identity is read from, first the one
+// that wins: the first that holds a value.
+const IDENTITY_ATTRIBUTES = Object.freeze([RENDERED_FEATURE_ID_ATTRIBUTE, FEATURE_ID_ATTRIBUTE, 'id']);
 /** @param {Element | null | undefined} element */
-export const getFeatureIdentity = (element) =>
-  normalizeFeatureIdentity(
-    element?.getAttribute?.(RENDERED_FEATURE_ID_ATTRIBUTE) ||
-    element?.getAttribute?.(FEATURE_ID_ATTRIBUTE) ||
-    element?.getAttribute?.('id') ||
-    element?.id ||
-    ''
-  );
+const identityAttributeOf = (element) => IDENTITY_ATTRIBUTES.find((name) => element?.getAttribute?.(name)) ?? null;
+
+/** @param {Element | null | undefined} element */
+export const getFeatureIdentity = (element) => {
+  const name = identityAttributeOf(element);
+  return normalizeFeatureIdentity(name === null ? element?.id : element?.getAttribute(name));
+};
+
+// A CSS selector of the elements of `element`'s tag whose identity is read
+// from the same value of the same attribute as `element`'s (null: it has no
+// identity), so a page stylesheet can draw a feature's elements without
+// writing into them.
+/** @param {Element} element */
+export const featureElementSelector = (element) => {
+  const name = identityAttributeOf(element);
+  if (name === null) return null;
+  const earlier = IDENTITY_ATTRIBUTES.slice(0, IDENTITY_ATTRIBUTES.indexOf(name))
+    .map((other) => `:not([${other}]:not([${other}=""]))`).join('');
+  return `${element.localName}[${name}="${CSS.escape(String(element.getAttribute(name)))}"]${earlier}`;
+};
 
 /** @param {Element | null | undefined} element */
 export const getFeaturePart = (element) => {

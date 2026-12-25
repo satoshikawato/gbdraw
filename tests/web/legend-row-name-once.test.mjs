@@ -16,7 +16,9 @@ import { withDrawings } from './helpers/drawing-state.mjs';
 
 const Vue = loadPageVue();
 globalThis.window = { Vue, DOMPurify: { sanitize: (value) => value } };
-globalThis.document = { createElement: () => ({ click: () => {} }) };
+// The page head holds the similarity-group highlight's stylesheet (app/orthogroups.js).
+const pageHead = [];
+globalThis.document = { createElement: () => ({ click: () => {}, setAttribute: () => {} }), head: { append: (node) => pageHead.push(node) } };
 installSvgDom();
 globalThis.File = File;
 globalThis.CSS = { escape: (value) => String(value) };
@@ -43,7 +45,13 @@ const countedFeatures = (features) => {
 const legendOwner = ({ rules, svg, features = [], order = [] }) => {
   const drawing = Vue.reactive({ manualSpecificRules: rules });
   // The preview surface: each Result root is mounted on a new surface element, as Vue mounts it.
-  const surfaceOf = (root) => ({ querySelector: () => root });
+  const surfaceOf = (root) => {
+    const attributes = new Set();
+    return {
+      querySelector: () => root, setAttribute: (name) => attributes.add(name),
+      removeAttribute: (name) => attributes.delete(name), hasAttribute: (name) => attributes.has(name)
+    };
+  };
   const svgContainer = Vue.shallowRef(surfaceOf(svg));
   const mounted = {
     get root() { return svgContainer.value.querySelector('svg'); },
@@ -167,10 +175,10 @@ test('the rule matches recorded while the preparation runs name the rows once it
   assert.equal(owner.freshName('Group [#11aa55]'), 'Group [#11aa55]');
 });
 
-// OV-3738 review 2 N1: the similarity-group highlight strokes the mounted feature paths blue until it is cleared
-// (app/orthogroups.js). It is no value of the drawing: a rule row's line is compared with the block stroke Python
-// drew, read through the highlight, so its rules stay those before the highlight while it is on, after an edit
-// committed during it, and after it is cleared.
+// OV-3738 review 2 N1, OV-4840: the similarity-group highlight draws the group's feature paths blue from the page's
+// stylesheet until it is cleared (app/orthogroups.js) and writes nothing into the Result: a rule row's line is
+// compared with the block stroke Python drew, so its rules stay those before the highlight while it is on, after an
+// edit committed during it, and after it is cleared.
 test('a similarity-group highlight changes neither the rows read from the Result nor their rules', async () => {
   const { createOrthogroupEditor } = await import('../../gbdraw/web/js/app/orthogroups.js');
   const block = (id, stable, fill) => `<path id="${id}" data-gbdraw-feature-id="${id}" data-gbdraw-record-index="0"`
@@ -201,13 +209,16 @@ test('a similarity-group highlight changes neither the rows read from the Result
   assert.deepEqual(before, { ruleLine: { CDS: true, Mine: true }, rules: [0, 1] });
   const firstBlock = svg.getElementById('f1');
   editor.highlightOrthogroupById('og_1');
-  assert.equal(firstBlock.getAttribute('stroke'), '#2563eb', 'the first drawn block is highlighted');
+  assert.ok(owner.state.svgContainer.value.hasAttribute('data-gbdraw-similarity-highlight'), 'the group is highlighted');
+  assert.match(pageHead.at(-1).textContent, /path\[data-gbdraw-feature-id="f1"\]/, 'the first drawn block is highlighted');
+  assert.equal(firstBlock.getAttribute('stroke'), '#000000', 'the highlight writes no stroke');
   assert.deepEqual(read(), before, 'highlighted');
   // An edit of the mounted root committed while the group is highlighted (`commitActiveResultEdit`).
   owner.state.resultEditRevision.value += 1;
   assert.deepEqual(read(), before, 'an edit committed while highlighted');
   editor.clearOrthogroupHighlight();
-  assert.equal(firstBlock.getAttribute('stroke'), '#000000', 'the highlight is cleared');
+  assert.ok(!owner.state.svgContainer.value.hasAttribute('data-gbdraw-similarity-highlight'), 'the highlight is cleared');
+  assert.equal(pageHead.at(-1).textContent, '');
   assert.deepEqual(read(), before, 'highlight cleared');
   owner.state.resultEditRevision.value += 1;
   assert.deepEqual(read(), before, 'the next edit committed');

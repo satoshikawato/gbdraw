@@ -1937,6 +1937,40 @@ const holdsUndrawnPaint = (content) => {
   const written = new Set(Array.from(String(content ?? '').matchAll(STORED_PAINT), ([, value]) => value));
   return [...written].some((value) => undrawnPaint(sanitizedAttributeValue(value)));
 };
+// The similarity-group highlight of gbdraw 0.11.0 to this release wrote a
+// blue stroke onto the group's feature paths and the value each showed before
+// it in `data-og-original-<attribute>` ('' : none), so a Session saved while a
+// group was highlighted holds both in its Result text (OV-4840). Load puts the
+// recorded value back where the path still shows the highlight's, and where an
+// edit made during the highlight recorded the highlight's value as Python's
+// (`resultBaseAttribute`) it records the value before the highlight instead,
+// dropping the record when the edit shows that value; then it drops the
+// highlight's record.
+const SAVED_HIGHLIGHT_RECORD = 'data-og-original-';
+/** @type {Readonly<Record<'stroke' | 'stroke-width', string>>} */
+const SAVED_HIGHLIGHT_VALUES = Object.freeze({ stroke: '#2563eb', 'stroke-width': '2.4' });
+/** @param {SvgResultRoot} svg @returns {boolean} */
+const repairSavedHighlightStrokes = (svg) => {
+  const names = /** @type {('stroke' | 'stroke-width')[]} */ (Object.keys(SAVED_HIGHLIGHT_VALUES));
+  const recorded = svg.querySelectorAll(names.map((name) => `[${SAVED_HIGHLIGHT_RECORD}${name}]`).join(', '));
+  for (const element of recorded) {
+    for (const name of names) {
+      const before = element.getAttribute(`${SAVED_HIGHLIGHT_RECORD}${name}`);
+      if (before === null) continue;
+      element.removeAttribute(`${SAVED_HIGHLIGHT_RECORD}${name}`);
+      const highlight = SAVED_HIGHLIGHT_VALUES[name];
+      const base = element.getAttribute(resultBaseAttribute(name));
+      if (base !== null && sameAttributeValue(name, base, highlight)) {
+        if (sameAttributeValue(name, element.getAttribute(name), before)) element.removeAttribute(resultBaseAttribute(name));
+        else element.setAttribute(resultBaseAttribute(name), before);
+      } else if (sameAttributeValue(name, element.getAttribute(name), highlight)) {
+        if (before) element.setAttribute(name, before);
+        else element.removeAttribute(name);
+      }
+    }
+  }
+  return recorded.length > 0;
+};
 /** @param {SvgResultRoot} svg @returns {boolean} */
 const respellUndrawnPaints = (svg) => {
   /** @type {Map<string, boolean>} Each distinct value, read once. */
@@ -1966,7 +2000,9 @@ const respellUndrawnPaints = (svg) => {
  * text shows a color ID while the Session has captioned color rules, the names
  * of its rule rows (`nameSavedRuleRows`); and for each Result that holds a
  * paint its sanitized DOM holds in a spelling a browser drops, that paint as
- * Python writes it (`respellUndrawnPaints`).
+ * Python writes it (`respellUndrawnPaints`); and for each Result saved while
+ * a similarity-group highlight was on, the strokes before it
+ * (`repairSavedHighlightStrokes`).
  * @param {readonly { content?: unknown }[]} results
  * @param {FeatureCatalogAdmission} catalogAdmission
  * @param {SavedResultEdits | null} edits
@@ -1992,8 +2028,9 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
     labelSources.has(resultIndex) || String(result?.content ?? '').includes(LABEL_EDITABLE_ATTRIBUTE)
   );
   const undrawnPaints = results.map((result) => holdsUndrawnPaint(result?.content));
+  const highlighted = results.map((result) => String(result?.content ?? '').includes(SAVED_HIGHLIGHT_RECORD));
   if (legacyNormalizationCount === 0 && renames.size === 0 && !needsRecords && rekeyed.size === 0 && !results.some(namesRuleRows)
-    && !results.some(recordsLabels) && !undrawnPaints.includes(true)) {
+    && !results.some(recordsLabels) && !undrawnPaints.includes(true) && !highlighted.includes(true)) {
     return createEmptySvgMutationPlan(results.length);
   }
   const savedEdits = /** @type {SavedResultEdits} */ (edits);
@@ -2001,7 +2038,9 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
     kind: 'MUTATING',
     legacyNormalizationCount,
     operationsByResult: Object.freeze(results.map((result, resultIndex) => {
-      // The records find a row by the key the normalized Legend shows, so the
+      // The strokes a saved similarity-group highlight wrote are put back
+      // before any reader of the saved paint. The records find a row by the
+      // key the normalized Legend shows, so the
       // normalization comes first, then the re-key of the rows whose stored
       // edits Load moved; the paint records find a renamed row by the key it
       // shows, so they come before the key records. The names read Python's
@@ -2009,6 +2048,7 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
       // browser cannot read are written in its spelling after every reader
       // of the saved paint.
       const transforms = [
+        ...(highlighted[resultIndex] ? [repairSavedHighlightStrokes] : []),
         ...(legacy && normalizes(result) ? [legacy.transform] : []),
         ...(rekeyed.size > 0 ? [(/** @type {SvgResultRoot} */ svg) => rekeySavedRuleRows(svg, rekeyed)] : []),
         ...(needsRecords
