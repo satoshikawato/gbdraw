@@ -639,10 +639,17 @@ are left out, with a row.
 A Session 51 drawing holds no saved request or a request of its own mode. The
 command line and the Python API refuse a file with a drawing whose request is of
 the other mode or is not an object. The web app's Load reads such a request as
-one whose settings cannot be read and lists it in the Load dialog: the drawing
-opens with the settings and input files that the file saves as its draft, and
-its saved diagram, Results, feature list and run metadata are left out. The
-other drawings load unchanged. A file whose only drawing holds such a request
+one whose settings cannot be read and lists it in the Load dialog with a row of
+its own that names the drawing, such as `Saved diagram of the drawing "{label}":
+its settings could not be read; that diagram and its Results are left out.` for
+a drawing Load does not open, and a row that begins `Saved diagram of the
+drawing "{label}": the settings of the saved diagram could not be read.` for the
+one it opens. The drawing opens with the settings and input files that the file
+saves as its draft, and its saved diagram, Results, feature list and run
+metadata are left out. The other drawings load unchanged. A Session 46 to 50
+file has no drawings of its own, so its rows name the mode instead, such as
+`Saved Circular diagram: its settings could not be read; that diagram and its
+Results are left out.` A file whose only drawing holds such a request
 loads the same way. A drawing whose file saves no input files of its own, as
 the command line and the Python API write it, had them named by its saved
 request alone: whether it is the open drawing or another one, Load leaves its
@@ -650,25 +657,33 @@ input files out with that request, and its row says so and asks you to choose
 its input files again to draw it.
 
 A Session 51 drawing has a name of its own: the command line and the Python API
-refuse a file whose drawings repeat a name (names that differ only in case count
-as the same) or have none. The web app's Load keeps the first drawing's name,
-gives a later drawing of the same name, or a drawing with no name, a free name,
-and lists each one in the Load dialog with the row `Drawing "{label}": another
+refuse a file whose drawings repeat a name or have none. A name counts as none
+when it holds only spaces, including separators you cannot see such as U+0085,
+and two names are the same when they are equal after case folding, so "Straẞe"
+and "Strasse" are one name. The drawing bar's rename refuses such a name too,
+and Save then writes a Session that those read. The web app's Load keeps the
+first drawing's name, gives a later drawing of the same name, or a drawing with
+no name, a free name, and lists each one in the Load dialog, before the other
+rows of that drawing, with the row `Drawing "{label}": another
 drawing of this Session has the same name; it was loaded as "{used}".` or `A
-drawing of this Session has no name; it was loaded as "{used}".` A file whose
-drawings repeat an ID is refused.
+drawing of this Session has no name; it was loaded as "{used}".` The rows
+quote a drawing's name as the drawing bar shows it, so a drawing with a default
+name such as "Linear 3" is quoted in the language of the interface; the name the
+Session stores does not change. A file whose drawings repeat an ID is refused.
 
 Load checks each drawing's saved Results as the drawing shows them. A saved
 Result that its drawing cannot show, such as one without the layout data of
 its Legend and title, one that holds a Legend row twice, or one whose canvas
 cannot be fitted (no valid `viewBox` in a drawing with Canvas padding or a moved
-Legend), leaves out that drawing's saved Results, with a row that names the
+Legend or title), leaves out that drawing's saved Results, with a row that names the
 drawing: `Saved diagram of the drawing "{label}": its saved Results could not be
 read or shown and are left out; the drawing keeps its settings.` The same row
 lists a drawing's saved Results that Load could not read. The drawing keeps the
 settings of its saved diagram and the input files they name, whether it is the
 drawing Load shows or another one, so **Generate** in that drawing draws the
-diagram again. A Session 46 to 50 file has no drawings of its own; its saved
+diagram again. When the feature information of such a drawing cannot be read
+either, no `Features: ... the SVG preview stays ...` row is listed, because no
+preview stays; only the row of the left-out Results is. A Session 46 to 50 file has no drawings of its own; its saved
 Results that cannot be read are left out with the row `Session file: the saved
 Results could not be read and are left out.`, and the saved diagram of its other
 mode with the row `Session file: the saved diagram of the other mode could not

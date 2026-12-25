@@ -791,7 +791,7 @@ run metadata are left out, and it keeps its settings and the input files they na
 saved by the Web or the CLI names its input files in its bindings and keeps them; a Gallery publication names them only
 in its request and keeps none. The dialog said "The file loads as settings only; the saved Results, the GenBank, GFF
 and FASTA inputs, the feature list and the caches are left out", which is true of a Session 27 to 50 only; a Session 51
-drawing's row now says what it keeps (`drawingStays` on the `request-dropped` row, OV-3472). On `dev`, a row of `0` or
+drawing's row now says what it keeps and names the drawing (the `label` of the `request-dropped` row, OV-3472, OV-4772). On `dev`, a row of `0` or
 `-1` read as row 1 with a row naming `config.adv.multi_record_positions[<i>].row` when the drawing held no Web draft,
 and was not read when it held one. `#1@+1`, `#1@01` and `#1@ 1 ` read as row 1, as before. No gbdraw writer writes
 another row; a file holds one only when it was edited by hand, and every stored token in the repository's fixtures,
