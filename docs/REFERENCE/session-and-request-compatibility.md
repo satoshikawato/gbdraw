@@ -261,9 +261,12 @@ refused.
 
 A record of request schema 10 may also hold `sourceRecordIds`, the ID of every
 record of the file it was read from. The command line writes it when a Session
-holds only the records a Circular grid or batch drew of a multi-record file, so
-a replay reads the file's other records as part of the input, as the command
-did (a Depth file that names only an undrawn record draws no track). The Web
+holds only the records a Circular grid or batch drew of a multi-record file, and
+the Python API on each record that `read_genbank()`, `read_gff()` or
+`read_fasta()` read from a multi-record file (the Session holds such a record as
+read, not its file), so a replay reads the file's other records as part of the
+input, as the drawing did (a Depth file that names only an undrawn record draws
+no track). The Web
 app keeps it for such a Session: after Load, Generate and Save write it again on
 the records that read the stored file, so the figure reads the same input. A
 request or Session without it reads the records its resources hold as the

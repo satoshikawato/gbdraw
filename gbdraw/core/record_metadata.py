@@ -5,7 +5,6 @@ import hashlib
 import re
 from collections.abc import Collection, Iterable, Iterator, Sequence
 from xml.sax.saxutils import escape
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple, TypedDict, TypeVar
 
 from Bio.Seq import Seq, SequenceDataAbstractBaseClass
@@ -32,13 +31,19 @@ RecordSourceKind = Literal["genbank", "gff_fasta", "fasta", "memory"]
 RECORD_ORIGIN_ANNOTATION = "gbdraw_record_origin"
 
 
-@dataclass(frozen=True)
-class RecordOrigin:
+# A named tuple: every record a reader returns holds one, so it is built as cheaply as a value can be (OV-4327 review
+# r2, fix round 3C); immutable, and a copy of it is itself.
+class RecordOrigin(NamedTuple):
     """Where the request planner read a planned record from, kept on the record (``RECORD_ORIGIN_ANNOTATION``).
 
     Only the planner writes it, on each record it finishes (``record_planning._keep_record_origin``).
     ``content`` is the record's :class:`RecordContent` then: the origin holds only while the record still has that
-    content (:func:`held_record_origin`), so a copy of the record keeps it and an edit ends it.
+    content (:func:`held_record_origin`), so a copy of the record keeps it and an edit ends it. An origin that names
+    no file (``source_paths`` empty) and no window (``window_of`` None) is read only for the record's names and its
+    place in its source, so its content covers the names and the sequence (``features=False``): an edit of its
+    features or annotations keeps it, and the record draws and is saved as edited (OV-4327 review r3). An origin
+    with a file or a window covers the features too, since its readers write the file's bytes or the source's
+    window in place of the record (``ResolvedRecordProvenance.origin``, OV-4327 review r4).
     ``window_of`` is the key of the record whose window the record draws (D-01).
     """
 
@@ -55,12 +60,20 @@ class RecordOrigin:
     # The ID of every record of the source, in source order: the records a depth file given for it may name.
     source_record_ids: tuple[str, ...] = ()
 
+    # A copy of a record keeps its origin itself: the origin holds only values that cannot change, so a drawing that
+    # copies k records of an N-record file copies no list of N IDs (OV-4327 review r3).
+    def __copy__(self) -> RecordOrigin:
+        return self
+
+    def __deepcopy__(self, memo: dict[int, object]) -> RecordOrigin:
+        return self
+
 
 def held_record_origin(record: SeqRecord) -> RecordOrigin | None:
     """Where the planner read ``record`` from, while ``record`` is unchanged since; else ``None`` (OV-2923)."""
 
     origin = (getattr(record, "annotations", None) or {}).get(RECORD_ORIGIN_ANNOTATION)
-    if isinstance(origin, RecordOrigin) and origin.content.same_as(RecordContent(record)):
+    if isinstance(origin, RecordOrigin) and origin.content.holds_for(record):
         return origin
     return None
 
@@ -71,9 +84,11 @@ def input_record_ids(records: Sequence[SeqRecord]) -> tuple[str, ...]:
     input)."""
 
     ids: list[str] = []
+    sources: set[int] = set()  # the ID tuples taken: records of one file share one (k drawn records cost N, not k x N)
     for record in records:
         origin = held_record_origin(record)
-        if origin is not None:
+        if origin is not None and id(origin.source_record_ids) not in sources:
+            sources.add(id(origin.source_record_ids))
             ids.extend(origin.source_record_ids)
         ids.append(str(record.id))
     return tuple(dict.fromkeys(ids))
@@ -83,31 +98,46 @@ class RecordContent:
     """What ``record`` draws at one moment: its names, sequence, features and annotations other than gbdraw's own.
 
     Its :attr:`digest` (:func:`record_content_digest`) is read only when a reader asks for it. The text is taken
-    at once; a sequence that cannot change (a ``Seq`` over bytes or over its input file) is held, not read, so a
-    record planned or cut and never compared reads no base for it. Two contents of the same held sequence with the
-    same text are the same (:meth:`same_as`) without a read; any others compare their digests. Qualifiers are read
+    at once, as a digest of the names, features and annotations, so a content holds no copy of them (OV-4327 review
+    r2); with ``features=False`` there is no text (the origin of a record that names no file and no window): the
+    content is the names and the sequence. The names are held as they are, since they cannot change, so a content of them hashes
+    nothing until its digest is read and adds no object to its record (OV-4327 fix round 3C). A sequence
+    that cannot change (a ``Seq`` over bytes or over its input file) is held, not read, so a record planned or cut and
+    never compared reads no base for it. Two contents of the same held sequence with the same names and
+    text are the same (:meth:`same_as`) without a read; any others compare their digests. Qualifiers are read
     in their order: a copy keeps it, and a reordering that draws alike only ends an origin, which is safe.
     """
 
-    __slots__ = ("_head", "_seq", "_tail", "_digest")
+    __slots__ = ("_id", "_name", "_description", "_text", "_seq", "_digest")
 
-    def __init__(self, record: SeqRecord) -> None:
-        self._head = f"{record.id}\0{record.name}\0{record.description}\0".encode()
-        annotations = getattr(record, "annotations", None) or {}
-        self._tail = "".join((
-            *(f"\0{feature.type}\0{feature.location}\0{feature.qualifiers!r}" for feature in record.features),
-            *(f"\0{key}\0{annotations[key]}" for key in sorted(annotations) if not str(key).startswith("gbdraw_")),
-        )).encode()
+    def __init__(self, record: SeqRecord, *, features: bool = True) -> None:
+        self._id: object = record.id
+        self._name: object = record.name
+        self._description: object = record.description
+        self._text: bytes | None = None  # the digest of the names, features and annotations; None without features
+        if features:
+            text = self._names_text()
+            annotations = getattr(record, "annotations", None) or {}
+            for feature in record.features:
+                text.update(f"\0{feature.type}\0{feature.location}\0{feature.qualifiers!r}".encode())
+            for key in sorted(annotations):
+                if not str(key).startswith("gbdraw_"):
+                    text.update(f"\0{key}\0{annotations[key]}".encode())
+            self._text = text.digest()
         seq = record.seq
-        held = isinstance(seq, Seq) and isinstance(seq._data, (bytes, SequenceDataAbstractBaseClass)) and seq.defined
+        data = getattr(seq, "_data", None)
+        # Bytes are always defined; an undefined sequence is a sequence data class whose ``defined`` is false.
+        held = isinstance(seq, Seq) and (
+            isinstance(data, bytes) or isinstance(data, SequenceDataAbstractBaseClass) and seq.defined
+        )
         self._seq = seq if held else None
         self._digest = None if self._seq is not None else self._hash(seq)
 
     def _hash(self, seq: object) -> str:
-        digest = hashlib.blake2b(self._head, digest_size=16)
+        text = self._text if self._text is not None else self._names_text().digest()
+        digest = hashlib.blake2b(text, digest_size=16)
         for span in sequence_spans(seq):  # a span at a time: the digest holds no copy of the sequence
             digest.update(span)
-        digest.update(self._tail)
         return digest.hexdigest()
 
     @property
@@ -118,13 +148,24 @@ class RecordContent:
             self._digest = self._hash(self._seq)
         return self._digest
 
+    def holds_for(self, record: SeqRecord) -> bool:
+        """Whether ``record`` still has this content, read as this content was (with or without its features)."""
+
+        return self.same_as(RecordContent(record, features=self._text is not None))
+
     def same_as(self, other: RecordContent) -> bool:
-        """Whether ``other`` is this content: the same held sequence and text, else the same digest."""
+        """Whether ``other`` is this content: the same held sequence, names and text, else the same digest."""
 
         if (self._seq is not None and other._seq is not None and self._seq._data is other._seq._data
-                and self._head == other._head and self._tail == other._tail):
+                and self._text == other._text and self._id == other._id and self._name == other._name
+                and self._description == other._description):
             return True
         return self.digest == other.digest
+
+    def _names_text(self) -> hashlib.blake2b:
+        """The digest the text starts from: the record's ID, name and description."""
+
+        return hashlib.blake2b(f"{self._id}\0{self._name}\0{self._description}\0".encode(), digest_size=16)
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, RecordContent) and self.same_as(other)
@@ -133,7 +174,7 @@ class RecordContent:
         return hash(self.digest)
 
     def __copy__(self) -> RecordContent:
-        return self  # it holds only bytes and a sequence that cannot change
+        return self  # it holds only names, bytes and a sequence, none of which can change
 
     def __deepcopy__(self, memo: dict[int, object]) -> RecordContent:
         return self

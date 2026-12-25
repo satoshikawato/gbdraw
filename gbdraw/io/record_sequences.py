@@ -136,8 +136,13 @@ class _Rows(NamedTuple):
 def _alphabets(totals: NDArray[np.int64]) -> NDArray[np.uint8]:
     """What the bases counted in each row of ``totals`` (7 columns) hold (``gbdraw.core.base_counts``)."""
 
-    return np.where(totals[:, BEYOND_PROTEIN] > 0, OTHER,
-                    np.where(totals[:, BEYOND_NUCLEOTIDE] > 0, PROTEIN, NUCLEOTIDE)).astype(np.uint8)
+    # As 0/1 row and column numbers: a boolean index would pick rows instead.
+    beyond_protein = (totals[:, BEYOND_PROTEIN] > 0).view(np.uint8)
+    return _ALPHABET_OF[beyond_protein, (totals[:, BEYOND_NUCLEOTIDE] > 0).view(np.uint8)]
+
+
+# What bases hold, by whether some are outside the protein alphabet (row) and outside the nucleotide one (column).
+_ALPHABET_OF = np.array([[NUCLEOTIDE, PROTEIN], [OTHER, OTHER]], dtype=np.uint8)
 
 # Biopython's record start and sequence headers (Bio.GenBank.Scanner).
 _GENBANK_RECORD_START = "LOCUS       "
@@ -590,7 +595,8 @@ class _SequenceTable:
         chunk_offsets = range(offset, offset + size, _CHUNK_BYTES) if run else range(offset, offset + 1)
         index.offsets.extend(chunk_offsets)
         index.sizes.extend(min(_CHUNK_BYTES, offset + size - start) if run else size for start in chunk_offsets)
-        index.starts.extend((self.length + np.cumsum(totals[:, BASES]) - totals[:, BASES]).tolist())
+        bases = totals[:, BASES]
+        index.starts.extend((bases.cumsum() - bases + self.length).tolist())
         index.kinds.extend(bytes((kind,)) * len(chunk_offsets))
         index.alphabets.extend(_alphabets(totals).tobytes())
         self.stop = len(index.kinds)
@@ -1100,8 +1106,8 @@ def first_base_beyond(seq: Seq | MutableSeq, alphabet: int) -> int | None:
     table = _whole_table(seq)
     if table is not None:
         index = table.index
-        beyond = np.flatnonzero(np.frombuffer(index.alphabets, dtype=np.uint8, count=table.stop - table.first,
-                                              offset=table.first) > alphabet)
+        beyond = (np.frombuffer(index.alphabets, dtype=np.uint8, count=table.stop - table.first,
+                                offset=table.first) > alphabet).nonzero()[0]
         return int(index.starts[table.first + beyond[0]]) if len(beyond) else None
     column = BEYOND_NUCLEOTIDE if alphabet == NUCLEOTIDE else BEYOND_PROTEIN
     for start, span in zip(itertools.count(0, SLICE_BYTES), sequence_spans(seq, SLICE_BYTES)):
@@ -1166,7 +1172,7 @@ def _flat_run_bases(
         if values.translate(None, b" " + _DIGITS):
             return None
         prefix_spaces += values.count(b" ")
-    if histogram[_FLAT_NOT_LETTER].any():  # a byte left after deleting digits and whitespace is not a letter
+    if np.count_nonzero(histogram[_FLAT_NOT_LETTER]):  # a byte left after deleting digits and whitespace is not a letter
         return None
     kept = int(histogram[_FLAT_KEPT].sum())
     expected = count * (content - prefix) - (int(histogram[ord(" ")]) - prefix_spaces - count)
@@ -1257,7 +1263,7 @@ def _index_lines(table: _SequenceTable, offset: int, raw: bytes, fmt: SequenceFo
             stop = position + width * count
             counted = count_rows(view[position:stop], table.length, _FLAT_DELETE)
             kind = _FLAT_RUN
-            if _flat_run_bases(raw, position, width, count, ending, counted.histograms.sum(axis=0)) is None:
+            if _flat_run_bases(raw, position, width, count, ending, np.add.reduce(counted.histograms)) is None:
                 if position >= lines_until and stop - position > _CHUNK_BYTES:
                     lines_until = stop
                     continue
