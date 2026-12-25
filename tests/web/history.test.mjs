@@ -1479,7 +1479,9 @@ const createLayoutPreferences = () => ({
     lastRunInfo: ref(null),
     pairwiseMatchFactors: ref({}),
     skipCaptureBaseConfig: ref(false),
-    skipExtractOnSvgChange: ref(false)
+    skipExtractOnSvgChange: ref(false),
+    // The default plan state.js creates for a drawing (`createDefaultLinearComparisonPlan`).
+    linearComparisonPlan: { mode: 'none', defaultSource: 'losat', edges: [] }
   };
   const snapshots = createHistorySnapshotService({
     state: withDrawings(state),

@@ -227,7 +227,7 @@ const inputFiles = createInputFileStore({
   // The History budget counts the bytes the page keeps in memory, not those of a File on disk (OV-2750).
   residentBytesOf
 });
-const losatCache = ref(new Map());
+const losatCache = typedRef(/** @type {LosatEvidence['losatCache']} */ (new Map()));
 const losatDerivedCache = typedRef(/** @type {LosatEvidence['losatDerivedCache']} */ (new Map()));
 const proteinIdentityManifest = typedRef(/** @type {LosatEvidence['proteinIdentityManifest']} */ ({
   schema: PROTEIN_IDENTITY_MANIFEST_SCHEMA,
