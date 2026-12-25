@@ -30,7 +30,7 @@ const recordPorts = (records) => {
  * The Session's drawings (the shown `circular`, an existing `linear-2`) and what a paste into one does here: its draft
  * request has one resource, and a paste is recorded.
  */
-const pasteTargetPorts = (drawings = new Map([['circular', { id: 'circular' }], ['linear-2', { id: 'linear-2' }]])) => {
+const pasteTargetPorts = (drawings = new Map([['circular', { id: 'circular', mode: 'circular' }], ['linear-2', { id: 'linear-2', mode: 'linear' }]])) => {
   const pasted = [];
   const targetSent = { envelope: { renderRequest: { mode: 'linear', records: [] }, resources: { 'record-1-genbank': { kind: 'genbank' } } },
     filesByResource: new Map() };
@@ -79,7 +79,7 @@ const harness = ({ reply = null, refusal = 'START_AFTER_END', pasteTargets = pas
     newDrawingFromRegion: async (sourceId, derivation) => {
       if (calls.busy) return { status: 'busy', reason: 'a Generate runs' };
       calls.created.push({ sourceId, derivation });
-      pasteTargets.drawings.set('linear-3', { id: 'linear-3' });
+      pasteTargets.drawings.set('linear-3', { id: 'linear-3', mode: 'linear' });
       return { status: 'ok', drawingId: 'linear-3' };
     },
     readRecordSources,
@@ -617,6 +617,44 @@ test('the existing drawings offered are every drawing but the shown one; a paste
   assert.equal(calls.created.length, 0, 'no new drawing');
 });
 
+// OV-4774: the dialog names an existing drawing as the drawing bar shows it (`shownDrawingName`, by the drawing's ID,
+// mode and stored name): a default name of its ID in the UI language, any other name as stored. The option's value and
+// the last target stay the drawing's ID; no stored name changes.
+test('the existing drawings offered are named as the drawing bar shows them, in the UI language (OV-4774)', async () => {
+  const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
+  const drawings = new Map([['circular', { id: 'circular', mode: 'circular' }], ['linear', { id: 'linear', mode: 'linear' }],
+    ['linear-2', { id: 'linear-2', mode: 'linear' }], ['linear-3', { id: 'linear-3', mode: 'linear' }]]);
+  const tabs = [{ id: 'circular', name: 'Circular' }, { id: 'linear', name: 'Linear' }, { id: 'linear-2', name: 'Linear 2' },
+    { id: 'linear-3', name: 'Genes' }];
+  const pasteTargets = { ...pasteTargetPorts(drawings), tabs: () => tabs };
+  const offered = async () => {
+    const { owner } = harness({ pasteTargets });
+    await owner.open({ keys: ['record-1'], edit: { checked: true, kind: 'whole' } });
+    await owner.setChoice({ target: 'linear' });
+    const seen = { targets: owner.dialog.targets, target: owner.dialog.target, alreadyPresent: owner.dialog.alreadyPresent };
+    owner.close();
+    return seen;
+  };
+  const english = await offered();
+  assert.deepEqual(english.targets, [{ id: 'linear', name: 'Linear' }, { id: 'linear-2', name: 'Linear 2' }, { id: 'linear-3', name: 'Genes' }]);
+  assert.deepEqual(english.alreadyPresent, ['NC_1 (whole record) is already in Linear.']);
+  try {
+    await setUiLocale('ja', async () => ({ default: { Linear: '直鎖状', Circular: '環状' } }));
+    const japanese = await offered();
+    assert.deepEqual(japanese.targets, [{ id: 'linear', name: '直鎖状' }, { id: 'linear-2', name: '直鎖状 2' }, { id: 'linear-3', name: 'Genes' }],
+      'default names in the UI language, a renamed drawing as stored');
+    assert.equal(japanese.target, 'linear', 'the target is still the drawing\'s ID');
+    assert.deepEqual(japanese.alreadyPresent, ['NC_1 (whole record) is already in 直鎖状.']);
+    // "Linear 2" is the default name of `linear-2`, not of `linear`, whose bar shows it as stored.
+    tabs[1] = { id: 'linear', name: 'Linear 2' };
+    tabs[2] = { id: 'linear-2', name: 'Linear' };
+    assert.deepEqual((await offered()).targets.map(({ name }) => name), ['Linear 2', 'Linear', 'Genes']);
+    assert.deepEqual(tabs.map(({ name }) => name), ['Circular', 'Linear 2', 'Linear', 'Genes'], 'no stored name changes');
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
 test('the last target is remembered while the same drawings are open; a drawing replaced or removed gives a new drawing', async () => {
   const { owner, pasteTargets } = harness();
   await owner.open({ keys: ['record-1'], edit: { checked: true, kind: 'whole' } });
@@ -626,7 +664,7 @@ test('the last target is remembered while the same drawings are open; a drawing 
   assert.equal(owner.dialog.target, 'linear-2', 'the last target');
   owner.close();
   // A Load replaces the drawings: a drawing of the same ID is another drawing.
-  pasteTargets.drawings.set('linear-2', { id: 'linear-2' });
+  pasteTargets.drawings.set('linear-2', { id: 'linear-2', mode: 'linear' });
   await owner.open();
   assert.equal(owner.dialog.target, 'new');
   owner.close();

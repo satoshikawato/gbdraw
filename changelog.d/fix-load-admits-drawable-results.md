@@ -26,3 +26,7 @@
   equal after case folding, such as "Straẞe" (with a capital sharp s) and "Strasse", count as one name. Before, the
   rename admitted them and Save wrote a Session that the command line and the Python API refuse. Load words a name
   that counts as none with the no-name row, and its rows quote a drawing's name as the drawing bar shows it.
+- Fixed: Web app: in a language other than English, the Copy to another drawing dialog now names an existing drawing
+  as the drawing bar does. A drawing with its default name, such as "Linear", was listed and named in the dialog's
+  sentences in English (for example "Linear" where the bar shows "直鎖状" in Japanese); a renamed drawing is named as
+  before.
