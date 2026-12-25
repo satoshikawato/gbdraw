@@ -741,6 +741,34 @@ test('a render sent again is rejected when the next engine ends too, and no thir
   assert.equal(ControlledWorker.instances.at(-1), replacement, 'no engine boots to send it a third time');
 });
 
+// A render waiting for the next engine was never posted to it, so a stop of it posts nothing there: a stop posted to
+// the next engine would open a stop drain there and hold a later helper request behind it (RV5c-N1).
+test('a stop of a render waiting to be sent again posts nothing to the next engine while it boots', async () => {
+  const worker = await warmWorker();
+  const stop = new AbortController();
+  const helper = runDiagramHelperOperation('checkExportLimit', {});
+  const render = runDiagramGeneration(payload('AAAA'), { signal: stop.signal });
+  await runsSent(worker, 2);
+  const [posted] = worker.sent('helper');
+  worker.emit({ type: 'helper', requestId: posted.requestId, status: 'part', kind: 'not-a-part' });
+  await settled(helper);
+  const replacement = ControlledWorker.instances.at(-1);
+  assert.notEqual(replacement, worker);
+  const outcome = settled(render);
+  stop.abort();
+  replacement.initialize();
+  await flush();
+  const later = runDiagramHelperOperation('checkExportLimit', {});
+  await flush();
+  assert.match(String((await outcome).error?.message), /canceled/);
+  assert.deepEqual(replacement.sent('stop'), [], 'no stop reaches the next engine');
+  assert.equal(replacement.sent('run').length, 0, 'the stopped render is not sent again');
+  const [sent] = replacement.sent('helper');
+  assert.ok(sent, 'a later helper request is not held behind a stop drain');
+  replacement.emit({ type: 'helper', requestId: sent.requestId, ok: true, result: { ok: true } });
+  assert.deepEqual((await settled(later)).value?.result, { ok: true });
+});
+
 // D-90: a Worker crash event (`error`, `messageerror`) does not say whose request failed. Each posted request fails with
 // its own error, whichever listener the event reaches first; nothing is sent again (D-88); the engine ends once, and
 // the next request boots one new engine.
