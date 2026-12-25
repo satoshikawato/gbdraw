@@ -339,13 +339,26 @@ class ResolvedRecordProvenance:
 
     @property
     def record_identity_key(self) -> str:
-        """The key of the record this unit draws: per-record edits, colours and evidence bind to it."""
+        """The caller's key of this unit: per-record edits, colours, evidence, placements, annotation targets and
+        region lookup bind to it. A window planned here carries its record's key; a unit given back under a key of
+        its own keeps that key even while it is still a window of another record (``translation_key`` names that
+        record)."""
         return self.window.record_key if self.window is not None else self.record_key
 
     @property
     def window_of(self) -> str | None:
         """The key of the record whose window this unit draws (D-01), from this plan or the one before."""
         return self.window.window_of if self.window is not None else self.origin_window_of
+
+    @property
+    def translation_key(self) -> str:
+        """The key of the source record while this unit is still a window of it (``window_of``, from this plan or
+        the one before), else this unit's own key: record translations, Similarity alignment plan coverage and
+        anchors, and the anchors of alignment candidates name the unit by it, as ``drawn_record_identity`` of its
+        planned input does. The windows of one record move as one (D-50). Unlike ``record_identity_key``, a unit
+        given back unchanged under a key of its own answers with its source record's key; an edited unit is a
+        record of its own."""
+        return self.window_of or self.record_key
 
     def origin(self, record: SeqRecord, content: RecordContent | None = None) -> RecordOrigin:
         """The origin of ``record``, this unit's planned record, as the projection carries it; ``content`` is the
@@ -907,7 +920,7 @@ def project_source_bound_results(
 def alignment_record_keys(collection: ResolvedRecordCollection) -> tuple[str, ...]:
     """The records a Similarity alignment plan covers, in drawing order: the windows of one record are one (D-50)."""
 
-    return tuple(dict.fromkeys(item.record_identity_key for item in collection.provenance))
+    return tuple(dict.fromkeys(item.translation_key for item in collection.provenance))
 
 
 def project_similarity_alignment_centers(
@@ -953,7 +966,7 @@ def alignment_anchor_unit(
     is unusable) and the unit is the record's first.
     """
 
-    units = [index for index, item in enumerate(collection.provenance) if item.record_identity_key == anchor.record_key]
+    units = [index for index, item in enumerate(collection.provenance) if item.translation_key == anchor.record_key]
     if not units:
         raise ValidationError("Alignment anchor record coverage is invalid.", diagnostic={"code": "INPUT_INVALID"})
     position, center = first_unit_holding(_anchor_center_on_unit(collection, anchor, index) for index in units)
@@ -1461,7 +1474,7 @@ def _similarity_candidate_from_orthogroup_member(
     feature = matches[0] if identity_is_unique else None
     anchor = AlignmentAnchorIdentity(
         # A plan names a record drawn in several windows by the record's key (D-50).
-        record_key=provenance.record_identity_key,
+        record_key=provenance.translation_key,
         biological_feature_id=(
             feature.biological_feature_id
             if feature is not None
@@ -2058,6 +2071,9 @@ class _PlannedRecord(NamedTuple):
     provenance: ResolvedRecordProvenance
     windows: tuple[RecordWindow, ...]
     reverse: bool
+    # The record's content, when the plan holds it already: that of its held origin, for a record planned before,
+    # unchanged since and read and fitted as it was given.
+    content: RecordContent | None = None
 
 
 @dataclass
@@ -2070,6 +2086,8 @@ class _PendingRecord:
     pending_reverse: bool
     # Whether ``units`` were cut from the record by its windows in this plan (each keeps its cut's digest).
     cut: bool = False
+    # The content of the one unit of a record drawn whole and not turned, when the plan holds it (``_PlannedRecord``).
+    content: RecordContent | None = None
 
 
 def _expand_record_windows(
@@ -2128,6 +2146,8 @@ def _expand_record_windows(
             cut = True
         elif item.pending_reverse:
             units = crop_record_windows(units[0], (), True, log=logger)
+        # A unit cut here keeps its cut's content; a record drawn whole and not turned, the content its plan holds.
+        content = None if specs or item.pending_reverse else item.content
         # The crop draws one unit per window, as ``record_drawn_windows`` plans them.
         for unit, window in zip(units, record_drawn_windows(item.provenance.record_key, windows), strict=True):
             unit_item = replace(
@@ -2144,7 +2164,7 @@ def _expand_record_windows(
             _apply_record_key(unit, record_key=unit_item.record_key)
             _apply_provenance_annotations(unit, unit_item)
             # Since its cut, a unit changed only in gbdraw's annotations, which its digest leaves out.
-            _keep_record_origin(unit, unit_item, cut_content(unit) if cut else None)
+            _keep_record_origin(unit, unit_item, cut_content(unit) if cut else content)
             records.append(unit)
             provenance.append(unit_item)
     return ResolvedRecordCollection(tuple(records), tuple(provenance))
@@ -2298,7 +2318,26 @@ def _drawn_units(planned: _PlannedRecord) -> _PendingRecord:
     for unit in units:
         _apply_record_key(unit, record_key=provenance.record_key)
         _apply_provenance_annotations(unit, provenance)
-    return _PendingRecord(units, provenance, planned.windows, reverse, bool(planned.windows))
+    return _PendingRecord(
+        units, provenance, planned.windows, reverse, bool(planned.windows),
+        content=None if planned.windows or reverse else planned.content,
+    )
+
+
+def _proven_content(record: SeqRecord, origin: RecordOrigin | None) -> RecordContent | None:
+    """The content of ``record``, the copy of an in-memory record whose held origin is ``origin``, when that origin
+    proves it without a read: the copy is the given record as given, or a crop as cut that was cut with the content
+    the origin holds (``in_draw_order`` then lists its features as given). ``None`` otherwise."""
+
+    if origin is None:
+        return None
+    stored = record.annotations.get(WINDOW_SOURCE_ANNOTATION)
+    as_given = (
+        not record.annotations.get("gbdraw_region_applied")
+        or not isinstance(stored, WindowSource)
+        or stored.crop_content is origin.content
+    )
+    return origin.content if as_given else None
 
 
 def _pending_records(
@@ -2365,6 +2404,7 @@ def _pending_records(
                 source_record = filter_features_by_type(
                     source_record, gff_types, source_indexes=_feature_source_index_map(source_record.features),
                 )
+            loaded_record = source_record
             fitted = FittedRecord(source_record, ()) if held else fit_as_drawn(
                 source_record, circle_diagram=fit == "circular", is_circular=record_input.display.is_circular,
                 source_kind=source_kind, source_fits=source_fits,
@@ -2410,7 +2450,10 @@ def _pending_records(
                 features_outside_record=fitted.outside,
             )
             planned += 1
-            yield _PlannedRecord(source_record, item, input_windows, record_input.presentation.reverse_complement)
+            yield _PlannedRecord(
+                source_record, item, input_windows, record_input.presentation.reverse_complement,
+                content=_proven_content(source_record, origin) if source_record is loaded_record else None,
+            )
 
 
 def read_source_records(files: Sequence[tuple[RecordInputSource, Sequence[SeqRecord]]]) -> list[SeqRecord]:

@@ -6,14 +6,16 @@ They intentionally do not parse session documents or expose CLI argument names.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path, PureWindowsPath
-from typing import Literal, Mapping, NamedTuple, Sequence, TypeAlias, cast
+from typing import Iterator, Literal, Mapping, NamedTuple, Sequence, TypeAlias, cast
 
 from Bio.SeqRecord import SeqRecord
 
-from gbdraw.core.record_metadata import WINDOW_OF_ANNOTATION
+from gbdraw.core.record_metadata import held_window_of
 from gbdraw.exceptions import ValidationError
 from gbdraw.features.source import SourceFeatureCatalog
 from gbdraw.io.record_select import RecordSelector
@@ -610,19 +612,61 @@ def window_unit_key(record_key: str, window_index: int, window_count: int) -> st
     return record_key if window_count == 1 else f"{record_key}{WINDOW_UNIT_KEY_SEPARATOR}{window_index + 1}"
 
 
+# The drawn record key (``drawn_record_identity``) of each record input one request planning has answered, by the
+# input's id, with the input itself so that id stays its own. Set only for the length of one planning
+# (:func:`drawn_record_keys_held`): an answer never outlives the planning that holds it.
+_HELD_DRAWN_RECORD_KEYS: ContextVar[dict[int, tuple[RecordInput, str | None]] | None] = ContextVar(
+    "gbdraw_held_drawn_record_keys", default=None
+)
+
+
 def drawn_record_identity(record_input: RecordInput) -> str | None:
-    """The key of the record ``record_input`` draws: its own key, or, for a drawn unit that is one of several windows
-    of a record (a projected request), that record's key (``WINDOW_OF_ANNOTATION``, D-01).
+    """The key of the record ``record_input`` draws: its own key, or, for an in-memory record that is still one of
+    several windows of a record, that record's key, as its held origin says (``held_window_of``, D-01). A planned
+    unit (a projected request) and a unit given again unchanged read the same answer; an edited unit is a record of
+    its own. Inside one planning, the answer that planning holds for the input (:func:`drawn_record_keys_held`).
 
     Record translations and a Similarity alignment plan are keyed by it: the windows of a record move as one (D-50).
     """
 
+    held = (_HELD_DRAWN_RECORD_KEYS.get() or {}).get(id(record_input))
+    if held is not None and held[0] is record_input:
+        return held[1]
     source = record_input.source
-    if isinstance(source, InMemoryRecordSource):
-        window_of = (source.record.annotations or {}).get(WINDOW_OF_ANNOTATION)
-        if window_of is not None:
-            return str(window_of)
-    return record_input.record_key
+    window_of = held_window_of(source.record) if isinstance(source, InMemoryRecordSource) else None
+    return window_of if window_of is not None else record_input.record_key
+
+
+@contextmanager
+def drawn_record_keys_held(request: LinearDiagramRequest) -> Iterator[None]:
+    """The block is one planning of ``request``. A request built in it from ``request``'s record inputs reads the
+    keys ``request`` read when it was built, and one built from the inputs the planner projected reads the planner's
+    keys (:func:`hold_planned_record_keys`), so neither reads a record's content again. The planner reads each
+    record's held origin itself, so a record edited after ``request`` was built is planned as edited, and the
+    projected request is checked against the planner's keys."""
+
+    held = dict(_HELD_DRAWN_RECORD_KEYS.get() or {})
+    if request._drawn_record_keys:  # read only for a request with record translations or a plan
+        held.update(
+            (id(record_input), (record_input, key))
+            for record_input, key in zip(request.records, request._drawn_record_keys, strict=True)
+        )
+    token = _HELD_DRAWN_RECORD_KEYS.set(held)
+    try:
+        yield
+    finally:
+        _HELD_DRAWN_RECORD_KEYS.reset(token)
+
+
+def hold_planned_record_keys(records: Sequence[RecordInput], keys: Sequence[str]) -> None:
+    """Hold, for the rest of the planning in progress (:func:`drawn_record_keys_held`), the key the planner gives each
+    record input it projected (``ResolvedRecordProvenance.translation_key``); nothing outside a planning."""
+
+    held = _HELD_DRAWN_RECORD_KEYS.get()
+    if held is not None:
+        held.update((id(record_input), (record_input, key)) for record_input, key in zip(records, keys, strict=True))
+
+
 _OUTPUT_PREFIX_MAX_BYTES = 200
 
 
@@ -1067,6 +1111,10 @@ class LinearDiagramRequest:
         init=False,
         repr=False,
     )
+    # The key each record input draws (``drawn_record_identity``), read when the request was built with record
+    # translations or a Similarity alignment plan; empty otherwise. Only a planning of this request reads it again
+    # (:func:`drawn_record_keys_held`).
+    _drawn_record_keys: tuple[str | None, ...] = field(default=(), init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         _request_file_names(self, "LinearDiagramRequest.file_names")
@@ -1132,9 +1180,9 @@ class LinearDiagramRequest:
         if translations or plan is not None:
             # None keys are rejected just below.
             # The windows of one record share its key (D-50).
-            record_keys = cast(
-                "tuple[str, ...]", tuple(dict.fromkeys(drawn_record_identity(record) for record in records))
-            )
+            drawn_keys = tuple(drawn_record_identity(record) for record in records)
+            object.__setattr__(self, "_drawn_record_keys", drawn_keys)
+            record_keys = cast("tuple[str, ...]", tuple(dict.fromkeys(drawn_keys)))
             if any(record_key is None for record_key in record_keys):
                 raise ValidationError(
                     "Similarity alignment and record translations require stable record keys."
@@ -1160,7 +1208,8 @@ class LinearDiagramRequest:
                     )
                 raise ValidationError(
                     "Linear record translation coverage differs from the displayed "
-                    f"records (missing={missing}, unknown={unknown})."
+                    f"records (missing={missing}, unknown={unknown}).",
+                    diagnostic={"code": "INPUT_INVALID"},
                 )
             if plan is not None:
                 if not translations:

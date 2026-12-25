@@ -283,6 +283,8 @@ from .requests import (
     RecordPresentation,
     RenderOutputRequest,
     drawn_record_identity,
+    drawn_record_keys_held,
+    hold_planned_record_keys,
 )
 
 if TYPE_CHECKING:
@@ -1870,6 +1872,8 @@ def _materialized_record_inputs(
                 display=provenance.display,
             )
         )
+    # The planning in progress reads the planner's key of each, not the records' content (``drawn_record_identity``).
+    hold_planned_record_keys(materialized, [provenance.translation_key for provenance in collection.provenance])
     return tuple(materialized)
 
 
@@ -2430,6 +2434,13 @@ def plan_linear_request(
             "tuple[LinearDiagramRequest, CurrentRequestArtifacts | None]",
             _resolve_similarity_alignment_reference(request, None),
         )
+    with drawn_record_keys_held(request):
+        return _planned_linear_request(request)
+
+
+def _planned_linear_request(request: LinearDiagramRequest) -> LinearRequestPlan:
+    """The plan of ``request``, whose alignment reference is resolved, inside its planning (``drawn_record_keys_held``)."""
+
     loaded = _load_linear_request(request)
     unresolved_request, collection, prepared_inputs = loaded.request, loaded.collection, loaded.prepared_inputs
     inputs, projected_request, resolved_layout = loaded.inputs, loaded.projected_request, loaded.layout
@@ -2587,7 +2598,8 @@ def linear_genome_scales(
     (``gbdraw.web_support.linear_units.plan_genome_scales``), so the CLI and the Web pass one value.
     """
 
-    loaded = _load_linear_request(request)
+    with drawn_record_keys_held(request):
+        loaded = _load_linear_request(request)
     keys = tuple(item.record_identity_key for item in loaded.collection.provenance)
     if program == "losatp":
         return keys, _losatp_database_sizes(loaded), lambda _query, _subject: None

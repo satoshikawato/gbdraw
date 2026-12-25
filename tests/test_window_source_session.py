@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import random
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -33,11 +34,17 @@ from gbdraw.api import (
     resolve_request,
     save_session_document,
 )
-from gbdraw.api.options import CircularDiagramOptions, LinearDiagramOptions, LinearMultiRecordOptions
+from gbdraw.api.options import (
+    CircularDiagramOptions, LinearDiagramOptions, LinearMultiRecordOptions, LinearRecordTranslation,
+)
 from gbdraw.api.requests import GenBankInputSource, RecordCollectionOptions, RecordPresentation, RecordSelector
 from gbdraw.session_container import read_session_container
 from gbdraw.io.regions import RecordWindow
 from gbdraw.core.record_metadata import held_record_origin
+from gbdraw.layout.similarity_alignment import (
+    AlignmentAnchorIdentity, AlignmentDecisionStatus, AlignmentRecordDecision, AlignmentResolutionRationale,
+    SimilarityAlignmentPlan,
+)
 
 _TRACKS = {"canvas.show_gc": True, "canvas.show_skew": True}
 
@@ -1085,6 +1092,221 @@ def test_an_edited_window_unit_given_again_twice_is_no_longer_a_window(tmp_path:
     assert [record.source.record.annotations.get("gbdraw_window_of") for record in replanned.records] == ["w", None]  # type: ignore[union-attr]
     live, replay = _replayed(request, tmp_path)
     assert live.count('data-gbdraw-row-mark="gap"') == replay.count('data-gbdraw-row-mark="gap"') == 0
+
+
+def _anchored_record() -> SeqRecord:
+    """``_record("src", "linear")`` with a CDS inside its first window (5001-15000), which an alignment anchors on."""
+
+    record = _record("src", "linear")
+    record.features.append(SeqFeature(FeatureLocation(6000, 7000, 1), type="CDS", qualifiers={"locus_tag": ["X1"]}))
+    return record
+
+
+def _given_units(tmp_path: Path, generations: int = 1) -> list[SeqRecord]:
+    """The two planned windows of record ``w``, copied: given again unchanged and planned once more per generation."""
+
+    resolved = resolve_request(_two_windows(InMemoryRecordSource(_anchored_record()), tmp_path, "src:40001-52000"))
+    units = [copy.deepcopy(record.source.record) for record in resolved.records]  # type: ignore[union-attr]
+    for _ in range(generations - 1):
+        again = resolve_request(_given_request(units, tmp_path))
+        units = [copy.deepcopy(record.source.record) for record in again.records]  # type: ignore[union-attr]
+    return units
+
+
+def _given_request(units: list[SeqRecord], tmp_path: Path, **fields: object) -> LinearDiagramRequest:
+    return LinearDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(units[0]), record_key="a"),
+                 RecordInput(InMemoryRecordSource(units[1]), record_key="b")),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(tmp_path), **fields,  # type: ignore[arg-type]
+    )
+
+
+def _translations(**x: float) -> LinearMultiRecordOptions:
+    return LinearMultiRecordOptions(record_translations=tuple(LinearRecordTranslation(key, x=value) for key, value in x.items()))
+
+
+def _slot_translations(svg: str) -> list[str]:
+    """The base translation each drawn unit's features slot carries, in drawing order."""
+
+    return [
+        re.search(r'data-record-translation-x="([^"]*)"', tag).group(1)  # type: ignore[union-attr]
+        for tag in re.findall(r'<g [^>]*data-gbdraw-slot-id="features"[^>]*>', svg)
+    ]
+
+
+def _edited_second_unit(tmp_path: Path) -> list[SeqRecord]:
+    units = _given_units(tmp_path)
+    units[1].features.append(SeqFeature(FeatureLocation(100, 400, 1), type="CDS", qualifiers={"product": ["EDIT"]}))
+    return units
+
+
+def test_an_edited_window_unit_given_again_takes_a_translation_of_its_own(tmp_path: Path) -> None:
+    """The edited unit is a record of its own: translations for the record ``w`` its unedited sibling is still a
+    window of, and for the edited unit's own key, are accepted, each drawn on its own unit, and the Session replays
+    the figure (OV-4634)."""
+
+    request = _given_request(_edited_second_unit(tmp_path), tmp_path, layout=_translations(w=60.0, b=120.0))
+    render_request(request)
+    assert [float(x) for x in _slot_translations((tmp_path / "live.svg").read_text())] == [60.0, 120.0]
+
+
+def test_an_edited_window_unit_given_again_with_its_own_translation_replays(tmp_path: Path) -> None:
+    """The Session writes the unedited unit, the one window of ``w`` left, as a record of its own (``a``), and the
+    translation for ``w`` under that key, so the replay draws the live figure (OV-4835)."""
+
+    request = _given_request(_edited_second_unit(tmp_path), tmp_path, layout=_translations(w=60.0, b=120.0))
+    live, replay = _replayed(request, tmp_path)
+    assert replay == live
+
+
+def test_one_window_unit_given_again_alone_replays_with_the_plan_and_translation_of_its_record(tmp_path: Path) -> None:
+    """One unit of ``w`` given again alone, unchanged, is still the window of ``w``: a plan and a translation for
+    ``w`` cover it live, and its Session, which writes it as a record of its own with the translation and plan keys
+    of ``w`` under its key, replays the live figure (OV-4835). One drawn record carries no translation attribute."""
+
+    units = _given_units(tmp_path)
+    request = LinearDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(units[0]), record_key="a"),),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(tmp_path),
+        layout=_translations(w=60.0), similarity_alignment=_plan_for_w(tmp_path),
+    )
+    live, replay = _replayed(request, tmp_path)
+    layout = read_session_container(tmp_path / "saved.gbdraw").document["drawings"][0]["renderRequest"]["layout"]
+    assert _saved_windows(tmp_path) == [("a", 1)]
+    assert layout["recordTranslations"] == [{"recordKey": "a", "x": 60.0, "y": 0.0}]
+    plan = layout["similarityAlignment"]
+    assert plan["reference"]["recordKey"] == "a" == plan["records"][0]["recordKey"] == plan["records"][0]["anchor"]["recordKey"]
+    assert replay == live
+
+
+def test_a_window_unit_edited_after_its_request_was_built_is_planned_as_edited(tmp_path: Path) -> None:
+    """A request keeps no answer about its records past its build: a unit edited between the build and the render
+    is a record of its own when the request is planned, so the translation for ``w`` alone no longer covers it."""
+
+    from gbdraw.exceptions import ValidationError
+
+    units = _given_units(tmp_path)
+    request = _given_request(units, tmp_path, layout=_translations(w=60.0))
+    units[1].features.append(SeqFeature(FeatureLocation(100, 400, 1), type="CDS", qualifiers={"product": ["EDIT"]}))
+    with pytest.raises(ValidationError, match=r"missing=\['b'\], unknown=\[\]") as caught:
+        render_request(request)
+    assert caught.value.diagnostic == {"code": "INPUT_INVALID"}
+
+
+def test_an_edited_window_unit_given_again_needs_its_own_translation_when_built(tmp_path: Path) -> None:
+    """A translation for ``w`` alone leaves the edited unit without one: the request is refused when built, naming
+    its key, as the planned request would refuse it (OV-4634)."""
+
+    from gbdraw.exceptions import ValidationError
+
+    with pytest.raises(ValidationError, match=r"missing=\['b'\], unknown=\[\]") as caught:
+        _given_request(_edited_second_unit(tmp_path), tmp_path, layout=_translations(w=60.0))
+    assert caught.value.diagnostic == {"code": "INPUT_INVALID"}
+
+
+def _plan_for_w(tmp_path: Path) -> SimilarityAlignmentPlan:
+    """A plan that anchors the record ``w`` on its CDS X1, in its first window."""
+
+    from gbdraw.api.request_render import resolve_request_records
+
+    provenance = resolve_request_records(
+        _two_windows(InMemoryRecordSource(_anchored_record()), tmp_path, "src:40001-52000")
+    ).provenance[0]
+    feature = next(entry for entry in provenance.source_feature_catalog if ("locus_tag", ("X1",)) in entry.qualifiers)
+    anchor = AlignmentAnchorIdentity(record_key="w", biological_feature_id=feature.biological_feature_id)
+    return SimilarityAlignmentPlan(group_id="g1", reference=anchor, records=(AlignmentRecordDecision(
+        "w", AlignmentDecisionStatus.REFERENCE, AlignmentResolutionRationale.REFERENCE, anchor
+    ),))
+
+
+@pytest.mark.parametrize("generations", [1, 2], ids=["planned-once", "planned-twice"])
+def test_window_units_given_again_unchanged_take_a_plan_and_translations_for_their_record(
+    generations: int, tmp_path: Path
+) -> None:
+    """Units given again unchanged are still the windows of ``w``: a Similarity alignment plan and translations for
+    ``w`` cover them, and both windows move as one (OV-4634)."""
+
+    units = _given_units(tmp_path, generations)
+    request = _given_request(units, tmp_path, layout=_translations(w=60.0), similarity_alignment=_plan_for_w(tmp_path))
+    render_request(request)
+    live = (tmp_path / "live.svg").read_text()
+    assert len(set(_slot_translations(live))) == 1 and len(_slot_translations(live)) == 2
+
+
+def _unit_planned_apart(record: SeqRecord, index: int, tmp_path: Path) -> SeqRecord:
+    """Window ``index`` of record ``w`` (``record``'s two windows), from a planning of its own, copied."""
+
+    resolved = resolve_request(_two_windows(InMemoryRecordSource(record), tmp_path, "src:40001-52000"))
+    return copy.deepcopy(resolved.records[index].source.record)  # type: ignore[union-attr]
+
+
+def _anchor_on_x1(record_key: str, request: LinearDiagramRequest) -> AlignmentAnchorIdentity:
+    """The anchor on CDS X1 of the first record of ``request``, named ``record_key``."""
+
+    from gbdraw.api.request_render import resolve_request_records
+
+    catalog = resolve_request_records(request).provenance[0].source_feature_catalog
+    feature = next(entry for entry in catalog if ("locus_tag", ("X1",)) in entry.qualifiers)
+    return AlignmentAnchorIdentity(record_key=record_key, biological_feature_id=feature.biological_feature_id)
+
+
+def _without_record_keys(svg: str) -> str:
+    """The figure without its ``data-record-key`` attributes: units given back keep their caller's keys live,
+    which a replay of their record names by the record's key."""
+
+    return re.sub(r' data-record-key="[^"]*"', "", svg)
+
+
+@pytest.mark.parametrize("mode", ["none", "translations", "plan", "aligned"])
+def test_two_windows_of_one_record_planned_apart_are_saved_as_that_record(mode: str, tmp_path: Path) -> None:
+    """OV-4836: the two windows of ``w`` planned in two separate plannings, one unit from each, given back together.
+    Live draws them as the one record ``w`` with two windows; the Session writes them so (by ``w`` and the content
+    of the record they were cut from, not by which planning made them), and the replay draws the live figure, with
+    translations or a plan for ``w`` too. When ``w`` is aligned to another record, both units move by the move of
+    the unit that holds the anchor, live and on replay."""
+
+    units = [_unit_planned_apart(_anchored_record(), index, tmp_path) for index in (0, 1)]
+    if mode == "aligned":
+        reference = _record("ref", "linear", seed=5)
+        reference.features.append(SeqFeature(FeatureLocation(30_000, 31_000, 1), type="CDS", qualifiers={"locus_tag": ["X1"]}))
+        given = LinearDiagramRequest(
+            records=(RecordInput(InMemoryRecordSource(reference), record_key="r"),
+                     *(RecordInput(InMemoryRecordSource(unit), record_key=key) for unit, key in zip(units, "ab"))),
+            options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(tmp_path),
+            layout=_translations(r=0.0, w=60.0),
+        )
+        anchor = _anchor_on_x1("r", given)
+        target = _anchor_on_x1("w", _two_windows(InMemoryRecordSource(_anchored_record()), tmp_path, "src:40001-52000"))
+        plan = SimilarityAlignmentPlan(group_id="g1", reference=anchor, records=(
+            AlignmentRecordDecision("r", AlignmentDecisionStatus.REFERENCE, AlignmentResolutionRationale.REFERENCE, anchor),
+            AlignmentRecordDecision(
+                "w", AlignmentDecisionStatus.ALIGNED, AlignmentResolutionRationale.ONLY_USABLE_CANDIDATE, target
+            ),
+        ))
+        request = replace(given, similarity_alignment=plan)
+    else:
+        fields: dict[str, object] = {"layout": _translations(w=60.0) if mode != "none" else LinearMultiRecordOptions()}
+        if mode == "plan":
+            fields["similarity_alignment"] = _plan_for_w(tmp_path)
+        request = _given_request(units, tmp_path, **fields)
+    live, replay = _replayed(request, tmp_path)
+    assert _saved_windows(tmp_path) == ([("r", 0)] if mode == "aligned" else []) + [("w", 2)]
+    if mode != "none":
+        moves = _slot_translations(live)[-2:]  # the two units of ``w``, drawn last
+        assert len(set(moves)) == 1 and len(moves) == 2
+    assert _without_record_keys(replay) == _without_record_keys(live)
+
+
+def test_windows_of_two_records_planned_under_one_key_are_saved_as_two_records(tmp_path: Path) -> None:
+    """Two different records each planned as ``w``, one window of each given back together: they share the key but
+    not the record they were cut from, so the Session writes each as a record of its own (OV-4836)."""
+
+    units = [
+        _unit_planned_apart(_record("src", "linear"), 0, tmp_path),
+        _unit_planned_apart(_record("src", "linear", seed=7), 1, tmp_path),
+    ]
+    save_session_document(tmp_path / "saved.gbdraw", _given_request(units, tmp_path, layout=LinearMultiRecordOptions()))
+    assert _saved_windows(tmp_path) == [("a", 1), ("b", 1)]
 
 
 def test_a_file_qualified_region_selects_an_in_memory_record_read_from_that_file(tmp_path: Path) -> None:

@@ -127,6 +127,7 @@ from gbdraw.io.comparisons import comparison_table_text, read_comparison_table
 from gbdraw.io.table_text import EXACT_FLOAT_READ_OPTIONS
 from gbdraw.core.record_metadata import (
     location_on_one_turn,
+    RecordContent,
     RecordOrigin,
     held_record_origin,
     _drawn_source_span,
@@ -871,7 +872,7 @@ def _encode_canonical_request(
     )
     # A Circular batch or grid draft draws every record of its files; it holds each record's crop (PD-OI-044 scenario
     # revision 5) and Reverse (PD-OI-2242).
-    records, frames = _encode_records(
+    records, frames, renamed = _encode_records(
         request.records,
         resources=resources,
         per_record=mode == "linear" or grouping == "single",
@@ -887,7 +888,7 @@ def _encode_canonical_request(
             resources=resources,
             file_names=request.file_names or {},
         ),
-        "layout": _encode_layout(request),
+        "layout": _encode_layout(request, renamed),
         "comparisons": _encode_comparisons(
             request.options,
             mode=mode,
@@ -1422,7 +1423,7 @@ def _encode_records(
     *,
     resources: RequestResources,
     per_record: bool,
-) -> tuple[list[dict[str, Any]], tuple[tuple[int, bool], ...]]:
+) -> tuple[list[dict[str, Any]], tuple[tuple[int, bool], ...], dict[str, str]]:
     """Encode records; the in-memory records of one source file share a resource.
 
     The planner projects each displayed record to an in-memory record. When
@@ -1449,7 +1450,11 @@ def _encode_records(
     Also returns each record's persisted comparison frame ``(L, reversed)``
     (PD-OI-073): a record written as its reverse-complemented sequence has the
     displayed search frame, so comparison rows that touch it are written in
-    that frame; a source file with a reverse complement keeps its rows.
+    that frame; a source file with a reverse complement keeps its rows. And,
+    by the key of a record with windows, the key its one unit left is written
+    with when that unit is written as a record of its own (a crop given in
+    memory alone): record translations and a Similarity alignment plan name
+    the unit by the record's key, which the replay no longer draws (OV-4835).
     """
 
     groups: dict[tuple[str, ...], list[int]] = {}
@@ -1563,8 +1568,8 @@ def _encode_records(
     )
     for position, (source, _record) in crops.items():
         held.setdefault(position, (str(source.id),))
-    payloads = [
-        _encode_record(
+    payloads = {
+        position: _encode_record(
             transformed.get(position, record),
             index=position + 1,
             resources=resources,
@@ -1573,7 +1578,14 @@ def _encode_records(
         )
         for position, record in enumerate(records)
         if position not in absorbed
-    ]
+    }
+    renamed = {
+        window_of: str(payloads[position]["recordKey"])
+        for position, origin in origins.items()
+        if (window_of := origin.window_of) is not None
+        and position in payloads
+        and payloads[position]["recordKey"] != window_of
+    }
     frames = tuple(
         (len(record.source.record), True)
         if position not in transformed
@@ -1582,7 +1594,7 @@ def _encode_records(
         else (0, False)
         for position, record in enumerate(records)
     )
-    return payloads, frames
+    return list(payloads.values()), frames, renamed
 
 
 def _record_ids_left_out(
@@ -1632,13 +1644,27 @@ def _encode_crops(
     a Circular grid or batch draft reads each resource as one card of one record, so each crop has its own.
     """
 
-    units: dict[tuple[str, int], list[int]] = {}
+    # The units of one record with windows, by that record's identity: its key and the content of the record they
+    # were cut from, read as an origin with a window reads it, so units of one record planned apart are one record
+    # and two records planned under one key stay two (OV-4836).
+    units: list[tuple[str, list[int]]] = []
+    by_record: dict[str, list[tuple[RecordContent, list[int]]]] = {}
     for position, (source, _record) in crops.items():
         key = window_of.get(position)
-        units.setdefault((key, id(source)) if key is not None else ("", position), []).append(position)
+        if key is None:
+            units.append(("", [position]))
+            continue
+        content = RecordContent(source)
+        same = next((positions for held, positions in by_record.get(key, ()) if held.same_as(content)), None)
+        if same is None:
+            same = [position]
+            by_record.setdefault(key, []).append((content, same))
+            units.append((key, same))
+        else:
+            same.append(position)
     # One resource per record cut from, by the identity of that record.
     payloads: dict[int, dict[str, Any]] = {}
-    for (record_key, _identity), positions in units.items():
+    for record_key, positions in units:
         source, record = crops[positions[0]]
         payload = payloads.get(id(source)) if per_record else None
         if payload is None:
@@ -2024,9 +2050,9 @@ def _decode_region(value: object, *, path: str) -> RegionSpec | None:
     )
 
 
-def _encode_alignment_anchor(anchor: AlignmentAnchorIdentity) -> dict[str, Any]:
+def _encode_alignment_anchor(anchor: AlignmentAnchorIdentity, renamed: Mapping[str, str]) -> dict[str, Any]:
     return {
-        "recordKey": anchor.record_key,
+        "recordKey": renamed.get(anchor.record_key, anchor.record_key),
         "biologicalFeatureId": anchor.biological_feature_id,
         "sourceFeatureIndex": anchor.source_feature_index,
         "stableFeatureSvgId": anchor.stable_feature_svg_id,
@@ -2035,20 +2061,23 @@ def _encode_alignment_anchor(anchor: AlignmentAnchorIdentity) -> dict[str, Any]:
 
 def _encode_similarity_alignment_plan(
     plan: SimilarityAlignmentPlan | None,
+    renamed: Mapping[str, str],
 ) -> dict[str, Any] | None:
+    """The stored plan, each record named by the key its records are written with (``_encode_records``)."""
+
     if plan is None:
         return None
     return {
         "schema": plan.schema,
         "groupId": plan.group_id,
-        "reference": _encode_alignment_anchor(plan.reference),
+        "reference": _encode_alignment_anchor(plan.reference, renamed),
         "records": [
             {
-                "recordKey": decision.record_key,
+                "recordKey": renamed.get(decision.record_key, decision.record_key),
                 "status": decision.status.value,
                 "rationale": decision.rationale.value,
                 "anchor": (
-                    _encode_alignment_anchor(decision.anchor)
+                    _encode_alignment_anchor(decision.anchor, renamed)
                     if decision.anchor is not None
                     else None
                 ),
@@ -2152,7 +2181,10 @@ def encode_record_translations(
     ]
 
 
-def _encode_layout(request: DiagramRequest) -> dict[str, Any]:
+def _encode_layout(request: DiagramRequest, renamed: Mapping[str, str]) -> dict[str, Any]:
+    """The stored layout; ``renamed`` gives the key a Linear record translation or plan names a record by, where its
+    records are written with another (``_encode_records``)."""
+
     if isinstance(request, CircularBatchRequest):
         return {}
     if isinstance(request, LinearDiagramRequest):
@@ -2165,10 +2197,13 @@ def _encode_layout(request: DiagramRequest) -> dict[str, Any]:
                 if request.layout.multi_record_positions is not None
                 else None
             ),
-            "recordTranslations": encode_record_translations(request.layout.record_translations),
+            "recordTranslations": encode_record_translations([
+                replace(translation, record_key=renamed.get(translation.record_key, translation.record_key))
+                for translation in request.layout.record_translations
+            ]),
             # encode_canonical_request rejects an unresolved reference first.
             "similarityAlignment": _encode_similarity_alignment_plan(
-                cast("SimilarityAlignmentPlan | None", request.similarity_alignment)
+                cast("SimilarityAlignmentPlan | None", request.similarity_alignment), renamed
             ),
         }
     if not isinstance(request, CircularDiagramRequest) or request.layout is None:

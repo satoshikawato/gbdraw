@@ -78,6 +78,18 @@ def held_record_origin(record: SeqRecord) -> RecordOrigin | None:
     return None
 
 
+def held_window_of(record: SeqRecord) -> str | None:
+    """The key of the record whose window ``record`` draws, while the planner's origin of it holds; else ``None``
+    (D-01). The held origin is the one owner of this answer for a record given again: an edited window is a record of
+    its own, whatever ``WINDOW_OF_ANNOTATION`` it still carries. Only an origin that names a window is compared with
+    the record, so a record that is no window reads no content."""
+
+    origin = (getattr(record, "annotations", None) or {}).get(RECORD_ORIGIN_ANNOTATION)
+    if isinstance(origin, RecordOrigin) and origin.window_of is not None and origin.content.holds_for(record):
+        return origin.window_of
+    return None
+
+
 def input_record_ids(records: Sequence[SeqRecord]) -> tuple[str, ...]:
     """The ID of every record of the input files of ``records``, drawn or not, in input order and once each: the
     records of each record's source (its held origin), and the record itself (a record without one is its own

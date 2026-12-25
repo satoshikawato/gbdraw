@@ -507,7 +507,8 @@ class SimilarityAlignmentPlan:
             unknown = sorted(actual - expected)
             raise ValidationError(
                 "Similarity alignment plan record coverage differs from the "
-                f"displayed records (missing={missing}, unknown={unknown})."
+                f"displayed records (missing={missing}, unknown={unknown}).",
+                diagnostic={"code": "INPUT_INVALID"},
             )
 
 
