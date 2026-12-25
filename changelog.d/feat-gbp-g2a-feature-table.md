@@ -22,3 +22,7 @@
 - Changed: gbdraw reads GFF3 files with its own reader and no longer needs
   bcbio-gff to run, on the command line or in the Web app; GFF3 files read
   the same features as before.
+- Changed: the Web app's open source notices now list bcbio-gff, whose GFF3
+  parsing rules gbdraw's reader ports, with the Biopython License Agreement
+  text, which the Biopython row now links too; the gbdraw wheel and source
+  archive carry that text as `LICENSE_BCBIO_GFF.txt`.

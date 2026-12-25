@@ -108,6 +108,11 @@ LICENSE_TEXTS = {
             ".dist-info/LICENSE",
         ),
     ),
+    "license-biopython": (
+        "Biopython License Agreement",
+        # The file's first paragraph names what it covers; the anchor shows the agreement only.
+        lambda: _read_text_file(REPO_ROOT / "LICENSE_BCBIO_GFF.txt").split("\n\n", 1)[1],
+    ),
 }
 
 LICENSE_ANCHOR_LABELS = {
@@ -116,6 +121,7 @@ LICENSE_ANCHOR_LABELS = {
     "license-mpl-2.0": "MPL-2.0",
     "license-ofl-1.1": "OFL-1.1",
     "license-bsd-3-clause": "BSD-3-Clause",
+    "license-biopython": "Biopython License",
 }
 
 
@@ -177,6 +183,8 @@ def _license_anchors_for_expression(expression: str) -> tuple[str, ...]:
         anchors.append("license-ofl-1.1")
     if "bsd" in normalized:
         anchors.append("license-bsd-3-clause")
+    if "biopython license" in normalized:
+        anchors.append("license-biopython")
     return tuple(dict.fromkeys(anchors))
 
 
@@ -204,6 +212,18 @@ def _component_notices(project_version: str) -> tuple[ComponentNotice, ...]:
         notice="Copyright (c) 2023 Satoshi Kawato.",
         license_text_anchors=("license-mit",),
     )
+    ported_gff3_rules = ComponentNotice(
+        display_name="bcbio-gff (GFF3 parsing rules ported into gbdraw)",
+        version="0.7.1",
+        license_expression="Biopython License",
+        source_url="https://github.com/chapmanb/bcbb/tree/master/gff",
+        bundled_path="gbdraw/io/gff3_records.py",
+        notice=(
+            "bcbio-gff by Brad Chapman. gbdraw's GFF3 reader, gbdraw/io/gff3_records.py in the gbdraw "
+            "wheel, ports the GFF3 parsing rules of bcbio-gff's BCBio/GFF/GFFParser.py."
+        ),
+        license_text_anchors=("license-biopython",),
+    )
     assets = tuple(
         ComponentNotice(
             display_name=notice.display_name,
@@ -216,7 +236,7 @@ def _component_notices(project_version: str) -> tuple[ComponentNotice, ...]:
         )
         for notice in WEB_ASSET_NOTICES
     )
-    return (project, *assets)
+    return (project, ported_gff3_rules, *assets)
 
 
 def _read_wheel_metadata(wheel_path: Path) -> Message:
@@ -365,15 +385,8 @@ def _render_license_sections(
     for wheel in wheels:
         anchors.update(_license_anchors_for_expression(wheel.license_expression))
 
-    ordered = [
-        "license-mit",
-        "license-apache-2.0",
-        "license-mpl-2.0",
-        "license-ofl-1.1",
-        "license-bsd-3-clause",
-    ]
     rendered = []
-    for anchor in ordered:
+    for anchor in LICENSE_TEXTS:
         if anchor not in anchors:
             continue
         title, text_factory = LICENSE_TEXTS[anchor]

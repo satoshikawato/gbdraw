@@ -14,6 +14,9 @@ of feature types (``canonical_feature_type``), and the join of the rows that
 share a type and an ID into one feature of several parts (multipart
 normalization).
 
+bcbio-gff 0.7.1, whose GFF3 parsing rules this module ports, is distributed
+under the Biopython License Agreement; its text is in ``LICENSE_BCBIO_GFF.txt``.
+
 The read has two layers. ``gff3_nodes`` reads the lines into assembled nodes
 and each record's table, building no ``SeqFeature`` and no qualifier dict for
 an ordinary GFF3 row (it keeps the row's attribute column). ``build_features``
