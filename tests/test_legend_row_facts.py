@@ -578,12 +578,19 @@ def test_track_slot_legend_rows_are_the_rows_the_web_reads_from_the_slots(case):
     """The Web app reads each of these rows' slot and fill from the request's slot entries (OV-484)."""
     palette = case["palette"]
 
-    gc_config = GcContentLegendSource(case["dinucleotide"], _paint(palette["gc_content"], palette["gc_content"]))
+    # The GC content series that go below their baseline paint that part in the negative colour (OV-4541).
+    gc_below = (case.get("gcContentNegativeColor"), frozenset(case.get("gcContentBelow", [])))
+    gc_paint = GcContentLegendSource(case["dinucleotide"], _paint(palette["gc_content"], palette["gc_content"]), *gc_below)
+    gc_config = GcContentLegendSource(case["dinucleotide"], gc_paint.dinucleotide_paint(case["dinucleotide"]), *gc_below)
     skew_config = GcSkewLegendSource(case["dinucleotide"], _paint(palette["skew_high"], palette["skew_low"]))
     # The request's Depth series (diagramOptions.depthTracks); a blank label takes Python's own fallback (OV-1198).
+    # A series that goes below its baseline (`drawsBelow`) paints that part in its `negativeColor` (OV-4541).
     raw_depth = case.get("depthTracks") or []
     depth_tracks = tuple(
-        DepthLegendSource(raw.get("label") or "", index, _paint(raw["color"], raw["color"]))
+        DepthLegendSource(
+            raw.get("label") or "", index,
+            _paint(raw["color"], raw["negativeColor"] if raw.get("drawsBelow") else raw["color"]),
+        )
         for index, raw in enumerate(raw_depth)
     ) or None
     table = LegendTable({key: {"fill": fill} for key, fill in case.get("legend", [])})
