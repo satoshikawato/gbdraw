@@ -570,7 +570,7 @@ def test_duplicate_biological_record_ids_are_isolated_and_reordered_by_key(reord
 def test_resource_catalog_is_built_once_and_reused_across_crop_reverse_display(
     tmp_path, monkeypatch
 ):
-    import gbdraw.api.record_planning as owner
+    import gbdraw.api.prepared as owner
 
     path = tmp_path / "source.gbk"
     SeqIO.write(_record(), path, "genbank")
