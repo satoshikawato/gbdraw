@@ -302,7 +302,9 @@ series in the order of the `--depth_track` options:
   filled area.
 - `--depth_track_baseline 0` draws both from 0. The ratio line is blue above 0
   and takes the `--depth_track_negative_color` below it; the count never falls
-  below 0, so the colour does not show there.
+  below 0, so the colour does not show there. Because the ratio line draws
+  below 0, the Legend shows it as two rows, `(+)` and `(-)`, and the count
+  keeps one row.
 - `--depth_track_unit '' ' bp'` writes no unit after the ratio's numbers and
   ` bp` after the count's, instead of the default `x` of coverage.
 - `--depth_track_min -1 auto` and `--depth_track_max 2 auto` give the ratio a
@@ -317,7 +319,8 @@ figure draws the ratio in its place.
 Open `quantitative_genome_series.svg`. From outside to inside: ticks,
 features, the ratio line with its `[-1–2]` range label, the count area with its
 `[0–316 bp]` range label, GC content, and GC skew. The legend has one row for
-each series in its colour.
+each series in its colour, except the ratio line, which has two: `(+)` in blue
+and `(-)` in red, like GC skew.
 
 ![AP027133.1 with a log2 depth ratio line, a count of bases below 10x, GC content, and GC skew](../images/t-cli-05/quantitative_genome_series.svg)
 
