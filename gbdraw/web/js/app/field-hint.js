@@ -23,7 +23,16 @@
 //   can offer) and a select's arrow take room from its text (Chromium keeps
 //   the clear button's room while the field is empty, OV-4010). That room is
 //   measured once per kind and font; the hidden copy reserves it and the cut
-//   check below subtracts it. `textFit` is the one judge of a cut text: the tooltip uses
+//   check below subtracts it.
+// - The directive collects the fields of a Vue flush before Vue patches them
+//   (`beforeMount`, `beforeUpdate`), and the flush's first `mounted` or
+//   `updated` hook writes the classes and button rooms of all of them in the
+//   page (`writePendingRooms`): it reads every field's font, measures every
+//   room not yet measured with one set of probes, then writes every copy's
+//   classes and room, so no style read follows a write and the page restyles
+//   once for them all. Each field's own hook then writes its copy's text,
+//   measured in the font read before (`writeHintCopy`).
+// - `textFit` is the one judge of a cut text: the tooltip uses
 //   it, and a browser check can import this module from the page to read the
 //   same judgement.
 // - A hint wider than its field, and a select's option wider than the select,
@@ -64,18 +73,35 @@ const buttonRooms = new Map();
 let context = null;
 
 /**
- * The width of a text in a field's or element's font.
- * @param {Element} element
+ * The fonts of a field, as its computed style gives them: `font`, which the
+ * button-room probes take, and the font a canvas measures its texts in.
+ * @typedef {{ font: string, canvasFont: string }} FieldFonts
+ */
+
+/**
+ * @param {CSSStyleDeclaration} style
+ * @returns {FieldFonts}
+ */
+const fontsOf = (style) => ({ font: style.font, canvasFont: `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}` });
+
+/**
+ * The width of a text in a canvas font (`FieldFonts`).
+ * @param {string} canvasFont
  * @param {string} text
  * @returns {number}
  */
-const textWidth = (element, text) => {
+const textWidth = (canvasFont, text) => {
   context ??= document.createElement('canvas').getContext('2d');
   if (!context) return 0;
-  const style = getComputedStyle(element);
-  context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  context.font = canvasFont;
   return context.measureText(text).width;
 };
+
+/**
+ * The probes that measure one button room once they are laid out, and the
+ * room they give then.
+ * @typedef {{ probes: HTMLElement[], room: () => number }} RoomProbes
+ */
 
 /**
  * The width a select's arrow takes from its shown option: the width a select
@@ -85,9 +111,9 @@ const textWidth = (element, text) => {
  * difference is exact; it is 0 for a select whose classes draw no arrow.
  * @param {HTMLSelectElement} field
  * @param {string} font
- * @returns {number}
+ * @returns {RoomProbes}
  */
-const arrowRoom = (field, font) => {
+const arrowProbes = (field, font) => {
   const probes = ['', 'none'].map((appearance) => {
     const probe = document.createElement('select');
     probe.className = field.className;
@@ -97,10 +123,11 @@ const arrowRoom = (field, font) => {
     probe.append(option);
     return probe;
   });
-  document.body.append(...probes);
-  const [shown, bare] = probes.map((probe) => probe.getBoundingClientRect().width);
-  probes.forEach((probe) => probe.remove());
-  return Math.max(0, shown - bare);
+  const room = () => {
+    const [shown, bare] = probes.map((probe) => probe.getBoundingClientRect().width);
+    return Math.max(0, shown - bare);
+  };
+  return { probes, room };
 };
 
 /**
@@ -134,9 +161,9 @@ const LAYOUT_STEPS = 64;
  * @param {HTMLInputElement} field
  * @param {string} font
  * @param {HTMLDataListElement | null} list
- * @returns {number}
+ * @returns {RoomProbes}
  */
-const scrollRoom = (field, font, list) => {
+const scrollProbes = (field, font, list) => {
   const pairs = Array.from({ length: LAYOUT_STEPS }, (_, step) => [{ type: field.type, list }, { type: 'text', list: null }]
     .map(({ type, list: probeList }) => {
       const probe = document.createElement('input');
@@ -149,38 +176,65 @@ const scrollRoom = (field, font, list) => {
       probe.value = '1'.repeat(40);
       return probe;
     }));
-  const probes = pairs.flat();
-  document.body.append(...probes);
-  const gained = pairs.reduce((sum, [kind, text]) => sum + kind.scrollWidth - text.scrollWidth, 0);
-  probes.forEach((probe) => probe.remove());
-  return Math.max(0, gained / LAYOUT_STEPS);
+  const room = () => Math.max(0, pairs.reduce((sum, [kind, text]) => sum + kind.scrollWidth - text.scrollWidth, 0) / LAYOUT_STEPS);
+  return { probes: pairs.flat(), room };
 };
 
 /**
- * The width a field's buttons take from its text: a number field's spin
- * buttons, a search field's clear button, a suggestions arrow (`offeredList`),
- * a select's arrow, 0 for other kinds. For an input it is the scroll width a
- * long value gains in a field of that kind and datalist over a text field of
- * the same width and font without one (0 where the browser takes none). The
- * probes take the field's classes and its computed font, which may come from
- * where the field sits (`font: inherit`). Measured once per kind, datalist
- * arrow, classes and font: the classes decide whether the buttons show (an
- * automatic-value field has no spin buttons, css/tailwind.input.css).
+ * Whether a field has buttons: a number field, a search field, a field that
+ * offers suggestions (its `offeredList`) or a select.
  * @param {HTMLInputElement | HTMLSelectElement} field
- * @returns {number}
+ * @param {HTMLDataListElement | null} list
+ * @returns {boolean}
  */
-const buttonRoom = (field) => {
-  const select = field instanceof HTMLSelectElement;
-  const list = offeredList(field);
-  const kind = list ? `${field.type} list` : field.type;
-  if (!select && !list && kind !== 'number' && kind !== 'search') return 0;
-  const { font } = getComputedStyle(field);
-  const key = `${kind} ${field.className} ${font}`;
-  const known = buttonRooms.get(key);
-  if (known !== undefined) return known;
-  const room = select ? arrowRoom(field, font) : scrollRoom(field, font, list);
-  buttonRooms.set(key, room);
-  return room;
+const hasButtons = (field, list) => field instanceof HTMLSelectElement || list !== null
+  || field.type === 'number' || field.type === 'search';
+
+/**
+ * The button room of a field in a font, by its key in `buttonRooms`, with what
+ * its probes take.
+ * @typedef {{ key: string, field: HTMLInputElement | HTMLSelectElement, font: string, list: HTMLDataListElement | null }} RoomRequest
+ */
+
+/**
+ * The button room a field has in a font (`buttonRooms`'s key: its kind, with
+ * its datalist arrow, its classes and the font), or null for a field without
+ * buttons.
+ * @param {HTMLInputElement | HTMLSelectElement} field
+ * @param {HTMLDataListElement | null} list the field's `offeredList`
+ * @param {string} font
+ * @returns {RoomRequest | null}
+ */
+const roomRequest = (field, list, font) => (hasButtons(field, list)
+  ? { key: `${list ? `${field.type} list` : field.type} ${field.className} ${font}`, field, font, list } : null);
+
+/**
+ * The widths fields' buttons take from their texts (0 for a field without
+ * buttons): a number field's spin buttons, a search field's clear button, a
+ * suggestions arrow (`offeredList`), a select's arrow. For an input it is the
+ * scroll width a long value gains in a field of that kind and datalist over a
+ * text field of the same width and font without one (0 where the browser
+ * takes none). The probes take the field's classes and its computed font,
+ * which may come from where the field sits (`font: inherit`). Measured once
+ * per kind, datalist arrow, classes and font (`roomRequest`): the classes
+ * decide whether the buttons show (an automatic-value field has no spin
+ * buttons, css/tailwind.input.css). The rooms not yet measured are measured
+ * together: their probes are put in the page at once, read, and removed.
+ * @param {ReadonlyArray<RoomRequest | null>} requests
+ * @returns {number[]}
+ */
+const buttonRoomsOf = (requests) => {
+  /** @type {Map<string, RoomRequest>} */
+  const missing = new Map();
+  for (const request of requests) if (request && !buttonRooms.has(request.key)) missing.set(request.key, request);
+  const measured = [...missing.values()].map(({ key, field, font, list }) => ({
+    key, ...(field instanceof HTMLSelectElement ? arrowProbes(field, font) : scrollProbes(field, font, list))
+  }));
+  const probes = measured.flatMap((probe) => probe.probes);
+  if (probes.length) document.body.append(...probes);
+  for (const { key, room } of measured) buttonRooms.set(key, room());
+  probes.forEach((probe) => probe.remove());
+  return requests.map((request) => (request ? /** @type {number} */ (buttonRooms.get(request.key)) : 0));
 };
 
 /**
@@ -196,32 +250,102 @@ const fieldText = (field) => (field instanceof HTMLSelectElement
 /** @typedef {{ value: unknown }} HintWidthBinding */
 
 /**
- * Write the field's text, classes and buttons' room into its hidden copy,
- * where they differ. The text is the field's own (`fieldText`) or the
- * directive's value (a string), whichever is the wider in the field's font, so
- * the field holds both whole.
+ * The fields of the running Vue flush whose copies are not written yet, with
+ * their directive bindings (the binding of a field's latest patch).
+ * @type {Map<HTMLInputElement | HTMLSelectElement, HintWidthBinding>}
+ */
+const pendingCopies = new Map();
+
+/**
+ * What a field's hidden copy is to hold, read before any copy is written: its
+ * classes, the button room it needs (`roomRequest`) and the canvas font of its
+ * texts (null where it needs none: no buttons, no given text).
+ * @typedef {{ copy: HTMLElement, className: string, room: RoomRequest | null, canvasFont: string | null }} HintCopyRead
+ */
+
+/**
+ * @param {HTMLInputElement | HTMLSelectElement} field
+ * @param {HintWidthBinding} binding
+ * @returns {HintCopyRead | null} null for a field that is not beside a copy
+ */
+const readHintCopy = (field, binding) => {
+  const cell = field.parentElement;
+  const copy = cell && cell.classList.contains('hint-width-field') ? cell.querySelector(':scope > [data-hint-width]') : null;
+  if (!(copy instanceof HTMLElement)) return null;
+  const list = offeredList(field);
+  const fonts = typeof binding.value === 'string' && binding.value || hasButtons(field, list) ? fontsOf(getComputedStyle(field)) : null;
+  return { copy, className: field.className, room: fonts && roomRequest(field, list, fonts.font), canvasFont: fonts && fonts.canvasFont };
+};
+
+/**
+ * The fields whose copies have their classes and room but not yet their text,
+ * which each field's own hook writes (null for a field not beside a copy).
+ * @type {Map<HTMLInputElement | HTMLSelectElement, HintCopyRead | null>}
+ */
+const pendingTexts = new Map();
+
+/**
+ * Write the classes and button rooms of the copies of the flush's fields that
+ * are in the page (`pendingCopies`): read them all (`readHintCopy`), measure
+ * the rooms they need (`buttonRoomsOf`), then write each copy's room and
+ * classes where they differ. A field that is not in the page waits for its own
+ * hook, which drops it.
+ * @param {HTMLInputElement | HTMLSelectElement} field the field of the hook that calls it
+ */
+const writePendingRooms = (field) => {
+  const fields = [...pendingCopies].filter(([pending]) => pending.isConnected);
+  pendingCopies.delete(field);
+  for (const [pending] of fields) pendingCopies.delete(pending);
+  const reads = fields.map(([pending, binding]) => readHintCopy(pending, binding));
+  const rooms = buttonRoomsOf(reads.map((read) => read && read.room));
+  reads.forEach((read, index) => {
+    pendingTexts.set(fields[index][0], read);
+    if (!read) return;
+    const { copy, className } = read;
+    const room = `${rooms[index]}px`;
+    if (copy.style.getPropertyValue(HINT_BUTTON_ROOM_PROPERTY) !== room) copy.style.setProperty(HINT_BUTTON_ROOM_PROPERTY, room);
+    if (copy.className !== className) copy.className = className;
+  });
+};
+
+/**
+ * A field's `mounted` or `updated` hook: the first of a flush writes the
+ * classes and rooms of every pending field (`writePendingRooms`); each writes
+ * its own field's text. The text is the field's own (`fieldText`), read here,
+ * after the hooks Vue runs before this one on the field (a `v-model` chooses a
+ * select's option in its own), or the directive's value (a string), whichever
+ * is the wider in the field's font, so the field holds both whole. It needs no
+ * style read: the font was read with the room.
  * @param {HTMLInputElement | HTMLSelectElement} field
  * @param {HintWidthBinding} binding
  */
 const writeHintCopy = (field, binding) => {
-  const cell = field.parentElement;
-  const copy = cell && cell.classList.contains('hint-width-field') ? cell.querySelector(':scope > [data-hint-width]') : null;
-  if (!(copy instanceof HTMLElement)) throw new Error('v-hint-width needs its field in a .hint-width-field beside a [data-hint-width] copy.');
-  const room = `${buttonRoom(field)}px`;
-  if (copy.style.getPropertyValue(HINT_BUTTON_ROOM_PROPERTY) !== room) copy.style.setProperty(HINT_BUTTON_ROOM_PROPERTY, room);
-  if (copy.className !== field.className) copy.className = field.className;
+  if (pendingCopies.has(field)) writePendingRooms(field);
+  if (!pendingTexts.has(field)) return;
+  const read = pendingTexts.get(field);
+  pendingTexts.delete(field);
+  if (!read) throw new Error('v-hint-width needs its field in a .hint-width-field beside a [data-hint-width] copy.');
   const own = fieldText(field);
   const given = typeof binding.value === 'string' ? binding.value : '';
-  const text = given && textWidth(field, given) > textWidth(field, own) ? given : own;
-  if (copy.textContent !== text) copy.textContent = text;
+  // A given text had its font read with the room (`readHintCopy`).
+  const text = given && read.canvasFont !== null && textWidth(read.canvasFont, given) > textWidth(read.canvasFont, own) ? given : own;
+  if (read.copy.textContent !== text) read.copy.textContent = text;
 };
 
+/**
+ * @param {HTMLInputElement | HTMLSelectElement} field
+ * @param {HintWidthBinding} binding
+ */
+const collectCopy = (field, binding) => { pendingCopies.set(field, binding); };
+
 // `v-hint-width` on the input or select of a `.hint-width-field`; its value,
-// when given, is a second text the field holds whole beside its own.
+// when given, is a second text the field holds whole beside its own. Vue calls
+// every `beforeMount` and `beforeUpdate` of a flush while it patches, and the
+// `mounted` and `updated` hooks after it has patched them all.
 export const hintWidth = {
-  /** @param {HTMLInputElement | HTMLSelectElement} field @param {HintWidthBinding} binding */
+  beforeMount: collectCopy,
+  beforeUpdate: collectCopy,
   mounted: writeHintCopy,
-  /** @param {HTMLInputElement | HTMLSelectElement} field @param {HintWidthBinding} binding */
   updated: writeHintCopy
 };
 
@@ -241,11 +365,11 @@ export const hintWidth = {
 const shownText = (element) => {
   if (element instanceof HTMLInputElement) {
     return element.placeholder && element.matches(':placeholder-shown')
-      ? { text: element.placeholder, width: textWidth(element, element.placeholder) } : null;
+      ? { text: element.placeholder, width: textWidth(fontsOf(getComputedStyle(element)).canvasFont, element.placeholder) } : null;
   }
   if (element instanceof HTMLSelectElement) {
     const text = fieldText(element);
-    return text ? { text, width: textWidth(element, text) } : null;
+    return text ? { text, width: textWidth(fontsOf(getComputedStyle(element)).canvasFont, text) } : null;
   }
   const text = (element.textContent ?? '').replace(/\s+/g, ' ').trim();
   if (!text) return null;
@@ -257,7 +381,7 @@ const shownText = (element) => {
 /**
  * The fit of the text an element shows (`shownText`), or null while it shows
  * none or is not rendered. The room is the element's border box less its
- * borders, its padding and a field's buttons (`buttonRoom`). It starts from the
+ * borders, its padding and a field's buttons (`buttonRoomsOf`). It starts from the
  * unrounded border box (`getBoundingClientRect`), not from `clientWidth`, which
  * is rounded to whole pixels and which browsers count differently for a field:
  * with its padding (Chromium 156) or without it (Chromium 159).
@@ -269,7 +393,8 @@ export const textFit = (element) => {
   const shown = shownText(element);
   if (!shown) return null;
   const style = getComputedStyle(element);
-  const buttons = element instanceof HTMLInputElement || element instanceof HTMLSelectElement ? buttonRoom(element) : 0;
+  const [buttons] = buttonRoomsOf([element instanceof HTMLInputElement || element instanceof HTMLSelectElement
+    ? roomRequest(element, offeredList(element), style.font) : null]);
   const room = element.getBoundingClientRect().width
     - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
     - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)

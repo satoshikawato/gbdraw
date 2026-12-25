@@ -15,6 +15,18 @@ const CHARACTER_WIDTH = 5;
 // automatic-value field (.auto-value-input, css/tailwind.input.css) shows no spin
 // buttons.
 const BUTTONS = { number: 15, search: 12 };
+// The page's font size (px): the computed style of every field gives it. A search
+// field's clear button grows with it (12 px at 10 px, 1 px more for each px more), as
+// in Chromium; spin buttons do not.
+let pageFontSize = 10;
+/** @param {string} font a probe's `font` @returns {number} */
+const clearButton = (font) => BUTTONS.search + (parseFloat(font.split(' ').find((part) => part.endsWith('px')) ?? '10') - 10);
+// While a test records them (an array), the computed-style reads ('read'), the probes put
+// in the page ('append') and taken out ('remove') and the writes to hint copies ('write'), in order.
+/** @type {string[] | null} */
+let trace = null;
+/** @param {string} event */
+const record = (event) => { if (trace) trace.push(event); };
 const NO_SPIN_CLASS = 'auto-value-input';
 // A field whose `list` names a datalist with an option the browser can offer
 // (enabled, with a value) shows a suggestions arrow, which scrolls a 40-digit
@@ -50,7 +62,9 @@ class FakeInput {
   get scrollWidth() {
     const offers = this.list?.options.some((option) => !option.disabled && option.value !== '');
     return Math.floor(160 + (parseFloat(this.style.textIndent ?? '') || 0)
-      + (this.className.split(' ').includes(NO_SPIN_CLASS) ? 0 : (BUTTONS[this.type] ?? 0)) + (offers ? SUGGESTIONS_ARROW : 0));
+      + (this.className.split(' ').includes(NO_SPIN_CLASS) ? 0
+        : (this.type === 'search' ? clearButton(this.style.font ?? '') : (BUTTONS[this.type] ?? 0)))
+      + (offers ? SUGGESTIONS_ARROW : 0));
   }
   // The datalist the `list` attribute names, as the DOM's `list` property gives it.
   get list() { return datalists.get(this.getAttribute('list') ?? '') ?? null; }
@@ -58,7 +72,7 @@ class FakeInput {
   getAttribute(name) { return this.attributes.get(name) ?? null; }
   setAttribute(name, value) { this.attributes.set(name, value); }
   removeAttribute(name) { this.attributes.delete(name); }
-  remove() {}
+  remove() { record('remove'); }
   // A field with a hint: it matches `:placeholder-shown` and a selector list naming `input[placeholder]`.
   matches(selector) { return selector === ':placeholder-shown' || selector.split(',').map((part) => part.trim()).includes('input[placeholder]'); }
   closest() { return this; }
@@ -105,9 +119,11 @@ class FakeSelect {
     /** @type {{ textContent: string }[]} */
     this.selectedOptions = [];
   }
+  // A probe or a select of the page: both are in the document.
+  get isConnected() { return true; }
   /** @param {{ textContent: string }} option */
   append(option) { this.selectedOptions = [option]; }
-  remove() {}
+  remove() { record('remove'); }
   // As a probe (width auto), it takes its option's width; borders 1 px each, padding 4 px each.
   getBoundingClientRect() {
     return { width: Math.ceil(this.selectedOptions[0].textContent.length * CHARACTER_WIDTH + 0.4) + 10 + (this.style.appearance === 'none' ? 0 : ARROW) };
@@ -133,7 +149,6 @@ class FakeSelectField extends FakeSelect {
   // `focusVisible`: it holds the focus from the keyboard (`:focus-visible`).
   matches(selector) { return selector === ':focus-visible' ? this.focusVisible === true : selector.split(',').map((part) => part.trim()).includes('select'); }
   closest(selector) { return this.matches(selector) ? this : null; }
-  get isConnected() { return true; }
   getClientRects() { return [{}]; }
 }
 
@@ -153,11 +168,14 @@ globalThis.HTMLInputElement = FakeInput;
 globalThis.HTMLSelectElement = FakeSelect;
 // The hidden hint copies below are plain objects.
 globalThis.HTMLElement = Object;
-globalThis.getComputedStyle = (element) => ({
-  position: element?.position ?? 'static',
-  font: '500 10px sans-serif', fontStyle: 'normal', fontWeight: '500', fontSize: '10px', fontFamily: 'sans-serif',
-  borderLeftWidth: '1px', borderRightWidth: '1px', paddingLeft: '4px', paddingRight: '4px',
-});
+globalThis.getComputedStyle = (element) => {
+  record('read');
+  return {
+    position: element?.position ?? 'static',
+    font: `500 ${pageFontSize}px sans-serif`, fontStyle: 'normal', fontWeight: '500', fontSize: `${pageFontSize}px`, fontFamily: 'sans-serif',
+    borderLeftWidth: '1px', borderRightWidth: '1px', paddingLeft: '4px', paddingRight: '4px',
+  };
+};
 /** The tooltip elements shown so far (`document.body.append` also receives the button-room probes). */
 const appended = [];
 globalThis.window = { innerWidth: 1000 };
@@ -168,7 +186,12 @@ globalThis.document = {
     selectNodeContents(node) { this.node = node; },
     getBoundingClientRect() { return { width: this.node.textContent.length * CHARACTER_WIDTH }; }
   }),
-  body: { append: (element) => { if (!(element instanceof FakeInput)) appended.push(element); } },
+  body: {
+    append: (element, ...rest) => {
+      if ([element, ...rest].some((node) => node instanceof FakeInput || node instanceof FakeSelect)) record('append');
+      if (!(element instanceof FakeInput)) appended.push(element);
+    }
+  },
   createElement: (tag) => {
     if (tag === 'canvas') {
       return { getContext: () => ({ font: '', measureText: (text) => ({ width: text.length * CHARACTER_WIDTH }) }) };
@@ -235,7 +258,11 @@ const hintCopyOf = (field, className = 'gfs-input gfs-query', value = undefined)
   };
   field.parentElement = { classList: { contains: (name) => name === 'hint-width-field' }, querySelector: () => copy };
   field.className = className;
-  hintWidth.mounted(field, { value });
+  // As Vue mounts a field: `beforeMount` while it patches, `mounted` after, with one binding
+  // (`?.`: the tests also run on a base whose directive has no `beforeMount`).
+  const binding = { value };
+  hintWidth.beforeMount?.(field, binding);
+  hintWidth.mounted(field, binding);
   return { className: copy.className, hint: copy.textContent, buttonRoom: properties.get('--hint-button-room') };
 };
 
@@ -308,6 +335,205 @@ test("a field's hidden copy takes the wider of its own hint and the text the dir
   assert.equal(hintCopyOf(field(), 'form-input', '45 px (auto; varies by record)').hint, '45 px (auto; varies by record)');
   assert.equal(hintCopyOf(field(), 'form-input', '0 px').hint, 'Standard');
   assert.equal(hintCopyOf(field(), 'form-input', '').hint, 'Standard');
+});
+
+// Vue calls `beforeMount` (`beforeUpdate`) of every field of a flush while it patches them, then
+// their `mounted` (`updated`) hooks after it has patched them all; a `v-model` on a select
+// chooses the select's option in its own `mounted` (`updated`), just before the field's
+// `v-hint-width` hook, as it comes first on the element.
+
+/**
+ * A field's cell with the hidden copy `v-hint-width` writes; its writes are recorded ('write').
+ * @param {FakeInput | FakeSelect} field
+ * @param {string} className
+ */
+const pageCopy = (field, className) => {
+  /** @type {Map<string, string>} */
+  const properties = new Map();
+  let copyClass = '';
+  let copyText = '';
+  const copy = {
+    dataset: {},
+    get className() { return copyClass; },
+    set className(value) { record('write'); copyClass = value; },
+    get textContent() { return copyText; },
+    set textContent(value) { record('write'); copyText = value; },
+    style: {
+      getPropertyValue: (name) => properties.get(name) ?? '',
+      setProperty: (name, value) => { record('write'); properties.set(name, value); }
+    },
+  };
+  field.parentElement = { classList: { contains: (name) => name === 'hint-width-field' }, querySelector: () => copy };
+  field.className = className;
+  return () => ({ className: copy.className, hint: copy.textContent, buttonRoom: properties.get('--hint-button-room') });
+};
+
+/**
+ * The copy a field's hook writes on the base (one field at a time), from the stub: the
+ * field's classes, the wider of its own text and the given text, and its buttons' room.
+ * @param {FakeInput | FakeSelect} field
+ * @param {unknown} given
+ */
+const expectedCopy = (field, given) => {
+  const select = field instanceof FakeSelect;
+  const own = select ? (field.selectedOptions[0]?.textContent ?? '').trim() : field.placeholder;
+  const text = typeof given === 'string' && given.length > own.length ? given : own;
+  const offers = !select && (field.list?.options.some((option) => !option.disabled && option.value !== '') ?? false);
+  const spin = field.className.split(' ').includes(NO_SPIN_CLASS) ? 0
+    : ({ number: BUTTONS.number, search: clearButton(`500 ${pageFontSize}px sans-serif`) })[field.type] ?? 0;
+  const room = select ? ARROW : spin + (offers ? SUGGESTIONS_ARROW : 0);
+  return { className: field.className, hint: text, buttonRoom: `${room}px` };
+};
+
+/**
+ * @typedef {{ field: FakeInput | FakeSelect, given?: unknown, model?: string }} FlushEntry
+ * `model`: the option text a `v-model` on the select chooses in its own after-hook.
+ */
+
+/**
+ * One Vue flush that mounts or updates the fields: every before-hook with a fresh binding,
+ * then every after-hook with the same binding.
+ * @param {FlushEntry[]} entries
+ * @param {'mount' | 'update'} kind
+ */
+const flush = (entries, kind) => {
+  const bindings = entries.map(({ given }) => ({ value: given }));
+  entries.forEach(({ field }, index) => hintWidth[kind === 'mount' ? 'beforeMount' : 'beforeUpdate']?.(field, bindings[index]));
+  entries.forEach(({ field, model }, index) => {
+    if (model !== undefined && field instanceof FakeSelect) field.selectedOptions = [{ textContent: model }];
+    hintWidth[kind === 'mount' ? 'mounted' : 'updated'](field, bindings[index]);
+  });
+};
+
+/** The events of a run of `action`. @param {() => void} action @returns {string[]} */
+const traced = (action) => {
+  trace = [];
+  try { action(); return trace; } finally { trace = null; }
+};
+
+/** The index of the first write or probe removal, and whether a style read follows it. @param {string[]} events */
+const readAfterWrite = (events) => {
+  const first = events.findIndex((event) => event === 'write' || event === 'remove');
+  return first >= 0 && events.slice(first).includes('read');
+};
+
+const inputField = (type) => new FakeInput({ type, offsetWidth: 64, paddingInClientWidth: false });
+
+test('a mount flush reads every field before it writes any copy and puts probes in the page once', () => {
+  const offering = datalist('ff-mount-offers', [{ value: 'gene' }]);
+  const suggesting = inputField('text');
+  suggesting.setAttribute('list', offering);
+  const select = new FakeSelect();
+  select.selectedOptions = [{ textContent: 'Auto (default)' }];
+  const entries = [
+    { field: inputField('number') }, { field: inputField('search') }, { field: suggesting },
+    { field: select }, { field: inputField('text'), given: '45 px (auto; varies by record)' },
+  ];
+  const copies = entries.map(({ field }, index) => pageCopy(field, `ff-mount-${index} form-input`));
+  const events = traced(() => flush(entries, 'mount'));
+  assert.equal(readAfterWrite(events), false, events.join(' '));
+  assert.equal(events.filter((event) => event === 'append').length, 1, events.join(' '));
+  entries.forEach(({ field, given }, index) => assert.deepEqual(copies[index](), expectedCopy(field, given), String(index)));
+});
+
+test('an update flush in which two fields change reads both before it writes either copy', () => {
+  const text = inputField('text');
+  const number = inputField('number');
+  const entries = [{ field: text, given: '5 px' }, { field: number }];
+  const copies = entries.map(({ field }, index) => pageCopy(field, `ff-update-${index} form-input`));
+  flush(entries, 'mount');
+  entries[0].given = '45 px (auto; varies by record)';
+  number.placeholder = 'Standard width';
+  const events = traced(() => flush(entries, 'update'));
+  assert.equal(readAfterWrite(events), false, events.join(' '));
+  entries.forEach(({ field, given }, index) => assert.deepEqual(copies[index](), expectedCopy(field, given), String(index)));
+});
+
+test("a select's copy takes the option its v-model chooses after the flush's first hook", () => {
+  // The number field's hook comes first; the select's v-model chooses its option in the
+  // select's own `mounted`, after that hook, as Vue orders them.
+  const select = new FakeSelect();
+  select.selectedOptions = [{ textContent: 'Auto' }];
+  const entries = [{ field: inputField('number') }, { field: select, model: 'Automatic (per label)' }];
+  const copies = entries.map(({ field }, index) => pageCopy(field, `ff-model-${index} form-input`));
+  flush(entries, 'mount');
+  entries.forEach(({ field, given }, index) => assert.deepEqual(copies[index](), expectedCopy(field, given), `mount ${index}`));
+  entries[1].model = 'Auto';
+  flush(entries, 'update');
+  entries.forEach(({ field, given }, index) => assert.deepEqual(copies[index](), expectedCopy(field, given), `update ${index}`));
+});
+
+test("every copy of a flush ends as the base's per-field write gives it, whatever changed", () => {
+  const list = datalist('ff-outcome-list', []);
+  const suggesting = inputField('text');
+  suggesting.setAttribute('list', list);
+  const typed = inputField('text');
+  const classed = inputField('number');
+  const search = inputField('search');
+  const select = new FakeSelect();
+  select.selectedOptions = [{ textContent: 'Auto' }];
+  /** @type {FlushEntry[]} */
+  const entries = [
+    { field: classed }, { field: typed }, { field: suggesting }, { field: search }, { field: select },
+    { field: inputField('text'), given: '5 px' },
+  ];
+  const copies = entries.map(({ field }, index) => pageCopy(field, `ff-outcome-${index} form-input`));
+  const check = (step) => entries.forEach(({ field, given }, index) => assert.deepEqual(copies[index](), expectedCopy(field, given), `${step} ${index}`));
+  flush(entries, 'mount');
+  check('mount');
+  const changes = [
+    ['class', () => { classed.className = `ff-outcome-0 form-input ${NO_SPIN_CLASS}`; }],
+    ['type', () => { typed.type = 'number'; }],
+    ['own text', () => { search.placeholder = 'Find a feature by its name'; }],
+    ['given text', () => { entries[5].given = '45 px (auto; varies by record)'; }],
+    ['datalist gains', () => { datalists.get(list).options.push({ value: 'gene', disabled: false }); }],
+    ['datalist loses', () => { datalists.get(list).options.length = 0; }],
+    ['font alone', () => { pageFontSize = 12; }],
+  ];
+  try {
+    for (const [step, change] of changes) {
+      change();
+      flush(entries, 'update');
+      check(step);
+    }
+  } finally {
+    pageFontSize = 10;
+  }
+});
+
+test('a field taken out of the page before its hooks is skipped and not held', () => {
+  const gone = inputField('number');
+  const stays = inputField('search');
+  const goneCopy = pageCopy(gone, 'ff-gone-0 form-input');
+  const staysCopy = pageCopy(stays, 'ff-gone-1 form-input');
+  hintWidth.beforeMount?.(stays, { value: undefined });
+  hintWidth.beforeMount?.(gone, { value: undefined });
+  Object.defineProperty(gone, 'isConnected', { configurable: true, get: () => false });
+  hintWidth.mounted(stays, { value: undefined });
+  assert.deepEqual(staysCopy(), expectedCopy(stays, undefined));
+  assert.equal(goneCopy().hint, '');
+  hintWidth.mounted(gone, { value: undefined });
+  // Back in the page, it is not written by another field's flush: nothing holds it.
+  delete gone.isConnected;
+  const other = inputField('number');
+  const otherCopy = pageCopy(other, 'ff-gone-2 form-input');
+  flush([{ field: other }], 'mount');
+  assert.deepEqual(otherCopy(), expectedCopy(other, undefined));
+  assert.deepEqual(goneCopy(), { className: '', hint: '', buttonRoom: undefined });
+});
+
+test('a field whose hook runs alone is written, and a later flush reads its font again', () => {
+  const search = inputField('search');
+  const copy = pageCopy(search, 'ff-alone form-input');
+  flush([{ field: search }], 'mount');
+  assert.equal(copy().buttonRoom, '12px');
+  pageFontSize = 12;
+  try {
+    flush([{ field: search }], 'update');
+    assert.equal(copy().buttonRoom, '14px');
+  } finally {
+    pageFontSize = 10;
+  }
 });
 
 /** The text of the tooltip a hovering pointer on the field shows, or null; the pointer then leaves. */
