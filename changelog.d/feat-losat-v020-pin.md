@@ -21,6 +21,8 @@
   wrong pair of sequences. A table on the last sequence has no next sequence and is not drawn, as in the Web app.
 - Fixed: such a Linear Session saved with "Run LOSAT" selected and an uploaded comparison table left on a sequence now
   replays as the Web app draws it: the search runs and the leftover table is not drawn.
+- Fixed: a Linear Session with LOSATP selected and a single sequence now replays from the command line as the Web app
+  draws it, the sequence with no comparison, instead of stopping with an error.
 - Changed: the precomputed TLOSATX tables of the metazoan mitochondrial examples (zebrafish, fruit fly and nematode
   against human mtDNA) are now what LOSAT v0.2.0 writes, and the figures drawn from them in the Circular
   comparison-ring tutorial and the conservation-ring guides show slightly different rings: the filters still keep
