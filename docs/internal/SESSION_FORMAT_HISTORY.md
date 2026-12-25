@@ -627,6 +627,11 @@ Generate and Save write them again on each record of that card
 (`buildRecords` in `session-request.js`), so its next figure reads the same
 input as the command and a replay. A file the user adds or a file that
 replaces the stored one has none, and its records are read as its whole file.
+The records `gbdraw.read_genbank`, `read_gff` and `read_fasta` return keep the
+IDs of their file's records as an in-memory origin (`read_source_records` in
+`gbdraw/api/record_planning.py`, OV-4327): a Session stores each such record as
+read, not its file, and writes the key on it when its file holds other records,
+so its replay draws what the Python figure drew. The format is unchanged.
 Fixture:
 `tests/fixtures/sessions/three-records-last-two.v51-cli.gbdraw`.
 

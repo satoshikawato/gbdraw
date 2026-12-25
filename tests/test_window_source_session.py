@@ -1060,6 +1060,33 @@ def test_an_edited_window_unit_is_no_longer_a_window(tmp_path: Path) -> None:
     assert live.count('data-gbdraw-row-mark="gap"') == replay.count('data-gbdraw-row-mark="gap"') == 0
 
 
+def test_an_edited_window_unit_given_again_twice_is_no_longer_a_window(tmp_path: Path) -> None:
+    """OV-4327 review r4: two planned windows of a record with no file, given again unchanged and planned a second
+    time, then one of them edited and given again. The second plan's origin still says which record they are windows
+    of, so its content covers the features: the edited unit is drawn and saved as a record of its own, and live and
+    replay agree that no gap mark joins them."""
+
+    resolved = resolve_request(_two_windows(InMemoryRecordSource(_record("src", "linear")), tmp_path, "src:40001-52000"))
+    units = [copy.deepcopy(record.source.record) for record in resolved.records]  # type: ignore[union-attr]
+
+    def given(first: SeqRecord, second: SeqRecord) -> LinearDiagramRequest:
+        return LinearDiagramRequest(
+            records=(RecordInput(InMemoryRecordSource(first), record_key="a"),
+                     RecordInput(InMemoryRecordSource(second), record_key="b")),
+            options=LinearDiagramOptions(), layout=LinearMultiRecordOptions(), output=_output(tmp_path),
+        )
+
+    again = resolve_request(given(*units))
+    assert [record.source.record.annotations.get("gbdraw_window_of") for record in again.records] == ["w", "w"]  # type: ignore[union-attr]
+    first, second = (copy.deepcopy(record.source.record) for record in again.records)  # type: ignore[union-attr]
+    second.features.append(SeqFeature(FeatureLocation(100, 400, 1), type="CDS", qualifiers={"product": ["EDIT"]}))
+    request = given(first, second)
+    replanned = resolve_request(request)
+    assert [record.source.record.annotations.get("gbdraw_window_of") for record in replanned.records] == ["w", None]  # type: ignore[union-attr]
+    live, replay = _replayed(request, tmp_path)
+    assert live.count('data-gbdraw-row-mark="gap"') == replay.count('data-gbdraw-row-mark="gap"') == 0
+
+
 def test_a_file_qualified_region_selects_an_in_memory_record_read_from_that_file(tmp_path: Path) -> None:
     """A record read with ``read_genbank`` keeps the file stamps the loader wrote, so a region named by its file
     still selects it when the record is given in memory (as on dev)."""
