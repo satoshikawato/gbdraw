@@ -152,7 +152,7 @@ test('the diagram Worker restores the served Pyodide snapshot and boots cold whe
 
 // The snapshot this browser keeps: with no snapshot served, the first
 // Worker on an address boots cold and keeps the snapshot it made in Cache
-// Storage after its init reply; after a reload the page's Worker restores it,
+// Storage once its first request has returned; after a reload the page's Worker restores it,
 // and both draw the same figure. config.js is served as the app ships it
 // (PYODIDE_SNAPSHOT_URL null), also where the test server serves a snapshot.
 const KEPT_SNAPSHOT_CACHE = 'gbdraw-pyodide-snapshot';
@@ -171,7 +171,7 @@ test('the diagram Worker keeps the snapshot its cold boot made and restores it a
     const first = await loadSessionAndGenerate(page);
     expect(first.boots).toEqual(['cold']);
     expect(first.svg).toContain('<svg');
-    // The Worker writes the snapshot after its init reply, while the page goes on.
+    // The Worker writes the snapshot after the first request's reply, while the page goes on.
     await expect.poll(() => page.evaluate(async (name) => (
       (await caches.has(name)) ? (await (await caches.open(name)).keys()).length : 0
     ), KEPT_SNAPSHOT_CACHE), { timeout: 120_000 }).toBe(1);

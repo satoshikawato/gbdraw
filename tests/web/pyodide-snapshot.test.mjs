@@ -193,7 +193,8 @@ test('a kept snapshot restores on the next boot, through the same checks', async
     const first = (await openKept()).value;
     assert.equal(first.restore, null);
     assert.equal(first.keepKey, await keyFor());
-    assert.equal(await keepPyodideSnapshot(await partsFor()), 'kept');
+    await keepPyodideSnapshot(await partsFor());
+    assert.equal(storage.entries().length, 1);
     const second = (await openKept()).value;
     assert.equal(second.keepKey, null);
     assert.deepEqual([...second.restore.memory], [...(await partsFor()).memory]);
@@ -212,8 +213,8 @@ test('keeping the snapshot of a new version leaves one entry', async () => {
   const parts = await partsFor();
   const oneEntry = 16 + parts.memory.length + parts.files.length + JSON.stringify(parts.state).length;
   await withCacheStorage(storage, async () => {
-    assert.equal(await keepPyodideSnapshot(await partsFor({ key: 'old' })), 'kept');
-    assert.equal(await keepPyodideSnapshot(parts), 'kept');
+    await keepPyodideSnapshot(await partsFor({ key: 'old' }));
+    await keepPyodideSnapshot(parts);
     const kept = storage.entries();
     assert.equal(kept.length, 1);
     const [[name, url]] = kept;
@@ -260,22 +261,57 @@ test('a truncated, corrupt or other-format kept snapshot is deleted and the boot
   });
 });
 
+// Keeps `parts` with each Cache Storage call, storage estimate and Blob the
+// write makes recorded in order.
+const keepRecorded = async (parts, estimate) => {
+  const events = [];
+  const storage = fakeCacheStorage({ put: async () => { events.push('put'); } });
+  const recorded = {
+    ...storage,
+    delete: async (name) => { events.push('delete'); return storage.delete(name); },
+    open: async (name) => { events.push('open'); return storage.open(name); }
+  };
+  const OriginalBlob = globalThis.Blob;
+  globalThis.Blob = class extends OriginalBlob {
+    constructor(...args) { events.push('Blob'); super(...args); }
+  };
+  try {
+    await withCacheStorage(recorded, () => keepPyodideSnapshot(parts), () => { events.push('estimate'); return estimate(); });
+  } finally {
+    globalThis.Blob = OriginalBlob;
+  }
+  return { events, entries: storage.entries() };
+};
+
+// The room check reads the byte lengths, so a device without room builds no
+// body; the body is built before the write opens the cache, so the write's
+// frames hold only it, not the capture's parts.
+test('the kept write builds its body only after the room check and before it opens the cache', async () => {
+  const parts = await partsFor();
+  const roomy = await keepRecorded(parts, () => ({ quota: 2 ** 40, usage: 0 }));
+  assert.deepEqual(roomy.events, ['delete', 'estimate', 'Blob', 'open', 'put']);
+  assert.equal(roomy.entries.length, 1);
+  const oneEntry = 16 + parts.memory.length + parts.files.length + JSON.stringify(parts.state).length;
+  const exact = await keepRecorded(parts, () => ({ quota: oneEntry, usage: 0 }));
+  assert.equal(exact.entries.length, 1);
+  const cramped = await keepRecorded(parts, () => ({ quota: oneEntry - 1, usage: 0 }));
+  assert.deepEqual(cramped.events, ['delete', 'estimate']);
+  assert.deepEqual(cramped.entries, []);
+});
+
 test('a refused or failed write leaves no entry', async () => {
   const storage = fakeCacheStorage();
-  await withCacheStorage(storage, async () => {
-    assert.equal(await keepPyodideSnapshot(await partsFor()), 'no-room');
-  }, () => ({ quota: 100, usage: 90 }));
+  await withCacheStorage(storage, async () => keepPyodideSnapshot(await partsFor()), () => ({ quota: 100, usage: 90 }));
   assert.deepEqual(storage.entries(), []);
   const full = fakeCacheStorage({ put: async () => { throw new DOMException('quota', 'QuotaExceededError'); } });
-  await withCacheStorage(full, async () => {
-    assert.equal(await keepPyodideSnapshot(await partsFor()), 'failed');
-  });
+  await withCacheStorage(full, async () => keepPyodideSnapshot(await partsFor()));
   assert.deepEqual(full.entries(), []);
 });
 
 test('without readable Cache Storage or a runtime inputs digest the boot is cold and makes nothing', async () => {
   assert.deepEqual((await openKept()).value, { restore: null, keepKey: null });
-  assert.equal(await keepPyodideSnapshot(await partsFor()), 'unavailable');
+  // Without Cache Storage the write settles and keeps nothing.
+  await keepPyodideSnapshot(await partsFor());
   const refusing = { ...fakeCacheStorage(), match: async () => { throw new DOMException('denied', 'SecurityError'); } };
   await withCacheStorage(refusing, async () => {
     assert.deepEqual((await openKept()).value, { restore: null, keepKey: null });
