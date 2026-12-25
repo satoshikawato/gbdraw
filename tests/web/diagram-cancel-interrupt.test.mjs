@@ -39,8 +39,11 @@ class ControlledWorker {
 globalThis.Worker = ControlledWorker;
 const {
   DIAGRAM_WORKER_CANCEL_TIMEOUT_MS, runDiagramGeneration, runDiagramHelperOperation, cancelDiagramGeneration,
-  disposeDiagramGenerationWorker, replaceUnansweredEngine
+  disposeDiagramGenerationWorker, replaceUnansweredEngine, openRunWorkerWork
 } = await import('../../gbdraw/web/js/services/diagram-generation.js');
+// The Worker work of a Generate run after its entry (D-86): a Cancel or a failure rejects its own requests alone.
+let closeRun = () => {};
+const openRun = () => { closeRun = openRunWorkerWork(); };
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const flush = async () => { for (let i = 0; i < 20; i += 1) await tick(); };
@@ -73,6 +76,8 @@ const warmWorker = async () => {
 };
 
 test.afterEach(() => {
+  closeRun();
+  closeRun = () => {};
   disposeDiagramGenerationWorker();
   metrics.length = 0;
 });
@@ -168,9 +173,10 @@ test('a Cancel during boot terminates the Worker as before', async () => {
   assert.equal(worker.sent('cancel').length, 0);
 });
 
-test('a Cancel rejects auxiliary requests too, and a second Cancel during the drain writes and drains nothing new', async () => {
+test("a Cancel rejects the run's auxiliary requests too, and a second Cancel during the drain writes and drains nothing new", async () => {
   const worker = await warmWorker();
   const [{ interruptBuffer, requestSlot }] = worker.sent('init');
+  openRun();
   const helper = runDiagramHelperOperation('checkExportLimit', {});
   const render = runDiagramGeneration(payload('AAAA'));
   await runsSent(worker, 2);
@@ -221,6 +227,7 @@ test('a second Cancel during the drain, then the timeout, boots no Worker for th
   const rejected = assert.rejects(canceled, /canceled/);
   cancelDiagramGeneration();
   await rejected;
+  openRun();
   const waiting = runDiagramGeneration(payload('AAAA'));
   const helper = runDiagramHelperOperation('checkExportLimit', {});
   const waitingRejected = Promise.all([assert.rejects(waiting, /canceled/), assert.rejects(helper, /canceled/)]);
@@ -510,4 +517,72 @@ test('a helper request sent again is rejected when the new engine is replaced to
   await flush();
   assert.equal(ControlledWorker.instances.at(-1), replacement, 'no engine boots to send it a third time');
   assert.equal(replacement.terminated, true);
+});
+
+// D-86: one rule at every engine end. The requests of the run whose Cancel or failure ended the engine's work are
+// rejected; every other posted request (an edit's rule evaluation, a helper or feature request) is sent again, once:
+// after a full Cancel's drain to the kept Worker, with an ID the Cancel does not cover, or to the new engine.
+test('a full Cancel sends a helper request of no run again once the Worker answers the drain (D-86)', async () => {
+  const worker = await warmWorker();
+  const [{ requestSlot }] = worker.sent('init');
+  const helper = runDiagramHelperOperation('checkExportLimit', {});
+  const render = runDiagramGeneration(payload('AAAA'));
+  await runsSent(worker, 2);
+  assert.equal(worker.sent('helper').length, 1);
+  const rejected = assert.rejects(render, /canceled/);
+  cancelDiagramGeneration();
+  await rejected;
+  await flush();
+  assert.equal(worker.sent('helper').length, 1, 'nothing is sent again before the Worker answers the drain');
+  worker.drain();
+  await flush();
+  const [first, again] = worker.sent('helper');
+  assert.equal(again?.operation, 'checkExportLimit', 'sent again to the kept Worker');
+  assert.ok(again.requestId > requestSlot[1], 'with an ID the Cancel does not cover');
+  worker.emit({ type: 'helper', requestId: first.requestId, ok: false, error: { code: 'CANCELED' } });
+  worker.emit({ type: 'helper', requestId: again.requestId, ok: true, result: { ok: true } });
+  assert.deepEqual((await helper).result, { ok: true });
+  assert.equal(worker.terminated, undefined);
+  assert.equal(listenerCount(worker), 0);
+});
+
+test("a full Cancel rejects the run's own helper request and sends another owner's again (D-86)", async () => {
+  const worker = await warmWorker();
+  const other = runDiagramHelperOperation('checkExportLimit', { kind: 'other' });
+  openRun();
+  const own = runDiagramHelperOperation('checkExportLimit', { kind: 'own' });
+  const render = runDiagramGeneration(payload('AAAA'));
+  await runsSent(worker, 2);
+  const rejected = Promise.all([assert.rejects(own, /canceled/), assert.rejects(render, /canceled/)]);
+  cancelDiagramGeneration();
+  await rejected;
+  worker.drain();
+  await flush();
+  const again = worker.sent('helper').slice(2);
+  assert.deepEqual(again.map(({ payload: { kind } }) => kind), ['other'], "only the other owner's request is sent again");
+  worker.emit({ type: 'helper', requestId: again[0].requestId, ok: true, result: { ok: true } });
+  assert.deepEqual((await other).result, { ok: true });
+});
+
+test("a Generate's failure replaces the engine and sends another owner's helper request to the new one (D-86)", async () => {
+  const worker = await warmWorker();
+  const other = runDiagramHelperOperation('checkExportLimit', { kind: 'other' });
+  openRun();
+  const own = runDiagramHelperOperation('checkExportLimit', { kind: 'own' });
+  const render = runDiagramGeneration(payload('AAAA'));
+  await runsSent(worker, 2);
+  const failed = Promise.all([assert.rejects(render, (error) => error?.code === 'UNKNOWN'),
+    assert.rejects(own, (error) => error?.code === 'UNKNOWN')]);
+  worker.emit({ type: 'run', requestId: latestRun(worker).requestId, ok: false, error: { code: 'UNKNOWN', operation: 'generate', stage: 'render' } });
+  await failed;
+  assert.equal(worker.terminated, true);
+  const replacement = ControlledWorker.instances.at(-1);
+  assert.notEqual(replacement, worker);
+  replacement.initialize();
+  await flush();
+  const again = replacement.sent('helper');
+  assert.deepEqual(again.map(({ payload: { kind } }) => kind), ['other']);
+  replacement.emit({ type: 'helper', requestId: again[0].requestId, ok: true, result: { ok: true } });
+  assert.deepEqual((await other).result, { ok: true });
+  assert.equal(listenerCount(worker), 0);
 });

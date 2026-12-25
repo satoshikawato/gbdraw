@@ -61,6 +61,7 @@ import {
   DIAGRAM_HELPER_OPERATIONS,
   DiagramGenerationCanceledError,
   isDiagramGenerationCanceled,
+  openRunWorkerWork,
   replaceUnansweredEngine,
   runDiagramGeneration,
   recordSourceOwnedBy,
@@ -347,15 +348,31 @@ const stopCanceledWorkerWork = (entryWait, rerenderStop) => {
 };
 
 /**
+ * The LOSAT jobs of a run under the overlay (`runInLosatOverlay`): by File when `byFile` asks, else all at once with
+ * their progress on the status line.
+ * @param {(batch: LosatJob[], sequences: Map<string, string>, onProgress: (completed: number) => void) => ReturnType<LosatOverlayRun['losat']>} execute
+ * @param {LosatOverlayRun} run
+ * @param {Parameters<LosatOverlayRun['losat']>[0]} plan
+ * @returns {ReturnType<LosatOverlayRun['losat']>}
+ */
+const runOverlayLosatJobs = (execute, run, { jobs, sequences, byFile }) => {
+  if (byFile) return runLosatJobsByFile(jobs, (job) => execute([job], sequences, () => {}), run, byFile.operation);
+  /** @param {number} completed */
+  const progress = (completed) => run.status(tn(jobs.length, 'Running LOSAT: {completed}/{total} search complete', 'Running LOSAT: {completed}/{total} searches complete', { completed, total: jobs.length }));
+  progress(0);
+  return execute(jobs, sequences, progress);
+};
+/**
  * Generate's entry (D-79, OV-4652): its steps from setting `processing` until it starts Worker work of its own. In
  * them Generate sends nothing to the diagram Worker; it waits for the work of others: a label rerender running, the
  * input reads still applying (`settlePendingInputs`) and an edit still applying (`untilEditLanded`). The Worker work in
  * flight then is theirs (an edit's rule evaluation, a ring row's read, a rerender's render), so a Cancel while any
  * entry is open stops only the running rerender's render, which is stale then (D-81, `stopCanceledWorkerWork`):
- * `cancel` ends the entry's waits (`until`) at once and tells whether one was open. A Generate leaves its entry before
- * it starts its own work, and in its `finally`. A committed-candidate run waits for a running rerender in an entry too
- * (`awaitCandidateTurn`).
- * @typedef {{ until: (work: Promise<unknown>) => Promise<void>, leave: () => void }} GenerateEntry
+ * `cancel` ends the entry's waits (`until`) at once and tells whether one was open. A Generate leaves its entry for its
+ * own work (`work`, the run's one door: its Worker work opens, so a Cancel or a failure there rejects the run's own
+ * Worker requests alone, D-86), and in its `finally` (`leave`, which also closes that work). A committed-candidate run
+ * waits for a running rerender in an entry too (`awaitCandidateTurn`).
+ * @typedef {{ until: (work: Promise<unknown>) => Promise<void>, work: () => void, leave: () => void }} GenerateEntry
  * @typedef {{ enter: () => GenerateEntry, cancel: () => boolean }} GenerateEntryWait
  * @returns {GenerateEntryWait}
  */
@@ -365,11 +382,19 @@ const createGenerateEntryWait = () => {
   return {
     enter: () => {
       let end = () => {};
+      let closeWork = () => {};
       const ended = new Promise((resolve) => { end = () => resolve(undefined); });
       open.add(end);
       return {
         until: async (work) => { await Promise.race([work, ended]); },
-        leave: () => { open.delete(end); }
+        work: () => {
+          open.delete(end);
+          closeWork = openRunWorkerWork();
+        },
+        leave: () => {
+          open.delete(end);
+          closeWork();
+        }
       };
     },
     cancel: () => {
@@ -396,13 +421,13 @@ const awaitGenerateTurn = async ({ entry, nextTick, waitForAfterPaint, runningRe
 /**
  * A committed-candidate run's entry (a record rotation, an alignment Apply): Generate's first waits
  * (`awaitGenerateTurn`), then its wait for an edit still applying (`untilEditLanded`, D-72), in an entry of its own
- * that it leaves before its own Worker work, so a Cancel there stops what a Cancel in Generate's entry stops: the
+ * (`entry`, which the run leaves in its `finally`) that it leaves for its own Worker work (`entry.work`), so a Cancel there stops what a Cancel in Generate's entry stops: the
  * edit's rule evaluation lands (D-79, D-81). A run superseded or canceled in it ends there, before its History step,
  * so it neither settles the step of an edit still applying nor opens one of its own; a canceled run ends as one
  * canceled in its Worker work does (`finishCanceled`). Gives the Results a failure keeps (those of a rerender it
  * waited for) and the outcome of a run that ended, or null.
  * @template R
- * @param {GenerateEntryWait} entryWait
+ * @param {GenerateEntry} entry
  * @param {Omit<Parameters<typeof awaitGenerateTurn>[0], 'entry'> & {
  *   editWait: Omit<Parameters<typeof untilEditLanded>[0], 'entry'>,
  *   run: { results: { readonly value: R }, initialResults: R, isCurrentOperation: () => boolean,
@@ -410,19 +435,17 @@ const awaitGenerateTurn = async ({ entry, nextTick, waitForAfterPaint, runningRe
  * }} ports
  * @returns {Promise<{ keptResults: R, ended: { status: 'stale' | 'canceled' } | null }>}
  */
-const awaitCandidateTurn = async (entryWait, { editWait, run, ...ports }) => {
-  const entry = entryWait.enter();
-  try {
-    const keptResults = await awaitGenerateTurn({ ...ports, entry }) ? run.results.value : run.initialResults;
-    if (run.isCurrentOperation() && editWait.editApplying.value) await untilEditLanded({ ...editWait, entry });
-    if (!run.isCurrentOperation()) return { keptResults, ended: { status: 'stale' } };
-    if (!run.canceled()) return { keptResults, ended: null };
+const awaitCandidateTurn = async (entry, { editWait, run, ...ports }) => {
+  const keptResults = await awaitGenerateTurn({ ...ports, entry }) ? run.results.value : run.initialResults;
+  if (run.isCurrentOperation() && editWait.editApplying.value) await untilEditLanded({ ...editWait, entry });
+  if (!run.isCurrentOperation()) return { keptResults, ended: { status: 'stale' } };
+  if (run.canceled()) {
     if (run.isCurrentAlert()) run.errorLog.value = null;
     editWait.processingStatus.value = t('Canceled.');
     return { keptResults, ended: { status: 'canceled' } };
-  } finally {
-    entry.leave();
   }
+  entry.work();
+  return { keptResults, ended: null };
 };
 /**
  * The last waits of Generate's entry: the input reads still applying, then an edit still applying (D-72). Cancel ends
@@ -433,7 +456,7 @@ const awaitCandidateTurn = async (entryWait, { editWait, run, ...ports }) => {
 const settleGenerateEntry = async ({ entry, settlePendingInputs, ...editWait }) => {
   await entry.until(settlePendingInputs());
   if (editWait.editApplying.value) await untilEditLanded({ ...editWait, entry });
-  entry.leave();
+  entry.work();
 };
 /**
  * D-72: Generate (and a committed-candidate run, `awaitCandidateTurn`) lets an edit still applying land before it
@@ -6552,10 +6575,11 @@ export const createRunAnalysis = ({
     labelCapacityNotices.value = [];
     processingStatus.value = t('Preparing target record...');
     generationCancelRequested.value = false;
+    const entry = entryWait.enter();
     try {
       const decorationContinuity = captureDecorationContinuity(getCommittedCanonicalSession?.(), projectCompositionRecordIdentity, drawing);
       // A rerender this run waited for may commit a Result; a failure keeps that one.
-      ({ keptResults: initialResults, ended: outcome } = await awaitCandidateTurn(entryWait, {
+      ({ keptResults: initialResults, ended: outcome } = await awaitCandidateTurn(entry, {
         nextTick, waitForAfterPaint, runningRerender: () => activeReflowRun,
         editWait: { editApplying, watch, processingStatus },
         run: { results, initialResults, isCurrentOperation, isCurrentAlert, errorLog, canceled: () => generationCancelRequested.value }
@@ -6596,6 +6620,7 @@ export const createRunAnalysis = ({
           : historyRecovery || (!beforeHandle && results.value === initialResults && initialResults.length ? 'preserved' : null) });
       return outcome;
     } finally {
+      entry.leave();
       if (isCurrentOperation()) {
         if (outcome?.status !== 'canceled') processingStatus.value = '';
         generationCancelRequested.value = false;
@@ -7052,6 +7077,8 @@ export const createRunAnalysis = ({
     generationCancelRequested.value = false;
     processing.value = true;
     labelCapacityNotices.value = [];
+    // The run's one door (D-86): a Cancel rejects its own Worker requests, and the others' go on.
+    const closeWork = openRunWorkerWork();
     /** @param {LosatJob[]} batch @param {Map<string, string>} sequences @param {(completed: number) => void} onProgress */
     const execute = (batch, sequences, onProgress) => executeLosatJobs(batch, {
       concurrency: requestedLosatParallelWorkers(state.losatExecution),
@@ -7068,17 +7095,12 @@ export const createRunAnalysis = ({
         /** @type {LosatOverlayRun} */
         const run = {
           signal, status, until,
-          losat: async ({ jobs, sequences, byFile }) => {
-            if (byFile) return runLosatJobsByFile(jobs, (job) => execute([job], sequences, () => {}), run, byFile.operation);
-            /** @param {number} completed */
-            const progress = (completed) => status(tn(jobs.length, 'Running LOSAT: {completed}/{total} search complete', 'Running LOSAT: {completed}/{total} searches complete', { completed, total: jobs.length }));
-            progress(0);
-            return execute(jobs, sequences, progress);
-          }
+          losat: (plan) => runOverlayLosatJobs(execute, run, plan)
         };
         return task(run);
       });
     } finally {
+      closeWork();
       if (activeLosatAbortController === controller) activeLosatAbortController = null;
       processingStatus.value = '';
       generationCancelRequested.value = false;

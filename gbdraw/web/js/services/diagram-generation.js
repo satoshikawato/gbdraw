@@ -491,14 +491,14 @@ let workerRequestSlot = null;
 export const DIAGRAM_WORKER_CANCEL_TIMEOUT_MS = 3000;
 /**
  * A request sent after a Cancel or a stop, waiting for the kept Worker's drain.
- * @typedef {{ resolve: () => void, reject: (error: unknown) => void }} DrainWaiter
+ * @typedef {{ resolve: () => void, reject: (error: unknown) => void, owner: RunWorkerWork | null }} DrainWaiter
  */
 /**
  * The kept Worker's drain after a full Cancel or a stop of one Generate
  * request (`drainWorker`). It finishes when the Worker answers its last drain
  * message, or when the Worker is terminated: its waiters then go on (a new
- * Worker boots for them), unless the termination carries an error (dispose),
- * which rejects them, as it rejects a pending initialization.
+ * Worker boots for them), except those of the owner whose Cancel, failure or
+ * dispose ended it, which are rejected (D-86).
  * @typedef {object} WorkerDrain
  * @property {Set<DrainWaiter>} waiters
  * @property {string} answerId The `id` of the last drain message posted: its answer finishes the drain.
@@ -507,7 +507,7 @@ export const DIAGRAM_WORKER_CANCEL_TIMEOUT_MS = 3000;
  *   drain waits for the stopped request, so that the requests queued behind it (an edit's evaluation) still land, until
  *   a Cancel in Generate's entry replaces the engine (`replaceUnansweredEngine`, D-85).
  * @property {() => void} cancel Mark the drain a full Cancel's: the Worker is terminated unless it answers in time.
- * @property {(outcome: 'drained' | 'terminated', error?: unknown) => void} finish
+ * @property {(outcome: 'drained' | 'terminated', error?: unknown, ending?: EndingOwner) => void} finish
  */
 /** @type {WorkerDrain | null} */
 let drainState = null;
@@ -523,6 +523,7 @@ let initState = null;
 /**
  * @typedef {object} GenerateRequest The one running Generate request.
  * @property {number} requestId
+ * @property {RunWorkerWork | null} owner The run whose Worker work it is, if any (D-86).
  * @property {boolean} settled
  * @property {(() => void) | null} cleanup Null until its Worker listeners exist.
  * @property {(value: GenerationResponse) => void} resolve
@@ -536,7 +537,9 @@ let activeRequest = null;
  * @property {number} requestId
  * @property {(() => void) | null} cleanup Null until its listeners exist.
  * @property {(error: unknown) => void} reject
- * @property {(() => void) | null} resend Send it again to the engine that replaces this one (D-85); null once sent again.
+ * @property {RunWorkerWork | null} owner The run whose Worker work it is, if any (D-86).
+ * @property {(() => void) | null} resend Send it again after an engine end that is not its owner's (D-86); null once
+ *   sent again.
  */
 /**
  * @typedef {object} PreparedResources What `resourceTransport.prepare` stages
@@ -549,6 +552,35 @@ let activeRequest = null;
  * @property {() => boolean} commit Acknowledges the staging; false when a reset
  *   or another acknowledged request superseded it.
  */
+/**
+ * The Worker work of a run under the busy overlay (Generate or a committed-candidate run, after its entry), opened at
+ * the run's one door (`openRunWorkerWork`): a request started while it is open is the run's (D-86).
+ * @typedef {Readonly<{ run: number }>} RunWorkerWork
+ */
+/**
+ * Whose requests an engine end rejects (D-86): a run's (its Cancel or its failure), none (an engine replaced: out of
+ * memory, a drain unanswered, a helper reply the page cannot take), or every request (`'every'`, dispose). Every
+ * other request goes on: one waiting for the drain goes on to the next engine, one posted is sent to it again, once.
+ * @typedef {RunWorkerWork | null | 'every'} EndingOwner
+ */
+/** @type {RunWorkerWork | null} */
+let runWork = null;
+let nextRunWork = 1;
+/**
+ * Open a run's Worker work (D-86): a Cancel while it is open, or a failure of a render it started, rejects its own
+ * requests, and the Worker work of others (an edit's rule evaluation, a helper or feature request) goes on.
+ * @returns {() => void} Close it, when the run ends.
+ */
+export const openRunWorkerWork = () => {
+  const work = Object.freeze({ run: nextRunWork });
+  nextRunWork += 1;
+  runWork = work;
+  return () => {
+    if (runWork === work) runWork = null;
+  };
+};
+/** @param {RunWorkerWork | null} owner @param {EndingOwner} ending */
+const endedWith = (owner, ending) => ending === 'every' || (ending !== null && owner === ending);
 /** @type {Set<AuxiliaryRequest>} */
 const activeFeatureRequests = new Set();
 /** @type {Set<AuxiliaryRequest>} */
@@ -688,20 +720,20 @@ const rejectPendingInit = (error) => {
 };
 
 /**
- * Settle every feature-extraction and helper request that waits on the Worker: reject each with `error`, or, for an
- * engine ended without one (`resend`), give the sends of those not yet sent again (D-85), which the caller starts once
- * the Worker is gone; those already sent again are rejected.
+ * Settle every feature-extraction and helper request that waits on the Worker at an engine end (D-86): reject those
+ * of the owner that ended it with `error`, and give the sends of the others not yet sent again, which the caller
+ * starts once the Worker is gone or drains; those already sent again are rejected.
  * @param {unknown} error
- * @param {boolean} [resend]
+ * @param {EndingOwner} ending
  * @returns {(() => void)[]}
  */
-const rejectWorkerRequests = (error, resend = false) => {
+const rejectWorkerRequests = (error, ending) => {
   /** @type {(() => void)[]} */
   const resends = [];
   for (const requests of [activeFeatureRequests, activeHelperRequests]) {
     requests.forEach((request) => {
       request.cleanup?.();
-      if (resend && request.resend) resends.push(request.resend);
+      if (!endedWith(request.owner, ending) && request.resend) resends.push(request.resend);
       else request.reject(error);
     });
     requests.clear();
@@ -710,15 +742,16 @@ const rejectWorkerRequests = (error, resend = false) => {
 };
 
 /**
- * End the Worker. With `error` (a Cancel, a dispose, a failure), the requests that wait on it are rejected with it.
- * Without one the engine is replaced (out of memory, a drain unanswered, D-85): a request it was running did not fail
- * itself, so it is sent again, once, to the next engine, and those that wait for the drain go on to it.
+ * End the Worker (D-86): the requests of the owner that ended it (`ending`: a run's Cancel or failure, every request
+ * at dispose) are rejected with `error`; the others did not fail themselves: those posted are sent again, once, to the
+ * next engine, and those that wait for the drain go on to it. A pending initialization is rejected with `error`.
  * @param {unknown} [error]
+ * @param {EndingOwner} [ending]
  */
-const terminateWorker = (error = null) => {
+const terminateWorker = (error = null, ending = null) => {
   if (error) rejectPendingInit(error);
   else clearInitState();
-  const resends = rejectWorkerRequests(error || new Error('Diagram generation worker was terminated.'), !error);
+  const resends = rejectWorkerRequests(error || new Error('Diagram generation worker was terminated.'), ending);
   if (worker) {
     worker.terminate();
     worker = null;
@@ -728,7 +761,7 @@ const terminateWorker = (error = null) => {
   workerInterruptBuffer = null;
   workerRequestSlot = null;
   resourceTransport.reset();
-  drainState?.finish('terminated', error);
+  drainState?.finish('terminated', error, ending);
   resends.forEach((send) => send());
 };
 
@@ -773,15 +806,15 @@ const openDrain = (currentWorker) => {
   const terminate = () => {
     if (worker === currentWorker) terminateWorker();
   };
-  /** @param {'drained' | 'terminated'} outcome @param {unknown} [error] */
-  const finish = (outcome, error = null) => {
+  /** @param {'drained' | 'terminated'} outcome @param {unknown} [error] @param {EndingOwner} [ending] */
+  const finish = (outcome, error = null, ending = null) => {
     if (timer !== null) clearTimeout(timer);
     currentWorker.removeEventListener('message', handleMessage);
     currentWorker.removeEventListener('error', terminate);
     drainState = null;
     recordStructuralMetric(drain.canceling ? 'workerCancelDrain' : 'workerStopDrain', 1, { outcome });
     for (const waiter of drain.waiters) {
-      if (error) waiter.reject(error);
+      if (error && endedWith(waiter.owner, ending)) waiter.reject(error);
       else waiter.resolve();
     }
   };
@@ -832,22 +865,25 @@ export const replaceUnansweredEngine = () => {
 /**
  * Wait for the kept Worker's drain, if one runs (D7). A request checks that
  * it is still live after this wait, before it boots or uses a Worker.
+ * @param {RunWorkerWork | null} owner The run whose request waits, if any (D-86).
  * @returns {Promise<void>}
  */
-const awaitDrain = () => new Promise((resolve, reject) => {
-  if (drainState) drainState.waiters.add({ resolve, reject });
+const awaitDrain = (owner) => new Promise((resolve, reject) => {
+  if (drainState) drainState.waiters.add({ resolve, reject, owner });
   else resolve();
 });
 
 /**
- * Reject the requests that wait for the drain: a second Cancel cancels them
- * too, as a Cancel rejects a request that waits for an initialization.
+ * Reject the requests of the canceled run that wait for the drain (D-86): the others go on once it ends.
  * @param {unknown} error
+ * @param {EndingOwner} ending
  */
-const rejectDrainWaiters = (error) => {
-  const waiters = [...(drainState?.waiters ?? [])];
-  drainState?.waiters.clear();
-  waiters.forEach((waiter) => waiter.reject(error));
+const rejectDrainWaiters = (error, ending) => {
+  const waiters = [...(drainState?.waiters ?? [])].filter((waiter) => endedWith(waiter.owner, ending));
+  waiters.forEach((waiter) => {
+    drainState?.waiters.delete(waiter);
+    waiter.reject(error);
+  });
 };
 
 /**
@@ -997,7 +1033,7 @@ const stopGenerateRequest = (request) => {
 const startGenerateRequest = (signal) => {
   if (activeRequest) return null;
   /** @type {GenerateRequest} */
-  const request = { requestId: nextRequestId, settled: false, cleanup: null, resolve: () => {}, reject: () => {} };
+  const request = { requestId: nextRequestId, owner: runWork, settled: false, cleanup: null, resolve: () => {}, reject: () => {} };
   nextRequestId += 1;
   /** @type {Promise<GenerationResponse>} */
   const promise = new Promise((resolve, reject) => {
@@ -1041,7 +1077,7 @@ export const runDiagramGeneration = (payload = {}, { onProgress = null, held = N
       if (!workerInitialized) reportProgress('preparing-runtime');
       const initializationStartedAt = globalThis.performance?.now?.() ?? Date.now();
       if (drainState) {
-        await awaitDrain();
+        await awaitDrain(request.owner);
         if (request.settled || activeRequest !== request) return;
         // The drain ended by termination: a new Worker boots.
         if (!workerInitialized) reportProgress('preparing-runtime');
@@ -1084,7 +1120,7 @@ export const runDiagramGeneration = (payload = {}, { onProgress = null, held = N
       /** @param {unknown} error */
       const failWorker = (error) => {
         fail(error);
-        if (worker === currentWorker) terminateWorker(error);
+        if (worker === currentWorker) terminateWorker(error, request.owner);
       };
 
       /** @param {MessageEvent} event */
@@ -1191,9 +1227,7 @@ const runAuxiliaryWorkerRequest = ({
   prepareResources = null,
   onProgress = null
 }) => {
-  const requestId = nextRequestId;
-  nextRequestId += 1;
-
+  const owner = runWork;
   // The Promise executor runs synchronously and assigns both before anything reads them.
   /** @type {(value: AuxiliaryResponse) => void} */
   let resolveRequest = () => {};
@@ -1204,20 +1238,24 @@ const runAuxiliaryWorkerRequest = ({
     rejectRequest = reject;
   });
 
-  // One send to the Worker; an engine replaced while it runs sends it again, once (D-85).
+  // One send to the Worker; an engine end that is not its owner's sends it again, once (D-85, D-86), with an ID of its
+  // own: a full Cancel covers every ID up to the last one sent.
   /** @param {boolean} mayResend */
   const send = async (mayResend) => {
+    const requestId = nextRequestId;
+    nextRequestId += 1;
     /** @type {AuxiliaryRequest | null} */
     let request = null;
     let failureStage = 'initialization';
     try {
       const reportStep = typeof onProgress === 'function'
         ? (/** @type {RuntimePreparationStep | null} */ step) => onProgress({ requestId, stage: 'preparing-runtime', ...(step || {}) }) : null;
-      if (drainState) await awaitDrain();
+      if (drainState) await awaitDrain(owner);
       if (!workerInitialized) reportStep?.(null);
       const currentWorker = await ensureWorkerInitialized(reportStep);
       request = {
         requestId,
+        owner,
         cleanup: null,
         reject: rejectRequest,
         resend: mayResend ? () => { void send(false); } : null
@@ -1355,13 +1393,15 @@ export const cancelDiagramGeneration = () => {
   if (request) {
     settleActiveRequest(request, () => request.reject(error));
   }
+  // The Cancel is the open run's (D-86): its requests are rejected, the others go on.
+  const ending = runWork;
   const currentWorker = worker;
   if (!currentWorker || !workerInitialized || !workerInterruptBuffer) {
-    terminateWorker(error);
+    terminateWorker(error, ending);
     return true;
   }
-  rejectWorkerRequests(error);
-  rejectDrainWaiters(error);
+  const resends = rejectWorkerRequests(error, ending);
+  rejectDrainWaiters(error, ending);
   // The Worker pruned its resources for the canceled request: send every byte again.
   resourceTransport.reset();
   // A drain after a stop alone still needs the full Cancel's interrupt and answer; a second Cancel adds nothing.
@@ -1369,6 +1409,8 @@ export const cancelDiagramGeneration = () => {
     interruptAllRequests(workerRequestSlot, workerInterruptBuffer, nextRequestId - 1);
     drainWorker(currentWorker, { type: 'cancel', id: `diagram-cancel-${Date.now()}-${nextRequestId}` });
   }
+  // The interrupt reached them too: they are sent again once the Worker answers the drain.
+  resends.forEach((send) => send());
   return true;
 };
 
@@ -1378,5 +1420,5 @@ export const disposeDiagramGenerationWorker = () => {
   if (request) {
     settleActiveRequest(request, () => request.reject(error));
   }
-  terminateWorker(error);
+  terminateWorker(error, 'every');
 };
