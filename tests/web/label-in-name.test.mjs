@@ -31,6 +31,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { loadPageVue } from './helpers/vue-runtime.mjs';
 
 const html = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
 const lineOf = (offset) => html.slice(0, offset).split('\n').length;
@@ -298,20 +299,30 @@ test('every element named with aria-label or :aria-label keeps each static text 
 });
 
 // Linked captions (OV-4567): in an area that the table below names, every control of a form is linked to its caption,
-// so that its name comes from the caption and not from a second source that can drift from it (an aria-label beside a
-// <span> that only looks like a caption). A control (an input that is not hidden, a select, a textarea, or a component
-// that passes its name to one: a tag with a hyphen that carries aria-label, :aria-label, aria-labelledby or
-// :aria-labelledby) is linked when one of these exists:
-// - a <label> wraps it and shows text;
-// - a <label> whose `for` is its `id`, or whose `:for` is the same expression as its `:id`, shows text;
-// - its aria-labelledby names, by static ids, elements that exist and of which one shows a static text, or its
-//   :aria-labelledby is the same expression as the `:id` of an element that shows a static text.
-// The first test of this file keeps holding on top: a name given by aria-label holds the text its caption shows.
+// so that clicking the caption reaches its field and, where the control has no aria-label, its name is the caption; the
+// first test of this file holds an aria-label to the caption, so a name kept beside a caption still says it. A control
+// (an input that is not hidden, a select, a textarea, or a component that passes its name to one: a tag with a hyphen
+// that carries aria-label, :aria-label, aria-labelledby or :aria-labelledby) is linked only by a link a browser makes:
+// - a <label> with no `for` or `:for` wraps it, it is the first labelable element in that label (no button, input,
+//   meter, output, progress, select or textarea before it), and the label shows text;
+// - exactly one element of the page has its `id` (or its `:id` expression), and a <label> whose `for` is that id (or
+//   whose `:for` is that expression) shows text and is not shown apart from it: no v-if, v-else-if, v-else or v-show on
+//   the label or on an element around it that does not also hold the control;
+// - its aria-labelledby names, by static ids each held by exactly one element, elements none of which is shown apart
+//   from it and of which one shows a static text, or its :aria-labelledby is the `:id` expression of exactly one such
+//   element.
+// A label shows text when it shows a static caption, a value ({{ ... }}) or a component whose template shows one; an
+// element shown only under a lone v-if or a v-show (the window badge of a Record Layout row) is no part of it. A
+// component is read through its template (an x-template of index.html or the `template` of its js/components.js
+// export, found by Vue's rule from tag to name); one whose template the parse cannot find counts as labelable (the
+// safe side of the first rule) and shows only what index.html writes inside it.
 // An area is found by identity: the `data-setting` value of the control's nearest element that carries one, and, for a
 // card that serves both modes, the mode of the nearest element shown under `mode === 'circular'` or `mode === 'linear'`
-// (mode null: every control of that setting). A static parse cannot see a component's own template (js/components.js),
-// a control built by a module, or the rows a v-for repeats (it reads the template once, which is what is fixed).
-// Coverage grows by one row per area that is fixed; there is no exception list.
+// (mode null: every control of that setting). Only controls that index.html writes in the area are checked: a
+// component's template is read for its text, but the controls inside it belong to no area, and a component that passes
+// no name is not a control here (file-uploader's Session select in the Circular inputs card has no caption and is not
+// seen). Nor are a control built by a module or the rows a v-for repeats (the template is read once, which is what is
+// fixed). Coverage grows by one row per area that is fixed; there is no exception list.
 const LINKED_AREAS = [
   { setting: 'inputs', mode: 'circular' },
   { setting: 'record-names', mode: 'circular' },
@@ -338,32 +349,70 @@ const NAME_ATTRIBUTES = ['aria-label', ':aria-label', 'aria-labelledby', ':aria-
 /** A control of a form for the linked check. @param {HtmlNode} node */
 const isLinkableControl = (node) => (node.tag === 'input' ? node.attrs.type !== 'hidden'
   : ['select', 'textarea'].includes(node.tag) || (node.tag.includes('-') && NAME_ATTRIBUTES.some((name) => name in node.attrs)));
-/** Whether an element shows text: a static caption or an interpolation of a value. @param {HtmlNode} node */
-const showsText = (node) => labelCaptions(node).length > 0
-  || node.children.some((child) => ('text' in child ? /\{\{[\s\S]*?\}\}/.test(child.text) : !NOT_CAPTION.has(child.tag) && showsText(child)));
+// The template of each component, by its tag: Vue renders <record-name> with the component registered as RecordName.
+const Vue = loadPageVue();
+globalThis.window = { Vue, setTimeout, clearTimeout, innerWidth: 1440 };
+const componentExports = await import('../../gbdraw/web/js/components.js');
+/** @type {Map<string, HtmlNode | undefined>} */
+const templates = new Map(Object.entries(componentExports)
+  .flatMap(([name, value]) => (typeof value?.template === 'string' ? [[name, value.template]] : []))
+  .map(([name, template]) => [name.replace(/\B([A-Z])/g, '-$1').toLowerCase(),
+    template.startsWith('#') ? all.find((node) => node.tag === 'script' && node.attrs.id === template.slice(1)) : parse(template)]));
+/** @param {HtmlNode} node */
+const templateOf = (node) => (node.tag.includes('-') ? templates.get(node.tag) : undefined);
+const LABELABLE = new Set(['button', 'meter', 'output', 'progress', 'select', 'textarea']);
+/** An element a <label> can label (HTML: labelable elements); a component whose template holds one, or is not found. @param {HtmlNode} node @returns {boolean} */
+const isLabelable = (node) => {
+  if (node.tag === 'input') return node.attrs.type !== 'hidden';
+  if (!node.tag.includes('-')) return LABELABLE.has(node.tag);
+  const template = templateOf(node);
+  return template === undefined || descendants(template).some(isLabelable);
+};
+/** Whether an element shows text: a static caption, or a value or a component's text outside a lone condition. @param {HtmlNode} node @returns {boolean} */
+const showsText = (node) => {
+  const template = templateOf(node);
+  if (template) return showsText(template);
+  return labelCaptions(node).length > 0 || node.children.some((child) => ('text' in child
+    ? /\{\{[\s\S]*?\}\}/.test(child.text)
+    : !NOT_CAPTION.has(child.tag) && !conditional(child) && showsText(child)));
+};
+/** Whether an element is shown apart from a control: it, or an element around it that does not hold the control, has a v-if or a v-show. @param {HtmlNode} node @param {HtmlNode} control */
+const shownApart = (node, control) => {
+  const around = new Set();
+  for (let outer = control.parent; outer; outer = outer.parent) around.add(outer);
+  for (let inner = node; inner && !around.has(inner); inner = inner.parent) if (conditional(inner)) return true;
+  return false;
+};
+/** The only element of the page whose attribute is this value, or null when none or several have it. @param {string} name @param {string} value */
+const onlyElementWith = (name, value) => {
+  const found = all.filter((node) => node.attrs[name]?.trim() === value);
+  return found.length === 1 ? found[0] : null;
+};
 /** How a control is linked to its caption, or null. @param {HtmlNode} control @returns {string | null} */
 const linkOf = (control) => {
-  for (let node = control.parent; node; node = node.parent) {
-    if (node.tag === 'label') return showsText(node) ? 'wrapping <label>' : null;
-  }
+  let wrapping = control.parent;
+  while (wrapping && wrapping.tag !== 'label') wrapping = wrapping.parent;
+  if (wrapping && !('for' in wrapping.attrs) && !(':for' in wrapping.attrs)
+    && descendants(wrapping).find(isLabelable) === control && showsText(wrapping)) return 'wrapping <label>';
   const id = control.attrs.id ?? null;
   const boundId = control.attrs[':id']?.trim() ?? null;
-  const bound = all.find((label) => label.tag === 'label' && ((id !== null && label.attrs.for === id) || (boundId !== null && label.attrs[':for']?.trim() === boundId)));
-  if (bound) return showsText(bound) ? '<label for>' : null;
+  const labels = all.filter((label) => label.tag === 'label'
+    && ((id !== null && label.attrs.for === id && onlyElementWith('id', id) === control)
+      || (boundId !== null && label.attrs[':for']?.trim() === boundId && onlyElementWith(':id', boundId) === control)));
+  if (labels.some((label) => showsText(label) && !shownApart(label, control))) return '<label for>';
   const ids = (control.attrs['aria-labelledby'] ?? '').split(/\s+/).filter(Boolean);
-  if (ids.length) {
-    const named = ids.map((target) => all.find((node) => node.attrs.id === target));
-    return named.every(Boolean) && named.some((node) => node && labelCaptions(node).length > 0) ? 'aria-labelledby' : null;
-  }
+  const named = ids.map((target) => onlyElementWith('id', target));
   const boundIds = control.attrs[':aria-labelledby']?.trim();
-  if (boundIds) return all.some((node) => node.attrs[':id']?.trim() === boundIds && labelCaptions(node).length > 0) ? ':aria-labelledby' : null;
+  if (boundIds) named.push(onlyElementWith(':id', boundIds));
+  if (named.length && named.every((node) => node !== null && !shownApart(node, control))
+    && named.some((node) => node !== null && labelCaptions(node).length > 0)) return 'aria-labelledby';
   return null;
 };
 /** @param {LinkedArea} area */
 const areaName = (area) => (area.mode ? `${area.setting} (${area.mode})` : area.setting);
 
 for (const area of LINKED_AREAS) {
-  test(`every control of the ${areaName(area)} area is linked to its caption`, () => {
+  test(`every control written in the ${areaName(area)} area (a component's own controls aside) is linked to its caption`, () => {
     const controls = all.filter((node) => {
       if (!isLinkableControl(node)) return false;
       const place = areaOf(node);
