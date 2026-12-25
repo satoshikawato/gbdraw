@@ -1107,8 +1107,51 @@ test('OV-4564: a saved Result its drawing cannot show drops its set with a row i
     const { rows: listed, dialogs } = await loaded(session);
     seen.push({ label, listed, dialogs });
   }
-  const row = 'Saved diagram of a drawing: its saved Results could not be read or shown and are left out; the drawing keeps its settings.';
+  // The row names the drawing (review M2).
+  assert.equal(base.drawings[circular].name, 'Circular');
+  const row = 'Saved diagram of the drawing "Circular": its saved Results could not be read or shown and are left out; the drawing keeps its settings.';
   assert.deepEqual(seen, cases.map(([label, , listed]) => ({ label, listed, dialogs: [row] })));
+});
+
+// OV-4564 (review M2): the row of each drawing whose saved Results Load leaves out names that drawing, the opened
+// one and the other alike, so two such drawings give two rows. The name is the row's text only: two drawings of one
+// name still give a row each, which Details tells apart by the drawing's place in the file.
+test('OV-4564: each drawing whose saved Results Load leaves out has a row of its own that names it', async () => {
+  const base = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))]));
+  const uncomposed = '<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>';
+  /** @param {Record<string, string>} [names] Drawing names by drawing ID. */
+  const bothUncomposed = (names = {}) => {
+    const session = structuredClone(base);
+    for (const drawing of session.drawings) {
+      drawing.results[0].content = uncomposed;
+      if (Object.hasOwn(names, drawing.id)) drawing.name = names[drawing.id];
+    }
+    return session;
+  };
+  /** @param {Record<string, unknown>} session */
+  const dialogOf = async (session) => {
+    /** @type {{ items: string[], details: string[] } | null} */
+    let shown = null;
+    const result = await importSession(await input(session), {
+      transformLegacyResultSvg, confirmLoadRepairs: async ({ items, details }) => { shown = { items, details }; return true; }
+    });
+    assert.equal(result.status, 'ok', JSON.stringify(result.error));
+    assert.ok(shown, 'the Load dialog is shown');
+    return { items: [...shown.items].sort(), details: [...shown.details].sort() };
+  };
+  /** @param {string} name */
+  const row = (name) => `Saved diagram of the drawing "${name}": its saved Results could not be read or shown and are left out; the drawing keeps its settings.`;
+  /** @param {string} id @param {string} name */
+  const detail = (id, name) => `drawings[${base.drawings.findIndex((drawing) => drawing.id === id)}].results ("${name}")`;
+  assert.equal(base.ui.activeDrawingId, 'linear', 'Linear is opened, Circular is not');
+  assert.deepEqual(await dialogOf(bothUncomposed()), {
+    items: [row('Circular'), row('Linear')],
+    details: [detail('circular', 'Circular'), detail('linear', 'Linear')].sort()
+  });
+  assert.deepEqual(await dialogOf(bothUncomposed({ circular: 'Genome', linear: 'Genome' })), {
+    items: [row('Genome'), row('Genome')],
+    details: [detail('circular', 'Genome'), detail('linear', 'Genome')].sort()
+  });
 });
 
 // OV-4564 (review): a shown drawing whose feature catalog cannot be read takes the legacy admission of its saved

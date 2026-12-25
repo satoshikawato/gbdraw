@@ -169,6 +169,24 @@ export const loadRepair = (repair) => ({
   ...(repair.label === undefined ? {} : { label: bounded(repair.label, EXCERPT_LIMIT) }),
   ...(repair.names === undefined ? {} : { names: repair.names.map((name) => bounded(name, PATH_LIMIT)) })
 });
+/**
+ * The saved Results of a Session 51 drawing that Load leaves out (A20, OV-4564): `path` finds the drawing by its
+ * place in the file; `label` is its name, which only the dialog shows (two drawings may read the same).
+ * @typedef {LoadRepair & { code: 'session-part-dropped', path: `drawings[${number}].results`, label: string }} DrawingResultsRepair
+ */
+/**
+ * The record of a Session 51 drawing's saved Results that Load leaves out, its name bounded as other labels are.
+ * @param {number} index The drawing's place in the file's `drawings`.
+ * @param {string} name The drawing's name.
+ * @returns {DrawingResultsRepair}
+ */
+export const drawingResultsDropped = (index, name) => {
+  /** @type {`drawings[${number}].results`} */
+  const path = `drawings[${index}].results`;
+  return { code: 'session-part-dropped', path, effect: 'dropped', label: bounded(name, EXCERPT_LIMIT) };
+};
+/** @param {LoadRepair} repair @returns {repair is DrawingResultsRepair} */
+const isDrawingResultsRepair = (repair) => DRAWING_RESULT_SET_PATH.test(repair.path) && typeof repair.label === 'string';
 
 // How many items of a list the dialog shows before "and N more".
 const SHOWN_ITEMS = 5;
@@ -321,10 +339,16 @@ const tableLines = (repairs, describe) => [...new Set(repairs.map(({ path }) => 
 });
 
 /**
+ * A dialog line: a sentence, listed once however many records read it, or a sentence of one place in the file,
+ * listed once per place even when another place reads the same (two drawings of one name).
+ * @typedef {string | { text: string, place: string }} WordedLine
+ */
+/** @typedef {(repairs: readonly LoadRepair[], file: LoadedFile) => WordedLine[]} DescribeRepairs */
+/**
  * The wording of each code, in the order the dialog lists them, by area:
  * Request settings, Legend, Feature edits, Tables, Files, Results, Other.
  * Every code has an entry (the type requires it).
- * @type {Readonly<Record<LoadRepairCode, (repairs: readonly LoadRepair[], file: LoadedFile) => string[]>>}
+ * @type {Readonly<Record<LoadRepairCode, DescribeRepairs>>}
  */
 const WORDING = {
   // A stored request (services/session-request.js `readStoredRenderRequest`).
@@ -332,11 +356,12 @@ const WORDING = {
     ? t('Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.')
     : t('Saved diagram: the settings of the saved diagram could not be read. The file loads as settings only; the saved Results, the GenBank, GFF and FASTA inputs, the feature list and the caches are left out.'))),
   // The Session document (services/session-authority.js `readSessionDocument`).
-  'session-part-dropped': (repairs) => repairs.map(({ path }) => {
-    if (Object.hasOwn(SESSION_PART_WORDING, path)) return tm(SESSION_PART_WORDING[path]);
-    // A drawing's saved Result set that Load could not read or its drawing could not show (A20, OV-4564).
-    if (DRAWING_RESULT_SET_PATH.test(path)) {
-      return t('Saved diagram of a drawing: its saved Results could not be read or shown and are left out; the drawing keeps its settings.');
+  'session-part-dropped': (repairs) => repairs.map((repair) => {
+    if (Object.hasOwn(SESSION_PART_WORDING, repair.path)) return tm(SESSION_PART_WORDING[repair.path]);
+    // A drawing's saved Result set that Load could not read or its drawing could not show (A20, OV-4564), one line
+    // per drawing, named by its name.
+    if (isDrawingResultsRepair(repair)) {
+      return { place: repair.path, text: t('Saved diagram of the drawing "{label}": its saved Results could not be read or shown and are left out; the drawing keeps its settings.', { label: repair.label }) };
     }
     return t('Session file: a part of the file could not be read and is left out.');
   }),
@@ -510,7 +535,7 @@ const linesWithin = (lines) => {
 
 /**
  * The dialog for a Load's repairs, or null when it lists none. Lines that read the same are listed once (several
- * unnamed parts say one sentence); Details keeps each record.
+ * unnamed parts say one sentence), except lines of distinct places (`WordedLine`); Details keeps each record.
  * @param {readonly LoadRepair[]} repairs
  * @param {LoadedFile} [file]
  * @returns {LoadRepairDialog | null}
@@ -518,15 +543,18 @@ const linesWithin = (lines) => {
 export const describeLoadRepairs = (repairs, file = 'session') => {
   const listed = listedLoadRepairs(repairs);
   if (!listed.length) return null;
-  const lines = /** @type {[LoadRepairCode, (repairs: readonly LoadRepair[], file: LoadedFile) => string[]][]} */ (Object.entries(WORDING))
+  const lines = /** @type {[LoadRepairCode, DescribeRepairs][]} */ (Object.entries(WORDING))
     .flatMap(([code, describe]) => {
       const ofCode = listed.filter((repair) => repair.code === code);
       return ofCode.length ? describe(ofCode, file) : [];
     });
+  /** @type {Map<string, string>} */
+  const distinctLines = new Map(lines.map((line) => (typeof line === 'string'
+    ? [JSON.stringify(['', line]), line] : [JSON.stringify([line.place, line.text]), line.text])));
   return {
     title: t('Load this file?'),
     description: t('Some parts of this file cannot be fully restored:'),
-    items: linesWithin([...new Set(lines)]),
+    items: linesWithin([...distinctLines.values()]),
     details: linesWithin(listed.map(detailLine)),
     breakPaths: [...new Set(listed.map(({ path }) => path))],
     note: t('Save Session afterwards writes the current format. The file itself is not changed.')

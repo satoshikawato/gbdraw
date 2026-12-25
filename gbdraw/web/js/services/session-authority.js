@@ -18,7 +18,7 @@ import { isWindowLosatFilenameEntry, normalizeLinearComparisonPlan } from './lin
 import { SESSION_ADMISSION_DESCRIPTION } from '../contracts/session-shape.generated.js';
 import { repairByDescription } from '../utils/contract-repair.js';
 import { isPlainObject } from '../utils/contract-shape.js';
-import { SESSION_PART_PATHS, loadRepair } from '../utils/load-repairs.js';
+import { SESSION_PART_PATHS, drawingResultsDropped, loadRepair } from '../utils/load-repairs.js';
 import {
   CANONICAL_SESSION_MIN_VERSION,
   CURRENT_ARTIFACT_SESSION_MIN_VERSION,
@@ -1426,7 +1426,11 @@ const readCommittedResultSet = (set, faults, at, repairs) => {
     editorState.featureCatalog = null;
   }
   if (!kinds.has('results')) return { ...set, editorState };
-  repairs.push(loadRepair({ code: 'session-part-dropped', path: `${at}results`, effect: 'dropped' }));
+  // A Session 51 drawing's row names the drawing (`storedResultSets`: the set at a drawing's place is its entry).
+  const drawingIndex = drawingSetIndex(at);
+  repairs.push(drawingIndex === null
+    ? loadRepair({ code: 'session-part-dropped', path: `${at}results`, effect: 'dropped' })
+    : drawingResultsDropped(drawingIndex, /** @type {Session51['drawings'][number]} */ (/** @type {unknown} */ (set)).name));
   return /** @type {SessionInput} */ (withoutResultSetMembers({ ...set, results: [], editorState }));
 };
 
