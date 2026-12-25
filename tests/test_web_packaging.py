@@ -1416,26 +1416,83 @@ def test_runtime_inputs_digest_covers_every_runtime_file(tmp_path: Path) -> None
     assert build_support.runtime_inputs_digest([(f"{small[0][0]}x", small[0][1]), *small[1:]]) != base
 
 
-def test_runtime_inputs_sidecar_names_the_wheel(tmp_path: Path) -> None:
+def test_runtime_inputs_sidecar_is_the_digest_of_the_files_as_they_are(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The sidecar holds only the digest, as hex text: the Worker's reader has no
+    # field name to copy. A vendored file or wheel that changed after the
+    # sidecar was written, or a sidecar of another form, fails the check.
     from gbdraw import _build_support as build_support
 
     wheel = tmp_path / "gbdraw-0.0.0-py3-none-any.whl"
     wheel.write_bytes(b"wheel bytes")
+    vendored = tmp_path / "pyodide.asm.wasm"
+    vendored.write_bytes(b"vendored bytes")
+    monkeypatch.setattr(
+        build_support, "runtime_input_files", lambda path: [(vendored.name, vendored), (path.name, path)]
+    )
     sidecar = build_support.write_runtime_inputs_digest(wheel)
-    assert sidecar.name == "gbdraw-0.0.0-py3-none-any.whl.inputs.json"
-    payload = json.loads(sidecar.read_text(encoding="utf-8"))
-    assert payload == {
-        "wheelSha256": hashlib.sha256(b"wheel bytes").hexdigest(),
-        "runtimeInputs": build_support.runtime_inputs_digest(build_support.runtime_input_files(wheel)),
-    }
-    assert build_support.read_runtime_inputs(wheel).wheel_sha256 == payload["wheelSha256"]
+    assert sidecar == build_support.runtime_inputs_sidecar_path(wheel)
+    assert sidecar.name == f"{wheel.name}{build_support.RUNTIME_INPUTS_SIDECAR_SUFFIX}"
+    digest = build_support.runtime_inputs_digest(build_support.runtime_input_files(wheel))
+    assert sidecar.read_text(encoding="utf-8") == f"{digest}\n"
+    assert re.fullmatch(r"[0-9a-f]{64}", digest)
+    assert build_support.read_runtime_inputs_digest(wheel) == digest
+
+    vendored.write_bytes(b"other vendored bytes")
+    assert build_support.runtime_inputs_digest(build_support.runtime_input_files(wheel)) != digest
+    with pytest.raises(RuntimeError, match="is not the digest"):
+        build_support.read_runtime_inputs_digest(wheel)
+    build_support.write_runtime_inputs_digest(wheel)
     wheel.write_bytes(b"other wheel bytes")
-    with pytest.raises(RuntimeError, match="names other wheel bytes"):
-        build_support.read_runtime_inputs(wheel)
+    with pytest.raises(RuntimeError, match="is not the digest"):
+        build_support.read_runtime_inputs_digest(wheel)
+    current = build_support.write_runtime_inputs_digest(wheel).read_text(encoding="utf-8").strip()
+    sidecar.write_text(json.dumps({"runtimeInputs": current}), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="is not the digest"):
+        build_support.read_runtime_inputs_digest(wheel)
+    sidecar.unlink()
+    with pytest.raises(FileNotFoundError, match=sidecar.name):
+        build_support.read_runtime_inputs_digest(wheel)
+
+    suffix = build_support.RUNTIME_INPUTS_SIDECAR_SUFFIX
     patterns = build_support.get_package_data_patterns(include_browser_wheel=True)
-    name = build_support.expected_browser_wheel_name()
-    assert f"web/{name}.inputs.json" in patterns
-    assert "web/*.whl.inputs.json" in build_support.get_excluded_package_data_patterns(include_browser_wheel=False)
+    assert f"web/{build_support.expected_browser_wheel_name()}{suffix}" in patterns
+    assert f"web/*.whl{suffix}" in build_support.get_excluded_package_data_patterns(include_browser_wheel=False)
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+def test_the_snapshot_key_reads_the_digest_python_writes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # The sidecar Python writes is read in JavaScript (the snapshot builder and
+    # the Worker share pyodideSnapshotKeyOf): a written form the reader cannot
+    # read would make every boot cold, and it fails here instead.
+    from gbdraw import _build_support as build_support
+
+    wheel = tmp_path / "gbdraw-0.0.0-py3-none-any.whl"
+    wheel.write_bytes(b"wheel bytes")
+    monkeypatch.setattr(build_support, "runtime_input_files", lambda path: [(path.name, path)])
+    sidecar = build_support.write_runtime_inputs_digest(wheel)
+    script = """
+const [builder, snapshot, helpers, sidecar, digest] = process.argv.slice(1);
+const { buildPyodideSnapshotKey } = await import(builder);
+const { pyodideSnapshotKey, snapshotEngine } = await import(snapshot);
+const { PYTHON_HELPERS } = await import(helpers);
+const key = await pyodideSnapshotKey({ runtimeInputs: digest, engine: snapshotEngine(), helpers: PYTHON_HELPERS });
+console.log(JSON.stringify([await buildPyodideSnapshotKey(sidecar), key]));
+"""
+    result = subprocess.run(
+        [
+            "node", "--input-type=module", "-e", script,
+            (REPO_ROOT / "tools" / "build_pyodide_snapshot.mjs").as_uri(),
+            (WEB_ROOT / "js" / "workers" / "pyodide-snapshot.js").as_uri(),
+            (WEB_ROOT / "js" / "app" / "python-helpers.js").as_uri(),
+            str(sidecar),
+            build_support.read_runtime_inputs_digest(wheel),
+        ],
+        capture_output=True, text=True, check=True, timeout=120,
+    )
+    built, expected = json.loads(result.stdout)
+    assert built == expected
+
 
 
 @pytest.mark.browser

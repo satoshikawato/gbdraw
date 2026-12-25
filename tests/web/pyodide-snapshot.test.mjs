@@ -5,28 +5,30 @@
 // Worker on a cold boot without an error. The test server's served snapshot
 // still fails loudly, so a stale one is caught.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 const {
-  PYODIDE_SNAPSHOT_KEY_MISMATCH, PYTHON_HELPER_FILE, expectedPyodideSnapshotKey, installRuntimePackages,
+  PYODIDE_SNAPSHOT_KEY_MISMATCH, expectedPyodideSnapshotKey, installRuntimePackages,
   keepPyodideSnapshot, openPyodideSnapshot, pyodideSnapshotKey, runtimeWheelDownloads, snapshotEngine
 } = await import('../../gbdraw/web/js/workers/pyodide-snapshot.js');
+const { PYTHON_HELPERS } = await import('../../gbdraw/web/js/app/python-helpers.js');
+const { RUNTIME_INPUTS_SIDECAR_SUFFIX } = await import('../../gbdraw/web/js/config.js');
 
 const bytes = (text) => new TextEncoder().encode(text);
 const FOLDER = 'http://test.invalid/snapshot/';
 const GBDRAW_WHEEL = 'http://test.invalid/gbdraw-0.0.0-py3-none-any.whl';
-const SIDECAR = `${GBDRAW_WHEEL}.inputs.json?v=1`;
+const SIDECAR = `${GBDRAW_WHEEL}${RUNTIME_INPUTS_SIDECAR_SUFFIX}?v=1`;
 const LOCAL_WHEELS = ['http://test.invalid/a-1.0-py3-none-any.whl', 'http://test.invalid/b-1.0-py3-none-any.whl'];
-const helperFile = readFileSync(PYTHON_HELPER_FILE);
 const wheels = { [LOCAL_WHEELS[0]]: bytes('wheel a'), [LOCAL_WHEELS[1]]: bytes('wheel b'), [GBDRAW_WHEEL]: bytes('gbdraw') };
 const RUNTIME_INPUTS = 'a'.repeat(64);
-const sidecar = (runtimeInputs = RUNTIME_INPUTS) => bytes(JSON.stringify({ wheelSha256: 'b'.repeat(64), runtimeInputs }));
+// The sidecar's whole text, as gbdraw/_build_support.py writes it.
+const sidecar = (runtimeInputs = RUNTIME_INPUTS) => bytes(`${runtimeInputs}\n`);
 
 const keyFor = (changes = {}) => pyodideSnapshotKey({
-  runtimeInputs: RUNTIME_INPUTS, engine: snapshotEngine(), helperFile, ...changes
+  runtimeInputs: RUNTIME_INPUTS, engine: snapshotEngine(), helpers: PYTHON_HELPERS, ...changes
 });
 const stateFor = async (changes = {}) => ({
   key: await keyFor(),
@@ -50,7 +52,7 @@ const withServedFiles = async (files, run, requests = []) => {
   }
 };
 const URLS = { localWheelUrls: LOCAL_WHEELS, gbdrawWheelUrl: GBDRAW_WHEEL };
-const KEY_INPUTS = { [SIDECAR]: sidecar(), [PYTHON_HELPER_FILE.href]: helperFile };
+const KEY_INPUTS = { [SIDECAR]: sidecar() };
 
 // Opens the test server's snapshot; `served` replaces some of its files.
 const openServed = async (state, served = {}, requests = []) => {
@@ -61,7 +63,7 @@ const openServed = async (state, served = {}, requests = []) => {
     ...KEY_INPUTS,
     ...served
   };
-  return withServedFiles(files, () => openPyodideSnapshot({ kind: 'served', folderUrl: FOLDER }, SIDECAR), requests);
+  return withServedFiles(files, () => openPyodideSnapshot({ kind: 'served', folderUrl: FOLDER }, SIDECAR, PYTHON_HELPERS), requests);
 };
 
 const refusedWith = (pattern) => (error) => {
@@ -71,32 +73,30 @@ const refusedWith = (pattern) => (error) => {
   return true;
 };
 
-test('the key changes with the engine, the runtime inputs digest and the helper bytes', async () => {
+test('the key changes with the engine, the runtime inputs digest and the helper source', async () => {
   const base = await keyFor();
   assert.equal(await keyFor(), base);
-  const otherHelper = Uint8Array.from(helperFile);
-  otherHelper[0] ^= 1;
   const others = [
     await keyFor({ engine: snapshotEngine() === 'jspi' ? 'no-jspi' : 'jspi' }),
     await keyFor({ runtimeInputs: 'c'.repeat(64) }),
-    await keyFor({ helperFile: otherHelper })
+    await keyFor({ helpers: `${PYTHON_HELPERS} ` })
   ];
   for (const other of others) assert.notEqual(other, base);
   assert.equal(new Set(others).size, others.length);
 });
 
 // tools/build_pyodide_snapshot.mjs keys the test server's snapshot from the
-// sidecar file and the helper file on disk; the Worker fetches the same two.
-// Either side reading another input, or keying it another way, fails here.
+// sidecar file on disk, which the Worker fetches, and the PYTHON_HELPERS both
+// run. Either side reading another input, or keying it another way, fails here.
 test('the snapshot builder keys a snapshot as the Worker does, from the same sidecar', async () => {
   const { buildPyodideSnapshotKey } = await import('../../tools/build_pyodide_snapshot.mjs');
   const dir = mkdtempSync(join(tmpdir(), 'gbdraw-snapshot-key-'));
   try {
-    const sidecarPath = join(dir, 'gbdraw-0.0.0-py3-none-any.whl.inputs.json');
+    const sidecarPath = join(dir, `gbdraw-0.0.0-py3-none-any.whl${RUNTIME_INPUTS_SIDECAR_SUFFIX}`);
     for (const runtimeInputs of [RUNTIME_INPUTS, 'c'.repeat(64)]) {
       writeFileSync(sidecarPath, sidecar(runtimeInputs));
       const { value: workerKey } = await withServedFiles(
-        { ...KEY_INPUTS, [SIDECAR]: sidecar(runtimeInputs) }, () => expectedPyodideSnapshotKey(SIDECAR)
+        { [SIDECAR]: sidecar(runtimeInputs) }, () => expectedPyodideSnapshotKey(SIDECAR, PYTHON_HELPERS)
       );
       assert.equal(await buildPyodideSnapshotKey(sidecarPath), workerKey);
       assert.equal(workerKey, await keyFor({ runtimeInputs }));
@@ -109,12 +109,12 @@ test('the snapshot builder keys a snapshot as the Worker does, from the same sid
 // The sidecar is requested with the HTTP caching of the gbdraw wheel's
 // download (runtimeWheelDownloads), so a page that prefetched the boot files
 // serves it from its HTTP cache, and the key follows the wheel the Worker gets.
-test('the served snapshot restores with the key from the sidecar, and no wheel downloads', async () => {
+// The helper source is the string the Worker imported, not a second download.
+test('the served snapshot restores with the key from the sidecar, and no wheel or helper downloads', async () => {
   const { value, requests } = await openServed(await stateFor());
   assert.equal(value.restore.memory.length, 16);
   assert.equal(value.keepKey, null);
-  assert.deepEqual(requests.filter(([, url]) => url === SIDECAR), [['GET', SIDECAR, 'default']]);
-  assert.equal(requests.some(([, url]) => url.includes('.whl') && !url.includes('.inputs.json')), false);
+  assert.deepEqual(requests.filter(([, url]) => !url.startsWith(FOLDER)), [['GET', SIDECAR, 'default']]);
 });
 
 test('a served snapshot of other runtime inputs is refused before its large files download', async () => {
@@ -185,7 +185,7 @@ const withCacheStorage = async (storage, run, estimate = () => ({ quota: 2 ** 40
 const partsFor = async (changes = {}) => ({
   memory: Uint8Array.from({ length: 32 }, (_, index) => index), files: bytes('fs.b'), state: await stateFor(changes)
 });
-const openKept = () => withServedFiles(KEY_INPUTS, () => openPyodideSnapshot({ kind: 'kept' }, SIDECAR));
+const openKept = (files = KEY_INPUTS) => withServedFiles(files, () => openPyodideSnapshot({ kind: 'kept' }, SIDECAR, PYTHON_HELPERS));
 
 test('a kept snapshot restores on the next boot, through the same checks', async () => {
   const storage = fakeCacheStorage();
@@ -315,12 +315,40 @@ test('without readable Cache Storage or a runtime inputs digest the boot is cold
   const refusing = { ...fakeCacheStorage(), match: async () => { throw new DOMException('denied', 'SecurityError'); } };
   await withCacheStorage(refusing, async () => {
     assert.deepEqual((await openKept()).value, { restore: null, keepKey: null });
-    const noSidecar = await withServedFiles({ [PYTHON_HELPER_FILE.href]: helperFile },
-      () => openPyodideSnapshot({ kind: 'kept' }, SIDECAR));
-    assert.deepEqual(noSidecar.value, { restore: null, keepKey: null });
+    assert.deepEqual((await openKept({})).value, { restore: null, keepKey: null });
   });
-  assert.deepEqual((await withServedFiles(KEY_INPUTS, () => openPyodideSnapshot({ kind: 'none' }, SIDECAR))).value,
+  assert.deepEqual((await withServedFiles(KEY_INPUTS, () => openPyodideSnapshot({ kind: 'none' }, SIDECAR, PYTHON_HELPERS))).value,
     { restore: null, keepKey: null });
+});
+
+// A sidecar whose text is not the digest alone (an older JSON form, a renamed
+// field, a cut or upper-case digest, no file) makes no key: the boot is cold
+// and keeps nothing, and the entry kept under another key stays until a
+// sidecar with a digest gives a key that replaces it. A served snapshot with
+// such a sidecar fails loudly.
+test('a sidecar of another form makes no key, and the kept entry stays until a valid key replaces it', async () => {
+  const storage = fakeCacheStorage();
+  const json = (fields) => bytes(`${JSON.stringify(fields)}\n`);
+  const others = [
+    json({ wheelSha256: 'b'.repeat(64), runtimeInputs: RUNTIME_INPUTS }), json({ runtimeInputsDigest: RUNTIME_INPUTS }),
+    json(RUNTIME_INPUTS), bytes(RUNTIME_INPUTS), bytes(`${RUNTIME_INPUTS.slice(1)}\n`),
+    bytes(`${RUNTIME_INPUTS.toUpperCase()}\n`), bytes('')
+  ];
+  await withCacheStorage(storage, async () => {
+    await keepPyodideSnapshot(await partsFor({ key: 'older version' }));
+    for (const files of [{}, ...others.map((other) => ({ [SIDECAR]: other }))]) {
+      assert.deepEqual((await openKept(files)).value, { restore: null, keepKey: null });
+      assert.equal(storage.entries().length, 1);
+    }
+    assert.deepEqual(storage.reads, []);
+    const opened = (await openKept()).value;
+    assert.deepEqual([opened.restore, opened.keepKey], [null, await keyFor()]);
+    await keepPyodideSnapshot(await partsFor());
+    const [[name, url]] = storage.entries();
+    assert.deepEqual(storage.raw(name, url).headers.find(([header]) => header === 'x-gbdraw-snapshot-key'),
+      ['x-gbdraw-snapshot-key', await keyFor()]);
+  });
+  await assert.rejects(openServed(await stateFor(), { [SIDECAR]: others[0] }), refusedWith(/^No runtime inputs digest at /));
 });
 
 // The cold boot downloads each wheel once (a GET, no HEAD check) and

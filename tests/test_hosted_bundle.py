@@ -28,7 +28,6 @@ def test_source_config_carries_no_wheel_cache_bust() -> None:
 def test_wheel_cache_bust_is_the_wheel_content_hash(tmp_path: Path) -> None:
     wheel = tmp_path / "gbdraw-0.0.0-py3-none-any.whl"
     wheel.write_bytes(b"wheel bytes")
-    build_support.write_runtime_inputs_digest(wheel)
     token = build_support.browser_wheel_cache_bust_token(wheel)
     assert token == hashlib.sha256(b"wheel bytes").hexdigest()[:16]
 

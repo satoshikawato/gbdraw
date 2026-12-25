@@ -11,7 +11,6 @@ import zipfile
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import ModuleType
-from typing import NamedTuple
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -27,7 +26,7 @@ _WHEEL_CACHE_BUST_RE = re.compile(
     r'^(export const GBDRAW_WHEEL_CACHE_BUST\s*=\s*)(?:null|"[^"]*")(;\s*)$', re.MULTILINE
 )
 # The file name suffix of the browser wheel's sidecar (write_runtime_inputs_digest).
-RUNTIME_INPUTS_SIDECAR_SUFFIX = ".inputs.json"
+RUNTIME_INPUTS_SIDECAR_SUFFIX = ".inputs.sha256"
 # Hex digits of the wheel's SHA-256 that the hosted bundle puts in the wheel URL.
 _WHEEL_CACHE_BUST_DIGITS = 16
 
@@ -168,18 +167,8 @@ def browser_wheel_cache_bust_token(wheel_path: Path) -> str:
     """The `?v=` token of the served gbdraw wheel: its content hash.
 
     A new wheel always gets a new URL, so no HTTP cache serves an older one.
-    The hash is the one write_runtime_inputs_digest wrote next to the wheel.
     """
-    return read_runtime_inputs(wheel_path).wheel_sha256[:_WHEEL_CACHE_BUST_DIGITS]
-
-
-class RuntimeInputs(NamedTuple):
-    """The sidecar of the gbdraw browser wheel (`<wheel name>.inputs.json`)."""
-
-    wheel_sha256: str
-    """SHA-256 of the gbdraw wheel."""
-    runtime_inputs: str
-    """runtime_inputs_digest of runtime_input_files: what a diagram Worker's runtime is made from."""
+    return hashlib.sha256(wheel_path.read_bytes()).hexdigest()[:_WHEEL_CACHE_BUST_DIGITS]
 
 
 def runtime_inputs_sidecar_path(wheel_path: Path) -> Path:
@@ -214,32 +203,39 @@ def runtime_inputs_digest(files: list[tuple[str, Path]]) -> str:
     return digest.hexdigest()
 
 
+def _runtime_inputs_sidecar_text(wheel_path: Path) -> str:
+    """The sidecar's whole text: the runtime inputs digest in hex, then a newline.
+
+    It has no field to name, so the Worker's reader (runtimeInputsDigestOf in
+    js/workers/pyodide-snapshot.js) copies nothing from here; any other text,
+    such as an older JSON form, reads there as no digest.
+    """
+    return f"{runtime_inputs_digest(runtime_input_files(wheel_path))}\n"
+
+
 def write_runtime_inputs_digest(wheel_path: Path) -> Path:
     """Write the sidecar of the prepared gbdraw wheel `wheel_path` and return its path.
 
-    The Worker's Pyodide snapshot key (js/workers/pyodide-snapshot.js) reads
-    `runtimeInputs`, so a kept snapshot restores only into the runtime it was
-    made from; the hosted bundle's wheel token reads `wheelSha256`.
+    The Worker's Pyodide snapshot key (js/workers/pyodide-snapshot.js) is made
+    from it, so a kept snapshot restores only into the runtime it was made from.
     """
     sidecar = runtime_inputs_sidecar_path(wheel_path)
-    payload = {
-        "wheelSha256": hashlib.sha256(wheel_path.read_bytes()).hexdigest(),
-        "runtimeInputs": runtime_inputs_digest(runtime_input_files(wheel_path)),
-    }
-    sidecar.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
+    sidecar.write_text(_runtime_inputs_sidecar_text(wheel_path), encoding="utf-8")
     return sidecar
 
 
-def read_runtime_inputs(wheel_path: Path) -> RuntimeInputs:
-    """The sidecar of `wheel_path`; it must name the wheel's bytes."""
+def read_runtime_inputs_digest(wheel_path: Path) -> str:
+    """The digest in the sidecar of `wheel_path`, which must be the one of the files as they are now."""
     sidecar = runtime_inputs_sidecar_path(wheel_path)
     if not sidecar.exists():
         raise FileNotFoundError(f"Missing {sidecar.name}. Run `python tools/prepare_browser_wheel.py`.")
-    payload = json.loads(sidecar.read_text(encoding="utf-8"))
-    inputs = RuntimeInputs(wheel_sha256=str(payload["wheelSha256"]), runtime_inputs=str(payload["runtimeInputs"]))
-    if inputs.wheel_sha256 != hashlib.sha256(wheel_path.read_bytes()).hexdigest():
-        raise RuntimeError(f"{sidecar.name} names other wheel bytes. Run `python tools/prepare_browser_wheel.py`.")
-    return inputs
+    text = _runtime_inputs_sidecar_text(wheel_path)
+    if sidecar.read_text(encoding="utf-8") != text:
+        raise RuntimeError(
+            f"{sidecar.name} is not the digest of this wheel and the vendored Pyodide files. "
+            "Run `python tools/prepare_browser_wheel.py`."
+        )
+    return text.rstrip("\n")
 
 
 def write_wheel_cache_bust(config_path: Path, token: str) -> None:
@@ -402,5 +398,5 @@ def validate_browser_wheel_prepared() -> Path:
         )
 
     inspect_browser_wheel_payload(expected_path)
-    read_runtime_inputs(expected_path)
+    read_runtime_inputs_digest(expected_path)
     return expected_path

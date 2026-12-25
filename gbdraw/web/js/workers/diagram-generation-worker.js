@@ -529,7 +529,7 @@ const initializeRuntime = async ({
     // other error is an ordinary init error (OV-1021).
     const [{ loadPyodide }, { restore, keepKey }] = await Promise.all([
       import(pyodideModuleUrl),
-      openPyodideSnapshot(pyodideSnapshotSource, runtimeInputsUrl)
+      openPyodideSnapshot(pyodideSnapshotSource, runtimeInputsUrl, PYTHON_HELPERS)
     ]);
     /** @param {Record<string, unknown>} options */
     const load = (options) => loadPyodide({ indexURL: pyodideIndexUrl, packageBaseUrl: pyodideIndexUrl, ...options });

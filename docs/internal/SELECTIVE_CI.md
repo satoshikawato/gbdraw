@@ -594,9 +594,9 @@ then sends the `kept` snapshot source.
 The key has one owner, `pyodideSnapshotKeyOf` in
 `gbdraw/web/js/workers/pyodide-snapshot.js`, used by the Worker and by the
 builder (`buildPyodideSnapshotKey`): the recipe format, the digest of the
-runtime inputs in the wheel's sidecar (`<wheel>.inputs.json`, a boot file the
-page prefetches with the wheel), the engine (`jspi` or `no-jspi`) and the bytes
-of `python-helpers.js`. A user's Worker that finds no served snapshot reads the
+runtime inputs in the wheel's sidecar (`<wheel>.inputs.sha256`, whose text is
+that digest; a boot file the page prefetches with the wheel), the engine (`jspi`
+or `no-jspi`) and the `PYTHON_HELPERS` source the runtime ran. A user's Worker that finds no served snapshot reads the
 kept one: a single Cache Storage entry named `gbdraw-pyodide-snapshot` per
 address, with the key in its `x-gbdraw-snapshot-key` header. With no entry, the
 first boot is cold, captures the state after the helpers and before the first
