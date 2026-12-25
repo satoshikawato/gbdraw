@@ -1,9 +1,10 @@
 """Biopython feature objects are built in one place, and the code that reads them only shrinks.
 
 :mod:`gbdraw.io.feature_table` reads the features of a GenBank or EMBL file into
-a table and builds the ``SeqFeature`` of a row from it. Every other place that
+a table and builds the ``SeqFeature`` of a row from it, and
+:mod:`gbdraw.io.gff3_records` builds them from GFF3 rows. Every other place that
 builds feature objects or reads them from a record is a site that later steps
-move to the table. This guard finds, outside that module and ``gbdraw/web/``:
+move to the table. This guard finds, outside those two readers and ``gbdraw/web/``:
 
 - ``SeqIO.parse`` or ``SeqIO.read`` of a format other than a literal ``"fasta"``
   (they build the features of a GenBank or EMBL text again), by any attribute
@@ -26,8 +27,12 @@ move to the table. This guard finds, outside that module and ``gbdraw/web/``:
   ``getattr(<such a record>, "features", ...)``, whatever a parameter of that
   name is annotated with (the spelling is used where the type does not say).
 
-It compares them with ``SITES``. A new site fails: read the feature from the
-table instead. A site that is gone fails too, until its entry is lowered or
+It counts them per kind, the two kinds of flat-file parse (``SeqIO`` and a
+scanner) as one, and compares each total with ``SITES``. A total is used rather
+than one entry per function so that moving or renaming a function, or moving a
+site to another module, changes nothing. A kind whose total rises fails, naming
+its sites: read the feature from the table, or through a place that already
+reads it, instead. A total that falls fails too, until its entry is lowered or
 removed here.
 """
 
@@ -39,79 +44,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "gbdraw"
-OWNER = PACKAGE / "io" / "feature_table.py"
+OWNERS = {PACKAGE / "io" / "feature_table.py", PACKAGE / "io" / "gff3_records.py"}
 RECORD_NAMES = {"rec", "crop", "recut", "source"}
 SEQIO = "Bio.SeqIO"
 SCANNER_MODULE = "Bio.GenBank.Scanner"
 SCANNER_CLASSES = {"InsdcScanner", "GenBankScanner", "EmblScanner", "_ImgtScanner"}
 SCANNER_METHODS = {"parse", "parse_records", "feed"}
 
-# file::function::kind -> number of sites. Today's sites; each later change that reads
-# those features from the table lowers or removes its entry.
+# kind -> number of sites today. A later change that reads those features from the table
+# lowers or removes its entry.
 SITES: dict[str, int] = {
-    "gbdraw/analysis/feature_density.py::_feature_parts::record.features": 1,
-    "gbdraw/analysis/protein_colinearity.py::_iter_record_features::record.features": 2,
-    "gbdraw/analysis/protein_colinearity.py::_source_read_parts::SeqFeature()": 1,
-    "gbdraw/analysis/windows.py::keep_window_source::record.features": 1,
-    "gbdraw/annotations/resolve.py::_feature_segments::record.features": 1,
-    "gbdraw/api/input_summary.py::_record_feature_tallies::record.features": 1,
-    "gbdraw/api/prepared.py::_owner_mismatch::record.features": 1,
-    "gbdraw/api/prepared.py::_record_head::record.features": 1,
-    "gbdraw/api/prepared.py::_record_stamp::record.features": 1,
-    "gbdraw/api/prepared.py::_retained_bytes::record.features": 1,
-    "gbdraw/api/record_planning.py::_detached_record::record.features": 1,
-    "gbdraw/api/record_planning.py::_pending_records::record.features": 2,
-    "gbdraw/api/record_planning.py::comparison_record_binding::record.features": 2,
-    "gbdraw/comparisons/locate.py::locate_target::record.features": 1,
-    "gbdraw/core/record_metadata.py::RecordContent.__init__::record.features": 1,
-    "gbdraw/core/record_metadata.py::infer_record_source_metadata::record.features": 1,
-    "gbdraw/core/sequence.py::check_feature_presence::record.features": 1,
-    "gbdraw/crop_genbank.py::crop_and_shift_features::.sub_features": 1,
-    "gbdraw/crop_genbank.py::crop_and_shift_features::SeqFeature()": 1,
-    "gbdraw/crop_genbank.py::main::record.features": 1,
-    "gbdraw/diagrams/linear/orthogroup_alignment.py::_features_by_source_index::record.features": 2,
-    "gbdraw/features/colors.py::precompute_used_color_rules::record.features": 1,
-    "gbdraw/features/factory.py::_build_feature_layers::record.features": 2,
-    "gbdraw/features/ids.py::biological_feature_ids::record.features": 1,
-    "gbdraw/features/ids.py::hash_source_features::record.features": 2,
-    "gbdraw/features/ids.py::shared_source_feature_hashes::record.features": 1,
-    "gbdraw/features/overrides.py::feature_override_lookup::record.features": 1,
-    "gbdraw/features/placement.py::resolve_record_feature_inputs::record.features": 1,
-    "gbdraw/features/source.py::SourceFeatureCatalog.stamp_copy::record.features": 2,
-    "gbdraw/features/source.py::capture_source_features::record.features": 1,
-    "gbdraw/features/source.py::drawn_source_features::record.features": 2,
-    "gbdraw/io/comparison_sequences.py::read_comparison_sequence_file::SeqIO.parse": 1,
-    "gbdraw/io/genome.py::_normalize_gff3_feature_list::.sub_features": 2,
-    "gbdraw/io/genome.py::_normalize_gff3_multipart_features::record.features": 1,
-    "gbdraw/io/genome.py::_state_gff3_topology::record.features": 1,
-    "gbdraw/io/genome.py::filter_features_by_type::record.features": 1,
-    "gbdraw/io/genome.py::load_gff_fasta::record.features": 1,
-    "gbdraw/io/genome.py::parse_gff_fasta::GFF.parse": 1,
-    "gbdraw/io/genome.py::parse_gff_fasta::record.features": 1,
-    "gbdraw/io/genome.py::read_flat_file_records.parse::SeqIO.parse": 1,
-    "gbdraw/io/genome.py::read_flat_file_records::record.features": 1,
-    "gbdraw/io/genome.py::scan_features_recursive::.sub_features": 2,
-    "gbdraw/io/genome.py::scan_features_recursive::SeqFeature()": 1,
-    "gbdraw/io/record_fit.py::_fit_crop::record.features": 3,
-    "gbdraw/io/record_fit.py::_fit_record.carried::.sub_features": 2,
-    "gbdraw/io/record_fit.py::_fit_record::record.features": 3,
-    "gbdraw/io/record_fit.py::_source_fit::record.features": 3,
-    "gbdraw/io/record_select.py::edited_crop_draw_order::record.features": 2,
-    "gbdraw/io/record_select.py::reverse_complemented_records.reverse_feature::.sub_features": 1,
-    "gbdraw/io/record_select.py::reverse_complemented_records.reverse_feature::feature._flip()": 1,
-    "gbdraw/io/record_select.py::reverse_complemented_records::record.features": 3,
-    "gbdraw/io/regions.py::_crop_record_to_region::record.features": 1,
-    "gbdraw/io/regions.py::_origin_crossing_view::SeqFeature()": 1,
-    "gbdraw/io/regions.py::_origin_crossing_view::record.features": 2,
-    "gbdraw/io/regions.py::five_prime_cut_of_feature::record.features": 2,
-    "gbdraw/legend/row_facts.py::producible_legend_rows::record.features": 1,
-    "gbdraw/session_request_codec.py::_with_crop_edits.in_source::feature._shift()": 1,
-    "gbdraw/session_request_codec.py::_with_crop_edits.in_source::record.features": 1,
-    "gbdraw/session_request_codec.py::_with_crop_edits::SeqFeature()": 1,
-    "gbdraw/session_request_codec.py::_with_crop_edits::record.features": 4,
-    "gbdraw/web_support/catalog_sequences.py::_rule_rows::record.features": 1,
-    "gbdraw/web_support/feature_metadata.py::_get_record_organism::record.features": 1,
-    "gbdraw/web_support/feature_metadata.py::extract_features_from_records_payload::record.features": 2,
+    ".sub_features": 8,
+    "GFF.parse": 1,
+    "SeqFeature()": 5,
+    "feature._flip()": 1,
+    "feature._shift()": 1,
+    "flat-file parse": 2,
+    "record.features": 71,
 }
 
 
@@ -237,7 +186,7 @@ class _Finder(ast.NodeVisitor):
 def _sites() -> Counter[str]:
     sites: Counter[str] = Counter()
     for path in sorted(PACKAGE.rglob("*.py")):
-        if path == OWNER or "web" in path.relative_to(PACKAGE).parts[:1]:
+        if path in OWNERS or "web" in path.relative_to(PACKAGE).parts[:1]:
             continue
         finder = _Finder(path.relative_to(ROOT).as_posix())
         finder.visit(ast.parse(path.read_text(encoding="utf-8"), filename=str(path)))
@@ -245,15 +194,26 @@ def _sites() -> Counter[str]:
     return sites
 
 
+def _kind(site: str) -> str:
+    kind = site.rsplit("::", 1)[1]
+    return "flat-file parse" if kind.startswith(("SeqIO.", "scanner.")) else kind
+
+
 def test_feature_object_sites_only_shrink() -> None:
     found = _sites()
-    new = {site: count for site, count in found.items() if count > SITES.get(site, 0)}
-    assert not new, (
-        "New places that build or read Biopython feature objects (read them from gbdraw.io.feature_table instead): "
-        + ", ".join(sorted(new))
+    totals: Counter[str] = Counter()
+    for site, count in found.items():
+        totals[_kind(site)] += count
+    risen = {kind for kind, count in totals.items() if count > SITES.get(kind, 0)}
+    assert not risen, (
+        "More places that build or read Biopython feature objects (read them from gbdraw.io.feature_table, or "
+        "through a place that already reads them, instead): "
+        + "; ".join(f"{kind} {totals[kind]} > {SITES.get(kind, 0)}: "
+                    + ", ".join(sorted(site for site in found if _kind(site) == kind)) for kind in sorted(risen))
     )
-    gone = {site: count for site, count in SITES.items() if found.get(site, 0) < count}
-    assert not gone, "Feature object sites that are gone; lower or remove their SITES entries: " + ", ".join(sorted(gone))
+    fallen = {kind: totals[kind] for kind, count in SITES.items() if totals[kind] < count}
+    assert not fallen, "Feature object totals that fell; lower or remove their SITES entries: " + ", ".join(
+        f"{kind} -> {count}" for kind, count in sorted(fallen.items()))
 
 
 def test_the_detector_finds_each_kind_of_site() -> None:
