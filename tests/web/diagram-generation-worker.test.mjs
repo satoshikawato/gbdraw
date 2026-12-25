@@ -683,8 +683,9 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
 }
 
 // OV-3739: a cold boot on an origin makes the snapshot this browser keeps. It
-// captures the runtime at the end of the boot, before the page's fonts replay
-// and before any request reaches Python, so the snapshot holds no input, file
+// captures the runtime at the end of the boot (after one Python call that runs
+// the helpers and a garbage collection), before the page's fonts replay and
+// before any request reaches Python, so the snapshot holds no input, file
 // name, Session or font. The entry is written once the reply of the first
 // request after the boot is posted (the first figure is returned), and the
 // requests behind it do not wait for the write.
@@ -718,7 +719,9 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
       loadPackage: async () => {},
       pyimport: () => ({ install: async () => {} }),
       FS,
-      runPythonAsync: async () => {},
+      runPythonAsync: async (source) => {
+        events.push(source.endsWith('gc.collect()\n') ? 'helpers and collection' : `Python ${source.slice(0, 20)}`);
+      },
       runPython: (code) => (code.includes('get_web_runtime_capabilities') ? '{}' : undefined),
       setInterruptBuffer: () => {},
       globals: { get: () => (name) => {
@@ -751,17 +754,18 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
   try {
     const events = await bootFreshWorker(1);
     assert.deepEqual(events, [
-      'loadPyodide makeSnapshot=true', 'capture', 'font file', 'font registered in Python', 'init reply true'
+      'loadPyodide makeSnapshot=true', 'helpers and collection', 'capture', 'font file', 'font registered in Python',
+      'init reply true'
     ]);
     self.onmessage({ data: { type: 'ping', id: 'first' } });
     await settle();
-    assert.deepEqual(events.slice(5), ['ping reply true', 'cache write']);
+    assert.deepEqual(events.slice(6), ['ping reply true', 'cache write']);
     self.onmessage({ data: { type: 'ping', id: 'second' } });
     await settle();
-    assert.deepEqual(events.slice(5), ['ping reply true', 'cache write', 'ping reply true']);
+    assert.deepEqual(events.slice(6), ['ping reply true', 'cache write', 'ping reply true']);
     endWrite();
     await settle();
-    assert.deepEqual(events.slice(5), ['ping reply true', 'cache write', 'ping reply true', 'cache written']);
+    assert.deepEqual(events.slice(6), ['ping reply true', 'cache write', 'ping reply true', 'cache written']);
   } finally {
     globalThis.fetch = original.fetch;
     self.onmessage = original.onmessage;

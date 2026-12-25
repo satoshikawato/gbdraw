@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 const {
-  PYODIDE_SNAPSHOT_KEY_MISMATCH, expectedPyodideSnapshotKey, installRuntimePackages,
+  PYODIDE_SNAPSHOT_KEY_MISMATCH, expectedPyodideSnapshotKey, finishSnapshotBoot, installRuntimePackages,
   keepPyodideSnapshot, openPyodideSnapshot, pyodideSnapshotKey, runtimeWheelDownloads, snapshotEngine
 } = await import('../../gbdraw/web/js/workers/pyodide-snapshot.js');
 const { PYTHON_HELPERS } = await import('../../gbdraw/web/js/app/python-helpers.js');
@@ -104,6 +104,90 @@ test('the snapshot builder keys a snapshot as the Worker does, from the same sid
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// A runtime loaded with `_makeSnapshot` that capturePyodideSnapshot can read
+// (no side modules, an empty site-packages); `events` records its Python runs
+// and the capture. `requirementsMissing` is what the builder's requirement
+// check finds.
+const capturableRuntime = (events, { capturable = true, requirementsMissing = [] } = {}) => {
+  const FS = { analyzePath: () => ({ exists: true }), readdir: () => [] };
+  return {
+    FS,
+    _api: { sitePackages: '/site-packages', config: {} },
+    loadedPackages: {},
+    _module: capturable
+      ? {
+        LDSO: { loadedLibsByName: {}, loadedLibsByHandle: {} }, HEAP8: new Int8Array(8), HEAPU32: new Uint32Array(2),
+        wasmTable: { length: 0, get: () => null }, GOT: {}, FS
+      }
+      : {},
+    makeMemorySnapshot: () => { events.push('capture'); return new Uint8Array(16); },
+    runPythonAsync: async (source) => { events.push(['async', source]); },
+    runPython: (source) => {
+      events.push(source.includes('importlib.metadata') ? 'requirement check' : ['sync', source]);
+      return JSON.stringify(requirementsMissing);
+    },
+    toPy: (value) => value
+  };
+};
+
+// The one recipe after installRuntimePackages, for the Worker and the
+// snapshot builder: the helper source and a garbage collection in ONE call of
+// the caller's runner (the collection frees what the helpers left before the
+// memory is copied), then the capture. A caller that runs the collection on
+// its own, or captures before the helpers, fails here.
+test('a boot that makes a snapshot runs the helpers and a collection in one call of its runner, then captures', async () => {
+  const events = [];
+  const runtime = capturableRuntime(events);
+  const { snapshot, error } = await finishSnapshotBoot(runtime, 'the key', PYTHON_HELPERS, async (source) => { events.push(['run', source]); });
+  assert.equal(events.length, 2);
+  assert.equal(events[0][0], 'run');
+  assert.ok(events[0][1].startsWith(PYTHON_HELPERS));
+  assert.match(events[0][1].slice(PYTHON_HELPERS.length), /^\nimport gc\ngc\.collect\(\)\n$/);
+  assert.equal(events[1], 'capture');
+  assert.equal(snapshot.state.key, 'the key');
+  assert.equal(error, null);
+});
+
+// The Worker boots on without a snapshot when the capture fails (the capture
+// only copies memory), and the builder fails with the capture's error; an
+// error of the helpers is the boot's own and is thrown.
+test('a failed capture returns no snapshot and its error, and a failed helper run is thrown', async () => {
+  const events = [];
+  const failed = await finishSnapshotBoot(capturableRuntime(events, { capturable: false }), 'k', 'h', async () => {});
+  assert.equal(failed.snapshot, null);
+  assert.ok(failed.error instanceof Error);
+  await assert.rejects(
+    finishSnapshotBoot(capturableRuntime(events), 'k', 'h', async () => { throw new Error('helper failed'); }),
+    /helper failed/
+  );
+  assert.deepEqual(events, []);
+});
+
+// The builder captures through the same recipe (one runner call, the helpers
+// and the collection), then checks the installed requirements: the check
+// reads installed metadata only, so the runtime it captured is the one the
+// Worker keeps (no metadata or packaging modules). A capture that fails, or a
+// missing requirement, fails the build.
+test('the snapshot builder captures the Worker recipe, then checks the requirements, and fails on a failed capture', async () => {
+  const { captureBuilderSnapshot } = await import('../../tools/build_pyodide_snapshot.mjs');
+  const events = [];
+  const snapshot = await captureBuilderSnapshot(capturableRuntime(events), 'the key', PYTHON_HELPERS);
+  assert.equal(snapshot.state.key, 'the key');
+  assert.deepEqual(events.map((event) => (Array.isArray(event) ? event[0] : event)), ['async', 'capture', 'requirement check']);
+  assert.match(events[0][1], /gc\.collect\(\)\n$/);
+
+  const failed = [];
+  await assert.rejects(
+    captureBuilderSnapshot(capturableRuntime(failed, { capturable: false }), 'k', PYTHON_HELPERS),
+    /The Pyodide snapshot capture failed: /
+  );
+  assert.deepEqual(failed.map((event) => (Array.isArray(event) ? event[0] : event)), ['async']);
+  await assert.rejects(
+    captureBuilderSnapshot(capturableRuntime([], { requirementsMissing: ['a requires b'] }), 'k', PYTHON_HELPERS),
+    /misses dependencies: a requires b/
+  );
 });
 
 // The sidecar is requested with the HTTP caching of the gbdraw wheel's
