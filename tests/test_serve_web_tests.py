@@ -48,3 +48,28 @@ def test_listen_queue_holds_a_reload_burst() -> None:
         for client in clients:
             client.close()
         server.server_close()
+
+
+def test_main_serves_through_make_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    """playwright.config.js starts the server through main(), so main() must build it with make_server."""
+    module = _load_server_module()
+    ports: list[int] = []
+    served: list[int] = []
+
+    class RecordedServer:
+        def serve_forever(self) -> None:
+            served.append(ports[-1])
+
+    def make_server(port: int, handler: object) -> RecordedServer:
+        ports.append(port)
+        return RecordedServer()
+
+    def direct_server(*args: object, **kwargs: object) -> None:
+        pytest.fail("main() built a server without make_server")
+
+    monkeypatch.setattr(module, "make_server", make_server)
+    monkeypatch.setattr(module, "ThreadingHTTPServer", direct_server)
+    monkeypatch.setattr(sys, "argv", ["serve_web_tests.py", "--port", "0"])
+    module.main()
+    assert ports == [0]
+    assert served == [0]

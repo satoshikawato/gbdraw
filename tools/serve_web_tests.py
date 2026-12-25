@@ -1,7 +1,9 @@
 """Serve the repository for Playwright, optionally with a Pyodide snapshot for the diagram Worker.
 
 The server is `python3 -m http.server` (GET and HEAD, from the current
-directory) plus a COEP header on the LOSAT thread worker (NESTED_WORKER_PATH).
+directory) plus a COEP header on the LOSAT thread worker (NESTED_WORKER_PATH)
+and a listen queue that holds a routed page's burst of connections
+(WebTestServer).
 With --snapshot-dir and --snapshot-path it also serves two paths: the snapshot
 directory that tools/build_pyodide_snapshot.mjs wrote, at --snapshot-path, and
 gbdraw/web/js/config.js with PYODIDE_SNAPSHOT_URL set to --snapshot-path, so
@@ -17,8 +19,8 @@ import io
 import json
 import os
 import posixpath
-from functools import partial
 from collections.abc import Callable
+from functools import partial
 from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 from typing import BinaryIO
 from urllib.parse import unquote, urlsplit
