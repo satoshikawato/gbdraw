@@ -6,11 +6,7 @@
   no `--circular_track_axis_index` now records the lane of its features track
   and the side of its other tracks as the drawing uses them (for example the
   split lane of the Middle track type), so the Web app opens it with the tracks
-  where the command drew them. An annotations track with no `side=`, and a
-  GC content, GC skew, depth, feature density or conservation track whose id is
-  not `gc_content`, `gc_skew` or `depth` (such as `at_skew:gc_skew@nt=AT`) with
-  no `side=`, are still saved without a side. The figure is
-  unchanged.
+  where the command drew them. The figure is unchanged.
 - Fixed: A Session saved from the Python API with Circular tracks given as text
   (for example `"features:features"`) records the side and lane of each track
   as a Session saved by `gbdraw circular` does.

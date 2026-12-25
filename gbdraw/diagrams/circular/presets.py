@@ -138,7 +138,7 @@ def circular_feature_lane_direction_for_preset(
 def circular_preset_for_feature_lane_direction(lane_direction: str | None) -> CircularTrackPreset:
     """The preset whose features take ``lane_direction``; ``tuckin`` for an unknown direction."""
 
-    return _PRESET_BY_FEATURE_LANE_DIRECTION.get(str(lane_direction or "inside").strip().lower(), "tuckin")
+    return _PRESET_BY_FEATURE_LANE_DIRECTION.get(str(lane_direction or circular_feature_default_lane()).strip().lower(), "tuckin")
 
 
 def circular_track_preset_table() -> CircularTrackPresetTable:
@@ -444,17 +444,12 @@ def _slot_uses_builtin_preset_lane(slot: CircularTrackSlot, renderer: str) -> bo
     return False
 
 
-def _slot_is_blank_unmatched_numeric_duplicate(slot: CircularTrackSlot, renderer: str) -> bool:
-    return (
-        renderer in NUMERIC_CIRCULAR_TRACK_RENDERERS
-        and str(slot.id) not in _NUMERIC_PRESET_SLOT_IDS
-        and slot.enabled
-        and slot.side is None
-        and slot.radius is None
-        and slot.width is None
-        and slot.inner_gap_px is None
-        and slot.outer_gap_px is None
-    )
+def _drawn_side(slot: CircularTrackSlot, renderer: str, side: str | None) -> str:
+    """The side a row is drawn at: ``side`` when given, else the side its lane or its renderer's default gives."""
+
+    if side is not None:
+        return str(side).strip().lower()
+    return _requested_slot_side(slot, renderer) or circular_slot_default_side(renderer)
 
 
 def _requested_slot_side(slot: CircularTrackSlot, renderer: str) -> str | None:
@@ -518,11 +513,12 @@ def _overlay_slot_on_preset_lane(
         and ("lane_direction" in params or "lanes" in params)
     ):
         side = geometry_slot.side if geometry_slot is not None else None
+    drawn_inside = _drawn_side(slot, renderer, side) == "inside"
     auto_compress = (
         renderer in NUMERIC_CIRCULAR_TRACK_RENDERERS
         and slot.radius is None
         and slot.width is None
-        and str(side or "inside").strip().lower() == "inside"
+        and drawn_inside
     )
     preferred_anchor_radius = (
         geometry_slot.radius
@@ -531,7 +527,7 @@ def _overlay_slot_on_preset_lane(
         and slot.radius is None
         and geometry_slot is not None
         and geometry_slot.radius is not None
-        and str(side or "inside").strip().lower() == "inside"
+        and drawn_inside
         )
         else None
     )
@@ -570,10 +566,7 @@ def circular_track_slots_with_drawn_sides(
 
     A features row that states neither side nor lane takes the lane of the preset's features row when it is that
     row (id ``features``), else its default lane; another row that states no side takes its renderer's default side,
-    where every preset row but the features row stands. Two rows keep an unstated side, because the preset planner
-    reads an unstated side as inside and a stated one would take its other path: a numeric row the preset has no row
-    for (it sets the preset's rows of its renderer aside) and an annotations row (drawn outside, counted as an inside
-    row the preset does not have).
+    where every preset row but the features row stands.
     """
 
     written: list[CircularTrackSlot] = []
@@ -589,7 +582,7 @@ def circular_track_slots_with_drawn_sides(
                         else circular_feature_default_lane()
                     )
                     slot = replace(slot, params={**params, "lane_direction": lane})
-            elif renderer != "annotations" and not _slot_is_blank_unmatched_numeric_duplicate(slot, renderer):
+            else:
                 slot = replace(slot, side=circular_slot_default_side(renderer))
         written.append(slot)
     return written
@@ -618,12 +611,6 @@ def circular_track_slots_from_preset_order(
     for preset_slot in preset_slots:
         renderer = _normalized_renderer(preset_slot.renderer)
         preset_by_renderer.setdefault(renderer, preset_slot)
-    renderer_has_blank_unmatched_duplicates: dict[str, bool] = {}
-    for slot in slots:
-        if slot.enabled:
-            renderer = _normalized_renderer(slot.renderer)
-            if _slot_is_blank_unmatched_numeric_duplicate(slot, renderer):
-                renderer_has_blank_unmatched_duplicates[renderer] = True
     layout_slots: list[CircularTrackSlot] = []
     preferred_ids: set[str] = set()
     adds_inside_row = False
@@ -637,18 +624,13 @@ def circular_track_slots_from_preset_order(
         geometry_slot: CircularTrackSlot | None = None
         params_slot: CircularTrackSlot | None = None
         prefers_numeric_auto_group = False
-        has_extra_numeric_renderer = bool(renderer_has_blank_unmatched_duplicates.get(renderer, False))
-        if (
-            slot.enabled
-            and not has_extra_numeric_renderer
-            and _slot_uses_builtin_preset_lane(slot, renderer)
-        ):
+        if slot.enabled and _slot_uses_builtin_preset_lane(slot, renderer):
             geometry_slot = preset_by_id.get(str(slot.id))
             requested_side = _requested_slot_side(slot, renderer)
             if (
                 geometry_slot is not None
                 and requested_side is not None
-                and requested_side != str(geometry_slot.side or "inside").strip().lower()
+                and requested_side != geometry_slot.side
             ):
                 geometry_slot = None
             params_slot = preset_by_id.get(str(slot.id), preset_by_renderer.get(renderer))
@@ -671,7 +653,7 @@ def circular_track_slots_from_preset_order(
             layout = circular_tick_label_layout_for_place(index, feature_index)
             overlaid = replace(overlaid, params={**overlaid.params, "tick_label_layout": layout})
         layout_slots.append(overlaid)
-        inside = str(overlaid.side or "inside").strip().lower() == "inside"
+        inside = _drawn_side(overlaid, renderer, overlaid.side) == "inside"
         if prefers_numeric_auto_group and inside:
             preferred_ids.add(str(overlaid.id))
         adds_inside_row = adds_inside_row or (

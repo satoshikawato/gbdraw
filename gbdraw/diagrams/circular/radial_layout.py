@@ -34,6 +34,7 @@ from ...tracks.circular import (
     NUMERIC_CIRCULAR_TRACK_RENDERERS,
     CircularTrackSlot,
     NormalizedCircularTrackSlot,
+    circular_feature_default_lane,
     normalize_circular_track_slots,
     tick_sides_for_tick_label_layout,
 )
@@ -953,7 +954,7 @@ def _feature_lanes_bands(at: _SlotAt) -> _SlotBands:
         axis_radius_px=float(measure.axis_radius_px),
         width_px=at.width_px,
         track_type=str(feature_preset) if feature_preset is not None else None,
-        lane_direction=str(intent.params.get("lane_direction", "inside")),
+        lane_direction=str(intent.params.get("lane_direction", circular_feature_default_lane())),
         strandedness=bool(measure.cfg.canvas.strandedness),
         anchor_radius_px=at.anchor_radius_px,
         lane_spacing_px=float(intent.spacing_px),

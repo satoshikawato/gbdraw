@@ -12,6 +12,8 @@ import pytest
 from gbdraw import CircularOptions, CircularTrackOptions, draw_circular, read_genbank
 from gbdraw.exceptions import ValidationError
 from gbdraw.interface import AnnotationOptions
+from gbdraw.diagrams.circular.presets import CircularPresetContext, circular_track_slots_from_preset_order
+from gbdraw.tracks.circular import CircularTrackSlot
 
 HUMAN = Path(__file__).resolve().parents[1] / "gbdraw" / "web" / "tutorial-data" / "human-mitochondrion" / "HmmtDNA.gbk"
 ANNOTATIONS = (
@@ -140,8 +142,8 @@ def test_every_preset_ticks_row_stands_inside(track_type: str, strandedness: boo
 
 
 def test_a_stack_with_a_numeric_row_the_preset_has_no_row_for_draws_as_written() -> None:
-    # The second GC skew row sets the preset's GC skew rows aside; a stated side would move the GC skew paths, so the
-    # stack the request writer writes must draw what the stack as given draws.
+    # The request writer states the inside side on the second GC skew row; the stack it writes draws what the stack
+    # as given draws.
     from gbdraw.diagrams.circular.presets import circular_track_slots_with_drawn_sides
     from gbdraw.tracks.circular import circular_track_slots_as_written, parse_circular_track_slots
 
@@ -186,25 +188,124 @@ UNPLACED_ANNOTATIONS_STACK = (
         pytest.param((LAMBDA,), ("--track_type", "tuckin"), id="tuckin"),
     ],
 )
-def test_the_session_of_a_stack_with_an_annotations_row_with_no_side_replays_the_command_figure(
+def test_an_annotations_row_with_no_side_draws_as_the_row_stated_outside_and_its_session_replays_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inputs: tuple[Path, ...], extra: tuple[str, ...]
 ) -> None:
-    # The preset planner reads an annotations row with no side as an inside row, so the Session keeps it unstated:
-    # a stated side takes the planner's other path (preset lanes, and on a Multi-Record Canvas the record summary's
-    # reserve) and the replay moves the GC skew ring.
+    # An annotations row with no side is drawn outside, its renderer's default side: the command draws what the same
+    # command with side=outside stated draws (on a Multi-Record Canvas the GC rings of the later records keep their
+    # room), and the command's Session, which states the side, replays that figure.
     import sys
 
     from gbdraw.cli import main as cli_main
 
     table = tmp_path / "annotations.tsv"
     table.write_text(ANNOTATIONS_ON_RECORD_1, encoding="utf-8")
-    slots = [arg for slot in UNPLACED_ANNOTATIONS_STACK for arg in ("--circular_track_slot", slot)]
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(sys, "argv", [
-        "gbdraw", "circular", "--gbk", *map(str, inputs), *extra, "--annotation_table", str(table), *slots,
-        "-o", "command", "-f", "svg", "--session_output", "command.gbdraw",
-    ])
-    cli_main()
+    for name, annotations_row in (("command", UNPLACED_ANNOTATIONS_STACK[0]), ("stated", f"{UNPLACED_ANNOTATIONS_STACK[0]},side=outside")):
+        stack = (annotations_row, *UNPLACED_ANNOTATIONS_STACK[1:])
+        slots = [arg for slot in stack for arg in ("--circular_track_slot", slot)]
+        monkeypatch.setattr(sys, "argv", [
+            "gbdraw", "circular", "--gbk", *map(str, inputs), *extra, "--annotation_table", str(table), *slots,
+            "-o", name, "-f", "svg", "--session_output", f"{name}.gbdraw",
+        ])
+        cli_main()
     monkeypatch.setattr(sys, "argv", ["gbdraw", "render", "--session", "command.gbdraw", "-o", "replay", "-f", "svg"])
     cli_main()
-    assert (tmp_path / "replay.svg").read_text(encoding="utf-8") == (tmp_path / "command.svg").read_text(encoding="utf-8")
+    command = (tmp_path / "command.svg").read_text(encoding="utf-8")
+    assert (tmp_path / "stated.svg").read_text(encoding="utf-8") == command
+    assert (tmp_path / "replay.svg").read_text(encoding="utf-8") == command
+
+
+def _preset_context(track_type: str) -> CircularPresetContext:
+    from Bio import SeqIO
+
+    from gbdraw.canvas import CircularCanvasConfigurator
+    from gbdraw.config.models import CircularRenderProfile, GbdrawConfig
+    from gbdraw.config.modify import modify_config_dict
+    from gbdraw.config.toml import load_config_toml
+
+    record = SeqIO.read(str(HUMAN), "genbank")
+    cfg = GbdrawConfig.from_dict(
+        modify_config_dict(
+            load_config_toml("gbdraw.data", "config.toml"),
+            {"canvas.circular.track_type": track_type, "canvas.show_gc": True, "canvas.show_skew": True},
+        )
+    )
+    canvas = CircularCanvasConfigurator("t", CircularRenderProfile(cfg), "none", record)
+    return CircularPresetContext(
+        cfg=cfg,
+        geometry=canvas.geometry(),
+        total_length=len(record.seq),
+        strandedness=bool(cfg.canvas.strandedness),
+        show_features=True,
+        show_ticks=True,
+        show_depth=False,
+        show_gc=True,
+        show_skew=True,
+        track_ids=tuple(canvas.track_ids.items()),
+    )
+
+
+@pytest.mark.parametrize("track_type", ["tuckin", "middle", "spreadout"])
+@pytest.mark.parametrize(
+    ("stack", "row_id"),
+    [
+        pytest.param(UNPLACED_ANNOTATIONS_STACK, "review", id="annotations"),
+        pytest.param(
+            ("features:features", "ticks:ticks", "gc_content:gc_content", "gc_skew:gc_skew", "at_skew:gc_skew@nt=AT"),
+            "at_skew",
+            id="second-numeric-row-of-its-kind",
+        ),
+        # Pins: the only numeric row of its kind with an id the preset has no row for, and a ticks row, already
+        # drew as stated.
+        pytest.param(("features:features", "ticks:ticks", "skew:gc_skew"), "skew", id="only-numeric-row-of-its-kind"),
+        pytest.param(("features:features", "ticks:ticks", "gc_content:gc_content", "gc_skew:gc_skew"), "ticks", id="ticks"),
+    ],
+)
+def test_a_row_with_no_side_plans_as_the_row_stated_at_its_default_side(
+    track_type: str, stack: tuple[str, ...], row_id: str
+) -> None:
+    from dataclasses import replace
+
+    from gbdraw.diagrams.circular.radial_layout import resolve_circular_radial_layout
+    from gbdraw.tracks.circular import circular_slot_default_side, parse_circular_track_slots
+
+    context = _preset_context(track_type)
+    given = parse_circular_track_slots(stack)
+    stated = [replace(slot, side=circular_slot_default_side(slot.renderer)) if slot.id == row_id else slot for slot in given]
+
+    def drawn(slots: list[CircularTrackSlot]) -> tuple[frozenset[str], object]:
+        plan = circular_track_slots_from_preset_order(slots, track_type, context)
+        layout = resolve_circular_radial_layout(
+            total_length=context.total_length,
+            geometry=context.geometry,
+            cfg=context.cfg,
+            slots=plan.slots,
+            preferred_anchor_slot_ids=plan.preferred_anchor_slot_ids,
+        )
+        return plan.preferred_anchor_slot_ids, layout.slots
+
+    assert drawn(given) == drawn(stated)
+
+
+def test_the_request_writer_states_the_side_of_every_enabled_row() -> None:
+    from gbdraw.diagrams.circular.presets import circular_track_slots_with_drawn_sides
+    from gbdraw.tracks.circular import parse_circular_track_slots
+
+    given = parse_circular_track_slots(
+        (*UNPLACED_ANNOTATIONS_STACK, "at_skew:gc_skew@nt=AT", "skew2:gc_skew", "off:gc_content@enabled=false")
+    )
+    written = {
+        slot.id: slot.side
+        for slot in circular_track_slots_with_drawn_sides(given, "tuckin")
+        if slot.renderer != "features"
+    }
+    assert written == {
+        "review": "outside",
+        "ticks": "inside",
+        "gc_content": "inside",
+        "gc_skew": "inside",
+        "at_skew": "inside",
+        "skew2": "inside",
+        "off": None,
+    }
