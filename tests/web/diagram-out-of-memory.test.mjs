@@ -136,15 +136,25 @@ test('a helper operation that runs out of memory replaces the engine and ends th
   assert.deepEqual((await retry).result, { winners: [] });
 });
 
-test('the other request waiting on an engine that ran out of memory fails as a terminated engine', async () => {
+// D-85, D-86: the other request in flight did not fail itself: it is sent again, once, to the new engine; when that
+// engine runs out of memory too, it fails as a terminated engine.
+test('the other request on an engine that ran out of memory is sent again once, then fails as a terminated engine', async () => {
   const listing = runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT, {});
   const { worker, message: first } = await sent('helper');
   const rules = runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT, {});
   const { message: second } = await sent('helper', first);
-  worker.dispatch('message', { type: 'helper', requestId: second.requestId, ok: false,
+  const outOfMemory = (target, { requestId }) => target.dispatch('message', { type: 'helper', requestId, ok: false,
     error: engineError(DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT, OUT_OF_MEMORY_CODE) });
+  outOfMemory(worker, second);
   assert.equal((await rules.then(() => assert.fail('the helper succeeded'), (error) => error)).code, OUT_OF_MEMORY_CODE);
+  const { worker: replacement, message: again } = await sent('helper', second);
+  assert.notEqual(replacement, worker, 'sent again to the new engine');
+  const third = runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT, {});
+  const { message: thirdMessage } = await sent('helper', again);
+  outOfMemory(replacement, thirdMessage);
+  await third.catch(() => {});
   const other = await listing.then(() => assert.fail('the other helper succeeded'), (error) => error);
+  assert.equal(EngineWorker.instances.at(-1), replacement, 'no engine boots to send it a third time');
   // A plain Error: each caller words it as UNKNOWN, the failure without recognized diagnostic information.
   assert.equal(Object.getPrototypeOf(other), Error.prototype);
   assert.equal(other.message, 'Diagram generation worker was terminated.');
