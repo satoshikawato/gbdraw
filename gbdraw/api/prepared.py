@@ -757,7 +757,9 @@ class PreparedBiologicalInputCache:
     rebuilds its dependent layer; a resource identity that is neither requested
     nor retained evicts every entry that refers to it.
     The retained-byte diagnostic estimates what each entry holds without
-    serializing it: sequence lengths, feature and qualifier counts of records;
+    serializing it: sequence lengths, feature and qualifier counts of records
+    (a parsed source's record, and its catalog, once a reader builds it: the
+    next commit counts it);
     the columns, string cells and text of a comparison frame; the columns and
     names of a parsed depth table; the text of a nucleotide edge; the source
     size of another decoded value. Render-stage
