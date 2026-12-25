@@ -991,7 +991,7 @@ export const normalizeCircularTrackSlot = (slot, index = 0, defaultNt = 'GC', pr
   }
   if (renderer === 'annotations') {
     normalizeAnnotationSlotParams(params, `[${index}].params`, losses);
-    if (side === null) side = 'outside';
+    if (side === null) side = AUTOMATIC_ANNOTATION_LANE_SIDES.circular;
   }
   if (renderer === 'feature_density') normalizeFeatureDensitySlotParams(params);
 

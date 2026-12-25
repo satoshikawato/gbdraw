@@ -900,7 +900,7 @@ export const validateTrackSlotBindingInvariants = (
           }
         }
       } else {
-        side = side ?? (renderer === 'annotations' ? 'outside' : 'inside');
+        side = side ?? (renderer === 'annotations' ? AUTOMATIC_ANNOTATION_LANE_SIDES.circular : 'inside');
       }
       if (renderer === 'sequence_conservation' && side === 'overlay') {
         throw new Error(`Circular sequence_conservation slot '${id}' cannot use side=overlay.`);

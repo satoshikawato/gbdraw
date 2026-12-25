@@ -460,6 +460,21 @@ test('derives omitted Circular sides while keeping Feature lanes authoritative',
   );
 });
 
+// Python owns the side a Circular annotations row with no side is drawn at; tools/generate_web_contracts.py writes it
+// into AUTOMATIC_ANNOTATION_LANE_SIDES, and the slot model and the binding checks read it there, not from a copy.
+test('an omitted Circular annotations side is the generated default side, with no Web copy', async () => {
+  const { AUTOMATIC_ANNOTATION_LANE_SIDES } = await import(
+    pathToFileURL(join(tempRoot, 'contracts', 'schema.generated.js'))
+  );
+  const sideLess = annotation('notes', { params: { set_id: 'review' } });
+  delete sideLess.side;
+  assert.equal(normalizeCircularTrackSlot(sideLess).side, AUTOMATIC_ANNOTATION_LANE_SIDES.circular);
+  for (const leaf of ['track-slot-validation.js', 'circular-track-slot-model.js']) {
+    const source = await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'services', leaf), 'utf8');
+    assert.doesNotMatch(source, /'annotations' \? 'outside'|side = 'outside'/, leaf);
+  }
+});
+
 // The slot model reads an unset Axis index from the rows (`circularTrackAxisIndexOf`, as the Load, the editor and
 // Generate read it); the checks take that index, and check no row against an Axis without one.
 test('infers an omitted Circular Axis from a side-less Feature lane', () => {
