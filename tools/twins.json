@@ -1680,8 +1680,7 @@
       "whyNotAskPython": "The Web's split edits the page's list of cards (new card keys and the record rows) in the edit the user sees, after an upload's record discovery and at Generate, and a Load that needs no Python leaves the Worker unconstructed; Python has no form of the page's card list, and the command line cannot run the Web's code.",
       "whyNotGenerate": "The rule is a mapping over each side's own form of the cards (the Web's drawing state, the Session JSON the command line reads), not a value or a schema; there is no Python value to generate from.",
       "retireBy": "2027-03-31",
-      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. Released Sessions (0.12.x, 0.13.0) with a multi-record Linear file can only be replayed with all their records, and with the card's reverse and crop, through this mapping.",
-      "pending": true
+      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. Released Sessions (0.12.x, 0.13.0) with a multi-record Linear file can only be replayed with all their records, and with the card's reverse and crop, through this mapping."
     },
     {
       "id": "vector:tests/fixtures/table-line-vectors.json",
