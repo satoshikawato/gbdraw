@@ -45,10 +45,6 @@ const wheelVersionedUrl = (name, baseUrl) => {
 export const resolveGbdrawWheelUrl = (baseUrl = getDefaultBaseUrl()) =>
   wheelVersionedUrl(GBDRAW_WHEEL_NAME, baseUrl);
 
-// The gbdraw wheel's sidecar (its runtime inputs digest), which changes with the wheel.
-export const resolveRuntimeInputsUrl = (baseUrl = getDefaultBaseUrl()) =>
-  wheelVersionedUrl(`${GBDRAW_WHEEL_NAME}${RUNTIME_INPUTS_SIDECAR_SUFFIX}`, baseUrl);
-
 /**
  * The snapshot source of a page whose test server serves a snapshot at
  * `snapshotUrl` (config.js PYODIDE_SNAPSHOT_URL), or the snapshot this browser
@@ -77,7 +73,8 @@ const pyodideAssetManifestAt = (baseUrl) => ({
   pyodideModuleUrl: resolvePyodideModuleUrl(baseUrl),
   gbdrawWheelUrl: resolveGbdrawWheelUrl(baseUrl),
   localWheelUrls: resolveLocalDependencyWheelUrls(baseUrl),
-  runtimeInputsUrl: resolveRuntimeInputsUrl(baseUrl),
+  // The gbdraw wheel's sidecar (its runtime inputs digest), which changes with the wheel.
+  runtimeInputsUrl: wheelVersionedUrl(`${GBDRAW_WHEEL_NAME}${RUNTIME_INPUTS_SIDECAR_SUFFIX}`, baseUrl),
   pyodideSnapshotSource: pyodideSnapshotSourceFor(PYODIDE_SNAPSHOT_URL, baseUrl)
 });
 
