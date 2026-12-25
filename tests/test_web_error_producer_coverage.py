@@ -116,6 +116,12 @@ def _trees() -> tuple[tuple[str, ast.Module], ...]:
     return tuple(trees)
 
 
+# The calls that build a ValidationError at a raise, and the index of the argument that holds its message:
+# ``FileValidationError`` (a ValidationError that names its file) takes its message template first, ``table_error``
+# (gbdraw/io/cli_tables.py) takes the table path first and the message second.
+_VALIDATION_CALLS = {"ValidationError": 0, "FileValidationError": 0, "table_error": 1}
+
+
 def _validation_raise_sites():
     # The Worker's embedded Python helpers are producers too.
     for path, tree in _trees():
@@ -123,7 +129,7 @@ def _validation_raise_sites():
             if (
                 isinstance(node, ast.Raise)
                 and isinstance(node.exc, ast.Call)
-                and _call_name(node.exc) == "ValidationError"
+                and _call_name(node.exc) in _VALIDATION_CALLS
             ):
                 yield path, node.lineno, node.exc
 
@@ -143,8 +149,9 @@ def _site_status(call: ast.Call) -> str:
         for keyword in call.keywords
     ):
         return "diagnostic"
-    if call.args:
-        if any(_classifies(message) for message in _renderings(call.args[0])):
+    index = _VALIDATION_CALLS[_call_name(call) or ""]
+    if len(call.args) > index:
+        if any(_classifies(message) for message in _renderings(call.args[index])):
             return "classified"
     return "unproven"
 

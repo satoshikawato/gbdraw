@@ -26,6 +26,7 @@ from gbdraw.api import (
     RecordInput,
     RenderOutputRequest,
 )
+from gbdraw.annotations import AnnotationOptions
 from gbdraw.api.options import ColorOptions, DepthTrackInput
 from gbdraw.api.request_render import render_request
 from gbdraw.circular import circular_main
@@ -150,6 +151,15 @@ def test_a_replayed_color_table_with_a_color_outside_its_forms_is_refused_by_the
     options = CircularDiagramOptions(colors=ColorOptions(color_table_file=str(table)))
     message = _refusal(CircularDiagramRequest(records=_records(GenBankInputSource(GENBANK)), options=options), tmp_path)
     assert message.startswith("Invalid color 'not-a-color' in 'PRIVATE table.tsv' at line 1. Use "), message
+
+
+def test_a_replayed_annotation_table_with_a_cell_past_the_field_limit_is_refused_by_the_name_it_was_given(
+    tmp_path: Path,
+) -> None:
+    table = _write(tmp_path / "annotations.tsv", "set_id\tid\tmark\n" + "x" * 131073 + "\ta\tb\n")
+    options = CircularDiagramOptions(annotations=AnnotationOptions(table_file=str(table)))
+    message = _refusal(CircularDiagramRequest(records=_records(GenBankInputSource(GENBANK)), options=options), tmp_path)
+    assert message.startswith("Unable to read annotation table 'PRIVATE annotations.tsv': field larger than "), message
 
 
 def test_two_replayed_files_of_one_comparison_genome_with_one_record_id_are_refused_by_their_names(

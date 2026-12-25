@@ -1,8 +1,8 @@
 - Fixed: when `gbdraw circular --session` or `gbdraw linear --session`
   refuses an input file of the Session it replays (an empty or damaged
   GenBank, FASTA or GFF3 file, a depth file, a color, label or visibility
-  table, a records, conservation or comparisons table, or a BLAST file one of
-  them names), the message names the file as you gave it, not the temporary
+  table, an annotation table, a records, conservation or comparisons table,
+  or a BLAST file one of them names), the message names the file as you gave it, not the temporary
   copy gbdraw read (`arg1-records.tsv` in a `gbdraw-session-...` folder). A
   depth file's refusal now also names the file by the path you gave on the
   command line, not by its resolved path. The two warnings such a replay
