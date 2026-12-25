@@ -34,7 +34,6 @@ from config import (
 )
 from flows.web_capture import (
     add_linear_files,
-    open_linear_file_cards,
     assert_fixture_identity,
     assert_output_paths,
     capture_screenshot,
@@ -129,9 +128,11 @@ def capture_gui_losatn(
         screenshot_bytes["01-input-ready.png"] = capture_screenshot(
             page, output_paths["01-input-ready.png"]
         )
-        open_linear_file_cards(page)
         selected_files = page.get_by_role(
-            "group", name="GenBank / DDBJ File selection", exact=True
+            "group",
+        name="GenBank / DDBJ File selection",
+        exact=True,
+        include_hidden=True,
         )
         expect(selected_files).to_have_count(2)
         expect(selected_files.nth(0)).to_contain_text("NC_001416.gb")

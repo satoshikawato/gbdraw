@@ -26,7 +26,6 @@ from config import (
 )
 from flows.web_capture import (
     add_linear_files,
-    open_linear_file_cards,
     toggle_disclosure,
     assert_fixture_identity,
     capture_screenshot,
@@ -139,9 +138,11 @@ def _set_bgc_inputs(page: Page) -> None:
         [fixture[0] for fixture in GUI_BGC_FIXTURES]
     )
 
-    open_linear_file_cards(page)
     selected_files = page.get_by_role(
-        "group", name="GenBank / DDBJ File selection", exact=True
+        "group",
+        name="GenBank / DDBJ File selection",
+        exact=True,
+        include_hidden=True,
     )
     expect(selected_files).to_have_count(5)
     for index, fixture in enumerate(GUI_BGC_FIXTURES):
@@ -156,6 +157,13 @@ def _set_bgc_inputs(page: Page) -> None:
             name=f"Record options for sequence {index}",
             exact=True,
         )
+        # The cards stay folded, as they are after a pick. The Definition and
+        # Subtitle fields are filled inside a card, so its header is clicked;
+        # File 5 stays open (the text opens it for Reverse complement).
+        card_header = page.locator(
+            "details.file-card-fold > summary"
+        ).nth(index - 1)
+        card_header.click()
         record_options.click()
         definition_input = page.get_by_label(
             f"Organism / strain for sequence {index}",
@@ -179,6 +187,8 @@ def _set_bgc_inputs(page: Page) -> None:
         else:
             expect(reverse_control).not_to_be_checked()
         record_options.click()
+        if index < len(BGC_RECORD_PRESENTATION):
+            card_header.click()
 
 
 def _set_gallery_quality_presentation(
@@ -695,7 +705,10 @@ def capture_bgc_losatp(
                 "region", name="Linear input file 5", exact=True
             )
             fifth_file = fifth_source.get_by_role(
-                "group", name="GenBank / DDBJ File selection", exact=True
+                "group",
+        name="GenBank / DDBJ File selection",
+        exact=True,
+        include_hidden=True,
             )
             depth_tracks = fifth_source.get_by_role(
                 "button", name=re.compile(r"depth tracks? attached for file 5$")

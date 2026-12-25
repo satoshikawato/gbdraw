@@ -45,7 +45,6 @@ from config import (
 )
 from flows.web_capture import (
     add_linear_files,
-    open_linear_file_cards,
     circular_file_input,
     expect_circular_file_card,
     toggle_disclosure,
@@ -255,9 +254,11 @@ def _load_complete_linear_inputs(page: Page) -> None:
         page,
         [FIRST_LINEAR_FIXTURE_PATH, GUI_LOSATN_DE3_FIXTURE_PATH]
     )
-    open_linear_file_cards(page)
     selections = page.get_by_role(
-        "group", name="GenBank / DDBJ File selection", exact=True
+        "group",
+        name="GenBank / DDBJ File selection",
+        exact=True,
+        include_hidden=True,
     )
     expect(selections).to_have_count(2)
     expect(selections.nth(0)).to_contain_text("NC_001416.gb")

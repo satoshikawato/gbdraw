@@ -302,6 +302,18 @@ def add_linear_files(page: Page, paths: list[Path]) -> None:
         expect(folds.filter(has_text="No file")).to_have_count(0)
 
 
+def linear_file_card_headers(page: Page) -> Locator:
+    """Return the header (summary) of every Linear File card, in order."""
+
+    return page.locator("details.file-card-fold > summary")
+
+
+def linear_add_files_zone(page: Page) -> Locator:
+    """Return the Linear Add files zone below the File list."""
+
+    return page.locator("[data-linear-file-add]").first
+
+
 def open_linear_file_cards(page: Page) -> None:
     """Open every folded File card, as a user does by clicking its header.
 
@@ -413,7 +425,10 @@ def linear_pair(page: Page, query_index: int, subject_index: int) -> Locator:
     endpoint_uids = []
     for index in (query_index, subject_index):
         record = page.get_by_role(
-            "group", name=f"Linear sequence {index}", exact=True
+            "group",
+            name=f"Linear sequence {index}",
+            exact=True,
+            include_hidden=True,
         )
         uid = record.get_attribute("data-linear-record-uid")
         if not uid:
