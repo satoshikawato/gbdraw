@@ -462,9 +462,8 @@ const RUNTIME_PREPARATION_STEPS = Object.freeze([
   msg('Preparing diagram runtime (first use): step {step} of {total}, starting gbdraw...')
 ]);
 
-// Messages other than init this Worker has handled. A snapshot is made only
-// while it is 0 and no font is registered (makeKeptSnapshot): it then holds
-// no input, file name, Session, request or font.
+// Messages other than init this Worker has handled: the kept write starts
+// once one has (keepKeptSnapshot).
 let handledRequests = 0;
 // The snapshot this Worker's cold boot made, until keepKeptSnapshot hands it
 // to the write. It is the one reference to the capture: the write builds its
@@ -473,11 +472,13 @@ let snapshotToKeep = null;
 
 // The snapshot of a cold boot whose source is `kept`, captured at the end of
 // initializeRuntime (the snapshot builder's point: after the Worker helpers
-// and a garbage collection, before any request or font reaches Python). Null
-// when refused or when the capture fails; the runtime goes on either way (the
-// capture copies memory).
+// and a garbage collection). No request or font has reached Python then: the
+// page posts init first and every request only after the init reply
+// (services/diagram-generation.js ensureWorkerInitialized), a Worker whose
+// init fails is terminated, so a Worker boots once, and the fonts replay
+// after this boot. Null when the capture fails; the runtime goes on either
+// way (the capture copies memory).
 const makeKeptSnapshot = (pyodide, key) => {
-  if (handledRequests !== 0 || fontRegistry !== null) return null;
   try {
     return capturePyodideSnapshot(pyodide, key);
   } catch {
@@ -499,6 +500,7 @@ const keepKeptSnapshot = () => {
   keepPyodideSnapshot(snapshot);
 };
 
+/** @param {import('../services/diagram-worker-protocol.js').DiagramWorkerInitMessage} message */
 const initializeRuntime = async ({
   id = null,
   pyodideIndexUrl,
@@ -506,7 +508,7 @@ const initializeRuntime = async ({
   localWheelUrls = [],
   gbdrawWheelUrl,
   runtimeInputsUrl,
-  pyodideSnapshotSource = { kind: 'none' }
+  pyodideSnapshotSource
 } = {}) => {
   if (runtime) return runtime;
   if (runtimePromise) return runtimePromise;
