@@ -57,6 +57,14 @@ BACKING_FILL = "#ffffff"
 BACKING_OPACITY = 0.7
 
 
+def halo_width(font_size: float) -> float:
+    """The stroke width of the halo of a label of ``font_size`` px, centred on the outline of its letters: it
+    reaches half of it beyond them. What ``label_halo`` draws and what a Linear region label keeps its letters
+    off (``linear_feature_label_obstacles``)."""
+
+    return HALO_WIDTH_EM * font_size
+
+
 def label_halo(text: Text, text_id: str) -> Use:
     """The halo of ``text``, which gets ``text_id`` as its ``id``; the caller draws it before the text."""
 
@@ -65,7 +73,7 @@ def label_halo(text: Text, text_id: str) -> Use:
         href=f"#{text_id}",
         fill="none",
         stroke=HALO_COLOR,
-        stroke_width=HALO_WIDTH_EM * float(text.attribs["font-size"]),
+        stroke_width=halo_width(float(text.attribs["font-size"])),
         stroke_linejoin="round",
         stroke_linecap="round",
     )
@@ -113,6 +121,27 @@ class UnderlineCasing:
         line.attribs["aria-hidden"] = "true"
         line.attribs["pointer-events"] = "none"
         return bind_label_part(line, feature_id)
+
+    def corners(self) -> tuple[Point, Point, Point, Point]:
+        """The drawn casing as a convex polygon: its butt-capped line with its width."""
+
+        length = math.dist(self.start, self.end)
+        if length == 0.0:
+            return (self.start, self.start, self.end, self.end)
+        half = 0.5 * self.width
+        nx, ny = (self.start[1] - self.end[1]) / length * half, (self.end[0] - self.start[0]) / length * half
+        (x1, y1), (x2, y2) = self.start, self.end
+        return ((x1 + nx, y1 + ny), (x2 + nx, y2 + ny), (x2 - nx, y2 - ny), (x1 - nx, y1 - ny))
+
+
+def linear_underline_casing(label: FeatureLabelInk) -> UnderlineCasing | None:
+    """The casing a Linear feature label's drawn underline gets (``label`` is its ink); None when no line is
+    drawn. What the drawer draws and what a region label keeps its letters off (OV-1357)."""
+
+    line = label.underline
+    if line is None or line[1] == line[2]:
+        return None
+    return underline_casing(line[1], line[2], label.font_size)
 
 
 def underline_casing(start: Point, end: Point, font_size: float) -> UnderlineCasing:
@@ -400,7 +429,9 @@ __all__ = [
     "feature_label_backing",
     "feature_label_box",
     "feature_label_drawn_parts",
+    "halo_width",
     "label_halo",
+    "linear_underline_casing",
     "region_label_front",
     "sector_backing",
     "SectorBacking",

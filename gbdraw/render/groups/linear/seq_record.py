@@ -10,7 +10,7 @@ from gbdraw.svg.elements import Group, Line, Rect, Text
 from ....canvas.linear import LinearCanvasGeometry
 from ....core.record_metadata import _read_coord_map, _record_source_start, _source_period, _wrap_source_base
 from ...drawers.linear.features import FeatureDrawer
-from ...drawers.label_backing import feature_label_box, label_halo, underline_casing
+from ...drawers.label_backing import feature_label_box, label_halo, linear_underline_casing
 from ...drawers.linear.labels import LabelDrawer
 from ...drawers.linear.wrap_rows import wrap_row_group
 from ...group_content import ScaleMarksThinned
@@ -192,10 +192,10 @@ class SeqRecordGroup:
         if line is not None:
             # The leader ends on its underline, which continues it (LP-D88), or stops above the letters.
             leader = (leader[0], line[0])
-            if line[1] != line[2]:
+            cased = linear_underline_casing(ink)
+            if cased is not None:
                 underline = self._leader_part(line[1], line[2], feature_id, width)
                 # The leader layer draws the leader up to its casing; its tail is drawn in front of the casing.
-                cased = underline_casing(line[1], line[2], float(label["font_size"]))
                 entry = cased.entry(leader[0], line[0])
                 casing = cased.element(feature_id)
                 tail = self._leader_part(entry, line[0], feature_id, width)
@@ -366,7 +366,7 @@ class SeqRecordGroup:
             halos = [
                 label_halo(text, stable_svg_id("label_text", self.record_group_id, label["feature_id"], index))
                 for index, (label, text, parts) in enumerate(zip(label_list, texts, styled))
-                if parts.has_leader and self.profile.label_style.protection == "halo"
+                if self.profile.label_style.draws_halo(has_leader=parts.has_leader)
             ]
             feature_group.elements[letters_at:letters_at] = [
                 *(parts.box for parts in styled if parts.box is not None),

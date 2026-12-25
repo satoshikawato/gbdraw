@@ -107,6 +107,11 @@ class FeatureLabelStyle:
 
         return self.protection == "box" and (has_leader or beside_feature)
 
+    def draws_halo(self, *, has_leader: bool) -> bool:
+        """Whether a Linear feature label gets this style's halo (``protection = halo``): a label with a leader."""
+
+        return self.protection == "halo" and has_leader
+
     @property
     def draws_from_ink(self) -> bool:
         """Whether this style draws a part placed from a label's letters (an underline or a box)."""
