@@ -710,7 +710,7 @@ def _project_root(shapes: _AdmissionShapes, fields: dict[str, Shape]) -> Shape:
 
     def drawing(mode: DiagramMode) -> Shape:
         """A drawing of ``mode``: its webFiles hold its bindings (the bindings reader checks them) and its mode's
-        request metadata only."""
+        request metadata only; its request, if it holds one, is of its mode (the request's reader checks the rest)."""
 
         name = f"SessionChecked{mode.capitalize()}Drawing"
         web_files = sorted(keys_of(DRAWING_WEB_FILES[mode]) | {"bindings"})
@@ -718,6 +718,7 @@ def _project_root(shapes: _AdmissionShapes, fields: dict[str, Shape]) -> Shape:
             # Sorted: a set's order changes between runs, and the generated Web modules list fields in order.
             {key: UNKNOWN for key in sorted(keys_of(SessionDrawing))}
             | {"id": STRING, "name": STRING, "mode": literal(mode), "ui": drawing_ui,
+               "renderRequest": nullable(obj({"mode": literal(mode)}, open=True)),
                "webFiles": shapes.named(f"{name}WebFiles", obj({key: UNKNOWN for key in web_files}, optional=web_files))},
             optional=sorted(keys_of(SessionDrawing) - {"id", "name", "mode"}),
         ))

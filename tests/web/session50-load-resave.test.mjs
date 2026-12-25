@@ -467,3 +467,63 @@ test('a stored Linear legend outside its mode reads bottom, not the absent outpu
     assert.deepEqual(dialog?.details, ['drawings[1].ui.layoutPreferences.legend = "upper_left"'], `opened ${opened}`);
   }
 });
+
+// OV-4617: a Session 51 drawing holds no saved request or one of its own mode
+// (`_checked_drawing`, carried in the admission description). Load reads a
+// drawing whose request is of the other mode as one whose request it cannot
+// read: the dialog lists it, the drawing stays with the settings and input
+// files of its draft, without a request or Results, and the other drawing
+// loads as it does from the unedited file. A file of that drawing alone loads
+// too. The file is the Web's Save, which writes each drawing's draft.
+test('a drawing whose saved request is of the other mode loads with its draft and no Result, listed, beside an unchanged drawing', async () => {
+  const saveOf = async (session) => {
+    const stashed = [];
+    let dialog = null;
+    const loaded = await importSession(await sessionLoadEvent(session), {
+      confirmLoadRepairs: async (asked) => { dialog = asked; return true; },
+      installLoadedArtifactSlots: (slots) => { stashed.push(...slots.stashed); }
+    });
+    assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+    return { items: dialog?.items, saved: await savedDocument('ov-4617', () => stashed) };
+  };
+  const { saved: file } = await saveOf(v49Session());
+  const { saved: reference } = await saveOf(structuredClone(file));
+  const drawingOf = (document, id) => document.drawings.find((drawing) => drawing.id === id);
+  const flipped = (document, id) => {
+    const faulty = drawingOf(document, id);
+    faulty.renderRequest.mode = faulty.mode === 'circular' ? 'linear' : 'circular';
+    return document;
+  };
+  // Save numbers the resources of a file that holds fewer again: `ids` names each by its file.
+  const keptAsDraft = (saved, id, label, ids = (bindings) => bindings) => {
+    const kept = drawingOf(saved, id);
+    const before = drawingOf(reference, id);
+    assert.deepEqual([kept.id, kept.name, kept.mode], [before.id, before.name, before.mode], label);
+    // Save writes a shown drawing's inputs as its draft request (OV-1904), of its own mode.
+    assert.ok(kept.renderRequest === null || kept.renderRequest.mode === kept.mode, label);
+    assert.deepEqual(kept.results ?? [], [], label);
+    assert.deepEqual(kept.config, before.config, `${label}: its draft settings`);
+    assert.deepEqual(ids(kept.webFiles.bindings), ids(before.webFiles.bindings), `${label}: its input files`);
+  };
+  const OPENED = 'Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.';
+  for (const [faultyId, items] of [
+    ['linear', [OPENED]],
+    ['circular', ['Saved Circular diagram: its settings could not be read; that diagram and its Results are left out.']]
+  ]) {
+    const loaded = await saveOf(flipped(structuredClone(file), faultyId));
+    assert.deepEqual(loaded.items, items, faultyId);
+    keptAsDraft(loaded.saved, faultyId, faultyId);
+    const otherId = faultyId === 'linear' ? 'circular' : 'linear';
+    assert.deepEqual(drawingOf(loaded.saved, otherId), drawingOf(reference, otherId), `${faultyId}: the other drawing`);
+  }
+  const only = flipped(structuredClone(file), 'linear');
+  only.drawings = [drawingOf(only, 'linear')];
+  only.ui.activeDrawingId = 'linear';
+  const named = JSON.stringify(only.drawings);
+  only.resources = Object.fromEntries(Object.entries(only.resources).filter(([id]) => named.includes(`"${id}"`)));
+  const alone = await saveOf(only);
+  assert.deepEqual(alone.items, [OPENED], 'the drawing alone');
+  assert.deepEqual(alone.saved.drawings.map((drawing) => drawing.id), ['linear']);
+  keptAsDraft(alone.saved, 'linear', 'the drawing alone',
+    (bindings) => JSON.parse(JSON.stringify(bindings).replace(/"resourceId":"[^"]*"/g, '"resourceId":""')));
+});

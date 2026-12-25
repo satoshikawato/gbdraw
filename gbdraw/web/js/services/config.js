@@ -276,6 +276,7 @@ import {
   projectArtifactState,
   projectDocumentMetadata,
   projectWebOnlyEditorMetadata,
+  drawingRequestFault,
   drawingSetIndex,
   drawingSetPath,
   openedDrawingOf,
@@ -2602,7 +2603,8 @@ const readResultSetRequest = ({ at, set }, project, version) => {
   const classified = classifyImportedComparisonIntent(/** @type {Parameters<typeof classifyImportedComparisonIntent>[0]} */ ({
     renderRequest, resources: project.resources
   }));
-  const read = readStoredRenderRequest(renderRequest, {
+  // A Session 51 drawing's request of another mode is one Load cannot read (OV-4617).
+  const read = drawingRequestFault(set, at) ?? readStoredRenderRequest(renderRequest, {
     featureCatalog: /** @type {UnvalidatedFields<'featureCatalog'>} */ (set.editorState)?.featureCatalog ?? null,
     legacyOrthogroupState: project.orthogroupState ?? null,
     resourceIds: new Set(isPlainObject(project.resources) ? Object.keys(/** @type {object} */ (project.resources)) : []),
@@ -2748,7 +2750,8 @@ const readStoredSetRequests = (rawData, stored, project, repairs, version) => {
     if (!Object.hasOwn(entry.set, 'renderRequest')) continue;
     const { read } = readResultSetRequest(entry, project, version);
     if ('kind' in read) {
-      const mode = /** @type {UnvalidatedFields<'mode'>} */ (entry.set.renderRequest)?.mode;
+      // A drawing's row names the drawing's mode, a Session 46-50 set's its request's.
+      const mode = /** @type {UnvalidatedFields<'mode'>} */ (drawingSetIndex(entry.at) === null ? entry.set.renderRequest : entry.set)?.mode;
       repairs.push(loadRepair({
         code: 'other-result-set-dropped', path: read.path, effect: 'dropped',
         ...(mode === 'circular' || mode === 'linear' ? { mode } : {})

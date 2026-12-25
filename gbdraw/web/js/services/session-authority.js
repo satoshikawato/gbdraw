@@ -17,7 +17,7 @@ import { diagnosticError } from '../utils/error-normalization.js';
 import { isWindowLosatFilenameEntry, normalizeLinearComparisonPlan } from './linear-comparisons.js';
 import { SESSION_ADMISSION_DESCRIPTION } from '../contracts/session-shape.generated.js';
 import { repairByDescription } from '../utils/contract-repair.js';
-import { isPlainObject } from '../utils/contract-shape.js';
+import { isPlainObject, shapeViolations } from '../utils/contract-shape.js';
 import { SESSION_PART_PATHS, drawingRenamed, drawingResultsDropped, loadRepair } from '../utils/load-repairs.js';
 import { distinctDrawingNames } from './drawing-view.js';
 import {
@@ -46,6 +46,7 @@ import {
 /** @import { AlignmentResetRequest } from './session-active-config-contract.js' */
 /** @import { ContractRepair, RepairPolicy } from '../utils/contract-repair.js' */
 /** @import { ContractShape } from '../utils/contract-shape.js' */
+/** @import { StoredRequestDropped } from './session-request.js' */
 /** @import { LoadRepair, Repaired } from '../utils/load-repairs.js' */
 /** @import { DrawingId } from './drawing-view.js' */
 
@@ -262,7 +263,8 @@ export const holdsNothing = (value) => value === undefined || value === null
  *   `ui.selectedResultIndex`), whose elements are never dropped one by one;
  * - `slices`: the mode slices, each a part of `modes`;
  * - `requestOwned`: fields the stored request's reader reads, absent ones
- *   included (`readSessionRequests`, K22);
+ *   included, with what the description says of them (`readSessionRequests`,
+ *   K22, `drawingRequestFault`);
  * - `readerOwnedObjects`: types whose keys and values the reader table reads
  *   (config-field-readers.js): the reader checks only that each is an object;
  * - `readerOwnedValues`: types whose values the reader table reads: the reader
@@ -299,7 +301,9 @@ const SESSION_READ_TYPES = Object.freeze(Object.fromEntries(Object.entries(SESSI
   }
   const fields = SESSION_PART_RULES.readerOwnedValues.includes(name)
     ? Object.fromEntries(Object.keys(shape.fields).map((field) => [field, READER_OWNED_VALUE]))
-    : shape.fields;
+    : Object.fromEntries(Object.entries(shape.fields).map(([field, value]) => [
+      field, SESSION_PART_RULES.requestOwned.includes(field) ? READER_OWNED_VALUE : value
+    ]));
   const optional = [...shape.optional, ...SESSION_PART_RULES.requestOwned.filter((field) => Object.hasOwn(fields, field) && !shape.optional.includes(field))];
   return [name, Object.freeze({ ...shape, fields: Object.freeze(fields), optional: Object.freeze(optional) })];
 })));
@@ -1416,6 +1420,46 @@ export const drawingSetPath = (index) => `${DRAWING_LIST_FIELD}[${index}].`;
 export const drawingSetIndex = (at) => {
   const matched = /^drawings\[(\d+)\]\.$/.exec(at);
   return matched ? Number(matched[1]) : null;
+};
+/**
+ * The drawing shapes of the admission description, one per mode (a Session
+ * 51's `drawings`; the reader picks a drawing's by its `mode`).
+ * @type {readonly Extract<ContractShape, { kind: 'object' }>[]}
+ */
+const ADMITTED_DRAWINGS = (() => {
+  const { types } = SESSION_ADMISSION_DESCRIPTION;
+  /** @param {ContractShape} shape @returns {ContractShape} */
+  const resolved = (shape) => (shape.kind === 'ref' ? resolved(types[shape.name]) : shape);
+  const band = SESSION_ADMISSION_DESCRIPTION.bands.find(({ minVersion }) => versionHoldsDrawings(minVersion));
+  const root = band ? resolved(types[band.root]) : null;
+  const list = root?.kind === 'object' ? resolved(root.fields[DRAWING_LIST_FIELD]) : null;
+  const drawings = list?.kind === 'array' ? resolved(list.items) : null;
+  return /** @type {Extract<ContractShape, { kind: 'object' }>[]} */ (
+    (drawings?.kind === 'union' ? drawings.options : []).map(resolved).filter((shape) => shape.kind === 'object'));
+})();
+/**
+ * Load: why a Session 51 drawing's stored request is not one its drawing
+ * holds by the admission description (a drawing holds a request of its own
+ * mode, `_checked_drawing`), as the request reader says so, or null. The
+ * description repair leaves the request to its reader (`requestOwned`), which
+ * leaves it out with what depends on it (`readResultSetRequest`), as a
+ * request it cannot read: the drawing stays with its settings. A set that is
+ * no drawing's, and a drawing without a request, have none.
+ * @param {SessionInput} set
+ * @param {ResultSetPath} at
+ * @returns {StoredRequestDropped | null}
+ */
+export const drawingRequestFault = (set, at) => {
+  const { mode, renderRequest } = /** @type {NonNullable<UnvalidatedFields<'mode' | 'renderRequest'>>} */ (set);
+  if (drawingSetIndex(at) === null || renderRequest == null) return null;
+  const drawing = ADMITTED_DRAWINGS.find(({ fields }) => {
+    const tag = fields.mode;
+    return tag?.kind === 'literal' && tag.values.includes(/** @type {string} */ (mode));
+  });
+  const shape = drawing?.fields.renderRequest;
+  if (!shape) return null;
+  const [found] = shapeViolations(renderRequest, shape, SESSION_ADMISSION_DESCRIPTION.types, `${at}renderRequest`);
+  return found ? { kind: 'request-dropped', path: found.path, reason: found.reason } : null;
 };
 /**
  * Load: a committed Result set as far as it can be restored (A7b, A9, A19,
