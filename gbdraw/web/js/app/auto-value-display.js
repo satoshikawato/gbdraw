@@ -36,7 +36,6 @@ const DEFAULTS = Object.freeze({
         tuckin: { 1: 1.0, 2: 0.70, 3: 0.50, 4: 0.30 }
       }
     },
-    definitionFontSizePx: 18,
     plotTitleFontSizePx: 32,
     tickLabelFontSizePx: 14,
     axisStrokeWidthPx: { short: 3, long: 1 },
@@ -44,7 +43,6 @@ const DEFAULTS = Object.freeze({
   },
   linear: {
     defaultCdsHeightPx: { short: 80, long: 20 },
-    definitionFontSizePx: { short: 24, long: 10 },
     labelFontSizePx: { short: 24, long: 5 },
     axisStrokeWidthPx: { short: 5, long: 2 },
     scaleFontSizePx: { short: 24, long: 16 },
@@ -73,7 +71,12 @@ const DEFAULTS = Object.freeze({
 // The length tiers and divisor of the Auto sliding window, the Depth window rule,
 // the scale tick tiers, the Auto track widths and the scalar-axis tick font rule
 // are Python's (gbdraw/auto_sizes.py), carried by the generated mode-profile data.
-const { slidingWindow, depthWindow, circularTicks, linearTicks, scalarAxisTickFont } = MODE_PROFILE_DATA.autoSizes;
+// The size an Auto Circular definition starts at and the Linear definition font are Python's too
+// (gbdraw/mode_profiles.py, gbdraw/data/config.toml).
+const {
+  slidingWindow, depthWindow, circularTicks, linearTicks, scalarAxisTickFont, circularDefinitionStartPx,
+  linearDefinitionFontPx
+} = MODE_PROFILE_DATA.autoSizes;
 const SLIDING_WINDOW_TIERS = [...slidingWindow.tiers, [Infinity, ...slidingWindow.above]];
 
 /** @param {unknown} value */
@@ -163,6 +166,8 @@ const normalizeLengthParam = (value) => {
  * @property {() => number | null | undefined} linearWrappedAxisLength while Wrap Rows is on, the bases on the
  *   longest drawn axis of the shown Result that drew this draft (Python's `drawnAxisLength`), null while it is not
  *   known; undefined while no record is cut, so the axis is the longest record
+ * @property {() => number | null} circularDefinitionDrawnPx the size the shown Circular Result of this drawing drew
+ *   an Auto definition at when Python drew it smaller than the start size (`drawnDefinitionFontPx`), else null
  */
 /** @type {WeakMap<RecordLengthState, DrawnLengthSources>} */
 const drawnLengthSources = new WeakMap();
@@ -655,8 +660,8 @@ const autoTextByKey = (state, drawing, key, context = null) => {
     case 'plotTitle': return plotTitleText(state, drawing);
     case 'definitionFontSize':
       return String(state?.mode?.value || state?.mode || 'circular') === 'circular'
-        ? withAuto(formatPx(DEFAULTS.circular.definitionFontSizePx))
-        : lengthDependentPx(state, drawing, DEFAULTS.linear.definitionFontSizePx);
+        ? withAuto(formatPx(drawnLengthSources.get(state)?.circularDefinitionDrawnPx() ?? circularDefinitionStartPx))
+        : lengthDependentPx(state, drawing, linearDefinitionFontPx);
     case 'legendBoxSize': return lengthDependentPx(state, drawing, DEFAULTS.legend.boxSizePx);
     case 'legendFontSize': return lengthDependentPx(state, drawing, DEFAULTS.legend.fontSizePx);
     case 'linearFeatureHeight': return lengthDependentPx(state, drawing, DEFAULTS.linear.defaultCdsHeightPx);
@@ -703,7 +708,8 @@ const autoTextByKey = (state, drawing, key, context = null) => {
  */
 export const createAutoValueDisplay = (state, sources = {}) => {
   drawnLengthSources.set(state, {
-    circularDiagrams: () => [], linearRecordLengths: () => [], linearWrappedAxisLength: () => undefined, ...sources
+    circularDiagrams: () => [], linearRecordLengths: () => [], linearWrappedAxisLength: () => undefined,
+    circularDefinitionDrawnPx: () => null, ...sources
   });
   /**
    * @param {string} key

@@ -37,7 +37,7 @@
      "status": "error",
      "error": "SESSION_SAVE_REQUIRES_GENERATE"
     },
-    "areas": "b68e2cf9f566"
+    "areas": "c5a4a1c6f14e"
    },
    "requests": {
     "committed": {
@@ -995,7 +995,7 @@
    "drawings.linear.form.legend": "6157fe4ca13ffd6b",
    "drawings.linear.adv.plot_title_position": "90ac7d874c657830"
   },
-  "b68e2cf9f566": {
+  "c5a4a1c6f14e": {
    "state.mode": "a61c6a9679c686ca",
    "state.sessionTitle": "7941c01c181e05cd",
    "state.results": "650520a1dcfa5736",
@@ -1055,7 +1055,7 @@
    "state.generationFailureRecovery": "1c197daef20de3f4",
    "state.svgContent": "7441dfc0c15462c2",
    "drawings.circular.addedLegendCaptions": "0f0bc932a5b9fc1e",
-   "drawings.circular.adv": "ae00fcdc941d8fff",
+   "drawings.circular.adv": "744f63034e31ccd5",
    "drawings.circular.annotationSets": "4f53cda18c2baa0c",
    "drawings.circular.canonicalLabelOverrideRows": "99bcfca61a865fe7",
    "drawings.circular.canvasPadding": "9b646bdfa19d75d9",

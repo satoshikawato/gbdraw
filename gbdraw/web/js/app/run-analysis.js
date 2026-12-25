@@ -6629,7 +6629,9 @@ export const createRunAnalysis = ({
           // The notice follows the Results the rerender drew: it goes when they fit (LP-D48).
           labelFitReports: execution.labelFitReports,
           // So does the input summary: the rerender draws the live Feature visibility.
-          inputSummaries: drawnInputSummaries(execution.inputSummaries)
+          inputSummaries: drawnInputSummaries(execution.inputSummaries),
+          // And the track geometry, with the size it drew an Auto definition at (PD-OI-078).
+          trackSlotResolvedGeometry: execution.generationMetadata.trackSlotGeometry || null
         }, {
           installResults(nextResults) {
             results.value = nextResults;

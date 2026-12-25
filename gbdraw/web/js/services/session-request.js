@@ -230,6 +230,8 @@ import {
   MODE_DEFAULT_FEATURE_TYPES,
   modeProfile,
   PACKAGED_FONT_FAMILY,
+  CIRCULAR_DEFINITION_AUTO_START_PX,
+  CIRCULAR_DEFINITION_AUTO_START_INTERVAL,
   resolveComparisonThresholds,
   trackDefaultsForMode
 } from '../mode-profiles.js';
@@ -6744,6 +6746,16 @@ const projectFullConfigOverrides = (config, mode) => {
   // default (null), not a font the drawing chose (OV-1014).
   if (projected[CONFIG_OVERRIDE_PATHS.fontFamily] === PACKAGED_FONT_FAMILY) {
     projected[CONFIG_OVERRIDE_PATHS.fontFamily] = null;
+  }
+  // A resolved config always names a Circular definition size; the packaged one is Auto (null), any other a size
+  // the drawing was given, as Python draws it (`_requested_definition_font`, OV-3323).
+  // Its line interval, when it follows that size, follows the drawn Auto size: Python reads a full config's interval
+  // so (`with_fit_row_overrides`), and an override would keep it (OV-4406).
+  if (mode === 'circular' && Number(projected[CONFIG_OVERRIDE_PATHS.circularDefinitionFontSize]) === CIRCULAR_DEFINITION_AUTO_START_PX) {
+    projected[CONFIG_OVERRIDE_PATHS.circularDefinitionFontSize] = null;
+    if (Number(projected[CONFIG_OVERRIDE_PATHS.circularDefinitionInterval]) === CIRCULAR_DEFINITION_AUTO_START_INTERVAL) {
+      projected[CONFIG_OVERRIDE_PATHS.circularDefinitionInterval] = null;
+    }
   }
   if (!Object.prototype.hasOwnProperty.call(projected, labelScopePath)) {
     const modeShowLabels = nestedConfigValue(config, `canvas.${mode}.show_labels`);
