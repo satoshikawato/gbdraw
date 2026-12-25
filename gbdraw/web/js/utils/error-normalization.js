@@ -619,6 +619,12 @@ const fieldName = (field) => {
  */
 export const settingName = (key) => (key.includes('.') && Object.hasOwn(FIELD_LABELS, key) ? namePart(key) : null);
 const CODES = new Set(Object.keys(DEFINITIONS));
+// The codes of a `CompositionMetadataError` (app/legend-layout/composition-actions.js): each says that a Result's diagram
+// composition cannot be read, so the Result is one that cannot be admitted, never a Session file that is not JSON
+// (OV-4755, OV-4756). The code decides, not the message.
+const COMPOSITION_FAILURE_CODES = new Set(['INVALID_COMPOSITION_METADATA', 'MISSING_COMPOSITION_METADATA', 'INVALID_SVG']);
+/** @type {{ code: string, stage: string }} */
+const COMPOSITION_FAILURE = Object.freeze({ code: 'RESULT_INVALID', stage: 'result-admission' });
 // Python exception classes the adapter may name for RENDER_FAILED (class names, never messages).
 const EXCEPTION_TYPES = new Set(`ValidationError ParseError ConfigError ExportError GbdrawError ZeroDivisionError
 FloatingPointError OverflowError ArithmeticError AssertionError AttributeError IndexError KeyError LookupError
@@ -1085,9 +1091,6 @@ const nativeValidation = (message) => {
   ])) if (template.test(message)) return { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'schema', reason } };
   if (/^Invalid managed flag for (?:circular|linear)\.[a-z_]+\.$/.test(message)) return { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'config', reason: 'FIELDS' } };
   if (/^Missing canonical resource:/.test(message)) return { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'schema', reason: 'FIELDS' } };
-  // A diagram whose composition metadata is not JSON (app/legend-layout/composition-actions.js) is a Result that cannot
-  // be read, never a Session file that is not JSON (OV-4755).
-  if (/^The SVG composition metadata is not valid JSON:/.test(message)) return { code: 'RESULT_INVALID', stage: 'result-admission' };
   // has() holds here, and every stored entry is a NativeValidation.
   if (NATIVE_VALIDATIONS.has(message)) return /** @type {NativeValidation} */ (NATIVE_VALIDATIONS.get(message));
   if (/^Invalid region (?:spec|coordinates) for LOSAT FASTA extraction: [\s\S]*$/.test(message)) {
@@ -1522,7 +1525,7 @@ export const normalizeUserFacingError = (value, {
 } = {}) => {
   if (!value) return null;
   const object = value && typeof value === 'object' ? value : {};
-  const source = /** @type {Record<string, any>} */ (object.code === 'CUSTOM_TRACK_PLAN_INVALID' ? typedTrackValidation(object) : CODES.has(object.code) ? object : nativeValidation(typeof value === 'string' ? value : object.message) || object);
+  const source = /** @type {Record<string, any>} */ (object.code === 'CUSTOM_TRACK_PLAN_INVALID' ? typedTrackValidation(object) : COMPOSITION_FAILURE_CODES.has(object.code) ? COMPOSITION_FAILURE : CODES.has(object.code) ? object : nativeValidation(typeof value === 'string' ? value : object.message) || object);
   // `summary`, `details`, and `actions` are assigned below, before the model is returned.
   const result = /** @type {UserFacingError} */ ({
     code: identifier(source.code, CODES, identifier(code, CODES, 'UNKNOWN')),

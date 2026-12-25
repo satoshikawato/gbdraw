@@ -6,6 +6,7 @@ import { normalizeCircularGeometryShortcuts } from '../../gbdraw/web/js/services
 import { diagnosticError, liveEditFailure, normalizeCaughtError, normalizeUserFacingError, operationErrorTitle, OUT_OF_MEMORY_CODE } from '../../gbdraw/web/js/utils/error-normalization.js';
 import { deserializeWorkerError, normalizeGenerationResponse } from '../../gbdraw/web/js/services/diagram-generation.js';
 import { MODE_PROFILE_DATA } from '../../gbdraw/web/js/mode-profiles.generated.js';
+import { COMPOSITION_METADATA_ATTRIBUTE, COMPOSITION_SCHEMA_ATTRIBUTE, CompositionMetadataError, parseCompositionMetadata } from '../../gbdraw/web/js/app/legend-layout/composition-actions.js';
 import { INPUT_NAME_CHARACTERS } from '../../gbdraw/web/js/contracts/schema.generated.js';
 globalThis.self = {};
 const { serializeError, callJsonHelper, resolveGenerationCleanupOutcome } = await import('../../gbdraw/web/js/workers/diagram-generation-worker.js');
@@ -1156,8 +1157,28 @@ test('a numeric series refusal names the series setting, Log Scale and BED rows'
 // OV-4755: a diagram whose composition metadata is not JSON (app/legend-layout/composition-actions.js) is a Result
 // that cannot be read, never a Session file that is not JSON: Load names the saved Result, and an operation in the
 // page keeps the sentence of a Result it cannot accept.
+/**
+ * The error that the real composition reader throws for a root SVG with these composition attributes.
+ * @param {string | null} schema
+ * @param {string | null} raw
+ * @param {boolean} [root]
+ * @returns {CompositionMetadataError}
+ */
+const compositionFailure = (schema, raw, root = true) => {
+  const attributes = { [COMPOSITION_SCHEMA_ATTRIBUTE]: schema, [COMPOSITION_METADATA_ATTRIBUTE]: raw };
+  const svg = root ? { getAttribute: (/** @type {string} */ name) => (Object.hasOwn(attributes, name) ? attributes[name] : null) } : null;
+  try {
+    parseCompositionMetadata(/** @type {Element} */ (/** @type {unknown} */ (svg)));
+  } catch (error) {
+    if (error instanceof CompositionMetadataError) return error;
+    throw error;
+  }
+  throw new Error('The composition reader accepted a broken composition.');
+};
+
 test('OV-4755: malformed composition metadata is a Result error, not a Session file error', () => {
-  const thrown = new Error('The SVG composition metadata is not valid JSON: Unexpected token } in JSON at position 3');
+  const thrown = compositionFailure('1', '{"legendSide":');
+  assert.match(thrown.message, /^The SVG composition metadata is not valid JSON:/);
   const load = normalizeUserFacingError(thrown, { operation: 'session-load' });
   assert.deepEqual([load.code, load.stage, load.context], ['RESULT_INVALID', 'result-admission', {}]);
   assert.equal(load.summary, 'The Session was not loaded: a Result saved in it could not be read. Choose another Session file, or Generate the diagram again from its input files.');
@@ -1165,4 +1186,30 @@ test('OV-4755: malformed composition metadata is a Result error, not a Session f
   assert.doesNotMatch(load.summary, /not a gbdraw Session|valid JSON/);
   const live = normalizeUserFacingError(thrown, { operation: 'generate' });
   assert.deepEqual([live.code, live.summary], ['RESULT_INVALID', 'The generated result could not be accepted. Retry the operation.']);
+});
+
+// OV-4756: every failure of the composition reader is a Result that cannot be read, chosen by the error's code: the
+// reasons other than malformed JSON were "The operation failed without recognized diagnostic information".
+test('OV-4756: every composition failure is a Result that cannot be read, by its code', () => {
+  const failures = {
+    'not JSON': compositionFailure('1', '{"legendSide":'),
+    'not an object': compositionFailure('1', '[1]'),
+    'unsupported schema': compositionFailure('9', '{}'),
+    'invalid field': compositionFailure('1', '{"legendSide":"nowhere"}'),
+    'incomplete': compositionFailure('1', null),
+    'missing': compositionFailure(null, null),
+    'no root SVG': compositionFailure(null, null, false)
+  };
+  assert.deepEqual(Object.values(failures).map((error) => error.code), ['INVALID_COMPOSITION_METADATA', 'INVALID_COMPOSITION_METADATA',
+    'INVALID_COMPOSITION_METADATA', 'INVALID_COMPOSITION_METADATA', 'INVALID_COMPOSITION_METADATA', 'MISSING_COMPOSITION_METADATA', 'INVALID_SVG']);
+  for (const [kind, error] of Object.entries(failures)) {
+    const load = normalizeUserFacingError(error, { operation: 'session-load' });
+    assert.deepEqual([kind, load.code, load.stage, load.context, load.actions], [kind, 'RESULT_INVALID', 'result-admission', {}, ['select-input']]);
+    assert.equal(load.summary, 'The Session was not loaded: a Result saved in it could not be read. Choose another Session file, or Generate the diagram again from its input files.');
+    const live = normalizeUserFacingError(error, { operation: 'generate' });
+    assert.deepEqual([kind, live.code, live.stage, live.summary], [kind, 'RESULT_INVALID', 'result-admission', 'The generated result could not be accepted. Retry the operation.']);
+  }
+  // The code decides, not the text: the same sentence with no composition code is not read as a composition failure.
+  const bare = normalizeUserFacingError(new Error(failures['not JSON'].message), { operation: 'session-load' });
+  assert.notEqual(bare.code, 'RESULT_INVALID');
 });
