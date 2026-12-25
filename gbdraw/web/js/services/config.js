@@ -226,8 +226,10 @@ import {
   applySpecificRuleProvenance, savedFeatureColorEdits, savedSpecificRules
 } from './specific-color-rules.js';
 import { isLegendOrderEdited } from './legend-svg.js';
-import { editorStateOfLegendEditLeaves, legendOfFoldedRuleRows, readLegendEditLeaves, resultSvgReader, ruleRowNamesFolded } from './legend-draft-rows.js';
-/** @import { ResultSvgReader, SavedDrawnResults } from './legend-draft-rows.js' */
+import {
+  editorStateOfLegendEditLeaves, inventoryOfFoldedRuleRows, legendOfFoldedRuleRows, readLegendEditLeaves, resultSvgReader, ruleRowNamesFolded
+} from './legend-draft-rows.js';
+/** @import { FoldedRuleRowNames, ResultSvgReader, SavedDrawnResults } from './legend-draft-rows.js' */
 import { readStoredLegendRows, readStoredLegendTexts } from './stored-legend-rows.js';
 import { PAINT_SLICE, captureFeatureFills, captureLegendPaint } from './drawing/paint.js';
 import { SETTINGS_SLICE } from './drawing/settings.js';
@@ -3415,7 +3417,7 @@ export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sou
     legendColorOverrides: lists.colorOverrides,
     legendStrokeOverrides: lists.strokeOverrides,
     originalLegendColors: kept.legend.originalColors,
-    originalLegendOrder: kept.legend.originalOrder,
+    originalLegendOrder: inventoryOfFoldedRuleRows(kept.legend.originalOrder, folded.folded),
     listedOrderEdited: isLegendOrderEdited(edits.legend.entries, kept.legend.originalOrder),
     rules: folded.rules,
     foldedRuleRowNames: folded.folded,
@@ -3464,13 +3466,14 @@ const admitLoadedSetResults = (logicalResults, { featureCatalog, mode, selectedF
  * @param {{ drawing: DrawingIdentity, at: ResultSetPath, featureCatalog: FeatureCatalog, admittedResults: Record<string, any>[],
  *   resources: Record<string, any>,
  *   resourceTable: any, webFiles: any, retainedBytes: number,
- *   repairs: LoadRepair[] | null, conservationPairs: ConservationPairs }} options `drawing` is the Load's drawing of the set (its slot's ID);
+ *   repairs: LoadRepair[] | null, conservationPairs: ConservationPairs, foldedRuleRowNames: FoldedRuleRowNames }} options `drawing` is the Load's drawing of the set (its slot's ID);
  *   `at` is where the file holds the set, for its repair rows; `repairs` collects what Load cannot restore of the set's editor state;
- *   `conservationPairs` are the hash pairs of the set's request (those of the entries the file wrote into its drawing).
+ *   `conservationPairs` are the hash pairs of the set's request (those of the entries the file wrote into its drawing);
+ *   `foldedRuleRowNames` is what the fold of the set's rule row names moved (`savedResultEdits`), which re-keys its inventory.
  */
 const buildLoadedArtifactSlot = (set, {
   drawing, at, featureCatalog, admittedResults: results, resources, resourceTable,
-  webFiles, retainedBytes, repairs, conservationPairs
+  webFiles, retainedBytes, repairs, conservationPairs, foldedRuleRowNames
 }) => {
   const mode = set.renderRequest.mode === 'linear' ? 'linear' : 'circular';
   const features = featureStateFromCatalog(featureCatalog, { mode });
@@ -3514,7 +3517,7 @@ const buildLoadedArtifactSlot = (set, {
       // The set's own manifest, adopted once it validates (D-197).
       proteinIdentityManifest: loadedProteinIdentityManifest(set.proteinIdentityManifest, { adoptCurrent: true })
     },
-    legend: editorState.legend,
+    legend: { ...editorState.legend, originalOrder: inventoryOfFoldedRuleRows(editorState.legend.originalOrder, foldedRuleRowNames) },
     // The artifact's committed request, as `canonicalRenderArtifactOwner` restores it.
     runtimeState: { canonical: /** @satisfies {CanonicalArtifactState} */ ({
       committedCanonicalSession: adoptRuntimeCanonicalSession({
@@ -8971,7 +8974,8 @@ const importSessionDocument = async (e, options = {}) => {
         }),
         repairs,
         retainedBytes: setCharactersOf(set) * 2,
-        conservationPairs: loadedConservationPairsOf(drawing.id)
+        conservationPairs: loadedConservationPairsOf(drawing.id),
+        foldedRuleRowNames: savedEdits.foldedRuleRowNames
       }));
     }
     // The slot the Load opens: the shown drawing's set when it is not the committed one.
@@ -9193,14 +9197,17 @@ const importSessionDocument = async (e, options = {}) => {
           repairs: null,
           at: '',
           drawing: { id: committedSetDrawingId, mode: generatedMode },
-          conservationPairs: loadedConservationPairsOf(committedSetDrawingId)
+          conservationPairs: loadedConservationPairsOf(committedSetDrawingId),
+          foldedRuleRowNames: committedSavedEdits.foldedRuleRowNames
         })
       : null;
     // The saved Result's editor edits: a Session 39 or older is read here,
-    // so what its reading loses is listed.
-    const artifactEditorState = currentSchemaSession ? restoredEditorState : normalizeEditorStateData(restoredEditorState, {
+    // so what its reading loses is listed. Its inventory is re-keyed by the fold of its rule row names, as the slot's is.
+    const readArtifactEditorState = currentSchemaSession ? restoredEditorState : normalizeEditorStateData(restoredEditorState, {
       repairs, path: 'editorState', sessionVersion: sourceSessionVersion
     });
+    const artifactEditorState = { ...readArtifactEditorState, legend: { ...readArtifactEditorState.legend,
+      originalOrder: inventoryOfFoldedRuleRows(readArtifactEditorState.legend.originalOrder, committedSavedEdits.foldedRuleRowNames) } };
     recordSessionLifecycleEvent('session-candidate-prepared');
     // BA-D25: what the candidate could not restore is listed before anything
     // changes; Cancel leaves the settings, Results, inputs, History and screen

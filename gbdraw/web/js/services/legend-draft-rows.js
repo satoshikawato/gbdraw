@@ -784,6 +784,17 @@ export const legendOfFoldedRuleRows = (legend, { keys, rekeys }) => {
   };
 };
 
+// The Legend inventory (`originalLegendOrder`) after the fold (`ruleRowNamesFolded`): a hidden key the fold read under
+// the rows it landed on at Load stands as those rows, at its place, each key once, so the inventory a Save writes and
+// a Restore places rows by names no key that no row or edit holds any more (D-106 addendum 6).
+/**
+ * @template {string} K
+ * @param {readonly K[]} inventory @param {FoldedRuleRowNames} folded
+ * @returns {K[]}
+ */
+export const inventoryOfFoldedRuleRows = (inventory, { rekeys }) => [...new Set(inventory
+  .flatMap((key) => /** @type {readonly K[]} */ (rekeys.hidden.get(key) ?? [key])))];
+
 // The leaf keys of a Legend edit read by Python's landing (`landedLegendRowKeys`, D-76, D-77), each with the rows it
 // lands on and the first of them the shown Result draws; a key that lands on no drawn row is dropped, as Python
 // ignores it.

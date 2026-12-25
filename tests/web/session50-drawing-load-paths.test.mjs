@@ -554,6 +554,16 @@ test('a CLI Session\'s hidden color-rule row named by its rule\'s written name s
   });
 });
 
+// D-106 addendum 6: the hidden written name kept its place in Python's order before the row it hides (the inventory a
+// Save writes and Restore places rows by); re-keyed in the same pass, the inventory names the rule's row once and no
+// key that no row or edit holds any more.
+test('a CLI Session\'s hidden color-rule row named by its rule\'s written name leaves no written name in the Legend inventory', async () => {
+  const ruleA = ruleRowOf('CDS', '^A$');
+  await load(await loadCliRuleRowNames('gbdraw-hidden-written-rule-order-', [[['CDS', 'A'], ['CDS', 'B']]], ['CDS\tproduct\t^A$\t#ff0000\tX'],
+    [['X', 'Y', 'true']]));
+  assert.deepEqual([...state.originalLegendOrder.value], [ruleA, 'other proteins'], 'the inventory holds the rule row, not X');
+});
+
 test('a CLI Session\'s order edit of a color-rule row by its rule\'s written name keeps its place under the rule\'s caption', async () => {
   const ruleA = ruleRowOf('CDS', '^A$');
   await load(await loadCliRuleRowNames('gbdraw-ordered-written-rule-name-', [[['CDS', 'A'], ['CDS', 'B']]], ['CDS\tproduct\t^A$\t#ff0000\tX'],
@@ -580,6 +590,7 @@ test('a stored Legend hide and color edit keyed by a rule\'s written name stay o
   assert.deepEqual([loaded.rules, loaded.dormant, loaded.deleted, loaded.colors, loaded.leaves['objects.legends.hidden_rows']],
     [['CDS ^A$ #ff0000 Y'], [], [[ruleA, ruleA]], { [ruleA]: '#00aa00' }, [ruleA]],
     'the name is the caption, and the hide and the color are the rule row\'s');
+  assert.deepEqual([...state.originalLegendOrder.value], [ruleA, 'other proteins'], 'the inventory names the rule row once, and not X');
 });
 
 // RV10e F5 (D-106 addendum 6): rule A named "CDS" by its row id, and the type row named "Genes" by the type's key, which
