@@ -101,6 +101,10 @@ class GallerySessionExample:
     # input paths resolve.
     session_from_command: bool = False
     command_dir: str = ""
+    # The inputs of a command whose files are kept in more than one folder: the repository path of each. Refresh
+    # runs the command in a folder that holds each under its own name, as a reader's download folder does, in
+    # place of ``command_dir``.
+    command_inputs: tuple[str, ...] = ()
 
     @property
     def session_path(self) -> Path:
@@ -109,6 +113,12 @@ class GallerySessionExample:
     @property
     def command_cwd(self) -> Path:
         return REPO_ROOT / self.command_dir
+
+    def command_input(self, name: str) -> Path:
+        """The file the command reads as ``name``."""
+
+        inputs = {Path(path).name: REPO_ROOT / path for path in self.command_inputs}
+        return inputs[name] if self.command_inputs else self.command_cwd / name
 
     @property
     def session_ref(self) -> str:
@@ -357,6 +367,11 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         command_kind="runnable",
         command_note="Download both HmmtDNA.gbk and HmmtDNA_qualifier_priority.tsv from Files before running the command.",
         command=HMMTDNA_ATSKEW_COMMAND,
+        session_from_command=True,
+        command_inputs=(
+            "gbdraw/web/tutorial-data/human-mitochondrion/HmmtDNA.gbk",
+            "gbdraw/web/gallery/files/HmmtDNA_qualifier_priority.tsv",
+        ),
     ),
     GallerySessionExample(
         id="tobacco-chloroplast",
