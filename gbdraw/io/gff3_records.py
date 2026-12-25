@@ -77,7 +77,7 @@ _GFF2_CHILD_TYPES = ("intron", "exon", "three_prime_UTR", "coding_exon", "five_p
 # --- Qualifier sources: what a node's qualifiers are built from ---------------------------------------------------
 
 
-@dataclass(frozen=True, eq=False, slots=True)
+@dataclass(eq=False, slots=True)
 class _LineQualifiers:
     """The qualifiers of an ordinary GFF3 row, built when its feature is: from its attribute column."""
 
@@ -87,21 +87,9 @@ class _LineQualifiers:
     parents: list[str] | None  # the Parent values, remapped in place (a child row)
 
 
-@dataclass(frozen=True, eq=False, slots=True)
-class _ReadyQualifiers:
-    """Qualifiers built while reading (a GFF2 row, an inferred parent)."""
-
-    qualifiers: Qualifiers
-
-
-@dataclass(frozen=True, eq=False, slots=True)
-class _MergedQualifiers:
-    """The qualifiers of a multipart feature: its members' qualifiers when they were joined."""
-
-    members: tuple[QualifierSource, ...]
-
-
-QualifierSource = _LineQualifiers | _ReadyQualifiers | _MergedQualifiers
+# An ordinary row's qualifiers, built when its feature is; qualifiers built while reading (a GFF2 row, an inferred
+# parent); or a multipart feature's members' sources, merged when it is built.
+QualifierSource = _LineQualifiers | Qualifiers | tuple["QualifierSource", ...]
 
 
 @dataclass(eq=False, slots=True)
@@ -324,7 +312,7 @@ def _gff2_located(columns: list[str | None], pairs: list[tuple[str, str]], start
         del quals["ID"]
     first_ids = quals.get("ID")
     return _Located(columns[0], start, end, strand, feature_type, line_id, first_ids[0] if first_ids else None,
-                    quals.get("Parent"), _ReadyQualifiers(quals))
+                    quals.get("Parent"), quals)
 
 
 def _map_columns(line: str, mapped: _MappedLines) -> None:
@@ -512,7 +500,7 @@ def _add_missing_parent(base: _Base, parent_id: str, cur_children: list[tuple[st
     start = min([c[1].parts[0][0] for c in cur_children])
     end = max([c[1].parts[0][1] for c in cur_children])
     line = _Located(cur_children[0][0], start, end, inferred_strand, canonical_feature_type("inferred_parent"),
-                    parent_id, parent_id, None, _ReadyQualifiers({"ID": [parent_id]}))
+                    parent_id, parent_id, None, {"ID": [parent_id]})
     return _add_toplevel_feature(base, line)
 
 
@@ -637,7 +625,7 @@ def _join(group: list[Gff3Node]) -> Gff3Node:
     first = group[0]
     return Gff3Node(first.type, _feature_id(first) or first.id, first.qualifier_id,
                     [part for member in group for part in member.parts], True,
-                    _MergedQualifiers(tuple(member.qualifiers for member in group)),
+                    tuple(member.qualifiers for member in group),
                     [child for member in group for child in member.children])
 
 
@@ -711,9 +699,9 @@ def _merged_qualifiers(members: list[Qualifiers]) -> Qualifiers:
 def _built_qualifiers(source: QualifierSource) -> Qualifiers:
     if isinstance(source, _LineQualifiers):
         return _line_qualifiers(source)
-    if isinstance(source, _ReadyQualifiers):
-        return source.qualifiers
-    return _merged_qualifiers([_built_qualifiers(member) for member in source.members])
+    if isinstance(source, dict):
+        return source
+    return _merged_qualifiers([_built_qualifiers(member) for member in source])
 
 
 def _location(node: Gff3Node) -> SimpleLocation | CompoundLocation:

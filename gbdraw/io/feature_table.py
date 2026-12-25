@@ -183,8 +183,8 @@ class FeatureColumns:
         self.rare: dict[int, Location] = {}
 
     def add(self, type_name: str, location: Location | None, block_offset: int = -1, block_size: int = 0) -> None:
-        """Write one row: the one place a location becomes columns. A location the columns cannot rebuild is kept as
-        a copy (the caller's object may be changed)."""
+        """Write one row of a location (``add_parts`` writes rows of exact parts). A location the columns cannot
+        rebuild is kept as a copy (the caller's object may be changed)."""
 
         row = len(self.operator)
         self.type_index.append(self.type_names.setdefault(type_name, len(self.type_names)))
