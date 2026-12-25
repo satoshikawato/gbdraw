@@ -3939,12 +3939,20 @@ test('CLI per-record rows keep File order available and move whole File blocks',
 /**
  * A Session whose Linear card draws a whole multi-record File (two-records.gb, cardinality all, no record chosen) beside
  * regex_rules.gb, with a saved comparison that names the File's records one by one (a hand-edited or older Session), so
- * Load asks for a decision on it.
+ * Load asks for a decision on it. A test may name the table's two records and write the saved comparisons its own way.
  * @param {import('@playwright/test').TestInfo} testInfo
+ * @param {{ query?: string, subject?: string, editComparisons?: (comparisons: Array<Record<string, unknown>>) => void }} [options]
  */
-const writeWholeCardSession = async (testInfo) => {
+const writeWholeCardSession = async (testInfo, {
+  query = 'TESTB',
+  subject = 'REGEX.1',
+  editComparisons = (comparisons) => {
+    Object.assign(comparisons.find((comparison) => comparison.kind === 'nucleotideBlast'),
+      { queryRecordIndex: 1, subjectRecordIndex: 2 });
+  }
+} = {}) => {
   const blast = testInfo.outputPath('testb-regex.tsv');
-  writeFileSync(blast, 'TESTB\tREGEX.1\t100\t300\t0\t0\t1\t300\t1\t300\t1e-30\t500\n');
+  writeFileSync(blast, `${query}\t${subject}\t100\t300\t0\t0\t1\t300\t1\t300\t1e-30\t500\n`);
   const cliSession = testInfo.outputPath('whole-card-cli.gbdraw');
   await promisify(execFile)('python', [
     '-m', 'gbdraw.cli', 'linear', '--gbk',
@@ -3958,8 +3966,7 @@ const writeWholeCardSession = async (testInfo) => {
   const session = await readSavedSession(new Blob([readFileSync(cliSession)]));
   const saved = shownSavedDrawing(session).renderRequest;
   Object.assign(saved.records[0], { cardinality: 'all', selector: null });
-  Object.assign(saved.comparisons.find((comparison) => comparison.kind === 'nucleotideBlast'),
-    { queryRecordIndex: 1, subjectRecordIndex: 2 });
+  editComparisons(saved.comparisons);
   const wholeSession = testInfo.outputPath('whole-card.gbdraw');
   writeFileSync(wholeSession, Buffer.from(await (await sessionFileOf(session)).arrayBuffer()));
   return wholeSession;
@@ -4044,6 +4051,59 @@ test('Clear on a loaded whole multi-record card splits it on Generate and crops 
     };
   });
   expect(drawn).toEqual({ records: ['TESTA', 'TESTB', 'REGEX.1'], ribbons: 0 });
+});
+
+// OV-4766: a Generate that splits the whole card and then commits nothing (here cancelled during its preparation)
+// gives the cards back as it found them, so Inherit afterwards draws the saved comparison instead of failing.
+test('A cancelled Generate after Replace gives a loaded whole multi-record card back, and Inherit then draws', async ({ page }, testInfo) => {
+  test.setTimeout(300000);
+  // The comparison of the File's records TESTA and TESTB (record indexes 0 and 1), saved twice: Load keeps it read-only
+  // and offers Inherit.
+  const wholeSession = await writeWholeCardSession(testInfo, {
+    query: 'TESTA',
+    subject: 'TESTB',
+    editComparisons: (comparisons) => { comparisons.splice(1, 0, structuredClone(comparisons[0])); }
+  });
+  await page.addInitScript(() => {
+    window.__GBDRAW_LOSAT_EXECUTOR__ = async (jobs) => jobs.map((job) => ({ cacheKey: job.cacheKey, text: '' }));
+  });
+  await openApp(page);
+  await loadDefinitionSession(page, wholeSession);
+  const cards = () => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.map((seq) => [seq.uid, seq.region_record_id]));
+  const loaded = await cards();
+  expect(loaded.map(([, record]) => record)).toEqual(['', '']);
+  const resolution = page.locator('[data-imported-comparison-resolution]');
+  await expect(resolution.getByRole('button', { name: 'Inherit saved comparison' })).toBeVisible();
+  await page.locator('[data-linear-comparison-card]').getByRole('group', { name: 'Set all adjacent comparisons' })
+    .getByRole('button', { name: 'Run LOSAT for all adjacent pairs' }).click();
+  await resolution.getByRole('button', { name: 'Replace with current controls' }).click();
+
+  // Cancel as soon as Generate's preparation has split the card.
+  const cancelled = await evaluateWithRetainedPromise(page, async () => {
+    const app = window.__GBDRAW_APP__;
+    const before = app.linearSeqs.length;
+    const run = app.runAnalysis();
+    while (app.linearSeqs.length === before) await new Promise((resolveTick) => setTimeout(resolveTick, 0));
+    app.cancelGeneration();
+    return { split: app.linearSeqs.length, outcome: (await run).status };
+  });
+  expect(cancelled).toEqual({ split: 3, outcome: 'canceled' });
+  expect(await cards()).toEqual(loaded);
+
+  await page.keyboard.press('Escape');
+  await resolution.getByRole('button', { name: 'Inherit saved comparison' }).click();
+  expect(await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.runAnalysis())).toEqual({ status: 'ok' });
+  expect(await cards()).toEqual(loaded);
+  const drawn = await page.evaluate(() => {
+    const svg = new DOMParser().parseFromString(window.__GBDRAW_APP__.currentResults()[0].content, 'image/svg+xml');
+    return {
+      records: [...new Set([...svg.querySelectorAll('[data-gbdraw-record-id]')].map(
+        (node) => node.getAttribute('data-gbdraw-record-id')))],
+      ribbonRecords: [...new Set([...svg.querySelectorAll('[data-pairwise-match-style]')].map((ribbon) =>
+        `${ribbon.getAttribute('data-query-record-index')}-${ribbon.getAttribute('data-subject-record-index')}`))]
+    };
+  });
+  expect(drawn).toEqual({ records: ['TESTA', 'TESTB', 'REGEX.1'], ribbonRecords: ['0-1'] });
 });
 
 test('@comparison-contract source order survives pending multi-record discovery', async ({ page }) => {
