@@ -216,7 +216,7 @@ def test_an_annotations_row_with_no_side_draws_as_the_row_stated_outside_and_its
     assert (tmp_path / "replay.svg").read_text(encoding="utf-8") == command
 
 
-def _preset_context(track_type: str) -> CircularPresetContext:
+def _preset_context(track_type: str, *, show_depth: bool = False) -> CircularPresetContext:
     from Bio import SeqIO
 
     from gbdraw.canvas import CircularCanvasConfigurator
@@ -228,7 +228,12 @@ def _preset_context(track_type: str) -> CircularPresetContext:
     cfg = GbdrawConfig.from_dict(
         modify_config_dict(
             load_config_toml("gbdraw.data", "config.toml"),
-            {"canvas.circular.track_type": track_type, "canvas.show_gc": True, "canvas.show_skew": True},
+            {
+                "canvas.circular.track_type": track_type,
+                "canvas.show_gc": True,
+                "canvas.show_skew": True,
+                "canvas.show_depth": show_depth,
+            },
         )
     )
     canvas = CircularCanvasConfigurator("t", CircularRenderProfile(cfg), "none", record)
@@ -239,7 +244,7 @@ def _preset_context(track_type: str) -> CircularPresetContext:
         strandedness=bool(cfg.canvas.strandedness),
         show_features=True,
         show_ticks=True,
-        show_depth=False,
+        show_depth=show_depth,
         show_gc=True,
         show_skew=True,
         track_ids=tuple(canvas.track_ids.items()),
@@ -259,6 +264,19 @@ def _preset_context(track_type: str) -> CircularPresetContext:
         # Pins: the only numeric row of its kind with an id the preset has no row for, and a ticks row, already
         # drew as stated.
         pytest.param(("features:features", "ticks:ticks", "skew:gc_skew"), "skew", id="only-numeric-row-of-its-kind"),
+        # A second depth row: depth does not count as an inside row the preset lacks, so the preset lanes stay on.
+        pytest.param(
+            (
+                "features:features",
+                "ticks:ticks",
+                "gc_content:gc_content",
+                "gc_skew:gc_skew",
+                "depth:depth@track_index=0",
+                "depth_2:depth@track_index=1",
+            ),
+            "depth_2",
+            id="second-depth-row",
+        ),
         pytest.param(("features:features", "ticks:ticks", "gc_content:gc_content", "gc_skew:gc_skew"), "ticks", id="ticks"),
     ],
 )
@@ -270,8 +288,8 @@ def test_a_row_with_no_side_plans_as_the_row_stated_at_its_default_side(
     from gbdraw.diagrams.circular.radial_layout import resolve_circular_radial_layout
     from gbdraw.tracks.circular import circular_slot_default_side, parse_circular_track_slots
 
-    context = _preset_context(track_type)
     given = parse_circular_track_slots(stack)
+    context = _preset_context(track_type, show_depth=any(slot.renderer == "depth" for slot in given))
     stated = [replace(slot, side=circular_slot_default_side(slot.renderer)) if slot.id == row_id else slot for slot in given]
 
     def drawn(slots: list[CircularTrackSlot]) -> tuple[frozenset[str], object]:
