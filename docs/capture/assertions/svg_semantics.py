@@ -42,6 +42,13 @@ root => {
   const recordIds = elements
     .map((element) => String(element.getAttribute('data-gbdraw-record-id') || ''))
     .filter(Boolean);
+  // Track slot groups by the slot tags gbdraw writes; their ids are hashed slot ids.
+  const slots = elements
+    .filter((element) => element.hasAttribute('data-gbdraw-slot-id'))
+    .map((element) => ({
+      slot: String(element.getAttribute('data-gbdraw-slot-id') || ''),
+      renderer: String(element.getAttribute('data-gbdraw-slot-renderer') || ''),
+    }));
   const featureElements = elements.filter((element) => (
     Boolean(element.getAttribute('data-gbdraw-feature-id')) &&
     !String(element.id || '').endsWith('__outline')
@@ -173,6 +180,7 @@ root => {
   return {
     svgCount: svgs.length,
     ids,
+    slots,
     recordIds,
     featureElementCount: featureElements.length,
     featureHeights: featureGeometry.map((entry) => entry.height),
@@ -415,6 +423,14 @@ def inspect_svg_file(path: Path) -> dict[str, Any]:
     return {
         "svgCount": 1 if _local_name(root.tag) == "svg" else 0,
         "ids": ids,
+        "slots": [
+            {
+                "slot": element.attrib["data-gbdraw-slot-id"],
+                "renderer": element.attrib.get("data-gbdraw-slot-renderer", ""),
+            }
+            for element in elements
+            if "data-gbdraw-slot-id" in element.attrib
+        ],
         "recordIds": [
             element.attrib["data-gbdraw-record-id"]
             for element in elements
@@ -1044,12 +1060,15 @@ def assert_first_circular_svg(report: dict[str, Any]) -> None:
     if feature_count != 37:
         raise AssertionError(f"Expected 37 mitochondrial feature elements, found {feature_count}")
 
-    ids = set(report.get("ids", []))
-    for expected_id in ("gc_content", "skew"):
-        if not ({expected_id, f"{expected_id}_0"} & ids):
-            raise AssertionError(f"Missing SVG track group: {expected_id}")
-    if not ({"tick", "ticks", "tick_0", "ticks_0"} & ids):
-        raise AssertionError("Missing the Circular coordinate-tick group")
+    # A track group's id is a hashed slot id (OV-3012), so find each by its slot tags.
+    slots = {(slot["slot"], slot["renderer"]) for slot in report.get("slots", [])}
+    for expected_slot in (
+        ("gc_content", "dinucleotide_content"),
+        ("gc_skew", "dinucleotide_skew"),
+        ("ticks", "ticks"),
+    ):
+        if expected_slot not in slots:
+            raise AssertionError(f"Missing SVG track slot: {expected_slot[0]}")
 
     texts = set(report.get("texts", []))
     for expected_text in (
