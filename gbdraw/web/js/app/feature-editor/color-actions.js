@@ -35,9 +35,9 @@ import {
   setLegendColor,
   setLegendStroke
 } from '../../services/drawing/paint.js';
-import { displayedLegendRowContext, featureTypeLegendGroups } from '../../services/feature-visibility.js';
+import { displayedLegendRowContext, featureTypeJoinableGroups, featureTypeLegendGroups } from '../../services/feature-visibility.js';
 import {
-  colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, drawsAsTypeColor, joinedGroupColor, joinedRuleColor,
+  colorRuleGroupTakes, drawnFeatureRowKeys, drawsAsTypeColor, joinedGroupColor, joinedRuleColor,
   legendEditRows, legendGroupOf, otherFeatureRowKey, reviseLegendRowRules, writtenLegendCaption
 } from '../../services/specific-color-rules.js';
 import { drawnBlockStrokeElement, featureStrokeElements } from '../../services/feature-dom.js';
@@ -1128,8 +1128,9 @@ export const createFeatureColorActions = ({
     // moves the features into that row's rules, and "This feature only" on a
     // row of several features splits a feature off: both write rules. A rename
     // of a row of one feature takes the whole row, whichever scope it has.
-    // The groups are those of the row's type, as the popup lists them for a feature of that type, also when no drawn
-    // feature has it (RV10b N1): a pick of a group of the row's color joins it.
+    // The groups are all those of the drawn types and the row's type (also when no drawn feature has it, RV10b N1),
+    // whichever types their rules are for (RV10c R-1): a pick of a group of the row's color, or a typed name of one
+    // after Keep both, joins it.
     const paletteType = request.joins || !takesWholeRow(request.sourceKey, features) ? null : paletteRowType(drawing, request.sourceKey, features);
     const namesRowOnly = paletteType !== null
       && !featureTypeLegendGroups(state, drawing, String(paletteType)).some((group) => captionsMatch(group.name, caption) && colorsMatch(group.color, color));
@@ -1284,22 +1285,27 @@ export const createFeatureColorActions = ({
     // built. A group gone by now is the name the pick wrote, read as a typed name. A
     // typed name's row is the one the Legend owner finds by its drawn name, else by its name (PD-OI-061
     // scenario revision 5: a shown numbered name such as `CDS (2)` names that row).
-    const group = request.joinGroup ? legendGroupOf(featureTypeLegendGroups(state, drawing, request.joinGroup.type), request.joinGroup.group) : null;
+    const group = request.joinGroup ? legendGroupOf(featureTypeJoinableGroups(state, drawing, request.joinGroup.type), request.joinGroup.group) : null;
     const targetKey = group ? group.rowKey : findLegendRowNamed(newCaption, currentColor);
     /** @template {KeptLegendRow} R @param {readonly R[]} entries @returns {R | null} */
     const rowOf = (entries) => entries.find((entry) => legendEntryKey(entry) === targetKey) || null;
     const listedTarget = rowOf(drawing.legendEntries.value);
     const deletedTarget = listedTarget ? null : rowOf(drawing.deletedLegendEntries.value);
     const targetRow = listedTarget || deletedTarget;
-    // A typed name that no row shows is a color-rule group's: of the groups
-    // of that name, the one in the renamed row's color (one name and one
-    // color share a Legend row), else the first.
-    const namedGroups = group || targetRow ? []
-      : colorRuleLegendGroups(displayedLegendRowContext(state, drawing))
-        .filter((candidate) => captionsMatch(candidate.name, newCaption));
-    const targetGroup = group || namedGroups.find((candidate) => colorsMatch(candidate.color, currentColor)) || namedGroups[0] || null;
     /** @param {readonly ColorFeature[]} rowFeatures */
     const featureTypes = (rowFeatures) => new Set(rowFeatures.map((feature) => feature?.type));
+    const sourceTypes = featureTypes(features);
+    const sourceType = [...sourceTypes][0];
+    // A typed name that no row shows is a color-rule group's: of the groups
+    // of that name, the one in the renamed row's color (one name and one
+    // color share a Legend row), else the first. The groups are all those of
+    // the drawn types and the renamed features' type, as the popup's list is
+    // derived for it (a hidden feature's type joins them), whichever types
+    // their rules are for: a typed name of a rule for another type asks.
+    const namedGroups = group || targetRow ? []
+      : featureTypeLegendGroups(state, drawing, sourceType === undefined ? undefined : String(sourceType))
+        .filter((candidate) => captionsMatch(candidate.name, newCaption));
+    const targetGroup = group || namedGroups.find((candidate) => colorsMatch(candidate.color, currentColor)) || namedGroups[0] || null;
     // The name and the color a Merge adopts, and the feature types the target
     // draws: a group's own (a picked one also when its row is listed), else
     // the row's name (never its key, OV-640), the color it shows (OV-282: the
@@ -1328,8 +1334,6 @@ export const createFeatureColorActions = ({
     // color-rule group that draws no row has the types of its rules. A picked
     // group takes each type one of its rules is for, whatever its row draws:
     // the popup lists it for that type, and every listed group can be joined.
-    const sourceTypes = featureTypes(features);
-    const sourceType = [...sourceTypes][0];
     const mergeAllowed = target !== null && sourceTypes.size === 1
       && (group ? colorRuleGroupTakes(group, String(sourceType)) : target.types.size === 1 && target.types.has(sourceType));
     const sameColor = target !== null && colorsMatch(target.color, currentColor);

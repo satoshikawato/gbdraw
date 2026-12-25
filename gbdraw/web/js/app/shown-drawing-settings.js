@@ -9,7 +9,7 @@
 import { linearAxisRulerApplies } from '../mode-profiles.js';
 import { SETTINGS_SLICE } from '../services/drawing/settings.js';
 import { labelSettingsVisible } from '../services/feature-placement.js';
-import { featureTypeLegendGroups } from '../services/feature-visibility.js';
+import { featureTypeJoinableGroups } from '../services/feature-visibility.js';
 import { COMPARISON_COLOR_KEYS } from '../utils/color-utils.js';
 import { toRaw } from '../utils/vue-raw.js';
 import { resolveGcContentNegativeColorValue } from './track-slot-colors.js';
@@ -73,7 +73,7 @@ export const createFeatureChoiceReaders = ({ state, shownLegendName }) => {
   const popupLegendGroups = computed(() => {
     const type = clickedFeature.value?.feat.type;
     if (type === undefined) return [];
-    return featureTypeLegendGroups(state, state.activeDrawing(), String(type))
+    return featureTypeJoinableGroups(state, state.activeDrawing(), String(type))
       .map(({ name, color, rowKey }) => ({ group: { name, color }, shownName: shownLegendName(rowKey) }))
       .sort((left, right) => left.group.name.localeCompare(right.group.name) || left.shownName.localeCompare(right.shownName));
   });

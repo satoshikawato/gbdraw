@@ -1030,8 +1030,10 @@ export const legendGroupOf = (groups, identity) => groups.find((group) => (
 export const colorRuleGroupTakes = (group, type) => group.types.includes(type) || group.types.includes('*');
 
 // The color-rule Legend groups of the drawing's rule table, each once, in rule
-// order; with `type`, those that take a feature of that type. The feature
-// popup's list and the target of a Legend rename read this one derivation. A
+// order, for the drawn types plus `type` (a feature of a type no drawn feature
+// has), all of them: a reader that wants the groups that take a feature of the
+// type keeps those (`colorRuleGroupTakes`). The feature popup's list, a pick's
+// commit and the target of a typed Legend rename read this one derivation. A
 // group's color is the swatch its rows are drawn in: a rule of the type color
 // value is in its type's color, and one for every type is in a group of each
 // drawn type (`typedRowFills`), which takes features of that type only. Its row
@@ -1067,8 +1069,17 @@ export const colorRuleLegendGroups = (context, type) => {
     if (!group.types.includes(rowType)) group.types.push(rowType);
     groups.set(key, group);
   }
-  return [...groups.values()].filter((group) => type === undefined || colorRuleGroupTakes(group, type));
+  return [...groups.values()];
 };
+
+/**
+ * Of those groups, the ones that take a feature of `type` (`colorRuleGroupTakes`; PD-OI-061 revision 4): the groups
+ * the feature popup lists for a feature of that type, and the groups among which a pick's commit finds the picked one
+ * (D-99). A typed name and the palette-row test read all the groups (`colorRuleLegendGroups`).
+ * @param {Parameters<typeof colorRuleLegendGroups>[0]} context
+ * @param {string} type
+ */
+export const colorRuleJoinableGroups = (context, type) => colorRuleLegendGroups(context, type).filter((group) => colorRuleGroupTakes(group, type));
 
 
 // THE move of a rule row's records when a commit changes its rule's selector: a rule at the same place of both

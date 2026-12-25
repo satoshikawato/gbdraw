@@ -8,7 +8,7 @@ import { createHistoryManager } from '../../gbdraw/web/js/services/history.js';
 import { compileDirectEditorMutationPlan, displayedLegendRowColors } from '../../gbdraw/web/js/app/candidate-render.js';
 import { readFileSync } from 'node:fs';
 import {
-  colorRuleLegendGroups, diffLegendIntents, joinedGroupColor, joinedRuleColor, legendRowRules, retiredRuleRows,
+  colorRuleJoinableGroups, colorRuleLegendGroups, diffLegendIntents, joinedGroupColor, joinedRuleColor, legendRowRules, retiredRuleRows,
   prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleLegendCaptions, savedResetTypeColors,
   savedFeatureColorEdits, savedRuleCaption, savedSpecificRules, specificRuleHasQualifier, captionedRuleRows, ruleRowId,
   resultLegendRowContexts, resultsRuleRowKeys, buildLegendIntents
@@ -2167,7 +2167,7 @@ test('Delete settings retires a taken-back rule row\'s records as removing the r
 const unmatchedRows = (rules, { palette, types }) => ({ rules, features: types.map((type) => ({ type })), palette, pythonRows: new Map(), drawnRows: new Map() });
 test('a palette rule\'s Legend group is in its type\'s color, one per drawn type for every type (OV-3801)', () => {
   const fills = { palette: TYPE_COLORS, types: ['rRNA', 'CDS'] };
-  assert.deepEqual(colorRuleLegendGroups(unmatchedRows([smallPalette, smallLiteral], fills), 'rRNA'), [
+  assert.deepEqual(colorRuleJoinableGroups(unmatchedRows([smallPalette, smallLiteral], fills), 'rRNA'), [
     { name: 'small rRNA', color: '#71ee7d', types: ['rRNA'], rowKey: ruleRowId(smallPalette) },
     { name: 'small rRNA', color: '#ff00ff', types: ['rRNA'], rowKey: ruleRowId(smallLiteral) }
   ]);
@@ -2175,7 +2175,7 @@ test('a palette rule\'s Legend group is in its type\'s color, one per drawn type
     { name: 'Ribosomal', color: '#71ee7d', types: ['rRNA'], rowKey: ruleRowId(everyPalette, 'rRNA') },
     { name: 'Ribosomal', color: '#54bcf8', types: ['CDS'], rowKey: ruleRowId(everyPalette, 'CDS') }
   ]);
-  assert.deepEqual(colorRuleLegendGroups(unmatchedRows([everyPalette], fills), 'CDS'),
+  assert.deepEqual(colorRuleJoinableGroups(unmatchedRows([everyPalette], fills), 'CDS'),
     [{ name: 'Ribosomal', color: '#54bcf8', types: ['CDS'], rowKey: ruleRowId(everyPalette, 'CDS') }],
     'a feature of a type joins the row of its type only');
   // A group whose rules draw no row is keyed by its first rule in rule order, in the drawn types and the clicked
@@ -2186,7 +2186,7 @@ test('a palette rule\'s Legend group is in its type\'s color, one per drawn type
   const everyType = { feat: '*', qual: 'product', val: 'x', color: TYPE_COLOR_VALUE, cap: 'Mixed' };
   const everyGreen = { feat: '*', qual: 'note', val: 'y', color: '#71ee7d', cap: 'Mixed' };
   const rrnaGreen = { feat: 'rRNA', qual: 'product', val: 'z', color: '#71ee7d', cap: 'Mixed' };
-  const [green] = colorRuleLegendGroups(unmatchedRows([everyType, everyGreen, rrnaGreen], drawn), 'tRNA').filter(({ color }) => color === '#71ee7d');
+  const [green] = colorRuleJoinableGroups(unmatchedRows([everyType, everyGreen, rrnaGreen], drawn), 'tRNA').filter(({ color }) => color === '#71ee7d');
   assert.deepEqual(green, { name: 'Mixed', color: '#71ee7d', types: ['*', 'rRNA'], rowKey: ruleRowId(everyGreen) },
     'the group\'s row is its first drawn rule\'s, not the rRNA row of the rule for every type that no type draws');
 });

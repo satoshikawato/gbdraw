@@ -21,7 +21,7 @@ import { paintOf, setFeatureStroke } from './drawing/paint.js';
 import { replaceAnnotationTarget } from './drawing/annotation-sets.js';
 import { featureOverrideKey } from './feature-override-identity.js';
 import {
-  colorRuleLegendGroups, featureLegendRows, legendRuleCaption, ruleFillsOf, ruleRowFills, ruleRowId
+  colorRuleJoinableGroups, colorRuleLegendGroups, featureLegendRows, legendRuleCaption, ruleFillsOf, ruleRowFills, ruleRowId
 } from './specific-color-rules.js';
 /** @import { PaintSlice } from './drawing/paint.js' */
 /** @import { ExtractedFeature } from './feature-metadata-extraction.js' */
@@ -990,14 +990,23 @@ export const displayedLegendRowContext = (state, drawing) => ({
 });
 
 /**
- * The color-rule Legend groups of the displayed Result for a feature of `type`: the groups the feature popup lists, and
- * the groups among which the commit finds a pick from that list (D-99). The type joins the drawn types, so a group
- * the list offers only for the clicked type (a hidden feature of a type no drawn feature has) is found at the commit.
+ * The color-rule Legend groups of the displayed Result for a feature of `type`, all of them: the type joins the drawn
+ * types, so a group in the color of a type no drawn feature has (a hidden feature's) is there. A typed name is read
+ * against these (a group of another type's rules has a name the rename asks about), and the palette-row test too.
+ * @param {DisplayedLegendState} state
+ * @param {Parameters<typeof displayedLegendRowContext>[1]} drawing
+ * @param {string | undefined} type The renamed feature's type; undefined for a row of no feature (the drawn types).
+ */
+export const featureTypeLegendGroups = (state, drawing, type) => colorRuleLegendGroups(displayedLegendRowContext(state, drawing), type);
+
+/**
+ * Of those groups, the ones that take a feature of `type` (`colorRuleJoinableGroups`): the groups the feature popup
+ * lists, and the groups among which a pick's commit finds the picked one (D-99).
  * @param {DisplayedLegendState} state
  * @param {Parameters<typeof displayedLegendRowContext>[1]} drawing
  * @param {string} type The clicked feature's type.
  */
-export const featureTypeLegendGroups = (state, drawing, type) => colorRuleLegendGroups(displayedLegendRowContext(state, drawing), type);
+export const featureTypeJoinableGroups = (state, drawing, type) => colorRuleJoinableGroups(displayedLegendRowContext(state, drawing), type);
 
 /**
  * What `displayedDrawnState` reads of the app state.
