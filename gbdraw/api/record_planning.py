@@ -113,7 +113,7 @@ from .options import (
     LinearDiagramOptions,
     LinearMultiRecordOptions,
 )
-from gbdraw.features.source import SourceFeatureCatalog, SourceFeatureIdentity, capture_source_features
+from gbdraw.features.source import SourceFeatureCatalog, SourceFeatureIdentity
 from gbdraw.annotations.models import FeatureSelector
 from gbdraw.features.ids import compute_feature_hash_from_location_parts
 
@@ -1793,12 +1793,11 @@ def _load_source_records(
             else None
         )
 
-        def build(index: int) -> tuple[SeqRecord, SourceFeatureCatalog]:
+        def build(index: int) -> SeqRecord:
             # A flat file's record is built from its own feature region; any other record holds its features.
-            record = record_with_features(headers[index])
-            return record, capture_source_features(record) if catalogs is None else catalogs[index]
+            return record_with_features(headers[index])
 
-        return ParsedRecordInputs(headers, build)
+        return ParsedRecordInputs(headers, build, catalogs)
 
     cache_spec = _prepared_source_cache_spec(source)
     if cache_spec is None:

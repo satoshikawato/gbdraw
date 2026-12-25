@@ -18,7 +18,7 @@ from Bio.Seq import Seq
 from Bio.SeqFeature import FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 
-from gbdraw.api.prepared import PreparedBiologicalInputCache, PreparedResourceIdentity
+from gbdraw.api.prepared import ParsedRecordInputs, PreparedBiologicalInputCache, PreparedResourceIdentity
 from gbdraw.exceptions import ValidationError
 from gbdraw.comparisons.losat_jobs import losat_source_ids
 from gbdraw.session_request_codec import encode_canonical_request
@@ -248,38 +248,111 @@ def _write_flat_and_gff3(tmp_path: Path) -> tuple[Path, Path, Path]:
     return genbank, gff, fasta
 
 
-@pytest.mark.parametrize("kind", ["genbank", "gff3"])
-def test_retained_bytes_count_a_record_when_it_is_built(tmp_path: Path, kind: str) -> None:
-    """A parsed source counts each record's features and catalog once a reader builds it, also after the put."""
+def _assert_each_parse_is_counted_again(cache: PreparedBiologicalInputCache) -> None:
+    """Each parse's bytes equal a count from its value (what its load holds, then each record built), with every
+    record built so far counted; the running total equals the entries' sum."""
 
+    from gbdraw.api.prepared import _built_record_bytes, _retained_bytes
+
+    for entries in cache._layers.values():
+        for entry in entries.values():
+            value = entry.value
+            if isinstance(value, ParsedRecordInputs):
+                assert entry.retained_bytes == _retained_bytes(value, 0) + sum(
+                    _built_record_bytes(value, index, built.record, built.source_features)
+                    for index, built in value._built.items()
+                )
+    _assert_bookkeeping_matches_a_recount(cache)
+
+
+def _parse_of(tmp_path: Path, kind: str) -> ParsedRecordInputs:
     from gbdraw.api.request_render import load_render_source_records
     from gbdraw.api.requests import GenBankInputSource, GffFastaInputSource
 
     genbank, gff, fasta = _write_flat_and_gff3(tmp_path)
-    source = GenBankInputSource(genbank) if kind == "genbank" else GffFastaInputSource(gff, fasta)
-    parsed = load_render_source_records(source)
+    return load_render_source_records(
+        GenBankInputSource(genbank) if kind == "genbank" else GffFastaInputSource(gff, fasta)
+    )
+
+
+@pytest.mark.parametrize("kind", ["genbank", "gff3"])
+def test_retained_bytes_count_a_record_when_it_is_built(tmp_path: Path, kind: str) -> None:
+    """A parsed source counts what its load holds at put and each record's features and catalog once a reader
+    builds it, in a transaction or outside one; a GFF3 parse holds every record and catalog from its load."""
+
+    parsed = _parse_of(tmp_path, kind)
     path, identity = _resource(tmp_path)
     cache = PreparedBiologicalInputCache()
     with cache.transaction(resource_paths={path: identity}, diagnostics=None):
         cache.get_or_build("parsed", ("parsed",), frozenset({identity}), lambda: parsed)
     before = cache._layers["parsed"][("parsed",)].retained_bytes
+    if kind == "gff3":
+        # What dev counted for the parse, at put: its records hold their features, its load made every catalog.
+        assert before == _dev_estimate(
+            list(parsed.headers), [parsed.source_features(index) for index in range(len(parsed.headers))]
+        )
+    _assert_each_parse_is_counted_again(cache)
 
     diagnostics: dict[str, dict[str, int]] = {"metrics": {}}
     with cache.transaction(resource_paths={path: identity}, diagnostics=diagnostics):
         assert cache.get_or_build("parsed", ("parsed",), frozenset({identity}), object) is parsed
         built = parsed.record(1)
     after = cache._layers["parsed"][("parsed",)].retained_bytes
-
-    # A flat file's header holds no features: building the record adds them and its catalog. A GFF3 header holds
-    # its features already (counted when the parse was put): building it adds its catalog.
-    assert after >= before + (len(built.features) * 512 if kind == "genbank" else 128 * len(built.features)) > before
-    _assert_bookkeeping_matches_a_recount(cache)
+    # A flat file's header holds no features: building the record adds them and its catalog. A GFF3 record is its
+    # header, and its catalog was made by the load: building it adds nothing.
+    if kind == "genbank":
+        assert after >= before + len(built.features) * 512 + 128 * len(built.features) > before
+    else:
+        assert after == before
+    _assert_each_parse_is_counted_again(cache)
     assert diagnostics["metrics"]["preparedInputCacheRetainedBytes"] == cache._retained_total
-    # Every record built: what dev counted for the parse that held them all.
+
+    # A record built outside a transaction is counted by the next commit that keeps its parse.
+    parsed.record(0)
     with cache.transaction(resource_paths={path: identity}, diagnostics=None):
         cache.get_or_build("parsed", ("parsed",), frozenset({identity}), object)
-        parsed.record(0)
+    # Every record built: what dev counted for the parse that held them all.
     assert cache._layers["parsed"][("parsed",)].retained_bytes == _dev_estimate(
         list(parsed.all_records()), [parsed.source_features(index) for index in range(len(parsed.headers))]
     )
-    _assert_bookkeeping_matches_a_recount(cache)
+    _assert_each_parse_is_counted_again(cache)
+
+    # A new token evicts the parse: nothing is left counted.
+    renewed = PreparedResourceIdentity("resource-1", "render-resource-2", 64)
+    with cache.transaction(resource_paths={path: renewed}, diagnostics=None):
+        pass
+    assert not cache._layers["parsed"]
+    assert cache._retained_total == 0
+
+
+@pytest.mark.parametrize("kind", ["genbank", "gff3"])
+def test_a_published_parse_counts_the_records_built_before_it_is_published(tmp_path: Path, kind: str) -> None:
+    """A helper lookup that publishes its inputs, and a write that fails, publish a parse with the records built in
+    them counted; a second publish of it adds nothing."""
+
+    path, identity = _resource(tmp_path)
+    cache = PreparedBiologicalInputCache()
+    for name in ("first", "second"):
+        (tmp_path / name).mkdir()
+    first = _parse_of(tmp_path / "first", kind)
+    with cache.transaction(resource_paths={path: identity}, diagnostics=None, read_only=True, publish_inputs=True):
+        cache.get_or_build("parsed", ("first",), frozenset({identity}), lambda: first)
+        first.record(1)
+    assert list(cache._layers["parsed"]) == [("first",)]
+    _assert_each_parse_is_counted_again(cache)
+
+    second = _parse_of(tmp_path / "second", kind)
+    with pytest.raises(_Failure):
+        with cache.transaction(resource_paths={path: identity}, diagnostics=None):
+            cache.get_or_build("parsed", ("first",), frozenset({identity}), object)
+            cache.get_or_build("parsed", ("second",), frozenset({identity}), lambda: second)
+            second.record(0)
+            raise _Failure()
+    assert list(cache._layers["parsed"]) == [("first",), ("second",)]
+    _assert_each_parse_is_counted_again(cache)
+    total = cache._retained_total
+    with pytest.raises(_Failure):
+        with cache.transaction(resource_paths={path: identity}, diagnostics=None):
+            raise _Failure()
+    assert cache._retained_total == total
+    _assert_each_parse_is_counted_again(cache)
