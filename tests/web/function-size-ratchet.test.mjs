@@ -73,7 +73,7 @@ const MAX_FUNCTION_STATEMENTS = 85;
 const FUNCTION_STATEMENTS = {
   'app/align-at-feature.js::createFeatureAnchorAction': 94,
   'app/annotations.js::createAnnotationEditor': 216,
-  'app/app-setup.js::createAppSetup': 1076,
+  'app/app-setup.js::createAppSetup': 1073,
   'app/candidate-render.js::compilePlanBundle': 218,
   'app/circular-record-controls.js::createCircularSourceEdits': 86,
   'app/circular-track-slots.js::createCircularTrackSlotEditor': 807,
@@ -151,7 +151,7 @@ const FUNCTION_STATEMENTS = {
 };
 
 const COMPOSITION_ROOT_LOGIC_STATEMENTS = {
-  'app/app-setup.js::createAppSetup': 593,
+  'app/app-setup.js::createAppSetup': 590,
   'app/feature-editor.js::createFeatureEditor': 0,
   'app/legend-layout.js::createLegendLayout': 56,
   'app/legend.js::createLegendManager': 21

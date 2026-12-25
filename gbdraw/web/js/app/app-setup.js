@@ -27,7 +27,6 @@
 /** @import { RecordIdentitySources } from '../services/record-draw-selection.js' */
 /** @import { RegionSourceFeature } from './region-drawing.js' */
 /** @import { LinearCardValuesOrigin } from '../services/drawing/linear-record-split.js' */
-/** @import { LinearGenerateSplit } from './record-discovery-requests.js' */
 import { createRulePreparation } from './rule-matching.js';
 import { displayedLegendRowColors, editorPaintDomains, keptLegendRowColors, LIVE_EDIT_DOMAINS } from './candidate-render.js';
 import { createDeclinedPaintDisplay, createDepartedResultIntent, createDisplayedResultProjection, createEditorIntentShow, createMountedEditorIntentProjection } from './editor-intent.js';
@@ -887,7 +886,7 @@ export const createAppSetup = () => {
   });
 
   const {
-    pendingDiscoveryOf, requestRecordListAfterUpload, listedDrawingOf, readInputRecords
+    pendingDiscoveryOf, takeLinearUpload, requestRecordListAfterUpload, listedDrawingOf, readInputRecords
   } = createRecordDiscoveryRequests({ state });
   /**
    * The state edit of a discovered Linear card's split: the record cards come from `splitLinearCardRecords`, which
@@ -923,12 +922,7 @@ export const createAppSetup = () => {
   const handleLinearRecordsDiscovered = ({ drawingId, uid, records }) => {
     const drawing = listedDrawingOf(drawingId);
     if (!drawing) return false;
-    // A file just uploaded into the card owns none of the card's record values (IN-04); a loaded or edited card's
-    // values are its own. Only an upload infers record definitions and opens the record list; a loaded Session
-    // keeps its own.
-    const { uploads } = pendingDiscoveryOf(drawing);
-    const origin = uploads.has(uid) ? 'upload' : 'load';
-    const fromUpload = !state.sessionImportRollbackInProgress.value && uploads.delete(uid);
+    const { origin, fromUpload } = takeLinearUpload(drawing, uid);
     const expanded = expandDiscoveredLinearRecords(drawing, {
       uid, records, origin, inferDefinitions: fromUpload && drawing.inputType.value === 'gb'
     });
@@ -956,7 +950,7 @@ export const createAppSetup = () => {
     state, getAnnotationRecordCatalog, sessionOperationAvailability
   });
   const {
-    handleCircularRecordsDiscovered, materializeAutomaticLinearRecords, prepareLinearGenerate
+    handleCircularRecordsDiscovered, materializeAutomaticLinearRecords, generateWithLinearSplit
   } = createRecordDiscoveryRuns({
     pendingDiscoveryOf, requestRecordListAfterUpload, listedDrawingOf, rebindAnnotationRecords,
     refreshLinearRecords: linearRecordSelector.refresh,
@@ -2865,11 +2859,10 @@ export const createAppSetup = () => {
     // Result comes in with its workspace at the pane's top while the Preview is still shown.
     settingsPaneActions.showPhonePane('preview', { workspace: false });
     const patternDrafts = featureActions.captureSpecificRulePatternDrafts();
-    /** @type {LinearGenerateSplit | null} */
-    let split = null;
-    const generated = runGeneratedDiagramAnalysis(null, null, null, {
+    // A Generate that commits no Result gives back the split its record step wrote (OV-4766).
+    return generateWithLinearSplit(drawing, (prepareLinearRecords) => runGeneratedDiagramAnalysis(null, null, null, {
       prepareGenerate: async () => {
-        if (mode.value === 'linear') split = await prepareLinearGenerate(drawing);
+        if (mode.value === 'linear') await prepareLinearRecords();
         if (similarityAlignmentActions?.validateBeforeGenerate) {
           const validation = await similarityAlignmentActions.validateBeforeGenerate();
           if (validation?.status !== 'ok') {
@@ -2930,15 +2923,7 @@ export const createAppSetup = () => {
           featureActions.restoreSpecificRulePatternDrafts(patternDrafts);
         }
       }
-    });
-    // A Generate that commits no Result gives back the split its record step wrote (OV-4766). One that stops to ask
-    // for missing BLAST tables keeps it, as a committed one does: a table chosen in the dialog stays on its pair, and
-    // the dialog's Generate or Skip runs on the split cards.
-    return generated.then((outcome) => {
-      const askedForTables = outcome?.status === 'blocked' && outcome.reason === 'missing-blast-tsv';
-      if (outcome?.status !== 'ok' && !askedForTables) split?.takeBack();
-      return outcome;
-    });
+    }));
   };
   // E1 (PD-OI-079): an error about another drawing's Result (Save of a
   // legacy Result kept in that drawing) offers Generate there: the action

@@ -110,8 +110,9 @@ test('Generate splits the automatic cards unless it keeps the saved comparison o
 // OV-4766: the split is written before Generate decides to run, so a Generate that commits no Result (Cancel, a
 // refused comparison, a LOSAT or Python error, a busy or blocked alignment) takes it back: the drawing's cards are
 // installed as Generate found them (same uids, same order), and a later Inherit meets the cards its saved comparison
-// names. A committed Generate keeps the split, and so does one that stops to ask for missing BLAST tables (its runner
-// calls no take-back). The take-back runs only while the cards are exactly what the split wrote.
+// names. A committed Generate keeps the split, and so does one that stops to ask for missing BLAST tables
+// (`generateWithLinearSplit` calls no take-back for either). The take-back runs only while the cards are exactly what
+// the split wrote.
 test('A splitting Generate that commits no Result gives the cards back as it found them', async () => {
   /** @type {[string, string[], unknown[]][]} */
   const restored = [];
@@ -137,7 +138,7 @@ test('A splitting Generate that commits no Result gives the cards back as it fou
   });
   const { prepareLinearGenerate } = runs;
   assert.deepEqual(Object.keys(runs).sort(),
-    ['handleCircularRecordsDiscovered', 'materializeAutomaticLinearRecords', 'prepareLinearGenerate']);
+    ['generateWithLinearSplit', 'handleCircularRecordsDiscovered', 'materializeAutomaticLinearRecords', 'prepareLinearGenerate']);
   const intent = (action) => ({ disposition: IMPORTED_COMPARISON_DISPOSITIONS.PRESERVED_READ_ONLY, action });
   const drawing = (id, action) => {
     const inputs = INPUTS_SLICE.create();
@@ -201,4 +202,58 @@ test('A splitting Generate that commits no Result gives the cards back as it fou
   const inherit = drawing('inherit', IMPORTED_COMPARISON_ACTIONS.INHERIT);
   assert.equal(await prepareLinearGenerate(inherit), null);
   assert.equal(restored.length, 3);
+});
+
+// OV-4766: which Generate outcome keeps the split is decided once, by the owner that wrote it
+// (`generateWithLinearSplit`): an outcome other than a committed Result or a stop at the missing-tables dialog takes
+// it back, and the runner's outcome comes back unchanged.
+test('A Generate keeps its split only when it commits a Result or asks for missing BLAST tables', async () => {
+  /** @type {string[]} */
+  const restored = [];
+  const { generateWithLinearSplit } = createRecordDiscoveryRuns({
+    pendingDiscoveryOf: () => ({ expansions: new Map(), circularUpload: null }),
+    requestRecordListAfterUpload: () => {},
+    listedDrawingOf: () => null,
+    rebindAnnotationRecords: () => {},
+    refreshLinearRecords: async (drawing) => {
+      const next = drawing.linearSeqs.flatMap((seq) => (seq.region_record_id ? [seq]
+        : [{ ...seq, region_record_id: 'TESTA' }, { ...seq, uid: `split-${drawing.id}`, region_record_id: 'TESTB' }]));
+      replaceLinearSeqs(drawing.slices.inputs, next);
+      return { status: 'ok' };
+    },
+    restoreLinearCards: (drawing, { cards }) => {
+      restored.push(drawing.id);
+      replaceLinearSeqs(drawing.slices.inputs, cards);
+    }
+  });
+  const drawing = (id) => {
+    const inputs = INPUTS_SLICE.create();
+    replaceLinearSeqs(inputs.handle, [{ uid: 'whole', region_record_id: '' }]);
+    return {
+      id, mode: 'linear', slices: { inputs: inputs.handle }, linearSeqs: inputs.view.linearSeqs, linearRecordRows: [],
+      importedComparisonIntent: {
+        disposition: IMPORTED_COMPARISON_DISPOSITIONS.PRESERVED_READ_ONLY, action: IMPORTED_COMPARISON_ACTIONS.REPLACE
+      }
+    };
+  };
+  const outcomes = {
+    ok: { status: 'ok' },
+    tables: { status: 'blocked', reason: 'missing-blast-tsv' },
+    alignment: { status: 'blocked', reason: 'alignment' },
+    busy: { status: 'busy', reason: 'session-import' },
+    error: { status: 'error' },
+    canceled: null
+  };
+  for (const [id, outcome] of Object.entries(outcomes)) {
+    const target = drawing(id);
+    const returned = await generateWithLinearSplit(target, async (prepareLinearRecords) => {
+      await prepareLinearRecords();
+      return outcome;
+    });
+    assert.equal(returned, outcome, `${id}: the runner's outcome comes back`);
+  }
+  assert.deepEqual(restored, ['alignment', 'busy', 'error', 'canceled']);
+  // A Generate whose preparation never ran the record step (a Circular drawing, a busy Session) has nothing to give back.
+  assert.equal(await generateWithLinearSplit(drawing('circular'), async () => outcomes.error), outcomes.error);
+  assert.equal(restored.length, 4);
 });

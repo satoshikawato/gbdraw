@@ -23,6 +23,7 @@ import { WEB_UX_PROFILE } from '../web-ux-profile.js';
 /** @import { RecordListRequest, RecordSelectionMode } from './record-selection.js' */
 /** @import { LinearSeq } from '../services/drawing/inputs.js' */
 /** @import { LinearRecordRow } from '../services/linear-record-layout.js' */
+/** @import { LinearCardValuesOrigin } from '../services/drawing/linear-record-split.js' */
 
 const { reactive } = window.Vue;
 
@@ -74,6 +75,20 @@ export const createRecordDiscoveryRequests = ({ state }) => {
     }
   };
   /**
+   * Whose record values a Linear card holds when its records are discovered, and whether this is the first discovery
+   * after the card's upload; it takes the card's upload mark. A file just uploaded into the card owns none of the card's
+   * record values (IN-04); a loaded or edited card's values are its own. Only the first discovery after an upload, not
+   * one in a Session import's rollback, infers record definitions and opens the record list; a loaded Session keeps its
+   * own.
+   * @param {DrawingState} drawing @param {string} uid
+   * @returns {{ origin: LinearCardValuesOrigin, fromUpload: boolean }}
+   */
+  const takeLinearUpload = (drawing, uid) => {
+    const { uploads } = pendingDiscoveryOf(drawing);
+    const origin = uploads.has(uid) ? 'upload' : 'load';
+    return { origin, fromUpload: !state.sessionImportRollbackInProgress.value && uploads.delete(uid) };
+  };
+  /**
    * The drawing a discovery ran for, or null when it was deleted while the
    * discovery ran: such a discovery changes nothing (OV-2148).
    * @param {DrawingId} drawingId @returns {DrawingState | null}
@@ -91,7 +106,7 @@ export const createRecordDiscoveryRequests = ({ state }) => {
   const readInputRecords = (inputType, primaryFile, pairedFile) => discoverInputRecords(
     inputTypeSpec(inputType), state.inputFiles.fileOf(primaryFile), state.inputFiles.fileOf(pairedFile)
   );
-  return { pendingDiscoveryOf, requestRecordListAfterUpload, listedDrawingOf, readInputRecords };
+  return { pendingDiscoveryOf, takeLinearUpload, requestRecordListAfterUpload, listedDrawingOf, readInputRecords };
 };
 
 /**
@@ -119,12 +134,28 @@ export const createRecordDiscoveryRequests = ({ state }) => {
 
 /**
  * The split a Generate wrote into a drawing's cards before it decided to run (OV-4766). Generate takes it back when it
- * commits no Result, unless it stopped to ask for missing BLAST tables: then the split stays, as a committed one does.
+ * commits no Result, unless it stopped to ask for missing BLAST tables: then the split stays, as a committed one does
+ * (`generateKeepsLinearSplit`).
  * @typedef {object} LinearGenerateSplit
  * @property {() => void} takeBack Installs the cards as this Generate found them, only while the drawing's cards and
  *   record rows are exactly what its split wrote (every field of each): a card added, removed, moved or edited in
  *   place since, or a record row moved, is the user's, and the cards stay.
  */
+
+/**
+ * The part of a Generate's outcome that decides whether it keeps its split: the runner's outcome, a busy Session, or
+ * null.
+ * @typedef {{ status?: unknown, reason?: unknown } | null} GenerateOutcomeStatus
+ */
+
+/**
+ * Whether a Generate keeps the split its record step wrote (OV-4766). A committed Generate keeps it, and so does one
+ * that stops to ask for missing BLAST tables: a table chosen in the dialog stays on its pair, and the dialog's Generate
+ * or Skip runs on the split cards. Any other outcome commits no Result and gives the split back.
+ * @param {GenerateOutcomeStatus} outcome
+ */
+const generateKeepsLinearSplit = (outcome) => outcome?.status === 'ok'
+  || (outcome?.status === 'blocked' && outcome.reason === 'missing-blast-tsv');
 
 /**
  * Registers nothing. The root creates it once the annotation rebind and the
@@ -203,5 +234,22 @@ export const createRecordDiscoveryRuns = ({
       }
     };
   };
-  return { handleCircularRecordsDiscovered, materializeAutomaticLinearRecords, prepareLinearGenerate };
+  /**
+   * Runs a Generate whose preparation calls `prepareLinearRecords` (Generate's record step, `prepareLinearGenerate`) for
+   * a Linear drawing, and takes back the split that step wrote when the Generate does not keep it
+   * (`generateKeepsLinearSplit`).
+   * @template {GenerateOutcomeStatus} T
+   * @param {DrawingState} drawing
+   * @param {(prepareLinearRecords: () => Promise<void>) => Promise<T>} generate
+   * @returns {Promise<T>}
+   */
+  const generateWithLinearSplit = (drawing, generate) => {
+    /** @type {LinearGenerateSplit | null} */
+    let split = null;
+    return generate(async () => { split = await prepareLinearGenerate(drawing); }).then((outcome) => {
+      if (!generateKeepsLinearSplit(outcome)) split?.takeBack();
+      return outcome;
+    });
+  };
+  return { handleCircularRecordsDiscovered, materializeAutomaticLinearRecords, prepareLinearGenerate, generateWithLinearSplit };
 };
