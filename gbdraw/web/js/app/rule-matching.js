@@ -3,7 +3,7 @@ import { normalizeSpecificRule } from '../services/specific-color-rules.js';
 import { featureIdentityKey, featureIdentityKeyOf, parseFeatureIdentityKey } from '../services/feature-placement.js';
 import { diagnosticError, normalizeUserFacingError } from '../utils/error-normalization.js';
 import { toRaw } from '../utils/vue-raw.js';
-import { normalizeTsvCell } from '../utils/tsv-cell.js';
+import { writtenSpecificRuleCells } from '../services/file-imports.js';
 import { appliedFeatureColors } from '../utils/color-utils.js';
 import { featureVisibilityRows, numberedFeatureVisibilityRules } from '../services/feature-visibility.js';
 import {
@@ -245,15 +245,16 @@ const createVisibilityVerdict = ({ visibilityRules: rules }) => {
   };
 };
 
-// Each rule by its key, with the cells Generate's writer writes (`serializeSpecificRules`: a tab or line break inside a
-// cell is a space, a missing field is empty), so Python judges the line Generate reads (OV-4720). The key is the
-// rule's own, so the matches stay found by the rule as the editor holds it.
+// Each rule by its key, with the cells Generate's writer writes (`writtenSpecificRuleCells`), so Python judges the line
+// Generate reads (OV-4720). The key is the rule's own, so the matches stay found by the rule as the editor holds it.
 /**
  * @param {readonly Partial<SpecificColorRule>[]} rules
  * @returns {Map<string, ColorRuleCondition>}
  */
-const colorRuleConditions = (rules) => new Map(rules.map((rule) => [ruleKey(rule), {
-  feat: normalizeTsvCell(rule.feat), qual: normalizeTsvCell(rule.qual), val: normalizeTsvCell(rule.val) }]));
+const colorRuleConditions = (rules) => new Map(rules.map((rule) => {
+  const { feat, qual, val } = writtenSpecificRuleCells(rule);
+  return [ruleKey(rule), { feat, qual, val }];
+}));
 
 /**
  * @typedef {object} RulePreparationOptions
@@ -415,7 +416,8 @@ const synthesizeGroupOver = async (targets, { scope, features: selected, labels,
       scope,
       selected: [...identities.values()],
       labels: [...identities.keys()].map((key) => labelsByKey.get(key) || []),
-      rules: rules.map(({ feat, qual, val, color, cap }) => ({ feat, qual, val, color, cap })),
+      // The cells Generate's writer writes (OV-4721); Python answers the rules by index, so the editor keeps its own.
+      rules: rules.map(writtenSpecificRuleCells),
       color,
       caption,
       joins,

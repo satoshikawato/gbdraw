@@ -24,7 +24,7 @@ import { recordColorMatches, recordVisibilityMatchesOf } from './helpers/rule-ma
 import { setFeatureVisibilityOverride } from '../../gbdraw/web/js/services/feature-visibility.js';
 import { isLegendOrderEdited } from '../../gbdraw/web/js/services/legend-svg.js';
 import { catalogRulesOver, evaluatePython, ownCommittedRequest, synthesisOver } from './helpers/python-evaluator.mjs';
-import { serializeSpecificRules } from '../../gbdraw/web/js/services/file-imports.js';
+import { parseSpecificRules, serializeSpecificRules } from '../../gbdraw/web/js/services/file-imports.js';
 
 // The rows the preparation of the latest `setup` matches: the catalog and biological features of its state, by
 // identity (Python answers `CatalogRuleMatches`; a feature without identity has no row).
@@ -2477,6 +2477,27 @@ test('a pattern with a tab inside matches what Generate matches with the written
   assert.equal(await generateRead(serializeSpecificRules(s.state.manualSpecificRules), 'NA DH'), 1,
     'Generate colors the same feature');
 }));
+
+// OV-4721: a color edit sends the rules with the cells Generate's writer writes, so Python's synthesis sees the rule
+// with a tab inside its pattern color the feature whose product holds the written space, as Generate draws it: the
+// edited table gives that feature the edit's color in Generate too.
+test('a color edit judges a pattern with a tab inside as Generate does, with the written space (OV-4721)', async () => {
+  const s = setup();
+  const feature = { type: 'CDS', svg_id: 'c', record_key: 'record-1', biological_feature_id: 'c', qualifiers: { product: ['NA DH'], gene: ['cg'] } };
+  const other = { type: 'CDS', svg_id: 'd', record_key: 'record-1', biological_feature_id: 'd', qualifiers: { product: ['NA DH'], gene: ['dg'] } };
+  s.state.extractedFeatures.value = [...s.state.extractedFeatures.value, feature, other];
+  const tabbed = { feat: 'CDS', qual: 'product', val: 'NA\tDH', color: '#aa0000', cap: 'NADH' };
+  assert.equal(await s.actions.commitSpecificRules(() => [tabbed]), true);
+  assert.equal(await s.actions.commitSpecificRules(s.actions.groupColorRules([feature], '#00bb00', 'Picked', 'group')), true);
+  const written = parseSpecificRules(serializeSpecificRules(s.state.manualSpecificRules)).rules;
+  const { records: [{ winners }] } = await evaluatePythonRules({ kind: 'color', rules: written });
+  assert.deepEqual(written.filter((_, index) => winners[index].includes('c')).map((rule) => rule.color), ['#00bb00'],
+    'Generate gives the edited feature the edit\'s color');
+  assert.deepEqual(written.filter((_, index) => winners[index].includes('d')).map((rule) => rule.color), ['#aa0000'],
+    'the other feature keeps the old rule\'s color');
+  assert.equal(s.state.manualSpecificRules.find((rule) => rule.color === '#aa0000')?.val, 'NA\tDH',
+    'the old rule keeps the cells the editor holds');
+});
 
 test('a rules file after a preset adds its rows after the preset rows, and Remove gives the preset rows back (D-21)', async () => {
   const s = setup();

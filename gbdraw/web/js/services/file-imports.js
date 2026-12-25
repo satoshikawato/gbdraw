@@ -205,18 +205,30 @@ export const parseSpecificRules = (text) => {
   return { rules, count: rules.length, lines };
 };
 
+// The cells Generate's writer writes for one rule: a tab or line break inside a cell is a space, a missing field is
+// empty. The editor's color checks and color edits send these cells, so Python judges the line Generate reads
+// (OV-4720, OV-4721).
+/**
+ * @param {EditorTableRow | null | undefined} rule
+ * @returns {ParsedSpecificRule}
+ */
+export const writtenSpecificRuleCells = (rule) => ({
+  feat: normalizeTsvCell(rule?.feat),
+  qual: normalizeTsvCell(rule?.qual),
+  val: normalizeTsvCell(rule?.val),
+  // As Python reads the color cell (`parseSpecificRules`): a rule whose color
+  // only holds spaces gets no row, as in the CLI replay of a Session.
+  color: pythonStrip(normalizeTsvCell(rule?.color)),
+  cap: normalizeTsvCell(rule?.cap)
+});
+
 /** @param {ReadonlyArray<EditorTableRow | null | undefined> | null | undefined} rules */
 export const serializeSpecificRules = (rules) => {
   const rows = (Array.isArray(rules) ? rules : [])
-    .map((rule) => [
-      normalizeTsvCell(rule?.feat),
-      normalizeTsvCell(rule?.qual),
-      normalizeTsvCell(rule?.val),
-      // As Python reads the color cell (`parseSpecificRules`): a rule whose color
-      // only holds spaces gets no row, as in the CLI replay of a Session.
-      pythonStrip(normalizeTsvCell(rule?.color)),
-      normalizeTsvCell(rule?.cap)
-    ])
+    .map((rule) => {
+      const { feat, qual, val, color, cap } = writtenSpecificRuleCells(rule);
+      return [feat, qual, val, color, cap];
+    })
     .filter((fields) => fields.slice(0, 4).every(Boolean))
     .map((fields) => fields.join('\t'));
 
