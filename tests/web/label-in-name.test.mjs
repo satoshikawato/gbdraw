@@ -316,6 +316,9 @@ const LINKED_AREAS = [
   { setting: 'inputs', mode: 'circular' },
   { setting: 'record-names', mode: 'circular' },
   { setting: 'species-strain', mode: 'circular' },
+  { setting: 'advanced-comparison', mode: 'linear' },
+  { setting: 'legend', mode: null },
+  { setting: 'plot-title', mode: null },
 ];
 /** @typedef {{ setting: string, mode: 'circular' | 'linear' | null }} LinkedArea */
 const MODE_CONDITION = /\bmode === '(circular|linear)'/;
