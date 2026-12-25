@@ -28,6 +28,7 @@ import collections
 import io
 import itertools
 import logging
+import operator
 import re
 import urllib.parse
 from collections.abc import Iterator, Sequence
@@ -54,6 +55,8 @@ _LINE = re.compile(r"[^\n]*\n|[^\n]+\Z")
 _GFF3_KEY = re.compile(r"\w+=")
 _STRANDS: dict[str | None, int | None] = {"+": 1, "-": -1, "?": None, None: None}
 _EXTRA_KEYS = ("source", "score", "phase")
+_LOCATING_KEYS = frozenset(("ID", "Parent"))  # the qualifiers layer one reads from an ordinary row
+_KEY_SPLIT = operator.methodcaller("split", "=")
 _GFF2_CHILD_TYPES = ("intron", "exon", "three_prime_UTR", "coding_exon", "five_prime_UTR", "CDS", "stop_codon",
                      "start_codon")
 
@@ -216,26 +219,34 @@ def _attribute_items(column: str | None) -> tuple[list[tuple[str, str]], bool]:
         raise ValueError("not enough values to unpack (expected 2, got 0)")
     if column[-1] == ";":
         column = column[:-1]
-    parts = column.split(" ; ") if " ; " in column else [x.strip() for x in column.split(";")]
+    parts = column.split(" ; ") if " ; " in column else list(map(str.strip, column.split(";")))
     if _GFF3_KEY.match(parts[0]):
-        items = [p.split("=") for p in parts]
+        items = list(map(_KEY_SPLIT, parts))
         return _gff3_pairs(_merge_keyvals(items) if '"' in column else items), False
     pieces = [(p[1:] if p and p[0] == ";" else p).strip().split(" ") for p in parts]
     return [(p[0], " ".join(p[1:])) for p in pieces], True
 
 
-def _qualifiers(pairs: Sequence[tuple[str, str]]) -> collections.defaultdict[str, list[str]]:
+def _qualifiers(pairs: Sequence[tuple[str, str]]) -> Qualifiers:
     """The qualifiers of items, as ``_split_keyvals`` builds them: quotes, commas, "true", unquoting."""
 
-    quals: collections.defaultdict[str, list[str]] = collections.defaultdict(list)
+    quals: Qualifiers = {}
     unquote = urllib.parse.unquote
     for key, val in pairs:
         if len(val) > 0 and val[0] == '"' and val[-1] == '"':
             val = val[1:-1]
-            values = [val] if val else ["true"]
+            values = [val]
         else:
-            values = [v for v in val.split(",") if v] if val else ["true"]
-        quals[key].extend([unquote(v) if "%" in v else v for v in values])  # without "%", unquote returns v
+            values = [v for v in val.split(",") if v] if "," in val else [val]
+        if not val:
+            values = ["true"]
+        elif "%" in val:  # unquote returns a value without "%" as it is
+            values = [unquote(v) for v in values]
+        known = quals.get(key)
+        if known is None:
+            quals[key] = values
+        else:
+            known.extend(values)
     return quals
 
 
@@ -243,8 +254,8 @@ def _full_qualifiers(pairs: Sequence[tuple[str, str]], extra: tuple[str | None, 
     quals = _qualifiers(pairs)
     for key, value in zip(_EXTRA_KEYS, extra):
         if value:
-            quals[key].append(value)
-    return dict(quals)
+            quals.setdefault(key, []).append(value)
+    return quals
 
 
 def _line_qualifiers(source: _LineQualifiers) -> Qualifiers:
@@ -277,12 +288,12 @@ def _gff2_nested_id(raw_type: str | None, line_id: str, quals: Qualifiers) -> st
 
 
 def _self_parent(parents: list[str] | None, line_id: str) -> bool:
-    return parents is not None and any(p == line_id for p in parents)
+    return parents is not None and line_id in parents
 
 
 def _gff3_located(columns: list[str | None], pairs: list[tuple[str, str]], start: int, end: int,
                   feature_type: str) -> _Located:
-    located = _qualifiers([pair for pair in pairs if pair[0] == "ID" or pair[0] == "Parent"])
+    located = _qualifiers([pair for pair in pairs if pair[0] in _LOCATING_KEYS])
     ids = located.get("ID")
     line_id = (ids if ids is not None else [""])[0]
     parents = located.get("Parent")
@@ -656,10 +667,10 @@ def _location(node: Gff3Node) -> SimpleLocation | CompoundLocation:
     return CompoundLocation(parts, operator="join") if node.joined else parts[0]
 
 
-def _feature(node: Gff3Node, built: dict[int, SeqFeature]) -> SeqFeature:
-    feature = built.get(id(node))
+def _feature(node: Gff3Node, built: dict[Gff3Node, SeqFeature]) -> SeqFeature:
+    feature = built.get(node)  # by identity: nodes compare as objects
     if feature is None:
-        feature = built[id(node)] = SeqFeature(_location(node), node.type, id=node.id)
+        feature = built[node] = SeqFeature(_location(node), node.type, id=node.id)
         feature.qualifiers = _built_qualifiers(node.qualifiers)
         feature.sub_features = [_feature(child, built) for child in node.children]  # BCBio's hierarchy
     return feature
@@ -668,7 +679,7 @@ def _feature(node: Gff3Node, built: dict[int, SeqFeature]) -> SeqFeature:
 def build_features(records: list[Gff3Nodes]) -> list[Gff3Record]:
     """Layer two: each record's ``SeqFeature`` tree from its nodes, one feature per node across the file."""
 
-    built: dict[int, SeqFeature] = {}
+    built: dict[Gff3Node, SeqFeature] = {}
     for read in records:
         read.record.features = [_feature(node, built) for node in read.nodes]
     return [Gff3Record(read.record, read.table) for read in records]
