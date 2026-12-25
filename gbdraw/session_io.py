@@ -5741,6 +5741,37 @@ class _LegacyComparisonPlanBuilder:
             self.bindings.append({"id": unique_id, "file": payload.file})
 
 
+class _LegacyComparisonDraft(NamedTuple):
+    """What a legacy draft held for its comparisons, taken out of its ``config`` and ``files``."""
+
+    rows: list[_LegacyRecordRow]
+    file_comparisons: list[dict[str, object]]
+    setting: _LegacyComparisonSetting
+    explicit: list[dict[str, object]] | None  # the selected comparisons of an enabled layout
+
+    def plan(self) -> tuple[_MigratedComparisonPlan, list[_ComparisonFileBinding]]:
+        """The comparison plan Load's migration writes for this draft, and the files its edges bind."""
+
+        return _LegacyComparisonPlanBuilder(self.rows, self.file_comparisons, self.setting).build(self.explicit)
+
+
+def _take_legacy_comparison_draft(config: dict[str, object], files: dict[str, object]) -> _LegacyComparisonDraft:
+    """Remove a legacy draft's comparison fields from ``config`` and ``files`` and return what they held. Load's
+    migration and the Session 27-30 Linear replay read it here; each file it returns is the object ``files`` held."""
+
+    comparisons_value = files.get("linearComparisons")
+    return _LegacyComparisonDraft(
+        rows=_take_legacy_record_rows(files),
+        file_comparisons=(
+            [dict(item) for item in comparisons_value if isinstance(item, Mapping)]
+            if isinstance(comparisons_value, list)
+            else []
+        ),
+        setting=_take_legacy_comparison_setting(config),
+        explicit=_take_layout_comparisons(config),
+    )
+
+
 def migrate_legacy_linear_comparison_draft_for_current_writer(
     config: Mapping[str, Any],
     files: Mapping[str, Any],
@@ -5760,15 +5791,8 @@ def migrate_legacy_linear_comparison_draft_for_current_writer(
 
     migrated_config = _json_clone(dict(config))
     migrated_files = _json_clone(dict(files))
-    rows = _take_legacy_record_rows(migrated_files)
-    comparisons_value = migrated_files.get("linearComparisons")
-    file_comparisons = (
-        [dict(item) for item in comparisons_value if isinstance(item, Mapping)]
-        if isinstance(comparisons_value, list)
-        else []
-    )
-    setting = _take_legacy_comparison_setting(migrated_config)
-    explicit = _take_layout_comparisons(migrated_config)
+    draft = _take_legacy_comparison_draft(migrated_config, migrated_files)
+    file_comparisons = draft.file_comparisons
     existing_plan = migrated_config.get("linearComparisonPlan")
     plan: Mapping[str, object] | None
     bindings: list[_ComparisonFileBinding]
@@ -5779,7 +5803,7 @@ def migrate_legacy_linear_comparison_draft_for_current_writer(
         migrated_config.pop("linearComparisonPlan", None)
         plan, bindings = _cli_only_comparison_plan(migrated_config), []
     else:
-        plan, bindings = _LegacyComparisonPlanBuilder(rows, file_comparisons, setting).build(explicit)
+        plan, bindings = draft.plan()
     if plan is not None:
         migrated_config["linearComparisonPlan"] = plan
     migrated_files["linearComparisons"] = bindings
@@ -8057,10 +8081,10 @@ def _append_linear_gui_args(
     setting = _legacy_comparison_setting(config)
     program = _gui_linear_losat_program(config, adv) if setting.mode == "adjacent" else ""
     if setting.mode == "adjacent" and setting.default_source == "upload":
-        if any(record.card.get("blast") for record in record_inputs):
-            table_file_names = _append_linear_uploaded_tables(
-                run_args, invocation_args, bindings, session=session, record_inputs=record_inputs, temp_dir=temp_dir
-            )
+        table_file_names = _append_linear_uploaded_tables(
+            run_args, invocation_args, bindings, session=session, config=config, files=files,
+            record_inputs=record_inputs, temp_dir=temp_dir,
+        )
     elif program == "blastp":
         _append_linear_gui_blastp_args(
             run_args,
@@ -8265,44 +8289,83 @@ def _linear_card_records(record_inputs: Sequence[_LinearRecordInput]) -> list[_L
     return groups
 
 
+class _LinearUploadedTable(NamedTuple):
+    """An uploaded comparison table the Web draws after Load: its slot, between two adjacent drawn cards."""
+
+    query: _LinearCardRecords
+    subject: _LinearCardRecords
+    slot: str  # ``files.linearSeqs[i].blast``
+
+
+def _linear_uploaded_table_edges(
+    config: Mapping[str, Any], files: Mapping[str, Any], cards: Sequence[_LinearCardRecords]
+) -> list[_LinearUploadedTable]:
+    """The uploaded tables Web Load and Generate draw, as ``resolveLinearComparisonPlan`` resolves an adjacent plan
+    under the upload source: each adjacent pair of drawn cards whose edge (by the cards' uids) in the plan Load's
+    migration builds (:meth:`_LegacyComparisonDraft.plan`) binds an active file. A table bound to an edge with a card
+    Load drops joins no drawn pair and is not drawn (OV-4769); a table on the last card has no edge (0.13.0 did not
+    draw it either). The edge's file is a card's table; a file of ``linearComparisons`` is not replayed."""
+
+    linear_seqs = files.get("linearSeqs")
+    draft = _take_legacy_comparison_draft(
+        dict(config), {"linearSeqs": linear_seqs, "linearComparisons": files.get("linearComparisons")}
+    )
+    plan, file_bindings = draft.plan()
+    if plan["mode"] != "adjacent":
+        return []
+    file_by_edge = {binding["id"]: binding["file"] for binding in file_bindings}
+    edge_by_pair: dict[tuple[str, str], _MigratedComparisonEdge] = {}
+    for edge in plan["edges"]:
+        edge_by_pair.setdefault((edge["queryUid"], edge["subjectUid"]), edge)
+    card_tables = [
+        (f"files.linearSeqs[{index}].blast", seq.get("blast"))
+        for index, seq in enumerate(linear_seqs if isinstance(linear_seqs, list) else [])
+        if isinstance(seq, Mapping) and seq.get("blast")
+    ]
+    tables: list[_LinearUploadedTable] = []
+    for query, subject in zip(cards, cards[1:]):
+        edge = edge_by_pair.get((str(query.records[0].card.get("uid") or ""), str(subject.records[0].card.get("uid") or "")))
+        file = file_by_edge.get(edge["id"]) if edge is not None and edge["fileActive"] else None
+        slot = next((slot for slot, table in card_tables if file is not None and table is file), None)
+        if slot is not None:
+            tables.append(_LinearUploadedTable(query, subject, slot))
+    return tables
+
+
 def _append_linear_uploaded_tables(
     run_args: list[str],
     invocation_args: list[str],
     bindings: list[SessionFileBinding],
     *,
     session: Mapping[str, Any],
+    config: Mapping[str, Any],
+    files: Mapping[str, Any],
     record_inputs: Sequence[_LinearRecordInput],
     temp_dir: Path,
 ) -> dict[str, str]:
-    """The cards' uploaded comparison tables, each on the edge from its card's first record to the next card's first
-    record: the Web keeps a split card's table on the record that keeps the card's identity (review r4 M2). ``-b``
-    when it binds each table there (no card split, the tables on the first cards), else a ``--comparisons_table``. A
-    table on the last card compares with nothing; 0.13.0 did not draw it.
+    """The uploaded comparison tables the Web draws (:func:`_linear_uploaded_table_edges`), each from its query card's
+    first record to the next card's first record: the Web keeps a split card's table on the record that keeps the
+    card's identity (review r4 M2). ``-b`` when it binds each table there (no card split, the tables on the first
+    cards), else a ``--comparisons_table``.
 
     Returns, by the path a written table's cell names, the name the Session gave that file, as
     :func:`_restore_cli_table_paths` does for a CLI table (``SessionRunSpec.table_file_names``)."""
 
     cards = _linear_card_records(record_inputs)
-    edges = [(query, subject) for query, subject in zip(cards, cards[1:]) if query.records[0].card.get("blast")]
+    edges = _linear_uploaded_table_edges(config, files, cards)
     if not edges:
         return {}
-    if not any(record.split for record in record_inputs) and [query for query, _ in edges] == cards[:len(edges)]:
+    if not any(record.split for record in record_inputs) and [edge.query for edge in edges] == cards[:len(edges)]:
         _append_flag(run_args, invocation_args, "-b")
-        for query, _ in edges:
+        for edge in edges:
             _append_materialized_value(
-                run_args,
-                invocation_args,
-                bindings,
-                session=session,
-                slot=f"files.linearSeqs[{query.records[0].card_index}].blast",
-                temp_dir=temp_dir,
+                run_args, invocation_args, bindings, session=session, slot=edge.slot, temp_dir=temp_dir
             )
         return {}
     path = temp_dir / "session-comparisons.tsv"
     entries: list[ComparisonsTableEntry] = []
     names: dict[str, str] = {}
-    for query, subject in edges:
-        slot = f"files.linearSeqs[{query.records[0].card_index}].blast"
+    for query, subject, slot in edges:
         cell = _materialized_slot(session, slot, temp_dir)[0].name
         entries.append(ComparisonsTableEntry(
             query=f"#{query.first_number}", subject=f"#{subject.first_number}", source="table", blast=cell
