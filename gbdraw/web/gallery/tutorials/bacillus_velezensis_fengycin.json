@@ -171,8 +171,8 @@
           "dataDependent": true,
           "media": {
             "src": "./media/bacillus_velezensis_fengycin/manual-04-01-other-files.webp",
-            "alt": "The File 3 card with the draft assembly GCF_000513755.1_SOAPdenovo_genomic.gbff.gz chosen and all its records drawn.",
-            "caption": "Choose the draft assembly GCF_000513755.1_SOAPdenovo_genomic.gbff.gz in File 3; all its records stay selected."
+            "alt": "The File 3 card folded to its header line, with the start and the end of the draft assembly name (GCF_000513755.1_SOAPden...omic.gbff.gz) in the file-name chip.",
+            "caption": "Choose the draft assembly GCF_000513755.1_SOAPdenovo_genomic.gbff.gz in File 3; the folded card shows the start and the end of its name."
           },
           "capture": {
             "source": "webapp",
@@ -198,6 +198,7 @@
               "mode": "linear"
             },
             "visibleText": [
+              "File 3",
               "GCF_000513755.1_SOAPdenovo_genomic.gbff.gz"
             ]
           }

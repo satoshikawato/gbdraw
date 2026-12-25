@@ -202,7 +202,7 @@
     },
     {
       "title": "Add the other four clusters, one at a time",
-      "body": "In the Add GenBank/DDBJ files zone below the File list, choose the next file; it becomes the next File card. Fill in its Organism / strain and Subtitle / title before you add the next one. Keep this order: the comparison links adjacent rows.",
+      "body": "In the Add GenBank/DDBJ files zone below the File list, choose the next file; it becomes the next File card. Click its header (File N) to open it, then fill in its Organism / strain and Subtitle / title before you add the next one. Keep this order: the comparison links adjacent rows.",
       "table": {
         "columns": [
           "File",
