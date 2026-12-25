@@ -12,7 +12,7 @@ import { committedResourceReadNameMap } from '../services/loaded-resource-names.
 /** @import { DrawingId } from '../services/drawing-view.js' */
 /** @import { ProjectedDraftRequest, RegionDerivation } from '../services/config.js' */
 /** @import { DerivedRegionDrawing, NewDrawingCopy, NotCarriedItem, PastedRecords, RefusedCopy } from '../contracts/locate.generated.js' */
-/** @import { CopyTarget, PasteTarget, PasteTargetPorts } from './region-drawing/paste.js' */
+/** @import { CopyTarget, OfferedDrawing, PasteTargetPorts } from './region-drawing/paste.js' */
 /** @import { PageExistingDrawingCopy, RefusedRegionDrawing, RegionDrawingHelperPayload, RegionDrawingRegion, RegionDrawingReply } from '../services/diagram-worker-protocol.js' */
 /** @import { DrawingListOutcome } from './drawing-list.js' */
 /** @import { IdentityRequestRecord, RecordIdentitySources } from '../services/record-draw-selection.js' */
@@ -110,7 +110,7 @@ export const regionSourceRecords = (requestRecords, sources, featuresOf) => draw
  * @property {{ setting: string, label: string, explicit: string, auto: string }[]} returnedToAuto
  * @property {string[]} notCarried
  * @property {CopyTarget} target A new drawing, or the existing drawing the copy pastes into.
- * @property {PasteTarget[]} targets The existing drawings offered: every drawing but the shown one, named as the bar
+ * @property {OfferedDrawing[]} targets The existing drawings offered: every drawing but the shown one, named as the bar
  *   shows them.
  * @property {PageExistingDrawingCopy['edits']} edits "Bring the records' edits" or "Records only" (an existing drawing).
  * @property {PageExistingDrawingCopy['duplicates']} duplicates "Skip it" or "Add it again" for what the drawing has already.

@@ -58,12 +58,12 @@ const pastedReply = {
   leftOut: [{ recordKey: 'record-2', start: 11, end: 20, reason: 'CIRCULAR_WHOLE_RECORDS' }],
   notCarried: [{ kind: 'ANNOTATIONS', count: 2 }]
 };
-const harness = ({ reply = null, refusal = 'START_AFTER_END', pasteTargets = pasteTargetPorts(), pasted = () => pastedReply } = {}) => {
+const harness = ({ reply = null, refusal = 'START_AFTER_END', pasteTargets = pasteTargetPorts(), pasted = () => pastedReply, shown = 'circular' } = {}) => {
   const calls = { derive: [], created: [], busy: false };
   /** @type {Array<() => void>} */
   const pending = [];
   const owner = createRegionDrawing({
-    shownDrawingId: () => 'circular',
+    shownDrawingId: () => shown,
     projectShownRequest,
     deriveRegion: async (payload) => {
       calls.derive.push(payload);
@@ -627,10 +627,10 @@ test('the existing drawings offered are named as the drawing bar shows them, in 
   const tabs = [{ id: 'circular', name: 'Circular' }, { id: 'linear', name: 'Linear' }, { id: 'linear-2', name: 'Linear 2' },
     { id: 'linear-3', name: 'Genes' }];
   const pasteTargets = { ...pasteTargetPorts(drawings), tabs: () => tabs };
-  const offered = async () => {
-    const { owner } = harness({ pasteTargets });
+  const offered = async (shown = 'circular', target = 'linear') => {
+    const { owner } = harness({ pasteTargets, shown });
     await owner.open({ keys: ['record-1'], edit: { checked: true, kind: 'whole' } });
-    await owner.setChoice({ target: 'linear' });
+    await owner.setChoice({ target });
     const seen = { targets: owner.dialog.targets, target: owner.dialog.target, alreadyPresent: owner.dialog.alreadyPresent };
     owner.close();
     return seen;
@@ -638,6 +638,9 @@ test('the existing drawings offered are named as the drawing bar shows them, in 
   const english = await offered();
   assert.deepEqual(english.targets, [{ id: 'linear', name: 'Linear' }, { id: 'linear-2', name: 'Linear 2' }, { id: 'linear-3', name: 'Genes' }]);
   assert.deepEqual(english.alreadyPresent, ['NC_1 (whole record) is already in Linear.']);
+  // A Circular drawing is named by its own mode: shown Linear, `circular` is offered under its default name.
+  assert.deepEqual((await offered('linear', 'circular')).targets, [{ id: 'circular', name: 'Circular' }, { id: 'linear-2', name: 'Linear 2' },
+    { id: 'linear-3', name: 'Genes' }]);
   try {
     await setUiLocale('ja', async () => ({ default: { Linear: '直鎖状', Circular: '環状' } }));
     const japanese = await offered();
@@ -645,6 +648,8 @@ test('the existing drawings offered are named as the drawing bar shows them, in 
       'default names in the UI language, a renamed drawing as stored');
     assert.equal(japanese.target, 'linear', 'the target is still the drawing\'s ID');
     assert.deepEqual(japanese.alreadyPresent, ['NC_1 (whole record) is already in 直鎖状.']);
+    assert.deepEqual((await offered('linear', 'circular')).targets.map(({ name }) => name), ['環状', '直鎖状 2', 'Genes'],
+      'a Circular default name in the UI language');
     // "Linear 2" is the default name of `linear-2`, not of `linear`, whose bar shows it as stored.
     tabs[1] = { id: 'linear', name: 'Linear 2' };
     tabs[2] = { id: 'linear-2', name: 'Linear' };

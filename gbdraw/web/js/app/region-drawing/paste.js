@@ -29,14 +29,14 @@ import { shownDrawingName } from '../../services/drawing-view.js';
 /**
  * An existing drawing the dialog offers: found by its ID; `name` is the text every line of the dialog names it by,
  * as the drawing bar shows it (`shownDrawingName`, OV-4774), never the stored name.
- * @typedef {{ readonly id: DrawingId, readonly name: string }} PasteTarget
+ * @typedef {{ readonly id: DrawingId, readonly name: string }} OfferedDrawing
  */
 
 /**
  * The drawings a copy can paste into: every drawing but the shown one (D-18), in tab order, each named as the drawing
  * bar shows it (by its ID, its mode and its stored name).
  * @param {Pick<PasteTargetPorts, 'tabs' | 'drawingOf'>} ports @param {DrawingId} shown
- * @returns {PasteTarget[]}
+ * @returns {OfferedDrawing[]}
  */
 export const pasteTargetsOf = ({ tabs, drawingOf }, shown) => tabs().filter(({ id }) => id !== shown)
   .map((tab) => ({ id: tab.id, name: shownDrawingName(tab, drawingOf(tab.id).mode) }));
@@ -74,8 +74,8 @@ export const pastePayloadOf = (source, targetSent, choices) => {
 
 /**
  * The dialog's lines of a paste: what is already in the drawing, what it leaves out (with the reason), and what it
- * does not bring. Records are named by the captions of the dialog's rows (by record key), the drawing by its
- * `PasteTarget` name.
+ * does not bring. Records are named by the captions of the dialog's rows (by record key), the drawing by the name
+ * the dialog offers it under (`OfferedDrawing`).
  * @param {PastedRecords} pasted @param {(recordKey: string) => string} captionOf @param {string} drawingName
  */
 export const pasteLinesOf = ({ alreadyPresent, leftOut, notCarried }, captionOf, drawingName) => ({
