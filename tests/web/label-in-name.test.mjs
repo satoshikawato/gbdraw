@@ -314,6 +314,8 @@ test('every element named with aria-label or :aria-label keeps each static text 
 // Coverage grows by one row per area that is fixed; there is no exception list.
 const LINKED_AREAS = [
   { setting: 'inputs', mode: 'circular' },
+  { setting: 'record-names', mode: 'circular' },
+  { setting: 'species-strain', mode: 'circular' },
 ];
 /** @typedef {{ setting: string, mode: 'circular' | 'linear' | null }} LinkedArea */
 const MODE_CONDITION = /\bmode === '(circular|linear)'/;

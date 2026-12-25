@@ -1703,7 +1703,7 @@ test('loaded current preview supports direct edits before the first Generate', a
 
   // A draft config that applies on Generate (Strain; the Plot Title, its
   // position and Species are live edits since PD-OI-103, G1 and G2).
-  await page.locator('input[aria-label="Strain"]').fill(DIRECT_REGENERATED_STRAIN);
+  await page.getByLabel('Strain', { exact: true }).fill(DIRECT_REGENERATED_STRAIN);
   await settleMountedDom(page);
   const afterDraftConfig = await captureLoadedPreviewDirectEditState(page);
   expect(afterDraftConfig.result.sha256).toBe(afterLegend.result.sha256);

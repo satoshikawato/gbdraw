@@ -1,2 +1,2 @@
-- Fixed: In the Web app, clicking the Record, Start, or End caption of the Circular input card now moves focus to its
-  field.
+- Fixed: In the Web app, clicking a field's caption now moves focus to its field: Record, Start, and End of the
+  Circular input card, Record label and Subtitle, Strain, and the Pairwise Comparisons settings of Circular mode.
