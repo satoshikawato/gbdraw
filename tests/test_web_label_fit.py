@@ -1208,8 +1208,10 @@ def test_a_linear_figure_with_region_labels_over_others_opens_the_notice_with_no
     """LP-D68, LP-D77: region labels whose overlaps no move clears are drawn and warned; the Linear Result carries a
     report for the notice bar, with no fix rows. Both region labels meet tRNA-Leu 2; each move that clears them asks
     for a new feature label row, and the requested figure height (250 px) leaves no room for one, so the first
-    figure is drawn (three overlaps). (With an auto height the requests clear every overlap: tRNA-Leu 2 and tRNA-Pro
-    move to two new rows and both region labels are drawn backed on leaders, at 313.507 px.)"""
+    figure is drawn (four overlaps: the second label's letters over tRNA-Leu 2's label and over tRNA-Pro's leader,
+    the first label's letters over tRNA-Leu 2's label, and the tops of the first label's letters under the white
+    casing of tRNA-Pro's underline, drawn over them). (With an auto height the requests clear every overlap:
+    tRNA-Leu 2 and tRNA-Pro move to two new rows and both region labels are drawn backed on leaders, at 313.507 px.)"""
 
     response = _regions_response(
         tmp_path,
@@ -1225,10 +1227,10 @@ def test_a_linear_figure_with_region_labels_over_others_opens_the_notice_with_no
 
     (entry,) = response["metadata"]["labelFitReports"]
     report = entry["report"]
-    assert report["drawn"] is True and report["regionOverlaps"] == 3
-    assert report["notice"] == [{"field": "region_overlaps", "count": 3}]
+    assert report["drawn"] is True and report["regionOverlaps"] == 4
+    assert report["notice"] == [{"field": "region_overlaps", "count": 4}]
     (record_payload,) = report["records"]
     assert (record_payload["labelKind"], record_payload["counts"]) == (
-        "linear_region", [{"field": "region_overlaps", "count": 3}]
+        "linear_region", [{"field": "region_overlaps", "count": 4}]
     )
     assert report["rows"] == []
