@@ -294,7 +294,6 @@ Package configuration, test markers, coverage settings.
 - **svgwrite** - SVG generation
 - **pandas** - Data manipulation
 - **fonttools** - Font metrics
-- **bcbio-gff** - GFF3 parsing
 
 ### Optional
 - **cairosvg** - PNG/PDF/EPS/PS export (requires `libcairo2-dev libpango1.0-dev` on Ubuntu)

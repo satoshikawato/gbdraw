@@ -68,10 +68,13 @@ export const PR_TARGETS = [
 ];
 const FUNCTIONAL_JOB = 'Playwright functional';
 
-// Dependencies whose pin the report checks against PyPI and upstream's commits. bcbio-gff
-// has had no release since 2024 and the Web app runs one pinned wheel of it, so a newer
-// release or a silent upstream needs a session's attention (docs/internal/SELECTIVE_CI.md,
-// "Weekly CI inventory"). `staleMonths` is the limit of months since the latest release.
+// Dependencies whose pin the report checks against PyPI and upstream's commits; the pin is
+// read wherever pyproject.toml writes `<name>==<version>`. bcbio-gff is pinned in the
+// `gff3-oracle` extra as the parser of the GFF3 test oracle (tests/utils/gff3_oracle.py),
+// which gbdraw's own GFF3 reader is compared with; gbdraw does not run it. The oracle stays
+// at its pin on purpose, so a flag is a note for a session, not a reason to move the pin
+// (docs/internal/SELECTIVE_CI.md, "Weekly CI inventory"). `staleMonths` is the limit of
+// months since the latest release.
 export const WATCHED_DEPENDENCIES = [
   { name: 'bcbio-gff', repository: 'chapmanb/bcbb', path: 'gff', staleMonths: 48 }
 ];

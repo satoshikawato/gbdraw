@@ -20,7 +20,6 @@
     "vendor/pyodide/v0.29.0-gbdraw.1/full/pyodide.mjs": "31afa960fdf68333de6f3f0513bad154495c8fc635a66b7e58ab9cf356a76501",
     "vendor/pyodide/v0.29.0-gbdraw.1/full/python_stdlib.zip": "e389fbdc394a00d31ff0624386c9e3e52e04727130ac73597a99c477afe4f1ca",
     "vendor/pyodide/v0.29.0-gbdraw.1/full/tzdata-2025.2-py2.py3-none-any.whl": "efe840e3b9cc04707b6fbca5c145910e50916f801a61a8db6730ba4c92abba86",
-    "vendor/pyodide-wheels/bcbio_gff-0.7.1-py3-none-any.whl": "98b18c797fbabd27f47c2edc2a5c5e75d37a353cc2286684c4650728e66ff8fd",
     "vendor/pyodide-wheels/biopython-1.85-cp313-cp313-pyodide_2025_0_wasm32.whl": "1c5c0f202214805e8b3d61258d1f6b6c6e76d35f34e295d8711f8a7117d8c897",
     "vendor/pyodide-wheels/fonttools-4.56.0-py3-none-any.whl": "1984bd4077a08908f58f972e0a9f2284fecb5b02064b4dd939551b7430f39275",
     "vendor/pyodide-wheels/numpy-2.2.5-cp313-cp313-pyodide_2025_0_wasm32.whl": "2ca46b70661caea8f9f8089d22495c7a24c120fc5881e68934ac3a04d3fc8a02",

@@ -1,27 +1,21 @@
-"""The bcbio-gff guards.
+"""bcbio-gff is the test oracle's parser, not a dependency of gbdraw.
 
-gbdraw reads GFF3 with its own reader (gbdraw/io/gff3_records.py, a port of bcbio-gff's
-rules); bcbio-gff is still a dependency, and the Web app runs one vendored wheel of it.
-``test_bcbio_gff_version_is_the_same_everywhere`` tells a maintainer which files to
-update together when that version changes. ``test_mixed_separators_need_gbdraws_repair``
-tells a maintainer whether the installed bcbio-gff still stops on mixed ``" ; "`` and
-``"; "`` attribute separators, and when gbdraw's own repair has stopped working.
+gbdraw reads GFF3 with its own reader (gbdraw/io/gff3_records.py). bcbio-gff 0.7.1
+stays pinned in the ``gff3-oracle`` extra, which ``dev`` includes, because
+tests/utils/gff3_oracle.py, which tests/test_gff3_feature_table_oracle.py compares
+the reader with, runs it; the oracle is frozen at that version on purpose.
 """
 
 from __future__ import annotations
 
-import io
+import ast
+import importlib.metadata
 import json
 import re
 import sys
 from pathlib import Path
 
-from BCBio import GFF
-import pytest
-
 from gbdraw._web_assets import PYODIDE_LOCAL_WHEELS
-from gbdraw.io.gff3_records import read_gff3_records
-from gbdraw.io.input_text import text_lines
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -29,58 +23,75 @@ else:
     import tomli as tomllib
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-MIXED_SEPARATORS_GFF3 = REPO_ROOT / "tests" / "fixtures" / "input_variants" / "ggn93_exonerate_style.gff3"
+ORACLE_PIN = "bcbio-gff==0.7.1"
 
 
-def _web_wheel() -> tuple[str, str]:
-    """The path and the version of the one bcbio-gff wheel the Web app runs."""
-
-    wheels = [path for path in PYODIDE_LOCAL_WHEELS if path.name.startswith("bcbio_gff-")]
-    assert len(wheels) == 1, f"PYODIDE_LOCAL_WHEELS must hold exactly one bcbio-gff wheel: {wheels}"
-    # PEP 427 file name: {distribution}-{version}-{python tag}-{abi tag}-{platform tag}.whl
-    return wheels[0].as_posix(), wheels[0].name.split("-")[1]
+def _names_bcbio_gff(requirement: str) -> bool:
+    return re.match(r"bcbio[-_.]gff\b", requirement, re.IGNORECASE) is not None
 
 
-def test_bcbio_gff_version_is_the_same_everywhere() -> None:
-    wheel_path, version = _web_wheel()
+def _pyproject() -> dict:
+    return tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
-    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    requirements = [
-        requirement
-        for requirement in pyproject["project"]["dependencies"]
-        if re.match(r"bcbio-gff\b", requirement)
-    ]
-    assert requirements == [f"bcbio-gff=={version}"], (
-        f"pyproject.toml must require bcbio-gff=={version}, the version of the Web wheel "
-        f"{wheel_path} in gbdraw/_web_assets.py; update pyproject.toml, recipe/meta.yaml, "
-        "gbdraw/_web_assets.py and tools/immutable-web-assets.json together"
-    )
 
+def _recipe_run_requirements() -> list[str]:
     recipe = (REPO_ROOT / "recipe" / "meta.yaml").read_text(encoding="utf-8")
-    assert re.search(rf"^\s+- bcbio-gff =={re.escape(version)}\s*$", recipe, re.MULTILINE), (
-        f"recipe/meta.yaml must list the run requirement '- bcbio-gff =={version}', the version "
-        "of the Web wheel; update it together with pyproject.toml"
-    )
+    run = re.search(r"^  run:\n((?:    - .*\n)+)", recipe, re.MULTILINE)
+    assert run, "recipe/meta.yaml has no requirements/run list"
+    return [line.strip()[2:] for line in run.group(1).splitlines()]
+
+
+def _bcbio_imports(path: Path) -> list[int]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    lines = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            names = [node.module or ""]
+        else:
+            continue
+        if any(name == "BCBio" or name.startswith("BCBio.") for name in names):
+            lines.append(node.lineno)
+    return lines
+
+
+def test_gbdraw_does_not_import_bcbio() -> None:
+    found = {
+        path.relative_to(REPO_ROOT).as_posix(): lines
+        for path in sorted((REPO_ROOT / "gbdraw").rglob("*.py"))
+        if (lines := _bcbio_imports(path))
+    }
+    assert found == {}, f"gbdraw reads GFF3 with gbdraw/io/gff3_records.py; these modules import BCBio: {found}"
+
+
+def test_bcbio_gff_is_not_a_runtime_dependency() -> None:
+    dependencies = [item for item in _pyproject()["project"]["dependencies"] if _names_bcbio_gff(item)]
+    assert dependencies == [], f"pyproject.toml lists bcbio-gff as a dependency of gbdraw: {dependencies}"
+
+    run = [item for item in _recipe_run_requirements() if _names_bcbio_gff(item)]
+    assert run == [], f"recipe/meta.yaml lists bcbio-gff as a run requirement: {run}"
+
+    wheels = [path.as_posix() for path in PYODIDE_LOCAL_WHEELS if path.name.lower().startswith("bcbio_gff-")]
+    assert wheels == [], f"gbdraw/_web_assets.py lists a bcbio-gff wheel for the Web app: {wheels}"
 
     immutable = json.loads((REPO_ROOT / "tools" / "immutable-web-assets.json").read_text(encoding="utf-8"))
-    assert wheel_path in immutable["files"], (
-        f"tools/immutable-web-assets.json must list {wheel_path} under 'files'; update it "
-        "together with gbdraw/_web_assets.py"
+    pinned = [path for path in immutable["files"] if "bcbio" in path.lower()]
+    assert pinned == [], f"tools/immutable-web-assets.json pins a bcbio-gff file: {pinned}"
+
+
+def test_bcbio_gff_is_pinned_for_the_oracle() -> None:
+    extras = _pyproject()["project"]["optional-dependencies"]
+    pins = {name: [item for item in items if _names_bcbio_gff(item)] for name, items in extras.items()}
+    assert {name: found for name, found in pins.items() if found} == {"gff3-oracle": [ORACLE_PIN]}, (
+        f"bcbio-gff must be pinned once, as {ORACLE_PIN} in the gff3-oracle extra, for tests/utils/gff3_oracle.py"
     )
-
-
-def test_mixed_separators_need_gbdraws_repair() -> None:
-    """bcbio-gff stops on mixed separators; gbdraw's reader repairs them and reads the file.
-
-    When the first assertion fails, the installed bcbio-gff splits mixed separators
-    itself. When the second fails, the repair in gbdraw/io/gff3_records.py is broken.
-    """
-
-    text = MIXED_SEPARATORS_GFF3.read_text(encoding="utf-8")
-    with pytest.raises(AssertionError):
-        list(GFF.parse(io.StringIO(text)))
-
-    with MIXED_SEPARATORS_GFF3.open(encoding="utf-8") as handle:
-        records = [read.record for read in read_gff3_records(text_lines(handle))]
-    assert records
-    assert any(record.features for record in records)
+    assert any(re.fullmatch(r"gbdraw\[[^]]*\bgff3-oracle\b[^]]*\]", item) for item in extras["dev"]), (
+        "the dev extra must include gbdraw[gff3-oracle]"
+    )
+    assert _bcbio_imports(REPO_ROOT / "tests" / "utils" / "gff3_oracle.py"), (
+        "tests/utils/gff3_oracle.py no longer imports BCBio: remove the gff3-oracle extra and this test"
+    )
+    assert importlib.metadata.version("bcbio-gff") == ORACLE_PIN.split("==")[1], (
+        f"the installed bcbio-gff is not the oracle's {ORACLE_PIN}"
+    )

@@ -31,17 +31,18 @@ dependencies = [
     "svgwrite",
     "biopython",
     "fonttools",
-    "bcbio-gff==0.7.1",
     "tomli; python_version < '3.11'",
 ]
 
 [project.optional-dependencies]
 export = ["cairosvg"]
+# The parser of the GFF3 test oracle (tests/utils/gff3_oracle.py); gbdraw does not run it.
+gff3-oracle = ["bcbio-gff==0.7.1"]
 typecheck = ["mypy==2.4.1"]
 dev = [
     "build",
     "cairosvg",
-    "gbdraw[typecheck]",
+    "gbdraw[gff3-oracle,typecheck]",
     "jsonschema>=4.18",
     "Pillow",
     "playwright==1.65.2",
@@ -110,7 +111,7 @@ no_site_packages = true
 check_untyped_defs = true
 
 [[tool.mypy.overrides]]
-module = ["BCBio.*", "Bio.*", "fontTools.*", "numpy.*", "pandas.*", "svgwrite.*", "tomli"]
+module = ["Bio.*", "fontTools.*", "numpy.*", "pandas.*", "svgwrite.*", "tomli"]
 ignore_missing_imports = true
 
 [tool.coverage.run]
