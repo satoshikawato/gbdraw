@@ -27,6 +27,7 @@
 /** @import { RecordIdentitySources } from '../services/record-draw-selection.js' */
 /** @import { RegionSourceFeature } from './region-drawing.js' */
 /** @import { LinearCardValuesOrigin } from '../services/drawing/linear-record-split.js' */
+/** @import { LinearGenerateSplit } from './record-discovery-requests.js' */
 import { createRulePreparation } from './rule-matching.js';
 import { displayedLegendRowColors, editorPaintDomains, keptLegendRowColors, LIVE_EDIT_DOMAINS } from './candidate-render.js';
 import { createDeclinedPaintDisplay, createDepartedResultIntent, createDisplayedResultProjection, createEditorIntentShow, createMountedEditorIntentProjection } from './editor-intent.js';
@@ -941,10 +942,14 @@ export const createAppSetup = () => {
     state, getAnnotationRecordCatalog, sessionOperationAvailability
   });
   const {
-    handleCircularRecordsDiscovered, materializeAutomaticLinearRecords, prepareLinearGenerate
+    handleCircularRecordsDiscovered, materializeAutomaticLinearRecords, prepareLinearGenerate, takeBackHeldSplit
   } = createRecordDiscoveryRuns({
     pendingDiscoveryOf, requestRecordListAfterUpload, listedDrawingOf, rebindAnnotationRecords,
-    refreshLinearRecords: linearRecordSelector.refresh
+    refreshLinearRecords: linearRecordSelector.refresh,
+    // The split's own transition, given the cards and rows it replaced (OV-4766).
+    restoreLinearCards: (drawing, { cards, rows }) => {
+      applyLinearSeqMutation(drawing, cards, { layoutEntries: rows, alignmentMutation: msg('record selector changed.') });
+    }
   });
   // Bumped by each edit of the displayed Result's root (R1).
   const resultEditRevision = shallowRef(0);
@@ -2837,9 +2842,11 @@ export const createAppSetup = () => {
     // Result comes in with its workspace at the pane's top while the Preview is still shown.
     settingsPaneActions.showPhonePane('preview', { workspace: false });
     const patternDrafts = featureActions.captureSpecificRulePatternDrafts();
-    return runGeneratedDiagramAnalysis(null, null, null, {
+    /** @type {LinearGenerateSplit | null} */
+    let split = null;
+    const generated = runGeneratedDiagramAnalysis(null, null, null, {
       prepareGenerate: async () => {
-        if (mode.value === 'linear') await prepareLinearGenerate(drawing);
+        if (mode.value === 'linear') split = await prepareLinearGenerate(drawing);
         if (similarityAlignmentActions?.validateBeforeGenerate) {
           const validation = await similarityAlignmentActions.validateBeforeGenerate();
           if (validation?.status !== 'ok') {
@@ -2900,6 +2907,13 @@ export const createAppSetup = () => {
           featureActions.restoreSpecificRulePatternDrafts(patternDrafts);
         }
       }
+    });
+    // A Generate that commits no Result gives back the split its record step wrote (OV-4766); the missing-tables
+    // dialog holds it until its Cancel.
+    return generated.then((outcome) => {
+      if (outcome?.status === 'blocked' && outcome.reason === 'missing-blast-tsv') split?.hold();
+      else if (outcome?.status !== 'ok') split?.takeBack();
+      return outcome;
     });
   };
   // E1 (PD-OI-079): an error about another drawing's Result (Save of a
@@ -3042,7 +3056,7 @@ export const createAppSetup = () => {
   });
   const { missingBlastTsvDialog, missingBlastTsvRows, resolveMissingBlastTsv } = createMissingBlastTsvChoice({
     state, withHistory: dialogChoice.withHistory, closeAfterChoice: dialogChoice.closeAfterChoice, choicePending: dialogChoice.pending,
-    omitLinearComparisonPairs, linearComparisonPairForEdgeKey, runAnalysis, alignment: similarityAlignmentPorts
+    omitLinearComparisonPairs, linearComparisonPairForEdgeKey, runAnalysis, takeBackHeldSplit, alignment: similarityAlignmentPorts
   });
   const {
     reviewDrawingFigure, dropSimilarityAlignmentView, fitPreviewForSimilarityAlignment, endSimilarityAlignmentTakeover,

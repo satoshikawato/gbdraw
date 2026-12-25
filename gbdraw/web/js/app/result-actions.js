@@ -207,6 +207,8 @@ export const createImportedComparisonChoice = ({ state, runUndoable, errorLog, r
  * @property {(drawing: DrawingState, edgeKeys: string[]) => void} omitLinearComparisonPairs
  * @property {(edgeKey: string) => LinearComparisonPair | null} linearComparisonPairForEdgeKey
  * @property {() => unknown} runAnalysis Generate.
+ * @property {(drawing: DrawingState) => void} takeBackHeldSplit Gives back the record split the blocked Generate
+ *   held for the dialog (OV-4766).
  * @property {Pick<SimilarityAlignmentPorts, 'busy'>} alignment The Similarity alignment owner's
  *   work in flight: both choices that Generate wait for it, as Generate does, and change nothing meanwhile.
  */
@@ -217,7 +219,7 @@ export const createImportedComparisonChoice = ({ state, runUndoable, errorLog, r
  */
 export const createMissingBlastTsvChoice = ({
   state, withHistory, closeAfterChoice, choicePending, omitLinearComparisonPairs, linearComparisonPairForEdgeKey, runAnalysis,
-  alignment
+  takeBackHeldSplit, alignment
 }) => {
   // Generate asks about Upload pairs without a file: each pair's row
   // takes its own file; Skip sets the pairs still without one to No comparison
@@ -251,6 +253,9 @@ export const createMissingBlastTsvChoice = ({
   const resolveMissingBlastTsv = async (choice) => {
     const work = choice === 'cancel' ? null : alignment.busy();
     if (work) return work;
+    // Cancel leaves the cards as they were before the Generate that opened the dialog; the other choices Generate
+    // again, which takes the held split over.
+    if (choice === 'cancel') takeBackHeldSplit(state.drawingOf(missingBlastTsvDialog.drawingId));
     if (choice === 'generate') {
       if (choicePending.value) return undefined;
       closeMissingBlastTsvDialog();

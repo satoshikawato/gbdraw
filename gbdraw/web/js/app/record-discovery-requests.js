@@ -13,6 +13,7 @@
 import { inputTypeSpec } from '../services/input-types.js';
 import { generateTakesCurrentCards } from '../services/imported-comparison-intent.js';
 import { discoverInputRecords } from '../services/record-discovery.js';
+import { INPUTS_SLICE } from '../services/drawing/inputs.js';
 import { WEB_UX_PROFILE } from '../web-ux-profile.js';
 /** @import { DrawingState, SessionBusy, WebState } from '../state.js' */
 /** @import { DrawingId } from '../services/drawing-view.js' */
@@ -20,6 +21,8 @@ import { WEB_UX_PROFILE } from '../web-ux-profile.js';
 /** @import { CircularRecordsDiscovered } from './run-analysis.js' */
 /** @import { RefreshOutcome } from './linear-record-selector.js' */
 /** @import { RecordListRequest, RecordSelectionMode } from './record-selection.js' */
+/** @import { LinearSeq } from '../services/drawing/inputs.js' */
+/** @import { LinearRecordRow } from '../services/linear-record-layout.js' */
 
 const { reactive } = window.Vue;
 
@@ -102,6 +105,26 @@ export const createRecordDiscoveryRequests = ({ state }) => {
  * @property {() => void} rebindAnnotationRecords Rebinds the shown drawing's annotations to its record catalog (R10).
  * @property {(drawing: DrawingState) => SessionBusy | Promise<RefreshOutcome>} refreshLinearRecords
  *   Reads the records of the drawing's Linear cards (the Linear record selector's refresh).
+ * @property {(drawing: DrawingState, cards: LinearCardsCapture) => void} restoreLinearCards
+ *   Installs captured cards and their record rows through the one transition of a drawing's Linear rows.
+ */
+
+/**
+ * A Linear drawing's cards as Generate's record step found them: the inputs slice's capture of its rows, and their
+ * record rows.
+ * @typedef {object} LinearCardsCapture
+ * @property {readonly LinearSeq[]} cards
+ * @property {readonly LinearRecordRow[]} rows
+ */
+
+/**
+ * The split a Generate wrote into a drawing's cards before it decided to run (OV-4766). Generate takes it back when it
+ * commits no Result; the missing-tables dialog holds it while it is open.
+ * @typedef {object} LinearGenerateSplit
+ * @property {() => void} takeBack Installs the cards as Generate found them, when the drawing still holds the split
+ *   this Generate wrote (a card changed since is the user's).
+ * @property {() => void} hold Keeps the split: the drawing's next Generate takes its capture over, and the dialog's
+ *   Cancel (`takeBackHeldSplit`) takes it back.
  */
 
 /**
@@ -111,7 +134,8 @@ export const createRecordDiscoveryRequests = ({ state }) => {
  * @param {RecordDiscoveryRunPorts} ports
  */
 export const createRecordDiscoveryRuns = ({
-  pendingDiscoveryOf, requestRecordListAfterUpload, listedDrawingOf, rebindAnnotationRecords, refreshLinearRecords
+  pendingDiscoveryOf, requestRecordListAfterUpload, listedDrawingOf, rebindAnnotationRecords, refreshLinearRecords,
+  restoreLinearCards
 }) => {
   /**
    * A Circular drawing's discovery settled (success or error): the first after
@@ -128,6 +152,16 @@ export const createRecordDiscoveryRuns = ({
     if (!card) return;
     pending.circularUpload = null;
     requestRecordListAfterUpload(drawing, 'circular', 'circular', card.recordCount);
+  };
+  /** @typedef {{ found: LinearCardsCapture, split: string }} HeldSplit */
+  /** @type {WeakMap<DrawingState, HeldSplit>} */
+  const heldSplits = new WeakMap();
+  /** @param {readonly LinearSeq[]} cards */
+  const cardUids = (cards) => cards.map((seq) => seq.uid).join('\n');
+  // Cards that are no longer the split Generate wrote were changed by the user: they stay.
+  /** @param {DrawingState} drawing @param {HeldSplit} held */
+  const takeBack = (drawing, { found, split }) => {
+    if (cardUids(drawing.linearSeqs) === split) restoreLinearCards(drawing, found);
   };
   /** @param {DrawingState} drawing */
   const materializeAutomaticLinearRecords = async (drawing) => {
@@ -147,14 +181,38 @@ export const createRecordDiscoveryRuns = ({
    * plan counts a card as one, so a request with a comparison never carries a card that draws several records whole
    * (OV-3272), and a card's crop goes to its first record on every such path. Otherwise (Inherit, or no choice yet) the
    * cards' records are read again.
+   * The split is written before Generate decides to run, so it returns what takes the split back (OV-4766), or null
+   * when no card split.
    * @param {DrawingState} drawing
+   * @returns {Promise<LinearGenerateSplit | null>}
    */
   const prepareLinearGenerate = async (drawing) => {
-    if (generateTakesCurrentCards(drawing.importedComparisonIntent)) {
-      await materializeAutomaticLinearRecords(drawing);
-    } else {
+    if (!generateTakesCurrentCards(drawing.importedComparisonIntent)) {
       await refreshLinearRecords(drawing);
+      return null;
     }
+    const held = heldSplits.get(drawing);
+    heldSplits.delete(drawing);
+    const found = held?.found ?? {
+      cards: INPUTS_SLICE.capture(drawing.slices.inputs).linearSeqs,
+      rows: drawing.linearRecordRows.map((/** @type {LinearRecordRow} */ row) => ({ ...row }))
+    };
+    await materializeAutomaticLinearRecords(drawing);
+    const split = cardUids(drawing.linearSeqs);
+    if (split === cardUids(found.cards)) return null;
+    return {
+      takeBack: () => takeBack(drawing, { found, split }),
+      hold: () => { heldSplits.set(drawing, { found, split }); }
+    };
   };
-  return { handleCircularRecordsDiscovered, materializeAutomaticLinearRecords, prepareLinearGenerate };
+  /**
+   * The missing-tables dialog's Cancel: the split its Generate held goes back.
+   * @param {DrawingState} drawing
+   */
+  const takeBackHeldSplit = (drawing) => {
+    const held = heldSplits.get(drawing);
+    heldSplits.delete(drawing);
+    if (held) takeBack(drawing, held);
+  };
+  return { handleCircularRecordsDiscovered, materializeAutomaticLinearRecords, prepareLinearGenerate, takeBackHeldSplit };
 };

@@ -9,13 +9,15 @@ import test from 'node:test';
 
 globalThis.window = {
   Vue: {
-    computed: (definition) => ({ get value() { return definition(); } }), ref: (value) => ({ value }), watch: () => {}
+    computed: (definition) => ({ get value() { return definition(); } }), ref: (value) => ({ value }), watch: () => {},
+    reactive: (value) => value
   }
 };
 const { createRecordDiscoveryRuns } = await import('../../gbdraw/web/js/app/record-discovery-requests.js');
 const { IMPORTED_COMPARISON_ACTIONS, IMPORTED_COMPARISON_DISPOSITIONS } = await import(
   '../../gbdraw/web/js/services/imported-comparison-intent.js'
 );
+const { INPUTS_SLICE, replaceLinearSeqs } = await import('../../gbdraw/web/js/services/drawing/inputs.js');
 
 test('Generate prepares an editable Linear comparison by splitting every automatic card into record cards', async () => {
   const expansions = new Map([['waiting', false]]);
@@ -65,10 +67,14 @@ test('Generate splits the automatic cards unless it keeps the saved comparison o
       return { status: 'ok' };
     }
   });
-  const drawing = (id, disposition, action = null) => ({
-    id, mode: 'linear', importedComparisonIntent: { disposition, action },
-    linearSeqs: [{ uid: 'whole', region_record_id: '' }]
-  });
+  const drawing = (id, disposition, action = null) => {
+    const inputs = INPUTS_SLICE.create();
+    replaceLinearSeqs(inputs.handle, [{ uid: 'whole', region_record_id: '' }]);
+    return {
+      id, mode: 'linear', importedComparisonIntent: { disposition, action }, slices: { inputs: inputs.handle },
+      linearSeqs: inputs.view.linearSeqs, linearRecordRows: []
+    };
+  };
   await prepareLinearGenerate(drawing('editable', IMPORTED_COMPARISON_DISPOSITIONS.EDITABLE));
   const others = Object.values(IMPORTED_COMPARISON_DISPOSITIONS).filter(
     (disposition) => disposition !== IMPORTED_COMPARISON_DISPOSITIONS.EDITABLE
@@ -99,4 +105,78 @@ test('Generate splits the automatic cards unless it keeps the saved comparison o
     ...cleared.map(([id]) => [id, [['whole', true]]]),
     [IMPORTED_COMPARISON_ACTIONS.INHERIT, []]
   ]);
+});
+
+// OV-4766: the split is written before Generate decides to run, so a Generate that commits no Result (Cancel, a
+// refused comparison, a LOSAT or Python error, a busy or blocked alignment) takes it back: the drawing's cards are
+// installed as Generate found them (same uids, same order), and a later Inherit meets the cards its saved comparison
+// names. A committed Generate keeps the split; the missing-tables dialog holds it until its Cancel.
+test('A splitting Generate that commits no Result gives the cards back as it found them', async () => {
+  /** @type {[string, string[], unknown[]][]} */
+  const restored = [];
+  const { prepareLinearGenerate, takeBackHeldSplit } = createRecordDiscoveryRuns({
+    pendingDiscoveryOf: () => ({ expansions: new Map(), circularUpload: null }),
+    requestRecordListAfterUpload: () => {},
+    listedDrawingOf: () => null,
+    rebindAnnotationRecords: () => {},
+    // The record selector's split: the whole card becomes its two records, the second with a new uid.
+    refreshLinearRecords: async (drawing) => {
+      const next = drawing.linearSeqs.flatMap((seq) => (seq.uid === 'whole' && !seq.region_record_id
+        ? [{ ...seq, region_record_id: 'TESTA' }, { ...seq, uid: `split-${drawing.id}`, region_record_id: 'TESTB' }]
+        : [seq]));
+      replaceLinearSeqs(drawing.slices.inputs, next);
+      drawing.linearRecordRows.splice(0, Infinity, ...next.map((seq, index) => ({ uid: seq.uid, row: index + 1 })));
+      return { status: 'ok' };
+    },
+    restoreLinearCards: (drawing, { cards, rows }) => {
+      restored.push([drawing.id, cards.map((seq) => seq.uid), rows]);
+      replaceLinearSeqs(drawing.slices.inputs, cards);
+    }
+  });
+  const drawing = (id, action) => {
+    const inputs = INPUTS_SLICE.create();
+    replaceLinearSeqs(inputs.handle, [{ uid: 'whole', region_record_id: '' }, { uid: 'second', region_record_id: '' }]);
+    return {
+      id, mode: 'linear', slices: { inputs: inputs.handle }, linearSeqs: inputs.view.linearSeqs,
+      linearRecordRows: [{ uid: 'whole', row: 1 }, { uid: 'second', row: 2 }],
+      importedComparisonIntent: { disposition: IMPORTED_COMPARISON_DISPOSITIONS.PRESERVED_READ_ONLY, action }
+    };
+  };
+  const uids = (target) => target.linearSeqs.map((seq) => [seq.uid, seq.region_record_id]);
+  const whole = [['whole', ''], ['second', '']];
+  for (const [id, action] of [['canceled', IMPORTED_COMPARISON_ACTIONS.REPLACE], ['error', IMPORTED_COMPARISON_ACTIONS.CLEAR]]) {
+    const target = drawing(id, action);
+    const split = await prepareLinearGenerate(target);
+    assert.deepEqual(uids(target), [['whole', 'TESTA'], [`split-${id}`, 'TESTB'], ['second', '']]);
+    split.takeBack();
+    assert.deepEqual(uids(target), whole, `${id}: the cards as Generate found them`);
+  }
+  assert.deepEqual(restored, ['canceled', 'error'].map((id) => [id, ['whole', 'second'],
+    [{ uid: 'whole', row: 1 }, { uid: 'second', row: 2 }]]));
+  // A committed Generate takes nothing back.
+  const committed = drawing('committed', IMPORTED_COMPARISON_ACTIONS.REPLACE);
+  await prepareLinearGenerate(committed);
+  assert.deepEqual(uids(committed).map(([uid]) => uid), ['whole', 'split-committed', 'second']);
+  // A card the user changed after the split is theirs: the take-back leaves it.
+  const edited = drawing('edited', IMPORTED_COMPARISON_ACTIONS.REPLACE);
+  const editedSplit = await prepareLinearGenerate(edited);
+  replaceLinearSeqs(edited.slices.inputs, edited.linearSeqs.slice(0, 1));
+  editedSplit.takeBack();
+  assert.deepEqual(uids(edited), [['whole', 'TESTA']]);
+  // The missing-tables dialog holds the split; its Cancel gives the whole card back, and a Generate it runs again
+  // takes back to the cards the first Generate found.
+  const held = drawing('held', IMPORTED_COMPARISON_ACTIONS.CLEAR);
+  (await prepareLinearGenerate(held)).hold();
+  assert.deepEqual(uids(held).map(([uid]) => uid), ['whole', 'split-held', 'second']);
+  takeBackHeldSplit(held);
+  assert.deepEqual(uids(held), whole);
+  takeBackHeldSplit(held);
+  const again = drawing('again', IMPORTED_COMPARISON_ACTIONS.CLEAR);
+  (await prepareLinearGenerate(again)).hold();
+  (await prepareLinearGenerate(again)).takeBack();
+  assert.deepEqual(uids(again), whole);
+  // Nothing split (Inherit reads the records again): nothing to take back.
+  const inherit = drawing('inherit', IMPORTED_COMPARISON_ACTIONS.INHERIT);
+  assert.equal(await prepareLinearGenerate(inherit), null);
+  assert.equal(restored.length, 4);
 });
