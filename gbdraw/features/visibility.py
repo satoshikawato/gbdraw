@@ -12,7 +12,8 @@ from typing import Any, NamedTuple, Optional, Sequence
 import pandas as pd
 from pandas import DataFrame
 
-from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationError
+from ..exceptions import GbdrawError, InputFileError, ValidationError
+from ..io.filenames import FileParseError, named_input_path
 from ..io.table_text import (
     invalid_table_regex,
     numbered_rows,
@@ -87,13 +88,11 @@ def read_feature_visibility_file(filepath: str) -> Optional[DataFrame]:
     except GbdrawError:
         raise
     except pd.errors.ParserError as e:
-        raise ParseError(
-            f"Malformed line in feature visibility file '{filepath}': {e}"
-        ) from e
+        raise FileParseError("Malformed line in feature visibility file '{file}': {error}", filepath, error=e) from e
     except Exception as e:
-        raise ParseError(f"Failed to read '{filepath}': {e}") from e
+        raise FileParseError("Failed to read '{file}': {error}", filepath, error=e) from e
 
-    logger.info(f"Successfully loaded feature visibility table from {filepath}")
+    logger.info(f"Successfully loaded feature visibility table from {named_input_path(filepath)}")
     return df
 
 

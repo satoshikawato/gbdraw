@@ -645,8 +645,8 @@ export const createDepthFiles = ({
     source,
     index,
     null,
-    msg('Clear File numeric series'),
-    (apply) => runUndoable(msg('Clear File numeric series'), apply)
+    msg('Clear the numeric series of a File'),
+    (apply) => runUndoable(msg('Clear the numeric series of a File'), apply)
   );
   // Add TSV; off on one circle, which draws no Depth track.
   const addCircularDepthTrack = () => shownAction('circular', (drawing) => unlessOneCircle(drawing, 'depth', () => {

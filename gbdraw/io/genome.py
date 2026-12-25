@@ -29,7 +29,8 @@ from .input_text import (
 )
 from .record_sequences import first_base_beyond, read_fasta_records, read_flat_records, read_gff3_text, sequence_view
 from .record_select import parse_record_selector, reverse_records, select_record
-from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationError
+from ..exceptions import GbdrawError, ParseError, ValidationError
+from .filenames import FileInputError, FileParseError, FileValidationError, named_input_path
 
 from gbdraw.core.base_counts import NUCLEOTIDE, NUCLEOTIDE_CODES, PROTEIN, PROTEIN_CODES
 from gbdraw.core.sequence_spans import sequence_spans
@@ -59,13 +60,13 @@ SequenceMolecule = Literal["nucleotide", "protein"]
 _FLAT_FILE_KINDS = "GenBank, DDBJ or EMBL flat file"
 # What a file without a record is, by the reason of its NO_RECORDS diagnostic.
 _ABSENCE_MESSAGES = {
-    "EMPTY_FILE": "{path} is empty: it has no " + _FLAT_FILE_KINDS + " record.",
+    "EMPTY_FILE": "{file} is empty: it has no " + _FLAT_FILE_KINDS + " record.",
     "FASTA_IN_GENBANK": (
-        "{path} is a FASTA file, not a " + _FLAT_FILE_KINDS + ". "
+        "{file} is a FASTA file, not a " + _FLAT_FILE_KINDS + ". "
         "Give it as FASTA (--fasta), with its GFF3 file (--gff) when it has one."
     ),
     "NOT_GENBANK": (
-        "{path} is not a " + _FLAT_FILE_KINDS + ": no line starts a record, which is "
+        "{file} is not a " + _FLAT_FILE_KINDS + ": no line starts a record, which is "
         "'LOCUS' and seven spaces (GenBank, DDBJ) or 'ID' and three spaces (EMBL)."
     ),
 }
@@ -114,15 +115,14 @@ def read_flat_file_records(path: str, *, first_only: bool = False) -> list[SeqRe
     try:  # A file that is not text stops at its first line: UnicodeDecodeError is a ValueError.
         records = read_flat_records(path, parse, flat_file_format)
     except (ValueError, *GZIP_ERRORS) as e:
-        name = FLAT_FILE_FORMAT_NAMES[fmt]
-        raise ParseError(
-            f"The {name} parser stopped: {_parser_reason(e)}. "
-            f"Error parsing {name} file {path}. It may be corrupt or in the wrong format.",
-            diagnostic=_UNREADABLE_FLAT_FILE,
+        raise FileParseError(
+            "The {kind} parser stopped: {reason}. Error parsing {kind} file {file}. It may be corrupt or in the wrong "
+            "format.",
+            path, kind=FLAT_FILE_FORMAT_NAMES[fmt], reason=_parser_reason(e), diagnostic=_UNREADABLE_FLAT_FILE,
         ) from e
     if not records:
         diagnostic = genbank_absence_diagnostic(path)
-        raise ValidationError(_ABSENCE_MESSAGES[diagnostic["reason"]].format(path=path), diagnostic=diagnostic)
+        raise FileValidationError(_ABSENCE_MESSAGES[diagnostic["reason"]], path, diagnostic=diagnostic)
     for record in records:
         canonicalize_feature_types(record.features)
     return records
@@ -139,11 +139,11 @@ def require_record_sequence(record: SeqRecord, source: str) -> None:
 
     if has_record_sequence(record):
         return
-    raise ValidationError(
-        f"Record {record.id} in {os.path.basename(source)} has no sequence: the file gives a CONTIG line "
+    raise FileValidationError(
+        "Record {record} in {file_name} has no sequence: the file gives a CONTIG line "
         "or no ORIGIN sequence in its place. Download the record with its sequence (NCBI: 'GenBank (full)', "
         "rettype=gbwithparts), or give the sequence as GFF3 + FASTA (--gff with --fasta).",
-        diagnostic=_SEQUENCE_UNDEFINED,
+        source, record=record.id, diagnostic=_SEQUENCE_UNDEFINED,
     )
 
 
@@ -179,9 +179,9 @@ def _load_record_files(
     logger.info(f"Loading {kind} file(s)...")
     for file_idx, path in enumerate(paths):
         if not os.path.isfile(path):
-            raise InputFileError(f"File does not exist or is not accessible: {path}")
+            raise FileInputError("File does not exist or is not accessible: {file}", path)
         try:
-            logger.info(f"Loading {kind} file {path}")
+            logger.info(f"Loading {kind} file {named_input_path(path)}")
             records_list = read(path)
             selector_raw = (
                 record_selectors[file_idx]
@@ -213,9 +213,7 @@ def _load_record_files(
                 raise ValidationError(str(e)) from e
             raise
         except Exception as e:  # A more generic catch-all for other unexpected issues
-            raise ParseError(
-                f"Unexpected error while processing {path}: {e}"
-            ) from e
+            raise FileParseError("Unexpected error while processing {file}: {error}", path, error=e) from e
     logger.info(f"... finished loading {kind} file(s)")
     logger.info(f"Number of sequences loaded to gbdraw: {len(id_list)}")
     if len(id_list) < 1:
@@ -261,25 +259,32 @@ def require_nucleotide_records(records: list[SeqRecord], path: str) -> list[SeqR
     nucleotide code, that letter.
     """
 
-    name = os.path.basename(path)
     for position, record in enumerate(records, start=1):
-        _require_sequence(record, position, name)
+        _require_sequence(record, position, path)
         letter = _first_letter_outside(record.seq, NUCLEOTIDE)
         if letter is not None:
-            raise ValidationError(
-                f"FASTA record {record.id or f'#{position}'} in {name} holds {letter!r}, which is not a nucleotide code: "
+            raise FileValidationError(
+                "FASTA record {record} in {file_name} holds {letter}, which is not a nucleotide code: "
                 "gbdraw draws nucleotide records (IUPAC codes A C G T U R Y S W K M B D H V N).",
+                path, record=_fasta_record_name(record, position), letter=repr(letter),
                 diagnostic=_fasta_record_diagnostic("NOT_NUCLEOTIDE", record, position, letter),
             )
     return records
 
 
-def _require_sequence(record: SeqRecord, position: int, name: str) -> None:
-    """Refuse the ``position``-th FASTA record of file ``name`` when it has no sequence."""
+def _fasta_record_name(record: SeqRecord, position: int) -> str:
+    """How a refusal names the ``position``-th FASTA record: its ID, else ``#<position>``."""
+
+    return record.id or f"#{position}"
+
+
+def _require_sequence(record: SeqRecord, position: int, path: str) -> None:
+    """Refuse the ``position``-th FASTA record of the file at ``path`` when it has no sequence."""
 
     if not len(record.seq):
-        raise ValidationError(
-            f"FASTA record {record.id or f'#{position}'} in {name} has no sequence. Give each FASTA record its sequence.",
+        raise FileValidationError(
+            "FASTA record {record} in {file_name} has no sequence. Give each FASTA record its sequence.",
+            path, record=_fasta_record_name(record, position),
             diagnostic=_fasta_record_diagnostic("EMPTY_SEQUENCE", record, position),
         )
 
@@ -315,20 +320,19 @@ def load_query_fasta(path: str) -> list[tuple[SeqRecord, SequenceMolecule]]:
     """
 
     if not os.path.isfile(path):
-        raise InputFileError(f"File does not exist or is not accessible: {path}")
-    name = os.path.basename(path)
+        raise FileInputError("File does not exist or is not accessible: {file}", path)
     queries: list[tuple[SeqRecord, SequenceMolecule]] = []
     for position, record in enumerate(_read_fasta_file(path), start=1):
-        _require_sequence(record, position, name)
+        _require_sequence(record, position, path)
         molecule: SequenceMolecule = "nucleotide"
         if first_base_beyond(record.seq, NUCLEOTIDE) is not None:
             molecule = "protein"
             letter = _first_letter_outside(record.seq, PROTEIN)
             if letter is not None:
-                raise ValidationError(
-                    f"FASTA record {record.id or f'#{position}'} in {name} holds {letter!r}, which is neither a nucleotide "
+                raise FileValidationError(
+                    "FASTA record {record} in {file_name} holds {letter}, which is neither a nucleotide "
                     "nor an amino acid code. Give DNA, RNA or protein sequences (letters, and * for a stop).",
-                    diagnostic=_fasta_record_diagnostic("NOT_SEQUENCE", record, position, letter),
+                    path, record=_fasta_record_name(record, position), letter=repr(letter), diagnostic=_fasta_record_diagnostic("NOT_SEQUENCE", record, position, letter),
                 )
         queries.append((record, molecule))
     return queries
@@ -342,8 +346,8 @@ def _read_fasta_file(path: str) -> list[SeqRecord]:
     except GbdrawError:
         raise
     except (ValueError, *GZIP_ERRORS) as e:
-        raise ParseError(
-            f"Error parsing FASTA file {path}: {_parser_reason(e)}.", diagnostic=_UNREADABLE_INPUT
+        raise FileParseError(
+            "Error parsing FASTA file {file}: {reason}.", path, reason=_parser_reason(e), diagnostic=_UNREADABLE_INPUT
         ) from e
 
 
@@ -387,11 +391,11 @@ def merge_gff_fasta_records(
         record_id for record_id, count in id_counts.items() if count > 1 and record_id in gff_ids
     ]
     if duplicated_ids:
-        message = (
-            f"FASTA file {fasta_file} has more than one sequence with the ID of GFF3 "
-            f"record(s) {', '.join(duplicated_ids)}. Give each FASTA sequence a unique ID."
+        raise FileValidationError(
+            "FASTA file {file} has more than one sequence with the ID of GFF3 record(s) {ids}. Give each FASTA "
+            "sequence a unique ID.",
+            fasta_file, ids=", ".join(duplicated_ids), diagnostic=_DUPLICATE_FASTA_IDS,
         )
-        raise ValidationError(message, diagnostic=_DUPLICATE_FASTA_IDS)
     merged_records: List[SeqRecord] = []
     fasta_dict: Dict[str, SeqRecord] = {record.id: record for record in fasta_records}
     fasta_order: Dict[str, int] = {
@@ -613,28 +617,27 @@ def feature_types_left_out(
 @contextmanager
 def _gff_fasta_errors(gff_file: str, fasta_file: str):
     """Report a failure while reading a GFF3/FASTA pair the way every caller expects."""
+    pair = {"gff": gff_file, "fasta": fasta_file}
     try:
         yield
     except (ValueError, *GZIP_ERRORS) as e:
         if str(e).startswith("Record selector"):
             raise ValidationError(str(e)) from e
-        raise ParseError(
-            f"Error parsing GFF3/FASTA files ({gff_file}, {fasta_file}): {_parser_reason(e)}.",
-            diagnostic=_UNREADABLE_INPUT,
+        raise FileParseError(
+            "Error parsing GFF3/FASTA files ({gff}, {fasta}): {reason}.",
+            files=pair, reason=_parser_reason(e), diagnostic=_UNREADABLE_INPUT,
         ) from e
     except GbdrawError:
         raise
     except AssertionError as e:
         # BCBio-GFF asserts when it cannot split an attribute column into key=value pairs.
-        raise ParseError(
-            f"The GFF3 parser (BCBio-GFF) could not split an attribute column of {gff_file} "
-            f"into key=value pairs: {e}. Separate the attributes with ';' and write each as key=value.",
-            diagnostic=_UNREADABLE_INPUT,
+        raise FileParseError(
+            "The GFF3 parser (BCBio-GFF) could not split an attribute column of {file} "
+            "into key=value pairs: {error}. Separate the attributes with ';' and write each as key=value.",
+            gff_file, error=e, diagnostic=_UNREADABLE_INPUT,
         ) from e
     except Exception as e:
-        raise ParseError(
-            f"Unexpected error while processing {gff_file} or {fasta_file}: {e}"
-        ) from e
+        raise FileParseError("Unexpected error while processing {gff} or {fasta}: {error}", files=pair, error=e) from e
 
 
 def _read_fasta_records(fasta_file: str) -> list[SeqRecord]:
@@ -646,7 +649,7 @@ def _read_fasta_records(fasta_file: str) -> list[SeqRecord]:
 
     records = read_fasta_records(fasta_file, _fasta_entries)
     if records is None:
-        raise ValidationError(f"FASTA file {fasta_file} has no sequence entry.", diagnostic=_FASTA_WITHOUT_ENTRIES)
+        raise FileValidationError("FASTA file {file} has no sequence entry.", fasta_file, diagnostic=_FASTA_WITHOUT_ENTRIES)
     return records
 
 
@@ -691,19 +694,19 @@ def parse_gff_fasta(
     """
     for path in (gff_file, fasta_file):
         if not os.path.isfile(path):
-            raise InputFileError(f"File does not exist or is not accessible: {path}")
+            raise FileInputError("File does not exist or is not accessible: {file}", path)
     with _gff_fasta_errors(gff_file, fasta_file):
-        logger.info("Loading GFF3 file {}".format(gff_file))
+        logger.info("Loading GFF3 file {}".format(named_input_path(gff_file)))
         gff_records = read_gff3_text(gff_file, lambda lines: list(GFF.parse(gff3_stream(lines))))
         for record in gff_records:
             canonicalize_feature_types(record.features)
             _normalize_gff3_multipart_features(record)
         if not gff_records:
-            raise ValidationError(f"GFF3 file {gff_file} has no feature lines.", diagnostic=_GFF_WITHOUT_FEATURES)
+            raise FileValidationError("GFF3 file {file} has no feature lines.", gff_file, diagnostic=_GFF_WITHOUT_FEATURES)
         catalogs = {
             id(record): capture_source_features(record) for record in gff_records
         } if source_feature_catalogs is not None else {}
-        logger.info("Loading FASTA file {}".format(fasta_file))
+        logger.info("Loading FASTA file {}".format(named_input_path(fasta_file)))
         fasta_records = _read_fasta_records(fasta_file)
         merged_records = merge_gff_fasta_records(gff_records, fasta_records, fasta_file=fasta_file)
         if source_feature_catalogs is not None:
