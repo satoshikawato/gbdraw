@@ -419,3 +419,45 @@ def test_a_dense_stack_of_seven_gc_rows_draws(tmp_path: Path, gbdraw_runner, for
     )
     assert returncode == 0, output
     assert svg_path.exists()
+
+
+@pytest.mark.parametrize("track_type", ["tuckin", "middle", "spreadout"])
+def test_the_default_stack_states_no_gap_so_the_layout_gives_its_rows_the_auto_gap(track_type: str) -> None:
+    # The preset rows of the default stack (no rows given) carry no gap: the layout's Auto gap is the one reading,
+    # which narrows with the stack, instead of a copy of its number that the layout reads as the user's gap.
+    from gbdraw.diagrams.circular.presets import circular_radial_plan_for_preset
+
+    plan = circular_radial_plan_for_preset(track_type, _preset_context(track_type, show_depth=True))
+    assert {slot.id for slot in plan.slots} == {"features", "ticks", "depth", "gc_content", "gc_skew"}
+    assert {(slot.id, slot.inner_gap_px, slot.outer_gap_px) for slot in plan.slots} == {
+        (slot.id, None, None) for slot in plan.slots
+    }
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize("track_type", ["tuckin", "middle"])
+def test_a_dense_default_stack_keeps_its_rings_clear_of_the_definition(
+    tmp_path: Path, gbdraw_runner, track_type: str
+) -> None:
+    # The default stack with every row it can have (separate strands, two depth tables, GC content and skew) and
+    # wide features: its rings fit between the features track and the centre text.
+    import math
+
+    depth_args: list[str] = []
+    for index, period in enumerate((700.0, 1000.0)):
+        table = tmp_path / f"depth{index}.tsv"
+        table.write_text(
+            "".join(f"NC_012920.1\t{p}\t{100 + int(50 * math.sin(p / period))}\n" for p in range(1, 16570)),
+            encoding="utf-8",
+        )
+        depth_args += ["--depth_track", str(table)]
+    returncode, output, svg_path = gbdraw_runner.run(
+        "circular",
+        [HUMAN],
+        "dense_default",
+        tmp_path,
+        extra_args=["--track_type", track_type, "--separate_strands", "--feature_width", "40", *depth_args],
+    )
+    assert returncode == 0, output
+    assert "definition lines do not fit" not in output
+    assert _innermost_ring_radius(svg_path) > 100.0

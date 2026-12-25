@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Literal, Sequence, TypedDict, cast, get_args
 
-from ...auto_sizes import circular_track_width_px, one_circle_track_ratio_factors
+from ...auto_sizes import circular_auto_gap_px, circular_track_width_px, one_circle_track_ratio_factors
 from ...canvas import CircularCanvasGeometry
 from ...config.models import CircularCanvasConfig, GbdrawConfig
 from ...tracks.circular import (
@@ -86,10 +86,10 @@ class CircularPresetRadialPlan:
 class CircularAutoSlotSizes(TypedDict):
     """The Auto sizes a Circular row asks for, as the Web shows them before Generate draws the row.
 
-    ``widthPx`` is keyed by size class and renderer, and ``oneCircleWidthPx`` likewise for a drawing of
-    records on one circle (``one_circle_track_ratio_factors``); ``ticksWidthPx`` by size class, preset and
-    Separate Strands (``separate`` or ``combined``); ``presetNumericRowSides`` gives the side of each
-    preset's depth, GC content and GC skew rows.
+    ``gapPx`` is the Auto gap (``circular_auto_gap_px``); ``widthPx`` is keyed by size class and renderer, and
+    ``oneCircleWidthPx`` likewise for a drawing of records on one circle (``one_circle_track_ratio_factors``);
+    ``ticksWidthPx`` by size class, preset and Separate Strands (``separate`` or ``combined``);
+    ``presetNumericRowSides`` gives the side of each preset's depth, GC content and GC skew rows.
     """
 
     gapPx: float
@@ -204,8 +204,6 @@ def _numeric_slot(
         side="inside",
         radius=radius,
         width=_scalar_px(_default_width_px(renderer, context)),
-        inner_gap_px=max(1.0, 0.01 * float(context.geometry.radius)),
-        outer_gap_px=max(1.0, 0.01 * float(context.geometry.radius)),
         params=dict(params or {}),
     )
 
@@ -269,8 +267,6 @@ def _tick_slot_for_preset(
         side=placement_side,
         radius=None,
         width=_scalar_px(tick_width_px),
-        inner_gap_px=max(1.0, 0.01 * base_radius),
-        outer_gap_px=max(1.0, 0.01 * base_radius),
         params={
             "tick_label_layout": tick_label_layout_from_sides(label_side, tick_side),
             "preset": preset,
@@ -295,8 +291,6 @@ def circular_track_slots_for_preset(
                 side=circular_feature_side_for_lane(feature_defaults.lane_direction),
                 radius=feature_defaults.radius,
                 width=feature_defaults.width,
-                inner_gap_px=max(1.0, 0.01 * float(context.geometry.radius)),
-                outer_gap_px=max(1.0, 0.01 * float(context.geometry.radius)),
                 params={
                     "lane_direction": feature_defaults.lane_direction,
                     "stack_preset": normalized,
@@ -378,7 +372,7 @@ def _auto_widths_px(circular: CircularCanvasConfig, factors: Sequence[float]) ->
 
 
 def circular_auto_slot_sizes(cfg: GbdrawConfig) -> CircularAutoSlotSizes:
-    """Return the Auto width of each row, the default gaps and the preset rows' sides of ``cfg``.
+    """Return the Auto width of each row, the Auto gap and the preset rows' sides of ``cfg``.
 
     These are the sizes the preset slots and the radial layout start from. The layout can still
     narrow a width when the rows do not fit, and the radius of a row is the layout's own result, so
@@ -391,7 +385,6 @@ def circular_auto_slot_sizes(cfg: GbdrawConfig) -> CircularAutoSlotSizes:
     one_circle_width_px: dict[str, dict[str, float]] = {}
     one_circle_factors = one_circle_track_ratio_factors(circular.track_ratio_factors)
     ticks_width_px: dict[str, dict[str, dict[str, float]]] = {}
-    gaps: set[float] = set()
     numeric_sides: dict[str, dict[str, str]] = {}
     # A record length of each size class: short below the threshold (determine_length_parameter).
     for size, total_length in (("short", threshold - 1), ("long", threshold)):
@@ -420,15 +413,12 @@ def circular_auto_slot_sizes(cfg: GbdrawConfig) -> CircularAutoSlotSizes:
                     track_ids=(),
                 )
                 for slot in circular_track_slots_for_preset(preset, context):
-                    gaps.update({float(slot.inner_gap_px or 0.0), float(slot.outer_gap_px or 0.0)})
                     if slot.id == "ticks" and slot.width is not None:
                         ticks_width_px[size][preset][strands] = float(slot.width.value)
                     if slot.id in _NUMERIC_PRESET_SLOT_IDS:
                         numeric_sides.setdefault(preset, {})[str(slot.id)] = str(slot.side)
-    if len(gaps) != 1:
-        raise ValueError(f"The preset rows have more than one default gap: {sorted(gaps)}")
     return CircularAutoSlotSizes(
-        gapPx=gaps.pop(),
+        gapPx=circular_auto_gap_px(circular.radius),
         widthPx=width_px,
         oneCircleWidthPx=one_circle_width_px,
         ticksWidthPx=ticks_width_px,

@@ -10,7 +10,7 @@ from typing import Any, Callable, Collection, Literal, Mapping, NamedTuple, Prot
 import numpy as np
 
 from ...annotations.models import AnnotationTrackParams, overlay_labels_clear_anchor
-from ...auto_sizes import circular_track_width_px
+from ...auto_sizes import circular_auto_gap_px, circular_track_width_px
 from ...canvas import CircularCanvasGeometry
 from ...config.models import GbdrawConfig
 from ...exceptions import ValidationError
@@ -386,7 +386,7 @@ def measure_circular_feature_stack(
 
     width = max(0.0, float(lane_width_px))
     spacing = (
-        _default_spacing_px(axis_radius_px)
+        circular_auto_gap_px(axis_radius_px)
         if lane_spacing_px is None
         else max(0.0, float(lane_spacing_px))
     )
@@ -646,10 +646,6 @@ def _default_width_px(
     )
 
 
-def _default_spacing_px(axis_radius_px: float) -> float:
-    return max(1.0, 0.01 * float(axis_radius_px))
-
-
 def _slot_intents(
     slots: Sequence[CircularTrackSlot],
     *,
@@ -678,7 +674,7 @@ def _slot_intents(
         width_px = slot.width.resolve(axis_radius_px) if slot.width is not None else None
         if width_px is None:
             width_px = _default_width_px(slot.renderer, geometry=geometry, cfg=cfg)
-        default_gap_px = _default_spacing_px(axis_radius_px)
+        default_gap_px = circular_auto_gap_px(axis_radius_px)
         spacing_px = (
             float(slot.legacy_spacing.resolve(axis_radius_px))
             if slot.legacy_spacing is not None
@@ -2869,7 +2865,7 @@ class _RadialStack:
         self.rows_below_outside: list[tuple[_RadialSlotIntent, float]] = []
         self.rows_above_inside: list[tuple[_RadialSlotIntent, float]] = []
         axis_radius_px = measure.axis_radius_px
-        default_axis_gap_px = _default_spacing_px(axis_radius_px)
+        default_axis_gap_px = circular_auto_gap_px(axis_radius_px)
         outside_axis_gap_px = max(
             [float(intent.inner_gap_px) for intent in intents if intent.side == "outside"] or [default_axis_gap_px]
         )

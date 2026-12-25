@@ -343,6 +343,13 @@ def circular_track_width_px(
     return base * float(factors[1])
 
 
+def circular_auto_gap_px(axis_radius_px: float) -> float:
+    """Return the Auto gap of a Circular row: on each side of a row that states no gap, and between the Axis and
+    the rows next to it. The radial layout reads it, and narrows it with the inside rows' widths when they do
+    not fit; the Web shows it as the Auto gap (``circular_auto_slot_sizes``)."""
+    return max(1.0, 0.01 * float(axis_radius_px))
+
+
 def scalar_axis_tick_font_size(mode: DiagramMode, track_thickness_px: float) -> float:
     """Return the Auto tick font of a GC content or Depth axis for its track thickness."""
     low, high = _SCALAR_TICK_FONT_RANGE_PX
@@ -827,6 +834,7 @@ __all__ = [
     "adapt_explicit_settings",
     "auto_setting_values",
     "circle_sliding_window",
+    "circular_auto_gap_px",
     "one_circle_track_ratio_factors",
     "circular_tick_intervals",
     "circular_track_width_px",
