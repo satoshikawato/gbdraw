@@ -1314,6 +1314,91 @@ def test_circular_cli_draws_the_selected_record_of_a_file_whose_other_record_can
     assert (tmp_path / "out.svg").stat().st_size
 
 
+_RING_SEQUENCE = "GGATCCTTAGCGGCTAAGTCGATCGGATTT"
+
+
+def _ring_search_subjects(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The subject FASTA of each ring search; the search runs no LOSAT and returns no rows."""
+
+    import gbdraw.comparisons.circular_losat as circular_losat
+
+    subjects: list[str] = []
+
+    def fake_search(_spec, _query_fasta, subject_fasta, **_kwargs):
+        subjects.append(subject_fasta)
+        return ""
+
+    monkeypatch.setattr(circular_losat, "run_losat_search", fake_search)
+    monkeypatch.setattr(circular_losat, "losat_takes_genome_scale", lambda *_args, **_kwargs: True)
+    return subjects
+
+
+def test_a_ring_search_of_the_selected_record_reads_the_sequences_of_a_record_whose_features_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ring subject database is every record of the file, read without features (OV-4679)."""
+
+    from gbdraw.api import CircularDiagramOptions, LosatSearchOptions
+    from gbdraw.api.request_render import plan_circular_request
+
+    source = tmp_path / "two.gb"
+    source.write_bytes(_ONE_RECORD_UNREADABLE)
+    ring = tmp_path / "ring.fasta"
+    ring.write_text(f">RING\n{_RING_SEQUENCE}\n", encoding="ascii")
+    subjects = _ring_search_subjects(monkeypatch)
+
+    plan = plan_circular_request(CircularDiagramRequest(
+        records=(RecordInput(GenBankInputSource(source), selector=parse_record_selector("#2")),),
+        options=CircularDiagramOptions(
+            losat_search=LosatSearchOptions(program="losatn"), conservation_sequence_files=[str(ring)],
+        ),
+    ))
+
+    assert [record.id for record in plan.records] == ["CHOSEN"]
+    (subject,) = subjects
+    assert [line for line in subject.splitlines() if line.startswith(">")] == [">BROKEN", ">CHOSEN"]
+    (entry,) = plan.losat_cache_entries
+    assert entry["args"] == ["--task", "megablast", "--searchsp", str(120 * len(_RING_SEQUENCE))]
+
+
+def test_the_web_ring_plan_reads_the_sequences_of_a_record_whose_features_cannot_be_read(tmp_path: Path) -> None:
+    """The Web's ring-scale plan reads the reference's records without features, as the search does (OV-4679)."""
+
+    import json
+
+    from gbdraw.web_support.comparison_sequences import plan_ring_scales_json, read_comparison_sequence_json
+
+    source = tmp_path / "two.gb"
+    source.write_bytes(_ONE_RECORD_UNREADABLE)
+    ring = tmp_path / "ring.fasta"
+    ring.write_text(f">RING\n{_RING_SEQUENCE}\n", encoding="ascii")
+
+    reply = json.loads(plan_ring_scales_json(
+        "losatn", json.dumps([{"kind": "genbank", "resourceId": "record-1-genbank"}]),
+        json.dumps({"record-1-genbank": str(source)}), json.dumps({"record-1-genbank": "my-two.gb"}),
+        json.dumps([{"names": ["ring.fasta"],
+                     "files": json.loads(read_comparison_sequence_json(str(ring)))["genomeFiles"]}]),
+    ))
+
+    assert reply == {"scales": [str(120 * len(_RING_SEQUENCE))], "warnings": []}
+
+
+def test_continued_feature_ids_read_only_the_paired_records(tmp_path: Path) -> None:
+    """A record no pair names is not built: its unreadable features do not stop the helper (OV-4679)."""
+
+    from gbdraw.web_support.continued_features import continued_feature_ids_of_files
+
+    previous = tmp_path / "two.gb"
+    previous.write_bytes(_ONE_RECORD_UNREADABLE)
+    current = tmp_path / "next.gb"
+    current.write_bytes(_ONE_RECORD_UNREADABLE.split(b"//\n", 1)[1].replace(b"CHOSEN", b"CHOSEN2"))
+
+    reply = continued_feature_ids_of_files("genbank", [str(previous)], "genbank", [str(current)], [[1, 0]])
+
+    (mapping,) = reply["maps"]
+    assert len(mapping) == 1
+
+
 def test_two_inputs_of_one_source_build_only_the_records_they_select(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

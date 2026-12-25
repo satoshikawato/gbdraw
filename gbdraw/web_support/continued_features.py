@@ -19,9 +19,10 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TypedDict
 
+from gbdraw.api.prepared import ParsedRecordInputs
 from gbdraw.api.request_render import load_render_source_records
 from gbdraw.exceptions import ValidationError
-from gbdraw.features.source import SourceFeatureCatalog, continued_feature_ids
+from gbdraw.features.source import continued_feature_ids
 from gbdraw.session_request_codec import decode_record_source, describe_record_source_files
 
 
@@ -35,8 +36,8 @@ def _protocol_error(message: str) -> ValidationError:
     return ValidationError(message, diagnostic={"code": "HELPER_PROTOCOL"})
 
 
-def _source_catalogs(kind: object, paths: object, side: str) -> tuple[SourceFeatureCatalog, ...]:
-    """The source feature catalogs of one file's records, in file order, as the render reads the file."""
+def _parsed_source(kind: object, paths: object, side: str) -> ParsedRecordInputs:
+    """One file's records as the render reads the file; a record's catalog is built when a pair names it."""
 
     files = describe_record_source_files().get(str(kind))
     if files is None or not isinstance(paths, list) or len(paths) != len(files):
@@ -47,8 +48,7 @@ def _source_catalogs(kind: object, paths: object, side: str) -> tuple[SourceFeat
         path=side,
         resource_paths=resource_paths,
     )
-    parsed = load_render_source_records(source)
-    return tuple(parsed.source_features(index) for index in range(len(parsed.headers)))
+    return load_render_source_records(source)
 
 
 def continued_feature_ids_of_files(
@@ -60,15 +60,18 @@ def continued_feature_ids_of_files(
 ) -> ContinuedFeatureIdsReply:
     """For each ``[previous record index, next record index]`` of ``pairs``, the feature IDs that continue."""
 
-    previous = _source_catalogs(previous_kind, list(previous_paths), "previous")
-    current = _source_catalogs(next_kind, list(next_paths), "next")
+    previous = _parsed_source(previous_kind, list(previous_paths), "previous")
+    current = _parsed_source(next_kind, list(next_paths), "next")
     if not isinstance(pairs, list) or not all(
         isinstance(pair, list) and len(pair) == 2 and all(type(index) is int for index in pair)
-        and 0 <= pair[0] < len(previous) and 0 <= pair[1] < len(current)
+        and 0 <= pair[0] < len(previous.headers) and 0 <= pair[1] < len(current.headers)
         for pair in pairs
     ):
         raise _protocol_error("Each pair names a record of the previous file and one of the next file by index.")
-    return {"maps": [continued_feature_ids(previous[before], current[after]) for before, after in pairs]}
+    return {"maps": [
+        continued_feature_ids(previous.source_features(before), current.source_features(after))
+        for before, after in pairs
+    ]}
 
 
 def continued_feature_ids_json(

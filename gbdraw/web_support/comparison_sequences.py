@@ -110,7 +110,8 @@ def plan_ring_scales(
 
     def file_records(source: GenBankInputSource | FastaInputSource) -> tuple[SeqRecord, ...]:
         parsed = prepared_parsed_source(source, load_render_source_records)
-        return (parsed if parsed is not None else load_render_source_records(source)).all_records()
+        # The ring reader reads ids, sequences and lengths only: no record's features are built.
+        return (parsed if parsed is not None else load_render_source_records(source)).headers
 
     file_names = request_file_names(
         resource_paths, staged_resource_names(resource_names, {key: Path(path) for key, path in resource_paths.items()})

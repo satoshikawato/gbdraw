@@ -2127,8 +2127,9 @@ def _resolve_ring_losat(
     def file_records(source: GenBankInputSource | FastaInputSource) -> tuple[SeqRecord, ...]:
         parsed = parsed_sources.get(_source_key(source))
         # A request served from the prepared resolved-record cache made no parse
-        # here: the prepared parsed source holds it.
-        return (parsed if parsed is not None else load_render_source_records(source)).all_records()
+        # here: the prepared parsed source holds it. The ring search reads ids,
+        # sequences and lengths only, so no record's features are built.
+        return (parsed if parsed is not None else load_render_source_records(source)).headers
 
     sources = inputs.comparison_sequences
 
@@ -2756,6 +2757,7 @@ def _losatp_database_sizes(loaded: _LoadedLinearRequest) -> GenomeDatabaseSizes:
         parsed = loaded.parsed_sources.get(_source_key(source))
         source_records = [
             window_source(record).record if record.annotations.get("gbdraw_region_applied") else record
+            # Every record's proteins, drawn or not, are the database (OV-3143): the one reader of all features.
             for record in (parsed if parsed is not None else load_render_source_records(source)).all_records()
         ]
         drawn: dict[int, ResolvedRecordProvenance] = {}
