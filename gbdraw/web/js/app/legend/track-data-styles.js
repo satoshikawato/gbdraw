@@ -13,7 +13,10 @@ const text = (value) => String(value ?? '').trim();
 /**
  * The Legend captions that a draft's track data names: the legend labels of
  * annotation sets and annotations, and the rows of Depth series that have a
- * source (the label of the series, or of a Depth row that names it). Python
+ * source (the label of the series, or of a Depth row that names it): its one
+ * row and its "(+)" and "(-)" rows, the form Python draws where the track goes
+ * below its baseline in its negative color (OV-4806; which form a Generate draws
+ * depends on the data, so both stay named while the series has it). Python
  * draws a row from such data only, so a Legend style on a caption the data no
  * longer names can no longer be admitted (OV-65).
  * @param {{
@@ -36,6 +39,11 @@ export const trackDataLegendCaptions = ({
     const caption = text(value);
     if (caption) captions.add(caption);
   };
+  /** @param {unknown} value */
+  const addSeries = (value) => {
+    const caption = text(value);
+    if (caption) [caption, `${caption} (+)`, `${caption} (-)`].forEach((key) => captions.add(key));
+  };
   (Array.isArray(annotationSets) ? annotationSets : []).forEach((set) => {
     add(set?.legendLabel);
     (Array.isArray(set?.annotations) ? set.annotations : []).forEach((/** @type {{ legendLabel?: unknown } | null | undefined} */ annotation) => add(annotation?.legendLabel));
@@ -43,11 +51,11 @@ export const trackDataLegendCaptions = ({
   const sourced = new Set(sourcedDepthTrackIndexes);
   // A series without a label draws the name its index has among all the series.
   const seriesCount = Math.max(Array.isArray(depthTracks) ? depthTracks.length : 0, ...[...sourced].map((index) => index + 1));
-  sourced.forEach((index) => add(depthTracks?.[index]?.label || defaultDepthSeriesLabel(index, seriesCount)));
+  sourced.forEach((index) => addSeries(depthTracks?.[index]?.label || defaultDepthSeriesLabel(index, seriesCount)));
   (Array.isArray(depthSlots) ? depthSlots : []).forEach((slot) => {
     const trackIndex = slot?.renderer === 'depth' ? depthSlotTrackIndex(slot) : null;
     if (trackIndex !== null && sourced.has(trackIndex)) {
-      add(slot.params?.legend_label);
+      addSeries(slot.params?.legend_label);
     }
   });
   return captions;

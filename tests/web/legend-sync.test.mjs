@@ -1667,3 +1667,116 @@ const mockLegendEntry = (caption, color, x) => {
   hidden = ['GC skew'];
   assert.deepEqual(actions.liveRedrawLegend(state.activeDrawing()).keep, ['GC content', 'GC skew']);
 }
+
+// OV-4541: a content or Depth track draws one row `<label>`, or `<label> (+)` and `<label> (-)` where Python drew it
+// below its baseline in its negative color, so one track changes form between two Generates (new data, a new
+// baseline, the negative color set or cleared). A Legend edit is kept under the row's Python key: a Generate that
+// draws the same rows applies it again; the extraction of one that draws the other form keeps it waiting (a rename as
+// a dormant row, a color, stroke or deletion where it is) and moves it onto no other row; when the form returns, the
+// edit does. The rows of a GC skew track a Generate does not draw (GC skew hidden) leave and return the same way.
+// Admission of such a Result: OV-4805 in svg-result-ingestion.test.mjs.
+{
+  const { compileDirectEditorMutationPlan } = await import(
+    pathToFileURL(join(tempRoot, 'app', 'candidate-render.js'))
+  );
+  const ref = (value) => ({ value });
+  const svg = new MockElement('svg');
+  const legend = new MockElement('g', { id: 'legend' });
+  const featureLegend = new MockElement('g', { id: 'feature_legend' });
+  legend.appendChild(featureLegend);
+  svg.appendChild(legend);
+  const state = {
+    results: ref([{ name: 'diagram.svg', content: 'unchanged' }]),
+    selectedResultIndex: ref(0),
+    svgContainer: ref({ querySelector: () => svg }),
+    displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: ref([]),
+    adv: {},
+    legendEntries: ref([]), deletedLegendEntries: ref([]), dormantLegendEntries: ref([]),
+    originalLegendOrder: ref([]), originalLegendColors: ref({}),
+    legendStrokeOverrides: {}, legendColorOverrides: {},
+    manualSpecificRules: [], skipCaptureBaseConfig: ref(false)
+  };
+  const actions = createLegendEntryActions({ state: withDrawings(state), commitActiveResultEdit: () => true });
+  // Generate: the plan of the drawing's edits for the next Result, then Python's rows of that Result, renamed by
+  // the plan as the executor renames them, then the extraction of the drawn Result.
+  const generate = (...keys) => {
+    const plan = compileDirectEditorMutationPlan({
+      catalogAdmission: {
+        resultNames: ['diagram.svg'], renderedTargetsByOverrideKey: new Map(), resultIndexesByRenderedId: new Map(),
+        renderedFeaturesByResult: [new Map()]
+      },
+      legendEntries: state.legendEntries.value, deletedLegendEntries: state.deletedLegendEntries.value,
+      dormantLegendEntries: state.dormantLegendEntries.value, originalLegendOrder: state.originalLegendOrder.value,
+      legendOrderEdited: state.legendOrderEdited.value, legendColorOverrides: state.legendColorOverrides,
+      legendStrokeOverrides: state.legendStrokeOverrides
+    }).operationsByResult[0];
+    featureLegend.children.forEach((entry) => { entry.parentElement = null; });
+    featureLegend.children = [];
+    keys.forEach((key, index) => {
+      const entry = mockLegendEntry(key, '#112233', index * 70);
+      const rename = plan.legendRenames.find(({ from }) => from === key);
+      if (rename) entry.children[1].textContent = rename.to;
+      featureLegend.appendChild(entry);
+    });
+    actions.extractLegendEntries({ replaceGeneratedInventory: true });
+    return {
+      renames: plan.legendRenames.map(({ from, to, allowMissing }) => [from, to, allowMissing]),
+      fills: plan.legendFills.map(({ caption, allowMissing }) => [caption, allowMissing]),
+      strokes: plan.legendStrokes.map(({ caption, allowMissing }) => [caption, allowMissing]),
+      deletes: plan.legendDeletes.map(({ caption, allowMissing }) => [caption, allowMissing])
+    };
+  };
+  const listed = () => state.legendEntries.value.map((entry) => [entry.originalCaption, entry.caption]);
+  const dormant = () => state.dormantLegendEntries.value.map((entry) => [entry.originalCaption, entry.caption]);
+  const TWO = ['CDS', 'GC content (+)', 'GC content (-)', 'GC skew (+)', 'GC skew (-)'];
+  const ONE = ['CDS', 'GC content', 'GC skew (+)', 'GC skew (-)'];
+
+  generate(...TWO);
+  // The user renames the content (+) row and the skew (+) row, recolors and strokes the content (-) row, and deletes
+  // the skew (-) row.
+  state.legendEntries.value = state.legendEntries.value.map((entry) => (
+    { 'GC content (+)': { ...entry, caption: 'High GC' }, 'GC skew (+)': { ...entry, caption: 'Skew up' } }[entry.originalCaption] || entry));
+  state.legendColorOverrides['GC content (-)'] = '#0000ff';
+  state.legendStrokeOverrides['GC content (-)'] = { strokeColor: '#445566', strokeWidth: 2 };
+  actions.deleteLegendEntry(state.legendEntries.value.findIndex((entry) => entry.originalCaption === 'GC skew (-)'));
+
+  // The next Generate draws two rows again: every edit applies to its own row.
+  const styled = (allowMissing) => ({
+    fills: [['GC content (-)', allowMissing]], strokes: [['GC content (-)', allowMissing]], deletes: [['GC skew (-)', true]]
+  });
+  const same = generate(...TWO);
+  assert.deepEqual(same.renames, [['GC content (+)', 'High GC', false], ['GC skew (+)', 'Skew up', false]]);
+  assert.deepEqual({ fills: same.fills, strokes: same.strokes, deletes: same.deletes }, styled(false));
+  assert.deepEqual(listed(), [['CDS', 'CDS'], ['GC content (+)', 'High GC'], ['GC content (-)', 'GC content (-)'], ['GC skew (+)', 'Skew up']]);
+  assert.deepEqual(dormant(), []);
+
+  // The next Generate draws one content row and no skew row (GC skew hidden). The plan still requires the listed
+  // rows (a Result may lack them only where Python's facts report them suppressed: OV-4805, svg-result-ingestion).
+  // The extraction keeps both renames waiting, the color, stroke and deletion where they are, and gives the one row
+  // none of them.
+  assert.deepEqual(generate('CDS', 'GC content').renames, [['GC content (+)', 'High GC', false], ['GC skew (+)', 'Skew up', false]]);
+  assert.deepEqual(listed(), [['CDS', 'CDS'], ['GC content', 'GC content']]);
+  assert.deepEqual(dormant(), [['GC content (+)', 'High GC'], ['GC skew (+)', 'Skew up']]);
+  assert.deepEqual(state.legendColorOverrides, { 'GC content (-)': '#0000ff' });
+  assert.deepEqual(Object.keys(state.legendStrokeOverrides), ['GC content (-)']);
+  assert.deepEqual(state.deletedLegendEntries.value.map(legendEntryKey), ['GC skew (-)']);
+  // A later Generate of the same form may miss every waiting edit.
+  const waiting = generate('CDS', 'GC content');
+  assert.deepEqual(waiting.renames, [['GC content (+)', 'High GC', true], ['GC skew (+)', 'Skew up', true]]);
+  assert.deepEqual({ fills: waiting.fills, strokes: waiting.strokes, deletes: waiting.deletes }, styled(true));
+
+  // The one row is renamed; then the two rows return: the waiting edits apply to them, and the one row's rename
+  // waits in its place.
+  state.legendEntries.value = state.legendEntries.value.map((entry) => (
+    entry.originalCaption === 'GC content' ? { ...entry, caption: 'GC' } : entry));
+  const back = generate(...TWO);
+  assert.deepEqual(back.renames, [['GC content', 'GC', false], ['GC content (+)', 'High GC', true], ['GC skew (+)', 'Skew up', true]]);
+  assert.deepEqual(listed(), [['CDS', 'CDS'], ['GC content (+)', 'High GC'], ['GC content (-)', 'GC content (-)'], ['GC skew (+)', 'Skew up']]);
+  assert.deepEqual(dormant(), [['GC content', 'GC']]);
+  assert.deepEqual(state.legendColorOverrides, { 'GC content (-)': '#0000ff' });
+  assert.deepEqual(state.deletedLegendEntries.value.map(legendEntryKey), ['GC skew (-)']);
+  // One row again: its rename returns to it, and the two rows' wait.
+  generate(...ONE);
+  assert.deepEqual(listed(), [['CDS', 'CDS'], ['GC content', 'GC'], ['GC skew (+)', 'Skew up']]);
+  assert.deepEqual(dormant(), [['GC content (+)', 'High GC']]);
+}

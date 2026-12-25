@@ -213,6 +213,27 @@ test('Load keeps an entry\'s color only for an editor row, and reads an entry wi
   assert.deepEqual(kept.map((repair) => [repair.code, repair.label]), [['legend-color-dropped', 'Mine']]);
 });
 
+// OV-4541: a Session keeps each Legend edit under the row's Python key, the "(+)" and "(-)" rows of a GC content or
+// Depth track included, and Load gives each back under that key: the listed, the waiting (dormant) and the deleted
+// rows with their names, and the colors and strokes. Which form the next Generate draws decides which wait.
+test('a Session keeps the edits of the (+) and (-) rows of a track under their keys through Save and Load', () => {
+  const written = JSON.parse(JSON.stringify({ legend: { ...storedLegend(),
+    entries: [{ caption: 'High GC', originalCaption: 'GC content (+)' }, { caption: 'GC content (-)', originalCaption: 'GC content (-)' }],
+    dormantEntries: [{ caption: 'Coverage up', originalCaption: 'Depth (+)' }, { caption: 'GC', originalCaption: 'GC content' }],
+    deletedEntries: [{ caption: 'Depth (-)', originalCaption: 'Depth (-)' }],
+    colorOverrides: { 'GC content (-)': '#0000ff', 'Depth (+)': '#ff0000' },
+    strokeOverrides: { 'GC content (-)': { strokeColor: '#445566', strokeWidth: 2 } } } }));
+  const repairs = [];
+  const { legend } = normalizeEditorStateData(written, { repairs });
+  const rows = (list) => list.map(({ originalCaption, caption }) => [originalCaption, caption]);
+  assert.deepEqual(rows(legend.entries), [['GC content (+)', 'High GC'], ['GC content (-)', 'GC content (-)']]);
+  assert.deepEqual(rows(legend.dormantEntries), [['Depth (+)', 'Coverage up'], ['GC content', 'GC']]);
+  assert.deepEqual(rows(legend.deletedEntries), [['Depth (-)', 'Depth (-)']]);
+  assert.deepEqual(legend.colorOverrides, { 'GC content (-)': '#0000ff', 'Depth (+)': '#ff0000' });
+  assert.deepEqual(Object.keys(legend.strokeOverrides), ['GC content (-)']);
+  assert.deepEqual(repairs, []);
+});
+
 test('a Session that recorded swatches shows the same Legend colors after Load', () => {
   const session = JSON.parse(readFileSync(new URL('../fixtures/sessions/HmmtDNA_ATskew.v40-schema5.json', import.meta.url), 'utf8'));
   const stored = session.editorState.legend;

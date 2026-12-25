@@ -1505,7 +1505,7 @@ test('an unexplained missing Legend binding remains rejected', () => {
 // each Result. Python's per-Result Legend row facts (`metadata.legendRows`) say which
 // absences are legitimate: a row the draft removed (suppressed), or a row another
 // Result of the batch draws or has removed. Any other absence is a stale operation.
-const legendRowsFixture = ({ contents, legendRows, withFacts = true, rename = false }) => {
+const legendRowsFixture = ({ contents, legendRows, withFacts = true, rename = false, key = 'CDS' }) => {
   const featureCatalog = catalog();
   const [first] = featureCatalog.items;
   if (contents.length > 1) {
@@ -1536,11 +1536,11 @@ const legendRowsFixture = ({ contents, legendRows, withFacts = true, rename = fa
   const admission = admitFeatureCatalog(featureCatalog, response.results, { adopt: true, mode: 'linear' });
   const plan = compileDirectEditorMutationPlan({
     catalogAdmission: admission,
-    legendEntries: [{ caption: rename ? 'Genes' : 'CDS', originalCaption: 'CDS', color: '#00aa00' }],
-    originalLegendOrder: ['CDS'],
+    legendEntries: [{ caption: rename ? 'Genes' : key, originalCaption: key, color: '#00aa00' }],
+    originalLegendOrder: [key],
     ...(rename ? {} : {
-      legendColorOverrides: { CDS: '#00aa00' },
-      legendStrokeOverrides: { CDS: { strokeColor: '#445566', strokeWidth: 3 } }
+      legendColorOverrides: { [key]: '#00aa00' },
+      legendStrokeOverrides: { [key]: { strokeColor: '#445566', strokeWidth: 3 } }
     })
   });
   const admit = () => admitCurrentGeneratedResults(response, {
@@ -1569,6 +1569,20 @@ test('a row neither drawn nor suppressed is a stale operation and is rejected', 
       contents: [NO_ROW], legendRows: [{ drawn: ['GC content'], suppressed: ['repeat_region'] }], rename
     });
     assert.throws(admit, { code: 'RESULT_INVALID', stage: 'result-admission' });
+  }
+});
+
+// OV-4805: a GC content or Depth track draws one row `<label>`, or `<label> (+)` and `<label> (-)` where Python drew
+// it below its baseline in its negative color, so the same track changes form between two Generates. A Legend edit of
+// the form the track no longer draws is kept in the draft for the form's return, and its row may be missing from the
+// Result: Python's facts must report the other form's keys of the track as suppressed (gbdraw/legend/row_facts.py
+// `producible_legend_rows` reads the current form only). Until they do, the Generate is refused.
+test('an edited row of the form a GC content track no longer draws may be missing from its Result', { todo: 'OV-4805: Python reports only the drawn form' }, () => {
+  for (const [key, drawn] of [['GC content (+)', ['GC content']], ['GC content', ['GC content (+)', 'GC content (-)']]]) {
+    for (const rename of [false, true]) {
+      const { admit } = legendRowsFixture({ contents: [NO_ROW], legendRows: [{ drawn, suppressed: ['GC skew (+)'] }], rename, key });
+      assert.doesNotThrow(admit, `${key}${rename ? ' renamed' : ' styled'}`);
+    }
   }
 });
 

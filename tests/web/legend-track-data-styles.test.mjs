@@ -28,7 +28,10 @@ test('track data names the legend labels of annotation sets and the sourced Dept
     ],
     sourcedDepthTrackIndexes: [0]
   });
-  assert.deepEqual([...captions].sort(), ['Coverage', 'Region X', 'Set', 'sample']);
+  // A Depth series names its one row and its (+) and (-) rows (OV-4806).
+  assert.deepEqual([...captions].sort(), [
+    'Coverage', 'Coverage (+)', 'Coverage (-)', 'Region X', 'Set', 'sample', 'sample (+)', 'sample (-)'
+  ]);
 });
 
 // The Depth rows Python draws for series without a label: Depth for one,
@@ -46,8 +49,10 @@ test('a Depth series the Web adds without a name keeps no label and is named as 
     const configs = ensureDepthTrackConfigCount([], depthTracks.length);
     assert.deepEqual(configs.map(({ label }) => label), depthTracks.map(() => ''), name);
     const indexes = depthTracks.map((_, index) => index);
-    assert.deepEqual([...trackDataLegendCaptions({ depthTracks: configs, sourcedDepthTrackIndexes: indexes })], pythonNames, name);
-    assert.deepEqual([...trackDataLegendCaptions({ sourcedDepthTrackIndexes: indexes })], pythonNames, name);
+    // Each name with the (+) and (-) rows of the same series (OV-4806).
+    const seriesRows = pythonNames.flatMap((key) => [key, `${key} (+)`, `${key} (-)`]);
+    assert.deepEqual([...trackDataLegendCaptions({ depthTracks: configs, sourcedDepthTrackIndexes: indexes })], seriesRows, name);
+    assert.deepEqual([...trackDataLegendCaptions({ sourcedDepthTrackIndexes: indexes })], seriesRows, name);
     assert.deepEqual(depthSeriesLegendCaptions({ depthTracks: configs, slots: [] }), pythonNames, name);
   }
 });
@@ -136,6 +141,33 @@ test('a new name that the new data names keeps its styles when the rename is ret
   retire(() => { named.delete('depth'); named.add('Coverage'); });
   assert.deepEqual(legendEntries.value, [{ caption: 'depth', originalCaption: 'depth' }]);
   assert.deepEqual(legendColorOverrides, { Coverage: '#7b2cbf' });
+});
+
+// OV-4806: a Depth track draws one row under its series' name, or "<name> (+)" and "<name> (-)" where Python drew it
+// below its baseline in its negative color. The data names both forms, so a series removal (or a new label) retires
+// the edits of every row of the series, as it does those of its one row; a series that keeps its data keeps the
+// edits of the form it does not draw now, for its return. Before, the "(+)" and "(-)" edits stayed and applied to
+// the next series that took the name.
+test('a Depth series removal retires the edits of its (+) and (-) rows too; a kept series keeps them (OV-4806)', () => {
+  const data = { depthTracks: [{ label: 'sample' }, { label: 'other' }], sourcedDepthTrackIndexes: [0, 1] };
+  assert.deepEqual([...trackDataLegendCaptions(data)].sort(),
+    ['other', 'other (+)', 'other (-)', 'sample', 'sample (+)', 'sample (-)']);
+  const legendColorOverrides = { 'sample (+)': '#ff0000', 'sample (-)': '#0000ff', 'other (-)': '#00ff00' };
+  const legendStrokeOverrides = { 'sample (-)': { strokeWidth: 2 } };
+  const legendEntries = { value: [{ caption: 'Up', originalCaption: 'sample (+)' }, { caption: 'other', originalCaption: 'other' }] };
+  const dormantLegendEntries = { value: [{ caption: 'Down', originalCaption: 'sample (-)' }, { caption: 'Low', originalCaption: 'other (-)' }] };
+  const retire = buildLegendStyleRetirement({
+    drawing: paintDrawing({ legendColorOverrides, legendStrokeOverrides, legendEntries, dormantLegendEntries }),
+    projectLegendEntries: () => {},
+    namedCaptions: () => trackDataLegendCaptions(data)
+  });
+  retire(() => { data.sourcedDepthTrackIndexes = [1]; });
+  assert.deepEqual(legendEntries.value.map(({ originalCaption, caption }) => `${originalCaption}=>${caption}`),
+    ['sample (+)=>sample (+)', 'other=>other']);
+  assert.deepEqual(dormantLegendEntries.value.map(({ originalCaption, caption }) => `${originalCaption}=>${caption}`),
+    ['other (-)=>Low']);
+  assert.deepEqual(legendColorOverrides, { 'other (-)': '#00ff00' });
+  assert.deepEqual(legendStrokeOverrides, {});
 });
 
 // OV-120: a renamed row a Generate hid (Show Depth off) waits in the drawing;
