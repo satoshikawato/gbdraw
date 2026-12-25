@@ -12,7 +12,7 @@ import copy
 from dataclasses import dataclass, replace
 from typing import NamedTuple
 
-from Bio.SeqFeature import SeqFeature
+from Bio.SeqFeature import Location, SeqFeature
 from Bio.SeqIO.InsdcIO import _insdc_location_string
 from Bio.SeqRecord import SeqRecord
 
@@ -20,6 +20,7 @@ from gbdraw.analysis.windows import WINDOW_SOURCE_ANNOTATION, WindowSource
 from gbdraw.core.record_metadata import (
     RecordContent, _copy_source_feature_identity, _feature_source_index_map, _iter_source_features, _read_coord_map,
     _source_feature_index, _source_location_parts, _source_period, location_fits_record,
+    location_on_record_turn,
 )
 
 
@@ -138,9 +139,11 @@ def fit_features_to_record(
     before any crop, so no drawing, label, legend or analysis reads a feature outside its record. ``over_origin`` is
     true for a record drawn as a circle: there a part that starts in the record and runs past its end is a span over
     the origin (GFF3 writes one so), kept as written; Linear draws it as the join it is (``location_over_origin``).
-    On any other record such a part does not fit. A record whose features all fit is returned as it is. Otherwise
-    the kept features are copies that carry their source identity (index, location facts and hash), as the GFF3 type
-    filter's copies do, so edits and colors still find each one. The record keeps the features left out
+    There too a part that starts past the end, as NCBI writes a part over the origin one turn on, reads one turn back
+    (``location_on_record_turn``, OV-4798): the kept feature is a copy at that place, as the GenBank file writes it.
+    On any other record such parts do not fit. A record whose features all fit as written is returned as it is.
+    Otherwise the kept features are copies that carry their source identity (index, location facts and hash), as the
+    GFF3 type filter's copies do, so edits and colors still find each one. The record keeps the features left out
     (``FEATURES_OUTSIDE_RECORD_ANNOTATION``), and so do its crops, so a fit of one names them too.
 
     A crop made before drawing (``apply_region_specs``) is fitted as the record it was cut from (its
@@ -159,20 +162,26 @@ def fit_features_to_record(
 def _fit_record(record: SeqRecord, *, over_origin: bool) -> FittedRecord:
     before = _features_left_out_before(record)
     length = len(record.seq)
-    outside = [
-        feature for feature in record.features
-        if feature.location is not None
-        and not location_fits_record(feature.location.parts, length, over_origin=over_origin)
-    ]
-    if not outside:
-        return FittedRecord(record, before)
+    outside: list[SeqFeature] = []
+    # A kept feature with a part one turn on is a copy whose part reads one turn back (OV-4798).
+    moved: dict[int, Location] = {}
+    for feature in record.features:
+        if feature.location is None:
+            continue
+        if not location_fits_record(feature.location.parts, length, over_origin=over_origin):
+            outside.append(feature)
+        elif over_origin and (location := location_on_record_turn(feature.location, length)) is not feature.location:
+            moved[id(feature)] = location
     left_out = {id(feature) for feature in outside}
+    if not outside and not moved:
+        return FittedRecord(record, before)
     indexes = _feature_source_index_map(record.features)
     base, step = _read_coord_map(record)
     period = _source_period(record)
 
     def carried(feature: SeqFeature) -> SeqFeature:
         kept = copy.copy(feature)
+        kept.location = moved.get(id(feature), feature.location)
         _copy_source_feature_identity(
             feature, kept, index=indexes[id(feature)], coord_base=base, coord_step=step, period=period,
         )

@@ -1290,6 +1290,81 @@ def test_a_part_past_the_end_of_a_record_not_drawn_circular_is_left_out_in_linea
     assert any("drew 2 features (2 CDS)" in line for line in _lines(circular))
 
 
+def _gff3_one_turn_on(topology: str, past: tuple[int, int], strand: str = "+") -> str:
+    """A 100 bp GFF3 record with a CDS that fits and a two-part CDS ``x`` whose second part is ``past``, as NCBI
+    writes a part of a feature over the origin of a circular sequence one turn on (OV-4798)."""
+    circular = ";Is_circular=true" if topology == "circular" else ""
+    return (
+        f"##gff-version 3\n##sequence-region rec 1 100\nrec\t.\tregion\t1\t100\t.\t+\t.\tID=rec{circular}\n"
+        "rec\t.\tCDS\t41\t50\t.\t+\t0\tID=in;locus_tag=in\n"
+        f"rec\t.\tCDS\t61\t80\t.\t{strand}\t0\tID=x;locus_tag=x\n"
+        f"rec\t.\tCDS\t{past[0]}\t{past[1]}\t.\t{strand}\t0\tID=x;locus_tag=x\n"
+    )
+
+
+@pytest.mark.parametrize("mode", ["circular", "linear"])
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_a_gff3_part_one_turn_past_a_circular_record_draws_as_the_genbank_join(
+    tmp_path: Path, mode: str, strand: str
+) -> None:
+    """NCBI writes a part of a feature over the origin of a circular sequence one turn on, so the location stays in
+    increasing order (``121..130`` for ``21..30`` on 100 bp). On a record drawn as a circle that part reads one turn
+    back: the fit keeps the feature at the place the GenBank file writes, both modes draw the GenBank file's paths,
+    and nothing warns (OV-4798: it was left out as not fitting the record)."""
+    from gbdraw.features.ids import computed_source_feature_hash_and_parts
+    from gbdraw.layout.record_transform import fit_as_drawn
+
+    (tmp_path / "rec.gff").write_text(_gff3_one_turn_on("circular", (121, 130), strand), encoding="utf-8")
+    (tmp_path / "rec.fa").write_text(">rec\n" + "acgtgcatgc" * 10 + "\n", encoding="utf-8")
+    join = "join(61..80,21..30)" if strand == "+" else "complement(join(61..80,21..30))"
+    (tmp_path / "join.gb").write_text(
+        _genbank_text("rec", "circular", (("41..50", 'locus_tag="in"'), (join, 'locus_tag="x"'))), encoding="utf-8")
+    (record,) = parse_gff_fasta(str(tmp_path / "rec.gff"), str(tmp_path / "rec.fa"))
+    (genbank,) = read_flat_file_records(str(tmp_path / "join.gb"))
+
+    fitted = fit_as_drawn(record, circle_diagram=True, is_circular=None, source_kind="gff_fasta")
+
+    assert fitted.outside == ()
+    (written,) = [feature for feature in record.features if feature.qualifiers.get("locus_tag") == ["x"]]
+    (kept,) = [feature for feature in fitted.record.features if feature.qualifiers.get("locus_tag") == ["x"]]
+    (expected,) = [feature for feature in genbank.features if feature.qualifiers.get("locus_tag") == ["x"]]
+    assert str(kept.location) == str(expected.location)
+    # The copy keeps the feature's identity as written, so edits, colors and a Session still find it.
+    assert computed_source_feature_hash_and_parts(kept, fitted.record) == computed_source_feature_hash_and_parts(
+        written, record)
+
+    gff = _gbdraw(mode, "--gff", "rec.gff", "--fasta", "rec.fa", "-o", "gff", "-f", "svg", cwd=tmp_path)
+    gb = _gbdraw(mode, "--gbk", "join.gb", "-o", "genbank", "-f", "svg", cwd=tmp_path)
+
+    assert gff.returncode == 0, gff.stderr
+    assert gb.returncode == 0, gb.stderr
+    assert not [line for line in _lines(gff) if line.startswith("WARNING")]
+    assert any("drew 2 features (2 CDS)" in line for line in _lines(gff))
+    assert _path_data(tmp_path / "gff.svg") == _path_data(tmp_path / "genbank.svg")
+
+
+@pytest.mark.parametrize(("topology", "past", "mode", "written"), [
+    ("circular", (221, 230), "circular", "join(61..80,221..230)"),
+    ("circular", (221, 230), "linear", "join(61..80,221..230)"),
+    ("linear", (121, 130), "linear", "join(61..80,121..130)"),
+], ids=["two-turns-circular", "two-turns-linear", "not-drawn-circular"])
+def test_a_gff3_part_further_out_or_past_a_record_not_drawn_circular_is_left_out(
+    tmp_path: Path, topology: str, past: tuple[int, int], mode: str, written: str
+) -> None:
+    """Only a part one turn on reads one turn back, and only where the record is drawn as a circle (where a part past
+    the end reads as a span over the origin): a part two turns on, or past the end of a record not drawn as a circle,
+    is still left out with the warning (OV-4798)."""
+    (tmp_path / "rec.gff").write_text(_gff3_one_turn_on(topology, past), encoding="utf-8")
+    (tmp_path / "rec.fa").write_text(">rec\n" + "acgtgcatgc" * 10 + "\n", encoding="utf-8")
+
+    run = _gbdraw(mode, "--gff", "rec.gff", "--fasta", "rec.fa", "-o", "out", "-f", "svg", cwd=tmp_path)
+
+    assert run.returncode == 0, run.stderr
+    assert (
+        f"WARNING: Record rec (rec.gff): left out 1 feature that does not fit in the record's 100 bp: CDS {written} (x)."
+    ) in _lines(run)
+
+
 @pytest.mark.parametrize("regions", [("1-30",), ("1-100",), ("1-30", "41-70"), ("1-30", "71-100")])
 def test_a_linear_crop_leaves_out_a_part_past_the_end_of_a_linear_record_with_the_warning(
     tmp_path: Path, regions: tuple[str, ...]
@@ -2173,14 +2248,21 @@ def test_a_past_end_cds_translates_and_extracts_its_whole_join(tmp_path: Path) -
     # A past-end part once reversed (``reverse_records`` flips the location as written).
     (("-9..20", 1), "join{[90:100](+), [0:20](+)}"),
     (("121..240", 1), "[120:240](+)"),
-    (("101..110", 1), "[100:110](+)"),
+    # A part one turn on (NCBI's way to keep a location over the origin in increasing order) reads one turn back,
+    # and so does that part once reversed (OV-4798); a part two turns on does not fit.
+    (("101..110", 1), "[0:10](+)"),
+    (("191..210", 1), "join{[90:100](+), [0:10](+)}"),
+    (("-29..-20", 1), "[70:80](+)"),
+    (("201..210", 1), "[200:210](+)"),
     (("51..200", 1), "[50:200](+)"),
     (("21..90", 1), "[20:90](+)"),
-], ids=["past-plus", "past-minus", "reversed", "outside", "after-end", "longer", "inside"])
+], ids=["past-plus", "past-minus", "reversed", "outside", "one-turn-on", "one-turn-on-past", "one-turn-on-reversed",
+        "two-turns-on", "longer", "inside"])
 def test_only_a_location_that_fits_over_the_origin_reads_as_its_join(location: tuple[str, int], expected: str) -> None:
     """``location_over_origin`` splits a part at the origin only when it fits the record over its origin, as written
-    or reversed; a location outside the record or longer than it stays as it is, so no reader takes a feature that
-    does not fit at a place modulo the record's length (r3 MEDIUM-1 a, D-199's rejected option C)."""
+    or reversed, and reads a part one turn on one turn back; a location further out than one turn or longer than the
+    record stays as it is, so no reader takes a feature that does not fit at a place modulo the record's length
+    (r3 MEDIUM-1 a)."""
     from Bio.SeqFeature import SimpleLocation
 
     from gbdraw.core.record_metadata import location_over_origin
@@ -2188,6 +2270,20 @@ def test_only_a_location_that_fits_over_the_origin_reads_as_its_join(location: t
     text, strand = location
     start, end = (int(value) for value in text.split(".."))
     assert str(location_over_origin(SimpleLocation(start - 1, end, strand), 100)) == expected
+
+
+def test_a_part_of_another_sequence_never_reads_one_turn_back() -> None:
+    """A part that names another sequence (``J00194.1:121..130``) lies on no turn of the record: it does not fit one
+    turn back, and no reader moves it (OV-4798; ``_shift`` refuses such a part)."""
+    from Bio.SeqFeature import CompoundLocation, SimpleLocation
+
+    from gbdraw.core.record_metadata import location_fits_record, location_on_record_turn, location_over_origin
+
+    location = CompoundLocation([SimpleLocation(60, 80, 1), SimpleLocation(120, 130, 1, ref="J00194.1")])
+
+    assert not location_fits_record(location.parts, 100, over_origin=True)
+    assert location_on_record_turn(location, 100) is location
+    assert location_over_origin(location, 100) is location
 
 
 # r3 MEDIUM-1: linear records with a CDS that fits and one that does not (wholly outside; past the end), and a

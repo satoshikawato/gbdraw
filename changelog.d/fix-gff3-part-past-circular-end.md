@@ -1,0 +1,1 @@
+- Fixed: on a circular record, a GFF3 feature part that NCBI writes one turn past the end of the sequence (as for a trans-spliced gene over the origin) is now drawn at its place, as from the GenBank file, instead of the whole feature being left out with a warning.
