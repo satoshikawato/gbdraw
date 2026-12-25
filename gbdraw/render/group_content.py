@@ -29,6 +29,7 @@ from svgwrite.container import Group
 from svgwrite.etree import CDATA_TAG, etree
 from svgwrite.params import Parameter
 
+from gbdraw.core.text import xml_safe_text
 from gbdraw.exceptions import ExportError
 from gbdraw.layout.spatial import Aabb
 
@@ -80,14 +81,16 @@ def element_text(element: BaseElement) -> str:
     """svgwrite's serialization of one element, as ``Drawing.tostring`` writes it.
 
     An empty element (most of a drawing: paths, lines, circles) is written by
-    ``empty_element_markup``; any other through ElementTree.
+    ``empty_element_markup``; any other through ElementTree. Every element of a
+    Result is written here, so a character XML forbids in its text or its
+    attributes is written as the space it is measured as (``xml_safe_text``).
     """
 
     xml = element.get_xml()
     markup = empty_element_markup(xml)
-    if markup is not None:
-        return markup
-    return etree.tostring(xml, encoding="utf-8").decode("utf-8")
+    if markup is None:
+        markup = etree.tostring(xml, encoding="unicode")
+    return xml_safe_text(markup)
 
 
 def _attribute_value(value: str) -> str:
@@ -110,13 +113,13 @@ def _attribute_value(value: str) -> str:
 
 
 def empty_element_markup(xml: Element) -> str | None:
-    """``etree.tostring(xml, encoding="utf-8")`` as text, for an element with
-    no children, text or tail, plain string attributes and a plain tag; None
-    for any other element (the caller serializes it with ElementTree).
+    """``etree.tostring(xml, encoding="unicode")``, for an element with no
+    children, text or tail, plain string attributes and a plain tag; None for
+    any other element (the caller serializes it with ElementTree).
 
-    ElementTree writes the attributes in their order, escapes the values with
-    ``_escape_attrib`` and, for UTF-8, writes a character UTF-8 cannot encode
-    (a lone surrogate) as a character reference.
+    ElementTree writes the attributes in their order and escapes the values
+    with ``_escape_attrib``. A lone surrogate stays: ``element_text`` writes
+    it, as every character XML forbids, as a space.
     """
 
     tag = xml.tag
@@ -135,10 +138,7 @@ def empty_element_markup(xml: Element) -> str | None:
             return None
         parts.append(f' {name}="{_attribute_value(value)}"')
     parts.append(" />")
-    markup = "".join(parts)
-    if markup.isascii():
-        return markup
-    return markup.encode("utf-8", "xmlcharrefreplace").decode("utf-8")
+    return "".join(parts)
 
 
 # The characters of a children text encoded at a time for its revision.

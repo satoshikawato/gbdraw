@@ -10,6 +10,7 @@ from Bio.SeqRecord import SeqRecord
 
 from ...analysis.gc import gc_percent_of_sequences
 from ...core.record_metadata import RecordSourceMetadata, infer_record_source_metadata
+from ...layout.record_units import REVERSE_MARK
 from ...render.groups.circular.definition import DefinitionRecordFacts, definition_record_facts
 from .parts import CircularOneCircle
 
@@ -48,16 +49,19 @@ def one_circle_definition_facts(circle: CircularOneCircle, *, definition_shown: 
 _ORGANELLE_ABBREVIATIONS = {"mitochondrion": "mt", "chloroplast": "cp", "plastid": "cp", "plastid:chloroplast": "cp"}
 
 
-def record_band_names(record: SeqRecord, ordinal: int) -> tuple[str, ...]:
+def record_band_names(record: SeqRecord, ordinal: int, *, reverse: bool) -> tuple[str, ...]:
     """The names a record can show on the record band, in the order the band tries them until one fits its arc:
     its chromosome ("IV"), plasmid or organelle; the organelle's standard abbreviation ("mt" for a mitochondrion,
-    "cp" for a chloroplast or plastid); its place among the input's records (``ordinal``, from 1)."""
+    "cp" for a chloroplast or plastid); its place among the input's records (``ordinal``, from 1). A record drawn
+    reverse-complemented (``reverse``) carries the reverse mark after each name ("IV (−)"), so no name it shows
+    hides that it was turned."""
 
     metadata = infer_record_source_metadata(record)
     organelle = metadata.organelle or ""
     full = next((name for name in (metadata.chromosome, metadata.replicon, organelle.capitalize()) if name), None)
     names = (full, _ORGANELLE_ABBREVIATIONS.get(organelle.lower()), str(ordinal))
-    return tuple(dict.fromkeys(name for name in names if name))
+    mark = REVERSE_MARK if reverse else ""
+    return tuple(dict.fromkeys(name + mark for name in names if name))
 
 
 __all__ = ["one_circle_definition_facts", "record_band_names"]

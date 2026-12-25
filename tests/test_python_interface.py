@@ -301,8 +301,12 @@ def test_draw_circular_one_record_layout_real_render() -> None:
 
 def test_grouped_options_compile_to_the_existing_render_engine(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     captured: dict[str, object] = {}
+    # The run summary reads the depth file the request names, as a real render does.
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "depth.tsv").write_text("record\t1\t5\n", encoding="utf-8")
     color_table = pd.DataFrame(
         [["CDS", "product", "polymerase", "#123456"]],
         columns=["feature_type", "qualifier_key", "value", "color"],

@@ -3661,21 +3661,22 @@ def _optional_hex_color(value: object) -> str | None:
 def _stroke_color(value: object) -> str | None:
     """``readStrokeColor`` of the Web ``services/style-overrides.js``.
 
-    A hex code or color name as :func:`_optional_hex_color` reads it; else a
-    color the Web live drawing accepts (``readCommittedPaint``, the domain of
-    :func:`is_user_color`) as written, with ``none`` and ``transparent`` in
-    lowercase; ``none`` is the None choice of the stroke controls. Anything
-    else is ``None``.
+    A color the Web live drawing accepts, as ``readCommittedPaint`` reads it
+    (the value without the spaces around it, in the domain of
+    :func:`is_user_color`): ``none`` and ``transparent`` in lowercase, a hex
+    code or color name as :func:`_optional_hex_color` reads it, any other
+    color as written; ``none`` is the None choice of the stroke controls.
+    Anything else is ``None``.
     """
 
-    color = _optional_hex_color(value)
-    if color is not None:
-        return color
     text = _js_text(value)
     if not is_user_color(text):
         return None
-    keyword = text.lower()
-    return keyword if keyword in ("none", "transparent") else text
+    paint = text.strip()
+    keyword = paint.lower()
+    if keyword in ("none", "transparent"):
+        return keyword
+    return _optional_hex_color(paint) or paint
 
 
 def _stroke_width(value: object) -> int | float | None:
@@ -7437,6 +7438,13 @@ def _gui_color_table_cell(value: object) -> str:
     return re.sub(r"[\t\r\n]+", " ", _js_string(value)).strip()
 
 
+def _gui_paint_cell(value: object) -> str:
+    """The color cell of a replay color table, read as Web Load reads a Session paint (``readCommittedPaint``):
+    without the spaces JavaScript's trim takes around it, then without those the table's check takes."""
+
+    return _gui_color_table_cell(_js_text(value))
+
+
 def _append_gui_color_args(
     run_args: list[str],
     invocation_args: list[str],
@@ -7468,13 +7476,20 @@ def _append_gui_color_args(
     if palette and palette != "default" and palette in packaged_color_palettes():
         _append_pair(run_args, invocation_args, "-p", palette)
     colors = config.get("colors")
+    # Web Load reads a color JavaScript calls false (0, false) as no color (normalizeColorMap), so its type keeps the
+    # palette color.
     color_rows = [
-        [_gui_color_table_cell(key), _gui_color_table_cell(color)]
+        [_gui_color_table_cell(key), _gui_paint_cell(color if _js_truthy(color) else "")]
         for key, color in (colors.items() if isinstance(colors, Mapping) else ())
     ]
     rules = config.get("rules")
+    # Web Load reads a rule color JavaScript calls false as black (readColorRules).
     rule_rows = [
-        [_gui_color_table_cell(rule.get(field)) for field in ("feat", "qual", "val", "color", "cap")]
+        [_gui_color_table_cell(rule.get(field)) for field in ("feat", "qual", "val")]
+        + [
+            _gui_paint_cell(rule.get("color") if _js_truthy(rule.get("color")) else "#000000"),
+            _gui_color_table_cell(rule.get("cap")),
+        ]
         for rule in (rules if isinstance(rules, list) else ())
         if isinstance(rule, Mapping)
     ]

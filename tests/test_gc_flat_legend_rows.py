@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
+from xml.etree import ElementTree as ET
 
 import numpy as np
 import pytest
@@ -45,6 +46,7 @@ SKEW_OUT = (
     "so it draws nothing."
 )
 _KEY = re.compile(r'data-legend-key="([^"]*)"')
+_SVG = "{http://www.w3.org/2000/svg}"
 
 
 def _record(record_id: str, length: int, seed: int) -> SeqRecord:
@@ -268,6 +270,40 @@ def test_one_circle_leaves_the_gc_rows_out_when_every_window_equals_the_circle_m
         drawing = _circular_records([_same_record("copy1"), _same_record("copy2")], "one_circle")
     assert _gc_rows(drawing) == []
     assert _left_out_lines(caplog) == [CONTENT_OUT, SKEW_OUT]
+
+
+def _skew_fills(drawing: object, record_suffix: str) -> list[str]:
+    """The fill colours of the skew paths of one record's GC skew slot (its clip path's white fill left out)."""
+
+    root = ET.fromstring(getattr(drawing, "drawing", drawing).tostring())  # type: ignore[attr-defined]
+    (slot,) = [
+        group for group in root.iter(f"{_SVG}g")
+        if group.get("data-gbdraw-slot-id") == "gc_skew" and group.get("id", "").endswith(f"_gc_skew{record_suffix}")
+    ]
+    return [str(path.get("fill")) for path in slot.iter(f"{_SVG}path") if path.get("fill") != "white"]
+
+
+def test_one_circle_draws_nothing_for_a_record_whose_windows_all_hold_the_circle_mean(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The skew of ``varied`` is +1/3 then -1/3, so the circle's mean is 0, and every window of ``flat`` is 0: on the
+    shared baseline ``flat`` draws nothing (PD-OI-2266), where it painted fills of no height, a faint arc. ``varied``
+    draws, so the Legend keeps the rows and no INFO line is written."""
+
+    varied = _motif_record("varied", "GGCAT", 5_000)
+    varied.seq = Seq("GGCAT" * 1_000 + "GCCAT" * 1_000)
+    records = [varied, _motif_record("flat", "AT", 5_000)]
+    cfg = apply_config_overrides(None, {"canvas.show_skew": True})
+    with caplog.at_level(logging.INFO):
+        drawing = assemble_circular_diagram_from_records(
+            records,
+            CircularAssemblyInputs(cfg=cfg, window=500, step=500, legend="right"),
+            layout=CircularMultiRecordOptions(record_layout="one_circle"),
+        )
+    assert _skew_fills(drawing, "") == ["#6dded3", "#ad72e3"]
+    assert _skew_fills(drawing, "__record_2") == []
+    assert _gc_rows(drawing) == list(GC_ROWS)
+    assert _left_out_lines(caplog) == []
 
 
 @pytest.mark.parametrize("layout", ["one_circle", "grid"])

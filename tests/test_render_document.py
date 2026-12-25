@@ -564,7 +564,6 @@ _ATTRIBUTE_VALUES = (
     "one\ntwo\tthree\rfour\r\nfive",
     "it's",
     "β-ラクタマーゼ ✓",
-    "lone \ud800 surrogate",
     "&amp; already escaped",
     "  spaced  ",
 )

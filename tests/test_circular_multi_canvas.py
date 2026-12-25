@@ -701,6 +701,9 @@ def test_assemble_circular_diagram_from_records_shared_legend_and_unique_ids() -
         _build_record("rec_a", 30),
         _build_record("rec_b", 260),
     ]
+    # GC and AT skews that vary between windows: a series flat in every window draws nothing and has no clip path.
+    for record in records:
+        record.seq = Seq("GGAC" * 150 + "CCTA" * 150)
 
     canvas = assemble_circular_diagram_from_records(
         records,

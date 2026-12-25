@@ -274,7 +274,10 @@ for (const batch of plan.batches) {
   );
   assert.throws(() => splitLosatSourceResult(btopText, batch, jobs, '6'), /malformed/);
   assert.throws(() => splitLosatSourceResult(text, batch, jobs, '6 std btop'), /malformed/);
-  assert.throws(() => splitLosatSourceResult(text, batch, jobs, '7'), /outfmt/);
+  assert.throws(
+    () => splitLosatSourceResult(text, batch, jobs, '7'),
+    (error) => error.code === 'COMPARISON_INPUT' && error.context.reason === 'OUTPUT'
+  );
 }
 const adjacentSpecs = specs.filter((spec) => spec.queryIndex < 6 && spec.subjectIndex >= 6);
 assert.equal((await planFor(sequences, adjacentSpecs)).batches.length, 1);

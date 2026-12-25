@@ -79,11 +79,11 @@ for (const path of ['services/drawing/feature-edits.js', 'services/drawing/paint
   // svg-actions.js finds the feature a modifier click selects with feature-selection.js, which reads a Shift+click
   // range on the record axis and holds its gesture.
   'app/feature-selection.js', 'services/svg-serialization.js', 'services/region-axis.js', 'services/record-options.js',
-  'utils/pointer-gesture.js',
+  'utils/python-spaces.js', 'utils/pointer-gesture.js',
   // svg-actions.js gives a similarity ring hit the ring hover (ring-hover.js); its Legend name and colour reads are
   // stubbed below.
   'app/feature-editor/ring-hover.js', 'services/legend-layout.js', 'services/font-families.js',
-  'utils/font-family-rules.generated.js']) await copyModule(path, path);
+  'utils/font-family-rules.generated.js', 'utils/xml-text.js']) await copyModule(path, path);
 // No admitted catalog: features open as the Result draws them.
 await writeFile(
   join(tempDir, 'services', 'feature-catalog.js'),

@@ -5,11 +5,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { savedDrawingView } from './helpers/saved-drawing-view.mjs';
 import { gallerySessionDocument } from './helpers/session-documents.mjs';
 
-installFakeSvgDom();
+installSvgDom();
 globalThis.CSS ||= { escape: (value) => String(value) };
 
 const { legendEditConfigLeaves, pythonLegendRowKeys, readLegendEditLeaves } = await import('../../gbdraw/web/js/services/legend-draft-rows.js');
@@ -190,10 +190,8 @@ test('the four leaves are GUI-managed paths, so a loaded request never keeps the
   }
 });
 
-// A Gallery Result as the app mounts it (the fake DOM keeps attribute text as written).
+// A Gallery Result as the app mounts it.
 const COMPOSITION = 'data-gbdraw-composition';
-const decodeAttribute = (value) => value.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-  .replace(/&amp;/g, '&');
 const galleryDocuments = { HmmtDNA_basic_circular: await gallerySessionDocument('HmmtDNA_basic_circular') };
 const galleryResultText = (base) => {
   const saved = galleryDocuments[base];
@@ -201,9 +199,7 @@ const galleryResultText = (base) => {
 };
 const galleryRoot = (base) => {
   const content = galleryResultText(base);
-  const svg = new DOMParser().parseFromString(content, 'image/svg+xml').documentElement;
-  svg.setAttribute(COMPOSITION, decodeAttribute(svg.getAttribute(COMPOSITION)));
-  return svg;
+  return new DOMParser().parseFromString(content, 'image/svg+xml').documentElement;
 };
 // The Result as Python draws it with `canvas.padding`: its canvas grown by the padding, recorded in the metadata.
 const drawnWithPadding = (svg, padding) => {

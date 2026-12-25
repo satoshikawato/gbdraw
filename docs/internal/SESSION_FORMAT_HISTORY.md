@@ -490,7 +490,7 @@ Session 51 also stops saving a color with the rows Python draws in `editorState.
 holds its swatch and `colorOverrides` its user Legend color. Load reads an entry without `color`, and discards the
 stored color of a row of Python's (a dormant row included) that a Session written before this change holds, with no
 Load repair row, since it is a copy of the swatch or of the user color (`normalizeSessionLegendEntries` in
-`services/config.js`); `legend-color-dropped` lists only an editor row whose color Load cannot read. Python reads
+`services/stored-legend-rows.js`); `legend-color-dropped` lists only an editor row whose color Load cannot read. Python reads
 entry colors only in the Session 46 reader, which is unchanged.
 
 ## Unreleased: LOSATN and TLOSATX raw-cache args carry the genome pair's search space
@@ -598,6 +598,37 @@ search settings. `dev` before this key refuses an `hsp` request (an unknown
 key) and reads a `cds` one as before; `main`'s build (0.14.5) refuses every
 Session 51 file. Positive fixture:
 `tests/fixtures/sessions/cli-linear-losatp-hsp.v51.gbdraw` (CLI `--save_session`).
+
+## Unreleased: request schema 10 stores the record IDs of a file that a Session holds in part
+
+Request schema 10 and Session 51 (neither on `main` yet, so their numbers
+stay) let each `records[]` entry hold the optional `sourceRecordIds`: the ID of
+every record of the file the record was read from, in file order (a non-empty
+list of non-empty strings). A Circular grid or batch drawn from some records of
+a multi-record file embeds only the records it drew (PD-OI-044 scenario
+revision 5), so a replay read only those as the input, and a Depth file whose
+rows name an undrawn record of the file was read against the drawn records
+alone: the replay drew Depth tracks the command had not (OV-4329). The writer
+(`_encode_records` and `_encode_record` in `gbdraw/session_request_codec.py`)
+writes the key only when the record's resource holds some of the file's
+records, read from the record's origin (`RecordOrigin.source_record_ids`), so
+every request whose resources hold whole files keeps its bytes, and no stored
+Session or Gallery Session changes. The decoder gives the IDs to
+`RecordInput.source_record_ids` (`gbdraw/api/requests.py`), and the request
+planner keeps them on the record's origin, which the depth rule reads
+(`input_record_ids`). An absent key reads as the IDs of the source's own
+records, as every earlier request does. The request description declares the
+key optional (`request-shape.generated.js`), so the Web app's Load reads a
+stored record without it as unchanged. A stored record with it gives its IDs
+to the resource the record reads (`holdSessionResourceSourceRecordIds` in
+`session-resource-backing.js`); every File card that reads that resource
+carries them (`serializeActiveRenderFiles` in `config.js`), and the Web app's
+Generate and Save write them again on each record of that card
+(`buildRecords` in `session-request.js`), so its next figure reads the same
+input as the command and a replay. A file the user adds or a file that
+replaces the stored one has none, and its records are read as its whole file.
+Fixture:
+`tests/fixtures/sessions/three-records-last-two.v51-cli.gbdraw`.
 
 ## Unreleased: depth and GC Percent axis label styles
 

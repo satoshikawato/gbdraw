@@ -117,6 +117,21 @@ class LinearTrackSlot:
 
 
 @dataclass(frozen=True)
+class _AbsentLinearTrackSlot(LinearTrackSlot):
+    """A slot turned off because no record the figure draws has data for it (a Depth slot of a track no drawn record
+    has rows of): a ``to_slot`` may still name it, and the span covers its anchor alone."""
+
+
+def absent_linear_track_slot(slot: LinearTrackSlot) -> LinearTrackSlot:
+    """``slot`` turned off and marked absent for want of data (``_AbsentLinearTrackSlot``)."""
+
+    return _AbsentLinearTrackSlot(
+        id=slot.id, renderer=slot.renderer, enabled=False, side=slot.side, height=slot.height, spacing=slot.spacing,
+        z=slot.z, params=slot.params,
+    )
+
+
+@dataclass(frozen=True)
 class NormalizedLinearTrackSlot:
     slot_index: int
     id: str
@@ -443,6 +458,7 @@ def _normalize_linear_track_slots(
         validate_overlay_annotation_anchors(
             normalized,
             anchorless_renderers={"spacer"},
+            absent_ids={str(slot.id) for slot in slots if isinstance(slot, _AbsentLinearTrackSlot)},
         )
     return normalized
 

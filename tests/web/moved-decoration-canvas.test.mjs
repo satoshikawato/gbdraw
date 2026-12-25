@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import {
   applyCanvasToSvg,
   applyCompositionEdit,
@@ -25,7 +25,7 @@ import { createDiagramDragActions } from '../../gbdraw/web/js/app/legend-layout/
 import { createLegendDragActions } from '../../gbdraw/web/js/app/legend/drag-actions.js';
 import { createLegendLayout } from '../../gbdraw/web/js/app/legend-layout.js';
 
-installFakeSvgDom();
+installSvgDom();
 
 const spacing = { dockGapPx: 24, edgePaddingPx: 16, overlayClearancePx: 8, stackGapPx: 20, titleGapPx: 20 };
 const overlayPolicy = {

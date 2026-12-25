@@ -1777,9 +1777,11 @@ def test_current_writer_resolves_noncanonical_request_before_encoding() -> None:
     assert [record["recordKey"] for record in payload["renderRequest"]["records"]] == [
         "record-1"
     ]
+    # The planner reverses the record once; the Session holds the record it was turned from with Reverse on
+    # (OV-4505, D-123), so a replay reverses it once again, not twice.
     assert payload["renderRequest"]["records"][0]["presentation"][
         "reverseComplement"
-    ] is False
+    ] is True
 
 
 def test_version_39_writer_promotes_once_and_preserves_web_inventory() -> None:
@@ -4318,7 +4320,7 @@ def test_circular_cli_grid_and_batch_sessions_save_crops_as_source_and_range(
 
     The replay crops the source again, so the GC windows at a crop's ends read the bases beside it as the command
     did. A crop reverse-complemented after it is cut is a crop too; a whole record reverse-complemented without a
-    crop keeps its drawn copy, which the Web draws as is.
+    crop is saved as its file with Reverse on (OV-4394, PD-OI-2242).
     """
 
     single, multi = _varied_cli_session_inputs(tmp_path)
@@ -4339,20 +4341,83 @@ def test_circular_cli_grid_and_batch_sessions_save_crops_as_source_and_range(
     assert session["renderRequest"]["grouping"] == ("grid" if canvas else "batch")
     assert [(record["windows"], record["presentation"]["reverseComplement"]) for record in records] == [
         ([{"start": 201, "end": 1500, "reverseComplement": True, "column": None}], False),
-        ([], False),
+        ([], True),
         ([{"start": 301, "end": 1800, "reverseComplement": True, "column": None}], False),
     ]
-    # The crop of the single-record file reads the file itself; the multi-record file's whole reversed record is
-    # its drawn copy, so its cropped record reads the record it was cut from.
+    # The crop of the single-record file and the multi-record file's whole reversed record read the files themselves;
+    # the cropped record reads the record it was cut from.
     assert _resource_bytes(session, records[0]["source"]["resourceId"]) == single.read_bytes()
-    assert _resource_bytes(session, records[1]["source"]["resourceId"]) != multi.read_bytes()
+    assert _resource_bytes(session, records[1]["source"]["resourceId"]) == multi.read_bytes()
     assert b"cli_multi_b" in _resource_bytes(session, records[2]["source"]["resourceId"])
     replayed = _replayed_cli_svgs(session_path, tmp_path, "circular")
     assert len(replayed) == (1 if canvas else 3)
-    feature_hash = re.compile(rb"\bf[0-9a-f]{8}\b")
     for live, replay in replayed:
-        # The whole reversed record's copy is the replay's source, so its features take the copy's hashes (OV-415).
-        assert feature_hash.sub(b"f", replay) == feature_hash.sub(b"f", live)
+        assert replay == live
+
+
+@pytest.mark.parametrize(
+    ("mode", "drawn", "file_kept", "written"),
+    [
+        # Without the file, a Circular grid embeds only the records it draws (PD-OI-044 scenario revision 5).
+        ("circular", (2, 3), False, ["rec1", "rec2", "rec3"]),
+        ("linear", (2,), False, ["rec1", "rec2", "rec3"]),
+        # The Session holds every record of the file: as the file itself, or embedded. A Circular grid of some
+        # records of a file it can read writes the file, its File card drawing the records the request names.
+        ("circular", (1, 2, 3), False, None),
+        ("linear", (2,), True, None),
+        ("circular", (2, 3), True, None),
+    ],
+    ids=["grid-of-some", "file-gone", "all-embedded", "file-itself", "grid-file-itself"],
+)
+def test_an_embedded_record_keeps_the_record_ids_of_its_file(
+    tmp_path: Path, mode: str, drawn: tuple[int, ...], file_kept: bool, written: list[str] | None
+) -> None:
+    """OV-4329: a record written without its file stores the ID of every record of the file (``sourceRecordIds``);
+    the decoder gives them to the request record and the planner keeps them on the record's origin, so a replay reads
+    the file's records as the input (``input_record_ids``), as the command did. A Session that holds every record of
+    the file writes none, and a request read from a Session writes them again as it read them."""
+
+    from gbdraw.api.options import CircularMultiRecordOptions
+    from gbdraw.api.record_planning import records_holding_their_sequences, resolve_record_inputs
+    from gbdraw.core.record_metadata import input_record_ids
+    from gbdraw.io.record_select import RecordSelector
+    from gbdraw.session_request_codec import decode_canonical_request, encode_canonical_request
+    from tests.utils.count_boundaries import record, write_genbank
+
+    three = write_genbank(tmp_path / "three.gb", [record(index, topology="linear") for index in (1, 2, 3)])
+    planned = records_holding_their_sequences(resolve_record_inputs(
+        [RecordInput(GenBankInputSource(str(three)), selector=RecordSelector(f"#{index}", None, index - 1))
+         for index in drawn],
+        gff_candidate_features=None, gff_keep_all_features=False,
+    ).records)
+    if not file_kept:
+        three.unlink()
+    records = tuple(RecordInput(InMemoryRecordSource(item)) for item in planned)
+    output = RenderOutputRequest(output_prefix="fig", output_directory=tmp_path)
+    request = (
+        CircularDiagramRequest(records=records, layout=CircularMultiRecordOptions(), output=output)
+        if mode == "circular" else LinearDiagramRequest(records=records, output=output)
+    )
+
+    def round_trip(request: CircularDiagramRequest | LinearDiagramRequest, folder: str) -> tuple[list[dict], object]:
+        encoded = encode_canonical_request(request)
+        (tmp_path / folder).mkdir()
+        paths = {}
+        for resource in encoded.resources:
+            paths[resource.resource_id] = tmp_path / folder / resource.resource_id
+            paths[resource.resource_id].write_bytes(
+                resource.content if resource.content is not None else Path(resource.source_path).read_bytes()
+            )
+        decoded = decode_canonical_request(encoded.payload, resource_paths=paths, output_directory=tmp_path)
+        return encoded.payload["records"], decoded
+
+    payloads, decoded = round_trip(request, "first")
+    assert [payload.get("sourceRecordIds") for payload in payloads] == [written] * len(payloads)
+    assert [item.source_record_ids for item in decoded.records] == [tuple(written or ())] * len(payloads)
+    replayed = resolve_record_inputs(decoded.records, gff_candidate_features=None, gff_keep_all_features=False)
+    assert input_record_ids(replayed.records) == ("rec1", "rec2", "rec3")
+    again, _decoded = round_trip(decoded, "second")
+    assert [payload.get("sourceRecordIds") for payload in again] == [written] * len(payloads)
 
 
 def test_circular_cli_one_record_session_is_a_single_drawing(tmp_path: Path) -> None:

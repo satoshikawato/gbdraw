@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { pythonStrip } from '../../gbdraw/web/js/services/genbank-header.js';
+import { pythonStrip } from '../../gbdraw/web/js/utils/python-spaces.js';
 import {
   circularRecordDrawKey,
   circularRecordsToDraw,

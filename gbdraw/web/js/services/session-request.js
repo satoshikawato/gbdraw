@@ -3,7 +3,7 @@ import { storedRegionWindows, writeCanonicalRecordReverseComplement } from './re
 import { loadedResourceFileName, nameAsStored, storedResourceName } from './loaded-resource-names.js';
 import {
   INPUT_TYPES, inputSourceFiles, inputSourceSlotFiles, inputTypeOfSourceKind, inputTypeSpec,
-  recordSourceOf, recordSourceSlotIds
+  recordSourceOf, recordSourceSlotIds, storedRecordSourceResourceIds
 } from './input-types.js';
 /** @import { InputType, LinearSeqWindow } from './drawing/inputs.js' */
 /** @import { IdentityRequestRecord, NamedCardRecord, NamedCardRecords } from './record-draw-selection.js' */
@@ -70,9 +70,14 @@ import {
 } from './circular-track-slot-model.js';
 import { countGenBankRecords } from './genbank-header.js';
 import { LEGEND_EDIT_CONFIG_PATHS, legendEditConfigLeaves, pythonLegendRowKeys, pythonRowsOfResults } from './legend-draft-rows.js';
+import { readStoredLegendRows, readStoredLegendTexts } from './stored-legend-rows.js';
+import { isLegendOrderEdited } from './legend-svg.js';
+import { normalizeLegendColorOverrides } from './style-overrides.js';
+import { normalizeCanvasPadding } from './canvas-padding.js';
 import { drawingDrawnResults } from './feature-visibility.js';
 /** @import { DisplayedDrawnInputs } from './feature-visibility.js' */
 /** @import { LegendEditConfigLeaves } from './legend-draft-rows.js' */
+/** @import { PythonLegendKey } from './legend-svg.js' */
 import { DEFAULT_LINEAR_OUTPUT_PREFIX, downloadSafeName } from '../utils/download-names.js';
 import { projectCircularMeasureDraft } from './circular-track-measure.js';
 import {
@@ -287,6 +292,7 @@ import {
   expandInputBytes,
   fileBackedDescriptor,
   fileBackedReaderOf,
+  holdSessionResourceSourceRecordIds,
   resourcePayloadKey,
   sessionResourceSourceKey,
   validateWebFileBindings,
@@ -393,6 +399,7 @@ const requestDrawingMode = (drawing) => {
  * @property {ResourceEntry | null} [gb]
  * @property {ResourceEntry | null} [gff]
  * @property {ResourceEntry | null} [fasta]
+ * @property {SourceRecordIds} [sourceRecordIds]
  * @property {DepthFileSlots} [depth]
  * @property {number | null} [losat_gencode]
  * @property {string} [definition]
@@ -410,9 +417,15 @@ const requestDrawingMode = (drawing) => {
  * @property {CanonicalRecord['cardinality']} [cardinality]
  */
 /**
+ * The ID of every record of the file an input's files hold some records of: a Session resource's, as Load read them
+ * from the stored request (`cardSourceRecordIds` in config.js, OV-4329); null (or absent) for the files the user chose.
+ * @typedef {readonly string[] | null} SourceRecordIds
+ */
+/**
  * One Circular source card as a request reads it (`CircularSource` of the inputs
- * slice): its uid and the files of its slots.
- * @typedef {{ uid: string, gb: ResourceEntry | null, gff: ResourceEntry | null, fasta: ResourceEntry | null }} RequestCircularSource
+ * slice): its uid, the files of its slots, and the IDs of the records of the file they hold some of.
+ * @typedef {{ uid: string, gb: ResourceEntry | null, gff: ResourceEntry | null, fasta: ResourceEntry | null,
+ *   sourceRecordIds?: SourceRecordIds }} RequestCircularSource
  */
 /**
  * The input files and records a request reads (the `filesData` of the draft).
@@ -484,8 +497,8 @@ const requestDrawingMode = (drawing) => {
  *   results?: ExportRef<readonly { content?: unknown }[]>
  * }} RequestTableState
  *   `originalLegendOrder`: the shown Result's generated Legend inventory (Python's keys); `results`: the shown
- *   drawing's Results. By both the request names the Legend rows Python draws; a state rebuilt without a Result (a
- *   Gallery publication) has neither.
+ *   drawing's Results. By both the request names the Legend rows Python draws; a Gallery publication's rebuilt state
+ *   has the inventory and the Results its Session stores.
  */
 /**
  * What the request reads of `state` (state.js), or of the state a Gallery
@@ -1902,6 +1915,15 @@ export const linearCardWindowPlanRecords = (drawing, seqs, recordOf, recordDispl
  *   listedIdentities: string[] | null, presentedCount: number | null }} RecordPlan
  */
 /**
+ * The `sourceRecordIds` a request record writes for the input it reads (OV-4329): the IDs of every record of the
+ * file its files hold some records of, as Python's writer writes them (`_encode_record`); none for files the user
+ * chose. The one writer of the key in the Web's requests.
+ * @param {{ sourceRecordIds?: SourceRecordIds }} input
+ * @returns {Pick<CanonicalRecord, 'sourceRecordIds'>}
+ */
+const sourceRecordIdsOf = (input) => (input.sourceRecordIds ? { sourceRecordIds: [...input.sourceRecordIds] } : {});
+
+/**
  * @param {{ drawing: RequestDrawing, filesData: RequestFilesData, resources: ResourceBuilder }} input
  * @returns {RecordPlan}
  */
@@ -1937,7 +1959,8 @@ const buildRecords = ({ drawing, filesData, resources }) => {
             gridColumn
           }),
           reverseComplement
-        }
+        },
+        ...sourceRecordIdsOf(seq)
       };
     });
     return {
@@ -1946,7 +1969,16 @@ const buildRecords = ({ drawing, filesData, resources }) => {
     };
   }
 
-  return circularRecordPlan({ drawing, sources: filesData.circularSources || [], resources });
+  const sources = filesData.circularSources || [];
+  const plan = circularRecordPlan({ drawing, sources, resources });
+  const cards = new Map(sources.map((card) => [card.uid, card]));
+  return {
+    ...plan,
+    // Each entry of `recordSources` is the uid of one of `sources` (`circularRecordPlan`).
+    records: plan.records.map((record, index) => ({
+      ...record, ...sourceRecordIdsOf(/** @type {RequestCircularSource} */ (cards.get(plan.recordSources[index])))
+    }))
+  };
 };
 
 /**
@@ -3588,13 +3620,11 @@ export const requestLabelProjection = (state, drawing) => {
  * Python's rows are those of every Result of the drawing (`pythonLegendRowKeys`), so the leaves do not depend on
  * which Result of a batch is shown. The rule rows are keyed in each Result alone (what it draws and Python's rows of
  * it, `drawingDrawnResults`), and are those of any Result.
- * The drawing view a Gallery publication rebuilds holds no paint or canvas slice, and sends none of these leaves.
  * @param {RequestTableState & DisplayedDrawnInputs} state
  * @param {RequestDrawing} drawing
  * @returns {LegendEditConfigLeaves}
  */
 export const requestLegendEditLeaves = (state, drawing) => {
-  if (!drawing.slices) return {};
   const inventory = state.originalLegendOrder ? state.originalLegendOrder.value : [];
   const results = state.results ? state.results.value : [];
   return legendEditConfigLeaves({
@@ -4754,20 +4784,72 @@ const canonicalRecordSelector = (record) => {
  *   annotationSets?: unknown, recordDisplayDrafts?: unknown, featurePlacementOverrides?: unknown
  * }} RequestStateDraftView
  */
+/**
+ * The Legend row edits and canvas padding of a Gallery Session's drawing, as Load installs them in its paint and canvas
+ * slices (`applyDrawingEditorData`, `CANVAS_SLICE.install`), for the one projection of them (`requestLegendEditLeaves`):
+ * the listed, dormant and deleted rows read as Load reads them (`readStoredLegendRows`), whether the order is the
+ * user's (a Session that does not say has it derived from its rows, as Load does: `isLegendOrderEdited`), and the
+ * padding as the canvas draws it (`normalizeCanvasPadding`). The rule rows are keyed as Generate keys them
+ * (`drawingDrawnResults`): over what each Result draws, from the Session's feature catalog (`editorState.featureCatalog`,
+ * admitted with the Results' names when a key reads it), and Python's rows of each Result, read from the Result's SVG
+ * as stored (`pythonRowsOfResults`, as Generate reads the drawing's Results), with the line Python drew each swatch
+ * with; a row only another Result of a batch draws is one of Python's rows (OV-4481). Its lists are read by row key
+ * (`captionRows: false`): every document the rebuild reads is at
+ * the current version (the publication's admit sets it; `validateEnvelope` refuses any other), and a reading by
+ * caption differs from one by key only for two entries of one caption or of one key, which a Session 46 editor could
+ * not write.
+ * @param {Parameters<typeof buildCanonicalRequestState>[0]['session']} session
+ * @param {string} mode
+ */
+const storedLegendEdits = (session, mode) => {
+  const slice = session?.modes?.[mode];
+  const legend = isPlainObject(slice?.editorState?.legend) ? slice.editorState.legend : {};
+  const sessionLegend = isPlainObject(session?.editorState?.legend) ? session.editorState.legend : {};
+  const inventory = /** @type {PythonLegendKey[]} */ (readStoredLegendTexts(sessionLegend.originalOrder, 'legend.originalOrder'));
+  /** @type {{ name: unknown, content: unknown }[]} The Session's Results as stored: each one's name and SVG text. */
+  const results = (Array.isArray(session?.results) ? session.results : []).map((result) => (
+    isPlainObject(result) ? { name: result.name, content: result.content } : { name: undefined, content: undefined }));
+  const rows = readStoredLegendRows(legend, {
+    repairs: null, path: `modes.${mode}.editorState.legend`,
+    captionRows: false,
+    inventory: new Set(readStoredLegendTexts(legend.originalOrder, 'legend.originalOrder')),
+    overrides: normalizeLegendColorOverrides(legend.colorOverrides)
+  });
+  const orderEdited = typeof legend.orderEdited === 'boolean' ? legend.orderEdited : isLegendOrderEdited(rows.entries, inventory);
+  return {
+    state: { originalLegendOrder: publicationRef(inventory), extractedFeatures: publicationRef([]),
+      displayedResultMetadata: () => null, results: publicationRef(results),
+      featureCatalog: publicationRef(session?.editorState?.featureCatalog ?? null) },
+    drawing: {
+      legendEntries: publicationRef(rows.entries),
+      dormantLegendEntries: publicationRef(rows.dormantEntries),
+      deletedLegendEntries: publicationRef(rows.deletedEntries),
+      legendOrderEdited: publicationRef(orderEdited),
+      canvasPadding: normalizeCanvasPadding(slice?.ui?.canvasPadding)
+    }
+  };
+};
 // A Gallery Session's request inputs: the project inputs, mode and artifacts
 // as `state`, the settings and edits as the drawing the request reads, and the
 // per-feature edits of that drawing as the draft stores them (`features`).
 /**
  * @param {{
- *   session: { features?: unknown, renderRequest?: { records?: RequestRecordView[] } | null,
- *     ui?: UnvalidatedFields<'cInputType' | 'lInputType'> } | null | undefined,
+ *   session: { features?: unknown, renderRequest?: { records?: RequestRecordView[] } | null, results?: unknown,
+ *     ui?: UnvalidatedFields<'cInputType' | 'lInputType'>,
+ *     editorState?: { legend?: UnvalidatedFields<'originalOrder'>, featureCatalog?: unknown },
+ *     modes?: Partial<Record<string, { editorState?: { legend?: UnvalidatedFields<'entries' | 'orderEdited' | 'deletedEntries'
+ *       | 'dormantEntries' | 'originalOrder' | 'colorOverrides'> },
+ *       ui?: { canvasPadding?: Readonly<Partial<Record<string, unknown>>> } }>> } | null | undefined,
  *   projection: ReturnType<typeof projectCanonicalSessionRequest>,
- *   config: RequestStateDraftView
- * }} input The Session (version 31-33 or 39, its request read), the projection of that request, and the draft
- *   its migration rebuilt.
+ *   config: RequestStateDraftView,
+ *   paletteDefinitions: Readonly<Record<string, Record<string, string>>>
+ * }} input The Session (version 31-33 or 39, its request read), the projection of that request, the draft
+ *   its migration rebuilt, and the app's palettes (`normalizePaletteDefinitions` of
+ *   gbdraw/web/gallery/palettes/palettes.json, as app/palettes.js loads them), whose type colors, under the draft's
+ *   own colors, the rule rows are keyed in (`appliedFeatureColors`), as Generate keys them.
  * @returns {{ state: Record<string, any>, drawing: RequestDrawing, features: Record<string, unknown> }}
  */
-export const buildCanonicalRequestState = ({ session, projection, config }) => {
+export const buildCanonicalRequestState = ({ session, projection, config, paletteDefinitions }) => {
   // The request keeps the tables it was written with, not the files bound as
   // their inputs (OV-367).
   const canonicalPublicationFiles = { ...projection.requestTableFiles };
@@ -4786,7 +4868,7 @@ export const buildCanonicalRequestState = ({ session, projection, config }) => {
     enabled: false, reference: 'auto', labels: '', series: []
   });
   const stateRefs = {
-    paletteDefinitions: { [palette]: {} }, editableLabels: [],
+    paletteDefinitions, appliedPaletteName: palette, appliedPaletteColors: config?.colors || {}, editableLabels: [],
     similarityAlignmentPlan: canonicalLayout.similarityAlignment || null,
     linearRecordTranslations: publicationClone(canonicalLayout.recordTranslations || [])
   };
@@ -4809,10 +4891,11 @@ export const buildCanonicalRequestState = ({ session, projection, config }) => {
   // How LOSAT runs is app-level (`state.losatExecution`): the request's thread
   // count, which the projection puts in `config.losat`, over the defaults.
   const savedLosat = config?.losat && typeof config.losat === 'object' ? config.losat : {};
+  const legendEdits = storedLegendEdits(session, projection.mode);
   const losatExecution = Object.fromEntries(Object.entries(createDefaultLosatExecution())
     .map(([field, value]) => [field, Object.hasOwn(savedLosat, field) ? savedLosat[field] : value]));
-  return { features, state: { ...refsOf(stateRefs), canonicalPublicationFiles, losatExecution }, drawing: {
-    ...refsOf(drawingRefs),
+  return { features, state: { ...refsOf(stateRefs), ...legendEdits.state, canonicalPublicationFiles, losatExecution }, drawing: {
+    ...refsOf(drawingRefs), ...legendEdits.drawing,
     // The drawing's mode, a constant as a `DrawingState`'s (`requestDrawingMode`).
     mode: projection.mode,
     form: config.form || {}, adv: config.adv || {},
@@ -5991,7 +6074,8 @@ const cloneCanonicalJsonValue = (value) => (
  *   recordKey?: unknown, cardinality?: unknown,
  *   source?: UnvalidatedFields<'kind' | 'resourceId' | 'gffResourceId' | 'fastaResourceId'>,
  *   display?: UnvalidatedFields<'isCircular' | 'startCoordinate'>,
- *   presentation?: UnvalidatedFields<'reverseComplement' | 'label' | 'subtitle' | 'gridRow' | 'gridColumn'>
+ *   presentation?: UnvalidatedFields<'reverseComplement' | 'label' | 'subtitle' | 'gridRow' | 'gridColumn'>,
+ *   sourceRecordIds?: CanonicalRecord['sourceRecordIds']
  * }} ProjectionRecordView
  */
 // Web controls own row membership and record order, not a distinct numeric
@@ -7099,15 +7183,29 @@ const namedCardRecordsConfig = (cardOfRecord, grouping, storedConfig) => {
 };
 
 /**
+ * The file a Session resource holds some records of (OV-4329): each view of the resource carries the IDs of the
+ * file's records that the stored records reading it name, which the next Generate writes again on the records that
+ * read it (`sessionResourceSourceRecordIds`).
+ * @param {SessionResourceTable} sessionResourceTable
+ * @param {readonly ProjectionRecordView[]} records
+ */
+const holdStoredSourceRecordIds = (sessionResourceTable, records) => {
+  records.forEach(({ source, sourceRecordIds }) => sourceRecordIds && storedRecordSourceResourceIds(source)
+    .forEach((resourceId) => resourceId && holdSessionResourceSourceRecordIds(sessionResourceTable, resourceId, sourceRecordIds)));
+};
+
+/**
  * The records of a request the projection reads, with the rows a Linear request's records take (`storedLinearRecordRows`)
  * and, for a row its tokens list out of record order, each cell's place in it (`storedLinearCellPlaces`): each window
- * of a record drawn in several takes its place as its `column` (OV-3313 review 2 H1).
+ * of a record drawn in several takes its place as its `column` (OV-3313 review 2 H1). With the Session's resource
+ * table, its resources keep the IDs of the file's records the records name (`holdStoredSourceRecordIds`).
  * @param {{ mode: string, records?: unknown, layout?: { multiRecordPositions?: unknown } | null }} renderRequest
  * @param {StoredLeafReadings} readings
+ * @param {SessionResourceTable | null} sessionResourceTable
  * @returns {{ storedRows: ReturnType<typeof storedLinearRecordRows>, cellPlaces: ReturnType<typeof storedLinearCellPlaces>,
  *   sourceRecords: ProjectionRecordView[] }}
  */
-const placedProjectionRecords = (renderRequest, readings) => {
+const placedProjectionRecords = (renderRequest, readings, sessionResourceTable) => {
   /** @type {ProjectionRecordView[]} */
   const records = Array.isArray(renderRequest.records) ? renderRequest.records : [];
   const storedRows = storedLinearRecordRows(records, renderRequest.layout?.multiRecordPositions, readings);
@@ -7116,8 +7214,40 @@ const placedProjectionRecords = (renderRequest, readings) => {
     const columns = cellPlaces?.windowColumns[index];
     return columns ? { ...record, windows: record.windows.map((window, at) => ({ ...window, column: columns[at] })) } : record;
   });
+  if (sessionResourceTable) holdStoredSourceRecordIds(sessionResourceTable, sourceRecords);
   return { storedRows, cellPlaces, sourceRecords };
 };
+
+/**
+ * The record display drafts a request projects for its records, which Load reads (`readRecordDisplayDrafts`) and
+ * binds to their rows (`bindRecordDisplayDrafts`): one per record that names a File card and asks for a topology, a
+ * start or a Reverse. A record selected by ID takes '#1' until its source's rows bind it to its own row by that ID
+ * (OV-278); its ID keeps it apart from the other records of its file (OV-4394). A Circular record's draft names the
+ * File card it reads (`circularCardOfRecord`); a record without a card has no row to bind a draft to.
+ * @param {{ records: readonly CanonicalRecord[], mode: string, grouping: string,
+ *   linearCards: readonly Partial<RequestLinearSeq>[], circularCardOfRecord: ReadonlyMap<unknown, string> }} input
+ * @returns {RecordDisplayDraft[]}
+ */
+const projectedRecordDisplayDrafts = ({ records, mode, grouping, linearCards, circularCardOfRecord }) => (
+  records.flatMap((record, index) => {
+    // A whole record of a Circular grid or batch holds its Reverse in its draft (PD-OI-2242); a single Circular
+    // record holds it in the form (`circular_reverse`), a Linear record in its File card, a crop in its windows.
+    const reversed = mode === 'circular' && grouping !== 'single' && !record.windows.length
+      && record.presentation.reverseComplement === true;
+    const sourceUid = mode === 'linear' ? String(linearCards[index]?.uid || record.recordKey)
+      : circularCardOfRecord.get(record);
+    return sourceUid !== undefined
+      && (record.display.isCircular != null || record.display.startCoordinate != null || reversed) ? [{
+      sourceUid,
+      selector: record.selector?.kind === 'recordIndex' ? `#${record.selector.index + 1}` : '#1',
+      recordId: record.selector?.kind === 'recordId' ? record.selector.value : '',
+      topologyOverride: record.display.isCircular,
+      startCoordinate: record.display.startCoordinate,
+      reverseComplementOverride: reversed ? true : null,
+      anchorIntent: null
+    }] : [];
+  })
+);
 
 /**
  * A reader of unvalidated Session data (R14): the input is not typed.
@@ -7150,7 +7280,7 @@ export const projectCanonicalSessionRequest = ({
   if (!['circular', 'linear'].includes(renderRequest.mode)) {
     throw new Error('Unsupported canonical renderRequest mode.');
   }
-  const { storedRows, cellPlaces, sourceRecords } = placedProjectionRecords(renderRequest, leafReadings);
+  const { storedRows, cellPlaces, sourceRecords } = placedProjectionRecords(renderRequest, leafReadings, sessionResourceTable);
   sourceRecords.forEach((record) => canonicalRecordDisplay(record.display));
   if (!Array.isArray(renderRequest.diagramOptions?.featurePlacements)) {
     throw new Error('Canonical featurePlacements must be an array.');
@@ -8160,16 +8290,9 @@ export const projectCanonicalSessionRequest = ({
       fileImports: projectedFileImports,
       linearRecordLayout: linearLayout,
       annotationSets: draftAnnotationSetsOfRequest(options.annotations?.sets),
-      recordDisplayDrafts: records.flatMap((record, index) => (record.display?.isCircular != null || record.display?.startCoordinate != null) ? [{
-        // A Circular record's card is the base of its key (a committed key is its record's identity).
-        sourceUid: renderRequest.mode === 'linear' ? String(files.linearSeqs[index]?.uid || record.recordKey) : recordKeyBase(String(record.recordKey)),
-        selector: record.selector?.kind === 'recordIndex' ? `#${record.selector.index + 1}` : '#1',
-        recordId: record.selector?.kind === 'recordId' ? record.selector.value : '',
-        topologyOverride: record.display?.isCircular ?? null,
-        startCoordinate: record.display?.startCoordinate ?? null,
-        reverseComplementOverride: null,
-        anchorIntent: null
-      }] : []),
+      recordDisplayDrafts: projectedRecordDisplayDrafts({
+        records, mode: renderRequest.mode, grouping, linearCards: files.linearSeqs, circularCardOfRecord
+      }),
       // The records each File card names of its file, which it draws alone (never saved).
       ...namedCardRecordsConfig(circularCardOfRecord, grouping, storedConfig),
       featurePlacementOverrides: featureDraftMap(canonicalFeaturePlacements(

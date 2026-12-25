@@ -72,7 +72,9 @@ import { isPlainObject } from '../utils/contract-shape.js';
  * @property {Promise<Uint8Array> | null} [plainPromise] The plain bytes, kept unless the resource is a gzip input (`materializePlainBytes`).
  * @property {Promise<string> | null} textPromise The text, kept unless the resource is a gzip input (`materializeText`).
  * @property {null} filePromise
- * @property {boolean} dirty
+ * @property {readonly string[] | null} sourceRecordIds The ID of every record of the file the resource holds some
+ *   records of, as the stored request names them (`sourceRecordIds` of its records, OV-4329); null when it names
+ *   none: the resource is its file (`holdSessionResourceSourceRecordIds`).
  */
 /**
  * The backing of one resource: its descriptor and the content it decoded.
@@ -273,7 +275,7 @@ const validateDescriptor = (resourceId, descriptor) => {
     bytesPromise: null,
     textPromise: null,
     filePromise: null,
-    dirty: false
+    sourceRecordIds: null
   };
 };
 
@@ -855,6 +857,31 @@ export const adoptCurrentSessionResources = (resources) => {
 };
 
 /**
+ * Load's record of the file a resource of `table` was cut from: the ID of every record of that file, which the
+ * stored request names on the records that read the resource (`sourceRecordIds`, OV-4329). Every view of the
+ * resource carries them (`sessionResourceSourceRecordIds`), so the next Generate writes them again on the records
+ * that read it, and its input is the file's records, as the command's and a replay's are.
+ * @param {SessionResourceTable} table
+ * @param {string} resourceId
+ * @param {readonly string[]} ids
+ */
+export const holdSessionResourceSourceRecordIds = (table, resourceId, ids) => {
+  requireBacking(table, resourceId).sourceRecordIds = Object.freeze([...ids]);
+};
+
+/**
+ * The ID of every record of the file a Session resource view holds some records of
+ * (`holdSessionResourceSourceRecordIds`); null for any other file: a File the user chose is its file.
+ * @param {unknown} file
+ * @returns {readonly string[] | null}
+ */
+export const sessionResourceSourceRecordIds = (file) => {
+  // A missing file is no key: `get` returns undefined for it.
+  const backing = fileViewBackings.get(/** @type {FileLike} */ (file));
+  return backing ? backing.sourceRecordIds : null;
+};
+
+/**
  * @param {SessionResourceTable | null | undefined} table
  * @param {unknown} resourceId
  */
@@ -903,7 +930,7 @@ export const asLinearFileCardView = (view) => {
 
 /**
  * The stored resource whose bytes `file` reads: the descriptor of its source (`sessionResourceSource`, the one rule
- * of a clean Session resource view), null for any other file.
+ * of a Session resource view), null for any other file.
  * Every view of one resource reads it, a Linear File card's view too: what the request names the resource by after
  * Load (`resourceIdOwnedBy`) and what the History estimate counts once (`storedPayloadIdentity`).
  * @param {unknown} file
@@ -942,14 +969,14 @@ export const matchesSessionResourceDescriptor = (file, descriptor) => {
   // A missing file is no key: `get` returns undefined for it.
   const backing = fileViewBackings.get(/** @type {FileLike} */ (file));
   // Native Files remain bound by the successful run's object identity.
-  if (!backing || backing.dirty) return true;
+  if (!backing) return true;
   if (!descriptor) return false;
   return backing.descriptor.encoding === descriptor.encoding
     && resourcePayloadKey(backing.descriptor) === resourcePayloadKey(descriptor);
 };
 
 /**
- * The source of a file slot's value: its resource id, stored descriptor and bytes. Only a clean Session resource
+ * The source of a file slot's value: its resource id, stored descriptor and bytes. Only a Session resource
  * view has one. A reader of a view's stored descriptor reads it here or through `sessionResourceStoredDescriptor`;
  * `matchesSessionResourceDescriptor` (compares a view's backing with a saved descriptor) and
  * `sessionResourceViewReader` also read `backing.descriptor` directly.
@@ -959,7 +986,7 @@ export const sessionResourceSource = (file) => {
   // The lookup is by identity. A value that is no key (a missing file, a
   // descriptor, a `File`) has no backing: `get` returns undefined for it.
   const backing = fileViewBackings.get(/** @type {FileLike} */ (file));
-  if (!backing || backing.dirty) return null;
+  if (!backing) return null;
   return Object.freeze({
     resourceId: backing.resourceId,
     descriptor: backing.descriptor,
@@ -1020,7 +1047,7 @@ export const sessionResourceStoredBytes = (file) => {
 /** @type {WeakMap<FileLike, FileBackedReader>} */
 const viewReaders = new WeakMap();
 /**
- * The one reader of a clean Session resource view's bytes, or null for any
+ * The one reader of a Session resource view's bytes, or null for any
  * other value. A file-backed descriptor Generate made of the view keeps it
  * (`fileBackedDescriptor`), so the view knows that descriptor by identity
  * (`matchesSessionResourceDescriptor`), with no read.
@@ -1030,7 +1057,7 @@ const viewReaders = new WeakMap();
 export const sessionResourceViewReader = (file) => {
   const view = /** @type {FileLike} */ (file);
   const backing = fileViewBackings.get(view);
-  if (!backing || backing.dirty) return null;
+  if (!backing) return null;
   let reader = viewReaders.get(view);
   if (!reader) {
     viewReaders.set(view, reader = () => /** @type {Promise<Uint8Array>} */ (readSessionResourceStoredBytes(view)));

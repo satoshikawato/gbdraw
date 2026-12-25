@@ -8,6 +8,7 @@ At their defaults (``area``, no negative colour, ``auto``) both tracks draw as t
 
 from __future__ import annotations
 
+import math
 import random
 import re
 import sys
@@ -15,6 +16,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import pytest
+from Bio import SeqIO
 from Bio.Seq import Seq
 from Bio.SeqRecord import SeqRecord
 
@@ -29,9 +31,13 @@ from gbdraw.exceptions import ValidationError
 from gbdraw.io.colors import load_default_colors
 from gbdraw.layout.circular_ink import CircularInkProfile, CircularInkRing
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
-from gbdraw.render.drawers.circular.numeric_series import circular_series_ink
+from gbdraw.render.drawers.circular.numeric_series import circular_series_ink, draw_circular_series
+from gbdraw.render.drawers.linear.numeric_series import draw_linear_series
 from gbdraw.render.numeric_series import gc_content_series, gc_skew_series
 from gbdraw.svg.circular_tracks import CircularTrackPlace
+from gbdraw.svg.elements import Group
+from gbdraw.svg.linear_tracks import LinearTrackFrame
+from tests.utils.cli_in_process import run_gbdraw
 from tests.utils.session_files import read_session_payload
 
 _SVG = "{http://www.w3.org/2000/svg}"
@@ -234,6 +240,96 @@ def test_a_deviation_line_inks_its_line_alone() -> None:
     _, skew = _configs(**{"objects.gc_skew.stroke_color": "black", "objects.gc_skew.stroke_width": 1.0})
     area = circular_series_ink(gc_skew_series(skew, _frame()), place)
     assert [type(ink) for ink in area] == [CircularInkProfile, CircularInkRing]
+
+
+# (7) A series that draws nothing (``NumericSeriesPlot.draws``) paints no mark; its ink is its baseline, its place.
+
+
+def _flat_frame():
+    """A frame whose windows all hold one GC content and one GC skew: each deviation series lies on its baseline."""
+
+    frame = _frame()
+    frame["GC content"] = 0.4
+    frame["GC skew"] = 0.0
+    return frame
+
+
+_FLAT_PLACE = CircularTrackPlace(100.0, 2000, 20.0, 0.8, RecordDisplayTransform(2000, 1, 1, None, True))
+
+
+def _flat_plots(**overrides: object):
+    content, skew = _configs(**overrides)
+    return gc_content_series(content, _flat_frame()), gc_skew_series(skew, _flat_frame())
+
+
+def test_a_flat_deviation_series_paints_nothing_in_either_mode() -> None:
+    """Its fill would be zero high: between the chords of its windows and its baseline circle it rasterized as a
+    faint ring in its colours. The ring is its baseline alone, so without a stroke that shows it draws nothing."""
+
+    for plot in _flat_plots():
+        assert not plot.draws
+        assert len(draw_circular_series(Group(), plot, _FLAT_PLACE, "flat", None).elements) == 0
+        assert len(draw_linear_series(Group(), plot, LinearTrackFrame(0.0, 0.0, 2000, 600.0, 24.0), "flat").elements) == 0
+        # Its ink stays its baseline without width: the ring's place, which the layout keeps.
+        (ink,) = circular_series_ink(plot, _FLAT_PLACE)
+        assert isinstance(ink, CircularInkProfile)
+        base = _FLAT_PLACE.radius * _FLAT_PLACE.norm_factor
+        assert [*ink.inner_px, *ink.outer_px] == pytest.approx([base] * (2 * len(ink.turns)))
+
+
+def test_a_flat_deviation_series_with_a_stroke_draws_its_baseline() -> None:
+    overrides = {
+        f"objects.{kind}.{leaf}": value
+        for kind in ("gc_content", "gc_skew")
+        for leaf, value in (("stroke_color", "black"), ("stroke_width", 1.0))
+    }
+    for plot in _flat_plots(**overrides):
+        assert plot.draws
+        assert draw_circular_series(Group(), plot, _FLAT_PLACE, "flat", None).elements
+        assert draw_linear_series(Group(), plot, LinearTrackFrame(0.0, 0.0, 2000, 600.0, 24.0), "flat").elements
+        assert CircularInkRing in {type(ink) for ink in circular_series_ink(plot, _FLAT_PLACE)}
+
+
+def test_a_gg_skew_of_the_mitochondrion_draws_no_path() -> None:
+    """``gbdraw circular -n GG``: no window of the record holds a GG skew other than 0."""
+
+    record = SeqIO.read(MITO, "genbank")
+    svg = assemble_circular_diagram_from_record(
+        record, CircularAssemblyInputs(legend="left", cfg=apply_config_overrides(None, {}), dinucleotide="GG")
+    ).tostring()
+    assert _slot_paths(svg, "gc_skew") == []
+    assert _slot_paths(svg, "gc_content")
+
+
+def _ring_radii(svg_path: Path, slot_id: str) -> tuple[float, float]:
+    """The smallest and largest distance from the centre of the points of one slot's series paths."""
+
+    radii = [
+        math.hypot(float(x), float(y))
+        for path in _slot_paths(svg_path.read_text(encoding="utf-8"), slot_id)
+        for x, y in re.findall(r"[ML](-?[\d.]+) (-?[\d.]+)", path.get("d", ""))
+    ]
+    return min(radii), max(radii)
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize(("skew_width", "radii"), [("4", (235.509, 308.404)), ("2", (236.510, 309.405))])
+def test_a_flat_skew_keeps_the_place_of_the_rings_beside_it(
+    skew_width: str, radii: tuple[float, float], tmp_path: Path
+) -> None:
+    """The tick labels next to a flat skew keep their margin from its baseline, the ring's place, so the GC content
+    ring inside it stays where it is (PD-OI-2266): its radii as before the skew stopped painting."""
+
+    result = run_gbdraw(
+        [
+            "circular", "--gbk", str(MITO), "-n", "GG", "--circular_track_order", "features,ticks,gc_skew,gc_content",
+            "--gc_skew_width", skew_width, "-o", "figure", "-f", "svg",
+        ],
+        cwd=tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+    assert _slot_paths((tmp_path / "figure.svg").read_text(encoding="utf-8"), "gc_skew") == []
+    assert _ring_radii(tmp_path / "figure.svg", "gc_content") == pytest.approx(radii, abs=1e-3)
 
 
 # (8) Validation, by the leaf's path.

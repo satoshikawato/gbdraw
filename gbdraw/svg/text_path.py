@@ -21,6 +21,9 @@ def generate_name_path(
 ) -> Text:
     """
     Creates a Text element consisting of multiple spans (e.g., italic parts).
+
+    A run of spaces between two runs is drawn (OV-4625): it is the space between the words of
+    ``<i>Hydra</i> <i>magnipapillata</i>``; a renderer drops spaces only at the ends of the whole text.
     """
     t = Text(
         "",
@@ -33,7 +36,7 @@ def generate_name_path(
     )
     for part in name_parts:
         part_text = part.get("text")
-        if part_text is None or not part_text.strip():
+        if not part_text:
             continue
         if part.get("italic"):
             t.add(TSpan(part_text, font_style="italic"))
