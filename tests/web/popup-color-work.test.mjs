@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRulePreparation, runWhenPrepared } from '../../gbdraw/web/js/app/rule-matching.js';
 import { createFeatureColorActions } from '../../gbdraw/web/js/app/feature-editor/color-actions.js';
+import { displayedLegendRowColors } from '../../gbdraw/web/js/app/candidate-render.js';
 import { createHistoryManager } from '../../gbdraw/web/js/services/history.js';
 import { createDialogChoice } from '../../gbdraw/web/js/app/history-inputs.js';
 import { createResultsManager } from '../../gbdraw/web/js/app/results.js';
@@ -15,6 +16,8 @@ import { createLegendManager } from '../../gbdraw/web/js/app/legend.js';
 import { withDrawings } from './helpers/drawing-state.mjs';
 import { catalogRulesOver, groupColorRulesOver, ownCommittedRequest, synthesisOver } from './helpers/python-evaluator.mjs';
 import { TYPE_COLOR_VALUE } from '../../gbdraw/web/js/contracts/schema.generated.js';
+// The color actions with the Legend panel's reader of the shown Legend row colors (app-setup.js), uncached here.
+const colorActionsOn = (ports) => createFeatureColorActions({ readLegendRowColors: (drawing) => displayedLegendRowColors(ports.state, drawing, []), ...ports });
 
 const ref = (value) => ({ value });
 
@@ -94,7 +97,7 @@ const setup = ({
   const dialogChoice = createDialogChoice({ mutationPending: history.mutationPending, runUndoable: history.runUndoable, ref });
   // app-setup.js: the palette owner's ports (D-15).
   const palette = createResultsManager({ state, closeAfterDialogChoice: dialogChoice.closeAfterChoice });
-  const actions = createFeatureColorActions({ readDrawnTracks: () => [], findLegendRowNamed: () => null,
+  const actions = colorActionsOn({ findLegendRowNamed: () => null,
     state, nextTick: async () => {}, onLegendGeometryChanged: () => {}, extractLegendEntries: () => {},
     getFeatureElements: () => [], getFeatureFillElements: () => [],
     closeAfterDialogChoice: dialogChoice.closeAfterChoice,

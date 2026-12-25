@@ -4,9 +4,9 @@
 /** @import { PythonLegendKey, RenderedFeatureId, RowStroke, StrokeFieldsSet } from '../../services/legend-svg.js' */
 /** @import { LegendRowName } from '../../services/legend-row-names.js' */
 /** @import { ColorRuleLegendGroup, FeatureTypeColors, RuleLegendIntent, SpecificColorRule, SpecificRuleBuild } from '../../services/specific-color-rules.js' */
-/** @import { DrawnTrack } from '../../services/track-legend-rows.js' */
+/** @import { ReadLegendRowColorsPort } from '../candidate-render.js' */
 /** @typedef {import('../rule-matching.js').GroupColorEdit['scope']} RuleSynthesisScope */
-import { displayedLegendRowColors, editLegendRow, LIVE_EDIT_DOMAINS, namedLegendCaption } from '../candidate-render.js';
+import { editLegendRow, LIVE_EDIT_DOMAINS, namedLegendCaption } from '../candidate-render.js';
 import { draftLegendRows } from '../../services/legend-draft-rows.js';
 import { reportRuleRunFailure } from '../rule-matching.js';
 import { isHashSpecificRule, ruleMatcher, ruleMatchesFeature } from '../../services/rule-matchers.js';
@@ -207,7 +207,8 @@ import { normalizeCaughtError, retryCanSucceed } from '../../utils/error-normali
  *   History's checkpoint step (services/history.js): a step of its own, after the open step of a control settles.
  * @property {ReadUserDefaultColorPort} readUserDefaultColor
  * @property {SetDefaultColorPort} setDefaultColor
- * @property {ReadDrawnTracksPort} readDrawnTracks
+ * @property {ReadLegendRowColorsPort} readLegendRowColors The colors a drawing's Legend rows show: the Legend
+ *   panel's cached reader (OV-282, OV-3738).
  * @property {LegendRowIsNamedPort} [legendRowIsNamed]
  * @property {LegendRowNamePort} [legendRowName]
  * @property {FindLegendRowNamedPort} findLegendRowNamed
@@ -257,11 +258,6 @@ import { normalizeCaughtError, retryCanSucceed } from '../../utils/error-normali
  */
 /**
  * @typedef {{ keepBothName: string, targetNameAfter: string | null, restores: boolean, joinsTarget: boolean }} KeepBothNames
- */
-/**
- * The tracks of the request that drew the displayed Result (`drawnTracks`), which give a track's
- * Legend row its color (OV-484).
- * @typedef {() => readonly DrawnTrack[]} ReadDrawnTracksPort
  */
 
 // Why the Legend Name Conflict dialog asks; a rule's name in the row's own color: its type (OV-649).
@@ -435,7 +431,7 @@ export const createFeatureColorActions = ({
   // R13, D-15: the palette owner's user default colors.
   readUserDefaultColor,
   setDefaultColor,
-  readDrawnTracks,
+  readLegendRowColors,
   legendRowIsNamed = (caption, typed) => caption === typed,
   legendRowName = (caption) => /** @type {LegendRowName} */ (String(caption ?? '')),
   legendEntryName = (entry) => legendRowName(entry.caption),
@@ -699,7 +695,7 @@ export const createFeatureColorActions = ({
   // palette colors; never the color the row recorded at the last Generate.
   // Without a row, nothing is derived (review L4).
   /** @param {DrawingState} drawing @param {LegendRow | null} entry */
-  const listedRowColor = (drawing, entry) => (entry ? displayedLegendRowColors(state, drawing, readDrawnTracks()).listed(entry) : undefined);
+  const listedRowColor = (drawing, entry) => (entry ? readLegendRowColors(drawing).listed(entry) : undefined);
   /**
    * @param {DrawingState} drawing @param {ColorFeature} feat @param {string} caption
    * @returns {string | null}
@@ -1188,7 +1184,7 @@ export const createFeatureColorActions = ({
       key: legendEntryKey(targetRow),
       caption: group ? group.name : legendEntryName(targetRow),
       color: group ? group.color : String((deletedTarget
-        ? displayedLegendRowColors(state, drawing, readDrawnTracks()).deleted(deletedTarget) : listedRowColor(drawing, listedTarget)) || ''),
+        ? readLegendRowColors(drawing).deleted(deletedTarget) : listedRowColor(drawing, listedTarget)) || ''),
       types: otherLegendRowType(legendEntryKey(targetRow)) === null ? featureTypes(getFeaturesForLegendCaption(legendEntryKey(targetRow))) : new Set(),
       ruleOnly: false
     } : targetGroup && { key: null, caption: targetGroup.name, color: targetGroup.color, types: new Set(targetGroup.types), ruleOnly: true };

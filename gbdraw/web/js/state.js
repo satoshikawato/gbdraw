@@ -428,6 +428,20 @@ const undoneTrackHides = typedRef(/** @type {Map<string, ReadonlySet<UndoneTrack
 
 // SVG Feature Click state
 const svgContainer = typedRef(/** @type {HTMLElement | null} */ (null));
+/**
+ * The writer of a preview surface ref (OV-3738): index.html binds `bindPreviewSurface` as the
+ * surface's function ref. A new Result remounts the surface (its key); Vue then gives the old
+ * element null and the new element in one patch, and the ref keeps the old element until the new
+ * one is written, so no reader sees no surface while a Result is shown (a reader that did derived
+ * the Legend row colors from an empty Legend, then again). Null is written as Vue gives it when no
+ * Result is shown, the surface's v-if: the preview runtime then clears its bound Result.
+ * @param {{ readonly value: unknown }} shown The shown Result's text; empty when none is shown.
+ * @param {{ value: HTMLElement | null }} surface The ref the readers read.
+ * @returns {(element: HTMLElement | null) => void}
+ */
+export const previewSurfaceWriter = (shown, surface) => (element) => {
+  if (element || !shown.value) surface.value = element;
+};
 /** @import { FeaturePopup } from './services/feature-popup.js' */
 // The open feature popup (the SVG owner writes it; its fields are edited while it is open).
 const clickedFeature = typedRef(/** @type {FeaturePopup | null} */ (null));
