@@ -5225,6 +5225,7 @@ for (const worker of ['warm', 'booting']) {
       disposeDiagramGenerationWorker();
       workerInitHeld = new Promise((resolve) => { releaseInit = () => resolve(undefined); });
     }
+    const terminatedAtStart = AuditSimplePathWorker.terminated;
     let releaseMatches = () => {};
     workerHelperResponses.push(new Promise((resolve) => {
       releaseMatches = () => resolve({ ok: true, result: { records: [] } });
@@ -5246,6 +5247,7 @@ for (const worker of ['warm', 'booting']) {
       await turn();
       releaseMatches();
       assert.equal(await renamed, 'landed', 'the edit\'s Worker request was neither rejected nor its Worker terminated');
+      assert.equal(AuditSimplePathWorker.terminated - terminatedAtStart, 0, 'the Cancel in Generate\'s entry did not terminate the Worker');
       assert.equal(intent.rowName, 'Ribosomal RNA');
       assert.equal(state.processing.value, false, 'Cancel ends Generate\'s wait for its input reads at once');
       assert.equal(state.processingStatus.value, 'Canceled.');
