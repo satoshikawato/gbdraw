@@ -4642,6 +4642,7 @@ def _attach_linear_facts(
         record_axes=RecordAxisInput.of_records(
             record_inputs.records, plan.frame.record_keys,
             bind_record_transforms(record_inputs.records, record_inputs.record_transforms),
+            [layers.drawn_middles for layers in plan.tracks.record_feature_layers],
         ),
         units=plan.frame.units,
         layout=plan.tracks.linear_track_layout,

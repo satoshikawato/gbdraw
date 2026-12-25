@@ -214,11 +214,11 @@ Session 51 also adds two keys to each record of a drawing's `runMetadata.trackSl
 row each with `xStartPx`, `xEndPx`, `yPx`, `bandTopPx`, `bandBottomPx`, `displayStart`, `displayEnd`) and which
 source base each drawn base shows (`source`: `anchorBase`, `recordBase`, `step`, `sourceLength`, `drawnLength`, and
 `isCircular`, whether a selected span may cross the record's origin: the record is circular and has no region
-applied, the annotation resolver's rule). A Circular `axis` may also hold `originJoins`, the sorted stable feature
-IDs of the features the record's drawing draws as one block over its origin, written only when there is one (OV-3865).
-Python writes them (`gbdraw/render/track_slot_metadata.py`); the Web app's Select region and its range selection
-read them (`services/region-axis.js`). A saved Result without `originJoins` orders a range selection by the written
-parts until the next Generate. The Session shape keeps each geometry record opaque (`Record<string, unknown>`), so
+applied, the annotation resolver's rule). The `axis` of either mode may also hold `drawnMiddles`, a map from the
+stable feature ID of each drawn feature with more than one location part to the display position of the middle of its
+drawn extent (a whole or half base), written only when there is one (OV-3865, OV-4229, OV-4230). Python writes them
+(`gbdraw/render/track_slot_metadata.py`); the Web app's Select region and its range selection read them
+(`services/region-axis.js`). The Session shape keeps each geometry record opaque (`Record<string, unknown>`), so
 the version does not change. A saved Result without them loads as before, and Select region stays off until the next
 Generate; no reader adds them. Fixture: `tests/fixtures/sessions/HmmtDNA-region-axis.v51-web.*`.
 
