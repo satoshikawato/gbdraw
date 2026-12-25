@@ -313,11 +313,7 @@ class RecordInput:
             ("source_record_ids", source_record_ids),
         ):
             object.__setattr__(self, name, value)
-        if conflict:
-            raise ValidationError(
-                f"{self.refusal_name()}: give a region or windows, not both.", diagnostic={"code": "INPUT_INVALID"}
-            )
-        self._validate(region)
+        self._validate(region, conflict=conflict)
 
     @property
     def region(self) -> RegionSpec | None:
@@ -340,13 +336,17 @@ class RecordInput:
             record_index=self.selector.record_index,
         )
 
-    def _validate(self, region: RegionSpec | None) -> None:
+    def _validate(self, region: RegionSpec | None, *, conflict: bool) -> None:
+        """Refuse a field of the wrong type first, then a region given with windows (``conflict``), whose refusal
+        names the record by its fields (``refusal_name``, OV-4630)."""
+
         if not isinstance(
             self.source,
             (GenBankInputSource, GffFastaInputSource, FastaInputSource, InMemoryRecordSource),
         ):
             raise ValidationError(
-                "Record source must be GenBank, GFF3/FASTA, FASTA, or an in-memory SeqRecord."
+                "Record source must be GenBank, GFF3/FASTA, FASTA, or an in-memory SeqRecord.",
+                diagnostic={"code": "INPUT_INVALID"},
             )
         if not isinstance(self.cardinality, RecordCardinality):
             raise ValidationError(
@@ -362,7 +362,7 @@ class RecordInput:
             object.__setattr__(self, "record_key", self.record_key.strip())
         if self.selector is not None:
             if not isinstance(self.selector, RecordSelector):
-                raise ValidationError("Record selector has an unsupported type.")
+                raise ValidationError("Record selector has an unsupported type.", diagnostic={"code": "INPUT_INVALID"})
             if (self.selector.record_id is None) == (self.selector.record_index is None):
                 raise ValidationError("Record selector must identify one record ID or index.")
             if self.selector.record_index is not None and self.selector.record_index < 0:
@@ -373,6 +373,10 @@ class RecordInput:
                     "RecordCardinality.EXACTLY_ONE."
                 )
         self._validate_source_record_ids()
+        if conflict:
+            raise ValidationError(
+                f"{self.refusal_name()}: give a region or windows, not both.", diagnostic={"code": "INPUT_INVALID"}
+            )
         if region is not None:
             if not isinstance(region, RegionSpec):
                 raise ValidationError("Record region has an unsupported type.")

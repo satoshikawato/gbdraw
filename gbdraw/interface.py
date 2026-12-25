@@ -31,10 +31,9 @@ from gbdraw.analysis.protein_colinearity import (
 from gbdraw.annotations import AnnotationOptions, ResolutionWarning
 from gbdraw.api.io import load_gbks as _load_gbks, load_gff_fasta as _load_gff_fasta
 from gbdraw.api.input_summary import log_input_warnings as _log_input_warnings
-from gbdraw.api.record_planning import cli_input_record_key
+from gbdraw.api.record_planning import cli_input_record_key, read_source_records as _read_source_records
 from gbdraw.io.comparison_sequences import comparison_genome, read_comparison_sequence_file
 from gbdraw.io.genome import load_fasta as _load_fasta
-from gbdraw.io.record_sequences import detached_records
 from gbdraw.analysis.depth import DepthAggregation, DepthFileFormat
 from gbdraw.analysis.protein_hsp_bands import LosatpMatchExtent
 from gbdraw.analysis.depth_tracks import depth_track_number
@@ -74,6 +73,9 @@ from gbdraw.api.request_render import (
 )
 from gbdraw.api.requests import (
     CircularDiagramRequest as _CircularDiagramRequest,
+    FastaInputSource as _FastaInputSource,
+    GenBankInputSource as _GenBankInputSource,
+    GffFastaInputSource as _GffFastaInputSource,
     InMemoryRecordSource as _InMemoryRecordSource,
     LinearDiagramRequest as _LinearDiagramRequest,
     RecordDisplayOptions,
@@ -843,7 +845,9 @@ def read_genbank(
 ) -> list[SeqRecord]:
     """Read all records from one or more GenBank files."""
 
-    return _load_gbks(_paths(paths, field_name="paths"))
+    return _read_source_records([
+        (_GenBankInputSource(path), _load_gbks([path])) for path in _paths(paths, field_name="paths")
+    ])
 
 
 def read_fasta(
@@ -855,7 +859,9 @@ def read_fasta(
     sequences are not nucleotide is refused with the record's name.
     """
 
-    return detached_records(_load_fasta(_paths(paths, field_name="paths")))
+    return _read_source_records([
+        (_FastaInputSource(path), _load_fasta([path])) for path in _paths(paths, field_name="paths")
+    ])
 
 
 def read_gff(
@@ -870,11 +876,10 @@ def read_gff(
     normalized_fasta = _paths(fasta_paths, field_name="fasta_paths")
     if len(normalized_gff) != len(normalized_fasta):
         raise ValidationError("GFF3 and FASTA inputs must contain the same number of paths.")
-    return _load_gff_fasta(
-        normalized_gff,
-        normalized_fasta,
-        selected_features_set=features,
-    )
+    return _read_source_records([
+        (_GffFastaInputSource(gff, fasta), _load_gff_fasta([gff], [fasta], selected_features_set=features))
+        for gff, fasta in zip(normalized_gff, normalized_fasta, strict=True)
+    ])
 
 
 def _source(value: TableSource | None, *, name: str) -> tuple[DataFrame | None, str | None]:

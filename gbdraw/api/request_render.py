@@ -1600,7 +1600,7 @@ def _normalize_request_records(
             gff_keep_all_features=inputs.gff_keep_all_features,
             loaders=_render_source_loaders(),
             parsed_sources=inputs.parsed_sources,
-            circle_diagram=circle_diagram,
+            fit="circular" if circle_diagram else "linear",
             file_names=request.file_names,
         )
 
@@ -1772,11 +1772,10 @@ def _coerce_resolved_collection(
         # transient context (display options, label and subtitle) without
         # changing records, source membership, keys or places: the resolver
         # placed each record (a File card's records by ``numbered_places``).
-        rebound = tuple(
-            replace(
-                item,
-                display=request.records[item.input_index].display,
-                presentation=_relabelled(
+        rebinds = [
+            (
+                request.records[item.input_index].display,
+                _relabelled(
                     item.presentation,
                     effective_record_presentation(
                         request.records[item.input_index].presentation, request.record_options, item.place
@@ -1784,10 +1783,18 @@ def _coerce_resolved_collection(
                 ),
             )
             for item in value.provenance
-        )
-        if rebound == value.provenance:
+        ]
+        # Only the two rebound fields can differ: compared alone, a drawn record's file's N record IDs are not
+        # compared again for each record drawn (OV-4327 review r3).
+        if all(
+            item.display == display and item.presentation == presentation
+            for item, (display, presentation) in zip(value.provenance, rebinds, strict=True)
+        ):
             return value
-        return ResolvedRecordCollection(value.records, rebound)
+        return ResolvedRecordCollection(value.records, tuple(
+            replace(item, display=display, presentation=presentation)
+            for item, (display, presentation) in zip(value.provenance, rebinds, strict=True)
+        ))
     records = tuple(value)
     if len(records) != len(request.records):
         raise ValidationError(
