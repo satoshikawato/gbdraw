@@ -40,7 +40,7 @@
 //   language (OV-2796, OV-3674); so do an open feature popup's Details rows and its record rotation section (OV-3676);
 // - in all 17 languages, in Circular and Linear (with a feature selected, a color rule, and then a File card's names
 //   block): no shown text from the shown language's catalog is cut (a field's hint, judged by app/field-hint.js
-//   textFit, OV-3901; a select's shown option; a text ended with an ellipsis; a text leaving its box or its button,
+//   textFit, OV-3901; a select's shown option, at its sides or at its bottom, OV-4619; a text ended with an ellipsis; a text leaving its box or its button,
 //   OV-4013, OV-4014), and a cut user text shows whole on pointer and focus through app/field-hint.js (OV-4016);
 //   the same with a Depth series shown in Circular and in Linear (OV-4284);
 // - storage that throws, or a catalog that fails to load, leaves English.
@@ -659,7 +659,11 @@ test('a Linear definition line Style row holds its hints and Color state in ever
 // user text, which gives it its length (a file name, a record ID). Kinds: `hint` (a field's hint) and `option` (a select's
 // shown option), judged by textFit of app/field-hint.js, imported from the page (the module instance the app runs);
 // `ellipsis` (a text that a clipping box ends with an ellipsis); `covered` (a field sized by its hint that leaves its row
-// or meets another cell of it); `spill` (a text leaving its box: the content box of its
+// or meets another cell of it); `low` (a select whose content box is lower than its shown option's line: Chromium sets a
+// select's line height to `normal`, draws its option from the top of the content box when the line does not fit, and
+// cuts the option at the content box's bottom, so a descender or a mark below the line is lost; OV-4619. The line is
+// the height of a copy of the select with its shown option, its classes and its font, and no height, vertical padding
+// or vertical border); `spill` (a text leaving its box: the content box of its
 // nearest block, and of its button, where a text that a box ends with an ellipsis counts by that box, OV-4013). A box's
 // content box is its unrounded border box (`getBoundingClientRect`) less its borders and padding: `clientWidth` is
 // rounded to whole pixels while a text's edges are not.
@@ -713,10 +717,32 @@ const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
     const fit = holder ? textFit(holder) : null;
     return fit?.cut === true && fit.text === text;
   };
+  const contentHeight = (element) => {
+    const style = getComputedStyle(element);
+    return element.getBoundingClientRect().height - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth)
+      - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+  };
+  // The line of each shown select's option, measured on copies laid out at once.
+  const selects = [...document.querySelectorAll('select')].filter((select) => !select.closest('svg') && shown(select));
+  const lines = selects.map((select) => {
+    const copy = document.createElement('select');
+    copy.className = select.className;
+    const option = document.createElement('option');
+    option.textContent = select.selectedOptions[0]?.textContent ?? '';
+    copy.append(option);
+    Object.assign(copy.style, {
+      position: 'absolute', visibility: 'hidden', font: getComputedStyle(select).font, height: 'auto', minHeight: '0',
+      maxHeight: 'none', paddingTop: '0', paddingBottom: '0', borderTopWidth: '0', borderBottomWidth: '0'
+    });
+    select.after(copy);
+    return copy;
+  });
+  const lineHeights = new Map(selects.map((select, index) => [select, lines[index].getBoundingClientRect().height]));
+  lines.forEach((copy) => copy.remove());
   const cut = [];
   const judge = (kind, element, text, over) => {
     const from = source(text);
-    if (from === 'user' && kind !== 'spill' && shownWhole(element, text)) return;
+    if (from === 'user' && kind !== 'spill' && kind !== 'low' && shownWhole(element, text)) return;
     cut.push(`${kind} ${from} "${text}" over ${over.toFixed(1)} px :: ${describe(element)}`);
   };
   for (const element of document.querySelectorAll('body *')) {
@@ -724,6 +750,9 @@ const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
     if (element.matches('input, select')) {
       const fit = textFit(element);
       if (fit?.cut) judge(element.matches('input') ? 'hint' : 'option', element, normal(fit.text), fit.width - fit.room);
+      const line = lineHeights.get(element);
+      const text = element instanceof HTMLSelectElement ? normal(element.selectedOptions[0]?.textContent) : '';
+      if (line !== undefined && text && line - contentHeight(element) > 1 / 64) judge('low', element, text, line - contentHeight(element));
     } else if (clipsWithEllipsis(element)) {
       const text = normal(element.textContent);
       const range = document.createRange();
@@ -781,8 +810,8 @@ const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
   return [...new Set(cut)];
 });
 
-// In every UI language, no shown text from the catalog is cut (a field's hint, a select's shown option, a text ended with
-// an ellipsis, a text leaving its box or its button, a field sized by its hint that its neighbour covers), and a cut user
+// In every UI language, no shown text from the catalog is cut (a field's hint, a select's shown option at its sides or
+// at its bottom, a text ended with an ellipsis, a text leaving its box or its button, a field sized by its hint that its neighbour covers), and a cut user
 // text (the fr Add key select's "gene", a Session title) shows whole on pointer and keyboard focus through
 // app/field-hint.js (`cutTexts`), in
 // Circular (a new drawing) and in Linear (a Gallery Session, its Preview feature search toolbar shown, with one feature

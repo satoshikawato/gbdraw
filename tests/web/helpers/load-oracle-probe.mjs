@@ -6,8 +6,8 @@
 //   node tests/web/helpers/load-oracle-probe.mjs [--tree <root>] [--validator strict|migrated] <input> [<out.json>]
 //
 // `--tree` is a checkout (default: this repository) whose `gbdraw/`,
-// `tests/web/helpers/` and `tests/web/fake-svg-dom.mjs` are loaded, so one
-// probe measures any commit. `<input>` is a Session file (.json or .json.gz)
+// `tests/web/helpers/` and SVG DOM for Node (`tools/svg-dom.mjs`; a tree older
+// than it has `tests/web/fake-svg-dom.mjs`) are loaded, so one probe measures any commit. `<input>` is a Session file (.json or .json.gz)
 // or `git:<blob>[:<name>]`, read with `git cat-file` in the current
 // directory's repository; Load reads its bytes as the browser does (gzip
 // included). One process per input: Load state is module-global.
@@ -76,8 +76,10 @@ globalThis.window = {
   DOMPurify: { sanitize: (value) => value }
 };
 globalThis.document = { createElement: () => ({ click: () => {} }) };
-const { installFakeSvgDom } = await import(treeUrl('tests/web/fake-svg-dom.mjs'));
-installFakeSvgDom();
+const svgDom = existsSync(`${TREE}/tools/svg-dom.mjs`)
+  ? (await import(treeUrl('tools/svg-dom.mjs'))).installSvgDom
+  : (await import(treeUrl('tests/web/fake-svg-dom.mjs'))).installFakeSvgDom;
+svgDom();
 globalThis.File = File;
 globalThis.alert = () => {};
 const { installSessionImportWorker } = await import(treeUrl('tests/web/helpers/session-import-node.mjs'));

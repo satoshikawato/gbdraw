@@ -759,12 +759,11 @@
         "gbdraw/render/interactive_svg.py:_normalize_string_array"
       ],
       "jsOwner": [
-        "gbdraw/web/js/services/feature-utils.js:normalizeStringArray",
-        "gbdraw/web/js/services/config.js:normalizeStringArray"
+        "gbdraw/web/js/services/feature-utils.js:normalizeStringArray"
       ],
       "vector": null,
-      "reason": "Partly the same: feature-utils.js matches Python; config.js trims and drops blanks (a name clash).",
-      "retireWhen": "one side is renamed: the two functions do different work",
+      "reason": "The same conversion: feature-utils.js matches Python (Load's trimming reader of stored Legend texts is readStoredLegendTexts).",
+      "retireWhen": "one side is removed",
       "source": "twin.unregistered.v1 on origin/dev 927b658b"
     },
     {
@@ -1676,6 +1675,26 @@
       "whyNotGenerate": "The rule is a matching over each side's own form of the state (the Web's drawing, the Session JSON the command line reads), not a value; the default label it uses is already one registered twin (comparison_ring_default_label_cases.json), and there is no further Python value to generate from.",
       "retireBy": "2027-03-31",
       "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. Released Sessions (0.12.x, 0.13.0) can only be replayed with their rings through this matching."
+    },
+    {
+      "id": "vector:tests/fixtures/linear-record-split-vectors.json",
+      "concern": "Which record inputs the Linear cards of a Session 27-30 that the Web saved from its GUI state (0.12.x, 0.13.0) give: a card with no record file is left out; a card whose file holds two or more records and no chosen record gives one input per record, in the card's row, with the card's File-level values (file definition and subtitle, depth, genetic code); the card's saved reverse goes to every record of it and its saved crop and windows to its first record; a card with a chosen record gives that record (OV-4663, OV-4710)",
+      "pythonOwner": [
+        "gbdraw/session_io.py:_linear_record_inputs"
+      ],
+      "jsOwner": [
+        "gbdraw/web/js/services/drawing/linear-record-split.js:splitLinearCardRecords",
+        "gbdraw/web/js/services/drawing/inputs.js:collapseEmptyLinearSeqList"
+      ],
+      "vector": "tests/fixtures/linear-record-split-vectors.json",
+      "reason": "The command line replays a Session 27-30 that the Web saved from its GUI state: it holds no request, only the drawing's Linear cards and files. Web Load leaves out the empty cards with collapseEmptyLinearSeqList, and Generate splits a card whose file holds several records and no chosen record into one card per record with splitLinearCardRecords; the replay must give the same record inputs to draw the figure the Web draws (OV-4663: the replay drew only the first record of such a file; OV-4710: the Web dropped the card's saved reverse and crop at the split). The vector runs through both owners.",
+      "retireWhen": "the command line replays a Session 27-30 through a request converted once from its GUI state, or no supported Session is replayed from its GUI state",
+      "source": "LOSAT v0.2.0 pin (branch feat/losat-v020-pin): the OV-4663 fix replays multi-record Linear cards, and the OV-4710 fix keeps a card's saved reverse and crop at the Web's split; an authority-only row that goes in before its twin, with pending until that branch lands",
+      "whyNotAskPython": "The Web's split edits the page's list of cards (new card keys and the record rows) in the edit the user sees, after an upload's record discovery and at Generate, and a Load that needs no Python leaves the Worker unconstructed; Python has no form of the page's card list, and the command line cannot run the Web's code.",
+      "whyNotGenerate": "The rule is a mapping over each side's own form of the cards (the Web's drawing state, the Session JSON the command line reads), not a value or a schema; there is no Python value to generate from.",
+      "retireBy": "2027-03-31",
+      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. Released Sessions (0.12.x, 0.13.0) with a multi-record Linear file can only be replayed with all their records, and with the card's reverse and crop, through this mapping.",
+      "pending": true
     },
     {
       "id": "vector:tests/fixtures/table-line-vectors.json",

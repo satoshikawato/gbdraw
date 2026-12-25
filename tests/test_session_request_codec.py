@@ -52,6 +52,7 @@ from gbdraw.api.options import (
     LosatRuntimeOptions,
     LosatSearchOptions,
 )
+from gbdraw.diagrams.circular.presets import circular_track_slots_with_drawn_sides
 from gbdraw.api.config import load_default_config
 from gbdraw.api.request_render import render_request
 from gbdraw.api.requests import (
@@ -83,6 +84,7 @@ from gbdraw.features.query import FeatureQuery
 from gbdraw.features.placement import FeaturePlacementOverride, FeaturePlacementTarget
 from gbdraw.features.shapes import resolve_feature_rendering
 from gbdraw.features.source import capture_source_features
+from gbdraw.tracks.circular import circular_track_slots_as_written
 from gbdraw.session_legacy_values import (
     CIRCULAR_LABEL_PROTECTION_PATH,
     LEGACY_CIRCULAR_LABEL_PROTECTION,
@@ -1803,6 +1805,199 @@ def test_current_circular_writer_uses_only_canonical_layout_fields() -> None:
     assert {"spacing", "strict", "compress", "reserve"}.isdisjoint(slot)
 
 
+@pytest.mark.parametrize(
+    ("side", "params", "expected_side", "expected_params"),
+    [
+        (None, {"lane_direction": "split"}, "overlay", {"lane_direction": "split"}),
+        (None, {"lane_direction": "Inside"}, "inside", {"lane_direction": "inside"}),
+        (None, {"lanes": "outside"}, "outside", {"lane_direction": "outside"}),
+        ("overlay", {}, "overlay", {"lane_direction": "split"}),
+        ("outside", {"lane_direction": "outside"}, "outside", {"lane_direction": "outside"}),
+        # Neither stated: the lane the track type draws it with (Tuck-in: inside).
+        (None, {}, "inside", {"lane_direction": "inside"}),
+    ],
+)
+def test_circular_features_slot_states_side_and_lane_together(
+    side: str | None,
+    params: dict[str, str],
+    expected_side: str | None,
+    expected_params: dict[str, str],
+) -> None:
+    # A features row that states its lane or its side is written with both, as the Web writes it, so the
+    # request of a command and the Web's request of the same drawing are one request.
+    record = SeqRecord(Seq("ATGC"), id="record", annotations={"molecule_type": "DNA"})
+    encoded = encode_canonical_request(
+        CircularDiagramRequest(
+            records=(RecordInput(source=InMemoryRecordSource(record)),),
+            options=CircularDiagramOptions(
+                tracks=CircularTrackOptions(
+                    circular_track_slots=(
+                        CircularTrackSlot(id="features", renderer="features", side=side, params=params),
+                    ),
+                ),
+            ),
+        )
+    )
+
+    slot = encoded.payload["diagramOptions"]["tracks"]["circularTrackSlots"][0]
+    assert (slot["side"], slot["params"]) == (expected_side, expected_params)
+
+
+@pytest.mark.parametrize(
+    ("track_type", "slot_id", "expected"),
+    [
+        ("middle", "features", ("overlay", "split")),
+        ("spreadout", "features", ("outside", "outside")),
+        ("tuckin", "features", ("inside", "inside")),
+        # Only the track type's own features row takes its lane; another features row is drawn inside.
+        ("middle", "genes", ("inside", "inside")),
+        ("spreadout", "genes", ("inside", "inside")),
+    ],
+)
+def test_circular_features_slot_without_placement_states_the_lane_its_track_type_draws(
+    track_type: str,
+    slot_id: str,
+    expected: tuple[str, str],
+) -> None:
+    # A request with no Axis index draws a features row that states neither side nor lane by its track type; the
+    # writer states that lane, so Web Load, which reads the stack about an Axis index, draws the same row.
+    record = SeqRecord(Seq("ATGC"), id="record", annotations={"molecule_type": "DNA"})
+    encoded = encode_canonical_request(
+        CircularDiagramRequest(
+            records=(RecordInput(source=InMemoryRecordSource(record)),),
+            options=CircularDiagramOptions(
+                config_overrides={"canvas.circular.track_type": track_type},
+                tracks=CircularTrackOptions(
+                    circular_track_slots=(
+                        CircularTrackSlot(id=slot_id, renderer="features"),
+                        CircularTrackSlot(id="ticks", renderer="ticks"),
+                    ),
+                ),
+            ),
+        )
+    )
+
+    features = encoded.payload["diagramOptions"]["tracks"]["circularTrackSlots"][0]
+    assert (features["side"], features["params"]["lane_direction"]) == expected
+
+
+def _encoded_circular_slots(
+    slots: tuple[str | CircularTrackSlot, ...], *, track_type: str = "tuckin", axis_index: int | None = None
+) -> EncodedCanonicalRequest:
+    record = SeqRecord(Seq("ATGC"), id="record", annotations={"molecule_type": "DNA"})
+    return encode_canonical_request(
+        CircularDiagramRequest(
+            records=(RecordInput(source=InMemoryRecordSource(record)),),
+            options=CircularDiagramOptions(
+                config_overrides={"canvas.circular.track_type": track_type},
+                tracks=CircularTrackOptions(circular_track_slots=slots, circular_track_axis_index=axis_index),
+            ),
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("track_type", "slots", "axis_index", "expected"),
+    [
+        ("middle", ("features:features", "ticks:ticks"), None, [("overlay", "split"), ("inside", None)]),
+        ("spreadout", ("genes:features", "ticks:ticks"), None, [("inside", "inside"), ("inside", None)]),
+        (
+            "middle",
+            (CircularTrackSlot(id="features", renderer="features"), "ticks:ticks"),
+            None,
+            [("overlay", "split"), ("inside", None)],
+        ),
+        ("tuckin", ("features:features@lane_direction=split", "ticks:ticks"), 0, [("overlay", "split"), ("inside", None)]),
+    ],
+)
+def test_circular_slots_given_as_text_state_the_placement_they_are_drawn_with(
+    track_type: str,
+    slots: tuple[str | CircularTrackSlot, ...],
+    axis_index: int | None,
+    expected: list[tuple[str, str | None]],
+) -> None:
+    # The typed and beginner APIs take rows as text; the writer reads them as rows first, so they state their side
+    # and lane as rows given as objects do, with and without an Axis index.
+    written = _encoded_circular_slots(slots, track_type=track_type, axis_index=axis_index).payload["diagramOptions"][
+        "tracks"
+    ]["circularTrackSlots"]
+    assert [(slot["side"], slot["params"].get("lane_direction")) for slot in written] == expected
+
+
+def test_circular_slots_given_as_text_replay_to_the_figure_they_draw(tmp_path: Path) -> None:
+    from gbdraw import CircularOptions, CircularTrackOptions as BeginnerTrackOptions, draw_circular, read_genbank
+
+    human = Path(__file__).resolve().parents[1] / "gbdraw" / "web" / "tutorial-data" / "human-mitochondrion" / "HmmtDNA.gbk"
+    given = ("genes:features", "ticks:ticks", "gc_content:gc_content")
+    encoded = _encoded_circular_slots(given, track_type="spreadout")
+    decoded = decode_canonical_request(
+        encoded.payload,
+        resource_paths=_materialize_resources(encoded, tmp_path / "resources"),
+        output_directory=tmp_path / "output",
+    )
+    assert decoded.options.tracks is not None
+    written = tuple(decoded.options.tracks.circular_track_slots)
+
+    def draw(slots: tuple[str | CircularTrackSlot, ...]) -> str:
+        return draw_circular(
+            read_genbank(str(human)),
+            options=CircularOptions(
+                config_overrides={"canvas.circular.track_type": "spreadout"},
+                tracks=BeginnerTrackOptions(slots=slots),
+            ),
+        ).to_svg()
+
+    assert all(isinstance(slot, CircularTrackSlot) and slot.side is not None for slot in written)
+    assert draw(written) == draw(given)
+
+
+@pytest.mark.parametrize(
+    ("axis_index", "renderers", "expected"),
+    [
+        # The Axis index gives every row its side; a split features row lies on the Axis.
+        (
+            0,
+            ("features", "gc_content", "ticks"),
+            [("overlay", "split"), ("inside", None), ("inside", "label_in_tick_out")],
+        ),
+        # A ticks row before the features row takes the layout of its place.
+        (1, ("ticks", "features"), [("outside", "label_out_tick_in"), ("inside", "inside")]),
+        # With no features row a ticks row that names no layout states the default one.
+        (0, ("gc_content", "ticks"), [("inside", None), ("inside", "label_out_tick_in")]),
+    ],
+)
+def test_circular_slots_state_the_placement_of_their_axis_index(
+    axis_index: int,
+    renderers: tuple[str, ...],
+    expected: list[tuple[str, str | None]],
+) -> None:
+    # A request with an Axis index is written with the side of each row and the tick layout it is drawn with, as
+    # the Web writes it, so the Session of a command publishes as the Web's request of the same drawing.
+    record = SeqRecord(Seq("ATGC"), id="record", annotations={"molecule_type": "DNA"})
+    slots = tuple(
+        CircularTrackSlot(
+            id=renderer,
+            renderer=renderer,
+            params={"lane_direction": "split"} if renderer == "features" and axis_index == 0 else {},
+        )
+        for renderer in renderers
+    )
+    encoded = encode_canonical_request(
+        CircularDiagramRequest(
+            records=(RecordInput(source=InMemoryRecordSource(record)),),
+            options=CircularDiagramOptions(
+                tracks=CircularTrackOptions(circular_track_slots=slots, circular_track_axis_index=axis_index),
+            ),
+        )
+    )
+
+    written = encoded.payload["diagramOptions"]["tracks"]["circularTrackSlots"]
+    assert [
+        (slot["side"], slot["params"].get("lane_direction", slot["params"].get("tick_label_layout")))
+        for slot in written
+    ] == expected
+
+
 @pytest.mark.parametrize("mode", ["circular", "linear"])
 def test_spanning_annotation_slot_round_trips_with_to_slot(tmp_path: Path, mode: str) -> None:
     record = SeqRecord(Seq("ATGC"), id="record", annotations={"molecule_type": "DNA"})
@@ -1846,8 +2041,15 @@ def test_spanning_annotation_slot_round_trips_with_to_slot(tmp_path: Path, mode:
     decoded_slots = getattr(decoded.options.tracks, f"{mode}_track_slots")
     normalize = normalize_circular_track_slots if mode == "circular" else normalize_linear_track_slots
 
+    # With no Axis index a Circular request states the side each row is drawn at.
+    written = (
+        tuple(circular_track_slots_as_written(circular_track_slots_with_drawn_sides(slots, "tuckin"), None))
+        if mode == "circular"
+        else slots
+    )
+
     assert payload_slots[2]["params"]["to_slot"] == "gc_content"
-    assert decoded_slots == slots
+    assert decoded_slots == written
     assert normalize(decoded_slots)[2].annotation.to_slot == "gc_content"
     assert encode_canonical_request(decoded).payload == encoded.payload
 

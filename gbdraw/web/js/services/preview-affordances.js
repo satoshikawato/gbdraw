@@ -3,6 +3,7 @@
 // remove (services/svg-serialization.js stripTransientPreviewState), the
 // label source-text record, and the one writer of the Preview's classes there.
 import { FEATURE_LABEL_SELECTOR, LABEL_FEATURE_ID_ATTRIBUTE } from './drawn-groups.js';
+import { xmlSafeText } from '../utils/xml-text.js';
 
 // A match band that the preview made a button (role, tabindex and the
 // translated aria-label; app/feature-editor/svg-actions.js
@@ -42,14 +43,31 @@ export const labelTextOf = (textEl) => {
 };
 
 /**
+ * THE writer of the text a label of a mounted Result shows (a label edit, Undo, the label projection): `text` as
+ * gbdraw draws it, each character XML forbids a space (`xmlSafeText`, as Python's writer draws the same edit), so
+ * the Result a Session or an export writes stays a well-formed SVG (OV-4561). The edit keeps its text.
+ * @param {Element} textEl A label's text element.
+ * @param {string} text
+ * @returns {boolean} whether the label shows another text now
+ */
+export const writeLabelText = (textEl, text) => {
+  const shown = xmlSafeText(text);
+  if (labelTextOf(textEl) === shown) return false;
+  (textEl.querySelector('textPath') || textEl).textContent = shown;
+  return true;
+};
+
+/**
  * A label's source text, by the one rule the label actions, the projection
  * and the admission share: its feature row's recorded source text, else the label's
- * record, else the text it shows.
+ * record, else the text it shows. A row's text is read as the label draws it
+ * (`xmlSafeText`): a row a Session wrote before OV-4561 may hold a character
+ * that Python's Result now draws as a space.
  * @param {string | null | undefined} rowSourceText
  * @param {Element} textEl
  * @returns {string}
  */
-export const labelSourceTextOf = (rowSourceText, textEl) => rowSourceText
+export const labelSourceTextOf = (rowSourceText, textEl) => (rowSourceText == null ? null : xmlSafeText(rowSourceText))
   ?? textEl.getAttribute(LABEL_SOURCE_TEXT_ATTRIBUTE) ?? labelTextOf(textEl);
 
 /**

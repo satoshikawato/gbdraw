@@ -490,7 +490,7 @@ Session 51 also stops saving a color with the rows Python draws in `editorState.
 holds its swatch and `colorOverrides` its user Legend color. Load reads an entry without `color`, and discards the
 stored color of a row of Python's (a dormant row included) that a Session written before this change holds, with no
 Load repair row, since it is a copy of the swatch or of the user color (`normalizeSessionLegendEntries` in
-`services/config.js`); `legend-color-dropped` lists only an editor row whose color Load cannot read. Python reads
+`services/stored-legend-rows.js`); `legend-color-dropped` lists only an editor row whose color Load cannot read. Python reads
 entry colors only in the Session 46 reader, which is unchanged.
 
 ## Unreleased: LOSATN and TLOSATX raw-cache args carry the genome pair's search space

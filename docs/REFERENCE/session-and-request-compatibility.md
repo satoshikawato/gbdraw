@@ -468,9 +468,11 @@ the features they name:
   the next Generate. A feature whose rendered ID carries its source hash was
   drawn with its source coordinates, so its source values serve until then.
 
-A CLI Circular batch or grid Session stores a cropped or reverse-complemented
-record as drawn, so its `--session` replay gives those features the hashes of
-the drawn copy, not of the original source record.
+An older CLI Circular batch or grid Session stored a cropped or
+reverse-complemented record as drawn, so its `--session` replay gives those
+features the hashes of the drawn copy, not of the original source record. A
+Session the CLI writes now stores such a record as the record it was read
+from, with its range or Reverse (see [What a session preserves](#what-a-session-preserves)).
 
 In a Session of any version, the Web app reads a Legend entry color with the
 [Default colors](input-formats-and-tsv-schemas.md#styling-tables) forms. An
@@ -807,10 +809,15 @@ Which records Web draws from a CLI session depends on the request:
   coordinates as `region` and its orientation as `region.reverseComplement` or
   `presentation.reverseComplement`, as Web Save does. Each Linear row takes its crop and orientation from the request, so
   **Generate Diagram** draws the record the CLI drew.
-- A cropped or reversed record of a Circular batch or grid, the records of a
-  file that a Circular batch or grid draws only partly, and every record of an
-  older CLI session keep their own drawn copy. Rotating such a record needs
-  **Generate Diagram** first.
+- A record of a Circular batch, grid or one circle, also one that a records
+  table draws among only some records of its file, reads its file and, in a
+  file of several records, is selected by record ID; a crop is stored as its
+  range and a whole reversed record with Reverse on. When a records table draws
+  one record of a file twice (two ranges), the file's card cannot draw it
+  twice, so each record of that file is stored as a copy of the record it was
+  read as: a crop with its range, a whole reversed record with Reverse on.
+  Every record of an older CLI session keeps its own drawn copy; rotating such
+  a record needs **Generate Diagram** first.
 
 A CLI binding uid such as `cli-seq-1` is only an initial value: each Linear
 file takes the record identity of `renderRequest.records[].recordKey`. A

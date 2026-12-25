@@ -228,13 +228,17 @@ class FeatureDensityLegendSource:
 @dataclass(frozen=True)
 class LegendSources:
     """The feature, GC content, GC skew and feature density sources of one drawing's legend, and the GC content
-    and GC skew series that draw nothing in the figure (``left_out``), whose rows the legend leaves out."""
+    and GC skew series that draw nothing in the figure (``left_out``), whose rows the legend leaves out.
+
+    ``regions_left_out`` are the annotation slots (by slot id) and the records (by index) where the slot draws none
+    of its regions, for it has nothing to draw on there: the legend lists a region only where some slot draws it."""
 
     features: FeatureLegendSource
     gc: GcContentLegendSource
     skew: GcSkewLegendSource
     feature_density: tuple[FeatureDensityLegendSource, ...] = ()
     left_out: frozenset[DinucleotideSeries] = frozenset()
+    regions_left_out: frozenset[tuple[str, int]] = frozenset()
 
     @classmethod
     def of(
@@ -244,6 +248,7 @@ class LegendSources:
         skew_config: GcSkewConfigurator,
         feature_density: Sequence[FeatureDensityLegendSource] = (),
         left_out: Iterable[DinucleotideSeries] = (),
+        regions_left_out: Iterable[tuple[str, int]] = (),
     ) -> LegendSources:
         return cls(
             FeatureLegendSource.of(feature_config),
@@ -251,6 +256,7 @@ class LegendSources:
             GcSkewLegendSource.of(skew_config),
             tuple(feature_density),
             frozenset(left_out),
+            frozenset(regions_left_out),
         )
 
     def series_shown(self, *, show_gc: bool, show_skew: bool) -> tuple[bool, bool]:

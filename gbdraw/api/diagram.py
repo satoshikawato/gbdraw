@@ -206,6 +206,7 @@ from gbdraw.labels.circular_fit import (
 )
 from gbdraw.labels.filtering import (
     DERIVED_LABEL_FILTERING_KEYS,
+    label_filter_maps,
     read_filter_list_file,
     read_label_override_file,
     read_qualifier_priority_file,
@@ -333,7 +334,6 @@ from gbdraw.tracks import (
     normalize_linear_track_slots_with_axis,
     parse_circular_track_slots,
     parse_linear_track_slots,
-    parse_nonnegative_integer,
 )
 from gbdraw.analysis.feature_density import FeatureDensityLayer, FeatureDensityTrack
 from gbdraw.diagrams.feature_density import (
@@ -345,6 +345,10 @@ from gbdraw.diagrams.feature_density import (
 from gbdraw.tracks.circular import _internal_circular_track_slot
 from gbdraw.tracks.linear import absent_linear_track_slot
 from gbdraw.tracks.parsing import (
+    annotation_ends_beside_absent_slots,
+    annotation_params_from_to_slot,
+    depth_slot_ids_without_rows,
+    depth_slot_track_index,
     feature_density_slot_id,
     with_feature_density_slots,
 )
@@ -1044,16 +1048,6 @@ def _default_circular_depth_slots_if_needed(
     )
 
 
-def _depth_slot_track_index(slot: CircularTrackSlot | LinearTrackSlot) -> int:
-    """The logical depth track a depth slot draws (its ``track_index``, 0 when unset)."""
-
-    raw_index = (slot.params or {}).get("track_index", 0)
-    try:
-        return parse_nonnegative_integer(raw_index, field_name=f"Depth slot '{slot.id}' track_index")
-    except (TypeError, ValueError) as exc:
-        raise ValidationError(f"Depth slot '{slot.id}' has invalid track_index={raw_index!r}.") from exc
-
-
 def _stack_without_depth_cells(
     slots: Sequence[_DepthStackSlot], drawn_indices: Collection[int], depth_track_count_value: int
 ) -> list[_DepthStackSlot]:
@@ -1064,28 +1058,29 @@ def _stack_without_depth_cells(
     (``depth_track_count_value``, ``DepthTrackCells.track_count``) is refused."""
 
     _validate_depth_track_indices(slots, depth_track_count_value=max(1, depth_track_count_value))
-    hidden_ids = {
-        str(slot.id)
-        for slot in slots
-        if slot.enabled and str(slot.renderer) == "depth" and _depth_slot_track_index(slot) not in drawn_indices
-    }
+    hidden_ids = depth_slot_ids_without_rows(slots, drawn_indices)
     return [_slot_beside_hidden_slots(slot, hidden_ids) for slot in slots]
 
 
 def _slot_beside_hidden_slots(slot: _DepthStackSlot, hidden_ids: Collection[str]) -> _DepthStackSlot:
     """``slot`` in a stack whose slots ``hidden_ids`` draw nothing for want of data: turned off and marked absent for
     want of data when it is one of them, so a ``to_slot`` may still name it and the span covers its anchor alone
-    (``validate_overlay_annotation_anchors``); turned off when it is an annotation slot anchored on one (it has
-    nothing to draw on). A slot turned off by its input stays as it is, so an annotation slot that names it is still
-    refused."""
+    (``validate_overlay_annotation_anchors``). An annotation slot anchored on one (``annotation_ends_beside_absent_slots``)
+    is turned off when it has nothing to draw on, and keeps to its ``to_slot`` when that one has rows: its two ends
+    swap, so it is the span anchored on that slot to the hidden one. A slot turned off by its input stays as it is, so
+    an annotation slot that names it is still refused."""
 
     if str(slot.id) in hidden_ids:
         return _absent_for_want_of_data(slot)
     if not hidden_ids or not slot.enabled or str(slot.renderer) != "annotations":
         return slot
-    if annotation_track_params_from_mapping(slot.params).anchor_slot in hidden_ids:
-        return replace(slot, enabled=False)
-    return slot
+    annotation = annotation_track_params_from_mapping(slot.params)
+    ends = annotation_ends_beside_absent_slots(annotation, hidden_ids)
+    if ends == "drawn":
+        return slot
+    if ends == "to_slot_alone":
+        return replace(slot, params=annotation_params_from_to_slot(slot.params, annotation))
+    return replace(slot, enabled=False)
 
 
 @overload
@@ -1110,7 +1105,11 @@ def _validate_depth_track_indices(
     for slot in slots:
         if not slot.enabled or str(slot.renderer) != "depth":
             continue
-        track_index = _depth_slot_track_index(slot)
+        try:
+            track_index = depth_slot_track_index(str(slot.id), slot.params or {})
+        except ValueError as exc:
+            raw_index = (slot.params or {}).get("track_index", 0)
+            raise ValidationError(f"Depth slot '{slot.id}' has invalid track_index={raw_index!r}.") from exc
         if track_index < 0 or track_index >= depth_track_count_value:
             raise ValidationError(
                 f"Depth slot '{slot.id}' track_index={track_index} is outside the available "
@@ -4659,6 +4658,20 @@ def _linear_builder_options(
     if isinstance(options, LinearDiagramOptions):
         return resolve_linear_diagram_options(options)
     raise ValidationError("options must be LinearDiagramOptions.")
+
+
+def label_priority_map(options: CircularDiagramOptions | LinearDiagramOptions) -> Mapping[str, Sequence[str]]:
+    """The qualifier priority, by feature type, that a diagram of ``options`` names its labels from: the
+    ``priority_map`` of ``labels.filtering`` (:func:`label_filter_maps`) of the config its builder resolves
+    (:func:`_resolve_diagram_options_config` over the mode's builder options). A type it does not name takes
+    ``DEFAULT_LABEL_PRIORITY`` (:func:`priority_label`)."""
+
+    builder = (
+        _linear_builder_options(options) if isinstance(options, LinearDiagramOptions)
+        else _circular_builder_options(options)
+    )
+    filtering = label_filter_maps(_resolve_diagram_options_config(builder).labels.filtering.as_dict())
+    return cast("Mapping[str, Sequence[str]]", filtering["priority_map"])
 
 
 def build_circular_diagram(

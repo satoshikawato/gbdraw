@@ -409,7 +409,9 @@
             height: 1.5rem;
         }
         /* The value field at least as wide as its "Auto" hint (its .hint-width-field cell), then the unit select. The
-           height and padding also reach the field's hidden copy, which takes the field's classes. */
+           height and padding also reach the field's hidden copy, which takes the field's classes. No padding above or
+           below: the unit select's 14 px option needs a 19 px line, which 0.2rem above and below cut to 15.6 px
+           (OV-4619; select.form-input-compact in css/tailwind.input.css), and the field centres its text either way. */
         .circular-measure-controls {
             display: grid;
             grid-template-columns: 1fr 3.5rem;
@@ -417,7 +419,7 @@
         }
         .circular-measure-controls .form-input {
             height: 1.5rem;
-            padding: 0.2rem 0.25rem;
+            padding: 0 0.25rem;
         }
         .circular-measure-controls > select {
             min-width: 0;
@@ -4851,14 +4853,14 @@
                                     <span class="hint-width-field min-w-0"><span data-hint-width aria-hidden="true"></span>
                                         <input type="number" id="figure-width" min="0" step="any" v-committed-value="figureWidthAmount" @change="changeFigureSize($event, 'width', 'amount')" :aria-label="t('Figure width')" aria-describedby="help-figure-size" class="form-input form-input-compact auto-value-input w-full" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="t('Auto')">
                                     </span>
-                                    <select id="figure-width-unit" :value="figureWidthUnit" @change="changeFigureSize($event, 'width', 'unit')" :aria-label="t('Figure width unit')" class="form-input form-input-compact text-xs py-1 w-auto" :disabled="!semanticMutationAvailable">
+                                    <select id="figure-width-unit" :value="figureWidthUnit" @change="changeFigureSize($event, 'width', 'unit')" :aria-label="t('Figure width unit')" class="form-input form-input-compact text-xs w-auto" :disabled="!semanticMutationAvailable">
                                         <option v-for="unit in figureLengthUnits" :key="unit" :value="unit">{{ unit }}</option>
                                     </select>
                                     <label for="figure-height" class="text-[11px] text-slate-600">{{ t('Height') }}</label>
                                     <span class="hint-width-field min-w-0"><span data-hint-width aria-hidden="true"></span>
                                         <input type="number" id="figure-height" min="0" step="any" v-committed-value="figureHeightAmount" @change="changeFigureSize($event, 'height', 'amount')" :aria-label="t('Figure height')" aria-describedby="help-figure-size" class="form-input form-input-compact auto-value-input w-full" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="t('Auto')">
                                     </span>
-                                    <select id="figure-height-unit" :value="figureHeightUnit" @change="changeFigureSize($event, 'height', 'unit')" :aria-label="t('Figure height unit')" class="form-input form-input-compact text-xs py-1 w-auto" :disabled="!semanticMutationAvailable">
+                                    <select id="figure-height-unit" :value="figureHeightUnit" @change="changeFigureSize($event, 'height', 'unit')" :aria-label="t('Figure height unit')" class="form-input form-input-compact text-xs w-auto" :disabled="!semanticMutationAvailable">
                                         <option v-for="unit in figureLengthUnits" :key="unit" :value="unit">{{ unit }}</option>
                                     </select>
                                 </div>
@@ -4936,7 +4938,7 @@
                                             <span class="hint-width-field flex-1"><span data-hint-width aria-hidden="true"></span>
                                                 <input type="number" id="linear-wrap-length" min="1" step="any" v-committed-value="linearWrapAmount" @change="settleCommittedField($event.target, changeLinearWrap($event, 'amount'))" :aria-label="t('Row length')" class="form-input form-input-compact auto-value-input w-full" :disabled="!semanticMutationAvailable || linearWrapBlocked" v-hint-width :placeholder="linearWrapAutoText">
                                             </span>
-                                            <select id="linear-wrap-unit" :value="linearWrapUnit" @change="changeLinearWrap($event, 'unit')" :aria-label="t('Row length unit')" class="form-input form-input-compact text-xs py-1 w-auto shrink-0" :disabled="!semanticMutationAvailable || linearWrapBlocked">
+                                            <select id="linear-wrap-unit" :value="linearWrapUnit" @change="changeLinearWrap($event, 'unit')" :aria-label="t('Row length unit')" class="form-input form-input-compact text-xs w-auto shrink-0" :disabled="!semanticMutationAvailable || linearWrapBlocked">
                                                 <option value="bp">bp</option>
                                                 <option value="kbp">kbp</option>
                                                 <option value="Mbp">Mbp</option>
@@ -10542,9 +10544,10 @@
              @cancel="resolveChoicePrompt('cancel')" @keydown.tab="trapDialogFocus"
              class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4">
             <!-- While a long question scrolls the dialog, its title and its answers stay in view (OV-4500):
-                 they stick to the panel's edges, over its padding (-top-6, -bottom-6), and cover the text scrolling under them.
+                 they stick to the panel's edges, over its padding (-top-6, -bottom-6), and cover the text scrolling under them,
+                 also text in a layer of its own, such as the turned caret of an open Details (z-10, OV-4643).
                  data-dialog-sticky marks them, and the panel keeps its scroll padding at their height (ChoiceDialog) -->
-            <h2 id="choice-prompt-title" data-dialog-sticky="top" class="sticky -top-6 -mt-6 bg-white pt-6 text-base font-bold text-slate-800">{{ choicePrompt.title }}</h2>
+            <h2 id="choice-prompt-title" data-dialog-sticky="top" class="sticky -top-6 z-10 -mt-6 bg-white pt-6 text-base font-bold text-slate-800">{{ choicePrompt.title }}</h2>
             <div id="choice-prompt-description" class="mt-2 text-sm leading-relaxed text-slate-600">
                 <p v-if="choicePrompt.description">{{ choicePrompt.description }}</p>
                 <ul v-if="choicePrompt.lines.length" class="space-y-1" data-choice-prompt-lines>
@@ -10553,13 +10556,14 @@
                 <ul v-if="choicePrompt.items.length" class="mt-1 list-disc space-y-0.5 ps-5">
                     <li v-for="(item, index) in choicePrompt.items" :key="index"><template v-for="(part, at) in choicePromptItemParts(item)" :key="at"><wbr v-if="at">{{ part }}</template></li>
                 </ul>
+                <!-- The note before the Details: opened, the places for a bug report are the panel's last lines (OV-4642) -->
+                <p v-if="choicePrompt.note" class="mt-2">{{ choicePrompt.note }}</p>
                 <details v-if="choicePrompt.details.length" class="mt-2 text-xs text-slate-500" data-choice-prompt-details>
                     <summary class="cursor-pointer select-none font-semibold">{{ t('Details (places in the file, for a bug report)') }}</summary>
-                    <ul class="mt-1 max-h-40 overflow-y-auto list-disc space-y-1 ps-5 break-words">
+                    <ul class="mt-1 list-disc space-y-1 ps-5 break-words">
                         <li v-for="(item, index) in choicePrompt.details" :key="index"><template v-for="(part, at) in choicePromptItemParts(item)" :key="at"><wbr v-if="at">{{ part }}</template></li>
                     </ul>
                 </details>
-                <p v-if="choicePrompt.note" class="mt-2">{{ choicePrompt.note }}</p>
             </div>
             <div v-if="choicePrompt.field" class="mt-3">
                 <label for="choice-prompt-field" class="block text-xs font-semibold text-slate-600">{{ choicePrompt.field.label }}</label>
@@ -10578,7 +10582,7 @@
                 <!-- Focus starts on Cancel, so that Enter never adds what the options describe -->
                 <button type="button" data-history-ignore data-dialog-initial-focus @click="resolveChoicePrompt('cancel')" class="choice-cancel">{{ choicePrompt.cancelLabel }}</button>
             </div>
-            <div v-else data-dialog-sticky="bottom" class="sticky -bottom-6 -mb-6 flex flex-wrap justify-end gap-2 bg-white pb-6 pt-4">
+            <div v-else data-dialog-sticky="bottom" class="sticky -bottom-6 z-10 -mb-6 flex flex-wrap justify-end gap-2 bg-white pb-6 pt-4">
                 <button type="button" data-history-ignore @click="resolveChoicePrompt('cancel')" class="btn btn-secondary btn-sm">{{ choicePrompt.cancelLabel }}</button>
                 <button v-for="action in choicePrompt.actions" :key="action.id" type="button" data-history-managed
                         :data-choice-prompt-action="action.id" @click="resolveChoicePrompt(action.id)"

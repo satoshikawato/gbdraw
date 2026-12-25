@@ -613,6 +613,19 @@ def test_circular_annotation_to_slot_spans_only_the_anchor_of_a_record_without_d
     assert drawing.tostring().count('data-gbdraw-slot-renderer="depth"') == 1
 
 
+def test_circular_span_anchored_on_a_depth_slot_keeps_to_its_other_end_on_a_record_without_depth_data() -> None:
+    drawing = _rec1_depth_only_canvas("anchor_slot=depth,to_slot=features,layer=underlay,z=-1")
+
+    # OV-4328: the order of a span's two ends does not matter. Where the Depth slot has no ring, the span anchored on
+    # it keeps to its other end, as the same span anchored on the features slot does.
+    swapped = _rec1_depth_only_canvas("anchor_slot=features,to_slot=depth,layer=underlay,z=-1")
+    assert 'data-gbdraw-annotation-id="span2"' in drawing.tostring()
+    for record_index in (0, 1):
+        assert _circular_bands(drawing, record_index) == _circular_bands(swapped, record_index)
+    rec2 = _circular_bands(drawing, 1)
+    assert rec2["drawn"] == pytest.approx(rec2["features"], abs=1e-3)
+
+
 def test_circular_annotation_anchored_on_a_depth_slot_is_hidden_on_a_record_without_depth_data() -> None:
     drawing = _rec1_depth_only_canvas("anchor_slot=depth,layer=foreground,z=1")
 

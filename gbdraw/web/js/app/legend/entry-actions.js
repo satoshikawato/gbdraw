@@ -52,13 +52,17 @@ import {
   setLegendColor
 } from '../../services/drawing/paint.js';
 /** @import { KeptLegendRow, LegendRow } from '../../services/drawing/paint.js' */
-import { diffLegendIntents, legendColorCopies, legendRowRules, legendRowRulesByKey, otherFeatureRowKey, rulesOfLegendRow } from '../../services/specific-color-rules.js';
+import {
+  diffLegendIntents, legendColorCopies, legendRowRules, legendRowRulesByKey, otherFeatureRowKey, rulesOfLegendRow, writtenLegendCaption
+} from '../../services/specific-color-rules.js';
 import { rekeyLegendRowIds } from '../../services/legend-draft-rows.js';
 import { displayedLegendRowContext } from '../../services/feature-visibility.js';
 import { computed } from '../../utils/reactivity.js';
 
-/** @param {EntryRecord | null | undefined} entry */
-const legendCaption = (entry) => String(entry?.caption || '').trim();
+// A row's caption as the Result writes it (`writtenLegendCaption`, the one caption reading): a caption a Session saved
+// before it, with a character XML forbids, reads as the Result shows it (OV-4626).
+/** @param {EntryRecord | null | undefined} entry @returns {string} */
+const legendCaption = (entry) => writtenLegendCaption(entry?.caption);
 
 // Python's swatch of a row it drew (OV-1725): a Legend color edit keeps it as a record (`pythonColor`); a swatch
 // that shows the user's color `own` without one shows the edit (a Result saved before the records): null.
@@ -188,14 +192,15 @@ const placeByInventory = (placed, unplaced, inventory, keyOf) => {
  * @returns {EntryRecord[]}
  */
 const dormantAfterDraw = (drawing, { previous, dormant, drawn }) => {
-  const drawnOriginals = new Set(drawn.map((entry) => String(entry?.originalCaption || entry?.caption || '').trim()));
-  const deleted = new Set(drawing.deletedLegendEntries.value
-    .map((entry) => String(entry?.originalCaption || entry?.caption || '').trim()));
+  /** @type {ReadonlySet<string>} */
+  const drawnOriginals = new Set(drawn.map((entry) => legendEntryKey(entry)));
+  /** @type {ReadonlySet<string>} */
+  const deleted = new Set(drawing.deletedLegendEntries.value.map((entry) => legendEntryKey(entry)));
   /** @type {Set<string>} */
   const seen = new Set();
   /** @param {boolean} waits @returns {(entry: EntryRecord) => EntryRecord[]} */
   const keptOf = (waits) => (entry) => {
-    const caption = String(entry?.caption || '').trim();
+    const caption = legendCaption(entry);
     const originalCaption = String(entry?.originalCaption || '').trim();
     if (!caption || !originalCaption || (caption === originalCaption && !waits) || drawnOriginals.has(originalCaption)
       || deleted.has(originalCaption) || seen.has(originalCaption)) return [];

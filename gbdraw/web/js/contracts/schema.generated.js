@@ -417,6 +417,9 @@ export const SERIES_BASELINE_WORDS = Object.freeze(['auto', 'mean']);
 // gbdraw/config/models/objects.py: DEFAULT_SERIES_BASELINE
 export const DEFAULT_SERIES_BASELINE = 'auto';
 
+// gbdraw/layout/record_units.py: REVERSE_MARK
+export const REVERSE_MARK = ' (−)';
+
 // gbdraw/web_support/capabilities.py: get_web_runtime_capabilities()
 export const EXPECTED_WEB_RUNTIME_CAPABILITIES = Object.freeze({
   schema: 1,
@@ -1055,3 +1058,12 @@ export const RECORD_ROW_PATTERN = '[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0
 
 // gbdraw/layout/record_placement.py: PYTHON_SPACE_PATTERN
 export const PYTHON_SPACE_PATTERN = '[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]';
+
+// gbdraw/core/text.py: XML_FORBIDDEN_CHARACTER_PATTERN
+export const XML_FORBIDDEN_CHARACTER_PATTERN = '[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\ud800-\\udfff\\ufffe\\uffff]';
+
+// gbdraw/core/text.py: ITALIC_MARKUP_PATTERN
+export const ITALIC_MARKUP_PATTERN = '[^<>&\\r]*(?:<i>[^<>&\\r]+</i>[^<>&\\r]*)+';
+
+// gbdraw/features/colors.py: BLANK_CAPTION_PATTERN
+export const BLANK_CAPTION_PATTERN = '(?:[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]|[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\ud800-\\udfff\\ufffe\\uffff]|[\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufff8\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e0fff}])*';

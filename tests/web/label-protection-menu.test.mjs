@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 
 globalThis.window = {
   Vue: {
@@ -16,7 +16,7 @@ globalThis.window = {
   DOMPurify: { sanitize: (value) => value }
 };
 globalThis.document = { createElement: () => ({ click: () => {} }), querySelector: () => null };
-installFakeSvgDom();
+installSvgDom();
 
 const { LABEL_STYLE_CHOICES } = await import('../../gbdraw/web/js/mode-profiles.js');
 const { LABEL_PROTECTION_WORDS } = await import('../../gbdraw/web/js/app/app-setup.js');

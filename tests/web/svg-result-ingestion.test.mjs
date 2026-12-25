@@ -68,6 +68,7 @@ class FakeElement {
   constructor(tagName, attributes = {}, children = []) {
     this.tagName = tagName;
     this.localName = tagName;
+    this.namespaceURI = 'http://www.w3.org/2000/svg';
     this.attributes = new Map(Object.entries(attributes));
     this.children = [];
     this.parentElement = null;
@@ -1638,6 +1639,35 @@ test('explicit category deletion stays idempotent while the category is absent',
   }));
 });
 
+// OV-4626: a rename and an editor row's name go into the Result as the Result writes them, each character XML forbids
+// a space (U+000B pasted from a word processor), live and in the request Generate reads, also where a Session saved
+// them raw; the renamed row's key is the key Generate writes for that caption, and the Result parses.
+test('a rename and an editor row\'s name with a character XML forbids are written as the Result writes them (OV-4626)', async () => {
+  const { legendRuleCaption } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
+  const { legendEditConfigLeaves } = await import('../../gbdraw/web/js/services/legend-draft-rows.js');
+  const legendEntries = [
+    { caption: 'Ribo\u000bsomal', originalCaption: 'CDS', color: '#222222' },
+    { caption: 'Mine\u000brow', originalCaption: 'Mine', color: '#333333' }
+  ];
+  const operations = compileDirectEditorMutationPlan({
+    catalogAdmission: currentFixture().admission, legendEntries, originalLegendOrder: ['CDS']
+  }).operationsByResult[0];
+  assert.deepEqual(operations.legendRenames, [{ from: 'CDS', to: 'Ribo somal', allowMissing: false }]);
+  assert.deepEqual(operations.legendAdds.map(({ caption, name }) => [caption, name]), [['Mine', 'Mine row']]);
+  assert.equal(operations.legendRenames[0].to, legendRuleCaption({ cap: 'Ribo\u000bsomal' }), 'the key Generate writes');
+  const leaves = legendEditConfigLeaves({
+    rules: [], results: { renderedFeaturesByResult: [], palette: {} }, canvasPadding: { top: 0, right: 0, bottom: 0, left: 0 },
+    pythonRowKeys: ['CDS'], orderEdited: false, legendEntries, deletedLegendEntries: [], dormantLegendEntries: []
+  });
+  assert.deepEqual(Object.values(leaves), [[['CDS', 'Ribo somal']]], 'Generate names the row alike');
+
+  const mounted = buildSvgRoot();
+  reconcileMountedResult(mounted, operations);
+  const rows = mounted.querySelectorAll('g[data-legend-key]').map((group) => [group.getAttribute('data-legend-key'), group.getAttribute('data-legend-name')]);
+  assert.deepEqual(rows, [['Ribo somal', null], ['Mine', 'Mine row']]);
+  assert.ok(rows.flat().every((value) => value === null || !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value)), 'the Result parses');
+});
+
 test('a dormant category style applies on its first returning Result without creating a manual row', () => {
   const { response, admission } = currentFixture();
   const plan = compileDirectEditorMutationPlan({
@@ -1781,7 +1811,9 @@ const FORCED_STROKES = 'forced-label-underlay-strokes.v44.gbdraw-session.json.gz
 // reads them from there. The real sanitizer and selection on a legacy Result
 // are covered by "Pairwise pointer feedback" in linear-multi-record.playwright.spec.js.
 test('a Session 29 or 30 Result is admitted with one match attribute', () => {
-  const textParser = class { parseFromString(content) { return { documentElement: parseSvgText(content) }; } };
+  const textParser = class {
+    parseFromString(content) { return { documentElement: parseSvgText(content), querySelector: () => null }; }
+  };
   [
     ['BGC0000708-BGC0000713.v29.gbdraw-session.json.gz', 77],
     ['BGC0000708-BGC0000713.v30.gbdraw-session.json.gz', 77],
@@ -2015,7 +2047,7 @@ test('Load writes a paint only CairoSVG reads in the spelling a browser draws an
   }
 
   // A Session older than 40 saved no catalog: its Results are admitted without one, and read the same way.
-  const textParser = class { parseFromString(text) { return { documentElement: parseSvgText(text) }; } };
+  const textParser = class { parseFromString(text) { return { documentElement: parseSvgText(text), querySelector: () => null }; } };
   const [legacy] = admitLegacyImportedResults(createLegacyImportResultSource(results), {
     sanitizer: { sanitize: (value) => value }, parser: textParser
   });

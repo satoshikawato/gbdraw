@@ -1056,7 +1056,7 @@ def test_multi_record_gallery_sessions_are_built_from_their_declared_commands(
     ]
     assert inputs
     for value in inputs:
-        assert (example.command_cwd / value).is_file(), value
+        assert example.command_input(value).is_file(), value
 
 
 def _declared_input_files(example: gallery_assets_module.GallerySessionExample) -> list[Path]:
@@ -1064,9 +1064,9 @@ def _declared_input_files(example: gallery_assets_module.GallerySessionExample) 
     files = []
     for flag, value in zip(args, args[1:]):
         if flag in {"--gbk", "--gff", "--fasta"}:
-            files.append(example.command_cwd / value)
+            files.append(example.command_input(value))
         elif flag == "--records_table":
-            table = example.command_cwd / value
+            table = example.command_input(value)
             with table.open(encoding="utf-8", newline="") as handle:
                 files.extend(
                     table.parent / row[column]

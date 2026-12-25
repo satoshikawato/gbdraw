@@ -2,6 +2,7 @@
 import { normalizeDefaultColor, normalizeSpecificRuleColor } from '../utils/color-utils.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { normalizeTsvCell } from '../utils/tsv-cell.js';
+import { BLANK_CAPTION_PATTERN } from '../contracts/schema.generated.js';
 import { pythonStrip } from '../utils/python-spaces.js';
 import { CARD_ROW_MARKS } from './card-row-marks.js';
 /** @import { CardRowMarks } from './card-row-marks.js' */
@@ -17,6 +18,20 @@ import { CARD_ROW_MARKS } from './card-row-marks.js';
  */
 
 const SPECIFIC_RULE_COLUMNS = Object.freeze(['feature_type', 'qualifier', 'pattern', 'color']);
+
+// A blank caption: one that draws nothing (`BLANK_CAPTION_PATTERN` of gbdraw/features/colors.py: Python's spaces, not
+// JavaScript's `trim`, characters XML forbids, and characters a renderer draws as nothing; OV-4561, OV-4615).
+const BLANK_CAPTION = new RegExp(`^${BLANK_CAPTION_PATTERN}$`, 'u');
+/**
+ * A color rule's caption as gbdraw reads it: stripped as Python strips (`pythonStrip`), '' when it is blank, so a
+ * caption of U+0001 or U+200B is no caption, as an empty one. Python's `rule_caption` (gbdraw/features/colors.py);
+ * both answer the `color_table_file` of tests/fixtures/saved_rule_captions.json and tests/fixtures/legend_generated_rows.json.
+ * @param {unknown} value
+ */
+export const readRuleCaption = (value) => {
+  const caption = String(value ?? '');
+  return BLANK_CAPTION.test(caption) ? '' : pythonStrip(caption);
+};
 
 // The request fields of each editor table: the Web writes the `File` form, and
 // the CLI and the Python API write the canonical `Table` form. Python reads the
@@ -126,8 +141,6 @@ export const parseColorTable = (text, { legacyRows = false } = {}) => {
 export const parseSpecificRules = (text) => {
   /** @type {ParsedSpecificRule[]} */
   const rules = [];
-  /** @type {ParsedSpecificRule[]} */
-  const rulesWithCaptions = [];
   /** @type {Set<string>} */
   const identities = new Set();
   // The lines Python reads (gbdraw/io/table_text.py::read_table_lines): every
@@ -153,7 +166,7 @@ export const parseSpecificRules = (text) => {
     }
 
     // The color cell is read as Python's table check reads it (normalizeSpecificRuleColor).
-    const [feat, qual, val, , captionRaw = ''] = parts.map((part) => part.trim());
+    const [feat, qual, val] = parts.slice(0, 3).map((part) => part.trim());
     const colorRaw = pythonStrip(parts[3]);
     const required = [feat, qual, val, colorRaw];
     const missingIndex = required.findIndex((value) => !value);
@@ -171,16 +184,15 @@ export const parseSpecificRules = (text) => {
       qual,
       val,
       color,
-      cap: captionRaw
+      cap: readRuleCaption(parts[4])
     };
     const identity = JSON.stringify([rule.feat, rule.qual, rule.val, rule.color, rule.cap]);
     if (identities.has(identity)) continue;
     identities.add(identity);
     rules.push(rule);
-    if (rule.cap) rulesWithCaptions.push(rule);
   }
 
-  return { rules, rulesWithCaptions, count: rules.length };
+  return { rules, count: rules.length };
 };
 
 /** @param {ReadonlyArray<EditorTableRow | null | undefined> | null | undefined} rules */
