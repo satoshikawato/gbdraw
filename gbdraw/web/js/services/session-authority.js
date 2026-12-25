@@ -1084,12 +1084,15 @@ const settingsOnlyAt = (data, version) => isWebDraftVersion(version, [42, 44])
   && Object.hasOwn(data, 'renderRequest') && data.renderRequest === null;
 
 /**
- * Whether Load projects a document of the file it reads without a request: a
- * settings-only Session, or the one-drawing view (`drawingViewOf`) of a
- * drawings-layout drawing that holds no request. The band is the file's: Load's
- * migration of a Session 27-39 names the writer's version.
+ * Whether a document of the band of `sourceVersion` is read without a request:
+ * a settings-only Session, or the one-drawing view (`drawingViewOf`) of a
+ * drawings-layout drawing that holds no request. Python's Session 51 of a
+ * Session 27-44 names the writer's version: given that version, this says
+ * whether Load projects the drawing without a request; given the version of
+ * the file Load read (its source facts'), whether Load restores settings only
+ * (OV-4775: a Session 27-30 holds no request and is no settings-only Session).
  * @param {SessionInput} data
- * @param {number} sourceVersion The version of the file Load reads.
+ * @param {number} sourceVersion The version whose band decides.
  * @returns {boolean}
  */
 export const projectsWithoutRequest = (data, sourceVersion) => settingsOnlyAt(data, sourceVersion)

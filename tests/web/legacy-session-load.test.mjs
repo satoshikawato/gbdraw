@@ -244,6 +244,43 @@ test('a Linear Session 30 Load keeps its fills and Legend entries on the drawing
     [...rules.map(([caption, color]) => [caption, color]), ['other proteins', '#dddddd']]);
 });
 
+test('a Linear Session 30 Load leaves its empty File card out and gives the other its row, as 0.14.5 did (OV-4775)', async () => {
+  // Python's Session 51 of a Session 27-30 holds no request; the file is no settings-only Session, so Load resolves its
+  // record inputs: the empty card is left out and the kept card has its row.
+  const session = fixture('BGC0000708-BGC0000713.v30');
+  const [card] = session.files.linearSeqs;
+  const empty = { ...card, uid: 'linear-seq-empty', gb: null, gff: null, fasta: null, depth: null, blast: null };
+  const loaded = await load({ ...session, results: [], files: { ...session.files, linearSeqs: [card, empty] } });
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  const linear = state.drawingList().find((drawing) => drawing.mode === 'linear');
+  assert.deepEqual(linear.linearSeqs.map((sequence) => sequence.uid), [card.uid]);
+  assert.deepEqual(linear.linearRecordRows.map((row) => row.uid), [card.uid]);
+
+  // Its Session 51 with the Linear drawing's request left out (a drawing without a Result may hold none) loads that
+  // drawing settings only, so an empty card it stores stays.
+  const saved = await exportSession('cards', { askChoice: async () => 'download' });
+  assert.equal(saved.status, 'saved', JSON.stringify(saved.error));
+  const written = await readSavedSession(saved.blob);
+  const linearDrawing = written.drawings.find((drawing) => drawing.mode === 'linear');
+  assert.deepEqual(linearDrawing.results, []);
+  linearDrawing.renderRequest = null;
+  const { linearSeqs } = linearDrawing.webFiles.bindings;
+  linearSeqs.push({ ...linearSeqs[0], uid: 'linear-seq-empty', gb: null, gff: null, fasta: null, depth: null });
+  assert.equal((await load(written)).status, 'ok');
+  assert.deepEqual(state.drawingList().find((drawing) => drawing.mode === 'linear').linearSeqs.map((sequence) => sequence.uid),
+    [card.uid, 'linear-seq-empty']);
+});
+
+test('a settings-only Session 42 still loads settings only: its empty File cards stay as stored (OV-4775)', async () => {
+  const session = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/settings-only.v42.json.gz', import.meta.url))));
+  const [empty] = session.webFiles.bindings.linearSeqs;
+  const cards = [empty, { ...empty, uid: 'linear-seq-empty' }];
+  const loaded = await load({ ...session, webFiles: { bindings: { ...session.webFiles.bindings, linearSeqs: cards } } });
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  assert.deepEqual(state.drawingList().find((drawing) => drawing.mode === 'linear').linearSeqs.map((sequence) => sequence.uid),
+    cards.map((card) => card.uid));
+});
+
 test('a request-less Session 30 shows its alignment target and saves a file Python reads (OV-2006, OV-2047)', async () => {
   // The stored figure is left out: a figure without a catalog is not saved
   // before a Generate (D-25).

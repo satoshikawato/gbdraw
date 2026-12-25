@@ -217,7 +217,9 @@ export const sessionLegendEditsByRowKey = (session, version, unread = null) => {
  * stored a Depth series tick never set as null (the drawing's tick) and a
  * cleared one as '' (Auto); a Session 51 leaves the first out and stores the
  * second as null (`seriesTicksOfOlderWriter` in depth-track-state.js).
- * @typedef {{ cardRowsAreFileRows: boolean, proteinResultsInDrawnFrame: boolean,
+ * `version` is the file's own, which the band owners read where the band is
+ * the file's (`projectsWithoutRequest` in session-authority.js, OV-4775).
+ * @typedef {{ version: number, cardRowsAreFileRows: boolean, proteinResultsInDrawnFrame: boolean,
  *   resultsRecordPythonPaint: boolean, ringSettingStored: boolean, depthTicksUnsetAsNull: boolean }} SourceFacts
  */
 /**
@@ -232,6 +234,7 @@ export const sessionLegendEditsByRowKey = (session, version, unread = null) => {
  * @returns {SourceFacts}
  */
 export const sessionSourceFactsOf = (version, hasDraft) => ({
+  version,
   cardRowsAreFileRows: version >= FILE_IMPORT_ORIGIN_SESSION_VERSION && !hasDraft,
   proteinResultsInDrawnFrame: version >= MODE_SCOPED_SESSION_VERSION && version < FILE_IMPORT_ORIGIN_SESSION_VERSION,
   resultsRecordPythonPaint: version >= MODE_SCOPED_SESSION_VERSION,

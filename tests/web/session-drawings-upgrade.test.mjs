@@ -187,8 +187,8 @@ test('source facts name a Session 48 without a Web draft', () => {
   const data = settingsOnly();
   delete data.modes;
   assert.deepEqual(upgradeModeScopedSession(data, data.version).sourceFacts,
-    { cardRowsAreFileRows: true, proteinResultsInDrawnFrame: false, resultsRecordPythonPaint: true, ringSettingStored: false,
-      depthTicksUnsetAsNull: true });
+    { version: data.version, cardRowsAreFileRows: true, proteinResultsInDrawnFrame: false, resultsRecordPythonPaint: true,
+      ringSettingStored: false, depthTicksUnsetAsNull: true });
 });
 
 for (const version of [44, 51]) {
