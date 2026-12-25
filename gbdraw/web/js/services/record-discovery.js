@@ -642,9 +642,10 @@ const parseFastaRecordText = (text) => normalizeSequenceRecords({
   }))
 });
 
-// The record IDs BCBio builds from a GFF3 file: the seqid of every feature line
-// before ##FASTA and every embedded FASTA entry. Lines BCBio would reject or
-// match by NCBI-style IDs are left to the Python reader.
+// The record IDs gbdraw's GFF3 reader (gbdraw/io/gff3_records.py) builds from a
+// GFF3 file: the seqid of every feature line before ##FASTA and every embedded
+// FASTA entry. Lines that reader would reject or match by NCBI-style IDs are
+// left to the Python reader.
 /** @param {unknown} text */
 const gffRecordIds = (text) => {
   const lines = String(text || '').split(/\r?\n/);

@@ -13,7 +13,6 @@ from Bio import SeqIO
 from Bio.Seq import Seq
 from Bio.SeqFeature import SeqFeature, SimpleLocation
 from Bio.SeqRecord import SeqRecord
-from BCBio import GFF
 from pandas import DataFrame
 
 from gbdraw import (
@@ -42,6 +41,7 @@ from gbdraw.api.requests import (
     RecordInput,
 )
 from gbdraw.features.overrides import FeatureOverride, bind_feature_overrides
+from gbdraw.io import genome
 from gbdraw.features.ids import compute_feature_hash
 from gbdraw.features.source import FeatureIdentity, IdentityBinding, resolve_feature_identities
 from gbdraw.io.regions import parse_region_spec
@@ -468,8 +468,8 @@ def test_gff_is_parsed_once_whatever_the_identity_rows_turn_on(monkeypatch, case
             {"record": "#1", "feature_selector": f"hash={first['gene']}", "feature_visibility": "on"}])},
         "off row on an unloaded type": {"feature_overrides": (FeatureOverride("g", first["gene"], feature_visibility="off"),)},
     }[case]
-    parses, parse = [], GFF.parse
-    monkeypatch.setattr(GFF, "parse", lambda *args, **kwargs: parses.append(args) or parse(*args, **kwargs))
+    parses, parse = [], genome.read_gff3_records
+    monkeypatch.setattr(genome, "read_gff3_records", lambda lines: parses.append(lines) or parse(lines))
     plan = plan_request(request(**options))
     assert len(parses) == 1
     assert ("gene" in {feature.type for feature in plan.records[0].features}) == ("unloaded" in case)

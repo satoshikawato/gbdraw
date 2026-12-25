@@ -1,9 +1,10 @@
 """The text the parsers read from an input file, and the feature types they give.
 
-GenBank, DDBJ and EMBL flat files are read with Biopython, GFF3 with BCBio-GFF.
-Some writers lay out lines those parsers refuse or misread; this module is the one
-owner of the repairs made to the text before they read it, and of the feature-type
-spelling after they read it. A line that needs no repair reaches the parser as
+GenBank, DDBJ and EMBL flat files are read with Biopython, GFF3 with gbdraw's own reader
+(:mod:`gbdraw.io.gff3_records`, which repairs the GFF3 attribute columns it reads).
+Some writers lay out flat-file lines Biopython refuses or misreads; this module is the
+one owner of the repairs made to that text before it is read, and of the feature-type
+spelling (``canonical_feature_type``) both readers give. A line that needs no repair reaches the parser as
 written, so the text is streamed, never held twice. An input file may be
 gzip-compressed, whatever its name: ``open_input_text`` and ``read_input_bytes``
 expand one, told by its first two bytes, and every reader opens its file there;
@@ -30,8 +31,6 @@ import zlib
 from collections.abc import Callable, Iterator
 from os import PathLike
 from typing import IO, TYPE_CHECKING, Literal, NamedTuple, TextIO, TypeVar
-
-from Bio.SeqFeature import SeqFeature
 
 from gbdraw.exceptions import CopiedInputError, InputFileError
 
@@ -389,16 +388,6 @@ def canonical_feature_type(feature_type: str) -> str:
     return _CANONICAL_FEATURE_TYPES.get(feature_type.lower(), feature_type)
 
 
-def canonicalize_feature_types(features: list[SeqFeature]) -> None:
-    """Give every feature, nested ones included, the INSDC spelling of its type, in place."""
-
-    for feature in features:
-        feature.type = canonical_feature_type(str(feature.type))
-        sub_features = getattr(feature, "sub_features", None)
-        if sub_features:
-            canonicalize_feature_types(sub_features)
-
-
 def _feature_table_line(body: str) -> str:
     """A feature-table line whose layout columns hold tabs, laid out with spaces.
 
@@ -487,41 +476,12 @@ def _left_as_they_are(piece: str) -> bool:
     return piece[:1] == " " and "\t" not in piece and piece.count("\n ") >= piece.count("\n", 0, len(piece) - 1)
 
 
-def _gff3_attributes(column: str) -> str:
-    """GFF3 attributes with the spaces around each ``;`` removed.
-
-    BCBio-GFF splits the attribute column at ``" ; "`` when it holds one, else at
-    ``";"``, so a column that mixes ``"; "`` and ``" ; "`` (exonerate) stops it with
-    an AssertionError. In GFF3 a ``;`` always separates attributes: a value writes
-    one as ``%3B``.
-    """
-
-    if " ;" not in column or "=" not in column.split(";", 1)[0]:
-        return column
-    return ";".join(part.strip() for part in column.split(";"))
-
-
-def _normalized_gff3_lines(lines: Iterator[str]) -> Iterator[str]:
-    for line in lines:
-        if line.startswith("##FASTA"):
-            yield line
-            yield from lines
-            return
-        if not line.startswith("#") and line.count("\t") >= 8:
-            columns = line.rstrip("\r\n").split("\t")
-            attributes = _gff3_attributes(columns[8])
-            if attributes != columns[8]:
-                columns[8] = attributes
-                line = "\t".join(columns) + "\n"
-        yield line
-
-
 def text_lines(handle: TextIO) -> Iterator[str]:
     """The lines of an open text file, without a UTF-8 byte order mark at its start (OV-2354).
 
     A file opened as UTF-8 keeps the mark as U+FEFF. Biopython reads it as text
     before the first record and skips that record, its FASTA reader skips the
-    first entry, and BCBio-GFF reads it into the first line. Every reader of an
+    first entry, and a GFF3 reader would read it into the first line. Every reader of an
     input file reads its lines here first.
     """
 
@@ -533,7 +493,7 @@ def text_lines(handle: TextIO) -> Iterator[str]:
 
 
 class LineStream:
-    """A read-only text handle over pieces of text, as Biopython and BCBio-GFF read one.
+    """A read-only text handle over pieces of text, as Biopython reads one.
 
     A piece is a line, or whole lines (each ending in ``\\n``): the lines of a piece
     are split at once, so a reader takes each of them from a list.
@@ -578,12 +538,6 @@ class LineStream:
         raise io.UnsupportedOperation("read(size) of a line stream")
 
 
-def gff3_stream(lines: Iterator[str]) -> LineStream:
-    """The GFF3 text BCBio-GFF reads from ``lines``: mixed attribute separators repaired."""
-
-    return LineStream(_normalized_gff3_lines(lines))
-
-
 __all__ = [
     "ExpandedSizeError",
     "FLAT_FILE_FORMAT_NAMES",
@@ -597,9 +551,7 @@ __all__ = [
     "LineStream",
     "MAX_EXPANDED_INPUT_BYTES",
     "canonical_feature_type",
-    "canonicalize_feature_types",
     "flat_file_format",
-    "gff3_stream",
     "is_gzip_file",
     "open_input_bytes",
     "open_input_text",

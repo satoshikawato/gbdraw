@@ -14,24 +14,22 @@ from Bio import SeqIO
 from Bio.GenBank import _FeatureConsumer
 from Bio.GenBank.Scanner import EmblScanner, GenBankScanner
 from Bio.Seq import Seq
-from Bio.SeqFeature import CompoundLocation, SeqFeature
+from Bio.SeqFeature import SeqFeature
 from Bio.SeqRecord import SeqRecord
-from BCBio import GFF
 
 from .input_text import (
     FLAT_FILE_FORMAT_NAMES,
     GZIP_ERRORS,
     FlatFileFormat,
     LineStream,
-    canonicalize_feature_types,
     flat_file_format,
-    gff3_stream,
     read_input_bytes,
 )
 from .record_sequences import (
     first_base_beyond, flat_feature_region, read_fasta_records, read_flat_records, read_gff3_text, sequence_view,
 )
-from .feature_table import LocationContext
+from .feature_table import LocationContext, attach_feature_table
+from .gff3_records import Gff3Record, read_gff3_records
 from .record_select import RecordSelector, parse_record_selector, reverse_records, select_record, selected_record_indexes
 from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationError
 
@@ -493,112 +491,6 @@ def merge_gff_fasta_records(
     return sorted(merged_records, key=lambda record: fasta_order[record.id])
 
 
-def _gff3_feature_id(feature: SeqFeature) -> str | None:
-    """Return the canonical GFF3 ID for a parsed feature, if present."""
-    raw_id = feature.qualifiers.get("ID")
-    if isinstance(raw_id, (list, tuple)):
-        raw_id = raw_id[0] if raw_id else None
-    feature_id = str(raw_id or "").strip()
-    return feature_id or None
-
-
-def _merge_gff3_qualifiers(features: list[SeqFeature]) -> dict:
-    """Merge qualifiers while retaining each multipart CDS phase in part order."""
-    merged: dict = {}
-    for feature in features:
-        for key, raw_values in feature.qualifiers.items():
-            values = list(raw_values) if isinstance(raw_values, (list, tuple)) else [raw_values]
-            target_values = merged.setdefault(key, [])
-            for value in values:
-                if key == "phase" or value not in target_values:
-                    target_values.append(value)
-    return merged
-
-
-def _order_gff3_feature_group(features: list[SeqFeature]) -> list[SeqFeature]:
-    """Return multipart rows in biological order when their strand is consistent."""
-    strands = {
-        part.strand
-        for feature in features
-        for part in feature.location.parts
-    }
-    if strands not in ({1}, {-1}):
-        return features
-
-    def location_key(feature: SeqFeature) -> tuple[int, int]:
-        parts = feature.location.parts
-        return min(int(part.start) for part in parts), max(int(part.end) for part in parts)
-
-    return sorted(features, key=location_key, reverse=strands == {-1})
-
-
-def _normalize_gff3_feature_list(features: list[SeqFeature]) -> tuple[list[SeqFeature], int]:
-    """Collapse same-ID GFF3 rows into multipart Biopython features."""
-    grouped_features: list[list[SeqFeature]] = []
-    group_indexes: dict[tuple[str, str], int] = {}
-
-    for feature in features:
-        feature_id = _gff3_feature_id(feature)
-        location = getattr(feature, "location", None)
-        if feature_id is None or location is None:
-            grouped_features.append([feature])
-            continue
-
-        key = (str(feature.type), feature_id)
-        group_index = group_indexes.get(key)
-        if group_index is None:
-            group_indexes[key] = len(grouped_features)
-            grouped_features.append([feature])
-        else:
-            grouped_features[group_index].append(feature)
-
-    normalized: list[SeqFeature] = []
-    merged_count = 0
-    for feature_group in grouped_features:
-        feature_group = _order_gff3_feature_group(feature_group)
-        feature = feature_group[0]
-        if len(feature_group) > 1:
-            parts = [
-                part
-                for grouped_feature in feature_group
-                for part in grouped_feature.location.parts
-            ]
-            feature.location = CompoundLocation(parts, operator="join")
-            feature.qualifiers = _merge_gff3_qualifiers(feature_group)
-            feature.id = _gff3_feature_id(feature) or feature.id
-            feature.sub_features = [
-                sub_feature
-                for grouped_feature in feature_group
-                for sub_feature in (getattr(grouped_feature, "sub_features", None) or [])
-            ]
-            merged_count += 1
-
-        sub_features = getattr(feature, "sub_features", None) or []
-        if sub_features:
-            feature.sub_features, child_merge_count = _normalize_gff3_feature_list(sub_features)
-            merged_count += child_merge_count
-        normalized.append(feature)
-
-    return normalized, merged_count
-
-
-def _normalize_gff3_multipart_features(record: SeqRecord) -> SeqRecord:
-    """Normalize repeated GFF3 IDs into ``CompoundLocation`` features in-place.
-
-    GFF3 uses multiple rows with the same ID to represent a single discontinuous
-    feature. BCBio-GFF retains those rows as separate ``SeqFeature`` objects, so
-    normalize them before feature filtering and rendering.
-    """
-    record.features, merged_count = _normalize_gff3_feature_list(record.features)
-    if merged_count:
-        logger.info(
-            "Normalized %d multipart GFF3 feature(s) for record %s.",
-            merged_count,
-            record.id,
-        )
-    return record
-
-
 def _state_gff3_topology(record: SeqRecord) -> None:
     """Record the topology a GFF3 file states for a sequence, as a GenBank LOCUS line does (``detected_topology``
     reads it). GFF3 states it with ``Is_circular=true`` on the sequence's landmark, the feature that covers the whole
@@ -700,9 +592,9 @@ def _gff_fasta_errors(gff_file: str, fasta_file: str):
     except GbdrawError:
         raise
     except AssertionError as e:
-        # BCBio-GFF asserts when it cannot split an attribute column into key=value pairs.
+        # gbdraw's GFF3 reader asserts when it cannot split an attribute column into key=value pairs.
         raise ParseError(
-            f"The GFF3 parser (BCBio-GFF) could not split an attribute column of {gff_file} "
+            f"The GFF3 parser could not split an attribute column of {gff_file} "
             f"into key=value pairs: {e}. Separate the attributes with ';' and write each as key=value.",
             diagnostic=_UNREADABLE_INPUT,
         ) from e
@@ -753,6 +645,13 @@ def record_sequence_text(record: SeqRecord) -> str | None:
     return str(record.seq).upper()
 
 
+def _with_table(read: Gff3Record) -> SeqRecord:
+    """The record of a GFF3 file, holding its feature table."""
+
+    attach_feature_table(read.record, read.table)
+    return read.record
+
+
 def parse_gff_fasta(
     gff_file: str,
     fasta_file: str,
@@ -761,8 +660,10 @@ def parse_gff_fasta(
 ) -> list[SeqRecord]:
     """Parse one GFF3/FASTA pair once, whatever feature types a diagram draws.
 
-    Records follow the FASTA order and keep every feature, with Parent-linked
-    children nested in ``sub_features``. ``filter_features_by_type`` then selects
+    gbdraw's GFF3 reader (:func:`gbdraw.io.gff3_records.read_gff3_records`) reads
+    the file; each record holds its feature table. Records follow the FASTA order
+    and keep every feature, with Parent-linked children nested in ``sub_features``.
+    ``filter_features_by_type`` then selects
     types from them, as often as needed, without parsing the file again.
     ``source_feature_catalogs`` gains one catalog per record, built before any filter.
     """
@@ -771,10 +672,7 @@ def parse_gff_fasta(
             raise InputFileError(f"File does not exist or is not accessible: {path}")
     with _gff_fasta_errors(gff_file, fasta_file):
         logger.info("Loading GFF3 file {}".format(gff_file))
-        gff_records = read_gff3_text(gff_file, lambda lines: list(GFF.parse(gff3_stream(lines))))
-        for record in gff_records:
-            canonicalize_feature_types(record.features)
-            _normalize_gff3_multipart_features(record)
+        gff_records = [_with_table(read) for read in read_gff3_text(gff_file, read_gff3_records)]
         if not gff_records:
             raise ValidationError(f"GFF3 file {gff_file} has no feature lines.", diagnostic=_GFF_WITHOUT_FEATURES)
         catalogs = {

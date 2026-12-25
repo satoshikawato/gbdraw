@@ -16,9 +16,9 @@ move to the table. This guard finds, outside that module and ``gbdraw/web/``:
 - ``_flip`` or ``_shift`` called on a name that ends in ``feature`` or
   ``features`` (a ``SeqFeature`` method that builds a new feature; the same
   methods of a location build none);
-- ``GFF.parse`` (BCBio's GFF3 reader);
+- ``GFF.parse`` (BCBio's GFF3 reader, which ``gbdraw.io.gff3_records`` replaces);
 - ``SeqFeature(`` construction;
-- every use of ``.sub_features`` (BCBio's GFF3 feature hierarchy);
+- every use of ``.sub_features`` (the GFF3 feature hierarchy);
 - reads of ``.features`` on a record: a parameter annotated with
   ``SeqRecord``, or a name ``rec``, ``crop``, ``recut`` or ``source``, or one
   that ends in ``record`` or ``records`` (an attribute, an item of it or a
@@ -74,16 +74,11 @@ SITES: dict[str, int] = {
     "gbdraw/features/source.py::SourceFeatureCatalog.stamp_copy::record.features": 2,
     "gbdraw/io/comparison_sequences.py::read_comparison_sequence_file::SeqIO.parse": 1,
     "gbdraw/io/genome.py::_flat_headers::scanner.parse_records": 1,
-    "gbdraw/io/genome.py::_normalize_gff3_feature_list::.sub_features": 2,
-    "gbdraw/io/genome.py::_normalize_gff3_multipart_features::record.features": 1,
     "gbdraw/io/genome.py::_state_gff3_topology::record.features": 1,
     "gbdraw/io/genome.py::filter_features_by_type::record.features": 1,
     "gbdraw/io/genome.py::load_gff_fasta::record.features": 1,
-    "gbdraw/io/genome.py::parse_gff_fasta::GFF.parse": 1,
-    "gbdraw/io/genome.py::parse_gff_fasta::record.features": 1,
     "gbdraw/io/genome.py::scan_features_recursive::.sub_features": 2,
     "gbdraw/io/genome.py::scan_features_recursive::SeqFeature()": 1,
-    # the GFF3 port; the BCBio sites below leave when parse_gff_fasta reads through it (same PR).
     "gbdraw/io/gff3_records.py::_feature::.sub_features": 1,
     "gbdraw/io/gff3_records.py::_feature::SeqFeature()": 1,
     "gbdraw/io/record_fit.py::_fit_crop::record.features": 3,

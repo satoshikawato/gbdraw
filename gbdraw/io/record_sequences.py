@@ -2,7 +2,7 @@
 
 Every sequence input (a GenBank, DDBJ or EMBL flat file, a FASTA file, the FASTA
 part of a GFF3 file) is read in one pass over its bytes. The pass hands the lines
-that are not sequence to Biopython or BCBio-GFF, which build the records as before,
+that are not sequence to Biopython or gbdraw's GFF3 reader, which build the records as before,
 and records, for each record, where its sequence lies in the file
 (``_SequenceTable``) instead of building it. A flat file's feature regions are left
 out of the lines too: the pass records where each lies, and the region of a record
@@ -1598,7 +1598,7 @@ class _Scan:
                 self._index_region(_FASTA_ENTRY)
 
     def gff3_lines(self) -> Iterator[str]:
-        """A GFF3 file's lines, its ``##FASTA`` part as header lines only (BCBio reads each entry empty)."""
+        """A GFF3 file's lines, its ``##FASTA`` part as header lines only (the GFF3 reader reads each entry empty)."""
 
         while line := self._lines.readline():
             text = self._decode(line)

@@ -1,10 +1,11 @@
 """The bcbio-gff guards.
 
-gbdraw reads GFF3 with bcbio-gff, and the Web app runs one vendored wheel of it.
+gbdraw reads GFF3 with its own reader (gbdraw/io/gff3_records.py, a port of bcbio-gff's
+rules); bcbio-gff is still a dependency, and the Web app runs one vendored wheel of it.
 ``test_bcbio_gff_version_is_the_same_everywhere`` tells a maintainer which files to
 update together when that version changes. ``test_mixed_separators_need_gbdraws_repair``
-tells a maintainer when the installed bcbio-gff has started to split mixed ``" ; "`` and
-``"; "`` attribute separators itself, and when gbdraw's own repair has stopped working.
+tells a maintainer whether the installed bcbio-gff still stops on mixed ``" ; "`` and
+``"; "`` attribute separators, and when gbdraw's own repair has stopped working.
 """
 
 from __future__ import annotations
@@ -19,7 +20,8 @@ from BCBio import GFF
 import pytest
 
 from gbdraw._web_assets import PYODIDE_LOCAL_WHEELS
-from gbdraw.io.input_text import gff3_stream, text_lines
+from gbdraw.io.gff3_records import read_gff3_records
+from gbdraw.io.input_text import text_lines
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -68,11 +70,10 @@ def test_bcbio_gff_version_is_the_same_everywhere() -> None:
 
 
 def test_mixed_separators_need_gbdraws_repair() -> None:
-    """bcbio-gff stops on mixed separators; gbdraw's repair lets the file parse.
+    """bcbio-gff stops on mixed separators; gbdraw's reader repairs them and reads the file.
 
     When the first assertion fails, the installed bcbio-gff splits mixed separators
-    itself and ``_gff3_attributes`` in gbdraw/io/input_text.py may be removed. When
-    the second fails, gbdraw's repair is broken.
+    itself. When the second fails, the repair in gbdraw/io/gff3_records.py is broken.
     """
 
     text = MIXED_SEPARATORS_GFF3.read_text(encoding="utf-8")
@@ -80,6 +81,6 @@ def test_mixed_separators_need_gbdraws_repair() -> None:
         list(GFF.parse(io.StringIO(text)))
 
     with MIXED_SEPARATORS_GFF3.open(encoding="utf-8") as handle:
-        records = list(GFF.parse(gff3_stream(text_lines(handle))))
+        records = [read.record for read in read_gff3_records(text_lines(handle))]
     assert records
     assert any(record.features for record in records)

@@ -5,17 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from BCBio import GFF
 
 from gbdraw.api.record_planning import resolve_record_inputs
 from gbdraw.api.requests import GffFastaInputSource, RecordCardinality, RecordInput
 from gbdraw.core.record_metadata import _feature_source_index_map, _iter_source_features, _source_feature_index
-from gbdraw.io.genome import (
-    _normalize_gff3_multipart_features,
-    filter_features_by_type,
-    load_gff_fasta,
-    parse_gff_fasta,
-)
+from gbdraw.io import genome
+from gbdraw.io.genome import filter_features_by_type, load_gff_fasta, parse_gff_fasta
+from gbdraw.io.gff3_records import read_gff3_records
 
 INPUTS = Path(__file__).parent / "test_inputs"
 NESTED_GFF3 = """\
@@ -57,7 +53,8 @@ def test_type_filters_of_one_parse_select_the_source_features_in_order(source):
     gff, fasta = source
     parsed = parse_gff_fasta(str(gff), str(fasta), source_feature_catalogs=[])
     nested_types = [[feature.type for feature in record.features] for record in parsed]
-    reference = {record.id: _normalize_gff3_multipart_features(record) for record in GFF.parse(str(gff))}
+    with gff.open(encoding="utf-8") as handle:  # a second read of the file: the filters must not touch it
+        reference = {read.record.id: read.record for read in read_gff3_records(iter(handle))}
     for types in (*TYPE_SETS, *reversed(TYPE_SETS)):  # a filter must leave the parse as it found it
         for record in parsed:
             kept = filter_features_by_type(record, types, source_indexes=_feature_source_index_map(record.features))
@@ -79,8 +76,8 @@ def test_resolving_other_candidate_types_reuses_the_parse_and_equals_the_type_fi
 ):
     gff, fasta = source
     inputs = (RecordInput(GffFastaInputSource(gff, fasta), record_key="r", cardinality=RecordCardinality.ALL),)
-    parses, parse = [], GFF.parse
-    monkeypatch.setattr(GFF, "parse", lambda *args, **kwargs: parses.append(args) or parse(*args, **kwargs))
+    parses, parse = [], genome.read_gff3_records
+    monkeypatch.setattr(genome, "read_gff3_records", lambda lines: parses.append(lines) or parse(lines))
     parsed_sources = {}
     for candidates in (None, {"CDS"}, types):
         resolved = resolve_record_inputs(
