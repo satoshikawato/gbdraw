@@ -1717,7 +1717,7 @@
       "retireWhen": "the Web reads every text table through the Python readers (Worker) instead of its own readers, or one side stops reading these tables",
       "source": "table line reading fix (OV-4571, OV-4572, OV-4573, OV-4574, OV-4620): one owner of the lines Python reads on each side",
       "whyNotAskPython": "Session Load reads the stored tables into the editors without Python (a Load that needs no Python leaves the Worker unconstructed), and building a request reads the rows synchronously from the page; the command line cannot run the Web's code.",
-      "whyNotGenerate": "The rule is a parse of text, not a value. Its one value, the set of spaces Python's str.strip() takes, is already generated (PYTHON_SPACE_PATTERN, tools/generate_web_contracts.py); what remains is code in each language.",
+      "whyNotGenerate": "The rule is a parse of text, not a value. Its one value, the characters a line and a key cell lose at their ends (the spaces Python's str.strip() takes and U+FEFF), is already generated (TYPED_LIST_TRIMMED_PATTERN, tools/generate_web_contracts.py); what remains is code in each language.",
       "retireBy": "2027-06-30",
       "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. That fix also retires the row concern:editor-table-readers, the same twin (the Python and Web readers of the editor tables, their comments and blank lines), which this vector now pins, so the registry does not grow once both pull requests have merged."
     }
