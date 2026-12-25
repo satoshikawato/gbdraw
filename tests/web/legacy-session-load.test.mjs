@@ -282,8 +282,8 @@ test('a settings-only Session 42 still loads settings only: its empty File cards
 });
 
 test('a settings-only Session 42 installs its placed Circular track stack as stored: unset slot sides stay unset (OV-4775)', async () => {
-  // A settings-only Load resolves no track placements (R11), and the file's version decides it, not that of Python's
-  // Session 51 of it: a placed stack (track slots on) with unset sides keeps them unset, where a resolved one is placed
+  // A settings-only Load does not fit its Depth tracks (fitDepth), and the file's version decides it, not that of Python's
+  // Session 51 of it: a placed stack (track slots on) with unset sides keeps them unset, where the Depth fit places it
   // about its features row.
   const session = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/settings-only.v42.json.gz', import.meta.url))));
   const adv = { ...session.config.adv, circular_track_slots_enabled: true };
@@ -293,6 +293,20 @@ test('a settings-only Session 42 installs its placed Circular track stack as sto
   const circular = state.drawingList().find((drawing) => drawing.mode === 'circular');
   assert.equal(circular.adv.circular_track_slots_enabled, true);
   assert.deepEqual(circular.adv.circular_track_slots, adv.circular_track_slots);
+});
+
+test('Load fits a Session 30\'s Depth rows, as 0.14.5 did, and leaves a settings-only Session 42\'s as stored (OV-4775)', async () => {
+  // A manual Circular Depth row that names no Depth series (one series, no file): the Depth fit turns it off and lists it.
+  const row = { id: 'depth_manual', renderer: 'depth', enabled: true, side: 'inside', z: 0, params: { track_index: 4 } };
+  const settingsOnly = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/settings-only.v42.json.gz', import.meta.url))));
+  for (const [session, enabled, listed] of [[{ ...fixture('BGC0000708-BGC0000713.v30'), results: [] }, false, ['depth_manual']], [settingsOnly, true, []]]) {
+    const adv = { ...session.config.adv, circular_track_slots: [...session.config.adv.circular_track_slots, row] };
+    const loaded = await load({ ...session, config: { ...session.config, adv } });
+    assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+    const circular = state.drawingList().find((drawing) => drawing.mode === 'circular');
+    assert.equal(circular.adv.circular_track_slots.find(({ id }) => id === row.id).enabled, enabled, `Session ${session.version}`);
+    assert.deepEqual(loaded.repairs.filter(({ code }) => code === 'depth-row-disabled').map(({ label }) => label), listed, `Session ${session.version}`);
+  }
 });
 
 test('a request-less Session 30 shows its alignment target and saves a file Python reads (OV-2006, OV-2047)', async () => {
