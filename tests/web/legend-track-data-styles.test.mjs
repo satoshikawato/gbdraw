@@ -14,6 +14,22 @@ import {
   depthSeriesLegendCaptions, ensureDepthTrackConfigCount, getDepthTrackFileBaseName, isDepthTrackAutoLabel
 } from '../../gbdraw/web/js/services/depth-track-state.js';
 
+const TRACK_SLOT_ROWS = JSON.parse(readFileSync(new URL('../fixtures/legend_track_slot_rows.json', import.meta.url), 'utf8')).cases;
+// The keys of a series named `name` as Python writes them (`series_row_names`), read from the shared vector so a change
+// of Python's rule fails here: a lone unnamed Depth series draws one row (`Depth`) above its baseline, and its (+) and
+// (-) rows where it goes below; their suffixes follow any name.
+const loneDepthKeys = TRACK_SLOT_ROWS
+  .filter(({ slots, depthTracks }) => slots === null && depthTracks?.length === 1 && depthTracks[0].label === '')
+  .map(({ rows }) => rows.filter(([, slot]) => slot === 'depth').map(([key]) => key));
+const [ONE_ROW] = loneDepthKeys.find((keys) => keys.length === 1);
+const SERIES_SUFFIXES = loneDepthKeys.find((keys) => keys.length === 2).map((key) => key.slice(ONE_ROW.length));
+/** @param {string} name */
+const seriesRowNames = (name) => [name, ...SERIES_SUFFIXES.map((suffix) => `${name}${suffix}`)];
+
+test('the vector holds one unnamed Depth series of one row and of two rows', () => {
+  assert.deepEqual(SERIES_SUFFIXES.map((suffix) => `${ONE_ROW}${suffix}`), loneDepthKeys.find((keys) => keys.length === 2));
+});
+
 test('track data names the legend labels of annotation sets and the sourced Depth series (OV-65)', () => {
   const captions = trackDataLegendCaptions({
     annotationSets: [
@@ -29,17 +45,14 @@ test('track data names the legend labels of annotation sets and the sourced Dept
     sourcedDepthTrackIndexes: [0]
   });
   // A Depth series names its one row and its (+) and (-) rows (OV-4806).
-  assert.deepEqual([...captions].sort(), [
-    'Coverage', 'Coverage (+)', 'Coverage (-)', 'Region X', 'Set', 'sample', 'sample (+)', 'sample (-)'
-  ]);
+  assert.deepEqual([...captions].sort(), [...seriesRowNames('Coverage'), 'Region X', 'Set', ...seriesRowNames('sample')]);
 });
 
 // The Depth rows Python draws for series without a label: Depth for one,
 // Depth 1, Depth 2 ... for several (`_default_depth_track_labels`; the shared
 // vector's unnamed Circular cases). A series the Web adds keeps no label, so
 // its name follows the series count as the CLI draws it (OV-1508).
-const UNNAMED_DEPTH_CASES = JSON.parse(readFileSync(new URL('../fixtures/legend_track_slot_rows.json', import.meta.url), 'utf8'))
-  .cases.filter(({ mode, slots, depthTracks }) => mode === 'circular' && slots === null
+const UNNAMED_DEPTH_CASES = TRACK_SLOT_ROWS.filter(({ mode, slots, depthTracks }) => mode === 'circular' && slots === null
     && Array.isArray(depthTracks) && depthTracks.every(({ label }) => label === ''));
 
 test('a Depth series the Web adds without a name keeps no label and is named as Python names it (OV-1508)', () => {
@@ -50,7 +63,7 @@ test('a Depth series the Web adds without a name keeps no label and is named as 
     assert.deepEqual(configs.map(({ label }) => label), depthTracks.map(() => ''), name);
     const indexes = depthTracks.map((_, index) => index);
     // Each name with the (+) and (-) rows of the same series (OV-4806).
-    const seriesRows = pythonNames.flatMap((key) => [key, `${key} (+)`, `${key} (-)`]);
+    const seriesRows = pythonNames.flatMap(seriesRowNames);
     assert.deepEqual([...trackDataLegendCaptions({ depthTracks: configs, sourcedDepthTrackIndexes: indexes })], seriesRows, name);
     assert.deepEqual([...trackDataLegendCaptions({ sourcedDepthTrackIndexes: indexes })], seriesRows, name);
     assert.deepEqual(depthSeriesLegendCaptions({ depthTracks: configs, slots: [] }), pythonNames, name);
