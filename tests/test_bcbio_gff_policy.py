@@ -53,6 +53,10 @@ def test_bcbio_gff_version_is_the_same_everywhere() -> None:
         f"{wheel_path} in gbdraw/_web_assets.py; update pyproject.toml, recipe/meta.yaml, "
         "gbdraw/_web_assets.py and tools/immutable-web-assets.json together"
     )
+    assert pyproject["project"]["optional-dependencies"]["gff3-oracle"] == [f"bcbio-gff=={version}"], (
+        f"the gff3-oracle extra in pyproject.toml must pin bcbio-gff=={version}, the version "
+        "that dependencies and the Web wheel use"
+    )
 
     recipe = (REPO_ROOT / "recipe" / "meta.yaml").read_text(encoding="utf-8")
     assert re.search(rf"^\s+- bcbio-gff =={re.escape(version)}\s*$", recipe, re.MULTILINE), (
