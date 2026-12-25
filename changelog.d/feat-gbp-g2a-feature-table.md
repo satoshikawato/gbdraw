@@ -22,10 +22,11 @@
 - Changed: gbdraw reads GFF3 files with its own reader and no longer needs
   bcbio-gff to run, on the command line or in the Web app; GFF3 files read
   the same features as before.
-- Changed: the Web app's open source notices now list bcbio-gff, whose GFF3
-  parsing rules gbdraw's reader ports, with the Biopython License Agreement
-  text, which the Biopython row now links too; the gbdraw wheel and source
-  archive carry that text as `LICENSE_BCBIO_GFF.txt`.
+- Changed: the Web app's open source notices list bcbio-gff for the GFF3
+  parsing rules gbdraw's reader ports, no longer as a bundled wheel, and now
+  show its license text, the Biopython License Agreement, which the Biopython
+  row links too; the gbdraw wheel, source archive and conda package carry
+  that text as `LICENSE_BCBIO_GFF.txt`.
 - Fixed: three kinds of GFF3 row no longer make gbdraw refuse the whole
   file: a "." attributes column reads as no attributes (OV-4785); a child
   outside each of the rows that share its parent's ID (a trans-spliced gene,

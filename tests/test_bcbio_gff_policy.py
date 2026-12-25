@@ -34,13 +34,6 @@ def _pyproject() -> dict:
     return tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
 
-def _recipe_run_requirements() -> list[str]:
-    recipe = (REPO_ROOT / "recipe" / "meta.yaml").read_text(encoding="utf-8")
-    run = re.search(r"^  run:\n((?:    - .*\n)+)", recipe, re.MULTILINE)
-    assert run, "recipe/meta.yaml has no requirements/run list"
-    return [line.strip()[2:] for line in run.group(1).splitlines()]
-
-
 def _bcbio_imports(path: Path) -> list[int]:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     lines = []
@@ -69,8 +62,8 @@ def test_bcbio_gff_is_not_a_runtime_dependency() -> None:
     dependencies = [item for item in _pyproject()["project"]["dependencies"] if _names_bcbio_gff(item)]
     assert dependencies == [], f"pyproject.toml lists bcbio-gff as a dependency of gbdraw: {dependencies}"
 
-    run = [item for item in _recipe_run_requirements() if _names_bcbio_gff(item)]
-    assert run == [], f"recipe/meta.yaml lists bcbio-gff as a run requirement: {run}"
+    recipe = (REPO_ROOT / "recipe" / "meta.yaml").read_text(encoding="utf-8")
+    assert "bcbio" not in recipe, "recipe/meta.yaml names bcbio-gff (a conda package name is lower case)"
 
     wheels = [path.as_posix() for path in PYODIDE_LOCAL_WHEELS if path.name.lower().startswith("bcbio_gff-")]
     assert wheels == [], f"gbdraw/_web_assets.py lists a bcbio-gff wheel for the Web app: {wheels}"

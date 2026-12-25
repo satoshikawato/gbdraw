@@ -18,6 +18,7 @@ from gbdraw.api.requests import (
 from gbdraw.io.regions import parse_region_spec
 from gbdraw.render.interactive_context import build_interactive_svg_context
 from gbdraw.session import build_session_document
+from tests.utils.feature_fixtures import served_gff3
 from tests.utils.session_drawing_view import session_view
 from tests.utils.session_files import embedded_session
 from gbdraw.web_support.feature_catalog import build_feature_catalog_item
@@ -219,19 +220,6 @@ def test_shared_source_catalog_preserves_fixed_preplacement_public_ids():
     assert _catalog_identity(_resolve(_input(source)))[0] == expected
 
 
-def _served_gff3(*records):
-    """``read_gff3_records`` serving ``records`` as a GFF3 file's: each with the table of its features in preorder."""
-    from gbdraw.io.feature_table import from_seq_features
-    from gbdraw.io.gff3_records import Gff3Record
-
-    def preorder(features):
-        for feature in features:
-            yield feature
-            yield from preorder(getattr(feature, "sub_features", None) or ())
-
-    return lambda _lines: [Gff3Record(record, from_seq_features(list(preorder(record.features)))) for record in records]
-
-
 def test_gff_collision_ids_use_complete_source_order_across_visibility(tmp_path, monkeypatch):
     from dataclasses import replace
 
@@ -245,7 +233,7 @@ def test_gff_collision_ids_use_complete_source_order_across_visibility(tmp_path,
     for feature in (*source.features, *source.features[0].sub_features):
         if not hasattr(feature, "sub_features"):
             feature.sub_features = []
-    monkeypatch.setattr(gff3_records, "read_gff3_records", _served_gff3(source))
+    monkeypatch.setattr(gff3_records, "read_gff3_records", served_gff3(source))
     gff, fasta = tmp_path / "source.gff", tmp_path / "source.fa"
     gff.write_text("##gff-version 3\n")
     fasta.write_text(f">{source.id}\n{source.seq}\n")

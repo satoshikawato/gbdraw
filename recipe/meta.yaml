@@ -46,6 +46,7 @@ about:
   license_file:
     - "LICENSE.txt"
     - "LICENSE_LIBERATION_FONTS.txt"
+    - "LICENSE_BCBIO_GFF.txt"
   summary: "A genome diagram generator for microbes and organelles"
   description: |
     gbdraw is a tool for generating high-quality genome diagrams.

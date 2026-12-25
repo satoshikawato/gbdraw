@@ -1,6 +1,15 @@
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Iterator
+from typing import TYPE_CHECKING
+
 from Bio.SeqFeature import CompoundLocation, SeqFeature, SimpleLocation
+from Bio.SeqRecord import SeqRecord
 
 from gbdraw.features.objects import FeatureLocationPart, FeatureObject
+
+if TYPE_CHECKING:
+    from gbdraw.io.gff3_records import Gff3Record
 
 
 def make_origin_spanning_seq_feature() -> SeqFeature:
@@ -36,3 +45,16 @@ def make_origin_spanning_feature_object(record_id: str = "rec1") -> FeatureObjec
         qualifiers={},
         record_id=record_id,
     )
+
+
+def served_gff3(*records: SeqRecord) -> Callable[[Iterator[str]], list[Gff3Record]]:
+    """A ``read_gff3_records`` serving ``records`` as a GFF3 file's: each with the table of its features in preorder."""
+    from gbdraw.io.feature_table import from_seq_features
+    from gbdraw.io.gff3_records import Gff3Record  # here: importing the fixtures loads no GFF3 reader
+
+    def preorder(features: Iterable[SeqFeature]) -> Iterator[SeqFeature]:
+        for feature in features:
+            yield feature
+            yield from preorder(getattr(feature, "sub_features", None) or ())
+
+    return lambda _lines: [Gff3Record(record, from_seq_features(list(preorder(record.features)))) for record in records]

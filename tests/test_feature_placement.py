@@ -34,6 +34,7 @@ from gbdraw.features.placement import _LANE_SIDES, FeaturePlacementOverride, Fea
 from gbdraw.features.source import capture_source_features
 from gbdraw.io.regions import parse_region_spec
 from tests.utils.svg_compare import PATH_ROUNDING, assert_nested_approx
+from tests.utils.feature_fixtures import served_gff3
 from gbdraw.session_request_codec import (
     CanonicalRequestEncodingError,
     encode_canonical_request,
@@ -767,19 +768,6 @@ def test_gff_source_catalog_retains_features_before_loader_visibility_filter(tmp
     assert shown.inputs.record_features[0].foreground[0].source_feature_index == 0
 
 
-def _served_gff3(*records):
-    """``read_gff3_records`` serving ``records`` as a GFF3 file's: each with the table of its features in preorder."""
-    from gbdraw.io.feature_table import from_seq_features
-    from gbdraw.io.gff3_records import Gff3Record
-
-    def preorder(features):
-        for feature in features:
-            yield feature
-            yield from preorder(getattr(feature, "sub_features", None) or ())
-
-    return lambda _lines: [Gff3Record(record, from_seq_features(list(preorder(record.features)))) for record in records]
-
-
 def test_gff_catalog_capture_keeps_duplicate_biological_records_instance_aligned(
     tmp_path, monkeypatch
 ):
@@ -792,7 +780,7 @@ def test_gff_catalog_capture_keeps_duplicate_biological_records_instance_aligned
     for record in (first, second):
         for feature in record.features:
             feature.sub_features = []
-    monkeypatch.setattr(gff3_records, "read_gff3_records", _served_gff3(first, second))
+    monkeypatch.setattr(gff3_records, "read_gff3_records", served_gff3(first, second))
     gff, fasta = tmp_path / "source.gff3", tmp_path / "source.fasta"
     gff.write_text("##gff-version 3\n")
     SeqIO.write(_record(), fasta, "fasta")
