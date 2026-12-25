@@ -4,9 +4,9 @@
   Session saved by the Web app does. The figure is unchanged.
 - Fixed: A Session saved by `gbdraw circular` with `--circular_track_slot` and
   no `--circular_track_axis_index` now records the lane of its features track
-  and the side of its other tracks as the drawing uses them (for example the
-  split lane of the Middle track type), so the Web app opens it with the tracks
-  where the command drew them. The figure is unchanged.
+  and the side of its other drawn tracks as the drawing uses them (for example
+  the split lane of the Middle track type), so the Web app opens it with the
+  tracks where the command drew them. The figure is unchanged.
 - Fixed: A Session saved from the Python API with Circular tracks given as text
   (for example `"features:features"`) records the side and lane of each track
   as a Session saved by `gbdraw circular` does.
