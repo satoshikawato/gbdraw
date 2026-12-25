@@ -562,8 +562,8 @@ Users restore the snapshot that their first boot at an address made and kept
 (below). In CI, each `playwright-functional` shard builds one after `Prepare
 browser wheel` into `$RUNNER_TEMP/pyodide-snapshot` and passes that directory
 to the tests; a build failure fails the job. Other jobs build none, and their
-contexts make a kept snapshot as a user's first visit does (D-45 of the
-result-drawn-state campaign: no served snapshot and no timing change for them);
+contexts make a kept snapshot as a user's first visit does (they run the
+path of a user's first visit, and no performance spec times the first boot or the first result);
 only the functional shards serve one.
 `node tools/build_pyodide_snapshot.mjs <dir>` boots Pyodide
 in Node, runs the Worker's package recipe (`installRuntimePackages`: Pyodide
@@ -572,7 +572,7 @@ installs the dependency wheels and the gbdraw wheel),
 runs the Worker helpers, checks that every installed distribution's
 requirements are installed, and writes `snapshot.bin` (the Wasm memory),
 `state.json` (the side-module linker state and the key) and `fs.bin`
-(the site-packages files), about 170 MB, in 5 to 10 seconds. It needs a Node
+(the site-packages files), about 184 MB, in 5 to 10 seconds. It needs a Node
 with WebAssembly JSPI (`WebAssembly.Suspending`), as Chromium has, such as the
 version in `.node-version`: without JSPI Pyodide's function table starts one
 entry shorter, Chromium cannot restore the snapshot, and the builder refuses
@@ -601,9 +601,11 @@ kept one: a single Cache Storage entry named `gbdraw-pyodide-snapshot` per
 address, with the key in its `x-gbdraw-snapshot-key` header. With no entry, the
 first boot is cold, captures the state after the helpers and before the first
 request, and writes the entry once the reply of its first request has been
-posted (the first figure is returned), replacing an entry of another key. A kept entry that is missing, of another key, damaged,
-too large for the free space, or that fails to restore is discarded and the boot
-is cold, without a message.
+posted (the first figure is returned), replacing an entry of another key. With no usable entry (none, another
+key, damaged) the boot is cold, without a message, and writes a new entry when
+there is room; when there is no room, nothing is written. After a restore fails,
+the entry is deleted and the page's later Workers boot cold without making one
+until the page is loaded again.
 
 The Worker boots cold whenever a restore fails: a missing file or one that
 takes longer than 60 seconds to download, another recipe format, runtime inputs,
