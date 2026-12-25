@@ -128,7 +128,9 @@ def _configure_slots(page: Page) -> tuple[dict[str, Any], ...]:
     features = page.get_by_role(
         "group", name="Circular track slot features", exact=True
     )
-    features.locator("select").last.select_option("split")
+    features.get_by_role(
+        "combobox", name="Feature lane features", exact=True
+    ).select_option("split")
 
     depth = page.get_by_role(
         "group", name="Circular track slot depth", exact=True

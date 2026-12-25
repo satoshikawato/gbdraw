@@ -64,7 +64,10 @@ const load = async (session) => {
     const changed = transformLegacyResultSvg(svg, data);
     transformed.push({ svg, side: storedSide(svg), data });
     return changed;
-  }, { appliesToContent: (...args) => transformLegacyResultSvg.appliesToContent(...args) });
+  }, {
+    appliesToContent: (...args) => transformLegacyResultSvg.appliesToContent(...args),
+    bindsComposition: (...args) => transformLegacyResultSvg.bindsComposition(...args)
+  });
   /** @type {string[][]} */
   const dialogs = [];
   /** @type {string[]} */

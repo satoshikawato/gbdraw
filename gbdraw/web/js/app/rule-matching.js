@@ -3,8 +3,9 @@ import { normalizeSpecificRule } from '../services/specific-color-rules.js';
 import { featureIdentityKey, featureIdentityKeyOf, parseFeatureIdentityKey } from '../services/feature-placement.js';
 import { diagnosticError, normalizeUserFacingError } from '../utils/error-normalization.js';
 import { toRaw } from '../utils/vue-raw.js';
+import { writtenSpecificRuleCells } from '../services/file-imports.js';
 import { appliedFeatureColors } from '../utils/color-utils.js';
-import { featureVisibilityRows } from '../services/feature-visibility.js';
+import { featureVisibilityRows, numberedFeatureVisibilityRules } from '../services/feature-visibility.js';
 import {
   recordRuleMatches, recordVisibilityMatches, requestRuleResults, ruleKey, storedRowIdentity, visibilityRuleKey
 } from '../services/rule-matchers.js';
@@ -14,9 +15,9 @@ import {
 /** @import { SpecificColorRule } from '../services/specific-color-rules.js' */
 /** @import { DrawingState, LinearSeq, WebState } from '../state.js' */
 /** @import { RequestProgress } from '../services/diagram-generation.js' */
-/** @import { FeatureVisibilityRule } from '../services/feature-visibility.js' */
+/** @import { FeatureVisibilityRuleDraft } from '../services/feature-visibility.js' */
 /** @import { CatalogRuleRows, CatalogRulesPayload, ColorSynthesisPayload } from '../services/diagram-worker-protocol.js' */
-/** @import { CatalogColorEdit, CatalogRuleLabel, CatalogRuleMatches, ColorRuleCondition, FeatureSequenceInput, JoinedLegendRow, LabelRuleRow, SynthesizedColorRules } from '../contracts/rule-synthesis.generated.js' */
+/** @import { CatalogColorEdit, CatalogRuleLabel, CatalogRuleMatches, ColorRuleCondition, ColorRuleInput, FeatureSequenceInput, JoinedLegendRow, LabelRuleRow, SynthesizedColorRules, VisibilityRuleRow } from '../contracts/rule-synthesis.generated.js' */
 
 /**
  * The values a feature of feature catalog 5 was drawn with (`null` once unknown).
@@ -169,6 +170,23 @@ export const runWhenPrepared = (state, preparations, commit, stale = () => undef
  * @typedef {{ onProgress?: ((progress: RequestProgress) => void) | null }} RuleEvaluationOptions
  */
 /**
+ * The file line of each pattern a Specific colors file brings, by rule key
+ * (`ruleKey`): a color row sent with its key's line carries it, and Python
+ * names that line when it refuses the row (OV-4624); a row without one, such
+ * as an editor row, is refused without a line.
+ * @typedef {{ lines?: ReadonlyMap<string, number> }} RuleFileLines
+ */
+/**
+ * The color rows of keyed conditions (`colorRuleConditions`), each with the file line `lines` holds for its key,
+ * which Python names when it refuses the row (OV-4624).
+ * @param {readonly (readonly [string, ColorRuleCondition])[]} conditions @param {RuleFileLines['lines']} lines
+ * @returns {ColorRuleInput[]}
+ */
+const withFileLines = (conditions, lines) => conditions.map(([key, rule]) => {
+  const line = lines?.get(key);
+  return line === undefined ? rule : { ...rule, line };
+});
+/**
  * What `prepareDrawn` resolves to when Generate rejects the visibility rule
  * table: the evaluation's error.
  * @typedef {{ error: unknown }} RuleTableRejection
@@ -180,11 +198,16 @@ export const runWhenPrepared = (state, preparations, commit, stale = () => undef
  */
 export const visibilityTableError = (outcome) => (typeof outcome === 'object' ? outcome.error : undefined);
 
-// A visibility rule table as Python reads it, in table order.
-/** @param {readonly FeatureVisibilityRule[]} rules */
-const visibilityDraft = (rules) => rules.map((rule) => ({
+// A visibility rule table as Python reads it: the rules a request carries, in
+// table order, each with its table row, which Python names when it refuses one
+// (the file line Generate's writer gives it, OV-4646).
+/**
+ * @param {readonly FeatureVisibilityRuleDraft[]} rules
+ * @returns {VisibilityRuleRow[]}
+ */
+const visibilityDraft = (rules) => numberedFeatureVisibilityRules(rules).map(({ rule, line }) => ({
   recordId: rule.recordId, featureType: rule.featureType, qualifier: rule.qualifier,
-  value: rule.value, action: rule.action
+  value: rule.value, action: rule.action, line
 }));
 
 /** @typedef {boolean | RuleTableRejection} VisibilityOutcome */
@@ -195,7 +218,7 @@ const visibilityDraft = (rules) => rules.map((rule) => ({
 // now (`rules`), as that newest evaluation answers: a promise while it runs,
 // false for a table no evaluation read. It evaluates nothing. `draft` is the
 // table the drawing holds now, as Python reads it.
-/** @param {{ visibilityRules: () => readonly FeatureVisibilityRule[] }} drawing */
+/** @param {{ visibilityRules: () => readonly FeatureVisibilityRuleDraft[] }} drawing */
 const createVisibilityVerdict = ({ visibilityRules: rules }) => {
   /** @type {{ table: string, outcome: VisibilityOutcome | Promise<VisibilityOutcome> }} */
   let newest = { table: '[]', outcome: true };
@@ -222,13 +245,16 @@ const createVisibilityVerdict = ({ visibilityRules: rules }) => {
   };
 };
 
-// Each rule by its key, as the request writes it (`normalizeSpecificRule`: a missing field is empty).
+// Each rule by its key, with the cells Generate's writer writes (`writtenSpecificRuleCells`), so Python judges the line
+// Generate reads (OV-4720). The key is the rule's own, so the matches stay found by the rule as the editor holds it.
 /**
  * @param {readonly Partial<SpecificColorRule>[]} rules
  * @returns {Map<string, ColorRuleCondition>}
  */
-const colorRuleConditions = (rules) => new Map(rules.map((rule) => [ruleKey(rule), {
-  feat: rule.feat ?? '', qual: rule.qual ?? '', val: rule.val ?? '' }]));
+const colorRuleConditions = (rules) => new Map(rules.map((rule) => {
+  const { feat, qual, val } = writtenSpecificRuleCells(rule);
+  return [ruleKey(rule), { feat, qual, val }];
+}));
 
 /**
  * @typedef {object} RulePreparationOptions
@@ -248,7 +274,8 @@ const colorRuleConditions = (rules) => new Map(rules.map((rule) => [ruleKey(rule
  * @property {{ value: boolean }} [pending] Receives whether a preparation is running.
  * @property {{ value: boolean }} [blocking] Receives whether an edit's preparation is running: one
  *   that is not a `view` preparation (OV-377). Save and Load wait for it.
- * @property {() => readonly FeatureVisibilityRule[]} [visibilityRules] The Feature visibility rule rows, in table order.
+ * @property {() => readonly FeatureVisibilityRuleDraft[]} [visibilityRules] The Feature visibility table, every row in
+ *   table order (a row a request leaves out too: the rows Python reads keep their table row).
  */
 
 /**
@@ -290,7 +317,7 @@ const acceptedIn = (validated) => (/** @type {Partial<SpecificColorRule>} */ rul
  * The rule preparation: every owner that reads rule matches runs through it
  * (R13), as the whole-object `rulePreparation` or as one function of it.
  * @typedef {object} RulePreparation
- * @property {(rules?: readonly Partial<SpecificColorRule>[], options?: RulePreparationTargets & { blocked?: () => boolean, view?: boolean } & RuleEvaluationOptions) => boolean | Promise<boolean>} prepare
+ * @property {(rules?: readonly Partial<SpecificColorRule>[], options?: RulePreparationTargets & { blocked?: () => boolean, view?: boolean } & RuleFileLines & RuleEvaluationOptions) => boolean | Promise<boolean>} prepare
  *   True at once when the matches of `rules` are prepared, else a promise of whether they are now.
  *   `options.blocked` says whether a Session operation discards the matches (default: any Session operation);
  *   the other options are the evaluation's.
@@ -301,7 +328,7 @@ const acceptedIn = (validated) => (/** @type {Partial<SpecificColorRule>} */ rul
  *   `strict` rejects when the color preparation fails and resolves to false when it is stale, as a run does.
  *   `view` marks a preparation that only reads the matches (a popup opening): it does not raise `blocking`.
  * @property {(rules?: readonly Partial<SpecificColorRule>[]) => boolean} isPrepared
- * @property {(rules?: readonly Partial<SpecificColorRule>[], options?: RulePreparationTargets & { asGiven?: boolean, alsoMatch?: readonly Partial<SpecificColorRule>[] } & RuleEvaluationOptions) => Promise<RuleCandidate | null>} prepareCandidate
+ * @property {(rules?: readonly Partial<SpecificColorRule>[], options?: RulePreparationTargets & { asGiven?: boolean, alsoMatch?: readonly Partial<SpecificColorRule>[] } & RuleFileLines & RuleEvaluationOptions) => Promise<RuleCandidate | null>} prepareCandidate
  *   `options.asGiven` prepares the rules as they are, without writing them as `normalizeSpecificRule` does.
  *   `options.alsoMatch` are rows the same request also matches, not rows of the candidate: those whose keys Python
  *   has accepted (a row it never accepted is left out, so it cannot refuse the request).
@@ -310,6 +337,11 @@ const acceptedIn = (validated) => (/** @type {Partial<SpecificColorRule>} */ rul
  *   request or the stored rows of a Result without one (`labelRuleWinners`); null with neither.
  * @property {(group: GroupColorEdit, rules: readonly SpecificColorRule[]) => Promise<SynthesizedColorRules>} synthesizeGroup
  *   Python's rules for coloring `group.features` as one group over the rule table `rules` and the whole catalog.
+ * @property {(text: string) => Promise<CatalogRuleMatches>} checkWhitelist
+ *   Python's check of a Label whitelist's table text (the text `serializeLabelWhitelistRules` writes, or an imported
+ *   file's), read with Generate's reader and compiled as Generate compiles it, over no rows (kind `whitelist`): it
+ *   matches nothing, and a refusal names the file line, which is the table row of an editor row. The editor and the
+ *   file import ask it (OV-4622, OV-4645).
  * @property {() => RuleInputsSnapshot} snapshot The inputs the matches depend on.
  * @property {(before: RuleInputsSnapshot) => boolean} isCurrent Whether `before` is still the current inputs.
  * @property {() => boolean | Promise<boolean>} visibilityTableRejected Whether Generate rejects the visibility rule
@@ -384,7 +416,8 @@ const synthesizeGroupOver = async (targets, { scope, features: selected, labels,
       scope,
       selected: [...identities.values()],
       labels: [...identities.keys()].map((key) => labelsByKey.get(key) || []),
-      rules: rules.map(({ feat, qual, val, color, cap }) => ({ feat, qual, val, color, cap })),
+      // The cells Generate's writer writes (OV-4721); Python answers the rules by index, so the editor keeps its own.
+      rules: rules.map(writtenSpecificRuleCells),
       color,
       caption,
       joins,
@@ -510,7 +543,7 @@ export const createRulePreparation = ({
   /** @type {RulePreparation['prepare']} */
   const prepare = (rules = state.activeDrawing().manualSpecificRules, {
     blocked = () => Boolean(state.sessionOperationAvailability()), view = false, targets = features(),
-    request = committedRequest(), ...options
+    request = committedRequest(), lines, ...options
   } = {}) => {
     const draft = colorRuleConditions([...rules, ...retained]);
     // The rows are matched over the request they are rows of (`requestRuleResults`).
@@ -521,7 +554,7 @@ export const createRulePreparation = ({
     if (keys.length === 0) return true;
     const before = snapshot();
     const release = track(view);
-    return evaluate({ ...rowsOf(results), kind: 'color', rules: sent.map(([, rule]) => rule) }, options)
+    return evaluate({ ...rowsOf(results), kind: 'color', rules: withFileLines(sent, lines) }, options)
       .then((reply) => {
         if (!isCurrent(before) || blocked()) return false;
         keys.forEach((key) => validated.add(key));
@@ -584,6 +617,7 @@ export const createRulePreparation = ({
   return {
     prepare, retain, prepareDrawn, isPrepared, prepareCandidate, synthesizeGroup, snapshot,
     labelWinners: (rules, targets) => labelRuleWinners(evaluate, rowsResults(), rules, targets),
+    checkWhitelist: (text) => evaluate({ canonicalRequest: null, kind: 'whitelist', rules: text }),
     isCurrent, visibilityTableRejected: visibilityVerdict.rejected, pending
   };
 };

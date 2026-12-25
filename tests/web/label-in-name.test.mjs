@@ -1,7 +1,8 @@
-// WCAG 2.5.3 label in name (OV-4403, OV-4415, OV-4433, OV-4510): an element named with
+// WCAG 2.5.3 label in name (OV-4403, OV-4415, OV-4433, OV-4510, OV-4605): an element named with
 // aria-label or :aria-label keeps the text it shows in that name, so a speech-input user who
 // says what they see reaches it. What it shows is, in this order, the first that exists:
-// - for a button, a link, a summary or an element with such a role: its own text;
+// - for a button, a link, a summary or an element with such a role: its own text, where a
+//   <settings-section-title> shows its section's catalog title;
 // - for a control of a form (an input, a select, a textarea or a component that passes the
 //   name to one): the <label> that wraps it, the one whose `for` names its id, or, for a
 //   control no <label> wraps, the caption just before it: a <label> or an element of a
@@ -10,6 +11,14 @@
 // - for such a control with none of these: the caption of its row, the caption that is the
 //   first child of the nearest element holding the control in a later child (the Stroke row
 //   of the feature editor: one caption, then the color and the width);
+// - for such a control with none of these: the legend of the nearest <fieldset> around it
+//   that has one shown (not `sr-only`), the only caption a speech-input user sees for it
+//   (the From and To selects of an unplaced comparison draft under 'Unplaced draft'). The
+//   legend is the one owner of its text: such a control's name references the legend with
+//   aria-labelledby, the legend's id first and its own after it ('Label', then 'Text'), and
+//   no own aria-label of it holds the legend's text as whole words in any form ('Label
+//   text', 'Copy to: ...', '... to copy to'), a copy that a translation could word
+//   otherwise than the legend;
 // - for such a control with none of these: its placeholder, the only text a speech-input
 //   user sees on it (W3C, Understanding 2.5.3: placeholder text may be a candidate for
 //   label in name), unless the page offers that text as a value of a field, as the text of
@@ -23,15 +32,19 @@
 // beside its select). The rule reads both ways: each text it may show is in a t('...') key of
 // the name, or in a static name, and each key of the name holds one of those texts (case and
 // the names of placeholders aside; a closing ellipsis or a closing parenthesis of the shown
-// text need not be said). Text that shows a value (a record name, a <select>'s chosen
+// text need not be said; an '&' is said 'and'). A name given by aria-labelledby is the text
+// of the elements it references, in its order, and a reference to the element itself gives
+// its own aria-label (the gradient Start and End inputs: 'Color', then 'Start'). Text that shows a value (a record name, a <select>'s chosen
 // option, a summary's current setting) is not static and not read here; nor are symbols
 // without a word ('<' and '>' of the match buttons). A name built in a module, for an element
 // whose shown text the template binds (the settings rail), is checked by that module's own
-// test. The rule has no exception list.
+// test, and a summary that shows a module's text (the Linear File card's Depth tracks summary)
+// by the second test below. The rule has no exception list.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { loadPageVue } from './helpers/vue-runtime.mjs';
+import { SETTINGS_SECTIONS } from '../../gbdraw/web/js/services/settings-sections.js';
 
 const html = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
 const lineOf = (offset) => html.slice(0, offset).split('\n').length;
@@ -97,6 +110,7 @@ const parse = (src) => {
 
 // A catalog key of a name: t('...'), or the text of tx('context', '...').
 const KEY = /\b(?:t\(|tx\('(?:[^'\\]|\\.)*',\s*)'((?:[^'\\]|\\.)*)'/g;
+const SECTION_TITLES = new Map(SETTINGS_SECTIONS.flatMap((section) => (section.title ? [[section.key, section.title]] : [])));
 /** @param {HtmlNode} node */
 const elements = (node) => /** @type {HtmlNode[]} */ (node.children.filter((child) => !('text' in child)));
 /** @param {HtmlNode} node */
@@ -156,6 +170,8 @@ const labelCaptions = (label) => {
       const child = children[index];
       if ('text' in child) { parts.push(...captionParts(child.text)); continue; }
       if (NOT_CAPTION.has(child.tag)) continue;
+      // A section's title (`<settings-section-title section="...">`): the catalog title of that section.
+      if (child.tag === 'settings-section-title') { parts.push([SECTION_TITLES.get(child.attrs.section) ?? assert.fail(`line ${lineOf(child.at)}: no section ${child.attrs.section}`)]); continue; }
       // A short and a long caption of one place (`generate-bar-short`, `generate-bar-long`): a width shows one of them.
       const short = /(?:^|\s)(\S+)-short(?:\s|$)/.exec(child.attrs.class ?? '');
       const long = short && elements(node).find((sibling) => (sibling.attrs.class ?? '').split(/\s+/).includes(`${short[1]}-long`));
@@ -256,6 +272,21 @@ const placeholderOf = (control) => {
   if (!key || OPTION_TEXTS.has(key[1])) return null;
   return key[1].replace(/(?:\.\.\.|\u2026)$/u, '').replace(/\s*\([^()]*\)$/u, '');
 };
+/** The shown legend of the nearest <fieldset> around a control that has one, or null. @param {HtmlNode} control */
+const legendOf = (control) => {
+  for (let node = control.parent; node && node !== root; node = node.parent) {
+    if (node.tag !== 'fieldset') continue;
+    const legend = elements(node).find((child) => child.tag === 'legend' && !/(?:^|\s)sr-only(?:\s|$)/.test(child.attrs.class ?? ''));
+    if (legend) return legend;
+  }
+  return null;
+};
+/** Whether a control's only shown caption is the legend around it: no <label> or caption of its own, no row caption. @param {HtmlNode} node */
+const captionedByLegend = (node) => {
+  if (isPressable(node) || !isControl(node) || labelsOf(node).length || rowCaptionOf(node)) return false;
+  const legend = legendOf(node);
+  return Boolean(legend && labelCaptions(legend).length);
+};
 /** The static texts an element shows, by the order of the rule above. @param {HtmlNode} node @returns {string[]} */
 const shownTexts = (node) => {
   if (isPressable(node)) return labelCaptions(node);
@@ -264,27 +295,110 @@ const shownTexts = (node) => {
   if (captions.length) return captions.flatMap(labelCaptions);
   const row = rowCaptionOf(node);
   if (row) return labelCaptions(row);
+  if (captionedByLegend(node)) return labelCaptions(/** @type {HtmlNode} */ (legendOf(node)));
   const placeholder = placeholderOf(node);
   return placeholder === null ? [] : [placeholder];
 };
 
+/** The catalog keys (or the static text) of an element's own aria-label. @param {HtmlNode} node @returns {string[]} */
+const ownNameKeys = (node) => (node.attrs[':aria-label']
+  ? [...node.attrs[':aria-label'].matchAll(KEY)].map((match) => match[1])
+  : (node.attrs['aria-label'] ? [node.attrs['aria-label']] : []));
+/** The variables an element's v-for loops and those around it declare (`{ seq, idx } in ...` declares seq and idx). @param {HtmlNode} node */
+const loopVariables = (node) => {
+  const names = new Set();
+  for (let outer = node; outer; outer = outer.parent) {
+    const alias = outer.attrs['v-for']?.split(/\s(?:in|of)\s/)[0].replace(/[\w$]+\s*:/g, '').replace(/=[^,})\]]*/g, '');
+    for (const name of alias?.match(/[A-Za-z_$][\w$]*/g) ?? []) names.add(name);
+  }
+  return names;
+};
+/** The names an expression reads, outside the text of its string literals (`row-${cell.key}` reads cell). @param {string} expression */
+const namesRead = (expression) => expression
+  .replace(/`((?:[^`\\]|\\.)*)`/g, (_, body) => ` ${[...body.matchAll(/\$\{([^{}]*)\}/g)].map((part) => part[1]).join(' ')} `)
+  .replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, ' ')
+  .match(/(?<![\w$.])[A-Za-z_$][\w$]*/g) ?? [];
+/**
+ * Whether an element written once in the template, whose attribute `name` ('id' or ':id') is `value`, has that id once
+ * in the page. An element in a v-for is shown once per row: its id is one element's only when it is an `:id` whose
+ * expression reads a variable of one of its loops; a static id, or a constant `:id`, is every row's.
+ * @param {HtmlNode} node @param {string} name @param {string} value
+ */
+const shownOnce = (node, name, value) => {
+  const loop = loopVariables(node);
+  return loop.size === 0 || (name === ':id' && namesRead(value).some((read) => loop.has(read)));
+};
+/**
+ * The elements an aria-labelledby references, in its order, or null without one. Each id is written as `id="..."` or
+ * as the template of a v-for instance's `:id` (`annotation-color-caption-${setIndex}-${itemIndex}`), and names
+ * exactly one element of the page (`shownOnce`: inside a v-for, only an `:id` that reads a loop variable does).
+ * @param {HtmlNode} node
+ * @returns {HtmlNode[] | null}
+ */
+const labelledByOf = (node) => {
+  const bound = node.attrs[':aria-labelledby'];
+  const list = bound === undefined
+    ? node.attrs['aria-labelledby']
+    : (/^\s*`([^`]*)`\s*$/.exec(bound) ?? assert.fail(`line ${lineOf(node.at)}: :aria-labelledby is not a template of ids`))[1];
+  if (list === undefined) return null;
+  return list.trim().split(/\s+/).map((id) => {
+    const found = all.filter((other) => other.attrs.id === id || other.attrs[':id'] === `\`${id}\``);
+    assert.equal(found.length, 1, `line ${lineOf(node.at)}: its aria-labelledby id "${id}" names ${found.length} elements`);
+    const [name, value] = found[0].attrs.id === id ? ['id', id] : [':id', `\`${id}\``];
+    assert.ok(shownOnce(found[0], name, value), `line ${lineOf(node.at)}: its aria-labelledby id "${id}" is every row's of a v-for`);
+    return found[0];
+  });
+};
+/**
+ * The texts an element's name may be: with aria-labelledby, one text of each element it references joined in its
+ * order (the element itself giving its own aria-label); else its own aria-label.
+ * @param {HtmlNode} node
+ * @returns {string[]}
+ */
+const nameTexts = (node) => {
+  const labelledBy = labelledByOf(node);
+  if (!labelledBy) return ownNameKeys(node);
+  return combinations(labelledBy.map((element) => (element === node ? ownNameKeys(node) : labelCaptions(element))).filter((part) => part.length));
+};
+
 // A text as the check compares it: case aside, and each placeholder the same ({count} and {n} are both a value).
 /** @param {string} text */
-const comparable = (text) => text.toLowerCase().replace(/\{[^{}]*\}/g, '{}');
+const comparable = (text) => text.toLowerCase().replace(/\{[^{}]*\}/g, '{}').replace(/ & /g, ' and ');
 // A shown text as a name must hold it: without a closing ellipsis ("Choose file…" is said "Choose file") or a closing
 // parenthesis ("Record gap ({unit})"; W3C: parenthetical text may be left out of the name), as `placeholderOf` reads one.
 /** @param {string} caption */
 const spoken = (caption) => comparable(caption).replace(/(?:\.\.\.|\u2026)$/u, '').replace(/\s*\([^()]*\)$/u, '');
+/** Whether a key holds a shown text as whole words, anywhere in it. @param {string} key @param {string} caption */
+const holdsWords = (key, caption) => {
+  const words = spoken(caption).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}])${words}(?![\\p{L}\\p{N}])`, 'u').test(comparable(key));
+};
 
-test('every element named with aria-label or :aria-label keeps each static text it may show in its name (label in name)', () => {
-  const controls = all.filter((node) => node.attrs[':aria-label'] || node.attrs['aria-label']);
+test('every element named with aria-label, :aria-label or aria-labelledby keeps each static text it may show in its name (label in name)', () => {
+  const controls = all.filter((node) => node.attrs[':aria-label'] || node.attrs['aria-label']
+    || ((':aria-labelledby' in node.attrs || 'aria-labelledby' in node.attrs) && (isControl(node) || isPressable(node))));
   const misses = [];
   let pairs = 0;
   for (const control of controls) {
-    const keys = control.attrs[':aria-label'] ? [...control.attrs[':aria-label'].matchAll(KEY)].map((match) => match[1]) : [control.attrs['aria-label']];
-    if (!keys.length) continue;
+    // A control whose only shown caption is its legend: the legend is the one owner of that text. The name references
+    // it, first, and the control itself after it; an own aria-label that holds the legend's text as whole words
+    // ('Label text' under 'Label') is a second copy, which a translation can word otherwise than the legend.
+    const legend = captionedByLegend(control) ? legendOf(control) : null;
+    if (legend) {
+      const labelledBy = labelledByOf(control);
+      if (!labelledBy || labelledBy[0] !== legend || !labelledBy.slice(1).includes(control)) {
+        misses.push(`line ${lineOf(control.at)}: its only shown caption is its legend; name it with aria-labelledby on the legend's id, then its own`);
+      }
+      for (const legendText of labelCaptions(legend)) {
+        for (const key of ownNameKeys(control)) {
+          if (holdsWords(key, legendText)) misses.push(`line ${lineOf(control.at)}: "${key}" repeats its legend "${legendText}"; its name takes the legend by aria-labelledby`);
+        }
+      }
+    }
     const captions = shownTexts(control);
     if (!captions.length) continue;
+    const keys = nameTexts(control);
+    if (!keys.length) continue;
     pairs += captions.length;
     // Each text it may show is in a key of its name, and each key of its name holds a text it may show: a name that
     // is a condition's two keys pairs with a caption that is the same condition's two texts.
@@ -309,9 +423,8 @@ test('every element named with aria-label or :aria-label keeps each static text 
 // - exactly one element of the page has its `id` (or its `:id` expression), and a <label> whose `for` is that id (or
 //   whose `:for` is that expression) shows text and is not shown apart from it: no v-if, v-else-if, v-else or v-show on
 //   the label or on an element around it that does not also hold the control;
-// - its aria-labelledby names, by static ids each held by exactly one element, elements none of which is shown apart
-//   from it and of which one shows a static text, or its :aria-labelledby is the `:id` expression of exactly one such
-//   element.
+// - its aria-labelledby (or :aria-labelledby), read by `labelledByOf` as the first test reads it, names elements each the
+//   only one of the page with its id, none of which is shown apart from it and one of which shows a static text.
 // In a row that a v-for repeats, an id is one element's only when it is an `:id` whose expression reads a variable of
 // one of its loops: a static id, or a constant `:id`, is every row's, and a browser links every row to the first row.
 // A label shows text when it shows a static caption, read as the first test reads one (one text per branch of a v-if
@@ -391,31 +504,13 @@ const shownApart = (node, control) => {
   for (let inner = node; inner && !around.has(inner); inner = inner.parent) if (conditional(inner)) return true;
   return false;
 };
-/** The variables an element's v-for loops and those around it declare (`{ seq, idx } in ...` declares seq and idx). @param {HtmlNode} node */
-const loopVariables = (node) => {
-  const names = new Set();
-  for (let outer = node; outer; outer = outer.parent) {
-    const alias = outer.attrs['v-for']?.split(/\s(?:in|of)\s/)[0].replace(/[\w$]+\s*:/g, '').replace(/=[^,})\]]*/g, '');
-    for (const name of alias?.match(/[A-Za-z_$][\w$]*/g) ?? []) names.add(name);
-  }
-  return names;
-};
-/** The names an expression reads, outside the text of its string literals (`row-${cell.key}` reads cell). @param {string} expression */
-const namesRead = (expression) => expression
-  .replace(/`((?:[^`\\]|\\.)*)`/g, (_, body) => ` ${[...body.matchAll(/\$\{([^{}]*)\}/g)].map((part) => part[1]).join(' ')} `)
-  .replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, ' ')
-  .match(/(?<![\w$.])[A-Za-z_$][\w$]*/g) ?? [];
 /**
- * The only element of the page whose attribute is this value, or null when none or several have it. An element in a
- * v-for is written once in the template but shown once per row: its id is the only one of the page only when it is an
- * `:id` whose expression reads a variable of one of its loops; a static id, or a constant `:id`, is every row's.
+ * The only element of the page whose attribute is this value (`shownOnce`), or null when none or several have it.
  * @param {string} name @param {string} value
  */
 const onlyElementWith = (name, value) => {
   const found = all.filter((node) => node.attrs[name]?.trim() === value);
-  if (found.length !== 1) return null;
-  const loop = loopVariables(found[0]);
-  return loop.size === 0 || (name === ':id' && namesRead(value).some((read) => loop.has(read))) ? found[0] : null;
+  return found.length === 1 && shownOnce(found[0], name, value) ? found[0] : null;
 };
 /** How a control is linked to its caption, or null. @param {HtmlNode} control @returns {string | null} */
 const linkOf = (control) => {
@@ -429,12 +524,9 @@ const linkOf = (control) => {
     && ((id !== null && label.attrs.for === id && onlyElementWith('id', id) === control)
       || (boundId !== null && label.attrs[':for']?.trim() === boundId && onlyElementWith(':id', boundId) === control)));
   if (labels.some((label) => showsText(label) && !shownApart(label, control))) return '<label for>';
-  const ids = (control.attrs['aria-labelledby'] ?? '').split(/\s+/).filter(Boolean);
-  const named = ids.map((target) => onlyElementWith('id', target));
-  const boundIds = control.attrs[':aria-labelledby']?.trim();
-  if (boundIds) named.push(onlyElementWith(':id', boundIds));
-  if (named.length && named.every((node) => node !== null && !shownApart(node, control))
-    && named.some((node) => node !== null && labelCaptions(node).length > 0)) return 'aria-labelledby';
+  const named = labelledByOf(control);
+  if (named && named.every((node) => !shownApart(node, control))
+    && named.some((node) => labelCaptions(node).length > 0)) return 'aria-labelledby';
   return null;
 };
 // A component's template may end in text (<settings-section-title>: an icon, then {{ tm(entry.title) }}).
@@ -460,3 +552,43 @@ for (const area of LINKED_AREAS) {
     assert.deepEqual(unlinked, []);
   });
 }
+// A summary whose shown text a module computes (OV-4608): the Linear File card's Depth tracks summary shows
+// `linearSourceDepthSummary(source)` ('No depth track attached', '1 depth track attached', '2 depth tracks attached').
+// The template's name and shown text are evaluated as Vue would, with the module's own functions, in each state.
+test('the Linear File card Depth tracks summary keeps the text it shows at the start of its name, in each state', async () => {
+  globalThis.window ??= { Vue: loadPageVue() };
+  const { createDepthTrackPanels } = await import('../../gbdraw/web/js/app/depth-tracks.js');
+  const { t } = await import('../../gbdraw/web/js/utils/i18n.js');
+  const disclosure = all.find((node) => node.tag === 'details' && node.attrs['data-setting'] === 'depth-sources' && ':data-linear-source-depth' in node.attrs);
+  assert.ok(disclosure, 'the Linear File card Depth tracks disclosure');
+  const summary = elements(disclosure).find((child) => child.tag === 'summary');
+  assert.ok(summary, 'its summary');
+  const nameExpression = summary.attrs[':aria-label'];
+  assert.ok(nameExpression, 'the summary is named by :aria-label');
+  const summaryHtml = html.slice(summary.at, html.indexOf('</summary>', summary.at));
+  const shownExpressions = [...summaryHtml.matchAll(/\{\{([\s\S]*?)\}\}/g)].map((match) => match[1].trim());
+  assert.equal(shownExpressions.length, 1, 'the summary shows one computed text');
+  const sequence = { uid: 'seq-1', depth: [] };
+  const drawing = { mode: 'linear', linearSeqs: [sequence], adv: { depth_tracks: [] } };
+  const panels = createDepthTrackPanels({ state: { activeDrawing: () => drawing }, shownDrawingOfMode: (mode) => (mode === 'linear' ? drawing : null) });
+  const source = { uid: 'source-1', records: [{ sequence, index: 0 }] };
+  // eslint-disable-next-line no-new-func -- a template expression, evaluated in the template's scope
+  const evaluate = (expression, scope) => new Function('scope', `with (scope) { return (${expression}); }`)(scope);
+  const scope = { ...panels, t, source, sourceIndex: 0 };
+  const depthFile = (name) => ({ name, size: 1, sourceId: name });
+  for (const [depth, shownText] of [
+    [[], 'No depth track attached'],
+    [[depthFile('a.tsv')], '1 depth track attached'],
+    [[depthFile('a.tsv'), depthFile('b.tsv')], '2 depth tracks attached']
+  ]) {
+    sequence.depth = depth;
+    const shown = String(evaluate(shownExpressions[0], scope));
+    const name = String(evaluate(nameExpression, scope));
+    assert.equal(shown, shownText, 'the shown summary');
+    assert.ok(
+      name.toLowerCase().startsWith(shown.toLowerCase()) && !/[\p{L}\p{N}]/u.test(name.charAt(shown.length)),
+      `line ${lineOf(summary.at)}: the name "${name}" starts with the shown text "${shown}" as whole words`
+    );
+    assert.match(name.slice(shown.length), /\b1\b/, `the name "${name}" says which File after the shown text`);
+  }
+});

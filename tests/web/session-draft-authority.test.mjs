@@ -1375,8 +1375,8 @@ try {
 }
 
 assert.equal(failedImport.status, 'error');
-assert.equal(failedImport.error.code, 'INPUT_INVALID');
-assert.deepEqual(failedImport.error.context, {field:'schema',reason:'JSON_FORMAT'});
+assert.equal(failedImport.error.code, 'RESULT_INVALID');
+assert.deepEqual(failedImport.error.context, {});
 assert.deepEqual(rollbackState(), stateBeforeFailedImport);
 assert.deepEqual(restoredHistoryMembers, [historyMembersBefore]);
 assert.strictEqual(restoredHistoryMembers[0], historyMembersBefore);
@@ -1429,7 +1429,7 @@ try {
   console.error = originalConsoleError;
 }
 assert.equal(failed49.status, 'error', JSON.stringify(failed49.error));
-assert.deepEqual(failed49.error.context, { field: 'schema', reason: 'JSON_FORMAT' });
+assert.deepEqual([failed49.error.code, failed49.error.context], ['RESULT_INVALID', {}]);
 assert.equal(capturedArtifacts.length, 2);
 assert.deepEqual(state.drawingList(), drawingsBefore49);
 state.drawingList().forEach((drawing, index) => assert.strictEqual(drawing, drawingsBefore49[index]));

@@ -16,6 +16,7 @@ import {
   parseAnnotationRecordSelectorValue
 } from './target-actions.js';
 import { renderErrorText } from '../../utils/error-normalization.js';
+import { pythonTableLines, stripTableCell } from '../../utils/python-spaces.js';
 import { msg } from '../../utils/i18n.js';
 /** @import { ErrorTextPart } from '../../utils/error-normalization.js' */
 /** @import { LiteralShape, ObjectShape } from '../../utils/contract-shape.js' */
@@ -113,7 +114,7 @@ const validateStyle = (row, rowNumber) => {
   }
 };
 /** @param {string} line */
-const splitTsv = (line) => line.split('\t').map((value) => value.trim());
+const splitTsv = (line) => line.split('\t').map(stripTableCell);
 /** @param {string | undefined} value A cell of the table. @param {boolean} [fallback] */
 const boolValue = (value, fallback = false) => {
   if (value == null || value === '') return fallback;
@@ -156,10 +157,10 @@ const styleFromRow = (row) => {
  */
 export const parseAnnotationTableWithNotice = (text) => {
   // Each data line with its line number in the file, which a refusal names (comment and blank lines count).
-  const lines = String(text || '').split(/\r?\n/).map((line, index) => ({ line, number: index + 1 }))
-    .filter(({ line }) => line.trim() && !line.trimStart().startsWith('#'));
+  const lines = pythonTableLines(text);
   if (lines.length === 0) return { sets: [], notice: null };
-  const header = splitTsv(lines[0].line).map((name) => name.replace(/^\uFEFF/, '').trim());
+  // As Python reads the header (gbdraw/annotations/io.py::_validate_header): without the spaces and the U+FEFF at both ends.
+  const header = lines[0].text.split('\t').map(stripTableCell);
   REQUIRED.forEach((name) => {
     if (!header.includes(name)) throw new AnnotationTableRefusal([{ text: msg('Annotation table is missing required column: {name}'), params: { name } }]);
   });
@@ -168,7 +169,7 @@ export const parseAnnotationTableWithNotice = (text) => {
   const known = header.map((name, index) => ({ name, index })).filter(({ name }) => COLUMNS.includes(name));
   /** @type {Map<string, AnnotationSet>} */
   const sets = new Map();
-  lines.slice(1).forEach(({ line, number: rowNumber }) => {
+  lines.slice(1).forEach(({ line: rowNumber, text: line }) => {
     const values = splitTsv(line);
     if (values.length !== header.length) {
       throw rowRefusal(rowNumber, { text: msg('expected {expected} columns, got {count}.'), params: { expected: header.length, count: values.length } });

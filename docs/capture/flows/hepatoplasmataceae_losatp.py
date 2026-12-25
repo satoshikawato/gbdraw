@@ -561,7 +561,7 @@ def _assert_box_unclipped(
 def _assert_input_capture_framing(page: Page) -> None:
     depth_disclosures = page.get_by_role(
         "button",
-        name=re.compile(r"^Depth tracks for file \d+$"),
+        name=re.compile(r"depth tracks? attached for file \d+$"),
     )
     for index in range(depth_disclosures.count()):
         disclosure = depth_disclosures.nth(index)

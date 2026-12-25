@@ -532,7 +532,7 @@ def test_hepatoplasmataceae_collinear_guards_pin_evidence_and_span_fasta() -> No
         "expect(selector).to_be_enabled(timeout=PYTHON_OPERATION_TIMEOUT_MS)",
         "fixture[3], timeout=PYTHON_OPERATION_TIMEOUT_MS",
         "_assert_input_capture_framing(page)",
-        'name=re.compile(r"^Depth tracks for file \\d+$")',
+        'name=re.compile(r"depth tracks? attached for file \\d+$")',
         '"fourth input", fourth_box',
         '"fifth input", fifth_box',
         '"Selected pairs"',

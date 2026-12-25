@@ -120,7 +120,7 @@ const FUNCTION_STATEMENTS = {
   'app/svg-styles.js::createSvgStyles': 96,
   'app/svg-styles.js::createSvgStyles.applyPaletteToSvg': 86,
   'app/ui.js::createPreviewTransformInteraction': 88,
-  'app/watchers.js::setupWatchers': 224,
+  'app/watchers.js::setupWatchers': 218,
   'components.js::FileUploader.setup': 119,
   'components.js::SettingsSectionIndex.setup': 115,
   'services/config.js::importSessionDocument': 566,

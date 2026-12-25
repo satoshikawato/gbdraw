@@ -895,7 +895,18 @@ export const SESSION_ADMISSION_DESCRIPTION = Object.freeze({
         name: Object.freeze({kind: "string"}),
         orthogroupState: Object.freeze({kind: "unknown"}),
         proteinIdentityManifest: Object.freeze({kind: "unknown"}),
-        renderRequest: Object.freeze({kind: "unknown"}),
+        renderRequest: Object.freeze({
+          kind: "union",
+          options: Object.freeze([
+            Object.freeze({
+              kind: "object",
+              fields: Object.freeze({mode: Object.freeze({kind: "literal", values: Object.freeze(["circular"])})}),
+              optional: Object.freeze([]),
+              open: true
+            }),
+            Object.freeze({kind: "null"})
+          ])
+        }),
         results: Object.freeze({kind: "unknown"}),
         runMetadata: Object.freeze({kind: "unknown"}),
         ui: Object.freeze({kind: "ref", name: "SessionCheckedDrawingUi"}),
@@ -943,7 +954,18 @@ export const SESSION_ADMISSION_DESCRIPTION = Object.freeze({
         name: Object.freeze({kind: "string"}),
         orthogroupState: Object.freeze({kind: "unknown"}),
         proteinIdentityManifest: Object.freeze({kind: "unknown"}),
-        renderRequest: Object.freeze({kind: "unknown"}),
+        renderRequest: Object.freeze({
+          kind: "union",
+          options: Object.freeze([
+            Object.freeze({
+              kind: "object",
+              fields: Object.freeze({mode: Object.freeze({kind: "literal", values: Object.freeze(["linear"])})}),
+              optional: Object.freeze([]),
+              open: true
+            }),
+            Object.freeze({kind: "null"})
+          ])
+        }),
         results: Object.freeze({kind: "unknown"}),
         runMetadata: Object.freeze({kind: "unknown"}),
         ui: Object.freeze({kind: "ref", name: "SessionCheckedDrawingUi"}),

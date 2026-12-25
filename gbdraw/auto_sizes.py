@@ -16,7 +16,7 @@ from typing import Literal, Protocol, get_args
 
 from gbdraw.config.models import GbdrawConfig
 from gbdraw.config.models.labels import LINEAR_LABEL_SCOPE_RECORDS, LinearLabelScope
-from gbdraw.mode_profiles import DiagramMode
+from gbdraw.mode_profiles import ONE_CIRCLE_GC_WIDTH_SHARE, DiagramMode
 
 
 SizeClass = Literal["short", "long"]
@@ -304,10 +304,6 @@ def linear_label_font_size(record_lengths: Sequence[int], cfg: GbdrawConfig) -> 
     return cfg.labels.font_size.linear.for_length_param(
         determine_length_parameter(max(record_lengths), int(cfg.labels.length_threshold.linear))
     )
-
-
-# The GC content track of several records on one circle: as wide as this share of its usual width (D-12).
-ONE_CIRCLE_GC_WIDTH_SHARE = 0.5
 
 
 def one_circle_track_ratio_factors(factors: Mapping[str, Sequence[float]]) -> dict[str, list[float]]:

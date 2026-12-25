@@ -940,6 +940,18 @@ test('no shown catalog text is cut, and a cut user text shows whole on pointer a
   await expect(page.getByLabel(/^Color rule \d+ legend name$/).last()).toHaveValue('', { timeout: 60_000 });
   await showTrackSlots('linear');
   await addDensityTrack();
+  // A region annotation set whose two annotations show the Mark menu's two longest options, Band and Highlight, so the
+  // annotation editor's captions and fields, its Mark select and its Annotation lane hint are judged too (OV-4569).
+  await page.evaluate(() => {
+    const app = window.__GBDRAW_APP__;
+    app.addAnnotationSet();
+    const set = app.annotationSets.at(-1);
+    app.addCoordinateAnnotation(set);
+    app.addCoordinateAnnotation(set);
+    app.setAnnotationField(set, set.annotations[0], 'mark', 'band');
+    app.setAnnotationField(set, set.annotations[1], 'mark', 'highlight');
+  });
+  await expect(page.locator('[data-annotation-row]')).toHaveCount(2);
   await count('Linear');
   await page.evaluate(() => {
     const app = window.__GBDRAW_APP__;

@@ -282,7 +282,7 @@ test('no-placement Circular and Linear mode round trips remain generatable', asy
 const TWO_RECORDS = 'tests/fixtures/web_batch_two_records.gb';
 const TESTB = '#2 · TESTB · 4,000 bp';
 const regionPanel = page => page.locator('details').filter({ has: page.locator('summary[aria-label="Region Annotations"]') });
-const recordSelect = page => regionPanel(page).getByLabel('Annotation target record');
+const recordSelect = page => regionPanel(page).getByRole('combobox', { name: /^Target record/ });
 const loadInMode = async (page, mode) => {
   if (mode === 'circular') {
     await circularFileInput(page, 'gb').setInputFiles(TWO_RECORDS);

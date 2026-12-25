@@ -254,9 +254,7 @@ const WRITERS = {
 // request that lists a new writer carries no runtime code, so it marks the
 // writer pending, and the pull request that adds the writer removes it here.
 // A pending writer must be listed in WRITERS and absent from the code.
-const PENDING_WRITERS = new Set([
-  'app/overview-preset.js#writeOverview', 'app/overview-preset.js#applyOverview'
-]);
+const PENDING_WRITERS = new Set([]);
 const FIELD = '(?:track_type|linear_track_layout|separate_strands|(?:circular|linear)_track_slots(?:_enabled|_axis_index)?)';
 const WRITES = [
   new RegExp(`\\b(?:form|adv)\\.${FIELD}\\s*(?:=(?![=>])|\\+\\+|--)`, 'g'),
@@ -420,5 +418,15 @@ test('a stack edit runs in the Legend port once, and a deferred Reset apply runs
   // The Reset choice applies the kept edit later, inside the Legend port.
   log.length = 0;
   pending();
+  assert.deepEqual(log, ['enter', 'apply', 'leave']);
+  // An edit that writes more than the transition restores (Overview) puts the rest back inside the Legend port too,
+  // and only when the transition asks.
+  log.length = 0;
+  const restoringRest = trackLayoutWithVisibility((apply) => { apply(); log.push('restore'); return false; }, visibility,
+    () => log.push('restore rest'));
+  assert.equal(restoringRest(() => { log.push('apply'); }), false);
+  assert.deepEqual(log, ['enter', 'apply', 'restore', 'restore rest', 'leave']);
+  log.length = 0;
+  trackLayoutWithVisibility((apply) => apply(), visibility, () => log.push('restore rest'))(() => { log.push('apply'); });
   assert.deepEqual(log, ['enter', 'apply', 'leave']);
 });

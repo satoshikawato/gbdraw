@@ -435,7 +435,7 @@ const expectNd1Question = async page => {
   await expect(prompt.getByRole('heading', { name: 'Color Rule Not Shown', exact: true })).toBeVisible({ timeout: 120_000 });
   await expect(prompt.locator('#choice-prompt-description p')).toHaveText('The rule "ND1 rule" colors no drawn feature:');
   await expect(prompt.locator('#choice-prompt-description li')).toHaveText(['1 feature has its own color, which wins over every color rule.']);
-  await expect(prompt.locator('[data-choice-prompt-action]')).toHaveText([/Reset its own color \(1\)This rule then colors it\./, /Add the rule anywayNothing changes now\./]);
+  await expect(prompt.locator('[data-choice-prompt-action]')).toHaveText([/Reset its own color \(1\)It is then drawn as this rule draws it\./, /Add the rule anywayNothing changes now\./]);
   return prompt;
 };
 

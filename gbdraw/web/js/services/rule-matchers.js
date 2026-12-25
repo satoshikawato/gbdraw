@@ -341,7 +341,7 @@ export const isHashSpecificRule = (rule) => String(rule?.qual || '').toLowerCase
  * @template {ColorRule} Rule
  * @typedef {object} UnseenRule
  * @property {number} ownColored Of the drawn features the rule matches, those whose own color wins over the rule,
- *   which the rule colors once `ownColorRows` go.
+ *   which the rule, or a rule that draws them alike, colors once `ownColorRows` go.
  * @property {Rule[]} ownColorRows Every `hash` row that names one of those features' instances (their own color), in
  *   table order; a duplicate would win next, so every one is listed.
  * @property {{ rule: Rule, count: number }[]} otherRules The rules that color the other matched features first, in
@@ -349,20 +349,25 @@ export const isHashSpecificRule = (rule) => String(rule?.qual || '').toLowerCase
  * @property {boolean} noMatch Whether the rule matches no drawn feature.
  */
 // Whether a color rule write is seen: null when `after.rule` colors one of
-// `features` (or `before.rule` colored one before the write), and null when a
-// match is unknown (pending or declined), so it never answers on a guess; else
-// why it colors none. Python's ranks decide every winner (`ruleMatcher`). A
-// feature's own color is a `hash` row naming its instance ("This feature
-// only"); a matched feature counts under it when the rule colors it once its
-// own color rows go, else under the rule that colors it first then.
+// `features`, or `before.rule` colored one before the write, or every matched
+// feature is drawn as `after.rule` draws it by a rule that colors it first and
+// draws alike (`drawsAlike`; OV-4609); and null when a match is unknown
+// (pending or declined), so it never answers on a guess; else why it colors
+// the features not drawn alike, which give the only reasons. Python's ranks
+// decide every winner (`ruleMatcher`). A feature's own color is a `hash` row
+// naming its instance ("This feature only"); a matched feature counts under it
+// when the rule, or a rule that draws alike, colors it once its own color rows
+// go, else under the rule that colors it first then.
 /**
  * @template {ColorRule} Rule
  * @param {RuleInTable<Rule>} after The rule as written, in the table after the write.
  * @param {RuleInTable<Rule> | null} before The rule before the write in the table before it; null for an added rule.
  * @param {Iterable<RuleFeature>} features The drawn features.
+ * @param {(type: string, winner: Rule, rule: Rule) => boolean} drawsAlike Whether a feature of the type that `winner`
+ *   colors is drawn as `rule` would draw it (`rulesDrawAlike` of services/specific-color-rules.js, the Legend owner).
  * @returns {UnseenRule<Rule> | null}
  */
-export const unseenRule = (after, before, features) => {
+export const unseenRule = (after, before, features, drawsAlike) => {
   const colors = ruleMatcher(after.rules);
   const colorsBefore = before && ruleMatcher(before.rules);
   const ownColorRows = after.rules.filter((row) => row !== after.rule && namedFeatureInstance(row));
@@ -373,6 +378,10 @@ export const unseenRule = (after, before, features) => {
   const others = new Map();
   let noMatch = true;
   let ownColored = 0;
+  // Whether `winner`, a rule that colors a matched feature, draws it as `after.rule` would; `after.rule` matches the
+  // feature, so its recorded matches hold a rule and one colors it.
+  /** @param {RuleFeature} feature @param {unknown} winner */
+  const alike = (feature, winner) => drawsAlike(String(feature.type ?? ''), /** @type {Rule} */ (winner), after.rule);
   for (const feature of features) {
     const was = colorsBefore?.firstIfKnown(feature);
     if (colorsBefore && (was === undefined || was === before?.rule)) return null;
@@ -384,14 +393,16 @@ export const unseenRule = (after, before, features) => {
     const winner = colors.firstIfKnown(feature);
     if (winner === undefined || winner === after.rule) return null;
     noMatch = false;
+    if (alike(feature, winner)) continue;
     const next = withoutOwnColors.first(feature);
-    if (next === after.rule) {
+    if (next === after.rule || alike(feature, next)) {
       ownColored += 1;
       ownColorRows.forEach((row) => { if (ruleMatchesFeature(feature, row)) own.add(row); });
     } else {
       others.set(next, (others.get(next) ?? 0) + 1);
     }
   }
+  if (!noMatch && !ownColored && !others.size) return null;
   return {
     ownColored,
     ownColorRows: ownColorRows.filter((row) => own.has(row)),

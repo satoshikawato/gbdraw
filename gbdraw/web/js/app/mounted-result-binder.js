@@ -78,6 +78,18 @@ import { normalizeUserFacingError } from '../utils/error-normalization.js';
  */
 
 /**
+ * Whether a mount binds the composition of its Result (and pads its canvas): a Result with composition attributes,
+ * or, on a mount that is not an incremental edit, any Result but a legacy imported SVG. Load reads it on a saved
+ * Result as a drawing that opens shows it (OV-4564).
+ * @param {Element} root @param {string} sourceClass @param {boolean} incrementalEdit
+ */
+export const mountBindsComposition = (root, sourceClass, incrementalEdit) => (
+  root.getAttribute(COMPOSITION_SCHEMA_ATTRIBUTE) !== null
+  || root.getAttribute(COMPOSITION_METADATA_ATTRIBUTE) !== null
+  || (!incrementalEdit && sourceClass !== 'legacy-import')
+);
+
+/**
  * Registers nothing. The root creates it after the editor intent, whose
  * projection its Legend step calls, and wires what it returns into the
  * preview runtime.
@@ -97,9 +109,7 @@ export const createMountedLegendBinding = ({
   const mountedLegendLayouts = new WeakSet();
   /** @param {BoundResultContext} context */
   const shouldBindComposition = (context) => (
-    context.root.getAttribute(COMPOSITION_SCHEMA_ATTRIBUTE) !== null
-    || context.root.getAttribute(COMPOSITION_METADATA_ATTRIBUTE) !== null
-    || (!context.bindingOptions.isIncrementalEdit && context.sourceClass !== 'legacy-import')
+    mountBindsComposition(context.root, context.sourceClass, Boolean(context.bindingOptions.isIncrementalEdit))
   );
   return {
     /** @param {BoundResultContext} context */

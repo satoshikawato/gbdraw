@@ -6,7 +6,7 @@ import { BLANK_CAPTION_PATTERN } from '../contracts/schema.generated.js';
 import {
   endsWithTypedListSeparator, splitTypedList, splitTypedListKeepingSeparators, trimTypedListItem, trimTypedListStart
 } from '../utils/typed-list.js';
-import { pythonStrip } from '../utils/python-spaces.js';
+import { pythonStrip, pythonTableLines, stripTableCell } from '../utils/python-spaces.js';
 import { CARD_ROW_MARKS } from './card-row-marks.js';
 /** @import { CardRowMarks } from './card-row-marks.js' */
 
@@ -77,18 +77,26 @@ const requireColumnCount = (parts, columnCount, row) => {
 // reads the Default colors cell and a repaired row's cells
 // (gbdraw/io/table_text.py::repair_legacy_table_text): String.trim would also
 // take a U+FEFF that Python keeps, and pass a color Python refuses.
+// Outside a repair, a leading cell named in `required` that is left empty stops the
+// import at its line, as Python refuses a missing value (refuse_missing_values); a
+// cell of only spaces is not empty there.
 /**
  * @param {string} line
  * @param {number} columnCount
  * @param {number} row
  * @param {TableRepair[] | null} repairs
  * @param {(cells: string[]) => unknown} complete
+ * @param {readonly string[]} [required]
  * @returns {string[] | null}
  */
-const tableCells = (line, columnCount, row, repairs, complete) => {
+const tableCells = (line, columnCount, row, repairs, complete, required = []) => {
   const parts = line.split('\t');
   if (!repairs) {
     requireColumnCount(parts, columnCount, row);
+    const missingIndex = required.findIndex((_field, index) => parts[index] === '');
+    if (missingIndex >= 0) {
+      throw diagnosticError('TABLE_INVALID', { row, field: required[missingIndex], reason: 'REQUIRED' });
+    }
     return parts.map(pythonStrip);
   }
   const cells = [...parts.slice(0, columnCount - 1), parts.slice(columnCount - 1).join('\t')]
@@ -107,8 +115,9 @@ const tableCells = (line, columnCount, row, repairs, complete) => {
 const isColorHeader = (key, color) => key.toLowerCase() === 'feature_type' && color.toLowerCase() === 'color';
 
 // A color outside the Default colors domain stops the import at its line, as
-// Python stops (OV-272); a blank color cell keeps the palette color, as Python
-// keeps the built-in one.
+// Python stops (OV-272); a row without a color cell, or with a blank one, keeps
+// the palette color, as Python keeps the built-in one. A `[` line is a row, also in
+// a Session 31-39 repair (OV-4639).
 /**
  * @param {string} text
  * @param {{ legacyRows?: boolean }} [options]
@@ -119,20 +128,24 @@ export const parseColorTable = (text, { legacyRows = false } = {}) => {
   let count = 0;
   /** @type {TableRepair[] | null} */
   const repairs = legacyRows ? [] : null;
-  const lines = text.split(/\r?\n/);
 
-  for (const [index, line] of lines.entries()) {
-    if (!line.trim() || line.trim().startsWith('#') || line.trim().startsWith('[')) continue;
-    const cells = tableCells(line, 2, index + 1, repairs, ([key, color]) => key && color);
+  for (const { line: row, text: line } of pythonTableLines(text)) {
+    if (!repairs && !line.includes('\t')) continue;
+    const cells = tableCells(line, 2, row, repairs, ([key, color]) => key && color);
     if (!cells) continue;
-    const [key, color] = cells;
-    if (isColorHeader(key, color) || !key || !color) continue;
+    // The type loses the U+FEFF around it too, as Python reads it (strip_table_cell).
+    const key = stripTableCell(cells[0]);
+    const color = cells[1];
+    if (isColorHeader(key, color) || !color) continue;
+    // Python checks the color of every row, one without a type too (`check_default_colors`).
     const normalized = normalizeDefaultColor(color);
     if (!normalized) {
       // A Sessions 31-39 table (`repairs`) lists the row instead of failing Load.
-      if (repairs) { repairs.push({ row: index + 1, repair: 'invalid' }); continue; }
-      throw diagnosticError('TABLE_INVALID', { row: index + 1, field: 'color', reason: 'COLOR' });
+      if (repairs) { repairs.push({ row, repair: 'invalid' }); continue; }
+      throw diagnosticError('TABLE_INVALID', { row, field: 'color', reason: 'COLOR' });
     }
+    // A row without a type colors no feature; Python drops it too, after the color check (OV-4636).
+    if (!key) continue;
     colors[key] = normalized;
     count++;
   }
@@ -144,32 +157,28 @@ export const parseColorTable = (text, { legacyRows = false } = {}) => {
 export const parseSpecificRules = (text) => {
   /** @type {ParsedSpecificRule[]} */
   const rules = [];
+  // The file line of each rule, which Python names when it refuses the rule's pattern (OV-4624).
+  /** @type {number[]} */
+  const lines = [];
   /** @type {Set<string>} */
   const identities = new Set();
-  // The lines Python reads (gbdraw/io/table_text.py::read_table_lines): every
-  // U+FEFF at the start goes (a text decoder drops only one), universal
-  // newlines end a line at \r\n, \r or \n, and a line is blank or a comment
-  // once the spaces str.strip takes are gone.
-  const lines = String(text ?? '').replace(/^\uFEFF+/, '').split(/\r\n|\r|\n/);
 
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    const lineNo = index + 1;
-    const content = pythonStrip(line);
-    if (!content || content.startsWith('#')) continue;
+  for (const { line: lineNo, text: line } of pythonTableLines(text)) {
     const parts = line.split('\t');
+    // The `feature_type<TAB>qualifier_key...` header line; Python skips it too (gbdraw/io/colors.py::read_color_table).
     if (
       parts.length >= 2 &&
-      parts[0].trim().toLowerCase() === 'feature_type' &&
-      parts[1].trim().toLowerCase() === 'qualifier_key'
+      stripTableCell(parts[0]).toLowerCase() === 'feature_type' &&
+      stripTableCell(parts[1]).toLowerCase() === 'qualifier_key'
     ) continue;
 
     if (parts.length < 4 || parts.length > 5) {
       throw diagnosticError('TABLE_INVALID', { row: lineNo, reason: 'SPECIFIC_COLUMNS' });
     }
 
-    // The color cell is read as Python's table check reads it (normalizeSpecificRuleColor).
-    const [feat, qual, val] = parts.slice(0, 3).map((part) => part.trim());
+    // The key cells and the color cell are read as Python reads them (str.strip; the color through
+    // normalizeSpecificRuleColor).
+    const [feat, qual, val] = parts.slice(0, 3).map(stripTableCell);
     const colorRaw = pythonStrip(parts[3]);
     const required = [feat, qual, val, colorRaw];
     const missingIndex = required.findIndex((value) => !value);
@@ -193,37 +202,54 @@ export const parseSpecificRules = (text) => {
     if (identities.has(identity)) continue;
     identities.add(identity);
     rules.push(rule);
+    lines.push(lineNo);
   }
 
-  return { rules, count: rules.length };
+  return { rules, count: rules.length, lines };
 };
+
+// The cells Generate's writer writes for one rule: a tab or line break inside a cell is a space, a missing field is
+// empty. The editor's color checks and color edits send these cells, so Python judges the line Generate reads
+// (OV-4720, OV-4721).
+/**
+ * @param {EditorTableRow | null | undefined} rule
+ * @returns {ParsedSpecificRule}
+ */
+export const writtenSpecificRuleCells = (rule) => ({
+  feat: normalizeTsvCell(rule?.feat),
+  qual: normalizeTsvCell(rule?.qual),
+  val: normalizeTsvCell(rule?.val),
+  // As Python reads the color cell (`parseSpecificRules`): a rule whose color
+  // only holds spaces gets no row, as in the CLI replay of a Session.
+  color: pythonStrip(normalizeTsvCell(rule?.color)),
+  cap: normalizeTsvCell(rule?.cap)
+});
 
 /** @param {ReadonlyArray<EditorTableRow | null | undefined> | null | undefined} rules */
 export const serializeSpecificRules = (rules) => {
   const rows = (Array.isArray(rules) ? rules : [])
-    .map((rule) => [
-      normalizeTsvCell(rule?.feat),
-      normalizeTsvCell(rule?.qual),
-      normalizeTsvCell(rule?.val),
-      // As Python reads the color cell (`parseSpecificRules`): a rule whose color
-      // only holds spaces gets no row, as in the CLI replay of a Session.
-      pythonStrip(normalizeTsvCell(rule?.color)),
-      normalizeTsvCell(rule?.cap)
-    ])
+    .map((rule) => {
+      const { feat, qual, val, color, cap } = writtenSpecificRuleCells(rule);
+      return [feat, qual, val, color, cap];
+    })
     .filter((fields) => fields.slice(0, 4).every(Boolean))
     .map((fields) => fields.join('\t'));
 
   return rows.length > 0 ? `${rows.join('\n')}\n` : '';
 };
 
+// A row without a type or qualifier names no rule and is left out, but keeps
+// its line as a blank line, which Python skips and counts: file line N is
+// table row N, so Generate's refusal names the row the editor check names
+// (`createWhitelistEdit`). Rows left out after the last kept row add no line.
 /** @param {ReadonlyArray<EditorTableRow | null | undefined> | null | undefined} rules */
 export const serializeLabelWhitelistRules = (rules) => {
-  const rows = (Array.isArray(rules) ? rules : [])
+  const lines = (Array.isArray(rules) ? rules : [])
     .map((rule) => [rule?.feat, rule?.qual, rule?.key].map(normalizeTsvCell))
-    .filter(([feat, qual]) => feat && qual)
-    .map((fields) => fields.join('\t'));
+    .map((fields) => (fields[0] && fields[1] ? fields.join('\t') : ''));
+  const end = lines.findLastIndex(Boolean) + 1;
 
-  return rows.length > 0 ? `${rows.join('\n')}\n` : '';
+  return end > 0 ? `${lines.slice(0, end).join('\n')}\n` : '';
 };
 
 /** @param {ReadonlyArray<EditorTableRow | null | undefined> | null | undefined} rules */
@@ -245,13 +271,13 @@ export const parsePriorityRules = (text, { legacyRows = false } = {}) => {
   const rules = [];
   /** @type {TableRepair[] | null} */
   const repairs = legacyRows ? [] : null;
-  const lines = text.split(/\r?\n/);
 
-  for (const [index, line] of lines.entries()) {
-    if (!line.trim() || line.trim().startsWith('#')) continue;
-    const cells = tableCells(line, 2, index + 1, repairs, ([feat, order]) => feat && order);
+  for (const { line: row, text: line } of pythonTableLines(text)) {
+    // The priorities cell lists qualifiers.
+    const cells = tableCells(line, 2, row, repairs, ([feat, order]) => feat && order, ['feature_type', 'qualifier']);
     if (!cells) continue;
-    const [feat, order] = cells;
+    const feat = stripTableCell(cells[0]);
+    const order = cells[1];
     if (feat.toLowerCase() === 'feature_type' && order.toLowerCase() === 'priorities') continue;
     rules.push({ feat, order });
   }
@@ -260,6 +286,8 @@ export const parsePriorityRules = (text, { legacyRows = false } = {}) => {
 };
 
 /**
+ * The rows of a Whitelist file (the import sends the file's text to Python's
+ * check of the keyword regexes).
  * @param {string} text
  * @param {{ legacyRows?: boolean }} [options]
  */
@@ -268,13 +296,15 @@ export const parseWhitelistRules = (text, { legacyRows = false } = {}) => {
   const rules = [];
   /** @type {TableRepair[] | null} */
   const repairs = legacyRows ? [] : null;
-  const lines = text.split(/\r?\n/);
 
-  for (const [index, line] of lines.entries()) {
-    if (!line.trim() || line.trim().startsWith('#')) continue;
-    const cells = tableCells(line, 3, index + 1, repairs, ([feat, qual]) => feat && qual);
+  for (const { line: row, text: line } of pythonTableLines(text)) {
+    // An empty keyword cell is the empty pattern, which matches every value (OV-350).
+    const cells = tableCells(line, 3, row, repairs, ([feat, qual]) => feat && qual, ['feature_type', 'qualifier']);
     if (!cells) continue;
-    const [feat, qual, key] = cells;
+    const [feat, qual, key] = cells.map(stripTableCell);
+    // A type or qualifier left blank once stripped (spaces, U+FEFF) names no rule; Python drops the row too
+    // (gbdraw/labels/filtering.py::_build_whitelist_map).
+    if (!feat || !qual) continue;
     // The CLI and Python store the table with this header.
     if (feat.toLowerCase() === 'feature_type' && qual.toLowerCase() === 'qualifier'
       && String(key).toLowerCase() === 'keyword') continue;
