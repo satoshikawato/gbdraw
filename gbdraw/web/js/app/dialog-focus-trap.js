@@ -5,7 +5,8 @@
 // of the dialog `root` without moving the page, then scroll the dialog's own
 // scrolling boxes, inside their scroll padding (which keeps clear of the rows
 // that stick to their edges), until the control is in view, so Enter never acts
-// on a control the user cannot see. A control in an answer row that sticks is
+// on a control the user cannot see; a control taller than the space shows its
+// start (OV-4698). A control in an answer row that sticks is
 // in view of the box the row sticks in, so that box is not scrolled (OV-4695).
 // Every focus move inside a dialog goes through here: its first focus, Tab
 // (trapDialogFocus), and a new measure of its sticky answer row (components.js).
@@ -23,7 +24,7 @@ export const focusInDialog = (root, target) => {
     const shown = target.getBoundingClientRect();
     const below = shown.bottom - (view.bottom - (parseFloat(style.scrollPaddingBottom) || 0));
     const above = (view.top + (parseFloat(style.scrollPaddingTop) || 0)) - shown.top;
-    if (below > 0) box.scrollTop += below;
+    if (below > 0) box.scrollTop += Math.min(below, -above);
     else if (above > 0) box.scrollTop -= above;
   }
 };
