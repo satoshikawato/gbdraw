@@ -1460,7 +1460,7 @@
                 "value": "biosynthetic$"
               },
               {
-                "selector": "input[aria-label='Color rule 4 pattern']",
+                "selector": "input[aria-label='Regular expression of color rule 4']",
                 "value": "regulatory"
               }
             ]
