@@ -65,7 +65,7 @@ globalThis.window = { Vue: {
 const { savedResultEdits } = await import('../../gbdraw/web/js/services/config.js');
 // A saved Result that draws no feature, in no type color: its rule rows are keyed as written.
 // One Result that draws no feature (`SavedDrawnResults`).
-const NONE_DRAWN = Object.freeze({ renderedFeaturesByResult: [[]], palette: {} });
+const NONE_DRAWN = Object.freeze({ renderedFeaturesByResult: [[]], palette: {}, pythonRowsByResult: [new Map()] });
 
 class FakeElement {
   constructor(tagName, attributes = {}, children = []) {

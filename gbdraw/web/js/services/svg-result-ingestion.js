@@ -5,6 +5,7 @@
 /** @import { FeatureTypeColors, LegendRowFeature, SpecificColorRule } from './specific-color-rules.js' */
 /** @import { SvgSanitizer } from './svg-sanitization.js' */
 /** @import { LegendRuleRowRekey } from './session-drawings-upgrade.js' */
+/** @import { FoldedRuleRowNames } from './legend-draft-rows.js' */
 import { ruleRowTargets } from './session-drawings-upgrade.js';
 /** @import { LabelSourceRow } from './preview-affordances.js' */
 /** @import { DecodedSvgDocument, HeldSegment } from './current-worker-result-source.js' */
@@ -1615,9 +1616,10 @@ export const reconcileMountedResult = (svg, operations, { resultIndex = 0, domai
  * @property {string[]} originalLegendOrder The captions of the rows Python drew (the Legend inventory).
  * @property {readonly Partial<SpecificColorRule>[]} rules The color rules the mode's drawing loads, read as saved rules,
  *   each rule row's name in its rule's caption (`ruleRowNamesFolded`, D-106).
- * @property {ReadonlySet<PythonLegendKey>} foldedRuleRowNames The keys whose listed, hidden or dormant name moved to
- *   their rules; the drawing's draft takes the same rules, names those listed and hidden rows by their keys and leaves
- *   those dormant names out (`readStoredDrawingDraft`, `legendOfFoldedRuleRows`).
+ * @property {FoldedRuleRowNames} foldedRuleRowNames The keys whose listed, hidden or dormant name moved to their rules,
+ *   and the other edits read under the rows they landed on at Load; the drawing's draft takes the same rules, names
+ *   those listed and hidden rows by their keys, leaves those dormant names out and moves those edits
+ *   (`readStoredDrawingDraft`, `legendOfFoldedRuleRows`).
  * @property {FeatureTypeColors} palette The drawing's type colors, in which its Results' rule rows are keyed.
  * @property {readonly LegendRuleRowRekey[]} [ruleRowRekeys] The rows of the mode's Legend that Load moved to the ids
  *   of their rules (`sessionLegendEditsByRuleRowId`); the other fields are already under the ids.

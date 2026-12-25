@@ -443,7 +443,7 @@ test('a CLI Session\'s Legend names of color-rule rows load as the rules\' capti
 });
 
 // D-106 addendum 4 (2): the Load of a CLI Session whose `-t` table holds `rules` and whose `--legend_rows` table holds
-// `rows` ([key, name, hidden]) over probe records of [type, product] features (`records`, one Result each).
+// `rows` ([key, name, hidden, position]) over probe records of [type, product] features (`records`, one Result each).
 /**
  * @param {string} prefix @param {[string, string][][]} records @param {string[]} rules @param {string[][]} rows
  */
@@ -469,7 +469,7 @@ const loadCliRuleRowNames = async (prefix, records, rules, rows) => {
   const table = path.join(directory, 'rules.tsv');
   writeFileSync(table, rules.map((rule) => `${rule}\n`).join(''));
   const rowTable = path.join(directory, 'rows.tsv');
-  writeFileSync(rowTable, ['key\tname\thidden\tposition', ...rows.map(([key, name, hidden = '']) => `${key}\t${name}\t${hidden}\t`), ''].join('\n'));
+  writeFileSync(rowTable, ['key\tname\thidden\tposition', ...rows.map(([key, name, hidden = '', position = '']) => `${key}\t${name}\t${hidden}\t${position}`), ''].join('\n'));
   const saved = path.join(directory, 'cli.gbdraw');
   execFileSync('python', ['-m', 'gbdraw.cli', 'circular', '--gbk', gbk, '-o', path.join(directory, 'cli'), '-f', 'svg', '-t', table,
     '--legend_rows', rowTable, '--session_output', saved], options);
@@ -481,6 +481,7 @@ const ruleRowNameState = (drawing) => ({
   listed: drawing.legendEntries.value.map(({ originalCaption, caption }) => [originalCaption, caption]),
   deleted: drawing.deletedLegendEntries.value.map(({ originalCaption, caption }) => [originalCaption, caption]),
   dormant: drawing.dormantLegendEntries.value.map(({ originalCaption, caption }) => [originalCaption, caption]),
+  colors: { ...drawing.legendColorOverrides },
   leaves: requestLegendEditLeaves(state, drawing)
 });
 const ruleRowOf = (feat, val) => `rule:["${feat}","product","${val}"]`;
@@ -493,7 +494,7 @@ test('a CLI Session\'s Legend name keyed by a rule\'s written name becomes the c
     ['CDS\tproduct\t^A$\t#ff0000\tX', 'CDS\tproduct\t^B$\t#ff0000\tX', 'CDS\tproduct\t^NONE$\t#ff0000\tX'], [['X', 'Y']]));
   assert.deepEqual(ruleRowNameState(state.activeDrawing()), {
     rules: ['CDS ^A$ #ff0000 Y', 'CDS ^B$ #ff0000 Y', 'CDS ^NONE$ #ff0000 Y'],
-    listed: [[ruleRowOf('CDS', '^A$'), ruleRowOf('CDS', '^A$')], ['other proteins', 'other proteins']], deleted: [], dormant: [], leaves: {}
+    listed: [[ruleRowOf('CDS', '^A$'), ruleRowOf('CDS', '^A$')], ['other proteins', 'other proteins']], deleted: [], dormant: [], colors: {}, leaves: {}
   });
 });
 
@@ -518,7 +519,7 @@ test('a CLI Session\'s Legend name of a hidden color-rule row loads as its rule\
     [[ruleA, 'Y', 'true']]));
   assert.deepEqual(ruleRowNameState(state.activeDrawing()), {
     rules: ['CDS ^A$ #ff0000 Y'], listed: [['other proteins', 'other proteins']], deleted: [[ruleA, ruleA]], dormant: [],
-    leaves: { 'objects.legends.hidden_rows': [ruleA] }
+    colors: {}, leaves: { 'objects.legends.hidden_rows': [ruleA] }
   });
 });
 
@@ -537,6 +538,62 @@ test('a stored dormant Legend name of a color-rule row loads as its rule\'s capt
   await load(session);
   const loaded = ruleRowNameState(state.activeDrawing());
   assert.deepEqual([loaded.rules, loaded.dormant], [['CDS ^A$ #ff0000 Y'], []], 'the name is the caption, and no dormant name is left');
+});
+
+// OV-4834 (D-106 addendum 6): the fold of a name keyed by a rule's written name changes the rule's caption, so every
+// other edit under that written name (a hidden row, an order, a color) is read, in the same pass, under the rows it
+// landed on at Load: the rule's row id. Before, it stayed under the written name, which no row writes after the fold,
+// so the next Generate showed the hidden row, lost the order or dropped the color.
+test('a CLI Session\'s hidden color-rule row named by its rule\'s written name stays hidden under the rule\'s caption', async () => {
+  const ruleA = ruleRowOf('CDS', '^A$');
+  await load(await loadCliRuleRowNames('gbdraw-hidden-written-rule-name-', [[['CDS', 'A'], ['CDS', 'B']]], ['CDS\tproduct\t^A$\t#ff0000\tX'],
+    [['X', 'Y', 'true']]));
+  assert.deepEqual(ruleRowNameState(state.activeDrawing()), {
+    rules: ['CDS ^A$ #ff0000 Y'], listed: [['other proteins', 'other proteins']], deleted: [[ruleA, ruleA]], dormant: [],
+    colors: {}, leaves: { 'objects.legends.hidden_rows': [ruleA] }
+  });
+});
+
+test('a CLI Session\'s order edit of a color-rule row by its rule\'s written name keeps its place under the rule\'s caption', async () => {
+  const ruleA = ruleRowOf('CDS', '^A$');
+  await load(await loadCliRuleRowNames('gbdraw-ordered-written-rule-name-', [[['CDS', 'A'], ['CDS', 'B']]], ['CDS\tproduct\t^A$\t#ff0000\tX'],
+    [['other proteins', '', '', '1'], ['X', 'Y', '', '2']]));
+  assert.deepEqual(ruleRowNameState(state.activeDrawing()), {
+    rules: ['CDS ^A$ #ff0000 Y'], listed: [['other proteins', 'other proteins'], [ruleA, ruleA]], deleted: [], dormant: [],
+    colors: {}, leaves: { 'objects.legends.row_order': ['other proteins', ruleA] }
+  });
+});
+
+test('a stored Legend hide and color edit keyed by a rule\'s written name stay on the rule\'s row when its name folds into the caption', async () => {
+  const ruleA = ruleRowOf('CDS', '^A$');
+  const session = await loadCliRuleRowNames('gbdraw-colored-written-rule-name-', [[['CDS', 'A'], ['CDS', 'B']]], ['CDS\tproduct\t^A$\t#ff0000\tX'],
+    [['other proteins', 'Rest']]);
+  const [drawing] = session.drawings;
+  drawing.editorState = { ...drawing.editorState, legend: {
+    entries: [{ caption: 'Rest', originalCaption: 'other proteins', xPos: 0, yPos: 0, featureIds: [] },
+      { caption: 'Y', originalCaption: 'X', xPos: 0, yPos: 0, featureIds: [], dormant: true }],
+    deletedEntries: [{ caption: 'X', originalCaption: 'X', xPos: 0, yPos: 0, featureIds: [] }], colorOverrides: { X: '#00aa00' },
+    originalOrder: ['X', ruleA, 'other proteins']
+  } };
+  await load(session);
+  const loaded = ruleRowNameState(state.activeDrawing());
+  assert.deepEqual([loaded.rules, loaded.dormant, loaded.deleted, loaded.colors, loaded.leaves['objects.legends.hidden_rows']],
+    [['CDS ^A$ #ff0000 Y'], [], [[ruleA, ruleA]], { [ruleA]: '#00aa00' }, [ruleA]],
+    'the name is the caption, and the hide and the color are the rule row\'s');
+});
+
+// RV10e F5 (D-106 addendum 6): rule A named "CDS" by its row id, and the type row named "Genes" by the type's key, which
+// lands on the "other proteins" row (D-76). The fold makes A's caption "CDS", under which Python would read the type's
+// name as A's; the name is read, in the same pass, under the row it landed on at Load, so the next Generate draws A
+// "CDS" and the other row "Genes", as the CLI did.
+test('a CLI Session\'s rule row named like a type keeps the type row\'s name on the row it landed on', async () => {
+  const ruleA = ruleRowOf('CDS', '^A$');
+  await load(await loadCliRuleRowNames('gbdraw-type-named-rule-', [[['CDS', 'A'], ['CDS', 'B'], ['CDS', 'C'], ['CDS', 'D']]],
+    ['CDS\tproduct\t^A$\t#ff0000\tX'], [[ruleA, 'CDS'], ['CDS', 'Genes']]));
+  assert.deepEqual(ruleRowNameState(state.activeDrawing()), {
+    rules: ['CDS ^A$ #ff0000 CDS'], listed: [[ruleA, ruleA], ['other proteins', 'Genes']], deleted: [], dormant: [],
+    colors: {}, leaves: { 'objects.legends.row_names': [['other proteins', 'Genes']] }
+  });
 });
 
 // OV-4560 on a drawing Load does not open: its saved Result set is keyed as the opened drawing's is, over Python's rows
