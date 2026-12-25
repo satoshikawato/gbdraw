@@ -3777,7 +3777,8 @@ test('@comparison-contract File source order moves multi-record blocks through p
   await showPhonePane(page, 'settings');
   await sources.first().scrollIntoViewIfNeeded();
   await expect(page.getByRole('button', { name: 'Move File 1 down' })).toBeVisible();
-  await expect(sources.first().getByRole('button', { name: 'Remove' })).toBeVisible();
+  await expect(sources.first().getByRole('button', { name: 'Remove File 1', exact: true })).toBeVisible();
+  await expect(sources.first().getByRole('button', { name: 'Remove GenBank / DDBJ File' })).toBeVisible();
   expect(await sources.evaluateAll((cards) => cards.every((card) => card.scrollWidth <= card.clientWidth))).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('file-source-order-mobile.png') });
   await page.setViewportSize({ width: 1280, height: 900 });
