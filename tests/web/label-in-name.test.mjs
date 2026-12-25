@@ -543,9 +543,9 @@ test('the parse keeps the text after the last tag, so a template that ends in te
   assert.equal(showsText(template), true);
 });
 
-// R12: a help tip is a button outside every <label>, so a click on it opens the tip and does not reach the field the
-// label names (One circle's Record band held its tip inside the label: a click on the tip toggled the band). Read in
-// the page and in every component template.
+// R12: a help tip is a button outside every <label>: a label's text is the name of the field it labels, so a tip inside
+// it adds its own name to the field's (One circle's Record band held its tip inside the label: its checkbox was named
+// "Record band Help: Record band"). Read in the page and in every component template.
 test('no help tip sits inside a <label>', () => {
   /** @param {HtmlNode} node */
   const insideLabel = (node) => { for (let outer = node.parent; outer; outer = outer.parent) if (outer.tag === 'label') return true; return false; };

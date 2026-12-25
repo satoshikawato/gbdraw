@@ -4884,7 +4884,7 @@
                                 <div class="text-[11px] text-slate-600 space-y-1" data-linear-label-auto-layout>
                                     <p role="status" aria-live="polite" aria-atomic="true">{{ linearLabelAutoDisclosure }}</p>
                                     <div v-if="linearLabelAutoFields.length" class="flex flex-wrap gap-2">
-                                        <button v-for="row in linearLabelAutoFields" :key="row.key" type="button" class="text-blue-600 underline" :aria-controls="'linear-label-visibility-' + row.key" @click="focusLinearLabelVisibility(row.key)">{{ t('Record Labels: {label}', { label: row.label }) }}</button>
+                                        <button v-for="row in linearLabelAutoFields" :key="row.key" type="button" class="text-blue-600 underline" :aria-controls="row.visibilityControlId" @click="focusLinearLabelVisibility(row.key)">{{ t('Record Labels: {label}', { label: row.label }) }}</button>
                                     </div>
                                 </div>
                                 <div>
@@ -5449,7 +5449,7 @@
                                         <div class="grid grid-cols-2 gap-1.5 rounded border border-slate-200 bg-white/70 p-1.5">
                                             <div data-setting="track-geometry">
                                                 <span class="input-label text-[10px]"><label for="circular-center-reserved-radius">{{ t('Center Reserved Radius') }}</label> <setting-note id="circular-center-reserved-radius-timing" setting="track-geometry"></setting-note> <help-tip id="help-circular-center-reserved-radius" :text="t('Override the center-label reserved radius in {unit}. Lower values let inside tracks move closer to the center, where they may overlap the label.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
-                                                <input type="number" id="circular-center-reserved-radius" min="0" step="1" v-model.number="adv.center_reserved_radius" v-blank-null :aria-label="t('Center Reserved Radius')" aria-describedby="help-circular-center-reserved-radius circular-center-reserved-radius-timing" class="form-input form-input-compact" :placeholder="t('Auto')" :disabled="!semanticMutationAvailable">
+                                                <input type="number" id="circular-center-reserved-radius" min="0" step="1" v-model.number="adv.center_reserved_radius" v-blank-null aria-describedby="help-circular-center-reserved-radius circular-center-reserved-radius-timing" class="form-input form-input-compact" :placeholder="t('Auto')" :disabled="!semanticMutationAvailable">
                                             </div>
                                         </div>
                                         <div class="rounded border border-slate-200 bg-white/70 p-1.5 space-y-1">
@@ -5935,7 +5935,7 @@
                                 <div data-setting="definition-text">
                                     <span class="input-label text-[10px] mb-0"><label for="title-default-font-size">{{ t('Default font size') }}</label> <setting-note id="title-default-font-size-timing" setting="definition-text"></setting-note> <help-tip id="help-title-default-font-size" :text="t('Font size for record-label text (species/strain in circular; organism/replicon/accession/length stack in linear).')"></help-tip></span>
                                     <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                        <input type="number" id="title-default-font-size" v-committed-value="optionalNumberInputValue(adv.def_font_size)" @input="setOptionalNumberInputValue(adv, 'def_font_size', $event.target.value)" class="form-input form-input-compact auto-value-input" :aria-label="t('Default font size')" aria-describedby="help-title-default-font-size title-default-font-size-timing" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('definitionFontSize')">
+                                        <input type="number" id="title-default-font-size" v-committed-value="optionalNumberInputValue(adv.def_font_size)" @input="setOptionalNumberInputValue(adv, 'def_font_size', $event.target.value)" class="form-input form-input-compact auto-value-input" aria-describedby="help-title-default-font-size title-default-font-size-timing" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('definitionFontSize')">
                                     </span>
                                 </div>
 
@@ -5943,12 +5943,12 @@
                                     <p v-if="linearLabelAutoDisclosure" class="text-[11px] text-slate-600" data-linear-label-auto-labels>{{ linearLabelAutoDisclosure }}</p>
                                     <div v-for="row in definitionLineStyleRows" :key="row.key" class="rounded border border-slate-200 bg-white px-2 py-1.5">
                                         <div class="flex flex-wrap items-center justify-between gap-2">
-                                            <label :for="'linear-label-visibility-' + row.key" class="flex-1 text-[10px] font-semibold text-slate-700">{{ row.label }}</label>
+                                            <label :for="row.visibilityControlId" class="flex-1 text-[10px] font-semibold text-slate-700">{{ row.label }}</label>
                                             <label v-if="row.visibilityType === 'boolean'" class="option-label inline-flex items-center gap-1.5 text-[10px] text-slate-600 cursor-pointer select-none">
                                                 <input type="checkbox" v-model="adv[row.visibilityKey]" class="form-checkbox" :aria-label="t('Show {label}', { label: row.label })" :disabled="!semanticMutationAvailable">
                                                 <span>{{ t('Show') }}</span>
                                             </label>
-                                            <span v-else-if="row.visibilityType === 'mode'" class="hint-width-field ms-auto min-w-28"><span data-hint-width aria-hidden="true"></span><select :id="'linear-label-visibility-' + row.key" v-model="adv[row.visibilityKey]" v-hint-width class="form-input form-input-compact text-[10px]" :aria-label="t('{label} visibility', { label: row.label })" :disabled="!semanticMutationAvailable">
+                                            <span v-else-if="row.visibilityType === 'mode'" class="hint-width-field ms-auto min-w-28"><span data-hint-width aria-hidden="true"></span><select :id="row.visibilityControlId" v-model="adv[row.visibilityKey]" v-hint-width class="form-input form-input-compact text-[10px]" :aria-label="t('{label} visibility', { label: row.label })" :disabled="!semanticMutationAvailable">
                                                 <option value="auto">{{ linearLabelVisibilitySummary('auto') }}</option>
                                                 <option value="show">{{ t('Show') }}</option>
                                                 <option value="hide">{{ t('Hide') }}</option>

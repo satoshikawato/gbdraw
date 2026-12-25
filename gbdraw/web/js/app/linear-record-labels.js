@@ -20,8 +20,8 @@ export const definitionLineStyleRows = Object.freeze([
   { key: 'name', get label() { return t('Name / Species'); } },
   { key: 'subtitle', get label() { return t('Subtitle'); } },
   { key: 'replicon', get label() { return t('Replicon'); }, visibilityKey: 'linear_show_replicon', visibilityType: 'boolean' },
-  { key: 'accession', get label() { return t('Accession'); }, visibilityKey: 'linear_accession_visibility', visibilityType: 'mode' },
-  { key: 'length', get label() { return t('Length / Coordinates'); }, visibilityKey: 'linear_length_visibility', visibilityType: 'mode' }
+  { key: 'accession', get label() { return t('Accession'); }, visibilityKey: 'linear_accession_visibility', visibilityType: 'mode', visibilityControlId: 'linear-label-visibility-accession' },
+  { key: 'length', get label() { return t('Length / Coordinates'); }, visibilityKey: 'linear_length_visibility', visibilityType: 'mode', visibilityControlId: 'linear-label-visibility-length' }
 ]);
 /** @param {DrawingState} drawing @param {string} kind */
 const ensureDefinitionLineStyle = (drawing, kind) => {
@@ -106,7 +106,8 @@ export const createLinearRecordLabels = ({
   /** @param {string} key */
   const focusLinearLabelVisibility = async (key) => {
     if (mode.value !== 'linear') return;
-    const select = document.getElementById(`linear-label-visibility-${key}`);
+    const id = definitionLineStyleRows.find((row) => row.key === key)?.visibilityControlId;
+    const select = id ? document.getElementById(id) : null;
     if (select) await revealSetting(select);
   };
   /** @param {string} kind */
