@@ -526,6 +526,10 @@ let initState = null;
  * @property {RunWorkerWork | null} owner The run whose Worker work it is, if any (D-86).
  * @property {boolean} settled
  * @property {(() => void) | null} cleanup Null until its Worker listeners exist.
+ * @property {Worker | null} engine The booted Worker it is on, from its initialization; null while it waits.
+ * @property {(() => void) | null} resend Send it again after an end of its engine that is not its owner's (D-88): to
+ *   the next engine, under the same ID (a full Cancel, which marks IDs canceled on a kept Worker, rejects it); null
+ *   while it waits and once sent again.
  * @property {(value: GenerationResponse) => void} resolve
  * @property {(error: unknown) => void} reject
  */
@@ -697,6 +701,23 @@ export const deserializeWorkerError = (
   return Object.assign(compatibility ? new DiagramRuntimeCompatibilityError('Capability contract mismatch.') : new Error(model.summary), model, { message: model.summary, stack: model.summary });
 };
 
+/**
+ * Listen to a Worker's messages and failures for one request or initialization; the function returned stops it.
+ * @param {Worker} target
+ * @param {{ message: (event: MessageEvent) => void, error: () => void, messageerror: () => void }} listeners
+ * @returns {() => void}
+ */
+const listenToWorker = (target, { message, error, messageerror }) => {
+  target.addEventListener('message', message);
+  target.addEventListener('error', error);
+  target.addEventListener('messageerror', messageerror);
+  return () => {
+    target.removeEventListener('message', message);
+    target.removeEventListener('error', error);
+    target.removeEventListener('messageerror', messageerror);
+  };
+};
+
 const getWorker = () => {
   if (!worker) {
     worker = new Worker(resolveWorkerUrl(), { type: 'module' });
@@ -711,18 +732,31 @@ const clearInitState = () => {
   initState = null;
 };
 
-/** @param {unknown} error */
-const rejectPendingInit = (error) => {
+/**
+ * An engine end during its initialization (D-88): a request of the ending owner that waits for the boot fails with
+ * `error`; another one waits for the next engine (`awaitWorkerInitialized`). An init failure rejects the waiters with
+ * its own error instead.
+ */
+class WorkerInitEnded {
+  /** @param {unknown} error @param {EndingOwner} ending */
+  constructor(error, ending) {
+    this.error = error;
+    this.ending = ending;
+  }
+}
+
+/** @param {WorkerInitEnded} end */
+const endPendingInit = (end) => {
   if (!initState) return;
   const { reject } = initState;
   clearInitState();
-  reject(error);
+  reject(end);
 };
 
 /**
- * Settle every feature-extraction and helper request that waits on the Worker at an engine end (D-86): reject those
- * of the owner that ended it with `error`, and give the sends of the others not yet sent again, which the caller
- * starts once the Worker is gone or drains; those already sent again are rejected.
+ * Settle every request on the Worker at an engine end (D-86, D-88): the Generate request and each feature-extraction
+ * and helper request. Reject those of the owner that ended it with `error`, and give the sends of the others not yet
+ * sent again, which the caller starts once the Worker is gone or drains; those already sent again are rejected.
  * @param {unknown} error
  * @param {EndingOwner} ending
  * @returns {(() => void)[]}
@@ -730,6 +764,16 @@ const rejectPendingInit = (error) => {
 const rejectWorkerRequests = (error, ending) => {
   /** @type {(() => void)[]} */
   const resends = [];
+  const pending = activeRequest;
+  if (pending?.engine) {
+    pending.engine = null;
+    const { resend } = pending;
+    if (!endedWith(pending.owner, ending) && resend) {
+      pending.cleanup?.();
+      pending.cleanup = null;
+      resends.push(resend);
+    } else settleActiveRequest(pending, () => pending.reject(error));
+  }
   for (const requests of [activeFeatureRequests, activeHelperRequests]) {
     requests.forEach((request) => {
       request.cleanup?.();
@@ -744,14 +788,14 @@ const rejectWorkerRequests = (error, ending) => {
 /**
  * End the Worker (D-86): the requests of the owner that ended it (`ending`: a run's Cancel or failure, every request
  * at dispose) are rejected with `error`; the others did not fail themselves: those posted are sent again, once, to the
- * next engine, and those that wait for the drain go on to it. A pending initialization is rejected with `error`.
+ * next engine, and those that wait for the drain or for the boot go on to it.
  * @param {unknown} [error]
  * @param {EndingOwner} [ending]
  */
 const terminateWorker = (error = null, ending = null) => {
-  if (error) rejectPendingInit(error);
-  else clearInitState();
-  const resends = rejectWorkerRequests(error || new Error('Diagram generation worker was terminated.'), ending);
+  const ended = error || new Error('Diagram generation worker was terminated.');
+  endPendingInit(new WorkerInitEnded(ended, ending));
+  const resends = rejectWorkerRequests(ended, ending);
   if (worker) {
     worker.terminate();
     worker = null;
@@ -915,12 +959,6 @@ const ensureWorkerInitialized = (onStep = null) => {
     rejectInit = reject;
   });
 
-  const cleanup = () => {
-    currentWorker.removeEventListener('message', handleMessage);
-    currentWorker.removeEventListener('error', handleError);
-    currentWorker.removeEventListener('messageerror', handleMessageError);
-  };
-
   /** @param {unknown} error */
   const fail = (error) => {
     cleanup();
@@ -978,9 +1016,7 @@ const ensureWorkerInitialized = (onStep = null) => {
     fail(deserializeWorkerError({ code: 'WORKER_INIT', stage: 'initialization' }));
   }
 
-  currentWorker.addEventListener('message', handleMessage);
-  currentWorker.addEventListener('error', handleError);
-  currentWorker.addEventListener('messageerror', handleMessageError);
+  const cleanup = listenToWorker(currentWorker, { message: handleMessage, error: handleError, messageerror: handleMessageError });
   initState = { promise, reject: rejectInit, cleanup, lastStep: null,
     stepListeners: new Set(typeof onStep === 'function' ? [onStep] : []) };
   recordStructuralMetric('workerInitializationCount');
@@ -988,6 +1024,21 @@ const ensureWorkerInitialized = (onStep = null) => {
 
   return promise;
 };
+
+/**
+ * Wait for the engine's initialization for a request of `owner` (D-88): an end of the booting engine that is not its
+ * owner's leaves it waiting for the next engine while it is still `live`; one of its owner's, or dispose, rejects it
+ * with the end's error.
+ * @param {RunWorkerWork | null} owner
+ * @param {((step: RuntimePreparationStep) => void) | null} onStep
+ * @param {() => boolean} live
+ * @returns {Promise<Worker>}
+ */
+const awaitWorkerInitialized = (owner, onStep, live) => ensureWorkerInitialized(onStep).catch((reason) => {
+  if (!(reason instanceof WorkerInitEnded)) throw reason;
+  if (endedWith(owner, reason.ending) || !live()) throw reason.error;
+  return awaitWorkerInitialized(owner, onStep, live);
+});
 
 export const getDiagramGenerationWorkerCapabilities = () => workerCapabilities;
 
@@ -1033,7 +1084,8 @@ const stopGenerateRequest = (request) => {
 const startGenerateRequest = (signal) => {
   if (activeRequest) return null;
   /** @type {GenerateRequest} */
-  const request = { requestId: nextRequestId, owner: runWork, settled: false, cleanup: null, resolve: () => {}, reject: () => {} };
+  const request = { requestId: nextRequestId, owner: runWork, settled: false, cleanup: null, engine: null, resend: null,
+    resolve: () => {}, reject: () => {} };
   nextRequestId += 1;
   /** @type {Promise<GenerationResponse>} */
   const promise = new Promise((resolve, reject) => {
@@ -1044,6 +1096,18 @@ const startGenerateRequest = (signal) => {
   signal?.addEventListener('abort', () => stopGenerateRequest(request), { once: true });
   if (signal?.aborted) stopGenerateRequest(request);
   return { request, promise };
+};
+
+/**
+ * The progress of one Generate request, reported while it is the running one.
+ * @param {GenerateRequest} request
+ * @param {((progress: RequestProgress) => void) | null} onProgress
+ * @returns {(stage: string, detail?: RuntimePreparationStep | { notice: LabelCapacityNotice } | null) => void}
+ */
+const generateProgressReporter = (request, onProgress) => (stage, detail = null) => {
+  if (!request.settled && activeRequest === request && typeof onProgress === 'function') {
+    onProgress({ requestId: request.requestId, stage, ...(detail || {}) });
+  }
 };
 
 /**
@@ -1062,15 +1126,15 @@ export const runDiagramGeneration = (payload = {}, { onProgress = null, held = N
   if (!started) return Promise.reject(new Error('A diagram generation request is already running.'));
   const { request, promise } = started;
   const { requestId } = request;
-  /** @param {string} stage @param {RuntimePreparationStep | { notice: LabelCapacityNotice } | null} [detail] */
-  const reportProgress = (stage, detail = null) => {
-    if (!request.settled && activeRequest === request && typeof onProgress === 'function') {
-      onProgress({ requestId, stage, ...(detail || {}) });
-    }
-  };
+  const reportProgress = generateProgressReporter(request, onProgress);
 
-  (async () => {
+  const live = () => !request.settled && activeRequest === request;
+  // One send; an end of its engine that is not its owner's sends it again, once, to the next engine (D-88).
+  /** @param {boolean} mayResend */
+  const send = async (mayResend) => {
     let failureStage = 'initialization';
+    /** @type {Worker | null} */
+    let engine = null;
     try {
       // A drain is not runtime preparation, but its wait is not a warm start either.
       const initializationWasWarm = workerInitialized && !drainState;
@@ -1082,18 +1146,21 @@ export const runDiagramGeneration = (payload = {}, { onProgress = null, held = N
         // The drain ended by termination: a new Worker boots.
         if (!workerInitialized) reportProgress('preparing-runtime');
       }
-      const currentWorker = await ensureWorkerInitialized((step) => reportProgress('preparing-runtime', step));
+      const currentWorker = await awaitWorkerInitialized(request.owner, (step) => reportProgress('preparing-runtime', step), live);
       recordSessionLifecycleEvent('worker-initialization-resolved', {
         reused: initializationWasWarm,
         durationMs: initializationWasWarm
           ? 0
           : (globalThis.performance?.now?.() ?? Date.now()) - initializationStartedAt
       });
-      if (request.settled || activeRequest !== request) return;
+      if (!live()) return;
+      engine = currentWorker;
+      request.engine = currentWorker;
+      request.resend = mayResend ? () => { void send(false); } : null;
       reportProgress('preparing-resources');
       failureStage = 'resource-staging';
       const preparedResources = await resourceTransport.prepare({ ...payload, drawingId });
-      if (request.settled || activeRequest !== request) return;
+      if (!live() || request.engine !== currentWorker) return;
       const workerPayload = {
         request: payload.request,
         resourceManifest: preparedResources.resourceManifest,
@@ -1104,12 +1171,6 @@ export const runDiagramGeneration = (payload = {}, { onProgress = null, held = N
         fontIdentities: requestFontIdentities(payload.request),
         heldFeatureCatalogRevision: held.catalog?.revision ?? null,
         heldSegments: heldSegmentList(held)
-      };
-
-      const cleanup = () => {
-        currentWorker.removeEventListener('message', handleMessage);
-        currentWorker.removeEventListener('error', handleError);
-        currentWorker.removeEventListener('messageerror', handleMessageError);
       };
 
       /** @param {unknown} error */
@@ -1176,10 +1237,7 @@ export const runDiagramGeneration = (payload = {}, { onProgress = null, held = N
         failWorker(deserializeWorkerError({ code: 'RESULT_INVALID', operation: 'generate', stage: 'result-admission', context: { reason: 'REPLY_TOO_LARGE' } }));
       }
 
-      request.cleanup = cleanup;
-      currentWorker.addEventListener('message', handleMessage);
-      currentWorker.addEventListener('error', handleError);
-      currentWorker.addEventListener('messageerror', handleMessageError);
+      request.cleanup = listenToWorker(currentWorker, { message: handleMessage, error: handleError, messageerror: handleMessageError });
       recordSessionLifecycleEvent('worker-post-start', { requestId });
       // The inputs travel as Blobs, which postMessage passes as handles (OV-2749).
       currentWorker.postMessage({
@@ -1190,11 +1248,12 @@ export const runDiagramGeneration = (payload = {}, { onProgress = null, held = N
       });
       recordSessionLifecycleEvent('worker-post-end', { requestId });
     } catch (error) {
-      if (request.settled || activeRequest !== request) return;
+      if (!live() || (engine !== null && request.engine !== engine)) return;
       settleActiveRequest(request, () => request.reject(deserializeWorkerError(error, { operation: 'generate', stage: failureStage,
         code: failureStage === 'initialization' ? 'WORKER_INIT' : 'RESOURCE_INVALID' })));
     }
-  })();
+  };
+  void send(true);
 
   return promise;
 };
@@ -1252,7 +1311,7 @@ const runAuxiliaryWorkerRequest = ({
         ? (/** @type {RuntimePreparationStep | null} */ step) => onProgress({ requestId, stage: 'preparing-runtime', ...(step || {}) }) : null;
       if (drainState) await awaitDrain(owner);
       if (!workerInitialized) reportStep?.(null);
-      const currentWorker = await ensureWorkerInitialized(reportStep);
+      const currentWorker = await awaitWorkerInitialized(owner, reportStep, () => true);
       request = {
         requestId,
         owner,
@@ -1261,10 +1320,9 @@ const runAuxiliaryWorkerRequest = ({
         resend: mayResend ? () => { void send(false); } : null
       };
 
+      let stopListening = () => {};
       const cleanup = () => {
-        currentWorker.removeEventListener('message', handleMessage);
-        currentWorker.removeEventListener('error', handleError);
-        currentWorker.removeEventListener('messageerror', handleMessageError);
+        stopListening();
         // `request` is assigned just above this closure exists; nothing calls
         // `cleanup` before then.
         activeRequests.delete(/** @type {AuxiliaryRequest} */ (request));
@@ -1290,7 +1348,7 @@ const runAuxiliaryWorkerRequest = ({
           try {
             assembly.receivePart(data);
             currentWorker.postMessage({ type: 'auxiliary-ack', requestId });
-          } catch { handleMessageError(); }
+          } catch { refuseReply(); }
           return;
         }
         cleanup();
@@ -1302,7 +1360,7 @@ const runAuxiliaryWorkerRequest = ({
             const result = assembly.getValue();
             preparedResources?.commit();
             resolveRequest({ requestId, result });
-          } catch { handleMessageError(); }
+          } catch { refuseReply(); }
           return;
         }
         rejectRequest(deserializeWorkerError(data.error, { operation }));
@@ -1313,6 +1371,15 @@ const runAuxiliaryWorkerRequest = ({
         fail(deserializeWorkerError({ code: 'UNKNOWN', operation, stage: 'unknown' }));
       }
 
+      // A reply of this request that the page cannot admit (D-88): this request fails with it, and the engine is
+      // replaced; every other request goes on to the next engine, the Generate render too.
+      function refuseReply() {
+        fail(deserializeWorkerError({ code: 'RESULT_INVALID', operation, stage: 'result-admission' }));
+        if (worker === currentWorker) terminateWorker();
+      }
+
+      // A Worker message the page cannot receive (a crash, D-88): whose it is is unknown, so this request and the
+      // pending Generate fail with this error and the engine ends.
       function handleMessageError() {
         const error = deserializeWorkerError({ code: 'RESULT_INVALID', operation, stage: 'result-admission' });
         fail(error);
@@ -1331,9 +1398,7 @@ const runAuxiliaryWorkerRequest = ({
           stagedResources: preparedResources.stagedResources,
           retainedResourceTokens: preparedResources.retainedResourceTokens };
       }
-      currentWorker.addEventListener('message', handleMessage);
-      currentWorker.addEventListener('error', handleError);
-      currentWorker.addEventListener('messageerror', handleMessageError);
+      stopListening = listenToWorker(currentWorker, { message: handleMessage, error: handleError, messageerror: handleMessageError });
       currentWorker.postMessage({
         type,
         requestId,

@@ -57,6 +57,10 @@ const payload = (text) => ({
   resources: { source: { name: 'source.gb', kind: 'genbank', size: text.length, encoding: 'base64', data: Buffer.from(text).toString('base64') } }
 });
 const latestRun = (worker) => worker.sent('run').at(-1);
+// How a promise stands once the page has done what it can: its value, its error, or still pending (a case that
+// fails by an assertion, not by waiting for ever).
+const settled = (promise) => Promise.race([promise.then((value) => ({ value }), (error) => ({ error })),
+  flush().then(() => ({ pending: true }))]);
 const transferred = (worker) => latestRun(worker).payload.stagedResources.map(({ resourceId }) => resourceId);
 const listenerCount = (worker) => [...worker.listeners.values()].reduce((total, listeners) => total + listeners.size, 0);
 const metrics = [];
@@ -585,4 +589,103 @@ test("a Generate's failure replaces the engine and sends another owner's helper 
   replacement.emit({ type: 'helper', requestId: again[0].requestId, ok: true, result: { ok: true } });
   assert.deepEqual((await other).result, { ok: true });
   assert.equal(listenerCount(worker), 0);
+});
+
+// D-88 (3): a full Cancel during the engine's first boot ends the run's own requests; another owner's request that
+// waits for that boot waits for the next engine, while a real init failure ends every waiter with its own error.
+test("a full Cancel during the first boot rejects the run's own requests and sends another owner's to the next engine (D-88)", async () => {
+  const other = runDiagramHelperOperation('checkExportLimit', { kind: 'other' });
+  openRun();
+  const own = runDiagramHelperOperation('checkExportLimit', { kind: 'own' });
+  const render = runDiagramGeneration(payload('AAAA'));
+  const worker = ControlledWorker.instances.at(-1);
+  await flush();
+  assert.equal(worker.sent('init').length, 1, 'one boot for every request');
+  cancelDiagramGeneration();
+  assert.match(String((await settled(own)).error?.message), /canceled/);
+  assert.match(String((await settled(render)).error?.message), /canceled/);
+  assert.equal(worker.terminated, true);
+  const waiting = await settled(other);
+  assert.equal(waiting.pending, true, `the other owner's request waits for the next engine: ${waiting.error?.message}`);
+  const replacement = ControlledWorker.instances.at(-1);
+  assert.notEqual(replacement, worker, 'it boots the next engine');
+  replacement.initialize();
+  await flush();
+  const sent = replacement.sent('helper');
+  assert.deepEqual(sent.map(({ payload: { kind } }) => kind), ['other'], "only the other owner's request reaches it");
+  replacement.emit({ type: 'helper', requestId: sent[0].requestId, ok: true, result: { ok: true } });
+  assert.deepEqual((await settled(other)).value?.result, { ok: true });
+  assert.equal(listenerCount(worker), 0);
+});
+
+test('a full Cancel during the first boot of the run alone boots no other engine (D-88)', async () => {
+  openRun();
+  const own = runDiagramHelperOperation('checkExportLimit', {});
+  const render = runDiagramGeneration(payload('AAAA'));
+  const worker = ControlledWorker.instances.at(-1);
+  await flush();
+  cancelDiagramGeneration();
+  assert.match(String((await settled(own)).error?.message), /canceled/);
+  assert.match(String((await settled(render)).error?.message), /canceled/);
+  assert.equal(ControlledWorker.instances.at(-1), worker, 'no engine boots for the canceled requests');
+});
+
+test('an init failure ends every request waiting for the boot with its own error and boots no other engine (D-88)', async () => {
+  const helper = runDiagramHelperOperation('checkExportLimit', {});
+  openRun();
+  const render = runDiagramGeneration(payload('AAAA'));
+  const worker = ControlledWorker.instances.at(-1);
+  await flush();
+  const [{ id }] = worker.sent('init');
+  worker.emit({ type: 'init', id, ok: false, error: { code: 'WORKER_INIT', stage: 'initialization', message: 'no engine' } });
+  for (const request of [helper, render]) assert.equal((await settled(request)).error?.code, 'WORKER_INIT');
+  assert.equal(worker.terminated, true);
+  assert.equal(ControlledWorker.instances.at(-1), worker, 'no engine boots again');
+});
+
+// D-88 (4): a helper reply the page cannot admit is that helper's failure: it ends the engine, the helper fails with
+// its error, and the pending render, not the helper's, is sent again once to the next engine and draws.
+test("a helper reply the page cannot admit fails that helper alone, and the pending render draws on the next engine (D-88)", async () => {
+  const worker = await warmWorker();
+  const helper = runDiagramHelperOperation('checkExportLimit', {});
+  openRun();
+  const render = runDiagramGeneration(payload('AAAA'));
+  await runsSent(worker, 2);
+  const [posted] = worker.sent('helper');
+  worker.emit({ type: 'helper', requestId: posted.requestId, status: 'part', kind: 'not-a-part' });
+  const failure = (await settled(helper)).error;
+  assert.equal(failure?.code, 'RESULT_INVALID');
+  assert.equal(failure?.operation, 'checkExportLimit');
+  assert.equal(worker.terminated, true);
+  const waiting = await settled(render);
+  assert.equal(waiting.pending, true, `the render is not failed with the helper's error: ${waiting.error?.message}`);
+  const replacement = ControlledWorker.instances.at(-1);
+  assert.notEqual(replacement, worker);
+  replacement.initialize();
+  await runsSent(replacement, 1);
+  assert.deepEqual(transferred(replacement), ['source'], 'the new engine receives every input again');
+  replacement.emit({ type: 'run', requestId: latestRun(replacement).requestId, ok: true, results: [] });
+  assert.ok((await settled(render)).value, 'the render draws');
+  assert.equal(replacement.sent('helper').length, 0, 'the failed helper is not sent again');
+  assert.equal(listenerCount(worker), 0);
+});
+
+test('a render sent again is rejected when the next engine ends too, and no third engine boots (D-88)', async () => {
+  const worker = await warmWorker();
+  const refuse = async (current) => {
+    const helper = runDiagramHelperOperation('checkExportLimit', {});
+    await flush();
+    const posted = current.sent('helper').at(-1);
+    current.emit({ type: 'helper', requestId: posted.requestId, status: 'part', kind: 'not-a-part' });
+    assert.equal((await settled(helper)).error?.code, 'RESULT_INVALID');
+  };
+  const render = runDiagramGeneration(payload('AAAA'));
+  await runsSent(worker, 2);
+  await refuse(worker);
+  const replacement = ControlledWorker.instances.at(-1);
+  replacement.initialize();
+  await runsSent(replacement, 1);
+  await refuse(replacement);
+  assert.match(String((await settled(render)).error?.message), /terminated/);
+  assert.equal(ControlledWorker.instances.at(-1), replacement, 'no engine boots to send it a third time');
 });
