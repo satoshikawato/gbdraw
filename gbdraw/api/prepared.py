@@ -177,6 +177,8 @@ class _PreparedCacheEntry:
     retained_bytes: int
     # A parsed source only: what its load holds (:func:`_retained_bytes`), counted at put; no build changes it. A
     # commit or publish counts the entry as these plus its built records' (:func:`_with_built_records`).
+    # Stored, not recounted at each commit: a GFF3 parse's headers hold their features, so a recount is proportional
+    # to the feature count (measured 2.86 ms for 9,285 features).
     load_bytes: int = 0
     # Render stages only: the keys of the stages its build called, kept when
     # this entry is reused (design 2.3, M10).

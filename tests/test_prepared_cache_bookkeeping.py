@@ -18,7 +18,12 @@ from Bio.Seq import Seq
 from Bio.SeqFeature import FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 
-from gbdraw.api.prepared import ParsedRecordInputs, PreparedBiologicalInputCache, PreparedResourceIdentity
+from gbdraw.api.prepared import (
+    _ACTIVE_PREPARED_TRANSACTION,
+    ParsedRecordInputs,
+    PreparedBiologicalInputCache,
+    PreparedResourceIdentity,
+)
 from gbdraw.exceptions import ValidationError
 from gbdraw.comparisons.losat_jobs import losat_source_ids
 from gbdraw.session_request_codec import encode_canonical_request
@@ -328,7 +333,8 @@ def test_retained_bytes_count_a_record_when_it_is_built(tmp_path: Path, kind: st
 @pytest.mark.parametrize("kind", ["genbank", "gff3"])
 def test_a_published_parse_counts_the_records_built_before_it_is_published(tmp_path: Path, kind: str) -> None:
     """A helper lookup that publishes its inputs, and a write that fails, publish a parse with the records built in
-    them counted; a second publish of it adds nothing."""
+    them counted; a second publish, with another record built between the two, counts that record too, and a failing
+    write that builds nothing changes no total."""
 
     path, identity = _resource(tmp_path)
     cache = PreparedBiologicalInputCache()
@@ -347,6 +353,9 @@ def test_a_published_parse_counts_the_records_built_before_it_is_published(tmp_p
             cache.get_or_build("parsed", ("first",), frozenset({identity}), object)
             cache.get_or_build("parsed", ("second",), frozenset({identity}), lambda: second)
             second.record(0)
+            # A first publish now, a record built after it, and the publish of the failing write: the second.
+            cache._publish_inputs(_ACTIVE_PREPARED_TRANSACTION.get())
+            second.record(1)
             raise _Failure()
     assert list(cache._layers["parsed"]) == [("first",), ("second",)]
     _assert_each_parse_is_counted_again(cache)
