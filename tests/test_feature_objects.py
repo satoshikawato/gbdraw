@@ -54,7 +54,7 @@ SCANNER_METHODS = {"parse", "parse_records", "feed"}
 # kind -> number of sites today. A later change that reads those features from the table
 # lowers or removes its entry.
 SITES: dict[str, int] = {
-    ".sub_features": 8,
+    ".sub_features": 7,
     "GFF.parse": 1,
     "SeqFeature()": 5,
     "feature._flip()": 1,

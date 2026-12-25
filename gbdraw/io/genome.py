@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 # coding: utf-8
 
+import copy
 import os
 import logging
 from contextlib import contextmanager
@@ -34,7 +35,7 @@ from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationErro
 from gbdraw.core.base_counts import NUCLEOTIDE, NUCLEOTIDE_CODES, PROTEIN, PROTEIN_CODES
 from gbdraw.core.sequence_spans import sequence_spans
 from gbdraw.core.record_metadata import (
-    _copy_source_feature_identity, _feature_source_index_map,
+    _copy_source_feature_identity, _feature_source_index_map, _iter_source_features,
 )
 from gbdraw.features.source import SourceFeatureCatalog, capture_source_features
 
@@ -455,8 +456,18 @@ def _order_gff3_feature_group(features: list[SeqFeature]) -> list[SeqFeature]:
     return sorted(features, key=location_key, reverse=strands == {-1})
 
 
-def _normalize_gff3_feature_list(features: list[SeqFeature]) -> tuple[list[SeqFeature], int]:
-    """Collapse same-ID GFF3 rows into multipart Biopython features."""
+def _normalize_gff3_feature_list(
+    features: list[SeqFeature], joined: dict[tuple[int, ...], SeqFeature] | None = None,
+) -> tuple[list[SeqFeature], int]:
+    """Collapse same-ID GFF3 rows into multipart Biopython features.
+
+    A row that names two parents (``Parent=t1,t2``) is one object under both (OV-4799). The rows of one ID under a
+    parent join into a new feature, never into their first row, so the other parent reads its rows as the file wrote
+    them; the same rows under two parents are one feature, shared by both (``joined``, by the rows' identities), and
+    a feature's children are normalized once (OV-4868).
+    """
+    if joined is None:
+        joined = {}
     grouped_features: list[list[SeqFeature]] = []
     group_indexes: dict[tuple[str, str], int] = {}
 
@@ -479,8 +490,13 @@ def _normalize_gff3_feature_list(features: list[SeqFeature]) -> tuple[list[SeqFe
     merged_count = 0
     for feature_group in grouped_features:
         feature_group = _order_gff3_feature_group(feature_group)
+        rows = tuple(id(row) for row in feature_group)
+        if rows in joined:
+            normalized.append(joined[rows])
+            continue
         feature = feature_group[0]
         if len(feature_group) > 1:
+            feature = copy.copy(feature)
             parts = [
                 part
                 for grouped_feature in feature_group
@@ -498,8 +514,9 @@ def _normalize_gff3_feature_list(features: list[SeqFeature]) -> tuple[list[SeqFe
 
         sub_features = getattr(feature, "sub_features", None) or []
         if sub_features:
-            feature.sub_features, child_merge_count = _normalize_gff3_feature_list(sub_features)
+            feature.sub_features, child_merge_count = _normalize_gff3_feature_list(sub_features, joined)
             merged_count += child_merge_count
+        joined[rows] = feature
         normalized.append(feature)
 
     return normalized, merged_count
@@ -553,9 +570,10 @@ def scan_features_recursive(
     features: List[SeqFeature], feature_types_to_keep: AbstractSet[str] | None,
     source_indexes: dict[int, int] | None = None,
 ) -> List[SeqFeature]:
-    """Flatten nested features in source order; ``None`` keeps every type."""
+    """Flatten nested features in source order, each feature object once (``_iter_source_features``: a GFF3 row
+    under two parents is one feature); ``None`` keeps every type."""
     filtered_list: list[SeqFeature] = []
-    for feature in features:
+    for feature in _iter_source_features(features):
         if feature_types_to_keep is None or feature.type in feature_types_to_keep:
             new_feature = SeqFeature(
                 location=feature.location,
@@ -567,13 +585,6 @@ def scan_features_recursive(
                 _copy_source_feature_identity(feature, new_feature,
                     index=source_indexes[id(feature)], coord_base=1, coord_step=1, period=None)
             filtered_list.append(new_feature)
-
-        if feature.sub_features:
-            # Recursively call and extend the list with the results
-            filtered_list.extend(
-                scan_features_recursive(feature.sub_features, feature_types_to_keep, source_indexes)
-            )
-
     return filtered_list
 
 
@@ -600,13 +611,9 @@ def feature_types_left_out(
 
     if feature_types_to_keep is None:
         return ()
-    counts: Counter[str] = Counter()
-    pending = list(features)
-    while pending:
-        feature = pending.pop()
-        if feature.type not in feature_types_to_keep:
-            counts[str(feature.type)] += 1
-        pending.extend(getattr(feature, "sub_features", None) or ())
+    counts = Counter(
+        str(feature.type) for feature in _iter_source_features(features) if feature.type not in feature_types_to_keep
+    )
     return tuple(sorted(counts.items()))
 
 

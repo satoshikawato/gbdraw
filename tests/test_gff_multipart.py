@@ -211,3 +211,74 @@ def test_nc_013668_gff3_orf10_matches_genbank_compound_cds(
     assert len(gff_orf10.location.parts) == 5
     assert gff_orf10.location == genbank_orf10.location
     assert gff_orf10.extract(gff_records[0].seq) == genbank_orf10.extract(genbank_record.seq)
+
+
+_SHARED_CHILD_ROWS = (
+    "##gff-version 3",
+    "ctg1\tsrc\tgene\t101\t1400\t.\t+\t.\tID=g1;Name=kinA",
+    "ctg1\tsrc\tmRNA\t101\t1400\t.\t+\t.\tID=g1.t1;Parent=g1",
+    "ctg1\tsrc\tmRNA\t101\t1400\t.\t+\t.\tID=g1.t2;Parent=g1",
+    "ctg1\tsrc\texon\t101\t400\t.\t+\t.\tID=g1.e1;Parent=g1.t1,g1.t2",
+    "ctg1\tsrc\tCDS\t101\t400\t.\t+\t0\tID=g1.cds;Parent=g1.t1,g1.t2;product=sensor kinase",
+    "ctg1\tsrc\tCDS\t601\t900\t.\t+\t0\tID=g1.cds;Parent=g1.t1,g1.t2;product=sensor kinase",
+    "ctg1\tsrc\tgene\t1601\t2900\t.\t-\t.\tID=g2;Name=tauB",
+    "ctg1\tsrc\tmRNA\t1601\t2900\t.\t-\t.\tID=g2.t1;Parent=g2",
+    "ctg1\tsrc\tmRNA\t1601\t2900\t.\t-\t.\tID=g2.t2;Parent=g2",
+    "ctg1\tsrc\tCDS\t2601\t2900\t.\t-\t0\tID=g2.cds;Parent=g2.t1,g2.t2;product=transporter",
+    "ctg1\tsrc\tCDS\t2101\t2400\t.\t-\t0\tID=g2.cds;Parent=g2.t1;product=transporter",
+    "ctg1\tsrc\tCDS\t1601\t1900\t.\t-\t0\tID=g2.cds;Parent=g2.t2;product=transporter",
+    "",
+)
+
+
+def _parts(feature) -> list[tuple[int, int, int]]:
+    return [(int(part.start), int(part.end), part.strand) for part in feature.location.parts]
+
+
+def test_gff3_rows_shared_by_two_parents_load_as_one_feature_each(tmp_path: Path) -> None:
+    # OV-4799: a row naming two parents (``Parent=t1,t2``) was one object under both, so the flattened tree held it
+    # twice and the source feature catalog refused the file. OV-4868: merging the rows of one ID under the second
+    # parent read the join the first parent's merge had written into the shared row, so the parts were repeated, and
+    # one isoform's own part was drawn in the other.
+    from gbdraw.core.record_metadata import _source_feature_index
+    from gbdraw.features.source import SourceFeatureCatalog
+    from gbdraw.io.genome import parse_gff_fasta
+
+    gff_path = tmp_path / "isoforms.gff3"
+    fasta_path = tmp_path / "isoforms.fasta"
+    gff_path.write_text("\n".join(_SHARED_CHILD_ROWS), encoding="utf-8")
+    fasta_path.write_text(">ctg1\n" + "ACGT" * 800 + "\n", encoding="utf-8")
+
+    catalogs: list[SourceFeatureCatalog] = []
+    parse_gff_fasta(str(gff_path), str(fasta_path), source_feature_catalogs=catalogs)
+    by_id: dict[str, list[tuple[int, list[tuple[int, int, int]]]]] = {}
+    for item in catalogs[0].captured:
+        by_id.setdefault(item.feature.id, []).append((item.source_feature_index, _parts(item.feature)))
+    # The shared exon and the CDS whose rows all name both isoforms are one feature each; the CDS of tauB, whose
+    # rows differ per isoform, is one feature per isoform, as a GenBank file of the same genes gives it.
+    assert [parts for _, parts in by_id["g1.e1"]] == [[(100, 400, 1)]]
+    assert [parts for _, parts in by_id["g1.cds"]] == [[(100, 400, 1), (600, 900, 1)]]
+    assert [parts for _, parts in by_id["g2.cds"]] == [
+        [(2600, 2900, -1), (2100, 2400, -1)],
+        [(2600, 2900, -1), (1600, 1900, -1)],
+    ]
+    indexes = [item.source_feature_index for item in catalogs[0].captured]
+    assert indexes == list(range(len(indexes)))
+    names = catalogs[0].biological_feature_ids
+    assert len(set(names.values())) == len(names)
+
+    load_catalogs: list[SourceFeatureCatalog] = []
+    records = load_gff_fasta(
+        [str(gff_path)], [str(fasta_path)], selected_features_set={"CDS", "exon"},
+        source_feature_catalogs=load_catalogs,
+    )
+    drawn = records[0].features
+    assert [(feature.type, feature.id, _parts(feature)) for feature in drawn] == [
+        ("exon", "g1.e1", [(100, 400, 1)]),
+        ("CDS", "g1.cds", [(100, 400, 1), (600, 900, 1)]),
+        ("CDS", "g2.cds", [(2600, 2900, -1), (2100, 2400, -1)]),
+        ("CDS", "g2.cds", [(2600, 2900, -1), (1600, 1900, -1)]),
+    ]
+    carried = [_source_feature_index(feature) for feature in drawn]
+    assert carried == [index for index, _ in by_id["g1.e1"] + by_id["g1.cds"] + by_id["g2.cds"]]
+    assert set(carried) <= set(load_catalogs[0].source_hashes)

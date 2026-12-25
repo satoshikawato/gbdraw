@@ -1,0 +1,1 @@
+- Fixed: a GFF3 file in which one row names two parents (`Parent=t1,t2`, an exon or CDS shared by two isoforms) now loads and draws each isoform's own parts, instead of failing with "Source feature catalog contains duplicate source feature indexes".

@@ -222,10 +222,19 @@ class _SourceFeatureHashStamp(NamedTuple):
 
 
 def _iter_source_features(features: Iterable[SeqFeature] | None) -> Iterator[SeqFeature]:
-    """Yield top-level and nested source features in their original order."""
-    for feature in features or ():
-        yield feature
-        yield from _iter_source_features(getattr(feature, "sub_features", None))
+    """Yield top-level and nested source features in their original order, each feature object once: a GFF3 row that
+    names two parents (``Parent=t1,t2``) is one object under both, one source feature met under its first parent
+    (OV-4799). The one walk of the feature tree: every source feature index, hash and stamp is given along it."""
+    seen: set[int] = set()
+
+    def walk(level: Iterable[SeqFeature] | None) -> Iterator[SeqFeature]:
+        for feature in level or ():
+            if id(feature) not in seen:
+                seen.add(id(feature))
+                yield feature
+                yield from walk(getattr(feature, "sub_features", None))
+
+    yield from walk(features)
 
 
 def _feature_source_index_map(features: Iterable[SeqFeature] | None) -> dict[int, int]:
