@@ -4,7 +4,7 @@
 // `\s` names (`PYTHON_SPACE_PATTERN`, generated from
 // gbdraw/core/typed_list.py): String.trim also removes U+FEFF, which Python
 // keeps, and keeps U+001C-U+001F and U+0085, which Python removes.
-import { PYTHON_SPACE_PATTERN } from '../contracts/schema.generated.js';
+import { PYTHON_SPACE_PATTERN, TYPED_LIST_TRIMMED_PATTERN } from '../contracts/schema.generated.js';
 
 /**
  * A text read whole (every text is one) up to its end: the text up to its last character that
@@ -34,9 +34,10 @@ export const pythonStrip = stripperOf(PYTHON_SPACE_PATTERN);
 export const pythonStripEnd = (text) => text.replace(STRIP_END, '$1');
 /**
  * A key cell of a text table as both sides read it (gbdraw/io/table_text.py::strip_table_cell): without the spaces
- * str.strip takes and the U+FEFF around it, in any order.
+ * str.strip takes and the U+FEFF around it, in any order. Python owns the characters, those an item of a typed list
+ * loses (`TYPED_LIST_TRIMMED_PATTERN`, generated from gbdraw/core/typed_list.py).
  */
-export const stripTableCell = stripperOf(`(?:${PYTHON_SPACE_PATTERN}|\uFEFF)`);
+export const stripTableCell = stripperOf(TYPED_LIST_TRIMMED_PATTERN);
 
 /**
  * A line of a text table that has a row: its 1-based line in the file and its text without the line end.

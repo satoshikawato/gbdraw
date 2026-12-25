@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -21,7 +22,7 @@ from gbdraw.exceptions import GbdrawError
 from gbdraw.features.colors import build_specific_color_rules
 from gbdraw.features.visibility import compile_feature_visibility_rules, read_feature_visibility_file
 from gbdraw.io.colors import read_color_table, read_default_color_overrides
-from gbdraw.io.table_text import legacy_table_rows, read_table_lines, table_text_lines
+from gbdraw.io.table_text import legacy_table_rows, read_table_lines, strip_table_cell, table_text_lines
 from gbdraw.labels.filtering import (
     _build_label_override_rules,
     _build_whitelist_map,
@@ -154,3 +155,13 @@ def test_python_decides_each_regex_vector_for_the_command_line_and_the_web_impor
     except GbdrawError as error:
         web = _refusal(error)
     assert web == expected
+
+
+def test_a_table_line_with_a_long_inner_run_of_spaces_is_read_in_linear_time() -> None:
+    """A line or a key cell is read in time proportional to its length, as ``str.strip`` read it (OV-4722: a search
+    for the trailing spaces started at each space of an inner run; 20,000 spaces took 2 s)."""
+    line = f"\ufeff a{' ' * 200_000}b \ufeff"
+    start = time.perf_counter()
+    assert strip_table_cell(line) == line[2:-2]
+    assert table_text_lines(f"{line}\n") == [f"{line[1:]}\n"]
+    assert time.perf_counter() - start < 1.0

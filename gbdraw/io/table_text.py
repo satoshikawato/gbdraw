@@ -21,6 +21,7 @@ from typing import Any, Callable, Iterator, NamedTuple, Sequence
 
 import pandas as pd
 
+from ..core.typed_list import trim_typed_list_item
 from ..exceptions import GbdrawError, ParseError, ValidationError
 from .input_text import GZIP_ERRORS, open_input_text
 
@@ -125,18 +126,16 @@ def refuse_missing_values(df: pd.DataFrame, required_cols: Sequence[str], filepa
     )
 
 
-# The edges of a key cell: the spaces ``str.strip`` takes and U+FEFF, in any order.
-_TABLE_CELL_EDGES = re.compile(r"^[\s\ufeff]+|[\s\ufeff]+$")
-
-
 def strip_table_cell(text: str) -> str:
-    """A key cell of a table without the spaces ``str.strip`` takes and the U+FEFF around it.
+    """A key cell of a table without the spaces ``str.strip`` takes and the U+FEFF around it, in any order.
 
     The Web import reads the cell the same way (``stripTableCell`` in
     ``utils/python-spaces.js``), so a rule whose type, qualifier or value a saved
     file wraps in a byte order mark matches the same features on both sides.
+    The characters are those an item of a typed list loses, so the one reading
+    of them serves both (:func:`gbdraw.core.typed_list.trim_typed_list_item`).
     """
-    return _TABLE_CELL_EDGES.sub("", text)
+    return trim_typed_list_item(text)
 
 
 def numbered_rows(frame: pd.DataFrame) -> Iterator[tuple[int, Any]]:

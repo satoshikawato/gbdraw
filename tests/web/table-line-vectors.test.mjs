@@ -9,6 +9,7 @@ import { parseColorTable, parsePriorityRules, parseSpecificRules, parseWhitelist
 import { parseFeatureVisibilityRules } from '../../gbdraw/web/js/services/feature-visibility.js';
 import { parseLabelOverrideTsv } from '../../gbdraw/web/js/services/label-override-table.js';
 import { parseAnnotationTableWithNotice } from '../../gbdraw/web/js/app/annotations/table-codec.js';
+import { pythonTableLines, stripTableCell } from '../../gbdraw/web/js/utils/python-spaces.js';
 
 const { cases, regexCases } = JSON.parse(readFileSync(new URL('../fixtures/table-line-vectors.json', import.meta.url), 'utf8'));
 
@@ -83,4 +84,14 @@ test('the Web reads each regex vector into the rows and file lines its import se
       ? [] : [`${vector.table}: ${vector.name}: Web ${JSON.stringify(checked)}, expected ${JSON.stringify(vector.checked)}`];
   });
   assert.deepEqual(differences, []);
+});
+
+// A line or a key cell is read in time proportional to its length, as Python reads it (OV-4722: a search for the
+// trailing spaces started at each space of an inner run).
+test('a table line with a long inner run of spaces is read in linear time', () => {
+  const line = `\uFEFF a${' '.repeat(100_000)}b \uFEFF`;
+  const start = performance.now();
+  assert.equal(stripTableCell(line), line.slice(2, -2));
+  assert.deepEqual(pythonTableLines(line), [{ line: 1, text: line.slice(1) }]);
+  assert.ok(performance.now() - start < 1000, `${performance.now() - start} ms`);
 });
