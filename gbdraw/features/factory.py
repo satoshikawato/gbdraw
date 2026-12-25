@@ -272,17 +272,23 @@ def _place_drawn_parts(
     feature_object.part_contacts = geometry.part_contacts
 
 
-def _drawn_middle(feature_object: FeatureObject, origin_length: int | None) -> float | None:
-    """The record position (0-based, in half bases) of the middle of what ``feature_object`` draws: from its first
-    drawn base to its last, its blocks and connector lines (``get_feature_ends``), read over the origin only when a
-    span may cross it (``origin_length``); None when it draws no block."""
+def _drawn_middle(
+    feature_object: FeatureObject, feature: SeqFeature, gb_record: SeqRecord, origin_length: int | None
+) -> dict[SourceFeatureHash, float]:
+    """The record position (0-based, in half bases) of the middle of what ``feature_object`` draws, by its stable
+    feature ID: from its first drawn base to its last, its blocks and connector lines (``get_feature_ends``), read
+    over the origin only when a span may cross it (``origin_length``). Empty when it draws no block, has no stable
+    ID, or its source has one part (``source_part_count``: the Web places such a feature from that part)."""
 
-    if not any(part.kind == "block" for part in feature_object.location):
-        return None
+    stable_id = feature_object.feature_hash
+    if stable_id is None or not any(part.kind == "block" for part in feature_object.location):
+        return {}
+    if source_part_count(feature, gb_record) <= 1:
+        return {}
     start, end, _ = get_feature_ends(feature_object, origin_length)
     if start <= end or origin_length is None:
-        return (start + end) / 2
-    return (start + end + origin_length) / 2 % origin_length
+        return {stable_id: (start + end) / 2}
+    return {stable_id: (start + end + origin_length) / 2 % origin_length}
 
 
 def _record_origin(
@@ -430,9 +436,7 @@ def _build_feature_layers(
         if feature_object.feature_hash in shared_hashes:
             feature_object.rendered_instance_index = feature_object.source_feature_index
         _place_drawn_parts(feature_object, feature, geometry, transform, origin_length)
-        middle = _drawn_middle(feature_object, origin_length)
-        if middle is not None and feature_object.feature_hash is not None and source_part_count(feature, gb_record) > 1:
-            drawn_middles[feature_object.feature_hash] = middle
+        drawn_middles.update(_drawn_middle(feature_object, feature, gb_record, origin_length))
         if rendering == "underlay":
             underlay_features.append(feature_object)
         else:
