@@ -8,7 +8,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-// A character of the stub font is 5 px wide, so "Standard" is 40 px.
+// A character of the stub font is 5 px wide, so "Standard" is 40 px; in the wide family
+// (WIDE_FAMILY below) a digit is twice as wide.
 const CHARACTER_WIDTH = 5;
 // A 40-digit value scrolls further in a number field (its spin buttons, 15 px) and
 // in a search field (its clear button, 12 px) than in a text field. An
@@ -224,7 +225,14 @@ globalThis.document = {
   },
   createElement: (tag) => {
     if (tag === 'canvas') {
-      return { getContext: () => ({ font: '', measureText: (text) => ({ width: text.length * CHARACTER_WIDTH }) }) };
+      const context = {
+        font: '',
+        measureText: (text) => ({
+          width: [...text].reduce((width, character) => width
+            + (context.font.endsWith(WIDE_FAMILY) && /\d/.test(character) ? 2 : 1) * CHARACTER_WIDTH, 0)
+        })
+      };
+      return { getContext: () => context };
     }
     if (tag === 'div') {
       return {
@@ -744,6 +752,42 @@ test('a field keeps its font over later flushes, and its probe\'s font-size noti
   }
 });
 
+test('a class change that brings another font size reads the font again, with no notification', () => {
+  // A field's kept fonts serve only its classes and kind: a class that sets another font size
+  // reaches the room at the flush that writes it, before the probe would notify the change.
+  const search = inputField('search');
+  const copy = pageCopy(search, 'ff-class-size form-input');
+  flush([{ field: search }], 'mount');
+  assert.equal(copy().buttonRoom, '12px');
+  try {
+    search.className = 'ff-class-size form-input text-xs';
+    pageFontSize = 12;
+    flush([{ field: search }], 'update');
+    assert.deepEqual(copy(), { className: 'ff-class-size form-input text-xs', hint: 'Standard', buttonRoom: '14px' });
+  } finally {
+    pageFontSize = 10;
+    notifyFontSize([search]);
+  }
+});
+
+test("an inherited font change writes the copy's text again: the wider of the two texts can change with the font", () => {
+  // "Standard" is 40 px in either family; the given "1234567" is 35 px in the page's family
+  // and 70 px in the wide one, whose digits are twice as wide.
+  const field = inputField('text');
+  const copy = pageCopy(field, 'ff-flip form-input');
+  flush([{ field, given: '1234567' }], 'mount');
+  assert.equal(copy().hint, 'Standard');
+  pageFontFamily = WIDE_FAMILY;
+  try {
+    notifyRootFont();
+    assert.equal(copy().hint, '1234567');
+  } finally {
+    pageFontFamily = PAGE_FAMILY;
+    notifyRootFont();
+  }
+  assert.equal(copy().hint, 'Standard');
+});
+
 test('an update flush in which nothing changed reads no style and writes nothing', () => {
   // Vue patches every field of a component each time it renders it (a label edit): the
   // fonts read at the mount serve until the field's classes or kind change or an inherited
@@ -830,14 +874,16 @@ test("the root element's font attributes are watched, and they are every attribu
   }
 });
 
-test('no media, container or supports query sets a font family', async () => {
+test("no media, container or supports query sets a font family, or a field's font weight or style", async () => {
   // A field's kept font is read again on a font-size change (its probe) and on a change of the
-  // root element's font attributes; a query that set a font family would change it with
-  // neither.
+  // root element's font attributes; a query that set a font family, or a field's weight or
+  // style, would change it with neither. (A query sets the weight of a phone's tabs, no field.)
   const { readFileSync } = await import('node:fs');
+  const field = /(^|[^\w-])(input|select|textarea)(?![\w-])|\.(form-input|hint-width-field)(?![\w-])/;
   const queried = cssRules(pageStyles(readFileSync))
-    .filter(({ atRules, body }) => atRules.some((head) => /^@(media|container|supports)\b/.test(head))
-      && /(^|[\s;{])font(-family)?\s*:/.test(body));
+    .filter(({ atRules, selector, body }) => atRules.some((head) => /^@(media|container|supports)\b/.test(head))
+      && (/(^|[\s;{])font(-family)?\s*:/.test(body)
+        || (field.test(selector) && /(^|[\s;{])font-(weight|style)\s*:/.test(body))));
   assert.deepEqual(queried.map(({ atRules, selector }) => `${atRules.join(' ')} ${selector}`), [],
     'such a query needs its own signal in app/field-hint.js');
 });
@@ -1062,6 +1108,32 @@ test("a field's hidden copy takes its classes without their transition", async (
   assert.deepEqual(copyRules.map(([, selector]) => selector.trim()), ['.hint-width-field > [data-hint-width]']);
   assert.match(copyRules[0][2], /(?:^|;)\s*transition:\s*none\s*(?:;|$)/);
   assert.match(stylesheet, /\.form-input\s*\{[^}]*transition-property:\s*all/);
+});
+
+// A hint field's own control animates its paint only (colors, shadow, opacity, the focus outline): no font property
+// runs a transition, so a font change (a language switch to or from Thai's 12 px floor) applies at once, and the font
+// app/field-hint.js reads when the change is signalled (the root's attribute, the probe's font size) is the field's
+// final one. Else the field ran `.form-input`'s `transition-all` for 150 ms, the signals read its start and the field
+// kept the old language's button room through every later edit (OV-4303). The control's rule (one class and one type,
+// through `:is(input, select)`) outranks `.form-input` and `.transition-all` (one class each); no other rule of the
+// page that names a hint field sets a transition but the copy's `transition: none`.
+test("a hint field's control runs no transition of its font", async () => {
+  const { readFileSync } = await import('node:fs');
+  const served = cssRules([readFileSync(new URL('../../gbdraw/web/css/tailwind.css', import.meta.url), 'utf8')]);
+  const control = served.filter(({ selector }) => selector === '.hint-width-field > :is(input, select)');
+  assert.equal(control.length, 1);
+  const [, list] = control[0].body.match(/(?:^|[\s;{])transition-property:\s*([^;]+)/) ?? [];
+  assert.ok(list, `the hint field's control names the properties it animates: ${control[0].body.trim()}`);
+  const properties = list.split(',').map((property) => property.trim());
+  assert.deepEqual(properties.filter((property) => /^(all|font(-[a-z-]+)?|letter-spacing|word-spacing|text-transform)$/.test(property)), [],
+    `the hint field's control animates a font property: ${list}`);
+  const transitions = cssRules(pageStyles(readFileSync))
+    .filter(({ selector, body }) => selector.includes('hint-width-field') && /(?:^|[\s;{])transition(-property)?\s*:/.test(body))
+    .map(({ selector, body }) => `${selector} { ${body.trim()} }`);
+  for (const rule of transitions) {
+    assert.ok(rule.startsWith('.hint-width-field > :is(input, select) {') || rule.startsWith('.hint-width-field > [data-hint-width] {'),
+      `another rule sets a hint field's transition: ${rule}`);
+  }
 });
 
 // A record name (`<record-name>` in index.html) is user content that may end with an ellipsis: it shows whole on the

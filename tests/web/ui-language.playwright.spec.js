@@ -1020,6 +1020,86 @@ test('no shown catalog text is cut, and a cut user text shows whole, in every la
   expect(rows.filter((row) => row.endsWith('under its name'))).toEqual([]);
 });
 
+// A language switch takes a field's font size to the language's text style at once (Thai's floor makes a compact
+// field 12 px, English 10 px): the field runs no transition of its font, so the font app/field-hint.js reads on the
+// switch is the field's final one, and the room its suggestions arrow takes (`--hint-button-room` on its hidden copy)
+// is that of the new font through every later render. A feature visibility rule's Qualifier field at the narrowest
+// sidebar (240 px), after the switch, once every transition has ended and the page has rendered again for something
+// else: its hint is not cut, and its room equals that of a rule added after the switch; the same back to English.
+// Before, the field's font size ran `.form-input`'s 150 ms transition, the switch read its start and the field kept
+// the old language's room, its Thai hint cut.
+test('a hint field takes its button room in the new text style at once after a language switch and keeps it', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openApp(page);
+  await expect.poll(() => pageLanguage(page)).toBe('en');
+  const addRule = () => evaluateWithRetainedPromise(page, async () => {
+    window.__GBDRAW_APP__.addFeatureVisibilityRule();
+    await window.Vue.nextTick();
+  });
+  await evaluateWithRetainedPromise(page, async () => {
+    document.querySelectorAll('details:not(.action-menu)').forEach((details) => { details.open = true; });
+    window.__GBDRAW_APP__.sidebarWidth = 240;
+    await window.Vue.nextTick();
+  });
+  await addRule();
+  // The rules' Qualifier fields, in rule order (their label is in the shown language).
+  const qualifiers = page.locator('input[list="feature-visibility-qualifier-options"]');
+  await expect(qualifiers).toHaveCount(1);
+  // Every running transition and animation with an end has ended, and the fonts are loaded.
+  const settled = () => evaluateWithRetainedPromise(page, async () => {
+    await Promise.all(document.getAnimations()
+      .filter((animation) => Number.isFinite(Number(animation.effect && animation.effect.getComputedTiming().endTime)))
+      .map((animation) => animation.finished.catch(() => undefined)));
+    await document.fonts.ready;
+  });
+  // Each Qualifier field's button room and whether its hint is cut (textFit, the app's own judge). A rule's qualifier
+  // is never empty (`product` when none is given), so the field shows its hint while the user clears it: the check
+  // clears it for its reading and puts the value back, with no event.
+  const hints = () => page.evaluate(async () => {
+    const { textFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
+    return [...document.querySelectorAll('input[list="feature-visibility-qualifier-options"]')].map((element) => {
+      const field = /** @type {HTMLInputElement} */ (element);
+      const copy = /** @type {HTMLElement} */ (field.parentElement.querySelector(':scope > [data-hint-width]'));
+      const { value } = field;
+      field.value = '';
+      const fit = textFit(field);
+      field.value = value;
+      return {
+        room: copy.style.getPropertyValue('--hint-button-room'),
+        fontSize: getComputedStyle(field).fontSize,
+        fit: fit && { cut: fit.cut, text: `needs ${fit.width.toFixed(1)} px, has ${fit.room.toFixed(1)} px` },
+        rendered: field.getClientRects().length > 0
+      };
+    });
+  });
+  const misses = [];
+  for (const [tag, title] of [['th', 'hint room th'], ['en', 'hint room en']]) {
+    await menu(page).selectOption(tag);
+    await expect.poll(() => pageLanguage(page)).toBe(tag);
+    await settled();
+    // A render for something else: every field of the page is patched again.
+    await evaluateWithRetainedPromise(page, async (sessionTitle) => {
+      window.__GBDRAW_APP__.sessionTitle = sessionTitle;
+      await window.Vue.nextTick();
+    }, title);
+    await settled();
+    await addRule();
+    await settled();
+    const rows = await hints();
+    const added = rows[rows.length - 1];
+    expect(rows).toHaveLength(tag === 'th' ? 2 : 3);
+    rows.forEach((row, index) => {
+      // The field shows its hint (textFit is null while it shows none), and the hint is whole.
+      if (row.fit === null) misses.push(`${tag} rule ${index + 1} shows no hint (${row.rendered ? 'rendered' : 'not rendered'})`);
+      else if (row.fit.cut) misses.push(`${tag} rule ${index + 1} hint cut: ${row.fit.text}`);
+      if (row.room !== added.room) {
+        misses.push(`${tag} rule ${index + 1} room ${row.room} at ${row.fontSize}, a rule added after the switch ${added.room} at ${added.fontSize}`);
+      }
+    });
+  }
+  expect(misses).toEqual([]);
+});
+
 // OV-4016: a user text cut with an ellipsis (a Session title too long for the header's button, a select's shown value)
 // shows whole in the house tooltip on pointer and on keyboard focus, through app/field-hint.js; Escape hides it. The
 // default title is catalog text: its button takes its width, so it is never cut and shows no tooltip.

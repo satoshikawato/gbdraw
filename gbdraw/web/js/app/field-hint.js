@@ -35,14 +35,19 @@
 //   field of a component each time it renders, so a pass also runs when
 //   nothing of a copy changed (a label edit): a pass reads a field's font
 //   only while it has none for the field's classes and kind (`fieldFonts`),
-//   and writes only what differs. A font the field inherits reaches it by its
-//   own signal: a font size through a probe in the copy, a box one em high
-//   that a ResizeObserver watches (it also sees a field shown after it was
-//   hidden); a font family through the root element's attributes that the
-//   page's font rules depend on (`ROOT_FONT_ATTRIBUTES`: the language and the
-//   text style), which a MutationObserver watches. Either drops the fonts
-//   kept and writes the copies again before the page is painted
-//   (`rewriteHints`). No media or container query sets a font family
+//   and writes only what differs. Two changes of the font a field inherits
+//   have a signal: a font size, through a probe in the copy, a box one em
+//   high that a ResizeObserver watches (it also sees a field shown after it
+//   was hidden); and a font family or size set through the root element's
+//   attributes that the page's font rules key on (`ROOT_FONT_ATTRIBUTES`: the
+//   language and the text style), which a MutationObserver watches. Either
+//   drops the fonts kept and writes the copies again before the page is
+//   painted (`rewriteHints`). The field's control runs no transition of its
+//   font (css/tailwind.input.css), so the font read on a signal is the
+//   field's final one. An inherited font weight or style, and a font family
+//   set by a rule on an ancestor other than the root element, have no
+//   signal: no rule of the page sets one that reaches a hint field, and no
+//   media, container or supports query sets a font family, weight or style
 //   (tests/web/field-hint.test.mjs).
 // - `textFit` is the one judge of a cut text: the tooltip uses
 //   it, and a browser check can import this module from the page to read the
@@ -294,7 +299,8 @@ const fieldOfProbe = new WeakMap();
  * The attributes of the root element that the page's font rules depend on
  * (`:root:lang(…)` sets a font family, `:root[data-ui-text-style]` the
  * smallest font size and the letter spacing); a change of one drops every
- * kept font.
+ * kept font. A class of the root element, and a font set on another
+ * ancestor, are not watched (no font rule keys on one).
  */
 export const ROOT_FONT_ATTRIBUTES = Object.freeze(['lang', 'data-ui-text-style']);
 
@@ -360,7 +366,9 @@ let fontObservers = null;
  * Drop the kept fonts of the fields in the page and write their copies again
  * as a pass does: read all, then write. It runs where an inherited font
  * changed: in a ResizeObserver callback (after layout, before paint) or a
- * MutationObserver callback (before the page renders).
+ * MutationObserver callback (before the page renders). Every kept field is in
+ * the page then: Vue takes a field out of the page and runs its `unmounted`
+ * hook (`forgetHint`) in one flush, which neither callback can come between.
  * @param {ReadonlyArray<HintField>} fields
  */
 const rewriteHints = (fields) => {
@@ -368,7 +376,7 @@ const rewriteHints = (fields) => {
   const shown = [];
   for (const field of fields) {
     const mounted = mountedHints.get(field);
-    if (!mounted || !field.isConnected) continue;
+    if (!mounted) continue;
     mounted.fonts = null;
     shown.push([field, mounted.binding]);
   }
@@ -512,9 +520,9 @@ const collectCopy = (field, binding) => {
 export const hintWidth = {
   beforeMount: collectCopy,
   beforeUpdate: collectCopy,
-  unmounted: forgetHint,
   mounted: writeHintCopy,
-  updated: writeHintCopy
+  updated: writeHintCopy,
+  unmounted: forgetHint
 };
 
 /**
