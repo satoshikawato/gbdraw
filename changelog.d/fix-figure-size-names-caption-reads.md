@@ -1,1 +1,2 @@
 - Changed: Web: the figure-size messages name the Width and Height fields as the Layout panel shows them, under Figure size.
+- Fixed: Web: a Legend name made only of an invisible or control character no longer counts as a name in the editors, and a typed name with a control character inside finds the Legend row it names.

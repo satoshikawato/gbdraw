@@ -53,7 +53,8 @@ import {
 } from '../../services/drawing/paint.js';
 /** @import { KeptLegendRow, LegendRow } from '../../services/drawing/paint.js' */
 import {
-  diffLegendIntents, legendColorCopies, legendRowRules, legendRowRulesByKey, otherFeatureRowKey, rulesOfLegendRow, writtenLegendCaption
+  diffLegendIntents, isRenamedLegendRow, legendColorCopies, legendRowRules, legendRowRulesByKey, otherFeatureRowKey,
+  rulesOfLegendRow, writtenLegendCaption
 } from '../../services/specific-color-rules.js';
 import { rekeyLegendRowIds } from '../../services/legend-draft-rows.js';
 import { displayedLegendRowContext } from '../../services/feature-visibility.js';
@@ -202,7 +203,7 @@ const dormantAfterDraw = (drawing, { previous, dormant, drawn }) => {
   const keptOf = (waits) => (entry) => {
     const caption = legendCaption(entry);
     const originalCaption = String(entry?.originalCaption || '').trim();
-    if (!caption || !originalCaption || (caption === originalCaption && !waits) || drawnOriginals.has(originalCaption)
+    if (!caption || !originalCaption || (!waits && !isRenamedLegendRow(entry)) || drawnOriginals.has(originalCaption)
       || deleted.has(originalCaption) || seen.has(originalCaption)) return [];
     seen.add(originalCaption);
     // A dormant row is Python's: it holds no color (V-OD22).
