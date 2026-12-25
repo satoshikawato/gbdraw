@@ -114,7 +114,8 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
   }), { sessionOperationAvailability: () => null, legendKeyIsStale: () => false });
   state.activeDrawing().legendOrderEdited.value = orderEdited;
   const steps = [];
-  const realOwner = realCommit ? realRuleOwner(state, svg, steps) : null;
+  const shows = [];
+  const realOwner = realCommit ? realRuleOwner(state, svg, steps, shows) : null;
   const actions = createFeatureColorActions({ readDrawnTracks: () => [], runUndoableCheckpoint: (_label, fn) => fn(),
     writeLegendRowColor: () => {}, findLegendRowNamed: realLookup ? realRowNamed(state) : rowNamed,
     state,
@@ -140,14 +141,14 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
     findExistingColorForCaption: ruleOwner.findExistingColorForCaption, readUserDefaultColor: () => null, setDefaultColor: () => {},
     getFeatureElements: () => [], getFeatureFillElements: () => []
   });
-  return { actions, state, steps, committed, committedRules, commitOptions, legendRenameDialog, featureStyleScopeDialog, legendStrokeOverrides, featureList, errorLog,
+  return { actions, state, steps, shows, committed, committedRules, commitOptions, legendRenameDialog, featureStyleScopeDialog, legendStrokeOverrides, featureList, errorLog,
     legendEntries, dormantLegendEntries, realOwner };
 };
 
 // The rule owner over the editor's own state, with a real preparation, the Legend owner's preparation of the rows a
 // commit draws, the Legend owner's row names, and a History that records each step it takes (`steps`: its label, and
-// whether it changed the rules and the Legend strokes).
-const realRuleOwner = (state, svg, steps) => {
+// whether it changed the rules and the Legend strokes), and the options of each show a commit makes (`shows`).
+const realRuleOwner = (state, svg, steps, shows) => {
   Object.assign(state, { svgResultIdentity: ref(null), mode: ref('circular'), labelReflowProcessing: ref(false), newSpecRule: {},
     specificRulePresets: [], selectedSpecificPreset: ref(''), specificRulePresetLoading: ref(false), editableLabels: ref([]) });
   const rows = () => state.extractedFeatures.value;
@@ -166,7 +167,7 @@ const realRuleOwner = (state, svg, steps) => {
   const owner = createFeatureRuleActions({ state, ref, computed: (get) => ({ get value() { return get(); } }), watch: () => () => {},
     nextTick: async () => {}, ...ruleOwnerPorts(preparation), prepareFileLegendEntries: legend.prepareFileLegendEntries,
     moveLegendRecords: () => assert.fail('no row moves'), runUndoable: transact, runUndoableCheckpoint: transact,
-    projectPaletteAndRules: () => true, ports: { requestAutomaticRerender: () => true } });
+    projectPaletteAndRules: (options) => { shows.push(options); return true; }, ports: { requestAutomaticRerender: () => true } });
   // The Legend owner's name of a listed row, as the app wires it: the displayed Result's drawn name (V-OD27).
   return { ...owner, legendEntryName: legend.legendEntryName };
 };
@@ -639,4 +640,21 @@ test('OV-4763: a Merge into a group row with no stroke leaves the joining row\'s
   assert.equal(editor.errorLog.value, null);
   assert.deepEqual(editor.state.activeDrawing().legendStrokeOverrides, {}, 'the joined item has no stroke, so its new rows have none');
   assert.deepEqual(historySteps(editor), [[true, true, true]], 'the rules and the strokes are one History step');
+});
+
+// D-106 addendum 5: a whole-row rename of a drawn rule row typed in the Legend tab writes only its rule's caption (the
+// row keeps its key, its rule's selector) and adds or retires no row; its commit shows the Legend structure at once,
+// as every other Legend edit does, so the shared compile names the row by the caption before Generate. It used to show
+// the fills alone, and the row kept Python's written name until the next Legend edit or Generate.
+test('a Legend-tab rename of a drawn rule row shows the Legend structure at once (D-106)', async () => {
+  const ONE = { rules: [literal], rows: [row(LITERAL, BLUE, 0, { 'data-legend-name': 'Highlighted' })],
+    entries: [{ caption: 'Highlighted', originalCaption: LITERAL, color: BLUE }], features: () => [cds('n1', 'ND1', LITERAL)],
+    order: [LITERAL], colors: [[LITERAL, BLUE]] };
+  const editor = editorOf({ fixture: ONE, realCommit: true });
+  await editor.actions.renameLegendEntry(0, 'Renamed');
+  if (editor.legendRenameDialog.mode === 'scope') await editor.actions.handleLegendRenameChoice('group');
+  assert.equal(editor.errorLog.value, null);
+  assert.deepEqual(editor.state.activeDrawing().manualSpecificRules.map(({ val, cap }) => [val, cap]), [['^ND1$', 'Renamed']]);
+  assert.deepEqual(editor.shows.map(({ prepareRules, legendRows }) => [prepareRules, legendRows]),
+    [[false, { add: [], retire: [] }]], 'one show, with the Legend structure and no row added or retired');
 });

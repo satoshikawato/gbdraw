@@ -454,6 +454,38 @@ const writtenRuleRows = (candidateRules, rules, sourceRows, fills, intents) => {
     .filter((row) => drawnKeys.has(row.key));
 };
 
+// Where a write's rows go in the Legend: the row of the first rule it writes under the placement's name (`placedKey`),
+// found by its id; the rows the Legend owner keeps in their place under a new key (OV-645, OV-1235) and the row a
+// rename replaces whole (`inPlace`); the row Keep both places right after its target row (`placement`, D-29).
+/**
+ * @param {readonly { key: PythonLegendKey, cap: string | undefined }[]} written The rows the write writes (`writtenRuleRows`).
+ * @param {ReadonlyMap<PythonLegendKey, PythonLegendKey>} rekeyed
+ * @param {LegendPlacement | null} legendPlacement
+ */
+const placedRuleRows = (written, rekeyed, legendPlacement) => {
+  const placedKey = legendPlacement ? written.find((row) => row.cap === legendPlacement.name)?.key : undefined;
+  /** @type {Map<PythonLegendKey, PythonLegendKey>} */
+  const inPlace = new Map(placedKey && legendPlacement?.replaces && placedKey !== legendPlacement.at
+    ? [...rekeyed, [legendPlacement.at, placedKey]] : rekeyed);
+  const placement = !placedKey || !legendPlacement || legendPlacement.replaces ? null
+    : { caption: placedKey, after: legendPlacement.at };
+  return { inPlace, placement };
+};
+
+// D-106 addendum 5: whether a write revises a rule under another caption (a whole-row rename, a caption typed in the
+// table). A rule row's name has one carrier, its rule's caption, so such a commit shows the Legend structure though it
+// adds and retires no row, and the shared compile names the row by the caption (`unwrittenCaptions`). The rows an
+// earlier commit showed before Python draws them stay, as at every Legend show: they are the rules' rows, which the
+// show removes none of (`restoreLegendStructure` removes the editor's rows only), and a retired row stays hidden.
+/**
+ * @param {readonly Partial<SpecificColorRule>[]} rules The rules the write gave, index for index.
+ * @param {readonly (Readonly<SpecificColorRule> | null)[]} sourceRows
+ */
+const recaptionsRule = (rules, sourceRows) => rules.some((rule, index) => {
+  const source = sourceRows[index];
+  return source !== null && source !== undefined && source !== rule && writtenLegendCaption(source.cap) !== writtenLegendCaption(rule.cap);
+});
+
 // D-105, D-110 (PD-OI-061 revisions 2 and 4, a join the user chooses puts the features into that item): the rows a
 // join writes take the Legend-only records of the row it joins, its Legend color and its stroke, each kept per key
 // (D-35), copied from the row's key by the one record mover (`rekeyLegendRecords`, copy form), so one name in one
@@ -917,14 +949,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     // The placed row is the row of the first rule this write writes (`writtenRuleRows`) under the placement's name:
     // its id (`ruleRowId`), never a row found by the name or color it shows.
     const written = writtenRuleRows(candidate.rules, rules, sourceRows, fills, intents);
-    const placedKey = legendPlacement ? written.find((row) => row.cap === legendPlacement.name)?.key : undefined;
-    // The rows the Legend owner keeps in their place under a new key (OV-645,
-    // OV-1235), and the row a rename replaces whole.
-    /** @type {Map<PythonLegendKey, PythonLegendKey>} */
-    const inPlace = new Map(placedKey && legendPlacement?.replaces && placedKey !== legendPlacement.at
-      ? [...rekeyed, [legendPlacement.at, placedKey]] : rekeyed);
-    const placement = !placedKey || !legendPlacement || legendPlacement.replaces ? null
-      : { caption: placedKey, after: legendPlacement.at };
+    const { inPlace, placement } = placedRuleRows(written, rekeyed, legendPlacement);
     const order = placement ? null
       : ruleCommitLegendOrder(legendOrder, candidate.rules, drawing.legendOrderEdited.value, defaultRows);
     // The Legend owner leaves out the rows deleted after the commit (OV-4130).
@@ -944,6 +969,8 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       rows: { add: legend.diff.add, retire: legend.diff.remove.map(({ caption }) => caption) },
       replaced: inPlace
     });
+    // Read before the step writes the rules over the rows they revise.
+    const recaptions = recaptionsRule(rules, sourceRows);
     let applied = false;
     // One History step: the rule transition first, then the legend rows it
     // draws (R13); a checkpoint when the legend gains or loses a row, or when
@@ -973,7 +1000,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       const joinedRecords = joinedRowRecords(drawing, joinedRow, written);
       afterCommit(intents);
       applied = true;
-      const legendRows = legend.apply();
+      const legendRows = legend.apply() ?? (recaptions ? { add: [], retire: [] } : null);
       replaceLegendRowEdits(drawing.slices.paint, joinedRecords);
       // The step shows its fills and Legend rows once its rules, feature
       // fills, Legend colors, and rows are written: every feature and row fill

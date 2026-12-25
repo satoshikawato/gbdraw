@@ -719,6 +719,34 @@ const ruleRowKeysOf = (contexts) => {
   return { ruleRowKeys, legacyRuleCaption: (key) => captions.has(key), unwrittenCaptions };
 };
 
+// The renames each Result's Legend takes: those the draft sends (`nameEdits`), a listed row's, then the dormant ones,
+// which a Result may not draw; then each rule row with no listed rename of its own shows its rule's caption where
+// Python wrote another name (`unwrittenCaptions`, D-106); Python's numbering of rows of one name stays
+// (`nameLegendRows`).
+/**
+ * @param {MutableOperations[]} operationsByResult
+ * @param {readonly NormalizedLegendEntry[]} nameEdits
+ * @param {{ mayBeMissing: (entry: NormalizedLegendEntry) => boolean, legacyRuleCaption: (key: string) => boolean,
+ *   featureRowsIn: (resultIndex: number) => ResultFeatureRows,
+ *   unwrittenCaptions: (resultIndex: number) => { key: PythonLegendKey, name: string }[] }} reads
+ */
+const addLegendRenames = (operationsByResult, nameEdits, { mayBeMissing, legacyRuleCaption, featureRowsIn, unwrittenCaptions }) => {
+  nameEdits.forEach((entry) => {
+    const from = entry.originalCaption;
+    const allowMissing = mayBeMissing(entry);
+    const legacy = legacyRuleCaption(from);
+    operationsByResult.forEach((operations, resultIndex) => operations.legendRenames.push({
+      from,
+      to: entry.caption,
+      allowMissing: allowMissing || (legacy && featureRowsIn(resultIndex).draws(/** @type {PythonLegendKey} */ (from)) !== true)
+    }));
+  });
+  const listed = new Set(nameEdits.map((entry) => entry.originalCaption));
+  operationsByResult.forEach((operations, resultIndex) => unwrittenCaptions(resultIndex)
+    .filter(({ key }) => !listed.has(key))
+    .forEach(({ key, name }) => operations.legendRenames.push({ from: key, to: name, allowMissing: true })));
+};
+
 // The Legend row each feature color edit puts its rendered features in
 // (`editLegendRow`), by rendered id, and the rendered features of each row an
 // edit no rule draws names (its caption); each Result files the features it
@@ -950,25 +978,13 @@ const compilePlanBundle = ({
       });
     }
 
-    // The renames the draft sends (`nameEdits`): a listed row's, then the dormant ones, which a Result may not draw.
+    // A rename of a dormant row, or of a row a rule that replaced the source row or an unrequested depth track
+    // leaves out, may find nothing to rename.
     const dormantNames = new Set(dormantEntries);
-    legendRows.nameEdits.forEach((entry) => {
-      // A rule that replaced the source row leaves nothing to rename.
-      const from = entry.originalCaption;
-      const allowMissing = dormantNames.has(entry) || sourceReplaced || unrequestedDepth.has(from);
-      const legacy = legacyRuleCaption(from);
-      operationsByResult.forEach((operations, resultIndex) => operations.legendRenames.push({
-        from,
-        to: entry.caption,
-        allowMissing: allowMissing || (legacy && featureRowsIn(resultIndex).draws(/** @type {PythonLegendKey} */ (from)) !== true)
-      }));
+    addLegendRenames(operationsByResult, legendRows.nameEdits, {
+      mayBeMissing: (entry) => dormantNames.has(entry) || sourceReplaced || unrequestedDepth.has(entry.originalCaption),
+      legacyRuleCaption, featureRowsIn, unwrittenCaptions
     });
-    // A rule row with no listed rename of its own shows its rule's caption where Python wrote another name
-    // (`unwrittenCaptions`); Python's numbering of rows of one name stays (`nameLegendRows`).
-    const listedRenames = new Set(legendRows.nameEdits.map((entry) => entry.originalCaption));
-    operationsByResult.forEach((operations, resultIndex) => unwrittenCaptions(resultIndex)
-      .filter(({ key }) => !listedRenames.has(key))
-      .forEach(({ key, name }) => operations.legendRenames.push({ from: key, to: name, allowMissing: true })));
     currentEntries.forEach((entry) => {
       if (
         originalCaptions.size > 0

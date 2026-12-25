@@ -674,6 +674,47 @@ test('a CLI Session\'s Legend name of a color-rule row shows on the second Resul
   assert.deepEqual(seen, { loaded: named, deleted: named, undone: named, second: named });
 });
 
+// D-106 addendum 5: the commit of a whole-row rename of a drawn rule row (its rule's caption only; the row keeps its
+// key) shows the Legend structure with no row added or retired (rule-actions.js `recaptionsRule`), and the shared
+// compile names the row by the caption at once. That show keeps a row an earlier rule commit showed before Python
+// draws it: such a row is the rules' (`SPECIFIC_COLOR_FILE_OWNER`), and the show removes the editor's rows only.
+test('a rule commit that renames a drawn rule row shows the name at once and keeps a rule row not drawn yet (D-106)', async () => {
+  const directory = await makeTempDir('gbdraw-rule-row-recaption-');
+  const options = { cwd: process.cwd(), env: { ...process.env, PYTHONPATH: process.cwd() }, stdio: 'pipe', timeout: 600_000 };
+  const table = path.join(directory, 'rules.tsv');
+  writeFileSync(table, ['CDS\tproduct\t^NADH dehydrogenase subunit 1$\t#ff0000\tX', ''].join('\n'));
+  const saved = path.join(directory, 'cli.gbdraw');
+  execFileSync('python', ['-m', 'gbdraw.cli', 'circular', '--gbk', 'tests/test_inputs/HmmtDNA.gbk', '-o', path.join(directory, 'cli'),
+    '-f', 'svg', '-t', table, '--session_output', saved], options);
+  const { legendRowsOf, showOnResult, shownResultSvg, withTreeSerializer } = await import('./helpers/displayed-legend-rows.mjs');
+  const { LIVE_EDIT_DOMAINS } = await import('../../gbdraw/web/js/app/candidate-render.js');
+  const { replaceColorRules } = await import('../../gbdraw/web/js/services/drawing/color-rules.js');
+  const { SPECIFIC_COLOR_FILE_OWNER } = await import('../../gbdraw/web/js/services/legend-svg.js');
+  await withTreeSerializer(async () => load(await readSavedSession(new Blob([readFileSync(saved)]))));
+  const drawing = state.activeDrawing();
+  const svg = shownResultSvg(state);
+  // The figure's rule rows by key (the test lays out no Legend): [key, name, shown].
+  const ruleRows = async () => (await legendRowsOf(svg, { withShown: true }))
+    .filter(([key]) => key.startsWith('rule:')).map(([key, name, , , , shown]) => [key, name, shown])
+    .sort(([a], [b]) => a.localeCompare(b));
+  const fills = LIVE_EDIT_DOMAINS.fills;
+  const structure = [...fills, ...LIVE_EDIT_DOMAINS.legendStructure];
+  // An earlier rule commit: a rule for ND2, whose row the commit shows before Python draws it.
+  const [nd1] = drawing.manualSpecificRules;
+  replaceColorRules(drawing.slices.colorRules, [nd1, { feat: 'CDS', qual: 'product', val: '^NADH dehydrogenase subunit 2$', color: '#00aa00', cap: 'W' }], [nd1]);
+  await showOnResult(state, drawing, svg, { domains: structure, ruleRows: { add: [{ caption: RULE_ND2, name: 'W', color: '#00aa00' }], retire: [] } });
+  assert.deepEqual(await ruleRows(), [[RULE_ND1, 'X', true], [RULE_ND2, 'W', true]], 'the commit shows the new rule\'s row');
+  assert.equal([...svg.querySelectorAll('g[data-legend-key]')].find((row) => row.getAttribute('data-legend-key') === RULE_ND2)
+    .getAttribute('data-legend-owner'), SPECIFIC_COLOR_FILE_OWNER, 'the rules own the row until Python draws it');
+  // The rename: ND1's rule takes the caption "Renamed" in place, as the commit writes it.
+  replaceColorRules(drawing.slices.colorRules, [{ ...nd1, cap: 'Renamed' }, drawing.manualSpecificRules[1]], drawing.manualSpecificRules);
+  await showOnResult(state, drawing, svg, { domains: fills });
+  assert.deepEqual(await ruleRows(), [[RULE_ND1, 'X', true], [RULE_ND2, 'W', true]], 'a show of the fills alone keeps Python\'s name');
+  await showOnResult(state, drawing, svg, { domains: structure, ruleRows: { add: [], retire: [] } });
+  assert.deepEqual(await ruleRows(), [[RULE_ND1, 'Renamed', true], [RULE_ND2, 'W', true]],
+    'the commit\'s show names the row by its rule\'s caption and keeps the row not drawn yet');
+});
+
 // OV-4560 on a drawing Load does not open: its saved Result set is keyed as the opened drawing's is, over Python's rows
 // of each of its Results read from their SVG. A rule saved as "GC content [#a1a1a1]" in the GC content row's fill is
 // drawn in the block stroke, the GC content row without a line, so the rename saved under the rule row's key stays
