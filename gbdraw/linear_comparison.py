@@ -102,7 +102,8 @@ class LinearComparison:
     ``source_name`` is the name of the file the decoder read the rows from.
 
     ``source_path`` is the file a ``--comparisons_table`` row read the rows from: a Session stores that file as it
-    was given, as it stores a ``-b`` file.
+    was given, as it stores a ``-b`` file. Leave it None for rows that are not the file's rows as read: the Session
+    stores the file, not ``matches``.
 
     ``protein_matches`` marks the rows of a LOSATP protein comparison: the
     protein analysis that made them sets it, and the input summary words the
