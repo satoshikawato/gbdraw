@@ -1,8 +1,8 @@
 // The feature Legend rows of the shown Result of a drawing after a Load, as Python drew them (`stored`) and as the live
 // preview shows them once it compiles the drawing's Legend and stroke edits over that Result (`shown`,
 // `compileDisplayedResultOperations` of `createEditorIntentShow`, applied by `reconcileMountedResult`). Each row:
-// [Python's key, the name it shows, its swatch's fill, stroke and stroke width]. Needs an SVG DOM (`installSvgDom`) and a
-// Load run under `withTreeSerializer`.
+// [Python's key, the name it shows, its swatch's fill, stroke and stroke width], and with `withShown` whether the row
+// shows. Needs an SVG DOM (`installSvgDom`) and a Load run under `withTreeSerializer`.
 import { serializeSvgTree } from '../../../tools/svg-dom.mjs';
 
 const unused = () => { throw new Error('not used by the compile'); };
@@ -19,17 +19,18 @@ export const withTreeSerializer = async (run) => {
   }
 };
 
-export const displayedLegendRows = async (state, drawing) => {
+export const displayedLegendRows = async (state, drawing, { withShown = false } = {}) => {
   const { createEditorIntentShow } = await import('../../../gbdraw/web/js/app/editor-intent.js');
   const { LIVE_EDIT_DOMAINS } = await import('../../../gbdraw/web/js/app/candidate-render.js');
   const { reconcileMountedResult } = await import('../../../gbdraw/web/js/services/svg-result-ingestion.js');
   const { resultLegendRows } = await import('../../../gbdraw/web/js/services/legend-svg.js');
   const index = state.selectedResultIndex.value;
   const svg = new globalThis.DOMParser().parseFromString(String(state.results.value[index].content), 'image/svg+xml').documentElement;
-  const rows = () => (resultLegendRows(svg) ?? []).filter(({ editor }) => !editor).map(({ key, shownKey, drawnName }) => {
+  const rows = () => (resultLegendRows(svg) ?? []).filter(({ editor }) => !editor).map(({ key, shownKey, drawnName, shown }) => {
     const row = [...svg.querySelectorAll('g[data-legend-key]')].find((each) => each.getAttribute('data-legend-key') === shownKey);
     const swatch = row.children.find(({ localName }) => localName === 'path');
-    return [key, drawnName, swatch.getAttribute('fill'), swatch.getAttribute('stroke'), swatch.getAttribute('stroke-width')];
+    return [key, drawnName, swatch.getAttribute('fill'), swatch.getAttribute('stroke'), swatch.getAttribute('stroke-width'),
+      ...(withShown ? [shown] : [])];
   });
   const stored = rows();
   const container = state.svgContainer.value;
