@@ -35,8 +35,9 @@ import { t, tm, tx } from '../utils/i18n.js';
  * @property {ChoiceLine[]} [lines] Short icon-led lines in place of a description.
  * @property {string[]} [items] Short lines listed under the description.
  * @property {string[]} [breakPaths] Dotted paths inside the items (a Load repair's place in the file): the dialog may
- *   break a line after each `.` and `[` of one (`itemParts`), so a long path fits a phone screen (OV-3761). The rest of
- *   an item breaks only between words.
+ *   break a line after each `.` and `[` of one (`itemParts`), so a long path fits a phone screen (OV-3761). The rest
+ *   of an item breaks between words, and inside a word only when the word is wider than its line (`long-word-wrap`,
+ *   see `itemParts`).
  * @property {string} [note] A sentence under the list, before the Details when the question has them.
  * @property {string[]} [details] Lines under a closed Details disclosure below the list (a Load repair's places in the
  *   file, for a bug report; OV-4501, the disclosure's summary says so); they break as the items do. A question without
@@ -146,7 +147,8 @@ export const createChoicePrompt = ({ reactive }) => {
   };
   /**
    * An item in the parts the dialog shows with a line break opportunity (`<wbr>`) between them: split after each `.`
-   * and `[` inside a path the question names (`breakPaths`), and nowhere else.
+   * and `[` inside a path the question names (`breakPaths`), and nowhere else. The dialog's texts break a token wider
+   * than its line anywhere, as a last resort (the class `long-word-wrap`, css/tailwind.input.css).
    * @param {string} item
    * @returns {string[]}
    */

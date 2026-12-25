@@ -671,7 +671,7 @@ def test_gui_circular_layout_flow_uses_complete_records_and_public_controls() ->
         'get_by_label("Column Gap Ratio", exact=True)',
         'get_by_label("Row Gap Ratio", exact=True)',
         'get_by_label("Titles and Record Labels", exact=True)',
-        'get_by_role("textbox", name="Plot Title", exact=True)',
+        'get_by_role("textbox", name="Plot Title text", exact=True)',
         'get_by_label("Plot Title Position", exact=True)',
         'get_by_label("Default font size", exact=True)',
         '"Keep Full Definition with Plot Title"',

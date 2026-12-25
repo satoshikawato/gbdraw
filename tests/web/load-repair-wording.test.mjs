@@ -99,18 +99,18 @@ test('the sentences that named only a place say what it was, in English and Japa
 test('a field that holds input files names them in its line; other fields are counted', async () => {
   const repairs = [
     { code: 'session-field-dropped', path: 'field1', effect: 'dropped' },
-    { code: 'session-field-dropped', path: 'files', effect: 'dropped', label: 'phage.gb, phage.gff' },
+    { code: 'session-field-dropped', path: 'files', effect: 'dropped', names: ['phage.gb', 'phage.gff'] },
     { code: 'session-field-dropped', path: 'field2', effect: 'dropped' }
   ];
   assert.deepEqual(items(repairs), [
-    'Session file: a field that holds input files (phage.gb, phage.gff) could not be read and was left out with those files.',
+    'Session file: a field that holds input files (phage.gb and phage.gff) could not be read and was left out with those files.',
     'Session file: 2 fields could not be read and were left out.'
   ]);
   assert.deepEqual(items([repairs[1]]), [
-    'Session file: a field that holds input files (phage.gb, phage.gff) could not be read and was left out with those files.'
+    'Session file: a field that holds input files (phage.gb and phage.gff) could not be read and was left out with those files.'
   ]);
   await inJapanese(() => assert.deepEqual(items(repairs), [
-    'セッションファイル：入力ファイル（phage.gb, phage.gff）を持つ欄を読み取れなかったため、それらのファイルとともに除外されました。',
+    'セッションファイル：入力ファイル（phage.gb、phage.gff）を持つ欄を読み取れなかったため、それらのファイルとともに除外されました。',
     'セッションファイル：2個の欄を読み取れなかったため、除外されました。'
   ]));
 });
@@ -354,4 +354,44 @@ test('Details lists one compact line per record: place, line, label, stored valu
   ]);
   assert.deepEqual(dialog.breakPaths, ['modes.linear.ui.canvasPadding', 'modes.linear.features.featureColorOverrides',
     'editorState.legend.entries', 'label-whitelist']);
+});
+
+// OV-4226: the inputs a dropped field held are one list of the UI language after the field, each name whole: the
+// first five, then how many more (`listWithMoreText`), never an English ', ' join cut at 60 characters.
+test('the inputs a dropped field held are listed whole, as the UI language lists items', async () => {
+  const long = `${'n'.repeat(70)}.gb`;
+  const names = ['phage.gb', long, 'c.gb', 'd.gb', 'e.gb', 'f.gb', 'g.gb'];
+  const held = (list) => [{ code: 'session-field-dropped', path: 'files', effect: 'dropped', names: list }];
+  assert.deepEqual(items(held(['phage.gb', 'phage.gff'])),
+    ['Session file: a field that holds input files (phage.gb and phage.gff) could not be read and was left out with those files.']);
+  assert.deepEqual(items(held(names)),
+    [`Session file: a field that holds input files (phage.gb, ${long}, c.gb, d.gb, e.gb, and 2 more) could not be read and was left out with those files.`]);
+  try {
+    await setUiLocale('ja', async () => ({ default: {
+      '{count} more': 'ほか{count}件',
+      'Session file: a field that holds input files ({label}) could not be read and was left out with those files.': 'Session ファイル: 入力ファイル（{label}）を持つ欄は読めませんでした。'
+    } }));
+    const [line] = items(held(names));
+    assert.ok(line.includes(`（phage.gb、${long}、c.gb、d.gb、e.gb、ほか2件）`), line);
+    assert.doesNotMatch(line, /, |…/);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
+// A Session is untrusted input, so each name is bounded at the path limit (200
+// characters, as `path`) like every text field of a record. A name is not a
+// place the dialog breaks (`breakPaths` holds only the paths, OV-3761): a name
+// that fits a line moves to the next line whole, never split at its dot; a name
+// wider than its line breaks as any long token does (`long-word-wrap`).
+test('each input name is bounded at the path limit, and the dialog breaks only the path, never a file name at its dot', () => {
+  const long = `${'n'.repeat(246)}.gb`;
+  const names = [long, 'plasmid.gb', 'b.gb', 'c.gb', 'd.gb', 'hidden.gb'];
+  const [repair] = [{ code: 'session-field-dropped', path: 'files', effect: 'dropped', names }].map(loadRepair);
+  assert.equal(long.length, 249);
+  assert.equal(repair.names[0], `${'n'.repeat(199)}…`);
+  assert.deepEqual(repair.names.slice(1), names.slice(1));
+  const dialog = describeLoadRepairs([repair]);
+  assert.deepEqual(dialog.breakPaths, ['files']);
+  assert.ok(dialog.items[0].includes('plasmid.gb'), dialog.items[0]);
 });

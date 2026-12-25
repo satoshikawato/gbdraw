@@ -68,12 +68,12 @@
       "replay": [
         {
           "type": "fill",
-          "selector": "input[aria-label='Default definition for file 1']",
+          "selector": "input[aria-label='Organism / strain for file 1']",
           "value": "<i>Vibrio parahaemolyticus</i>"
         },
         {
           "type": "fill",
-          "selector": "input[aria-label='Default subtitle for file 1']",
+          "selector": "input[aria-label='Subtitle / title for file 1']",
           "value": "RIMD 2210633"
         }
       ],
@@ -96,7 +96,7 @@
             "actions": [
               {
                 "type": "evaluate",
-                "script": "const app = window.__GBDRAW_APP__; app.sidebarWidth = 480; const input = document.querySelector(\"input[aria-label='Default definition for file 1']\"); const card = input?.closest('[data-linear-source-card]'); if (!card) throw new Error('File card not found.'); card.setAttribute('data-capture-vibrio-file', 'true'); card.scrollIntoView({ block: 'center' });"
+                "script": "const app = window.__GBDRAW_APP__; app.sidebarWidth = 480; const input = document.querySelector(\"input[aria-label='Organism / strain for file 1']\"); const card = input?.closest('[data-linear-source-card]'); if (!card) throw new Error('File card not found.'); card.setAttribute('data-capture-vibrio-file', 'true'); card.scrollIntoView({ block: 'center' });"
               },
               {
                 "type": "wait",
@@ -118,11 +118,11 @@
             ],
             "visibleControls": [
               {
-                "selector": "input[aria-label='Default definition for file 1']",
+                "selector": "input[aria-label='Organism / strain for file 1']",
                 "value": "<i>Vibrio parahaemolyticus</i>"
               },
               {
-                "selector": "input[aria-label='Default subtitle for file 1']",
+                "selector": "input[aria-label='Subtitle / title for file 1']",
                 "value": "RIMD 2210633"
               }
             ]
@@ -154,12 +154,12 @@
       "replay": [
         {
           "type": "fill",
-          "selector": "input[aria-label='Default definition for file 2']",
+          "selector": "input[aria-label='Organism / strain for file 2']",
           "value": "<i>Vibrio alginolyticus</i>"
         },
         {
           "type": "fill",
-          "selector": "input[aria-label='Default subtitle for file 2']",
+          "selector": "input[aria-label='Subtitle / title for file 2']",
           "value": "NBRC 15630"
         }
       ],
@@ -182,7 +182,7 @@
             "actions": [
               {
                 "type": "evaluate",
-                "script": "const app = window.__GBDRAW_APP__; app.sidebarWidth = 480; const input = document.querySelector(\"input[aria-label='Default definition for file 2']\"); const card = input?.closest('[data-linear-source-card]'); if (!card) throw new Error('File card not found.'); card.setAttribute('data-capture-vibrio-file', 'true'); const add = document.querySelector(\"button[aria-label='Add sequence']\"); if (!add) throw new Error('Add sequence button not found.'); add.setAttribute('data-capture-vibrio-add', 'true'); card.scrollIntoView({ block: 'center' });"
+                "script": "const app = window.__GBDRAW_APP__; app.sidebarWidth = 480; const input = document.querySelector(\"input[aria-label='Organism / strain for file 2']\"); const card = input?.closest('[data-linear-source-card]'); if (!card) throw new Error('File card not found.'); card.setAttribute('data-capture-vibrio-file', 'true'); const add = document.querySelector(\"button[aria-label='Add sequence']\"); if (!add) throw new Error('Add sequence button not found.'); add.setAttribute('data-capture-vibrio-add', 'true'); card.scrollIntoView({ block: 'center' });"
               },
               {
                 "type": "wait",
@@ -205,11 +205,11 @@
             ],
             "visibleControls": [
               {
-                "selector": "input[aria-label='Default definition for file 2']",
+                "selector": "input[aria-label='Organism / strain for file 2']",
                 "value": "<i>Vibrio alginolyticus</i>"
               },
               {
-                "selector": "input[aria-label='Default subtitle for file 2']",
+                "selector": "input[aria-label='Subtitle / title for file 2']",
                 "value": "NBRC 15630"
               }
             ]
@@ -344,7 +344,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label='Collinear minimum block genes']",
+          "selector": "input[aria-label='Collinear min block genes']",
           "value": 3
         },
         {

@@ -16,7 +16,7 @@ import { settleCommittedField } from '../committed-value.js';
 import { isHashSpecificRule, ruleMatcher, ruleMatchesFeature, unseenRule } from '../../services/rule-matchers.js';
 import { appliedFeatureColorOf, appliedFeatureColors, isTypeColorValue, resolveColorToHex } from '../../utils/color-utils.js';
 import { isCardRow, serializeSpecificRules, withoutImportedRows } from '../../services/file-imports.js';
-import { formatFeatureRange, getFeatureColorRuleHash } from '../../services/feature-utils.js';
+import { getFeatureColorRuleHash, unnamedFeatureCaption } from '../../services/feature-utils.js';
 import {
   buildLegendIntents, createRuleLegendCaptions, drawnRuleMatches, legendColorCopies, legendRowRules, listedRuleRowRemoval,
   prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleLegendCaptions, ruleRowColors,
@@ -1100,7 +1100,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
 
   /** @param {ColorFeature} feat */
   const getIndividualFeatureLabel = (feat) => {
-    return feat.product || feat.gene || feat.locus_tag || `${feat.type} at ${formatFeatureRange(feat)}`;
+    return feat.product || feat.gene || feat.locus_tag || unnamedFeatureCaption(feat);
   };
 
   // First entry per normalized feature ID (the first-match rule of a linear scan).
@@ -1249,7 +1249,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     const risks = [
       pattern.length > 50 ? t('It is longer than 50 characters.') : '',
       /\(.+[\+\*]\)[\+\*]/.test(pattern) || /\(.*\)\+/.test(pattern)
-        ? t('It repeats a group, as in (a+)+, which can make the page stop responding.')
+        ? t('It repeats a group, as in {example}, which can make the page stop responding.', { example: '(a+)+' })
         : ''
     ].filter(Boolean);
     if (risks.length > 0) {

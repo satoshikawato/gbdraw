@@ -1184,7 +1184,7 @@ not disable comparison work or discard its values.
 
 TLOSATX translates each sequence with its selected genetic code. In Linear
 mode, each card's **Gencode (this entry)** control, with accessible name
-**TLOSATX gencode for sequence N**, supplies the code for that endpoint. In
+**LOSAT Gencode for sequence N**, supplies the code for that endpoint. In
 Circular mode, **Reference gencode** applies to the displayed subject. Each
 comparison row's **Comparison gencode** control applies to that comparison
 sequence, which the search passes as its query.
@@ -2238,7 +2238,7 @@ in the page reading order. Each tip adds one tab stop.
 
 The Linear comparison command group is named **Set all adjacent comparisons**.
 Its buttons are named **Set no comparison**, **Run LOSAT for all adjacent
-pairs**, and **Use uploaded BLAST TSV for all adjacent pairs**. The button
+pairs**, and **Upload BLAST TSV for all adjacent pairs**. The button
 that matches the current plan has `aria-pressed="true"`. The separate current-plan
 status, native disclosure summaries, record uploaders, and pair actions stay keyboard reachable.
 

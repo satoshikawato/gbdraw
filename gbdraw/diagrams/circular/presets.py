@@ -14,10 +14,16 @@ from ...auto_sizes import circular_track_width_px, one_circle_track_ratio_factor
 from ...canvas import CircularCanvasGeometry
 from ...config.models import CircularCanvasConfig, GbdrawConfig
 from ...tracks.circular import (
+    CircularTickLabelLayoutByFeaturePlace,
     CircularTrackSlot,
     NUMERIC_CIRCULAR_TRACK_RENDERERS,
     SUPPORTED_CIRCULAR_TRACK_RENDERERS,
+    _TICK_LABEL_LAYOUT_BY_FEATURE_PLACE,
     _internal_circular_track_slot,
+    circular_feature_default_lane,
+    circular_feature_side_for_lane,
+    circular_slot_default_side,
+    circular_tick_label_layout_for_place,
     circular_track_slots_with_axis_side,
     tick_label_layout_from_sides,
     tick_sides_for_tick_label_layout,
@@ -109,21 +115,6 @@ _FEATURE_LANE_DIRECTION_BY_PRESET: dict[CircularTrackPreset, CircularFeatureLane
 }
 _PRESET_BY_FEATURE_LANE_DIRECTION: dict[str, CircularTrackPreset] = {
     direction: preset for preset, direction in _FEATURE_LANE_DIRECTION_BY_PRESET.items()
-}
-
-
-class CircularTickLabelLayoutByFeaturePlace(TypedDict):
-    """The tick label layout of a ticks row that names none, by its place in the stack relative to the first
-    features row: ``before`` it (outside the features) the labels stand outside, next to their ticks and away from
-    the features; ``after`` it, the preset's own ticks row (labels inside, ticks outward)."""
-
-    before: str
-    after: str
-
-
-_TICK_LABEL_LAYOUT_BY_FEATURE_PLACE: CircularTickLabelLayoutByFeaturePlace = {
-    "before": "label_out_tick_in",
-    "after": "label_in_tick_out",
 }
 
 
@@ -301,7 +292,7 @@ def circular_track_slots_for_preset(
             CircularTrackSlot(
                 id="features",
                 renderer="features",
-                side="overlay" if feature_defaults.lane_direction == "split" else feature_defaults.lane_direction,
+                side=circular_feature_side_for_lane(feature_defaults.lane_direction),
                 radius=feature_defaults.radius,
                 width=feature_defaults.width,
                 inner_gap_px=max(1.0, 0.01 * float(context.geometry.radius)),
@@ -466,25 +457,12 @@ def _slot_is_blank_unmatched_numeric_duplicate(slot: CircularTrackSlot, renderer
     )
 
 
-def _feature_side_from_params(params: dict[str, object]) -> str | None:
-    raw_lane = params.get("lane_direction", params.get("lanes"))
-    if raw_lane is None:
-        return None
-    lane = str(raw_lane).strip().lower()
-    if lane == "inside":
-        return "inside"
-    if lane == "outside":
-        return "outside"
-    if lane == "split":
-        return "overlay"
-    return None
-
-
 def _requested_slot_side(slot: CircularTrackSlot, renderer: str) -> str | None:
     if slot.side is not None:
         return str(slot.side).strip().lower()
     if renderer == "features":
-        return _feature_side_from_params(dict(slot.params or {}))
+        params = dict(slot.params or {})
+        return circular_feature_side_for_lane(params.get("lane_direction", params.get("lanes")))
     return None
 
 
@@ -584,6 +562,39 @@ def _overlay_slot_on_preset_lane(
     return overlaid
 
 
+def circular_track_slots_with_drawn_sides(
+    slots: Sequence[CircularTrackSlot],
+    preset: str,
+) -> list[CircularTrackSlot]:
+    """The rows of a stack with no Axis index, each enabled row stating the side ``preset`` draws it at.
+
+    A features row that states neither side nor lane takes the lane of the preset's features row when it is that
+    row (id ``features``), else its default lane; another row that states no side takes its renderer's default side,
+    where every preset row but the features row stands. Two rows keep an unstated side, because the preset planner
+    reads an unstated side as inside and a stated one would take its other path: a numeric row the preset has no row
+    for (it sets the preset's rows of its renderer aside) and an annotations row (drawn outside, counted as an inside
+    row the preset does not have).
+    """
+
+    written: list[CircularTrackSlot] = []
+    for slot in slots:
+        if slot.enabled and slot.side is None:
+            renderer = _normalized_renderer(slot.renderer)
+            params = dict(slot.params or {})
+            if renderer == "features":
+                if not {"lane_direction", "lanes"} & params.keys():
+                    lane = (
+                        circular_feature_lane_direction_for_preset(preset)
+                        if _slot_uses_builtin_preset_lane(slot, renderer)
+                        else circular_feature_default_lane()
+                    )
+                    slot = replace(slot, params={**params, "lane_direction": lane})
+            elif renderer != "annotations" and not _slot_is_blank_unmatched_numeric_duplicate(slot, renderer):
+                slot = replace(slot, side=circular_slot_default_side(renderer))
+        written.append(slot)
+    return written
+
+
 def circular_track_slots_from_preset_order(
     slots: Sequence[CircularTrackSlot],
     preset: str,
@@ -657,8 +668,7 @@ def circular_track_slots_from_preset_order(
         )
         if renderer == "ticks" and feature_index is not None and "tick_label_layout" not in (slot.params or {}):
             # A ticks row that names no layout takes the layout of its place by the features row (OV-3189).
-            by_place = _TICK_LABEL_LAYOUT_BY_FEATURE_PLACE
-            layout = by_place["before"] if index < feature_index else by_place["after"]
+            layout = circular_tick_label_layout_for_place(index, feature_index)
             overlaid = replace(overlaid, params={**overlaid.params, "tick_label_layout": layout})
         layout_slots.append(overlaid)
         inside = str(overlaid.side or "inside").strip().lower() == "inside"
@@ -698,5 +708,6 @@ __all__ = [
     "circular_track_preset_table",
     "circular_track_slots_from_preset_order",
     "circular_track_slots_for_preset",
+    "circular_track_slots_with_drawn_sides",
     "normalize_circular_track_preset",
 ]

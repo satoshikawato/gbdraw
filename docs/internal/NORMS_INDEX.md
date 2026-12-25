@@ -773,6 +773,7 @@ under "Cited ids without a record".
   - `tests/web/i18n-catalogs.test.mjs`
   - `tests/web/physical-sides.test.mjs`
   - `tests/web/sequence-search.playwright.spec.js`
+  - `tests/web/similarity-popup-views.test.mjs`
   - `tests/web/ui-language.playwright.spec.js`
 
 - [PD-OI-107](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-107-organism-name-lines-from-record-metadata): Organism name lines from record metadata. ACCEPTED, concern `diagram-generation.organism-name-lines`, scenario revision 1.
@@ -1005,7 +1006,9 @@ under "Cited ids without a record".
   - `tests/test_session_io.py`
   - `tests/web/session-request.test.mjs`
 
-- [PD-OI-2266](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2266-leave-out-the-legend-rows-of-a-gc-content-or-gc-skew-track-that-draws-nothing): Leave out the Legend rows of a GC content or GC skew track that draws nothing. ACCEPTED, concern `diagram-generation.gc-flat-track-legend`, scenario revision 1.
+- [PD-OI-2266](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2266-leave-out-the-legend-rows-of-a-gc-content-or-gc-skew-track-that-draws-nothing): Leave out the Legend rows of a GC content or GC skew track that draws nothing. ACCEPTED, concern `diagram-generation.gc-flat-track-legend`, scenario revision 2.
+  - `tests/test_gc_flat_legend_rows.py`
+  - `tests/test_gc_series_style.py`
 
 - [PD-OI-2285](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2285-draw-losatp-pairwise-matches-over-both-whole-cdss-or-over-their-aligned-regions-hsp): Draw LOSATP Pairwise matches over both whole CDSs or over their aligned regions (HSP). ACCEPTED, concern `diagram-generation.losatp-pairwise-match-extent`, scenario revision 1.
   - `tests/web/setting-application.test.mjs`

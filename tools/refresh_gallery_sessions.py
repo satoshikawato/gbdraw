@@ -2025,6 +2025,18 @@ def _refresh_one_session(
         shutil.move(str(finalized_path), destination_path or session_path)
 
 
+def _command_folder(example: GallerySessionExample, folder: Path) -> Path:
+    """The folder a declared command runs in: its ``command_dir``, or one in ``folder`` that holds its inputs."""
+
+    if not example.command_inputs:
+        return example.command_cwd
+    inputs = folder / "inputs"
+    inputs.mkdir()
+    for path in example.command_inputs:
+        shutil.copyfile(REPO_ROOT / path, inputs / Path(path).name)
+    return inputs
+
+
 def _declared_session_example(session_path: Path) -> GallerySessionExample | None:
     """The Gallery example whose declared command builds this Session, if any."""
 
@@ -2074,7 +2086,7 @@ def refresh_gallery_sessions(
                         example.command,
                         declared_path,
                         env=_cli_env(),
-                        cwd=example.command_cwd,
+                        cwd=_command_folder(example, Path(command_dir)),
                     )
                     _refresh_one_session(
                         declared_path,

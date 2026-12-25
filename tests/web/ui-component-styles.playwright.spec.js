@@ -403,7 +403,7 @@ for (const mode of ['circular', 'linear']) {
       await openAllDetails(page);
       await page.getByRole('group', { name: 'LOSAT Mode' }).getByRole('button', { name: 'LOSATP', exact: true }).click();
       await page.getByRole('combobox', { name: 'LOSATP mode' }).selectOption('collinear');
-      await page.getByLabel('Arrange linear records in rows', { exact: true }).check();
+      await page.getByLabel('Arrange in rows', { exact: true }).check();
     }
     await page.evaluate(() => { window.__GBDRAW_APP__.sessionSavePending = true; });
     await openAllDetails(page);
@@ -688,7 +688,8 @@ test('every Vue loading place shows the loader: black, white on the Generate but
     await expect.poll(loaders).toEqual([
       expect.objectContaining({ place: 'Generating Diagram...', color: black }),
       expect.objectContaining({ place: 'Canceling...', color: black }),
-      expect.objectContaining({ place: 'Generate Diagram', color: 'rgb(255, 255, 255)' })
+      // The Generate button is named by the state it shows (label in name).
+      expect.objectContaining({ place: 'Canceling...', color: 'rgb(255, 255, 255)' })
     ]);
     // Each instance masks with its own ids.
     const masks = (await loaders()).flatMap((loader) => loader.masks);

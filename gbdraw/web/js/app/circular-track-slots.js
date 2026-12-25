@@ -32,18 +32,20 @@ import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
 import { AUTOMATIC_ANNOTATION_LANE_SIDES } from '../contracts/schema.generated.js';
 import { resolveTrackSlotSkewColorValue } from './track-slot-colors.js';
 import {
+  ANNOTATION_MARKS,
   circularAutoWidthsPx,
   findTrackSlotGeometry,
   findTrackSlotGeometryRecord,
   formatPxAuto,
   formatCircularMeasureAuto,
+  isAnnotationMark,
   isManualSlotValue,
   normalizeOptionalText,
   overlayFollowsNote,
   sizeClassForRecordLengths,
   tickAnchorRadiusFactor
 } from '../services/track-slot-display.js';
-import { askTrackHide, featureSlotEdits, placingRowSetters, stackRowEdits, trackLayoutWithVisibility, trackRowsText } from './track-slot-edits.js';
+import { askTrackHide, featureSlotEdits, placingRowSetters, stackRowEdits, trackLayoutWithVisibility, trackRowNumbers } from './track-slot-edits.js';
 import { draftDrawsDepth } from '../services/track-legend-rows.js';
 import { ownEntry } from '../utils/own-entry.js';
 import { drawsOneCircle } from '../services/one-circle-layout.js';
@@ -154,7 +156,7 @@ const STACK_ENTRY_SLOT = 'slot';
  * @property {() => string} title the title of the dialog that asks before hiding
  * @property {(count: number) => string} description the dialog text: the custom stack rows the hide turns off
  * @property {() => string} hide the dialog's hide button
- * @property {(rows: string) => string} hideWith the dialog's hide button when it also turns off `rows`, the stack rows that reach the track
+ * @property {(rows: readonly number[]) => string} hideWith the dialog's hide button when it also turns off `rows`, the numbers of the stack rows that reach the track
  * @property {() => string} keep the dialog's cancel button
  * @property {() => string} hiddenBy the note on a stack row that the control hides
  */
@@ -166,7 +168,7 @@ const SUPPRESS_TEXT_BY_RENDERER = {
       'Your custom track stack has {count} GC content track. Hiding GC content turns that track off.',
       'Your custom track stack has {count} GC content tracks. Hiding GC content turns those tracks off.'),
     hide: () => t('Hide GC content'),
-    hideWith: (rows) => t('Hide GC content and turn off {rows}', { rows }),
+    hideWith: (rows) => tn(rows.length, 'Hide GC content and turn off Track row {rows}', 'Hide GC content and turn off Track rows {rows}', { rows: trackRowNumbers(rows) }),
     keep: () => t('Keep GC content'),
     hiddenBy: () => t('Hidden by Hide GC Content')
   },
@@ -176,7 +178,7 @@ const SUPPRESS_TEXT_BY_RENDERER = {
       'Your custom track stack has {count} GC skew track. Hiding GC skew turns that track off.',
       'Your custom track stack has {count} GC skew tracks. Hiding GC skew turns those tracks off.'),
     hide: () => t('Hide GC skew'),
-    hideWith: (rows) => t('Hide GC skew and turn off {rows}', { rows }),
+    hideWith: (rows) => tn(rows.length, 'Hide GC skew and turn off Track row {rows}', 'Hide GC skew and turn off Track rows {rows}', { rows: trackRowNumbers(rows) }),
     keep: () => t('Keep GC skew'),
     hiddenBy: () => t('Hidden by Hide GC Skew')
   }
@@ -197,12 +199,6 @@ const PRESET_LABELS = {
 // gbdraw/diagrams/circular/presets.py): its width and gaps. Its radius is the
 // layout's own result, so a row shows none until it is drawn (OV-1712).
 const AUTO_SLOT_SIZES = MODE_PROFILE_DATA.autoSizes.circularSlots;
-const ANNOTATION_MARK_OPTIONS = Object.freeze([
-  'line',
-  'bracket',
-  'band',
-  'highlight'
-]);
 
 /** @param {unknown} preset */
 const formatPresetName = (preset) => tm(PRESET_LABELS[normalizeCircularTrackPreset(preset)] || PRESET_LABELS.tuckin);
@@ -947,8 +943,8 @@ export const createCircularTrackSlotEditor = ({
         (key !== 'to_slot' || String(candidate.id).trim() !== String(slot?.params?.anchor_slot || '').trim())
       ))
       .map((/** @type {CircularTrackSlot} */ candidate) => ({
-        id: String(candidate.id).trim(),
-        label: t('{id} · {renderer}', { id: String(candidate.id).trim(), renderer: circularTrackRendererLabel(candidate.renderer) })
+        id: candidate.id.trim(),
+        label: t('{id} · {renderer}', { id: candidate.id.trim(), renderer: circularTrackRendererLabel(candidate.renderer) })
       }))
   );
 
@@ -1052,15 +1048,15 @@ export const createCircularTrackSlotEditor = ({
   const setCircularAnnotationMarkSelected = (slot, mark, checked) => {
     const sessionBusy = state.sessionOperationAvailability?.();
     if (sessionBusy) return sessionBusy;
-    if (!slot || slot.renderer !== 'annotations' || !ANNOTATION_MARK_OPTIONS.includes(mark)) return;
+    if (!slot || slot.renderer !== 'annotations' || !isAnnotationMark(mark)) return;
     slot.params = cloneParams(slot.params);
     const current = Array.isArray(slot.params.marks) && slot.params.marks.length > 0
       ? Array.from(new Set(slot.params.marks.map((value) => String(value).trim().toLowerCase())))
-      : ANNOTATION_MARK_OPTIONS.slice();
+      : [...ANNOTATION_MARKS];
     const next = checked
       ? Array.from(new Set([...current, mark]))
       : current.filter((value) => value !== mark);
-    if (next.length === 0 || next.length === ANNOTATION_MARK_OPTIONS.length) delete slot.params.marks;
+    if (next.length === 0 || next.length === ANNOTATION_MARKS.length) delete slot.params.marks;
     else slot.params.marks = next;
   };
 
@@ -1641,7 +1637,7 @@ export const createCircularTrackSlotEditor = ({
         title: texts.title(),
         // "Your custom track stack has..." is not the drawing's state when the stack is off.
         ...(stackInUse ? { description: texts.description(hidden.length) } : {}),
-        action: numbers.length ? texts.hideWith(trackRowsText(numbers)) : texts.hide(),
+        action: numbers.length ? texts.hideWith(numbers) : texts.hide(),
         keep: texts.keep()
       }),
       label: ownEntry(SUPPRESS_CONTROL_LABEL_BY_RENDERER, renderer) || msg('Hide track'),
@@ -2133,7 +2129,6 @@ export const createCircularTrackSlotEditor = ({
     circularTrackGlobalIssues,
     circularAnnotationAnchorOptions,
     circularAnnotationAnchorIsKnown,
-    annotationTrackMarkOptions: ANNOTATION_MARK_OPTIONS,
     circularAnnotationMarkSelected,
     circularAnnotationLaneGapValue: (/** @type {CircularTrackSlot | null | undefined} */ slot) => circularAnnotationNumberValue(slot, 'lane_gap_px', 3),
     circularAnnotationPaddingValue: (/** @type {CircularTrackSlot | null | undefined} */ slot) => circularAnnotationNumberValue(slot, 'padding_px', 2),

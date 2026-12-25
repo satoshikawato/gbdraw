@@ -839,15 +839,15 @@ const searchMatchSnippet = (value, matchText) => {
   return `${start > 0 ? '...' : ''}${text.slice(start, end)}${end < text.length ? '...' : ''}`;
 };
 
-/** @param {SearchMatchDetail | null | undefined} detail */
-const formatSearchMatchDetail = (detail) => {
-  if (!detail) return '';
-  const label = collapseWhitespace(detail.label);
-  const snippet = searchMatchSnippet(detail.value, detail.match);
-  if (!label && !snippet) return '';
-  if (!snippet) return label;
-  return label ? `${label}: ${snippet}` : snippet;
-};
+/**
+ * "Matched" and what: the field the match is in and the text it matched are two values of one sentence, so the UI
+ * language places them and writes the sign between them. A detail always has both (SearchMatchDetail), so there is
+ * no sentence for one of them alone (OV-4402).
+ * @param {SearchMatchDetail} detail
+ */
+const formatSearchMatchDetail = (detail) => t('Matched {label}: {value}', {
+  label: collapseWhitespace(detail.label), value: searchMatchSnippet(detail.value, detail.match)
+});
 
 // The line under the search row. The record comes first so that a truncated
 // line still says which record the active match is on (OV-211).
@@ -860,5 +860,5 @@ export const formatSearchMatchLine = (feature, details) => {
   const detailText = details?.length ? formatSearchMatchDetail(details[0]) : '';
   if (!detailText) return '';
   const recordId = String(feature?.record_id || '');
-  return `${recordId ? `${t('Record {id}', { id: recordId })} · ` : ''}${t('Matched {detail}', { detail: detailText })}`;
+  return `${recordId ? `${t('Record {id}', { id: recordId })} · ` : ''}${detailText}`;
 };

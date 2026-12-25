@@ -16335,27 +16335,28 @@ Decision Owner `satoshikawato`'s reply:
 ### PD-OI-2266: Leave out the Legend rows of a GC content or GC skew track that draws nothing
 
 - Concern key: `diagram-generation.gc-flat-track-legend`
-- Scenario revision: `1`
+- Scenario revision: `2`
 - Supersedes: none. Its receipt keeps the GC track switches and track stack
   rules of `PD-OI-104` and the empty=omit rule of `PD-OI-2194` as they are.
 - Status: `ACCEPTED`
 - Selected outcome: `B / FLAT-OMIT-LEGEND`
 - Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
   and its nine-field JSON representation below.
-- Decision source: its Revision #2266 entry below. The receipt and JSON below
-  reproduce all nine fields of the approved receipt without translation or
-  additional terms. The runtime that implements it merges with it (static
+- Decision source: its Revision #2266 entry below (scenario revision `1`)
+  and its Revision #2309 entry below (scenario revision `2`). The receipt
+  and JSON below reproduce all nine fields of the approved receipt without
+  translation or additional terms. The runtime that implements it merges with it (static
   Product Contract co-change); this record supplies no runtime acceptance
   evidence.
 - Receipt SHA-256 (UTF-8, excluding the final newline):
-  `37faf6c57cee5311b3d22af56a687bb4991129e5b157f1470bd637eabba17f1b`.
+  `b9c5f7afd97bffb4924017c7e5cd97536b15974c1be844cf0a36204d55e88ee1`.
 
 ```text
 PRODUCT_DECISION
 Concern: diagram-generation.gc-flat-track-legend（何も描かない GC content と GC skew のトラックの Legend の行を描かないこと）
-Scenario revision: 1
+Scenario revision: 2
 Choice: B / FLAT-OMIT-LEGEND
-  - GC content と GC skew のトラックが、1 つの図が描くどの record でも何も描かないとき、その図の Legend にそのトラックの行（GC content、GC skew (+)、GC skew (-)。track stack の行に Legend label があればその名前の行）を描かない。何も描かないとは、record ごとに窓が 1 つしかない（Window が record の長さ以上）か、すべての窓の値が同じで、平均からのずれがない（D-13、D-107）ことをいう。One circle では、GC skew と、平均からのずれで描く GC content の基線と目盛りを円に描くすべての record の窓から 1 つ決める（OV-4408）ので、record の窓の値がすべてその円全体の平均と同じときだけ、その record では何も描かない。ただし、線（stroke）の色と幅を設定して線が見えるトラックは、平らでもその線を描くので行を残す。GC content を割合で描くとき（--gc_content_mode percent）は、値のある窓が 1 つもない（N などの不明な塩基だけの）record でだけ何も描かない。窓が 1 つでも、すべての窓の値が同じでも、割合の帯を描くので行を残す。GC 以外の dinucleotide のトラック（AT skew など）も、その dinucleotide の値で同じ規則で決める。
+  - GC content と GC skew のトラックが、1 つの図が描くどの record でも何も描かないとき、その図の Legend にそのトラックの行（GC content、GC skew (+)、GC skew (-)。track stack の行に Legend label があればその名前の行）を描かない。何も描かないとは、record ごとに窓が 1 つしかない（Window が record の長さ以上）か、すべての窓の値が同じで、平均からのずれがない（D-13、D-107）ことをいう。One circle では、GC skew と、平均からのずれで描く GC content の基線と目盛りを円に描くすべての record の窓から 1 つ決める（OV-4408）ので、record の窓の値がすべてその円全体の平均と同じときだけ、その record では何も描かない。GC skew と、平均からのずれで描く GC content の基線を数値で設定したとき（--gc_skew_baseline、--gc_content_baseline）は、その数値からのずれで描くので、窓が 1 つでも、すべての窓の値が同じでも、値がその数値と違えば帯を描き、行を残す。値がその数値と同じときだけ何も描かない。ただし、線（stroke）の色と幅を設定して線が見えるトラックは、平らでもその線を描くので行を残す。GC content を割合で描くとき（--gc_content_mode percent）は、値のある窓が 1 つもない（N などの不明な塩基だけの）record でだけ何も描かない。窓が 1 つでも、すべての窓の値が同じでも、割合の帯を描くので行を残す。GC 以外の dinucleotide のトラック（AT skew など）も、その dinucleotide の値で同じ規則で決める。
   - 1 つの図に複数の record を描くとき（One circle、Multi-Record Canvas、Linear の図）は、どれか 1 つの record でトラックが描かれれば行を残す。record ごとに別の図を描くときは図ごとに決める。入力の差し替え、record の選択、region の切り出し、別の入力での Session の描き直しのあとも、描くときの record で同じように決める。
   - Legend を描く図では、行を描かなかったトラックごとに、コマンドラインと Python は INFO を 1 行書く："GC content track is left out of the Legend: in each drawn record its windows have one value (or none), so it draws nothing."（GC skew は "GC skew track ..."、ほかの dinucleotide はその名前で始まる）
   - 輪そのものは今のまま残す。トラックの場所（半径方向の幅と track stack の行）は変えず、ほかの輪、feature、目盛り、円の大きさと位置は今と同じ。輪は今と同じく基線だけで、線（stroke）が見えないときは何も描かない。Legend が短く、または狭くなるので、canvas の幅や高さは小さくなることがある（酵母のミトコンドリア 85,779 bp を -w 100000 -s 8000 で描いた図では 2993 px から 2872 px）。
@@ -16366,20 +16367,20 @@ Must preserve: GC content と GC skew が描かれる図（reference outputs、e
 May retire: なし
 Accepted residual risk: 何も描かない輪の場所は空いたまま残るので、図の中に輪 1 つ分の空白が残る。record ごとの別の図を並べると、Legend の行の数と canvas の大きさが図によって違うことがある。窓が 2 つ以上でもすべての窓の値が同じ入力（同じ並びを繰り返す人工の配列など）も何も描かないので、その行は描かない。
 Owner: satoshikawato
-Decision date: 2026-12-15
+Decision date: 2026-12-24
 ```
 
 ```json
 {
   "concern": "diagram-generation.gc-flat-track-legend（何も描かない GC content と GC skew のトラックの Legend の行を描かないこと）",
-  "scenarioRevision": 1,
-  "choice": "B / FLAT-OMIT-LEGEND\n  - GC content と GC skew のトラックが、1 つの図が描くどの record でも何も描かないとき、その図の Legend にそのトラックの行（GC content、GC skew (+)、GC skew (-)。track stack の行に Legend label があればその名前の行）を描かない。何も描かないとは、record ごとに窓が 1 つしかない（Window が record の長さ以上）か、すべての窓の値が同じで、平均からのずれがない（D-13、D-107）ことをいう。One circle では、GC skew と、平均からのずれで描く GC content の基線と目盛りを円に描くすべての record の窓から 1 つ決める（OV-4408）ので、record の窓の値がすべてその円全体の平均と同じときだけ、その record では何も描かない。ただし、線（stroke）の色と幅を設定して線が見えるトラックは、平らでもその線を描くので行を残す。GC content を割合で描くとき（--gc_content_mode percent）は、値のある窓が 1 つもない（N などの不明な塩基だけの）record でだけ何も描かない。窓が 1 つでも、すべての窓の値が同じでも、割合の帯を描くので行を残す。GC 以外の dinucleotide のトラック（AT skew など）も、その dinucleotide の値で同じ規則で決める。\n  - 1 つの図に複数の record を描くとき（One circle、Multi-Record Canvas、Linear の図）は、どれか 1 つの record でトラックが描かれれば行を残す。record ごとに別の図を描くときは図ごとに決める。入力の差し替え、record の選択、region の切り出し、別の入力での Session の描き直しのあとも、描くときの record で同じように決める。\n  - Legend を描く図では、行を描かなかったトラックごとに、コマンドラインと Python は INFO を 1 行書く：\"GC content track is left out of the Legend: in each drawn record its windows have one value (or none), so it draws nothing.\"（GC skew は \"GC skew track ...\"、ほかの dinucleotide はその名前で始まる）\n  - 輪そのものは今のまま残す。トラックの場所（半径方向の幅と track stack の行）は変えず、ほかの輪、feature、目盛り、円の大きさと位置は今と同じ。輪は今と同じく基線だけで、線（stroke）が見えないときは何も描かない。Legend が短く、または狭くなるので、canvas の幅や高さは小さくなることがある（酵母のミトコンドリア 85,779 bp を -w 100000 -s 8000 で描いた図では 2993 px から 2872 px）。\n  - Web は今と同じく Python が描いた行を Legend の編集画面に並べるので、描かなかった行は編集画面にも並ばない。その行の名前や色の編集は消さずに残し、トラックが描かれる図ではその行に戻る（Hide GC Content などで隠したトラックの行と同じ）。\n  - 設定は加えない。描くかどうかは図を描くときに Python が 1 か所で決め、コマンドライン、Python、Web は同じ図を描く。",
+  "scenarioRevision": 2,
+  "choice": "B / FLAT-OMIT-LEGEND\n  - GC content と GC skew のトラックが、1 つの図が描くどの record でも何も描かないとき、その図の Legend にそのトラックの行（GC content、GC skew (+)、GC skew (-)。track stack の行に Legend label があればその名前の行）を描かない。何も描かないとは、record ごとに窓が 1 つしかない（Window が record の長さ以上）か、すべての窓の値が同じで、平均からのずれがない（D-13、D-107）ことをいう。One circle では、GC skew と、平均からのずれで描く GC content の基線と目盛りを円に描くすべての record の窓から 1 つ決める（OV-4408）ので、record の窓の値がすべてその円全体の平均と同じときだけ、その record では何も描かない。GC skew と、平均からのずれで描く GC content の基線を数値で設定したとき（--gc_skew_baseline、--gc_content_baseline）は、その数値からのずれで描くので、窓が 1 つでも、すべての窓の値が同じでも、値がその数値と違えば帯を描き、行を残す。値がその数値と同じときだけ何も描かない。ただし、線（stroke）の色と幅を設定して線が見えるトラックは、平らでもその線を描くので行を残す。GC content を割合で描くとき（--gc_content_mode percent）は、値のある窓が 1 つもない（N などの不明な塩基だけの）record でだけ何も描かない。窓が 1 つでも、すべての窓の値が同じでも、割合の帯を描くので行を残す。GC 以外の dinucleotide のトラック（AT skew など）も、その dinucleotide の値で同じ規則で決める。\n  - 1 つの図に複数の record を描くとき（One circle、Multi-Record Canvas、Linear の図）は、どれか 1 つの record でトラックが描かれれば行を残す。record ごとに別の図を描くときは図ごとに決める。入力の差し替え、record の選択、region の切り出し、別の入力での Session の描き直しのあとも、描くときの record で同じように決める。\n  - Legend を描く図では、行を描かなかったトラックごとに、コマンドラインと Python は INFO を 1 行書く：\"GC content track is left out of the Legend: in each drawn record its windows have one value (or none), so it draws nothing.\"（GC skew は \"GC skew track ...\"、ほかの dinucleotide はその名前で始まる）\n  - 輪そのものは今のまま残す。トラックの場所（半径方向の幅と track stack の行）は変えず、ほかの輪、feature、目盛り、円の大きさと位置は今と同じ。輪は今と同じく基線だけで、線（stroke）が見えないときは何も描かない。Legend が短く、または狭くなるので、canvas の幅や高さは小さくなることがある（酵母のミトコンドリア 85,779 bp を -w 100000 -s 8000 で描いた図では 2993 px から 2872 px）。\n  - Web は今と同じく Python が描いた行を Legend の編集画面に並べるので、描かなかった行は編集画面にも並ばない。その行の名前や色の編集は消さずに残し、トラックが描かれる図ではその行に戻る（Hide GC Content などで隠したトラックの行と同じ）。\n  - 設定は加えない。描くかどうかは図を描くときに Python が 1 か所で決め、コマンドライン、Python、Web は同じ図を描く。",
   "rationale": "D-112（2026-12-14）で B（行を描かない）を選んだ。酵母のミトコンドリアを 1 つの窓で描くと（OV-4259 の画像 mt_w100k_s8k_fix_small.png）、GC content と GC skew の輪は平らで何も描かないのに、Legend には GC content、GC skew (+)、GC skew (-) の 3 行が残り、図にない色を示していた。図にないものを Legend に示さないことは、当てはまる feature のないフィーチャー密度トラックを描かない PD-OI-2194 と同じ考え方である。輪の場所を残すのは、何も描かない図のほかの部分と、ほかのすべての図を今と同じにするためである。輪の場所を詰めると、同じ設定でも入力によって輪と feature の位置が変わり、配置を決める前に GC の値を読む 2 つめの経路が要る。",
   "mustPreserve": "GC content と GC skew が描かれる図（reference outputs、examples、Gallery の図、One circle と Multi-Record Canvas でどれか 1 つの record が描く図）が今と同じであること。何も描かない輪の場所と、ほかの輪、feature、目盛りの位置。Legend の行の名前や色の編集を消さないこと。Hide GC Content、Hide GC Skew、Show GC Content、Show GC Skew と track stack の規則（PD-OI-104）。フィーチャー密度トラックの empty=omit（PD-OI-2194）。",
   "mayRetire": "なし",
   "acceptedResidualRisk": "何も描かない輪の場所は空いたまま残るので、図の中に輪 1 つ分の空白が残る。record ごとの別の図を並べると、Legend の行の数と canvas の大きさが図によって違うことがある。窓が 2 つ以上でもすべての窓の値が同じ入力（同じ並びを繰り返す人工の配列など）も何も描かないので、その行は描かない。",
   "owner": "satoshikawato",
-  "decisionDate": "2026-12-15"
+  "decisionDate": "2026-12-24"
 }
 ```
 
@@ -16413,6 +16414,43 @@ Product Decision Owner `satoshikawato`:
 - This change is a static Product Contract co-change: the runtime and tests
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
+
+#### Revision #2309
+
+`PD-OI-2266` gains scenario revision `2`. Its definition of a track that
+draws nothing named only the mean, the one baseline of a GC skew track and of
+a GC content track drawn as a deviation when the receipt was approved. #2261
+added a set baseline for both (`--gc_skew_baseline`, `--gc_content_baseline`):
+a record with one window, or with windows of one value, drawn about a set
+number different from that value draws a band. One sentence pair is added
+after the One circle sentence of the first item of the Choice:
+「GC skew と、平均からのずれで描く GC content の基線を数値で設定したとき（--gc_skew_baseline、--gc_content_baseline）は、その数値からのずれで描くので、窓が 1 つでも、すべての窓の値が同じでも、値がその数値と違えば帯を描き、行を残す。値がその数値と同じときだけ何も描かない。」
+Every other field of the scenario revision `1` receipt is unchanged, with
+Scenario revision `2` and Decision date `2026-12-24`. It comes from a reply of
+the Product Decision Owner `satoshikawato`:
+
+- Receipt (`2026-12-24`). A Claude Code session (`b62026f8`) asked, under
+  「Owner へ」 in its report,
+  「Q1. 受領書 PD-OI-2266（2026-12-15 承認「何も描かない GC トラックの Legend 行を描かない」）の改訂」,
+  with two options: recommended,
+  「A（推奨）： 下の改訂文を承認する。定義に 1 文を足し、Scenario revision を 2 にするだけです。#2261 の動きと受領書が一致し、図に帯があれば Legend にも行があります。承認をいただいたら、Contract だけを変える PR を出します。」
+  and 「B： 受領書の文を今のまま守る。#2261 のあとで、設定した基線で帯を描いても行を消すように直します。図に色の帯があるのに、Legend にその行がない図になります。」
+  Its answer template was 「Q1=A」. It showed the complete receipt after
+  「承認していただく改訂文の全文です。変わるのは Scenario revision（1→2）、One circle の文の後ろに足した 1 文（2 文）、それに承認日だけです。」,
+  with 「Decision date: （承認日）」. The Owner answered 「推奨通り」 (Claude Code
+  session `b62026f8`, 2026-12-24 09:41 JST), which approved the receipt.
+- The shown text's SHA-256 (excluding the final newline) is
+  `e78e6bd61072a407f9b2ff71233198364750b5f040427de157d9a48267a8aca4`;
+  the recorded text, with the approval date `2026-12-24` filled in, has
+  `b9c5f7afd97bffb4924017c7e5cd97536b15974c1be844cf0a36204d55e88ee1`.
+  The scenario revision `1` receipt
+  (`37faf6c57cee5311b3d22af56a687bb4991129e5b157f1470bd637eabba17f1b`)
+  is not kept in the record; Git history retains it. No other record is
+  amended or retired.
+- This is a Contract-only change on the authority-only route: the runtime that
+  draws the band and keeps its rows merged in #2261, no runtime, test, or
+  documentation changes with it, the Review is `REQUIRED`, and the Owner merges
+  it.
 
 ### PD-OI-2285: Draw LOSATP Pairwise matches over both whole CDSs or over their aligned regions (HSP)
 

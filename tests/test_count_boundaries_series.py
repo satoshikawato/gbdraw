@@ -718,10 +718,22 @@ def test_a_depth_file_without_rows_is_not_refused_as_a_reference_mismatch(inputs
 
 
 @pytest.mark.parametrize(("mode", "extra"), [("circular", ()), ("linear", ("--gc",))])
-def test_a_record_shorter_than_the_gc_window_draws_its_gc_content(tmp_path: Path, mode: str, extra: tuple[str, ...]) -> None:
+@pytest.mark.parametrize("gc_mode", ["deviation", "percent"])
+def test_a_record_shorter_than_the_gc_window_keeps_its_gc_content_track(
+    tmp_path: Path, mode: str, extra: tuple[str, ...], gc_mode: str
+) -> None:
+    """A record shorter than the GC window has one window, and its GC content track keeps its place. As a percent
+    band the track draws that window's value; about the record's own mean (the default) the one window holds the
+    mean, so the track draws nothing and the INFO line says so."""
+
     write_genbank(tmp_path / "short.gb", [record(1, length=300)])
-    args = ("--gbk", "short.gb", *extra, "-w", "1000", "-s", "100", "-o", "fig", "-f", "svg")
+    args = ("--gbk", "short.gb", *extra, "--gc_content_mode", gc_mode, "-w", "1000", "-s", "100", "-o", "fig", "-f", "svg")
     result = run_cli(tmp_path, mode, *args)
     assert result.returncode == 0, result.stderr
     tracks = _tracks(tmp_path / "fig.svg", "gc_content")
-    assert len(tracks) == 1 and tracks[0].paints
+    assert len(tracks) == 1
+    if gc_mode == "percent":
+        assert _filled_height(tracks[0]) > 0
+    else:
+        assert tracks[0].paints == ()
+        assert "GC content track is left out of the Legend" in result.stderr
