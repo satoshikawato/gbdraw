@@ -3,7 +3,10 @@
 // record; a split that follows an upload keeps File-level values only (IN-04). The shared vector
 // tests/fixtures/linear-record-split-vectors.json pins the records a Session 27-30's cards draw; the Python replay
 // runs its load cases (tests/test_session_io.py). Each case runs Load's collapse of empty cards
-// (`collapseEmptyLinearSeqList`) and then `splitLinearCardRecords` on each card, as Load and Generate do.
+// (`collapseEmptyLinearSeqList`) and then `splitLinearCardRecords` on each card, as Load and Generate do, and compares
+// every field of the vector but "row": the Web's rows are written by the app's record discovery and compacted by the
+// drawing, which this test does not run, so the Web side does not pin rows here. The Playwright case "Clear on a
+// loaded whole multi-record card splits it on Generate and crops its first record" asserts the drawn rows.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -30,7 +33,7 @@ const storedWindows = (windows) => windows.map(({ start, end, reverseComplement 
 
 const runCase = (vector) => {
   const cards = collapseEmptyLinearSeqList(vector.cards);
-  return cards.flatMap((card, position) => {
+  return cards.flatMap((card) => {
     const primary = vector.inputType === 'gff' ? card.gff : card.gb;
     const records = fileRecords(vector.fileRecords[primary]);
     const entries = buildDisambiguatedRecordEntries(records);
@@ -41,7 +44,6 @@ const runCase = (vector) => {
     return (split ?? [card]).map((seq) => ({
       card: vector.cards.findIndex((stored) => stored.uid === card.uid),
       record: seq.region_record_id ? values.indexOf(seq.region_record_id) + 1 : 1,
-      row: position + 1,
       reverse: seq.region_reverse,
       regionStart: seq.region_start,
       regionEnd: seq.region_end,
@@ -59,8 +61,8 @@ test('the shared vector holds every case the brief of the split names', () => {
 });
 
 for (const vector of vectors.cases) {
-  test(`a Linear card's records: ${vector.id}`, () => {
-    assert.deepEqual(runCase(vector), vector.expect);
+  test(`a Linear card's records, every field but the row: ${vector.id}`, () => {
+    assert.deepEqual(runCase(vector), vector.expect.map(({ row: _row, ...expected }) => expected));
   });
 }
 

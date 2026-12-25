@@ -4046,6 +4046,23 @@ test('Clear on a loaded whole multi-record card splits it on Generate and crops 
     };
   });
   expect(drawn).toEqual({ records: ['TESTA', 'TESTB', 'REGEX.1'], ribbons: 0 });
+  // The CLI wrote no rows, so Load leaves "Arrange linear records in rows" off and each record is drawn on a row of
+  // its own. With the rows on, the figure draws the rows the split wrote: the split records share the card's row and
+  // the next card takes the next drawn row, the rows of tests/fixtures/linear-record-split-vectors.json, which its
+  // node test does not compare. data-record-row is the 0-based row the figure draws a record group in.
+  expect(await evaluateWithRetainedPromise(page, async () => {
+    const app = window.__GBDRAW_APP__;
+    await app.setLinearRecordLayoutEnabled(true);
+    return app.runAnalysis();
+  })).toEqual({ status: 'ok' });
+  const drawnRows = await page.evaluate(() => {
+    const svg = new DOMParser().parseFromString(window.__GBDRAW_APP__.currentResults()[0].content, 'image/svg+xml');
+    return [...svg.querySelectorAll('[data-record-row]')].map((group) => [
+      group.querySelector('[data-gbdraw-record-id]')?.getAttribute('data-gbdraw-record-id'),
+      Number(group.getAttribute('data-record-row')) + 1
+    ]);
+  });
+  expect(drawnRows).toEqual([['TESTA', 1], ['TESTB', 1], ['REGEX.1', 2]]);
 });
 
 test('@comparison-contract source order survives pending multi-record discovery', async ({ page }) => {
