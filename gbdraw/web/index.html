@@ -409,7 +409,9 @@
             height: 1.5rem;
         }
         /* The value field at least as wide as its "Auto" hint (its .hint-width-field cell), then the unit select. The
-           height and padding also reach the field's hidden copy, which takes the field's classes. */
+           height and padding also reach the field's hidden copy, which takes the field's classes. No padding above or
+           below: the unit select's 14 px option needs a 19 px line, which 0.2rem above and below cut to 15.6 px
+           (OV-4619; select.form-input-compact in css/tailwind.input.css), and the field centres its text either way. */
         .circular-measure-controls {
             display: grid;
             grid-template-columns: 1fr 3.5rem;
@@ -417,7 +419,7 @@
         }
         .circular-measure-controls .form-input {
             height: 1.5rem;
-            padding: 0.2rem 0.25rem;
+            padding: 0 0.25rem;
         }
         .circular-measure-controls > select {
             min-width: 0;
@@ -4851,14 +4853,14 @@
                                     <span class="hint-width-field min-w-0"><span data-hint-width aria-hidden="true"></span>
                                         <input type="number" id="figure-width" min="0" step="any" v-committed-value="figureWidthAmount" @change="changeFigureSize($event, 'width', 'amount')" :aria-label="t('Figure width')" aria-describedby="help-figure-size" class="form-input form-input-compact auto-value-input w-full" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="t('Auto')">
                                     </span>
-                                    <select id="figure-width-unit" :value="figureWidthUnit" @change="changeFigureSize($event, 'width', 'unit')" :aria-label="t('Figure width unit')" class="form-input form-input-compact text-xs py-1 w-auto" :disabled="!semanticMutationAvailable">
+                                    <select id="figure-width-unit" :value="figureWidthUnit" @change="changeFigureSize($event, 'width', 'unit')" :aria-label="t('Figure width unit')" class="form-input form-input-compact text-xs w-auto" :disabled="!semanticMutationAvailable">
                                         <option v-for="unit in figureLengthUnits" :key="unit" :value="unit">{{ unit }}</option>
                                     </select>
                                     <label for="figure-height" class="text-[11px] text-slate-600">{{ t('Height') }}</label>
                                     <span class="hint-width-field min-w-0"><span data-hint-width aria-hidden="true"></span>
                                         <input type="number" id="figure-height" min="0" step="any" v-committed-value="figureHeightAmount" @change="changeFigureSize($event, 'height', 'amount')" :aria-label="t('Figure height')" aria-describedby="help-figure-size" class="form-input form-input-compact auto-value-input w-full" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="t('Auto')">
                                     </span>
-                                    <select id="figure-height-unit" :value="figureHeightUnit" @change="changeFigureSize($event, 'height', 'unit')" :aria-label="t('Figure height unit')" class="form-input form-input-compact text-xs py-1 w-auto" :disabled="!semanticMutationAvailable">
+                                    <select id="figure-height-unit" :value="figureHeightUnit" @change="changeFigureSize($event, 'height', 'unit')" :aria-label="t('Figure height unit')" class="form-input form-input-compact text-xs w-auto" :disabled="!semanticMutationAvailable">
                                         <option v-for="unit in figureLengthUnits" :key="unit" :value="unit">{{ unit }}</option>
                                     </select>
                                 </div>
@@ -4936,7 +4938,7 @@
                                             <span class="hint-width-field flex-1"><span data-hint-width aria-hidden="true"></span>
                                                 <input type="number" id="linear-wrap-length" min="1" step="any" v-committed-value="linearWrapAmount" @change="settleCommittedField($event.target, changeLinearWrap($event, 'amount'))" :aria-label="t('Row length')" class="form-input form-input-compact auto-value-input w-full" :disabled="!semanticMutationAvailable || linearWrapBlocked" v-hint-width :placeholder="linearWrapAutoText">
                                             </span>
-                                            <select id="linear-wrap-unit" :value="linearWrapUnit" @change="changeLinearWrap($event, 'unit')" :aria-label="t('Row length unit')" class="form-input form-input-compact text-xs py-1 w-auto shrink-0" :disabled="!semanticMutationAvailable || linearWrapBlocked">
+                                            <select id="linear-wrap-unit" :value="linearWrapUnit" @change="changeLinearWrap($event, 'unit')" :aria-label="t('Row length unit')" class="form-input form-input-compact text-xs w-auto shrink-0" :disabled="!semanticMutationAvailable || linearWrapBlocked">
                                                 <option value="bp">bp</option>
                                                 <option value="kbp">kbp</option>
                                                 <option value="Mbp">Mbp</option>
