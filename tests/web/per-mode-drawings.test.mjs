@@ -387,6 +387,8 @@ const WRITES = {
     clearSessionPaint: (h) => modules.paint.clearSessionPaint(h),
     setLegendColor: (h) => modules.paint.setLegendColor(h, 'tRNA', '#000008'),
     setLegendStroke: (h) => modules.paint.setLegendStroke(h, 'tRNA', stroke),
+    replaceLegendRowEdits: (h) => modules.paint.replaceLegendRowEdits(h,
+      { keys: ['tRNA', 'CDS'], colorOverrides: { tRNA: '#00000a' }, strokeOverrides: { CDS: stroke } }),
     setFeatureFill: (h) => modules.paint.setFeatureFill(h, 'record-1:CDS_2', '#000009'),
     replaceFeatureFills: (h) => modules.paint.replaceFeatureFills(h, {}),
     setFeatureStroke: (h) => modules.paint.setFeatureStroke(h, 'record-1:CDS_2', stroke),
