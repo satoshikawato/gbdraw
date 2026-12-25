@@ -16,7 +16,7 @@ import {
 import { normalizeUserFacingError, operationErrorTitle, generationRecoveryGuidance } from './utils/error-normalization.js';
 import { italicSegments } from './utils/markup-preview.js';
 import { parseMarkupInertly } from './utils/inert-markup.js';
-import { msg, t, textParts, tm, tn, uiLocale } from './utils/i18n.js';
+import { joinSentences, msg, t, textParts, tm, tn, uiLocale } from './utils/i18n.js';
 import { limitedList, listWithMoreText, moreLine } from './utils/limited-list.js';
 import { placeTooltip } from './utils/tooltip-placement.js';
 import { detectedTopologyNote } from './services/record-display-model.js';
@@ -905,11 +905,14 @@ export const refuseStrayFileDrop = (event) => {
 /**
  * The line a drop leaves under its zone (D-04): a dropped folder that could
  * not be read, the files that could not be read (D-22), and what the folders
- * skipped or that they held none of the zone's files; '' when it says nothing.
+ * skipped or that they held none of the zone's files, one sentence each,
+ * joined as the UI language joins sentences (`joinSentences`); '' when it
+ * says nothing.
  * @param {DroppedFiles} found
  * @param {string} name the zone's label, the files it takes ("GenBank/DDBJ files")
+ * @returns {string}
  */
-const dropNoteText = (found, name) => [
+export const dropNoteText = (found, name) => joinSentences(...[
   found.unreadFolders > 0 ? t('The dropped folder could not be read.') : '',
   found.unreadFiles > 0
     ? tn(found.unreadFiles, '{count} file could not be read.', '{count} files could not be read.') : '',
@@ -917,7 +920,7 @@ const dropNoteText = (found, name) => [
     ? tn(found.skipped, 'Skipped {count} item: only {name} at the top level of a folder are added.',
       'Skipped {count} items: only {name} at the top level of a folder are added.', { name })
     : (found.emptyFolders > 0 ? t('No {name} at the top level of the dropped folder.', { name }) : '')
-].filter(Boolean).join(' ');
+].filter(Boolean));
 
 /**
  * The drop of a FileUploader that takes drops (`drop`): a file dragged over the
