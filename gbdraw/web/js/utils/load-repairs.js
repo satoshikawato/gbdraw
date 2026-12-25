@@ -18,6 +18,7 @@ import { limitedList, listWithMoreText, moreLine } from './limited-list.js';
  * @typedef {'request-dropped'
  *   | 'session-part-dropped'
  *   | 'session-field-dropped'
+ *   | 'drawing-name-replaced'
  *   | 'other-result-set-dropped'
  *   | 'request-part-dropped'
  *   | 'request-reference-dropped'
@@ -171,7 +172,7 @@ export const loadRepair = (repair) => ({
 });
 /**
  * The saved Results of a Session 51 drawing that Load leaves out (A20, OV-4564): `path` finds the drawing by its
- * place in the file; `label` is its name, which only the dialog shows (two drawings may read the same).
+ * place in the file; `label` is its name as loaded, which only the dialog shows (each drawing loads with a name of its own, OV-4758).
  * @typedef {LoadRepair & { code: 'session-part-dropped', path: `drawings[${number}].results`, label: string }} DrawingResultsRepair
  */
 /**
@@ -184,6 +185,26 @@ export const drawingResultsDropped = (index, name) => {
   /** @type {`drawings[${number}].results`} */
   const path = `drawings[${index}].results`;
   return { code: 'session-part-dropped', path, effect: 'dropped', label: bounded(name, EXCERPT_LIMIT) };
+};
+/**
+ * A Session 51 drawing that Load names otherwise than stored (OV-4758): its name is blank or repeats an earlier
+ * drawing's (`distinctDrawingNames`). `label` is the stored name, absent for a blank one; `used` the name it loads with.
+ * @typedef {LoadRepair & { code: 'drawing-name-replaced', path: `drawings[${number}].name`, effect: 'changed', used: string }} DrawingNameRepair
+ */
+/**
+ * The record of a Session 51 drawing that Load names otherwise than stored, the names bounded as other labels are.
+ * @param {number} index The drawing's place in the file's `drawings`.
+ * @param {string} stored The drawing's stored name.
+ * @param {string} used The name it loads with.
+ * @returns {DrawingNameRepair}
+ */
+export const drawingRenamed = (index, stored, used) => {
+  /** @type {`drawings[${number}].name`} */
+  const path = `drawings[${index}].name`;
+  return {
+    code: 'drawing-name-replaced', path, effect: 'changed', used: bounded(used, EXCERPT_LIMIT),
+    ...(stored.trim() === '' ? {} : { label: bounded(stored, EXCERPT_LIMIT) })
+  };
 };
 /** @param {LoadRepair} repair @returns {repair is DrawingResultsRepair} */
 const isDrawingResultsRepair = (repair) => DRAWING_RESULT_SET_PATH.test(repair.path) && typeof repair.label === 'string';
@@ -378,6 +399,13 @@ const WORDING = {
         'Session file: {count} fields could not be read and were left out.')] : [])
     ];
   },
+  // A Session 51 drawing whose name is blank or repeats an earlier drawing's (OV-4758), one line per drawing.
+  'drawing-name-replaced': (repairs) => repairs.map(({ path, label, used = '' }) => ({
+    place: path,
+    text: label === undefined
+      ? t('A drawing of this Session has no name; it was loaded as "{used}".', { used })
+      : t('Drawing "{label}": another drawing of this Session has the same name; it was loaded as "{used}".', { label, used })
+  })),
   // One sentence per drawing; a record without a readable mode names the other one.
   'other-result-set-dropped': (repairs) => repairs.map(({ mode }) => {
     if (mode === 'circular') return t('Saved Circular diagram: its settings could not be read; that diagram and its Results are left out.');

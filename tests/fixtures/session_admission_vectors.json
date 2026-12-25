@@ -6727,6 +6727,80 @@
    "webRepairs": [
     "session-field-dropped@drawings[0].unknownField"
    ]
+  },
+  {
+   "id": "s51-drawing-name-repeated",
+   "finding": "OV-4758: each drawing of a Session 51 has an ID and a name of its own (_identity_problem); outside the closed refusal list Load reads the file as far as it can (PD-OI-099)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/1/name",
+     "value": "Linear"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "each drawing needs a name of its own",
+   "web": "repaired",
+   "note": "Two drawings of one name: Load keeps the first drawing's name and gives the second a free name, with a row.",
+   "webRepairs": [
+    "drawing-name-replaced@drawings[1].name"
+   ]
+  },
+  {
+   "id": "s51-drawing-name-repeated-in-another-case",
+   "finding": "OV-4758: each drawing of a Session 51 has an ID and a name of its own (_identity_problem); outside the closed refusal list Load reads the file as far as it can (PD-OI-099)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/1/name",
+     "value": "LINEAR"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "each drawing needs a name of its own",
+   "web": "repaired",
+   "note": "Two names that differ only in case are one name (str.casefold): the second drawing gets a free name, with a row.",
+   "webRepairs": [
+    "drawing-name-replaced@drawings[1].name"
+   ]
+  },
+  {
+   "id": "s51-drawing-name-blank",
+   "finding": "OV-4758: each drawing of a Session 51 has an ID and a name of its own (_identity_problem); outside the closed refusal list Load reads the file as far as it can (PD-OI-099)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/0/name",
+     "value": "  "
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "each drawing needs a name of its own",
+   "web": "repaired",
+   "note": "A drawing whose name is blank: Load gives it a free name, with a row.",
+   "webRepairs": [
+    "drawing-name-replaced@drawings[0].name"
+   ]
+  },
+  {
+   "id": "s51-drawing-id-repeated",
+   "finding": "OV-4758: each drawing of a Session 51 has an ID and a name of its own (_identity_problem); outside the closed refusal list Load reads the file as far as it can (PD-OI-099)",
+   "base": "web-51-losatp",
+   "edits": [
+    {
+     "op": "set",
+     "path": "/drawings/1/id",
+     "value": "linear"
+    }
+   ],
+   "python": "refuse",
+   "pythonMessage": "two drawings share an ID",
+   "web": "refused",
+   "webClass": "R2",
+   "note": "Two drawings of one ID leave no drawing to find by its ID: the file is no Session this app reads."
   }
  ]
 }

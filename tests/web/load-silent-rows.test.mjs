@@ -1167,9 +1167,16 @@ test('OV-4564: each drawing whose saved Results Load leaves out has a row of its
     items: [row('Circular'), row('Linear')],
     details: [detail('circular', 'Circular'), detail('linear', 'Linear')].sort()
   });
+  // Two drawings of one name: Load names the later one as the app names a copy, with a row of its own (OV-4758), and
+  // each drawing's row names it by the name it loads with.
+  const linearAt = base.drawings.findIndex((drawing) => drawing.id === 'linear');
+  assert.ok(linearAt > base.drawings.findIndex((drawing) => drawing.id === 'circular'), 'Linear is the later drawing');
   assert.deepEqual(await dialogOf(bothUncomposed({ circular: 'Genome', linear: 'Genome' })), {
-    items: [row('Genome'), row('Genome')],
-    details: [detail('circular', 'Genome'), detail('linear', 'Genome')].sort()
+    items: [
+      'Drawing "Genome": another drawing of this Session has the same name; it was loaded as "Genome copy".',
+      row('Genome'), row('Genome copy')
+    ].sort(),
+    details: [detail('circular', 'Genome'), `drawings[${linearAt}].name ("Genome")`, detail('linear', 'Genome copy')].sort()
   });
 });
 

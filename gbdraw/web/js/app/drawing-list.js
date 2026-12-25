@@ -9,9 +9,9 @@ import { allocateDrawingId, copyDrawingName, defaultDrawingName, drawingNamesPro
 import { projectInputReplacement } from '../services/drawing/inputs.js';
 import { diagnosticError, normalizeUserFacingError } from '../utils/error-normalization.js';
 import { errorText } from '../utils/error-text.js';
-import { fillText, msg, t, tm } from '../utils/i18n.js';
+import { msg, t, tm } from '../utils/i18n.js';
 
-/** @import { CopyNamePhrase, DrawingId } from '../services/drawing-view.js' */
+/** @import { DrawingId } from '../services/drawing-view.js' */
 /** @import { ModeProfileName } from '../mode-profiles.js' */
 /** @import { DrawingState, DrawingTab } from '../state.js' */
 /** @import { ProjectListStep } from '../services/history.js' */
@@ -102,16 +102,6 @@ const MODE_LABELS = Object.freeze({ circular: msg('Circular'), linear: msg('Line
  */
 const shownDrawingName = ({ id, name }, mode) => (
   name === defaultDrawingName(mode, id) ? defaultDrawingName(mode, id, tm(MODE_LABELS[mode])) : name
-);
-
-/**
- * A copy's name phrase in the UI language, stored as made (Owner D-35):
- * "<name> copy", then "<name> copy 2" in English. A stored name is filled
- * without the isolates a shown text gets in a right-to-left language.
- * @type {CopyNamePhrase}
- */
-const copyNamePhrase = (name, number) => (
-  number > 1 ? fillText(t('{name} copy {number}'), { name, number }) : fillText(t('{name} copy'), { name })
 );
 
 /** @type {HeldDrawing} What a drawing with no slot holds. */
@@ -212,7 +202,7 @@ export const createDrawingList = ({
     const index = tabIndexOf('duplicateDrawing', sourceId);
     const { mode } = drawingOf(sourceId);
     return addNewDrawing('Duplicate drawing', mode, (drawingId) => copyDrawing(sourceId, drawingId), null,
-      () => copyDrawingName(shownDrawingName(tabs[index], mode), tabs.map((tab) => tab.name), copyNamePhrase));
+      () => copyDrawingName(shownDrawingName(tabs[index], mode), tabs.map((tab) => tab.name)));
   };
 
   /**

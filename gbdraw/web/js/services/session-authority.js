@@ -18,7 +18,8 @@ import { isWindowLosatFilenameEntry, normalizeLinearComparisonPlan } from './lin
 import { SESSION_ADMISSION_DESCRIPTION } from '../contracts/session-shape.generated.js';
 import { repairByDescription } from '../utils/contract-repair.js';
 import { isPlainObject } from '../utils/contract-shape.js';
-import { SESSION_PART_PATHS, drawingResultsDropped, loadRepair } from '../utils/load-repairs.js';
+import { SESSION_PART_PATHS, drawingRenamed, drawingResultsDropped, loadRepair } from '../utils/load-repairs.js';
+import { distinctDrawingNames } from './drawing-view.js';
 import {
   CANONICAL_SESSION_MIN_VERSION,
   CURRENT_ARTIFACT_SESSION_MIN_VERSION,
@@ -46,6 +47,7 @@ import {
 /** @import { ContractRepair, RepairPolicy } from '../utils/contract-repair.js' */
 /** @import { ContractShape } from '../utils/contract-shape.js' */
 /** @import { LoadRepair, Repaired } from '../utils/load-repairs.js' */
+/** @import { DrawingId } from './drawing-view.js' */
 
 /**
  * How code reads an unvalidated value: through its properties `K`, each of
@@ -605,14 +607,16 @@ export const readSessionDocument = (value) => {
   // project holds the resources every drawing names. The description drops
   // a drawing without an ID, a name or a diagram mode; two drawings of one
   // ID leave no drawing to find by its ID: the file is no Session this app
-  // reads (R2).
+  // reads (R2). A drawing whose name is blank or repeats an earlier one's
+  // loads with a free name, with a row (OV-4758, PD-OI-099).
   if (isDrawingsBand(checked)) {
     if (!drawingIdsAreUnique(checked)) throw diagnosticError('INPUT_INVALID', { field: 'schema', reason: 'SESSION_FORMAT' });
+    const named = withDistinctDrawingNames(checked, repairs);
     // Each drawing's Web-only artifact fields are read as a Session 40-50's top level's.
-    const entries = /** @type {Record<string, unknown>[]} */ (/** @type {Record<string, unknown>} */ (checked).drawings);
+    const entries = /** @type {Record<string, unknown>[]} */ (/** @type {Record<string, unknown>} */ (named).drawings);
     const read = entries.map((entry, index) => (isPlainObject(entry) ? withoutArtifactWebOnlyFields(entry, drawingSetPath(index), repairs) : entry));
     const document = read.some((entry, index) => entry !== entries[index])
-      ? /** @type {SessionChecked} */ ({ ...checked, drawings: read }) : checked;
+      ? /** @type {SessionChecked} */ ({ ...named, drawings: read }) : named;
     const inputs = readSessionInputs(document, repairs);
     const inputDrawings = /** @type {Record<string, unknown>[]} */ (/** @type {Record<string, unknown>} */ (inputs).drawings);
     const comparisons = inputDrawings.map((entry, index) => (isPlainObject(entry) ? readComparisonAuthorityFields(entry, drawingSetPath(index), repairs, true) : entry));
@@ -637,6 +641,26 @@ export const readSessionDocument = (value) => {
 const drawingIdsAreUnique = (document) => {
   const ids = document.drawings.map((entry) => entry.id);
   return new Set(ids).size === ids.length;
+};
+
+/**
+ * A Session 51 whose drawings each have a name of their own (`_identity_problem`, gbdraw/session_drawings.py): a
+ * drawing whose name is blank or repeats an earlier drawing's gets the name `distinctDrawingNames` gives it, with one
+ * `drawing-name-replaced` row in `repairs` (OV-4758). A new object where a name changes.
+ * @param {SessionChecked51} document
+ * @param {LoadRepair[]} repairs
+ * @returns {SessionChecked51}
+ */
+const withDistinctDrawingNames = (document, repairs) => {
+  // A stored ID is the drawing's identity (`drawingIdsAreUnique`).
+  const names = distinctDrawingNames(document.drawings.map(({ id, mode, name }) => ({ id: /** @type {DrawingId} */ (id), mode, name })));
+  if (names.every((name, index) => name === document.drawings[index].name)) return document;
+  const drawings = document.drawings.map((drawing, index) => {
+    if (names[index] === drawing.name) return drawing;
+    repairs.push(drawingRenamed(index, drawing.name, names[index]));
+    return { ...drawing, name: names[index] };
+  });
+  return { ...document, drawings };
 };
 
 /**

@@ -143,7 +143,8 @@ test('the names in a repair sentence are a list: "a and b" in English, the local
 // Every code, with a place of its own: no list line shows it (OV-4501, design A).
 const EVERY_CODE = /** @type {LoadRepair[]} */ ([
   ['request-dropped', {}], ['request-dropped', { drawingStays: true }], ['session-part-dropped', {}], ['session-part-dropped', {}, 'results'],
-  ['session-field-dropped', {}], ['session-field-dropped', { label: 'a.gb' }], ['other-result-set-dropped', { mode: 'circular' }], ['request-part-dropped', {}],
+  ['session-field-dropped', {}], ['session-field-dropped', { label: 'a.gb' }], ['drawing-name-replaced', { label: 'P', used: 'P copy' }],
+  ['drawing-name-replaced', { used: 'Linear 2' }], ['other-result-set-dropped', { mode: 'circular' }], ['request-part-dropped', {}],
   ['request-reference-dropped', {}], ['circular-linear-comparisons-dropped', {}], ['setting-replaced', { stored: 'x' }],
   ['setting-replaced', {}], ['setting-entries-dropped', {}], ['file-entry-dropped', {}], ['comparison-series-dropped', {}],
   ['comparison-series-dropped', { label: 'L' }], ['depth-row-disabled', { label: 'D' }],

@@ -7,6 +7,7 @@
 // slice's writers; `slices` holds the handles the writers take. A setting no
 // slice owns yet has the type its readers rely on, or `unknown` (state.js
 // builds the settings with Vue's untyped `reactive`).
+import { fillText, t } from '../utils/i18n.js';
 /** @import { Ref } from '../utils/reactivity.js' */
 /** @import { ModeProfileName } from '../mode-profiles.js' */
 /** @import { LayoutPreferences } from './layout-preferences.js' */
@@ -112,23 +113,55 @@ export const defaultDrawingName = (mode, drawingId, modeName = MODE_DRAWING_NAME
 };
 
 /**
- * The phrase of a copy's name in the UI language: `number` 1 is the first
- * copy ("<name> copy" in English), 2 and on the next ones ("<name> copy 2").
- * @typedef {(name: string, number: number) => string} CopyNamePhrase
- */
-
-/**
- * A copy's name (T-B4-5, OV-2477): `phrase(name, 1)`, then `phrase(name, 2)`
- * ..., the first that no name in `names` repeats under the rule of
- * `drawingNamesProblem`. Python names no copy, so this rule has no twin.
- * @param {string} name @param {readonly string[]} names @param {CopyNamePhrase} phrase
+ * A copy's name phrase in the UI language, stored as made (Owner D-35):
+ * `number` 1 is the first copy ("<name> copy" in English), 2 and on the next
+ * ones ("<name> copy 2"). A stored name is filled without the isolates a shown
+ * text gets in a right-to-left language.
+ * @param {string} name @param {number} number
  * @returns {string}
  */
-export const copyDrawingName = (name, names, phrase) => {
+const copyNamePhrase = (name, number) => (
+  number > 1 ? fillText(t('{name} copy {number}'), { name, number }) : fillText(t('{name} copy'), { name })
+);
+
+/**
+ * A copy's name (T-B4-5, OV-2477): the copy phrase of `name` with the number
+ * 1, then 2 ..., the first that no name in `names` repeats under the rule of
+ * `drawingNamesProblem`. `names` must pass that rule. Python names no copy, so
+ * this rule has no twin.
+ * @param {string} name @param {readonly string[]} names
+ * @returns {string}
+ */
+export const copyDrawingName = (name, names) => {
   for (let number = 1; ; number += 1) {
-    const candidate = phrase(name, number);
+    const candidate = copyNamePhrase(name, number);
     if (!drawingNamesProblem([...names, candidate])) return candidate;
   }
+};
+
+/**
+ * The names the drawings of a project load with (OV-4758): in order, each
+ * drawing keeps its name unless that is blank or repeats an earlier drawing's
+ * name under the rule of `drawingNamesProblem`. Such a drawing gets a new
+ * drawing's name (`defaultDrawingName`) when its name is blank, else its
+ * name; when another drawing's name repeats that one, the copy name of it
+ * (`copyDrawingName`) that no other drawing's name repeats. A drawing's
+ * identity is its ID, which no name changes.
+ * @param {readonly { id: DrawingId, mode: ModeProfileName, name: string }[]} drawings
+ * @returns {string[]}
+ */
+export const distinctDrawingNames = (drawings) => {
+  const names = drawings.map(({ name }) => name);
+  drawings.forEach(({ id, mode, name }, index) => {
+    if (!drawingNamesProblem(names.slice(0, index + 1))) return;
+    // The names the drawing's name may not repeat: the earlier drawings' names as loaded, then the later drawings'
+    // names that keep, so a later drawing keeps a name of its own.
+    const taken = names.reduce((kept, other, at) => (
+      at === index || drawingNamesProblem([...kept, other]) ? kept : [...kept, other]), /** @type {string[]} */ ([]));
+    const base = name.trim() === '' ? defaultDrawingName(mode, id) : name;
+    names[index] = drawingNamesProblem([...taken, base]) ? copyDrawingName(base, taken) : base;
+  });
+  return names;
 };
 
 /**
