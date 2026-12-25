@@ -44,7 +44,7 @@ from gbdraw.layout.series_style import (
 )
 from gbdraw.legend.sources import DepthLegendSource, LegendSlotSource
 from gbdraw.render_stages import render_stage
-from gbdraw.tracks.parsing import depth_slot_track_index, slot_legend_label
+from gbdraw.tracks.parsing import depth_slot_track_index
 
 if TYPE_CHECKING:
     from gbdraw.api.options import DepthTrackInput
@@ -910,13 +910,6 @@ def build_depth_track_dataframes(
     ]
 
 
-def depth_track_legend_name(track: DepthLegendSource, track_count: int) -> str:
-    """The Legend row name of a Depth series without a slot ``legend_label``: its label, else ``Depth`` (one
-    series) or ``Depth N``."""
-
-    return str(track.label or ("Depth" if track_count == 1 else f"Depth {int(track.track_index) + 1}"))
-
-
 def sync_depth_track_legend_entries(
     out: LegendTable,
     depth_tracks: Sequence[DepthLegendSource] | None,
@@ -940,7 +933,7 @@ def sync_depth_track_legend_entries(
         track = tracks_by_index.get(depth_slot_track_index(slot.id, slot.params))
         if track is None:
             continue
-        out.add_numeric_source(slot_legend_label(slot, depth_track_legend_name(track, track_count)), track.paint)
+        out.add_numeric_source(track.slot_row_name(slot, track_count), track.paint)
     return out
 
 
@@ -961,7 +954,6 @@ __all__ = [
     "depth_track_data_count",
     "depth_track_heights",
     "depth_track_inputs",
-    "depth_track_legend_name",
     "depth_track_indices",
     "freeze_depth_tracks",
     "index_depth_track_row",

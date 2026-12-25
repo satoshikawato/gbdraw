@@ -47,7 +47,6 @@ from ..feature_density import (
 from ...analysis.depth_tracks import (
     DepthTrackData,
     depth_track_data_count,
-    depth_track_legend_name,
     index_depth_track_row,
 )
 from ...config.models import (
@@ -151,14 +150,17 @@ from ...legend.sources import (
     LegendSlotSource,
     LegendSources,
     depth_legend_sources,
+    legend_depth_track_count,
     feature_legend_presence,
     legend_slot_sources,
+    series_track_names,
 )
 from ...legend.table import (
     LegendRowEdits,
     LegendTable,
     apply_legend_row_edits,
     prepare_legend_table,
+    series_row_names,
     sync_feature_density_legend_entries,
 )
 from ...tracks import (
@@ -241,7 +243,7 @@ from ...render.groups.circular.legend import circular_legend_content
 from ...svg.ids import track_slot_svg_id
 from .positioning import center_group_on_canvas
 from ...tracks.circular import tick_sides_for_tick_label_layout
-from ...tracks.parsing import depth_slot_track_index, slot_dinucleotide, slot_legend_label, slots_draw_features
+from ...tracks.parsing import depth_slot_track_index, slot_dinucleotide, slots_draw_features
 
 from .builders import (
     add_axis_group_on_canvas,
@@ -2724,19 +2726,12 @@ def _sync_legend_table_for_circular_slots(
         return out
 
     default_nt = str(gc.dinucleotide).upper()
-    removable = {
-        "Depth",
-        *(
-            f"{source.row_name(default_nt)}{sign}"
-            for source in (gc, skew)
-            for sign in ("", " (+)", " (-)")
-        ),
-    }
+    removable = {"Depth", *(name for source in (gc, skew) for name in series_row_names(source.row_name(default_nt)))}
     for key in removable:
         out.discard_default_track(key)
 
     depth_by_index = index_depth_track_row(depth_tracks or ())
-    depth_count = max(depth_by_index, default=-1) + 1
+    depth_count = legend_depth_track_count(depth_by_index.values())
     for slot in slots:
         renderer = slot.renderer
         if renderer == "depth":
@@ -2744,18 +2739,12 @@ def _sync_legend_table_for_circular_slots(
                 track = depth_by_index.get(depth_slot_track_index(slot.id, slot.params))
                 if track is None:
                     continue
-                swatch = track
-                label = slot_legend_label(slot, depth_track_legend_name(track, depth_count))
-            elif depth is None:
-                continue
-            else:
-                swatch = depth
-                label = slot_legend_label(slot, "Depth")
-            out.add_numeric_source(label, swatch.paint)
+                out.add_numeric_source(track.slot_row_name(slot, depth_count), track.paint)
+            elif depth is not None:
+                out.add_numeric_source(depth.slot_row_name(slot, 1), depth.paint)
         elif renderer in ("dinucleotide_content", "dinucleotide_skew"):
             source = gc if renderer == "dinucleotide_content" else skew
-            nt = slot_dinucleotide(slot.params, default_nt)
-            out.add_numeric_source(slot_legend_label(slot, source.row_name(nt)), source.slot_paint(slot))
+            out.add_numeric_source(source.slot_row_name(slot, default_nt), source.slot_paint(slot))
     if conservation_legend:
         _add_conservation_ring_rows(
             out, conservation_legend, conservation_colors, conservation_domain or identity_color_domain(0.0, None)
@@ -5045,6 +5034,7 @@ def _assemble_circular_record(
         ),
         # One circle draws no depth track: the record's own tracks are the ones drawn.
         depth_below=depth_tracks_drawing_below([record.depth_tracks or ()]) if builds_table else frozenset(),
+        series_names=series_track_names(legend_slots, configurators.gc, record.depth_tracks, show_gc=profile.show_gc),
     )
     legend_table = LegendTable()
     if builds_table:

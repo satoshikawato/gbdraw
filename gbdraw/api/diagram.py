@@ -275,7 +275,7 @@ from gbdraw.layout.record_units import circle_units, record_units
 from gbdraw.layout.similarity_alignment import SimilarityAlignmentPlan
 from gbdraw.layout.spatial import Aabb
 from gbdraw.legend.row_facts import LegendRowFacts, attach_legend_row_facts
-from gbdraw.legend.sources import LegendSources, drawn_dinucleotide_series
+from gbdraw.legend.sources import LegendSources, drawn_dinucleotide_series, series_track_names
 from gbdraw.legend.table import (
     DrawnLegendName,
     LegendTable,
@@ -4005,13 +4005,14 @@ def _circular_grid_legend(grid: _CircularGrid) -> _CircularGridLegend:
         inputs, grid.features, profile, legend_canvas_config, grid.records.record_features
     )
     gc_frames = _circular_grid_gc_frames(grid)
+    legend_slots = circular_legend_slot_sources(tracks.slots, tracks.axis_index)
     legend_sources = LegendSources.of(
         feature_config,
         gc_config,
         skew_config,
         feature_density_legend(grid.feature_density[0] if grid.feature_density else None, profile),
         series=dinucleotide_series_sides(
-            circular_legend_slot_sources(tracks.slots, tracks.axis_index),
+            legend_slots,
             # Each record of a Multi-Record Canvas draws about its own windows.
             [RecordSeriesFrames(frames, None) for _gc_df, frames in gc_frames],
             show_gc=profile.show_gc,
@@ -4022,6 +4023,9 @@ def _circular_grid_legend(grid: _CircularGrid) -> _CircularGridLegend:
         ),
         # Each record draws its own depth tracks.
         depth_below=depth_tracks_drawing_below(grid.depth_data or ()),
+        series_names=series_track_names(
+            legend_slots, gc_config, representative_depth_tracks(grid.depth_data), show_gc=profile.show_gc
+        ),
     )
     legend_table, ring_names = _canvas_legend_table_and_ring_names(
         grid.records.records,

@@ -96,6 +96,7 @@ from ...legend.sources import (
     depth_legend_sources,
     feature_legend_presence,
     legend_slot_sources,
+    series_track_names,
 )
 from ...legend.table import (
     LegendRowEdits,
@@ -104,6 +105,7 @@ from ...legend.table import (
     apply_legend_row_edits,
     pairwise_identity_legend_from_comparisons,
     prepare_legend_table,
+    series_row_names,
     sync_feature_density_legend_entries,
 )
 from ...layout.linear import (
@@ -197,7 +199,6 @@ from ...tracks.parsing import (
     depth_slot_ids_without_rows,
     depth_slot_track_index,
     slot_dinucleotide,
-    slot_legend_label,
     slots_draw_features,
     with_feature_density_slots,
 )
@@ -606,15 +607,14 @@ def _sync_legend_table_for_linear_slots(
 
     default_nt = str(gc.dinucleotide).upper()
     for source in (gc, skew):
-        for sign in ("", " (+)", " (-)"):
-            legend_table.discard_default_track(f"{source.row_name(default_nt)}{sign}")
+        for name in series_row_names(source.row_name(default_nt)):
+            legend_table.discard_default_track(name)
 
     def add_slot_rows(table: LegendTable, renderer: str, source: DinucleotideLegendSource) -> None:
         for slot in slots:
             if slot.renderer != renderer:
                 continue
-            nt = slot_dinucleotide(slot.params, default_nt)
-            table.add_numeric_source(slot_legend_label(slot, source.row_name(nt)), source.slot_paint(slot))
+            table.add_numeric_source(source.slot_row_name(slot, default_nt), source.slot_paint(slot))
 
     add_slot_rows(legend_table, "dinucleotide_content", gc)
     out = sync_depth_track_legend_entries(legend_table, depth_tracks, slots=slots)
@@ -3411,6 +3411,12 @@ def _linear_legend_table(
             depth_tracks_drawing_below(row.values() for row in depth.record_depth_by_index)
             if canvas_config.legend_position != "none"
             else frozenset()
+        ),
+        series_names=series_track_names(
+            slots,
+            configurators.gc,
+            depth.representative_depth_data if render_context.depth_enabled else (),
+            show_gc=profile.show_gc,
         ),
         regions_left_out=(
             (slot_id, record_index)
