@@ -213,7 +213,9 @@ from .api.requests import (
     RenderOutputRequest,
     _LegacySimilarityAlignment,
     _with_legacy_similarity_alignment,
+    drawn_identity_of,
 )
+from .features.ids import FEATURE_INSTANCE_SEPARATOR, exact_value_pattern
 from .layout.record_placement import record_row_number
 from .layout.similarity_alignment import (
     SIMILARITY_ALIGNMENT_PLAN_SCHEMA,
@@ -872,10 +874,31 @@ def _encode_canonical_request(
     )
     # A Circular batch or grid draft draws every record of its files; it holds each record's crop (PD-OI-044 scenario
     # revision 5) and Reverse (PD-OI-2242).
+    from gbdraw.api.request_render import linear_record_rows
+
+    # Where the planner read each record, while the record is unchanged since (OV-2923): read once per save.
+    origins = {
+        position: origin
+        for position, record in enumerate(request.records)
+        if isinstance(record.source, InMemoryRecordSource) and (origin := held_record_origin(record.source.record)) is not None
+    }
+    identities = [
+        drawn_identity_of(record, origin.window_of if (origin := origins.get(position)) is not None else None)
+        for position, record in enumerate(request.records)
+    ]
     records, frames, renamed = _encode_records(
         request.records,
         resources=resources,
         per_record=mode == "linear" or grouping == "single",
+        origins=origins,
+        identities=identities,
+        # A Circular record draws one window at most: each unit is a record of its own.
+        rows=(
+            linear_record_rows(request, identities)
+            if isinstance(request, LinearDiagramRequest)
+            else tuple((position,) for position in range(len(request.records)))
+        ),
+        named=_unit_keyed_records(request.options),
     )
     payload = {
         "schema": CANONICAL_REQUEST_SCHEMA,
@@ -883,7 +906,7 @@ def _encode_canonical_request(
         "grouping": grouping,
         "records": records,
         "diagramOptions": _encode_diagram_options(
-            request.options,
+            _with_written_keys(request.options, renamed),
             record_count=len(request.records),
             resources=resources,
             file_names=request.file_names or {},
@@ -1423,7 +1446,11 @@ def _encode_records(
     *,
     resources: RequestResources,
     per_record: bool,
-) -> tuple[list[dict[str, Any]], tuple[tuple[int, bool], ...], dict[str, str]]:
+    origins: Mapping[int, RecordOrigin],
+    identities: Sequence[str | None],
+    rows: tuple[tuple[int, ...], ...] | None,
+    named: frozenset[str],
+) -> tuple[list[dict[str, Any]], tuple[tuple[int, bool], ...], WrittenKeys]:
     """Encode records; the in-memory records of one source file share a resource.
 
     The planner projects each displayed record to an in-memory record. When
@@ -1450,22 +1477,22 @@ def _encode_records(
     Also returns each record's persisted comparison frame ``(L, reversed)``
     (PD-OI-073): a record written as its reverse-complemented sequence has the
     displayed search frame, so comparison rows that touch it are written in
-    that frame; a source file with a reverse complement keeps its rows. And,
-    by the key of a record with windows, the key its one unit left is written
-    with when that unit is written as a record of its own (a crop given in
-    memory alone): record translations and a Similarity alignment plan name
-    the unit by the record's key, which the replay no longer draws (OV-4835).
+    that frame; a source file with a reverse complement keeps its rows. And
+    the keys each record is written with where they differ from the key the
+    request names it by (``WrittenKeys``).
+
+    Given-back units of a record with windows (their held origin names the
+    record) are written as that record with one window each only where the
+    replay draws what the plan draws (``_written_unit_groups``, by the plan's
+    ``rows``, positions in drawing order, and the record keys ``named`` by
+    edits bound to a unit's own key); else each is a record of its own.
+    ``origins`` are the records' held origins, ``identities`` the key of the
+    record each draws (``drawn_record_identity``), read once by the caller.
     """
 
     groups: dict[tuple[str, ...], list[int]] = {}
-    # The positions after the first of a record's windows: their windows are written on the first (D-01).
-    absorbed: set[int] = set()
-    # Where the planner read each record, while the record is unchanged since (OV-2923).
-    origins = {
-        position: origin
-        for position, record in enumerate(records)
-        if isinstance(record.source, InMemoryRecordSource) and (origin := held_record_origin(record.source.record)) is not None
-    }
+    # The units of a record with windows its file writes: each unit's span and orientation in the file.
+    file_units: dict[int, tuple[tuple[int, int] | None, bool]] = {}
     for position, origin in origins.items():
         if origin.source_paths:
             groups.setdefault(origin.source_paths, []).append(position)
@@ -1540,18 +1567,8 @@ def _encode_records(
             if found is not None:
                 span, reverse = found[offset]
                 record = records[position]
-                window_of = origins[position].window_of
-                if window_of is not None:
-                    # The units of a record with windows are written back as that record with its windows.
-                    if position in absorbed:
-                        continue
-                    units = [
-                        (other, found[index])
-                        for index, other in enumerate(members)
-                        if origins[other].window_of == window_of
-                    ]
-                    absorbed.update(other for other, _found in units[1:])
-                    transformed[position] = _record_of_units(records, units, record_key=str(window_of))
+                if origins[position].window_of is not None:
+                    file_units[position] = found[offset]  # written below, alone or with the record's other units
                 else:
                     transformed[position] = replace(
                         record,
@@ -1561,9 +1578,16 @@ def _encode_records(
                         ),
                     )
             shared[position] = (source_payload, selector)
+    unit_groups, unit_key, absorbed = _written_units(records, identities, rows, named, origins, file_units, crops)
+    for position in file_units:
+        if position not in absorbed:
+            units = unit_groups.get(position, (position,))
+            transformed[position] = _record_of_units(
+                records, [(member, file_units[member]) for member in units], record_key=unit_key[position]
+            )
     _encode_crops(
         dict(sorted(crops.items())),  # In record order, as their resources are written.
-        {position: origin.window_of for position, origin in origins.items()},
+        {first: (members, unit_key[first]) for first, members in unit_groups.items() if first in crops},
         records, resources, shared, transformed, absorbed, per_record=per_record,
     )
     for position, (source, _record) in crops.items():
@@ -1579,13 +1603,7 @@ def _encode_records(
         for position, record in enumerate(records)
         if position not in absorbed
     }
-    renamed = {
-        window_of: str(payloads[position]["recordKey"])
-        for position, origin in origins.items()
-        if (window_of := origin.window_of) is not None
-        and position in payloads
-        and payloads[position]["recordKey"] != window_of
-    }
+    renamed = _written_keys(payloads, identities)
     frames = tuple(
         (len(record.source.record), True)
         if position not in transformed
@@ -1629,7 +1647,7 @@ def _genbank_resource(
 
 def _encode_crops(
     crops: Mapping[int, tuple[SeqRecord, RecordInput]],
-    window_of: Mapping[int, str | None],
+    unit_groups: Mapping[int, tuple[tuple[int, ...], str]],
     records: Sequence[RecordInput],
     resources: RequestResources,
     shared: dict[int, tuple[dict[str, Any], RecordSelector | None]],
@@ -1638,49 +1656,268 @@ def _encode_crops(
     *,
     per_record: bool,
 ) -> None:
-    """Write each crop as the record it was cut from; the units of one record with windows share one record (D-01).
+    """Write each crop as the record it was cut from; ``unit_groups`` (by first position: the units and the key)
+    are the units of one record with windows written as that record (D-01, ``_written_unit_groups``).
 
     Where the Web draft holds each record apart (``per_record``), the crops of one record read one resource of it;
     a Circular grid or batch draft reads each resource as one card of one record, so each crop has its own.
     """
 
-    # The units of one record with windows, by that record's identity: its key and the content of the record they
-    # were cut from, read as an origin with a window reads it, so units of one record planned apart are one record
-    # and two records planned under one key stay two (OV-4836).
-    units: list[tuple[str, list[int]]] = []
-    by_record: dict[str, list[tuple[RecordContent, list[int]]]] = {}
-    for position, (source, _record) in crops.items():
-        key = window_of.get(position)
-        if key is None:
-            units.append(("", [position]))
-            continue
-        content = RecordContent(source)
-        same = next((positions for held, positions in by_record.get(key, ()) if held.same_as(content)), None)
-        if same is None:
-            same = [position]
-            by_record.setdefault(key, []).append((content, same))
-            units.append((key, same))
-        else:
-            same.append(position)
-    # One resource per record cut from, by the identity of that record.
     payloads: dict[int, dict[str, Any]] = {}
-    for record_key, positions in units:
-        source, record = crops[positions[0]]
+    for position, (source, record) in crops.items():
+        if position in absorbed:
+            continue
         payload = payloads.get(id(source)) if per_record else None
         if payload is None:
-            payload = payloads[id(source)] = _genbank_resource(resources, positions[0] + 1, (), (source,))
-        shared[positions[0]] = (payload, None)
-        if len(positions) == 1:
-            transformed[positions[0]] = record
+            payload = payloads[id(source)] = _genbank_resource(resources, position + 1, (), (source,))
+        shared[position] = (payload, None)
+        if position not in unit_groups:
+            transformed[position] = record
             continue
-        windows = [crops[position][1].windows[0] for position in positions]
-        transformed[positions[0]] = _record_of_units(
+        members, record_key = unit_groups[position]
+        windows = [crops[member][1].windows[0] for member in members]
+        transformed[position] = _record_of_units(
             records,
-            [(position, ((window.start, window.end), window.reverse_complement))
-             for position, window in zip(positions, windows, strict=True)],
+            [(member, ((window.start, window.end), window.reverse_complement))
+             for member, window in zip(members, windows, strict=True)],
             record_key=record_key,
         )
-        absorbed.update(positions[1:])
+
+
+# By the key a request names a record by, the keys the Session writes its records with, where they differ: the
+# units of a record with windows written as records of their own (``_encode_records``).
+WrittenKeys = Mapping[str, tuple[str, ...]]
+# No reason: the Web words none for it, and drops a reason it does not know.
+_UNWRITABLE_DIAGNOSTIC = {"code": "INPUT_INVALID", "field": "records"}
+
+
+def _refuse_unwritable(reason: str) -> NoReturn:
+    raise CanonicalRequestEncodingError(
+        f"The Session cannot hold this drawing: its replay would draw another figure. {reason}",
+        diagnostic=_UNWRITABLE_DIAGNOSTIC,
+    )
+
+
+def _written_units(
+    records: Sequence[RecordInput],
+    identities: Sequence[str | None],
+    rows: tuple[tuple[int, ...], ...] | None,
+    named: frozenset[str],
+    origins: Mapping[int, RecordOrigin],
+    file_units: Mapping[int, object],
+    crops: Mapping[int, tuple[SeqRecord, RecordInput]],
+) -> tuple[dict[int, tuple[int, ...]], dict[int, str], set[int]]:
+    """The given-back units of ``_encode_records`` written as one record with windows (``_written_unit_groups``), by
+    the position of the first; the key each record of units is written with, by its first unit's position; and the
+    positions after the first of each record, whose windows are written on the first (D-01).
+
+    ``file_units`` are the units their file writes, ``crops`` the records written as the record they were cut from.
+    A record written as several records names each by its first unit's own key; else by the record's key."""
+
+    sources: dict[int, tuple[str, object]] = {
+        **{position: ("file", (origins[position].source_paths, origins[position].source_record_index))
+           for position in file_units},
+        **{position: ("crop", source) for position, (source, _record) in crops.items()
+           if (origin := origins.get(position)) is not None and origin.window_of is not None},
+    }
+    unit_groups = {
+        members[0]: members for members in _written_unit_groups(records, identities, rows, sources, named)
+    }
+    absorbed = {position for members in unit_groups.values() for position in members[1:]}
+    written = [identities[position] for position in range(len(records)) if position not in absorbed]
+    unit_key = {
+        first: str(identities[first]) if written.count(identities[first]) == 1
+        else records[first].record_key or cli_input_record_key(first)
+        for first in [*file_units, *unit_groups]
+        if first not in absorbed
+    }
+    return unit_groups, unit_key, absorbed
+
+
+def _written_keys(payloads: Mapping[int, Mapping[str, Any]], identities: Sequence[str | None]) -> WrittenKeys:
+    """By the key of the record each written record draws (``identities``, by position), the keys ``payloads``
+    write its records with, where they differ. Records written with one key twice are refused."""
+
+    keys = [str(payload["recordKey"]) for payload in payloads.values()]
+    if len(set(keys)) != len(keys):
+        _refuse_unwritable("Its records would be written with one key twice: "
+                           + ", ".join(sorted({key for key in keys if keys.count(key) > 1})) + ".")
+    by_identity: dict[str, list[str]] = {}
+    for position, payload in payloads.items():
+        if (identity := identities[position]) is not None:
+            by_identity.setdefault(identity, []).append(str(payload["recordKey"]))
+    return {identity: tuple(names) for identity, names in by_identity.items() if names != [identity]}
+
+
+def _unit_fields(record: RecordInput) -> tuple[object, ...]:
+    """What a unit of a record with windows keeps when it is written as one window of that record: all but its
+    key, its orientation and column, which its window holds (``_record_of_units``)."""
+
+    return (
+        replace(record.presentation, reverse_complement=False, grid_column=None),
+        record.display, record.cardinality, record.selector,
+    )
+
+
+def _written_unit_groups(
+    records: Sequence[RecordInput],
+    identities: Sequence[str | None],
+    rows: tuple[tuple[int, ...], ...] | None,
+    sources: Mapping[int, tuple[str, object]],
+    named: frozenset[str],
+) -> list[tuple[int, ...]]:
+    """The given-back units (``sources``: each one's file record or the record it was cut from) written as one record
+    with windows, the positions of each (D-01).
+
+    ``rows`` are the plan's rows, positions in drawing order (``linear_record_rows``; ``None``: the layout places a
+    record's units together). Units of one record (``identities``) in a row are written as that record when it keeps
+    all they draw: they stand at consecutive positions (record and unit indexes, comparisons and element IDs stay),
+    draw one source, differ only in orientation and column, and no edit is bound to their own keys (``named``). Two
+    copies of a source are one source only where the plan draws the units side by side, as one record; elsewhere
+    each is written apart, as their plannings wrote them. Units the plan draws side by side that cannot be written as
+    one record are refused: written apart, the replay would draw them as several records.
+    """
+
+    contents: dict[int, RecordContent] = {}  # one read of each record cut from
+
+    def content(source: SeqRecord) -> RecordContent:
+        return contents.setdefault(id(source), RecordContent(source))
+
+    def same_source(first: int, other: int, side_by_side: bool) -> bool:
+        (kind, source), (other_kind, other_source) = sources[first], sources[other]
+        if kind != other_kind or kind == "file":
+            return kind == other_kind and source == other_source
+        return source is other_source or (
+            side_by_side and content(cast(SeqRecord, source)).same_as(content(cast(SeqRecord, other_source)))
+        )
+
+    groups: list[tuple[int, ...]] = []
+    for row in rows if rows is not None else (tuple(range(len(records))),):
+        by_record: dict[str | None, list[tuple[int, int]]] = {}
+        for order, position in enumerate(row):
+            by_record.setdefault(identities[position], []).append((order, position))
+        for identity, members in by_record.items():
+            if identity is None or len(members) < 2:  # records without a key are no windows of one record
+                continue
+            orders = [order for order, _position in members]
+            positions = sorted(position for _order, position in members)
+            side_by_side = rows is None or orders[-1] - orders[0] == len(members) - 1
+            if (
+                all(position in sources for position in positions)
+                and positions[-1] - positions[0] == len(positions) - 1
+                and all(same_source(positions[0], position, side_by_side) for position in positions[1:])
+                and len({_unit_fields(records[position]) for position in positions}) == 1
+                and not named.intersection(
+                    records[position].record_key or cli_input_record_key(position) for position in positions
+                )
+            ):
+                groups.append(tuple(positions))
+            elif rows is None or any(later - order == 1 for order, later in zip(orders, orders[1:])):
+                _refuse_unwritable(
+                    f"Record {identity!r} is drawn in windows that cannot be written as that record: they draw "
+                    "different records, are given apart, differ in presentation, or edits name their own keys."
+                )
+    return groups
+
+
+def _unit_keyed_records(options: CircularDiagramOptions | LinearDiagramOptions) -> frozenset[str]:
+    """The record keys that feature overrides, placements and feature-identity annotations name: they bind to the
+    key a unit is given with (``ResolvedRecordProvenance.record_identity_key``)."""
+
+    annotations = options.annotations
+    return frozenset((
+        *(override.record_key for override in options.feature_overrides),
+        *(placement.record_key for placement in options.feature_placements),
+        *(
+            annotation.target.record_key
+            for annotation_set in (annotations.sets if annotations is not None else ())
+            for annotation in annotation_set.annotations
+            if isinstance(annotation.target, FeatureIdentitySpan)
+        ),
+    ))
+
+
+def _written_key(record_key: str, renamed: WrittenKeys) -> str:
+    """The one key the record ``record_key`` is written with; refused when it is written as several records."""
+
+    keys = renamed.get(record_key, (record_key,))
+    if len(keys) != 1:
+        _refuse_unwritable(f"A plan or edit names record {record_key!r}, which is written as the records {list(keys)}.")
+    return keys[0]
+
+
+def _renamed_instance(value: str, renamed: WrittenKeys) -> list[str]:
+    """A ``hash`` color row's value that names a feature instance of a renamed record, once per key it is written
+    with, in the spelling given (the instance or its exact pattern); else ``[value]``."""
+
+    for record_key, keys in renamed.items():
+        for spell in _INSTANCE_SPELLINGS:
+            suffix = spell(record_key)
+            if value.endswith(suffix):
+                return [value[: -len(suffix)] + spell(key) for key in keys]
+    return [value]
+
+
+def _names_instance_of(value: str, record_key: str) -> bool:
+    """Whether a ``hash`` color row's value names a feature instance of the record ``record_key``."""
+
+    return any(value.endswith(spell(record_key)) for spell in _INSTANCE_SPELLINGS)
+
+
+def _instance_suffix(record_key: str) -> str:
+    """How a feature instance ends (``feature_instance``)."""
+
+    return FEATURE_INSTANCE_SEPARATOR + record_key
+
+
+def _instance_pattern_suffix(record_key: str) -> str:
+    """How the exact pattern of a feature instance ends (``exact_value_pattern``)."""
+
+    return exact_value_pattern(_instance_suffix(record_key))[1:]
+
+
+_INSTANCE_SPELLINGS = (_instance_suffix, _instance_pattern_suffix)
+
+
+def _with_written_keys(
+    options: CircularDiagramOptions | LinearDiagramOptions, renamed: WrittenKeys
+) -> CircularDiagramOptions | LinearDiagramOptions:
+    """``options`` with every feature instance a color row names by a renamed record named by the keys it is written
+    with (``WrittenKeys``). A color table file that names one, and a feature-identity annotation, are refused."""
+
+    if not renamed:
+        return options
+    if any(key in renamed for key in _unit_keyed_records(options)):
+        _refuse_unwritable("An edit names a record by the key of a record with windows it no longer draws as such.")
+    colors = options.colors
+    if colors is None:
+        return options
+    if colors.color_table_file is not None:
+        text = read_input_bytes(color_table_path(colors.color_table_file)).decode("utf-8", errors="replace")
+        if any(_instance_suffix(key) in text for key in renamed):
+            _refuse_unwritable("Its color table file names features of a record written under other keys.")
+    table = colors.color_table
+    if table is None or "value" not in table.columns or "qualifier_key" not in table.columns:
+        return options
+    given = table.to_dict("records")
+    # A row naming a feature instance by a key a record is written with, which the live figure does not name that
+    # record by, would color it on replay only.
+    written = [key for record_key, keys in renamed.items() for key in keys if key != record_key]
+    if any(
+        str(row["qualifier_key"]) == "hash" and _names_instance_of(str(row["value"]), key)
+        for row in given for key in written
+    ):
+        _refuse_unwritable("Its color table names features by a key the figure does not name their record by.")
+    rows = [
+        {**row, "value": value}
+        for row in given
+        for value in (
+            _renamed_instance(str(row["value"]), renamed) if str(row["qualifier_key"]) == "hash" else [row["value"]]
+        )
+    ]
+    if [row["value"] for row in rows] == list(table["value"]):
+        return options
+    return replace(options, colors=replace(colors, color_table=DataFrame(rows, columns=table.columns)))
 
 
 def _in_memory_crop(record: RecordInput) -> tuple[SeqRecord, RecordInput] | None:
@@ -2050,9 +2287,9 @@ def _decode_region(value: object, *, path: str) -> RegionSpec | None:
     )
 
 
-def _encode_alignment_anchor(anchor: AlignmentAnchorIdentity, renamed: Mapping[str, str]) -> dict[str, Any]:
+def _encode_alignment_anchor(anchor: AlignmentAnchorIdentity, renamed: WrittenKeys) -> dict[str, Any]:
     return {
-        "recordKey": renamed.get(anchor.record_key, anchor.record_key),
+        "recordKey": _written_key(anchor.record_key, renamed),
         "biologicalFeatureId": anchor.biological_feature_id,
         "sourceFeatureIndex": anchor.source_feature_index,
         "stableFeatureSvgId": anchor.stable_feature_svg_id,
@@ -2061,7 +2298,7 @@ def _encode_alignment_anchor(anchor: AlignmentAnchorIdentity, renamed: Mapping[s
 
 def _encode_similarity_alignment_plan(
     plan: SimilarityAlignmentPlan | None,
-    renamed: Mapping[str, str],
+    renamed: WrittenKeys,
 ) -> dict[str, Any] | None:
     """The stored plan, each record named by the key its records are written with (``_encode_records``)."""
 
@@ -2073,7 +2310,7 @@ def _encode_similarity_alignment_plan(
         "reference": _encode_alignment_anchor(plan.reference, renamed),
         "records": [
             {
-                "recordKey": renamed.get(decision.record_key, decision.record_key),
+                "recordKey": _written_key(decision.record_key, renamed),
                 "status": decision.status.value,
                 "rationale": decision.rationale.value,
                 "anchor": (
@@ -2181,9 +2418,9 @@ def encode_record_translations(
     ]
 
 
-def _encode_layout(request: DiagramRequest, renamed: Mapping[str, str]) -> dict[str, Any]:
-    """The stored layout; ``renamed`` gives the key a Linear record translation or plan names a record by, where its
-    records are written with another (``_encode_records``)."""
+def _encode_layout(request: DiagramRequest, renamed: WrittenKeys) -> dict[str, Any]:
+    """The stored layout; a Linear record translation is written for each key its record is written with, and a plan
+    names the one key (``WrittenKeys``)."""
 
     if isinstance(request, CircularBatchRequest):
         return {}
@@ -2198,8 +2435,9 @@ def _encode_layout(request: DiagramRequest, renamed: Mapping[str, str]) -> dict[
                 else None
             ),
             "recordTranslations": encode_record_translations([
-                replace(translation, record_key=renamed.get(translation.record_key, translation.record_key))
+                replace(translation, record_key=key)
                 for translation in request.layout.record_translations
+                for key in renamed.get(translation.record_key, (translation.record_key,))
             ]),
             # encode_canonical_request rejects an unresolved reference first.
             "similarityAlignment": _encode_similarity_alignment_plan(

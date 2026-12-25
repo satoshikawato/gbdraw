@@ -634,6 +634,13 @@ def drawn_record_identity(record_input: RecordInput) -> str | None:
         return held[1]
     source = record_input.source
     window_of = held_window_of(source.record) if isinstance(source, InMemoryRecordSource) else None
+    return drawn_identity_of(record_input, window_of)
+
+
+def drawn_identity_of(record_input: RecordInput, window_of: str | None) -> str | None:
+    """:func:`drawn_record_identity` of ``record_input`` whose held origin names ``window_of`` as the record it draws a
+    window of (``None``: no held origin names one), for a caller that read the held origin once itself."""
+
     return window_of if window_of is not None else record_input.record_key
 
 

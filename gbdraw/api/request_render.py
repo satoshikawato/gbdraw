@@ -2001,6 +2001,23 @@ def _request_unit_rows(request: LinearDiagramRequest) -> tuple[int, ...]:
     )
 
 
+def linear_record_rows(
+    request: LinearDiagramRequest, identities: Sequence[str | None]
+) -> tuple[tuple[int, ...], ...] | None:
+    """The positions of ``request``'s records in each row, in drawing order, as its plan places them: by grid row,
+    else one row per drawn record (``drawn_unit_rows``, by each record's ``identities``, ``drawn_record_identity``),
+    each row by ``grid_placement_order``. ``None`` when the layout names row positions itself, which name records
+    rather than places."""
+
+    if request.layout is not None and request.layout.multi_record_positions:
+        return None
+    rows = drawn_unit_rows([record_input.presentation.grid_row for record_input in request.records], identities)
+    ordered = grid_placement_order(list(enumerate(record_input.presentation for record_input in request.records)))
+    return tuple(
+        tuple(index for index, _presentation in ordered if rows[index] == row) for row in range(max(rows, default=-1) + 1)
+    )
+
+
 def _unit_positions(request: LinearDiagramRequest, layout: LinearMultiRecordOptions) -> LinearMultiRecordOptions:
     """Given row positions name records (``#n`` counts records, a record ID names its record, I-6); each becomes the
     positions of the record's drawn units, in window order, at that row.

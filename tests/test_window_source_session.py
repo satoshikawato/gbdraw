@@ -1146,16 +1146,10 @@ def test_an_edited_window_unit_given_again_takes_a_translation_of_its_own(tmp_pa
     the figure (OV-4634)."""
 
     request = _given_request(_edited_second_unit(tmp_path), tmp_path, layout=_translations(w=60.0, b=120.0))
-    render_request(request)
-    assert [float(x) for x in _slot_translations((tmp_path / "live.svg").read_text())] == [60.0, 120.0]
-
-
-def test_an_edited_window_unit_given_again_with_its_own_translation_replays(tmp_path: Path) -> None:
-    """The Session writes the unedited unit, the one window of ``w`` left, as a record of its own (``a``), and the
-    translation for ``w`` under that key, so the replay draws the live figure (OV-4835)."""
-
-    request = _given_request(_edited_second_unit(tmp_path), tmp_path, layout=_translations(w=60.0, b=120.0))
     live, replay = _replayed(request, tmp_path)
+    assert [float(x) for x in _slot_translations(live)] == [60.0, 120.0]
+    # The Session writes the unedited unit, the one window of ``w`` left, as a record of its own (``a``), with the
+    # translation for ``w`` under that key (OV-4835).
     assert replay == live
 
 
@@ -1224,13 +1218,13 @@ def test_window_units_given_again_unchanged_take_a_plan_and_translations_for_the
     generations: int, tmp_path: Path
 ) -> None:
     """Units given again unchanged are still the windows of ``w``: a Similarity alignment plan and translations for
-    ``w`` cover them, and both windows move as one (OV-4634)."""
+    ``w`` cover them, both windows move by the translation of ``w``, and the Session replays the figure (OV-4634)."""
 
     units = _given_units(tmp_path, generations)
     request = _given_request(units, tmp_path, layout=_translations(w=60.0), similarity_alignment=_plan_for_w(tmp_path))
-    render_request(request)
-    live = (tmp_path / "live.svg").read_text()
-    assert len(set(_slot_translations(live))) == 1 and len(_slot_translations(live)) == 2
+    live, replay = _replayed(request, tmp_path)
+    assert [float(x) for x in _slot_translations(live)] == [60.0, 60.0]
+    assert _without_record_keys(replay) == _without_record_keys(live)
 
 
 def _unit_planned_apart(record: SeqRecord, index: int, tmp_path: Path) -> SeqRecord:
@@ -1255,6 +1249,185 @@ def _without_record_keys(svg: str) -> str:
     which a replay of their record names by the record's key."""
 
     return re.sub(r' data-record-key="[^"]*"', "", svg)
+
+
+def _units_request(units: list[SeqRecord], tmp_path: Path, *rows: tuple[int, int | None], **fields: object) -> LinearDiagramRequest:
+    """Units ``a`` and ``b`` (and a record ``r`` when ``units`` holds three), each at its (grid row, column)."""
+
+    keys = "abr"[: len(units)]
+    return LinearDiagramRequest(
+        records=tuple(
+            RecordInput(InMemoryRecordSource(unit), record_key=key,
+                        presentation=RecordPresentation(grid_row=row[0], grid_column=row[1]) if rows else RecordPresentation())
+            for unit, key, row in zip(units, keys, rows or [(None, None)] * len(units), strict=True)
+        ),
+        output=_output(tmp_path),
+        **{"options": LinearDiagramOptions(config_overrides=_TRACKS), "layout": LinearMultiRecordOptions(), **fields},  # type: ignore[arg-type]
+    )
+
+
+def _apart(tmp_path: Path) -> list[SeqRecord]:
+    return [_unit_planned_apart(_anchored_record(), index, tmp_path) for index in (0, 1)]
+
+
+def _between(units: list[SeqRecord]) -> list[SeqRecord]:
+    """``units`` and a record of their own, in the order ``a``, ``b``, ``r``."""
+
+    return [*units, _record("other", "linear", seed=9)]
+
+
+def _with_comparison(units: list[SeqRecord], tmp_path: Path) -> LinearDiagramRequest:
+    import pandas as pd
+
+    from gbdraw.linear_comparison import LinearComparison
+
+    table = pd.DataFrame(
+        [["src", "src", 95.0, 900, 0, 0, 1001, 1900, 2001, 2900, 1e-50, 900.0]],
+        columns=["query", "subject", "identity", "alignment_length", "mismatches", "gap_opens", "qstart", "qend",
+                 "sstart", "send", "evalue", "bitscore"],
+    )
+    return _units_request(units, tmp_path, (1, None), (2, None), options=LinearDiagramOptions(
+        config_overrides=_TRACKS, linear_comparisons=(LinearComparison(0, 1, table),)
+    ))
+
+
+def _with_override_on_b(units: list[SeqRecord], tmp_path: Path, *rows: tuple[int, int | None]) -> LinearDiagramRequest:
+    from gbdraw.features.overrides import FeatureOverride
+
+    feature = _anchor_on_x1("b", _units_request(units, tmp_path)).biological_feature_id
+    override = FeatureOverride(record_key="b", biological_feature_id=feature, label_visibility="on", label_text="EDITED")
+    return _units_request(
+        units, tmp_path, *rows, options=LinearDiagramOptions(config_overrides=_TRACKS, feature_overrides=(override,))
+    )
+
+
+def _file_units(tmp_path: Path) -> list[SeqRecord]:
+    path = tmp_path / "one.gb"
+    SeqIO.write([_anchored_record()], path, "genbank")
+    resolved = resolve_request(_two_windows(GenBankInputSource(str(path)), tmp_path, "src:40001-52000"))
+    return [copy.deepcopy(record.source.record) for record in resolved.records]  # type: ignore[union-attr]
+
+
+def _zoom(tmp_path: Path, rows: bool) -> LinearDiagramRequest:
+    """The whole record ``w`` beside its first window given back alone, ``a``, with a translation for ``w``."""
+
+    return LinearDiagramRequest(
+        records=(
+            RecordInput(InMemoryRecordSource(_anchored_record()), record_key="w",
+                        presentation=RecordPresentation(grid_row=1 if rows else None)),
+            RecordInput(InMemoryRecordSource(_given_units(tmp_path)[0]), record_key="a",
+                        presentation=RecordPresentation(grid_row=2 if rows else None)),
+        ),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(tmp_path), layout=_translations(w=30.0),
+    )
+
+
+def _edited_between(tmp_path: Path) -> list[SeqRecord]:
+    """Window 1 of ``w`` planned, then window 2 of ``w`` planned after an edit of ``w``."""
+
+    record = _anchored_record()
+    first = _unit_planned_apart(record, 0, tmp_path)
+    record.features.append(SeqFeature(FeatureLocation(100, 400, 1), type="CDS", qualifiers={"product": ["EDIT"]}))
+    return [first, _unit_planned_apart(record, 1, tmp_path)]
+
+
+def _two_records_under_one_key(tmp_path: Path) -> list[SeqRecord]:
+    return [
+        _unit_planned_apart(_record("src", "linear"), 0, tmp_path),
+        _unit_planned_apart(_record("src", "linear", seed=7), 1, tmp_path),
+    ]
+
+
+def _colored_lone_unit(tmp_path: Path, record_key: str = "w") -> LinearDiagramRequest:
+    """One window of ``w`` given back alone, ``a``, with a translation for ``w`` and color rows for the feature
+    instance of X1 named by ``record_key``: live, a feature instance names the record by the record's key (``w``),
+    so a row naming it by ``a`` colors nothing, and the Session, which writes the unit as ``a``, cannot say so."""
+
+    import pandas as pd
+
+    from gbdraw.api.options import ColorOptions
+    from gbdraw.features.ids import exact_value_pattern, feature_instance
+
+    unit = _given_units(tmp_path)[0]
+    instance = feature_instance(_anchor_on_x1("w", _units_request([unit], tmp_path)).biological_feature_id, record_key)
+    table = pd.DataFrame(
+        [("CDS", "hash", instance, "#ff00ff", "mine"), ("CDS", "hash", exact_value_pattern(instance), "#00ff00", "exact")],
+        columns=["feature_type", "qualifier_key", "value", "color", "caption"],
+    )
+    return LinearDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(unit), record_key="a"),),
+        options=LinearDiagramOptions(config_overrides=_TRACKS, colors=ColorOptions(color_table=table)),
+        output=_output(tmp_path), layout=_translations(w=30.0),
+    )
+
+
+# Each case: the request, and what its Session does: "replay" draws the live figure, "refuse" is refused at save.
+# Units of separate plannings (OV-4836) and of one planning (OV-4837) in rows of their own, with what names them by
+# their own key; units side by side that cannot be written as one record; a whole record beside its window; two
+# records under one key (OV-4838: today's live figure joins them); a lone window colored by the record's key, and by
+# the key it is written with, which the live figure does not name it by.
+_WRITTEN_UNITS = {
+    "apart-rows": (lambda d: _units_request(_apart(d), d, (1, None), (2, None)), "replay"),
+    "apart-rows-labels": (lambda d: LinearDiagramRequest(
+        records=tuple(RecordInput(InMemoryRecordSource(unit), record_key=key,
+                                  presentation=RecordPresentation(grid_row=row, label=label))
+                      for unit, key, row, label in zip(_apart(d), "ab", (1, 2), ("Alpha", "Beta"), strict=True)),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(d), layout=LinearMultiRecordOptions(),
+    ), "replay"),
+    "apart-rows-columns": (lambda d: _units_request(_apart(d), d, (1, 1), (2, 1)), "replay"),
+    "apart-rows-comparison": (lambda d: _with_comparison(_apart(d), d), "replay"),
+    "apart-rows-override": (lambda d: _with_override_on_b(_apart(d), d, (1, None), (2, None)), "replay"),
+    "apart-row-between": (lambda d: _units_request(_between(_apart(d)), d, (1, 1), (1, 3), (1, 2)), "replay"),
+    "one-rows": (lambda d: _units_request(_given_units(d), d, (1, 1), (2, 1)), "replay"),
+    "one-rows-comparison": (lambda d: _with_comparison(_given_units(d), d), "replay"),
+    "file-rows": (lambda d: _units_request(_file_units(d), d, (1, None), (2, None)), "replay"),
+    "one-row-between": (lambda d: _units_request(_between(_given_units(d)), d, (1, 1), (1, 3), (1, 2)), "replay"),
+    "one-row-labels": (lambda d: LinearDiagramRequest(
+        records=tuple(RecordInput(InMemoryRecordSource(unit), record_key=key, presentation=RecordPresentation(label=label))
+                      for unit, key, label in zip(_given_units(d), "ab", ("Alpha", "Beta"), strict=True)),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(d), layout=LinearMultiRecordOptions(),
+    ), "refuse"),
+    "one-row-override": (lambda d: _with_override_on_b(_given_units(d), d), "refuse"),
+    "one-record-between": (lambda d: LinearDiagramRequest(
+        records=tuple(RecordInput(InMemoryRecordSource(unit), record_key=key)
+                      for unit, key in zip(_between(_given_units(d))[::2] + _given_units(d)[1:], "arb", strict=True)),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(d), layout=LinearMultiRecordOptions(),
+    ), "refuse"),
+    "zoom": (lambda d: _zoom(d, rows=False), "refuse"),
+    "zoom-rows": (lambda d: _zoom(d, rows=True), "replay"),
+    "two-records-one-key": (lambda d: _units_request(_two_records_under_one_key(d), d), "refuse"),
+    "two-records-one-key-translated": (
+        lambda d: _units_request(_two_records_under_one_key(d), d, layout=_translations(w=30.0)), "refuse"
+    ),
+    "edited-between-translated": (lambda d: _units_request(_edited_between(d), d, layout=_translations(w=30.0)), "refuse"),
+    "lone-unit-colored": (_colored_lone_unit, "replay"),
+    "lone-unit-colored-by-its-own-key": (lambda d: _colored_lone_unit(d, "a"), "refuse"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_WRITTEN_UNITS))
+def test_a_session_of_given_back_window_units_replays_the_live_figure_or_is_refused(case: str, tmp_path: Path) -> None:
+    """The writer writes units of a record with windows as that record only where the plan draws them as one record
+    and nothing they carry is lost; else each as a record of its own; a drawing neither form replays is refused at
+    save with a code, never written as a file that cannot be opened or draws another figure. No live figure
+    changes."""
+
+    from gbdraw.exceptions import stated_diagnostic
+    from gbdraw.session import SessionConversionError
+
+    make, expected = _WRITTEN_UNITS[case]
+    request = make(tmp_path)
+    if expected == "replay":
+        live, replay = _replayed(request, tmp_path)
+        assert _without_record_keys(replay) == _without_record_keys(live)
+        return
+    render_request(request)
+    if case.startswith("two-records"):
+        # Today's live figure draws the two records as windows of one (OV-4838); the Session cannot say so.
+        assert (tmp_path / "live.svg").read_text().count('data-gbdraw-row-mark="gap"') == 1
+    with pytest.raises(SessionConversionError, match="cannot hold this drawing") as caught:
+        save_session_document(tmp_path / "saved.gbdraw", request)
+    assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "records"}
 
 
 @pytest.mark.parametrize("mode", ["none", "translations", "plan", "aligned"])
@@ -1295,18 +1468,6 @@ def test_two_windows_of_one_record_planned_apart_are_saved_as_that_record(mode: 
         moves = _slot_translations(live)[-2:]  # the two units of ``w``, drawn last
         assert len(set(moves)) == 1 and len(moves) == 2
     assert _without_record_keys(replay) == _without_record_keys(live)
-
-
-def test_windows_of_two_records_planned_under_one_key_are_saved_as_two_records(tmp_path: Path) -> None:
-    """Two different records each planned as ``w``, one window of each given back together: they share the key but
-    not the record they were cut from, so the Session writes each as a record of its own (OV-4836)."""
-
-    units = [
-        _unit_planned_apart(_record("src", "linear"), 0, tmp_path),
-        _unit_planned_apart(_record("src", "linear", seed=7), 1, tmp_path),
-    ]
-    save_session_document(tmp_path / "saved.gbdraw", _given_request(units, tmp_path, layout=LinearMultiRecordOptions()))
-    assert _saved_windows(tmp_path) == [("a", 1), ("b", 1)]
 
 
 def test_a_file_qualified_region_selects_an_in_memory_record_read_from_that_file(tmp_path: Path) -> None:
