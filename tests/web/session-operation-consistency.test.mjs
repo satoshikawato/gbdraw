@@ -304,7 +304,7 @@ test('late rule helper replies cannot publish cache entries while Session is pen
     committedRequest: () => request,
     state: withDrawings({ extractedFeatures: { value: [feature] }, manualSpecificRules: [rule], sessionOperationAvailability,
       biologicalFeatures: { value: [] }, svgResultIdentity: { value: null }, mode: { value: 'circular' }, results: { value: [] },
-      selectedResultIndex: { value: 0 } }),
+      selectedResultIndex: { value: 0 }, featureOverrides: {}, legendEntries: { value: [] }, legendColorOverrides: {}, legendStrokeOverrides: {}, featureColorOverrides: {} }),
     evaluate: () => reply.promise
   });
   const pending = owner.prepare([rule]);

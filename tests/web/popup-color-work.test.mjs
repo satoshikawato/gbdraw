@@ -55,9 +55,9 @@ const setup = ({
   const featureStyleScopeDialog = dialog();
   const manualSpecificRules = [...savedRules];
   const state = withDrawings({
-    extractedFeatures: ref(features), biologicalFeatures: ref(features), manualSpecificRules,
+    errorLog: ref(null), extractedFeatures: ref(features), biologicalFeatures: ref(features), manualSpecificRules,
     svgResultIdentity: ref('one'), legendEntries: ref([{ caption: 'CDS', color: '#cccccc' }]), deletedLegendEntries: ref([]),
-    featureColorOverrides: {}, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {},
+    featureColorOverrides: {}, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {}, featureOverrides: {},
     addedLegendCaptions: ref(new Set()), results: ref([]), selectedResultIndex: ref(0), svgContainer: ref({ querySelector: () => null }),
     displayedResultMetadata: () => null, mode: ref('circular'), svgContent: ref(null),
     clickedFeature: ref({ feat: features[0], svg_id: features[0].svg_id, legendName: '' }), featureStyleScopeDialog,

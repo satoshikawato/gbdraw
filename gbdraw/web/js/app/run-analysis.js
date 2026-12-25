@@ -280,9 +280,9 @@ import {
  */
 /** @import { LosatJobSpec } from '../services/linear-comparisons.js' */
 /** @import { ProteinBlastpMode } from '../services/current-option-values.js' */
-/** @import { FeatureCatalogRow } from '../services/feature-catalog.js' */
 /** @import { LegacyProteinCandidateEnvelope, LosatDerivedCacheEntry, RawLosatCacheEntry, RawLosatCacheMatch } from '../services/losat-cache.js' */
 /** @import { RecordKeyedFeature } from '../services/feature-identity.js' */
+/** @import { ExtractedFeature } from '../services/feature-metadata-extraction.js' */
 /** @import { RecipeGeneratedFile, RecipeHelperFile, RecordPlacePlanner } from './run-info.js' */
 /** @import { WorkerInputFile } from '../services/diagram-worker-protocol.js' */
 /** @import { DepthSlotRow } from '../services/depth-track-state.js' */
@@ -2070,8 +2070,8 @@ const NO_REPRODUCIBILITY_FILES_NOTICE = Object.freeze({ text: () => t('The lates
  * @param {boolean} pairwise Whether the drawing searches LOSATP Pairwise.
  */
 const generatePairwiseSearchOf = (losat, pairwise) => ({
-  maxHits: pairwise ? requireCurrentProteinBlastpMaxHits(losat.blastp?.maxHits) : 5,
-  search: losatSearchOf({ pairwise, matchExtent: losat.blastp?.matchExtent, outfmt: losat.outfmt })
+  maxHits: pairwise ? requireCurrentProteinBlastpMaxHits(losat.blastp.maxHits) : 5,
+  search: losatSearchOf({ pairwise, matchExtent: losat.blastp.matchExtent, outfmt: losat.outfmt })
 });
 
 /** @param {RunAnalysisOptions} options */
@@ -2421,8 +2421,8 @@ export const createRunAnalysis = ({
     }
   });
   const recordDiscoverySuppressed = () => Boolean(
-    semanticFileWatchersSuppressed?.value ||
-    sessionImportRollbackInProgress?.value
+    semanticFileWatchersSuppressed.value ||
+    sessionImportRollbackInProgress.value
   );
 
   /**
@@ -2556,7 +2556,7 @@ export const createRunAnalysis = ({
     errorLog.value = error;
     sourceInputFailure = operation === 'generate' && SOURCE_INPUT_FAILURES.has(error?.code)
       ? { error: errorLog.value, mode: mode.value } : null;
-    if (generationFailureRecovery) generationFailureRecovery.value = recovery;
+    generationFailureRecovery.value = recovery;
     failedGeneratePreservedResult.value = ['preserved', 'restored'].includes(recovery);
     return { status: 'error', error, recovery };
   };
@@ -2659,8 +2659,7 @@ export const createRunAnalysis = ({
   const getResolvedLinearEdge = (drawing, edgeKey) => {
     const normalizedKey = String(edgeKey || '').trim();
     if (!normalizedKey) return null;
-    const edges = drawing.linearComparisonResolution?.value?.edges;
-    return (Array.isArray(edges) ? edges : []).find((edge) => edge.edgeKey === normalizedKey) || null;
+    return drawing.linearComparisonResolution.value.edges.find((edge) => edge.edgeKey === normalizedKey) || null;
   };
 
   /** @param {string | number} edgeKey An edge key, or the index, among the shown drawing's rows (OV-3210). */
@@ -2741,8 +2740,8 @@ export const createRunAnalysis = ({
   const hydrateLosatDownloadText = async (cacheKey, cached, identityManifest = cloneJsonData(proteinIdentityManifest.value)) => {
     if (classifyRawLosatCacheEntry(cached) !== 'protein-current') {
       return {
-        text: String(cached?.text || ''),
-        utf8Bytes: new TextEncoder().encode(String(cached?.text || '')).byteLength
+        text: cached.text,
+        utf8Bytes: new TextEncoder().encode(cached.text).byteLength
       };
     }
     const response = await runDiagramHelperOperation(
@@ -2774,7 +2773,7 @@ export const createRunAnalysis = ({
     if (drawing.mode !== 'linear') return;
     const entry = getLosatCacheInfoEntry(edgeKey);
     const cacheMap = losatCache.value;
-    if (!entry || !cacheMap) return;
+    if (!entry) return;
     const cached = cacheMap.get(entry.key);
     if (!isCurrentRawLosatCacheEntry(cached)) return;
     // A pair with no typed or saved name (its own, or for a window pair its card pair's) is named by its cards'
@@ -2790,7 +2789,7 @@ export const createRunAnalysis = ({
       customName,
       entry.filename || defaultName || `losat_pair_${fallbackOrdinal + 1}.tsv`
     );
-    if (!state.sessionOperationAvailability?.()) {
+    if (!state.sessionOperationAvailability()) {
       editLosatRows(drawing.id, (rows) => rows.map((candidate) => (candidate === entry ? { ...candidate, filename } : candidate)));
     }
     const hydrated = await hydrateLosatDownloadText(entry.key, cached);
@@ -2821,10 +2820,7 @@ export const createRunAnalysis = ({
     if (linear) {
       rows = drawing.drawnLinearSeqs.value.map((seq) => depthFileSlotsFromValue(seq.depth));
     } else {
-      const discoveredCount = (
-        circularDiscoveryMatchesCurrentInput(drawing) &&
-        Array.isArray(drawing.circularRecordList.value)
-      )
+      const discoveredCount = circularDiscoveryMatchesCurrentInput(drawing)
         ? drawing.circularRecordList.value.length
         : 0;
       const recordCount = discoveredCount > 0
@@ -2936,7 +2932,7 @@ export const createRunAnalysis = ({
       recordDiscoverySuppressed() ||
       !readTargetsInput()
     ) return;
-    const busy = state.sessionOperationAvailability?.();
+    const busy = state.sessionOperationAvailability();
     if (busy) {
       drawing.circularRecordDiscovery.status = 'deferred';
       drawing.circularRecordDiscovery.sources = [];
@@ -3026,7 +3022,7 @@ export const createRunAnalysis = ({
    * @param {DrawingState} drawing
    */
   const refreshCircularRecordOrder = (options, drawing) => {
-    const sessionBusy = state.sessionOperationAvailability?.();
+    const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
     const entry = shareCircularRecordRead(options || {}, drawing);
     entry.refresh ??= entry.read.then((result) => {
@@ -3050,7 +3046,7 @@ export const createRunAnalysis = ({
   const readDrawingRecordIdentities = async (drawing) => {
     if (typeof readRecordIdentitySources !== 'function') return null;
     if (drawing.mode === 'circular' && circularDiscoveryForInput(drawing).status === 'deferred'
-      && !state.sessionOperationAvailability?.()) {
+      && !state.sessionOperationAvailability()) {
       await shareCircularRecordRead({}, drawing).read;
     }
     return readRecordIdentitySources(drawing);
@@ -3193,7 +3189,7 @@ export const createRunAnalysis = ({
                 recordsOff: drawing.recordsOff,
                 layout: drawing.linearRecordLayoutEnabled.value ? drawing.linearRecordRows : [],
                 losatProgram: drawing.losatProgram.value,
-                blastpMode: normalizeBlastpMode(drawing.losat.blastp?.mode)
+                blastpMode: normalizeBlastpMode(drawing.losat.blastp.mode)
               })
             : comparisonPlanSnapshot || resolveLinearComparisonPlan({
                 plan: drawing.linearComparisonPlan,
@@ -3201,7 +3197,7 @@ export const createRunAnalysis = ({
                 recordsOff: drawing.recordsOff,
                 layout: drawing.linearRecordLayoutEnabled.value ? drawing.linearRecordRows : [],
                 losatProgram: drawing.losatProgram.value,
-                blastpMode: normalizeBlastpMode(drawing.losat.blastp?.mode)
+                blastpMode: normalizeBlastpMode(drawing.losat.blastp.mode)
               })
         )
       : null;
@@ -3235,10 +3231,11 @@ export const createRunAnalysis = ({
       ?? orthogroups.value;
     let workingExtractedFeatures = committedArtifactHandle?.ownerSet?.extractedFeatures
       ?? extractedFeatures.value;
+    /** @type {ExtractedFeature[]} */
     let workingBiologicalFeatures = committedArtifactHandle?.ownerSet?.biologicalFeatures
-      ?? biologicalFeatures?.value;
+      ?? biologicalFeatures.value;
     const hasSourceBoundEditorIntent = Object.keys(drawing.featureOverrides).length > 0
-      || Object.keys(drawing.featurePlacementOverrides || {}).length > 0
+      || Object.keys(drawing.featurePlacementOverrides).length > 0
       || Object.keys(drawing.featureStrokeOverrides).length > 0
       || Object.keys(drawing.legendColorOverrides).length > 0 || Object.keys(drawing.legendStrokeOverrides).length > 0
       || drawing.legendEntries.value.some((/** @type {LegendRow} */ entry) => entry.originalCaption && /** @type {string} */ (entry.originalCaption) !== entry.caption)
@@ -3246,15 +3243,15 @@ export const createRunAnalysis = ({
     // The committed records whose source this Generate replaces or drops. The
     // metadata of a Session without a feature catalog has no record keys.
     const replacedFeatures = hasSourceBoundEditorIntent
-      ? [...new Map((workingBiologicalFeatures || []).filter((/** @type {FeatureCatalogRow} */ feature) => feature.record_key)
-        .map((/** @type {FeatureCatalogRow} */ feature) => [feature.record_key, feature])).values()]
-        .filter((/** @type {FeatureCatalogRow} */ feature) => !isCurrentFeature(feature))
+      ? [...new Map(workingBiologicalFeatures.filter((feature) => feature.record_key)
+        .map((feature) => [feature.record_key, feature])).values()]
+        .filter((feature) => !isCurrentFeature(feature))
       : [];
     const sourceReplaced = replacedFeatures.length > 0;
     // Their record keys in this mode: the prune decides their rows, and no row moves out of them or into them.
     const replacedRecordKeys = new Set(replacedFeatures
-      .filter((/** @type {FeatureCatalogRow} */ feature) => feature.scope === mode.value)
-      .map((/** @type {FeatureCatalogRow} */ feature) => String(feature.record_key)));
+      .filter((feature) => feature.scope === mode.value)
+      .map((feature) => String(feature.record_key)));
     // The committed Session, whose records this run's records continue (`committedReadOf`).
     const previousCommitted = typeof getCommittedCanonicalSession === 'function' ? getCommittedCanonicalSession() : null;
     const previousCommittedRequest = previousCommitted?.renderRequest;
@@ -3447,7 +3444,7 @@ export const createRunAnalysis = ({
       // drawing as the request starts (`bound`) and with the rows moved to their new keys (`movedPaint`, OV-1949), which
       // its Results are drawn from and bind with (OV-1983, OV-3950).
       const requestPaint = requestPaintOf(requestDrawing, Object.freeze({
-        name: String(drawing.selectedPalette?.value || appliedPaletteName.value || 'default'), colors: { ...drawing.currentColors.value }
+        name: String(drawing.selectedPalette.value || appliedPaletteName.value || 'default'), colors: { ...drawing.currentColors.value }
       }));
       // OV-1949 (DESIGN 2-3, A1, A4): the records this run draws are matched by identity with the
       // committed request's records, and the rows of each record whose key changes move to its new key.
@@ -3471,12 +3468,12 @@ export const createRunAnalysis = ({
           next: drawnRecordIdentities(nextRecordPlan, identitySources), unbound: replacedRecordKeys,
           featureEdited: editsNameFeatures({
             featureOverrides: drawing.featureOverrides,
-            featurePlacementOverrides: drawing.featurePlacementOverrides || {},
+            featurePlacementOverrides: drawing.featurePlacementOverrides,
             featureStrokeOverrides: drawing.featureStrokeOverrides,
             featureColorOverrides: drawing.featureColorOverrides,
             annotationSets: drawing.annotationSets,
             rules: candidateRules,
-            labelTextBulkOverrides: drawing.labelTextBulkOverrides || {}
+            labelTextBulkOverrides: drawing.labelTextBulkOverrides
           })
         });
         throwIfGenerationCanceled();
@@ -3489,7 +3486,7 @@ export const createRunAnalysis = ({
           ...requestDrawing,
           ...movedRecordEdits({
             featureOverrides: drawing.featureOverrides,
-            featurePlacementOverrides: drawing.featurePlacementOverrides || {},
+            featurePlacementOverrides: drawing.featurePlacementOverrides,
             featureStrokeOverrides: drawing.featureStrokeOverrides,
             featureColorOverrides: drawing.featureColorOverrides,
             annotationSets: drawing.annotationSets
@@ -3599,7 +3596,7 @@ export const createRunAnalysis = ({
         requestDrawing.featureOverrides, recordKeys.map((recordKey) => ({ recordKey }))
       ).filter((row) => row.featureVisibility !== null)
         .map((row) => ({ ...row, labelVisibility: null, labelText: null }));
-      const featureVisibilityTsv = serializeFeatureVisibilityRules(drawing.featureVisibilityRules?.value || []);
+      const featureVisibilityTsv = serializeFeatureVisibilityRules(drawing.featureVisibilityRules.value);
       // The rules table the protein helper reads, and part of its cache key; '' when there are no rules.
       const featureVisibilityCacheKey = featureVisibilityTsv.trim() ? featureVisibilityTsv : '';
       // A blank number field (unset) is Auto; a set one must be greater than 0.
@@ -3717,10 +3714,7 @@ export const createRunAnalysis = ({
           );
         }
 
-        const discoveredCircularRecordCount = (
-          circularDiscoveryMatchesCurrentInput(drawing) &&
-          Array.isArray(drawing.circularRecordList.value)
-        )
+        const discoveredCircularRecordCount = circularDiscoveryMatchesCurrentInput(drawing)
           ? drawing.circularRecordList.value.length
           : 0;
         const circularDepthRecordCount = discoveredCircularRecordCount > 0
@@ -3804,13 +3798,13 @@ export const createRunAnalysis = ({
             /** A ring's search arguments, with the tables checked above and its genome pair's search space. @param {number} index */
             const buildExtraArgs = (index) => nucleotideLosatArgs({
               program: circularLosatProgram,
-              task: String(drawing.losat.blastn?.task || 'megablast').trim() || 'megablast',
+              task: String(drawing.losat.blastn.task || 'megablast').trim() || 'megablast',
               gencodes: () => [ringGencodes[index], dbGencode],
               searchSpace: ringScales.scales[index]
             });
             const subjectSequenceKey = `circular-subject:${subjectHash}`;
             const sequenceEntriesByKey = new Map([[subjectSequenceKey, subjectFasta]]);
-            const cacheMap = new Map(losatCache.value || []);
+            const cacheMap = new Map(losatCache.value);
             /** @type {LosatCacheInfoEntry[]} */
             const cacheInfo = [];
             const losatPairs = [];
@@ -3873,7 +3867,7 @@ export const createRunAnalysis = ({
                 console.warn('LOSAT runtime warmup failed; execution will report the error.', formatError(error));
                 return null;
               });
-              if (runtime?.threaded && losatThreadingStatus) {
+              if (runtime?.threaded) {
                 losatThreadingStatus.value = runtime.threaded;
               }
               setProcessingStatus(tn(losatJobs.length, 'Running {program} comparisons for the circular diagram: {completed}/{total} job complete', 'Running {program} comparisons for the circular diagram: {completed}/{total} jobs complete', { program: circularLosatSuffix.toUpperCase(), completed: 0, total: losatJobs.length }));
@@ -3894,7 +3888,7 @@ export const createRunAnalysis = ({
               });
               losatResults.forEach((result) => {
                 const job = losatJobs.find((item) => item.cacheKey === result.cacheKey);
-                cacheMap.set(result.cacheKey, {
+                cacheMap.set(String(result.cacheKey), {
                   schema: NUCLEOTIDE_LOSAT_CACHE_SCHEMA,
                   kind: 'raw-losat',
                   identityKind: 'nucleotide',
@@ -4012,8 +4006,8 @@ export const createRunAnalysis = ({
         requestUnitSides = linearUnitSides(unitSearch, drawing.linearSeqs);
         const useProteinBlastp = hasLosatIntent && searchDrawing.losatProgram.value === 'blastp';
         const blastpMode = useProteinBlastp
-          ? requireCurrentProteinBlastpMode(searchDrawing.losat.blastp?.mode)
-          : String(searchDrawing.losat.blastp?.mode ?? '');
+          ? requireCurrentProteinBlastpMode(searchDrawing.losat.blastp.mode)
+          : String(searchDrawing.losat.blastp.mode ?? '');
         const usePairwiseBlastp = useProteinBlastp && blastpMode === 'pairwise';
         const useOrthogroupBlastp = useProteinBlastp && blastpMode === 'orthogroup';
         const useCollinearBlastp = useProteinBlastp && blastpMode === 'collinear';
@@ -4032,55 +4026,55 @@ export const createRunAnalysis = ({
           searchDrawing.losat, usePairwiseBlastp
         );
         const blastpCandidateLimit = useProteinBlastp
-          ? resolveProteinBlastpCandidateLimit(searchDrawing.losat.blastp?.candidateLimit)
+          ? resolveProteinBlastpCandidateLimit(searchDrawing.losat.blastp.candidateLimit)
           : null;
         const orthogroupMembershipMode = useOrthogroupBlastp || useCollinearBlastp
           ? requireCurrentOrthogroupMembershipMode(
-              searchDrawing.losat.blastp?.orthogroupMembershipMode
+              searchDrawing.losat.blastp.orthogroupMembershipMode
             )
           : ORTHOGROUP_INFERENCE_VERSION;
         const orthogroupMemberMaxHits = useOrthogroupBlastp || useCollinearBlastp
           ? requireCurrentOrthogroupMemberMaxHits(
-              searchDrawing.losat.blastp?.orthogroupMemberMaxHits
+              searchDrawing.losat.blastp.orthogroupMemberMaxHits
             )
           : null;
         const collinearMinAnchors = useCollinearBlastp
-          ? requireCurrentCollinearMinAnchors(searchDrawing.losat.blastp?.collinearMinAnchors)
+          ? requireCurrentCollinearMinAnchors(searchDrawing.losat.blastp.collinearMinAnchors)
           : 1;
         const collinearMaxUnitGap = useCollinearBlastp
-          ? requireCurrentCollinearMaxUnitGap(searchDrawing.losat.blastp?.collinearMaxUnitGap)
+          ? requireCurrentCollinearMaxUnitGap(searchDrawing.losat.blastp.collinearMaxUnitGap)
           : 0;
         const collinearMaxDiagonalDrift = useCollinearBlastp
           ? requireCurrentCollinearMaxDiagonalDrift(
-              searchDrawing.losat.blastp?.collinearMaxDiagonalDrift
+              searchDrawing.losat.blastp.collinearMaxDiagonalDrift
             )
           : 0;
         const collinearMaxConflictsInMergeGap = useCollinearBlastp
           ? requireCurrentCollinearMaxConflicts(
-              searchDrawing.losat.blastp?.collinearMaxConflictsInMergeGap
+              searchDrawing.losat.blastp.collinearMaxConflictsInMergeGap
             )
           : 1;
         const collinearMaxParalogLinksPerOrthogroup = paralogLinksFor(
           useProteinBlastp ? blastpMode : '',
-          searchDrawing.losat.blastp?.collinearMaxParalogLinksPerOrthogroup
+          searchDrawing.losat.blastp.collinearMaxParalogLinksPerOrthogroup
         );
         const collinearColorMode = useCollinearBlastp
-          ? requireCurrentCollinearColorMode(searchDrawing.losat.blastp?.collinearColorMode)
+          ? requireCurrentCollinearColorMode(searchDrawing.losat.blastp.collinearColorMode)
           : 'orientation';
         const collinearUnitMode = useCollinearBlastp
-          ? requireCurrentCollinearUnitMode(searchDrawing.losat.blastp?.collinearUnitMode)
+          ? requireCurrentCollinearUnitMode(searchDrawing.losat.blastp.collinearUnitMode)
           : 'auto';
         const collinearAnchorMode = useCollinearBlastp
-          ? requireCurrentCollinearAnchorMode(searchDrawing.losat.blastp?.collinearAnchorMode)
+          ? requireCurrentCollinearAnchorMode(searchDrawing.losat.blastp.collinearAnchorMode)
           : DEFAULT_COLLINEAR_ANCHOR_MODE;
         const collinearMergeOrientation = useCollinearBlastp
           ? requireCurrentCollinearMergeOrientation(
-              searchDrawing.losat.blastp?.collinearMergeOrientation
+              searchDrawing.losat.blastp.collinearMergeOrientation
             )
           : DEFAULT_MERGE_ORIENTATION;
-        const collinearInferOrthogroups = requireCurrentCollinearInferOrthogroups(searchDrawing.losat.blastp?.collinearInferOrthogroups);
+        const collinearInferOrthogroups = requireCurrentCollinearInferOrthogroups(searchDrawing.losat.blastp.collinearInferOrthogroups);
         const collinearSearchScope = useCollinearBlastp
-          ? requireCurrentCollinearSearchScope(searchDrawing.losat.blastp?.collinearSearchScope)
+          ? requireCurrentCollinearSearchScope(searchDrawing.losat.blastp.collinearSearchScope)
           : 'adjacent';
 
         const committedSession = typeof getCommittedCanonicalSession === 'function' ? getCommittedCanonicalSession() : null;
@@ -4221,9 +4215,9 @@ export const createRunAnalysis = ({
         }
         /** @type {LosatCacheInfoEntry[]} */
         let cacheInfo = [];
-        const cacheMap = new Map(losatCache.value || []);
+        const cacheMap = new Map(losatCache.value);
         const derivedCacheMap = useProteinBlastp
-          ? new Map(losatDerivedCache.value || [])
+          ? new Map(losatDerivedCache.value)
           : null;
         // Every search this Generate searches or reuses, and the payload it converts or reuses: its Result names them.
         const losatPairs = [];
@@ -4269,7 +4263,7 @@ export const createRunAnalysis = ({
         const losatRequestedTotalThreadBudget = useLosat ? requestedLosatTotalThreadBudget(state.losatExecution) : undefined;
         const losatRuntimeWarmup = useLosat
           ? prepareLosatRuntime({ includeThreaded: losatExecutionMode !== 'serial' }).then((runtime) => {
-              if (runtime?.threaded && losatThreadingStatus) {
+              if (runtime?.threaded) {
                 losatThreadingStatus.value = runtime.threaded;
               }
               return runtime;
@@ -5041,6 +5035,7 @@ export const createRunAnalysis = ({
               /** @type {Partial<LosatCacheMetadata>} */
               const cacheMetadata = job?.cacheMetadata || {};
               const isProteinEntry = cacheMetadata.identityKind === 'protein';
+              /** @type {RawLosatCacheEntry} */
               const rawEntry = {
                 schema: isProteinEntry
                   ? PROTEIN_LOSAT_CACHE_SCHEMA
@@ -5260,7 +5255,7 @@ export const createRunAnalysis = ({
               throwIfGenerationCanceled();
               const cached = cacheMap.get(pair.cacheKey);
               // Raw search-frame rows; the Python planner projects orientation (PD-OI-073).
-              const blastText = isCurrentRawLosatCacheEntry(cached) ? String(cached.text || '') : '';
+              const blastText = isCurrentRawLosatCacheEntry(cached) ? cached.text : '';
               const blastPath = `/blast_${pair.pairIndex}.txt`;
               const blastName = pair.filename || getPayloadName(blastPath);
               const blastSlot = `generatedFiles.losat_blasts[${pair.pairIndex}]`;
@@ -5676,7 +5671,7 @@ export const createRunAnalysis = ({
       logPostGbdrawTimings(postGbdrawTimingEntries);
       // The receipt binds the committed request; Generate may name a record in the CLI's form (OV-3632).
       const generatedResetReceipt = await validateGeneratedSimilarityAlignmentResetReceipt(
-        state.similarityAlignmentResetReceipt?.value, canonical,
+        state.similarityAlignmentResetReceipt.value, canonical,
         typeof getCommittedCanonicalSession === 'function' ? getCommittedCanonicalSession()?.renderRequest : null
       );
       recordSessionLifecycleEvent('preview-result-commit-start');
@@ -5717,7 +5712,7 @@ export const createRunAnalysis = ({
         losatCacheInfo: pendingLosatCacheCommit?.cacheInfo || workingLosatCacheInfo,
         losatNamedKeys: pendingLosatCacheCommit?.namedKeys || workingLosatNamedKeys,
         lastRunInfo: candidateRunInfo,
-        pairwiseMatchFactors: { ...(pairwiseMatchFactors?.value || {}) },
+        pairwiseMatchFactors: { ...pairwiseMatchFactors.value },
         editableLabels: [],
         generatedLegendPosition: drawing.form.legend,
         generatedMultiRecordCanvas:
@@ -5803,7 +5798,7 @@ export const createRunAnalysis = ({
         moves: editMoves.recordMoves,
         featureMoves: editMoves.featureMoves
       });
-      if (resultGenerationKey) resultGenerationKey.value += 1;
+      resultGenerationKey.value += 1;
       selectedFeatureRecordIdx.value = 0;
       selectedOrthogroupAlignmentFeature.value = workingSelectedOrthogroupAlignmentFeature;
       const candidateGroupIds = candidateGroups
@@ -5928,7 +5923,7 @@ export const createRunAnalysis = ({
     { prepareGenerate = null, afterGenerate = null } = {}
   ) => {
     const drawing = state.activeDrawing();
-    const sessionBusy = state.sessionOperationAvailability?.();
+    const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
     /** @type {Record<string, any> | null} */
     let outcome = null;
@@ -6072,7 +6067,7 @@ export const createRunAnalysis = ({
         preserveCanceledResult(runDraftIsShown);
       } else if (outcome?.status === 'ok') {
         failedGeneratePreservedResult.value = false;
-        if (generationFailureRecovery) generationFailureRecovery.value = null;
+        generationFailureRecovery.value = null;
       }
       await afterGenerate?.(outcome, drawing);
       if (outcome?.status === 'ok') {
@@ -6220,7 +6215,7 @@ export const createRunAnalysis = ({
       // Only Align sets `alignmentResetBefore`, and it projects its plan onto `canonical`, so `canonical` holds the plan and the translations.
       const receipt = alignmentResetBefore
         ? await buildSimilarityAlignmentResetReceipt({before:alignmentResetBefore, after:/** @type {AlignmentResetPlannedCanonical} */ (canonical)})
-        : alignmentResetReceipt === undefined ? state.similarityAlignmentResetReceipt?.value
+        : alignmentResetReceipt === undefined ? state.similarityAlignmentResetReceipt.value
           : alignmentResetReceipt;
       await validateSimilarityAlignmentResetReceipt(receipt, /** @type {AlignmentResetCanonical} */ (canonical));
       const currentOwnerSet = captureGeneratedArtifactOwnerSet(drawing);
@@ -6285,7 +6280,7 @@ export const createRunAnalysis = ({
         drawing,
         selectedResultIndex: nextSelectedResultIndex
       });
-      if (resultGenerationKey) resultGenerationKey.value += 1;
+      resultGenerationKey.value += 1;
       featureExtractionPending.value = false;
       setFeatureEditorStatus(candidateOwnerSet.extractedFeatures.length ? 'summary-ready' : 'idle');
       resultPanelTab.value = 'preview';
@@ -6316,7 +6311,7 @@ export const createRunAnalysis = ({
       if (typeof commitIntent === 'function') await commitIntent();
       if (isCurrentAlert()) errorLog.value = null;
       failedGeneratePreservedResult.value = false;
-      if (generationFailureRecovery) generationFailureRecovery.value = null;
+      generationFailureRecovery.value = null;
       logPostGbdrawTimings(timingEntries);
       return { status: 'ok', generatedArtifactCandidate: activatedCandidate };
     } catch (error) {
@@ -6360,7 +6355,7 @@ export const createRunAnalysis = ({
       ? withComparisonSourceCheckpoint(drawing.importedComparisonIntent, { captureIntentCheckpoint, restoreIntentCheckpoint })
       : { captureIntentCheckpoint, restoreIntentCheckpoint };
     // A run started while a Generate runs would replace the Result that Generate adopts (OV-2446).
-    const sessionBusy = state.sessionOperationAvailability?.('not-during-run');
+    const sessionBusy = state.sessionOperationAvailability('not-during-run');
     if (sessionBusy) return sessionBusy;
     /** @type {Record<string, any> | null} */
     let outcome = null;
@@ -6433,7 +6428,7 @@ export const createRunAnalysis = ({
   };
 
   const cancelRunAnalysis = () => {
-    const sessionBusy = state.sessionOperationAvailability?.();
+    const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
     const canceledGenerationToken = latestGenerationToken;
     latestGenerationToken += 1;
@@ -6469,7 +6464,7 @@ export const createRunAnalysis = ({
     const result = commit.results[resultIndex];
     const featureIds = forcedLabelFeatureIds(commit.mutationPlan?.operationsByResult?.[resultIndex], {
       features: [...(commit.featureState?.renderedFeaturesByResult?.[resultIndex]?.values()
-        || extractedFeatures.value || [])],
+        || extractedFeatures.value)],
       diagramOptions
     });
     if (!result) return;
@@ -6480,7 +6475,7 @@ export const createRunAnalysis = ({
       resultIndex,
       artifactIdentity: readinessId,
       generationToken: readinessId,
-      catalogState: featureCatalog?.value || null,
+      catalogState: featureCatalog.value,
       phase: 'label-reflow',
       bindingOptions: {
         replaceGeneratedLegend: true,
@@ -6684,7 +6679,7 @@ export const createRunAnalysis = ({
    *   a request to apply live values alone; without it, an editor edit's rerender. `replay`: the held requests run.
    */
   const runLabelReflow = async ({ settings, replay = false } = {}) => {
-    const sessionBusy = state.sessionOperationAvailability?.();
+    const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
     if (!settings) editorRerenderRequested = true;
     pendingReflowRequestId += 1;
@@ -6736,7 +6731,7 @@ export const createRunAnalysis = ({
           settings.forEach((path) => pending.paths.delete(path));
           searchSetIds.forEach((id) => pending.searchSetIds.delete(id));
         }
-        if (outcome.rerun && !processing.value && !state.sessionOperationAvailability?.()) pendingReflowRequestId += 1;
+        if (outcome.rerun && !processing.value && !state.sessionOperationAvailability()) pendingReflowRequestId += 1;
         // A Cancel can end a rerender with no iteration after it: that Undo did not apply, and its track waits.
         if (!replaced || activeReflowRequestId === pendingReflowRequestId) setUndoneHides(drawing, undoneHides, false);
       }
@@ -6833,7 +6828,7 @@ export const createRunAnalysis = ({
     const rows = losatRowsOnePerKey(/** @type {LosatCacheInfoEntry[]} */ (losatCacheInfo.value));
     if (rows.length === 0) return;
     const cacheMap = losatCache.value;
-    if (!cacheMap || cacheMap.size === 0) return;
+    if (cacheMap.size === 0) return;
     const identityManifest = cloneJsonData(proteinIdentityManifest.value);
     const hydratedEntries = (await Promise.all(rows.map(async (entry, idx) => {
       const cached = cacheMap.get(entry.key);
@@ -6875,7 +6870,7 @@ export const createRunAnalysis = ({
    * @returns {Promise<{ status: 'ok', value: T } | { status: 'canceled' } | { status: 'busy', reason: string }>}
    */
   const runInLosatOverlay = async (task) => {
-    const busy = state.sessionOperationAvailability?.('not-during-run');
+    const busy = state.sessionOperationAvailability('not-during-run');
     if (busy) return busy;
     const controller = new AbortController();
     const { signal } = controller;

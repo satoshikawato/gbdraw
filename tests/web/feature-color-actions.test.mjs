@@ -144,8 +144,10 @@ const { ruleMatcher } = await import(pathToFileURL(join(tempDir, 'services', 'ru
 const firstMatchingRule = (feature, rules) => ruleMatcher(rules).first(feature);
 // The rule owner's `runWithRuleMatches` for these fakes: the color matches of the rules, prepared once.
 const runWithRuleMatchesOf = (preparation, state) => (rules, commit) => runWhenPrepared(state, () => [preparation.prepare(rules)], commit);
-// The state.js members a rule preparation reads besides the features and rules, as state.js creates them.
-const preparationMembers = () => ({ svgResultIdentity: ref(null), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0) });
+// The state.js members a rule preparation reads besides the features and rules, as state.js creates them, and the
+// members of the drawing (the fixture itself) whose Legend rows and overrides it reads, as a new drawing has them.
+const preparationMembers = () => ({ svgResultIdentity: ref(null), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0),
+  legendEntries: ref([]), legendColorOverrides: {}, legendStrokeOverrides: {}, featureColorOverrides: {}, featureOverrides: {} });
 const preparationState = { ...preparationMembers(), extractedFeatures, biologicalFeatures, manualSpecificRules };
 let legendSiblings = [featureB, hashOnlyFeature];
 let matchingRegexRule = specificRule;
@@ -159,6 +161,7 @@ const runWithRuleMatchesForActions = runWithRuleMatchesOf(actionsPreparation, pr
 let singleFeatureRowKey = 'single feature';
 const actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: (typed, color) => (typed === 'single feature' && color === '#123456' ? singleFeatureRowKey : ({ Core: 'Core' })[typed] ?? null),
   state: withDrawings({
+    errorLog: ref(null),
     results: ref([]),
     svgContent: ref(null),
     selectedResultIndex: ref(0),
@@ -966,6 +969,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   });
   const resetActions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: noRowNamed,
     state: withDrawings({
+      errorLog: ref(null),
       results: ref([]),
       svgContent: ref(null),
       selectedResultIndex: ref(0),
@@ -991,7 +995,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
       addedLegendCaptions: ref(new Set())
     }),
     nextTick: async () => {},
-    runWithRuleMatches: runWithRuleMatchesOf(resetPreparation, { extractedFeatures: resetFeatures, biologicalFeatures: resetFeatures, manualSpecificRules: resetRules }),
+    runWithRuleMatches: runWithRuleMatchesOf(resetPreparation, resetState),
     commitSpecificRules: async (next) => {
       committed.push((await next(resetRules, (row, patch) => ({ ...row, ...patch }))).map((rule) => ({ ...rule })));
       return true;
@@ -2469,6 +2473,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   const fl1State = { ...preparationMembers(), extractedFeatures: fl1Features, biologicalFeatures: fl1Features, manualSpecificRules: fl1Rules };
   const fl1Actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: noRowNamed,
     state: withDrawings({
+      errorLog: ref(null),
       results: ref([]), svgContent: ref(null), selectedResultIndex: ref(0), appliedPaletteColors: ref({ CDS: '#cccccc' }),
       manualSpecificRules: fl1Rules, extractedFeatures: fl1Features, biologicalFeatures: fl1Features,
       featureColorOverrides: {}, svgContainer: ref({ querySelector: (selector) => selector === 'svg' ? fl1Svg : null }),
@@ -2536,6 +2541,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     const preparationState = { ...preparationMembers(), extractedFeatures: features, biologicalFeatures: features, manualSpecificRules: rules };
     const actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: noRowNamed,
       state: withDrawings({
+        errorLog: ref(null),
         results: ref([]), svgContent: ref(null), selectedResultIndex: ref(0), appliedPaletteColors: ref({ CDS: '#cccccc' }),
         manualSpecificRules: rules, extractedFeatures: features, biologicalFeatures: features,
         featureColorOverrides: {}, svgContainer: ref({ querySelector: (selector) => selector === 'svg' ? svg : null }),

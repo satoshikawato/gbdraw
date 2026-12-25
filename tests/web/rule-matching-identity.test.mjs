@@ -59,7 +59,8 @@ const setup = async ({ withRequest = true, calls = [], record = undefined, optio
   const state = {
     extractedFeatures: { value: extractedFeatures }, biologicalFeatures: { value: biologicalFeatures },
     files: { t_color: null }, circularSources: [], manualSpecificRules: [], visibilityRules: [],
-    svgResultIdentity: { value: 'one' }, mode: { value: 'linear' }, results: { value: [] }, selectedResultIndex: { value: 0 }
+    svgResultIdentity: { value: 'one' }, mode: { value: 'linear' }, results: { value: [] }, selectedResultIndex: { value: 0 },
+    featureOverrides: {}, legendEntries: { value: [] }, legendColorOverrides: {}, legendStrokeOverrides: {}, featureColorOverrides: {}
   };
   const committed = { renderRequest: render.request, resources: {} };
   const preparation = createRulePreparation({
