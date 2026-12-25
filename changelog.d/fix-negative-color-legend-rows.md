@@ -7,3 +7,6 @@
   one row and its `(+)` and `(-)` rows (for instance a GC skew track whose two
   colours become equal), also when the track shares its name with another row
   (OV-4817).
+- Fixed: a GC content, GC skew or Depth track whose negative colour is its own
+  colour in another spelling, such as `rgb(161, 161, 161)` or `#a1a1a1ff` for
+  `#a1a1a1`, draws one path and one Legend row, as the web app does.

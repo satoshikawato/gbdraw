@@ -363,12 +363,76 @@ def browser_color_spelling(color: str) -> str:
     """
 
     text = color.strip()
-    if not is_user_color(text):
-        return color
+    return _paint_spelling(text) if is_user_color(text) else color
+
+
+def _paint_spelling(text: str) -> str:
+    """``text`` as written, unless it is an rgb() or rgba() only CairoSVG reads as written: then the comma rgb() or
+    rgba() of its paint, which both draw (the Web's ``functionPaintSpelling``)."""
+
     function = _color_function(text)
     if function is None or function.css_reads or not function.cairosvg_reads:
         return text
     return _comma_rgb(function, mixed_kinds=False)
+
+
+_FULL_ALPHA_HEX = re.compile(r"(#[0-9A-Fa-f]{3})[Ff]|(#[0-9A-Fa-f]{6})[Ff]{2}")
+
+
+def _opaque_rgb(function: _ColorFunction) -> tuple[float, ...]:
+    """The red, green and blue, from 0 to 255, of an rgb()/hsl() as CSS computes them (CSS Color 4 for hsl(), as
+    the Web's ``opaqueColorHex``: ``colorsys`` gives other halves); not finite for an infinite hue or channel."""
+
+    if not function.hsl:
+        return tuple(_amount(channel, 255) for channel in function.channels)
+    hue_parts = _FLOAT_HUE_PARTS.fullmatch(function.channels[0])
+    assert hue_parts is not None  # _color_function read it
+    hue = _number(hue_parts.group(1)) * _HUE_DEGREES[hue_parts.group(2).lower()] % 360
+    if not math.isfinite(hue):
+        return (math.nan,) * 3
+    saturation, lightness = (min(max(_amount(part, 100) / 100, 0.0), 1.0) for part in function.channels[1:])
+    chroma = saturation * min(lightness, 1 - lightness)
+    turns = [(n + hue / 30) % 12 for n in (0, 8, 4)]
+    return tuple(255 * (lightness - chroma * max(-1.0, min(k - 3, 9 - k, 1.0))) for k in turns)
+
+
+def _opaque_hex(text: str) -> str | None:
+    """The lower-case #rrggbb of the opaque color ``text`` names (the Web's ``opaqueColorHex``): a name, #RGB,
+    #RRGGBB, #RGBA or #RRGGBBAA of full alpha, or an rgb()/rgba()/hsl()/hsla() a browser reads, of no alpha or
+    alpha 1, its channels rounded as JavaScript's ``Math.round``; else ``None``."""
+
+    if text != text.strip():
+        return None
+    full_alpha = _FULL_ALPHA_HEX.fullmatch(text)
+    function = None if full_alpha else _color_function(_paint_spelling(text))
+    if function is None:
+        color = (full_alpha.group(1) or full_alpha.group(2)) if full_alpha else text
+        resolved = color if color.startswith("#") else named_color_hex(color)
+        try:
+            return normalize_hex_color(resolved) if resolved else None
+        except ValueError:
+            return None
+    if not function.css_reads or (function.alpha and not _amount(function.alpha[0], 1) >= 1):
+        return None
+    rgb = _opaque_rgb(function)
+    if not all(math.isfinite(channel) for channel in rgb):
+        return None
+    whole = [math.floor(channel) + (channel - math.floor(channel) >= 0.5) for channel in rgb]
+    return "#" + "".join(f"{min(max(channel, 0), 255):02x}" for channel in whole)
+
+
+def paint_key(color: str) -> str:
+    """The key two paints compare by, one for every spelling of one paint; its Web twin is ``paintKey``
+    (gbdraw/web/js/utils/color-utils.js), and the two agree on every value of the color domain.
+
+    It is the lower-case #rrggbb of an opaque color (``_opaque_hex``: ``#A1A1A1``, ``darkgray``'s hex,
+    ``rgb(161,161,161)``, ``rgba(161, 161, 161, 1)`` and ``#a1a1a1ff`` are ``#a1a1a1``); any other paint, such as a
+    color of less alpha, is its spelling a browser draws (``_paint_spelling``) in lower case. Both read ``color``
+    without the CSS whitespace around it.
+    """
+
+    text = color.strip(" \t\n\r\f")
+    return _opaque_hex(text) or _paint_spelling(text).lower()
 
 
 def cairosvg_color_spelling(color: str) -> str:
@@ -822,6 +886,7 @@ __all__ = [
     "merge_default_colors",
     "read_default_color_overrides",
     "named_color_hex",
+    "paint_key",
     "read_color_table",
     "resolve_color_to_hex",
     "rule_captions_as_written",
