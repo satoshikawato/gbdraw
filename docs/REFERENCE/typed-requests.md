@@ -112,7 +112,7 @@ Its other fields say how the series is read and drawn. Each default draws as a d
 | `format` | `"auto"`, `"samtools"`, `"bedgraph"`, `"bed"`, `"position_value"` ([depth file formats](input-formats-and-tsv-schemas.md#comparison-and-numeric-tables)) | `"auto"` |
 | `agg` | `"mean"`, `"max"`, `"sum"`: the value of each window | `"mean"` |
 | `style` | `"area"` (filled between the baseline and the value) or `"line"` (the value line only, at the Depth stroke width, 1 px when that is 0) | `"area"` |
-| `negative_color` | a color for the part below the baseline | `None`: the track color |
+| `negative_color` | a color for the part below the baseline; when the track draws below its baseline, the Legend shows two rows, `<name> (+)` and `<name> (-)` | `None`: the track color |
 | `baseline` | `"auto"` (0 when the range holds 0, else its lower end), `"mean"` (the series mean), or a number | `"auto"` |
 | `min_value`, `max_value` | a number, or `"auto"` for the series' own smallest or largest value | `None`: the global `depth_min` and `depth_max` |
 | `unit` | the text after the axis numbers; `""` for none | `"x"` |
