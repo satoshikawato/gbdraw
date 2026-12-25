@@ -45,6 +45,7 @@ from config import (
 )
 from flows.web_capture import (
     add_linear_files,
+    open_linear_file_cards,
     circular_file_input,
     expect_circular_file_card,
     toggle_disclosure,
@@ -471,6 +472,7 @@ def capture_gui_tlosatx(
             label="TLOSATX",
             mode_key="tblastx",
         )
+        open_linear_file_cards(page)
         for index in (1, 2):
             record_options = page.get_by_role(
                 "button",

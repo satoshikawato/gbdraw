@@ -138,7 +138,7 @@ def capture_gui_inputs(
         gff3_fasta.check()
         expect(gff3_fasta).to_be_checked()
         page.get_by_label("GFF3", exact=True).set_input_files(GUI_INPUTS_GFF3_PATH)
-        page.get_by_label("FASTA", exact=True).set_input_files(GUI_INPUTS_FASTA_PATH)
+        page.get_by_role("button", name="Choose FASTA", exact=True).get_by_label("FASTA", exact=True).set_input_files(GUI_INPUTS_FASTA_PATH)
         expect(page.get_by_role("group", name="GFF3 selection", exact=True)).to_contain_text(
             "NC_001416.gff3"
         )
@@ -174,7 +174,7 @@ def capture_gui_inputs(
         download.save_as(downloaded_svg)
         download_report = assert_gui_inputs_svg_download(downloaded_svg)
 
-        page.get_by_label("FASTA", exact=True).set_input_files(mismatched_fasta_path)
+        page.get_by_role("button", name="Choose FASTA", exact=True).get_by_label("FASTA", exact=True).set_input_files(mismatched_fasta_path)
         expect(page.get_by_role("group", name="FASTA selection", exact=True)).to_contain_text(
             "mismatched_sequence_id.fna"
         )

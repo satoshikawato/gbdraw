@@ -641,7 +641,7 @@ def test_gui_inputs_flow_uses_whole_files_real_actions_and_actual_error() -> Non
         'to_have_attribute("aria-pressed", "true")',
         'get_by_label("GenBank / DDBJ File", exact=True).set_input_files',
         'get_by_label("GFF3", exact=True).set_input_files',
-        'get_by_label("FASTA", exact=True).set_input_files',
+        'get_by_role("button", name="Choose FASTA", exact=True).get_by_label("FASTA", exact=True).set_input_files',
         'get_by_role("button", name="SVG", exact=True)',
         'get_by_role("alert", name="Generation Error", exact=True)',
         "page.expect_download",
