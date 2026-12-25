@@ -3863,16 +3863,9 @@ def test_gui_only_linear_session_takes_its_comparison_source_as_web_load_reads_i
     ("records", "table_card", "pair"),
     [
         # A split card's table, and a table after a card without one: both go through the written comparisons table.
-        # P1-N1b: with the uids every 0.12 and 0.13 Web card has, the Session the replay writes stores the table twice
-        # (the request's rewritten rows and the draft's upload); the last assertion fails until that fix lands.
-        pytest.param(
-            [("TESTA", "TESTB"), ("TESTC",)], 0, "record #1 TESTA and record #3 TESTC",
-            marks=pytest.mark.xfail(strict=True, reason="P1-N1b: the written Session stores the table twice"),
-        ),
-        pytest.param(
-            [("TESTA",), ("TESTB",), ("TESTC",)], 1, "record #2 TESTB and record #3 TESTC",
-            marks=pytest.mark.xfail(strict=True, reason="P1-N1b: the written Session stores the table twice"),
-        ),
+        # The cards have the uids every 0.12 and 0.13 Web card has, so the draft binds each table to its edge.
+        ([("TESTA", "TESTB"), ("TESTC",)], 0, "record #1 TESTA and record #3 TESTC"),
+        ([("TESTA",), ("TESTB",), ("TESTC",)], 1, "record #2 TESTB and record #3 TESTC"),
     ],
 )
 def test_gui_only_linear_session_names_each_uploaded_table_by_its_stored_name_in_the_log_and_the_session_it_writes(

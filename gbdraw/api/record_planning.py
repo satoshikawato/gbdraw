@@ -2847,7 +2847,10 @@ def resolve_linear_options(
                 f"{table.table_path}: row {row.row_number}, column 'blast': {exc}"
             ) from exc
         comparisons.append(
-            LinearComparison(query_index, subject_index, matches, source_name=given_file_name(file_names or {}, row.blast))
+            LinearComparison(
+                query_index, subject_index, matches, source_name=given_file_name(file_names or {}, row.blast),
+                source_path=row.blast,
+            )
         )
     search = options.losat_search
     if losat_pairs and search is None:
