@@ -86,7 +86,9 @@ class RegionPiece(NamedTuple):
 
 
 class FeatureBlockSource(Protocol):
-    """Reads a feature's block (its key line to its last continuation line) again, as the region gave it."""
+    """Reads a feature's block (its key line to its last continuation line) again from the input: its lines with
+    the feature table's tab repair on from the block's first line. A GenBank block that the region read parsed after
+    an unindented line (with the repair off) comes back repaired."""
 
     def feature_block(self, offset: int, size: int) -> Iterable[RegionPiece]:
         """The lines of the input bytes ``offset`` to ``offset + size``, decoded, with the feature table's tab
@@ -339,13 +341,12 @@ def from_flat_region(pieces: Iterable[RegionPiece], fmt: FlatFileFormat, context
     handle = _RegionHandle(pieces, scanner.SEQUENCE_HEADERS[0] + "\n")
     parse_feature, take_block = scanner.parse_feature, handle.take_block
     parse_location, feature_qualifier, add_row = consumer.location, consumer.feature_qualifier, columns.add
-    type_names: dict[str, str] = {}  # each key as written: its INSDC spelling
 
     def take(feature_key: str, feature_lines: list[str]) -> None:
         # Biopython's loop hands each feature's lines here in place of ``parse_feature``; the feature is built as
         # ``InsdcScanner._feed_feature_table`` builds it.
         key, location, qualifiers = parse_feature(feature_key, feature_lines)
-        type_name = type_names.get(key) or type_names.setdefault(key, canonical_feature_type(key))
+        type_name = canonical_feature_type(key)
         consumer._cur_feature = feature = SeqFeature(type=type_name)
         parse_location(location)
         for name, value in qualifiers:
