@@ -539,7 +539,9 @@ def capture_gui_annotated_chloroplast(
             "`${set.id}:${set.annotations.map((entry) => entry.id).join(',')}`).join(' ') === "
             "'plastome_regions:lsc,irb,ssc,ira plastome_tint:lsc_tint,irb_tint,ssc_tint,ira_tint'"
         )
-        annotations.scroll_into_view_if_needed()
+        # Start the view at the section, so its first lines show whole under
+        # their captions instead of ending at the bottom of the panel.
+        annotations.evaluate("(section) => section.scrollIntoView({ block: 'start' })")
         expect(page.get_by_role("button", name="Download TSV", exact=True)).to_be_enabled()
         screenshot_bytes[SCREENSHOT_NAMES[2]] = capture_screenshot(
             page, output_paths[SCREENSHOT_NAMES[2]]
