@@ -111,7 +111,7 @@ no_site_packages = true
 check_untyped_defs = true
 
 [[tool.mypy.overrides]]
-module = ["BCBio.*", "Bio.*", "fontTools.*", "numpy.*", "pandas.*", "svgwrite.*", "tomli"]
+module = ["Bio.*", "fontTools.*", "numpy.*", "pandas.*", "svgwrite.*", "tomli"]
 ignore_missing_imports = true
 
 [tool.coverage.run]

@@ -49,7 +49,6 @@ EXPECTED_MYPY_CONFIG = {
     "overrides": [
         {
             "module": [
-                "BCBio.*",
                 "Bio.*",
                 "fontTools.*",
                 "numpy.*",

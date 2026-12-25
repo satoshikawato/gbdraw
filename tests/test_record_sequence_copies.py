@@ -8,9 +8,9 @@ outside that module and ``gbdraw/web/``:
 - ``str()`` or ``bytes()`` of a ``.seq`` attribute or of a name ``seq`` or ``sequence``;
 - every ``reverse_complement()`` call (of a sequence or of a whole record);
 - ``+`` with a ``.seq`` operand, and ``.join`` over ``.seq`` values;
-- ``SeqIO.write`` (it writes every base of every record), and ``SeqIO.parse`` or
-  ``SeqIO.read`` outside the record readers of ``gbdraw/io/genome.py`` (they build
-  whole sequences beside the owner; the readers there parse lines without sequence).
+- ``SeqIO.write`` (it writes every base of every record), ``SeqIO.parse`` and
+  ``SeqIO.read`` (they build whole sequences beside the owner, whose own parse reads
+  FASTA header lines without sequence).
 
 It compares them with ``SITES``. A new site fails: read the sequence in slices
 instead. A site that is gone fails too, until its entry is removed here. A site
@@ -27,8 +27,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "gbdraw"
 OWNER = PACKAGE / "io" / "record_sequences.py"
-# Their SeqIO.parse calls read the lines the owner hands them, without sequence lines.
-HEADER_PARSERS = {"gbdraw/io/genome.py"}
 SEQUENCE_NAMES = {"seq", "sequence"}
 
 # file::function::kind -> number of sites. Today's whole copies; each later change that
@@ -83,7 +81,7 @@ class _Finder(ast.NodeVisitor):
         if isinstance(func, ast.Attribute) and func.attr == "reverse_complement":
             self._add("reverse_complement()")
         if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "SeqIO" and (
-                func.attr == "write" or (func.attr in ("parse", "read") and self.path not in HEADER_PARSERS)):
+                func.attr in ("write", "parse", "read")):
             self._add(f"SeqIO.{func.attr}")
         if isinstance(func, ast.Attribute) and func.attr == "join" and node.args and any(
                 isinstance(child, ast.Attribute) and child.attr == "seq" for child in ast.walk(node.args[0])):
