@@ -926,7 +926,7 @@ test('the English cites the controls the UI has and names what each text describ
   ];
   assert.deepEqual(keys.filter((key) => stale.some((pattern) => pattern.test(key))), []);
   for (const key of [
-    'Field to search', 'Tick Font Size', 'Annotation qualifier value', 'Comparison ring color for {file}',
+    'Field to search', 'Tick Font Size', 'Comparison ring color for {file}',
     'Max hits per protein for groups', 'Color set on individual features',
     'Upload BLAST TSV', 'Advanced similarity group settings'
   ]) assert.ok(keys.includes(key), key);

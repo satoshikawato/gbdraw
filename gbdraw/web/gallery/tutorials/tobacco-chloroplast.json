@@ -714,7 +714,7 @@
             ],
             "viewport": {
               "width": 1400,
-              "height": 1200
+              "height": 1700
             },
             "cropPadding": 14,
             "assertAppState": {
@@ -731,26 +731,26 @@
             ],
             "visibleControls": [
               {
-                "selector": "input[aria-label='Annotation set id']",
+                "selector": "input[data-annotation-field='set-id']",
                 "value": "plastome_regions"
               },
               {
-                "selector": "input[aria-label='Name (annotation id)']",
+                "selector": "input[data-annotation-field='name']",
                 "nth": 0,
                 "value": "lsc"
               },
               {
-                "selector": "input[aria-label='Name (annotation id)']",
+                "selector": "input[data-annotation-field='name']",
                 "nth": 1,
                 "value": "irb"
               },
               {
-                "selector": "input[aria-label='Name (annotation id)']",
+                "selector": "input[data-annotation-field='name']",
                 "nth": 2,
                 "value": "ssc"
               },
               {
-                "selector": "input[aria-label='Name (annotation id)']",
+                "selector": "input[data-annotation-field='name']",
                 "nth": 3,
                 "value": "ira"
               }
@@ -762,7 +762,7 @@
               },
               {
                 "type": "evaluate",
-                "script": "const card = document.querySelector(\"[data-setting='region-annotations']\"); const inputs = [...(card?.querySelectorAll(\"input[aria-label='Annotation set id']\") || [])]; const byId = (id) => inputs.find((input) => input.value === id); const regions = byId('plastome_regions'); const tint = byId('plastome_tint'); if (!regions || !tint) throw new Error('Annotation sets plastome_regions and plastome_tint are unavailable.'); regions.parentElement.parentElement.setAttribute('data-capture', 'annotation-set-plastome_regions'); tint.parentElement.setAttribute('data-capture', 'annotation-set-plastome_tint-id'); card.scrollIntoView({ block: 'start' });"
+                "script": "const card = document.querySelector(\"[data-setting='region-annotations']\"); const inputs = [...(card?.querySelectorAll(\"input[data-annotation-field='set-id']\") || [])]; const byId = (id) => inputs.find((input) => input.value === id); const regions = byId('plastome_regions'); const tint = byId('plastome_tint'); if (!regions || !tint) throw new Error('Annotation sets plastome_regions and plastome_tint are unavailable.'); regions.closest('[data-annotation-set]').setAttribute('data-capture', 'annotation-set-plastome_regions'); tint.closest('label').setAttribute('data-capture', 'annotation-set-plastome_tint-id'); card.scrollIntoView({ block: 'start' });"
               }
             ]
           }

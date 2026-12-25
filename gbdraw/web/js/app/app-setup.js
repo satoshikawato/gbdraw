@@ -1668,7 +1668,7 @@ export const createAppSetup = () => {
   });
   const {
     hasCircularDepthFiles, canShowDepthTrack, circularDepthTrackRows, linearDepthTrackRows, linearSourceDepthRows,
-    linearSourceDepthSummary, depthTrackRows, linearDepthTrackCoverageLabel, linearDepthTrackIndexOptions,
+    linearSourceDepthSummary, linearSourceDepthName, depthTrackRows, linearDepthTrackCoverageLabel, linearDepthTrackIndexOptions,
     getDepthTrackLabel, depthSeriesDefaultName, depthSeriesName, getDepthTrackColor, getDepthTrackLegendLabelForSlot,
     getCircularDepthFile, depthSeriesChoices, depthSeriesMenuValue
   } = createDepthTrackPanels({ state, shownDrawingOfMode });
@@ -3782,6 +3782,7 @@ export const createAppSetup = () => {
     linearDepthTrackRows,
     linearSourceDepthRows,
     linearSourceDepthSummary,
+    linearSourceDepthName,
     linearDepthTrackCoverageLabel,
     linearDepthTrackIndexOptions,
     hasCircularDepthFiles,

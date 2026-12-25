@@ -530,7 +530,7 @@ def capture_gui_annotated_chloroplast(
         with page.expect_file_chooser() as chooser:
             page.get_by_role("button", name="Import TSV", exact=True).click()
         chooser.value.set_files(SPAN_TABLE_PATH)
-        set_ids = page.get_by_label("Annotation set id", exact=True)
+        set_ids = page.get_by_role("textbox", name="Annotation set id", exact=True)
         expect(set_ids).to_have_count(2)
         expect(set_ids.first).to_have_value("plastome_regions")
         expect(set_ids.last).to_have_value("plastome_tint")
@@ -539,7 +539,9 @@ def capture_gui_annotated_chloroplast(
             "`${set.id}:${set.annotations.map((entry) => entry.id).join(',')}`).join(' ') === "
             "'plastome_regions:lsc,irb,ssc,ira plastome_tint:lsc_tint,irb_tint,ssc_tint,ira_tint'"
         )
-        annotations.scroll_into_view_if_needed()
+        # Start the view at the section, so its first lines show whole under
+        # their captions instead of ending at the bottom of the panel.
+        annotations.evaluate("(section) => section.scrollIntoView({ block: 'start' })")
         expect(page.get_by_role("button", name="Download TSV", exact=True)).to_be_enabled()
         screenshot_bytes[SCREENSHOT_NAMES[2]] = capture_screenshot(
             page, output_paths[SCREENSHOT_NAMES[2]]

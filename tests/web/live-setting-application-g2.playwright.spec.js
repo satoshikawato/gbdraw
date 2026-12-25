@@ -179,7 +179,7 @@ for (const [mode, file] of [['circular', TOBACCO], ['linear', LAMBDA]]) {
 // Region Annotations: a committed item's Fill. Tobacco's plastome_tint items
 // draw their fill; lambda has no set, so one is added and generated first.
 run('annotation-style circular: an annotation item Fill change is live and equals a Generate', TOBACCO, async (page) => {
-  const fill = page.locator('input[aria-label="Annotation fill color"]').nth(4);
+  const fill = page.locator('[data-setting="region-annotations"]').getByLabel('Color', { exact: true }).nth(4);
   await expectLiveUnit(page, 'Circular annotation fill', () => commitColor(fill, '#ff0000'),
     (request) => request.diagramOptions.annotations.sets[1].annotations[0].style?.fill === '#ff0000');
 });
@@ -188,14 +188,14 @@ run('annotation-style linear: an annotation item Fill change is live and equals 
   await reveal(section.locator('button', { hasText: 'Add annotation set' }).first());
   await section.locator('button', { hasText: 'Add annotation set' }).first().click();
   await section.locator('button', { hasText: 'Coordinates' }).first().click();
-  await commitValue(page.locator('input[aria-label="Annotation end (inclusive)"]').first(), 20000);
-  const target = page.locator('select[aria-label="Annotation target record"]').first();
+  await commitValue(page.locator('[data-setting="region-annotations"]').getByRole('spinbutton', { name: 'End', exact: true }).first(), 20000);
+  const target = page.locator('[data-setting="region-annotations"]').getByRole('combobox', { name: /^Target record/ }).first();
   if (await target.count() > 0) {
     const value = await target.evaluate((el) => [...el.options].find((o) => o.value !== '' && !o.disabled)?.value ?? null);
     if (value !== null) await target.selectOption(value);
   }
   await generateNow(page);
-  const fill = page.locator('input[aria-label="Annotation fill color"]').first();
+  const fill = page.locator('[data-setting="region-annotations"]').getByLabel('Color', { exact: true }).first();
   await expectLiveUnit(page, 'Linear annotation fill', () => commitColor(fill, '#ff0000'),
     (request) => request.diagramOptions.annotations?.sets?.[0]?.annotations?.[0]?.style?.fill === '#ff0000');
 }, 900_000);
@@ -279,7 +279,7 @@ run('annotation-style waits: an item with a Legend label says Applies on Generat
   await expect(noteOf(scopeOf(4).first())).toHaveCount(0);
   await expect(noteOf(scopeOf(5).first())).toHaveAttribute('aria-label', 'Applies on Generate');
   const before = await facts(page);
-  await commitColor(page.locator('input[aria-label="Annotation fill color"]').nth(5), '#ff0000');
+  await commitColor(page.locator('[data-setting="region-annotations"]').getByLabel('Color', { exact: true }).nth(5), '#ff0000');
   await expectWaits(page, before);
   await generateNow(page);
   expect((await facts(page)).request.diagramOptions.annotations.sets[1].annotations[1].style.fill).toBe('#ff0000');
