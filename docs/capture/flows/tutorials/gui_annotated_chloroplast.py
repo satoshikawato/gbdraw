@@ -263,7 +263,7 @@ def _configure_feature_types(page: Page) -> None:
     toggle_disclosure(page.get_by_label("Features", exact=True))
 
 
-def _configure_gallery_presentation(page: Page) -> None:
+def _configure_gallery_presentation(page: Page, *, result_shown: bool) -> None:
     page.get_by_label("Output Prefix", exact=True).fill("annotated_chloroplast_map")
     page.get_by_label("Species", exact=True).fill("<i>Nicotiana tabacum</i>")
     preset = open_ancestor_details(page.get_by_label("Track Preset", exact=True))
@@ -284,7 +284,7 @@ def _configure_gallery_presentation(page: Page) -> None:
         "(count) => window.__GBDRAW_APP__?.manualSpecificRules?.length === count",
         arg=PLASTID_RULE_COUNT,
     )
-    _dismiss_unseen_rules_notice(page)
+    _dismiss_unseen_rules_notice(page, result_shown=result_shown)
     toggle_disclosure(colors)
 
     labels = page.get_by_label("Labels", exact=True)
@@ -449,11 +449,14 @@ UNSEEN_PRESET_RULES = (
 )
 
 
-def _dismiss_unseen_rules_notice(page: Page) -> None:
+def _dismiss_unseen_rules_notice(page: Page, *, result_shown: bool) -> None:
     """Check the notice the plastid preset raises for its rows that color no drawn feature, then keep it out of the
-    captures."""
+    captures. The notice reads the features the shown Result draws, so without a Result the preset raises none."""
 
     notice = page.locator("[data-app-notice]").filter(has_text="color no drawn feature")
+    if not result_shown:
+        expect(notice).to_have_count(0)
+        return
     expect(notice).to_have_count(1)
     expect(notice.locator("li")).to_have_text(list(UNSEEN_PRESET_RULES))
     notice.get_by_role("button", name="Dismiss notice").click()
@@ -519,7 +522,7 @@ def capture_gui_annotated_chloroplast(
             page, output_paths[SCREENSHOT_NAMES[1]]
         )
 
-        _configure_gallery_presentation(page)
+        _configure_gallery_presentation(page, result_shown=True)
         _fit_circular_preview(
             page,
             target_zoom="40%",

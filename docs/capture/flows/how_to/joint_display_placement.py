@@ -1,12 +1,12 @@
 """Capture rotation and multipart placement using the existing plastome recipe."""
 from __future__ import annotations
 
-import gzip
 import json
 from pathlib import Path
 
 from playwright.sync_api import expect
 
+from gbdraw.session_container import read_session_container
 from gbdraw.session_io import CURRENT_SESSION_VERSION
 
 from flows.tutorials.gui_annotated_chloroplast import (
@@ -48,7 +48,8 @@ def capture_joint_display_placement(browser_type, base_url, output_paths, downlo
         page.goto(base_url, wait_until='domcontentloaded')
         wait_for_app_shell(page)
         circular_file_input(page).set_input_files(GUI_ANNOTATION_GENBANK_PATH)
-        _configure_gallery_presentation(page)
+        # No Generate has run yet, so the preset raises no unseen-rules notice.
+        _configure_gallery_presentation(page, result_shown=False)
         page.get_by_label('Separate Strands', exact=True).uncheck()
         page.get_by_label('Resolve Overlaps', exact=True).check()
         annotations = page.get_by_label('Region Annotations', exact=True)
@@ -120,7 +121,8 @@ def capture_joint_display_placement(browser_type, base_url, output_paths, downlo
         session = pending.value
         session_path = download_dir / session.suggested_filename
         session.save_as(session_path)
-        saved = json.loads(gzip.decompress(session_path.read_bytes()))
+        # A Session file is a ZIP container; its owner reads the document.
+        saved = read_session_container(session_path).document
         # A drawings-layout Session keeps the request in the drawing it opens.
         (opened,) = [drawing for drawing in saved['drawings'] if drawing['id'] == saved['ui']['activeDrawingId']]
         request = opened['renderRequest']
