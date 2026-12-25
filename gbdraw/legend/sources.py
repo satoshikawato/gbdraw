@@ -311,7 +311,8 @@ def series_track_names(
     """The names of the rows of the GC content series and Depth tracks a figure draws (``slots`` in the Legend's
     order, ``depth`` its Depth tracks), as its Legend names them, with or without a Legend: each content and Depth
     slot's (``slot_row_name``; a Depth slot of a track with no data has no rows), else the GC content track's when
-    it is switched on and each Depth track's. No series is read: a name does not depend on the part below."""
+    it is switched on and each Depth track's, once per slot or track (tracks that share a name take numbered keys). No
+    series is read: a name does not depend on the part below."""
 
     gc = GcContentLegendSource.of(gc_config, below=())
     depth_tracks = depth_legend_sources(depth, below=frozenset())
@@ -327,7 +328,7 @@ def series_track_names(
             track := by_index.get(depth_slot_track_index(slot.id, slot.params))
         ) is not None:
             names.append(track.slot_row_name(slot, track_count))
-    return tuple(dict.fromkeys(names))
+    return tuple(names)
 
 
 @dataclass(frozen=True)

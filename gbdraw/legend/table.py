@@ -31,6 +31,7 @@ from gbdraw.features.colors import (
     rule_caption,
     rule_color,
     rule_use,
+    series_negative_color,
 )
 from gbdraw.svg.result_records import LEGEND_MERGED_ROW, result_base_attribute
 from gbdraw.legend.sources import (
@@ -727,11 +728,11 @@ def series_row_names(name: str) -> tuple[str, str, str]:
 
 
 def series_legend_rows(name: str, paint: SeriesPaint) -> tuple[tuple[str, dict[str, object]], ...]:
-    """The rows of a numeric series track named ``name``: one when its fill is the same below its baseline,
-    else ``(+)`` and ``(-)``."""
+    """The rows of a numeric series track named ``name``: one when its fill is the same colour below its baseline
+    (``series_negative_color``), else ``(+)`` and ``(-)``."""
 
     one, plus, minus = series_row_names(name)
-    if paint.fill == paint.low_fill:
+    if series_negative_color(paint.low_fill, paint.fill) is None:
         return ((one, _solid_legend_entry(paint.fill, paint.stroke, paint.stroke_width)),)
     return (
         (plus, _solid_legend_entry(paint.fill, paint.stroke, paint.stroke_width)),

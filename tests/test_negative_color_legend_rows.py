@@ -400,6 +400,17 @@ def _forms(name: str) -> set[str]:
     return {name, f"{name} (+)", f"{name} (-)"}
 
 
+# The modes and layouts the facts tests run in: one Circular record, Linear, and a Multi-Record Canvas of two records.
+FACT_LAYOUTS = pytest.mark.parametrize(
+    ("mode", "layout"), [("circular", None), ("linear", None), ("circular", "grid")],
+    ids=["circular", "linear", "multi_record_canvas"],
+)
+
+
+def _fact_records(layout: str | None) -> list[SeqRecord]:
+    return [_record("rec"), *([_record("rec2")] if layout else [])]
+
+
 def _assert_forms(facts: dict, name: str, drawn: set[str]) -> None:
     """``name``'s keys drawn are ``drawn``; every other one is reported as of the other form or suppressed, and no
     key is in two of the three sets."""
@@ -411,32 +422,38 @@ def _assert_forms(facts: dict, name: str, drawn: set[str]) -> None:
     assert sets[1] & _forms(name) <= {name}, "a form of the track is not suppressed"
 
 
-@pytest.mark.parametrize("mode", MODES)
-def test_the_facts_name_gc_contents_one_row_as_its_other_form_when_it_draws_below(mode: str, tmp_path: Path) -> None:
-    _rows, facts = _render(mode, [_record("rec")], tmp_path, **{"objects.gc_content.negative_color": NEGATIVE})
+@FACT_LAYOUTS
+def test_the_facts_name_gc_contents_one_row_as_its_other_form_when_it_draws_below(
+    mode: str, layout: str | None, tmp_path: Path
+) -> None:
+    _rows, facts = _render(
+        mode, _fact_records(layout), tmp_path, layout=layout, **{"objects.gc_content.negative_color": NEGATIVE}
+    )
 
     assert "GC content" in facts["otherForm"]
     _assert_forms(facts, "GC content", {"GC content (+)", "GC content (-)"})
 
 
-@pytest.mark.parametrize("mode", MODES)
+@FACT_LAYOUTS
 @pytest.mark.parametrize("negative", [None, GC_COLOUR], ids=["no-negative", "equal-negative"])
 def test_the_facts_name_gc_contents_plus_and_minus_rows_as_its_other_form_when_it_draws_one_row(
-    mode: str, negative: str | None, tmp_path: Path
+    mode: str, layout: str | None, negative: str | None, tmp_path: Path
 ) -> None:
     overrides = {} if negative is None else {"objects.gc_content.negative_color": negative}
-    _rows, facts = _render(mode, [_record("rec")], tmp_path, **overrides)
+    _rows, facts = _render(mode, _fact_records(layout), tmp_path, layout=layout, **overrides)
 
     assert {"GC content (+)", "GC content (-)"} <= set(facts["otherForm"])
     _assert_forms(facts, "GC content", {"GC content"})
 
 
-@pytest.mark.parametrize("mode", MODES)
+@FACT_LAYOUTS
 @pytest.mark.parametrize("label", [True, False], ids=["labelled", "lone"])
 @pytest.mark.parametrize("values", [SIGNED, POSITIVE], ids=["below", "never-below"])
-def test_the_facts_name_a_depth_tracks_other_form(mode: str, label: bool, values: list[float], tmp_path: Path) -> None:
+def test_the_facts_name_a_depth_tracks_other_form(
+    mode: str, layout: str | None, label: bool, values: list[float], tmp_path: Path
+) -> None:
     track = _depth_track(tmp_path, values, label=label)
-    _rows, facts = _render(mode, [_record("rec")], tmp_path, depth_tracks=(track,))
+    _rows, facts = _render(mode, _fact_records(layout), tmp_path, layout=layout, depth_tracks=(track,))
 
     name = "Signal" if label else "Depth"
     _assert_forms(facts, name, {f"{name} (+)", f"{name} (-)"} if values is SIGNED else {name})
@@ -473,12 +490,14 @@ def _depth_track(tmp_path: Path, values: list[float], *, label: bool) -> DepthTr
     )
 
 
-@pytest.mark.parametrize("mode", MODES)
+@FACT_LAYOUTS
 @pytest.mark.parametrize(
     "case",
     ["gc-below", "gc-never-below", "gc-plain", "depth-labelled", "depth-lone", "depth-never-below"],
 )
-def test_without_a_legend_the_facts_name_every_key_a_drawn_legend_draws(mode: str, case: str, tmp_path: Path) -> None:
+def test_without_a_legend_the_facts_name_every_key_a_drawn_legend_draws(
+    mode: str, layout: str | None, case: str, tmp_path: Path
+) -> None:
     """Legend position none draws no row; each key a visible Legend draws for the same request is named suppressed
     or of the other form, for GC content and Depth, whatever the part below."""
 
@@ -490,8 +509,9 @@ def test_without_a_legend_the_facts_name_every_key_a_drawn_legend_draws(mode: st
     if case.startswith("depth"):
         values = POSITIVE if case == "depth-never-below" else SIGNED
         kwargs = {"depth_tracks": (_depth_track(tmp_path, values, label=case != "depth-lone"),)}
-    _, shown = _render(mode, [_record("rec")], tmp_path / "right", legend="right", **kwargs)  # type: ignore[arg-type]
-    _, hidden = _render(mode, [_record("rec")], tmp_path / "none", legend="none", **kwargs)  # type: ignore[arg-type]
+    records = _fact_records(layout)
+    _, shown = _render(mode, records, tmp_path / "right", layout=layout, legend="right", **kwargs)  # type: ignore[arg-type]
+    _, hidden = _render(mode, records, tmp_path / "none", layout=layout, legend="none", **kwargs)  # type: ignore[arg-type]
 
     assert list(hidden["drawn"]) == []
     reported = set(hidden["suppressed"]) | set(hidden["otherForm"])
@@ -501,16 +521,123 @@ def test_without_a_legend_the_facts_name_every_key_a_drawn_legend_draws(mode: st
     assert _forms(name) <= reported
 
 
-def test_a_visible_legends_suppressed_keys_are_unchanged(tmp_path: Path) -> None:
-    """``suppressed`` under a visible Legend is what it was before ``otherForm`` (pinned by value)."""
+@pytest.mark.parametrize("mode", MODES)
+def test_a_visible_legend_still_reports_every_key_it_suppressed_before_the_other_form(
+    mode: str, tmp_path: Path
+) -> None:
+    """Every key a visible Legend reported as suppressed before ``otherForm`` (pinned by value, for a labelled
+    content slot that draws below in a negative colour) is still reported, as suppressed or of the other form: the
+    default ``GC content`` row's key among them (OV-4805 class)."""
 
-    _rows, facts = _render("circular", [_record("rec")], tmp_path, **{"objects.gc_content.negative_color": NEGATIVE})
+    slots = ("features:features", _CONTENT_SLOT[mode])
+    _rows, facts = _render(
+        mode, [_record("rec")], tmp_path, slots=slots, **{"objects.gc_content.negative_color": NEGATIVE}
+    )
 
-    assert list(facts["suppressed"]) == SUPPRESSED_PIN
+    assert set(SUPPRESSED_BEFORE_OTHER_FORM) <= set(facts["suppressed"]) | set(facts["otherForm"])
+    assert not set(facts["suppressed"]) & set(facts["otherForm"])
     assert list(facts)[:4] == ["resultIndex", "resultName", "drawn", "suppressed"] and "otherForm" in facts
 
 
-SUPPRESSED_PIN: list[str] = []
+SUPPRESSED_BEFORE_OTHER_FORM = ["GC content", "GC skew (+)", "GC skew (-)"]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_labelled_content_slot_that_draws_below_still_reports_the_default_gc_content_key(
+    mode: str, tmp_path: Path
+) -> None:
+    """The default ``GC content`` row's key, which an edit made before the slot was labelled holds, is reported
+    (suppressed or of the other form), so a Generate with that edit is admitted."""
+
+    slots = ("features:features", _CONTENT_SLOT[mode])
+    _rows, facts = _render(
+        mode, [_record("rec")], tmp_path, slots=slots, **{"objects.gc_content.negative_color": NEGATIVE}
+    )
+
+    assert {"GC content (%) (+)", "GC content (%) (-)"} <= set(facts["drawn"])
+    assert _forms("GC content") <= set(facts["suppressed"]) | set(facts["otherForm"])
+    assert not set(facts["suppressed"]) & set(facts["otherForm"])
+
+
+# A negative colour equal to the track's colour in another spelling is the track's colour (one paint, one row).
+
+
+def _svg(tmp_path: Path) -> str:
+    return (tmp_path / "rows.svg").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_gc_content_negative_colour_spelt_otherwise_than_the_track_colour_keeps_one_row(
+    mode: str, tmp_path: Path
+) -> None:
+    rows, facts = _render(mode, [_record("rec")], tmp_path / "upper", **{"objects.gc_content.negative_color": "#A1A1A1"})
+    _render(mode, [_record("rec")], tmp_path / "plain")
+
+    assert _series_rows(rows, "GC content") == {"GC content": GC_COLOUR}
+    assert _svg(tmp_path / "upper") == _svg(tmp_path / "plain"), "the figure draws a copy below its baseline"
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_depth_negative_colour_spelt_otherwise_than_the_track_colour_keeps_one_row(
+    mode: str, tmp_path: Path
+) -> None:
+    source = str(_bedgraph(tmp_path / "signal.bedgraph", {"rec": SIGNED}))
+
+    def track(negative: str | None) -> DepthTrackInput:
+        return DepthTrackInput(
+            source=source, label="Signal", color="red", negative_color=negative, baseline=0, format="bedgraph"
+        )
+
+    rows, _facts = _render(mode, [_record("rec")], tmp_path / "hex", depth_tracks=(track("#ff0000"),))
+    _render(mode, [_record("rec")], tmp_path / "plain", depth_tracks=(track(None),))
+
+    assert _series_rows(rows, "Signal") == {"Signal": "red"}
+    assert _svg(tmp_path / "hex") == _svg(tmp_path / "plain"), "the figure draws a copy below its baseline"
+
+
+_SKEW_SLOT = {
+    "circular": "gc_skew:dinucleotide_skew@side=inside,nt=GC,positive_color=#FF0000,negative_color=#ff0000",
+    "linear": "gc_skew:dinucleotide_skew@nt=GC,positive_color=#FF0000,negative_color=#ff0000",
+}
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_gc_skew_with_its_two_colours_equal_in_two_spellings_has_one_row(mode: str, tmp_path: Path) -> None:
+    rows, facts = _render(mode, [_record("rec")], tmp_path, slots=("features:features", _SKEW_SLOT[mode]))
+
+    assert _series_rows(rows, "GC skew") == {"GC skew": "#ff0000"}
+    assert "GC skew" in facts["drawn"]
+
+
+# Depth tracks that share a label take numbered keys (``LegendTable.add_source``); a form change of one moves the
+# keys of the others, so the facts name every numbered key of each form (OV-4807: the Generate is admitted, the
+# edit stays dormant; the identity fix is later work).
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("values", [SIGNED, POSITIVE], ids=["first-below", "first-never-below"])
+def test_the_facts_name_the_numbered_keys_of_depth_tracks_that_share_a_label(
+    mode: str, values: list[float], tmp_path: Path
+) -> None:
+    first = DepthTrackInput(
+        source=str(_bedgraph(tmp_path / "first.bedgraph", {"rec": values})), label="Signal", color="blue",
+        negative_color=DEPTH_NEGATIVE, baseline=0, format="bedgraph",
+    )
+    second = DepthTrackInput(
+        source=str(_bedgraph(tmp_path / "second.bedgraph", {"rec": POSITIVE})), label="Signal", color="#b45309",
+        baseline=0, format="bedgraph",
+    )
+    _rows, facts = _render(mode, [_record("rec")], tmp_path, depth_tracks=(first, second))
+
+    keys = {f"{row}{number}" for row in _forms("Signal") for number in ("", " (2)")}
+    sets = [set(facts["drawn"]), set(facts["suppressed"]), set(facts["otherForm"])]
+    assert keys <= set.union(*sets)
+    assert len(facts["drawn"]) + len(facts["suppressed"]) + len(facts["otherForm"]) == len(set.union(*sets))
+    if values is SIGNED:
+        assert {"Signal (+)", "Signal (-)", "Signal"} <= sets[0] and "Signal (2)" in sets[2]
+    else:
+        assert {"Signal", "Signal (2)"} <= sets[0]
+        assert {"Signal (+)", "Signal (-)", "Signal (+) (2)", "Signal (-) (2)"} <= sets[2]
 
 
 @pytest.mark.parametrize("mode", MODES)

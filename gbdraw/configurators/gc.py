@@ -10,12 +10,12 @@ from pandas import DataFrame
 
 from gbdraw.config.models import RenderProfile
 from gbdraw.config.models.objects import ScalarAxisLabelStyle
+from gbdraw.features.colors import series_negative_color
 from gbdraw.layout.series_style import (
     ScalarAxisStyle,
     SeriesBaseline,
     SeriesPaint,
     SeriesStyle,
-    series_negative_color,
 )
 from gbdraw.tracks.parsing import SlotWithParams, slot_skew_fill_colors
 

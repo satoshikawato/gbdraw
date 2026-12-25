@@ -121,6 +121,16 @@ def color_identity(color: object) -> str:
         return text.lower()
 
 
+def series_negative_color(negative_color: str | None, colour: str) -> str | None:
+    """The paint of the part below a numeric series' baseline (GC content, GC skew, depth): its negative colour when
+    that is another colour than the series colour (``color_identity``: ``#A1A1A1`` is ``#a1a1a1``, ``red`` is
+    ``#ff0000``), else none (the series is one paint). The drawing and its Legend rows both read it here."""
+
+    if negative_color is None or color_identity(negative_color) == color_identity(colour):
+        return None
+    return negative_color
+
+
 def other_feature_row_name(feature_type: str) -> str:
     """The name of a type's "other" Legend row, of its features drawn in the
     type's color beside a captioned rule of the type: "other proteins" for CDS,
@@ -336,6 +346,7 @@ __all__ = [
     "build_default_color_map",
     "build_specific_color_rules",
     "color_identity",
+    "series_negative_color",
     "feature_type_color",
     "BLANK_CAPTION_PATTERN",
     "is_blank_caption",
