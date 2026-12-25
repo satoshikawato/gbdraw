@@ -5,7 +5,7 @@ import { createRulePreparation } from '../../gbdraw/web/js/app/rule-matching.js'
 import { createLegendManager } from '../../gbdraw/web/js/app/legend.js';
 import { createFeatureColorActions } from '../../gbdraw/web/js/app/feature-editor/color-actions.js';
 import { createHistoryManager } from '../../gbdraw/web/js/services/history.js';
-import { compileDirectEditorMutationPlan, displayedLegendRowColors } from '../../gbdraw/web/js/app/candidate-render.js';
+import { compileDirectEditorMutationPlan, createShownLegendRowColors } from '../../gbdraw/web/js/app/candidate-render.js';
 import { readFileSync } from 'node:fs';
 import {
   colorRuleLegendGroups, createRuleLegendCaptions, diffLegendIntents, joinedGroupColor, joinedRuleColor, legendRowRules, listedRuleRowRemoval,
@@ -33,12 +33,13 @@ const evaluatePythonRules = (payload) => catalogRulesOver(catalogRows)(payload);
 const synthesizePythonColorRules = (payload) => synthesisOver(catalogRows)(payload);
 // The same rows answered as the Worker answers: a refusal of Python comes back as a Web error with its context.
 const catalogRulesAsWorker = (payload) => catalogRulesOver(catalogRows, { webErrors: true })(payload);
-import { withDrawings, withModeDrawings } from './helpers/drawing-state.mjs';
+import { shownLegendRowColorsReader, withDrawings, withModeDrawings } from './helpers/drawing-state.mjs';
 import { FEATURE_EDITS_SLICE } from '../../gbdraw/web/js/services/drawing/feature-edits.js';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
 import { legendEntryKey, setLegendColor } from '../../gbdraw/web/js/services/drawing/paint.js';
+const shownLegendRowColors = shownLegendRowColorsReader(createShownLegendRowColors);
 // The color actions with the Legend panel's reader of the shown Legend row colors (app-setup.js), uncached here.
-const colorActionsOn = (ports) => createFeatureColorActions({ readLegendRowColors: (drawing) => displayedLegendRowColors(ports.state, drawing, []), ...ports });
+const colorActionsOn = (ports) => createFeatureColorActions({ readLegendRowColors: (drawing) => shownLegendRowColors(ports.state, drawing, []), ...ports });
 // The root's reader without a displayed Result or its inventory: a row shows the color it holds.
 const NO_DISPLAYED_RESULT = { svgContent: { value: null }, originalLegendOrder: { value: [] }, originalLegendColors: { value: {} } };
 // A feature-edits slice over a draft map, so a writer writes the map.
@@ -588,7 +589,7 @@ test('a rule captioned with its own feature type commits while the type\'s row s
   const { view } = s;
   setLegendColor(view.activeDrawing().slices.paint, 'CDS', '#ff8800');
   const legend = createLegendManager({
-    state: view, commitLegendRowRules: () => true, readLegendRowColors: (drawing) => displayedLegendRowColors(view, drawing, [])
+    state: view, commitLegendRowRules: () => true, readLegendRowColors: (drawing) => shownLegendRowColors(view, drawing, [])
   });
   const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys() });
   assert.deepEqual(prepared.diff.update.map(({ caption, color }) => ({ caption, color })), [{ caption: 'CDS', color: '#c83366' }]);
@@ -596,7 +597,7 @@ test('a rule captioned with its own feature type commits while the type\'s row s
 
 // OV-282 (D-26): a palette switch that no Generate drew yet leaves the swatch
 // Python drew in the CDS row's record; the row shows the new palette color
-// (`displayedLegendRowColors`). The Legend preparation and Restore read the
+// (`createShownLegendRowColors`). The Legend preparation and Restore read the
 // color the row shows, never the recorded copy.
 const paletteSwitched = (s, { listed = [], deleted = [] } = {}) => {
   const ref = (value) => ({ value });
@@ -610,7 +611,7 @@ const paletteSwitched = (s, { listed = [], deleted = [] } = {}) => {
   s.state.legendEntries.value = listed;
   const view = withDrawings(s.state);
   const legend = createLegendManager({
-    state: view, commitLegendRowRules: () => true, readLegendRowColors: (drawing) => displayedLegendRowColors(view, drawing, [])
+    state: view, commitLegendRowRules: () => true, readLegendRowColors: (drawing) => shownLegendRowColors(view, drawing, [])
   });
   return { view, legend };
 };
@@ -643,7 +644,7 @@ test('a rule row in the color a palette row shows after a palette switch is no L
   const prepared = await legend.prepareFileLegendEntries([{ caption: 'CDS', color: '#2e7d32' }]);
   assert.deepEqual(prepared.diff.unchanged.map(({ caption, color }) => ({ caption, color })), [{ caption: 'CDS', color: '#2e7d32' }]);
   assert.equal(prepared.apply(), null);
-  const shown = displayedLegendRowColors(view, view.activeDrawing(), []);
+  const shown = shownLegendRowColors(view, view.activeDrawing(), []);
   assert.deepEqual(view.activeDrawing().legendEntries.value.map((entry) => [entry.caption, shown.listed(entry)]), [['CDS', '#2e7d32']]);
   // A rule row in another color than the row shows still stops the commit.
   s.state.legendEntries.value = [recordedCds()];
@@ -698,7 +699,7 @@ test('Restore gives a deleted palette row the palette color it shows after a pal
   const { view, legend } = paletteSwitched(s, { deleted: [recordedCds()] });
   assert.deepEqual(legend.restoreDeletedLegendEntries(), ['CDS']);
   // The row returns holding no color (OV-282): it shows the palette's.
-  const shown = displayedLegendRowColors(view, view.activeDrawing(), []);
+  const shown = shownLegendRowColors(view, view.activeDrawing(), []);
   assert.deepEqual(view.activeDrawing().legendEntries.value.map((entry) => [entry.caption, entry.color, shown.listed(entry)]),
     [['CDS', undefined, '#2e7d32']]);
 });
@@ -770,7 +771,7 @@ const paletteNamedRule = (s, rows) => {
   s.state.legendEntries.value = rows.map(([key]) => ({ caption: key, originalCaption: key }));
   const { view } = s;
   const legend = createLegendManager({
-    state: view, commitLegendRowRules: () => true, readLegendRowColors: (drawing) => displayedLegendRowColors(view, drawing, [])
+    state: view, commitLegendRowRules: () => true, readLegendRowColors: (drawing) => shownLegendRowColors(view, drawing, [])
   });
   /** @type {{ diff: Record<string, { caption: string, color: string }[]> } | null} */
   let prepared = null;
@@ -842,7 +843,7 @@ const typeRowState = async (s, { rows, features, rules, strokeOn, strokes = {}, 
   assert.equal(await s.preparation.prepare(s.state.manualSpecificRules), true);
   s.state.legendEntries.value = listed.map((key) => ({ caption: key, originalCaption: key }));
   return createLegendManager({
-    state: s.view, commitLegendRowRules, readLegendRowColors: (drawing) => displayedLegendRowColors(s.view, drawing, [])
+    state: s.view, commitLegendRowRules, readLegendRowColors: (drawing) => shownLegendRowColors(s.view, drawing, [])
   });
 };
 const typeRowCommit = async ({ edit, commit = [], ...result }) => {
@@ -1199,7 +1200,7 @@ test('the Legend editor recolors the rule of a suffixed row, and only that row',
   const legend = createLegendManager({ state: withDrawings(state), commitLegendRowRules: (build, label) => {
     committed.push({ rules: build(state.manualSpecificRules, (row, patch) => ({ ...row, ...patch })), label });
     return true;
-  }, readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+  }, readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
   assert.equal(legend.updateLegendEntryColor(1, '#00ff00'), true);
   assert.deepEqual(committed, [{ rules: [{ ...rule, color: '#00ff00' }], label: 'Change legend color' }]);
   assert.deepEqual([legend.legendRowHasRules(0), legend.legendRowHasRules(1)], [false, true]);
@@ -1224,7 +1225,7 @@ async function legendRowColorEdit({ rules, features, palette, rows }, index, col
     originalLegendOrder: ref(rows.map(({ key }) => key)), adv: {}
   });
   const legend = createLegendManager({ state: s.view, commitLegendRowRules: s.actions.commitSpecificRules,
-    readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+    readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
   assert.equal(await legend.updateLegendEntryColor(index, color), true);
   return { rules: s.state.manualSpecificRules, steps: s.transactions };
 }
@@ -1341,7 +1342,7 @@ test('the Legend editor recolors every row a merged row stands for, a rule row t
     committed.push({ rules: build(state.manualSpecificRules, (row, patch) => ({ ...row, ...patch })), label });
     options?.afterCommit?.([]);
     return true;
-  }, readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+  }, readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
   assert.equal(legend.legendRowHasRules(0), true, 'the shown row stands for a rule row');
   assert.equal(legend.updateLegendEntryColor(0, '#00ff00'), true);
   assert.deepEqual(committed, [{ rules: [{ ...rule, color: '#00ff00' }], label: 'Change legend color' }]);
@@ -1380,7 +1381,7 @@ test('the popup\'s Legend item scope recolors and restrokes every row a merged r
     const committed = [];
     const defaults = [];
     const legend = createLegendManager({ state: withDrawings(state), commitLegendRowRules: () => assert.fail('no Legend editor commit'),
-      readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+      readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
     const popup = colorActionsOn({
       state: withDrawings(state), getFeatureElements: () => [], getFeatureFillElements: () => [],
       readUserDefaultColor: () => null, setDefaultColor: (_drawing, type, color) => { defaults.push([type, color]); },
@@ -1952,7 +1953,7 @@ test('a Legend recolor of a rule row made while an Add is pending applies after 
     legendStrokeOverrides:{},adv:{}});
   s.state.legendEntries.value=[{caption:'CDS',originalCaption:'CDS',color:'#54bcf8'},{caption:'B',originalCaption:'B',color:'#445566'}];
   assert.equal(await s.preparation.prepare(s.state.manualSpecificRules),true);
-  const legend=createLegendManager({state:s.state,commitLegendRowRules:s.actions.commitSpecificRules,readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, [])});
+  const legend=createLegendManager({state:s.state,commitLegendRowRules:s.actions.commitSpecificRules,readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, [])});
   assert.equal(legend.legendRowHasRules(1),true);
   const [add,release]=await held(s.actions.addSpecificRule());
   const recolored=legend.updateLegendEntryColor(1,'#000000');
@@ -2095,7 +2096,7 @@ test('a commit orders the rows of a palette rule for every type by the key of ea
         return { add: diff.add.map(({ caption, color }) => ({ caption, color })), retire: diff.remove.map(({ caption }) => caption) };
       } };
     },
-    readLegendRowColors: (drawing) => displayedLegendRowColors(drawingState, drawing, []),
+    readLegendRowColors: (drawing) => shownLegendRowColors(drawingState, drawing, []),
     projectPaletteAndRules: () => true, ports: { requestAutomaticRerender: () => true }
   });
   assert.equal(await actions.commitSpecificRules(() => ({
@@ -2672,7 +2673,7 @@ test('a rule commit keeps a shown rule row while another rule\'s match is not kn
   s.state.manualSpecificRules.push({ feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'foo' });
   s.state.legendEntries.value = [{ caption: 'Foo renamed', originalCaption: 'foo' }, { caption: 'other proteins', originalCaption: 'other proteins' }];
   const legend = createLegendManager({
-    state: s.view, commitLegendRowRules: () => true, readLegendRowColors: (drawing) => displayedLegendRowColors(s.view, drawing, [])
+    state: s.view, commitLegendRowRules: () => true, readLegendRowColors: (drawing) => shownLegendRowColors(s.view, drawing, [])
   });
   let live = null;
   s.setLegendPreparation(async (intents) => {

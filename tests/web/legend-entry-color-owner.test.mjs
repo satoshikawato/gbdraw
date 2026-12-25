@@ -11,7 +11,7 @@ import test from 'node:test';
 import { File } from 'node:buffer';
 import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
-import { withDrawings } from './helpers/drawing-state.mjs';
+import { shownLegendRowColorsReader, withDrawings } from './helpers/drawing-state.mjs';
 import { Node, row, svgOf } from './helpers/legend-result-svg.mjs';
 
 globalThis.window = {
@@ -31,7 +31,8 @@ installSessionImportWorker();
 const { normalizeEditorStateData } = await import('../../gbdraw/web/js/services/config.js');
 const { captureLegendPaint } = await import('../../gbdraw/web/js/services/drawing/paint.js');
 const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
-const { displayedLegendRowColors, keptLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
+const { createShownLegendRowColors, keptLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
+const shownLegendRowColors = shownLegendRowColorsReader(createShownLegendRowColors);
 
 const ref = (value) => ({ value });
 
@@ -55,7 +56,7 @@ test('a Generate lists the rows of Python\'s with no color, and Save writes neit
     skipCaptureBaseConfig: ref(false), svgContent: ref(null)
   });
   const actions = createLegendEntryActions({
-    state, readLegendRowColors: (drawing) => displayedLegendRowColors(state, drawing, [])
+    state, readLegendRowColors: (drawing) => shownLegendRowColors(state, drawing, [])
   });
   actions.extractLegendEntries({ replaceGeneratedInventory: true });
   const saved = captureLegendPaint(state.activeDrawing().slices.paint).legendEntries;
@@ -63,7 +64,7 @@ test('a Generate lists the rows of Python\'s with no color, and Save writes neit
     ['CDS', null], ['tRNA', null], ['Mine', '#123456']
   ], 'the rows of Python\'s hold no color, the user-colored one neither; the editor row its own');
   assert.deepEqual(state.originalLegendColors.value, { CDS: '#84b9ec', tRNA: '#ddce76' }, 'Python\'s swatches are the Result\'s');
-  const shown = displayedLegendRowColors(state, state.activeDrawing(), []);
+  const shown = shownLegendRowColors(state, state.activeDrawing(), []);
   assert.deepEqual(state.activeDrawing().legendEntries.value.map((entry) => shown.listed(entry)), ['#84b9ec', '#ff8800', '#123456']);
 });
 
@@ -82,7 +83,7 @@ test('a recolored row of Python\'s holds no color, its override does, and Load s
     legendStrokeOverrides: {}, legendColorOverrides: {}, manualSpecificRules: [],
     skipCaptureBaseConfig: ref(false), svgContent: ref(null)
   });
-  const actions = createLegendEntryActions({ state, readLegendRowColors: (drawing) => displayedLegendRowColors(state, drawing, []) });
+  const actions = createLegendEntryActions({ state, readLegendRowColors: (drawing) => shownLegendRowColors(state, drawing, []) });
   actions.extractLegendEntries({ replaceGeneratedInventory: true });
   const drawing = state.activeDrawing();
   assert.equal(actions.updateLegendEntryColor(0, '#00aa00'), true);
@@ -120,7 +121,7 @@ test('a Legend pick of black, or of another translucent color, on a translucent 
     legendStrokeOverrides: {}, legendColorOverrides: { CDS: '#00000080', tRNA: '#ff000080' }, manualSpecificRules: [],
     skipCaptureBaseConfig: ref(false), svgContent: ref(null)
   });
-  const actions = createLegendEntryActions({ state, readLegendRowColors: (drawing) => displayedLegendRowColors(state, drawing, []) });
+  const actions = createLegendEntryActions({ state, readLegendRowColors: (drawing) => shownLegendRowColors(state, drawing, []) });
   actions.extractLegendEntries({ replaceGeneratedInventory: true });
   assert.equal(actions.updateLegendEntryColor(0, '#000000'), true, '#000000 on a row shown #00000080 is a change');
   assert.equal(actions.updateLegendEntryColor(1, '#00000080'), true, '#00000080 on a row shown #ff000080 is a change');
@@ -143,14 +144,14 @@ test('a second Generate\'s swatches replace the first\'s, and the rows show them
     legendStrokeOverrides: {}, legendColorOverrides: {}, manualSpecificRules: [],
     skipCaptureBaseConfig: ref(false), svgContent: ref(null)
   });
-  const actions = createLegendEntryActions({ state, readLegendRowColors: (drawing) => displayedLegendRowColors(state, drawing, []) });
+  const actions = createLegendEntryActions({ state, readLegendRowColors: (drawing) => shownLegendRowColors(state, drawing, []) });
   actions.extractLegendEntries({ replaceGeneratedInventory: true });
   const first = state.originalLegendColors.value;
   svg = svgOf([row('CDS', '#2e7d32', 0), row('tRNA', '#ddce76', 20), row('My regions', '#abcdef', 40)]);
   actions.extractLegendEntries({ replaceGeneratedInventory: true });
   assert.deepEqual(state.originalLegendColors.value, { CDS: '#2e7d32', tRNA: '#ddce76', 'My regions': '#abcdef' });
   assert.deepEqual(first, { CDS: '#84b9ec', tRNA: '#ddce76' }, 'the first Result\'s colors, which a held figure keeps, stay as they were');
-  const shown = displayedLegendRowColors(state, state.activeDrawing(), []);
+  const shown = shownLegendRowColors(state, state.activeDrawing(), []);
   assert.deepEqual(state.activeDrawing().legendEntries.value.map((entry) => [entry.originalCaption, shown.listed(entry)]),
     [['CDS', '#2e7d32'], ['tRNA', '#ddce76'], ['My regions', '#abcdef']]);
   // A row the user colored shows the edit; its record keeps Python's swatch, which the extraction reads.

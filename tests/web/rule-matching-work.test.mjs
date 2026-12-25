@@ -8,15 +8,16 @@ import { createRulePreparation } from '../../gbdraw/web/js/app/rule-matching.js'
 import { compileDirectEditorMutationPlan } from '../../gbdraw/web/js/app/candidate-render.js';
 import { displayedFeatureAddressing } from '../../gbdraw/web/js/services/feature-override-identity.js';
 import { createFeatureColorActions } from '../../gbdraw/web/js/app/feature-editor/color-actions.js';
-import { displayedLegendRowColors } from '../../gbdraw/web/js/app/candidate-render.js';
+import { createShownLegendRowColors } from '../../gbdraw/web/js/app/candidate-render.js';
 import { createFeatureRuleActions } from '../../gbdraw/web/js/app/feature-editor/rule-actions.js';
-import { withDrawings } from './helpers/drawing-state.mjs';
+import { shownLegendRowColorsReader, withDrawings } from './helpers/drawing-state.mjs';
 import {
   catalogRulesOver, groupColorRulesOver, ownCommittedRequest, storedRowRulesOver, synthesisOver
 } from './helpers/python-evaluator.mjs';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
+const shownLegendRowColors = shownLegendRowColorsReader(createShownLegendRowColors);
 // The color actions with the Legend panel's reader of the shown Legend row colors (app-setup.js), uncached here.
-const colorActionsOn = (ports) => createFeatureColorActions({ readLegendRowColors: (drawing) => displayedLegendRowColors(ports.state, drawing, []), ...ports });
+const colorActionsOn = (ports) => createFeatureColorActions({ readLegendRowColors: (drawing) => shownLegendRowColors(ports.state, drawing, []), ...ports });
 
 // The Legend owner's writer of a row's own color (app/feature-editor.js wires it); these tests record its calls.
 const legendRowColorWrites = [];

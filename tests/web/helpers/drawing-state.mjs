@@ -297,6 +297,12 @@ const pythonLegendRowsProperty = (fixture) => (!('svgContainer' in fixture) || '
 // A state fixture that is no drawing store (its own `activeDrawing`) with Python's Legend rows of its surface,
 // built as `withDrawings` builds them.
 export const withPythonLegendRows = (fixture) => Object.defineProperties(fixture, pythonLegendRowsProperty(fixture));
+// The colors a drawing's Legend rows show while it is the shown drawing (app-setup.js `readLegendRowColors` of
+// the shown drawing), read through a new `createShownLegendRowColors` of the module copy the test imports
+// (`create`), so every call derives them: `state` with `drawing` shown, over `drawnTracks`.
+export const shownLegendRowColorsReader = (create) => (state, drawing, drawnTracks = []) => create({
+  state: Object.create(state, { activeDrawing: { value: () => drawing } }), readDrawnTracks: () => drawnTracks
+}).value;
 
 // The fixture with the drawing store that services and owners read
 // (`state.drawingOf`, `state.drawingList()`, `state.activeDrawing()`): the
