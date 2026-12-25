@@ -255,14 +255,15 @@ def capture_gui_precomputed_circular_rings(
         reference_side.select_option("subject")
         expect(reference_side).to_have_value("subject")
 
-        companion_labels = page.locator("label").filter(
+        # Each ring row's "Comparison sequence" caption heads that row's files; its "Add file" input takes the FASTA.
+        companion_rows = page.locator("[data-ring-row-files]").filter(
             has_text="Comparison sequence"
         )
-        expect(companion_labels).to_have_count(3)
+        expect(companion_rows).to_have_count(3)
         for index, (report, label) in enumerate(
             zip(comparison_reports, CIRCULAR_RING_LABELS, strict=True)
         ):
-            companion_labels.nth(index).locator("input[type=file]").set_input_files(
+            companion_rows.nth(index).get_by_label("Add file", exact=True).set_input_files(
                 report["fasta"]
             )
             ring_label = page.get_by_label(
