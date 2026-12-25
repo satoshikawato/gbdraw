@@ -86,8 +86,11 @@
   error is fixed. Before, the CLI checked each of these over the whole table before the
   next, so it could name another line than the Web app (a later one, or an earlier one
   when a regular expression came first), and it refused a repeated annotation id only
-  after every row, without its line. The CLI's refusal of a repeated annotation id now
-  begins `Annotation table row N:`, as its other annotation row refusals do. In the Python API, `read_label_override_table` refuses a row with an empty
+  after every row, without its line. The annotation table reader's refusal of a repeated
+  annotation id (in the CLI, and in `read_annotation_table` and
+  `annotation_sets_from_dataframe` of the Python API) now begins
+  `Annotation table row N:`, as its other row refusals do; `AnnotationSet` keeps its
+  message. In the Python API, `read_label_override_table` refuses a row with an empty
   record, type, qualifier or value when it reads the table; before, when the diagram was
   drawn.
 - Fixed: In the Web app, the Specific colors rule editor and a new color given to a
