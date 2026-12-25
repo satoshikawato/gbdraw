@@ -226,7 +226,7 @@ import {
   applySpecificRuleProvenance, savedFeatureColorEdits, savedSpecificRules
 } from './specific-color-rules.js';
 import { isLegendOrderEdited } from './legend-svg.js';
-import { editorStateOfLegendEditLeaves, entriesOfFoldedRuleRows, readLegendEditLeaves, resultSvgReader, ruleRowNamesFolded } from './legend-draft-rows.js';
+import { editorStateOfLegendEditLeaves, legendOfFoldedRuleRows, readLegendEditLeaves, resultSvgReader, ruleRowNamesFolded } from './legend-draft-rows.js';
 /** @import { ResultSvgReader } from './legend-draft-rows.js' */
 import { readStoredLegendRows, readStoredLegendTexts } from './stored-legend-rows.js';
 import { PAINT_SLICE, captureFeatureFills, captureLegendPaint } from './drawing/paint.js';
@@ -3402,13 +3402,15 @@ export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sou
     : { editorState: data.editorState, features: data.features };
   const edits = normalizeEditorStateData(isPlainObject(slice?.editorState) ? slice.editorState : {});
   const kept = normalizeEditorStateData(isPlainObject(setEditorState) ? /** @type {Record<string, any>} */ (setEditorState) : {});
-  const savedEntries = [...edits.legend.entries, ...edits.legend.dormantEntries];
-  // A rule row's name moves to its rule's caption, read once here with the saved Results (D-106).
-  const folded = ruleRowNamesFolded({ rules: savedSpecificRules(rules, typeColors), legendEntries: savedEntries, originalLegendOrder: kept.legend.originalOrder }, drawn);
+  // A rule row's name moves to its rule's caption, read once here with the saved Results from the listed, hidden and
+  // dormant rows (D-106); the listed and dormant rows then hold no second carrier of it.
+  const folded = ruleRowNamesFolded({ rules: savedSpecificRules(rules, typeColors), legend: edits.legend, originalLegendOrder: kept.legend.originalOrder }, drawn);
+  const lists = legendOfFoldedRuleRows(edits.legend, folded.keys);
+  const savedEntries = [...lists.entries, ...lists.dormantEntries];
   return {
     featureColorOverrides: savedFeatureColorEdits(cloneJsonObject(slice?.features?.featureColorOverrides), { rules, typeColors }),
     featureStrokeOverrides: edits.featureStrokes.overrides,
-    legendEntries: entriesOfFoldedRuleRows(savedEntries, folded.keys),
+    legendEntries: savedEntries,
     legendColorOverrides: edits.legend.colorOverrides,
     legendStrokeOverrides: edits.legend.strokeOverrides,
     originalLegendColors: kept.legend.originalColors,
@@ -7388,11 +7390,12 @@ const readStoredDrawingDraft = async (view, repairs) => {
     repairs, path: editorPath, sessionVersion: view.sourceSessionVersion, ruleRowRekeys: view.ruleRowRekeys
   });
   // A Session that recorded no `orderEdited` reads it from its saved rows.
-  // The rule rows whose name Load read into their rules with the saved Results (`savedResultEdits`, D-106).
+  // The rule rows whose name Load read into their rules with the saved Results (`savedResultEdits`, D-106): their
+  // listed and hidden rows named by their keys, their dormant names left out.
   const named = view.ruleRowNames && view.ruleRowNames.foldedRuleRowNames.size > 0 && Array.isArray(view.config.rules) ? view.ruleRowNames : null;
   const loadedEditorState = {
     ...editorState, legend: { ...editorState.legend, orderEdited: editorState.legend.orderEdited ?? view.listedOrderEdited,
-      entries: named ? entriesOfFoldedRuleRows(editorState.legend.entries, named.foldedRuleRowNames) : editorState.legend.entries }
+      ...(named ? legendOfFoldedRuleRows(editorState.legend, named.foldedRuleRowNames) : {}) }
   };
   // A field the file's version did not write yet is dropped with a row, as any other field no writer wrote.
   const unwritten = unwrittenSliceFields(slice.config, view.sliceVersion);

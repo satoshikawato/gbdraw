@@ -1615,8 +1615,9 @@ export const reconcileMountedResult = (svg, operations, { resultIndex = 0, domai
  * @property {string[]} originalLegendOrder The captions of the rows Python drew (the Legend inventory).
  * @property {readonly Partial<SpecificColorRule>[]} rules The color rules the mode's drawing loads, read as saved rules,
  *   each rule row's name in its rule's caption (`ruleRowNamesFolded`, D-106).
- * @property {ReadonlySet<PythonLegendKey>} foldedRuleRowNames The rule rows whose listed name moved to their rules; the
- *   drawing's draft takes the same rules and names them by their keys (`readStoredDrawingDraft`).
+ * @property {ReadonlySet<PythonLegendKey>} foldedRuleRowNames The keys whose listed, hidden or dormant name moved to
+ *   their rules; the drawing's draft takes the same rules, names those listed and hidden rows by their keys and leaves
+ *   those dormant names out (`readStoredDrawingDraft`, `legendOfFoldedRuleRows`).
  * @property {FeatureTypeColors} palette The drawing's type colors, in which its Results' rule rows are keyed.
  * @property {readonly LegendRuleRowRekey[]} [ruleRowRekeys] The rows of the mode's Legend that Load moved to the ids
  *   of their rules (`sessionLegendEditsByRuleRowId`); the other fields are already under the ids.
