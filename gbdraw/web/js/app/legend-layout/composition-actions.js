@@ -10,6 +10,7 @@ import { normalizeCanvasPadding } from '../../services/canvas-padding.js';
 import { legendPositionOfMode, readLegendPositionOfMode } from '../../services/layout-preferences.js';
 import { LEGEND_POSITIONS } from '../../contracts/schema.generated.js';
 import { LEGEND_GROUP_SELECTOR, LENGTH_BAR_ID, PLOT_TITLE_ID } from '../../services/drawn-groups.js';
+import { COMPOSITION_FAILURE_CODE } from '../../utils/error-normalization.js';
 /** @import { LayoutBox, CompositionCanvasPaddingPx, CompositionSpacingPx, CompositionOverlayPolicy, RequestedCanvas } from '../../services/legend-layout.js' */
 /** @import { LoadRepair } from '../../utils/load-repairs.js' */
 /** @import { HistoryIntentChange } from '../../services/history.js' */
@@ -190,7 +191,7 @@ export class CompositionMetadataError extends Error {
    * @param {string} message
    * @param {string} [code]
    */
-  constructor(message, code = 'INVALID_COMPOSITION_METADATA') {
+  constructor(message, code = COMPOSITION_FAILURE_CODE.invalidMetadata) {
     super(message);
     this.name = 'CompositionMetadataError';
     this.code = code;
@@ -556,13 +557,13 @@ const validateLegendReflow = (value, { required }) => {
  * @returns {CompositionMetadata}
  */
 export const parseCompositionMetadata = (svg) => {
-  if (!svg?.getAttribute) fail('A root SVG element is required.', 'INVALID_SVG');
+  if (!svg?.getAttribute) fail('A root SVG element is required.', COMPOSITION_FAILURE_CODE.invalidSvg);
   const schema = svg.getAttribute(COMPOSITION_SCHEMA_ATTRIBUTE);
   const raw = svg.getAttribute(COMPOSITION_METADATA_ATTRIBUTE);
   if (schema === null && raw === null) {
     fail(
       'This SVG has no gbdraw composition metadata. Regenerate it, or import it through the legacy session adapter.',
-      'MISSING_COMPOSITION_METADATA'
+      COMPOSITION_FAILURE_CODE.missingMetadata
     );
   }
   if (schema === null || raw === null) {
@@ -1665,7 +1666,7 @@ export const normalizeLegacyComposition = (
   svg,
   { legendSide = 'none', titleSide = 'none', userDeltas: savedUserDeltas = null } = {}
 ) => {
-  if (!svg?.getAttribute) fail('A root SVG element is required.', 'INVALID_SVG');
+  if (!svg?.getAttribute) fail('A root SVG element is required.', COMPOSITION_FAILURE_CODE.invalidSvg);
   if (svg.getAttribute(COMPOSITION_SCHEMA_ATTRIBUTE) !== null || svg.getAttribute(COMPOSITION_METADATA_ATTRIBUTE) !== null) {
     return bindCompositionMetadata(svg);
   }

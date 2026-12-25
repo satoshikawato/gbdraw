@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { normalizeCircularGeometryShortcuts } from '../../gbdraw/web/js/services/circular-track-slot-model.js';
-import { diagnosticError, liveEditFailure, normalizeCaughtError, normalizeUserFacingError, operationErrorTitle, OUT_OF_MEMORY_CODE } from '../../gbdraw/web/js/utils/error-normalization.js';
+import { COMPOSITION_FAILURE_CODE, diagnosticError, liveEditFailure, normalizeCaughtError, normalizeUserFacingError, operationErrorTitle, OUT_OF_MEMORY_CODE } from '../../gbdraw/web/js/utils/error-normalization.js';
 import { deserializeWorkerError, normalizeGenerationResponse } from '../../gbdraw/web/js/services/diagram-generation.js';
 import { MODE_PROFILE_DATA } from '../../gbdraw/web/js/mode-profiles.generated.js';
 import { COMPOSITION_METADATA_ATTRIBUTE, COMPOSITION_SCHEMA_ATTRIBUTE, CompositionMetadataError, parseCompositionMetadata } from '../../gbdraw/web/js/app/legend-layout/composition-actions.js';
@@ -1200,8 +1200,9 @@ test('OV-4756: every composition failure is a Result that cannot be read, by its
     'missing': compositionFailure(null, null),
     'no root SVG': compositionFailure(null, null, false)
   };
-  assert.deepEqual(Object.values(failures).map((error) => error.code), ['INVALID_COMPOSITION_METADATA', 'INVALID_COMPOSITION_METADATA',
-    'INVALID_COMPOSITION_METADATA', 'INVALID_COMPOSITION_METADATA', 'INVALID_COMPOSITION_METADATA', 'MISSING_COMPOSITION_METADATA', 'INVALID_SVG']);
+  const { invalidMetadata, missingMetadata, invalidSvg } = COMPOSITION_FAILURE_CODE;
+  assert.deepEqual(Object.values(failures).map((error) => error.code), [invalidMetadata, invalidMetadata, invalidMetadata, invalidMetadata,
+    invalidMetadata, missingMetadata, invalidSvg]);
   for (const [kind, error] of Object.entries(failures)) {
     const load = normalizeUserFacingError(error, { operation: 'session-load' });
     assert.deepEqual([kind, load.code, load.stage, load.context, load.actions], [kind, 'RESULT_INVALID', 'result-admission', {}, ['select-input']]);

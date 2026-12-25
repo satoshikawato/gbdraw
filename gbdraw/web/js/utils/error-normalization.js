@@ -619,10 +619,13 @@ const fieldName = (field) => {
  */
 export const settingName = (key) => (key.includes('.') && Object.hasOwn(FIELD_LABELS, key) ? namePart(key) : null);
 const CODES = new Set(Object.keys(DEFINITIONS));
-// The codes of a `CompositionMetadataError` (app/legend-layout/composition-actions.js): each says that a Result's diagram
-// composition cannot be read, so the Result is one that cannot be admitted, never a Session file that is not JSON
-// (OV-4755, OV-4756). The code decides, not the message.
-const COMPOSITION_FAILURE_CODES = new Set(['INVALID_COMPOSITION_METADATA', 'MISSING_COMPOSITION_METADATA', 'INVALID_SVG']);
+// The codes of a `CompositionMetadataError`, which app/legend-layout/composition-actions.js throws: each says that a
+// Result's diagram composition cannot be read, so the Result is one that cannot be admitted, never a Session file that
+// is not JSON (OV-4755, OV-4756). The code decides, not the message.
+export const COMPOSITION_FAILURE_CODE = Object.freeze({
+  invalidMetadata: 'INVALID_COMPOSITION_METADATA', missingMetadata: 'MISSING_COMPOSITION_METADATA', invalidSvg: 'INVALID_SVG'
+});
+const COMPOSITION_FAILURE_CODES = new Set(Object.values(COMPOSITION_FAILURE_CODE));
 /** @type {{ code: string, stage: string }} */
 const COMPOSITION_FAILURE = Object.freeze({ code: 'RESULT_INVALID', stage: 'result-admission' });
 // Python exception classes the adapter may name for RENDER_FAILED (class names, never messages).
