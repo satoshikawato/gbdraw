@@ -5037,7 +5037,14 @@ def _assemble_circular_record(
         ),
         # One circle draws no depth track: the record's own tracks are the ones drawn.
         depth_below=depth_tracks_drawing_below([record.depth_tracks or ()]) if builds_table else frozenset(),
-        series_names=series_track_names(legend_slots, configurators.gc, record.depth_tracks, show_gc=profile.show_gc),
+        series_names=series_track_names(
+            legend_slots,
+            configurators.gc,
+            configurators.skew,
+            record.depth_tracks,
+            show_gc=profile.show_gc,
+            show_skew=profile.show_skew,
+        ),
     )
     legend_table = LegendTable()
     if builds_table:

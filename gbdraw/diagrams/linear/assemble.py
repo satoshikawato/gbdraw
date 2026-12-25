@@ -3415,8 +3415,10 @@ def _linear_legend_table(
         series_names=series_track_names(
             slots,
             configurators.gc,
+            configurators.skew,
             depth.representative_depth_data if render_context.depth_enabled else (),
             show_gc=profile.show_gc,
+            show_skew=profile.show_skew,
         ),
         regions_left_out=(
             (slot_id, record_index)

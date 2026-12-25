@@ -3534,21 +3534,22 @@ def _canvas_legend_table_and_ring_names(
     tracks: CircularTrackInputs,
     *,
     profile: CircularRenderProfile,
-    legend: str,
+    builds_table: bool,
     depth_config: DepthConfigurator | None,
     record_depth_tracks: Sequence[Sequence[DepthTrackData]] | None,
     available_depth_track_count: int,
     conservation_legend: Sequence[ConservationLegendSource],
     conservation_min_identity: float,
 ) -> tuple[LegendTable, dict[int, DrawnLegendName]]:
-    """The table the Multi-Record Canvas's shared Legend draws (empty with Legend position ``none``), and the name
-    that table gives each similarity ring, by ring (``LegendTable.ring_names``), for every record's copy of the ring.
+    """The table of the Multi-Record Canvas's shared Legend, and the name that table gives each similarity ring, by
+    ring (``LegendTable.ring_names``), for every record's copy of the ring.
 
-    With no Legend but with rings, the table is still built, so the rings are named as a drawn Legend would name them.
+    ``builds_table`` says whether the table is built (else it is empty): with no Legend but with rings it still is, so
+    the rings are named as a drawn Legend would name them; the caller then draws no row of it.
     """
 
     legend_table = LegendTable()
-    if legend != "none" or conservation_legend:
+    if builds_table:
         legend_slots, legend_annotations = plan_circular_annotation_slots(
             tracks,
             records,
@@ -3573,10 +3574,7 @@ def _canvas_legend_table_and_ring_names(
             conservation_legend=conservation_legend,
             conservation_min_identity=conservation_min_identity,
         )
-    ring_names = legend_table.ring_names()
-    if legend == "none":
-        legend_table = LegendTable()
-    return legend_table, ring_names
+    return legend_table, legend_table.ring_names()
 
 
 def _record_feature_density(
@@ -4036,7 +4034,12 @@ def _circular_grid_legend(grid: _CircularGrid) -> _CircularGridLegend:
         # Each record draws its own depth tracks.
         depth_below=depth_tracks_drawing_below(grid.depth_data or ()) if builds_table else frozenset(),
         series_names=series_track_names(
-            legend_slots, gc_config, representative_depth_tracks(grid.depth_data), show_gc=profile.show_gc
+            legend_slots,
+            gc_config,
+            skew_config,
+            representative_depth_tracks(grid.depth_data),
+            show_gc=profile.show_gc,
+            show_skew=profile.show_skew,
         ),
     )
     legend_table, ring_names = _canvas_legend_table_and_ring_names(
@@ -4044,13 +4047,15 @@ def _circular_grid_legend(grid: _CircularGrid) -> _CircularGridLegend:
         legend_sources,
         CircularTrackInputs(tracks.slots, tracks.implicit, tracks.axis_index, annotations=grid.annotations),
         profile=profile,
-        legend=inputs.legend,
+        builds_table=builds_table,
         depth_config=depth_config,
         record_depth_tracks=grid.depth_data,
         available_depth_track_count=tracks.available_depth_track_count,
         conservation_legend=grid.conservation.legend,
         conservation_min_identity=float(grid.thresholds.identity),
     )
+    if inputs.legend == "none":
+        legend_table = LegendTable()
     return _CircularGridLegend(legend_canvas_config, legend_sources, legend_table, ring_names, gc_frames)
 
 
