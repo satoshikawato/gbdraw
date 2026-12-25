@@ -870,7 +870,7 @@ export const validateTrackSlotBindingInvariants = (
     const z = parseSlotZIndex(slot.z, `${modeLabel} track slot '${id}' z`);
 
     if (enabled && layoutKind === 'linear') {
-      side = side ?? (renderer === 'annotations' ? 'above' : 'below');
+      side = side ?? (renderer === 'annotations' ? AUTOMATIC_ANNOTATION_LANE_SIDES.linear : 'below');
       if (side === 'overlay' && !['features', 'annotations'].includes(renderer)) {
         throw new Error(
           `Linear track slot '${id}' uses side=overlay, which is only supported for features and annotations.`

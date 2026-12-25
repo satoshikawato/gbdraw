@@ -460,18 +460,21 @@ test('derives omitted Circular sides while keeping Feature lanes authoritative',
   );
 });
 
-// Python owns the side a Circular annotations row with no side is drawn at; tools/generate_web_contracts.py writes it
-// into AUTOMATIC_ANNOTATION_LANE_SIDES, and the slot model and the binding checks read it there, not from a copy.
-test('an omitted Circular annotations side is the generated default side, with no Web copy', async () => {
+// Python owns the side an annotations row with no side is drawn at, in both modes; tools/generate_web_contracts.py
+// writes it into AUTOMATIC_ANNOTATION_LANE_SIDES, and the slot models and the binding checks read it there, not from a
+// copy. The generated values equal the literals they replace, so only the source shows a copy.
+test('an omitted annotations side is the generated default side, with no Web copy', async () => {
   const { AUTOMATIC_ANNOTATION_LANE_SIDES } = await import(
     pathToFileURL(join(tempRoot, 'contracts', 'schema.generated.js'))
   );
+  const { defaultSlot } = await import(pathToFileURL(join(tempRoot, 'services', 'linear-track-slot-model.js')));
   const sideLess = annotation('notes', { params: { set_id: 'review' } });
   delete sideLess.side;
   assert.equal(normalizeCircularTrackSlot(sideLess).side, AUTOMATIC_ANNOTATION_LANE_SIDES.circular);
-  for (const leaf of ['track-slot-validation.js', 'circular-track-slot-model.js']) {
+  assert.equal(defaultSlot('annotations').side, AUTOMATIC_ANNOTATION_LANE_SIDES.linear);
+  for (const leaf of ['track-slot-validation.js', 'circular-track-slot-model.js', 'linear-track-slot-model.js']) {
     const source = await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'services', leaf), 'utf8');
-    assert.doesNotMatch(source, /'annotations' \? 'outside'|side = 'outside'/, leaf);
+    assert.doesNotMatch(source, /'annotations' \? '(?:outside|above)'|side = 'outside'/, leaf);
   }
 });
 

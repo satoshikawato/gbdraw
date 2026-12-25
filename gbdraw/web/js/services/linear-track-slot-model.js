@@ -179,7 +179,9 @@ export const defaultSlot = (renderer, overrides = {}) => {
     enabled: overrides.enabled !== false,
     side: normalizeSide(
       overrides.side,
-      normalizedRenderer === 'features' ? 'overlay' : (normalizedRenderer === 'annotations' ? 'above' : 'below')
+      normalizedRenderer === 'features'
+        ? 'overlay'
+        : (normalizedRenderer === 'annotations' ? AUTOMATIC_ANNOTATION_LANE_SIDES.linear : 'below')
     ),
     height: normalizePxText(overrides.height, 'height'),
     spacing: normalizePxText(overrides.spacing, 'spacing'),
