@@ -5434,16 +5434,25 @@ def _take_legacy_record_rows(files: dict[str, object]) -> list[_LegacyRecordRow]
     return rows
 
 
-def _take_legacy_comparison_setting(config: dict[str, object]) -> _LegacyComparisonSetting:
-    """Remove ``blastSource`` and ``adv.blastSource`` from ``config`` and return the setting they held."""
+def _legacy_comparison_setting(config: Mapping[str, object]) -> _LegacyComparisonSetting:
+    """The comparison setting a legacy draft's ``blastSource`` (or ``adv.blastSource``) held, as Load reads it: a
+    missing or unknown source is LOSAT and "none" is no comparison. Load's migration and the Session 27-30 replay
+    both read it here."""
 
-    adv_value = config.get("adv")
-    adv = dict(adv_value) if isinstance(adv_value, Mapping) else {}
-    raw_source = config.get("blastSource", adv.get("blastSource"))
-    setting = _LegacyComparisonSetting(
+    adv = config.get("adv")
+    raw_source = config.get("blastSource", adv.get("blastSource") if isinstance(adv, Mapping) else None)
+    return _LegacyComparisonSetting(
         default_source=_legacy_comparison_source(raw_source),
         mode="none" if str(raw_source or "").strip().lower() == "none" else "adjacent",
     )
+
+
+def _take_legacy_comparison_setting(config: dict[str, object]) -> _LegacyComparisonSetting:
+    """Remove ``blastSource`` and ``adv.blastSource`` from ``config`` and return the setting they held."""
+
+    setting = _legacy_comparison_setting(config)
+    adv_value = config.get("adv")
+    adv = dict(adv_value) if isinstance(adv_value, Mapping) else {}
     config.pop("blastSource", None)
     adv.pop("blastSource", None)
     config["adv"] = adv
@@ -8056,11 +8065,16 @@ def _append_linear_gui_args(
         temp_dir=temp_dir,
     )
     table_file_names: dict[str, str] = {}
-    if any(record.card.get("blast") for record in record_inputs):
-        table_file_names = _append_linear_uploaded_tables(
-            run_args, invocation_args, bindings, session=session, record_inputs=record_inputs, temp_dir=temp_dir
-        )
-    elif (program := _gui_linear_losat_program(config, adv)) == "blastp":
+    # OV-4765: the comparison source is read as Load reads it; "Run LOSAT" searches every adjacent pair and leaves a
+    # table on a card undrawn, as the Web and gbdraw 0.13.0 do.
+    setting = _legacy_comparison_setting(config)
+    program = _gui_linear_losat_program(config, adv) if setting.mode == "adjacent" else ""
+    if setting.mode == "adjacent" and setting.default_source == "upload":
+        if any(record.card.get("blast") for record in record_inputs):
+            table_file_names = _append_linear_uploaded_tables(
+                run_args, invocation_args, bindings, session=session, record_inputs=record_inputs, temp_dir=temp_dir
+            )
+    elif program == "blastp":
         _append_linear_gui_blastp_args(
             run_args,
             invocation_args,
@@ -8503,13 +8517,10 @@ def _card_window_span(number: int, window: Mapping[str, object]) -> str:
 
 
 def _gui_linear_losat_program(config: Mapping[str, Any], adv: Mapping[str, Any]) -> str:
-    """The LOSAT program of a Linear Session 27-30's comparisons, "" when they are not searched; a program the Web
-    does not know reads as blastn, as its ``VALID_LOSAT_PROGRAMS`` reads it."""
+    """The LOSAT program of a Linear Session 27-30's searched comparisons; a program the Web does not know reads as
+    blastn, as its ``VALID_LOSAT_PROGRAMS`` reads it."""
 
-    blast_source = str(config.get("blastSource") or adv.get("blastSource") or "").strip().lower()
     losat_program = str(config.get("losatProgram") or adv.get("losatProgram") or "").strip().lower()
-    if blast_source != "losat":
-        return ""
     return losat_program if losat_program in ("blastn", "tblastx", "blastp") else "blastn"
 
 

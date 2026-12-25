@@ -2894,7 +2894,8 @@ def _released_linear_blast_session(
         "format": "gbdraw-session",
         "version": 30,
         "createdAt": "2026-07-30T00:00:00Z",
-        "config": {"form": {"prefix": "released-blast"}, "adv": {}},
+        # The 0.12 and 0.13 writers stored the upload source with an uploaded table (OV-4765).
+        "config": {"form": {"prefix": "released-blast"}, "adv": {"blastSource": "upload"}},
         "ui": {"mode": "linear", "lInputType": "gb"},
         "files": {"linearSeqs": seqs},
     }

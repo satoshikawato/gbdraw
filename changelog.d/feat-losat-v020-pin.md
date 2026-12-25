@@ -19,6 +19,8 @@
 - Fixed: in the replay of such a Linear Session, a comparison table uploaded on any sequence compares that sequence
   with the next one, as in the Web app. Before, a table on a sequence that followed one without a table compared the
   wrong pair of sequences. A table on the last sequence has no next sequence and is not drawn, as in the Web app.
+- Fixed: such a Linear Session saved with "Run LOSAT" selected and an uploaded comparison table left on a sequence now
+  replays as the Web app draws it: the search runs and the leftover table is not drawn.
 - Fixed: in the Web app, when a Linear card holds a file of several records with none chosen and Generate gives
   each record its own card, the records keep the card's reverse complement on every record and its crop on the first
   record, whether a loaded Session set them or they were typed in the card. Before, Generate dropped both without a
