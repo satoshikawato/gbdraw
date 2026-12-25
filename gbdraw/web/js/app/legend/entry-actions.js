@@ -658,7 +658,8 @@ export const createLegendEntryActions = ({
     const restored = drawing.legendEntries.value;
     if (!svg || results.value.length < 2 || !Array.isArray(from)) return false;
     const mounted = listLegendRows(svg, {
-      entries: from, dormant: drawing.dormantLegendEntries.value, overrides: drawing.legendColorOverrides, asShown: true
+      entries: from, dormant: drawing.dormantLegendEntries.value, overrides: drawing.legendColorOverrides, asShown: true,
+      inventory: originalLegendOrder.value
     });
     if (!mounted) return false;
     // A row is its key and the name it shows: two rows may show one name.

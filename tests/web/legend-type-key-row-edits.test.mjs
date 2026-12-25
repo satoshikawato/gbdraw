@@ -251,3 +251,37 @@ test('OV-4671: the color the "other" row shows is its type key\'s Legend color, 
   const kept = keptLegendRowColors(drawing, { originalOrder: [RULE, OTHER], originalColors: { [RULE]: RED, [OTHER]: '#84b9ec' } });
   assert.equal(kept.listed(other), GREEN, 'a kept drawing');
 });
+
+// B19: a step made on the shown Result A itself. A draws CDS under Python's rename `Coding`; the step renamed gene to
+// `Genes`. The Undo's `from` lists A's own rows, so it lists the rows A shows under their own names and the restored
+// list already describes A: it stays (the adopt compares own names, so a row Python renamed counts as shown).
+test('an Undo of a step made on the shown Result keeps the restored list when a row of Python\'s renaming is shown (B19)', () => {
+  const editor = editorOf({
+    results: 2, inventory: ['CDS', 'gene'],
+    result: svgOf([pythonRenamed('CDS', 'Coding', '#84b9ec', 0), pythonRenamed('gene', 'Genes', '#aaaaaa', 20)])
+  });
+  const from = [{ caption: 'Coding', originalCaption: 'CDS', featureIds: [] }, { caption: 'Genes', originalCaption: 'gene', featureIds: [] }];
+  const restored = [{ caption: 'Coding', originalCaption: 'CDS', featureIds: [] }, { caption: 'gene', originalCaption: 'gene', featureIds: [] }];
+  editor.drawing.legendEntries.value = restored;
+  editor.drawing.dormantLegendEntries.value = [];
+  assert.equal(editor.actions.adoptRestoredLegend({ from }), false, 'no row of this Result changed');
+  assert.equal(editor.drawing.legendEntries.value, restored, 'the restored list stays');
+});
+
+// Sort by default: rows the generated order lists keep its places; the rest follow, ordered by the names they show
+// (`shownLegendEntryName`), never by a stored caption.
+test('Sort by default orders the rows outside the generated order by the names they show, not their captions', () => {
+  const { state, actions, drawing } = editorOf({
+    inventory: ['gene'], dormant: [{ caption: 'Coding', originalCaption: 'CDS' }],
+    result: svgOf([pythonRenamed(OTHER, 'Coding', '#84b9ec', 0), row('gene', '#aaaaaa', 20)])
+  });
+  drawing.legendEntries.value = [
+    { caption: 'Dune', originalCaption: 'Dune', color: '#00ff00' }, { caption: OTHER, originalCaption: OTHER }, { caption: 'gene', originalCaption: 'gene' }
+  ];
+  state.ruleMatchingPending = ref(false);
+  drawing.originalLegendOrder.value = ['gene'];
+  createLegendSortActions({ state, showLegendStructure: () => {}, shownLegendEntryName: actions.shownLegendEntryName })
+    .sortLegendEntriesByDefault();
+  const shown = drawing.legendEntries.value.map((entry) => actions.shownLegendEntryName(entry));
+  assert.deepEqual(shown, ['gene', 'Coding', 'Dune'], 'the "other" row shown Coding comes before the editor row Dune');
+});
