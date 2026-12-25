@@ -4158,8 +4158,10 @@ def _rule_row_save_key(
     lists: _SavedRuleRowLists, reserved: set[str], caption: str, fill: str, one_fill: bool
 ) -> str:
     """The key the row of one caption and fill had at Save, read from the saved
-    Legend's row lists first, in this order (the first test that holds gives
-    the key; the rows of the table the reading was proposed with):
+    Legend's row lists alone (the rows the last listing showed, deleted and
+    left dormant, and its inventory ``originalOrder``; ``originalColors``, the
+    first draw's record, gives no key), in this order (the first test that
+    holds gives the key):
 
     1-2. ``k1`` (``_rule_row_bracket_chain``) is a shown or deleted row: the
          last key of its chain among the shown and deleted rows together (a
@@ -4168,9 +4170,9 @@ def _rule_row_save_key(
     3. one fill, and the caption is a shown row in the rule's fill: the caption;
     4. one fill, and the caption is a deleted row: the caption;
     5-6. ``k1`` is a dormant row or in ``originalOrder``: ``k1``;
-    7. ``k1`` is in ``originalColors`` in the rule's fill: ``k1``;
-    8. several fills, or the caption is a shown row of another fill: ``k1``;
-    9. else the caption."""
+    7. several fills, or the caption is a shown row of another fill: ``k1``;
+    8. else the caption, the key the allocation gives the row on its next draw
+       (a row the lists do not hold)."""
 
     first, drawn = _rule_row_bracket_chain(reserved, caption, fill, lists.shown.keys() | lists.deleted)
     if drawn is not None:
@@ -4180,8 +4182,6 @@ def _rule_row_save_key(
     if one_fill and caption in lists.deleted:
         return caption
     if first in lists.dormant or first in lists.order:
-        return first
-    if lists.original.get(first) == fill:
         return first
     if not one_fill or caption in lists.shown:
         return first
@@ -4202,11 +4202,10 @@ def legend_rule_row_rekeys(
     ``v0.14.5`` allocated them (``rule_legend_keys`` there), captions in code
     point order, then fills. The saving build writes the rows its last listing
     showed into the Legend's row lists (``entries``, ``deletedEntries``); the
-    first draw's records (``originalColors``) and the inventory
-    (``originalOrder``) can be stale. So each row's Save-time key is read from
-    the row lists first (``_rule_row_save_key``, the one ordered reading), and
-    only then from the inventory and ``originalColors``; the captions and the
-    keys already given are reserved, the ``originalColors`` keys are not.
+    first draw's records (``originalColors``) can be stale. So each row's
+    Save-time key is read from the row lists alone (``_rule_row_save_key``,
+    the one ordered reading); the captions and the keys already given are
+    reserved, the ``originalColors`` keys are not.
     ``legend`` is a slice's Legend with its set's ``originalOrder`` and
     ``originalColors``. Rules of every feature type drew no row.
     ``type_colors`` are the drawing's type colors, which tell a rule an older

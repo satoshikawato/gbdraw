@@ -366,17 +366,18 @@ const ruleRowBracketChain = (reserved, caption, fill, present) => {
 
 /**
  * `_rule_row_save_key`: the key the row of one caption and fill had at Save,
- * read from the saved Legend's row lists first, in this order (the first test
- * that holds gives the key; the rows of the table the reading was proposed
- * with):
+ * read from the saved Legend's row lists alone (the rows the last listing
+ * showed, deleted and left dormant, and its inventory `originalOrder`;
+ * `originalColors`, the first draw's record, gives no key), in this order
+ * (the first test that holds gives the key):
  * 1-2. `k1` (`ruleRowBracketChain`) is a shown or deleted row: the last key
  *      of its chain among the shown and deleted rows together;
  * 3. one fill, and the caption is a shown row in the rule's fill: the caption;
  * 4. one fill, and the caption is a deleted row: the caption;
  * 5-6. `k1` is a dormant row or in `originalOrder`: `k1`;
- * 7. `k1` is in `originalColors` in the rule's fill: `k1`;
- * 8. several fills, or the caption is a shown row of another fill: `k1`;
- * 9. else the caption.
+ * 7. several fills, or the caption is a shown row of another fill: `k1`;
+ * 8. else the caption, the key the allocation gives the row on its next draw
+ *    (a row the lists do not hold).
  * @param {SavedRuleRowLists} lists @param {ReadonlySet<string>} reserved
  * @param {string} caption @param {string} fill @param {boolean} oneFill
  */
@@ -387,7 +388,6 @@ const ruleRowSaveKey = (lists, reserved, caption, fill, oneFill) => {
   if (oneFill && lists.shown.has(caption) && (shownFill === null || shownFill === fill)) return caption;
   if (oneFill && lists.deleted.has(caption)) return caption;
   if (lists.dormant.has(first) || lists.order.has(first)) return first;
-  if (lists.original.get(first) === fill) return first;
   if (!oneFill || lists.shown.has(caption)) return first;
   return caption;
 };
@@ -398,8 +398,8 @@ const ruleRowSaveKey = (lists, reserved, caption, fill, oneFill) => {
  * rule's: its type's key, D-71): the twin of
  * `legend_rule_row_rekeys` (gbdraw/session_io.py), which says how v0.14.5
  * allocated them. Each row's Save-time key is read from the saved row lists
- * first (`ruleRowSaveKey`, the one ordered reading), then from the inventory
- * and `originalColors`; the captions and the keys already given are reserved,
+ * alone (`ruleRowSaveKey`, the one ordered reading); the captions and the keys
+ * already given are reserved,
  * the `originalColors` keys are not. `legend` is a slice's Legend with its
  * set's `originalOrder` and `originalColors`. `typeColors` are the drawing's
  * type colors, which tell a rule an older Reset fill color wrote

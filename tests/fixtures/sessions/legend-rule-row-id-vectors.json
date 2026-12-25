@@ -3508,6 +3508,153 @@
           "rule:[\"CDS\",\"gene\",\"^ND1$\"]": "#a1a1a1"
         }
       }
+    },
+    {
+      "name": "D-100 (OV-4751): R7b: a rule that draws no row at the last draw, its first draw's caption [fill] still in originalColors with a stroke under it, the other fill's rule removed while the drawing was not shown: the saved row lists hold no row of the rule, so its key is the caption (v0.14.5's next draw) and the stroke under caption [fill] stays (table row 8)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          }
+        ],
+        "strokeOverrides": {
+          "Hits [#e63946]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "Hits [#2a9d8f]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "Hits [#2a9d8f]": "#2a9d8f",
+          "Hits [#e63946]": "#e63946"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#e63946",
+          "cap": "Hits"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Hits",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "Hits",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          }
+        ],
+        "strokeOverrides": {
+          "Hits [#e63946]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS",
+          "Hits [#2a9d8f]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "Hits [#2a9d8f]": "#2a9d8f",
+          "Hits [#e63946]": "#e63946"
+        }
+      }
+    },
+    {
+      "name": "D-100 (OV-4751): R7a: the GC content rule drawn as caption [fill] beside the GC content track at the first Generate, a stroke under caption [fill], then the track turned off and the rule's features no longer drawn: the saved row lists hold neither row, so the key is the caption (v0.14.5's next draw) and the stroke under caption [fill] stays (table row 8)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          }
+        ],
+        "strokeOverrides": {
+          "GC content [#a1a1a1]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#a1a1a1]": "#a1a1a1",
+          "GC content": "#a1a1a1"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#a1a1a1",
+          "cap": "GC content"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "GC content",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "GC content",
+          "kept": true
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          }
+        ],
+        "strokeOverrides": {
+          "GC content [#a1a1a1]": {
+            "originalStrokeColor": "gray",
+            "originalStrokeWidth": 2,
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "CDS"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#a1a1a1]": "#a1a1a1",
+          "GC content": "#a1a1a1",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": "#a1a1a1"
+        }
+      }
     }
   ],
   "sessionCases": [
