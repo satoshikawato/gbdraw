@@ -3941,9 +3941,11 @@ test('CLI per-record rows keep File order available and move whole File blocks',
 /**
  * A Session whose Linear card draws a whole multi-record File (two-records.gb, cardinality all, no record chosen) beside
  * regex_rules.gb, with a saved comparison that names the File's records one by one (a hand-edited or older Session), so
- * Load asks for a decision on it. A test may name the table's two records and write the saved comparisons its own way.
+ * Load asks for a decision on it. A test may name the table's two records, write the saved comparisons its own way, and
+ * add a third card after regex_rules.gb (a GenBank file under tests/).
  * @param {import('@playwright/test').TestInfo} testInfo
- * @param {{ query?: string, subject?: string, editComparisons?: (comparisons: Array<Record<string, unknown>>) => void }} [options]
+ * @param {{ query?: string, subject?: string, editComparisons?: (comparisons: Array<Record<string, unknown>>) => void,
+ *   thirdGenbank?: string }} [options]
  */
 const writeWholeCardSession = async (testInfo, {
   query = 'TESTB',
@@ -3951,7 +3953,8 @@ const writeWholeCardSession = async (testInfo, {
   editComparisons = (comparisons) => {
     Object.assign(comparisons.find((comparison) => comparison.kind === 'nucleotideBlast'),
       { queryRecordIndex: 1, subjectRecordIndex: 2 });
-  }
+  },
+  thirdGenbank = undefined
 } = {}) => {
   const blast = testInfo.outputPath('testb-regex.tsv');
   writeFileSync(blast, `${query}\t${subject}\t100\t300\t0\t0\t1\t300\t1\t300\t1e-30\t500\n`);
@@ -3960,6 +3963,7 @@ const writeWholeCardSession = async (testInfo, {
     '-m', 'gbdraw.cli', 'linear', '--gbk',
     join(repoRoot, 'tests/fixtures/web_batch_two_records.gb'),
     join(repoRoot, 'tests/fixtures/regex_rules.gb'),
+    ...(thirdGenbank ? [join(repoRoot, thirdGenbank)] : []),
     '-b', blast, '-o', testInfo.outputPath('whole-card-cli'), '--session_output', cliSession
   ], { cwd: testInfo.outputDir, env: { ...process.env, PYTHONPATH: repoRoot }, timeout: 300000, maxBuffer: 1_000_000 });
   // The CLI writes one card per record; this one draws the whole File, and its comparison names record #2 (TESTB)
@@ -4123,6 +4127,58 @@ test('A cancelled Generate after Replace gives a loaded whole multi-record card 
     };
   });
   expect(drawn).toEqual({ records: ['TESTA', 'TESTB', 'REGEX.1'], ribbonRecords: ['0-1'] });
+});
+
+// OV-4766: a splitting Generate that stops to ask for missing BLAST tables keeps its split, as a committed one does, so
+// a table chosen in the dialog stays on its pair; the dialog's Cancel takes nothing back either. The pair that asks
+// for a table joins the two cards after the whole one, so it stays a pair of adjacent cards after the split; the
+// whole card's own pair is left out (a chosen pair keeps its cards, and the split moves the whole card's records
+// apart).
+test('A Generate after Replace that asks for missing BLAST tables keeps the split of a loaded whole multi-record card', async ({ page }, testInfo) => {
+  test.setTimeout(300000);
+  const wholeSession = await writeWholeCardSession(testInfo, {
+    query: 'TESTA',
+    subject: 'TESTB',
+    editComparisons: (comparisons) => { comparisons.splice(1, 0, structuredClone(comparisons[0])); },
+    thirdGenbank: 'tests/fixtures/feature_location_search.gb'
+  });
+  await openApp(page);
+  await loadDefinitionSession(page, wholeSession);
+  const cards = () => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.map((seq) => [seq.uid, seq.region_record_id]));
+  const loaded = await cards();
+  expect(loaded.map(([, record]) => record)).toEqual(['', '', '']);
+  const resolution = page.locator('[data-imported-comparison-resolution]');
+  await expect(resolution.getByRole('button', { name: 'Inherit saved comparison' })).toBeVisible();
+  await page.locator('[data-linear-comparison-card]').getByRole('group', { name: 'Set all adjacent comparisons' })
+    .getByRole('button', { name: 'Run LOSAT for all adjacent pairs' }).click();
+  await resolution.getByRole('button', { name: 'Replace with current controls' }).click();
+  await expect(resolution).toContainText('REPLACE');
+  // Pair #2 -> #3 (regex_rules.gb -> feature_location_search.gb) then takes an uploaded table, none chosen yet;
+  // pair #1 -> #2 is left out and needs none.
+  const [wholeUid, regexUid, thirdUid] = loaded.map(([uid]) => uid);
+  const setPair = (queryUid, subjectUid, action) => page.evaluate(([query, subject, gapAction]) => {
+    const app = window.__GBDRAW_APP__;
+    const edge = app.linearComparisonResolution.edges.find(
+      (candidate) => candidate.queryUid === query && candidate.subjectUid === subject);
+    if (edge) app.setLinearComparisonGapAction(edge.edgeKey, gapAction);
+    return Boolean(edge);
+  }, [queryUid, subjectUid, action]);
+  expect(await setPair(regexUid, thirdUid, 'upload')).toBe(true);
+  expect(await setPair(wholeUid, regexUid, 'none')).toBe(true);
+  await expect(resolution).toContainText('REPLACE');
+
+  expect(await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.runAnalysis()))
+    .toEqual({ status: 'blocked', reason: 'missing-blast-tsv' });
+  const dialog = page.getByRole('dialog', { name: 'BLAST TSV missing' });
+  await expect(dialog).toBeVisible();
+  const split = await cards();
+  expect(split.map(([, record]) => record)).toEqual(['TESTA', 'TESTB', '', '']);
+  expect(split.slice(2)).toEqual(loaded.slice(1));
+
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await cards()).toEqual(split);
+  expect(await page.evaluate(() => window.__GBDRAW_APP__.errorLog)).toBeNull();
 });
 
 test('@comparison-contract source order survives pending multi-record discovery', async ({ page }) => {
