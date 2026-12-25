@@ -34,9 +34,16 @@ import { diagnosticError } from '../utils/error-normalization.js';
 import { PYODIDE_RUNTIME_WHEELS } from '../config.js';
 
 /**
- * The version of the recipe and of the snapshot files. Change it with
- * installRuntimePackages, capturePyodideSnapshot or the restore: it is part of
- * the validity key, so an older snapshot cannot restore.
+ * The version of the recipe and of the snapshot files. It is part of the
+ * validity key, so an older snapshot cannot restore. Raise it with a change to
+ * any step that makes or reads a snapshot: the cold boot before the capture
+ * (the Pyodide load with `_makeSnapshot`, installRuntimePackages, then the
+ * helpers and a garbage collection: the diagram Worker's initializeRuntime,
+ * and main in tools/build_pyodide_snapshot.mjs, which also checks the
+ * installed requirements between the helpers and the collection),
+ * capturePyodideSnapshot, the kept entry's layout (keepPyodideSnapshot) and
+ * the restore. The helper source and the wheels need no change here: the key
+ * holds them (pyodideSnapshotKey).
  */
 const PYODIDE_SNAPSHOT_FORMAT = 4;
 

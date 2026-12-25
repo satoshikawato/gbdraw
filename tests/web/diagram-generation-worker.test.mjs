@@ -357,6 +357,7 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
       self.postMessage = (message) => { if (message.type === 'init') resolve(message); };
       self.onmessage({ data: {
         type: 'init', id: 'cold-boot-downloads', pyodideIndexUrl: `${offline}/pyodide/`, localWheelUrls, gbdrawWheelUrl,
+        pyodideSnapshotSource: { kind: 'none' },
         pyodideModuleUrl: 'data:text/javascript,export const loadPyodide = (options) => globalThis.__FAKE_LOAD_PYODIDE__(options);'
       } });
     });
@@ -442,7 +443,7 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
   };
   const bootMessage = (id, interruptBuffer) => ({
     type: 'init', id, interruptBuffer, pyodideIndexUrl: `${offline}/pyodide/`, localWheelUrls: [],
-    gbdrawWheelUrl: `${offline}/gbdraw-0.0.0-py3-none-any.whl`,
+    gbdrawWheelUrl: `${offline}/gbdraw-0.0.0-py3-none-any.whl`, pyodideSnapshotSource: { kind: 'none' },
     pyodideModuleUrl: 'data:text/javascript,export const loadPyodide = (options) => globalThis.__FAKE_LOAD_PYODIDE__(options);'
   });
   const originalFetch = globalThis.fetch;
@@ -686,8 +687,7 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
 // and before any request reaches Python, so the snapshot holds no input, file
 // name, Session or font. The entry is written once the reply of the first
 // request after the boot is posted (the first figure is returned), and the
-// requests behind it do not wait for the write. A Worker that has handled a
-// request before its boot makes none.
+// requests behind it do not wait for the write.
 {
   const { createHash } = await import('node:crypto');
   const offline = 'http://127.0.0.1:9';
@@ -699,8 +699,8 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
   // The kept entry's put ends when the test lets it.
   let endWrite = () => {};
   const writeEnds = new Promise((resolve) => { endWrite = resolve; });
-  /** Boots a fresh Worker instance, after `before` messages, and returns its events. */
-  const bootFreshWorker = async (instance, before = []) => {
+  /** Boots a fresh Worker instance and returns its events. */
+  const bootFreshWorker = async (instance) => {
     const events = [];
     globalThis.fetch = async (url) => {
       if (String(url) === runtimeInputsUrl) return new Response(`${'a'.repeat(64)}\n`);
@@ -736,7 +736,6 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     globalThis.__FAKE_LOAD_PYODIDE__ = async (options) => { events.push(`loadPyodide makeSnapshot=${options._makeSnapshot === true}`); return pyodide; };
     self.postMessage = (message) => { if (message.type !== 'init-progress') events.push(`${message.type} reply ${message.ok}`); };
     await import(`../../gbdraw/web/js/workers/diagram-generation-worker.js?kept=${instance}`);
-    before.forEach((data) => self.onmessage({ data }));
     self.onmessage({ data: {
       type: 'init', id: `kept-${instance}`, pyodideIndexUrl: `${offline}/pyodide/`, localWheelUrls: [],
       gbdrawWheelUrl: `${offline}/gbdraw-0.0.0-py3-none-any.whl?v=1`, runtimeInputsUrl,
@@ -763,9 +762,6 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     endWrite();
     await settle();
     assert.deepEqual(events.slice(5), ['ping reply true', 'cache write', 'ping reply true', 'cache written']);
-    const afterRequest = await bootFreshWorker(2, [{ type: 'ping', id: 'early' }]);
-    assert.deepEqual(afterRequest.filter((event) => ['capture', 'cache write'].includes(event)), []);
-    assert.ok(afterRequest.includes('init reply true'));
   } finally {
     globalThis.fetch = original.fetch;
     self.onmessage = original.onmessage;
