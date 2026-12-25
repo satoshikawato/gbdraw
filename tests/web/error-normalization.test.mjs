@@ -205,7 +205,7 @@ for (const kind of ['color', 'label']) {
   // The rule match over a committed request of one record, without or with a CDS the rule reads (E6).
   for (const withFeature of [false, true]) {
     const rule = kind === 'color' ? { feat: 'CDS', qual: 'product', val: pattern }
-      : { recordId: '*', featureType: 'CDS', qualifier: 'product', valueRegex: pattern };
+      : { recordId: '*', featureType: 'CDS', qualifier: 'product', valueRegex: pattern, line: 1 };
     const args = [JSON.stringify([rule]), kind, kind === 'label' ? '[]' : 'null', 'null'];
     let destroys = 0;
     const proxy = (helperName, ...arguments_) => {

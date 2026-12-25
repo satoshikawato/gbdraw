@@ -31,7 +31,7 @@ def test_browser_rule_targets_equal_native_color_and_label_rules(pattern):
                     selector=build_feature_selector_values(f, 'rec'), record='rec', label=text)
                for f, text in zip(features, CORPUS)]
     color = [dict(feat='CDS', qual='product', val=pattern)]
-    label = [dict(recordId='*', featureType='CDS', qualifier='product', valueRegex=pattern)]
+    label = [dict(recordId='*', featureType='CDS', qualifier='product', valueRegex=pattern, line=1)]
     try:
         re.compile(pattern, re.I)
     except re.error:
@@ -53,8 +53,14 @@ def test_browser_rule_targets_equal_native_color_and_label_rules(pattern):
 
 
 def test_empty_catalog_still_validates_all_rules():
-    with pytest.raises(re.error):
+    # A row without a file line (one added in the editor) is refused without a row (OV-4624, D-100).
+    with pytest.raises(ParseError, match=r"^Invalid regex in specific color table: ") as caught:
         evaluate_fixture_rules_json('[]', '[{"feat":"CDS","qual":"product","val":"(?<enzyme>NADH)"}]')
+    assert isinstance(caught.value.__cause__, re.error)
+    # A row read from a file names its file line, as the command line does.
+    rules = [dict(feat='CDS', qual='product', val='a'), dict(feat='CDS', qual='gene', val='(', line=7)]
+    with pytest.raises(ParseError, match=r"^Invalid regex in specific color table at row 7: '\(' "):
+        evaluate_fixture_rules_json('[]', json.dumps(rules))
 
 
 # R4: tests/web/feature-drawn-resolver.test.mjs runs the same cases through the
@@ -123,7 +129,8 @@ def test_visibility_helper_matches_the_rules_generate_matches(case):
     payload = [dict(type=spec["type"], qualifiers=spec["qualifiers"], record=spec["recordId"], selector={
         "hash": drawn["hash"], "location": drawn["location"], "record_location": drawn["recordLocation"],
     })]
-    rules = case["visibilityRules"]
+    # The Web sends each rule with its table row (VisibilityRuleRow.line).
+    rules = [dict(rule, line=row) for row, rule in enumerate(case["visibilityRules"], 1)]
     matches = json.loads(evaluate_fixture_rules_json(json.dumps(payload), json.dumps(rules), "visibility"))["matches"][0]
     compiled = _visibility_rules(case)
     native = [index for index, rule in enumerate(compiled)
@@ -134,8 +141,8 @@ def test_visibility_helper_matches_the_rules_generate_matches(case):
 def test_visibility_helper_rejects_a_table_with_the_error_and_row_generate_reports():
     """OV-19: a rule edit reports what Generate reports for the same table."""
     rules = [
-        dict(recordId="*", featureType="CDS", qualifier="locus_tag", value="^fl", action="off"),
-        dict(recordId="*", featureType="CDS", qualifier="locus_tag", value="^fl1(", action="show"),
+        dict(recordId="*", featureType="CDS", qualifier="locus_tag", value="^fl", action="off", line=1),
+        dict(recordId="*", featureType="CDS", qualifier="locus_tag", value="^fl1(", action="show", line=2),
     ]
     table = DataFrame([dict(record_id=r["recordId"], feature_type=r["featureType"], qualifier=r["qualifier"],
                             value=r["value"], action=r["action"]) for r in rules])
@@ -144,6 +151,36 @@ def test_visibility_helper_rejects_a_table_with_the_error_and_row_generate_repor
     with pytest.raises(ParseError) as helper:
         evaluate_fixture_rules_json("[]", json.dumps(rules), "visibility")
     assert str(helper.value) == str(generate.value)
+
+
+def test_a_rule_written_as_a_comment_line_matches_nothing_and_is_refused_nowhere():
+    """OV-4648: Generate's writer writes a rule whose first cell starts with ``#`` as a line its reader takes for a
+    comment, so the helper compiles no rule from it (also for a pattern Python refuses), and the other rules keep
+    their indexes. A FASTA record ID may start with ``#``."""
+    payload = [dict(type="CDS", qualifiers={"product": ["NADH"]}, record="#rec",
+                    selector={"hash": "h1", "location": "1..9", "record_location": "#rec:1..9:+"})]
+    visibility = [
+        dict(recordId="#rec", featureType="CDS", qualifier="product", value="NADH", action="off", line=1),
+        dict(recordId=" #rec", featureType="CDS", qualifier="product", value="(", action="off", line=2),
+        dict(recordId="*", featureType="CDS", qualifier="product", value="NADH", action="show", line=3),
+    ]
+    answer = json.loads(evaluate_fixture_rules_json(json.dumps(payload), json.dumps(visibility), "visibility"))
+    assert answer["matches"] == [[2]]
+    colors = [dict(feat="#CDS", qual="product", val="("), dict(feat="CDS", qual="product", val="NADH")]
+    answer = json.loads(evaluate_fixture_rules_json(json.dumps(payload), json.dumps(colors)))
+    assert answer["matches"] == [[1]]
+
+
+def test_a_color_rule_written_as_the_header_line_matches_nothing_and_is_refused_nowhere():
+    """OV-4649: Generate's reader skips a Specific colors line whose first two cells are ``feature_type`` and
+    ``qualifier_key`` (any case, the spaces around them gone) as the header, so the helper compiles no rule from a
+    rule that its writer writes as such a line (also for a pattern Python refuses), and the other rules keep their
+    indexes."""
+    payload = [dict(type="CDS", qualifiers={"product": ["NADH"]}, record="rec",
+                    selector={"hash": "h1", "location": "1..9", "record_location": "rec:1..9:+"})]
+    colors = [dict(feat="Feature_Type", qual=" qualifier_key", val="("), dict(feat="CDS", qual="product", val="NADH")]
+    answer = json.loads(evaluate_fixture_rules_json(json.dumps(payload), json.dumps(colors)))
+    assert answer["matches"] == [[1]]
 
 
 def test_color_priorities_are_aligned_with_the_matched_rules():

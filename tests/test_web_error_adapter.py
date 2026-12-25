@@ -15,10 +15,11 @@ import pytest
 
 from gbdraw.api import DepthTrackInput
 from gbdraw.exceptions import ComparisonIdentityError, ExportError, ParseError, ValidationError
+from gbdraw.features.colors import build_specific_color_rules
 from gbdraw.features.visibility import compile_feature_visibility_rules
 from gbdraw.io.record_select import parse_record_selector, select_record
 from gbdraw.io.table_text import read_literal_table, table_text_stream
-from gbdraw.labels.filtering import _build_label_override_rules
+from gbdraw.labels.filtering import _build_label_override_rules, _build_whitelist_map
 from tests.test_web_catalog_sequences import _rendered
 from tests.utils.comparison_tables import ribbon_group
 from gbdraw.web_support.error_adapter import OPERATIONS, serialize_web_error, private_web_execution
@@ -55,8 +56,8 @@ def test_comparison_identity_producer_preserves_valueerror(value, indexes, reaso
 @pytest.mark.parametrize('kind', ['color', 'label'])
 def test_actual_helper_retains_explicit_regex_cause(helpers, kind, tmp_path, monkeypatch, capsys):
     pattern = '😀[PRIVATE_PATTERN_SENTINEL'
-    rule = dict(feat='CDS', qual='product', val=pattern) if kind == 'color' else dict(
-        recordId='*', featureType='CDS', qualifier='product', valueRegex=pattern)
+    rule = dict(feat='CDS', qual='product', val=pattern, line=1) if kind == 'color' else dict(
+        recordId='*', featureType='CDS', qualifier='product', valueRegex=pattern, line=1)
     record = SeqRecord(Seq('ATGAAATAA'), id='private', features=[
         SeqFeature(FeatureLocation(0, 9, strand=1), type='CDS', qualifiers={'product': ['unrelated']})])
     # The Worker's own entry reads the inputs the last Generate prepared; its error boundary is the same
@@ -69,18 +70,23 @@ def test_actual_helper_retains_explicit_regex_cause(helpers, kind, tmp_path, mon
         # The native function still raises its original re.error/ParseError with cause.
         with pytest.raises((re.error, ParseError)) as native:
             helpers['evaluate_catalog_rules_json'](*arguments)
-        if kind == 'label':
-            assert isinstance(native.value.__cause__, re.error)
+        assert isinstance(native.value.__cause__, re.error)
         capsys.readouterr()
         bounded = json.loads(helpers['call_web_json_helper']('evaluate_catalog_rules_json', *arguments))['error']
+        if kind == 'color':
+            # A color row without a file line (an editor row) is refused without a row (OV-4624, D-100).
+            unlined = json.dumps([{key: value for key, value in rule.items() if key != 'line'}])
+            unnumbered = json.loads(helpers['call_web_json_helper'](
+                'evaluate_catalog_rules_json', *arguments[:3], unlined, *arguments[4:]))['error']
     assert bounded['code'] == 'REGEX_SYNTAX'
     assert bounded['operation'] == 'evaluateCatalogRules'
     assert bounded['stage'] == 'rule-validation'
     assert bounded['context']['position'] == 1  # Python characters, not UTF-16
     assert bounded['context']['reason'] == 'UNTERMINATED_SET'
-    if kind == 'label':
-        assert bounded['context']['row'] == 1
+    assert bounded['context']['row'] == 1
     assert 'PRIVATE_PATTERN_SENTINEL' not in json.dumps(bounded)
+    if kind == 'color':
+        assert (unnumbered['code'], 'row' in unnumbered['context']) == ('REGEX_SYNTAX', False)
     assert capsys.readouterr() == ('', '')
 
 
@@ -193,6 +199,66 @@ def test_visibility_syntax_cause_and_missing_position_remain_native():
     assert unknown_position['context']['reason'] == 'SYNTAX_ERROR'
 
 
+_UNCLOSED = "'(' (missing ), unterminated subpattern at position 0)"
+_COLOR_ROW = [dict(feature_type='CDS', qualifier_key='product', value='(', color='red', caption='')]
+
+
+# The four rule tables a pattern is refused in: the message the command line prints, and the row the Web gets.
+@pytest.mark.parametrize(('call', 'message', 'row'), [
+    (lambda: build_specific_color_rules(DataFrame(_COLOR_ROW), [4]),
+     f"Invalid regex in specific color table at row 4: {_UNCLOSED}", 4),
+    (lambda: build_specific_color_rules(DataFrame(_COLOR_ROW), [None]),
+     f"Invalid regex in specific color table: {_UNCLOSED}", None),
+    (lambda: _build_label_override_rules(DataFrame([dict(record_id='*', feature_type='CDS', qualifier='product', value='(', label_text='x')])),
+     f"Invalid regex in label override table at row 1: {_UNCLOSED}", 1),
+    (lambda: _build_whitelist_map(DataFrame([dict(feature_type='CDS', qualifier='product', keyword='(')], index=[2])),
+     f"Invalid regex in label whitelist table at row 3: {_UNCLOSED}", 3),
+    (lambda: compile_feature_visibility_rules(DataFrame([dict(record_id='*', feature_type='CDS', qualifier='product', value='(', action='show')])),
+     f"Invalid regex in feature visibility table at row 1: {_UNCLOSED}", 1),
+])
+def test_a_rule_table_regex_refusal_carries_its_row_as_a_diagnostic(call, message, row):
+    with pytest.raises(ParseError) as caught:
+        call()
+    assert str(caught.value) == message
+    assert isinstance(caught.value.__cause__, re.error)
+    located = {} if row is None else {'row': row}
+    assert caught.value.diagnostic == {'code': 'REGEX_SYNTAX', **located}
+    assert serialize_web_error(caught.value, operation='generate', stage='render') == {
+        'code': 'REGEX_SYNTAX', 'operation': 'generate', 'stage': 'rule-validation',
+        'context': {'reason': 'UNTERMINATED_GROUP', 'position': 0, 'positionUnit': 'python-character', **located}}
+
+
+def test_a_regex_refusal_names_the_row_of_its_diagnostic_not_of_its_message():
+    try:
+        re.compile('(')
+    except re.error as cause:
+        refusal = ParseError('Invalid regex in label override table at row 2: PRIVATE',
+                             diagnostic={'code': 'REGEX_SYNTAX', 'row': 7})
+        refusal.__cause__ = cause
+    payload = serialize_web_error(refusal, operation='evaluateCatalogRules', stage='helper')
+    assert (payload['stage'], payload['context']) == ('rule-validation', {
+        'reason': 'UNTERMINATED_GROUP', 'position': 0, 'positionUnit': 'python-character', 'row': 7})
+
+
+@pytest.mark.parametrize('table', ['label override', 'feature visibility'])
+@pytest.mark.parametrize(('token', 'column', 'field'), [
+    ('record_id', 'record_id', 'record_id'), ('feature_type', 'feature_type', 'feature_type'),
+    ('qualifier', 'qualifier', 'qualifier'), ('value regex', 'value', 'pattern'),
+])
+def test_a_missing_rule_token_carries_its_row_and_field_as_a_diagnostic(table, token, column, field):
+    cells = dict(record_id='*', feature_type='CDS', qualifier='product', value='x')
+    cells[column] = ''
+    label = table == 'label override'
+    frame = DataFrame([{**cells, **(dict(label_text='x') if label else dict(action='show'))}], index=[4])
+    with pytest.raises(ValidationError) as caught:
+        (_build_label_override_rules if label else compile_feature_visibility_rules)(frame)
+    assert str(caught.value) == f"Missing {token} token in {table} table at row 5."
+    assert caught.value.diagnostic == {'code': 'TABLE_INVALID', 'row': 5, 'field': field, 'reason': 'REQUIRED'}
+    assert serialize_web_error(caught.value, operation='generate', stage='render') == {
+        'code': 'TABLE_INVALID', 'operation': 'generate', 'stage': 'render',
+        'context': {'field': field, 'row': 5, 'reason': 'REQUIRED'}}
+
+
 def test_native_visibility_action_retains_row_and_correction():
     with pytest.raises(ValidationError) as caught:
         compile_feature_visibility_rules(DataFrame([dict(record_id='*', feature_type='CDS', qualifier='product', value='valid', action='PRIVATE_ACTION')]))
@@ -200,6 +266,21 @@ def test_native_visibility_action_retains_row_and_correction():
     assert model['code'] == 'TABLE_INVALID'
     assert model['context'] == {'field': 'action', 'row': 1, 'reason': 'VISIBILITY_ACTION'}
     assert 'PRIVATE_' not in json.dumps(model)
+
+
+def test_visibility_action_refusal_carries_its_row_as_a_diagnostic():
+    # The producer names the row in its diagnostic, so the Web reads it without parsing the message text.
+    rows = [dict(record_id='*', feature_type='CDS', qualifier='product', value='valid', action=action)
+            for action in ('show', 'PRIVATE_ACTION')]
+    with pytest.raises(ValidationError) as caught:
+        compile_feature_visibility_rules(DataFrame(rows))
+    assert str(caught.value) == (
+        "Invalid action in feature visibility table at row 2: 'PRIVATE_ACTION'. Use show, off, or exclude_matching. "
+        "Accepted aliases are on, hide, false, and 0; suppress is deprecated and maps to exclude_matching.")
+    assert caught.value.diagnostic == {'code': 'TABLE_INVALID', 'row': 2, 'field': 'action', 'reason': 'VISIBILITY_ACTION'}
+    without_row = ValidationError('Invalid action.', diagnostic=caught.value.diagnostic)
+    assert serialize_web_error(without_row, operation='generate', stage='render')['context'] == {
+        'field': 'action', 'row': 2, 'reason': 'VISIBILITY_ACTION'}
 
 
 def test_render_json_failure_reports_actual_request_stage(helpers, capsys):

@@ -33,7 +33,7 @@ FILLS = ("", "0", "1", "PRIVATE", "#1")
 
 # Sizes of the adapter's message-classification tables (R6, kind
 # `py-count-map`). A producer migrated to diagnostic= removes its row.
-NATIVE_TABLE_BASELINE = {"_EXACT": 23, "_TEMPLATES": 15, "_CONSTRAINTS": 21}
+NATIVE_TABLE_BASELINE = {"_EXACT": 23, "_TEMPLATES": 14, "_CONSTRAINTS": 21}
 
 # The ValidationError sites of the whole package that neither carry
 # diagnostic= nor classify (R6, kind `py-count`): typed API and request

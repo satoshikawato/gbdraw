@@ -6,6 +6,7 @@
 /** @import { AskChoice, ChoiceRequest, NoticeRequest, ShowNotice } from '../app-messages.js' */
 /** @import { UnseenRule } from '../../services/rule-matchers.js' */
 /** @import { FeatureDrawnContext } from '../../services/feature-visibility.js' */
+/** @import { RuleFileLines } from '../rule-matching.js' */
 /** @import { Wording } from '../../utils/i18n.js' */
 import { createSpecificRulePatternDrafts } from './pattern-drafts.js';
 import { untilIdle } from './label-actions.js';
@@ -16,7 +17,7 @@ import { settleCommittedField } from '../committed-value.js';
 import { isHashSpecificRule, ruleMatcher, ruleMatchesFeature, unseenRule } from '../../services/rule-matchers.js';
 import { appliedFeatureColorOf, appliedFeatureColors, isTypeColorValue, resolveColorToHex, ruleFill } from '../../utils/color-utils.js';
 import { legendColorIdentity } from '../../services/legend-row-names.js';
-import { isCardRow, serializeSpecificRules, withoutImportedRows } from '../../services/file-imports.js';
+import { isCardRow, serializeLabelWhitelistRules, serializeSpecificRules, withoutImportedRows } from '../../services/file-imports.js';
 import { getFeatureColorRuleHash, unnamedFeatureCaption } from '../../services/feature-utils.js';
 import {
   buildLegendIntents, createRuleLegendCaptions, drawnRuleMatches, legendColorCopies, legendRowRules, listedRuleRowRemoval,
@@ -141,6 +142,8 @@ import {
  *   The rule preparation's preparation of the candidate rules a commit admits.
  * @property {import('../rule-matching.js').RulePreparation['synthesizeGroup']} synthesizeGroupRules
  *   Python's rules for coloring a group edit's features as one group.
+ * @property {import('../rule-matching.js').RulePreparation['checkWhitelist']} checkWhitelist
+ *   Python's check of the Label whitelist (R7): an edit of the table asks it to read the table.
  * @property {RuleWriteStep} runUndoable History's undoable step.
  * @property {RuleWriteStep} runUndoableCheckpoint
  *   History's undoable step that stores a checkpoint of the Result.
@@ -337,9 +340,10 @@ const unseenRulesNotice = (found) => {
  * What a write that asks or tells when its rule is not shown reads (`unseenRowReader`).
  * @typedef {object} UnseenRulePorts
  * @property {AskChoice} askChoice The root's choice dialog.
- * @property {(rules: readonly Partial<SpecificColorRule>[], options: { alsoMatch: readonly Partial<SpecificColorRule>[] }) => Promise<import('../rule-matching.js').RuleCandidate | null>} prepareRules
+ * @property {(rules: readonly Partial<SpecificColorRule>[], options: { alsoMatch: readonly Partial<SpecificColorRule>[] } & RuleFileLines) => Promise<import('../rule-matching.js').RuleCandidate | null>} prepareRules
  *   The rule table as the commit prepares it: its rows as `normalizeSpecificRule` writes them, with their matches;
- *   `options.alsoMatch` (the shown rows) are matched in the same request but are not rows of the candidate.
+ *   `options.alsoMatch` (the shown rows) are matched in the same request but are not rows of the candidate;
+ *   `options.lines`, the file lines of the rows a file brings.
  * @property {() => number} shownResults How many Results the drawing shows.
  * @property {() => Iterable<import('../../services/feature-visibility.js').VisibilityFeature>} catalogFeatures
  *   The catalog features, drawn or not (the biological features), which a rule may make drawn.
@@ -373,12 +377,12 @@ const drawnIfKnown = (drawnFeatures) => {
 /**
  * The reader `unseenRowReader` makes.
  * @typedef {(drawing: DrawingState, current: readonly SpecificColorRule[], next: readonly Partial<SpecificColorRule>[],
- *   drawnFeatures: Parameters<SpecificRuleBuild>[2]) => Promise<((at: number, before: SpecificColorRule | null) => UnseenRow | null) | null>} UnseenRowRead
+ *   drawnFeatures: Parameters<SpecificRuleBuild>[2], lines?: RuleFileLines['lines']) => Promise<((at: number, before: SpecificColorRule | null) => UnseenRow | null) | null>} UnseenRowRead
  */
 /** @param {UnseenRulePorts} ports @returns {UnseenRowRead} */
-const unseenRowReader = ({ prepareRules, shownResults, catalogFeatures, drawnContext }) => async (drawing, current, next, drawnFeatures) => {
+const unseenRowReader = ({ prepareRules, shownResults, catalogFeatures, drawnContext }) => async (drawing, current, next, drawnFeatures, lines) => {
   if (shownResults() !== 1) return null;
-  const candidate = await prepareRules(next, { alsoMatch: current });
+  const candidate = await prepareRules(next, { alsoMatch: current, lines });
   const drawn = candidate && drawnIfKnown(drawnFeatures);
   if (!candidate || !drawn) return null;
   const { rules } = candidate;
@@ -430,16 +434,17 @@ const noticingUnseen = (readUnseen, showNotice) => (
    * @param {SpecificRuleBuild} build
    * @param {'t_color' | null} card
    * @param {(build: SpecificRuleBuild) => Promise<T>} write
+   * @param {RuleFileLines['lines']} [lines] The file lines of the rows the file brings.
    * @returns {Promise<T>} What `write` returns.
    */
-  async (drawing, build, card, write) => {
+  async (drawing, build, card, write, lines) => {
     /** @type {NoticeRequest | null} */
     let notice = null;
     const applied = await write(async (current, revise, drawnFeatures, legendRows) => {
       notice = null;
       const next = await build(current, revise, drawnFeatures, legendRows);
       if (!Array.isArray(next)) return next;
-      const read = await readUnseen(drawing, current, next, () => [...drawnFeatures()]);
+      const read = await readUnseen(drawing, current, next, () => [...drawnFeatures()], lines);
       const found = read ? next.flatMap((row, at) => (!card || isCardRow(row, card) ? [read(at, null)] : [])).filter((row) => row !== null) : [];
       notice = found.length ? unseenRulesNotice(found) : null;
       return next;
@@ -552,8 +557,55 @@ const otherLegendRowTypeOf = (state) => (/** @type {PythonLegendKey} */ key) => 
   drawnRuleMatches(displayedLegendRowContext(state, state.activeDrawing())).rows.otherRowType(key)
 );
 
+// OV-4622: Python reads the keyword regexes of the Label whitelist as Generate
+// compiles them. An edit sends the table as Generate's writer writes it, whose
+// file line N is table row N (OV-4645);
+// a refusal shows Python's error and the row stays (Generate refuses it too); a
+// table Python takes clears that refusal. The editor's actions ask, not a
+// watcher, so a Session Load sends no request (D-97).
+/**
+ * @param {FeatureRuleActionsOptions['state']} state
+ * @param {FeatureRuleActionsOptions['checkWhitelist']} checkWhitelist
+ */
+const createWhitelistEdit = (state, checkWhitelist) => {
+  let run = 0;
+  /** @type {unknown} */
+  let shownRefusal = null;
+  /** @param {DrawingState} drawing */
+  const check = async (drawing) => {
+    const turn = ++run;
+    const text = serializeLabelWhitelistRules(drawing.manualWhitelist);
+    /** @type {{ cause: unknown } | null} */
+    let refusal = null;
+    try {
+      await checkWhitelist(text);
+    } catch (cause) {
+      refusal = { cause };
+    }
+    if (turn !== run || state.activeDrawing() !== drawing) return;
+    if (refusal) {
+      // The error log holds a reactive copy; the check compares with it.
+      state.errorLog.value = normalizeUserFacingError(/** @type {Error} */ (refusal.cause), { operation: 'evaluateRules', stage: 'rule-validation' });
+      shownRefusal = state.errorLog.value;
+    } else {
+      if (shownRefusal && state.errorLog.value === shownRefusal) state.errorLog.value = null;
+      shownRefusal = null;
+    }
+  };
+  // An edit of the active drawing's whitelist through its slice writer; a
+  // Session operation in progress blocks it (its notice is returned).
+  /** @param {(tables: DrawingState['slices']['labelTables']) => void} write */
+  return (write) => {
+    const drawing = state.activeDrawing();
+    const busy = state.sessionOperationAvailability();
+    if (busy) return busy;
+    write(drawing.slices.labelTables);
+    return check(drawing);
+  };
+};
+
 /** @param {FeatureRuleActionsOptions} options */
-export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, moveLegendRecords, isRuleInputCurrent, snapshotRuleInputs, isRulePrepared, prepareRuleCandidate, synthesizeGroupRules, runUndoable, runUndoableCheckpoint, projectPaletteAndRules, ports, editDefaultColors, getCommittedRequest = () => null, ref, computed, watch, isPatternEditAvailable = () => true, askChoice = async () => 'cancel', showNotice = () => {}, revealSetting = (setting) => setting.focus() }) => {
+export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, moveLegendRecords, isRuleInputCurrent, snapshotRuleInputs, isRulePrepared, prepareRuleCandidate, synthesizeGroupRules, checkWhitelist, runUndoable, runUndoableCheckpoint, projectPaletteAndRules, ports, editDefaultColors, getCommittedRequest = () => null, ref, computed, watch, isPatternEditAvailable = () => true, askChoice = async () => 'cancel', showNotice = () => {}, revealSetting = (setting) => setting.focus() }) => {
   const {
     newColorFeat,
     newColorVal,
@@ -833,8 +885,9 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
   /**
    * `drawing` is the drawing of the action (default: the shown mode's at the
    * call); `isCurrent` is read from the write's turn on. `joinsOpenStep`: the
-   * write is part of its caller's open History step and keeps that step's name.
-   * @typedef {{ drawing?: DrawingState, isCurrent?: () => boolean, afterCommit?: (intents: RuleLegendIntent[]) => void, previousLegendIntents?: Parameters<typeof candidateLegendIntents>[2], legendPlacement?: LegendPlacement | null, joinsOpenStep?: boolean }} CommitSpecificRulesOptions
+   * write is part of its caller's open History step and keeps that step's name. `lines`: the file lines of the rows a
+   * file brings, which a refusal of their patterns names.
+   * @typedef {{ drawing?: DrawingState, isCurrent?: () => boolean, afterCommit?: (intents: RuleLegendIntent[]) => void, previousLegendIntents?: Parameters<typeof candidateLegendIntents>[2], legendPlacement?: LegendPlacement | null, joinsOpenStep?: boolean } & RuleFileLines} CommitSpecificRulesOptions
    */
   /**
    * The write port of the rule table (R13): other owners pass how the next
@@ -952,8 +1005,8 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    * @param {import('../../services/specific-color-rules.js').AnsweredRuleTable['legend']} [legendOrder] Python's
    *   Legend order of `rules` on the displayed Result.
    */
-  const commitOnce = async (drawing, rules, sourceRows, label, { isCurrent = () => true, afterCommit = () => {}, previousLegendIntents = [], legendPlacement = null, joinsOpenStep = false } = {}, legendOrder = null) => {
-    const candidate = await prepareRules(rules);
+  const commitOnce = async (drawing, rules, sourceRows, label, { isCurrent = () => true, afterCommit = () => {}, previousLegendIntents = [], legendPlacement = null, joinsOpenStep = false, lines } = {}, legendOrder = null) => {
+    const candidate = await prepareRules(rules, { lines });
     if (!candidate) return false;
     const current = () => !state.sessionOperationAvailability() && isCurrent()
       && isRuleInputCurrent(candidate.snapshot);
@@ -1266,25 +1319,15 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     if (busy) return busy;
     addWhitelistRules(drawing.slices.labelTables, [{ feat: 'CDS', qual: 'product', key: '' }]);
   };
+  const editWhitelist = createWhitelistEdit(state, checkWhitelist);
   /**
    * @param {Readonly<StoredWhitelistRule>} rule A row of the drawing's whitelist.
    * @param {'feat' | 'qual' | 'key'} field
    * @param {string} value
    */
-  const setWhitelistRuleField = (rule, field, value) => {
-    const drawing = state.activeDrawing();
-    const busy = state.sessionOperationAvailability();
-    if (busy) return busy;
-    setDrawingWhitelistRuleField(drawing.slices.labelTables, rule, field, value);
-    return undefined;
-  };
+  const setWhitelistRuleField = (rule, field, value) => editWhitelist((tables) => setDrawingWhitelistRuleField(tables, rule, field, value));
   /** @param {number} index */
-  const removeWhitelistRule = (index) => {
-    const drawing = state.activeDrawing();
-    const busy = state.sessionOperationAvailability();
-    if (busy) return busy;
-    removeDrawingWhitelistRule(drawing.slices.labelTables, index);
-  };
+  const removeWhitelistRule = (index) => editWhitelist((tables) => removeDrawingWhitelistRule(tables, index));
   /** @param {number} index */
   const removePriorityRule = (index) => {
     const drawing = state.activeDrawing();
@@ -1349,10 +1392,11 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    * @returns {Promise<number | false>} The count of imported rules, or false.
    */
   const importSpecificRules = async (text, { drawing = state.activeDrawing(), isCurrent = () => true } = {}) => {
-    const { importedCount } = prepareSpecificColorImport(text);
-    // The rows the file brought are those it marks, never the rows the table kept.
+    const { importedCount, fileLines: lines } = prepareSpecificColorImport(text);
+    // The rows the file brought are those it marks, never the rows the table kept. Their
+    // file lines go with them, so Python names the line of a pattern it refuses (OV-4624).
     return await noticeWhenUnseen(drawing, (current) => prepareSpecificColorImport(text, [...current]).nextRules, 't_color',
-      (build) => commitSpecificRules(build, msg('Import specific color rules'), { drawing, isCurrent })) === true ? importedCount : false;
+      (build) => commitSpecificRules(build, msg('Import specific color rules'), { drawing, isCurrent, lines }), lines) === true ? importedCount : false;
   };
   // OV-1280 (D-19), R16-4: Remove on the Specific rules card takes back the
   // rows its file added to the shown drawing (`fromFile`, D-ORIGIN-1), which

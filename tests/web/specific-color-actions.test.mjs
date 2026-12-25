@@ -23,13 +23,16 @@ import { ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
 import { recordColorMatches, recordVisibilityMatchesOf } from './helpers/rule-matches.mjs';
 import { setFeatureVisibilityOverride } from '../../gbdraw/web/js/services/feature-visibility.js';
 import { isLegendOrderEdited } from '../../gbdraw/web/js/services/legend-svg.js';
-import { catalogRulesOver, ownCommittedRequest, synthesisOver } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, evaluatePython, ownCommittedRequest, synthesisOver } from './helpers/python-evaluator.mjs';
+import { parseSpecificRules, serializeSpecificRules } from '../../gbdraw/web/js/services/file-imports.js';
 
 // The rows the preparation of the latest `setup` matches: the catalog and biological features of its state, by
 // identity (Python answers `CatalogRuleMatches`; a feature without identity has no row).
 let catalogRows = () => [];
 const evaluatePythonRules = (payload) => catalogRulesOver(catalogRows)(payload);
 const synthesizePythonColorRules = (payload) => synthesisOver(catalogRows)(payload);
+// The same rows answered as the Worker answers: a refusal of Python comes back as a Web error with its context.
+const catalogRulesAsWorker = (payload) => catalogRulesOver(catalogRows, { webErrors: true })(payload);
 import { withDrawings, withModeDrawings } from './helpers/drawing-state.mjs';
 import { FEATURE_EDITS_SLICE } from '../../gbdraw/web/js/services/drawing/feature-edits.js';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
@@ -2378,6 +2381,124 @@ test('a preset applied after a rules file keeps its rows when the card is remove
   assert.deepEqual(rows(s), [['Preset', false]]);
   assert.equal(await s.actions.removeImportedSpecificRules(s.state), true);
   assert.deepEqual(rows(s), [['Preset', false]]);
+});
+
+// OV-4624 (D-100): Python reads the patterns of a rules file and names the file line of the one it refuses, as the
+// command line names it; a row added in the editor has no file line, so its refusal names none. With a Result shown
+// the unseen-rule check asks first, with none the commit does: both send the file lines.
+for (const results of [[{ name: 'figure', content: 'before' }], []]) {
+  test(`a rules file whose pattern Python refuses names its file line (${results.length} Result shown, OV-4624)`, async () => {
+    const s = setup(catalogRulesAsWorker);
+    s.state.results.value = results;
+    const refusal = await s.actions.importSpecificRules(
+      '# note\nfeature_type\tqualifier_key\tvalue\tcolor\nCDS\tgene\ta\t#123456\n\nCDS\tgene\t(\t#654321\n').then(
+      (outcome) => ({ outcome }), (error) => error);
+    assert.deepEqual([refusal.code, refusal.context?.row, s.state.manualSpecificRules], ['REGEX_SYNTAX', 5, []]);
+  });
+}
+test('a pattern added in the editor that Python refuses names no file line (OV-4624)', () => withDocument(async () => {
+  const s = setup(catalogRulesAsWorker);
+  s.state.manualSpecificRules.push({ feat: 'CDS', qual: 'gene', val: 'a', color: '#112233', cap: '' });
+  Object.assign(s.state.newSpecRule, { val: '(' });
+  await s.actions.addSpecificRule();
+  assert.deepEqual([s.state.errorLog.value?.code, s.state.errorLog.value?.context?.row, s.state.manualSpecificRules.length],
+    ['REGEX_SYNTAX', undefined, 1]);
+}));
+// What Generate makes of the Specific colors text its writer wrote: the number of rules its reader reads (null for no
+// table), or the text of its refusal; with `product`, the number of those rules a CDS with that product matches.
+/** @param {string} text @param {string | null} [product] @returns {Promise<number | string | null>} */
+const generateRead = async (text, product = null) => JSON.parse(await evaluatePython(`
+import json, os, tempfile
+from types import SimpleNamespace
+from gbdraw.features.colors import build_specific_color_rules
+from gbdraw.features.selector_values import iter_specific_color_rules
+from gbdraw.io.colors import read_color_table
+text, product = payload
+handle, path = tempfile.mkstemp(suffix='.tsv')
+with os.fdopen(handle, 'w', encoding='utf-8') as out:
+    out.write(text)
+try:
+    table = read_color_table(path)
+    rules = None if table is None else build_specific_color_rules(table)
+    feature = SimpleNamespace(type='CDS', qualifiers={'product': [product]})
+    result = json.dumps(None if rules is None else len(rules) if product is None
+                        else len(list(iter_specific_color_rules(feature, rules, 'record-1', selector=None, instance=None))))
+except Exception as exc:
+    result = json.dumps(str(exc))
+`, [text, product]));
+// OV-4648: Generate writes a rule whose type starts with `#` as a line its reader takes for a comment, so it draws no
+// rule from it and refuses nothing; the editor check judges that row the same way, also when its pattern is one Python
+// refuses: it colors no feature, so the editor asks whether to add a rule the figure does not show.
+test('a rule whose type starts with # is a comment to the editor check, as to Generate (OV-4648)', () => withDocument(async () => {
+  const asked = [];
+  const s = setup(catalogRulesAsWorker, { askChoice: async (request) => { asked.push(request.title); return 'anyway'; } });
+  Object.assign(s.state.newSpecRule, { feat: '#x', qual: 'gene', val: '(', color: '#ff0000', cap: '' });
+  await s.actions.addSpecificRule();
+  assert.deepEqual([s.state.errorLog.value?.code ?? null, asked, s.state.manualSpecificRules.map((rule) => rule.feat)],
+    [null, ['Color Rule Not Shown'], ['#x']], 'the editor check refuses nothing, the rule colors nothing, and the row is added');
+  const generated = await generateRead(serializeSpecificRules(s.state.manualSpecificRules));
+  assert.ok(generated === null || generated === 0, `Generate draws no rule and refuses nothing either (${generated})`);
+}));
+// OV-4649: Generate's reader skips a line whose first two cells are `feature_type` and `qualifier_key` as the header,
+// so it draws no rule from a rule written as that line and refuses nothing; the editor check judges that row the same
+// way, also when its pattern is one Python refuses.
+test('a rule written as the header line is no rule to the editor check, as to Generate (OV-4649)', () => withDocument(async () => {
+  const asked = [];
+  const s = setup(catalogRulesAsWorker, { askChoice: async (request) => { asked.push(request.title); return 'anyway'; } });
+  Object.assign(s.state.newSpecRule, { feat: 'feature_type', qual: 'qualifier_key', val: '(', color: '#ff0000', cap: '' });
+  await s.actions.addSpecificRule();
+  assert.deepEqual([s.state.errorLog.value?.code ?? null, asked, s.state.manualSpecificRules.map((rule) => rule.feat)],
+    [null, ['Color Rule Not Shown'], ['feature_type']], 'the editor check refuses nothing, the rule colors nothing, and the row is added');
+  const generated = await generateRead(serializeSpecificRules(s.state.manualSpecificRules));
+  assert.ok(generated === null || generated === 0, `Generate draws no rule and refuses nothing either (${generated})`);
+}));
+// OV-4649 with a tab inside a cell (review r6, R6-1): Generate's writer writes the tab as a space, so the line is no
+// header line and Generate refuses its pattern; the editor check judges the cells the writer writes, and refuses it too.
+for (const [feat, qual] of [['feature_type\tqualifier_key', 'x'], ['feature_type', 'qualifier_key\tx']]) {
+  test(`a rule whose cells hold the header cells and a tab is refused by the editor check, as by Generate (${JSON.stringify([feat, qual])})`, () => withDocument(async () => {
+    const s = setup(catalogRulesAsWorker);
+    const rule = { feat, qual, val: '(', color: '#ff0000', cap: '' };
+    Object.assign(s.state.newSpecRule, rule);
+    await s.actions.addSpecificRule();
+    assert.deepEqual([s.state.errorLog.value?.code, s.state.manualSpecificRules.length], ['REGEX_SYNTAX', 0]);
+    const generated = await generateRead(serializeSpecificRules([rule]));
+    assert.match(String(generated), /^Invalid regex in specific color table at row 1/);
+  }));
+}
+// OV-4720: Generate's writer writes a tab inside a pattern as a space, so Generate colors a feature whose product holds
+// the space; the editor check judges the written pattern, so the rule colors that feature and the editor asks nothing.
+test('a pattern with a tab inside matches what Generate matches with the written space (OV-4720)', () => withDocument(async () => {
+  const asked = [];
+  const s = setup(catalogRulesAsWorker, { askChoice: async (request) => { asked.push(request.title); return 'anyway'; } });
+  s.state.extractedFeatures.value = [...s.state.extractedFeatures.value, { type: 'CDS', svg_id: 'c', record_key: 'record-1',
+    biological_feature_id: 'c', qualifiers: { product: ['NA DH'] } }];
+  Object.assign(s.state.newSpecRule, { feat: 'CDS', qual: 'product', val: 'NA\tDH', color: '#ff0000', cap: '' });
+  await s.actions.addSpecificRule();
+  assert.deepEqual([s.state.errorLog.value?.code ?? null, asked, s.state.manualSpecificRules.map((rule) => rule.val)],
+    [null, [], ['NA\tDH']], 'the editor check matches the feature, so the row is added without a question');
+  assert.equal(await generateRead(serializeSpecificRules(s.state.manualSpecificRules), 'NA DH'), 1,
+    'Generate colors the same feature');
+}));
+
+// OV-4721: a color edit sends the rules with the cells Generate's writer writes, so Python's synthesis sees the rule
+// with a tab inside its pattern color the feature whose product holds the written space, as Generate draws it: the
+// edited table gives that feature the edit's color in Generate too.
+test('a color edit judges a pattern with a tab inside as Generate does, with the written space (OV-4721)', async () => {
+  const s = setup();
+  const feature = { type: 'CDS', svg_id: 'c', record_key: 'record-1', biological_feature_id: 'c', qualifiers: { product: ['NA DH'], gene: ['cg'] } };
+  const other = { type: 'CDS', svg_id: 'd', record_key: 'record-1', biological_feature_id: 'd', qualifiers: { product: ['NA DH'], gene: ['dg'] } };
+  s.state.extractedFeatures.value = [...s.state.extractedFeatures.value, feature, other];
+  const tabbed = { feat: 'CDS', qual: 'product', val: 'NA\tDH', color: '#aa0000', cap: 'NADH' };
+  assert.equal(await s.actions.commitSpecificRules(() => [tabbed]), true);
+  assert.equal(await s.actions.commitSpecificRules(s.actions.groupColorRules([feature], '#00bb00', 'Picked', 'group')), true);
+  const written = parseSpecificRules(serializeSpecificRules(s.state.manualSpecificRules)).rules;
+  const { records: [{ winners }] } = await evaluatePythonRules({ kind: 'color', rules: written });
+  assert.deepEqual(written.filter((_, index) => winners[index].includes('c')).map((rule) => rule.color), ['#00bb00'],
+    'Generate gives the edited feature the edit\'s color');
+  assert.deepEqual(written.filter((_, index) => winners[index].includes('d')).map((rule) => rule.color), ['#aa0000'],
+    'the other feature keeps the old rule\'s color');
+  assert.equal(s.state.manualSpecificRules.find((rule) => rule.color === '#aa0000')?.val, 'NA\tDH',
+    'the old rule keeps the cells the editor holds');
 });
 
 test('a rules file after a preset adds its rows after the preset rows, and Remove gives the preset rows back (D-21)', async () => {

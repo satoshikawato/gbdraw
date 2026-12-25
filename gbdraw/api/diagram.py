@@ -186,6 +186,7 @@ from gbdraw.features.visibility import (
 )
 from gbdraw.io.colors import (
     COLOR_TABLE_COLOR_FORMS,
+    check_default_colors,
     check_user_color,
     is_color_table_color,
     browser_color_spelling,
@@ -1829,22 +1830,6 @@ def _scale_circular_cfg(cfg: GbdrawConfig, *, scale: float) -> GbdrawConfig:
     return replace(cfg, canvas=scaled_canvas)
 
 
-def _check_default_colors(table: DataFrame | None) -> None:
-    """Check every color of the default colors a user gave once, whether it came from a file or a DataFrame.
-
-    They are named by feature type.
-    """
-
-    if table is None:
-        return
-    for feature_type, color in zip(table["feature_type"], table["color"]):
-        check_user_color(
-            color,
-            where=f"for feature type {feature_type!r} in the default colors",
-            diagnostic={"code": "TABLE_INVALID", "field": "color", "reason": "COLOR"},
-        )
-
-
 def _check_color_table_colors(color_table: DataFrame | None) -> None:
     """Check the colors of a color table (a file read by ``read_color_table``, or a DataFrame).
 
@@ -1925,7 +1910,7 @@ def resolve_feature_inputs(
 
     # Every row a user gave, before a repeated feature type keeps its last row; the
     # packaged palettes pass (tests/test_user_colors.py).
-    _check_default_colors(default_colors if default_colors is not None else default_color_overrides)
+    check_default_colors(default_colors if default_colors is not None else default_color_overrides)
     default_colors, default_color_map = render_stage(
         "default_colors",
         resolve_default_colors,

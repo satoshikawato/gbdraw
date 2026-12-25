@@ -825,21 +825,6 @@
       "source": "inventory C section B (colour precedence; OV-199, OV-281, OV-282)"
     },
     {
-      "id": "concern:editor-table-readers",
-      "concern": "Editor table readers (key forms, comments, blank lines)",
-      "pythonOwner": [
-        "gbdraw/io/table_text.py:read_table_lines",
-        "gbdraw/io/table_text.py:read_literal_table"
-      ],
-      "jsOwner": [
-        "gbdraw/web/js/services/file-imports.js:EDITOR_TABLE_OPTIONS"
-      ],
-      "vector": null,
-      "reason": "The editor reads a table the user types; the D-01 matrix and one JavaScript key list pin the forms.",
-      "retireWhen": "the Web calls the Python owner (Worker) instead of its own copy",
-      "source": "inventory C section B (editor table key forms, readers; OV-221, OV-265, OV-266)"
-    },
-    {
       "id": "concern:gallery-publication",
       "concern": "Gallery Session publication",
       "pythonOwner": [
@@ -1732,10 +1717,9 @@
       "retireWhen": "the Web reads every text table through the Python readers (Worker) instead of its own readers, or one side stops reading these tables",
       "source": "table line reading fix (OV-4571, OV-4572, OV-4573, OV-4574, OV-4620): one owner of the lines Python reads on each side",
       "whyNotAskPython": "Session Load reads the stored tables into the editors without Python (a Load that needs no Python leaves the Worker unconstructed), and building a request reads the rows synchronously from the page; the command line cannot run the Web's code.",
-      "whyNotGenerate": "The rule is a parse of text, not a value. Its one value, the set of spaces Python's str.strip() takes, is already generated (PYTHON_SPACE_PATTERN, tools/generate_web_contracts.py); what remains is code in each language.",
+      "whyNotGenerate": "The rule is a parse of text, not a value. Its one value, the characters a line and a key cell lose at their ends (the spaces Python's str.strip() takes and U+FEFF), is already generated (TYPED_LIST_TRIMMED_PATTERN, tools/generate_web_contracts.py); what remains is code in each language.",
       "retireBy": "2027-06-30",
-      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. That fix also retires the row concern:editor-table-readers, the same twin (the Python and Web readers of the editor tables, their comments and blank lines), which this vector now pins, so the registry does not grow once both pull requests have merged.",
-      "pending": true
+      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. That fix also retires the row concern:editor-table-readers, the same twin (the Python and Web readers of the editor tables, their comments and blank lines), which this vector now pins, so the registry does not grow once both pull requests have merged."
     }
   ]
 }
