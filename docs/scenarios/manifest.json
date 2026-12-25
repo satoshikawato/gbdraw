@@ -332,8 +332,8 @@
       "settings": {"mode": "linear", "comparison_mode": "none", "ruler": true},
       "execution": {"kind": "playwright", "path": "docs/capture/flows/tutorials/gui_first_linear.py", "tier": "core", "expected_outputs": ["lambda_linear.svg"], "assertions": ["first_result_step=2", "svg.accession=NC_001416.1", "svg.ruler=true"]},
       "screenshots": [
-        {"path": "docs/images/t-gui-02/01-input-ready.png", "reason": "Confirm the Lambda input and Linear mode.", "alt": "Linear GenBank input showing NC_001416.gb selected"},
-        {"path": "docs/images/t-gui-02/02-first-diagram.png", "reason": "Show the first Linear result in Step 2.", "alt": "First linear Lambda genome diagram"},
+        {"path": "docs/images/t-gui-02/01-input-ready.png", "reason": "Confirm the Lambda input and Linear mode.", "alt": "Linear GenBank input: File 1 open with NC_001416.gb chosen and the Add GenBank/DDBJ files zone below it"},
+        {"path": "docs/images/t-gui-02/02-first-diagram.png", "reason": "Show the first Linear result in Step 2.", "alt": "First linear Lambda genome diagram with File 1 and the Add GenBank/DDBJ files zone in the sidebar"},
         {"path": "docs/images/t-gui-02/03-layout-settings.png", "reason": "Record the label and ruler settings.", "alt": "Linear layout controls configured for labels and a ruler"},
         {"path": "docs/images/t-gui-02/04-finished-diagram.png", "reason": "Verify the labeled final map before export.", "alt": "Finished linear Lambda genome diagram with labels and ruler"}
       ],
@@ -357,7 +357,7 @@
         {"path": "docs/images/t-gui-03/02-first-diagram.png", "reason": "Show the plain two-record map before comparison.", "alt": "Two complete records in a plain linear diagram"},
         {"path": "docs/images/t-gui-03/03-losatn-settings.png", "reason": "Show the LOSATN button selected in LOSAT Mode with its LOSATN task, result filters, and appearance controls.", "alt": "LOSATN selected in LOSAT Mode with megablast and result filters"},
         {"path": "docs/images/t-gui-03/04-comparison-result.png", "reason": "Verify that nucleotide links were drawn.", "alt": "Linear genome comparison with nucleotide similarity links"},
-        {"path": "docs/images/t-gui-03/05-match-popup.png", "reason": "Show how to inspect one nucleotide match.", "alt": "LOSATN match details popup in the result preview"}
+        {"path": "docs/images/t-gui-03/05-match-popup.png", "reason": "Show how to inspect one nucleotide match.", "alt": "LOSATN match details popup showing the Alignment section (identity 99.981, alignment length 21,232, E-value, bit score 39,185, mismatches, gap opens) and the Query section"}
       ],
       "sources": [],
       "destination": "docs/TUTORIALS/compare-genomes-losatn.md#in-the-web-app",
@@ -376,7 +376,7 @@
       "execution": {"kind": "playwright", "path": "docs/capture/flows/tutorials/gui_losatp_groups.py", "tier": "extended", "expected_outputs": ["bgc_losatp_groups.tsv", "bgc_losatp_groups.svg"], "assertions": ["first_result_step=2", "whole_linear_record_count=5", "displayed_features=155", "feature_height=75", "feature_stroke_width=2", "labels=first_record_gene", "separate_strands=false", "definition_column=left", "definition_font_size=20", "definition_name_weight=bold", "search_evidence_scope=all", "losat_total_pairs=25", "group_count=23", "alignment_group=og_1", "svg.group_links=77", "adjacent_endpoints_only=true", "direct_0708_0713_edge=false", "raw_rows=232", "popup.has_group_members=true"]},
       "screenshots": [
         {"path": "docs/images/t-gui-04/01-input-ready.png", "reason": "Confirm all five annotated BGC inputs and their order.", "alt": "File 5 open with Record options and Reverse complement checked; Files 1 to 4 lie above the visible part"},
-        {"path": "docs/images/t-gui-04/02-first-diagram.png", "reason": "Show the plain five-record map before protein search.", "alt": "Plain five-record BGC linear diagram"},
+        {"path": "docs/images/t-gui-04/02-first-diagram.png", "reason": "Show the plain five-record map before protein search.", "alt": "Plain five-record BGC linear diagram with two strand lanes per record; the sidebar shows File 5 with Record options open"},
         {"path": "docs/images/t-gui-04/03-losatp-settings.png", "reason": "Show the LOSATP button selected in LOSAT Mode and Similarity groups selected in LOSATP mode with its result filters.", "alt": "LOSATP selected with Similarity groups and result filters"},
         {"path": "docs/images/t-gui-04/04-align-og1.png", "reason": "Show the feature action that aligns all records to og_1.", "alt": "og_1 feature popup with the Align action"},
         {"path": "docs/images/t-gui-04/05-comparison-result.png", "reason": "Verify the og_1-aligned protein groups in the finished diagram.", "alt": "Five-record BGC comparison aligned to similarity group og_1"},

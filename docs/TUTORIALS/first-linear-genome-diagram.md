@@ -50,7 +50,7 @@ selected. The **GenBank / DDBJ File** uploader is the first control in **File
 
 The uploader should show `NC_001416.gb` in green. Keep one input row only; this Tutorial uses the complete `NC_001416.1` record without cropping or splitting it.
 
-![Linear GenBank input showing NC_001416.gb selected](../images/t-gui-02/01-input-ready.png)
+![Linear GenBank input: File 1 open with NC_001416.gb chosen and the Add GenBank/DDBJ files zone below it](../images/t-gui-02/01-input-ready.png)
 
 *Confirm Linear, GenBank, and the `NC_001416.gb` upload in File 1. Check that
 the **No comparison** command is pressed in the **Comparison** card below
@@ -60,7 +60,7 @@ before generating.*
 
 Select **Generate Diagram** without changing the presentation settings. When processing finishes, **Result Preview** displays the first Linear map.
 
-![First linear Lambda genome diagram](../images/t-gui-02/02-first-diagram.png)
+![First linear Lambda genome diagram with File 1 and the Add GenBank/DDBJ files zone in the sidebar](../images/t-gui-02/02-first-diagram.png)
 
 *The first result identifies `NC_001416.1` and `48,502 bp`, draws all 73 CDS features, and keeps the two strand lanes separate.*
 

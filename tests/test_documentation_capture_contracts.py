@@ -140,8 +140,8 @@ CIRCULAR_SCREENSHOTS = {
     "05-export-svg.png": "SVG download button below the finished result preview",
 }
 LINEAR_SCREENSHOTS = {
-    "01-input-ready.png": "Linear GenBank input showing NC_001416.gb selected",
-    "02-first-diagram.png": "First linear Lambda genome diagram",
+    "01-input-ready.png": "Linear GenBank input: File 1 open with NC_001416.gb chosen and the Add GenBank/DDBJ files zone below it",
+    "02-first-diagram.png": "First linear Lambda genome diagram with File 1 and the Add GenBank/DDBJ files zone in the sidebar",
     "03-layout-settings.png": "Linear layout controls configured for labels and a ruler",
     "04-finished-diagram.png": (
         "Finished linear Lambda genome diagram with labels and ruler"
@@ -161,7 +161,9 @@ GUI_LOSATN_SCREENSHOTS = {
     "04-comparison-result.png": (
         "Linear genome comparison with nucleotide similarity links"
     ),
-    "05-match-popup.png": "LOSATN match details popup in the result preview",
+    "05-match-popup.png": (
+        "LOSATN match details popup showing the Alignment section (identity 99.981, alignment length 21,232, E-value, bit score 39,185, mismatches, gap opens) and the Query section"
+    ),
 }
 GUI_CIRCULAR_LAYOUT_SCREENSHOTS = {
     "grid-settings.png": "Circular multi-record grid settings",
